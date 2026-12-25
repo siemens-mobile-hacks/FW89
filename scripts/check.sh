@@ -264,6 +264,7 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build

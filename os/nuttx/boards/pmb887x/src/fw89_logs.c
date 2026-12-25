@@ -92,6 +92,7 @@
 #define CRASH_DUMP   6144u /* and from it: NuttX's dump */
 #define CRASH_STACK  128u  /* words from sp */
 #define CRASH_TRIES  3u
+#define TAIL_BYTES   2048 /* of the last run's log: from its "powerd: sync" on, and more */
 #define CRASH_SETTLE 500u  /* ms for the dump of a thread that asserted */
 #define UNLOGGED_MAX 4
 #define LAST_WORDS_PRIO 219 /* above powerd, below the watchdog */
@@ -134,6 +135,7 @@ static mutex_t g_lock = NXMUTEX_INITIALIZER;
    an assertion in a thread, for its report. */
 static sem_t g_wake = SEM_INITIALIZER(0);
 static bool g_started, g_dir_ok, g_failed_said;
+static bool g_tail_read;          /* last_run() has looked */
 static bool g_switch_read;        /* OFF_FILE looked for, /data being mounted */
 static volatile bool g_off;       /* platform_log_set() */
 static volatile bool g_crash_feed; /* off, but a crash's dump goes through the ring */
@@ -254,6 +256,27 @@ static int card_log_dir(void) {
 	return 0;
 }
 
+/* Once a start, before its first line is written: says so when the log of the run before ends
+   without a switch-off. A crash that can't reach EXIT, the watchdog and a lost battery leave
+   nothing else. */
+static void last_run(const char *path) {
+	int fd = open(path, O_RDONLY);
+	uint32_t up_ms;
+
+	if (fd < 0)
+		return;
+	if (lseek(fd, -TAIL_BYTES, SEEK_END) < 0)
+		lseek(fd, 0, SEEK_SET);
+	ssize_t n = read(fd, g_text, sizeof(g_text));
+	close(fd);
+	if (n > 0 && logtail_read(g_text, (size_t)n, &up_ms) == LOGTAIL_CUT)
+		syslog(LOG_WARNING,
+		        "logs: the last run ended without a switch-off, its last line is from up=%lu.%03lu "
+		        "and up to %lu s after it are lost\n",
+		        (unsigned long)(up_ms / 1000), (unsigned long)(up_ms % 1000),
+		        (unsigned long)(BATCH_MS / 1000));
+}
+
 /* dmesg.log on /data, or on the card while /data is not a mounted sieffs (D113's amendment):
    asked at every append, so the log goes back to /data as soon as it mounts. */
 static int open_dmesg(void) {
@@ -279,6 +302,10 @@ static int open_dmesg(void) {
 		g_target = target;
 	}
 	snprintf(path, sizeof(path), "%s" DMESG_NAME, dir);
+	if (target == TO_DATA && !g_tail_read) {
+		g_tail_read = true;
+		last_run(path);
+	}
 	if (stat(path, &st) == 0 && st.st_size >= DMESG_MAX) {
 		snprintf(old, sizeof(old), "%s" DMESG_OLD, dir);
 		unlink(old);

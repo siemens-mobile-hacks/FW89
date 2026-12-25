@@ -23,8 +23,13 @@
 8. EXIT filled close to the stock's boot threshold with unknown-kind records (as another firmware
    might leave it), then a start: FW89 compacts it (an erase through the ordinary NOR driver with
    IRQs on, holding /data's lock), logs "compacted", and /data still reads and writes after it.
+Every start after a run that did not end with a switch-off says so from the end of its log ("logs:
+the last run ended without a switch-off"), and a start after a switch-off doesn't.
 After every power cycle the EXIT region passes a model of the stock's checks (nothing that would
 make the stock erase or compact it).
+
+--spansion (S75): the phone with a Spansion flash, which has no crash writer: the crash is not
+written, and that line is what the next start has.
 
 SGOLD (--board s66|s65, D117): the release sgold-132x176 image on the board's stock. It has no
 console, so the faults come in through the emulator's gdb server at a key press (a data abort on
@@ -33,7 +38,7 @@ the UI thread; every watchdog client's timeout cut to 1 ms), and the crash log s
 each written at the panic and copied and checked at the next start, a watchdog stop, the
 compaction.
 
-  test/emu/logs_test.py --board el71|e71|s75|s68|s66|s65 [--name N] [--no-build]
+  test/emu/logs_test.py --board el71|e71|s75|s68|s66|s65 [--name N] [--no-build] [--spansion]
 """
 import argparse
 import json
@@ -61,6 +66,7 @@ STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 READY = r'fw89_main: ui 0'
 WRITTEN = r'crash: report written to EXIT, seq (\d+), \d+ bytes in \d+ us[^\n]*stopped'
 NOT_WRITTEN = r'crash: (?:report not written to EXIT|exit record written to EXIT)[^\n]*'
+CUT = r'logs: the last run ended without a switch-off, its last line is from up=[\d.]+ '
 CPU_LINE = re.compile(r'(?<! )cpu: run=[^\n]* cpu_mhz=\d+\n')
 KIND = 0x89
 # SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
@@ -249,9 +255,20 @@ def power_cycle(a, name, n):
 
 
 def boot(a, name, flash):
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-               '--rw'])
+    device = f'siemens-{a.board}' + ('+spansion' if a.spansion else '')
+    run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial', '--rw'])
     return emu_ok('wait', name, '--serial', READY, '--timeout', 180)
+
+
+def cut(phone, after, wanted, failures):
+    """Whether this start says that the run before it, which ended by AFTER, had no switch-off."""
+    if not phone.send('fw89 logs flush', r'logs: flush 0'):
+        failures.append(f'"fw89 logs flush" after {after}')
+    line = re.search(CUT + r'[^\n]*', phone.text(0))
+    if bool(line) != wanted:
+        failures.append(f'after {after}: {line.group(0) if line else "no line of how the run ended"}')
+    elif line:
+        print(f'logs: after {after}: {line.group(0)}', flush=True)
 
 
 def assertion(phone, failures):
@@ -457,8 +474,7 @@ def check(a, base, name):
                             f'turn-off records: {before.exits()}')
         if not boot(a, name, flash):
             return failures + [f'no "{READY}" after the switch-off']
-        if not phone.send('fw89 logs flush', r'logs: flush 0'):
-            failures.append('"fw89 logs flush" after the switch-off')
+        cut(phone, 'the switch-off', False, failures)
         emu_ok('stop', name)
         after = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
         stock_safe(after, 'start after the switch-off', failures)
@@ -471,6 +487,7 @@ def check(a, base, name):
                   f'code {offs2[-1][3]}, {len(offs)} older ones checked', flush=True)
         if not boot(a, name, power_cycle(a, name, 1)):
             return failures + [f'no "{READY}" before the first crash']
+        cut(phone, 'a cut of the power', True, failures)
 
         # D101: a panic stops the phone (no restart, D83); the report survives in EXIT.
         for n in (1, 2):
@@ -481,6 +498,7 @@ def check(a, base, name):
             if not boot(a, name, flash):
                 return failures + [f'crash {n}: no "{READY}" after the power cycle']
             after_crash(a, phone, flash, n, seq, failures)
+            cut(phone, f'crash {n}', True, failures)
             ls = phone.output('ls /data/fw89var/logs') or ''
             for k in range(1, n + 1):
                 if f'crash-{k}.log' not in ls:
@@ -515,6 +533,27 @@ def check(a, base, name):
         # The last run's flash, for a stock boot on top (doc/hw/exit-crashlog.md, "Tests").
         shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin',
                         ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}-exit.bin')
+    finally:
+        emu_ok('stop', name)
+    return failures
+
+
+def check_spansion(a, base, name):
+    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
+    if not a.no_build:
+        run(FW89 + ['build', '--board', a.board, '--debug'])
+    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+    phone = Phone(name)
+    failures = []
+    try:
+        if not boot(a, name, flash) or not phone.send('fw89 logs flush', r'logs: flush 0'):
+            return [f'no "{READY}"']
+        phone.send('fw89 logs crash', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
+        line = re.search(NOT_WRITTEN, phone.text(0))
+        print(f'logs: {line.group(0) if line else "a report was written"}', flush=True)
+        if not boot(a, name, power_cycle(a, name, 1)):
+            return failures + [f'no "{READY}" after the crash']
+        cut(phone, 'the crash', True, failures)
     finally:
         emu_ok('stop', name)
     return failures
@@ -714,13 +753,16 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: logs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--spansion', action='store_true', help='S75: with a Spansion flash')
     a = p.parse_args()
+    if a.spansion and a.board != 's75':
+        p.error('--spansion is the S75\'s')
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         print(f'SKIP {a.board}: logs: FW89_FULLFLASH_{a.board.upper()} is not set')
         sys.exit(77)
-    failures = (check_sgold if a.board in SGOLD else check)(a, str(Path(base).resolve()),
-                                                            a.name or f'logs-{a.board}')
+    test = check_spansion if a.spansion else check_sgold if a.board in SGOLD else check
+    failures = test(a, str(Path(base).resolve()), a.name or f'logs-{a.board}')
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: logs')

@@ -69,7 +69,18 @@ LED) over the PMIC's locked I2C, and a panic can't do that.
 | An assertion in an ordinary thread (`assert`, `DEBUGASSERT`, `hal_panic`) | `crash-<n>.log` within a second: NuttX ends only that task (all of `fw89_main`), and `logs` lives on | the watchdog switches it off |
 | A hang | none; the log's last lines, saved by `platform_log_last_words()`, name the client that missed its heartbeat | the watchdog switches it off |
 | The CPU stops altogether | nothing; up to 30 s of log are lost | the PMIC watchdog switches it off |
+| The battery contact opens, or its voltage collapses | nothing; up to 30 s of log are lost | at once |
 | A panic in a RAM boot | none: it is kept in SRAM and lost with the power; read the console | the PMIC watchdog |
+
+Whatever ended a run, the next start says so. The `logs` thread reads the end of `dmesg.log` before
+it writes the first line of its own, and a run that didn't end with powerd's `powerd: sync` gets
+
+```
+logs: the last run ended without a switch-off, its last line is from up=<s> and up to 30 s after it are lost
+```
+
+next to the `pmic:` line with the PMIC's reason. A run that died before its first line reached the
+file leaves nothing to find.
 
 A report holds the time, task, `file:line` and message, the registers, up to 128 stack words, the 2
 KiB of log before it and up to 6 KiB of NuttX's dump. It is collected in `.sram_noinit` with a magic
@@ -80,6 +91,7 @@ and a CRC-32.
 | Phones | Place |
 |---|---|
 | EL71, E71, S68, S75 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
+| an S75 with a Spansion flash (`flash cs0 0001:…`) | **none**: the writer knows the Intel command set only. Each start says `logs: EXIT: no crash log on this flash`, and a panic leaves the console text, the watchdog turn-off and the line above |
 | SGOLD phones | a crash log sector of FW89's, not the stock's EXIT ([hw/sgold-flash.md](hw/sgold-flash.md#crash-log)) |
 
 The format is read and written by **siesexit** (`third_party/siesexit`), the policy is in
@@ -119,8 +131,9 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
    the PMIC watchdog: a crash, a hang, or a CPU that stopped.
 2. Look for `logs: crash report`: a crash. Read that file.
 3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
-4. If the log just ends, the CPU stopped, or the hang was on a build without
-   `platform_log_last_words()`. The end of the log is up to 30 s before the end of the session.
+4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, the
+   battery's contact opened, or it was a panic on a phone without a crash writer. The end of the log
+   is up to 30 s before the end of the session.
 5. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
    (`a` for the EL71, E71 and S68, `c` for the S75).
@@ -149,6 +162,6 @@ DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery wa
 
 ## Tests
 
-`test/emu/logs_test.py` (crash, stop, reports after a power cycle), `test/emu/logging_test.py` (the
-switch), `test/host` `test_logring` and `test_exitlog`, and siesexit's own `make test` (a power cut
-at every program and erase).
+`test/emu/logs_test.py` (crash, stop, reports after a power cycle; `--spansion`: the S75 without a
+crash writer), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
+`test_exitlog`, and siesexit's own `make test` (a power cut at every program and erase).

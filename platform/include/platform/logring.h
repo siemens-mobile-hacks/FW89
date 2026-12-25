@@ -60,6 +60,16 @@ size_t logfmt_run(
 /* "YYYY-MM-DD HH:MM:SS up=S.mmm " for a stamp; returns its length (< LOGFMT_STAMP_MAX). */
 size_t logfmt_stamp(uint32_t up_ms, uint32_t rt_s, char *out);
 
+/* What the end of a log file says of the run that wrote it. */
+enum logtail {
+	LOGTAIL_NONE, /* no stamped line */
+	LOGTAIL_OFF,  /* a switch-off or a restart */
+	LOGTAIL_CUT,  /* neither: a crash, the watchdog or the power went */
+};
+
+/* The last bytes of the file, which may begin inside a line; *up_ms gets the last line's uptime. */
+enum logtail logtail_read(const char *s, size_t n, uint32_t *up_ms);
+
 uint32_t logring_crc32(uint32_t crc, const void *data, size_t n);
 
 #endif
