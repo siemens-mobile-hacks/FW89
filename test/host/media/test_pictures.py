@@ -685,6 +685,24 @@ class Pictures(unittest.TestCase):
                 self.assertEqual(self.probe(p)['format'], formats[name.split('.')[1]])
                 self.close_to(self.decode(p), over(Image.open(p)), 0.01, 1, name)
 
+    def test_bmp_top_down(self):
+        im = scene(61, 40)  # rows padded to four bytes
+        a = np.asarray(im)[..., ::-1]
+        rows = b''.join(r.tobytes() + b'\0' for r in a)
+        p = self.path('down.bmp')
+        p.write_bytes(b'BM' + struct.pack('<IIIIiiHHIIiiII', 54 + len(rows), 0, 54, 40, 61, -40, 1,
+                                          24, 0, len(rows), 0, 0, 0, 0) + rows)
+        self.close_to(self.decode(p), np.asarray(im), 0.0, 0, 'top-down')
+
+    def test_read_ahead(self):
+        """Files of many reads, which a thread does ahead of the decoder."""
+        im = scene(700, 500)
+        for name, limit in (('a.png', 0), ('a.bmp', 0), ('a.ppm', 0), ('a.tga', 0), ('a.jpg', 40)):
+            p = self.save(im, name, **({'quality': 98, 'subsampling': 0} if limit else {}))
+            self.assertGreater(p.stat().st_size, 100_000, name)
+            self.close_to(self.decode(p), np.asarray(im), 2.0 if limit else 0.0, limit, name)
+            self.run_tool('decode-mem', p, 4096, 4096, self.path('mem.ppm'))
+
     def test_tga_needs_name_or_footer(self):
         p = self.save(scene(16, 16), 'x.tga')
         q = self.path('x-tga.bin')

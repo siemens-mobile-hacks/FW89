@@ -23,11 +23,12 @@
 #include <fw89/fw89.h>
 #include <fw89/system/download.h>
 
-#define PATH_MAX_LEN  512
-#define ZOOM_PIXELS   (1024u * 1024u) /* an animation's copy, for every zoom */
-#define POLL_MS       40
-#define SHOW_AFTER_MS 300 /* the progress dialog, for decodes that take longer */
-#define PROGRESS_MS   250 /* between its updates: each redraws the dialog */
+#define PATH_MAX_LEN 512
+#define ZOOM_PIXELS  (1024u * 1024u) /* an animation's copy, for every zoom */
+#define POLL_MS      40
+/* The progress dialog, only for slow decodes: drawing it takes some 100 ms from the decode. */
+#define SHOW_AFTER_MS 1000
+#define PROGRESS_MS   500 /* between its updates: each redraws the dialog */
 #define STACK_SIZE    (64 * 1024)
 #define BG_RGB        0xFFFFFF /* under transparent pixels */
 #define MAX_VIEW      480
@@ -37,18 +38,20 @@
 /* Below the UI and powerd (100), which a decode of many seconds would otherwise starve until the
    watchdog switches the phone off; above mediad's scans (90). */
 #define JOB_PRIORITY 95
+/* The folder's listing gives way to the decode of the picture that was opened. */
+#define LIST_PRIORITY 94
 
 struct rect {
 	uint32_t x, y, w, h;
 };
 
-static bool spawn(void *(*fn)(void *), void *arg) {
+static bool spawn(void *(*fn)(void *), void *arg, int priority) {
 	pthread_attr_t attr;
 	pthread_t t;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, STACK_SIZE);
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	struct sched_param sp = {.sched_priority = JOB_PRIORITY};
+	struct sched_param sp = {.sched_priority = priority};
 	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
 	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
 	pthread_attr_setschedparam(&attr, &sp);
@@ -257,7 +260,7 @@ static struct job *job_start(enum job_kind kind, const char *path, uint32_t max_
 }
 
 static struct job *job_go(struct job *j) {
-	if (j && !spawn(job_run, j)) {
+	if (j && !spawn(job_run, j, JOB_PRIORITY)) {
 		pthread_mutex_destroy(&j->lock);
 		pthread_cond_destroy(&j->cond);
 		free(j);
@@ -1243,7 +1246,7 @@ static void load_folder(struct viewer *v, const char *path) {
 	atomic_init(&l->done, false);
 	snprintf(l->dir, sizeof(l->dir), "%s", v->dir);
 	snprintf(l->self, sizeof(l->self), "%s", fw89_path_name(path));
-	if (!spawn(lister_run, l)) {
+	if (!spawn(lister_run, l, LIST_PRIORITY)) {
 		free(l);
 		return;
 	}

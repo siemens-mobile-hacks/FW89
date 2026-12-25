@@ -29,6 +29,7 @@ add_library(fw89_picture STATIC
 	src/picture/png.c
 	src/picture/png_write.c
 	src/picture/probe.c
+	src/picture/raw.c
 	src/picture/small.c
 	src/picture/stb.c
 	src/picture/webp.c
@@ -38,6 +39,7 @@ target_include_directories(fw89_picture PUBLIC include PRIVATE "${FW89_ROOT}/thi
 target_link_libraries(fw89_picture PRIVATE fw89_jpeg fw89_miniz)
 set_target_properties(fw89_picture PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(fw89_picture PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(fw89_picture PRIVATE ${FW89_CODEC_FLAGS})
 # Damaged data overflows the IDCTs' int arithmetic, whose results are clamped.
 set_source_files_properties(src/picture/stb.c src/picture/webp.c PROPERTIES COMPILE_OPTIONS -fwrapv)
 

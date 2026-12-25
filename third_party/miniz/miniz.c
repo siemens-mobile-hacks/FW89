@@ -2481,7 +2481,9 @@ extern "C"
         tinfl_bit_buf_t bit_buf;
         const mz_uint8 *pIn_buf_cur = pIn_buf_next, *const pIn_buf_end = pIn_buf_next + *pIn_buf_size;
         mz_uint8 *pOut_buf_cur = pOut_buf_next, *const pOut_buf_end = pOut_buf_next ? pOut_buf_next + *pOut_buf_size : NULL;
-        size_t out_buf_size_mask = (decomp_flags & TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) ? (size_t)-1 : ((pOut_buf_next - pOut_buf_start) + *pOut_buf_size) - 1, dist_from_out_buf_start;
+        size_t out_buf_size_mask = (decomp_flags & TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) ? (size_t)-1 : ((decomp_flags & TINFL_FLAG_WINDOW_32K) ? TINFL_LZ_DICT_SIZE : (pOut_buf_next - pOut_buf_start) + *pOut_buf_size) - 1, dist_from_out_buf_start;
+        /* FW89: where a match's source has to end to be copied without wrapping. */
+        const mz_uint8 *const pSrc_limit = (decomp_flags & TINFL_FLAG_WINDOW_32K) ? pOut_buf_start + TINFL_LZ_DICT_SIZE : pOut_buf_end;
 
         /* Ensure the output buffer's size is a power of 2, unless the output buffer is large enough to hold the entire output file (in which case it doesn't matter). */
         if (((out_buf_size_mask + 1) & out_buf_size_mask) || (pOut_buf_next < pOut_buf_start))
@@ -2816,7 +2818,7 @@ extern "C"
 
                     pSrc = pOut_buf_start + ((dist_from_out_buf_start - dist) & out_buf_size_mask);
 
-                    if ((MZ_MAX(pOut_buf_cur, pSrc) + counter) > pOut_buf_end)
+                    if (pOut_buf_cur + counter > pOut_buf_end || pSrc + counter > pSrc_limit)
                     {
                         while (counter--)
                         {
