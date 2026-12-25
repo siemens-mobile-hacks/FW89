@@ -47,6 +47,9 @@
 #ifndef SAVE_QUIET_MS
 #define SAVE_QUIET_MS 2000
 #endif
+/* The UI reads a folder of thousands of files on its own thread. A scan in turns with it, over the
+ * driver's one sector buffer, made that ten times as long, up to the watchdog's switch-off. */
+#define HELD_MS 20
 #ifndef SAVE_EVERY_MS /* the host test's is shorter */
 #define SAVE_EVERY_MS 60000
 #endif
@@ -737,7 +740,8 @@ static void *daemon_main(void *arg) {
 		struct bus_msg m;
 		/* Messages wake it (mediad_stop() too); the timeouts are its own: a scan's next step,
 		   the preload, and the position's save, every SAVE_EVERY_MS while playing. */
-		int wait = d->scanning ? 0 : BUS_FOREVER;
+		bool held = d->scanning && d->cfg.ui_busy && d->cfg.ui_busy();
+		int wait = held ? HELD_MS : d->scanning ? 0 : BUS_FOREVER;
 		if (d->preload_set) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
 			wait = left <= 0 ? 0 : wait == BUS_FOREVER || left < wait ? left : wait;
@@ -754,7 +758,7 @@ static void *daemon_main(void *arg) {
 		int n = bus_recv(d->bus, &m, wait);
 		if (n >= 0)
 			handle(d, &m);
-		else if (d->scanning)
+		else if (d->scanning && !held)
 			scan_step(d);
 		preload_due(d);
 		if (d->card_gone && (int32_t)(now_ms() - d->gone_ms) >= 0) {

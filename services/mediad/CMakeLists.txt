@@ -50,6 +50,7 @@ add_library(fw89_mediad STATIC
 	src/scan.c
 	src/service.c
 	src/thumbs.c
+	src/writer.c
 )
 target_include_directories(fw89_mediad PUBLIC include)
 target_link_libraries(fw89_mediad PUBLIC fw89_tags fw89_bus PRIVATE fw89_path fw89_safefile fw89_text fw89_jpeg fw89_lodepng

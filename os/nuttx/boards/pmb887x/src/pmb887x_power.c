@@ -61,14 +61,15 @@ static int watchdog_thread(int argc, char *argv[]) {
 }
 #endif
 
-int pmb887x_power_initialize(void) {
-	int ret = 0;
-
+void pmb887x_watchdog_start(void) {
 #ifdef CONFIG_FW89_WATCHDOG
-	ret = kthread_create("watchdog", THREAD_PRIO, THREAD_STACK, watchdog_thread, NULL);
+	int ret = kthread_create("watchdog", THREAD_PRIO, THREAD_STACK, watchdog_thread, NULL);
 	if (ret < 0)
 		syslog(LOG_ERR, "wdt: thread failed: %d\n", ret);
 #endif
+}
+
+int pmb887x_power_initialize(void) {
 #ifndef CONFIG_PMB887X_SGOLD_FULL
 	pmic_init();
 	if (power_charger_init() == 0) {
@@ -86,5 +87,5 @@ int pmb887x_power_initialize(void) {
 			syslog(LOG_ERR, "charger: thread failed: %d\n", r);
 	}
 #endif
-	return ret < 0 ? ret : 0;
+	return 0;
 }

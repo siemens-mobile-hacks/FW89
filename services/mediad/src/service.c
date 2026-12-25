@@ -89,6 +89,7 @@ struct mediad *mediad_create(const struct mediad_config *cfg) {
 	snprintf(md->pack_path, sizeof(md->pack_path), "%s/thumbs.pack", md->cache_dir);
 	snprintf(md->queue_path, sizeof(md->queue_path), "%s/queue.m3u8", md->cache_dir);
 	snprintf(md->state_path, sizeof(md->state_path), "%s/queue.state", md->cache_dir);
+	md_writer_init(&md->state_writer, md->state_path);
 	memcpy(md->tc.sizes, cfg->thumb_sizes, sizeof(md->tc.sizes));
 	md->tc.bg = cfg->thumb_bg;
 	md->tc.png_max_pixels = cfg->thumb_png_max_pixels;
@@ -120,6 +121,7 @@ void mediad_destroy(struct mediad *md) {
 	md_scan_abort(md);
 	if (md->qlen)
 		mediad_save_state(md);
+	md_writer_wait(&md->state_writer);
 	mdx_close(&md->idx);
 	mdt_close(&md->thumbs);
 	md_free(md->items);

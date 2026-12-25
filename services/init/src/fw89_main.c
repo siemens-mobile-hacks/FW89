@@ -39,6 +39,7 @@
 
 #include <bus/bus.h>
 #include <ui/ui.h>
+#include <ui/port.h>
 #include <platform/board.h>
 #include <platform/dsp.h>
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
@@ -149,6 +150,10 @@ static bool card_away(void) {
 	return card.state == STORAGED_USB;
 }
 
+static bool ui_busy(void) {
+	return ui_port_busy(100);
+}
+
 static void start_mediad(void) {
 	struct mediad_daemon_config cfg = {
 	        .roots = {
@@ -159,6 +164,7 @@ static void start_mediad(void) {
 	        .priority = MEDIAD_PRIORITY,
 	        .card_away = card_away,
 	        .card_in_use = storaged_card_in_use,
+	        .ui_busy = ui_busy,
 	};
 	ui_cover_sizes(cfg.thumb_sizes, &cfg.thumb_bg);
 	printf("fw89_main: mediad %d\n", mediad_start(&cfg));

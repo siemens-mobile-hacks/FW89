@@ -200,14 +200,18 @@ static struct file saved(void) {
 	return s;
 }
 
+/* Waits for it up to 3 s: the write has a thread of its own. */
 static bool saved_song(unsigned i) {
-	struct file s = saved();
 	char name[20];
 	snprintf(name, sizeof(name), "s%02u.mp3", i);
 	size_t k = strlen(name);
-	for (size_t at = 0; at + k <= s.n; at++)
-		if (!memcmp(s.data + at, name, k))
-			return true;
+	for (int t = 0; t < 60; t++) {
+		struct file s = saved();
+		for (size_t at = 0; at + k <= s.n; at++)
+			if (!memcmp(s.data + at, name, k))
+				return true;
+		sleep_ms(50);
+	}
 	return false;
 }
 
@@ -244,8 +248,6 @@ static void test_saves(void) {
 	sleep_ms(300);
 	state_event(AUDIOD_PLAYING, now_open(), 1000);
 	sleep_ms(SAVE_EVERY_MS);
-	for (int i = 0; i < 60 && !saved_song(1); i++)
-		sleep_ms(50);
 	CHECK(saved_song(1));
 	/* Again while the same song plays, though not at every report. */
 	struct file a = saved();
@@ -278,8 +280,6 @@ static void test_saves_when_quiet(void) {
 	}
 	CHECK(changes == 0);
 	ask(MEDIAD_REQ_NEXT);
-	for (int i = 0; i < 100 && !saved_song(1); i++)
-		sleep_ms(50);
 	CHECK(saved_song(1));
 }
 
@@ -310,6 +310,24 @@ static void test_stopped_elsewhere(void) {
 	sleep_ms(300);
 	n = ask(MEDIAD_REQ_NOW);
 	CHECK(n.u.now.state == MEDIAD_STOPPED && n.u.now.pos == 1 && n.u.now.position_ms == 7000);
+}
+
+static _Atomic bool ui_works;
+
+static bool ui_busy(void) {
+	return ui_works;
+}
+
+/* A scan lets the UI read its folder first; requests are answered meanwhile. */
+static void test_scan_waits(void) {
+	ui_works = true;
+	ask(MEDIAD_REQ_RESCAN);
+	sleep_ms(500);
+	CHECK(ask(MEDIAD_REQ_STATUS).u.status.scanning);
+	ui_works = false;
+	for (int i = 0; i < 60 && ask(MEDIAD_REQ_STATUS).u.status.scanning; i++)
+		sleep_ms(50);
+	CHECK(!ask(MEDIAD_REQ_STATUS).u.status.scanning);
 }
 
 static bool card_in_use(void) {
@@ -602,14 +620,15 @@ int main(int argc, char **argv) {
 		return 1;
 	pthread_create(&thread, NULL, audiod_main, NULL);
 	struct mediad_daemon_config cfg = {.roots = {MEDIAD_ROOT_CARD, root}, .cache_dir = cache, .playlist_dir = root,
-	        .settings_dir = cache, .card_in_use = card_in_use};
+	        .settings_dir = cache, .card_in_use = card_in_use, .ui_busy = ui_busy};
 	CHECK(mediad_start(&cfg) == 0);
 	for (int i = 0; i < 60 && ask(MEDIAD_REQ_STATUS).u.status.tracks != SONGS; i++)
 		sleep_ms(50);
 	if (!failures) {
 		test_two_nexts();
 		test_saves();
-	test_saves_when_quiet();
+		test_saves_when_quiet();
+		test_scan_waits();
 		test_stopped_elsewhere();
 		test_card_leaves();
 		test_preload_leaves();

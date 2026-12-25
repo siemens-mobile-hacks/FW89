@@ -19,6 +19,8 @@ void ui_core_key(const struct fw89_key *k);
 uint32_t ui_core_tick(void);
 /* Another thread wants the UI thread to run its loop now (a command, a font change). */
 void ui_port_wake(void);
+/* Whether the UI thread has worked for more than ms without a pause. Any thread. */
+bool ui_port_busy(uint32_t ms);
 void ui_core_trace(void);
 /* A port whose services start after the UI sets ui_power.starting before ui_core_init() and
    calls this once they have started: the boot screen can close. */

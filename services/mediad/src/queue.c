@@ -485,19 +485,21 @@ int mediad_queue_save(struct mediad *md, const char *name) {
 }
 
 int mediad_save_state(struct mediad *md) {
+	size_t n = sizeof(struct state_file) + md->qlen * sizeof(uint32_t);
 	struct state_file *st;
-	struct safefile f;
 	int r;
 
 	if (md->queue_unread || md->queue_held)
 		return MEDIAD_EOK;
-	/* The position alone is saved while a song plays: the list isn't written again for it. */
-	if (!md->queue_saved || access(md->queue_path, F_OK) < 0) {
+	/* The position alone is saved while a song plays: the list isn't written again for it. Looking
+	 * for the file would wait for a write that runs. */
+	if (!md->queue_saved ||
+	        (!md_writer_busy(&md->state_writer) && access(md->queue_path, F_OK) < 0)) {
 		if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
 			return r;
 		md->queue_saved = true;
 	}
-	st = md_calloc(1, sizeof(*st));
+	st = md_calloc(1, n);
 	if (!st)
 		return MEDIAD_ENOMEM;
 	st->magic = STATE_MAGIC;
@@ -509,17 +511,14 @@ int mediad_save_state(struct mediad *md) {
 	st->repeat = md->repeat;
 	if (current_track(md) != MDX_NONE)
 		mdx_track_path(&md->idx, current_track(md), st->current, sizeof(st->current));
-	if (safefile_begin(&f, md->state_path) < 0) {
-		md_free(st);
-		return MEDIAD_EIO;
-	}
-	safefile_write(&f, st, sizeof(*st));
-	safefile_write(&f, md->order, md->qlen * sizeof(uint32_t));
-	md_free(st);
-	return safefile_commit(&f) == 0 ? MEDIAD_EOK : MEDIAD_EIO;
+	if (md->qlen)
+		memcpy(st + 1, md->order, md->qlen * sizeof(uint32_t));
+	md_writer_put(&md->state_writer, st, n);
+	return MEDIAD_EOK;
 }
 
 bool md_queue_back(struct mediad *md) {
+	md_writer_wait(&md->state_writer);
 	struct state_file *st = md_calloc(1, sizeof(*st));
 	off_t size;
 	uint32_t id;
@@ -547,6 +546,7 @@ int md_queue_load(struct mediad *md) {
 	int fd;
 	bool have_state = false;
 
+	md_writer_wait(&md->state_writer);
 	md->qlen = 0;
 	md->cur = MDX_NONE;
 	md->queue_held = false;

@@ -724,6 +724,37 @@ static void case_long_utf8(void) {
 	EQ(FAT.rmdir(&g_mnt, "long"), 0);
 }
 
+/* A listing goes on in the middle of a long name written meanwhile: a removal by the short name it
+ * gives then takes the whole name along, and the next file there is listed. */
+static void case_listing_moved(void) {
+	struct fs_dirent_s *dir;
+	struct dirent e;
+
+	EQ(FAT.mkdir(&g_mnt, "moved", 0777), 0);
+	EQ(put("moved/F1.TXT", 10, 1), 0);
+	EQ(put("moved/F2.TXT", 10, 2), 0);
+	EQ(put("moved/F3.TXT", 10, 3), 0);
+	EQ(put("moved/LAST.TXT", 10, 4), 0);
+	EQ(FAT.opendir(&g_mnt, "moved", &dir), 0);
+	do
+		EQ(FAT.readdir(&g_mnt, dir, &e), 0);
+	while (strcasecmp(e.d_name, "F1.TXT"));
+	EQ(FAT.unlink(&g_mnt, "moved/F1.TXT"), 0);
+	EQ(FAT.unlink(&g_mnt, "moved/F2.TXT"), 0);
+	EQ(FAT.unlink(&g_mnt, "moved/F3.TXT"), 0);
+	EQ(put("moved/A longer name.txt", 10, 5), 0);
+	EQ(FAT.readdir(&g_mnt, dir, &e), 0);
+	if (strcasecmp(e.d_name, "LAST.TXT")) {
+		char path[sizeof(e.d_name) + 8];
+		snprintf(path, sizeof(path), "moved/%s", e.d_name);
+		EQ(FAT.unlink(&g_mnt, path), 0);
+	}
+	FAT.closedir(&g_mnt, dir);
+	int had = (int)entries("moved");
+	EQ(put("moved/F9.TXT", 10, 6), 0);
+	EQ(entries("moved"), had + 1);
+}
+
 /* --- The card pulled while threads use it --------------------------------------------------- */
 
 static void *look_up(void *arg) {
@@ -797,7 +828,7 @@ int main(int argc, char **argv) {
 	        {"short-names", case_short_names}, {"parent", case_parent},
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
-	        {"long-utf8", case_long_utf8},
+	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
 	        {"pulled", case_pulled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;

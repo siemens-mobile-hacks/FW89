@@ -538,6 +538,14 @@ static void wdt_ping(void *ctx) {
 
 static const struct watchdog_source wdt_source = {wdt_pending, wdt_ping, NULL};
 
+/* When the thread began its present round, in ms and never 0 then; 0 while it waits. */
+static atomic_uint round_ms;
+
+bool ui_port_busy(uint32_t ms) {
+	uint32_t from = atomic_load(&round_ms);
+	return from && lv_tick_get() - from > ms;
+}
+
 static void *ui_thread(void *arg) {
 	(void)arg;
 	start.ret = setup();
@@ -549,6 +557,7 @@ static void *ui_thread(void *arg) {
 		watchdog_source(wdt, &wdt_source);
 	for (;;) {
 		watchdog_beat(wdt);
+		atomic_store(&round_ms, lv_tick_get() | 1u);
 		/* Drained before the flag clears (as telephony's status thread). */
 		char drain[16];
 		while (wake_fd[0] >= 0 && read(wake_fd[0], drain, sizeof(drain)) > 0)
@@ -621,6 +630,7 @@ static void *ui_thread(void *arg) {
 		int wait = until == UI_TICK_NONE ? -1 : until > INT32_MAX ? INT32_MAX : (int)until;
 		if (wait != 0)
 			watchdog_idle(wdt);
+		atomic_store(&round_ms, 0);
 		poll(pfd, 3, wait);
 	}
 	return NULL;

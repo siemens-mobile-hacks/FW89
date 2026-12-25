@@ -13,7 +13,7 @@ a directory forgets them.
 diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
 --- a/fs/fat/fs_fat32.c
 +++ b/fs/fat/fs_fat32.c
-@@ -3032,6 +3032,9 @@ static int fat_readdir(FAR struct inode *mountpt,
+@@ -3032,11 +3032,15 @@ static int fat_readdir(FAR struct inode *mountpt,
  {
    FAR struct fat_dirent_s *fdir;
    FAR struct fat_mountpt_s *fs;
@@ -23,7 +23,31 @@ diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
    unsigned int dirindex;
    FAR uint8_t *direntry;
    uint8_t ch;
-@@ -3112,9 +3115,32 @@ static int fat_readdir(FAR struct inode *mountpt,
+   uint8_t attribute;
+   bool found;
++  bool known;
+   int ret;
+ 
+   /* Sanity checks */
+@@ -3069,6 +3073,17 @@ static int fat_readdir(FAR struct inode *mountpt,
+   entry->d_name[0] = '\0';
+   found = false;
+ 
++  /* FW89: whether what stands before the entry is known.  After a change in
++   * the directory the listing may go on in the middle of a long file name.
++   */
++
++  known = false;
++  for (i = 0; i < FAT_NLAST; i++)
++    {
++      known |= fs->fs_last[i].le_dir == dir &&
++               fs->fs_last[i].le_gen == fs->fs_lastgen;
++    }
++
+   while (fdir->dir.fd_currsector && !found)
+     {
+       ret = fat_fscacheread(fs, fdir->dir.fd_currsector);
+@@ -3112,9 +3127,46 @@ static int fat_readdir(FAR struct inode *mountpt,
             * several directory entries.
             */
  
@@ -50,12 +74,35 @@ diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
 +              last->le_lfncluster   = first.fd_currcluster;
 +              last->le_lfnsector    = first.fd_currsector;
 +              last->le_lfnoffset    = DIRSEC_BYTENDX(fs, first.fd_index);
-+              strlcpy(last->le_name, entry->d_name, sizeof(last->le_name));
 +              last->le_gen          = fs->fs_lastgen;
++
++              /* A short name whose long one may begin further up is left to
++               * the search, which finds all of the file's entries.
++               */
++
++              if (!known && attribute != LDDIR_LFNATTR)
++                {
++                  last->le_name[0] = '\0';
++                }
++              else
++                {
++                  strlcpy(last->le_name, entry->d_name,
++                          sizeof(last->le_name));
++                }
++
 +
                /* The name was successfully extracted.  Re-read the
                 * attributes:  If this is long directory entry, then the
                 * attributes that we need will be the final, short file
+@@ -3158,6 +3210,8 @@ static int fat_readdir(FAR struct inode *mountpt,
+             }
+         }
+ 
++      known = ch == DIR0_EMPTY || attribute != LDDIR_LFNATTR;
++
+       /* Set up the next directory index */
+ 
+       if (fat_nextdirentry(fs, &fdir->dir) != OK)
 diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
 --- a/fs/fat/fs_fat32.h
 +++ b/fs/fat/fs_fat32.h

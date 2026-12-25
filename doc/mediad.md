@@ -361,7 +361,8 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
 - **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
   and every 60 s while playing, with the position. Except for a stop, that waits until nothing was
   asked of mediad for 2 s: on a full volume a save takes seconds, and the UI waits for the answer to
-  a key's request. `queue.m3u8` is written only when the list
+  a key's request. The state file is written on a thread of its own (`src/writer.c`), which ends
+  after it, so requests are answered during the write; only a new list is written by the service. `queue.m3u8` is written only when the list
   changed.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
   turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.

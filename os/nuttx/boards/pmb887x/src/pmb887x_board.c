@@ -293,4 +293,7 @@ void board_late_initialize(void) {
 #ifdef CONFIG_FS_FAT
 	fw89_card_initialize();
 #endif
+#if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
+	pmb887x_watchdog_start();
+#endif
 }

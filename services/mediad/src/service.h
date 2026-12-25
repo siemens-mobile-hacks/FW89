@@ -3,6 +3,7 @@
 #define FW89_MEDIAD_SERVICE_H
 
 #include "internal.h"
+#include "writer.h"
 
 #define MD_DIR_MAX 160
 
@@ -34,6 +35,7 @@ struct mediad {
 	uint32_t position_ms;
 	uint32_t rng;
 	uint32_t failures;
+	struct md_writer state_writer;
 	bool queue_saved;  /* queue_path holds items */
 	bool queue_unread; /* queue_path holds a queue that couldn't be loaded yet: not overwritten */
 	bool queue_held;   /* queue_path holds the queue as it was with the drive that is out: not

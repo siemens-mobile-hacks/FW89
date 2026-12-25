@@ -310,7 +310,9 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
   apart so that the wake-up's latency keeps the gap within 2.2 s (`hal_pmic_wdt_serve()`: a toggle
   if 450 ms have passed since the last, facts 16–17), and before an SCCU sleep as the stock's
   watchdog client ([clocks.md](clocks.md) fact 30). Until the check's first toggle, during the boot,
-  the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed).
+  the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed). The
+  thread starts after the mounts (`pmb887x_watchdog_start()`): they run above its priority, and the
+  repair of a cut reclaim takes seconds.
   Busy-waits with interrupts off poll it too (`hal_pmic_wdt_poll()`, the RTC's 700 ms oscillator
   start, [rtc.md](rtc.md)).
 - **It toggles only under a lease.** `hal_pmic_wdt_lease(us)` lets it serve for that long.

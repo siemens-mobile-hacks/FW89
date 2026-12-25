@@ -878,6 +878,7 @@ static void test_save_position(void) {
 	CHECK(mediad_queue_remove(md, 1) == MEDIAD_EOK && mediad_save_state(md) == MEDIAD_EOK);
 	CHECK(stat(list, &b) == 0 && a.st_ino != b.st_ino);
 	close(fd);
+	CHECK(md_writer_wait(&md->state_writer));
 	unlink(list);
 	CHECK(mediad_save_state(md) == MEDIAD_EOK && stat(list, &b) == 0);
 	mediad_destroy(md);
@@ -1362,7 +1363,9 @@ static int queue_state(struct mediad *md) {
 }
 
 static int cut_save_state(void *ctx) {
-	return mediad_save_state(ctx) == MEDIAD_EOK ? 0 : 1;
+	struct mediad *md = ctx;
+	int ret = mediad_save_state(md);
+	return md_writer_wait(&md->state_writer) && ret == MEDIAD_EOK ? 0 : 1;
 }
 
 static int index_state(struct mediad *md) {
@@ -1407,6 +1410,7 @@ static void test_cuts(void) {
 	CHECK(mediad_queue_set(md, MDX_V_ALBUM_TRACKS, album, 0) == MEDIAD_EOK);
 	cut_len[0] = md->qlen;
 	CHECK(mediad_save_state(md) == MEDIAD_EOK);
+	md_writer_wait(&md->state_writer); /* the cases fork */
 	mediad_set_shuffle(md, true);
 	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 3) == MEDIAD_EOK);
 	cut_len[1] = md->qlen;
@@ -1473,6 +1477,7 @@ static void test_mixed_queue(void) {
 		uint32_t old = p.played;
 		mediad_player_event(md, MEDIAD_PE_POSITION, 61234);
 		CHECK(mediad_save_state(md) == MEDIAD_EOK);
+		md_writer_wait(&md->state_writer);
 		struct snap state = slurp(wpath("mixed-cache/queue.state"));
 		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, start[i][1]) == MEDIAD_EOK);
 		mediad_destroy(md);
