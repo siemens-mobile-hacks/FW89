@@ -1161,7 +1161,8 @@ ringing at the restart does.
 - **Focus:** a full-width accent bar with `onAccent` text and icons. Secondary text on it is 78 %
   opaque.
 - **Wallpaper:** the idle screen's is a dark gradient with a coral glow and faint rings in the
-  bottom left corner. In the firmware it is an image, not drawn. A picture of the user's (JPEG or
+  bottom left corner. In the firmware it is an image, not drawn: packed in the
+  flash, and unpacked into RAM while it is used. A picture of the user's (JPEG or
   PNG, `fw89_wallpaper_set`) replaces it: mediad's decoders fit it to the screen, cropping the
   middle, once, and the result is kept as RGB565 in `/data/fw89var/settings/wallpaper`.
 - **Covers:** songs without art get a neutral placeholder with a note icon.
