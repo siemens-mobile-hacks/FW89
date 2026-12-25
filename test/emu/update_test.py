@@ -175,12 +175,18 @@ class Test:
         self.wait(r'updater: \w+, \d+ files', start, 60, 'the updater starts')
         return start
 
-    def finish(self, start, blocks_max):
+    def finish(self, start, blocks_max, parts):
         self.wait(r'updater: checked', start, 300, 'the update is checked')
         self.shot('writing')
         m = self.wait(r'updater: (\d+) blocks, (\d+) of them already right', start, 900, 'the writes')
         written = int(m[1]) - int(m[2])
         self.check(1 <= written <= blocks_max, f'{written} of {m[1]} blocks written')
+        b = self.wait(r'updater: (\d+) bytes written, (\d+) already there', start, 60, 'the counts')
+        total = sum(len(data) for _, data in parts)
+        self.check(int(b[1]) > 0 and int(b[1]) + int(b[2]) == total,
+                   f'{b[1]} bytes written and {b[2]} already there make {total}')
+        self.wait(r'updater: done', start, 60, 'the end')
+        self.shot('done')
         self.wait(r'fw89_main: START board', start, 200, 'the new firmware starts')
         self.wait(r'fw89_main: ui', start, 200, 'its UI starts')
         bad = [x for x in self.text(start).splitlines() if BAD.search(x)]
@@ -247,7 +253,7 @@ class Test:
             self.wait(r'fw89_main: start board', start, 200, 'the old firmware starts')
             parts = []
         else:
-            self.finish(start, 2)
+            self.finish(start, 2, parts)
         self.emu('stop', self.name)
         self.compare(before, parts)
         if self.case == 'dyb':
@@ -285,7 +291,7 @@ class Test:
             self.send('cp /card/new.upd89 /data/new.upd89', r'cp ')
             self.send('echo copied-$?', r'copied-0', 300)
             path = '/data/new.upd89'
-        self.finish(self.install(path), 40)
+        self.finish(self.install(path), 40, parts)
         self.emu('stop', self.name)
         self.compare(base.read_bytes(), parts)
 

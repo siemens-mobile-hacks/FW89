@@ -51,7 +51,8 @@ its contents.
 1. `fw89_update_read()` (`ui/sdk/update.c`) checks the manifest, the places and the image's header
    for the prompt. The CRCs are the updater's.
 2. `fw89_update_install()` draws the updater's screens in the phone's language and theme, because the
-   updater has no fonts, and makes the request (`platform/updater.h`).
+   updater has no fonts (it puts its numbers together from pictures of the digits), and makes the
+   request (`platform/updater.h`).
 3. powerd refuses below 30 % battery, with a charger too: step 4 stops charging, and the updater
    doesn't charge. Else it does the restart's steps: Bluetooth and the radio off, audio stopped,
    settings and logs written, `sync()`.
@@ -85,7 +86,8 @@ is the one thing that stops it.
    header. An error here says so on the screen and restarts the phone as it was.
 2. From the lowest address up, each erase block that holds the wanted data already is left alone. The
    others are unlocked, erased if they aren't blank where they change, programmed, compared and
-   locked again, with three tries each.
+   locked again, with three tries each. The screen counts how much of the update is done, and how
+   much of that was written and how much was already there.
 3. If the card is taken out it asks for it, for up to 30 minutes, and goes on with the same card.
 4. The phone restarts. After an error in step 2 the screen says that the phone may not start; the
    cable then writes the firmware ([install.md](install.md), "When FW89 doesn't start").
