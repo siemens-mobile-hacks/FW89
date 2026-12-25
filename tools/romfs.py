@@ -3,7 +3,7 @@
 """Makes a ROMFS image (the format of Linux's Documentation/filesystems/romfs.rst, which NuttX's
 fs/romfs reads) of the given files in its root, padded to 512-byte sectors, and an assembler file
 that carries it as fw89_rom ... fw89_rom_end for the board's /rom (os/nuttx/boards/pmb887x/src/
-fw89_rom.c): FW89's MIDP 2.0 classes in every image with Java (D61, D68)."""
+fw89_rom.c): the icon packs (D149), and FW89's MIDP 2.0 classes in every image with Java (D61, D68)."""
 import argparse
 import struct
 from pathlib import Path

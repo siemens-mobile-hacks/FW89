@@ -167,6 +167,30 @@ static int missing(void) {
 	return ret;
 }
 
+/* A pack of the image: in the list, can be exported, not deleted or replaced. */
+static int in_image(const char *id) {
+	char path[256], copy[256];
+	struct fw89_icon_pack_info info;
+	struct fw89_icon_install *in;
+	snprintf(path, sizeof(path), ICONS_ROM_DIR "/%s.7cicons", id);
+	int ret = fw89_icon_pack_info(id, &info);
+	if (ret || !fw89_icon_pack_in_image(id))
+		return bad("info", (unsigned)-ret, 0);
+	bool found = false;
+	for (unsigned i = 0; i < fw89_icon_pack_count(info.group); i++)
+		found |= !strcmp(fw89_icon_pack_id(info.group, i), id);
+	if (!found)
+		return bad("listed", 0, 1);
+	if ((ret = fw89_icon_pack_delete(id)) != -EPERM)
+		return bad("delete", (unsigned)-ret, EPERM);
+	if ((ret = fw89_icon_install_open(path, &in)) != -EPERM)
+		return bad("install", (unsigned)-ret, EPERM);
+	if ((ret = fw89_icon_pack_export(id, TEST_SETTINGS_DIR, copy, sizeof(copy))))
+		return bad("export", (unsigned)-ret, 0);
+	ret = fw89_icon_pack_file_info(copy, &info);
+	return ret || strcmp(info.id, id) ? bad("copy", (unsigned)-ret, 0) : 0;
+}
+
 static int command(fw89_app *app, int argc, char *argv[]) {
 	const char *step = argv[0], *arg = argc > 1 ? argv[1] : "";
 	unsigned n = argc > 2 ? (unsigned)atoi(argv[2]) : 0;
@@ -194,6 +218,10 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (!strcmp(step, "still"))
 		return still(arg, n);
+	if (!strcmp(step, "in-image"))
+		return in_image(arg);
+	if (!strcmp(step, "select"))
+		return fw89_icon_pack_select(FW89_ICONS_APPS, arg);
 	if (!strcmp(step, "missing"))
 		return missing();
 	if (!strcmp(step, "reset"))

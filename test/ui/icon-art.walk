@@ -2,7 +2,8 @@
 # The icon packs' pictures and the stored choice (ctest ui.icon_art.<board>, test/host/ui/icon_art.c):
 # "play APP" shows an app's icon and starts its animation, "played FRAMES FPS" checks when each frame
 # was drawn, "ended FRAMES" that the still picture came after so many, "decoded N" how many pictures
-# were since the last time, "still APP RED" the picture an app gets.
+# were since the last time, "still APP RED" the picture an app gets, "in-image ID"
+# the rules for a pack of the image.
 cfg noanim=0 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
 status batt=76 card=0 play=none charging=0 locked=0
 ui icon_art install {root}/test/ui/icons/moving.7cicons
@@ -77,3 +78,11 @@ ui icon_art stored user.lost
 ui icon_art reset
 ui icon_art gone test.lost
 ui icon_art gone user.lost
+# --- A pack of the image: chosen, kept, and still there after Reset settings
+ui icon_art in-image fw89.tango.apps
+ui icon_art select fw89.tango.apps
+ui icon_art stored fw89.tango.apps
+ui icon_art reset
+ui icon_art gone fw89.tango.apps
+ui icon_art in-image fw89.tango.apps
+ui icon_art in-image fw89.lucide.status

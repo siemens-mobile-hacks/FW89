@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """ui/theme/icon_pack.c: .7cicons files, valid, broken and randomly damaged, against what this file
-expects of them. test_icon_pack.py ICON_PACK_DUMP
+expects of them; and the packs of the image, made by tools/ui/icon_packs.py into the DIRs.
+test_icon_pack.py ICON_PACK_DUMP DIR...
 """
 import json
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -178,7 +180,7 @@ def main():
             r = subprocess.run([dump, *paths, *lookups], capture_output=True, text=True, timeout=120)
         if r.returncode:
             sys.exit(f'{dump}: exit code {r.returncode}\n{r.stderr[-3000:]}')
-        return [p.strip().split('\n') for p in r.stdout.split('file ')[1:]]
+        return [p.strip().split('\n') for p in re.split(r'^file ', r.stdout, flags=re.M)[1:]]
 
     cases = list(bad())
     for (why, _, error), got in zip(cases, run([c[1] for c in cases]), strict=True):
@@ -219,6 +221,15 @@ def main():
         got = run([kept.read_bytes(), data])
         if got[0] != got[1] or got[0][0] != '0' or any(f' {EBADMSG}' in line for line in got[0][2:]):
             failures.append(f'{kept}: not what make.py draws')
+
+    for folder in sys.argv[2:]:
+        files = sorted(Path(folder).glob('*.7cicons'))
+        if not files:
+            failures.append(f'{folder}: no packs')
+        for file, got in zip(files, run([f.read_bytes() for f in files]), strict=True):
+            if got[0] != '0' or got[1].split('|')[0] != file.stem or len(got) < 10 or \
+                    any(line.endswith(f' {EBADMSG}') for line in got[2:]):
+                failures.append(f'{file}: {got[:3]}')
 
     # Damage anywhere: any answer, no crash (ASan, UBSan).
     rng = random.Random(1)

@@ -18,11 +18,42 @@ expect settings/icons
 shot groups
 key center
 expect settings/icon-packs
-shot none
-key soft_left                # nothing to export or delete yet
+shot none                    # FW89's own and those of the image
+key soft_left                # nothing to export or delete
 expect settings/icon-packs+sheet
 shot options
 key soft_right
+# --- A pack of the image: used at once, exported but not deleted
+key down
+key down
+key center
+shot shipped
+key soft_left
+expect settings/icon-packs+sheet
+shot shipped-options
+key down
+key center
+expect settings/icon-pack-info
+shot shipped-info
+key soft_right
+key soft_right
+expect settings/icons
+key down
+key center
+key down
+key down
+key center
+shot shipped-system
+key up
+key up
+key center
+key soft_right
+key up
+key center
+expect settings/icon-packs
+key up
+key up
+key center                   # FW89's own again
 # --- Installing: its details, then it is in use at once
 ui settings open icons:{root}/test/ui/icons/shapes.7cicons
 expect settings/icon-pack-install
@@ -31,7 +62,7 @@ key center
 wait 3000
 expect settings/icon-packs+toast
 shot installed
-key down
+key up                       # Shapes, the last
 key soft_left
 expect settings/icon-packs+sheet
 shot options-installed

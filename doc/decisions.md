@@ -566,8 +566,8 @@ the stock firmware checks at boot. See [storage.md](storage.md#sieffs-the-phones
 
 An installed image mounts the stock's three volumes in place, or FW89's one volume over the whole
 data region. An entirely erased region is formatted; any other content that isn't recognised is
-neither mounted nor written. Files that are part of the image (the MIDP classes) are a ROMFS on
-`/rom`, read from the image's own bytes, so nothing is copied to `/data` at start. See
+neither mounted nor written. Files that are part of the image (the MIDP classes, the icon packs) are
+a ROMFS on `/rom`, read from the image's own bytes, so nothing is copied to `/data` at start. See
 [storage.md](storage.md#file-systems).
 
 ## D69. The S68 is a board of its own, in the S75's image
@@ -1347,6 +1347,13 @@ Details: [ui/themes.md](ui/themes.md).
 FW89 reads 7cmOS's `.7cicons` files as they are, like its colour schemes (D148). Its own icons stay
 fonts: they follow the text colour and need no memory, and an icon a pack lacks is always there.
 
+- **Four free sets are in the image** (Fluent Emoji, Lucide, Pixelarticons, Tango), so that there is a
+  choice without a file. They are `.7cicons` files in `/rom`: the same reader and lists as installed
+  ones, no copy in `/data` that a reset or an update must look after, and nothing to delete. A package
+  in the apps area could be removed and would need installing.
+- **They are chosen by licence first:** public domain, MIT, ISC, Apache-2.0, BSD or CC BY, checked in the
+  set's own licence file at the vendored version. No brands' logos and nothing of a phone maker.
+- **They hold only their screen's sizes,** which costs an image about 0.35 MB instead of 0.65 MB.
 - 7cmOS's built-in packs aren't in FW89. A file that falls back on one gets FW89's icons.
 - No trial before keeping, unlike a colour scheme: icons don't make the screen unreadable.
 - `struct fw89_row` has a field for the app a row stands for, so the pictures are the firmware's and an

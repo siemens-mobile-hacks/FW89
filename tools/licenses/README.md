@@ -57,7 +57,7 @@ has it (D12).
 
 - a component's licence file is missing;
 - a vendored directory (`third_party/*`, `third_party/codecs/*`, `assets/fonts`,
-  `assets/fonts/pixel`, `assets/icons/phosphor`, `assets/images/boot`) has no licence file, or
+  `assets/fonts/pixel`, `assets/icons/phosphor`, `assets/icons/packs/*`, `assets/images/boot`) has no licence file, or
   has one that no component shows, unless `[exempt]` names it with the reason;
 - a component's row is not in `THIRD_PARTY.md`, or a row whose place is in the tree is neither a
   component nor in `[excluded]` with the reason;

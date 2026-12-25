@@ -15,8 +15,9 @@ endif()
 # src/svc_test.c is the SVC behaviour test (D17). src/net_cmd.c ("fw89 net status") and
 # src/httpd.c ("fw89 httpd", the browser's test page on the loopback address) need the network
 # stack every FW89 configuration has (configs/common/net.defconfig).
-# Builds with Java carry the MIDP classes as the ROMFS image the board mounts on /rom
-# (tools/romfs.py, os/nuttx/boards/pmb887x/src/fw89_rom.c; D68): nothing is copied to /data.
+# The image carries files as the ROMFS image the board mounts on /rom (tools/romfs.py,
+# os/nuttx/boards/pmb887x/src/fw89_rom.c; D68), so that nothing is copied to /data: the icon packs
+# (D149) and, in builds with Java, the MIDP classes.
 add_library(fw89_init OBJECT src/fw89_main.c)
 if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
 	target_sources(fw89_init PRIVATE
@@ -74,12 +75,23 @@ if(FW89_JAVA)
 	endif()
 	target_link_libraries(fw89_init PUBLIC fw89_javad)
 	target_include_directories(fw89_init PRIVATE "${FW89_ROOT}/services/java/include")
-	set(midp_jar "${FW89_ROOT}/build/midp20/midp20.jar")
+endif()
+set(rom_files)
+if(FW89_JAVA)
+	list(APPEND rom_files "${FW89_ROOT}/build/midp20/midp20.jar")
+endif()
+# The 8 MiB S66 RAM image needs its SDRAM for the heap.
+if(NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
+	include("${FW89_ROOT}/ui/icon_packs.cmake")
+	fw89_icon_packs(icon_packs "${CMAKE_CURRENT_BINARY_DIR}/icons" ${FW89_BOARD})
+	list(APPEND rom_files ${icon_packs})
+endif()
+if(rom_files)
 	set(rom_img "${CMAKE_CURRENT_BINARY_DIR}/rom.img")
 	set(rom_asm "${CMAKE_CURRENT_BINARY_DIR}/rom_data.S")
 	add_custom_command(OUTPUT "${rom_img}" "${rom_asm}"
 		COMMAND "${FW89_PYTHON}" "${PROJECT_SOURCE_DIR}/tools/romfs.py"
-		        --img "${rom_img}" --asm "${rom_asm}" "${midp_jar}"
-		DEPENDS "${midp_jar}" "${PROJECT_SOURCE_DIR}/tools/romfs.py")
+		        --img "${rom_img}" --asm "${rom_asm}" ${rom_files}
+		DEPENDS ${rom_files} "${PROJECT_SOURCE_DIR}/tools/romfs.py")
 	target_sources(fw89_init PRIVATE "${rom_asm}")
 endif()

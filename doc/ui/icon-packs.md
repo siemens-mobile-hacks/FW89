@@ -1,7 +1,7 @@
 # Icon packs
 
-A `.7cicons` file replaces icons of FW89. The format is 7cmOS's (MIT), so a pack made for 7cmOS
-installs in FW89 as it is.
+An icon pack replaces icons of FW89. Some are part of the image; others are installed from `.7cicons`
+files. The format is 7cmOS's (MIT), so a pack made for 7cmOS installs in FW89 as it is.
 
 ## Using them
 
@@ -13,11 +13,33 @@ Settings > Display > Icons has three groups, each with its own choice:
 | System icons | lists, softkeys, dialogs, and the status bar where no status bar pack has the icon |
 | Status bar | the status bar |
 
-Options installs a file, and shows, exports or deletes an installed pack. Centre on a `.7cicons` file
-in Files opens the same installer. An installed pack is used at once; *FW89* in the list brings
-FW89's own icons back, and so do deleting the pack in use and Settings > Reset settings.
+Centre on a pack in the list uses it at once. *FW89* brings FW89's own icons back, and so do deleting
+the pack in use and Settings > Reset settings.
 
-FW89 has no other packs built in. 7cmOS's nine Nokia sets can be made into files with its own script:
+Options installs a file, and shows, exports or deletes a pack. The image's packs can't be deleted or
+replaced by a file. Centre on a `.7cicons` file in Files opens the same installer; the pack is then in
+use.
+
+## The packs of the image
+
+| Pack | Look | Groups | Licence |
+|---|---|---|---|
+| Fluent Emoji | flat, coloured | applications | MIT |
+| Lucide | thin lines in the text's colour | all three | ISC, MIT |
+| Pixelarticons | pixel art in the text's colour | all three | MIT |
+| Tango | shaded, coloured, of the 2000s | applications, system icons | public domain |
+
+- They are in the list of a fresh phone and after Reset settings, on every board with the full UI. The
+  S66's RAM image leaves them out, as it needs its memory for the heap.
+- An icon the set has no fitting picture for is FW89's own: Tango has none for Converter, Countdown,
+  SIM menu and Stopwatch, Fluent Emoji none for SIM menu and USB drive, Pixelarticons none for SIM
+  menu.
+- Lucide's and Pixelarticons' batteries have at most three bars: one up to 50 %, two up to 80 %, three
+  above. Pixelarticons has no battery being charged and no airplane.
+- They have the sizes of the image's screen only, so one exported from a 132x176 phone has small
+  pictures on a 240x320 one.
+
+7cmOS's nine Nokia sets aren't among them. They can be made into files with its own script:
 
 ```sh
 python3 assets/icons/nokia/review.py /tmp/review.html --packages OUT    # in 7cmOS's sources
@@ -94,8 +116,13 @@ An icon that no pack in the chain has is FW89's own.
 | Reader of the file, without the UI | `ui/theme/icon_pack.c` |
 | Installed packs, the choice, the pictures in memory, drawing | `ui/theme/icons.c` |
 | Settings' screens | `apps/settings/icon_packs.c` |
+| The image's packs | `assets/icons/packs`, `tools/ui/icon_packs.py`, `ui/icon_packs.cmake` |
 | Calls for FW89's own apps | `fw89/system/icon_packs.h`; `fw89_row.app` in `fw89/ui.h` for a list of apps |
 
+- **The image's packs are files, too:** `/rom/ID.7cicons`, read where they are in the flash
+  ([../storage.md](../storage.md#file-systems)). Their ids start with `fw89.`, such as
+  `fw89.tango.apps`. The image's pack goes before an installed one with the same id. An update brings
+  its own packs, as they are part of the image.
 - Installed files are `/data/fw89var/settings/icons/ID.7cicons`, as they came. The choices are the
   settings `icons_apps`, `icons_system` and `icons_status` in the namespace `system`.
 - **Installing decodes every picture first,** so a broken one is found before the pack is used. That
@@ -110,7 +137,34 @@ An icon that no pack in the chain has is FW89's own.
 - `ui_icon()` keeps its label and draws the picture over it, so layout doesn't depend on the pack.
   Without a pack nothing is added.
 
-Tests: `ui.icon_pack` reads valid, broken and randomly damaged files; `ui.icons` walks the screens with
-the packs of `test/ui/icons` (drawn by `make.py` there); `ui.icon_art` checks when an animation's
-frames are decoded and drawn, packages' keys and what Reset settings leaves;
-`test/emu/themes_test.py --icons` installs from the card and restarts.
+### Making the image's packs
+
+[packs.toml](../../assets/icons/packs/packs.toml) names, for each set and group, the set's picture for
+an icon of FW89, and the sizes of each screen. Beside it each set has its SVGs as they came, `LICENSE`
+and `PROVENANCE`.
+
+```sh
+tools/ui/icon_packs.py --vendor SET DIR    # copies the named SVGs from the set's unpacked package
+tools/ui/icon_packs.py --render SET        # draws them into the sheets SET/PIXELS.png
+tools/ui/icon_packs.py --check
+```
+
+The sheets are committed and the build cuts the packs from them. So it needs no SVG renderer
+(`--render` does: `rsvg-convert`), and every machine makes the same packs. How a set is drawn is its
+`style`:
+
+- **`colour`:** averaged down, and enlarged a little into the picture's margin.
+- **`line`:** moved by parts of a pixel to where its lines are sharpest.
+- **`pixel`:** only at 1/2, 1 and 1 1/2 times its 24 pixels, where every line has one width; centred in
+  the size's square.
+
+To add an icon or a set: name it in `packs.toml`, then `--vendor` and `--render`. A new set also needs
+its rows in `THIRD_PARTY.md` and `tools/licenses/licenses.toml`. A picture that says something else than
+FW89's icon is worse than FW89's own.
+
+Tests: `ui.icon_pack` reads valid, broken and randomly damaged files, and every picture of the image's
+packs; `ui.icon_packs_check` compares `packs.toml` with the SVGs and sheets; `ui.icons` walks the
+screens with the image's packs and those of `test/ui/icons` (drawn by `make.py` there); `ui.icon_art`
+checks when an animation's frames are decoded and drawn, packages' keys, what the image's packs refuse
+and what Reset settings leaves; `test/emu/themes_test.py --icons` installs from the card, chooses packs
+of the image, and restarts.

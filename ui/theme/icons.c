@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The icon packs in use (fw89/system/icon_packs.h, doc/ui/icon-packs.md) and drawing from them. An
- * installed pack is its .7cicons file, as it came, in ICONS_DIR under its id. The packs of a group
- * are the chosen one and those it falls back on; their pictures are decoded when first drawn and
- * kept while an object shows them, and after that until others need the room.
+ * installed pack is its .7cicons file, as it came, in ICONS_DIR under its id; the image's own are
+ * the same files in ICONS_ROM_DIR. The packs of a group are the chosen one and those it falls back
+ * on; their pictures are decoded when first drawn and kept while an object shows them, and after
+ * that until others need the room.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -22,8 +23,15 @@
 #ifndef ICONS_DIR /* the host tests' own */
 #define ICONS_DIR FW89_VAR_SETTINGS "/icons"
 #endif
-#define SUFFIX      ".7cicons"
-#define PATH_LEN    (sizeof(ICONS_DIR) + FW89_ICON_PACK_ID_MAX + sizeof(SUFFIX) + sizeof(".tmp"))
+#ifndef ICONS_ROM_DIR
+#define ICONS_ROM_DIR "/rom"
+#endif
+#define SUFFIX ".7cicons"
+#define DIR_LEN \
+	(sizeof(ICONS_DIR) > sizeof(ICONS_ROM_DIR) ? sizeof(ICONS_DIR) : sizeof(ICONS_ROM_DIR))
+#define PATH_LEN    (DIR_LEN + FW89_ICON_PACK_ID_MAX + sizeof(SUFFIX) + sizeof(".tmp"))
+#define ROM_MAX     16 /* packs in the image */
+#define PACKS_MAX   (ROM_MAX + FW89_ICON_PACK_MAX)
 #define CACHE_MAX   (UI_DENSITY_COMPACT ? 32u * 1024 : 96u * 1024) /* pictures nothing shows */
 #define COPY_STEP   8192u
 #define APP_KEY_LEN 96
@@ -42,7 +50,7 @@ struct image {
 
 static struct {
 	char id[FW89_ICON_PACK_ID_MAX]; /* "" for FW89's icons */
-	struct ui_pack *packs[FW89_ICON_PACK_MAX];
+	struct ui_pack *packs[PACKS_MAX];
 	unsigned n;
 } G[FW89_ICON_GROUPS];
 
@@ -55,15 +63,26 @@ struct listed {
 	char name[sizeof(((struct fw89_icon_pack_info *)0)->name)];
 	char fallback[FW89_ICON_PACK_ID_MAX];
 	enum fw89_icon_group group;
+	bool rom;
 };
-static struct listed *list; /* sorted by id */
-static unsigned nlist;
+static struct listed *list; /* the image's first, each part sorted by id */
+static unsigned nlist, ninstalled;
 static bool listed;
 
 /* --- Installed packs ------------------------------------------------------------------------ */
 
 static void file_path(char *buf, const char *id) {
 	snprintf(buf, PATH_LEN, ICONS_DIR "/%s" SUFFIX, id);
+}
+
+static void rom_path(char *buf, const char *id) {
+	snprintf(buf, PATH_LEN, ICONS_ROM_DIR "/%s" SUFFIX, id);
+}
+
+bool fw89_icon_pack_in_image(const char *id) {
+	char path[PATH_LEN];
+	rom_path(path, id);
+	return !access(path, R_OK);
 }
 
 static bool valid(const char *path, void *ctx) {
@@ -74,11 +93,13 @@ static bool valid(const char *path, void *ctx) {
 	return !ret;
 }
 
-static int open_installed(const char *id, struct ui_pack **out) {
+/* The image's pack goes before an installed one with its id. */
+static int open_pack(const char *id, struct ui_pack **out) {
 	char path[PATH_LEN];
-	file_path(path, id);
+	bool rom = fw89_icon_pack_in_image(id);
+	(rom ? rom_path : file_path)(path, id);
 	*out = NULL;
-	int ret = safefile_recover(path, valid, NULL);
+	int ret = rom ? 0 : safefile_recover(path, valid, NULL);
 	if (ret >= 0)
 		ret = ui_pack_open(path, out);
 	if (!ret && strcmp((*out)->info.id, id)) {
@@ -90,22 +111,27 @@ static int open_installed(const char *id, struct ui_pack **out) {
 }
 
 static int compare_listed(const void *a, const void *b) {
-	return strcmp(((const struct listed *)a)->id, ((const struct listed *)b)->id);
+	const struct listed *x = a, *y = b;
+	return x->rom != y->rom ? y->rom - x->rom : strcmp(x->id, y->id);
 }
 
 static void refresh(void) {
 	if (listed)
 		return;
 	free(list);
-	nlist = 0;
-	list = calloc(FW89_ICON_PACK_MAX, sizeof(*list));
-	char (*ids)[FW89_ICON_PACK_ID_MAX] = calloc(FW89_ICON_PACK_MAX, sizeof(*ids));
-	unsigned n = list && ids ? ui_store_ids(ICONS_DIR, SUFFIX, ids[0], sizeof(ids[0]),
-	                                   FW89_ICON_PACK_MAX)
-	                         : 0;
+	nlist = ninstalled = 0;
+	list = calloc(PACKS_MAX, sizeof(*list));
+	char (*ids)[FW89_ICON_PACK_ID_MAX] = calloc(PACKS_MAX, sizeof(*ids));
+	unsigned nrom = 0, n = 0;
+	if (list && ids) {
+		nrom = ui_store_ids(ICONS_ROM_DIR, SUFFIX, ids[0], sizeof(ids[0]), ROM_MAX);
+		n = nrom + ui_store_ids(ICONS_DIR, SUFFIX, ids[nrom], sizeof(ids[0]), FW89_ICON_PACK_MAX);
+	}
 	for (unsigned i = 0; i < n; i++) {
 		struct ui_pack *p;
-		int ret = open_installed(ids[i], &p);
+		if (i >= nrom && fw89_icon_pack_in_image(ids[i]))
+			continue;
+		int ret = open_pack(ids[i], &p);
 		if (ret) {
 			printf("icons: %s: error %d\n", ids[i], ret);
 			continue;
@@ -115,6 +141,8 @@ static void refresh(void) {
 		strcpy(l->name, p->info.name);
 		strcpy(l->fallback, p->info.fallback);
 		l->group = p->info.group;
+		l->rom = i < nrom;
+		ninstalled += !l->rom;
 		ui_pack_close(p);
 	}
 	free(ids);
@@ -165,7 +193,7 @@ static int info_of(int ret, struct ui_pack *p, struct fw89_icon_pack_info *info)
 
 int fw89_icon_pack_info(const char *id, struct fw89_icon_pack_info *info) {
 	struct ui_pack *p;
-	int ret = open_installed(id, &p);
+	int ret = open_pack(id, &p);
 	return info_of(ret, p, info);
 }
 
@@ -263,9 +291,9 @@ static int load(enum fw89_icon_group group, const char *id) {
 	int ret = 0;
 	snprintf(next, sizeof(next), "%s", id);
 	unload(group);
-	while (next[0] && !ui_pack_builtin(next) && G[group].n < FW89_ICON_PACK_MAX) {
+	while (next[0] && !ui_pack_builtin(next) && G[group].n < PACKS_MAX) {
 		struct ui_pack *p;
-		int err = open_installed(next, &p);
+		int err = open_pack(next, &p);
 		if (!err && p->info.group != group) {
 			ui_pack_close(p);
 			err = -EINVAL;
@@ -317,9 +345,10 @@ int fw89_icon_pack_reset(void) {
 
 int fw89_icon_pack_export(const char *id, const char *folder, char *path, size_t len) {
 	char from[PATH_LEN];
-	if (!listed_id(id))
+	const struct listed *l = listed_id(id);
+	if (!l)
 		return -ENOENT;
-	file_path(from, id);
+	(l->rom ? rom_path : file_path)(from, id);
 	return ui_store_export(from, folder, id, SUFFIX, path, len);
 }
 
@@ -345,6 +374,8 @@ int fw89_icon_pack_delete(const char *id) {
 	const struct listed *l = listed_id(id);
 	if (!l)
 		return -ENOENT;
+	if (l->rom)
+		return -EPERM;
 	strcpy(gone, l->id); /* id may be the list's */
 	if (!strcmp(G[l->group].id, gone)) {
 		int ret = fw89_icon_pack_select(l->group, "");
@@ -373,7 +404,7 @@ struct fw89_icon_install {
 
 static int check_fallback(const struct fw89_icon_pack_info *info) {
 	const char *id = info->fallback;
-	for (unsigned depth = 0; depth <= FW89_ICON_PACK_MAX; depth++) {
+	for (unsigned depth = 0; depth <= PACKS_MAX; depth++) {
 		if (!id[0] || ui_pack_builtin(id))
 			return 0;
 		if (!strcmp(id, info->id))
@@ -397,9 +428,10 @@ int fw89_icon_install_open(const char *path, struct fw89_icon_install **out) {
 	if (!ret) {
 		const struct fw89_icon_pack_info *info = &in->pack->info;
 		const struct listed *old = listed_id(info->id);
-		ret = old && old->group != info->group      ? -EEXIST
-		      : !old && nlist >= FW89_ICON_PACK_MAX ? -ENOSPC
-		                                            : check_fallback(info);
+		ret = old && old->rom                            ? -EPERM
+		      : old && old->group != info->group         ? -EEXIST
+		      : !old && ninstalled >= FW89_ICON_PACK_MAX ? -ENOSPC
+		                                                 : check_fallback(info);
 	}
 	if (!ret)
 		ret = ui_pack_hold(in->pack);

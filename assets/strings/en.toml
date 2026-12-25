@@ -1521,6 +1521,7 @@ invalid = "This isn't a valid icon pack."
 no_fallback = "The icon pack needs another one that isn't installed."
 other_group = "An icon pack of another kind has this ID."
 no_space = "No room for another icon pack."
+in_image = "This icon pack is part of FW89."
 failed = "Icon pack operation failed."
 
 [sound]

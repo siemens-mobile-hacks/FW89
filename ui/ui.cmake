@@ -23,12 +23,15 @@
 #                       target fw89_build_info_<board>, which runs on every build (the git commit)
 #     and sets FW89_UI_ASSETS (the fonts, strings and images, C files compiled without warnings)
 #     in the caller.
+#   fw89_icon_packs()       the icon packs the image carries (ui/icon_packs.cmake).
 #   fw89_ui_lvgl(<target>)  LVGL as a static library with ui/port/lv_conf.h.
 #   FW89_UI_SOURCES         ui/'s portable sources (not the port).
 #   fw89_ui_apps_table(<file> <app>...)  writes the app table for the named apps.
 #
 # The generators run with the project's venv (tools/requirements.txt: fontTools) and node
 # (tools/fonts/node_modules: lv_font_conv); scripts/setup-toolchain.sh installs both.
+
+include("${CMAKE_CURRENT_LIST_DIR}/icon_packs.cmake")
 
 set(FW89_UI_DIR "${CMAKE_CURRENT_LIST_DIR}")
 get_filename_component(FW89_UI_ROOT "${FW89_UI_DIR}/.." ABSOLUTE)
@@ -110,12 +113,7 @@ function(fw89_ui_generate dir board)
 	if("CJK_PACKAGE" IN_LIST ARGN)
 		set(cjk_base --cjk-base)
 	endif()
-	# The 132x176 phones and their shared image (boards/images.toml, D84) are compact.
-	if(board MATCHES "^(s66|s75|s68|sgold-132x176|sgold2-132x176)$")
-		set(density compact)
-	else()
-		set(density regular)
-	endif()
+	fw89_board_density(density ${board})
 	file(GLOB strings CONFIGURE_DEPENDS "${root}/assets/strings/*.toml")
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"

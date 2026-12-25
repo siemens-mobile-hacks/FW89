@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Icon packs installed from the card through Files (test/emu/themes_test.py --icons, which does the
-# "@" lines). The card: Icons/bars.7cicons and Icons/shapes.7cicons.
+# Icon packs installed from the card through Files, and packs of the image (test/emu/themes_test.py
+# --icons, which does the "@" lines). The card: Icons/bars.7cicons and Icons/shapes.7cicons.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=76 charging=0
 key center
@@ -32,3 +32,41 @@ shot other                      # Other: the pack's pictures, FW89's for the res
 key end
 key center
 shot reset
+# --- Packs of the image: chosen without a file, and in use after a restart
+key hash
+expect settings/settings
+key 2
+key down
+key down
+key down
+key center
+expect settings/icons
+key center
+expect settings/icon-packs
+key down                        # Fluent Emoji, Lucide, Pixelarticons, Tango
+key down
+key down
+key down
+key center
+key soft_right
+key down
+key center
+expect settings/icon-packs
+key down                        # Lucide, Pixelarticons, Tango
+key center
+key soft_right
+key down
+key center
+expect settings/icon-packs
+key down                        # Lucide, Pixelarticons
+key center
+key soft_right
+shot shipped
+@restart
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 charging=0
+key center
+shot shipped-restarted
+key hash
+expect settings/settings
+shot shipped-list

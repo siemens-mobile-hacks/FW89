@@ -165,8 +165,12 @@ foreach(board el71 s75)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
 	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
+	set(icon_rom "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-${board}")
+	fw89_icon_packs(rom_packs "${icon_rom}" ${board})
+	add_custom_target(ui_icon_packs_${board} DEPENDS ${rom_packs})
+	add_dependencies(${sname} ui_icon_packs_${board})
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
-		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons")
+		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -240,7 +244,9 @@ foreach(board el71 s75)
 	set_target_properties(${iname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${iname} PRIVATE ${dirs})
 	target_compile_definitions(${iname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
-		ICONS_DIR="${iart}/icons" SCHEMES_DIR="${iart}/themes" TEST_SETTINGS_DIR="${iart}")
+		ICONS_DIR="${iart}/icons" SCHEMES_DIR="${iart}/themes" TEST_SETTINGS_DIR="${iart}"
+		ICONS_ROM_DIR="${icon_rom}")
+	add_dependencies(${iname} ui_icon_packs_${board})
 	target_compile_options(${iname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${iname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=settings_open,--wrap=lv_draw_image,--wrap=ui_pack_pixels)
@@ -647,6 +653,7 @@ add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n
 add_test(NAME ui.string_buffers_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/check_buffers.py")
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
 add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
+add_test(NAME ui.icon_packs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/icon_packs.py" --check)
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")
 
 add_executable(test_camera_photo test_camera_photo.c "${FW89_ROOT}/apps/camera/photo.c")
@@ -698,7 +705,8 @@ target_link_options(icon_pack_dump PRIVATE ${UI_SANITIZE})
 target_sources(icon_pack_dump PRIVATE "${FW89_ROOT}/sdk/src/inflate.c")
 target_link_libraries(icon_pack_dump PRIVATE ui_host_png fw89_text fw89_miniz)
 add_test(NAME ui.icon_pack COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/test_icon_pack.py"
-	$<TARGET_FILE:icon_pack_dump>)
+	$<TARGET_FILE:icon_pack_dump> "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-el71"
+	"${CMAKE_CURRENT_BINARY_DIR}/icon-rom-s75")
 
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-clock/fw89_build.h" "#define FW89_BUILD_DATE \"2026-12-06\"\n")
 add_executable(test_clock test_clock.c "${FW89_ROOT}/ui/sdk/sntp.c")
