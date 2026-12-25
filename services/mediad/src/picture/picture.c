@@ -40,7 +40,7 @@ struct pic_ahead {
 	uint8_t *buf;
 };
 
-#define AHEAD_STACK 4096
+#define AHEAD_STACK 12288 /* the file systems below, and the log when a card read fails */
 #define AHEAD_MIN   (2 * PSRC_CHUNK) /* left to read, for a thread to be worth it */
 
 static void sem_get(sem_t *sem) {
