@@ -51,6 +51,7 @@ struct stream {
 	uint8_t pool, pool_min;
 	bool behind;
 	uint32_t behind_since, pool_since;
+	uint32_t starved, behind_starved; /* ms without credits, and as it was at behind_since */
 	bool faster_tried;
 	unsigned stalls;
 	bool fed;
@@ -489,6 +490,11 @@ static bool partial(const struct stream *s, unsigned available, size_t mtu) {
 	       now_ms() - s->queued_at < PARTIAL_MS;
 }
 
+void avdtp_starved(unsigned ms) {
+	if (stream)
+		stream->starved += ms;
+}
+
 unsigned avdtp_wait(void) {
 	unsigned wait = UINT_MAX;
 	pthread_mutex_lock(&mu);
@@ -681,8 +687,8 @@ static unsigned slower_pool(const struct stream *s, unsigned slower, size_t mtu)
 	return frame.bitpool;
 }
 
-/* The queue stays long when the link carries less than the music needs, for the air time that
- * repeated packets take. Fewer, fuller packets of a lower bitpool then keep the music whole. After a
+/* The queue stays long and the credits stay away when the link carries less than the music needs,
+ * for the air time that repeated packets take. Fewer, fuller packets of a lower bitpool then keep the music whole. After a
  * good while the next higher rate gets a try, later each time it fails. Returns whether the bitpool
  * changed. */
 static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
@@ -692,10 +698,19 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	if (queued >= LONG_QUEUE && !s->behind) {
 		s->behind = true;
 		s->behind_since = t;
+		s->behind_starved = s->starved;
 	}
+	uint32_t behind = s->behind ? t - s->behind_since : 0;
+	if (s->behind && behind < BEHIND_MS)
+		return false;
+	/* With credits left the queue is long because this thread didn't get to run, or by the
+	 * player's choice. */
+	bool slow = s->behind && (s->starved - s->behind_starved) * 2 >= behind;
+	s->behind_since = t;
+	s->behind_starved = s->starved;
 	unsigned slower = s->slower;
-	if (s->behind) {
-		if (t - s->behind_since < BEHIND_MS || slower == SLOWEST)
+	if (slow) {
+		if (slower == SLOWEST)
 			return false;
 		slower++;
 	} else {
@@ -712,7 +727,7 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	s->faster_tried = slower < s->slower;
 	s->slower = slower;
 	s->frame.bitpool = pool;
-	s->pool_since = s->behind_since = t;
+	s->pool_since = t;
 	return true;
 }
 

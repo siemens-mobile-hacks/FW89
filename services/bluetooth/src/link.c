@@ -1132,6 +1132,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 				if (!l->credits) {
 					longest(&l->longest_starved, l->starved_at);
 					l->starved_ms += tick() - l->starved_at;
+					avdtp_starved(tick() - l->starved_at);
 				}
 				l->credits += get(p + i + 2);
 				if (l->credits)

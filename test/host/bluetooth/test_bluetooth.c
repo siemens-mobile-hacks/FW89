@@ -893,19 +893,28 @@ static void test_player_status(void) {
 	avrcp_closed();
 }
 
-/* The queue stays half full for SECONDS: the bitpool of the last packet. */
-static unsigned slow_link(unsigned seconds) {
+/* The queue stays half full for SECONDS, STARVED ms of each without credits: the bitpool of the last
+ * packet. */
+static unsigned long_queue(unsigned seconds, unsigned starved) {
 	const int16_t pcm[768] = {0};
 	uint8_t out[672] = {0};
+	while (avdtp_packet(out, sizeof(out)) > 0)
+		;
+	out[15] = 0;
 	for (unsigned i = 0; i < 6; i++)
 		assert(!bt_audio_write(pcm, 768));
 	for (unsigned i = 0; i < seconds; i++) {
 		elapsed += i != 0;
+		avdtp_starved(i ? starved : 0);
 		assert(avdtp_packet(out, sizeof(out)) > 15);
 		for (unsigned j = 0; j < out[12]; j++)
 			assert(!bt_audio_write(pcm, 256));
 	}
 	return out[15];
+}
+
+static unsigned slow_link(unsigned seconds) {
+	return long_queue(seconds, 900);
 }
 
 /* It keeps up for SECONDS. */
@@ -932,7 +941,12 @@ static void test_slow_link(void) {
 	assert(avdtp_command((uint8_t[]){0,7,4}, 3, out, true) == 2);
 	/* A long queue that drains is no slow link. Then four, five and six frames a packet, and no less. */
 	assert(good_link(30) == 47 && !slow_link(0) && good_link(1) == 47);
-	assert(slow_link(2) == 33 && good_link(10) == 33 && good_link(6) == 47);
+	/* Nor is one that waits for this thread, not for the radio. */
+	assert(long_queue(30, 0) == 47 && good_link(1) == 47 && long_queue(30, 400) == 47);
+	assert(good_link(1) == 47 && slow_link(2) == 33 && good_link(10) == 33 && good_link(6) == 47);
+	/* The rate comes back although the queue stays long. */
+	assert(good_link(1) == 47 && slow_link(2) == 33 && long_queue(40, 0) == 47);
+	good_link(1);
 	assert(slow_link(20) == 20);
 	/* Full packets only, until no more sound comes. */
 	good_link(1);

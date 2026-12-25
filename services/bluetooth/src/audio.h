@@ -10,6 +10,8 @@ bool avdtp_open(void);
 int avdtp_packet(uint8_t *out, size_t mtu);
 /* The time in ms until avdtp_packet() has something to work on, or UINT_MAX. */
 unsigned avdtp_wait(void);
+/* The controller had no buffer for a packet during this time. */
+void avdtp_starved(unsigned ms);
 void avdtp_reset(void);
 
 struct avdtp_client {

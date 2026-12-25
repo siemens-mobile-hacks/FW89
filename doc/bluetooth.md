@@ -162,9 +162,10 @@ routes.
 - SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
   yields after each media packet, and sleeps briefly when the queue stays busy for 50 ms, so that the
   decoder gets time.
-- **A slow link**: when the queue stays long for 500 ms, SBC goes to 4, then 5, then 6 frames a
-  packet at a lower bitpool (from 47: 33, 25, 20), which needs 25 to 50 % less time on the air. After
-  15 s without a long queue the next higher rate gets a try, later each time it fails soon. The log has
+- **A slow link**: when the queue stays long for 500 ms and the controller had no free buffer for at
+  least half of that time, SBC goes to 4, then 5, then 6 frames a packet at a lower bitpool (from 47:
+  33, 25, 20), which needs 25 to 50 % less time on the air. After 15 s without that the next higher
+  rate gets a try, later each time it fails soon. The log has
   `bluetooth: SBC bitpool N, step N, queued N`. A link that stands still for the time of a full queue
   drops that sound; the player pauses only after ten in a row.
 - **AVRCP**: target and controller, with the play status and its changes for the headset (AVRCP 1.3's
