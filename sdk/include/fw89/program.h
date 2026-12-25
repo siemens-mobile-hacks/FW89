@@ -31,5 +31,7 @@ int fw89_program_poll(int pid, int *status);
 int fw89_program_stop(int pid);
 
 /* Starts the UI app at PATH, passing ARG (or NULL) to its open callback; it is listed with the
- * running apps until it closes. 0 or a negative errno with a line for the user in WHY. */
+ * running apps until it closes. In place of the phone's own app of that name, which must be closed
+ * (-EBUSY) and is back once this one closes. 0 or a negative errno with a line for the user in
+ * WHY. */
 int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len);

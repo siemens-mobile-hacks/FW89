@@ -678,12 +678,14 @@ Files opens `apps/documents` by extension. Back returns to the folder. The norma
   Selecting a directory includes its contents. ZIP, RAR and RAR5, TAR, CPIO,
   gzip, Zstandard, bzip2 and Unix compress are supported, including compressed TAR files,
   CBZ and CBR. Support depends on the compression method and available memory. Encrypted
-  archives, split volumes, links, special files and unsafe paths are unsupported.
+  archives (the phone says that they have a password), split volumes, links, special files and
+  unsafe paths are unsupported.
 - **Create ZIP** in Files' options compresses a file or a folder tree to a sibling with
   `.zip` appended, then opens it. Existing files are never replaced. The limits are 2048
-  entries, 128 MiB of uncompressed data per operation, 255 bytes per path and 16 levels
-  of recursion when creating. Back during extraction stops the job. Completed files may
-  remain after a cancellation or error. The checksum of a gzip, bzip2 or Zstandard archive comes at
+  entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
+  of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
+  the new folder with what it wrote; after an error the completed files remain, and the
+  folder goes if there are none. The checksum of a gzip, bzip2 or Zstandard archive comes at
   its end: if it is wrong, *Extraction incomplete* appears after the files are out, and any of them
   can be damaged. The list doesn't check it.
 
@@ -733,8 +735,7 @@ The MIDlet suites and CLDC programs (`apps/j2me`; [../java.md](../java.md)). The
 |---|---|---|
 | `jars` | The jars in the folders `Java`, `Games` and `Applications` of the phone and the card (on the SGOLD phones also `/data/Java/jam`'s two), by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No Java games yet* and where to put them | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
 | `midlet-options` | Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
-| `midlet` | The MIDlet's frame, full screen | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it) |
-| `output` | A CLDC program's output | Left softkey: Stop. Back |
+| `run` | A MIDlet's frame, full screen, or a CLDC program's output. A MIDlet that ended before it drew anything shows its output, which says why. The next run uses the same screen | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it). Left softkey under output: stops the program |
 
 ### Settings
 

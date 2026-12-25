@@ -18,6 +18,9 @@ struct archive_job {
 	enum archive_action action;
 	int index;
 	char path[512], at[512];
+	pthread_mutex_t lock; /* the progress */
+	char item[256];
+	uint64_t before, bytes; /* of the files before item, and with it */
 	struct archive_result result;
 };
 
@@ -31,6 +34,7 @@ static void archive_put(struct archive_job *j) {
 	if (atomic_fetch_sub(&j->refs, 1) != 1)
 		return;
 	archive_members_free(j->result.members, j->result.count);
+	pthread_mutex_destroy(&j->lock);
 	free(j);
 }
 
@@ -51,6 +55,26 @@ static int archive_visit(void *ctx, const char *name, int64_t size) {
 	return 0;
 }
 
+static int archive_wrote(void *ctx, const char *name, int64_t bytes) {
+	struct archive_job *j = ctx;
+	pthread_mutex_lock(&j->lock);
+	if (bytes <= 0) {
+		snprintf(j->item, sizeof(j->item), "%s", fw89_path_name(name));
+		j->before = j->bytes;
+	} else {
+		j->bytes = j->before + (uint64_t)bytes;
+	}
+	pthread_mutex_unlock(&j->lock);
+	return 0;
+}
+
+void archive_job_progress(struct archive_job *j, char *item, size_t len, uint64_t *bytes) {
+	pthread_mutex_lock(&j->lock);
+	snprintf(item, len, "%s", j->item);
+	*bytes = j->bytes;
+	pthread_mutex_unlock(&j->lock);
+}
+
 static bool archive_cancelled(void *ctx) {
 	return atomic_load(&((struct archive_job *)ctx)->cancel);
 }
@@ -61,7 +85,8 @@ static int extract_new(struct archive_job *j) {
 		        fw89_path_name(j->path), i);
 		if (len >= (int)sizeof(j->result.dest))
 			return -ENAMETOOLONG;
-		int err = fw89_archive_read(j->path, j->result.dest, j->index, NULL, archive_cancelled, j);
+		int err = fw89_archive_read(
+		        j->path, j->result.dest, j->index, archive_wrote, archive_cancelled, j);
 		if (err != -EEXIST)
 			return err;
 	}
@@ -99,6 +124,7 @@ struct archive_job *archive_job_start(
 	atomic_init(&j->refs, 2);
 	atomic_init(&j->done, false);
 	atomic_init(&j->cancel, false);
+	pthread_mutex_init(&j->lock, NULL);
 	j->action = action;
 	j->index = index;
 	strcpy(j->path, path);
@@ -114,6 +140,7 @@ struct archive_job *archive_job_start(
 	pthread_attr_destroy(&attr);
 	*err = -r;
 	if (r) {
+		pthread_mutex_destroy(&j->lock);
 		free(j);
 		return NULL;
 	}

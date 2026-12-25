@@ -75,6 +75,10 @@ int fw89_archive_read(const char *path, const char *dest, int index,
         void *ctx) {
 	(void)index;
 	if (strstr(path, "slow")) {
+		if (dest) {
+			visitor(ctx, "dir/a", 0);
+			visitor(ctx, "dir/a", 1);
+		}
 		/* An entry that unpacks for long: it hears nothing of a cancel. */
 		atomic_store(&slow_reads, true);
 		while (!atomic_load(&slow_ends))
@@ -141,6 +145,33 @@ fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint
 	return parent;
 }
 
+static bool progress;
+static unsigned progress_percent;
+static char progress_item[64];
+static void (*progress_cancel)(fw89_screen *s);
+void fw89_progress_show(
+        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s)) {
+	(void)s;
+	(void)icon;
+	(void)title;
+	progress = true;
+	progress_cancel = cancelled;
+}
+void fw89_progress_update(
+        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes) {
+	(void)s;
+	(void)counts;
+	(void)bytes;
+	CHECK(progress);
+	progress_percent = percent;
+	snprintf(progress_item, sizeof(progress_item), "%s", item);
+}
+void fw89_progress_close(fw89_screen *s) {
+	(void)s;
+	CHECK(progress);
+	progress = false;
+}
+
 static struct documents *d;
 
 static void finish(void) {
@@ -164,9 +195,10 @@ int main(void) {
 	finish();
 	CHECK(d->count == 1);
 
-	/* An archive's folder picker. */
+	/* An archive's folder picker, also after it was drawn again (back from the home screen). */
 	activate(first, 0);
 	CHECK(the_app.top != first);
+	pick_build(the_app.top);
 	app->open(&the_app, "/data/c.pdf");
 	CHECK(the_app.top == first && !d->dirs);
 	finish();
@@ -220,8 +252,26 @@ int main(void) {
 		CHECK(out.err == -EIO && card_kept == card && !card_open);
 	}
 
-	/* An archive still being read is let go at once, for another document and at the close. */
+	/* An extraction shows how far it is, and Cancel goes back to the list at once. */
 	alarm(20);
+	strcpy(d->path, "/data/slow.zip");
+	d->index = -1;
+	start(d, EXTRACT);
+	CHECK(d->busy && progress && d->total == 1);
+	while (!atomic_load(&slow_reads))
+		usleep(1000);
+	poll_job(d);
+	CHECK(progress_percent == 100 && !strcmp(progress_item, "a"));
+	progress_cancel(first);
+	CHECK(!d->busy && !d->err && d->count == 1);
+	atomic_store(&slow_ends, true);
+	while (!atomic_load(&slow_cancelled))
+		usleep(1000);
+	atomic_store(&slow_reads, false);
+	atomic_store(&slow_ends, false);
+	atomic_store(&slow_cancelled, false);
+
+	/* An archive still being read is let go at once, for another document and at the close. */
 	app->open(&the_app, "/data/slow.tar.gz");
 	while (!atomic_load(&slow_reads))
 		usleep(1000);

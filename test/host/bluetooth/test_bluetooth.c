@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include "audio.h"
 #include "sdp.h"
@@ -1229,6 +1231,17 @@ static void holds(const char *path, const char *want) {
 	assert(!unlink(path));
 }
 
+/* The bytes statfs() leaves free, -1 for the real ones. */
+static int64_t room = -1;
+int statfs(const char *path, struct statfs *st) {
+	int rc = (int)syscall(SYS_statfs, path, st);
+	if (!rc && room >= 0) {
+		st->f_bsize = 1;
+		st->f_bavail = (unsigned long)room;
+	}
+	return rc;
+}
+
 /* Another device sends files to the phone (Object Push). */
 static void inbox_test(void) {
 	char path[176];
@@ -1280,8 +1293,12 @@ static void inbox_test(void) {
 	holds("test-card/Bluetooth/next", "x");
 	/* A delete, a file with no room, and one cut short by the link leave nothing. */
 	assert(put_part(b, true, "gone", 0, NULL) == 0xc3);
-	assert(put_part(b, false, "big", 0xffffffff, "x") >= 0x90);
-	inbox_reset(b);
+	bluetooth_inbox_event(path, sizeof(path), &percent);
+	room = 1000000;
+	assert(put_part(b, true, "../big.jpg", 1000000, "x") == 0xe0);
+	room = -1;
+	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == BT_INBOX_NO_SPACE &&
+	        !strcmp(path, "big.jpg") && bluetooth_inbox_percent() == -1);
 	assert(put_part(b, false, "cut", 9, "x") == 0x90);
 	inbox_close(b);
 	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == -1);

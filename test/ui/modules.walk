@@ -9,3 +9,4 @@ ui messages file
 expect mod-b/main
 ui messages close
 ui messages keys
+ui messages own

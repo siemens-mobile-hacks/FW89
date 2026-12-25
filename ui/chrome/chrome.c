@@ -383,19 +383,37 @@ lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const
 	return hd;
 }
 
+static int32_t softkey_width(const char *text) {
+	lv_point_t size;
+	lv_text_get_size(&size, text, ui_font(UI_T_CAPTION_STRONG), 0, 0, LV_COORD_MAX,
+	        LV_TEXT_FLAG_NONE);
+	return size.x;
+}
+
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right) {
-	ui_label_update(lv_obj_get_child(bar, 0), left ? left : "");
-	lv_obj_t *ic = lv_obj_get_child(bar, 1);
+	lv_obj_t *l = lv_obj_get_child(bar, 0), *ic = lv_obj_get_child(bar, 1);
+	lv_obj_t *r = lv_obj_get_child(bar, 2);
+	left = left ? left : "";
+	right = right ? right : "";
+	ui_label_update(l, left);
+	ui_label_update(r, right);
+	int32_t wl = (UI_SCREEN_W - 2 * UI_PAD - UI_ICON_INLINE - 2 * UI_SPACE_S) / 2, wr = wl;
 	if (icon == FW89_ICON_NONE) {
 		ui_label_update(ic, "");
+		/* Without the icon a long label takes the room that the other one leaves. */
+		int32_t room = UI_SCREEN_W - 2 * UI_PAD - UI_SPACE_S, nl = softkey_width(left);
+		int32_t nr = softkey_width(right);
+		wl = nl <= room / 2 ? nl : nr <= room / 2 ? LV_MIN(nl, room - nr) : room / 2;
+		wr = room - wl;
 	} else {
 		ui_icon_set(ic, icon | FW89_ICON_FILL);
 	}
-	ui_label_update(lv_obj_get_child(bar, 2), right ? right : "");
+	lv_obj_set_hidden(ic, icon == FW89_ICON_NONE);
+	lv_obj_set_width(l, wl);
+	lv_obj_set_width(r, wr);
 }
 
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right) {
-	int32_t col = (UI_SCREEN_W - 2 * UI_PAD - UI_ICON_INLINE - 2 * UI_SPACE_S) / 2;
 	lv_obj_t *bar = ui_row(parent, UI_SPACE_S);
 	lv_obj_set_size(bar, UI_SCREEN_W, UI_BAR_SOFTKEY);
 	lv_obj_set_pos(bar, 0, UI_SCREEN_H - UI_BAR_SOFTKEY);
@@ -404,11 +422,9 @@ lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, 
 	lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
 	lv_obj_set_style_border_width(bar, 1, 0);
 	lv_obj_set_style_border_color(bar, ui_color(UI_C_SOFTBAR_SEPARATOR), 0);
-	lv_obj_t *l = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_SOFTBAR_FOREGROUND, "");
-	lv_obj_set_width(l, col);
+	ui_label(bar, UI_T_CAPTION_STRONG, UI_C_SOFTBAR_FOREGROUND, "");
 	ui_icon(bar, FW89_ICON_NONE, UI_IS_INLINE, UI_C_SOFTBAR_CENTER_ICON);
 	lv_obj_t *r = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_SOFTBAR_FOREGROUND, "");
-	lv_obj_set_width(r, col);
 	lv_obj_set_style_text_align(r, LV_TEXT_ALIGN_RIGHT, 0);
 	ui_softkeys_set(bar, left, icon, right);
 	return bar;

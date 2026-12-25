@@ -2,12 +2,14 @@
 /*
  * Java on the host for test/ui/j2me-output.walk: the real javad with a model of the VM. The first
  * run prints a line and goes on until it is stopped, the second ends without printing, the third
- * prints while it runs and ends by itself. A MIDlet fills the screen with one colour and ends. The UI's bus endpoint is opened here, and its events
- * reach the apps at every tick, as ui/port does on the phone.
+ * prints while it runs and ends by itself. A MIDlet fills the screen with one colour and ends. The
+ * UI's bus endpoint is opened here, and its events reach the apps at every tick, as ui/port does on
+ * the phone.
  */
 #include <errno.h>
 #include <mqueue.h>
 #include <semaphore.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,14 @@ int javad_start(void);
 uint32_t vm_last_ms;
 static sem_t stop;
 static int runs;
+static atomic_uint ticks; /* the UI's */
+
+/* Until the UI has taken in what the run did, however busy the PC is. */
+static void seen_by_ui(void) {
+	unsigned from = atomic_load(&ticks);
+	for (int i = 0; i < 10000 && atomic_load(&ticks) - from < 5; i++)
+		usleep(1000);
+}
 
 static void print(struct bus *b, const char *line) {
 	java_output_write(line, strlen(line));
@@ -45,7 +55,7 @@ int vm_run(struct bus *b, const char *path, const char *main) {
 			px[i] = 0xFF2060A0;
 		java_frame_write(px, 320 * 240, 0, 240, 0, 0, 240, 320); /* clipped to the screen */
 		bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
-		usleep(200 * 1000); /* the UI has shown it before the run is over */
+		seen_by_ui();
 		return 0;
 	}
 	switch (++runs) {
@@ -57,7 +67,7 @@ int vm_run(struct bus *b, const char *path, const char *main) {
 		return 0;
 	default:
 		print(b, "the only line\n");
-		usleep(200 * 1000); /* the UI has read it before the run is over */
+		seen_by_ui();
 		return 0;
 	}
 }
@@ -103,6 +113,7 @@ uint32_t __wrap_ui_core_tick(void) {
 	struct bus_msg m;
 	while (bus_recv(sdk_port_bus(), &m, 0) >= 0)
 		ui_sdk_bus_in(&m);
+	atomic_fetch_add(&ticks, 1);
 	return __real_ui_core_tick();
 }
 

@@ -195,7 +195,7 @@ def main():
             check(ok, 'java-kill: a run that does not take its stop is reported stuck')
             start = mark()
             send('fw89 j2me open /data/Java/hello.jar', 'j2me: opened', 10)
-            ok = send('fw89 ui-state', r'ui-state: j2me/output', 5)
+            ok = send('fw89 ui-state', r'ui-state: j2me/run', 5)
             check(ok and not any('HelloMIDlet' in line for line in since(start)),
                   'java-kill: Java refuses to start another, and shows why')
             ok = wait(r'javad: /data/Java/spin\.jar MIDlet +failed', stuck, 30)

@@ -205,6 +205,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 	return 0;
 }
 
+bool fw89_storage_failed(void) {
+	return false;
+}
+
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
 void display_get_info(struct display_info *info) {
 	*info = (struct display_info){.width = UI_SCREEN_W, .height = UI_SCREEN_H, .panel = "host"};

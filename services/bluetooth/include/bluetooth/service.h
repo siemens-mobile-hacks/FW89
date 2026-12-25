@@ -132,7 +132,9 @@ int bluetooth_options(const char *address, int codec);
 bool bluetooth_paired_event(char peer[18]);
 
 /* System UI only: whether something new is to be said of a file a peer sends. *PERCENT: under
- * 100 as it starts, 100 when it is there, or -1 when it was dropped; PATH is its. */
+ * 100 as it starts, 100 when it is there, -1 when it was dropped, or BT_INBOX_NO_SPACE; PATH is
+ * its, or just its name. */
+#define BT_INBOX_NO_SPACE (-2)
 bool bluetooth_inbox_event(char *path, unsigned size, int *percent);
 /* How much of a file that is arriving is there, -1 for none. */
 int bluetooth_inbox_percent(void);

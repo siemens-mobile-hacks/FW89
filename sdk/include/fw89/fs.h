@@ -10,8 +10,8 @@
  * - A file on /data is never rewritten in place: replace it (fw89_fs_replace or begin/write/
  *   commit), and read it with fw89_fs_open, which finishes a replace that a power cut interrupted
  *   (D28): a rename over an existing file removes it first, as the phone's firmware does.
- * - Names are at most FW89_NAME_MAX_DATA bytes, and case does not tell two apart ("A" and "a"
- *   are one file, kept in the case it was last given).
+ * - Names are at most FW89_NAME_MAX_DATA characters (fw89_name_units()), and case does not tell
+ *   two apart ("A" and "a" are one file, kept in the case it was last given).
  * - A write that finds no room fails with ENOSPC. A RAM-boot image (D38) writes the phone's own
  *   FFS on its flash, as a flash image writes its /data.
  */
@@ -33,7 +33,16 @@
    volume mounted read-only reports no write permission on its root. */
 #define FW89_DIR_CACHE     "/cache"
 #define FW89_DIR_CONFIG    "/config"
-#define FW89_NAME_MAX_DATA 126 /* bytes of a file name on /data (sieffs: 126 UTF-16 units) */
+#define FW89_NAME_MAX_DATA 126 /* UTF-16 units of a file name on /data; no more bytes always fit */
+
+/* A UTF-8 name's length as the drives count it, in UTF-16 units: FW89_NAME_MAX_DATA on /data, 255
+   on the card. A path has room for 255 bytes of it on either. */
+static inline size_t fw89_name_units(const char *name) {
+	size_t n = 0;
+	for (; *name; name++)
+		n += ((unsigned char)*name & 0xC0) == 0x80 ? 0 : (unsigned char)*name >= 0xF0 ? 2 : 1;
+	return n;
+}
 
 /* "<FW89_DIR_APPS>/<app_id>.<name>" into buf; makes FW89_DIR_APPS if needed. 0, -ENAMETOOLONG (the
    name is over FW89_NAME_MAX_DATA or buf too small), -EINVAL, or the error of mkdir. */

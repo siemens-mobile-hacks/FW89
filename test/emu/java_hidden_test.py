@@ -155,7 +155,7 @@ def main():
         phone_sleep(name, 1)
         emu('key', name, keys['center'])
         ok = wait(r'javad: shown', start, 10)
-        ok = ok and send('fw89 ui-state', r'ui-state: j2me/midlet', 5)
+        ok = ok and send('fw89 ui-state', r'ui-state: j2me/run', 5)
         i = c.info()
         if i:
             show('java-hidden: back', i)

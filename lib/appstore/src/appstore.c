@@ -1453,7 +1453,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		snprintf(b.missing, sizeof(b.missing), "%s", gone);
 	}
 	if (!strcmp(gone, "core") && b.waiting) {
-		ret = say(why, why_len, -EPROTO, "%s needs a newer FW89", name);
+		ret = say(why, why_len, -ENOSYS, "%s needs a newer FW89", name);
 		goto out;
 	}
 

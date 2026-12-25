@@ -17,3 +17,38 @@ target_link_options(test_sieffs PRIVATE ${SIEFFS_SANITIZE})
 add_test(NAME sieffs.test_sieffs COMMAND test_sieffs)
 set_tests_properties(sieffs.test_sieffs PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
+# NuttX's binding (os/nuttx/patches), run on stand-ins for NuttX (test_binding.c, stubs/).
+file(GLOB NUTTX_PATCHES CONFIGURE_DEPENDS "${FW89_ROOT}/os/nuttx/patches/*.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NUTTX_PATCHES})
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
+file(REMOVE_RECURSE "${gen}")
+file(MAKE_DIRECTORY "${gen}/nuttx")
+foreach(patch ${NUTTX_PATCHES})
+	execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=GIT_DIR --unset=GIT_WORK_TREE
+		--unset=GIT_INDEX_FILE "GIT_CEILING_DIRECTORIES=${gen}"
+		git apply --include=fs/sieffs/* "${patch}"
+		WORKING_DIRECTORY "${gen}/nuttx" COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
+file(CREATE_LINK "${SIEFFS_DIR}" "${gen}/nuttx/fs/sieffs/sieffs" SYMBOLIC)
+file(CREATE_LINK "${FW89_ROOT}" "${gen}/fw89" SYMBOLIC)
+
+add_executable(test_binding test_binding.c "${gen}/nuttx/fs/sieffs/sieffs_vfs.c" ${SIEFFS_SRC})
+set_target_properties(test_binding PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_binding PRIVATE _GNU_SOURCE)
+target_include_directories(test_binding PRIVATE stubs "${SIEFFS_DIR}/include" "${SIEFFS_DIR}/src")
+target_compile_options(test_binding PRIVATE -g -O2 ${SIEFFS_SANITIZE} -ffunction-sections)
+set_source_files_properties(test_binding.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+# The USB disk's entry points ask NuttX for more than the stand-ins have.
+target_link_options(test_binding PRIVATE ${SIEFFS_SANITIZE} -Wl,--gc-sections)
+foreach(phone el71 s68 s75 s66 sk65)
+	set(tests fill small regrow)
+	if(phone STREQUAL sk65) # its ids run out first
+		set(tests small)
+	endif()
+	foreach(what ${tests})
+		add_test(NAME sieffs.binding.${what}.${phone} COMMAND test_binding ${phone} ${what})
+		set_tests_properties(sieffs.binding.${what}.${phone} PROPERTIES TIMEOUT 600 ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	endforeach()
+endforeach()

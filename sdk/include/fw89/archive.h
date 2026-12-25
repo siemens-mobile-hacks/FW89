@@ -6,9 +6,12 @@
 /* Since 0.36. Call on a worker thread. With dest NULL, visit is called for each
  * relative path (size -1 unknown, -2 directory). Return nonzero to stop.
  * Otherwise extract entry index (zero-based, -1 for all) into a new directory.
- * A selected directory includes its descendants.
- * Never replaces existing files. On failure completed entries may remain.
- * cancel is optional. Returns zero, visit's error, or a negative errno. */
+ * A selected directory includes its descendants. visit, if given, then hears how
+ * many bytes of an entry are written, from 0 on (-2 directory).
+ * Never replaces existing files. On failure completed entries may remain; without
+ * one, and when cancelled, the new directory goes again.
+ * cancel is optional. Returns zero, visit's error, or a negative errno, -ENOTSUP
+ * for an entry with a password. */
 typedef int (*fw89_archive_visit)(void *ctx, const char *name, int64_t size);
 typedef bool (*fw89_archive_cancel)(void *ctx);
 int fw89_archive_read(const char *path, const char *dest, int index, fw89_archive_visit visit,

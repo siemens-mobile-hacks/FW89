@@ -207,7 +207,8 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
  * NULL). The latest install of a name wins; a module whose provider is missing is installed
  * WAITING and linked when the provider arrives. Waiting dependents of a new library are linked.
  * 0 or a negative errno (-ENOSPC: it doesn't fit even after compaction; -ELOOP: a circular
- * dependency; -EBUSY: something it would replace is in use); why[] says it for the user. */
+ * dependency; -EBUSY: something it would replace is in use; -ENOSYS: it needs a newer firmware);
+ * why[] says it for the user. */
 int appstore_install(struct appstore *s, const void *elf, size_t len, const char *bundle,
         char *why, size_t why_len);
 

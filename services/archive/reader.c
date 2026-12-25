@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <archive.h>
 #include <archive_entry.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -80,9 +81,38 @@ static void from_cp866(const char *name, char *out) {
 	*out = 0;
 }
 
+/* PATH is a folder of ours; its buffer holds PATH_ROOM bytes. */
+#define PATH_ROOM 512
+static void remove_tree(char *path) {
+	size_t n = strlen(path);
+	for (;;) {
+		/* From the start after each removal: a folder that changes is not read on. */
+		DIR *d = opendir(path);
+		struct dirent *e = NULL;
+		while (d && (e = readdir(d)) && (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")))
+			;
+		bool fits = e && snprintf(path + n, PATH_ROOM - n, "/%s", e->d_name) < (int)(PATH_ROOM - n);
+		if (d)
+			closedir(d);
+		if (!fits)
+			break;
+		struct stat st;
+		if (!lstat(path, &st) && S_ISDIR(st.st_mode))
+			remove_tree(path);
+		else
+			unlink(path);
+		bool gone = lstat(path, &st) != 0;
+		path[n] = 0;
+		if (!gone)
+			return;
+	}
+	path[n] = 0;
+	rmdir(path);
+}
+
 static int extract(struct archive *a, const char *dest, const char *name, bool dir, size_t *left,
-        bool (*cancel)(void *), void *ctx) {
-	char path[256];
+        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
+	char path[PATH_ROOM];
 	if (snprintf(path, sizeof(path), "%s/%s", dest, name) >= (int)sizeof(path))
 		return -ENAMETOOLONG;
 	if (dir && path[strlen(path) - 1] == '/')
@@ -98,6 +128,10 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 			return -EINVAL;
 		*p = '/';
 	}
+	int64_t written = 0;
+	int err = visit ? visit(ctx, name, dir ? -2 : 0) : 0;
+	if (err)
+		return err;
 	if (dir) {
 		if (!mkdir(path, 0755))
 			return 0;
@@ -109,7 +143,6 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 	int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
 	if (fd < 0)
 		return -errno;
-	int err = 0;
 	for (;;) {
 		char buf[8192];
 		if (cancel && cancel(ctx)) {
@@ -137,6 +170,9 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 			}
 			off += w;
 		}
+		written += off;
+		if (!err && visit)
+			err = visit(ctx, name, written);
 		if (err)
 			break;
 	}
@@ -161,12 +197,12 @@ enum {
 	READ_SUBTREE = 1
 };
 static int process(struct archive *a, const char *path, const char *dest, int index, char *folder,
-        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
+        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx,
+        bool *created, unsigned *files) {
 	size_t left = OUTPUT_LIMIT;
 	struct archive_entry *e;
 	int i = 0, status;
 	char raw[256], converted[3 * 255 + 1];
-	bool created = false;
 	/* A warning is about the entry, a name that can't be converted for example: it is usable. */
 	while ((status = archive_read_next_header(a, &e)) == ARCHIVE_OK || status == ARCHIVE_WARN) {
 		if (cancel && cancel(ctx))
@@ -203,8 +239,10 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 		if (dir && !*name)
 			continue;
 		if (!safe(name) || archive_entry_hardlink(e) || archive_entry_symlink(e) ||
-		        (!dir && archive_entry_filetype(e) != AE_IFREG) || archive_entry_is_encrypted(e))
+		        (!dir && archive_entry_filetype(e) != AE_IFREG))
 			return -EINVAL;
+		if (archive_entry_is_encrypted(e))
+			return -ENOTSUP;
 		if (!dest) {
 			int r = visit(ctx, name,
 			        dir                            ? -2
@@ -223,22 +261,25 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 		} else if (index < 0 || i == index ||
 		           (*folder && !strncmp(name, folder, strlen(folder)) &&
 		                   name[strlen(folder)] == '/')) {
-			if (!created) {
+			if (!*created) {
 				if (mkdir(dest, 0755))
 					return -errno;
-				created = true;
+				*created = true;
 			}
-			int r = extract(a, dest, name, dir, &left, cancel, ctx);
+			int r = extract(a, dest, name, dir, &left, visit, cancel, ctx);
 			if (r == -EEXIST)
 				return -EINVAL;
 			if (r)
 				return r;
+			*files += !dir;
 			if (i == index && !*folder)
 				return verify(a);
 		}
 		i++;
 	}
-	if (status != ARCHIVE_EOF || (dest && !created))
+	if (status != ARCHIVE_EOF && archive_read_has_encrypted_entries(a) == 1)
+		return -ENOTSUP;
+	if (status != ARCHIVE_EOF || (dest && !*created))
 		return -EINVAL;
 	return dest ? verify(a) : 0;
 }
@@ -307,6 +348,8 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 	struct stat st;
 	struct archive *a = archive_read_new();
 	struct input *in = malloc(sizeof(*in));
+	bool created = false;
+	unsigned files = 0;
 	int r = -ENOMEM;
 	if (a && in && fstat(fd, &st)) {
 		r = -errno;
@@ -326,7 +369,7 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 		archive_read_support_filter_zstd(a);
 		archive_read_support_filter_compress(a);
 		r = open_input(a, in) == ARCHIVE_OK
-		            ? process(a, path, dest, index, folder, visit, cancel, ctx)
+		            ? process(a, path, dest, index, folder, visit, cancel, ctx, &created, &files)
 		            : -EINVAL;
 		if (r < 0 && cancel && cancel(ctx))
 			r = -ECANCELED;
@@ -334,6 +377,10 @@ static int read_archive(const char *path, const char *dest, int index, char *fol
 	archive_read_free(a);
 	free(in);
 	close(fd);
+	char made[PATH_ROOM];
+	if (r < 0 && created && (r == -ECANCELED || !files) &&
+	        snprintf(made, sizeof(made), "%s", dest) < (int)sizeof(made))
+		remove_tree(made);
 	return r;
 }
 

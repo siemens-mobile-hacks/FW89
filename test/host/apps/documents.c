@@ -166,6 +166,19 @@ static bool stopped(void *ctx) {
 	return atomic_load(&stop);
 }
 
+static unsigned entries;
+static int64_t bytes, entry_bytes;
+static int wrote(void *ctx, const char *name, int64_t size) {
+	(void)ctx;
+	(void)name;
+	if (size <= 0) {
+		entries++;
+		bytes += entry_bytes;
+	}
+	entry_bytes = size > 0 ? size : 0;
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	if (argc == 3 && !strcmp(argv[1], "--stop")) {
 		int r = fw89_archive_read(argv[2], NULL, -1, list_one, stopped, NULL);
@@ -177,6 +190,14 @@ int main(int argc, char **argv) {
 		struct pdf *d = pdf_open(argv[2]);
 		printf("%s\n", d ? "open" : errno == ENOTSUP ? "encrypted" : "damaged");
 		pdf_close(d);
+		return 0;
+	}
+	/* What an extraction (or with "-" the list) returns, and the bytes it told of. */
+	if (argc == 5 && !strcmp(argv[1], "--why")) {
+		bool to = strcmp(argv[3], "-") != 0;
+		int r = fw89_archive_read(argv[2], to ? argv[3] : NULL, atoi(argv[4]), to ? wrote : list, NULL, NULL);
+		printf("%s, %u entries, %" PRId64 " bytes\n", r == -ENOTSUP ? "password" : r ? "failed" : "good",
+		        entries, bytes + entry_bytes);
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[1], "--drop"))

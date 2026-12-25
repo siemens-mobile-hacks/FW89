@@ -58,7 +58,7 @@ static const struct fw89_settings_def settings_def = {
 struct viewer {
 	fw89_app *app;
 	fw89_screen *s;
-	char path[256];
+	char path[512];
 	int fd;
 	int err;      /* opening or reading, a negative errno */
 	bool away;    /* the file is closed until its card is back */

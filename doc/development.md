@@ -247,9 +247,11 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0025-fat-directories.patch` | `fs/fat`: a new short name is compared with the whole directory's, and its number is behind the last `~`; an emptied directory without a free entry behind the last can be removed; `..` of a new folder on FAT12/16 | equal short names, which a PC takes for a damaged card; `A~B picture 2.jpeg` beside `A~B picture 1.jpeg` and some `rmdir`s failed with `ENOSPC`; a wrong `..` in one folder of a FAT16 card |
 | `0026-fat-card-full.patch` | `fs/fat`: a write that finds no free cluster fails with `ENOSPC` | it was `EIO`, which the camera takes for a removed card |
 | `0027-fat-unmount-waiters.patch` | `fs/fat`: an unmount wakes the threads that wait for the volume's lock, which fail with `ENODEV`; the volume's memory (its sector buffer and about 200 bytes) stays until the next unmount | they were never woken: pulling the card while two threads read it left one asleep for good, and the watchdog switched the phone off if the UI waited for it |
+| `0028-sieffs-record-index.patch` | the record index is sized by the volume; the mount's retry with a larger one works; `statfs()` counts the index's room | a third to half of `/data` could not be filled while it showed free space, and a drive with more records than the index did not open |
 
 `test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
 which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.
+`test/host/sieffs` builds NuttX's sieffs binding with them too, and fills volumes of each phone's size.
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

@@ -1,0 +1,305 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * NuttX's binding of the sieffs driver (fs/sieffs/sieffs_vfs.c, made by os/nuttx/patches) on a
+ * flash in RAM of each phone's size:
+ *
+ * - fill: a drive takes files until its flash is full, of 3 MB and of 20 KB; the free space
+ *   statfs() gives is never more than what can then be written, and the full drive mounts again.
+ * - small: small files use up the record index before the flash, and statfs() says so.
+ * - regrow: a drive with more records than the index of an earlier version (records=) mounts with
+ *   a larger one, has room again and keeps its files.
+ * - nomem: a mount that gets no memory, at any of its allocations, fails with ENOMEM, gives back
+ *   what it took and leaves the flash as it was.
+ */
+#include <nuttx/config.h>
+
+#include <fcntl.h>
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+
+#define CHECK(c)                                                                    \
+	do {                                                                            \
+		if (!(c)) {                                                                 \
+			fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); \
+			exit(1);                                                                \
+		}                                                                           \
+	} while (0)
+
+static const struct drive {
+	const char *name, *options;
+	uint32_t block, blocks, index_kib;
+} drives[] = {
+        {"el71", "layout=elka,name=FFS_0", 0x40000, 157, 512},
+        {"s68", "layout=elka,name=FFS_0", 0x40000, 189, 512},
+        {"s75", "layout=sgold2,name=FFS_0", 0x20000, 381, 512},
+        {"s66", "layout=sgold,chunk=1024,name=FW89", 0x20000, 144, 512},
+        /* Every id there is fits the largest index. */
+        {"sk65", "layout=sgold,chunk=1024,name=FW89", 0x20000, 399, 1024},
+};
+
+static const struct drive *drive;
+static uint8_t *flash;
+static unsigned long writes;
+static size_t taken, largest;
+static unsigned allocations, refuse;
+
+int nxmutex_lock(mutex_t *m) {
+	CHECK(!*m);
+	*m = 1;
+	return 0;
+}
+
+int nxmutex_unlock(mutex_t *m) {
+	CHECK(*m);
+	*m = 0;
+	return 0;
+}
+
+void *fs_heap_malloc(size_t n) {
+	if (++allocations == refuse)
+		return NULL;
+	void *p = malloc(n);
+	CHECK(p);
+	memset(p, 0xa5, n);
+	taken += malloc_usable_size(p);
+	if (n > largest)
+		largest = n;
+	return p;
+}
+
+void *fs_heap_zalloc(size_t n) {
+	void *p = fs_heap_malloc(n);
+	return p ? memset(p, 0, n) : NULL;
+}
+
+void fs_heap_free(void *p) {
+	taken -= p ? malloc_usable_size(p) : 0;
+	free(p);
+}
+
+ssize_t MTD_READ(struct mtd_dev_s *dev, off_t off, size_t n, uint8_t *buf) {
+	(void)dev;
+	memcpy(buf, flash + off, n);
+	return (ssize_t)n;
+}
+
+ssize_t MTD_BWRITE(struct mtd_dev_s *dev, off_t block, size_t n, const uint8_t *buf) {
+	(void)dev;
+	writes++;
+	for (size_t i = 0; i < n * 32; i++)
+		flash[(size_t)block * 32 + i] &= buf[i];
+	return (ssize_t)n;
+}
+
+int MTD_ERASE(struct mtd_dev_s *dev, off_t block, size_t n) {
+	(void)dev;
+	writes++;
+	memset(flash + (size_t)block * drive->block, 0xff, n * drive->block);
+	return (int)n;
+}
+
+int MTD_IOCTL(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
+	(void)dev;
+	if (cmd != MTDIOC_GEOMETRY)
+		return -ENOTTY;
+	*(struct mtd_geometry_s *)arg = (struct mtd_geometry_s){32, drive->block, drive->blocks};
+	return 0;
+}
+
+static struct inode mounted;
+
+static int try_mount(const char *more) {
+	static struct mtd_dev_s mtd;
+	static struct inode device = {.u.i_mtd = &mtd};
+	char options[100];
+	snprintf(options, sizeof(options), "%s%s", drive->options, more);
+	largest = allocations = 0;
+	return g_sieffs_operations.bind(&device, options, &mounted.i_private);
+}
+
+static void mount(const char *more) {
+	int ret = try_mount(more);
+	if (ret)
+		fprintf(stderr, "%s: mount %s: %d\n", drive->name, more, ret);
+	CHECK(!ret);
+}
+
+static void unmount(void) {
+	CHECK(!g_sieffs_operations.unbind(mounted.i_private, NULL, 0));
+	CHECK(!taken);
+}
+
+static uint64_t space(void) {
+	struct statfs st;
+	CHECK(!g_sieffs_operations.statfs(&mounted, &st));
+	return st.f_bavail * st.f_bsize;
+}
+
+static uint8_t *content(unsigned seed) {
+	static uint8_t buf[4096];
+	for (size_t i = 0; i < sizeof(buf); i++)
+		buf[i] = (uint8_t)(i * 7 + seed + i / 251);
+	return buf;
+}
+
+/* The bytes written before it was refused. */
+static uint32_t put(const char *name, uint32_t size) {
+	struct file f = {.f_inode = &mounted};
+	uint32_t done = 0;
+	int ret = g_sieffs_operations.open(&f, name, O_WRONLY | O_CREAT, 0666);
+	if (ret) {
+		CHECK(ret == -ENOSPC);
+		return 0;
+	}
+	while (done < size) {
+		uint32_t n = size - done < 4096 ? size - done : 4096;
+		ssize_t put = g_sieffs_operations.write(&f, (char *)content(done / 4096), n);
+		CHECK(put > 0 || put == -ENOSPC);
+		if (put <= 0)
+			break;
+		done += (uint32_t)put;
+	}
+	ret = g_sieffs_operations.close(&f);
+	CHECK(!ret || ret == -ENOSPC);
+	return ret ? 0 : done;
+}
+
+static void whole(const char *name, uint32_t size) {
+	struct file f = {.f_inode = &mounted};
+	char buf[4096];
+	CHECK(!g_sieffs_operations.open(&f, name, O_RDONLY, 0));
+	for (uint32_t done = 0; done < size; done += sizeof(buf)) {
+		ssize_t n = size - done < sizeof(buf) ? size - done : sizeof(buf);
+		CHECK(g_sieffs_operations.read(&f, buf, sizeof(buf)) == n);
+		CHECK(!memcmp(buf, content(done / 4096), (size_t)n));
+	}
+	CHECK(!g_sieffs_operations.close(&f));
+}
+
+static void path(char *buf, size_t len, unsigned i) {
+	snprintf(buf, len, "d%03u/f%05u", i / 200, i);
+	if (i % 200 == 0) {
+		char dir[5] = "";
+		memcpy(dir, buf, 4);
+		int ret = g_sieffs_operations.mkdir(&mounted, dir, 0777);
+		CHECK(!ret || ret == -EEXIST || ret == -ENOSPC);
+	}
+}
+
+/* Files until one doesn't fit whole; how many. */
+static unsigned fill(unsigned from, uint32_t size, unsigned most) {
+	char name[32];
+	unsigned i = from;
+	for (; i < from + most; i++) {
+		path(name, sizeof(name), i);
+		if (put(name, size) < size) {
+			g_sieffs_operations.unlink(&mounted, name);
+			break;
+		}
+	}
+	return i - from;
+}
+
+static void fresh(const char *more) {
+	char options[40];
+	memset(flash, 0xff, (size_t)drive->block * drive->blocks);
+	snprintf(options, sizeof(options), ",format%s", more);
+	mount(options);
+}
+
+static void test_fill(uint32_t size) {
+	fresh("");
+	CHECK(largest == drive->index_kib * 512); /* keys, values */
+	uint64_t room = space(), region = (uint64_t)drive->block * drive->blocks;
+	unsigned n = fill(0, size, UINT32_MAX);
+	printf("%s: %u files of %u, %.1f of %.1f MB, %.2f left\n", drive->name, n, size,
+	        n * (double)size / 1e6, room / 1e6, space() / 1e6);
+	CHECK((uint64_t)n * size + size >= region / 100 * 91);
+	/* A file's own cost is not in the free space, a piece's unused part neither. */
+	CHECK(space() < size + 64 * 1024);
+	unmount();
+	mount("");
+	whole("d000/f00000", size);
+	unmount();
+}
+
+/* What statfs() says is there: what fits, but for the name and the directory. */
+static void test_small(void) {
+	fresh("");
+	unsigned n = fill(0, 100, UINT32_MAX);
+	printf("%s: %u files of 100 bytes, then %.3f MB\n", drive->name, n, space() / 1e6);
+	CHECK(n > 20000);
+	CHECK(space() < 8192);
+	for (unsigned i = 0; i < 1000; i++) {
+		char name[32];
+		path(name, sizeof(name), i);
+		CHECK(!g_sieffs_operations.unlink(&mounted, name));
+	}
+	uint32_t room = (uint32_t)space();
+	CHECK(room > 990 * 1024);
+	CHECK(put("back", room - 8192) == room - 8192);
+	unmount();
+}
+
+static void test_regrow(void) {
+	fresh(",records=64");
+	uint64_t before = space();
+	unsigned n = fill(0, 20000, UINT32_MAX);
+	CHECK(space() < 40000);
+	unmount();
+	mount("");
+	uint64_t after = space();
+	CHECK(after > before / 2);
+	n += fill(n, 20000, 200);
+	unmount();
+	mount(",records=32");
+	printf("%s: %u files, %.1f MB free and then %.1f\n", drive->name, n, before / 1e6,
+	        after / 1e6);
+	char name[32];
+	path(name, sizeof(name), n - 1);
+	whole(name, 20000);
+	unmount();
+}
+
+static void test_nomem(void) {
+	fresh(",records=64");
+	fill(0, 20000, UINT32_MAX);
+	unmount();
+	writes = 0;
+	/* The mount's own, and the driver's five for the first index and for the one that fits. */
+	for (refuse = 1; refuse <= 11; refuse++) {
+		CHECK(try_mount(",records=32") == -ENOMEM);
+		CHECK(!taken);
+	}
+	refuse = 0;
+	CHECK(!writes);
+	mount(",records=32");
+	CHECK(allocations == 11);
+	whole("d000/f00000", 20000);
+	unmount();
+}
+
+int main(int argc, char **argv) {
+	CHECK(argc == 3);
+	for (unsigned i = 0; i < sizeof(drives) / sizeof(drives[0]); i++)
+		if (!strcmp(drives[i].name, argv[1]))
+			drive = &drives[i];
+	CHECK(drive);
+	flash = malloc((size_t)drive->block * drive->blocks);
+	CHECK(flash);
+	if (!strcmp(argv[2], "fill")) {
+		test_fill(3000000);
+		test_fill(20000);
+	} else if (!strcmp(argv[2], "small")) {
+		test_small();
+	} else {
+		test_regrow();
+		test_nomem();
+	}
+	free(flash);
+	return 0;
+}

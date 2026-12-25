@@ -128,7 +128,8 @@ device class, without which senders leave the phone out.
 - Files go to `Bluetooth` on the memory card, or on the phone without one. A name that exists gets
   " (2)"; nothing is replaced. The file has the name `receiving.part` until it is complete, and an
   interrupted one is deleted, also when the sender starts another file without ending it. It stops
-  when under 64 KiB would stay free. A notice names the file as it starts and when it is there.
+  when under 64 KiB would stay free. A notice names the file as it starts, when it is there and when
+  it is refused or stopped because there isn't enough space.
 - The first transfer pairs the devices. While the phone looks up the new device's services, one that
   sends at the same moment may have to try again.
 

@@ -133,3 +133,5 @@ key soft_right
 expect music/probe
 key soft_right
 expect home
+# The labels of the soft keys use the width that is free.
+ui files

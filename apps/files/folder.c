@@ -72,6 +72,7 @@ static int load(struct files_folder *d) {
 			break;
 		e->dir = S_ISDIR(st.st_mode);
 		e->sized = e->dir || !known;
+		e->unknown = false;
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
 		e->items = -1;
 		d->n++;
@@ -202,19 +203,25 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 		r->sub = fw89_trn("files.items", e->items, sub, sizeof(sub));
 	} else {
-		fw89_format_size(sub, sizeof(sub), files_entry_size(d, e));
-		r->sub = sub;
+		r->sub = files_entry_size(d, e, sub, sizeof(sub));
 	}
 }
 
-uint64_t files_entry_size(const struct files_folder *d, struct files_entry *e) {
+const char *files_entry_size(
+        const struct files_folder *d, struct files_entry *e, char *buf, size_t len) {
 	char p[FOP_PATH_MAX];
 	struct stat st;
-	if (!e->sized && snprintf(p, sizeof(p), "%s/%s", d->path, e->name) < (int)sizeof(p) &&
-	        stat(p, &st) == 0)
-		e->size = (uint64_t)st.st_size;
-	e->sized = true;
-	return e->size;
+	if (!e->sized) {
+		e->unknown = snprintf(p, sizeof(p), "%s/%s", d->path, e->name) >= (int)sizeof(p) ||
+		             stat(p, &st) != 0;
+		if (!e->unknown)
+			e->size = (uint64_t)st.st_size;
+		e->sized = true;
+	}
+	buf[0] = '\0';
+	if (!e->unknown)
+		fw89_format_size(buf, len, e->size);
+	return buf;
 }
 
 static const char *folder_title(struct files_folder *d) {

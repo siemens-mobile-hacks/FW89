@@ -441,9 +441,17 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 	if (!def->id || !def->create) {
 		snprintf(why, len, "%s: %s", module_name(m), ui_tr("program.not_app"));
 		err = -ENOEXEC;
+	} else if (same && same->running) {
+		snprintf(why, len, "%s: %s", ui_tr(same->def->name), ui_tr("ui.still_open"));
+		err = -EBUSY;
 	} else if (same && !going(same)) {
-		snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.exists"));
-		err = -EEXIST;
+		/* The phone's own app of that name is closed: the file takes its place until it closes.
+		   One that closed in this very callback still has its module. */
+		err = same->module ? -EAGAIN : 0;
+		if (err)
+			snprintf(why, len, "%s: %s", def->id, ui_tr("terminal.busy"));
+		else
+			a = same;
 	} else {
 		for (unsigned i = nbuiltin; i < APP_MAX && !a; i++)
 			if (!apps[i].def)
@@ -456,7 +464,9 @@ int fw89_app_start_file(const char *path, const char *arg, char *why, size_t len
 		module_unload(m);
 		return err;
 	}
+	const struct fw89_app_def *stub = a->def;
 	memset(a, 0, sizeof(*a));
+	a->stub = stub;
 	a->def = def;
 	a->module = m;
 	if ((unsigned)(a - apps) >= napps)
