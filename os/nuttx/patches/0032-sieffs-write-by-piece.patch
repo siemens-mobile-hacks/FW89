@@ -1,0 +1,156 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0031-sieffs-lock-priority.patch.
+A write gives the volume free after each piece, with a pause when a thread of higher priority
+waited, and a seek to a place doesn't take it. One 4 KB write of the music index on a full /data
+reclaimed blocks for 20 s, with the UI waiting for one read: its watchdog switched the phone off.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -200,7 +200,9 @@
+   return nxmutex_lock(&fs->lock);
+ }
+ 
+-static void volume_unlock(FAR struct sieffs_mountpt_s *fs)
++/* True when a thread of higher priority waited. */
++
++static bool volume_unlock(FAR struct sieffs_mountpt_s *fs)
+ {
+   struct sched_param param;
+   irqstate_t flags = enter_critical_section();
+@@ -219,6 +221,7 @@
+     }
+ 
+   leave_critical_section(flags);
++  return raised;
+ }
+ 
+ /****************************************************************************
+@@ -1047,41 +1050,84 @@
+  * Name: sieffs_vfs_write
+  ****************************************************************************/
+ 
++/* A piece at a time: on a full volume each can reclaim blocks for seconds,
++ * and the UI waits for the lock.  Who waited at a higher priority gets a
++ * moment for the calls that follow, which would each wait for another piece.
++ */
++
++#define WRITE_YIELD_US 20000
++
+ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
+                             size_t buflen)
+ {
+   FAR struct inode *inode = filep->f_inode;
+   FAR struct sieffs_mountpt_s *fs = inode->i_private;
+   FAR struct sieffs_file_s *sf = filep->f_priv;
++  size_t done = 0;
++  off_t pos = 0;
+   ssize_t ret;
+ 
+-  ret = volume_lock(fs);
+-  if (ret < 0)
++  do
+     {
+-      return ret;
+-    }
++      size_t n;
++      size_t left;
+ 
+-  sieffs_clock(fs);
+-  if ((filep->f_oflags & O_APPEND) != 0)
+-    {
+-      filep->f_pos = sf->file.size;
+-    }
++      ret = volume_lock(fs);
++      if (ret < 0)
++        {
++          return ret;
++        }
+ 
+-  sf->file.pos = filep->f_pos;
+-  ret = buflen > 0 && usb_shared(fs) && sf->usb != NULL ?
+-        usb_snapshot_write(&fs->usb, sf->usb, sf->file.pos) : 0;
+-  if (ret == 0)
+-    {
+-      ret = sieffs_write(&sf->file, buffer, buflen);
+-    }
++      sieffs_clock(fs);
++      if (done == 0)
++        {
++          pos = (filep->f_oflags & O_APPEND) != 0 ? sf->file.size :
++                                                    filep->f_pos;
++        }
+ 
+-  if (ret > 0)
+-    {
+-      filep->f_pos = sf->file.pos;
++      /* A replacement in one call stays one: sieffs then leaves a file alone
++       * that has these contents already.
++       */
++
++      n    = buflen - done;
++      left = fs->vol.chunk_size - (pos & (fs->vol.chunk_size - 1));
++      if (n > left && !sf->file.trunc)
++        {
++          n = left;
++        }
++
++      sf->file.pos = pos;
++      ret = n > 0 && usb_shared(fs) && sf->usb != NULL ?
++            usb_snapshot_write(&fs->usb, sf->usb, sf->file.pos) : 0;
++      if (ret == 0)
++        {
++          ret = sieffs_write(&sf->file, buffer + done, n);
++        }
++
++      if (ret > 0)
++        {
++          done += ret;
++          pos   = sf->file.pos;
++          if (done == buflen)
++            {
++              filep->f_pos = pos;
++            }
++        }
++      else
++        {
++          ret = sieffs_errno(fs, ret);
++        }
++
++      if (volume_unlock(fs))
++        {
++          nxsched_usleep(WRITE_YIELD_US);
++        }
+     }
++  while (ret > 0 && done < buflen);
+ 
+-  volume_unlock(fs);
+-  return ret > 0 ? ret : sieffs_errno(fs, ret);
++  /* After an error the same call writes the same bytes again. */
++
++  return ret > 0 ? (ssize_t)done : ret;
+ }
+ 
+ /****************************************************************************
+@@ -1095,6 +1141,21 @@
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   int ret;
+ 
++  /* pread() is three of these around a read: only the end needs the volume. */
++
++  if (whence == SEEK_SET || whence == SEEK_CUR)
++    {
++      int64_t pos = (whence == SEEK_CUR ? (int64_t)filep->f_pos : 0) + offset;
++
++      if (pos < 0 || pos > INT32_MAX)
++        {
++          return sieffs_errno(fs, SIEFFS_ERR_RANGE);
++        }
++
++      filep->f_pos = pos;
++      return pos;
++    }
++
+   ret = volume_lock(fs);
+   if (ret < 0)
+     {

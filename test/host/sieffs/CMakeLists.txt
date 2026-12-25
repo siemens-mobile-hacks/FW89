@@ -42,7 +42,7 @@ set_source_files_properties(test_binding.c PROPERTIES COMPILE_OPTIONS "-Wall;-We
 # The USB disk's entry points ask NuttX for more than the stand-ins have.
 target_link_options(test_binding PRIVATE ${SIEFFS_SANITIZE} -Wl,--gc-sections)
 foreach(phone el71 s68 s75 s66 sk65)
-	set(tests fill small regrow)
+	set(tests fill small regrow pieces)
 	if(phone STREQUAL sk65) # its ids run out first
 		set(tests small)
 	endif()

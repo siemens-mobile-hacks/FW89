@@ -8,6 +8,8 @@
  * - small: small files use up the record index before the flash, and statfs() says so.
  * - regrow: a drive with more records than the index of an earlier version (records=) mounts with
  *   a larger one, has room again and keeps its files.
+ * - pieces: a write gives the volume free between a file's pieces, a seek to a place leaves it
+ *   alone, and a refused write leaves the position.
  * - nomem: a mount that gets no memory, at any of its allocations, fails with ENOMEM, gives back
  *   what it took and leaves the flash as it was.
  */
@@ -45,11 +47,12 @@ static const struct drive *drive;
 static uint8_t *flash;
 static unsigned long writes;
 static size_t taken, largest;
-static unsigned allocations, refuse;
+static unsigned allocations, refuse, locks;
 
 int nxmutex_lock(mutex_t *m) {
 	CHECK(!*m);
 	*m = 1;
+	locks++;
 	return 0;
 }
 
@@ -291,6 +294,43 @@ static void test_nomem(void) {
 	unmount();
 }
 
+static void test_pieces(void) {
+	struct file f = {.f_inode = &mounted};
+	char buf[4096];
+	fresh("");
+	uint32_t piece = strstr(drive->options, "chunk=1024") ? 1024 : 2048;
+	CHECK(!g_sieffs_operations.open(&f, "f", O_RDWR | O_CREAT, 0666));
+	CHECK(g_sieffs_operations.write(&f, (char *)content(0), 700) == 700);
+	locks = 0;
+	CHECK(g_sieffs_operations.write(&f, (char *)content(0) + 700, 3396) == 3396);
+	CHECK(locks == 4096 / piece);
+	CHECK(f.f_pos == 4096);
+	locks = 0;
+	CHECK(g_sieffs_operations.seek(&f, 1000, SEEK_SET) == 1000);
+	CHECK(g_sieffs_operations.seek(&f, -10, SEEK_CUR) == 990 && f.f_pos == 990);
+	CHECK(g_sieffs_operations.seek(&f, -991, SEEK_CUR) < 0 && f.f_pos == 990);
+	CHECK(!locks);
+	CHECK(g_sieffs_operations.seek(&f, -6, SEEK_END) == 4090);
+	CHECK(g_sieffs_operations.read(&f, buf, 100) == 6 && !memcmp(buf, content(0) + 4090, 6));
+	CHECK(!g_sieffs_operations.close(&f));
+	whole("f", 4096);
+	fill(0, 3000000, 1000);
+	CHECK(!g_sieffs_operations.open(&f, "g", O_WRONLY | O_CREAT, 0666));
+	ssize_t n;
+	off_t at;
+	do {
+		at = f.f_pos;
+		n = g_sieffs_operations.write(&f, (char *)content(0), sizeof(buf));
+	} while (n == sizeof(buf));
+	CHECK(n == -ENOSPC && f.f_pos == at);
+	(void)g_sieffs_operations.close(&f);
+	whole("f", 4096);
+	unmount();
+	mount("");
+	whole("f", 4096);
+	unmount();
+}
+
 int main(int argc, char **argv) {
 	CHECK(argc == 3);
 	for (unsigned i = 0; i < sizeof(drives) / sizeof(drives[0]); i++)
@@ -304,6 +344,8 @@ int main(int argc, char **argv) {
 		test_fill(20000);
 	} else if (!strcmp(argv[2], "small")) {
 		test_small();
+	} else if (!strcmp(argv[2], "pieces")) {
+		test_pieces();
 	} else {
 		test_regrow();
 		test_nomem();

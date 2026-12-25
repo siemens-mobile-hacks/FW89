@@ -32,6 +32,7 @@ int nxmutex_trylock(mutex_t *m);
 #define nxmutex_get_holder(m)   (*(m) ? 1 : -1)
 #define nxsched_get_param(p, s) ((void)(p), (s)->sched_priority = 1, OK)
 #define nxsched_set_param(p, s) ((void)(p), (void)(s))
+#define nxsched_usleep(us)      ((void)(us))
 typedef int irqstate_t;
 #define enter_critical_section()  0
 #define leave_critical_section(f) ((void)(f))
