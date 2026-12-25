@@ -312,7 +312,8 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
   watchdog client ([clocks.md](clocks.md) fact 30). Until the check's first toggle, during the boot,
   the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed). The
   thread starts after the mounts (`pmb887x_watchdog_start()`): they run above its priority, and the
-  repair of a cut reclaim takes seconds.
+  repair of a cut reclaim takes seconds. Each erase and write of a mount starts the 30 s again
+  (`pmb887x_start_goes_on()`): the first format of a whole drive takes longer.
   Busy-waits with interrupts off poll it too (`hal_pmic_wdt_poll()`, the RTC's 700 ms oscillator
   start, [rtc.md](rtc.md)).
 - **It toggles only under a lease.** `hal_pmic_wdt_lease(us)` lets it serve for that long.

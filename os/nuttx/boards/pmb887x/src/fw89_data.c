@@ -45,6 +45,7 @@
 
 #include "fw89_data.h"
 #include "fw89_storage_cut.h"
+#include "board_init.h"
 #include "fw89_storage_progress.h"
 
 #define DATA_DEV "/dev/data"
@@ -112,6 +113,7 @@ static void take(struct data_mtd *d) {
 }
 
 static void give(struct data_mtd *d) {
+	pmb887x_start_goes_on();
 	g_seq++;
 	nxmutex_unlock(&d->lock);
 }

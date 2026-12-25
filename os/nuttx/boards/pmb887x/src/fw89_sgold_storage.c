@@ -10,6 +10,7 @@
 
 #include "fw89_sgold_storage.h"
 #include "fw89_storage_cut.h"
+#include "board_init.h"
 #include "fw89_storage_progress.h"
 
 #ifdef CONFIG_FS_SIEFFS
@@ -436,6 +437,7 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 			ret = -EIO;
 			break;
 		}
+		pmb887x_start_goes_on();
 		if (src)
 			src += n;
 		off += n;
