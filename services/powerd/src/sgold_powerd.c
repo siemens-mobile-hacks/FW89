@@ -125,7 +125,7 @@ static void switch_off(void) {
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
 	if (powerd_music_save(bus, MUSIC_SAVE_MS) < 0)
-		printf("powerd: music queue not saved\n");
+		printf("powerd: music queue not saved yet, going on\n");
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();
