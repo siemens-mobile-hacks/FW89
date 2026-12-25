@@ -917,6 +917,23 @@ static unsigned slow_link(unsigned seconds) {
 	return long_queue(seconds, 900);
 }
 
+/* As a slow link, but every second carries more than a second of music. */
+static unsigned filling_link(unsigned seconds) {
+	const int16_t pcm[768] = {0};
+	uint8_t out[672] = {0};
+	long_queue(1, 0);
+	for (unsigned i = 0; i < seconds; i++) {
+		for (unsigned j = 0; j < 130; j++) {
+			assert(avdtp_packet(out, sizeof(out)) > 15);
+			for (unsigned k = 0; k < out[12]; k++)
+				assert(!bt_audio_write(pcm, 256));
+		}
+		elapsed++;
+		avdtp_starved(900);
+	}
+	return avdtp_packet(out, sizeof(out)) > 15 ? out[15] : 0;
+}
+
 /* It keeps up for SECONDS. */
 static unsigned good_link(unsigned seconds) {
 	const int16_t pcm[768] = {0};
@@ -943,6 +960,8 @@ static void test_slow_link(void) {
 	assert(good_link(30) == 47 && !slow_link(0) && good_link(1) == 47);
 	/* Nor is one that waits for this thread, not for the radio. */
 	assert(long_queue(30, 0) == 47 && good_link(1) == 47 && long_queue(30, 400) == 47);
+	/* Nor one that fills the sink's buffer. */
+	assert(good_link(1) == 47 && filling_link(5) == 47);
 	assert(good_link(1) == 47 && slow_link(2) == 33 && good_link(10) == 33 && good_link(6) == 47);
 	/* The rate comes back although the queue stays long. */
 	assert(good_link(1) == 47 && slow_link(2) == 33 && long_queue(40, 0) == 47);

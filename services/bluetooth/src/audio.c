@@ -21,6 +21,7 @@ enum {
 	LONG_QUEUE = QUEUE / 4, SHORT_QUEUE = QUEUE / 8, /* stereo samples: half and a quarter full */
 	BEHIND_MS = 500, FASTER_MS = 15000, RELAPSE_MS = 10000, FASTER_MAX_MS = 240000,
 	PARTIAL_MS = 30, /* a packet waits this long for its last frames */
+	PACKET_MS = 10, /* three frames */
 	STALLS = 10, /* full queues dropped in a row before the player hears of it */
 	PLAY_GAP_MS = 1000,
 };
@@ -51,7 +52,9 @@ struct stream {
 	uint8_t pool, pool_min;
 	bool behind;
 	uint32_t behind_since, pool_since;
-	uint32_t starved, behind_starved; /* ms without credits, and as it was at behind_since */
+	uint32_t starved; /* ms without credits */
+	uint32_t behind_starved, behind_timestamp; /* as they were at behind_since */
+	uint32_t waited, carried, watched; /* ms of the last window without credits, of music, and all */
 	bool faster_tried;
 	unsigned stalls;
 	bool fed;
@@ -699,15 +702,20 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 		s->behind = true;
 		s->behind_since = t;
 		s->behind_starved = s->starved;
+		s->behind_timestamp = s->timestamp;
 	}
 	uint32_t behind = s->behind ? t - s->behind_since : 0;
 	if (s->behind && behind < BEHIND_MS)
 		return false;
 	/* With credits left the queue is long because this thread didn't get to run, or by the
-	 * player's choice. */
-	bool slow = s->behind && (s->starved - s->behind_starved) * 2 >= behind;
+	 * player's choice. At the start it is, too, while the sink's buffer fills. */
+	s->watched = behind;
+	s->waited = s->starved - s->behind_starved;
+	s->carried = (uint64_t)(s->timestamp - s->behind_timestamp) * 1000 / s->rate;
+	bool slow = s->behind && s->waited * 2 >= behind && s->carried + PACKET_MS < behind;
 	s->behind_since = t;
 	s->behind_starved = s->starved;
+	s->behind_timestamp = s->timestamp;
 	unsigned slower = s->slower;
 	if (slow) {
 		if (slower == SLOWEST)
@@ -774,8 +782,9 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		s->tail += frames * 2;
 		pthread_mutex_unlock(&mu);
 		if (adapted)
-			printf("bluetooth: SBC bitpool %u, step %u, queued %u\n", s->frame.bitpool, s->slower,
-			       available);
+			printf("bluetooth: SBC bitpool %u, step %u, queued %u, sent %lu and waited %lu of %lu ms\n",
+			       s->frame.bitpool, s->slower, available, (unsigned long)s->carried,
+			       (unsigned long)s->waited, (unsigned long)s->watched);
 		if (s->aac) {
 			int rc = latm(s, 0);
 			if (rc <= 0)
