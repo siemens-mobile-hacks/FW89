@@ -5,3 +5,6 @@
 # UTF-8 Leeds vocabulary and OpenCorpora inflections (assets/t9/PROVENANCE).
 assets/t9/ru.txt
 assets/t9/ru.forms
+
+# Where each image has everything, written by scripts/save-layout.sh (doc/image-layout.md).
+sdk/layout/*.txt
