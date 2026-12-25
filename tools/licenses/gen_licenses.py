@@ -29,7 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path(__file__).resolve().parent / 'licenses.toml'
 THIRD_PARTY = ROOT / 'THIRD_PARTY.md'
 VENDORED_PARENTS = ('third_party', 'third_party/codecs')
-VENDORED_DIRS = ('assets/fonts', 'assets/fonts/pixel', 'assets/icons/phosphor', 'assets/images/boot')
+VENDORED_DIRS = ('assets/fonts', 'assets/fonts/pixel', 'assets/icons/phosphor', 'assets/images/boot',
+                 *(f'assets/icons/packs/{s}' for s in ('fluent-emoji', 'lucide', 'pixelarticons', 'tango')))
 LICENSE_NAME = re.compile(r'^(licen[cs]e|copying|notice|ofl)', re.I)
 LIST_ITEM = re.compile(r'^([-*\u2022]|\(?[0-9a-z]{1,3}[.)])\s')
 SOURCE = re.compile(r'\.(c|S|s|cxx|cpp)$')

@@ -24,6 +24,7 @@ static void show_error(int ret) {
 	                   : ret == -EINVAL || ret == -EBADMSG ? "icons.invalid"
 	                   : ret == -ENOENT || ret == -ELOOP   ? "icons.no_fallback"
 	                   : ret == -EEXIST                    ? "icons.other_group"
+	                   : ret == -EPERM                     ? "icons.in_image"
 	                   : ret == -ENOSPC                    ? "icons.no_space"
 	                                                       : "icons.failed"));
 }
@@ -280,7 +281,8 @@ static bool packs_key(fw89_screen *s, const struct fw89_key *k) {
 		snprintf(chosen_id, sizeof(chosen_id), "%s", row_id(s, row));
 		snprintf(chosen_name, sizeof(chosen_name), "%s", fw89_icon_pack_name(group_of(s), row - 1));
 	}
-	fw89_sheet(s, fw89_tr("ui.options"), items, row ? O_COUNT : O_INSTALL + 1, 0, option_chosen);
+	unsigned count = !row ? O_INSTALL + 1 : fw89_icon_pack_in_image(chosen_id) ? O_DELETE : O_COUNT;
+	fw89_sheet(s, fw89_tr("ui.options"), items, count, 0, option_chosen);
 	return true;
 }
 

@@ -71,6 +71,10 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
 | misc-fixed 5x8, 6x12 and 9x15 (Markus Kuhn's `ucs-fonts.tar.gz`) | Public domain | `assets/fonts/pixel/` (subsets, `NOTICE-misc-fixed.txt`) | Compact Terminal (5x8), Hebrew and Arabic (D35) | in use |
 | GNU Unifont 18.0.02, BDF | SIL OFL 1.1 (dual-licensed with GPLv2+; FW89 takes the OFL) | `assets/fonts/pixel/unifont.bdf` (the ten Arabic presentation forms 9x15 lacks, `OFL-Unifont.txt`) | The S75's Arabic (D35) | in use |
 | Phosphor Icons 2.1.1 (`@phosphor-icons/core`) | MIT | `assets/icons/phosphor/` (vendored SVGs, bold and fill) | The EL71's UI icons (`doc/ui/README.md`); the S75 uses FW89's pixel art (D35) | in use |
+| Tango Icon Theme 0.8.90 | Public domain | `assets/icons/packs/tango/` (vendored SVGs, with `PROVENANCE`) | Icon packs in the image: applications, system icons (D149, `doc/ui/icon-packs.md`) | in use |
+| Fluent Emoji (flat) | MIT | `assets/icons/packs/fluent-emoji/` (vendored SVGs, with `PROVENANCE`) | Icon pack in the image: applications (D149) | `1ffb34c` |
+| Lucide 1.96.0 (`lucide-static`) | ISC; its icons from Feather MIT | `assets/icons/packs/lucide/` (vendored SVGs, with `PROVENANCE`) | Icon packs in the image: applications, system icons, status bar (D149) | in use |
+| Pixelarticons 2.4.2 | MIT | `assets/icons/packs/pixelarticons/` (vendored SVGs, with `PROVENANCE`) | Icon packs in the image: applications, system icons, status bar (D149) | in use |
 | 7cmOS organizer and editor | MIT, 2026 FW89 contributors | `apps/organizer/`, `apps/notes/`, `ui/widgets/editor.c`, `test/host/apps/test_calculator.c` | Keypad utilities, local notes, calendar and prose editing | 7cmOS `dd5e4e3`, adapted to the FW89 SDK and ARM runtime |
 | 7cmOS gallery and screenshot utility | MIT | `apps/gallery/`, `ui/appmgr/screenshot.c` | Thumbnail albums and screen capture | 7cmOS `dd5e4e3`, adapted to FW89 picture decoding, streamed PNG and local files |
 | 7cmOS vCard reader and writer | MIT, 2026 FW89 contributors | `sdk/src/vcard.c` | Contacts: import, export and the contacts file | 7cmOS `cefdd07`, reads a line at a time in constant memory |

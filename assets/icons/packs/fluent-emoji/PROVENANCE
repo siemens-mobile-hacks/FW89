@@ -1,0 +1,41 @@
+Upstream:  https://github.com/microsoft/fluentui-emoji (Fluent Emoji, MIT, see LICENSE)
+Commit:    1ffb34c752ecf5d402f04cfb4b392c77f57c54bc
+Files:     https://raw.githubusercontent.com/microsoft/fluentui-emoji/<commit>/assets/<Name>/Flat/<name>_flat.svg
+Taken:     2026-12-24, one by one (the repository is hundreds of MB),
+           for the names in ../packs.toml. The sheets N.png are drawn from them (tools/ui/icon_packs.py --render).
+Changes:   none; "_flat" is left out of the names. tools/ui/icon_packs.py --vendor fluent-emoji <folder of the files>
+           repeats the copy.
+SHA-256 of the files:
+  2607947d66ebec1165917b518947d5e6f08f1dd7f939293f42b10fcdbf6d2e06  abacus.svg
+  e5356b8830074a3ca21fff8bb74807003ce996645341d46c25e26e06f0385d3b  alarm_clock.svg
+  792139b95e740238e1393e76897f15dcabef614f5cea75372b69543fbde5783e  antenna_bars.svg
+  8dc011d7019ed5cc70a6c82540e7f35806b0ff784e50ba6ab77276148ae5f256  bar_chart.svg
+  d20f1940a37c748940f70b8309d7c5722c7c439500587119bfa37309ac9546bb  camera_with_flash.svg
+  15354b0944510e3d9f4969d737b5ef8f88fd330a7be3803465c61bc434898660  clapper_board.svg
+  85c27f4de051ce1cac4f19cb73d673b1f9728f6901c7616540e582f82cb68d67  desktop_computer.svg
+  98ad90dca526a3ef21043c10fddf2cafb4e8474338356398b77bd3c79d74ec50  eight-spoked_asterisk.svg
+  82a8b1c5576caa1c83ca9d1f2e7a340f84f86788969a27ff749811089d33353c  envelope.svg
+  92fc0071a1e4872de34b0a450f4f7da13f3d039b9b5c06c66105e07f76837465  framed_picture.svg
+  373aa26b6d217bd2db4418e2b883ebf15640ebaa3f942a47723a37ab0f774495  gear.svg
+  7a1645744c8be909c08d9caa58a5cc3ea5a2f1e13e897cdbf2654303e4a5555f  globe_showing_europe-africa.svg
+  adbe5c01de58d6a1289ac559cacaefd5a9072dd3eb326b6612cabf79f37cb552  globe_with_meridians.svg
+  a478475656fe852afbcb47831d3b69212631454925ca69a7afd30bc9b5846260  hammer_and_wrench.svg
+  cda2447d8063692b29056d0cb1a2ea38a66d9f6ac787f380bc88c7b30735ca8a  headphone.svg
+  1fd0ed706ba85841193fffc9d2382c533486e41f7d1b9ec90d8eb6748c397183  hot_beverage.svg
+  111b05a30ae7cc4e4e09d6a2f46941b48eeb2c97b72ba8b0e37ef88e010401ae  hourglass_not_done.svg
+  9fe2c5d0c32e5414252b6bf919cb53f65849094431e4305660ace13549e7f4a7  house.svg
+  b71ce5e0fa21efcb8ef67a8033edb49c803343e604a587dc281e6b486700c92c  identification_card.svg
+  ef07a2a1865b8a22f99ebb5d38c4b5f4a58dd7d089a7673a22aa71c8fa9b7581  information.svg
+  c25d823ddb3ed0d9c66eff249456ff681244dbb1c9a7d19785864607f46a4f3a  memo.svg
+  84809f80ba9252021198ee4f015f1e16ac76020727625c3ee611712c017108b4  open_book.svg
+  2460acdc2c1a44d76dfd41e36e31b16130b39bda9bd3772bcb9362c425a3b1ad  open_file_folder.svg
+  64766aae9c7c49b8e3aae4f6aeaec44af202bec7655d2bb8124f0a74d8b29824  page_facing_up.svg
+  72b3482570a4041ab8b77a54cf2b4e81fe78dab7c3b9ecb879a2921ab3711533  puzzle_piece.svg
+  f84a7015ba6351f7a78f9d30e96ac0a3e1b7988e515c5172428ccb0450c7fa90  shopping_bags.svg
+  27c46cba2ff535fc6bcc281467e6c828cf57cc02591dcea6465c6922610c4220  spiral_calendar.svg
+  03b819a4446c972580f540caea53a540e05db5d730d44d7dbad30af2c4bbeec8  stopwatch.svg
+  a8b021be5286e53363be39bba0013e2f64e0413c7bcf9aca340e6d34d9b0510e  studio_microphone.svg
+  6a2b2d0eda4f51cf5639f4f5e7839f6c7c36f857caa5a134893773d880cffd17  sunrise_over_mountains.svg
+  ab3da8ecc5d3b30b93e3657cf121f614ab472aa4e5e1801c451c28ab0e904b7d  tear-off_calendar.svg
+  4190460be128c100744f61b3a6871041f204fd4aabe46f69f25a4b6a933b8544  telephone_receiver.svg
+  dedb412a28066caad9639f0aa2d6f75a83ead45413e307b720f77d450255b20c  triangular_ruler.svg

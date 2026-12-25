@@ -1,0 +1,7 @@
+Upstream:  https://github.com/halfmage/pixelarticons (Pixelarticons, MIT, see LICENSE; the free set, which the npm package is)
+Package:   pixelarticons 2.4.2
+Tarball:   https://registry.npmjs.org/pixelarticons/-/pixelarticons-2.4.2.tgz
+SHA-256:   1c12c5d08b837bf5684d1f0398a19eb8d8793549dcd4884c1267d6f2464cb500
+Taken:     2026-12-24, files svg/<name>.svg
+           for the names in ../packs.toml. The sheets N.png are drawn from them (tools/ui/icon_packs.py --render).
+Changes:   none. tools/ui/icon_packs.py --vendor pixelarticons <unpacked package>/svg repeats the copy.
