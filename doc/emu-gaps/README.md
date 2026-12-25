@@ -132,7 +132,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [no-write-protected-card](2026-12-07-no-write-protected-card.md) | el71, s75 | No card with the CSD's write-protect bits |
 | [vvfat-delete-needs-next-write](2026-12-10-vvfat-delete-needs-next-write.md) | all | A deleted file stays in the host directory until the next write |
 | [host-folder-extraction](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory card |
-| [s75-video-card-retry](2026-12-19-s75-video-card-retry.md) | s75 | A card read fails during paused video mode changes (cause open) |
+| [sd-read-overrun](2026-12-19-sd-read-overrun.md) | el71, s75 | A card read the host serves late overruns the FIFO: the words come in one loop, before the DMA can run |
 | [s66-mmc](2026-12-13-s66-mmc.md) | s66, s65 | No memory card behind the Epson bridge |
 
 ### Serial port, USB, IrDA and Bluetooth

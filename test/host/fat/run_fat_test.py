@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 CASES = ('gap', 'shrink', 'extend', 'root-names', 'full-directory', 'short-names', 'parent',
-         'card-full', 'pulled')
+         'card-full', 'listing', 'pulled')
 # Size of the image, sectors of a cluster.
 FORMATS = {'12': (4 << 20, 4), '16': (12 << 20, 4), '32': (36 << 20, 1)}
 BIG_CASES = ('two-gb', 'over-two-gb')

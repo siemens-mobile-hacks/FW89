@@ -1,0 +1,242 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a look-up of the name that readdir() gave last doesn't search the directory.
+
+Why: stat() or open() of each file of a listing searched the directory from its start every time, so
+the sectors read grew with the square of the number of files: Disk usage of a folder of 900 files
+read tens of thousands. The volume keeps the place of the last entry listed; whatever changes a
+directory forgets it.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3032,6 +3032,8 @@
+ {
+   FAR struct fat_dirent_s *fdir;
+   FAR struct fat_mountpt_s *fs;
++  FAR struct fat_lastentry_s *last;
++  struct fs_fatdir_s first;
+   unsigned int dirindex;
+   FAR uint8_t *direntry;
+   uint8_t ch;
+@@ -3112,9 +3114,21 @@
+            * several directory entries.
+            */
+ 
++          first = fdir->dir;
+           ret = fat_dirname2path(fs, dir, entry);
+           if (ret == OK)
+             {
++              last                  = &fs->fs_last;
++              last->le_startcluster = first.fd_startcluster;
++              last->le_cluster      = fdir->dir.fd_currcluster;
++              last->le_sector       = fdir->dir.fd_currsector;
++              last->le_index        = fdir->dir.fd_index;
++              last->le_lfncluster   = first.fd_currcluster;
++              last->le_lfnsector    = first.fd_currsector;
++              last->le_lfnoffset    = DIRSEC_BYTENDX(fs, first.fd_index);
++              strlcpy(last->le_name, entry->d_name, sizeof(last->le_name));
++              last->le_valid        = true;
++
+               /* The name was successfully extracted.  Re-read the
+                * attributes:  If this is long directory entry, then the
+                * attributes that we need will be the final, short file
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -30,6 +30,7 @@
+ #include <nuttx/config.h>
+ 
+ #include <sys/types.h>
++#include <limits.h>
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <time.h>
+@@ -857,6 +858,25 @@
+  * Public Types
+  ****************************************************************************/
+ 
++/* FW89: where the entry that readdir() gave last is, so that a look-up of its
++ * name doesn't search the directory from its start (stat() of each file of a
++ * listing took a time that grew with the square of their number).  Whatever
++ * changes a directory forgets it.
++ */
++
++struct fat_lastentry_s
++{
++  bool         le_valid;
++  off_t        le_startcluster;    /* First cluster of the directory */
++  off_t        le_cluster;         /* The short file name entry */
++  off_t        le_sector;
++  unsigned int le_index;
++  off_t        le_lfncluster;      /* The last long file name entry, or the same */
++  off_t        le_lfnsector;
++  uint16_t     le_lfnoffset;
++  char         le_name[NAME_MAX + 1];
++};
++
+ /* This structure represents the overall mountpoint state.  An instance of
+  * this structure is retained as inode private data on each mountpoint that
+  * is mounted with a fat32 filesystem.
+@@ -895,6 +915,7 @@
+   uint8_t  fs_fatsecperclus;       /* MBR: Sectors per allocation unit: 2**n, n=0..7 */
+   uint8_t *fs_buffer;              /* This is an allocated buffer to hold one
+                                     * sector from the device */
++  struct fat_lastentry_s fs_last;  /* See above */
+ };
+ 
+ /* This structure is the canonical, FAT-local representation of an open
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -2746,6 +2746,47 @@
+ }
+ 
+ /****************************************************************************
++ * Name: fat_findlast
++ *
++ * Description: FW89: whether 'name' in the directory that dirinfo->dir is at
++ *   the start of is the entry that readdir() gave last.  dirinfo->dir and
++ *   fd_seq then are as after a search, and the entry is in the sector cache.
++ *
++ ****************************************************************************/
++
++static bool fat_findlast(FAR struct fat_mountpt_s *fs,
++                         FAR struct fat_dirinfo_s *dirinfo,
++                         FAR const char *name)
++{
++  FAR struct fat_lastentry_s *last = &fs->fs_last;
++  off_t startsector = dirinfo->dir.fd_currsector;
++
++  if (!last->le_valid ||
++      last->le_startcluster != dirinfo->dir.fd_startcluster ||
++      strcmp(last->le_name, name) != 0 ||
++      fat_fscacheread(fs, last->le_sector) < 0)
++    {
++      return false;
++    }
++
++  dirinfo->dir.fd_currcluster    = last->le_cluster;
++  dirinfo->dir.fd_currsector     = last->le_sector;
++  dirinfo->dir.fd_index          = last->le_index;
++  dirinfo->fd_seq.ds_sector      = last->le_sector;
++  dirinfo->fd_seq.ds_offset      = DIRSEC_BYTENDX(fs, last->le_index);
++#ifdef CONFIG_FAT_LFN
++  dirinfo->fd_seq.ds_cluster     = last->le_cluster;
++  dirinfo->fd_seq.ds_lfnsector   = last->le_lfnsector;
++  dirinfo->fd_seq.ds_lfnoffset   = last->le_lfnoffset;
++  dirinfo->fd_seq.ds_lfncluster  = last->le_lfncluster;
++  dirinfo->fd_seq.ds_startsector = startsector;
++#else
++  UNUSED(startsector);
++#endif
++  return true;
++}
++
++/****************************************************************************
+  * Public Functions
+  ****************************************************************************/
+ 
+@@ -2782,6 +2823,7 @@
+ {
+   FAR uint8_t *direntry;
+   off_t cluster;
++  FAR const char *segment;
+   char terminator;
+   int ret;
+ 
+@@ -2840,6 +2882,7 @@
+        * we would see in the directory entry.
+        */
+ 
++      segment = path;
+       ret = fat_path2dirname(&path, dirinfo, &terminator);
+       if (ret < 0)
+         {
+@@ -2850,6 +2893,11 @@
+           return ret;
+         }
+ 
++      if (terminator == '\0' && fat_findlast(fs, dirinfo, segment))
++        {
++          return OK;
++        }
++
+ #ifdef CONFIG_FAT_LFN
+       if (dirinfo->fd_lfname[0] != '\0')
+         {
+@@ -2953,6 +3001,8 @@
+   int     ret;
+   int     i;
+ 
++  fs->fs_last.le_valid = false;
++
+   /* Re-initialize directory object */
+ 
+   cluster = dirinfo->dir.fd_startcluster;
+@@ -3092,6 +3142,8 @@
+   off_t startsector;
+   int ret;
+ 
++  fs->fs_last.le_valid = false;
++
+   /* Set it to the cluster containing the "last" LFN entry (that appears
+    * first on the media).
+    */
+@@ -3157,6 +3209,8 @@
+   FAR uint8_t *direntry;
+   int ret;
+ 
++  fs->fs_last.le_valid = false;
++
+   /* Free the single short file name entry.
+    *
+    * Make sure that the sector containing the directory entry is in the
+@@ -3242,7 +3296,11 @@
+ {
+ #ifdef CONFIG_FAT_LFN
+   int ret;
++#endif
+ 
++  fs->fs_last.le_valid = false;
++
++#ifdef CONFIG_FAT_LFN
+   /* Is this a long file name? */
+ 
+   if (dirinfo->fd_lfname[0] != '\0' && dirinfo->fd_name[0] == '\0')
+@@ -3288,7 +3346,11 @@
+ {
+ #ifdef CONFIG_FAT_LFN
+   int ret;
++#endif
++
++  fs->fs_last.le_valid = false;
+ 
++#ifdef CONFIG_FAT_LFN
+   /* Does this directory entry have a long file name? */
+ 
+   if (dirinfo->fd_lfname[0] != '\0' && dirinfo->fd_name[0] == '\0')
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -484,7 +484,8 @@
+ 
+   /* Assume that the mount is successful */
+ 
+-  fs->fs_mounted = true;
++  fs->fs_mounted       = true;
++  fs->fs_last.le_valid = false;
+ 
+   /* Check if there is media available */
+ 
+@@ -1141,6 +1142,8 @@
+   int32_t nextcluster;
+   int    ret;
+ 
++  fs->fs_last.le_valid = false;
++
+   /* Loop while there are clusters in the chain */
+ 
+   while (cluster >= 2 && cluster < fs->fs_nclusters + 2)

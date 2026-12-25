@@ -22,6 +22,7 @@ static uint32_t g_sectors;
 static struct inode g_disk, g_mnt;
 static struct fat_mountpt_s *g_fs;
 static int g_clu;
+static unsigned g_reads; /* sectors read from the card */
 static atomic_bool g_hold, g_held, g_gone; /* the card: a read waits, one does, it is pulled */
 
 pthread_mutex_t shim_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -53,6 +54,7 @@ static ssize_t disk_read(struct inode *i, unsigned char *buf, off_t sector, unsi
 	}
 	if (g_gone)
 		return -ENODEV;
+	g_reads += n;
 	return in_card(sector, n) && pread(g_image, buf, n * 512u, sector * 512ll) == n * 512ll
 	               ? (ssize_t)n
 	               : -EIO;
@@ -554,6 +556,95 @@ static void case_over_two_gb(void) {
 	EQ(wrong("b.bin", 100, 100, 1), 0);
 }
 
+/* The size of path, or a negative error. */
+static long size_of(const char *path) {
+	struct stat st;
+	int ret = FAT.stat(&g_mnt, path, &st);
+	return ret ? ret : (long)st.st_size;
+}
+
+static void listed_name(char *out, size_t max, const char *dir, int i) {
+	static const char *const forms[] = {"%sIMG_%04d.JPG", "%simg_%04d.jpg", "%sA long name %d.jpeg",
+	        "%s\u041f\u0435\u0441\u043d\u044f %d \u2013 \u043f\u0440\u0438\u043c\u0435\u0440.mp3"};
+	snprintf(out, max, forms[i % 4], dir, i);
+}
+
+/* stat() of each name as readdir() gives it finds that file, without a search of the directory:
+ * the root and a folder. Then the same with files changed right after they were listed. */
+static void case_listing(void) {
+	enum { N = 240 };
+	static const char *const dirs[] = {"", "many/"};
+	char path[300];
+	EQ(FAT.mkdir(&g_mnt, "many", 0777), 0);
+	for (int d = 1; d >= 0; d--) { /* the root last: each look-up of "many" searches it */
+		for (int i = 0; i < N; i++) {
+			listed_name(path, sizeof(path), dirs[d], i);
+			EQ(put(path, (size_t)i + 1, i), 0);
+		}
+		struct fs_dirent_s *dir;
+		struct dirent e;
+		bool seen[N] = {0};
+		int n = 0;
+		remount();
+		g_reads = 0;
+		EQ(FAT.opendir(&g_mnt, d ? "many" : "", &dir), 0);
+		while (FAT.readdir(&g_mnt, dir, &e) == 0) {
+			snprintf(path, sizeof(path), "%s%s", dirs[d], e.d_name);
+			if (e.d_type != DTYPE_FILE)
+				continue;
+			long size = size_of(path);
+			char name[300];
+			listed_name(name, sizeof(name), dirs[d], (int)size - 1);
+			CHECK(size >= 1 && size <= N && !seen[size - 1] && !strcmp(name, path));
+			if (size >= 1 && size <= N)
+				seen[size - 1] = true;
+			n++;
+		}
+		FAT.closedir(&g_mnt, dir);
+		EQ(n, N);
+		printf("  %d files listed with their sizes: %u sectors read\n", N, g_reads);
+		CHECK(g_reads < 4 * N);
+	}
+	struct fs_dirent_s *dir;
+	struct dirent e;
+	int n = 0, renamed = 0;
+	EQ(FAT.opendir(&g_mnt, "many", &dir), 0);
+	while (FAT.readdir(&g_mnt, dir, &e) == 0) {
+		if (e.d_type != DTYPE_FILE || !strncmp(e.d_name, "new", 3))
+			continue;
+		snprintf(path, sizeof(path), "many/%s", e.d_name);
+		long size = size_of(path);
+		switch (n++ % 4) {
+		case 0:
+			EQ(FAT.unlink(&g_mnt, path), 0);
+			EQ(size_of(path), -ENOENT);
+			break;
+		case 1:
+			snprintf(e.d_name, sizeof(e.d_name), "many/new name %d.txt", n);
+			EQ(FAT.rename(&g_mnt, path, e.d_name), 0);
+			EQ(size_of(path), -ENOENT);
+			EQ(size_of(e.d_name), size);
+			renamed++;
+			break;
+		case 2:
+			EQ(FAT.unlink(&g_mnt, path), 0);
+			EQ(put(path, 3000, 7), 0);
+			EQ(size_of(path), 3000);
+			EQ(wrong(path, 3000, 3000, 7), 0);
+			break;
+		default:
+			EQ(put(path, 5000, 9), 0);
+			EQ(size_of(path), 5000);
+			/* The same name in another folder is another file. */
+			EQ(size_of(path + 5), size);
+		}
+		if (n > 2 * N)
+			break;
+	}
+	FAT.closedir(&g_mnt, dir);
+	CHECK(n >= N && renamed >= N / 4);
+}
+
 /* --- The card pulled while threads use it --------------------------------------------------- */
 
 static void *look_up(void *arg) {
@@ -626,7 +717,8 @@ int main(int argc, char **argv) {
 	        {"root-names", case_root_names}, {"full-directory", case_full_directory},
 	        {"short-names", case_short_names}, {"parent", case_parent},
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
-	        {"over-two-gb", case_over_two_gb}, {"pulled", case_pulled}};
+	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
+	        {"pulled", case_pulled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);
