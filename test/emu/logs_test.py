@@ -28,8 +28,8 @@ the last run ended without a switch-off"), and a start after a switch-off doesn'
 After every power cycle the EXIT region passes a model of the stock's checks (nothing that would
 make the stock erase or compact it).
 
---spansion (S75): the phone with a Spansion flash, which has no crash writer: the crash is not
-written, and that line is what the next start has.
+--spansion (S75): the same on the phone with a Spansion flash, every sector protected at power-up,
+with the stock's volumes and EXIT log as installing leaves them.
 
 SGOLD (--board s66|s65, D117): the release sgold-132x176 image on the board's stock. It has no
 console, so the faults come in through the emulator's gdb server at a key press (a data abort on
@@ -55,6 +55,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import data_image  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
@@ -246,6 +247,16 @@ class Exit:
         return data, statuses, ''
 
 
+def kept_as_was(board, before, after, failures):
+    """The regions of kind "kept" (the bootcore, the EEPROM), EXIT's neighbours among them."""
+    toml = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())
+    was, now = Path(before).read_bytes(), Path(after).read_bytes()
+    for r in toml['flash']['region']:
+        at = r['start'] - 0xA0000000
+        if r['kind'] == 'kept' and was[at:at + r['size']] != now[at:at + r['size']]:
+            failures.append(f'{r["name"]} was written')
+
+
 def power_cycle(a, name, n):
     """Stops the phone (the power goes) and returns a copy of its flash for the next start."""
     emu_ok('stop', name)
@@ -255,7 +266,7 @@ def power_cycle(a, name, n):
 
 
 def boot(a, name, flash):
-    device = f'siemens-{a.board}' + ('+spansion' if a.spansion else '')
+    device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
     run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial', '--rw'])
     return emu_ok('wait', name, '--serial', READY, '--timeout', 180)
 
@@ -413,11 +424,25 @@ def checked_after(a, name, n, seq, failures):
         failures.append(f'crash {n}: no turn-off record after seq {seq}')
 
 
+def installed(a, base, flash):
+    """The phone as a user has it: the stock's volumes and its EXIT log stay, for only these
+    volumes' sectors are made writable at the mount."""
+    out = ROOT / 'build' / f'{a.board}-debug'
+    image = (out / f'fw89-{a.board}.img').read_bytes()
+    data = bytearray(Path(base).read_bytes())
+    data[0x80000:0x80000 + len(image)] = image
+    flash.write_bytes(data)
+    data_image.install_default_packages(a.board, flash, out / 'gen/flashmap.json')
+
+
 def check(a, base, name):
     flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
     if not a.no_build:
         run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
+    if a.spansion:
+        installed(a, base, flash)
+    else:
+        run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
     phone = Phone(name)
     failures = []
     try:
@@ -428,7 +453,7 @@ def check(a, base, name):
         # Other threads' console lines (the governor's "cpu: ... by=sim" at each SIM exchange)
         # can land inside a line of the cat: a line missing from one read is read again.
         wanted = [r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
-                  r'logs: EXIT 0 crashes copied, turn-off seq 1 ']
+                  rf'logs: EXIT 0 crashes copied, turn-off seq {r"[0-9]+" if a.spansion else 1} ']
         for _ in range(3):
             dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
             if dmesg is None:
@@ -461,6 +486,7 @@ def check(a, base, name):
 
         assertion(phone, failures)
 
+        first = flash
         # An ordinary switch-off and a power cycle: one more turn-off record.
         if not switch_off(a, phone, failures):
             return failures
@@ -528,32 +554,12 @@ def check(a, base, name):
         emu_ok('stop', name)
         done = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
         stock_safe(done, 'after the compaction', failures)
+        kept_as_was(a.board, first, ROOT / 'build/run' / name / 'flash.bin', failures)
         if done.free <= full.free + 0x2000:
             failures.append(f'compaction: 0x{done.free:x} free after it')
         # The last run's flash, for a stock boot on top (doc/hw/exit-crashlog.md, "Tests").
         shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin',
                         ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}-exit.bin')
-    finally:
-        emu_ok('stop', name)
-    return failures
-
-
-def check_spansion(a, base, name):
-    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
-    if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
-    run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--out', flash])
-    phone = Phone(name)
-    failures = []
-    try:
-        if not boot(a, name, flash) or not phone.send('fw89 logs flush', r'logs: flush 0'):
-            return [f'no "{READY}"']
-        phone.send('fw89 logs crash', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
-        line = re.search(NOT_WRITTEN, phone.text(0))
-        print(f'logs: {line.group(0) if line else "a report was written"}', flush=True)
-        if not boot(a, name, power_cycle(a, name, 1)):
-            return failures + [f'no "{READY}" after the crash']
-        cut(phone, 'the crash', True, failures)
     finally:
         emu_ok('stop', name)
     return failures
@@ -761,7 +767,7 @@ def main():
     if not base:
         print(f'SKIP {a.board}: logs: FW89_FULLFLASH_{a.board.upper()} is not set')
         sys.exit(77)
-    test = check_spansion if a.spansion else check_sgold if a.board in SGOLD else check
+    test = check_sgold if a.board in SGOLD else check
     failures = test(a, str(Path(base).resolve()), a.name or f'logs-{a.board}')
     for f in failures:
         print(f'FAIL {a.board}: {f}')

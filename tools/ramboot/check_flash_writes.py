@@ -91,6 +91,8 @@ DYB_GUARD = 'cfi_amd_dyb_allowed'
 APPS_DYB = 'hal_cfi_apps_dyb'
 APPS_DYB_SCOPE = 'cfi_amd_apps_sector'
 APPS_OPENED = 'cfi_apps_opened'
+# The crash writer's (flash images only, CRASH_WRITER): a sector of EXIT.
+EXIT_DYB = 'cfi_exit_dyb'
 AMD_PREFIX = 'cfi_amd_'
 AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'cfi_amd_program_word_start',
                'cfi_amd_program_buffer_start', 'cfi_amd_erase_start', 'cfi_amd_fail')
@@ -365,7 +367,8 @@ def check_amd(funcs, addresses, *, s66=False):
     if not references(funcs.get(AMD_GUARD, []), (GUARD[1], addresses.get(GUARD[1], -1))):
         errors.append(f'{AMD_GUARD}: does not call {GUARD[1]}')
     if s66:
-        errors += [f'S66 must not include {n}' for n in (DYB_CLEAR, APPS_DYB) if n in funcs]
+        errors += [f'S66 must not include {n}' for n in (DYB_CLEAR, APPS_DYB, EXIT_DYB)
+                   if n in funcs]
     else:
         senders = [(DYB_CLEAR, DYB_SCOPE, STOCK_FFS)]
         if APPS_DYB in funcs:

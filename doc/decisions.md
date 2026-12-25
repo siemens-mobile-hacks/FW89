@@ -340,8 +340,8 @@ These limits hold for every image and every hardware test:
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
 - **Protection bits:** on the S75's Spansion dies FW89 may clear a sector's volatile DYB, for the
-  stock's volumes at mount and for an apps sector, or a sector an update writes (D147), only around
-  each write to it (then set again).
+  stock's volumes at mount and for an apps sector, a sector of the crash log (EXIT, D101) or a
+  sector an update writes (D147), only around each write to it (then set again).
   PPBs, lock registers, the password and the OTP are never written.
 - **A step whose worst case is worse than "take the battery out and the phone is as before"** is
   done only when the owner asks for it knowing the risk. The FFS, the card and transmitting are

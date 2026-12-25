@@ -91,7 +91,6 @@ and a CRC-32.
 | Phones | Place |
 |---|---|
 | EL71, E71, S68, S75 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
-| an S75 with a Spansion flash (`flash cs0 0001:…`) | **none**: the writer knows the Intel command set only. Each start says `logs: EXIT: no crash log on this flash`, and a panic leaves the console text, the watchdog turn-off and the line above |
 | SGOLD phones | a crash log sector of FW89's, not the stock's EXIT ([hw/sgold-flash.md](hw/sgold-flash.md#crash-log)) |
 
 The format is read and written by **siesexit** (`third_party/siesexit`), the policy is in
@@ -101,7 +100,11 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   installed later keeps the log. Short of room, only the exit record is written, not the report.
 - **The panic-time writer never erases.** It uses no malloc and no lock, runs its program steps from
   SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares the
-  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s.
+  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
+  (2 s on a Spansion flash, whose erase takes one).
+- **A Spansion S75:** the writer clears the volatile protection bit of the 32 KiB sector around each
+  write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
+  start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unchecked FW89 record to `crash-<n>.log` and
   marks it checked. On SGOLD2 it also adds a turn-off record with the PMIC's reason, and compacts
   the region when it is nearly full. A compaction's erase holds `/data`'s MTD lock, because the
@@ -131,9 +134,8 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
    the PMIC watchdog: a crash, a hang, or a CPU that stopped.
 2. Look for `logs: crash report`: a crash. Read that file.
 3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
-4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, the
-   battery's contact opened, or it was a panic on a phone without a crash writer. The end of the log
-   is up to 30 s before the end of the session.
+4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, or the
+   battery's contact opened. The end of the log is up to 30 s before the end of the session.
 5. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
    (`a` for the EL71, E71 and S68, `c` for the S75).
@@ -162,6 +164,6 @@ DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery wa
 
 ## Tests
 
-`test/emu/logs_test.py` (crash, stop, reports after a power cycle; `--spansion`: the S75 without a
-crash writer), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
-`test_exitlog`, and siesexit's own `make test` (a power cut at every program and erase).
+`test/emu/logs_test.py` (crash, stop, reports after a power cycle; `--spansion`: the S75 with a
+Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
+`test_exitlog`, `flashmap.cfi_amd_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).

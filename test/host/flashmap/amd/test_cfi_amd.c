@@ -7,7 +7,8 @@
  * erase, each with the datasheet's cycles; a DYB-protected sector read-only and never written;
  * DQ5, write-buffer abort and time-out with their resets; reads of the other banks while one is
  * busy; and hal_cfi_put stopping every cycle outside the program, erase and ID sequences, and
- * every Intel command that changes a chip outside the volumes.
+ * every Intel command that changes a chip outside the volumes. Installed images also: the crash
+ * writer (cfi_crash.c) in EXIT, its sectors' DYBs, and what it must leave alone.
  */
 #include <setjmp.h>
 #include <stdarg.h>
@@ -19,8 +20,10 @@
 #include <hal/cfi.h>
 #include <hal/os.h>
 #include <hal/stm.h>
+#include <hal/wdt.h>
 #include <platform/flashmap.h>
 
+#include "../../../../hal/src/cfi/cfi-internal.h"
 #include "amd_chip.h"
 
 #define UNLOCK1 0xAAAu
@@ -501,6 +504,136 @@ static void test_all_protected(void) {
 	        "no program, erase or bad cycles: %s", amd_bad_what);
 }
 
+#ifndef FW89_RAMBOOT
+static unsigned g_served;
+
+bool hal_pmic_wdt_poll_sram(void) {
+	g_served++;
+	return false;
+}
+
+/* The DYB entries in the log, and whether each went to a sector of EXIT. */
+static unsigned dyb_entries(void) {
+	const struct fw89_board *b = fw89_board();
+	unsigned n = 0;
+	for (unsigned i = 0; i < amd_nlog && i < AMD_LOG_MAX; i++) {
+		if (amd_log[i].value != 0xE0 || i < 2 || amd_log[i - 1].value != 0x55)
+			continue;
+		n++;
+		CHECK(amd_log[i].addr >= b->exit_start && amd_log[i].addr - b->exit_start < b->exit_size,
+		        "DYB entry at %08x", amd_log[i].addr);
+	}
+	return n;
+}
+
+static void test_crash(bool protected) {
+	const uint32_t exit = fw89_board()->exit_start, sector = 0x8000, eefull = 0xA3FA0000;
+	const uint32_t busy = volume("FFS_2")->start;
+	static uint8_t before[0x40000];
+	const uint8_t buf[16] = "crash report 01";
+	struct hal_cfi_chip c, low;
+	struct hal_cfi_crash h;
+
+	amd_init(protected);
+	amd_ebu_addrsel[6] = amd_ebu_addrsel[2];
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	CHECK(!hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &c) && !hal_cfi_probe(AMD_BASE, &low), "probe");
+	CHECK(hal_cfi_exit_known(&c), "a known part");
+	memset(amd_mem(eefull), 0x5A, sizeof(before));
+	memcpy(before, amd_mem(eefull), sizeof(before));
+
+	amd_log_clear();
+	CHECK(!hal_cfi_crash_ready(&c, 1000000, true, &h) && !dyb_entries(), "ready");
+	CHECK(!hal_cfi_crash_program(&c, exit + 0x20, buf, 16, true, 1000000, true, &h),
+	        "program: step %u", h.step);
+	CHECK(!memcmp(amd_mem(exit + 0x20), buf, 16) && amd_mem(exit + 0x30)[0] == 0xFF, "written");
+	CHECK(dyb_entries() == (protected ? 2 : 0), "%u DYB entries", dyb_entries());
+	for (uint32_t a = exit; a < exit + 4 * sector; a += sector)
+		CHECK(hal_cfi_lock_state(&c, a) == protected, "%08x as it was", a);
+
+	/* Only bits that go to zero, in one sector, in EXIT; nothing sent otherwise. */
+	uint8_t cleared[16], other[16];
+	memset(cleared, 0, sizeof(cleared));
+	memset(other, 0xFF, sizeof(other));
+	CHECK(!hal_cfi_crash_program(&c, exit + 0x20, cleared, 2, true, 1000000, true, &h), "clear bits");
+	amd_log_clear();
+	unsigned words = amd_word_programs;
+	CHECK(hal_cfi_crash_program(&c, exit + 0x20, other, 16, true, 1000000, true, &h) ==
+	                HAL_CFI_ERR_DIRTY,
+	        "bits can't be set");
+	const struct {
+		uint32_t addr, len;
+	} outside[] = {{exit - 16, 16}, {exit - 8, 16}, {eefull, 16}, {exit + 4 * sector - 8, 16},
+	        {exit + sector - 8, 16}, {busy, 16}, {0xA0040000, 16}, {0xA0080000, 16}};
+	for (unsigned i = 0; i < sizeof(outside) / sizeof(outside[0]); i++) {
+		amd_log_clear();
+		CHECK(hal_cfi_crash_program(&c, outside[i].addr, buf, outside[i].len, true, 1000000, true,
+		              &h) == HAL_CFI_ERR_REFUSED &&
+		                !amd_nlog,
+		        "%08x", outside[i].addr);
+	}
+	CHECK(hal_cfi_crash_program(&low, exit, buf, 16, true, 1000000, true, &h) == HAL_CFI_ERR_NOCHIP,
+	        "the other die");
+	CHECK(hal_cfi_crash_program(&c, exit + 0x40, buf, 16, false, 1000000, true, &h) ==
+	                HAL_CFI_ERR_PARAM,
+	        "words only");
+	c.device2++;
+	CHECK(!hal_cfi_exit_known(&c) && hal_cfi_exit_erase(&c) &&
+	                hal_cfi_crash_program(&c, exit + 0x40, buf, 16, true, 1000000, true, &h) ==
+	                        HAL_CFI_ERR_NOCHIP,
+	        "unknown part");
+	c.device2--;
+	CHECK(words == amd_word_programs && !amd_erases, "nothing written");
+	CHECK(hal_cfi_crash_program(&c, exit + 0x40, buf, 16, true, 1000000, true, &h) == 0, "the next");
+	CHECK(!refused(exit + UNLOCK1, 0xAA) && !refused(exit + UNLOCK2, 0x55) &&
+	                refused(exit + UNLOCK1, 0xA0) && !refused(exit, 0xF0),
+	        "EXIT is closed between the calls");
+	CHECK(cfi_exit_dyb(&c, exit, false) == HAL_CFI_ERR_REFUSED, "its DYBs too");
+
+	/* /data erases in the same die: outside a panic try again later, in one wait for the end. */
+	amd_set_dyb(busy, false);
+	CHECK(!hal_cfi_erase_start(&c, busy) && amd_busy(busy), "erase running");
+	CHECK(hal_cfi_crash_program(&c, exit + 0x50, buf, 16, true, 1000000, false, &h) ==
+	                HAL_CFI_ERR_BUSY,
+	        "not now");
+	g_served = 0;
+	CHECK(!hal_cfi_crash_program(&c, exit + 0x50, buf, 16, true, 1000000, true, &h) && g_served,
+	        "after the erase, the watchdog served");
+	CHECK(!memcmp(amd_mem(exit + 0x50), buf, 16) && !amd_busy(busy), "both done");
+	while (hal_cfi_poll(&c, busy) == 1)
+		;
+	amd_inject_next = AMD_STUCK;
+	CHECK(!hal_cfi_erase_start(&c, busy), "an erase that never ends");
+	uint32_t t = g_now;
+	int err = hal_cfi_crash_program(&c, exit + 0x60, buf, 16, true, 1000000, true, &h);
+	CHECK(err == HAL_CFI_ERR_BUSY && h.step == HAL_CFI_CRASH_WAIT && g_now - t < 3000000,
+	        "given up: %s at step %u after %u us", hal_cfi_strerror(err), h.step, g_now - t);
+	amd_complete(busy);
+	while (hal_cfi_poll(&c, busy) == 1)
+		;
+	amd_inject_next = AMD_DQ5;
+	CHECK(hal_cfi_crash_program(&c, exit + 0x60, buf, 16, true, 1000000, true, &h) ==
+	                        HAL_CFI_ERR_PROGRAM &&
+	                hal_cfi_lock_state(&c, exit) == protected,
+	        "a failed word, the sector protected as before");
+
+	CHECK(!memcmp(before, amd_mem(eefull), sizeof(before)), "EEFULL as it was");
+	CHECK(!hal_cfi_exit_erase(&c), "erase");
+	for (uint32_t a = exit; a < exit + 4 * sector; a += sector)
+		CHECK(amd_mem(a)[0] == 0xFF && amd_mem(a + sector - 1)[0] == 0xFF &&
+		                hal_cfi_lock_state(&c, a) == protected,
+		        "%08x blank, as protected as before", a);
+	CHECK(!memcmp(before, amd_mem(eefull), sizeof(before)), "EEFULL after the erase");
+
+	amd_set_ppb(exit);
+	words = amd_word_programs;
+	CHECK(hal_cfi_crash_program(&c, exit, buf, 16, true, 1000000, true, &h) == HAL_CFI_ERR_LOCKED &&
+	                h.step == HAL_CFI_CRASH_UNLOCK && words == amd_word_programs,
+	        "a PPB stays");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+}
+#endif
+
 int main(void) {
 	amd_init(false);
 	test_intel_rule();
@@ -513,6 +646,10 @@ int main(void) {
 	test_read_while_write();
 	test_guard();
 	test_all_protected();
+#ifndef FW89_RAMBOOT
+	test_crash(true);
+	test_crash(false);
+#endif
 
 	/* Cold boot maps CS2 for burst reads and CS6 for asynchronous commands. */
 	amd_init(false);

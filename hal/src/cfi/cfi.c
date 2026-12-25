@@ -78,6 +78,17 @@ HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
 	g_exit_start = start;
 	g_exit_size = size;
 }
+
+static HAL_ALWAYS_INLINE bool in_exit(uint32_t addr, uint32_t len) {
+	return g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
+	       addr - g_exit_start <= g_exit_size - len;
+}
+
+#if FW89_IMAGE_HAS_S75 && !defined(FW89_UPDATER) && !defined(CFI_S66)
+HAL_RAMFUNC bool cfi_exit_opened(uint32_t addr, uint32_t len) {
+	return in_exit(addr, len);
+}
+#endif
 #endif
 
 #ifndef FW89_RAMBOOT
@@ -252,8 +263,7 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #if defined(CFI_S66) && !defined(FW89_RAMBOOT)
 	if (in_apps(addr, len))
 		return true;
-	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
-	        addr - g_exit_start <= g_exit_size - len)
+	if (in_exit(addr, len))
 		return true;
 	return hal_cfi_s66_ffs(addr, len);
 #elif defined(CFI_S66)
@@ -272,8 +282,7 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #else
 	if (in_apps(addr, len))
 		return true;
-	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
-	        addr - g_exit_start <= g_exit_size - len)
+	if (in_exit(addr, len))
 		return true;
 	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
 #endif
