@@ -106,7 +106,8 @@ the header's region**: the chip refuses the second program and every uninstall f
 - **The newest wins:** among committed records of one name, the highest sequence number is live. A
   power cut at any write leaves the old module or the new one. One exception: when packages are
   installed again and a new one finds no free run of pages, the old copies of all packages still to
-  come are removed at once (`appstore_replacing()`). A power cut then leaves them to install again.
+  come are removed at once (`appstore_replacing()`), except modules just found unchanged. A power cut
+  then leaves them to install again.
 - **Removing:** the dead word is written. A record in a flasher-only piece can't be written, so a
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
@@ -312,6 +313,13 @@ Files and Settings say beforehand what will be closed; the terminal prints it af
 job runs, the store's other calls answer at once as if nothing were installed, so no thread waits
 for the flash. A power cut leaves an uncommitted record, which the next mount skips.
 
+**What hasn't changed isn't written.** The check links the module for the place and variables of its
+installed copy. If the record that gives is the installed one to the byte, apart from its sequence
+number, the install ends there and the copy stays, also one that a move or a relink wrote. The same
+goes for a package's `share/` files. So a file of all default packages writes only those that differ
+from the installed ones, and installing a damaged module's package again repairs it. A module whose
+library changed is still written once: it holds the library's addresses.
+
 **A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
 while it is read or unpacked. An install to the flash reads every member before it writes anything, so
 nothing of the package is installed. A package that runs from memory is read a member at a time, for
@@ -463,7 +471,7 @@ records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S
 
 | Test | What it covers |
 |---|---|
-| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
+| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, unchanged modules, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
 | `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |

@@ -225,9 +225,11 @@ class AppStore(unittest.TestCase):
         img = self.image('reuse')
         resource = self.tmp / 'replace.txt'
         resource.write_text('replace me')
-        replace = ['res', 'bundle', f'file={resource}', ',']
+        other = self.tmp / 'replace-other.txt'
+        other.write_text('replace it')
+        replace = ['res', 'bundle', f'file={resource}', ',', 'res', 'bundle', f'file={other}', ',']
         for _ in range(4):
-            out = self.ok(img, *(replace * 50), 'list', host=True)
+            out = self.ok(img, *(replace * 25), 'list', host=True)
             self.assertEqual(modules(out), [('bundle', '1', 'ready')])
         self.assertEqual(modules(self.ok(img, 'list', host=True)), [('bundle', '1', 'ready')])
 
@@ -608,6 +610,72 @@ class AppStore(unittest.TestCase):
         out = self.ok_or_not(full, 'replacing', 'full2', ',', 'install', huge, ',', 'list')
         self.assertIn('install -28', out)
         self.assertIn(('full2', '1.0', 'ready'), modules(out))
+
+    def test_unchanged_writes_nothing(self):
+        """What is installed already, the same to the byte, stays where it is."""
+        img = self.image('unchanged')
+        motd = self.tmp / 'same.txt'
+        motd.write_text('the same')
+        mods = [self.relocs(), self.build('hot', 'hot.c'), self.lib(), self.user(),
+                self.build('takes', 'takes.c')]
+        again = [w for m in mods for w in ('install', m, ',')] + ['res', 'user', f'same.txt={motd}']
+        self.ok(img, *again)
+
+        def unchanged(**kw):
+            before = img.read_bytes()
+            out = self.ok(img, *again, ',', 'list', **kw)
+            self.assertIn('writes 0\n', out)
+            self.assertIn('install 0: relocs 1.0 installed', out)
+            self.assertIn("res 0: user's files installed", out)
+            self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+            self.assertEqual(img.read_bytes(), before)
+        unchanged()
+        # Copies that a relink and a compaction wrote are the same as installed ones.
+        self.ok(img, 'list', core=2, relink=True)
+        unchanged(core=2)
+        self.ok(img, 'install', self.build('pad', 'pad.c', defines=['-DNAME="pad"', '-DPAD=56000']),
+                ',', 'uninstall', 'relocs', ',', 'compact', core=2)
+        self.ok(img, 'install', mods[0], core=2)
+        unchanged(core=2)
+        # Another core, library, bundle or content is a change.
+        self.assertNotIn('writes 0\n', self.ok(img, 'install', mods[0], core=1))
+        self.assertNotIn('writes 0\n', self.ok(img, 'install', mods[4], 'other', core=1))
+        motd.write_text('the sane')
+        self.assertNotIn('writes 0\n', self.ok(img, 'res', 'user', f'same.txt={motd}', core=1))
+        base = [self.build(f'chain-{v}', 'chain.c', defines=['-DLIB="base"', f'-DVER="{v}"',
+                                                             '-DFN=base_fn']) for v in ('1.1', '1.2')]
+        top = self.build('chain-top', 'chain.c', defines=[
+            '-DLIB="top"', '-DVER="1.0"', '-DFN=top_fn', '-DNEEDS="base"', '-DNEEDS_FN=base_fn'],
+            opts=['--lib', base[0]])
+        out = self.ok(img, 'install', base[0], ',', 'install', top, ',', 'install', base[1], ',',
+                      'install', top, ',', 'list')
+        self.assertIn(('base', '1.2', 'ready'), modules(out))
+        self.assertIn(('top', '1.0', 'ready'), modules(out))
+        self.assertIn('writes 0\n', self.ok(img, 'install', base[1], ',', 'install', top))
+
+    def test_damaged_copy_is_written_again(self):
+        img = self.image('unchanged-damaged')
+        self.ok(img, 'install', self.relocs())
+        data = bytearray(img.read_bytes())
+        at = data.index(b'thumb ')
+        data[at] &= 0x70
+        img.write_bytes(data)
+        out = self.ok(img, 'install', self.relocs(), ',', 'run', 'relocs')
+        self.assertNotIn('writes 0\n', out)
+        self.assertIn('thumb 1101 1102', out)
+
+    def test_replacing_spares_unchanged_modules(self):
+        """A package's module that stayed isn't given up for the room of its next one."""
+        img = self.image('replacing-kept')
+        pads = [self.build(f'full{i}', 'pad.c', defines=[f'-DNAME="full{i}"', '-DPAD=56000'])
+                for i in range(5)]
+        first = ['install', pads[0], 'both', ',', 'install', pads[1], 'both', ',']
+        self.ok(img, *first, *[w for p in pads[2:] for w in ('install', p, ',')], 'list')
+        big = self.build('full1-new', 'pad.c', defines=['-DNAME="full1"', '-DPAD=100000'])
+        out = self.ok(img, 'replacing', 'both', ',', 'install', pads[0], 'both', ',', 'install',
+                      big, 'both', ',', 'list', ',', 'run', 'full0', ',', 'run', 'full1')
+        self.assertEqual([n for n, _, _ in modules(out)], [f'full{i}' for i in range(5)])
+        self.assertIn('full0 f 3 0', out)
 
     def ok_or_not(self, image, *args):
         return self.store(image, *args).stdout

@@ -1420,6 +1420,8 @@ every change: an update of the S75 wrote its whole 5.6 MB.
   7–9 % larger for it, and take about 90 KB more RAM.
 - **Data that grows is in packages:** Java's classes in `j2me`, the icon packs in `icons`, 1 MB that the
   core no longer carries and an update of the core doesn't touch.
+- **A package that is installed already isn't written again:** the store compares, module by module
+  ([apps-store.md](apps-store.md#installing-updating-uninstalling)).
 - **The commit and the date are in the first block,** which changes anyway.
 - **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
 

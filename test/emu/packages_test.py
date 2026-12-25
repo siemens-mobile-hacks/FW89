@@ -10,7 +10,8 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the documents app, built from apps/documents
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
-  - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect),
+  - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
+    (the second time writes nothing),
     as those three packages;
   - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.so, /app/packages a
     .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
@@ -301,6 +302,9 @@ def main():
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   all(wait(rf'store: package {n} \(0\)', start, 1) for n in ('shout', 'hot', 'spin')),
                   'a .pkg89 of packages installs each of them')
+            start = mark()
+            check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
+                  not wait(r'store: step (room|write)', start, 1), 'and again, unchanged, writes nothing')
             names = ls('/app/packages')
             check({'shout.pkg89', 'hot.pkg89', 'spin.pkg89'} <= names and 'all.pkg89' not in names,
                   f'and they are packages of their own ({names})')

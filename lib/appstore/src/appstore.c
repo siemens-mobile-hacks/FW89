@@ -940,6 +940,7 @@ static int add_record(struct appstore *s, uint32_t addr) {
 		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
 	fill(s, &s->rec[i], addr);
 	s->live[i] = 1;
+	s->kept[i] = 0;
 	s->grabbed = 0;
 	if (i == s->n)
 		s->n++;
@@ -1396,12 +1397,13 @@ void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_
 	s->replacing = bundles;
 	s->nreplacing = n;
 	s->replace_before = s->next_seq;
+	memset(s->kept, 0, sizeof(s->kept));
 }
 
 /* An old copy that its package's install may lose already; B links to none of its symbols. */
 static bool replaceable(const struct appstore *s, unsigned i, const struct build *b) {
 	const struct appstore_module *m = &s->rec[i];
-	if (!s->live[i] || m->seq >= s->replace_before || readonly_at(s, m->addr) ||
+	if (!s->live[i] || s->kept[i] || m->seq >= s->replace_before || readonly_at(s, m->addr) ||
 	        (s->e.in_use && s->e.in_use(s->e.ctx, m)))
 		return false;
 	for (unsigned k = 0; b && k < b->nprov; k++)
@@ -1436,6 +1438,114 @@ static int make_way(struct appstore *s, uint32_t size, const struct build *b) {
 			ret = retire(s, i);
 	compute_states(s);
 	return ret;
+}
+
+/* What an install makes of a module's file, beside its linked bytes. */
+struct shape {
+	const char *name, *version, *bundle;
+	uint32_t strings_len, nexports, relocs_len;
+	uint32_t data_va, data_size, data_init, hot_va;
+	struct layout l;
+};
+
+/* The header (without its sequence number and CRCs) in B and the tables, before the code, in BUF. */
+static int describe(struct build *b, const struct elfload *m, const struct shape *sh, uint8_t *buf,
+        char *why, size_t why_len) {
+	const struct layout *l = &sh->l;
+	struct hdr *h = &b->h;
+	memset(h, 0, sizeof(*h));
+	memcpy(h->magic, MAGIC, 8);
+	h->size = l->size;
+	h->used = l->used;
+	h->kind = (uint32_t)b->kind;
+	h->core_id = b->waiting ? 0 : b->s->e.core_id;
+	h->data_va = sh->data_va;
+	h->data_size = sh->data_size;
+	h->hot_va = sh->hot_va;
+	h->hot_size = m->size[ELFLOAD_HOT];
+	h->entry_off = ERASED;
+	uint32_t probe_base[ELFLOAD_REGIONS] = {PROBE_BASE, 0x40000000u + PROBE_BASE, 0x80000000u + PROBE_BASE};
+	const char *entry = elfload_manifest(m, "entry", 0);
+	if (entry && *entry) {
+		uint32_t a = elfload_lookup(m, probe_base, entry);
+		if (!a)
+			return say(why, why_len, -ENOEXEC, "%s: no entry %s", sh->name, entry);
+		uint32_t off;
+		h->entry_region = (uint32_t)region_of(a, &off);
+		h->entry_off = off;
+	}
+	const char *stack = elfload_manifest(m, "stack", 0);
+	h->stack = stack ? (uint32_t)strtoul(stack, NULL, 10) : 0;
+	h->code_off = l->code;
+	h->code_size = m->size[ELFLOAD_CODE];
+	h->hot_off = l->hot;
+	h->data_off = l->data;
+	h->data_init = sh->data_init;
+	h->veneers = m->veneers;
+	h->nimports = m->nimports;
+	h->strings_off = l->strings;
+	h->strings_len = sh->strings_len;
+	h->manifest_off = l->manifest;
+	h->manifest_len = (uint32_t)m->manifest_len;
+	h->imports_off = l->imports;
+	h->imports_len = (uint32_t)(m->imports_len + m->exports_len);
+	h->exports_off = l->exports;
+	h->nexports = sh->nexports;
+	h->providers_off = l->providers;
+	h->nproviders = b->nprov;
+	h->relocs_off = l->relocs;
+	h->relocs_len = sh->relocs_len;
+	h->res_off = l->res;
+	uint32_t o = put(buf, l->strings, sh->name, (uint32_t)strlen(sh->name) + 1);
+	o = put(buf, o, sh->version, (uint32_t)strlen(sh->version) + 1);
+	put(buf, o, sh->bundle, (uint32_t)strlen(sh->bundle) + 1);
+	put(buf, l->manifest, m->manifest, (uint32_t)m->manifest_len);
+	put(buf, l->imports, m->imports, (uint32_t)m->imports_len);
+	/* The export names follow the imports. */
+	uint32_t names_at = l->imports + (uint32_t)m->imports_len;
+	if (m->exports_len)
+		put(buf, names_at, m->exports, (uint32_t)m->exports_len);
+	memcpy(buf + l->providers, b->prov, b->nprov * sizeof(struct sprovider));
+	relocs_encode(b->site, b->nsite, buf + l->relocs);
+	uint32_t start[ELFLOAD_REGIONS], region_end[ELFLOAD_REGIONS];
+	relocs_layout(h->code_size, h->hot_size, h->data_init, start, region_end);
+	if (relocs_check(buf + l->relocs, sh->relocs_len, start, region_end, h->nimports, h->nrel,
+	            &h->ncross))
+		return say(why, why_len, -EIO, "%s: its relocations don't encode", sh->name);
+	struct sexport *ex = (struct sexport *)(void *)(buf + l->exports);
+	uint32_t k = 0;
+	for (const char *p = m->exports; p && p < m->exports + m->exports_len; p += strlen(p) + 1, k++) {
+		uint32_t a = elfload_lookup(m, probe_base, p);
+		uint32_t off;
+		if (!a)
+			return say(why, why_len, -ENOEXEC, "%s doesn't define its export %s", sh->name, p);
+		ex[k].name_off = names_at + (uint32_t)(p - m->exports);
+		ex[k].region = (uint32_t)region_of(a, &off);
+		ex[k].off = off;
+	}
+	return 0;
+}
+
+/* Whether OLD, installed, is byte for byte the record of the module that B linked for OLD's place
+ * into CODE, HOT and DATA. */
+static bool unchanged(struct build *b, const struct elfload *m, const struct shape *sh,
+        const struct appstore_module *old, const uint8_t *code, const uint8_t *hot,
+        const uint8_t *data) {
+	const struct appstore *s = b->s;
+	struct hdr was = *hdr_of(s, old);
+	const struct layout *l = &sh->l;
+	if (was.used != l->used || was.code_off != l->code || was.code_size != m->size[ELFLOAD_CODE])
+		return false;
+	uint8_t *buf = calloc(1, l->code);
+	bool same = buf && !describe(b, m, sh, buf, NULL, 0);
+	was.seq = was.body_crc = was.header_crc = 0;
+	same = same && !memcmp(&b->h, &was, sizeof(was)) &&
+	       !memcmp(buf + META_OFF, at(s, old->addr + META_OFF), l->code - META_OFF) &&
+	       !memcmp(code, at(s, old->code), m->size[ELFLOAD_CODE]) &&
+	       !memcmp(hot, at(s, old->hot), m->size[ELFLOAD_HOT]) &&
+	       !memcmp(data, at(s, old->data), sh->data_init);
+	free(buf);
+	return same;
 }
 
 static int install(struct appstore *s, const void *elf, size_t len, const char *bundle, char *why,
@@ -1539,6 +1649,17 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	link.base[ELFLOAD_CODE] = code_at;
 	link.base[ELFLOAD_HOT] = hot_va;
 	link.base[ELFLOAD_DATA] = data_va;
+	/* An installed copy with room for the same variables may be the same module: this link is then
+	 * for its place, to compare. */
+	bool compare = old && !in_memory(s) && data_size == old->data_size &&
+	               m->size[ELFLOAD_HOT] == old->hot_size &&
+	               (old->state == APPSTORE_READY || old->state == APPSTORE_WAITING);
+	if (compare) {
+		b.waiting = false;
+		link.base[ELFLOAD_CODE] = old->code;
+		link.base[ELFLOAD_HOT] = old->hot_va;
+		link.base[ELFLOAD_DATA] = old->data_va;
+	}
 	link.dst[ELFLOAD_CODE] = code;
 	link.dst[ELFLOAD_HOT] = hot;
 	link.dst[ELFLOAD_DATA] = data;
@@ -1558,12 +1679,29 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	}
 	while (!ret && data_init >= 4 && data_init > b.data_reloc_end && rd32(data + data_init - 4) == 0)
 		data_init -= 4;
+	struct shape sh = {.name = name, .version = version, .bundle = bundle, .strings_len = strings_len,
+	        .nexports = nexports, .data_size = data_size, .data_init = data_init};
 	struct layout l = {0};
 	uint32_t relocs_len = ret ? 0 : (uint32_t)relocs_encode(b.site, b.nsite, NULL);
 	if (!ret)
 		plan(&l, strings_len, (uint32_t)m->manifest_len,
 		        (uint32_t)(m->imports_len + m->exports_len), nexports, relocs_len, 0,
 		        m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], data_init, 0);
+	sh.l = l;
+	sh.relocs_len = relocs_len;
+	bool keep_old = false;
+	if (!ret && compare) {
+		sh.data_va = old->data_va;
+		sh.hot_va = old->hot_va;
+		keep_old = unchanged(&b, m, &sh, old, code, hot, data);
+	}
+	if (keep_old) {
+		s->kept[old - s->rec] = 1;
+		free(code);
+		free(hot);
+		free(data);
+		goto installed;
+	}
 	/* The real link goes straight into the record: a big library doesn't fit twice. */
 	free(code);
 	free(hot);
@@ -1591,6 +1729,8 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		b.waiting = false;
 		b.missing[0] = 0;
 		link.base[ELFLOAD_CODE] = addr + l.code;
+		link.base[ELFLOAD_HOT] = hot_va;
+		link.base[ELFLOAD_DATA] = data_va;
 		if (in_memory(s))
 			link.base[ELFLOAD_HOT] = hot_va = addr + l.hot;
 		link.dst[ELFLOAD_CODE] = buf + l.code;
@@ -1608,87 +1748,15 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		goto out;
 	old = live_named(s, name, false);
 
-	struct hdr *h = &b.h;
-	memset(h, 0, sizeof(*h));
-	memcpy(h->magic, MAGIC, 8);
-	h->seq = s->next_seq++;
-	h->size = l.size;
-	h->used = l.used;
-	h->kind = (uint32_t)b.kind;
-	h->core_id = b.waiting ? 0 : s->e.core_id;
-	h->data_va = data_va;
-	h->data_size = data_size;
-	h->hot_va = hot_va;
-	h->hot_size = m->size[ELFLOAD_HOT];
-	h->entry_off = ERASED;
-	uint32_t probe_base[ELFLOAD_REGIONS] = {PROBE_BASE, 0x40000000u + PROBE_BASE, 0x80000000u + PROBE_BASE};
-	const char *entry = elfload_manifest(m, "entry", 0);
-	if (entry && *entry) {
-		uint32_t a = elfload_lookup(m, probe_base, entry);
-		if (!a) {
-			ret = say(why, why_len, -ENOEXEC, "%s: no entry %s", name, entry);
-			goto out;
-		}
-		uint32_t off;
-		h->entry_region = (uint32_t)region_of(a, &off);
-		h->entry_off = off;
-	}
-	const char *stack = elfload_manifest(m, "stack", 0);
-	h->stack = stack ? (uint32_t)strtoul(stack, NULL, 10) : 0;
-	h->code_off = l.code;
-	h->code_size = m->size[ELFLOAD_CODE];
-	h->hot_off = l.hot;
-	h->data_off = l.data;
-	h->data_init = data_init;
-	h->veneers = m->veneers;
-	h->nimports = m->nimports;
-	h->strings_off = l.strings;
-	h->strings_len = strings_len;
-	h->manifest_off = l.manifest;
-	h->manifest_len = (uint32_t)m->manifest_len;
-	h->imports_off = l.imports;
-	h->imports_len = (uint32_t)(m->imports_len + m->exports_len);
-	h->exports_off = l.exports;
-	h->nexports = nexports;
-	h->providers_off = l.providers;
-	h->nproviders = b.nprov;
-	h->relocs_off = l.relocs;
-	h->relocs_len = relocs_len;
-	h->res_off = l.res;
-	uint32_t o = put(buf, l.strings, name, (uint32_t)strlen(name) + 1);
-	o = put(buf, o, version, (uint32_t)strlen(version) + 1);
-	put(buf, o, bundle, (uint32_t)strlen(bundle) + 1);
-	put(buf, l.manifest, m->manifest, (uint32_t)m->manifest_len);
-	put(buf, l.imports, m->imports, (uint32_t)m->imports_len);
-	/* The export names follow the imports. */
-	uint32_t names_at = l.imports + (uint32_t)m->imports_len;
-	if (m->exports_len)
-		put(buf, names_at, m->exports, (uint32_t)m->exports_len);
-	memcpy(buf + l.providers, b.prov, b.nprov * sizeof(struct sprovider));
-	relocs_encode(b.site, b.nsite, buf + l.relocs);
-	uint32_t start[ELFLOAD_REGIONS];
-	relocs_layout(h->code_size, h->hot_size, h->data_init, start, region_end);
-	if (relocs_check(buf + l.relocs, relocs_len, start, region_end, h->nimports, h->nrel,
-	            &h->ncross)) {
-		ret = say(why, why_len, -EIO, "%s: its relocations don't encode", name);
+	sh.data_va = data_va;
+	sh.hot_va = hot_va;
+	ret = describe(&b, m, &sh, buf, why, why_len);
+	if (ret)
 		goto out;
-	}
-	struct sexport *ex = (struct sexport *)(void *)(buf + l.exports);
-	uint32_t k = 0;
-	for (const char *p = m->exports; p && p < m->exports + m->exports_len; p += strlen(p) + 1, k++) {
-		uint32_t a = elfload_lookup(m, probe_base, p);
-		uint32_t off;
-		if (!a) {
-			ret = say(why, why_len, -ENOEXEC, "%s doesn't define its export %s", name, p);
-			goto out;
-		}
-		ex[k].name_off = names_at + (uint32_t)(p - m->exports);
-		ex[k].region = (uint32_t)region_of(a, &off);
-		ex[k].off = off;
-	}
+	b.h.seq = s->next_seq++;
 	step(s, APPSTORE_STEP_WRITE);
 	s->finish_step = true;
-	ret = write_record(s, addr, buf, h);
+	ret = write_record(s, addr, buf, &b.h);
 	s->finish_step = false;
 	if (ret) {
 		ret = say(why, why_len, ret, "%s: %s", name, s->error);
@@ -1705,6 +1773,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		ret = say(why, why_len, ret, "%s", s->error);
 		goto out;
 	}
+installed:
 	/* Modules waiting for this one, and users of the copy it replaced. */
 	appstore_relink(s);
 	const struct appstore_module *now = appstore_find(s, name);
@@ -1725,6 +1794,23 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
 	return finish(s, install(s, elf, len, bundle, why, why_len));
 }
 
+/* Whether BUNDLE's installed files are these. */
+static bool same_files(const struct appstore *s, const char *bundle, unsigned count,
+        const char *const names[], const void *const data[], const uint32_t lens[]) {
+	const struct appstore_module *old = NULL;
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
+			old = &s->rec[i];
+	bool same = old && old->res_count == count;
+	for (unsigned i = 0; same && i < count; i++) {
+		const uint8_t *bytes;
+		uint32_t len;
+		const char *name = appstore_resource_at(s, old, i, &bytes, &len);
+		same = name && !strcmp(name, names[i]) && len == lens[i] && !memcmp(bytes, data[i], len);
+	}
+	return same;
+}
+
 static int install_resources(struct appstore *s, const char *bundle, unsigned count,
         const char *const names[], const void *const data[], const uint32_t lens[], char *why,
         size_t why_len) {
@@ -1736,6 +1822,8 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 		bytes += up(lens[i], 4);
 	}
 	uint32_t strings_len = (uint32_t)(strlen(bundle) * 2 + 2 + 2) + names_len;
+	if (!in_memory(s) && same_files(s, bundle, count, names, data, lens))
+		return say(why, why_len, 0, "%s's files installed", bundle);
 	struct layout l;
 	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes);
 	int way = make_way(s, l.size, NULL);

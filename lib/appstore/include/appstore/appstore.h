@@ -199,6 +199,7 @@ struct appstore {
 	const char (*replacing)[APPSTORE_NAME_MAX + 1]; /* appstore_replacing() */
 	unsigned nreplacing;
 	uint32_t replace_before;
+	uint8_t kept[APPSTORE_MAX]; /* rec[i] was installed again as it is: replacing[] spares it */
 	bool finish_step;          /* write_record: report APPSTORE_STEP_FINISH after programming */
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
@@ -214,6 +215,7 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 /* Installs a module (a relocatable ELF file from fw89pkg.py) as part of BUNDLE (its own name if
  * NULL). The latest install of a name wins; a module whose provider is missing is installed
  * WAITING and linked when the provider arrives. Waiting dependents of a new library are linked.
+ * A module that is installed already, the same to the byte, stays where it is: nothing is written.
  * 0 or a negative errno (-ENOSPC: it doesn't fit even after compaction; -ELOOP: a circular
  * dependency; -EBUSY: something it would replace is in use; -ENOSYS: it needs a newer firmware);
  * why[] says it for the user. */
@@ -225,7 +227,8 @@ int appstore_install(struct appstore *s, const void *elf, size_t len, const char
  * until its new one is written. BUNDLES stays the caller's; N 0 ends it. */
 void appstore_replacing(struct appstore *s, const char (*bundles)[APPSTORE_NAME_MAX + 1], unsigned n);
 
-/* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. */
+/* A bundle's resources: COUNT files, NAMES[i] with LENS[i] bytes at DATA[i]. The same ones again
+ * write nothing. */
 int appstore_install_resources(struct appstore *s, const char *bundle, unsigned count,
         const char *const names[], const void *const data[], const uint32_t lens[], char *why,
         size_t why_len);
