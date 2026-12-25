@@ -71,6 +71,8 @@ static void read_jad(struct java_jar *j, const char *jad) {
 			int n = jar_utf8(value, sizeof(j->title) - 1);
 			if (n > 0)
 				snprintf(j->title, sizeof(j->title), "%.*s", n, value);
+			if (n > 0 && value[n])
+				strcpy(j->title + jar_utf8(j->title, sizeof(j->title) - 4), "…");
 		} else if (strcmp(line, "MIDlet-1") == 0 && !midlet_class[0]) {
 			char *cls = strrchr(value, ',');
 			if (cls)

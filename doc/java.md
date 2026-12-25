@@ -875,7 +875,7 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
-| `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported |
+| `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
 | `test/emu/java_icons_test.py` | the list's icons against goldens |
 | `java_bench.py`, `java_m3g.py`, `java_math.py`, `midi_test.py` | "Speed", "M3G", "Doubles", "Sound" |

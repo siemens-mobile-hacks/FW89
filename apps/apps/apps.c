@@ -124,8 +124,8 @@ static void push_packages(fw89_app *app) {
 
 struct entry {
 	const struct java_jar *jar; /* a Java program (in g.jars), or NULL: a package */
-	const char *jar_label;      /* its title or file name */
-	char name[48], title[64];   /* the package's */
+	char name[48];              /* the package's */
+	char title[JAR_TITLE_MAX];  /* the package's, or the jar's title or file name */
 	uint16_t icon;
 	bool ready;
 };
@@ -159,7 +159,7 @@ struct scan {
 };
 
 static const char *label(const struct entry *e) {
-	return e->jar ? e->jar_label : e->title;
+	return e->title;
 }
 
 static const char *key_of(const struct entry *e) {
@@ -262,12 +262,26 @@ void java_gone(const char *path) {
 	}
 }
 
-/* Two games of one name, for two screen sizes, say: their file names tell them apart. */
-static const char *jar_label(unsigned i) {
-	for (unsigned k = 0; k < g.njars; k++)
-		if (k != i && !strcmp(g.jars[k].title, g.jars[i].title))
-			return g.jars[i].name;
-	return g.jars[i].title;
+/* Two games of one name, for two screen sizes, say: their file names tell them apart, or else
+   where they are. */
+static void jar_label(unsigned i, char *out, size_t len) {
+	const struct java_jar *j = &g.jars[i];
+	bool title = false, file = false;
+	for (unsigned k = 0; k < g.njars; k++) {
+		if (k == i || strcmp(g.jars[k].title, j->title))
+			continue;
+		title = true;
+		file |= !strcmp(g.jars[k].name, j->name);
+	}
+	if (file) {
+		char folder[FW89_JAVA_PATH_MAX + 1];
+		snprintf(folder, sizeof(folder), "%s", j->path);
+		*strrchr(folder, '/') = 0;
+		int n = snprintf(out, len, "%s, ", j->name);
+		fw89_folder_display(out + n, len - (size_t)n, folder);
+	} else {
+		snprintf(out, len, "%s", title ? j->name : j->title);
+	}
 }
 
 static void collect(void) {
@@ -292,7 +306,7 @@ static void collect(void) {
 	for (unsigned i = 0; i < g.njars; i++) {
 		struct entry *e = &g.entries[g.n++];
 		e->jar = &g.jars[i];
-		e->jar_label = jar_label(i);
+		jar_label(i, e->title, sizeof(e->title));
 		e->icon = FW89_ICON_COFFEE;
 		e->ready = true;
 	}

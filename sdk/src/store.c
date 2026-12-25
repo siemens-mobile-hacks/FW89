@@ -62,8 +62,29 @@ static struct {
 	fw89_timer *poll;
 	unsigned shown;
 	char *temporary;
+	char name[48], title[96]; /* an uninstall: what goes, as the terminal and as the user know it */
 	void (*done)(fw89_screen *s, int ret, const char *why);
 } g_run;
+
+static bool ends_with(const char *name, const char *ext) {
+	size_t n = strlen(name), e = strlen(ext);
+	return n > e && !strcmp(name + n - e, ext);
+}
+
+static bool is_module_file(const char *name) {
+	return ends_with(name, ".elf") || ends_with(name, ".so");
+}
+
+/* Up to the extension of NAME ("music.elf", "codecs.so", "video.pkg89"): NAME itself when it has
+ * none of them. */
+static const char *bare_name(const char *name, char *buf, size_t len) {
+	const char *dot = strrchr(name, '.');
+	if (!dot || !(is_module_file(name) || ends_with(name, ".pkg89")) || (size_t)(dot - name) >= len)
+		return name;
+	memcpy(buf, name, (size_t)(dot - name));
+	buf[dot - name] = 0;
+	return buf;
+}
 
 #ifdef __NuttX__
 #include <malloc.h>
@@ -94,15 +115,21 @@ static const char *shown_name(const char *name) {
 }
 
 /* NAMES (N of them, each SIZE bytes apart) as "A, B, C" in OUT, each as shown_name has it if
- * SHOWN. UI thread. */
+ * SHOWN; "A, B, … +3" when they don't all fit. UI thread. */
 static void name_list(const char *names, unsigned n, size_t size, bool shown, char *out, size_t len) {
 	size_t o = 0;
 	if (len)
 		out[0] = 0;
 	for (unsigned i = 0; i < n && o + 1 < len; i++) {
-		const char *name = names + i * size;
-		int w = snprintf(out + o, len - o, "%s%s", i ? ", " : "", shown ? shown_name(name) : name);
-		o += w > 0 ? (size_t)w : 0;
+		const char *name = names + i * size, *comma = i ? ", " : "";
+		if (shown)
+			name = shown_name(name);
+		size_t more = i + 1 < n ? sizeof(", … +99") - 1 : 0;
+		if (o + strlen(comma) + strlen(name) + more >= len) {
+			snprintf(out + o, len - o, "%s… +%u", comma, n - i);
+			return;
+		}
+		o += (size_t)snprintf(out + o, len - o, "%s%s", comma, name);
 	}
 }
 
@@ -721,15 +748,6 @@ struct made {
 	} u;
 };
 
-static bool ends_with(const char *name, const char *ext) {
-	size_t n = strlen(name), e = strlen(ext);
-	return n > e && !strcmp(name + n - e, ext);
-}
-
-static bool is_module_file(const char *name) {
-	return ends_with(name, ".elf") || ends_with(name, ".so");
-}
-
 /* Whether some record is of package NAME. */
 static bool is_package(const char *name) {
 	return appstore_has_package(store_with(name), name);
@@ -743,17 +761,6 @@ static int made_open(const struct appstore_module *m, const char *bundle, struct
 	            : appstore_pkg_open(store_with(bundle), bundle, &d->u.p);
 	d->size = ret ? 0 : d->pkg ? d->u.p.size : d->u.e.size;
 	return ret;
-}
-
-/* Up to the extension of NAME ("music.elf", "codecs.so", "video.pkg89"): NAME itself when it has
- * none of them. */
-static const char *bare_name(const char *name, char *buf, size_t len) {
-	const char *dot = strrchr(name, '.');
-	if (!dot || !(is_module_file(name) || ends_with(name, ".pkg89")) || (size_t)(dot - name) >= len)
-		return name;
-	memcpy(buf, name, (size_t)(dot - name));
-	buf[dot - name] = 0;
-	return buf;
 }
 
 /* What the file at PATH ("bin/music.elf", "packages/video.pkg89") is made from: a module
@@ -2813,7 +2820,7 @@ static unsigned hold_list(unsigned mask, char *out, size_t len) {
 }
 
 unsigned fw89_store_job_closed(char *line, size_t len) {
-	char names[160], stops[80];
+	char names[256], stops[80];
 	if (len)
 		line[0] = 0;
 	name_list(g_close.closed[0], g_close.nclosed, sizeof(g_close.closed[0]), false, names,
@@ -2829,7 +2836,7 @@ unsigned fw89_store_job_closed(char *line, size_t len) {
 }
 
 unsigned fw89_store_close_note(char *text, size_t len) {
-	char names[256];
+	char names[352];
 	const struct appstore_module *r[CLOSE_MAX];
 	char found[CLOSE_MAX][APPSTORE_NAME_MAX + 1];
 	unsigned n = 0, mask = 0;
@@ -2843,7 +2850,7 @@ unsigned fw89_store_close_note(char *text, size_t len) {
 	/* A video plays only in an installed app, which goes with the apps. */
 	if (n)
 		mask &= ~(1u << HOLD_VIDEO);
-	char apps[160], stops[80];
+	char apps[256], stops[80];
 	name_list(found[0], n, sizeof(found[0]), true, apps, sizeof(apps));
 	unsigned nstops = hold_list(mask, stops, sizeof(stops));
 	snprintf(names, sizeof(names), "%s%s%s", apps, n && nstops ? ", " : "", stops);
@@ -3161,19 +3168,27 @@ static void run_poll(void *ctx) {
 		free(g_run.temporary);
 		g_run.temporary = NULL;
 	}
+	/* The line begins with the name `uninstall` takes. */
+	char titled[sizeof(g_run.title) + sizeof(why)];
+	const char *said = why;
+	size_t n = strlen(g_run.name);
+	if (!ret && g_run.title[0] && !strncmp(why, g_run.name, n)) {
+		snprintf(titled, sizeof(titled), "%s%s", g_run.title, why + n);
+		said = titled;
+	}
 	fw89_screen *s = g_run.s;
 	g_run.s = NULL;
 	if (s) {
 		fw89_progress_close(s);
 		if (g_run.done) {
-			g_run.done(s, ret, why);
+			g_run.done(s, ret, said);
 			return;
 		}
 	}
 	if (ret)
-		fw89_error(why);
+		fw89_error(said);
 	else
-		fw89_toast(why, FW89_ICON_CHECK);
+		fw89_toast(said, FW89_ICON_CHECK);
 }
 
 int fw89_store_run(fw89_screen *s, int kind, const char *arg,
@@ -3183,6 +3198,14 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	fw89_app *app = s ? fw89_screen_app(s) : NULL;
 	const struct fw89_app_def *def = app ? fw89_app_def(app) : NULL;
 	const char *caller = def && def->id ? def->id : "";
+	bool remove = kind == FW89_STORE_JOB_UNINSTALL || kind == FW89_STORE_JOB_UNINSTALL_USERS;
+	if (!g_run.poll) {
+		g_run.title[0] = 0;
+		if (remove && !fw89_store_title(arg, g_run.title, sizeof(g_run.title))) {
+			char buf[sizeof(g_run.name)];
+			snprintf(g_run.name, sizeof(g_run.name), "%s", bare_name(arg, buf, sizeof(buf)));
+		}
+	}
 	/* Not the app's timer: the job is collected even if the app ends meanwhile. */
 	fw89_timer *poll = g_run.poll ? NULL : fw89_timer_start(NULL, 100, true, run_poll, NULL);
 	int ret = g_run.poll ? -EBUSY : !poll ? -ENOMEM : job_start(kind, arg, caller);
@@ -3200,7 +3223,6 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	g_run.done = done;
 	const char *step = "";
 	fw89_store_job_get(name, sizeof(name), &pct, &step);
-	bool remove = kind == FW89_STORE_JOB_UNINSTALL || kind == FW89_STORE_JOB_UNINSTALL_USERS;
 	fw89_progress_show(s, remove ? FW89_ICON_TRASH : FW89_ICON_SQUARES_FOUR,
 	        fw89_tr(kind == FW89_STORE_JOB_INSTALL  ? "store.installing"
 	                : kind == FW89_STORE_JOB_RELINK ? "store.relink_title"

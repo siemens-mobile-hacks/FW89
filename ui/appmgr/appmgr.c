@@ -354,12 +354,20 @@ static void unload_closed(void) {
 
 static uint32_t g_load_ms; /* the last load_package's time, for the start-time benchmark */
 
+/* Error KEY about A, by its name. */
+static void app_error(const struct fw89_app *a, const char *key) {
+	const char *t = ui_tr(key), *at = strstr(t, "{name}");
+	char text[256];
+	snprintf(text, sizeof(text), "%.*s%s%s", at ? (int)(at - t) : 0, t,
+	        at ? ui_tr(a->def->name) : "", at ? at + 6 : t);
+	ui_error_show(text);
+}
+
 /* Not installed (D131, owner 2026-12-18: no package copies on the card): says so. The internet
    store will offer it (doc/apps-store.md); a file the user opens in Files, or `install FILE` in
    the terminal, installs or runs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
-	(void)a;
-	ui_error_show(ui_tr(RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed"));
+	app_error(a, RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed");
 	return -ENOENT;
 }
 
@@ -381,7 +389,10 @@ static int load_package(struct fw89_app *a) {
 	uint32_t t0 = ui_ms();
 	struct module *m = module_load(path, FW89_MODULE_UI, why, sizeof(why), &err);
 	if (!m) {
-		ui_error_show(why);
+		if (err == -ENOMEM)
+			app_error(a, "store.no_memory");
+		else
+			ui_error_show(why);
 		return err;
 	}
 	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);

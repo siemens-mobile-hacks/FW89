@@ -109,6 +109,18 @@ static void drain(fw89_app *app, bool changed) {
 		fw89_screen_rebuild(st->run_screen);
 }
 
+/* The run is over: what it printed, or why it could not start. */
+static void drain_end(fw89_app *app, const struct fw89_java_status *js, bool changed) {
+	struct state *st = fw89_app_data(app);
+	drain(app, changed);
+	if (js->state != FW89_JAVA_FAILED || js->code != -ENOMEM)
+		return;
+	snprintf(st->text, sizeof(st->text), "%s", fw89_tr("j2me.no_memory"));
+	st->len = strlen(st->text);
+	if (st->run_screen)
+		fw89_screen_rebuild(st->run_screen);
+}
+
 /* --- MIDlets: the full-screen frame -------------------------------------------------------- */
 
 static void midlet_build(fw89_screen *s) {
@@ -331,7 +343,7 @@ static void event(const struct fw89_event *ev, void *ctx) {
 			bool changed = !st->ended;
 			st->ended = true;
 			if (!st->drew) {
-				drain(app, changed);
+				drain_end(app, &js, changed);
 				return;
 			}
 			/* The MIDlet ended by itself: its last frame stays, a key goes back. */
@@ -353,7 +365,10 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		            js.state != FW89_JAVA_STUCK;
 		bool changed = over && !st->ended;
 		st->ended |= over;
-		drain(app, changed);
+		if (over)
+			drain_end(app, &js, changed);
+		else
+			drain(app, changed);
 	}
 }
 

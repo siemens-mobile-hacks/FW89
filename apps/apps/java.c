@@ -43,12 +43,14 @@ struct removal {
 static struct removal asked; /* what the confirmation is about */
 static struct work *removing;
 static fw89_screen *removing_on;
+static atomic_bool cancelled; /* before anything was deleted: the program stays */
 
 static void remove_run(void *arg, const atomic_bool *dropped) {
 	struct removal *r = arg;
-	(void)dropped;
 	r->err = java_end(r->jar.path);
-	if (!r->err)
+	if (atomic_load(&cancelled) || atomic_load(dropped))
+		r->err = 0;
+	else if (!r->err)
 		r->err = java_delete(&r->jar, r->keep_data, &r->gone);
 }
 
@@ -86,6 +88,11 @@ static void remove_done(void *arg) {
 
 static const struct work_def removal = {.run = remove_run, .done = remove_done, .release = free};
 
+static void cancel(fw89_screen *s) {
+	(void)s;
+	atomic_store(&cancelled, true);
+}
+
 static bool runs(const struct java_jar *jar) {
 	char path[FW89_JAVA_PATH_MAX + 1];
 	return java_running(path, sizeof(path)) && !strcasecmp(path, jar->path);
@@ -98,8 +105,9 @@ static void confirmed(fw89_screen *s, bool left) {
 	if (r) {
 		*r = asked;
 		r->screen = s;
-		fw89_progress_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), NULL);
+		fw89_progress_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), cancel);
 		fw89_progress_update(s, r->jar.title, NULL, 0, NULL);
+		atomic_store(&cancelled, false);
 		if (runs(&r->jar))
 			java_close();
 		removing = work_start(fw89_screen_app(s), &removal, r);
