@@ -28,7 +28,7 @@ enum {
 	RESET = 0x0c03, WRITE_NAME = 0x0c13, WRITE_SCAN = 0x0c1a, INQUIRY_ACTIVITY = 0x0c1e, WRITE_CLASS = 0x0c24,
 	UPDATE_BAUD = 0xff36, SLEEP_MODE = 0xff0c, READ_NAME = 0x0c14,
 	START_LOCK = 0xfe37, STOP_LOCK = 0xfe38, READ_PATCH = 0xff22,
-	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009,
+	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009, READ_BUFFERS = 0x1005,
 	INQUIRY_DONE = 1, RESULT = 2, CONNECTION_REQUEST = 4, NAME_DONE = 7, COMPLETE = 14, STATUS = 15,
 	RESULT_RSSI = 0x22, EXTENDED_RESULT = 0x2f,
 };
@@ -1002,6 +1002,24 @@ static int send_script(void) {
 	return 0;
 }
 
+/* After the service pack, as the stock: the ROM has six buffers of 339 bytes. */
+static int read_buffers(void) {
+	struct packet r;
+	request.acl_size = request.acl_packets = 0;
+	int rc = command(READ_BUFFERS, NULL, 0, &r);
+	if (rc)
+		return rc == -EIO ? 0 : rc;
+	if (r.event != COMPLETE || r.len != 11)
+		return -EPROTO;
+	unsigned size = r.data[4] | r.data[5] << 8, packets = r.data[7] | r.data[8] << 8;
+	printf("bluetooth: buffers %u of %u bytes\n", packets, size);
+	if (size >= 27 && packets) {
+		request.acl_size = size;
+		request.acl_packets = packets;
+	}
+	return 0;
+}
+
 static int setup(unsigned baud, bool probe) {
 	struct packet p;
 	static uint8_t name[248];
@@ -1028,6 +1046,10 @@ static int setup(unsigned baud, bool probe) {
 	if (!rc) {
 		step = "service-pack";
 		rc = send_script();
+	}
+	if (!rc) {
+		step = "read-buffers";
+		rc = read_buffers();
 	}
 	if (!rc) {
 		version(ver, sizeof(ver));

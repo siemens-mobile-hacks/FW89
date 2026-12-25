@@ -309,6 +309,8 @@ emu_tests() {
 	# 27), as it does the "on"
 	emu_test transmit 'el71 s75 s68' '^(start|setting|restart|FAIL|PASS)' \
 		test/emu/transmit_test.py --no-build
+	# The crystal behind the Bluetooth radio is tuned with GSM off too (doc/hw/bluetooth.md)
+	emu_test crystal 'el71 s75 s68' '^(gsm|FAIL|PASS)' test/emu/crystal_test.py
 	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
 	# restart sequence before SCU_RST_CON; RAM boot: the boot ROM and the stock's PM_WADOG
 	# take-over after it, powerd's stack; flash: FW89 starts again

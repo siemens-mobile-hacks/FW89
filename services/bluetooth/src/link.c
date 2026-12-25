@@ -85,6 +85,14 @@ struct link {
 	unsigned head, tail;
 };
 
+static unsigned acl_packets(const struct link *l) {
+	return l->request->acl_packets ? l->request->acl_packets : CREDITS;
+}
+
+static size_t acl_size(const struct link *l) {
+	return l->request->acl_size && l->request->acl_size < ACL_SIZE ? l->request->acl_size : ACL_SIZE;
+}
+
 static uint16_t get(const uint8_t *p) {
 	return p[0] | (p[1] << 8);
 }
@@ -253,8 +261,8 @@ static int transmit(struct link *l) {
 	}
 	uint8_t frame[5 + ACL_SIZE] = {2};
 	size_t n = l->total - l->sent;
-	if (n > ACL_SIZE)
-		n = ACL_SIZE;
+	if (n > acl_size(l))
+		n = acl_size(l);
 	put(frame + 1, l->handle | (l->sent ? 0x1000 : 0x2000));
 	put(frame + 3, n);
 	memcpy(frame + 5, l->tx + l->sent, n);
@@ -1128,8 +1136,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 				l->credits += get(p + i + 2);
 				if (l->credits)
 					l->credit_warning = 0;
-				if (l->credits > CREDITS)
-					l->credits = CREDITS;
+				if (l->credits > acl_packets(l))
+					l->credits = acl_packets(l);
 			}
 		}
 		break;
@@ -1327,7 +1335,7 @@ int bt_link_run(struct bt_request *req) {
 	l->client.preferred = req->preferred;
 	req->codecs = 0;
 	l->handle = NO_HANDLE;
-	l->credits = CREDITS;
+	l->credits = acl_packets(l);
 	l->deadline = tick() + 15000;
 	l->traffic_at = tick();
 	uint8_t create[13] = {0};

@@ -345,6 +345,9 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		done[3] = ++script_commands == script_fails ? 0x12 : 0;
 		event(14, done, 4);
 		break;
+	case 0x1005:
+		event(14, (uint8_t[]){1, 0x05, 0x10, 0, 339 & 255, 339 >> 8, 64, 6, 0, 4, 0}, 11);
+		break;
 	case 0xff22:
 		event(14, (uint8_t[]){1, 0x22, 0xff, 0, 7, 0, 4, 27, 3, 4}, 10);
 		break;
