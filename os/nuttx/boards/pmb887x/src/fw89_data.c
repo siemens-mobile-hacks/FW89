@@ -30,6 +30,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/statfs.h>
 #include <syslog.h>
 
 #include <nuttx/fs/fs.h>
@@ -49,6 +50,8 @@
 #include "fw89_storage_progress.h"
 
 #define DATA_DEV "/dev/data"
+/* statfs() of a sieffs volume (os/nuttx/patches): f_fsid is {not formatted, takes no writes}. */
+#define SIEFFS_MAGIC 0x53494546
 #define DATA_PROG 16u
 #define FORMAT_POINT "/fw89format"
 /* os/nuttx/patches/0005-sieffs.patch: the chip's blank check of one erase block. */
@@ -335,6 +338,13 @@ static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	return ret;
 }
 
+/* A formatted volume that takes no writes. */
+static bool refuses_writes(const char *point) {
+	struct statfs st;
+	return statfs(point, &st) == 0 && st.f_type == SIEFFS_MAGIC && st.f_fsid.val[1] &&
+	       !st.f_fsid.val[0];
+}
+
 static int mount_stock(void) {
 	int failed = 0;
 	unsigned ro = 0, rw = 0;
@@ -346,7 +356,7 @@ static int mount_stock(void) {
 		if (ret < 0) {
 			if (!strcmp(v->mount, "/data"))
 				failed = ret;
-		} else if (readonly)
+		} else if (readonly || refuses_writes(v->mount))
 			ro++;
 		else
 			rw++;
@@ -574,4 +584,8 @@ int fw89_data_mount(void) {
 
 bool fw89_storage_failed(void) {
 	return g_failed;
+}
+
+bool fw89_storage_readonly(void) {
+	return refuses_writes("/data");
 }

@@ -342,7 +342,7 @@ bool ui_cut_due(void) {
 		return false;
 	const char *points[FW89_STORAGE_CUT_MAX];
 	cut_looked = true;
-	return fw89_storage_failed() || fw89_storage_cut(points, FW89_STORAGE_CUT_MAX) > 0;
+	return fw89_storage_failed() || fw89_storage_readonly() || fw89_storage_cut(points, FW89_STORAGE_CUT_MAX) > 0;
 }
 
 static void fill_d(char *buf, size_t len, const char *fmt, const char *d) {
@@ -391,7 +391,10 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	unsigned n = fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
 	enum ui_sysmodal modal = ui_sysmodal_get();
 	bool from_settings = cut_requested;
-	bool failed = !from_settings && fw89_storage_failed();
+	const char *failed = from_settings             ? NULL
+	                     : fw89_storage_failed()   ? "settings.drive_unopened"
+	                     : fw89_storage_readonly() ? "settings.drive_readonly"
+	                                               : NULL;
 	cut_requested = false;
 	if (!n && !failed)
 		return;
@@ -399,7 +402,7 @@ void ui_cut_run(int fd, int wdt, struct bus *bus) {
 	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
 	if (failed) {
-		cut_show(panel, fd, "settings.drive_unopened", "/data", NULL, "ui.ok");
+		cut_show(panel, fd, failed, "/data", NULL, "ui.ok");
 		if (!cut_key(fd, wdt, modal)) {
 			cut_looked = false;
 			n = 0;

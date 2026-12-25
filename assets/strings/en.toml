@@ -620,6 +620,7 @@ drive_failed = "Setup failed. Data may be lost. Switch off and check the backup.
 drive_busy = "Storage busy. Nothing erased. Switch off and try again."
 drive_battery = "Battery low or unavailable. Nothing erased. Switch off."
 drive_io = "Storage error. Cannot safely erase. Switch off."
+drive_readonly = "The phone's memory is read-only: its file system is damaged. Settings, messages and new files are not saved. Copy your files to the card or a PC."
 drive_unopened = "The phone's memory could not be opened. Files, messages and settings are not available, and nothing new is saved. Nothing was erased. Switch off and on."
 format_cut = "Finish format"
 cut_found = "The last format of drive {d} was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds."

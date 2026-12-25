@@ -37,3 +37,5 @@ int hal_rtc_read(uint32_t *seconds);
 bool hal_rtc_snapshot(uint64_t *us);
 /* Sets the counter and marks the time as set. Returns 0 or a negative errno. */
 int hal_rtc_write(uint32_t seconds);
+/* Marks the time as never set, the counter goes on. Returns 0 or a negative errno. */
+int hal_rtc_unset(void);

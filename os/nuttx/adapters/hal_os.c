@@ -290,6 +290,10 @@ __attribute__((weak)) bool fw89_storage_failed(void) {
 	return false;
 }
 
+__attribute__((weak)) bool fw89_storage_readonly(void) {
+	return false;
+}
+
 __attribute__((weak)) int fw89_storage_format_cut(const char *point) {
 	(void)point;
 	return -ENOENT;

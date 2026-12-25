@@ -46,7 +46,7 @@ services) appends it to the file:
 It opens, appends and closes each time, so it never holds a file across an unmount. Lines from
 before the mount wait in the ring. If it overflows, the oldest are lost and the file says
 `[logs: N bytes lost]`. A write refused because a PC holds `/data` is kept and tried again. Without
-a mounted `/data`, the log goes to `/card/fw89var/logs` until there is one.
+a mounted `/data`, or while `/data` takes no writes, the log goes to `/card/fw89var/logs`.
 
 **Wear.** A start writes about 14 KiB (S75 debug). Idle in the emulator writes about 0.2 KiB a
 minute, at most two appends a minute, or about 0.3 MB a day: about one block erase a day, spread

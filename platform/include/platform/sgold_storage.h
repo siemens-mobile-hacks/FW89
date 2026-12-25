@@ -40,6 +40,8 @@ void fw89_storage_test_delay(unsigned ms);
 
 /* Every image: /data couldn't be opened at start. The phone runs without it; the UI says so. */
 bool fw89_storage_failed(void);
+/* Every image: /data opened, but its file system or its flash takes no writes. */
+bool fw89_storage_readonly(void);
 
 /* D125: a drive (/data, /cache or /config) whose last format a cut of power stopped mounts empty
  * and read-only; the UI asks the user, once a boot, whether to format it. Every image links

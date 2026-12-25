@@ -26,7 +26,7 @@ struct ui_power ui_power;
 bool ui_call_shown;
 static enum ui_sysmodal modal;
 static int keys[2], cut = 1, formatted, off;
-static bool failed;
+static bool failed, readonly;
 static char shown[1024]; /* the last label with more than a few words */
 static int lang;
 
@@ -75,6 +75,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 
 bool fw89_storage_failed(void) {
 	return failed;
+}
+
+bool fw89_storage_readonly(void) {
+	return readonly;
 }
 
 int fw89_storage_format_cut(const char *point) {
@@ -195,7 +199,6 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 }
 
 int main(int argc, char **argv) {
-	(void)argv;
 	static uint16_t buf[64 * 64];
 	assert(pipe(keys) == 0 && fcntl(keys[0], F_SETFL, O_NONBLOCK) == 0);
 	lv_init();
@@ -204,14 +207,16 @@ int main(int argc, char **argv) {
 	lv_display_set_flush_cb(d, flush);
 	lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
 
-	/* /data did not open: said once at start, again after a call, and nothing is formatted. */
+	/* /data did not open, or takes no writes: said once at start, again after a call, and nothing is formatted. */
 	if (argc > 1) {
-		failed = true;
+		bool unopened = !strcmp(argv[1], "unopened");
+		failed = unopened;
+		readonly = !unopened;
 		cut = 0;
 		ask((const int[]){CALL, 0});
 		ui_call_shown = false;
 		ask((const int[]){DARK, FW89_ROLE_CENTER, FW89_ROLE_CENTER, 0});
-		assert(!strcmp(shown, ui_tr("settings.drive_unopened")));
+		assert(!strcmp(shown, ui_tr(unopened ? "settings.drive_unopened" : "settings.drive_readonly")));
 		assert(!formatted && !ui_cut_due());
 		return 0;
 	}

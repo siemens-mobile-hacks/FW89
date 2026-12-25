@@ -63,6 +63,7 @@
 #include <platform/logring.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
+#include <platform/rtc.h>
 #if LOGS_EXIT
 #include <board.h>
 #include <hal/cfi.h>
@@ -211,6 +212,8 @@ int platform_log_dir(void) {
 		return -errno;
 	if (sf.f_type != DATA_FS_MAGIC)
 		return -ENODEV;
+	if (sf.f_fsid.val[1])
+		return -EROFS;
 	if (stat(PLATFORM_LOG_DIR, &st) == 0)
 		return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
 	if ((mkdir(FW89_VAR, 0777) < 0 && errno != EEXIST) ||
@@ -296,8 +299,8 @@ static int open_dmesg(void) {
 	int target = ret < 0 ? TO_CARD : TO_DATA;
 	if (target != g_target) {
 		if (target == TO_CARD)
-			syslog(LOG_WARNING, "logs: /data is not mounted: dmesg.log goes to " FW89_CARD_LOGS
-			        " until it is\n");
+			syslog(LOG_WARNING, "logs: /data is %s: dmesg.log goes to " FW89_CARD_LOGS "\n",
+			        ret == -EROFS ? "read-only" : "not mounted");
 		else if (g_target == TO_CARD)
 			syslog(LOG_INFO, "logs: /data mounted: dmesg.log back in " PLATFORM_LOG_DIR
 			        " (the lines before are in " FW89_CARD_LOGS ")\n");
@@ -327,7 +330,10 @@ static void drop_pending(void) {
 static void read_switch(void) {
 	struct stat st;
 
-	if (g_switch_read || platform_log_dir() < 0)
+	if (g_switch_read)
+		return;
+	int dir = platform_log_dir();
+	if (dir < 0 && dir != -EROFS)
 		return;
 	g_switch_read = true;
 	if (stat(OFF_FILE, &st) == 0)
@@ -917,8 +923,9 @@ static int writer(int argc, char *argv[]) {
 		nxmutex_lock(&g_lock);
 		read_switch();
 #if LOGS_EXIT
-		if (!flash_done && (g_dir_ok || platform_log_dir() == 0)) {
-			g_dir_ok = true;
+		int dir = flash_done || g_dir_ok ? 0 : platform_log_dir();
+		if (!flash_done && (dir == 0 || dir == -EROFS)) {
+			g_dir_ok = dir == 0;
 			flash_done = true;
 			exit_boot();
 		}
@@ -982,8 +989,26 @@ void platform_log_last_words(void) {
 	nxsem_post(&g_wake);
 }
 
+#ifdef CONFIG_RTC
+/* After the battery was out the clock goes on from the log's last write. It still counts as never
+ * set (rtc_state()). */
+static void clock_restore(void) {
+	struct stat st;
+
+	if (rtc_state() != RTC_STATE_RESET || stat(PLATFORM_LOG_DIR DMESG_NAME, &st) < 0 ||
+	        st.st_mtime <= time(NULL))
+		return;
+	rtc_next_is_guess();
+	clock_settime(CLOCK_REALTIME, &(struct timespec){.tv_sec = st.st_mtime});
+	syslog(LOG_WARNING, "rtc: the time was lost, on from the log's last write\n");
+}
+#endif
+
 void fw89_logs_initialize(void) {
 	logfmt_resync(&g_fmt);
+#ifdef CONFIG_RTC
+	clock_restore();
+#endif
 	panic_notifier_chain_register(&g_panic_nb);
 	int ret = kthread_create("logs", 60, 8192, writer, NULL);
 	if (ret < 0) {

@@ -353,9 +353,10 @@ def switch_off(a, phone, failures):
     # The boot's END, held to switch on: until its release an END press only extends the hold.
     # Console lines only: the dmesg.log printed earlier holds the same lines with a time stamp.
     # Another line's start can be before the release's.
+    # A start before this one may have been over before the release.
     deadline = emu.PhoneDeadline(phone.name, 60)
     while True:
-        log = phone.text(0)
+        log = re.split(r'(?m)^FW89 \S+ board=', phone.text(0))[-1]
         held = [m.end() for m in re.finditer(r'(?m)^input: END held at start', log)]
         if not held or re.search(r'(?m)^(?!\d{4}-).*input: END released',
                                     log[held[-1]:]):
