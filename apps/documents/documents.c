@@ -342,8 +342,7 @@ static void pick_build(fw89_screen *s) {
 	        d->at + strlen(card ? FW89_DIR_CARD : FW89_DIR_DATA));
 	fw89_list(s, d->ndirs + 1, FW89_ROW_SINGLE, pick_row, 0);
 	fw89_list_path(s, path);
-	fw89_softkeys(s, fw89_tr(d->index < 0 ? "documents.all" : "documents.extract"),
-	        FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
+	fw89_softkeys(s, fw89_tr("documents.unpack"), FW89_ICON_FOLDER_OPEN, fw89_tr("ui.cancel"));
 }
 static void pick_open(fw89_screen *s, unsigned i) {
 	struct documents *d = fw89_screen_ctx(s);

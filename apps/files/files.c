@@ -145,6 +145,8 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 			return fw89_tr("files.err_io");
 		case -EINVAL:
 			return fw89_tr("files.name_bad");
+		case -ELOOP:
+			return fw89_tr("files.err_deep");
 		default:
 			snprintf(n, sizeof(n), "%d", -err);
 			return files_subst(buf, len, "files.err_other", "n", n);

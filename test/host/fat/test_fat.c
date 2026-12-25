@@ -336,6 +336,7 @@ static void case_full_directory(void) {
 			snprintf(path, sizeof(path), "dir/F%d.TXT", i);
 			EQ(put(path, 0, 0), 0);
 		}
+		EQ(entries("dir"), n);
 		EQ(FAT.rmdir(&g_mnt, "dir"), -ENOTEMPTY);
 		for (int i = 0; i < n; i++) {
 			snprintf(path, sizeof(path), "dir/F%d.TXT", i);
@@ -569,6 +570,30 @@ static void listed_name(char *out, size_t max, const char *dir, int i) {
 	snprintf(out, max, forms[i % 4], dir, i);
 }
 
+/* The same with a second listing of the folder, further on, as when the music scan is there. */
+static void two_listings(int names) {
+	struct fs_dirent_s *dir, *other;
+	struct dirent e;
+	char path[300];
+	int n = 0;
+	EQ(FAT.opendir(&g_mnt, "many", &dir), 0);
+	EQ(FAT.opendir(&g_mnt, "many", &other), 0);
+	for (int i = 0; i < 50; i++)
+		EQ(FAT.readdir(&g_mnt, other, &e), 0);
+	g_reads = 0;
+	while (FAT.readdir(&g_mnt, dir, &e) == 0) {
+		snprintf(path, sizeof(path), "many/%s", e.d_name);
+		FAT.readdir(&g_mnt, other, &e);
+		CHECK(size_of(path) >= 0);
+		n++;
+	}
+	FAT.closedir(&g_mnt, other);
+	FAT.closedir(&g_mnt, dir);
+	CHECK(n >= names);
+	printf("  with a second listing: %u sectors read\n", g_reads);
+	CHECK(g_reads < 8u * (unsigned)names);
+}
+
 /* stat() of each name as readdir() gives it finds that file, without a search of the directory:
  * the root and a folder. Then the same with files changed right after they were listed. */
 static void case_listing(void) {
@@ -604,6 +629,8 @@ static void case_listing(void) {
 		EQ(n, N);
 		printf("  %d files listed with their sizes: %u sectors read\n", N, g_reads);
 		CHECK(g_reads < 4 * N);
+		if (d)
+			two_listings(N);
 	}
 	struct fs_dirent_s *dir;
 	struct dirent e;
@@ -643,6 +670,58 @@ static void case_listing(void) {
 	}
 	FAT.closedir(&g_mnt, dir);
 	CHECK(n >= N && renamed >= N / 4);
+}
+
+/* A name of 200 Cyrillic letters, which FW89 can't write: 200 of "q" changed on the card. It is
+ * listed by its short name, which finds it. */
+static void case_long_utf8(void) {
+	char path[300] = "long/";
+	memset(path + 5, 'q', 200);
+	strcpy(path + 205, ".txt");
+	EQ(FAT.mkdir(&g_mnt, "long", 0777), 0);
+	EQ(put(path, 321, 1), 0);
+	EQ(put("long/other.txt", 5, 1), 0);
+	EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+	int changed = 0;
+	for (uint32_t sector = 0; sector < g_sectors; sector++) {
+		uint8_t buf[512];
+		if (pread(g_image, buf, 512, sector * 512ll) != 512)
+			break;
+		bool dirty = false;
+		for (unsigned at = 0; at < 512; at += 32) {
+			uint8_t *d = buf + at;
+			if (d[11] != 0x0f || d[12] || d[26] || d[27])
+				continue;
+			for (unsigned i = 1; i < 31; i += i == 9 ? 5 : i == 24 ? 4 : 2)
+				if (d[i] == 'q' && !d[i + 1]) {
+					d[i] = 0x36;
+					d[i + 1] = 0x04;
+					dirty = true;
+					changed++;
+				}
+		}
+		if (dirty)
+			CHECK(pwrite(g_image, buf, 512, sector * 512ll) == 512);
+	}
+	EQ(changed, 200);
+	mount_card();
+	struct fs_dirent_s *dir;
+	struct dirent e;
+	char name[NAME_MAX + 1] = "";
+	EQ(FAT.opendir(&g_mnt, "long", &dir), 0);
+	while (FAT.readdir(&g_mnt, dir, &e) == 0)
+		if (strcmp(e.d_name, "other.txt"))
+			strcpy(name, e.d_name);
+	FAT.closedir(&g_mnt, dir);
+	snprintf(path, sizeof(path), "long/%s", name);
+	CHECK(strlen(name) <= 12);
+	remount();
+	EQ(size_of(path), 321);
+	EQ(wrong(path, 321, 321, 1), 0);
+	EQ(FAT.unlink(&g_mnt, path), 0);
+	EQ(entries("long"), 1);
+	EQ(FAT.unlink(&g_mnt, "long/other.txt"), 0);
+	EQ(FAT.rmdir(&g_mnt, "long"), 0);
 }
 
 /* --- The card pulled while threads use it --------------------------------------------------- */
@@ -718,6 +797,7 @@ int main(int argc, char **argv) {
 	        {"short-names", case_short_names}, {"parent", case_parent},
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
+	        {"long-utf8", case_long_utf8},
 	        {"pulled", case_pulled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;

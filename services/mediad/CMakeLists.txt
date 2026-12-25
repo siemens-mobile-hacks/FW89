@@ -55,7 +55,7 @@ target_include_directories(fw89_mediad PUBLIC include)
 target_link_libraries(fw89_mediad PUBLIC fw89_tags fw89_bus PRIVATE fw89_path fw89_safefile fw89_text fw89_jpeg fw89_lodepng
 	fw89_picture)
 set_target_properties(fw89_mediad PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_definitions(fw89_mediad PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_definitions(fw89_mediad PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 
 # The service thread (mediad/daemon.h): the bus, the scan between requests, audiod as the player.
 add_library(fw89_mediad_daemon STATIC src/daemon.c)

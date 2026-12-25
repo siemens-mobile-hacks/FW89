@@ -589,6 +589,15 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		size_t len = s->st[s->depth].len, n = strlen(name);
 		if (name[0] == '.' || len + 1 + n >= sizeof(s->path))
 			continue;
+		bool audio = false;
+		for (size_t i = 0; i < sizeof(audio_ext) / sizeof(audio_ext[0]); i++)
+			audio |= ext_is(name, audio_ext[i]);
+		bool list = ext_is(name, ".m3u") || ext_is(name, ".m3u8");
+		/* A look-up for each of thousands of pictures would keep the card from the UI. */
+		if (e->d_type == DT_REG && !audio && !list) {
+			md->stats.files++;
+			continue;
+		}
 		s->path[len] = '/';
 		memcpy(s->path + len + 1, name, n + 1);
 		if (stat(s->path, &st) != 0) {
@@ -609,16 +618,12 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		}
 		if (S_ISREG(st.st_mode)) {
 			md->stats.files++;
-			bool audio = false;
-			for (size_t i = 0; i < sizeof(audio_ext) / sizeof(audio_ext[0]); i++)
-				audio |= ext_is(name, audio_ext[i]);
 			if (audio && mdxb_tracks(s->b) < md->cfg.max_tracks) {
 				char nm[256];
 				memcpy(nm, name, n + 1 < sizeof(nm) ? n + 1 : sizeof(nm));
 				nm[sizeof(nm) - 1] = '\0';
 				audio_file(md, s, nm, &st);
-			} else if (md->stats.playlists < md->cfg.max_tracks &&
-			           (ext_is(name, ".m3u") || ext_is(name, ".m3u8"))) {
+			} else if (list && md->stats.playlists < md->cfg.max_tracks) {
 				s->path[len] = '\0';
 				if (mdxb_add_playlist(s->b, s->path, name) == 0)
 					md->stats.playlists++;

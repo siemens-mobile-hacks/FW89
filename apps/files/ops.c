@@ -173,7 +173,7 @@ static void op_poll(void *ctx) {
 		fw89_progress_close(o.screen);
 		if (!o.cancelled) {
 			if (err)
-				files_error(o.screen, "files.info_title", err, files_drive_of(o.src));
+				files_error(o.screen, o.cant, err, files_drive_of(o.src));
 			else
 				o.scanned(o.screen, o.src, &scan);
 		}
@@ -197,7 +197,9 @@ bool files_busy(struct files *f) {
 	return f->op.op != NULL;
 }
 
-static void scan_folder(fw89_screen *s, const char *path, files_scanned done) {
+/* CANT is the title of an error. */
+static void scan_folder(
+        fw89_screen *s, const char *path, files_scanned done, const char *cant) {
 	struct files *f = files_of(s);
 	if (files_busy(f))
 		return;
@@ -206,10 +208,11 @@ static void scan_folder(fw89_screen *s, const char *path, files_scanned done) {
 	fop *op = poll ? fop_start(FOP_SCAN, path, NULL, NULL, OP_PRIORITY, &err) : NULL;
 	if (!op) {
 		fw89_timer_stop(poll);
-		files_error(s, "files.info_title", err, files_drive_of(path));
+		files_error(s, cant, err, files_drive_of(path));
 		return;
 	}
-	f->op = (struct files_op){.op = op, .poll = poll, .screen = s, .scanned = done};
+	f->op = (struct files_op){
+	        .op = op, .poll = poll, .screen = s, .scanned = done, .cant = cant};
 	snprintf(f->op.src, sizeof(f->op.src), "%s", path);
 	fw89_progress_show(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.info_title"), op_cancelled);
 	fw89_progress_update(s, fw89_path_name(path), "…", 0, NULL);
@@ -556,7 +559,8 @@ static void pick_here(fw89_screen *s) {
 		return;
 	}
 	if (p->src_dir) {
-		scan_folder(s, p->src, pick_scanned);
+		scan_folder(s, p->src, pick_scanned,
+		        p->kind == FOP_COPY ? "files.cant_copy" : "files.cant_move");
 		return;
 	}
 	int err = fop_scan(p->src, &scan);
@@ -1198,7 +1202,7 @@ static void option_chosen(fw89_screen *s, int index) {
 			break;
 		case OPT_DELETE:
 			if (e->dir)
-				scan_folder(s, path, ask_delete);
+				scan_folder(s, path, ask_delete, "files.cant_delete");
 			else
 				ask_delete(s, path, NULL);
 			break;
@@ -1361,7 +1365,7 @@ static void show_info(fw89_screen *from, const char *path, const struct fop_scan
 	struct fop_scan scan = {.bytes = (uint64_t)st.st_size, .files = 1};
 	if (dir && !result) {
 		free(in);
-		scan_folder(from, path, show_info);
+		scan_folder(from, path, show_info, "files.info_title");
 		return;
 	}
 	if (dir)

@@ -293,7 +293,10 @@ void mediad_handle(struct mediad *md, const struct mediad_msg *req, struct media
 			break;
 		case MEDIAD_REQ_PLAY:
 			mediad_now(md, &now);
-			r = now.track == MDX_NONE ? MEDIAD_ERANGE : mediad_resume(md);
+			/* The scan may bring the held queue's songs back: not another queue meanwhile. */
+			r = now.track != MDX_NONE        ? mediad_resume(md)
+			    : md->queue_held && md->scan ? MEDIAD_EBUSY
+			                                 : MEDIAD_ERANGE;
 			break;
 		case MEDIAD_REQ_QUEUE_SAVE: {
 			char name[MEDIAD_NAME_MAX];

@@ -1298,7 +1298,7 @@ static void rotate(struct viewer *v) {
 	int32_t cx = v->cx;
 	v->cx = (int32_t)((float)oh * v->scale + 0.5f) - v->cy;
 	v->cy = cx;
-	set_level(v, v->level);
+	set_level(v, same_scale(v));
 }
 
 /* --- Info ------------------------------------------------------------------------------------- */

@@ -119,7 +119,7 @@
 /* Text and fonts */
 #define LV_TXT_ENC              LV_TXT_ENC_UTF8
 #define LV_TXT_BREAK_CHARS      " ,;:-_)]}" /* no '.': file names stay whole */
-#define LV_TXT_LINE_BREAK_LONG_LEN 13
+#define LV_TXT_LINE_BREAK_LONG_LEN 0 /* only a word wider than a line is cut */
 #define LV_USE_BIDI             1
 #define LV_BIDI_BASE_DIR_DEF    LV_BASE_DIR_AUTO
 #define LV_USE_ARABIC_PERSIAN_CHARS 1
