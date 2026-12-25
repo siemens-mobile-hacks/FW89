@@ -9,6 +9,7 @@
 #include <bluetooth/pan.h>
 #include <platform/bluetooth.h>
 #include <errno.h>
+#include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,7 @@
 
 enum {
 	MTU = 1691, CID = 0x40, BNEP = 15, SIGNAL = 1,
-	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff,
+	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff, STREAM_PRIO = 165,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, ACCEPT = 0x409, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
 	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, LINK_POLICY = 0x80d,
@@ -70,6 +71,7 @@ struct link {
 	bool traffic, sniff_said;
 	uint32_t traffic_at;
 	bool streaming, sleep_asked, sleep_refused;
+	int priority; /* the thread's without audio */
 	uint32_t stream_at, starved_at;
 	unsigned stream_packets, slowest_write, write_ms, longest_starved, starved_ms;
 	bool ask_radio;
@@ -154,9 +156,21 @@ static void longest(unsigned *most, uint32_t since) {
 		*most = ms;
 }
 
+/* Sound that is ready goes out before the player decodes more: above the decoder's urgent chunks,
+ * below the output (services/audiod/src/thread.h). Otherwise as the UI. */
+static void stream_priority(struct link *l, bool raise) {
+	struct sched_param p;
+	int policy;
+	if (!l->priority && !pthread_getschedparam(pthread_self(), &policy, &p))
+		l->priority = p.sched_priority;
+	if (l->priority)
+		pthread_setschedprio(pthread_self(), raise ? STREAM_PRIO : l->priority);
+}
+
 static void stream_started(struct link *l) {
 	if (l->streaming)
 		return;
+	stream_priority(l, true);
 	l->streaming = true;
 	l->stream_at = tick();
 	l->stream_packets = l->slowest_write = l->write_ms = l->longest_starved = l->starved_ms = 0;
@@ -172,6 +186,7 @@ static void stream_report(struct link *l, uint32_t end) {
 static void stream_ended(struct link *l) {
 	if (!l->streaming)
 		return;
+	stream_priority(l, false);
 	l->streaming = false;
 	if (l->stream_packets)
 		stream_report(l, l->traffic_at);

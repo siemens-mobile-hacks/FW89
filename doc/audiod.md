@@ -180,6 +180,7 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 |---|---:|---:|---|
 | output | 180 | 4 KB | takes blocks from the PCM ring, EQ, beeps and gain, `dsp_pcm_write()` |
 | reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
+| Bluetooth | 165 (100) | 32 KB | the link's worker (services/bluetooth): sends the sound to a headset, 165 while it does |
 | decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (`dec_open()` and `dec_seek()` need the decoders' stack) |
 | UI | 100 | | |
