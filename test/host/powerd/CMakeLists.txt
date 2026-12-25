@@ -61,6 +61,7 @@ add_executable(test_powerd_io test_io.c)
 set_target_properties(test_powerd_io PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_powerd_io PRIVATE _GNU_SOURCE)
 target_include_directories(test_powerd_io PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/services/mediad/include"
 	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/powerd/src"
 	"${FW89_ROOT}/lib/bus/include" "${FW89_ROOT}/lib/settings/include")
 target_compile_options(test_powerd_io PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_POWERD_SANITIZE})

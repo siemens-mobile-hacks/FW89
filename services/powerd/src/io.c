@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <mediad/msg.h>
 #include <platform/flashmap.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -267,4 +268,14 @@ int powerd_io_flush(unsigned int timeout_ms) {
 		ret = pthread_cond_timedwait(&W.idle, &W.lock, &until);
 	pthread_mutex_unlock(&W.lock);
 	return ret == 0 && !(W.started && W.held) ? 0 : -ETIMEDOUT;
+}
+
+int powerd_music_save(struct bus *bus, unsigned int timeout_ms) {
+	struct mediad_msg stop = {.type = MEDIAD_REQ_STOP, .u.item.flag = MEDIAD_STOP_OFF};
+	struct bus_msg reply;
+	int ret = bus_call(bus, BUS_EP_MEDIAD, MEDIAD_REQ_STOP, &stop, sizeof(stop), &reply,
+	        (int)timeout_ms);
+	if (ret == -ENOENT) /* not started: nothing to save */
+		return 0;
+	return ret < 0 ? ret : reply.h.status;
 }

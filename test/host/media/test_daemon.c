@@ -265,6 +265,21 @@ static void test_saves(void) {
 	CHECK(changes >= 1 && changes <= 2 + (unsigned)(time(NULL) - from) * 1000 / SAVE_EVERY_MS);
 }
 
+/* Switching off: the answer comes once the place is written. */
+static void test_stop_for_off(void) {
+	play_from(3);
+	state_event(AUDIOD_PLAYING, now_open(), 4000);
+	struct file before = saved();
+	struct mediad_msg off = {.u.item.flag = MEDIAD_STOP_OFF};
+	CHECK(call(MEDIAD_REQ_STOP, off).status == MEDIAD_EOK);
+	struct file after = saved();
+	CHECK(memcmp(&before, &after, sizeof(after)) != 0);
+	bool there = false;
+	for (size_t at = 0; at + 7 <= after.n; at++)
+		there |= !memcmp(after.data + at, "s03.mp3", 7);
+	CHECK(there);
+}
+
 /* Song after song: nothing is written until the keys rest. */
 static void test_saves_when_quiet(void) {
 	play_from(0);
@@ -628,6 +643,7 @@ int main(int argc, char **argv) {
 		test_two_nexts();
 		test_saves();
 		test_saves_when_quiet();
+		test_stop_for_off();
 		test_scan_waits();
 		test_stopped_elsewhere();
 		test_card_leaves();

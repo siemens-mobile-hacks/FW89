@@ -517,6 +517,10 @@ int mediad_save_state(struct mediad *md) {
 	return MEDIAD_EOK;
 }
 
+bool mediad_saved(struct mediad *md) {
+	return md_writer_wait(&md->state_writer);
+}
+
 bool md_queue_back(struct mediad *md) {
 	md_writer_wait(&md->state_writer);
 	struct state_file *st = md_calloc(1, sizeof(*st));

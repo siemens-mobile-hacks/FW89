@@ -516,7 +516,9 @@ static int16_t stop_here(struct daemon *d) {
 	if (!d->atrack)
 		return MEDIAD_EOK;
 	struct audiod_status st;
-	uint32_t pos = 0;
+	struct mediad_now now;
+	mediad_now(d->md, &now);
+	uint32_t pos = now.position_ms; /* the last one told, when audiod was stopped already */
 	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 &&
 	        st.track == d->atrack)
 		pos = st.position_ms;
@@ -563,6 +565,12 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
 		reply.status = stop_here(d);
+		if (req.u.item.flag == MEDIAD_STOP_OFF) {
+			if (d->dirty)
+				save(d);
+			if (!mediad_saved(d->md))
+				reply.status = MEDIAD_EIO;
+		}
 	} else if (req.type == MEDIAD_REQ_LEGACY) {
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;

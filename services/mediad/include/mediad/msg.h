@@ -19,6 +19,10 @@
 /* MEDIAD_REQ_LEGACY's u.item.flag that only reads the setting (mediad/daemon.h). */
 #define MEDIAD_LEGACY_GET 0xFF
 
+/* MEDIAD_REQ_STOP's u.item.flag: the phone is going off, the answer comes once the queue and its
+ * place are written. */
+#define MEDIAD_STOP_OFF 1
+
 /* Views beyond enum mdx_view, served by mediad from memory. */
 enum {
 	MEDIAD_V_QUEUE = 32, /* track ids in play order */
