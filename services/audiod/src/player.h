@@ -89,6 +89,7 @@ typedef void (*player_event_fn)(void *arg, uint16_t type, const struct audiod_ms
 struct player_config {
 	const struct player_out_ops *out;
 	void *out_ctx;
+	bool (*sink_returns)(bool started); /* as struct audiod_config */
 	/* Gain of each PMIC step in tenths of a dB, per output (see audiod_volume_map). */
 	int16_t step_db10[2][AUDIOD_STEPS + 1];
 	unsigned int ring_ms;      /* PCM ring at 48 kHz, 0: 2000 */

@@ -593,6 +593,10 @@ emu_tests() {
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-sleep "* ]]; then
 		emu_test bluetooth-sleep 'el71 s75 s68' '^(off|on|page|again|FAIL|PASS)' test/emu/bt_sleep_test.py --no-build
 	fi
+	# doc/audiod.md, "A sink that comes back": the music goes on after a codec change, and only then
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-codec "* ]]; then
+		emu_test bluetooth-codec s75 '^(bluetooth:|PASS|FAIL)' test/emu/bt_codec_switch_test.py --no-build
+	fi
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth "* ]]; then
 		emu_test bluetooth el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_test.py --no-build
 	fi

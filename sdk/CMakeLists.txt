@@ -435,7 +435,7 @@ else()
 endif()
 target_compile_definitions(fw89_sdk_impl PRIVATE _POSIX_C_SOURCE=200809L)
 if(TARGET fw89_bluetooth)
-	target_link_libraries(fw89_sdk_impl PRIVATE fw89_bluetooth)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_bluetooth fw89_audiod_headset)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_BLUETOOTH)
 endif()
 

@@ -613,6 +613,7 @@ static void *service_main(void *arg) {
 	        s->bus);
 	pc.out = s->cfg.out;
 	pc.out_ctx = s->cfg.out_ctx;
+	pc.sink_returns = s->cfg.sink_returns;
 	memcpy(pc.step_db10, s->cfg.step_db10, sizeof(pc.step_db10));
 	pc.ring_ms = s->cfg.ring_ms;
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)

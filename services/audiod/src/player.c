@@ -26,6 +26,8 @@
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
 #define BEEP_REQ_TONE 0x40000000u /* beep_req holds a tone (beeps' ids are below 0x10000) */
 #define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
+#define SINK_WAIT_MS  20000 /* for a wireless sink that comes back: paging and setup took 2 s */
+#define SINK_POLL_MS  50
 #define FEED_FILL_MS  600  /* the video thread can be decoding a picture before it feeds us */
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
@@ -175,6 +177,9 @@ struct player {
 	bool run_direct;
 	unsigned int run_channels; /* the FIFO's, while run_direct */
 	unsigned int sink; /* the wireless sink's rate since playback started on it, 0 */
+	/* It has gone for a moment, as the user asked (player_config.sink_returns). */
+	enum { SINK_KEPT, SINK_AWAITED, SINK_AWAITED_PAUSED } sink_gone;
+	uint32_t sink_gone_us;
 	unsigned int direct_cookie;
 
 	/* MIDI (doc/audiod.md "MIDI"): the DSP synth plays the current track instead of the ring.
@@ -1058,6 +1063,36 @@ static void output_failed(struct player *p, int err) {
 	out_stop(p);
 }
 
+/* The wireless sink that played has gone: playback waits for it when it comes back, else it pauses.
+ * Lock held, may drop it. */
+static void sink_failed(struct player *p, int err) {
+	if (p->state != AUDIOD_PLAYING || !p->cfg.sink_returns || !p->cfg.sink_returns(false)) {
+		output_failed(p, err);
+		return;
+	}
+	p->sink = 0;
+	p->sink_gone = SINK_AWAITED;
+	p->sink_gone_us = audiod_now_us();
+	out_stop(p);
+}
+
+/* Whether playback still waits for the sink; pauses it when that stays away. Lock held, may drop
+ * it. */
+static bool sink_awaited(struct player *p) {
+	uint32_t us = audiod_now_us() - p->sink_gone_us;
+
+	if (p->cfg.out->preferred_rate()) {
+		printf("audiod: the headset is back after %u ms\n", (unsigned int)(us / 1000));
+	} else if (us < SINK_WAIT_MS * 1000u && p->cfg.sink_returns(false)) {
+		p->sink_gone = SINK_AWAITED;
+		return true;
+	} else if (p->sink_gone == SINK_AWAITED) {
+		output_failed(p, -ENOTCONN);
+	}
+	p->sink_gone = SINK_KEPT;
+	return false;
+}
+
 /* A wireless sink connected while the track plays on the phone's own output, which must start again
  * to move there. The second half of an AAC frame goes out with its first. */
 static bool sink_came(struct player *p) {
@@ -1102,6 +1137,8 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	}
 	p->vol_dirty = false;
 	unsigned int sink = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
+	if (sink && p->cfg.sink_returns)
+		p->cfg.sink_returns(true);
 	pthread_mutex_unlock(&p->mu);
 	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
 	if (!err && direct) {
@@ -1268,7 +1305,7 @@ static void direct_step(struct player *p) {
 		p->rd += sent;
 		p->st.direct_frames += sent;
 		if (err == -ENOTCONN || sink_lost(p))
-			output_failed(p, err);
+			sink_failed(p, err);
 		else
 			direct_failed(p, err, g.codec == DEC_DIRECT_RAW_AAC);
 		return;
@@ -1515,18 +1552,28 @@ static void *output_main(void *arg) {
 			end_of_track(p);
 			play = false;
 		}
+		bool awaited = play && p->sink_gone != SINK_KEPT && sink_awaited(p);
+
+		if (awaited || p->state != AUDIOD_PLAYING)
+			play = false;
+		if (!awaited && p->sink_gone == SINK_AWAITED)
+			p->sink_gone = SINK_AWAITED_PAUSED;
 		if (!play && !beep) {
 			p->sink = 0;
 			bool dropped = out_stop(p);
 
 			pthread_cond_broadcast(&p->busy_cv);
 			dropped |= deliver(p);
-			if (!dropped && !p->quit && p->beep_req < 0)
+			if (dropped || p->quit || p->beep_req >= 0)
+				continue;
+			if (awaited)
+				timed_wait(&p->out_cv, &p->mu, SINK_POLL_MS);
+			else
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
 		if (play && sink_lost(p)) {
-			output_failed(p, -ENOTCONN);
+			sink_failed(p, -ENOTCONN);
 			deliver(p);
 			continue;
 		}
@@ -1678,7 +1725,9 @@ static void *output_main(void *arg) {
 		p->st.output_us += t1 - t0;
 		p->st.blocks++;
 		p->st.output_frames += frames;
-		if (err)
+		if (err == -ENOTCONN && play)
+			sink_failed(p, err);
+		else if (err)
 			output_failed(p, err);
 		deliver(p);
 	}

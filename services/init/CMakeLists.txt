@@ -43,7 +43,7 @@ if(NOT FW89_SGOLD_FULL OR CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 if(NOT FW89_SGOLD_FULL)
 	target_sources(fw89_init PRIVATE src/bt_cmd.c)
-	target_link_libraries(fw89_init PUBLIC fw89_bluetooth)
+	target_link_libraries(fw89_init PUBLIC fw89_bluetooth fw89_audiod_headset)
 endif()
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd fw89_obexd)

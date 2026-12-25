@@ -24,6 +24,10 @@ struct audiod_config {
 	const char *settings_dir; /* NULL: FW89_VAR_SETTINGS */
 	const struct player_out_ops *out;
 	void *out_ctx;
+	/* The wireless sink (player_out_ops.preferred_rate): told when playback starts on it, then,
+	 * once it has gone, whether the user asked for that and it comes back. Playback waits for it
+	 * then instead of pausing. NULL: never. Called from the output thread with its lock held. */
+	bool (*sink_returns)(bool started);
 	int16_t step_db10[2][AUDIOD_STEPS + 1]; /* per output, as struct player_config */
 	unsigned int ring_ms;                   /* 0: 2000 */
 	bool priorities;

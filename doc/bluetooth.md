@@ -148,8 +148,8 @@ routes.
 
 - **Audio codec** in the device menu: Automatic takes AAC when the current track is stereo AAC-LC
   with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC Economy, SBC and SBC
-  High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond. A
-  rejected codec falls back to the other one.
+  High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond; music
+  that played on it goes on there by itself. A rejected codec falls back to the other one.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
   variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
   the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,
@@ -157,8 +157,8 @@ routes.
   tracks after that one can pass through again. The last frame goes out whole, so up to 23 ms of the
   encoder's padding plays between two tracks.
 - **A headset that goes away** pauses the music, as an unplugged one does, whether the link was
-  lost, disconnected in Settings or reconnected for another codec. The next Play uses the output
-  there is then, the phone's own without a headset.
+  lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
+  the output there is then, the phone's own without a headset.
 - SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
   yields after each media packet, and sleeps briefly when the queue stays busy for 50 ms, so that the
   decoder gets time.
@@ -346,9 +346,10 @@ More options for the audio cases:
 - `fw89 dsp-info` shows `busy` (frames done on the ARM because the DSP was taken) and `reused`
   (frames that used the DSP's saved filter history).
 
-`test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates and
-`bt_sleep_test.py` the sleep and `crystal_test.py` the crystal behind the radio with GSM off.
-`scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crystal`.
+`test/emu/bluetooth_test.py` checks the outgoing PAN, `bluetooth_speed_test.py` the UART rates,
+`bt_sleep_test.py` the sleep, `crystal_test.py` the crystal behind the radio with GSM off and
+`bt_codec_switch_test.py` that music goes on after a codec change and stays paused after a headset was
+switched off. `scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crystal`.
 
 ## Open
 
