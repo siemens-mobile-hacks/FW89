@@ -289,6 +289,14 @@ static bool start_scan(uint64_t now) {
 	start_held = keys_now();
 	start_ignored = start_held & START_KEYS;
 	start_read = true;
+	/* END let go between input_init's read of its level and the controller's start: no scan tells. */
+	hal_irqstate_t state = hal_irq_save();
+	bool quiet = raw_head == raw_tail;
+	hal_irq_restore(state);
+	if (quiet && !core.end_armed && !(start_held & HAL_KEYPAD_KEY(fw89_board()->end_key))) {
+		core.end_armed = true;
+		hal_log(HAL_LOG_INFO, "input: END released");
+	}
 	if (start_ignored)
 		hal_log(HAL_LOG_INFO, "input: * held at start, ignored until released");
 	return true;
