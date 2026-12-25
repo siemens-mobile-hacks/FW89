@@ -78,15 +78,14 @@ expect apps/midlet-platform
 key soft_right
 key soft_right
 expect apps/apps
-# Running: refused.
+# Running: the question says that it will be closed.
 ui model run Часы/Часы.jar
 key soft_left
 key up
 key center
-expect apps/apps+error
+expect apps/apps+dialog
 shot running
 key soft_right
-ui model run none
 # Uninstalled from its information: jar, .jad, data and its own folder go.
 key soft_left
 key center
@@ -104,6 +103,7 @@ shot java-gone
 ui model gone Java/Часы
 ui model gone data/fw89var/java/rms/Часы
 ui model gone data/fw89var/java/options/Часы
+ui model run none
 # Now on Notes, which waits for a library. Locked game, two up, can't be deleted: nothing goes.
 wait 3000
 key up

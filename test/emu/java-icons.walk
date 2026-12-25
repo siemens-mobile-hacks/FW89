@@ -77,3 +77,42 @@ key soft_left
 shot uninstalled
 @no-data Java/zz-game-9.jar
 @ls /data/Java zz-game-8.jar
+# A program that runs is stopped and deleted: FW89 Icon MIDlet-1 again, in the background.
+key soft_right
+@open
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+@icons
+key center
+expect j2me/run
+sleep 5
+key end
+ui app-open apps
+expect apps/apps
+@icons
+key soft_left
+expect apps/apps+sheet
+key up
+key center
+expect apps/apps+dialog
+shot uninstall-running
+key soft_left
+@wait apps/apps+toast 20
+@no-data Java/icon-midlet.jar
+@ls /data/Java icon-jad.jar

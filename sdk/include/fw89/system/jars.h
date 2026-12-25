@@ -46,3 +46,8 @@ int jar_utf8(const char *s, size_t max);
 int java_data_path(const char *path, unsigned i, char *out, size_t len);
 /* The path of the jar that runs now; false when none does. */
 bool java_running(char *path, size_t len);
+/* Closes the Java app if it runs, which asks its program to stop. On the UI thread. */
+void java_close(void);
+/* Waits until the jar at path no longer runs, stopping it: for a thread. 0, or -ETIMEDOUT when it
+   goes on. */
+int java_end(const char *path);

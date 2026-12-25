@@ -847,7 +847,8 @@ reads the folders each time the list is built.
 
 A program's options and record stores are kept under its jar's file name, so two jars of one name
 share them, wherever they are. `java_data_path()` names those files; uninstalling
-(`apps/apps/uninstall.c`) deletes them unless another program uses them.
+(`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
+stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
 
 Each row leads with the suite's own icon (`apps/apps/icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`

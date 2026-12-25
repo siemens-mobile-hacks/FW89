@@ -48,7 +48,8 @@ the `.jad`, or else the jar's name), and runs it from there.
 In Apps, select a game and press Options (left soft key). **Information** shows its vendor, version
 and size, where it is and how much space its saved data takes. **Uninstall** deletes the `.jar` and
 `.jad`, the game's saved data and settings, and its folder if nothing else is in it. Two games whose
-jars have the same file name share their saved data: it stays until the last of them is uninstalled.
+jars have the same file name share their saved data: it stays until the last of them is uninstalled. A game
+that is running is closed first.
 
 ## A game's options
 

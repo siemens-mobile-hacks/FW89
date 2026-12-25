@@ -969,8 +969,9 @@ vendor = "Vendor"
 saved_data = "Saved data"
 file = "File"
 java_remove = "The program, its .jad and its saved data are deleted."
-java_remove_shared = "The program and its .jad are deleted. Its saved data stays: another program with the same file name uses it."
-java_running = "{name} is running. Close it first."
+java_remove_shared = "Its saved data stays: another program with the same file name uses it."
+java_running = "It is running and will be closed."
+java_stuck = "{name} doesn't stop. Restart the phone, then uninstall it."
 
 [store]
 installed = "{name} installed"

@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <fw89/input.h>
 #include <fw89/java.h>
@@ -257,4 +259,18 @@ int java_data_path(const char *path, unsigned i, char *out, size_t len) {
 
 bool java_running(char *path, size_t len) {
 	return java_run_jar_get(path, len);
+}
+
+void java_close(void) {
+	sdk_ui_close_module("j2me");
+}
+
+int java_end(const char *path) {
+	char runs[JAVA_PATH_MAX + 1];
+	for (unsigned ms = 0; java_running(runs, sizeof(runs)) && !strcasecmp(runs, path); ms += 50) {
+		if (ms >= 5000 || fw89_java_stop() == -ETIMEDOUT)
+			return -ETIMEDOUT;
+		usleep(50 * 1000);
+	}
+	return 0;
 }

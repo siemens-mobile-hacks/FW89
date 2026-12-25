@@ -47,7 +47,9 @@ static fw89_screen *removing_on;
 static void remove_run(void *arg, const atomic_bool *dropped) {
 	struct removal *r = arg;
 	(void)dropped;
-	r->err = java_delete(&r->jar, r->keep_data, &r->gone);
+	r->err = java_end(r->jar.path);
+	if (!r->err)
+		r->err = java_delete(&r->jar, r->keep_data, &r->gone);
 }
 
 static const char *error_key(const char *path, int err) {
@@ -76,23 +78,21 @@ static void remove_done(void *arg) {
 			        FW89_ICON_TRASH);
 		r->on_gone(r->screen);
 	}
-	if (r->err)
+	if (r->err == -ETIMEDOUT && !r->gone)
+		fw89_error(with_name(text, sizeof(text), "apps.java_stuck", r->jar.title));
+	else if (r->err)
 		fw89_error(fw89_tr(error_key(r->jar.path, r->err)));
 }
 
 static const struct work_def removal = {.run = remove_run, .done = remove_done, .release = free};
 
-/* True, with an error shown, while the jar runs: the VM has its file open. */
-static bool refused(const struct java_jar *jar) {
-	char path[FW89_JAVA_PATH_MAX + 1], text[160];
-	if (!java_running(path, sizeof(path)) || strcasecmp(path, jar->path) != 0)
-		return false;
-	fw89_error(with_name(text, sizeof(text), "apps.java_running", jar->title));
-	return true;
+static bool runs(const struct java_jar *jar) {
+	char path[FW89_JAVA_PATH_MAX + 1];
+	return java_running(path, sizeof(path)) && !strcasecmp(path, jar->path);
 }
 
 static void confirmed(fw89_screen *s, bool left) {
-	if (!left || refused(&asked.jar))
+	if (!left)
 		return;
 	struct removal *r = malloc(sizeof(*r));
 	if (r) {
@@ -100,6 +100,8 @@ static void confirmed(fw89_screen *s, bool left) {
 		r->screen = s;
 		fw89_progress_show(s, FW89_ICON_TRASH, fw89_tr("files.deleting"), NULL);
 		fw89_progress_update(s, r->jar.title, NULL, 0, NULL);
+		if (runs(&r->jar))
+			java_close();
 		removing = work_start(fw89_screen_app(s), &removal, r);
 		removing_on = s;
 		if (removing)
@@ -121,17 +123,21 @@ void java_stop(void) {
 }
 
 void java_uninstall(fw89_screen *s, const struct java_jar *jar, gone_fn gone) {
-	char folder[FW89_JAVA_PATH_MAX + 1];
-	if (removing || refused(jar))
+	char folder[FW89_JAVA_PATH_MAX + 1], text[400];
+	if (removing)
 		return;
 	asked = (struct removal){.jar = *jar, .on_gone = gone, .keep_data = java_shares_data(jar)};
 	folder_of(jar, folder, sizeof(folder));
+	bool closes = runs(jar) && !asked.keep_data; /* both don't fit the S75's screen */
+	snprintf(text, sizeof(text), "%s%s%s", closes ? fw89_tr("apps.java_running") : "",
+	        closes ? " " : "",
+	        fw89_tr(asked.keep_data ? "apps.java_remove_shared" : "apps.java_remove"));
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
 	        .title = fw89_tr("files.uninstall_title"),
 	        .name = jar->title,
 	        .meta = folder,
-	        .text = fw89_tr(asked.keep_data ? "apps.java_remove_shared" : "apps.java_remove"),
+	        .text = text,
 	        .left = fw89_tr("apps.uninstall"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = confirmed};

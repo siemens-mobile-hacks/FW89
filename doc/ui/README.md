@@ -748,8 +748,9 @@ every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/
 **Uninstalling a Java program** asks first, in the danger tone, with its name and folder. It deletes
 the jar, its `.jad`, its record stores and options, and the folder of its own when nothing else is
 in it. When another listed program has the same file name, and so the same saved data, that data
-stays and the question says so. The program that runs is refused: *Close it first*. While the jar
-itself can't be deleted (a read-only or pulled card), nothing else is.
+stays and the question says so. A program that runs is closed first, which the question says too.
+While the jar itself can't be deleted (a read-only or pulled card, a program that doesn't stop),
+nothing else is.
 
 ### Java
 

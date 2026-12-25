@@ -243,7 +243,7 @@ bool java_shares_data(const struct java_jar *jar) {
 		if (!strcasecmp(g.jars[i].name, jar->name) && strcasecmp(g.jars[i].path, jar->path))
 			return true;
 	/* One that runs from another folder, opened in Files. */
-	if (!java_running(path, sizeof(path)) || !strrchr(path, '/'))
+	if (!java_running(path, sizeof(path)) || !strcasecmp(path, jar->path) || !strrchr(path, '/'))
 		return false;
 	const char *file = strrchr(path, '/') + 1;
 	size_t n = strlen(jar->name);
