@@ -63,7 +63,7 @@ struct hal_os_wake {
 size_t hal_os_wakeups(struct hal_os_wake *out, size_t max, uint32_t *instants, uint64_t *since_us);
 uint32_t hal_os_irq_count(unsigned int irq);
 void hal_os_wakeups_reset(void);
-/* The busiest threads of the last seconds as "name=percent ...", for a log; empty in a release
+/* The busiest threads since the last call as "name=percent ...", for a log; empty in a release
  * build, which doesn't count. */
 void hal_os_threads(char *out, size_t size);
 

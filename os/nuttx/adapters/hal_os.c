@@ -302,48 +302,50 @@ __attribute__((weak)) int flashmap_freeze(uint32_t timeout_ms) {
 }
 
 #ifdef CONFIG_SCHED_CPULOAD_EXTCLK
-enum { TOP_THREADS = 8 };
+enum { TOP_THREADS = 8, RUN_SLOTS = 64 };
 
-struct top {
-	unsigned n, permille[TOP_THREADS];
-	pid_t pid[TOP_THREADS];
-};
+static struct {
+	pid_t pid;
+	uint32_t us;
+} ran[RUN_SLOTS];
+static uint32_t ran_at, ran_since;
 
-static void find_top(struct tcb_s *tcb, void *arg) {
-	struct top *top = arg;
-	struct cpuload_s load;
-	if (tcb->pid == 0 || clock_cpuload(tcb->pid, &load) < 0 || !load.total)
-		return;
-	unsigned permille = (unsigned)((uint64_t)load.active * 1000u / load.total), i = top->n;
-	if (permille < 10)
-		return;
-	if (i == TOP_THREADS) {
-		if (permille <= top->permille[--i])
-			return;
-	} else {
-		top->n++;
+/* NuttX patch 0030: TCB is about to give the CPU away. IRQs are masked. The time of an interrupt
+ * counts for the thread it came into. */
+void up_thread_ran(struct tcb_s *tcb) {
+	uint32_t now = hal_stm_us();
+	unsigned i = (unsigned)tcb->pid % RUN_SLOTS;
+	if (ran[i].pid != tcb->pid) {
+		ran[i].pid = tcb->pid;
+		ran[i].us = 0;
 	}
-	for (; i && permille > top->permille[i - 1]; i--) {
-		top->permille[i] = top->permille[i - 1];
-		top->pid[i] = top->pid[i - 1];
-	}
-	top->permille[i] = permille;
-	top->pid[i] = tcb->pid;
+	ran[i].us += now - ran_at;
+	ran_at = now;
 }
 
 void hal_os_threads(char *out, size_t size) {
-	struct top top = {0};
 	size_t at = 0;
 	out[0] = 0;
-	nxsched_foreach(find_top, &top);
-	for (unsigned i = 0; i < top.n && at < size; i++) {
-		char name[CONFIG_TASK_NAME_SIZE + 1] = "?";
-		struct tcb_s *tcb = nxsched_get_tcb(top.pid[i]);
-		if (tcb) {
-			strlcpy(name, get_task_name(tcb), sizeof(name));
-		}
-		at += snprintf(out + at, size - at, "%s%s=%u", i ? " " : "", name, (top.permille[i] + 5) / 10);
+	hal_irqstate_t flags = hal_irq_save();
+	uint32_t all = hal_stm_us() - ran_since;
+	hal_irq_restore(flags);
+	for (unsigned n = 0; n < TOP_THREADS && at < size; n++) {
+		unsigned best = 0;
+		for (unsigned i = 1; i < RUN_SLOTS; i++)
+			if (ran[i].pid && (!ran[best].pid || ran[i].us > ran[best].us))
+				best = i;
+		if (!ran[best].pid || ran[best].us < all / 100u)
+			break;
+		struct tcb_s *tcb = nxsched_get_tcb(ran[best].pid);
+		at += snprintf(out + at, size - at, "%s%s=%lu", n ? " " : "", tcb ? get_task_name(tcb) : "?",
+		        (unsigned long)(ran[best].us / (all / 100u)));
+		ran[best].us = 0;
 	}
+	flags = hal_irq_save();
+	for (unsigned i = 0; i < RUN_SLOTS; i++)
+		ran[i].us = 0;
+	ran_since = hal_stm_us();
+	hal_irq_restore(flags);
 }
 #else
 void hal_os_threads(char *out, size_t size) {

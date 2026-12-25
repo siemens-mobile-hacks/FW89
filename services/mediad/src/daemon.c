@@ -707,6 +707,9 @@ static int setup(struct daemon *d) {
 
 static void *daemon_main(void *arg) {
 	struct daemon *d = arg;
+#ifdef __NuttX__
+	pthread_setname_np(pthread_self(), "mediad");
+#endif
 	int err = setup(d);
 	pthread_mutex_lock(&d->mu);
 	d->start_err = err;

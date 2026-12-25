@@ -71,6 +71,8 @@ enum { METER_MS = 10000, METER_MIN_MS = 1000 };
 static void meter_start(void) {
 	memset(&meter, 0, sizeof(meter));
 	meter.since = now_ns();
+	char none[1];
+	cpu_threads(none, sizeof(none));
 	cpu_stats_snapshot(&meter.cpu);
 }
 

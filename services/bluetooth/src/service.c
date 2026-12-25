@@ -1372,6 +1372,9 @@ static int start_transport(unsigned trial) {
 
 static void *worker(void *arg) {
 	(void)arg;
+#ifdef __NuttX__
+	pthread_setname_np(pthread_self(), "bluetooth");
+#endif
 	printf("bluetooth: power on\n");
 	bool gamepad = false;
 	int rc = benchmark_baud ? open_transport(benchmark_baud, true) : start_transport(0);
