@@ -30,28 +30,30 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
-    'menu': '374da56548cb540970f3f323edba9be5ec1652faa1f625aede8e1b2bb4b79e99',
+    'menu': '5ea86cdbf98e7a719c7de08ae93ee43d6ba2b045e2d62d398fe4f361b6402edd',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': '78586e1d85a5ec93325498cfbc81d948c32c12833edb678860b6cc7890aee58c',
-    'stock': 'e7a7e74a27ad9d45d47f4310e65cd9b0be6bb865e65abcf7ac768ebc59b4ea01',
+    'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
     'picture': '33793add5b8a8249c4aa4e8a55febf888cfa44d1aeac67c31b795c1c578c05c5',
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
     'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
     'archive': 'f508b47ecd530feb94d9a3a276ef9d0f779f9f455f0e35a8e5eb02055c122905',
-    'midlet': '1e447bdfb645fa470622cd147074f14accc9202bf7c3bca3cc515560c338a787',
-    'players': '57d1a4859893dde3189ebc45681f6c259796c07593d67e6ffd8acb147f81daad',
+    'midlet': 'db4deefd830c943141ab3b2f95854057ee42d588aa2087ee0fb01b5ff317f14d',
+    'dial': '07ae45245290f7762c6c1e5455035a752ee52918770023e65cd72d8374f06bb0',
+    'end-menu': '76b51a699b0b770f2ff10ec145ba9b217babc2ca08a4ce66648d3f218797e269',
+    'players': 'cf30ee40e37e4c4a185170678d16ad15d47b8d290ec91301e6de78557edac9bc',
 }
 RAM_SCREENS = {
     'files': '153680d5aa1d39d50aec48fe8f890a26efb537af619fc3da481aec4f8cb4bc77',  # no Apps drive
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
-    'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
-    'menu': '20e852d6b677533d1f0dabe5928356512c1a547dbcd25eebd6941b87914fa447',
+    'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
+    'menu': '72a61f30fec2849865c76b87ac4b933859de308204506d5c5d50c5a6a206a377',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 6 Terminal, 7 Java,
@@ -62,7 +64,7 @@ KEYS = {'browser': '3', 'terminal': '6', 'java': '7', 'music': '8', 'files': '0'
 # the logs written.
 RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110),
-           'files': (0, 64, 132, 176)}
+           'files': (0, 64, 132, 176), 'end-menu': (0, 100, 132, 176)}
 
 
 def check_ram_clock(log, trace):
@@ -270,7 +272,7 @@ def exercise(name, flash, ram=None):
             screen('fast')
             press('f4')
             screen('home')
-        apps = ('music', 'files', 'java', 'settings') if ram else (
+        apps = ('music', 'files', 'settings') if ram else (
             'music', 'files', 'browser', 'java', 'terminal', 'settings')
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
@@ -294,7 +296,7 @@ def exercise(name, flash, ram=None):
                 screen('players')
             press('f4')
             screen('home')
-        require('javad: hidden' in con.text(), 'Java surface still visible')
+        require(ram or 'javad: hidden' in con.text(), 'Java surface still visible')
         if not ram:
             # powerd's timeout turns the light off; the next key only lights it (doc/powerd.md).
             require(re.search(r'powerd: screen on level=[1-5]', con.text()), 'backlight never lit')
@@ -303,7 +305,13 @@ def exercise(name, flash, ram=None):
             press('down')
             wait(con, r'powerd: screen on level=[1-5]', woke)
             screen('home')
+            press('1')
+            screen('dial')  # no Call without GSM
+            press('f4')
+            screen('home')
         press('f4')
+        if not ram:
+            screen('end-menu')  # neither Restart nor GSM
         if ram:
             screen('home')
             wait(con, 'light: off 07=09', len(con.text()), timeout=60)
@@ -533,7 +541,7 @@ def main():
         for start, end in ((0, 0x260000), (0x800000, 0x1800000)):
             require(before[start:end] == after[start:end], 'NOR changed outside stock FFS')
         require(len(before) == len(after), 'flash size changed')
-        print('PASS S66 RAM applications, storage, MIDlet, backlight and NOR outside FFS unchanged')
+        print('PASS S66 RAM applications, storage, backlight and NOR outside FFS unchanged')
         return
     base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
     image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()

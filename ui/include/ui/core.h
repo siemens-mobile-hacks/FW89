@@ -20,6 +20,14 @@
 #else
 #define UI_SHELL_ONLY 0
 #endif
+/* The SGOLD phones have no GSM and no restart in FW89 yet (doc/sgold-parity.md). */
+#if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL)
+#define UI_HAS_GSM     0
+#define UI_HAS_RESTART 0
+#else
+#define UI_HAS_GSM     1
+#define UI_HAS_RESTART 1
+#endif
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -780,6 +788,8 @@ bool ui_card_free(uint64_t *bytes);
 struct fw89_playback;
 struct fw89_now;
 const struct fw89_playback *ui_play_now(void);
+/* The state of the queue's song (enum fw89_play_state), whatever else audiod plays. */
+uint8_t ui_song_state(void);
 const struct fw89_now *ui_media_now(void);
 /* A new playback state: the idle widget's time and bar follow it (ui/appmgr). */
 void ui_home_playback(void);

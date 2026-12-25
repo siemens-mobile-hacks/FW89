@@ -5,18 +5,24 @@
 On a copy of the user's fullflash, with its stock FFS kept (nearly full on the owner's phones):
   SGOLD2 (el71, s75, s68): the debug image installed; from the console, at the UI's priority
            ("fw89 fs -p 100"), "fw89 fs fill" until /data refuses a file, then a file larger
-           than /data takes, then both removed; "fw89 wdt" gives each watchdog client's longest gap
-           between heartbeats, and powerd's must stay under POWERD_GAP_MS.
+           than /data takes, then that one removed; "fw89 wdt" gives each watchdog client's
+           longest gap between heartbeats, and powerd's must stay under POWERD_GAP_MS.
   s66:     the release image packaged in (tools/sgold/full.py); an OBEX push larger than /data
            over the cable, which obexd (priority 100) writes until /data refuses it; then a key
            still answers.
-Every board fails on any "wdt:" line that reports a missed heartbeat, a late lease or a lapsed
-one: any of them ends in a switch-off. Waits are in phone time (the STM), the OBEX replies' too:
+  --own:   (SGOLD2) the same on FW89's own drive (Erase drives makes it) instead of the stock's
+           volumes, OWN_FREE short of full from the start: more pieces than the index had room for
+           at its default size, so the drive must mount, and take files until under a megabyte is
+           free.
+The SGOLD2 phones then switch off from the END menu with /data still full, which must be done
+within OFF_S. Every board fails on any "wdt:" line that reports a missed heartbeat, a late lease
+or a lapsed one: any of them ends in a switch-off. Waits are in phone time (the STM), the OBEX replies' too:
 near the end of /data's space one request waits for up to 40 s of it on sieffs's reclaims.
 
-  test/emu/disk_fill_test.py --board el71|s75|s68|s66 [--name N] [--no-build]
+  test/emu/disk_fill_test.py --board el71|s75|s68|s66 [--own] [--name N] [--no-build]
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -37,9 +43,11 @@ WDT_BAD = re.compile(rb'wdt: [^\r\n]*(missed|late|ran out)[^\r\n]*')
 CLIENT = re.compile(r'wdt: (\S+) longest (\d+) of (\d+)')
 # powerd's loop wakes at least every 500 ms (LOOP_MS); its timeout is 10 s.
 POWERD_GAP_MS = 2500
+OFF_S = 35         # powerd's two limits of 12 s, the UI's 2 s and power_off()
 FILL_S = 900       # phone seconds for the fill and for the large write
 FILL_FILES = 4000  # of 64 KiB: more than any phone's /data takes
 PUSH_BYTES = 4 << 20
+OWN_FREE = 4 << 20
 # The UI's and the console's level: "fw89 fs" runs at 80 unless told (data_test.c, D127).
 FILL_PRIORITY = 100
 PUSH_NAME = 'fw89-disk-fill.bin'
@@ -60,6 +68,40 @@ def wait_log(name, pattern, start, timeout):
     return None
 
 
+def switch_off(name, failures):
+    start = len(log_of(name))
+    clock = emu.PhoneClock(name)
+    emu.key(name, 'f4')
+    emu.phone_sleep(name, 1)
+    emu.key(name, 'kp_enter')
+    spent = 0
+    while spent < OFF_S:
+        # Read before the log: once the phone is off the clock would count the host's time.
+        spent = clock.elapsed()
+        if b'power: off' in log_of(name)[start:]:
+            print(f'off: within {spent:.0f} s', flush=True)
+            return
+        time.sleep(.3)
+    failures.append(f'the phone was not off {OFF_S} s after Switch off')
+
+
+def own_drive(board, flash, tmp):
+    """Replaces FLASH's data region with one volume that has OWN_FREE left."""
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import fw89
+    m = json.loads((ROOT / f'build/{board}-debug/gen/flashmap.json').read_text())['flash']
+    data = next(r for r in m['region'] if r['kind'] == 'data')
+    src = tmp / 'files'
+    src.mkdir()
+    for i in range((data['size'] * 15 // 16 - OWN_FREE) >> 20):
+        (src / f'fill{i}').write_bytes(os.urandom(1 << 20))
+    image = fw89.write_data_image(tmp / 'data.img', m['block'], data['size'] // m['block'],
+                                  fw89.DATA_LAYOUT[board], src)
+    with open(flash, 'r+b') as f:
+        f.seek(data['start'] - m['base'])
+        f.write(image.read_bytes())
+
+
 def sgold2(a, base, name, failures):
     from erase_drives_test import Failed, booted, install
     from power_test import Phone
@@ -75,6 +117,8 @@ def sgold2(a, base, name, failures):
 
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = install(a.board, Path(base).resolve(), Path(tmp))
+        if a.own:
+            own_drive(a.board, flash, Path(tmp))
         phone = Phone(name, a.board)
         rt.run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', str(flash),
                       '--serial'])
@@ -93,12 +137,15 @@ def sgold2(a, base, name, failures):
                   f'{fill[1] if fill else "no answer"}', flush=True)
             if fill and not re.fullmatch(r'FAIL fill -?28', fill[1]):
                 failures.append(f'fill: /data ended with "{fill[1]}", not ENOSPC')
+            if a.own:
+                left = fs('df /data', r'fs: (df avail (\d+)|FAIL[^\r\n]*)\r?\n')
+                if not left or not left[2] or int(left[2]) > 1024:
+                    failures.append(f'fill: refused with {left and left[1]} KiB')
             size = (max(avail, kib) + 1024) * 1024
             big = fs(f'write /data/fw89-big.bin {size} 9',
                      r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', FILL_S)
             print(f'big: a {size}-byte file: {big[1] if big else "no answer"}', flush=True)
             fs('rm /data/fw89-big.bin', r'fs: (rm [^\r\n]*|FAIL rm -?\d+)\r?\n', 300)
-            fs('rm /data/fw89-fill', r'fs: (rm [^\r\n]*|FAIL rm -?\d+)\r?\n', 300)
             out = phone.command('wdt', rb'wdt: done')
             if not out:
                 failures.append('"fw89 wdt" did not answer')
@@ -111,6 +158,7 @@ def sgold2(a, base, name, failures):
                 failures.append('powerd is not a watchdog client')
             elif gap >= POWERD_GAP_MS:
                 failures.append(f'powerd went {gap} ms without a heartbeat')
+            switch_off(name, failures)
         except Failed as e:
             failures.append(str(e))
         finally:
@@ -196,6 +244,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: disk-fill-<board>)')
     p.add_argument('--no-build', action='store_true')
+    p.add_argument('--own', action='store_true', help="FW89's own drive, nearly full (SGOLD2)")
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:

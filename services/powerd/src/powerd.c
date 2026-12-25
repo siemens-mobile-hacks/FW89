@@ -30,6 +30,7 @@
 #include <platform/updater.h>
 #include <platform/watchdog.h>
 #include <safefile/safefile.h>
+#include <powerd/off_limit.h>
 #include <storaged/storaged.h>
 #include <telephony/telephony.h>
 
@@ -914,6 +915,7 @@ static void wind_down(const char *reason, bool restart);
 
 static _Noreturn void run_update(void) {
 	wind_down("update", true);
+	off_limit_last();
 	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
 }
 
@@ -1306,10 +1308,10 @@ static int leave_mark(const char *path) {
 }
 
 /* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync.
-   Each step has a limit of its own below WDT_TIMEOUT_MS, together they don't: a heartbeat before
-   each, so that only a step that hangs is one for the watchdog. */
+   off_limit.h bounds all of it and gives the heartbeats. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
+	off_limit_start(OFF_LIMIT_MS, restart ? power_restart : power_off);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
 	struct powerd_shutdown s = {.restart = restart};
@@ -1337,9 +1339,10 @@ static void wind_down(const char *reason, bool restart) {
 	/* What a PC wrote can still be in RAM: up to 2 MB, at 25 KB/s or more. */
 	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
 		usleep(100000);
-		watchdog_beat(P.wdt);
+		off_limit_extend();
 	}
 #endif
+	off_limit_extend();
 	say("sync");
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
@@ -1366,11 +1369,12 @@ void powerd_shutdown(const char *reason) {
 		int ret = leave_mark(OFFLINE_REQUEST);
 		if (ret == 0) {
 			sync();
-			watchdog_beat(P.wdt);
+			off_limit_last();
 			power_restart();
 		}
 		say("charge-only request failed %d", ret);
 	}
+	off_limit_last();
 #ifdef FW89_DEBUG
 	if (strcmp(reason, "request") == 0)
 		power_off_with_console_drain();
@@ -1380,5 +1384,6 @@ void powerd_shutdown(const char *reason) {
 
 void powerd_restart(const char *reason) {
 	wind_down(reason, true);
+	off_limit_last();
 	power_restart();
 }

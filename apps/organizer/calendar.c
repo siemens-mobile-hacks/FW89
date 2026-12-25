@@ -129,9 +129,10 @@ static bool store(bool remove) {
 		if (selected == count)
 			n++;
 	}
-	if (fw89_fs_replace(path, events, n * sizeof(*events))) {
+	int err = fw89_fs_replace(path, events, n * sizeof(*events));
+	if (err) {
 		events[selected] = old;
-		fw89_error(tr("tools.failed"));
+		fw89_error(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
 		return false;
 	}
 	count = n;

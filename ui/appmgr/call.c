@@ -362,8 +362,11 @@ static bool is_ussd(const char *number) {
 	return len > 1 && (number[0] == '*' || number[0] == '#') && number[len - 1] == '#';
 }
 
+/* Without GSM the dialler is for the codes and for keeping a number. */
 static const char *dial_action(void) {
-	return dial_number[0] ? ui_tr(is_ussd(dial_number) ? "ui.ussd_send" : "ui.call") : NULL;
+	if (!dial_number[0] || !UI_HAS_GSM)
+		return NULL;
+	return ui_tr(is_ussd(dial_number) ? "ui.ussd_send" : "ui.call");
 }
 
 static void dial_refresh(void) {
@@ -474,6 +477,8 @@ void fw89_dial(const char *number) {
 }
 
 static void dial_now(void) {
+	if (!UI_HAS_GSM)
+		return;
 	if (dial_overflow)
 		ui_error_show(ui_tr("ui.dial_long"));
 	else if (dial_number[0])
@@ -498,7 +503,7 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	int d = fw89_key_digit(k);
 	size_t n = strlen(dial_number);
 
-	if (!UI_SHELL_ONLY && k->type == FW89_KEY_LONG && d > 0 && n == 1 && dial_number[0] == '0' + d) {
+	if (UI_HAS_GSM && k->type == FW89_KEY_LONG && d > 0 && n == 1 && dial_number[0] == '0' + d) {
 		char number[FW89_NUMBER_MAX + 1];
 		if (speed_read(d, number)) {
 			ui_error_show(ui_tr("tools.failed"));

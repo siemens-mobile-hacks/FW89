@@ -60,8 +60,8 @@ struct ff_api {
 
 /* The table the engine calls through: built in (or NULL without it) until video_ffmpeg_use(). */
 extern const struct ff_api *g_ff;
-/* An open video holds the table: video_ffmpeg_use() is refused meanwhile. -ENOPKG without one
-   (FFmpeg not built in and the "ffmpeg" package not installed). */
+/* An open video holds the table: video_ffmpeg_use() is refused meanwhile. Without one
+   (FFmpeg not built in) the errors of video_library_ops.open for the "ffmpeg" package. */
 int ff_hold(void);
 void ff_release(void);
 

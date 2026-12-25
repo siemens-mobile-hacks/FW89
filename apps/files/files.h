@@ -182,7 +182,7 @@ void files_open_entry(fw89_screen *s, unsigned row);
 void files_refresh(struct files *f);
 /* The card went or came: screens on it close or show it. */
 void files_card_changed(struct files *f);
-/* mediad reads the card and /data/music again if path is in them. */
+/* mediad reads its folders again if path is in one of them: the card, /data/Music, /data/Sounds. */
 void files_media_changed(struct files *f, const char *path);
 
 /* Operations (ops.c). */

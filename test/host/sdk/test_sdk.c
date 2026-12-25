@@ -421,6 +421,10 @@ static void test_audio_error(void) {
 	sdk_audio_error_heard(8, -EIO);
 	sdk_audio_from_status(&(struct audiod_status){.track = 9}, &pb);
 	CHECK_INT(sdk_audio_error_at(0), 0);
+	/* Another client's sound (a MIDlet's) while the queue is stopped is not the player's. */
+	pb.state = FW89_PLAY_PLAYING;
+	CHECK_INT(sdk_audio_player_state(&pb, FW89_PLAY_PLAYING), FW89_PLAY_PLAYING);
+	CHECK_INT(sdk_audio_player_state(&pb, FW89_PLAY_STOPPED), FW89_PLAY_STOPPED);
 	sdk_port_init(NULL);
 	bus_close(audiod);
 	bus_close(ui);

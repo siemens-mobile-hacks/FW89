@@ -62,6 +62,8 @@ key 5
 expect notes/notes
 shot notes-empty
 key center
+expect notes/editor
+key soft_left                 # Cancel
 expect notes/notes
 key soft_left
 expect notes/editor

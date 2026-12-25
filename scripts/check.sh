@@ -264,7 +264,8 @@ emu_tests() {
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
-	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
+	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
+	emu_test disk-fill-own 'el71 s68' '^(fill|big|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --own --no-build
 	# D113's amendment: with /data's layout unknown the log goes to the card; fw89 dmesg
 	emu_test logs-card 'el71 s75' '^(card|no card|FAIL|PASS)' test/emu/logs_card_test.py --no-build
 	emu_test cpu-star 'el71 s75' '^(PASS|FAIL)' test/emu/cpu_star_test.py --no-build

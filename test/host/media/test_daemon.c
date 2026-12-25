@@ -284,6 +284,7 @@ static void test_stopped_elsewhere(void) {
 	new_track();
 	CHECK(reaches(MEDIAD_STOPPED, 1));
 	uint32_t pos = ask(MEDIAD_REQ_NOW).u.now.position_ms;
+	CHECK(pos == 7000);
 	stop();
 	sleep_ms(300);
 	n = ask(MEDIAD_REQ_NOW);

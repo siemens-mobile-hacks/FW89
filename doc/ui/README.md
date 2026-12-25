@@ -209,7 +209,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -229,7 +229,7 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so. Last, Vibration test: pulses of 0.5 s at strength 30, 60 and 100
+is off the System log page says so. Last, Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
 refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, including About and the SIM menu when available. File viewers open from
@@ -409,7 +409,7 @@ packages. The SIM menu stays separate.
 |---|---|
 | Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
 | Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
-| Notes (`notes`) | New opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
+| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
 | Converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
 | Date calc (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
 | Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
@@ -783,7 +783,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
+| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
@@ -946,6 +946,8 @@ Two screens, both system screens without a header, so the number gets the whole 
   *Joining…* while it waits and *Conference* on confirmation. End
   clears both legs of a confirmed conference. If the request fails,
   the two calls stay separate.
+- **Without GSM** (SGOLD phones) the dialler has no Call and Send doesn't open it; digits still
+  open it for the codes below and to keep a number in Contacts.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the Send
   key opens it empty. Hold the first 0 for an international + prefix. **Call** (left softkey, centre
   or Send) dials the number; the softkeys are *Clear* while there is a number and *Back* when there

@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 #define MDX_MAGIC    "FW89MDX"
-#define MDX_VERSION  1
+#define MDX_VERSION  2 /* the path hash ignores case */
 #define MDX_NONE     UINT32_MAX
 #define MDX_PATH_MAX 512
 
@@ -183,9 +183,11 @@ int mdx_playlist(struct mdx *x, uint32_t id, struct mdx_playlist *out);
 /* Copies a string (truncated on a code-point boundary); returns its length, or -1. */
 int mdx_string(struct mdx *x, uint32_t off, char *buf, size_t cap);
 int mdx_track_path(struct mdx *x, uint32_t id, char *buf, size_t cap);
-/* Track id for an absolute path, through the path hash. */
+/* Track id for an absolute path, through the path hash; as path_same() compares. */
 int mdx_find_path(struct mdx *x, const char *path, uint32_t *id);
 
+uint32_t mdx_text_hash(const char *s, uint32_t h);
+/* The same for paths that path_same() takes for one. */
 uint32_t mdx_path_hash(const char *s, uint32_t h);
 #define MDX_HASH_INIT 2166136261u
 

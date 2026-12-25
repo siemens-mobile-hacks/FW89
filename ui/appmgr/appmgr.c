@@ -46,6 +46,12 @@
 #define S66_RAM_UI 0
 #endif
 
+#ifdef FW89_RAMBOOT
+#define RAM_IMAGE 1
+#else
+#define RAM_IMAGE 0
+#endif
+
 static struct fw89_app apps[APP_MAX];
 static unsigned napps, nbuiltin;
 /* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
@@ -350,7 +356,7 @@ static uint32_t g_load_ms; /* the last load_package's time, for the start-time b
    the terminal, installs or runs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
 	(void)a;
-	ui_error_show(ui_tr("ui.not_installed"));
+	ui_error_show(ui_tr(RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed"));
 	return -ENOENT;
 }
 
@@ -849,8 +855,10 @@ static void home_widget(lv_obj_t *c) {
 		        song->artist[0] ? song->artist : ui_tr("ui.unknown_artist"));
 		lv_obj_set_width(a, LV_PCT(100));
 		ui_label_data(a, false);
-		home_w.duration_ms = pl->duration_ms ? pl->duration_ms : song->duration_ms;
-		uint32_t at = pl->state != FW89_PLAY_STOPPED ? pl->position_ms : now->position_ms;
+		uint8_t state = ui_song_state();
+		bool open = state != FW89_PLAY_STOPPED;
+		home_w.duration_ms = open && pl->duration_ms ? pl->duration_ms : song->duration_ms;
+		uint32_t at = open ? pl->position_ms : now->position_ms;
 
 		lv_obj_t *ctl = ui_row(wg, UI_SPACE_M);
 		lv_obj_set_width(ctl, LV_PCT(100));
@@ -868,8 +876,7 @@ static void home_widget(lv_obj_t *c) {
 		lv_obj_set_style_radius(home_w.fill, 2, 0);
 		ui_set_bg(home_w.fill, UI_C_MEDIA_PROGRESS_FILL, LV_OPA_COVER);
 		home_w.btn = ui_icon(ctl,
-		        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) |
-		                FW89_ICON_FILL,
+		        (state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL,
 		        UI_IS_INLINE, UI_C_TEXT);
 		ui_icon(ctl, FW89_ICON_SKIP_FORWARD | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
 	} else {
@@ -885,13 +892,16 @@ void ui_home_playback(void) {
 	if (built != home_s || !home_s->obj || !home_w.pos)
 		return;
 	const struct fw89_playback *pl = ui_play_now();
+	uint8_t state = ui_song_state();
+	bool open = state != FW89_PLAY_STOPPED;
 	char buf[16];
-	mmss(buf, sizeof(buf), pl->position_ms);
+	uint32_t at = open ? pl->position_ms : ui_media_now()->position_ms;
+	mmss(buf, sizeof(buf), at);
 	lv_label_set_text(home_w.pos, buf);
-	uint32_t d = pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
-	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)pl->position_ms * 100 / d) : 0));
+	uint32_t d = open && pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
+	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)at * 100 / d) : 0));
 	ui_icon_set(home_w.btn,
-	        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
+	        (state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
 	ui_changed();
 }
 
@@ -962,8 +972,7 @@ static void home_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
 		return;
 	}
-	fw89_softkeys(s, ui_tr(S66_RAM_UI ? "j2me.name" : "ui.music"), FW89_ICON_SQUARES_FOUR,
-	        ui_tr("ui.files"));
+	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
 }
 
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
@@ -982,7 +991,7 @@ static void music_background(void) {
 
 /* Play or pause; toast: outside the Music app a toast confirms it. */
 static void media_toggle(bool toast) {
-	bool was = ui_play_now()->state == FW89_PLAY_PLAYING;
+	bool was = ui_status.playing > 0;
 	if (fw89_media_play_pause() < 0) {
 		if (toast)
 			ui_toast_show(ui_tr("ui.no_music"), FW89_ICON_MUSIC_NOTES);
@@ -1008,7 +1017,7 @@ static void gsm_switch(void) {
 	if (ui_test.trace)
 		printf("ui: gsm %s %d\n", on ? "on" : "off", err);
 	if (err != 0) {
-		ui_error_show(ui_tr("ui.gsm_failed"));
+		ui_error_show(ui_tr(on ? "ui.gsm_failed" : "ui.gsm_off_failed"));
 		return;
 	}
 	ui_status.registration = on ? FW89_REG_SEARCHING : FW89_REG_RADIO_OFF;
@@ -1037,29 +1046,40 @@ static void profile_menu(fw89_screen *s) {
 	        profile_chosen);
 }
 
+enum { POWER_OFF, POWER_RESTART, POWER_GSM, POWER_PROFILE, POWER_ROWS };
+
+static bool power_has(int row) {
+	return row == POWER_OFF || (row == POWER_RESTART && UI_HAS_RESTART) ||
+	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI);
+}
+
 static void power_chosen(fw89_screen *s, int index) {
-	if (index == 0)
-		ui_switch_off();
-	else if (index == 1)
-		ui_restart();
-	else if (index == 2)
-		gsm_switch();
-	else if (index == 3)
-		profile_menu(s);
+	for (int row = 0; index >= 0 && row < POWER_ROWS; row++) {
+		if (!power_has(row) || index--)
+			continue;
+		if (row == POWER_OFF)
+			ui_switch_off();
+		else if (row == POWER_RESTART)
+			ui_restart();
+		else if (row == POWER_GSM)
+			gsm_switch();
+		else
+			profile_menu(s);
+	}
 }
 
 static void power_menu(fw89_screen *s) {
-	if (S66_RAM_UI) {
-		const char *items[] = {ui_tr("ui.switch_off")};
-		fw89_sheet(s, ui_tr("ui.power_menu"), items, 1, 0, power_chosen);
-		return;
-	}
 	char profile[64];
 	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
 	        fw89_profile_name(fw89_profile_current()));
-	const char *items[] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
+	const char *all[POWER_ROWS] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
 	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile};
-	fw89_sheet(s, ui_tr("ui.power_menu"), items, 4, 0, power_chosen);
+	const char *items[POWER_ROWS];
+	unsigned n = 0;
+	for (int row = 0; row < POWER_ROWS; row++)
+		if (power_has(row))
+			items[n++] = all[row];
+	fw89_sheet(s, ui_tr("ui.power_menu"), items, n, 0, power_chosen);
 }
 
 /* The screen after the keypad locks, unless a key is pressed first. */
@@ -1084,7 +1104,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
 	 * opens it empty. */
 	int d = fw89_key_digit(k);
-	if (d >= 0 || k->code == FW89_KC_STAR || k->role == FW89_ROLE_SEND) {
+	if (d >= 0 || k->code == FW89_KC_STAR || (k->role == FW89_ROLE_SEND && UI_HAS_GSM)) {
 		char digit[2] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '\0'};
 		ui_call_open_dialler(digit[0] ? digit : NULL);
 		return true;
@@ -1097,8 +1117,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_SOFT_RIGHT:
-			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ?
-			                      (S66_RAM_UI ? "j2me" : "music") : "files");
+			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
 			if (a)
 				user_open(a);
 			return true;

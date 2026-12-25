@@ -1169,20 +1169,27 @@ static unsigned held_by(void) {
 }
 
 /* A library the core itself calls (the video engine's FFmpeg, D111): opened as for a program,
- * which keeps the store from writing while it is in use, and its exports looked up by name. */
+ * which keeps the store from writing while it is in use, and its exports looked up by name.
+ * 0, -ENOPKG (not installed), -EBUSY (the store is writing), -ENOMEM, or -ENOEXEC: installed, but
+ * not for this image. */
 static int core_library_open(int by, const char *name, const char *const *names, unsigned n,
         void **addrs, const void **handle) {
 	if (!enter())
 		return -EBUSY;
 	const struct appstore_module *m = any_find(name);
-	int ret = !m                               ? -ENOENT
+	int ret = !m                               ? -ENOPKG
 	          : m->kind != FW89_MODULE_LIBRARY  ? -ENOEXEC
 	          : m->state != APPSTORE_READY      ? -ENOEXEC
 	                                            : appstore_open(store_of(m), m);
+	if (ret && ret != -ENOPKG && ret != -ENOMEM) {
+		syslog(LOG_WARNING, "store: library %s doesn't open: %d\n", name, ret);
+		ret = -ENOEXEC;
+	}
 	for (unsigned i = 0; !ret && i < n; i++) {
 		uint32_t addr;
 		ret = appstore_export(store_of(m), m, names[i], &addr);
 		if (ret) {
+			ret = -ENOEXEC;
 			syslog(LOG_WARNING, "store: %s exports no %s\n", name, names[i]);
 			appstore_close(store_of(m), m);
 		} else

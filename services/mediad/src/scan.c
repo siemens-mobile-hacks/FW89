@@ -272,8 +272,8 @@ static uint32_t embedded_cover(
 	int fd;
 
 	/* The tracks of an album usually carry the same picture: decode it once. */
-	ah = mdx_path_hash(t->album[0] ? t->album : s->path, MDX_HASH_INIT);
-	ah = mdx_path_hash(t->album_artist[0] ? t->album_artist : t->artist, ah);
+	ah = mdx_text_hash(t->album[0] ? t->album : s->path, MDX_HASH_INIT);
+	ah = mdx_text_hash(t->album_artist[0] ? t->album_artist : t->artist, ah);
 	for (uint32_t i = 0; i < s->amap_n; i++) {
 		if (s->amap[i].album_hash == ah && s->amap[i].length == t->picture.length) {
 			*retry = s->amap[i].retry;

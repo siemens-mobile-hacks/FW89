@@ -76,6 +76,10 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
    status is at TRACK: 0 once a later track opened. */
 void sdk_audio_error_heard(uint32_t track, int32_t error);
 int32_t sdk_audio_error_at(uint32_t track);
+/* What the phone's player does, for the status bar: p's state while audiod's track is the queue's
+   (queue: mediad's enum fw89_play_state) or fw89_audio_open()'s, else FW89_PLAY_STOPPED: a MIDlet's
+   sound is not the user's music. */
+uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
 /* audiod's volume level (0-20) as an SDK step. */
 unsigned sdk_audio_volume_from(unsigned level);
 /* And back. */

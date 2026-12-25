@@ -9,7 +9,8 @@ engine in `services/video`, which runs FFmpeg 9.1's demuxers and video decoders
 (`third_party/ffmpeg`, LGPL-2.1-or-later; its local patches are listed in
 [PROVENANCE](../third_party/ffmpeg/PROVENANCE)). Files opens videos in it. FFmpeg can be in the
 image or a library package ([apps-store.md](apps-store.md)); without either an open returns
-`-ENOPKG`.
+`-ENOPKG`, and Video says whether FFmpeg is missing, not for this FW89, short of memory or held by an
+installation.
 
 **Reading the numbers here.** Unless a line says *handset*, a measurement is from the emulator with
 `PMB887X_MEMORY_TIMING=1`. The emulator's ARM is faster than the phone's: the working estimate is

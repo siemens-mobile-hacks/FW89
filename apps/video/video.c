@@ -1033,6 +1033,10 @@ static const char *error_key(int err) {
 			return "video.err_busy";
 		case -ENOPKG:
 			return "video.err_ffmpeg";
+		case -ENOEXEC:
+			return "video.err_library";
+		case -EAGAIN:
+			return "store.busy";
 		case -ENOENT:
 		case -EIO:
 			return "video.err_read";

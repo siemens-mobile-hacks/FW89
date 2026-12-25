@@ -46,6 +46,8 @@ int sdk_audio_call(
 	return err == -ENOENT ? -ENOSYS : err;
 }
 
+static uint32_t opened; /* the last track fw89_audio_open() started */
+
 int fw89_audio_open(const char *path, uint32_t start_ms, bool play) {
 	struct bus *b = sdk_port_bus();
 	if (!path || !*path)
@@ -54,7 +56,11 @@ int fw89_audio_open(const char *path, uint32_t start_ms, bool play) {
 		return -ENAMETOOLONG;
 	if (!b)
 		return -ENOSYS;
-	int err = audiod_client_open(b, path, 0, start_ms, play, CALL_MS);
+	struct audiod_open open = {.play = play, .start_ms = start_ms};
+	struct audiod_status st;
+	int err = audiod_client_open_slot(b, path, &open, &st, CALL_MS);
+	if (!err)
+		opened = st.track;
 	return err == -ENOENT ? -ENOSYS : err;
 }
 
@@ -99,6 +105,10 @@ void sdk_audio_error_heard(uint32_t track, int32_t error) {
 /* A file that didn't open leaves the status at the track before it. */
 int32_t sdk_audio_error_at(uint32_t track) {
 	return (int32_t)(track - last_error.track) > 0 ? 0 : last_error.error;
+}
+
+uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue) {
+	return queue != FW89_PLAY_STOPPED || p->track == opened ? p->state : FW89_PLAY_STOPPED;
 }
 
 int fw89_audio_state(struct fw89_playback *out) {

@@ -88,11 +88,14 @@ struct video_config {
 /*
  * Opens a file: reads its headers and checks it fits in memory. 0, -ENOENT, -EFBIG (too large
  * for the memory or the decoder: "Video too large"), -ENOTSUP (no video stream FW89 decodes),
- * -EINVAL (damaged or not a video), -ENOMEM, -ENOPKG (FFmpeg isn't in the image and its
- * library package isn't installed). Paused at the start until video_play().
+ * -EINVAL (damaged or not a video), -ENOMEM; when FFmpeg isn't in the image: -ENOPKG (its library
+ * package isn't installed), -ENOEXEC (it is, but not for this image) or -EAGAIN (the store is
+ * writing). Paused at the start until video_play().
  */
 /* FFmpeg as a library package (D111): the apps store's lookup, which sdk/src/store.c registers.
-   open maps library NAME's variables and hot code (counted) and resolves N names into ADDRS. */
+   open maps library NAME's variables and hot code (counted) and resolves N names into ADDRS: 0,
+   -ENOPKG (not installed), -EBUSY (the store is writing), -ENOMEM or -ENOEXEC (not for this
+   image). */
 struct video_library_ops {
 	int (*open)(const char *name, const char *const *names, unsigned n, void **addrs,
 	        const void **handle);

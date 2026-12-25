@@ -98,8 +98,7 @@ static void build(fw89_screen *s) {
 		}
 	}
 	fw89_title(s, fw89_tr("notes.name"));
-	fw89_softkeys(s, fw89_tr("tools.new"), count ? FW89_ICON_PENCIL_SIMPLE : FW89_ICON_NONE,
-	        fw89_tr("ui.back"));
+	fw89_softkeys(s, fw89_tr("tools.new"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
 	if (count)
 		fw89_list(s, count, FW89_ROW_SINGLE, row, 0);
 	else
@@ -123,9 +122,10 @@ static bool save(fw89_screen *s, const char *value, const char **why) {
 	else
 		while (id < MAX_NOTES && taken(id))
 			id++;
-	if (!*value || id == MAX_NOTES || path(file, id) ||
-	        fw89_fs_replace(file, value, strlen(value))) {
-		*why = fw89_tr("tools.failed");
+	int err = !*value || id == MAX_NOTES || path(file, id) ? -EINVAL
+	                                                       : fw89_fs_replace(file, value, strlen(value));
+	if (err) {
+		*why = fw89_tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed");
 		return false;
 	}
 	return true;
@@ -136,7 +136,8 @@ static void editor(fw89_app *app, const char *value, uintptr_t note) {
 	fw89_prose_push(app, &ed, (void *)note);
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS ||
+	        (k->role != FW89_ROLE_SOFT_LEFT && (k->role != FW89_ROLE_CENTER || count)))
 		return false;
 	if (count < MAX_NOTES)
 		editor(fw89_screen_app(s), "", 0);

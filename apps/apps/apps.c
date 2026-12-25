@@ -257,7 +257,7 @@ static void list_build(fw89_screen *s) {
 	if (!l->n) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR,
 		        fw89_tr(fw89_store_available() ? "apps.none" : "store.no_area"),
-		        fw89_tr("apps.none_hint"));
+		        fw89_tr(fw89_store_available() ? "apps.none_hint" : "apps.none_hint_ram"));
 	} else {
 		fw89_list(s, l->n, l->manage ? FW89_ROW_DOUBLE : FW89_ROW_MENU, list_row, 0);
 	}

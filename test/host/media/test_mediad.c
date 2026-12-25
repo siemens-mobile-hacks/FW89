@@ -318,6 +318,10 @@ static void test_index(void) {
 		CHECK(mdx_find_path(&x, path, &id) == MDX_OK && id == i);
 	}
 	CHECK(mdx_find_path(&x, "/card/Music/none.mp3", &n) != MDX_OK);
+	uint32_t id;
+	CHECK(mdx_track_path(&x, 0, path, sizeof(path)) > 0);
+	memcpy(path + 6, "mUSIC", 5);
+	CHECK(mdx_find_path(&x, path, &id) == MDX_OK && id == 0);
 	CHECK(mdx_view_count(&x, MDX_V_ALBUM_TRACKS, 999999) == 0);
 	CHECK(mdx_track(&x, N_TRACKS, &t) != MDX_OK);
 	mdx_close(&x);
