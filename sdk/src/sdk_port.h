@@ -51,9 +51,9 @@ void sdk_java_event(uint16_t type);
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);
 
-/* Takes the packages in memory that nothing runs of out of it, for Java or a video, and says so.
-   UI thread. False if there are none. */
-bool sdk_store_make_room(void);
+/* Takes packages in memory that nothing runs of out of it, for Java or a video, until enough()
+   says so or none is left, and tells the user. Package KEEP stays; may be NULL. UI thread. */
+void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx);
 
 /* Drop a pending store dialog before its screen or app code goes away. */
 void sdk_store_screen_closed(fw89_screen *s);

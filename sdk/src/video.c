@@ -53,6 +53,19 @@ int fw89_video_open(const char *path, fw89_video **out) {
 	return fw89_video_open_ex(path, 0, out);
 }
 
+struct again {
+	const char *path;
+	const struct video_config *cfg;
+	struct video **v;
+	int err;
+};
+
+static bool opens(void *ctx) {
+	struct again *a = ctx;
+	a->err = video_open(a->path, a->cfg, a->v);
+	return a->err != -EFBIG && a->err != -ENOMEM;
+}
+
 int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	struct video_config cfg = {0};
 	int err;
@@ -75,8 +88,11 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
 	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
 	err = video_open(path, &cfg, &w->v);
-	if ((err == -EFBIG || err == -ENOMEM) && sdk_store_make_room())
-		err = video_open(path, &cfg, &w->v);
+	if (err == -EFBIG || err == -ENOMEM) {
+		struct again a = {path, &cfg, &w->v, err};
+		sdk_store_make_room("ffmpeg", opens, &a);
+		err = a.err;
+	}
 	if (err) {
 		free(w);
 		return err;

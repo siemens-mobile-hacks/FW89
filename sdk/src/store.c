@@ -2211,14 +2211,17 @@ static int load(struct source *src, const struct zip *z, const uint8_t *elf, siz
 	return !in->to ? -ENOMEM : z ? load_package(src, z, in) : load_module(src, elf, elen, in);
 }
 
-/* Drops the packages in memory that nothing runs of: how many. NAME, if any, gets one's title. */
-static unsigned drop_idle(char *name, size_t len) {
+/* Drops up to MAX packages in memory that nothing runs of, but not KEEP: how many. NAME, if any,
+ * gets one's title. */
+static unsigned drop_idle(const char *keep, unsigned max, char *name, size_t len) {
 	unsigned dropped = 0;
-	for (unsigned i = 0; i < APPSTORE_MAX; i++) {
+	for (unsigned i = 0; i < APPSTORE_MAX && dropped < max; i++) {
 		char bundle[APPSTORE_NAME_MAX + 1];
 		if (i >= g_ram->n || !g_ram->live[i])
 			continue;
 		snprintf(bundle, sizeof(bundle), "%s", g_ram->rec[i].bundle);
+		if (keep && !strcmp(bundle, keep))
+			continue;
 		const char *title = package_title(bundle);
 		char shown[96];
 		snprintf(shown, sizeof(shown), "%s", title ? title : bundle);
@@ -2232,18 +2235,24 @@ static unsigned drop_idle(char *name, size_t len) {
 	return dropped;
 }
 
-bool sdk_store_make_room(void) {
+void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx) {
 	char name[96] = "", text[160];
-	if (!g_ram || !enter())
-		return false;
-	unsigned dropped = drop_idle(name, sizeof(name));
-	unlock();
+	unsigned dropped = 0;
+	/* One by one, unlocked between them: ENOUGH may open a package's library. */
+	do {
+		if (!g_ram || !enter())
+			break;
+		unsigned one = drop_idle(keep, 1, name, sizeof(name));
+		unlock();
+		if (!one)
+			break;
+		dropped++;
+	} while (!enough(ctx));
 	if (!dropped)
-		return false;
+		return;
 	module_say(text, sizeof(text), dropped > 1 ? "store.made_room_many" : "store.made_room", name, 0,
 	        NULL);
 	fw89_toast(text, FW89_ICON_INFO | FW89_ICON_FILL);
-	return true;
 }
 
 /* The job of FW89_STORE_JOB_RUN: ARG is "PATH" or "PATH\nPACKAGE". */
@@ -2291,7 +2300,7 @@ static int run_from_file(char *arg, char *why, size_t len) {
 			unsigned dropped = src.nloaded;
 			while (src.nloaded)
 				appstore_uninstall_package(g_ram, src.loaded[--src.nloaded], NULL, 0);
-			dropped += drop_idle(NULL, 0);
+			dropped += drop_idle(NULL, APPSTORE_MAX, NULL, 0);
 			if (dropped) {
 				g_ran[0] = 0;
 				ret = load(&src, module ? NULL : &z, elf, elen, in);
@@ -3044,10 +3053,11 @@ void store_close(const void *handle) {
 }
 
 #else /* host builds: no apps area */
-bool sdk_store_make_room(void) {
-	return false;
+void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx) {
+	(void)keep;
+	(void)enough;
+	(void)ctx;
 }
-
 
 int fw89_store_start(void) {
 	return 0;

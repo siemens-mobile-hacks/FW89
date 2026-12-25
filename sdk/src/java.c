@@ -39,6 +39,13 @@ static int call(uint16_t type, const struct java_req *req, struct java_status *o
 	return reply.h.status;
 }
 
+#ifdef __NuttX__
+static bool heap_there(void *ctx) {
+	(void)ctx;
+	return java_midp_heap_bytes() != 0;
+}
+#endif
+
 /* An empty main class means a MIDlet suite (java/java.h). */
 int fw89_java_run(const char *jar, const char *main_class) {
 	struct java_req req;
@@ -61,7 +68,7 @@ int fw89_java_run(const char *jar, const char *main_class) {
 	strcpy(req.main, main_class);
 #ifdef __NuttX__
 	if (!java_midp_heap_bytes())
-		sdk_store_make_room();
+		sdk_store_make_room("j2me", heap_there, NULL);
 #endif
 	return call(JAVA_REQ_RUN, &req, NULL);
 }
