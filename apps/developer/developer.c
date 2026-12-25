@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <fw89/fw89.h>
 
@@ -107,8 +108,66 @@ static void vibra_destroy(fw89_screen *s) {
 static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
         .build = vibra_build, .activate = vibra_activate, .destroy = vibra_destroy};
 
+#define EXITS_MAX 100
+#define EXIT_TEXT 14336 /* a FW89 crash with its log lines and dump */
+
+static uint32_t exit_ids[EXITS_MAX], exit_shown;
+
+/* One turn-off or crash, a FW89 crash with its report. */
+static void exit_build(fw89_screen *s) {
+	char *text = malloc(EXIT_TEXT);
+	int ret = text ? fw89_exit_log_read(exit_shown, NULL, NULL, 0, text, EXIT_TEXT) : -ENOMEM;
+	fw89_title(s, fw89_tr("developer.exits"));
+	fw89_textview(s, ret < 0 ? fw89_tr("developer.exits_failed") : text);
+	free(text);
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static const struct fw89_screen_def exit_def = {.id = "developer-exit", .build = exit_build};
+
+static void exits_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	static char name[72], when[24];
+	uint32_t at = 0;
+	struct tm tm;
+	(void)s;
+	int ret = fw89_exit_log_read(exit_ids[i], &at, name, sizeof(name), NULL, 0);
+	const time_t t = (time_t)at;
+	snprintf(when, sizeof(when), "-");
+	/* As in the system log, whose stamps are the clock's own time. */
+	if (ret >= 0 && at && gmtime_r(&t, &tm))
+		strftime(when, sizeof(when), "%Y-%m-%d %H:%M", &tm);
+	r->icon = ret == 0 ? FW89_ICON_POWER : FW89_ICON_WARNING;
+	r->label = ret < 0 ? fw89_tr("developer.exits_failed") : name;
+	r->sub = when;
+}
+
+static void exits_build(fw89_screen *s) {
+	int n = fw89_exit_log(exit_ids, EXITS_MAX);
+	fw89_title(s, fw89_tr("developer.exits"));
+	if (n > 0)
+		fw89_list(s, (unsigned)n, FW89_ROW_DOUBLE, exits_row, 0);
+	else
+		fw89_textview(s, fw89_tr(n == 0 ? "developer.exits_empty"
+		                      : n == -ENOSYS ? "developer.exits_ram"
+		                      : n == -ENODEV ? "developer.exits_none" : "developer.exits_failed"));
+	fw89_softkeys(s, NULL, n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static void exits_activate(fw89_screen *s, unsigned row) {
+	exit_shown = exit_ids[row];
+	fw89_screen_push(fw89_screen_app(s), &exit_def, NULL);
+}
+
+static const struct fw89_screen_def exits_def = {
+        .id = "developer-exits", .build = exits_build, .activate = exits_activate};
+
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (i == count + 3) {
+		r->icon = FW89_ICON_POWER;
+		r->label = fw89_tr("developer.exits");
+		return;
+	}
 	if (i == count + 2) {
 		r->icon = FW89_ICON_DEVICE_MOBILE;
 		r->label = fw89_tr("developer.vibra");
@@ -135,13 +194,15 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count + 3, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count + 4, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
-	if (row == count + 2)
+	if (row == count + 3)
+		fw89_screen_push(fw89_screen_app(s), &exits_def, NULL);
+	else if (row == count + 2)
 		fw89_screen_push(fw89_screen_app(s), &vibra_def, NULL);
 	else if (row == count + 1) {
 		if (fw89_sys_set(FW89_SYS_LOGGING, !logging()) < 0)

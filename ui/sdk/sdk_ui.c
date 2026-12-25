@@ -1664,6 +1664,17 @@ size_t fw89_system_log(char *buf, size_t cap) {
 	return t.len;
 }
 
+int fw89_exit_log(uint32_t *ids, unsigned max) {
+	return ids ? platform_exit_newest(ids, max) : -EINVAL;
+}
+
+int fw89_exit_log_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	if ((name && !name_size) || (text && !text_size))
+		return -EINVAL;
+	return platform_exit_read(id, time, name, name_size, text, text_size);
+}
+
 unsigned fw89_interrupted_drives(void) {
 	const char *points[FW89_STORAGE_CUT_MAX];
 	return fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);

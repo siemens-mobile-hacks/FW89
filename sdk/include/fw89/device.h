@@ -40,6 +40,15 @@ bool fw89_has_card_slot(void);
    there is none or the image keeps no log. */
 size_t fw89_system_log(char *buf, size_t cap);
 
+/* 0.75: the phone's log of turn-offs and crashes, the stock firmware's records included: the ids of
+   up to max of them, newest first. Their count, or a negative errno: -ENOSYS in a RAM boot, -ENODEV
+   when the phone's flash has none. */
+int fw89_exit_log(uint32_t *ids, unsigned max);
+/* 0.75: one of them: its time (Unix, 0 unknown), its name ("Shutdown_By_Register") and all of it as
+   text; NULL for what isn't wanted. 1 for a crash, 0 for a turn-off, or a negative errno. */
+int fw89_exit_log_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size);
+
 /* 0.46: how many internal drives are read-only because their last format was interrupted, for
    example by a power loss (D125). fw89_app_start("storage-format", NULL) from Settings asks the
    user, drive by drive, whether to format them. */

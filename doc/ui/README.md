@@ -232,9 +232,12 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so. Last, Vibration: pulses of 0.5 s at strength 30, 60 and 100
+is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
-refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
+refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
+first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes));
+a record opens with its code, time, firmware and, for a crash, the registers and, from FW89, the
+report: its part records joined, the last log lines and the dump. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 

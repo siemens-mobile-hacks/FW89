@@ -1145,6 +1145,11 @@ vibra_medium = "Medium"
 vibra_strong = "Strong"
 vibra_long = "3 seconds"
 vibra_failed = "Can't vibrate"
+exits = "Exit log"
+exits_empty = "No turn-offs or crashes recorded yet"
+exits_failed = "Can't read the exit log"
+exits_none = "This phone's flash has no exit log"
+exits_ram = "Not available when FW89 runs from RAM"
 
 [cellmon]
 name = "Cell monitor"

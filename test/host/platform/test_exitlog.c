@@ -192,7 +192,56 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	free(m.p);
 }
 
+/* What Developer's Exit log shows: the newest records first, and one as text. */
+static void viewer(enum siesexit_layout layout) {
+	struct mem m;
+	struct siesexit_scan s;
+	struct siesexit_exit e;
+	char text[1024], tiny[8];
+	uint32_t ids[3];
+	uint16_t seq;
+
+	mem_init(&m, 0x20000, layout);
+	CHECK(exitlog_newest(&m.f, ids, 3) == 0, "viewer: an erased region has no records");
+	siesexit_scan(&m.f, &s);
+	siesexit_prepare(&m.f, &s);
+	siesexit_write_info(&m.f, &s, INFO, 0);
+	for (uint8_t i = 1; i <= 4; i++) {
+		exitlog_turnoff(&e, i, 1798209343);
+		siesexit_write_exit(&m.f, &s, &e, 0, &seq);
+	}
+	static const char *const newer[SIESEXIT_INFO_STRINGS] = {"FW89 9.9.9", "", "", "", ""};
+	siesexit_write_info(&m.f, &s, newer, 0);
+	memset(&e, 0, sizeof(e));
+	e.type = SIESEXIT_TYPE_CPU;
+	e.code = SIESEXIT_CODE_DABORT;
+	memcpy(e.text, "Address: \x01\xFF", 12);
+	memset(e.file, 'F', sizeof(e.file)); /* no NUL */
+	e.regs[15] = 0xA0001234;
+	siesexit_write_exit(&m.f, &s, &e, 0, &seq);
+
+	CHECK(exitlog_newest(&m.f, ids, 3) == 3 && ids[0] > ids[1] && ids[1] > ids[2],
+	        "viewer: three newest");
+	siesexit_read_exit(&m.f, ids[0], &e, &seq);
+	exitlog_name(&e, text, sizeof(text));
+	CHECK(seq == 5 && !strcmp(text, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF: Address: ??"),
+	        "viewer: crash name %s", text);
+	CHECK(exitlog_text(&m.f, ids[0], text, sizeof(text)) == (int)strlen(text) &&
+	                strstr(text, "kind: processor fault\ncode: 0x0205\ntime: -\n") &&
+	                strstr(text, "firmware: FW89 9.9.9\n") && strstr(text, "r14 00000000 a0001234\n"),
+	        "viewer: crash text\n%s", text);
+	CHECK(exitlog_text(&m.f, ids[1], text, sizeof(text)) > 0 && strstr(text, "record: 4\n") &&
+	                strstr(text, "time: 2026-12-25 14:35:43\n") &&
+	                strstr(text, "firmware: FW89 0.1.0 0123abcd-debug") && !strstr(text, "r14"),
+	        "viewer: turn-off text\n%s", text);
+	CHECK(exitlog_text(&m.f, ids[0], tiny, sizeof(tiny)) == 7 && strlen(tiny) == 7,
+	        "viewer: cut text");
+	free(m.p);
+}
+
 int main(void) {
+	viewer(SIESEXIT_AHALF);
+	viewer(SIESEXIT_CONTIGUOUS);
 	fault_kinds();
 	cycle(SIESEXIT_AHALF, 0x40000);
 	cycle(SIESEXIT_CONTIGUOUS, 0x20000);

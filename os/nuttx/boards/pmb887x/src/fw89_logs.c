@@ -133,6 +133,9 @@ static volatile uint32_t g_key_ms;        /* uptime of the last key, 0: none yet
 static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
+#if LOGS_EXIT
+static mutex_t g_exit_lock = NXMUTEX_INITIALIZER; /* the start's work on EXIT, which can erase it, and its readers */
+#endif
 /* Posted by the feed when the writer has something new to decide: the first line pending (its
    batch deadline starts), a batch's worth, or a held ring nearly full; when a hold ends; and by
    an assertion in a thread, for its report. */
@@ -865,6 +868,84 @@ static void exit_boot(void) {
 	        (unsigned long)b.free);
 }
 
+int platform_exit_newest(uint32_t *ids, unsigned max) {
+	struct exitflash x;
+
+	nxmutex_lock(&g_exit_lock);
+	int ret = exitflash_open(&x, false) < 0 ? -ENODEV : exitlog_newest(&x.f, ids, max);
+	nxmutex_unlock(&g_exit_lock);
+	return ret == SIESEXIT_ERR_IO ? -EIO : ret;
+}
+
+static size_t raw_text(const uint8_t *raw, uint32_t n, char *text, size_t size) {
+	struct logfmt f;
+	size_t at = 0;
+
+	logfmt_resync(&f);
+	for (size_t off = 0; off < n && size - at > LOGFMT_STAMP_MAX + 1;) {
+		size_t used;
+		at += logfmt_run(&f, raw + off, n - off, text + at, size - at - 1, &used);
+		if (!used)
+			break;
+		off += used;
+	}
+	text[at] = 0;
+	return at;
+}
+
+/* A FW89 crash's report, which its part records after the exit record hold: where, the lines
+   before and NuttX's dump, as in crash-<n>.log. */
+static void report_text(siesexit_flash *f, uint16_t seq, char *text, size_t size) {
+	struct crash_record *c = malloc(sizeof(*c));
+	struct siesexit_scan s;
+	uint32_t len = 0;
+	int ret = !c ? SIESEXIT_ERR_NOSPC : siesexit_scan(f, &s);
+
+	if (ret == 0)
+		ret = siesexit_read_payload(f, &s, EXITLOG_KIND, seq, c, sizeof(*c), &len);
+	if (ret == 0 && (len != sizeof(*c) || !crash_valid(c)))
+		ret = SIESEXIT_ERR_CRC;
+	if (ret < 0) {
+		snprintf(text, size, "\n%s\n", exit_why(ret));
+	} else {
+		int n = snprintf(text, size, "\ntask: %.*s\nwhere: %.*s\n\nlast lines:\n",
+		        (int)sizeof(c->task), c->task, (int)sizeof(c->where), c->where);
+		size_t at = (size_t)n < size ? (size_t)n : size - 1;
+		at += raw_text(c->before, c->before_len, text + at, size - at);
+		n = snprintf(text + at, size - at, "\ndump:\n");
+		at += (size_t)n < size - at ? (size_t)n : size - at - 1;
+		raw_text(c->dump, c->dump_len, text + at, size - at);
+	}
+	free(c);
+}
+
+int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	struct exitflash x;
+	struct siesexit_exit e;
+	uint16_t seq;
+	int ret = -ENODEV;
+
+	nxmutex_lock(&g_exit_lock);
+	if (exitflash_open(&x, false) == 0) {
+		int n = siesexit_read_exit(&x.f, id, &e, &seq);
+		ret = n < 0 ? -EIO : e.type != SIESEXIT_TYPE_TURNOFF;
+		if (n == 0 && time)
+			*time = e.time;
+		if (n == 0 && name)
+			exitlog_name(&e, name, name_size);
+		if (n == 0 && text) {
+			n = exitlog_text(&x.f, id, text, text_size);
+			if (n < 0)
+				ret = -EIO;
+			else if (ret == 1)
+				report_text(&x.f, seq, text + n, text_size - (size_t)n);
+		}
+	}
+	nxmutex_unlock(&g_exit_lock);
+	return ret;
+}
+
 #endif
 
 static void crash_check(void) {
@@ -927,7 +1008,9 @@ static int writer(int argc, char *argv[]) {
 		if (!flash_done && (dir == 0 || dir == -EROFS)) {
 			g_dir_ok = dir == 0;
 			flash_done = true;
+			nxmutex_lock(&g_exit_lock);
 			exit_boot();
+			nxmutex_unlock(&g_exit_lock);
 		}
 #else
 		(void)flash_done;

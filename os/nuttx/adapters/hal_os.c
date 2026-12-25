@@ -273,6 +273,24 @@ __attribute__((weak)) int platform_log_text(void (*emit)(const char *text, size_
 	return -ENOSYS;
 }
 
+/* RAM boots have no exit log code (tools/ramboot/check_flash_writes.py). */
+__attribute__((weak)) int platform_exit_newest(uint32_t *ids, unsigned max) {
+	(void)ids;
+	(void)max;
+	return -ENOSYS;
+}
+
+__attribute__((weak)) int platform_exit_read(uint32_t id, uint32_t *time, char *name,
+        size_t name_size, char *text, size_t text_size) {
+	(void)id;
+	(void)time;
+	(void)name;
+	(void)name_size;
+	(void)text;
+	(void)text_size;
+	return -ENOSYS;
+}
+
 __attribute__((weak)) int platform_volume_tidy(const char *mount, uint32_t room) {
 	(void)mount;
 	(void)room;

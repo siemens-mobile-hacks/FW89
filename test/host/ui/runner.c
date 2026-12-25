@@ -191,6 +191,34 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	return (int)sizeof(text) - 1;
 }
 
+/* The exit log (platform/logs.h): a crash between two turn-offs, for the Developer walk. */
+int platform_exit_newest(uint32_t *ids, unsigned max) {
+	unsigned n = max < 3 ? max : 3;
+	for (unsigned i = 0; i < n; i++)
+		ids[i] = 3 - i;
+	return (int)n;
+}
+
+int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	const bool crash = id == 2;
+	const char *what = crash ? "Data_Abort!: Address: 0xA0001234"
+	                   : id == 3 ? "Shutdown_By_Register" : "No_Reason_Stored";
+	if (time)
+		*time = id == 1 ? 0 : 1798209300 + id * 60;
+	if (name)
+		snprintf(name, name_size, "%s", what);
+	if (text)
+		snprintf(text, text_size,
+		        crash ? "Address: 0xA0001234\nData_Abort!\n\nrecord: 2\nkind: processor fault\n"
+		                "code: 0x0205\ntime: 2026-12-25 14:37:00\naddress: a0001234\n"
+		                "r0  00000000 a80040cc\nr2  00000008 00000000\n"
+		              : "%s\nTurnOff!\n\nrecord: 3\nkind: turn-off, written at the next start\n"
+		                "code: 0x0006\ntime: 2026-12-25 14:38:00\n",
+		        what);
+	return crash;
+}
+
 static bool log_on = true;
 
 bool platform_log_enabled(void) {
