@@ -127,7 +127,7 @@ def main():
             wait(con, 'input: END released', timeout=60)
             emu.phone_sleep(a.name, 3)
             # Menu, Settings (#), Sound, Key clicks on.
-            for k in ('kp_enter', 'kp_divide', 'kp_enter', 'down', 'down', 'kp_enter'):
+            for k in ('kp_enter', 'kp_divide', 'kp_enter', *['down'] * 5, 'kp_enter'):
                 press(a.name, con, k)
             emu.phone_sleep(a.name, 1)
             mark = trace.stat().st_size

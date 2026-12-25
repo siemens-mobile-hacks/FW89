@@ -553,7 +553,7 @@ bool ui_core_new_front(void) {
 /* The END menu (the idle screen's only sheet) opens on its first row every time: it doesn't stay
    open, with its cursor, under what covers the idle screen or while the display is off. */
 void ui_power_menu_close(void) {
-	if (home_s->ov == UI_OV_SHEET)
+	if (home_s && home_s->ov == UI_OV_SHEET) /* none while the storage is set up at the start */
 		ui_screen_overlay_close(home_s);
 }
 

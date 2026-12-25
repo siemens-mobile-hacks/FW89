@@ -80,12 +80,12 @@ def main():
         try:
             con = boot(a.name, a.board, flash)
             if sgold:
-                # Home → launcher → Settings (below Terminal) → Processor (row 7) → 208 MHz.
+                # Home → launcher → Settings (#) → Processor (row 7) → 208 MHz.
                 wait(con, 'input: END released')
                 cap_line(con, 104)
                 emu.phone_sleep(a.name, 3)  # the boot picture gone (the S65 ends END's hold before "ui 0")
                 before = len(con.text())
-                keys = ['kp_enter', 'down', 'down', 'kp_enter'] + ['down'] * 6
+                keys = ['kp_enter', 'kp_divide'] + ['down'] * 6
                 keys += ['kp_enter', 'up', 'kp_enter', 'f4']
                 for key in keys:
                     mark = len(con.text())

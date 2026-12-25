@@ -62,16 +62,12 @@ def exercise(name, flash, payload=None):
         emu.phone_sleep(name, 3)
         press(name, con, 'kp_enter')
         emu.phone_sleep(name, 2)  # the menu ignores # until its apps are listed
-        # The RAM image's menu opens on Java, Settings the gear at the bottom right; # opens
-        # the last of the installed one's, Settings.
-        for key in (('down', 'right', 'right') if payload else ('kp_divide',)):
-            press(name, con, key)
-        if payload:
-            press(name, con, 'kp_enter')
+        press(name, con, 'kp_divide')  # the menu's last item, Settings
         # Date and time follows Display in the RAM image's rows, Sound and Display otherwise.
         for _ in range(1 if payload else 2):
             press(name, con, 'down')
         press(name, con, 'kp_enter')  # Date and time
+        press(name, con, 'down')  # below Automatic
         press(name, con, 'kp_enter')  # Date
         for digit in '01012030':
             press(name, con, digit)
