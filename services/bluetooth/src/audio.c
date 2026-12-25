@@ -40,6 +40,7 @@ struct stream {
 	uint32_t remote_until, volume_asked;
 	bool remote_pending;
 	bool volume_taken; /* the sink set a level of ours on this stream */
+	bool volume_held; /* it had a level already when it was asked for another */
 	enum { NOTIFY_NEW, NOTIFY_WAIT, NOTIFY_ARMED, NOTIFY_OFF } notify;
 	enum { VOL_UNKNOWN, VOL_SEND, VOL_WAIT, VOL_READY, VOL_FAILED } volume_state;
 	uint8_t pending[1536];
@@ -379,10 +380,16 @@ uint16_t bt_audio_gain(unsigned level, uint16_t digital) {
 			digital = level ? 32768 : 0;
 		} else {
 			s->volume = target;
+			s->volume_held = !unset;
 			s->volume_state = VOL_SEND;
 			send = true;
 		}
 	}
+	/* Until it answers, the sink still turns the sound down by its old level. */
+	if (s && s->playing && s->volume_held && level &&
+	        (s->volume_state == VOL_SEND ||
+	         (s->volume_state == VOL_WAIT && now_ms() - s->volume_asked < VOLUME_ANSWER_MS)))
+		digital = 32768;
 	pthread_mutex_unlock(&mu);
 	if (send)
 		platform_bt_kick();
@@ -406,6 +413,7 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 		if (s->volume_state == VOL_UNKNOWN ||
 		        (s->volume_state == VOL_READY && !sink_level(s, level))) {
 			s->volume = target;
+			s->volume_held = s->volume_state == VOL_READY;
 			s->volume_state = VOL_SEND;
 		}
 		/* An AAC PCM block is only half an encoder frame. Finish a

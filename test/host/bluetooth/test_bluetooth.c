@@ -748,12 +748,22 @@ static void test_notification(void) {
 	report[3] = 10;
 	assert(!avrcp_command(report, sizeof(report), out));
 	assert(!avrcp_poll(cmd));
-	assert(bt_audio_gain(9, 1234) == 1234);
+	/* Its own level goes on until it answers. Silence doesn't wait for it. */
+	assert(bt_audio_gain(9, 1234) == 32768 && !bt_audio_gain(0, 0));
 	assert(avrcp_poll(cmd) == 14 && cmd[9] == 0x50 && cmd[13] == 57);
+	assert(bt_audio_gain(9, 1234) == 32768);
 	cmd[0] |= 2;
 	cmd[3] = 9;
 	assert(!avrcp_command(cmd, 14, out));
 	assert(bt_audio_gain(9, 1234) == 32768);
+	/* No answer for a second: the player's level, until it comes after all. */
+	assert(bt_audio_gain(5, 1234) == 32768 && avrcp_poll(cmd) == 14);
+	elapsed += 2;
+	assert(bt_audio_gain(5, 1234) == 1234 && !avrcp_poll(out));
+	cmd[0] |= 2;
+	cmd[3] = 9;
+	assert(!avrcp_command(cmd, 14, out));
+	assert(bt_audio_gain(5, 1234) == 32768);
 	bt_volume_handler(NULL);
 	avrcp_closed();
 }
@@ -780,7 +790,7 @@ static void test_initial_volume(void) {
 	assert(bt_audio_gain(12, 1234) == 32768 && !avrcp_poll(cmd));
 	assert(remote_level == 99);
 	/* Stays at zero although asked for more. */
-	assert(bt_audio_gain(1, 1234) == 1234);
+	assert(bt_audio_gain(1, 1234) == 32768);
 	assert(avrcp_poll(cmd) == 14 && cmd[13] == 6);
 	cmd[0] |= 2;
 	cmd[3] = 9;
