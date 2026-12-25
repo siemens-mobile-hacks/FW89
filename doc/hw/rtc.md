@@ -71,6 +71,10 @@ does with the battery in, with power loss and RTCBAD as well; `test/emu/sgold_rt
 the date in the S66's Settings, resets the emulator and reads it back (fact 12); with `--ram` it
 does the same from a RAM boot, booting the image over the cable again after the reset.
 
+After a reset (step 2, the battery was out) the clock goes on from the time `dmesg.log` was last
+written, if that is later (`clock_restore()` in `fw89_logs.c`): behind by the time the phone was
+off. The state stays "not-set" (`rtc_next_is_guess()`) until the user or the network sets the time.
+
 ## Open questions
 
 - Whether the stock adds the time zone into `CNT` or keeps UTC there. Neither stock's RTC layer

@@ -199,6 +199,7 @@ struct audiod_msg {
 			int8_t delta; /* relative change when level is -1 */
 			uint8_t call; /* 1: the calls' level, from 1 to AUDIOD_CALL_VOLUME_MAX, or 0 for
 			              the phone's default */
+			uint8_t remote; /* 1: a headset's own keys, for AUDIOD_EVT_VOLUME */
 		} volume;
 		struct {
 			uint8_t preset;                /* enum audiod_eq_preset */

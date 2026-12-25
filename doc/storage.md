@@ -209,6 +209,12 @@ every id there is. When there is no memory for the index, or `/data` doesn't ope
 nothing is formatted, the phone starts without it and says so once
 (`ui: storage settings.drive_unopened`, `ui/port/sgold_format.c`).
 
+sieffs doesn't write to a volume whose records contradict each other: one bad entry in one block is
+enough. `sieffs: <name> READ ONLY: <n> read errors, journal <clear|pending>, block <n>` names the
+reason (a block other than -1 is a reclaim that doesn't finish; with none of them it is a record or
+a file's chain), `sieffs: <name> went READ ONLY while in use` the same after the mount. The phone
+says once a start that `/data` is read-only, and `statfs` has 1 in `f_fsid.val[1]`.
+
 ### Behaviour applications see
 
 - **Names** fold case; the case last given is kept. sieffs takes up to 126 UTF-16 units

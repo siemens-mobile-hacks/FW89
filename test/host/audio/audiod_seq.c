@@ -15,6 +15,7 @@
  *   idle          releases it and waits until nothing plays
  *   wireless=HZ   a wireless output that takes only this rate (0: the loudspeaker again)
  *                 while something plays on it: it has gone, and the output fails with -ENOTCONN
+ *   returns=1|0   a wireless output that has gone comes back: the music waits for it
  *   fail=N:ERRNO  the DSP fails from N frames on, inside a FLAC frame too
  *   passthrough=N the output takes a file's own AAC frames up to N bit/s (0: none)
  *   output=0|1    the loudspeaker or the wired headset
@@ -54,6 +55,12 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 
 	sink = need;
 	return need && rate != need ? -EINVAL : fakeout_ops.start(ctx, rate, output, step);
+}
+
+static bool returning;
+
+static bool sink_returns(bool started) {
+	return !started && __atomic_load_n(&returning, __ATOMIC_SEQ_CST);
 }
 
 static bool sink_gone(void) {
@@ -140,6 +147,7 @@ int main(int argc, char **argv) {
 	pc.out = &ops;
 	pc.out_ctx = &fo;
 	pc.offline = true;
+	pc.sink_returns = sink_returns;
 	pc.event = on_event;
 	if (player_create(&pc, &p) != 0)
 		return 1;
@@ -170,6 +178,8 @@ int main(int argc, char **argv) {
 			err = player_seek(p, (uint32_t)n);
 		} else if (IS("wireless")) {
 			__atomic_store_n(&wireless, (unsigned int)n, __ATOMIC_SEQ_CST);
+		} else if (IS("returns")) {
+			__atomic_store_n(&returning, n != 0, __ATOMIC_SEQ_CST);
 		} else if (IS("fail")) {
 			char *e = arg ? strchr(arg, ':') : NULL;
 			fakedirect_fail(n, e ? -atoi(e + 1) : 0);

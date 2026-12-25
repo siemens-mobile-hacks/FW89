@@ -901,6 +901,12 @@ static bool playback_in(const struct bus_msg *m) {
 				ui_status_changed();
 			break;
 		}
+		case AUDIOD_EVT_VOLUME:
+			sdk_audio_volume_heard(sdk_audio_volume_from(a->u.value));
+			/* As the phone's own volume keys, which a call, an alarm or a dialog takes. */
+			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
+				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
+			return true;
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;
@@ -1656,6 +1662,17 @@ size_t fw89_system_log(char *buf, size_t cap) {
 		}
 	}
 	return t.len;
+}
+
+int fw89_exit_log(uint32_t *ids, unsigned max) {
+	return ids ? platform_exit_newest(ids, max) : -EINVAL;
+}
+
+int fw89_exit_log_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	if ((name && !name_size) || (text && !text_size))
+		return -EINVAL;
+	return platform_exit_read(id, time, name, name_size, text, text_size);
 }
 
 unsigned fw89_interrupted_drives(void) {

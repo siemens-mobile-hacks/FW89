@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# Developer → System log, Logging and Vibration test (doc/ui/README.md, "Main menu"; decisions D143): the log in
+# Developer → System log, Logging, Vibration test and Exit log (doc/ui/README.md, "Main menu"; decisions D143): the log in
 # the small font from its end, the switch, and the page while logging is off. ctest
 # ui.developer.<board>; shots goldens/<board>/developer-NAME.png.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-21 lang=en theme=dark
@@ -67,4 +67,18 @@ key 4
 saw vibrate 100 3000
 key soft_right
 saw vibrate 0 0
+expect developer/developer
+# Exit log: the newest first, a crash's and a turn-off's record.
+key 5
+expect developer/developer-exits
+shot exits
+key center
+expect developer/developer-exit
+shot exit-turnoff
+key soft_right
+key down
+key center
+shot exit-crash
+key soft_right
+key soft_right
 expect developer/developer

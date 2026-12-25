@@ -16,13 +16,14 @@ struct bt_screen {
 	unsigned options, selected, codec_choice;
 	char local[64];
 	unsigned page, pending, replace, retry;
-	char codec[64], baud_label[24], download[80];
+	char codec[24], bitrate[24], baud_label[24], download[80];
 	unsigned baud, trial;
 	fw89_timer *poll;
 	bool keys_only, automatic, querying, picking;
 	unsigned selected_mode, parent;
 	unsigned last, history, reported;
 	uint8_t actions[14];
+	unsigned action_count;
 	char name[64];
 	fw89_screen *detail;
 	char secret[20];
@@ -59,7 +60,7 @@ static const char *profile(unsigned mode) {
 }
 
 enum { CONNECT, MODES, AUTOMATIC, REFRESH, MORE, RENEW, FORGET, STOP, CODEC, AUTO, SBC, AAC,
-       SBC_LOW, SBC_HIGH, PROFILE };
+       SBC_LOW, SBC_HIGH, STREAM, PROFILE };
 enum { SERVICES, PERMISSIONS, MODE_LIST, OTHER, CODECS, LOCAL, SPEED };
 
 static bool audio_device(unsigned kind) {
@@ -129,6 +130,8 @@ static unsigned device_actions(struct bt_screen *bt) {
 	} else if (bt->page == SERVICES) {
 		bool connected = active(&bt->status) && !strcmp(bt->peer, bt->status.peer);
 		bt->actions[n++] = connected && bt->details.mode == bt->selected_mode ? STOP : CONNECT;
+		if (bt->actions[0] == STOP && bt->details.rate)
+			bt->actions[n++] = STREAM;
 		bt->actions[n++] = MODES;
 		bt->actions[n++] = AUTOMATIC;
 		if (bt->selected_mode == FW89_BT_HEADPHONES && (bt->options & 3))
@@ -196,9 +199,12 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		r->sub = fw89_tr("settings.bt_unconfirmed");
 	} else if (id == STOP) {
 		r->label = fw89_tr(bt->status.link == FW89_BT_CONNECTED ? "settings.bt_disconnect" : "ui.cancel");
-		r->sub = bt->details.rate ? bt->codec : profile(bt->details.mode);
-		if (bt->details.rate)
-			r->flags = FW89_ROW_DATA2;
+		r->sub = profile(bt->details.mode);
+	} else if (id == STREAM) {
+		r->label = bt->codec;
+		r->sub = bt->bitrate[0] ? bt->bitrate : NULL;
+		r->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
+		r->tail = FW89_TAIL_NONE;
 	} else if (id == REFRESH) {
 		r->icon = FW89_ICON_ARROWS_CLOCKWISE;
 		r->tail = FW89_TAIL_NONE;
@@ -311,10 +317,10 @@ static void device_build(fw89_screen *s) {
 	int selected = fw89_bluetooth_mode(bt->peer, -1);
 	bt->selected_mode = selected < 0 ? FW89_BT_PAIR_ONLY : selected;
 	if (bt->details.rate) {
-		char kbps[24] = "";
+		bt->bitrate[0] = 0;
 		if (bt->details.kbps)
-			snprintf(kbps, sizeof(kbps), " · %u %s", bt->details.kbps, fw89_tr("settings.bt_kbps"));
-		snprintf(bt->codec, sizeof(bt->codec), "%s%s · %s %s", bt->details.aac ? "AAC" : "SBC", kbps,
+			snprintf(bt->bitrate, sizeof(bt->bitrate), "%u %s", bt->details.kbps, fw89_tr("settings.bt_kbps"));
+		snprintf(bt->codec, sizeof(bt->codec), "%s · %s %s", bt->details.aac ? "AAC" : "SBC",
 		         bt->details.rate == 44100 ? "44.1" : "48", fw89_tr("settings.bt_khz"));
 	}
 	const char *peer = bt->name[0] ? bt->name : bt->peer;
@@ -322,7 +328,15 @@ static void device_build(fw89_screen *s) {
 	              bt->page == MODE_LIST ? fw89_tr("settings.bt_mode") :
 	              bt->page == OTHER ? fw89_tr("settings.bt_more") :
 	              bt->page == CODECS ? fw89_tr("settings.bt_codec") : peer);
-	fw89_list(s, device_actions(bt), FW89_ROW_DOUBLE, device_row, 0);
+	/* A row that came or went must not put the focus on another action. */
+	unsigned focus = fw89_list_focus(s);
+	unsigned id = focus < bt->action_count ? bt->actions[focus] : CONNECT;
+	bt->action_count = device_actions(bt);
+	for (focus = 0; focus < bt->action_count && bt->actions[focus] != id;)
+		focus++;
+	fw89_list(s, bt->action_count, FW89_ROW_DOUBLE, device_row, 0);
+	if (focus < bt->action_count)
+		fw89_list_set_focus(s, focus);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -453,6 +467,8 @@ static void device_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 	unsigned id = bt->actions[row];
+	if (id == STREAM)
+		return;
 	if (id == FORGET) {
 		struct fw89_dialog d = {.icon = FW89_ICON_WARNING, .title = fw89_tr("settings.bt_unpair"),
 		        .name = bt->name[0] ? bt->name : bt->peer, .left = fw89_tr("settings.bt_forget"),
@@ -537,6 +553,7 @@ static void device_open(struct bt_screen *bt, const char *peer) {
 	if (bt->detail) /* one at a time: they share bt */
 		fw89_screen_pop(bt->detail);
 	bt->page = peer ? SERVICES : LOCAL;
+	bt->action_count = 0;
 	bt->last = bt->history = bt->reported = 0;
 	bt->name[0] = 0;
 	snprintf(bt->peer, sizeof(bt->peer), "%s", peer ? peer : "");

@@ -26,5 +26,8 @@ enum rtc_state rtc_state(void);
 /* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
 int rtc_read(uint32_t *seconds);
 int rtc_write(uint32_t seconds);
+/* The next rtc_write(), which the OS makes after clock_settime() returned, is a guess: the state is
+ * RTC_STATE_NOT_SET until the one after it. */
+void rtc_next_is_guess(void);
 /* "ok", "not-set", "reset", "none". */
 const char *rtc_state_name(enum rtc_state state);

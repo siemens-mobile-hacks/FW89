@@ -189,8 +189,10 @@ static int store_pref(unsigned i, const struct preference *next) {
 	prefs[i] = *next;
 	safefile_mkdirs(FW89_VAR_SETTINGS);
 	int rc = safefile_replace(PEER_FILE, prefs, sizeof(prefs));
-	if (rc)
+	if (rc) {
+		printf("bluetooth: device settings not saved, %d\n", rc);
 		prefs[i] = old;
+	}
 	return rc;
 }
 

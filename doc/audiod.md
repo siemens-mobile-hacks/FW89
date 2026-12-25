@@ -57,6 +57,7 @@ Events on `BUS_TOPIC_PLAYBACK`:
 | `AUDIOD_EVT_TRACK` | 0x0441 | a track starts playing, with its format and rates |
 | `AUDIOD_EVT_ERROR` | 0x0442 | error code, stage, source and track number |
 | `AUDIOD_EVT_END` | 0x0443 | end of a track |
+| `AUDIOD_EVT_VOLUME` | 0x0444 | the level a Bluetooth headset's own keys set (`remote` in `AUDIOD_REQ_VOLUME`); the UI shows it as it does for the phone's keys |
 
 **Errors.** The UI gets every error as an event, but only a file opened for current playback shows
 the file warning. A failed preload leaves the current song playing, and mediad can retry the next

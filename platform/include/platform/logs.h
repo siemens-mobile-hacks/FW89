@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include <platform/paths.h>
 
@@ -52,5 +53,14 @@ int platform_log_dir(void);
 /* The ring's lines as text, oldest first, handed to emit a piece at a time (fw89 dmesg, the
    Developer app's System log): the bytes handed out, or a negative errno. Thread context. */
 int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void *ctx);
+
+/* The exit log (platform/exitlog.h) for Developer > Restarts and crashes. newest: the ids of up to
+   max records, newest first: their count. read: a record's time (Unix, 0 unknown), its name and
+   all of it as text, with the report of a FW89 crash; NULL for what isn't wanted. 1 for a crash, 0
+   for a turn-off. Negative errno: -ENOSYS in a RAM boot, -ENODEV on a flash FW89 doesn't write a
+   crash log to. Thread context; may wait for a flash operation. */
+int platform_exit_newest(uint32_t *ids, unsigned max);
+int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size);
 
 #endif

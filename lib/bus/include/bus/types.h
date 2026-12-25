@@ -121,6 +121,7 @@
 	X(AUDIOD_EVT_TRACK,        0x0441) \
 	X(AUDIOD_EVT_ERROR,        0x0442) \
 	X(AUDIOD_EVT_END,          0x0443) \
+	X(AUDIOD_EVT_VOLUME,       0x0444) /* u.value: the level a headset's own keys set */ \
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
 	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
 	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \

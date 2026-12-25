@@ -232,9 +232,12 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so. Last, Vibration: pulses of 0.5 s at strength 30, 60 and 100
+is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
-refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
+refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
+first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes));
+a record opens with its code, time, firmware and, for a crash, the registers and, from FW89, the
+report: its part records joined, the last log lines and the dump. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 
@@ -773,7 +776,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 |---|---|---|
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
-| `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, with a playing headset's codec, bitrate and sample rate under *Disconnect*; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
+| `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, with a playing headset's codec, sample rate and bitrate in a row of its own under *Disconnect*; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |

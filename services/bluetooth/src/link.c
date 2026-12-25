@@ -8,6 +8,7 @@
 #include "rfcomm.h"
 #include <bluetooth/pan.h>
 #include <platform/bluetooth.h>
+#include <platform/cpu.h>
 #include <errno.h>
 #include <pthread.h>
 #include <sched.h>
@@ -72,8 +73,8 @@ struct link {
 	uint32_t traffic_at;
 	bool streaming, sleep_asked, sleep_refused;
 	int priority; /* the thread's without audio */
-	uint32_t stream_at, starved_at;
-	unsigned stream_packets, slowest_write, write_ms, longest_starved, starved_ms;
+	uint32_t stream_at, starved_at, starved_us, write_us;
+	unsigned stream_packets, stream_pieces, slowest_write, longest_starved;
 	bool ask_radio;
 	int radio[RADIO];
 	unsigned peer_asked, events_said;
@@ -150,10 +151,17 @@ static bool audio_link(const struct link *l) {
 	return l->request->mode == BT_AUDIO || l->request->mode == BT_HEADPHONES;
 }
 
-static void longest(unsigned *most, uint32_t since) {
-	unsigned ms = tick() - since;
-	if (ms > *most)
-		*most = ms;
+/* The system's clock moves in steps of 10 ms: too coarse for a write or a wait for credits. */
+static uint32_t micros(void) {
+	return (uint32_t)cpu_time_us();
+}
+
+static uint32_t spent(uint32_t *total, unsigned *most, uint32_t since) {
+	uint32_t us = micros() - since;
+	*total += us;
+	if (us > *most)
+		*most = us;
+	return us;
 }
 
 /* Sound that is ready goes out before the player decodes more: above the decoder's urgent chunks,
@@ -173,14 +181,16 @@ static void stream_started(struct link *l) {
 	stream_priority(l, true);
 	l->streaming = true;
 	l->stream_at = tick();
-	l->stream_packets = l->slowest_write = l->write_ms = l->longest_starved = l->starved_ms = 0;
+	l->stream_packets = l->stream_pieces = l->slowest_write = l->longest_starved = 0;
+	l->write_us = l->starved_us = 0;
 }
 
 /* Tells a slow controller wake-up (write) from a slow radio (credits) in a phone's log. */
 static void stream_report(struct link *l, uint32_t end) {
-	printf("bluetooth: audio packets=%u ms=%lu writing=%u ms slowest=%u ms longest without credits=%u ms all=%u ms awake=%d\n",
-	       l->stream_packets, (unsigned long)(end - l->stream_at), l->write_ms, l->slowest_write,
-	       l->longest_starved, l->starved_ms, l->request->kept_awake);
+	printf("bluetooth: audio packets=%u in %u, buffers=%u ms=%lu writing=%lu ms slowest=%u us longest without credits=%u us all=%lu ms awake=%d\n",
+	       l->stream_packets, l->stream_pieces, acl_packets(l), (unsigned long)(end - l->stream_at),
+	       (unsigned long)l->write_us / 1000, l->slowest_write, l->longest_starved,
+	       (unsigned long)l->starved_us / 1000, l->request->kept_awake);
 }
 
 static void stream_ended(struct link *l) {
@@ -282,17 +292,17 @@ static int transmit(struct link *l) {
 	put(frame + 3, n);
 	memcpy(frame + 5, l->tx + l->sent, n);
 	if (!--l->credits)
-		l->starved_at = tick();
+		l->starved_at = micros();
 	traffic(l);
 	if (!l->credits && l->media_packet)
 		l->credit_warning = tick() + 500;
 	l->sent += n;
 	/* Keep the synchronous FIFO loop for RFCOMM request/response traffic.
 	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
-	uint32_t start = tick();
+	uint32_t start = micros();
 	int rc = l->rf && !l->channels[FILE_SLOT].remote ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
-	longest(&l->slowest_write, start);
-	l->write_ms += tick() - start;
+	spent(&l->write_us, &l->slowest_write, start);
+	l->stream_pieces += l->media_packet;
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
 		l->stream_packets++;
@@ -1144,11 +1154,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			return protocol_error(__LINE__);
 		for (unsigned i = 1; i < n; i += 4) {
 			if (get(p + i) == l->handle) {
-				if (!l->credits) {
-					longest(&l->longest_starved, l->starved_at);
-					l->starved_ms += tick() - l->starved_at;
-					avdtp_starved(tick() - l->starved_at);
-				}
+				if (!l->credits)
+					avdtp_starved(spent(&l->starved_us, &l->longest_starved, l->starved_at));
 				l->credits += get(p + i + 2);
 				if (l->credits)
 					l->credit_warning = 0;

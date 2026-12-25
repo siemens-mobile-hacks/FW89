@@ -86,6 +86,17 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
         uint32_t report_len, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out);
 
+/* --- Reading it (Developer > Restarts and crashes) -------------------------------------------- */
+
+/* The offsets of the newest max exit records, newest first: their count, or SIESEXIT_ERR_IO. What
+ * is before a damaged place still counts. */
+int exitlog_newest(siesexit_flash *f, uint32_t *offs, unsigned max);
+/* A record in a few words: the turn-off's reason, or a crash's file and text. */
+void exitlog_name(const struct siesexit_exit *e, char *buf, size_t size);
+/* All of the record at off, one value a line, with the firmware that wrote it: the length (cut to
+ * size - 1), or a negative SIESEXIT_ERR_*. */
+int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size);
+
 /* --- The flash (exitflash.c; flash images only) ----------------------------------------------- */
 
 struct exitflash {

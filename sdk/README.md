@@ -234,6 +234,7 @@ version added, for choosing that oldest version.
 | 0.72 | `theme.h` |
 | 0.73 | `fw89_row.app` (`struct fw89_row` is version 2; packages with version 1 still link); `FW89_SIZE_ROW_IMAGE`, the picture size in a `FW89_ROW_SINGLE` row; `sound.h`: the sound profiles and ringtones; `alarm.h`, with `fw89_alarm_ring` for a timer's end; `contacts.h`, `FW89_ICON_USER`; `fw89_ima_encode`: IMA ADPCM blocks for WAV files; `fw89_telephony_unblock`, `FW89_EV_PUK`; `FW89_SYS_TIME_AUTO`, `fw89_time_sync_start`, `fw89_time_sync_result`. `fw89_time_set` turns nothing off: an app that sets the clock for the user sets `FW89_SYS_TIME_AUTO` to 0 too; `fw89_number_push`, `fw89_editor_text`; `fw89_format_when`; `fw89_sms_held`; `pthread_condattr_init`, `_setclock` and `_destroy` |
 | 0.74 | `kbps` in `struct fw89_bluetooth_details` (version 3; packages with versions 1 and 2 still link): the bitrate of the connected headset's sound |
+| 0.75 | `fw89_exit_log`, `fw89_exit_log_read`: the phone's turn-offs and crashes |
 
 ## The function table and the exports
 

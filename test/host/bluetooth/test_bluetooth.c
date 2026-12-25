@@ -137,6 +137,11 @@ static pthread_cond_t kick_cond = PTHREAD_COND_INITIALIZER;
 static bool kicked;
 static atomic_uint longest_wait;
 
+uint64_t cpu_time_us(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000u;
+}
 void platform_bt_kick(void) {
 	pthread_mutex_lock(&kick_lock);
 	kicked = true;
@@ -700,6 +705,14 @@ static void test_volume_change(uint8_t *packet) {
 	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12));
 	assert(!pthread_join(remote, NULL) && cmd[13] == 76);
 	assert(avdtp_packet(packet, 672) > 12);
+	/* Larger frames than the limit pass one by one, not for a second on end. */
+	unsigned large = 0;
+	while (!bt_audio_write_aac((uint8_t[1536]){0}, 1536, 12)) {
+		while (avdtp_packet(packet, 672) > 0)
+			;
+		large++;
+	}
+	assert(large > 5 && large < 47 && !avdtp_packet(packet, 672));
 	for (unsigned i = 0; i < 3; i++) {
 		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i));
 		assert(avdtp_packet(packet, 672) > 12);
@@ -846,7 +859,6 @@ static void test_passthrough(void) {
 	test_initial_volume();
 	test_notification();
 	assert(bt_aac_limit() == 327680 && bitrate() == 128);
-	assert(bt_audio_write_aac((uint8_t[1024]){0}, 1024, 12) == -ENOTSUP);
 	assert(!avdtp_packet(out, sizeof(out)));
 	pthread_t remote;
 	assert(!pthread_create(&remote, NULL, mismatched_volume, NULL));
@@ -912,7 +924,7 @@ static unsigned long_queue(unsigned seconds, unsigned starved) {
 		assert(!bt_audio_write(pcm, 768));
 	for (unsigned i = 0; i < seconds; i++) {
 		elapsed += i != 0;
-		avdtp_starved(i ? starved : 0);
+		avdtp_starved(i ? starved * 1000 : 0);
 		assert(avdtp_packet(out, sizeof(out)) > 15);
 		for (unsigned j = 0; j < out[12]; j++)
 			assert(!bt_audio_write(pcm, 256));
@@ -936,7 +948,7 @@ static unsigned filling_link(unsigned seconds) {
 				assert(!bt_audio_write(pcm, 256));
 		}
 		elapsed++;
-		avdtp_starved(900);
+		avdtp_starved(900000);
 	}
 	return avdtp_packet(out, sizeof(out)) > 15 ? out[15] : 0;
 }

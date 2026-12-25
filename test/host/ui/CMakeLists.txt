@@ -386,7 +386,12 @@ foreach(board el71 s75)
 	add_test(NAME ui.sound.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/sound.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/sound-${board}" --data --prefix sound-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.alarm.${board} ui.alarm_states.${board} ui.sound.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.headset_volume.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/headset_volume.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/headset-volume-${board}" --data --prefix headset-volume-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.alarm.${board} ui.alarm_states.${board} ui.sound.${board}
+		ui.headset_volume.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
@@ -562,7 +567,7 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound live-rows alarm alarm_states errors shell idle themes icons developer)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer)
 			set(texts ui_settings_${board})
 			if(walk MATCHES "^(errors|shell|idle|developer)$")
 				set(texts ui_host_${board})
@@ -678,7 +683,8 @@ target_link_libraries(test_storage_question PRIVATE ui_host_assets_el71 ui_host_
 	Threads::Threads)
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)
 add_test(NAME ui.test_storage_unopened COMMAND test_storage_question unopened)
-set_tests_properties(ui.test_storage_question ui.test_storage_unopened PROPERTIES TIMEOUT 30 ENVIRONMENT
+add_test(NAME ui.test_storage_readonly COMMAND test_storage_question readonly)
+set_tests_properties(ui.test_storage_question ui.test_storage_unopened ui.test_storage_readonly PROPERTIES TIMEOUT 30 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
