@@ -41,6 +41,7 @@
  *   fw89_profile 1 c7728e45a6d9
  *   fw89_datetime 1 7c5706ca3d92
  *   fw89_row 2 e835c5da1021
+ *   fw89_glyph 1 8e2750501d22
  *   fw89_editor_def 1 5321dc5c7a43
  *   fw89_folder_pick 1 666885f279d3
  *   fw89_term_def 1 1e947f01b72a
@@ -56,7 +57,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 44
+#define FW89_ABI_COUNT 45
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
@@ -95,6 +96,7 @@
 	"fw89_profile:" FW89_STR(FW89_STRUCT_V_PROFILE) "," \
 	"fw89_datetime:" FW89_STR(FW89_STRUCT_V_DATETIME) "," \
 	"fw89_row:" FW89_STR(FW89_STRUCT_V_ROW) "," \
+	"fw89_glyph:" FW89_STR(FW89_STRUCT_V_GLYPH) "," \
 	"fw89_editor_def:" FW89_STR(FW89_STRUCT_V_EDITOR_DEF) "," \
 	"fw89_folder_pick:" FW89_STR(FW89_STRUCT_V_FOLDER_PICK) "," \
 	"fw89_term_def:" FW89_STR(FW89_STRUCT_V_TERM_DEF) "," \

@@ -107,6 +107,7 @@ void lodepng_free(void *ptr);
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
+#include <fw89/ui.h>
 #include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
@@ -875,6 +876,22 @@ static void fail(const char *walk, int lineno, const char *what) {
 	failures++;
 }
 
+static bool glyph_metrics(void) {
+	struct fw89_glyph g;
+	for (int style = FW89_TEXT_CAPTION; style <= FW89_TEXT_BODY_STRONG; ++style) {
+		if (!fw89_text_glyph(style, 'W', &g) || !g.w || !g.h || !g.pixels ||
+		        (g.bpp != 1 && g.bpp != 4) || !g.ascent || g.ascent > g.line ||
+		        g.line != fw89_text_line(style) || g.advance != fw89_text_width(style, "W", 1) ||
+		        !fw89_text_glyph(style, ' ', &g) || !g.advance ||
+		        g.advance != fw89_text_width(style, " ", 1))
+			return false;
+	}
+	return !fw89_text_glyph(FW89_TEXT_BODY, '\t', &g) &&
+	        !fw89_text_glyph(FW89_TEXT_BODY, 0x110000, &g) &&
+	        !fw89_text_glyph(FW89_TEXT_CLOCK, 'W', &g) &&
+	        !fw89_text_glyph(FW89_TEXT_BODY, 'W', NULL);
+}
+
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
 	bool data = false, update = false, tls = false, px_log = false;
@@ -936,6 +953,10 @@ int main(int argc, char *argv[]) {
 	if (data)
 		data_start(out);
 	ui_core_init();
+	if (!glyph_metrics()) {
+		fprintf(stderr, "ui_host: SDK glyph metrics mismatch\n");
+		return 1;
+	}
 	advance(100);
 
 	if (httpd_port) {

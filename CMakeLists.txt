@@ -242,7 +242,6 @@ if(FW89_TELEPHONY)
 	set(OSMO_PORT inproc)
 	set(SIEGSM_OSMO_PORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/os/nuttx/siegsm")
 	add_subdirectory(third_party/siegsm)
-	include(cmake/gprs.cmake)
 	# Keep Osmocom's definitions distinct from NuttX crypto and Dropbear.
 	target_compile_definitions(osmo_gsm PRIVATE aes_encrypt=osmo_aes_encrypt)
 	target_compile_definitions(osmo_vty PRIVATE print_version=osmo_print_version)
