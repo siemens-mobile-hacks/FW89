@@ -204,7 +204,8 @@ int __wrap_fw89_bluetooth_options(const char *address, int codec) {
 }
 
 int __wrap_fw89_bluetooth_mode(const char *address, int mode) {
-	if (strcmp(address, peer) || mode != -1)
+	(void)address;
+	if (mode != -1)
 		abort();
 	return bonded ? FW89_BT_JOIN : FW89_BT_HEADPHONES;
 }
@@ -249,8 +250,14 @@ int __wrap_fw89_bluetooth_ssh_control(unsigned action, char out[20]) {
 unsigned __wrap_fw89_bluetooth_bonds(char *out, unsigned size) {
 	if (!getenv("FW89_TEST_PAIRED") || size < sizeof(peer))
 		return 0;
-	memcpy(out, peer, sizeof(peer));
-	return 1;
+	if (radio.link == FW89_BT_DISCONNECTED || size < 2 * sizeof(peer)) {
+		memcpy(out, peer, sizeof(peer));
+		return 1;
+	}
+	/* While connected, another device was saved before this one. */
+	memcpy(out, "02:00:00:00:00:09", sizeof(peer));
+	memcpy(out + sizeof(peer), peer, sizeof(peer));
+	return 2;
 }
 
 int __wrap_fw89_bluetooth_preferences(const char *address, int change, unsigned *last, unsigned *used,

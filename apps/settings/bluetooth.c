@@ -809,6 +809,21 @@ static void saved_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 }
 
+/* The bonds, the peer of the link first. */
+static void load_saved(struct bt_screen *bt) {
+	bt->saved_count = fw89_bluetooth_bonds(bt->saved, sizeof(bt->saved));
+	if (!active(&bt->status))
+		return;
+	for (unsigned i = 1; i < bt->saved_count; i++) {
+		char *addr = bt->saved + 18 * i;
+		if (strcmp(addr, bt->status.peer))
+			continue;
+		memmove(bt->saved + 18, bt->saved, 18 * i);
+		memcpy(bt->saved, bt->status.peer, 18);
+		return;
+	}
+}
+
 /* Both lists end with My device and the same selectable Known devices section. */
 static void device_list(fw89_screen *s, struct bt_screen *bt, unsigned prefix) {
 	bt->local_row = prefix;
@@ -927,7 +942,7 @@ static void bt_build(fw89_screen *s) {
 	if (bt->status.link == FW89_BT_CONNECTED && bt->status.ip[0])
 		count = 6 + (bt->details.peer_ip[0] && bt->details.gateway[0] &&
 		             strcmp(bt->details.peer_ip, bt->details.gateway));
-	bt->saved_count = fw89_bluetooth_bonds(bt->saved, sizeof(bt->saved));
+	load_saved(bt);
 	device_list(s, bt, count);
 	fw89_softkeys(s, NULL, state == FW89_BT_STARTING || state == FW89_BT_STOPPING
 	                       ? FW89_ICON_NONE : FW89_ICON_CHECK, fw89_tr("ui.back"));
