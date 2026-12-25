@@ -4254,7 +4254,6 @@ static simplewebp_error swebp__decode_lossy(simplewebp *simplewebp, struct swebp
 	simplewebp_u8 *vp8buffer, *decoder_mem;
 	struct swebp__vp8 *vp8d;
 	simplewebp_error err;
-	(void)settings;
 
 	vp8d = &simplewebp->decoder.vp8;
 	input = simplewebp->vp8_input;
@@ -4286,6 +4285,10 @@ static simplewebp_error swebp__decode_lossy(simplewebp *simplewebp, struct swebp
 	}
 
 	err = swebp__load_vp8_header(&simplewebp->decoder.vp8, vp8buffer + 10, vp8size - 10);
+	/* FW89: settings, if not NULL: no loop filter. Blocks are predicted from unfiltered samples,
+	   so its absence stays local. */
+	if (settings)
+		vp8d->filter_type = 0;
 	if (err != SIMPLEWEBP_NO_ERROR)
 	{
 		swebp__dealloc(simplewebp, vp8buffer);

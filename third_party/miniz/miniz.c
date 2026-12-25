@@ -2464,6 +2464,175 @@ extern "C"
             MZ_CLEAR_ARR(r->m_tree_2);
     }
 
+    /* FW89: whole symbols while there is input and room for any of them, in registers: tinfl_decompress()
+       spills most of its state. 0: go on in tinfl_decompress(); 1: the block's end; -1: bad data. */
+    static const mz_uint16 s_fast_length_base[31] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0 };
+    static const mz_uint8 s_fast_length_extra[31] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0 };
+    static const mz_uint16 s_fast_dist_base[32] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 0, 0 };
+    static const mz_uint8 s_fast_dist_extra[32] = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 0, 0 };
+
+/* Four symbols without a check between them: 2 bytes each, and a match's three more fields. */
+#define TINFL_FAST_IN 16
+#define TINFL_FAST_OUT 4
+/* At least 16 bits in bits, the longest code or extra field. */
+#define TINFL_FAST_FILL()                                     \
+    if (num < 16)                                             \
+    {                                                         \
+        bits |= (mz_uint32)(in[0] | (in[1] << 8)) << num;     \
+        in += 2;                                              \
+        num += 16;                                            \
+    }
+#define TINFL_FAST_SYM(sym, look, tree)                       \
+    sym = look[bits & (TINFL_FAST_LOOKUP_SIZE - 1)];          \
+    if (sym >= 0)                                             \
+        len = (mz_uint)sym >> 9;                              \
+    else                                                      \
+    {                                                         \
+        len = TINFL_FAST_LOOKUP_BITS;                         \
+        do                                                    \
+            sym = tree[~sym + ((bits >> len++) & 1)];         \
+        while (sym < 0);                                      \
+    }
+#define TINFL_FAST_DROP(n)                                    \
+    bits >>= n;                                               \
+    num -= n;
+
+#ifdef __GNUC__
+    __attribute__((noinline)) /* inlined, it would share tinfl_decompress()'s few free registers */
+#endif
+    static int tinfl_fast(tinfl_decompressor *r, const mz_uint8 **ppIn, const mz_uint8 *in_end, mz_uint8 *out_start, mz_uint8 **ppOut, mz_uint8 *out_end, size_t mask, tinfl_bit_buf_t *pBits, mz_uint32 *pNum)
+    {
+        const mz_uint8 *in = *ppIn, *in_last = in_end - TINFL_FAST_IN;
+        mz_uint8 *out = *ppOut, *out_last = out_end - TINFL_FAST_OUT;
+        const mz_int16 *look = r->m_look_up[0], *tree = r->m_tree_0;
+        mz_uint32 bits = (mz_uint32)*pBits, num = *pNum;
+        int ret = 0;
+
+        while (in <= in_last && out <= out_last)
+        {
+            const mz_uint8 *src, *in_was;
+            mz_uint32 bits_was, num_was;
+            mz_uint len, count, dist, extra;
+            int sym, literals = 4;
+
+            do
+            {
+                TINFL_FAST_FILL()
+                TINFL_FAST_SYM(sym, look, tree)
+                if (!len || (sym & 256))
+                    break;
+                TINFL_FAST_DROP(len)
+                *out++ = (mz_uint8)sym;
+            } while (--literals);
+            if (!literals)
+                continue;
+            in_was = in;
+            bits_was = bits;
+            num_was = num;
+            TINFL_FAST_DROP(len)
+            if (!len)
+            {
+                ret = -1;
+                break;
+            }
+            sym &= 511;
+            if (sym == 256)
+            {
+                ret = 1;
+                break;
+            }
+            count = s_fast_length_base[sym - 257];
+            extra = s_fast_length_extra[sym - 257];
+            TINFL_FAST_FILL()
+            count += bits & ((1u << extra) - 1);
+            bits >>= extra;
+            num -= extra;
+            TINFL_FAST_FILL()
+            TINFL_FAST_SYM(sym, r->m_look_up[1], r->m_tree_1)
+            TINFL_FAST_DROP(len)
+            if (!len)
+            {
+                ret = -1;
+                break;
+            }
+            sym &= 511;
+            dist = s_fast_dist_base[sym & 31];
+            extra = s_fast_dist_extra[sym & 31];
+            TINFL_FAST_FILL()
+            dist += bits & ((1u << extra) - 1);
+            bits >>= extra;
+            num -= extra;
+            if (!dist || !count || (mask == (size_t)-1 && dist > (size_t)(out - out_start)))
+            {
+                ret = -1;
+                break;
+            }
+            if (count > (size_t)(out_end - out))
+            {
+                /* No room for all of it: tinfl_decompress() stops within the match. */
+                in = in_was;
+                bits = bits_was;
+                num = num_was;
+                break;
+            }
+            if (dist > (size_t)(out - out_start))
+            {
+                /* From the window's end, perhaps on into its start. */
+                size_t at = (size_t)(out - out_start) - dist;
+                while (count--)
+                    *out++ = out_start[at++ & mask];
+                continue;
+            }
+            src = out - dist;
+            if (count >= 12 && dist >= 4 && !(dist & 3))
+            {
+                while ((size_t)out & 3)
+                {
+                    *out++ = *src++;
+                    count--;
+                }
+                do
+                {
+#ifdef __GNUC__
+                    typedef mz_uint32 __attribute__((may_alias)) word;
+                    *(word *)(void *)out = *(const word *)(const void *)src;
+#else
+                    memcpy(out, src, 4);
+#endif
+                    out += 4;
+                    src += 4;
+                    count -= 4;
+                } while (count >= 4);
+            }
+            else if (count >= 8 && dist == 1)
+            {
+                memset(out, *src, count);
+                out += count;
+                continue;
+            }
+            while (count >= 4)
+            {
+                out[0] = src[0];
+                out[1] = src[1];
+                out[2] = src[2];
+                out[3] = src[3];
+                out += 4;
+                src += 4;
+                count -= 4;
+            }
+            while (count)
+            {
+                *out++ = *src++;
+                count--;
+            }
+        }
+        *ppIn = in;
+        *ppOut = out;
+        *pBits = bits;
+        *pNum = num;
+        return ret;
+    }
+
     tinfl_status tinfl_decompress(tinfl_decompressor *r, const mz_uint8 *pIn_buf_next, size_t *pIn_buf_size, mz_uint8 *pOut_buf_start, mz_uint8 *pOut_buf_next, size_t *pOut_buf_size, const mz_uint32 decomp_flags)
     {
         static const mz_uint16 s_length_base[31] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0 };
@@ -2700,6 +2869,18 @@ extern "C"
                 for (;;)
                 {
                     mz_uint8 *pSrc;
+#if !TINFL_USE_64BIT_BITBUF
+                    if (pIn_buf_end - pIn_buf_cur >= TINFL_FAST_IN && pOut_buf_end - pOut_buf_cur >= TINFL_FAST_OUT)
+                    {
+                        int fast = tinfl_fast(r, &pIn_buf_cur, pIn_buf_end, pOut_buf_start, &pOut_buf_cur, pOut_buf_end, out_buf_size_mask, &bit_buf, &num_bits);
+                        if (fast > 0)
+                            break;
+                        if (fast < 0)
+                        {
+                            TINFL_CR_RETURN_FOREVER(55, TINFL_STATUS_FAILED);
+                        }
+                    }
+#endif
                     for (;;)
                     {
                         if (((pIn_buf_end - pIn_buf_cur) < 4) || ((pOut_buf_end - pOut_buf_cur) < 2))

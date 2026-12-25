@@ -81,7 +81,7 @@ static void lossy_row(const struct planes *p, uint32_t y, uint8_t *o) {
 }
 
 /* The same with each chroma sample as it is, for a copy at most half as large: the scaler's mean
-   takes the difference away. */
+   takes the difference away, and that of the loop filter, which is left out too. */
 static void lossy_row_plain(const struct planes *p, uint32_t y, uint8_t *o) {
 	const uint8_t *un = p->u + (size_t)(y / 2) * p->cw, *vn = p->v + (size_t)(y / 2) * p->cw;
 	const uint8_t *yr = p->y + (size_t)y * p->w, *ar = p->a + (size_t)y * p->w;
@@ -113,7 +113,8 @@ static int lossy(struct pic_job *j, simplewebp *w, struct pic_sink *k) {
 	int ret = 0;
 	if (!p.y || !p.a || !p.u || !p.v || !row)
 		ret = -ENOMEM;
-	else if (simplewebp_decode_yuva(w, p.y, p.u, p.v, p.a, NULL) != SIMPLEWEBP_NO_ERROR)
+	else if (simplewebp_decode_yuva(w, p.y, p.u, p.v, p.a, plain ? &plain : NULL) !=
+	         SIMPLEWEBP_NO_ERROR)
 		ret = psrc_error(j->src, -EBADMSG);
 	for (uint32_t y = 0; !ret && y < p.h; y++) {
 		if (plain)

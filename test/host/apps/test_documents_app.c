@@ -147,6 +147,11 @@ fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint
 	return parent;
 }
 
+uint32_t fw89_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)((uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000);
+}
 static bool progress;
 static unsigned progress_percent;
 static char progress_item[64];
@@ -259,24 +264,34 @@ int main(void) {
 		CHECK(out.err == -EIO && card_kept == card && !card_open);
 	}
 
-	/* An extraction shows how far it is, and Cancel goes back to the list at once. */
+	/* An extraction shows how far it is, and Cancel goes back to the list at once,
+	   as Back does before the dialog is up. */
 	alarm(20);
-	strcpy(d->path, "/data/slow.zip");
-	d->index = -1;
-	start(d, EXTRACT);
-	CHECK(d->busy && progress && d->total == 1);
-	while (!atomic_load(&slow_reads))
-		usleep(1000);
-	poll_job(d);
-	CHECK(progress_percent == 100 && !strcmp(progress_item, "a"));
-	progress_cancel(first);
-	CHECK(!d->busy && !d->err && d->count == 1);
-	atomic_store(&slow_ends, true);
-	while (!atomic_load(&slow_cancelled))
-		usleep(1000);
-	atomic_store(&slow_reads, false);
-	atomic_store(&slow_ends, false);
-	atomic_store(&slow_cancelled, false);
+	for (int dialog = 0; dialog < 2; dialog++) {
+		strcpy(d->path, "/data/slow.zip");
+		d->index = -1;
+		start(d, EXTRACT);
+		CHECK(d->busy && !progress && d->total == 1);
+		while (!atomic_load(&slow_reads))
+			usleep(1000);
+		poll_job(d);
+		CHECK(!progress); /* not before it proves slow */
+		if (dialog) {
+			d->started -= SHOW_AFTER_MS;
+			poll_job(d);
+			CHECK(progress && progress_percent == 100 && !strcmp(progress_item, "a"));
+			progress_cancel(first);
+		} else
+			CHECK(key(first,
+			        &(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_SOFT_RIGHT}));
+		CHECK(!d->busy && !d->err && d->count == 1);
+		atomic_store(&slow_ends, true);
+		while (!atomic_load(&slow_cancelled))
+			usleep(1000);
+		atomic_store(&slow_reads, false);
+		atomic_store(&slow_ends, false);
+		atomic_store(&slow_cancelled, false);
+	}
 
 	/* An archive still being read is let go at once, for another document and at the close. */
 	app->open(&the_app, "/data/slow.tar.gz");

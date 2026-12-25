@@ -51,7 +51,13 @@ be it a byte or a word, so a decoder that writes bytes to fresh memory waits mos
 
 - **PNG** inflates 4 KB at a time into its window, whose lines are read first so that the writes hit
   the cache (`TINFL_FLAG_WINDOW_32K`, an FW89 change to miniz), and uses each piece up at once. Rows
-  of 8-bit RGB and RGBA go into the scaler without a conversion.
+  of 8-bit RGB and RGBA go into the scaler without a conversion. Most of the data goes through
+  `tinfl_fast()`, FW89's loop in miniz that keeps its state in registers.
+- **JPEG** below full scale decodes subsampled colour at the copy's scale and doubles it
+  (`fw89_jpeg_plain_chroma`), instead of at twice that scale: the colours have half the copy's
+  resolution, seen only as one-pixel fringes at sharp edges. A 1:1 view and crops keep all of it.
+- **WebP** lossy leaves out the loop filter and uses each colour sample as it is for a copy at most
+  half as large: the scaler's mean takes both differences away.
 - **The scaler** sums a row's pixels in registers and divides by a reciprocal.
 - **Reads** are 31 sectors, one command to the card, straight into a buffer the decoder reads from.
   libjpeg's fast Huffman loop needs 512 bytes a block at hand and rarely ran on 4 KB pieces.
@@ -121,14 +127,14 @@ From opening to the screen, the EL71 debug image in the emulator with memory tim
 
 | Picture | Before | Now |
 |---|---:|---:|
-| JPEG 1280 × 1024, 93 KB | 0.63 s | 0.47 s |
-| JPEG 2048 × 1536, 270 KB | 0.98 s | 0.54 s |
-| PNG RGB photo 1024 × 768, 1 MB | 4.17 s | 1.52 s |
-| PNG RGBA 800 × 600 | 4.05 s | 1.50 s |
-| PNG screenshot 720 × 1280 | 2.90 s | 1.33 s |
-| GIF 800 × 600 | 2.13 s | 0.93 s |
-| BMP 1024 × 768, 24 bits | 4.35 s | 2.15 s |
-| WebP lossy 1024 × 768 | 4.07 s | 2.46 s |
+| JPEG 1280 × 1024, 93 KB | 0.63 s | 0.43 s |
+| JPEG 2048 × 1536, 270 KB | 0.98 s | 0.50 s |
+| PNG RGB photo 1024 × 768, 1 MB | 4.17 s | 1.55 s |
+| PNG RGBA 800 × 600 | 4.05 s | 1.48 s |
+| PNG screenshot 720 × 1280 | 2.90 s | 0.91 s |
+| GIF 800 × 600 | 2.13 s | 1.0 s |
+| BMP 1024 × 768, 24 bits | 4.35 s | 1.96 s |
+| WebP lossy 1024 × 768 | 4.07 s | 1.72 s |
 
 Older figures, both boards:
 

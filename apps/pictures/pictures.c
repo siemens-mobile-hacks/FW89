@@ -25,7 +25,7 @@
 
 #define PATH_MAX_LEN 512
 #define ZOOM_PIXELS  (1024u * 1024u) /* an animation's copy, for every zoom */
-#define POLL_MS      40
+#define POLL_MS      20
 /* The progress dialog, only for slow decodes: drawing it takes some 100 ms from the decode. */
 #define SHOW_AFTER_MS 1000
 #define PROGRESS_MS   500 /* between its updates: each redraws the dialog */

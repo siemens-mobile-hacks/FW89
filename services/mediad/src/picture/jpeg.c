@@ -181,6 +181,9 @@ static int decode(struct pic_job *j, bool preview, size_t *peak) {
 	d->ci.scale_denom = 8;
 	d->ci.dct_method = JDCT_IFAST;
 	d->ci.do_fancy_upsampling = FALSE;
+	/* The merged upsampler it leads to can't cut out a part. */
+	if (m < 8 && !j->crop)
+		fw89_jpeg_plain_chroma(&d->ci);
 	jpeg_calc_output_dimensions(&d->ci);
 	/* The part at the output's scale. */
 	uint32_t ow = d->ci.output_width, oh = d->ci.output_height;
