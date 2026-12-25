@@ -32,3 +32,12 @@ key up
 key center
 expect settings/bt-device
 shot connected-first
+key soft_right
+expect settings/bluetooth
+shot connected-list
+key up
+key center
+expect settings/bt-device
+shot connected-device-ru
+cfg lang=en
+shot connected-device

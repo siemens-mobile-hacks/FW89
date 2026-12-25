@@ -809,6 +809,13 @@ static void test_initial_volume(void) {
 	avrcp_closed();
 }
 
+static unsigned bitrate(void) {
+	unsigned rate = 0, kbps = 0;
+	bool aac;
+	avdtp_format(&rate, &aac, &kbps);
+	return rate ? kbps : 0;
+}
+
 static void test_passthrough(void) {
 	const uint8_t caps[] = {0x22,2, 1,0,7,6,0,0,0xff,0xff,2,53};
 	const uint8_t aac[] = {0x32,2, 1,0,7,8,0,2,0x40,1,0x84,0x85,0,0};
@@ -838,7 +845,7 @@ static void test_passthrough(void) {
 	assert(avdtp_command((uint8_t[]){0,7,8}, 3, out, true) == 2);
 	test_initial_volume();
 	test_notification();
-	assert(bt_aac_limit() == 327680);
+	assert(bt_aac_limit() == 327680 && bitrate() == 128);
 	assert(bt_audio_write_aac((uint8_t[1024]){0}, 1024, 12) == -ENOTSUP);
 	assert(!avdtp_packet(out, sizeof(out)));
 	pthread_t remote;
@@ -962,7 +969,8 @@ static void test_slow_link(void) {
 	assert(long_queue(30, 0) == 47 && good_link(1) == 47 && long_queue(30, 400) == 47);
 	/* Nor one that fills the sink's buffer. */
 	assert(good_link(1) == 47 && filling_link(5) == 47);
-	assert(good_link(1) == 47 && slow_link(2) == 33 && good_link(10) == 33 && good_link(6) == 47);
+	assert(good_link(1) == 47 && bitrate() == 295 && slow_link(2) == 33 && bitrate() == 218);
+	assert(good_link(10) == 33 && good_link(6) == 47);
 	/* The rate comes back although the queue stays long. */
 	assert(good_link(1) == 47 && slow_link(2) == 33 && long_queue(40, 0) == 47);
 	good_link(1);

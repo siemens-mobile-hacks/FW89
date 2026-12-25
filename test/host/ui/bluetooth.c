@@ -56,8 +56,10 @@ void __wrap_fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
 	if (getenv("FW89_TEST_PAIRED")) {
 		strcpy(out->name, "FW89-peer");
 		out->mode = FW89_BT_HEADPHONES;
-		if (radio.link == FW89_BT_CONNECTED)
+		if (radio.link == FW89_BT_CONNECTED) {
 			out->rate = 44100;
+			out->kbps = 295;
+		}
 	} else {
 		strcpy(out->name, radio.devices[0].name);
 		if (radio.link == FW89_BT_CONNECTED)

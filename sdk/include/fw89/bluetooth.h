@@ -100,14 +100,16 @@ int fw89_bluetooth_transfer(unsigned id, bool cancel);
 #define FW89_BT_PROFILES 9
 #define FW89_BT_PUSH 10
 
-/* 2 (0.66): seconds is get_percent while the file server is connected, 0 there before. */
+/* 2 (0.66): seconds is get_percent while the file server is connected, 0 there before.
+ * 3 (0.74): and kbps, what goes out now, while audio is connected. */
 #define FW89_STRUCT_MIN_BLUETOOTH_DETAILS 1
-#define FW89_STRUCT_V_BLUETOOTH_DETAILS 2
+#define FW89_STRUCT_V_BLUETOOTH_DETAILS 3
 struct fw89_bluetooth_details {
 	unsigned session, mode;
 	union {
 		unsigned seconds;       /* Listening countdown */
 		unsigned get_percent;   /* Connected file server, 0 when idle */
+		unsigned kbps;          /* Connected audio, 0 when unknown */
 	};
 	unsigned rate;
 	bool aac;

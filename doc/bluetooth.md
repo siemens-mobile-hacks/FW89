@@ -150,6 +150,9 @@ routes.
   with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC Economy, SBC and SBC
   High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond; music
   that played on it goes on there by itself. A rejected codec falls back to the other one.
+- **Codec and bitrate in use:** the device's page shows them under *Disconnect* with the sample rate
+  (`SBC · 295 kbit/s · 44.1 kHz`), and follows them: SBC's bitrate falls on a slow link, AAC that is
+  passed on has the file's.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
   variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep
   the EQ flat. The log prints `bluetooth: AAC passthrough` at the first original frame. Otherwise,

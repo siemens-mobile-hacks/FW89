@@ -2246,7 +2246,7 @@ void bluetooth_details(struct bluetooth_details *out) {
 			memcpy(out->peer_ip, peer_ip, sizeof(peer_ip));
 			memcpy(out->gateway, gateway, sizeof(gateway));
 			if (request.mode == BT_AUDIO || request.mode == BT_HEADPHONES)
-				avdtp_format(&out->rate, &out->aac);
+				avdtp_format(&out->rate, &out->aac, &out->kbps);
 			if (request.mode == BT_BROWSE || request.mode == BT_WRITE)
 				out->get_percent = rfcomm_get_percent();
 		}

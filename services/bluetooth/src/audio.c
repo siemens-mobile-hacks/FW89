@@ -36,6 +36,8 @@ struct stream {
 	struct sbc_frame frame;
 	struct bt_sbc sbc;
 	struct aacenc *aac;
+	unsigned aac_bitrate; /* the encoder's */
+	bool passing; /* the last packet was the track's own AAC */
 	unsigned limit, volume, label;
 	unsigned notify_label;
 	uint32_t remote_until, volume_asked;
@@ -552,7 +554,8 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 		s->rate = cfg[7] ? 44100 : 48000;
 		if (cfg[6] == 0x40 && (cfg[9] & 128))
 			s->limit = bitrate ? bitrate : 327680;
-		s->aac = aacenc_open(s->rate, 2, bitrate && bitrate < 128000 ? bitrate : 128000);
+		s->aac_bitrate = bitrate && bitrate < 128000 ? bitrate : 128000;
+		s->aac = aacenc_open(s->rate, 2, s->aac_bitrate);
 		if (!s->aac)
 			goto fail;
 		printf("bluetooth: AAC config %02x %02x %02x %02x %02x %02x\n", cfg[6], cfg[7], cfg[8],
@@ -754,6 +757,7 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		if (s->pending_bytes) {
 			size_t n = s->pending_bytes;
 			s->pending_bytes = 0;
+			s->passing = true;
 			memcpy(s->raw, s->pending, n);
 			pthread_mutex_unlock(&mu);
 			if (!s->passed++)
@@ -780,6 +784,7 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 		if (first < frames * 2)
 			memcpy(s->pcm + first, s->queue, (frames * 2 - first) * sizeof(*s->pcm));
 		s->tail += frames * 2;
+		s->passing = false;
 		pthread_mutex_unlock(&mu);
 		if (adapted)
 			printf("bluetooth: SBC bitpool %u, step %u, queued %u, sent %lu and waited %lu of %lu ms\n",
@@ -974,11 +979,14 @@ int avdtp_response(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *
 	}
 }
 
-void avdtp_format(unsigned *rate, bool *aac) {
+void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps) {
 	pthread_mutex_lock(&mu);
 	if (stream && stream->playing) {
 		*rate = stream->rate;
 		*aac = stream->aac != NULL;
+		*kbps = ((!stream->aac   ? sbc_get_frame_bitrate(&stream->frame)
+		          : stream->passing ? source_bitrate
+		                            : stream->aac_bitrate) + 500) / 1000;
 	}
 	pthread_mutex_unlock(&mu);
 }
