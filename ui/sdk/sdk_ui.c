@@ -1210,7 +1210,8 @@ void ui_message_new(bool on) {
 		return;
 	ui_status.message = on;
 	ui_status_bar_changed();
-	sys_store(SYS_MESSAGE_NEW, on);
+	if (!UI_SHELL_ONLY)
+		sys_store(SYS_MESSAGE_NEW, on);
 }
 
 int ui_theme_store(const char *variant) {

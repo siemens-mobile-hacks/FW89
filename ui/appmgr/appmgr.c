@@ -1006,9 +1006,11 @@ static void music_background(void) {
 /* Play or pause; toast: outside the Music app a toast confirms it. */
 static void media_toggle(bool toast) {
 	bool was = ui_status.playing > 0;
-	if (fw89_media_play_pause() < 0) {
-		if (toast)
-			ui_toast_show(ui_tr("ui.no_music"), FW89_ICON_MUSIC_NOTES);
+	int err = fw89_media_play_pause();
+	if (err < 0) {
+		if (toast || err == -EBUSY)
+			ui_toast_show(ui_tr(err == -EBUSY ? "music.scanning" : "ui.no_music"),
+			        FW89_ICON_MUSIC_NOTES);
 		return;
 	}
 	if (!was)
