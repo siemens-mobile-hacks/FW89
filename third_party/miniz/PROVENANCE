@@ -13,6 +13,10 @@ Local changes: tinfl_decompress in miniz.c constructs the fixed Huffman
 tables directly and reuses them within a stream until a dynamic block
 replaces them. See the FW89 comments and doc/java.md,
 "Drawing and images".
+TINFL_FLAG_WINDOW_32K lets a call end short of the 32 KB window's end, so that
+png.c can inflate in pieces that fit the data cache (doc/pictures.md).
+tinfl_fast() decodes most of the data in registers where the bit buffer has 32
+bits (the phone; a 64-bit host runs it with TINFL_USE_64BIT_BITBUF=0).
 
 FW89 uses only tinfl for services/mediad/src/picture/png.c (streaming) and
 services/java/src/inflate.c (PNG and ZIP). Compiled with MINIZ_NO_STDIO,

@@ -11,6 +11,8 @@
 #include "pdf.h"
 #include "pdfjob.h"
 
+#define SHOW_AFTER_MS 1000 /* the progress dialog, only for slow extractions */
+
 enum action {
 	OPEN_PDF,
 	PAGE,
@@ -35,8 +37,9 @@ struct documents {
 	char *text;
 	struct fw89_picture *scan;
 	struct fw89_picture_opts box;
-	uint64_t total; /* the bytes an extraction writes; 0 unknown */
-	bool progress;  /* its dialog is up */
+	uint64_t total;   /* the bytes an extraction writes; 0 unknown */
+	uint32_t started; /* when it began */
+	bool progress;    /* its dialog is up */
 };
 
 static void start(struct documents *d, enum action action);
@@ -82,6 +85,13 @@ static void cancelled(fw89_screen *s) {
 	fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
 }
 static void show_progress(struct documents *d) {
+	if (!d->progress) {
+		if (fw89_ms() - d->started < SHOW_AFTER_MS)
+			return;
+		d->progress = true;
+		fw89_progress_show(
+		        d->screen, FW89_ICON_FOLDER_OPEN, fw89_tr("documents.extracting"), cancelled);
+	}
 	char item[256], done[24], total[24], bytes[56];
 	uint64_t n;
 	archive_job_progress(d->aj, item, sizeof(item), &n);
@@ -99,8 +109,7 @@ static uint64_t bytes_of(const struct documents *d) {
 	n -= n && of->name[n - 1] == '/';
 	for (unsigned i = 0; i < d->count; i++) {
 		const struct member *m = &d->members[i];
-		if (of && m != of &&
-		        (of->size != -2 || strncmp(m->name, of->name, n) || m->name[n] != '/'))
+		if (of && m != of && (of->size != -2 || strncmp(m->name, of->name, n) || m->name[n] != '/'))
 			continue;
 		if (m->size == -1)
 			return 0;
@@ -119,7 +128,7 @@ static void poll_job(void *ctx) {
 		d->pj = NULL;
 	} else {
 		if (!archive_job_done(d->aj)) {
-			if (d->progress)
+			if (d->action == EXTRACT)
 				show_progress(d);
 			return;
 		}
@@ -184,10 +193,7 @@ static void start(struct documents *d, enum action action) {
 	fw89_screen_rebuild(d->screen);
 	if (d->busy && action == EXTRACT) {
 		d->total = bytes_of(d);
-		d->progress = true;
-		fw89_progress_show(
-		        d->screen, FW89_ICON_FOLDER_OPEN, fw89_tr("documents.extracting"), cancelled);
-		show_progress(d);
+		d->started = fw89_ms();
 	}
 }
 static void show_page(struct documents *d, unsigned page) {
@@ -239,8 +245,8 @@ static void build(fw89_screen *s) {
 	if (d->busy) {
 		fw89_empty(s, FW89_ICON_FILE,
 		        fw89_tr(d->action == PACK      ? "documents.packing"
-				        : d->action == EXTRACT ? "documents.extracting"
-				                               : "documents.loading"),
+		                : d->action == EXTRACT ? "documents.extracting"
+		                                       : "documents.loading"),
 		        NULL);
 	} else if (d->err) {
 		fw89_empty(s, FW89_ICON_WARNING,
@@ -461,6 +467,11 @@ static void page_choice(fw89_screen *s, int choice) {
 }
 static bool key(fw89_screen *s, const struct fw89_key *k) {
 	struct documents *d = fw89_screen_ctx(s);
+	if (d->busy && d->action == EXTRACT && k->type == FW89_KEY_PRESS &&
+	        k->role == FW89_ROLE_SOFT_RIGHT) {
+		cancelled(s); /* as in the dialog, before it shows */
+		return true;
+	}
 	if (d->busy || d->err || k->type != FW89_KEY_PRESS)
 		return false;
 	if (d->pdf && pdf_pages(d->pdf) > 1) {

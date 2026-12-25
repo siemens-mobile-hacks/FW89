@@ -59,6 +59,11 @@ _Noreturn void fw89_jpeg_longjmp_(unsigned long *jump, int value);
 #define fw89_jpeg_setjmp(e) setjmp((e)->jump)
 #endif
 
+/* After jpeg_read_header, for a decode at a reduced scale: subsampled chroma is decoded at the
+   output's scale and doubled, as at full size, instead of at twice that scale. Faster, with the
+   colours at half the copy's resolution. */
+void fw89_jpeg_plain_chroma(j_decompress_ptr cinfo);
+
 /* Ends the decode from a callback (a source manager's): longjmps with msg_code code. */
 void fw89_jpeg_fail(j_common_ptr cinfo, int code);
 

@@ -97,6 +97,12 @@ decompress_onepass(j_decompress_ptr cinfo, _JSAMPIMAGE output_buf)
   JDIMENSION start_col, output_col;
   jpeg_component_info *compptr;
   _inverse_DCT_method_ptr inverse_DCT;
+  /* FW89: at 1/8 only the DC coefficients are read; clearing them is enough. */
+  boolean dc_only = TRUE;
+
+  for (ci = 0; ci < cinfo->comps_in_scan; ci++)
+    if (cinfo->cur_comp_info[ci]->_DCT_scaled_size > 1)
+      dc_only = FALSE;
 
   /* Loop to process as much as one whole iMCU row */
   for (yoffset = coef->MCU_vert_offset; yoffset < coef->MCU_rows_per_iMCU_row;
@@ -104,8 +110,12 @@ decompress_onepass(j_decompress_ptr cinfo, _JSAMPIMAGE output_buf)
     for (MCU_col_num = coef->MCU_ctr; MCU_col_num <= last_MCU_col;
          MCU_col_num++) {
       /* Try to fetch an MCU.  Entropy decoder expects buffer to be zeroed. */
-      jzero_far((void *)coef->MCU_buffer[0],
-                (size_t)(cinfo->blocks_in_MCU * sizeof(JBLOCK)));
+      if (dc_only)
+        for (blkn = 0; blkn < cinfo->blocks_in_MCU; blkn++)
+          coef->MCU_buffer[blkn][0][0] = 0;
+      else
+        jzero_far((void *)coef->MCU_buffer[0],
+                  (size_t)(cinfo->blocks_in_MCU * sizeof(JBLOCK)));
       if (!cinfo->entropy->insufficient_data)
         cinfo->master->last_good_iMCU_row = cinfo->input_iMCU_row;
 #ifdef WITH_PROFILE

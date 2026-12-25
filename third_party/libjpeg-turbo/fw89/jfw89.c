@@ -207,3 +207,7 @@ void jpeg_idct_float(j_decompress_ptr cinfo, jpeg_component_info *compptr, JCOEF
 	(void)output_col;
 	omitted(cinfo);
 }
+
+void fw89_jpeg_plain_chroma(j_decompress_ptr cinfo) {
+	cinfo->master->plain_chroma = TRUE;
+}

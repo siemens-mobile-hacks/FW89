@@ -10,11 +10,13 @@ License:   BSD-3-Clause, with Google's additional grant of patent rights for Web
            (the notices at the end of simplewebp.h)
 
 Local changes (SHA-256 of the changed file
-9327dc7b0497625f751a661842eac3d5a38037ddb4961a1a05d587d084e77109):
+0667dbf8d0061e3740ea6f20a6007d7cd29b18d4048393d5e3a8ee35c03168ef):
 - swebp__proxy_read: a read past the end of a chunk's proxy asked its input for
   size - (length - nextpos) bytes, which wraps to more than size, so a cut-short or crafted
   file overflowed the caller's buffer (found by FW89's fuzz under ASan). It now reads what is
   left of the chunk, length - pos. Marked "FW89:" in the file; to report upstream.
+- swebp__decode_lossy: settings that aren't NULL turn the loop filter off, for copies at most
+  half the picture's size. Marked "FW89:".
 
 FW89 compiles it in services/mediad/src/picture/webp.c with SIMPLEWEBP_DISABLE_STDIO and
 -fwrapv (as stb_image), reading through FW89's own input callbacks.

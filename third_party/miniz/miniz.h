@@ -924,7 +924,8 @@ extern "C"
         TINFL_FLAG_PARSE_ZLIB_HEADER = 1,
         TINFL_FLAG_HAS_MORE_INPUT = 2,
         TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF = 4,
-        TINFL_FLAG_COMPUTE_ADLER32 = 8
+        TINFL_FLAG_COMPUTE_ADLER32 = 8,
+        TINFL_FLAG_WINDOW_32K = 16 /* FW89: pOut_buf_start is a 32 KB window; a call may stop short of its end. */
     };
 
     /* High level decompression functions: */
@@ -1020,7 +1021,9 @@ extern "C"
         TINFL_FAST_LOOKUP_SIZE = 1 << TINFL_FAST_LOOKUP_BITS
     };
 
-#if MINIZ_HAS_64BIT_REGISTERS
+#ifdef TINFL_USE_64BIT_BITBUF
+/* FW89: given by the build. */
+#elif MINIZ_HAS_64BIT_REGISTERS
 #define TINFL_USE_64BIT_BITBUF 1
 #else
 #define TINFL_USE_64BIT_BITBUF 0

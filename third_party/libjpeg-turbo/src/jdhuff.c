@@ -719,14 +719,25 @@ decode_mcu_fast(j_decompress_ptr cinfo, JBLOCKROW *MCU_data)
 
     } else {
 
+      /* FW89: a short code and the bits after it go in one step. */
       for (k = 1; k < DCTSIZE2; k++) {
-        HUFF_DECODE_FAST(s, l, actbl);
+        FILL_BIT_BUFFER_FAST
+        s = actbl->lookup[PEEK_BITS(HUFF_LOOKAHEAD)];
+        l = s >> HUFF_LOOKAHEAD;
+        if (l <= HUFF_LOOKAHEAD) {
+          DROP_BITS(l);
+          s &= (1 << HUFF_LOOKAHEAD) - 1;
+        } else {
+          HUFF_DECODE_FAST(s, l, actbl);
+        }
         r = s >> 4;
         s &= 15;
 
         if (s) {
           k += r;
-          FILL_BIT_BUFFER_FAST
+          if (bits_left < s) {
+            FILL_BIT_BUFFER_FAST
+          }
           DROP_BITS(s);
         } else {
           if (r != 15) break;

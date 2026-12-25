@@ -14,8 +14,7 @@
 #include "pic.h"
 
 struct lzw {
-	uint16_t prefix[4096];
-	uint8_t suffix[4096];
+	uint32_t codes[4096]; /* the code before it << 8 | its last index: one cache miss a step */
 	uint8_t stack[4097];
 	unsigned sp;
 	int min, size, clear, next, old;
@@ -50,7 +49,7 @@ struct gif {
 	struct lzw l;
 	uint8_t *row; /* a frame's row of indices */
 	uint32_t row_cap;
-	uint8_t *rgb;     /* the screen's width, RGB */
+	uint8_t *rgb;     /* the screen's width, RGB, or RGBA for a still */
 	uint16_t *canvas; /* an animation's screen, RGB565; NULL for a still */
 	uint16_t *saved;  /* the rectangle a "restore to previous" frame covered */
 	size_t saved_cap;
@@ -98,8 +97,7 @@ static bool lzw_start(struct gif *G) {
 	L->next = L->clear + 2;
 	L->old = -1;
 	for (int i = 0; i < L->clear; i++) {
-		L->prefix[i] = 0;
-		L->suffix[i] = (uint8_t)i;
+		L->codes[i] = (uint32_t)i;
 	}
 	return true;
 }
@@ -149,14 +147,17 @@ static uint32_t lzw_read(struct gif *G, uint8_t *out, uint32_t n) {
 			cur = L->old;
 		}
 		while (cur >= L->clear) {
-			L->stack[L->sp++] = L->suffix[cur];
-			cur = L->prefix[cur];
+			uint32_t e = L->codes[cur];
+			L->stack[L->sp++] = (uint8_t)e;
+			cur = (int)(e >> 8);
 		}
 		L->stack[L->sp++] = (uint8_t)cur;
 		L->first = (uint8_t)cur;
 		if (L->next < 4096) {
-			L->prefix[L->next] = (uint16_t)L->old;
-			L->suffix[L->next] = (uint8_t)cur;
+			/* The data cache takes in lines on reads only. */
+			if (!(L->next & 7))
+				(void)*(volatile uint32_t *)&L->codes[L->next];
+			L->codes[L->next] = (uint32_t)L->old << 8 | (uint8_t)cur;
 			if (++L->next == 1 << L->size && L->size < 12)
 				L->size++;
 		}
@@ -302,13 +303,22 @@ static void read_band(
 
 static int still(struct gif *G, struct pic *p, const struct frame *f) {
 	struct pic_sink k;
-	uint8_t bg[3];
+	uint8_t bg[4] = {0, 0, 0, 255};
 	uint8_t *band = NULL;
+	uint32_t *line = (uint32_t *)(void *)G->rgb, pal[256], bgw;
 	uint32_t fw = f->w, fh = f->h, rows = 0, b0 = 0;
 	int ret = psink_init(&k, G->w, G->h, G->crop, p->w, p->h, G->o.bg, p->px);
 	if (ret)
 		return ret;
 	background(G, f, bg);
+	memcpy(&bgw, bg, 4);
+	for (unsigned i = 0; i < 256; i++) {
+		uint8_t c[4] = {f->pal[3 * i], f->pal[3 * i + 1], f->pal[3 * i + 2], 255};
+		memcpy(&pal[i], c, 4);
+	}
+	if (f->transparent >= 0)
+		pal[f->transparent] = bgw;
+	G->src->want_ahead = true;
 	if (f->interlaced && fw && fh) {
 		rows = BAND_BYTES / fw;
 		rows = rows < 8 ? 8 : rows > fh ? fh : rows;
@@ -320,9 +330,7 @@ static int still(struct gif *G, struct pic *p, const struct frame *f) {
 		read_band(G, f, band, 0, rows);
 	}
 	for (uint32_t y = 0; y < G->h; y++) {
-		uint8_t *o = G->rgb;
-		for (uint32_t x = 0; x < G->w; x++, o += 3)
-			memcpy(o, bg, 3);
+		uint32_t x = 0;
 		if (y >= f->y && y - f->y < fh) {
 			uint32_t fy = y - f->y, got = fw;
 			const uint8_t *in = G->row;
@@ -335,11 +343,14 @@ static int still(struct gif *G, struct pic *p, const struct frame *f) {
 			} else {
 				got = lzw_read(G, G->row, fw);
 			}
-			for (uint32_t x = 0; x < got && f->x + x < G->w; x++)
-				if (in[x] != f->transparent)
-					memcpy(G->rgb + 3 * (f->x + x), f->pal + 3 * in[x], 3);
+			for (; x < f->x && x < G->w; x++)
+				line[x] = bgw;
+			for (uint32_t i = 0; i < got && x < G->w; i++, x++)
+				line[x] = pal[in[i]];
 		}
-		psink_row(&k, G->rgb, 3);
+		for (; x < G->w; x++)
+			line[x] = bgw;
+		psink_row(&k, G->rgb, 4);
 		if (!(y & 15) && !psrc_progress(G->src, (unsigned)((uint64_t)y * 1000 / G->h))) {
 			ret = -ECANCELED;
 			break;
@@ -481,7 +492,7 @@ int pic_gif_open(struct pic_job *j) {
 	bool animated = j->info.flags & PIC_F_ANIMATED;
 	if (animated && px > PIC_WHOLE_MAX_PIXELS)
 		return -EFBIG;
-	size_t fixed = sizeof(struct gif) + (size_t)j->info.w * 3;
+	size_t fixed = sizeof(struct gif) + (size_t)j->info.w * 4;
 	if (!pic_room(fixed + (animated ? px * 2 : 0)))
 		return -ENOMEM;
 	struct gif *G = calloc(1, sizeof(*G));
@@ -496,7 +507,7 @@ int pic_gif_open(struct pic_job *j) {
 		G->crop = &G->crop_at;
 	}
 	G->mem = fixed;
-	G->rgb = malloc((size_t)G->w * 3);
+	G->rgb = malloc((size_t)G->w * 4);
 	if (animated) {
 		G->canvas = malloc((size_t)px * 2);
 		G->mem += (size_t)px * 2;
@@ -544,6 +555,7 @@ int pic_gif_next(struct pic *p) {
 
 void pic_gif_close(struct pic *p) {
 	struct gif *G = p->priv;
+	psrc_free(G->src);
 	if (G->src->fd >= 0)
 		close(G->src->fd);
 	free(G->src);
