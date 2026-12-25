@@ -340,8 +340,14 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 		rec.mic = NULL;
 		rec.sound = -ENODEV;
 	} else if (!rec.avi && !(rec.aac = aacenc_open(SOUND_RATE, 1, SOUND_BITS))) {
-		record_free();
-		return -ENOMEM;
+		if (errno == ENOMEM) {
+			record_free();
+			return -ENOMEM;
+		}
+		/* The encoder's package isn't installed: a silent video. */
+		fw89_audio_capture_stop(rec.mic);
+		rec.mic = NULL;
+		rec.sound = -ENOPKG;
 	}
 	uint8_t asc[2];
 	if (rec.mic) {

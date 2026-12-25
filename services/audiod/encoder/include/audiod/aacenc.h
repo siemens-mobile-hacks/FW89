@@ -21,9 +21,13 @@
 struct aacenc;
 
 /* rate: one of AAC's sampling frequencies (8000 .. 48000); channels 1 or 2; bitrate in bit/s
-   (vo-aacenc clamps it to what the rate allows). NULL when out of memory or unsupported. */
+   (vo-aacenc clamps it to what the rate allows). NULL when out of memory or unsupported; in flash
+   images also without the "codecs" package or while the store writes (errno ENOPKG, EBUSY). */
 struct aacenc *aacenc_open(unsigned rate, unsigned channels, unsigned bitrate);
 void aacenc_close(struct aacenc *e);
+/* Flash images: how the library is opened (audiod/decoder.h). */
+struct dec_library_ops;
+void aacenc_set_library_ops(const struct dec_library_ops *ops);
 /* The 2-byte AudioSpecificConfig: AAC LC, the rate's index, the channels. */
 size_t aacenc_config(const struct aacenc *e, uint8_t out[2]);
 /* AACENC_FRAME interleaved samples a channel to one access unit in out (cap bytes, at least

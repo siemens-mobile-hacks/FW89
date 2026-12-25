@@ -24,6 +24,7 @@ enum {
 	PACKET_MS = 10, /* three frames */
 	STALLS = 10, /* full queues dropped in a row before the player hears of it */
 	PLAY_GAP_MS = 1000,
+	ENCODER_IDLE_MS = 500,
 };
 static const uint8_t caps[][10] = {
 	[SBC] = {1,0,7,6,0,0,0x33,0x15,2,53},
@@ -35,7 +36,9 @@ struct stream {
 	bool open, playing, bands, packed;
 	struct sbc_frame frame;
 	struct bt_sbc sbc;
-	struct aacenc *aac;
+	bool aac;
+	struct aacenc *enc; /* while there is something to encode: a library of a package (D131) */
+	uint32_t encoded_at;
 	unsigned aac_bitrate; /* the encoder's */
 	unsigned excess; /* bits the track's AAC is ahead of the sink's limit */
 	bool passing; /* the last packet was the track's own AAC */
@@ -490,7 +493,7 @@ void avdtp_reset(void) {
 			printf("bluetooth: SBC frames DSP=%u ARM=%u\n", s->sbc.offloaded, s->sbc.fallback);
 		if (s->passed)
 			printf("bluetooth: AAC passthrough frames=%u\n", s->passed);
-		aacenc_close(s->aac);
+		aacenc_close(s->enc);
 		free(s);
 	}
 }
@@ -518,8 +521,16 @@ void avdtp_starved(unsigned us) {
 
 unsigned avdtp_wait(void) {
 	unsigned wait = UINT_MAX;
-	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
+	/* An open encoder keeps the apps store from writing. */
+	if (s && s->enc) {
+		if (now_ms() - s->encoded_at >= ENCODER_IDLE_MS) {
+			aacenc_close(s->enc);
+			s->enc = NULL;
+		} else
+			wait = ENCODER_IDLE_MS;
+	}
+	pthread_mutex_lock(&mu);
 	if (s && s->playing) {
 		unsigned available = (s->head - s->tail) / 2;
 		if (s->length || s->pending_bytes)
@@ -571,9 +582,12 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 		if (cfg[6] == 0x40 && (cfg[9] & 128))
 			s->limit = bitrate ? bitrate : 327680;
 		s->aac_bitrate = bitrate && bitrate < 128000 ? bitrate : 128000;
-		s->aac = aacenc_open(s->rate, 2, s->aac_bitrate);
-		if (!s->aac)
+		/* Without an encoder only a track the sink can take as it is would be heard. */
+		s->enc = aacenc_open(s->rate, 2, s->aac_bitrate);
+		if (!s->enc)
 			goto fail;
+		s->encoded_at = now_ms();
+		s->aac = true;
 		printf("bluetooth: AAC config %02x %02x %02x %02x %02x %02x\n", cfg[6], cfg[7], cfg[8],
 		       cfg[9], cfg[10], cfg[11]);
 	}
@@ -671,12 +685,16 @@ static void bits(uint8_t *buf, unsigned *pos, unsigned v, unsigned count) {
 }
 
 static int latm(struct stream *s, long n) {
-	if (!n)
-		n = aacenc_frame(s->aac, s->pcm, s->raw, sizeof(s->raw));
+	if (!n) {
+		if (!s->enc && !(s->enc = aacenc_open(s->rate, 2, s->aac_bitrate)))
+			return 0;
+		s->encoded_at = now_ms();
+		n = aacenc_frame(s->enc, s->pcm, s->raw, sizeof(s->raw));
+	}
 	if (n <= 0)
 		return n;
-	uint8_t config[2];
-	aacenc_config(s->aac, config);
+	/* AudioSpecificConfig: AAC-LC, 48 or 44.1 kHz, stereo. */
+	const uint8_t config[2] = {s->rate == 44100 ? 0x12 : 0x11, s->rate == 44100 ? 0x10 : 0x90};
 	memset(s->latm, 0, 16); /* header and up to seven length bytes */
 	unsigned pos = 0;
 	bits(s->latm, &pos, 1 << 13, 16);
@@ -890,16 +908,20 @@ static int next_sink(struct avdtp_client *c, uint8_t *out) {
 	unsigned limit = ((c->aac[9] & 127) << 16) | (c->aac[10] << 8) | c->aac[11];
 	bool compatible = c->aac[6] == 0x40 && (c->aac[9] & 128) && c->source_rate == rate &&
 	                  c->source_bitrate && c->source_bitrate <= limit;
-	if (c->sbc_id && (!c->aac_id || (c->preferred != 2 && (c->preferred || !compatible)))) {
-		c->remote = c->sbc_id;
-		c->sbc_id = 0;
-		return select_codec(c, out, SBC, c->sbc);
+	bool sbc = c->preferred != 2 && (c->preferred || !compatible);
+	if (c->aac_id && (!sbc || !c->sbc_id)) {
+		c->remote = c->aac_id;
+		c->aac_id = 0;
+		int ret = select_codec(c, out, AAC, c->aac);
+		if (ret != -ENOTSUP || !c->sbc_id)
+			return ret;
+		puts("bluetooth: no AAC encoder, SBC instead");
 	}
-	if (!c->aac_id)
+	if (!c->sbc_id)
 		return -ENOTSUP;
-	c->remote = c->aac_id;
-	c->aac_id = 0;
-	return select_codec(c, out, AAC, c->aac);
+	c->remote = c->sbc_id;
+	c->sbc_id = 0;
+	return select_codec(c, out, SBC, c->sbc);
 }
 
 static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint8_t *out) {
@@ -999,7 +1021,7 @@ void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps) {
 	pthread_mutex_lock(&mu);
 	if (stream && stream->playing) {
 		*rate = stream->rate;
-		*aac = stream->aac != NULL;
+		*aac = stream->aac;
 		*kbps = ((!stream->aac   ? sbc_get_frame_bitrate(&stream->frame)
 		          : stream->passing ? source_bitrate
 		                            : stream->aac_bitrate) + 500) / 1000;

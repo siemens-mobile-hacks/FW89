@@ -1,0 +1,2 @@
+# In RAM while the library is open (D131), as the image has its other decoders.
+obj:libfw89_codec_pvmp3.a:*

@@ -47,7 +47,8 @@ comparison.
   aligned by capture times. AAC's delay (1,760 samples) is trimmed. A lost block becomes silence, an
   overlap is cut, so sound stays within 10 ms of its place.
 - Capture has the audio path to itself: playback stops and is refused meanwhile. If the microphone
-  is busy the video is recorded without sound and the screen says so. If it fails during the
+  is busy, or the AAC encoder's package (`codecs`) isn't installed, the video is recorded without
+  sound and the screen says so. If it fails during the
   recording, the pictures go on, the screen says so from then on, and the file keeps the sound up to
   there.
 - `services/encode` is compiled as ARM code. minih264e stays in it, unused by the recorder.
