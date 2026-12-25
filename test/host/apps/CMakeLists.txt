@@ -134,15 +134,26 @@ foreach(app calculator calendar)
 endforeach()
 
 # The Java list's icon reader (apps/j2me/icon.c) on damaged jars.
-add_executable(test_jar_icon test_jar_icon.c "${FW89_ROOT}/apps/j2me/icon.c")
+add_executable(test_jar_icon test_jar_icon.c "${FW89_ROOT}/apps/apps/icon.c" "${FW89_ROOT}/apps/apps/work.c"
+	"${FW89_ROOT}/apps/j2me/jars.c")
 set_target_properties(test_jar_icon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/j2me" "${FW89_ROOT}/sdk/include")
+target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/apps" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_jar_icon PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_jar_icon PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_jar_icon PRIVATE ${APPS_SANITIZE} -Wl,--wrap=open)
 target_link_libraries(test_jar_icon PRIVATE Threads::Threads)
 add_test(NAME apps.jar_icon COMMAND test_jar_icon)
 set_tests_properties(apps.jar_icon PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
+
+add_executable(test_java_uninstall test_java_uninstall.c "${FW89_ROOT}/apps/apps/uninstall.c"
+	"${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c")
+set_target_properties(test_java_uninstall PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_java_uninstall PRIVATE "${FW89_ROOT}/apps/apps" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_java_uninstall PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_java_uninstall PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_java_uninstall PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink)
+target_link_libraries(test_java_uninstall PRIVATE Threads::Threads)
+add_test(NAME apps.java_uninstall COMMAND test_java_uninstall "${CMAKE_CURRENT_BINARY_DIR}/java-uninstall")
 
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)

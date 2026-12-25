@@ -1174,9 +1174,9 @@ bool ui_static_launcher(const fw89_screen *s) {
 }
 
 static const char *const grid[12] = {
-        "apps", "developer", "browser",
-        "camera", "messages", "terminal",
-        "j2me", "music", NULL,
+        NULL, "developer", "browser",
+        "camera", "messages", "market",
+        "apps", "music", NULL,
         NULL, "files", "settings",
 };
 enum { OTHER = 9 };

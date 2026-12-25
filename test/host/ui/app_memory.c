@@ -52,7 +52,7 @@ char *app_strdup(const char *s) {
 
 #define APPS(X)                                                                                    \
 	X(about)                                                                                       \
-	X(alarm) X(browser) X(calculator) X(calendar) X(cellmon) X(contacts) X(converter) X(countdown) \
+	X(alarm) X(apps) X(browser) X(calculator) X(calendar) X(cellmon) X(contacts) X(converter) X(countdown) \
 	        X(date_calc) X(developer) X(disk_usage) X(documents) X(files) X(gallery) X(j2me)       \
 	                X(market) X(messages) X(music) X(notes) X(pictures) X(recorder) X(settings)    \
 	                        X(simmenu) X(speeddial) X(stopwatch) X(terminal) X(usb) X(video)       \

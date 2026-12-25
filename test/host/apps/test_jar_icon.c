@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Java list's icon reader (apps/j2me/icon.c) on a jar cut short: an error, and nothing kept
+/* The icon reader of Apps (apps/apps/icon.c) on a jar cut short: an error, and nothing kept
    (LeakSanitizer). Closing the list doesn't wait for a read that hangs. */
 #include <dirent.h>
 #include <errno.h>

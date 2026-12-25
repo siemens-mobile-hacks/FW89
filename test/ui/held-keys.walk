@@ -14,7 +14,8 @@ expect home
 up end
 expect home
 key center
-key 6
+key star
+key 1
 expect terminal/console
 # The switcher's * (a screenshot; the host has no folder for it) closes it before the release.
 key app_switcher

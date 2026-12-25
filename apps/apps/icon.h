@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A MIDlet suite's own icon for the Java list (doc/java.md, "The list"), decoded on a thread of
+ * A MIDlet suite's own icon for Apps (doc/java.md, "The programs on the phone"), decoded on a thread of
  * the app's: only for the rows on screen, kept in RAM for as long as the app runs.
  */
 #pragma once
@@ -30,3 +30,10 @@ bool icons_wait(struct icons *c, unsigned ms);
    from the jar and decoded into at most box x box. 0 or a negative errno. Any thread. */
 int jar_icon(const char *path, const char *jad, unsigned box, uint32_t bg, uint16_t **px,
         uint16_t *w, uint16_t *h);
+
+struct jar_info {
+	char name[96], vendor[96], version[24]; /* "" for none */
+};
+
+/* What the .jad says of a suite, else its manifest. Any thread. */
+void jar_info(const char *path, const char *jad, struct jar_info *out);

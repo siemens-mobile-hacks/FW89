@@ -613,7 +613,7 @@ static void destroy(fw89_app *app) {
 const struct fw89_app_def fw89_app_market = {.id = "market",
         .name = "market.name",
         .status = "market.status",
-        .icon = FW89_ICON_GLOBE,
+        .icon = FW89_ICON_TAG,
         .key = market_key,
         .create = create,
         .destroy = destroy};

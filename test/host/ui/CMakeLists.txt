@@ -58,7 +58,7 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/encode/src/ima.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
-	terminal j2me music files settings about simmenu cellmon camera usb)
+	terminal market apps music files settings about simmenu cellmon camera usb)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
@@ -68,6 +68,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" apps j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
@@ -474,22 +475,33 @@ foreach(board el71 s75)
 	add_test(NAME ui.video.${board} COMMAND ${vname} --walk "${FW89_ROOT}/test/ui/video.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix video-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	# Java's list (apps/j2me) of test/java's jars, with the suites' own icons; no VM on the host.
-	set(jname ui_j2me_${board})
-	add_executable(${jname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/icon.c" ${ui_srcs_extra}
-		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" "${gen}/ui_tokens.h")
+	# Apps on a store and Java programs of apps_model.c's; no VM.
+	set(jname ui_apps_${board})
+	file(GLOB apps_srcs "${FW89_ROOT}/apps/apps/*.c")
+	add_executable(${jname} runner.c apps_model.c ${FW89_UI_SOURCES} ${sdk_srcs} ${apps_srcs}
+		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c"
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" "${gen}/ui_tokens.h")
 	add_dependencies(${jname} fw89_build_info_${board})
 	set_target_properties(${jname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${jname} PRIVATE ${dirs})
-	target_compile_definitions(${jname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_definitions(${jname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DEBUG
+		APPS_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/java-${board}")
 	target_compile_options(${jname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${jname} PRIVATE ${UI_SANITIZE})
+	target_link_options(${jname} PRIVATE ${UI_SANITIZE}
+		"-Wl,--wrap=fw89_store_available,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=fw89_store_run"
+		"-Wl,--wrap=java_running,--wrap=java_data_path,--wrap=unlink,--wrap=fw89_folder_display")
 	target_link_libraries(${jname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	add_test(NAME ui.j2me.${board} COMMAND ${jname} --walk "${FW89_ROOT}/test/ui/j2me.walk"
-		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-
+	add_test(NAME ui.apps.${board} COMMAND ${jname} --walk "${FW89_ROOT}/test/ui/apps.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix apps-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	foreach(lang en ru)
+		add_test(NAME ui.texts_${lang}_apps.${board} COMMAND ${jname} --texts ${lang}
+			--walk "${FW89_ROOT}/test/ui/apps.walk" --root "${FW89_ROOT}"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-apps-${board}")
+		set_tests_properties(ui.texts_${lang}_apps.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0;APPS_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/java-${lang}-${board}")
+	endforeach()
 	# The small apps (apps/organizer): the countdown, which rings, the world time and the dates.
 	set(oname ui_organizer_${board})
 	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
@@ -514,7 +526,7 @@ foreach(board el71 s75)
 	# UI and the SDK go through its own functions.
 	set(mname ui_app_memory_${board})
 	file(GLOB app_srcs "${FW89_ROOT}/apps/*/*.c")
-	list(FILTER app_srcs EXCLUDE REGEX "/apps/(apps|camera)/")
+	list(FILTER app_srcs EXCLUDE REGEX "/apps/camera/")
 	add_executable(${mname} runner.c app_memory.c ${app_srcs} ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${lic}/fw89_licenses.c" ${ui_srcs_extra} "${gen}/ui_tokens.h")
 	add_dependencies(${mname} fw89_build_info_${board} ui_zones)
@@ -534,7 +546,7 @@ foreach(board el71 s75)
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/services/java/src/javad.c"
-		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/icon.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/jars.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board})
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -568,7 +580,7 @@ foreach(board el71 s75)
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
 	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.browser.${board}
 	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
-	                     ui.j2me.${board} ui.j2me_output.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
+	                     ui.apps.${board} ui.j2me_output.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	fw89_host_board_sources("${board_gen}" "${before}" PLATFORM)

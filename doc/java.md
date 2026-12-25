@@ -792,7 +792,8 @@ fw89 j2me run hello                             # the Java app comes to the fron
 ```
 
 `fw89 java` takes `run JAR CLASS`, `midlet PATH`, `stop`, `status`, `output` and `jazelle …`;
-`fw89 j2me` takes `list`, `run`, `open`, `centre`, `scale`, `platform`, `icons`, `wait` and `dir`.
+`fw89 j2me` takes `list`, `run`, `open`, `centre`, `scale` and `platform`; `fw89 apps` takes `wait`,
+`icons` and `dir` for the list.
 `fw89 test-cfg hold=1` keeps the screen on for screenshots. `FW89_PHONEME_FLAGS` adds phoneME make
 options for experiments, never for a committed build.
 
@@ -802,7 +803,7 @@ FW89's folder for games is `Java`, on the phone (`FW89_JAVA_DIR`, `/data/Java`) 
 with a folder per game holding its `.jar` and `.jad`. The list also shows the stock firmware's
 folders: `Games` and `Applications` on the phone and the card, and on the SGOLD phones
 `/data/Java/jam/Games` and `/data/Java/jam/Applications`. A suite is a jar in a folder of its own
-there, or a jar right in it; at most 128, in name order.
+there, or a jar right in it; at most 128.
 
 - **FW89's own files** are in `/data/fw89var/java` (`JAVA_OWN_DIR`): `rms/`, `options/`, and the
   developer's switches, which are files:
@@ -836,19 +837,29 @@ Files offers to install the jar and its `.jad` into a folder in `/data/Java`, na
 `.jad`, else the `.jad`'s own name with `.jar`. The VM takes the suite's attributes from the `.jad`
 with the jar's name.
 
-### The list
+### The programs on the phone
 
-Each row leads with the suite's own icon (`apps/j2me/icon.c`): the file `MIDlet-Icon` names in the
+Apps lists the Java programs beside FW89's own apps ([ui/README.md](ui/README.md#apps)); Java itself
+has no list. `apps/j2me/jars.c` (`fw89/system/jars.h`) finds and describes the jars. It is built into
+both apps, as Java is a package that the phone may not have: Apps then still lists, describes and
+uninstalls the programs, and opening one says what is missing. A thread below the UI's priority
+reads the folders each time the list is built.
+
+A program's options and record stores are kept under its jar's file name, so two jars of one name
+share them, wherever they are. `java_data_path()` names those files; uninstalling
+(`apps/apps/uninstall.c`) deletes them unless another program uses them.
+
+Each row leads with the suite's own icon (`apps/apps/icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`
 is dropped, and a name without an exact match is looked up ignoring case. The picture is decoded in
-memory (up to 256 KiB, any format of `fw89/picture.h`) to the list's picture size, 22 px on the S75
-and 36 on the EL71; one of up to half that size is grown by whole pixels. A jar without a usable
-icon shows a star.
+memory (up to 256 KiB, any format of `fw89/picture.h`) to the one-line row's picture size, 18 px on
+the S75 and 30 on the EL71; one of up to half that size is grown by whole pixels. A jar without a
+usable icon shows a cup.
 
 Only the rows on screen ask for their icon. A thread below the UI's priority decodes them, newest
 request first. At most 96 stay in RAM while the app runs. There is no cache on flash: a game-sized
-jar takes about 20 ms, so writing one would cost more than it saves. `fw89 j2me icons` prints each
-jar's time, and `fw89 j2me wait` waits for them.
+jar takes about 20 ms, so writing one would cost more than it saves. `fw89 apps icons` prints each
+jar's time, and `fw89 apps wait` waits for the list and its icons.
 
 Starting a jar while another runs asks "Stop the program?". Choosing the running jar brings its
 screen back. The switcher shows the running suite's `MIDlet-Name`.
@@ -859,6 +870,8 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 |---|---|
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
+| ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
+| ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported |

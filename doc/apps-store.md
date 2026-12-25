@@ -443,7 +443,7 @@ against a shifted core, to test the relink.
 
 ## Open
 
-- The start of the Java list takes about 30 ms longer (114 ms against 83) since records keep
+- The start of Java takes about 30 ms longer (114 ms against 83) since records keep
   relocation streams. The cause isn't known.
 - A relink could become rare with a table of fixed export addresses in the image, at the cost of one
   jump per call into the core. Not done.

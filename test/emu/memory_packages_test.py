@@ -5,7 +5,7 @@
 Boots build/<board>-debug/ with an empty apps area, or with --ram the RAM-boot image (which leaves
 Java and FFmpeg out), and a card with packages:
   - Files opens j2me.pkg89: the choice of Run and Install (installed images only:
-    build/check/memory-<case>/open.png), Run loads it and opens Java; a MIDlet then runs on it;
+    build/check/memory-<case>/open.png), Run loads it; a MIDlet then runs on it;
   - video.pkg89 brings its FFmpeg along from ffmpeg.pkg89 beside it, and a clip plays (with --ram
     the image has the video app: ffmpeg.pkg89 alone);
   - alone.pkg89, whose library isn't there, says which file it needs and leaves nothing;
@@ -167,7 +167,8 @@ def main():
                   'java without its package answers')
             check(run_file('/card/j2me.pkg89', r'store: run .*\(0\)'), 'j2me.pkg89 loads')
             check(wait(r'program: j2me loaded|ui: .*j2me|store: \d+ modules in memory', 0, 5) and
-                  send('fw89 ui-state', r'ui-state: j2me/', 5), 'and Java opens')
+                  send('fw89 ui-state', r'ui-state: files/folder', 5),
+                  'and Files stays in front: Java by itself has nothing to show')
             shot('java')
             start = mark()
             send('fw89 java midlet /card/hello.jar', r'java: (OK|FAIL)', 30)

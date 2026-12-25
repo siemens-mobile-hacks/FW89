@@ -103,6 +103,7 @@ static void *vm_main(void *arg) {
 	status.code = (int16_t)code;
 	status.state = code < 0 ? JAVA_FAILED : JAVA_EXITED;
 	running = false;
+	java_run_jar_set("");
 	pthread_mutex_unlock(&ended_lock);
 	printf("javad: %s %s%s %s %d in %lu ms\n", jar, midlet ? "MIDlet " : "", main_class,
 	        code < 0 ? "failed" : "exited", code, (unsigned long)status.ms);
@@ -272,6 +273,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 				(void)java_frame_prepare();
 			}
 			strcpy(jar, path);
+			java_run_jar_set(path);
 			strcpy(main_class, req.main);
 			midlet = is_midlet;
 			/* Before the reply: a JAVA_REQ_SHOWN the starter sends after it is not undone. */
@@ -295,6 +297,7 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 				java_frame_ended();
 				vm_alive = false;
 				running = false;
+				java_run_jar_set("");
 				status.state = JAVA_FAILED;
 				pthread_mutex_unlock(&ended_lock);
 				reply(b, m, -ret, &status);

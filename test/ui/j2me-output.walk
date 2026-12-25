@@ -42,7 +42,7 @@ wait 300
 shot midlet-returned
 key soft_right
 wait 300
-expect j2me/jars
+expect home
 ui j2me open {root}/test/java/hello-cldc.jar
 wait 3000
 wait 100

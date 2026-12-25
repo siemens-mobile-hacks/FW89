@@ -174,6 +174,10 @@ size_t java_output_read(char *buf, size_t len);
  */
 int java_run_path_set(const char *path);
 bool java_run_path_take(char *out, size_t len);
+/* The path of the jar that runs: javad sets it, "" once the run has ended. False when none runs
+   or it does not fit len. */
+void java_run_jar_set(const char *path);
+bool java_run_jar_get(char *out, size_t len);
 /* True when output arrived since the last read; the reader clears it. */
 bool java_output_pending(void);
 void java_output_clear_pending(void);

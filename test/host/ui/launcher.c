@@ -210,8 +210,11 @@ const struct fw89_app_def fw89_app_messages = {
 const struct fw89_app_def fw89_app_terminal = {
         .id = "terminal", .name = "terminal.name", .icon = FW89_ICON_CARET_RIGHT,
         .create = probe_create, .command = start_command, .menu_hidden = false};
-const struct fw89_app_def fw89_app_j2me = {
-        .id = "j2me", .name = "j2me.name", .icon = FW89_ICON_CARDS,
+const struct fw89_app_def fw89_app_market = {
+        .id = "market", .name = "market.name", .icon = FW89_ICON_TAG,
+        .create = probe_create, .menu_hidden = false};
+const struct fw89_app_def fw89_app_apps = {
+        .id = "apps", .name = "apps.name", .icon = FW89_ICON_SQUARES_FOUR,
         .create = raw_create, .menu_hidden = false};
 const struct fw89_app_def fw89_app_music = {
         .id = "music", .name = "music.name", .icon = FW89_ICON_MUSIC_NOTES,

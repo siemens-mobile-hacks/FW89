@@ -198,10 +198,21 @@ static void free_dsc(lv_event_t *e) {
 	lv_free(lv_event_get_user_data(e));
 }
 
+/* The side of a row's picture square. */
+static int32_t image_side(const struct fw89_row *r) {
+	return r->kind == FW89_ROW_SINGLE ? UI_COVER_ROW : UI_COVER_THUMB;
+}
+
+/* A square a picture takes, for the icon of a row without one. */
+static lv_obj_t *image_box(lv_obj_t *row, const struct fw89_row *r) {
+	lv_obj_t *box = ui_box(row);
+	lv_obj_set_size(box, image_side(r), image_side(r));
+	return box;
+}
+
 /* The row's picture on a raised square (the cover placeholder's, doc/ui/README.md "Covers"). */
 static void row_image(lv_obj_t *row, const struct fw89_row *r) {
-	lv_obj_t *tile = ui_box(row);
-	lv_obj_set_size(tile, UI_COVER_THUMB, UI_COVER_THUMB);
+	lv_obj_t *tile = image_box(row, r);
 	lv_obj_set_style_radius(tile, UI_RADIUS_S, 0);
 	ui_set_bg(tile, UI_C_RAISED, LV_OPA_COVER);
 	lv_image_dsc_t *dsc = lv_malloc_zeroed(sizeof(*dsc));
@@ -260,8 +271,14 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 
 	/* Leading part */
 	int32_t app_px = menu ? UI_TILE : ui_icon_px(UI_IS_LIST);
-	lv_obj_t *app = ui_app_icon(row, r->app, (unsigned)app_px, UI_C_MENU_ICON);
+	bool image = r->image && r->image_w && r->image_h && r->image_w <= image_side(r) &&
+	             r->image_h <= image_side(r);
+	lv_obj_t *app = image ? NULL : ui_app_icon(row, r->app, (unsigned)app_px, UI_C_MENU_ICON);
 	if (app) {
+		if (r->flags & FW89_ROW_IMAGE) {
+			lv_obj_set_parent(app, image_box(row, r));
+			lv_obj_center(app);
+		}
 		tint(app, f, menu ? UI_C_MENU_ICON : UI_C_LIST_ICON, LV_OPA_COVER, dim);
 	} else if (r->kind == FW89_ROW_MENU && r->icon != FW89_ICON_NONE) {
 		lv_obj_t *tile = ui_box(row);
@@ -276,15 +293,10 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
 		lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_RIGHT, 0);
 		tint(n, f, UI_C_TEXT_TERTIARY, UI_OPA_SECONDARY, false);
-	} else if (r->image && r->image_w && r->image_h && r->image_w <= UI_COVER_THUMB &&
-	           r->image_h <= UI_COVER_THUMB) {
+	} else if (image) {
 		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {
-		lv_obj_t *box = row;
-		if (r->flags & FW89_ROW_IMAGE) {
-			box = ui_box(row);
-			lv_obj_set_size(box, UI_COVER_THUMB, UI_COVER_THUMB);
-		}
+		lv_obj_t *box = r->flags & FW89_ROW_IMAGE ? image_box(row, r) : row;
 		lv_obj_t *ic = ui_icon(box, r->icon, UI_IS_LIST, UI_C_TEXT2);
 		if (box != row)
 			lv_obj_center(ic);

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Java's list shows each MIDlet suite's own icon (apps/j2me/icon.c, doc/java.md "The list"):
+"""Apps shows each MIDlet suite's own icon (apps/apps/icon.c, doc/java.md "The programs on the phone"):
 the debug image with test/java's jars in /data/Java and ten game-sized jars made here (400
 classes of random bytes, then a 64x64 icon named by MIDlet-1; no .jad).
 
 test/emu/java-icons.walk runs against test/emu/<board>/goldens/java-icons-*.png. Its "@open"
-line starts Java from the console ("fw89 j2me wait"), "@icons" waits for the icons of the rows
-on screen ("fw89 j2me wait"), and "@measure" decodes every jar's icon again ("fw89 j2me icons")
-and prints the phone's times: each must take less than ICON_MS_MAX.
+line starts Apps from the console ("fw89 apps wait"), "@icons" waits for the jars and the icons
+of the rows on screen (the same), and "@measure" decodes every jar's icon again ("fw89 apps icons")
+and prints the phone's times: each must take less than ICON_MS_MAX. The walk then opens a program
+and uninstalls one.
 
   test/emu/java_icons_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
                               [--update-goldens]
@@ -49,18 +50,18 @@ class Run(files_test.Run):
     def action(self, where, op, arg):
         if op in ('open', 'icons'):
             start = self.phone.size()
-            out = self.cmd('j2me wait', r'j2me: wait \w+\n', 30) or ''
-            if 'j2me: wait done' not in out:
+            out = self.cmd('apps wait', r'apps: \w+ wait\n', 30) or ''
+            if 'apps: OK wait' not in out:
                 return self.fail(where, f'@{op}: {out.strip() or "no answer"}')
             if op == 'open':
-                m = self.phone.wait(re.compile(rb'ui: shown j2me/jars keys \d+\r?\n'), start, 10)
+                m = self.phone.wait(re.compile(rb'ui: shown apps/apps keys \d+\r?\n'), start, 10)
                 if not m:
-                    return self.fail(where, 'Java\'s list is not in front')
-                self.phone.path = 'j2me/jars'
+                    return self.fail(where, 'Apps is not in front')
+                self.phone.path = 'apps/apps'
             return True
         if op == 'measure':
-            out = self.cmd('j2me icons', r'j2me: icons \d+ in \d+ ms\n', 120) or ''
-            times = re.findall(r'j2me: icon (\S+) (-?\d+) (\d+)x(\d+) (\d+) ms\n', out)
+            out = self.cmd('apps icons', r'apps: icons \d+ in \d+ ms\n', 120) or ''
+            times = re.findall(r'apps: icon (\S+) (-?\d+) (\d+)x(\d+) (\d+) ms\n', out)
             for name, err, w, h, ms in times:
                 print(f'java_icons_test: {name} {err} {w}x{h} {ms} ms')
             print(f'java_icons_test: {out.strip().splitlines()[-1] if out else "no answer"}')
@@ -69,7 +70,7 @@ class Run(files_test.Run):
                 return self.fail(where, f'{len(decoded)} icons decoded, want {3 + GAMES}')
             slow = [t for t in times if int(t[4]) > ICON_MS_MAX]
             return not slow or self.fail(where, f'slower than {ICON_MS_MAX} ms: {slow}')
-        return self.fail(where, f'unknown action @{op}')
+        return super().action(where, op, arg)
 
 
 def main():

@@ -1373,3 +1373,16 @@ only edits the list.
   wants, and the volume is what differs between places.
 
 Details: [ui/README.md](ui/README.md#sound-profiles), [audiod.md](audiod.md#ringing).
+
+## D151. One list of apps, FW89's and Java's
+
+**Decision (owner, 2026-12-24):** Apps lists the installed FW89 apps and the Java programs together,
+with information and Uninstall for both in its Options. Java has no list and no place in the menu:
+it is the screen of the program that runs.
+
+- **Why no Java list:** it would show the same programs with the same options a second time. Back
+  from a program returns to where it was opened, Apps or Files.
+- **Apps reads the jars itself:** Java is a package a phone may not have, and its programs can still
+  be looked at and uninstalled.
+
+Details: [ui/README.md](ui/README.md#apps), [java.md](java.md#the-programs-on-the-phone).
