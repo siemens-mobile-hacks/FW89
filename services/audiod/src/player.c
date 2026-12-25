@@ -133,6 +133,7 @@ struct player {
 	uint32_t pos_ms;
 	bool running;
 	bool voice_wanted;
+	unsigned int call_level;
 	struct audiod_capture *cap_wanted, *cap_on; /* each holds a reference */
 	bool cap_switching; /* the output thread starts or stops the microphone */
 	unsigned int run_rate, run_output;
@@ -1331,7 +1332,7 @@ static void loop_guard(struct player *p, struct loop_guard *g) {
 static void *output_main(void *arg) {
 	struct player *p = arg;
 	struct loop_guard guard = {0};
-	bool voice = false;
+	unsigned int voice = 0; /* the level the call's route has */
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
@@ -1362,14 +1363,14 @@ static void *output_main(void *arg) {
 			capture_block(p);
 			continue;
 		}
-		if (voice != p->voice_wanted) {
+		if (voice != (p->voice_wanted ? p->call_level : 0)) {
 			if (out_stop(p) || srt_stop(p))
 				continue;
 			if (p->midi_on) {
 				midi_out_stop(p);
 				continue;
 			}
-			voice = p->voice_wanted;
+			voice = p->voice_wanted ? p->call_level : 0;
 			/* Only this thread may touch the generator while mixing.
 			 * Zeroing it would leave an active fade with rate zero. */
 			if (voice)
@@ -1645,7 +1646,7 @@ static void *output_main(void *arg) {
 	midi_out_stop(p);
 	pthread_mutex_unlock(&p->mu);
 	if (voice)
-		p->cfg.out->voice(p->cfg.out_ctx, false);
+		p->cfg.out->voice(p->cfg.out_ctx, 0);
 	return NULL;
 }
 
@@ -1685,6 +1686,7 @@ int player_create(const struct player_config *cfg, struct player **out) {
 		goto fail;
 	p->beep_req = -1;
 	p->level = AUDIOD_VOLUME_DEFAULT;
+	p->call_level = 3;
 	audiod_volume_map(p->cfg.step_db10[0], p->level, &p->vol);
 	audiod_eq_init(&p->eq, 44100);
 	audiod_beep_init(&p->beep);
@@ -2266,6 +2268,18 @@ void player_voice(struct player *p, bool active) {
 	pthread_mutex_unlock(&p->mu);
 }
 
+int player_set_call_volume(struct player *p, unsigned int level) {
+	if (level < 1 || level > AUDIOD_CALL_VOLUME_MAX)
+		return -ERANGE;
+	pthread_mutex_lock(&p->mu);
+	p->call_level = level;
+	pthread_cond_broadcast(&p->out_cv);
+	emit_state(p);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
 int player_stop(struct player *p) {
 	struct track *old[2];
 
@@ -2463,6 +2477,7 @@ static void status_locked(struct player *p, struct audiod_status *st) {
 	st->state = p->state;
 	st->output = (uint8_t)p->output;
 	st->volume = (uint8_t)p->level;
+	st->call_volume = (uint8_t)p->call_level;
 	st->eq = (uint8_t)p->eq_preset;
 	st->format = p->pi.format;
 	st->channels = p->pi.channels;

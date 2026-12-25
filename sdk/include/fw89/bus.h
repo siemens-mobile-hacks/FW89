@@ -31,7 +31,7 @@ enum fw89_event_type {
 	FW89_EV_PIN,       /* the SIM's answer to fw89_telephony_pin() (below) */
 	FW89_EV_CALL,      /* the call changed: dialling, alerting, incoming, active, ended (below) */
 	FW89_EV_JAVA,      /* the Java host printed output or changed state (fw89/java.h) */
-	FW89_EV_SMS,       /* the record u.sms.id changed, refresh the list */
+	FW89_EV_SMS,       /* the record u.sms.id changed, refresh the list; 0: fw89_sms_held() did */
 	FW89_EV_PUK,       /* the SIM's answer to fw89_telephony_unblock(), in u.pin (SDK 0.73) */
 };
 

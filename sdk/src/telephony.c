@@ -286,7 +286,15 @@ int fw89_sms_read(uint32_t id) {
 int fw89_sms_delete(uint32_t id) {
 	return telephony_sms_delete(id);
 }
+
+bool fw89_sms_held(void) {
+	return telephony_sms_held();
+}
 #else
+bool fw89_sms_held(void) {
+	return false;
+}
+
 int fw89_broadcast_topics(uint16_t *topics, unsigned capacity) {
 	(void)topics;
 	(void)capacity;

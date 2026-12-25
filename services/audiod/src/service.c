@@ -23,6 +23,7 @@ enum {
 	KEY_PAUSE_ON_UNPLUG = 4,
 	KEY_RESUME_PATH = 5,
 	KEY_RESUME_MS = 6,
+	KEY_CALL_VOLUME = 7, /* 0: the phone's default */
 };
 
 static const int8_t eq_custom_default[AUDIOD_EQ_BANDS];
@@ -35,6 +36,7 @@ static const struct settings_key audio_keys[] = {
         SETTINGS_KEY_BOOL(KEY_PAUSE_ON_UNPLUG, "pause_on_unplug", AUDIOD_PAUSE_ON_UNPLUG_DEFAULT),
         SETTINGS_KEY_STR(KEY_RESUME_PATH, "resume_path", "", SETTINGS_VALUE_MAX),
         SETTINGS_KEY_INT(KEY_RESUME_MS, "resume_ms", 0, 0, INT32_MAX),
+        SETTINGS_KEY_INT(KEY_CALL_VOLUME, "call_volume", 0, 0, AUDIOD_CALL_VOLUME_MAX),
 };
 
 static const struct settings_ns audio_ns = {
@@ -490,6 +492,19 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			struct audiod_status st;
 			int level = m->u.volume.level;
 
+			if (m->u.volume.call) {
+				if (level < 0) {
+					player_status(s->pl, &st);
+					level = st.call_volume + m->u.volume.delta;
+					level = level < 1                        ? 1
+					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
+					                                         : level;
+				}
+				err = player_set_call_volume(s->pl, (unsigned int)level);
+				if (!err)
+					set_int(s, KEY_CALL_VOLUME, level);
+				return err;
+			}
 			if (level < 0) {
 				player_status(s->pl, &st);
 				level = st.volume + m->u.volume.delta;
@@ -613,6 +628,11 @@ static void *service_main(void *arg) {
 	err = player_create(&pc, &s->pl);
 	if (err)
 		goto out;
+	int call_volume = s->set ? settings_get_int(s->set, KEY_CALL_VOLUME) : 0;
+	if (!call_volume)
+		call_volume = (int)s->cfg.call_volume;
+	if (call_volume)
+		player_set_call_volume(s->pl, (unsigned int)call_volume);
 	if (s->set) {
 		unsigned int preset = (unsigned int)settings_get_int(s->set, KEY_EQ);
 

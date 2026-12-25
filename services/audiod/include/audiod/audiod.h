@@ -22,6 +22,7 @@ extern "C" {
 
 #define AUDIOD_PATH_MAX   512 /* with the NUL, as mediad's index (MDX_PATH_MAX) */
 #define AUDIOD_PART_MAX   48  /* path bytes per AUDIOD_REQ_PATH */
+#define AUDIOD_CALL_VOLUME_MAX 5 /* the calls' own levels, from 1; the stock's */
 #define AUDIOD_VOLUME_MAX 20  /* volume levels 0 (mute) .. 20, evenly spaced in dB */
 #define AUDIOD_EQ_BANDS   5
 #define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
@@ -170,6 +171,7 @@ struct audiod_status {
 	uint32_t sample_rate; /* of the track */
 	uint32_t out_rate;    /* the DSP's: 16000, 22050, 24000, 32000, 44100 or 48000 */
 	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
+	uint8_t call_volume;  /* 1 .. AUDIOD_CALL_VOLUME_MAX */
 };
 
 struct audiod_open {
@@ -195,6 +197,7 @@ struct audiod_msg {
 		struct {
 			int8_t level; /* absolute level, or -1 to use delta */
 			int8_t delta; /* relative change when level is -1 */
+			uint8_t call; /* 1: the calls' level, from 1 to AUDIOD_CALL_VOLUME_MAX */
 		} volume;
 		struct {
 			uint8_t preset;                /* enum audiod_eq_preset */

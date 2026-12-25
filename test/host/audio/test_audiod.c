@@ -1034,6 +1034,7 @@ static void test_player_basic(void) {
 		audiod_feed_end(live);
 		CHECK_INT(player_open_feed(p, live, 0, true), 0);
 		CHECK_INT(player_wait_idle(p, 20000), 0);
+		WAIT_UNTIL(find_event(&ev, AUDIOD_EVT_ERROR, before) >= 0); /* sent after the player is idle */
 		e = find_event(&ev, AUDIOD_EVT_ERROR, before);
 		CHECK(e >= 0 && ev.m[e].u.error.error == -EBADMSG &&
 		        ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
@@ -1824,12 +1825,21 @@ static bool voice_running(void) {
 	return __atomic_load_n(&routed, __ATOMIC_SEQ_CST);
 }
 
-static void voice_route(void *ctx, bool active) {
+static unsigned int voice_level;
+
+static void voice_route(void *ctx, unsigned int level) {
 	struct fakeout *fo = ctx;
 
 	CHECK(!fo->running && !fo->midi_running);
-	CHECK(voice_running() != active);
-	__atomic_store_n(&routed, active, __ATOMIC_SEQ_CST);
+	CHECK(voice_running() || level);
+	__atomic_store_n(&voice_level, level, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&routed, level != 0, __ATOMIC_SEQ_CST);
+}
+
+static int call_volume(struct bus *ui, int level, int delta) {
+	struct audiod_msg m = {.u.volume = {.level = (int8_t)level, .delta = (int8_t)delta, .call = 1}};
+
+	return call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
 }
 
 static bool mic_on;
@@ -1900,6 +1910,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	ops.capture_read = mic_read;
 	ops.capture_stop = mic_stop;
 	cfg.call_active = active_call;
+	cfg.call_volume = 4;
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
 	steps(cfg.step_db10[0]);
@@ -2125,10 +2136,27 @@ static void test_service(void) {
 	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(voice_running());
 	CHECK(voice_running());
+	/* The call's own level: the phone's default, stepped within 1-5, apart from the music's. */
+	unsigned int music = status(ui).volume;
+	CHECK(voice_level == 4 && status(ui).call_volume == 4);
+	CHECK_INT(call_volume(ui, -1, 1), 0);
+	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 5);
+	CHECK_INT(call_volume(ui, -1, 1), 0);
+	CHECK(status(ui).call_volume == 5);
+	CHECK_INT(call_volume(ui, 2, 0), 0);
+	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 2);
+	CHECK_INT(call_volume(ui, 0, 0), -ERANGE);
+	CHECK_INT(call_volume(ui, 6, 0), -ERANGE);
+	CHECK(voice_running() && status(ui).volume == music);
 	bus_close(ui);
 	audiod_stop();
 	CHECK(!voice_running());
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	start_service(&fo, dir);
+	ui = bus_open(BUS_EP_UI, 0);
+	CHECK(status(ui).call_volume == 2 && status(ui).volume == music);
+	bus_close(ui);
+	audiod_stop();
 	fakeout_free(&fo);
 
 	static const struct settings_key keys[] = {

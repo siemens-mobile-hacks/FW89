@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: MIT
+#
+# Messages (doc/ui/README.md, "Messages"): the list with times, a message, sending a failed one
+# again, deleting, the draft kept over closing the app, the full mailbox, the recipient's keys.
+# Host only (ctest ui.messages.<board>, on test/host/ui/sms.c's mailbox; shots
+# goldens/<board>/messages-NAME.png).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+sms +79161234567 The_oldest_one
+sms 100200300 Second
+sms Bank Your_code_is_1234,_valid_for_ten_minutes
+expect home+toast
+shot sender-name
+cfg hold=0
+wait 2500
+cfg hold=1
+key center
+key 5
+expect messages/messages
+shot list
+key down
+key center
+expect messages/message
+shot view
+# Deleting: the focus goes to the next message, and from the last one to the one before it.
+key soft_right
+key down
+key center
+expect messages/message
+key soft_left
+key down
+key center
+expect messages/message+dialog
+key soft_left
+expect messages/messages
+shot deleted
+key center
+expect messages/message
+shot view-next
+key soft_left
+key down
+key center
+key soft_left
+expect messages/messages
+shot deleted-last
+
+# A send that fails: Send again fills a new message in.
+key up
+key center
+expect messages/compose
+key down
+key up
+key center
+expect messages/editor
+# A phone number: a held 0 is "+", and only its keys are offered.
+shot number-empty
+key 0:long
+type 7916
+key hash
+key 1
+shot number
+key star
+expect messages/editor+symbols
+shot number-symbols
+key star
+key soft_left
+expect messages/compose
+key down
+key center
+expect messages/editor
+type 44
+key soft_left
+key soft_left
+expect messages/compose+dialog
+sms fail
+key soft_left
+expect messages/messages
+shot failed
+key center
+expect messages/message
+shot failed-view
+key soft_left
+expect messages/message+sheet
+shot failed-options
+key center
+expect messages/compose
+shot resend
+# The draft is there after Messages was closed, with what an open editor had.
+key center
+expect messages/editor
+key 1
+key 5
+key end
+expect home
+key app_switcher
+expect switcher
+key hash
+shot closed
+key soft_right
+expect home
+key center
+key 5
+expect messages/messages
+shot draft-row
+key center
+expect messages/compose
+shot draft
+# Closed in the switcher from the front, with the editor open.
+key center
+expect messages/editor
+key 7
+key app_switcher
+expect switcher
+key right
+key hash
+key soft_right
+expect menu
+key end
+expect home
+key center
+key 5
+key center
+shot draft-again
+# Sent: the draft is gone.
+sms work
+key soft_left
+expect messages/compose+dialog
+key soft_left
+expect messages/messages
+shot sent
+
+# The mailbox is full: a notice once, and the envelope in the bar is red until there is room.
+sms full
+expect messages/messages+error
+shot full
+key soft_right
+sms full
+expect messages/messages
+shot full-bar
+cfg lang=ru
+key soft_left
+expect messages/messages+sheet
+key center
+expect messages/messages+dialog
+shot delete-all-ru
+key soft_left
+wait 500
+expect messages/messages
+sms room
+shot empty-ru
+cfg lang=en
+
+# The envelope goes once the list was in front, not with a message left open.
+key end
+sms +79161234567 New
+cfg hold=0
+wait 2500
+cfg hold=1
+key center
+key 5
+key down
+key center
+expect messages/message
+key end
+sms +79161234567 Newer
+cfg hold=0
+wait 2500
+cfg hold=1
+key center
+key 5
+expect messages/message
+key end
+shot envelope
+key center
+key 5
+key soft_right
+expect messages/messages
+key end
+shot envelope-seen

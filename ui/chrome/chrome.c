@@ -36,6 +36,10 @@ static uint16_t battery_icon(enum ui_color *c) {
 void ui_clock_text(char *buf, size_t len) {
 	int h, m, wd, md, mo, y;
 	ui_now(&h, &m, &wd, &md, &mo, &y);
+	ui_time_text(buf, len, h, m);
+}
+
+void ui_time_text(char *buf, size_t len, int h, int m) {
 	if (ui_status.h24)
 		snprintf(buf, len, "%02d:%02d", h, m);
 	else
@@ -302,9 +306,10 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		        UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	uint16_t profile = ui_profile_icon();
 	bool alarm = ui_alarm_set();
-	if (ui_status.message)
+	bool message = ui_status.message || ui_status.message_full;
+	if (message)
 		ui_icon(bar, FW89_ICON_ENVELOPE_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
-		        UI_C_STATUSBAR_FOREGROUND);
+		        ui_status.message_full ? UI_C_STATUSBAR_CRITICAL : UI_C_STATUSBAR_FOREGROUND);
 	if (alarm)
 		ui_icon(bar, FW89_ICON_ALARM | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	if (profile != FW89_ICON_NONE)
@@ -316,7 +321,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
 	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
-	         ui_status.message + alarm + (profile != FW89_ICON_NONE) + 1);
+	         message + alarm + (profile != FW89_ICON_NONE) + 1);
 	if (!UI_DENSITY_COMPACT) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);

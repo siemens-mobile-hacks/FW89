@@ -54,6 +54,7 @@
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
@@ -218,6 +219,7 @@ void display_get_info(struct display_info *info) {
 
 /* Only in the runner that has Messages (sms.c). */
 __attribute__((weak)) uint32_t sms_arrive(const char *number, const char *text);
+__attribute__((weak)) uint32_t sms_command(const char *what);
 
 static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
@@ -501,7 +503,7 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds"};
+	static const char *const files[] = {"alarm.list", "app-sounds", "messages.draft"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -937,6 +939,8 @@ int main(int argc, char *argv[]) {
 			snprintf(file, sizeof(file), "%s/contacts.vcf", dir);
 			mkdir(dir, 0777);
 			remove(file);
+			snprintf(file, sizeof(file), "%s/messages.draft", dir);
+			remove(file);
 			sdk_port_set_dirs(dir, dir);
 			for (unsigned i = 1; i <= 9; i++)
 				if (speed_write(i, ""))
@@ -1100,10 +1104,10 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
-		} else if (!strcmp(av[0], "sms") && ac == 3 && sms_arrive) {
+		} else if (!strcmp(av[0], "sms") && (ac == 2 || ac == 3) && sms_arrive) {
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
 			                          .type = TELEPHONY_EVT_SMS}};
-			uint32_t id = sms_arrive(av[1], av[2]);
+			uint32_t id = ac == 3 ? sms_arrive(av[1], av[2]) : sms_command(av[1]);
 
 			memcpy(m.data, &id, sizeof(id));
 			ui_sdk_bus_in(&m);

@@ -209,6 +209,18 @@ static void test_capitals(void) {
 	keys(&m, "3", &t);
 	mt_hold_digit(&m, 3);
 	CHECK(!strcmp(m.text, "gJj JjAA A3") && m.pend < 0);
+	/* A phone number: only its characters, and a held leading 0 is a "+". */
+	struct mt p;
+	mt_init(&p, "", MT_EN, 20, false);
+	p.phone = true;
+	mt_set_mode(&p, MT_DIGITS);
+	keys(&p, "0", &t);
+	mt_hold_plus(&p);
+	keys(&p, "70", &t);
+	mt_hold_plus(&p);
+	CHECK(!strcmp(p.text, "+70"));
+	CHECK(mt_symbol_allowed(&p, "+") && mt_symbol_allowed(&p, "*") && mt_symbol_allowed(&p, "#"));
+	CHECK(!mt_symbol_allowed(&p, "@") && !mt_symbol_allowed(&p, "€") && !mt_insert(&p, "a"));
 	/* 123 by # and back. */
 	mt_set_mode(&m, MT_DIGITS);
 	keys(&m, "77", &t);

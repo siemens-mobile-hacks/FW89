@@ -212,6 +212,9 @@ static void free_screens(struct fw89_app *a) {
 static void close_app(struct fw89_app *a) {
 	if (!a->running)
 		return;
+	/* Closed in the switcher while it was in front: it hasn't been told that it leaves. */
+	if (fg == a && a->top && a->def->pause)
+		a->def->pause(a);
 	ui_sdk_app_closed(a);
 	free_screens(a);
 	if (a->def->destroy)
@@ -245,6 +248,11 @@ static void leave_fg(void) {
 	fw89_ringtone_stop(); /* one on trial in it */
 	if (a->def->pause)
 		a->def->pause(a);
+}
+
+void ui_app_pause_front(void) {
+	if (fg && fg->top && fg->def->pause)
+		fg->def->pause(fg);
 }
 
 static int load_package(struct fw89_app *a);
@@ -1815,8 +1823,11 @@ static void dispatch(const struct fw89_key *k) {
 			return;
 		}
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
-			unsigned volume = sdk_audio_volume_step(k->role == FW89_ROLE_VOLUME_UP ? 1 : -1);
-			ui_hud_show(volume, FW89_VOLUME_MAX);
+			int step = k->role == FW89_ROLE_VOLUME_UP ? 1 : -1;
+			if (ui_call_live())
+				ui_hud_show(sdk_audio_call_volume_step(step), SDK_CALL_VOLUME_MAX);
+			else
+				ui_hud_show(sdk_audio_volume_step(step), FW89_VOLUME_MAX);
 		}
 		return;
 	}
@@ -1825,7 +1836,7 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	}
 	if (k->role == FW89_ROLE_PLAY_PAUSE) {
-		if (k->type == FW89_KEY_PRESS) {
+		if (k->type == FW89_KEY_PRESS && !ui_call_live()) {
 			struct fw89_app *m = app_by_id("music");
 			media_toggle(!(m && fg == m && !sw_open));
 		}
@@ -2196,7 +2207,9 @@ uint32_t ui_appmgr_tick(void) {
 		next = ui_tick_min(next, ui_ring_tick());
 		next = ui_tick_min(next, ui_alarm_tick());
 	}
-	if (ui_status.message && fg && !strcmp(fg->def->id, "messages")) {
+	/* Seen once the list is in front, not a message or a draft left open. */
+	if (ui_status.message && built && built->app && !strcmp(built->app->def->id, "messages") &&
+	        !strcmp(built->def->id, "messages")) {
 		ui_status.message = false;
 		ui_status_bar_changed();
 	}

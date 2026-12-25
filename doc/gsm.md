@@ -387,7 +387,9 @@ the UI in [ui/README.md](ui/README.md#messages).
   service centre acknowledged every part, not that the recipient has the text.
 - A failed or interrupted submission is never repeated automatically.
 - An incoming text is stored before it is acknowledged; a full store answers "memory capacity
-  exceeded". An alphanumeric sender is a display name and can't be replied to.
+  exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. The first
+  delete that makes room is reported to the network (RP-SMMA, `osmo_l23_sms_memory_available`) as soon
+  as there is service, and the network then sends what it held back. An alphanumeric sender is a display name and can't be replied to.
 - Debug console: `fw89 sms send NUMBER WORD`, `send2` (up to two parts), `send-report`, `get INDEX`
   (newest first, from 0), `sim N` (raw record, from 1), `sim-view N` (joined, from 0). They print
   numbers and texts: keep such logs private. The built-in cell can't carry SMS.

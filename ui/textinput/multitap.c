@@ -70,6 +70,8 @@ static bool cased(uint32_t c) {
 static bool refused(const struct mt *m, uint32_t c) {
 	if (c == '\n' && !m->multiline)
 		return true;
+	if (m->phone)
+		return c >= 0x80 || !c || !strchr("0123456789+*#", (int)c);
 	return m->fat && (c < 0x20 || (c < 0x80 && strchr("\\/:*?\"<>|", (int)c)));
 }
 
@@ -226,6 +228,11 @@ void mt_hold_digit(struct mt *m, int digit) {
 	if (m->pend != digit || !put_cp(m, (uint32_t)('0' + digit), true))
 		return;
 	mt_commit(m);
+}
+
+void mt_hold_plus(struct mt *m) {
+	if (m->phone && m->cur == 1 && m->text[0] == '0')
+		put_cp(m, '+', true);
 }
 
 void mt_set_mode(struct mt *m, enum mt_mode mode) {

@@ -74,7 +74,7 @@ void ui_screen_refresh_softkeys(fw89_screen *s) {
 	const char *l = s->sk_left, *r = s->sk_right;
 	uint16_t ic = s->sk_icon;
 	ui_overlay_softkeys(s, &l, &ic, &r);
-	if (ui_status.locked) {
+	if (ui_status.locked && s != ui_call_screen()) { /* a call's keys work */
 		l = r = NULL;
 		ic = FW89_ICON_LOCK_SIMPLE;
 	}

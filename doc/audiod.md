@@ -33,7 +33,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms (slot 0) or expected current track ID (slot 1) |
 | `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
 | `AUDIOD_REQ_SEEK` | 0x0406 | ms |
-| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys) |
+| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys); with `call` set, the calls' own level 1-5 |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
 | `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status` |
@@ -76,7 +76,7 @@ The debug line `audio: error ... source=... where=... track=...` omits filenames
 | 4 | in-memory MIDI | read |
 | 5 | audio output | |
 
-**Settings** (namespace `audio`): volume, EQ preset, custom gains, pause on unplug, and the path and
+**Settings** (namespace `audio`): volume, the calls' volume (0: the phone's default), EQ preset, custom gains, pause on unplug, and the path and
 position of the current track. The position is saved every 30 s while playing, and on open,
 pause, stop and a pause on unplug. audiod doesn't reopen the track at boot: the player app reads
 `resume_path` and `resume_ms` back and opens it paused at that position if it wants to.
@@ -89,7 +89,11 @@ accessory lines and what they are taken for).
 **Calls** (D91). init gives audiod a call-state query. While a call is connected audiod stops
 playback, clears pending media and refuses new audio requests. The output thread releases PCM or
 MIDI before it opens the handset route, and closes that route before playback can start again.
-Hold, release, radio off and shutdown release the route. The script chooses the handset path with
+Hold, release, radio off and shutdown release the route. The calls have their own volume, five levels
+that are the script's steps 2, 5, 9, 13 and 16, as the stock's ([hw/audio-scripts.md](hw/audio-scripts.md)
+fact 64); a change during a call is a volume request to the script. Until the user sets one it is level 3
+on the EL71 and E71 and 4 on the S75, the levels traced on their stocks. The media volume is not
+touched. The script chooses the handset path with
 the traced EL71 and S75 volume selectors ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49
 and 60). No call profile has been validated for headsets, the loudspeaker or the S68, and speech on
 hardware is unverified.

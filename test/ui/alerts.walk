@@ -38,6 +38,8 @@ saw ring off resume
 cfg hold=1
 # Opening Messages takes the envelope away.
 status locked=0
+expect home+error             # The call that nobody answered
+key soft_right
 key end
 shot envelope
 key soft_right

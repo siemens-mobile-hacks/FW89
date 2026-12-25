@@ -44,6 +44,8 @@ static bool ready;
 /* The network holds messages back once one was refused for lack of memory, until it hears
  * that there is room again (RP-SMMA, TS 23.040 10.4). */
 static bool refused, room;
+/* One was refused, and nothing was deleted since: the user is told (TELEPHONY_EVT_SMS with id 0). */
+static bool held, held_changed;
 
 static uint32_t digest(const struct record *r) {
 	const unsigned char *b = (const unsigned char *)r;
@@ -263,6 +265,8 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 	}
 	if (rc) {
 		refused = true;
+		if (rc == -ENOSPC && !held)
+			held = held_changed = true;
 		/* The message itself is fine: the network is to try again, not to drop it. */
 		if (rc == -EINVAL || rc == -ENOTSUP || rc == -EILSEQ)
 			rc = -EIO;
@@ -319,7 +323,18 @@ void telephony_sms_publish(struct bus *bus) {
 		if (id && bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS, &id, sizeof(id)) >= 0)
 			changed[slot] = 0;
 	}
+	uint32_t none = 0;
+	if (held_changed &&
+	        bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS, &none, sizeof(none)) >= 0)
+		held_changed = false;
 	pthread_mutex_unlock(&lock);
+}
+
+bool telephony_sms_held(void) {
+	pthread_mutex_lock(&lock);
+	bool now = held;
+	pthread_mutex_unlock(&lock);
+	return now;
 }
 
 int telephony_sms_length(const char *text, unsigned *used, unsigned *limit) {
@@ -452,6 +467,8 @@ int telephony_sms_delete(uint32_t id) {
 	if (!rc && refused && !sms_book_full()) {
 		refused = false;
 		room = true;
+		held_changed |= held;
+		held = false;
 		telephony_status_wake();
 	}
 	pthread_mutex_unlock(&lock);

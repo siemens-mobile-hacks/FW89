@@ -54,13 +54,13 @@ static int print_status(struct bus *b) {
 	if (err)
 		return err;
 	printf("audio: status state=%s pos=%lu dur=%lu track=%lu format=%u rate=%lu channels=%u "
-	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu direct=%u\n",
+	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu direct=%u call_volume=%u\n",
 	        state_name(st.state), (unsigned long)st.position_ms, (unsigned long)st.duration_ms,
 	        (unsigned long)st.track, st.format, (unsigned long)st.sample_rate, st.channels,
 	        (unsigned long)st.out_rate, bluetooth_rate() ? "bluetooth" :
 	        st.output == AUDIOD_OUT_HEADSET ? "headset" : "speaker",
 	        st.volume, audiod_eq_name(st.eq), st.has_next, (unsigned long)st.underruns,
-	        (st.flags & AUDIOD_FLAG_DIRECT) != 0);
+	        (st.flags & AUDIOD_FLAG_DIRECT) != 0, st.call_volume);
 	return 0;
 }
 
