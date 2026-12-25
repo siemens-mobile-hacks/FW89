@@ -23,13 +23,16 @@
 #define RING_MS       60000
 #define REPEATS       3 /* unanswered, before it is given up */
 #define CHECK_MS      600000 /* the clock may be set meanwhile */
-#define VERSION       1
+#define VERSION       2
 
 struct alarm_file {
 	uint32_t version;
 	struct fw89_alarm_options options;
 	uint32_t count;
 	struct fw89_alarm alarms[FW89_ALARMS];
+	/* The minute (minute_now()) of the last alarm stopped in the minute it was due: after a restart
+	   in that minute it doesn't ring again. Version 1 ends without it. */
+	uint32_t stopped;
 	uint32_t check;
 };
 
@@ -44,16 +47,17 @@ static struct pending {
 	bool ringing; /* else it waits: snoozed, or another one rings */
 	uint8_t repeats;
 	uint32_t at;   /* when it rings again */
+	int64_t due;
 	char time[16]; /* when it was due */
 } pending[FW89_ALARMS];
 static unsigned pending_n;
 static bool ringing;
 static uint32_t ring_end;
 
-static uint32_t check_of(const struct alarm_file *d) {
+static uint32_t check_of(const struct alarm_file *d, size_t len) {
 	uint32_t v = 2166136261u;
 	const uint8_t *p = (const uint8_t *)d;
-	for (size_t i = 0; i < offsetof(struct alarm_file, check); i++)
+	for (size_t i = 0; i < len; i++)
 		v = (v ^ p[i]) * 16777619u;
 	return v;
 }
@@ -72,11 +76,18 @@ static bool alarms_ok(const struct fw89_alarm *a, unsigned n) {
 }
 
 static bool read_file(int fd, struct alarm_file *d) {
+	const size_t v1 = offsetof(struct alarm_file, stopped);
 	char extra;
-	bool ok = read(fd, d, sizeof(*d)) == sizeof(*d) && read(fd, &extra, 1) == 0;
+	ssize_t n = read(fd, d, sizeof(*d));
+	bool ok = n == sizeof(*d) && read(fd, &extra, 1) == 0 && d->version == VERSION &&
+	          d->check == check_of(d, offsetof(struct alarm_file, check));
 	close(fd);
-	return ok && d->version == VERSION && d->check == check_of(d) && options_ok(&d->options) &&
-	       alarms_ok(d->alarms, d->count);
+	if (n == (ssize_t)(v1 + sizeof(d->check)) && d->version == 1 && d->stopped == check_of(d, v1)) {
+		d->version = VERSION;
+		d->stopped = 0;
+		ok = true;
+	}
+	return ok && options_ok(&d->options) && alarms_ok(d->alarms, d->count);
 }
 
 static bool complete(const char *path, void *ctx) {
@@ -119,7 +130,7 @@ static int load(void) {
 static int save(struct alarm_file *d) {
 	char path[128];
 	int err = load_err ? load_err : fw89_fs_app_path("alarm", "list", path, sizeof(path));
-	d->check = check_of(d);
+	d->check = check_of(d, offsetof(struct alarm_file, check));
 	return err ? err : fw89_fs_replace(path, d, sizeof(*d));
 }
 
@@ -275,11 +286,27 @@ static void snooze(void) {
 	ui_status_changed();
 }
 
+static void save_state(struct alarm_file *d) {
+	int err = save(d);
+	if (err)
+		printf("ui: the alarms aren't saved: %d\n", err);
+	f = *d;
+}
+
 static void stop(void) {
+	int64_t now = minute_now();
+	bool again = false; /* it would ring after a restart */
 	for (unsigned i = pending_n; i--;)
-		if (pending[i].ringing)
+		if (pending[i].ringing) {
+			again |= pending[i].of.days && pending[i].due == now;
 			forget(i);
+		}
 	silence();
+	if (again) {
+		struct alarm_file d = f;
+		d.stopped = (uint32_t)now;
+		save_state(&d);
+	}
 	ui_status_changed();
 }
 
@@ -357,7 +384,7 @@ void ui_alarm_key(const struct fw89_key *k) {
 	}
 }
 
-static void add_pending(const struct fw89_alarm *a) {
+static void add_pending(const struct fw89_alarm *a, int64_t due) {
 	unsigned i = 0;
 	while (i < pending_n && !same(&pending[i].of, a))
 		i++;
@@ -368,6 +395,7 @@ static void add_pending(const struct fw89_alarm *a) {
 	pending[i].of = *a;
 	pending[i].repeats = REPEATS;
 	pending[i].at = ui_ms();
+	pending[i].due = due;
 	ui_clock_text(pending[i].time, sizeof(pending[i].time));
 }
 
@@ -384,14 +412,11 @@ static void take(int64_t at) {
 			a->on = false;
 			once = true;
 		}
-		add_pending(a);
+		add_pending(a, t);
 	}
 	checked = at;
 	if (once) {
-		int err = save(&d);
-		if (err)
-			printf("ui: the alarms aren't saved: %d\n", err);
-		f = d;
+		save_state(&d);
 		/* The Alarm app's list under the dialog. */
 		fw89_screen *s = ui_front();
 		if (s->app && !strcmp(s->app->def->id, "alarm") && !strcmp(s->def->id, "alarm"))
@@ -407,7 +432,9 @@ uint32_t ui_alarm_tick(void) {
 	           m == UI_SYS_BOOT;
 	int64_t at = minute_now();
 	/* At the start too: the minute the phone was restarted in is not lost. */
-	if (checked < 0 || at > checked + LATE_MIN || at < checked - LATE_MIN)
+	if (checked < 0)
+		checked = at == f.stopped ? at : at - 1;
+	else if (at > checked + LATE_MIN || at < checked - LATE_MIN)
 		checked = at - 1;
 	if (!off && at > checked)
 		take(at);

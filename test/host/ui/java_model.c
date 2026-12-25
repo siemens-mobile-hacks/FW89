@@ -2,7 +2,7 @@
 /*
  * Java on the host for test/ui/j2me-output.walk: the real javad with a model of the VM. The first
  * run prints a line and goes on until it is stopped, the second ends without printing, the third
- * prints while it runs and ends by itself. The UI's bus endpoint is opened here, and its events
+ * prints while it runs and ends by itself. A MIDlet fills the screen with one colour and ends. The UI's bus endpoint is opened here, and its events
  * reach the apps at every tick, as ui/port does on the phone.
  */
 #include <errno.h>
@@ -29,8 +29,25 @@ static void print(struct bus *b, const char *line) {
 	java_output_notify(b);
 }
 
+/* The host has no /rom with the MIDP classes. */
+int __real_access(const char *path, int mode);
+int __wrap_access(const char *path, int mode);
+
+int __wrap_access(const char *path, int mode) {
+	return !strcmp(path, JAVA_MIDP_JAR) ? 0 : __real_access(path, mode);
+}
+
 int vm_run(struct bus *b, const char *path, const char *main) {
-	(void)path, (void)main;
+	(void)main;
+	if (strstr(path, "game.jar")) {
+		static int px[320 * 240];
+		for (unsigned i = 0; i < sizeof(px) / sizeof(px[0]); i++)
+			px[i] = 0xFF2060A0;
+		java_frame_write(px, 320 * 240, 0, 240, 0, 0, 240, 320); /* clipped to the screen */
+		bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+		usleep(200 * 1000); /* the UI has shown it before the run is over */
+		return 0;
+	}
 	switch (++runs) {
 	case 1:
 		print(b, "a line of a running program\n");

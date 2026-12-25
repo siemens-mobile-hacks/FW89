@@ -40,11 +40,14 @@ static struct {
 	bool restart; /* the shutdown screen is a restart's */
 	uint32_t step_at; /* shutdown: "Stopping audio" gives way to "Saving files" */
 	lv_obj_t *modal_obj;
+	lv_obj_t *modal_keys;       /* its softkeys, for a dialog that is answered */
+	const char *modal_l, *modal_r; /* what they say while the keypad isn't locked */
 	uint16_t *boot_px; /* the boot image in the scheme of boot_serial, while shown */
 	unsigned boot_serial;
 	lv_image_dsc_t boot_dsc;
 	lv_obj_t *chg_clock, *chg_fill, *chg_pct, *chg_state;
-	lv_obj_t *diag_text; /* the charging diagnostics' lines */
+	/* The charging diagnostics' lines, in a box that scrolls. */
+	lv_obj_t *diag_text, *diag_box, *diag_thumb;
 	enum ui_sysmodal diag_back; /* what the diagnostics go back to */
 	int32_t chg_inner;
 	bool chg_pulse;
@@ -67,7 +70,7 @@ static struct {
 		bool in_call; /* raised during a call: shown over it */
 	} err[ERROR_MAX];
 	unsigned err_n;
-	lv_obj_t *err_obj, *err_box, *err_thumb;
+	lv_obj_t *err_obj, *err_box, *err_thumb, *err_keys;
 	const char *err_built; /* the text err_obj shows */
 	/* SIM PIN */
 	char pin[9]; /* the field, whatever pin_stage asks for */
@@ -770,18 +773,41 @@ static void diag_dk(char *buf, size_t len, int dk) {
 		snprintf(buf, len, "%d.%d C", (dk - 2730) / 10, abs(dk - 2730) % 10);
 }
 
+static void scroll_thumb(lv_obj_t *box, lv_obj_t *thumb) {
+	if (!thumb)
+		return;
+	int32_t view = lv_obj_get_height(box);
+	int32_t top = LV_MAX(lv_obj_get_scroll_top(box), 0);
+	int32_t below = LV_MAX(lv_obj_get_scroll_bottom(box), 0);
+	int32_t h = view * view / (view + top + below);
+	lv_obj_set_hidden(lv_obj_get_parent(thumb), !(top + below));
+	lv_obj_set_height(thumb, h);
+	lv_obj_set_y(thumb, top + below ? (view - h) * top / (top + below) : 0);
+}
+
+static void diag_show(const char *text) {
+	lv_label_set_text(L.diag_text, text);
+	lv_obj_update_layout(L.diag_box);
+	/* Shorter than before: no empty space under the last line. */
+	int32_t over = -lv_obj_get_scroll_bottom(L.diag_box), top = lv_obj_get_scroll_top(L.diag_box);
+	if (over > 0 && top > 0)
+		lv_obj_scroll_by(L.diag_box, 0, over < top ? over : top, LV_ANIM_OFF);
+	scroll_thumb(L.diag_box, L.diag_thumb);
+}
+
 /* Every DIAG_REFRESH_MS from powerd: labelled lines, readable at a glance. */
 static void charge_diag_update(void) {
 	struct powerd_charge_diag d;
 	struct powerd_charge_history h;
-	char text[640], board[16], battery[16];
+	static char text[1024];
+	char board[16], battery[16];
 	size_t o = 0;
 	if (!L.diag_text)
 		return;
 	int ret = ui_power_charge_diag(&d, &h);
 	if (ret < 0) {
 		snprintf(text, sizeof(text), "%s: %d", ui_tr("ui.chg_unavailable"), ret);
-		lv_label_set_text(L.diag_text, text);
+		diag_show(text);
 		return;
 	}
 	diag_dk(board, sizeof(board), d.board_dk);
@@ -814,7 +840,9 @@ static void charge_diag_update(void) {
 		        DIAG_NAME(diag_states, h.at[i].state), DIAG_NAME(diag_reasons, h.at[i].reason),
 		        DIAG_NAME(diag_paths, h.at[i].path), h.at[i].code);
 #undef ADD
-	lv_label_set_text(L.diag_text, text);
+	if (o && o < sizeof(text) && text[o - 1] == '\n')
+		text[o - 1] = 0;
+	diag_show(text);
 	if (ui_test.trace)
 		printf("ui: charge diag state=%u path=%u code=%u\n", d.state, d.path, d.code);
 }
@@ -824,17 +852,34 @@ static void build_charge_diag(lv_obj_t *o) {
 	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
 	lv_obj_t *t = centred(o, UI_T_BODY, CHG_TEXT, ui_tr("ui.chg_diag_title"), UI_SPACE_S);
 	(void)t;
-	L.diag_text = ui_label(o, UI_T_CAPTION, UI_C_TEXT, "");
-	lv_obj_set_style_text_color(L.diag_text, lv_color_hex(CHG_TEXT), 0);
-	lv_obj_set_width(L.diag_text, UI_SCREEN_W - 2 * UI_PAD);
-	lv_label_set_long_mode(L.diag_text, LV_LABEL_LONG_CLIP);
 	int32_t top = UI_SPACE_S + ui_line(UI_T_BODY) + UI_SPACE_S;
-	lv_obj_set_pos(L.diag_text, UI_PAD, top);
-	lv_obj_set_height(L.diag_text, UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S);
+	int32_t h = UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S;
+	L.diag_box = ui_box(o);
+	lv_obj_set_pos(L.diag_box, UI_PAD, top);
+	lv_obj_set_size(L.diag_box, UI_SCREEN_W - 2 * UI_PAD - UI_SPACE_XS, h);
+	L.diag_text = ui_label(L.diag_box, UI_T_CAPTION, UI_C_TEXT, "");
+	lv_obj_set_style_text_color(L.diag_text, lv_color_hex(CHG_TEXT), 0);
+	lv_obj_set_width(L.diag_text, LV_PCT(100));
+	ui_label_wrap(L.diag_text, 0);
+	lv_obj_t *track = ui_box(o);
+	lv_obj_set_pos(track, UI_SCREEN_W - UI_SCROLLBAR, top);
+	lv_obj_set_size(track, UI_SCROLLBAR, h);
+	L.diag_thumb = ui_box(track);
+	lv_obj_set_width(L.diag_thumb, UI_SCROLLBAR);
+	lv_obj_set_style_bg_color(L.diag_thumb, lv_color_hex(CHG_TEXT3), 0);
+	lv_obj_set_style_bg_opa(L.diag_thumb, LV_OPA_COVER, 0);
 	lv_obj_t *back = ui_label(o, UI_T_CAPTION, UI_C_TEXT, ui_tr("ui.back"));
 	lv_obj_set_style_text_color(back, lv_color_hex(CHG_TEXT3), 0);
 	lv_obj_align(back, LV_ALIGN_BOTTOM_RIGHT, -UI_PAD, -UI_SPACE_S);
 	charge_diag_update();
+}
+
+void ui_charge_diag_scroll(int lines) {
+	if (!L.diag_box)
+		return;
+	lv_obj_scroll_by_bounded(L.diag_box, 0, -lines * ui_line(UI_T_CAPTION), LV_ANIM_OFF);
+	scroll_thumb(L.diag_box, L.diag_thumb);
+	ui_changed();
 }
 
 /* Back to the charging screen, or to what was shown. */
@@ -851,6 +896,18 @@ void ui_charge_diag_open(void) {
 	ui_sysmodal_show(UI_SYS_CHARGE_DIAG, 0);
 }
 
+/* The dialogs' softkeys: the padlock while the keypad is locked, as on every screen, but for the
+   call's, whose keys work then too. */
+static void softkeys_lock(void) {
+	bool lock = ui_status.locked && !ui_call_takes_keys();
+	if (L.modal_keys)
+		ui_softkeys_set(L.modal_keys, lock ? NULL : L.modal_l,
+		        lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_NONE, lock ? NULL : L.modal_r);
+	if (L.err_keys)
+		ui_softkeys_set(L.err_keys, NULL, lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_CHECK,
+		        lock ? NULL : ui_tr("ui.ok"));
+}
+
 static void build_modal(void) {
 	char text[160];
 	drop(&L.modal_obj);
@@ -858,7 +915,8 @@ static void build_modal(void) {
 		boot_image_free();
 	L.chg_fill = NULL;
 	L.chg_pulse = false;
-	L.diag_text = NULL;
+	L.diag_text = L.diag_box = L.diag_thumb = NULL;
+	L.modal_keys = NULL;
 	if (L.modal == UI_SYS_NONE)
 		return;
 	L.modal_obj = ui_box(lv_layer_top());
@@ -952,7 +1010,14 @@ static void build_modal(void) {
 		lv_obj_set_width(t, LV_PCT(100));
 		ui_label_wrap(t, 0);
 	}
-	ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
+	lv_obj_t *keys = ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
+	/* An alarm's keys work with the keypad locked too. */
+	if ((l || r) && L.modal != UI_SYS_ALARM) {
+		L.modal_keys = keys;
+		L.modal_l = l;
+		L.modal_r = r;
+	}
+	softkeys_lock();
 }
 
 bool ui_sysmodal_under_call(void) {
@@ -988,18 +1053,8 @@ static int error_due(void) {
 
 static void error_drop(void) {
 	drop(&L.err_obj);
-	L.err_box = L.err_thumb = NULL;
+	L.err_box = L.err_thumb = L.err_keys = NULL;
 	L.err_built = NULL;
-}
-
-static void error_thumb(void) {
-	if (!L.err_thumb)
-		return;
-	int32_t view = lv_obj_get_height(L.err_box);
-	int32_t top = lv_obj_get_scroll_top(L.err_box), below = lv_obj_get_scroll_bottom(L.err_box);
-	int32_t h = view * view / (view + top + below);
-	lv_obj_set_height(L.err_thumb, h);
-	lv_obj_set_y(L.err_thumb, top + below ? (view - h) * top / (top + below) : 0);
 }
 
 static void build_error(const char *title, const char *text) {
@@ -1031,9 +1086,10 @@ static void build_error(const char *title, const char *text) {
 		lv_obj_set_width(L.err_thumb, UI_SCROLLBAR);
 		ui_set_bg(L.err_thumb, UI_C_TEXT3, LV_OPA_COVER);
 		lv_obj_update_layout(L.err_obj);
-		error_thumb();
+		scroll_thumb(L.err_box, L.err_thumb);
 	}
-	ui_softkeys_create(L.err_obj, NULL, FW89_ICON_CHECK, ui_tr("ui.ok"));
+	L.err_keys = ui_softkeys_create(L.err_obj, NULL, FW89_ICON_CHECK, ui_tr("ui.ok"));
+	softkeys_lock();
 }
 
 /* Shows, changes or hides the dialog as the errors, the modals and the call now are. */
@@ -1103,13 +1159,14 @@ void ui_error_key(const struct fw89_key *k) {
 		int32_t step = 2 * UI_TYPE_BODY_LINE;
 		lv_obj_scroll_by_bounded(
 		        L.err_box, 0, k->role == FW89_ROLE_UP ? step : -step, LV_ANIM_OFF);
-		error_thumb();
+		scroll_thumb(L.err_box, L.err_thumb);
 		ui_changed();
 	}
 }
 
 void ui_layer_call(void) {
 	error_sync();
+	softkeys_lock();
 	if (!L.modal_obj || lv_obj_is_hidden(L.modal_obj) == modal_hidden())
 		return;
 	lv_obj_set_hidden(L.modal_obj, modal_hidden());
@@ -1205,6 +1262,7 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 }
 
 void ui_layer_status(void) {
+	softkeys_lock();
 	if (L.modal == UI_SYS_CHARGING && L.chg_fill) {
 		charging_update();
 		ui_changed();
@@ -1254,6 +1312,7 @@ void ui_sysmodal_close(void) {
 		return;
 	}
 	drop(&L.modal_obj);
+	L.modal_keys = NULL;
 	boot_image_free();
 	error_sync();
 	ui_status_changed();

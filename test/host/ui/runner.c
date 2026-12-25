@@ -49,6 +49,9 @@
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
+ *   powerd autolock                                   powerd's event for the automatic lock
+ *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
+ *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
@@ -60,6 +63,8 @@
  *                        default test one, 490154203237518)
  *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
+ * --texts LANG runs the walk in that language to look at its texts only: what the screen cuts with
+ * "…" is printed, and it fails if that is one of the interface's own strings. Nothing else fails.
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -91,6 +96,7 @@
 
 void lodepng_free(void *ptr);
 #include "lvgl.h"
+#include "src/widgets/label/lv_label_private.h"
 #include "audiod/audiod.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
@@ -726,7 +732,48 @@ static bool shows(const lv_obj_t *o, const char *text) {
 	return false;
 }
 
+static const char *texts; /* --texts */
+static int cut_strings;
+
+static bool own_string(const char *text) {
+	for (int i = 0; i < UI_STR_COUNT; i++) {
+		const char *v = ui_str_values[ui_lang_get()][i];
+		if (v && !strcmp(v, text))
+			return true;
+	}
+	return false;
+}
+
+static void cut_texts(const lv_obj_t *o, const char *walk, int lineno) {
+	static char seen[256][96];
+	static unsigned seen_n;
+	if (lv_obj_is_hidden(o))
+		return;
+	if (!lv_obj_get_parent(o))
+		lv_obj_update_layout(o);
+	const lv_label_t *l = (const lv_label_t *)o;
+	if (lv_obj_check_type(o, &lv_label_class) && l->dot_begin != UINT32_MAX) {
+		char text[96];
+		/* LVGL keeps the bytes that its dots and their end replaced. */
+		bool more = memchr(l->dot, 0, sizeof(l->dot)) == NULL;
+		snprintf(text, sizeof(text), "%.*s%.*s%s", (int)l->dot_begin, l->text, (int)sizeof(l->dot),
+		        l->dot, more ? l->text + l->dot_begin + sizeof(l->dot) : "");
+		for (unsigned i = 0; i < seen_n; i++)
+			if (!strcmp(seen[i], text))
+				return;
+		if (seen_n < sizeof(seen) / sizeof(seen[0]))
+			strcpy(seen[seen_n++], text);
+		bool own = own_string(text);
+		cut_strings += own;
+		printf("%s %s:%d: %s\n", own ? "CUT" : "cut", walk, lineno, text);
+	}
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++)
+		cut_texts(lv_obj_get_child(o, (int32_t)i), walk, lineno);
+}
+
 static void fail(const char *walk, int lineno, const char *what) {
+	if (texts)
+		return;
 	printf("FAIL %s:%d: %s\n", walk, lineno, what);
 	failures++;
 }
@@ -746,6 +793,8 @@ int main(int argc, char *argv[]) {
 			prefix = argv[++i];
 		else if (!strcmp(argv[i], "--root") && i + 1 < argc)
 			root = argv[++i];
+		else if (!strcmp(argv[i], "--texts") && i + 1 < argc)
+			texts = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
 		else if (!strcmp(argv[i], "--data"))
@@ -764,7 +813,7 @@ int main(int argc, char *argv[]) {
 			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data] [--update] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data] [--update] [--texts LANG] "
 			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
 			        argv[0]);
 			return 2;
@@ -835,6 +884,10 @@ int main(int argc, char *argv[]) {
 				         tail);
 			}
 		}
+		if (texts) {
+			cut_texts(lv_screen_active(), walk, lineno - 1);
+			cut_texts(lv_layer_top(), walk, lineno - 1);
+		}
 		int ac = split(line, av, 16);
 		if (ac > 1 && !strcmp(av[0], "host-only")) {
 			memmove(av, av + 1, (size_t)(ac - 1) * sizeof(av[0]));
@@ -871,6 +924,12 @@ int main(int argc, char *argv[]) {
 			av[0] = !strcmp(av[0], "cfg")      ? "test-cfg"
 			        : !strcmp(av[0], "status") ? "ui-status"
 			                                   : "ui-alert";
+			char forced[16];
+			for (int i = 1; texts && i < ac; i++)
+				if (!strncmp(av[i], "lang=", 5)) {
+					snprintf(forced, sizeof(forced), "lang=%s", texts);
+					av[i] = forced;
+				}
 			if (ui_core_command(ac, av) < 0)
 				fail(walk, lineno, "command failed");
 			advance(100);
@@ -1027,6 +1086,16 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &sc, sizeof(sc));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "minute") && ac == 2) {
+			int h = 0, min = 0;
+			if (sscanf(av[1], "%d:%d", &h, &min) != 2)
+				fail(walk, lineno, "minute HH:MM");
+			ui_test.clock_min = h * 60 + min;
+			advance(100);
+		} else if (!strcmp(av[0], "powerd") && ac == 2 && !strcmp(av[1], "autolock")) {
+			ui_sdk_bus_in(&(struct bus_msg){.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT,
+			                                        .type = POWERD_EVT_AUTOLOCK}});
+			advance(100);
 		} else if (!strcmp(av[0], "powerd") && ac >= 3) {
 			static const char *const alerts[] = {"none", "low", "empty"};
 			const char *name = !strcmp(av[1], "battery") && ac >= 4 ? av[3] : av[2];
@@ -1162,5 +1231,5 @@ int main(int argc, char *argv[]) {
 	printf("ui_host %s: %d screenshots, LVGL heap max used %lu of %lu bytes\n", UI_DENSITY, shots,
 	        (unsigned long)mon.max_used, (unsigned long)mon.total_size);
 	printf("%s ui_host %s\n", failures ? "FAIL" : "PASS", UI_DENSITY);
-	return failures ? 1 : 0;
+	return failures || cut_strings ? 1 : 0;
 }

@@ -7,20 +7,25 @@
 static const uint16_t hours[] = {1, 2, 4, 8};
 #define N_HOURS (sizeof(hours) / sizeof(hours[0]))
 
-static const char *left_text(char *buf, size_t len) {
+static const char *left_time(char *buf, size_t len) {
 	unsigned left = fw89_profile_left();
+	snprintf(buf, len, "%u:%02u", left / 60, left % 60);
+	return buf;
+}
+
+static const char *left_text(char *buf, size_t len) {
 	char time[16];
-	snprintf(time, sizeof(time), "%u:%02u", left / 60, left % 60);
-	return st_subst(buf, len, "sound.left", time);
+	return st_subst(buf, len, "sound.left", left_time(time, sizeof(time)));
 }
 
 const char *profile_summary(void) {
 	static char buf[80];
-	char left[40];
+	char left[16];
 	const char *name = fw89_profile_name(fw89_profile_current());
 	if (!fw89_profile_left())
 		return name;
-	snprintf(buf, sizeof(buf), "%s, %s", name, left_text(left, sizeof(left)));
+	/* "left" doesn't fit on 132 px. */
+	snprintf(buf, sizeof(buf), "%s, %s", name, left_time(left, sizeof(left)));
 	return buf;
 }
 

@@ -27,3 +27,17 @@ ui j2me open {root}/test/java/hello-cldc.jar
 wait 5000
 wait 100
 shot ended                                         # read while it ran, then it ended
+key soft_right
+wait 300
+# A MIDlet that ended: its last frame stays until something else was in front, then a text says so.
+ui j2me open {root}/test/java/game.jar
+wait 5000
+wait 100
+shot midlet-ended
+key app_switcher
+key soft_right
+wait 300
+shot midlet-returned
+key soft_right
+wait 300
+expect j2me/jars

@@ -89,6 +89,7 @@ saw ring 0 level 16 loops 1
 key soft_right
 saw ring off resume
 key soft_right
+text Normal, 2:00              # whole, on the narrow screen too
 key down
 key center
 expect settings/ringtone
