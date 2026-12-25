@@ -64,6 +64,17 @@ int main(void) {
 	/* Out of range, and back in place of its own old link: nobody asked. */
 	CHECK(!in(BT_CONNECTED, A, BT_HEADPHONES, 7));
 
+	/* The link comes back so soon that the output goes on in the new session unnoticed. The next
+	   request names that session. */
+	audiod_headset_asked(A, 6);
+	audiod_headset_asked(A, 7);
+	CHECK(!in(BT_CONNECTED, A, BT_HEADPHONES, 7));
+	CHECK(in(BT_DISCONNECTING, A, BT_HEADPHONES, 7));
+	CHECK(in(BT_CONNECTING, A, BT_HEADPHONES, 8));
+	plays(A, 8);
+	CHECK(!in(BT_DISCONNECTING, A, BT_HEADPHONES, 8));
+	plays(A, 6);
+
 	/* Another service, or another headset. */
 	audiod_headset_asked(A, 0);
 	CHECK(!in(BT_DISCONNECTING, A, BT_HEADPHONES, 6));

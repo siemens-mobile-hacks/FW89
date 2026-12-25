@@ -27,7 +27,9 @@ void audiod_headset_asked(const char *address, unsigned session) {
 }
 
 static bool returns(const struct bluetooth_status *s, const struct bluetooth_details *d) {
-	if (!asked.session || asked.session != played.session || strcmp(asked.peer, played.peer) ||
+	/* A link that came back before the output noticed: the request is for a later session than the
+	   one the output started in. */
+	if (!asked.session || asked.session < played.session || strcmp(asked.peer, played.peer) ||
 	        strcmp(s->peer, played.peer))
 		return false;
 	switch (s->link) {
@@ -37,7 +39,7 @@ static bool returns(const struct bluetooth_status *s, const struct bluetooth_det
 		case BT_PAIRING:
 		case BT_CONFIGURING:
 		case BT_CONNECTED:
-			return d->session && d->session != played.session && d->mode == BT_HEADPHONES;
+			return d->session && d->session != asked.session && d->mode == BT_HEADPHONES;
 		default:
 			return false;
 	}
