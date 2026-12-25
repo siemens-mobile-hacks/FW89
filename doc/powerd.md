@@ -310,7 +310,8 @@ charge-only mode with one. A reading below 2500 mV is taken as a broken measurem
 2. For powerd's own reasons, 1 s for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
-5. mediad's queue and place, the queued settings and the charging log written, then the system log, then `sync()`.
+5. mediad's queue and place (the UI has asked for them already, before the battery history: on a full
+   `/data` there isn't time for them after it), the queued settings and the charging log written, then the system log, then `sync()`.
 6. `power_off()`: flash writes stopped (at most 5 s for a running operation), PCM stop, DSP down,
    supplies off, backlight off, panel sleep, PM_CHARGE_UC low, PMIC POWEROFF
    ([hw/pmic.md](hw/pmic.md#switching-off)).

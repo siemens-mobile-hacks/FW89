@@ -768,9 +768,20 @@ int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_hist
 	return ret;
 }
 
+/* Before the battery history: on a full /data each takes seconds, and powerd, which asks again,
+   doesn't wait long enough for both. */
+#define MUSIC_SAVE_MS 5000
+static void music_save(void) {
+	struct mediad_msg stop = {.type = MEDIAD_REQ_STOP, .u.item.flag = MEDIAD_STOP_OFF};
+	struct bus_msg reply;
+	(void)bus_call(sdk_port_bus(), BUS_EP_MEDIAD, MEDIAD_REQ_STOP, &stop, sizeof(stop), &reply,
+	        MUSIC_SAVE_MS);
+}
+
 bool ui_power_off(void) {
 	if (!sdk_port_bus())
 		return false;
+	music_save();
 	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_POWEROFF, NULL, 0) >= 0;
 }
@@ -778,6 +789,7 @@ bool ui_power_off(void) {
 bool ui_power_restart(void) {
 	if (!sdk_port_bus())
 		return false;
+	music_save();
 	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_RESTART, NULL, 0) >= 0;
 }
