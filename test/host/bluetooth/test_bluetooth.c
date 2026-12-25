@@ -663,6 +663,41 @@ static void *mismatched_volume(void *unused) {
 	return NULL;
 }
 
+static void *first_volume(void *cmd) {
+	uint8_t out[11];
+	while (!avrcp_poll_volume(cmd))
+		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+	((uint8_t *)cmd)[0] |= 2;
+	((uint8_t *)cmd)[3] = 9;
+	assert(!avrcp_command(cmd, 14, out));
+	return NULL;
+}
+
+/* AAC frames wait for the first level only: a later one is asked for while they go on. */
+static void test_volume_change(uint8_t *packet) {
+	uint8_t cmd[18], out[11];
+	pthread_t remote;
+	assert(!pthread_create(&remote, NULL, first_volume, cmd));
+	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 12));
+	assert(!pthread_join(remote, NULL) && cmd[13] == 76);
+	assert(avdtp_packet(packet, 672) > 12);
+	for (unsigned i = 0; i < 3; i++) {
+		assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 13 + i));
+		assert(avdtp_packet(packet, 672) > 12);
+		assert(avrcp_poll_volume(cmd) == (i ? 0 : 14));
+	}
+	cmd[0] |= 2;
+	cmd[3] = 9;
+	assert(!avrcp_command(cmd, 14, out));
+	/* The last level follows the answer to the first. */
+	assert(!bt_audio_write_aac((uint8_t[]){1}, 1, 15));
+	assert(avdtp_packet(packet, 672) > 12);
+	assert(avrcp_poll_volume(cmd) == 14 && cmd[13] == 95);
+	/* A sink that stops answering ends the passthrough. */
+	nanosleep(&(struct timespec){.tv_sec = 1, .tv_nsec = 50000000}, NULL);
+	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 15) == -ETIMEDOUT && !bt_aac_limit());
+}
+
 static unsigned remote_level;
 
 static int set_remote_level(unsigned level) {
@@ -782,6 +817,8 @@ static void test_passthrough(void) {
 	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ENOTSUP);
 	assert(!pthread_join(remote, NULL));
 	assert(!bt_aac_limit() && !avdtp_packet(out, sizeof(out)));
+	avrcp_closed();
+	test_volume_change(out);
 	avrcp_closed();
 	/* With no controller channel the first raw frame must never escape. */
 	assert(bt_audio_write_aac((uint8_t[]){1}, 1, 12) == -ETIMEDOUT);

@@ -13,7 +13,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { SBC = 1, AAC = 2, QUEUE = 8192, VOLUME_STEP = 8 };
+enum { SBC = 1, AAC = 2, QUEUE = 8192, VOLUME_STEP = 8, VOLUME_ANSWER_MS = 1000 };
 static const uint8_t caps[][10] = {
 	[SBC] = {1,0,7,6,0,0,0x33,0x15,2,53},
 	[AAC] = {1,0,7,8,0,2,0xc0,1,0x84,0x85}
@@ -27,8 +27,9 @@ struct stream {
 	struct aacenc *aac;
 	unsigned limit, volume, label;
 	unsigned notify_label;
-	uint32_t remote_until;
-	bool remote_pending, volume_said;
+	uint32_t remote_until, volume_asked;
+	bool remote_pending;
+	bool volume_taken; /* the sink set a level of ours on this stream */
 	enum { NOTIFY_NEW, NOTIFY_WAIT, NOTIFY_ARMED, NOTIFY_OFF } notify;
 	enum { VOL_UNKNOWN, VOL_SEND, VOL_WAIT, VOL_READY, VOL_FAILED } volume_state;
 	uint8_t pending[1536];
@@ -138,6 +139,12 @@ unsigned bt_aac_limit(void) {
 	return limit;
 }
 
+static uint32_t volume_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)t.tv_sec * 1000u + t.tv_nsec / 1000000u;
+}
+
 /* AVCTP single packet, panel vendor-dependent SetAbsoluteVolume. Only
  * the controller thread touches the link. Never block it awaiting an ACK. */
 int avrcp_poll_volume(uint8_t *out) {
@@ -153,6 +160,7 @@ int avrcp_poll_volume(uint8_t *out) {
 		memcpy(out, cmd, sizeof(cmd));
 		n = sizeof(cmd);
 		s->volume_state = VOL_WAIT;
+		s->volume_asked = volume_ms();
 	} else if (s && s->playing && volume_send && s->notify == NOTIFY_NEW) {
 		/* AVRCP RegisterNotification, EVENT_VOLUME_CHANGED, interval 0.
 		 * The label remains reserved until CHANGED or rejection. */
@@ -170,17 +178,12 @@ void avrcp_closed(void) {
 	pthread_mutex_lock(&mu);
 	if (stream) {
 		stream->volume_state = VOL_UNKNOWN;
+		stream->volume_taken = false;
 		stream->notify = NOTIFY_NEW;
 		stream->remote_pending = false;
 		stream->pending_bytes = 0;
 	}
 	pthread_mutex_unlock(&mu);
-}
-
-static uint32_t volume_ms(void) {
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (uint32_t)t.tv_sec * 1000u + t.tv_nsec / 1000000u;
 }
 
 static unsigned player_level(unsigned volume) {
@@ -194,7 +197,7 @@ static bool level_set(unsigned asked, unsigned set) {
 
 static void volume_reply(const uint8_t *p, size_t n) {
 	static const uint8_t prefix[] = {0x11,0x0e,9,0x48,0,0,0x19,0x58,0x50,0,0,1};
-	int initial = -1, refused = -1, asked = -1;
+	int initial = -1, refused = -1, asked = -1, changed = -1;
 	pthread_mutex_lock(&mu);
 	struct stream *s = stream;
 	if (s && (s->notify == NOTIFY_WAIT || s->notify == NOTIFY_ARMED) &&
@@ -216,6 +219,7 @@ static void volume_reply(const uint8_t *p, size_t n) {
 					initial = p[14];
 			} else if (p[3] == 13 && s->notify == NOTIFY_ARMED) {
 				s->notify = NOTIFY_NEW;
+				changed = p[14];
 				if (s->playing && volume_send && !volume_send(player_level(p[14]))) {
 					s->volume = p[14];
 					s->remote_until = volume_ms() + 500;
@@ -227,13 +231,14 @@ static void volume_reply(const uint8_t *p, size_t n) {
 	} else if (s && s->volume_state == VOL_WAIT && p[0] == (s->label | 2)) {
 		bool ok = n == 14 && !memcmp(p + 1, prefix, sizeof(prefix)) && level_set(s->volume, p[13]);
 		s->volume_state = ok ? VOL_READY : VOL_FAILED;
-		if (!ok || !s->volume_said)
-			asked = s->volume;
-		s->volume_said = true;
+		s->volume_taken = ok;
+		asked = s->volume;
 	}
 	pthread_mutex_unlock(&mu);
 	if (initial >= 0)
 		printf("bluetooth: headset volume %d\n", initial);
+	if (changed >= 0)
+		printf("bluetooth: headset changed its volume to %d\n", changed);
 	if (refused >= 0)
 		printf("bluetooth: headset has no volume events, answer %02x\n", refused);
 	if (asked >= 0)
@@ -302,7 +307,16 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 			for (unsigned j = 0; j < 1024; j++)
 				s->queue[s->head++ % QUEUE] = 0;
 		}
-		if (s->volume_state == VOL_READY && !s->pending_bytes && s->head == s->tail) {
+		if (s->volume_state == VOL_WAIT && s->volume_taken &&
+		        volume_ms() - s->volume_asked >= VOLUME_ANSWER_MS) {
+			s->volume_state = VOL_FAILED;
+			pthread_mutex_unlock(&mu);
+			return -ETIMEDOUT;
+		}
+		/* The first level must be set before anything is heard. A later one changes the volume
+		 * while the music goes on. */
+		if ((s->volume_state == VOL_READY || s->volume_taken) && !s->pending_bytes &&
+		        s->head == s->tail) {
 			memcpy(s->pending, data, bytes);
 			s->pending_bytes = bytes;
 			pthread_mutex_unlock(&mu);
@@ -403,6 +417,7 @@ static void set_playing(bool playing) {
 	stream->remote_pending = false;
 	stream->pending_bytes = 0;
 	stream->volume_state = VOL_UNKNOWN;
+	stream->volume_taken = false;
 	stream->head = stream->tail = stream->offset = stream->length = 0;
 	pthread_mutex_unlock(&mu);
 	if (playing)
@@ -779,6 +794,8 @@ int avrcp_command(const uint8_t *p, size_t n, uint8_t out[11]) {
 		switch (key) {
 		case BT_VOLUME_UP: case BT_VOLUME_DOWN: case BT_PLAY: case BT_STOP:
 		case BT_PAUSE: case BT_NEXT: case BT_PREVIOUS:
+			if (!(p[6] & 128))
+				printf("bluetooth: headset key %02x\n", key);
 			out[3] = (p[6] & 128) || (media_send && !media_send(key)) ? 9 : 10;
 			break;
 		}
