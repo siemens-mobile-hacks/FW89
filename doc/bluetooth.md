@@ -356,6 +356,12 @@ switched off. `scripts/check.sh` has rows `bluetooth`, `bluetooth-*` and `crysta
 
 - Hardware tests of the E71 and S68; headphone playback on a phone; long playback and Android
   tethering beyond the first check.
+- Not proven on a phone (2026-12-25): that the untuned crystal with GSM off ([hw/bluetooth.md](hw/bluetooth.md#radio-clock))
+  and the missing service pack were what made a headset fall silent.
+- The headset link runs at 44.1 kHz whenever the headset offers it. A 48 kHz file is resampled on the
+  ARM, a third of the CPU at 104 MHz, and with memory timing the emulator plays it at 70 % of real
+  time, or 85 % at the full clock. A 48 kHz link for such a file would go the direct way; it needs
+  the stream to be set up again between tracks.
 - Bluetooth voice (HFP and the PCM path) isn't implemented.
 - SGOLD phones have a BlueMoon controller, which FW89 doesn't drive.
 - A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.
