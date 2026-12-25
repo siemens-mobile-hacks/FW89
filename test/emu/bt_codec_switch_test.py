@@ -88,10 +88,10 @@ class Test:
         self.console('play', '/card/tone.wav')
         at = self.plays(headset, 'connected')
 
-        # The device's page, Audio codec: Automatic (the default), SBC, AAC, ...
+        # The device's page: Disconnect, the stream, two more, Audio codec: Automatic (the default), SBC, AAC, ...
         for choice, codec in ((1, 'sbc'), (2, 'aac')):
             size, links = phone.size(), headset.links
-            self.keys('center', *['down'] * 3, 'center', *['down'] * choice, 'center')
+            self.keys('center', *['down'] * 4, 'center', *['down'] * choice, 'center')
             headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
             after = self.plays(headset, f'{codec} picked')
             assert after >= at, (at, after)

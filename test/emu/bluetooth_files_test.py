@@ -649,7 +649,7 @@ def send_selected(phone, keys):
     start = phone.size()
     assert emu_ok('serial', phone.name, '--send', r'fw89 files option /data/ReadOnly.txt files.info\r',
                   '--expect', 'files: OK', '--timeout', 20)
-    assert phone.wait(re.compile(rb'ui: shown files/file-info keys '), start)
+    assert phone.wait(re.compile(rb'ui: shown files/file-info(?:\+hud)? keys '), start)
     keys('soft_right', 'soft_left', 'up')
     assert emu_ok('shot', phone.name, phone.log.parent / 'send-option.png')
     keys('center')
@@ -1029,7 +1029,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                     disconnect = rx.submit(pc.wait_disconnect)
                     keys('center')
                     assert emu_ok('shot', phone.name, phone.log.parent / 'headset.png')
-                    keys('down', 'down', 'down', 'center', 'down', 'down')
+                    keys('down', 'down', 'down', 'down', 'center', 'down', 'down')
                     assert emu_ok('shot', phone.name, phone.log.parent / 'codecs.png')
                     keys('center')
                     disconnect.result()

@@ -174,6 +174,7 @@ struct player {
 	uint64_t jq_rd, jq_wr, jq_put;
 	uint64_t jq_end; /* the decoder may write below it: jq_rd + jq_bytes at its start */
 	bool no_direct;
+	bool try_direct; /* the sink is back: the next start may go direct again */
 	bool run_direct;
 	unsigned int run_channels; /* the FIFO's, while run_direct */
 	unsigned int sink; /* the wireless sink's rate since playback started on it, 0 */
@@ -944,6 +945,15 @@ static bool path_changed(const struct player *p) {
 	return p->pi.direct && p->pi.raw != (sink_aac_limit(p) != 0);
 }
 
+/* The track went on through the ARM when its sink went away, and the new one may take it direct. */
+static bool direct_again(struct player *p) {
+	bool again = p->try_direct && !p->pi.direct && p->cur && p->cur->id == p->pi.id &&
+	             direct_possible(p, p->cur, required_rate(p));
+
+	p->try_direct = false;
+	return again;
+}
+
 static struct track *detach_next(struct player *p);
 
 /*
@@ -1022,6 +1032,7 @@ static bool match_rate(struct player *p) {
 
 	if (!seekable)
 		ms += (uint32_t)((p->wr - p->rd) * 1000 / p->pi.out_rate);
+	p->try_direct = false;
 	int err = output_path(p, t, !seekable);
 
 	if (!err && seekable) {
@@ -1083,6 +1094,7 @@ static bool sink_awaited(struct player *p) {
 
 	if (p->cfg.out->preferred_rate()) {
 		printf("audiod: the headset is back after %u ms\n", (unsigned int)(us / 1000));
+		p->try_direct = true;
 	} else if (us < SINK_WAIT_MS * 1000u && p->cfg.sink_returns(false)) {
 		p->sink_gone = SINK_AWAITED;
 		return true;
@@ -1611,7 +1623,7 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (play && (!p->running || p->run_rate != rate || p->run_output != p->output) &&
-		        (rate_changed(p) || path_changed(p)) && match_rate(p))
+		        (rate_changed(p) || path_changed(p) || direct_again(p)) && match_rate(p))
 			continue;
 		if (play && !p->running && !p->eos) {
 			unsigned prefill = PREFILL_MS;

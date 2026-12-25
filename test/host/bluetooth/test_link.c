@@ -20,6 +20,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 int platform_bt_write_polled(const uint8_t *data, size_t size) { return platform_bt_write(data, size); }
 int platform_bt_read(uint8_t *data, size_t size) { (void)data, (void)size; return 0; }
 void platform_bt_wait(size_t count, unsigned ms) { (void)count, (void)ms; }
+uint64_t cpu_time_us(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000u + t.tv_nsec / 1000u;
+}
 void platform_bt_kick(void) {}
 void bt_prompt_start(void) {}
 bool bt_prompt_take(void) { return false; }

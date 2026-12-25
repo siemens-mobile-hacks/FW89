@@ -318,6 +318,21 @@ class Sequences(unittest.TestCase):
                             self.assertNotIn('to PCM', r.text)
                             self.assertEqual(r.direct, len(r.x), r.text)
 
+    def test_codec_change(self):
+        """A codec change ends the wireless output for a moment. A song that had to go through the
+        ARM with the old codec goes direct with the new one, without waiting for the next song."""
+        if 'm4a' not in FORMATS or 'mp3' not in FORMATS:
+            self.skipTest('no ffmpeg')
+        for fmt, old, new in (('mp3', 320000, 0), ('m4a', 0, 320000), ('m4a', 320000, 0)):
+            with self.subTest(fmt=fmt, limit=new):
+                r = play('returns=1', f'passthrough={old}', 'wireless=44100',
+                         f'open={self.files(fmt)[0]}', 'limit=11025', 'play', 'played=11025',
+                         'wireless=0', 'release', 'stopped', f'passthrough={new}', 'clear',
+                         'wireless=44100', 'idle')
+                self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                self.assertNotIn('error', r.names())
+                self.assertGreaterEqual(r.direct, len(r.x), r.text)
+
     def test_sink_goes_away(self):
         """A wireless output that goes away pauses the music, whichever way it plays and wherever the
         decoder is; the next play goes on aloud from there (A2-2)."""

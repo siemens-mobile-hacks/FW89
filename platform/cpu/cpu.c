@@ -382,9 +382,9 @@ void cpu_request(enum cpu_client client, enum cpu_level min) {
 	cpu_policy_request(&g_policy, client, min);
 	apply(was);
 	hal_irq_restore(state);
-	/* The SIM asks for its waits' level and gives it up at every exchange: only a new running
-	   clock is worth a line then. */
-	if (client != CPU_CLIENT_SIM || g_fault || clocks_now().run != was.run)
+	/* The SIM and layer 1 ask for their waits' level and give it up at every exchange and every
+	   scanned channel: only a new running clock is worth a line then. */
+	if ((client != CPU_CLIENT_SIM && client != CPU_CLIENT_L1) || g_fault || clocks_now().run != was.run)
 		log_change(was, cpu_client_name(client), false);
 }
 

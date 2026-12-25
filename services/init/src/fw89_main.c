@@ -186,7 +186,7 @@ static struct bus *media_bus(void) {
 
 static int media_volume(unsigned level) {
 	struct bus *bus = media_bus();
-	struct audiod_msg m = {.u.volume = {.level = (int)level}};
+	struct audiod_msg m = {.u.volume = {.level = (int)level, .remote = 1}};
 	return bus ? bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume)) : -1;
 }
 
@@ -198,7 +198,7 @@ static int media_button(enum bt_media_key key) {
 	case BT_NEXT: case BT_PREVIOUS:
 		return bus_send(bus, BUS_EP_MEDIAD, key == BT_NEXT ? MEDIAD_REQ_NEXT : MEDIAD_REQ_PREV, NULL, 0);
 	case BT_VOLUME_UP: case BT_VOLUME_DOWN: {
-		struct audiod_msg m = {.u.volume = {.level = -1, .delta = key == BT_VOLUME_UP ? 1 : -1}};
+		struct audiod_msg m = {.u.volume = {.level = -1, .delta = key == BT_VOLUME_UP ? 1 : -1, .remote = 1}};
 		return bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume));
 	}
 	default:

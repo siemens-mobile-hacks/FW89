@@ -901,6 +901,12 @@ static bool playback_in(const struct bus_msg *m) {
 				ui_status_changed();
 			break;
 		}
+		case AUDIOD_EVT_VOLUME:
+			sdk_audio_volume_heard(sdk_audio_volume_from(a->u.value));
+			/* As the phone's own volume keys, which a call, an alarm or a dialog takes. */
+			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
+				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
+			return true;
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;

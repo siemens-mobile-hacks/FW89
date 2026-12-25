@@ -159,8 +159,8 @@ An audio link sends `0xFF0C` with `00 00` (sleep off) with its first media packe
 after 5 s without traffic or at the end of the link, so that the controller isn't woken for each
 packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the emulator; no stock
 use of it is known, and a phone logs `controller sleep change refused` if it isn't. Every 10 s
-of audio and the end of a stretch log `bluetooth: audio packets=N ms=N writing=N ms slowest=N ms
-longest without credits=N ms all=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long
+of audio and the end of a stretch log `bluetooth: audio packets=N in <pieces>, buffers=N ms=N writing=N ms slowest=N us
+longest without credits=N us all=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long
 wait without credits (`all`: the sum) a slow radio. `bluetooth: radio quality=N rssi=N role=N power=N
 failed=N afh=N` follows, also after 500 ms without credits: the controller's Get Link Quality (255 is
 best; of what the phone receives), Read RSSI (0: in the receiver's golden range), Role Discovery (0:

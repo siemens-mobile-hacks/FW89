@@ -49,6 +49,7 @@
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
  *                        loops N", "ring off" and the ringing's vibration.
+ *   headset volume 0..20  audiod's event for a headset's own volume keys
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
@@ -209,6 +210,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 }
 
 bool fw89_storage_failed(void) {
+	return false;
+}
+
+bool fw89_storage_readonly(void) {
 	return false;
 }
 
@@ -995,6 +1000,12 @@ int main(int argc, char *argv[]) {
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
 			if (sound_start() < 0)
 				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
+		if (!strcmp(av[0], "headset") && ac == 3 && !strcmp(av[1], "volume")) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_VOLUME}};
+			memcpy(m.data, &(uint32_t){(uint32_t)atoi(av[2])}, sizeof(uint32_t));
+			ui_sdk_bus_in(&m);
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {

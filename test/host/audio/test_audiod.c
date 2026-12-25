@@ -2012,6 +2012,21 @@ static void test_service(void) {
 	m.u.volume.delta = 3;
 	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
 	CHECK(status(ui).volume == 3);
+	/* Only a headset's own keys are announced: the phone shows its own at once. */
+	struct bus_msg heard;
+	while (bus_recv(ui, &heard, 50) >= 0)
+		CHECK(heard.h.type != AUDIOD_EVT_VOLUME);
+	m.u.volume.delta = 2;
+	m.u.volume.remote = 1;
+	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
+	ssize_t got;
+	while ((got = bus_recv(ui, &heard, 1000)) >= 0 && heard.h.type != AUDIOD_EVT_VOLUME)
+		;
+	CHECK(got >= 0 && ((struct audiod_msg *)heard.data)->u.value == 5);
+	m.u.volume.level = 5;
+	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
+	while (bus_recv(ui, &heard, 50) >= 0)
+		CHECK(heard.h.type != AUDIOD_EVT_VOLUME);
 
 	/* EQ: a custom set, clamped and stored. */
 	memset(&m, 0, sizeof(m));
@@ -2109,7 +2124,7 @@ static void test_service(void) {
 	start_service(&fo, dir);
 	ui = bus_open(BUS_EP_UI, 0);
 	st = status(ui);
-	CHECK(st.volume == 3 && st.eq == AUDIOD_EQ_CUSTOM && st.output == AUDIOD_OUT_SPEAKER);
+	CHECK(st.volume == 5 && st.eq == AUDIOD_EQ_CUSTOM && st.output == AUDIOD_OUT_SPEAKER);
 	/* Releasing an idle call must not start a zero-rate PCM stream.
 	 * Wait for a second route to bracket the output thread's idle pass. */
 	unsigned idle_starts = fo.starts;

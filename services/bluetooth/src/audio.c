@@ -37,6 +37,7 @@ struct stream {
 	struct bt_sbc sbc;
 	struct aacenc *aac;
 	unsigned aac_bitrate; /* the encoder's */
+	unsigned excess; /* bits the track's AAC is ahead of the sink's limit */
 	bool passing; /* the last packet was the track's own AAC */
 	unsigned limit, volume, label;
 	unsigned notify_label;
@@ -54,7 +55,7 @@ struct stream {
 	uint8_t pool, pool_min;
 	bool behind;
 	uint32_t behind_since, pool_since;
-	uint32_t starved; /* ms without credits */
+	uint32_t starved; /* us without credits */
 	uint32_t behind_starved, behind_timestamp; /* as they were at behind_since */
 	uint32_t waited, carried, watched; /* ms of the last window without credits, of music, and all */
 	bool faster_tried;
@@ -362,6 +363,16 @@ static unsigned absolute_level(unsigned level) {
 	return (level * 127 + 10) / 20;
 }
 
+/* A sink's limit is a peak measured over a second (A2DP 4.5.2.5): single larger frames are fine. */
+static bool within_limit(struct stream *s, size_t bytes) {
+	unsigned bits = s->excess + bytes * 8, share = (uint64_t)s->limit * 1024 / s->rate;
+	unsigned excess = bits > share ? bits - share : 0;
+	if (excess > s->limit / 4)
+		return false;
+	s->excess = excess;
+	return true;
+}
+
 /* The audio bus delivers a headset change asynchronously. Do not echo a
  * stale frame's old level back to the headset before the player catches up. */
 static bool sink_level(struct stream *s, unsigned level) {
@@ -409,9 +420,14 @@ int bt_audio_write_aac(const uint8_t *data, size_t bytes, unsigned level) {
 	for (unsigned i = 0;; i++) {
 		pthread_mutex_lock(&mu);
 		struct stream *s = stream;
-		if (!s || !s->playing || !s->limit || s->volume_state == VOL_FAILED ||
-		        bytes * 8 * s->rate > s->limit * 1024u) {
+		bool fits = s && s->playing && s->limit && (i || within_limit(s, bytes));
+		if (!fits || s->volume_state == VOL_FAILED) {
+			bool said = s && s->playing;
+			unsigned limit = s ? s->limit : 0;
 			pthread_mutex_unlock(&mu);
+			if (said)
+				printf("bluetooth: AAC passthrough refused, %s, %u bytes, limit %u\n",
+				       fits ? "volume" : "bitrate", (unsigned)bytes, limit);
 			return -ENOTSUP;
 		}
 		s->fed = true;
@@ -495,9 +511,9 @@ static bool partial(const struct stream *s, unsigned available, size_t mtu) {
 	       now_ms() - s->queued_at < PARTIAL_MS;
 }
 
-void avdtp_starved(unsigned ms) {
+void avdtp_starved(unsigned us) {
 	if (stream)
-		stream->starved += ms;
+		stream->starved += us;
 }
 
 unsigned avdtp_wait(void) {
@@ -713,7 +729,7 @@ static bool adapt(struct stream *s, unsigned queued, size_t mtu) {
 	/* With credits left the queue is long because this thread didn't get to run, or by the
 	 * player's choice. At the start it is, too, while the sink's buffer fills. */
 	s->watched = behind;
-	s->waited = s->starved - s->behind_starved;
+	s->waited = (s->starved - s->behind_starved) / 1000;
 	s->carried = (uint64_t)(s->timestamp - s->behind_timestamp) * 1000 / s->rate;
 	bool slow = s->behind && s->waited * 2 >= behind && s->carried + PACKET_MS < behind;
 	s->behind_since = t;

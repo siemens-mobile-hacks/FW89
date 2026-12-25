@@ -477,14 +477,18 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 					set_int(s, KEY_CALL_VOLUME, level);
 				return err;
 			}
+			player_status(s->pl, &st);
+			/* A headset also reports the level it was given, as it connects. */
+			bool told = m->u.volume.remote && level != st.volume;
 			if (level < 0) {
-				player_status(s->pl, &st);
 				level = st.volume + m->u.volume.delta;
 				level = level < 0 ? 0 : level > AUDIOD_VOLUME_MAX ? AUDIOD_VOLUME_MAX : level;
 			}
 			err = player_set_volume(s->pl, (unsigned int)level);
 			if (!err)
 				set_int(s, KEY_VOLUME, level);
+			if (!err && told)
+				on_event(s, AUDIOD_EVT_VOLUME, &(struct audiod_msg){.u.value = (uint32_t)level}, sizeof(m->u.value));
 			return err;
 		}
 		case AUDIOD_REQ_EQ: {
