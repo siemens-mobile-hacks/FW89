@@ -85,6 +85,8 @@ bool ui_theme_plain(void);
 int ui_theme_show(const char *variant);
 void ui_theme_load(const char *variant);
 int ui_theme_store(const char *variant);
+/* The envelope in the status bar, kept over a restart (ui/sdk/sdk_ui.c). */
+void ui_message_new(bool on);
 lv_color_t ui_color(enum ui_color c);
 lv_opa_t ui_color_opa(enum ui_color c);
 const lv_font_t *ui_font(enum ui_type t);

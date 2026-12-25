@@ -1112,7 +1112,7 @@ ringing at the restart does.
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
 - The notice of a new message names the contact, else the number or the name the sender gave. The
-  envelope in the status bar stays until the list was in front.
+  envelope in the status bar stays until the list was in front, over a restart too.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
   message and sends it again after a delete ([../gsm.md](../gsm.md#messages)).

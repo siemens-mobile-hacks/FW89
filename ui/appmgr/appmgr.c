@@ -2228,8 +2228,7 @@ uint32_t ui_appmgr_tick(void) {
 	/* Seen once the list is in front, not a message or a draft left open. */
 	if (ui_status.message && built && built->app && !strcmp(built->app->def->id, "messages") &&
 	        !strcmp(built->def->id, "messages")) {
-		ui_status.message = false;
-		ui_status_bar_changed();
+		ui_message_new(false);
 	}
 #ifdef FW89_UI_BLUETOOTH
 	next = ui_tick_min(next, ui_bt_tick());

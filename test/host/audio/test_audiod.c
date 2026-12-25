@@ -2145,8 +2145,10 @@ static void test_service(void) {
 	CHECK(status(ui).call_volume == 5);
 	CHECK_INT(call_volume(ui, 2, 0), 0);
 	WAIT_UNTIL(__atomic_load_n(&voice_level, __ATOMIC_SEQ_CST) == 2);
-	CHECK_INT(call_volume(ui, 0, 0), -ERANGE);
 	CHECK_INT(call_volume(ui, 6, 0), -ERANGE);
+	CHECK_INT(call_volume(ui, 0, 0), 0);
+	CHECK(status(ui).call_volume == 4);
+	CHECK_INT(call_volume(ui, 2, 0), 0);
 	CHECK(voice_running() && status(ui).volume == music);
 	bus_close(ui);
 	audiod_stop();

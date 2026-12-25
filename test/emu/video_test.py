@@ -468,7 +468,8 @@ class Video:
         return ok
 
     def pause(self):
-        self.send('video pause')
+        # The key is the video's while it is in front, not the music queue's.
+        uidemo.emu_ok('key', self.name, uidemo.Phone(self.name, self.a.board).keys['play_pause'])
         # Paused by the phone's account, however long the command took to land on a busy host.
         deadline = emu.PhoneDeadline(self.name, 10)
         a = self.state()

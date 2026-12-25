@@ -37,7 +37,7 @@ int sntp_decode(const uint8_t *r, size_t n, const uint8_t cookie[8], int64_t ela
 	if (mode != 4 || version < 3 || version > 4 || memcmp(r + 24, cookie, 8))
 		return -EBADMSG;
 	if (!r[1])
-		return -EAGAIN;
+		return -EBUSY; /* it asks to be left alone for a while */
 	if (leap == 3 || r[1] > 15 || elapsed_ns < 0 || elapsed_ns > SNTP_WAIT_MS * (NS / 1000))
 		return -EBADMSG;
 	int64_t rx = stamp(r + 32), tx = stamp(r + 40);

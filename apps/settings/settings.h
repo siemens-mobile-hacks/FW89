@@ -26,6 +26,7 @@ const char *st_free_text(char *buf, size_t len, const char *dir);
 
 /* Date and time (datetime.c). */
 void datetime_push(fw89_app *app);
+void datetime_changed(void);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);
 

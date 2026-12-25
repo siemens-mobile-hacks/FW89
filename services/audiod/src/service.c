@@ -500,7 +500,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
 					                                         : level;
 				}
-				err = player_set_call_volume(s->pl, (unsigned int)level);
+				err = player_set_call_volume(s->pl, level                ? (unsigned int)level
+				                                    : s->cfg.call_volume ? s->cfg.call_volume
+				                                                         : 3);
 				if (!err)
 					set_int(s, KEY_CALL_VOLUME, level);
 				return err;

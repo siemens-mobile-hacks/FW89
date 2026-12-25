@@ -1048,8 +1048,7 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			}
 			struct fw89_sms newest;
 			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
-				ui_status.message = true;
-				ui_status_bar_changed();
+				ui_message_new(true);
 				char name[64], text[160];
 				bool known = fw89_contact_find(newest.number, name, sizeof(name), NULL) > 0 &&
 				             fw89_sms_named(newest.id) == 0;
@@ -1144,6 +1143,7 @@ enum {
 	SYS_ICONS, /* one for each enum fw89_icon_group */
 	SYS_ICONS_LAST = SYS_ICONS + FW89_ICON_GROUPS - 1,
 	SYS_TIME_AUTO,
+	SYS_MESSAGE_NEW,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1171,6 +1171,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_SYSTEM, "icons_system", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_STATUS, "icons_status", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
+        SETTINGS_KEY_BOOL(SYS_MESSAGE_NEW, "message_new", 0), /* the envelope, over a restart */
 };
 
 static const struct settings_ns sys_ns = {
@@ -1202,6 +1203,14 @@ static int sys_store(uint16_t key, int32_t value) {
 		return -errno;
 	return sys_keys[key - 1].type == SETTINGS_BOOL ? settings_set_bool(sys, key, value)
 	                                               : settings_set_int(sys, key, value);
+}
+
+void ui_message_new(bool on) {
+	if (ui_status.message == on)
+		return;
+	ui_status.message = on;
+	ui_status_bar_changed();
+	sys_store(SYS_MESSAGE_NEW, on);
 }
 
 int ui_theme_store(const char *variant) {
@@ -1550,6 +1559,9 @@ int fw89_sys_reset(void) {
 	int icons = fw89_icon_pack_reset();
 	if (icons < 0 && !first)
 		first = icons;
+	int call = sdk_audio_call_volume_reset();
+	if (call < 0 && !first)
+		first = call;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }
@@ -1734,6 +1746,7 @@ void ui_sdk_start(struct bus *bus) {
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
+		ui_status.message = settings_get_bool(sys, SYS_MESSAGE_NEW);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);

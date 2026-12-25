@@ -197,7 +197,8 @@ struct audiod_msg {
 		struct {
 			int8_t level; /* absolute level, or -1 to use delta */
 			int8_t delta; /* relative change when level is -1 */
-			uint8_t call; /* 1: the calls' level, from 1 to AUDIOD_CALL_VOLUME_MAX */
+			uint8_t call; /* 1: the calls' level, from 1 to AUDIOD_CALL_VOLUME_MAX, or 0 for
+			              the phone's default */
 		} volume;
 		struct {
 			uint8_t preset;                /* enum audiod_eq_preset */
