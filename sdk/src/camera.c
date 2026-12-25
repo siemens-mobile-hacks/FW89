@@ -183,7 +183,7 @@ int fw89_camera_dump(unsigned index, int fd) {
 static const uint16_t video_sizes[][4] = {{176, 144, 8, 80}, {320, 240, 6, 80}};
 
 static struct {
-	bool on, test, avi;
+	bool on, test, avi, kept; /* kept: a part of it is on the card for certain */
 	int fd, error, sound;
 	unsigned size;
 	void *work;
@@ -254,6 +254,7 @@ static int sync_fragments(void) {
 	rec.fragments = st.fragments;
 	uint64_t start = mono_us();
 	int ret = fsync(rec.fd) < 0 ? -errno : 0;
+	rec.kept |= !ret;
 	rec.t_write += mono_us() - start;
 	return ret;
 }
@@ -442,8 +443,10 @@ int fw89_camera_record_stop(void) {
 	int end = enc_rec_end(rec.r, mono_us());
 	if (!ret)
 		ret = end;
-	if (fsync(rec.fd) < 0 && !ret)
-		ret = -errno;
+	if (fsync(rec.fd) < 0)
+		ret = ret ? ret : -errno;
+	else
+		rec.kept = true;
 	struct enc_rec_stats st;
 	enc_rec_get_stats(rec.r, &st);
 	uint64_t span = mono_us() - rec.start_us;
@@ -472,6 +475,8 @@ int fw89_camera_record_stop(void) {
 	        (unsigned long)(rec.t_sound / n / 100 % 10), (unsigned long)(rec.t_preview / n / 1000),
 	        (unsigned long)(rec.t_preview / n / 100 % 10), (unsigned long)(rec.t_wait / n / 1000),
 	        (unsigned long)(rec.t_wait / n / 100 % 10));
+	if (!rec.kept)
+		ret = -ENODATA;
 	record_free();
 	return ret;
 }

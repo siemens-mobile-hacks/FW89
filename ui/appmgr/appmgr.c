@@ -1851,6 +1851,10 @@ static void dispatch(const struct fw89_key *k) {
 	}
 	if (k->role == FW89_ROLE_PLAY_PAUSE) {
 		if (k->type == FW89_KEY_PRESS && !ui_call_live()) {
+			/* A video in front is what plays, not the queue. */
+			struct fw89_app *v = app_by_id("video");
+			if (v && fg == v && !sw_open && v->def->key && v->def->key(v, k))
+				return;
 			struct fw89_app *m = app_by_id("music");
 			media_toggle(!(m && fg == m && !sw_open));
 		}

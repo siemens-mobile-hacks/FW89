@@ -845,6 +845,18 @@ static void set_level(struct viewer *v, unsigned level) {
 		render(v);
 }
 
+/* The level nearest to the scale shown; Fit stays Fit. */
+static unsigned same_scale(const struct viewer *v) {
+	float l[MAX_LEVELS];
+	unsigned centre, n = levels(v, l, &centre), best = 1;
+	if (!zoomed(v) || v->scale <= 0)
+		return v->level;
+	for (unsigned i = 2; i < n; i++)
+		if (l[i] * l[best] <= v->scale * v->scale)
+			best = i;
+	return best;
+}
+
 static void free_copies(struct viewer *v) {
 	free(v->fit.px);
 	free(v->zoom.px);
@@ -1432,7 +1444,7 @@ static void view_build(fw89_screen *s) {
 		v->has_img = true;
 		/* The view may have changed size (full screen): the levels with it. */
 		if (v->fit.px)
-			set_level(v, v->level);
+			set_level(v, same_scale(v));
 		else
 			render(v);
 		update_bars(v);

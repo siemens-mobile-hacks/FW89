@@ -516,6 +516,17 @@ static void test_card_pulled(void) {
 	CHECK(stands(CARD, 50000));
 	CHECK(plays_on(CARD, 50000));
 
+	/* Another card at once, without them: the queue waits for its own. */
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0 && mkdir(MEDIAD_ROOT_CARD, 0755) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(CARD));
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(rmdir(MEDIAD_ROOT_CARD) == 0 && rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+	CHECK(stands(CARD, 50000));
+
 	/* Not if something else was played meanwhile. */
 	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
 	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);

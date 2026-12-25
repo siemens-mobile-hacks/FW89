@@ -627,6 +627,9 @@ static void storage_in(struct daemon *d, const struct bus_msg *m) {
 			d->card_away = false;
 			/* A scan that runs now has seen the card's folder empty, or part of it. */
 			scan_end(d);
+			/* This may be another card, whose scan takes the songs out of the queue. */
+			if (d->card_gone && m->h.type != STORAGED_EVT_REMOVED)
+				mediad_queue_hold(d->md, MEDIAD_ROOT_CARD);
 			d->card_gone = m->h.type == STORAGED_EVT_REMOVED;
 			if (d->card_gone)
 				card_pulled(d);
