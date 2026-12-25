@@ -225,18 +225,20 @@ the image twice.
   - `queue.m3u8` holds the paths, so it survives a new index. Without an index that opens (damaged,
     or of another version) it is loaded after the first scan, as it is after a read error. Until then
     nothing is saved over it, unless the user makes or clears a queue.
-  - `queue.state` holds the play order, position, current path, shuffle and repeat.
+  - `queue.state` and `queue.state2` hold the play order, position, current path, shuffle and repeat.
+    They are written in turn and in place, and end with a number and a checksum: the newer whole one
+    counts. On a full volume each removal and rename takes seconds, and a switch-off doesn't wait
+    that long.
   - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job
     ("Saving", below). After a restart, `mediad_resume` plays from the saved position.
   - The two files are written one after the other. A state whose current path isn't the song at its
     place in the queue is another queue's (a power cut came between them): the order is then the
     list's, from that song if the queue has it, else from the start.
-- **Power cuts** (D28): every file in the cache directory is replaced through lib/safefile, and
+- **Power cuts** (D28): every other file in the cache directory is replaced through lib/safefile, and
   `mediad_create` first finishes any rename a cut interrupted. lib/safefile removes the target
   before renaming (`rename()` never replaces one, D28), so a cut can leave only `<file>.tmp`; it is
   taken when it is whole: `library.idx` must open (`mdx_open`), `thumbs.pack` must have its records
-  up to the end of the file, `queue.state` must have the size its queue length gives, and
-  `queue.m3u8` must end with the comment line `#FW89-QUEUE-END` (written only in this file; players
+  up to the end of the file, and `queue.m3u8` must end with the comment line `#FW89-QUEUE-END` (written only in this file; players
   skip it as a comment). Any other `.tmp` is removed. Saved playlists (`mediad_queue_save`) are
   written the same way but not recovered: they are on the card. `test/host/media/test_mediad.c` cuts
   every step of each of these updates.
@@ -361,7 +363,7 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
 - **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
   and every 60 s while playing, with the position. Except for a stop, that waits until nothing was
   asked of mediad for 2 s: on a full volume a save takes seconds, and the UI waits for the answer to
-  a key's request. The state file is written on a thread of its own (`src/writer.c`), which ends
+  a key's request. The state is written on a thread of its own (`src/writer.c`), which ends
   after it, so requests are answered during the write; only a new list is written by the service. `queue.m3u8` is written only when the list
   changed.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI

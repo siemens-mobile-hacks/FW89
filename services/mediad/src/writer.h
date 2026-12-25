@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Replaces one small file (lib/safefile) on a thread of its own, below the service: on a full
- * volume that takes seconds, and whoever asks the service something would wait for them.
+ * Keeps the newest contents of something small in two files, written in turn and in place, on a
+ * thread of its own below the service. On a full volume every change of a file or of its name takes
+ * seconds: lib/safefile's removal and rename would come after a switch-off gave up waiting, and
+ * whoever asks the service something would wait for them. The contents tell the newer file and a
+ * damaged one (a cut in the write) by themselves.
  */
 #ifndef FW89_MEDIAD_WRITER_H
 #define FW89_MEDIAD_WRITER_H
@@ -13,7 +16,8 @@
 struct md_writer {
 	pthread_mutex_t mu;
 	pthread_t thread;
-	const char *path;
+	const char *path[2];
+	unsigned at; /* the one to write next: the older or damaged one */
 	void *next; /* the contents to write next: only the newest are kept */
 	size_t next_n;
 	bool running; /* until its last write is done */
@@ -21,8 +25,8 @@ struct md_writer {
 	bool failed; /* the last write */
 };
 
-/* path is the caller's string. */
-void md_writer_init(struct md_writer *w, const char *path);
+/* The paths are the caller's strings. */
+void md_writer_init(struct md_writer *w, const char *path, const char *path2);
 /* Takes data, of md_malloc(), over. false: no thread could be started, and it was written or
  * failed here. */
 bool md_writer_put(struct md_writer *w, void *data, size_t n);

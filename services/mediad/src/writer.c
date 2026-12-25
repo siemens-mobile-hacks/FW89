@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <fcntl.h>
 #include <sched.h>
 #include <stdio.h>
-
-#include <safefile/safefile.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "internal.h"
 #include "writer.h"
@@ -12,12 +14,34 @@
 #define WRITER_STACK 12288
 #endif
 
-static bool write_out(const char *path, void *data, size_t n) {
-	bool ok = safefile_replace(path, data, n) == 0;
-	if (!ok)
-		printf("mediad: %s not saved\n", path);
+static int put(const char *path, const char *data, size_t n) {
+	int fd = open(path, O_WRONLY | O_CREAT, 0644), err = 0;
+	struct stat st;
+	if (fd < 0)
+		return -errno;
+	for (size_t at = 0; at < n && !err;) {
+		ssize_t w = write(fd, data + at, n - at);
+		if (w > 0)
+			at += (size_t)w;
+		else if (!w || errno != EINTR)
+			err = w ? -errno : -EIO;
+	}
+	if (!err && (fstat(fd, &st) < 0 || ((size_t)st.st_size != n && ftruncate(fd, (off_t)n) < 0) ||
+	                    fsync(fd) < 0))
+		err = -errno;
+	if (close(fd) < 0 && !err)
+		err = -errno;
+	return err;
+}
+
+static bool write_out(struct md_writer *w, void *data, size_t n) {
+	int err = put(w->path[w->at], data, n);
 	md_free(data);
-	return ok;
+	if (err)
+		printf("mediad: %s not saved %d\n", w->path[w->at], err);
+	else
+		w->at ^= 1;
+	return !err;
 }
 
 static void *writer_main(void *arg) {
@@ -28,7 +52,7 @@ static void *writer_main(void *arg) {
 		size_t n = w->next_n;
 		w->next = NULL;
 		pthread_mutex_unlock(&w->mu);
-		bool ok = write_out(w->path, data, n);
+		bool ok = write_out(w, data, n);
 		pthread_mutex_lock(&w->mu);
 		w->failed = !ok;
 	}
@@ -37,9 +61,10 @@ static void *writer_main(void *arg) {
 	return NULL;
 }
 
-void md_writer_init(struct md_writer *w, const char *path) {
+void md_writer_init(struct md_writer *w, const char *path, const char *path2) {
 	pthread_mutex_init(&w->mu, NULL);
-	w->path = path;
+	w->path[0] = path;
+	w->path[1] = path2;
 }
 
 static bool start(struct md_writer *w) {

@@ -15,7 +15,7 @@ struct mediad {
 	unsigned n_roots;
 	char cache_dir[MD_DIR_MAX], playlist_dir[MD_DIR_MAX];
 	char idx_path[MD_DIR_MAX + 16], pack_path[MD_DIR_MAX + 16];
-	char queue_path[MD_DIR_MAX + 16], state_path[MD_DIR_MAX + 16];
+	char queue_path[MD_DIR_MAX + 16], state_path[MD_DIR_MAX + 16], state_path2[MD_DIR_MAX + 16];
 	struct md_thumb_cfg tc;
 
 	struct mdx idx;
@@ -36,6 +36,7 @@ struct mediad {
 	uint32_t rng;
 	uint32_t failures;
 	struct md_writer state_writer;
+	uint32_t state_seq; /* of the newest state */
 	bool queue_saved;  /* queue_path holds items */
 	bool queue_unread; /* queue_path holds a queue that couldn't be loaded yet: not overwritten */
 	bool queue_held;   /* queue_path holds the queue as it was with the drive that is out: not

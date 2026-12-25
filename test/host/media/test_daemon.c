@@ -184,20 +184,22 @@ struct file {
 	size_t n;
 };
 
+/* The newer of the state's two files, by the number before the sum at its end. */
 static struct file saved(void) {
-	struct file s = {0};
-	char path[300];
-	snprintf(path, sizeof(path), "%s/queue.state", cache);
-	/* lib/safefile removes the old file just before it renames the new one. */
-	FILE *f = NULL;
-	for (int i = 0; i < 60 && !(f = fopen(path, "rb")); i++)
-		sleep_ms(5);
-	CHECK(f != NULL);
-	if (f) {
-		s.n = fread(s.data, 1, sizeof(s.data), f);
+	struct file s[2] = {0};
+	uint32_t seq[2] = {0};
+	for (int i = 0; i < 2; i++) {
+		char path[300];
+		snprintf(path, sizeof(path), "%s/queue.state%s", cache, i ? "2" : "");
+		FILE *f = fopen(path, "rb");
+		if (!f)
+			continue;
+		s[i].n = fread(s[i].data, 1, sizeof(s[i].data), f);
 		fclose(f);
+		if (s[i].n > 8)
+			memcpy(&seq[i], s[i].data + s[i].n - 8, 4);
 	}
-	return s;
+	return s[seq[1] > seq[0]];
 }
 
 /* Waits for it up to 3 s: the write has a thread of its own. */
@@ -614,7 +616,7 @@ int main(int argc, char **argv) {
 	}
 	rmdir(MEDIAD_ROOT_CARD "-away");
 	mkdir(MEDIAD_ROOT_CARD, 0755);
-	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state"};
+	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state", "queue.state2"};
 	for (size_t i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
 		snprintf(path, sizeof(path), "%s/%s", cache, old[i]);
 		unlink(path);

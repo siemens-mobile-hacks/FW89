@@ -204,6 +204,9 @@ const struct hal_board_facts *hal_board_facts(void) {
 uint32_t storage_progress_ms(void) {
 	return 0;
 }
+void pmb887x_start_goes_on(void) {
+}
+
 void storage_progress_begin(unsigned total, unsigned block_kib) {
 	(void)total, (void)block_kib;
 }
