@@ -51,7 +51,7 @@ ALLOWED = {
     'ui:ui_thread': {'on': 6, 'off': 3},
     'logs': {'on': 2, 'off': 2},
     'fw89_main:report_thread': {'on': 1, 'off': 1},
-    'fw89_main:stack_thread': {'on': 1, 'off': 0},
+    'gsm:stack_thread': {'on': 1, 'off': 0},
 }
 
 HEAD = re.compile(r'wakeups: ms=(\d+) instants=(\d+)')

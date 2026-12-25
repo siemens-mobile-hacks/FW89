@@ -116,8 +116,16 @@ class Phone:
     def output(self, line, timeout=60):
         """A command's output up to the "logs: flush" that follows it."""
         start = self.size()
-        if not self.send(line, r'.', timeout) or not self.send('fw89 logs flush',
-                                                                r'logs: flush -?\d+', timeout):
+        if not self.send(line, r'.', timeout):
+            return None
+        # The flush can overtake a long output: first the console rests, 10 s at most.
+        size = -1
+        for _ in range(20):
+            if size == self.size():
+                break
+            size = self.size()
+            emu_ok('wait', self.name, '--seconds', 0.5)
+        if not self.send('fw89 logs flush', r'logs: flush -?\d+', timeout):
             return None
         text = self.text(start)
         return text[:text.rfind('logs: flush')]
@@ -344,11 +352,13 @@ def switch_off(a, phone, failures):
     keys = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
     # The boot's END, held to switch on: until its release an END press only extends the hold.
     # Console lines only: the dmesg.log printed earlier holds the same lines with a time stamp.
+    # Another line's start can be before the release's.
     deadline = emu.PhoneDeadline(phone.name, 60)
     while True:
         log = phone.text(0)
         held = [m.end() for m in re.finditer(r'(?m)^input: END held at start', log)]
-        if not held or re.search(r'(?m)^input: END released', log[held[-1]:]):
+        if not held or re.search(r'(?m)^(?!\d{4}-).*input: END released',
+                                    log[held[-1]:]):
             break
         if deadline.expired():
             failures.append('switch-off: no "input: END released"')
