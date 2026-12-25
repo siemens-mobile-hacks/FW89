@@ -106,7 +106,7 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	struct siesexit_exit e, got, off_rec;
 	struct exitlog_crash out;
 	struct exitlog_boot b;
-	static uint8_t report[8900], back[8900], buf[SIESEXIT_COMPACT_BUF];
+	static uint8_t report[8900], back[8900], buf[EXITLOG_BUF];
 	uint32_t pos = 0, off, len;
 	uint16_t seq;
 	bool formatted;
@@ -174,10 +174,22 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	        name, crashes, exit_only);
 	/* The start after: compaction leaves room for a whole crash again. */
 	CHECK(exitlog_boot_open(&m.f, &s, &formatted) == 0, "%s: open 3", name);
+	const uint16_t newest = s.seq;
+	const uint16_t whole = (uint16_t)(newest - exit_only);
+	for (pos = 0; exitlog_next_unchecked(&m.f, &s, &pos, &off, &seq, &got) > 0;)
+		siesexit_mark(&m.f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED);
 	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, sizeof(report), buf, sizeof(buf), &b) == 0 &&
 	                b.compacted == 1 && b.free >= exitlog_crash_space(sizeof(report)) + EXITLOG_RESERVE,
 	        "%s: compacted %d, free %u", name, b.compacted, (unsigned)b.free);
 	stock_ok(&m, "compacted");
+	/* The newest crashes are still there though they were read, the last whole report too. */
+	uint32_t at_seq[2];
+	CHECK(exitlog_newest(&m.f, at_seq, 2) == 2 && siesexit_read_exit(&m.f, at_seq[1], &got, &seq) == 0 &&
+	                seq == newest && got.type == 7,
+	        "%s: the newest crash kept (seq %u of %u)", name, seq, newest);
+	CHECK(siesexit_read_payload(&m.f, &s, EXITLOG_KIND, whole, back, sizeof(back), &len) == 0 &&
+	                len == sizeof(report) && !memcmp(back, report, len),
+	        "%s: the last whole report kept", name);
 
 	/* A damaged region: the crash writes nothing, the next start formats it. */
 	uint32_t at = layout == SIESEXIT_AHALF ? (s.end / 16) * 32 + s.end % 16 + 32 * 4 : s.end + 64;

@@ -107,7 +107,8 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unchecked FW89 record to `crash-<n>.log` and
   marks it checked. On SGOLD2 it also adds a turn-off record with the PMIC's reason, and compacts
-  the region when it is nearly full. A compaction's erase holds `/data`'s MTD lock, because the
+  the region when it is nearly full. Its newest 24 KiB stay: the last two crashes with their reports,
+  which the stock's own compaction would drop as already read. A compaction's erase holds `/data`'s MTD lock, because the
   region shares a read-while-write partition with the end of `/data`.
 - A RAM-boot image contains none of this code (`tools/ramboot/check_flash_writes.py`).
 

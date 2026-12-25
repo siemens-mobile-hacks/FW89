@@ -838,7 +838,7 @@ static void exit_boot(void) {
 	uint32_t up_ms, rt_s;
 	const char *info[SIESEXIT_INFO_STRINGS];
 	struct exitlog_boot b;
-	uint8_t *buf = malloc(SIESEXIT_COMPACT_BUF);
+	uint8_t *buf = malloc(EXITLOG_BUF);
 
 	stamps(&up_ms, &rt_s);
 #if LOGS_SGOLD
@@ -853,7 +853,7 @@ static void exit_boot(void) {
 	turnoff.counter = up_ms;
 	exit_info(info);
 	ret = buf ? exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL,
-	                    sizeof(struct crash_record), buf, SIESEXIT_COMPACT_BUF, &b)
+	                    sizeof(struct crash_record), buf, EXITLOG_BUF, &b)
 	          : -ENOMEM;
 	free(buf);
 	if (ret == -ENOMEM) {

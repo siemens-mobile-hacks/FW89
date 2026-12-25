@@ -176,9 +176,12 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
         uint32_t report_len, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out) {
 	memset(out, 0, sizeof(*out));
-	if (s->free < EXITLOG_RESERVE + exitlog_crash_space(report_len) + SIESEXIT_HEAD +
-	                      SIESEXIT_EXIT_LEN) {
-		int ret = siesexit_compact(f, s, buf, buf_size);
+	const uint32_t want = EXITLOG_RESERVE + exitlog_crash_space(report_len) + SIESEXIT_HEAD +
+	                      SIESEXIT_EXIT_LEN;
+	if (s->free < want) {
+		uint32_t room = s->capacity > want ? s->capacity - want : 0;
+		int ret = siesexit_compact_crashes(f, s, EXITLOG_KIND,
+		        room < EXITLOG_KEEP ? room : EXITLOG_KEEP, buf, buf_size);
 		out->compacted = ret == 0 ? 1 : ret == SIESEXIT_ERR_NOTNEEDED ? 0 : ret;
 		if (ret < 0 && ret != SIESEXIT_ERR_NOTNEEDED) {
 			/* Whatever is left: a failed write-back leaves only interrupted records. */
