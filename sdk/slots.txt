@@ -2,7 +2,7 @@
 #
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
-# assign" only. A released line never changes, also when its function is gone.
+# assign" only. A line changes only when its function outgrew it, and stays when it is gone.
 # checksum 3a6c7df4
 __aeabi_d2f flash 0x0 256 arm
 __aeabi_d2iz flash 0x100 160 arm
