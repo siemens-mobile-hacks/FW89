@@ -21,7 +21,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Telephony, Messages, SIM menu, speed dial, GPRS | yes | not built. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
+| Telephony, Messages, SIM menu, speed dial, GPRS | yes | not built. The END menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
@@ -30,9 +30,9 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |
-| **P9** Restart | yes | `-ENOTSUP`, "unavailable" in the menu | find the stock's restart sequence, prove it in the emulator, then on a phone |
+| **P9** Restart | yes | `-ENOTSUP`, not in the END menu | find the stock's restart sequence, prove it in the emulator, then on a phone |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | no: opening one says so | the updater for the PMB8875: its memory map, 8 MiB, display and card drivers, the flash windows and mixed protection map; and P9 |
-| **P10** Switch-off steps | audio and radios stopped in order | flush and sync only | with P3 and telephony |
+| **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
 | **P11** Panels and side keys | – | C65 straps 29 and 2F, C72 36, CF75 37 select controllers FW89 doesn't drive; side keys of the CX75, M75 and CF75 (stock codes 14 and 15) do nothing | [hw/sgold-board-facts.md](hw/sgold-board-facts.md) |
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
 | Sound outside the S66 and S65 | – | the DSP needs the 0602 mask; other phones start without sound | |
@@ -51,7 +51,8 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 
 ## Reduced on purpose in the SGOLD RAM image
 
-The RAM image must fit code and data into 8 MiB. It leaves out Terminal, Video, Browser, Calculator,
+The RAM image must fit code and data into 8 MiB. It leaves out Java
+([java.md](java.md#midlet-heap-on-the-s66)), Terminal, Video, Browser, Calculator,
 Calendar, Notes, the converters, the timers, Gallery and World time, Vorbis and FLAC, powerd and the
 SIM start. The DSP starts with the first sound, which keeps the cable's clock until then.
 

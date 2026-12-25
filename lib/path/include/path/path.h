@@ -36,8 +36,11 @@ int path_join(char *dst, size_t cap, const char *base, const char *rel);
 int path_join_safe(char *dst, size_t cap, const char *root, const char *rel);
 
 /* True if the normalised path is dir itself or inside it (component-wise: "/data2" is not
- * inside "/data"). */
+ * inside "/data"). Inside /data and /card names count as their file systems take them, ignoring
+ * the case of ASCII letters. */
 bool path_is_within(const char *path, const char *dir);
+/* True if both normalised paths name the same file or folder, by the same rule. */
+bool path_same(const char *a, const char *b);
 
 /* The last component ("" for "/" and for a path ending in "/"). Points into path. */
 const char *path_basename(const char *path);

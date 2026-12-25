@@ -241,7 +241,8 @@ static void rescan(void *ctx) {
 
 void files_media_changed(struct files *f, const char *path) {
 	if (!fw89_path_within(path, FW89_DIR_CARD) && !fw89_path_within(path, "/data/music") &&
-	        !fw89_path_within("/data/music", path))
+	        !fw89_path_within("/data/music", path) && !fw89_path_within(path, "/data/Sounds") &&
+	        !fw89_path_within("/data/Sounds", path))
 		return;
 	fw89_timer_stop(f->rescan);
 	f->rescan = NULL;

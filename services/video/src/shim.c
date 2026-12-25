@@ -90,14 +90,15 @@ void video_bench_read(struct video_bench *out) {
 }
 #endif
 
-/* The library for one more video: 0, or -ENOPKG when it isn't installed (or the store is busy). */
+/* The library for one more video: 0 or video_library_ops.open's error, with -EAGAIN for a store
+   that is busy: video_open's -EBUSY is another video. */
 static int hold(void) {
 	pthread_mutex_lock(&lock);
 	int ret = 0;
 	if (!users) {
 		ret = ops ? ops->open(ENGINE, names, F_COUNT, fn, &handle) : -ENOPKG;
 		if (ret)
-			ret = ret == -EBUSY ? -EBUSY : -ENOPKG;
+			ret = ret == -EBUSY ? -EAGAIN : ret;
 		else {
 			((void (*)(const struct video_library_ops *))fn[F_SET_OPS])(ops);
 			((int (*)(const char *))fn[F_FFMPEG_USE])(ffmpeg_set ? ffmpeg : NULL);

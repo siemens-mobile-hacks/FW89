@@ -33,13 +33,14 @@ void dec_set_library_ops(const struct dec_library_ops *o) {
 	ops = o;
 }
 
-static const struct dec_backend *hold(unsigned which) {
-	const struct dec_backend *b = NULL;
+static int hold(unsigned which, const struct dec_backend **b) {
+	int ret = 0;
 
 	pthread_mutex_lock(&lock);
 	if (!users && ops) {
 		void *addrs[COUNT];
-		if (ops->open(LIBRARY, names, COUNT, addrs, &handle) == 0) {
+		ret = ops->open(LIBRARY, names, COUNT, addrs, &handle);
+		if (ret == 0) {
 			for (unsigned i = 0; i < COUNT; i++)
 				real[i] = addrs[i];
 			users = 1;
@@ -47,9 +48,13 @@ static const struct dec_backend *hold(unsigned which) {
 	} else if (users)
 		users++;
 	if (users)
-		b = real[which];
+		*b = real[which];
+	else if (ret != -ENOMEM)
+		ret = DEC_ERR_UNSUPPORTED;
+	else
+		ret = DEC_ERR_NOMEM;
 	pthread_mutex_unlock(&lock);
-	return b;
+	return ret;
 }
 
 static void release(void) {
@@ -63,9 +68,9 @@ static int proxy_open(unsigned which, void *state, const struct dec_reader *rd,
         const struct dec_probe *p) {
 	struct proxy *x = state;
 
-	x->b = hold(which);
-	if (!x->b)
-		return DEC_ERR_UNSUPPORTED;
+	int held = hold(which, &x->b);
+	if (held)
+		return held;
 	x->state = calloc(1, x->b->state_size);
 	int r = x->state ? x->b->open(x->state, rd, p) : DEC_ERR_NOMEM;
 	if (r != DEC_OK) {

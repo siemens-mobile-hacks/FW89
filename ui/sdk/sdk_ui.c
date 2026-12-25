@@ -6,6 +6,7 @@
  * sdk/src.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -395,6 +396,45 @@ static struct battery_log history;
 static uint32_t checkpoint_ms;
 static bool history_enabled;
 
+/* The history's file is written on a thread of its own: on a nearly full /data one save can take
+   the file system seconds, which neither the keys nor a switch-off may wait for. */
+#define HISTORY_STACK  12288 /* sieffs writes: 7.7 KB seen on a phone */
+#define HISTORY_END_MS 2000
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t done;
+	struct battery_log log;
+	bool busy;
+} saver = {.lock = PTHREAD_MUTEX_INITIALIZER, .done = PTHREAD_COND_INITIALIZER};
+
+static void *history_save(void *arg) {
+	(void)arg;
+	int err = safefile_mkdirs(FW89_VAR_LOGS);
+	if (!err)
+		err = battery_save(&saver.log, HISTORY_FILE, time(NULL));
+	if (err < 0)
+		printf("ui: battery history save failed %d\n", err);
+	pthread_mutex_lock(&saver.lock);
+	saver.busy = false;
+	pthread_cond_signal(&saver.done);
+	pthread_mutex_unlock(&saver.lock);
+	return NULL;
+}
+
+/* Waits up to HISTORY_END_MS for a save that runs. */
+static bool history_wait(void) {
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_sec += HISTORY_END_MS / 1000;
+	int err = 0;
+	pthread_mutex_lock(&saver.lock);
+	while (saver.busy && !err)
+		err = pthread_cond_timedwait(&saver.done, &saver.lock, &until);
+	bool idle = !saver.busy;
+	pthread_mutex_unlock(&saver.lock);
+	return idle;
+}
+
 static void history_checkpoint(bool shutdown) {
 	if (!history_enabled || !history.data.count)
 		return;
@@ -407,11 +447,26 @@ static void history_checkpoint(bool shutdown) {
 	battery_step(&history, now, history.activity, history.data.percent,
 	        history.data.valid ? history.data.mv : 0, history.data.external);
 	(void)fw89_battery_history();
-	int err = safefile_mkdirs(FW89_VAR_LOGS);
-	if (!err)
-		err = battery_save(&history, HISTORY_FILE, time(NULL));
-	if (err < 0)
-		printf("ui: battery history save failed %d\n", err);
+	pthread_mutex_lock(&saver.lock);
+	bool busy = saver.busy;
+	pthread_mutex_unlock(&saver.lock);
+	if (busy && (!shutdown || !history_wait()))
+		return;
+	saver.log = history;
+	saver.busy = true;
+	pthread_t thread;
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, HISTORY_STACK);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	int err = pthread_create(&thread, &attr, history_save, NULL);
+	pthread_attr_destroy(&attr);
+	if (err) {
+		saver.busy = false;
+		printf("ui: battery history thread failed %d\n", -err);
+	} else if (shutdown && !history_wait()) {
+		printf("ui: battery history not saved in time\n");
+	}
 }
 
 static enum battery_activity activity(void) {
@@ -692,6 +747,10 @@ const struct fw89_playback *ui_play_now(void) {
 	return &play_now;
 }
 
+uint8_t ui_song_state(void) {
+	return media_now.state != FW89_PLAY_STOPPED ? play_now.state : FW89_PLAY_STOPPED;
+}
+
 const struct fw89_now *ui_media_now(void) {
 	return &media_now;
 }
@@ -709,8 +768,9 @@ int fw89_media_now_cached(struct fw89_now *out) {
 
 /* The status bar's play icon: playing, paused (something queued), or nothing. */
 static bool update_playing(void) {
-	bool queued = media_now.song != FW89_MEDIA_NONE || play_now.state != FW89_PLAY_STOPPED;
-	int8_t playing = play_now.state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
+	uint8_t state = sdk_audio_player_state(&play_now, media_now.state);
+	bool queued = media_now.song != FW89_MEDIA_NONE || state != FW89_PLAY_STOPPED;
+	int8_t playing = state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
 	if (playing == ui_status.playing)
 		return false;
 	ui_status.playing = playing;

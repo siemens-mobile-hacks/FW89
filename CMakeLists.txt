@@ -295,8 +295,9 @@ if(FW89_SGOLD_FULL)
 	list(REMOVE_ITEM found messages simmenu speeddial usb)
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
-	# Keep room for Music and phoneME on the 8 MiB cable target.
-	list(REMOVE_ITEM found terminal video browser calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too
+	# little memory for a MIDlet's heap (doc/java.md, "MIDlet heap on the S66").
+	list(REMOVE_ITEM found j2me terminal video browser calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 endif()
 list(SORT found)
 set(apps)

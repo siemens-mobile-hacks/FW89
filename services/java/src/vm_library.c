@@ -43,7 +43,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	if (ret) {
 		printf("javad: no Java VM (%d)\n", ret);
 		vm_last_ms = 0;
-		return ret == -EBUSY ? -EBUSY : -ENOPKG;
+		return ret;
 	}
 	int code = ((int (*)(struct bus *, const char *, const char *))fn[F_RUN])(bus, path, main);
 	pthread_mutex_lock(&lock);

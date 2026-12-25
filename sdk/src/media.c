@@ -407,9 +407,13 @@ int fw89_media_play_file(const char *path) {
 int fw89_media_play_pause(void) {
 	struct fw89_playback p;
 	if (fw89_audio_state(&p) == 0) {
-		if (p.state == FW89_PLAY_PLAYING)
+		struct fw89_now now;
+		uint8_t state = p.state;
+		if (state != FW89_PLAY_STOPPED && fw89_media_now(&now) == 0)
+			state = sdk_audio_player_state(&p, now.state);
+		if (state == FW89_PLAY_PLAYING)
 			return fw89_audio_pause();
-		if (p.state == FW89_PLAY_PAUSED)
+		if (state == FW89_PLAY_PAUSED)
 			return fw89_audio_play();
 	}
 	int err = sdk_media_call(MEDIAD_REQ_PLAY, NULL, NULL);

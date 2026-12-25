@@ -330,6 +330,8 @@ void files_open_file(fw89_screen *s, const char *p) {
 		snprintf(arg, sizeof(arg), "%s:%s",
 		        strcasecmp(fw89_path_ext(name), "7cicons") ? "theme" : "icons", p);
 		fw89_app_start("settings", arg);
+	} else if (!own_app("j2me") && (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
+		fw89_error(fw89_tr("files.no_java"));
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */
 		fw89_app_start("j2me", p);

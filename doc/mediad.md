@@ -87,7 +87,8 @@ It is read in place through a 512-byte cache. The format is in `include/mediad/i
   - artist → albums by year (none last), name;
   - genre → tracks by artist, album, disc, track;
   - folder → tracks by file name.
-- **Path hash:** open addressing over FNV-1a of the full path, for "is this file known?" (rescans,
+- **Path hash:** open addressing over FNV-1a of the full path in lower case (ASCII letters only: the
+  phone's file systems ignore case, so `/data/Music/a.mp3` is the song in `/data/music`), for "is this file known?" (rescans,
   playlists, the saved queue).
 - **Strings:** UTF-8, NUL-terminated, addressed by offset (0 = "").
 

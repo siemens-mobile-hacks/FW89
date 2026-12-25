@@ -225,8 +225,11 @@ is 1 MiB and the smallest heap 1.5 MiB, tried after 2 MiB. The stock S66's VM ha
 its `HeapCapacity` variable (0xA8725668, named in the VM's option table) holds 0x177000 after boot
 (read in the emulator).
 
-Measured on an emulated S66, about a minute of keys per game: the RAM boot chose 2 MiB and the flash
-image 3 MiB, with 1.0 and 1.18 MB of native memory left beside them. The most a run used of that was
+The RAM boot has no Java app: `j2me.pkg89` opened from Files loads, but the 2.0 MiB it leaves free are
+less than the smallest heap and the reserve, so a MIDlet doesn't start.
+
+Measured on an emulated S66, about a minute of keys per game: the flash image chose 3 MiB, with
+1.18 MB of native memory left beside it. The most a run used of that was
 180 KB (Rayman Raving Rabbits), 18 % of the reserve; the peak is the PNG decoder's buffer. The
 memory card and the other SGOLD phones weren't measured.
 

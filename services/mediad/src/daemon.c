@@ -325,9 +325,11 @@ static void on_track(struct daemon *d, uint32_t track) {
 	}
 	/* Another client opened a file: the queue stops where it is. */
 	if (d->atrack) {
+		struct mediad_now now;
+		mediad_now(d->md, &now);
 		d->atrack = 0;
 		d->astate = AUDIOD_STOPPED;
-		mediad_player_event(d->md, MEDIAD_PE_STOPPED, 0);
+		mediad_player_event(d->md, MEDIAD_PE_STOPPED, now.position_ms);
 	}
 }
 

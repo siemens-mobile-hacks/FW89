@@ -216,7 +216,7 @@ Always flash the core with the packages of the same build.
 
 | Package | Opened by | While |
 |---|---|---|
-| videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG` |
+| videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
 | codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`services/audiod/decoder/src/dec_library.c`) | a stream of that format plays |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
 | cjkfont, emoji, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |

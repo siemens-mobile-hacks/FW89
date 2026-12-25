@@ -18,6 +18,7 @@
 #include <platform/paths.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
+#include <powerd/off_limit.h>
 #include <powerd/powerd.h>
 
 #include "core.h"
@@ -116,6 +117,7 @@ static void announce(const char *reason) {
 }
 
 static void switch_off(void) {
+	off_limit_start(OFF_LIMIT_MS, power_off);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
 	printf("powerd: sync\n");
@@ -123,11 +125,9 @@ static void switch_off(void) {
 	/* At powerd's priority on purpose: the phone is going off. */
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
-	watchdog_beat(wdt);
 	platform_log_flush();
-	watchdog_beat(wdt);
 	sync();
-	watchdog_beat(wdt);
+	off_limit_last();
 	power_off();
 }
 

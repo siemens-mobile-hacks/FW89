@@ -28,6 +28,7 @@
 #include <platform/paths.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
+#include <powerd/off_limit.h>
 #include <powerd/powerd.h>
 
 #include "lvgl.h"
@@ -126,10 +127,12 @@ void ui_port_switch_off(void) {
 	if (ui_power_off())
 		return;
 #endif
+	off_limit_start(OFF_LIMIT_MS, power_off);
 	printf("ui: sync\n");
 	fflush(stdout);
 	platform_log_flush();
 	sync();
+	off_limit_last();
 	power_off();
 }
 
@@ -138,10 +141,12 @@ void ui_port_restart(void) {
 	frozen = true;
 	if (ui_power_restart())
 		return;
+	off_limit_start(OFF_LIMIT_MS, power_restart);
 	printf("ui: sync\n");
 	fflush(stdout);
 	platform_log_flush();
 	sync();
+	off_limit_last();
 	power_restart();
 #endif
 }
