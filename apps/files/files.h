@@ -29,7 +29,8 @@ enum files_drive {
 struct files_entry {
 	char *name;
 	bool dir;
-	bool sized; /* size is known: read when the row shows (files_entry_size) */
+	bool sized;   /* size was read: when the row shows (files_entry_size) */
+	bool unknown; /* and couldn't be */
 	uint64_t size;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 };
@@ -140,7 +141,7 @@ int files_option(fw89_screen *s, const char *key);
 unsigned files_drives(int out[DRIVE_COUNT]);
 /* "Memory card/Music/Кино" for /card/Music/Кино. */
 void files_display_path(char *buf, size_t len, const char *path);
-/* The longest file name the drive takes, in bytes. */
+/* The longest file name the drive takes, in fw89_name_units(). */
 size_t files_name_max(int drive);
 /* Free and total bytes of a drive; false when it can't be read. */
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize);
@@ -172,8 +173,9 @@ uint16_t files_icon(const char *name, bool dir);
 /* Folders (folder.c). */
 extern const struct fw89_screen_def files_drives_def, files_folder_def;
 void files_push_folder(fw89_app *app, const char *path);
-/* A file's size, read the first time it is asked for. */
-uint64_t files_entry_size(const struct files_folder *d, struct files_entry *e);
+/* A file's size, read the first time it is asked for; "" when it can't be read. */
+const char *files_entry_size(
+        const struct files_folder *d, struct files_entry *e, char *buf, size_t len);
 /* Opens a folder's entry: a folder, or a file in its app (the viewer for unknown types). */
 void files_open_entry(fw89_screen *s, unsigned row);
 /* Files changed: every folder is read again at its next build; the screen in front now. */

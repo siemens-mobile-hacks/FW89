@@ -1442,6 +1442,8 @@ static int outcome(int ret, const char *name, const char *detail, char *why, siz
 		n = (long)(free_bytes / 1024);
 	} else if (ret == -ENOEXEC) {
 		key = "program.not_module";
+	} else if (ret == -ENOSYS) {
+		key = "program.needs_newer";
 	}
 	module_say(why, len, key, name, n, detail);
 	syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
@@ -1528,9 +1530,9 @@ struct installing {
 /* RET of reading member NAME (NULL: the list of members), said in IN when the package is damaged. */
 static int member_ret(struct installing *in, const char *name, int ret) {
 	if (ret == -EBADMSG)
-		snprintf(in->msg, sizeof(in->msg), "the package is damaged: %s", name);
+		snprintf(in->msg, sizeof(in->msg), "%s: %s", fw89_tr("store.damaged"), name);
 	else if (ret == -EINVAL)
-		snprintf(in->msg, sizeof(in->msg), "the package is damaged");
+		snprintf(in->msg, sizeof(in->msg), "%s", fw89_tr("store.damaged"));
 	return ret;
 }
 
@@ -2250,6 +2252,7 @@ static int run_from_file(char *arg, char *why, size_t len) {
 	        : ret == -ENOMEM  ? "store.no_memory"
 	        : ret == -ENOLINK ? "store.needs"
 	        : ret == -ENOEXEC ? "program.not_module"
+	        : ret == -ENOSYS  ? "program.needs_newer"
 	        : ret == -EBUSY   ? "store.close_first"
 	                          : "store.failed",
 	        name, 0, ret == -ENOLINK ? src.missing : in && in->msg[0] ? in->msg : strerror(-ret));

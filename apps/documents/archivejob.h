@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct archive_job;
@@ -33,6 +34,8 @@ struct archive_job *archive_job_start(
 bool archive_job_done(const struct archive_job *j);
 /* Once it is done: takes its result and frees it. */
 void archive_job_finish(struct archive_job *j, struct archive_result *out);
-/* Cancels it and lets it go at once. */
+/* An extraction's file now being written, and the bytes written so far. */
+void archive_job_progress(struct archive_job *j, char *item, size_t len, uint64_t *bytes);
+/* Cancels it and lets it go at once; an extraction then removes what it made. */
 void archive_job_drop(struct archive_job *j);
 void archive_members_free(struct member *members, unsigned count);

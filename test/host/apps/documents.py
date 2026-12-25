@@ -185,7 +185,36 @@ def main():
             z.writestr('other', data * 1024)
         assert run('a.zip', '-', '-1') == b'dir/a 11\nother 11264\n'
         run('a.zip', 'cancel', '-1', 'cancel', ok=False)
-        assert (root / 'cancel').is_dir() and not (root / 'cancel/dir/a').exists()
+        assert not (root / 'cancel').exists()
+        # What was there before stays, also when cancelled at once.
+        (root / 'mine/dir').mkdir(parents=True)
+        (root / 'mine/dir/a').write_bytes(b'mine')
+        run('a.zip', 'mine', '-1', 'cancel', ok=False)
+        run('a.zip', 'mine', '-1', ok=False)
+        assert (root / 'mine/dir/a').read_bytes() == b'mine'
+        assert run('--why', 'a.zip', 'told', '-1') == b'good, 2 entries, 11275 bytes\n'
+        locked = bytearray((root / 'a.zip').read_bytes())
+        for sign, flags in ((b'PK\3\4', 6), (b'PK\1\2', 8)):
+            at = -1
+            while (at := locked.find(sign, at + 1)) >= 0:
+                locked[at + flags] |= 1
+        (root / 'locked.zip').write_bytes(locked)
+        assert run('--why', 'locked.zip', '-', '-1') == b'password, 0 entries, 0 bytes\n'
+        run('--why', 'locked.zip', 'locked', '-1')
+        assert not (root / 'locked').exists()
+        # A path over 255 bytes, as Russian names on a card soon have.
+        far = Path('п' * 70) / ('я' * 60)
+        (root / far).mkdir(parents=True)
+        (root / far / 'a.zip').write_bytes((root / 'a.zip').read_bytes())
+        run(far / 'a.zip', far / 'out', '-1')
+        run('pack', far / 'out')
+        assert (root / far / 'out/dir/a').read_bytes() == (root / 'told/dir/a').read_bytes()
+        # Nothing whole came out: the folder goes too. Something did: it stays.
+        broken = bytearray((root / 'a.zip').read_bytes())
+        broken[broken.index(b'dir/a') + 5] ^= 0xff
+        (root / 'broken.zip').write_bytes(broken)
+        run('broken.zip', 'broken', '-1', ok=False)
+        assert not (root / 'broken').exists()
         run('a.zip', 'one', '1')
         assert (root / 'one/other').read_bytes() == data * 1024
         assert not (root / 'one/dir').exists()

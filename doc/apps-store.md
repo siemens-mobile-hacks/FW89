@@ -306,6 +306,9 @@ package into RAM and writes no flash; it is gone after a restart. The terminal h
 `load FILE [name]`. A phone without an apps area (a RAM boot) offers only this. A `.pkg89` of packages
 asks which one to run.
 
+An app's `.elf` opened from Files takes the place of the phone's app of the same name, installed or
+built in, until it closes. That app must be closed first.
+
 - **A second store** (`g_ram` in `sdk/src/store.c`) holds these packages, in the same record format as
   the flash's. Its modules take precedence over installed ones of the same name, so an update can be
   tried before it is installed. It uses the installed libraries too.

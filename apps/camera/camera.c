@@ -364,7 +364,7 @@ static void build(fw89_screen *s) {
 		const char *text = NULL;
 		enum fw89_color color = FW89_C_TEXT;
 		if (recording) {
-			snprintf(line, sizeof(line), "\xe2\x97\x8f %u:%02u%s%s", (unsigned)(v->shown_s / 60),
+			snprintf(line, sizeof(line), "\xe2\x80\xa2 %u:%02u%s%s", (unsigned)(v->shown_s / 60),
 			        (unsigned)(v->shown_s % 60), v->shown_mute ? "  " : "",
 			        v->shown_mute ? fw89_tr("camera.no_sound") : "");
 			text = line;

@@ -2254,7 +2254,7 @@ bool bluetooth_inbox_event(char *path, unsigned size, int *percent) {
 
 int bluetooth_inbox_percent(void) {
 	pthread_mutex_lock(&lock);
-	int percent = arriving.percent < 100 ? arriving.percent : -1;
+	int percent = arriving.percent >= 0 && arriving.percent < 100 ? arriving.percent : -1;
 	pthread_mutex_unlock(&lock);
 	return percent;
 }

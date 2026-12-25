@@ -92,3 +92,5 @@ key soft_right
 expect home
 # An installed program that takes the place of an app of the image, and can't be loaded.
 ui terminal
+# The labels of the soft keys use the width that is free.
+ui files

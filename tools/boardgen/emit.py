@@ -256,7 +256,7 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint32_t start;    /* CPU address */',
         '\tuint32_t size;',
         '\tuint32_t ids;      /* the ids the phone\'s index holds */',
-        '\tuint16_t records;  /* index slots a block, 0: the default */',
+        '\tuint16_t records;  /* index room for each block, 0: by size */',
         '\tuint16_t first;    /* the block the phone\'s table lists first */',
         '\tuint16_t chunk;    /* piece size */',
         '};',

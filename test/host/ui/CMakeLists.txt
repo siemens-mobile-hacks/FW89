@@ -555,7 +555,8 @@ target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_
 target_link_libraries(test_storage_question PRIVATE ui_host_assets_el71 ui_host_lvgl fw89_bus
 	Threads::Threads)
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)
-set_tests_properties(ui.test_storage_question PROPERTIES TIMEOUT 30 ENVIRONMENT
+add_test(NAME ui.test_storage_unopened COMMAND test_storage_question unopened)
+set_tests_properties(ui.test_storage_question ui.test_storage_unopened PROPERTIES TIMEOUT 30 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)

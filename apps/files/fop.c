@@ -110,7 +110,7 @@ static void free_names(char **v, unsigned n) {
 /* --- Scan, space, names --------------------------------------------------------------------- */
 
 static void note_name(struct fop_scan *out, const char *name) {
-	size_t l = strlen(name);
+	size_t l = fw89_name_units(name);
 	if (l > out->name_max) {
 		out->name_max = l;
 		snprintf(out->long_name, sizeof(out->long_name), "%s", name);

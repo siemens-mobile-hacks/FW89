@@ -20,7 +20,7 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
     Java, and Back from its output returns to Files; one whose name is too long to run in place
     is installed with its .jad (a shorter name) into a folder named after its MIDlet-Name in
-    /data/Java when asked, and runs from there;
+    /data/Java when asked, and runs from there; one without a MIDlet shows what the VM said;
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
     the UI answer, and powerd keeps its heartbeat; a stop reaches it (its destroyApp() ends
     the thread: "BusyMIDlet: stopped").
@@ -56,6 +56,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -137,6 +138,10 @@ def main():
             # A name too long to run in place: Files offers to install it.
             shutil.copyfile(ROOT / 'test/java' / f,
                             card / 'Games' / f'{LONG_JAR}{Path(f).suffix}')
+        # A jar without a MIDlet: it ends before it draws.
+        (card / 'Nothing').mkdir()
+        with zipfile.ZipFile(card / 'Nothing/no-midlet.jar', 'w') as z:
+            z.writestr('empty.txt', '')
         # A suite in a folder of its own in the card's "java" (spelt so that FAT keeps a long
         # name, matched exactly by NuttX: the list matches it ignoring case), and a .jad of
         # another name whose MIDlet-Jar-URL is a download's: opening it runs that jar.
@@ -312,6 +317,19 @@ def main():
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
                 emu.phone_sleep(name, 1)
                 check(got, 'java: another jar asks to stop the running MIDlet, then runs')
+
+                got = serial('--send', r'fw89 files open /card/Nothing/no-midlet.jar\n',
+                             '--expect', r'no MIDlet-1', '--timeout', '60')
+                emu.phone_sleep(name, 2)
+                got = got and serial('--send', r'fw89 ui-state\n',
+                                     '--expect', r'ui-state: j2me/run\b', '--timeout', '10')
+                run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
+                emu.phone_sleep(name, 1)
+                got = got and serial('--send', r'fw89 ui-state\n',
+                                     '--expect', r'ui-state: files/folder\b', '--timeout', '10')
+                check(got, 'java: a jar without a MIDlet opened in Files says why, Back returns there')
+                run([PY, 'tools/emu/emu.py', 'key', name, keys['end']])
+                emu.phone_sleep(name, 1)
 
             def suite(jar):
                 """Starts a MIDlet suite after a stop, waits for its end: the console

@@ -32,7 +32,7 @@ struct fop_scan {
 	uint32_t files;      /* regular files */
 	uint32_t dirs;       /* folders, the top one included */
 	uint64_t bytes;      /* of the files */
-	size_t name_max;     /* the longest name in bytes, the top one included */
+	size_t name_max;     /* the longest name (fw89_name_units()), the top one included */
 	char long_name[256]; /* that name (cut at 255 bytes) */
 };
 

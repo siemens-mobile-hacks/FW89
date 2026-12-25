@@ -50,7 +50,6 @@ struct state {
 	bool midlet_shown;  /* the run screen shows a MIDlet's frame, not a program's output */
 	bool ended;        /* the run is over; its screen stays */
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
-	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
 	bool started;      /* the run screen's run was started here (leaving it stops it) */
 	bool paused;       /* the app is in the background: its run is not shown */
 	/* A start asked for while another jar ran: it waits for that run to end. */
@@ -270,8 +269,6 @@ static uint32_t icons_bg(void) {
 
 /* --- CLDC programs: the output ------------------------------------------------------------- */
 
-static struct fw89_screen_def output_def;
-
 static void output_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
@@ -294,18 +291,6 @@ static bool output_key(fw89_screen *s, const struct fw89_key *k) {
 	fw89_java_stop();
 	fw89_toast(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
 	return true;
-}
-
-static void output_destroy(fw89_screen *s) {
-	struct state *st = fw89_app_data(fw89_screen_app(s));
-	st->run_screen = NULL;
-	/* Leaving the screen ends the program: nothing else would show its output. */
-	if (!st->keep) {
-		if (st->started)
-			fw89_java_stop();
-		st->started = false;
-		fw89_app_set_label(st->app, NULL);
-	}
 }
 
 /* The output so far, on the screen: the newest TEXT_MAX bytes. Changed: the screen is made again
@@ -335,8 +320,6 @@ static void drain(fw89_app *app, bool changed) {
 
 /* --- MIDlets: the full-screen frame -------------------------------------------------------- */
 
-static struct fw89_screen_def midlet_def;
-
 static void midlet_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
@@ -345,24 +328,12 @@ static void midlet_build(fw89_screen *s) {
 	st->image = fw89_java_frame_el(s, fw89_panel(s, 0), 0);
 }
 
-static void midlet_destroy(fw89_screen *s) {
-	struct state *st = fw89_app_data(fw89_screen_app(s));
-	st->run_screen = NULL;
-	st->image = -1;
-	if (!st->keep) {
-		if (st->started)
-			fw89_java_stop();
-		st->started = false;
-		fw89_app_set_label(st->app, NULL);
-	}
-}
-
 /* Every key is the MIDlet's, the End key included only as the way back. */
 static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
-	(void)s;
+	struct state *st = fw89_app_data(fw89_screen_app(s));
 	if (k->role == FW89_ROLE_END && k->type == FW89_KEY_PRESS)
 		return false;
-	if (((struct state *)fw89_app_data(fw89_screen_app(s)))->ended) {
+	if (st->ended) {
 		/* Not the release of the key that ended it. */
 		if (k->type == FW89_KEY_PRESS)
 			fw89_screen_pop(s);
@@ -372,12 +343,44 @@ static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-/* The run's screen, on the UI thread: the program's output or the MIDlet's frame, with the
-   error of a start that failed. */
-static void show(void *ctx) {
-	struct state *st = ctx;
+/* --- A run's screen ------------------------------------------------------------------------- */
+
+/* The next run takes over the screen of the one before: closed, it would bring the app that
+   started it (Files) to the front, and the new screen would come up behind that. */
+static struct fw89_screen_def run_def;
+
+/* A MIDlet that ended before it drew anything shows what it printed: that says why. */
+static bool shows_frame(const struct state *st) {
+	return st->midlet_shown && !(st->ended && st->image < 0);
+}
+
+static void run_build(fw89_screen *s) {
+	(shows_frame(fw89_app_data(fw89_screen_app(s))) ? midlet_build : output_build)(s);
+}
+
+static bool run_key(fw89_screen *s, const struct fw89_key *k) {
+	return (shows_frame(fw89_app_data(fw89_screen_app(s))) ? midlet_key : output_key)(s, k);
+}
+
+/* Leaving the screen ends the program: nothing else would show its output. */
+static void run_destroy(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->run_screen = NULL;
+	st->image = -1;
+	if (st->started)
+		fw89_java_stop();
+	st->started = false;
+	fw89_app_set_label(st->app, NULL);
+}
+
+/* The run's screen, on the UI thread, with the error of a start that failed. */
+static void show(struct state *st) {
 	fw89_app_set_label(st->app, st->current.title);
-	st->run_screen = fw89_screen_push(st->app, st->midlet_shown ? &midlet_def : &output_def, NULL);
+	st->image = -1;
+	if (st->run_screen)
+		fw89_screen_rebuild(st->run_screen);
+	else
+		st->run_screen = fw89_screen_push(st->app, &run_def, NULL);
 	if (st->len && st->midlet_shown)
 		fw89_error(st->text);
 }
@@ -389,15 +392,10 @@ static bool running(void) {
 	return fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING;
 }
 
-/* The waiting start, once the run before has ended: that run's screen goes, this one's comes.
+/* The waiting start, once the run before has ended.
    A start that failed shows why, never a MIDlet's screen: the frame there is another run's. */
 static void launch_next(struct state *st) {
 	st->next_pending = false;
-	if (st->run_screen) {
-		st->keep = true;
-		fw89_screen_pop(st->run_screen);
-		st->keep = false;
-	}
 	snprintf(st->path, sizeof(st->path), "%s", st->next_path);
 	if (start(st, &st->next) != 0)
 		st->midlet_shown = false;
@@ -485,13 +483,6 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		/* "fw89 j2me run" started the run from the console thread: its first event
 		   (the VM started) brings the screen up, here on the UI thread. */
 		st->show_pending = false;
-		/* The screen of the run before goes first (with its frame: the next run has not
-		 * drawn yet), without ending the run that has started. */
-		if (st->run_screen) {
-			st->keep = true;
-			fw89_screen_pop(st->run_screen);
-			st->keep = false;
-		}
 		show(st);
 	}
 	if (!st->run_screen)
@@ -506,13 +497,9 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		}
 		if (fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING) {
 			if (st->image < 0) {
-				/* It ended before it drew anything: what it printed is shown instead
-				 * (a MIDlet that fails to start says why). */
-				fw89_screen_pop(st->run_screen);
-				st->midlet_shown = false;
+				bool changed = !st->ended;
 				st->ended = true;
-				show(st);
-				drain(app, false);
+				drain(app, changed);
 				return;
 			}
 			/* The MIDlet ended by itself: its last frame stays, a key goes back. */
@@ -891,14 +878,10 @@ static int j2me_create(fw89_app *app) {
 	}
 	st->app = app;
 	st->image = -1;
-	output_def.id = "output";
-	output_def.build = output_build;
-	output_def.key = output_key;
-	output_def.destroy = output_destroy;
-	midlet_def.id = "midlet";
-	midlet_def.build = midlet_build;
-	midlet_def.key = midlet_key;
-	midlet_def.destroy = midlet_destroy;
+	run_def.id = "run";
+	run_def.build = run_build;
+	run_def.key = run_key;
+	run_def.destroy = run_destroy;
 	int id = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_JAVA), event, app);
 	(void)id;
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;

@@ -39,7 +39,7 @@ C_SUFFIXES = {".c", ".h", ".S", ".s", ".cc", ".cpp", ".hpp"}
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 
 NUTTX_INCLUDE_RE = re.compile(r"^(nuttx|arch)/")
-NUTTX_ALLOWED = ("os/", "test/host/fat/")
+NUTTX_ALLOWED = ("os/", "test/host/fat/", "test/host/sieffs/")
 
 # The bsp's generated register headers and FW89's shim over them (hal/regs/pmb887x.h).
 REGS_INCLUDE_RE = re.compile(

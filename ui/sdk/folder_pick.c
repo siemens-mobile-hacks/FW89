@@ -286,7 +286,7 @@ static bool name_done(fw89_screen *e, const char *text, const char **why) {
 		*why = fw89_tr("files.name_bad");
 		return false;
 	}
-	if (drive_of(p->at) == DRIVE_PHONE && strlen(name) > FW89_NAME_MAX_DATA) {
+	if (drive_of(p->at) == DRIVE_PHONE && fw89_name_units(name) > FW89_NAME_MAX_DATA) {
 		*why = fw89_tr("files.name_long");
 		return false;
 	}

@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/fs.h>
 #include "fop.h"
 
 static int failures;
@@ -242,8 +243,16 @@ static void test_scan(void) {
 	CHECK(s.files == 3);
 	CHECK(s.dirs == 3);
 	CHECK(s.bytes == 75000);
-	CHECK(s.name_max == strlen("宇多田.txt"));
+	CHECK(s.name_max == 7);
 	CHECK(!strcmp(s.long_name, "宇多田.txt"));
+	/* As the drives count names: 126 fit on the phone, in Russian too. */
+	char russian[300] = "";
+	for (int i = 0; i < 100; i++)
+		strcat(russian, "Ж");
+	CHECK(mkdir(at(russian), 0755) == 0);
+	CHECK(fop_scan(at(russian), &s) == 0 && s.name_max == 100);
+	CHECK(rmdir(at(russian)) == 0);
+	CHECK(fw89_name_units("a😀Ж宇") == 5);
 	CHECK(fop_scan(at("scan/a.bin"), &s) == 0);
 	CHECK(s.files == 1 && s.dirs == 0 && s.bytes == 5000);
 	CHECK(fop_scan(at("missing"), &s) == -ENOENT);

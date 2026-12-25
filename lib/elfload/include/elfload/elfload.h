@@ -119,8 +119,9 @@ long elfload_abi_version(const char *abi, const char *name);
 const char *elfload_manifest(const struct elfload *m, const char *key, unsigned index);
 
 /* Copies the sections, writes the veneers and applies the relocations. 0, -ENOENT for an import
- * nobody provides, -EPROTO for a structure version the firmware doesn't accept, -ENOEXEC for a
- * relocation it can't apply, -ENOMEM if out of memory; error[] says which. */
+ * nobody provides, -EPROTO for a structure version the firmware no longer accepts, -ENOSYS when the
+ * module needs a newer firmware (an import that "core" doesn't have, a newer structure), -ENOEXEC for
+ * a relocation it can't apply, -ENOMEM if out of memory; error[] says which. */
 int elfload_link(struct elfload *m, const struct elfload_link *link);
 
 /* Writes relocation R at WHERE (run address P) for the target's run address S (Thumb bit
@@ -136,7 +137,7 @@ uint32_t elfload_lookup(
 
 /* Checks the module's "requires=provider>=version" records: VERSION_OF gives a provider's version
  * ("core" too), NULL if there is no such provider. 0, -ENOENT for a missing provider, -EPROTO for
- * one older than required; error[] says which. */
+ * one older than required, -ENOSYS if that is "core"; error[] says which. */
 int elfload_requires(struct elfload *m, const char *(*version_of)(void *ctx, const char *provider),
         void *ctx);
 

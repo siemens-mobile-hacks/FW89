@@ -254,6 +254,18 @@ class AppStore(unittest.TestCase):
         self.assertEqual(out.count('bss 1 data 5'), 2)
         self.assertEqual(out.count('unmap'), out.count('map data'))
 
+    def test_needs_newer_core(self):
+        """A module that uses what the firmware doesn't have yet: a code of its own."""
+        exports = self.sdk / 'exports.txt'
+        old = exports.read_text()
+        exports.write_text(old + 'core_missing\n')
+        try:
+            elf = self.build('missing', 'missing.c')
+        finally:
+            exports.write_text(old)
+        p = self.store(self.image('newer'), 'install', elf)
+        self.assertIn('install -88: ', p.stdout)  # newlib's ENOSYS
+
     def test_reset(self):
         """An open module's variables as a fresh open leaves them, without mapping them again."""
         mods = ['install', self.relocs(), ',', 'install', self.build('hot', 'hot.c')]
