@@ -359,7 +359,9 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
     preloaded song is on it, and drops a preload from it that is still waiting. If the track is another client's, whose path mediad doesn't know, it
     stops audiod when any file on the card is open (`storaged_card_in_use`).
 - **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
-  and every 60 s while playing, with the position. `queue.m3u8` is written only when the list
+  and every 60 s while playing, with the position. Except for a stop, that waits until nothing was
+  asked of mediad for 2 s: on a full volume a save takes seconds, and the UI waits for the answer to
+  a key's request. `queue.m3u8` is written only when the list
   changed.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
   turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.

@@ -263,6 +263,26 @@ static void test_saves(void) {
 	CHECK(changes >= 1 && changes <= 2 + (unsigned)(time(NULL) - from) * 1000 / SAVE_EVERY_MS);
 }
 
+/* Song after song: nothing is written until the keys rest. */
+static void test_saves_when_quiet(void) {
+	play_from(0);
+	sleep_ms(SAVE_EVERY_MS + SAVE_QUIET_MS);
+	struct file a = saved();
+	unsigned changes = 0;
+	for (int i = 0; i < 12; i++) {
+		ask(i & 1 ? MEDIAD_REQ_PREV : MEDIAD_REQ_NEXT);
+		sleep_ms(SAVE_QUIET_MS / 4);
+		struct file b = saved();
+		changes += memcmp(&a, &b, sizeof(a)) != 0;
+		a = b;
+	}
+	CHECK(changes == 0);
+	ask(MEDIAD_REQ_NEXT);
+	for (int i = 0; i < 100 && !saved_song(1); i++)
+		sleep_ms(50);
+	CHECK(saved_song(1));
+}
+
 static void test_stopped_elsewhere(void) {
 	play_from(2);
 	state_event(AUDIOD_PLAYING, now_open(), 54321);
@@ -589,6 +609,7 @@ int main(int argc, char **argv) {
 	if (!failures) {
 		test_two_nexts();
 		test_saves();
+	test_saves_when_quiet();
 		test_stopped_elsewhere();
 		test_card_leaves();
 		test_preload_leaves();
