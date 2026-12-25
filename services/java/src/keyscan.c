@@ -73,9 +73,13 @@ static uint8_t oplen(uint8_t op) {
    uses the i-th code of a set. */
 struct seen {
 	unsigned siemens, nokia, motorola;
+	unsigned handler;  /* bit i: the canvas's key methods use the constant -i */
+	unsigned compared; /* bit i: they compare the key with it */
 };
 
-static void constant(struct seen *s, int32_t v) {
+static void constant(struct seen *s, int32_t v, bool handler) {
+	if (handler && v < 0 && v >= -22)
+		s->handler |= 1u << -v;
 	if (v <= -59 && v >= -62)
 		s->siemens |= 1u << (-59 - v);
 	else if (v == -6 || v == -7)
@@ -84,14 +88,27 @@ static void constant(struct seen *s, int32_t v) {
 		s->motorola |= 1u << (-20 - v);
 }
 
-static void scan_code(struct seen *s, const uint8_t *code, uint32_t len) {
+/* Whether the constant pushed by code[from..to) is compared with the method's first argument:
+   iload_1 before it, if_icmpeq or if_icmpne after it. */
+static bool with_key(const uint8_t *code, uint32_t len, uint32_t from, uint32_t to) {
+	return from > 0 && code[from - 1] == 0x1b && to < len && (code[to] == 0x9f || code[to] == 0xa0);
+}
+
+static void scan_code(struct seen *s, const uint8_t *code, uint32_t len, bool handler) {
 	uint32_t pc = 0;
 	while (pc < len) {
 		uint8_t op = code[pc];
-		if (op == 0x10 && pc + 1 < len) {
-			constant(s, (int8_t)code[pc + 1]);
+		if (op == 0x02) {
+			constant(s, -1, handler);
+			if (handler && with_key(code, len, pc, pc + 1))
+				s->compared |= 1u << 1;
+		} else if (op == 0x10 && pc + 1 < len) {
+			int8_t v = (int8_t)code[pc + 1];
+			constant(s, v, handler);
+			if (handler && v < 0 && v >= -22 && with_key(code, len, pc, pc + 2))
+				s->compared |= 1u << -v;
 		} else if (op == 0x11 && pc + 2 < len) {
-			constant(s, (int16_t)be16(code + pc + 1));
+			constant(s, (int16_t)be16(code + pc + 1), handler);
 		} else if (op == 0xaa || op == 0xab) {
 			uint32_t p = pc + 1 + (3 - pc % 4);
 			if (p + 12 > len)
@@ -100,15 +117,15 @@ static void scan_code(struct seen *s, const uint8_t *code, uint32_t len) {
 				int32_t lo = be32(code + p + 4), hi = be32(code + p + 8);
 				if (hi < lo || (int64_t)hi - lo > 65536)
 					return;
-				for (int32_t v = lo; v <= hi && v <= -6; v++)
-					constant(s, v);
+				for (int32_t v = lo; v <= hi && v < 0; v++)
+					constant(s, v, handler);
 				pc = p + 12 + 4 * (uint32_t)(hi - lo + 1);
 			} else {
 				int32_t n = be32(code + p + 4);
 				if (n < 0 || n > 65536 || (uint64_t)p + 8 + 8ull * (uint32_t)n > len)
 					return;
 				for (int32_t k = 0; k < n; k++)
-					constant(s, be32(code + p + 8 + 8 * (uint32_t)k));
+					constant(s, be32(code + p + 8 + 8 * (uint32_t)k), handler);
 				pc = p + 8 + 8 * (uint32_t)n;
 			}
 			continue;
@@ -223,6 +240,16 @@ static void scan_names(struct scan *s, const uint8_t *c, const uint32_t *at, uns
 	}
 }
 
+static bool is_key_method(const uint8_t *c, const uint32_t *at, unsigned n, unsigned name,
+        unsigned desc) {
+	unsigned nlen, dlen;
+	const uint8_t *s = utf8_at(c, at, n, name, &nlen);
+	const uint8_t *d = utf8_at(c, at, n, desc, &dlen);
+	return utf8_is(d, dlen, "(I)V") &&
+	       (utf8_is(s, nlen, "keyPressed") || utf8_is(s, nlen, "keyReleased") ||
+	               utf8_is(s, nlen, "keyRepeated"));
+}
+
 static const char *const SCREEN_CLASSES[] = {
         "javax/microedition/lcdui/Displayable", "javax/microedition/lcdui/Canvas",
         "javax/microedition/lcdui/game/GameCanvas", "com/nokia/mid/ui/FullCanvas",
@@ -322,6 +349,8 @@ static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 			if (pos + 8 > len)
 				goto out;
 			unsigned na = be16(c + pos + 6);
+			bool handler = is_method &&
+			        is_key_method(c, at, n, be16(c + pos + 2), be16(c + pos + 4));
 			pos += 8;
 			for (unsigned a = 0; a < na; a++) {
 				if (pos + 6 > len)
@@ -333,7 +362,7 @@ static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 				if (is_method && name == code_index && code_index && alen >= 8) {
 					uint32_t clen = (uint32_t)be32(c + pos + 10);
 					if (clen <= alen - 8)
-						scan_code(s, c + pos + 14, clen);
+						scan_code(s, c + pos + 14, clen, handler);
 				}
 				pos += 6 + alen;
 			}
@@ -493,8 +522,13 @@ int java_keyscan(const char *path, const char *platform_jar) {
 	close(fd);
 	int bits = sc.bits;
 	/* Three of the four Siemens arrows (a game may leave one direction out), both Nokia soft
-	   keys, all three of Motorola's. */
-	if (__builtin_popcount(sc.keys.siemens) >= 3)
+	   keys, all three of Motorola's. Or the canvas's key methods compare the key with -1 and -4
+	   and have no other low code: the Siemens soft keys. For Nokia those are two of the four arrows, and -6 and -7
+	   elsewhere in such a game are something else. */
+	const unsigned soft = 1u << 1 | 1u << 4;
+	const unsigned others = 1u << 2 | 1u << 3 | 1u << 5 | 1u << 6 | 1u << 7 | 7u << 20;
+	if (__builtin_popcount(sc.keys.siemens) >= 3 ||
+	        ((sc.keys.compared & soft) == soft && !(sc.keys.handler & others)))
 		bits |= JAVA_KEYSCAN_SIEMENS_KEYS;
 	if (sc.keys.nokia == 3)
 		bits |= JAVA_KEYSCAN_NOKIA_KEYS;

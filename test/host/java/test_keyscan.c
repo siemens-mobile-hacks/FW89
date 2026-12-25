@@ -60,8 +60,9 @@ static void bytes(struct buf *b, const void *p, size_t n) {
 }
 
 /* A class "T" with one method whose code is given and a Utf8 entry naming vendor (or none). */
-static void class_file(struct buf *c, const uint8_t *code, size_t code_len, const char *vendor) {
-	const char *utf[] = {"T", "java/lang/Object", "Code", "m", "()V", vendor ? vendor : "x"};
+static void class_method(struct buf *c, const char *method, const char *desc, const uint8_t *code,
+        size_t code_len, const char *vendor) {
+	const char *utf[] = {"T", "java/lang/Object", "Code", method, desc, vendor ? vendor : "x"};
 	u32(c, 0xcafebabe);
 	u16(c, 3);
 	u16(c, 45);
@@ -94,6 +95,10 @@ static void class_file(struct buf *c, const uint8_t *code, size_t code_len, cons
 	u16(c, 0);
 	u16(c, 0);
 	u16(c, 0); /* class attributes */
+}
+
+static void class_file(struct buf *c, const uint8_t *code, size_t code_len, const char *vendor) {
+	class_method(c, "m", "()V", code, code_len, vendor);
 }
 
 /*
@@ -280,6 +285,19 @@ static int scan(const char *name, const uint8_t *code, size_t len, const char *v
 	return bits;
 }
 
+/* The scan of a jar of a class whose method(desc) has the code, and one with -6 and -7 in another. */
+static int scan_handler(const char *method, const char *desc, const uint8_t *code, size_t len) {
+	static const uint8_t data[] = {0x10, 0xfa, 0x57, 0x10, 0xf9, 0x57, 0xb1};
+	struct buf a = {.n = 0}, b = {.n = 0};
+	class_method(&a, method, desc, code, len, NULL);
+	class_file(&b, data, sizeof(data), NULL);
+	const struct buf *both[] = {&a, &b};
+	const char *p = jar_of("kh", both, 2, true);
+	int bits = java_keyscan(p, NULL);
+	remove(p);
+	return bits;
+}
+
 /* The scan of a jar whose one class has the byte at the offset damaged. */
 static int scan_broken(const char *name, long at) {
 	static const uint8_t ret[] = {0xb1};
@@ -314,6 +332,30 @@ int main(void) {
 	                               0xff, 0xff, 0xec, 0, 0, 0, 0x1c, 0, 0, 0, 0x1c, 0, 0, 0, 0x1c, 0xb1};
 	check("motorola keys, samsung api", scan("mt", moto, sizeof(moto), "com/samsung/util/AudioClip",
 	      false), JAVA_KEYSCAN_MOTOROLA_KEYS | JAVA_KEYSCAN_SAMSUNG_API);
+	/* iload_1, iconst_m1, if_icmpne; iload_1, bipush -4, if_icmpeq: the Siemens soft keys when a
+	   key method compares the key with them and has no other code. */
+	static const uint8_t soft[] = {0x1b, 0x02, 0xa0, 0, 3, 0x1b, 0x10, 0xfc, 0x9f, 0, 3, 0xb1};
+	const int both = JAVA_KEYSCAN_SIEMENS_KEYS | JAVA_KEYSCAN_NOKIA_KEYS;
+	check("siemens soft keys in keyPressed", scan_handler("keyPressed", "(I)V", soft, sizeof(soft)),
+	      both);
+	check("... in keyReleased", scan_handler("keyReleased", "(I)V", soft, sizeof(soft)), both);
+	check("... in another method", scan_handler("m", "(I)V", soft, sizeof(soft)),
+	      JAVA_KEYSCAN_NOKIA_KEYS);
+	check("... in another keyPressed", scan_handler("keyPressed", "(II)V", soft, sizeof(soft)),
+	      JAVA_KEYSCAN_NOKIA_KEYS);
+	static const uint8_t other[] = {0x02, 0x57, 0x10, 0xfc, 0x57, 0xb1};
+	check("... not compared with the key", scan_handler("keyPressed", "(I)V", other, sizeof(other)),
+	      JAVA_KEYSCAN_NOKIA_KEYS);
+	static const uint8_t arrows[] = {0x1b, 0x02, 0x9f, 0, 3, 0x1b, 0x10, 0xfc, 0x9f, 0, 3,
+	                                 0x1b, 0x10, 0xfe, 0x9f, 0, 3, 0xb1};
+	check("nokia arrows in keyPressed", scan_handler("keyPressed", "(I)V", arrows, sizeof(arrows)),
+	      JAVA_KEYSCAN_NOKIA_KEYS);
+	/* iload_1; tableswitch -4..-1: the arrows again. */
+	static const uint8_t table[] = {0x1b, 0xaa, 0, 0, 0, 0, 0, 0x1f, 0xff, 0xff, 0xff, 0xfc,
+	                                0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0x1f, 0, 0, 0, 0x1f, 0, 0, 0,
+	                                0x1f, 0, 0, 0, 0x1f, 0xb1};
+	check("... in a table", scan_handler("keyPressed", "(I)V", table, sizeof(table)),
+	      JAVA_KEYSCAN_NOKIA_KEYS);
 	/* lookupswitch with 0x20000000 pairs: 8 * npairs wraps to 0 in 32 bits. */
 	static const uint8_t huge[] = {0xab, 0, 0, 0, 0, 0, 0, 0x1c, 0x20, 0, 0, 0, 0xb1, 0, 0, 0};
 	check("lookupswitch pair count past the code", scan("lh", huge, sizeof(huge), NULL, true), 0);

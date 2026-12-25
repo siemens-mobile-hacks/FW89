@@ -43,7 +43,10 @@ passes the soft keys to `keyPressed`. A canvas with commands keeps them for its 
 classes and looks for two things: the int constants the code pushes or switches on, and the
 vendor packages its constant pools name. The rules are applied in order:
 
-1. The code compares with three of the four Siemens arrows (-59 to -62): **Siemens**.
+1. The code compares with three of the four Siemens arrows (-59 to -62): **Siemens**. So does a
+   suite whose `keyPressed`, `keyReleased` or `keyRepeated` compare the key with -1 and -4 and have
+   no other low code: those are the Siemens soft keys, and a -6 and -7 elsewhere are something else
+   (Tower Bloxx).
 2. The suite names the Siemens API and no other maker's: **Siemens**. It was written for
    Siemens phones, which gave it their codes; a -6 and -7 or -20 to -22 in its code are
    something else (error codes in Softex Digital's apps, layout offsets in Emergency Phone Book).
