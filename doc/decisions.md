@@ -1386,3 +1386,20 @@ it is the screen of the program that runs.
   be looked at and uninstalled.
 
 Details: [ui/README.md](ui/README.md#apps), [java.md](java.md#the-programs-on-the-phone).
+
+## D152. What packages link to keeps its address
+
+**Decision (owner, 2026-12-25):** the functions the core exports have fixed slots in every image, so a
+firmware update leaves the installed packages as they are instead of relinking them all, which takes
+time and wears the flash.
+
+- **Slots with room to spare, not a jump table:** the calls stay direct. A function that outgrows its
+  slot gets a jump there, which costs that function alone a few cycles.
+- **Sized slots in one place, not equal ones over the whole flash:** half of the functions are under 50
+  bytes, and starts at a fixed step of a power of two would share a few cache sets.
+- **Names and relocations stay in the records.** They let the store move a package, give it back as a
+  file and relink it when a slot does change, for about 2 % of a package's size.
+- **The store compares each import's address,** not a hash of all of them: a new export or a moved one
+  concerns only the packages that call it.
+
+Details: [apps-store.md](apps-store.md#fixed-slots).

@@ -5,8 +5,9 @@
  * windows mapped by platform/memprot.h. Also the provider of /app (platform/appfs.h) and of the
  * installed programs that program.c runs by path (/app/bin/<name>).
  *
- * The store mounts at the first call (fw89_store_start at the UI's start): a core whose exports
- * moved (core_id) relinks every module then, before anything runs.
+ * The store mounts at the first call (fw89_store_start at the UI's start): a module that calls
+ * something this core has elsewhere is linked again then, before anything runs. The exports keep
+ * their places (sdk/slots.txt), so an update seldom needs it.
  *
  * Writing the apps area busies a read-while-write partition, and a write may move any record:
  * nothing installed may run from it meanwhile, so the store writes only while no installed module
@@ -398,33 +399,7 @@ static int resolve_core(void *ctx, const char *name, int kind, struct elfload_sy
 	        kind & APPSTORE_FIRMWARE, out);
 }
 
-/* Changes whenever an export, or a console program's stand-in for one, moves. */
 static uint32_t g_core_salt; /* store_relink_test's stand-in for a new image */
-
-static uint32_t core_id(void) {
-	uint32_t h = 2166136261u ^ g_core_salt;
-	for (unsigned i = 0; i < fw89_exports_count; i++) {
-		struct elfload_symbol sym;
-		uint32_t v[2] = {0, 0};
-		if (!module_resolve_core(fw89_exports[i].name, true, false, &sym))
-			v[0] = sym.addr;
-		v[1] = (uint32_t)(uintptr_t)fw89_exports[i].addr;
-		for (const char *p = fw89_exports[i].name; *p; p++)
-			h = (h ^ (uint8_t)*p) * 16777619u;
-		for (unsigned k = 0; k < sizeof(v); k++)
-			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
-	}
-	for (unsigned i = 0; i < fw89_fw_exports_count; i++) {
-		struct elfload_symbol sym = {0};
-		module_resolve_core(fw89_fw_exports[i].name, false, true, &sym);
-		uint32_t v[2] = {sym.addr, sym.addr};
-		for (const char *p = fw89_fw_exports[i].name; *p; p++)
-			h = (h ^ (uint8_t)*p) * 16777619u;
-		for (unsigned k = 0; k < sizeof(v); k++)
-			h = (h ^ ((const uint8_t *)v)[k]) * 16777619u;
-	}
-	return h ? h : 1;
-}
 
 /* --- An install's steps and progress ------------------------------------------------------------
  *
@@ -1060,7 +1035,7 @@ static struct appstore_env store_env(void) {
 	snprintf(g_core_version, sizeof(g_core_version), "%d.%d", FW89_API_VERSION_MAJOR,
 	        FW89_API_VERSION_MINOR);
 	return (struct appstore_env){.core_version = g_core_version,
-	        .core_id = core_id(),
+	        .core_id = APPSTORE_CORE + g_core_salt,
 	        .resolve_core = resolve_core,
 	        .abi = g_abi,
 	        .abi_count = module_abi(g_abi, sizeof(g_abi) / sizeof(g_abi[0])),

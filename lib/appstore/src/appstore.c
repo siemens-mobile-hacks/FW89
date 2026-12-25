@@ -209,6 +209,40 @@ static bool sane(const struct hdr *h) {
 	       h->entry_region < ELFLOAD_REGIONS;
 }
 
+/* The first of STRUCTS that a module with manifest list ABI was built with another version of than
+ * the core takes, or NULL. */
+static const char *struct_refused(const struct appstore *s, const char *abi, uint64_t structs) {
+	for (unsigned bit = 0; bit < 64 && structs >> bit; bit++) {
+		if (!(structs >> bit & 1) || bit >= s->e.abi_count)
+			continue;
+		long v = elfload_abi_version(abi, s->e.abi[bit].name);
+		if (v < s->e.abi[bit].min || v > s->e.abi[bit].version)
+			return s->e.abi[bit].name;
+	}
+	return NULL;
+}
+
+/* Whether the core differs from what M is linked against, import by import: the addresses are in
+ * its veneers. */
+static bool core_moved(const struct appstore *s, const struct appstore_module *m) {
+	const struct hdr *h = hdr_of(s, m);
+	const char *imp = (const char *)at(s, m->addr + h->imports_off);
+	const uint8_t *veneer = at(s, m->code + h->veneers);
+	const char *abi = appstore_manifest(m, "abi", 0);
+	int kind = (int)h->kind | (appstore_manifest(m, "firmware", 0) ? APPSTORE_FIRMWARE : 0);
+	for (uint32_t k = 0; k < h->nimports; k++) {
+		const char *name = imp, *provider = imp + strlen(imp) + 1;
+		imp = provider + strlen(provider) + 1;
+		if (strcmp(provider, "core") != 0)
+			continue;
+		struct elfload_symbol sym = {0};
+		if (s->e.resolve_core(s->e.ctx, name, kind, &sym) || rd32(veneer + 8 * k + 4) != sym.addr ||
+		        struct_refused(s, abi, sym.structs))
+			return true;
+	}
+	return false;
+}
+
 static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 	const struct hdr *h = hdr_at(s, addr);
 	memset(m, 0, sizeof(*m));
@@ -244,6 +278,7 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 		m->entry = base + h->entry_off;
 		m->thumb_entry = h->entry_off & 1;
 	}
+	m->core_moved = core_moved(s, m);
 }
 
 /* Strings in a record are NUL-terminated within strings_len: checked when it is read. */
@@ -384,7 +419,7 @@ static void compute_states(struct appstore *s) {
 			if (gone) {
 				st = APPSTORE_WAITING;
 				snprintf(m->missing, sizeof(m->missing), "%s", gone);
-			} else if (h->core_id != s->e.core_id || !m->current) {
+			} else if (h->core_id != s->e.core_id || m->core_moved || !m->current) {
 				st = APPSTORE_STALE;
 			} else {
 				const struct sprovider *pv;
@@ -1142,16 +1177,11 @@ static int import_addresses(struct appstore *s, struct appstore_module *m, struc
 		}
 		if (r)
 			return fail(s, r, "%s: can't resolve %s", m->name, name);
-		for (unsigned bit = 0; bit < 64 && sym.structs >> bit; bit++) {
-			if (!(sym.structs >> bit & 1) || bit >= s->e.abi_count)
-				continue;
-			/* The module's manifest lists the versions it was built with. */
-			long v = elfload_abi_version(abi, s->e.abi[bit].name);
-			if (v < s->e.abi[bit].min || v > s->e.abi[bit].version) {
-				snprintf(m->missing, sizeof(m->missing), "%s", name);
-				return fail(s, -EPROTO, "%s: %s takes a newer struct %s", m->name, name,
-				        s->e.abi[bit].name);
-			}
+		const char *refused = struct_refused(s, abi, sym.structs);
+		if (refused) {
+			snprintf(m->missing, sizeof(m->missing), "%s", name);
+			return fail(s, -EPROTO, "%s: %s takes a newer struct %s", m->name, name,
+			        refused);
 		}
 		if (addr_of)
 			addr_of[k] = sym.addr;

@@ -543,6 +543,9 @@ def main():
         begin = 0
         try:
             boot(flash, 'kit packages')
+            check(wait(r'store: \d+ modules, .*mounted in \d+ ms \(flash \d+ ms, 0 erases, 0 KiB '
+                       r'programmed\)', begin, 30),
+                  'packages linked to this core\'s fixed slots start without a relink')
             check(term('uninstall counter', r'terminal\| counter uninstalled'),
                   'the terminal uninstalls a package the kit put in (a tombstone)')
             check(term('uninstall shout', r'terminal\| shout uninstalled'),

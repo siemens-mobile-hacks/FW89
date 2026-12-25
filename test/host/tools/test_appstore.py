@@ -188,12 +188,13 @@ class AppStore(unittest.TestCase):
         return elf
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
-              head=None, late=False, blank=True):
+              head=None, late=False, blank=True, fixed=False, app_abi=None):
         opts = ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
             ['--head', hex(head)] if head is not None else []) + (
-            ['--late'] if late else []) + ([] if blank else ['--no-blank'])
+            ['--late'] if late else []) + (['--fixed'] if fixed else []) + (
+            ['--app-abi', str(app_abi)] if app_abi is not None else []) + ([] if blank else ['--no-blank'])
         cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
         script = Path(str(image) + '.cmds')
         script.write_text(' '.join(str(a) for a in args) + '\n')
@@ -396,6 +397,59 @@ class AppStore(unittest.TestCase):
         # And back, from the relinked copies.
         out = self.ok(img, 'run', 'relocs', core=1, relink=True)
         self.assertIn('value 42', out)
+
+    def test_core_update_with_fixed_exports(self):
+        """Only what calls a function that moved is linked again."""
+        img = self.image('fixed')
+        takes = self.build('takes', 'takes.c')
+        self.ok(img, 'install', self.relocs(), ',', 'install', takes, ',', 'install', self.lib(),
+                ',', 'install', self.user(), fixed=True)
+        before = img.read_bytes()
+        # The same places in the new core: nothing is written.
+        out = self.ok(img, 'list', fixed=True, relink=True)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        self.assertIn('writes 0\n', out)
+        self.assertEqual(img.read_bytes(), before)
+        # core_value and core_add moved: relocs alone calls them.
+        out = self.ok(img, 'list', core=2, fixed=True)
+        self.assertEqual({n for n, _, s in modules(out) if s == 'stale'}, {'relocs'})
+        out = self.ok(img, 'list', ',', 'run', 'relocs', ',', 'run', 'takes', ',', 'run', 'user', core=2, fixed=True, relink=True)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        self.assertIn('value 43', out)
+        self.assertIn('exit 7', out)
+        self.assertIn('lib 42 1', out)
+        out = self.ok(img, 'list', core=2, fixed=True, relink=True)
+        self.assertIn('writes 0\n', out)
+
+    def test_update_of_a_record_with_a_core_hash(self):
+        """Records of the cores that hashed their exports are linked again once."""
+        img = self.image('hash')
+        self.ok(img, 'install', self.build('hot', 'hot.c'), core=0x1234567)
+        self.assertEqual(modules(self.ok(img, 'list', fixed=True)), [('hotprog', '1.0', 'stale')])
+        self.ok(img, 'list', fixed=True, relink=True)
+        out = self.ok(img, 'list', fixed=True, relink=True)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready')])
+        self.assertIn('writes 0\n', out)
+
+    def test_structure_changed_at_a_fixed_address(self):
+        """Nothing moved, but a function takes a newer structure: found without a relink."""
+        img = self.image('struct')
+        self.ok(img, 'install', self.build('takes', 'takes.c'), ',', 'install',
+                self.build('hot', 'hot.c'), fixed=True)
+        out = self.ok(img, 'list', fixed=True, app_abi=9)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready'), ('takes', '1.0', 'stale')])
+        out = self.ok(img, 'list', fixed=True, app_abi=9, relink=True)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready'),
+                                        ('takes', '1.0', 'needs rebuild core_take_app')])
+        # A core that takes it again.
+        out = self.ok(img, 'list', ',', 'run', 'takes', fixed=True, relink=True)
+        self.assertIn('exit 7', out)
+
+    def test_import_gone_with_fixed_exports(self):
+        img = self.image('gone-fixed')
+        self.ok(img, 'install', self.build('gone', 'gone.c'), host=True, fixed=True)
+        out = self.ok(img, 'list', host=True, core=2, fixed=True, relink=True)
+        self.assertEqual(modules(out), [('gone', '1.0', 'needs rebuild gone_in_v2')])
 
     def test_import_gone_needs_rebuild(self):
         img = self.image('gone')

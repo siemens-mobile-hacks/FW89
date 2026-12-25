@@ -153,7 +153,23 @@ static struct block *untrack(struct module *m, void *p) {
 	return b;
 }
 
-static void *program_malloc(size_t n) {
+/* Not static: tools/sdk/slots.py places them. */
+void *program_calloc(size_t n, size_t size);
+void program_free(void *p);
+void *program_malloc(size_t n);
+void *program_realloc(void *p, size_t n);
+char *program_strdup(const char *s);
+char *program_strndup(const char *s, size_t max);
+SLOT_OF(program_calloc)
+SLOT_OF(program_free)
+SLOT_OF(program_malloc)
+SLOT_OF(program_realloc)
+SLOT_OF(program_strdup)
+SLOT_OF(program_strndup)
+SLOT_OF(module_thread_create)
+SLOT_OF(module_thread_exit)
+
+void *program_malloc(size_t n) {
 	struct module *m = self();
 	if (!m)
 		return malloc(n);
@@ -162,7 +178,7 @@ static void *program_malloc(size_t n) {
 	return track(m, malloc(sizeof(struct block) + n), n);
 }
 
-static void program_free(void *p) {
+void program_free(void *p) {
 	struct module *m = self();
 	if (!p)
 		return;
@@ -170,7 +186,7 @@ static void program_free(void *p) {
 	free(b ? (void *)b : p);
 }
 
-static void *program_calloc(size_t n, size_t size) {
+void *program_calloc(size_t n, size_t size) {
 	if (size && n > SIZE_MAX / size)
 		return NULL;
 	void *p = program_malloc(n * size);
@@ -179,7 +195,7 @@ static void *program_calloc(size_t n, size_t size) {
 	return p;
 }
 
-static void *program_realloc(void *p, size_t n) {
+void *program_realloc(void *p, size_t n) {
 	struct module *m = self();
 	if (!m)
 		return realloc(p, n);
@@ -202,7 +218,7 @@ static void *program_realloc(void *p, size_t n) {
 	return track(m, nb, n);
 }
 
-static char *program_strndup(const char *s, size_t max) {
+char *program_strndup(const char *s, size_t max) {
 	size_t n = strnlen(s, max);
 	char *d = program_malloc(n + 1);
 	if (d) {
@@ -212,7 +228,7 @@ static char *program_strndup(const char *s, size_t max) {
 	return d;
 }
 
-static char *program_strdup(const char *s) {
+char *program_strdup(const char *s) {
 	return program_strndup(s, SIZE_MAX);
 }
 
@@ -220,12 +236,12 @@ static const struct {
 	const char *name;
 	void *fn;
 } tracked[] = {
-        {"calloc", (void *)program_calloc},
-        {"free", (void *)program_free},
-        {"malloc", (void *)program_malloc},
-        {"realloc", (void *)program_realloc},
-        {"strdup", (void *)program_strdup},
-        {"strndup", (void *)program_strndup},
+        {"calloc", SLOT(program_calloc)},
+        {"free", SLOT(program_free)},
+        {"malloc", SLOT(program_malloc)},
+        {"realloc", SLOT(program_realloc)},
+        {"strdup", SLOT(program_strdup)},
+        {"strndup", SLOT(program_strndup)},
 };
 
 /* --- Loading ---------------------------------------------------------------------------------- */
@@ -250,7 +266,7 @@ int module_resolve_core(const char *name, bool console, bool firmware, struct el
 	if (k >= 0) {
 		out->addr = strcmp(name, "pthread_exit")
 		                    ? (uint32_t)(uintptr_t)fw89_fw_exports[k].addr
-		                    : (uint32_t)(uintptr_t)module_thread_exit;
+		                    : (uint32_t)(uintptr_t)SLOT(module_thread_exit);
 		out->structs = 0;
 		return 0;
 	}
@@ -262,7 +278,7 @@ int module_resolve_core(const char *name, bool console, bool firmware, struct el
 			out->addr = (uint32_t)(uintptr_t)fw89_exports[mid].addr;
 			out->structs = fw89_exports[mid].structs;
 			if (!strcmp(name, "pthread_create"))
-				out->addr = (uint32_t)(uintptr_t)module_thread_create;
+				out->addr = (uint32_t)(uintptr_t)SLOT(module_thread_create);
 			for (unsigned i = 0; console && i < sizeof(tracked) / sizeof(tracked[0]); i++)
 				if (!strcmp(name, tracked[i].name))
 					out->addr = (uint32_t)(uintptr_t)tracked[i].fn;

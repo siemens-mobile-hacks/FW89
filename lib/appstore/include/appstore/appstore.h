@@ -100,6 +100,8 @@ struct appstore_module {
 	bool broken; /* a relink found an import gone or a structure changed: REBUILD */
 	uint8_t buried; /* inside the store: a tombstone's kind of module */
 	bool current;   /* its record in the current format (an older one is relinked first) */
+	bool core_moved; /* the core has a function it calls elsewhere, no longer, or with a structure
+	                  * it wasn't built for */
 	uint32_t relocs; /* bytes of its record that list the relocations */
 };
 
@@ -118,6 +120,10 @@ struct appstore_work {
 	uint32_t erased, erases;
 	uint32_t programmed, bytes;
 };
+
+/* appstore_env.core_id of every image: a module is stale only when something it calls has moved,
+ * which its record shows. Records linked by older cores have a hash of all their exports here. */
+#define APPSTORE_CORE 1u
 
 #define APPSTORE_FIRMWARE 0x100 /* or-ed into resolve_core's kind */
 
@@ -139,7 +145,7 @@ struct appstore_emit_cache {
 struct appstore_env {
 	void *ctx;
 	const char *core_version; /* "0.44" */
-	uint32_t core_id;         /* changes with every core build: its exports' addresses */
+	uint32_t core_id;         /* APPSTORE_CORE; with another, every module is linked again */
 	/* Resolves a core export for a module of KIND (a console program's malloc is not a UI
 	 * app's), with APPSTORE_FIRMWARE set for FW89's own packages (manifest "firmware"), which
 	 * may also import the firmware-only names: 0 or -ENOENT. */
