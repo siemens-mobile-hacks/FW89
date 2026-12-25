@@ -292,6 +292,9 @@ static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 	if (err < 0 || !a->top) {
 		close_app(a);
 		err = err < 0 ? err : -EINVAL;
+		/* An app that starts another one says what went wrong itself. */
+		if (err == -ENOMEM && !opening)
+			ui_toast_show(ui_tr("browser.no_memory"), FW89_ICON_WARNING);
 	}
 	show_front();
 	return err < 0 ? err : 0;

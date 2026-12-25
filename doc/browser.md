@@ -11,7 +11,7 @@ console commands and the tests.
 |---|---|
 | **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `https://example.com/`. |
 | **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path` or `https://host[:port]/path`, the scheme may be left out (then `http`), fragments are dropped, the host is lower-cased, userinfo is ignored; the port defaults to 80, or 443 for `https`. Typing it: `:` is the 14th and `/` the 13th character of key 0 (the stock's punctuation key, `.,?!'"0+-()@/:_`), or the first two symbols of the `*` sheet; `?`, `=`, `+`, `&`, `%`, `#`, `@`, `~`, `_`, `-` and `.` are on the sheet's first two rows as well. |
-| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them, each opens at its top), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12); choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
+| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the first that applies of "2/5" when the text runs over several pages (Left/Right turn them, each opens at its top), the HTTP status when it isn't 200 ("HTTP 404"), "https" for a page that came over TLS, and the size. *Links* (left softkey or Centre) opens a list of the numbered links (`browser/links`, up to 32: a sheet holds only 12), without the scheme and without the host when it is the page's own; choosing one loads it, `http:` and `https:` alike. Right softkey or END held goes back to the address. |
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
 *Connecting…*, *Securing…* for `https`, *Sending…*, *Receiving…* and the bytes so far; Cancel
@@ -25,12 +25,13 @@ certificate*, *Secure connection failed*) and then the same on the empty page sc
 with a Location is followed, up to five times, to an `http` or `https` address. Backing out of
 the page screen stops its download.
 
-What it does not do: gzip (it asks for `identity`), encodings other than UTF-8 (others pass
-through as they are), images (their `alt` text is shown in brackets), forms, frames, cookies,
-JavaScript (dropped with `<script>`), links that aren't `http` or `https` (`mailto:`, `tel:`: their text has no number), pages over 64 KiB (cut, with a note at the end), IPv6
-literals, client certificates, TLS 1.0 and 1.1 servers (refused: *Secure connection failed*),
-a way to accept a certificate that failed verification (there is none on purpose: a page that
-doesn't verify is not shown). One page at a time; no history beyond Back.
+What it does not do: gzip (it asks for `identity`), encodings besides UTF-8, Windows-1251, KOI8-R
+and -U, Latin-1 and Windows-1252 ("Unknown text encoding: big5"; see below), images (their `alt`
+text is shown in brackets), forms, frames, cookies, JavaScript (dropped with `<script>`), links that
+aren't `http` or `https` (`mailto:`, `tel:`: their text has no number), pages over 64 KiB (cut, with
+a note at the end), IPv6 literals, client certificates, TLS 1.0 and 1.1 servers (refused: *Secure
+connection failed*), a way to accept a certificate that failed verification (there is none on
+purpose: a page that doesn't verify is not shown). One page at a time; no history beyond Back.
 
 ## HTML to text (`html.c`)
 
@@ -312,12 +313,12 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 - The ClientHello waits about 1.5 s for T3192: the phone keeps the downlink TBF that long, and
   libosmo-gprs starts no uplink TBF until it ends. Asking for the uplink TBF during T3192 (TS
   44.060 has the rules) would save it.
-- A page asked for before the PDP context is up fails at once with *No
-  such host* (the resolver has no server and no route yet). The browser can't tell a context
-  still coming up from no data service at all: the SDK has the registration state, not the
-  data connection's. Proposal: a data connection state in `struct fw89_status` (off,
-  connecting, up), and the fetch waiting in its resolving step while it is "connecting"
-  (Cancel and the 60 s heard), failing at once with a "No data connection" text when it is off.
+- A page asked for before the PDP context is up fails at once with *No data connection* (the
+  resolver has no server; `fetch.c` then asks whether there is a route). The browser can't tell a
+  context still coming up from no data service at all: the SDK has the registration state, not the
+  data connection's. Proposal: a data connection state in `struct fw89_status` (off, connecting,
+  up), and the fetch waiting in its resolving step while it is "connecting" (Cancel and the 60 s
+  heard), failing at once when it is off.
 - The time: where the network doesn't send it, a user who never set the clock sees *Clock not set*
   for every `https://` page, with no hint in the browser where to set it (the Settings app's Date
   and time).
@@ -333,6 +334,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   keeps the two together.
 - A trust store of its own would also let the user accept a certificate for a private server
   (a phone's own, a company's): there is no such way on purpose yet.
-- Pages in legacy encodings (CP1251, the S75's home market) pass through as they are, so their
-  letters beyond ASCII show wrongly; the legacy encoding setting for tags is the place to decide
-  from.
+- Other legacy encodings (`apps/browser/charset.c` has the tables). A page's encoding is the one
+  its `Content-Type` names, else a `<meta>` in its first 2 KiB. A page that is UTF-8 all through is
+  taken as such whatever name FW89 doesn't know it gives, and one that names nothing and isn't
+  UTF-8 is read as Windows-1251.

@@ -87,6 +87,8 @@ int fw89_archive_read(const char *path, const char *dest, int index,
 	}
 	if (dest)
 		card_kept = card_open;
+	if (strstr(path, "many"))
+		return -EFBIG;
 	return dest ? -EIO : visitor(ctx, "a", 1);
 }
 int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
@@ -230,6 +232,11 @@ int main(void) {
 	no_thread = false;
 	CHECK(key(first, &right) && d->page == 1);
 	finish();
+
+	/* More entries than it lists is no damaged file. */
+	app->open(&the_app, "/data/many.zip");
+	finish();
+	CHECK(d->err == -EFBIG && !strcmp(empty_line, "documents.too_many"));
 
 	/* Nor does an extraction that can't start hide the list. */
 	app->open(&the_app, "/data/b.zip");

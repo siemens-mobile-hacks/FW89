@@ -1100,7 +1100,8 @@ static void *thread(void *arg) {
 		now = now_ms();
 		struct bus_msg m;
 		int len;
-		while (P.bus && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN) {
+		for (int n = P.bus ? bus_pending(P.bus) : 0;
+		        n > 0 && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN; n--) {
 			if (len >= 0)
 				message(&m, len, now);
 			vibration_wait();

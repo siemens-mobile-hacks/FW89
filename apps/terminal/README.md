@@ -18,6 +18,9 @@ scripts. Besides the commands below it runs console programs and apps built with
 | Left softkey | Recall one of the last ten distinct commands for editing; Ctrl-C while a program runs |
 | Right softkey | Erase a character, or leave when the line is empty |
 
+While the keys give anything but small Latin letters, their mode stands before the prompt (`абв>`,
+`ABC>`, `123>`).
+
 For a quick test press 7, 9, hold * to complete `pw` to `pwd`, then press Centre.
 
 - `help` lists the commands, `help cd` just one.

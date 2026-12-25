@@ -37,3 +37,8 @@ void fw89_alarm_options_get(struct fw89_alarm_options *out);
 int fw89_alarm_options_set(const struct fw89_alarm_options *options);
 /* Minutes until the next alarm, a snoozed one included; -1 without one. */
 long fw89_alarm_next(void);
+/* Rings now as an alarm does, with its tone, level and vibration, whatever the profile: a timer's
+   end. label is the dialog's title. Snooze and Stop are the user's; unanswered for a minute it is
+   told as a missed alarm. 0, -EAGAIN while the phone starts, -EINVAL for a label that is empty or
+   too long, -EBUSY when FW89_ALARMS already ring or are snoozed. (SDK 0.73) */
+int fw89_alarm_ring(const char *label);

@@ -594,6 +594,13 @@ void ui_port_lit(void) {
 void ui_pause(void) {
 }
 
+/* 2026-12-06 14:41 UTC (apps/organizer/world_time.c). */
+time_t ui_test_time(time_t *t);
+time_t ui_test_time(time_t *t) {
+	(void)t;
+	return 1796568060;
+}
+
 static uint32_t tick(void) {
 	return now_ms;
 }

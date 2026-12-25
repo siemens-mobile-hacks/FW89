@@ -8,7 +8,8 @@
 enable_language(C)
 set(BROWSER_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-add_executable(test_browser test_browser.c "${FW89_ROOT}/apps/browser/url.c"
+add_executable(test_browser test_browser.c "${FW89_ROOT}/apps/browser/charset.c"
+	"${FW89_ROOT}/apps/browser/url.c"
 	"${FW89_ROOT}/apps/browser/html.c")
 set_target_properties(test_browser PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_browser PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/apps/browser")
@@ -45,7 +46,7 @@ target_compile_definitions(test_fetch PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_S
 	TLS_FIXTURES="${TLS_FIXTURES}")
 target_compile_options(test_fetch PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${BROWSER_SANITIZE})
-target_link_options(test_fetch PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=time)
+target_link_options(test_fetch PRIVATE ${BROWSER_SANITIZE} -Wl,--wrap=time,--wrap=send)
 find_package(Threads REQUIRED)
 target_link_libraries(test_fetch PRIVATE fw89_mbedtls Threads::Threads)
 add_test(NAME apps.test_fetch COMMAND test_fetch)

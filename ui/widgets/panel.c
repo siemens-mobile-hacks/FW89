@@ -261,7 +261,9 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 		lv_obj_set_style_pad_all(o, UI_SPACE_M, 0);
 	}
 	if (e->flags & FW89_EL_COMPACT) {
-		lv_obj_set_style_pad_hor(o, 0, 0);
+		/* Centred text keeps clear of a card's sides by itself. */
+		bool sides = (e->flags & FW89_EL_CARD) && !(e->flags & FW89_EL_CENTER);
+		lv_obj_set_style_pad_hor(o, sides ? UI_SPACE_S : 0, 0);
 		lv_obj_set_style_pad_ver(o, 1, 0);
 	}
 	if (root) {

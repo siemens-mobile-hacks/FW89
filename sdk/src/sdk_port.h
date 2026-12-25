@@ -44,6 +44,9 @@ fw89_el sdk_ui_frame(fw89_screen *s, fw89_el parent, unsigned flags, const uint3
    it (0); -EINVAL. UI thread. */
 int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 
+/* An event of javad's has come off the bus, before the apps hear of it. UI thread. */
+void sdk_java_event(uint16_t type);
+
 /* Closes the running UI app whose code is module NAME (from a file or the apps area), its screens
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);

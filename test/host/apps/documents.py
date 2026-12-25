@@ -177,6 +177,12 @@ def main():
         mapped += b'8 0 obj <</Length %d>> stream\n' % len(mapping) + mapping + b'\nendstream endobj'
         (root / 'mapped.pdf').write_bytes(mapped)
         assert run('mapped.pdf').decode().startswith('[0]ЖАllo')
+        # Ligatures as letters: TeX's codes for them, which no table explains, and Unicode's.
+        tex = pdf().replace(b'(Page two \\(end\\)) Tj', b'(o\\016ce \\014 \\033 b\rc) Tj    ')
+        (root / 'ligatures.pdf').write_bytes(tex)
+        assert run('ligatures.pdf').endswith(b'[1]office fi ff bc\n'), run('ligatures.pdf')
+        (root / 'ligatures.pdf').write_bytes(mapped.replace(b'<0416>', b'<FB03>'))
+        assert run('ligatures.pdf').decode().startswith('[0]ffi')
         (root / 'bad.pdf').write_bytes(pdf().replace(b'4 0 R 3', b'2 0 R 3'))
         run('bad.pdf', ok=False)
         data = b'hello world'

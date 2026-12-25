@@ -190,7 +190,8 @@ void SNI_UnblockThread(void *thread) {
 
 static char scanned[JAVA_PATH_MAX + 2];
 
-int java_keyscan(const char *path) {
+int java_keyscan(const char *path, const char *platform_jar) {
+	(void)platform_jar;
 	snprintf(scanned, sizeof(scanned), "%s", path);
 	return 7;
 }
@@ -198,6 +199,9 @@ int java_keyscan(const char *path) {
 int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *out, int *w, int *h) {
 	(void)data, (void)len, (void)out, (void)w, (void)h;
 	return -1;
+}
+
+void java_frame_announce(void) {
 }
 
 int java_frame_size(int *w, int *h) {

@@ -2,9 +2,10 @@
 /*
  * Java on the host for test/ui/j2me-output.walk: the real javad with a model of the VM. The first
  * run prints a line and goes on until it is stopped, the second ends without printing, the third
- * prints while it runs and ends by itself. A MIDlet fills the screen with one colour and ends. The
- * UI's bus endpoint is opened here, and its events reach the apps at every tick, as ui/port does on
- * the phone.
+ * prints while it runs and ends by itself, the fourth prints on when it is stopped, the fifth
+ * nothing, the sixth more than the screen holds. A MIDlet fills the screen with one colour and
+ * ends. The UI's bus endpoint is opened here, and its events reach the apps at every tick, as
+ * ui/port does on the phone.
  */
 #include <errno.h>
 #include <mqueue.h>
@@ -64,6 +65,21 @@ int vm_run(struct bus *b, const char *path, const char *main) {
 		sem_wait(&stop);
 		return -EINTR;
 	case 2:
+		return 0;
+	case 4:
+		print(b, "it is left at once\n");
+		sem_wait(&stop);
+		print(b, "a line after its screen has gone\n");
+		return -EINTR;
+	case 5:
+		return 0;
+	case 6:
+		for (int i = 1; i <= 40; i++) {
+			char line[32];
+			snprintf(line, sizeof(line), "line %d\n", i);
+			print(b, line);
+		}
+		print(b, "the last line, по-русски\n");
 		return 0;
 	default:
 		print(b, "the only line\n");

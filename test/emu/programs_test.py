@@ -165,6 +165,7 @@ def main():
             send('fw89 terminal ctrl-c', r'terminal: OK')
             ok = ok and wait(r'program: spin ended, status 130', start, 5)
             check(ok and clock.elapsed() < 3, 'Ctrl-C forces spin out of its loop')
+            check(wait(r'terminal\| \[ended: 130\]', start, 5), 'the terminal says "[ended: 130]"')
 
             for how, reason, sig in (('null', r'segmentation fault at 00000000', 139),
                                      ('stack', r'stack overflow', 139),

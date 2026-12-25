@@ -206,7 +206,7 @@ static void date_editor(fw89_screen *s, unsigned which, int value) {
 	int y, m, d;
 	pim_parts(value, &y, &m, &d);
 	char buf[16];
-	snprintf(buf, sizeof(buf), "%04d%02d%02d", y, m, d);
+	snprintf(buf, sizeof(buf), "%02d%02d%04d", d, m, y);
 	struct fw89_editor_def ed = {.title = tr("tools.date_format"),
 	        .max = 8,
 	        .digits = true,

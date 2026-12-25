@@ -29,7 +29,7 @@ struct dst {
 
 struct bus {
 	uint8_t ep;
-	mqd_t rx, rx_nb, rx_reply;
+	mqd_t rx, rx_nb, rx_reply, rx_reply_nb;
 	pthread_mutex_t lock; /* dst[], seq, stats */
 	pthread_mutex_t call_lock;
 	uint16_t seq, instance;
@@ -116,7 +116,7 @@ struct bus *bus_open(enum bus_endpoint ep, unsigned depth) {
 	if (!b)
 		return NULL;
 	b->ep = (uint8_t)ep;
-	b->rx = b->rx_nb = b->rx_reply = (mqd_t)-1;
+	b->rx = b->rx_nb = b->rx_reply = b->rx_reply_nb = (mqd_t)-1;
 	pthread_mutex_init(&b->lock, NULL);
 	pthread_mutex_init(&b->call_lock, NULL);
 
@@ -135,7 +135,9 @@ struct bus *bus_open(enum bus_endpoint ep, unsigned depth) {
 	}
 	b->rx_nb = mq_open(name, O_RDONLY | O_NONBLOCK);
 	b->rx_reply = create_queue(rname, REPLY_DEPTH, 0);
-	if (b->rx_nb == (mqd_t)-1 || b->rx_reply == (mqd_t)-1) {
+	if (b->rx_nb != (mqd_t)-1 && b->rx_reply != (mqd_t)-1)
+		b->rx_reply_nb = mq_open(rname, O_RDONLY | O_NONBLOCK);
+	if (b->rx_reply_nb == (mqd_t)-1) {
 		err = errno;
 		goto out;
 	}
@@ -187,6 +189,7 @@ void bus_close(struct bus *b) {
 	mq_close(b->rx);
 	mq_close(b->rx_nb);
 	mq_close(b->rx_reply);
+	mq_close(b->rx_reply_nb);
 	pthread_mutex_destroy(&b->lock);
 	pthread_mutex_destroy(&b->call_lock);
 	free(b);
@@ -457,8 +460,10 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 	pthread_mutex_lock(&b->call_lock);
 	r = build(b, &m, type, BUS_K_CALL, data, len);
 	/* Late replies to calls that timed out would leave the answer no room, when the service runs
-	 * before this thread receives. */
-	while (r == 0 && receive(b->rx_reply, reply, 0) >= 0) {
+	 * before this thread receives. A receive with a deadline that has passed would sleep until
+	 * NuttX's next tick, in every call. */
+	while (r == 0 && (mq_receive(b->rx_reply_nb, (char *)reply, BUS_MSG_SIZE, NULL) >= 0 ||
+	                         errno == EINTR)) {
 	}
 	if (r == 0)
 		r = send_call(b, dst, &m, len, deadline);

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+#
+# The small apps' fixed spots (apps/organizer): the countdown's end rings as an alarm, the world
+# time's rows fit, a date is typed as its title says. Host only (ctest ui.organizer.<board>).
+svc sound
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+key center
+key star
+key down
+key center
+expect world_time/world-time
+shot world-time
+key soft_right
+key up
+key center
+expect countdown/countdown
+key center                                         # five minutes
+elapse 298000
+wait 100
+expect countdown/countdown
+elapse 2100
+wait 100
+expect countdown/countdown+alarm
+saw ring 5 level 16 loops -1 rising speaker
+saw vibrate 100 1000
+shot countdown-rings
+key soft_right                                     # Stop
+wait 100
+expect countdown/countdown
+saw ring off resume
+key center                                         # again, and nobody answers
+elapse 300100
+wait 100
+expect countdown/countdown+alarm
+cfg hold=0
+elapse 60500
+wait 100
+cfg hold=1
+shot countdown-missed
+key soft_right
+key soft_right
+expect menu
+# A date is typed as the title says, without its dots.
+key down
+key down
+key center
+expect date_calc/date-calc
+key down
+key center
+expect date_calc/editor
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+type 29022024
+key center
+expect date_calc/date-calc
+shot date

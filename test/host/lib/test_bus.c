@@ -254,6 +254,7 @@ static void test_round_trips(void) {
 
 /* A receive that waits starts late, as when the service has a higher priority than the caller. */
 static bool slow_receive;
+static int past_waits; /* waits until a time gone by: on NuttX each lasts until the next tick */
 ssize_t __real_mq_timedreceive(
         mqd_t q, char *msg, size_t len, unsigned *prio, const struct timespec *until);
 ssize_t __wrap_mq_timedreceive(
@@ -262,6 +263,9 @@ ssize_t __wrap_mq_timedreceive(
         mqd_t q, char *msg, size_t len, unsigned *prio, const struct timespec *until) {
 	struct timespec now;
 	clock_gettime(CLOCK_REALTIME, &now);
+	if (until->tv_sec < now.tv_sec ||
+	        (until->tv_sec == now.tv_sec && until->tv_nsec <= now.tv_nsec))
+		past_waits++;
 	if (slow_receive && until->tv_sec > now.tv_sec)
 		nanosleep(&(struct timespec){0, 100000000}, NULL);
 	return __real_mq_timedreceive(q, msg, len, prio, until);
@@ -285,6 +289,23 @@ static void test_late_replies(void) {
 	slow_receive = false;
 	memcpy(&got, r.data, 4);
 	CHECK_INT(got, 201);
+	bus_close(c);
+	stop_server(&s, st);
+}
+
+/* A call takes as long as its service does, not until a tick of the clock. */
+static void test_no_tick_wait(void) {
+	struct server s = {BUS_EP_TEST1, bus_open(BUS_EP_TEST1, 0), 0, 0};
+	struct bus *c = bus_open(BUS_EP_TEST0, 0);
+	struct bus_msg r;
+	pthread_t st;
+	uint32_t v = 100;
+
+	pthread_create(&st, NULL, serve, &s);
+	past_waits = 0;
+	for (int i = 0; i < 100; i++)
+		CHECK_INT(bus_call(c, BUS_EP_TEST1, TEST_REQ_ECHO, &v, 4, &r, 2000), 4);
+	CHECK_INT(past_waits, 0);
 	bus_close(c);
 	stop_server(&s, st);
 }
@@ -470,6 +491,7 @@ int main(void) {
 	test_round_trips();
 	test_timeouts();
 	test_late_replies();
+	test_no_tick_wait();
 	test_async();
 	test_topics();
 	test_reopen();

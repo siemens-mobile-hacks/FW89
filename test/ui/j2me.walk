@@ -11,7 +11,8 @@ expect home
 ui j2me dir {root}/test/java
 await j2me/jars
 ui j2me wait
-shot top                                           # busy, forms, game, ...: no icons
+shot top                                           # busy, flood, forms, ...: no icons
+key down
 key down
 key down
 key down

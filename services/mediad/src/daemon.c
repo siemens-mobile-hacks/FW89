@@ -315,20 +315,25 @@ static void save(struct daemon *d) {
 	d->save_ms = now_ms();
 }
 
-/* Another client stopped audiod: the queue keeps the track and the last position reported. The event
- * names no track, so one from before mediad's track was opened looks the same: audiod is asked. */
-static void stopped_elsewhere(struct daemon *d) {
-	struct audiod_status st;
+/* audiod has the queue's track no more: the queue keeps it and the last position reported. */
+static void track_gone(struct daemon *d) {
 	struct mediad_now now;
 
-	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) != 0 || st.track)
-		return;
 	mediad_now(d->md, &now);
 	d->preload_set = false;
 	d->atrack = 0;
 	d->astate = AUDIOD_STOPPED;
 	mediad_player_event(d->md, MEDIAD_PE_STOPPED, now.position_ms);
 	save(d);
+}
+
+/* Another client stopped audiod. The event names no track, so one from before mediad's track was
+ * opened looks the same: audiod is asked. */
+static void stopped_elsewhere(struct daemon *d) {
+	struct audiod_status st;
+
+	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 && !st.track)
+		track_gone(d);
 }
 
 static void on_state(struct daemon *d, const struct audiod_status *st) {
@@ -381,14 +386,9 @@ static void on_track(struct daemon *d, uint32_t track) {
 		d->astate = AUDIOD_PLAYING;
 		return;
 	}
-	/* Another client opened a file: the queue stops where it is. */
-	if (d->atrack) {
-		struct mediad_now now;
-		mediad_now(d->md, &now);
-		d->atrack = 0;
-		d->astate = AUDIOD_STOPPED;
-		mediad_player_event(d->md, MEDIAD_PE_STOPPED, now.position_ms);
-	}
+	/* Another client opened a file (a game's sound): the queue stops where it is. */
+	if (d->atrack)
+		track_gone(d);
 }
 
 static void on_end(struct daemon *d, uint32_t track, bool next_started) {

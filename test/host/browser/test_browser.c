@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "charset.h"
 #include "html.h"
 #include <fw89/system/url.h>
 
@@ -313,7 +314,59 @@ static void test_html(void) {
 	}
 }
 
+/* Pages in the encodings of their time, by header, by <meta> and unsaid. */
+static void test_charset(void) {
+	static const char want[] =
+	        "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xD1\x91"; /* Привет ё */
+	static const char cp1251[] = "\xCF\xF0\xE8\xE2\xE5\xF2 \xB8",
+	                  koi8[] = "\xF0\xD2\xC9\xD7\xC5\xD4 \xA3";
+	static const struct {
+		const char *type, *head, *text, *want;
+	} pages[] = {
+	        {"text/html; charset=windows-1251", "", cp1251, want},
+	        {"text/plain;charset=\"CP1251\"", "", cp1251, want},
+	        {"text/html; charset=KOI8-R", "", koi8, want},
+	        {"text/html; charset=koi8-u", "", "\xA4\xA6", "\xD1\x94\xD1\x96"},
+	        {"text/html",
+	                "<html><META http-equiv=\"Content-Type\" content=\"text/html; "
+	                "charset=koi8-r\">",
+	                koi8, want},
+	        {"text/html", "<meta name=a><meta charset='windows-1251'>", cp1251, want},
+	        {"text/html", "", cp1251, want},
+	        {"text/html", "", want, want},
+	        {"text/html; charset=utf-8", "", want, want},
+	        {"text/html; charset=iso-8859-1", "", "caf\xE9 \x80", "caf\xC3\xA9 \xE2\x82\xAC"},
+	        {"text/html; charset=gb2312", "", want, want}, /* it is UTF-8, whatever it says */
+	        {"text/html; charset=gb2312", "", "plain", "plain"},
+	        {"text/html; charset=gb2312", "", "\xC4\xE3", NULL},
+	};
+	for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+		char unknown[CHARSET_NAME_MAX];
+		size_t head = strlen(pages[i].head), len = head + strlen(pages[i].text);
+		char *body = malloc(len + 1);
+		snprintf(body, len + 1, "%s%s", pages[i].head, pages[i].text);
+		char *text = charset_utf8(body, &len, pages[i].type, true, unknown);
+		if (!pages[i].want) {
+			CHECK(!text);
+			CHECK_STR(unknown, "gb2312");
+			free(body);
+			continue;
+		}
+		CHECK(text && text[len] == 0 && strlen(text) == len);
+		CHECK_STR(text ? text + head : "", pages[i].want);
+		free(text);
+	}
+	/* The <meta> of a text that isn't HTML is its text. */
+	char unknown[CHARSET_NAME_MAX];
+	char *body = strdup("<meta charset=koi8-r>\xCF");
+	size_t len = strlen(body);
+	body = charset_utf8(body, &len, "text/plain", false, unknown);
+	CHECK_STR(body, "<meta charset=koi8-r>\xD0\x9F");
+	free(body);
+}
+
 int main(void) {
+	test_charset();
 	test_parse();
 	test_join();
 	test_html();

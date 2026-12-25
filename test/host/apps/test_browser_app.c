@@ -131,6 +131,26 @@ int main(void) {
 	get(r, "<p>part</p>");
 	CHECK(strstr(shown, "part") && strstr(shown, "browser.incomplete"));
 
+	/* Links by what tells them apart: neither the scheme nor the page's own host. */
+	r = ok;
+	r.content_type[0] = 0;
+	b = get(r, "<a href=/one>1</a> <a href='http://a:80/two?x'>2</a> <a href=http://b/three>3</a> "
+	           "<a href=https://a/four>4</a>");
+	CHECK(b->links.count == 4);
+	show_links(b->page);
+	CHECK(!strcmp(b->link_text[0], "[1] /one") && !strcmp(b->link_text[1], "[2] /two?x"));
+	CHECK(!strcmp(b->link_text[2], "[3] b/three") && !strcmp(b->link_text[3], "[4] a/four"));
+	fw89_screen_pop(the_app.top);
+
+	/* Letters of an encoding FW89 doesn't have: said, not a blank page. */
+	r = ok;
+	strcpy(r.content_type, "text/html; charset=big5");
+	b = get(r, "\xA7\xDA");
+	CHECK(b->failed && !b->stopped && !strcmp(b->error, "browser.no_charset: big5"));
+	strcpy(r.content_type, "text/html; charset=windows-1251");
+	b = get(r, "<p>\xCF\xF0</p>");
+	CHECK(!b->failed && strstr(shown, "\xD0\x9F\xD1\x80"));
+
 	/* The next page of a long text starts at its top; the same one built again stays where it is. */
 	static char text[PAGE_MAX + 100];
 	memset(text, 'x', sizeof(text) - 1);

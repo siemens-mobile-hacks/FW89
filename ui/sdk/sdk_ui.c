@@ -972,12 +972,48 @@ static bool telephony_in(const struct bus_msg *m) {
 }
 
 /* javad's output and state: payload-less, the app reads with the fw89/java.h calls. */
-static void java_in(const struct bus_msg *m) {
+static void java_event(uint16_t type) {
 	struct fw89_event ev;
-	(void)m;
+	sdk_java_event(type);
 	memset(&ev, 0, sizeof(ev));
 	ev.type = FW89_EV_JAVA;
 	deliver(&ev);
+}
+
+/* A game that draws faster than this isn't slowed down: it waits while a frame goes to the panel
+   (up to 15 ms), so only the newest one is shown. */
+#define JAVA_FRAME_MS 30
+
+static lv_timer_t *java_late; /* a frame came too soon after the last one shown */
+static uint32_t java_shown;
+
+static void java_late_cb(lv_timer_t *lt) {
+	(void)lt; /* it ran once: LVGL deletes it */
+	java_late = NULL;
+	java_shown = ui_ms();
+	java_event(JAVA_EVT_FRAME);
+}
+
+static void java_in(const struct bus_msg *m) {
+	uint32_t since = ui_ms() - java_shown;
+	if (m->h.type == JAVA_EVT_FRAME) {
+		if (java_late)
+			return;
+		if (since < JAVA_FRAME_MS) {
+			java_late = lv_timer_create(java_late_cb, JAVA_FRAME_MS - since, NULL);
+			if (java_late) {
+				lv_timer_set_repeat_count(java_late, 1);
+				return;
+			}
+		}
+		java_shown = ui_ms();
+	} else if (m->h.type == JAVA_EVT_STATE && java_late) {
+		/* The app shows the last frame with the run's end. */
+		lv_timer_delete(java_late);
+		java_late = NULL;
+		sdk_java_event(JAVA_EVT_FRAME);
+	}
+	java_event(m->h.type);
 }
 
 /* The mailbox has no room for a message that came, or has some again. */

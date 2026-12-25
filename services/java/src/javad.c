@@ -79,6 +79,11 @@ void java_output_notify(struct bus *b) {
 		bus_publish(b, BUS_TOPIC_JAVA, JAVA_EVT_OUTPUT, NULL, 0);
 }
 
+void java_frame_announce(void) {
+	if (java_frame_due() && bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0) <= 0)
+		java_frame_announced();
+}
+
 static void publish_state(void) {
 	bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_STATE, &status, sizeof(status));
 }

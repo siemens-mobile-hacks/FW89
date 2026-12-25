@@ -154,13 +154,20 @@ static void draw_line(fw89_screen *s) {
 	if (!t->f.label)
 		return;
 	const lv_font_t *font = terminal_font(t->m.text, true);
-	if (t->prompt && terminal_font(t->prompt, true) == UI_FONT_CAPTION)
+	/* The keys' alphabet and case stand before the prompt while they aren't the commands'. */
+	char prompt[32];
+	bool usual = t->m.lang == MT_EN && t->m.mode == MT_LOWER;
+	snprintf(prompt, sizeof(prompt), "%s%s", usual ? "" : mt_mode_label(&t->m),
+	        t->prompt && t->prompt[0] ? t->prompt
+	        : usual                   ? ""
+	                                  : " ");
+	if (terminal_font(prompt, true) == UI_FONT_CAPTION)
 		font = UI_FONT_CAPTION;
 	if (lv_obj_get_style_text_font(t->f.label, 0) != font) {
 		lv_obj_set_style_text_font(t->f.label, font, 0);
 		t->f.scroll = 0;
 	}
-	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT_SECONDARY);
+	ui_mtfield_draw(&t->f, &t->m, prompt, UI_C_ACCENT_SECONDARY);
 	int32_t line = lv_font_get_line_height(font);
 	int32_t lines = lv_obj_get_height(t->f.label) / line;
 	if (lines > 3)

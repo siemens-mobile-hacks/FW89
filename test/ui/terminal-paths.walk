@@ -38,3 +38,8 @@ key center
 shot wrapped-output
 key soft_right
 expect menu
+key center
+expect terminal/console
+type 75552999199                                   # play x: says what is wrong with the file
+key center
+shot play-missing

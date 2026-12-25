@@ -128,7 +128,22 @@ done:
 	return err;
 }
 
-/* The address: a number, or a name for the resolver (-ENOENT when it has none). */
+/* Whether there is a way out: without one a datagram to an address of no host (RFC 5737)
+   is refused before it is sent. */
+static bool online(void) {
+	struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(9)};
+	to.sin_addr.s_addr = htonl(0xC0000201); /* 192.0.2.1 */
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	bool up = fd < 0 ||
+	          (connect(fd, (struct sockaddr *)&to, sizeof(to)) == 0 && send(fd, "", 1, 0) == 1) ||
+	          (errno != ENETUNREACH && errno != EHOSTUNREACH && errno != ENETDOWN);
+	if (fd >= 0)
+		close(fd);
+	return up;
+}
+
+/* The address: a number, or a name for the resolver (-ENOENT when it has none). The resolver
+   doesn't say why: without a connection it is -ENETDOWN. */
 static int resolve(const struct url *u, struct sockaddr_in *sa) {
 	struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *ai;
 	int r;
@@ -140,7 +155,7 @@ static int resolve(const struct url *u, struct sockaddr_in *sa) {
 		return 0;
 	r = getaddrinfo(u->host, NULL, &hints, &ai);
 	if (r)
-		return -ENOENT;
+		return online() ? -ENOENT : -ENETDOWN;
 	*sa = *(struct sockaddr_in *)ai->ai_addr;
 	sa->sin_port = htons((uint16_t)url_port(u));
 	freeaddrinfo(ai);

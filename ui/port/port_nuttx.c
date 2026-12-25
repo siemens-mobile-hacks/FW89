@@ -418,7 +418,9 @@ static void key_in(const struct input_event *ev) {
 
 void ui_port_bus_in(bool services) {
 	struct bus_msg m;
-	while (bus && bus_poll(bus, &m) >= 0) {
+	/* Only what waits now: a sender as fast as this loop would keep the keys and the watchdog's
+	   beat out. poll() returns at once for the rest. */
+	for (int n = bus ? bus_pending(bus) : 0; n > 0 && bus_poll(bus, &m) >= 0; n--) {
 		if (!services && (m.h.kind != BUS_K_EVENT || m.h.type != POWERD_EVT_SCREEN))
 			continue;
 		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL) {

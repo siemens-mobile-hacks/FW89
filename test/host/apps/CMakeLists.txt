@@ -86,7 +86,7 @@ endforeach()
 target_sources(test_calculator_app PRIVATE "${FW89_ROOT}/apps/organizer/engine.c")
 target_link_libraries(test_calculator_app PRIVATE m)
 target_sources(test_browser_app PRIVATE "${FW89_ROOT}/apps/browser/html.c"
-	"${FW89_ROOT}/apps/browser/url.c")
+	"${FW89_ROOT}/apps/browser/charset.c" "${FW89_ROOT}/apps/browser/url.c")
 
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
 add_executable(test_tv test_tv.c "${FW89_ROOT}/apps/viewer/tv.c")

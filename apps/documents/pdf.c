@@ -592,6 +592,13 @@ struct text {
 	unsigned n;
 };
 static void put(struct text *t, unsigned c) {
+	/* Ligatures as their letters: what reads the text needs no glyphs for them. */
+	static const char *const ligatures[] = {"ff", "fi", "fl", "ffi", "ffl"};
+	if (c >= 0xFB00 && c <= 0xFB04) {
+		for (const char *l = ligatures[c - 0xFB00]; *l; l++)
+			put(t, (unsigned char)*l);
+		return;
+	}
 	if (t->n > TEXT_LIMIT - 4 || !c)
 		return;
 	if (c < 128)
@@ -727,6 +734,7 @@ static void string_text(struct text *t, struct span s) {
 	if (wide)
 		s = probe;
 	while (s.p < s.end) {
+		bool line_end = !hex && *s.p == '\r'; /* as it is in the file, not "\r" or "\015" */
 		int c = byte(&s, hex);
 		if (c == -2)
 			continue;
@@ -740,6 +748,9 @@ static void string_text(struct text *t, struct span s) {
 		}
 		if (!wide && t->font && t->font->unicode && c < MAP_SIZE && t->font->unicode[c])
 			c = t->font->unicode[c];
+		else if (!wide && !(t->font && t->font->wide) && !line_end &&
+		         ((c >= 11 && c <= 15) || (c >= 27 && c <= 31)))
+			c = 0xFB00 + (c - 11) % 16; /* TeX's fonts, whose own encoding no table repeats */
 		if (c >= 0xd800 && c <= 0xdfff)
 			c = '?';
 		if (c >= 32 || c == '\n')

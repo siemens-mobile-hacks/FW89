@@ -80,6 +80,11 @@ static void lib_close(const void *handle) {
 static const struct java_library_ops ops = {lib_open, lib_close};
 const struct java_library_ops *java_library = &ops;
 
+bool java_frame_due(void) {
+	return true;
+}
+void java_frame_announced(void) {
+}
 void java_frame_reset(void) {
 }
 

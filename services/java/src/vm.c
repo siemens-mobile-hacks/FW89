@@ -44,6 +44,7 @@
 #include "java/java.h"
 #include "java_internal.h"
 #include "inflate.h"
+#include "keyscan.h"
 #include "output_rate.h"
 #include "path_text.h"
 #include "vm_heap.h"
@@ -548,27 +549,33 @@ int JVMSPI_HandleOutOfMemory(const int isolate_id, const int limit, const int re
         const int used, const int alloc_size, const int flags, int *exit_code) {
 	char line[160];
 	(void)isolate_id;
+	(void)flags;
+	(void)exit_code;
 	snprintf(line, sizeof(line), "Out of memory: limit %d reserve %d used %d asked %d\n", limit,
 	        reserve, used, alloc_size);
 	output(line, strlen(line));
-	if ((flags & JVMSPI_LAST_THREAD) && (flags & JVMSPI_ABORT)) {
-		*exit_code = 1;
-		return JVMSPI_ABORT;
-	}
 	/* We have freed no Java memory. RETRY just collects the same live objects forever,
 	   preventing the VM from returning to the host for a stop. Let the thread handle
-	   OutOfMemoryError instead (the default action in ObjectHeap::handle_out_of_memory). */
+	   OutOfMemoryError instead (the default action in ObjectHeap::handle_out_of_memory): games
+	   catch it. One that doesn't ends in JVMSPI_HandleUncaughtException(). */
 	return JVMSPI_IGNORE;
+}
+
+/* The VM (patch 0027), before it takes a class from the first jar of the class path. */
+int jvm_fw89_suite_class(const char *name, int len) {
+	return java_suite_class(name, (size_t)len);
 }
 
 void vm_prepare(void) {
 	memset(&running, 0, sizeof(running));
 	midp_events_clear();
+	java_suite_classes_clear();
 }
 
 int vm_run(struct bus *bus, const char *path, const char *main) {
 	/* FW89's MIDP classes come before the jar's: a suite can't replace the platform's (MIDP 2.0),
-	   and games bring empty copies of the vendors' APIs that would. */
+	   and games bring empty copies of the vendors' APIs that would. jvm_fw89_suite_class() names
+	   the exceptions. */
 	jchar classpath[JAVA_PATH_MAX + sizeof(JAVA_MIDP_JAR) + 2];
 	char cp[sizeof(classpath) / sizeof(classpath[0])];
 	char suite[40];

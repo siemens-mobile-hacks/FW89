@@ -58,6 +58,8 @@ static const char *failure(struct documents *d) {
 			return fw89_tr("documents.error");
 		case -ENOTSUP:
 			return fw89_tr("documents.password");
+		case -EFBIG:
+			return fw89_tr("documents.too_large");
 		default:
 			return fw89_tr("files.err_io");
 	}
@@ -244,9 +246,10 @@ static void build(fw89_screen *s) {
 		fw89_empty(s, FW89_ICON_WARNING,
 		        fw89_tr(d->action == PACK
 		                        ? (d->err == -EEXIST ? "documents.exists" : "documents.pack_failed")
-						: d->err != -ENOTSUP      ? "documents.error"
-						: d->action == OPEN_PDF ? "documents.encrypted"
-						                        : "documents.password"),
+		                : d->err == -ENOTSUP ? (d->action == OPEN_PDF ? "documents.encrypted"
+		                                                              : "documents.password")
+		                : d->action == LIST && d->err == -EFBIG ? "documents.too_many"
+		                                                        : "documents.error"),
 		        NULL);
 	} else if (d->pdf) {
 		char pill[24];
