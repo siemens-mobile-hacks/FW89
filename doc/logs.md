@@ -38,7 +38,7 @@ services) appends it to the file:
 
 | When | |
 |---|---|
-| 4 KiB wait, or the oldest waiting line is 30 s old | normal running |
+| 4 KiB wait, or the oldest waiting line is 30 s old, and the last key was 3 s ago (or 12 KiB wait) | normal running |
 | 12 KiB wait | while a video plays (`platform_log_quiet()`): programming the flash took 3–4 % of the ARM in the emulator |
 | `platform_log_flush()` | switch-off, restart, before and after `/data` goes to a PC, `fw89 logs flush` |
 | `platform_log_last_words()` | the watchdog is about to give up: the thread rises above every hung thread (219) and saves the ring at once |

@@ -53,6 +53,14 @@ int nxmutex_lock(mutex_t *m) {
 	return 0;
 }
 
+pid_t nxsched_gettid(void) {
+	return 1;
+}
+
+int nxmutex_trylock(mutex_t *m) {
+	return *m ? -EAGAIN : nxmutex_lock(m);
+}
+
 int nxmutex_unlock(mutex_t *m) {
 	CHECK(*m);
 	*m = 0;

@@ -87,6 +87,7 @@
 #define BATCH_BYTES  4096u
 #define BATCH_MS     30000u
 #define POLL_MS      1000u
+#define KEYS_MS      3000u /* no write so soon after a key: on a full /data it holds up the UI for seconds */
 #define CRASH_KEEP   4u
 #define CRASH_BEFORE 2048u /* ring bytes before the panic */
 #define CRASH_DUMP   6144u /* and from it: NuttX's dump */
@@ -126,6 +127,7 @@ static volatile uint32_t g_pos;           /* the writer's position in the ring *
 static volatile uint32_t g_pending_since; /* uptime ms of the oldest line not yet written */
 static volatile bool g_last_words;        /* platform_log_last_words(): no waiting for a batch */
 static pid_t g_writer;
+static volatile uint32_t g_key_ms;        /* uptime of the last key, 0: none yet */
 static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
@@ -869,6 +871,16 @@ static bool crash_settling(void) {
 	       uptime_ms() - g_crash.up_ms < CRASH_SETTLE && nxsched_get_tcb(g_crash.pid);
 }
 
+void fw89_logs_key(void) {
+	g_key_ms = uptime_ms() | 1u;
+}
+
+/* How long until KEYS_MS after the last key. */
+static uint32_t keys_rest(uint32_t now) {
+	uint32_t key = g_key_ms, since = now - (key & ~1u);
+	return key && since < KEYS_MS ? KEYS_MS - since : 0;
+}
+
 static int writer(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -892,7 +904,8 @@ static int writer(int argc, char *argv[]) {
 		uint32_t now = uptime_ms();
 		uint32_t pending = g_ring.head - g_pos;
 		/* Held: write only before the ring would overwrite unwritten lines. */
-		bool due = g_quiet > 0 ? pending >= RING_SIZE - BATCH_BYTES
+		uint32_t keys = keys_rest(now);
+		bool due = g_quiet > 0 || keys ? pending >= RING_SIZE - BATCH_BYTES
 		                       : pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS;
 		due |= g_last_words;
 		int ret = 0;
@@ -918,7 +931,7 @@ static int writer(int argc, char *argv[]) {
 			wait = BATCH_MS;
 		else if (pending && g_quiet <= 0) {
 			uint32_t age = uptime_ms() - g_pending_since;
-			wait = age >= BATCH_MS ? POLL_MS : BATCH_MS - age;
+			wait = keys ? keys : age >= BATCH_MS ? POLL_MS : BATCH_MS - age;
 		}
 		if (wait == UINT32_MAX)
 			nxsem_wait_uninterruptible(&g_wake);

@@ -22,10 +22,19 @@
 #define DTYPE_FILE      DT_REG
 #define DTYPE_UNKNOWN   DT_UNKNOWN
 
+#include <sched.h>
 typedef int mutex_t;
 #define nxmutex_init(m)    (*(m) = 0)
 #define nxmutex_destroy(m) ((void)(m))
 int nxmutex_lock(mutex_t *m);
+int nxmutex_trylock(mutex_t *m);
+/* One thread: nobody ever waits. */
+#define nxmutex_get_holder(m)   (*(m) ? 1 : -1)
+#define nxsched_get_param(p, s) ((void)(p), (s)->sched_priority = 1, OK)
+#define nxsched_set_param(p, s) ((void)(p), (void)(s))
+typedef int irqstate_t;
+#define enter_critical_section()  0
+#define leave_critical_section(f) ((void)(f))
 int nxmutex_unlock(mutex_t *m);
 pid_t nxsched_gettid(void);
 
