@@ -1833,7 +1833,7 @@ static void voice_route(void *ctx, bool active) {
 }
 
 static bool mic_on;
-static unsigned int mic_starts;
+static unsigned int mic_starts, mic_stop_ms;
 
 static int mic_start(void *ctx, unsigned int rate) {
 	(void)ctx;
@@ -1854,6 +1854,7 @@ static int mic_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigne
 
 static int mic_stop(void *ctx) {
 	(void)ctx;
+	sleep_ms(mic_stop_ms);
 	__atomic_store_n(&mic_on, false, __ATOMIC_SEQ_CST);
 	return 0;
 }
@@ -2151,6 +2152,12 @@ static void test_service(void) {
 	}
 }
 
+static void ring_off(struct bus *b, unsigned int flags) {
+	struct audiod_msg m = {.u.ring.flags = (uint8_t)flags};
+
+	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
+}
+
 /* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
  * and the microphone must be off. */
 static void test_capture_timeout(void) {
@@ -2170,8 +2177,13 @@ static void test_capture_timeout(void) {
 	mic_starts = 0;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
 	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	/* Once the stop is answered a call rings: the microphone is off. */
+	mic_stop_ms = 50;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
-	WAIT_UNTIL(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 4, -1, 0, WAIT_MS), 0);
+	ring_off(ui, 0);
+	mic_stop_ms = 0;
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
 
@@ -2204,12 +2216,6 @@ static void test_capture_timeout(void) {
 
 /* Ringing: playback pauses and goes on where it was, with its successor; its clients see no other
  * track; a file that can't play is the built-in tone; a call ends it for good. */
-static void ring_off(struct bus *b, unsigned int flags) {
-	struct audiod_msg m = {.u.ring.flags = (uint8_t)flags};
-
-	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
-}
-
 static void test_ring(void) {
 	struct fakeout fo;
 	struct audiod_status st, was;

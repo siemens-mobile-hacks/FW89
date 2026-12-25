@@ -36,6 +36,8 @@ struct mediad {
 	uint32_t failures;
 	bool queue_saved;  /* queue_path holds items */
 	bool queue_unread; /* queue_path holds a queue that couldn't be loaded yet: not overwritten */
+	bool queue_held;   /* queue_path holds the queue as it was with the drive that is out: not
+	                      overwritten until something plays, and loaded when its song is back */
 
 	/* The last playlist opened as a view. */
 	uint32_t pl_id, pl_gen, pl_n;
@@ -49,6 +51,8 @@ void md_scan_abort(struct mediad *md);
 /* After a new index is in place: maps the queue's ids from old to new by path. */
 void md_queue_remap(struct mediad *md, uint32_t *map);
 int md_queue_load(struct mediad *md);
+/* The held queue's song is in the index again. */
+bool md_queue_back(struct mediad *md);
 /* Checks of a queue file and a state file left as .tmp by a cut (D28). */
 bool md_queue_file_ok(const char *path);
 bool md_state_file_ok(const char *path);

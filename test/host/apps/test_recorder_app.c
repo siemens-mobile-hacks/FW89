@@ -22,6 +22,13 @@ static char opened[256], asked[256];
 static void (*dialog_done)(fw89_screen *s, bool left);
 static bool (*edit_done)(fw89_screen *s, const char *text, const char **why);
 
+/* A pulled card keeps nothing more. */
+int fsync(int fd) {
+	(void)fd;
+	errno = EIO;
+	return card_there ? 0 : -1;
+}
+
 void fw89_status_get(struct fw89_status *out) {
 	memset(out, 0, sizeof(*out));
 	out->card = card_there ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
@@ -153,6 +160,13 @@ static void list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsi
 #undef FW89_DIR_DATA
 #define FW89_DIR_CARD "card"
 #define FW89_DIR_DATA "data"
+static unsigned rescans;
+
+int fw89_media_rescan(void) {
+	rescans++;
+	return 0;
+}
+
 #include "../../../apps/recorder/recorder.c"
 
 static void key(uint8_t role) {
@@ -256,7 +270,29 @@ static void test_card(void) {
 	the_app.top->def->activate(the_app.top, 0);
 	card(false);
 	CHECK(g.state == IDLE && focus == 0);
+	CHECK(!strcmp(last_error, "recorder.removed_none"));
 	card(true);
+
+	/* After a second something is on it. */
+	the_app.top->def->activate(the_app.top, 0);
+	for (int i = 0; i < 5000 && atomic_load(&g.ms) < 1400; i++)
+		usleep(1000);
+	card(false);
+	CHECK(g.state == IDLE && !strcmp(last_error, "recorder.removed"));
+	card(true);
+}
+
+static void test_delete(void) {
+	rescans = 0;
+	snprintf(g.target, sizeof(g.target), "%s/none.wav", FW89_DIR_DATA);
+	deleted(g.list, true);
+	CHECK(rescans == 0);
+	int fd = open(g.target, O_CREAT | O_WRONLY, 0644);
+	CHECK(fd >= 0 && close(fd) == 0);
+	deleted(g.list, false);
+	CHECK(access(g.target, F_OK) == 0 && rescans == 0);
+	deleted(g.list, true);
+	CHECK(access(g.target, F_OK) < 0 && rescans == 1);
 }
 
 int main(int argc, char **argv) {
@@ -271,6 +307,7 @@ int main(int argc, char **argv) {
 	test_same_minute();
 	test_renamed();
 	test_card();
+	test_delete();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

@@ -19,7 +19,7 @@ struct wav {
 	int state;       /* of the encoder */
 	uint64_t bytes;  /* of sound in the file */
 	uint64_t limit;  /* most bytes of sound; -ENOSPC after it */
-	uint64_t synced; /* bytes at the last sync */
+	uint64_t synced; /* bytes at the last sync that worked: the file keeps them */
 	uint64_t next_us; /* when the next block of sound is due; 0 at a start or after a pause */
 	unsigned have, used;
 	int16_t pcm[FW89_IMA_SAMPLES];

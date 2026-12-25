@@ -449,6 +449,8 @@ extern struct ui_call ui_call;
 extern bool ui_call_shown, ui_dial_shown;
 void ui_call_init(void);
 void ui_call_state(const struct fw89_call *c);
+/* The call changed: tells the apps, then ui_call_state(). */
+void ui_call_event(const struct fw89_call *c);
 /* The idle screen's digit, or the Send key (NULL): the dialler. */
 void ui_call_open_dialler(const char *digit);
 void ui_call_close_dialler(void);

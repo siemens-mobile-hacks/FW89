@@ -101,7 +101,7 @@ static void test_cut(void) {
 	begin(1 << 30);
 	for (int i = 0; i < 100; i++)
 		block();
-	CHECK(wav_sync(&w) == 0);
+	CHECK(wav_sync(&w) == 0 && w.synced == w.bytes);
 	off_t synced = size_of();
 	CHECK(synced > WAV_HEADER + 100 * 80 - 2 * FW89_IMA_BLOCK);
 	close(w.fd); /* the power goes: no wav_end */

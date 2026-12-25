@@ -22,7 +22,8 @@
 #include "mediad/index.h"
 #include "storaged/storaged.h"
 
-#define SONGS 6 /* the last one on the card */
+#define SONGS 8
+#define CARD  5 /* the first one on the card, as those after it */
 
 static int failures;
 
@@ -67,7 +68,7 @@ static struct bus *ab;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t ids = UINT32_MAX - 2, cur; /* the numbers wrap during the test */
 static atomic_bool quit, card_used, refuse;
-static atomic_uint stops, preloads;
+static atomic_uint stops, preloads, at_ms, started_at;
 
 static void state_event(uint8_t state, uint32_t track, uint32_t ms) {
 	struct audiod_msg m = {.u.state = {.state = state, .track = track, .position_ms = ms}};
@@ -116,6 +117,7 @@ static void *audiod_main(void *arg) {
 			continue;
 		}
 		if (m.h.type == AUDIOD_REQ_OPEN && q.u.open.slot == 0) {
+			started_at = q.u.open.start_ms;
 			sleep_ms(100);
 			new_track();
 		} else if (m.h.type == AUDIOD_REQ_OPEN) {
@@ -126,6 +128,7 @@ static void *audiod_main(void *arg) {
 		}
 		st.track = now_open();
 		st.state = st.track ? AUDIOD_PLAYING : AUDIOD_STOPPED;
+		st.position_ms = at_ms;
 		bus_reply(ab, &m, 0, &st, sizeof(st));
 	}
 	return NULL;
@@ -327,7 +330,7 @@ static void test_card_leaves(void) {
 static void test_preload_leaves(void) {
 	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
 	frozen = real_ms();
-	play_from(SONGS - 2);
+	play_from(CARD - 1);
 	unsigned had = preloads;
 	storage_event(STORAGED_EVT_LEAVING, STORAGED_USB);
 	skew += 60000;
@@ -402,12 +405,127 @@ static void test_card_drops(void) {
 	ask(MEDIAD_REQ_STATUS);
 	CHECK(tracks(SONGS));
 	skew += 1000;
-	CHECK(tracks(SONGS - 1));
-	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == SONGS - 1);
+	CHECK(tracks(CARD));
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == CARD);
 	frozen = 0;
 	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
 	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
 	CHECK(tracks(SONGS));
+}
+
+/* audiod can't read on: an error, and once the sound before it is out, the end. */
+static void read_fails(void) {
+	struct audiod_msg m = {.u.error = {.error = -EIO, .track = now_open(), .source = AUDIOD_ERROR_FILE}};
+	bus_publish(ab, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_ERROR, &m, sizeof(m.u.error));
+	m = (struct audiod_msg){.u.end.track = now_open()};
+	bus_publish(ab, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_END, &m, sizeof(m.u.end));
+}
+
+static bool stands(uint32_t pos, uint32_t ms) {
+	if (!reaches(MEDIAD_STOPPED, pos))
+		return false;
+	struct mediad_msg n = ask(MEDIAD_REQ_NOW);
+	return n.u.now.len == SONGS && n.u.now.position_ms == ms;
+}
+
+static bool plays_on(uint32_t pos, uint32_t ms) {
+	ask(MEDIAD_REQ_PLAY);
+	bool on = reaches(MEDIAD_PLAYING, pos) && started_at == ms;
+	sleep_ms(300);
+	return on;
+}
+
+static void play_card(uint32_t ms) {
+	play_from(CARD);
+	state_event(AUDIOD_PLAYING, now_open(), at_ms = ms);
+	sleep_ms(200);
+}
+
+/* The queue waits where it was for a card that was pulled. */
+static void test_card_pulled(void) {
+	char away[sizeof(MEDIAD_ROOT_CARD) + 8];
+	snprintf(away, sizeof(away), "%s-away", MEDIAD_ROOT_CARD);
+
+	/* storaged tells first. */
+	play_card(41000);
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	refuse = true;
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(stands(CARD, 41000) && !now_open());
+	/* Play without the card. */
+	ask(MEDIAD_REQ_PLAY);
+	sleep_ms(300);
+	CHECK(stands(CARD, 41000));
+	refuse = false;
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+	CHECK(plays_on(CARD, 41000));
+
+	/* The song fails first, the card's folder gone. */
+	play_card(30000);
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	refuse = true;
+	read_fails();
+	CHECK(stands(CARD, 30000));
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(stands(CARD, 30000));
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	refuse = false;
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+
+	/* Every song fails before the card's folder is gone. */
+	play_card(20000);
+	refuse = true;
+	read_fails();
+	CHECK(reaches(MEDIAD_STOPPED, SONGS - 1));
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(stands(CARD, 20000));
+	refuse = false;
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+
+	/* One damaged song on a card that is there is skipped, and stays behind. */
+	play_card(10000);
+	at_ms = 0;
+	read_fails();
+	CHECK(reaches(MEDIAD_PLAYING, CARD + 1));
+	sleep_ms(300);
+	state_event(AUDIOD_PLAYING, now_open(), at_ms = 5000);
+	sleep_ms(200);
+	refuse = true;
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(stands(CARD + 1, 5000));
+	refuse = false;
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+
+	/* Out for so long that its songs leave the queue: it comes back with the card. */
+	play_card(50000);
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	skew += 20000;
+	CHECK(tracks(CARD));
+	CHECK(ask(MEDIAD_REQ_NOW).u.now.len == CARD);
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+	CHECK(stands(CARD, 50000));
+	CHECK(plays_on(CARD, 50000));
+
+	/* Not if something else was played meanwhile. */
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	skew += 20000;
+	CHECK(tracks(CARD));
+	at_ms = 0;
+	play_from(2);
+	CHECK(rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+	struct mediad_msg n = ask(MEDIAD_REQ_NOW);
+	CHECK(n.u.now.len == CARD && n.u.now.pos == 2 && n.u.now.state == MEDIAD_PLAYING);
 }
 
 int main(int argc, char **argv) {
@@ -424,8 +542,10 @@ int main(int argc, char **argv) {
 	mkdir(root, 0755);
 	mkdir(cache, 0755);
 	/* A run that was stopped in test_card_drops() leaves the card's folder under its other name. */
-	snprintf(path, sizeof(path), "%s-away/s%02u.mp3", MEDIAD_ROOT_CARD, SONGS - 1);
-	unlink(path);
+	for (unsigned i = CARD; i < SONGS; i++) {
+		snprintf(path, sizeof(path), "%s-away/s%02u.mp3", MEDIAD_ROOT_CARD, i);
+		unlink(path);
+	}
 	rmdir(MEDIAD_ROOT_CARD "-away");
 	mkdir(MEDIAD_ROOT_CARD, 0755);
 	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state"};
@@ -434,7 +554,7 @@ int main(int argc, char **argv) {
 		unlink(path);
 	}
 	for (unsigned i = 0; i < SONGS; i++) {
-		snprintf(path, sizeof(path), "%s/s%02u.mp3", i == SONGS - 1 ? MEDIAD_ROOT_CARD : root, i);
+		snprintf(path, sizeof(path), "%s/s%02u.mp3", i >= CARD ? MEDIAD_ROOT_CARD : root, i);
 		FILE *f = fopen(path, "w");
 		CHECK(f != NULL);
 		if (f)
@@ -462,6 +582,7 @@ int main(int argc, char **argv) {
 		test_clear();
 		test_open_fails();
 		test_card_drops();
+		test_card_pulled();
 	}
 	mediad_stop();
 	quit = true;

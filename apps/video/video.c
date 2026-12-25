@@ -718,7 +718,20 @@ static void pause_video(struct player *p) {
 	}
 }
 
+static void open_current(struct player *p, bool play, uint32_t start_ms);
+
+/* The file couldn't be opened or read on, but may be there again: its card was out. */
+static bool can_retry(const struct player *p) {
+	return p->fv ? p->state == FW89_VIDEO_FAILED
+	             : p->err == -ENOENT || p->err == -EIO || p->err == -EBUSY || p->err == -ENOMEM;
+}
+
 static void play_pause(struct player *p) {
+	if (can_retry(p)) {
+		open_current(p, true, p->fv ? fw89_video_position(p->fv) : p->resume_ms);
+		p->call_paused = false;
+		return;
+	}
 	if (!p->fv)
 		return;
 	if (p->state == FW89_VIDEO_PLAYING) {
@@ -750,6 +763,7 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 	fw89_timer_stop(p->reopen);
 	p->reopen = NULL;
 	p->suspended = false;
+	p->resume_ms = start_ms;
 	close_video(p);
 	if (p->n)
 		snprintf(p->path, sizeof(p->path), "%s%s%s", p->dir,
@@ -771,7 +785,8 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 		}
 		ov_reset(p);
 		layout(p);
-		if (start_ms)
+		/* The file may have been replaced by a shorter one. */
+		if (start_ms && (!p->info.duration_ms || start_ms <= p->info.duration_ms))
 			fw89_video_seek(p->fv, start_ms);
 		if (play && fw89_video_play(p->fv) == 0)
 			p->state = FW89_VIDEO_PLAYING;
@@ -1034,7 +1049,7 @@ static void view_build(fw89_screen *s) {
 	fw89_screen_style(s, p->fullscreen && open ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
 	fw89_title_data(s, fw89_path_name(p->path));
 	fw89_softkeys(s, fw89_tr("ui.options"),
-	        !open                            ? FW89_ICON_NONE
+	        !open && !can_retry(p)           ? FW89_ICON_NONE
 	        : p->state == FW89_VIDEO_PLAYING ? FW89_ICON_PAUSE
 	                                         : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
@@ -1146,7 +1161,7 @@ static void options(struct player *p) {
 	        fw89_tr(p->compact ? "video.fit" : "video.compact"),
 	        fw89_tr(p->start_full ? "video.start_normal" : "video.start_full"),
 	        fw89_tr(p->flags & FW89_VIDEO_DIRECT ? "video.normal_lcd" : "video.direct_lcd")};
-	fw89_sheet(p->s, NULL, items, p->s75 ? 6 : 5, 0, option_chosen);
+	fw89_sheet(p->s, fw89_tr("ui.options"), items, p->s75 ? 6 : 5, 0, option_chosen);
 }
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {

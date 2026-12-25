@@ -674,7 +674,9 @@ void fw89_screen_pop(fw89_screen *s) {
 	/* Back to the app that started this screen (fw89_app_start), if it still runs. */
 	struct fw89_app *back = s->ret && s->ret->running ? s->ret : NULL;
 	if (!s->below && a->keep) {
-		/* Its first screen stays: the app goes on in the background. */
+		/* Its first screen stays: the app goes on in the background. It returns to its caller
+		   once, or two such apps that started each other would never let Back out. */
+		s->ret = NULL;
 		leave_fg();
 	} else {
 		a->top = s->below;
@@ -711,8 +713,12 @@ int fw89_app_start(const char *id, const char *arg) {
 	opening = fg;
 	menu_open = sw_open = false;
 	int err = open_app(a, NULL);
-	if (!err && arg && a->def->open)
+	if (!err && arg && a->def->open) {
 		a->def->open(a, arg);
+		/* A running app may show it on a screen that it already has. */
+		if (a->running && a->top && opening != a)
+			a->top->ret = opening;
+	}
 	opening = outer;
 	show_front();
 	return err;

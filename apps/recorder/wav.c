@@ -106,7 +106,8 @@ int wav_sync(struct wav *w) {
 	flush(w);
 	if (!w->err && fsync(w->fd) != 0)
 		w->err = -errno;
-	w->synced = w->bytes;
+	if (!w->err)
+		w->synced = w->bytes;
 	return w->err;
 }
 
@@ -125,7 +126,9 @@ int wav_end(struct wav *w, bool in_place) {
 			err = err ? err : r;
 		}
 	}
-	if (fsync(w->fd) != 0 && !err)
+	if (fsync(w->fd) == 0)
+		w->synced = w->bytes;
+	else if (!err)
 		err = -errno;
 	if (close(w->fd) != 0 && !err)
 		err = -errno;

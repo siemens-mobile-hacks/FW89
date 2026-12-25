@@ -531,8 +531,9 @@ static int finish(struct mediad *md) {
 	md->generation = now.h.generation;
 	md_queue_remap(md, remap.ids);
 	md_free(remap.ids);
-	/* There was no index to find its songs in at the start. */
-	if (md->queue_unread && md_queue_load(md) == MEDIAD_EOK)
+	/* There was no index to find its songs in at the start, or their drive was out. */
+	if ((md->queue_unread || (md->queue_held && md_queue_back(md))) &&
+	        md_queue_load(md) == MEDIAD_EOK)
 		md_notify_now(md);
 	if (md->cfg.events && md->cfg.events->library_changed)
 		md->cfg.events->library_changed(

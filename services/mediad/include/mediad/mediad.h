@@ -138,6 +138,11 @@ int mediad_queue_save(struct mediad *md, const char *name);
 int mediad_save_state(struct mediad *md);
 /* Resumes playback where the saved state left it. */
 int mediad_resume(struct mediad *md);
+/* The queue stands at pos, stopped, and mediad_resume() starts at position_ms. */
+void mediad_queue_place(struct mediad *md, uint32_t pos, uint32_t position_ms);
+/* The drive at root stays out, and the next scan takes its songs from the queue. If the current one
+ * is on it, the queue comes back with the drive, unless something was played meanwhile. */
+void mediad_queue_hold(struct mediad *md, const char *root);
 
 void mediad_player_event(struct mediad *md, enum mediad_player_event ev, uint32_t position_ms);
 

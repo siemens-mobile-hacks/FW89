@@ -131,8 +131,9 @@ int player_pause(struct player *p);
 int player_stop(struct player *p);
 void player_voice(struct player *p, bool active);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
- * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it; the
- * capture ends with 0 then, or -EINTR when a call (player_voice()) takes the path. */
+ * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it and
+ * waits until the microphone is off (at most 500 ms); the capture ends with 0 then, or -EINTR
+ * when a call (player_voice()) takes the path. */
 struct audiod_capture;
 int player_capture(struct player *p, struct audiod_capture *c);
 bool player_capturing(struct player *p);

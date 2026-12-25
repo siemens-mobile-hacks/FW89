@@ -4,7 +4,7 @@
  * file's first byte as every pixel: a file replaced under the same name is decoded again, whether
  * its copy was kept, decoded ahead, or in front. In the background it has no file open, an
  * animation's neither, and a picture that is gone after it shows the error. A turn while zoomed
- * keeps the middle of the view. A file that starts with 'G' is an animation, 'L' a large picture.
+ * keeps the middle of the view. Gallery's list is kept in its order. A file that starts with 'G' is an animation, 'L' a large picture.
  *
  *   test_pictures_app WORKDIR
  */
@@ -223,6 +223,33 @@ static void test_turn(void) {
 	CHECK(shown() == 'L');
 }
 
+static void test_list(void) {
+	struct viewer *v = the_app.data;
+	char arg[1200];
+	write_file("a.png", "a", 1000);
+	write_file("b.png", "b", 1000);
+	write_file("c.png", "c", 1000);
+	int n = snprintf(arg, sizeof(arg), "list:1\n%s", file("b.png"));
+	n += snprintf(arg + n, sizeof(arg) - (size_t)n, "\n%s", file("c.png"));
+	snprintf(arg + n, sizeof(arg) - (size_t)n, "\n%s", file("a.png"));
+	fw89_app_pictures.open(&the_app, arg);
+	CHECK(shown() == 'c' && v->n == 3 && v->at == 1 && !strcmp(v->path, file("c.png")));
+	step(v, 1);
+	CHECK(shown() == 'a' && v->at == 2);
+	step(v, 1);
+	CHECK(shown() == 'b' && v->at == 0);
+	fw89_app_pictures.open(&the_app, "list:3\n/a\n/b");
+	CHECK(!strcmp(last_error, "gallery.open_failed"));
+	/* Files' again: the folder by name. */
+	CHECK(open_at("b.png") == 'b');
+	for (int i = 0; i < 2000 && v->lister; i++) {
+		fire_timers();
+		nanosleep(&(struct timespec){0, 1000000}, NULL);
+	}
+	CHECK(v->n == 4 && v->at == 1); /* with l.png */
+	unlink(file("c.png"));
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -231,6 +258,7 @@ int main(int argc, char **argv) {
 	/* An earlier run's. */
 	unlink(file("g.png"));
 	unlink(file("l.png"));
+	unlink(file("c.png"));
 	write_file("a.png", "a", 1000);
 	write_file("b.png", "b", 1000);
 
@@ -252,6 +280,7 @@ int main(int argc, char **argv) {
 	CHECK(open_at("a.png") == 'x');
 	test_background();
 	test_turn();
+	test_list();
 
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
