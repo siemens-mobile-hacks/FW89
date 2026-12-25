@@ -94,8 +94,12 @@ in the tokens (the scaled CJK caption face is generated from it).
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks; locking this way goes to the idle screen and leaves apps running.
+  A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
+  place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
+  and a call take theirs locked too.
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
-  position counter (`3/10`) in the header when the list is longer than the screen. Digits 1–9 open
+  position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
+  that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
   rows directly in Library, Settings, Developer, Other and Speed dial. A row may lead with a picture
   instead of an icon (`fw89_row.image`: a game's icon in Java): fitted to the cover thumb's square
   (22/36 px) on a raised tile, a picture up to half that size grown by whole pixels; the rows
@@ -406,8 +410,8 @@ packages. The SIM menu stays separate.
 | Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
 | Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
 | Notes (`notes`) | New opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
-| Unit converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
-| Date calculator (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
+| Converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
+| Date calc (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
 | Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
 | Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. The finish message requires the app to remain running. |
 | Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
@@ -614,7 +618,7 @@ own copy-to picker is another (it walks Cache, Config and the read-only volumes'
 
 | Id | Screen | Keys |
 |---|---|---|
-| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card taken out or a folder removed meanwhile: the picker goes back to the drives or the nearest folder left |
+| `folder-pick` | The caller's title; the path line (*Choose a drive*, or the folder as *Phone/A/B*). Drives: an optional reset row (*Default*, with what it means below it), Phone with its free space, Memory card while one is in. A folder: *Up one level*, *New folder* (if the caller offers it), its sub-folders by name (hidden ones left out). It opens in the folder in use; one that is missing opens at what is left of it | Centre/Right: open; Left: up. Left softkey (in a folder): *Select*, this folder. Right softkey: Cancel. *New folder* opens the multi-tap editor (FAT names; the phone's name limit); the new folder opens, ready to be chosen. A card put in or taken out shows at once, and the picker leaves the folder of a card that went for the drives. A folder removed meanwhile: back to the nearest one left when the list is next made |
 
 `fw89_file_pick` is the same screen for choosing a file: the files come after the
 folders, with the icon of their kind, and Centre or Right on one chooses it. There is no *Select*,
@@ -755,7 +759,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
-| `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms and the time stay. A toast confirms | left softkey resets |
+| `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
@@ -777,7 +781,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
-| `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right | Right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
+| `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
 | `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
@@ -852,6 +856,8 @@ and icons always take priority.
 - **Automatic time** (on by default) takes the time and the zone that the mobile network sends when
   the phone registers. Not every network sends them. The clock moves only when it is off by two
   seconds or more. A time before FW89's build date is refused, and its zone with it.
+- A time set by hand starts at its full minute; with the hour and the minute unchanged, setting the
+  date leaves the seconds running.
 - Setting the date, the time or the zone by hand turns Automatic time off. Turning it on again applies
   what the network said last.
 - **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or
@@ -1028,7 +1034,9 @@ locked:
   screen of a phone that is off.
 
 The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
-`alarm.list.bad`, and the list starts empty.
+`alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
+stores that minute there, so a phone restarted within it doesn't ring again; one that was still
+ringing at the restart does.
 
 ### Messages
 

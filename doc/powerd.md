@@ -622,7 +622,8 @@ would clear the latch.
 The serial port is the charger's connector, so a charge can't be followed on the console. The
 phone's screen shows it instead ([ui/README.md](ui/README.md), "Charging diagnostics"):
 - **opening it:** in charge-only mode, the centre key on the charging screen; with the phone on,
-  `*#2427#` (C-H-A-R) in the dialler. The right softkey, the centre key or END goes back;
+  `*#2427#` (C-H-A-R) in the dialler. The right softkey, the centre key or END goes back,
+  Up and Down scroll;
 - **refresh:** every 5 s;
 - **the lines:**
   - the state and its reason;

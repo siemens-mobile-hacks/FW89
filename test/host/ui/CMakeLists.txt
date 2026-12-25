@@ -86,7 +86,7 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c launcher.c module_start.c "${FW89_ROOT}/apps/developer/developer.c"
+	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
 		"${FW89_ROOT}/apps/usb/usb.c" ${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -102,6 +102,7 @@ foreach(board el71 s75)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
+		-Wl,--wrap=ui_power_charge_diag
 		-Wl,--wrap=module_load,--wrap=module_unload,--wrap=module_entry,--wrap=module_name,--wrap=module_code)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
@@ -155,7 +156,7 @@ foreach(board el71 s75)
 	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
@@ -185,6 +186,11 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.history.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.live_rows.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/live-rows.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix live-rows-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.live_rows.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_CARD=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -200,7 +206,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.themes.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/themes.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix themes-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.themes_clean.${board} PROPERTIES FIXTURES_SETUP schemes_${board})
+	set_tests_properties(ui.themes_clean.${board} PROPERTIES FIXTURES_SETUP schemes_${board}
+		RESOURCE_LOCK schemes_${board})
 	set_tests_properties(ui.themes.${board} ui.settings.${board} PROPERTIES
 		FIXTURES_REQUIRED schemes_${board} RESOURCE_LOCK schemes_${board})
 	# The icon packs (test/ui/icons.walk), likewise.
@@ -208,7 +215,8 @@ foreach(board el71 s75)
 	add_test(NAME ui.icons.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/icons.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix icons-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.icons_clean.${board} PROPERTIES FIXTURES_SETUP icon_packs_${board})
+	set_tests_properties(ui.icons_clean.${board} PROPERTIES FIXTURES_SETUP icon_packs_${board}
+		RESOURCE_LOCK schemes_${board})
 	set_tests_properties(ui.icons.${board} PROPERTIES
 		FIXTURES_REQUIRED icon_packs_${board} RESOURCE_LOCK schemes_${board})
 	# The packs' pictures and choice without Settings (icon_art.c), with the real settings store.
@@ -241,7 +249,7 @@ foreach(board el71 s75)
 	target_include_directories(${ename} PRIVATE ${dirs})
 	target_compile_definitions(${ename} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${ename} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_options(${ename} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
 	target_link_libraries(${ename} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.editor.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/editor.walk"
@@ -470,13 +478,30 @@ foreach(board el71 s75)
 	target_include_directories(${oname} PRIVATE ${dirs} "${FW89_ROOT}/services/java/src")
 	target_compile_definitions(${oname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${oname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick)
+	target_link_options(${oname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=ui_core_tick,--wrap=access)
 	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.j2me_output.${board} COMMAND ${oname}
 		--walk "${FW89_ROOT}/test/ui/j2me-output.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix j2me-output-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The interface's own texts fit on the screen in every language (runner.c, --texts).
+	foreach(lang en ru)
+		foreach(walk settings bluetooth sound live-rows alarm alarm_states errors shell idle themes icons developer)
+			set(texts ui_settings_${board})
+			if(walk MATCHES "^(errors|shell|idle|developer)$")
+				set(texts ui_host_${board})
+			elseif(walk MATCHES "^alarm")
+				set(texts ui_pictures_${board})
+			endif()
+			add_test(NAME ui.texts_${lang}_${walk}.${board} COMMAND ${texts} --texts ${lang}
+				--walk "${FW89_ROOT}/test/ui/${walk}.walk" --root "${FW89_ROOT}" --data
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${walk}-${board}")
+			set_tests_properties(ui.texts_${lang}_${walk}.${board} PROPERTIES
+				ENVIRONMENT "FW89_TEST_BT=1;ASAN_OPTIONS=detect_leaks=0" RESOURCE_LOCK schemes_${board}
+				DEPENDS "ui.settings.${board};ui.themes.${board};ui.icons.${board}")
+		endforeach()
+	endforeach()
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
 	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.browser.${board}
 	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
@@ -637,3 +662,15 @@ target_compile_options(test_profile_clock PRIVATE ${UI_WARNINGS} -ffunction-sect
 target_link_options(test_profile_clock PRIVATE -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all)
 target_link_libraries(test_profile_clock PRIVATE ui_host_assets_el71 ui_host_lvgl Threads::Threads)
 add_test(NAME ui.test_profile_clock COMMAND test_profile_clock)
+get_target_property(incs ui_host_el71 INCLUDE_DIRECTORIES)
+get_target_property(libs ui_host_el71 LINK_LIBRARIES)
+foreach(t test_alarm_restart test_time_set)
+	add_executable(${t} ${t}.c "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
+	target_include_directories(${t} PRIVATE "${FW89_ROOT}/ui/sdk" ${incs})
+	add_dependencies(${t} fw89_build_info_el71)
+	target_compile_definitions(${t} PRIVATE _GNU_SOURCE)
+	target_compile_options(${t} PRIVATE ${UI_WARNINGS} ${UI_SANITIZE} -ffunction-sections -fdata-sections)
+	target_link_options(${t} PRIVATE ${UI_SANITIZE} -Wl,--gc-sections -Wl,--unresolved-symbols=ignore-all)
+	target_link_libraries(${t} PRIVATE ${libs} Threads::Threads)
+	add_test(NAME ui.${t} COMMAND ${t})
+endforeach()

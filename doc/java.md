@@ -147,6 +147,8 @@ stopped run reports "failed -4" (`-EINTR`). Files a MIDlet left open, its vibrat
 end with the run.
 
 Java shows a MIDlet's screen only for a run it started, and starts the next one only after the last
+has ended. The last frame of a run that ended by itself stays until a key goes back to the list, or
+until something else comes in front: the frame buffer goes then, and the screen says that the program
 has ended.
 
 ### Errors of the VM

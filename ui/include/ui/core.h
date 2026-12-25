@@ -725,6 +725,8 @@ int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_hist
 /* Opens the charging diagnostics over what is shown; closing goes back to it. */
 void ui_charge_diag_open(void);
 void ui_charge_diag_close(void);
+/* Down by that many lines, up when negative. */
+void ui_charge_diag_scroll(int lines);
 /* Asks powerd to switch off; false if it can't be asked (no bus, powerd not running). */
 bool ui_power_off(void);
 /* The same for a restart. */

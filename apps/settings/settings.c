@@ -73,8 +73,12 @@ int st_set(int id, int32_t value) {
 	return ret;
 }
 
+static fw89_screen *storage; /* while it is open */
+
 static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
+	if (ev->type == FW89_EV_CARD && storage)
+		fw89_list_refresh(storage);
 	if (ev->type == FW89_EV_SETTING && !setting && ev->u.setting.id < SYS_COUNT)
 		load(ev->u.setting.id);
 }
@@ -389,7 +393,7 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 static void display_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.display"));
 	fw89_list(s, D_COUNT - D_FIRST, -1, display_row, 0);
-	back_softkeys(s, false);
+	back_softkeys(s, true);
 }
 
 static bool display_key(fw89_screen *s, const struct fw89_key *k) {
@@ -734,10 +738,16 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->usage = (int16_t)((total - avail) * 1000 / total);
 }
 
+static void storage_destroy(fw89_screen *s) {
+	(void)s;
+	storage = NULL;
+}
+
 static void storage_build(fw89_screen *s) {
+	storage = s;
 	fw89_title(s, fw89_tr("settings.storage"));
 	fw89_list(s, storage_rows(), -1, storage_row, 0);
-	back_softkeys(s, false);
+	back_softkeys(s, true);
 }
 
 static bool shots_chosen(fw89_screen *s, const char *path, void *ctx) {
@@ -789,7 +799,8 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 }
 
 static const struct fw89_screen_def storage_def = {
-        .id = "storage", .build = storage_build, .activate = storage_activate};
+        .id = "storage", .build = storage_build, .activate = storage_activate,
+        .destroy = storage_destroy};
 
 /* --- Processor ----------------------------------------------------------------------------- */
 
@@ -954,15 +965,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case R_APPS:
 			if (fw89_store_available()) {
-				uint32_t free_bytes, total;
-				fw89_store_space(&free_bytes, &total);
-				fw89_format_size(d, sizeof(d), free_bytes);
-				snprintf(b, n, "%d %s · %s %s", fw89_store_count(),
-				        fw89_tr("settings.apps_installed"), d, fw89_tr("files.apps_free"));
+				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("settings.apps_installed"));
 			} else if (fw89_store_count() > 0) {
 				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
 			} else {
-				snprintf(b, n, "%s", fw89_tr("store.no_area"));
+				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
 			break;
 		default: {
@@ -1046,7 +1053,7 @@ static void settings_resume(fw89_app *app) {
 
 static int settings_create(fw89_app *app) {
 	load_all();
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING), on_event, NULL);
+	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD), on_event, NULL);
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 

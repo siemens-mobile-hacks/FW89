@@ -1614,7 +1614,8 @@ void ui_charge_fault(void) {
  * next key and a full timeout. */
 void ui_autolock(void) {
 	fw89_screen *f = ui_front();
-	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || f != home_s || f->ov != UI_OV_NONE)
+	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || ui_error_shown() || f != home_s ||
+	        f->ov != UI_OV_NONE)
 		return;
 	ui_status.locked = true;
 	ui_power_screen_off(LOCK_SCREEN_OFF_MS);
@@ -1665,6 +1666,12 @@ void ui_power_switched_on(void) {
 static bool sysmodal_key(const struct fw89_key *k) {
 	if (ui_sysmodal_get() == UI_SYS_PIN)
 		return ui_pin_key(k);
+	if (ui_sysmodal_get() == UI_SYS_CHARGE_DIAG &&
+	        (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) &&
+	        (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		ui_charge_diag_scroll(k->role == FW89_ROLE_UP ? -2 : 2);
+		return true;
+	}
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	switch (ui_sysmodal_get()) {
@@ -2167,8 +2174,12 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
-		if (last_min >= 0)
+		if (last_min >= 0) {
 			ui_status_changed();
+			/* Rows that show the time. */
+			if (built)
+				ui_list_redraw(built);
+		}
 		last_min = h * 60 + m;
 	}
 	/* Dark, the clock is drawn again when the screen lights (the minute is compared then). */

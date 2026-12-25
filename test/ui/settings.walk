@@ -116,6 +116,13 @@ shot date-time-sync
 cfg lang=ru
 shot date-time-sync-ru
 cfg lang=en
+key up
+key left
+key left
+key left
+key left
+key left
+key left                     # UTC again: Reset settings leaves the zone
 key soft_right
 # --- Language
 key down

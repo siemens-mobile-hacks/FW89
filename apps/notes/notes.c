@@ -98,7 +98,8 @@ static void build(fw89_screen *s) {
 		}
 	}
 	fw89_title(s, fw89_tr("notes.name"));
-	fw89_softkeys(s, fw89_tr("tools.new"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
+	fw89_softkeys(s, fw89_tr("tools.new"), count ? FW89_ICON_PENCIL_SIMPLE : FW89_ICON_NONE,
+	        fw89_tr("ui.back"));
 	if (count)
 		fw89_list(s, count, FW89_ROW_SINGLE, row, 0);
 	else

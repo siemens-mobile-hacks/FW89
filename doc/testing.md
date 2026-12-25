@@ -507,6 +507,11 @@ OP ARGS` only on the host (where most apps are stand-ins whose screen is `probe`
   a thread that starves the UI on the handset starves it there too:
   `test/emu/camera-latency.walk` (check.sh `camera-latency`).
 
+The host tests `ui.texts_<lang>_<walk>.<board>` run walks of the shell, Settings and the alarm in each
+language (`runner.c --texts LANG`) and fail when one of the interface's own strings is cut with "…".
+For any other walk, run its command with `--texts ru`: names and composed rows that are cut are only
+printed.
+
 The host test `ui.noblend.s75` (`test/host/ui/noblend.c`) fails when any 132 × 176 text or icon pixel
 is blended.
 

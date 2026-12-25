@@ -60,6 +60,9 @@ key center
 key star
 key 5
 expect notes/notes
+shot notes-empty
+key center
+expect notes/notes
 key soft_left
 expect notes/editor
 key 2

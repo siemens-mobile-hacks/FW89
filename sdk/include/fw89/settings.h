@@ -93,5 +93,6 @@ enum fw89_sys_setting {
 int fw89_sys_get(int id, int32_t *value);
 int fw89_sys_set(int id, int32_t value);
 /* Every phone setting above back to its default ("Reset settings"). Files, the library, app
-   settings and the time stay. 0, or the first error (the other settings are still reset). */
+   settings, the time and the time zone stay. 0, or the first error (the other settings are still
+   reset). */
 int fw89_sys_reset(void);

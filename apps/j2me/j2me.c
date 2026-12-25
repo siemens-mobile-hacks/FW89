@@ -340,6 +340,15 @@ static struct fw89_screen_def midlet_def;
 static void midlet_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
+	int w, h;
+	if (st->ended && fw89_java_frame_size(&w, &h) < 0) {
+		/* Something else was in front since the run ended: its last frame went with this screen. */
+		st->image = -1;
+		fw89_title_data(s, st->current.title);
+		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.ended"), NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
 	fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
 	/* The frame is shown where javad keeps it: building draws the newest pixels. */
 	st->image = fw89_java_frame_el(s, fw89_panel(s, 0), 0);
@@ -497,6 +506,8 @@ static void event(const struct fw89_event *ev, void *ctx) {
 	if (!st->run_screen)
 		return;
 	if (st->midlet_shown) {
+		if (st->ended)
+			return;
 		struct fw89_java_status js;
 		if (fw89_java_status(&js) == 0 && js.state == FW89_JAVA_STUCK) {
 			/* Its stop was not taken: what it draws is not to be shown. */

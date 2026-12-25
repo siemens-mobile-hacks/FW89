@@ -16,7 +16,7 @@ PMIC trace and the audio captured as WAV:
      capture doesn't follow the loudspeaker gain
      (doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md): its levels, and the S68's,
      are printed, not judged.
-  5. `fw89 sys reset`: every setting back at its default, the beep level and LIGHT_PWM1 as at
+  5. `fw89 sys reset`: every setting but the time zone back at its default, the beep level and LIGHT_PWM1 as at
      the start; after another restart still so.
 The instance is always stopped. Screenshots: build/run/<name>/settings-*.png.
 
@@ -305,7 +305,8 @@ def check(a, base):
                       r'sys: (OK|FAIL)[^\r\n]*\r?\n', '--timeout', 30) or \
                 b'sys: OK' not in phone.log.read_bytes()[start:]:
             failures.append('reset: "fw89 sys reset" failed')
-        check_values(phone, DEFAULTS, failures, 'reset', slider)
+        after = dict(DEFAULTS, timezone_min=CHANGED['timezone_min'])  # the time stays
+        check_values(phone, after, failures, 'reset', slider)
         check_pwm(rundir, 5, failures, 'reset')
         level_reset = beep_db(phone, rundir, failures, 'volume after reset')
         if levels_judged and None not in (level_default, level_reset) and \
@@ -313,7 +314,7 @@ def check(a, base):
             failures.append(f'reset: beep {level_reset:.1f} dBFS vs {level_default:.1f} '
                             'at the start (+-1.5 dB)')
         if restart(phone, failures, 'restart after reset'):
-            check_values(phone, DEFAULTS, failures, 'reset after restart', slider)
+            check_values(phone, after, failures, 'reset after restart', slider)
             check_pwm(rundir, 5, failures, 'reset after restart')
     finally:
         emu_ok('stop', name)

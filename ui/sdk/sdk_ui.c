@@ -192,7 +192,10 @@ int fw89_time_set(const struct fw89_datetime *t) {
 	        .tm_hour = shown.hour,
 	        .tm_min = shown.min};
 	time_t delta = timegm(&a) - timegm(&b), now = time(NULL);
-	struct timespec ts = {.tv_sec = now - now % 60 + delta};
+	/* The seconds go on when only the date is set. */
+	if (t->hour != shown.hour || t->min != shown.min)
+		now -= now % 60;
+	struct timespec ts = {.tv_sec = now + delta};
 	int ret = ui_clock_set(&ts);
 	bool fixed = ui_test.clock_min >= 0 || ui_test.year;
 	if (ui_test.clock_min >= 0)
@@ -1370,7 +1373,6 @@ int fw89_sys_reset(void) {
 		int32_t value;
 	} defaults[] = {
 	        {FW89_SYS_CLOCK_24H, sys_keys[SYS_CLOCK_24H - 1].def},
-	        {FW89_SYS_TIMEZONE_MIN, sys_keys[SYS_TIMEZONE - 1].def},
 	        {FW89_SYS_TIME_AUTO, sys_keys[SYS_TIME_AUTO - 1].def},
 	        {FW89_SYS_VOLUME, (int32_t)sdk_audio_volume_from(AUDIOD_VOLUME_DEFAULT)},
 	        {FW89_SYS_KEY_TONES, sys_keys[SYS_KEY_TONES - 1].def},
