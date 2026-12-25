@@ -21,7 +21,8 @@ Then, once the built-in cell's GPRS has given the TUN an address ("SKIP" otherwi
 the host's behind slirp's 10.0.2.2: leaving a page that is still connecting (a host listener
 with a full backlog never completes the connection) for another address, and by Cancel and
 Back, with each key answered and no UI watchdog; and a page of 20 links, more than a sheet
-holds, whose links list reaches link 13 and loads it.
+holds, whose links list reaches link 13 and loads it. Then a page of one word of 20,000 letters:
+the UI answers a key, and its watchdog stays quiet.
 
 With --gprs, after the loopback part, https://example.com/ is fetched over GPRS through the
 emulator's slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once
@@ -217,11 +218,13 @@ def connecting(phone, failures):
 
 
 class LinksPage(http.server.BaseHTTPRequestHandler):
-    """/ has LINKS links, /lN is page N."""
+    """/ has LINKS links, /lN is page N, /word one long word."""
 
     def do_GET(self):
         if self.path == '/':
             body = ''.join(f'<p><a href="/l{n}">link {n}</a></p>\n' for n in range(1, LINKS + 1))
+        elif self.path == '/word':
+            body = '<p>' + 'word' * 5000 + '</p>'
         else:
             body = f'<p>page {self.path[2:]}</p>\n'
         data = f'<html><body>{body}</body></html>\n'.encode()
@@ -260,6 +263,16 @@ def many_links(phone, failures):
     if not err and not phone.wait(re.compile(rb'browser: loaded ' + re.escape(base.encode()) +
                                              rb'/l13 status=200'), start, timeout=30):
         err = f'link 13 did not load (no "browser: loaded {base}/l13")'
+    if not err:
+        phone.wait(re.compile(rb'ui: shown browser/page keys \d+\r?\n'), mark, timeout=10)
+        mark = phone.size()
+        err = phone.command(f'browser fetch {base}/word')
+        if not err and not phone.wait(re.compile(rb'browser: loaded ' + re.escape(base.encode()) +
+                                                 rb'/word status=200'), mark, timeout=180):
+            err = 'the page of one word did not load within 180 s'
+        err = err or phone.key('down')
+        if not err and b'wdt: ' in phone.log.read_bytes()[start:]:
+            err = 'a word of 20,000 letters: the UI watchdog fired'
     if not err:
         phone.wait(re.compile(rb'ui: shown browser/page keys \d+\r?\n'), mark, timeout=10)
         for key, want in (('soft_right', 'browser/address'), ('soft_right', 'home')):

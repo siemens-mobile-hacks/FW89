@@ -42,6 +42,7 @@ struct market {
 	void *download;
 	enum action action;
 	bool bundle, firmware, pending_install;
+	bool front, preview_due;
 };
 
 static const struct fw89_screen_def results, detail, updates;
@@ -135,13 +136,22 @@ static void confirm(fw89_screen *s, bool yes) {
 static void location(fw89_screen *s, struct market *m, bool exists) {
 	char *name = strrchr(m->path, '/');
 	*name++ = 0;
+	char folder[DOWNLOAD_PATH];
+	fw89_folder_display(folder, sizeof(folder), m->path);
 	fw89_dialog_show(
 	        s, &(struct fw89_dialog){.title = fw89_tr(exists ? "market.exists" : "market.saved"),
-	                   .name = m->path,
+	                   .name = folder,
 	                   .text = name,
 	                   .icon = exists ? FW89_ICON_INFO : FW89_ICON_CHECK,
 	                   .left = fw89_tr("ui.ok")});
 	m->path[0] = 0;
+}
+
+/* The screenshot in Pictures: when the store is in front again, not over another app. */
+static void show_preview(struct market *m) {
+	m->preview_due = false;
+	if (fw89_app_start("pictures", m->preview) < 0)
+		fw89_error(fw89_tr("ui.unavailable"));
 }
 
 static void downloaded(fw89_screen *s) {
@@ -153,8 +163,9 @@ static void downloaded(fw89_screen *s) {
 	if (m->action == PREVIEW) {
 		strcpy(m->preview, m->path);
 		m->path[0] = 0;
-		if (fw89_app_start("pictures", m->preview) < 0)
-			fw89_error(fw89_tr("ui.unavailable"));
+		m->preview_due = true;
+		if (m->front)
+			show_preview(m);
 		return;
 	}
 	char note[768], name[128];
@@ -248,7 +259,9 @@ static void tick(void *ctx) {
 			fw89_error(fw89_tr("browser.tls_untrusted"));
 		else if (err == -ETIMEDOUT)
 			fw89_error(fw89_tr("browser.timeout"));
-		else if (err == -ENETUNREACH || err == -ENETDOWN || err == -ENOENT)
+		else if (err == -ENOENT)
+			fw89_error(fw89_tr("browser.no_host"));
+		else if (err == -ENETUNREACH || err == -ENETDOWN)
 			fw89_error(fw89_tr("browser.no_net"));
 		else if (res.truncated)
 			fw89_error(fw89_tr("market.too_large"));
@@ -331,6 +344,7 @@ static void transfer(fw89_screen *s, enum action action, unsigned shot) {
 		name = filename;
 	} else if (action == PREVIEW) {
 		m->preview[0] = 0;
+		m->preview_due = false;
 		name = STORE_SHOT;
 		url = m->item->shots[shot];
 		size = 0;
@@ -585,6 +599,7 @@ static int create(fw89_app *app) {
 	if (!m)
 		return -ENOMEM;
 	m->app = app;
+	m->front = true;
 	fw89_device_info(&m->device);
 	m->platform = !strcmp(m->device.model, "E71") || !strcmp(m->device.model, "EL71")
 	                      ? "sgold2-240x320"
@@ -597,6 +612,17 @@ static int create(fw89_app *app) {
 		return -ENOMEM;
 	}
 	return 0;
+}
+
+static void paused(fw89_app *app) {
+	((struct market *)fw89_app_data(app))->front = false;
+}
+
+static void resumed(fw89_app *app) {
+	struct market *m = fw89_app_data(app);
+	m->front = true;
+	if (m->preview_due)
+		show_preview(m);
 }
 
 static void destroy(fw89_app *app) {
@@ -616,4 +642,6 @@ const struct fw89_app_def fw89_app_market = {.id = "market",
         .icon = FW89_ICON_TAG,
         .key = market_key,
         .create = create,
+        .pause = paused,
+        .resume = resumed,
         .destroy = destroy};

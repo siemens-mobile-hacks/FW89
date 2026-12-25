@@ -13,6 +13,8 @@
 #include "ui/emoji_font.h"
 #endif
 
+#include "sdk_port.h"
+
 #define EMOJI_COLS 7
 #define SYM_MAX    64
 
@@ -399,7 +401,8 @@ void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, c
 		case UI_OV_PROGRESS:
 			*l = NULL;
 			*icon = FW89_ICON_NONE;
-			*r = ui_tr("ui.cancel");
+			/* A store job goes on without its dialog. */
+			*r = ui_tr(s->progress.cancelled == sdk_store_screen_closed ? "ui.hide" : "ui.cancel");
 			break;
 		default:
 			break;

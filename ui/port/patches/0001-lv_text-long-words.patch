@@ -1,0 +1,26 @@
+SPDX-License-Identifier: MIT
+
+lv_text: a word longer than a line is measured once, not again for every line
+
+A web page with one word of 20,000 letters kept the UI busy past the watchdog.
+The breaks stay the same (test/host/ui/test_long_word.c).
+
+--- a/src/misc/lv_text.c
++++ b/src/misc/lv_text.c
+@@ -304,6 +304,16 @@
+         /*Update the output width*/
+         if(word_w_ptr != NULL && break_index == NO_BREAK_FOUND) *word_w_ptr = cur_w;
+ 
++#if LV_TXT_LINE_BREAK_LONG_LEN > 0
++        /*The rest of a long word doesn't move the break. Measuring all of it for every line takes
++         *a time quadratic in its length.*/
++        if(break_index != NO_BREAK_FOUND && (flag & LV_TEXT_FLAG_RECOLOR) == 0 &&
++           word_len >= LV_TXT_LINE_BREAK_LONG_LEN &&
++           word_len - break_letter_count >= LV_TXT_LINE_BREAK_LONG_POST_MIN_LEN) {
++            break;
++        }
++#endif
++
+         i = i_next;
+         i_next = i_next_next;
+         letter = letter_next;

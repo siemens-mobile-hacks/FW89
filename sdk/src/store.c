@@ -47,6 +47,7 @@
 #include <unistd.h>
 
 #include <fw89/app.h>
+#include <fw89/fs.h>
 #include <fw89/program.h>
 #include <fw89/timer.h>
 #include <fw89/system/store.h>
@@ -62,7 +63,7 @@ static struct {
 	fw89_timer *poll;
 	unsigned shown;
 	char *temporary;
-	char name[48], title[96]; /* an uninstall: what goes, as the terminal and as the user know it */
+	char name[48], title[96]; /* what goes, or a temporary file: as the terminal and the user know it */
 	void (*done)(fw89_screen *s, int ret, const char *why);
 } g_run;
 
@@ -1460,6 +1461,8 @@ static int outcome(int ret, const char *name, const char *detail, char *why, siz
 	} else if (ret == -ENOSYS) {
 		key = "program.needs_newer";
 	}
+	if (ret && !*detail)
+		detail = strerror(-ret);
 	module_say(why, len, key, name, n, detail);
 	syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	return ret;
@@ -1699,7 +1702,11 @@ static int install_pkg(const char *path, char *why, size_t len) {
 	if (!z)
 		return outcome(err ? err : -EIO, in.bundle, "", why, len);
 	struct zip zip;
-	int ret = zip_open(&zip, z, zlen) ? install_zip(&zip, false, &in) : -ENOEXEC;
+	int ret = -EBADMSG;
+	if (zip_open(&zip, z, zlen))
+		ret = install_zip(&zip, false, &in);
+	else
+		snprintf(in.msg, sizeof(in.msg), "%s", fw89_tr("store.damaged"));
 	free(z);
 	return outcome(ret, !ret && in.last[0] ? in.last : in.bundle, in.msg, why, len);
 }
@@ -3163,17 +3170,18 @@ static void run_poll(void *ctx) {
 	fw89_timer_stop(g_run.poll);
 	g_run.poll = NULL;
 	fw89_store_job_end(&ret, why, sizeof(why));
-	if (g_run.temporary) {
+	bool temporary = g_run.temporary != NULL;
+	if (temporary) {
 		unlink(g_run.temporary);
 		free(g_run.temporary);
 		g_run.temporary = NULL;
 	}
-	/* The line begins with the name `uninstall` takes. */
 	char titled[sizeof(g_run.title) + sizeof(why)];
 	const char *said = why;
-	size_t n = strlen(g_run.name);
-	if (!ret && g_run.title[0] && !strncmp(why, g_run.name, n)) {
-		snprintf(titled, sizeof(titled), "%s%s", g_run.title, why + n);
+	const char *at = g_run.title[0] ? strstr(why, g_run.name) : NULL;
+	if (at && (at == why || temporary)) {
+		snprintf(titled, sizeof(titled), "%.*s%s%s", (int)(at - why), why, g_run.title,
+		        at + strlen(g_run.name));
 		said = titled;
 	}
 	fw89_screen *s = g_run.s;
@@ -3237,11 +3245,19 @@ int fw89_store_install_temporary(fw89_screen *s, const char *path) {
 	char *copy = strdup(path);
 	if (!copy)
 		return -ENOMEM;
+	char title[sizeof(g_run.title)];
+	if (fw89_store_title(path, title, sizeof(title)))
+		snprintf(title, sizeof(title), "%s", fw89_tr("store.package"));
 	int ret = fw89_store_run(s, FW89_STORE_JOB_INSTALL, path, NULL);
 	if (ret)
 		free(copy);
 	else
 		g_run.temporary = copy;
+	if (!ret) {
+		char buf[sizeof(g_run.name)];
+		snprintf(g_run.name, sizeof(g_run.name), "%s", bare_name(fw89_path_name(path), buf, sizeof(buf)));
+		snprintf(g_run.title, sizeof(g_run.title), "%s", title);
+	}
 	return ret;
 }
 
