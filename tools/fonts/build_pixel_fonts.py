@@ -152,6 +152,7 @@ def main():
             report.append((name + '_base',) + lvgl_bitmap_font.write(
                 a.out / f'{name}_base.c', name + '_base', glyphs, line, base))
 
+    shared = {}  # the bold styles have the regular ones' metrics, some styles all of another's
     for style in STYLES:
         t = dens['type'][style]
         s = cfg['style'][style]
@@ -161,7 +162,7 @@ def main():
         fb = cjk_names.get(str(s['cjk'])) if 'cjk' in s else None
         name = f'ui_font_{c_ident(style)}'
         report.append((name,) + lvgl_bitmap_font.write(a.out / f'{name}.c', name, glyphs, t['line'],
-                                                        base, fb))
+                                                        base, fb, shared=shared))
         decls.append(name)
         table.append((style, name, t['size'], t['line']))
         if missing:
