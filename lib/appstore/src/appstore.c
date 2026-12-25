@@ -1487,13 +1487,16 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 		scratch += m->size[ELFLOAD_HOT] + scratch / 8 + 2 * APPSTORE_PAGE;
 	uint8_t *code = malloc(scratch);
 	uint8_t *hot = malloc(m->size[ELFLOAD_HOT] ? m->size[ELFLOAD_HOT] : 1);
-	uint8_t *data = calloc(1, data_size ? data_size : 1);
+	/* Without the .bss: FFmpeg's 700 KB wouldn't fit in memory beside its file and its code. */
+	uint32_t data_init = up(m->data_stored, 4);
+	uint8_t *data = calloc(1, data_init ? data_init : 1);
 	struct elfload_link link = {.resolve = link_resolve,
 	        .reloc = link_reloc,
 	        .ctx = &b,
 	        .abi = s->e.abi,
 	        .abi_count = s->e.abi_count,
-	        .direct = 1};
+	        .direct = 1,
+	        .no_bss = 1};
 	link.base[ELFLOAD_CODE] = code_at;
 	link.base[ELFLOAD_HOT] = hot_va;
 	link.base[ELFLOAD_DATA] = data_va;
@@ -1502,7 +1505,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	link.dst[ELFLOAD_DATA] = data;
 	if (!code || !hot || !data)
 		ret = say(why, why_len, -ENOMEM, "%s: not enough memory to install (%lu KiB)", name,
-		        (unsigned long)((m->size[ELFLOAD_CODE] + m->size[ELFLOAD_HOT] + data_size) / 1024 + 1));
+		        (unsigned long)((m->size[ELFLOAD_CODE] + m->size[ELFLOAD_HOT] + data_init) / 1024 + 1));
 	uint32_t region_end[ELFLOAD_REGIONS];
 	relocs_layout(m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], 0, b.start, region_end);
 	b.collect = true;
@@ -1514,7 +1517,6 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 			ret = say(why, why_len, ret, "%s can't be installed: %s", name,
 			        b.err ? "out of memory" : m->error);
 	}
-	uint32_t data_init = data_size;
 	while (!ret && data_init >= 4 && data_init > b.data_reloc_end && rd32(data + data_init - 4) == 0)
 		data_init -= 4;
 	struct layout l = {0};

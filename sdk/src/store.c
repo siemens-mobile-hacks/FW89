@@ -2326,6 +2326,8 @@ static int run_from_file(char *arg, char *why, size_t len) {
 	                          : "store.failed",
 	        name, 0, ret == -ENOLINK ? src.missing : in && in->msg[0] ? in->msg : reason(ret));
 	syslog(ret ? LOG_WARNING : LOG_INFO, "store: run %s: %s (%d)\n", name, why, ret);
+	if (ret == -ENOMEM && in && in->msg[0])
+		syslog(LOG_WARNING, "store: %s\n", in->msg);
 	struct mallinfo mi = mallinfo();
 	syslog(LOG_INFO, "store: %u modules in memory, %lu KiB of memory free, %lu in one piece\n",
 	        g_ram ? appstore_count(g_ram) : 0, (unsigned long)mi.fordblks / 1024,

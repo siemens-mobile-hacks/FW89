@@ -84,6 +84,8 @@ struct elfload_link {
 	/* Calls to imports branch straight to them where BL reaches (installed code next to the
 	 * core), through their veneers elsewhere. Otherwise every call takes the veneer (RAM). */
 	int direct;
+	/* dst[ELFLOAD_DATA] has data_stored bytes only: the .bss after them isn't zeroed. */
+	int no_bss;
 };
 
 struct elfload {
@@ -101,6 +103,7 @@ struct elfload {
 	size_t manifest_len, imports_len, exports_len;
 	unsigned nimports;
 	uint32_t size[ELFLOAD_REGIONS], align[ELFLOAD_REGIONS];
+	uint32_t data_stored; /* of ELFLOAD_DATA: up to the end of the last section with contents */
 	uint32_t veneers; /* offset of the first veneer in ELFLOAD_CODE */
 	uint8_t region[ELFLOAD_MAX_SECTIONS];
 	uint32_t offset[ELFLOAD_MAX_SECTIONS];
