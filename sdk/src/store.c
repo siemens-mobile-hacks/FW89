@@ -87,6 +87,22 @@ static const char *bare_name(const char *name, char *buf, size_t len) {
 	return buf;
 }
 
+/* Why, for the user: the phone's strerror() has no texts. */
+static const char *reason(int err) {
+	static char text[48];
+	switch (err) {
+		case -ENOENT:
+		case -ENODEV:
+			return fw89_tr("store.gone");
+		case -ENOMEM:
+			return fw89_tr("store.short_memory");
+		case -EIO:
+			return fw89_tr("store.unreadable");
+	}
+	snprintf(text, sizeof(text), "%s %d", fw89_tr("store.error_number"), -err);
+	return text;
+}
+
 #ifdef __NuttX__
 #include <malloc.h>
 
@@ -1462,7 +1478,7 @@ static int outcome(int ret, const char *name, const char *detail, char *why, siz
 		key = "program.needs_newer";
 	}
 	if (ret && !*detail)
-		detail = strerror(-ret);
+		detail = reason(ret);
 	module_say(why, len, key, name, n, detail);
 	syslog(ret ? LOG_WARNING : LOG_INFO, "store: %s (%d)\n", why, ret);
 	return ret;
@@ -2195,22 +2211,39 @@ static int load(struct source *src, const struct zip *z, const uint8_t *elf, siz
 	return !in->to ? -ENOMEM : z ? load_package(src, z, in) : load_module(src, elf, elen, in);
 }
 
-/* Drops the packages in memory that nothing runs of, and what this job brought: how many. */
-static unsigned drop_idle(struct source *src) {
+/* Drops the packages in memory that nothing runs of: how many. NAME, if any, gets one's title. */
+static unsigned drop_idle(char *name, size_t len) {
 	unsigned dropped = 0;
-	while (src->nloaded)
-		appstore_uninstall_package(g_ram, src->loaded[--src->nloaded], NULL, 0);
 	for (unsigned i = 0; i < APPSTORE_MAX; i++) {
 		char bundle[APPSTORE_NAME_MAX + 1];
 		if (i >= g_ram->n || !g_ram->live[i])
 			continue;
 		snprintf(bundle, sizeof(bundle), "%s", g_ram->rec[i].bundle);
+		const char *title = package_title(bundle);
+		char shown[96];
+		snprintf(shown, sizeof(shown), "%s", title ? title : bundle);
 		if (appstore_uninstall_users(g_ram, bundle, true, NULL, 0))
 			continue;
+		if (name)
+			snprintf(name, len, "%s", shown);
 		syslog(LOG_INFO, "store: %s left memory to make room\n", bundle);
 		dropped++;
 	}
 	return dropped;
+}
+
+bool sdk_store_make_room(void) {
+	char name[96] = "", text[160];
+	if (!g_ram || !enter())
+		return false;
+	unsigned dropped = drop_idle(name, sizeof(name));
+	unlock();
+	if (!dropped)
+		return false;
+	module_say(text, sizeof(text), dropped > 1 ? "store.made_room_many" : "store.made_room", name, 0,
+	        NULL);
+	fw89_toast(text, FW89_ICON_INFO | FW89_ICON_FILL);
+	return true;
 }
 
 /* The job of FW89_STORE_JOB_RUN: ARG is "PATH" or "PATH\nPACKAGE". */
@@ -2254,10 +2287,15 @@ static int run_from_file(char *arg, char *why, size_t len) {
 		in->from = &src;
 		ret = load(&src, module ? NULL : &z, elf, elen, in);
 		/* Once more without the packages nothing runs of: they can be opened again. */
-		if (ret == -ENOMEM && in->to && drop_idle(&src) > 0) {
-			src.nloaded = 0;
-			g_ran[0] = 0;
-			ret = load(&src, module ? NULL : &z, elf, elen, in);
+		if (ret == -ENOMEM && in->to) {
+			unsigned dropped = src.nloaded;
+			while (src.nloaded)
+				appstore_uninstall_package(g_ram, src.loaded[--src.nloaded], NULL, 0);
+			dropped += drop_idle(NULL, 0);
+			if (dropped) {
+				g_ran[0] = 0;
+				ret = load(&src, module ? NULL : &z, elf, elen, in);
+			}
 		}
 		const char *shown = ret ? NULL : package_title(in->bundle);
 		snprintf(title, sizeof(title), "%s", shown ? shown : "");
@@ -2277,7 +2315,7 @@ static int run_from_file(char *arg, char *why, size_t len) {
 	        : ret == -ENOSYS  ? "program.needs_newer"
 	        : ret == -EBUSY   ? "store.close_first"
 	                          : "store.failed",
-	        name, 0, ret == -ENOLINK ? src.missing : in && in->msg[0] ? in->msg : strerror(-ret));
+	        name, 0, ret == -ENOLINK ? src.missing : in && in->msg[0] ? in->msg : reason(ret));
 	syslog(ret ? LOG_WARNING : LOG_INFO, "store: run %s: %s (%d)\n", name, why, ret);
 	struct mallinfo mi = mallinfo();
 	syslog(LOG_INFO, "store: %u modules in memory, %lu KiB of memory free, %lu in one piece\n",
@@ -3006,6 +3044,10 @@ void store_close(const void *handle) {
 }
 
 #else /* host builds: no apps area */
+bool sdk_store_make_room(void) {
+	return false;
+}
+
 
 int fw89_store_start(void) {
 	return 0;
@@ -3151,6 +3193,11 @@ void sdk_store_screen_closed(fw89_screen *s) {
 	}
 }
 
+/* What the progress shows for the job's NAME. */
+static const char *run_label(const char *name) {
+	return g_run.title[0] && (g_run.temporary || !strcmp(name, g_run.name)) ? g_run.title : name;
+}
+
 static void run_poll(void *ctx) {
 	(void)ctx;
 	char name[48], why[160] = "";
@@ -3162,7 +3209,7 @@ static void run_poll(void *ctx) {
 		if (g_run.s) {
 			char size[48];
 			job_size(size, sizeof(size));
-			fw89_progress_update(g_run.s, name, step, g_run.shown, size[0] ? size : NULL);
+			fw89_progress_update(g_run.s, run_label(name), step, g_run.shown, size[0] ? size : NULL);
 		}
 		return;
 	}
@@ -3221,7 +3268,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 		if (poll)
 			fw89_timer_stop(poll);
 		module_say(why, sizeof(why), ret == -EBUSY ? "store.busy" : "store.failed", arg, 0,
-		        strerror(-ret));
+		        reason(ret));
 		fw89_error(why);
 		return ret;
 	}
@@ -3237,7 +3284,7 @@ int fw89_store_run(fw89_screen *s, int kind, const char *arg,
 	                : kind == FW89_STORE_JOB_RUN    ? "store.loading"
 	                                                : "store.uninstalling"),
 	        sdk_store_screen_closed);
-	fw89_progress_update(s, name, step, 0, NULL);
+	fw89_progress_update(s, run_label(name), step, 0, NULL);
 	return 0;
 }
 
@@ -3257,6 +3304,8 @@ int fw89_store_install_temporary(fw89_screen *s, const char *path) {
 		char buf[sizeof(g_run.name)];
 		snprintf(g_run.name, sizeof(g_run.name), "%s", bare_name(fw89_path_name(path), buf, sizeof(buf)));
 		snprintf(g_run.title, sizeof(g_run.title), "%s", title);
+		if (s)
+			fw89_progress_update(s, title, "", 0, NULL);
 	}
 	return ret;
 }

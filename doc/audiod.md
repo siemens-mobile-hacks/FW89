@@ -76,10 +76,8 @@ The debug line `audio: error ... source=... where=... track=...` omits filenames
 | 4 | in-memory MIDI | read |
 | 5 | audio output | |
 
-**Settings** (namespace `audio`): volume, the calls' volume (0: the phone's default), EQ preset, custom gains, pause on unplug, and the path and
-position of the current track. The position is saved every 30 s while playing, and on open,
-pause, stop and a pause on unplug. audiod doesn't reopen the track at boot: the player app reads
-`resume_path` and `resume_ms` back and opens it paused at that position if it wants to.
+**Settings** (namespace `audio`): volume, the calls' volume (0: the phone's default), EQ preset, custom gains and pause on unplug. The
+place in the current track is mediad's, with its queue ([doc/mediad.md](mediad.md)).
 
 **Console:** `fw89 audio` (services/init/src/audio_cmd.c) drives all of it: `status`,
 `stats [reset]`, `play|open|next PATH [MS]`, `resume` (play), `pause`, `stop`, `seek MS`, `vol N`,

@@ -59,6 +59,10 @@ int fw89_java_run(const char *jar, const char *main_class) {
 		strcpy(req.path, jar);
 	}
 	strcpy(req.main, main_class);
+#ifdef __NuttX__
+	if (!java_midp_heap_bytes())
+		sdk_store_make_room();
+#endif
 	return call(JAVA_REQ_RUN, &req, NULL);
 }
 

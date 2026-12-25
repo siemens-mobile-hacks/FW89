@@ -75,6 +75,8 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out) {
 	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
 	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
 	err = video_open(path, &cfg, &w->v);
+	if ((err == -EFBIG || err == -ENOMEM) && sdk_store_make_room())
+		err = video_open(path, &cfg, &w->v);
 	if (err) {
 		free(w);
 		return err;

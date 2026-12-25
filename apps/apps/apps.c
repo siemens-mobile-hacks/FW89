@@ -284,18 +284,27 @@ static void jar_label(unsigned i, char *out, size_t len) {
 	}
 }
 
+/* The S68 has the S75's packages, but no camera. */
+static bool listed(const struct fw89_store_item *it) {
+	struct fw89_device d;
+	if (it->kind != FW89_MODULE_UI || it->hidden)
+		return false;
+	fw89_device_info(&d);
+	return strcmp(it->name, "camera") || strcmp(d.model, "S68");
+}
+
 static void collect(void) {
 	struct fw89_store_item it;
 	unsigned n = 0;
 	free(g.entries);
 	g.n = 0;
 	for (int i = 0; fw89_store_item(i, &it) == 0; i++)
-		n += it.kind == FW89_MODULE_UI && !it.hidden;
+		n += listed(&it);
 	g.entries = calloc(n + g.njars + 1, sizeof(g.entries[0]));
 	if (!g.entries)
 		return;
 	for (int i = 0; g.n < n && fw89_store_item(i, &it) == 0; i++) {
-		if (it.kind != FW89_MODULE_UI || it.hidden)
+		if (!listed(&it))
 			continue;
 		struct entry *e = &g.entries[g.n++];
 		snprintf(e->name, sizeof(e->name), "%s", it.name);

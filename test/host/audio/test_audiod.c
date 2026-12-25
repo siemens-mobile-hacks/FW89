@@ -1917,7 +1917,6 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
 	cfg.accessory_poll_ms = 50;
-	cfg.save_ms = 300;
 	CHECK_INT(audiod_start(&cfg), 0);
 }
 
@@ -2094,7 +2093,7 @@ static void test_service(void) {
 	CHECK(st.state == AUDIOD_STOPPED && st.position_ms == 2000);
 	CHECK(paused_at > 0);
 
-	/* Settings survive a restart; the resume position was saved. */
+	/* Settings survive a restart. */
 	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
 	bus_close(ui);
 	audiod_stop();
@@ -2162,20 +2161,14 @@ static void test_service(void) {
 	fakeout_free(&fo);
 
 	static const struct settings_key keys[] = {
-	        SETTINGS_KEY_STR(5, "resume_path", "", SETTINGS_VALUE_MAX),
-	        SETTINGS_KEY_INT(6, "resume_ms", 0, 0, INT32_MAX),
 	        SETTINGS_KEY_BLOB(3, "eq_custom", NULL, 0, AUDIOD_EQ_BANDS),
 	};
-	static const struct settings_ns ns = {"audio", SETTINGS_NS_AUDIO, 1, keys, 3, NULL};
+	static const struct settings_ns ns = {"audio", SETTINGS_NS_AUDIO, 1, keys, 1, NULL};
 	struct settings *s = settings_open(&ns, dir, NULL);
-	char path[SETTINGS_VALUE_MAX];
 	int8_t g[AUDIOD_EQ_BANDS];
 
 	CHECK(s != NULL);
 	if (s) {
-		settings_get_str(s, 5, path, sizeof(path));
-		CHECK_STR(path, longpath);
-		CHECK(settings_get_int(s, 6) > 0);
 		CHECK(settings_get_blob(s, 3, g, sizeof(g)) == AUDIOD_EQ_BANDS);
 		CHECK(g[0] == AUDIOD_EQ_DB_MAX && g[4] == -3);
 		settings_close(s);

@@ -941,7 +941,7 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		if (S66_RAM_UI) {
 			char amount[40];
 			ui_free_text(amount, sizeof(amount), ui_heap_free());
-			snprintf(buf, sizeof(buf), "RAM %s", amount);
+			snprintf(buf, sizeof(buf), "RAM: %s", amount);
 			ui_label(c, UI_T_CAPTION, UI_C_TEXT2, buf);
 		}
 		return;

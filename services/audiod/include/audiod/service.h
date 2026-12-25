@@ -33,7 +33,6 @@ struct audiod_config {
 	int (*accessory)(void *ctx);
 	void *accessory_ctx;
 	unsigned int accessory_poll_ms;
-	unsigned int save_ms; /* how often the resume position is saved while playing, 0: 30000 */
 };
 
 /* Opens the bus endpoint, reads the settings and starts the threads; returns once audiod

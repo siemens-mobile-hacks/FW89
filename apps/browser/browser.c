@@ -45,7 +45,7 @@ struct browser {
 	bool stopped; /* by the user: no failure */
 	bool turned;  /* to another page of the text, which starts at its top */
 	char error[96];
-	char status[96]; /* the address screen's status line */
+	char status[96]; /* the address screen's status line; "" for the hint at the start */
 	char url_text[URL_MAX + 8];
 	char link_text[HTML_LINKS_MAX][URL_MAX + 24];
 };
@@ -416,7 +416,8 @@ static void address_build(fw89_screen *s) {
 	             url_text(&b->current, b->url_text, sizeof(b->url_text)));
 	fw89_el_text(s, root, FW89_EL_FILL | FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT2,
 	             fw89_tr("browser.hint"));
-	fw89_el_text(s, root, FW89_EL_FILL | FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT3, b->status);
+	fw89_el_text(s, root, FW89_EL_FILL | FW89_EL_WRAP, FW89_TEXT_CAPTION, FW89_C_TEXT3,
+	             b->status[0] ? b->status : fw89_tr("browser.start_hint"));
 	fw89_softkeys(s, fw89_tr("browser.go"), FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
@@ -600,7 +601,6 @@ static int browser_create(fw89_app *app) {
 	b->app = app;
 	if (url_parse(&b->current, HOME) != 0)
 		b->current.path[0] = '/';
-	snprintf(b->status, sizeof(b->status), "%s", fw89_tr("browser.start_hint"));
 	fw89_app_set_data(app, b);
 	return fw89_screen_push(app, &address_def, NULL) ? 0 : -ENOMEM;
 }
