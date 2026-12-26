@@ -64,7 +64,7 @@ Trace names (trace-el71, trace-s75, gdb dumps) are defined in
 | 23 | **The stock's switch from 208 to 104 MHz** (`clock_select_cpu_104mhz`, A054E7C0; `clock_select_ahb_pll`, A054E77C, the same steps): CGU_CON1.AHB_CLKSEL = PLL (a bic of 0x00700000, then 0x00200000). **The helper at A0084000 in the Ghidra program is a patch, not stock code:** that program is a patched dump, where A054E788 calls the helper and it turns a 104 MHz request into 208 MHz once the DSP has powered the PLL; the clean EL71v45 has a plain `bic r0,r0,#0x700000` at A054E788 and FF bytes at A0084000. The switch to 208 MHz at A054E810 (fact 24) isn't patched. Then EBU_DisableClockBypass (A054E6C4): SCU_EBUCLC2 &= ~1, wait for bit 4, a flag at 0x802C4+0x18; CGU_CON2 = (CON2 & ~0x1370) \| 0x70 (EBU_CLKSEL = AHB, no CPU divider); PLL_Disable(0x404) (A054EADC): CGU_OSC &= ~0x404, PHASE2 powered down and bypassed; then A054E5AC(2) and A054E558(2), the user mask at 0x802E4 cleared and set again, each running fact 5's SCU_EBUCLC1 handshake (A054E5AC with EBU_CON.SDCMSEL set, A054E558 with it cleared). No SDRAM self-refresh around it. Traced: CON1 0x00420002 → 0x00220002, CON2 0x2000E123 → 0x2000E073, CGU_OSC 0x00030505 → 0x00030101. The result is the stock S75's and S68's state (facts 6, 10, 21): CPU = AHB = EBU = 104 MHz from the PLL. | el71 | Ghidra /es89/EL71 at the addresses given; `emu.py start --device siemens-el71 --trace-io CGU,SCU,EBU --trace-time` of EL71v45, the switch at 12.756909 s (2026-12-11) | verified (emulated) |
 | 24 | **The stock's switch from 104 to 208 MHz** (`clock_select_cpu_208mhz`, A054E810): PLL_Enable(0x404) (A054EAF0): CGU_OSC \|= 0x404 if not set, then a wait of one STM tick (the thunk A01D4C60 to SRAM 0x8A054); CGU_CON2 = (CON2 & ~0x1370) \| 0x120 (EBU_CLKSEL = PLL, CPU_DIV 1 without CPU_DIV_EN); SCU_EBUCLC2 bit 0 and wait for bit 4; CGU_CON1.AHB_CLKSEL = PHASE2; A054E558(2). This is fact 8's sequence. | el71 | Ghidra /es89/EL71 A054E810, A054EAF0; trace-el71 2.066778 s | verified (emulated) |
 | 25 | **The stock's own 52 MHz running state** (`clock_select_cpu_52mhz`, A054E734): CGU_CON2 = (CON2 & ~0x1370) \| 0x1120 (EBU_CLKSEL = PLL, CPU_DIV_EN with CPU_DIV 1: CPU = AHB / 2); EBU_EnableClockBypass (SCU_EBUCLC2 bit 0, wait for bit 4); AHB_CLKSEL = PLL; PLL_Disable(0x404); A054E5AC(2). So the EL71's 52 MHz is the CPU divider on the 104 MHz AHB, with the EBU on the PLL. The table at A0820304 maps the firmware's CPU states 0-3 to it, 4 to 104 MHz and 5 to 208 MHz. Not seen in the 70 s traces (states 4 and 5 only). | el71 | Ghidra /es89/EL71 A054E734, A0820304 | from stock code |
-| 26 | **EBU_CON.SDCMSEL**: the stock clears it in its boot handshake (fact 5, 0.136 s) and leaves it clear for its whole run; A054E5AC sets it and A054E558 clears it again within each switch of fact 23. FW89's EBU set-up (hal/src/boot/ebu.c) leaves it set after the boot; its 104 MHz switch, the stock's steps, ends with it clear. | el71 | trace of fact 23 (EBU_CON writes); FW89's trace at the cap (`build/run/<instance>/trace.log`) | verified (emulated) |
+| 26 | **EBU_CON.SDCMSEL**: the stock clears it in its boot handshake (fact 5, 0.136 s) and leaves it clear for its whole run; A054E5AC sets it and A054E558 clears it again within each switch of fact 23. The SDRAM set-up sets it (ebu-sdram.md fact 2) and both running levels end with it clear. FW89 does the same: `hal_boot_clock_208()` and each `hal_clock_run()` switch end with A054E558's handshake. On the PMB8875 it is the bus clock's own switch that owns it ([sgold-s66-clocks.md](sgold-s66-clocks.md)). What it does is not measured; the name and the stock's use suggest that set lets the SDRAM's clock stop between accesses | el71 | trace of fact 23 (EBU_CON writes); FW89's trace at the cap (`build/run/<instance>/trace.log`) | verified (emulated) |
 
 ## Sequence
 
@@ -97,8 +97,9 @@ Values are identical on both phones.
 - Move to 208 MHz only after SDRAM works, using fact 8's order (EBU to the PLL first).
 
 **FW89 at 208 MHz (D65), `hal_boot_clock_208()`:** after the EBU sequence, on every SGOLD2 phone:
-SDRAM self-refresh entry, CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's
-handshake), self-refresh exit, CGU_OSC |= PHASE2 power-up and bypass-off, CGU_CON1.AHB_CLKSEL =
+CGU_OSC |= PHASE2 power-up and bypass-off and one STM tick for it (fact 24), SDRAM self-refresh entry,
+CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's handshake), self-refresh
+exit (each step of the self-refresh waits for the controller's status bit), CGU_CON1.AHB_CLKSEL =
 PHASE2. After the switch CGU_OSC = 0x00030505, CON1 = 0x00420002, CON2 = 0x00002020, CPU = AHB = 208
 MHz, EBU 104 MHz, fSYS = FPI1 = AHB_PER = 52 MHz.
 
@@ -216,6 +217,7 @@ SCCU,TPU,GPIO,SCU --trace-time`, counted with the same script.
 | 48 | **No sleep with a UART accessory.** The stock EL71 in the emulator, camped, `--trace-io SCCU,GPIO`, 160 s each: data cable, USB cable and boot box 0 sleeps (no UCSLP), no accessory 191. Which bit of its sleep-veto word the accessory sets is not traced; the behaviour is what FW89 follows (`accessory_uart_peer()`, CPU_SLEEP_VETO_CABLE). | el71 | emulator runs 2026-12-19 (`--accessory data-cable`, `usb-cable`, `boot-box`, `none`) | verified (emulated) |
 | 49 | **Modes 4 and 5 are command-driven.** At initialization (second argument 0), A04AF6A8 calls init_ddps then selects mode 4 through A04D8518 when the third argument masked by 0x7F is 0x16. Otherwise it calls A04D8C48. A04D8C7C handles a four-byte request, passing byte 1 and bytes 2–3 (little endian) to A04D8724. Only byte 1 = 1 in mode 4 stores that frame count at +0x60 and selects mode 5. The caller supplies the count, with the sleep limit in fact 27. There is no fixed GSM-off interval here. | el71 | Ghidra /es89/EL71 xrefs A04D8518, A04D8724, A04D8C7C, EL71v45 A04AF6A8–A04AF6F0, A04D8518–A04D8534, A04D8778–A04D8798, A04D8C48–A04D8CC4 | from stock code |
 | 50 | **RTC wake with GSM off.** RTC_EN lets the hardware wake signal restart the clock. WFI also needs the RTC interrupt (VIC 46, RTC_SRC at F47000F0, SRE and CLRR). S68, no accessory, screen off: with only RTC_EN the alarm latched ALARMIR and the sleep ran its full count. With the interrupt enabled, TDMINI 0xD4 at 16.322 s, UCWUP at 17.001, SLPSTP at 17.008, TDMOUT 0x94 and RTC_SRC acknowledged at 17.010: 149 of 213 frames. To repeat on a disposable emulator instance, trace SCCU,TPU,RTC,GPIO, pause the CPU, open SCU_RTCIF (0xAA), save RTC_ALARM and ISNC, set ALARM to CNT + 3 and ISNC to ALARMIE (0x400), close RTCIF and resume. Restore the saved registers after the alarm. FW89 leaves the retained ALARM marker alone. | s68 | bsp pmb8876_regs.h, pmb887x-emu-latest RTC and SCCU traces, 2026-12-20 | verified (emulated) |
+| 51 | **The CGU's interrupt (VIC 65, CGU_SRC) is the PLL's loss of lock.** The clock manager's start (A04D6434) attaches it at priority 14 (A054E3A0) and sets SRE (A054E3F4). The handler (TCM 0x8AC) clears the request and ends in a fatal exit, module data A08201E4. The sleep routine keeps it off while the PLL is off (facts 31, 33). FW89 attaches it with the SCCU (`hal_sccu_lock_watch()`), logs CGU_STAT and CGU_OSC for the first four, counts them (`cpu-info: … pll_lost=<n>`) and runs on. | el71 | Ghidra EL71 A04D6434, A054E3A0, A054E3F4, TCM 0x8AC | from stock code; that it means the lock: inferred from the masking around the PLL's switch-off |
 
 **What isn't known:** bit 16 of SCCU_HWWAKEUP (the emulator calls it ICU_EN) and bits 4 and 7 of
 SCCU_SPCR; why the EL71 turns the D-cache off around the sleep and the S75 and S68 don't; whether
@@ -239,7 +241,8 @@ on the console). `hal_clock_run()` (hal/src/boot/clock.c), IRQ and FIQ masked:
   with the EBU on the PLL; FW89 keeps it on the AHB, the same 104 MHz, so a change between 104
   and 52 writes the divider alone, as the stock S75's light idle does (fact 16).
 - **208 MHz** again is fact 24: PHASE2 powered (one STM tick's wait if it was off), CON2's
-  EBU_CLKSEL = PLL with the stock's 0x120, the SCU_EBUCLC2 handshake, AHB_CLKSEL = PHASE2.
+  EBU_CLKSEL = PLL with the stock's 0x120, the SCU_EBUCLC2 handshake, AHB_CLKSEL = PHASE2,
+  fact 26's clear.
 
 None of it touches CON1's fSYS and FPI1 fields or CON3: fSYS, FPI1 and AHB_PER stay at PLL / 2 =
 52 MHz, FPI2 on the oscillator (the STM, the tick, `up_udelay()` and `hal_udelay()`), so no baud
@@ -302,7 +305,6 @@ the S75 "PDCH channel establishment failed", then T3190). GPRS after a call is n
 - Which stock drivers set which bits of the sleep-veto word (fact 16) besides layer 1's bit 30
   (fact 29). The SCCU sleep's own open points are under "SCCU sleep".
 - Why the stock's wait instruction is reached through a jump to TCM 0x1400 (fact 13's step 5).
-- Whether the stock arms the CGU's interrupt (VIC 0x41) and treats a lost PLL lock as fatal.
 - Whether the S75 and S68 run reliably at 208 MHz over time. Their stocks never use it (facts 10,
   21, 22); FW89 runs them there (D65).
 - Whether the clock has a part in an S68's switch-off with TURNOFF_REASON "undervoltage REG1" during
@@ -313,3 +315,9 @@ the S75 "PDCH channel establishment failed", then T3190). GPRS after a call is n
   next boot), then `fw89 cpu-info` must show `cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52`;
   then play the same game for as long as the 208 MHz run lasted. A REG1 turn-off at 104 MHz clears
   the clock; none points at it. The boot still passes through 208 MHz before the cap is applied.
+
+## To test on a phone
+
+- `cpu-info`'s `pll_lost` and the `clock: PLL lock lost` lines after a day of use: 0 expected.
+- With SDCMSEL clear at 208 MHz (fact 26) the phone must run as stable as before, and copies in SDRAM
+  no slower: compare the same Java game or video, and the time asleep and awake, with an older build.

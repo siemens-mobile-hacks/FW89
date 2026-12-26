@@ -99,6 +99,38 @@ static void rtc_wake_irq(int irq, void *arg) {
 	RTC_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
 }
 
+/* The CGU's interrupt: the PLL lost its lock (clocks.md fact 51). Off with the PLL (hal_sccu_sleep). */
+static volatile uint32_t lock_lost;
+
+#define LOCK_LOGS  4u
+#define LOCK_LIMIT 100u
+
+static void cgu_irq(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	uint32_t stat = CGU_STAT, n = ++lock_lost;
+
+	CGU_SRC |= MOD_SRC_CLRR;
+	if (n <= LOCK_LOGS)
+		hal_log(HAL_LOG_ERR, "clock: PLL lock lost, count=%lu CGU_STAT=%08lx OSC=%08lx", (unsigned long)n,
+		        (unsigned long)stat, (unsigned long)CGU_OSC);
+	if (n >= LOCK_LIMIT)
+		hal_irq_disable(VIC_CGU_IRQ);
+}
+
+void hal_sccu_lock_watch(void) {
+	if (hal_irq_attach(VIC_CGU_IRQ, cgu_irq, NULL) < 0)
+		return;
+	CGU_SRC &= ~MOD_SRC_SRE;
+	CGU_SRC |= MOD_SRC_CLRR;
+	CGU_SRC |= MOD_SRC_SRE;
+	hal_irq_enable(VIC_CGU_IRQ);
+}
+
+uint32_t hal_sccu_lock_lost(void) {
+	return lock_lost;
+}
+
 void hal_sccu_init(void) {
 	/* The SCCU's clock: FPI2 / 2, 13 MHz, which the reference measurement counts (SCU_CLC, the
 	   SCCU's CLC; fact 34). */
@@ -118,6 +150,7 @@ void hal_sccu_init(void) {
 		RTC_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
 		hal_irq_enable(VIC_RTC_IRQ);
 	}
+	hal_sccu_lock_watch();
 }
 
 /* Fact 28's restart (the stock's A054ED34): SLPRST, SLPSTP and REFEN cleared, then REFEN. */

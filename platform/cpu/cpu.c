@@ -487,6 +487,11 @@ void cpu_clocks(struct cpu_clocks *out) {
 	out->cpu_hz = hal_clock_cpu_hz();
 	out->ahb_hz = hal_clock_ahb_hz();
 	out->fpi1_hz = hal_clock_fpi1_hz();
+#ifdef CPU_SCCU_SLEEP
+	out->pll_lost = hal_sccu_lock_lost();
+#else
+	out->pll_lost = 0;
+#endif
 }
 
 uint32_t cpu_level_hz(enum cpu_level level) {

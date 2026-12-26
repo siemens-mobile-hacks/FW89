@@ -13,7 +13,7 @@
  *             (the SCCU sleep, D86; not on the SGOLD)
  *   cpu-info: running ms=<not waiting> pct=<n> mhz=<the running clock: the cap, or the SIM's lift>
  *   cpu-info: clock cap=<208|104|52> run=<208|104|52> cpu_mhz=<n> ahb_mhz=<n> fpi1_mhz=<n>
- *             (the CGU's clocks as they are now)
+ *             pll_lost=<n>  (the CGU's clocks as they are now; the PLL's losses of lock)
  *   cpu-info: request audio=<level|-> l1=... java=... sim=...   (each client's floor for the
  *             waits; sim's lifts the running clock too)
  *   cpu-info: reset
@@ -80,9 +80,9 @@ int cpu_info_cmd(int argc, char *argv[]) {
 	        pct(running, total), (unsigned long)(cpu_level_hz((enum cpu_level)s.max) / 1000000));
 	struct cpu_clocks c;
 	cpu_clocks(&c);
-	printf("cpu-info: clock cap=%s run=%s cpu_mhz=%lu ahb_mhz=%lu fpi1_mhz=%lu\n",
+	printf("cpu-info: clock cap=%s run=%s cpu_mhz=%lu ahb_mhz=%lu fpi1_mhz=%lu pll_lost=%lu\n",
 	        cpu_level_name((enum cpu_level)s.cap), cpu_level_name((enum cpu_level)s.max),
-	        mhz(c.cpu_hz), mhz(c.ahb_hz), mhz(c.fpi1_hz));
+	        mhz(c.cpu_hz), mhz(c.ahb_hz), mhz(c.fpi1_hz), (unsigned long)c.pll_lost);
 	printf("cpu-info: request");
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		printf(" %s=%s", cpu_client_name((enum cpu_client)i),
