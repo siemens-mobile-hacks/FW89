@@ -10,11 +10,17 @@
  *    (Emergency Phone Book, Survival Dictionary): "StockMIDlet: chose N";
  *  - an exit through its own destroyApp() and notifyDestroyed() (Brick Challenge), after which
  *    FW89 calls no destroyApp: "StockMIDlet: destroyApp 1" only;
+ *  - its own files and the user's, and none of FW89's (doc/java-siemens-api.md, "Files"):
+ *    "StockMIDlet: files own user" and nothing after it; every way in that opened one of FW89's
+ *    is named there;
  *  - the Siemens API with -6 and -7 in its code (Softex Digital's error codes) still gets the
  *    Siemens key set: Midp's "MIDP: keys siemens".
  * Built into test/java/stock.jar.
  */
 import com.siemens.mp.lcdui.OptionsMenu;
+import java.util.Enumeration;
+import javax.microedition.io.Connector;
+import javax.microedition.io.file.FileConnection;
 import javax.microedition.lcdui.Canvas;
 import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.CommandListener;
@@ -38,8 +44,68 @@ public class StockMIDlet extends MIDlet implements CommandListener {
 		StringBuffer line = new StringBuffer("StockMIDlet: imei ");
 		line.append(imei == null ? -1 : digits(imei)).append(" digits");
 		System.out.println(line.toString());
+		System.out.println("StockMIDlet: files".concat(files()));
 		splash = new Splash();
 		Display.getDisplay(this).setCurrent(splash);
+	}
+
+	/* What of FW89's a program could reach; the settings are there on every phone that started. */
+	private static final String[] KEPT = {"0:/fw89var/settings/", "0:/FW89VAR/settings/",
+	        "0://fw89var//settings/", "0:/Java/../fw89var/settings/", "0:/fw89var./settings/",
+	        "4:/../data/fw89var/settings/", "0:/../dev/data", "0:/fw89var/java/rms/../nojit"};
+
+	static String files() {
+		StringBuffer b = new StringBuffer();
+		String own = write("stock.txt"), user = write("0:/stock.txt");
+		b.append(own).append(user);
+		for (int i = 0; i < KEPT.length; i++) {
+			try {
+				FileConnection c = (FileConnection)Connector.open("file:///".concat(KEPT[i]));
+				if (c.exists())
+					b.append(" jsr75:").append(KEPT[i]);
+				c.close();
+			} catch (Exception e) {
+				/* refused */
+			}
+			try {
+				if (com.siemens.mp.io.File.exists(KEPT[i]) == 1)
+					b.append(" siemens:").append(KEPT[i]);
+			} catch (Exception e) {
+				/* refused */
+			}
+		}
+		try {
+			FileConnection c = (FileConnection)Connector.open("file:///0:/fw89var/stock.txt");
+			c.create();
+			b.append(" made");
+		} catch (Exception e) {
+			/* refused */
+		}
+		try {
+			FileConnection c = (FileConnection)Connector.open("file:///0:/");
+			for (Enumeration e = c.list(); e.hasMoreElements();) {
+				String name = (String)e.nextElement();
+				if (name.toLowerCase().startsWith("fw89var"))
+					b.append(" listed");
+			}
+			c.close();
+		} catch (Exception e) {
+			b.append(" root:").append(e.toString());
+		}
+		return b.toString();
+	}
+
+	private static String write(String name) {
+		try {
+			com.siemens.mp.io.File f = new com.siemens.mp.io.File();
+			int fd = f.open(name);
+			f.write(fd, new byte[] {1, 2, 3}, 0, 3);
+			f.close(fd);
+			com.siemens.mp.io.File.delete(name);
+			return name.startsWith("0:") ? " user" : " own";
+		} catch (Exception e) {
+			return " ".concat(name).concat(e.toString());
+		}
 	}
 
 	static int digits(String s) {

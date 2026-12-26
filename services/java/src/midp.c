@@ -34,6 +34,7 @@
 #include "java/java.h"
 #include "array.h"
 #include "inflate.h"
+#include "path_rule.h"
 #include "path_text.h"
 #include "span.h"
 #include "java_internal.h"
@@ -67,15 +68,26 @@ FW89_NATIVES(DECLARE)
 void *fw89_m3g_lookup_native(const char *name);
 
 static char suite[40]; /* the suite's directory in JAVA_RMS_DIR; empty for a CLDC program */
+static char suite_dir[sizeof(JAVA_RMS_DIR) + sizeof(suite)];
+static char suite_options[sizeof(JAVA_OPTIONS_DIR) + sizeof(suite)];
+static char suite_jar[JAVA_PATH_MAX + 1];
+struct path_rule midp_rule = {{"/data", "/card"}, suite_dir, suite_jar, suite_options};
 
-void midp_set_suite(const char *name, const char *file) {
-	char old[sizeof(JAVA_RMS_DIR) + sizeof(suite)];
+void midp_set_suite(const char *name, const char *path) {
+	const char *file = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 
 	/* "GAME.JAR" once kept its ending here: what it saved stays its. Not for "Game.jar", whose
 	   name with its ending is the same directory on /data, which folds case. */
-	snprintf(old, sizeof(old), "%s/%s", JAVA_RMS_DIR, file);
-	bool kept = strcmp(file + strlen(name), ".jar") != 0 && access(old, F_OK) == 0;
+	snprintf(suite_dir, sizeof(suite_dir), "%s/%s", JAVA_RMS_DIR, file);
+	bool kept = strcmp(file + strlen(name), ".jar") != 0 && access(suite_dir, F_OK) == 0;
+	/* "..jar" and "...jar" would name the folder of all suites, and the one above it. */
+	kept = kept || strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
 	snprintf(suite, sizeof(suite), "%s", kept ? file : name);
+	snprintf(suite_dir, sizeof(suite_dir), "%s/%s", JAVA_RMS_DIR, suite);
+	snprintf(suite_options, sizeof(suite_options), "%s/%s", JAVA_OPTIONS_DIR, name);
+	snprintf(suite_jar, sizeof(suite_jar), "%s", path);
+	if (!path_normal(suite_jar))
+		suite_jar[0] = 0;
 }
 
 /* The VM asks for a native by its JNI name at its first call (Natives.cpp). A CLDC program has no
@@ -126,6 +138,12 @@ static int param_path(int index, char out[PATH_BYTES]) {
 		return -ENAMETOOLONG;
 	int n = java_path_utf8(utf16, len > 0 ? (size_t)len : 0, out, PATH_BYTES);
 	return n < 0 ? n : 0;
+}
+
+/* The same as a path the suite may use so (path_rule.h), else -EACCES. */
+static int param_file(int index, char out[PATH_BYTES], enum path_use use) {
+	int bad = param_path(index, out);
+	return bad ? bad : path_check(&midp_rule, out, use);
 }
 
 /* --- Events ------------------------------------------------------------------------------- */
@@ -427,7 +445,7 @@ jint Java_fw89_midp_Native_open(void) {
 	int flags = mode == 1 ? O_RDONLY : mode == 2 ? O_WRONLY | O_CREAT | O_TRUNC : O_RDWR | O_CREAT;
 	int fd;
 
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, mode == 1 ? PATH_READ : PATH_WRITE);
 	if (bad)
 		KNI_ReturnInt(bad);
 	/* /data lists a new file from its first fsync: RecordStore keeps a new store open, and
@@ -510,7 +528,7 @@ jint Java_fw89_midp_Native_close(void) {
 
 jint Java_fw89_midp_Native_remove(void) {
 	char path[PATH_BYTES];
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, PATH_REMOVE);
 	if (bad)
 		KNI_ReturnInt(bad);
 	/* FileConnection.delete() takes empty directories too. */
@@ -521,9 +539,9 @@ jint Java_fw89_midp_Native_remove(void) {
 
 jint Java_fw89_midp_Native_rename(void) {
 	char from[PATH_BYTES], to[PATH_BYTES];
-	int bad = param_path(1, from);
+	int bad = param_file(1, from, PATH_REMOVE);
 	if (!bad)
-		bad = param_path(2, to);
+		bad = param_file(2, to, PATH_REMOVE);
 	if (bad)
 		KNI_ReturnInt(bad);
 	KNI_ReturnInt(rename(from, to) == 0 ? 0 : -errno);
@@ -532,7 +550,7 @@ jint Java_fw89_midp_Native_rename(void) {
 jint Java_fw89_midp_Native_exists(void) {
 	char path[PATH_BYTES];
 	struct stat st;
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, PATH_READ);
 	if (bad)
 		KNI_ReturnInt(bad);
 	KNI_ReturnInt(stat(path, &st) == 0 ? 1 : 0);
@@ -548,10 +566,11 @@ jobject Java_fw89_midp_Native_list(void) {
 	DIR *dir;
 	struct dirent *e;
 
-	if (param_path(1, path) || !(dir = opendir(path)))
+	if (param_file(1, path, PATH_READ) || !(dir = opendir(path)))
 		return NULL;
+	bool root = strcmp(path, midp_rule.drives[0]) == 0 || strcmp(path, midp_rule.drives[1]) == 0;
 	while (!full && (e = readdir(dir)) != NULL) {
-		if (e->d_name[0] == '.')
+		if (e->d_name[0] == '.' || (root && path_reserved(e->d_name)))
 			continue;
 		if (count == room) {
 			char **more = realloc(names, (size_t)(room + 64) * sizeof(*names));
@@ -595,7 +614,7 @@ jobject Java_fw89_midp_Native_list(void) {
 
 jint Java_fw89_midp_Native_mkdir(void) {
 	char path[PATH_BYTES];
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, PATH_MKDIR);
 	if (bad)
 		KNI_ReturnInt(bad);
 	KNI_ReturnInt(mkdir(path, 0755) == 0 ? 0 : -errno);
@@ -610,7 +629,7 @@ jint Java_fw89_midp_Native_stat(void) {
 	jint len;
 	int ret;
 
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, PATH_READ);
 	if (bad)
 		KNI_ReturnInt(bad);
 	ret = stat(path, &st) == 0 ? 0 : -errno;
@@ -636,7 +655,7 @@ jlong Java_fw89_midp_Native_space(void) {
 	jint free_bytes = KNI_GetParameterAsInt(2);
 	struct statfs st;
 
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, PATH_READ);
 	if (bad)
 		KNI_ReturnLong(bad);
 	if (statfs(path, &st) != 0)
@@ -668,7 +687,7 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 /* The phones the suite at the path was written for (keyscan.h's bits), or -errno. */
 jint Java_fw89_midp_Native_keyScan(void) {
 	char path[PATH_BYTES];
-	int bad = param_path(1, path);
+	int bad = param_file(1, path, PATH_READ);
 	KNI_ReturnInt(bad ? bad : java_keyscan(path, JAVA_MIDP_JAR));
 }
 

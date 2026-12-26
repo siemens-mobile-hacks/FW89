@@ -94,6 +94,23 @@ property `javax.microedition.io.Connector.protocolpath.fallback` names, `fw89`
 the natives get is at most 255 bytes of UTF-8 (`JAVA_PATH_MAX`); a longer one fails with
 `-ENAMETOOLONG` and is never cut.
 
+**What a MIDlet may open** is decided in C, by the natives that take a path
+(`services/java/src/path_rule.h`), since a program can call `fw89.midp.Native` itself:
+
+- **The two drives,** `/data` and `/card`, to read, change and delete, without a question.
+- **Never `fw89var`** at the root of either: FW89's settings, messages, contacts and every other suite's
+  record stores. It isn't listed, and opening, looking at, making, renaming or deleting anything in it
+  fails with `-EACCES`: `exists()` is false, the rest an `IOException`.
+- **Its own suite's record stores** and the `files` beside them, and to read its own options, jar and
+  `.jad`.
+- **Nothing outside the drives:** no device, no other volume.
+
+The path is made plain first (`.`, `..`, double slashes), and the files get that very path. `fw89var`
+is found in any case, with dots or spaces after it, and by a short FAT name (`FW89VA~1`). Neither file
+system has links. The stock blocks its internal drives in the same way (Java_FileProtocol_IsPathRestricted
+@ A0B26C7C) and also asks the user of an untrusted suite before it reads or writes files; FW89 doesn't
+ask.
+
 ## System properties
 
 `JVMSPI_GetSystemProperty` (`services/java/src/vm.c`) answers besides CLDC's own:

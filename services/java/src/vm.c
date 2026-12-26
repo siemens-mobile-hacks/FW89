@@ -598,7 +598,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		goto out;
 	}
 	snprintf(suite, sizeof(suite), "%.*s", (int)java_suite_len(base), base);
-	midp_set_suite(midlet ? suite : "", midlet ? base : "");
+	midp_set_suite(midlet ? suite : "", midlet ? path : "");
 
 	if (midlet)
 		snprintf(cp, sizeof(cp), "%s;%s", JAVA_MIDP_JAR, path);

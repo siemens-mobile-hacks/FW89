@@ -16,8 +16,8 @@ import javax.microedition.io.file.IllegalModeException;
 /*
  * JSR-75's file connection on FW89's files (doc/java-siemens-api.md), also the Siemens API's
  * com.siemens.mp.io.file.FileConnection. URLs are "file:///<root><path>", the roots those of
- * the stock phones: "0:/" is /data, "4:/" the card (/card). Nothing is hidden or read-only:
- * setHidden, setReadable and setWritable change nothing.
+ * the stock phones: "0:/" is /data, "4:/" the card (/card). The natives refuse and don't list
+ * FW89's own folder on either (path_rule.h). setHidden, setReadable and setWritable change nothing.
  */
 public class FileConn implements com.siemens.mp.io.file.FileConnection {
 	private static final String[] ROOTS = {"0:/", "4:/"};

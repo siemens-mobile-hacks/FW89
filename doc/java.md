@@ -72,6 +72,9 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 - **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
   `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
   and takes only descriptors it opened.
+- **Files:** a MIDlet can read, change and delete all of the user's own files on the phone and the card,
+  without a question. FW89's own files, other suites' record stores and everything outside the two
+  drives are closed to it ([java-siemens-api.md](java-siemens-api.md#files-the-stock-roots-on-fw89)).
 - **Class files** of version 45.3 to 48 load. A newer javac's output must be rewritten before it is
   preverified, as `build_midlets.py` does.
 - **The VM's own packages come from its ROM only:** `java.*`, `com.sun.cldc.*` and
