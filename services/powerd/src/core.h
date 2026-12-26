@@ -93,6 +93,7 @@ struct gauge {
 	uint32_t low_ms, floor_ms;
 	bool plugged;   /* the charger rules apply (supply not GAUGE_BATTERY) */
 	bool seeding;   /* a fresh start's first GAUGE_WINDOW readings: a low first one is replaced */
+	int32_t saved;  /* gauge_restore()'s, for the start's readings */
 	int plugin;     /* the capacity at plug-in, rising while charging (facts 42, 43) */
 	uint32_t rise_ms; /* charging since its last rise */
 	unsigned rises;
@@ -127,6 +128,19 @@ void gauge_reset(struct gauge *g);
  * readings.
  */
 void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, uint32_t now_ms);
+/*
+ * The state kept across a restart (doc/hw/battery.md fact 47), as one int32_t: gauge_pack() gives it, 0
+ * without a reading. gauge_restore(), before the first reading: that reading then starts the gauge at the
+ * kept capacity, if the voltage's level moved by -GAUGE_KEEP_FALL to GAUGE_KEEP_RISE points since, or a
+ * charger was in when it was saved; the reading can lower it, as any measurement. Else the voltage alone
+ * decides. A gauge_reset() forgets it. gauge_save_step() changes when the level shown passes a step of
+ * ten: the stock's time to save.
+ */
+#define GAUGE_KEEP_FALL 33
+#define GAUGE_KEEP_RISE 25
+int32_t gauge_pack(const struct gauge *g);
+void gauge_restore(struct gauge *g, int32_t packed);
+int gauge_save_step(const struct gauge *g);
 /*
  * The stock's 5 s tick with a charger (facts 40, 43), status from charge_status(): full after a
  * lower status sets 100, as does charging after full; charging after a fault, a pause or full makes the

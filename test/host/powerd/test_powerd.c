@@ -662,6 +662,63 @@ static void test_charging_rules(void) {
 	CHECK(g.capacity <= plug);
 }
 
+/* The gauge's state across a restart (battery.md fact 47). */
+static int restart_at(int32_t saved, int first, int then, bool plugged) {
+	struct gauge g;
+	gauge_init(&g, &prof);
+	gauge_restore(&g, saved);
+	clock_ms = 0;
+	add(&g, first, plugged, false);
+	for (int i = 0; i < GAUGE_WINDOW; i++)
+		add(&g, then, plugged, false);
+	return g.capacity;
+}
+
+static void test_restart(void) {
+	struct gauge g;
+	gauge_init(&g, &prof);
+	CHECK_INT(gauge_pack(&g), 0);
+	clock_ms = 0;
+	hold(&g, 3800, false, false, 60000);
+	g.capacity -= 10; /* the level went down under load; the rested voltage says more */
+	int cap = g.capacity, volt = gauge_capacity(&prof, 3800);
+	int32_t s = gauge_pack(&g);
+	CHECK(s > 0);
+	CHECK_INT(restart_at(0, 3800, 3800, false), volt);
+	CHECK_INT(restart_at(s, 3800, 3800, false), cap);
+	/* A bad first reading neither decides nor loses the kept level. */
+	CHECK_INT(restart_at(s, 2729, 3800, false), cap);
+	/* A little lower: the voltage's level, as at any measurement. */
+	int lower = 3800;
+	while (gauge_capacity(&prof, lower) > cap - 5)
+		lower--;
+	CHECK_INT(restart_at(s, lower, lower, false), gauge_capacity(&prof, lower));
+	/* Another battery, or one charged elsewhere: more than 25 points up, the voltage's. */
+	int up = 3800;
+	while (gauge_capacity(&prof, up) <= volt + GAUGE_KEEP_RISE)
+		up++;
+	CHECK_INT(restart_at(s, up - 1, up - 1, false), cap);
+	CHECK_INT(restart_at(s, up, up, false), gauge_capacity(&prof, up));
+	/* Saved with a charger in, its voltage says nothing: kept. */
+	add(&g, 4150, true, false);
+	int plug = g.capacity;
+	CHECK_INT(restart_at(gauge_pack(&g), up, up, false), plug);
+	/* Started with the charger in, L well above the battery's: the level doesn't follow it. */
+	CHECK_INT(restart_at(gauge_pack(&g), 4150, 4150, true), plug);
+	/* Nonsense in the file. */
+	CHECK_INT(restart_at(-1, 3800, 3800, false), volt);
+	CHECK_INT(restart_at(0x7F, 3800, 3800, false), volt);
+	CHECK_INT(restart_at(INT32_MAX, 3800, 3800, false), volt);
+	/* A save at each step of ten, not at each point. */
+	int step = gauge_save_step(&g), steps = 0;
+	for (int c = 100; c >= 0; c--) {
+		g.capacity = c;
+		steps += gauge_save_step(&g) != step;
+		step = gauge_save_step(&g);
+	}
+	CHECK(steps <= 11);
+}
+
 /* The plug-in capacity while charging (battery.md fact 43), and what is left of it at an unplug. */
 static void test_plugin_rise(void) {
 	struct gauge g;
@@ -1510,6 +1567,7 @@ int main(void) {
 	test_discharge();
 	test_alerts();
 	test_charging_rules();
+	test_restart();
 	test_plugin_rise();
 	test_fault_discharge();
 	test_charger_adc_failure();

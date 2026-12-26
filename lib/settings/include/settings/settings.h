@@ -41,6 +41,7 @@ enum settings_ns_id {
 	SETTINGS_NS_MEDIA = 4,  /* mediad: legacy encoding, shuffle and repeat defaults */
 	SETTINGS_NS_UI = 5,     /* the shell and apps */
 	SETTINGS_NS_TELEPHONY = 6, /* services/telephony: GSM on or off */
+	SETTINGS_NS_BATTERY = 7,   /* powerd: the gauge's state for the next start */
 	SETTINGS_NS_TEST = 0xF000,
 };
 

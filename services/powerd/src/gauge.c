@@ -64,6 +64,42 @@ void gauge_reset(struct gauge *g) {
 	restart(g);
 	g->capacity = -1;
 	g->plugged = false;
+	g->saved = 0;
+}
+
+static int clamp(int v, int lo, int hi) {
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* Bits 0-6 the capacity, 7-19 mV, 20 a charger was in, 21 valid. */
+#define SAVED_CHARGER (1 << 20)
+#define SAVED_VALID   (1 << 21)
+
+int32_t gauge_pack(const struct gauge *g) {
+	if (g->capacity < 0 || g->n == 0)
+		return 0;
+	return g->capacity | clamp(gauge_mv(g), 0, 0x1FFF) << 7 | (g->plugged ? SAVED_CHARGER : 0) |
+	       SAVED_VALID;
+}
+
+void gauge_restore(struct gauge *g, int32_t packed) {
+	g->saved = packed;
+}
+
+int gauge_save_step(const struct gauge *g) {
+	return g->capacity < 0 ? -1 : (gauge_percent(g) + 9) / 10;
+}
+
+/* now, the level of the voltage at the start, or the saved one if that still fits and is lower
+   (fact 47). */
+static int start_capacity(const struct gauge *g, int now) {
+	int cap = g->saved & 0x7F;
+	if (!(g->saved & SAVED_VALID) || g->saved >= SAVED_VALID << 1 || cap >= now)
+		return now;
+	int fell = gauge_capacity(&g->prof, g->saved >> 7 & 0x1FFF) - now;
+	if (!(g->saved & SAVED_CHARGER) && (fell > GAUGE_KEEP_FALL || fell < -GAUGE_KEEP_RISE))
+		return now;
+	return cap;
 }
 
 /* The median of the last k readings (the newest at at - 1). */
@@ -79,10 +115,6 @@ static int median(const struct gauge *g, unsigned int k) {
 			v[j - 1] = t;
 		}
 	return v[k / 2];
-}
-
-static int clamp(int v, int lo, int hi) {
-	return v < lo ? lo : v > hi ? hi : v;
 }
 
 static void avg_restart(struct gauge *g, int mv) {
@@ -227,7 +259,7 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 		if (m > g->ref) {
 			g->ref = m;
 			avg_restart(g, m);
-			int cap = gauge_capacity(&g->prof, m);
+			int cap = start_capacity(g, gauge_capacity(&g->prof, m));
 			if (cap > g->capacity)
 				g->capacity = cap;
 		}
@@ -246,7 +278,7 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 		g->steady = 0;
 		g->measure_ms = 0;
 		if (g->capacity < 0) {
-			g->capacity = gauge_capacity(&g->prof, m);
+			g->capacity = start_capacity(g, gauge_capacity(&g->prof, m));
 			g->seeding = !plugged;
 		}
 		if (plugged && !g->plugged) {

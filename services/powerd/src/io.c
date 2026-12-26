@@ -38,7 +38,8 @@ static struct {
 	long max[LINES];
 	unsigned head, count, dropped;
 	int32_t value[KEYS];
-	unsigned dirty; /* a bit per setting id */
+	int32_t gauge;
+	unsigned dirty; /* a bit per setting id, bit 0 the gauge's state */
 	bool busy, started, log_failed, tidy;
 	bool held; /* a USB host holds /data: what is queued waits */
 	struct settings *set;
@@ -93,7 +94,19 @@ static int append(const char *line, long max) {
 	return 0;
 }
 
+static int save_gauge(int32_t value) {
+	struct settings *s = settings_open(&powerd_battery_ns, FW89_VAR_SETTINGS, NULL);
+	int ret = s ? settings_set_int(s, POWERD_SET_GAUGE, value) : -errno;
+	if (s)
+		settings_close(s);
+	if (ret < 0 && ret != -EBUSY)
+		printf("powerd: gauge not saved %d\n", ret);
+	return ret;
+}
+
 static int save(int id, int32_t value) {
+	if (id == 0)
+		return save_gauge(value);
 	if (!W.set)
 		W.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, W.bus);
 	int ret = W.set ? settings_set_int(W.set, (uint16_t)id, value) : -errno;
@@ -124,7 +137,7 @@ static void *writer(void *arg) {
 		}
 		if (W.dirty) {
 			int id = __builtin_ctz(W.dirty);
-			int32_t value = W.value[id];
+			int32_t value = id ? W.value[id] : W.gauge;
 			W.dirty &= ~(1u << id);
 			pthread_mutex_unlock(&W.lock);
 			int ret = save(id, value);
@@ -186,6 +199,13 @@ void powerd_io_start(struct bus *bus) {
 			if (powerd_setting_key(id))
 				W.value[id] = settings_get_int(W.set, (uint16_t)id);
 	}
+	if (access(FW89_VAR_SETTINGS "/battery", F_OK) == 0) {
+		struct settings *s = settings_open(&powerd_battery_ns, FW89_VAR_SETTINGS, NULL);
+		if (s) {
+			W.gauge = settings_get_int(s, POWERD_SET_GAUGE);
+			settings_close(s);
+		}
+	}
 	int ret = powerd_thread("powerd-io", POWERD_IO_PRIORITY, WRITER_STACK, writer);
 	if (ret != 0)
 		printf("powerd: writer thread failed %d\n", -ret);
@@ -219,6 +239,23 @@ int powerd_setting_set(int id, int32_t value) {
 	if (!W.started)
 		save(id, value);
 	return 0;
+}
+
+int32_t powerd_gauge_saved(void) {
+	return W.gauge;
+}
+
+void powerd_gauge_save(int32_t packed) {
+	pthread_mutex_lock(&W.lock);
+	bool changed = packed != W.gauge;
+	W.gauge = packed;
+	if (changed && W.started) {
+		W.dirty |= 1u;
+		pthread_cond_signal(&W.work);
+	}
+	pthread_mutex_unlock(&W.lock);
+	if (changed && !W.started)
+		save_gauge(packed);
 }
 
 void powerd_charge_log_line(const char *line, long max) {

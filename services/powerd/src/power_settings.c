@@ -20,6 +20,18 @@ const struct settings_ns powerd_settings_ns = {
         .n_keys = sizeof(keys) / sizeof(keys[0]),
 };
 
+static const struct settings_key battery_keys[] = {
+        SETTINGS_KEY_INT(POWERD_SET_GAUGE, "gauge", 0, 0, INT32_MAX),
+};
+
+const struct settings_ns powerd_battery_ns = {
+        .name = "battery",
+        .id = SETTINGS_NS_BATTERY,
+        .version = 1,
+        .keys = battery_keys,
+        .n_keys = 1,
+};
+
 const struct settings_key *powerd_setting_key(int id) {
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
 		if (keys[i].id == id)

@@ -81,6 +81,7 @@ static struct {
 	uint8_t start;
 	enum power_charger charger;
 	int fake_mv;      /* 0: off */
+	int save_step;    /* gauge_save_step() at the last save */
 	bool raw_rested;  /* the gauge's last reading was a conversion between transmit bursts */
 	int fake_charger; /* 0: off, else enum power_charger */
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
@@ -278,6 +279,12 @@ static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	return shown_update(&P.disp, &in, now);
 }
 
+/* The gauge for the next start; a faked battery isn't the phone's. */
+static void save_gauge(void) {
+	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && !gauge_seeding(&P.gauge))
+		powerd_gauge_save(gauge_pack(&P.gauge));
+}
+
 static void sample(uint32_t now) {
 	int raw = 0;
 
@@ -298,6 +305,10 @@ static void sample(uint32_t now) {
 	b.charge = P.chg.state;
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
+	if (raw >= 0 && !gauge_seeding(&P.gauge) && gauge_save_step(&P.gauge) != P.save_step) {
+		P.save_step = gauge_save_step(&P.gauge);
+		save_gauge();
+	}
 	int sag = 0;
 	/* A reading taken in a burst can't say how the battery is between them: the next one will. */
 	if (P.raw_rested || b.charging) {
@@ -1235,6 +1246,7 @@ int powerd_start(void) {
 #endif
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
+	gauge_restore(&P.gauge, powerd_gauge_saved());
 	shown_init(&P.disp);
 	charge_init(&P.chg);
 	read_cfg(&cfg);
@@ -1385,6 +1397,7 @@ static void wind_down(const char *reason, bool restart) {
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
 	if (P.bus && powerd_music_save(P.bus, MUSIC_SAVE_MS) < 0)
 		say("music queue not saved yet, going on");
+	save_gauge();
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
 	watchdog_beat(P.wdt);

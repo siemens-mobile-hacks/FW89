@@ -24,7 +24,7 @@
 static atomic_bool busy;
 static atomic_int saved = -1;
 static const struct settings_key key = {.def = 1, .min = 0, .max = 100};
-const struct settings_ns powerd_settings_ns;
+const struct settings_ns powerd_settings_ns, powerd_battery_ns;
 
 const struct settings_key *powerd_setting_key(int id) {
 	return id == 1 ? &key : NULL;
@@ -47,6 +47,10 @@ struct settings *settings_open(const struct settings_ns *ns, const char *dir, st
 	(void)dir;
 	(void)bus;
 	return (struct settings *)&busy;
+}
+
+void settings_close(struct settings *s) {
+	(void)s;
 }
 
 int settings_set_int(struct settings *s, uint16_t id, int32_t value) {

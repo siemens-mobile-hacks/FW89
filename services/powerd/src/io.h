@@ -34,6 +34,11 @@ int32_t powerd_setting_get(int id);
    0, -ENOENT for an unknown id or -ERANGE. */
 int powerd_setting_set(int id, int32_t value);
 
+/* The gauge's packed state (gauge_pack()): the one read by powerd_io_start(), 0 none, or the last one
+   given to powerd_gauge_save(), which queues the write. */
+int32_t powerd_gauge_saved(void);
+void powerd_gauge_save(int32_t packed);
+
 /* Queues one line, without its newline, for POWERD_CHARGE_LOG (rotated at max bytes). A full
    queue drops the line; the next one written says how many went. */
 void powerd_charge_log_line(const char *line, long max);

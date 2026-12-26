@@ -163,8 +163,14 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
    measurements, as the stock's. FW89 adds the empty test of step 6 there, so the alerts and the
    switch-off still come.
 
-A session's start and the offsets are not kept: across a restart the gauge starts again from the
-first readings.
+**Across a restart** (fact 47) powerd keeps the capacity, the estimate in mV and whether a charger was
+in, packed in one number in FW89's own file `/data/fw89var/settings/battery` (not the stock's EEPROM
+block). It is saved when the level shown passes a step of ten and at a switch-off or restart, never
+for a faked battery. The next start's first readings keep the saved capacity when it is lower than the
+voltage's and the voltage's level moved by no more than 25 points up or 33 down since, or a charger was
+in at the save; otherwise the voltage decides, as after a change of battery. So a rest doesn't raise
+the level at a restart, and a start with a charger in doesn't take the charging voltage's. The learned
+offsets are not kept.
 
 **The level shown while charging** (D121; `src/display.c`). Reporting only: `percent` rises while a
 supply charges, `capacity` and everything the gauge decides (alerts, switch-off) stay the stock's,
