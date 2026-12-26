@@ -91,7 +91,7 @@ void ui_core_trace(void) {
 	snprintf(printed_path, sizeof(printed_path), "%s", path);
 }
 
-static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
+static const char *const commands[] = {"ui-state", "ui-text", "test-cfg", "ui-status", "ui-alert", "ui-bench",
         "ui-pause", "ui-resume", "wallpaper", "app-open", "app-start-bench", "app-relink", "ui-cjk"};
 
 bool ui_core_paused(void) {
@@ -169,6 +169,13 @@ static int command(int argc, char *argv[]) {
 	if (!strcmp(cmd, "ui-state")) {
 		ui_front_path(path, sizeof(path));
 		printf("ui-state: %s keys %u\n", path, releases);
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-text")) {
+		const fw89_screen *f = ui_front();
+		printf("ui-text: %s\n", f->def->id);
+		printf("%s\n", f->body == UI_BODY_TEXT && f->text ? f->text : "");
+		printf("ui-text: OK\n");
 		return 0;
 	}
 	if (!strcmp(cmd, "test-cfg")) {

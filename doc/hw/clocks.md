@@ -157,7 +157,9 @@ no flash access. Everything clocked from the PLL's divider or the oscillator kee
 baud rate, I2C or MMCI timing, tick or display bus changes, and nothing has to be re-derived.
 
 **FW89 (D70):** `hal_clock_wait()` (hal/src/boot/clock.c) is steps 1-7 as one asm block in
-`.ramfunc` (SRAM; NuttX's page tables are in SRAM too, so a TLB walk touches no SDRAM). FW89's CON2
+`.ramfunc` (SRAM). A TLB walk for it touches no SDRAM: the L1 table and the SRAM's own L2 table are in
+SRAM, and the peripherals are L1 sections that are never split; only the tables of RAM and flash split
+at run time are in SDRAM (../architecture.md, "Memory map at run time"). FW89's CON2
 has EBU_CLKSEL = PLL (D65), so step 3 is the el71's 0x1370 form on every board. The stock's jump to
 a cache-line-aligned wait instruction in TCM (0x1400–0x1418) is not copied: FW89's code is in SRAM,
 not TCM, and why the stock does it is not known. Other levels, for requests (fact 16): 52 MHz (CPU /

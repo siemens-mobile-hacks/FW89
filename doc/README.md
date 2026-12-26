@@ -42,6 +42,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [ramboot.md](ramboot.md) | running FW89 from RAM: building, loading, what it may write |
 | [paging.md](paging.md) | RAM-boot images whose code is loaded from the card on demand |
 | [logs.md](logs.md) | the system log, crash reports, why a phone went off |
+| [field-reports/2026-12-26-s75-hang.md](field-reports/2026-12-26-s75-hang.md) | the S75 that stopped at Drive sizes without a report: cause and fixes |
 | [hardware-profiling.md](hardware-profiling.md) | where video playback spends its time on a phone |
 | [dsp-phone-bench.md](dsp-phone-bench.md) | how much ARM time playback leaves, by decoder |
 | [uart-probe.md](uart-probe.md) | testing the serial cable's transfers |

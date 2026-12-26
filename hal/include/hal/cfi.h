@@ -222,8 +222,8 @@ HAL_CFI_FN void hal_cfi_set_min_busy(uint32_t us);
  * Each call runs entirely from SRAM: IRQ and FIQ masked, the D-cache cleaned and the MMU and
  * D-cache off, no call into flash, the PMIC watchdog served under its lease
  * (hal_pmic_wdt_poll_sram()). It first waits up to busy_us for every partition of the chip to be
- * ready and refuses if the NOR driver was stopped inside a command sequence. panic true: an
- * operation of the /data writer the panic interrupted is waited out; false (a thread at run
+ * ready. panic true: a command sequence of the NOR driver the panic came out of is ended without
+ * changing a cell, and an operation of the /data writer it interrupted waited out; false (a thread at run
  * time): an operation of the NOR driver in progress is refused with HAL_CFI_ERR_BUSY (its thread
  * polls the status, which this would end), so the caller tries again later. It unlocks only the
  * EXIT block it works on and locks it again (Spansion: its DYB, if it was set), and leaves every
@@ -256,6 +256,7 @@ struct hal_cfi_crash {
 	uint32_t wait_us; /* waiting for other operations */
 	uint32_t op_us;   /* the whole call */
 	uint32_t toggles; /* PMIC watchdog toggles meanwhile */
+	bool recovered;   /* the NOR driver had been stopped inside a command sequence */
 };
 HAL_CFI_FN bool hal_cfi_exit_known(const struct hal_cfi_chip *chip);
 HAL_CFI_FN int hal_cfi_crash_ready(

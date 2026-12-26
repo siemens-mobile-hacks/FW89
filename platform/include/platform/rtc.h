@@ -41,6 +41,8 @@ void rtc_alarm_going_off(void);
 /* The time zone that the stock firmware was set to (doc/hw/alarm-stock.md, fact 22): its region's
    number and the shift set by hand. 0, or -errno. */
 int rtc_stock_zone(uint8_t *region, int8_t *quarters);
+/* The mark (hal/rtc.h) the run before left, 0 for none; from the first call on it says "awake". */
+uint32_t rtc_last_mark(void);
 enum rtc_state rtc_state(void);
 /* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
 int rtc_read(uint32_t *seconds);

@@ -21,6 +21,8 @@
 
 bool pmb887x_program_overflow(struct tcb_s *tcb);
 
+struct tcb_s *pmb887x_overflowed; /* for the crash report: the thread, not who runs now */
+
 #ifdef CONFIG_STACK_COLORATION
 
 static void put_hex(uint32_t v) {
@@ -61,6 +63,7 @@ void up_stack_overflow(struct tcb_s *tcb) {
 		put_hex(up_getusrsp(tcb->xcp.regs));
 	}
 	pmb887x_lowputs("\n");
+	pmb887x_overflowed = tcb;
 	PANIC();
 }
 #endif

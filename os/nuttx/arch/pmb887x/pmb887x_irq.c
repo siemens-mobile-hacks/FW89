@@ -122,9 +122,11 @@ int up_prioritize_irq(int irq, int priority) {
 #endif
 
 /*
- * FIQ. NuttX's ARM9 code starts every thread with FIQ masked (arch/arm/src/arm/
- * arm_initialstate.c), so an FIQ is taken only while an exception handler runs, or before the
- * scheduler starts. Nothing in FW89 routes a source to FIQ yet.
+ * FIQ. In a flash image threads run with FIQ open (NuttX patch 0037), and one source is routed to it:
+ * the watch over masked interrupts (pmb887x_timer.c), which fires only when no tick came for a
+ * while. What must not be interrupted by it either masks FIQ itself: the flash driver's sequences
+ * (hal/src/cfi), the crash writer, the switch-off loop. In a RAM boot threads run with FIQ masked:
+ * the handler's code and stack may meet paged memory.
  */
 static uint64_t g_fiq_stack[FIQ_STACK_SIZE / 8];
 static volatile uint32_t g_fiq_count;
@@ -143,18 +145,28 @@ void pmb887x_fiq_init(void) {
 	        : "memory");
 }
 
-void pmb887x_fiq_handler(void);
+/* For pmb887x_vectors.S. */
+uint32_t g_fiq_regs[XCPTCONTEXT_REGS];
+uint64_t g_fiq_hang_stack[128];
+bool pmb887x_fiq_handler(void);
 
-void pmb887x_fiq_handler(void) {
+/* True: the phone hangs. */
+bool pmb887x_fiq_handler(void) {
 	uint32_t source = VIC_FIQ_CURRENT & VIC_FIQ_CURRENT_NUM;
 
 	if (source == 0)
-		return;
+		return false;
+	if (source == PMB887X_WATCH_IRQ) {
+		bool hangs = pmb887x_watch_fired();
+		VIC_FIQ_ACK = 1;
+		return hangs;
+	}
 	if (source < NR_IRQS)
 		VIC_CON(source) = 0;
 	g_fiq_source = source;
 	g_fiq_count++;
 	VIC_FIQ_ACK = 1;
+	return false;
 }
 
 /* Called from the timer interrupt: FIQ code can't use NuttX's syslog itself. */

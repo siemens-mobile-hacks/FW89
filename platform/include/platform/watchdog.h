@@ -4,9 +4,10 @@
  * switch-off register with a timeout and beat at least that often. The watchdog thread calls
  * watchdog_check() every WATCHDOG_CHECK_MS; a client that waits for an event says so
  * (watchdog_idle()) and is not checked meanwhile; while every registered thread is alive, it lets
- * the PMIC watchdog be served for WATCHDOG_LEASE_MS more. When one misses its heartbeat, it logs
- * the thread's name and stops serving: the PMIC switches the phone off within 3 s (fact 21). If the
- * watchdog thread itself stops running, the lease runs out the same way.
+ * the PMIC watchdog be served for WATCHDOG_LEASE_MS more. When one misses its heartbeat, a
+ * report of it goes into the EXIT log (platform_hang_report()), then serving stops: the PMIC
+ * switches the phone off within 3 s (fact 21). If the watchdog thread itself stops running, the
+ * lease runs out, which the OS tick sees and does the same.
  */
 #pragma once
 
@@ -23,7 +24,7 @@
 #define WATCHDOG_BOOT_LEASE_MS 30000u
 #define WATCHDOG_MAX_CLIENTS   8
 
-/* Returns an id for watchdog_beat(), or -ENOSPC. timeout_ms >= WATCHDOG_CHECK_MS. */
+/* From the thread to be watched. Returns an id for watchdog_beat(), or -ENOSPC. timeout_ms >= WATCHDOG_CHECK_MS. */
 int watchdog_register(const char *name, uint32_t timeout_ms);
 void watchdog_unregister(int id);
 /* Safe from any thread; cheap. */

@@ -137,6 +137,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 |---|---|---|
 | [usart-rate-not-enforced](2026-12-06-usart-rate-not-enforced.md) | all | Any USART rate works |
 | [host-serial-speed-not-modelled](2026-12-18-host-serial-speed-not-modelled.md) | all | The host side has no speed; autobauding finds 115200 |
+| [serial-input-waits-for-the-clock](2026-12-26-serial-input-waits-for-the-clock.md) | all | Characters for a UART without a clock wait instead of being lost; AC_RX's level ignores them |
 | [usart-rx-request-only-on-arrival](2026-12-18-usart-rx-request-only-on-arrival.md) | cx70 | RX requests come only when a byte arrives |
 | [s65-s66-stock-data-abort](2026-12-18-s65-s66-stock-data-abort.md) | s65, s66 | The stocks stop with a data abort about 10 s after start |
 | [s75-usb-attachment](2026-12-21-s75-usb-attachment.md) | s75 | USB attaches whatever the connector's lines do |

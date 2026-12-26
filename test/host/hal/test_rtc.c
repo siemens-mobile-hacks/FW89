@@ -72,6 +72,36 @@ static void test_never_set(void) {
 	CHECK_INT(now(), HAL_RTC_DEFAULT_TIME + OFF_FOR);
 }
 
+/* The mark outlives a turn-off, leaves the time alone and gives way to the stock's markers. */
+static void test_mark(void) {
+	const uint32_t asleep = HAL_RTC_MARK(HAL_RTC_MARK_ASLEEP, 95, 3);
+	uint32_t at;
+
+	fake_rtc_power_on_reset();
+	start();
+	hal_rtc_mark_set(asleep);
+	CHECK_INT(fake_rtc_alarm(), 0xffffadad); /* never set stays so */
+	CHECK_INT(hal_rtc_mark_get(), 0);
+
+	CHECK_INT(rtc_write(SET_TIME), 0);
+	CHECK_INT(hal_rtc_mark_get(), 0);
+	hal_rtc_mark_set(asleep);
+	fake_rtc_switched_off(OFF_FOR);
+	CHECK(!fake_rtc_request());
+	start();
+	CHECK_INT(rtc_state(), RTC_STATE_OK);
+	CHECK_INT(now(), SET_TIME + OFF_FOR);
+	CHECK_INT(rtc_last_mark(), asleep);
+	CHECK_INT(hal_rtc_mark_get(), HAL_RTC_MARK(HAL_RTC_MARK_AWAKE, 0, 0));
+	CHECK_INT(rtc_last_mark(), asleep);
+
+	CHECK_INT(hal_rtc_alarm_set(SET_TIME + 1000000), 0);
+	hal_rtc_mark_set(asleep);
+	CHECK_INT(hal_rtc_alarm_get(&at), 1);
+	CHECK_INT(at, SET_TIME + 1000000);
+	CHECK(fake_rtc_closed());
+}
+
 /* The time is lost once after a supply drop, not at every start. */
 static void test_rtcbad(void) {
 	fake_rtc_power_on_reset();
@@ -210,9 +240,11 @@ static void test_alarm(void) {
 	CHECK(fake_rtc_closed());
 }
 
-/* ALARM without ALARMIE is no alarm, whatever it holds: a mark (0xFE......), or a time to come. */
+/* ALARM without ALARMIE is no alarm, whatever it holds: a mark, or a time to come. */
 static void test_left_in_alarm(void) {
-	const uint32_t left[] = {0xfe000000, 0xfe615f03, 0xfeffffff, SET_TIME + 3 * OFF_FOR};
+	const uint32_t left[] = {HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0),
+	        HAL_RTC_MARK(HAL_RTC_MARK_ASLEEP, 95, 3), HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0),
+	        SET_TIME + 3 * OFF_FOR};
 	uint32_t at;
 
 	for (unsigned i = 0; i < sizeof(left) / sizeof(left[0]); i++) {
@@ -239,6 +271,8 @@ static void test_left_in_alarm(void) {
 		rtc_alarm_going_off();
 		CHECK_INT(hal_rtc_alarm_get(&at), 1);
 		CHECK_INT(at, due);
+		hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0)); /* as the switch-off does */
+		CHECK_INT(fake_rtc_alarm(), due);
 		fake_rtc_switched_off(OFF_FOR);
 		CHECK(hal_rtc_alarm_fired());
 		start();
@@ -248,7 +282,11 @@ static void test_left_in_alarm(void) {
 		/* It in the register again once the alarm is off. */
 		CHECK_INT(rtc_alarm_arm(now() + 60), 0);
 		CHECK_INT(rtc_alarm_disarm(), 0);
-		fake_rtc_alarm_left(left[i]);
+		if (left[i] >> 24 == HAL_RTC_MARK_ID)
+			hal_rtc_mark_set(left[i]);
+		else
+			fake_rtc_alarm_left(left[i]);
+		CHECK_INT(fake_rtc_alarm(), left[i]);
 		CHECK_INT(hal_rtc_alarm_get(&at), 0);
 		fake_rtc_switched_off(2 * OFF_FOR);
 		CHECK(!hal_rtc_alarm_fired());
@@ -301,6 +339,7 @@ int main(void) {
 	test_guess();
 	test_time_survives();
 	test_never_set();
+	test_mark();
 	test_rtcbad();
 	test_stopped_counter();
 	return check_result("test_rtc");

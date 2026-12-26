@@ -10,7 +10,7 @@ Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`)
 | File | What | Kept |
 |---|---|---|
 | `dmesg.log`, `dmesg.old.log` | the system log | 2 × 128 KiB |
-| `crash-<n>.log` | one crash report, about 12 KiB | the last 4 |
+| `crash-<n>.log` | one report of a crash or a hang, 10 to 30 KiB | the last 4 |
 | `powerd-charge.log`, `powerd-charge.old.log` | the charging log | 2 × 64 KiB |
 | `off` | the switch: while it exists, the system and charging logs aren't written | – |
 
@@ -84,10 +84,12 @@ last duty, until the watchdog switches off.
 |---|---|---|
 | A panic: a CPU fault, an assertion in an interrupt or a kernel thread | written to flash at once, copied to `crash-<n>.log` at the next start | the PMIC watchdog switches it off |
 | An assertion in an ordinary thread (`assert`, `DEBUGASSERT`, `hal_panic`) | `crash-<n>.log` within a second: NuttX ends only that task (all of `fw89_main`), and `logs` lives on | the watchdog switches it off |
-| A hang | none; the log's last lines, saved by `platform_log_last_words()`, name the client that missed its heartbeat | the watchdog switches it off |
-| The CPU stops altogether | nothing; up to 30 s of log are lost | the PMIC watchdog switches it off |
+| A hang: a watched thread stops answering, the watchdog's thread gets no turn, interrupts stay masked | the same as a panic's, of the thread that hangs ([hw/watchdog.md](hw/watchdog.md#fw89s-policy)) | the same |
+| A fault while a report is made | the report goes on behind the section it was in | the same |
+| A deep sleep that doesn't end | one line in the turn-off's record and in `dmesg.log`: the mark, below | the PMIC watchdog switches it off |
+| The CPU stops altogether: a bus access that never ends, FIQ masked too, the RAM gone | the mark alone, which says "awake"; up to 30 s of log are lost | the PMIC watchdog switches it off |
 | The battery contact opens, or its voltage collapses | nothing; up to 30 s of log are lost | at once |
-| A panic in a RAM boot | none: it is kept in SRAM and lost with the power; read the console | the PMIC watchdog |
+| A panic or a hang in a RAM boot | none in flash: a panic's is kept in SRAM and lost with the power, a hang has only its `wdt:` line; read the console | the PMIC watchdog |
 
 Whatever ended a run, the next start says so. The `logs` thread reads the end of `dmesg.log` before
 it writes the first line of its own, and a run that didn't end with powerd's `powerd: sync` gets
@@ -99,9 +101,45 @@ logs: the last run ended without a switch-off, its last line is from up=<s> and 
 next to the `pmic:` line with the PMIC's reason. A run that died before its first line reached the
 file leaves nothing to find.
 
-A report holds the time, task, `file:line` and message, the registers, up to 128 stack words, the 2
-KiB of log before it and up to 6 KiB of NuttX's dump. It is collected in `.sram_noinit` with a magic
-and a CRC-32.
+### What a report holds
+
+`os/nuttx/boards/pmb887x/src/fw89_crash.c` makes it section by section, the most useful first, and
+writes each piece as it is made:
+
+1. the time, the kind, the task, `file:line` and message (a hang: which client, and for how long);
+   the registers, 128 words of stack from sp, and `calls:`, the return addresses on the whole stack
+   (`arm-none-eabi-addr2line -fe <elf>` names them);
+2. for a hang, what the thread waits for, and for a lock who holds it, what that thread waits for,
+   and so on, four deep, each with its calls;
+3. the last 2 KiB of the log;
+4. a table of all threads: priority, state (`lock:<pid>` waits for a lock that pid holds), pc, lr, sp,
+   the most stack used;
+5. the lines before those 2 KiB that `dmesg.log` doesn't have yet, so nothing of the last 30 s is lost;
+6. what the console printed after the crash, NuttX's own dump of a panic.
+
+It runs on a stack of its own with IRQ and FIQ masked, uses no lock and no malloc, and serves the
+PMIC watchdog for 10 s at most; the flash writer gives up after 8. A fault in a section leaves
+`[a fault in <section>: pc … lr …]` there and the next section follows. A thread's stack pointer that
+points nowhere gets another stack before NuttX's handlers push to it (`pmb887x_fault_stack()`). The
+report's first 7 KiB are in `.sram_noinit` too, for an assertion that ended only its thread.
+
+### The mark: where the phone was when nothing could be written
+
+FW89 keeps one word in the RTC's alarm register, the one free register that outlives a turn-off
+([hw/rtc.md](hw/rtc.md), "The mark"): awake, in deep sleep (its number, the frames asked for, GSM on or
+off), writing a report, or switching off as asked. The sleep's routine adds the step at which a wait
+found no end ([sleep.md](sleep.md#the-sccu-sleep)). Without a step it did not wake, or the CPU stopped
+on a bus access inside the routine, which leaves no time to write. The next start puts the mark into
+the turn-off's EXIT record, where Exit log shows it as `before it:`, and logs it unless the phone was
+switched off:
+
+```
+logs: the phone went off in deep sleep 12 of 475 frames, GSM off: the PLL did not lock (mark fea9db0c)
+```
+
+A `watchdog-max` turn-off with `before it: switching off as asked` is a switch-off whose request the
+PMIC didn't take. There is no mark while the time was never set (after the battery was out, until it
+is set).
 
 ### Where a panic writes
 
@@ -114,28 +152,34 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
 `platform/logs/exitlog.c`, the flash side in `exitflash.c` and `hal/src/cfi/cfi_crash.c`. Rules:
 
 - Every write is one the stock accepts and leaves at least 0xFDC bytes free, so a stock firmware
-  installed later keeps the log. Short of room, only the exit record is written, not the report.
+  installed later keeps the log.
+- **A report is never dropped for its size.** It goes out in parts of 1856 bytes, each with its own
+  CRC-32; when the region or the limit (24 KiB, a quarter of the region at most) is full, it ends
+  there and its last line says how many bytes were cut. A part that was damaged is named, the others
+  are read.
 - **The panic-time writer never erases.** It uses no malloc and no lock, runs its program steps from
   SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares the
   S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
-  (2 s on a Spansion flash, whose erase takes one).
+  (2 s on a Spansion flash, whose erase takes one). A crash inside one of the flash driver's command
+  sequences is no obstacle: the writer first ends the sequence without changing a cell.
 - **A Spansion S75:** the writer clears the volatile protection bit of the 32 KiB sector around each
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unchecked FW89 record to `crash-<n>.log` and
   marks it checked. On SGOLD2 it also adds a turn-off record with the PMIC's reason, and compacts
-  the region when it is nearly full. Its newest 24 KiB stay: the last two crashes with their reports,
-  which the stock's own compaction would drop as already read. A compaction's erase holds `/data`'s MTD lock, because the
+  the region when one and a half of the longest report no longer fit (on the S75, below 43 KiB free
+  of 128). The newest records stay, a third of the region and 24 KiB at most, with crashes and
+  reports that the stock's own compaction would drop as already read. A compaction's erase holds `/data`'s MTD lock, because the
   region shares a read-while-write partition with the end of `/data`.
 - A RAM-boot image contains none of this code (`tools/ramboot/check_flash_writes.py`).
 
 Lines:
 
 ```
-crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…), stopped
-crash: exit record written to EXIT, seq <n>, no room for the report …
+crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…)[, cut], stopped
 crash: report not written to EXIT: <why>
-logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq <n>: <task> pc <pc> <where>
+crash: the rest not written to EXIT: <why>
+logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq <n>: <FILE> pc <pc> <ExitString>
 logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, … bytes free
 ```
 
@@ -151,6 +195,7 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
    TURNOFF_REASON, a bit mask ([hw/pmic.md](hw/pmic.md)). `0x02 watchdog-max` means nobody served
    the PMIC watchdog: a crash, a hang, or a CPU that stopped.
 2. Look for `logs: crash report`: a crash. Read that file.
+   Its `kind:` says whether it was a crash or a hang, and of what.
 3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
 4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, or the
    battery's contact opened. The end of the log is up to 30 s before the end of the session.
@@ -185,7 +230,27 @@ DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery wa
 - To test on a phone: a crash during a call or while registering. `crash: stopped radio=1` must come
   first, and the phone must not warm up or disturb a speaker nearby while it stands still.
 
+## To test on a phone
+
+- `fw89 hang loop` and `fw89 hang masked` (debug image, serial console): the phone goes off within
+  about 15 s; after the next start Developer → Restarts and crashes shows the report with
+  `hang-loop` or `hang-masked` as its task. The emulator has the timer and the FIQ behind the second;
+  no phone has run them yet.
+- `fw89 hang sleep`, then take the cable off with GSM and the light off: the phone stops in its next
+  deep sleep. After the next start Exit log's newest entry has to say `before it: in deep sleep … the
+  PLL did not lock`: then the register does keep the mark over the PMIC's cut.
+- How long a report takes on the real flash: `in <us> us` of the `crash:` line, or the difference
+  between its time and the last line's.
+
 ## Tests
+
+`test/emu/hang_test.py` (`hang` and `hang-spansion` in `scripts/check.sh`, each in four parts that run
+side by side): every way `fw89 hang` knows to hang or crash the phone, and a stack overflow. After the
+next start each report must name the kind and the thread, lead to the function that was made to fail,
+hold the log's last line and have a whole report's size; Exit log must show it, and no older record may
+be gone. For a deep sleep that doesn't end it is the mark. The command is in debug images only, and
+`tools/fw89.py` refuses a release image that holds it. `test_exitlog` starts a phone 200 times that
+crashes at every start: no erase in the crash, a compaction every seventh start, each report whole.
 
 `test/emu/logs_test.py` (crash, stop, reports after a power cycle; `--spansion`: the S75 with a
 Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
