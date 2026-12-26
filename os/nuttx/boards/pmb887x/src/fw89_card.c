@@ -7,7 +7,7 @@
  * card is reported as not write-able, which FAT mounts read-only; with CONFIG_FW89_CARD_READONLY
  * every card is, and writes are refused.
  *
- * Also fat_dma_alloc and fat_dma_free for CONFIG_FAT_DMAMEMORY: the FAT sector buffers are
+ * Also fat_localtime and fat_utctime for the card's file times, and fat_dma_alloc and fat_dma_free for CONFIG_FAT_DMAMEMORY: the FAT sector buffers are
  * cache-line aligned, so platform/sd moves them by DMA without its bounce buffer.
  */
 #include <nuttx/config.h>
@@ -24,15 +24,10 @@
 
 #include <board.h>
 #include <hal/os.h>
+#include <platform/rtc.h>
 #include <platform/sd.h>
 
 #include "fw89_card.h"
-
-#ifdef CONFIG_FW89_CARD_READONLY
-#define CARD_READONLY true
-#else
-#define CARD_READONLY false
-#endif
 
 static uint32_t g_generation;
 
@@ -58,8 +53,6 @@ static ssize_t card_read(
 static ssize_t card_write(
         struct inode *inode, const unsigned char *buf, blkcnt_t start, unsigned int nsectors) {
 	(void)inode;
-	if (CARD_READONLY)
-		return -EROFS;
 	if ((uint64_t)start > UINT32_MAX)
 		return -ERANGE;
 	int ret = sd_write((uint32_t)start, buf, nsectors);
@@ -76,7 +69,7 @@ static int card_geometry(struct inode *inode, struct geometry *geo) {
 	memset(geo, 0, sizeof(*geo));
 	geo->geo_available = info.present;
 	geo->geo_mediachanged = info.present && info.generation != g_generation;
-	geo->geo_writeenabled = info.present && !info.csd.write_protected && !CARD_READONLY;
+	geo->geo_writeenabled = info.present && !info.write_protected;
 	geo->geo_nsectors = info.present ? info.csd.blocks : 0;
 	geo->geo_sectorsize = SD_BLOCK;
 	if (info.present)
@@ -109,6 +102,10 @@ int fw89_card_initialize(void) {
 		syslog(LOG_INFO, "card: none, the phone has no slot\n");
 		return -ENODEV;
 	}
+#ifdef CONFIG_FW89_CARD_READONLY
+	sd_refuse_writes();
+	syslog(LOG_INFO, "card: read-only (CONFIG_FW89_CARD_READONLY)\n");
+#endif
 	int ret = sd_init();
 
 	if (ret < 0) {
@@ -118,8 +115,6 @@ int fw89_card_initialize(void) {
 	ret = register_blockdriver(FW89_CARD_DEV, &g_card_bops, 0666, NULL);
 	if (ret < 0)
 		syslog(LOG_ERR, "card: FAIL register %d\n", ret);
-	else if (CARD_READONLY)
-		syslog(LOG_INFO, "card: read-only (CONFIG_FW89_CARD_READONLY)\n");
 	return ret;
 }
 
@@ -130,4 +125,12 @@ void *fat_dma_alloc(size_t size) {
 void fat_dma_free(void *memory, size_t size) {
 	(void)size;
 	kmm_free(memory);
+}
+
+time_t fat_localtime(time_t utc) {
+	return rtc_local(utc);
+}
+
+time_t fat_utctime(time_t local) {
+	return rtc_utc(local);
 }

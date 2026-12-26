@@ -444,8 +444,8 @@ settings and the time are kept.
 
 Files shows drives instead of paths, and hides the system folders. Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
-can't be deleted keeps the copy and says so. "Same name" ignores case and accents. FAT dates are stored
-as UTC. See [ui/README.md](ui/README.md#file-manager).
+can't be deleted keeps the copy and says so. "Same name" ignores case and accents. Times on
+the card are local, as on a PC, and those on `/data` UTC. See [ui/README.md](ui/README.md#file-manager).
 
 ## D52. Boot, shutdown and charging screens belong to the UI's system layer
 
@@ -1592,3 +1592,70 @@ the phone and one for the card last used, tied to that card's own ID.
 - A damaged file or another card's is never shown.
 
 Details: [java.md](java.md).
+
+## D166. The phone's drives stay ones the stock can read, also after a cut or a full disk
+
+- **A stock operation that a cut interrupted is finished at the mount** when the file tree proves what is
+  missing. Otherwise the drive stays read-only, and nothing is written.
+- **Three quarters of the stock's own reserve stay free** on `/data`: with less, the stock stops at its next
+  start. A drive that small isn't one of its own and has no such limit.
+- **After a time-out no command goes to the flash chip** until it says it is ready: it may still be at work,
+  and then status words would be read as data.
+- **Erase suspend is a switch, off by default** (`erase_suspend`): the stock's trace shows suspended programs
+  but no suspended erase, and no phone has tried it. Reads from other partitions go on beside an erase
+  without it.
+- Write-protected files are refused for writing, and deleted only after a dialog that says so.
+- Below 256 KiB of room a notice appears, once until there are 512 KiB again.
+
+Details: [storage.md](storage.md).
+
+## D167. Settings formats the memory card, and its clock stops between accesses
+
+- The layout is the SD Association's for the card's size. The partition table is cleared first and written
+  last, so a cut leaves an empty card and never half a file system. Not on the S65 and S66, whose cards are
+  read-only.
+- The stock stops the card's clock after each command; FW89 100 ms after the last one, which spares a file
+  copy thousands of switches.
+
+Details: [storage.md](storage.md).
+
+## D168. The alarm is the stock's, with ten of them and a safer end
+
+An alarm starts a phone that is off through the RTC, rings, returns after a snooze and switches off again as
+the stock's does ([hw/alarm-stock.md](hw/alarm-stock.md)). FW89 differs where the stock's way would lose
+something or can't be known:
+
+- **Ten alarms with names stay**, where the stock has one.
+- **An empty battery doesn't ring.** A phone that the alarm starts below the empty voltage goes off again,
+  and that alarm is lost.
+- **A crash that an alarm falls into** ends in the alarm mode, since the RTC doesn't tell whether the phone
+  was off. A restart that FW89 makes itself is a normal start.
+- **The keys that are unknown in the stock's table** are taken to be the volume keys, play and music.
+- **The slider does nothing to a ringing alarm** (owner, 2026-12-26).
+- **The SGOLD phones** have no start modes yet: the alarm starts them, and rings in a normal start.
+
+Details: [ui/README.md](ui/README.md#alarm), [powerd.md](powerd.md).
+
+## D169. The time zone is a region with today's rules, and the network counts more
+
+The stock's regions have the summer time rules of 2003, many of them wrong now.
+
+- **A region is a city**, with the rules of the build host's IANA tzdata; an update brings newer ones. A plain
+  offset stays possible.
+- **The network's offset is never added to.** Where it contradicts the region it holds until the network
+  agrees with the region again; around a change of the clock a day's difference is no contradiction.
+- **Choosing a region the network contradicts turns Automatic time off**, or the choice would be undone.
+- **An hour that comes twice** means the first one, for alarms too, and one that is skipped is moved on.
+- **A file's time is converted with the offset of its own day**, on the card as on the phone, not with that of
+  now: a picture of January shows the same time in July, and what remembers files by their time doesn't
+  take them for changed when summer time begins.
+
+Details: [ui/README.md](ui/README.md#date-and-time), [storage.md](storage.md).
+
+## D170. FW89 takes over the stock's alarm and region once, and writes nothing back
+
+At its first start, while it has no settings and no alarms of its own, FW89 reads the stock's alarm file and
+the region in EEFULL. It never writes either, so the stock keeps what it had. The stock's tone isn't taken
+over. A region without a clear place today becomes its offset.
+
+Details: [hw/alarm-stock.md](hw/alarm-stock.md#between-the-stock-and-fw89).

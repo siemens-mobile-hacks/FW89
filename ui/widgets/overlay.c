@@ -404,8 +404,10 @@ void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, c
 		case UI_OV_PROGRESS:
 			*l = NULL;
 			*icon = FW89_ICON_NONE;
-			/* A store job goes on without its dialog. */
-			*r = ui_tr(s->progress.cancelled == sdk_store_screen_closed ? "ui.hide" : "ui.cancel");
+			/* A store job goes on without its dialog, like what can't be cancelled. */
+			*r = ui_tr(!s->progress.cancelled || s->progress.cancelled == sdk_store_screen_closed
+			                   ? "ui.hide"
+			                   : "ui.cancel");
 			break;
 		default:
 			break;

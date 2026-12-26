@@ -2,6 +2,7 @@
 /* The RTC behind CLOCK_REALTIME (platform/rtc.h). */
 #include <errno.h>
 #include <stdint.h>
+#include <time.h>
 
 #include <hal/os.h>
 #include <hal/rtc.h>
@@ -19,6 +20,7 @@ static uint32_t armed;       /* the alarm wanted, or 0: rtc_write() runs on anot
 #define OFF_S 6u
 /* One that is longer past was dealt with, or the clock was set. */
 #define OFF_LATE_S 600u
+static const struct rtc_zone *volatile zone;
 
 static enum rtc_state from_hal(int ret) {
 	switch (ret) {
@@ -162,4 +164,18 @@ const char *rtc_state_name(enum rtc_state s) {
 		default:
 			return "none";
 	}
+}
+
+void rtc_set_zone(const struct rtc_zone *z) {
+	zone = z;
+}
+
+time_t rtc_local(time_t utc) {
+	const struct rtc_zone *z = zone;
+	return z ? (time_t)(z->local(utc / 60) * 60 + utc % 60) : utc;
+}
+
+time_t rtc_utc(time_t local) {
+	const struct rtc_zone *z = zone;
+	return z ? (time_t)(z->utc(local / 60) * 60 + local % 60) : local;
 }

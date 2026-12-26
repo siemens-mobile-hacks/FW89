@@ -219,7 +219,7 @@ int hal_cfi_program_word(const struct hal_cfi_chip *chip, uint32_t addr, uint16_
 	return hal_cfi_program(chip, addr, b, 2);
 }
 
-int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
+int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size) || start != addr)
 		return HAL_CFI_ERR_PARAM;
@@ -230,6 +230,27 @@ int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
 	memset(at(addr), 0xFF, size);
 	fake_erases++;
 	return 0;
+}
+
+/* An erase here ends at once: nothing is ever read beside it (intel/test_cfi_intel.c does that). */
+int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
+	(void)chip;
+	(void)addr;
+	return 0;
+}
+
+int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
+	return hal_cfi_erase_start(chip, addr);
+}
+
+int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
+	(void)chip;
+	(void)addr;
+	return HAL_CFI_ERR_PARAM;
+}
+
+int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
+	return hal_cfi_suspend(chip, addr);
 }
 
 /* The performance command set's blank check: an erase cut late (fake_weak_block) reads all FF
@@ -249,6 +270,10 @@ int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr) {
 	return 1;
 }
 
+int hal_cfi_settle(void) {
+	return 0;
+}
+
 _Noreturn void hal_panic(const char *fmt, ...) {
 	va_list ap;
 	va_start(ap, fmt);
@@ -264,6 +289,18 @@ void hal_cfi_set_min_busy(uint32_t us) {
 uint64_t hal_time_us(void) {
 	static uint64_t t;
 	return t += 10;
+}
+
+uint32_t hal_stm_us(void) {
+	return (uint32_t)hal_time_us();
+}
+
+void hal_msleep(uint32_t ms) {
+	(void)ms;
+}
+
+void hal_sched_hold(bool on) {
+	(void)on;
 }
 
 /* One thread: the lock only has to count. */

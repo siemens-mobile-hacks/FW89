@@ -535,10 +535,12 @@ static void put_entry(struct buf *b, int dir, const char *name, unsigned long lo
 	puts_(b, "\" />\r\n");
 }
 
-static void format_time(time_t t, char out[32]) {
+static void format_time(const struct obex_server *s, time_t t, char out[32]) {
 	struct tm tm;
 
-	if (!localtime_r(&t, &tm) || tm.tm_year < -1900 || tm.tm_year > 9999 - 1900) {
+	if (s->cfg.ops.local_time)
+		t = s->cfg.ops.local_time(t);
+	if (!gmtime_r(&t, &tm) || tm.tm_year < -1900 || tm.tm_year > 9999 - 1900) {
 		snprintf(out, 32, "%s", ROOT_MODIFIED);
 		return;
 	}
@@ -566,7 +568,7 @@ static int fill_listing(struct obex_server *s, struct buf *b) {
 		if (!allowed(s, e->d_name) || !strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") ||
 		    join(path, sizeof(path), s->path, e->d_name) || stat(path, &st) != 0)
 			continue;
-		format_time(st.st_mtime, modified);
+		format_time(s, st.st_mtime, modified);
 		if (S_ISDIR(st.st_mode))
 			put_entry(b, 1, e->d_name, 0, modified, readonly ? "R" : "RWD", "");
 		else

@@ -187,6 +187,23 @@ bool hal_mmci_powered(void) {
 	return powered;
 }
 
+/* The stock's order (MMCI_Periph_Enable, doc/hw/mmci.md fact 1). */
+void hal_mmci_run(bool on) {
+	if (!powered)
+		return;
+	if (on) {
+		mmci_clock(true);
+		/* The stock's PLL_Enable waits one STM tick for the new output. */
+		hal_udelay(1);
+		MCI_CLOCK |= MCI_CLOCK_ENABLE;
+		write_gap();
+	} else {
+		MCI_CLOCK &= ~MCI_CLOCK_ENABLE;
+		write_gap();
+		mmci_clock(false);
+	}
+}
+
 uint32_t hal_mmci_set_clock(uint32_t hz) {
 	if (hz >= mclk_hz) {
 		MCI_CLOCK = MCI_CLOCK_ENABLE | MCI_CLOCK_PWRSAVE | MCI_CLOCK_BYPASS;

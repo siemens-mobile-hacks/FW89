@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 enum rtc_state {
 	RTC_STATE_NONE = -1, /* not started, or not accessible */
@@ -50,5 +51,18 @@ int rtc_write(uint32_t seconds);
 /* The next rtc_write(), which the OS makes after clock_settime() returned, is a guess: the state is
  * RTC_STATE_NOT_SET until the one after it. */
 void rtc_next_is_guess(void);
+/*
+ * Local time, by the UI's time zone: UTC until it gave one. Each time gets the offset of its own day,
+ * summer time included, as it is shown: a file of January has the same time in July. In minutes since
+ * 1970; called on any thread.
+ */
+struct rtc_zone {
+	int64_t (*local)(int64_t utc);
+	int64_t (*utc)(int64_t local);
+};
+void rtc_set_zone(const struct rtc_zone *zone);
+/* In seconds since 1970. */
+time_t rtc_local(time_t utc);
+time_t rtc_utc(time_t local);
 /* "ok", "not-set", "reset", "none". */
 const char *rtc_state_name(enum rtc_state state);

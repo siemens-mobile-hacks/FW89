@@ -1,0 +1,31 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: a file that is emptied or shortened keeps its other attributes and gets "archive".
+
+Why: hidden and system were lost, and a PC showed the file.
+
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -1485,7 +1485,8 @@ int fat_dirtruncate(struct fat_mountpt_s *fs, FAR uint8_t *direntry)
+ 
+   /* Set the ARCHIVE attribute and update the write time */
+ 
+-  DIR_PUTATTRIBUTES(direntry, FATATTR_ARCHIVE);
++  DIR_PUTATTRIBUTES(direntry, DIR_GETATTRIBUTES(direntry) |
++                              FATATTR_ARCHIVE);
+ 
+   writetime = fat_systime2fattime();
+   DIR_PUTWRTTIME(direntry, writetime & 0xffff);
+@@ -1546,7 +1547,8 @@ int fat_dirshrink(struct fat_mountpt_s *fs, FAR uint8_t *direntry,
+ 
+   /* Set the ARCHIVE attribute and update the write time */
+ 
+-  DIR_PUTATTRIBUTES(direntry, FATATTR_ARCHIVE);
++  DIR_PUTATTRIBUTES(direntry, DIR_GETATTRIBUTES(direntry) |
++                              FATATTR_ARCHIVE);
+ 
+   writetime = fat_systime2fattime();
+   DIR_PUTWRTTIME(direntry, writetime & 0xffff);

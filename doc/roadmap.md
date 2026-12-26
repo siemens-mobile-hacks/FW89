@@ -11,6 +11,8 @@ when it is done.
 | EDGE (EGPRS) | FW89 announces GPRS only. Needs the DSP's EDGE support and the emulator's silent EGPRS uplink fixed ([gsm.md](gsm.md)). Changes that assume GPRS only, such as `rlcmac-gprs-sns.patch`, must stay easy to undo |
 | SGOLD parity | the x65/x75 phones' image lacks telephony, Bluetooth, battery protection and more: [sgold-parity.md](sgold-parity.md) lists each difference with its plan, [sgold-port.md](sgold-port.md) the phones |
 | FW89's own audio routing | the stock's audio routing script runs in FW89's interpreter (D85). A description of FW89's own would replace it, and the script would stay only as a test's reference ([hw/audio-scripts.md](hw/audio-scripts.md)) |
+| Bluetooth hands-free | calls over a Bluetooth headset or a car kit (HFP and HSP), as the stock has them; not its serial, dial-up, SIM and sync services ([bluetooth.md](bluetooth.md)) |
+| Camera flash | the stock uses it for pictures and as a torch. First the stock's battery limits have to be copied: at a low charge the flash pulls the voltage down |
 | Apps from the internet | packages install from files only; an internet store needs a signed index ([apps-store.md](apps-store.md#open)) |
 | SSH and SFTP over the serial cable | worked out, not scheduled: [below](#ssh-and-sftp-over-the-serial-cable) |
 

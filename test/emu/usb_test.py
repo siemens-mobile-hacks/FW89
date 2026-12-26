@@ -78,6 +78,9 @@ class Host:
                                      0x80 if incoming and n else 0, lun, len(cdb), cdb))
         result = self.transfer(self.in_ep if incoming else self.out_ep, data) if n else None
         status = self.transfer(self.in_ep, 13)
+        if status[12] == 1 and cdb[0] != 3:
+            sense = self.command(lun, bytes.fromhex('030000001200'), 18)
+            raise AssertionError(f'disk {lun} refused {cdb.hex()}: sense {sense.hex()}')
         assert struct.unpack('<IIIB', status) == (0x53425355, tag, 0, 0), (lun, cdb, status)
         return result
 

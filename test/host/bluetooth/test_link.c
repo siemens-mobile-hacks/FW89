@@ -8,6 +8,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+time_t rtc_local(time_t utc);
+time_t rtc_local(time_t utc) {
+	return utc;
+}
+
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands, unsigned *cookie) {
 	(void)pcm, (void)history, (void)bands, (void)cookie;
 	return false;
