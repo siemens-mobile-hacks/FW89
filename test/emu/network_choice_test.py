@@ -92,7 +92,7 @@ def exercise(args, flash, storage):
         phone.await_line(CHOICE + 'manual, ', timeout=180)
         phone.await_line('telephony: registered ', timeout=180)
         page(phone, 'network')
-        after(phone, lambda: phone.press('1:180'), CHOICE + 'automatic, idle')
+        after(phone, lambda: phone.press('1:180'), CHOICE + 'automatic, idle', 'telephony: registered ')
         calls(phone)
         switch_off(phone, 'telephony: channel list saved 0')
     finally:

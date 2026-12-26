@@ -307,7 +307,7 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   all bands. They are kept in `/data/fw89var/telephony/1.ba`, written when the phone or GSM is switched off
   and only if they changed: once or twice a day, never while the phone just runs. After a pulled battery
   the older list serves. The stock saves its list at the same time. Host tests: `telephony.channels`,
-  `osmocom.network_search`.
+  `osmocom.network_search`; emulator test `network-choice`.
 - **A better network** is searched for after 2 minutes, then at the SIM's interval: the home network in
   its country, elsewhere the ones that the SIM's lists prefer there.
 - **Order.** Last network, its equivalents, home network, the SIM's lists, others. Cells of equivalent
