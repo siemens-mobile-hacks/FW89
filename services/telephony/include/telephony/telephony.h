@@ -118,7 +118,7 @@ enum telephony_limit {
 struct telephony_status {
 	uint8_t registration; /* enum telephony_registration */
 	uint8_t signal;       /* 0 (nothing) to 4 (excellent): the bars, from the serving cell's level */
-	char operator[17];    /* the network's name as it sent it, else its MCC-MNC, else "" */
+	char operator[17];    /* the network's name (doc/gsm.md), else its MCC-MNC, else "" */
 	char msisdn[31];      /* the SIM's own number (EF-MSISDN): "+" or "0" and the digits; "" when the SIM has none
 	                       * or it is not read yet */
 	uint8_t limit;        /* enum telephony_limit */

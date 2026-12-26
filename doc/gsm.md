@@ -259,6 +259,25 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   networks count as the network's own. The list comes from LOCATION UPDATING ACCEPT only and is lost at
   switch-off; the stock also reads it from the GPRS accepts and saves it.
 
+### The network's name
+
+`port/inproc/l23_names.c` takes it from the first source that has one, in the
+[stock's order](hw/stock-sim.md#5-operator-name) (host tests `osmocom.sim_files`,
+`osmocom.registration`):
+
+1. the SIM's service provider name (EF-SPN), when registered at home and the file asks for no other
+   name beside it;
+2. the SIM's list of names (EF-PNN) as EF-OPL picks one for the network and the area, then for the
+   network alone; at home without EF-OPL its first name;
+3. the name that the network sent in MM or GMM INFORMATION, kept for the last four networks;
+4. the CPHS names (6F14, 6F18) at home, when the SIM has no EF-SPN;
+5. Osmocom's table of networks, but not for the test networks of MCC 001;
+6. MCC-MNC.
+
+The status bar has 16 bytes for it (`struct telephony_status`): a longer name gives way to the short
+one, or is cut. The stock's second line, the provider's name below the network's when the SIM asks
+for both or abroad, isn't shown, and neither are its fixed national roaming cases.
+
 ### SIM network lists
 
 The preferred and forbidden lists follow the [EL71](hw/sim.md#preferred-and-forbidden-networks): user
@@ -680,6 +699,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **The operator's name** on the home screen is the one the stock firmware shows with the same SIM,
+  at home and, if possible, abroad.
 - **USSD with letters:** an operator's menu that asks for a word takes it. A message that the
   network sends by itself (a balance after a call) appears with a sound.
 - **Voicemail notices** of the operator: the notice comes with a new voice message and goes when the
