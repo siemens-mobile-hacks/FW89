@@ -139,7 +139,11 @@ block between messages.
   Switching the PIN off needs the SIM's service 1, which the card itself checks.
 - **Fixed dialling:** the card decides ([stock](hw/stock-sim.md)). While its phone book (EF-ADN) is
   invalidated, calls, SMS and codes only go to numbers that begin with an entry of EF-FDN; others are
-  refused with `-EACCES`, and with `-EAGAIN` until the list is read. Emergency numbers, `*#06#` and
+  refused with `-EACCES`, and with `-EAGAIN` until the list is read. A SIM file that can't be read counts
+  as one that isn't there and doesn't stop the others, as in the stock: a SIM that doesn't tell
+  whether fixed dialling is on allows calls, and one that has it on without giving its list refuses
+  them. What failed is read again five times, 10 s apart (`telephony: SIM file … not read (…), given
+  up`); if the SIM then says that fixed dialling is on, it applies. Emergency numbers, `*#06#` and
   the PIN codes always work, and an answer in an open USSD session isn't checked. A `+` in front only
   matches an international entry; `00` isn't one. The IMSI and location files, which such a card
   invalidates at each start, are rehabilitated when they are used, so it registers. What the card

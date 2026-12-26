@@ -71,6 +71,9 @@ are the EL71v45's. "sNN" is service NN of the SIM service table; "FDN" is fixed 
 | 2.21 | `*#06#` and the PIN codes run in the phone before these checks, so they always work. | A09300FA, A092FDC6 | read |
 | 2.22 | **SMS: only the destination** is looked up, with the same prefix rule. The service centre address is passed along but not compared. | A0EE0C0C, A0D7CA14, A0B65ECE, A0AAC36A | read |
 | 2.23 | A long SMS is checked once, for its first part. Not in the list: nothing is sent and the sender gets status 2. | A0EE0C0C, A0EE0C74 | read |
+| 2.24 | **A file that can't be read counts as one that isn't there.** Any status but 90, 91, 9E and 9F is a failure; the step ends as "skipped" and the next file's turn comes. Nothing is read again. | A0CEC936; A0CED226, A0CEAF90, A0CEBD8A, A0CEC0A8 | read |
+| 2.25 | So fixed dialling stays **off, and calls are allowed**, when the phase (then phase 1), the service table (2.1) or the status of EF-ADN can't be read: only an answer with bit 0 clear sets the flag. | A0CEAE50, A0CEC0A8, A0CED226, A0CECBF8 | read; the flag clear at switch-on: inferred |
+| 2.26 | With the flag set and EF-FDN unreadable everything is refused (2.16). | A0CEBD8A, A09C2062 | read |
 
 **Not established:** how pauses and post-dial digits in the dialled number are treated; the words of
 the two dial error texts; the text for a refused SMS; what A8EA4968 bit 5 stands for.
