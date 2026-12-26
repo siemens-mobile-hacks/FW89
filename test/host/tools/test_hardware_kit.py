@@ -143,12 +143,20 @@ class HardwareKit(unittest.TestCase):
             (packages / 'packages.txt').write_text('\n'.join(names) + '\n')
             for name in names:
                 (packages / name).touch()
+            image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
+            image.write_bytes(b'image')
+
+            def pack(out, data, version):
+                self.assertEqual((data, version), (b'image', '1234567'))
+                out.write_bytes(b'update')
+
             collected = []
-            with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
+            with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root), \
+                    patch.object(kit.sgold_update, 'pack', pack):
                 files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
             self.assertFalse(left.exists())
-            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89-1234567_S66_{n}.pkg89'
-                                           for n in ('Apps', 'Java')])
+            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89-1234567_{n}'
+                                           for n in ('S66_Apps.pkg89', 'S66_Java.pkg89', 'SGOLD.upd89')])
             self.assertEqual(collected, [['clock.elf'], ['j2me.pkg89']])
 
     def test_unsaved_layout(self):

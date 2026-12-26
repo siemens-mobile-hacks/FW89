@@ -17,6 +17,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/updater.h>
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
@@ -117,7 +118,8 @@ static void announce(const char *reason) {
 	watchdog_beat(wdt);
 }
 
-static void switch_off(void) {
+/* The switch-off's steps, up to what ends FW89. */
+static void wind_down(void) {
 	off_limit_start(OFF_LIMIT_MS, power_off);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
@@ -131,8 +133,30 @@ static void switch_off(void) {
 	platform_log_flush();
 	sync();
 	off_limit_last();
+}
+
+static void switch_off(void) {
+	wind_down();
 	power_off();
 }
+
+static struct powerd_update update;
+
+void powerd_update_set(const struct powerd_update *u) {
+	update = *u;
+}
+
+bool powerd_reads_battery(void) {
+	return battery;
+}
+
+#ifndef FW89_RAMBOOT
+static void run_update(void) {
+	announce("update");
+	wind_down();
+	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
+}
+#endif
 
 static void apply(uint32_t act, uint32_t now) {
 	if (act & POLICY_ACT_SCREEN) {
@@ -192,6 +216,19 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				bus_reply(bus, msg, 0, NULL, 0);
 			switch_off();
 			return;
+#ifndef FW89_RAMBOOT
+		case POWERD_REQ_UPDATE:
+			if (!update.program)
+				ret = -EINVAL;
+			else if (battery && !policy_update_allowed(&status.battery))
+				ret = -EAGAIN;
+			else {
+				if (answer)
+					bus_reply(bus, msg, 0, NULL, 0);
+				run_update();
+			}
+			break;
+#endif
 		case POWERD_REQ_STATUS: {
 			struct powerd_status fresh = status;
 			fresh.inhibit = pol.inhibit;

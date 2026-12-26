@@ -9,6 +9,9 @@
 #include "backlight_pwm.h"
 #include "panel.h"
 #include <platform/display.h>
+#ifdef FW89_UPDATER
+#include "adopt.h"
+#endif
 
 void panel_reset(unsigned settle_ms) {
 	hal_dif_panel_reset(true);
@@ -101,6 +104,14 @@ int display_off(void) {
 	hal_s66_bridge_unlock();
 	return ok ? 0 : -EIO;
 }
+
+#ifdef FW89_UPDATER
+int display_adopt(int state) {
+	hal_sgold_display_adopt((uint32_t)state);
+	initialized = true;
+	return 0;
+}
+#endif
 
 int display_backlight_set(unsigned level) {
 	if (level > DISPLAY_BACKLIGHT_LEVELS)

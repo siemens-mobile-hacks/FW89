@@ -278,7 +278,11 @@ struct powerd_update {
 	int fd;
 };
 void powerd_update_set(const struct powerd_update *u);
-/* The least battery level an update starts at, with a charger too: nothing charges during it. */
+/* The least battery level an update starts at, with a charger too: nothing charges during it. An
+ * SGOLD phone whose battery FW89 can't read (powerd_reads_battery) starts one at any level. */
 #define POWERD_UPDATE_PERCENT 30
+#ifdef FW89_SGOLD_FULL
+bool powerd_reads_battery(void);
+#endif
 
 #endif
