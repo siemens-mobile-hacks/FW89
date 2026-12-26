@@ -13,7 +13,7 @@ static char shares[BATTERY_ACTIVITIES][12];
 
 static void duration(char out[40], uint64_t seconds) {
 	if (seconds < 60)
-		snprintf(out, 40, "%u s", (unsigned)seconds);
+		fw89_trn("history.seconds", (long)seconds, out, 40);
 	else
 		snprintf(out, 40, "%llu:%02u", (unsigned long long)(seconds / 3600),
 		        (unsigned)(seconds / 60 % 60));
@@ -143,7 +143,7 @@ static void graph_build(fw89_screen *s) {
 	fw89_el row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_XS);
 	snprintf(text, sizeof(text), "%u%%", h->percent);
 	fw89_el_text(s, row, FW89_EL_GROW, FW89_TEXT_TITLE, FW89_C_TEXT, text);
-	snprintf(text, sizeof(text), "%u mV", h->mv);
+	fw89_trn("history.millivolts", h->mv, text, sizeof(text));
 	fw89_el_text(s, row, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2, text);
 	fw89_el_image(s, root, 0, chart->px, w, chart->h, chart->stride);
 	row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_XS);

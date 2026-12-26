@@ -143,8 +143,8 @@ const char *network_summary(void) {
 	static char text[FW89_NETWORK_NAME + 32];
 	struct phone_networks now;
 	phone_networks(&now);
-	snprintf(text, sizeof(text), "%s · %s", fw89_tr(now.manual ? "phone.by_hand" : "phone.automatic"),
-	        phone_summary());
+	snprintf(text, sizeof(text), "%s · %s",
+	        fw89_tr(now.manual ? "phone.by_hand" : "phone.automatic_short"), phone_summary());
 	return text;
 }
 
