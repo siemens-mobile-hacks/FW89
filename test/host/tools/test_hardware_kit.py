@@ -132,11 +132,19 @@ class HardwareKit(unittest.TestCase):
                 if str(left) in cmd:
                     self.assertFalse(left.exists())
                     left.touch()
+                if 'collect' in cmd:
+                    self.assertEqual(cmd[-1], str(packages / 'clock.elf'))
+                    Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
                 return 0
 
-            with patch.multiple(kit, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
-                kit.build_flash('sgold-132x176', ['s66'], root, root, {}, None)
+            packages = root / 'build/sgold-132x176/packages'
+            packages.mkdir(parents=True)
+            (packages / 'packages.txt').write_text('clock.elf\n')
+            (packages / 'clock.elf').touch()
+            with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
+                files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
             self.assertFalse(left.exists())
+            self.assertEqual(list(files), ['flasher/sgold-132x176/FW89-1234567_S66_Apps.pkg89'])
 
     def test_report(self):
         """BUILD.txt after --flasher-only names the new files and keeps what it said on the rest."""

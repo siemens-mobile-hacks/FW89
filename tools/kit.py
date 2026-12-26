@@ -20,7 +20,8 @@ Card updates require --sdcard. The outputs are:
     (FW89-<rev>_<PHONES>_Full_From_0008.bin: the core at 0x80000, erased bytes up to the apps
     area, the apps area to its end; full_install()), the two files that update a phone without a
     cable (FW89-<rev>_<PHONES>.upd89, the core, and FW89-<rev>_<PHONES>_Apps.pkg89, every default
-    package; phone_update()), and for the S66 the install and undo files of its backup (s66/).
+    package; phone_update()), and for the S66 the install and undo files of its backup (s66/) and
+    its default packages (no .upd89: the updater doesn't run on SGOLD).
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -188,6 +189,8 @@ def build_flash(image, phones, out, logs, env, debug):
                '--apps', str(apps)]
         if run(cmd, log.with_name(f'install-{image}.log'), env):
             raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
+        packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_S66_Apps.pkg89', ROOT / f'build/{image}/packages',
+                      env, log.with_name(f'update-{image}.log'))
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
     # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
@@ -235,14 +238,19 @@ def phone_update(stage, stem, img, start, packages, env, log):
         upd89.pack(stage / update, 'FW89', env['FW89_KIT_REV'], '', [], [(start, img)])
     except upd89.UpdateError as exc:
         raise KitError(f'{update}: {exc}') from exc
+    packages_file(stage / apps, packages, env, log)
+    return update, apps
+
+
+def packages_file(out, packages, env, log):
+    """Every default package of the folder PACKAGES in the one .pkg89 OUT."""
     try:
         files = image_files.default_packages(packages)
     except ValueError as exc:
-        raise KitError(f'{apps}: {exc}') from exc
-    if run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', str(stage / apps), '--name', 'fw89-apps',
+        raise KitError(f'{out.name}: {exc}') from exc
+    if run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', str(out), '--name', 'fw89-apps',
             '--version', '1.0', '--title', 'FW89 apps', *map(str, files)], log, env):
-        raise KitError(f'{apps} failed, see {log}')
-    return update, apps
+        raise KitError(f'{out.name} failed, see {log}')
 
 
 def full_install(out, img, at, apps):
