@@ -745,10 +745,10 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     (Latin) language: lower case at `0xa0c76990`, upper case at `0xa0c76930` (keys `0` and `1`
     are the same in both; `*` and `#` are empty). `FUN_a0af7e70` (`0xa0af7e70`) picks the entry
     for (language, case, key code), `FUN_a0af7f8c` (`0xa0af7f8c`) makes the editor's candidate
-    string from it. The Cyrillic table is language 8, case 0, at `0xa0c76c30` (the stock has no
-    upper-case Cyrillic: case 1 of that language is Arabic). The stock's own upper-case tables
-    differ from its lower-case ones in the accents they list (`ABC2ÄÆÅ`, `DEF3É`, `MNO6ÖØÑ`,
-    `TUV8Ü`); FW89 derives the upper case from the lower-case table instead (`mt_upper`), so
+    string from it. Cyrillic is language 7: lower case at `0xa0c76c30`, upper case at `0xa0c76bd0`
+    (`АБВГABC`, `ДЕЁЖЗЄDEF`, …). The stock's upper-case tables
+    differ from its lower-case ones in what they list: the Latin ones other accents (`ABC2ÄÆÅ`,
+    `DEF3É`, `MNO6ÖØÑ`, `TUV8Ü`), the Cyrillic one no digit; FW89 derives the upper case from the lower-case table instead (`mt_upper`), so
     every accented letter exists in both cases. The numeric mode is the stock's language `0x23`
     (case 0, `0xa0c772f0`): digits only, `*` = `.e`, `#` = `-`; FW89 keeps `*` for the symbol
     table there.
