@@ -93,6 +93,11 @@ fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, 
 	edit_done = def->done;
 	return NULL;
 }
+int fw89_ui_size(int size) {
+	(void)size;
+	return 240;
+}
+
 fw89_el fw89_panel(fw89_screen *s, int gap) {
 	(void)s;
 	(void)gap;
