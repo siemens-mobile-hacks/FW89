@@ -104,6 +104,8 @@ int audiod_vibrate(uint32_t ms) {
 	           : -ENODEV;
 }
 
+#define FOLLOW_MS 1000
+
 static uint32_t now_ms(void) {
 	struct timespec ts;
 
@@ -122,8 +124,16 @@ static void set_int(struct service *s, uint16_t key, int32_t v) {
 		settings_set_int(s->set, key, v);
 }
 
-static void poll_accessory(struct service *s) {
-	int out = s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
+/* followed: read less than FOLLOW_MS ago, so the headset known then can't have been swapped. */
+static int read_accessory(struct service *s, bool followed) {
+	if (followed && s->acc_now == AUDIOD_OUT_HEADSET && s->cfg.headset_in &&
+	        s->cfg.headset_in(s->cfg.accessory_ctx))
+		return AUDIOD_OUT_HEADSET;
+	return s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
+}
+
+static void poll_accessory(struct service *s, bool followed) {
+	int out = read_accessory(s, followed);
 	struct audiod_status st;
 
 	if (out < 0 || out != s->acc_last) {
@@ -151,7 +161,8 @@ static void poll_accessory(struct service *s) {
    request is handled. A character on AC_TX can spoil one reading (doc/hw/accessory.md). */
 static void accessory_now(struct service *s) {
 	for (int i = 0; i < 3 && s->cfg.accessory; i++) {
-		poll_accessory(s);
+		poll_accessory(s, false);
+		s->last_poll_ms = now_ms();
 		if (s->acc_last == s->acc_now)
 			break;
 		nanosleep(&(struct timespec){0, 2000000L}, NULL);
@@ -681,8 +692,10 @@ out:
 				        with_status ? sizeof(st) : 0);
 		}
 		if (busy && t - s->last_poll_ms >= poll) {
+			bool followed = t - s->last_poll_ms < FOLLOW_MS;
+
 			s->last_poll_ms = t;
-			poll_accessory(s);
+			poll_accessory(s, followed);
 		}
 		ring_step(s);
 		struct audiod_status st;

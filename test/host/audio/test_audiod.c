@@ -1798,6 +1798,13 @@ static void set_accessory(int v) {
 	__atomic_store_n(&accessory_now, v, __ATOMIC_SEQ_CST);
 }
 
+static bool plugged; /* the headset's own lines, whatever accessory() makes of them */
+
+static bool headset_in(void *ctx) {
+	(void)ctx;
+	return __atomic_load_n(&plugged, __ATOMIC_SEQ_CST);
+}
+
 static int call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct audiod_status *st) {
 	return audiod_client_call(b, type, m, len, st, CALL_MS);
@@ -1925,6 +1932,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
 	cfg.accessory_poll_ms = 50;
+	cfg.headset_in = headset_in;
 	CHECK_INT(audiod_start(&cfg), 0);
 }
 
@@ -2071,8 +2079,15 @@ static void test_service(void) {
 	CHECK(bus_call(ui, BUS_EP_AUDIOD, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &late, 5000) >= 0);
 	CHECK_INT(late.h.status, -ECANCELED);
 
-	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
+	/* The headset's button changes its code; it plays on. */
+	__atomic_store_n(&plugged, true, __ATOMIC_SEQ_CST);
 	set_accessory(AUDIOD_OUT_SPEAKER);
+	sleep_ms(400);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_HEADSET);
+
+	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
+	__atomic_store_n(&plugged, false, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER);
 	uint32_t paused_at = st.position_ms;

@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The accessory connector (doc/hw/accessory.md): what is plugged in, from the levels of its
- * lines. There is no detect interrupt; audiod polls accessory_detect().
+ * lines. FW89 polls them; the stock uses CAPCOM interrupts (facts 9, 10).
  *
  * Some codes have lines that follow AC_TX, which the console UART owns; they are matched with
- * AC_TX's level as read. Codes are the emulator's board model (doc/hw/accessory.md facts 2-4);
- * real phones are an open question.
+ * AC_TX's level as read. Codes are the emulator's board model and the stock's own table
+ * (doc/hw/accessory.md facts 2-4, 8, 11); real phones are an open question.
  */
 #pragma once
 
@@ -29,6 +29,15 @@ void accessory_init(void);
 /* The line levels, ACCESSORY_* bits. */
 uint32_t accessory_lines(void);
 enum accessory_kind accessory_detect(void);
+
+/* While the headset the last accessory_detect() found is in, only its own lines count, as in the
+   stock: its button changes the others and must not look like another accessory. Not for a headset
+   last looked at long ago: another accessory may have taken its place. */
+enum accessory_headset {
+	ACCESSORY_HEADSET_GONE,
+	ACCESSORY_HEADSET_IN,
+};
+enum accessory_headset accessory_headset(void);
 /* Whether the lines match a code whose accessory talks on the UART: the data cable, the USB
    cable, the boot box. The SCCU sleep waits while one is plugged in, as the stock's does
    (doc/hw/clocks.md fact 38; platform/cpu.h). */

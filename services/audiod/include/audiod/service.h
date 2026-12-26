@@ -35,6 +35,10 @@ struct audiod_config {
 	 * the loudspeaker. Polled every accessory_poll_ms (0: 250); a change counts after two
 	 * equal readings. */
 	int (*accessory)(void *ctx);
+	/* While the output is the headset and accessory() read it so less than a second ago: false
+	 * once it is unplugged. Only this counts then: its button changes what accessory() sees. NULL:
+	 * accessory(). */
+	bool (*headset_in)(void *ctx);
 	void *accessory_ctx;
 	unsigned int accessory_poll_ms;
 };

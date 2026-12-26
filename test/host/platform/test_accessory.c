@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* platform/accessory's line codes for this board (doc/hw/accessory.md facts 2-4), with AC_TX
+/* platform/accessory's line codes for this board (doc/hw/accessory.md facts 2-4, 8-11), with AC_TX
  * high (a phone's idle UART) and low (the emulator, doc/emu-gaps). */
 #include <stdbool.h>
 #include <stdio.h>
@@ -21,17 +21,33 @@ void hal_gpio_config(unsigned int pin, uint32_t config) {
 }
 
 /* rx, cts, rts, dcd: '0', '1' or 'T' (follows AC_TX). */
-static void check(const char *code, bool tx, enum accessory_kind want, const char *what) {
+static void set(const char *code, bool tx) {
 	const unsigned int lines[4] = {
 	        FW89_GPIO_AC_RX, FW89_GPIO_AC_CTS, FW89_GPIO_AC_RTS, FW89_GPIO_AC_DCD};
 
 	pins[FW89_GPIO_AC_TX] = tx;
 	for (int i = 0; i < 4; i++)
 		pins[lines[i]] = code[i] == 'T' ? tx : code[i] == '1';
+}
+
+static void check(const char *code, bool tx, enum accessory_kind want, const char *what) {
+	set(code, tx);
 	enum accessory_kind got = accessory_detect();
 
 	if (got != want) {
 		fprintf(stderr, "%s (%s, TX %d): %d, expected %d\n", what, code, tx, got, want);
+		failures++;
+	}
+}
+
+/* A headset found with `before`, then the lines read `now`: is it still in? */
+static void check_headset(const char *before, const char *now, bool tx, bool in, const char *what) {
+	set(before, true);
+	accessory_detect();
+	set(now, tx);
+	if ((accessory_headset() != ACCESSORY_HEADSET_GONE) != in) {
+		fprintf(stderr, "%s (%s, then %s, TX %d): in %d, expected %d\n", what, before, now, tx,
+		        !in, in);
 		failures++;
 	}
 }
@@ -52,6 +68,13 @@ int main(void) {
 	check("0111", false, ACCESSORY_NONE, "none");
 	check("T10T", true, ACCESSORY_HEADSET, "stereo headset");
 	check("T0T0", true, ACCESSORY_HEADSET, "mono headset");
+	check("T00T", true, ACCESSORY_HEADSET, "stereo headset, button");
+	check("T0T1", true, ACCESSORY_HEADSET, "mono headset, button");
+	check_headset("T10T", "T00T", true, true, "stereo headset, button");
+	check_headset("T10T", "T10T", false, true, "stereo headset, TX low");
+	check_headset("T10T", "0111", true, false, "stereo headset pulled");
+	check_headset("T0T0", "T0T1", false, true, "mono headset, button");
+	check_headset("T0T0", "0111", true, false, "mono headset pulled");
 	check("1000", true, ACCESSORY_OTHER, "data cable");
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
@@ -82,6 +105,12 @@ int main(void) {
 	check("0T01", false, ACCESSORY_HEADSET, "stereo headset");
 	check("TT01", true, ACCESSORY_HEADSET, "mono headset");
 	check("TT01", false, ACCESSORY_HEADSET, "mono headset");
+	check("0T00", true, ACCESSORY_HEADSET, "stereo headset, button");
+	check("TT00", true, ACCESSORY_HEADSET, "mono headset, button");
+	check_headset("0T01", "0T00", true, true, "stereo headset, button");
+	check_headset("0T01", "0T00", false, true, "stereo headset, button, TX low");
+	check_headset("TT01", "1111", true, false, "mono headset, half pulled");
+	check_headset("TT01", "0011", true, false, "mono headset pulled");
 	check("TT0T", true, ACCESSORY_HEADSET, "music cable");
 	check("TT0T", false, ACCESSORY_OTHER, "music cable (reads as the USB cable)");
 	check("1000", false, ACCESSORY_OTHER, "data cable");
@@ -95,6 +124,10 @@ int main(void) {
 		failures++;
 	}
 	check_uart("1011", true, ACCESSORY_OTHER, true, "boot box");
+	check_uart("1001", true, ACCESSORY_OTHER, true, "boot box, RTS low");
+	check_uart("1010", true, ACCESSORY_OTHER, true, "data cable, RTS high");
+	check_uart("0010", true, ACCESSORY_OTHER, true, "data cable, RTS high, RX low");
+	check_uart("0T00", true, ACCESSORY_HEADSET, false, "stereo headset, button");
 	check_uart("000T", true, ACCESSORY_OTHER, false, "TTY");
 	check_uart("1110", true, ACCESSORY_OTHER, false, "ATC device");
 #endif
