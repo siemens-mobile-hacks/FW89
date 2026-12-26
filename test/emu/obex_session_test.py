@@ -85,7 +85,8 @@ class Client:
         # The first command turns the echo off; its own echo comes only if the last client hadn't.
         self.port.write(b'ATQ0 V1 E0\r')
         got = self.port.read(20, lambda b: b.endswith(b'\r\nOK\r\n'))
-        if got not in (b'\r\nOK\r\n', b'ATQ0 V1 E0\r\r\nOK\r\n'):
+        # The console may still be ending a line, which comes out before the answer.
+        if not re.fullmatch(rb'(?:[^\r\n]*\r\n)?(?:ATQ0 V1 E0\r)?\r\nOK\r\n', got):
             raise Failure(f'ATQ0 V1 E0: {got!r}')
         self.pause(0.45)
         self.at('AT+CGMI', b'\r\nSIEMENS\r\n\r\nOK\r\n')
