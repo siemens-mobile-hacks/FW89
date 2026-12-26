@@ -50,9 +50,13 @@ class Host:
         self.max_lun = self.transfer(0, 1, struct.pack('<BBHHH', 0xa1, 0xfe, 0, 0, 1))[0]
 
     def read(self, n):
-        data = self.sock.recv(n, socket.MSG_WAITALL)
-        assert len(data) == n, 'short USB/IP reply'
-        return data
+        # MSG_WAITALL doesn't wait for all of it on a socket with a timeout.
+        data = bytearray()
+        while len(data) < n:
+            part = self.sock.recv(n - len(data))
+            assert part, 'the USB/IP connection closed'
+            data += part
+        return bytes(data)
 
     def transfer(self, ep, data, setup=b''):
         self.seq += 1
@@ -74,6 +78,9 @@ class Host:
                                      0x80 if incoming and n else 0, lun, len(cdb), cdb))
         result = self.transfer(self.in_ep if incoming else self.out_ep, data) if n else None
         status = self.transfer(self.in_ep, 13)
+        if status[12] == 1 and cdb[0] != 3:
+            sense = self.command(lun, bytes.fromhex('030000001200'), 18)
+            raise AssertionError(f'disk {lun} refused {cdb.hex()}: sense {sense.hex()}')
         assert struct.unpack('<IIIB', status) == (0x53425355, tag, 0, 0), (lun, cdb, status)
         return result
 
