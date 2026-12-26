@@ -247,10 +247,12 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
     report = continuity.follow(part, rate, r, ref_rate)
     print(f'{kind} {load} ({work.steps} steps): {report}')
     print(f'  phone: {text.strip()}')
+    text = (ph.dir / 'serial.log').read_bytes()[log:].decode(errors='replace')
+    if 'telephony: radio on -' in text or 'dsp: hung' in text:
+        bad.append('the DSP failed')
     short = a.seconds - 1.0 - report.played
     heard = [e for e in report.events if e.kind != 'lost' and not excused(e.at)]
-    for line in re.findall(r'audiod: (?:local|bluetooth) ms[^\r\n]*',
-                           (ph.dir / 'serial.log').read_bytes()[log:].decode(errors='replace')):
+    for line in re.findall(r'audiod: (?:local|bluetooth) ms[^\r\n]*', text):
         print(f'  log: {line[8:]}')
         if gaps := int(re.search(r'gaps=(\d+)', line)[1]):
             counted['gaps'] = counted.get('gaps', 0) + gaps

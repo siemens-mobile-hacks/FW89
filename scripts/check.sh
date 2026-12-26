@@ -450,6 +450,9 @@ emu_tests() {
 	# that is paused, sought and skipped, with the place heard against the place shown.
 	emu_test playback 'el71 s75' '^(mp3|wav|FAIL|playback)' \
 		test/emu/playback_test.py --no-build --kinds mp3,wav --loads hold,keys,data --seconds 25
+	# The radio switched on and off, also in a packet uplink, which shares the DSP.
+	emu_test playback-radio 'el71 s75' '^(mp3|FAIL|playback)' \
+		test/emu/playback_test.py --no-build --kinds mp3 --loads radio --gsm on --seconds 60
 	emu_test playback-controls 'el71 s75' '^(controls|FAIL|playback)' \
 		test/emu/playback_test.py --no-build --kinds mp3,wav,flac --seconds 30 --controls 25
 	# DSP synthesis hashes against the ARM paths and captured speaker tones.
