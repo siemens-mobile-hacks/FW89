@@ -39,6 +39,7 @@ static inline const uint8_t *dsp_bundled_stream(size_t *size, uint16_t *mask, ui
 
 #define PIPE_TIMEOUT_US  20000u
 #define READY_TIMEOUT_MS 50u
+#define IDLE_TIMEOUT_US  1000u /* the stock's 0x259 ticks are 23 us */
 /* READ_DSP staging words, outside the boot area and the PCM buffer. */
 #define STAGING 0x300u
 
@@ -48,7 +49,8 @@ static struct {
 	bool initialised;
 	int state;
 	bool powered_down;
-	bool gated; /* powered down by clock gating, not PW_DOWN */
+	bool gated; /* powered down, but the DSP hadn't stopped by itself */
+	uint64_t free_us; /* the last hold ended */
 	uint16_t mask;
 	uint32_t boot_us;
 	struct dsp_stream stream;
@@ -79,7 +81,7 @@ static struct {
 
 const char *dsp_restart_reason_name(enum dsp_restart_reason why) {
 	static const char *const names[] = {"none", "timeouts", "interrupt command", "wake-up",
-	        "PW_DOWN"};
+	        "IDLE"};
 	return (unsigned int)why < sizeof(names) / sizeof(names[0]) ? names[why] : "?";
 }
 
@@ -810,54 +812,36 @@ int dsp_park(void) {
 #endif
 }
 
-/*
- * PW_DOWN is refused while the mask ROM's word D:7CA6 is negative (handler P:2B5A). The stock
- * firmware never sends it; it gates the DSP clock between jobs (doc/hw/dsp-boot.md fact 13).
- * FW89 tries PW_DOWN and falls back to the gating.
- */
-#define PW_DOWN_STATE 0x7CA6u
-
+/* The stock's way (doc/hw/dsp-boot.md fact 46): IDLE, after which the DSP stops its own clock, and
+ * only then the clock's setting. */
 int dsp_power_down(void) {
-	int ret;
+	int ret = 0;
 
 	if (!dsp.initialised || dsp.state < 0)
 		return dsp.initialised ? dsp.state : -ENODEV;
 	hal_mutex_lock(&dsp.power_lock);
 	if (dsp.holds > 0 || dsp_pcm_running()) {
 		ret = -EBUSY;
-	} else if (dsp.powered_down) {
-		ret = 0;
-	} else if ((ret = pipe_send(DSP_PIPE_CONFIG, DSP_CMD_PW_DOWN, NULL, 0, NULL, 0)) == 0) {
-		dsp.powered_down = true;
-		dsp.gated = false;
-		hal_dsp_clock(false);
-	} else {
-		const uint16_t params[] = {PW_DOWN_STATE, STAGING, 1};
-		uint16_t state = 0;
+	} else if (!dsp.powered_down) {
+		const int err = pipe_send(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0, NULL, 0);
+		const uint64_t start = hal_time_us();
 
-		/* A DSP that doesn't answer at all hasn't refused anything. */
-		if (ret == -ETIMEDOUT) {
-			mark_hung(DSP_RESTART_PW_DOWN, DSP_PIPE_CONFIG, DSP_CMD_PW_DOWN, "PW_DOWN");
-		} else {
-			if (pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0) == 0)
-				state = hal_dsp_shared_get(STAGING);
-			hal_log(HAL_LOG_DEBUG,
-			        "dsp: PW_DOWN refused (%d, D:%04X = 0x%04x), clock gated instead", ret,
-			        PW_DOWN_STATE, state);
-		}
+		if (err == -ETIMEDOUT)
+			mark_hung(DSP_RESTART_IDLE, DSP_PIPE_RESERVED, DSP_CMD_IDLE, "IDLE");
+		while (!err && hal_dsp_active() && hal_time_us() - start < IDLE_TIMEOUT_US)
+			;
+		dsp.gated = err || hal_dsp_active();
+		if (dsp.gated)
+			hal_log(HAL_LOG_DEBUG, "dsp: IDLE %d, the clock cut", err);
 		hal_dsp_clock(false);
 		dsp.powered_down = true;
-		dsp.gated = true;
-		ret = 0;
 	}
 	hal_mutex_unlock(&dsp.power_lock);
 	return ret;
 }
 
 /*
- * power_lock held. The stream booted again from its records: FAST restores only what PW_DOWN
- * saved (bsp rom/dsp/0801.md, boot record 5), and a hung DSP saved nothing. Commands that were
- * sent before the hang was marked end first (the pipe locks taken once), and none starts until
+ * power_lock held. The stream booted again from its records. Commands that were sent before the hang was marked end first (the pipe locks taken once), and none starts until
  * it is cleared: the thread gates return -EIO, the interrupt's -EBUSY.
  */
 static int recover_locked(void) {
@@ -901,7 +885,7 @@ static int wake_locked(bool *restarted) {
 	int ret = 0;
 
 	*restarted = false;
-	if (!hang.hung && dsp.powered_down && dsp.gated) {
+	if (!hang.hung && dsp.powered_down) {
 		hal_dsp_clock(true);
 		if ((ret = wait_ready()) < 0)
 			mark_hung(DSP_RESTART_WAKE, DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, "wake-up");
@@ -910,17 +894,6 @@ static int wake_locked(bool *restarted) {
 		*restarted = true;
 		return recover_locked();
 	}
-	if (dsp.powered_down && !dsp.gated) {
-		if ((ret = hal_dsp_reset(&dsp.mask)) == 0 && (ret = hal_dsp_boot_fast()) == 0 &&
-		        (ret = hal_dsp_boot_branch(dsp.stream.branch)) == 0)
-			ret = wait_ready();
-		if (ret < 0) {
-			hal_log(HAL_LOG_WARN, "dsp: wake-up failed (%d), booting again", ret);
-			ret = boot(true);
-		}
-	}
-	if (ret == 0 && dsp.powered_down && !dsp.gated)
-		dsp_flac_load(); /* the stream's start code cleared FW89's P-RAM */
 	if (ret == 0)
 		dsp.powered_down = false;
 	return ret;
@@ -951,8 +924,8 @@ int dsp_power_hold(void) {
 
 void dsp_power_release(void) {
 	hal_mutex_lock(&dsp.power_lock);
-	if (dsp.holds > 0)
-		dsp.holds--;
+	if (dsp.holds > 0 && --dsp.holds == 0)
+		dsp.free_us = hal_time_us();
 	hal_mutex_unlock(&dsp.power_lock);
 }
 
@@ -961,6 +934,10 @@ void dsp_get_info(struct dsp_info *info) {
 	info->state = dsp.initialised ? dsp.state : -ENODEV;
 	info->powered_down = dsp.powered_down;
 	info->gated = dsp.gated;
+	hal_mutex_lock(&dsp.power_lock);
+	info->held = dsp.holds > 0;
+	info->free_ms = (uint32_t)((hal_time_us() - dsp.free_us) / 1000u);
+	hal_mutex_unlock(&dsp.power_lock);
 	info->hung = hang.hung;
 	info->hangs = hang.hangs;
 	info->restarts = hang.restarts;

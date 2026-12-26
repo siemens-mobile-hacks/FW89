@@ -238,11 +238,6 @@ int hal_dsp_boot_branch(uint16_t address) {
 	return boot_submit();
 }
 
-int hal_dsp_boot_fast(void) {
-	SHARED[BOOT_TYPE] = HAL_DSP_FAST;
-	return boot_submit();
-}
-
 uint16_t hal_dsp_shared_get(unsigned int word) {
 	return SHARED[word];
 }

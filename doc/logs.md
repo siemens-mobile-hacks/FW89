@@ -144,8 +144,8 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
    (`a` for the EL71, E71 and S68, `c` for the S75).
 
-Lines that look bad and aren't: `sim: no ATR` without a SIM, `PW_DOWN refused` at switch-off (the
-DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery was out.
+Lines that look bad and aren't: `sim: no ATR` without a SIM, and a clock at 1970 or 00:00 after the
+battery was out.
 
 ## Open
 

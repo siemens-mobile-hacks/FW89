@@ -67,7 +67,7 @@ enum dsp_restart_reason {
 	DSP_RESTART_TIMEOUTS, /* DSP_HANG_TIMEOUTS commands in a row unanswered */
 	DSP_RESTART_IRQ,      /* a command from the frame interrupt unanswered that many timeouts long */
 	DSP_RESTART_WAKE,     /* no answer after the clock came back on */
-	DSP_RESTART_PW_DOWN,  /* PW_DOWN unanswered */
+	DSP_RESTART_IDLE,     /* IDLE unanswered */
 };
 
 #define DSP_HANG_TIMEOUTS 3u
@@ -75,7 +75,9 @@ enum dsp_restart_reason {
 struct dsp_info {
 	int state; /* 0 running, else the boot error (negative errno) */
 	bool powered_down;
-	bool gated;           /* powered down by clock gating (PW_DOWN refused) */
+	bool gated;           /* powered down without the DSP stopping by itself */
+	bool held;            /* somebody needs it running */
+	uint32_t free_ms;     /* since the last one ended */
 	bool hung;            /* taken for hung, restarted at the next hold or command */
 	uint32_t hangs;
 	uint32_t restarts;    /* hangs recovered by booting the stream again */
@@ -154,15 +156,15 @@ bool dsp_staging_busy(void);
 int dsp_mem_read(bool prog, uint16_t address, uint16_t *out, size_t n);
 int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);
 
-/* Standby power-down (PW_DOWN, or the clock gated when PW_DOWN is refused) when no playback
-   runs: -EBUSY while PCM plays or a command is in progress. The wake-up (reset, FAST, BRANCH). */
+/* Idles the DSP and stops its clock: -EBUSY while PCM plays or somebody holds it. The next hold or
+   dsp_wake() brings it back as it was. */
 int dsp_power_down(void);
 int dsp_wake(void);
 
 /*
  * Hang recovery (D123). A DSP that leaves DSP_HANG_TIMEOUTS commands in a row unanswered, leaves
  * the frame interrupt's command unanswered as long, doesn't answer after its clock comes back on
- * or doesn't answer PW_DOWN is taken for hung: two log lines say why and what was running, the
+ * or doesn't answer IDLE is taken for hung: two log lines say why and what was running, the
  * commands fail at once (-EIO; the interrupt's -EBUSY) and the next hold or command boots the
  * stream again (reset, records, BRANCH) instead. What anybody set up on the DSP before is gone
  * then; the holds stay counted. FW89's codecs and the PCM player set themselves up again.
