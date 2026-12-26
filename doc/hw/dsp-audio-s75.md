@@ -60,6 +60,13 @@ step 12, from the card.
 | 18 | **Mono graphs per rate:** fact 13's records with, at 32 kHz, the 0x09 block `8896 88DF …` (as in fact 17) and 0x5B `7D00`; at 48 kHz the 0x09 block `85CA 85EB …`, 0x5B `BB80` and the 0x39 block's eighth parameter `0080`. A 32 kHz mono file gets len 0x0280 (flag 8 every 20.00 ms), not 0x00A0. PMIC as fact 13 (0x52 = 0x72 once). | s75 | T-S75-ST 45.598240 s (32 kHz), 49.903147 s (48 kHz) | verified (traffic) |
 | 19 | **Channel order:** left first, as on the EL71 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 50): the capture holds 440 Hz left and 880 Hz right for the stereo files. Each start fades in as in fact 14 (the 32 kHz stereo file reaches −26.9/−23.2 dBFS after about 1.8 s). | s75 | WAV of T-S75-ST (2–13 s) | verified (emulated) |
 
+### Microphone
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 20 | **The S75's microphone uses the PMIC's converter over I2S2, not the DSP's voice converter.** The script has recording routes at Freq08 and Freq16 only. At Freq16 it starts the PMIC converter at 16 kHz (59 = 03, then 63), and changes DCONF_LIB word 0 to 8 samples a tick (4 at 8 kHz), the I2S clock word of DCONF_2S to 0x1020 (0x1010 at 8 kHz) and node 0203's value to 0001 (0003). The recorder is the EL71's ([dsp-audio-el71.md](dsp-audio-el71.md) facts 58 and 63). | s75 | `tools/audio_scripts.py sim` over the user's script | from the stock's script |
+| 21 | **16 kHz works and is flat:** with a microphone added to the emulator's board, 100 to 7500 Hz come out equal at −39.1 dBFS for −30 dBFS in, offset −0.6. **48 kHz doesn't:** with the PMIC converter, the I2S clock and the tick set to 48 kHz as for playback, the DSP stops answering commands (−110) and gives no block. | s75 | `fw89 mic` on a board file with a microphone at the PMIC's MIC1 | verified (emulated); 32 kHz not tried |
+
 ## Sequence (plain PCM on the S75)
 
 As on the EL71

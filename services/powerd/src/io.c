@@ -24,6 +24,7 @@
 #define LINES        16
 #define LOG_LINE_MAX 200
 #define KEYS         5 /* enum powerd_setting's ids are 1 .. 4 */
+#define STATE(key)   (KEYS + (key) - 1) /* a powerd_state key among the ids */
 
 /* About 40 settings' saves, or a session's log. */
 #define TIDY_ROOM 65536u
@@ -37,8 +38,8 @@ static struct {
 	char line[LINES][LOG_LINE_MAX];
 	long max[LINES];
 	unsigned head, count, dropped;
-	int32_t value[KEYS];
-	unsigned dirty; /* a bit per setting id */
+	int32_t value[KEYS + POWERD_STATES];
+	unsigned dirty; /* a bit per setting id, then per state key */
 	bool busy, started, log_failed, tidy;
 	bool held; /* a USB host holds /data: what is queued waits */
 	struct settings *set;
@@ -93,7 +94,19 @@ static int append(const char *line, long max) {
 	return 0;
 }
 
+static int save_state(int key, int32_t value) {
+	struct settings *s = settings_open(&powerd_battery_ns, FW89_VAR_SETTINGS, NULL);
+	int ret = s ? settings_set_int(s, (uint16_t)key, value) : -errno;
+	if (s)
+		settings_close(s);
+	if (ret < 0 && ret != -EBUSY)
+		printf("powerd: battery state %d not saved %d\n", key, ret);
+	return ret;
+}
+
 static int save(int id, int32_t value) {
+	if (id >= KEYS)
+		return save_state(id - KEYS + 1, value);
 	if (!W.set)
 		W.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, W.bus);
 	int ret = W.set ? settings_set_int(W.set, (uint16_t)id, value) : -errno;
@@ -186,6 +199,14 @@ void powerd_io_start(struct bus *bus) {
 			if (powerd_setting_key(id))
 				W.value[id] = settings_get_int(W.set, (uint16_t)id);
 	}
+	if (access(FW89_VAR_SETTINGS "/battery", F_OK) == 0) {
+		struct settings *s = settings_open(&powerd_battery_ns, FW89_VAR_SETTINGS, NULL);
+		if (s) {
+			for (int key = 1; key <= POWERD_STATES; key++)
+				W.value[STATE(key)] = settings_get_int(s, (uint16_t)key);
+			settings_close(s);
+		}
+	}
 	int ret = powerd_thread("powerd-io", POWERD_IO_PRIORITY, WRITER_STACK, writer);
 	if (ret != 0)
 		printf("powerd: writer thread failed %d\n", -ret);
@@ -219,6 +240,23 @@ int powerd_setting_set(int id, int32_t value) {
 	if (!W.started)
 		save(id, value);
 	return 0;
+}
+
+int32_t powerd_state_get(int key) {
+	return W.value[STATE(key)];
+}
+
+void powerd_state_save(int key, int32_t value) {
+	pthread_mutex_lock(&W.lock);
+	bool changed = value != W.value[STATE(key)];
+	W.value[STATE(key)] = value;
+	if (changed && W.started) {
+		W.dirty |= 1u << STATE(key);
+		pthread_cond_signal(&W.work);
+	}
+	pthread_mutex_unlock(&W.lock);
+	if (changed && !W.started)
+		save_state(key, value);
 }
 
 void powerd_charge_log_line(const char *line, long max) {

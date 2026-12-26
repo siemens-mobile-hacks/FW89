@@ -15,6 +15,7 @@
 #include <fw89/bus.h>
 #include <fw89/device.h>
 #include <fw89/media.h>
+#include <fw89/settings.h>
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <fw89/system/store.h>
@@ -1638,6 +1639,47 @@ void ui_charge_fault(void) {
 	ui_error_show(ui_tr("ui.charge_fault"));
 }
 
+static bool sys_on(int id) {
+	int32_t value;
+	return fw89_sys_get(id, &value) == 0 && value;
+}
+
+/* Closing locks, if so set, and goes to the idle screen: apps, their dialogs, playback and a call
+   go on, unlike with END, which cancels what is open. Opening always unlocks (the stock's:
+   doc/hw/keypad.md facts 21, 22). A ringing alarm isn't touched. */
+void ui_appmgr_slider(bool closed) {
+	bool was_locked = ui_status.locked;
+	ui_power_slider(closed);
+	if (ui_test.trace)
+		printf("ui: slider %s\n", closed ? "closed" : "open");
+	if (ui_power.charge_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
+		return;
+	if (sys_on(FW89_SYS_SLIDER_SOUNDS) && !ui_call_live() && !ui_ring_on() &&
+	        ui_sysmodal_get() != UI_SYS_ALARM)
+		sdk_audio_slider(closed);
+	if (!closed) {
+		if (was_locked) {
+			ui_status.locked = false;
+			ui_lock_hint_close();
+			ui_status_changed();
+		}
+		return;
+	}
+	if (!was_locked) {
+		if (!sys_on(FW89_SYS_SLIDER_LOCK))
+			return;
+		ui_status.locked = true;
+		leave_fg();
+		menu_open = sw_open = false;
+		ui_call_close_dialler();
+		show_front();
+		ui_toast_show(ui_tr("ui.keypad_locked"), FW89_ICON_LOCK_SIMPLE);
+		ui_status_changed();
+	}
+	if (!ui_call_live())
+		ui_power_screen_off(was_locked ? 0 : LOCK_SCREEN_OFF_MS);
+}
+
 /* Only on the idle screen: elsewhere the event is dropped, and powerd sends it again after the
  * next key and a full timeout. */
 void ui_autolock(void) {
@@ -1932,6 +1974,24 @@ static void dispatch(const struct fw89_key *k) {
 		pressed_role[k->code] = k->role + 1;
 	ui_screen_key(ui_front(), k);
 	show_front();
+}
+
+void ui_appmgr_headset_button(bool hold) {
+	struct fw89_app *video = app_by_id("video");
+
+	if (ui_test.trace)
+		printf("ui: headset button %s\n", hold ? "hold" : "short");
+	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM)
+		return;
+	if (ui_call_live()) {
+		struct fw89_key k = {.type = FW89_KEY_PRESS,
+		        .role = ui_call_ringing() ? FW89_ROLE_SEND : FW89_ROLE_END};
+		ui_call_key(&k);
+	} else if (!hold) {
+		dispatch(&(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_PLAY_PAUSE});
+	} else if (!video || fg != video || sw_open) {
+		fw89_media_next();
+	}
 }
 
 /* The keys with hold actions, whose short presses are deferred: * only in a terminal. */

@@ -39,7 +39,7 @@ static const struct reg clock_regs[] = {
 };
 
 static const struct reg ebu_regs[] = {
-        REG(EBU_CON, 0x04000000),
+        REG(EBU_CON, 0x00000000),
         REG(EBU_ADDRSEL(1), 0xA8000031),
         REG(EBU_BUSCON(1), 0x30720200),
         REG(EBU_SDRMCON(0), 0x00D7A870),

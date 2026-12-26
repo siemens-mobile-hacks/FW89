@@ -69,6 +69,8 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 | 18 | S75 codes (ID 0x20). Column 6, KP_IN1/2: 0x11 and 0x1D, the same codes as the EL71. Column 8, KP_IN0–4: 0x0C, 0x0E, 0x0D, 0x14, 0x15. In bsp names that is END, VOLUME_DOWN, VOLUME_UP, CAMERA, PLAY_PAUSE, so 0x0D = volume up, 0x0E = volume down, 0x14 = camera, 0x15 = the S75's PLAY_PAUSE. The stock CamUI key observer (FUN_a067fd40) names 0x14 "Camera Key", 0x1D "TASK key" and 0x11 "OPERATOR_KEY". The FAK defaults (records of 0x48 bytes from A082D804) give LEFTJOKER = NAT_MEDIA_PLAYER, RIGHTJOKER = NAT_INT_BROWSER, SIDEKEY1 = NAT_CAM_TAKE_PICT, SIDEKEY2 = NAT_MEDIA_PLAYLAST, SIDEKEY3/4 = volume up/down, and DIRECTCALL = none. | s75, el71 | Ghidra data A08088DC; Ghidra FUN_a067fd40; data A082D804 | from stock code |
 | 19 | **EL71 names.** [1,6] is the key the schematic labels DIRECT LINE (code 0x11, the S75's OPERATOR key, bsp `BROWSER`). [2,6] is the key labelled MUSIC (0x1D, the S75's TASK key, bsp `MUSIC`). [2,10], the side push-to-talk key, is code 0x15, the S75's PLAY_PAUSE, and bsp `PLAY_PAUSE`; the firmware has no separate push-to-talk code. [1,10] is the camera key (0x14), [3,10] volume up (0x0D), [4,10] volume down (0x0E). In the stock EL71 at idle, [1,6] (QEMU F5) opens the music library and [2,6] (F6) opens the media player and starts playback; [2,10] (F7) and [1,10] (F8) show nothing. **FW89's roles** (`boards/el71.toml`, D20): app switcher [1,6], play/pause [2,6], music [2,10]. By the stock codes the last two would be the other way round; the swap is wanted. | el71 | facts 16–18; schematic (board-el71.md fact 4); stock runs in the emulator, one boot per key | from stock code, verified (emulator) |
 | 20 | **\* held at power-on.** \* is a matrix key in every board's table (EL71, E71, S75, S68 and the 16 SGOLD boards of the sgold-132x176 image; boardgen `keys`), never on END's input line, so an END still held to switch on hides nothing (fact 6): column 7 on every board, row KP_IN0 on the SGOLD phones (END on KP_IN1) and KP_IN4 on the SGOLD2 phones (END on KP_IN0). Held since power-on, it shows in PORT0–2 once the controller is set up (facts 4, 7: the matrix is rescanned every 100 ms while a key is held), so 100 ms after `input_init` the ports say whether it is down. Neither the stock boot (bootcore, S66/S65/EL71/S75 stock start-up up to FW89) nor FW89 had a power-on function on \*: in the emulator each of those boots to FW89's UI with \* held from the start. The SK65's COP8 (sgold-sk65.md) reports a held key as a press, read at the same time | el71, s75, s66, s65 | `test/emu/cpu_star_test.py`; boardgen tables | verified (emulator) |
+| 21 | **Stock slider positions.** After the debounce, state 1 of fact 15 (pin 99 high, pin 39 low) goes out as pseudo-key 0x18, **open**; state 2 (pin 99 low, pin 39 high) as 0x16, **closed**; state 3 (both high, between the ends) as 0x17. The light's handler takes 0x17 and 0x18 as open: display and keypad are lit, locked or not. On 0x16 the keypad's light goes out and stays blocked until the slider opens, and the display's goes out too if the keys are locked already | el71 | Ghidra /EL71 `slider_process_debounced_event` A04B84E8, `slider_get_transition` A04B8110, `keypad_report_accessory_step` A04B892C, `Kbd_UpdateLightOnKeyEvent` A08DD0D6 (pointer at A8DF3500) | from stock code |
+| 22 | **What the stock's UI does.** Closing: to the idle screen, and with the slide lock set and the keys unlocked, the "locked" pop-up and the lock; with another application in front it asks "Continue?" first. Opening always unlocks, whatever locked the keys. Both have a sound, and the idle screen comes 100 ms after opening | el71 | Ghidra /EL71 `IdleUI_HandleSliderEvent` A0671CBA, `SliderUI_HandleClose` A0671C12, `KbdUnlock` A08DD386 | from stock code |
 
 ## FW89's driver
 
@@ -84,7 +86,10 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
    (`doc/ui/tokens.json` motion.longPressMs). Repeats come 500 ms after the press and then every 150
    ms, for every key but END.
 4. A slider edge disables both lines. 97 ms later (fact 15) both lines are re-enabled, then the
-   levels are read, and a slider event carries them if they changed.
+   levels are read, and a slider event carries them if they changed. `input_slider_closed()` takes
+   levels 2 (fact 21) as closed and everything else as open: a phone between the ends is lit and
+   unlocked, as the stock lights it. What the UI and powerd do with it:
+   [ui/README.md](../ui/README.md#conventions), [powerd.md](../powerd.md).
 5. 100 ms after `input_init` the input thread reads PORT0–2 once (fact 20) and keeps the keys held
    then for the whole boot (`input_held_at_start`). Scans queued before that wait, with their times,
    so a held \* is never reported. END let go before the controller ran raises no scan: this read
@@ -102,13 +107,21 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
   while the phone idles and falls behind under load. A test must wait for the phone's own output
   (the release line) before the next step; `test/emu/key_log.py` does.
 - The EL71's slider can be moved in the emulator: it is a sensor on both pins (`siemens-el71.toml`
-  `[peripheral.SLIDER]`).
+  `[peripheral.SLIDER]`): `emu.py mon NAME qom-set /machine/peripheral/SLIDER open false`. Its pins are
+  low at their end of the travel, so open is levels 1 and closed 2, as in fact 21.
 
 ## Open questions
 
-- Which slider state means open on a phone, and where OPEN_CLOSE_SW2 (pin 39) comes from (fact 15;
-  board-el71.md facts 12, 14).
+- Where OPEN_CLOSE_SW2 (pin 39) comes from (fact 15; board-el71.md facts 12, 14).
 - CON's field meaning on hardware (fact 5), and the stock timer tick length (fact 15).
 - Whether real hardware raises INT0 only on a change, as the emulator does (fact 7). If it raises it
   on every rescan, events don't change, but there would be one interrupt every 100 ms while a key is
   held.
+
+## To test on a phone
+
+- **EL71 slider:** with "Lock on close" set, close the phone with an app open: "Keypad locked", the idle
+  screen, dark after 3 s, no light under the slider. Open it: lit, keypad included, unlocked, the app
+  still in the switcher. If closing does nothing, send `fw89 key-log` with the slider opened and closed:
+  the levels must be 1 (open) and 2 (closed).
+- The same during a song and a call: both go on.

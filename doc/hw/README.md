@@ -136,6 +136,7 @@ Step-by-step, where order matters.
 | [gsm-l1-calibration.md](gsm-l1-calibration.md) | the calibration blocks |
 | [gsm-l1-sgold.md](gsm-l1-sgold.md) | layer 1 on the PMB8875 |
 | [gsm-call.md](gsm-call.md) | the stock's call control |
+| [gsm-layer3.md](gsm-layer3.md) | the stock's radio resource and mobility management: causes, counters and timers |
 | [radio-capabilities.md](radio-capabilities.md) | what the stock announces to the network |
 | [sim.md](sim.md) | the SIM's supply, activation and protocol |
 

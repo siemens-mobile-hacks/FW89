@@ -426,7 +426,7 @@ For files made otherwise: MPEG-4 Part 2 without B-frames at 320 × 240 or less, 
 - **Emulator:** `test/emu/video_test.py --board el71|s75`; `--only` takes `codecs`, `large`,
   `modes`, `summary`, `opus`, `aac`, `fir`, `drops`, `overlay` or `cardloss`. The run without it
   also checks the turn's direction and the stacks on deeply nested files. `--yuv` runs it with the
-  colour matrix on. `--files DIR [--seconds N] [--icount]` plays a folder of your own files; never
+  colour matrix on. `--files DIR [--seconds N]` plays a folder of your own files; never
   commit them.
 
 ## Not done

@@ -2,8 +2,7 @@
 # The Camera's keys while the viewfinder streams (the emulated OV9650 at 15 frames/s): each key's
 # time from its scan to its frame on screen, on the phone's clock (ui-stats total + queued). On
 # the handset the viewfinder's worker kept the CPU at the UI's priority, so keys waited seconds
-# (2026-12-20). Run with --icount shift=4,sleep=off, about the handset's speed (check.sh
-# camera-latency).
+# (2026-12-20). Run with --memory-timing (check.sh camera-latency).
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 expect home
@@ -21,7 +20,7 @@ key soft_right
 expect camera/viewfinder
 max-latency soft_right 400
 key center                      # record: "Recording" at once
-max-latency center 400
+max-latency center 190      # 90-118 ms; 259-333 with the worker above the UI
 sleep 3
 key center                      # stop
 log camera: recording \S+/VID_\d+\.mp4 ended

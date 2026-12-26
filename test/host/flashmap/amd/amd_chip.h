@@ -40,6 +40,14 @@ extern unsigned amd_word_programs, amd_buffer_programs, amd_erases;
 enum amd_inject { AMD_OK, AMD_DQ5, AMD_ABORT, AMD_STUCK };
 extern enum amd_inject amd_inject_next;
 
+/* The cycle after this many is a data abort (longjmp 2 to amd_panic_jmp), before it reaches the chip
+ * or, with amd_fault_after, once it has. */
+extern unsigned amd_fault_in;
+extern bool amd_fault_after;
+/* The chip takes any cycle, as the datasheet says: a wrong one in a write-buffer load aborts it,
+ * others end the sequence or, while busy, do nothing. */
+extern bool amd_any_cycle;
+
 extern jmp_buf amd_panic_jmp;
 extern char amd_panic_msg[256];
 

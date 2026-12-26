@@ -40,7 +40,7 @@ static int writes;
 static int fail_in = -1;  /* the write after this many more fails (-1: none) */
 static bool fail_applied; /* the failing write still reached the PMIC: a timeout after the end */
 static bool held_off = true;
-static bool fail_read, stuck_boost, drained;
+static bool fail_read, stuck_boost, drained, settled, settled_twice;
 static uint8_t stuck_low; /* PWM1 bits that read back 0 */
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
@@ -103,6 +103,13 @@ bool hal_w2182_flash_held_off(void) {
 void hal_msleep(uint32_t ms) {
 	if (ms == 20 && pmic[CONTROL] == 0x3A && pmic[PWM1])
 		drained = true;
+	/* The stock's 2 ticks between the boost and its load (doc/hw/backlight.md fact 13), and on the
+	   E71 again before the first level. */
+	bool boost = e71() ? pmic[SUPPLY2] & VBOOST : pmic[CONTROL] == 0x3E;
+	if (ms >= 9 && boost && pmic[ENABLE] == 0x07)
+		settled = true;
+	if (ms >= 9 && boost && pmic[ENABLE] == 0x05 && pmic[PWM1] == 0)
+		settled_twice = true;
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
@@ -218,6 +225,36 @@ static void test_s75_wake_check(void) {
 }
 #endif
 
+/* The keypad dark under a closed slider: PWM2 stays 0 at any level, the display is as before. */
+static void test_keypad(void) {
+	const uint8_t pwm2 = D1094XX_LIGHT_PWM2;
+
+	CHECK_INT(hal_light_init(), 0);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK_INT(hal_light_keypad(false), 0);
+	CHECK(pmic[PWM1] == 8 && pmic[pwm2] == 0);
+	CHECK_INT(hal_light_display(16), 0);
+	CHECK(pmic[PWM1] == 16 && pmic[pwm2] == 0);
+	CHECK_INT(hal_light_display(0), 0);
+	CHECK_INT(hal_light_display(16), 0);
+	CHECK(pmic[PWM1] == 16 && pmic[pwm2] == 0);
+	CHECK_INT(hal_light_keypad(true), 0);
+	CHECK(lit(16));
+	/* While dark only the state changes. */
+	CHECK_INT(hal_light_display(0), 0);
+	writes = 0;
+	CHECK_INT(hal_light_keypad(false), 0);
+	CHECK_INT(hal_light_keypad(true), 0);
+	CHECK_INT(writes, 0);
+	/* A failed write: the next level runs the whole on sequence. */
+	CHECK_INT(hal_light_display(8), 0);
+	fail(0, false);
+	CHECK_INT(hal_light_keypad(false), -ETIMEDOUT);
+	CHECK_INT(hal_light_keypad(true), 0);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+}
+
 static void test_boost_off(void) {
 	for (int at = 0; at < 3; at++) {
 		CHECK_INT(hal_light_display(8), 0);
@@ -249,6 +286,17 @@ static void test_rest_low(void) {
 	CHECK(gpio[FW89_GPIO_LED_FL_OFF] == (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW));
 }
 
+static void test_settle(void) {
+	CHECK_INT(hal_light_display(0), 0);
+	settled = settled_twice = false;
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(settled && settled_twice == e71());
+	settled = false;
+	CHECK_INT(hal_light_levels(16, 5), 0);
+	CHECK(!settled && pmic[PWM1] == 16 && pmic[D1094XX_LIGHT_PWM2] == 5);
+	CHECK_INT(hal_light_display(0), 0);
+}
+
 /* A board wired with the other step-up (a hardware change, or a revision of the phone) gets the
  * other path from its descriptor alone, and never the first one's enable. */
 static void test_other_path(void) {
@@ -277,8 +325,10 @@ static void test_other_path(void) {
 int main(void) {
 	test_on_off_on();
 	test_failed_on();
+	test_settle();
 	test_failed_level();
 	test_failed_off();
+	test_keypad();
 	test_boost_off();
 #if FW89_IMAGE_HAS_S75
 	test_s75_refused();

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Java speed in the emulator (doc/java.md, "Speed"), on the debug image.
 
-  test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory|icount]
+  test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory]
                          [--jar PATH --shot-after S] [--profile N] [--profile-after S] [--flag-file NAME]
                          [--profile-from REGEX] [--profile-until REGEX] [--settle S] [--pcs FILE]
 
@@ -15,9 +15,8 @@ up to --shot-after seconds into build/run/<name>/ (bench-NNN.png): a benchmark t
 results on the screen is read from the last one; one that prints "Bench: total" (the format of
 bench.jar) ends there.
 
---timing: "default" (the emulator counts ARM9E cycles at the CPU's clock), "memory" (adds the
-emulator's memory cost model, PMB887X_MEMORY_TIMING=1: the closer to the phone) or "icount"
-(one instruction every 8 ns). Compare builds in the same mode; none is the phone's speed.
+--timing: "default" (the emulator counts ARM9E cycles at the CPU's clock) or "memory" (adds
+the emulator's memory cost model, PMB887X_MEMORY_TIMING=1: the closer to the phone). Compare builds in the same mode; neither is the phone's speed.
 
 --profile N: while the benchmark runs, samples the CPU's PC N times through the QEMU monitor
 (every 5 ms of wall time, until --profile-until matches the console) and prints the hottest
@@ -113,7 +112,7 @@ def main():
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--pcs', type=Path, help='write every sampled PC and its count to this file')
-    p.add_argument('--timing', choices=('default', 'memory', 'icount'), default='default')
+    p.add_argument('--timing', choices=('default', 'memory'), default='default')
     p.add_argument('--jar', type=Path)
     p.add_argument('--shot-after', type=int, default=240)
     p.add_argument('--profile', type=int, default=0, metavar='N')
@@ -161,14 +160,11 @@ def main():
         shutil.rmtree(data, ignore_errors=True)
 
     env = dict(os.environ)
-    extra = []
     if a.timing == 'memory':
         env['PMB887X_MEMORY_TIMING'] = '1'
-    elif a.timing == 'icount':
-        extra = ['--icount', 'shift=3,sleep=off']
     log = ROOT / 'build/run' / name / 'serial.log'
     run([PY, 'tools/emu/emu.py', 'start', name, '--device', f'siemens-{board}', '--flash',
-         flash_bin, '--serial'] + extra, env=env)
+         flash_bin, '--serial'], env=env)
     samples = collections.Counter()
     mon = None
     try:

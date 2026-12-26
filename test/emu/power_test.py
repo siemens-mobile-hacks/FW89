@@ -4,7 +4,7 @@
 power-off (doc/hw/pmic.md, "Switching off").
 
 For one board: builds FW89's debug image, makes a flash from the user's fullflash and boots it
-with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, three starts:
+with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, four starts:
   1. "fw89 power-info": the PMIC identification is supported, the start-up record (boot reason)
      is logged, the battery reads emu.py's BATTERY_MV within 2 % with the phone's own
      calibration, the RTC is running and CLOCK_REALTIME is its time (the emulator seeds it with
@@ -27,6 +27,8 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
   3. After another reset: the hang test. "fw89 wdt-hang 1000" registers a client that never
      beats; the console names it, PM_WADOG stops toggling within the lease and the PMIC's
      watchdog switches the phone off.
+  4. Switched on again: the hang's report is copied from the EXIT log to /data and names the
+     client, and dmesg.log names the report.
 All PM_WADOG intervals while FW89 serves it stay inside the PMIC's window. Trace times are the
 guest's virtual time, which runs slower than the host's clock; the checks use them, not waits.
 The instance is stopped. Screenshots of the boot screen and the shutdown screen go to
@@ -76,6 +78,7 @@ CHECK_S = 2.2
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
 SHORT_MS = 120
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
+COPIED = re.compile(rb'logs: crash report /data/fw89var/logs/(crash-\d+\.log) from EXIT seq \d+')
 # Two generated fixtures, about 13 s each: still playing when the switch-off comes.
 SONG, NEXT = '/data/music/samples/03-spring-sea.flac', '/data/music/samples/01-morning-waltz.mp3'
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed')
@@ -397,18 +400,18 @@ def check_poweroff(phone, since, failures):
                         'POWEROFF write')
 
 
-def saved_log(phone):
-    """/data's dmesg.log of the stopped phone. Read through sieffs, which keeps a short append in
-    pieces of 16 bytes."""
+def saved_log(phone, file):
+    """A file of /data's logs of the stopped phone, '' without it. Read through sieffs, which keeps a
+    short append in pieces of 16 bytes."""
     m = re.search(rb'data: /data sieffs, (\d+) blocks of (\d+) KiB at (0x[0-9a-f]+)', phone.log())
-    out = ROOT / 'build/run' / phone.name / 'dmesg.log'
+    out = ROOT / 'build/run' / phone.name / file
     out.unlink(missing_ok=True)
     subprocess.run([fw89.build_mksieffs(), ROOT / 'build/run' / phone.name / 'flash.bin',
                     str(int(m[3], 16) - 0xA0000000), str(int(m[2]) * 1024), m[1].decode(),
                     fw89.DATA_LAYOUT[phone.board].upper(), 'FFS_0', '2048', 'get',
-                    '/fw89var/logs/dmesg.log', out],
-                   env={**os.environ, 'SIEFFSIMG_RO': '1'}, check=True)
-    return out.read_text(errors='replace')
+                    f'/fw89var/logs/{file}', out],
+                   env={**os.environ, 'SIEFFSIMG_RO': '1'})
+    return out.read_text(errors='replace') if out.exists() else ''
 
 
 def check_hang(phone, failures):
@@ -534,13 +537,26 @@ def main():
         elif reset(phone, failures, 'second reset') is None:
             raise StopIteration
         check_hang(phone, failures)
-        # dmesg.log names the hung client: the next start's log is all a phone's owner has.
-        emu_ok('stop', name)
-        if 'wdt: wdt-hang missed its heartbeat' in saved_log(phone):
-            print('hang: the reason is in dmesg.log', flush=True)
-        else:
-            failures.append('hang: the reason did not reach dmesg.log before the switch-off')
         check_window(phone, failures)
+        # The report is in the EXIT log: the next start copies it to /data and names it in the log.
+        emu_ok('stop', name)
+        kept = phone.dir.with_name(f'{name}-kept.bin')
+        shutil.copyfile(phone.dir / 'flash.bin', kept)
+        run([kept if x == flash else x for x in start])
+        kept.unlink()
+        if not phone.wait(BOOTED, 0, 120) or not phone.wait(COPIED, 0, 60):
+            failures.append('hang: the next start did not copy the report')
+            raise StopIteration
+        if phone.command('logs flush', rb'logs: flush[^\r\n]*\r?\n') is None:
+            failures.append('hang: no answer to "fw89 logs flush"')
+        emu_ok('stop', name)
+        copied = COPIED.search(phone.log())
+        if copied.group(0) not in saved_log(phone, 'dmesg.log').encode():
+            failures.append('hang: dmesg.log does not name the crash report')
+        if 'wdt-hang missed its heartbeat' not in saved_log(phone, copied.group(1).decode()):
+            failures.append('hang: the crash report does not name the client')
+        else:
+            print(f'hang: the reason is in {copied.group(1).decode()}', flush=True)
     except StopIteration:
         pass
     finally:

@@ -64,6 +64,7 @@ static struct {
 	uint8_t sha256[SHA256_BYTES];
 	struct rs_state rs;
 	struct user users[AUDIO_ROUTE_USERS];
+	bool wide_mic;      /* the request opens a 16 kHz recording */
 	bool deferring;     /* waits suspend the request (a volume change) */
 	uint64_t resume_us; /* when the suspended request goes on */
 	bool off_pending;   /* the suspended request is "off": park the pins after it */
@@ -102,8 +103,27 @@ static int op_pmic(void *ctx, uint8_t reg, uint8_t value) {
 	return ret;
 }
 
+/*
+ * The SGOLD2's own voice converter: its part of DCONF_2S has 0x0060 in word 0 and BCON in word 3
+ * (doc/hw/dsp-audio-el71.md, "Microphone"). The scripts set it to 16 kHz only for a headset's
+ * microphone, so a 16 kHz recording from the phone's own takes the rate bits those requests have.
+ * The S75 records through the PMIC's converter, which its script sets.
+ */
+#define AFE_PART    0x0060u
+#define AFE_BCON    3u
+#define AFE_TXSTART 0x0020u
+#define AFE_16KHZ   0x0044u /* RXRATE 1, TXRATE */
+
 static int op_dsp(void *ctx, unsigned int pipe, uint16_t id, const uint16_t *words, size_t n) {
+	uint16_t w[20];
+
 	(void)ctx;
+	if (rt.wide_mic && id == DSP_CMD_DCONF_2S && n > AFE_BCON && n <= sizeof(w) / sizeof(w[0]) &&
+	        words[0] == AFE_PART && (words[AFE_BCON] & AFE_TXSTART)) {
+		memcpy(w, words, n * sizeof(w[0]));
+		w[AFE_BCON] |= AFE_16KHZ;
+		words = w;
+	}
 	return dsp_audio_command((enum dsp_pipe)pipe, id, words, n);
 }
 
@@ -402,7 +422,10 @@ static int open_locked(enum audio_route_user user, const struct audio_route_conf
 	u->pending_step = 0;
 	/* Open even when the request fails, so that the caller's close takes the path back. */
 	u->open = true;
-	return request(entry, sel, device, false);
+	rt.wide_mic = user == AUDIO_ROUTE_RECORD && c->rate == DSP_MIC_WIDE;
+	ret = request(entry, sel, device, false);
+	rt.wide_mic = false;
+	return ret;
 }
 
 static int close_locked(enum audio_route_user user) {

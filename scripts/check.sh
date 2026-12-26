@@ -102,8 +102,8 @@ declare -A DESCRIPTION=(
 emu_tests() {
 	emu_test usb "el71 e71 s75 s68" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
 	emu_test usb-serial "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --serial-usb
-	emu_test usb-idle "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
-	emu_test --alone usb-uart "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
+	emu_test usb-idle "el71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
+	emu_test --alone usb-uart "el71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
@@ -265,6 +265,9 @@ emu_tests() {
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
+	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
+	emu_test --parts 'hang panic flash sleep' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
+	emu_test --parts 'hang panic flash sleep' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
@@ -330,12 +333,12 @@ emu_tests() {
 	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
-		--camera image:shapes --device siemens-el71+ov9650
-	# The Camera's keys while the viewfinder streams, at about the handset's CPU speed (icount):
+		--camera image:shapes
+	# The Camera's keys while the viewfinder streams, with the memory cost model:
 	# scan to screen within a budget on the phone's clock, Settings, the video switch, recording
 	emu_test camera-latency el71 '^(latency|ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build \
 		--keys-only --walk test/emu/camera-latency.walk --camera image:shapes \
-		--device siemens-el71+ov9650 --icount shift=4,sleep=off
+		--memory-timing
 	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
 	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
@@ -424,6 +427,10 @@ emu_tests() {
 	# Alone: the "+++" guards and sieobex's response timeouts run on the host's clock.
 	emu_test --alone obex 'el71 s75' '^(at|info|sieobex|console|FAIL|PASS)' \
 		test/emu/obex_test.py --no-build
+	# A PC's whole session on a phone in use: GSM off, a cable the EL71 doesn't know, keys pressed. No
+	# console byte in the dialogue, no SCCU sleep during it, the console back, a client gone mid-PUT.
+	emu_test --alone obex-session 'el71 s75' '^(sleep|session|console|reopen|FAIL|PASS)' \
+		test/emu/obex_session_test.py --no-build
 	# D128 speed negotiation: AT+IPR's list, the fallbacks (silence, "+++", the cable), sieobex at
 	# 115200 and at the fastest speed (with $FW89_SIEOBEX a sieobex that negotiates). Alone: the
 	# "+++" guards and sieobex's timeouts run on the host's clock. s66 with CHECK_BOARDS.
@@ -554,6 +561,9 @@ emu_tests() {
 	emu_test powerd 'el71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
+	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
+	emu_test slider 'el71' '^(files|before|close|dark|open|dim|FAIL|PASS)' \
+		test/emu/slider_test.py --no-build
 	# Charging (doc/powerd.md, D98): CHARGE_CONTROL and GPIO 44 per path against the stocks'
 	# documented writes on every phone, a pause, a fault, USB refused, the diagnostics view
 	# (screenshots in tmp/charge-shots)
@@ -624,8 +634,10 @@ emu_tests() {
 	# Settings > Storage > Erase drives on the debug image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (waits and key
 	# pauses in the phone's time)
-	emu_test --parts 'erase resize' erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|resize|FAIL|PASS)' \
+	emu_test --parts 'erase resize stock' erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
+	emu_test --parts stock erase-drives-spansion s75 '^(stock|sizes|FAIL|PASS)' \
+		test/emu/erase_drives_test.py --no-build --spansion
 	# D125: the stock /cache's format cut: the question once the UI is up (golden), Not now, the
 	# Settings > Storage row asking again, Format (golden), and /cache formatted after a reset
 	emu_test --alone cut-format 'el71 s75' '^(found|again|FAIL|PASS)' \

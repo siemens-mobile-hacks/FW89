@@ -47,6 +47,7 @@
 #define L2_POOL    3
 #endif
 #define VECTORS_VA 0xFFFF0000u
+#define DEVICES_VA 0xF0000000u
 #define PAGE_SIZE  4096u
 
 static uint32_t g_l1[L1_ENTRIES] __attribute__((aligned(16384), section(".pgtable.l1")));
@@ -172,8 +173,9 @@ void pmb887x_mmu_init(void) {
 
 	uint32_t sctlr;
 	__asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-	sctlr &= ~(CR_R | CR_A);
-	sctlr |= CR_M | CR_C | CR_I | CR_V | CR_S;
+	sctlr &= ~CR_R;
+	/* A: an unaligned access aborts, as in the stock, instead of moving rotated data. */
+	sctlr |= CR_A | CR_M | CR_C | CR_I | CR_V | CR_S;
 	__asm__ volatile("mcr p15, 0, %0, c1, c0, 0\n\t"
 	                 "nop\n\t"
 	                 "nop"
@@ -236,6 +238,10 @@ static uint32_t *split(uint32_t va) {
 	if ((*l1 & PMD_TYPE_MASK) == PMD_TYPE_COARSE)
 		return (uint32_t *)(*l1 & PMD_COARSE_TEX_MASK);
 	if ((*l1 & PMD_TYPE_MASK) != PMD_TYPE_SECT)
+		return NULL;
+	/* g_l2dyn is in SDRAM. The code that runs while SDRAM refreshes itself uses device registers, so
+	   their sections stay whole; the SRAM's MiB has its table in g_l2 (doc/sleep.md). */
+	if (va >= DEVICES_VA)
 		return NULL;
 	for (unsigned i = 0; i < L2_DYN; i++) {
 		if (g_l2dyn_used & (1u << i))

@@ -57,7 +57,7 @@ sooner (more noise) until the sensor lowers its frame rate: night mode on the Om
 (chosen by FW89; the stock leaves it off but runs slower), the stock's own AE zone limit on the
 MT9M111. A recording's pictures carry their times, so a lower rate in the dark plays correctly.
 
-**What is verified where.** In the emulator (OV9650 model, `siemens-el71+ov9650` and `siemens-e71`):
+**What is verified where.** In the emulator (OV9650 model, `siemens-el71` and `siemens-e71`):
 the dummy pixel change and the frame period (`fw89 camera-bench cif`: 66.3 ms measured, 66.5 by the
 registers; `camera: stream N frames, X ms apart` at each stop), stills at the stock's timing,
 recordings at 14.3-14.7 frames/s at 176 x 144. The model has no exposure, gain, night mode or

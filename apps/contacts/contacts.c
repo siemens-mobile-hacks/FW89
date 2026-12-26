@@ -519,7 +519,8 @@ static void export(struct state *st) {
 		if (access(st->path, F_OK))
 			break;
 	}
-	int n = fw89_contact_export(st->path);
+	/* An export never replaces one, not even the last of these names. */
+	int n = access(st->path, F_OK) ? fw89_contact_export(st->path) : -EEXIST;
 	if (n < 0) {
 		add_line(st, fw89_tr(n == -ENOSPC ? "files.err_card_full" : "contacts.export_failed"), 0);
 		return;

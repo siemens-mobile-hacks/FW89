@@ -114,14 +114,28 @@ def build(out, lang):
         array(out, 'uint16_t', name + '_offsets', offsets)
         array(out, 'uint8_t', name + '_endings', endings)
 
-    print(f'static const char {name}_phrases[] =', file=out)
+    # Our own pairs first, filled up with the counted ones; the frequent words are found first.
+    own = {}
     for line in (ROOT / 'next.txt').read_text(encoding='utf-8').splitlines():
         prev, *choices = line.split()
         if prev[0] in alphabet:
-            for word in [prev, *choices]:
-                assert 1 <= len(word) <= 24 and all(c in alphabet for c in word)
-            print('"' + r'\0'.join([prev, *choices]) + r'\0\0"', file=out)
+            own[prev] = choices
+    phrases = {}
+    for line in (ROOT / (lang + '.pairs')).read_text(encoding='utf-8').splitlines():
+        prev, *choices = line.split()
+        phrases[prev] = list(dict.fromkeys(own.pop(prev, []) + choices))[:5]
+    phrases.update(own)
+    assert set('.,*') <= set(phrases)
+    size = 0
+    print(f'static const char {name}_phrases[] =', file=out)
+    for prev, choices in phrases.items():
+        for word in [prev, *choices]:
+            assert 1 <= len(word) <= 24 and (word in '.,*' or
+                                             all(c in alphabet + "'" for c in word.lower()))
+        size += sum(len(w.encode()) + 1 for w in [prev, *choices]) + 1
+        print('"' + r'\0'.join([prev, *choices]) + r'\0\0"', file=out)
     print(';', file=out)
+    print(name, len(phrases), 'words with a next one,', size, 'bytes')
     print(f'const struct t9_dictionary {name}_v1 = {{', file=out)
     print(f'    .words = {{{name}_start, {name}_bits}}, .phrases = {name}_phrases,', file=out)
     if lang == 'ru':

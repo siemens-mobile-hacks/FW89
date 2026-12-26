@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The recorder's frame rate through the real camera path (D140, amendment "recording codecs
-compared"): the emulated EL71 with an OV9650 (`siemens-el71+ov9650`) sees a looped clip
+compared"): the emulated EL71 with an OV9650 sees a looped clip
 (`--camera video:FILE`, played in guest time), and `fw89 camera-record` records it through the
 CIF capture, the preview every 4th picture and the encoder, in MP4 (MPEG-4 Part 2 + AAC-LC) and
 AVI (Motion JPEG + IMA ADPCM) at 176x144 and 320x240, with micfeed's tone as the microphone.
@@ -50,7 +50,7 @@ def main():
          '--base', Path(base).resolve(), '--out', flash])
     v.make_card(card, work / 'empty')
     log = ROOT / 'build/run' / a.name / 'serial.log'
-    feed = start_mic(a.name, 'el71+ov9650', flash, work / 'mic.wav', '--sdcard', card, '--wav',
+    feed = start_mic(a.name, 'el71', flash, work / 'mic.wav', '--sdcard', card, '--wav',
                      '--camera', f'video:{a.clip.resolve()}')
     try:
         if not feed or not uidemo.emu_ok('wait', a.name, '--serial', r'fw89_main: ui -?\d+',

@@ -21,6 +21,11 @@
 #define HAL_ALWAYS_INLINE inline __attribute__((always_inline))
 #endif
 
+/* The images with the crash writer (cfi_crash.c). */
+#if !defined(FW89_RAMBOOT) && !defined(FW89_UPDATER)
+#define CFI_RECOVERS 1
+#endif
+
 /* AMD status bits (doc/hw/nor-flash.md fact 30). */
 #define CFI_AMD_DQ1 (1u << 1) /* write-buffer abort */
 #define CFI_AMD_DQ5 (1u << 5) /* exceeded timing limits */
@@ -30,6 +35,10 @@
 HAL_CFI_FN uint16_t cfi_get(uint32_t addr);
 HAL_CFI_FN uint32_t cfi_irq_mask(void);
 HAL_CFI_FN void cfi_irq_restore(uint32_t cpsr);
+/* Whether an interrupt waits for cfi_irq_restore(cpsr); false when cpsr has them masked too. */
+HAL_CFI_FN bool cfi_irq_waiting(uint32_t cpsr);
+/* The STM's microseconds, read without leaving SRAM. */
+HAL_CFI_FN uint32_t cfi_time_us(void);
 /* The chip at addr answered with AMD's command set: hal_cfi_put() checks its cycles from now on
  * with cfi_amd_allowed() instead of the Intel/ST rule. */
 HAL_CFI_FN void cfi_set_amd(uint32_t addr);
@@ -37,6 +46,15 @@ HAL_CFI_FN void cfi_set_amd(uint32_t addr);
 /* Non-zero while a command sequence holds IRQ masked (cfi_irq_mask() without its restore yet):
  * a panic seen then came from inside the driver, with the chip possibly half-way through. */
 HAL_CFI_FN uint32_t cfi_in_sequence(void);
+
+#ifdef CFI_RECOVERS
+/* cfi_crash.c, in a panic out of such a sequence: from here on hal_cfi_put() lets through what ends
+ * one without changing a cell. The address of the last cycle, and whether its chip is AMD's. */
+HAL_CFI_FN uint32_t cfi_recover_begin(bool *is_amd);
+HAL_CFI_FN void cfi_recover_end(void);
+/* cfi_amd.c: forgets the sequence. The DYB cycles sent (0: none), with their sector and value. */
+HAL_CFI_FN unsigned cfi_recover_dyb(uint32_t *sector, uint16_t *value);
+#endif
 
 /* cfi.c, flash images: lets hal_cfi_writable() accept the EXIT region [start, start + size)
  * (cfi_crash.c only, IRQ and FIQ masked); size 0 closes it again. */

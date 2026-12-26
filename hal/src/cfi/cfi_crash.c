@@ -48,6 +48,9 @@
 #define SCTLR_MMU_DCACHE 0x5u
 
 #define SETUP_POLLS        100000u
+/* More than an Intel buffer load takes, count and confirm included. */
+#define RECOVER_CYCLES     520u
+#define RECOVER_US         1000u
 #define MIN_PROGRAM_US     10000u
 
 struct session {
@@ -203,7 +206,7 @@ HAL_RAMFUNC bool hal_cfi_exit_known(const struct hal_cfi_chip *c) {
 
 /*
  * The checks before anything reaches the bus: a known chip that holds EXIT, the range inside
- * one EXIT block, and no command sequence of the driver left half-way.
+ * one EXIT block. A panic out of a command sequence of the driver goes on: recover() ends it.
  */
 static HAL_RAMFUNC int check(struct session *s, uint32_t addr, uint32_t len, uint32_t *block,
         uint32_t *block_size) {
@@ -218,7 +221,7 @@ static HAL_RAMFUNC int check(struct session *s, uint32_t addr, uint32_t len, uin
 	if (hal_cfi_block(c, addr, block, block_size) || !in_log(s, *block, *block_size) ||
 	        addr + len - *block > *block_size)
 		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_REFUSED);
-	if (cfi_in_sequence())
+	if (cfi_in_sequence() && !s->panic)
 		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_SEQUENCE);
 	return 0;
 }
@@ -418,6 +421,53 @@ static HAL_RAMFUNC int verify(struct session *s, uint32_t addr, const uint8_t *s
 	return 0;
 }
 
+/*
+ * After a fault inside a command sequence (an unmapped source, a store the MMU refused) the chip
+ * still waits for the rest of it, whose place isn't known to one cycle: the last store may or may
+ * not have reached it. What is sent ends every sequence from every place and changes no cell:
+ * program data of FFFF, a write-buffer load broken off by a cycle outside its page, then the
+ * resets; on Intel FFFF is also no confirm. Never a confirm, so a buffer half loaded is dropped.
+ */
+static HAL_RAMFUNC void recover(struct session *s) {
+	bool is_amd;
+	uint32_t sector, t0;
+	uint16_t value;
+
+	if (!cfi_in_sequence())
+		return;
+	uint32_t at = cfi_recover_begin(&is_amd) & ~1u;
+	unsigned dyb = cfi_recover_dyb(&sector, &value);
+	s->out->recovered = true;
+	if (dyb >= 3) {
+		if (dyb == 4 || dyb == 5)
+			hal_cfi_put(sector, value);
+		for (unsigned i = 0; i < 2; i++) {
+			hal_cfi_put(sector, 0x90);
+			hal_cfi_put(sector, 0);
+		}
+	}
+	if (is_amd) {
+		const uint32_t page = (at & ~0x7Fu) ^ 0x1000u, base = at & ~0x7FFFu;
+		if (dyb < 3)
+			hal_cfi_put(at, 0xFFFF);
+		for (t0 = now_us(); now_us() - t0 < RECOVER_US;)
+			;
+		hal_cfi_put(page, CMD_RESET_AMD);
+		hal_cfi_put(base + 0xAAA, 0xAA);
+		hal_cfi_put(base + 0x554, 0x55);
+		hal_cfi_put(base + 0xAAA, CMD_RESET_AMD);
+	} else {
+		if (hal_cfi_writable(at, 2))
+			for (unsigned i = 0; i < RECOVER_CYCLES; i++)
+				hal_cfi_put(at, 0xFFFF);
+		for (t0 = now_us(); now_us() - t0 < RECOVER_US;)
+			;
+		hal_cfi_put(at, CMD_CLEAR_STATUS);
+		hal_cfi_put(at, CMD_READ_ARRAY);
+	}
+	cfi_recover_end();
+}
+
 static HAL_RAMFUNC void session_init(struct session *s, const struct hal_cfi_chip *chip,
         struct hal_cfi_crash *out, bool panic) {
 	s->chip = chip;
@@ -441,6 +491,7 @@ HAL_RAMFUNC int hal_cfi_crash_ready(
 		return err;
 	}
 	enter(&s);
+	recover(&s);
 	return leave(&s, wait_idle(&s, busy_us));
 }
 
@@ -467,6 +518,7 @@ HAL_RAMFUNC int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t 
 	}
 
 	enter(&s);
+	recover(&s);
 	err = wait_idle(&s, busy_us);
 	if (!err)
 		err = programmable(&s, addr, p, len, span, words);

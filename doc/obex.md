@@ -10,8 +10,10 @@ it says otherwise.
 |---|---|
 | OBEX packets, the FlexMem server, BFB framing, the AT interpreter and mode switches | lib/obex (POSIX only, host-tested by test/host/lib/test_obex.c) |
 | The port, termios, the console's log, the debug console's lines, the last failure | services/obexd |
+| When a PC has the port to itself | services/obexd/src/session.c, host-tested by test/host/lib/test_obexd_session.c |
 | The console gate (`platform_console_mute()`) | platform/include/platform/console.h, os/nuttx/arch/pmb887x/pmb887x_serial.c, os/nuttx/boards/pmb887x/src/fw89_syslog.c |
 | Emulator test with sieobex, also against the stock firmware | test/emu/obex_test.py |
+| Emulator test of whole sessions on a phone in use, with sleep allowed and keys pressed | test/emu/obex_session_test.py |
 | The port's speed (`AT+IPR`, the BFB speed frame, the fallbacks) | lib/obex (the link), services/obexd (termios, the cable), os/nuttx/arch/pmb887x/pmb887x_serial.c (TCSETS), hal/src/usart; test/emu/obex_speed_test.py |
 
 ## Transport
@@ -27,8 +29,8 @@ The UART is shared by the debug console, the system's log and a PC tool:
 
 - **/dev/ttyS0 is the port, /dev/console a gate in front of it** (`CONFIG_PMB887X_CONSOLE_GATE`,
   set in FW89's configs, not in NSH's). stdio writes through the gate; while it is muted the
-  output is dropped. syslog (hal_log, NuttX's messages) writes /dev/ttyS0 itself and checks
-  `platform_console_muted()`: a second file layer under every line overflowed the small kernel
+  output is dropped. syslog (hal_log, NuttX's messages) writes /dev/ttyS0 itself between
+  `platform_console_begin()` and `_end()`, which honour the mute: a second file layer under every line overflowed the small kernel
   threads that log (the watchdog's 1 KiB stack). Panic and early boot output (`up_putc`) bypass
   both.
 - **obexd reads every byte.** At start (fw89_main, after the services) it switches the port to raw
@@ -42,8 +44,24 @@ The UART is shared by the debug console, the system's log and a PC tool:
   an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is known to
   be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends after the initial
   `A`, the log is muted provisionally for up to 100 ms. A following `T` confirms the command and any
-  other letter cancels the provisional mute. A tool's dialogue therefore sees only its answers, and
-  a person typing `fw89 ...` sees the log as before.
+  other letter cancels the provisional mute. What the console wrote before and hasn't sent yet is
+  dropped from the port with the first command (`platform_console_flush()`), so a tool's dialogue
+  sees only its answers. A person typing `fw89 ...` sees the log as before. The log file and
+  `fw89 dmesg` have every line.
+- **The phone stays awake for the PC.** The SCCU sleep stops the UART's clock: characters that arrive
+  then are lost and one being sent is cut ([sleep.md](sleep.md)). From the first AT command until the
+  mute ends obexd holds the `serial` CPU request, which rules the sleep out and keeps the waits at
+  52 MHz or more, whatever the connector's lines say. An OBEX session that has been silent for a
+  minute lets go of it until its next request. Outside a dialogue a character received within the last
+  two seconds or output still being sent holds the sleep off (`short_uart` in `fw89 sleep`).
+- **USB waits for a second of silence** instead of 200 ms while a PC has the port (`obexd_session()`)
+  before it takes the line for a USB cable's or, on phones other than the S75, asks: the question
+  pulls AC_TX low for 10 ms ([usb.md](usb.md)). It is asked once for each cable.
+- **One log line for each dialogue**, when the console returns:
+  `obex: port free after 24350 ms, lines=1f/1f rx=39081 tx=30957 overrun=0 framing=0 sleeps=0`. `lines`
+  are the connector's at the start and now (bits RX 1, CTS 2, RTS 4, DCD 8, TX 10), `rx` and `tx` the
+  characters, `overrun` and `framing` the USART's error flags seen (each stands for one character or
+  more), `sleeps` the SCCU sleeps, which must be 0.
 - **Output:** in AT mode LF becomes CR LF on the way out (OPOST, ONLCR), so the link's CR LF is
   written as LF; in OBEX mode OPOST is off and the bytes go out untouched.
 - **The receive buffer holds a whole OBEX request** (`CONFIG_UART0_RXBUFSIZE=9216`): with
@@ -72,6 +90,11 @@ node-sie-serial (sieobex) leaves with `+++` only when it can set DTR; on the emu
 can't, so it leaves the phone in OBEX mode. On the stock phone the next AT command is then lost
 in a packet; on FW89 the next console line or AT command takes the port back (the row above).
 A letter can't start an OBEX request, and with no session open no packet is expected.
+
+**Stray characters.** A cable plugged in, a cut character or a break reads as 00 or noise. In OBEX mode
+a request must start with a byte that can be one's opcode, which 00 can't. With no session open, a
+CONNECT, DISCONNECT or ABORT after 200 ms of silence starts afresh, whatever came before it: read as
+the body of a request that noise had begun, a CONNECT would get no answer.
 
 ## Speed
 
@@ -177,16 +200,16 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | CONNECT | FlexMem target: A0, version 10, max packet EL71 0x200B / S75 0x2010 (S68 as EL71), Connection-Id 0x400 + 0x10000 per session left open, WHO = target. FBS and IRMC-SYNC targets are accepted the same way; no target: A0 without id or WHO. |
 | Before CONNECT | C3 (Forbidden) for SETPATH, GET, PUT |
 | Unknown opcode | D1 |
-| ABORT | A0, the transfer ends; a PUT keeps what was written. A PUT with another NAME and no ABORT ends the open one the same way |
+| ABORT | A0, the transfer ends. With the FlexMem target a PUT keeps what was written; with the folder browsing (FBS) target the unfinished file is removed, also on DISCONNECT and a lost connection (stock: A0680C74). A PUT with another NAME and no ABORT ends the open one the same way |
 | SETPATH | down, up (flag 0x01), root (empty name), mkdir (flags without 0x02; an existing folder is entered). Missing folder C4; mkdir in the root C4. |
 | GET listing | `x-obex/folder-listing`: 90 + LENGTH + BODY, then A0 with an empty END-OF-BODY. A listing longer than the server's buffer (64 KiB, about 450 files; 128 KiB over Bluetooth) goes out in parts and has no LENGTH |
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
 | GET without headers | A0 |
 | GET of another type | C3 |
-| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule: the stock's for a failed write is not known) |
+| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file (the stock removes it for folder browsing and keeps it for FlexMem: A0681054, A0718EBC) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files, a folder is C3; across volumes a move copies and deletes |
-| Attributes (0x38) | A0 when the target exists, no effect |
+| Attributes (0x38) | The user's and the group's permissions as a listing has them, each in quotes: `"RWD""R"`, the group's may be missing. No W is read-only, no R hidden, no D system; the group's R is the archive bit, ignored. A0 only if the file then has what was asked for. FW89 has no hidden or system files, and sieffs and FAT under NuttX keep no read-only mark, so there everything but R, W and D gives C4, as does a parameter that can't be read |
 | Names | UTF-16; `:` `/` `\` `..`, a path over 511 bytes and a name the file system refuses as too long C4 |
 
 FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH is
@@ -199,8 +222,8 @@ beside the old one, which keeps its content until the final packet; a power cut 
 leaves it whole. The old version then becomes `FW89BT.BAK.<name>` for the moment of the rename. If
 the power goes just then, the next listing of the folder in a session that may write puts it back,
 or removes it when the new version is there. If the name is too long for that prefix, the backup is
-`FW89BTnn.BAK` and stays until it is renamed by hand. A PUT that is abandoned still leaves the
-received part under the name. Without a LENGTH the server can't tell whether both versions fit, and
+`FW89BTnn.BAK` and stays until it is renamed by hand. A FlexMem PUT that is abandoned still leaves the
+received part under the name; one over folder browsing leaves the old version. Without a LENGTH the server can't tell whether both versions fit, and
 writes over the old file directly. A `FW89BT.TMP` left by a power cut stays until it is deleted.
 
 Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL, EILSEQ → C4; ENOTEMPTY → CC; EEXIST, EACCES,
@@ -255,7 +278,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | `AT^SQWE=1` | BFC mode | ERROR |
 | A letter in OBEX mode without a session | start of a packet | back to AT |
 | Printable garbage before `AT` (`+++AT`) | not echoed | echoed |
-| Attributes parameter | sets read-only | accepted, no effect |
+| Attributes parameter | sets read-only, hidden, system | C4 for what the file system can't keep |
 | CONNECT with an unknown target | not tried on the stock | C3 |
 | A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (seen by the owner) | the same: the partial file stays, listed with the bytes received |
 
@@ -266,6 +289,7 @@ cmake -S test/host -B build/host && cmake --build build/host --target test_obex
 ctest --test-dir build/host -R lib.test_obex --output-on-failure
 test/emu/obex_test.py --board el71              # FW89 (builds the debug image)
 test/emu/obex_test.py --board el71 --stock      # the sieobex step on the stock firmware
+test/emu/obex_session_test.py --board el71|s75  # whole sessions on a phone in use
 FW89_SIEOBEX=<sieobex with speed negotiation> test/emu/obex_speed_test.py --board el71|s66
 ```
 
@@ -284,6 +308,12 @@ speed left with `+++`, the cable out and in (el71), and sieobex at 115200 and ne
 emulator ignores the host side's speed (emu-gaps 2026-12-18-host-serial-speed-not-modelled.md),
 so a wrong speed can't be made there: the fallback is tested with silence and in test_obex.
 
+obex_session_test sends node-sie-serial's steps with its pauses, with GSM off and keys pressed all the
+time, and takes only the exact bytes for an answer. It checks the phone's own line for `sleeps=0`, that
+the keys' lines are on the port before and after, and a new session after a client that left in the
+middle of a PUT. The emulator holds the PC's characters while the UART has no clock instead of losing
+them ([emu-gaps](emu-gaps/2026-12-26-serial-input-waits-for-the-clock.md)), hence the count of sleeps.
+
 ## On the phone
 
 With a debug or release image on the EL71 or S75, the data cable on a PC, 115200 baud:
@@ -300,6 +330,12 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
    FT232R). A push and pull of a few MB compare equal. In a terminal at 115200, `AT+IPR=3250000`
    and then typing: 115200 is back within 3 s. sieobex's `tests/hw/fw89-el71.sh` and
    `fw89-s66.sh` do all of this and write a report.
+6. A web page's file explorer or sieobex while keys are pressed, with music playing, and after the
+   screen has been off for a few minutes: it connects at the first try. Ten seconds after the
+   disconnect the log has `obex: port free after ...` with `sleeps=0`. If a session fails, that line
+   says why: `sleeps` above 0 is the phone's fault, `framing` the line's or the speed's, `overrun` a
+   phone too busy to read, and `lines` is the cable's code
+   ([hw/accessory.md](hw/accessory.md) facts 2, 3, 8).
 
 ## Open
 
@@ -308,4 +344,6 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
   comparison.
 - **Hidden and system attributes** of sieffs files aren't reported, so `WD` folders read as `RWD`.
 - **IrDA**: no driver. **USB** carries no OBEX.
+- **An S75 with a cable that reads as a headset** (0xBB and 0x99, [hw/accessory.md](hw/accessory.md)
+  fact 11) can sleep before a PC's first AT command and lose it. A key press wakes the phone.
 - **The S68's max packet** is the EL71's until a stock S68 is measured.

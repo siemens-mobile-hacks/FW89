@@ -93,7 +93,7 @@ python3 tools/gsmnet/gsmnet.py stop
 | `--a5 0\|1\|3` | BSC and MSC encryption, with authentication for 1 and 3. No phone offers A5/3, so 3 falls back to A5/0 |
 | `--auth-required` | Authentication without ciphering |
 | `--codecs efr,fr` | The BSC's codec list; its order is the preference (`fr`) |
-| `--fixed-hr` | Reserves timeslot 2 for TCH/H |
+| `--fixed-hr` | Reserves timeslot 2 for TCH/H. The phone needs `SIEGSM_HALF_RATE` set to 1 (`mobile-no-half-rate.patch`) |
 | `--bsic N` | The cells' BSIC |
 | `--cbch-combined`, `--cbch-tn N`, `--cbch-unreserved` | CBCH on TN0's combined channel, or on SDCCH/8 at TN 1–3 (1); no blocks reserved for access grants |
 | `--mncc` | OsmoMSC with the external MNCC v8 socket |

@@ -50,7 +50,7 @@ foreach(board el71 s75)
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
 		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/pcm.c"
-		"${FW89_ROOT}/platform/dsp/flac.c"
+		"${FW89_ROOT}/platform/dsp/flac.c" "${FW89_ROOT}/platform/dsp/mic.c"
 		"${FW89_ROOT}/platform/dsp/synth.c" "${FW89_ROOT}/platform/dsp/fir.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -97,6 +97,7 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 	add_test(NAME platform.${name}_start COMMAND ${name} start)
 	add_test(NAME platform.${name}_foreign COMMAND ${name} foreign)
+	add_test(NAME platform.${name}_alarm COMMAND ${name} alarm)
 
 	set(name test_panel_detect_${board})
 	add_executable(${name} test_panel_detect.c "${FW89_ROOT}/platform/display/panel_detect.c")
@@ -175,9 +176,9 @@ foreach(board el71 s75)
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)
 	add_executable(${name} test_power.c ${EELITE_SRCS}
-		"${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
+		"${FW89_ROOT}/platform/power/battery.c" "${FW89_ROOT}/platform/dsp/sha256.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -358,7 +359,7 @@ set(SIESEXIT "${FW89_ROOT}/third_party/siesexit")
 add_executable(test_exitlog test_exitlog.c "${FW89_ROOT}/platform/logs/exitlog.c"
 	"${SIESEXIT}/src/siesexit.c" "${SIESEXIT}/tests/stock_model.c")
 set_target_properties(test_exitlog PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_exitlog PRIVATE "${FW89_ROOT}/platform/include"
+target_include_directories(test_exitlog PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include"
 	"${SIESEXIT}/include" "${SIESEXIT}/tests")
 target_compile_options(test_exitlog PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})

@@ -96,6 +96,18 @@ HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_dyb_allowed(uint32_t addr, ui
 	}
 }
 
+#ifdef CFI_RECOVERS
+HAL_RAMFUNC unsigned cfi_recover_dyb(uint32_t *sector, uint16_t *value) {
+	unsigned step = g_dyb_sector ? g_dyb_step : 0;
+
+	*sector = g_dyb_sector;
+	*value = (uint16_t)g_dyb_value;
+	g_dyb_sector = 0;
+	g_guard[0].state = g_guard[1].state = IDLE;
+	return step;
+}
+#endif
+
 /*
  * The cycles a program, an erase or a read-only mode needs, and nothing else. Reset (F0), CFI
  * query (98) and read array (FF) may go anywhere at any time, as may the two unlock cycles; after

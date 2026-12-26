@@ -325,8 +325,12 @@ static struct mtd_dev_s *data_mtd(void) {
 static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
 	unsigned cleared = 0;
-	unsigned protected =
-	        g_readonly || shared ? 0 : flashmap_prepare_stock(v->start, v->size, &cleared);
+	unsigned protected = 0;
+	if (!g_readonly && !shared) {
+		fw89_data_hold(true);
+		protected = flashmap_prepare_stock(v->start, v->size, &cleared);
+		fw89_data_hold(false);
+	}
 	/* Kept: a drive whose format was cut is mounted with them again to format it (D125). */
 	static char all_options[FW89_STORAGE_CUT_MAX][160];
 	unsigned index = (unsigned)(v - fw89_board()->stock_ffs);
@@ -443,8 +447,29 @@ static bool border_works(uint32_t apps_start, uint32_t border) {
 	const struct hal_cfi_chip *c = flashmap_chip(border - 1);
 	uint32_t start, size, end = map->start + map->size;
 	return c && !hal_cfi_partition(c, border - 1, &start, &size) && start >= apps_start &&
-	       !flashmap_shares_partition(border, end - border) &&
-	       !flashmap_protected(border, end - border);
+	       !flashmap_shares_partition(border, end - border);
+}
+
+/* The chip answers a protection query only while no bank of it programs or erases. */
+static uint32_t unprotected_from(uint32_t lowest) {
+	uint32_t at = UINT32_MAX;
+	fw89_data_hold(true);
+	if (flashmap_apps_hold(true)) {
+		at = flashmap_unprotected_from(lowest, memprot_flash_open, memprot_flash_close);
+		flashmap_apps_hold(false);
+	}
+	fw89_data_hold(false);
+	return at;
+}
+
+static bool drive_erasable(void) {
+	const struct flashmap_data *map = flashmap_data();
+	if (flashmap_shares_partition(map->start, map->size))
+		return false;
+	fw89_data_hold(true);
+	const bool ok = !flashmap_protected(map->start, map->size);
+	fw89_data_hold(false);
+	return ok;
 }
 
 unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
@@ -456,8 +481,9 @@ unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
 		return 0;
 	bool own = g_layout == FLASHMAP_SINGLE || g_layout == FLASHMAP_LEGACY_FFS ||
 	           g_layout == FLASHMAP_ERASED;
+	const uint32_t free_from = unprotected_from(at[0]);
 	for (unsigned i = 0; i < count && n < max; i++) {
-		if (!border_works(apps.start, at[i]))
+		if (at[i] < free_from || !border_works(apps.start, at[i]))
 			continue;
 		bool current = own && at[i] == map->start;
 		out[n++] = (struct fw89_storage_split){.border = at[i],
@@ -504,7 +530,7 @@ static int reset(uint32_t border) {
 		border = map->start;
 	if (border != map->start && !may_move(border))
 		return -EINVAL;
-	if (flashmap_shares_partition(map->start, map->size) || flashmap_protected(map->start, map->size)) {
+	if (!drive_erasable()) {
 		syslog(LOG_ERR, "data: erase: the region shares or protects blocks, nothing erased\n");
 		return -EIO;
 	}
@@ -602,7 +628,7 @@ static int resize(uint32_t border) {
 	uint32_t was = map->start;
 	if (!may_resize(border))
 		return -EINVAL;
-	if (flashmap_shares_partition(was, map->size) || flashmap_protected(was, map->size))
+	if (!drive_erasable())
 		return -EINVAL;
 	int ret = nx_umount2("/data", 0);
 	if (ret < 0) {

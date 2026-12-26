@@ -62,7 +62,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--yuv]
                          [--only drops|aac|fir|opus|large|codecs|overlay|summary|cardloss|modes]
-                         [--files DIR [--seconds N]] [--icount]
+                         [--files DIR [--seconds N]]
 """
 import argparse
 import os
@@ -1026,11 +1026,10 @@ class Video:
         return True
 
 
-def start(name, board, flash, card, icount=False, extra=()):
+def start(name, board, flash, card, extra=()):
     uidemo.emu_ok('stop', name)
     if not uidemo.emu_ok('start', name, '--device', f'siemens-{board}', '--flash', flash,
-                         '--serial', '--sdcard', card, '--wav',
-                         *(('--icount', 'shift=3,sleep=off') if icount else ()), *extra):
+                         '--serial', '--sdcard', card, '--wav', *extra):
         return False
     if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
         return False
@@ -1059,8 +1058,6 @@ def main():
                    help='instead of the test: play each video in this folder (never committed) '
                         'and print what it did')
     p.add_argument('--seconds', type=int, default=20, help='--files: seconds for each')
-    p.add_argument('--icount', action='store_true',
-                   help='the emulator clocked by instructions (8 ns each), for repeatable speed')
     p.add_argument('--yuv', action='store_true', help='test DIF YUV conversion (default: RGB565)')
     a = p.parse_args()
     name = a.name or f'video-{a.board}'
@@ -1128,7 +1125,7 @@ def main():
     default = 'on' if a.board == 'el71' else 'off'
     wanted = default if a.only == 'modes' else 'on' if a.yuv else 'off'
     try:
-        if not start(name, a.board, flash, card, a.icount):
+        if not start(name, a.board, flash, card):
             v.fail('start: no "fw89_main: ui" or no card at boot')
         elif not v.run.cmd('gfx-proto', rf'gfx-proto: [^\n]*\byuv={default}\b', 10):
             v.fail(f'yuv: expected {a.board} to boot with yuv={default}')

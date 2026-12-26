@@ -4,11 +4,13 @@
  * copy, move and delete of a file or a folder tree, with progress, cancel, and clean-up of a
  * partial copy. POSIX only (it has host tests: test/host/apps/test_fop.c).
  *
- * A copy (or a move to another drive) writes a new tree at dst, which must not exist; when it
- * fails or is cancelled, everything written there is removed again, so dst never holds a partial
- * file. A move on one drive is a rename. A move to another drive copies, then deletes what it
- * copied from the source; if that delete fails, the copy stays and the error is reported. Files
- * that came to the source or changed during the copy stay there: the move ends with -ENOTEMPTY.
+ * A copy (or a move to another drive) writes a new tree at dst; when it fails or is cancelled,
+ * everything written there is removed again, so dst never holds a partial file. A move on one drive
+ * is a rename. A move to another drive copies, then deletes what it copied from the source; if that
+ * delete fails, the copy stays and the error is reported (fop_progress.removing). Files that came to
+ * the source or changed during the copy stay there: the move ends with -ENOTEMPTY.
+ *
+ * What is at dst already is refused, written into or replaced: enum fop_onto.
  */
 #pragma once
 
@@ -28,6 +30,28 @@ enum fop_kind {
 	FOP_SCAN,
 };
 
+/* What becomes of something that has dst's name. */
+enum fop_onto {
+	FOP_REFUSE, /* nothing is written: -EEXIST */
+	/* A folder is written into. A file in both places is up to enum fop_both. When it fails or is
+	   cancelled, the files brought whole stay (fop_progress.copied), and no original is deleted that
+	   another drive has a copy of. */
+	FOP_MERGE,
+	/* The new one is brought whole under a free name beside the old one, then they change places,
+	   and only then is the old one deleted. */
+	FOP_REPLACE,
+	FOP_REPLACE_FIRST, /* the old one is deleted first: when there is room only then */
+};
+
+/* A file whose place in the folder written into is taken. When a folder and a file have the same
+   name, neither replaces the other: FOP_OVERWRITE keeps both. */
+enum fop_both {
+	FOP_ASK, /* fop_progress.asking, fop_answer */
+	FOP_OVERWRITE,
+	FOP_SKIP,
+	FOP_KEEP, /* the new one gets a free name */
+};
+
 struct fop_scan {
 	uint32_t files;      /* regular files */
 	uint32_t dirs;       /* folders, the top one included */
@@ -35,10 +59,25 @@ struct fop_scan {
 	size_t name_max;     /* the longest name (fw89_name_units()), the top one included */
 	char long_name[256]; /* that name (cut at 255 bytes) */
 	uint32_t protected;  /* files without write permission */
+	char bad_name[256];  /* the first name a FAT card refuses, or "" */
+};
+
+enum fop_there_kind { FOP_NOTHING, FOP_FILE, FOP_FOLDER };
+
+/* What has the name a copy is to get. */
+struct fop_there {
+	int kind;            /* enum fop_there_kind */
+	uint64_t old_bytes;  /* of the files in it; of a folder only when a folder comes */
+	uint32_t both;       /* files whose place in it is taken */
+	uint64_t both_bytes; /* of the new ones among them */
 };
 
 /* Counts what path holds (itself if a file). 0 or a negative errno. */
 int fop_scan(const char *path, struct fop_scan *out);
+/* The same, and what is at dst already. */
+int fop_look(const char *src, const char *dst, struct fop_scan *out, struct fop_there *there);
+/* path is dir or below it, as the drives compare names: without regard to case. */
+bool fop_within(const char *path, const char *dir);
 
 /*
  * The bytes a copy of scan needs on a file system with blocks of bsize bytes: each file rounded
@@ -48,7 +87,8 @@ int fop_scan(const char *path, struct fop_scan *out);
 uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_blocks);
 
 /* dir/name into out, or dir/"base (2).ext", "(3)", ... when that is taken (a folder's name has
-   no extension). 0, -ENAMETOOLONG, or -EEXIST when 999 are taken. */
+   no extension); a base too long for the drive with the number is cut. 0, -ENAMETOOLONG, or
+   -EEXIST when 999 are taken. */
 int fop_unique(const char *dir, const char *name, bool is_dir, char *out, size_t len);
 
 /* Deletes path and everything in it now, on the calling thread. 0 or the first error. */
@@ -60,6 +100,14 @@ struct fop_progress {
 	uint32_t files; /* of the scan */
 	uint64_t done;  /* bytes copied (copy, move to another drive) */
 	uint64_t total; /* bytes of the scan */
+	uint32_t copied;    /* files brought whole */
+	uint32_t skipped;   /* files left out by FOP_SKIP */
+	bool asking;        /* the thread waits for fop_answer about item */
+	bool asking_kinds;  /* one of the two is a folder: FOP_OVERWRITE isn't offered */
+	bool removing;      /* all is copied; the originals are being deleted */
+	bool old_gone;      /* FOP_REPLACE_FIRST has deleted the old one */
+	bool partial;       /* part of a failed copy couldn't be removed */
+	char old_left[256]; /* the replaced one couldn't be deleted whole and has this name now */
 	bool finished;
 	int err; /* when finished: 0, -ECANCELED or a negative errno */
 };
@@ -68,16 +116,22 @@ typedef struct fop fop;
 
 /*
  * Starts kind on a thread: src is a file or folder; dst the new path (copy, move; NULL for
- * delete), scan what fop_scan said about src. For FOP_SCAN both dst and scan are NULL. prio > 0 sets the thread's priority (SCHED_FIFO).
- * NULL with *err set on failure.
+ * delete), scan what fop_scan said about src. For FOP_SCAN scan is NULL and dst may be. prio > 0
+ * sets the thread's priority (SCHED_FIFO). NULL with *err set on failure.
  */
 fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan *scan, int prio,
         int *err);
+/* The same for a dst that may exist. */
+fop *fop_start_onto(int kind, const char *src, const char *dst, enum fop_onto onto,
+        enum fop_both both, const struct fop_scan *scan, int prio, int *err);
 void fop_get(fop *op, struct fop_progress *out);
+/* The answer while p.asking; all: for every further file too. */
+void fop_answer(fop *op, enum fop_both both, bool all);
 /* Stop between copy chunks or delete entries. Already deleted entries stay deleted. */
 void fop_cancel(fop *op);
 /* Waits for the thread to end and frees op; returns its result (see fop_progress.err). */
 int fop_finish(fop *op);
-int fop_finish_scan(fop *op, struct fop_scan *out);
+/* there may be NULL. */
+int fop_finish_scan(fop *op, struct fop_scan *out, struct fop_there *there);
 /* Cancels and lets go of op without waiting: the thread removes a partial copy and frees op. */
 void fop_drop(fop *op);

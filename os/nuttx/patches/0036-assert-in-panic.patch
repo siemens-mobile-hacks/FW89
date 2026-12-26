@@ -1,0 +1,36 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+sched: a fault inside the panic path calls the panic notifiers again.
+
+Why: _assert() went straight to reset_board(), an endless loop here, so a second fault while the
+first was reported lost the report (os/nuttx/boards/pmb887x/src/fw89_crash.c goes on from it).
+
+diff --git a/sched/misc/assert.c b/sched/misc/assert.c
+--- a/sched/misc/assert.c
++++ b/sched/misc/assert.c
+@@ -850,7 +850,22 @@
+ 
+   if (OSINIT_IS_PANIC())
+     {
+-      /* Already in fatal state, reset board directly. */
++      /* Already in fatal state: the notifiers again, for the report that
++       * was under way, then as before.
++       */
++
++      if (regs == NULL)
++        {
++          up_saveusercontext(g_last_regs[this_cpu()]);
++          regs = g_last_regs[this_cpu()];
++        }
++
++      notifier_data.rtcb = rtcb;
++      notifier_data.regs = regs;
++      notifier_data.filename = filename;
++      notifier_data.linenum = linenum;
++      notifier_data.msg = msg;
++      panic_notifier_call_chain(PANIC_KERNEL, &notifier_data);
+ 
+       reset_board(); /* Should not return. */
+     }

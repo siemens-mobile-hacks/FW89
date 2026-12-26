@@ -45,6 +45,8 @@
 #include "sched/sched.h"
 
 #define GUARD      MEMPROT_PAGE
+#define SRAM_START 0x00080000u
+#define SRAM_END   0x00098000u
 #define STOP_GRACE 2000 /* ms before a stop no longer waits for the program's own code */
 
 enum { WHY_STOP, WHY_DATA, WHY_PREFETCH, WHY_UNDEF };
@@ -181,6 +183,21 @@ uint32_t pmb887x_program_fault(uint32_t spsr, uint32_t pc, uint32_t why) {
 	                         (uintptr_t)far < (uintptr_t)p->mem + GUARD);
 	resume(tcb, program_exit_path, spsr, why);
 	return 1;
+}
+
+/* The stack NuttX's handlers of a fault get: the thread's, if its pointer can be pushed to. */
+uint32_t pmb887x_bad_sp;
+
+uint32_t pmb887x_fault_stack(uint32_t sp) {
+	static uint64_t spare[512];
+	const uint32_t low = sp - 256;
+
+	if (sp % 4 == 0 && ((low >= SRAM_START && sp <= SRAM_END) ||
+	                           (low >= CONFIG_RAM_START && sp <= CONFIG_RAM_START + CONFIG_RAM_SIZE)) &&
+	        !memprot_is_guard((const void *)(uintptr_t)low))
+		return sp;
+	pmb887x_bad_sp = sp;
+	return (uint32_t)(uintptr_t)&spare[sizeof(spare) / sizeof(spare[0])];
 }
 
 /* pmb887x_stack.c: a program's thread ran into the bottom of its stack. It is stopped at the next

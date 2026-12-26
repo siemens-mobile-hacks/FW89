@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <stdbool.h>
+
 /* LIGHT_PWM1 runs from 0 to this. */
 #define HAL_LIGHT_PWM_MAX 80u
 
@@ -28,7 +30,15 @@ int hal_light_init(void);
  * pwm 1..HAL_LIGHT_PWM_MAX: on at that level, boost enabled; 0: off. On the S75 the boost also
  * feeds the flash LED (doc/hw/board-s75.md facts 45-47): unless hal_w2182_flash_held_off(), only
  * the level is written and -EPERM returned, so the backlight stays dark (D46). While lit, a new
- * level writes only LIGHT_PWM1 and LIGHT_PWM2; after "off" or any failed write the next call writes the whole
- * stock on sequence (doc/hw/display.md fact 34).
+ * level writes only LIGHT_PWM1 and LIGHT_PWM2; after "off" or any failed write the next call writes
+ * the whole stock on sequence (doc/hw/display.md fact 34), which waits 9 or 18 ms for the boost.
  */
 int hal_light_display(unsigned int pwm);
+/* The same with a keypad level of its own; display 0 switches both off. */
+int hal_light_levels(unsigned int display, unsigned int keypad);
+
+/*
+ * Whether the keypad light has its level (from the start) or stays off, as the stock
+ * keeps it under a closed slider (doc/hw/backlight.md fact 12). Changes a lit light at once.
+ */
+int hal_light_keypad(bool follow);

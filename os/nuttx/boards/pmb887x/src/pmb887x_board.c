@@ -43,6 +43,7 @@
 #include "fw89_data.h"
 #if defined(CONFIG_FS_SIEFFS) && \
         (!defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL))
+#include "fw89_crash_stop.h"
 #include "fw89_logs.h"
 #endif
 #include "fw89_sgold_storage.h"
@@ -191,6 +192,7 @@ static void rtc_report(void) {
 	syslog(LOG_INFO, "rtc: 32 kHz clock %s, time %s %lu\n",
 	        rtc_clock_started() ? "started" : "running", rtc_state_name(rtc_state()),
 	        (unsigned long)seconds);
+	rtc_last_mark();
 }
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 /* The keypad scanner runs on the RTC's 32 kHz clock, which is off after the RTC loses power
@@ -262,7 +264,16 @@ void pmb887x_start_goes_on(void) {
 #endif
 }
 
+/* The drivers it calls are in every image but the SGOLD's RAM and diagnostic ones. */
+#if !defined(CONFIG_PMB887X_SGOLD_DIAG) || \
+        (defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT))
+#define CRASH_STOP 1
+#endif
+
 void board_late_initialize(void) {
+#ifdef CRASH_STOP
+	fw89_crash_stop_initialize();
+#endif
 	fw89_syslog_initialize();
 #if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
 	pmb887x_power_initialize();

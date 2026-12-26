@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/statfs.h>
+#include <termios.h>
 #include <time.h>
+#include <unistd.h>
 #include <obexd/obexd.h>
 #include <platform/accessory.h>
 #include <platform/board.h>
@@ -228,7 +230,8 @@ static void session(unsigned id) {
 		}
 	}
 	host.count = n;
-	if (!n || !usb_start(n)) {
+	static char serial[PLATFORM_USB_SERIAL_SIZE];
+	if (!n || !usb_start(n, platform_usb_serial(serial) ? serial : NULL)) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}
@@ -289,21 +292,42 @@ static void session(unsigned id) {
 
 static bool wait_for_usb(unsigned id) {
 	/* The charger can stay present across a cable swap. Serial data may
-	 * also sample low, so require a quiet 200 ms window (doc/hw/usb.md). */
-	enum { SAMPLE_MS = 10, SILENT_MS = 200 };
+	 * also sample low, so require a quiet 200 ms window (doc/hw/usb.md), or a second while a PC's
+	 * OBEX session is open: a USB cable can take the serial one's place without its end. */
+	enum { SAMPLE_MS = 10, SILENT_MS = 200, SESSION_MS = 1000, UNKNOWN_MS = 2000, GONE_POLLS = 3 };
 	const struct timespec poll = {.tv_nsec = 100000000L};
 	const struct timespec sample = {.tv_nsec = SAMPLE_MS * 1000000L};
-	unsigned reads = obexd_serial_reads(), stable = 0;
+	unsigned reads = obexd_serial_reads(), stable = 0, gone = 0;
+	enum accessory_usb_path last = ACCESSORY_USB_WAIT;
+	bool serial = false; /* asked once for each cable: the question disturbs the line */
 	while (connected(id) && !wish()) {
 		enum accessory_usb_path path = accessory_usb_sample();
-		if (path == ACCESSORY_USB_DEDICATED)
-			return true;
 		unsigned now = obexd_serial_reads();
-		if (path == ACCESSORY_USB_WAIT || now != reads) {
+		/* A character on the line can read as no cable. */
+		gone = serial && now == reads && accessory_detect() == ACCESSORY_NONE ? gone + 1 : 0;
+		if (gone == GONE_POLLS)
+			serial = false;
+		if (path == ACCESSORY_USB_WAIT || serial || path != last || now != reads) {
 			reads = now;
+			last = path;
 			stable = 0;
-		} else if (++stable == 1 + SILENT_MS / SAMPLE_MS) {
-			return true;
+		} else if (path == ACCESSORY_USB_UNKNOWN) {
+			/* No known cable, but a PC's power. */
+			if (++stable > UNKNOWN_MS / SAMPLE_MS)
+				printf("usb: unknown cable, lines=%02x\n", (unsigned)accessory_lines());
+		} else {
+			++stable;
+		}
+		unsigned quiet = path == ACCESSORY_USB_UNKNOWN ? UNKNOWN_MS
+		                 : obexd_session()             ? SESSION_MS
+		                                               : SILENT_MS;
+		if (stable > quiet / SAMPLE_MS) {
+			tcdrain(STDOUT_FILENO);
+			if (accessory_usb_confirm())
+				return true;
+			printf("usb: a serial cable with power, not taken\n");
+			serial = true;
+			stable = 0;
 		}
 		if (nanosleep(stable ? &sample : &poll, NULL) < 0)
 			stable = 0;

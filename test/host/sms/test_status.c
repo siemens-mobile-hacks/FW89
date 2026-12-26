@@ -36,9 +36,16 @@ int osmo_l23_call_clear(void) {
 	stack_call = (struct l23_call){0};
 	return 0;
 }
-int osmo_l23_call_dial(const char *n) { (void)n; return dial_ret; }
-int osmo_l23_call_dial_limited(const char *n) { (void)n; return dial_ret; }
-int osmo_l23_call_dial_no_sim(const char *n) { (void)n; return dial_ret; }
+/* The paths a dial took, in order. */
+static char dial_path[4];
+static int limited_ret;
+static int took(char path, int ret) {
+	dial_path[strlen(dial_path)] = path;
+	return ret;
+}
+int osmo_l23_call_dial(const char *n) { (void)n; return took('d', dial_ret); }
+int osmo_l23_call_dial_limited(const char *n) { (void)n; return took('l', limited_ret); }
+int osmo_l23_call_dial_no_sim(const char *n) { (void)n; return took('n', 0); }
 int osmo_l23_call_answer(void) { return 0; }
 int osmo_l23_call_join(void) { return 0; }
 int osmo_l23_call_hold(void) { return 0; }
@@ -58,7 +65,8 @@ int osmo_l23_sim_unblock(const char *puk, const char *pin) {
 int siegsm_init(const struct siegsm_config *c) { return c->api_version ? 0 : -EINVAL; }
 int sim_start(struct sim_atr *a) { (void)a; return -ETIMEDOUT; }
 bool sim_up(void) { return true; }
-void sim_status(struct sim_status *s) { *s = (struct sim_status){0}; }
+static struct sim_status card;
+void sim_status(struct sim_status *s) { *s = card; }
 bool platform_board_ecc(uint8_t r[4]) { (void)r; return false; }
 bool telephony_transmit_on(void) { return transmit; }
 int telephony_radio_user(bool on) { (void)on; return 0; }
@@ -188,6 +196,30 @@ static void talking(uint8_t state) {
 	assert(turn() == state);
 }
 
+static const char *path(enum l23_registration registration, int limited, enum sim_state sim) {
+	memset(dial_path, 0, sizeof(dial_path));
+	stack_status.registration = registration;
+	limited_ret = limited;
+	card = (struct sim_status){.starts = 1, .state = sim};
+	dial("112");
+	return dial_path;
+}
+
+/* Without service the stack decides, whatever the reason: a cell and an emergency number do. */
+static void emergency(void) {
+	assert(!strcmp(path(L23_REGISTERED, 0, SIM_UP), "d"));
+	assert(!strcmp(path(L23_ROAMING, 0, SIM_UP), "d"));
+	assert(!strcmp(path(L23_UNREGISTERED, 0, SIM_UP), "l"));
+	assert(!strcmp(path(L23_SEARCHING, 0, SIM_UP), "l"));
+	assert(!strcmp(path(L23_OFF, 0, SIM_UP), "l"));
+	assert(!strcmp(path(L23_OFF, -ENETUNREACH, SIM_UP), "l"));
+	assert(!strcmp(path(L23_OFF, -ENETUNREACH, SIM_NO_ATR), "ln"));
+	assert(!strcmp(path(L23_OFF, -ENETUNREACH, SIM_PARITY), "ln"));
+	assert(!strcmp(path(L23_OFF, -EBUSY, SIM_NO_ATR), "l"));
+	assert(!strcmp(path(L23_PIN_REQUIRED, 0, SIM_UP), ""));
+	card = (struct sim_status){0};
+}
+
 int main(void) {
 	bus = (struct bus *)&reply;
 	assert(turn() == TELEPHONY_CALL_NONE);
@@ -237,6 +269,7 @@ int main(void) {
 
 	blocked_sim();
 	network_time();
+	emergency();
 
 	/* The stack itself ends: nothing asks it any more. */
 	telephony_status_stack_gone();

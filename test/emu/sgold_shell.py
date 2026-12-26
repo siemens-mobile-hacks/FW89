@@ -46,7 +46,7 @@ GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS + SK65],
           'sirius': SIRIUS, 'sk': SK65, 'all': list(PROFILES)}
 EXPANDER_KEYS = {
     **{'QWERTY_' + chr(i): chr(i).lower() for i in range(ord('A'), ord('Z') + 1)},
-    'QWERTY_SPACE': 'spc', 'QWERTY_SPACE_BACKSPACE': 'delete', 'QWERTY_BACKSPACE': 'backspace',
+    'QWERTY_SPACE': 'spc', 'QWERTY_SPACE_LEFT': 'tab', 'QWERTY_BACKSPACE': 'backspace',
     'QWERTY_ENTER': 'ret', 'QWERTY_SHIFT_LEFT': 'shift', 'QWERTY_SHIFT_RIGHT': 'shift_r',
     'QWERTY_ALT': 'alt', 'QWERTY_BLUE': 'ctrl', 'QWERTY_COMMA': 'comma', 'QWERTY_DOT': 'dot',
     'QWERTY_MINUS': 'minus', 'QWERTY_QUESTION': 'slash',

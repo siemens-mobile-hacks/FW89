@@ -176,8 +176,8 @@ int fw89_camera_dump(unsigned index, int fd) {
 #define FRAGMENT     (128u * 1024u)
 #define SOUND_MS     3000u
 #define FRAME_US     (1000000u / FW89_RECORD_FPS)
-#define SOUND_RATE   FW89_CAPTURE_RATE
-#define SOUND_BITS   16000u
+#define SOUND_RATE   FW89_CAPTURE_RATE_WIDE
+#define SOUND_BITS   64000u
 
 /* width, height, MPEG-4 qp, Motion JPEG quality */
 static const uint16_t video_sizes[][4] = {{176, 144, 8, 80}, {320, 240, 6, 80}};

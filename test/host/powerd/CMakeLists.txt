@@ -16,6 +16,7 @@ foreach(board el71 s75 s68)
 
 	set(name test_powerd_${board})
 	add_executable(${name} test_powerd.c "${FW89_ROOT}/services/powerd/src/gauge.c"
+		"${FW89_ROOT}/services/powerd/src/cutoff.c"
 		"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/amc.c"
 		"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c"
 		"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/platform/power/battery.c"

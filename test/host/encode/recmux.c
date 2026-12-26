@@ -20,8 +20,8 @@
 #include <audiod/aacenc.h>
 #include <encode/encode.h>
 
-#define RATE  8000
-#define BLOCK 160
+#define RATE  16000
+#define BLOCK 320
 #define T0    5000000ull /* the capture clock at the first picture */
 
 static const uint64_t events[] = {T0 + 1000000, T0 + 2500000, T0 + 4000000, T0 + 5500000};
@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
 	uint64_t end = T0 + (uint64_t)(atof(argv[4]) * 1e6);
 	uint64_t mic_end = argc == 8 ? T0 + (uint64_t)(atof(argv[7]) * 1e6) : UINT64_MAX;
 	FILE *f = fopen(argv[1], "w+b");
-	struct aacenc *e = aacenc_open(RATE, 1, 16000);
+	struct aacenc *e = aacenc_open(RATE, 1, 64000);
 	if (!f || !e)
 		return 1;
 	uint8_t asc[2];
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
 	        .key_ms = 2000,
 	        .rate = RATE,
 	        .channels = 1,
-	        .audio_bitrate = 16000,
+	        .audio_bitrate = 64000,
 	        .audio_config = asc,
 	        .audio_config_len = asc_len,
 	        .delay = atoi(argv[5]),

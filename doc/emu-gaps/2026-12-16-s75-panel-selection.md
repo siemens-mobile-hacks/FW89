@@ -1,41 +1,35 @@
-# S75: the other panel models return the same strap as the default
+# S75: no board with the Sharp LR38826A panel
 
 - Phones: s75
-- Status: open, seen in the source of 631b8405c5
+- Status: open, seen in the source of 4338c1f979
 
 ## What happens
 
-With the board's LCD0 replaced by `pcf8882` or `lr38826`, FW89 logs W2182 power-up −110, ID zero,
-then `display: panel strap 000: unknown, ssd1286 as in stock`.
+The emulator's S75 has the PCF8882 panel only. Its `lr38826` model can't take the panel's place: a board
+file that extends `siemens-s75` with `[peripheral.LCD0] type = "lr38826"` ends with
+`Device 'LCD0' has no property 'id'` (`hwdb/board/include/mixins/siemens-x75-w218x.toml`).
 
-The emulator's `lr38826` model also handles window registers 08–0B and cursor 06/07, while the S75's
-LR38826A uses 12/15, 13/16 and 14/17 (a source comparison: the strap keeps a normal boot from
-reaching those writes).
+The model (`qemu/hw/lcd/lr38826/lr38826.c`) also handles window registers 08–0B and cursor 06/07,
+while the S75's LR38826A uses 12/15, 13/16 and 14/17.
 
 ## What should happen
 
-The S75's PCF8882 phone reports W2182 574B1002, a/b 00, the flash LED held off and strap 001. The
-Sharp LR38826A should give a/b 01 and strap 010
-([../hw/s75-s68-panels.md](../hw/s75-s68-panels.md)).
+An S75 with the LR38826A gives a/b 01 and strap 010, and has the window and cursor registers of
+[../hw/s75-s68-panels.md](../hw/s75-s68-panels.md).
 
 ## Minimal reproducer
 
 ```sh
-for panel in pcf8882 lr38826; do
-    cat >"tmp/$panel.toml" <<TOML
+cat >tmp/lr38826.toml <<TOML
 [board]
-extends = "/workspace/pmb887x-emu-latest/hwdb/board/siemens-s75.toml"
+extends = "$(realpath --relative-to=tmp /workspace/pmb887x-emu-latest)/hwdb/board/siemens-s75.toml"
 [peripheral.LCD0]
-type = "$panel"
+type = "lr38826"
 TOML
-    python3 tools/emu/emu.py start "gap-$panel" --device "$PWD/tmp/$panel.toml" --flash <S75 debug fullflash> --serial
-    python3 tools/emu/emu.py serial "gap-$panel" --expect 'display: panel strap' --timeout 45
-    python3 tools/emu/emu.py stop "gap-$panel"
-done
+python3 tools/emu/emu.py start gap-lr38826 --battery 0 --device "$PWD/tmp/lr38826.toml" --flash <S75 debug fullflash>
 ```
 
 ## Effect on FW89
 
 The Sharp module's detection, commands and frames can't be validated in the emulator. The PCF8882
-module's can: the emulator's S75 has it and FW89 reads strap 001 through the W2182 (f98915fef6; the
-reproducer isn't rerun there).
+module's can: FW89 reads strap 001 through the W2182.

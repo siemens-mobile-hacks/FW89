@@ -297,8 +297,7 @@ $E stop emu-el71
   file of its own in the run directory. `--serial`, `--wav`, `--mic WAV`, `--sdcard`, `--camera`,
   `--bt-socket`, `--battery MV`, `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a
   time), `--trace`, `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace
-  goes to `trace.log`. `--icount shift=3,sleep=off` clocks the CPU by instructions (8 ns each),
-  for speeds that don't depend on the host. `PMB887X_MEMORY_TIMING=1` in the environment turns on
+  goes to `trace.log`. `PMB887X_MEMORY_TIMING=1` in the environment turns on
   the memory cost model. Arguments after `--` go to QEMU, for example
   `-- -rtc base=2025-01-01T12:00:00` for a fixed clock (the phone adds its own time-zone setting).
 - **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
@@ -511,15 +510,13 @@ screen has no title bar, as the terminal. Use `shot` for everything else.
 - **Live pictures:** the emulator's camera sees a picture or a clip (`--camera
   image:PNG|video:FILE`; never `webcam` in tests). `test/emu/camera_input.py` generates the inputs:
   `image:bars`, `image:shapes` and `video:clip` given to `uidemo.py --camera` or `emu.py --camera`
-  name them, and its references model the sensor's fill and YCbCr. The EL71 needs
-  `--device siemens-el71+ov9650`, the E71 has the sensor. `log REGEX` waits for a serial line after
+  name them, and its references model the sensor's fill and YCbCr. The EL71 and
+  the E71 have the sensor. `log REGEX` waits for a serial line after
   the last key (`camera: viewfinder ready`, `camera: saved PATH`), `shot-settled NAME` retries the
   comparison until the picture matches (with `--update-goldens`: three equal screenshots in a row).
 - **Latency:** `max-latency KEY MS` fails when the last key's queued + total time exceeds MS on the
   phone's clock (and prints `latency KEY …`; [debug-console.md](debug-console.md#key-to-screen-latency)).
-  `uidemo.py --icount shift=4,sleep=off` clocks the CPU by instructions, slower than the handset for
-  the camera's work (the 176 × 144 MP4 encode 8x the plain emulator's, the handset's about 1.7x), so
-  a thread that starves the UI on the handset starves it there too:
+  `uidemo.py --memory-timing` turns the memory cost model on, the closest to the handset's speed:
   `test/emu/camera-latency.walk` (check.sh `camera-latency`).
 
 The host tests `ui.texts_<lang>_<walk>.<board>` run walks of the shell, Settings and the alarm in each
@@ -543,6 +540,7 @@ These have more to know about:
 | `dsp_test.py [--only tone\|headset\|corrupted]` | `tone 440 3` in the WAV capture (440 Hz ±1 %, 3 s ±50 ms, no dropout over 5 ms), on the EL71 also two tones at steps 8 and 10 (6 dB apart ±1 dB), the loudspeaker and headset routes in the PMIC trace, and a flash whose DSP stream has one changed byte: refused, console still answering |
 | `key_log.py [--update]` | the key log in the ONLINE startup scenario (END held for 5 s), then every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 s; the log, times masked, must equal `goldens/key-log.txt`, and the long-press and repeat times are checked |
 | `contacts_test.py` | a contact typed in and one from a `.vcf` opened in Files are there after a restart and named on an incoming call; then an 8 MB file with photos, with the longest gap of the UI's watchdog, 1000 contacts, with the time of the first and the next name, and an export (`test/emu/contacts.walk`) |
+| `slider_test.py` | EL71: the slider moved over QOM, with the PMIC trace: closing it locks from an app and puts the keypad's light out at once and the screen's 3 s later; a key on the closed phone lights the display alone; opening it lights both and unlocks |
 | `themes_test.py` | a colour scheme file opened from the card in Files, installed, kept on trial, still in use after a restart, and gone after `fw89 sys reset` (`test/emu/themes.walk`); with `--icons`, two icon packs likewise (`test/emu/icons.walk`) |
 | `settings_test.py` | the settings walk, then every setting changed by keys and read back with `fw89 sys` across a restart, the brightness as `LIGHT_PWM1` in the PMIC trace, the language in a screenshot, the volume as the level of confirm beeps in the WAV, then `fw89 sys reset` |
 | `idle_test.py` | the idle walk with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the widget, a user wallpaper), the lock on the trace lines, the widget's play/pause on the WAV capture and the wallpaper over a reset |

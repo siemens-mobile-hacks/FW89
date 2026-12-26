@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,8 +56,67 @@ static const char *claim;
 /* A file with an advertised size can end early during a copy. */
 static bool short_source, fail_sync;
 
+/*
+ * A file system that fails: from call number fail_at on (counted from 1 over every call that
+ * changes something or reads a file, by the thread of the operation), one call or all of them.
+ * With `across`, two folders of the work folder are two drives.
+ */
+static bool counting, fail_all;
+static int calls, fail_at, fail_errno;
+static const char *across;
+
+static bool fails(void) {
+	if (!counting)
+		return false;
+	calls++;
+	if (!fail_at || calls < fail_at || (calls > fail_at && !fail_all))
+		return false;
+	errno = fail_errno;
+	return true;
+}
+
+int __real_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to) {
+	struct stat st;
+	if (fails())
+		return -1;
+	if (across && !strncmp(from, across, strlen(across)) != !strncmp(to, across, strlen(across))) {
+		errno = EXDEV;
+		return -1;
+	}
+	/* As on the phone's drives, a taken name is refused. */
+	if (stat(to, &st) == 0) {
+		errno = EEXIST;
+		return -1;
+	}
+	return __real_rename(from, to);
+}
+
+ssize_t __real_write(int fd, const void *buf, size_t len);
+ssize_t __wrap_write(int fd, const void *buf, size_t len) {
+	return fails() ? -1 : __real_write(fd, buf, len);
+}
+
+int __real_rmdir(const char *path);
+int __wrap_rmdir(const char *path) {
+	return fails() ? -1 : __real_rmdir(path);
+}
+
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...) {
+	va_list ap;
+	va_start(ap, flags);
+	mode_t mode = flags & O_CREAT ? va_arg(ap, mode_t) : 0;
+	va_end(ap);
+	return fails() ? -1 : __real_open(path, flags, mode);
+}
+
 int __real_fsync(int fd);
 int __wrap_fsync(int fd) {
+	if (fails())
+		return -1;
+	if (counting) /* the host's disk takes too long for every one */
+		return 0;
 	if (!fail_sync)
 		return __real_fsync(fd);
 	errno = EIO;
@@ -68,6 +128,8 @@ static atomic_bool hold_copy;
 
 ssize_t __real_read(int fd, void *buf, size_t len);
 ssize_t __wrap_read(int fd, void *buf, size_t len) {
+	if (fails())
+		return -1;
 	while (atomic_load(&hold_copy) && lseek(fd, 0, SEEK_CUR) > 0)
 		usleep(100);
 	return short_source ? 0 : __real_read(fd, buf, len);
@@ -92,7 +154,12 @@ static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static fop *cancel_after_unlink;
 
 int __real_unlink(const char *path);
+static const char *vanishes; /* another program deletes it first */
 int __wrap_unlink(const char *path) {
+	if (fails())
+		return -1;
+	if (vanishes && !strcmp(path, vanishes))
+		__real_unlink(path);
 	int rc = __real_unlink(path);
 	pthread_mutex_lock(&gate);
 	if (cancel_after_unlink) {
@@ -160,6 +227,8 @@ static const char *arrive, *change;
 
 int __real_mkdir(const char *path, mode_t mode);
 int __wrap_mkdir(const char *path, mode_t mode) {
+	if (fails())
+		return -1;
 	if (arrive && strstr(path, "Пусто")) {
 		write_file(arrive, 10, 5);
 		write_file(change, 5000, 8);
@@ -235,11 +304,11 @@ static void test_scan(void) {
 	int err;
 	struct fop_scan async;
 	fop *op = fop_start(FOP_SCAN, at("scan"), NULL, NULL, 0, &err);
-	CHECK(op && fop_finish_scan(op, &async) == 0);
+	CHECK(op && fop_finish_scan(op, &async, NULL) == 0);
 	CHECK(async.files == s.files && async.dirs == s.dirs && async.bytes == s.bytes);
 	CHECK(async.name_max == s.name_max && !strcmp(async.long_name, s.long_name));
 	op = fop_start(FOP_SCAN, at("missing"), NULL, NULL, 0, &err);
-	CHECK(op && fop_finish_scan(op, &async) == -ENOENT);
+	CHECK(op && fop_finish_scan(op, &async, NULL) == -ENOENT);
 	CHECK(s.files == 3);
 	CHECK(s.dirs == 3);
 	CHECK(s.bytes == 75000);
@@ -323,6 +392,18 @@ static void test_copy_move_delete(void) {
 	CHECK(run(FOP_DELETE, at("moved"), NULL, &p) == 0);
 	CHECK(!exists(at("moved")));
 	CHECK(p.index == 3);
+}
+
+/* A file that something else deletes out of the folder doesn't end the delete. */
+static void test_vanished(void) {
+	struct fop_progress p;
+	static char gone[FOP_PATH_MAX];
+	make_tree("going");
+	snprintf(gone, sizeof(gone), "%s", at("going/a.bin"));
+	vanishes = gone;
+	CHECK(run(FOP_DELETE, at("going"), NULL, &p) == 0 && !exists(at("going")));
+	vanishes = NULL;
+	CHECK(run(FOP_DELETE, at("going"), NULL, &p) == -ENOENT);
 }
 
 static void test_collisions(void) {
@@ -548,6 +629,348 @@ static void test_depth(void) {
 	CHECK(!exists(at("deep")));
 }
 
+/* --- Something has the name already ----------------------------------------------------------- */
+
+static void text(const char *rel, const char *content) {
+	FILE *f = fopen(at(rel), "wb");
+	CHECK(f);
+	if (f) {
+		fputs(content, f);
+		fclose(f);
+	}
+}
+
+static bool has(const char *rel, const char *content) {
+	char buf[64] = "";
+	FILE *f = fopen(at(rel), "rb");
+	if (!f)
+		return false;
+	buf[fread(buf, 1, sizeof(buf) - 1, f)] = 0;
+	fclose(f);
+	return !strcmp(buf, content);
+}
+
+static void folder(const char *rel) {
+	CHECK(mkdir(at(rel), 0755) == 0);
+}
+
+/* from/M and to/M: x is in both, sub/y too, n and sub/m are new, o and sub/p old; k is a file in one
+   and a folder in the other, both ways round (k, l). */
+static void two_folders(void) {
+	CHECK(!exists(at("two")) || fop_remove_tree(at("two")) == 0);
+	folder("two");
+	folder("two/from");
+	folder("two/to");
+	folder("two/from/M");
+	folder("two/from/M/sub");
+	folder("two/from/M/l");
+	text("two/from/M/x", "new x");
+	text("two/from/M/n", "new n");
+	text("two/from/M/k", "new k");
+	text("two/from/M/l/in", "new in");
+	text("two/from/M/sub/y", "new y");
+	text("two/from/M/sub/m", "new m");
+	folder("two/to/M");
+	folder("two/to/M/sub");
+	folder("two/to/M/k");
+	text("two/to/M/x", "old x");
+	text("two/to/M/o", "old o");
+	text("two/to/M/l", "old l");
+	text("two/to/M/k/in", "old in");
+	text("two/to/M/sub/y", "old y");
+	text("two/to/M/sub/p", "old p");
+}
+
+#define NEW_FILES 6
+
+static bool source_whole(void) {
+	return has("two/from/M/x", "new x") && has("two/from/M/n", "new n") &&
+	       has("two/from/M/k", "new k") && has("two/from/M/l/in", "new in") &&
+	       has("two/from/M/sub/y", "new y") && has("two/from/M/sub/m", "new m");
+}
+
+static bool old_whole(const char *dir) {
+	char p[64];
+	static const char *const old[][2] = {{"x", "old x"}, {"o", "old o"}, {"l", "old l"},
+	        {"k/in", "old in"}, {"sub/y", "old y"}, {"sub/p", "old p"}};
+	for (unsigned i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
+		snprintf(p, sizeof(p), "two/to/%s/%s", dir, old[i][0]);
+		if (!has(p, old[i][1]))
+			return false;
+	}
+	return true;
+}
+
+static bool new_whole(const char *dir) {
+	char p[64];
+	static const char *const files[][2] = {{"x", "new x"}, {"n", "new n"}, {"k", "new k"},
+	        {"l/in", "new in"}, {"sub/y", "new y"}, {"sub/m", "new m"}};
+	for (unsigned i = 0; i < NEW_FILES; i++) {
+		snprintf(p, sizeof(p), "two/to/%s/%s", dir, files[i][0]);
+		if (!has(p, files[i][1]))
+			return false;
+	}
+	return true;
+}
+
+static unsigned entries(const char *rel) {
+	unsigned n = 0;
+	struct dirent **v;
+	int c = scandir(at(rel), &v, NULL, NULL);
+	for (int i = 0; i < c; i++) {
+		n += strcmp(v[i]->d_name, ".") && strcmp(v[i]->d_name, "..");
+		free(v[i]);
+	}
+	if (c >= 0)
+		free(v);
+	return n;
+}
+
+/* Runs over what is there; answers the first question with `answer` and the rest with it too if
+   all is set (else counts on). Returns the result; *p is the last state. */
+static int onto(int kind, const char *src, const char *dst, enum fop_onto how, enum fop_both both,
+        int answer, bool all, struct fop_progress *p, unsigned *asked) {
+	struct fop_scan scan;
+	int err = fop_scan(src, &scan);
+	CHECK(err == 0);
+	*asked = 0;
+	counting = true;
+	calls = 0;
+	fop *op = fop_start_onto(kind, src, dst, how, both, &scan, 0, &err);
+	CHECK(op);
+	for (;;) {
+		fop_get(op, p);
+		if (p->finished)
+			break;
+		if (p->asking) {
+			++*asked;
+			if (answer < 0)
+				fop_cancel(op);
+			else
+				fop_answer(op, answer, all);
+		}
+		usleep(100);
+	}
+	err = fop_finish(op);
+	counting = false;
+	return err;
+}
+
+static void test_names(void) {
+	struct fop_scan s;
+	char out[FOP_PATH_MAX], name[300], want[300];
+	CHECK(fop_within("/card/a/b", "/card/a") && fop_within("/card/a", "/card/a"));
+	CHECK(fop_within("/card/Кино/b", "/card/кино") && !fop_within("/card/ab", "/card/a"));
+	CHECK(!fop_within("/card", "/card/a"));
+	folder("names");
+	text("names/fine.txt", "");
+	CHECK(fop_scan(at("names"), &s) == 0 && !s.bad_name[0]);
+	text("names/a:b", "");
+	CHECK(fop_scan(at("names"), &s) == 0 && !strcmp(s.bad_name, "a:b"));
+	/* A name as long as the phone takes: its number replaces the end, between two letters. */
+	name[0] = 0;
+	for (int i = 0; i < 122; i++)
+		strcat(name, "Ж");
+	strcpy(want, name);
+	strcat(name, ".mp3");
+	want[(126 - 6 - 4) * 2] = 0;
+	strcat(want, " (2).mp3");
+	char rel[320];
+	snprintf(rel, sizeof(rel), "names/%s", name);
+	text(rel, "");
+	CHECK(fop_unique(at("names"), name, false, out, sizeof(out)) == 0);
+	CHECK(!strcmp(strrchr(out, '/') + 1, want) || strlen(want) > 255);
+	CHECK(fw89_name_units(strrchr(out, '/') + 1) <= FW89_NAME_MAX_DATA);
+	CHECK(strlen(strrchr(out, '/') + 1) <= 255);
+	CHECK(fop_remove_tree(at("names")) == 0);
+}
+
+static void test_look(void) {
+	struct fop_scan s;
+	struct fop_there t;
+	int err;
+	two_folders();
+	CHECK(fop_look(at("two/from/M"), at("two/to/None"), &s, &t) == 0 && t.kind == FOP_NOTHING);
+	CHECK(fop_look(at("two/from/M"), at("two/to/M/o"), &s, &t) == 0 && t.kind == FOP_FILE);
+	CHECK(fop_look(at("two/from/M/x"), at("two/to/M/x"), &s, &t) == 0 && t.kind == FOP_FILE);
+	CHECK(t.old_bytes == 5);
+	fop *op = fop_start(FOP_SCAN, at("two/from/M"), at("two/to/M"), NULL, 0, &err);
+	CHECK(op && fop_finish_scan(op, &s, &t) == 0);
+	CHECK(s.files == NEW_FILES && t.kind == FOP_FOLDER);
+	CHECK(t.both == 3 && t.both_bytes == 15); /* x, k, sub/y */
+	CHECK(t.old_bytes == 6 * 5 + 1);
+}
+
+static void test_onto(void) {
+	struct fop_progress p;
+	unsigned asked;
+	const char *drives[] = {NULL, at("two/to")};
+	static char other[FOP_PATH_MAX];
+	snprintf(other, sizeof(other), "%s", drives[1]);
+	for (int d = 0; d < 2; d++) {
+		across = d ? other : NULL;
+		for (int kind = FOP_COPY; kind <= FOP_MOVE; kind++) {
+			bool move = kind == FOP_MOVE;
+
+			/* Refused. */
+			two_folders();
+			CHECK(onto(kind, at("two/from/M"), at("two/to/M"), FOP_REFUSE, FOP_ASK, 0, false, &p,
+			              &asked) == -EEXIST);
+			CHECK(source_whole() && old_whole("M") && entries("two/to") == 1);
+
+			/* Written into, every file of both replaced; a file never replaces a folder. */
+			CHECK(onto(kind, at("two/from/M"), at("two/to/M"), FOP_MERGE, FOP_ASK, FOP_OVERWRITE,
+			              true, &p, &asked) == 0);
+			CHECK(asked == 1 && p.copied == NEW_FILES && !p.skipped && !p.old_left[0]);
+			CHECK(has("two/to/M/x", "new x") && has("two/to/M/sub/y", "new y"));
+			CHECK(has("two/to/M/n", "new n") && has("two/to/M/sub/m", "new m"));
+			CHECK(has("two/to/M/o", "old o") && has("two/to/M/sub/p", "old p"));
+			CHECK(has("two/to/M/k/in", "old in") && has("two/to/M/k (2)", "new k"));
+			CHECK(has("two/to/M/l", "old l") && has("two/to/M/l (2)/in", "new in"));
+			CHECK(entries("two/to/M") == 8 && entries("two/to/M/sub") == 3);
+			CHECK(move ? !exists(at("two/from/M")) : source_whole());
+
+			/* Skipped: what is left out stays at the source. */
+			two_folders();
+			CHECK(onto(kind, at("two/from/M"), at("two/to/M"), FOP_MERGE, FOP_SKIP, 0, false, &p,
+			              &asked) == (move ? -ENOTEMPTY : 0));
+			CHECK(!asked && p.copied == 2 && p.skipped == 4 && old_whole("M"));
+			CHECK(has("two/to/M/n", "new n") && has("two/to/M/sub/m", "new m"));
+			CHECK(has("two/from/M/x", "new x") && has("two/from/M/l/in", "new in"));
+			CHECK(exists(at("two/from/M/n")) == !move);
+
+			/* Both kept, asked for each. */
+			two_folders();
+			CHECK(onto(kind, at("two/from/M"), at("two/to/M"), FOP_MERGE, FOP_ASK, FOP_KEEP, false,
+			              &p, &asked) == 0);
+			CHECK(asked == 4 && p.copied == NEW_FILES && old_whole("M"));
+			CHECK(has("two/to/M/x (2)", "new x") && has("two/to/M/sub/y (2)", "new y"));
+
+			/* Cancelled at a question. */
+			two_folders();
+			CHECK(onto(kind, at("two/from/M"), at("two/to/M"), FOP_MERGE, FOP_ASK, -1, false, &p,
+			              &asked) == -ECANCELED);
+			CHECK(old_whole("M") && p.copied < NEW_FILES);
+			CHECK(!d || source_whole());
+
+			/* Replaced, both ways. */
+			for (int how = FOP_REPLACE; how <= FOP_REPLACE_FIRST; how++) {
+				two_folders();
+				CHECK(onto(kind, at("two/from/M"), at("two/to/M"), how, FOP_ASK, 0, false, &p,
+				              &asked) == 0);
+				CHECK(!asked && p.copied == NEW_FILES && new_whole("M") && entries("two/to") == 1);
+				CHECK(!exists(at("two/to/M/o")) && !p.old_left[0]);
+				CHECK(move ? !exists(at("two/from/M")) : source_whole());
+			}
+			two_folders();
+			CHECK(onto(kind, at("two/from/M/x"), at("two/to/M/x"), FOP_REPLACE, FOP_ASK, 0, false,
+			              &p, &asked) == 0);
+			CHECK(has("two/to/M/x", "new x") && entries("two/to/M") == 5 && p.copied == 1);
+			CHECK(exists(at("two/from/M/x")) == !move);
+		}
+	}
+	across = NULL;
+
+	/* A folder doesn't go into itself, nor onto one that it is in. */
+	two_folders();
+	CHECK(onto(FOP_COPY, at("two/to"), at("two/to/M/to"), FOP_REFUSE, 0, 0, false, &p, &asked) ==
+	        -EINVAL);
+	CHECK(onto(FOP_MOVE, at("two/to/M"), at("two/to"), FOP_REPLACE, 0, 0, false, &p, &asked) ==
+	        -EINVAL);
+	CHECK(onto(FOP_COPY, at("two/to/M/x"), at("two/to/M/x"), FOP_REPLACE, 0, 0, false, &p,
+	              &asked) == -EINVAL);
+	CHECK(old_whole("M") && source_whole());
+}
+
+/* The old folder under any name: its own, or a free one beside it. */
+static bool old_somewhere(void) {
+	return old_whole("M") || old_whole("M (2)") || old_whole("M (3)");
+}
+
+/*
+ * Every operation onto a folder, with the file system failing at each of its calls in turn, once
+ * or from then on (a card pulled out, no room left). Nothing is lost, and nothing is called done
+ * that isn't.
+ */
+static void test_every_failure(void) {
+	static char other[FOP_PATH_MAX];
+	snprintf(other, sizeof(other), "%s", at("two/to"));
+	static const enum fop_onto hows[] = {FOP_MERGE, FOP_REPLACE};
+	unsigned runs = 0;
+	for (unsigned c = 0; c < 2 * 2 * 2 * 2; c++) {
+		int kind = c & 1 ? FOP_MOVE : FOP_COPY;
+		enum fop_onto how = hows[c >> 1 & 1];
+		across = c & 4 ? other : NULL;
+		fail_all = c & 8;
+		fail_errno = fail_all ? EIO : ENOSPC;
+		for (fail_at = 1;; fail_at++) {
+			struct fop_progress p;
+			unsigned asked;
+			two_folders();
+			int err = onto(kind, at("two/from/M"), at("two/to/M"), how, FOP_OVERWRITE, 0, false, &p,
+			        &asked);
+			if (calls < fail_at) {
+				CHECK(err == 0);
+				break;
+			}
+			runs++;
+			int before = failures;
+			bool complete = has("two/to/M/x", "new x") && has("two/to/M/n", "new n") &&
+			                has("two/to/M/sub/y", "new y") && has("two/to/M/sub/m", "new m");
+			CHECK(err || p.old_left[0]);
+			if (!err || p.removing)
+				CHECK(complete && p.copied == NEW_FILES);
+			/* Every new file is whole at one of the two places at least. */
+			static const char *const names[][3] = {{"x", "x", "new x"}, {"n", "n", "new n"},
+			        {"k", "k (2)", "new k"}, {"l/in", "l (2)/in", "new in"},
+			        {"sub/y", "sub/y", "new y"}, {"sub/m", "sub/m", "new m"}};
+			for (unsigned i = 0; i < NEW_FILES; i++) {
+				static const char *const dirs[] = {"to/M", "to/M (2)"};
+				char q[64];
+				snprintf(q, sizeof(q), "two/from/M/%s", names[i][0]);
+				bool found = has(q, names[i][2]);
+				for (unsigned j = 0; j < 4 && !found; j++) {
+					snprintf(q, sizeof(q), "two/%s/%s", dirs[j & 1], names[i][j >> 1]);
+					found = has(q, names[i][2]);
+				}
+				/* A move's file may wait under its free name when nothing can be renamed back. */
+				CHECK(found || (kind == FOP_MOVE && !across && p.partial));
+			}
+			/* What is there under a new file's name is all of it, or the user hears of it. */
+			for (unsigned i = 1; i < NEW_FILES && how == FOP_MERGE; i++) {
+				char q[64];
+				snprintf(q, sizeof(q), "two/to/M/%s", names[i][1]);
+				CHECK(!exists(at(q)) || has(q, names[i][2]) || has(q, "old y") || p.partial);
+			}
+			if (how == FOP_REPLACE) {
+				/* The old folder goes only once the new one has its name. */
+				CHECK(complete || old_somewhere());
+				if (!complete && !fail_all)
+					CHECK(old_whole("M") && (source_whole() || p.partial));
+				if (!complete && !old_whole("M"))
+					CHECK(p.old_left[0]);
+			} else {
+				CHECK(has("two/to/M/o", "old o") && has("two/to/M/sub/p", "old p"));
+				CHECK(has("two/to/M/k/in", "old in") && has("two/to/M/l", "old l"));
+				CHECK(has("two/to/M/x", "old x") || has("two/to/M/x", "new x") ||
+				        (p.old_left[0] && has("two/to/M/x (3)", "old x")));
+			}
+			if (kind == FOP_COPY || (across && err && !p.removing))
+				CHECK(source_whole());
+			if (failures != before) {
+				fprintf(stderr, "case %u, call %d of %d: err %d copied %u left '%s'%s%s\n", c,
+				        fail_at, calls, err, (unsigned)p.copied, p.old_left,
+				        p.partial ? " partial" : "", p.removing ? " removing" : "");
+				break;
+			}
+		}
+	}
+	fail_at = 0;
+	across = NULL;
+	printf("test_fop: %u failures injected\n", runs);
+	CHECK(fop_remove_tree(at("two")) == 0);
+}
+
 int main(int argc, char **argv) {
 	if (argc < 2) {
 		fprintf(stderr, "usage: test_fop WORKDIR\n");
@@ -560,6 +983,7 @@ int main(int argc, char **argv) {
 	test_unique();
 	test_copy_move_delete();
 	test_move_across();
+	test_vanished();
 	test_collisions();
 	cancel_removal(NULL);
 	test_cancel();
@@ -567,6 +991,10 @@ int main(int argc, char **argv) {
 	test_failure_cleanup();
 	test_card_kept();
 	test_depth();
+	test_names();
+	test_look();
+	test_onto();
+	test_every_failure();
 	CHECK(fop_remove_tree(at("src")) == 0);
 	printf("test_fop: %s\n", failures ? "FAIL" : "OK");
 	return failures ? 1 : 0;

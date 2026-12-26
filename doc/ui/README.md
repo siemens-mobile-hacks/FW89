@@ -85,15 +85,18 @@ in the tokens (the scaled CJK caption face is generated from it).
   | Play/pause | front play/pause key [2,6] | PLAY_PAUSE | PLAY_PAUSE | PTT |
   | Music | side push-to-talk key [2,10] | – | MUSIC | – |
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
-  play/pause and the headset button (short: play/pause, hold: next track). Outside the player a
-  toast confirms play/pause. The music key opens Now playing in the Music app and goes
-  back on the second press. The camera key opens Camera. **Send** opens the dialler on the idle
+  play/pause and the wired headset's button (short: play/pause, hold: next track; in a call either
+  answers or ends it, and answers a second one that waits). Outside the player a toast confirms
+  play/pause. The music key opens Now playing in the Music app and goes back on the second press. The
+  camera key opens Camera. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
   when set, it locks only on the idle screen, never in an app or a dialog). While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
-  unlocks; locking this way goes to the idle screen and leaves apps running.
+  unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
+  leaves apps, their dialogs, playback and calls running, and the screen goes dark after 3 s, or at
+  once if the keypad was locked already. A call or a ringing alarm stays in front and rings on.
   A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
   place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
   and a call take theirs locked too.
@@ -361,7 +364,7 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 
 | Screen | Keys |
 |---|---|
-| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
+| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete, Sound quality |
 | `recording`: the time, the state, the time left | Centre: pause and resume. Left softkey: stop and save. Right softkey and a held END ask whether to stop |
 
 - **In the background.** A short END leaves it recording. The switcher then shows the app as
@@ -370,8 +373,10 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
   when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
   the USB drive takes it.
-- **Format.** WAV with IMA ADPCM, 8 kHz mono, 4 KB a second (14 MB an hour). Blocks the microphone
-  lost become silence, so the length stays true.
+- **Sound quality** (in Options, also of New recording) is kept. *Best*, the default: 16-bit PCM WAV,
+  16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
+  ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.
+  Blocks the microphone lost become silence, so the length stays true.
 - **A cut file plays.** The header gives no size until the end, which players take as "to the end of
   the file", and the file is synced after 1 s and then
   every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled
@@ -514,8 +519,8 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
-| `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
-| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
+| `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
+| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
@@ -524,6 +529,40 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 <a id="predictive-text-t9"></a>
+
+#### Copying onto something that is there
+
+A copy or a move never overwrites without asking, and never says it is done when it isn't
+(`apps/files/fop.c`, [fop.h](../../sdk/include/fw89/system/fop.h)). *Already there: Trips* is a sheet:
+
+| Copied | There already | Choices |
+|---|---|---|
+| folder | folder | *Write into*, *Replace*, *Cancel* |
+| file | file | *Replace*, *Keep both*, *Cancel* |
+| file | folder, or the other way round | *Keep both*, *Cancel* |
+| anything | the folder it is in, of the same name | *Keep both*, *Cancel* |
+
+- *Write into* adds to the folder there; what only the old one has stays. For each file that is in both
+  a sheet asks *Replace*, *Skip* or *Keep both*, and while more of them are to come also *Replace all*,
+  *Skip all*, *Keep both for all*. Where one is a file and the other a folder, *Replace* isn't offered,
+  and *Replace all* keeps both. *Back* stops the copy.
+- *Keep both* gives the new one a number: "Trips (2)". A name too long for that is cut.
+- *Replace* brings the new one whole under a free name beside the old one; then the two change places,
+  and only then is the old one deleted. A failure before that leaves the old one as it was. When there
+  is room only without the old one, a dialog says so before anything is deleted, and *Replace* there
+  deletes it first.
+- Into its own folder, a copy gets a number without a question and a move says "It is already here". A
+  folder doesn't go into itself. Paths are compared as the drives do, without regard to case.
+- A name with a character that FAT refuses is named before anything is copied to the card.
+- **When it fails or is stopped,** a new copy is removed again. Written into a folder, the files that
+  were brought whole stay, and a dialog says how many of how many, and where the originals are. A
+  move to the other drive deletes originals only after everything is copied; one that can't delete
+  them all says that everything is copied and the originals are still there.
+- A cut of the power during a replace can leave both under their numbered names; nothing is lost.
+
+Goldens `files-onto-*` (`test/ui/files-onto.walk`, host, on the two drives of `disk_model.c`);
+`test_fop.c` fails every call of a merge and a replace in turn. `test/emu/files.walk` does both on the
+phone's own file systems.
 
 ### Predictive text (T9)
 
@@ -545,15 +584,24 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   of the text.
 - *Softkeys:* the left one is *Next* while a word is open. The right one is *Clear*, or *Spell* on the
   blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
-- After a T9 word and a space right after it, at the end of the text, the strip offers a next word
+- At the end of the text, after a space or a new line and in an empty text, the strip offers a next word
   (`↓ 1/5 how →`): Down steps through them, Right takes one with a space and offers the next. Any other
-  key does what it does without them. Right held takes nothing.
+  key does what it does without them. Right held takes nothing. In the middle of the text and while
+  text is marked nothing is offered: Down and Right move the cursor there.
+- What is offered follows the text alone (`t9w_before`), however it was written: typed with or without
+  T9, pasted, or there when the editor opened. It goes by the word before the cursor, whatever its
+  case, also with an apostrophe (*I'm*, *don't*): first the pairs learned, then the dictionary's
+  (`assets/t9/next.txt`, `en.pairs`, `ru.pairs`: about 2,200 English and 2,400 Russian words, which make
+  up 85 % and 72 % of the words in running text). After any other word, a digit or a sign come the
+  commonest words of the input language; at the start of a sentence and after a comma, those most
+  frequent there. `test/ui/next-word.walk` has every case.
 - After `0` the word gets a full stop, an apostrophe or a hyphen: English offers the common endings
   (`'s 't 'm 'd 'll 're 've`), then a new word after a stop or a hyphen. The stock's own list may differ.
 - The words and their order come from FW89's dictionaries, so the same keys can show another word first
   than the stock's.
 - Learning remembers confirmed words (without a mark that ends them) and pairs of words with only
-  spaces or new lines between them, on the phone alone and even if the message is never sent. Turning
+  spaces or new lines between them, on the phone alone and even if the message is never sent. They are
+  saved when the editor leaves the display and when the phone switches off. Turning
   learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
   and pairs. Reset settings keeps the dictionary.
 
@@ -573,9 +621,11 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
-  Otherwise a key legend in two columns: `#` with the mode it goes to, `*` Symbols, `0` `.,!?`, `1`
-  Space, and the holds with an underlined key: hold `#` *Modes*, hold `*` *Options*. In `123` the
-  hints of `0` and `1` are left out, as the keys type their digits.
+  Otherwise a key legend in two columns: `#` with the mode that is on now, always the pill's text, `*`
+  Symbols, `0` `.,!?`, `1` Space, and the holds with an underlined key: hold `#` *Modes*, hold `*`
+  *Options*. In `123` the hints of `0` and `1` are left out, as the keys type their digits. A field where
+  `#` changes nothing (numbers) has no hint for it. With T9 the legend stays below the candidates; the
+  small screen leaves out `0` and `1` there.
 - *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
@@ -791,7 +841,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
-| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
+| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" and "Sounds" (a tone at each end, at the key tones' level, off by default) for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on SGOLD2 phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
