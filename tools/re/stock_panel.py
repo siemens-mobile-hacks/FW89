@@ -22,6 +22,7 @@ FPDAT pins to DISP_CS1: --device include/siemens-sgl-sirius --wire FPDAT5 sets i
 HW_DET straps). words() is what a test compares.
 """
 import argparse
+import itertools
 import os
 import re
 import shutil
@@ -33,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUN = 512
 KEEP = 4 * RUN
+FILL = 8  # no register takes more equal bytes in a row
 PAUSE = 0.0009
 RS, CS, RESET, BRIDGE_CS = 25, 26, 52, 54
 TB = re.compile(r'\[\s*([\d.]+)\] \[DIF\] WRITE\[\d\] [0-9A-F]+: ([0-9A-F]+) \(DIF_TB\)')
@@ -49,12 +51,12 @@ def level(config, before):
 
 def groups(lines, frames=2, direct=False):
     """[(seconds, (reset, bits, br, rs, bridge), [words], count)] of a trace; long runs keep RUN words
-    and what follows a fill, up to KEEP, with their length in the last field. A word after a new
+    and what follows but fills, up to KEEP, with their length in the last field. A word after a new
     select is negative (-1 - word). Ends after `frames` pixel runs of a full frame."""
     pins = {RS: 1, CS: 1, RESET: 0, BRIDGE_CS: 1}
     if direct:
         del pins[BRIDGE_CS]
-    bits, br, out, last, full, selected, fill = 8, 1, [], -1.0, 0, True, None
+    bits, br, out, last, full, selected, before, same = 8, 1, [], -1.0, 0, True, None, 0
     for line in lines:
         if '(DIF_TB)' in line:
             m = TB.match(line)
@@ -67,9 +69,10 @@ def groups(lines, frames=2, direct=False):
                 if full >= frames:
                     break
                 out.append([t, key, [], 0])
-            if out[-1][3] < RUN or (len(out[-1][2]) < KEEP and word != fill):
+            same = same + 1 if word == before else 0
+            if out[-1][3] < RUN or (len(out[-1][2]) < KEEP and same < FILL):
                 out[-1][2].append(-1 - word if selected else word)
-            fill = word
+            before = word
             out[-1][3] += 1
             last, selected = t, False
         elif '[GPIO] WRITE' in line:
@@ -109,7 +112,8 @@ def bridge_bytes(found):
             w = w if w >= 0 else -1 - w
             if w & 0xF000 in (0x1000, 0x3000) and w & 0xF == 0:
                 out.append((w >> 12 == 1, w >> 4 & 0xFF))
-    return out
+    runs = [(key, len(list(same))) for key, same in itertools.groupby(out)]
+    return [key for key, count in runs if not (key[0] and count > FILL) for _ in range(count)]
 
 
 def show(found):

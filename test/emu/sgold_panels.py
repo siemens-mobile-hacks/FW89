@@ -7,8 +7,9 @@ For each case the phone's stock and FW89's image installed on a copy of it start
 the same board file: the phone's, with the display straps set (and, on the Sirius phones, the panel
 that answers them). The words FW89 sends before its first pixels, less the first frame's window,
 must all be in the stock's list in the same order; the stock's words FW89 leaves out are counted and
-printed (white fills, the SK65's words to a bridge it doesn't have). The emulator has a model of the
-panel only where a case names a controller, so there the picture is checked too.
+printed (white fills, the C72's first window sent twice, the SK65's words to a bridge it doesn't
+have), and what the stock sends later, before its first picture, FW89 must send at some point. Only
+the words are compared: the emulator has no model of most of these controllers.
 
 The codes 2D and 3C are not covered: their strap answers another pin, which a board file can't say.
 
@@ -49,12 +50,12 @@ CASES = {
     'c65-reset-low': ('c65', {CS: 1, RESET: 0}, '2F', 7, 0),
     'c6v-high': ('c6v', {CS: 1, RESET: 1}, '28', 5, 0),
     'c6v-cs-low': ('c6v', {CS: 0, RESET: 1}, '29', 6, 0),
-    'c72-high': ('c72', {RESET: 1}, '28', 5, 0), 'c72-low': ('c72', {RESET: 0}, '36', 7, 1),
+    'c72-high': ('c72', {RESET: 1}, '28', 5, 5), 'c72-low': ('c72', {RESET: 0}, '36', 7, 1),
     'cf75-high': ('cf75', {CS: 1, 'DISP_CS2': 0}, '39', 6, 0),
     'cf75-low': ('cf75', {CS: 0, 'DISP_CS2': 0}, '37', 7, 0),
     'sl65': ('sl65', {}, '2A', 7, 0),
     'c75-high': ('c75', {CS: 1}, '3D', 10, 1), 'me75-high': ('me75', {CS: 1}, '3D', 10, 1),
-    'cx75-c0': ('cx75', sirius('FPDAT6', 'ssd1286'), '31', 10, 1),
+    'cx75-c0': ('cx75', sirius('FPDAT6', 'ssd1286'), '31', 13, 1),
     'cx75-e0': ('cx75', sirius('FPDAT5', 'lr38826'), '30', 24, 0),
     'cx75-c1': ('cx75', sirius('FPDAT0', 'pcf8882'), '32', 10, 1),
 }
@@ -75,6 +76,17 @@ def left_out(stock, ours):
         skipped += at - start
         at += 1
     return skipped, at
+
+
+def commands(words, window):
+    """The words that are no picture: what follows a window is pixels up to the next window."""
+    out, picture = [], False
+    for word in words:
+        picture = picture and word != window[0]
+        if not picture:
+            out.append(word)
+            picture = word == window[-1]
+    return out
 
 
 def panel_words(found, bridge):
@@ -105,7 +117,8 @@ def exercise(prefix, name, stock, image, work):
         start = panel_words(before_pixels(traced, bridge), bridge)
         log = work / f'{name}.log'
         got = stock_panel.run(ours, name=f'{prefix}-{name}-fw89', serial=log, **options)
-        mine = panel_words(before_pixels(got, bridge), bridge)[:-window]
+        mine = panel_words(before_pixels(got, bridge), bridge)
+        first, mine = mine[-window:], mine[:-window]
         rest = set(panel_words(got, bridge))
     finally:
         ours.unlink()
@@ -116,7 +129,7 @@ def exercise(prefix, name, stock, image, work):
     require(found, f'{name}: FW89 sends words the stock does not')
     skipped, at = found
     # What the stock still sends before its first picture (display on) FW89 may send after its own.
-    missing = [w for w in theirs[at:len(start)] if w not in rest]
+    missing = [w for w in commands(theirs[at:len(start)], first) if w not in rest]
     require(not missing, f'{name}: FW89 never sends the stock\'s {missing[:8]}')
     require(skipped <= allowed, f'{name}: {skipped} of the stock\'s words left out')
     return f'panel {name} code {code}: {len(mine)} words as the stock, {skipped} left out'
