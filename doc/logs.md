@@ -121,7 +121,7 @@ It runs on a stack of its own with IRQ and FIQ masked, uses no lock and no mallo
 PMIC watchdog for 10 s at most; the flash writer gives up after 8. A fault in a section leaves
 `[a fault in <section>: pc … lr …]` there and the next section follows. A thread's stack pointer that
 points nowhere gets another stack before NuttX's handlers push to it (`pmb887x_fault_stack()`). The
-report's first 7.75 KiB are in `.sram_noinit` too, for an assertion that ended only its thread.
+report's first 7 KiB are in `.sram_noinit` too, for an assertion that ended only its thread.
 
 ### The mark: where the phone was when nothing could be written
 
