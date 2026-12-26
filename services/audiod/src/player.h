@@ -87,8 +87,9 @@ struct player_out_ops {
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
 	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
-	/* An exclusive, connected call, or what changed about it; level 0 ends it. */
-	void (*voice)(void *ctx, const struct player_voice *v);
+	/* An exclusive, connected call, or what changed about it; level 0 ends it. A route that fails
+	 * to open (-errno) is tried once more. */
+	int (*voice)(void *ctx, const struct player_voice *v);
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);

@@ -89,9 +89,10 @@ static int sink_end(void *ctx) {
 	return sink_gone() ? -ENOTCONN : direct.direct_end(ctx);
 }
 
-static void voice(void *ctx, const struct player_voice *v) {
+static int voice(void *ctx, const struct player_voice *v) {
 	(void)ctx;
 	printf("voice=%d\n", v->level != 0);
+	return 0;
 }
 
 static void sleep_ms(long ms) {

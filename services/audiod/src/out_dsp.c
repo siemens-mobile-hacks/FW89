@@ -495,7 +495,7 @@ static int o_midi_stop(void *ctx) {
 	return err;
 }
 
-static void o_voice(void *ctx, const struct player_voice *v) {
+static int o_voice(void *ctx, const struct player_voice *v) {
 	static struct player_voice was;
 	static const char *const names[] = {[AUDIOD_OUT_SPEAKER] = "loudspeaker",
 	        [AUDIOD_OUT_HEADSET] = "headset", [AUDIOD_OUT_EARPIECE] = "earpiece"};
@@ -513,6 +513,7 @@ static void o_voice(void *ctx, const struct player_voice *v) {
 		printf("audiod: call on the %s level %u%s\n", names[v->output], v->level,
 		        v->muted ? " muted" : "");
 	was = *v;
+	return err;
 }
 
 /* --- Tones (doc/hw/srt.md) -------------------------------------------------------------------- */

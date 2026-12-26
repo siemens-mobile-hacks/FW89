@@ -35,6 +35,7 @@
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
 #define QUEUE_LOW_MS  25     /* below this much in the output's queue a block goes out unfinished */
 #define SENT_LOW_MS   60     /* the same for a headset, where some of it is still to be encoded and sent */
+#define VOICE_AGAIN_MS 300 /* before a call route that failed is opened once more */
 #define EQ_PAST       40u    /* blocks whose EQ state is kept, more than the output takes back */
 struct jq_entry {
 	uint16_t words; /* JQ_WRAP: the next entry is at the start */
@@ -230,6 +231,13 @@ static int seek_locked(struct player *p, uint32_t ms);
 
 /* A track was opened: lagtrace's LAG_RING waits for its first full ring. */
 static bool lag_fill;
+
+static uint64_t mono_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)(ts.tv_nsec / 1000000);
+}
 
 static void timed_wait(pthread_cond_t *cv, pthread_mutex_t *mu, unsigned int ms) {
 	struct timespec ts;
@@ -1649,6 +1657,8 @@ static void *output_main(void *arg) {
 	struct player *p = arg;
 	struct loop_guard guard = {0};
 	struct player_voice voice = {0}; /* the call's route as it is */
+	uint64_t voice_due = 0;          /* a route that failed: when it is tried again, 0 for never */
+	bool voice_again = false;
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
@@ -1682,8 +1692,8 @@ static void *output_main(void *arg) {
 				capture_block(p);
 			continue;
 		}
-		if (voice_differs(p, &voice)) {
-			const bool moves = !voice.level || !p->voice_wanted ||
+		if (voice_again || voice_differs(p, &voice)) {
+			const bool moves = voice_again || !voice.level || !p->voice_wanted ||
 			                   voice.output != p->voice.output || voice.muted != p->voice.muted;
 
 			if (out_stop(p))
@@ -1707,14 +1717,29 @@ static void *output_main(void *arg) {
 			if (voice.level)
 				audiod_beep_init(&p->beep);
 			pthread_mutex_unlock(&p->mu);
-			p->cfg.out->voice(p->cfg.out_ctx, &voice);
+			int err = p->cfg.out->voice(p->cfg.out_ctx, &voice);
+
+			if (voice.level && err)
+				printf("audiod: call route failed %d, %s\n", err,
+				        voice_again ? "the call has no sound" : "one more try");
+			else if (voice.level && voice_again)
+				printf("audiod: call route opened at the second try\n");
+			voice_due = voice.level && err && !voice_again ? mono_ms() + VOICE_AGAIN_MS : 0;
+			voice_again = false;
 			pthread_mutex_lock(&p->mu);
 			continue;
 		}
 		if (tone_step(p, voice.level != 0))
 			continue;
 		if (voice.level) {
-			pthread_cond_wait(&p->out_cv, &p->mu);
+			const uint64_t now = voice_due ? mono_ms() : 0;
+
+			if (!voice_due)
+				pthread_cond_wait(&p->out_cv, &p->mu);
+			else if (now < voice_due)
+				timed_wait(&p->out_cv, &p->mu, (unsigned int)(voice_due - now));
+			else
+				voice_again = true;
 			continue;
 		}
 		if (p->midi_on && (!p->midi || p->state != AUDIOD_PLAYING || p->midi_restart ||

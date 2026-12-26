@@ -110,6 +110,10 @@ script with its gains and echo settings ([hw/audio-scripts.md](hw/audio-scripts.
 66 and 67), closed and opened again on a change as the stock does. The loudspeaker's gain is only
 ever set in the loudspeaker's route. A Bluetooth headset gets no call: FW89 has no voice link.
 
+A route that fails to open is opened once more after 300 ms; the log has "audiod: call route failed
+-5, one more try" and then "opened at the second try" or "the call has no sound". After that it is
+tried again only when the call's volume, output or mute changes.
+
 `fw89 audio call on|off` makes audiod take the phone for in a call, `call SPEAKER [MUTED]` and
 `call-vol N` change it (debug builds; test/emu/call_route_test.py).
 

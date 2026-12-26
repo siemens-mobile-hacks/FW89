@@ -2030,16 +2030,27 @@ static bool voice_running(void) {
 
 static unsigned int voice_level, voice_output, voice_muted;
 
-static void voice_route(void *ctx, const struct player_voice *v) {
+static unsigned int voice_starts, voice_fails; /* routes asked for; how many of the next ones fail */
+
+static int voice_route(void *ctx, const struct player_voice *v) {
 	const unsigned int level = v->level;
 	struct fakeout *fo = ctx;
 
 	CHECK(!fo->running && !fo->midi_running);
 	CHECK(voice_running() || level);
+	if (level) {
+		__atomic_fetch_add(&voice_starts, 1, __ATOMIC_SEQ_CST);
+		if (__atomic_load_n(&voice_fails, __ATOMIC_SEQ_CST)) {
+			__atomic_fetch_sub(&voice_fails, 1, __ATOMIC_SEQ_CST);
+			__atomic_store_n(&routed, false, __ATOMIC_SEQ_CST);
+			return -EIO;
+		}
+	}
 	__atomic_store_n(&voice_level, level, __ATOMIC_SEQ_CST);
 	__atomic_store_n(&voice_output, v->output, __ATOMIC_SEQ_CST);
 	__atomic_store_n(&voice_muted, v->muted, __ATOMIC_SEQ_CST);
 	__atomic_store_n(&routed, level != 0, __ATOMIC_SEQ_CST);
+	return 0;
 }
 
 static struct player_tone tone_heard;  /* the last one started */
@@ -2235,6 +2246,35 @@ static void test_call_routes(struct bus *ui) {
 	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, false));
 	__atomic_store_n(&dialling, false, __ATOMIC_SEQ_CST);
 	CHECK_INT(call_switch(ui, 0, -1, &st), 0);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+}
+
+/* A call's route that fails to open gets one more try. In a connected call at the start and at the end. */
+static void test_call_route_fails(struct bus *ui) {
+	unsigned int n = voice_starts;
+
+	__atomic_store_n(&voice_fails, 1, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_switch(ui, 1, -1, NULL), 0);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, false));
+	CHECK(voice_starts == n + 2);
+	/* Only one, until something about the call changes. */
+	__atomic_store_n(&voice_fails, 3, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_switch(ui, 0, -1, NULL), 0);
+	WAIT_UNTIL(__atomic_load_n(&voice_starts, __ATOMIC_SEQ_CST) == n + 4);
+	sleep_ms(700);
+	CHECK(voice_starts == n + 4 && !voice_running());
+	CHECK_INT(call_volume(ui, 3, 0), 0);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+	CHECK(voice_starts == n + 6);
+	/* A call that ends meanwhile isn't opened again. */
+	__atomic_store_n(&voice_fails, 1, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_volume(ui, 2, 0), 0);
+	WAIT_UNTIL(__atomic_load_n(&voice_starts, __ATOMIC_SEQ_CST) == n + 7);
+	__atomic_store_n(&routed, true, __ATOMIC_SEQ_CST); /* the stand-in checks that a call is there to end */
+	connect_call(ui, false);
+	sleep_ms(700);
+	CHECK(voice_starts == n + 7 && !voice_running());
+	connect_call(ui, true);
 	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
 }
 
@@ -2663,6 +2703,7 @@ static void test_service(void) {
 	CHECK_INT(call_volume(ui, 2, 0), 0);
 	CHECK(voice_running() && status(ui).volume == music);
 	test_call_routes(ui);
+	test_call_route_fails(ui);
 	test_call_tones(ui);
 	bus_close(ui);
 	audiod_stop();
