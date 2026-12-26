@@ -391,15 +391,15 @@ emu_tests() {
 	emu_test memory-packages-ram 'el71' '^(memory:|FAIL|PASS)' \
 		test/emu/memory_packages_test.py --no-build --ram
 	# D147: an .upd89 update opened in Files, written by the updater, and the new firmware's start:
-	# from the card and from /data, over the stock from a RAM boot (EL71: the S75's has no display
-	# in the emulator), and updates that are refused.
-	emu_test update-card 'el71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
-	emu_test update-data 'el71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
+	# from the card and from /data, over the stock from a RAM boot (not the S75: no display in the
+	# emulator), and updates that are refused. The S68 has no card slot.
+	emu_test update-card 'el71 e71 s75' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case card
+	emu_test update-data 'el71 e71 s75 s68' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
 	emu_test update-dyb s75 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case dyb
-	emu_test update-refused 'el71 s75' '^(ok|FAIL|PASS)' \
+	emu_test update-refused 'el71 e71 s75 s68' '^(ok|FAIL|PASS)' \
 		test/emu/update_test.py --no-build --case refused
-	emu_test update-ram-card el71 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
-	emu_test update-ram-data el71 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-data
+	emu_test update-ram-card 'el71 e71' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-card
+	emu_test update-ram-data 'el71 e71 s68' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case ram-data
 	# D131: the CJK font as the cjkfont package: boxes while the store writes or without it.
 	emu_test cjk-font 'el71 s75' '^(ok|FAIL|PASS)' test/emu/cjk_font_test.py --no-build
 	# D111: /app's files are the packages again: Files and OBEX copy each default package out,
