@@ -48,8 +48,11 @@ WAYS = {
     'irq': (r'panic', None, [r', in an interrupt\n']),
     'busy': (r'panic', 'hang-busy', [THREAD + 'hang-writer\n']),
     'flash': (r'panic', 'hang-flash', [r'Data abort']),
+    # The hang's report has no place in EXIT and returns: the crash after it stops everything again,
+    # has its report, and until then nothing raised the charge gate.
+    'noexit': (r'panic', 'hang-noexit', [r'hang: gate=0\n', r'crash: stopped radio=\d sim=\d charge=0']),
 }
-PARTS = {'hang': 'loop block starve masked', 'panic': 'abort assert nested overflow badsp irq',
+PARTS = {'hang': 'loop block starve masked noexit', 'panic': 'abort assert nested overflow badsp irq',
          'flash': 'busy flash', 'sleep': 'sleep'}
 # The least a whole report has, in bytes: a panic also has the log and NuttX's dump, unless the
 # report itself faulted.

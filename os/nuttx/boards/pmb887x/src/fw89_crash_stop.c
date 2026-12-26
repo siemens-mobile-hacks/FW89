@@ -18,14 +18,18 @@
 
 #include "fw89_crash_stop.h"
 
-int fw89_crash_stop(void) {
-	static bool begun;
+static bool begun;
 
+int fw89_crash_stop(void) {
 	/* A fault in it comes back here as a panic of its own. */
 	if (begun)
 		return -1;
 	begun = true;
 	return (int)hal_crash_stop();
+}
+
+void fw89_crash_stop_again(void) {
+	begun = false;
 }
 
 void fw89_crash_stop_text(char *text, size_t size, int was) {
