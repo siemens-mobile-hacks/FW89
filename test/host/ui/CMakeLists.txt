@@ -71,6 +71,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" apps j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose documents package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
@@ -284,6 +285,35 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	set_tests_properties(ui.editor.${board} ui.next_word.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	# Files on two drives of disk_model.c's: copies onto something that is there already.
+	set(dname ui_files_${board})
+	file(GLOB files_srcs "${FW89_ROOT}/apps/files/*.c")
+	add_executable(${dname} runner.c disk_model.c ${FW89_UI_SOURCES} ${sdk_srcs} ${files_srcs}
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" "${gen}/ui_tokens.h")
+	add_dependencies(${dname} fw89_build_info_${board})
+	set_target_properties(${dname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${dname} PRIVATE ${dirs})
+	target_compile_definitions(${dname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DEBUG
+		FOP_STACK_SIZE=262144 DISK_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/disk-${board}")
+	target_compile_options(${dname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
+		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
+		"-Wl,--wrap=write,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
+		"-Wl,--wrap=fw89_fs_space")
+	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.files_onto.${board} COMMAND ${dname} --walk "${FW89_ROOT}/test/ui/files-onto.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-onto-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.files_onto.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	foreach(lang en ru)
+		add_test(NAME ui.texts_${lang}_files_onto.${board} COMMAND ${dname} --texts ${lang}
+			--walk "${FW89_ROOT}/test/ui/files-onto.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-onto-${board}")
+		set_tests_properties(ui.texts_${lang}_files_onto.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${lang}-${board}")
+	endforeach()
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-

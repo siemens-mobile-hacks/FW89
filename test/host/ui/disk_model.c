@@ -1,0 +1,301 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * /data and /card for the walks of the Files app (test/ui/files-onto.walk): two folders under
+ * DISK_MODEL_DIR (or $DISK_MODEL_DIR), with the drives' ways: a taken name is refused by rename(),
+ * nothing is renamed from one drive to the other, folders list by name. "ui disk ..." sets them up:
+ *   tree              Trips on both drives: a, b, c, k in both (k is a folder on the phone), new and
+ *                     sub/d on the card only, kept on the phone only; Big, 20 KiB on the card and 40
+ *                     on the phone; note.txt on both
+ *   space DRIVE KIB   what is free on phone or card; "-" as much as needed
+ *   fail WHAT N       the Nth write (or unlink, rename) from now fails, writes with "no room"; 0: none
+ *   has PATH TEXT     the file holds TEXT; none PATH: nothing is there (_ is a space in all)
+ *   settled           for "until": no copy runs, or it asks something
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <fw89/fw89.h>
+#include <ui/core.h>
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t room[2]; /* 0: enough */
+static int fail_write, fail_unlink, fail_rename;
+
+static const char *root(void) {
+	const char *env = getenv("DISK_MODEL_DIR");
+	return env ? env : DISK_MODEL_DIR;
+}
+
+/* 0 /data, 1 /card, -1 neither */
+static int drive(const char *path) {
+	if (strncmp(path, "/data", 5) && strncmp(path, "/card", 5))
+		return -1;
+	return path[5] && path[5] != '/' ? -1 : path[1] == 'c';
+}
+
+static const char *real(char buf[1024], const char *path) {
+	if (drive(path) < 0)
+		return path;
+	snprintf(buf, 1024, "%s%s", root(), path);
+	return buf;
+}
+
+static bool countdown(int *n) {
+	pthread_mutex_lock(&lock);
+	bool now = *n > 0 && --*n == 0;
+	pthread_mutex_unlock(&lock);
+	return now;
+}
+
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...) {
+	char p[1024];
+	va_list ap;
+	va_start(ap, flags);
+	mode_t mode = flags & O_CREAT ? va_arg(ap, mode_t) : 0;
+	va_end(ap);
+	return __real_open(real(p, path), flags, mode);
+}
+
+FILE *__real_fopen(const char *path, const char *mode);
+FILE *__wrap_fopen(const char *path, const char *mode) {
+	char p[1024];
+	return __real_fopen(real(p, path), mode);
+}
+
+int __real_stat(const char *path, struct stat *st);
+int __wrap_stat(const char *path, struct stat *st) {
+	char p[1024];
+	return __real_stat(real(p, path), st);
+}
+
+int __real_lstat(const char *path, struct stat *st);
+int __wrap_lstat(const char *path, struct stat *st) {
+	char p[1024];
+	return __real_lstat(real(p, path), st);
+}
+
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode) {
+	char p[1024];
+	return __real_mkdir(real(p, path), mode);
+}
+
+int __real_rmdir(const char *path);
+int __wrap_rmdir(const char *path) {
+	char p[1024];
+	return __real_rmdir(real(p, path));
+}
+
+int __real_unlink(const char *path);
+int __wrap_unlink(const char *path) {
+	char p[1024];
+	if (drive(path) >= 0 && countdown(&fail_unlink)) {
+		errno = EIO;
+		return -1;
+	}
+	return __real_unlink(real(p, path));
+}
+
+ssize_t __real_write(int fd, const void *buf, size_t len);
+ssize_t __wrap_write(int fd, const void *buf, size_t len) {
+	if (countdown(&fail_write)) {
+		errno = ENOSPC;
+		return -1;
+	}
+	return __real_write(fd, buf, len);
+}
+
+int __real_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to) {
+	char a[1024], b[1024];
+	struct stat st;
+	if (drive(from) >= 0) {
+		if (drive(from) != drive(to)) {
+			errno = EXDEV;
+			return -1;
+		}
+		if (countdown(&fail_rename)) {
+			errno = EIO;
+			return -1;
+		}
+		if (__real_stat(real(b, to), &st) == 0) {
+			errno = EEXIST;
+			return -1;
+		}
+	}
+	return __real_rename(real(a, from), real(b, to));
+}
+
+static struct listing {
+	DIR *d;
+	struct dirent **e;
+	int n, i;
+} open_dirs[16];
+
+static struct listing *listing(DIR *d) {
+	for (unsigned i = 0; i < 16; i++)
+		if (open_dirs[i].d == d)
+			return &open_dirs[i];
+	return NULL;
+}
+
+static int by_name(const struct dirent **a, const struct dirent **b) {
+	return strcmp((*a)->d_name, (*b)->d_name);
+}
+
+DIR *__real_opendir(const char *path);
+DIR *__wrap_opendir(const char *path) {
+	char p[1024];
+	DIR *d = __real_opendir(real(p, path));
+	if (!d || drive(path) < 0)
+		return d;
+	pthread_mutex_lock(&lock);
+	struct listing *l = listing(NULL);
+	if (l) {
+		l->d = d;
+		l->i = 0;
+		l->n = scandir(p, &l->e, NULL, by_name);
+	}
+	pthread_mutex_unlock(&lock);
+	return d;
+}
+
+struct dirent *__real_readdir(DIR *d);
+struct dirent *__wrap_readdir(DIR *d) {
+	pthread_mutex_lock(&lock);
+	struct listing *l = listing(d);
+	struct dirent *e = !l ? NULL : l->i < l->n ? l->e[l->i++] : NULL;
+	pthread_mutex_unlock(&lock);
+	return l ? e : __real_readdir(d);
+}
+
+int __real_closedir(DIR *d);
+int __wrap_closedir(DIR *d) {
+	pthread_mutex_lock(&lock);
+	struct listing *l = listing(d);
+	if (l) {
+		for (int i = 0; i < l->n; i++)
+			free(l->e[i]);
+		if (l->n >= 0)
+			free(l->e);
+		l->d = NULL;
+	}
+	pthread_mutex_unlock(&lock);
+	return __real_closedir(d);
+}
+
+bool __wrap_fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
+	int d = drive(dir);
+	*total = 64ull << 20;
+	*avail = d >= 0 && room[d] ? room[d] : 32ull << 20;
+	if (unit)
+		*unit = 1024;
+	return true;
+}
+
+/* --- The commands --------------------------------------------------------------------------- */
+
+static void put(const char *path, const char *text) {
+	char p[1024];
+	FILE *f = __real_fopen(real(p, path), "wb");
+	if (f) {
+		fputs(text, f);
+		fclose(f);
+	}
+}
+
+static void tree(void) {
+	static const char *const dirs[] = {
+	        "/data", "/card", "/data/Trips", "/card/Trips", "/card/Trips/sub", "/data/Trips/k",
+	        "/data/Big", "/card/Big"};
+	static const char *const files[][2] = {{"/card/Trips/a.txt", "new a"},
+	        {"/card/Trips/b.txt", "new b"}, {"/card/Trips/c.txt", "new c"}, {"/card/Trips/k", "new k"},
+	        {"/card/Trips/new.txt", "new"}, {"/card/Trips/sub/d.txt", "new d"},
+	        {"/data/Trips/a.txt", "old a"}, {"/data/Trips/b.txt", "old b"},
+	        {"/data/Trips/c.txt", "old c"}, {"/data/Trips/k/in.txt", "old in"},
+	        {"/data/Trips/kept.txt", "kept"}, {"/card/note.txt", "new note"},
+	        {"/data/note.txt", "old note"}, {"/data/What?.txt", "x"},
+	        {"/data/Big/old.txt", "old"}};
+	char cmd[1100], p[1024];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s/data' '%s/card'", root(), root());
+	if (system(cmd) != 0)
+		return;
+	__real_mkdir(root(), 0755);
+	for (unsigned i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
+		__real_mkdir(real(p, dirs[i]), 0755);
+	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+		put(files[i][0], files[i][1]);
+	FILE *f = __real_fopen(real(p, "/card/Big/new.bin"), "wb");
+	if (f && ftruncate(fileno(f), 20 << 10) == 0)
+		fclose(f);
+	f = __real_fopen(real(p, "/data/Big/old.bin"), "wb");
+	if (f && ftruncate(fileno(f), 40 << 10) == 0)
+		fclose(f);
+	room[0] = room[1] = 0;
+}
+
+static int has(const char *path, const char *want) {
+	char buf[64] = "", p[1024];
+	FILE *f = __real_fopen(real(p, path), "rb");
+	if (f) {
+		buf[fread(buf, 1, sizeof(buf) - 1, f)] = 0;
+		fclose(f);
+		if (!strcmp(buf, want))
+			return 0;
+	}
+	printf("disk: FAIL %s holds \"%s\"%s, not \"%s\"\n", path, buf, f ? "" : " (missing)", want);
+	return -1;
+}
+
+static int command(fw89_app *app, int argc, char *argv[]) {
+	char p[1024];
+	struct stat st;
+	(void)app;
+	for (int i = 1; i < argc; i++)
+		for (char *c = argv[i]; *c; c++)
+			if (*c == '_')
+				*c = ' ';
+	if (!strcmp(argv[0], "tree")) {
+		tree();
+		return 0;
+	}
+	if (!strcmp(argv[0], "settled"))
+		return ui_front()->ov == UI_OV_PROGRESS;
+	if (argc == 3 && !strcmp(argv[0], "space")) {
+		room[argv[1][0] == 'c'] = strcmp(argv[2], "-") ? strtoull(argv[2], NULL, 10) << 10 : 0;
+		return 0;
+	}
+	if (argc == 3 && !strcmp(argv[0], "fail")) {
+		int *n = argv[1][0] == 'w' ? &fail_write : argv[1][0] == 'u' ? &fail_unlink : &fail_rename;
+		pthread_mutex_lock(&lock);
+		*n = atoi(argv[2]);
+		pthread_mutex_unlock(&lock);
+		return 0;
+	}
+	if (argc == 3 && !strcmp(argv[0], "has"))
+		return has(argv[1], argv[2]);
+	if (argc == 2 && !strcmp(argv[0], "none"))
+		return __real_lstat(real(p, argv[1]), &st) == 0 ? -1 : 0;
+	return -1;
+}
+
+static void blank(fw89_screen *s) {
+	fw89_title(s, "Disk");
+}
+
+static int create(fw89_app *app) {
+	static const struct fw89_screen_def def = {.id = "main", .build = blank};
+	return fw89_screen_push(app, &def, NULL) ? 0 : -1;
+}
+
+const struct fw89_app_def fw89_app_disk = {
+        .id = "disk", .name = "files.name", .create = create, .command = command};
