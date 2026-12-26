@@ -24,27 +24,37 @@ keys:
   alone  nobody answers: off after a minute, armed for the next day
   empty  a battery that is empty, but above the normal start's minimum: off again without a sound,
          nothing armed
+  summer a region's summer time begins while the phone is on, and while it is off: the clock and the
+         alarm follow
+  stock  FW89's first start on a flash with the stock's volumes: its alarm and time zone are taken over
 """
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
 from power_test import EMU, PMIC_POWER, POWEROFF, ROOT, Phone, emu_ok, emu_running, run  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
+sys.path.insert(0, str(ROOT / 'lib/zones'))
 import emu  # noqa: E402
+import zones  # noqa: E402
 
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 RTC_ALARM = 0xF470002C
 NEVER = 0xFFFFFFFF
 BATTERY = '/machine/peripheral/BATTERY'
 DAY = 86400
+BERLIN = 4  # lib/zones
+STOCK_FILE = '/cache/system/alarmclock.pd'
 TUESDAY_0650 = 1796712600  # 2026-12-08 06:50 UTC
 NL = rb'\r?\n'
 STARTED = rb'fw89_main: ui -?\d+' + NL
@@ -243,7 +253,8 @@ def case_alone(phone, alarm):
 
 def case_empty(phone, alarm):
     # powerd's estimate comes from the PMIC's readings, which follow the emulated battery.
-    emu.monitor(phone.name, f'qom-set {BATTERY} voltage 3500')
+    empty = int(need(phone, rb'powerd: empty voltage idle=(\d+)', 0, 'no empty voltage')[1])
+    emu.monitor(phone.name, f'qom-set {BATTERY} voltage {empty - 60}')
     start = start_by_alarm(phone, alarm)
     need(phone, rb'power: off', start, 'empty: not switched off', 120)
     if emu_running(phone.name, 60):
@@ -258,7 +269,113 @@ def case_empty(phone, alarm):
         raise Failed('empty: an alarm is left armed')
 
 
-CASES = [case_off, case_no, case_yes, case_end, case_snooze, case_alone, case_empty]
+def zone(phone, minutes):
+    line = command(phone, 'sys', rb'sys: OK' + NL)
+    if f'timezone_min={minutes} ' not in line:
+        raise Failed(f'the UTC offset is not {minutes}: {line}')
+
+
+def choose_berlin(phone):
+    """Settings > Date and time > Time zone, whatever zone the base fullflash had."""
+    line = command(phone, 'sys', rb'sys: OK' + NL)
+    region = int(re.search(r'time_region=(\d+)', line)[1])
+    now = int(re.search(r'timezone_min=(-?\d+)', line)[1])
+    names = [line.split()[1] for line in zones.REGIONS.split('\n') if line]
+    # The list is sorted by the standard offsets; the focus is on the region, or on the first with the
+    # present offset.
+    order = sorted(range(1, len(names) + 1), key=lambda r: zones.region(names[r - 1])[0])
+    at = datetime.fromtimestamp(TUESDAY_0650, timezone.utc)
+    offset = {r: at.astimezone(ZoneInfo(names[r - 1])).utcoffset() for r in order}
+    focus = next(n for n, r in enumerate(order)
+                 if (r == region if region else offset[r] == timedelta(minutes=now)))
+    start = len(phone.log())
+    command(phone, 'app-open settings', rb'app-open: OK' + NL)
+    need(phone, rb'ui: shown settings/settings keys', start, 'Settings did not open')
+    press(phone, 'down', rb'settings/settings')
+    press(phone, 'down', rb'settings/settings')
+    press(phone, 'center', rb'settings/date-time')
+    for _ in range(4):
+        press(phone, 'down', rb'settings/date-time')
+    press(phone, 'center', rb'settings/time-zone')
+    steps = order.index(BERLIN) - focus
+    for _ in range(abs(steps)):
+        press(phone, 'down' if steps > 0 else 'up', rb'settings/time-zone')
+    press(phone, 'center', rb'settings/date-time\S*')
+    line = command(phone, 'sys', rb'sys: OK' + NL)
+    if f'time_region={BERLIN}' not in line:
+        raise Failed(f'the region is not Berlin: {line}')
+    press(phone, 'end', rb'home')
+
+
+def utc_offset(phone):
+    line = command(phone, 'sys', rb'sys: OK' + NL)
+    return int(re.search(r'timezone_min=(-?\d+)', line)[1]) * 60
+
+
+def case_summer(phone, alarm):
+    spring = 1806195600  # 2027-03-28 01:00 UTC
+    set_time(phone, TUESDAY_0650)
+    # The alarm's local time, on that day in Berlin's summer time.
+    alarm = spring - spring % DAY + (alarm + utc_offset(phone)) % DAY - 7200
+    choose_berlin(phone)
+    set_time(phone, spring - 8 * 3600)
+    zone(phone, 60)
+    wait_armed(phone, alarm)
+    set_time(phone, spring - 20)
+    wait_armed(phone, alarm)
+    start = len(phone.log())
+    need(phone, rb'clock: zone 120 by its region' + NL, start, 'summer time did not begin', 60)
+    zone(phone, 120)
+    set_time(phone, spring - 3600)
+    need(phone, rb'clock: zone 60 by its region' + NL, start, 'winter time did not come back', 90)
+    # Over the change without the UI, then a start.
+    command(phone, 'ui-pause', rb'ui-pause: OK' + NL)
+    set_time(phone, spring + 600)
+    start = len(phone.log())
+    emu.monitor(phone.name, 'system_reset')
+    need(phone, STARTED, start, 'no start', 120)
+    phone.release_end(start)
+    command(phone, 'test-cfg trace=1 noanim=1 lang=en', rb'test-cfg: OK' + NL)
+    zone(phone, 120)
+    start = len(phone.log())
+    press(phone, 'end', rb'home\+sheet')
+    phone.key('center', 120)
+    off(phone, start, alarm, 'summer')
+
+
+def shell(phone, text):
+    start = len(phone.log())
+    run(EMU + ['serial', phone.name, '--send', text + r'\r'])
+    command(phone, 'time', rb'time: now=[^\r\n]*' + NL)
+    if re.search(rb'nsh: ', phone.log()[start:]):
+        raise Failed(f'{text}: {phone.log()[start:]!r}')
+
+
+def case_stock(phone, _):
+    # The stock's file (doc/hw/alarm-stock.md, fact 8), and nothing of FW89's.
+    lines = ['000025:T:alarm_time=27000', '000021:T:days_in_use=1111111', '000019:T:snooze_time=300',
+             '000015:T:auto_snooze=1', '000016:T:alarm_active=1']
+    for i, line in enumerate(lines):
+        shell(phone, f'echo {line} {">>" if i else ">"} {STOCK_FILE}')
+    set_time(phone, TUESDAY_0650)
+    command(phone, 'ui-pause', rb'ui-pause: OK' + NL)
+    shell(phone, 'rm /data/fw89var/settings/system')
+    if b"ui: the stock's alarm taken over" in phone.log():  # the base's own
+        shell(phone, 'rm /data/fw89var/apps/alarm.list')
+    start = len(phone.log())
+    emu.monitor(phone.name, 'system_reset')
+    m = need(phone, rb"clock: the stock's time zone (\d+), ([\w ]+), taken over: 0" + NL, start, 'no time zone', 120)
+    print(f'stock: {m[0].decode().strip()}', flush=True)
+    need(phone, rb"ui: the stock's alarm taken over: 0" + NL, start, 'no alarm', 120)
+    need(phone, STARTED, start, 'no start', 120)
+    offset = utc_offset(phone)
+    local = TUESDAY_0650 + offset
+    at = local - local % DAY + 27000 - offset
+    wait_armed(phone, at if at > TUESDAY_0650 + 60 else at + DAY)
+
+
+CASES = [case_off, case_no, case_yes, case_end, case_snooze, case_alone, case_empty,
+         case_summer, case_stock]
 
 
 def main():
@@ -285,15 +402,24 @@ def main():
          '--base', Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash] +
         data_image.args(a.board, out / 'gen/flashmap.json'))
     data_image.install_default_packages(a.board, flash, out / 'gen/flashmap.json')
+    # The same with the stock's volumes, which build-flash erases.
+    kept = work / 'stock.bin'
+    fmap = json.loads((out / 'gen/flashmap.json').read_text())['flash']
+    at = next(r for r in fmap['region'] if r['name'] == 'fw')['start'] - fmap['base']
+    image = (out / f'fw89-{a.board}.img').read_bytes()
+    whole = bytearray(Path(base).read_bytes())
+    whole[at:at + len(image)] = image
+    kept.write_bytes(whole)
+    data_image.install_default_packages(a.board, kept, out / 'gen/flashmap.json')
     failures, alarm = [], None
     for case in CASES:
         what = case.__name__.removeprefix('case_')
-        if a.case and what != 'off' and what not in a.case:
+        if a.case and what not in a.case and (what != 'off' or a.case == ['stock']):
             continue
         phone = Phone(name, a.board, Path(a.shots))
         try:
-            boot(phone, flash)
-            if alarm is None:
+            boot(phone, kept if case is case_stock else flash)
+            if alarm is None and case is not case_stock:
                 alarm = set_alarm(phone)
             case(phone, alarm)
         except (Failed, emu.EmuError) as e:
@@ -302,7 +428,7 @@ def main():
             log.parent.mkdir(exist_ok=True)
             log.write_bytes(phone.log())
             print(f'{what}: {e}; console in {log}', flush=True)
-            if alarm is None:
+            if what == 'off':
                 break
         finally:
             subprocess.run(EMU + ['stop', name], cwd=ROOT, stdout=subprocess.DEVNULL)

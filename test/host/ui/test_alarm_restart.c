@@ -33,6 +33,15 @@ time_t test_time(time_t *t) { (void)t; return (time_t)now_s; }
 int ui_zone_offset(int64_t at) { (void)at; return zone; }
 time_t ui_clock_now(int64_t *moved_by) { *moved_by = moves_s; return (time_t)now_s; }
 void ui_port_alarm(int64_t utc) { rtc = utc; }
+static const struct stock_alarm *stock;
+static int stock_reads;
+bool stock_alarm_read(const char *path, struct stock_alarm *out) {
+	(void)path;
+	stock_reads++;
+	if (stock)
+		*out = *stock;
+	return stock;
+}
 int64_t ui_port_alarm_started(void) { return rtc_started; }
 
 int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) {
@@ -373,7 +382,31 @@ static void check_alarm_mode(void) {
 	assert(modal == UI_SYS_CHARGING && overs == 1);
 }
 
+static void check_stock(void) {
+	static const struct stock_alarm seven = {
+	        .alarm = {.minute = 420, .days = 0x7F, .on = true}, .snooze = 5, .auto_snooze = true};
+	struct fw89_alarm a[FW89_ALARMS];
+	struct fw89_alarm_options o;
+	now_s = SEVEN - 3600;
+	unlink(PATH);
+	phone_starts();
+	assert(!fw89_alarms_get(a) && access(PATH, F_OK)); /* no stock alarm: nothing is written */
+
+	stock = &seven;
+	phone_starts();
+	assert(fw89_alarms_get(a) == 1 && a[0].minute == 420 && a[0].on && rtc == SEVEN);
+	fw89_alarm_options_get(&o);
+	assert(o.snooze == 5 && fw89_alarm_auto_snooze());
+	/* Once: from then on the alarms are FW89's. */
+	assert(!fw89_alarms_set(a, 0));
+	stock_reads = 0;
+	phone_starts();
+	assert(!stock_reads && !fw89_alarms_get(a));
+	stock = NULL;
+}
+
 int main(void) {
+	check_stock();
 	check_files();
 	check_arming();
 	check_snooze();

@@ -38,6 +38,9 @@ int rtc_alarm_disarm(void);
 /* The last step before the phone goes off. The RTC compares for equality only: an alarm that is due
    just now, or was during the switch-off, would never fire, so it is moved on by a few seconds. */
 void rtc_alarm_going_off(void);
+/* The time zone that the stock firmware was set to (doc/hw/alarm-stock.md, fact 22): its region's
+   number and the shift set by hand. 0, or -errno. */
+int rtc_stock_zone(uint8_t *region, int8_t *quarters);
 enum rtc_state rtc_state(void);
 /* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
 int rtc_read(uint32_t *seconds);

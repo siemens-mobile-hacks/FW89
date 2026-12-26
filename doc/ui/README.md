@@ -915,6 +915,8 @@ and icons always take priority.
     offset holds, without the region's rules, and the region waits. It is in force again as soon as the
     network agrees with it.
   - Without a region the network's offset is simply taken over.
+- At FW89's first start the stock's region or offset is taken over
+  ([../hw/alarm-stock.md](../hw/alarm-stock.md#between-the-stock-and-fw89)).
 - A time set by hand that summer time skips is moved on by the hour (02:30 is 03:30); of an hour that
   comes twice, the first is meant.
 - **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or

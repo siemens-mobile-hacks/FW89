@@ -19,6 +19,7 @@
 
 #include "alarm_time.h"
 #include "clock.h"
+#include "stock_clock.h"
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui/sounds.h"
@@ -137,6 +138,23 @@ static bool complete(const char *path, void *ctx) {
 	return fd >= 0 && read_file(fd, &d);
 }
 
+static int save(struct alarm_file *d);
+
+/* FW89 has no alarms yet: the stock's is the first. */
+static void take_stock(void) {
+	struct stock_alarm s;
+	if (!stock_alarm_read(STOCK_ALARM_FILE, &s))
+		return;
+	f.alarms[0] = s.alarm;
+	f.count = 1;
+	f.auto_snooze = s.auto_snooze;
+	if (s.snooze)
+		f.options.snooze = (uint8_t)s.snooze;
+	struct alarm_file d = f;
+	int err = save(&d);
+	printf("ui: the stock's alarm taken over: %d\n", err);
+}
+
 static int load(void) {
 	char path[128];
 	if (UI_SHELL_ONLY)
@@ -151,8 +169,10 @@ static int load(void) {
 		return load_err;
 	struct alarm_file d;
 	int fd = fw89_fs_open(path, complete, NULL);
-	if (fd == -ENOENT)
+	if (fd == -ENOENT) {
+		take_stock();
 		return 0;
+	}
 	if (fd < 0)
 		return load_err = fd;
 	if (read_file(fd, &d)) {

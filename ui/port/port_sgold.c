@@ -43,6 +43,13 @@ const uint16_t *ui_port_frame(uint32_t *frames) {
 	return NULL;
 }
 
+/* A RAM image without settings: nothing to take over. */
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOSYS;
+}
+
 static uint32_t tick_ms(void) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);

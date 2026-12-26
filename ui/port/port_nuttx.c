@@ -126,6 +126,10 @@ int64_t ui_port_alarm_started(void) {
 	return rtc_alarm_started_at();
 }
 
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	return rtc_stock_zone(region, quarters);
+}
+
 void ui_port_switch_off(void) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 	lv_mem_monitor_t mon;

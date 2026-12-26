@@ -623,6 +623,12 @@ int64_t ui_port_alarm_started(void) {
 	return 0;
 }
 
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOENT;
+}
+
 void ui_port_switch_off(void) {
 	printf("ui_host: switch off\n");
 }

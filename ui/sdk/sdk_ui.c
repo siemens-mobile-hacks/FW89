@@ -51,6 +51,7 @@
 #include "history.h"
 #include "ui/build.h"
 #include "ui/core.h"
+#include "stock_clock.h"
 #include "zone.h"
 #include "ui/sounds.h"
 #include "ui/ui.h"
@@ -1900,6 +1901,18 @@ void ui_sdk_start(struct bus *bus) {
 	/* The default cap without a settings file, so that the log has the clock from the start
 	   ("cpu: run=..."). * held at power-on: 104 MHz for this boot, the saved cap kept. */
 	enum cpu_level cap = cpu_cap(sys_keys[SYS_CPU_MAX - 1].def);
+	uint8_t region;
+	int8_t quarters;
+	struct ui_zone stock;
+	/* FW89's first start: no settings yet. */
+	if (!sys_open(false) && errno == ENOENT && !ui_port_stock_zone(&region, &quarters) &&
+	        stock_zone(region, quarters, &stock)) {
+		zone_follow(&stock, ui_utc_min());
+		ui_status.zone = stock;
+		int err = zone_store(&stock);
+		printf("clock: the stock's time zone %u, %s, taken over: %d\n", region,
+		        stock.region ? zones_id(stock.region) : "an offset", err);
+	}
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);

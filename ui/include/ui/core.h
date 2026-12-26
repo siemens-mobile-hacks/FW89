@@ -238,6 +238,8 @@ void ui_port_switch_off(void);
 void ui_port_alarm(int64_t utc);
 /* The time of the one that started it, or fired during a restart; 0: none did. */
 int64_t ui_port_alarm_started(void);
+/* rtc_stock_zone() */
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters);
 /* The same for a restart (ui_restart). */
 void ui_port_restart(void);
 /* The UI stops drawing: the phone is switching off and powerd puts the panel to sleep. */

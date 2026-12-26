@@ -64,6 +64,25 @@ and S68 v52 (fact 21).
 | 24 | The shift for a UTC time comes from that table. In the hour that is skipped or repeated the stock's local-to-UTC conversion isn't consistent: in Europe a skipped time moves forward and a repeated one is the second; west of Greenwich it differs. | el71 | A08D8952 | from stock code |
 | 25 | **Network time** sets the clock (when automatic time is on). The network's zone and its summer time are stored and told to listeners; the region is not changed. | el71 | A09413F4 | from stock code |
 
+## Between the stock and FW89
+
+FW89 only reads what the stock keeps, and only at its own first start.
+
+| What | From the stock to FW89 | From FW89 to the stock |
+|---|---|---|
+| The alarm, its days, snooze time and `auto_snooze` | Taken over from `/cache/system/alarmclock.pd` (fact 8) as the first alarm while FW89 has no list of its own. An alarm that is off is taken over too, unless it is the factory's | Not possible: the stock has one alarm, and FW89 leaves its files alone. The stock rings what it had before |
+| Its tone and volume | Not taken over: FW89 rings with the *Alarm* tone of its sound settings | - |
+| A snooze that is pending, a missed alarm (fact 9) | Not taken over: they are minutes old at best | - |
+| Region, or the shift by hand | Taken over from EEFULL 5353 (fact 22) while FW89 has no settings. A region with summer time becomes FW89's region with the same rule, where there is one place for it; the others become the stock's offset without summer time. Region 0 counts as never set | Not possible: FW89 doesn't write this block. The stock keeps its own region |
+| The clock | The same: both keep UTC in the RTC (fact 1) | The same |
+| The RTC's alarm | One the stock left is replaced by FW89's next one, or disabled. When it starts the phone, FW89 rings if the alarm it took over is due, else the phone goes off again | The register is as the stock leaves it: armed for a time, or disabled. The stock replaces it with its own at its start (fact 7); if FW89's starts a phone with the stock on it, that goes off again without ringing |
+
+After *Erase drives* the stock's alarm file is gone, so only the region can be taken over. RAM boots
+read both as well.
+
+Code: `ui/sdk/stock_clock.c`, `platform/rtc/stock_zone.c`. Tests: `test/host/ui/test_stock_clock.c`,
+`test_alarm_restart.c`, `test/host/platform/test_stock_zone.c`.
+
 ## Open questions
 
 - Which keys give the four codes of fact 14.
