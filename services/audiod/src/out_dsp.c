@@ -653,7 +653,11 @@ static struct player_out_ops dsp_ops = {
 
 static int detect(void *ctx) {
 	(void)ctx;
-	return accessory_detect() == ACCESSORY_HEADSET ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER;
+	if (accessory_detect() != ACCESSORY_HEADSET)
+		return AUDIOD_OUT_SPEAKER;
+	audio_route_headset(accessory_headset_type() == ACCESSORY_MONO_HEADSET ? AUDIO_HEADSET_MONO
+	                                                                      : AUDIO_HEADSET_STEREO);
+	return AUDIOD_OUT_HEADSET;
 }
 
 static enum audiod_headset headset(void *ctx) {

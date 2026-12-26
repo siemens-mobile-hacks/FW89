@@ -39,6 +39,17 @@ enum accessory_headset {
 	ACCESSORY_HEADSET_PRESSED, /* in, its button held down */
 };
 enum accessory_headset accessory_headset(void);
+
+/* Which headset the last accessory_detect() found: their audio routes differ. The mono headset reads
+ * as the music cable while AC_TX is high and as the stereo headset while it is low, so the first
+ * call after a headset came in may hold AC_TX high and low for 10 ms each, as the stock does with
+ * every accessory. For one thread. */
+enum accessory_headset_type {
+	ACCESSORY_STEREO_HEADSET,
+	ACCESSORY_MONO_HEADSET,
+	ACCESSORY_MUSIC_CABLE,
+};
+enum accessory_headset_type accessory_headset_type(void);
 /* Whether the lines match a code whose accessory talks on the UART: the data cable, the USB
    cable, the boot box. The SCCU sleep waits while one is plugged in, as the stock's does
    (doc/hw/clocks.md fact 38; platform/cpu.h). */

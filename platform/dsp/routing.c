@@ -12,6 +12,7 @@
  * meanwhile is kept, the latest one per user, and runs after it.
  */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -26,6 +27,7 @@
 #include <platform/dsp.h>
 
 #include "../audio/route_script.h"
+#include "../audio/route_select.h"
 #include "dsp_internal.h"
 #include "sha256.h"
 #include "stream.h"
@@ -73,6 +75,12 @@ static struct {
 	uint16_t error_pos;
 	uint8_t gain[2][AUDIO_VOLUME_STEPS];
 } rt = {.state = -ENOENT};
+
+static _Atomic enum audio_headset headset;
+
+void audio_route_headset(enum audio_headset kind) {
+	atomic_store(&headset, kind);
+}
 
 /* --- The script ----------------------------------------------------------------------------- */
 
@@ -220,58 +228,6 @@ static const struct rs_ops probe_ops = {
         .ext = probe_ext,
 };
 
-/* --- Selectors ------------------------------------------------------------------------------ */
-
-static int sm_voice(unsigned int rate) {
-	static const unsigned int rates[] = {
-	        8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000};
-
-	for (unsigned int i = 0; i < sizeof(rates) / sizeof(rates[0]); i++)
-		if (rates[i] == rate)
-			return (int)i;
-	return -1;
-}
-
-static unsigned int volume_sel(unsigned int step) {
-	if (step < AUDIO_VOLUME_MUTE)
-		step = AUDIO_VOLUME_MUTE;
-	if (step > AUDIO_VOLUME_STEPS)
-		step = AUDIO_VOLUME_STEPS;
-	return step - 1;
-}
-
-/* Fact 24 as the stock fills it for a media player: the format, the device (loudspeaker or
- * wired headset), the rate, the channels and the step. The device code is also what the ASP rule
- * looks at (fact 16). FW89 tells no mono headset apart (doc/hw/accessory.md), so a headset is the
- * stereo one, as the emulator's. */
-static int fill(enum audio_route_user user, const struct audio_route_config *c,
-        uint8_t sel[RS_SELECTORS], int *device) {
-	const int rate = sm_voice(c->rate);
-
-	if (rate < 0 || (c->channels != 1 && c->channels != 2) ||
-	        (c->output != AUDIO_SPEAKER && c->output != AUDIO_HEADSET))
-		return -EINVAL;
-	memset(sel, 0, RS_SELECTORS);
-	sel[RS_SEL_FORMAT - 1] = user == AUDIO_ROUTE_MIDI ? RS_FORMAT_SSE160 : RS_FORMAT_PCM0;
-	if (user == AUDIO_ROUTE_CALL)
-		sel[RS_SEL_FORMAT - 1] = RS_FORMAT_CALL;
-	/* The stock sound recorder's request (doc/hw/audio-scripts.md fact 62). */
-	if (user == AUDIO_ROUTE_RECORD) {
-		sel[RS_SEL_FORMAT - 1] = RS_FORMAT_AMR;
-		sel[RS_SEL_ACTION - 1] = RS_ACTION_RECORD;
-	} else if (c->output == AUDIO_HEADSET) {
-		sel[RS_SEL_ACTION - 1] = RS_ACTION_WIRED;
-		sel[RS_SEL_WIRED_ACC - 1] = RS_WIRED_HSET_ST;
-	} else {
-		sel[RS_SEL_ACTION - 1] = RS_ACTION_SPEAKER;
-	}
-	sel[RS_SEL_VOLUME - 1] = (uint8_t)volume_sel(c->step);
-	sel[RS_SEL_SM_VOICE - 1] = (uint8_t)rate;
-	sel[RS_SEL_SAMPLE_CHN - 1] = c->channels == 2 ? RS_CHN_STEREO : RS_CHN_MONO;
-	*device = sel[RS_SEL_ACTION - 1];
-	return 0;
-}
-
 /* --- Requests ------------------------------------------------------------------------------- */
 
 static int finished(int ret) {
@@ -318,7 +274,7 @@ static void complete(void) {
 static int volume_request(struct user *u, unsigned int step) {
 	uint8_t sel[RS_SELECTORS];
 
-	u->sel[RS_SEL_VOLUME - 1] = (uint8_t)volume_sel(step);
+	u->sel[RS_SEL_VOLUME - 1] = route_select_volume(step);
 	memcpy(sel, u->sel, sizeof(sel));
 	return request(RS_CHANGE, sel, u->device, true);
 }
@@ -374,7 +330,7 @@ int audio_route_init(void) {
 				uint8_t sel[RS_SELECTORS];
 				int device;
 
-				fill(AUDIO_ROUTE_PCM, &c, sel, &device);
+				route_select(AUDIO_ROUTE_PCM, &c, AUDIO_HEADSET_STEREO, sel, &device);
 				if (rs_simulate(&rt.rs, RS_CHANGE, sel, device, &probe_ops, &g) < 0 || g.value < 0)
 					rt.gain[o][s] = HAL_PMIC_GAIN_MUTE;
 				else
@@ -412,7 +368,7 @@ static int open_locked(enum audio_route_user user, const struct audio_route_conf
 
 	if (u->open || rt.users[AUDIO_ROUTE_CALL].open || (user == AUDIO_ROUTE_CALL && open_users()))
 		return -EBUSY;
-	if ((ret = fill(user, c, sel, &device)) < 0)
+	if ((ret = route_select(user, c, atomic_load(&headset), sel, &device)) < 0)
 		return ret;
 	complete();
 	const unsigned int entry = open_users() ? RS_JOIN : RS_ON;

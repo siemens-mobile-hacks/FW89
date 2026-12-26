@@ -27,6 +27,14 @@ enum audio_output {
 	AUDIO_HEADSET,
 };
 
+/* The wired headset's kind, which the script has routes of its own for. */
+enum audio_headset {
+	AUDIO_HEADSET_STEREO, /* the music cable too */
+	AUDIO_HEADSET_MONO,
+};
+/* What AUDIO_HEADSET is, for the requests that follow; a stereo headset until told. */
+void audio_route_headset(enum audio_headset kind);
+
 #define AUDIO_VOLUME_STEPS 16
 #define AUDIO_VOLUME_MUTE  1
 

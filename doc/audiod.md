@@ -420,6 +420,8 @@ during a capture. Otherwise the lines are read at start and when a request comes
 2 ms apart. Two equal readings in a row count. A headset moves the output to it; anything else moves
 it to the loudspeaker. Going from the headset to anything else pauses playback when "pause on
 unplug" is set, which is the default. The output restarts with the new route at the next block.
+A mono headset gets the route the stock's script has for it, quieter and on its own outputs
+([hw/audio-scripts.md](hw/audio-scripts.md) fact 65); the music cable is played to as a stereo headset.
 
 While a wired headset is followed, only its own lines count: the one that shows it is out, and its
 button's ([hw/accessory.md](hw/accessory.md) facts 9 and 10). It is followed while something plays,

@@ -104,11 +104,14 @@ int audio_cmd(int argc, char *argv[]) {
 		err = print_stats(argc > 2 && !strcmp(argv[2], "reset"));
 #ifndef FW89_SGOLD_FULL
 	} else if (!strcmp(sub, "lines")) {
+		static const char *const types[] = {"stereo", "mono", "cable"};
 		uint32_t l = accessory_lines();
+		enum accessory_kind kind = accessory_detect();
 
-		printf("audio: lines rx=%u tx=%u cts=%u rts=%u dcd=%u kind=%d\n", !!(l & ACCESSORY_RX),
+		printf("audio: lines rx=%u tx=%u cts=%u rts=%u dcd=%u kind=%d%s%s\n", !!(l & ACCESSORY_RX),
 		        !!(l & ACCESSORY_TX), !!(l & ACCESSORY_CTS), !!(l & ACCESSORY_RTS),
-		        !!(l & ACCESSORY_DCD), (int)accessory_detect());
+		        !!(l & ACCESSORY_DCD), (int)kind, kind == ACCESSORY_HEADSET ? " " : "",
+		        kind == ACCESSORY_HEADSET ? types[accessory_headset_type()] : "");
 		return 0;
 #endif
 	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
