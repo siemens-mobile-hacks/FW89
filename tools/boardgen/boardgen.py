@@ -25,7 +25,7 @@ import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_BATTERY, R65_CARD_SLOT, R65_CHARGE, R65_CHARGE_ENABLED,  # noqa: E402
-                       R65_EEFULL, R65_POWEROFF)
+                       R65_EEFULL, R65_POWEROFF, R65_SIDE_KEYS)
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -287,6 +287,8 @@ def r65_board(name):
         return b
     checker = overlay._Checker(name)
     b.kp_out, b.kp_in, b.keys = overlay._keypad(checker, periph, pins.__getitem__)
+    if name in R65_SIDE_KEYS:
+        b.keys = [(R65_SIDE_KEYS[name].get(tuple(at), key), *at) for key, *at in b.keys]
     end = overlay._end_key(checker, periph, pins.__getitem__)
     if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
         raise BoardError(f'{name}: unexpected End wiring')

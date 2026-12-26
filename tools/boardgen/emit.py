@@ -333,10 +333,11 @@ def board_h(image, root, *, diagnostic=False):
            '\t * and whether the stock starts it in 16-bit mode; the panel found at start and its size',
            '\t * are hal_sgold_panel() */',
            '\tuint8_t bridge;',
-           '\tbool bridge_wide;',
-           '',
-           '\t/* The stock\'s EEPROM partitions, read only: 0x20000 and 0x40000 bytes; 0: not known */',
-           '\tuint32_t eelite, eefull;'] if diagnostic else []),
+           '\tbool bridge_wide;'] if diagnostic else []),
+        '',
+        '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
+        '\t * 0x40000 bytes; 0: not known */',
+        '\tuint32_t eelite, eefull;',
         '',
         '\t/* DSP: mask ROM, personality, the stock stream\'s address (read in place by RAM boot;',
         '\t * 0: none) and its accepted SHA-256 values */',
@@ -450,7 +451,7 @@ def r65_descriptor(board, card=False):
     dies = 'sk65_dies' if sk65 else 'r65_dies'
     roles = {'SOFT_LEFT': 'SOFT_LEFT', 'SOFT_RIGHT': 'SOFT_RIGHT', 'END': 'END_CALL',
              'SEND': 'SEND', 'APP_SWITCHER': 'BROWSER', 'VOLUME_UP': 'VOLUME_UP',
-             'VOLUME_DOWN': 'VOLUME_DOWN'}
+             'VOLUME_DOWN': 'VOLUME_DOWN', 'CAMERA': 'CAMERA', 'PLAY_PAUSE': 'PLAY_PAUSE'}
     roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
     present = {k for k, _, _ in board.keys} | {'END_CALL'}
     return [

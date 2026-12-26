@@ -15,6 +15,10 @@ _EELITE = {0xA0FE0000: ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v
 R65_BATTERY = {board: {'block': 67, 'size': 20, 'eelite': base, 'pmic_i2c': 0x31}
                for base, boards in _EELITE.items() for board in boards}
 
+# Side keys the bsp names otherwise than the stock: its codes 15 and 14 at these places are the S75's
+# play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
+R65_SIDE_KEYS = {board: {(3, 10): 'PLAY_PAUSE', (4, 10): 'CAMERA'} for board in ('cx75', 'm75', 'cf75')}
+
 # The EEFULL partition (two 0x20000 blocks) of each stock, with the panel's contrast (block 5007):
 # tools/re/stock_display.py, doc/hw/sgold-small-panels.md "Contrast".
 R65_EEFULL = {board: 0xA0220000 if base == 0xA0FE0000 else 0xA1FC0000

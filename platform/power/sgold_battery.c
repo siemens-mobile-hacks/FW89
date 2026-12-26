@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* S66 EELITE version 0: the battery (doc/hw/sgold-s66-power.md) and the board temperature
+/* EELITE block 67, version 0, of the SGOLD phones: the battery (doc/hw/sgold-s66-power.md) and the board temperature
  * (doc/hw/sgold-s66-charging.md), and the charging tick's samples. */
 #include <errno.h>
 #include <stddef.h>
@@ -28,12 +28,11 @@ static int word(const uint8_t *p) {
 }
 
 int power_init(void) {
-	/* The S65's and CX70's stocks keep the same EELITE bank at FE0000 (tools/sgold/full.py's stock map). */
-	if (!hal_sgold_s66_like())
+	if (!hal_sgold_measures())
 		return -ENODEV;
 	if (cal.span)
 		return 0;
-	const uint8_t *ee = (const uint8_t *)(FW89_FLASH_BASE + 0xfe0000u);
+	const uint8_t *ee = (const uint8_t *)(uintptr_t)fw89_board()->eelite;
 	vibra_load(ee, 0x20000);
 	struct eelite_block calibration;
 	int ret = eelite_find(ee, 0x20000, 67, &calibration);

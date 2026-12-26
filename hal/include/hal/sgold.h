@@ -8,9 +8,14 @@
 
 #include <board.h>
 
-/* The SGOLD phones whose stock was compared with the S66's for the battery, the charger, the mono
- * route and the key click (doc/hw/sgold-s66-charging.md "CX70"), on the same D1094 and flash
- * layout A. */
+/* The battery, the board temperature and the vibrator work as on the S66 on every SGOLD phone with a
+ * board (doc/hw/sgold-board-facts.md, facts 27-29). A phone without one has no known EELITE. */
+static inline bool hal_sgold_measures(void) {
+	return fw89_board()->eelite != 0;
+}
+
+/* The SGOLD phones whose stock was compared with the S66's for the charger, the mono route and the
+ * key click (doc/hw/sgold-s66-charging.md "CX70"), on the same D1094 and flash layout A. */
 static inline bool hal_sgold_s66_like(void) {
 	return fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65) ||
 	       fw89_board_is(FW89_PHONE_CX70);
