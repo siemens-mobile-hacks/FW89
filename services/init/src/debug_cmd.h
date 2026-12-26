@@ -15,6 +15,8 @@
  */
 #pragma once
 
+#include <stdbool.h>
+
 /* Reads and runs commands from stdin on the command thread; returns only at end of input. */
 void debug_cmd_loop(void);
 
@@ -33,6 +35,8 @@ int w2182_audio_cmd(int argc, char *argv[]);
 int w2182_dump_cmd(int argc, char *argv[]);
 int audio_watch_cmd(int argc, char *argv[]);
 struct bus *debug_audio_client(void);
+/* "fw89 audio call on": audiod takes the phone for in a call, without telephony. */
+bool debug_audio_call(void);
 int dsp_bench_cmd(int argc, char *argv[]);
 int ff_bench_cmd(int argc, char *argv[]);
 /* camera-dump and camera-bench (camera_cmd.c, debug builds with the direct camera). */

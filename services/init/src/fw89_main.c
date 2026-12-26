@@ -129,12 +129,23 @@ out:
 	return ret;
 }
 
+#if defined(FW89_TELEPHONY) && defined(FW89_DEBUG)
+static bool debug_call_active(void) {
+	return debug_audio_call() || telephony_call_active();
+}
+#endif
+
 static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
 
 #ifdef FW89_TELEPHONY
+#ifdef FW89_DEBUG
+	cfg.call_active = debug_call_active;
+#else
 	cfg.call_active = telephony_call_active;
+#endif
+	cfg.call_live = telephony_call_live;
 #endif
 #ifndef FW89_SGOLD_FULL
 	cfg.sink_returns = audiod_headset_returns;

@@ -136,6 +136,7 @@ struct player {
 	uint32_t pos_ms;
 	bool running;
 	bool voice_wanted;
+	struct player_voice voice; /* its output and microphone */
 	unsigned int call_level;
 	struct audiod_capture *cap_wanted, *cap_on; /* each holds a reference */
 	bool cap_switching; /* the output thread starts or stops the microphone */
@@ -1416,10 +1417,17 @@ static void loop_guard(struct player *p, struct loop_guard *g) {
 		timed_wait(&p->out_cv, &p->mu, 2);
 }
 
+static bool voice_differs(const struct player *p, const struct player_voice *now) {
+	if (!p->voice_wanted)
+		return now->level != 0;
+	return now->level != p->call_level || now->output != p->voice.output ||
+	       now->muted != p->voice.muted;
+}
+
 static void *output_main(void *arg) {
 	struct player *p = arg;
 	struct loop_guard guard = {0};
-	unsigned int voice = 0; /* the level the call's route has */
+	struct player_voice voice = {0}; /* the call's route as it is */
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
@@ -1436,7 +1444,7 @@ static void *output_main(void *arg) {
 			p->cap_wanted = NULL;
 			continue;
 		}
-		if (p->cap_wanted && !p->cap_on && !voice && !p->voice_wanted) {
+		if (p->cap_wanted && !p->cap_on && !voice.level && !p->voice_wanted) {
 			if (out_stop(p) || srt_stop(p))
 				continue;
 			if (p->midi_on) {
@@ -1450,24 +1458,25 @@ static void *output_main(void *arg) {
 			capture_block(p);
 			continue;
 		}
-		if (voice != (p->voice_wanted ? p->call_level : 0)) {
+		if (voice_differs(p, &voice)) {
 			if (out_stop(p) || srt_stop(p))
 				continue;
 			if (p->midi_on) {
 				midi_out_stop(p);
 				continue;
 			}
-			voice = p->voice_wanted ? p->call_level : 0;
+			voice = p->voice;
+			voice.level = p->voice_wanted ? p->call_level : 0;
 			/* Only this thread may touch the generator while mixing.
 			 * Zeroing it would leave an active fade with rate zero. */
-			if (voice)
+			if (voice.level)
 				audiod_beep_init(&p->beep);
 			pthread_mutex_unlock(&p->mu);
-			p->cfg.out->voice(p->cfg.out_ctx, voice);
+			p->cfg.out->voice(p->cfg.out_ctx, &voice);
 			pthread_mutex_lock(&p->mu);
 			continue;
 		}
-		if (voice) {
+		if (voice.level) {
 			pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
@@ -1748,8 +1757,10 @@ static void *output_main(void *arg) {
 	out_stop(p);
 	midi_out_stop(p);
 	pthread_mutex_unlock(&p->mu);
-	if (voice)
-		p->cfg.out->voice(p->cfg.out_ctx, 0);
+	if (voice.level) {
+		voice.level = 0;
+		p->cfg.out->voice(p->cfg.out_ctx, &voice);
+	}
 	return NULL;
 }
 
@@ -2355,8 +2366,10 @@ bool player_capturing(struct player *p) {
 	return on;
 }
 
-void player_voice(struct player *p, bool active) {
+void player_voice(struct player *p, bool active, unsigned int output, bool muted) {
 	pthread_mutex_lock(&p->mu);
+	p->voice.output = output;
+	p->voice.muted = muted;
 	if (active) {
 		p->beep_req = -1;
 		p->srt_pending = false;

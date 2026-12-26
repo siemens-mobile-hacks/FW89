@@ -47,6 +47,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep it answers -EBUSY, and a beep or a play stops the tone first |
 | `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
 | `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued. The answer comes once the microphone is off (at most 500 ms), so a ring right after it isn't refused |
+| `AUDIOD_REQ_CALL` | 0x0416 | the call's loudspeaker and microphone mute: 1, 0 or -1 (as it is); -ENOTCONN without a call. The reply's flags carry both |
 | `AUDIOD_REQ_RING` | 0x0415 | on: a built-in tone or the file sent with `PATH` (`AUDIOD_RING_FILE`), its level 1-20, loops (-1 until stopped) and flags; off: whether what it paused goes on. See "Ringing" |
 
 Events on `BUS_TOPIC_PLAYBACK`:
@@ -57,6 +58,7 @@ Events on `BUS_TOPIC_PLAYBACK`:
 | `AUDIOD_EVT_TRACK` | 0x0441 | a track starts playing, with its format and rates |
 | `AUDIOD_EVT_ERROR` | 0x0442 | error code, stage, source and track number |
 | `AUDIOD_EVT_END` | 0x0443 | end of a track |
+| `AUDIOD_EVT_CALL` | 0x0446 | the call's loudspeaker and mute, when either changed |
 | `AUDIOD_EVT_VOLUME` | 0x0444 | the level a Bluetooth headset's own keys set (`remote` in `AUDIOD_REQ_VOLUME`); the UI shows it as it does for the phone's keys |
 
 **Errors.** The UI gets every error as an event, but only a file opened for current playback shows
@@ -92,10 +94,25 @@ Hold, release, radio off and shutdown release the route. The calls have their ow
 that are the script's steps 2, 5, 9, 13 and 16, as the stock's ([hw/audio-scripts.md](hw/audio-scripts.md)
 fact 64); a change during a call is a volume request to the script. Until the user sets one it is level 3
 on the EL71 and E71 and 4 on the S75, the levels traced on their stocks. The media volume is not
-touched. The script chooses the handset path with
-the traced EL71 and S75 volume selectors ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49
-and 60). No call profile has been validated for headsets, the loudspeaker or the S68, and speech on
-hardware is unverified.
+touched.
+
+A call sounds from the headset that is plugged in, else from the earpiece, or from the loudspeaker
+once the user chose it (`AUDIOD_REQ_CALL`; Up on the call screen). A headset plugged in during the
+call takes it, from the loudspeaker too; pulled, the call goes to the earpiece. A music cable has no
+microphone, so the call stays on the phone. The same request turns the microphone off and on. Both
+choices can be made from the dialling on, last through a hold, and end with the call.
+`AUDIOD_EVT_CALL` tells of a change audiod made itself. Every one of these is a route of the stock's
+script with its gains and echo settings ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49, 60,
+66 and 67), closed and opened again on a change as the stock does. The loudspeaker's gain is only
+ever set in the loudspeaker's route. A Bluetooth headset gets no call: FW89 has no voice link.
+
+`fw89 audio call on|off` makes audiod take the phone for in a call, `call SPEAKER [MUTED]` and
+`call-vol N` change it (debug builds; test/emu/call_route_test.py).
+
+To test on a phone, in a call: speech both ways on the earpiece; Up (loudspeaker; at level 1 first,
+away from the ear) and whether the other side hears an echo; Down (the other side hears nothing);
+a stereo and a mono headset plugged in and pulled out, with their microphones. On the S68 too, once
+it may transmit.
 
 ## Feeds
 

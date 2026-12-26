@@ -8,6 +8,8 @@
 int telephony_start(void);
 /* Connected speech only. False before startup, on hold and with the radio off. */
 bool telephony_call_active(void);
+/* There is a call: dialled, ringing, connected or on hold. */
+bool telephony_call_live(void);
 
 /* fw89 radio off|on (the debug console): layer 1 stopped under the running stack, the status
  * "off" and calls refused; or started again, and the stack searches for the network. 0 or a

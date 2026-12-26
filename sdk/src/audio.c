@@ -182,6 +182,17 @@ int sdk_audio_call_volume_reset(void) {
 	return err == -ENOSYS ? 0 : err;
 }
 
+int sdk_audio_call_set(bool *speaker, bool *muted) {
+	struct audiod_msg m = {.u.call = {*speaker, *muted}};
+	struct audiod_status st;
+	int err = sdk_audio_call(AUDIOD_REQ_CALL, &m, sizeof(m.u.call), &st);
+	if (!err) {
+		*speaker = st.flags & AUDIOD_FLAG_CALL_SPEAKER;
+		*muted = st.flags & AUDIOD_FLAG_CALL_MUTED;
+	}
+	return err == -ENOSYS ? 0 : err;
+}
+
 unsigned fw89_audio_volume(void) {
 	if (!volume_known) {
 		struct fw89_playback p;

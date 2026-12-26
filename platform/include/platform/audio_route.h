@@ -25,12 +25,14 @@
 enum audio_output {
 	AUDIO_SPEAKER,
 	AUDIO_HEADSET,
+	AUDIO_EARPIECE, /* calls only */
 };
 
 /* The wired headset's kind, which the script has routes of its own for. */
 enum audio_headset {
-	AUDIO_HEADSET_STEREO, /* the music cable too */
+	AUDIO_HEADSET_STEREO,
 	AUDIO_HEADSET_MONO,
+	AUDIO_HEADSET_CABLE, /* the music cable: a stereo headset, but calls stay on the earpiece */
 };
 /* What AUDIO_HEADSET is, for the requests that follow; a stereo headset until told. */
 void audio_route_headset(enum audio_headset kind);
@@ -41,7 +43,7 @@ void audio_route_headset(enum audio_headset kind);
 enum audio_route_user {
 	AUDIO_ROUTE_PCM,  /* platform/dsp pcm.c, the PCM player */
 	AUDIO_ROUTE_MIDI, /* platform/dsp midi.c, the wavetable synth */
-	AUDIO_ROUTE_CALL, /* exclusive handset route, managed by audio_route_call() */
+	AUDIO_ROUTE_CALL, /* exclusive, managed by audio_route_call() */
 	AUDIO_ROUTE_RECORD, /* platform/dsp mic.c, the microphone (the stock's sound recorder) */
 	AUDIO_ROUTE_USERS,
 };
@@ -51,6 +53,7 @@ struct audio_route_config {
 	unsigned int rate;     /* Hz: 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 */
 	unsigned int channels; /* 1 or 2 */
 	unsigned int step;     /* AUDIO_VOLUME_MUTE to AUDIO_VOLUME_STEPS */
+	bool muted;            /* a call's microphone is off */
 };
 
 /* The PMIC's boot mutes and the script: found, checked, its state set up. Once at start-up. */
@@ -67,10 +70,16 @@ int audio_route_close(enum audio_route_user user);
 /* Runs the rest of a suspended request once its wait is over; cheap otherwise. */
 void audio_route_poll(void);
 
-/* Connected handset speech, serialized by audiod's output thread: its level from 1 to
- * AUDIO_CALL_LEVELS, or 0 when the call is over. */
+/* Connected speech, serialized by audiod's output thread: its level from 1 to AUDIO_CALL_LEVELS, or
+ * 0 when the call is over. Another output or the microphone switched closes the route and opens it
+ * again, as the stock does; another level alone is a volume request. */
 #define AUDIO_CALL_LEVELS 5
-int audio_route_call(unsigned int level);
+struct audio_call {
+	unsigned int level;
+	enum audio_output output;
+	bool muted;
+};
+int audio_route_call(const struct audio_call *call);
 /* The level of a phone whose user has chosen none. */
 unsigned int audio_route_call_default(void);
 /* The stock's steps for its five levels (doc/hw/audio-scripts.md fact 64). */

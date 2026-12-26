@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "route_select.h"
@@ -31,15 +32,20 @@ int route_select(enum audio_route_user user, const struct audio_route_config *c,
 	        [AUDIO_ROUTE_RECORD] = RS_FORMAT_AMR,
 	};
 	const int rate = sm_voice(c->rate);
+	const bool call = user == AUDIO_ROUTE_CALL;
+	enum audio_output output = c->output;
 
-	if (rate < 0 || (c->channels != 1 && c->channels != 2) ||
-	        (c->output != AUDIO_SPEAKER && c->output != AUDIO_HEADSET))
+	if (rate < 0 || (c->channels != 1 && c->channels != 2) || output > AUDIO_EARPIECE ||
+	        (!call && (output == AUDIO_EARPIECE || c->muted)))
 		return -EINVAL;
+	/* The cable has no microphone, and no route for a call (fact 66). */
+	if (call && output == AUDIO_HEADSET && headset == AUDIO_HEADSET_CABLE)
+		output = AUDIO_EARPIECE;
 	memset(sel, 0, RS_SELECTORS);
 	sel[RS_SEL_FORMAT - 1] = formats[user];
 	if (user == AUDIO_ROUTE_RECORD) {
 		sel[RS_SEL_ACTION - 1] = RS_ACTION_RECORD;
-	} else if (c->output == AUDIO_HEADSET) {
+	} else if (output == AUDIO_HEADSET) {
 		sel[RS_SEL_ACTION - 1] = RS_ACTION_WIRED;
 		/* The music cable's own route has one fixed, loud level (fact 65). */
 		sel[RS_SEL_WIRED_ACC - 1] = headset == AUDIO_HEADSET_MONO ? RS_WIRED_HSET_MONO
@@ -47,6 +53,10 @@ int route_select(enum audio_route_user user, const struct audio_route_config *c,
 	} else {
 		sel[RS_SEL_ACTION - 1] = RS_ACTION_SPEAKER;
 	}
+	if (call && output == AUDIO_SPEAKER)
+		sel[RS_SEL_MMI_OPT - 1] = RS_MMI_HANDSFREE;
+	if (c->muted)
+		sel[RS_SEL_AUDIO_MUTE - 1] = RS_MUTE_UPLINK;
 	sel[RS_SEL_VOLUME - 1] = route_select_volume(c->step);
 	sel[RS_SEL_SM_VOICE - 1] = (uint8_t)rate;
 	sel[RS_SEL_SAMPLE_CHN - 1] = c->channels == 2 ? RS_CHN_STEREO : RS_CHN_MONO;

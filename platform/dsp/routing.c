@@ -325,7 +325,8 @@ int audio_route_init(void) {
 		for (unsigned int o = 0; o < 2; o++)
 			for (unsigned int s = 0; s < AUDIO_VOLUME_STEPS; s++) {
 				const struct audio_route_config c = {
-				        (enum audio_output)o, 44100, 2, s + AUDIO_VOLUME_MUTE};
+				        .output = (enum audio_output)o, .rate = 44100, .channels = 2,
+				        .step = s + AUDIO_VOLUME_MUTE};
 				struct gain_probe g = {o == AUDIO_HEADSET ? GAIN_HEADSET : GAIN_SPEAKER, -1};
 				uint8_t sel[RS_SELECTORS];
 				int device;
@@ -445,36 +446,37 @@ unsigned int audio_route_call_default(void) {
 	return board_is("s75") ? 4 : 3;
 }
 
-/* Handset only. The stock Call script selects the earpiece with action 0 and SMVoice
- * Freq08 (doc/hw/audio-scripts.md facts 48-49). */
-int audio_route_call(unsigned int level) {
-	struct audio_route_config cfg = {
-	        .output = AUDIO_SPEAKER, .rate = 8000, .channels = 1, .step = audio_call_step(level)};
-	static bool connected; /* only audiod's output thread calls this */
-	int ret;
+/* doc/hw/audio-scripts.md facts 48, 49 and 66. */
+int audio_route_call(const struct audio_call *call) {
+	const struct audio_route_config cfg = {.output = call->output,
+	        .rate = 8000,
+	        .channels = 1,
+	        .step = audio_call_step(call->level),
+	        .muted = call->muted};
+	static struct audio_call now; /* only audiod's output thread calls this */
+	int ret = 0;
 
-	if (!level) {
-		if (!connected)
-			return 0;
-		ret = audio_route_close(AUDIO_ROUTE_CALL);
-		dsp_power_release();
-		connected = false;
-		return ret;
-	}
-	if (connected)
+	if (now.level && call->level && call->output == now.output && call->muted == now.muted) {
+		now.level = call->level;
 		return audio_route_volume(AUDIO_ROUTE_CALL, cfg.step);
-	if (!board_is("el71") && !board_is("e71") && !board_is("s75"))
-		return -ENOTSUP;
-	if ((ret = dsp_power_hold()) < 0)
-		return ret;
-	ret = audio_route_open(AUDIO_ROUTE_CALL, &cfg);
-	if (ret < 0) {
-		audio_route_close(AUDIO_ROUTE_CALL);
-		dsp_power_release();
-		return ret;
 	}
-	connected = true;
-	return 0;
+	if (!now.level && !call->level)
+		return 0;
+	if (!now.level && (ret = dsp_power_hold()) < 0)
+		return ret;
+	if (now.level)
+		ret = audio_route_close(AUDIO_ROUTE_CALL);
+	if (call->level) {
+		ret = audio_route_open(AUDIO_ROUTE_CALL, &cfg);
+		if (ret < 0)
+			audio_route_close(AUDIO_ROUTE_CALL);
+	}
+	now = *call;
+	if (ret < 0 || !call->level) {
+		now.level = 0;
+		dsp_power_release();
+	}
+	return ret;
 }
 
 /* Every SGOLD2 stock (E71, EL71, S68, S75) has the same key-click player on this generator

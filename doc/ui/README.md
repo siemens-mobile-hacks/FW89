@@ -1009,6 +1009,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either
     ends the call. END (short) does the same here, not "back". The time (*0:05*) shows once the
     call connected and counts while it runs.
+  - From the dialling on, Up switches the loudspeaker and Down the microphone; two lines above the
+    time say what each key does next, in the accent colour while the loudspeaker is on or the
+    microphone off. A headset plugged in takes the call from the loudspeaker.
   - During an active call, press a digit, * or # to send a tone. The left softkey requests
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).

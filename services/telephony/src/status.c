@@ -241,6 +241,12 @@ static bool live(uint8_t state) {
 	return state != TELEPHONY_CALL_NONE && state != TELEPHONY_CALL_ENDED;
 }
 
+bool telephony_call_live(void) {
+	struct telephony_call call;
+
+	return !user_off && telephony_call(&call) == 0 && live(call.state);
+}
+
 /* The call for the UI. One that lost its radio or its stack has ended, even if the stack cannot
  * say so or has not noticed: otherwise the call screen could never be left. */
 static int call_view(struct telephony_call *out) {

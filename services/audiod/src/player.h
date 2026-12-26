@@ -21,6 +21,12 @@
 #include "audiod/pipeline.h"
 #include "cache.h"
 
+struct player_voice {
+	unsigned int level;  /* 1 to AUDIOD_CALL_VOLUME_MAX */
+	unsigned int output; /* AUDIOD_OUT_* */
+	bool muted;          /* the microphone */
+};
+
 struct player_out_ops {
 	/* Optional digital-only route. Zero level means mute. */
 	uint16_t (*digital_gain)(unsigned level, uint16_t analog_trim);
@@ -43,8 +49,8 @@ struct player_out_ops {
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
 	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
-	/* An exclusive, connected handset call at this level, or another level for it; 0 ends it. */
-	void (*voice)(void *ctx, unsigned int level);
+	/* An exclusive, connected call, or what changed about it; level 0 ends it. */
+	void (*voice)(void *ctx, const struct player_voice *v);
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
@@ -131,7 +137,8 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
-void player_voice(struct player *p, bool active);
+/* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
+void player_voice(struct player *p, bool active, unsigned int output, bool muted);
 /* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
 int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while

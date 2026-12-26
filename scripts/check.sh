@@ -676,6 +676,9 @@ emu_tests() {
 	# through slirp: 77 (SKIP) until the GPRS layer 1 brings the TUN up, so it is not on yet.
 	emu_test browser 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build
+	# A call's outputs, moves, levels and mute without a network, each PMIC write and DSP command
+	# against the stock script's (doc/audiod.md "Calls")
+	emu_test call-route 'el71 s75 s68' '^(ok|FAIL|PASS|SKIP)' test/emu/call_route_test.py --no-build
 	# telephony (services/telephony, D64, D66; 77 is its skip without the Osmocom sources): the
 	# debug image registers on the built-in cell and unlocks the SIM with its PIN; then one boot
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet

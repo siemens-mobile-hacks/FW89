@@ -118,12 +118,14 @@
 	X(AUDIOD_REQ_CAPTURE,      0x0413) \
 	X(AUDIOD_REQ_CAPTURE_STOP, 0x0414) \
 	X(AUDIOD_REQ_RING,         0x0415) \
+	X(AUDIOD_REQ_CALL,         0x0416) \
 	X(AUDIOD_EVT_STATE,        0x0440) \
 	X(AUDIOD_EVT_TRACK,        0x0441) \
 	X(AUDIOD_EVT_ERROR,        0x0442) \
 	X(AUDIOD_EVT_END,          0x0443) \
 	X(AUDIOD_EVT_VOLUME,       0x0444) /* u.value: the level a headset's own keys set */ \
 	X(AUDIOD_EVT_BUTTON,       0x0445) /* u.value: the wired headset's button, enum audiod_button */ \
+	X(AUDIOD_EVT_CALL,         0x0446) /* u.call: the call's loudspeaker or microphone switched */ \
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
 	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
 	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \

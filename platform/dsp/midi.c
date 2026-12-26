@@ -229,7 +229,8 @@ static int download(void) {
 /* The stock start (fact 5), up to the start command: the script's request (the synth on, its
  * graph and the path, D85), then the waves. */
 static int configure(const struct dsp_personality *pe, unsigned int volume) {
-	const struct audio_route_config route = {midi.output, RATE, pe->midi_channels, volume};
+	const struct audio_route_config route = {
+	        .output = midi.output, .rate = RATE, .channels = pe->midi_channels, .step = volume};
 	int ret = audio_route_open(AUDIO_ROUTE_MIDI, &route);
 
 	return ret < 0 ? ret : download();

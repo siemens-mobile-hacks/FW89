@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The routing script's selectors for what FW89 plays or records (doc/hw/audio-scripts.md facts 23,
- * 24, 62, 65). Plain C, so that the host tests run every combination against the stock's scripts.
+ * 24, 62, 65, 66). Plain C, so that the host tests run every combination against the stock's scripts.
  */
 #pragma once
 

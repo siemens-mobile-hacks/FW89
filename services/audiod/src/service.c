@@ -91,6 +91,7 @@ struct service {
 	struct player_out_ops ring_out;
 	bool pause_on_unplug;
 	bool in_call;
+	bool call_speaker, call_muted; /* the user's, until there is no call any more */
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
 	uint32_t acc_changes;
 	struct {
@@ -178,6 +179,32 @@ static int read_accessory(struct service *s, bool followed) {
 	return s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
 }
 
+/* The connected call's route: the loudspeaker if the user chose it, else the headset that is
+ * plugged in, else the earpiece. */
+static void call_route(struct service *s) {
+	if (s->in_call)
+		player_voice(s->pl, true,
+		        s->call_speaker                    ? AUDIOD_OUT_SPEAKER
+		        : s->acc_now == AUDIOD_OUT_HEADSET ? AUDIOD_OUT_HEADSET
+		                                           : AUDIOD_OUT_EARPIECE,
+		        s->call_muted);
+}
+
+static void call_set(struct service *s, bool speaker, bool muted) {
+	struct audiod_msg m = {.u.call = {speaker, muted}};
+
+	if (speaker == s->call_speaker && muted == s->call_muted)
+		return;
+	s->call_speaker = speaker;
+	s->call_muted = muted;
+	call_route(s);
+	bus_publish(s->bus, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_CALL, &m, sizeof(m.u.call));
+}
+
+static bool call_live(const struct service *s) {
+	return s->in_call || (s->cfg.call_live && s->cfg.call_live());
+}
+
 static void poll_accessory(struct service *s, bool followed) {
 	int out = read_accessory(s, followed);
 	struct audiod_status st;
@@ -198,6 +225,11 @@ static void poll_accessory(struct service *s, bool followed) {
 			player_pause(s->pl);
 	}
 	s->acc_now = out;
+	/* Who plugs a headset in wants the call there. */
+	if (out == AUDIOD_OUT_HEADSET && s->call_speaker)
+		call_set(s, false, s->call_muted);
+	else
+		call_route(s);
 	bool speaker = s->ring.on && s->ring.flags & AUDIOD_RING_SPEAKER;
 	if (s->ring.pl || !speaker)
 		player_set_output(s->pl, (unsigned int)out);
@@ -393,6 +425,7 @@ static const uint8_t min_size[] = {
         [AUDIOD_REQ_SRT - AUDIOD_REQ_PATH] = END(value),
         [AUDIOD_REQ_CAPTURE - AUDIOD_REQ_PATH] = END(capture.capture),
         [AUDIOD_REQ_RING - AUDIOD_REQ_PATH] = END(ring.loops),
+        [AUDIOD_REQ_CALL - AUDIOD_REQ_PATH] = END(call),
 };
 
 static bool short_request(uint16_t type, size_t size) {
@@ -612,10 +645,18 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			return player_capture(s->pl, NULL);
 		case AUDIOD_REQ_MIDI_LEVEL:
 			return player_midi_level(s->pl, m->u.value);
+		case AUDIOD_REQ_CALL:
+			if (!call_live(s))
+				return -ENOTCONN;
+			call_set(s, m->u.call.speaker < 0 ? s->call_speaker : m->u.call.speaker,
+			        m->u.call.muted < 0 ? s->call_muted : m->u.call.muted);
+			__attribute__((fallthrough));
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
 			reply->flags |= s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;
 			reply->flags |= s->ring.paused ? AUDIOD_FLAG_RINGING : 0;
+			reply->flags |= s->call_speaker ? AUDIOD_FLAG_CALL_SPEAKER : 0;
+			reply->flags |= s->call_muted ? AUDIOD_FLAG_CALL_MUTED : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:
@@ -729,9 +770,15 @@ out:
 				s->ring.paused = false;
 				player_stop(s->pl);
 				memset(s->pending, 0, sizeof(s->pending));
+				if (!watch)
+					accessory_now(s);
+				call_route(s);
+			} else {
+				player_voice(s->pl, false, AUDIOD_OUT_EARPIECE, false);
 			}
-			player_voice(s->pl, connected);
 		}
+		if ((s->call_speaker || s->call_muted) && !call_live(s))
+			call_set(s, false, false);
 		if (n >= 0 && (msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL ||
 		                      msg.h.kind == BUS_K_SEND)) {
 			struct audiod_status st;

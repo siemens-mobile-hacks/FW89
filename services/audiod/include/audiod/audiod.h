@@ -54,7 +54,8 @@ enum audiod_button {
  *   CAPTURE (capture: the microphone into a struct audiod_capture, audiod/capture.h; playback
  *   stops, and while it runs the requests that would play answer -EBUSY; -EBUSY in a call or
  *   during another capture), CAPTURE_STOP (no payload), RING (ring: a ringtone over the
- *   playback, doc/audiod.md "Ringing").
+ *   playback, doc/audiod.md "Ringing"), CALL (call: the loudspeaker and the microphone of the call
+ *   there is, connected or not; the reply carries the state; -ENOTCONN without one).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */
@@ -68,6 +69,7 @@ enum audiod_state {
 enum audiod_output {
 	AUDIOD_OUT_SPEAKER = 0,
 	AUDIOD_OUT_HEADSET = 1,
+	AUDIOD_OUT_EARPIECE = 2, /* a call's, never playback's */
 };
 
 enum audiod_eq_preset {
@@ -136,6 +138,8 @@ enum audiod_ring_tone {
 #define AUDIOD_FLAG_PAUSE_ON_UNPLUG 0x01
 #define AUDIOD_FLAG_DIRECT          0x02 /* the DSP synthesizes and plays the track itself */
 #define AUDIOD_FLAG_RINGING         0x04 /* paused by a ringtone, and goes on after it */
+#define AUDIOD_FLAG_CALL_SPEAKER    0x08 /* the call is on the loudspeaker */
+#define AUDIOD_FLAG_CALL_MUTED      0x10 /* the call's microphone is off */
 
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */
@@ -248,6 +252,10 @@ struct audiod_msg {
 			uint8_t flags; /* AUDIOD_RING_* */
 			int16_t loops; /* plays; -1 until stopped */
 		} ring;
+		struct {
+			int8_t speaker; /* 1: the loudspeaker, 0: the headset or the earpiece, -1: as it is */
+			int8_t muted;   /* 1: the microphone off, 0: on, -1: as it is */
+		} call;
 		struct audiod_status state;
 		struct {
 			uint32_t track;

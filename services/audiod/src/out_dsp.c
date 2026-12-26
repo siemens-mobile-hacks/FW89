@@ -394,16 +394,24 @@ static int o_midi_stop(void *ctx) {
 	return err;
 }
 
-static void o_voice(void *ctx, unsigned int level) {
-	static bool on;
+static void o_voice(void *ctx, const struct player_voice *v) {
+	static struct player_voice was;
+	static const char *const names[] = {[AUDIOD_OUT_SPEAKER] = "loudspeaker",
+	        [AUDIOD_OUT_HEADSET] = "headset", [AUDIOD_OUT_EARPIECE] = "earpiece"};
+	const struct audio_call call = {.level = v->level,
+	        .output = v->output == AUDIOD_OUT_EARPIECE ? AUDIO_EARPIECE : route(v->output),
+	        .muted = v->muted};
 	(void)ctx;
-	int err = audio_route_call(level);
+	int err = audio_route_call(&call);
 
-	if (level && on)
-		printf("audiod: handset call level %u %d\n", level, err);
-	else
-		printf("audiod: handset call %s %d\n", level ? "on" : "off", err);
-	on = level != 0;
+	if (!v->level != !was.level)
+		printf("audiod: handset call %s %d\n", v->level ? "on" : "off", err);
+	if (v->level && was.level == v->level)
+		printf("audiod: call moved %d\n", err);
+	if (v->level)
+		printf("audiod: call on the %s level %u%s\n", names[v->output], v->level,
+		        v->muted ? " muted" : "");
+	was = *v;
 }
 
 /* --- The stock's SRT tones (doc/hw/srt.md) ------------------------------------------------------ */
@@ -655,8 +663,10 @@ static int detect(void *ctx) {
 	(void)ctx;
 	if (accessory_detect() != ACCESSORY_HEADSET)
 		return AUDIOD_OUT_SPEAKER;
-	audio_route_headset(accessory_headset_type() == ACCESSORY_MONO_HEADSET ? AUDIO_HEADSET_MONO
-	                                                                      : AUDIO_HEADSET_STEREO);
+	static const enum audio_headset kinds[] = {[ACCESSORY_STEREO_HEADSET] = AUDIO_HEADSET_STEREO,
+	        [ACCESSORY_MONO_HEADSET] = AUDIO_HEADSET_MONO,
+	        [ACCESSORY_MUSIC_CABLE] = AUDIO_HEADSET_CABLE};
+	audio_route_headset(kinds[accessory_headset_type()]);
 	return AUDIOD_OUT_HEADSET;
 }
 
