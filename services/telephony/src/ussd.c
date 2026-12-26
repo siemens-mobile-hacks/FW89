@@ -79,7 +79,7 @@ int telephony_ussd_send(const char *code, uint32_t *id) {
 	if (len == L23_USSD_CODE)
 		return -E2BIG;
 	if (len < 2 || (*code != '*' && *code != '#') || code[len - 1] != '#' ||
-	    strspn(code, "*#0123456789") != len)
+	    strspn(code, "*#0123456789") != len || telephony_sim_code_text(code))
 		return -EINVAL;
 	if (!telephony_transmit_on()) {
 		telephony_diag_event(DIAG_USSD_REFUSED, "-EPERM (transmit off)");

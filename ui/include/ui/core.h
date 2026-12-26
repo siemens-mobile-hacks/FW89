@@ -481,6 +481,14 @@ bool ui_call_ringing(void); /* an incoming call waits for an answer */
 bool ui_call_live(void);    /* on the screen, and not over */
 void ui_call_key(const struct fw89_key *k);
 uint32_t ui_call_tick(void);
+/* The codes for the SIM's PINs, **04*…# and the like (ui/appmgr/simcode.c). ui_sim_code(): it holds
+ * a PIN, complete or not, and is neither dialled nor sent. _send() tells the user what is wrong with
+ * it; 0: the SIM has it, and the answer is told when it comes. */
+bool ui_sim_code(const char *text);
+bool ui_sim_code_complete(const char *text);
+int ui_sim_code_send(const char *text);
+void ui_sim_code_result(uint8_t op, uint8_t result, uint8_t tries);
+void ui_sim_code_puk_result(uint8_t result, uint8_t tries);
 /* app: the one in front, which the answer is shown over, or NULL from the dialler. */
 void ui_ussd_start(const char *code, fw89_app *app);
 bool ui_ussd_over(const fw89_app *app);

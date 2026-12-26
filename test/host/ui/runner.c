@@ -60,6 +60,7 @@
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
  *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
+ *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
@@ -359,6 +360,16 @@ static void telephony_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "unblock %s %s", u.puk, u.pin);
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == TELEPHONY_REQ_SIM_CODE) {
+			struct telephony_sim_code c;
+
+			memcpy(&c, m.data, sizeof(c));
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "simcode %u %s %s", c.op, c.now, c.next);
+			int reply = tel_reply;
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, reply, NULL, 0);
 		} else {
 			bus_reply(tel_bus, &m, -ENOSYS, NULL, 0);
 		}
@@ -1131,7 +1142,7 @@ int main(int argc, char *argv[]) {
 			for (const char *p = av[1]; *p; p++) {
 				char k[2] = {*p, 0};
 				uint8_t role, code;
-				if (parse_key(k, &role, &code))
+				if (parse_key(*p == '*' ? "star" : k, &role, &code))
 					press(role, code, SHORT_MS);
 			}
 		} else if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "telephony")) {
@@ -1231,6 +1242,20 @@ int main(int argc, char *argv[]) {
 				r.result++;
 			if (r.result == 5)
 				fail(walk, lineno, "unknown PIN result");
+			memcpy(m.data, &r, sizeof(r));
+			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "simcode") && ac == 4) {
+			static const char *const results[] = {"ok", "wrong", "blocked", "error"};
+			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+			                          .type = TELEPHONY_EVT_SIM_CODE}};
+			struct telephony_sim_code_result r = {.op = (uint8_t)strtoul(av[1], NULL, 10),
+			        .tries = (uint8_t)strtoul(av[3], NULL, 10)};
+
+			while (r.result < 4 && strcmp(av[2], results[r.result]))
+				r.result++;
+			if (r.result == 4)
+				fail(walk, lineno, "unknown SIM code result");
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);

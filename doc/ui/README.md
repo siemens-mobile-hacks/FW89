@@ -995,6 +995,22 @@ Two screens, both system screens without a header, so the number gets the whole 
   Up and Down scroll the response. When a reply is requested, type up to 32 digits, `*` or
   `#` and press Send. Clear removes a character, Back returns to the prompt, and Cancel or
   END ends the request. Done or Centre dismisses a completed response.
+- **The SIM's codes** (TS 22.030 6.6.2) are the phone's and hold a PIN, so whatever begins with
+  `**04` or `**05`, right or wrong in form, is neither sent to the network nor dialled, from an app
+  or a contact either:
+
+  | Typed | What it does |
+  |---|---|
+  | `**04*PIN*new PIN*new PIN#` | changes the PIN |
+  | `**042*PIN2*new PIN2*new PIN2#` | changes PIN2 |
+  | `**05*PUK*new PIN*new PIN#` | unblocks the PIN, only while it is blocked |
+  | `**052*PUK2*new PIN2*new PIN2#` | unblocks PIN2 |
+
+  A complete code goes to the SIM once, at its last `#` or with Call; the dialler closes, *Checking…*
+  shows, then *PIN changed* or an error with the tries left. A code that is incomplete, has a wrong
+  length or two different new PINs costs no try: an error says how to type it, and the number stays.
+  The PIN's last try spent here opens the PUK dialog (`test/ui/simcode.walk`,
+  `test/emu/sim_code_test.py`).
 - **`*#06#`** (the GSM code for the IMEI) opens About as soon as its last `#` is typed, without
   Call, in every build (no network needed); the dialler closes and drops the code, so Back from
   About leads to the idle screen and the next digit starts a new number

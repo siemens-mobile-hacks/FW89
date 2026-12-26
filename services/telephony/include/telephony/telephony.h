@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 /* Starts the telephony stack in its own thread. Returns 0 or a negative errno. */
 int telephony_start(void);
@@ -160,6 +161,47 @@ struct telephony_unblock {
  * is unusable for good; _ERROR, no verdict; _ASKED when the PIN is found or becomes blocked, with
  * the tries left (0 unknown).
  */
+
+/*
+ * TELEPHONY_REQ_SIM_CODE: the SIM's codes changed by the user, on a SIM that is read and asks for
+ * nothing. now is the code the SIM knows, next the one that takes its place ("" for PIN_ON and
+ * PIN_OFF). Each costs a try when now is wrong, so it goes to the card once, only as the user typed
+ * it. The reply is 0 (queued), -EINVAL (lengths, digits), -EBUSY (the SIM asks for its PIN, or
+ * another one is on its way), -ENODEV (no SIM), -ENETDOWN (GSM off), or -EPERM: the SIM would refuse
+ * it whatever the code (the PIN off or on already, no try left); telephony_sim_lock tells which.
+ * After 0 one TELEPHONY_EVT_SIM_CODE follows. When the PIN's last try goes here, the registration
+ * becomes PIN_REQUIRED and TELEPHONY_EVT_PUK asks, as at a start.
+ */
+enum telephony_sim_code_op {
+	TELEPHONY_SIM_CHANGE_PIN = 0,
+	TELEPHONY_SIM_CHANGE_PIN2,
+	TELEPHONY_SIM_UNBLOCK_PIN2, /* now: PUK2, 8 digits */
+	TELEPHONY_SIM_PIN_ON,       /* the SIM asks for the PIN at every start */
+	TELEPHONY_SIM_PIN_OFF,
+};
+
+struct telephony_sim_code {
+	uint8_t op; /* enum telephony_sim_code_op */
+	char now[9], next[9];
+};
+
+struct telephony_sim_code_result {
+	uint8_t op;     /* enum telephony_sim_code_op */
+	uint8_t result; /* enum telephony_pin_result_code, _ASKED never */
+	uint8_t tries;  /* left of the code in now, 0 unknown or none */
+};
+
+/* TELEPHONY_REQ_SIM_LOCK: what the card last told, -1 where it has not. */
+struct telephony_sim_lock {
+	int8_t pin_on; /* 1: the SIM asks for the PIN at its start */
+	int8_t pin_tries, puk_tries, pin2_tries, puk2_tries;
+};
+
+/* A code that TS 22.030 6.6.2 gives the phone for the SIM's PINs (**04, **042, **05, **052),
+ * complete or not: it holds a PIN and never leaves the phone, neither as USSD nor as a call. */
+static inline bool telephony_sim_code_text(const char *text) {
+	return !strncmp(text, "**04", 4) || !strncmp(text, "**05", 4);
+}
 
 /* TELEPHONY_EVT_TIME: the time and the zone as the network told them, not judged. */
 struct telephony_time {

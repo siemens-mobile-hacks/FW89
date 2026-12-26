@@ -33,6 +33,7 @@ enum fw89_event_type {
 	FW89_EV_JAVA,      /* the Java host printed output or changed state (fw89/java.h) */
 	FW89_EV_SMS,       /* the record u.sms.id changed, refresh the list; 0: fw89_sms_held() did */
 	FW89_EV_PUK,       /* the SIM's answer to fw89_telephony_unblock(), in u.pin (SDK 0.73) */
+	FW89_EV_SIM_CODE,  /* the SIM's answer to fw89_telephony_sim_code() (SDK 0.79) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -108,7 +109,8 @@ struct fw89_call {
 	char number[FW89_NUMBER_MAX + 1]; /* "+" or "0-" and the digits; "" when anonymous */
 };
 
-#define FW89_STRUCT_V_EVENT 1
+#define FW89_STRUCT_MIN_EVENT 1 /* version 2 has sim_code; the union grew no larger */
+#define FW89_STRUCT_V_EVENT 2
 struct fw89_event {
 	uint8_t type; /* enum fw89_event_type */
 	union {
@@ -140,6 +142,11 @@ struct fw89_event {
 			uint8_t result; /* enum fw89_pin_result */
 			uint8_t tries;
 		} pin;
+		struct {
+			uint8_t op;     /* enum fw89_sim_code */
+			uint8_t result; /* enum fw89_pin_result, without FW89_PIN_ASKED */
+			uint8_t tries;  /* left of the code given as now, 0: unknown or none */
+		} sim_code;
 		struct fw89_call call;
 		struct {
 			uint32_t id;
@@ -180,6 +187,34 @@ int fw89_telephony_pin(const char *pin);
    FW89_PIN_OK, FW89_PIN_WRONG (tries: PUK tries left, 0 unknown), FW89_PIN_BLOCKED (unusable for
    good) or FW89_PIN_ERROR (tries as well). FW89_PIN_ASKED tells the tries of a SIM that is blocked. (SDK 0.73) */
 int fw89_telephony_unblock(const char *puk, const char *new_pin);
+
+/* The SIM's codes, changed by the user on a SIM that asks for nothing (SDK 0.79). */
+enum fw89_sim_code {
+	FW89_SIM_CHANGE_PIN = 0,
+	FW89_SIM_CHANGE_PIN2,
+	FW89_SIM_UNBLOCK_PIN2, /* now: PUK2, 8 digits */
+	FW89_SIM_PIN_ON,       /* the SIM asks for the PIN at every start */
+	FW89_SIM_PIN_OFF,
+};
+
+/* now is the code the SIM knows, next the one that takes its place (4 to 8 digits; NULL for PIN_ON
+   and PIN_OFF). A wrong one costs a try, so call it only for what the user typed, once. Returns 0
+   when the SIM gets it: its answer follows as FW89_EV_SIM_CODE. -EINVAL: lengths or digits. -EBUSY:
+   the SIM asks for its PIN, or another code is on its way. -EPERM: the SIM would refuse it whatever
+   the code (the PIN is off or on already, no try left): fw89_telephony_sim_lock() tells. -ENODEV
+   without a SIM, -ENETDOWN with GSM off, -ENOSYS without a telephony build. FW89_PIN_BLOCKED for the
+   PIN makes the SIM ask for its PUK, as after a start. */
+int fw89_telephony_sim_code(enum fw89_sim_code op, const char *now, const char *next);
+
+/* What the SIM last told about its codes, -1 where it has not. */
+#define FW89_STRUCT_V_SIM_LOCK 1
+struct fw89_sim_lock {
+	int8_t pin_on; /* 1: the SIM asks for the PIN at its start */
+	int8_t pin_tries, puk_tries, pin2_tries, puk2_tries; /* left; 0: blocked */
+};
+
+/* 0, or an error of fw89_telephony_sim_code(). */
+int fw89_telephony_sim_lock(struct fw89_sim_lock *out);
 
 /* GSM on or off, as the user chooses it (kept over restarts, like flight mode): off stops the
    radio and the search, the registration becomes FW89_REG_RADIO_OFF and calls are refused; on

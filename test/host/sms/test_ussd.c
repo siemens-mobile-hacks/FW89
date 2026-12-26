@@ -57,6 +57,11 @@ int main(void) {
 	assert(telephony_ussd_send("300", &current) == -EINVAL);
 	assert(telephony_ussd_send("*10a#", &current) == -EINVAL);
 	assert(telephony_ussd_send("*100#", &current) == -EPERM);
+	/* PINs, in any form. */
+	assert(telephony_ussd_send("**04*1234*5678*5678#", &current) == -EINVAL);
+	assert(telephony_ussd_send("**042*1234#", &current) == -EINVAL);
+	assert(telephony_ussd_send("**05*12345678*5678*5678#", &current) == -EINVAL);
+	assert(telephony_ussd_send("**052#", &current) == -EINVAL);
 	tx = true;
 	assert(telephony_ussd_send("*100#", &current) == -ENETDOWN);
 	radio = true;

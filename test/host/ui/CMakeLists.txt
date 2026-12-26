@@ -309,6 +309,8 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
 	add_test(NAME ui.ussd.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/ussd.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix ussd-)
+	add_test(NAME ui.simcode.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/simcode.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix simcode-)
 	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")

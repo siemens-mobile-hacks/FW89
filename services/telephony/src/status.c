@@ -158,6 +158,24 @@ static void on_puk_result(void *ctx, enum siegsm_pin_result result, uint8_t trie
 		pin_asked(l1_pin_tries());
 }
 
+static void on_code_result(void *ctx, enum l23_sim_code code, enum siegsm_pin_result result,
+        uint8_t tries) {
+	(void)ctx;
+	_Static_assert((int)L23_SIM_CHANGE_PIN == TELEPHONY_SIM_CHANGE_PIN &&
+	                       (int)L23_SIM_CHANGE_PIN2 == TELEPHONY_SIM_CHANGE_PIN2 &&
+	                       (int)L23_SIM_UNBLOCK_PIN2 == TELEPHONY_SIM_UNBLOCK_PIN2 &&
+	                       (int)L23_SIM_PIN_ON == TELEPHONY_SIM_PIN_ON &&
+	                       (int)L23_SIM_PIN_OFF == TELEPHONY_SIM_PIN_OFF,
+	               "SIM code ops");
+	static const char *const names[] = {"pin change", "pin2 change", "pin2 unblock", "pin on", "pin off"};
+	static const char *const results[] = {"ok", "wrong", "blocked", "not judged"};
+	struct telephony_sim_code_result r = {code, result, tries};
+
+	if (bus)
+		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SIM_CODE, &r, sizeof(r));
+	printf("telephony: %s %s (%u tries)\n", names[code], results[result], tries);
+}
+
 static void on_network_time(void *ctx, const struct siegsm_network_time *t) {
 	(void)ctx;
 	struct timespec now;
@@ -178,6 +196,7 @@ int telephony_status_init(void) {
 		.pin_result = on_pin_result,
 		.puk_result = on_puk_result,
 		.network_time = on_network_time,
+		.code_result = on_code_result,
 	};
 
 	return siegsm_init(&config);
@@ -300,6 +319,8 @@ static void publish_call(const struct telephony_call *now) {
 static int dial(const char *number) {
 	struct telephony_status now;
 
+	if (telephony_sim_code_text(number))
+		return -EINVAL;
 	if (down() || user_off)
 		return -ENETDOWN;
 	if (telephony_status(&now) != 0)
@@ -453,6 +474,64 @@ static void unblock_request(const struct bus_msg *req, int len) {
 	bus_reply(bus, req, ret, NULL, 0);
 }
 
+static struct telephony_sim_lock sim_lock(void) {
+	return (struct telephony_sim_lock){.pin_on = (int8_t)l1_pin_on(),
+	        .pin_tries = (int8_t)l1_pin_tries(), .puk_tries = (int8_t)l1_puk_tries(),
+	        .pin2_tries = (int8_t)l1_pin2_tries(), .puk2_tries = (int8_t)l1_puk2_tries()};
+}
+
+/* The SIM's answer is known before it is asked. */
+static bool code_refused(uint8_t op) {
+	struct telephony_sim_lock l = sim_lock();
+
+	switch (op) {
+	case TELEPHONY_SIM_CHANGE_PIN:
+	case TELEPHONY_SIM_PIN_OFF:
+		return l.pin_on == 0 || l.pin_tries == 0;
+	case TELEPHONY_SIM_PIN_ON:
+		return l.pin_on == 1 || l.pin_tries == 0;
+	case TELEPHONY_SIM_CHANGE_PIN2:
+		return l.pin2_tries == 0;
+	case TELEPHONY_SIM_UNBLOCK_PIN2:
+		return l.puk2_tries == 0;
+	default:
+		return false;
+	}
+}
+
+static int sim_ready(void) {
+	struct telephony_status now;
+
+	if (down())
+		return -ENETDOWN;
+	if (telephony_status(&now) != 0)
+		return -ENOTCONN;
+	return now.registration == TELEPHONY_OFF ? -ENODEV : 0;
+}
+
+static void sim_code_request(const struct bus_msg *req, int len) {
+	const struct telephony_sim_code *c = (const struct telephony_sim_code *)req->data;
+	struct telephony_status now;
+	int ret = sim_ready();
+
+	if (len < (int)sizeof(*c) || !memchr(c->now, 0, sizeof(c->now)) ||
+	    !memchr(c->next, 0, sizeof(c->next)))
+		ret = -EINVAL;
+	else if (ret == 0 && telephony_status(&now) == 0 && now.registration == TELEPHONY_PIN_REQUIRED)
+		ret = -EBUSY;
+	else if (ret == 0 && code_refused(c->op))
+		ret = -EPERM;
+	else if (ret == 0)
+		ret = osmo_l23_sim_code(c->op, c->now, c->next[0] ? c->next : NULL);
+	bus_reply(bus, req, ret, NULL, 0);
+}
+
+static void sim_lock_request(const struct bus_msg *req) {
+	struct telephony_sim_lock l = sim_lock();
+
+	bus_reply(bus, req, sim_ready(), &l, sizeof(l));
+}
+
 static void radio_request(const struct bus_msg *req, int len) {
 	const struct telephony_radio_req *r = (const struct telephony_radio_req *)req->data;
 	struct telephony_status now;
@@ -481,6 +560,10 @@ static void request(const struct bus_msg *msg, int len) {
 		pin_request(msg);
 	else if (msg->h.type == TELEPHONY_REQ_UNBLOCK)
 		unblock_request(msg, len);
+	else if (msg->h.type == TELEPHONY_REQ_SIM_CODE)
+		sim_code_request(msg, len);
+	else if (msg->h.type == TELEPHONY_REQ_SIM_LOCK)
+		sim_lock_request(msg);
 	else if (msg->h.type == TELEPHONY_REQ_CALL)
 		call_request(msg);
 	else if (msg->h.kind == BUS_K_REQUEST || msg->h.kind == BUS_K_CALL)

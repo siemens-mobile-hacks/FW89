@@ -974,10 +974,29 @@ static bool telephony_in(const struct bus_msg *m) {
 		ev.u.pin.result = r.result;
 		ev.u.pin.tries = r.tries;
 		deliver(&ev);
-		if (puk)
+		if (puk) {
 			ui_puk_result(r.result, r.tries);
-		else
+			ui_sim_code_puk_result(r.result, r.tries);
+		} else {
 			ui_pin_result(r.result, r.tries);
+		}
+		return true;
+	}
+	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_SIM_CODE) {
+		struct telephony_sim_code_result r;
+		struct fw89_event ev = {.type = FW89_EV_SIM_CODE};
+
+		_Static_assert((int)FW89_SIM_PIN_OFF == (int)TELEPHONY_SIM_PIN_OFF &&
+		                       (int)FW89_SIM_UNBLOCK_PIN2 == (int)TELEPHONY_SIM_UNBLOCK_PIN2,
+		               "enum fw89_sim_code mirrors enum telephony_sim_code_op");
+		memcpy(&r, m->data, sizeof(r));
+		if (ui_test.trace)
+			printf("ui: sim code %u result %u (%u tries)\n", r.op, r.result, r.tries);
+		ev.u.sim_code.op = r.op;
+		ev.u.sim_code.result = r.result;
+		ev.u.sim_code.tries = r.tries;
+		deliver(&ev);
+		ui_sim_code_result(r.op, r.result, r.tries);
 		return true;
 	}
 	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_CALL) {
@@ -1102,7 +1121,8 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			}
 			return;
 		}
-		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK) {
+		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK ||
+		    m->h.type == TELEPHONY_EVT_SIM_CODE) {
 			telephony_in(m);
 			return;
 		}

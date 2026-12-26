@@ -125,6 +125,14 @@ block between messages.
   `ERROR` (tries as well; `FW89_EV_PIN` with `ASKED` follows when the card took the PUK after all). The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
   shows results and tries, never a PIN or PUK: `telephony: puk asked|ok|wrong|blocked for good|not
   judged (<n> tries)`.
+- **The other codes:** `fw89_telephony_sim_code()` changes the PIN or PIN2, unblocks PIN2 with PUK2,
+  and switches the question for the PIN on and off, on a SIM that asks for nothing. `FW89_EV_SIM_CODE`
+  tells the operation, the result and the tries left; `fw89_telephony_sim_lock()` whether the PIN is
+  on and the tries of all four codes. The card gets each once. The PIN's last wrong try makes the
+  registration `TELEPHONY_PIN_REQUIRED` with the PUK, without a restart. Codes that begin with `**04`
+  or `**05` are refused as calls and as USSD ([the dialler's](ui/README.md#calls)). Console:
+  `telephony: pin change|pin2 change|pin2 unblock|pin on|pin off ok|wrong|blocked|not judged (N tries)`.
+  Switching the PIN off needs the SIM's service 1, which the card itself checks.
 - **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both
   (`telephony: network time <utc> zone <minutes>`, `(none)` for what it left out). The service
   publishes `TELEPHONY_EVT_TIME` with the monotonic time of arrival, and the UI applies it
@@ -536,6 +544,7 @@ the network itself and must run alone, because the network's ports are fixed. Al
 
 | Script | Checks |
 |---|---|
+| `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters |
 | `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
