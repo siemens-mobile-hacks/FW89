@@ -8,7 +8,7 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 | Phone | Camera |
 |---|---|
 | EL71, E71 | works through the SGOLD2's camera interface (CIF) |
-| S75 | none: the sensor is behind the W2182, whose camera bridge FW89 doesn't drive. The app says it is unavailable and offers only its settings |
+| S75 | W2182 VIP and scaler, with the stock's sensor tables |
 | S66 | none: the bridge's camera side isn't driven |
 | S68 | has no camera |
 
@@ -29,6 +29,18 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 The CIF writes 4:2:0 in its own row-pair layout ([hw/camera-stock.md](hw/camera-stock.md), "What the
 CIF writes"), read as full-range BT.601. The MT9M111 and OV9650 send Cb first. The OV9655 is set up
 to send Cr first, from the stock's tables; that needs one dump from a phone to confirm.
+
+## S75
+
+The [W2182](hw/s75-camera.md) shares its host pins with the panel. The camera takes the
+display lock, waits for the pending transfer and switches out of bypass. A separate CLK32
+request keeps the camera running between transfers. The flash LED stays off.
+
+The sensor port probes OV9650 then MT9M111. Three 16-line SRAM banks feed the scaler.
+For preview it halves VGA to 320 × 240. Larger pictures use the full sensor, cropping 32
+lines at each end for the 4:3 window. One planar 4:2:0 picture fits in the bridge's 2 MiB
+SDRAM. The HAL reads it into the same row pairs as the CIF, so stills use the same
+encoders and metadata on both paths. The raw CIF dump is unavailable on S75.
 
 ## Stills
 
@@ -78,13 +90,20 @@ location, and whether the viewfinder takes photos or videos.
 ## Tests
 
 - `test/emu/camera_photo_test.py` (EL71, E71): every size, quality and format through the app's
-  keys, against what the modelled sensor saw.
+  keys, against what the modelled sensor saw. On S75 the same test takes one picture per size.
 - `test/emu/camera.walk` (viewfinder and photos), `camera-latency.walk` (at most 400 ms a key),
   `camera-bridge.walk` (S75). Host tests: `test/host/encode`, `test/host/hal/camera`.
-- The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. It also models
-  the MT9M111, which no board uses and no test covers. Gaps: [no
+- The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. The S75 uses
+  the MT9M111 model behind the W2182. Gaps: [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
   stop](emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md).
+
+## Checking an S75
+
+Verify a preview, take a full-size JPEG, check the
+returned viewfinder, leave and reopen, then try the other resolutions. Check color, edges
+and orientation on the saved images. The OV9650 module and clock tuning on real hardware
+need handset confirmation. See [hardware bring-up](hardware-bringup.md) for flash LED safety.
 
 ## Checking a phone (EL71, E71)
 

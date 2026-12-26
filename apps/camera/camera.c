@@ -14,8 +14,6 @@
 #include "photo.h"
 #include "prefs.h"
 
-#define W 208
-#define H 156
 /* A recording stops, complete, below this much free space (D140). */
 #define MIN_FREE (1024u * 1024u)
 /* The viewfinder's frames at most 8 a second: at the sensor's 15 the handset's conversion alone
@@ -79,13 +77,14 @@ struct viewfinder {
 	fw89_settings *settings;
 	struct camera_prefs shot;
 	fw89_el image;
-	uint16_t display[W * H];
+	int width, height;
+	uint16_t *display;
 	pthread_mutex_t lock;
-	pthread_cond_t wake; /* a key, a stop or Settings closing, for the waiting worker */
+	pthread_cond_t wake;  /* a key, a stop or Settings closing, for the waiting worker */
 	pthread_cond_t ended; /* a recording, for a call that waits to ring */
 	pthread_t worker;
 	bool started, stop, shutter, card, fresh, record, finish, mute;
-	bool parked; /* Settings is open: no viewfinder frames */
+	bool parked;   /* Settings is open: no viewfinder frames */
 	bool rec_card; /* the recording in progress is on the card */
 	enum notice halt, notice, shown_notice;
 	bool video, shown_video, shown_mute;
@@ -94,14 +93,16 @@ struct viewfinder {
 	char path[PHOTO_PATH_SIZE], shown_path[PHOTO_PATH_SIZE];
 	char leftover[PHOTO_PATH_SIZE]; /* empty, on a card that is out: deleted once it is back */
 	bool card_in;
-	uint16_t preview[W * H];
+	uint16_t preview[];
 };
 
-static void preview(uint16_t *out, const uint8_t *pixels) {
-	for (int y = 0; y < H; y++) {
-		int row = FW89_CAMERA_HEIGHT - 1 - y * FW89_CAMERA_HEIGHT / H;
-		for (int x = 0; x < W; x++) {
-			const uint8_t *p = pixels + 3 * (row * FW89_CAMERA_WIDTH + x * FW89_CAMERA_WIDTH / W);
+static void preview(struct viewfinder *v, const uint8_t *pixels) {
+	uint16_t *out = v->preview;
+	for (int y = 0; y < v->height; y++) {
+		int row = FW89_CAMERA_HEIGHT - 1 - y * FW89_CAMERA_HEIGHT / v->height;
+		for (int x = 0; x < v->width; x++) {
+			const uint8_t *p =
+			        pixels + 3 * (row * FW89_CAMERA_WIDTH + x * FW89_CAMERA_WIDTH / v->width);
 			*out++ = ((p[2] & 248) << 8) | ((p[1] & 252) << 3) | (p[0] >> 3);
 		}
 	}
@@ -140,8 +141,8 @@ static enum notice record(
 	v->rec_card = card;
 	pthread_mutex_unlock(&v->lock);
 	int fd = photo_create(dir, "VID", avi ? "avi" : "mp4", path);
-	int err = fd < 0 ? fd
-	                 : fw89_camera_record_start(shot->video_size, fd, avi ? FW89_RECORD_AVI : 0);
+	int err =
+	        fd < 0 ? fd : fw89_camera_record_start(shot->video_size, fd, avi ? FW89_RECORD_AVI : 0);
 	if (err) {
 		printf("camera: recording failed to start %d\n", err);
 		if (fd >= 0)
@@ -166,8 +167,8 @@ static enum notice record(
 		bool show = frame % shot->video_preview == 0;
 		err = fw89_camera_record_frame(show ? pixels : NULL);
 		if (err) {
-			notice = err == -ECANCELED ? NOTICE_NONE
-			         : err == -ENOSPC  ? NOTICE_FULL
+			notice = err == -ECANCELED     ? NOTICE_NONE
+			         : err == -ENOSPC      ? NOTICE_FULL
 			         : card_lost(dir, err) ? NOTICE_CARD_REMOVED
 			                               : NOTICE_FAILED;
 			break;
@@ -188,7 +189,7 @@ static enum notice record(
 		}
 		pthread_mutex_lock(&v->lock);
 		if (show) {
-			preview(v->preview, pixels);
+			preview(v, pixels);
 			v->fresh = true;
 		}
 		v->rec_s = ms / 1000;
@@ -302,14 +303,14 @@ static void *capture(void *arg) {
 			if (ret)
 				break;
 			pthread_mutex_lock(&v->lock);
-			preview(v->preview, pixels);
+			preview(v, pixels);
 			v->fresh = true;
 			if (shoot) {
 				v->state = err ? SAVE_FAILED : SAVED;
-				v->notice = err == -ENOSPC         ? NOTICE_PHOTO_FULL
-				            : card_lost(dir, err)  ? NOTICE_CARD_NONE
-				            : !err && fallback     ? NOTICE_DEFAULT
-				                                   : NOTICE_NONE;
+				v->notice = err == -ENOSPC        ? NOTICE_PHOTO_FULL
+				            : card_lost(dir, err) ? NOTICE_CARD_NONE
+				            : !err && fallback    ? NOTICE_DEFAULT
+				                                  : NOTICE_NONE;
 				if (!err)
 					strcpy(v->path, path);
 			} else if (v->state == OPENING) {
@@ -366,7 +367,7 @@ static void update(void *ctx) {
 	pthread_mutex_lock(&v->lock);
 	bool fresh = v->fresh;
 	if (fresh) {
-		memcpy(v->display, v->preview, sizeof(v->display));
+		memcpy(v->display, v->preview, v->width * v->height * sizeof(*v->display));
 		v->fresh = false;
 	}
 	if (v->state == RECORDING)
@@ -412,7 +413,7 @@ static void build(fw89_screen *s) {
 		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 		fw89_el root = fw89_panel(s, FW89_GAP_S);
 		fw89_el box = fw89_el_box(s, root, FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_S);
-		v->image = fw89_el_image(s, box, 0, v->display, W, H, W);
+		v->image = fw89_el_image(s, box, 0, v->display, v->width, v->height, v->width);
 		char path[PHOTO_PATH_SIZE + 32], line[sizeof(path) + 64];
 		const char *text = NULL;
 		fw89_folder_display(path, sizeof(path), v->shown_path);
@@ -442,7 +443,9 @@ static void build(fw89_screen *s) {
 	}
 	bool ready = idle(v->shown);
 	fw89_softkeys(s, v->shown == SAVING || recording ? NULL : fw89_tr("camera.settings"),
-	        recording ? FW89_ICON_CHECK_CIRCLE : ready ? FW89_ICON_CIRCLE : FW89_ICON_NONE,
+	        recording ? FW89_ICON_CHECK_CIRCLE
+	        : ready   ? FW89_ICON_CIRCLE
+	                  : FW89_ICON_NONE,
 	        fw89_tr(recording ? "camera.stop" : "ui.back"));
 }
 
@@ -459,7 +462,8 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CAMERA ||
 		       k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_LEFT ||
-		       k->role == FW89_ROLE_RIGHT || (v->shown == RECORDING && k->role == FW89_ROLE_SOFT_RIGHT);
+		       k->role == FW89_ROLE_RIGHT ||
+		       (v->shown == RECORDING && k->role == FW89_ROLE_SOFT_RIGHT);
 	pthread_mutex_lock(&v->lock);
 	bool handled = true, rebuild = false;
 	bool can = idle(v->shown) && idle(v->state);
@@ -602,9 +606,14 @@ static void pause_camera(fw89_app *app) {
 
 static int create(fw89_app *app) {
 	static const struct fw89_screen_def screen = {.id = "viewfinder", .build = build, .key = key};
-	struct viewfinder *v = calloc(1, sizeof(*v));
+	int width = fw89_ui_size(FW89_SIZE_SCREEN_W) < 208 ? 128 : 208;
+	int height = width * 3 / 4;
+	struct viewfinder *v = calloc(1, sizeof(*v) + 2 * width * height * sizeof(uint16_t));
 	if (!v)
 		return -ENOMEM;
+	v->width = width;
+	v->height = height;
+	v->display = v->preview + width * height;
 	pthread_mutex_init(&v->lock, NULL);
 	pthread_cond_init(&v->wake, NULL);
 	pthread_condattr_t attr;

@@ -30,11 +30,10 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
-    'menu': '53b4a6adafdd6d50b975babb2a866124d16e747246d9bbe89da85231a74ccb55',
+    'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
-    'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
-    'apps': 'b8e046261dbbd75cddc296dcfc06260aa72ba285544e1c1a10ea7cc771a01477',
+    'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': '78586e1d85a5ec93325498cfbc81d948c32c12833edb678860b6cc7890aee58c',
     'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
@@ -56,8 +55,8 @@ RAM_SCREENS = {
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
-# The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 7 Apps, 8 Music, 0 Files, # Settings.
-KEYS = {'browser': '3', 'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
+# The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
+KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
         'settings': 'kp_divide'}
 # Skip the clock, date, the blinking terminal cursor and Phone's free space, which changes with
 # the logs written.
@@ -270,7 +269,7 @@ def exercise(name, flash, ram=None):
             press('f4')
             screen('home')
         apps = ('music', 'files', 'settings') if ram else (
-            'music', 'files', 'browser', 'apps', 'terminal', 'settings')
+            'music', 'files', 'apps', 'terminal', 'settings')
         for i, app in enumerate(apps):
             print(f'app {app}', flush=True)
             press('kp_enter')
@@ -287,7 +286,7 @@ def exercise(name, flash, ram=None):
             if app == 'files':
                 files()
             if app == 'apps':
-                press('down', 12)  # OceanBattle
+                press('down', 11)  # OceanBattle
                 press('kp_enter')
                 screen('midlet')
                 press('kp_enter')

@@ -34,10 +34,10 @@ firmware into the app, which is all an FW89 app is.
 
 ## The apps area
 
-| Phones | Starts at | Smallest | Largest |
+| Phones | Starts at | Default, and the smallest offered | Largest |
 |---|---|---|---|
-| EL71, E71, S68 | A0800000 | 8 MiB | 24 MiB |
-| S75 | A0800000 | 8 MiB | 22 MiB |
+| EL71, E71, S68 | A0800000 | 16 MiB | 24 MiB |
+| S75 | A0800000 | 16 MiB | 22 MiB |
 | SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
 | SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
 
@@ -88,7 +88,7 @@ writable.
   again after it. The non-volatile bits are never touched
   ([hw/s75-flash-boot.md](hw/s75-flash-boot.md)).
 - The area is mapped cached and read-only, like the core. `memprot_flash_cache()` does this for the
-  part above the smallest area once the border is known, and on SGOLD for all of it.
+  part from A1000000 on once the border is known, and on SGOLD for all of it.
 - Nothing installed runs during a write, because a write may move any record.
 
 ## The record format
@@ -109,10 +109,10 @@ the header's region**: the chip refuses the second program and every uninstall f
 - **Writing:** header and body are programmed once, one call per 4 KiB page, read back and checked
   by CRC, then the commit word is written. A record without it is garbage that the next install
   erases.
-- **The apps file's records win:** a PC writes only the smallest area, so records above it stay, with
+- **The apps file's records win:** a PC's file may end before the area does, so records above its end stay, with
   higher sequence numbers than the file's. Each record therefore has a stamp in its header. The PC tool
   makes the file's from its core and packages; the phone takes over the one of the newest record below
-  the file's end for whatever it writes. Of two records with one name, the one with that stamp is live.
+  A1000000, which every file covers, for whatever it writes. Of two records with one name, the one with that stamp is live.
   A phone's own packages above the file so stay installed when a new one is flashed. Records of
   versions without stamps have 0.
 - **The newest wins:** among committed records of one name and stamp, the highest sequence number is
@@ -363,14 +363,15 @@ for a package's files. Only the erase blocks that differ are written; the header
 - A waiting module moves as it is, so it can't be in the way of the library it waits for.
 
 **A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
-while it is read or unpacked. An install to the flash reads every member before it writes anything, so
+while it is read or unpacked. An install to the flash checks every member before it writes anything, so
 nothing of the package is installed. A package that runs from memory is read a member at a time, for
 the memory; what was already loaded of it goes again.
 
 **A `.pkg89` of packages** (`fw89pkg.py collect`) is one job over its members, libraries first. Each is
 installed as the package it is, and nothing remembers that they came together. If one fails, the
-message names it, and those before it stay installed. The file is read into RAM whole, at most
-8 MiB, and its members are stored, so they aren't copied. Packages don't nest further.
+message names it, and those before it stay installed. The file, at most 8 MiB, is never in RAM as a
+whole: it is read once to check every package, then each package is read when its turn comes, so the
+largest one decides how much memory the job takes. Packages don't nest further.
 
 Uninstall rules:
 
@@ -437,13 +438,14 @@ AAC-LC, AMR-NB, WAV, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` 
 `default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
 made, and so what `flash` and the kit take):
 
-- **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
+- **Apps:** music, agave, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
   notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
-  disk_usage.
+  disk_usage. The SGOLD phones have no agave: they have no network.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
-boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
+boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM, and Agave, which is never code
+in an image ([browser.md](browser.md#agave)).
 
 - **Stubs.** The image keeps a stub of each packaged app (`ui/appmgr/packaged.c`): id, name, icon
   and status line. The menu, the softkeys and `fw89_app_start` see the app as if it were built in.
@@ -463,7 +465,7 @@ boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
   and exports. C++ needs `--force-group-allocation`, or COMDAT groups exceed the store's section
   limit.
 
-Still in the core: Mbed TLS (257 KiB), used by the browser through `fw89_tls_*`. Java carries its
+Still in the core: Mbed TLS (257 KiB), used by Agave and the app store through `fw89_tls_*`. Java carries its
 own copy. Moving it needs a "tls" library behind a shim, as the video engine has.
 
 ### Sizes
@@ -472,18 +474,18 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 
 | Module | Record | Module | Record |
 |---|---|---|---|
-| ffmpeg | 1768 KiB | browser | 32 KiB |
-| javavm | 1012 KiB | disk_usage, music, pictures, video | 28 KiB each |
-| t9ru | 512 KiB | camera, j2me, recorder, world_time | 20 KiB each |
-| documents | 384 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
-| cjkfont | 344 KiB | alarm, converter, countdown | 12 KiB each |
-| videoengine | 264 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
-| t9en | 224 KiB | | |
-| codecs | 164 KiB | aacdec | 152 KiB |
-| aacenc | 92 KiB | flacdec, mp3dec | 60 and 48 KiB |
+| agave | 2276 KiB | disk_usage, music, pictures, video | 28 KiB each |
+| ffmpeg | 1768 KiB | camera, j2me, recorder, world_time | 20 KiB each |
+| javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
+| t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
+| documents | 384 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
+| cjkfont | 344 KiB | codecs | 164 KiB |
+| videoengine | 264 KiB | aacdec | 152 KiB |
+| t9en | 224 KiB | aacenc | 92 KiB |
+| | | flacdec, mp3dec | 60 and 48 KiB |
 
-With Java's classes, the icon packs and the other `share/` records, all 40 take 6,420 KiB on the S75 and
-S68 and leave 1,772 of 8,192 KiB; on the EL71 6,636 KiB, leaving 9,748 of 16,384. The S66 has the least
+With Java's classes, the icon packs and the other `share/` records, all 41 take 8,784 KiB on the S75 and
+S68 and leave 7,600 of 16,384 KiB; on the EL71 9,000 KiB, leaving 7,384. The S66 has the least
 room: its 35 take 6,016 KiB of the 6,144 the PC tools may fill (debug image: 6,024). Its build fails
 when they don't fit.
 
@@ -496,8 +498,8 @@ when they don't fit.
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
   also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
   install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
-- The apps file is as large as the smallest area. Flashing it replaces what is in that part and leaves
-  the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
+- The apps file ends after the last erase block its packages use, on SGOLD2 phones at A1000000 at the
+  earliest. Flashing it replaces what is in that part and leaves the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
   is used.
 
 ## Limits
@@ -521,6 +523,7 @@ when they don't fit.
 | `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
+| `test/emu/apps_file_test.py` | the kit's file of all default packages, installed by the phone, and again over them |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |
 | `test/emu/ffmpeg_package_test.py`, `cjk_font_test.py`, `erase_drives_test.py` | a large library; the font during a write; packages survive Erase drives with every size |
 

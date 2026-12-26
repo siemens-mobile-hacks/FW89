@@ -4,7 +4,8 @@ On E71, EL71, S75 and S68 open **Apps → App store** (left softkey) or
 **App store** in the main menu (6). The store uses the phone's Internet connection. Set
 the clock before connecting so TLS can check certificate dates.
 
-**Browse apps** lists ten packages at a time. **Search** uses the same catalog
+**Browse apps** lists ten packages at a time, each in its newest version that runs on
+this firmware. **Search** uses the same catalog
 with a text query. The Search softkey lets you refine it from any page,
 even when there are no matches. Choose a result to see its version, download size and
 description. Options includes screenshots when available. Pictures opens a
@@ -39,19 +40,92 @@ pulled during a transfer.
 
 ## Protocol
 
-The built-in app in apps/market uses the browser's HTTP worker with the
-SDK's TLS client. It contacts https://fw89-store.siepatch.dev only. The
+The built-in app in apps/market uses its own HTTP client (below) with the
+SDK's TLS client ([browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh)). It contacts https://fw89-store.siepatch.dev only. The
 server project is fw89-swouta. The service uses schema 1.
 
-- GET `/v1/apps?platform=PLATFORM&page=1&limit=10&q=TEXT` returns apps
-  and the total number of matches.
+- GET `/v1/apps?platform=PLATFORM&sdk=0.90&page=1&limit=10&q=TEXT` returns apps
+  and the total number of matches. `sdk` is the phone's `FW89_API_VERSION`. The
+  server answers with the newest version of each app that runs on it, and leaves out
+  apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
   for E71 and EL71, sgold2-132x176 for S75 and S68. The store checks both
   the build and the model list. The updater also checks the actual image.
-- JSON responses must fit the browser's 64 KiB page buffer. The client
+- JSON responses must fit the client's 64 KiB buffer. The client
   reads up to eight screenshot links per entry. Archive and image requests
   use `/files/<sha256>.<extension>`. They require a fixed Content-Length.
   The worker streams the response to disk and checks SHA-256 before the
   file becomes visible under its final name. The digest is supplied by the
   same HTTPS service as the file.
+
+## The HTTP client (`apps/market/fetch.c`)
+
+A GET over a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`, and
+`fetch_drop`, which cancels without waiting: the thread frees the fetch when it ends, so leaving
+a page, loading another or closing the app never waits on the UI thread for a connect or a name
+being resolved; the package's code stays until the thread ends: see
+[sdk/guide.md](../sdk/guide.md)),
+32 KiB of stack (the TLS handshake runs on it), written for POSIX sockets and the SDK's TLS
+client because `apps/` sees only `sdk/include/fw89` and libc (NuttX-Apps' `webclient` is not an
+allowed include there):
+
+- The host is a number or a name (`getaddrinfo`, IPv4; `fw89 net`'s DNS client resolves it);
+  nothing found is `-ENOENT`.
+- `connect()` non-blocking with `poll()` in 250 ms steps, Cancel heard between them, and a 60 s
+  limit (NuttX's blocking connect waits for the stack's own 120 s timeout), the result read with
+  `SO_ERROR`.
+- For `https`, the session is made before the connect (`fw89_tls_new`: the first one parses the
+  root certificates, and a server counts its handshake time from the connect) and the handshake
+  follows the connect (`fw89_tls_open` until it no longer says `-EAGAIN`, Cancel and the limit
+  heard between the steps); everything after it, the request and the answer, goes through
+  `fw89_tls_read` and `fw89_tls_write`. A failure
+  of the handshake or of the certificate ends the fetch with the TLS client's reason
+  (`tls_error`, `tls_text` in the result).
+- The request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89/0.1`, an `Accept` for
+  text, `Accept-Encoding: identity`, `Connection: close`.
+- The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
+  chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
+  connection, whichever comes first (a server may keep it open); at most 64 KiB (`FETCH_MAX`, `truncated` says so). A connection that ends before
+  the length or the last chunk sets `incomplete`. Something that isn't HTTP is
+  shown as it came (`status` 0).
+- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without
+  a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
+  after data is the end of that answer. Cancel is `-ECANCELED`. The handshake's time and the
+  answer's are each counted from their own start (the answer's from the request sent), and over
+  TLS every byte the client takes from the socket counts (`fw89_tls_received`), not only whole
+  records: a record is up to 16 KiB, a minute of GPRS. The 60 s are for GPRS: in the emulator's
+  cell a 1440-byte segment takes about 3.7 s of air, and the server's TCP, whose retransmission
+  timer is shorter than that round trip, sends segments again that queue in the cell ahead of
+  the new ones; 22 s without a new byte were measured in an 8 KiB download that then completed.
+
+`fetch_finish` joins the thread and returns the answer (`status`, `reason`, `location`,
+`content_type`, `content_length`, `chunked`, `truncated`, `err`, `tls_error`, `tls_text`,
+`body`). The thread's result body is the caller's to free.
+
+Debug images print `fetch: timeline dns <ms> connect <ms> tls <ms> request <ms> answer <ms> end <ms>
+(err <n>)` for each (from the fetch's start, -1 when not reached).
+
+## Testing
+
+- `apps.test_url` (`test/host/market/test_url.c`): parsing and joining URLs (`http` and `https`, the
+  default ports, the scheme kept across links and redirects), with ASan and UBSan.
+- `apps.test_fetch` (`test/host/market/test_fetch.c`): the client against a server of the
+  test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
+  cut at 64 KiB, connections that end early, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
+  same code), plus connection refused, a name that resolves to nothing, Cancel, and Cancel and
+  `fetch_drop` while connecting (a loopback listener with a full backlog). Over
+  TLS, against a Python TLS server (`test/host/market/tls_server.py`) with the test
+  certificates `test/fixtures/tls/gen.py` makes at build time with the openssl command: TLS
+  1.3 and TLS 1.2, by name and by address, an EC and an RSA certificate, RSA-PSS and an
+  ECDSA P-384 in the chain, every answer shape over TLS, the phone's test server with `--tls`
+  both ways round (and `https://` at the plain one); and refused, each for its reason: an
+  unknown CA, a self-signed certificate, an expired one, one not yet valid, one for another
+  host, a TLS 1.1-only server, a plain HTTP server on the TLS port; the clock (the link's
+  `--wrap=time` at 2 January 1970, and the RTC reporting `reset` and `not-set`); Cancel and
+  the timeout while the handshake waits for a server that never speaks; the longest
+  certificate text (a self-signed, expired, SHA-1, RSA-1024 one for another host: the
+  reasons cut to fit, the bracket closed); the SDK's calls
+  alone. `TEST_VERBOSE=1` prints each GET's result.
+- `test_catalog` and `test_download` in the same folder: the catalog's answers and the downloads.
+- **Emulator:** `emu_test market` (`test/emu/market_test.py`).

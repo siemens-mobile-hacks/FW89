@@ -17,8 +17,8 @@ FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 
 MAPS = {
     'e71': '1d8d504be9caa43e1e372d4210bde30187954ddd4f4f976197ad0aab06bb0a46',
     'el71': '7cc89947d9db04049407bfb19193781e0d01cc3617cf098996f9cb30a2b22f5e',
-    's75': '1e631d04619a2b841261105de453e85fb6ae2ea4467718a7ed39355a3192a057',
-    's68': 'a0fa963a9433d8f11e50b2d467031c69de42b427acd02efe72117c2c944327e0',
+    's75': '78a0f2f0c764badce077ccf198873631251fe5e6c06d107001fbadde036ec438',
+    's68': '6951ae73f88f67f79badcb104ef7400f433600d812bf6089e0979b3200d89760',
 }
 REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'data': 19, 'spare': 20, 'apps': 21}
 MIDI = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532'

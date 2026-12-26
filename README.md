@@ -3,7 +3,7 @@
 FW89 is an open-source replacement firmware for Siemens and BenQ-Siemens phones built on the
 Infineon PMB887x basebands (ARM926EJ-S). It replaces the stock firmware in the phone's firmware
 slot and keeps the stock bootcore. It has a phone shell with calls and messages, a music and video
-player, a file manager, Java games, a text browser, Bluetooth and small utilities, on NuttX, LVGL
+player, a file manager, Java games, a web browser, Bluetooth and small utilities, on NuttX, LVGL
 and the Osmocom GSM stack.
 
 ## Phones
@@ -66,6 +66,8 @@ it only in the emulator: it contains data from your phone's backup.
 FW89's own code is MIT licensed ([LICENSE](LICENSE)). Third-party components keep their licenses;
 see [THIRD_PARTY.md](THIRD_PARTY.md). Every image comes with phoneME, the Java VM (GPL-2.0-only), so
 **an image is GPL-2.0 as a whole** ([D61](doc/decisions.md), [java.md](doc/java.md)), and all but
-the SGOLD one the Osmocom telephony stack ([D66](doc/decisions.md)), which makes it AGPL-3.0. FW89
+the SGOLD one the Osmocom telephony stack ([D66](doc/decisions.md)), which makes it AGPL-3.0. Agave,
+the web browser among the default packages, has code under the LGPL
+([doc/browser.md](doc/browser.md)); its package's `LICENSES.txt` says where the source is. FW89
 never contains Siemens code: parts that cannot be rewritten, such as the DSP startup stream, are
 taken from the user's own fullflash at build time.

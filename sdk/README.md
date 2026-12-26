@@ -60,9 +60,7 @@ A counter like it, built outside the firmware as a package, is the SDK's `ui-app
 An app may also have a console command of its own for debug builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
 (started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
-`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for. The browser's loads a page
-(`fw89 browser fetch https://example.com/`), which is how its walks start a download
-(doc/browser.md).
+`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for.
 
 ## Rules
 
@@ -154,7 +152,8 @@ firmware is not that number:
 - each public structure those functions pass has a version of its own, which the phone checks when
   it links the module ([guide.md](guide.md#versions));
 - a module may name an oldest SDK version with `FW89_REQUIRES("core", "0.47")`, compared as numbers
-  (0.9 is older than 0.47).
+  (0.9 is older than 0.47). The App store offers a version only to phones with that SDK or a
+  newer one ([guide.md](guide.md#sdk-versions-in-the-app-store)).
 
 Apps in `apps/` are built with the firmware, so they always match it. The table lists what each
 version added, for choosing that oldest version.

@@ -24,7 +24,7 @@ static bool probe_key(fw89_screen *s, const struct fw89_key *key) {
  * they have, as Pictures does. The last two go on in the background, as Music does. */
 static bool link_key(fw89_screen *s, const struct fw89_key *key) {
 	const char *to = key->code == FW89_KC_NUM0       ? "files"
-	                 : key->code == FW89_KC_NUM0 + 3 ? "browser"
+	                 : key->code == FW89_KC_NUM0 + 3 ? "agave"
 	                 : key->code == FW89_KC_NUM0 + 8 ? "music"
 	                 : key->code == FW89_KC_NUM0 + 9 ? "settings"
 	                                                 : NULL;
@@ -201,8 +201,8 @@ static int names_command(fw89_app *app, int argc, char *argv[]) {
 	return 0;
 }
 
-const struct fw89_app_def fw89_app_browser = {
-        .id = "browser", .name = "browser.name", .icon = FW89_ICON_GLOBE,
+const struct fw89_app_def fw89_app_agave = {
+        .id = "agave", .name = "agave.name", .icon = FW89_ICON_GLOBE,
         .create = link_create, .open = link_open, .menu_hidden = false};
 const struct fw89_app_def fw89_app_messages = {
         .id = "messages", .name = "messages.name", .icon = FW89_ICON_FILE_TEXT,

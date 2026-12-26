@@ -164,8 +164,9 @@ lists at most 10, which fw89img checks);
 whose apps area then starts after the image's end, D111):
 
 - `[flash] apps_min` and `apps_max` are the lowest and the highest place `/data` may start on a phone
-  (D154): erase block addresses around the data region's `start`, which is the default. `apps_max` keeps
-  the apps area within 32 MiB of fw. PC files and the updater end at `apps_min`.
+  (D154): erase block addresses around the data region's `start`, which is the default and the
+  lowest that FW89 offers. `apps_max` keeps the apps area within 32 MiB of fw. The updater ends at
+  `apps_min`, and a PC's apps file covers the area at least up to there.
 - `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block (256
   KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB parameter blocks
   fall inside the data region);

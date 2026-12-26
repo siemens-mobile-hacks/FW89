@@ -77,24 +77,18 @@ static void test_geometry(void) {
 	CHECK(d->blocks == fw89_board()->data_size / fw89_board()->flash_block, "blocks %u", d->blocks);
 #if FW89_IMAGE_HAS_EL71
 	CHECK(d->blocks == 157 && d->buffer == 1024, "EL71: 157 blocks, buffer %u", d->buffer);
-	/* Two apps ranges until the image fits 7.5 MiB (D114, option a). */
-	CHECK(FW89_FLASH_APPS_COUNT == 2, "two apps regions, not %d", FW89_FLASH_APPS_COUNT);
-	CHECK(apps[FW89_FLASH_APPS_COUNT - 1][1] == 8u << 20, "apps: 8 MiB");
-	CHECK(apps[FW89_FLASH_APPS_COUNT - 1][0] + apps[FW89_FLASH_APPS_COUNT - 1][1] == d->start,
-	        "apps ends where data starts");
-	/* Flash map 5: no stock or crashlog region between them, one run (D136). */
-	CHECK(apps[0][0] + apps[0][1] == apps[1][0], "apps_low ends where apps starts");
 #else
 #if FW89_IMAGE_HAS_S68
-	CHECK(d->blocks == 189 && d->buffer == 1024, "S68: 189 blocks, buffer %u", d->buffer);
+	CHECK(d->blocks == 157 && d->buffer == 1024, "S68: 157 blocks, buffer %u", d->buffer);
 #else
-	CHECK(d->blocks == 381 && d->buffer == 64, "s75: 381 blocks, buffer %u", d->buffer);
+	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
 #endif
-	/* Flash map 4: one apps area; its second range is /data's (D114). */
-	CHECK(FW89_FLASH_APPS_COUNT == 1, "one apps region, not %d", FW89_FLASH_APPS_COUNT);
-	CHECK(d->start == 0xA1000000u, "data from A1000000, not %08x", d->start);
-	CHECK(apps[0][0] + apps[0][1] == d->start, "apps_low ends where data starts (map 5)");
 #endif
+	CHECK(d->start == 0xA1800000u, "data from A1800000, not %08x", d->start);
+	/* Flash map 5: no stock or crashlog region between them, one run (D136). */
+	CHECK(FW89_FLASH_APPS_COUNT == 2, "two apps regions, not %d", FW89_FLASH_APPS_COUNT);
+	CHECK(apps[0][0] + apps[0][1] == apps[1][0], "apps_low ends where apps starts");
+	CHECK(apps[1][0] + apps[1][1] == d->start, "apps ends where data starts");
 	CHECK(apps[0][0] == FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE && apps[0][1] == 0x800000u,
 	        "apps_low: the 8 MiB after fw, not %x at %08x", apps[0][1], apps[0][0]);
 }

@@ -4,8 +4,8 @@
 # Run inside a new FW89 worktree (git worktree add ...). Checks out the submodules, borrowing
 # objects from the main tree's submodule checkouts (git --reference) so nothing is downloaded
 # twice, links the main tree's shared tools and source caches (the Python venv, the node_modules
-# of tools/, build/osmocom-src, build/nuttx-archives) and creates tmp/. In the main tree itself
-# it simply initialises the submodules. Safe to rerun.
+# of tools/, build/osmocom-src, build/nuttx-archives, build/agave-source) and creates tmp/. In the
+# main tree itself it simply initialises the submodules. Safe to rerun.
 
 set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -52,7 +52,7 @@ done
 if [ -n "$main" ] && [ "$main" != "$here" ]; then
 	mkdir -p build
 	for shared in .venv tools/fw89img/node_modules tools/fonts/node_modules \
-		build/osmocom-src build/nuttx-archives; do
+		build/osmocom-src build/nuttx-archives build/agave-source; do
 		if [ -e "$main/$shared" ] && [ ! -e "$shared" ] && [ ! -L "$shared" ]; then
 			ln -s "$main/$shared" "$shared"
 			log "$shared: linked to the main tree's"

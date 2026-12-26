@@ -34,7 +34,7 @@ from pathlib import Path
 HOOK_MARK = '# worktree-prune.py hook'
 # Only read once made, and costly to make again (network, sudo, a stock boot): /workspace is mounted
 # noatime, so their age says nothing about their use.
-SOURCE_CACHES = {'nuttx-archives', 'osmocom-src', 'gsmnet-sgsn', 'teakra', 'cache'}
+SOURCE_CACHES = {'nuttx-archives', 'agave-source', 'osmocom-src', 'gsmnet-sgsn', 'teakra', 'cache'}
 
 
 LOCAL_ENV = {'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX',

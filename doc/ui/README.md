@@ -242,13 +242,13 @@ the tile. Every place but `*` can be changed; these are the defaults:
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 Contacts | 2 Developer | 3 Browser |
+| 1 Contacts | 2 Developer | 3 Agave, the web browser (not on the SGOLD phones) |
 | 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
 
-A place whose app the phone's image doesn't have (Camera on the S68, the App store on the SGOLD
-phones) is empty.
+A place whose app the phone's image doesn't have (Camera on the S68, Agave and the App store on
+the SGOLD phones) is empty.
 
 - **Changing it:** *Options* (left softkey) on a tile: *Change* (*Assign* on an empty place) opens
   the picker of [targets](#targets), *Move*, *Remove*, and *Reset menu*, which asks first. While a
@@ -295,9 +295,8 @@ folder chosen in the [folder picker](#folder-picker), which can make one. Photos
 the same folder. A chosen folder that is missing: the default, and *Folder missing* after the
 photo or the recording.
 
-On the S75, Camera opens from key 4 or the camera key. Capture is unavailable
-until FW89 supports the W2182 camera bridge. Quality, File format and Save location can be saved
-now. The S68 has no camera and leaves this position empty. On the EL71 and E71 a JPEG photo
+On the S75, Camera opens from key 4 or the camera key and shows a 128 × 96 viewfinder.
+The S68 has no camera and leaves this position empty. On the S75, EL71 and E71 a JPEG photo
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.
 
@@ -727,7 +726,7 @@ nor its learning sees the text.
 
 ### Multi-tap editor
 
-Rename, new folder, the browser's address and the other one-line fields, and every prose editor
+Rename, new folder, a web address and the other one-line fields, and every prose editor
 without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
@@ -1475,24 +1474,6 @@ snoozed; and one while the phone sleeps with its screen off.
   eight topics for the current session. Latest message waits for a complete
   broadcast. Next or Centre advances through its pages. Broadcasts stay
   separate from the phone and SIM mailboxes.
-
-### Browser
-
-`apps/browser` ([../browser.md](../browser.md)): web pages as plain text over HTTP and HTTPS.
-
-| Id | Screen | Keys |
-|---|---|---|
-| `address` | **Address:** the current address in the body type (data: an ellipsis when long), a hint, and a status line: what was loaded last (*836 B · 4 links*) or why nothing was | *Go* (left softkey or centre) opens the editor with the address; right softkey or END held leaves the app |
-| `editor` | **Address editor:** the UI's multi-tap editor (title *Address*), 255 characters at most; Done validates it (*Not a web address*, *Address too long* keep the editor open); `http://` and `https://` addresses pass | as every editor |
-| `page` | **Page:** the address as the title (data), a pill with the size (*836 B*), the HTTP status when it isn't 200 (*HTTP 404*) or *2/5* for a text in several pages; the page as text (a paragraph per block, "• " for list items, " [n]" after links, the links' URLs listed at the end) in a scrolling view; while it loads an empty state with the host, under the progress dialog (*Loading*, *Resolving…*, *Connecting…*, *Securing…*, *Sending…*, *Receiving…*, the bytes; Cancel) | Up/Down scroll three lines; Left/Right: the page of text before/after this one; *Links* (left softkey or centre, when there are links) opens the list of the numbered links; right softkey or END held goes back (and stops the download); END cancels the download and goes to the idle screen |
-| `page+dialog` | **Can't load the page:** a warning dialog with the address and the cause (*No such host*, *Connection refused*, *No answer in time*, *No data connection*, *Not enough memory*, *HTTP 404 Not Found*, or why a certificate wasn't accepted); OK leaves the empty page screen with the same text | right softkey or centre: OK |
-| `links` | **Links:** a list of the page's links | Centre loads the link; right softkey: back to the page |
-
-- The app starts with the address screen at `https://example.com/`. A page that fails leaves
-  the address unchanged; the status line names the cause. A 3xx is followed, up to
-  five times. Backing out of the page screen cancels its download.
-- Debug builds: `fw89 browser fetch URL` loads a page from the console (the app's own command),
-  which is how `test/ui/browser.walk` and the emulator test start downloads.
 
 ## Look
 
