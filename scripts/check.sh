@@ -554,6 +554,9 @@ emu_tests() {
 	emu_test powerd 'el71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
+	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
+	emu_test slider 'el71' '^(files|before|close|dark|open|dim|FAIL|PASS)' \
+		test/emu/slider_test.py --no-build
 	# Charging (doc/powerd.md, D98): CHARGE_CONTROL and GPIO 44 per path against the stocks'
 	# documented writes on every phone, a pause, a fault, USB refused, the diagnostics view
 	# (screenshots in tmp/charge-shots)

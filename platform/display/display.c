@@ -378,6 +378,17 @@ int display_backlight_dim(unsigned int pwm) {
 	return !pwm || pwm > backlight_pwm[1] ? -EINVAL : set_light(1, pwm);
 }
 
+int display_keypad_light(bool lit) {
+	if (!st.ready)
+		return -ENODEV;
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
+		hal_mutex_lock(&st.light_lock);
+	int ret = hal_light_keypad(lit);
+	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
+		hal_mutex_unlock(&st.light_lock);
+	return ret;
+}
+
 int display_backlight_prepare_reset(void) {
 	if (!fw89_board_is(FW89_PHONE_EL71) && !fw89_board_is(FW89_PHONE_E71)) {
 		display_backlight_set(0);

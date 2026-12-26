@@ -93,7 +93,9 @@ in the tokens (the scaled CJK caption face is generated from it).
   when set, it locks only on the idle screen, never in an app or a dialog). While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
-  unlocks; locking this way goes to the idle screen and leaves apps running.
+  unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
+  leaves apps, their dialogs, playback and calls running, and the screen goes dark after 3 s, or at
+  once if the keypad was locked already. A call or a ringing alarm stays in front and rings on.
   A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
   place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
   and a call take theirs locked too.

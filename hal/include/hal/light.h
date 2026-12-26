@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <stdbool.h>
+
 /* LIGHT_PWM1 runs from 0 to this. */
 #define HAL_LIGHT_PWM_MAX 80u
 
@@ -32,3 +34,9 @@ int hal_light_init(void);
  * stock on sequence (doc/hw/display.md fact 34).
  */
 int hal_light_display(unsigned int pwm);
+
+/*
+ * Whether the keypad light follows the display's level (from the start) or stays off, as the stock
+ * keeps it under a closed slider (doc/hw/backlight.md fact 12). Changes a lit light at once.
+ */
+int hal_light_keypad(bool follow);

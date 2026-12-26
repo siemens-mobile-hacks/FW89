@@ -418,6 +418,8 @@ int ui_relink_test(void);
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
+/* The slider moved (doc/ui/README.md, "Conventions"): the light, the keypad lock and the sound. */
+void ui_appmgr_slider(bool closed);
 /* Key events went elsewhere: the keys held now act only from their next press. */
 void ui_appmgr_keys_lost(void);
 /* Changes with every press of a key, whatever takes it: a held key acts only where its press
@@ -761,6 +763,8 @@ bool ui_power_restart(void);
 int ui_power_update(void);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
+/* Where the slider is, for the keypad's light; opening it lights the screen. */
+void ui_power_slider(bool closed);
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
 /* After whatever may have started an animation: stops them while the screen is dark. */

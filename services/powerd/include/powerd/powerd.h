@@ -32,6 +32,8 @@
  *   POWERD_REQ_SCREEN_OFF the backlight off now, as its timeout does (END held on the idle
  *                        screen); the next key lights it, the keypad lock's timer goes on.
  *                        .value > 0: that many ms from now, unless activity comes first
+ *   POWERD_REQ_SLIDER    .value 1: the slider is closed, the keypad's light stays off; 0: it isn't,
+ *                        and as POWERD_REQ_ACTIVITY
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
  *   POWERD_REQ_UPDATE    writes the update powerd_update_set() has: reply 0, -EAGAIN if the battery
  *                        is too low, or -EINVAL; after 0 the restart's steps, then the updater
@@ -44,6 +46,7 @@
  *           percent=<0-100> charger=<..> alert=<none|low|empty> [fake]
  *   powerd: switch on               (charge-only mode left)
  *   powerd: screen <on|dim|off> level=<0-5>
+ *   powerd: slider <open|closed>
  *   powerd: backlight level=<0-5> error <-errno>[, again]   (a write failed; "again": tried
  *                                   again in 100 ms, up to 5 times)
  *   powerd: autolock

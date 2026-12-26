@@ -395,7 +395,24 @@ int ui_port_direct_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	return display_flush_argb(x1, y1, x2, y2, px);
 }
 
+static bool slider_closed;
+
+static void slider_in(uint8_t levels, bool start) {
+	bool closed = input_slider_closed(levels);
+	if (closed == slider_closed)
+		return;
+	slider_closed = closed;
+	if (start)
+		ui_power_slider(closed);
+	else
+		ui_appmgr_slider(closed);
+}
+
 static void key_in(const struct input_event *ev) {
+	if (ev->type == INPUT_SLIDER) {
+		slider_in(ev->value, false);
+		return;
+	}
 	if (ev->type < INPUT_PRESS || ev->type > INPUT_LONG)
 		return;
 	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .count = ev->value};
@@ -504,6 +521,7 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+	slider_in(input_slider_levels(), true);
 	lv_refr_now(disp);
 	ui_port_lit();
 	/* The boot screen is up before ui_start() returns and the DSP starts: say so then. */
@@ -574,11 +592,13 @@ static void *ui_thread(void *arg) {
 		if (!frozen && ui_format_pending()) {
 			ui_format_run(keys_fd, wdt, bus);
 			ui_appmgr_keys_lost();
+			slider_in(input_slider_levels(), false);
 			continue;
 		}
 		if (!frozen && keys_fd >= 0 && ui_cut_due()) {
 			ui_cut_run(keys_fd, wdt, bus);
 			ui_appmgr_keys_lost();
+			slider_in(input_slider_levels(), false);
 			continue;
 		}
 #endif

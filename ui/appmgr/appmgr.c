@@ -15,6 +15,7 @@
 #include <fw89/bus.h>
 #include <fw89/device.h>
 #include <fw89/media.h>
+#include <fw89/settings.h>
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <fw89/system/store.h>
@@ -1636,6 +1637,44 @@ void ui_charge_fault(void) {
 	        m == UI_SYS_CHARGE_DIAG)
 		return;
 	ui_error_show(ui_tr("ui.charge_fault"));
+}
+
+static bool sys_on(int id) {
+	int32_t value;
+	return fw89_sys_get(id, &value) == 0 && value;
+}
+
+/* Closing locks, if so set, and goes to the idle screen: apps, their dialogs, playback and a call
+   go on, unlike with END, which cancels what is open. Opening always unlocks (the stock's:
+   doc/hw/keypad.md facts 21, 22). A ringing alarm isn't touched. */
+void ui_appmgr_slider(bool closed) {
+	bool was_locked = ui_status.locked;
+	ui_power_slider(closed);
+	if (ui_test.trace)
+		printf("ui: slider %s\n", closed ? "closed" : "open");
+	if (ui_power.charge_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
+		return;
+	if (!closed) {
+		if (was_locked) {
+			ui_status.locked = false;
+			ui_lock_hint_close();
+			ui_status_changed();
+		}
+		return;
+	}
+	if (!was_locked) {
+		if (!sys_on(FW89_SYS_SLIDER_LOCK))
+			return;
+		ui_status.locked = true;
+		leave_fg();
+		menu_open = sw_open = false;
+		ui_call_close_dialler();
+		show_front();
+		ui_toast_show(ui_tr("ui.keypad_locked"), FW89_ICON_LOCK_SIMPLE);
+		ui_status_changed();
+	}
+	if (!ui_call_live())
+		ui_power_screen_off(was_locked ? 0 : LOCK_SCREEN_OFF_MS);
 }
 
 /* Only on the idle screen: elsewhere the event is dropped, and powerd sends it again after the

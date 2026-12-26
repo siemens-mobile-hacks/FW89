@@ -69,6 +69,7 @@
 	X(POWERD_REQ_CHARGE_HISTORY, 0x020C) /* the charging state's last changes */ \
 	X(POWERD_REQ_VIBRATE,      0x020D) \
 	X(POWERD_REQ_UPDATE,       0x020E) /* writes a firmware update, then a reset */ \
+	X(POWERD_REQ_SLIDER,       0x020F) /* the slider moved: struct powerd_req's value */ \
 	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(POWERD_EVT_BATTERY,      0x0241) /* BUS_TOPIC_BATTERY, with the rest of powerd's events */ \
 	X(POWERD_EVT_SCREEN,       0x0242) \

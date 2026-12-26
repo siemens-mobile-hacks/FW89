@@ -218,6 +218,36 @@ static void test_s75_wake_check(void) {
 }
 #endif
 
+/* The keypad dark under a closed slider: PWM2 stays 0 at any level, the display is as before. */
+static void test_keypad(void) {
+	const uint8_t pwm2 = D1094XX_LIGHT_PWM2;
+
+	CHECK_INT(hal_light_init(), 0);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK_INT(hal_light_keypad(false), 0);
+	CHECK(pmic[PWM1] == 8 && pmic[pwm2] == 0);
+	CHECK_INT(hal_light_display(16), 0);
+	CHECK(pmic[PWM1] == 16 && pmic[pwm2] == 0);
+	CHECK_INT(hal_light_display(0), 0);
+	CHECK_INT(hal_light_display(16), 0);
+	CHECK(pmic[PWM1] == 16 && pmic[pwm2] == 0);
+	CHECK_INT(hal_light_keypad(true), 0);
+	CHECK(lit(16));
+	/* While dark only the state changes. */
+	CHECK_INT(hal_light_display(0), 0);
+	writes = 0;
+	CHECK_INT(hal_light_keypad(false), 0);
+	CHECK_INT(hal_light_keypad(true), 0);
+	CHECK_INT(writes, 0);
+	/* A failed write: the next level runs the whole on sequence. */
+	CHECK_INT(hal_light_display(8), 0);
+	fail(0, false);
+	CHECK_INT(hal_light_keypad(false), -ETIMEDOUT);
+	CHECK_INT(hal_light_keypad(true), 0);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+}
+
 static void test_boost_off(void) {
 	for (int at = 0; at < 3; at++) {
 		CHECK_INT(hal_light_display(8), 0);
@@ -279,6 +309,7 @@ int main(void) {
 	test_failed_on();
 	test_failed_level();
 	test_failed_off();
+	test_keypad();
 	test_boost_off();
 #if FW89_IMAGE_HAS_S75
 	test_s75_refused();

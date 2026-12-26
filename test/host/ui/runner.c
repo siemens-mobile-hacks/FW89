@@ -54,6 +54,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
+ *   slider open|closed   the slider reaches that position
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
@@ -1230,6 +1231,10 @@ int main(int argc, char *argv[]) {
 
 			memcpy(m.data, &sc, sizeof(sc));
 			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "slider") && ac == 2 &&
+		           (!strcmp(av[1], "open") || !strcmp(av[1], "closed"))) {
+			ui_appmgr_slider(av[1][0] == 'c');
 			advance(100);
 		} else if (!strcmp(av[0], "minute") && ac == 2) {
 			int h = 0, min = 0;

@@ -163,6 +163,7 @@ int hal_dif_panel_strap(void) { return strap; }
 int hal_dif_vd_loopback(void) { return 0; }
 void hal_dif_panel_reset(bool active) { (void)active; }
 int hal_light_display(unsigned int pwm) { light = pwm; return 0; }
+int hal_light_keypad(bool follow) { (void)follow; return 0; }
 int hal_light_init(void) { return 0; }
 int hal_light_boost_off(void) { return 0; }
 int blit_init(void) { return 0; }

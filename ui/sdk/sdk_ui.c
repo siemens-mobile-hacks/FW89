@@ -822,6 +822,12 @@ void ui_power_screen_off(uint32_t delay_ms) {
 	powerd_send(POWERD_REQ_SCREEN_OFF, 0, (int32_t)delay_ms);
 }
 
+void ui_power_slider(bool closed) {
+	if (!closed)
+		set_dark(false);
+	powerd_send(POWERD_REQ_SLIDER, 0, closed);
+}
+
 bool ui_power_lit(void) {
 	struct powerd_req req = {0};
 	set_dark(false);

@@ -100,6 +100,8 @@ int display_backlight_set(unsigned int level);
 /* Fade within level 1. The logical level stays at 1 until screen off. */
 int display_backlight_dim(unsigned int pwm);
 unsigned int display_backlight_get(void);
+/* Whether the keypad is lit with the display (from the start), or dark: under a closed slider. */
+int display_keypad_light(bool lit);
 
 /* Final step before reset. EL71 rejects further light-on requests and checks that
  * EXTBOOST_EN reads clear. On failure switch off instead of resetting the GPIOs. */
