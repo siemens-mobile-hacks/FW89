@@ -1,7 +1,7 @@
 # App store
 
 On E71, EL71, S75 and S68 open **Apps → App store** (left softkey) or
-**Other → App store**. The store uses the phone's Internet connection. Set
+**App store** in the main menu (6). The store uses the phone's Internet connection. Set
 the clock before connecting so TLS can check certificate dates.
 
 **Browse apps** lists ten packages at a time. **Search** uses the same catalog

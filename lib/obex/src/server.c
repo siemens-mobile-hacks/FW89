@@ -538,8 +538,8 @@ static void put_entry(struct buf *b, int dir, const char *name, unsigned long lo
 static void format_time(const struct obex_server *s, time_t t, char out[32]) {
 	struct tm tm;
 
-	if (s->cfg.ops.zone)
-		t += s->cfg.ops.zone() * 60;
+	if (s->cfg.ops.local_time)
+		t = s->cfg.ops.local_time(t);
 	if (!gmtime_r(&t, &tm) || tm.tm_year < -1900 || tm.tm_year > 9999 - 1900) {
 		snprintf(out, 32, "%s", ROOT_MODIFIED);
 		return;

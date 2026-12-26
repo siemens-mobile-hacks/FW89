@@ -24,6 +24,7 @@ REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'data': 19, 'spare'
 MIDI = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532'
 NTC = '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154'
 SRT = '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670'  # doc/hw/srt.md fact S2
+DRUM_PANS = '438e2060fb072db9dc3b3c69fed7b4cec91415b3ed78f0b7f735630ca0000a51'  # doc/hw/dsp-midi.md fact 11
 
 
 def sha(data):
@@ -185,7 +186,7 @@ def marker(board):
 def index_size(data):
     require(len(data) >= 12, 'truncated built-in resource index')
     magic, version, count, index_end = struct.unpack_from('<4sHHI', data)
-    require(len(data) >= index_end and (magic, version) == (b'F89S', 1) and count in (4, 5),
+    require(len(data) >= index_end and (magic, version) == (b'F89S', 1) and count in (4, 5, 6),
             'unexpected built-in resource index')
     end = index_end
     for i in range(count):
@@ -206,8 +207,11 @@ def embedded(img, board, m):
     index_size(bank)
     roles = [(1, m['dsp']['mask'], m['dsp']['stream_sha256']), (3, 110, [NTC]),
              (4, None, m['audio']['script_sha256']), (2, 0x112d, [MIDI])]
-    if struct.unpack_from('<H', bank, 6)[0] == 5:
-        roles.append((5, 42, [SRT]))
+    extra = {5: (5, 42, [SRT]), 6: (6, 35, [DRUM_PANS])}
+    for i in range(4, struct.unpack_from('<H', bank, 6)[0]):
+        kind = struct.unpack_from('<H', bank, 16 + i * 64 + 16)[0]
+        require(kind in extra, 'unexpected built-in resource type or parameter')
+        roles.append(extra.pop(kind))
     for i, (kind, param, accepted) in enumerate(roles):
         entry = 16 + i * 64
         actual, extra, start, size = struct.unpack_from('<HHII', bank, entry + 16)
@@ -230,6 +234,16 @@ def srt_tones(base):
     raise ValueError('no accepted SRT tone table in backup')
 
 
+def drum_pans(base):
+    # doc/hw/dsp-midi.md fact 11: the pans of the drum keys 35-81, the same bytes in every EL71,
+    # E71, S75 and S68 firmware checked; key 35's and the next three are the centre.
+    for pos in candidates(base, b'\x40' * 4):
+        table = base[pos:pos + 47]
+        if sha(table) == DRUM_PANS:
+            return b'drum-pans', 6, 35, pos, table
+    raise ValueError('no accepted drum pan table in backup')
+
+
 def stock_area(base, m, midi=False):
     blobs = [dsp_stream(base, m['dsp']), temperature_table(base), audio_script(base, m['audio'])]
     if midi:
@@ -241,10 +255,11 @@ def stock_area(base, m, midi=False):
                 break
         else:
             raise ValueError('no accepted MIDI bank in backup')
-    try:
-        blobs.append(srt_tones(base))
-    except ValueError:
-        pass
+    for find in (srt_tones, drum_pans) if midi else (srt_tones,):
+        try:
+            blobs.append(find(base))
+        except ValueError:
+            pass
     area = bytearray(b'\xff' * SLOT)
     index_end = 16 + 64 * len(blobs)
     struct.pack_into('<4sHHI', area, 0, b'F89S', 1, len(blobs), index_end)

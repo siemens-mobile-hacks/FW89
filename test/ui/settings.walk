@@ -67,6 +67,7 @@ shot theme
 key soft_right
 key down
 key down
+key down
 key center                   # Theme wallpaper (it already is)
 expect settings/display+toast
 shot display-wallpaper
@@ -123,6 +124,29 @@ key left
 key left
 key left
 key left                     # UTC again: Reset settings leaves the zone
+key center
+expect settings/time-zone
+shot time-zone               # west to east, on the first with this offset
+cfg lang=ru
+shot time-zone-ru
+cfg lang=en
+key down
+key down
+key down                     # Berlin
+key center
+expect settings/date-time
+shot date-time-region
+cfg date=2027-07-01 clock=09:16   # summer time by itself
+shot date-time-region-summer
+cfg date=2026-12-07 clock=09:15
+key center                   # on the region of now
+shot time-zone-region
+key soft_right
+key right                    # an offset: no region any more
+key left
+key left
+key left                     # UTC again
+shot date-time-no-region
 key soft_right
 # --- Language
 key down

@@ -272,6 +272,12 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	}
 
 	/* Leading part */
+	if (r->num) {
+		lv_obj_t *n = ui_label(row, UI_T_CAPTION, UI_C_TEXT3, r->num);
+		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
+		lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_RIGHT, 0);
+		tint(n, f, UI_C_TEXT_TERTIARY, UI_OPA_SECONDARY, false);
+	}
 	int32_t app_px = menu ? UI_TILE : ui_icon_px(UI_IS_LIST);
 	bool image = r->image && r->image_w && r->image_h && r->image_w <= image_side(r) &&
 	             r->image_h <= image_side(r);
@@ -290,11 +296,6 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		lv_obj_t *ic = ui_icon(tile, r->icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_MENU_ICON);
 		lv_obj_center(ic);
 		tint(ic, f, UI_C_MENU_ICON, LV_OPA_COVER, false);
-	} else if (r->num) {
-		lv_obj_t *n = ui_label(row, UI_T_CAPTION, UI_C_TEXT3, r->num);
-		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
-		lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_RIGHT, 0);
-		tint(n, f, UI_C_TEXT_TERTIARY, UI_OPA_SECONDARY, false);
 	} else if (image) {
 		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {

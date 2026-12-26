@@ -128,35 +128,6 @@ static uint8_t drum_group(const struct midi_synth *s, uint8_t key) {
 	}
 }
 
-/* FW89's drum kit pans: toms spread from left to right, hi-hats and ride right, crash left. */
-static uint8_t drum_pan(uint8_t key) {
-	switch (key) {
-		case 41:
-			return 44;
-		case 43:
-			return 52;
-		case 45:
-			return 60;
-		case 47:
-			return 68;
-		case 48:
-			return 76;
-		case 50:
-			return 84;
-		case 42:
-		case 44:
-		case 46:
-		case 51:
-		case 59:
-			return 84;
-		case 49:
-		case 57:
-			return 44;
-		default:
-			return 64;
-	}
-}
-
 /* --- The queue ------------------------------------------------------------------------------- */
 
 /* A group: a header (length, offset of its last sub-command), then the words. */
@@ -215,11 +186,18 @@ static unsigned int level(const struct midi_synth *s, const struct midi_voice *v
 	const struct midi_channel *c = &s->channels[v->ch];
 	unsigned int vol = (unsigned int)c->volume * c->expression / 127 * s->master / 127;
 
+	if (v->ch != MIDI_TONE_CHANNEL)
+		vol = vol * s->song_master / 127;
 	return level_curve[((unsigned int)v->vel * vol + 126) / 127];
 }
 
 static uint8_t voice_pan(const struct midi_synth *s, const struct midi_voice *v) {
-	return v->drum ? drum_pan(v->key) : s->channels[v->ch].pan;
+	const struct midi_channel *c = &s->channels[v->ch];
+	const unsigned int drum = v->key - MIDI_DRUM_PAN_KEY;
+
+	if (v->drum && !c->pan_set)
+		return s->bank.drum_pans && drum < MIDI_DRUM_PANS ? s->bank.drum_pans[drum] : 64;
+	return c->pan;
 }
 
 /* The pitch of key with the channel's bend: fnum and octave (fact 9). */
@@ -565,6 +543,7 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 			break;
 		case 10:
 			c->pan = value;
+			c->pan_set = true;
 			each_voice(s, ch, true, pan_record);
 			break;
 		case 11:
@@ -620,10 +599,47 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 	}
 }
 
+static void all_volumes(struct midi_synth *s) {
+	for (uint8_t ch = 0; ch <= MIDI_TONE_CHANNEL; ch++)
+		each_voice(s, ch, false, volume_record);
+}
+
+/* SP-MIDI's table: pairs of a channel and the voices the song needs with it and the ones before.
+ * Channels beyond the synth's voices, and those not in the table, are silent. */
+static void mip_table(struct midi_synth *s, const uint8_t *pairs, unsigned int n) {
+	if (n > MIDI_TONE_CHANNEL)
+		return;
+	for (unsigned int i = 0; i < n; i++)
+		if (pairs[2 * i] >= MIDI_TONE_CHANNEL || (i && pairs[2 * i + 1] < pairs[2 * i - 1]))
+			return;
+	for (unsigned int ch = 0; ch < MIDI_TONE_CHANNEL; ch++)
+		s->channels[ch].muted = true;
+	for (unsigned int i = 0; i < n; i++)
+		if (pairs[2 * i + 1] <= n_voices(s))
+			s->channels[pairs[2 * i]].muted = false;
+}
+
+/* Universal realtime messages to any device: 7F, device, two identifiers, data, F7. */
+static void sysex(struct midi_synth *s, const struct midi_event *ev) {
+	const uint8_t *d = ev->data;
+
+	if (ev->status != 0xF0 || ev->len < 5 || d[0] != 0x7F || d[ev->len - 1] != 0xF7)
+		return;
+	if (d[2] == 0x04 && d[3] == 0x01 && ev->len >= 7) {
+		s->song_master = d[5] & 0x7Fu;
+		all_volumes(s);
+	} else if (d[2] == 0x0B && d[3] == 0x01 && ev->len % 2) {
+		mip_table(s, d + 4, (unsigned int)(ev->len - 5) / 2);
+	}
+}
+
 void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
+	if (ev->kind == MIDI_EV_SYSEX)
+		sysex(s, ev);
 	if (ev->kind != MIDI_EV_CHANNEL)
 		return;
 	uint8_t ch = ev->status & 0x0F;
+	const bool muted = s->channels[ch].muted;
 
 	switch (ev->status & 0xF0) {
 		case 0x80:
@@ -632,18 +648,20 @@ void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
 		case 0x90:
 			if (ev->d2 == 0)
 				note_off(s, ch, ev->d1);
-			else if (!s->silent)
+			else if (!s->silent && !muted)
 				note_on(s, ch, ev->d1, ev->d2);
 			break;
 		case 0xB0:
 			controller(s, ch, ev->d1, ev->d2);
 			break;
 		case 0xC0:
-			s->channels[ch].program = ev->d1;
+			if (!muted)
+				s->channels[ch].program = ev->d1;
 			break;
 		case 0xE0:
 			s->channels[ch].bend = (uint16_t)(ev->d1 | ev->d2 << 7);
-			each_voice(s, ch, true, pitch_record);
+			if (!muted)
+				each_voice(s, ch, true, pitch_record);
 			break;
 		default:
 			break;
@@ -652,8 +670,7 @@ void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
 
 void midi_synth_set_master(struct midi_synth *s, uint8_t master) {
 	s->master = master > 127 ? 127 : master;
-	for (uint8_t ch = 0; ch <= MIDI_TONE_CHANNEL; ch++)
-		each_voice(s, ch, false, volume_record);
+	all_volumes(s);
 }
 
 /* The key nearest freq and the bend (range 2) that makes up the rest. Key k sounds at
@@ -709,6 +726,7 @@ void midi_synth_reset(struct midi_synth *s) {
 		channel_reset(&s->channels[ch], ch);
 	s->channels[MIDI_TONE_CHANNEL].program = MIDI_TONE_PROGRAM;
 	s->tone_key = 0xFF;
+	s->song_master = 127;
 	s->clock = 0;
 	s->silent = false;
 	s->head = s->tail = 0;
@@ -726,6 +744,7 @@ void midi_synth_loop(struct midi_synth *s) {
 	}
 	for (unsigned int ch = 0; ch < MIDI_TONE_CHANNEL; ch++)
 		channel_reset(&s->channels[ch], ch);
+	s->song_master = 127;
 }
 
 void midi_synth_init(struct midi_synth *s, const struct midi_bank *bank) {

@@ -218,8 +218,8 @@ the emulator's `siemens-s75` and `siemens-s68` with S75v52 and S68v52.
    when it starts and one when it ends.
 3. **Reports:** `power_charger()` (state); `power_charger_wait()` (events, for powerd to
    publish as `POWERD_EVT_CHARGER` on `BUS_TOPIC_BATTERY`); `pmic_charger()` (present, absent);
-   `power_start_reason()` with fact 25's order: alarm (never: FW89 doesn't set RTC
-   alarms), key, external power (charger state 1 or 2 at start), none. `fw89 power-info` prints
+   `power_start_reason()` with fact 25's order: the RTC's alarm
+   (`rtc_alarm_started()`), key, external power (charger state 1 or 2 at start), none. `fw89 power-info` prints
    `charger=<absent|present> state=<none|charger|usb> start=<reason>`.
 4. **The charge request** (`power_charge_request(mA, &code)`, D98): powerd's state machine
    ([../powerd.md](../powerd.md), "Charging supervision") asks for a current in mA, and

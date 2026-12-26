@@ -188,10 +188,16 @@ check_node() {
 }
 
 install_node_tools() {
-	pnpm --dir tools/fw89img install --frozen-lockfile --silent || die "pnpm install failed in tools/fw89img"
-	log "tools/fw89img: dependencies installed"
-	pnpm --dir tools/fonts install --frozen-lockfile --silent || die "pnpm install failed in tools/fonts"
-	log "tools/fonts: lv_font_conv installed"
+	local tool
+	for tool in tools/fw89img tools/fonts; do
+		# A worktree may link another tree's modules, which pnpm would remove first.
+		if [ -L "$tool/node_modules" ] && [ -d "$tool/node_modules" ]; then
+			log "$tool: linked to $(readlink "$tool/node_modules")"
+			continue
+		fi
+		pnpm --dir "$tool" install --frozen-lockfile --silent || die "pnpm install failed in $tool"
+		log "$tool: dependencies installed"
+	done
 }
 
 check_cross_compiler() {

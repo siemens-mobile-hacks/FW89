@@ -32,7 +32,7 @@ extern "C" {
 #define SRT_END_FIRST  0xFFFBu /* SRT_END_FIRST..SRT_END_LAST end the tone */
 #define SRT_END_LAST   0xFFFEu
 
-#define SRT_MAX_FREQ 0xFA0u /* the largest frequency word the stock's srt_play_note accepts */
+#define SRT_FREQ_LIMIT 4000u /* Hz: from here on the stock refuses a note (fact 18) */
 
 enum srt_event_type {
 	SRT_EV_NOTE, /* freq[] and duration; SRT_VIBRA and SRT_NOTHING included */
@@ -50,7 +50,7 @@ struct srt_event {
 	enum srt_event_type type;
 	enum srt_note_kind kind;
 	uint8_t voices;    /* 1..3: how many frequency words the note had */
-	uint16_t freq[3];  /* the note's frequency words; 0 for the voices it doesn't have */
+	uint16_t freq[3];  /* the note's frequency words, Hz; 0 for the voices it doesn't have */
 	uint16_t duration; /* ms */
 	uint16_t arg;      /* SRT_EV_BAD: the offending word */
 	size_t at;         /* the word index the event starts at */
@@ -64,6 +64,7 @@ struct srt_reader {
 	size_t marker;   /* SRT_MARKER's place: the index after its words; (size_t)-1: none */
 	int32_t repeats; /* passes of the block still to count; -1: no block in progress */
 	uint8_t voices;
+	uint32_t loops; /* how often SRT_LOOP went back */
 	bool ended; /* an end was reported; the next call returns 0 */
 };
 
@@ -74,6 +75,7 @@ static inline void srt_reader_init(struct srt_reader *r, const uint8_t *words, s
 	r->marker = (size_t)-1;
 	r->repeats = -1;
 	r->voices = 1;
+	r->loops = 0;
 	r->ended = false;
 }
 
@@ -116,34 +118,37 @@ struct srt_out {
 	int (*mono_get)(void *ctx, uint8_t *mono);
 	int (*gain_set)(void *ctx, uint8_t gain);
 	int (*mono_set)(void *ctx, uint8_t mono);
-	int (*ringer)(void *ctx, unsigned int note); /* 0: off */
+	int (*ringer)(void *ctx, unsigned int hz); /* 0: off */
 	int (*vibra)(void *ctx, uint32_t ms); /* strength 100, zero duration stops */
-	/* The DSP block of command 7 (fact 20): nine words, sent as the stock's dsp_rf_adapt_legacy
-	 * (-9) does. NULL or a negative result: no synthesizer sound (the rest plays). */
+	/* The DSP's tone generator (fact 20): nine words for command 43 with the count -9; zeros for
+	 * the voices end the note. NULL or a negative result: no DSP sound (the rest plays). */
 	int (*dsp)(void *ctx, const int16_t block[9]);
-	void (*dsp_off)(void *ctx);
 	/* Called when the tone has ended; elapsed is the sum of the note durations in ms. */
 	void (*ended)(void *ctx, enum srt_end end, uint32_t elapsed_ms);
 };
 
 /*
- * The route (fact 11): the target, the two synthesizer parameters the stock copies into the
- * DSP block, the synthesizer gain code for targets 1 and 2 (0x1F40 when 0), and the target gain
- * code for targets 2 and 3. Crescendo (fact 15): the stock's 19 gain codes, or NULL for none.
- * A code is the PMIC's: the smaller, the louder; the ramp runs from code 18 up to the target.
+ * The route (fact 11): the target; for the DSP the two words of its block and the rate its
+ * generator runs at, all three from the routing script, and the tone's volume; for the ringer the
+ * gain code it ends at, the PMIC's: the smaller, the louder. With `rise` the ringer starts quietly
+ * and reaches that gain in SRT_RISE_STEPS steps at most, else it starts there.
  */
 struct srt_route {
 	enum srt_target target;
 	int16_t dsp_param[2];
-	int32_t dsp_gain;
+	uint16_t dsp_rate;  /* Hz; 0: 8000 */
+	uint8_t dsp_volume; /* 0 to 100 */
 	uint8_t gain;
-	const uint8_t (*crescendo)[19];
+	bool rise;
 };
+
+/* The DSP block for a note of up to three voices (fact 20). */
+void srt_dsp_block(const struct srt_route *route, const uint16_t freq[3], int16_t block[9]);
 
 #define SRT_GAIN_FULL  0x39u /* the gain the stock writes before a ringer note */
 #define SRT_MONO_RING  0x04u /* and MONO_CONTROL */
-#define SRT_CRESCENDO_MS 97u /* the stock's 21 ticks of 60/13 ms between two steps */
-#define SRT_CRESCENDO_STEPS 18u
+#define SRT_RISE_MS    97u   /* the stock's 21 ticks of 60/13 ms between two steps */
+#define SRT_RISE_STEPS 18u
 
 struct srt_player {
 	struct srt_reader reader;
@@ -152,12 +157,12 @@ struct srt_player {
 	void *ctx;
 	uint32_t elapsed_ms;
 	uint32_t note_deadline; /* the clock's ms, 0: no note timer */
-	uint32_t ramp_deadline; /* the crescendo timer, 0: none */
+	uint32_t ramp_deadline; /* the rise's timer, 0: none */
 	uint32_t note_ms;   /* the playing note's length */
-	uint8_t gain_now;   /* the stock's current gain (+0x6C) */
+	uint8_t gain_now;
 	uint8_t mono_saved; /* MONO_CONTROL as read at the first note, for the end */
 	bool mono_read;
-	unsigned int ramp_step; /* 18 down to 0; 0: no crescendo running */
+	unsigned int ramp_step; /* SRT_RISE_STEPS down to 0 */
 	bool active;
 	bool ringer_on, vibra_on, dsp_on;
 };
@@ -170,7 +175,7 @@ int srt_player_start(
 void srt_player_stop(struct srt_player *p);
 /*
  * The clock: call whenever time may have passed (now in ms, the player's own time base).
- * Expires the note timer and the crescendo steps that are due, in order, at most `budget`
+ * Expires the note timer and the steps of the rise that are due, in order, at most `budget`
  * events (a looping tone would never let the caller go otherwise); returns how many are still
  * due. Returns 1 while the tone plays, 0 once it has ended.
  */

@@ -1,0 +1,428 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The reminders of appointments and birthdays (fw89/reminder.h; doc/ui/README.md, "Reminders").
+ * The Calendar app hands over its appointments, which are kept in a file beside its own; the
+ * birthdays are the contacts'. Neither stays in memory: the files are read for the next one that is
+ * due and when it is. No name or text of them goes into the log.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <fw89/contacts.h>
+#include <fw89/fs.h>
+#include <fw89/reminder.h>
+#include <fw89/ui.h>
+
+#include "reminder.h"
+#include "reminder_time.h"
+#include "sdk_port.h"
+#include "ui/core.h"
+#include "ui/port.h"
+#include "ui/sounds.h"
+
+#define SHOW_MS    45000 /* unanswered; the stock's, as the snooze times are */
+#define DUE_MAX    8
+#define LOOK_MS    600000 /* the contacts may have been replaced by a PC */
+#define SNOOZE_MIN 5
+
+static const uint16_t snoozes[] = {SNOOZE_MIN, 15, 60, 12 * 60, ALARM_DAY};
+#define SNOOZES (sizeof(snoozes) / sizeof(snoozes[0]))
+
+/* One that is due: it waits for its turn, shows, is snoozed, or was missed. */
+struct due {
+	int64_t at; /* when it shows, in seconds; 0: missed in a phone that wasn't on */
+	int32_t day;
+	int16_t minute; /* the appointment's; -1: all day */
+	uint16_t born;  /* the year, or 0 */
+	uint8_t birthday;
+	char text[FW89_REMINDER_TEXT];
+};
+
+struct due_file {
+	uint32_t version;
+	uint32_t taken; /* those up to this minute were due: not again after a restart in it */
+	uint32_t count;
+	struct due due[DUE_MAX];
+};
+
+static struct due_file f = {.version = 1};
+static bool loaded, shown;
+static uint32_t show_end;
+static unsigned choice; /* of snoozes */
+/* The next one, and what it was found with. */
+static struct {
+	bool known;
+	int64_t after, first;
+	int zone;
+	uint32_t contacts, at_ms;
+} next;
+
+/* --- The files ------------------------------------------------------------------------------ */
+
+static int path_of(const char *name, char path[128]) {
+	return fw89_fs_app_path("calendar", name, path, 128);
+}
+
+static bool text_ok(const char *s) {
+	return *s && memchr(s, 0, FW89_REMINDER_TEXT);
+}
+
+static bool list_ok(const struct fw89_reminder *r, unsigned n) {
+	for (unsigned i = 0; i < n; i++)
+		if (r[i].minute < -1 || r[i].minute >= ALARM_DAY || r[i].before > REMINDER_BEFORE_MAX ||
+		        r[i].repeat > FW89_REMINDER_YEARLY || !text_ok(r[i].text))
+			return false;
+	return n <= FW89_REMINDERS;
+}
+
+/* Up to len bytes of a file, or a negative errno; a file that is longer is none of ours. */
+static ssize_t read_all(const char *name, void *buf, size_t len) {
+	char path[128], extra;
+	int err = path_of(name, path);
+	if (err)
+		return err;
+	int fd = fw89_fs_open(path, NULL, NULL);
+	if (fd < 0)
+		return fd;
+	ssize_t n = read(fd, buf, len);
+	if (n < 0)
+		n = -errno;
+	else if (read(fd, &extra, 1) != 0)
+		n = -EBADMSG;
+	close(fd);
+	return n;
+}
+
+/* The appointments, to be freed; NULL without any. */
+static struct fw89_reminder *list_read(unsigned *count) {
+	const size_t size = FW89_REMINDERS * sizeof(struct fw89_reminder);
+	struct fw89_reminder *list = malloc(size);
+	ssize_t n = list ? read_all("reminders", list, size) : 0;
+	*count = n > 0 ? (unsigned)((size_t)n / sizeof(*list)) : 0;
+	if (*count && (size_t)n % sizeof(*list) == 0 && list_ok(list, *count))
+		return list;
+	*count = 0;
+	free(list);
+	return NULL;
+}
+
+int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
+	char path[128];
+	unsigned old_n;
+	if (UI_SHELL_ONLY)
+		return -ENOSYS;
+	if (count > FW89_REMINDERS || !list_ok(list, count))
+		return -EINVAL;
+	struct fw89_reminder *old = list_read(&old_n);
+	bool same = old_n == count && (!count || !memcmp(old, list, count * sizeof(*list)));
+	free(old);
+	int err = same ? 0 : path_of("reminders", path);
+	if (!same && !err)
+		err = fw89_fs_replace(path, list, count * sizeof(*list));
+	next.known = false;
+	return err;
+}
+
+static void load(void) {
+	if (loaded)
+		return;
+	loaded = true;
+	static struct due_file d;
+	ssize_t n = read_all("reminded", &d, sizeof(d));
+	if (n != sizeof(d) || d.version != f.version || d.count > DUE_MAX)
+		return;
+	for (unsigned i = 0; i < d.count; i++)
+		if (!text_ok(d.due[i].text))
+			return;
+	f = d;
+}
+
+static void save(void) {
+	char path[128];
+	memset(&f.due[f.count], 0, (DUE_MAX - f.count) * sizeof(f.due[0]));
+	int err = path_of("reminded", path);
+	if (!err)
+		err = fw89_fs_replace(path, &f, sizeof(f));
+	if (err)
+		printf("ui: the reminders' state isn't saved: %d\n", err);
+}
+
+/* --- When they are due ----------------------------------------------------------------------- */
+
+struct search {
+	int64_t after, until; /* until: they are taken; -1: only the first is looked for */
+	int64_t first;
+	struct hit {
+		struct due due;
+		uint32_t contact; /* whose birthday it is, or 0 */
+	} *hits;
+	unsigned n;
+};
+
+static void look(struct search *s, const struct fw89_reminder *r, uint32_t contact) {
+	int32_t day;
+	int64_t at = reminder_due(r, s->after, ui_zone_offset, &day);
+	if (at < 0)
+		return;
+	if (s->until < 0) {
+		if (s->first < 0 || at < s->first)
+			s->first = at;
+	} else if (at <= s->until && s->n < DUE_MAX) {
+		struct due *d = &s->hits[s->n].due;
+		*d = (struct due){.at = at * 60, .day = day, .minute = r->minute, .birthday = contact != 0};
+		snprintf(d->text, sizeof(d->text), "%s", r->text);
+		s->hits[s->n++].contact = contact;
+	}
+}
+
+static void look_birthday(uint32_t id, const struct fw89_birthday *b, void *ctx) {
+	/* 1972 has a 29 February. */
+	const struct fw89_reminder r = {.day = reminder_days(1972, b->month, b->day),
+	        .minute = b->remind,
+	        .repeat = FW89_REMINDER_YEARLY};
+	look(ctx, &r, id);
+}
+
+static void search(struct search *s) {
+	unsigned n;
+	struct fw89_reminder *list = list_read(&n);
+	for (unsigned i = 0; i < n; i++)
+		look(s, &list[i], 0);
+	free(list);
+	sdk_birthdays(look_birthday, s);
+}
+
+int64_t ui_reminder_first(int64_t after) {
+	int zone = ui_zone_offset(after);
+	if (next.known && after >= next.after && (next.first < 0 || after < next.first) &&
+	        zone == next.zone && fw89_contact_generation() == next.contacts &&
+	        ui_ms() - next.at_ms < LOOK_MS)
+		return next.first;
+	struct search s = {.after = after, .until = -1, .first = -1};
+	search(&s);
+	next.known = true;
+	next.after = after;
+	next.first = s.first;
+	next.zone = zone;
+	next.contacts = fw89_contact_generation();
+	next.at_ms = ui_ms();
+	return s.first;
+}
+
+static void missed(const struct due *d) {
+	ui_notice_show(ui_tr(d->birthday ? "reminder.birthday" : "reminder.missed"), d->text);
+}
+
+void ui_reminder_take(int64_t after, int64_t at) {
+	load();
+	if (f.taken > after && f.taken <= at)
+		after = f.taken;
+	int64_t first = ui_reminder_first(after);
+	if (first < 0 || first > at)
+		return;
+	struct search s = {.after = after, .until = at, .hits = calloc(DUE_MAX, sizeof(*s.hits))};
+	if (!s.hits)
+		return;
+	search(&s);
+	for (unsigned i = 0; i < s.n; i++) {
+		struct due *d = &s.hits[i].due;
+		const uint32_t id = s.hits[i].contact;
+		struct fw89_contact c;
+		struct fw89_birthday b;
+		if (d->birthday) {
+			if (fw89_contact_get(id, &c) || fw89_contact_birthday(id, &b))
+				continue;
+			d->born = b.year;
+			snprintf(d->text, sizeof(d->text), "%s", c.name);
+		}
+		if (f.count == DUE_MAX)
+			missed(d);
+		else
+			f.due[f.count++] = *d;
+	}
+	free(s.hits);
+	f.taken = (uint32_t)at;
+	next.known = false;
+	save();
+}
+
+int64_t ui_reminder_snoozed(void) {
+	int64_t first = -1, now = ui_alarm_now();
+	for (unsigned i = 0; i < f.count; i++)
+		if (f.due[i].at > now && (first < 0 || f.due[i].at < first))
+			first = f.due[i].at;
+	return first;
+}
+
+/* The one to show, which the list then has first. */
+static bool bring(void) {
+	int64_t now = ui_alarm_now();
+	load();
+	for (unsigned i = 0; i < f.count; i++) {
+		if (f.due[i].at > now + 2 * 86400)
+			f.due[i].at = now; /* the clock was set back */
+		if (f.due[i].at && f.due[i].at <= now) {
+			struct due d = f.due[i];
+			memmove(&f.due[1], &f.due[0], i * sizeof(d));
+			f.due[0] = d;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ui_reminder_waits(void) {
+	return bring();
+}
+
+/* --- The dialog ----------------------------------------------------------------------------- */
+
+bool ui_reminder_shown(void) {
+	return shown;
+}
+
+void ui_reminder_card(struct ui_reminder_card *out) {
+	const struct due *d = &f.due[0];
+	int y;
+	unsigned m, day;
+	char when[24], time[16];
+	int32_t today = (int32_t)((ui_alarm_now() / 60 + ui_zone_offset(ui_alarm_now() / 60)) / ALARM_DAY);
+	reminder_date(d->day, &y, &m, &day);
+	out->title = d->text;
+	snprintf(when, sizeof(when), "%02u.%02u.%04d", day, m, y);
+	if (d->birthday) {
+		if (d->born)
+			snprintf(when, sizeof(when), "%02u.%02u.%04u", day, m, d->born);
+		snprintf(out->when, sizeof(out->when), "%s%s%s", ui_tr("reminder.birthday"),
+		        d->born ? ": " : "", d->born ? when : "");
+	} else {
+		time[0] = '\0';
+		if (d->minute >= 0)
+			ui_time_text(time, sizeof(time), d->minute / 60, d->minute % 60);
+		snprintf(out->when, sizeof(out->when), "%s%s%s",
+		        d->day == today ? ui_tr("cal.today") : when, time[0] ? ", " : "", time);
+	}
+	unsigned min = snoozes[choice];
+	if (min < 60)
+		fw89_trn("alarm.minutes", (long)min, out->again, sizeof(out->again));
+	else
+		snprintf(out->again, sizeof(out->again), "%s",
+		        ui_tr(min == 60            ? "reminder.hour"
+		              : min < ALARM_DAY    ? "reminder.hours12"
+		                                   : "reminder.day"));
+}
+
+static void hide(void) {
+	shown = false;
+	ui_alarm_close();
+}
+
+static void answered(bool snooze, unsigned min) {
+	if (snooze)
+		f.due[0].at = ui_alarm_now() + min * 60;
+	else
+		memmove(&f.due[0], &f.due[1], --f.count * sizeof(f.due[0]));
+	save();
+	hide();
+}
+
+void ui_reminder_hide(bool call) {
+	if (!shown)
+		return;
+	if (call)
+		answered(true, SNOOZE_MIN);
+	else
+		shown = false; /* the alarm has the dialog now */
+}
+
+void ui_reminder_key(const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS)
+		return;
+	ui_ring_alarm(false);
+	switch (k->role) {
+		case FW89_ROLE_SOFT_RIGHT:
+		case FW89_ROLE_END:
+			answered(false, 0);
+			return;
+		case FW89_ROLE_SOFT_LEFT:
+		case FW89_ROLE_CENTER:
+			answered(true, snoozes[choice]);
+			return;
+		case FW89_ROLE_LEFT:
+		case FW89_ROLE_DOWN:
+			choice = choice ? choice - 1 : SNOOZES - 1;
+			break;
+		case FW89_ROLE_RIGHT:
+		case FW89_ROLE_UP:
+			choice = (choice + 1) % SNOOZES;
+			break;
+		default:
+			return;
+	}
+	ui_sysmodal_show(UI_SYS_ALARM, 0);
+}
+
+/* Nobody answered. */
+static void unanswered(void) {
+	if (ui_alarm_reduced()) {
+		f.due[0].at = 0; /* told once the phone is on */
+		save();
+		hide();
+		return;
+	}
+	struct due d = f.due[0];
+	answered(false, 0);
+	missed(&d);
+}
+
+uint32_t ui_reminder_tick(bool free, bool in_call) {
+	load();
+	if (in_call)
+		ui_reminder_hide(true); /* one that was silenced: the call didn't end its sound */
+	if (shown) {
+		uint32_t left = ui_tick_until(show_end);
+		if (ui_sysmodal_get() != UI_SYS_ALARM) {
+			shown = false; /* the phone goes off, or on charging */
+			ui_ring_alarm(false);
+		} else if (left) {
+			return left;
+		} else {
+			unanswered();
+			return 0;
+		}
+	}
+	if (!free)
+		return UI_TICK_NONE;
+	if (!ui_alarm_reduced()) {
+		bool told = false;
+		for (unsigned i = f.count; i--;)
+			if (!f.due[i].at) {
+				missed(&f.due[i]);
+				memmove(&f.due[i], &f.due[i + 1], (--f.count - i) * sizeof(f.due[0]));
+				told = true;
+			}
+		if (told)
+			save();
+	}
+	if (bring()) {
+		if (in_call) {
+			ui_ring_alarm_in_call();
+			ui_toast_show(f.due[0].text, FW89_ICON_CALENDAR_BLANK);
+			f.due[0].at = ui_alarm_now() + SNOOZE_MIN * 60;
+			save();
+			return 0;
+		}
+		choice = f.due[0].birthday ? SNOOZES - 1 : 0;
+		shown = true;
+		show_end = ui_ms() + SHOW_MS;
+		ui_alarm_show();
+		ui_ring_reminder();
+		return 0;
+	}
+	int64_t at = ui_reminder_snoozed(), now = ui_alarm_now();
+	return at < 0 ? UI_TICK_NONE : at - now > LOOK_MS / 1000 ? LOOK_MS : (uint32_t)(at - now) * 1000u;
+}

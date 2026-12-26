@@ -10,14 +10,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Bit 2's resource: the timer runs at the stock's 51.2 ms period with the output low. 0 or a
+/* Bit 2's resource: the timer runs at the stock's 50 Hz with the output low. 0 or a
  * negative errno. */
 int hal_ringin_hold(void);
 /* The resource is given up: the timer stops and the pin is back as it was. */
 void hal_ringin_release(void);
 /*
- * A ringer note while the resource is held: a square wave of `note` x 1.024 ms period, half the
- * time high (the stock's pasic_RingerControl, doc/hw/srt.md); `note` 0 is silence. The PMIC's
+ * A ringer note while the resource is held: a square wave of `hz` (below 25000), half the time
+ * high (the stock's pasic_RingerControl, doc/hw/srt.md); 0 is silence. The PMIC's
  * RINGIN routing and gain are the caller's (hal_pmic_script_write).
  */
-void hal_ringin_note(unsigned int note);
+void hal_ringin_note(unsigned int hz);

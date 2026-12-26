@@ -221,9 +221,16 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **A channel change that fails** is reported on the old channel with
   [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). A command's cipher setting
   takes effect with the new channel. Host test: `osmocom.rr`.
-- **No handover.** Every HANDOVER COMMAND is answered with HANDOVER FAILURE (cause 8) and the call stays
-  on its channel, because layer 1 can't synchronise to the new cell from a dedicated channel
-  (`SIEGSM_HANDOVER` in `mobile-refuse-handover.patch`).
+- **Handover** between SDCCHs and full-rate TCHs of two cells, as [the stock](hw/gsm-layer3.md#handover)
+  does it: the link is suspended, layer 1 leaves the channel, finds the new cell within 4 s and starts
+  the channel there with access bursts. Synchronised, non-synchronised and pre-synchronised handovers
+  are carried out, a pseudo-synchronised one is refused. If the cell isn't found, nobody answers the
+  access (T3124) or the link isn't resumed, the phone goes back to the old channel without another
+  search and reports HANDOVER FAILURE there. A hang-up on the way ends the connection. If the old channel
+  is gone too, [the radio link is lost](#a-lost-radio-link).
+  After the call the phone chooses its cell among the last one's neighbours and that cell itself.
+  Host tests: `platform.test_l1_handover` (every burst against the frames of two simulated cells),
+  `osmocom.rr`, `osmocom.handover_link` (with the real LAPDm).
 - **SDCCH release** sends BB_OFF once before the common channel is read; a TCH release uses IDLE.
 - **Leaving idle.** When RR leaves idle during a neighbour search, the pending neighbour is cleared
   and either sync result returns to the serving cell (`mobile-leave-idle-neighbour.patch`,
@@ -232,7 +239,10 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **Measurement reports.** FULL and SUB quality use speech, FACCH and SACCH errors; up to six
   permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). Layer 1 adds
   DTX-USED when it left out bursts of silence, which it does where the cell's options allow it
-  ([DSP fact 68](hw/gsm-l1-dsp.md)). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
+  ([DSP fact 68](hw/gsm-l1-dsp.md)). On a traffic channel layer 1 reads the neighbours' BSICs in the
+  idle frames [as the stock does](hw/gsm-l1.md#neighbours-during-a-call-on-el71); until a cell's turn has
+  come, the BSIC read in idle mode counts, for 30 s. Three searches in vain take a cell out of the
+  reports (`platform.test_l1_neighbour`, `osmocom.cs_leave_idle`). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
 
 ### Loss of the serving cell
 
@@ -253,6 +263,29 @@ after 408 frames, and two misses put the neighbour on a 30-second retry timer. C
 and non-combined cells use the regular search, which leaves the serving cell. The emulator gives each
 phone [one downlink](emu-gaps/2026-12-16-gsm-neighbour-downlink.md), so a real reselection has not
 been seen.
+
+### A better cell during a transfer
+
+On the packet channel layer 1 measures the serving cell and the neighbours in turn, one carrier a frame, as
+[the stock does](hw/gsm-l1.md#another-cell-during-a-packet-transfer-on-el71), and reports the means every
+52-multiframe. The comparison runs about once a second, only with neighbours whose system information was
+read in idle. The idle frames of the channel read the neighbours' BSICs, as in a call: a neighbour with
+another BSIC than in idle, or not found in three searches, is no candidate, and a changed one is read again
+after the transfer. After 5 s of a better cell (CELL_RESELECT_HYSTERESIS counts for every cell while the packet
+service is READY), or of the serving cell's C1 below zero, the phone leaves the channel and selects the
+cell. The packets waiting go on there after the cell or routing area update. A network that moves its phones
+itself (NETWORK_CONTROL_ORDER 2) is left only after 10 s of C1 below zero. The new cell's system information
+is read before the phone camps on it, so a wrong neighbour costs an interruption and nothing else.
+
+Not done: PACKET CELL CHANGE NOTIFICATION, PACKET CELL CHANGE ORDER and packet measurement reports. Host
+tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
+
+### The timing advance during a transfer
+
+The network's messages set it. A network that gives a timing advance index gets an access burst every 416 frames
+(1.9 s) on the PTCCH and answers there with the advance, [as in the
+stock](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71). Host tests: `platform.test_l1_ptcch`,
+`platform.test_l1_tx_orders`, `osmocom.packet_ta_*`.
 
 ### Registering and choosing a network
 
@@ -305,7 +338,7 @@ in memory and the last four are written to EF-FPLMN. Host tests: `osmocom.sim_pl
 
 A card is refused only when its IMSI (6F07) cannot be read, [as by the stock](hw/sim.md) (fact 26).
 Without 2FE2, 6F7E or 6F53 the phone registers: the location update and the GPRS attach then start
-without a valid area, and 6F53 is never written.
+without a valid area. 6F52 and 6F53 are written only on a card where they could be read.
 
 ### Receive-only registration
 
@@ -378,6 +411,28 @@ after the phone's own DISCONNECT the call is released at once. All of this is
 released at once as well, so that the second one rings. Answering a caller who comes during the
 announcement releases the old call.
 
+### A lost radio link
+
+A call whose radio link fails is taken up again as [the stock](hw/gsm-layer3.md#call-re-establishment)
+does it. The link has failed when the radio link counter of the SACCH is at its end, when layer 2 gives
+up, or when a failed assignment or handover finds its old channel gone as well.
+
+- The phone looks for a cell for up to 18 s: the last one and its neighbours, the strongest first, six
+  at most, of the same network and with call re-establishment allowed. There it sends CM
+  RE-ESTABLISHMENT REQUEST and waits up to 15 s for the answer.
+- When the network accepts, the calls go on as they were, held ones too. They end with cause 47 when
+  there is no such cell, when the network refuses or doesn't answer, or when the channel request fails.
+  The phone then looks for service as after any loss of the cell.
+- Only connected calls wait. One that is being dialled, offered or ended is over, and so are SMS and
+  supplementary services on the connection. A connection that the network released isn't taken up again.
+- Meanwhile the state is `TELEPHONY_CALL_LOST` (`FW89_CALL_LOST`): the sound path is closed, the UI
+  sounds the "call dropped" tone and vibrates, keypad tones, hold and joining are refused, and END ends
+  every call. A log has `telephony: call lost its radio link`, then `telephony: call re-established` or
+  the call's end.
+
+Host tests: `osmocom.reestablish` (MM, CC, the call list and the port with the network's messages, through
+every way out), `osmocom.rr`, `osmocom.network_search` (the choice of the cell).
+
 ### Emergency dialling
 
 The dialler uses layer23's emergency setup for exactly 112 and 911, up to five records of EF-ECC on
@@ -413,13 +468,29 @@ up only while the context is active.
   | Causes 3, 6, 7, 8 | No packet service until the SIM changes or GSM is switched off and on |
   | Causes 11, 14; 12, 13, 15 | None in this network; in this location area. Forgotten after a day |
   | The network detaches the phone | Data goes off. "Re-attach required" attaches again at once, but a registration under 60 s counts as a failure; without a cause after T3302 |
-  | A periodic routing area update fails five times, or is refused for good | Data goes off, then as above |
+  | A routing area update fails five times | The phone stays registered and tries again after T3302 or in another cell; data stops until an update is accepted |
+  | It is refused for the area (13, 15) | The same, until the phone leaves the area |
+  | It is refused otherwise | Data goes off, then as above |
   | The context is refused, unanswered or ended | Again after 1, 2, 4, 8, then every 12 min; at once, but only once, if the network asks for it (cause 39) |
   | Causes 8, 27, 28, 29, 32, 33, 50, 51, 66 | No context in this network until the SIM changes or GSM is switched off and on |
 
   A switched-off GSM or a removed SIM sends one detach request and waits for nothing. The pauses are
   timers of the stack; the phone sleeps between the paging blocks meanwhile, and the state line says
   `gmm idle`.
+- <a id="packet-mobility"></a>**Moving** (`port/inproc/l23_gprs_area.c`, `gmm-mobility.patch`,
+  [as the stock](hw/gsm-layer3.md#registration-for-packet-data)). Another routing area gets a routing
+  area update with the foreign TLLI, another cell of the same one an LLC frame while the READY timer
+  runs. During a call, or without normal service, the update waits. Data in both directions is held from the
+  request until the accept.
+- **Calls and data registered together.** Where the cell says network mode of operation I, a combined
+  attach or update replaces MM's own location update, the periodic one too, and a combined detach its
+  IMSI detach (`mobile-combined-update.patch`). MM waits 30 s for it, then registers itself and leaves
+  GMM alone in this routing area; the stock waits through all of GMM's attempts. A refusal that counts
+  for calls too is MM's as well.
+- **The packet identity on the SIM** (`port/inproc/l23_gprs_sim.c`): the P-TMSI, its signature and the
+  area in EF-LOCIGPRS, the packet key in EF-KcGPRS, each written when it changes. The next start
+  attaches with them. The packet key is separate from the circuit-switched one.
+  Tests: `osmocom.packet_data_*`, `osmocom.mm`.
 - **Two-phase access.** The Packet Resource Request carries the serving band, the power class, A5/1
   and class 1 (`osmocom.packet_access`). An assignment's starting time is honoured, and a scheduled
   poll reply is sent on the old slot before the TPU is retimed (`platform.test_l1_pdch_switch`). An
@@ -431,7 +502,9 @@ up only while the context is active.
 - <a id="packet-access-retry"></a>**An access that fails.** An access is Max retrans + 1 channel
   requests, spaced by the cell's Tx-integer, then T3146 (TS 44.018 §3.5.2.1.2). Without an answer the
   next one starts after 13 s, as the stock pauses ([facts](hw/gsm-l1.md#failed-packet-access-on-el71));
-  after an IMMEDIATE ASSIGNMENT REJECT after its wait indication. Another cell ends the pause. Pages
+  after an IMMEDIATE ASSIGNMENT REJECT after its wait indication. The second access in a row without an
+  answer makes the phone leave for another suitable cell, if it knows one (`mobile-deaf-packet-cell.patch`,
+  `osmocom.network_search`); if not, the pause follows again. Another cell ends the pause. Pages
   and downlink assignments are heard between the requests and in the pause, and no request goes out
   in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
   `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
@@ -471,6 +544,16 @@ up only while the context is active.
   is fixed upstream; it costs extra segments and is otherwise harmless.
 - After a packet channel's release the camped cell's system information is replayed to the packet
   FSM, which refuses an AGCH assignment until the cell counts as usable again.
+
+### Calls while packet data is on
+
+A call, SMS, code or location update of the phone's own ends the packet channel at once, before its
+first channel request, and queued packets wait until it is over
+([as the stock](hw/gsm-layer3.md#a-circuit-connection-and-packet-data)). The part of a packet that was
+on its way is lost; the application's protocol repeats it. The phone tells the network with a GPRS
+SUSPENSION REQUEST. When the CHANNEL RELEASE doesn't say that the network has resumed the service, a
+routing area update follows. Tests: `osmocom.circuit_access`, `osmocom.packet_retry_leave`,
+`osmocom.packet_data_suspended`, `osmocom.rr`.
 
 ### Circuit paging while a packet channel is active
 
@@ -624,10 +707,11 @@ still use the reserve up; a small request then fails as without it. Tests:
   lines come at most once a minute and sum up.
 - `telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13 blocks=63 …
   tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`, and `pdch end …` at the
-  release: lost blocks and late or refused transmissions.
+  release: lost blocks and late or refused transmissions, and last `neighbours=<searches that read a
+  BSIC>/<all>`.
 - `telephony: tch tn <n> tsc <n> tch_mode <n>` at an assignment, `telephony: tch end
-  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>`
-  at the release,
+  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>
+  neighbours=<searches that read a BSIC>/<all>` at the release,
   `audiod: handset call on 0` / `off 0`.
 
 ## How the checks are run
@@ -676,9 +760,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
-- No continuous timing advance (PTCCH, the timing advance index;
-  [what the stock does](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71)): on a long transfer the
-  advance changes only with the network's messages.
 - No GSM 850: neither the calibration masks nor the configuration allow it; no transmit on the S68; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
@@ -692,14 +773,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - An uplink silence of 20–25 s with packets queued after a TBF release was seen on the test network.
   The missing retry of an unanswered access explains it; a run there with
   [the retry](#packet-access-retry) is outstanding.
-- The stock probably leaves for another cell after two packet accesses in a row without an answer.
-  FW89 stays and tries again after each pause.
-- A cell reselection is not told to GMM: no routing area update. The network then does not find the
-  phone until the next periodic one. A transfer cut by a dedicated channel or a cell change ends by
-  its timers.
-- The packet identity (P-TMSI, routing area) is not written to the SIM, so the first attach after a
-  start may be asked for the IMSI. A network's MODIFY PDP CONTEXT REQUEST is refused (SM STATUS 97).
-  The retries were only tested against a scripted network.
+- Routing area updates, combined procedures and the retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.
 - SMS: the network redelivers messages in some runs, and the return of a delivery report was never
@@ -719,7 +793,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 **Needs a compatible network or hardware**
 
-- Hopping, assignment off the BCCH carrier, handover, reselection with two signals.
+- Hopping, assignment off the BCCH carrier, handover, call re-establishment (only simulated cells and
+  network messages have been used), reselection with two signals.
 - A5/3 and GEA, each with traffic in both directions; AMR, which
   [the stock loses too](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) in the emulator.
 - The AFC loop, calibrated RXLEV while camped, RF output during power orders, non-zero timing
@@ -755,12 +830,32 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
   dialling is on…*. A network's codes such as `*100#` need an entry of their own. Once a screen for it
   exists: switch it and change an entry with PIN2, and see that another phone finds the same.
+- **Handover.** A call from a moving car or train goes on from cell to cell with no more than a short gap.
+  The log has `telephony: handover event 0` (cell found), and `1` where a cell wasn't found and the call
+  stayed on the old one. No call ends or falls silent at such a line.
+- **A lost radio link.** In a call, take the phone where it loses the network for a few seconds (a lift, a
+  cellar) and back. After some seconds of silence it sounds three short tones and shows
+  *Reconnecting…*; back in coverage within about 15 s the call goes on, with sound both ways, if the
+  network supports it. Otherwise it ends within half a minute, and the phone registers again and can
+  call. End works at every moment. The log has the two lines of [A lost radio link](#a-lost-radio-link).
+- **Neighbours during a call.** In a town, where several cells are in reach, `telephony: tch end` after a
+  call of a minute shows `neighbours=` with the first number above 0. The sound has no click or gap every
+  120 ms, compared with the same place and call in the stock firmware, and `bad=` stays as low as before.
 - **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
   cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
   same place within a few dB.
 - **Frequency and timing in a long call or transfer.** After ten minutes of one, better on the move,
   the sound is as at the start, and in the log's `telephony: l1 afc track traffic` (or `packet`, `now`)
   lines `word=` stays within a few tens of Hz and `timing=` within ±4; `frame_moves=` may grow.
+- **A transfer on the move.** A download of ten minutes in a car or train goes on after a pause of some
+  seconds at each change of cell. The log has `Leaving ARFCN … during a packet transfer: better cell` (cell
+  selection messages on), and not back and forth between two cells within 15 s.
+- **Neighbours during a transfer.** In a town, `telephony: pdch end` after a download of a minute has
+  `neighbours=` with the first number above 0. `lost=` stays as low against `read=`, and the download as fast,
+  as where no other cell is in reach.
+- **Timing advance from the PTCCH.** Only on a network that uses it: the log has `telephony: gprs ta index`
+  with a number, and at the transfer's end `ptcch=A/B` counts the advances received and the bursts sent, about
+  equal and one for every 2 s.
 - **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
   on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
   second or third line ends with `afc=`, and the next one's `f=` is small.
@@ -774,6 +869,21 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   side hears no clicks, cut word beginnings or dead pauses, the call doesn't drop while nobody speaks,
   and at its end `telephony: tch end` shows `dtx=` above 0. The phone draws less current than while
   speaking.
+- **Data on the move.** With a page or a download open, go from one place to another, best by train.
+  Data goes on after a few seconds without a new address. In the log (GMM messages on) `Tx GMM RAU
+  REQUEST` follows each change of the routing area, and an accept follows it.
+- **Calls and data registered together.** On a network with mode of operation I (`Location updated by
+  GMM` in the log) the phone can be called after switching on, after moving to another area, and after
+  hours of standby, and another phone hears "not available" soon after switching off.
+- **A call during a download.** Open a large page and dial: the call connects as fast as without one.
+  The log (RR messages on) has `GPRS SUSPENSION REQUEST (cause 0)`, and the page goes on within a few
+  seconds after hanging up. The same with an incoming call and an SMS sent meanwhile.
+- **The packet identity.** After switching off and on, the first GPRS attach has a P-TMSI, and the network
+  does not ask for the IMSI (`IDENTITY REQ`). The same SIM then works in another phone.
+- **Quality reports.** During a long download the network raises the coding scheme on a good signal and
+  lowers it on a weak one: the speed follows the distance to the mast instead of staying at the lowest
+  scheme's 1 KB/s.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
   (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
-  the call or update works at the next try.
+  the call or update works at the next try. The same line follows two packet accesses without an answer
+  (`Packet access failed`, 13 s apart), and data then goes on in the other cell.

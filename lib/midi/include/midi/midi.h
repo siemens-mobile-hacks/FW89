@@ -117,7 +117,11 @@ struct midi_bank {
 	const uint16_t *table;
 	size_t words;
 	uint8_t kind; /* enum midi_bank_kind: which synth takes the records */
+	const uint8_t *drum_pans; /* MIDI_DRUM_PANS keys from MIDI_DRUM_PAN_KEY on; NULL: centred */
 };
+
+#define MIDI_DRUM_PAN_KEY 35u
+#define MIDI_DRUM_PANS    47u
 
 /* The lane word for "nothing in this slot" of the bank's synth. */
 uint16_t midi_lane_empty(const struct midi_bank *bank);
@@ -139,6 +143,8 @@ struct midi_channel {
 	uint8_t range, range_cents; /* pitch bend range */
 	uint16_t bend;
 	bool drum, sustain;
+	bool pan_set; /* by the song: wins over the drums' own pans */
+	bool muted;   /* by the song's SP-MIDI table */
 };
 
 /* Beeps and tones over a song (midi_synth_tone): a channel of their own after the file's 16,
@@ -152,6 +158,7 @@ struct midi_synth {
 	struct midi_channel channels[MIDI_TONE_CHANNEL + 1];
 	uint8_t tone_key; /* the tone channel's sounding key, 0xFF for none */
 	uint8_t master; /* 0-127, scales every level (Java's VolumeControl) */
+	uint8_t song_master; /* the same, by the song */
 	uint32_t clock;
 	bool silent; /* events change the state but queue nothing (seeking) */
 	uint16_t queue[MIDI_QUEUE_WORDS];

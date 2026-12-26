@@ -4,18 +4,30 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <audiod/audiod.h>
 #include <fw89/fw89.h>
+
+#include "sdk_port.h"
 
 #define TRY_LEVEL 9
 
+/* The rows: the built-in tones, the file, the stock's tones. */
 struct pick {
 	int use;
+	unsigned stock;
 	char tone[FW89_RINGTONE_MAX];
 	char name[FW89_NAME_MAX_DATA * 3 + 1];
 };
 
 static bool is_file(const struct pick *p) {
 	return p->tone[0] == '/';
+}
+
+static void tone_at(unsigned i, char tone[12]) {
+	if (i < FW89_RINGTONES)
+		snprintf(tone, 12, "tone:%u", i);
+	else
+		snprintf(tone, 12, AUDIOD_STOCK_TONE "%u", (i - FW89_RINGTONES) % 1000u);
 }
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -32,8 +44,8 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
-	char tone[8];
-	snprintf(tone, sizeof(tone), "tone:%u", i);
+	char tone[12];
+	tone_at(i, tone);
 	fw89_ringtone_name(tone, name, sizeof(name));
 	r->label = name;
 	r->tail = FW89_TAIL_RADIO;
@@ -46,8 +58,14 @@ static void build(fw89_screen *s) {
 	struct pick *p = fw89_screen_ctx(s);
 	fw89_ringtone_get(p->use, p->tone, sizeof(p->tone));
 	fw89_title(s, fw89_tr(titles[p->use]));
-	fw89_list(s, FW89_RINGTONES + 1, -1, row,
-	        is_file(p) ? FW89_RINGTONES : (unsigned)(p->tone[5] - '0'));
+	unsigned at = FW89_RINGTONES;
+	if (!strncmp(p->tone, AUDIOD_STOCK_TONE, sizeof(AUDIOD_STOCK_TONE) - 1))
+		at += (unsigned)atoi(p->tone + sizeof(AUDIOD_STOCK_TONE) - 1);
+	else if (!is_file(p))
+		at = (unsigned)(p->tone[5] - '0');
+	p->stock = sdk_audio_stock_tones();
+	fw89_list(s, FW89_RINGTONES + 1 + p->stock, -1, row,
+	        at <= FW89_RINGTONES + p->stock ? at : FW89_RINGTONES);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -83,8 +101,8 @@ static void activate(fw89_screen *s, unsigned i) {
 		fw89_file_pick(fw89_screen_app(s), &def, p);
 		return;
 	}
-	char tone[8];
-	snprintf(tone, sizeof(tone), "tone:%u", i);
+	char tone[12];
+	tone_at(i, tone);
 	choose(p, tone);
 	fw89_list_set_focus(s, i);
 }

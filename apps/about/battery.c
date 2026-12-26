@@ -175,6 +175,9 @@ static void graph_close(fw89_screen *s) {
 }
 static const struct fw89_screen_def graph = {
         .id = "battery-history", .build = graph_build, .key = graph_key, .destroy = graph_close};
+void battery_statistics_open(fw89_app *app) {
+	fw89_screen_push(app, &stats, NULL);
+}
 void battery_open(fw89_app *app) {
 	zoom = 2;
 	fw89_screen_push(app, &graph, NULL);

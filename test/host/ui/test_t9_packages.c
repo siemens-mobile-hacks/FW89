@@ -2,12 +2,18 @@
 #include <assert.h>
 #include <string.h>
 
+#include <fw89/settings.h>
 #include <fw89/system/store.h>
 
 #include "ui/t9.h"
 #include "t9_dictionary.h"
 #include "t9en.inc"
 #include "t9ru.inc"
+
+int fw89_sys_get(int id, int32_t *value) {
+	(void)id, (void)value;
+	return -1;
+}
 
 static const struct fw89_store_pin *pins[2];
 

@@ -179,6 +179,8 @@ bool hal_keypad_end_held(void) {
 
 static bool alarm_start;
 
+void rtc_alarm_going_off(void) {}
+
 bool rtc_alarm_started(void) {
 	return alarm_start;
 }

@@ -180,7 +180,7 @@ unplugging it pauses playback. Pause before plugging, and listen for pops and hi
 `fw89 poweroff`, then Switch off in the menu. The phone must be off within 5 s. On the S75
 `pmic: refused 0x0e = 0x14 (not a stock write)` is expected. The next start's `last turn-off` tells
 what acted: bit 3 (0x08, by-register) the POWEROFF request, bit 2 (0x04, watchdog-min) the watchdog
-toggles. `dsp: PW_DOWN refused … clock gated instead` is expected.
+toggles.
 
 ### D9. Watchdog
 

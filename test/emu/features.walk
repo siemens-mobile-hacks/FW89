@@ -3,10 +3,16 @@
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0
 key 7:long
-expect speeddial/editor
+expect speeddial/target
 shot assign
+key center                      # Enter number
+expect speeddial/editor
 type 5550100
 key center
+expect home+toast
+key center
+key star
+ui app-open speeddial
 expect speeddial/speed
 shot numbers
 key end

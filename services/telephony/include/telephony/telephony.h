@@ -9,6 +9,8 @@
 int telephony_start(void);
 /* Connected speech only. False before startup, on hold and with the radio off. */
 bool telephony_call_active(void);
+/* There is a call: dialled, ringing, connected or on hold. */
+bool telephony_call_live(void);
 
 /* fw89 radio off|on (the debug console): layer 1 stopped under the running stack, the status
  * "off" and calls refused; or started again, and the stack searches for the network. 0 or a
@@ -267,6 +269,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_TWO,          /* active call with another party held */
 	TELEPHONY_CALL_JOINING,      /* waiting for a BuildMPTY result */
 	TELEPHONY_CALL_CONFERENCE,   /* network confirmed both legs joined */
+	TELEPHONY_CALL_LOST, /* the radio link failed; ACTIVE, HELD, TWO or CONFERENCE again once it is
+	                      * re-established, else ENDED */
 };
 
 struct telephony_call {
@@ -274,6 +278,7 @@ struct telephony_call {
 	uint8_t dir;   /* 0: outgoing, 1: incoming */
 	uint8_t cause; /* of an ended call: the GSM 04.08 cause value, 0 when none */
 	char number[TELEPHONY_NUMBER_MAX + 1]; /* "+" or "0-" and the digits; "" when anonymous */
+	uint8_t inband;                        /* ALERTING: the network sends the ringing tone itself */
 };
 
 /* The registration now. Returns 0, or -ENOTCONN when the stack is not running. */

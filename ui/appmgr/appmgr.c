@@ -19,6 +19,7 @@
 #include <fw89/program.h>
 #include <fw89/sim_menu.h>
 #include <fw89/system/store.h>
+#include <fw89/system/target.h>
 #include <fw89/system/theme.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
@@ -57,6 +58,7 @@ static struct fw89_app apps[APP_MAX];
 static unsigned napps, nbuiltin;
 /* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
 static unsigned menu_apps[APP_MAX], nmenu;
+static int moving = -1; /* the main menu's place whose tile follows the cursor (Options, Move) */
 static bool other_open;
 static fw89_screen *home_s, *menu_s, *sw_s;
 static struct fw89_app *fg; /* the app in front, or NULL for the system screens */
@@ -65,10 +67,13 @@ static unsigned sw_focus;
 static uint32_t use_seq;
 static fw89_screen *built;       /* the screen that exists as objects */
 static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
+static bool launch_page; /* ui_app_launch's PAGE, for the fw89_app_start it makes */
+static bool page_next;   /* the next screen pushed is that page */
 static struct held {
 	bool down; /* its press came here: without it the hold and the release mean nothing */
 	bool long_seen;
 	bool direct; /* the press went through at once: so do the hold and the release */
+	bool alarm;  /* an alarm rang when it was pressed */
 } held_end, held_hash, held_star;
 static int last_min = -1;
 /* The switcher's card for the idle screen (with the main menu and the dialler), as XTask lists
@@ -305,14 +310,27 @@ static int open_app(struct fw89_app *a, struct fw89_app *ret) {
    longer returns to the app that once started one of its screens (doc/ui/README.md, "Running
    apps": only "Back from Now playing returns to Files" right after Files started it). */
 static int user_open(struct fw89_app *a) {
-	for (fw89_screen *s = a->top; s; s = s->below)
+	for (fw89_screen *s = a->top; s; s = s->below) {
 		s->ret = NULL;
+		s->page = false;
+	}
 	return open_app(a, NULL);
 }
 
 /* An app from a file whose slot goes with its module (unload_closed). */
 static bool going(const struct fw89_app *a) {
 	return a->unload && !a->running && !a->stub;
+}
+
+const struct fw89_app_def *ui_image_app_at(unsigned index) {
+	return index < nbuiltin ? apps[index].def : NULL;
+}
+
+const struct fw89_app_def *ui_image_app(const char *id) {
+	for (unsigned i = 0; i < nbuiltin; i++)
+		if (!strcmp(apps[i].def->id, id))
+			return apps[i].def;
+	return NULL;
 }
 
 static struct fw89_app *app_by_id(const char *id) {
@@ -707,6 +725,8 @@ fw89_screen *ui_screen_push_with(
 	s->editor = ed;
 	s->sk_icon = FW89_ICON_NONE;
 	s->ret = opening && opening != app ? opening : NULL;
+	s->page = page_next;
+	page_next = false;
 	s->below = app->top;
 	app->top = s;
 	if (fg == app)
@@ -733,11 +753,12 @@ void fw89_screen_pop(fw89_screen *s) {
 		s->ret = NULL;
 		leave_fg();
 	} else {
+		bool page = s->page;
 		a->top = s->below;
 		if (built == s)
 			built = NULL;
 		ui_screen_free(s);
-		if (!a->top) {
+		if (!a->top || page) {
 			if (!back && a->ret && a->ret->running)
 				back = a->ret;
 			close_app(a);
@@ -768,16 +789,50 @@ int fw89_app_start(const char *id, const char *arg) {
 	if (!a)
 		return -ENOENT;
 	struct fw89_app *outer = opening;
+	bool page = launch_page;
+	launch_page = false;
 	opening = fg;
 	menu_open = sw_open = false;
 	int err = open_app(a, NULL);
 	if (!err && arg && a->def->open) {
+		page_next = page;
 		a->def->open(a, arg);
+		page_next = false;
 		/* A running app may show it on a screen that it already has. */
 		if (a->running && a->top && opening != a)
 			a->top->ret = opening;
 	}
 	opening = outer;
+	show_front();
+	return err;
+}
+
+int ui_app_launch(const char *id, const char *arg, bool page) {
+	struct fw89_app *a = app_by_id(id);
+	bool menu = menu_open;
+	if (!a)
+		return -ENOENT;
+	while (page && a->top && a->top->below) {
+		fw89_screen *s = a->top;
+		a->top = s->below;
+		if (built == s)
+			built = NULL;
+		ui_screen_free(s);
+	}
+	if (!arg && !fg)
+		return user_open(a);
+	launch_page = page;
+	int err = fw89_app_start(id, arg);
+	launch_page = false;
+	menu_open = menu;
+	show_front();
+	return err;
+}
+
+int ui_file_launch(const char *path, char *why, size_t len) {
+	bool menu = menu_open;
+	int err = fw89_app_start_file(path, NULL, why, len);
+	menu_open = menu;
 	show_front();
 	return err;
 }
@@ -1083,8 +1138,11 @@ static void profile_chosen(fw89_screen *s, int index) {
 
 static void profile_menu(fw89_screen *s) {
 	const char *items[FW89_PROFILES];
-	for (int i = 0; i < FW89_PROFILES; i++)
-		items[i] = fw89_profile_name(i);
+	char names[FW89_PROFILES][48];
+	for (int i = 0; i < FW89_PROFILES; i++) {
+		ui_profile_label(i, names[i], sizeof(names[i]));
+		items[i] = names[i];
+	}
 	fw89_sheet(s, ui_tr("sound.profile"), items, FW89_PROFILES, (unsigned)fw89_profile_current(),
 	        profile_chosen);
 }
@@ -1155,6 +1213,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	switch (k->role) {
 		case FW89_ROLE_CENTER:
 			other_open = false;
+			moving = -1;
 			menu_open = true;
 			show_front();
 			return true;
@@ -1204,7 +1263,7 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct fw89_app *a = &apps[menu_apps[i]];
 	r->icon = a->def->icon;
 	r->app = a->def->id;
-	r->label = ui_tr(a->def->name);
+	r->label = fw89_app_menu_name(a->def);
 	if (UI_SHELL_ONLY)
 		r->sub = a->def->create ? ui_build_commit : ui_tr("ui.unavailable");
 }
@@ -1213,30 +1272,37 @@ bool ui_static_launcher(const fw89_screen *s) {
 	return (S66_RAM_UI || UI_SHELL_ONLY) && s == menu_s;
 }
 
-static const char *const grid[12] = {
-        NULL, "developer", "browser",
-        "camera", "messages", "market",
-        "apps", "music", NULL,
-        NULL, "files", "settings",
-};
-enum { OTHER = 9 };
+enum { OTHER = FW89_MENU_OTHER, PLACES = FW89_MENU_PLACES };
 static unsigned selected = 4;
 /* The grid's tiles on screen, for a cursor move in place; grid_parent is the body they were made
    in, so a stale set (the screen unbuilt since) is never touched. */
-static lv_obj_t *tiles[12], *grid_parent;
+static lv_obj_t *tiles[PLACES], *grid_parent;
+static bool dimmed[PLACES];
 
-static struct fw89_app *slot(unsigned i) {
-	return grid[i] ? app_by_id(grid[i]) : NULL;
+/* What tile i shows: while one is moved, it and the tile under the cursor have changed places. */
+static bool tile_target(unsigned i, struct fw89_target *t) {
+	if (moving >= 0)
+		i = i == selected ? (unsigned)moving : i == (unsigned)moving ? selected : i;
+	return fw89_menu_get(i, t);
 }
 
 /* The grid's pictures from an icon pack: sizes 7cmOS's packs have. */
 #define UI_ICON_MENU_ART (UI_DENSITY_COMPACT ? 24 : 40)
 
+/* The app whose picture tile i has, or NULL. Until the next call. */
 static const char *tile_app(unsigned i) {
-	return i == OTHER ? UI_ICON_MENU_OTHER : grid[i];
+	static struct fw89_target t;
+	struct fw89_target_look look;
+	if (i == OTHER)
+		return UI_ICON_MENU_OTHER;
+	if (!tile_target(i, &t))
+		return NULL;
+	fw89_target_look(&t, &look);
+	return look.app;
 }
 
-static void tile_focus(lv_obj_t *tile, bool focus) {
+static void tile_focus(unsigned i, bool focus) {
+	lv_obj_t *tile = tiles[i];
 	/* A scheme's selection may have the colour of the tiles. */
 	bool same = ui_color_argb(UI_C_MENU_SELECTION_BACKGROUND) == ui_color_argb(UI_C_ACCENT_SOFT);
 	ui_set_bg(tile,
@@ -1246,64 +1312,190 @@ static void tile_focus(lv_obj_t *tile, bool focus) {
 	        LV_OPA_COVER);
 	ui_menu_border(tile, focus);
 	if (lv_obj_get_child_count(tile))
-		lv_obj_set_style_text_color(lv_obj_get_child(tile, 0),
-		        ui_color(focus ? UI_C_MENU_SELECTION_ICON : UI_C_MENU_ICON), 0);
+		ui_set_text_color(lv_obj_get_child(tile, 0),
+		        focus ? UI_C_MENU_SELECTION_ICON : UI_C_MENU_ICON,
+		        dimmed[i] ? LV_OPA_40 : LV_OPA_COVER);
 }
 
 static void grid_body(fw89_screen *s, lv_obj_t *body) {
 	ui_set_area(body, UI_C_MENU_BACKGROUND);
 	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / 4;
-	for (unsigned i = 0; i < 12; i++) {
-		struct fw89_app *a = slot(i);
+	for (unsigned i = 0; i < PLACES; i++) {
+		struct fw89_target t;
+		struct fw89_target_look look = {.icon = FW89_ICON_ASTERISK, .app = UI_ICON_MENU_OTHER};
+		bool any = i == OTHER;
+		if (!any && (any = tile_target(i, &t)))
+			fw89_target_look(&t, &look);
 		lv_obj_t *tile = ui_box(body);
 		lv_obj_set_size(tile, w - 4, h - 4);
 		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
-		if (a || i == OTHER) {
-			lv_obj_t *icon = ui_app_icon(tile, tile_app(i), UI_ICON_MENU_ART, UI_C_MENU_ICON);
+		if (any) {
+			lv_obj_t *icon = ui_app_icon(tile, look.app, UI_ICON_MENU_ART, UI_C_MENU_ICON);
 			if (!icon)
-				icon = ui_icon(tile, (a ? a->def->icon : FW89_ICON_ASTERISK) | FW89_ICON_FILL,
-				        UI_IS_MENU, UI_C_MENU_ICON);
+				icon = ui_icon(tile, look.icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
-		tile_focus(tile, selected == i);
 		tiles[i] = tile;
+		dimmed[i] = any && look.missing;
+		tile_focus(i, selected == i);
 	}
 	grid_parent = body;
 }
 
-static const char *grid_title(void) {
-	struct fw89_app *a = slot(selected);
-	return selected == OTHER ? "ui.menu_other"
-	       : !a              ? "ui.menu"
-	       : selected == 7   ? "ui.mediaplayer"
-	       : selected == 10  ? "ui.explorer"
-	                         : a->def->name;
+static void grid_title(fw89_screen *s) {
+	struct fw89_target t;
+	struct fw89_target_look look;
+	char text[FW89_TARGET_NAME_MAX + 48];
+	if (selected == OTHER || !tile_target(selected, &t)) {
+		fw89_title(s, ui_tr(selected == OTHER ? "ui.menu_other" : "mainmenu.empty"));
+		return;
+	}
+	fw89_target_look(&t, &look);
+	if (moving < 0)
+		strcpy(text, look.name);
+	else
+		snprintf(text, sizeof(text), "%s: %s", ui_tr("mainmenu.moving"), look.name);
+	if (look.data && s->building)
+		fw89_title_data(s, text);
+	else
+		fw89_title(s, text);
 }
 
-static bool in_grid(const char *id) {
-	for (unsigned i = 0; i < 12; i++)
-		if (grid[i] && !strcmp(id, grid[i]))
-			return true;
-	return false;
+/* --- Changing the main menu --- */
+
+static void menu_saved(fw89_screen *s, int err) {
+	if (err)
+		ui_error_show(ui_tr("mainmenu.failed"));
+	fw89_screen_rebuild(s);
 }
 
+static void menu_change(void) {
+	char arg[] = "change:00";
+	snprintf(arg, sizeof(arg), "change:%u", selected);
+	ui_app_launch("mainmenu", arg, true);
+}
+
+static void menu_remove(fw89_screen *s) {
+	struct fw89_target t;
+	const struct fw89_app_def *def = NULL;
+	const char *id = fw89_menu_get(selected, &t) ? fw89_target_is(t.id, FW89_TARGET_APP) : NULL;
+	if (id)
+		def = ui_image_app(id);
+	int err = fw89_menu_set(selected, NULL);
+	menu_saved(s, err);
+	if (!err && def && !fw89_menu_has_app(def->id))
+		ui_toast_show(ui_tr("mainmenu.in_other"), FW89_ICON_ASTERISK);
+}
+
+static void menu_reset(fw89_screen *s, bool yes) {
+	if (yes)
+		menu_saved(s, fw89_menu_reset());
+}
+
+enum { GRID_CHANGE, GRID_MOVE, GRID_REMOVE, GRID_RESET, GRID_OPTIONS };
+static uint8_t grid_options[GRID_OPTIONS];
+
+static void grid_option(fw89_screen *s, int index) {
+	if (index < 0)
+		return;
+	switch (grid_options[index]) {
+		case GRID_CHANGE:
+			menu_change();
+			break;
+		case GRID_MOVE:
+			moving = (int)selected;
+			fw89_screen_rebuild(s);
+			break;
+		case GRID_REMOVE:
+			menu_remove(s);
+			break;
+		default: {
+			struct fw89_dialog d = {.icon = FW89_ICON_SQUARES_FOUR,
+			        .title = ui_tr("mainmenu.reset_ask"),
+			        .text = ui_tr("mainmenu.reset_text"),
+			        .left = ui_tr("mainmenu.reset_ok"),
+			        .right = ui_tr("ui.cancel"),
+			        .done = menu_reset};
+			fw89_dialog_show(s, &d);
+		}
+	}
+}
+
+static void grid_sheet(fw89_screen *s) {
+	const char *items[GRID_OPTIONS];
+	struct fw89_target t;
+	unsigned n = 0;
+	bool any = fw89_menu_get(selected, &t);
+	if (selected != OTHER) {
+		items[n] = ui_tr(any ? "mainmenu.change" : "mainmenu.assign");
+		grid_options[n++] = GRID_CHANGE;
+	}
+	if (any) {
+		items[n] = ui_tr("mainmenu.move");
+		grid_options[n++] = GRID_MOVE;
+		items[n] = ui_tr("mainmenu.remove");
+		grid_options[n++] = GRID_REMOVE;
+	}
+	items[n] = ui_tr("mainmenu.reset");
+	grid_options[n++] = GRID_RESET;
+	fw89_sheet(s, ui_tr("ui.options"), items, n, 0, grid_option);
+}
+
+static bool can_change(void) {
+	return ui_image_app("mainmenu") != NULL;
+}
+
+/* --- Other --- */
+
+static bool sim_menu_there; /* as Other opened */
+
+static bool sim_menu_any(void) {
+	struct fw89_sim_menu *m = NULL;
+	int count = fw89_sim_menu_open(&m);
+	if (m)
+		fw89_sim_menu_close(m);
+	return count > 0;
+}
+
+/* About first, then by name. */
+static bool other_before(const struct fw89_app_def *a, const struct fw89_app_def *b) {
+	if (!strcmp(a->id, "about") || !strcmp(b->id, "about"))
+		return !strcmp(a->id, "about");
+	const char *na = fw89_app_menu_name(a), *nb = fw89_app_menu_name(b);
+	int d = UI_SHELL_ONLY ? strcmp(na, nb) : fw89_collate(na, nb);
+	return d ? d < 0 : strcmp(a->id, b->id) < 0;
+}
+
+/* Everything of the image that the menu doesn't show, whatever the user made of it. An app in the
+   image's table is here by itself; one that is only sometimes there is left out as the SIM menu. */
 static void collect_other(void) {
 	nmenu = 0;
 	for (unsigned i = 0; i < nbuiltin; i++) {
-		const char *id = apps[i].def->id;
-		if ((apps[i].def->menu_hidden && strcmp(id, "about")) || in_grid(id))
+		const struct fw89_app_def *def = apps[i].def;
+		if ((def->menu_hidden && strcmp(def->id, "about")) || fw89_menu_has_app(def->id) ||
+		        (!strcmp(def->id, "simmenu") && !sim_menu_there))
 			continue;
-		if (!strcmp(id, "simmenu")) {
-			struct fw89_sim_menu *m = NULL;
-			int count = fw89_sim_menu_open(&m);
-			if (m)
-				fw89_sim_menu_close(m);
-			if (count <= 0)
-				continue;
-		}
-		menu_apps[nmenu++] = i;
+		unsigned at = nmenu++;
+		for (; at && other_before(def, apps[menu_apps[at - 1]].def); at--)
+			menu_apps[at] = menu_apps[at - 1];
+		menu_apps[at] = i;
 	}
+}
+
+/* The list again, for the language and the menu as they are now, with the focus on its app. */
+static void refresh_other(fw89_screen *s) {
+	static bool pin;
+	unsigned row = s->list.focus - (pin ? 1u : 0u); /* the PIN row: past the end */
+	const char *was = row < nmenu ? apps[menu_apps[row]].def->id : NULL;
+	bool top = pin && !s->list.focus;
+	collect_other();
+	pin = pin_row();
+	if (top)
+		s->list.focus = 0;
+	for (unsigned i = 0; was && i < nmenu; i++)
+		if (!strcmp(apps[menu_apps[i]].def->id, was))
+			s->list.focus = i + (pin ? 1u : 0u);
 }
 
 static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
@@ -1315,6 +1507,16 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 			return false;
 		other_open = false;
 		fw89_screen_rebuild(s);
+		return true;
+	}
+	if (press && k->role == FW89_ROLE_SOFT_RIGHT && moving >= 0) {
+		selected = (unsigned)moving;
+		moving = -1;
+		fw89_screen_rebuild(s);
+		return true;
+	}
+	if (press && k->role == FW89_ROLE_SOFT_LEFT && moving < 0 && can_change()) {
+		grid_sheet(s);
 		return true;
 	}
 	int d = fw89_key_digit(k);
@@ -1334,54 +1536,67 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 			case FW89_ROLE_RIGHT: step = 1; break;
 			default: return false;
 		}
-		for (unsigned tries = 0; tries < 12; tries++) {
-			i = (i + step) % 12;
-			if (slot(i) || i == OTHER)
-				break;
-		}
+		i = (i + step) % PLACES;
+		if (moving >= 0 && i == OTHER)
+			i = (i + step) % PLACES;
 		unsigned was = selected;
 		selected = i;
 		/* Two tiles and the title change, not the screen: a rebuild redraws every pixel. */
-		if (s->bodyobj && s->bodyobj == grid_parent) {
-			tile_focus(tiles[was], false);
-			tile_focus(tiles[i], true);
+		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent) {
+			tile_focus(was, false);
+			tile_focus(i, true);
 			if (lv_obj_get_child_count(tiles[was]))
 				ui_app_icon_stop(lv_obj_get_child(tiles[was], 0));
 			if (lv_obj_get_child_count(tiles[i]))
 				ui_app_icon_play(lv_obj_get_child(tiles[i], 0), tile_app(i));
-			fw89_title(s, ui_tr(grid_title()));
+			grid_title(s);
 			ui_changed();
 		} else {
 			fw89_screen_rebuild(s);
 		}
 		return true;
 	}
-	if (press && i == OTHER) {
+	if (!press)
+		return true;
+	if (moving >= 0) {
+		if (i == OTHER)
+			return true;
+		int from = moving;
+		moving = -1;
+		selected = i;
+		menu_saved(s, i == (unsigned)from ? 0 : fw89_menu_swap((unsigned)from, i));
+		return true;
+	}
+	struct fw89_target t;
+	if (i == OTHER) {
 		selected = i;
 		other_open = true;
-		collect_other();
+		sim_menu_there = sim_menu_any();
 		s->list.focus = s->list.scroll = 0;
 		fw89_screen_rebuild(s);
-	} else if (press && slot(i)) {
+	} else if (fw89_menu_get(i, &t)) {
 		selected = i;
-		user_open(slot(i));
+		fw89_target_open(&t);
+	} else if (i == selected && k->role == FW89_ROLE_CENTER && can_change()) {
+		menu_change();
+	} else {
+		/* An empty place's key only goes to it. */
+		selected = i;
+		fw89_screen_rebuild(s);
 	}
 	return true;
 }
 
 static void menu_build(fw89_screen *s) {
 	if (!other_open) {
-		if (!slot(selected) && selected != OTHER) {
-			selected = 0;
-			while (selected < OTHER && !slot(selected))
-				selected++;
-		}
-		fw89_title(s, ui_tr(grid_title()));
+		grid_title(s);
 		s->body = UI_BODY_CUSTOM;
 		s->custom = grid_body;
-		fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
+		fw89_softkeys(s, moving < 0 && can_change() ? ui_tr("ui.options") : NULL, FW89_ICON_CHECK,
+		        ui_tr(moving < 0 ? "ui.back" : "ui.cancel"));
 		return;
 	}
+	refresh_other(s);
 	fw89_title(s, ui_tr("ui.menu_other"));
 	if (!nmenu && !pin_row()) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
@@ -1674,7 +1889,7 @@ void ui_appmgr_slider(bool closed) {
 	ui_power_slider(closed);
 	if (ui_test.trace)
 		printf("ui: slider %s\n", closed ? "closed" : "open");
-	if (ui_power.charge_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
+	if (ui_power.charge_mode || ui_power.alarm_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
 		return;
 	if (sys_on(FW89_SYS_SLIDER_SOUNDS) && !ui_call_live() && !ui_ring_on() &&
 	        ui_sysmodal_get() != UI_SYS_ALARM)
@@ -1730,7 +1945,7 @@ void ui_power_alert(int alert, int value) {
 		return;
 	if (alert == POWERD_ALERT_EMPTY)
 		ui_sysmodal_show(UI_SYS_BATTERY_EMPTY, value);
-	else if (alert == POWERD_ALERT_LOW && m != UI_SYS_BATTERY_EMPTY)
+	else if (alert == POWERD_ALERT_LOW && m != UI_SYS_BATTERY_EMPTY && !ui_power.alarm_mode)
 		ui_sysmodal_show(UI_SYS_LOW_BATTERY, value);
 	else
 		return;
@@ -1750,8 +1965,9 @@ void ui_power_empty_cleared(void) {
 }
 
 void ui_power_switched_on(void) {
-	ui_power.charge_mode = false;
-	if (ui_sysmodal_get() == UI_SYS_CHARGING)
+	enum ui_sysmodal m = ui_sysmodal_get();
+	ui_power.charge_mode = ui_power.alarm_mode = false;
+	if (m == UI_SYS_CHARGING || m == UI_SYS_ALARM_ASK)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
 }
 
@@ -1896,7 +2112,8 @@ static void dispatch(const struct fw89_key *k) {
 	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
-	if (!UI_SHELL_ONLY && ui_sysmodal_get() == UI_SYS_ALARM) {
+	if (!UI_SHELL_ONLY &&
+	        (ui_sysmodal_get() == UI_SYS_ALARM || ui_sysmodal_get() == UI_SYS_ALARM_ASK)) {
 		release_pressed();
 		ui_alarm_key(k);
 		return;
@@ -2003,7 +2220,7 @@ void ui_appmgr_headset_button(bool hold) {
 
 	if (ui_test.trace)
 		printf("ui: headset button %s\n", hold ? "hold" : "short");
-	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM)
+	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM || ui_power.alarm_mode)
 		return;
 	if (ui_call_live()) {
 		struct fw89_key k = {.type = FW89_KEY_PRESS,
@@ -2075,6 +2292,7 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 		switch (raw->type) {
 			case FW89_KEY_PRESS:
 				h->long_seen = false;
+				h->alarm = ui_sysmodal_get() == UI_SYS_ALARM;
 				if (h == &held_hash && ui_status.locked)
 					ui_lock_hint(true);
 				return;
@@ -2084,6 +2302,10 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 			case FW89_KEY_RELEASE:
 				if (h->long_seen)
 					return;
+				if (h != &held_end && !h->alarm && ui_sysmodal_get() == UI_SYS_ALARM) {
+					release_pressed(); /* begun before it rang: not the user's snooze */
+					return;
+				}
 				k.type = FW89_KEY_PRESS;
 				break;
 			default:
@@ -2264,10 +2486,28 @@ static void bench_trigger(void) {
 	ui_start_bench(rounds);
 }
 
+/* Tells a running MIDlet when something covers it, and when it is back (doc/java.md, "Minimized"). */
+static void java_front(void) {
+	static bool front = true;
+	struct fw89_app *java = app_by_id("j2me");
+	bool now = true;
+	if (java && java->running) {
+		const fw89_screen *f = ui_front();
+		now = f->app == java && f->ov == UI_OV_NONE && ui_sysmodal_get() == UI_SYS_NONE &&
+		      !ui_error_shown();
+	}
+	if (now != front) {
+		front = now;
+		sdk_java_front(now);
+	}
+}
+
 uint32_t ui_appmgr_tick(void) {
 	int h, m, wd, md, mo, y;
 	uint32_t next = !UI_SHELL_ONLY && screenshot_tick() ? 100 : UI_TICK_NONE;
 	unload_closed();
+	if (!UI_SHELL_ONLY)
+		java_front();
 	static uint32_t trigger_at;
 	if (!trigger_at)
 		trigger_at = ui_ms() + 10000;
@@ -2291,6 +2531,7 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
+		ui_zone_tick();
 		if (last_min >= 0) {
 			ui_status_changed();
 			/* Rows that show the time. */
@@ -2350,7 +2591,6 @@ int ui_relink_test(void) {
 
 void ui_appmgr_init(void) {
 	napps = 0;
-	nmenu = 0;
 	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
 		/* S68 shares the S75 image but has no camera. */
 		if (!strcmp(fw89_app_table[i]->id, "camera")) {
@@ -2359,8 +2599,6 @@ void ui_appmgr_init(void) {
 			if (!strcmp(device.model, "S68"))
 				continue;
 		}
-		if (!fw89_app_table[i]->menu_hidden)
-			menu_apps[nmenu++] = napps;
 		apps[napps++].def = fw89_app_table[i];
 	}
 	nbuiltin = napps;

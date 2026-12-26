@@ -17,6 +17,10 @@ applies the EQ, mixes beeps, applies the gain and writes blocks to the DSP. Ther
 | Direct output ([mp3-dsp.md](mp3-dsp.md#direct-output)) | seekable MP3 and AAC-LC files for a Bluetooth SBC headset, at an output rate, with a flat EQ, and no beep pending | the bitstream only: no PCM reaches the ARM |
 | Synth ("MIDI" below) | MIDI files and MIDI data | sends the synth's records |
 
+A path `stock:N` (`AUDIOD_STOCK_TONE`) is the Nth of the stock's SRT tones, from the image's bundled
+data; `AUDIOD_REQ_STATUS` tells how many there are (`stock_tones`). They and `.srt` files are decoded
+by `lib/srt` ([hw/srt.md](hw/srt.md), "Files").
+
 The core (`src/player.c`, `cache.c`, `pipeline.c`, `service.c`, `client.c`) is POSIX C over
 `lib/bus`, `lib/settings` and the decoders, so the same code runs in the host tests and in the
 firmware. `src/out_dsp.c` (SGOLD2) and `src/out_sgold.c` (SGOLD) connect it to the platform: the
@@ -47,6 +51,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_SRT` | 0x0412 | one of the stock's SRT tones (`AUDIOD_SRT()`: its number in the stock's table from 1; the target, 1 DSP, 2 DSP and ringer, 3 ringer; 0 stops it), played by `lib/srt` ([hw/srt.md](hw/srt.md)), alone: over the player, the synth or a beep it answers -EBUSY, and a beep or a play stops the tone first |
 | `AUDIOD_REQ_CAPTURE` | 0x0413 | the microphone into a `struct audiod_capture` (`audiod/capture.h`, by address in `capture.capture`; audiod takes a reference): see "Capture". -EBUSY in a call or during another capture, -ENOTSUP without a microphone path |
 | `AUDIOD_REQ_CAPTURE_STOP` | 0x0414 | ends the capture; its reader gets -EPIPE after the blocks still queued. The answer comes once the microphone is off (at most 500 ms), so a ring right after it isn't refused |
+| `AUDIOD_REQ_CALL` | 0x0416 | the call's loudspeaker and microphone mute: 1, 0 or -1 (as it is); -ENOTCONN without a call. The reply's flags carry both |
 | `AUDIOD_REQ_RING` | 0x0415 | on: a built-in tone or the file sent with `PATH` (`AUDIOD_RING_FILE`), its level 1-20, loops (-1 until stopped) and flags; off: whether what it paused goes on. See "Ringing" |
 
 Events on `BUS_TOPIC_PLAYBACK`:
@@ -57,6 +62,7 @@ Events on `BUS_TOPIC_PLAYBACK`:
 | `AUDIOD_EVT_TRACK` | 0x0441 | a track starts playing, with its format and rates |
 | `AUDIOD_EVT_ERROR` | 0x0442 | error code, stage, source and track number |
 | `AUDIOD_EVT_END` | 0x0443 | end of a track |
+| `AUDIOD_EVT_CALL` | 0x0446 | the call's loudspeaker and mute, when either changed |
 | `AUDIOD_EVT_VOLUME` | 0x0444 | the level a Bluetooth headset's own keys set (`remote` in `AUDIOD_REQ_VOLUME`); the UI shows it as it does for the phone's keys |
 
 **Errors.** The UI gets every error as an event, but only a file opened for current playback shows
@@ -92,10 +98,25 @@ Hold, release, radio off and shutdown release the route. The calls have their ow
 that are the script's steps 2, 5, 9, 13 and 16, as the stock's ([hw/audio-scripts.md](hw/audio-scripts.md)
 fact 64); a change during a call is a volume request to the script. Until the user sets one it is level 3
 on the EL71 and E71 and 4 on the S75, the levels traced on their stocks. The media volume is not
-touched. The script chooses the handset path with
-the traced EL71 and S75 volume selectors ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49
-and 60). No call profile has been validated for headsets, the loudspeaker or the S68, and speech on
-hardware is unverified.
+touched.
+
+A call sounds from the headset that is plugged in, else from the earpiece, or from the loudspeaker
+once the user chose it (`AUDIOD_REQ_CALL`; Up on the call screen). A headset plugged in during the
+call takes it, from the loudspeaker too; pulled, the call goes to the earpiece. A music cable has no
+microphone, so the call stays on the phone. The same request turns the microphone off and on. Both
+choices can be made from the dialling on, last through a hold, and end with the call.
+`AUDIOD_EVT_CALL` tells of a change audiod made itself. Every one of these is a route of the stock's
+script with its gains and echo settings ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49, 60,
+66 and 67), closed and opened again on a change as the stock does. The loudspeaker's gain is only
+ever set in the loudspeaker's route. A Bluetooth headset gets no call: FW89 has no voice link.
+
+`fw89 audio call on|off` makes audiod take the phone for in a call, `call SPEAKER [MUTED]` and
+`call-vol N` change it (debug builds; test/emu/call_route_test.py).
+
+To test on a phone, in a call: speech both ways on the earpiece; Up (loudspeaker; at level 1 first,
+away from the ear) and whether the other side hears an echo; Down (the other side hears nothing);
+a stereo and a mono headset plugged in and pulled out, with their microphones. On the S68 too, once
+it may transmit.
 
 ## Feeds
 
@@ -144,6 +165,10 @@ at a time, 80 or 160 ms, by interrupt (`platform/dsp/mic.c`,
 gates quiet sound; the stock's graph limits loud sound. The ring takes out the converter's constant
 offset (a high-pass at about 10 Hz).
 
+- **Whose microphone.** A plugged headset's, mono or stereo, else the phone's own; a music cable has
+  none. A headset plugged in or pulled during a capture moves it to the other microphone: the
+  output thread closes the one path and opens the other, the reader sees a gap of about 80 ms in the
+  times, which a recorder fills with silence, and the capture goes on (`audiod: capture moved 0`).
 - **Ring.** The client creates the `struct audiod_capture` with room for as many blocks as it
   wants buffered (the SDK: `buffer_ms`), and reads blocks from it, blocking or not. A reader
   that falls behind loses the newest blocks: they are counted (`audiod_capture_dropped()`) and
@@ -175,7 +200,8 @@ offset (a high-pass at about 10 Hz).
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
-  8 kHz; then `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
+  8 kHz; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
+  middle of one; `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
   blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in
   `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`. What needs a phone:
   [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#to-test-on-a-phone).
@@ -421,6 +447,29 @@ Measured (ARM biquads): the host test (`test_audiod_render.py`) checks every pre
 noise, within 1.5 dB of each band's gain and within 1 dB where it is 0. In the emulator, bass raises
 40-80 Hz by +5.86 dB (preset 6 dB) and 900-1100 Hz by +0.45 dB.
 
+## Call tones
+
+The phone itself makes the sounds of a call that the network doesn't send: `call_changed()`
+(`src/service.c`) follows `TELEPHONY_EVT_CALL`, and `src/call_tone.c` has the stock's tones and its
+choice by the release cause ([hw/srt.md](hw/srt.md) facts C1 to C5).
+
+| Tone | When |
+|---|---|
+| ringing | the other phone rings (ALERTING), unless the network sends the sound itself: the call's sound is on then (`inband`) |
+| waiting | a second caller, until it is answered, refused or gone |
+| busy | the call ends with cause 17 |
+| congestion | causes 34, 41, 42, 44, 49 and 58 |
+| dropped | a connected call ends with cause 41 or 47: the link was lost |
+| failed | any other cause but 16, 22, 30, 31 and none |
+
+Nothing sounds when the user hangs up, when an incoming call isn't answered, or after the network's
+own announcement. The DSP's generator makes the tones, in the call's own route or, without one, in a
+route opened for them, on the output the call had: the earpiece, the loudspeaker or the headset. At
+the ear and in a call they are as loud as the stock's in a call, on the loudspeaker they have the
+stock's level. They move with the call to another output. The next call, or anything that plays, ends
+them. `fw89 audio call-state STATE [CAUSE]` publishes a call's state for tests. SGOLD has none, as it
+has no route for a call.
+
 ## Beeps and focus
 
 The key beep is the PMIC's own key-click generator (D103, [hw/pmic.md](hw/pmic.md) fact 44), which
@@ -434,6 +483,7 @@ ducked by 12 dB with 5 ms ramps.
 | confirm | 880 Hz 60 ms, then 1320 Hz 80 ms |
 | error | 440 Hz 120 ms twice, 60 ms apart |
 | warning | 660 Hz 150 ms |
+| call lost (its radio link failed) | 425 Hz 200 ms three times, 200 ms apart (TS 22.001) |
 
 `AUDIOD_REQ_BEEP`'s value is the beep in bits 0-7 and a level in bits 8-15: 1-15
 (`AUDIOD_BEEP_LEVELS`) lowers the -12 dBFS peak by 2.5 dB per step below 15; 0 is the loudest.
@@ -468,7 +518,8 @@ times or until it is stopped. `ui/sdk/sounds.c` is its only user.
   new track meanwhile cancels that, and so does a call that connects, the headset unplugged (with "pause
   on unplug") or the wireless headset gone. Until then `AUDIOD_REQ_STATUS` has `AUDIOD_FLAG_RINGING`,
   by which the video player tells this pause from others and goes on too.
-- `AUDIOD_RING_RISING` starts quietly and raises the level every 1.5 s. `AUDIOD_RING_SPEAKER` uses the
+- `AUDIOD_RING_RISING` starts at level 1 and reaches level 20 after 15.5 s, as the stock
+  (A04B233E: 14 steps of 240 ticks); a lower level is reached sooner. `AUDIOD_RING_SPEAKER` uses the
   loudspeaker also with a headset in or a Bluetooth sink connected (`local()` of the output); the
   Bluetooth stream stays open meanwhile, for the music after it.
 - **`-EBUSY`** in a call and while the microphone records: the caller vibrates instead. While a
@@ -483,6 +534,8 @@ during a capture. Otherwise the lines are read at start and when a request comes
 2 ms apart. Two equal readings in a row count. A headset moves the output to it; anything else moves
 it to the loudspeaker. Going from the headset to anything else pauses playback when "pause on
 unplug" is set, which is the default. The output restarts with the new route at the next block.
+A mono headset gets the route the stock's script has for it, quieter and on its own outputs
+([hw/audio-scripts.md](hw/audio-scripts.md) fact 65); the music cable is played to as a stereo headset.
 
 While a wired headset is followed, only its own lines count: the one that shows it is out, and its
 button's ([hw/accessory.md](hw/accessory.md) facts 9 and 10). It is followed while something plays,

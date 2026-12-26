@@ -13,7 +13,7 @@
  *   POWERD_EVT_SCREEN   struct powerd_screen, when the backlight state changes
  *   POWERD_EVT_AUTOLOCK no payload: the keypad lock's time without keys has passed
  *   POWERD_EVT_ALERT    struct powerd_alert: show the low-battery or battery-empty dialog
- *   POWERD_EVT_MODE     struct powerd_mode: charge-only mode left (END held) or entered
+ *   POWERD_EVT_MODE     struct powerd_mode: another mode, enum powerd_mode_id
  *   POWERD_EVT_SHUTDOWN struct powerd_shutdown: switching off now
  * Requests (payload struct powerd_req unless noted; replies carry status 0 or a negative errno):
  *   POWERD_REQ_VIBRATE .id strength 0..100, .value milliseconds (-1 until cancelled).
@@ -25,7 +25,9 @@
  *   POWERD_REQ_GET, _SET a setting (enum powerd_setting) in .id/.value; reply struct powerd_req
  *   POWERD_REQ_INHIBIT   .value 1: no backlight or lock timeouts (the UI's test hold and its
  *                        pause), 0: back to normal
- *   POWERD_REQ_SWITCH_ON leave charge-only mode for the normal start
+ *   POWERD_REQ_SWITCH_ON leave charge-only or alarm mode for the normal start
+ *   POWERD_REQ_ALARM     .value 1: an alarm rings in charge-only mode, which becomes alarm mode;
+ *                        0: alarm mode is over: charge-only with a charger in, else a switch-off
  *   POWERD_REQ_FAKE      debug builds: .id POWERD_FAKE_MV (mV, 0 off), POWERD_FAKE_CHARGER
  *                        (enum power_charger, 0 off), POWERD_FAKE_TEMP (0.1 K, -1 failed, 0 off)
  *                        or POWERD_FAKE_EVENTS (charger event bits, once)
@@ -41,10 +43,11 @@
  *   POWERD_REQ_CHARGE_HISTORY reply struct powerd_charge_history: the last state changes
  *
  * Console lines (test/emu/powerd_test.py):
- *   powerd: start mode=<normal|charge> reason=<key|charger|alarm|none> mv=<mV>
+ *   powerd: start mode=<normal|charge|alarm> reason=<key|charger|alarm|none> mv=<mV>
  *   powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1> capacity=<0-100>
  *           percent=<0-100> charger=<..> alert=<none|low|empty> [fake]
- *   powerd: switch on               (charge-only mode left)
+ *   powerd: switch on               (charge-only or alarm mode left)
+ *   powerd: alarm <rings|over>      (POWERD_REQ_ALARM)
  *   powerd: screen <on|dim|off> level=<0-5>
  *   powerd: slider <open|closed>
  *   powerd: backlight level=<0-5> error <-errno>[, again]   (a write failed; "again": tried
@@ -73,6 +76,7 @@
 enum powerd_mode_id {
 	POWERD_MODE_NORMAL = 0,
 	POWERD_MODE_CHARGE = 1, /* started by the charger alone: charging screen only */
+	POWERD_MODE_ALARM = 2,  /* started by the RTC's alarm: the sound and the dialog only */
 };
 
 enum powerd_alert_id {
@@ -249,12 +253,14 @@ static_assert(sizeof(struct powerd_shutdown) <= BUS_PAYLOAD_MAX, "powerd shutdow
 
 /*
  * Opens the endpoint, reads the settings, takes the first battery readings and decides the start
- * mode (normal or charge-only; a battery too low to start switches off here), then starts the
- * thread. Call before the UI. Returns the mode, or a negative errno (then the mode is normal and
- * the backlight is left to the caller).
+ * mode (normal, charge-only or alarm; a battery too low to start switches off here), then starts
+ * the thread. Call before the UI. Returns the mode, or a negative errno (then the mode is normal
+ * and the backlight is left to the caller).
  */
 int powerd_start(void);
-/* Blocks while the phone is in charge-only mode (fw89_main: the rest of the start waits). */
+/* Block while the phone is in charge-only mode, and until it is in the normal one (fw89_main: the
+   sound's start and the rest of the start wait). */
+void powerd_wait_sound(void);
 void powerd_wait_normal(void);
 /* The clean switch-off from any thread: audio stop, sync, platform power_off(). */
 void powerd_shutdown(const char *reason) __attribute__((noreturn));

@@ -2,8 +2,8 @@ SPDX-License-Identifier: Apache-2.0
 FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
 copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
 
-fs/fat: the times on the medium are local time. The board says how far that is ahead of UTC
-(fat_zone()).
+fs/fat: the times on the medium are local time. The board converts them (fat_localtime(),
+fat_utctime()), each with the offset of its own day.
 
 Why: PCs and the stock write and read them so. A photo showed on a PC with the time in UTC, and a
 PC's file on the phone was off by the time zone.
@@ -15,7 +15,7 @@ diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
    ret = clock_gettime(CLOCK_REALTIME, &ts);
    if (ret == OK)
      {
-+      ts.tv_sec += fat_zone() * 60;
++      ts.tv_sec = fat_localtime(ts.tv_sec);
 +
        /* Break done the seconds in date and time units */
  
@@ -25,28 +25,30 @@ diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
    /* Then convert the broken out time into seconds since the epoch */
  
 -  return timegm(&tm);
-+  return timegm(&tm) - fat_zone() * 60;
++  return fat_utctime(timegm(&tm));
  #else
    return 0;
  #endif
 diff --git a/include/nuttx/fs/fat.h b/include/nuttx/fs/fat.h
 --- a/include/nuttx/fs/fat.h
 +++ b/include/nuttx/fs/fat.h
-@@ -98,6 +98,19 @@ int fat_getattrib(FAR const char *path, FAR fat_attrib_t *attrib);
+@@ -98,6 +98,21 @@ int fat_getattrib(FAR const char *path, FAR fat_attrib_t *attrib);
  int fat_setattrib(FAR const char *path, fat_attrib_t setbits,
                    fat_attrib_t clearbits);
  
 +/****************************************************************************
-+ * Name: fat_zone
++ * Name: fat_localtime and fat_utctime
 + *
 + * Description:
-+ *   Provided by the board with CONFIG_FS_FATTIME: the minutes local time is
-+ *   ahead of UTC.  FAT's times are local, the system's are UTC.
++ *   Provided by the board with CONFIG_FS_FATTIME: FAT's times are local,
++ *   the system's are UTC.  Seconds since 1970, with the offset that local
++ *   time has at that time.
 + *
 + ****************************************************************************/
 +
 +#ifdef CONFIG_FS_FATTIME
-+int fat_zone(void);
++time_t fat_localtime(time_t utc);
++time_t fat_utctime(time_t local);
 +#endif
 +
  /****************************************************************************

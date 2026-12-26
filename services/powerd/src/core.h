@@ -229,7 +229,7 @@ struct policy {
 	bool off_due; /* the screen goes off at off_at (policy_screen_off_at) */
 	uint32_t off_at;
 	bool inhibit;
-	bool charge_mode; /* no keypad lock on the charging screen */
+	bool charge_mode; /* no keypad lock in charge-only and alarm mode */
 	uint8_t alert;    /* enum powerd_alert_id */
 	bool low_shown;
 	bool empty_due; /* the empty grace is running */
@@ -304,16 +304,20 @@ unsigned int policy_level(const struct policy *p);
  */
 bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now);
 
-/* The start reason powerd acts on. offline: the last session asked for charge-only mode. restart: it
- * ended in a restart, so a supply that is in didn't start the phone; the voltage still decides. */
+/* The start reason powerd acts on. offline: the last session asked for charge-only mode. restart:
+ * it ended in a restart, so a supply that is in, or an alarm that fired meanwhile, didn't start the
+ * phone; the voltage still decides. */
 enum power_start policy_start_reason(enum power_start reason, bool offline, bool restart);
 /*
  * Start mode (doc/hw/charging.md facts 23, 25, 26). A charger-only start or a
  * plausible battery reading at or below start_min_mv requires a connected charger.
  * In either case, enter charge-only with a charger and switch off (-1) without one.
- * All other starts enter normal mode.
+ * An alarm's start enters alarm mode, all other starts normal mode.
  */
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv);
+/* start_min_mv for that reason. An alarm doesn't start a phone on an empty battery: it would ring, go
+   off empty and start again for the snooze. */
+int policy_start_min(enum power_start reason, int start_min_mv, int empty_mv);
 
 const char *policy_screen_name(unsigned int state);
 const char *policy_alert_name(unsigned int alert);

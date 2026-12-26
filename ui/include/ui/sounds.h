@@ -11,6 +11,8 @@
 /* A call began to ring, or stopped: answered, or not. */
 void ui_ring_call(bool ringing, bool answered);
 void ui_ring_waiting(void);
+/* The call has no radio link any more, and no sound of its own. */
+void ui_ring_call_lost(void);
 void ui_ring_message(void);
 void ui_ring_alarm(bool on);
 /* An alarm during a call, which has the sound. */
@@ -21,8 +23,13 @@ void ui_ring_silence(void);
 /* Any key: a message's tone ends. */
 void ui_ring_key(void);
 uint32_t ui_ring_tick(void);
+/* Switches all ringtones off, or on again: calls, messages and the key tones, whatever the profile,
+   until a profile is chosen or the phone restarts. Vibration and the alarms stay. */
+void ui_ringtones_toggle(void);
 /* The profiles and ringtones as they came. */
 int ui_sounds_reset(void);
+/* A profile's name; one without a sound and vibration says so. */
+void ui_profile_label(int id, char *buf, size_t len);
 /* The status bar's icon for a profile without sound, else FW89_ICON_NONE. */
 uint16_t ui_profile_icon(void);
 
@@ -34,3 +41,14 @@ void ui_alarm_interrupted(void);
 /* Some alarm will ring (the status bar). */
 bool ui_alarm_set(void);
 uint32_t ui_alarm_tick(void);
+
+/* UI_SYS_ALARM shows the reminder of an appointment or a birthday, not an alarm (ui/sdk/reminder.c). */
+bool ui_reminder_shown(void);
+struct ui_reminder_card {
+	const char *title;
+	char when[80], again[24]; /* again: the time the snooze is set to */
+};
+void ui_reminder_card(struct ui_reminder_card *out);
+void ui_reminder_key(const struct fw89_key *k);
+/* As a call does by the profile, with the alarm's tone, until ui_ring_alarm(false). */
+void ui_ring_reminder(void);

@@ -283,21 +283,31 @@ int telephony_call(struct telephony_call *out) {
 	out->state = l23.state;
 	out->dir = l23.dir;
 	out->cause = l23.cause;
+	out->inband = l23.inband;
 	memcpy(out->number, l23.number, sizeof(out->number));
 	return 0;
 }
 
+/* Not while the link is lost: there is no speech, and the sound path starts anew with the next
+ * traffic channel. */
 bool telephony_call_active(void) {
 	struct telephony_call call;
 
 	return !user_off && telephony_call(&call) == 0 &&
 	       (call.state == TELEPHONY_CALL_ACTIVE || call.state == TELEPHONY_CALL_WAITING ||
-	        call.state == TELEPHONY_CALL_TWO || call.state == TELEPHONY_CALL_JOINING ||
-	        call.state == TELEPHONY_CALL_CONFERENCE);
+	               (call.state == TELEPHONY_CALL_ALERTING && call.inband) ||
+	               call.state == TELEPHONY_CALL_TWO || call.state == TELEPHONY_CALL_JOINING ||
+	               call.state == TELEPHONY_CALL_CONFERENCE);
 }
 
 static bool live(uint8_t state) {
 	return state != TELEPHONY_CALL_NONE && state != TELEPHONY_CALL_ENDED;
+}
+
+bool telephony_call_live(void) {
+	struct telephony_call call;
+
+	return !user_off && telephony_call(&call) == 0 && live(call.state);
 }
 
 /* The call for the UI. One that lost its radio or its stack has ended, even if the stack cannot
@@ -341,7 +351,7 @@ static int call_view(struct telephony_call *out) {
 static void publish_call(const struct telephony_call *now) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
 	                                    "held", "ended", "waiting", "waiting-held", "two",
-	                                    "joining", "conference"};
+	                                    "joining", "conference", "lost"};
 
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, now, sizeof(*now));
 	if (now->state == TELEPHONY_CALL_ENDED)

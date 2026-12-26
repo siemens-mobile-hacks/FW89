@@ -310,7 +310,8 @@ static bool player_rate(unsigned int rate) {
 
 static int configure(void) {
 	const struct dsp_pcm_config *c = &pcm.config;
-	const struct audio_route_config route = {c->output, c->rate, c->channels, c->volume};
+	const struct audio_route_config route = {
+	        .output = c->output, .rate = c->rate, .channels = c->channels, .step = c->volume};
 
 	return audio_route_open(AUDIO_ROUTE_PCM, &route);
 }

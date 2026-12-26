@@ -43,6 +43,8 @@
 #include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
+#include <fw89/system/speed.h>
+#include <fw89/system/target.h>
 #include <fw89/system/theme.h>
 #include <fw89/system/download.h>
 #include <fw89/system/jars.h>
@@ -53,6 +55,9 @@
 #include "history.h"
 #include "ui/build.h"
 #include "ui/core.h"
+#include "stock_clock.h"
+#include "file_zone.h"
+#include "zone.h"
 #include "ui/sounds.h"
 #include "ui/ui.h"
 
@@ -199,7 +204,11 @@ int fw89_time_set(const struct fw89_datetime *t) {
 	/* The seconds go on when only the date is set. */
 	if (t->hour != shown.hour || t->min != shown.min)
 		now -= now % 60;
-	struct timespec ts = {.tv_sec = now + delta};
+	struct timespec ts = {.tv_sec = now};
+	if (delta) {
+		int64_t local = (now + delta) / 60 + ui_zone_offset(now / 60);
+		ts.tv_sec = (time_t)(ui_zone_utc(local) * 60) + now % 60;
+	}
 	int ret = ui_clock_set(&ts);
 	bool fixed = ui_test.clock_min >= 0 || ui_test.year;
 	if (ui_test.clock_min >= 0)
@@ -223,8 +232,39 @@ void fw89_format_date(char *buf, size_t len) {
 	ui_date_short(buf, len, t.wday, t.mday, t.mon - 1);
 }
 
+int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+	time_t at = (time_t)when + (time_t)ui_zone_offset(when / 60) * 60;
+	struct tm tm;
+	if (!t || !gmtime_r(&at, &tm))
+		return -EINVAL;
+	*t = (struct fw89_datetime){.year = tm.tm_year + 1900,
+	        .mon = tm.tm_mon + 1,
+	        .mday = tm.tm_mday,
+	        .wday = tm.tm_wday,
+	        .hour = tm.tm_hour,
+	        .min = tm.tm_min};
+	return 0;
+}
+
+unsigned fw89_region_at(unsigned n) {
+	return zones_eastward(n);
+}
+
+const char *fw89_region_name(unsigned region) {
+	char key[32];
+	const char *id = zones_id(region);
+	if (!id)
+		return NULL;
+	snprintf(key, sizeof(key), "world.%s", id);
+	return fw89_tr(key);
+}
+
+int fw89_region_offset(unsigned region) {
+	return zones_offset(region, ui_utc_min());
+}
+
 void fw89_format_when(char *buf, size_t len, uint32_t when, bool full) {
-	time_t t = (time_t)when + (time_t)ui_status.tz_min * 60;
+	time_t t = (time_t)when + (time_t)ui_zone_offset(when / 60) * 60;
 	struct fw89_datetime now;
 	struct tm tm;
 	char clock[16], date[48];
@@ -674,8 +714,13 @@ static bool powerd_in(const struct bus_msg *m) {
 			return true;
 		}
 		case POWERD_EVT_MODE:
-			if (m->data[0] == POWERD_MODE_NORMAL && ui_power.charge_mode)
+			if (m->data[0] == POWERD_MODE_NORMAL && (ui_power.charge_mode || ui_power.alarm_mode)) {
 				ui_power_switched_on();
+			} else if (m->data[0] == POWERD_MODE_CHARGE && ui_power.alarm_mode) {
+				ui_power.alarm_mode = false;
+				ui_power.charge_mode = true;
+				ui_sysmodal_show(UI_SYS_CHARGING, 0);
+			}
 			return true;
 		case POWERD_EVT_SHUTDOWN: {
 			struct powerd_shutdown sd;
@@ -774,6 +819,10 @@ void fw89_restart(void) {
 
 void ui_power_switch_on(void) {
 	powerd_send(POWERD_REQ_SWITCH_ON, 0, 0);
+}
+
+void ui_power_alarm(bool rings) {
+	powerd_send(POWERD_REQ_ALARM, 0, rings);
 }
 
 static int powerd_get(uint16_t type, void *out, size_t len) {
@@ -920,6 +969,9 @@ static bool playback_in(const struct bus_msg *m) {
 			/* As the phone's own volume keys, which a call, an alarm or a dialog takes. */
 			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
 				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
+			return true;
+		case AUDIOD_EVT_CALL:
+			ui_call_audio(a->u.call.speaker, a->u.call.muted);
 			return true;
 		case AUDIOD_EVT_BUTTON:
 			ui_appmgr_headset_button(a->u.value == AUDIOD_BUTTON_HOLD);
@@ -1289,6 +1341,8 @@ enum {
 	SYS_TIME_AUTO,
 	SYS_MESSAGE_NEW,
 	SYS_SLIDER_SOUNDS,
+	SYS_REGION,
+	SYS_REGION_AWAY,
 	SYS_SPACE_LOW,
 };
 
@@ -1319,6 +1373,8 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
         SETTINGS_KEY_BOOL(SYS_MESSAGE_NEW, "message_new", 0), /* the envelope, over a restart */
         SETTINGS_KEY_BOOL(SYS_SLIDER_SOUNDS, "slider_sounds", 0),
+        SETTINGS_KEY_INT(SYS_REGION, "time_region", 0, 0, UINT8_MAX),
+        SETTINGS_KEY_BOOL(SYS_REGION_AWAY, "time_region_away", 0),
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
 };
 
@@ -1353,6 +1409,27 @@ static int sys_store(uint16_t key, int32_t value) {
 	                                               : settings_set_int(sys, key, value);
 }
 
+static int zone_store(const struct ui_zone *z) {
+	int ret = sys_store(SYS_TIMEZONE, z->min);
+	if (ret >= 0)
+		ret = sys_store(SYS_REGION, z->region);
+	return ret < 0 ? ret : sys_store(SYS_REGION_AWAY, z->away);
+}
+
+static int zone_set(struct ui_zone z) {
+	zone_follow(&z, ui_utc_min());
+	int ret = zone_store(&z);
+	if (ret < 0)
+		return ret;
+	bool moved = ui_status.zone.min != z.min;
+	ui_status.zone = z;
+	file_zone_set(&z);
+	if (moved)
+		ui_clock_zone_changed();
+	ui_status_changed();
+	return 0;
+}
+
 void ui_message_new(bool on) {
 	if (ui_status.message == on)
 		return;
@@ -1384,7 +1461,7 @@ int ui_icons_store(enum fw89_icon_group group, const char *id) {
 	return sys_open(true) ? settings_set_str(sys, SYS_ICONS + (int)group, id) : -errno;
 }
 
-static void setting_event(int id) {
+void ui_setting_event(int id) {
 	struct fw89_event ev;
 	memset(&ev, 0, sizeof(ev));
 	ev.type = FW89_EV_SETTING;
@@ -1493,7 +1570,10 @@ int fw89_sys_get(int id, int32_t *value) {
 			*value = ui_status.h24;
 			return 0;
 		case FW89_SYS_TIMEZONE_MIN:
-			*value = ui_status.tz_min;
+			*value = ui_zone_offset(ui_utc_min());
+			return 0;
+		case FW89_SYS_TIME_REGION:
+			*value = zone_by_region(&ui_status.zone) ? ui_status.zone.region : 0;
 			return 0;
 		case FW89_SYS_TIME_AUTO:
 			*value = sys_int(SYS_TIME_AUTO);
@@ -1586,13 +1666,17 @@ int fw89_sys_set(int id, int32_t value) {
 		case FW89_SYS_TIMEZONE_MIN:
 			if (value < -720 || value > 840)
 				return -ERANGE;
-			ret = sys_store(SYS_TIMEZONE, value);
-			if (ret >= 0 && ui_status.tz_min != value) {
-				ui_status.tz_min = (int16_t)value;
-				rtc_set_zone(value);
-				ui_clock_zone_changed();
-				ui_status_changed();
-			}
+			ret = zone_set((struct ui_zone){.min = (int16_t)value});
+			ui_setting_event(FW89_SYS_TIME_REGION);
+			break;
+		case FW89_SYS_TIME_REGION:
+			if (value < 0 || value > (int32_t)zones_count())
+				return -ERANGE;
+			ret = zone_set((struct ui_zone){
+			        .min = (int16_t)ui_zone_offset(ui_utc_min()), .region = (uint8_t)value});
+			if (ret >= 0 && value)
+				ui_clock_region_chosen();
+			ui_setting_event(FW89_SYS_TIMEZONE_MIN);
 			break;
 		case FW89_SYS_TIME_AUTO:
 			if (!is_bool(value))
@@ -1680,8 +1764,19 @@ int fw89_sys_set(int id, int32_t value) {
 			return -ENOSYS;
 	}
 	if (ret >= 0)
-		setting_event(id);
+		ui_setting_event(id);
 	return ret;
+}
+
+void ui_zone_network(int min, int64_t utc_min) {
+	struct ui_zone z = ui_status.zone;
+	zone_network(&z, min, utc_min);
+	if (z.min == ui_status.zone.min && z.away == ui_status.zone.away)
+		return;
+	printf("clock: zone %d by the network%s\n", min, z.away ? ", not its region's" : "");
+	zone_set(z);
+	ui_setting_event(FW89_SYS_TIMEZONE_MIN);
+	ui_setting_event(FW89_SYS_TIME_REGION);
 }
 
 int fw89_sys_reset(void) {
@@ -1717,6 +1812,10 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
+	const int places[] = {fw89_menu_reset(), speed_reset()};
+	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
+		if (places[i] < 0 && !first)
+			first = places[i];
 	char variant[UI_THEME_VARIANT_MAX];
 	if (sys_open(false) && settings_get_str(sys, SYS_THEME, variant, sizeof(variant))) {
 		int ret = fw89_theme_reset();
@@ -1854,6 +1953,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_LOGGING] = "logging",
 	        [FW89_SYS_TIME_AUTO] = "time_auto",
 	        [FW89_SYS_SLIDER_SOUNDS] = "slider_sounds",
+	        [FW89_SYS_TIME_REGION] = "time_region",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -1910,6 +2010,7 @@ void ui_sdk_start(struct bus *bus) {
 			struct powerd_status st;
 			memcpy(&st, reply.data, sizeof(st));
 			ui_power.charge_mode = st.mode == POWERD_MODE_CHARGE;
+			ui_power.alarm_mode = st.mode == POWERD_MODE_ALARM;
 			ui_power.dark = st.screen.state == POWERD_SCREEN_OFF;
 			battery_in(&st.battery, false);
 			/* An alert powerd sent before the UI was up: shown after the boot screen. */
@@ -1924,12 +2025,28 @@ void ui_sdk_start(struct bus *bus) {
 	/* The default cap without a settings file, so that the log has the clock from the start
 	   ("cpu: run=..."). * held at power-on: 104 MHz for this boot, the saved cap kept. */
 	enum cpu_level cap = cpu_cap(sys_keys[SYS_CPU_MAX - 1].def);
+	uint8_t region;
+	int8_t quarters;
+	struct ui_zone stock;
+	/* FW89's first start: no settings yet. */
+	if (!sys_open(false) && errno == ENOENT && !ui_port_stock_zone(&region, &quarters) &&
+	        stock_zone(region, quarters, &stock)) {
+		zone_follow(&stock, ui_utc_min());
+		ui_status.zone = stock;
+		int err = zone_store(&stock);
+		printf("clock: the stock's time zone %u, %s, taken over: %d\n", region,
+		        stock.region ? zones_id(stock.region) : "an offset", err);
+	}
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.message = settings_get_bool(sys, SYS_MESSAGE_NEW);
-		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
-		rtc_set_zone(ui_status.tz_min);
+		ui_status.zone = (struct ui_zone){.min = (int16_t)settings_get_int(sys, SYS_TIMEZONE),
+		        .region = (uint8_t)settings_get_int(sys, SYS_REGION),
+		        .away = settings_get_bool(sys, SYS_REGION_AWAY)};
+		if (ui_status.zone.region > zones_count())
+			ui_status.zone.region = 0; /* a newer firmware's */
+		zone_follow(&ui_status.zone, time(NULL) / 60);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
@@ -1942,6 +2059,7 @@ void ui_sdk_start(struct bus *bus) {
 				ui_icons_load((enum fw89_icon_group)g, id);
 		}
 	}
+	file_zone_set(&ui_status.zone);
 	if (input_held_at_start(FW89_KC_STAR)) { /* the key codes are enum fw89_key */
 		printf("cpu: * held at power-on, 104 MHz this boot\n");
 		cap = CPU_LEVEL_104M;

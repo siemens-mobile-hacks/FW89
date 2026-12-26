@@ -35,6 +35,7 @@ struct vcard_reader {
 	uint32_t len;
 	unsigned nested;
 	struct vcard_names names;
+	struct fw89_birthday birthday; /* the last card's */
 	char line[1024];
 };
 
@@ -46,7 +47,10 @@ void vcard_reader_init(struct vcard_reader *r, int fd, uint32_t pos, uint8_t *bu
 int vcard_next(struct vcard_reader *r, struct fw89_contact *out);
 
 /* The card's length in buf, or -E2BIG. */
-int vcard_write(const struct fw89_contact *c, char *buf, size_t cap);
+int vcard_write(
+        const struct fw89_contact *c, const struct fw89_birthday *b, char *buf, size_t cap);
+/* Whether it is a date (month 0: none is fine) with a time that exists. */
+bool vcard_birthday_ok(const struct fw89_birthday *b);
 
 /* The number without its formatting; false if it isn't one. */
 bool vcard_number(const char *text, char out[FW89_NUMBER_MAX + 1]);

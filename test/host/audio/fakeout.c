@@ -154,6 +154,7 @@ static int f_midi_bank(void *ctx, struct midi_bank *bank) {
 		bank_table[i] = MIDI_BANK_INDEX;
 	bank_table[MIDI_BANK_INDEX] = 0x7F00;
 	bank_table[MIDI_BANK_INDEX + 1] = 0x0001;
+	*bank = (struct midi_bank){0};
 	bank->table = bank_table;
 	bank->words = sizeof(bank_table) / sizeof(bank_table[0]);
 	return 0;

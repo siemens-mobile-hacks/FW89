@@ -23,9 +23,9 @@
 #include "inbox.h"
 #include <obex/packet.h>
 
-int rtc_zone(void);
-int rtc_zone(void) {
-	return 0;
+time_t rtc_local(time_t utc);
+time_t rtc_local(time_t utc) {
+	return utc;
 }
 
 static const char *model = "s66";

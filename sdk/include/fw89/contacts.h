@@ -2,7 +2,7 @@
 /*
  * The phone's contacts (SDK 0.73). They are kept in one vCard file of the Contacts app, which is
  * replaced whole on every change. Every call here is for the UI thread only, and the ones that
- * change or read many contacts take a moment. The first call reads the file and keeps 20 bytes
+ * change or read many contacts take a moment. The first call reads the file and keeps 24 bytes
  * per contact; the contacts themselves are read when asked for.
  *
  * A file that is damaged is never written over: every call returns -EBADMSG until
@@ -59,6 +59,19 @@ int fw89_contact_get(uint32_t id, struct fw89_contact *out);
    runs), or the error of the save. */
 int fw89_contact_save(struct fw89_contact *c);
 int fw89_contact_delete(uint32_t id);
+
+/* A contact's birthday (SDK 0.85). fw89_contact_save() leaves it as it was. */
+#define FW89_STRUCT_V_BIRTHDAY 1
+struct fw89_birthday {
+	uint16_t year;      /* 0: not known */
+	uint8_t month, day; /* 1 .. 12, 1 .. 31; month 0: no birthday */
+	int16_t remind;     /* the minute of that day at which the phone reminds of it, or -1 */
+};
+int fw89_contact_birthday(uint32_t id, struct fw89_birthday *out);
+/* fw89_contact_save() with the birthday; -EINVAL too when it is no date. */
+int fw89_contact_save_birthday(struct fw89_contact *c, const struct fw89_birthday *b);
+/* The contacts with a birthday on that day of the year, as fw89_contact_search() gives them. */
+int fw89_contact_born(unsigned month, unsigned day, uint32_t *ids, unsigned max);
 /*
  * Whose number it is: 1 with the name in name and the id in *id (either may be NULL), 0 when no
  * contact has it, or a negative errno. "+7 916 123-45-67", "8 916 1234567" and "1234567" are the

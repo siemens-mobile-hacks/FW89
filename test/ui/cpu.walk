@@ -18,6 +18,7 @@ key down
 key down
 key down
 key down
+key down
 key down                     # CPU in status bar, off by default
 shot display-off
 key center                   # on: the first second has no value yet
@@ -53,8 +54,7 @@ expect home
 wait 1000
 shot home                    # the idle screen: no clock in the bar
 key center
-key up
-key center
+key center                   # Settings, as before
 expect settings/settings
 key down
 key down
@@ -80,6 +80,7 @@ key up
 key up
 key center
 expect settings/display
+key down
 key down
 key down
 key down

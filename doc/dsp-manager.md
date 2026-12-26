@@ -49,10 +49,10 @@ FW89's codecs leave their frames to the ARM's decoders meanwhile. Claims count.
 
 ## Power
 
-`dsp_power_down()` tries PW_DOWN and gates the DSP clock when the stream refuses it, which it does
-after a normal boot (boot fact 20); the stock firmware gates the clock too. The wake-up is clock-on,
-or reset, FAST and BRANCH after an accepted PW_DOWN. It returns -EBUSY while PCM plays, a command
-runs or a hold is taken.
+`dsp_power_down()` sends IDLE, waits until the DSP has stopped its clock and then gates it, as the
+stock does (boot fact 46); a DSP that doesn't stop within 1 ms has its clock cut. The wake-up is
+clock-on. It returns -EBUSY while PCM plays, a command runs or a hold is taken. powerd calls it 4 s
+after the last hold ended ([powerd.md](powerd.md)).
 
 ## PCM output
 
@@ -77,7 +77,7 @@ the stock's audio script ([audiod.md](audiod.md#routing)). Volume has 16 steps, 
   command flags and does nothing ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 30), so everything looks
   refused;
 - no answer after the gated clock comes back;
-- PW_DOWN not answered at all (which isn't a refusal).
+- IDLE not answered at all (which isn't a refusal).
 
 A writer that waits 100 ms for a block request pings the DSP (`dsp_check()`), so a hang is noticed
 during playback that sends no commands. A DSP that answers but hasn't asked for a block for a second is
@@ -95,9 +95,8 @@ restarted after hang (<why>) in <us> us, restart <n>` or `dsp: restart after han
 `dsp_irq_pending()` true), and the codec groups and chained commands stop.
 
 **The restart** happens at the next power hold or command: the pipe locks are taken once (so
-commands already sent end), the slots freed, then reset and the whole stream again. Not FAST, which
-restores only what PW_DOWN saved; the records also restore the idle loop's words that FW89's hook
-replaced. A boot that fails leaves the DSP off, as one that fails at start.
+commands already sent end), the slots freed, then reset and the whole stream again. The
+records also restore the idle loop's words that FW89's hook replaced. A boot that fails leaves the DSP off, as one that fails at start.
 
 **What each user does** when `dsp_restart_count()` has gone up:
 
@@ -117,7 +116,7 @@ never take this lock: after a paging block they send IDLE only when layer 1 has 
 (`dsp_l1_alone()`), as the stock ([gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 69).
 
 **Tests.** `test/host/platform/test_dsp.c` runs the manager, PCM and the codecs over a fake DSP: the
-hang detections, the PW_DOWN and wake-up cases, no false hang with answers in between, the restart,
+hang detections, the idling and wake-up cases, no false hang with answers in between, the restart,
 the latches, a boot that fails, and PCM order across IDLE. `fw89 dsp-hang` (debug images) stops the
 DSP by writing `dint; brr` over the idle loop (boot fact 27): `test/emu/dsp_hang_test.py` plays a
 WAV, hangs the DSP and checks the restart, the rest of the track, layer 1 back on the cell and the

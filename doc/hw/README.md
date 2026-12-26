@@ -71,6 +71,7 @@ Step-by-step, where order matters.
 | [watchdog.md](watchdog.md) | the SCU watchdog and the PMIC's |
 | [interrupts.md](interrupts.md), [timers.md](timers.md) | vectors, VIC, FIQ; system tick and clock source |
 | [rtc.md](rtc.md) | the real-time clock |
+| [alarm-stock.md](alarm-stock.md) | the stock's alarm clock, its start by the RTC, time zones and summer time |
 | [dma.md](dma.md) | DMA channels, the shared request line, USART1's transmitter |
 
 ### Flash and card
@@ -149,6 +150,7 @@ Step-by-step, where order matters.
 | File | What |
 |---|---|
 | [stock-java.md](stock-java.md) | the stock's Java VM |
+| [stock-organizer.md](stock-organizer.md) | the stock's ringtone switch, appointments and birthdays |
 
 ### SGOLD phones (PMB8875)
 

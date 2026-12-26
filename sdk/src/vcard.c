@@ -367,9 +367,38 @@ static void add_number(struct vcard_reader *r, const struct property *p, const c
 	r->cut = true;
 }
 
+/* 1980-05-21 and 19800521, also with a time after them, and without a year --05-21, --0521. Apple
+   writes the year 1604 for none. */
+static void birthday(const char *v, struct fw89_birthday *b) {
+	unsigned y = 0, m, d;
+	int n;
+	if (!strncmp(v, "--", 2))
+		n = 1 + sscanf(v + 2, v[4] == '-' ? "%2u-%2u" : "%2u%2u", &m, &d);
+	else
+		n = sscanf(v, strlen(v) > 4 && v[4] == '-' ? "%4u-%2u-%2u" : "%4u%2u%2u", &y, &m, &d);
+	struct fw89_birthday to = {
+	        .year = (uint16_t)(y == 1604 ? 0 : y), .month = (uint8_t)m, .day = (uint8_t)d, .remind = -1};
+	if (n == 3 && m && vcard_birthday_ok(&to)) {
+		b->year = to.year;
+		b->month = to.month;
+		b->day = to.day;
+	}
+}
+
+bool vcard_birthday_ok(const struct fw89_birthday *b) {
+	static const uint8_t days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	if (!b->month)
+		return true;
+	bool leap = !b->year || (!(b->year % 4) && (b->year % 100 || !(b->year % 400)));
+	return b->month <= 12 && b->day && b->day <= days[b->month - 1] &&
+	       (b->month != 2 || b->day < 29 || leap) && (!b->year || (b->year >= 1800 && b->year <= 2200)) &&
+	       b->remind >= -1 && b->remind < 24 * 60;
+}
+
 static void add_property(
         struct vcard_reader *r, struct property *p, struct fw89_contact *c, struct vcard_names *names) {
-	static const char *const known[] = {"FN", "N", "ORG", "NICKNAME", "TEL", "EMAIL", "NOTE"};
+	static const char *const known[] = {"FN", "N", "ORG", "NICKNAME", "TEL", "EMAIL", "NOTE",
+	        "BDAY", "X-FW89-REMIND"};
 	unsigned k = 0;
 	while (k < sizeof(known) / sizeof(known[0]) && strcasecmp(p->name, known[k]))
 		k++;
@@ -406,10 +435,20 @@ static void add_property(
 			if (!c->email[0])
 				text(v, c->email, sizeof(c->email), false, false);
 			break;
-		default:
+		case 6:
 			if (!c->note[0])
 				text(v, c->note, sizeof(c->note), false, true);
 			break;
+		case 7:
+			if (!r->birthday.month)
+				birthday(v, &r->birthday);
+			break;
+		default: {
+			unsigned h, m;
+			if (strlen(v) == 4 && sscanf(v, "%2u%2u", &h, &m) == 2 && h < 24 && m < 60)
+				r->birthday.remind = (int16_t)(h * 60 + m);
+			break;
+		}
 	}
 }
 
@@ -471,6 +510,7 @@ int vcard_next(struct vcard_reader *r, struct fw89_contact *c) {
 	if (!r->in_card) {
 		memset(c, 0, sizeof(*c));
 		memset(&r->names, 0, sizeof(r->names));
+		r->birthday = (struct fw89_birthday){.remind = -1};
 		r->nested = 0;
 		r->agent = r->cut = false;
 		if (r->begun)
@@ -521,7 +561,8 @@ static void put_line(struct writer *w, const char *key, const char *value, const
 	w->column = 0;
 }
 
-int vcard_write(const struct fw89_contact *c, char *buf, size_t cap) {
+int vcard_write(
+        const struct fw89_contact *c, const struct fw89_birthday *b, char *buf, size_t cap) {
 	static const char *const tel[] = {[FW89_NUMBER_MOBILE] = "TEL;TYPE=CELL:",
 	        [FW89_NUMBER_HOME] = "TEL;TYPE=HOME:",
 	        [FW89_NUMBER_WORK] = "TEL;TYPE=WORK:",
@@ -538,6 +579,18 @@ int vcard_write(const struct fw89_contact *c, char *buf, size_t cap) {
 		put_line(&w, "EMAIL:", c->email, "");
 	if (c->note[0])
 		put_line(&w, "NOTE:", c->note, "");
+	if (b->month) {
+		char date[24];
+		if (b->year)
+			snprintf(date, sizeof(date), "%04u-%02u-%02u", b->year, b->month, b->day);
+		else
+			snprintf(date, sizeof(date), "--%02u%02u", b->month, b->day);
+		put_line(&w, "BDAY:", date, "");
+		if (b->remind >= 0) {
+			snprintf(date, sizeof(date), "%02d%02d", b->remind / 60, b->remind % 60);
+			put_line(&w, "X-FW89-REMIND:", date, "");
+		}
+	}
 	put_line(&w, "END:VCARD", "", "");
 	return w.n <= cap ? (int)w.n : -E2BIG;
 }

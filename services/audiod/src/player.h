@@ -34,6 +34,25 @@ struct player_levels {
 	bool direct;
 };
 
+struct player_voice {
+	unsigned int level;  /* 1 to AUDIOD_CALL_VOLUME_MAX */
+	unsigned int output; /* AUDIOD_OUT_* */
+	bool muted;          /* the microphone */
+};
+
+/* A tone of notes (doc/hw/srt.md), for the ringer or the DSP's tone generator. */
+struct player_tone {
+	const uint16_t *words; /* an SRT stream, that stays; NULL: the stock's */
+	size_t n;
+	uint16_t number; /* in the stock's table, from 1 */
+	uint8_t target; /* enum srt_target */
+	/* To the DSP. In a connected call its output and level count instead. */
+	uint8_t output; /* AUDIOD_OUT_* */
+	uint8_t step; /* the volume's; of a call's tone the level, 1 to AUDIOD_CALL_VOLUME_MAX */
+	bool call;    /* a call's own: also while one is connected, and before the music goes on */
+	bool endless; /* goes on when the call's route changes */
+};
+
 struct player_out_ops {
 	/* Optional digital-only route. Zero level means mute. */
 	uint16_t (*digital_gain)(unsigned level, uint16_t analog_trim);
@@ -67,14 +86,18 @@ struct player_out_ops {
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
 	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
-	/* An exclusive, connected handset call at this level, or another level for it; 0 ends it. */
-	void (*voice)(void *ctx, unsigned int level);
+	/* An exclusive, connected call, or what changed about it; level 0 ends it. */
+	void (*voice)(void *ctx, const struct player_voice *v);
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
-	/* A stock SRT tone (doc/hw/srt.md): value AUDIOD_SRT() with the route's volume step in bits
-	 * 20-27; 0 stops the tone. NULL: -ENOSYS. Called from the output thread, without the lock. */
-	int (*srt)(void *ctx, uint32_t value);
+	/* Starts a tone, or stops it (NULL). tone_active(): it still plays; when it doesn't, the
+	 * player stops it, to close its route. Called from the output thread, without the lock. */
+	int (*tone)(void *ctx, const struct player_tone *tone);
+	bool (*tone_active)(void *ctx);
+	/* The stock's tone n, from 1, as an SRT file in memory that stays; -ENOENT after the last. The
+	 * ones that make no sound are left out. NULL: there are none. */
+	int (*stock_tone)(unsigned int n, const uint8_t **data, size_t *size);
 	/* Direct output (doc/mp3-dsp.md "Direct output"); NULL direct_granule: none. Called from
 	 * the output thread without the lock. After start(): the DSP synthesizes and plays the
 	 * granules of a track with channels (1 or 2) itself, at Q15 gain (32768: unity). A granule
@@ -93,11 +116,11 @@ struct player_out_ops {
 	/* Takes back the frames of the last granules that a wireless sink hasn't been sent; the
 	 * track goes on with them on the ARM after a stop() (NULL: none). Called with the lock. */
 	size_t (*direct_left)(void *ctx);
-	/* The microphone (NULL: none): capture_start() at rate gives the samples a block,
+	/* The microphone (NULL: none): capture_start() at rate, the headset's for AUDIOD_OUT_HEADSET,
 	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
 	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while
 	 * nothing plays. */
-	int (*capture_start)(void *ctx, unsigned int rate);
+	int (*capture_start)(void *ctx, unsigned int rate, unsigned int output);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
 	void (*aac_source)(unsigned rate, unsigned bitrate);
@@ -159,7 +182,8 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
-void player_voice(struct player *p, bool active);
+/* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
+void player_voice(struct player *p, bool active, unsigned int output, bool muted);
 /* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
 int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
@@ -185,6 +209,8 @@ void player_beep_stop(struct player *p);
 int player_tone(struct player *p, uint32_t tone);
 /* A stock SRT tone: AUDIOD_SRT()'s value; 0 stops it. */
 int player_srt(struct player *p, uint32_t value);
+/* A call's tone (call_tone.h) in the place of any other, or its end (NULL). */
+int player_call_tone(struct player *p, const struct player_tone *tone);
 
 /* MIDI data as the current track (Java's players); the player keeps a copy. loops 0 or 1: once,
  * -1: for ever. level 0-100 scales the synth (VolumeControl), under the media volume. */

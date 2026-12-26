@@ -70,6 +70,7 @@
 	X(POWERD_REQ_VIBRATE,      0x020D) \
 	X(POWERD_REQ_UPDATE,       0x020E) /* writes a firmware update, then a reset */ \
 	X(POWERD_REQ_SLIDER,       0x020F) /* the slider moved: struct powerd_req's value */ \
+	X(POWERD_REQ_ALARM,        0x0210) /* an alarm rings in a phone that isn't on, or is over */ \
 	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(POWERD_EVT_BATTERY,      0x0241) /* BUS_TOPIC_BATTERY, with the rest of powerd's events */ \
 	X(POWERD_EVT_SCREEN,       0x0242) \
@@ -118,12 +119,14 @@
 	X(AUDIOD_REQ_CAPTURE,      0x0413) \
 	X(AUDIOD_REQ_CAPTURE_STOP, 0x0414) \
 	X(AUDIOD_REQ_RING,         0x0415) \
+	X(AUDIOD_REQ_CALL,         0x0416) \
 	X(AUDIOD_EVT_STATE,        0x0440) \
 	X(AUDIOD_EVT_TRACK,        0x0441) \
 	X(AUDIOD_EVT_ERROR,        0x0442) \
 	X(AUDIOD_EVT_END,          0x0443) \
 	X(AUDIOD_EVT_VOLUME,       0x0444) /* u.value: the level a headset's own keys set */ \
 	X(AUDIOD_EVT_BUTTON,       0x0445) /* u.value: the wired headset's button, enum audiod_button */ \
+	X(AUDIOD_EVT_CALL,         0x0446) /* u.call: the call's loudspeaker or microphone switched */ \
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
 	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
 	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \
@@ -162,6 +165,7 @@
 	X(JAVA_EVT_FRAME,          0x0A42) /* BUS_TOPIC_JAVA: a MIDlet put a new frame in the frame buffer */ \
 	X(JAVA_EVT_PROGRAMS,       0x0A43) /* BUS_TOPIC_JAVA: the list of Java programs changed (fw89/system/jars.h) */ \
 	X(JAVA_REQ_SHOWN,          0x0A05) /* to BUS_EP_JAVA, no reply: struct java_shown (the run's screen in front or not) */ \
+	X(JAVA_REQ_FRONT,          0x0A06) /* to BUS_EP_JAVA, no reply: struct java_shown (the user sees the MIDlet or not) */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)

@@ -69,6 +69,15 @@ static void keep(char *dst, const char *name) {
 	snprintf(dst, MUSIC_NAME_MAX + 1, "%s", name);
 }
 
+static bool is_audio(const struct music_folder *f, const char *name) {
+	if (strcasecmp(fw89_path_ext(name), "srt"))
+		return fw89_file_kind(name) == FW89_FILE_AUDIO;
+	/* A tone or subtitles: the file tells. */
+	char path[sizeof(f->dir) + MUSIC_NAME_MAX + 2];
+	snprintf(path, sizeof(path), "%s/%s", f->dir, name);
+	return fw89_file_kind(path) == FW89_FILE_AUDIO;
+}
+
 /* One read of the folder; at_ix: the number of a file wanted by its place in directory order. */
 static int walk(struct music_folder *f, struct walk *w, uint32_t at_ix) {
 	memset(w, 0, sizeof(*w));
@@ -79,8 +88,7 @@ static int walk(struct music_folder *f, struct walk *w, uint32_t at_ix) {
 	struct dirent *e;
 	while (w->n < MUSIC_FOLDER_MAX && (e = readdir(d))) {
 		const char *name = e->d_name;
-		if (e->d_type == DT_DIR || fw89_file_kind(name) != FW89_FILE_AUDIO ||
-		        strlen(name) > MUSIC_NAME_MAX)
+		if (e->d_type == DT_DIR || strlen(name) > MUSIC_NAME_MAX || !is_audio(f, name))
 			continue;
 		uint32_t k = w->n++;
 		int c = order(name, f->name);

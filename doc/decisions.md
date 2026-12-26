@@ -243,7 +243,8 @@ one command loop that every component adds to; release images have no console co
 
 `fw89_main` boots the DSP in every build: after charge-only mode if the phone started in it, and at
 the first sound in an SGOLD RAM image. A refused stream is logged and leaves audio unavailable,
-nothing else. Power-down tries PW_DOWN and falls back to gating the DSP clock, as the stock does.
+nothing else. 4 s after its last use the DSP is told to idle, and its clock is stopped once it has, as the
+stock does; when the screen goes off, at once.
 Volume step 1 is mute; the gain of each step is what the stock's audio script writes (D85).
 [dsp-manager.md](dsp-manager.md), [audiod.md](audiod.md#volume)
 
@@ -442,7 +443,7 @@ settings and the time are kept.
 
 ## D51. Files works on POSIX paths and copies safely
 
-Files shows drives instead of paths, and hides the system folders. Copying, moving and deleting run on
+Files shows drives instead of paths. Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
 can't be deleted keeps the copy and says so. "Same name" ignores case and accents. Times on
 the card are local, as on a PC, and those on `/data` UTC. See [ui/README.md](ui/README.md#file-manager).
@@ -488,9 +489,9 @@ See [browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh).
 
 ## D60. The multi-tap editor's keys are the stock's
 
-The letter cycles are the EL71 firmware's own tables. FW89's own are the upper case of the Cyrillic
-table (the stock has none), the candidate strip and the symbol sheet's order. A short `#` changes the
-case and never reaches `123`, which is a held `#`; a held `*` changes the alphabet. See
+The letter cycles are the EL71 firmware's own tables. FW89's own are the candidate
+strip and the symbol sheet's order. A short `#` steps through the modes, `123` included, as the stock's; a
+held `#` lists them. See
 [ui/README.md](ui/README.md#multi-tap-editor).
 
 ## D61. phoneME's CLDC VM with FW89's own MIDP 2.0 ships with every build, which makes an image GPL-2.0
@@ -751,7 +752,7 @@ only as a test reference. [audiod.md](audiod.md#routing),
 ## D86. The phone sleeps through the SCCU as the stock does, with the radio on or off
 
 Below 6.5 MHz the idle thread enters the SCCU deep sleep, with the stock's sequence and values, only
-when every client (the PMIC watchdog, the OS timers, layer 1) gives at least 8 frames. The stock is
+when every client (the PMIC watchdog, the OS timers, layer 1) leaves more than 8 frames (the stock: 8 or more). The stock is
 matched in everything, including no sleep with a cable on the connector. Kept without a stock
 counterpart: a sleep ends 200 ms before the watchdog lease (D34) would run out, and the time across
 a sleep is measured rather than assumed, because whether the STM stops on a phone is unknown. With
@@ -905,10 +906,10 @@ restores the pin. The SRT ringer (D105) changes the period per note through the 
 
 `lib/srt` reproduces the stock player's parser, note lengths, loops and PMIC write order, because
 the tones are the phone's own sounds and the stock's timing is the reference. The 42 tones are
-bundled from the owner's fullflash at build time by hash. Not reproduced: the crescendo table (not
-recovered; the gain is set at once), DSP command 7 (a tone for the DSP alone is silent) and which
-event selects which tone. The ringer's pitch can only be checked on a phone. Vibration notes go to
-powerd, which owns the motor for all users. [hw/srt.md](hw/srt.md), [hw/vibra.md](hw/vibra.md)
+bundled from the owner's fullflash at build time by hash. They can be ringtones, and `.srt` files play in
+Music and Files. A call's own tones (ringing, waiting, busy, failed) are FW89's streams with the stock's
+frequencies and causes; the one after a call sounds where the call was heard. The ringer's pitch can
+only be checked on a phone. Vibration notes go to powerd, which owns the motor for all users. [hw/srt.md](hw/srt.md), [hw/vibra.md](hw/vibra.md)
 
 ## D106. Helix decodes MP3 and AAC-LC on the ARM; PacketVideo takes what Helix can't
 
@@ -1618,3 +1619,93 @@ Details: [storage.md](storage.md).
   copy thousands of switches.
 
 Details: [storage.md](storage.md).
+
+## D168. The alarm is the stock's, with ten of them and a safer end
+
+An alarm starts a phone that is off through the RTC, rings, returns after a snooze and switches off again as
+the stock's does ([hw/alarm-stock.md](hw/alarm-stock.md)). FW89 differs where the stock's way would lose
+something or can't be known:
+
+- **Ten alarms with names stay**, where the stock has one.
+- **An empty battery doesn't ring.** A phone that the alarm starts below the empty voltage goes off again,
+  and that alarm is lost.
+- **A crash that an alarm falls into** ends in the alarm mode, since the RTC doesn't tell whether the phone
+  was off. A restart that FW89 makes itself is a normal start.
+- **The keys that are unknown in the stock's table** are taken to be the volume keys, play and music.
+- **The slider does nothing to a ringing alarm** (owner, 2026-12-26).
+- **The SGOLD phones** have no start modes yet: the alarm starts them, and rings in a normal start.
+
+Details: [ui/README.md](ui/README.md#alarm), [powerd.md](powerd.md).
+
+## D169. The time zone is a region with today's rules, and the network counts more
+
+The stock's regions have the summer time rules of 2003, many of them wrong now.
+
+- **A region is a city**, with the rules of the build host's IANA tzdata; an update brings newer ones. A plain
+  offset stays possible.
+- **The network's offset is never added to.** Where it contradicts the region it holds until the network
+  agrees with the region again; around a change of the clock a day's difference is no contradiction.
+- **Choosing a region the network contradicts turns Automatic time off**, or the choice would be undone.
+- **An hour that comes twice** means the first one, for alarms too, and one that is skipped is moved on.
+- **A file's time is converted with the offset of its own day**, on the card as on the phone, not with that of
+  now: a picture of January shows the same time in July, and what remembers files by their time doesn't
+  take them for changed when summer time begins.
+
+Details: [ui/README.md](ui/README.md#date-and-time), [storage.md](storage.md).
+
+## D170. FW89 takes over the stock's alarm and region once, and writes nothing back
+
+At its first start, while it has no settings and no alarms of its own, FW89 reads the stock's alarm file and
+the region in EEFULL. It never writes either, so the stock keeps what it had. The stock's tone isn't taken
+over. A region without a clear place today becomes its offset.
+
+Details: [hw/alarm-stock.md](hw/alarm-stock.md#between-the-stock-and-fw89).
+
+## D171. The main menu and speed dial open named targets, and Other has the rest
+
+- **A place or a key stores a name** (`app:`, `java:`, `set:`, and `tel:` for speed dial), never a position, so
+  it holds over updates. A target that isn't there is dimmed, says why, and comes back by itself.
+- **Only what the user changed is stored**, so a new default reaches everyone who left that place alone.
+- **`*` is always Other**: About, then by name every app of the image that the menu doesn't show. Packages
+  and Java programs are in Apps instead, also while the menu shows them.
+- **In the dialler digits are for numbers**: a held digit opens an app or a page only from the idle screen.
+- Rows that act at once (Reset settings, Erase drives, Drive sizes) can't be targets.
+- Reset settings clears the menu and the keys for apps and pages; phone numbers stay.
+
+Details: [ui/README.md](ui/README.md#targets).
+
+## D172. A MIDlet may use the user's files, but nothing of FW89's
+
+It gets both drives without a question, as on the stock with its files allowed. Closed to it are FW89's
+own folder on either, other MIDlets' data and everything outside the drives. The natives check this,
+below every Java class. See [java.md](java.md).
+
+## D173. Reminders share the alarm's dialog and clock, and come after it
+
+- Appointments and birthdays start a phone that is off, which then goes off again without a question.
+- The Calendar hands its reminders to the UI, which keeps a copy: a reminder needs no app that runs.
+- During a call a reminder waits 5 minutes; the stock dismisses it. Unanswered for 45 s it is a missed one.
+- Reminder times come from a list, and a birthday has no actions such as a call.
+
+See [ui/README.md](ui/README.md).
+
+## D174. Packet data follows the stock, with four differences
+
+- MM waits 30 s for the combined packet registration, not for all five attempts: a packet channel that
+  doesn't work mustn't cost the calls.
+- Cause 8 ends packet service after any routing area update, as TS 24.008 asks; the stock counts a failure.
+- After two packet accesses without an answer and no other cell found, the 13 s pause follows again; the
+  stock sets no timer there.
+- The PTCCH counts only on the channel's own timeslot, as FW89 uses one.
+
+See [gsm.md](gsm.md).
+
+## D175. A call is taken up again as in the stock, but END ends every call
+
+- END while the phone looks for a cell ends a held call too. The stock keeps it and sends the DISCONNECT later.
+- The carriers are ordered by one new power measurement, not by the averages of the last 5 s.
+- The loss sounds at the profile's level. The stock's second tone, for the call's return, is left out: the
+  speech path is open again by then.
+- A cell that doesn't allow the re-establishment isn't tried (TS 45.008). No such check was found in the stock.
+
+See [gsm.md](gsm.md#a-lost-radio-link).

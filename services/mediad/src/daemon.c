@@ -716,7 +716,7 @@ static int setup(struct daemon *d) {
 	mediad_config_default(&mc);
 	memcpy(mc.roots, d->cfg.roots, sizeof(mc.roots));
 	mc.local_root = MEDIAD_ROOT_CARD;
-	mc.zone = rtc_zone;
+	mc.local_time = rtc_local;
 	mc.cache_dir = d->cfg.cache_dir;
 	mc.playlist_dir = d->cfg.playlist_dir;
 	for (unsigned i = 0; i < MDT_SIZES; i++)

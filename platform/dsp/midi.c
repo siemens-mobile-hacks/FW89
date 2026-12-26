@@ -47,6 +47,7 @@
 #define STOCK_TABLE_WORDS 0x112Du
 #define STOCK_WAVE_WORDS  0x155Du
 #define TABLE_INDEX_WORDS 0x900u
+#define DRUM_PANS         47u
 
 static const uint16_t buffer_on[] = {0x0500, 0x4B6D, 0x0500, 0x03E9};
 
@@ -98,6 +99,8 @@ static int find_bank(void) {
 		return -EBADMSG;
 	midi.bank.stock = e.size == (STOCK_TABLE_WORDS + STOCK_WAVE_WORDS) * 2 &&
 	                  e.extra == STOCK_TABLE_WORDS;
+	if (!dsp_bundled_entry(DSP_STOCK_DRUM_PANS, 0, &e) && e.size == DRUM_PANS)
+		midi.bank.drum_pans = e.data;
 	return 0;
 }
 
@@ -232,7 +235,8 @@ static int download(void) {
 /* The stock start (fact 5), up to the start command: the script's request (the synth on, its
  * graph and the path, D85), then the waves. */
 static int configure(const struct dsp_personality *pe, unsigned int volume) {
-	const struct audio_route_config route = {midi.output, RATE, pe->midi_channels, volume};
+	const struct audio_route_config route = {
+	        .output = midi.output, .rate = RATE, .channels = pe->midi_channels, .step = volume};
 	int ret = audio_route_open(AUDIO_ROUTE_MIDI, &route);
 
 	return ret < 0 ? ret : download();

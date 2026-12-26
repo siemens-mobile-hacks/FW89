@@ -48,7 +48,7 @@
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
- *                        loops N", "ring off" and the ringing's vibration.
+ *                        loops N", "ring off", "beep ID level L" and the ringing's vibration.
  *   headset volume 0..20  audiod's event for a headset's own volume keys
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
@@ -124,8 +124,8 @@ enum rtc_state rtc_state(void) {
 	return rtc;
 }
 
-void rtc_set_zone(int minutes) {
-	(void)minutes;
+void rtc_set_zone(const struct rtc_zone *zone) {
+	(void)zone;
 }
 
 static uint32_t now_ms;
@@ -447,6 +447,10 @@ static void audiod_serve(void) {
 			else
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring off%s",
 				        a.u.ring.flags & AUDIOD_RING_RESUME ? " resume" : "");
+		} else if (m.h.type == AUDIOD_REQ_BEEP && a.u.value >> 8 && sounds &&
+		           (a.u.value & 0xFF) != AUDIOD_BEEP_KEY && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0])) {
+			snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "beep %u level %u",
+			        (unsigned)a.u.value & 0xFF, (unsigned)a.u.value >> 8);
 		}
 		pthread_mutex_unlock(&tel_lock);
 		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
@@ -617,7 +621,8 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds", "messages.draft"};
+	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
+	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -684,6 +689,20 @@ uint32_t ui_port_us(void) {
 const uint16_t *ui_port_frame(uint32_t *frames) {
 	*frames = 0;
 	return NULL;
+}
+
+void ui_port_alarm(int64_t utc) {
+	(void)utc;
+}
+
+int64_t ui_port_alarm_started(void) {
+	return 0;
+}
+
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOENT;
 }
 
 void ui_port_switch_off(void) {
@@ -1141,7 +1160,7 @@ int main(int argc, char *argv[]) {
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
 			sdk_port_set_dirs(out, out);
-			if (speed_write(7, ""))
+			if (speed_write(7, NULL))
 				fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
@@ -1155,7 +1174,7 @@ int main(int argc, char *argv[]) {
 			remove(file);
 			sdk_port_set_dirs(dir, dir);
 			for (unsigned i = 1; i <= 9; i++)
-				if (speed_write(i, ""))
+				if (speed_write(i, NULL))
 					fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}

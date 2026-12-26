@@ -1471,8 +1471,10 @@ void files_options(fw89_screen *s) {
 	}
 	uint8_t ops[OPT_COUNT];
 	unsigned n = option_list(d, e, ops);
+	char path[FOP_PATH_MAX];
+	entry_path(path, sizeof(path), d, e->name);
 	const char *open =
-	        !e->dir && fw89_file_kind(e->name) == FW89_FILE_AUDIO ? "files.play" : "files.open";
+	        !e->dir && fw89_file_kind(path) == FW89_FILE_AUDIO ? "files.play" : "files.open";
 	for (unsigned i = 0; i < n; i++)
 		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);
 	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, option_chosen);
@@ -1606,13 +1608,9 @@ static void show_info(fw89_screen *from, const char *path, const struct fop_scan
 		free(song);
 	}
 	if (st.st_mtime > 0) {
-		int32_t tz = 0;
-		struct tm tm;
-		fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz);
-		time_t t = st.st_mtime + (time_t)tz * 60;
-		gmtime_r(&t, &tm);
-		snprintf(a, sizeof(a), "%02d.%02d.%04d %02d:%02d", tm.tm_mday, tm.tm_mon + 1,
-		        tm.tm_year + 1900, tm.tm_hour, tm.tm_min);
+		struct fw89_datetime t = {0};
+		fw89_local_time((uint32_t)st.st_mtime, &t);
+		snprintf(a, sizeof(a), "%02d.%02d.%04d %02d:%02d", t.mday, t.mon, t.year, t.hour, t.min);
 		add(in, "files.modified", a);
 	}
 	char parent[FOP_PATH_MAX];

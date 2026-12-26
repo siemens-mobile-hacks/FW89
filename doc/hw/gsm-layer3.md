@@ -9,8 +9,6 @@ air: there is no 2G network to test on.
 | Subject | What the stock does | Addresses |
 |---|---|---|
 | ASSIGNMENT FAILURE | cause **0x6F** when the new channel doesn't answer; sent on the old channel | A0E3BEC2, A0E3BC18 |
-| HANDOVER FAILURE | cause **8** (handover impossible) after a failed access, **3** when the handover timer ends; sent on the old channel | A0E3BFB2, A0E3C00E, A0E3BC18 |
-| Unknown target cell | looked for during up to 4 s, then refused | A0E3C2DE |
 | Starting time | counted by layer 1 in frames; the channel changes in that frame | A0A71BEA |
 | Cipher Mode Setting element present | checked first: **0x6F** when ciphering is wanted and no CIPHERING MODE COMMAND was carried out in this connection, **0x5F** for an algorithm the phone doesn't have | A0E3AE50 |
 | Element absent | the present setting goes to the new channel | A0DAE296 |
@@ -18,6 +16,22 @@ air: there is no 2G network to test on.
 
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
+
+### Handover
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Order of things | the link is suspended, then the cell is looked for, always, for up to **4 s**; the starting time is corrected to the new cell's frames afterwards | A0E3C3F6, A0E3C2DE, A0E3C1BC |
+| Non-synchronised | access bursts until PHYSICAL INFORMATION, whose timing advance is taken; T3124 is **675 ms** on an SDCCH, else **320 ms** | A0E3BF26, A0E3C090 |
+| Synchronised | the advance is the old one plus the difference of the two cells' frame starts: (x + 2) / 4 with x in TPU ticks, x above 5000 taken as negative; a little under zero is 0 | A0DAD594 |
+| Out of range (above 63) | cause 8, or 63 with the command's NCI bit | A0DAD594, A0E3BFF4 |
+| Pre-synchronised | the command's timing advance, **1** without one | A0DAE34C |
+| Pseudo-synchronised | refused with cause **0x5F** before anything is left | A0DAE34C |
+| HANDOVER COMPLETE | with the mobile time difference when the command's ROT bit asks: old minus new frame number × 2500 + (x + 2) / 4 + the old advance, 21 bits | A0DAD594, A0E3BD04 |
+| HANDOVER FAILURE | on the old channel: cause **0** when the cell isn't found, **3** when T3124 ends, **8** after a failed access | A0E3BB54, A0E3C264, A0E3C00E, A0E3BFB2, A0E3BC18 |
+
+FW89 follows this (`mobile-handover.patch`), but doesn't take the synchronised advance modulo 256: there a
+difference far out of range can come back as a valid one.
 
 ## Access to a cell
 
@@ -94,6 +108,128 @@ values are in the table A1000888.
 | The counter | starts at 90 / BS_PA_MFRMS; 4 down for a bad block, 1 up for a good one, never above the start | A0DAAA90, A0DADB98 |
 | Below 1 | starts again and a cell is selected again | A0DADB98 |
 
+## Registration for packet data
+
+GMM in EL71 v45. How often it asks and what ends an attach is in
+[gsm-l1.md](gsm-l1.md#gprs-attach-and-pdp-retries-on-el71). *Status* is the update status of TS 24.008,
+as the SIM keeps it.
+
+### Another cell
+
+After each cell selection MM hands the cell to GMM (A0DA3208, A0D866AC).
+
+| Registered, and the new cell | What the stock does | Addresses |
+|---|---|---|
+| is in another routing area | status "not updated" and stored on the SIM, foreign TLLI, T3302 stopped, attempts counted anew, ROUTING AREA UPDATE REQUEST | A0E095A0, A0E0A4D4, A0E075F8 |
+| is in the same area, but an update is due or the status isn't "updated" | an update, the attempts not anew | A0E095A0 |
+| is in the same area, READY timer running, or the network asked for cell notification | an LLC frame (cell update) | A0E08366 |
+| is in the same area, READY timer not running | nothing | A0E095A0 |
+| belongs to another network | as above; the negotiated T3302 is forgotten too | A0E095A0 |
+
+| During | another routing area | another cell of it | Addresses |
+|---|---|---|---|
+| a routing area update | the procedure from the start, with the foreign TLLI | an LLC frame while T3330 runs | A0D87068 |
+| an attach | the procedure from the start | an LLC frame while T3310 runs | A0EF42BE |
+
+A circuit connection that excludes packet data stops all this until it ends (substate 2).
+
+### The update
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| LLC | suspended with the request, resumed only when an update was accepted | A0E0822C, A0E08270, A0D86CB0 |
+| Request | type, follow-on, the packet key's sequence number, old area, P-TMSI signature if there is one, READY timer if set, TMSI status in a combined one without TMSI, capabilities, PDP context status always | A0E08B30 |
+| COMPLETE | only when the accept brought a P-TMSI or a TMSI. An attach accept without either is followed by a cell update in READY | A0E084DA |
+| Fifth failure | T3302, status "not updated" and stored, foreign TLLI, MM told if it was combined. **The phone stays registered** | A0D86A2A |
+| Causes 13 and 15 | status "roaming not allowed" and stored, the area goes to the roaming list, MM told. The phone stays registered | A0D86B14, table A0D86B60 |
+| Causes 48 to 63 | a failure; the next try in another cell at once | A0D86AA8 |
+| Cause 8 in a combined update | MM told, detached; in any other a failure. FW89 ends packet service in both, as TS 24.008 4.7.5.1.4 asks | A0D86B14 |
+| Equivalent networks | from the accept; none clears them. A reject clears them except with causes 12, 14 and 15 | A0E08412, A0E085B8, A0D86B14 |
+| Contexts missing in the accept's PDP context status | ended | A0E23B62 |
+| T3312 without service | the update is made up for later | A0E09ADE |
+
+### For calls and data together
+
+In network mode of operation I one procedure registers the phone for both.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Attach type | combined in mode I when MM isn't registered, no circuit connection; else GPRS only | A0D86054 |
+| Update type | combined in mode I, with IMSI attach unless GMM has registered MM already; a periodic one is periodic, but combined with IMSI attach when MM isn't registered | A0D86092, A0D860C6 |
+| MM's own update | left out in mode I while GMM can do it, unless GMM failed in this very cell; T3212 too, for the periodic routing area update stands for it | A0D42E4C, A0D86418, A0E385E4 |
+| Both accepted (attach result 3, update result 1) | MM is registered: T3212 and T3211 stop; the accept's TMSI is taken, its IMSI deletes the TMSI | A0E08412, A0E31C7E |
+| Accepted for data only, cause 2 | the SIM is invalid for calls, data goes on | A0E31C7E |
+| Accepted for data only, causes 16, 17, 22 | combined updates with IMSI attach after T3311; after the fifth failure none until T3302, and MM updates itself | A0E09C34, A0D86A2A |
+| Refused | MM takes causes 2, 3, 6, 8, 11, 12, 13 and 15 as from a LOCATION UPDATING REJECT | A0E31C7E, A0D86B14 |
+| Detach by the network with cause 2 | the SIM is invalid for calls, data goes on; an IMSI detach is answered with a combined update | A0E091E0 |
+| Detach by the phone | combined in mode I when GMM registered MM | A0D86194 |
+
+FW89 differs in one point: MM waits 30 s for GMM, not through all five attempts.
+
+### On the SIM
+
+| File | Content | Written | Addresses |
+|---|---|---|---|
+| EF-LOCIGPRS (6F53) | P-TMSI 0–3, signature 4–6, routing area 7–12, status 13; status 2 or above 3 is read as 3, area code 0000 as FFFE | after an accept, a P-TMSI reallocation, a lost registration, a fifth failure, a move to another area, causes 13 and 15 | A0D86228, A0EF3AF6, A0D86246 |
+| EF-KcGPRS (6F52) | Kc 0–7, sequence number 8, 7 for none | after an authentication, and with a deleted identity | A0D86228, A0D86246 |
+
+The packet key is separate from the circuit one in EF-Kc. Neither file is written on a card that
+hasn't got both.
+
+### The end of a session
+
+* The phone ends a PDP context with DEACTIVATE PDP CONTEXT REQUEST (A0D94038) and waits 8 s for the
+  answer (T3390). It repeats the request on each expiry, five sends in all (A0D99354). While GMM is not
+  registered normally it waits for that and then repeats. After the fifth expiry the context is freed as
+  if the network had answered.
+* While it waits (A0D96EEC), four things end it: the accept, SM STATUS 81 or 98, and the network's own
+  deactivation request, which is answered. Everything else is ignored, a modification too (A0D983FA).
+
+FW89 does the same (`sm-deactivate.patch`). The interface goes down with the first request. FW89 has no
+command that ends a single session: the phone ends one that it cannot use, and switching packet data off
+detaches.
+
+### A change of a running session
+
+MODIFY PDP CONTEXT REQUEST (type 0x48, table A1009640) in an active context, A0D95FE6:
+
+| The request | Answer | Addresses |
+|---|---|---|
+| is short or has a bad element | SM STATUS 96 | A0D946B8 |
+| names LLC SAPI 0 or one that isn't 3, 5, 9 or 11 | the phone ends the context with cause 37 | A0D3EE02 |
+| offers a quality below the minimum the application asked for | the same | A0D3EECA |
+| else | MODIFY PDP CONTEXT ACCEPT (0x49, table A10094EC) first, then quality, SAPI, radio priority and address are stored and the user plane is told | A0D3EAC4 |
+| comes in a state without the context | SM STATUS 81 (unknown context) or 98 | A0D946B8 |
+
+FW89 does the same (`sm-modify.patch`, `modem-pdp-modify.patch`). It never asks for a minimum quality,
+so it takes any. SNDCP goes on with the new SAPI and that SAPI's default frame sizes, and a new IPv4
+address goes to the interface.
+
+### A circuit connection and packet data
+
+The phone does one at a time (class B). RR ends a packet transfer or access as soon as it wants a
+circuit channel. When the link is up (A0E3CD20) it tells MM, sends CLASSMARK CHANGE if the cell allows
+the early one, and then the suspension (A0E10B8A):
+
+* GPRS SUSPENSION REQUEST (type 0x34, A0E10AF6) goes out only when GMM is registered. It holds the TLLI
+  for the serving area, the stored routing area and a cause. The table A1009F01 turns the establishment's
+  cause into the message's:
+
+  | Connection for | Cause |
+  |---|---|
+  | location updating | 1 |
+  | an SMS | 2 |
+  | another service on an SDCCH (USSD) | 3 |
+  | the answer to a page | 5 |
+  | everything else: calls, emergency calls, re-establishment | 0 |
+
+* Only a CHANNEL RELEASE whose GPRS Resumption element has the ACK bit counts as resumed (A0E3BA24,
+  A0E10BE4). Without the element, without the bit or after a local release, GMM starts a routing area
+  update when the connection is over (A0E09794).
+
+FW89 does the same (`mobile-packet-suspend.patch`, `rlcmac-leave-channel.patch`,
+`port/inproc/l23_gprs_area.c`).
+
 ## Calls
 
 What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).
@@ -108,3 +244,29 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | EMERGENCY SETUP | has the bearer capability of a speech call. The emergency category is sent only when the USIM's list gives one; a GSM SIM's has none | A0D34554 |
 | Offered data or fax call | each parameter of the bearer is checked before the call is confirmed; the stock carries data, FW89 does not | A0D35688 |
 | Speech versions | full-rate AMR, half-rate AMR, EFR, half rate, in this order, with half rate preferred. A list in EELITE block 68 can change it; it is empty in the dump | A0D33A36, A0D33AAA, A0D33902 |
+
+## Call re-establishment
+
+When the radio link of a call is lost, the phone looks for a cell and asks it to go on with the call (TS 24.008, 4.5.1.6; TS 45.008, 6.7.2). A connection that the network released is not re-established.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Trigger | the radio link counter below 1 (message 23h to RR: 1 down for a bad SACCH block, 2 up for a good one), or a lost signalling link (message 3Ch). RR tells MM (message 5, cause 305h) and releases the link locally | A0DADBF4, A0E3BE92 |
+| MM | suspends every active connection and tells its owner; state 17, "wait for re-establishment" | A0E3788E, A0E3671C, A0F024D2 |
+| Calls kept | only those in the states active and modify. A call in any other state ends; when none is left, so does the attempt | A0E2B45A, A0FFE4E8, A0E2A89A, A0E2AEF6 |
+| Time to find a cell | **18 s** (3900 frames) | A0DA87C6, timer A8F38860 |
+| Cells tried | the serving cell and the cells of its neighbour list, at most **6**, with a permitted NCC | A0DAA21E, A0DB0138, A0DA870C, A0DA9822 |
+| None found | cause 309h to MM: the calls are released, and the ordinary cell selection goes on | A0DAA1C6, A0E37F30 |
+| Found | CM RE-ESTABLISHMENT REQUEST with key sequence, classmark 2, identity and, with a TMSI, the stored location area | A0E37F6E |
+| Channel request | the re-establishment causes, by the rate of the lost channel and the cell's NECI | A0E3CDB0 |
+| Answer | awaited for **15 s** (T3230). CM SERVICE ACCEPT or ciphering resumes all calls. CM SERVICE REJECT, the time's end or a failed access releases them; after the time's end the network gets another **10 s** to release the channel | A0E37E2C, A0E36C30, A0E3679C, A0E36E5C, A0E3716C, A0E37E1C |
+| Requests meanwhile | another call, hold, retrieve and modify are refused. Ending the last call ends the attempt at once | A0E2B68C, A0E2B6D6, A0E2B0E0, A0E2B6FE |
+| What the user gets | on the loss the "call dropped" tone, 425 Hz, three times 200 ms on and 200 ms off, and a message to the call application (6007h); on success a tone of 860 Hz, three notes of 230 ms, and another message (6008h) | A09BD94C, A09BD9F2, table A0219270, tones A02166F4 and A02167C0 |
+
+The stock decodes the cell's "call re-establishment allowed" bit (A0E33BAA), but no use of it in the choice was found. TS 45.008 forbids the attempt on a cell that doesn't allow it, and FW89 follows that.
+
+FW89 does the same (`mobile-reestablish-*.patch`) except that
+
+- END while the phone searches ends all calls. The stock keeps a second one and sends the first one's DISCONNECT later.
+- the carriers are ordered by one new power measurement, not by the averages of the last 5 s.
+- the first tone comes from the loudspeaker or the headset, as the profile's volume allows, and there is no second one: the speech path is open again by then.

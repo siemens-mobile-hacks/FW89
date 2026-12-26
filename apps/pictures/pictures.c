@@ -1389,13 +1389,10 @@ static void push_info(struct viewer *v) {
 		fw89_format_size(a, sizeof(a), (uint64_t)st.st_size);
 		info_add(in, "pictures.file_size", a);
 		if (st.st_mtime > 0) {
-			int32_t tz = 0;
-			struct tm tm;
-			fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz);
-			time_t t = st.st_mtime + (time_t)tz * 60;
-			gmtime_r(&t, &tm);
-			snprintf(a, sizeof(a), "%02d.%02d.%04d %02d:%02d", tm.tm_mday, tm.tm_mon + 1,
-			        tm.tm_year + 1900, tm.tm_hour, tm.tm_min);
+			struct fw89_datetime t = {0};
+			fw89_local_time((uint32_t)st.st_mtime, &t);
+			snprintf(
+			        a, sizeof(a), "%02d.%02d.%04d %02d:%02d", t.mday, t.mon, t.year, t.hour, t.min);
 			info_add(in, "pictures.modified", a);
 		}
 	}

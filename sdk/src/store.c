@@ -1529,6 +1529,14 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 	return m ? 0 : -ENOENT;
 }
 
+bool fw89_store_has(const char *name) {
+	if (!enter())
+		return true;
+	const struct appstore_module *m = any() ? any_find(name) : NULL;
+	unlock();
+	return m && m->kind != FW89_STORE_FILES;
+}
+
 int fw89_store_find(const char *name) {
 	char buf[APPSTORE_NAME_MAX + 1];
 	name = bare_name(name, buf, sizeof(buf));
@@ -3294,6 +3302,11 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 	(void)index;
 	(void)out;
 	return -ENOENT;
+}
+
+bool fw89_store_has(const char *name) {
+	(void)name;
+	return false;
 }
 
 int fw89_store_find(const char *name) {

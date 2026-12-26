@@ -59,6 +59,60 @@ saw vibrate 0 0
 saw ring off resume
 expect home+error+toast
 key soft_right
+# A held * on the idle screen: every ringtone off, whatever the profile, the vibration stays.
+key end
+key up
+key center
+key up
+key center                    # Normal
+expect home+toast
+key star:long
+expect home+toast
+text Ringtones off
+shot tones-off
+status call=incoming number=1001
+saw vibrate 100 1000
+status call=none
+saw vibrate 0 0
+saw ring off resume
+key soft_right
+key star:long
+text Ringtones on
+status call=incoming number=1001
+saw ring 0 level 15 loops -1
+status call=none
+saw ring off resume
+key soft_right
+# A profile that is chosen has its ringtones.
+key star:long
+text Ringtones off
+key end
+key up
+key center
+shot menu-silent
+key down
+key center                    # Meeting
+expect home+toast
+key end
+key up
+key center
+key up
+key center                    # Normal
+status call=incoming number=1001
+saw ring 0 level 15 loops -1
+status call=none
+saw ring off resume
+key soft_right
+key end
+key up
+key center
+key down
+key center                    # Meeting, for what follows
+# * alone still starts a number, and held in one it does nothing.
+key star
+key star:long
+expect dial
+key end
 # Settings: Normal for two hours, then Meeting again.
 key center
 key hash
