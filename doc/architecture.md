@@ -321,8 +321,8 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
    - start NuttX (`nx_start`).
 6. **Interrupts and timers:**
    - The Infineon VIC feeds `arm_decodeirq`.
-   - FIQ has a stack of its own and only logs. NuttX's ARM9 code starts every thread with FIQ
-     masked, so anything on FIQ needs its own design.
+   - FIQ has a stack of its own and one source, the watch over masked interrupts
+     ([hw/interrupts.md](hw/interrupts.md), "FIQ in FW89"). Its handler calls no OS function.
    - GPTU0 raises the tick interrupt, measured against STM at start; NuttX's ticks follow STM,
      the clock source ([hw/timers.md](hw/timers.md) fact 11). USART0 is the console.
 7. **Vectors and SVC:** the SVC handler is NuttX's own; there is no foreign-SWI hook (D17).

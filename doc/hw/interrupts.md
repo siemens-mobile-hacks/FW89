@@ -35,8 +35,21 @@ CURRENT register opens a priority frame and ACK closes it, separately for IRQ an
 | 7 | VIC_CON(n) holds the source's priority (bits 3:0, 1–15; 0 masks the source) and the FIQ route (VIC_CON_FIQ, bit 8). Source numbers are the VIC line numbers of the bsp's `lib/gen` headers (USART0 RX 6, TBUF 5; GPTU0 SRC6 93; SCU EXTI0 for the FIQ test). | el71, s75 | bsp `unit/vic/test.c:68-76`; emulator `vic.c` | verified (emulator) |
 | 8 | Reading VIC_IRQ_CURRENT (or VIC_FIQ_CURRENT) returns the highest-priority pending source in bits 7:0 and opens a frame at its priority; 0 means none and opens nothing. Writing 1 to VIC_IRQ_ACK (VIC_FIQ_ACK) closes the newest frame. An ACK with no frame open is ignored. | el71, s75 | emulator `qemu/hw/ifx/vic/vic.c` | verified (emulator) |
 | 9 | A source can be raised by software through its SRC register (SRE \| SETR). SCU EXTI0 routed to FIQ this way is taken on the FIQ vector at once when CPSR.F is cleared; the FIQ handler masks the source (VIC_CON = 0) before ACK. | el71, s75 | bsp `unit/vic/test.c:91-97`; "FIQ selftest OK" in the nsh boot log | verified (emulator) |
-| 10 | NuttX's ARM9 code starts every thread with FIQ masked (`arch/arm/src/arm/arm_initialstate.c`, PSR_F_BIT). Under FW89/NuttX an FIQ is therefore taken only before the scheduler starts or inside exception handlers that unmask it; nothing but the FIQ self-test routes a source to FIQ. The FIQ handler masks any source it sees, and the timer tick logs it. | el71, s75 | NuttX 13.1.1 source | from code |
+| 10 | NuttX's ARM9 code starts every thread with FIQ masked (`arch/arm/src/arm/arm_initialstate.c`, PSR_F_BIT). FW89's flash images start them with FIQ open (NuttX patch 0037), and NuttX's exception handlers run with it open; NuttX's `up_irq_save()` masks IRQ only. | el71, s75 | NuttX 13.1.1 source | from code |
 | 11 | With the MMU off (os/bare), ITCM moved to address 0 (CP15 c9 ITCM region register = 0x00000011, the stock's value, fact 5) holds the low vectors: after copying a table there, IRQs (software-raised SCU EXTI0 and GPTU0 SRC7, GPTU0 T2A overflow, USART0 TBUF) and an undefined instruction are taken through it. Data writes to 0 reach the ITCM. | el71, s75 | `os/bare/vectors.S`; `tools/emu/haltest.py` (suite `vic`, selftest `crash`); emulator `qemu/target/arm/arm926-tcm.c` (ITCM is a RAM region mapped at its base) | verified (emulator) |
+
+## FIQ in FW89
+
+A flash image routes one source to FIQ: GPTU0 service request 5, timer T0's overflow, which comes only
+when no tick ran for 500 ms (`pmb887x_timer.c`; [watchdog.md](watchdog.md#fw89s-policy), "On a hang").
+The handler serves the PMIC watchdog under its lease and, when that ran out, saves the interrupted
+registers and has the report written; otherwise it returns and nothing notices it. It calls no OS
+function. Any other source routed to FIQ is masked, counted and logged by the tick.
+
+Code that no FIQ may interrupt masks it itself: the flash driver around each command sequence
+(`cfi_irq_mask()`), the crash writer, the switch-off loop and the reset. T0 stands still during an
+SCCU sleep, with the tick. A RAM boot keeps FIQ masked in every thread, because the handler could meet
+memory that is paged out.
 
 ## Sequence
 

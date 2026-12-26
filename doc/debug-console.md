@@ -147,6 +147,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `powerd status`, `powerd …` | powerd's state, and its test inputs (a vibration, a pretended battery voltage; `fw89 powerd` prints them) ([powerd.md](powerd.md)) |
 | `power-info`, `power audit` | the battery, the temperature and the PMIC's registers ([hw/battery.md](hw/battery.md), [hw/pmic.md](hw/pmic.md)) |
 | `crash-beep` | the PMIC's beep after a crash ([hw/pmic.md](hw/pmic.md)) |
+| `hang <way>` | hangs or crashes the phone, for the report: `loop` (a watched thread at the UI's priority), `block` (one that waits for a lock for ever), `starve` (one above the watchdog's thread), `masked` (interrupts), `nested` (a fault in the report), `badsp` (a stack pointer that points nowhere), `irq` (in an interrupt), `busy` (while `/data` is written), `flash` (inside a flash command sequence); [logs.md](logs.md#crashes) |
 | `wdt`, `wdt-hang` | the watchdog's state, and a hang that must end in a reset ([hw/watchdog.md](hw/watchdog.md)) |
 | `time`, `poweroff`, `restart` | the clock; switches off; restarts. By themselves come `clock: set by the network\|time server, moved <n> ms: <0\|-errno>`, `clock: zone <minutes> by the network`, `clock: the network's time <utc> refused` and `clock: time server: <-errno>` |
 | `heap`, `heap leave KIB`, `heap release` | the free heap and its largest block; holds memory until about KIB are free; frees it ([testing.md](testing.md#the-heap-block-by-block)) |
