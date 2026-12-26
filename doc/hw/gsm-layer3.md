@@ -31,3 +31,9 @@ it when the connection ends.
 | T3212 | runs in steps of 6 minutes | A0DA65C8 |
 | First start of T3212 | a random number of steps from 1 to the cell's value | A0DA6666 |
 | Another value in a new cell | the rest modulo the new value; the whole value when that is 0 | A0D442E4 |
+
+## Choosing a network
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Search without a result | a pause of **20 s**, or **60 s** with the power-save search setting, before the next one | A0DA769C, A0D444AE, A0D4435C, A0D443AA |

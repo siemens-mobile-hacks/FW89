@@ -215,6 +215,8 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   that the phone tries again on another cell or when T3212 ends. A call or SMS of the user also
   starts a new attempt, but is itself refused; the stock keeps it waiting for the result.
 - **Refused areas.** Reject causes 12, 13 and 15 bar the area. 13 and 15 keep the TMSI, area and key.
+- **Without a cell** the phone rests 20 s between two searches of all bands. The stock's setting for
+  60 s doesn't exist here.
 
 ### SIM network lists
 
@@ -592,3 +594,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - Whether preferred and forbidden networks survive a power cycle on a real SIM; the stock's
   emergency behaviour with a locked PIN; IMSI detach from the power button.
 - Multislot ramps and EGPRS ([emulator gap](emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)).
+
+## To test on a phone
+
+- **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
+  appears once per search in the log (cell selection messages on), and the battery lasts longer than
+  before.
