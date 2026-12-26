@@ -33,6 +33,7 @@ static unsigned checks;
 static uint32_t started;
 static unsigned ep0_out, ep0_in, events, lines, first_setup;
 static bool tracing, configured;
+static bool suspended;        /* by the PC */
 static bool selected, let_go; /* the last poll's configuration; whether the host dropped it itself */
 /* The line's changes from just before the pull-up request to configuration or detach. */
 static struct {
@@ -198,7 +199,7 @@ bool usb_start(unsigned units, const char *serial) {
 	ep0_out = ep0_in = events = lines = change_count = 0;
 	first_setup = 0xffff;
 	reset_ms = setup_ms = -1;
-	configured = selected = let_go = false;
+	configured = selected = let_go = suspended = false;
 	if (usb_msc_start(units - 1)) {
 		idle_since = hal_stm_us();
 		tracing = true;
@@ -232,17 +233,69 @@ static bool retry_attach(void) {
 	return usb_device_attach();
 }
 
-/* A bus reset also ends the configuration, but the host is about to choose one again. */
+/* The stock's steps (doc/hw/usb.md, "Suspend and resume"). The configuration, the address and the
+ * endpoints stay: the PC goes on where it was. */
+static void bus_suspend(void) {
+	suspended = true;
+	USB_EVENT_INT_ENABLE = USB_EVENT_INT_ENABLE_RESET | USB_EVENT_INT_ENABLE_SETUP | USB_EVENT_INT_ENABLE_RESUME;
+	/* The transceiver off for 2.5 us or more would read as a bus reset. */
+	hal_irqstate_t state = hal_irq_save();
+	for (int i = 0; i < 2; i++) {
+		USB_CFG = 0;
+		USB_CFG = USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE;
+	}
+	hal_irq_restore(state);
+}
+
+static void bus_active(void) {
+	suspended = false;
+	USB_EVENT_INT_ENABLE = USB_EVENT_INT_ENABLE_RESET | USB_EVENT_INT_ENABLE_SETUP | USB_EVENT_INT_ENABLE_SUSPEND;
+}
+
+/* The BSP's usb_cdc_poll() with suspend and resume. That one acknowledges every event it reads and
+ * keeps only the reset, so the others can't be looked at beside it. */
 static struct usb_cdc_status poll_device(void) {
-	bool reset = (USB_GLOBAL_INT_STATUS & USB_GLOBAL_INT_STATUS_EVENT) &&
-	             (USB_EVENT_INT_STATUS & USB_EVENT_INT_STATUS_RESET);
-	struct usb_cdc_status state = usb_cdc_poll();
-	if (state.configured)
+	uint32_t status = USB_GLOBAL_INT_STATUS;
+	bool reset = false, was_suspended = suspended;
+
+	if (status & USB_GLOBAL_INT_STATUS_EP0_OUT) {
+		USB_GLOBAL_INT_STATUS = USB_GLOBAL_INT_STATUS_EP0_OUT;
+		USB_EVENT_INT_STATUS = USB_EVENT_INT_STATUS_SETUP;
+		if (suspended)
+			bus_active();
+		usb_handle_ep0_out();
+	}
+	if (status & USB_GLOBAL_INT_STATUS_EP0_IN) {
+		USB_GLOBAL_INT_STATUS = USB_GLOBAL_INT_STATUS_EP0_IN;
+		if (usb.ep0_tx_active)
+			usb_ep0_write_chunk();
+	}
+	if (status & USB_GLOBAL_INT_STATUS_EVENT) {
+		USB_GLOBAL_INT_STATUS = USB_GLOBAL_INT_STATUS_EVENT;
+		uint32_t seen = USB_EVENT_INT_STATUS;
+		USB_EVENT_INT_STATUS = seen;
+		/* Until the first reset suspend isn't enabled: an idle line reads as suspended. */
+		seen &= USB_EVENT_INT_ENABLE;
+		reset = seen & USB_EVENT_INT_STATUS_RESET;
+		if (reset) {
+			usb_bus_reset();
+			bus_active();
+		} else if (seen & USB_EVENT_INT_STATUS_RESUME) {
+			bus_active();
+		} else if ((seen & USB_EVENT_INT_STATUS_SUSPEND) && (USB_PHY_CONTROL & USB_PHY_CONTROL_SUSPEND)) {
+			bus_suspend();
+		}
+	}
+
+	/* A bus reset also ends the configuration, but the host is about to choose one again. */
+	if (usb.configured)
 		let_go = false;
 	else if (selected)
 		let_go = !reset;
-	selected = state.configured;
-	return state;
+	selected = usb.configured;
+	if (suspended != was_suspended && configured)
+		hal_log(HAL_LOG_INFO, "usb: %s", suspended ? "suspended by the PC" : "in use again");
+	return (struct usb_cdc_status) {.configured = usb.configured, .generation = usb.generation};
 }
 
 bool usb_configured(void) {

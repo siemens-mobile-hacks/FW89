@@ -62,6 +62,11 @@ keeps the pull-up on until the cable goes, as its stock does. A configured sessi
 resets. It ends when the cable is pulled, or 1 s after the PC has ejected every disk or dropped the
 configuration (Linux's *Safely remove*).
 
+**A PC that goes to sleep** suspends the bus. The session, the disks and what the PC has written
+stay, and the PC goes on where it was, also when it resets the port on waking. If it switches the
+port's power off instead, that is a pulled cable: what it had sent is saved, and it finds the disks
+anew.
+
 **Serial number.** The PC sees 12 hexadecimal digits that are the same at every connection and
 differ between phones, so it knows two phones apart and the same one on another port
 (`platform_usb_serial()`): the start of a SHA-256 over the phone's Bluetooth address and the chip's
@@ -210,6 +215,7 @@ eject doesn't wait for the save.
 | `usb: <label> saved in <n> ms`, `sync failed in <n> ms` | a disk's changes written to the flash, or not |
 | `usb: a serial cable with power, not taken` | the cable keeps the serial port |
 | `usb: unknown cable, lines=<hex>` | USB started although the lines fit no cable; bits RX 1, CTS 2, RTS 4, DCD 8, TX 10 |
+| `usb: suspended by the PC`, `in use again` | the PC went to sleep, or let the port rest, and is back |
 | `usb: retry attach`, `retry failed` | no request from the PC within 3 s; one new attempt, not on the S75 |
 | `usb: start failed (<n> disks)` | the controller didn't start; the phone keeps its disks |
 | `usb: missing …`, `cannot represent …`, `cannot save …` | an entry skipped, a file not saved |
@@ -223,9 +229,11 @@ eject doesn't wait for the save.
 `test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject, reconnecting and the
 phone's writes during a connection. The host test `usb.both` runs the snapshot on the sieffs driver
 with a volume in RAM: the PC and the phone change files at random, also during the listing and the
-save, and nothing of either may be lost.
-`--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and checks
-OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
+save, and nothing of either may be lost. `hal.test_usb_bus_<board>` runs the driver on simulated
+registers: the connector order, the second attempt, and the PC's sleep, which the emulator's host can't
+do.
+`--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and
+checks OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
 reproduce an electrical failure to attach
 ([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)).
 
@@ -239,3 +247,22 @@ To find out whether an S75 attaches at all without FW89's storage, run the RAM p
 - The listing and eject times of the current code haven't been measured on a phone.
 - PC writes, a safe eject and serial OBEX afterwards aren't recorded separately for the owner's S75;
   the report is that USB works.
+
+## To test on a phone
+
+The connector order, the cable check, the PC's sleep and the serial number are the stock's or follow it,
+but none of them has run on a phone. On an EL71 or E71, which had another order before:
+
+1. Plug the USB cable into a PC, with the phone on and once more from switched off: the disks appear
+   as fast as before. `usb: configured ms=` in `dmesg.log` gives the time, and there should be no
+   `usb: retry attach`, `unknown cable` or `a serial cable with power`.
+2. Copy a file each way, eject, pull the cable. Do it twice, and once pull without ejecting.
+3. With a disk open on the PC, put the PC to sleep for a minute and wake it. The disks are still there
+   (or come back by themselves), a file copied before the sleep is whole, and one more can be copied.
+   The log has `usb: suspended by the PC` and `in use again`, or a detach and a new connection.
+4. With a serial data cable that also charges, if there is one: the console and OBEX go on working,
+   and the log says `a serial cable with power, not taken`. Then swap it for the USB cable.
+5. On the PC the serial number (Linux: `lsusb -v -d 1209:0001`, `iSerial`) is the same after a
+   restart of the phone, and another phone has another one.
+
+On the S75 repeat 1 to 3: its order is unchanged, the sleep and the serial number are new.

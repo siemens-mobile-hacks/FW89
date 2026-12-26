@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hal/usb on fake/pmb887x.h's register file: what is connected before the pull-up (doc/hw/usb.md,
- * "Connector order"), the second try on a silent bus.
+ * "Connector order"), the second try on a silent bus, and the PC's sleep ("Suspend and resume").
  */
 #include <stdio.h>
 #include <string.h>
@@ -26,11 +26,15 @@ static struct {
 	uint32_t addr, value;
 } regs[256];
 
-static uint32_t stm, pins[HAL_GPIO_PINS];
-static bool pull_up;
+static uint32_t stm, pins[HAL_GPIO_PINS], cfg_accesses, cfg_masked;
+static bool irqs_off, pull_up;
 static unsigned attached, slept_ms, off_ms;
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
+	if (addr == USB_BASE + 0x804) {
+		cfg_accesses++;
+		cfg_masked += irqs_off;
+	}
 	for (size_t i = 0; i < ARRAY_SIZE(regs); i++) {
 		if (!regs[i].addr)
 			regs[i].addr = addr;
@@ -96,11 +100,13 @@ int hal_irq_set_prio(int irq, int prio) {
 }
 
 hal_irqstate_t hal_irq_save(void) {
+	irqs_off = true;
 	return 0;
 }
 
 void hal_irq_restore(hal_irqstate_t state) {
 	(void)state;
+	irqs_off = false;
 }
 
 void hal_sem_init(hal_sem_t *sem, unsigned int value) {
@@ -146,7 +152,8 @@ static bool set_configuration(unsigned n) {
 }
 
 int main(void) {
-	const uint32_t reset = USB_EVENT_INT_STATUS_RESET;
+	const uint32_t suspend = USB_EVENT_INT_STATUS_SUSPEND, resume = USB_EVENT_INT_STATUS_RESUME;
+	const uint32_t reset = USB_EVENT_INT_STATUS_RESET, idle = USB_PHY_CONTROL_SUSPEND;
 
 	fw89_board_set(&fw89_boards[0]);
 	const bool s75 = fw89_board_is(FW89_PHONE_S75);
@@ -160,8 +167,34 @@ int main(void) {
 	CHECK(attached == (s75 ? 1 : 2));
 	CHECK(s75 || off_ms == 90);
 
+	/* An idle line before the PC's first reset is no sleep. */
+	cfg_accesses = 0;
+	CHECK(!bus(suspend, idle) && !cfg_accesses);
+
 	CHECK(!bus(reset, 0));
 	CHECK(set_configuration(1));
+	uint32_t generation = usb.generation;
+
+	/* The PC sleeps and wakes: the same session, and commands go on. */
+	for (int i = 0; i < 2; i++) {
+		cfg_accesses = cfg_masked = 0;
+		CHECK(bus(suspend, idle) && suspended);
+		CHECK(cfg_accesses >= 4 && cfg_masked == cfg_accesses);
+		CHECK(USB_CFG == (USB_CFG_PHY_ENABLE | USB_CFG_DRIVE_ENABLE) && pull_up);
+		CHECK((USB_EVENT_INT_ENABLE & resume) && !(USB_EVENT_INT_ENABLE & suspend));
+		cfg_accesses = 0;
+		CHECK(bus(suspend, idle) && !cfg_accesses);
+		CHECK(bus(resume, 0) && !suspended);
+		CHECK(USB_EVENT_INT_ENABLE & suspend);
+	}
+	/* Awake again before the worker looked. */
+	CHECK(bus(suspend, 0) && !suspended);
+	CHECK(usb.generation == generation && !usb_deconfigured());
+
+	/* A PC that resets the port when it wakes gets its disks back. */
+	CHECK(bus(suspend, idle));
+	CHECK(!bus(reset, 0) && !suspended && !usb_deconfigured());
+	CHECK(set_configuration(1) && usb.generation != generation);
 
 	/* "Safely remove" still ends the session. */
 	CHECK(!set_configuration(0) && usb_deconfigured());

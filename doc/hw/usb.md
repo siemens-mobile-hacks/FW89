@@ -33,6 +33,24 @@ The example and its USB library sources match FW89's BSP at 8c288420.
   host IN can change its data toggle immediately. FW89 uses programmed I/O
   because channel 2, used for USB DMA in recovery89, serves the display.
 
+## Suspend and resume
+
+A bus idle for 3 ms is suspended: a PC goes to sleep, or lets a port rest. The EL71's stock
+(`usb_hw_hisr_dispatch` A053B464, `usb_hal_dispatch_event` A04C9D40, `usb_handle_bus_event` A0CCCA10):
+
+1. USB_EVENT_INT_ENABLE is E8 until the first bus reset, then EA: suspend (bit 1) is only watched
+   from there on. Before it an idle line with the pull-up on reads as suspended.
+2. On suspend the mask becomes D8 (resume, bit 4, in place of suspend and SETUP), and USB_CFG's two
+   low bits are cleared and set, twice, back to back. The upper layers are told; address,
+   configuration and endpoints stay.
+3. On resume the mask is C9, then EA again, and the upper layers go back to "configured".
+
+FW89 does this in `poll_device()` (`hal/src/usb/usb.c`), which replaces the bsp's `usb_cdc_poll()`, with
+SETUP left on and without the transfer events, which it polls. The transceiver off for 2.5 µs or more
+would read as a bus reset (the emulator's model of the controller), so the two pulses run with
+interrupts off. In the emulator a bus only suspends without a host; the sequence is checked on
+simulated registers (`hal.test_usb_bus_<board>`).
+
 ## Stock supply traces
 
 From copies of the stock images run with
