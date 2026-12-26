@@ -468,6 +468,10 @@ choice by the release cause ([hw/srt.md](hw/srt.md) facts C1 to C5).
 | congestion | causes 34, 41, 42, 44, 49 and 58 |
 | dropped | a connected call ends with cause 41 or 47: the link was lost |
 | failed | any other cause but 16, 22, 30, 31 and none |
+| alarm | an alarm or a reminder comes due in a connected call (`AUDIOD_REQ_BEEP` with `AUDIOD_BEEP_CALL_ALARM`): 860 Hz, 210 ms, once |
+
+The alarm's tone is refused (`-EBUSY`) without a connected call, while the other phone only rings, on hold, and
+while a second caller's tone sounds.
 
 Nothing sounds when the user hangs up, when an incoming call isn't answered, or after the network's
 own announcement. The DSP's generator makes the tones, in the call's own route or, without one, in a
@@ -491,6 +495,7 @@ ducked by 12 dB with 5 ms ramps.
 | error | 440 Hz 120 ms twice, 60 ms apart |
 | warning | 660 Hz 150 ms |
 | call lost (its radio link failed) | 425 Hz 200 ms three times, 200 ms apart (TS 22.001) |
+| 5, an alarm in a call | a call tone, see [Call tones](#call-tones) |
 
 `AUDIOD_REQ_BEEP`'s value is the beep in bits 0-7 and a level in bits 8-15: 1-15
 (`AUDIOD_BEEP_LEVELS`) lowers the -12 dBFS peak by 2.5 dB per step below 15; 0 is the loudest.

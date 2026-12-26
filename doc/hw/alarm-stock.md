@@ -37,7 +37,7 @@ and S68 v52 (fact 21).
 | 12 | **Snooze** is now plus `snooze_time`, and it is armed in the RTC as well: a phone switched off meanwhile starts for it. | el71 | A05C6D88 | from stock code |
 | 13 | **Keys:** the right softkey "Off" and END stop it. Every other key that has a UI code snoozes when it is pressed; the volume keys are among them (keypad codes 0x0D and 0x0E, UI codes 0x0F and 0x0E). | el71 | A0710C20, softkeys A0878620, code table A0C5F56C | from stock code |
 | 14 | A hook in front of that takes four codes, 0x27, 0x2D, 0x2E and 0x3A: released after a short press they snooze, held they stop. **The keypad's matrix gives none of the four** (table A08088DC), so which keys they are is open. | el71 | A0673E08 | from stock code |
-| 15 | During a call it snoozes at once, with a short tone. | el71 | A07109B4, A0710B70 | from stock code |
+| 15 | During a call (any but a data call) it snoozes at once, with one short tone. The alarm asks for sound 0x0D, a reminder for 0x0E; both are tone 5 of [srt.md](srt.md)'s call tones, 860 Hz for 210 ms. | el71 | A07109B4, `AlarmClock_PlayMelody` A0710B70, `OrgReminder_ShowAlert` A08FE400 with A09A3CE0; table A0219270, stream A02167D4 | from stock code |
 
 ### Started by the alarm
 

@@ -1282,6 +1282,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   vibrates once, and two short tones sound in the call every 4 s while it waits.
 - **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
   come from the phone when the network doesn't send them ([audiod.md](../audiod.md#call-tones)).
+- **An alarm or a reminder in a call** vibrates once, sounds one short tone in a connected call, as on the stock
+  ([hw/alarm-stock.md](../hw/alarm-stock.md) fact 15), and comes back later. It is as loud as a second caller's
+  tone.
 - **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
   ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.

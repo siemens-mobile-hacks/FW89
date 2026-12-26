@@ -391,7 +391,12 @@ void ui_ring_reminder(void) {
 	ui_power_ringing(true);
 }
 
+/* audiod plays the tone only when the call is connected. */
 void ui_ring_alarm_in_call(void) {
+	struct audiod_msg m = {.u.value = AUDIOD_BEEP_CALL_ALARM};
+
+	if (sdk_port_bus())
+		bus_send(sdk_port_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value));
 	vibrate(400);
 	ui_power_lit();
 }

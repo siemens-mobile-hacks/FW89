@@ -2275,6 +2275,32 @@ static void test_call_tones(struct bus *ui) {
 	WAIT_UNTIL(tone_is(CALL_TONE_WAITING, n + 3) && voice_is(AUDIOD_OUT_EARPIECE, false));
 	call_state(tel, TELEPHONY_CALL_ACTIVE, 0);
 	WAIT_UNTIL(tone_silent());
+	/* An alarm in the call: once, where the call is, as loud as a second caller's tone. */
+	const struct audiod_msg alarm = {.u.value = AUDIOD_BEEP_CALL_ALARM};
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &alarm, sizeof(alarm.u.value), NULL), 0);
+	n++;
+	WAIT_UNTIL(tone_is(CALL_TONE_ALARM, n + 3));
+	CHECK(tone_heard.output == AUDIOD_OUT_EARPIECE && tone_heard.target == SRT_TARGET_DSP &&
+	        tone_heard.step == status(ui).call_volume && tone_heard.call && !tone_heard.endless);
+	__atomic_store_n(&tone_state, 2, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(tone_silent());
+	/* Not in place of the second caller's, and not while the other phone only rings or the call waits. */
+	static const uint8_t others[] = {TELEPHONY_CALL_WAITING, TELEPHONY_CALL_ALERTING, TELEPHONY_CALL_HELD};
+	for (unsigned int i = 0; i < 3; i++) {
+		call_state(tel, others[i], 0);
+		if (i < 2)
+			n++;
+		if (i == 2)
+			connect_call(ui, false);
+		else
+			WAIT_UNTIL(tone_is(i ? CALL_TONE_RINGING : CALL_TONE_WAITING, n + 3));
+		CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &alarm, sizeof(alarm.u.value), NULL), -EBUSY);
+	}
+	sleep_ms(50);
+	CHECK(tones == n + 3 && tone_silent());
+	connect_call(ui, true);
+	call_state(tel, TELEPHONY_CALL_ACTIVE, 0);
+	WAIT_UNTIL(voice_running());
 	/* The end's tone: after the call's route has gone, where it was; the same event again and the
 	 * call's record going away don't touch it. */
 	call_state(tel, TELEPHONY_CALL_ENDED, 41);
@@ -2363,7 +2389,7 @@ static void test_call_tone_causes(void) {
 			ms += ev.duration;
 		}
 		CHECK(d->endless ? notes == 100
-		                 : got == 1 && ev.type == SRT_EV_END && ms >= 1200 && ms <= 6000);
+		                 : got == 1 && ev.type == SRT_EV_END && (t == CALL_TONE_ALARM ? ms == 210 : ms >= 1200 && ms <= 6000));
 		CHECK(d->level >= 1 && d->level <= AUDIOD_CALL_VOLUME_MAX);
 	}
 }
