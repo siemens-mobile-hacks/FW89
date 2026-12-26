@@ -31,6 +31,7 @@ struct mt {
 	uint8_t lang;  /* enum mt_lang */
 	bool fat;      /* refuse \ / : * ? " < > | */
 	bool phone;    /* a phone number: refuse all but digits, + * # */
+	bool code;     /* with phone: digits only */
 	bool multiline; /* takes a newline */
 	bool autocase;  /* a sentence starts with a capital */
 	bool manual;    /* MT_ONCE was asked for: a space or a cursor move keeps it */

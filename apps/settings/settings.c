@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_SLIDER_SOUNDS + 1)
+#define SYS_COUNT (FW89_SYS_AUTO_ANSWER + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -84,6 +84,9 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		load(ev->u.setting.id);
 		datetime_changed();
 	}
+#ifndef FW89_SGOLD_FULL
+	phone_event(ev);
+#endif
 }
 
 /* --- Text ----------------------------------------------------------------------------------- */
@@ -900,6 +903,9 @@ enum {
 	R_RESET,
 	R_ABOUT,
 	R_APPS,
+#ifndef FW89_SGOLD_FULL
+	R_PHONE,
+#endif
 	R_BLUETOOTH,
 	R_COUNT
 };
@@ -919,6 +925,9 @@ static const struct {
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
         [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
+#ifndef FW89_SGOLD_FULL
+        [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
+#endif
         [R_BLUETOOTH] = {FW89_ICON_DEVICE_MOBILE, "settings.bluetooth", NULL},
 };
 
@@ -975,6 +984,11 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			mhz_text(b, n, "settings.cpu_up_to", st_get(FW89_SYS_CPU_MAX_MHZ));
 #endif
 			break;
+#ifndef FW89_SGOLD_FULL
+		case R_PHONE:
+			snprintf(b, n, "%s", phone_summary());
+			break;
+#endif
 		case R_BLUETOOTH: {
 			bt_summary(b, n);
 			break;
@@ -1038,6 +1052,10 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		fw89_app_start("about", NULL);
 	} else if (row == R_APPS) {
 		fw89_app_start("apps", "manage");
+#ifndef FW89_SGOLD_FULL
+	} else if (row == R_PHONE) {
+		phone_push(app);
+#endif
 	} else if (row == R_BLUETOOTH) {
 		bt_push(app);
 	} else if (row == R_RESET) {
@@ -1072,7 +1090,13 @@ static void settings_resume(fw89_app *app) {
 
 static int settings_create(fw89_app *app) {
 	load_all();
-	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD), on_event, NULL);
+	fw89_subscribe(app,
+	        FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_TELEPHONY) |
+	                FW89_EV_MASK(FW89_EV_SIM_CODE),
+	        on_event, NULL);
+#ifndef FW89_SGOLD_FULL
+	phone_start(app);
+#endif
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 

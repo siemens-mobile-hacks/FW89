@@ -161,6 +161,7 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
+		"${FW89_ROOT}/apps/settings/phone.c" "${FW89_ROOT}/apps/settings/network.c" phone_model.c
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
@@ -176,6 +177,10 @@ foreach(board el71 s75)
 		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_options(${sname} PRIVATE -Wl,--wrap=fw89_telephony_sim_lock,--wrap=fw89_fdn_count
+		-Wl,--wrap=fw89_fdn_get,--wrap=fw89_fdn_switch,--wrap=fw89_fdn_write
+		-Wl,--wrap=phone_access_get,--wrap=phone_access_set,--wrap=phone_network_search,--wrap=phone_network_choose
+		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
@@ -200,6 +205,14 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix paired-)
 	set_tests_properties(ui.paired.${board} PROPERTIES ENVIRONMENT
 		"FW89_TEST_BT=1;FW89_TEST_PAIRED=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.phone.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/phone.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix phone-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.auto_answer.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/auto-answer.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix answer-)
+	set_tests_properties(ui.phone.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.history.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/history.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix history-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -614,7 +627,7 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list phone)
 			set(texts ui_settings_${board})
 			if(walk MATCHES "^(errors|shell|idle|developer)$")
 				set(texts ui_host_${board})

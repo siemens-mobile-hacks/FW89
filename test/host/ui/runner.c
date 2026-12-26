@@ -56,6 +56,9 @@
  *   powerd autolock                                   powerd's event for the automatic lock
  *   slider open|closed   the slider reaches that position
  *   headset short|hold   the wired headset's button
+ *   headset in|out       a wired headset is plugged in, or not ("svc telephony", and an audiod
+ *                        that says only this)
+ *   autoanswer 0|1       Settings > SIM and network > Answer automatically
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
@@ -63,6 +66,7 @@
  *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
+ *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
@@ -318,12 +322,25 @@ static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
 static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
+static bool headset_in;
 static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
 static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* phone_model.c, in the runner with Settings: another part of telephony's stand-in. */
+void runner_note(const char *text);
+__attribute__((weak)) bool phone_command(int argc, char *argv[]);
+__attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
+
+void runner_note(const char *text) {
+	pthread_mutex_lock(&tel_lock);
+	if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+		snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "%s", text);
+	pthread_mutex_unlock(&tel_lock);
+}
 
 /* The host SDK has no USSD service. Only the call walkthrough binary wraps it. */
 static uint32_t ussd_id, ussd_own;
@@ -415,7 +432,8 @@ static void telephony_serve(void) {
 			memcpy(&c, m.data, sizeof(c));
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
-				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "simcode %u %s %s", c.op, c.now, c.next);
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "simcode %u %s%s%s", c.op, c.now,
+				         c.next[0] ? " " : "", c.next);
 			int reply = tel_reply;
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, reply, NULL, 0);
@@ -432,7 +450,7 @@ static void audiod_serve(void) {
 	while (bus_recv(audiod_bus, &m, BUS_FOREVER) >= 0) {
 		memcpy(&a, m.data, sizeof(a) < sizeof(m.data) ? sizeof(a) : sizeof(m.data));
 		pthread_mutex_lock(&tel_lock);
-		if (m.h.type == AUDIOD_REQ_RING && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0])) {
+		if (sounds && m.h.type == AUDIOD_REQ_RING && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0])) {
 			if (a.u.ring.on)
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring %d level %d loops %d%s%s",
 				        a.u.ring.tone, a.u.ring.level, a.u.ring.loops,
@@ -442,8 +460,13 @@ static void audiod_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring off%s",
 				        a.u.ring.flags & AUDIOD_RING_RESUME ? " resume" : "");
 		}
+		struct audiod_status st = {.output = headset_in ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER};
 		pthread_mutex_unlock(&tel_lock);
-		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL)
+			continue;
+		if (m.h.type == AUDIOD_REQ_STATUS)
+			bus_reply(audiod_bus, &m, 0, &st, sizeof(st));
+		else
 			bus_reply(audiod_bus, &m, m.h.type == AUDIOD_REQ_RING ? 0 : -ENOSYS, NULL, 0);
 	}
 }
@@ -613,7 +636,7 @@ static void data_start(const char *dir) {
 	sdk_port_set_dirs(dir, dir);
 }
 
-static int sound_start(void) {
+static int sound_start(bool tell) {
 	pthread_t th;
 	if (standin_start() < 0)
 		return -1;
@@ -621,7 +644,7 @@ static int sound_start(void) {
 	if (!audiod_bus || pthread_create(&th, NULL, (void *(*)(void *))audiod_serve, NULL) != 0)
 		return -1;
 	pthread_detach(th);
-	sounds = true;
+	sounds = tell;
 	return 0;
 }
 
@@ -1107,8 +1130,21 @@ int main(int argc, char *argv[]) {
 		if (!ac)
 			continue;
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
-			if (sound_start() < 0)
+			if (sound_start(true) < 0)
 				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
+		if (!strcmp(av[0], "headset") && ac == 2 && (!strcmp(av[1], "in") || !strcmp(av[1], "out"))) {
+			if (!audiod_bus && sound_start(false) < 0)
+				fail(walk, lineno, "no stand-ins");
+			pthread_mutex_lock(&tel_lock);
+			headset_in = av[1][0] == 'i';
+			pthread_mutex_unlock(&tel_lock);
+			continue;
+		}
+		if (!strcmp(av[0], "autoanswer") && ac == 2) {
+			if (fw89_sys_set(FW89_SYS_AUTO_ANSWER, av[1][0] == '1'))
+				fail(walk, lineno, "the setting was refused");
 			continue;
 		}
 		if (!strcmp(av[0], "headset") && ac == 2 && (!strcmp(av[1], "short") || !strcmp(av[1], "hold"))) {
@@ -1314,6 +1350,15 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "phone") && phone_command) {
+			if (!phone_command(ac, av)) {
+				fail(walk, lineno, "unknown phone line");
+			} else if (!strcmp(av[1], "network")) {
+				struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+				                          .type = TELEPHONY_EVT_NETWORK}};
+				ui_sdk_bus_in(&m);
+			}
+			advance(100);
 		} else if (!strcmp(av[0], "simcode") && ac == 4) {
 			static const char *const results[] = {"ok", "wrong", "blocked", "error"};
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
@@ -1325,6 +1370,8 @@ int main(int argc, char *argv[]) {
 				r.result++;
 			if (r.result == 4)
 				fail(walk, lineno, "unknown SIM code result");
+			if (phone_code_answer)
+				phone_code_answer(r.op, r.result == 0);
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);

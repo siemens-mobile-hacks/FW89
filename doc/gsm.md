@@ -92,7 +92,8 @@ each own and reset the radio. The mobile side owns the cell and wins the channel
 
 The service starts the app on `/data/fw89var/telephony/both.cfg` and writes a default when the file
 is missing (`DEFAULT_CONFIG` in `services/telephony/src/telephony.c`): the SIM through layer 1, any
-network, all bands but GSM 850, a location update, the APN `internet` on the TUN `fw89tun0`.
+network, all bands but GSM 850, a location update, the APN `internet` on the TUN `fw89tun0`. The
+access point of the settings goes before the file's ([Access point](#access-point)).
 
 - When `/data` is read-only the default goes to `/tmp/both.cfg`. An existing `both.cfg` is kept;
   only one that is a cut-off beginning of the default is written again.
@@ -150,7 +151,8 @@ block between messages.
   `fw89_telephony_sim_lock()` has the state in `fdn`. `fw89_fdn_switch()` switches it (INVALIDATE and
   REHABILITATE of EF-ADN) and `fw89_fdn_write()` changes its list (UPDATE RECORD of EF-FDN), with PIN2 as
   the user typed it, given to the card once; `fw89_fdn_count()` and `fw89_fdn_get()` show the list, also
-  while it is off. `FW89_EV_SIM_CODE` tells the end. No screen uses them yet. Numbers longer than 20
+  while it is off. `FW89_EV_SIM_CODE` tells the end. The screens are in Settings → SIM and network
+  ([ui/README.md](ui/README.md#sim-and-network)). Numbers longer than 20
   digits can be shown, not written. Console:
   `telephony: fixed dialling on`, `telephony: fixed dialling: N numbers`, `telephony: dial refused
   -13 (fixed dialling)`.
@@ -270,6 +272,22 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 - **Order.** Last network, its equivalents, home network, the SIM's lists, others. Cells of equivalent
   networks count as the network's own. The list comes from LOCATION UPDATING ACCEPT only and is lost at
   switch-off; the stock also reads it from the GPRS accepts and saves it.
+
+- **By hand** (`port/inproc/l23_network.c`, `include/siegsm/l23/osmo_l23_network.h`;
+  `services/telephony/src/network.c` gives it to Settings, [stock](hw/gsm-layer3.md#choosing-the-network-by-hand)).
+  The search leaves the network, a data transfer ends, and there are no calls until it is over; it is
+  refused during a call or message. A choice makes the phone try that network, also one that refused the
+  SIM before, for up to 3 minutes. It counts when the network registers the phone.
+- **Nothing leaves the phone without a network.** The phone goes back to the way and the network it had
+  when the search finds nothing (or takes 5 minutes), when it is cancelled, when nobody chooses for 3
+  minutes, and when the chosen network isn't there, doesn't answer or refuses. A phone that was on
+  automatic is on automatic again.
+- **A network chosen by hand stays** when it goes out of coverage: the phone looks for it again as for any
+  other. When it refuses the phone later, or a start finds a SIM without a last network, the phone changes
+  to automatic. `both.cfg` keeps the way, `network-selection-mode auto` or `manual`, and is written only
+  when that changes; the network is the SIM's last one, as in the stock. Console: `telephony: network
+  choice manual|automatic, <state>, <n> found`. Host tests: `osmocom.network_search`,
+  `telephony.network`, `ui.phone`.
 
 ### The network's name
 
@@ -396,6 +414,20 @@ or before a cell is found. The first is a decided limit, not a defect. Tests use
 no emergency call was ever placed.
 
 ## Packet service
+
+### Access point
+
+Settings → SIM and network keeps a name, a user and a password (`access_point` of the telephony
+settings; `include/siegsm/l23/osmo_l23_apn.h`). Without them the name is `both.cfg`'s, `internet` in the
+default. FW89 has no table of the networks' access points.
+
+- A change ends a running session, and the next one starts a second later with the new values. A network
+  that refused the former access point for good is asked again.
+- A user or a password goes out as PAP in the protocol configuration options, after the question for the
+  DNS servers, as in the [stock](hw/gsm-layer3.md#access-point-user-and-password). CHAP, which the stock has
+  too, isn't used: no setting of the stock's own profiles is known that needs it.
+- The name follows TS 23.003 9.1: letters, digits and hyphens in parts of up to 63 with dots between
+  them. The password is never logged (`telephony: access point set 0`).
 
 GPRS runs on one timeslot in each direction (multislot class 1), CS-1 to CS-4
 ([DSP facts 38–48](hw/gsm-l1-dsp.md)), without GPRS ciphering. The phone attaches once the SIM is
@@ -751,10 +783,16 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   the status bar stays until the mailbox is empty.
 - **Long and failing messages.** A message of several parts goes out faster than one part after the
   other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.
+- **Choosing the network by hand** (Settings → SIM and network). The list has the operators in reach,
+  each once, with its name. The own one registers, another operator's says that it does not accept the SIM,
+  and the phone is back on its own network a minute or two later. After switching off and on in *By hand* it
+  registers on the same network.
+- **Access point.** With the operator's own name, user and password data works; with a wrong name it
+  fails, and *Use the default* brings it back.
 - **Fixed dialling.** With it switched on in another phone, the SIM registers after switching on and
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
-  dialling is on…*. A network's codes such as `*100#` need an entry of their own. Once a screen for it
-  exists: switch it and change an entry with PIN2, and see that another phone finds the same.
+  dialling is on…*. A network's codes such as `*100#` need an entry of their own. Switch it and
+  change an entry with PIN2, and see that another phone finds the same.
 - **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
   cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
   same place within a few dB.
@@ -770,6 +808,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
   take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
   not show the same frame twice 220 ms apart.
+- **Automatic answer.** With the setting on and a wired headset in, a call is answered after 11 s and both
+  sides hear each other; without the headset it rings on.
 - **Silence in a call.** In a call of a few minutes with pauses, on a network that allows DTX, the other
   side hears no clicks, cut word beginnings or dead pauses, the call doesn't drop while nobody speaks,
   and at its end `telephony: tch end` shows `dtx=` above 0. The phone draws less current than while

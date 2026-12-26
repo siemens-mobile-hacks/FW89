@@ -848,10 +848,11 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
+| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, with a playing headset's codec, sample rate and bitrate in a row of its own under *Disconnect*; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
+| `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper or either toggle |
@@ -983,6 +984,34 @@ and icons always take priority.
   for some hours doesn't need the event: it takes the clock's moves together with the time
   (`ui_clock_now()`), and so ends as many hours later as before.
 
+### SIM and network
+
+Settings → SIM and network, `test/ui/phone.walk` (goldens `phone-*`, on the stand-in
+`test/host/ui/phone_model.c`). The errors of the network and the SIM are in
+[../gsm.md](../gsm.md#registering-and-choosing-a-network).
+
+- **Network** (`network`): *Automatic* or *By hand*. *By hand* searches at once (`network-search`:
+  *Looking for networks*, then the list with each network's signal, or *Refused this SIM before*). Centre
+  on a network connects to it (*Connecting to …*). *Cancel* goes back to the network that the phone had,
+  and so do END during the search or its list and three minutes without a choice. END while connecting
+  lets it go on.
+- **How it ended** is told over any screen, as it may come after Settings was left
+  (`ui/appmgr/network.c`): a toast *Connected to …*, or an error that says what went wrong (nothing
+  found, can't be reached, does not accept this SIM, a call is on, no SIM) and what the phone does now:
+  it goes back to the network it had, or chooses by itself.
+- **Access point** (`access-point`): name, user and password, each used as soon as it is typed; a
+  running data session starts again with them. The password is never shown: a kept one is changed or
+  deleted. *Use the default* asks first.
+- **SIM codes** (`sim-codes`): *Ask for the PIN*, *Change PIN*, *Change PIN2* and *Unblock PIN2*, with the
+  tries left. The codes are asked for one after the other, as stars; Back goes to the code before.
+  Wrong lengths and two different new codes are told before anything goes to the SIM. A code goes there
+  once.
+- **Fixed dialling** (`fixed-dialling`): the switch, the numbers of the SIM's list, whether it is on or
+  not, and *Add number*. Options: *Edit*, *Delete*, *Add number*. The SIM is asked without PIN2 first,
+  because it remembers a right one until it is reset; it costs no try. If it wants PIN2 the phone asks for
+  it, and after a wrong one again, with what was entered kept. Switching it on with an empty list warns
+  that only emergency calls will be possible.
+
 ### SIM PIN
 
 When the SIM asks for its PIN (the registration is `PIN_REQUIRED`: at boot with a
@@ -1046,6 +1075,11 @@ Two screens, both system screens without a header, so the number gets the whole 
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
+- **Answer automatically** ([SIM and network](#sim-and-network), off at first): a call is answered after
+  11 s of ringing when a wired headset is plugged in at that moment. Not a second caller, not with a
+  Bluetooth headset, and not in a profile whose ring tone is off, as the
+  [stock's](../hw/gsm-call.md#automatic-answer). The stock follows it with a short tone; FW89 plays no
+  tones into a call (`test/ui/auto-answer.walk`).
 - **Call ending:** the network ended the call and plays its announcement; the cause is shown and only
   End works.
 - **Conference** is available with one active and one held party.

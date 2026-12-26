@@ -90,6 +90,7 @@ enum fw89_sys_setting {
 	FW89_SYS_TIME_AUTO, /* 0 or 1: the network sets the clock and the time zone (SDK 0.73) */
 	FW89_SYS_SLIDER_SOUNDS, /* 0 or 1: a tone when the slider opens or closes, at the key tones'
 	                           level (SDK 0.78) */
+	FW89_SYS_AUTO_ANSWER,   /* 0 or 1: with a wired headset, a call is answered after 11 s (SDK 0.82) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

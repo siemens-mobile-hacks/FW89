@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* The Settings app's parts: settings.c, datetime.c, themes.c, icon_packs.c and bluetooth.c. */
+/* The Settings app's parts: settings.c, datetime.c, themes.c, icon_packs.c, phone.c, network.c and
+ * bluetooth.c. */
 #pragma once
 
 #include <stddef.h>
@@ -52,6 +53,18 @@ void themes_import(fw89_app *app, const char *path);
 void icon_packs_push(fw89_app *app);
 /* Asks to install a .7cicons file. */
 void icon_packs_import(fw89_app *app, const char *path);
+
+/* The SIM and the network (phone.c), not in SGOLD images. */
+void phone_start(fw89_app *app);
+void phone_event(const struct fw89_event *ev);
+void phone_push(fw89_app *app);
+const char *phone_summary(void);
+/* The network and the access point (network.c). */
+void network_push(fw89_app *app);
+void network_changed(void);
+const char *network_summary(void);
+void access_push(fw89_app *app);
+const char *access_summary(void);
 
 /* Adds a line to buf, "NAME: text" with the string key's name; nothing for an empty text. */
 void st_line(char *buf, size_t len, const char *key, const char *text);

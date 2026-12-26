@@ -224,9 +224,9 @@ void ui_mtstrip_hints(lv_obj_t *below, const struct mt *m, const char *mode, boo
 	/* 0 and 1 have marks and the space only among letters; a phone number has no letters, and
 	 * "+" only as its first character. */
 	const bool letters = m->mode != MT_DIGITS && !brief;
-	const bool plus = m->phone && (!m->text[0] || !strcmp(m->text, "0"));
+	const bool plus = m->phone && !m->code && (!m->text[0] || !strcmp(m->text, "0"));
 	const bool shown[] = {
-	        !m->phone, true, !m->phone, !m->phone, letters, letters, plus};
+	        !m->phone, !m->code, !m->phone, !m->phone, letters, letters, plus};
 	lv_obj_set_flex_flow(below, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_row(below, 1, 0);
 	lv_obj_set_style_pad_column(below, UI_SPACE_M, 0);

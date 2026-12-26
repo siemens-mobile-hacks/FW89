@@ -66,6 +66,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/clock.c
 	${FW89_UI_DIR}/sdk/sntp.c
 	${FW89_UI_DIR}/appmgr/simcode.c
+	${FW89_UI_DIR}/appmgr/network.c
 	${FW89_UI_DIR}/appmgr/ussd.c
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/packaged.c
@@ -184,7 +185,7 @@ function(fw89_ui_generate dir board)
 	# SGOLD phones have no GSM, and the S66's image has no room for the texts of screens it lacks.
 	set(no_strings)
 	if(FW89_SGOLD_FULL)
-		set(no_strings --without calls)
+		set(no_strings --without calls,phone)
 	endif()
 	add_custom_command(OUTPUT "${dir}/ui_strings.c" "${dir}/ui_strings.h"
 		COMMAND "${py}" "${root}/tools/i18n/gen_strings.py" --out "${dir}" ${no_strings}
