@@ -1289,6 +1289,8 @@ static int out_start(struct player *p, unsigned int rate, bool direct, bool live
 	p->drop = false;
 	p->back = p->rd;
 	p->hold = p->cfg.out->take_back && !direct && !live && !sink ? p->cfg.out->back_max / 2 : 0;
+	if (p->hold > p->ring_frames / 2)
+		p->hold = p->ring_frames / 2;
 	p->run_channels = channels;
 	p->direct_cookie = 0;
 	p->run_rate = rate;

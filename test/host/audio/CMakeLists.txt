@@ -124,6 +124,15 @@ target_include_directories(test_lead PRIVATE "${FW89_ROOT}/services/audiod/src")
 target_compile_options(test_lead PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
 target_link_options(test_lead PRIVATE ${FW89_SANITIZE})
 add_test(NAME audiod.lead COMMAND test_lead)
+add_executable(test_out_sgold test_out_sgold.c "${FW89_ROOT}/services/audiod/src/out_sgold.c")
+target_include_directories(test_out_sgold PRIVATE "${FW89_ROOT}/services/audiod/src"
+	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/audiod/decoder/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/lib/midi/include" "${FW89_ROOT}/lib/bus/include"
+	"${FW89_ROOT}/lib/tags/include" "${FW89_ROOT}/lib/text/include")
+target_compile_options(test_out_sgold PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_out_sgold PRIVATE ${FW89_SANITIZE})
+target_link_libraries(test_out_sgold PRIVATE m)
+add_test(NAME audiod.out_sgold COMMAND test_out_sgold)
 add_executable(test_headset test_headset.c "${FW89_ROOT}/services/audiod/src/headset.c")
 target_include_directories(test_headset PRIVATE "${FW89_ROOT}/services/audiod/include"
 	"${FW89_ROOT}/services/bluetooth/include")
