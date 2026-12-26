@@ -115,7 +115,7 @@ emu_tests() {
 		emu_test sgold-s65-card-ram s65 '^(PASS|FAIL)' test/emu/sgold_s65_card.py --no-build
 	fi
 	# An update file on an SGOLD phone (test/emu/sgold_update.py; the bases in FW89_FULLFLASH_<PHONE>):
-	# S66 and S65 have flash layout A, C75 and CX75 layouts B, where FW89's own disk doesn't start.
+	# S66 and S65 have flash layout A, C75 and CX75 layouts B.
 	if [[ " $TESTS " == *" sgold-update-"* ]]; then
 		emu_test sgold-update-data 's66 s65' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
 		emu_test sgold-update-disk 's66 s65' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case disk

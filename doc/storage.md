@@ -185,6 +185,9 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Crash log sector | 17E0000–1800000 | 7E0000–800000 |
 | FW89's own disk | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000: 139 sectors, 17.375 MiB | 40000–80000, E00000–1FC0000: 144 sectors, 18 MiB; the SK65 also 2020000–4000000 (399 sectors, 49.875 MiB) |
 
+- A0FE0000 is EELITE on layout A and a sector of the apps area or the disk on layouts B, so the page
+  tables map it writable at start and the storage makes it read-only unless it finds a layout B. The
+  NOR driver's guard refuses the kept regions of the phone's layout by itself.
 - FW89 writes an SGOLD phone's flash only if it is one die, 0089:880D, 32 MiB at A0000000. On any
   other flash the stock's volumes mount read-only, FW89's own disk isn't mounted and Erase drives
   isn't possible (`ENOTSUP`). The SK65's two dies are such a flash.
