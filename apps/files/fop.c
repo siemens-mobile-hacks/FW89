@@ -195,6 +195,16 @@ int fop_scan(const char *path, struct fop_scan *out) {
 	return scan_at(p, strlen(p), 0, out, NULL);
 }
 
+/* enum fop_there_kind of what path is, with a file's size, or a negative errno. Not inlined: its
+   struct stat would be in every frame of look_at's recursion. */
+static __attribute__((noinline)) int kind_at(const char *path, uint64_t *size) {
+	struct stat st;
+	if (lstat(path, &st) != 0)
+		return -errno;
+	*size = (uint64_t)st.st_size;
+	return S_ISDIR(st.st_mode) ? FOP_FOLDER : FOP_FILE;
+}
+
 /* Counts the files of the folder from whose place in the folder to is taken. */
 static int look_at(char *from, size_t nf, char *to, size_t nt, unsigned depth,
         struct fop_there *there, fop *op) {
@@ -205,20 +215,21 @@ static int look_at(char *from, size_t nf, char *to, size_t nt, unsigned depth,
 	char **v = names_of(from, &count, &err);
 	for (unsigned i = 0; i < count && !err; i++) {
 		size_t mf = nf, mt = nt;
-		struct stat st, was;
+		uint64_t size;
+		int old, new = 0;
 		if (op && atomic_load(&op->cancel))
 			err = -ECANCELED;
 		else if (!push(from, &mf, v[i]) || !push(to, &mt, v[i]))
 			err = -ENAMETOOLONG;
-		else if (lstat(to, &was) != 0)
-			err = errno == ENOENT || errno == EINVAL ? 0 : -errno;
-		else if (stat(from, &st) != 0)
-			err = -errno;
-		else if (S_ISDIR(st.st_mode) && S_ISDIR(was.st_mode))
+		else if ((old = kind_at(to, &size)) < 0)
+			err = old == -ENOENT || old == -EINVAL ? 0 : old;
+		else if ((new = kind_at(from, &size)) < 0)
+			err = new;
+		else if (new == FOP_FOLDER && old == FOP_FOLDER)
 			err = look_at(from, mf, to, mt, depth + 1, there, op);
-		else if (!S_ISDIR(st.st_mode)) {
+		else if (new == FOP_FILE) {
 			there->both++;
-			there->both_bytes += (uint64_t)st.st_size;
+			there->both_bytes += size;
 		}
 		from[nf] = '\0';
 		to[nt] = '\0';

@@ -560,6 +560,10 @@ A copy or a move never overwrites without asking, and never says it is done when
   them all says that everything is copied and the originals are still there.
 - A cut of the power during a replace can leave both under their numbered names; nothing is lost.
 
+Goldens `files-onto-*` (`test/ui/files-onto.walk`, host, on the two drives of `disk_model.c`);
+`test_fop.c` fails every call of a merge and a replace in turn. `test/emu/files.walk` does both on the
+phone's own file systems.
+
 ### Predictive text (T9)
 
 Prediction is optional for message bodies and the other prose editors (Notes,
