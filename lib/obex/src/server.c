@@ -317,14 +317,20 @@ static void recover_backups(struct obex_server *s, const char *dir) {
 }
 
 static void end_xfer(struct obex_server *s) {
+	struct stat st;
+	int regular = s->fd >= 0 && fstat(s->fd, &st) == 0 && S_ISREG(st.st_mode);
+
 	if (s->fd >= 0)
 		close(s->fd);
 	s->fd = -1;
+	/* FlexMem keeps what an unfinished PUT wrote and folder browsing removes it, as the stock does
+	   (doc/obex.md). */
 	if (s->temporary[0]) {
-		/* FlexMem keeps what an unfinished PUT wrote, as the stock does (doc/obex.md). */
-		if (s->cfg.file_browsing || install_upload(s))
+		if (s->browsing || install_upload(s))
 			unlink(s->temporary);
 		s->temporary[0] = 0;
+	} else if (s->browsing && s->xfer == OBEX_XFER_PUT && regular) {
+		unlink(s->path);
 	}
 	if (s->dir)
 		closedir(s->dir);
@@ -381,6 +387,7 @@ static size_t do_connect(struct obex_server *s, const uint8_t *req, size_t n, ui
 	if (s->peer_max < OBEX_MIN_PACKET)
 		s->peer_max = OBEX_MIN_PACKET;
 	s->connected = 1;
+	s->browsing = r.target_len == 16 && !memcmp(r.target, uuid_fbs, 16);
 	s->root = -1;
 	s->cwd[0] = 0;
 	obex_build_start(&b, rsp, cap, OBEX_RSP_SUCCESS);
