@@ -92,7 +92,8 @@ enum fw89_call_state {
 	FW89_CALL_INCOMING, /* the network offers a call */
 	FW89_CALL_ACTIVE,   /* connected; with a cause: ended by the network, which still plays its
 	                       announcement */
-	FW89_CALL_HELD,     /* connected, on hold */
+	FW89_CALL_HELD,     /* connected, on hold; with a cause: why the second number dialled
+	                       meanwhile wasn't reached */
 	FW89_CALL_ENDED,    /* over; cause says why (a GSM 04.08 cause value, 0 when none) */
 	FW89_CALL_WAITING,      /* a second caller while the first call is active */
 	FW89_CALL_WAITING_HELD, /* a second caller while the first call is held */
@@ -100,7 +101,9 @@ enum fw89_call_state {
 	FW89_CALL_JOINING,      /* waiting for a BuildMPTY result */
 	FW89_CALL_CONFERENCE,   /* network confirmed both legs joined */
 	FW89_CALL_LOST, /* connected, but without a radio link: the phone looks for a cell to go on in,
-	                   for up to half a minute (SDK 0.80) */
+	                   for up to half a minute (SDK 0.86) */
+	FW89_CALL_DIALING_HELD, /* a second number is being called while the first call is held (0.87) */
+	FW89_CALL_ALERTING_HELD, /* the second number's phone rings; the first call is held (0.87) */
 };
 
 #define FW89_STRUCT_V_CALL 1

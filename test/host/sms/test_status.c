@@ -11,6 +11,7 @@ static int pin_left = -1, dial_ret, reply;
 void telephony_toolkit_due(void *ctx) { (void)ctx; }
 int telephony_toolkit_poll(void) { return -1; }
 int sim_clock_poll(void) { return -1; }
+void telephony_network_publish(struct bus *b) { (void)b; }
 
 static struct telephony_pin_result pin_event, puk_event;
 static struct telephony_time time_event;

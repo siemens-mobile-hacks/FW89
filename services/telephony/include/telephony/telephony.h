@@ -262,7 +262,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_INCOMING, /* the network offers a call */
 	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event. With a cause:
 	                          * the network ended the call and plays its announcement */
-	TELEPHONY_CALL_HELD,     /* connected, on hold */
+	TELEPHONY_CALL_HELD,     /* connected, on hold; with a cause: why the second number dialled
+	                          * meanwhile wasn't reached */
 	TELEPHONY_CALL_ENDED,    /* over; cause says why, the UI clears it when it showed it */
 	TELEPHONY_CALL_WAITING,      /* a second caller while the first call is active */
 	TELEPHONY_CALL_WAITING_HELD, /* a second caller while the first call is held */
@@ -271,6 +272,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_CONFERENCE,   /* network confirmed both legs joined */
 	TELEPHONY_CALL_LOST, /* the radio link failed; ACTIVE, HELD, TWO or CONFERENCE again once it is
 	                      * re-established, else ENDED */
+	TELEPHONY_CALL_DIALING_HELD, /* a second number is being called while the first call is held */
+	TELEPHONY_CALL_ALERTING_HELD, /* the second number's phone rings; the first call is held */
 };
 
 struct telephony_call {
@@ -278,7 +281,7 @@ struct telephony_call {
 	uint8_t dir;   /* 0: outgoing, 1: incoming */
 	uint8_t cause; /* of an ended call: the GSM 04.08 cause value, 0 when none */
 	char number[TELEPHONY_NUMBER_MAX + 1]; /* "+" or "0-" and the digits; "" when anonymous */
-	uint8_t inband;                        /* ALERTING: the network sends the ringing tone itself */
+	uint8_t inband;                        /* ALERTING, ALERTING_HELD: the network sends the ringing tone itself */
 };
 
 /* The registration now. Returns 0, or -ENOTCONN when the stack is not running. */

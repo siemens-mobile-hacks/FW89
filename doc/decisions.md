@@ -1699,3 +1699,28 @@ See [ui/README.md](ui/README.md).
 - The PTCCH counts only on the channel's own timeslot, as FW89 uses one.
 
 See [gsm.md](gsm.md).
+
+## D175. A call is taken up again as in the stock, but END ends every call
+
+- END while the phone looks for a cell ends a held call too. The stock keeps it and sends the DISCONNECT later.
+- The carriers are ordered by one new power measurement, not by the averages of the last 5 s.
+- The loss sounds at the profile's level. The stock's second tone, for the call's return, is left out: the
+  speech path is open again by then.
+- A cell that doesn't allow the re-establishment isn't tried (TS 45.008). No such check was found in the stock.
+
+See [gsm.md](gsm.md#a-lost-radio-link).
+
+## D176. The call lists are FW89's own files
+
+`/data` keeps one file for each list (dialled, received, missed), written once when a call ends. The stock's
+own lists are neither read nor changed.
+
+## D177. No table of access points
+
+The access point is `internet` until the user enters another one. FW89 doesn't have the stock's table of access
+points by network: such a table ages, and a wrong entry is harder to notice than a missing one.
+
+## D178. Automatic answer is for wired headsets
+
+As in the stock, a call is answered after 11 s with a wired headset plugged in, and only when the setting is on
+(it is off by default). A Bluetooth headset has its own button for that.

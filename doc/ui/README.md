@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the END menu (`power-menu`). Hold END: the screen off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -325,6 +325,24 @@ number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits 
 leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
 `/data/fw89var/apps/speeddial.N`; a number is stored in a form older firmware reads too, any other
 target in a second one. Reset settings clears the keys of apps and pages and keeps the numbers.
+
+### Call lists
+
+Other → Calls (`apps/calls`), and Send on the idle screen, which opens it on the dialled calls. There
+are three lists, as in the stock: dialled, missed and received (answered or rejected). Left and Right
+go from one to the next, and so do the lists' names in Options. The newest call is on top. A row has
+the contact's name or the number, the time (the date of another day) and the length of a call that
+connected; a missed number that called more than once says how often.
+
+Centre or Send calls the number in focus, which is the last one after opening: Send twice on the idle
+screen repeats the last call. Options: Call, Send message, Add to contacts (a number without a
+contact), Details, Delete, the other lists, Delete all and Contacts.
+
+A list holds 20 numbers. A number that calls again moves to the top instead of taking a second row.
+Each list is a checked file of its own in `/data/fw89var/apps/calls.N` (`ui/sdk/call_log.c`),
+replaced once when a call ends, so a missed call is there after a restart too. A call to a number of
+the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
+USSD code is not a call. Numbers never go into a log.
 
 ### Contacts
 
@@ -890,10 +908,11 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
+| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, with a playing headset's codec, sample rate and bitrate in a row of its own under *Disconnect*; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
+| `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper or either toggle |
@@ -1045,6 +1064,34 @@ and icons always take priority.
   for some hours doesn't need the event: it takes the clock's moves together with the time
   (`ui_clock_now()`), and so ends as many hours later as before.
 
+### SIM and network
+
+Settings → SIM and network, `test/ui/phone.walk` (goldens `phone-*`, on the stand-in
+`test/host/ui/phone_model.c`). The errors of the network and the SIM are in
+[../gsm.md](../gsm.md#registering-and-choosing-a-network).
+
+- **Network** (`network`): *Automatic* or *By hand*. *By hand* searches at once (`network-search`:
+  *Looking for networks*, then the list with each network's signal, or *Refused this SIM before*). Centre
+  on a network connects to it (*Connecting to …*). *Cancel* goes back to the network that the phone had,
+  and so do END during the search or its list and three minutes without a choice. END while connecting
+  lets it go on.
+- **How it ended** is told over any screen, as it may come after Settings was left
+  (`ui/appmgr/network.c`): a toast *Connected to …*, or an error that says what went wrong (nothing
+  found, can't be reached, does not accept this SIM, a call is on, no SIM) and what the phone does now:
+  it goes back to the network it had, or chooses by itself.
+- **Access point** (`access-point`): name, user and password, each used as soon as it is typed; a
+  running data session starts again with them. The password is never shown: a kept one is changed or
+  deleted. *Use the default* asks first.
+- **SIM codes** (`sim-codes`): *Ask for the PIN*, *Change PIN*, *Change PIN2* and *Unblock PIN2*, with the
+  tries left. The codes are asked for one after the other, as stars; Back goes to the code before.
+  Wrong lengths and two different new codes are told before anything goes to the SIM. A code goes there
+  once.
+- **Fixed dialling** (`fixed-dialling`): the switch, the numbers of the SIM's list, whether it is on or
+  not, and *Add number*. Options: *Edit*, *Delete*, *Add number*. The SIM is asked without PIN2 first,
+  because it remembers a right one until it is reset; it costs no try. If it wants PIN2 the phone asks for
+  it, and after a wrong one again, with what was entered kept. Switching it on with an empty list warns
+  that only emergency calls will be possible.
+
 ### SIM PIN
 
 When the SIM asks for its PIN (the registration is `PIN_REQUIRED`: at boot with a
@@ -1108,6 +1155,20 @@ Two screens, both system screens without a header, so the number gets the whole 
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
+  The time is that of the party shown.
+- **A second number:** while the only call is on hold, its screen says how to call another. A digit,
+  `*` or `#` opens the dialler with it, Down opens Contacts and the Send key the
+  [dialled calls](#call-lists), over whatever app the call covers. Leaving them without calling leads
+  back to the held call; the volume keys and a headset's button still mean the call. The second call
+  shows *Calling…* and *Ringing…* with *First call on hold*, and End gives it up. Once it is
+  answered, Swap, joining and End work as with a waiting caller. When it can't be reached the held
+  call is in front again with the reason (*Busy.*), without one with *Call ended*. While a call is
+  active the digits are its tones: hold it first (`test/ui/second-call.walk`).
+- **Answer automatically** ([SIM and network](#sim-and-network), off at first): a call is answered after
+  11 s of ringing when a wired headset is plugged in at that moment. Not a second caller, not with a
+  Bluetooth headset, and not in a profile whose ring tone is off, as the
+  [stock's](../hw/gsm-call.md#automatic-answer). The stock follows it with a short tone, FW89
+  doesn't (`test/ui/auto-answer.walk`).
 - **Call ending:** the network ended the call and plays its announcement; the cause is shown and only
   End works.
 - **Reconnecting…:** the call lost its radio link and the phone looks for a cell to go on in, for about
@@ -1118,10 +1179,10 @@ Two screens, both system screens without a header, so the number gets the whole 
   *Joining…* while it waits and *Conference* on confirmation. End
   clears both legs of a confirmed conference. If the request fails,
   the two calls stay separate.
-- **Without GSM** (SGOLD phones) the dialler has no Call and Send doesn't open it; digits still
-  open it for the codes below and to keep a number in Contacts.
+- **Without GSM** (SGOLD phones) the dialler has no Call, and there are no call lists; digits still
+  open the dialler for the codes below and to keep a number in Contacts.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the Send
-  key opens it empty. Hold the first 0 for an international + prefix. **Call** (left softkey, centre
+  key opens the [dialled calls](#call-lists). Hold the first 0 for an international + prefix. **Call** (left softkey, centre
   or Send) dials the number; the softkeys are *Clear* while there is a number and *Back* when there
   is none, and END held clears a digit or goes back; END closes the dialler and drops the number, as
   it goes to the idle screen. Without a network the dial is refused at once with an error over the
@@ -1185,8 +1246,8 @@ Two screens, both system screens without a header, so the number gets the whole 
   - **Missed:** a call that ended before it was answered or rejected closes the screen, back to what
     it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
     and number, the time and the date, and with several calls how many (the last caller's name and
-    number). A second caller who gave up is told of after the running call. There is no list
-    of calls, and the notice does not outlive a restart.
+    number). *Show* opens the list of missed calls. A second caller who gave up is told of after
+    the running call. The notice does not outlive a restart; the list does.
   - **Volume:** the volume keys set the call's own volume, five levels as on the stock, apart from
     the media volume and kept over restarts. Before the first change it is level 3 on the EL71 and
     E71 and 4 on the S75 ([../audiod.md](../audiod.md), "Calls"). While it rings they silence
