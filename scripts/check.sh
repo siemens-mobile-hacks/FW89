@@ -692,7 +692,7 @@ emu_tests() {
 			emu_test "playback-$mode" el71 '^(mp3|air|FAIL|playback)' \
 				test/emu/playback_test.py --no-build --output "$mode" --kinds mp3 --loads keys,hold --seconds 40
 		fi
-		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-filters-$mode "* ]]; then
+		if bt_opted "playback-filters-$mode"; then
 			emu_test "playback-filters-$mode" el71 '^(amr|awb|wav|  DSP|air|FAIL|playback)' \
 				test/emu/playback_test.py --no-build --output "$mode" --kinds amr,awb,wav \
 				--loads quiet --seconds 10 --check-filters --air 0,5

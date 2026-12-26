@@ -25,7 +25,7 @@ when it is done.
 | Data connection | an app can't tell a connection still coming up from no service, so a page asked for too early fails ([browser.md](browser.md#open)) |
 | Clock | sets itself only when the network sends its time, and not every network does (Settings > Date and time > Internet time asks a server); without a set clock no `https://` page loads |
 | TLS | the root certificates are compiled in, with no way to add one; the random numbers rest on interrupt timing and ADC noise ([browser.md](browser.md#open)) |
-| Camera | the S75 takes no pictures: its camera hangs on the W2182, whose camera bridge FW89 doesn't drive ([hw/camera-stock.md](hw/camera-stock.md)) |
+| Camera | the S75's, behind the W2182, has only run in the emulator ([camera.md](camera.md#checking-an-s75)); the SGOLD phones' isn't driven |
 | Contacts | those on the SIM card can't be read; there is no sync, other than .vcf files |
 | Calendar | a countdown ends only while its app runs |
 | Browser | Agave's texts are in English only ([browser.md](browser.md#agave)) |

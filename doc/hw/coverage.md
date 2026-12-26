@@ -31,7 +31,7 @@ How far each driver has been tried on a physical phone is in [driver-status.md](
 | Vibrator ([vibra.md](vibra.md)) | yes | yes | yes | yes |
 | Speaker, earpiece, microphone, headset ([dsp-audio-el71.md](dsp-audio-el71.md)) | yes | yes | yes | yes |
 | Memory card ([mmci.md](mmci.md)) | yes | yes | yes | – |
-| Camera ([camera-sensors.md](camera-sensors.md)) | yes | yes | no: behind the W2182 | – |
+| Camera ([../camera.md](../camera.md)) | yes | yes | yes, through the W2182 | – |
 | Bluetooth ([bluetooth.md](bluetooth.md)) | yes | yes | yes | yes |
 | Infrared ([irda.md](irda.md)) | – | – | no | – |
 | FM radio | – | no | – | – |
@@ -59,7 +59,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | Speaker (facts 25-33) | yes | yes (mixed route) | yes | yes (Sirius route) | yes |
 | Earpiece, microphone, headset | no | no | no | no | no |
 | Memory card (facts 1-6) | S66, S65: part, read-only; SP65: no; the others: – | – | – | no: behind the S1D13732 | – |
-| Camera ([camera-sensors.md](camera-sensors.md)) | no: behind the bridge, where there is one | no | no | no | – |
+| Camera ([camera-stock.md](camera-stock.md)) | no: behind the bridge; the CX65, C65 and others with one | no | no | no | – |
 | Bluetooth, PMB8761 ([bluetooth-stock.md](bluetooth-stock.md)) | S66, S65, SP65: no; the others: – | – | – | no | no |
 | Infrared ([irda.md](irda.md)) | no | no | no | no | no |
 | USB mass storage | no | no | no | no | no |
