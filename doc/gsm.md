@@ -207,6 +207,14 @@ and non-combined cells use the regular search, which leaves the serving cell. Th
 phone [one downlink](emu-gaps/2026-12-16-gsm-neighbour-downlink.md), so a real reselection has not
 been seen.
 
+### Registering and choosing a network
+
+The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmocom.network_search`.
+
+- **Failed location updates.** Three retries after 15 s each, then one search for all networks. After
+  that the phone tries again on another cell or when T3212 ends. A call or SMS of the user also
+  starts a new attempt, but is itself refused; the stock keeps it waiting for the result.
+
 ### SIM network lists
 
 The preferred and forbidden lists follow the [EL71](hw/sim.md#preferred-and-forbidden-networks): user

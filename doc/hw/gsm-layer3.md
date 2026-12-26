@@ -18,3 +18,11 @@ air: there is no 2G network to test on.
 
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
+
+## Location updating
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Failed attempt | counted; tried again after **15 s** (T3211) three times | A0E38D94 |
+| Fourth failure | T3212 starts with its whole period, and one search for all networks is asked for unless one is running or queued | A0E38D94, A0DA66EE, A0E38374 |
+| Another cell afterwards | compared with the cell of the failure: another area or network starts the count again, another cell of the area gets one attempt | A0E38978, A0E3849E, A0E385E4 |
