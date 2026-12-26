@@ -20,6 +20,18 @@
 
 *******************************************************************************/
 
+#ifdef FW89_CODEC_FILTER
+#include <platform/codec_filter.h>
+#ifdef FW89_PACKAGE_CORR
+static aac_corr_fn *codec_corr;
+void codec_set_corr(aac_corr_fn *fn)
+{
+    codec_corr = fn;
+}
+#else
+#define codec_corr dsp_aac_correlate
+#endif
+#endif
 #include "basic_op.h"
 #include "oper_32b.h"
 #include "assert.h"
@@ -623,6 +635,19 @@ static Word16 CalcTnsFilter(const Word16 *signal,
     parcor[i] = 0;
   }
 
+#ifdef FW89_CODEC_FILTER
+  /* FW89: fall back to the original correlation on a busy DSP. */
+  _Static_assert(sizeof(Word32) == sizeof(int32_t), "FW89 TNS word size");
+  /* Bound the time the Bluetooth controller waits for command replies. */
+  Word32 first = tnsOrderPlus1 - 1;
+  Word16 n = numOfLines > 384 ? 384 : numOfLines;
+  if (first > 0 && codec_corr &&
+      codec_corr(signal, (int32_t *)parcorWorkBuffer, n, tnsOrderPlus1, first)) {
+    for (i = n - first; i < numOfLines - first; i++)
+      parcorWorkBuffer[first] += (signal[i] * signal[i + first]) >> 9;
+    tnsOrderPlus1 = first;
+  }
+#endif
   AutoCorrelation(signal, parcorWorkBuffer, numOfLines, tnsOrderPlus1);
 
   /* early return if signal is very low: signal prediction off, with zero parcor coeffs */

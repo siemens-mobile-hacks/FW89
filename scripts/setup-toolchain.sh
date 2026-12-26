@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.."
 readonly APT_PACKAGES=(
 	"gcc-arm-none-eabi:command arm-none-eabi-gcc"
 	"libnewlib-arm-none-eabi:file /usr/lib/arm-none-eabi/newlib/libc.a"
+	"libstdc++-arm-none-eabi-dev:file /usr/include/newlib/c++" # Agave
 	"g++:command g++"
 	"cmake:command cmake"
 	"pkg-config:command pkg-config"

@@ -110,3 +110,7 @@ int display_keypad_light(bool lit);
 /* Final step before reset. EL71 rejects further light-on requests and checks that
  * EXTBOOST_EN reads clear. On failure switch off instead of resetting the GPIOs. */
 int display_backlight_prepare_reset(void);
+
+/* Reserve the panel bus until display_bus_release(), after the last asynchronous transfer. */
+int display_bus_acquire(void);
+void display_bus_release(void);

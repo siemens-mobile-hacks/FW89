@@ -89,7 +89,7 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
-An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
+An app may detach a thread and close while it still runs, for a name lookup for example: the
 module's code stays, and its RAM stays mapped, until the thread's start routine returns.
 But when the app is opened again before that, its variables are reset for the new start, so the
 thread must own its data and call nothing of the app's by then. The same goes for a library that
@@ -163,6 +163,19 @@ line of 1–95 bytes of UTF-8. A package's title is its main module's (its first
 else its first module): `pkg --title` writes it there and into the package's `manifest` as a
 `title=` line; without `--title`, `pkg` copies the main module's. A module or package without one
 shows its id.
+
+## SDK versions in the App store
+
+The [App store](../doc/market.md) keeps several versions of an app and offers a phone the newest one
+that runs on its SDK:
+
+- The oldest SDK is the one the modules name with `FW89_REQUIRES("core", "0.71")`, or the one they
+  were built with if they name none. Name it when the app also runs on older firmware.
+- `fw89pkg.py pkg --sdk-max 0.89` limits a version that a newer SDK breaks (`sdk-max=0.89` in the
+  package's `manifest`). `--sdk-min` replaces the modules' oldest SDK.
+
+These limits are for the store. The phone installs a package from a file if it links, whatever
+they say; only `FW89_REQUIRES` also counts there.
 
 ## Installing
 

@@ -5,7 +5,7 @@
  * test/fixtures/tls/gen.py --embedded (--check compares): a test CA ("FW89 Test CA") and its
  * server certificate for localhost and 127.0.0.1, with the private key. Test material, in the
  * repository on purpose (doc/browser.md); it is never used for anything but the phone's own
- * test server, and the CA is trusted by the browser only in debug images.
+ * test server, and the CA is trusted only in debug images.
  */
 #pragma once
 

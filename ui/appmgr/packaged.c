@@ -28,7 +28,7 @@ int ui_package_command(fw89_app *app, int argc, char *argv[]) {
 	        .command = cmd}
 
 STUB(music, FW89_ICON_MUSIC_NOTES, "music.status", false, NULL);
-STUB(browser, FW89_ICON_GLOBE, "browser.status", false, ui_package_command);
+STUB(agave, FW89_ICON_GLOBE, "agave.status", false, NULL);
 STUB(j2me, FW89_ICON_COFFEE, "j2me.status", true, ui_package_command);
 STUB(pictures, FW89_ICON_IMAGE, "pictures.status", true, ui_package_command);
 STUB(video, FW89_ICON_FILM_STRIP, "video.status", true, ui_package_command);

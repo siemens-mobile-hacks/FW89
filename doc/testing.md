@@ -229,7 +229,7 @@ what the folders cover:
 | `flashmap/` | `platform/flashmap` on each board's tables with a RAM model of `hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)): only the data region is handed out, any other address panics, the S75's parameter blocks erase as four. `test_cfi_amd` runs the real NOR driver and the flash map against a bus-level model of a phone's Spansion S29WS256N dies (`amd/amd_chip.c`), with the S75's RAM-boot rules: the ID, program and erase cycles, a protected sector, DQ5, write-buffer abort and time-out, reads of other banks while one is busy, and `hal_cfi_put` stopping every cycle outside the AMD sequences or the stock FFS volumes |
 | `hal/`, `arch/`, `sieffs/`, `sgold_storage/` | register drivers on a fake register file, the chip's NuttX code, the file system, the SGOLD disk |
 | `fat/` | NuttX's FAT driver with FW89's patches, on images that `fsck.vfat` checks |
-| `lib/`, `media/`, `audio/`, `video/`, `encode/`, `java/`, `bluetooth/`, `usb/`, `sms/`, `browser/`, `powerd/`, `sdk/`, `apps/` | the libraries, services and apps of those names |
+| `lib/`, `media/`, `audio/`, `video/`, `encode/`, `java/`, `bluetooth/`, `usb/`, `sms/`, `powerd/`, `sdk/`, `apps/` | the libraries, services and apps of those names |
 | `ui/` | the UI rendered off-screen ([UI walks](#ui-walks)) |
 
 **Power cuts on the host** (`test/host/lib/cut.h`): tests of code that replaces files on

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* What the browser needs of a URL (url.c): http or https, a host, a port, a path. */
+/* What the app store needs of a URL (apps/market/url.c): http or https, a host, a port, a path. */
 #pragma once
 
 #include <stdbool.h>

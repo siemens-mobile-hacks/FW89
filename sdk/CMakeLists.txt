@@ -401,6 +401,10 @@ if(TARGET fw89_audiod_codecs)
 	set(codec_elfs)
 	# NAME, its package.c and .hot (or none), its TITLE, and its archives.
 	function(fw89_codec_library name src hot title_text)
+		set(filter_flag)
+		if(FW89_CODEC_LIBRARIES)
+			set(filter_flag -DFW89_AUDIO_FILTER_EXPORT)
+		endif()
 		set(elf "${dir}/obj/codecs/${name}.so")
 		set(archives)
 		foreach(lib IN LISTS ARGN)
@@ -416,7 +420,7 @@ if(TARGET fw89_audiod_codecs)
 		add_custom_command(OUTPUT "${elf}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
 			COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
-				-c "${src}" -o "${dir}/obj/codecs/${name}.o"
+				${filter_flag} -c "${src}" -o "${dir}/obj/codecs/${name}.o"
 			COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
 				${hot_args} ${places} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
 			DEPENDS ${ARGN} "${src}" ${hot} ${places_dep} "${sdk_out}/include.stamp"
@@ -443,7 +447,7 @@ if(TARGET fw89_audiod_codecs)
 	list(POP_FRONT codec_elfs elf)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
 	# The version of services/audiod/decoder/src/package.c too: the phone keeps that one.
-	fw89_package_finish(codecs "${elf}" 1.1 final)
+	fw89_package_finish(codecs "${elf}" 1.2 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_codecs)
@@ -516,7 +520,7 @@ if(FW89_CODEC_LIBRARIES)
 endif()
 target_sources(fw89_sdk_impl PRIVATE src/camera.c)
 target_link_libraries(fw89_sdk_impl PRIVATE fw89_encode)
-if(FW89_DIRECT_CAMERA)
-	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_DIRECT_CAMERA)
+if(FW89_HAS_CAMERA)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_HAS_CAMERA)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_aacenc)
 endif()

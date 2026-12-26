@@ -6,6 +6,10 @@
 #include <siecamera.h>
 #include <platform/camera.h>
 #include <platform/cpu.h>
+#include <board.h>
+#if FW89_IMAGE_HAS_S75
+#include <platform/display.h>
+#endif
 #include <hal/camera.h>
 #include <hal/os.h>
 
@@ -43,9 +47,21 @@ static int session_up(void) {
 	camera = hal_camera();
 	if (!camera)
 		return -ENODEV;
-	int ret = siecamera_detect(camera);
-	if (!ret)
-		ret = siecamera_power_up(camera);
+	int ret;
+#if FW89_IMAGE_HAS_S75
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		ret = display_bus_acquire();
+		if (ret)
+			return ret;
+		ret = hal_camera_bridge_open(camera);
+		display_bus_release();
+	} else
+#endif
+	{
+		ret = siecamera_detect(camera);
+		if (!ret)
+			ret = siecamera_power_up(camera);
+	}
 	if (!ret) {
 		aborted = false;
 		cpu_request(CPU_CLIENT_CAMERA, CPU_LEVEL_52M);
@@ -54,7 +70,17 @@ static int session_up(void) {
 }
 
 static int session_down(void) {
-	int ret = siecamera_power_down(camera);
+	int ret = 0;
+#if FW89_IMAGE_HAS_S75
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		ret = display_bus_acquire();
+		if (ret)
+			return ret;
+		hal_camera_bridge_close();
+		display_bus_release();
+	} else
+#endif
+		ret = siecamera_power_down(camera);
 	for (unsigned i = 0; !ret && i < 2; i++) {
 		if (preview_more[i])
 			hal_dma_free(preview_more[i]);
@@ -110,6 +136,17 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 			hal_dma_free(buf);
 		return -ENOMEM;
 	}
+#if FW89_IMAGE_HAS_S75
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		*frame = buf;
+		int rc = display_bus_acquire();
+		if (rc)
+			return rc;
+		rc = hal_camera_bridge_capture(camera, g, buf, &aborted);
+		display_bus_release();
+		return rc;
+	}
+#endif
 	int ret = skip ? siecamera_capture(camera, g, buf, &aborted) : 0;
 	if (!ret)
 		ret = siecamera_capture(camera, g, buf, &aborted);
@@ -125,6 +162,10 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 /* Stills and dumps at the stock's sensor timing (siecamera_video_timing): 1 when it changed, so
    the next frame, partly in the old timing, is skipped. */
 static int still_timing(void) {
+#if FW89_IMAGE_HAS_S75
+	if (fw89_board_is(FW89_PHONE_S75))
+		return 0;
+#endif
 	int ret = siecamera_capture_cancel(camera);
 	if (!ret)
 		ret = siecamera_stream_stop(camera);
@@ -188,6 +229,14 @@ void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr) {
 /* The next preview frame and when the CIF ended it: from the stream, or the single frame the CIF
    has been writing since the last call (then the next one starts in the other buffer). */
 static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, uint64_t *ended) {
+#if FW89_IMAGE_HAS_S75
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		*frame = preview;
+		int rc = capture(g, frame, false);
+		*ended = hal_time_us();
+		return rc;
+	}
+#endif
 	/* The preview and video at the sensor's video timing; the frame after the change is mixed. */
 	int changed = siecamera_video_timing(camera, true);
 	if (changed < 0)
@@ -235,9 +284,12 @@ static int preview_frame(
 		size_t size = siecamera_frame_bytes(&g);
 		if (!preview)
 			preview = hal_dma_alloc(size);
-		for (unsigned i = 0; preview && i < 2; i++)
-			if (!preview_more[i])
-				preview_more[i] = hal_dma_alloc(size);
+#if FW89_IMAGE_HAS_S75
+		if (!fw89_board_is(FW89_PHONE_S75))
+#endif
+			for (unsigned i = 0; preview && i < 2; i++)
+				if (!preview_more[i])
+					preview_more[i] = hal_dma_alloc(size);
 		uint8_t *frame = NULL;
 		uint64_t start = hal_time_us(), ended = 0;
 		ret = preview ? preview_capture(&g, &frame, &ended) : -ENOMEM;
@@ -333,6 +385,10 @@ int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
+#if FW89_IMAGE_HAS_S75
+	if (fw89_board_is(FW89_PHONE_S75))
+		return -ENOTSUP;
+#endif
 	if (size > CAMERA_SIZES || !write)
 		return -EINVAL;
 	/* Past the still sizes: the stock's recording row, format 4. */

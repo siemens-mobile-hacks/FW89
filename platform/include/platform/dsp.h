@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include <platform/audio_route.h>
+#include <platform/codec_filter.h>
 
 #define DSP_PIPES       3
 #define DSP_PIPE_PARAMS 27
@@ -408,11 +409,14 @@ void dsp_aac_get_stats(struct dsp_synth_stats *out, bool reset);
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
                      int16_t *bands, unsigned *cookie);
 
+void dsp_codec_filters_enable(bool enabled);
+
 /* Per-channel upsampling, 2..6 phases of 64 taps. in includes 63 samples
  * of history before count new samples. Return the input count completed,
  * so the caller can resume on the ARM at the next whole phase group. */
 struct dsp_fir_stats {
 	uint32_t samples, fallback, errors, slices;
+	uint32_t pitch_nb, pitch_wb, aac_corr; /* successful subframes and TNS vectors */
 	uint64_t busy_us;
 };
 unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *in,

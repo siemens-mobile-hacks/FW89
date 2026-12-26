@@ -182,7 +182,7 @@ class Overlay(Base):
              (r'^start = 0xA1000000\nsize = 0x800000', 'start = 0xA1020000\nsize = 0x7E0000')),
             ('region "apps_low" isn\'t aligned to the 0x20000 erase block', 's75',
              (r'^start = 0xA0800000\nsize = 0x800000', 'start = 0xA0800000\nsize = 0x7F0000'),
-             (r'^start = 0xA1000000\nsize = 0x2FA0000', 'start = 0xA0FF0000\nsize = 0x2FB0000')),
+             (r'^start = 0xA1000000\nsize = 0x800000', 'start = 0xA0FF0000\nsize = 0x810000')),
             ('the flash map ends at A3FC0000', 'el71',
              (r'^\[\[flash.region\]\]\nname = "EXIT"\nkind = "spare"\nstart = 0xA3FC0000\n'
               r'size = 0x40000\n', '')),

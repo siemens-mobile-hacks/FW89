@@ -263,6 +263,18 @@ static bool wait_transfer(void) {
 	return !hal_dif_busy();
 }
 
+int display_bus_acquire(void) {
+	hal_mutex_lock(&st.panel_lock);
+	if (!st.off && wait_transfer())
+		return 0;
+	hal_mutex_unlock(&st.panel_lock);
+	return -EBUSY;
+}
+
+void display_bus_release(void) {
+	hal_mutex_unlock(&st.panel_lock);
+}
+
 /*
  * Lit or dark. The commands wait for a transfer that runs, and a flush waits for them, so nothing
  * drawn meanwhile is lost. If the bus stays busy, the next flush changes the mode. False: the mode

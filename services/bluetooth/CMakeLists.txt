@@ -8,6 +8,7 @@ if(NOT FW89_SGOLD_FULL)
 	set(sbc "${FW89_ROOT}/third_party/libsbc")
 	target_sources(fw89_bluetooth PRIVATE src/sbc_encoder.c "${sbc}/src/bits.c")
 	target_include_directories(fw89_bluetooth PRIVATE "${sbc}/include" "${sbc}/src")
+	set_source_files_properties(src/audio.c src/service.c src/link.c PROPERTIES COMPILE_OPTIONS "-O2;-marm")
 	set_source_files_properties(src/sbc_encoder.c "${sbc}/src/bits.c"
 		PROPERTIES COMPILE_OPTIONS "-O2;-marm;-w")
 endif()

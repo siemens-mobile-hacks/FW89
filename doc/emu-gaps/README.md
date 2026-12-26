@@ -67,6 +67,7 @@ What can't be tested because of it, and what covers it instead.
 | [s75-burst](2026-12-16-s75-burst.md) | s75 | Code runs although the die's read mode and BUSCON's burst mode disagree |
 | [s66-ebu-con-after-cable-boot](2026-12-13-s66-ebu-con-after-cable-boot.md) | s66 | EBU_CON after the cable boot is 0, on the phone 68 |
 | [s68-flash-second-die](2026-12-10-s68-flash-second-die.md) | s68 | One 64 MiB chip instead of two 32 MiB dies; no repeat above a small chip |
+| [gptu-chained-timer-overflows](2026-12-26-gptu-chained-timer-overflows.md) | all | A chained GPTU timer costs 100,000 host events a second, so everything that computes is slower |
 | [branch-at-page-end-from-mmio](2026-12-26-branch-at-page-end-from-mmio.md) | all | The emulator aborts on a branch into the last bytes of a page it runs as MMIO |
 | [m18-rewrite-of-programmed-a-half](2026-12-14-m18-rewrite-of-programmed-a-half.md) | e71, el71, s68 | A buffered program over a programmed A half completes; an E71 timed out |
 | [sgold-s29ws256n-autoselect](2026-12-17-sgold-s29ws256n-autoselect.md) | s66 | The stock stops at its AMD autoselect (maybe the stock) |

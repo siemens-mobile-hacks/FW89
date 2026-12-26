@@ -29,7 +29,6 @@ const struct fw89_app_def *const fw89_app_table[] = {
                 .icon = FW89_ICON_INFO, .create = info_create},
         ENTRY("music", "music.name", MUSIC_NOTES),
         ENTRY("files", "files.name", FOLDER_SIMPLE),
-        ENTRY("browser", "browser.name", GLOBE),
         ENTRY("apps", "apps.name", SQUARES_FOUR),
         ENTRY("terminal", "terminal.name", CARET_RIGHT),
         ENTRY("settings", "settings.name", GEAR_SIX),

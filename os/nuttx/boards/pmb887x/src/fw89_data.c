@@ -481,16 +481,19 @@ unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
 		return 0;
 	bool own = g_layout == FLASHMAP_SINGLE || g_layout == FLASHMAP_LEGACY_FFS ||
 	           g_layout == FLASHMAP_ERASED;
-	const uint32_t free_from = unprotected_from(at[0]);
+	/* Below the default only what the phone already has. */
+	const uint32_t usual = fw89_board()->data_start;
+	const uint32_t free_from = unprotected_from(map->start < usual ? map->start : usual);
 	for (unsigned i = 0; i < count && n < max; i++) {
-		if (at[i] < free_from || !border_works(apps.start, at[i]))
+		if (at[i] < free_from || (at[i] < usual && at[i] != map->start) ||
+		        !border_works(apps.start, at[i]))
 			continue;
 		bool current = own && at[i] == map->start;
 		out[n++] = (struct fw89_storage_split){.border = at[i],
 		        .apps = at[i] - apps.start,
 		        .disk = map->start + map->size - at[i],
 		        .current = current,
-		        .preset = own ? current : at[i] == fw89_board()->data_start};
+		        .preset = own ? current : at[i] == usual};
 	}
 	return n;
 }

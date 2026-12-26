@@ -97,6 +97,7 @@ Step-by-step, where order matters.
 | [keypad.md](keypad.md), [el71-key-latency.md](el71-key-latency.md) | keypad, END, slider, key codes; key-to-screen time |
 | [vibra.md](vibra.md) | the vibration motor |
 | [camera-stock.md](camera-stock.md), [camera-sensors.md](camera-sensors.md) | camera hardware; the sensors' frame timing |
+| [s75-camera.md](s75-camera.md) | S75 camera register trace |
 | [stock-video-rotation.md](stock-video-rotation.md) | how the stock's player rotates video |
 
 ### Power

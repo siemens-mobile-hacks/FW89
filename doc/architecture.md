@@ -184,8 +184,8 @@ that border, here and on the S75 and S68
 ### S75 flash map
 
 Two 32 MiB Intel chips with 128 KiB blocks. Chip 1 (A0000000) has sixteen read-while-write
-partitions of 2 MiB: fw lies in partitions 0–3, the apps area in partitions 4–7, and the data
-region starts at partition 8. Chip 2 is at A2000000 (CS2) and declares no partitions: the data
+partitions of 2 MiB: fw lies in partitions 0–3, the apps area in partitions 4–11, and the data
+region starts at partition 12. Chip 2 is at A2000000 (CS2) and declares no partitions: the data
 region's tail and EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in
 the emulator).
 
@@ -195,7 +195,8 @@ the emulator).
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; FW89 leaves it erased |
 | fw | A0080000–A07FFFFF | FW89's image, partitions 0–3 (7.5 MiB) |
 | apps | A0800000–A0FFFFFF | apps_low: the apps area; partitions 4–7 are writable at run time with a release image |
-| data | A1000000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write; the apps area takes what lies below them |
+| apps | A1000000–A17FFFFF | apps: partitions 8–11, the rest of the apps area |
+| data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write; the apps area takes what lies below them |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log in the stock's format (contiguous), shared with the stock (D101, siesexit) |
 
@@ -211,7 +212,8 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A07FFFFF | FW89's image, partition 0 (7.5 MiB) |
 | apps | A0800000–A0FFFFFF | apps_low: the apps area, partition 1; writable at run time while the image fits partition 0 |
-| data | A1000000–A3F3FFFF | `/data`: sieffs, as on the EL71; the apps area takes what lies below the stock's volumes |
+| apps | A1000000–A17FFFFF | apps: partition 2, the rest of the apps area |
+| data | A1800000–A3F3FFFF | `/data`: sieffs, as on the EL71; the apps area takes what lies below the stock's volumes |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 
@@ -472,7 +474,8 @@ PMIC traces.
   `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context is a TUN
   interface with the default route through it. Bluetooth PAN has one of its own
   ([pan-ssh.md](pan-ssh.md)).
-- **The browser** (`apps/browser`, [browser.md](browser.md)) uses it for `http` and `https`.
+- **Agave** ([browser.md](browser.md)) and the app store (`apps/market`, [market.md](market.md)) use it
+  for `http` and `https`.
   `services/init` has the console's `net status` and the loopback test server (`httpd`,
   with `--tls` in debug builds) the tests load a page from.
 - **TLS** is the SDK's (`fw89_tls_*` in `sdk/src/tls.c`) on Mbed TLS, built from

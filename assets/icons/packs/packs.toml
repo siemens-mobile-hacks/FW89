@@ -38,9 +38,9 @@ style = "colour"
 
 [set.tango.apps]
 about = "help-browser"
+agave = "internet-web-browser"
 alarm = "appointment-new"
 apps = "package-x-generic"
-browser = "internet-web-browser"
 calculator = "accessories-calculator"
 calendar = "office-calendar"
 camera = "camera-photo"
@@ -126,9 +126,9 @@ style = "colour"
 
 [set.fluent-emoji.apps]
 about = "information"
+agave = "globe_with_meridians"
 alarm = "alarm_clock"
 apps = "puzzle_piece"
-browser = "globe_with_meridians"
 calculator = "abacus"
 calendar = "spiral_calendar"
 camera = "camera_with_flash"
@@ -168,9 +168,9 @@ style = "line"
 
 [set.lucide.apps]
 about = "info"
+agave = "globe"
 alarm = "alarm-clock"
 apps = "package"
-browser = "globe"
 calculator = "calculator"
 calendar = "calendar-days"
 camera = "camera"
@@ -340,9 +340,9 @@ style = "pixel"
 
 [set.pixelarticons.apps]
 about = "circle-info"
+agave = "globe"
 alarm = "alarm-clock"
 apps = "package"
-browser = "globe"
 calculator = "calculator"
 calendar = "calendar-2"
 camera = "camera"

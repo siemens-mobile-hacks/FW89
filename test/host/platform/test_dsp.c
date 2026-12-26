@@ -762,7 +762,24 @@ static void test_hang_latches(void) {
 
 	if (!dsp_codecs_ready())
 		return;
-	/* Both kernels use command 57. A hot call skips loading, but a
+	int32_t corr[13] = {123};
+	dsp_codec_filters_enable(false);
+	CHECK(!dsp_amr_pitch(taps, 20, pcm + 128, 128, 40));
+	CHECK(!dsp_aac_correlate(pcm, corr, 400, 13, 10));
+	CHECK_INT(corr[0], 123);
+	dsp_codec_filters_enable(true);
+	CHECK(!dsp_amr_pitch(taps, 32, pcm + 128, 31, 65));
+	CHECK(!dsp_aac_correlate(pcm, corr, 12, 13, 10));
+	CHECK(dsp_amr_pitch(taps, 20, pcm + 128, 128, 40));
+	CHECK(dsp_amr_pitch(taps, 32, pcm + 128, 128, 65));
+	CHECK(dsp_aac_correlate(pcm, corr, 400, 13, 10));
+	struct dsp_fir_stats filters;
+	dsp_fir_get_stats(&filters);
+	CHECK_INT(filters.pitch_nb, 1);
+	CHECK_INT(filters.pitch_wb, 1);
+	CHECK_INT(filters.aac_corr, 1);
+	memset(pcm, 0, sizeof(pcm));
+	/* All kernels use command 57. A hot call skips loading, but a
 	 * switch in either direction must replace the previous kernel. */
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	unsigned before = fake.signals;
@@ -781,6 +798,8 @@ static void test_hang_latches(void) {
 	CHECK_INT(stats.fallback, 0);
 	codec_busy = true;
 	before = fake.signals;
+	CHECK(!dsp_aac_correlate(pcm, corr, 400, 13, 10));
+	CHECK(!dsp_amr_pitch(taps, 20, pcm + 128, 128, 40));
 	CHECK(!dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	CHECK_INT(cookie, 0);
 	CHECK_INT(fake.signals, before);
@@ -814,6 +833,16 @@ static void test_hang_latches(void) {
 	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
 	dsp_sbc_get_stats(&stats);
 	CHECK_INT(stats.reused, 2);
+	/* Mono saved only a left tail. Stereo must restore both from the caller. */
+	pcm[1] = 1;
+	before = fake.signals;
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	CHECK(fake.signals - before > hot);
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 2);
+	CHECK(dsp_sbc_analyze(pcm, pcm + 256, bands, &cookie));
+	dsp_sbc_get_stats(&stats);
+	CHECK_INT(stats.reused, 3);
 	CHECK(dsp_flac_available() == flac);
 }
 

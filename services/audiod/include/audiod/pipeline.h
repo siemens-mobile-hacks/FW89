@@ -43,7 +43,7 @@ struct audiod_resampler {
 int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsigned int channels,
         unsigned int out_rate);
 /*
- * For a mono output below the source rate (SGOLD's 16 kHz speaker): a polyphase table with one
+ * For mono downsampling and 8/16 kHz speech to 44.1 kHz: a polyphase table with one
  * phase per output position, where SpeexDSP interpolates between phases at four times the work
  * (doc/audiod.md "SGOLD's speaker"). limited: the source has nothing above out_rate / 2
  * (dec_set_mono()), so the filter only has to reject images and is short. Other rate pairs get

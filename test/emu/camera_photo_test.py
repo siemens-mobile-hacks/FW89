@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The Camera's photos (D138) from the emulated OV9650 seeing test/emu/camera_input.py's shapes
+"""The Camera's photos (D138) from the emulated OV9650 or MT9M111 seeing test/emu/camera_input.py's shapes
 picture (--camera image:shapes): one photo at every resolution, quality and file format Settings
-offers (4 sizes x JPEG Low, Normal, High and BMP), taken with the keys as a user does, saved to
+offers on EL71/E71 (4 sizes x JPEG Low, Normal, High and BMP), taken with the keys as a user does, saved to
 the card's Pictures. On the host each file is decoded and compared with what the sensor saw
 (camera_input.sensor, its YCbCr as the OV9650 model makes it) in the geometry of its size: the
 1280x1024 frame; the 1280x960 window (rows 32 on) halved for 640x480 (siecamera averages 2x2)
@@ -15,7 +15,8 @@ handset's may); the halved window's 240x320 at 200,80 for the wallpaper. Checked
 - JPEG Exif: APP1 first, Make, Model (the phone), Software "FW89 ...", Orientation 1, the pixel
   dimensions, the date of the phone's clock; exiftool's validation when it is installed.
 
-  test/emu/camera_photo_test.py --board el71|e71 [--name N] [--no-build]
+  S75 takes one photo at each size, including a VGA BMP.
+  test/emu/camera_photo_test.py --board el71|e71|s75 [--name N] [--no-build]
 """
 import argparse
 import json
@@ -35,7 +36,7 @@ import uidemo
 import video_test as v
 from flac_dsp_test import ROOT, run
 
-MODEL = {'el71': 'EL71', 'e71': 'E71'}
+MODEL = {'el71': 'EL71', 'e71': 'E71', 's75': 'S75'}
 SIZES = [(1280, 1024), (640, 480), (320, 240), (240, 320)]
 QUALITIES = ['Low', 'Normal', 'High']  # 60, 80, 92
 # (format, quality index): Y PSNR dB, SSIM, about 3 dB under the emulator's worst (38.5, 42.1,
@@ -46,7 +47,7 @@ COLOUR_MEAN, COLOUR_P99 = 4.0, 18.0
 SHIFT_PX = 1
 
 
-def reference(sensor_rgb, w, h):
+def reference(sensor_rgb, w, h, board):
     """What a lossless camera would give at w x h (float RGB)."""
     full = ci.sensor_yuv(sensor_rgb)
     if (w, h) == (1280, 1024):
@@ -55,6 +56,13 @@ def reference(sensor_rgb, w, h):
     if (w, h) == (640, 480):
         return ci.box(window, 640, 480)
     if (w, h) == (320, 240):
+        if board == 's75':
+            # The Micron supplies VGA. W2182 halves it with a 1:2:1 horizontal
+            # filter centred on even pixels and averages adjacent lines.
+            vga = ci.sensor_yuv(ci.box(sensor_rgb[32:992], 640, 480))
+            rows = (vga[::2] + vga[1::2]) / 2
+            left = np.pad(rows, ((0, 0), (1, 0), (0, 0)), mode='reflect')
+            return (left[:, :-1:2] + 2 * rows[:, ::2] + rows[:, 1::2]) / 4
         # The CIF's own reduction, as the emulator models it: the nearest sample, no filter.
         return window[::4, ::4]
     return ci.box(window, 640, 480)[80:400, 200:440]
@@ -73,7 +81,7 @@ def flat(ref):
     return mask
 
 
-def walk_lines():
+def walk_lines(board):
     """The keys: per size, JPEG at each quality then BMP; each Settings row changed only when it
     must, from the list's first row (where Settings opens)."""
     lines = ['cfg noanim=1', 'expect home', 'key center', 'key 4', 'expect camera/viewfinder',
@@ -81,7 +89,10 @@ def walk_lines():
     state = [0, 1, 0]  # size, quality, format (the defaults)
     shots = []
     for size in range(len(SIZES)):
-        for want in [(size, q, 0) for q in range(3)] + [(size, 2, 1)]:
+        choices = [(size, q, 0) for q in range(3)] + [(size, 2, 1)]
+        if board == 's75':
+            choices = [(size, 1, int(size == 1))]
+        for want in choices:
             if list(want) != state:
                 lines += ['key soft_left', 'expect camera/settings']
                 focus = 0
@@ -135,7 +146,7 @@ def check_photo(path, size, quality, sensor_rgb, board):
         got = np.asarray(im.convert('RGB'), np.float64)
     if got.shape[:2] != (h, w):
         raise ValueError(f'{path.name}: {got.shape[1]}x{got.shape[0]}, expected {w}x{h}')
-    ref = reference(sensor_rgb, w, h)
+    ref = reference(sensor_rgb, w, h, board)
     reach = 3 if w >= 640 else 2
     dx, dy = ci.best_shift(got, ref, reach)
     p = ci.psnr(ci.luma(got), ci.luma(ref))
@@ -163,7 +174,7 @@ def check_photo(path, size, quality, sensor_rgb, board):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=['e71', 'el71'])
+    p.add_argument('--board', default='el71', choices=list(MODEL))
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='camera-photo')
     a = p.parse_args()
@@ -180,7 +191,7 @@ def main():
          '--base', Path(base).resolve(), '--out', flash])
     v.make_card(card, work / 'empty')
     picture = ci.write(work / 'input')['shapes']
-    lines, shots = walk_lines()
+    lines, shots = walk_lines(a.board)
     walk = work / 'camera-photo.walk'
     walk.write_text('\n'.join(lines) + '\n')
     log = ROOT / 'build/run' / a.name / 'serial.log'
