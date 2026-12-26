@@ -601,6 +601,14 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 		}
 		return true;
 	}
+	/* Held on the idle screen, as on the stock: its press opened the dialler. */
+	if (!UI_SHELL_ONLY && k->type == FW89_KEY_LONG && k->code == FW89_KC_STAR &&
+	        ui_appmgr_presses() == dial_from_idle) {
+		dial_forget();
+		ui_show_front();
+		ui_ringtones_toggle();
+		return true;
+	}
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {

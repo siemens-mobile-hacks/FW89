@@ -147,6 +147,31 @@ static void test_sentence_case(void) {
 }
 
 /* The mode after each of n presses of #. */
+/* A person's name: every word, after the stock's separators, but not after an apostrophe. */
+static void test_name_case(void) {
+	static const struct {
+		const char *text;
+		int mode;
+	} at[] = {{"", MT_ONCE}, {"Anna", MT_LOWER}, {"Anna ", MT_ONCE}, {"Anna Maria-", MT_ONCE},
+	        {"Dr.", MT_ONCE}, {"(", MT_ONCE}, {"O'", MT_LOWER}, {"Анна ", MT_ONCE}, {"A4", MT_LOWER}};
+	struct mt m;
+	for (unsigned i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+		mt_init(&m, at[i].text, MT_EN, 40, false);
+		m.names = true;
+		mt_recase(&m, false);
+		CHECK(m.mode == at[i].mode);
+	}
+	mt_init(&m, "", MT_EN, 40, false);
+	m.names = true;
+	mt_recase(&m, false);
+	static const char keys[] = "2126"; /* a, space, a, m */
+	for (unsigned i = 0; keys[i]; i++) {
+		mt_digit(&m, keys[i] - '0', 0, 1000);
+		mt_commit(&m);
+	}
+	CHECK(!strcmp(m.text, "A Am"));
+}
+
 static void hashes(struct mt *m, bool t9, unsigned n, char *out) {
 	out[0] = 0;
 	for (unsigned i = 0; i < n; i++) {
@@ -333,6 +358,7 @@ int main(void) {
 	test_cycle_and_commit();
 	test_stock_cycles();
 	test_sentence_case();
+	test_name_case();
 	test_hash_cycle();
 	test_capitals();
 	test_words();

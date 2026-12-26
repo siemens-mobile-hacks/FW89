@@ -1673,3 +1673,18 @@ Details: [hw/alarm-stock.md](hw/alarm-stock.md#between-the-stock-and-fw89).
 - Reset settings clears the menu and the keys for apps and pages; phone numbers stay.
 
 Details: [ui/README.md](ui/README.md#targets).
+
+## D172. A MIDlet may use the user's files, but nothing of FW89's
+
+It gets both drives without a question, as on the stock with its files allowed. Closed to it are FW89's
+own folder on either, other MIDlets' data and everything outside the drives. The natives check this,
+below every Java class. See [java.md](java.md).
+
+## D173. Reminders share the alarm's dialog and clock, and come after it
+
+- Appointments and birthdays start a phone that is off, which then goes off again without a question.
+- The Calendar hands its reminders to the UI, which keeps a copy: a reminder needs no app that runs.
+- During a call a reminder waits 5 minutes; the stock dismisses it. Unanswered for 45 s it is a missed one.
+- Reminder times come from a list, and a birthday has no actions such as a call.
+
+See [ui/README.md](ui/README.md).

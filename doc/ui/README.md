@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -335,8 +335,8 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 | Id | Screen | Keys |
 |---|---|---|
 | `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
-| `contact` | Its numbers with their type, e-mail and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text. Send calls the focused number. *Options*: Edit, Delete (asked first) |
-| `contact-edit` | Name, up to three numbers, e-mail, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
+| `contact` | Its numbers with their type, e-mail, birthday with its reminder, and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text; on the birthday: the editor. Send calls the focused number. *Options*: Edit, Delete (asked first) |
+| `contact-edit` | Name, up to three numbers, e-mail, birthday and its reminder, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
 | `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), an import's progress, then what was added, what was there already and what could not be read | While it imports: *Cancel* adds nothing; END leaves it going |
 
@@ -345,9 +345,14 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   damaged file is never written over: it is renamed to `contacts.damaged-N.vcf`, an error says so,
   and importing it brings back what is readable. Until Contacts opens and does that, names are not
   looked up.
+- **Birthday:** typed as DDMMYYYY, or DDMM without the year; an empty field takes it away. *Reminder* is
+  off until it is switched on, for that day at 09:00 or another time
+  ([Reminders](#reminders)). In the file they are `BDAY` (`--MMDD` without a year) and
+  `X-FW89-REMIND`, so an export carries them.
 - **Import** reads vCard 2.1, 3.0 and 4.0, UTF-8, Windows-1251 and Latin-1, and skips pictures.
   Text without a declared encoding that isn't UTF-8 follows Settings' legacy text encoding. A
-  contact that is there already with the same name, numbers, e-mail and note isn't added again. An
+  contact that is there already with the same name, numbers, e-mail and note isn't added again, but
+  gets the file's birthday if it has none. An
   import that would go over 1000 adds nothing, nor does one that is cancelled or whose card goes
   while the file is read. It runs in short steps, so calls and keys work meanwhile; files over 8 MiB
   are refused. **Export** writes `contacts-YYYYMMDD.vcf` to the
@@ -488,12 +493,15 @@ packages. The SIM menu stays separate.
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
 Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
-events with titles up to 96 UTF-8 bytes, which the title's editor counts. Use YYYYMMDD for dates and HHMM for
-times. Events may be all-day, timed or recurring. Editing or deleting a repeating
-event changes the whole series. There are no background event alerts or locked
-notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
+events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type dates as DDMMYYYY or
+YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
+event changes the whole series. Each event has a reminder ([Reminders](#reminders)); a new one's comes
+15 minutes before it. A day also shows the birthdays of Contacts, first; Centre opens the contact.
+There are no locked notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
 file opens with the events that can be read; the old file stays beside it as
-`calendar.events-v1.damaged1` (to `9`), and a dialog says so.
+`calendar.events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
+`calendar.events-v1`, is read once and stays; its events get the reminder of a new one, from the first
+time Calendar opens.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
 A held `*` opens them too. Choose Select text and move with the arrows, or choose Select all. Copy and Cut
@@ -656,7 +664,8 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   than the stock's.
 - Learning remembers confirmed words (without a mark that ends them) and pairs of words with only
   spaces or new lines between them, on the phone alone and even if the message is never sent. They are
-  saved when the editor leaves the display and when the phone switches off. Turning
+  saved when the editor leaves the display and when the phone switches off. The words of a contact's name
+  are learned when it is saved with a new one, not at an import (`fw89_t9_learn_name`). Turning
   learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
   and pairs. Reset settings keeps the dictionary.
 
@@ -689,6 +698,8 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     digit itself.
   - `#`: abc → Abc → 123, with the T9 modes between them where there is T9. `Abc` is one capital, also in
     the middle of a sentence; `#` straight after a capital is `ABC`. Hold `#`: the list of modes.
+  - A contact's name (`fw89_name_push`) starts every word with a capital, also after a hyphen or a full
+    stop, as on the stock; the other fields only a sentence.
   - A held key acts only if it was pressed in the editor: the key that closed a menu or a call does
     nothing more until its next press.
   - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),
@@ -1193,6 +1204,12 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Options → Change** sets a profile's two volumes, vibration and *Start quietly* (the ringtone rises
   from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
   after a restart.
+- **A profile that neither sounds nor vibrates says so**, in Settings and in the END menu's list: a stock
+  phone's *Silent* vibrates, FW89's doesn't. *Meeting* has no beep, only vibration.
+- **Held `*` on the idle screen** switches all ringtones off, or on again, with a notice: calls, messages
+  and the key tones, whatever the profile. Vibration stays as the profile has it, and alarms ring. Choosing
+  a profile or a restart switches them on, as on the stock
+  ([hw/stock-organizer.md](../hw/stock-organizer.md)).
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
@@ -1248,6 +1265,35 @@ The alarms are in one checked file (`alarm.list`), replaced as a whole. A damage
 `alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
 stores that minute there, so a phone restarted within it doesn't ring again; one that was still
 ringing at the restart does.
+
+### Reminders
+
+An appointment's reminder and a contact's birthday come up over whatever is on the screen, with the
+keypad locked too, as on the stock ([hw/stock-organizer.md](../hw/stock-organizer.md)). The dialog has
+the title, the appointment's day and time (or *Birthday* with the date of birth) and the time of a snooze.
+
+- **When:** Calendar offers off, at the start, 5 or 15 minutes, 1 hour and 1 day before; for an all-day
+  event 9:00 of that day or of the day before. A birthday has its own time, 9:00 at first.
+- **Sound:** the alarm's tone, but with the volume and vibration of the current profile: nothing sounds
+  in *Silent* or with the ringtones off.
+- **Keys:** *Snooze* (or Centre) for the time shown, *Close* (or END). Left and Right choose among
+  5 min, 15 min, 1 h, 12 h and 1 day; a birthday starts at 1 day. Any other key only ends the sound.
+- **Nobody answers** for 45 s: it closes and is told as a missed reminder.
+- **During a call** it is a short vibration with a notice, and it comes again 5 minutes later. A call
+  that comes while it shows does the same.
+- **Several at once** come one after the other; an alarm comes first, and the reminder after it.
+- **A phone that is off** starts for a reminder as it does for an alarm ([Alarm](#alarm)), snoozed ones
+  included, only to show it. Answered or not, it goes off again without the question whether to switch
+  on; one that nobody answered is told at the next normal start.
+
+`ui/sdk/reminder.c` does this, beside the alarms and with their clock and RTC alarm. Calendar hands its
+appointments over with `fw89_reminders_set` (`calendar.reminders`); the birthdays are looked up in the
+contacts. `calendar.reminded` holds what is snoozed or waits. Neither names nor titles go into the log.
+Tests: `test/ui/reminder.walk`, `test/host/ui/test_reminder_time.c`, `test_alarm_restart.c`,
+`test/emu/reminder_test.py`.
+
+To test on a phone: an appointment a few minutes ahead with the phone switched off, once closed and once
+snoozed; and one while the phone sleeps with its screen off.
 
 ### Messages
 

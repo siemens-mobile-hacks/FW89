@@ -61,6 +61,7 @@ java_frame_game
 java_frame_size
 java_frame_window
 java_frame_write
+java_locale_get
 java_output_notify
 java_output_write
 javad_bus

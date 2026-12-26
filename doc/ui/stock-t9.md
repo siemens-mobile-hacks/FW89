@@ -18,6 +18,9 @@ in the symbol table's layout. FW89 gives the same results for the same keys (D13
 - After a change of the text, `abc` and `Abc` are worked out again: `Abc` at the start of the text,
   after blanks alone, after `. ! ? :` and at least one blank, and right after `¿` or `¡`; else `abc`.
   A cursor move doesn't work it out again.
+- In a contact's name every word gets its capital: `Abc` at the start and straight after a line break or
+  one of the characters `0x20`-`0x2F` but the apostrophe, and `0x3A`-`0x3F` (flag `0x800` of the field,
+  set by `ABEdit_AddFieldControl`, `0xa07d16ce`; `WS_IsWordSeparator`).
 - An `Abc` asked for with `#` waits over a space and a cursor move.
 - `#` in `abc` straight after a capital gives `ABC`, not `Abc`: `Abc`, a letter, `#` is the way to
   the lock.
@@ -82,6 +85,9 @@ last row goes to its last symbol.
   but a known word that the cursor reaches the end of (Left) or stands in front of (Right) opens again,
   so it can be changed or shortened. Words the dictionary lacks are passed character by character.
 - A capital belongs to its place in the word and stays for every candidate.
+
+- The texts of a saved contact's name, company and address go to the user dictionary, each field of up to
+  32 characters in one piece (`ABEdit_StoreTextField`, `0xa07d3f3e`; `T9_StoreUserWord`, `0xa0957be8`).
 
 ## Code (EL71 v45)
 

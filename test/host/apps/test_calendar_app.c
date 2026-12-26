@@ -48,6 +48,35 @@ void fw89_el_set_color(fw89_screen *s, fw89_el el, int color) {
 	(void)s, (void)el, (void)color;
 }
 
+static struct fw89_reminder reminders[LIMIT];
+static unsigned reminders_n;
+
+int fw89_reminders_set(const struct fw89_reminder *list, unsigned n) {
+	memcpy(reminders, list, n * sizeof(*list));
+	reminders_n = n;
+	return 0;
+}
+
+int fw89_contact_born(unsigned month, unsigned d, uint32_t *ids, unsigned max) {
+	if (month != 12 || d != 24)
+		return 0;
+	if (max)
+		ids[0] = 7;
+	return 1;
+}
+
+int fw89_contact_get(uint32_t id, struct fw89_contact *c) {
+	CHECK(id == 7);
+	strcpy(c->name, "Ann");
+	return 0;
+}
+
+static char started[40];
+int fw89_app_start(const char *id, const char *arg) {
+	snprintf(started, sizeof(started), "%s %s", id, arg);
+	return 0;
+}
+
 static char file[200], old[220];
 
 /* Opens the app on n bytes of ev; the events it shows, or its error. */
@@ -69,7 +98,7 @@ int main(int argc, char **argv) {
 	char cmd[300];
 	snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", work, work);
 	CHECK(system(cmd) == 0);
-	snprintf(file, sizeof(file), "%s/calendar.events-v1", work);
+	snprintf(file, sizeof(file), "%s/calendar.events-v2", work);
 
 	static struct event ev[LIMIT + 1], got[LIMIT + 1];
 	for (unsigned i = 0; i <= LIMIT; i++) {
@@ -78,6 +107,42 @@ int main(int argc, char **argv) {
 	}
 	bool told;
 	CHECK(open_with(ev, 3 * sizeof(*ev), &told) == 3 && !told);
+
+	/* Each event with a reminder is told to the phone, in its days. */
+	CHECK(reminders_n == 3 && reminders[1].day == 40001 - 25567 && reminders[1].minute == -1 &&
+	        reminders[1].before == 0 && !strcmp(reminders[1].text, "event 1"));
+	CHECK(create(&the_app) == 0);
+	draft = events[1];
+	draft.remind = -1;
+	selected = 1;
+	CHECK(store(false) && reminders_n == 2 && !strcmp(reminders[1].text, "event 2"));
+	fw89_screen_pop(the_app.top);
+
+	/* The file of an FW89 without reminders: its events get a new one's, and it stays. */
+	char v1[220], three[3 * EVENT_V1];
+	snprintf(v1, sizeof(v1), "%s/calendar.events-v1", work);
+	for (int i = 0; i < 3; i++)
+		memcpy(three + i * EVENT_V1, &ev[i], EVENT_V1);
+	unlink(file);
+	write_all(v1, three, sizeof(three));
+	CHECK(create(&the_app) == 0 && count == 3 && events[2].remind == REMIND && reminders_n == 3);
+	CHECK(!strcmp(events[2].title, "event 2") && read_all(v1, got, sizeof(got)) == sizeof(three));
+	CHECK(read_all(file, got, sizeof(got)) == 3 * sizeof(*ev));
+	fw89_screen_pop(the_app.top);
+	unlink(v1);
+
+	/* A birthday counts and comes first in its day. */
+	day = pim_date(2026, 12, 24);
+	CHECK(birthdays(day, NULL, 0) == 1 && birthdays(day + 1, NULL, 0) == 0);
+	CHECK(create(&the_app) == 0);
+	day = pim_date(2026, 12, 24);
+	fw89_screen *list = fw89_screen_push(&the_app, &agenda, NULL);
+	agenda.build(list);
+	CHECK(born_n == 1 && !strcmp(born[0].name, "Ann"));
+	choose(list, 0);
+	CHECK(!strcmp(started, "contacts show:7"));
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
 
 	/* One bad event of three. */
 	ev[1].minute = 5000;

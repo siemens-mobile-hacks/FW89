@@ -29,8 +29,9 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     GameCanvas(true) (suppress.jar) still gets every key, the Siemens phones' way;
   - what the phones' own MIDlets rely on (stock.jar): a back buffer made by showNotify's
     thread exists at the first paint, the IMEI is 15 digits, Siemens' OptionsMenu sends
-    SELECT_COMMAND, a MIDlet that ends itself gets no second destroyApp, and the Siemens API
-    with -6 and -7 in the code keeps the Siemens key set;
+    SELECT_COMMAND, a MIDlet that ends itself gets no second destroyApp, FW89's own files and
+    the devices are out of its reach in every spelling (JSR-75 and Siemens' File), and the
+    Siemens API with -6 and -7 in the code keeps the Siemens key set;
   - a game for a 132x176 phone that never asks for the size (small.jar) is scaled to fill the
     EL71's screen and fills the S75's and S68's screen (D74, "Scaling"); a key reaches it; with
     "fw89 j2me scale small off" it is centred at its size, black around it; with "fw89 j2me
@@ -475,12 +476,15 @@ def main():
             # What the phones' own MIDlets rely on (doc/java.md, "The phones' own MIDlets").
             ok, log = keyed('stock', 'StockMIDlet: menu', ['kp_enter'], 'f2')
             want = ['MIDP: keys siemens', 'StockMIDlet: imei 15 digits',
+                    f'StockMIDlet: properties true {SIEMENS_PLATFORM[board][-2:]} en HH:mm null',
+                    'StockMIDlet: files own user',
                     'StockMIDlet: painted the buffer', 'StockMIDlet: chose 1',
                     'StockMIDlet: destroyApp 1', 'stock.jar MIDlet  exited 0 in ']
-            bad = ['StockMIDlet: destroyApp 2', 'callback threw', 'destroyApp threw']
+            bad = ['StockMIDlet: files own user ', 'StockMIDlet: destroyApp 2', 'callback threw', 'destroyApp threw']
             check(ok and all(any(w in l for l in log) for w in want) and
                   not any(b in l for b in bad for l in log),
-                  "java: the stock MIDlets' needs: first paint, IMEI, OptionsMenu, one destroyApp")
+                  "java: the stock MIDlets' needs: first paint, IMEI, OptionsMenu, one destroyApp, "
+                  "properties in any case, files; FW89's own files are refused")
 
             # D74: a game for a 132x176 phone that never asks for the size (small.jar) is
             # centred at that size on a larger screen, and fills a screen of its size; its

@@ -46,16 +46,18 @@ void java_output_notify(struct bus *bus);
 struct midp_event {
 	int type, a, b, c;
 };
+/* The user sees the MIDlet (a: 1) or something covers it (0). No key: b is -1. */
+#define MIDP_EV_FRONT 5
 /* Queues an event for the MIDlet's event loop and wakes the VM's thread. Any thread. */
 void midp_event_post(const struct midp_event *ev);
 /* Queues the host's exit request: the event loop ends the MIDlet. Any thread. */
 void midp_exit_post(void);
 /* Wakes the VM's thread (a stop request too). Any thread. */
 void midp_wake(void);
-/* Names the MIDlet suite (the jar's name without ".jar", and with it) for its record stores'
-   directory; both empty for a CLDC program, which gets none of the natives. Before the VM
+/* Names the MIDlet suite (the jar's name without ".jar", and its path) for its record stores'
+   directory and for what it may open (path_rule.h); both empty for a CLDC program, which gets none of the natives. Before the VM
    starts. */
-void midp_set_suite(const char *name, const char *file);
+void midp_set_suite(const char *name, const char *path);
 /* True once an exit request was queued since the VM started. */
 bool midp_exit_requested(void);
 /* Drops the events of a finished run. */

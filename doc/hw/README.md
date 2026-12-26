@@ -148,6 +148,7 @@ Step-by-step, where order matters.
 | File | What |
 |---|---|
 | [stock-java.md](stock-java.md) | the stock's Java VM |
+| [stock-organizer.md](stock-organizer.md) | the stock's ringtone switch, appointments and birthdays |
 
 ### SGOLD phones (PMB8875)
 

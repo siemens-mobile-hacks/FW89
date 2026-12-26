@@ -979,6 +979,23 @@ static void build_modal(void) {
 	}
 		case UI_SYS_ALARM: {
 			char time[16];
+			if (ui_reminder_shown()) {
+				struct ui_reminder_card card;
+				ui_reminder_card(&card);
+				c = ui_dialog_card(area, FW89_ICON_CALENDAR_BLANK, UI_C_SEMANTIC_INFO, card.title);
+				lv_obj_t *w = ui_label(c, UI_T_BODY, UI_C_DIALOG_FOREGROUND, card.when);
+				lv_obj_set_width(w, LV_PCT(100));
+				ui_label_wrap(w, 0);
+				ui_label(c, UI_T_CAPTION, UI_C_DIALOG_SECONDARY_FOREGROUND, ui_tr("reminder.again"));
+				lv_obj_t *t = ui_row(c, UI_SPACE_S);
+				ui_icon(t, FW89_ICON_CARET_LEFT, UI_IS_INLINE, UI_C_ACCENT);
+				ui_label(t, UI_T_BODY, UI_C_DIALOG_FOREGROUND, card.again);
+				ui_icon(t, FW89_ICON_CARET_RIGHT, UI_IS_INLINE, UI_C_ACCENT);
+				text[0] = '\0';
+				l = ui_tr("alarm.snooze");
+				r = ui_tr("reminder.close");
+				break;
+			}
 			c = ui_dialog_card(area, FW89_ICON_ALARM, UI_C_SEMANTIC_INFO, ui_alarm_label());
 			ui_clock_text(time, sizeof(time));
 			char *half = strchr(time, ' '); /* "2:41 PM" */

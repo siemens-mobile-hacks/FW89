@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.84
+# FW89 SDK v0.85
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -108,7 +108,8 @@ few functions `sdk/exports-firmware.txt` lists.
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `theme.h` | The colour schemes: list, the one in use, apply, a colour by its token ([../doc/ui/themes.md](../doc/ui/themes.md)) |
-| `contacts.h` | The phone's contacts: list, search, read, save, delete, whose number, .vcf import and export, and a list to choose a number from. |
+| `contacts.h` | The phone's contacts: list, search, read, save, delete, birthdays, whose number, .vcf import and export, and a list to choose a number from. |
+| `reminder.h` | Reminders of appointments, which the UI shows by itself; a phone that is off starts for them |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`, or once from a time server with `fw89_time_sync_start`), the clock and date in the user's format, any time in the phone's zone (`fw89_local_time`), the regions for the time zone setting (`fw89_region_at`) |
 | `sms.h` | Read, send, mark read and delete single text messages. Count GSM 7-bit units or UCS-2 characters with `fw89_sms_length`. |
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
@@ -244,6 +245,7 @@ version added, for choosing that oldest version.
 | 0.82 | `fw89_alarm_auto_snooze`, `fw89_alarm_auto_snooze_set`: an unanswered alarm returns twice; `FW89_SYS_TIME_REGION`, `fw89_region_at`, `fw89_region_name`, `fw89_region_offset`: a time zone with summer time; `fw89_local_time` |
 | 0.83 | the stock's SRT tones: `.srt` files in `fw89_file_kind`, `stock:N` ringtones in `sound.h` |
 | 0.84 | A row with both `num` and `icon` shows the number before the icon; the number alone before |
+| 0.85 | `fw89_name_push`: an editor for a person's name; `fw89_t9_learn_name`: its words for T9; `fw89_contact_birthday`, `fw89_contact_save_birthday`, `fw89_contact_born`: birthdays; `reminder.h`: an appointment's reminder |
 
 ## The function table and the exports
 
