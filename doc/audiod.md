@@ -14,7 +14,7 @@ applies the EQ, mixes beeps, applies the gain and writes blocks to the DSP. Ther
 | Path | Used for | What the ARM does |
 |---|---|---|
 | Ring | everything that isn't one of the others | the whole chain above |
-| Direct output ([mp3-dsp.md](mp3-dsp.md#direct-output)) | seekable MP3, AAC-LC and FLAC files at an output rate, with a flat EQ or one the DSP can run, and no beep pending | the bitstream only: no PCM reaches the ARM |
+| Direct output ([mp3-dsp.md](mp3-dsp.md#direct-output)) | seekable MP3 and AAC-LC files for a Bluetooth SBC headset, at an output rate, with a flat EQ, and no beep pending | the bitstream only: no PCM reaches the ARM |
 | Synth ("MIDI" below) | MIDI files and MIDI data | sends the synth's records |
 
 The core (`src/player.c`, `cache.c`, `pipeline.c`, `service.c`, `client.c`) is POSIX C over

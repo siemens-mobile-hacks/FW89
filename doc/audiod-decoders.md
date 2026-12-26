@@ -49,7 +49,7 @@ and host builds use PacketVideo.
 
 - `audio.dsp_decoders` in a debug build's `/data/fw89var/fw89-test.cfg` or `/card/fw89-test.cfg`
   changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default (the ARM decodes for
-  the phone's own outputs, the DSP plays directly into a Bluetooth SBC headset's encoder), 2 the DSP
+  the phone's own outputs, the DSP plays MP3 and AAC directly into a Bluetooth SBC headset's encoder), 2 the DSP
   decoders everywhere, FLAC video soundtracks too (for comparisons), 3 as 2 without direct output,
   4 direct output on the phone's own outputs too. The boot log says `audiod: dsp decoders <names>` or `none`.
 - `fw89 play FILE --backend NAME` and `fw89 decode FILE --backend NAME` choose a backend by name.

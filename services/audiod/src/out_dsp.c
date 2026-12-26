@@ -5,8 +5,8 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
- * 1, the default: the DSP synthesizes for a Bluetooth headset, the ARM decodes for the phone's own
- * outputs (doc/audiod.md "The output's queue"). 2 decodes on the DSP everywhere, for comparisons, 3 is
+ * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, the ARM decodes all else
+ * (doc/audiod.md "The output's queue"). 2 decodes on the DSP everywhere, for comparisons, 3 is
  * that without direct output (doc/mp3-dsp.md), 4 is 1 with direct output to the phone's own outputs.
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
@@ -716,7 +716,6 @@ static struct player_out_ops dsp_ops = {
         .preferred_rate = sink_rate,
         .local = o_local,
         .direct_eq = o_direct_eq,
-        .direct_flac = true,
         .digital_gain = digital_gain,
         .write = o_write,
         .volume = o_volume,
@@ -832,6 +831,8 @@ static void register_dsp_decoders(void) {
 	dec_set_force_dsp_codecs(mode == 2);
 	dsp_jobs = mode == 2 || mode == 3;
 	wired_direct = mode == 2 || mode == 4;
+	/* Its jobs cost more than decoding on the ARM (doc/audiod.md, "CPU"). */
+	dsp_ops.direct_flac = wired_direct;
 #ifdef DEC_HAVE_FLAC
 	static const struct dec_flac_dsp_ops flac_ops = {.frame = flac_frame};
 
