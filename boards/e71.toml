@@ -152,8 +152,10 @@ boost = "vboost"           # the D1094's own step-up (stock selector byte 0)
 rest_low = ["LED_FL_EN", "LED_FL_TRIG", "LIGHT_PWM3"]
 
 [panel]
-driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
+driver = "jbt6k71"         # the bsp's LCD0, mounted rotated by 180 degrees
 backlight = "pmic"
+width = 240
+height = 320
 
 [adc]
 battery = "M_1"            # 330k/220k divider (doc/hw/board-el71.md fact 23)

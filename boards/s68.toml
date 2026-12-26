@@ -134,8 +134,10 @@ boost = "led2"
 rest_low = ["LED_FL_TRIG", "LIGHT_PWM3"]   # the stock leaves GPIO 63 alone
 
 [panel]
-driver = "l2f50333t"       # the bsp's LCD0, 132x176, mounted rotated by 180 degrees
+driver = "l2f50333t"       # the bsp's LCD0, mounted rotated by 180 degrees
 backlight = "pmic"
+width = 132
+height = 176
 
 [adc]
 battery = "M_1"            # 330k/220k divider (doc/hw/board-s68.md)

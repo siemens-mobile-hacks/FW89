@@ -143,9 +143,10 @@ boost = "led2"
 interlock = "w2182_flash"  # VBOOST also feeds the flash LED, switched by the W2182's GPIO3
 
 [panel]
-driver = "ssd1286"         # the bsp's LCD0
+driver = "ssd1286"         # for an unknown panel strap, as in the stock (doc/hw/s75-s68-panels.md)
+other_drivers = ["lr38826", "pcf8882"]  # fitted too, chosen by the strap; the bsp's LCD0 is the latter
 backlight = "pmic"
-width = 132                # the bsp's LCD0 doesn't give the size
+width = 132
 height = 176
 
 [adc]
