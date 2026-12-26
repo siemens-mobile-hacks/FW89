@@ -227,6 +227,17 @@ static void pan_configure(void) {
 	acl(config + 12, sizeof(config) - 12, 0x10);
 }
 
+/* The phone's EEPROM, and what the controller did with its address. */
+static const uint8_t factory_be[] = {2, 0x11, 0x22, 0x33, 0x44, 0x55}, factory_le[] = {0x55, 0x44, 0x33, 0x22, 0x11, 2};
+static bool has_factory, address_set, address_refused;
+static unsigned address_writes, page_timeouts;
+
+bool platform_bt_address(uint8_t address[6]) {
+	if (has_factory)
+		memcpy(address, factory_be, 6);
+	return has_factory;
+}
+
 int platform_bt_write(const uint8_t *data, size_t size) {
 	int three = 3;
 	if (asleep) {
@@ -309,6 +320,8 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 	}
 	assert(size >= 4 && data[0] == 1 && size == 4u + data[3]);
 	uint8_t done[] = {1, data[1], data[2], 0, 1, 2, 3, 4, 5, 6};
+	if (address_set)
+		memcpy(done + 4, factory_le, 6);
 	uint8_t status[] = {0, 1, data[1], data[2]};
 	switch (data[1] | (data[2] << 8)) {
 	case 0x0c13:
@@ -459,6 +472,18 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		/* A final fragment already buffered before the disconnect. */
 		acl((uint8_t[]){1,2,3}, 3, 0x10);
 		event(5, (uint8_t[]){0,1,0,0x13}, 4);
+		break;
+	case 0x0c18:
+		assert(size == 6 && data[4] == 0x80 && data[5] == 0x3e);
+		page_timeouts++;
+		event(14, done, 4);
+		break;
+	case 0xfc06:
+		address_writes++;
+		assert(size == 10 && !memcmp(data + 4, factory_le, 6));
+		done[3] = address_refused ? 0x12 : 0;
+		address_set = !address_refused;
+		event(14, done, 4);
 		break;
 	case 0x1009:
 		assert(baud == ((mode == 7 || mode == 8) ? 115200u : requested_baud));
@@ -1627,6 +1652,33 @@ static void test_start_script(void) {
 	script_size = script_fails = 0;
 }
 
+/* The controller gets the phone's factory address unless it has it, and may refuse it. */
+static void test_factory_address(void) {
+	static const struct {
+		bool factory, refused, had;
+		unsigned writes;
+		const char *address;
+	} cases[] = {{false, false, false, 0, "06:05:04:03:02:01"},
+	             {true, false, false, 1, "02:11:22:33:44:55"},
+	             {true, false, true, 0, "02:11:22:33:44:55"},
+	             {true, true, false, 1, "06:05:04:03:02:01"}};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct bluetooth_status s;
+		has_factory = cases[i].factory;
+		address_refused = cases[i].refused;
+		address_set = cases[i].had;
+		address_writes = page_timeouts = 0;
+		assert(!fw89_bluetooth_enable(true));
+		wait_for(FW89_BT_READY);
+		bluetooth_status(&s);
+		assert(address_writes == cases[i].writes && !strcmp(s.address, cases[i].address));
+		assert(page_timeouts == 1);
+		assert(!fw89_bluetooth_enable(false));
+		wait_for(FW89_BT_OFF);
+	}
+	has_factory = address_set = address_refused = false;
+}
+
 int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
@@ -1678,6 +1730,7 @@ int main(void) {
 	assert(closed == 6);
 	mode = 0;
 	test_start_script();
+	test_factory_address();
 	closed = 0;
 	mode = 2;
 	assert(!fw89_bluetooth_enable(true));

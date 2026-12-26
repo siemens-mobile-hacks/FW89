@@ -27,7 +27,7 @@ from sccu_off_test import sleeping
 from sccu_sleep_test import Console, EMU, FW89, ROOT, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
-from bt_peer import command, controller, event, peer  # noqa: E402
+from bt_peer import command, controller, event, peer, phone_address  # noqa: E402
 
 SOAK_S = 15
 SCCU_PCT = 50
@@ -95,16 +95,16 @@ def phases(a, c, path):
     if a.only_off:
         return None
     text = c.send('fw89 bt on', r'bt: (OK|FAIL)[^\r\n]*\r?\n', 40) or ''
-    ready = re.search(r'bdaddr=([0-9A-F:]{17})', text)
-    if not ready:
+    if 'bt: OK' not in text:
         return f'Bluetooth: {text}'
+    addr = phone_address(path)
     on = residency(c, 'on')
     if a.measure_only:
         return None
     if off is None or on is None or on < SCCU_PCT or on < off - SLACK_PCT:
         return f'sccu {off} % without Bluetooth, {on} % with it'
 
-    addr, result = bytes.fromhex(ready[1].replace(':', ''))[::-1], []
+    result = []
     start = c.log.stat().st_size
     if not sleeping(c.name):
         return 'awake before the page'

@@ -26,6 +26,7 @@
 enum {
 	INQUIRY = 0x0401, CANCEL_INQUIRY = 0x0402, REMOTE_NAME = 0x0419, CANCEL_NAME = 0x041a,
 	RESET = 0x0c03, WRITE_NAME = 0x0c13, WRITE_SCAN = 0x0c1a, INQUIRY_ACTIVITY = 0x0c1e, WRITE_CLASS = 0x0c24,
+	WRITE_PAGE_TIMEOUT = 0x0c18, WRITE_ADDRESS = 0xfc06,
 	UPDATE_BAUD = 0xff36, SLEEP_MODE = 0xff0c, READ_NAME = 0x0c14,
 	START_LOCK = 0xfe37, STOP_LOCK = 0xfe38, READ_PATCH = 0xff22,
 	READ_VERSION = 0x1001, READ_ADDRESS = 0x1009, READ_BUFFERS = 0x1005,
@@ -1004,6 +1005,35 @@ static int send_script(void) {
 	return 0;
 }
 
+static bool address_failed; /* since power-on: the next try goes without it */
+
+/* The stock gives the controller the phone's factory address at each start (doc/hw/bluetooth.md,
+ * "Factory address"). *source tells the log whose address is in use, never the address itself. */
+static int send_address(const char **source) {
+	uint8_t factory[6], address[6];
+	struct packet r;
+	*source = "controller";
+	if (address_failed || !platform_bt_address(factory))
+		return 0;
+	for (unsigned i = 0; i < sizeof(address); i++)
+		address[i] = factory[5 - i];
+	int rc = command(READ_ADDRESS, NULL, 0, &r);
+	if (rc)
+		return rc == -EIO ? 0 : rc;
+	if (r.event != COMPLETE || r.len != 10)
+		return -EPROTO;
+	bool same = !memcmp(r.data + 4, address, sizeof(address));
+	if (!same) {
+		rc = command(WRITE_ADDRESS, address, sizeof(address), &r);
+		address_failed = rc && rc != -EIO;
+		if (rc)
+			return address_failed ? rc : 0;
+	}
+	printf("bluetooth: factory address, the controller had %s\n", same ? "the same" : "another");
+	*source = "factory";
+	return 0;
+}
+
 /* After the service pack, as the stock: the ROM has six buffers of 339 bytes. */
 static int read_buffers(void) {
 	struct packet r;
@@ -1028,6 +1058,7 @@ static int setup(unsigned baud, bool probe) {
 	uint8_t inquiry_scan;
 	const char *step = "hci-reset";
 	char addr[18] = "", ver[64] = "";
+	const char *source = "";
 	pthread_mutex_lock(&lock);
 	read_identity();
 	memset(name, 0, sizeof(name));
@@ -1048,6 +1079,10 @@ static int setup(unsigned baud, bool probe) {
 	if (!rc) {
 		step = "service-pack";
 		rc = send_script();
+	}
+	if (!rc) {
+		step = "factory-address";
+		rc = send_address(&source);
 	}
 	if (!rc) {
 		step = "read-buffers";
@@ -1085,6 +1120,15 @@ static int setup(unsigned baud, bool probe) {
 			rc = 0;
 	}
 	if (!rc) {
+		/* 10 s in slots of 0.625 ms, as the stock; the controller's own 5.12 s miss a device
+		 * that listens rarely. */
+		const uint8_t timeout[] = {0x80, 0x3e};
+		step = "page-timeout";
+		rc = command(WRITE_PAGE_TIMEOUT, timeout, sizeof(timeout), &p);
+		if (rc == -EIO)
+			rc = 0;
+	}
+	if (!rc) {
 		step = "write-scan";
 		rc = command(WRITE_SCAN, &inquiry_scan, 1, &p);
 	}
@@ -1109,8 +1153,8 @@ static int setup(unsigned baud, bool probe) {
 		pthread_mutex_lock(&lock);
 		active_baud = baud;
 		pthread_mutex_unlock(&lock);
-		printf("bluetooth: controller ready board=%s bdaddr=%s %s baud=%u sleep=%s\n",
-		       platform_board_name(), addr, ver, baud, sleep);
+		printf("bluetooth: controller ready board=%s address=%s %s baud=%u sleep=%s\n",
+		       platform_board_name(), source, ver, baud, sleep);
 	}
 	return rc;
 }

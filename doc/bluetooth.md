@@ -201,7 +201,8 @@ If `bluetoothctl show` says Discoverable is off, run `bluetoothctl discoverable 
 from FW89; BlueZ [ends the visibility](https://bluez.readthedocs.io/en/latest/adapter-api/) after
 three minutes. Or leave FW89 idle and start pairing from the PC. `bluetoothctl info ADDRESS` must say
 **Bonded: yes** for later connections without a PIN. The commands below were used with BlueZ 5.85;
-replace the example address.
+replace the example address. It is the phone's in an inquiry; in the emulator the virtual radio's, which
+isn't the one FW89 shows ([gap](emu-gaps/2026-12-26-bluetooth-address.md)).
 
 ### Linux file browsing
 

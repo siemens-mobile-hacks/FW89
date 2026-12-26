@@ -20,7 +20,7 @@ from uidemo import EMU, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import Nap  # noqa: E402
-from bt_peer import command, controller, peer, read  # noqa: E402
+from bt_peer import command, controller, peer, phone_address, read  # noqa: E402
 import emu  # noqa: E402
 
 
@@ -861,8 +861,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
     keys('center', 'hash', 'up', 'center')
     if not baud:
         keys('center')
-    ready = phone.wait(re.compile(rb'controller ready .*bdaddr=([0-9A-F:]+)'), 0)
-    assert ready
+    assert phone.wait(re.compile(rb'controller ready .*address=factory'), 0)
+    address = phone_address(sock.getpeername())
     check_screen(phone, 'on')
     if trial:
         keys('down', 'down', 'center')
@@ -887,7 +887,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         print('PASS session UART trial', trial)
     pc = PC(sock, bytes.fromhex('42000001aa00'), '1234')
     if incoming:
-        incoming_pair(phone, keys, pc, bytes.fromhex(ready[1].decode().replace(':', ''))[::-1],
+        incoming_pair(phone, keys, pc, address,
                       incoming)
         if incoming in ('connect', 'direct', 'inbox'):
             return
@@ -919,7 +919,6 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                 keys('center')
                 assert phone.wait(re.compile(rb'bluetooth: inquiry found 1'), mark, 45)
                 print('PASS repeated search, stable result count and Back stops inquiry')
-        address = bytes.fromhex(ready[1].decode().replace(':', ''))[::-1]
         mode = 2 if network else 4 if gamepad else 1
         if audio:
             mode = 6 if audio.startswith('headphones') else 5
@@ -1056,7 +1055,6 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         start = phone.size()
         assert pc.key
         pc.drop_link()
-        address = bytes.fromhex(ready[1].decode().replace(':', ''))[::-1]
         pc.connect(address, network=network, gamepad=gamepad, audio=audio)
         assert pc.encrypted and b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         print('PASS host reconnect without another prompt',
