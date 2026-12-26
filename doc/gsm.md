@@ -141,7 +141,7 @@ The idle screen's END menu turns GSM off and on through `TELEPHONY_REQ_RADIO` (S
 default on, and a settings reset leaves it alone. `fw89 radio off|on` does the same without keeping
 the choice.
 
-- **Off** asks layer23 for a logical SIM removal and runs layer 1 for up to three seconds so that MM
+- **Off** asks layer23 for a logical SIM removal and runs layer 1 for up to five seconds so that MM
   can send the IMSI detach, then idles the DSP, lowers PM_RF2_EN and releases the CPU requests. The
   service reports `TELEPHONY_RADIO_OFF` and refuses calls and PIN requests. A user shutdown detaches
   the same way; a missing network can't hold it up.
