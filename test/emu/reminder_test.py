@@ -24,10 +24,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alarm_start_test as alarm  # noqa: E402
 import data_image  # noqa: E402
-from alarm_start_test import (ARMED, DAY, EMU, FW89IMG, NEVER, NL, TUESDAY_0650, Failed, command,  # noqa: E402
-                              need, off, press, rings, rtc_at_off, set_time, start_by_alarm)
+from alarm_start_test import (ARMED, DAY, EMU, FW89IMG, NL, TUESDAY_0650, Failed, command,  # noqa: E402
+                              need, press, rings, rtc_at_off, set_time, start_by_alarm)
 from power_test import ROOT, Phone, run  # noqa: E402
 import emu  # noqa: E402
+
+MARK_OFF = 0xFE000000  # hal/rtc.h: switched off as asked, which stands there only with no alarm armed
 
 
 def add_event(phone):
@@ -66,7 +68,11 @@ def case_close(phone, at):
     if re.search(rb'telephony: start', phone.log()[start:]):
         raise Failed('the telephony started in alarm mode')
     phone.key('soft_right', 120)
-    off(phone, start, NEVER, 'close')
+    need(phone, rb'power: off', start, 'close: not switched off', 30)
+    got = rtc_at_off(phone)
+    print(f'close: ALARM {got:#x} at POWEROFF', flush=True)
+    if got != MARK_OFF:
+        raise Failed('close: an alarm is left armed')
     if b'+alarmask' in phone.log()[start:]:
         raise Failed('close: the question was shown')
 
@@ -74,7 +80,7 @@ def case_close(phone, at):
 def case_snooze(phone, at):
     start = start_by_alarm(phone, at)
     rings(phone, start)
-    m = re.search(r'rtc=(\d+)', command(phone, 'time', rb'time: now=[^\r\n]*' + NL))
+    m = re.search(r'now=(\d+)', command(phone, 'time', rb'time: now=[^\r\n]*' + NL))
     phone.key('soft_left', 120)
     need(phone, rb'power: off', start, 'snooze: not switched off', 30)
     got = rtc_at_off(phone)
@@ -123,6 +129,7 @@ def main():
     for case in CASES:
         what = case.__name__.removeprefix('case_')
         phone = Phone(name, a.board, Path(a.shots))
+        phone.keys['6'] = '6'
         try:
             alarm.boot(phone, flash)
             if at is None:
