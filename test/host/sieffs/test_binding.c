@@ -12,6 +12,8 @@
  *   alone, and a refused write leaves the position.
  * - erase: while a block is erased for a change, the other calls read the volume, and no change to
  *   a full volume erases with the volume held.
+ * - priority: whoever waits for the volume while a thread writes, in whatever order they come, that
+ *   thread runs at the highest one's priority until it is done, and then at its own again.
  * - nomem: a mount that gets no memory, at any of its allocations, fails with ENOMEM, gives back
  *   what it took and leaves the flash as it was.
  */
@@ -19,6 +21,7 @@
 
 #include <fcntl.h>
 #include <malloc.h>
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,18 +53,26 @@ static uint8_t *flash;
 static unsigned long writes;
 static size_t taken, largest;
 static unsigned allocations, refuse, locks, held;
-static void (*beside)(void);
+static void (*beside)(void), (*programming)(void);
+
+/* The threads: 1 runs the tests; another one runs until it has to wait for a lock. */
+#define OWN 80
+static pid_t running = 1;
+static int priority[8] = {[1] = OWN};
+static jmp_buf asleep;
 
 int nxmutex_lock(mutex_t *m) {
+	if (*m && *m != running)
+		longjmp(asleep, 1);
 	CHECK(!*m);
-	*m = 1;
+	*m = running;
 	locks++;
 	held++;
 	return 0;
 }
 
 pid_t nxsched_gettid(void) {
-	return 1;
+	return running;
 }
 
 int nxmutex_trylock(mutex_t *m) {
@@ -69,9 +80,19 @@ int nxmutex_trylock(mutex_t *m) {
 }
 
 int nxmutex_unlock(mutex_t *m) {
-	CHECK(*m);
+	CHECK(*m == running);
 	*m = 0;
 	held--;
+	return 0;
+}
+
+int nxsched_get_param(pid_t pid, struct sched_param *p) {
+	p->sched_priority = priority[pid ? pid : running];
+	return 0;
+}
+
+int nxsched_set_param(pid_t pid, const struct sched_param *p) {
+	priority[pid ? pid : running] = p->sched_priority;
 	return 0;
 }
 
@@ -106,6 +127,8 @@ ssize_t MTD_READ(struct mtd_dev_s *dev, off_t off, size_t n, uint8_t *buf) {
 ssize_t MTD_BWRITE(struct mtd_dev_s *dev, off_t block, size_t n, const uint8_t *buf) {
 	(void)dev;
 	writes++;
+	if (programming)
+		programming();
 	for (size_t i = 0; i < n * 32; i++)
 		flash[(size_t)block * 32 + i] &= buf[i];
 	return (ssize_t)n;
@@ -416,6 +439,60 @@ static void test_erase(void) {
 	unmount();
 }
 
+/* Who waits, in this order: 2 bits each, whether for a change and whether more urgent than all before
+ * or less than the last. */
+#define WAITERS 4
+static unsigned order;
+static int highest, highest_change;
+
+static void wait_for(bool change) {
+	struct stat st;
+	if (setjmp(asleep))
+		return;
+	if (change)
+		g_sieffs_operations.unlink(&mounted, "none");
+	else
+		g_sieffs_operations.stat(&mounted, "none", &st);
+	CHECK(!"the volume was free");
+}
+
+static void others_wait(void) {
+	int last = OWN + 60;
+	if (held != 2)
+		return;
+	programming = NULL;
+	highest = highest_change = OWN;
+	for (int i = 0; i < WAITERS; i++) {
+		const bool change = order >> 2 * i & 1, more = order >> 2 * i & 2;
+		running = 2 + i;
+		last = priority[running] = more ? (highest > OWN ? highest : last) + 10 : last - 7;
+		wait_for(change);
+		if (last > highest)
+			highest = last;
+		if (change && last > highest_change)
+			highest_change = last;
+		CHECK(priority[1] == highest);
+	}
+	running = 1;
+}
+
+static void test_priority(void) {
+	struct stat st;
+	fresh("");
+	CHECK(put("f", 5000) == 5000);
+	for (order = 0; order < 1u << 2 * WAITERS; order++) {
+		programming = others_wait;
+		CHECK(!g_sieffs_operations.mkdir(&mounted, "d", 0777));
+		CHECK(!programming && !held && running == 1);
+		if (priority[1] != OWN)
+			fprintf(stderr, "waiters %02x: left at priority %d\n", order, priority[1]);
+		CHECK(priority[1] == OWN);
+		CHECK(!g_sieffs_operations.stat(&mounted, "d", &st));
+		CHECK(!g_sieffs_operations.rmdir(&mounted, "d"));
+	}
+	unmount();
+}
+
 /* chmod() protects a file from writing and lifts that again; its time and its bytes stay. */
 static void test_protect(void) {
 	struct file f = {.f_inode = &mounted};
@@ -457,6 +534,8 @@ int main(int argc, char **argv) {
 		test_pieces();
 	} else if (!strcmp(argv[2], "erase")) {
 		test_erase();
+	} else if (!strcmp(argv[2], "priority")) {
+		test_priority();
 	} else if (!strcmp(argv[2], "protect")) {
 		test_protect();
 	} else {
