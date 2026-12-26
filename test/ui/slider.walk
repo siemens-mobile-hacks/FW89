@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+#
+# The EL71's slider (doc/ui/README.md, "Conventions"): closing it locks the keypad if "Lock on
+# close" is set and goes to the idle screen with the app left as it was, opening it unlocks. Host
+# test (test/host/ui/runner.c, ctest ui.slider.el71).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-11 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=3 registration=registered operator=Beeline
+expect home
+# From inside an app: idle, locked, the screen off soon.
+key center
+key hash
+key center
+expect settings/sound
+slider closed
+saw screen off
+expect home+toast
+key center                    # dark: only lights the screen
+expect home+toast
+key center
+expect home+lock
+# Closed again while locked (as after a half-open slider): dark at once.
+slider closed
+saw screen off
+slider open
+expect home
+key center
+expect menu
+# The app is on the screen it was on.
+key hash
+expect settings/sound
+key soft_right
+# "Lock on close" off: closing changes nothing but the light, and the app stays in front.
+key down
+key down
+key down
+key down
+key center
+expect settings/keypad-lock
+key up
+key up
+key center
+slider closed
+expect settings/keypad-lock
+slider open
+expect settings/keypad-lock
+key center                    # on again
+slider closed
+saw screen off
+expect home+toast
+slider open
+# A call goes on, in front, with the keypad locked under it, and the screen isn't sent off.
+status call=active number=8916
+slider closed
+expect call+toast
+key soft_right                # End works while locked too
+saw hangup
+status call=none
+expect home
+slider open
+key center
+expect menu

@@ -20,6 +20,7 @@
 #define CMD_QUERY        0x98
 #define CMD_READ_ARRAY   0xFF
 
+#define PSR_I  0x80u
 #define PSR_IF 0xC0u
 
 /* The bus cycles; test/host/flashmap puts a model of the chip behind them. */
@@ -53,6 +54,23 @@ HAL_RAMFUNC void cfi_irq_restore(uint32_t cpsr) {
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
 #else
 	(void)cpsr;
+#endif
+}
+
+HAL_RAMFUNC bool cfi_irq_waiting(uint32_t cpsr) {
+#ifdef __arm__
+	return !(cpsr & PSR_I) && (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY);
+#else
+	(void)cpsr;
+	return false;
+#endif
+}
+
+HAL_RAMFUNC uint32_t cfi_time_us(void) {
+#ifdef __arm__
+	return STM_TIM0;
+#else
+	return 0;
 #endif
 }
 

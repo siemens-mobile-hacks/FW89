@@ -73,6 +73,10 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms);
 unsigned int input_slider_count(void);
 unsigned int input_slider_pin(unsigned int n);
 uint8_t input_slider_levels(void);
+/* Whether these levels (an INPUT_SLIDER event's value) are the closed position, as the stock
+ * takes it: the first switch low, the second high (doc/hw/keypad.md fact 15). Between the end
+ * positions both are high. */
+bool input_slider_closed(uint8_t levels);
 /* Whether the key (enum fw89_key) was held at power-on: read once, 100 ms after input_init(),
  * and kept for the whole boot. * held then is not reported as a key until released. */
 bool input_held_at_start(unsigned int key);

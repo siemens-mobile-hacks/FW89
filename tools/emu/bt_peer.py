@@ -107,6 +107,15 @@ def inquire(path):
             yield addr[::-1].hex(':'), result[7:].split(b'\0')[0].decode(errors='replace')
 
 
+def phone_address(path):
+    """The address the virtual radio has for FW89, lowest byte first. Not the one FW89 shows: the
+    factory address stays in the emulator (doc/emu-gaps/2026-12-26-bluetooth-address.md)."""
+    found = [addr for addr, name in inquire(path) if name.startswith('FW89 ')]
+    if len(found) != 1:
+        raise ValueError(f'{len(found)} phones on the virtual radio')
+    return bytes.fromhex(found[0].replace(':', ''))[::-1]
+
+
 @contextmanager
 def peer(directory, name='FW89-peer', btvirt=None, nap_pin=None, expose_socket=False):
     """Start a private BR/EDR network. Yield its H4 socket and the peer address."""

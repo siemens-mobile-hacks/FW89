@@ -67,6 +67,7 @@ enum AVIAMFAnimationType {
     AV_IAMF_ANIMATION_TYPE_STEP,
     AV_IAMF_ANIMATION_TYPE_LINEAR,
     AV_IAMF_ANIMATION_TYPE_BEZIER,
+    FW89_IAMF_ANIMATION_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -272,6 +273,7 @@ av_iamf_param_definition_get_subblock(const AVIAMFParamDefinition *par, unsigned
 enum AVIAMFAmbisonicsMode {
     AV_IAMF_AMBISONICS_MODE_MONO,
     AV_IAMF_AMBISONICS_MODE_PROJECTION,
+    FW89_IAMF_AMBISONICS_MODE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -347,6 +349,7 @@ typedef struct AVIAMFLayer {
 enum AVIAMFAudioElementType {
     AV_IAMF_AUDIO_ELEMENT_TYPE_CHANNEL,
     AV_IAMF_AUDIO_ELEMENT_TYPE_SCENE,
+    FW89_IAMF_AUDIO_ELEMENT_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -438,6 +441,7 @@ enum AVIAMFHeadphonesMode {
      * The referenced Audio Element shall be rendered with a binaural renderer.
      */
     AV_IAMF_HEADPHONES_MODE_BINAURAL,
+    FW89_IAMF_HEADPHONES_MODE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -506,6 +510,7 @@ enum AVIAMFSubmixLayoutType {
      * AV_CHANNEL_LAYOUT_BINAURAL to simplify API usage, but it's not mandatory.
      */
     AV_IAMF_SUBMIX_LAYOUT_TYPE_BINAURAL = 3,
+    FW89_IAMF_SUBMIX_LAYOUT_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**

@@ -23,6 +23,7 @@ struct power_battery {
 	uint16_t normal; /* the two raw conversions of M_1 */
 	uint16_t inverted;
 	bool calibrated;
+	bool burst;      /* taken in a transmit burst: lower than the battery is between them */
 };
 
 /*
@@ -40,7 +41,35 @@ struct power_battery_profile {
 	uint16_t cutoff_mv;
 	uint16_t cutoff_floor_mv; /* the stock's lowest loaded cut-off: empty at any load */
 	uint16_t start_min_mv;
+	/* How the cut-offs follow the drop in transmit bursts (facts 48-51): the board's; loaded_mv 0
+	   where they don't. The rows by band: 900/850, 1800, 1900. */
+	struct power_battery_adapt {
+		uint16_t loaded_mv, loaded_max_mv, idle_min_mv, idle_max_mv;
+		uint16_t drop[3][6], drop_low[3], drop_max[3];
+	} adapt;
 };
+/* The two cut-offs, mV; both 0: unknown. */
+struct power_battery_cutoffs {
+	uint16_t idle, loaded;
+};
+/* The ones the phone's stock firmware last adapted, from its EEPROM's EEFULL block 0x13E5 (fact 51):
+   read, never written. Both 0 without a block. */
+struct power_battery_cutoffs power_battery_stock_cutoffs(void);
+
+/*
+ * The backlight's share of its level by battery voltage, from EELITE block 0x8D (doc/hw/backlight.md
+ * fact 13): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
+ */
+#define POWER_LIGHT_STEPS 5u
+struct power_light_scale {
+	uint8_t display[POWER_LIGHT_STEPS], keypad[POWER_LIGHT_STEPS];
+};
+/* False, and 100 % everywhere, for a block that is short or has a value above 100. Pure. */
+bool power_light_scale_parse(const uint8_t *data, uint32_t size, struct power_light_scale *scale);
+/* Linear between the steps. Pure. */
+unsigned int power_light_percent(const uint8_t steps[POWER_LIGHT_STEPS], int mv);
+/* This phone's, read by power_init(). */
+const struct power_light_scale *power_light_scale(void);
 void power_battery_profile(struct power_battery_profile *out);
 
 /* The ADC and the calibration. Returns 0 or a negative errno. */
@@ -48,10 +77,16 @@ int power_init(void);
 void power_calibration_get(struct power_calibration *cal);
 /* One battery reading. Returns 0 or a negative errno. */
 int power_battery_read(struct power_battery *bat);
+/* The readings taken in transmit bursts since the last call (hal/adc_burst.h): their number, and the
+   lowest, mV. SGOLD2 only. */
+unsigned int power_battery_burst_low(int *mv);
 
 /* mV from a reading; pure, for the host tests. cal may be NULL. */
 int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_calibration *cal);
 int power_battery_mv_nominal(uint16_t normal, uint16_t inverted);
+/* Parses EEFULL block 0x13E5's contents (pure). */
+void power_battery_cutoffs_parse(
+        const uint8_t *data, uint32_t len, struct power_battery_cutoffs *out);
 /* Parses EELITE block 67's contents (pure). */
 void power_calibration_parse(
         const uint8_t *data, uint32_t size, uint8_t version, struct power_calibration *cal);
@@ -269,6 +304,7 @@ struct power_tick_sample {
 	uint32_t tick;      /* ticks since the start */
 	int mv;             /* < 0: the conversion failed */
 	bool pulse;         /* PM_CHARGE_UC was high during the tick */
+	bool burst;         /* taken during a transmit burst: lower than the battery is */
 	uint32_t since_off; /* ticks since the pulse ended; UINT32_MAX none */
 };
 

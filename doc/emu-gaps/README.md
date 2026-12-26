@@ -118,6 +118,8 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |
+| [headset-button](2026-12-26-headset-button.md) | el71, s75 | The headset has no button |
+| [bluetooth-address](2026-12-26-bluetooth-address.md) | el71, e71, s75, s68 | The address given to the Bluetooth controller does not reach the virtual radio |
 
 ### Memory card
 

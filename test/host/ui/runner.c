@@ -54,6 +54,8 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
+ *   slider open|closed   the slider reaches that position
+ *   headset short|hold   the wired headset's button
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
@@ -1051,6 +1053,15 @@ int main(int argc, char *argv[]) {
 				fail(walk, lineno, "no stand-ins");
 			continue;
 		}
+		if (!strcmp(av[0], "headset") && ac == 2 && (!strcmp(av[1], "short") || !strcmp(av[1], "hold"))) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_BUTTON}};
+			uint32_t value = av[1][0] == 'h' ? AUDIOD_BUTTON_HOLD : AUDIOD_BUTTON_SHORT;
+
+			memcpy(m.data, &value, sizeof(value));
+			ui_sdk_bus_in(&m);
+			advance(100);
+			continue;
+		}
 		if (!strcmp(av[0], "headset") && ac == 3 && !strcmp(av[1], "volume")) {
 			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_VOLUME}};
 			memcpy(m.data, &(uint32_t){(uint32_t)atoi(av[2])}, sizeof(uint32_t));
@@ -1251,6 +1262,10 @@ int main(int argc, char *argv[]) {
 
 			memcpy(m.data, &sc, sizeof(sc));
 			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "slider") && ac == 2 &&
+		           (!strcmp(av[1], "open") || !strcmp(av[1], "closed"))) {
+			ui_appmgr_slider(av[1][0] == 'c');
 			advance(100);
 		} else if (!strcmp(av[0], "minute") && ac == 2) {
 			int h = 0, min = 0;

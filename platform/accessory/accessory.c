@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Accessory detection from the connector lines' codes (doc/hw/accessory.md facts 2-4). A code
+ * Accessory detection from the connector lines' codes (doc/hw/accessory.md facts 2-4, 8-11). A code
  * gives each of AC_RX, AC_CTS, AC_RTS and AC_DCD as 0, 1 or "follows AC_TX"; the lines are
  * matched with AC_TX's level as read, since the console UART owns AC_TX (idle high). A reading
  * that matches codes of different kinds is ACCESSORY_OTHER.
@@ -10,6 +10,7 @@
 
 #include <board.h>
 #include <hal/gpio.h>
+#include <hal/os.h>
 #include <platform/accessory.h>
 
 #define IN (HAL_GPIO_MANUAL | HAL_GPIO_ENAQ)
@@ -24,34 +25,52 @@ struct code {
 	uint8_t rx, cts, rts, dcd;
 	uint8_t kind;
 	bool uart; /* a UART peer: platform/accessory.h's accessory_uart_peer() */
+	/* A headset's own lines (facts 9, 10): out is high once it is gone. */
+	uint8_t out, button;
 };
 
+#define SERIAL     ACCESSORY_OTHER, true, 0, 0
+#define OTHER      ACCESSORY_OTHER, false, 0, 0
+#define HEADSET    ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_DCD
+#define S75_MONO   ACCESSORY_HEADSET, false, ACCESSORY_CTS, ACCESSORY_DCD
+#define S75_STEREO ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_CTS
+
 static const struct code codes_s75[] = {
-        {L0, L1, L1, L1, ACCESSORY_NONE, false},
-        {L1, L0, L0, L0, ACCESSORY_OTHER, true}, /* data cable */
-        {L0, L0, L0, L0, ACCESSORY_OTHER, true}, /* USB cable */
-        {L1, L1, L1, L1, ACCESSORY_OTHER, true}, /* boot box */
-        {L0, L1, L0, TX, ACCESSORY_OTHER, false},   /* desktop charger */
-        {L0, TX, L1, L0, ACCESSORY_OTHER, false},   /* TTY */
-        {TX, L1, L0, L0, ACCESSORY_OTHER, false},   /* TTY (x55) */
-        {L0, L1, L1, L0, ACCESSORY_OTHER, false},   /* music set */
-        {TX, L0, TX, L0, ACCESSORY_HEADSET, false}, /* mono headset */
-        {TX, L1, L0, TX, ACCESSORY_HEADSET, false}, /* stereo headset */
-        {L1, L1, L1, L0, ACCESSORY_OTHER, false},   /* ATC device */
-        {L0, L1, L0, L1, ACCESSORY_OTHER, false},   /* A2I device */
+        {L0, L1, L1, L1, ACCESSORY_NONE, false, 0, 0},
+        {L1, L0, L0, L0, SERIAL},     /* data cable */
+        {L0, L0, L0, L0, SERIAL},     /* USB cable */
+        {L1, L1, L1, L1, SERIAL},     /* boot box */
+        {L0, L1, L0, TX, OTHER},      /* desktop charger */
+        {L0, TX, L1, L0, OTHER},      /* TTY */
+        {TX, L1, L0, L0, OTHER},      /* TTY (x55) */
+        {L0, L1, L1, L0, OTHER},      /* music set */
+        {TX, L0, TX, L0, S75_MONO},   /* mono headset */
+        {TX, L0, TX, L1, S75_MONO},   /* the same, its other button level */
+        {TX, L1, L0, TX, S75_STEREO}, /* stereo headset */
+        {TX, L0, L0, TX, S75_STEREO}, /* the same, its other button level */
+        {L1, L1, L1, L0, OTHER},      /* ATC device */
+        {L0, L1, L0, L1, OTHER},      /* A2I device */
 };
 
 static const struct code codes_other[] = {
-        {L0, L0, L1, L1, ACCESSORY_NONE, false},
-        {L1, L0, L0, L0, ACCESSORY_OTHER, true}, /* data cable */
-        {TX, L0, L0, L0, ACCESSORY_OTHER, true}, /* USB cable */
-        {L1, L0, L1, L1, ACCESSORY_OTHER, true}, /* boot box */
-        {L0, L0, L0, TX, ACCESSORY_OTHER, false},   /* TTY */
-        {TX, TX, L0, TX, ACCESSORY_HEADSET, false}, /* music cable */
-        {TX, TX, L0, L1, ACCESSORY_HEADSET, false}, /* mono headset */
-        {L0, TX, L0, L1, ACCESSORY_HEADSET, false}, /* stereo headset */
-        {L1, L1, L1, L0, ACCESSORY_OTHER, false},   /* ATC device */
+        {L0, L0, L1, L1, ACCESSORY_NONE, false, 0, 0},
+        {L1, L0, L0, L0, SERIAL},  /* data cable */
+        {L1, L0, L1, L0, SERIAL},  /* the same, RTS high */
+        {L0, L0, L1, L0, SERIAL},  /* the same, RX low too */
+        {TX, L0, L0, L0, SERIAL},  /* USB cable */
+        {L1, L0, L1, L1, SERIAL},  /* boot box */
+        {L1, L0, L0, L1, SERIAL},  /* the same, RTS low */
+        {L0, L0, L0, TX, OTHER},   /* TTY */
+        {TX, TX, L0, TX, ACCESSORY_HEADSET, false, ACCESSORY_RTS, 0}, /* music cable */
+        {TX, TX, L0, L1, HEADSET}, /* mono headset */
+        {TX, TX, L0, L0, HEADSET}, /* the same, its other button level */
+        {L0, TX, L0, L1, HEADSET}, /* stereo headset */
+        {L0, TX, L0, L0, HEADSET}, /* the same, its other button level */
+        {L1, L1, L1, L0, OTHER},   /* ATC device */
 };
+
+/* The code of the headset accessory_detect() found last. */
+static const struct code *headset;
 
 void accessory_init(void) {
 	hal_gpio_config(FW89_GPIO_AC_CTS, IN);
@@ -79,11 +98,25 @@ static bool matches(const struct code *c, uint32_t l) {
 }
 
 enum accessory_usb_path accessory_usb_sample(void) {
-	if (!fw89_board_is(FW89_PHONE_S75))
-		return ACCESSORY_USB_DEDICATED;
+	uint32_t handshake = ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD, l = accessory_lines();
+
 	/* S75v47 code 77 at A032CBB8. The UART still owns TX. */
-	uint32_t inputs = ACCESSORY_RX | ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD;
-	return (accessory_lines() & inputs) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+	if (fw89_board_is(FW89_PHONE_S75))
+		return (l & (handshake | ACCESSORY_RX)) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+	if (!(l & handshake) && !(l & ACCESSORY_RX) == !(l & ACCESSORY_TX))
+		return ACCESSORY_USB_CANDIDATE;
+	return accessory_uart_peer() ? ACCESSORY_USB_WAIT : ACCESSORY_USB_UNKNOWN;
+}
+
+bool accessory_usb_confirm(void) {
+	if (fw89_board_is(FW89_PHONE_S75))
+		return true;
+	uint32_t tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
+	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	hal_msleep(10);
+	bool follows = !hal_gpio_read(FW89_GPIO_AC_RX);
+	hal_gpio_config(FW89_GPIO_AC_TX, tx);
+	return follows;
 }
 
 bool accessory_uart_peer(void) {
@@ -101,7 +134,7 @@ bool accessory_uart_peer(void) {
 
 enum accessory_kind accessory_detect(void) {
 	uint32_t l = accessory_lines();
-	int kind = -1;
+	const struct code *found = NULL;
 
 	const bool s75 = fw89_board_is(FW89_PHONE_S75);
 	const struct code *codes = s75 ? codes_s75 : codes_other;
@@ -113,9 +146,22 @@ enum accessory_kind accessory_detect(void) {
 
 		if (!matches(c, l))
 			continue;
-		if (kind >= 0 && kind != c->kind)
+		if (found && found->kind != c->kind)
 			return ACCESSORY_OTHER;
-		kind = c->kind;
+		found = c;
 	}
-	return kind < 0 ? ACCESSORY_OTHER : (enum accessory_kind)kind;
+	if (!found)
+		return ACCESSORY_OTHER;
+	if (found->kind == ACCESSORY_HEADSET)
+		headset = found;
+	return (enum accessory_kind)found->kind;
+}
+
+enum accessory_headset accessory_headset(void) {
+	uint32_t l = accessory_lines();
+
+	if (!headset || (l & headset->out))
+		return ACCESSORY_HEADSET_GONE;
+	return headset->button && !(l & headset->button) ? ACCESSORY_HEADSET_PRESSED
+	                                                 : ACCESSORY_HEADSET_IN;
 }

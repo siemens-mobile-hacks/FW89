@@ -5,8 +5,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Single USB worker. A reset invalidates all transfers of the current command. */
-bool usb_start(unsigned units);
+#define PLATFORM_USB_SERIAL_SIZE 13
+/* 12 hexadecimal digits that tell this phone from others and stay the same over resets and updates.
+ * Neither the IMEI nor the Bluetooth address can be worked out from them. False: none. */
+bool platform_usb_serial(char serial[PLATFORM_USB_SERIAL_SIZE]);
+
+/* Single USB worker. A reset invalidates all transfers of the current command. serial may be NULL and
+ * must stay valid until usb_stop(). */
+bool usb_start(unsigned units, const char *serial);
 void usb_stop(void);
 bool usb_configured(void);
 /* The host gave the phone up with the cable in: SET_CONFIGURATION 0, as Linux's "Safely remove". */

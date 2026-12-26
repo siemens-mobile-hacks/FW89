@@ -42,6 +42,7 @@
 #endif
 
 #include "fw89_crash.h"
+#include "fw89_crash_stop.h"
 
 #define CRASH_MAGIC   0x32535243u /* "CRS2" */
 #define LEASE_US      10000000u   /* the PMIC watchdog is served this long for a report */
@@ -676,6 +677,7 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 	tried = true;
 	mask_all();
 	hal_pmic_wdt_last_lease(LEASE_US);
+	const int stopped = fw89_crash_stop();
 	fw89_logs_crashed(false);
 	start(tcb, regs ? regs : tcb ? tcb->xcp.regs : NULL, kinds[how]);
 	g.fatal = g.hang = true;
@@ -693,6 +695,11 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 	g_nx_initstate = OSINIT_PANIC;
 	syslog_flush();
 	say("wdt: %s, switching off\n", what);
+	if (stopped >= 0) {
+		char text[48];
+		fw89_crash_stop_text(text, sizeof(text), stopped);
+		say("%s\n", text);
+	}
 	on_stack(go_to, (void *)STOPPED, STACK_TOP);
 	hal_pmic_wdt_stop();
 	for (;;)

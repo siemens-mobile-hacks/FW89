@@ -50,6 +50,26 @@ static void dma_irq(int irq, void *arg) {
 	xfer.done(error ? -EIO : 0, xfer.arg);
 }
 
+/*
+ * The interrupt all channels' errors share (doc/hw/dma.md); a channel's own stays quiet on an
+ * error. The other channels' drivers look at DMAC_RAW_ERR_STATUS themselves, so it stays set.
+ */
+static void error_irq(int irq, void *arg) {
+	uint32_t errors = DMAC_ERR_STATUS;
+
+	for (unsigned ch = 0; ch < DMA_CHANNELS; ch++) {
+		if (!(errors & BIT(ch)))
+			continue;
+		hal_log(HAL_LOG_ERR, "dma: error, channel=%u from=%08lx to=%08lx control=%08lx", ch,
+		        (unsigned long)DMAC_CH_SRC_ADDR(ch), (unsigned long)DMAC_CH_DST_ADDR(ch),
+		        (unsigned long)DMAC_CH_CONTROL(ch));
+		if (ch == DMA_CH)
+			dma_irq(irq, arg);
+		else
+			DMAC_CH_CONFIG(ch) &= ~DMAC_CH_CONFIG_INT_MASK_ERR;
+	}
+}
+
 void hal_dma_stop_all(void) {
 	for (unsigned ch = 0; ch < DMA_CHANNELS; ch++)
 		DMAC_CH_CONFIG(ch) = 0;
@@ -68,6 +88,11 @@ int hal_dma_init(void) {
 		return ret;
 	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
 	hal_irq_enable(DMA_IRQ);
+	ret = hal_irq_attach(VIC_DMAC_ERR_IRQ, error_irq, NULL);
+	if (ret < 0)
+		return ret;
+	hal_irq_set_prio(VIC_DMAC_ERR_IRQ, HAL_IRQ_PRIO_DEFAULT);
+	hal_irq_enable(VIC_DMAC_ERR_IRQ);
 	initialized = true;
 	return 0;
 }

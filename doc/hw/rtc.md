@@ -6,7 +6,7 @@ The PMB8876's RTC (0xF4700000) keeps the time while the phone is off. The stock 
 one linear counter: `CNT` counts seconds since 1970-01-01 UTC, clocked from the 32 kHz oscillator
 through the prescaler and `T14`. Its shell registers are reached only with the RTC interface enabled
 (`SCU_RTCIF` = 0xAA), and `CNT`/`CON` only with the synchronous clock selected (`CTRL.CLK_SEL`) and
-`CON.ACCPOS` set. `ALARM` doubles as a marker of whether the time was ever set. FW89 runs the same
+`CON.ACCPOS` set. One value of `ALARM` marks a time that was never set. FW89 runs the same
 sequences (`hal/src/rtc/rtc.c`, `platform/rtc/rtc_time.c`) and makes the counter NuttX's
 `CLOCK_REALTIME` (`os/nuttx/arch/pmb887x/pmb887x_rtc.c`, `CONFIG_RTC`): `clock_initialize()` reads
 it once at start, `clock_settime()` writes it. The PMB8875 (SGOLD: S66 and the other R65 boards) has
@@ -44,6 +44,9 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 | 21 | `rtc_datetime_to_seconds` counts seconds since 1970-01-01 00:00 (year base 0x7B2, 365-day years plus leap days; literals A10BD4B0 = 1970, A10BD4B4 = 365) for whatever date the caller passes. The RTC layer adds no time zone. Whether the S66's clock UI passes local time or UTC wasn't traced (open question below). | s66 | A10BD164, literals A10BD4B0-A10BD4C3 | from stock code |
 | 22 | **Owner's S66 RTC after battery pulls (RAM boot):** `CLC` = 3, `CTRL` = 0, so RTCBAD was clear. These are the reset values: the RTC's domain had been power-on reset, not left inconsistent. After FW89's two steps: `CLC` = 0x100, `CTRL` = 0x0C. | s66 | owner's log `s66-rtc.log` | verified (hardware) |
 | 24 | **The S65 stock (v50 and v58) has the S66's RTC code.** `tools/re/locate.py` of the S66 ranges finds (v58 address; v50 in brackets) the driver A0B1FB1C-A0B20114 at A125F454 [A125F5AC], 704/764 equal halfwords; `rtc_start_32k_osc` at A125FA4C [A125FBA4], 76/84; `rtc_enable_32k_clock` at A125FB20 [A125FC78], 32/36; the service A15CA288-A15CA510 at A1247820 [A124797C], 252 [260]/324; and `rtc_datetime_to_seconds` at A1284F68 [A12856A0], 400/422. The literal pool A125FAF4 [A125FC4C] holds the same values (SCU F4400000, RTC F4700000, 0xF000F000, 0xFFFFADAD, 0xFFFFAD00, 0x15180). Calls in v58 (`tools/re/arm_xref.py`): the oscillator start from task init at A122FF28; the CLK32KEN step at A122DBE4, then the service start (A1247A04) at A122DBE8, as in `rtc_32k_ready`; the counter read (A125F724) from the service's get-time (A12478D0) and its start (A1247A5C). Facts 16-21 hold for the S65. | s65 | S65v58 and S65 sw50 fullflashes, read only | from stock code |
+| 25 | **Alarm set** (`rtc_alarm_set` A057C0B4, from the calendar's `rtc_set_alarm_datetime`): with the access open and the time valid and set (the never-set marker is an error): `ALARM` = the time in `CNT`'s seconds; `ISNRC` \|= ALARM (0x400); `CTRL` \|= CLR_RTCINT \| RTCOUTEN (0x101, twice); `ISNC` = ALARMIE (0x400). `ALARM` so holds a time or one of the two markers; only 0xFFFFADAD means "never set" (fact 6). | el71 | A057C0B4 | from stock code |
+| 26 | **Alarm off** (`rtc_alarm_disable` A057C1E4): access open; `ISNC` = 0; `ISNRC` \|= 0x400; `CTRL` \|= CLR_RTCINT (twice); `RTC_SRC` \|= CLRR (0x4000); close. `ALARM` and RTCOUTEN stay as they are. | el71 | A057C1E4 (listing) | from stock code |
+| 27 | **Started by the alarm** (`rtc_get_poweron_by_alarm` A057BFF0): `CTRL` has RTCOUTEN and RTCINT both set. The start agent (`rtc_level_agent` A04B0374, step 1) asks this right after the RTC service's start, keeps the answer for the mode decision and then disables the alarm (fact 26). | el71 | A057BFF0, A04B0374, `rtc_modeman_level3_check` A04B0348 | from stock code |
 
 ## Sequence (FW89)
 
@@ -54,7 +57,10 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 2. Read the time (fact 8): `CLOCK_REALTIME` starts there. A reset (facts 7 and 10) shows as state
    "reset" in `fw89 power-info`; never set since as "not-set". The reset also clears RTCBAD
    (fact 17), so the next start finds the oscillator running.
-3. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9.
+3. An alarm that has fired (fact 27: it switched the phone on, start reason `alarm`) or that another
+   firmware left armed is disabled (fact 26), as FW89 arms none. A stock installed again sets its own
+   from its calendar.
+4. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9.
 
 Every image runs these steps, the SGOLD's (`sgold-full`, flash and RAM boot) included. Step 1 comes
 before `board_late_initialize()` and so before the keypad (facts 13-15). `board_late_initialize()`
@@ -66,7 +72,7 @@ step 1's writes, with the same wait, before the keypad, and print
 Every access runs with IRQs masked (about 70 µs). Apart from these steps only the SCCU sleep touches
 the RTC: it reads CNT and T14 to measure the time across a sleep, and its set-up acknowledges the
 RTC's interrupt request ([../sleep.md](../sleep.md)).
-`test/host/hal/test_rtc.c` runs steps 1-3 on a register file that survives a restart, as the RTC
+`test/host/hal/test_rtc.c` runs steps 1-4 on a register file that survives a restart, as the RTC
 does with the battery in, with power loss and RTCBAD as well; `test/emu/sgold_rtc_test.py` sets
 the date in the S66's Settings, resets the emulator and reads it back (fact 12); with `--ram` it
 does the same from a RAM boot, booting the image over the cable again after the reset.
@@ -81,4 +87,5 @@ off. The state stays "not-set" (`rtc_next_is_guess()`) until the user or the net
   adds a zone (fact 21); the emulator seeds UTC. FW89 keeps UTC and leaves time zones to the C
   library, so a phone switched between the stock and FW89 shows the zone's offset until the time
   is set again.
-- FW89 doesn't use the RTC alarm (switch-on at a time).
+- FW89 doesn't use the RTC alarm to switch the phone on at a time; `hal/rtc.h` has the stock's sequences
+  for it (facts 25-27).

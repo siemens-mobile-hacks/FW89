@@ -24,6 +24,15 @@ static uint8_t part[BLOCK * 4];
 
 #define DEVICE_ECC_PTR(addr) part
 #include "../../../platform/board/device_ecc.c"
+#define IDENTITY_PTR(addr) part
+#include "../../../platform/board/identity.c"
+
+static uint32_t uid;
+
+void hal_board_chip_uid(uint32_t out[3]) {
+	out[0] = uid;
+	out[1] = out[2] = 0;
+}
 
 static void put16(uint8_t *p, uint32_t v) {
 	p[0] = (uint8_t)v;
@@ -158,6 +167,44 @@ static void test_device_ecc(void) {
 	CHECK(false);
 }
 
+/* Block 218 with these six bytes. */
+static void put_address(const char *bytes) {
+	memset(part, 0xff, sizeof(part));
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
+		if (strcmp(r->name, "EELITE"))
+			continue;
+		if (r->size == BLOCK * 2) {
+			header(part);
+			sg_entry(1, VALID, 218, 0x100, bytes, 6);
+		} else {
+			header(part + BLOCK * 4 - 32);
+			memcpy(nsg_entry(1, VALID, 218, 6, 6) - 22, bytes, 6);
+		}
+	}
+}
+
+static void test_identity(void) {
+	uint8_t address[6];
+	char serial[PLATFORM_USB_SERIAL_SIZE], other[PLATFORM_USB_SERIAL_SIZE];
+
+	memset(part, 0xff, sizeof(part));
+	CHECK(!platform_bt_address(address) && !platform_usb_serial(serial));
+	put_address("\xff\xff\xff\xff\xff\xff");
+	CHECK(!platform_bt_address(address) && !platform_usb_serial(serial));
+
+	put_address("\x02\x11\x22\x33\x44\x55");
+	CHECK(platform_bt_address(address) && !memcmp(address, "\x02\x11\x22\x33\x44\x55", 6));
+	CHECK(platform_usb_serial(serial) && strlen(serial) == 12);
+	CHECK(strspn(serial, "0123456789ABCDEF") == 12);
+	CHECK(platform_usb_serial(other) && !strcmp(serial, other));
+	uid++;
+	CHECK(platform_usb_serial(other) && strcmp(serial, other));
+	uid--;
+	put_address("\x02\x11\x22\x33\x44\x56");
+	CHECK(platform_usb_serial(other) && strcmp(serial, other));
+}
+
 static void test_calibration(void) {
 	uint8_t blk[0x60];
 	struct power_calibration cal;
@@ -261,6 +308,7 @@ int main(void) {
 	test_sg();
 	test_nsg();
 	test_device_ecc();
+	test_identity();
 	test_calibration();
 	test_battery();
 	test_fullflash(FULLFLASH_VAR);

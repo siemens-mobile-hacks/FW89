@@ -11,6 +11,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 
 #define QUEUE_LEN 8u
 /* Between tries to read the status after an I2C error, doubled up to the longest. */
@@ -136,7 +137,7 @@ static int update(void) {
 	known = true;
 	evaluate(status[0], status[1]);
 	if (first) {
-		start = power_start_decide(false, end_key, power_charger());
+		start = power_start_decide(rtc_alarm_started(), end_key, power_charger());
 		hal_log(HAL_LOG_INFO, "charger: %s at start, start reason %s",
 		        power_charger_name(power_charger()), power_start_name(start));
 	}
@@ -162,7 +163,7 @@ int power_charger_init(void) {
 	int ret = update();
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "charger: PMIC set-up failed (%d), charger unknown", ret);
-		start = power_start_decide(false, end_key, POWER_CHARGER_NONE);
+		start = power_start_decide(rtc_alarm_started(), end_key, POWER_CHARGER_NONE);
 		if (foreign(ret))
 			return ret;
 		hal_sem_post(&irq_sem); /* the charger thread tries again */

@@ -3,6 +3,7 @@
  * fw89 bt [status|on|off|dump|bench BAUD]: the Bluetooth service from the console, the same calls as
  * Settings → Bluetooth. "on", "off" and "bench" wait up to 8 s for their state or Error. "dump"
  * logs the transport counters and the USART1, pin and PMIC OUTPORT registers.
+ *   bt: address XX:XX:XX:XX:XX:XX
  *   bt: state NAME error N link NAME link_error N devices N
  *   bt: OK | bt: FAIL <reason>
  */
@@ -23,6 +24,8 @@ static enum bt_state show(void) {
 	struct bluetooth_status s;
 	bluetooth_status(&s);
 	printf("bt: baud=%d\n", bluetooth_speed(0));
+	if (s.address[0])
+		printf("bt: address %s\n", s.address);
 	printf("bt: bonds=%u\n", bluetooth_bonds(NULL, 0));
 	if (s.link == BT_CONNECTED) {
 		struct bluetooth_details d;

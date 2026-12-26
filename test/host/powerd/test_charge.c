@@ -146,10 +146,10 @@ static void test_amc(void) {
 	struct amc a;
 	amc_init(&a, AMC_FAST_MS, 1000);
 	CHECK(amc_sampling(&a, 1000));
-	amc_sample(&a, 4300, true, CHARGE_REST_NONE);
-	amc_sample(&a, 4150, false, 4);
-	amc_sample(&a, 4310, true, CHARGE_REST_NONE);
-	amc_sample(&a, -1, false, 4); /* a failed conversion */
+	amc_sample(&a, 4300, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, 4150, false, false, 4);
+	amc_sample(&a, 4310, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, -1, false, false, 4); /* a failed conversion */
 	CHECK_INT(amc_end(&a, 1000 + AMC_FAST_MS - 1), -1);
 	CHECK_INT(amc_end(&a, 1000 + AMC_FAST_MS), 1);
 	CHECK_INT(a.last.low, 4150);
@@ -171,15 +171,101 @@ static void test_amc(void) {
 	/* A new rate starts a new cycle: in-pulse samples from before it don't reach its H (the E71's
 	   full at 21:27:47 kept high=4342 with no current for the first slow cycle). */
 	amc_rate(&a, AMC_FAST_MS);
-	amc_sample(&a, 4342, true, CHARGE_REST_NONE);
+	amc_sample(&a, 4342, true, false, CHARGE_REST_NONE);
 	amc_rate(&a, AMC_SLOW_MS);
-	amc_sample(&a, 4144, false, 30);
+	amc_sample(&a, 4144, false, false, 30);
 	CHECK_INT(amc_end(&a, a.start_ms + AMC_SLOW_MS), 1);
 	CHECK_INT(a.last.high, 4144);
 	CHECK_INT(a.last.low, 4144);
 	CHECK_INT(charge_q(100, true), 100);
 	CHECK_INT(charge_q(100, false), 99);
 	CHECK_INT(charge_q(0, false), 0);
+}
+
+/* One AMC cycle with the given samples. */
+static void run_cycle(struct amc *a, int low, int high) {
+	amc_sample(a, low, false, false, 4);
+	amc_sample(a, high, true, false, CHARGE_REST_NONE);
+	CHECK_INT(amc_end(a, a->start_ms + a->period_ms), 1);
+}
+
+/* H covers every cycle since the last check (facts 32, 56): a peak in the first of a check's seven
+   cycles still limits the duty, and the next check no longer sees it. */
+static void test_high_since_check(void) {
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 0);
+	CHECK_INT(amc_take_high(&a), -1);
+	run_cycle(&a, 4150, 4360);
+	for (unsigned k = 0; k < 6; k++)
+		run_cycle(&a, 4100, 4200);
+	CHECK_INT(a.last.high, 4200);
+	struct charge c;
+	plugged(&c);
+	tick_lh(&c, 3900, 3950);
+	c.duty = 80;
+	struct charge_in i = in(ROOM_DK, false);
+	i.cycle = a.last;
+	i.cycle.high = amc_take_high(&a);
+	CHECK_INT(i.cycle.high, 4360);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.step.peak, 3);
+	CHECK_INT(c.duty, 0);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	/* No cycle ended since: the last H stays; then only the new cycles count. */
+	CHECK_INT(amc_take_high(&a), 4360);
+	run_cycle(&a, 4100, 4190);
+	run_cycle(&a, 4100, 4180);
+	CHECK_INT(amc_take_high(&a), 4190);
+	/* 2800 mV or less is no reading. */
+	run_cycle(&a, 2700, 2800);
+	CHECK_INT(amc_take_high(&a), 4190);
+	run_cycle(&a, 2700, 2801);
+	CHECK_INT(amc_take_high(&a), 2801);
+	/* Samples from before a change of rate don't reach it. */
+	amc_sample(&a, 4342, true, false, CHARGE_REST_NONE);
+	amc_rate(&a, AMC_SLOW_MS);
+	run_cycle(&a, 4140, 4144);
+	CHECK_INT(amc_take_high(&a), 4144);
+}
+
+/* Samples in transmit bursts (fact 78): not in L nor the in-pulse L, only in H; a cycle of nothing
+   else is one without a battery sample. */
+static void test_burst_samples(void) {
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 0);
+	amc_sample(&a, 4180, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, 3900, true, true, CHARGE_REST_NONE);
+	amc_sample(&a, 4120, false, false, 4);
+	amc_sample(&a, 3800, false, true, 4);
+	CHECK_INT(amc_end(&a, AMC_FAST_MS), 1);
+	CHECK_INT(a.last.low, 4120);
+	CHECK_INT(a.last.pulse_low, 4180);
+	CHECK_INT(a.last.n, 2);
+	CHECK_INT(a.last.in_pulse, 1);
+	CHECK_INT(a.last.bursts, 2);
+	/* Only bursts: the last cycle stays, Q counts it as empty, a peak still counts. */
+	amc_sample(&a, 4260, true, true, CHARGE_REST_NONE);
+	CHECK_INT(amc_end(&a, 2 * AMC_FAST_MS), 0);
+	CHECK_INT(a.last.low, 4120);
+	CHECK_INT(amc_take_high(&a), 4260);
+
+	/* A call at 4210 mV that bursts pull to 4050: the on/off path stops the current. */
+	struct charge c;
+	plugged(&c);
+	struct charge_in i = in(ROOM_DK, false);
+	i.busy = i.radio = true;
+	run_cycle(&a, 3900, 3950);
+	i.cycle = a.last;
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_ONOFF);
+	CHECK(c.current > 0);
+	amc_sample(&a, 4210, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, 4050, true, true, CHARGE_REST_NONE);
+	CHECK_INT(amc_end(&a, a.start_ms + a.period_ms), 1);
+	i.cycle = a.last;
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.current, 0);
 }
 
 /* The E71 tester's log of 2026-12-18 (dmesg.log 21:36:36-21:36:57, GSM on): the duty climbed
@@ -289,7 +375,7 @@ static struct amc_cycle pulse_cycle(int duty, int on, int rest, uint32_t t0) {
 			continue;
 		bool pulse = t % period < CHARGE_PULSE_ON_TICKS;
 		uint32_t since = (t % period) - CHARGE_PULSE_ON_TICKS + 1;
-		amc_sample(&a, pulse ? on : rest, pulse,
+		amc_sample(&a, pulse ? on : rest, pulse, false,
 		        pulse ? CHARGE_REST_NONE : since * CHARGE_OS_TICK_US / 1000u);
 	}
 	amc_end(&a, AMC_FAST_MS);
@@ -374,6 +460,47 @@ static void test_stepped(void) {
 	CHECK_INT(c.last_low, 3520);
 }
 
+/* The ceiling is the start's (fact 37): a charge begun cold or hot keeps 400 mA when the board comes
+   into 20-40 C, on every path. FW89 lowers it when the board gets cold or hot, for good. */
+static void test_ceiling(void) {
+	static const int start_dk[] = {COLD_DK, HOT_DK};
+	for (unsigned form = CHARGE_FORM_EL71; form <= CHARGE_FORM_S66; form++) {
+		for (unsigned k = 0; k < 2; k++) {
+			struct charge c;
+			charge_init_form(&c, (uint8_t)form, 100);
+			CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+			tick(&c, 3500, start_dk[k]);
+			CHECK_INT(c.path, POWERD_PATH_STEPPED);
+			tick(&c, 3700, ROOM_DK);
+			CHECK_INT(c.path, POWERD_PATH_PULSED);
+			CHECK_INT(c.ceiling, CHARGE_WALL_MA);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			tick_in(&c, 3700, in(ROOM_DK, true));
+			CHECK_INT(c.path, POWERD_PATH_ONOFF);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			/* A pause keeps it, too. */
+			if (form == CHARGE_FORM_EL71) {
+				tick(&c, 3700, 3250);
+				CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+				tick(&c, 3700, ROOM_DK);
+				tick(&c, 3700, ROOM_DK);
+				CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+				CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			}
+			/* A new charge at room temperature has no limit again. */
+			charge_present(&c, POWER_CHARGER_NONE, true);
+			charge_present(&c, POWER_CHARGER_CHARGER, true);
+			tick(&c, 3500, ROOM_DK);
+			CHECK_INT(power_charge_code(charge_output(&c)), 5);
+			tick(&c, 3500, COLD_DK);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			tick(&c, 3500, ROOM_DK);
+			CHECK_INT(c.path, POWERD_PATH_PULSED);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+		}
+	}
+}
+
 static void test_onoff(void) {
 	struct charge c;
 	plugged(&c);
@@ -395,6 +522,33 @@ static void test_onoff(void) {
 	CHECK_INT(c.current, CHARGE_NO_LIMIT);
 	CHECK(tick_in(&c, 4201, in(ROOM_DK, true)));
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+}
+
+/* A dedicated channel without a call: on/off below 4100 mV only, with the pulsed path's peak limit
+   kept above it and no stretch of the deadline. */
+static void test_channel(void) {
+	struct charge c;
+	struct charge_in i = in(ROOM_DK, false);
+	i.channel = i.radio = true;
+	plugged(&c);
+	tick_in(&c, 3800, in(ROOM_DK, false));
+	uint32_t deadline = c.deadline;
+	c.duty = 80;
+	i.cycle = cycle(4099, 4180);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_ONOFF);
+	CHECK_INT(c.current, CHARGE_NO_LIMIT);
+	i.cycle = cycle(4100, 4300);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	CHECK(c.step.peak != 0);
+	CHECK(c.duty < 80); /* the duty from before the channel, not a new start */
+	CHECK_INT(c.deadline, deadline);
+	/* The stepped path stays: a cold board keeps its lower current. */
+	i.dk = 2880;
+	i.cycle = cycle(3900, 3950);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_STEPPED);
 }
 
 static void test_already_full(void) {
@@ -894,12 +1048,16 @@ int main(void) {
 	test_pulsed();
 	test_off_ticks();
 	test_amc();
+	test_high_since_check();
+	test_burst_samples();
 	test_cycle_duty();
 	test_pulse_readings();
 	test_duty_95_trace();
 	test_pulsed_target();
 	test_stepped();
+	test_ceiling();
 	test_onoff();
+	test_channel();
 	test_already_full();
 	test_temperature();
 	test_stale();

@@ -50,8 +50,12 @@ class Host:
         self.max_lun = self.transfer(0, 1, struct.pack('<BBHHH', 0xa1, 0xfe, 0, 0, 1))[0]
 
     def read(self, n):
-        data = self.sock.recv(n, socket.MSG_WAITALL)
-        assert len(data) == n, 'short USB/IP reply'
+        # With a timeout set, recv() returns what is there, MSG_WAITALL or not.
+        data = b''
+        while len(data) < n:
+            part = self.sock.recv(n - len(data))
+            assert part, 'USB/IP connection closed'
+            data += part
         return data
 
     def transfer(self, ep, data, setup=b''):
@@ -235,6 +239,8 @@ def check_disks(phone, port, card):
 
 
 def check_uart_swap(phone, connector, card):
+    """A powered serial cable keeps the serial port, and a USB cable after it gets the disks."""
+    s75 = phone.a.board == 's75'
     # The virtual UART answers even with the switch off. Check the pin trace too.
     port = obex_test.Port(phone.run_dir / 'serial.pty')
     try:
@@ -244,6 +250,9 @@ def check_uart_swap(phone, connector, card):
         emu.phone_sleep(phone.name, 2)
         assert 'charger=usb' in phone.serial()[pos:]
         assert 'usb: pull-up requested' not in phone.serial()
+        # The S75 knows its cables by levels alone. The others ask once, while the line is quiet.
+        asked = phone.serial().count('usb: a serial cable with power, not taken')
+        assert asked == (0 if s75 else 1), asked
         # A low RX alone can mean the data cable has just been removed.
         emu.monitor(phone.name, connector + 'none')
         emu.phone_sleep(phone.name, 1)
@@ -257,8 +266,11 @@ def check_uart_swap(phone, connector, card):
             port.write(b'\r')
             emu.phone_sleep(phone.name, 0.04)
         emu.monitor(phone.name, connector + 'data-cable')
-        emu.phone_sleep(phone.name, 1)
+        emu.phone_sleep(phone.name, 2)
         assert 'usb: pull-up requested' not in phone.serial()
+        # Another cable, another question.
+        asked = phone.serial().count('usb: a serial cable with power, not taken')
+        assert asked == (0 if s75 else 2), asked
         connect_obex(port)
         # Keep VBUS asserted across the swap. Only the connector lines change.
         emu.monitor(phone.name, connector + 'usb-cable')
@@ -277,7 +289,8 @@ def check_uart_swap(phone, connector, card):
         port.close()
 
 
-def check_s75_attach(trace):
+def check_attach(trace, s75):
+    """The stock's connector order (doc/hw/usb.md): the pull-up last, onto a line cut off from the UART."""
     # Check actual writes, including transitions between the two idle reports.
     # The emulator synthesizes J even with no host, so J is not an assertion.
     writes = []
@@ -295,6 +308,11 @@ def check_s75_attach(trace):
                     writes.append(write)
                 if write[0] in (dcd, 'GPIO_PIN53_SERIAL_EN'):
                     pins.append(write)
+    if not s75:
+        up = writes.index(('PMIC_SUPPLY_ENABLE_2', 0x0b))
+        assert writes[up - 4:up] == [('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
+                                     ('USB_CFG', 3), ('USB_CONTROL', 1)], writes
+        return
     assert writes == [
         ('PMIC_SUPPLY_ENABLE_2', 0x09), ('GPIO_PIN53_SERIAL_EN', 0x700),
         ('USB_CLC', 0x100), ('GPIO_PIN53_SERIAL_EN', 0x500),
@@ -447,7 +465,7 @@ def run(a, flash, card):
         emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
                   accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
                   usb_serial=os.ttyname(ports[1]) if ports else None,
-                  trace_io='GPIO,USB,PMIC' if (a.no_host or a.uart_swap) and a.board == 's75' else None)
+                  trace_io='GPIO,USB,PMIC' if a.no_host or a.uart_swap else None)
         phone.wait(0, 'fw89_main: ui 0')
         connector = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
         if a.uart_swap:
@@ -541,7 +559,7 @@ def main():
     host = parser.add_mutually_exclusive_group()
     host.add_argument('--serial-usb', action='store_true', help='check configuration with --serial USB=<pty>')
     host.add_argument('--no-host', action='store_true', help='exercise attachment without USB/IP')
-    host.add_argument('--uart-swap', action='store_true', help='exercise S75 OBEX across a USB swap')
+    host.add_argument('--uart-swap', action='store_true', help='exercise OBEX on a powered serial cable and across a USB swap')
     a = parser.parse_args()
     if not a.no_build:
         subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)
@@ -569,8 +587,8 @@ def main():
                         *data_image.args(a.board, fmap)], check=True)
         data_image.install_default_packages(a.board, flash, fmap)
         run(a, flash, card)
-        if (a.no_host or a.uart_swap) and a.board == 's75':
-            check_s75_attach(emu.rundir(a.name) / 'trace.log')
+        if a.no_host or a.uart_swap:
+            check_attach(emu.rundir(a.name) / 'trace.log', a.board == 's75')
     print(f'PASS {a.board}: USB storage')
 
 

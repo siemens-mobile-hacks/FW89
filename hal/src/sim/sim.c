@@ -404,6 +404,19 @@ static int deactivate(void) {
 	return ret;
 }
 
+bool hal_sim_crash_off(void) {
+	if ((SIM_CLC & MOD_CLC_DISS) || !(SIM_CON & SIM_CON_SIMEN))
+		return false;
+	SIM_CON &= ~SIM_CON_UARTON;
+	SIM_CON &= ~SIM_CON_SIMRST;
+	hal_udelay(OFF_STEP_US);
+	SIM_CON &= ~SIM_CON_CLKHIGH;
+	SIM_CON &= ~SIM_CON_SIMON;
+	hal_udelay(OFF_STEP_US);
+	SIM_CON &= ~SIM_CON_SIMIOL;
+	return true;
+}
+
 void hal_sim_off(void) {
 	deactivate();
 }

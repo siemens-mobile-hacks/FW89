@@ -31,6 +31,9 @@ struct panel {
 	/* Pixels into the window set last. */
 	int (*write)(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);
 	int (*sleep)(bool in);
+	/* The stock's reduced power mode for a dark screen: the picture memory stays and can be
+	   written. NULL: the panel stays as it is. */
+	int (*idle)(bool in);
 	/* Display off before the phone switches off; NULL: sleep(true). */
 	int (*off)(void);
 };

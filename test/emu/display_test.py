@@ -25,6 +25,8 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
     sync; the emulator reads GPIO 108 low); "fw89 display-standby-test" runs its four steps;
   - EL71: the sleep and the wake-up in the LCD0 trace are the stock JBT6K71 sequences
     (doc/hw/display.md facts 70-72); the screen drawn again after the wake-up is the golden;
+  - EL71: the backlight's off and on before that put the panel into the stock's power mode 3 and
+    back (fact 72);
   - "display-test: done" and no "FAIL" line.
 The instance is always stopped. Screenshots: build/run/<name>/display-test-{windows,full}.png.
 
@@ -141,6 +143,37 @@ JBT_SLEEP = [('001E', '000A', 0), ('0100', 'F7EE', 0), ('0100', 'F012', 50), ('0
              ('0000', '0001', 1), ('0305', '0070', 0), ('0100', 'F7FE', 0)]
 
 
+# Power mode 3 for a dark screen, then the light again; no off ramp and no oscillator stop.
+JBT_IDLE = [('0007', '0004', 0), ('000D', '0110', 0), ('0007', '4004', 1), ('05FF', '0000', 10),
+            ('0305', '0070', 0), ('0100', 'F7FE', 0)]
+
+
+def check_jbt_idle(writes, failures):
+    """The last screen-off and -on before display-test's sleep."""
+    i, prev = None, None
+    for n in range(len(writes) - 1, -1, -1):
+        if writes[n][1:] == JBT_IDLE[0][:2]:
+            i = n
+            break
+    if i is None:
+        failures.append('LCD0 trace: no power mode 3 when the light goes off (0007 = 0004)')
+        return
+    start = writes[i][0]
+    for reg, val, ms in JBT_IDLE:
+        while i < len(writes) and writes[i][1:] != (reg, val):
+            i += 1
+        if i == len(writes):
+            failures.append(f'LCD0 trace: power mode 3 and back: {reg} = {val} missing')
+            return
+        if prev is not None and writes[i][0] - prev < ms / 1000 * 0.95:
+            failures.append(f'LCD0 trace: {reg} = {val} sooner than {ms} ms after the step before')
+        prev = writes[i][0]
+        i += 1
+    if any(w[1:] == ('0000', '0000') for w in writes):
+        failures.append('LCD0 trace: the oscillator stopped before the sleep')
+    print(f'panel: dark and lit again as stock ({(prev - start) * 1000:.0f} ms)', flush=True)
+
+
 def check_jbt_sleep(trace, failures):
     """EL71: display-test's sleep in and out are the stock JBT6K71 sequences, in order, with
     at least the stock waits (by trace time) before the steps that have one."""
@@ -151,6 +184,7 @@ def check_jbt_sleep(trace, failures):
     if start is None:
         failures.append('LCD0 trace: no sleep (001E = 000A)')
         return
+    check_jbt_idle(writes[:start], failures)
     i, prev, found = start, None, []
     for reg, val, ms in JBT_SLEEP:
         while i < len(writes) and writes[i][1:] != (reg, val):

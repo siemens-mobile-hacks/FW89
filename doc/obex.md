@@ -177,16 +177,16 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | CONNECT | FlexMem target: A0, version 10, max packet EL71 0x200B / S75 0x2010 (S68 as EL71), Connection-Id 0x400 + 0x10000 per session left open, WHO = target. FBS and IRMC-SYNC targets are accepted the same way; no target: A0 without id or WHO. |
 | Before CONNECT | C3 (Forbidden) for SETPATH, GET, PUT |
 | Unknown opcode | D1 |
-| ABORT | A0, the transfer ends; a PUT keeps what was written. A PUT with another NAME and no ABORT ends the open one the same way |
+| ABORT | A0, the transfer ends. With the FlexMem target a PUT keeps what was written; with the folder browsing (FBS) target the unfinished file is removed, also on DISCONNECT and a lost connection (stock: A0680C74). A PUT with another NAME and no ABORT ends the open one the same way |
 | SETPATH | down, up (flag 0x01), root (empty name), mkdir (flags without 0x02; an existing folder is entered). Missing folder C4; mkdir in the root C4. |
 | GET listing | `x-obex/folder-listing`: 90 + LENGTH + BODY, then A0 with an empty END-OF-BODY. A listing longer than the server's buffer (64 KiB, about 450 files; 128 KiB over Bluetooth) goes out in parts and has no LENGTH |
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
 | GET without headers | A0 |
 | GET of another type | C3 |
-| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule: the stock's for a failed write is not known) |
+| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file (the stock removes it for folder browsing and keeps it for FlexMem: A0681054, A0718EBC) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files, a folder is C3; across volumes a move copies and deletes |
-| Attributes (0x38) | A0 when the target exists, no effect |
+| Attributes (0x38) | The user's and the group's permissions as a listing has them, each in quotes: `"RWD""R"`, the group's may be missing. No W is read-only, no R hidden, no D system; the group's R is the archive bit, ignored. A0 only if the file then has what was asked for. FW89 has no hidden or system files, and sieffs and FAT under NuttX keep no read-only mark, so there everything but R, W and D gives C4, as does a parameter that can't be read |
 | Names | UTF-16; `:` `/` `\` `..`, a path over 511 bytes and a name the file system refuses as too long C4 |
 
 FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH is
@@ -199,8 +199,8 @@ beside the old one, which keeps its content until the final packet; a power cut 
 leaves it whole. The old version then becomes `FW89BT.BAK.<name>` for the moment of the rename. If
 the power goes just then, the next listing of the folder in a session that may write puts it back,
 or removes it when the new version is there. If the name is too long for that prefix, the backup is
-`FW89BTnn.BAK` and stays until it is renamed by hand. A PUT that is abandoned still leaves the
-received part under the name. Without a LENGTH the server can't tell whether both versions fit, and
+`FW89BTnn.BAK` and stays until it is renamed by hand. A FlexMem PUT that is abandoned still leaves the
+received part under the name; one over folder browsing leaves the old version. Without a LENGTH the server can't tell whether both versions fit, and
 writes over the old file directly. A `FW89BT.TMP` left by a power cut stays until it is deleted.
 
 Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL, EILSEQ → C4; ENOTEMPTY → CC; EEXIST, EACCES,
@@ -255,7 +255,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | `AT^SQWE=1` | BFC mode | ERROR |
 | A letter in OBEX mode without a session | start of a packet | back to AT |
 | Printable garbage before `AT` (`+++AT`) | not echoed | echoed |
-| Attributes parameter | sets read-only | accepted, no effect |
+| Attributes parameter | sets read-only, hidden, system | C4 for what the file system can't keep |
 | CONNECT with an unknown target | not tried on the stock | C3 |
 | A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (seen by the owner) | the same: the partial file stays, listed with the bytes received |
 

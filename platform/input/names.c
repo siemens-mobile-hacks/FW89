@@ -77,6 +77,10 @@ const char *input_role_name(unsigned int role) {
 	return role < INPUT_ROLE_COUNT ? role_names[role] : "?";
 }
 
+bool input_slider_closed(uint8_t levels) {
+	return levels == 0x2;
+}
+
 const char *input_type_name(unsigned int type) {
 	return type < sizeof(type_names) / sizeof(type_names[0]) && type_names[type] ? type_names[type]
 	                                                                             : "?";
