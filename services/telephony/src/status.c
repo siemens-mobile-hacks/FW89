@@ -26,6 +26,7 @@
 
 #include <bus/bus.h>
 #include <siegsm/l23/osmo_l23_call.h>
+#include <siegsm/l23/osmo_l23_fdn.h>
 #include <siegsm/l23/osmo_l23_sim.h>
 #include <siegsm/l23/osmo_l23_status.h>
 #include <platform/board.h>
@@ -38,6 +39,7 @@
 #include "status.h"
 #include "status_wake.h"
 #include "sms_internal.h"
+#include "toolkit.h"
 #include "ussd_internal.h"
 
 /* How often a card that failed is tried again while the stack runs without one. The stock tries
@@ -86,12 +88,21 @@ void telephony_status_user_off(bool off) {
 	telephony_status_wake();
 }
 
-int telephony_status(struct telephony_status *out) {
+/* What telephony_network_name() tells. */
+struct names {
+	char network[TELEPHONY_NETWORK_NAME], provider[TELEPHONY_NETWORK_NAME];
+};
+static pthread_mutex_t names_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct names names_now; /* under the lock */
+
+static int status_read(struct telephony_status *out, struct names *whole) {
+	_Static_assert(sizeof(whole->network) == L23_NAME_MAX, "names");
 	struct l23_status l23;
 	int ret;
 
 	if (down() || user_off) {
 		memset(out, 0, sizeof(*out));
+		memset(whole, 0, sizeof(*whole));
 		out->registration = user_off ? TELEPHONY_RADIO_OFF : TELEPHONY_OFF;
 		return 0;
 	}
@@ -103,12 +114,36 @@ int telephony_status(struct telephony_status *out) {
 	out->signal = l23.signal;
 	memcpy(out->operator, l23.operator, sizeof(out->operator));
 	memcpy(out->msisdn, l23.msisdn, sizeof(out->msisdn));
+	memcpy(whole->network, l23.name, sizeof(whole->network));
+	memcpy(whole->provider, l23.provider, sizeof(whole->provider));
 	out->limit = TELEPHONY_LIMIT_NONE;
 	if (out->registration == TELEPHONY_UNREGISTERED)
 		out->limit = !telephony_transmit_on()             ? TELEPHONY_LIMIT_NO_TRANSMIT :
 		             l23.update == L23_UPDATE_FAILED ? TELEPHONY_LIMIT_FAILED :
 		                                               TELEPHONY_LIMIT_REGISTERING;
 	return 0;
+}
+
+int telephony_status(struct telephony_status *out) {
+	struct names whole;
+
+	return status_read(out, &whole);
+}
+
+int telephony_network_name(char name[TELEPHONY_NETWORK_NAME], char provider[TELEPHONY_NETWORK_NAME]) {
+	pthread_mutex_lock(&names_lock);
+	memcpy(name, names_now.network, sizeof(names_now.network));
+	memcpy(provider, names_now.provider, sizeof(names_now.provider));
+	pthread_mutex_unlock(&names_lock);
+	return 0;
+}
+
+static bool names_changed(const struct names *whole) {
+	pthread_mutex_lock(&names_lock);
+	bool changed = strcmp(names_now.network, whole->network) || strcmp(names_now.provider, whole->provider);
+	names_now = *whole;
+	pthread_mutex_unlock(&names_lock);
+	return changed;
 }
 
 /* The PUK's state for the UI, as far as the card told it. */
@@ -158,6 +193,28 @@ static void on_puk_result(void *ctx, enum siegsm_pin_result result, uint8_t trie
 		pin_asked(l1_pin_tries());
 }
 
+static void on_code_result(void *ctx, enum l23_sim_code code, enum siegsm_pin_result result,
+        uint8_t tries) {
+	(void)ctx;
+	_Static_assert((int)L23_SIM_CHANGE_PIN == TELEPHONY_SIM_CHANGE_PIN &&
+	                       (int)L23_SIM_CHANGE_PIN2 == TELEPHONY_SIM_CHANGE_PIN2 &&
+	                       (int)L23_SIM_UNBLOCK_PIN2 == TELEPHONY_SIM_UNBLOCK_PIN2 &&
+	                       (int)L23_SIM_PIN_ON == TELEPHONY_SIM_PIN_ON &&
+	                       (int)L23_SIM_PIN_OFF == TELEPHONY_SIM_PIN_OFF &&
+	                       (int)L23_SIM_FDN_ON == TELEPHONY_SIM_FDN_ON &&
+	                       (int)L23_SIM_FDN_OFF == TELEPHONY_SIM_FDN_OFF &&
+	                       (int)L23_SIM_FDN_WRITE == TELEPHONY_SIM_FDN_WRITE,
+	               "SIM code ops");
+	static const char *const names[] = {"pin change", "pin2 change", "pin2 unblock", "pin on", "pin off",
+	        "fixed dialling on", "fixed dialling off", "fixed dialling list"};
+	static const char *const results[] = {"ok", "wrong", "blocked", "not judged"};
+	struct telephony_sim_code_result r = {code, result, tries};
+
+	if (bus)
+		bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SIM_CODE, &r, sizeof(r));
+	printf("telephony: %s %s (%u tries)\n", names[code], results[result], tries);
+}
+
 static void on_network_time(void *ctx, const struct siegsm_network_time *t) {
 	(void)ctx;
 	struct timespec now;
@@ -178,6 +235,8 @@ int telephony_status_init(void) {
 		.pin_result = on_pin_result,
 		.puk_result = on_puk_result,
 		.network_time = on_network_time,
+		.code_result = on_code_result,
+		.toolkit = telephony_toolkit_due,
 	};
 
 	return siegsm_init(&config);
@@ -308,6 +367,8 @@ static void publish_call(const struct telephony_call *now) {
 static int dial(const char *number) {
 	struct telephony_status now;
 
+	if (telephony_sim_code_text(number))
+		return -EINVAL;
 	if (down() || user_off)
 		return -ENETDOWN;
 	if (telephony_status(&now) != 0)
@@ -338,6 +399,10 @@ static const char *dial_refusal(int err) {
 		return "bad number";
 	if (err == -EBUSY)
 		return "busy";
+	if (err == -EACCES)
+		return "fixed dialling";
+	if (err == -EAGAIN)
+		return "sim being read";
 	if (telephony_status(&now) != 0)
 		return "no stack";
 	switch (now.registration) {
@@ -461,14 +526,119 @@ static void unblock_request(const struct bus_msg *req, int len) {
 	bus_reply(bus, req, ret, NULL, 0);
 }
 
+static struct telephony_sim_lock sim_lock(void) {
+	return (struct telephony_sim_lock){.pin_on = (int8_t)l1_pin_on(),
+	        .pin_tries = (int8_t)l1_pin_tries(), .puk_tries = (int8_t)l1_puk_tries(),
+	        .pin2_tries = (int8_t)l1_pin2_tries(), .puk2_tries = (int8_t)l1_puk2_tries(),
+	        .fdn = (int8_t)osmo_l23_fdn_state()};
+}
+
+/* The SIM's answer is known before it is asked. */
+static bool code_refused(uint8_t op) {
+	struct telephony_sim_lock l = sim_lock();
+
+	switch (op) {
+	case TELEPHONY_SIM_CHANGE_PIN:
+	case TELEPHONY_SIM_PIN_OFF:
+		return l.pin_on == 0 || l.pin_tries == 0;
+	case TELEPHONY_SIM_PIN_ON:
+		return l.pin_on == 1 || l.pin_tries == 0;
+	case TELEPHONY_SIM_CHANGE_PIN2:
+		return l.pin2_tries == 0;
+	case TELEPHONY_SIM_UNBLOCK_PIN2:
+		return l.puk2_tries == 0;
+	default:
+		return false;
+	}
+}
+
+static int sim_ready(void) {
+	struct telephony_status now;
+
+	if (down())
+		return -ENETDOWN;
+	if (telephony_status(&now) != 0)
+		return -ENOTCONN;
+	return now.registration == TELEPHONY_OFF ? -ENODEV : 0;
+}
+
+/* A SIM that is read and asks for nothing. */
+static int sim_idle(void) {
+	struct telephony_status now;
+	int ret = sim_ready();
+
+	return ret == 0 && telephony_status(&now) == 0 && now.registration == TELEPHONY_PIN_REQUIRED ?
+	               -EBUSY : ret;
+}
+
+static void sim_code_request(const struct bus_msg *req, int len) {
+	const struct telephony_sim_code *c = (const struct telephony_sim_code *)req->data;
+	int ret = sim_idle();
+
+	if (len < (int)sizeof(*c) || !memchr(c->now, 0, sizeof(c->now)) ||
+	    !memchr(c->next, 0, sizeof(c->next)))
+		ret = -EINVAL;
+	else if (ret == 0 && code_refused(c->op))
+		ret = -EPERM;
+	else if (ret == 0)
+		ret = osmo_l23_sim_code(c->op, c->now, c->next[0] ? c->next : NULL);
+	bus_reply(bus, req, ret, NULL, 0);
+}
+
+int telephony_fdn_count(void) {
+	int ret = sim_idle();
+
+	return ret ? ret : osmo_l23_fdn_count();
+}
+
+int telephony_fdn_get(unsigned place, char name[TELEPHONY_FDN_NAME], char number[TELEPHONY_FDN_NUMBER]) {
+	_Static_assert(TELEPHONY_FDN_NAME == L23_FDN_NAME && TELEPHONY_FDN_NUMBER == L23_FDN_NUMBER, "sizes");
+	struct l23_fdn_entry e;
+	int ret = sim_idle();
+
+	if (!ret)
+		ret = osmo_l23_fdn_get(place, &e);
+	if (ret)
+		return ret;
+	memcpy(name, e.name, sizeof(e.name));
+	memcpy(number, e.number, sizeof(e.number));
+	return e.cut;
+}
+
+static int pin2_ready(void) {
+	int ret = sim_idle();
+
+	return ret == 0 && l1_pin2_tries() == 0 ? -EPERM : ret;
+}
+
+int telephony_fdn_switch(bool on, const char *pin2) {
+	int ret = pin2_ready();
+
+	return ret ? ret : osmo_l23_fdn_switch(on, pin2);
+}
+
+int telephony_fdn_write(unsigned place, const char *name, const char *number, const char *pin2) {
+	int ret = pin2_ready();
+
+	return ret ? ret : osmo_l23_fdn_write(place, name, number, pin2);
+}
+
+static void sim_lock_request(const struct bus_msg *req) {
+	struct telephony_sim_lock l = sim_lock();
+
+	bus_reply(bus, req, sim_ready(), &l, sizeof(l));
+}
+
 static void radio_request(const struct bus_msg *req, int len) {
 	const struct telephony_radio_req *r = (const struct telephony_radio_req *)req->data;
 	struct telephony_status now;
+	struct names whole;
 	int ret = len >= (int)sizeof(*r) ? telephony_radio_user(r->on != 0) : -EINVAL;
 
 	bus_reply(bus, req, ret, NULL, 0);
 	/* The new state at once, not at the next poll: the UI's menu reads it. */
-	if (ret == 0 && telephony_status(&now) == 0 && (!have_last || memcmp(&now, &last, sizeof(now))))
+	if (ret == 0 && status_read(&now, &whole) == 0 &&
+	    (names_changed(&whole) || !have_last || memcmp(&now, &last, sizeof(now))))
 		publish(&now);
 }
 
@@ -489,6 +659,10 @@ static void request(const struct bus_msg *msg, int len) {
 		pin_request(msg);
 	else if (msg->h.type == TELEPHONY_REQ_UNBLOCK)
 		unblock_request(msg, len);
+	else if (msg->h.type == TELEPHONY_REQ_SIM_CODE)
+		sim_code_request(msg, len);
+	else if (msg->h.type == TELEPHONY_REQ_SIM_LOCK)
+		sim_lock_request(msg);
 	else if (msg->h.type == TELEPHONY_REQ_CALL)
 		call_request(msg);
 	else if (msg->h.kind == BUS_K_REQUEST || msg->h.kind == BUS_K_CALL)
@@ -547,6 +721,7 @@ static void *status_thread(void *arg) {
 	osmo_l23_set_loop_hook(telephony_status_wake);
 	for (;;) {
 		struct telephony_status now;
+		struct names whole;
 		struct telephony_call call;
 		struct bus_msg msg;
 		int wait = -1;
@@ -557,13 +732,20 @@ static void *status_thread(void *arg) {
 			telephony_diag_poll();
 		telephony_sms_publish(bus);
 		telephony_ussd_publish(bus);
-		if (telephony_status(&now) == 0) {
-			if (bus && (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
+		if (status_read(&now, &whole) == 0) {
+			bool renamed = names_changed(&whole);
+			if (bus && (renamed || !have_last || memcmp(&now, &last, sizeof(now)) != 0))
 				publish(&now);
 			wait = sim_retry(&now);
 		}
 		if (retry >= 0 && (wait < 0 || retry < wait))
 			wait = retry;
+		int poll_card = telephony_toolkit_poll();
+		if (poll_card >= 0 && (wait < 0 || poll_card < wait))
+			wait = poll_card;
+		int card_clock = sim_clock_poll();
+		if (card_clock >= 0 && (wait < 0 || card_clock < wait))
+			wait = card_clock;
 		if (call_view(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);

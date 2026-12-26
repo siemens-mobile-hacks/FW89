@@ -37,6 +37,8 @@ typedef struct FFCodecContext {
     AVCodecContext pub;
 
     struct AVDictionary *lcevc_params;
+
+    int priv_data_lent; ///< FW89: avcodec_lend_private()
 } FFCodecContext;
 
 static av_always_inline FFCodecContext *ffcodeccontext(AVCodecContext *avctx)

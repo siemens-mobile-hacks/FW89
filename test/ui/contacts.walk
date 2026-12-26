@@ -284,6 +284,16 @@ key send
 text @ui.call_gsm_off
 key soft_right
 status registration=registered
+svc telephony refuse EACCES                  # fixed dialling: not on the SIM's list
+key send
+saw dial 5550199
+text @ui.call_fixed
+key soft_right
+svc telephony refuse EAGAIN
+key send
+saw dial 5550199
+text @ui.call_sim_reading
+key soft_right
 svc telephony refuse 0
 key send
 saw dial 5550199

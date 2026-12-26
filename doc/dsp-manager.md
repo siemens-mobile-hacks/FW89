@@ -106,7 +106,8 @@ records also restore the idle loop's words that FW89's hook replaced. A boot tha
 on shutdown and twice during setup. Layer 1's thread commands go through `dsp_l1_command()`: for
 IDLE on pipe 0 the PCM lock covers closing the route, sending IDLE, reopening the route and handing
 the shared block back to the player. The ring and the direct FIFO stay in place. Frame interrupts
-never take this lock.
+never take this lock: after a paging block they send IDLE only when layer 1 has the only hold
+(`dsp_l1_alone()`), as the stock ([gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 69).
 
 **Tests.** `test/host/platform/test_dsp.c` runs the manager, PCM and the codecs over a fake DSP: the
 hang detections, the idling and wake-up cases, no false hang with answers in between, the restart,

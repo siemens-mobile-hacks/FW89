@@ -20,6 +20,7 @@
 
 #include <fw89/audio.h>
 #include <fw89/media.h>
+#include <fw89/system/jars.h>
 #include <fw89/ui.h>
 
 #include <platform/lagtrace.h>
@@ -119,6 +120,8 @@ int fw89_media_status(struct fw89_media_status *out) {
 }
 
 int fw89_media_rescan(void) {
+	/* The apps that change files say so here, the packaged ones too. */
+	jars_check();
 	return sdk_media_call(MEDIAD_REQ_RESCAN, NULL, NULL);
 }
 

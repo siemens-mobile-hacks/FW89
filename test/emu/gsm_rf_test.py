@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from tx_power_test import (Burst, RAMP_FIRST, RAMP_LAST, ROOT, TEMP_LINE, board_file, compare,
@@ -32,6 +32,7 @@ class Capture:
 	acquisition: set
 	accesses: int = 1
 	frame_error: str = ""
+	carried: collections.Counter = field(default_factory=collections.Counter)  # of dedicated: the first bursts' at the gain it started with
 
 
 def event_of(packet):
@@ -303,12 +304,19 @@ def bursts(log, messages, blocks, access, external=False):
 	start = tx[accesses].burst[0][0] - 15.5 * 60 / 13000
 	gains = collections.Counter((r1, r2) for t, r1, r2 in windows if t < start)
 	dedicated = collections.Counter((r1, r2) for t, r1, r2 in windows if t >= start)
+	first = next((r2 for t, _, r2 in windows if t >= start), None)
+	carried = collections.Counter((r1, r2) for t, r1, r2 in windows
+	                              if start <= t < start + FIRST_MOVE * 60 / 13000 and r2 == first)
 	for channel, counts in ("common", gains), ("dedicated", dedicated):
 		print(log.parent.name, len(tx), f"bursts, RX {channel} (R1,R2,count)",
 		      " ".join(f"{r1:x}/{r2:x}/{n}" for (r1, r2), n in counts.most_common(8)), flush=True)
 	if not all(off in tx[0].ramp for off in range(RAMP_FIRST, RAMP_LAST + 4, 4)):
 		raise RuntimeError(f"{log}: incomplete ramp")
-	return Capture(messages, tx, gains, dedicated, before, acquisition, accesses, frame_error)
+	return Capture(messages, tx, gains, dedicated, before, acquisition, accesses, frame_error, carried)
+
+
+# A channel's first 14 bursts keep the gain it started with (8 in 51 frames at most; fact 53).
+FIRST_MOVE = 120
 
 
 def by_channel(gains):
@@ -324,27 +332,31 @@ def near(r2, reference):
 	return any(r2 >> 6 == v >> 6 and abs((r2 & 63) - (v & 63)) <= 1 for v in reference)
 
 
+def between(r2, reference):
+	"""The reference's front-end range and a step within its steps, one of rounding on either side."""
+	steps = [v & 63 for v in reference if v >> 6 == r2 >> 6]
+	return bool(steps) and min(steps) - 1 <= r2 & 63 <= max(steps) + 1
+
+
 def check_gains(stock, fw):
 	errors = []
-	common, fw_common = by_channel(stock.gains), by_channel(fw.gains)
-	channel, fw_channel = by_channel(stock.dedicated), by_channel(fw.dedicated)
+	common, channel = by_channel(stock.gains), by_channel(stock.dedicated)
+	fw_common, fw_channel = by_channel(fw.gains | fw.carried), by_channel(fw.dedicated)
+	fw_moved = by_channel(fw.dedicated - fw.carried)
 	missing = (common.keys() | channel.keys()) ^ (fw_common.keys() | fw_channel.keys())
 	missing |= channel.keys() ^ fw_channel.keys()
 	errors.extend(f"missing RX window R1={r1:x}" for r1 in sorted(missing))
-	# Camped, FW89 keeps the search's gain and its monitors a fixed one (gsm-l1-rf.md fact 22).
+	# The gain follows the level as the stock's does. Camped (gsm-l1-rf.md fact 54) the emulator's
+	# bursts and monitors differ by 7.5 dB, and the order of the windows decides which moved it last.
 	for r1, got in fw_common.items():
-		ref = common.get(r1, [])
-		if ref == got:
-			continue
-		print(f"DIFF R1={r1:x} R2 stock={ref} FW89={got} (camp gain, gsm-l1-rf.md fact 22)")
-		if r1 >> 19 == 3:  # HD15515x mode 3 is the monitor; the dedicated channel's start before its blocks
-			ok = all(v == 0x2d or near(v, channel.get(r1, [])) for v in got)
-		else:
-			ok = got == [fw.before.get(r1)] and ((r1, got[0]) in stock.acquisition or got[0] in ref)
-		if not ok:
-			errors.append(f"unexplained gain R1={r1:x} R2={got}")
-	# On the dedicated channel the gain follows the level as the stock's does (fact 53).
-	for r1, got in fw_channel.items():
+		carrier = r1 & 0x7ffff
+		ref = [v for c in (common, channel) for k, vs in c.items() if k & 0x7ffff == carrier for v in vs]
+		if common.get(r1) != got:
+			print(f"DIFF R1={r1:x} R2 stock={common.get(r1)} FW89={got} (camped)")
+		if not all(between(v, ref) for v in got):
+			errors.append(f"camped gain R1={r1:x} R2={got}, stock {ref}")
+	# On the dedicated channel both move it together, after the first bursts at the camp's gain (fact 53).
+	for r1, got in fw_moved.items():
 		ref = channel.get(r1, [])
 		if ref != got:
 			print(f"DIFF R1={r1:x} R2 stock={ref} FW89={got} (dedicated channel)")

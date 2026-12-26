@@ -367,6 +367,8 @@ emu_tests() {
 	# Apps shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
 	# decoding the icon of a game-sized jar takes less than half a second.
 	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build
+	# Apps has every Java program in its first frame, and follows changes in place.
+	emu_test apps-list 'el71 s75' '^(apps_list_test|FAIL|PASS)' test/emu/apps_list_test.py --no-build
 	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
 	# its own screen, and the free memory comes back; a run that doesn't end is reported stuck.
 	emu_test java-kill 'el71 s75 s68' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build
@@ -702,6 +704,8 @@ emu_tests() {
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
+	emu_test sim-code 'el71 s75' '^(PASS|FAIL)' test/emu/sim_code_test.py --no-build
+	emu_test sim-fixed 'el71 s75' '^(PASS|FAIL)' test/emu/sim_fixed_test.py --no-build
 	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart

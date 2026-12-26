@@ -79,6 +79,12 @@ key soft_right
 key down
 key center
 shot exit-crash
+key down
+key down
+key down
+key down
+key down
+shot exit-crash-dump
 key soft_right
 key soft_right
 expect developer/developer

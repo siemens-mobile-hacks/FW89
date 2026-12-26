@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.78
+# FW89 SDK v0.81
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -238,7 +238,10 @@ version added, for choosing that oldest version.
 | 0.76 | `fw89_text_glyph` returns the built-in caption and body glyphs and metrics for drawing on worker-owned surfaces. |
 | 0.77 | `FW89_CAPTURE_RATE_WIDE`: the microphone at 16 kHz |
 | 0.78 | `FW89_SYS_SLIDER_SOUNDS`: a tone when the slider opens or closes |
-| 0.79 | the stock's SRT tones: `.srt` files in `fw89_file_kind`, `stock:N` ringtones in `sound.h` |
+| 0.79 | `fw89_telephony_sim_code`, `FW89_EV_SIM_CODE`, `fw89_telephony_sim_lock`: change the PIN and PIN2, unblock PIN2, ask for the PIN at the start or not; `fw89_fdn_count`, `fw89_fdn_get`, `fw89_fdn_switch`, `fw89_fdn_write`: fixed dialling and its list; `fw89_network_name`: the network's whole name and the SIM's provider; `fw89_sms_waiting`, `fw89_sms_flash`; `FW89_ICON_VOICEMAIL`; `fw89_ussd_reply` takes letters. `struct fw89_event` is version 2; packages with version 1 still link |
+| 0.80 | `fw89_video_over`: text over the pictures of `fw89_video_frame_direct` |
+| 0.81 | `FW89_ROW_DENSE`: list rows of one caption line; `fw89_textview_dense`: a text page in the log's font; `fw89_list_follow`: the focus stays on its row, and the row on its place, when a list changed |
+| 0.82 | the stock's SRT tones: `.srt` files in `fw89_file_kind`, `stock:N` ringtones in `sound.h` |
 
 ## The function table and the exports
 

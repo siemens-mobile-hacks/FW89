@@ -45,7 +45,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
     paused: the screenshot's left half is white and its right half black, the picture turned
     counter-clockwise as the stock player does (doc/hw/stock-video-rotation.md).
   - overlay: sync.mp4 playing, * turns the technical overlay on ("fw89 video overlay" prints
-    its four lines): the frames shown in the last second within the file's 15 a second and its
+    its lines): the file's name, the frames shown in the last second within the file's 15 a second and its
     counts within what "state" says, 240x180 drawn at the view's size, the H.264 profile
     abbreviated to fit, "AAC LC 16k mono". Paused, a screenshot with it and one without differ
     only in a box at the picture's top left holding white text; * again turns it off. The same
@@ -94,7 +94,7 @@ CARD_MIB = 128
 STATE = re.compile(r'video: (.+?) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
                    r'view (\d+)x(\d+) turns (\d) err (-?\d+)'
                    r'(?: decoded (\d+) sound (\d) osd (\d))?')
-OVERLAY = re.compile(r'video overlay: (on|off)(?: \| (.*?) \| (.*?) \| (.*?) \| ([^\r\n]*))?\r?\n')
+OVERLAY = re.compile(r'video overlay: (on|off)(?: \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| ([^\r\n]*))?\r?\n')
 OV_FPS = re.compile(r'(\d+|-)/(\d+)fps drop (\d+)(k?)/(\d+)(k?)')
 SYNC_MS = 100
 BEEP_TOL_MS = 30
@@ -796,7 +796,7 @@ class Video:
         return True
 
     def overlay_lines(self):
-        """The overlay's four lines, [] when it is off, None without an answer."""
+        """The overlay's name and four lines, [] when it is off, None without an answer."""
         out = self.run.cmd('video overlay', r'video overlay: [^\n]*\n', 20) or ''
         m = OVERLAY.search(out)
         if not m:
@@ -856,6 +856,9 @@ class Video:
 
     def overlay_check(self, lines, st, turned):
         ok = True
+        if lines[0] != 'sync.mp4':
+            ok = self.fail(f'overlay: name {lines[0]!r}')
+        lines = lines[1:]
         m = OV_FPS.fullmatch(lines[0])
         if not m:
             return self.fail(f'overlay: line 1 {lines[0]!r}')
@@ -905,7 +908,8 @@ class Video:
             box = self.overlay_box(on, off, what) if off_ok else None
             if not box:
                 ok = False
-            elif turned and (box[0] > 4 or box[3] < on.shape[0] - 5):
+            # The name's letters start below their line's top.
+            elif turned and (box[0] > 10 or box[3] < on.shape[0] - 5):
                 ok = self.fail(f'overlay: full screen: {box} not at the bottom left')
             elif not turned and (box[0] > 4 or box[1] > on.shape[0] // 2):
                 ok = self.fail(f'overlay: view: {box} not at the top left')

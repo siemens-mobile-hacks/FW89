@@ -247,8 +247,10 @@ bool hal_pmic_wdt_serve(void) {
 	return done;
 }
 
-/* Past the check's period and its latency, before the PMIC's 2.95 s (watchdog.md fact 21). */
-#define LATE_US 2300000u
+/* The last OS tick (10 ms) inside the stock's 2.2 s: how much longer the PMIC waits isn't known
+   (watchdog.md fact 21). A sleep's own toggle makes the check's next one too soon, and the one
+   after it 2.18 s later. */
+#define LATE_US (HAL_PMIC_WDT_MAX_US - 10000u)
 
 bool hal_pmic_wdt_tick(void) {
 	hal_irqstate_t irq = hal_irq_save();

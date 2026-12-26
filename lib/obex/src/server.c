@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 
 #include <obex/packet.h>
 #include <obex/server.h>
+#include <path/changed.h>
 
 static const uint8_t uuid_flexmem[16] = {0x6B, 0x01, 0xCB, 0x31, 0x41, 0x06, 0x11, 0xD4,
                                          0x9A, 0x77, 0x00, 0x50, 0xDA, 0x3F, 0x47, 0x1F};
@@ -317,6 +319,7 @@ static void recover_backups(struct obex_server *s, const char *dir) {
 }
 
 static void end_xfer(struct obex_server *s) {
+	bool put = s->xfer == OBEX_XFER_PUT;
 	struct stat st;
 	int regular = s->fd >= 0 && fstat(s->fd, &st) == 0 && S_ISREG(st.st_mode);
 
@@ -332,6 +335,8 @@ static void end_xfer(struct obex_server *s) {
 	} else if (s->browsing && s->xfer == OBEX_XFER_PUT && regular) {
 		unlink(s->path);
 	}
+	if (put)
+		path_changed(s->path);
 	if (s->dir)
 		closedir(s->dir);
 	s->dir = NULL;
@@ -886,15 +891,21 @@ static size_t do_move(struct obex_server *s, const struct req *r, const uint8_t 
 		if (S_ISDIR(st.st_mode))
 			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 		err = copy_file(src, dst);
+		path_changed(dst);
 		return err ? fail_write(s, "COPY", dst, err, rsp, cap) : simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
-	if (rename(src, dst) == 0)
+	if (rename(src, dst) == 0) {
+		path_changed(src);
+		path_changed(dst);
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	}
 	/* Between two volumes a file is copied and the original removed. */
 	if (errno == EXDEV && !S_ISDIR(st.st_mode)) {
 		int err = copy_file(src, dst);
 		if (!err && unlink(src) != 0)
 			err = errno;
+		path_changed(src);
+		path_changed(dst);
 		return err ? fail_write(s, "MOVE", dst, err, rsp, cap) : simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
 	return fail(s, "MOVE", src, errno, rsp, cap);
@@ -974,6 +985,7 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 			s->temporary[0] = 0;
 		} else if ((err || bad_size) && regular)
 			unlink(s->path);
+		path_changed(s->path);
 	}
 	if (bad_size)
 		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
@@ -1043,6 +1055,7 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 		if ((S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path)) != 0)
 			return fail(s, "DELETE", path, errno == EEXIST ? ENOTEMPTY : errno, rsp, cap);
+		path_changed(path);
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
 	int exists = stat(path, &st) == 0;

@@ -13,6 +13,9 @@ static struct fw89_sms box[16];
 static unsigned count;
 static uint32_t last;
 static bool held, fail;
+static uint8_t waiting[FW89_SMS_WAITING_KINDS];
+static unsigned told;
+static struct fw89_sms flash;
 
 static struct fw89_sms *by_id(uint32_t id) {
 	for (unsigned i = 0; i < count; i++)
@@ -89,9 +92,27 @@ bool __wrap_fw89_sms_held(void) {
 	return held;
 }
 
-/* "full", "room": the mailbox. "fail", "work": the next sends. */
+unsigned __wrap_fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
+	memcpy(count, waiting, sizeof(waiting));
+	return told;
+}
+
+int __wrap_fw89_sms_flash(struct fw89_sms *out) {
+	*out = flash;
+	return flash.id ? 0 : -ENOENT;
+}
+
+/* "full", "room": the mailbox. "fail", "work": the next sends. "flash:TEXT": a class 0 message.
+   "waiting:V,F,E,O": the network's mailboxes. */
 uint32_t sms_command(const char *what) {
-	if (!strcmp(what, "full") || !strcmp(what, "room"))
+	if (!strncmp(what, "flash:", 6)) {
+		flash.id++;
+		snprintf(flash.number, sizeof(flash.number), "+79161234567");
+		snprintf(flash.text, sizeof(flash.text), "%s", what + 6);
+	} else if (sscanf(what, "waiting:%hhu,%hhu,%hhu,%hhu", &waiting[0], &waiting[1], &waiting[2],
+	                   &waiting[3]) == 4) {
+		told++;
+	} else if (!strcmp(what, "full") || !strcmp(what, "room"))
 		held = what[0] == 'f';
 	else
 		fail = what[0] == 'f';

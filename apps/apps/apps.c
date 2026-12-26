@@ -123,125 +123,98 @@ static void push_packages(fw89_app *app) {
 /* --- The list ------------------------------------------------------------------------------- */
 
 struct entry {
-	const struct java_jar *jar; /* a Java program (in g.jars), or NULL: a package */
-	char name[48];              /* the package's */
-	char title[JAR_TITLE_MAX];  /* the package's, or the jar's title or file name */
+	const char *title; /* what the row says */
+	const char *name;  /* a package's, or a Java program's path */
+	int jar;           /* its number in g.jars, or -1: a package */
 	uint16_t icon;
 	bool ready;
+};
+
+/* Text of the entries that is in no list. */
+struct texts {
+	struct texts *next;
+	size_t used;
+	char s[1000];
 };
 
 static struct {
 	fw89_app *app;
 	fw89_screen *screen; /* the list, while it exists */
 	struct entry *entries;
-	unsigned n;
-	struct java_jar *jars; /* as of the last scan */
-	unsigned njars;
-	struct work *scan;
-	bool scanned; /* one has ended: before that, an empty list says nothing */
-	bool from_scan; /* this build shows a scan's result */
-	bool moved; /* a key was pressed: the focus stays on its program from now on */
-	char focus[FW89_JAVA_PATH_MAX + 1]; /* that program, key_of() */
+	unsigned n, room;
+	struct texts *texts;
+	struct jars jars;
+	bool known;    /* there was a list of the Java programs: before that no row is shown */
+	bool updating; /* this build shows another list of them */
+	char focus[FW89_JAVA_PATH_MAX + 1]; /* the name of the entry in focus */
 	struct icons *icons;
 	uint32_t icons_bg;
 	int card; /* its state in the last event */
-	char dir[FW89_JAVA_PATH_MAX + 1]; /* "fw89 apps dir": the jars from here instead */
-	/* What the open options are about: a scan may change the list under them. */
-	struct entry target;
-	struct java_jar target_jar;
+	/* What the open options are about: the list may change under them. */
+	struct {
+		bool java;
+		char name[48];
+		struct java_jar jar;
+	} target;
 } g;
-
-struct scan {
-	char dir[FW89_JAVA_PATH_MAX + 1];
-	bool card;
-	struct java_jar *jars;
-	int n;
-};
-
-static const char *label(const struct entry *e) {
-	return e->title;
-}
-
-static const char *key_of(const struct entry *e) {
-	return e->jar ? e->jar->path : e->name;
-}
 
 static void keep_focus(void) {
 	unsigned at = g.screen ? fw89_list_focus(g.screen) : 0;
-	if (g.moved && at < g.n)
-		snprintf(g.focus, sizeof(g.focus), "%s", key_of(&g.entries[at]));
+	if (at < g.n)
+		snprintf(g.focus, sizeof(g.focus), "%s", g.entries[at].name);
 }
 
 static int by_label(const void *a, const void *b) {
 	const struct entry *x = a, *y = b;
-	int d = fw89_collate(label(x), label(y));
-	return d ? d : strcmp(key_of(x), key_of(y));
+	int d = fw89_collate(x->title, y->title);
+	return d ? d : strcmp(x->name, y->name);
 }
 
-static int by_path(const void *a, const void *b) {
-	return strcmp(((const struct java_jar *)a)->path, ((const struct java_jar *)b)->path);
-}
-
-static void scan_run(void *arg, const atomic_bool *dropped) {
-	struct scan *c = arg;
-	c->n = jars_scan(c->dir, c->card, dropped, &c->jars);
-	if (c->n > 0)
-		qsort(c->jars, (size_t)c->n, sizeof(c->jars[0]), by_path);
-}
-
-static void scan_done(void *arg) {
-	struct scan *c = arg;
-	g.scan = NULL;
-	bool same = c->n < 0 || ((unsigned)c->n == g.njars &&
-	                                (!c->n || !memcmp(c->jars, g.jars, g.njars * sizeof(g.jars[0]))));
-	if (same && g.scanned)
-		return;
-	g.scanned = true;
-	if (!same) {
-		/* The entries point into the old jars, and a list that is covered isn't built again
-		   until it is back in front. */
-		keep_focus();
-		g.n = 0;
-		struct java_jar *old = g.jars;
-		g.jars = c->jars;
-		g.njars = (unsigned)c->n;
-		c->jars = old;
+static void clear(void) {
+	for (struct texts *t; (t = g.texts) != NULL;) {
+		g.texts = t->next;
+		free(t);
 	}
-	g.from_scan = true;
-	if (g.screen)
-		fw89_screen_rebuild(g.screen);
-	g.from_scan = false;
+	g.n = 0;
 }
 
-static void scan_release(void *arg) {
-	struct scan *c = arg;
-	free(c->jars);
-	free(c);
+static const char *text(const char *s) {
+	size_t len = strlen(s) + 1;
+	if (!g.texts || g.texts->used + len > sizeof(g.texts->s)) {
+		struct texts *t = malloc(sizeof(*t));
+		if (!t || len > sizeof(t->s)) {
+			free(t);
+			return "";
+		}
+		t->next = g.texts;
+		t->used = 0;
+		g.texts = t;
+	}
+	char *at = memcpy(g.texts->s + g.texts->used, s, len);
+	g.texts->used += len;
+	return at;
 }
 
-static const struct work_def scan_def = {
-        .run = scan_run, .done = scan_done, .release = scan_release};
-
-static void rescan(void) {
-	struct fw89_status st;
-	work_drop(g.scan);
-	g.scan = NULL;
-	struct scan *c = calloc(1, sizeof(*c));
-	if (!c)
-		return;
-	strcpy(c->dir, g.dir);
-	fw89_status_get(&st);
-	c->card = st.card == FW89_CARD_MOUNTED;
-	g.scan = work_start(g.app, &scan_def, c);
-	if (!g.scan)
-		free(c);
+static struct entry *add(void) {
+	if (g.n == g.room) {
+		unsigned room = g.room ? 2 * g.room : 64;
+		struct entry *more = realloc(g.entries, room * sizeof(*more));
+		if (!more)
+			return NULL;
+		g.entries = more;
+		g.room = room;
+	}
+	return &g.entries[g.n++];
 }
 
 bool java_shares_data(const struct java_jar *jar) {
 	char path[FW89_JAVA_PATH_MAX + 1];
-	for (unsigned i = 0; i < g.njars; i++)
-		if (!strcasecmp(g.jars[i].name, jar->name) && strcasecmp(g.jars[i].path, jar->path))
+	struct java_jar other;
+	for (unsigned i = 0; i < g.jars.n; i++) {
+		jars_at(&g.jars, i, &other);
+		if (!strcasecmp(other.name, jar->name) && strcasecmp(other.path, jar->path))
 			return true;
+	}
 	/* One that runs from another folder, opened in Files. */
 	if (!java_running(path, sizeof(path)) || !strcasecmp(path, jar->path) || !strrchr(path, '/'))
 		return false;
@@ -250,38 +223,51 @@ bool java_shares_data(const struct java_jar *jar) {
 	return !strncasecmp(file, jar->name, n) && !strcasecmp(file + n, ".jar");
 }
 
-void java_gone(const char *path) {
-	for (unsigned i = 0; i < g.njars; i++) {
-		if (strcmp(g.jars[i].path, path))
-			continue;
-		g.n = 0; /* the entries point into the jars */
-		g.focus[0] = 0;
-		g.njars--;
-		memmove(&g.jars[i], &g.jars[i + 1], (g.njars - i) * sizeof(g.jars[0]));
-		return;
-	}
+static const char *file_of(const struct entry *e) {
+	return strrchr(e->name, '/') + 1;
+}
+
+static bool same_file(const struct entry *a, const struct entry *b) {
+	size_t n = strlen(file_of(a)) - 4;
+	return strlen(file_of(b)) - 4 == n && !strncmp(file_of(a), file_of(b), n);
+}
+
+static int by_title(const void *a, const void *b) {
+	const struct entry *x = a, *y = b;
+	int d = strcmp(x->title, y->title);
+	return d ? d : strcmp(file_of(x), file_of(y));
 }
 
 /* Two games of one name, for two screen sizes, say: their file names tell them apart, or else
    where they are. */
-static void jar_label(unsigned i, char *out, size_t len) {
-	const struct java_jar *j = &g.jars[i];
-	bool title = false, file = false;
-	for (unsigned k = 0; k < g.njars; k++) {
-		if (k == i || strcmp(g.jars[k].title, j->title))
+static void label_jars(struct entry *e, unsigned n) {
+	enum {
+		FILE_NAME = 1,
+		FOLDER = 2
+	};
+	qsort(e, n, sizeof(*e), by_title);
+	uint8_t *say = calloc(n, 1);
+	for (unsigned i = 1; say && i < n; i++)
+		if (!strcmp(e[i - 1].title, e[i].title)) {
+			uint8_t how = same_file(&e[i - 1], &e[i]) ? FILE_NAME | FOLDER : FILE_NAME;
+			say[i - 1] |= how;
+			say[i] |= how;
+		}
+	for (unsigned i = 0; say && i < n; i++) {
+		char label[JAR_TITLE_MAX], folder[FW89_JAVA_PATH_MAX + 1];
+		if (!say[i])
 			continue;
-		title = true;
-		file |= !strcmp(g.jars[k].name, j->name);
+		int len = snprintf(
+		        label, sizeof(label), "%.*s", (int)strlen(file_of(&e[i])) - 4, file_of(&e[i]));
+		if (say[i] & FOLDER) {
+			snprintf(folder, sizeof(folder), "%.*s", (int)(file_of(&e[i]) - e[i].name) - 1,
+			        e[i].name);
+			len += snprintf(label + len, sizeof(label) - (size_t)len, ", ");
+			fw89_folder_display(label + len, sizeof(label) - (size_t)len, folder);
+		}
+		e[i].title = text(label);
 	}
-	if (file) {
-		char folder[FW89_JAVA_PATH_MAX + 1];
-		snprintf(folder, sizeof(folder), "%s", j->path);
-		*strrchr(folder, '/') = 0;
-		int n = snprintf(out, len, "%s, ", j->name);
-		fw89_folder_display(out + n, len - (size_t)n, folder);
-	} else {
-		snprintf(out, len, "%s", title ? j->name : j->title);
-	}
+	free(say);
 }
 
 /* The S68 has the S75's packages, but no camera. */
@@ -295,30 +281,30 @@ static bool listed(const struct fw89_store_item *it) {
 
 static void collect(void) {
 	struct fw89_store_item it;
-	unsigned n = 0;
-	free(g.entries);
-	g.n = 0;
-	for (int i = 0; fw89_store_item(i, &it) == 0; i++)
-		n += listed(&it);
-	g.entries = calloc(n + g.njars + 1, sizeof(g.entries[0]));
-	if (!g.entries)
-		return;
-	for (int i = 0; g.n < n && fw89_store_item(i, &it) == 0; i++) {
-		if (!listed(&it))
+	struct entry *e;
+	clear();
+	for (int i = 0; fw89_store_item(i, &it) == 0; i++) {
+		if (!listed(&it) || !(e = add()))
 			continue;
-		struct entry *e = &g.entries[g.n++];
-		snprintf(e->name, sizeof(e->name), "%s", it.name);
-		snprintf(e->title, sizeof(e->title), "%s", it.title ? it.title : it.name);
+		e->name = text(it.name);
+		e->title = it.title ? text(it.title) : e->name;
+		e->jar = -1;
 		e->icon = package_icon(&it);
 		e->ready = it.state == FW89_STORE_READY;
 	}
-	for (unsigned i = 0; i < g.njars; i++) {
-		struct entry *e = &g.entries[g.n++];
-		e->jar = &g.jars[i];
-		jar_label(i, e->title, sizeof(e->title));
+	const unsigned packages = g.n;
+	for (unsigned i = 0; i < g.jars.n && (e = add()) != NULL; i++) {
+		char name[FW89_JAVA_NAME_MAX + 1];
+		const char *title = jars_title(&g.jars, i, name);
+		e->name = jars_path(&g.jars, i);
+		e->title = title == name ? text(name) : title;
+		e->jar = (int)i;
 		e->icon = FW89_ICON_COFFEE;
 		e->ready = true;
 	}
+	if (!g.n)
+		return;
+	label_jars(g.entries + packages, g.n - packages);
 	qsort(g.entries, g.n, sizeof(g.entries[0]), by_label);
 }
 
@@ -335,22 +321,29 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		return;
 	const struct entry *e = &g.entries[i];
 	r->icon = e->icon;
-	r->label = label(e);
+	r->label = e->title;
 	r->flags = FW89_ROW_DATA | FW89_ROW_IMAGE | (e->ready ? 0 : FW89_ROW_DIM); /* opening it says why */
-	if (!e->jar) {
+	if (e->jar < 0) {
 		r->app = e->name;
 		return;
 	}
-	char jad[FW89_JAVA_PATH_MAX + 1];
-	jar_jad(e->jar->path, jad, sizeof(jad));
-	icons_row(g.icons, e->jar->path, jad, r);
+	struct java_jar jar;
+	jars_at(&g.jars, (unsigned)e->jar, &jar);
+	icons_row(g.icons, jar.path, jar.stamp, r);
 }
 
 static void list_build(fw89_screen *s) {
 	keep_focus();
-	collect();
-	if (!g.from_scan)
-		rescan();
+	if (!g.updating)
+		jars_open();
+	/* Asked first: once the thread is done, the list is there. */
+	const bool coming = !jars_wait(0);
+	g.known |= jars_get(&g.jars);
+	const bool reading = !g.known && coming;
+	if (reading)
+		clear();
+	else
+		collect();
 	/* Icons decoded over another theme's colour are made again. */
 	if (!g.icons || g.icons_bg != icons_bg()) {
 		icons_free(g.icons);
@@ -362,15 +355,29 @@ static void list_build(fw89_screen *s) {
 	if (g.n) {
 		fw89_list(s, g.n, FW89_ROW_SINGLE, list_row, 0);
 		for (unsigned i = 0; g.focus[0] && i < g.n; i++)
-			if (!strcmp(key_of(&g.entries[i]), g.focus))
-				fw89_list_set_focus(s, i);
-	} else if (g.scan && !g.scanned) {
+			if (!strcmp(g.entries[i].name, g.focus)) {
+				fw89_list_follow(s, i);
+				break;
+			}
+	} else if (reading) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, fw89_tr("apps.reading"), NULL);
 	} else {
 		empty(s);
 	}
 	fw89_softkeys(s, g.n ? fw89_tr("ui.options") : NULL, g.n ? FW89_ICON_CHECK : FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
+#if FW89_DEBUG
+	printf("apps: built %u rows, %u Java%s\n", g.n, g.jars.n, reading ? ", reading" : "");
+#endif
+}
+
+/* Another list of Java programs: its rows come and go around the one in focus. */
+static void update(void) {
+	if (!g.screen || !jars_newer(&g.jars))
+		return;
+	g.updating = true;
+	fw89_screen_rebuild(g.screen);
+	g.updating = false;
 }
 
 /* Whether the image has Java, or a stub of its package. */
@@ -383,15 +390,15 @@ static bool has_java(void) {
 }
 
 static void list_activate(fw89_screen *s, unsigned row) {
-	char path[64], why[160];
+	char path[FW89_JAVA_PATH_MAX + 1], why[160];
 	(void)s;
-	g.moved = true;
 	if (row >= g.n || java_removing())
 		return;
 	const struct entry *e = &g.entries[row];
-	if (e->jar) {
+	if (e->jar >= 0) {
+		snprintf(path, sizeof(path), "%s", e->name);
 		if (has_java())
-			fw89_app_start("j2me", e->jar->path);
+			fw89_app_start("j2me", path);
 		else
 			fw89_error(fw89_tr("files.no_java"));
 		return;
@@ -409,7 +416,7 @@ static uint8_t choices[3];
 
 static void option_chosen(fw89_screen *s, int index) {
 	fw89_app *app = fw89_screen_app(s);
-	const struct java_jar *jar = g.target.jar;
+	const struct java_jar *jar = g.target.java ? &g.target.jar : NULL;
 	if (index < 0)
 		return;
 	switch (choices[index]) {
@@ -436,16 +443,17 @@ static void options(fw89_screen *s) {
 	struct fw89_store_item it;
 	if (at >= g.n || java_removing())
 		return;
-	g.target = g.entries[at];
-	if (g.target.jar) {
-		g.target_jar = *g.target.jar;
-		g.target.jar = &g.target_jar;
-	}
-	int i = g.target.jar ? -1 : fw89_store_find(g.target.name);
+	const struct entry *e = &g.entries[at];
+	g.target.java = e->jar >= 0;
+	if (g.target.java)
+		jars_at(&g.jars, (unsigned)e->jar, &g.target.jar);
+	else
+		snprintf(g.target.name, sizeof(g.target.name), "%s", e->name);
+	int i = g.target.java ? -1 : fw89_store_find(g.target.name);
 	bool memory = i >= 0 && fw89_store_item(i, &it) == 0 && it.memory;
 	choices[n] = INFO;
 	items[n++] = fw89_tr("apps.info");
-	if (g.target.jar && g.target.jar->kind == JAR_MIDLET) {
+	if (g.target.java && g.target.jar.kind == JAR_MIDLET) {
 		choices[n] = SETTINGS;
 		items[n++] = fw89_tr("apps.java_options");
 	}
@@ -455,7 +463,6 @@ static void options(fw89_screen *s) {
 }
 
 static bool list_key(fw89_screen *s, const struct fw89_key *k) {
-	g.moved |= k->type == FW89_KEY_PRESS;
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || !g.n)
 		return false;
 	options(s);
@@ -478,12 +485,14 @@ static const struct fw89_screen_def list_def = {.id = "apps",
 
 static void event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
+	if (ev->type == FW89_EV_JAVA) {
+		update();
+		return;
+	}
 	if (ev->u.card.state == g.card)
 		return;
 	g.card = ev->u.card.state;
-	/* Another card may have other games at the same paths. */
-	icons_free(g.icons);
-	g.icons = NULL;
+	icons_again(g.icons);
 	if (g.screen)
 		fw89_screen_rebuild(g.screen);
 }
@@ -493,7 +502,8 @@ static int apps_create(fw89_app *app) {
 	fw89_status_get(&st);
 	g.app = app;
 	g.card = st.card;
-	if (fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), event, NULL) < 0)
+	if (fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_JAVA), event, NULL) <
+	        0)
 		return -ENOMEM;
 	g.screen = fw89_screen_push(app, &list_def, NULL);
 	return g.screen ? 0 : -ENOMEM;
@@ -507,37 +517,64 @@ static void apps_open(fw89_app *app, const char *arg) {
 static void apps_destroy(fw89_app *app) {
 	(void)app;
 	java_stop();
-	work_drop(g.scan);
 	icons_free(g.icons);
+	clear();
 	free(g.entries);
-	free(g.jars);
+	jars_put(&g.jars);
 	memset(&g, 0, sizeof(g));
 }
 
 #ifdef FW89_DEBUG
 /* Each program's icon decoded again, with the time it took. */
 static void time_icons(void) {
-	struct java_jar *jars;
-	int n = jars_scan(g.dir, false, NULL, &jars);
+	struct jars l = {0};
 	uint32_t all = fw89_ms();
-	for (int i = 0; i < n; i++) {
-		char jad[FW89_JAVA_PATH_MAX + 1];
+	jars_get(&l);
+	for (unsigned i = 0; i < l.n; i++) {
+		struct java_jar j;
 		uint16_t *px = NULL, w = 0, h = 0;
-		jar_jad(jars[i].path, jad, sizeof(jad));
+		jars_at(&l, i, &j);
 		uint32_t t0 = fw89_ms();
-		int err = jar_icon(jars[i].path, jad, (unsigned)fw89_ui_size(FW89_SIZE_ROW_IMAGE), icons_bg(),
-		        &px, &w, &h);
-		printf("apps: icon %s %d %ux%u %lu ms\n", (const char *)jars[i].name, err, (unsigned)w,
+		char jad[FW89_JAVA_PATH_MAX + 1];
+		jar_jad(j.path, jad, sizeof(jad));
+		int err = jar_icon(
+		        j.path, jad, (unsigned)fw89_ui_size(FW89_SIZE_ROW_IMAGE), icons_bg(), &px, &w, &h);
+		printf("apps: icon %s %d %ux%u %lu ms\n", (const char *)j.name, err, (unsigned)w,
 		        (unsigned)h, (unsigned long)(fw89_ms() - t0));
 		free(px);
 	}
-	printf("apps: icons %d in %lu ms\n", n, (unsigned long)(fw89_ms() - all));
-	free(jars);
+	printf("apps: icons %u in %lu ms\n", l.n, (unsigned long)(fw89_ms() - all));
+	jars_put(&l);
+}
+
+/* 0 once nothing went on for QUIET_MS of the UI's time, else 1. It waits for the threads itself, so
+   how long they take isn't seen on the UI's clock (a toast stays up): for the walks' "until". */
+#define QUIET_MS 100
+static int idle(void) {
+	static uint32_t since;
+	const uint32_t now = fw89_ms();
+	bool busy = !jars_wait(0);
+	busy |= !work_rest(10000);
+	busy |= !jars_wait(10000);
+	update(); /* the host tests have no bus that tells of another list */
+	if (icons_busy(g.icons)) {
+		busy = true;
+		icons_wait(g.icons, 10000);
+	}
+	if (busy || !since) {
+		since = now ? now : 1;
+		return 1;
+	}
+	if (now - since < QUIET_MS)
+		return 1;
+	since = 0;
+	return 0;
 }
 
 /* "fw89 apps manage" opens Settings → Apps; "show NAME" a package's information; "wait" until the
-   list has its Java programs and their icons so far (up to 10 s each); "icons" times them; "dir
-   PATH" takes the Java programs from PATH and its folders instead ("" for the usual ones). */
+   list has its Java programs and their icons so far (up to 10 s each); "idle" is 0 when no thread
+   of Apps has anything left; "icons" times them; "dir PATH" takes the Java programs from PATH and
+   its folders instead ("" for the usual ones). */
 static int apps_command(fw89_app *app, int argc, char *argv[]) {
 	if (argc == 1 && !strcmp(argv[0], "manage")) {
 		push_packages(app);
@@ -545,17 +582,24 @@ static int apps_command(fw89_app *app, int argc, char *argv[]) {
 		package_show(app, argv[1]);
 	} else if (argc == 1 && !strcmp(argv[0], "icons")) {
 		time_icons();
+	} else if (argc == 1 && !strcmp(argv[0], "idle")) {
+		return idle();
 	} else if (argc == 1 && !strcmp(argv[0], "wait")) {
-		if (!work_wait(g.scan, 10000) || (g.icons && !icons_wait(g.icons, 10000))) {
+		bool done = jars_wait(10000);
+		update();
+		if (!done || (g.icons && !icons_wait(g.icons, 10000))) {
 			printf("apps: FAIL wait\n");
 			return -1;
 		}
 	} else if (argc == 2 && !strcmp(argv[0], "dir")) {
-		snprintf(g.dir, sizeof(g.dir), "%s", argv[1]);
+		jars_dir(argv[1]);
+		clear();
+		jars_put(&g.jars);
+		g.known = false;
 		if (g.screen)
 			fw89_screen_rebuild(g.screen);
 	} else {
-		printf("apps: FAIL usage: manage | show NAME | wait | icons | dir PATH\n");
+		printf("apps: FAIL usage: manage | show NAME | wait | idle | icons | dir PATH\n");
 		return -1;
 	}
 	printf("apps: OK %s\n", argv[0]);

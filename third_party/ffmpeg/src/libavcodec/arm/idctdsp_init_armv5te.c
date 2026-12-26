@@ -35,8 +35,17 @@ static inline int col_dc(int row)
 
 enum { AXIS_FULL, AXIS_DC, AXIS_COL, AXIS_ROW };
 
+/* FW89: the ARM926 takes a line into its cache on a read only. After it the
+ * eight rows' stores stay in the cache instead of going to the SDRAM one by one. */
+static av_always_inline void fetch_rows(const uint8_t *dst, ptrdiff_t stride)
+{
+    for (int i = 0; i < 8; i++, dst += stride)
+        *(const volatile uint8_t *)dst;
+}
+
 static void put_block(uint8_t *dst, ptrdiff_t stride, int16_t *block)
 {
+    fetch_rows(dst, stride);
     if (!(((uintptr_t)dst | (uintptr_t)block | stride) & 3)) {
         int axis = ff_simple_idct_axis_armv5te(block);
         if (axis == AXIS_ROW) {

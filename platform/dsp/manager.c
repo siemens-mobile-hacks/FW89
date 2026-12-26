@@ -930,6 +930,10 @@ void dsp_power_release(void) {
 	hal_mutex_unlock(&dsp.power_lock);
 }
 
+bool dsp_l1_alone(void) {
+	return dsp.holds <= 1u;
+}
+
 void dsp_get_info(struct dsp_info *info) {
 	memset(info, 0, sizeof(*info));
 	info->state = dsp.initialised ? dsp.state : -ENODEV;

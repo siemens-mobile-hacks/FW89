@@ -40,6 +40,7 @@
 #include <fw89/input.h>
 #include <fw89/system/icon_packs.h>
 #include <fw89/ui.h>
+#include <platform/version.h>
 
 #include "platform/paths.h"
 #include "ui/multitap.h"
@@ -187,6 +188,9 @@ struct ui_status {
 	uint8_t registration; /* enum fw89_registration (fw89/bus.h) */
 	uint8_t signal;       /* 0 to 4 */
 	char operator[17];    /* "" when the stack is off */
+	char network[73];     /* operator, whole, and the SIM's provider below it (fw89_network_name) */
+	char provider[73];
+	bool voicemail;       /* a mailbox of the network has something (fw89_sms_waiting) */
 	uint8_t limit;        /* enum ui_limit, while FW89_REG_UNREGISTERED */
 	char msisdn[31];      /* the SIM's own number; "" when none or not read yet */
 	int16_t tz_min;       /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
@@ -365,7 +369,8 @@ struct fw89_screen {
 	uint16_t empty_icon;
 	int32_t text_scroll, text_hscroll;
 	bool text_nowrap; /* fw89_textview_wrap */
-	bool text_log; /* text view: UI_T_SMALL, built scrolled to its end (fw89_textview_log) */
+	bool text_small;  /* text view: UI_T_SMALL (fw89_textview_log, fw89_textview_dense) */
+	bool text_log;    /* text view: built scrolled to its end (fw89_textview_log) */
 	struct ui_editor *editor;
 	struct ui_term *term;
 	struct ui_panel panel;
@@ -482,18 +487,36 @@ fw89_screen *ui_call_screen(void);
 fw89_screen *ui_dial_screen(void);
 /* The call screen takes its keys with the keypad locked too: ui_call_takes_keys() says so, and
  * ui_call_key() passes them. */
+/* The dialler's place for a session of the network's, without its number. */
+void ui_call_show_ussd(void);
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
 bool ui_call_live(void);    /* on the screen, and not over */
 void ui_call_key(const struct fw89_key *k);
 void ui_call_audio(bool speaker, bool muted); /* audiod switched them */
 uint32_t ui_call_tick(void);
+/* The codes for the SIM's PINs, **04*…# and the like (ui/appmgr/simcode.c). ui_sim_code(): it holds
+ * a PIN, complete or not, and is neither dialled nor sent. _send() tells the user what is wrong with
+ * it; 0: the SIM has it, and the answer is told when it comes. */
+bool ui_sim_code(const char *text);
+bool ui_sim_code_complete(const char *text);
+int ui_sim_code_send(const char *text);
+void ui_sim_code_result(uint8_t op, uint8_t result, uint8_t tries);
+void ui_sim_code_puk_result(uint8_t result, uint8_t tries);
 /* app: the one in front, which the answer is shown over, or NULL from the dialler. */
 void ui_ussd_start(const char *code, fw89_app *app);
 bool ui_ussd_over(const fw89_app *app);
 void ui_ussd_close(void);
 fw89_screen *ui_ussd_screen(void);
 void ui_ussd_changed(uint32_t id);
+/* The network waits for the user's answer to a session that it opened. */
+bool ui_ussd_asked(void);
+/* s is the reply's editor, which this closes. */
+bool ui_ussd_editor_back(const fw89_screen *s);
+/* ui/appmgr: brings a session of the network's to the front, over the app returned or, for NULL,
+ * in the dialler's place; and frees a system screen, in front or not. */
+fw89_app *ui_ussd_place(void);
+void ui_screen_drop(fw89_screen *s);
 uint32_t ui_ussd_tick(void);
 #ifdef FW89_UI_BLUETOOTH
 fw89_screen *ui_bt_screen(void);
@@ -590,6 +613,9 @@ bool ui_textview_key(fw89_screen *s, const struct fw89_key *k);
 void ui_textview_rewrap(fw89_screen *s);
 void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const char *hint);
 
+/* An editor of the system's own, without an app, for Latin text: ui/appmgr/ussd.c. Send is Done,
+ * too. */
+fw89_screen *ui_editor_system(const struct fw89_editor_def *def);
 void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
@@ -655,7 +681,7 @@ enum ui_sysmodal {
 void ui_clock_text(char *buf, size_t len);
 void ui_time_text(char *buf, size_t len, int hour, int min);
 /* Shared by the boot screen and About. */
-#define UI_FW_BASE_VERSION "FW89 0.1.0"
+#define UI_FW_BASE_VERSION "FW89 " FW89_RELEASE
 #define UI_FW_VERSION UI_FW_BASE_VERSION "-dev"
 /* The boot screen stays until the start is done (ui_core_started), and at least this long unless
    test-cfg noanim=1. */
@@ -691,6 +717,7 @@ void ui_notice_show(const char *title, const char *text);
 /* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
 void ui_notice_replace(const char *title, const char *text);
 bool ui_notice_unread(const char *title);
+void ui_notice_close(const char *title);
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);

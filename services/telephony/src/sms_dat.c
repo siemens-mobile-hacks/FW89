@@ -327,7 +327,7 @@ int sms_dat_part(uint8_t *slot, const struct telephony_sms *msg, const struct si
 	*p++ = 0;
 	*p++ = data->dcs;
 	if (submit) {
-		*p++ = 0xa7;
+		*p++ = data->validity;
 	} else {
 		time_t t = msg->time;
 		struct tm tm;

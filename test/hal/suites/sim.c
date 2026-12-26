@@ -135,6 +135,27 @@ HALTEST_SUITE(sim) {
 	r = apdu(run_gsm, sizeof(run_gsm) - 1);
 	tap_ok(r == 2 && resp[0] == 0x9F && resp[1] == 0x0C, "RUN GSM ALGORITHM without Le (case 3): 9F 0C too");
 
+	/* The clock stops half a second after the last command: the virtual card allows it at any level and
+	   has its PIN off. */
+	r = apdu(select_mf, sizeof(select_mf));
+	r = apdu(status, sizeof(status));
+	tap_diag("characteristics 0x%02x", resp[13]);
+	int left = sim_clock_poll();
+	tap_in_range("half a second to the clock's stop", (uint32_t)left, 480, 500);
+	tap_ok((SIM_CON & SIM_CON_SIMON) != 0, "the clock runs until then");
+	hal_msleep(520);
+	tap_ok(sim_clock_poll() == -1, "the clock stops");
+	tap_eq_u32("the module is off", MOD_CLC_DISR, SIM_CLC & MOD_CLC_DISR);
+	r = apdu(status, sizeof(status));
+	tap_ok(r == 25 && resp[23] == 0x90, "the next command starts it, and the card answers (ret %d)", r);
+	tap_eq_u32("CON as before, at the low level", 0, SIM_CON & SIM_CON_CLKHIGH);
+	hal_msleep(520);
+	tap_ok(sim_clock_poll() == -1 && (SIM_CLC & MOD_CLC_DISR) != 0, "stopped again");
+	sim_stop();
+	tap_ok(sim_start(&atr) == 0, "a card with its clock stopped is switched off and on");
+	apdu(select_df_gsm, sizeof(select_df_gsm));
+	apdu(select_imsi, sizeof(select_imsi));
+
 	/* A lost answer byte (the stall of doc/hw/sim.md fact 21): the card is reset, DF_GSM and
 	   EF IMSI selected again and the command repeated. */
 	struct sim_status st;

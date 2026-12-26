@@ -14,7 +14,8 @@
  *   fw89_bluetooth_details 3 f2fb77810778
  *   fw89_status 1 87b16b43416a
  *   fw89_call 1 23d2795ccb44
- *   fw89_event 1 a888bd77b914
+ *   fw89_event 2 36084841293d
+ *   fw89_sim_lock 1 3a5540f7988a
  *   fw89_transmit 1 7fe8b9828ab2
  *   fw89_surface 1 ab2ab4476547
  *   fw89_neigh 1 80993b28f416
@@ -57,7 +58,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 45
+#define FW89_ABI_COUNT 46
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
@@ -70,6 +71,7 @@
 	"fw89_status:" FW89_STR(FW89_STRUCT_V_STATUS) "," \
 	"fw89_call:" FW89_STR(FW89_STRUCT_V_CALL) "," \
 	"fw89_event:" FW89_STR(FW89_STRUCT_V_EVENT) "," \
+	"fw89_sim_lock:" FW89_STR(FW89_STRUCT_V_SIM_LOCK) "," \
 	"fw89_transmit:" FW89_STR(FW89_STRUCT_V_TRANSMIT) "," \
 	"fw89_surface:" FW89_STR(FW89_STRUCT_V_SURFACE) "," \
 	"fw89_neigh:" FW89_STR(FW89_STRUCT_V_NEIGH) "," \

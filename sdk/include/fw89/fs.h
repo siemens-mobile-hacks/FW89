@@ -96,7 +96,7 @@ size_t fw89_path_parent_len(const char *path);
 const char *fw89_path_ext(const char *path);
 /* What a file is by its name's extension (SDK 0.68). Kinds this phone has no app for are
    FW89_FILE_OTHER. An .srt file is one of the stock phones' tones or subtitles: with a full path
-   it is looked into (SDK 0.79), by its name alone it is FW89_FILE_OTHER. */
+   it is looked into (SDK 0.82), by its name alone it is FW89_FILE_OTHER. */
 enum fw89_file_kind {
 	FW89_FILE_OTHER,
 	FW89_FILE_AUDIO,

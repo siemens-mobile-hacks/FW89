@@ -149,6 +149,9 @@
 	X(TELEPHONY_REQ_UNBLOCK,   0x090A) /* to BUS_EP_TELEPHONY: struct telephony_unblock; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_PUK,       0x090B) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
 	X(TELEPHONY_EVT_TIME,      0x090C) /* BUS_TOPIC_TELEPHONY: struct telephony_time */ \
+	X(TELEPHONY_REQ_SIM_CODE,  0x090D) /* to BUS_EP_TELEPHONY: struct telephony_sim_code; reply status 0 or -errno */ \
+	X(TELEPHONY_EVT_SIM_CODE,  0x090E) /* BUS_TOPIC_TELEPHONY: struct telephony_sim_code_result */ \
+	X(TELEPHONY_REQ_SIM_LOCK,  0x090F) /* to BUS_EP_TELEPHONY: no payload; reply status 0 or -errno, struct telephony_sim_lock */ \
 	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
 	X(JAVA_REQ_STOP,           0x0A02) /* reply once ended: status 0, -EINVAL or -ETIMEDOUT */ \
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \
@@ -156,6 +159,7 @@
 	X(JAVA_EVT_STATE,          0x0A41) /* BUS_TOPIC_JAVA: struct java_status */ \
 	X(JAVA_REQ_KEY,            0x0A04) /* to BUS_EP_JAVA, no reply: struct java_key (a key of the MIDlet's screen) */ \
 	X(JAVA_EVT_FRAME,          0x0A42) /* BUS_TOPIC_JAVA: a MIDlet put a new frame in the frame buffer */ \
+	X(JAVA_EVT_PROGRAMS,       0x0A43) /* BUS_TOPIC_JAVA: the list of Java programs changed (fw89/system/jars.h) */ \
 	X(JAVA_REQ_SHOWN,          0x0A05) /* to BUS_EP_JAVA, no reply: struct java_shown (the run's screen in front or not) */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \

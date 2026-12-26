@@ -48,7 +48,7 @@ enum fw89_ringtone_use {
 #define FW89_RINGTONE_MAX 256
 
 /* A ringtone is a built-in one ("tone:N"), one of the stock firmware's from the phone's own flash
-   ("stock:N" from 1, SDK 0.79) or a sound file's path. A file that is gone or can't play rings with
+   ("stock:N" from 1, SDK 0.82) or a sound file's path. A file that is gone or can't play rings with
    the use's built-in one. */
 void fw89_ringtone_get(int use, char *buf, size_t len);
 /* NULL for the default. 0, or -EINVAL, -E2BIG, or the error of the save. */

@@ -20,6 +20,11 @@ def walk(args, flash, sim):
         p.await_line('ui: shown home keys')
         # The emulator releases the power key at five seconds of guest time.
         p.await_line('telephony: summary 5 ', timeout=90)
+        if sim == 'virtual':
+            # The card got its profile and set its menu up before anyone opened it.
+            p.pos = 0
+            p.await_line('telephony: SIM menu, 1 items')
+            p.pos = p.log.stat().st_size
         p.press('kp_enter:180')
         p.await_line('ui: shown menu keys')
         p.pos = p.log.stat().st_size

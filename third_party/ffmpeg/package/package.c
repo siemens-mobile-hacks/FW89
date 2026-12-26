@@ -40,6 +40,7 @@ FW89_EXPORT(avcodec_alloc_context3);
 FW89_EXPORT(avcodec_find_decoder);
 FW89_EXPORT(avcodec_flush_buffers);
 FW89_EXPORT(avcodec_free_context);
+FW89_EXPORT(avcodec_lend_private);
 FW89_EXPORT(avcodec_open2);
 FW89_EXPORT(avcodec_parameters_to_context);
 FW89_EXPORT(avcodec_receive_frame);

@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 /* Starts the telephony stack in its own thread. Returns 0 or a negative errno. */
 int telephony_start(void);
@@ -119,7 +120,7 @@ enum telephony_limit {
 struct telephony_status {
 	uint8_t registration; /* enum telephony_registration */
 	uint8_t signal;       /* 0 (nothing) to 4 (excellent): the bars, from the serving cell's level */
-	char operator[17];    /* the network's name as it sent it, else its MCC-MNC, else "" */
+	char operator[17];    /* the network's name (doc/gsm.md), else its MCC-MNC, else "" */
 	char msisdn[31];      /* the SIM's own number (EF-MSISDN): "+" or "0" and the digits; "" when the SIM has none
 	                       * or it is not read yet */
 	uint8_t limit;        /* enum telephony_limit */
@@ -162,6 +163,66 @@ struct telephony_unblock {
  * is unusable for good; _ERROR, no verdict; _ASKED when the PIN is found or becomes blocked, with
  * the tries left (0 unknown).
  */
+
+/*
+ * TELEPHONY_REQ_SIM_CODE: the SIM's codes changed by the user, on a SIM that is read and asks for
+ * nothing. now is the code the SIM knows, next the one that takes its place ("" for PIN_ON and
+ * PIN_OFF). Each costs a try when now is wrong, so it goes to the card once, only as the user typed
+ * it. The reply is 0 (queued), -EINVAL (lengths, digits), -EBUSY (the SIM asks for its PIN, or
+ * another one is on its way), -ENODEV (no SIM), -ENETDOWN (GSM off), or -EPERM: the SIM would refuse
+ * it whatever the code (the PIN off or on already, no try left); telephony_sim_lock tells which.
+ * After 0 one TELEPHONY_EVT_SIM_CODE follows. When the PIN's last try goes here, the registration
+ * becomes PIN_REQUIRED and TELEPHONY_EVT_PUK asks, as at a start.
+ */
+enum telephony_sim_code_op {
+	TELEPHONY_SIM_CHANGE_PIN = 0,
+	TELEPHONY_SIM_CHANGE_PIN2,
+	TELEPHONY_SIM_UNBLOCK_PIN2, /* now: PUK2, 8 digits */
+	TELEPHONY_SIM_PIN_ON,       /* the SIM asks for the PIN at every start */
+	TELEPHONY_SIM_PIN_OFF,
+	/* Only in the result: telephony_fdn_switch() and telephony_fdn_write(). */
+	TELEPHONY_SIM_FDN_ON,
+	TELEPHONY_SIM_FDN_OFF,
+	TELEPHONY_SIM_FDN_WRITE,
+};
+
+struct telephony_sim_code {
+	uint8_t op; /* enum telephony_sim_code_op */
+	char now[9], next[9];
+};
+
+struct telephony_sim_code_result {
+	uint8_t op;     /* enum telephony_sim_code_op */
+	uint8_t result; /* enum telephony_pin_result_code, _ASKED never */
+	uint8_t tries;  /* left of the code in now, 0 unknown or none */
+};
+
+/* TELEPHONY_REQ_SIM_LOCK: what the card last told, -1 where it has not. */
+struct telephony_sim_lock {
+	int8_t pin_on; /* 1: the SIM asks for the PIN at its start */
+	int8_t pin_tries, puk_tries, pin2_tries, puk2_tries;
+	int8_t fdn; /* 1: fixed dialling is on, only the numbers of the SIM's list pass */
+};
+
+/* fw89_network_name(): the names of the TELEPHONY_EVT_STATUS published last, whole. A change of theirs
+ * publishes the status again. Any thread. */
+#define TELEPHONY_NETWORK_NAME 73
+int telephony_network_name(char name[TELEPHONY_NETWORK_NAME], char provider[TELEPHONY_NETWORK_NAME]);
+
+/* Fixed dialling's list on the SIM and its switch, from any thread: fw89_fdn_count() and the others in
+ * fw89/bus.h. The results are TELEPHONY_EVT_SIM_CODE. */
+#define TELEPHONY_FDN_NAME   64
+#define TELEPHONY_FDN_NUMBER 42
+int telephony_fdn_count(void);
+int telephony_fdn_get(unsigned place, char name[TELEPHONY_FDN_NAME], char number[TELEPHONY_FDN_NUMBER]);
+int telephony_fdn_switch(bool on, const char *pin2);
+int telephony_fdn_write(unsigned place, const char *name, const char *number, const char *pin2);
+
+/* A code that TS 22.030 6.6.2 gives the phone for the SIM's PINs (**04, **042, **05, **052),
+ * complete or not: it holds a PIN and never leaves the phone, neither as USSD nor as a call. */
+static inline bool telephony_sim_code_text(const char *text) {
+	return !strncmp(text, "**04", 4) || !strncmp(text, "**05", 4);
+}
 
 /* TELEPHONY_EVT_TIME: the time and the zone as the network told them, not judged. */
 struct telephony_time {

@@ -627,8 +627,21 @@ void ui_status_bar_changed(void) {
 	ui_changed();
 }
 
+void ui_screen_drop(fw89_screen *s) {
+	if (built == s)
+		built = NULL;
+	ui_screen_free(s);
+}
+
+fw89_app *ui_ussd_place(void) {
+	sw_open = false;
+	return fg && fg->top ? fg : NULL;
+}
+
 void ui_back(fw89_screen *s) {
-	if (s == sw_s)
+	if (ui_ussd_editor_back(s))
+		;
+	else if (s == sw_s)
 		sw_open = false;
 	else if (s == menu_s)
 		menu_open = false;
@@ -707,6 +720,8 @@ fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, 
 
 void fw89_screen_pop(fw89_screen *s) {
 	struct fw89_app *a = s->app;
+	if (!a && ui_ussd_editor_back(s))
+		show_front();
 	if (!a || a->top != s)
 		return;
 	bool was_fg = fg == a;
@@ -951,6 +966,13 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		}
 		return;
 	}
+	/* The SIM's provider, below the network's name in the status bar. */
+	if (ui_status.provider[0] && (ui_status.registration == FW89_REG_REGISTERED ||
+	                              ui_status.registration == FW89_REG_ROAMING)) {
+		lv_obj_t *p = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, ui_status.provider);
+		lv_obj_set_width(p, LV_PCT(100));
+		ui_label_data(p, false);
+	}
 	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
 	lv_obj_set_style_flex_cross_place(clk, LV_FLEX_ALIGN_END, 0);
 	if (ui_status.h24)
@@ -1043,7 +1065,7 @@ static void gsm_switch(void) {
 	}
 	ui_status.registration = on ? FW89_REG_SEARCHING : FW89_REG_RADIO_OFF;
 	ui_status.signal = 0;
-	ui_status.operator[0] = '\0';
+	ui_status.operator[0] = ui_status.network[0] = ui_status.provider[0] = '\0';
 	ui_status_changed();
 	ui_sdk_status_events();
 	ui_toast_show(ui_tr(on ? "ui.gsm_on_done" : "ui.gsm_off_done"), FW89_ICON_AIRPLANE);
