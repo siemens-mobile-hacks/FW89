@@ -89,7 +89,7 @@ windows use triggers + 20. The same windows appear in T-S75-IDLE.
 | 30 | **The idle monitor rotation: each round the BA list once, then the serving cell.** Each idle monitor (three per monitor frame, two banks of three 0x12-byte slots at A8F1CA10, the ARFCN at +2; FUN_a0b1d908 fills them) takes its carrier from FUN_a0b1cea4: five lists of 0x18 bytes at A8F1B788 (+4 the round's quota, +6 the list's rotating index, +8 its size, +0x10 its items, +0x14 the carrier table: ARFCN in bits 0–10). It takes the current list (index A8F1C82E) while its quota lasts, counting it down, and moves to the next list with quota when it reaches 0; **past the last list (index 5) it takes list 0, which holds the serving cell** (one item: in the emulator the carrier 0x08AF, ARFCN 0xAF = A8F1E75C). The round is set up by FUN_a0b1cdde (from FUN_a0b1d84a ← FUN_a0a6f754 ← FUN_a0a6f262, a handler of the idle table at A0C6A488, entry at A0C6A544): FUN_a0b1c9ac clears every quota, gives the neighbour list in use (A8F1C82F: list 1 when it has items, else list 3; FUN_a0b1d230/FUN_a0b1d262) **its size as quota**, list 0 its size, then FUN_a0b1cdde clears list 0's quota and caps the neighbour quota at **6** while bit 0 of A8F1CADC \| A8F1CAE0 is clear (the stock camped in the emulator: 0 and 0x2822). So a round measures up to six BA carriers once each, continuing the list's rotation from round to round, and **every later monitor of the round measures the serving cell**. The serving cell's results go to the same handlers as the neighbours' (FUN_a0bb4cd8 from `l1_consume_tagged_monitor` A0B1D99A, FUN_a0bb4d66 from A0B1DB2A: the serving ARFCN branch, A8F1E768 when the serving record's count A8F1E5C8 is 1); the paging block's own bursts feed it too (FUN_a0b22c9a from the burst handlers FUN_a0a6ec3a and FUN_a0a6f42e, word 0x8A >> 2 through FUN_a0b20142). **The round's length**: in the emulator (stock EL71v45, built-in cell, BS_PA_MFRMS 2) the round counter (A8F1C850 high nibble, + 1 per FUN_a0b1cdde) steps every 0.94 s of STM time (11 rounds measured, 0.80–0.95 s with the polling's jitter), i.e. **every 204 frames**: four multiframes or two paging periods of this cell, not told apart (only BS_PA_MFRMS 2 was available). With the built-in cell's empty BA list every monitor slot measured the serving cell (all six slots 0x00AF). **FW89** (`l1_camp.c`): the free frames of the idle camp measure, in rounds of 204 frames, the next min(BA size, 6) neighbours, three a frame, the spare slots of the round's last neighbour frame and every later free frame's monitor the serving cell (its level to RXLEV and to the AFC learning's level variability), on every board; host `test_l1_camp_tx` (`check_monitor_round`). A neighbour's NEIGH_PM_IND still averages 8 of its samples. | el71 | Ghidra /EL71 FUN_a0b1cea4, FUN_a0b1d908, FUN_a0b1cdde, FUN_a0b1c9ac, FUN_a0b1d230, FUN_a0b1d262, FUN_a0b1d84a, A0B1DB2A, FUN_a0bb4cd8, FUN_a0bb4d66, FUN_a0b22c9a, FUN_a0a6ec3a, FUN_a0a6f42e, FUN_a0b20142; emulator RAM (`mon xp` A8F1B788, A8F1CA10, A8F1C82E, A8F1C850, A8F1CADC; STM_TIM0) | from stock code; verified (emulated RAM) |
 | 31 | **PCS 1900 transmits in DCS 1800's band group, GSM 850 in GSM 900's.** TGER is the OR of the words at 0x3184 and 0x3188. The window builders take the first from the group table at A0CAFB30 (pointer at A8EA2F68) by layer 1's band index (0 GSM 900, 1 DCS 1800, 2 PCS 1900, 3 GSM 850); its transmit words are +0x78 0x80100007 (band 0), +0x7C 0x8010000B (band 1) and +0x80 0x8010000B (band 2), and band 3 takes band 0's (FUN_a0a73ffa). The multislot builder FUN_a0a72830 ORs +0xEC = 0x4 (group 2) for bands 0 and 3 and +0xF0 = 0x8 (group 3) for the others. So PCS 1900 clears T_OUT8 and sets T_OUT3 (fact 28). FW89 does the same. Not checked on the S75 and E71, whose templates have the same two groups. | el71 | Ghidra, the addresses given | from stock code; not traced on PCS 1900 |
 | 32 | **The power scan's readings and their mean.** *Channels*: the ranges of the bands asked for (A0BB1DB0), one after the other, four a frame (A0BB1CF0); the frame that starts a new pass is marked (A0B19E5A). *The first scan since the start* runs for channels × 5 / 4 + 1 frames, at least 650 (5 is A8F1E780 for AGC 3): 847 channels, GSM 900, DCS and PCS, take 1,060 frames, the trace's (fact 13). *Every later one* (A8F439A1 set; A0B19EA6) makes one pass, then up to ten more over the channels with fewer than two readings. *A reading* (A0B23CEE): a negative word is dropped; any other moves the channel's gain (gsm-l1-rf.md fact 13) and is converted with the gain it was taken at (−dBm × 8, 0–1000). It counts only when twice its distance from the monitor reference is below a limit, the table A0C88D00 by A8F1E76C (A0B227D6): 96 (12 dB) in the first two passes, 256 (32 dB) from the third on (A0B23D7C counts the marks), so the readings of a gain that is still moving stay out. *The result* (A0B23C60): the sum divided by the count, in −dBm × 2, 1–250; 250 without a reading. At the highest gain (state 0xAD) A0B227D6 also takes the distance off a second time, which shows a channel weaker than the reference weaker still. **FW89** (`l1_sync.c`): the same passes, limits and mean for each range layer23 asks for, one after the other, without the 650 frames (they would come once for each range); a new pass waits until the last one's readings are in; the second subtraction is left out, because layer23 compares the level with the network's limits. | el71 | Ghidra A0BB1DB0, A0BB1CF0, A0BB1E32, A0B19E5A, A0B19EA6, A0B23CEE, A0B23C60, A0B23D7C, A0B227D6, A0B22488 | from stock code; verified (the frame count, T-EL71-IDLE) |
-| 33 | **The search for a cell's FCCH and SCH**, step by step (`l1_sync_frame_step` A0A6BF00 runs one step a frame and adds the frame's length to the elapsed time A8EF396C). *Start* (A0A6BE3E): threshold 0x73, four tries, 6 frames of reception, then FC_INIT (MODE 0, the threshold, HYST 0x23) with the FCCH window from the next frame on (A0A6BE0E). *A try* (A0A6BD5A) lasts twelve windows. *Nothing found* (A0A6BF3A): the threshold goes down by 11, one try is gone, and FC_INIT goes out in the same frame. *An FCCH* (A0A6C070): the threshold becomes its quality (word 91) − 7, and the SCH is received a frame later, whatever the frequency. The threshold always stays within 0x6F–0x7D (A0A6BACC): so 0x73, then 0x6F after a miss, 0x7D after a good burst (the S75's second FC_INIT, gsm-l1-dsp.md fact 5). *After the SCH* (A0A6BC22): with a decoded SCH and a frequency within ±0x167 the search is over, and the frequency goes to the AFC. Otherwise FC_INIT goes out again and a try is given back, and: **(a)** if the SCH decoded, or this FCCH and the one kept from before are both valid and lie a FCCH distance apart (A0A6BB32: the times' difference modulo 51 frames modulo 10 frames is 0 or 1 frame within ±30 bits), the frequency goes to the AFC, the next try waits 6 frames, five more tries are given and this FCCH is kept; **(b)** else the AFC gets nothing, and the better one of the two is kept (A0A6BF98: this one if its quality isn't lower; else the kept one's quality goes down by 4, not under 0x6F). So one false burst never moves the frequency. *The end* (A0A6BAAA): no try left, or more than 0x120160 ticks (118 frames). **FW89** (`l1_fcch.c`, `l1_sync.c`) follows this. Its FC_INIT waits until the DSP has taken it, one or two frames, and a DSP result that comes too late for the SCH sends it to the next one, 10 frames on; those frames don't count towards the 118. | el71 | Ghidra A0A6BF00, A0A6BE3E, A0A6BE0E, A0A6BD5A, A0A6BF3A, A0A6C070, A0A6BACC, A0A6BC22, A0A6BB32, A0A6BF98, A0A6BAAA, A0A756A0 | from stock code |
+| 33 | **The search for a cell's FCCH and SCH**, step by step (`l1_sync_frame_step` A0A6BF00 runs one step a frame and adds the frame's length to the elapsed time A8EF396C). *Start* (A0A6BE3E): threshold 0x73, four tries, 6 frames of reception, then FC_INIT (MODE 0, the threshold, HYST 0x23) with the FCCH window from the next frame on (A0A6BE0E). *A try* (A0A6BD5A) lasts twelve windows. *Nothing found* (A0A6BF3A): the threshold goes down by 11, one try is gone, and FC_INIT goes out in the same frame. *An FCCH* (A0A6C070): the threshold becomes its quality (word 91) − 7, and the SCH is received a frame later, whatever the frequency. The threshold always stays within 0x6F–0x7D (A0A6BACC): so 0x73, then 0x6F after a miss, 0x7D after a good burst (the S75's second FC_INIT, gsm-l1-dsp.md fact 5). *After the SCH* (A0A6BC22): with a decoded SCH and a frequency within ±0x167 the search is over, and the frequency goes to the AFC. Otherwise FC_INIT goes out again and a try is given back, and: **(a)** if the SCH decoded, or this FCCH and the one kept from before are both valid and lie a FCCH distance apart (A0A6BB32: the times' difference modulo 51 frames modulo 10 frames is 0 or 1 frame within ±30 bits), the frequency goes to the AFC, the next try waits 6 frames, five more tries are given and this FCCH is kept; **(b)** else the AFC gets nothing, and the better one of the two is kept (A0A6BF98: this one if its quality isn't lower; else the kept one's quality goes down by 4, not under 0x6F). So one false burst never moves the frequency. *The end* (A0A6BAAA): no try left, or more than 0x120160 ticks (118 frames). **FW89** (`l1_fcch.c`, `l1_sync.c`) follows this. Its FC_INIT waits until the DSP has taken it, one or two frames, and a DSP result that comes too late for the SCH sends it to the next one, 10 or 11 frames on (the last FCCH of a multiframe has one frame more behind it; the tries take the possibilities in turn); those frames don't count towards the 118. | el71 | Ghidra A0A6BF00, A0A6BE3E, A0A6BE0E, A0A6BD5A, A0A6BF3A, A0A6C070, A0A6BACC, A0A6BC22, A0A6BB32, A0A6BF98, A0A6BAAA, A0A756A0 | from stock code |
 
 ## Sequence
 
@@ -716,6 +716,64 @@ changes, the immediately following transmitted header still reported
 the previous level. At the eight changes with another report in the
 recording, that next report caught up. Timing advance stayed at zero.
 
+### Handover to another cell on EL71
+
+RR's side is in [gsm-layer3.md](gsm-layer3.md#handover). Layer 1 gets it as separate orders: look for
+the cell, start its channel, take the timing advance, or go back.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Finding the cell | the search of fact 33, whatever the kind of handover; the AFC starts it from its learned value, as every search | A0E3C2DE, A0B213A0 |
+| Starting the channel | one frame with a set of its own, then the channel's schedules with access bursts in the uplink | A0BB07DE, A0BB0664 |
+| TCH, uplink | TCH_26 runs from the first frame. Its RACH words are written again for every traffic frame; nothing goes out in the SACCH frame and the idle frame | A0C80F7E, A0C80FB2 (start); A0C80DE2, A0C80E16 |
+| TCH, downlink | FACCH and SACCH are received all the while | A0C80C42, A0C80D12 |
+| SDCCH, uplink | access bursts in the four frames of its own block, no SACCH | A0C8104E |
+| SDCCH, downlink | its own block is received, the other frames measure neighbours | A0C8104E |
+| The burst | the handover reference, coded with the new cell's BSIC, timing advance 0 | A0BB08D0 |
+| How many | until PHYSICAL INFORMATION; exactly **4** where the advance is known and access is mandatory | A0BB0950, A0BB05F4 |
+| Afterwards | the advance is taken and the normal schedules go on in the running multiframe | A0B1F20A, A0BB08B4, A0BB0638 |
+| Cipher | set when the channel starts, nothing is done to it in between | A0BADF1A, A0BAF0FA |
+
+**FW89** (`l1_handover.c`) does the same, with these choices of its own:
+
+- The old cell's frame number and frame start are kept count of from the moment the channel is left.
+  The way back needs no search: one frame of up to two lengths puts the phone on the old cell's frames.
+- The channel is left where the DSP takes it: a TCH when no command waits, an SDCCH after a block, after
+  30 frames in any case.
+- Access bursts stop by themselves after 217 (a second on a TCH), should no order come.
+- The AFC keeps the correction in use instead of the learned value, as FW89's other searches do.
+
+### Neighbours during a call on EL71
+
+The one frame in 26 without a burst of the call's own is too short for a neighbour's burst at an
+unknown time. The stock makes it longer at the cost of the frame before it, in which only the call's
+own bursts are left.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| When | multiframe positions 12, 13 and 25: the idle frame of a full-rate channel on an even or odd timeslot and of the half-rate subchannels | A0BADF32, A0B160F8 |
+| The frames | three steps: one frame before the idle frame, in it, and two after it | A0C81998, A0C819CC; A0B15D5C, A0B15D7E, A0B15DA0 |
+| Their lengths | the idle frame starts **1948 ticks** early (0x4458 − 0x15AC − 10000) and is that much longer; its INT1 is at tick 10948 | A8F1A0E8 |
+| FCCH | the DSP's search with flags 0x80 and the words 1, 0x73, 0x21; the receiver is open from tick 598 to 0x2E6C, a frame and 160 bits | A0B16474, A0A73C9A, A0CB9A78 |
+| Its place | (word 90 − 6) × 8 ticks, taken from −5 bits to 10000 + 32 ticks and clipped at 10000; COM_STATUS bit 3 means nothing found, bit 4 found | A0B15BA8, A0A754C6 |
+| How often | up to **11** idle frames; by then every FCCH has gone by once | A0B15926 |
+| SCH | two idle frames on, 52 frames, at the same place | A0B16454, A0A73CFC, A0CB99E8 |
+| Taken as good | word 113 zero and the metric in word 112 not above 0xC, as in every SCH | `l1_check_sch_result` |
+| Which cells | RR asks for the six strongest one after the other, 4 s each; three searches in vain drop a cell. A cell whose frame times are known is read at its next SCH without the FCCH search | A0DB00EE, A0D4540C, A0D461F6, A0DB0274 |
+| SDCCH | its free frames are enough for the ordinary search of fact 33, held between two blocks | A0A6CABE, A0A6CCF8 |
+
+**FW89** (`l1_neighbour.c`) uses the same frames, windows and limits. Its own choices:
+
+- Layer 1 picks the cell: of the six strongest in the last report the one searched longest ago. It
+  looks for the FCCH each time, so that a cell takes up to 13 idle frames, 1.6 s, and all six 9.4 s.
+- After an SCH that couldn't be read the rest of the 11 windows is used before the cell counts as
+  not found.
+- A search that can't have an idle frame (a change of frequency or of the channel is under way) starts
+  its 11 windows again.
+- Requests of the upper layers wait during the long frame, one frame at most.
+- On an SDCCH nothing is searched: those connections are short, and the BSICs read in idle mode are
+  used there.
+
 ## Packet channel on EL71
 
 ### Packet starting times on EL71
@@ -872,8 +930,24 @@ A0B1CEA4: up to five lists, the first with the serving carrier alone). The resul
 192) goes into a sum and a count for each carrier (A0B1CC00), so blocks sent or received don't interrupt the
 measurements.
 
-**Identity.** The idle frames of the 26-multiframe also search a neighbour's FCCH and SCH (A0BAF70C,
-A0B160F8). What they don't need is the [interference](#the-packet-channels-quality-reports-on-el71)'s.
+**Identity.** Frame 25 of each 26-multiframe searches a neighbour's FCCH and SCH the way
+[a call](#neighbours-during-a-call-on-el71) does:
+
+* A0BAF70C calls the same A0B160F8 as the call's A0BADF32, with the timeslot of the packet assignment. The
+  steps, the lengths of the two frames, the DSP's words and the limits are therefore the call's. A search
+  that goes on over a change of the timeslot moves its window by 1250 ticks a timeslot (A0B15CB6).
+* The packet channel's prepare schedule (A0C814B8, period 104, run by A0B1A998) has A0BAF70C at its positions
+  22, 48, 74 and 100, three frames before the idle frame. The position after each of them is the only one of a
+  block without the monitor (A0B1DC5E): the frame before the idle one, which is cut, keeps the receive and the
+  transmit alone, whether a search runs or not. At 10, 36, 62 and 88 A0BAF732 has frame 12, for the PTCCH or
+  the interference, never for a search.
+* A0B160F8 returns 1 when the frame is the search's. Only at 0, also while it waits for the SCH, does A0BAF70C
+  give frame 25 to the [interference](#the-packet-channels-quality-reports-on-el71).
+
+**FW89** searches the packet channel's frame 25 with the code of a call and the same choices. The interference
+has frame 12 and the one frame 25 in which a search waits for the SCH. No search runs while the channel starts, ends
+or changes; one that a new channel cuts off starts again there. The block before a search is read at the
+middle of the long frame if it wasn't decoded at its start, in time for the uplink request with its USF.
 
 **Choice.** A0E0D5D4 runs every 216 frames, about a second (timer message 0x35):
 

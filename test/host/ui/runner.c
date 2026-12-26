@@ -48,7 +48,7 @@
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
- *                        loops N", "ring off" and the ringing's vibration.
+ *                        loops N", "ring off", "beep ID level L" and the ringing's vibration.
  *   headset volume 0..20  audiod's event for a headset's own volume keys
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
@@ -465,6 +465,10 @@ static void audiod_serve(void) {
 			else
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "ring off%s",
 				        a.u.ring.flags & AUDIOD_RING_RESUME ? " resume" : "");
+		} else if (m.h.type == AUDIOD_REQ_BEEP && a.u.value >> 8 && sounds &&
+		           (a.u.value & 0xFF) != AUDIOD_BEEP_KEY && tel_n < sizeof(tel_ops) / sizeof(tel_ops[0])) {
+			snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "beep %u level %u",
+			        (unsigned)a.u.value & 0xFF, (unsigned)a.u.value >> 8);
 		}
 		struct audiod_status st = {.output = headset_in ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER};
 		pthread_mutex_unlock(&tel_lock);

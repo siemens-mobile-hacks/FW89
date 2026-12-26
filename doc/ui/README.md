@@ -1147,7 +1147,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 | Id | Screen | Keys |
 |---|---|---|
 | `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
-| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number, the longest on three lines; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
+| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Reconnecting…*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number, the longest on three lines; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.
   Reject or End declines that offer and returns to the original call.
@@ -1171,6 +1171,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   doesn't (`test/ui/auto-answer.walk`).
 - **Call ending:** the network ended the call and plays its announcement; the cause is shown and only
   End works.
+- **Reconnecting…:** the call lost its radio link and the phone looks for a cell to go on in, for about
+  half a minute at most ([../gsm.md](../gsm.md)). A tone at the profile's level (none in a silent one)
+  and a vibration tell of it, the time runs on, and only End works. It ends every call, a held one too.
 - **Conference** is available with one active and one held party.
   Centre asks the network to join the calls. The phone displays
   *Joining…* while it waits and *Conference* on confirmation. End

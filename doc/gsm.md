@@ -223,9 +223,16 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **A channel change that fails** is reported on the old channel with
   [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). A command's cipher setting
   takes effect with the new channel. Host test: `osmocom.rr`.
-- **No handover.** Every HANDOVER COMMAND is answered with HANDOVER FAILURE (cause 8) and the call stays
-  on its channel, because layer 1 can't synchronise to the new cell from a dedicated channel
-  (`SIEGSM_HANDOVER` in `mobile-refuse-handover.patch`).
+- **Handover** between SDCCHs and full-rate TCHs of two cells, as [the stock](hw/gsm-layer3.md#handover)
+  does it: the link is suspended, layer 1 leaves the channel, finds the new cell within 4 s and starts
+  the channel there with access bursts. Synchronised, non-synchronised and pre-synchronised handovers
+  are carried out, a pseudo-synchronised one is refused. If the cell isn't found, nobody answers the
+  access (T3124) or the link isn't resumed, the phone goes back to the old channel without another
+  search and reports HANDOVER FAILURE there. A hang-up on the way ends the connection. If the old channel
+  is gone too, [the radio link is lost](#a-lost-radio-link).
+  After the call the phone chooses its cell among the last one's neighbours and that cell itself.
+  Host tests: `platform.test_l1_handover` (every burst against the frames of two simulated cells),
+  `osmocom.rr`, `osmocom.handover_link` (with the real LAPDm).
 - **SDCCH release** sends BB_OFF once before the common channel is read; a TCH release uses IDLE.
 - **Leaving idle.** When RR leaves idle during a neighbour search, the pending neighbour is cleared
   and either sync result returns to the serving cell (`mobile-leave-idle-neighbour.patch`,
@@ -234,7 +241,10 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **Measurement reports.** FULL and SUB quality use speech, FACCH and SACCH errors; up to six
   permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). Layer 1 adds
   DTX-USED when it left out bursts of silence, which it does where the cell's options allow it
-  ([DSP fact 68](hw/gsm-l1-dsp.md)). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
+  ([DSP fact 68](hw/gsm-l1-dsp.md)). On a traffic channel layer 1 reads the neighbours' BSICs in the
+  idle frames [as the stock does](hw/gsm-l1.md#neighbours-during-a-call-on-el71); until a cell's turn has
+  come, the BSIC read in idle mode counts, for 30 s. Three searches in vain take a cell out of the
+  reports (`platform.test_l1_neighbour`, `osmocom.cs_leave_idle`). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
 
 ### Loss of the serving cell
 
@@ -261,15 +271,16 @@ been seen.
 On the packet channel layer 1 measures the serving cell and the neighbours in turn, one carrier a frame, as
 [the stock does](hw/gsm-l1.md#another-cell-during-a-packet-transfer-on-el71), and reports the means every
 52-multiframe. The comparison runs about once a second, only with neighbours whose system information was
-read in idle. After 5 s of a better cell (CELL_RESELECT_HYSTERESIS counts for every cell while the packet
+read in idle. The idle frames of the channel read the neighbours' BSICs, as in a call: a neighbour with
+another BSIC than in idle, or not found in three searches, is no candidate, and a changed one is read again
+after the transfer. After 5 s of a better cell (CELL_RESELECT_HYSTERESIS counts for every cell while the packet
 service is READY), or of the serving cell's C1 below zero, the phone leaves the channel and selects the
 cell. The packets waiting go on there after the cell or routing area update. A network that moves its phones
 itself (NETWORK_CONTROL_ORDER 2) is left only after 10 s of C1 below zero. The new cell's system information
 is read before the phone camps on it, so a wrong neighbour costs an interruption and nothing else.
 
-Not done: the neighbours' BSICs aren't checked during the transfer, and there are no PACKET CELL CHANGE
-NOTIFICATION, PACKET CELL CHANGE ORDER or packet measurement reports. Host tests: `osmocom.network_search`,
-`platform.test_l1_tx_orders`.
+Not done: PACKET CELL CHANGE NOTIFICATION, PACKET CELL CHANGE ORDER and packet measurement reports. Host
+tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
 
 ### The timing advance during a transfer
 
@@ -423,6 +434,29 @@ after the phone's own DISCONNECT the call is released at once. All of this is
 [the stock's](hw/gsm-call.md#disconnect-with-an-announcement). A call with a second caller waiting is
 released at once as well, so that the second one rings. Answering a caller who comes during the
 announcement releases the old call.
+
+### A lost radio link
+
+A call whose radio link fails is taken up again as [the stock](hw/gsm-layer3.md#call-re-establishment)
+does it. The link has failed when the radio link counter of the SACCH is at its end, when layer 2 gives
+up, or when a failed assignment or handover finds its old channel gone as well.
+
+- The phone looks for a cell for up to 18 s: the last one and its neighbours, the strongest first, six
+  at most, of the same network and with call re-establishment allowed. There it sends CM
+  RE-ESTABLISHMENT REQUEST and waits up to 15 s for the answer.
+- When the network accepts, the calls go on as they were, held ones too. They end with cause 47 when
+  there is no such cell, when the network refuses or doesn't answer, or when the channel request fails.
+  The phone then looks for service as after any loss of the cell.
+- Only connected calls wait. One that is being dialled, offered or ended is over, and so are SMS and
+  supplementary services on the connection. A connection that the network released isn't taken up again.
+- Meanwhile the state is `TELEPHONY_CALL_LOST` (`FW89_CALL_LOST`): the sound path is closed, the UI
+  sounds the "call dropped" tone and vibrates, keypad tones, hold, joining and a second number are
+  refused, and END ends every call. In the call lists it stays one call with its whole time; a second
+  caller who wasn't answered yet is a missed one. A log has `telephony: call lost its radio link`, then `telephony: call re-established` or
+  the call's end.
+
+Host tests: `osmocom.reestablish` (MM, CC, the call list and the port with the network's messages, through
+every way out), `osmocom.rr`, `osmocom.network_search` (the choice of the cell).
 
 ### Emergency dialling
 
@@ -712,10 +746,11 @@ still use the reserve up; a small request then fails as without it. Tests:
   lines come at most once a minute and sum up.
 - `telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13 blocks=63 …
   tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`, and `pdch end …` at the
-  release: lost blocks and late or refused transmissions.
+  release: lost blocks and late or refused transmissions, and last `neighbours=<searches that read a
+  BSIC>/<all>`.
 - `telephony: tch tn <n> tsc <n> tch_mode <n>` at an assignment, `telephony: tch end
-  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>`
-  at the release,
+  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>
+  neighbours=<searches that read a BSIC>/<all>` at the release,
   `audiod: handset call on 0` / `off 0`.
 
 ## How the checks are run
@@ -797,7 +832,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 **Needs a compatible network or hardware**
 
-- Hopping, assignment off the BCCH carrier, handover, reselection with two signals.
+- Hopping, assignment off the BCCH carrier, handover, call re-establishment (only simulated cells and
+  network messages have been used), reselection with two signals.
 - A5/3 and GEA, each with traffic in both directions; AMR, which
   [the stock loses too](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) in the emulator.
 - The AFC loop, calibrated RXLEV while camped, RF output during power orders, non-zero timing
@@ -839,6 +875,17 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
   dialling is on…*. A network's codes such as `*100#` need an entry of their own. Switch it and
   change an entry with PIN2, and see that another phone finds the same.
+- **Handover.** A call from a moving car or train goes on from cell to cell with no more than a short gap.
+  The log has `telephony: handover event 0` (cell found), and `1` where a cell wasn't found and the call
+  stayed on the old one. No call ends or falls silent at such a line.
+- **A lost radio link.** In a call, take the phone where it loses the network for a few seconds (a lift, a
+  cellar) and back. After some seconds of silence it sounds three short tones and shows
+  *Reconnecting…*; back in coverage within about 15 s the call goes on, with sound both ways, if the
+  network supports it. Otherwise it ends within half a minute, and the phone registers again and can
+  call. End works at every moment. The log has the two lines of [A lost radio link](#a-lost-radio-link).
+- **Neighbours during a call.** In a town, where several cells are in reach, `telephony: tch end` after a
+  call of a minute shows `neighbours=` with the first number above 0. The sound has no click or gap every
+  120 ms, compared with the same place and call in the stock firmware, and `bad=` stays as low as before.
 - **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
   cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
   same place within a few dB.
@@ -848,6 +895,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **A transfer on the move.** A download of ten minutes in a car or train goes on after a pause of some
   seconds at each change of cell. The log has `Leaving ARFCN … during a packet transfer: better cell` (cell
   selection messages on), and not back and forth between two cells within 15 s.
+- **Neighbours during a transfer.** In a town, `telephony: pdch end` after a download of a minute has
+  `neighbours=` with the first number above 0. `lost=` stays as low against `read=`, and the download as fast,
+  as where no other cell is in reach.
 - **Timing advance from the PTCCH.** Only on a network that uses it: the log has `telephony: gprs ta index`
   with a number, and at the transfer's end `ptcch=A/B` counts the advances received and the bursts sent, about
   equal and one for every 2 s.

@@ -270,6 +270,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_TWO,          /* active call with another party held */
 	TELEPHONY_CALL_JOINING,      /* waiting for a BuildMPTY result */
 	TELEPHONY_CALL_CONFERENCE,   /* network confirmed both legs joined */
+	TELEPHONY_CALL_LOST, /* the radio link failed; ACTIVE, HELD, TWO or CONFERENCE again once it is
+	                      * re-established, else ENDED */
 	TELEPHONY_CALL_DIALING_HELD, /* a second number is being called while the first call is held */
 	TELEPHONY_CALL_ALERTING_HELD, /* the second number's phone rings; the first call is held */
 };
