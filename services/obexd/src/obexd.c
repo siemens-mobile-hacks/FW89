@@ -274,7 +274,8 @@ static int check_cable(uint32_t now) {
 #endif
 }
 
-/* The cable's lines and the count of deep sleeps, which the SGOLD phones' images don't have. */
+/* The cable's lines, which the SGOLD phones' images don't have, and the count of deep sleeps, which
+ * RAM images don't have either. */
 static uint32_t cable_lines(void) {
 #ifdef FW89_SGOLD_FULL
 	return 0;
@@ -285,7 +286,7 @@ static uint32_t cable_lines(void) {
 
 static uint32_t sleeps(void) {
 	struct cpu_sleep_stats z = {0};
-#ifndef FW89_SGOLD_FULL
+#ifdef CPU_SCCU_SLEEP
 	cpu_sleep_stats(&z);
 #endif
 	return z.sleeps + z.early;
