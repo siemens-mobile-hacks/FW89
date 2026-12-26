@@ -267,6 +267,8 @@ Not used, and why:
 **Open:**
 - To test on a phone: a call of some minutes on battery; the `empty voltage` lines should settle near the
   pair at the start, when that came from the stock.
+- To test on a phone: an empty battery in a call. `powerd: radio off 0 in <ms> ms` should stay below
+  2000, the call end for the other side, and the last lines and the settings be saved.
 - To test on a phone: after a call, `battery collapses` lines should be rare; many of them on a good
   battery would mean that the collapse voltage is reached by a normal burst's sag.
 - To confirm on a phone: the screen's real sag (under 20 mV in one EL71 log), and that a minute with
@@ -342,8 +344,11 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
 **Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons), in this order:
 
 1. Charging stopped, since nothing supervises it from here on, vibration off, `POWERD_EVT_SHUTDOWN`,
-   Bluetooth off, and on a request the radio off.
-2. For powerd's own reasons, 1 s for the UI's shutdown screen.
+   the radio off, Bluetooth off. The network gets 5 s to answer the detach, as in the stock, and with an
+   empty battery 2 s: each burst until then may be the one the battery collapses in, before anything is
+   saved. In a call the detach goes out on the open channel and is answered well within that. If layer 1
+   doesn't stop, powerd goes on after 2 s more. A restart keeps the radio on, except for an update.
+2. For powerd's own reasons, 1 s since step 1's event for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
 5. mediad's queue and place (the UI has asked for them already, before the battery history: on a full
@@ -854,6 +859,11 @@ Debug builds only:
   a re-plug starts from the voltage's level (`test_replug_display`); a logged session with the
   camera running in the start's learning, which must fall from 51 % to within 10 points of the next
   start's 24 % (`test_owner_2026_12_19`); the diagnostic's threshold and rate limit (`test_diag`).
+- `test/host/powerd/test_powerd_off.c`: `powerd.c` itself on a simulated battery and clock: empty in a
+  call with the network answering (off 2.0 s after the decision), with layer 1 stuck (5.3 s) and with
+  telephony never returning (12 s, `off_limit.h`), the radio off before anything is written; single wrong
+  readings in and between the bursts, a loaded start, the empty voltage after a call and at another
+  temperature, and a whole discharge with and without a call.
 - `test/emu/gauge_follow_test.py` (three boards, in `scripts/check.sh` as `gauge-follow`): the
   emulator's battery driven through QOM on the phone's clock: an 85 mV load for 40 s in the
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89

@@ -1032,7 +1032,9 @@ static void test_rested(void) {
 	struct powerd_battery b = {.charge = POWERD_CHARGE_NONE};
 	gauge_init(&g, &prof);
 	CHECK_INT(policy_collapse(&p, &g, &b, 2900, -1), 0);
+	CHECK_INT(policy_detach_ms(&b), POLICY_DETACH_MS);
 	CHECK(policy_collapse(&p, &g, &b, 2900, 3400) & POLICY_ACT_SHUTDOWN);
+	CHECK_INT(policy_detach_ms(&b), POLICY_DETACH_EMPTY_MS);
 }
 
 /* Owner decision S3 (D119): a supply that charges nothing (USB from a PC, a paused charger, a phone

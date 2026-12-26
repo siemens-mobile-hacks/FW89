@@ -230,6 +230,12 @@ bool gauge_diag_due(struct gauge_diag *d, int shown, int volt, uint32_t now_ms);
 #define POLICY_COLLAPSE_HIGH_MV 3510
 #define POLICY_RESTED           6u
 #define POLICY_RESTED_MS        4000u
+/* What a switch-off gives the network to answer the detach. The usual 5 s are the stock's. An empty
+   battery gets less: every burst until then may be the one it collapses in, and the files aren't
+   saved yet. In a call the detach goes out on the open channel at once and the answer takes well
+   under a second, from the idle state about two. */
+#define POLICY_DETACH_MS       5000u
+#define POLICY_DETACH_EMPTY_MS 2000u
 /* After the battery-empty alert powerd switches off by itself if nothing else did. */
 #define POLICY_EMPTY_GRACE_MS ((POWERD_EMPTY_COUNTDOWN_S + 5u) * 1000u)
 /* A reading below this is taken as a broken measurement, not as an empty battery. */
@@ -319,6 +325,8 @@ int policy_rested_high(const struct policy *p);
  */
 uint32_t policy_collapse(
         struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high);
+/* The time for the detach at a switch-off. */
+uint32_t policy_detach_ms(const struct powerd_battery *b);
 /* Whether the gauge reads the AMC cycle's L (doc/hw/battery.md fact 40): only while the supply
  * powers the phone. Else a reading of its own each time, as on the battery: a cycle of a supply
  * that gives nothing takes 30 s, and its lowest sample, read again and again, would pass the

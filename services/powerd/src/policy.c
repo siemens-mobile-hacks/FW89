@@ -191,6 +191,10 @@ int policy_rested_high(const struct policy *p) {
 	return high;
 }
 
+uint32_t policy_detach_ms(const struct powerd_battery *b) {
+	return b->alert == POWERD_ALERT_EMPTY ? POLICY_DETACH_EMPTY_MS : POLICY_DETACH_MS;
+}
+
 uint32_t policy_collapse(
         struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high) {
 	if (b->charging || p->shutdown_sent || low > POLICY_COLLAPSE_LOW_MV || high < 0 ||

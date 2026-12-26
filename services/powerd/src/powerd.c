@@ -1501,16 +1501,21 @@ static void wind_down(const char *reason, bool restart) {
 	say("%s %s", restart ? "restart" : "shutdown", reason);
 	charge_log("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
+	uint32_t told = now_ms();
+	watchdog_beat(P.wdt);
+#ifdef FW89_TELEPHONY
+	/* Before all that takes time or writes: the transmitter is the battery's heaviest load. */
+	if ((!restart || !strcmp(reason, "update")) && telephony_radio_on()) {
+		int ret = telephony_radio_off(policy_detach_ms(&P.bat));
+		say("radio off %d in %u ms", ret, (unsigned int)(now_ms() - told));
+	}
+#endif
 	watchdog_beat(P.wdt);
 	bluetooth_shutdown();
 	watchdog_beat(P.wdt);
-#ifdef FW89_TELEPHONY
-	if ((!strcmp(reason, "request") || !strcmp(reason, "update")) && telephony_radio_on())
-		(void)telephony_radio(false);
-#endif
-	watchdog_beat(P.wdt);
-	if (P.bus && strcmp(reason, "request") != 0)
-		usleep(SHUTDOWN_UI_MS * 1000u);
+	uint32_t shown = now_ms() - told;
+	if (P.bus && strcmp(reason, "request") != 0 && shown < SHUTDOWN_UI_MS)
+		usleep((SHUTDOWN_UI_MS - shown) * 1000u);
 	if (P.bus) {
 		struct audiod_msg stop = {0};
 		struct bus_msg reply;
