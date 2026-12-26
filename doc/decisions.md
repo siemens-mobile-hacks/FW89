@@ -1473,3 +1473,15 @@ Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
 - The screen still asks for a backup: a flash chip that fails during the move is not a cut of power.
 
 Details: [storage.md](storage.md#moving-it-without-losing-files).
+
+## D156. The stock's behaviour is the default, and exceptions are listed
+
+**Decision (owner, 2026-12-26):** where FW89 and the stock firmware differ without a reason, FW89 changes to
+the stock's behaviour. A comparison of all of FW89 with EL71v45 was the occasion.
+
+- **What stays different is written down** in [stock-differences.md](stock-differences.md), or in the
+  decision or the document that explains it, so that nobody "repairs" it later.
+- **FW89 may be safer or do more than the stock.** That is a reason; "it was written that way" is none.
+- **The radio follows the stock closely,** because it can't be tried on a live 2G network.
+
+Details: [stock-differences.md](stock-differences.md).
