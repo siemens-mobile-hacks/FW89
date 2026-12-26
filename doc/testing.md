@@ -511,8 +511,8 @@ screen has no title bar, as the terminal. Use `shot` for everything else.
 - **Live pictures:** the emulator's camera sees a picture or a clip (`--camera
   image:PNG|video:FILE`; never `webcam` in tests). `test/emu/camera_input.py` generates the inputs:
   `image:bars`, `image:shapes` and `video:clip` given to `uidemo.py --camera` or `emu.py --camera`
-  name them, and its references model the sensor's fill and YCbCr. The EL71 needs
-  `--device siemens-el71+ov9650`, the E71 has the sensor. `log REGEX` waits for a serial line after
+  name them, and its references model the sensor's fill and YCbCr. The EL71 and
+  the E71 have the sensor. `log REGEX` waits for a serial line after
   the last key (`camera: viewfinder ready`, `camera: saved PATH`), `shot-settled NAME` retries the
   comparison until the picture matches (with `--update-goldens`: three equal screenshots in a row).
 - **Latency:** `max-latency KEY MS` fails when the last key's queued + total time exceeds MS on the

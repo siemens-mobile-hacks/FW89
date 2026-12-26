@@ -155,10 +155,9 @@ def board_file(device, d, battery=0):
     if not variant and not battery:
         return device
     intel_pair = device == 'siemens-s68+intel-pair'
-    ov9650 = variant == 'ov9650'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
     swap = FLASH_SWAP_RE.fullmatch(variant)
-    if (variant and not intel_pair and not ov9650 and not swap and variant not in FLASH_VARIANTS and
+    if (variant and not intel_pair and not swap and variant not in FLASH_VARIANTS and
             not (pmic and pmic.group(1) in PMIC_REVISIONS)):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
@@ -174,13 +173,6 @@ def board_file(device, d, battery=0):
         lines += ['', '[peripheral.BATTERY]', f'props = {{ voltage = {int(battery)} }}']
     if pmic:
         lines += ['', '[peripheral.PMIC]', f'props = {{ revision = 0x{pmic.group(1).upper()} }}']
-    if ov9650:
-        # The EL71's first sensor candidate (doc/hw/camera-stock.md), wired as the emulator's E71
-        # board has it; its EL71 board has no sensor (doc/emu-gaps/2026-12-20-el71-no-camera-sensor.md).
-        lines += ['', '[peripheral.CAMERA]', 'type = "ov9650"', 'props = { addr = 0x30 }',
-                  'pins.SCL = "I2C_2_CLK"', 'pins.SDA = "I2C_2_DAT"', 'pins.XCLK = "CAM_CLKOUT"',
-                  'pins.PCLK = "CAM_PCLK"', 'pins.HREF = "CAM_HSYNC"', 'pins.VSYNC = "CAM_VSYNC"',
-                  *(f'pins.D{i} = "CAM_DAT{i}"' for i in range(8)), 'pins.DVDD = "CIF_PD"']
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
         lines += ['', '[peripheral.FLASH0]', 'props = { vid = 0x0089, pid = 0x880D }',
@@ -193,7 +185,7 @@ def board_file(device, d, battery=0):
                       f'props = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
-    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or ov9650 or swap) else ():
+    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap) else ():
         lines += ['', f'[peripheral.{name}]', f'props = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')
@@ -895,8 +887,8 @@ def add_start_options(p):
                    help='microphone input: the samples appended to this 16-bit PCM WAV while the '
                    'phone records (EL71, E71, S68)')
     p.add_argument('--camera', metavar='image:PNG|video:FILE|webcam',
-                   help="what the camera sees (dark without it): the E71, the EL71 as "
-                        "siemens-el71+ov9650; the S75 and S68 have no camera here")
+                   help="what the camera sees (dark without it): the EL71 and the "
+                        "E71; the S75 and S68 have no camera here")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')

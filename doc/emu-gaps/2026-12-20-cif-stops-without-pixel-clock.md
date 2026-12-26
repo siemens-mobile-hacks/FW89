@@ -1,6 +1,6 @@
 # The CIF stops a frame in progress although the sensor no longer clocks it
 
-- Phones: el71 (`siemens-el71+ov9650`), e71
+- Phones: el71, e71
 - Status: open, seen in the source of 631b8405c5
 
 ## What happens
@@ -26,7 +26,7 @@ Make `siecamera_power_down` turn MCLK and the supply off before it drains (a loc
 
 ```sh
 python3 test/emu/uidemo.py --board el71 --name cif-gap --walk test/emu/camera.walk \
-	--camera image:shapes --device siemens-el71+ov9650
+	--camera image:shapes
 grep -E 'camera: (stream|CIF drain)' build/run/cif-gap/*.log     # no "CIF drain timed out"
 ```
 
