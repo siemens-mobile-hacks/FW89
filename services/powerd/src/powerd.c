@@ -1495,6 +1495,7 @@ static void wind_down(const char *reason, bool restart) {
 #ifdef FW89_TELEPHONY
 	if ((!strcmp(reason, "request") || !strcmp(reason, "update")) && telephony_radio_on())
 		(void)telephony_radio(false);
+	telephony_channels_keep();
 #endif
 	watchdog_beat(P.wdt);
 	if (P.bus && strcmp(reason, "request") != 0)

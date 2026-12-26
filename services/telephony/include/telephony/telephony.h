@@ -16,6 +16,9 @@ bool telephony_call_live(void);
  * "off" and calls refused; or started again, and the stack searches for the network. 0 or a
  * negative errno (-ENOTCONN: layer 1 never started). Not kept: the setting below is the user's. */
 int telephony_radio(bool on);
+/* Keeps the channels of the networks used last for the next start (doc/gsm.md), if they changed. At a
+ * switch-off: they change with almost every cell. */
+void telephony_channels_keep(void);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
 void telephony_radio_timing(void);

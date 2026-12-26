@@ -23,6 +23,17 @@ target_compile_options(test_sms_sort PRIVATE -g -Wall -Wextra -Wpedantic -Werror
 target_link_options(test_sms_sort PRIVATE -fsanitize=address,undefined)
 add_test(NAME telephony.sms_sort COMMAND test_sms_sort)
 
+add_executable(test_telephony_channels test_channels.c "${FW89_ROOT}/services/telephony/src/channels.c"
+	"${FW89_ROOT}/lib/safefile/src/safefile.c")
+target_include_directories(test_telephony_channels PRIVATE "${FW89_ROOT}/services/telephony/src"
+	"${FW89_ROOT}/lib/safefile/include" "${SIEGSM}/include")
+target_compile_definitions(test_telephony_channels PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_telephony_channels PRIVATE -g -Wall -Wextra -Wpedantic -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_telephony_channels PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_telephony_channels PRIVATE pthread)
+add_test(NAME telephony.channels COMMAND test_telephony_channels)
+
 add_executable(test_fw89_ussd test_ussd.c "${FW89_ROOT}/services/telephony/src/ussd.c")
 target_include_directories(test_fw89_ussd PRIVATE "${FW89_ROOT}/services/telephony/include"
 	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include"
