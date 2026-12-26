@@ -912,6 +912,61 @@ static void test_pcm_idle(void) {
 	CHECK(!fake.routed && !fake.playing);
 }
 
+static void pcm_request(void) {
+	hal_dsp_flags_clear(DSP_PCM_FLAG);
+	fake.irq[DSP_PCM_IRQ_LINE](DSP_PCM_IRQ_LINE, NULL);
+}
+
+/* A deep ring: the interrupt goes on alone for its length, and what it hasn't handed over comes
+ * back newest first, but for the next two blocks. */
+static void test_pcm_queue(void) {
+	const struct dsp_pcm_config c = {.rate = 44100, .channels = 2, .output = AUDIO_SPEAKER,
+	        .volume = 8, .depth = DSP_PCM_DEPTH_MAX};
+	int16_t block[640] = {0};
+	uint32_t underruns = info().pcm.underruns;
+
+	CHECK_INT(dsp_pcm_start(&c), 0);
+	dsp_pcm_low_reset();
+	for (unsigned int i = 1; i <= DSP_PCM_DEPTH_MAX + 1; i++) {
+		block[0] = (int16_t)i;
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+		CHECK_INT(fake.playing, i >= 5);
+	}
+	CHECK_INT(dsp_pcm_queued(), DSP_PCM_DEPTH_MAX * 640);
+	for (unsigned int i = 2; i <= DSP_PCM_DEPTH_MAX - 6; i++) {
+		pcm_request();
+		CHECK_INT(shared[DSP_PCM_BUFFER], i);
+	}
+	CHECK_INT(info().pcm.underruns, underruns);
+	CHECK_INT(info().pcm.low, 8);
+	CHECK_INT(dsp_pcm_queued(), 7 * 640);
+
+	CHECK_INT(dsp_pcm_take_back(2 * 640 + 100), 2 * 640);
+	CHECK_INT(dsp_pcm_queued(), 5 * 640);
+	CHECK_INT(dsp_pcm_write(block, 100), 0);
+	CHECK_INT(dsp_pcm_take_back(99), 0);
+	CHECK_INT(dsp_pcm_take_back(SIZE_MAX), 3 * 640 + 100);
+	CHECK_INT(dsp_pcm_queued(), 2 * 640);
+	/* The writer goes on where it was taken back, as deep as before. */
+	for (unsigned int i = 0; i < DSP_PCM_DEPTH_MAX - 2; i++) {
+		block[0] = (int16_t)(100 + i);
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	}
+	CHECK_INT(dsp_pcm_queued(), DSP_PCM_DEPTH_MAX * 640);
+	static const int next[] = {DSP_PCM_DEPTH_MAX - 5, DSP_PCM_DEPTH_MAX - 4, 100, 101};
+	for (unsigned int i = 0; i < 4; i++) {
+		pcm_request();
+		CHECK_INT(shared[DSP_PCM_BUFFER], next[i]);
+	}
+	for (unsigned int i = 0; i < DSP_PCM_DEPTH_MAX - 4; i++)
+		pcm_request();
+	CHECK_INT(info().pcm.underruns, underruns);
+	pcm_request();
+	CHECK_INT(info().pcm.underruns, underruns + 1);
+	CHECK_INT(info().pcm.low, 0);
+	CHECK_INT(dsp_pcm_stop(), 0);
+}
+
 #define MIC_FLAG  0x0040u
 #define MIC_WORDS 1280u
 
@@ -1028,6 +1083,7 @@ static void test_hang(void) {
 	test_synth_restart_loop();
 	test_config_timeout_with_traffic();
 	test_pcm_idle();
+	test_pcm_queue();
 	test_mic();
 	test_headset();
 	test_hang_dead();

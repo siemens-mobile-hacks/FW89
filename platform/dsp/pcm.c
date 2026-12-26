@@ -4,9 +4,11 @@
  * and 42-50): mono or stereo (interleaved, left first), 640 words per block at every rate; one
  * shared buffer at D:D6DB that the DSP asks to be refilled with an interrupt, answered
  * by writing a whole block and setting flag 8. A ring of ARM-side buffers sits in front of it, so
- * the writer fills while the interrupt hands blocks over. The player starts once the shared
- * buffer and the ring are full, because the DSP asks for several blocks about 1 ms apart right
- * after the start. Missing blocks are answered with silence, because the DSP would replay the
+ * the writer fills while the interrupt hands blocks over; it is as deep as the stream asks for
+ * (doc/hw/stock-playback.md: the stock's interrupt has 232 to 464 ms), and what the interrupt
+ * hasn't handed over can be taken back. The player starts once the shared buffer and START_BLOCKS
+ * of the ring are full, because the DSP asks for several blocks about 1 ms apart right after the
+ * start. Missing blocks are answered with silence, because the DSP would replay the
  * old buffer otherwise. The DSP's graph and the PMIC's path come from the stock script's requests
  * (routing.c, D85); the player adds only its buffer commands.
  *
@@ -30,7 +32,9 @@
 #include "dsp_mp3_code.h"
 
 #define BLOCK_MAX     640u
-#define RING          4u
+#define RING          DSP_PCM_DEPTH_MAX
+#define START_BLOCKS  4u
+#define KEEP_BLOCKS   2u    /* never taken back: the interrupt may be about to need them */
 #define WRITE_TIMEOUT 1000u /* ms without a block request before the writer gives up */
 #define TAIL_BLOCKS   6u    /* mono silence blocks after the last one: the DSP holds about 4 */
 #define PCMA_FLAGS    0x0400u
@@ -64,6 +68,8 @@ static struct {
 	volatile bool draining;
 	struct dsp_pcm_config config;
 	size_t len;
+	unsigned int depth; /* blocks of the ring in use */
+	bool filled;        /* the ring has been full: stats.low counts from there */
 	int16_t buf[RING][BLOCK_MAX];
 	volatile bool full[RING];
 	unsigned int fill, fill_pos, play;
@@ -100,7 +106,22 @@ static bool lost(void) {
 
 static void direct_request(void);
 
+/* Blocks the interrupt hasn't handed over. */
+static unsigned int queued(void) {
+	unsigned int n = 0;
+
+	while (n < RING && pcm.full[(pcm.play + n) % RING])
+		n++;
+	return n;
+}
+
 static void ring_request(void) {
+	if (pcm.filled && !pcm.draining) {
+		unsigned int n = queued();
+
+		if (n < pcm.stats.low)
+			pcm.stats.low = n;
+	}
 	if (pcm.full[pcm.play]) {
 		hal_dsp_shared_write(DSP_PCM_BUFFER, (const uint16_t *)pcm.buf[pcm.play], pcm.len);
 		pcm.full[pcm.play] = false;
@@ -233,9 +254,10 @@ int dsp_pcm_init(void) {
 		hal_mutex_init(&pcm.lock);
 		pcm.lock_ready = true;
 	}
-	hal_sem_init(&pcm.free, RING);
+	hal_sem_init(&pcm.free, START_BLOCKS);
 	hal_sem_init(&pcm.tail, 0);
 	hal_sem_init(&pcm.answered, 0);
+	pcm.stats.low = DSP_PCM_DEPTH_MAX;
 	int ret = hal_dsp_irq_attach(DSP_DIRECT_IRQ_LINE, direct_answered, NULL);
 	if (ret < 0)
 		return ret;
@@ -247,6 +269,10 @@ void dsp_pcm_stats(struct dsp_pcm_stats *stats) {
 
 	memcpy(stats, (const void *)&pcm.stats, sizeof(*stats));
 	hal_irq_restore(state);
+}
+
+void dsp_pcm_low_reset(void) {
+	pcm.stats.low = DSP_PCM_DEPTH_MAX;
 }
 
 bool dsp_pcm_running(void) {
@@ -300,6 +326,7 @@ static void ring_reset(void) {
 	pcm.started = false;
 	pcm.primed = false;
 	pcm.draining = false;
+	pcm.filled = false;
 	memset((void *)pcm.full, 0, sizeof(pcm.full));
 	pcm.fill = pcm.play = 0;
 	pcm.fill_pos = 0;
@@ -313,7 +340,7 @@ static void ring_reset(void) {
 	pcm.restarts = dsp_restart_count();
 	hal_sem_destroy(&pcm.free);
 	hal_sem_destroy(&pcm.tail);
-	hal_sem_init(&pcm.free, RING);
+	hal_sem_init(&pcm.free, pcm.depth);
 	hal_sem_init(&pcm.tail, 0);
 }
 
@@ -353,6 +380,8 @@ static int start_locked(const struct dsp_pcm_config *config) {
 
 	pcm.config = *config;
 	pcm.len = BLOCK_MAX;
+	pcm.depth = config->depth < START_BLOCKS ? START_BLOCKS :
+	            config->depth > RING ? RING : config->depth;
 	pcm.tail_target = TAIL_BLOCKS * config->channels;
 	ring_reset();
 	pcm.running = true;
@@ -398,7 +427,11 @@ static int commit(void) {
 		return 0;
 	}
 	pcm.full[i] = true;
-	if (!pcm.started && pcm.fill == pcm.play)
+	unsigned int n = queued();
+
+	if (n + 1 >= pcm.depth)
+		pcm.filled = true;
+	if (!pcm.started && n >= START_BLOCKS)
 		return start_player();
 	return 0;
 }
@@ -433,6 +466,30 @@ static int write_locked(const int16_t *samples, size_t n) {
 			return ret;
 	}
 	return 0;
+}
+
+/* What direct output left in the DSP's FIFO comes first and isn't the ring's. */
+static size_t take_back_locked(size_t max) {
+	size_t got = 0;
+
+	if (!pcm.running || !pcm.started || pcm.direct || pcm.handover || lost())
+		return 0;
+	if (pcm.fill_pos > max)
+		return 0;
+	got = pcm.fill_pos;
+	pcm.fill_pos = 0;
+	hal_irqstate_t st = hal_irq_save();
+	for (unsigned int n = queued(); n > KEEP_BLOCKS && got + pcm.len <= max; n--) {
+		pcm.fill = (pcm.fill + RING - 1) % RING;
+		pcm.full[pcm.fill] = false;
+		pcm.stats.taken++;
+		got += pcm.len;
+		hal_sem_post(&pcm.free);
+	}
+	if (got)
+		pcm.filled = false;
+	hal_irq_restore(st);
+	return got;
 }
 
 static int volume_locked(unsigned int step) {
@@ -753,6 +810,23 @@ int dsp_l1_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size
 	}
 	hal_mutex_unlock(&pcm.lock);
 	return ret;
+}
+
+size_t dsp_pcm_queued(void) {
+	hal_irqstate_t st = hal_irq_save();
+	size_t n = pcm.running && !pcm.direct ? queued() * pcm.len : 0;
+
+	hal_irq_restore(st);
+	return n;
+}
+
+size_t dsp_pcm_take_back(size_t max) {
+	if (!pcm.lock_ready)
+		return 0;
+	hal_mutex_lock(&pcm.lock);
+	size_t n = take_back_locked(max);
+	hal_mutex_unlock(&pcm.lock);
+	return n;
 }
 
 int dsp_pcm_start(const struct dsp_pcm_config *config) {
