@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.89
+# FW89 SDK v0.88
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -248,7 +248,7 @@ version added, for choosing that oldest version.
 | 0.85 | `fw89_name_push`: an editor for a person's name; `fw89_t9_learn_name`: its words for T9; `fw89_contact_birthday`, `fw89_contact_save_birthday`, `fw89_contact_born`: birthdays; `reminder.h`: an appointment's reminder |
 | 0.86 | `FW89_CALL_LOST`: a call whose radio link failed, until it goes on or ends |
 | 0.87 | `FW89_SYS_AUTO_ANSWER`: a wired headset answers a call by itself; `FW89_CALL_DIALING_HELD`, `FW89_CALL_ALERTING_HELD`: a second number while a call is held |
-| 0.89 | A number may go on with tones after a pause (`5550100p12`): `fw89_dial` sends them once the call is answered, the contacts, the call lists and the speed dial keep them, `fw89_number_push` takes them in a field of `FW89_NUMBER_MAX` characters; `fw89_number_dialled`: the length without them |
+| 0.88 | A number may go on with tones after a pause (`5550100p12`): `fw89_dial` sends them once the call is answered, the contacts, the call lists and the speed dial keep them, `fw89_number_push` takes them in a field of `FW89_NUMBER_MAX` characters; `fw89_number_dialled`: the length without them |
 
 ## The function table and the exports
 

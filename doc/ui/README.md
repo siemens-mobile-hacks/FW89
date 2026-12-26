@@ -1358,7 +1358,7 @@ A missed call, alarm or reminder is a notice that stays until OK. What wasn't re
 small checked file (`missed.unseen`, `ui/sdk/missed.c`) and told again at every start until it is, as the
 stock keeps a mark beside each missed call that wasn't seen. All calls are one notice; alarms and
 reminders come one after the other. The file has room for 16 of them; the last notice says how many more
-there were. It is written when something is missed and when a notice is closed, before the next frame
+there were, and what is missed while it is up comes after it. It is written when something is missed and when a notice is closed, before the next frame
 shows, so one that was read doesn't come back after a power cut. A phone that only rings or charges
 keeps what it missed there for the next normal start.
 
@@ -1370,7 +1370,7 @@ the phone just runs. What the clock is set over is not missed. If the clock itse
 phone looks back when the network or the user has set it.
 
 Tests: `test/ui/missed.walk` and the two walks
-after it, which start with its files, and `test/host/ui/test_alarm_restart.c`.
+after it, which start with its files, the `test/ui/missed-more*.walk`, and `test/host/ui/test_alarm_restart.c`.
 
 ### Reminders
 

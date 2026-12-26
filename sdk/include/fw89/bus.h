@@ -49,7 +49,7 @@ enum fw89_card {
 
 /* A number may go on with tones for after the call's answer: "5550100p12pp3#". Each p, or w, is a
    pause of three seconds. fw89_dial() takes such a number, and the contacts, the call lists and the speed
-   dial keep it; everything else takes only its first fw89_number_dialled() characters. (SDK 0.89) */
+   dial keep it; everything else takes only its first fw89_number_dialled() characters. (SDK 0.88) */
 static inline size_t fw89_number_dialled(const char *number) {
 	return strcspn(number, "pw");
 }
