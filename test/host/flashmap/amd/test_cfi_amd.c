@@ -664,11 +664,64 @@ static void test_border(void) {
 }
 #endif
 
+#ifndef FW89_RAMBOOT
+static uint32_t g_open_block;
+static unsigned g_opened;
+
+/* The apps area as the MMU has it: a cycle to a block that isn't open is the phone's data abort. */
+static int open_block(uint32_t block, size_t size) {
+	CHECK(!g_open_block && size == fw89_board()->flash_block, "one block at a time");
+	g_open_block = block;
+	g_opened++;
+	amd_log_clear();
+	return 0;
+}
+
+static void close_block(uint32_t block, size_t size) {
+	CHECK(block == g_open_block, "%08x closed, %08x open", block, g_open_block);
+	CHECK(amd_nlog, "%08x opened for nothing", block);
+	for (unsigned i = 0; i < amd_nlog && i < AMD_LOG_MAX; i++)
+		CHECK(amd_log[i].addr - block < size, "a cycle at %08x with %08x open", amd_log[i].addr,
+		        block);
+	amd_log_clear();
+	g_open_block = 0;
+}
+
+static int refuse_block(uint32_t block, size_t size) {
+	(void)block;
+	(void)size;
+	return -1;
+}
+
+/* Drive sizes asks the blocks below the border for their protection, each mapped for it. */
+static void test_unprotected_from(void) {
+	const uint32_t block = fw89_board()->flash_block, lowest = 0xA1000000;
+
+	amd_init(false);
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	const uint32_t start = flashmap_data()->start, end = start + flashmap_data()->size;
+	g_opened = 0;
+	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest, "none protected");
+	CHECK(g_opened == (start - lowest) / block, "%u blocks opened", g_opened);
+	CHECK(flashmap_unprotected_from(lowest, refuse_block, close_block) == start, "no mapping");
+	amd_set_dyb(lowest + 5 * block, true);
+	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == lowest + 6 * block,
+	        "from above a protected one");
+	amd_set_dyb(end - block, true);
+	g_opened = 0;
+	CHECK(flashmap_unprotected_from(lowest, open_block, close_block) == end && !g_opened,
+	        "the last one protected");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+	amd_init(false);
+}
+#endif
+
 int main(void) {
 	amd_init(false);
 	test_intel_rule();
 #ifndef FW89_RAMBOOT
 	test_border();
+	test_unprotected_from();
 #endif
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	test_probe();

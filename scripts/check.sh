@@ -624,8 +624,10 @@ emu_tests() {
 	# Settings > Storage > Erase drives on the debug image installed as the flasher kit does: the
 	# stock FFS, then one FW89 volume, each erased and mounted after a restart (waits and key
 	# pauses in the phone's time)
-	emu_test --parts 'erase resize' erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|resize|FAIL|PASS)' \
+	emu_test --parts 'erase resize stock' erase-drives 'el71 s75 s68' '^(stock|packages|cancel|erase|again|resize|sizes|FAIL|PASS)' \
 		test/emu/erase_drives_test.py --no-build
+	emu_test --parts stock erase-drives-spansion s75 '^(stock|sizes|FAIL|PASS)' \
+		test/emu/erase_drives_test.py --no-build --spansion
 	# D125: the stock /cache's format cut: the question once the UI is up (golden), Not now, the
 	# Settings > Storage row asking again, Format (golden), and /cache formatted after a reset
 	emu_test --alone cut-format 'el71 s75' '^(found|again|FAIL|PASS)' \
