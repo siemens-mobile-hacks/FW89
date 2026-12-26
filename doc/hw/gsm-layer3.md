@@ -37,3 +37,4 @@ it when the connection ends.
 | Subject | What the stock does | Addresses |
 |---|---|---|
 | Search without a result | a pause of **20 s**, or **60 s** with the power-save search setting, before the next one | A0DA769C, A0D444AE, A0D4435C, A0D443AA |
+| Lists of refused areas | both cleared every **43200 s** (12 h), counted from the start or the SIM's removal | A0D4345A, A0D434B0 |

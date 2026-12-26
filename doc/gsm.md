@@ -217,6 +217,7 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 - **Refused areas.** Reject causes 12, 13 and 15 bar the area. 13 and 15 keep the TMSI, area and key.
 - **Without a cell** the phone rests 20 s between two searches of all bands. The stock's setting for
   60 s doesn't exist here.
+- **Refused areas are forgotten** every 12 hours, all at once.
 
 ### SIM network lists
 
