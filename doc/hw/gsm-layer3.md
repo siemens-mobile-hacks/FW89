@@ -45,6 +45,7 @@ it when the connection ends.
 
 | Subject | What the stock does | Addresses |
 |---|---|---|
+| Bands searched | GSM 850, 900, 1800 and 1900, limited to those that the phone's band mask allows | A0FED0BC, A0CE5584, A0E3B938 |
 | Search without a result | a pause of **20 s**, or **60 s** with the power-save search setting, before the next one | A0DA769C, A0D444AE, A0D4435C, A0D443AA |
 | Lists of refused areas | both cleared every **43200 s** (12 h), counted from the start or the SIM's removal | A0D4345A, A0D434B0 |
 | Search for a better network | automatic selection only; first after **120 s**, then every *n* × 6 minutes with *n* from the SIM. Above 80 *n* becomes 10; 0 means never | A0DA7C6A, A0CE934C, A0E398E6 |

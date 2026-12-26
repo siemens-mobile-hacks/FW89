@@ -170,10 +170,13 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 
 ## Cell access and mobility
 
-- **Bands.** Layer 23 applies the band mask of EELITE 299 before scanning; all donor flashes lack the
-  block, so the default 0x1B applies and GSM 850 needs an explicit bit
-  ([loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71)). `osmocom.bands` compares the
-  frequency map with the classmarks for every mask.
+- **Bands.** GSM 900, DCS 1800 and PCS 1900, as in the [stock](hw/gsm-layer3.md#choosing-a-network).
+  Layer 23 applies the band mask of EELITE 299 before scanning; all donor flashes lack the block, so
+  the default 0x1B applies. GSM 850 needs an explicit bit there
+  ([loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71)) and in the configuration file.
+  `osmocom.bands` compares the frequency map with the classmarks for every mask. The packet
+  capability has the serving band as its full entry and the other searched ones after it
+  (`osmocom.gmm_capability`).
 - **Random access.** Non-combined cells allow all 51 frames; combined cells T3 4–5, 14–36 and 45–46
   ([TS 45.002 §7](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/17.00.00_60/ts_145002v170000p.pdf)).
 - **Assignment.** Fixed and hopping SDCCH, TCH/F and PDCH, with timed frequency changes. Common
@@ -554,15 +557,13 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   blocks for GPRS, 1024 for EGPRS) and a higher limit in `port/rlcmac_size.c`, which fails the build
   above 16 KB for the store and 1 KB for the RLC/MAC entity. `rlcmac-dl-ass-no-copy.patch` keeps the
   entity at a few hundred bytes instead of 123,848; it isn't tied to GPRS.
-- The MS Radio Access Capability always lists E-GSM and DCS 1800, whatever band serves the phone
-  (`third_party/siegsm/doc/gsm-issues.md`).
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
 - No continuous timing advance (PTCCH, the timing advance index;
   [what the stock does](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71)): on a long transfer the
   advance changes only with the network's messages.
-- No GSM 850 without a calibration mask; no transmit on the S68; no telephony on SGOLD.
+- No GSM 850: neither the calibration masks nor the configuration allow it; no transmit on the S68; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
 - No emergency calls while the SIM waits for its PIN or is blocked, or with GSM off.
