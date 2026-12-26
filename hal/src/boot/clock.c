@@ -29,6 +29,30 @@ _Static_assert(CON0_PHASES == 0x1120080B, "the stock's CGU_CON0");
 #define EBUCLC1_READY   BIT(4)
 #define EBU_CON_SDCMSEL BIT(26)
 
+#define OSC_PHASE2 (CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N)
+
+/* The handshake around a change of SDCMSEL (clocks.md fact 5). */
+HAL_RAMFUNC static void sdram_clock_mode(bool set) {
+	SCU_EBUCLC1 |= EBUCLC1_REQUEST;
+	while ((SCU_EBUCLC1 & EBUCLC1_READY) == 0)
+		;
+	if (set)
+		EBU_CON |= EBU_CON_SDCMSEL;
+	else
+		EBU_CON &= ~EBU_CON_SDCMSEL;
+	SCU_EBUCLC1 = 0;
+}
+
+/* Powers PHASE2 and, as the stock's PLL_Enable, waits one STM tick for its output. */
+HAL_RAMFUNC static void phase2_on(void) {
+	if ((CGU_OSC & OSC_PHASE2) == OSC_PHASE2)
+		return;
+	CGU_OSC |= OSC_PHASE2;
+	uint32_t t = STM_TIM0;
+	while (STM_TIM0 - t < 2)
+		;
+}
+
 /*
  * clocks.md "Sequence" steps 1-7, 9, 10 and 12. Step 8 (CLK48M off) and step 11 (DMA clock off)
  * are left out on purpose: FW89 keeps both clocks (clocks.md "For FW89"). Step 14 (STM) is done
@@ -47,11 +71,7 @@ HAL_RAMFUNC void hal_boot_clocks(void) {
 	CGU_CON1 = CGU_CON1_AHB_CLKSEL_PLL;
 	CGU_CON2 = CGU_CON2_EBU_CLKSEL_AHB;
 
-	SCU_EBUCLC1 |= EBUCLC1_REQUEST;
-	while ((SCU_EBUCLC1 & EBUCLC1_READY) == 0)
-		;
-	EBU_CON &= ~EBU_CON_SDCMSEL;
-	SCU_EBUCLC1 = 0;
+	sdram_clock_mode(false);
 
 	CGU_CON3 = CGU_CON3_MMCI_CLKSEL_DISABLE;
 	CGU_CON3 = CGU_CON3_MMCI_CLKSEL_DISABLE | CGU_CON3_AHB_PER_CLKSEL_PLL_DIV_2;
@@ -67,17 +87,19 @@ HAL_RAMFUNC void hal_boot_clocks(void) {
  * clocks.md fact 8, the stock EL71's and the bsp flasher89's 208 MHz mode: the EBU moves from the
  * AHB to the PLL's 104 MHz first (SDRAM in self-refresh around the handshake, as flasher89 does),
  * then the AHB and the CPU to PHASE2 (CON0_PHASES already sets it to 208 MHz). The peripheral
- * domains stay on PLL / 2.
+ * domains stay on PLL / 2. SDCMSEL, which the SDRAM's set-up needs, ends clear (fact 26). PMB8876
+ * only: a PMB8875 stops with it clear and bursts of 8 (sgold-s66-clocks.md).
  */
 HAL_RAMFUNC void hal_boot_clock_208(void) {
+	phase2_on();
 	hal_boot_sdram_self_refresh(true);
 	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_EBU_CLKSEL) | CGU_CON2_EBU_CLKSEL_PLL;
 	SCU_EBUCLC2 |= EBUCLC2_REQUEST;
 	while ((SCU_EBUCLC2 & EBUCLC2_READY) == 0)
 		;
 	hal_boot_sdram_self_refresh(false);
-	CGU_OSC |= CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N;
 	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PHASE2;
+	sdram_clock_mode(false);
 }
 
 static uint32_t pll_core_hz(void) {
@@ -288,7 +310,6 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 
 /* CGU_CON2's CPU divider and EBU source, the fields the stock's switches rewrite (0x1370). */
 #define CON2_CPU_EBU (CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV | CGU_CON2_EBU_CLKSEL)
-#define OSC_PHASE2   (CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N)
 
 /*
  * clocks.md facts 23-24, the stock EL71's clock_select_cpu_208mhz and clock_select_cpu_104mhz in
@@ -297,13 +318,7 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
  */
 HAL_RAMFUNC static void run_switch(bool to_208) {
 	if (to_208) {
-		if ((CGU_OSC & OSC_PHASE2) == 0) {
-			CGU_OSC |= OSC_PHASE2;
-			/* The stock's PLL_Enable waits one STM tick for the new output. */
-			uint32_t t = STM_TIM0;
-			while (STM_TIM0 - t < 2)
-				;
-		}
+		phase2_on();
 		/* The stock's 0x120: the EBU on the PLL, CPU_DIV 1 with the divider off. */
 		CGU_CON2 = (CGU_CON2 & ~CON2_CPU_EBU) | CGU_CON2_EBU_CLKSEL_PLL |
 		           (1u << CGU_CON2_CPU_DIV_SHIFT);
@@ -311,6 +326,8 @@ HAL_RAMFUNC static void run_switch(bool to_208) {
 		while ((SCU_EBUCLC2 & EBUCLC2_READY) == 0)
 			;
 		CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PHASE2;
+		if ((SCU_CHIPID & SCU_CHIPID_CHIPD) == SCU_CHIPID_CHIPD_PMB8876)
+			sdram_clock_mode(false);
 		return;
 	}
 	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PLL;
@@ -320,16 +337,8 @@ HAL_RAMFUNC static void run_switch(bool to_208) {
 	CGU_CON2 = (CGU_CON2 & ~CON2_CPU_EBU) | CGU_CON2_EBU_CLKSEL_AHB;
 	CGU_OSC &= ~OSC_PHASE2;
 	/* The stock lets go of its EBUCLC1 user and takes it again: SDCMSEL set, then cleared. */
-	for (int set = 1; set >= 0; set--) {
-		SCU_EBUCLC1 |= EBUCLC1_REQUEST;
-		while ((SCU_EBUCLC1 & EBUCLC1_READY) == 0)
-			;
-		if (set)
-			EBU_CON |= EBU_CON_SDCMSEL;
-		else
-			EBU_CON &= ~EBU_CON_SDCMSEL;
-		SCU_EBUCLC1 = 0;
-	}
+	sdram_clock_mode(true);
+	sdram_clock_mode(false);
 }
 
 bool hal_clock_run(enum hal_clock_level level) {

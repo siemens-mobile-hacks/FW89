@@ -39,7 +39,7 @@ Field names follow bsp `lib/gen/pmb8876_regs.h`.
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 1 | SDRAM: CS1, SDRAM controller 0, ADDRSEL1 = 0xA8000031 (0xA8000000, 16 MiB), BUSCON1 = 0x30720200 (AGEN SDRAM0, 16-bit port, BCGEN DQM, DLOAD, AALIGN; WRITE (bit 31) clear), BUSAP1 = 0. | el71, s75 | gdb-post; write list lines 35–48 | verified |
-| 2 | EBU_CON = 0x04000000 (SDCMSEL) while SDRAM is in use. The EBU clock handshake clears SDCMSEL ([clocks.md](clocks.md) fact 5); the SDRAM init sets it again. | el71, s75 | write list lines 3, 37, 55; Ghidra /es89/EL71 A054E58C–A054E594 | verified |
+| 2 | EBU_CON = 0x04000000 (SDCMSEL) while SDRAM is in use. The EBU clock handshake clears SDCMSEL ([clocks.md](clocks.md) fact 5); the SDRAM init sets it again, and the switch to the running clock ends with it clear (clocks.md fact 26). | el71, s75 | write list lines 3, 37, 55; Ghidra /es89/EL71 A054E58C–A054E594 | verified |
 | 3 | SDRMOD0 = 0x00000033: burst length 8, CAS latency 3, burst type sequential, opmode 0. | el71, s75 | trace-el71 0.121199 s | verified |
 | 4 | SDRMCON0 = 0x00D7A870: CRAS 0, CRFSH 7, CRSC 0, CRP 2, AWIDTH 2, CRCD 2, CRC 7, PAGEM 2 (page tag bits 26..10), BANKM 3 (bank tag bits 26..22), CRCE 0. | el71, s75 | trace-el71 0.121200 s; gdb-post | verified |
 | 5 | After writing SDRMOD0, the stock polls SDRSTAT0 bit 1 (SDRM_BUSY) until it is clear before going on. The bsp's preloader does the same (`loaders/dwd-usb-preloader/src/sdram.c:36`). | el71 | Ghidra /es89/EL71 A0547D04–A0547D18 | from stock code |
