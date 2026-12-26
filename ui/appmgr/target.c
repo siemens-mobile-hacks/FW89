@@ -6,7 +6,6 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include <fw89/bluetooth.h>
@@ -118,24 +117,13 @@ const char *fw89_app_menu_name(const struct fw89_app_def *def) {
 	                                         : def->name);
 }
 
-/* The store's index first: the menu asks for every tile each time it opens. While packages are
-   written the index answers as if nothing were installed, and the file says EBUSY. */
-static bool package_there(const struct fw89_app_def *stub) {
-	char path[64];
-	struct stat st;
-	if (fw89_store_find(stub->id) >= 0)
-		return true;
-	snprintf(path, sizeof(path), "/app/bin/%s.elf", stub->id);
-	return !stat(path, &st) || errno == EBUSY;
-}
-
 static void look_app(const char *id, struct fw89_target_look *out) {
 	const struct fw89_app_def *def = ui_image_app(id);
 	out->app = id;
 	if (def) {
 		copy(out->name, sizeof(out->name), fw89_app_menu_name(def));
 		out->icon = def->icon;
-		out->missing = def->create == ui_package_create && !package_there(def);
+		out->missing = def->create == ui_package_create && !fw89_store_has(id);
 		return;
 	}
 	struct fw89_store_item it;
@@ -187,7 +175,7 @@ bool fw89_target_app_at(unsigned index, struct fw89_target *out) {
 	struct fw89_store_item it;
 	const char *id = NULL;
 	for (unsigned i = 0; !id && (def = ui_image_app_at(i)); i++) {
-		bool there = def->create != ui_package_create || package_there(def);
+		bool there = def->create != ui_package_create || fw89_store_has(def->id);
 		if ((!def->menu_hidden || !strcmp(def->id, "about")) && there && index-- == 0)
 			id = def->id;
 	}

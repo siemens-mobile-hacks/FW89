@@ -37,7 +37,7 @@ expect mainmenu/target
 shot kinds
 key 1
 expect mainmenu/targets
-wait 200
+until model listed Duel
 shot apps
 type 78
 shot apps-search
@@ -203,7 +203,7 @@ expect speeddial/target
 shot speed-kinds
 key 2
 expect speeddial/targets
-wait 200
+until model listed Duel
 type 789
 key center
 expect home+toast

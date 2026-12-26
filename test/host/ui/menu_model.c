@@ -6,6 +6,7 @@
  *   restart            forgets the layout in memory, as a restart
  *   puzzle on|off, duel on|off
  *   place N TARGET     puts it at that place of the menu
+ *   listed LABEL       for "until": the list in front has that row
  *   pages              opens every page of Settings by itself, and leaves it with Back
  */
 #include <errno.h>
@@ -120,6 +121,17 @@ static int place(char *argv[]) {
 	return fw89_menu_set((unsigned)atoi(argv[1]), &t);
 }
 
+static int listed(const char *label) {
+	fw89_screen *s = ui_front();
+	for (unsigned i = 0; s && s->list.row && i < s->list.count; i++) {
+		struct fw89_row r = {0};
+		s->list.row(s, i, &r);
+		if (r.label && !strcmp(r.label, label))
+			return 0;
+	}
+	return 1;
+}
+
 static int command(fw89_app *app, int argc, char *argv[]) {
 	(void)app;
 	const char *what = argc ? argv[0] : "";
@@ -143,6 +155,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		set_duel(on);
 	else if (!strcmp(what, "place") && argc == 3)
 		return place(argv);
+	else if (!strcmp(what, "listed") && argc == 2)
+		return listed(argv[1]);
 	else if (!strcmp(what, "pages"))
 		return pages();
 	else
