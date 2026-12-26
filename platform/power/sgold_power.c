@@ -7,6 +7,7 @@
 #include <platform/display.h>
 #include <platform/flashmap.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <platform/watchdog.h>
 
 #define FREEZE_MS 5000u
@@ -33,6 +34,7 @@ void power_off(void) {
 	int ret = display_off();
 	if (ret == -EIO)
 		hal_log(HAL_LOG_WARN, "power: display off %d", ret);
+	rtc_alarm_going_off();
 	if (hal_sgold_power_off())
 		hal_log(HAL_LOG_INFO, "power: power-off requested");
 	else

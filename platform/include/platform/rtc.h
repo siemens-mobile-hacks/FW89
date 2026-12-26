@@ -17,14 +17,27 @@ enum rtc_state {
 
 /*
  * Starts the clock as the stock firmware does, including the oscillator's start-up wait if it was
- * off (busy, serving the PMIC watchdog: interrupts may be off), and disables an alarm that another
- * firmware left armed or that has fired. Returns 0 or a negative errno.
+ * off (busy, serving the PMIC watchdog: interrupts may be off), and disables an alarm that has
+ * fired or is past. One still to come stays armed until rtc_alarm_arm() or rtc_alarm_disarm(), so
+ * that a start that is cut short doesn't lose it. Returns 0 or a negative errno.
  */
 int rtc_start(void);
 /* Whether rtc_start() found the 32 kHz oscillator off (the RTC lost power, or never ran). */
 bool rtc_clock_started(void);
-/* Whether rtc_start() found the alarm fired: it switched the phone on. */
+/* Whether rtc_start() found the alarm fired: it switched the phone on, or fired during a restart.
+   For which time, in seconds of the clock: 0 when it didn't. */
 bool rtc_alarm_started(void);
+uint32_t rtc_alarm_started_at(void);
+/*
+ * The alarm that starts the phone (doc/hw/rtc.md, facts 25-27), in seconds since 1970-01-01 UTC, in
+ * place of any other. While the time was never set the RTC takes none: -EAGAIN, and it is armed
+ * when the time is set. It is armed again after each change of the time too.
+ */
+int rtc_alarm_arm(uint32_t seconds);
+int rtc_alarm_disarm(void);
+/* The last step before the phone goes off. The RTC compares for equality only: an alarm that is due
+   just now, or was during the switch-off, would never fire, so it is moved on by a few seconds. */
+void rtc_alarm_going_off(void);
 enum rtc_state rtc_state(void);
 /* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
 int rtc_read(uint32_t *seconds);

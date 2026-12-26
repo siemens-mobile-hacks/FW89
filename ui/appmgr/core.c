@@ -36,7 +36,7 @@ void ui_core_init(void) {
 	ui_appmgr_init();
 	if (ui_power.charge_mode)
 		ui_sysmodal_show(UI_SYS_CHARGING, 0);
-	else if (!ui_test.noanim || ui_power.starting)
+	else if (!ui_test.noanim || ui_power.starting || ui_power.alarm_mode)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
 	else
 		ui_power_pending_alert();
@@ -217,6 +217,7 @@ static int command(int argc, char *argv[]) {
 		        {"boot", UI_SYS_BOOT},
 		        {"shutdown", UI_SYS_SHUTDOWN},
 		        {"charging", UI_SYS_CHARGING},
+		        {"alarm-ask", UI_SYS_ALARM_ASK},
 		        {"none", UI_SYS_NONE},
 		};
 		unsigned i = 0;
@@ -225,7 +226,8 @@ static int command(int argc, char *argv[]) {
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",
-			        "low-battery N | battery-empty N | pin | boot | shutdown [1] | restart [1] | charging | "
+			        "low-battery N | battery-empty N | pin | boot | shutdown [1] | restart [1] | "
+			        "charging | alarm-ask | "
 			        "error TEXT | none");
 		if (alerts[i].m == UI_SYS_NONE)
 			ui_sysmodal_close();

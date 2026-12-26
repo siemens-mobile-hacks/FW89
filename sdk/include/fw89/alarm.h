@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The alarm clock (doc/ui/README.md, "Alarm"). The UI rings the alarms itself, whatever is on the
- * screen, while the phone is on. UI thread only.
+ * screen; a phone that is off starts for them. UI thread only.
  */
 #pragma once
 
@@ -35,6 +35,10 @@ unsigned fw89_alarms_get(struct fw89_alarm *out);
 int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count);
 void fw89_alarm_options_get(struct fw89_alarm_options *out);
 int fw89_alarm_options_set(const struct fw89_alarm_options *options);
+/* Whether an alarm that nobody answers for a minute returns after the snooze time, twice at most. Off
+   by default: then it is told as a missed alarm at once. (SDK 0.79) */
+bool fw89_alarm_auto_snooze(void);
+int fw89_alarm_auto_snooze_set(bool on);
 /* Minutes until the next alarm, a snoozed one included; -1 without one. */
 long fw89_alarm_next(void);
 /* Rings now as an alarm does, with its tone, level and vibration, whatever the profile: a timer's

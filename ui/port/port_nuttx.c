@@ -27,6 +27,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
@@ -113,6 +114,16 @@ static volatile bool frozen;
 
 void ui_port_freeze(void) {
 	frozen = true;
+}
+
+void ui_port_alarm(int64_t utc) {
+	bool on = utc > 0 && utc < UINT32_MAX;
+	int ret = on ? rtc_alarm_arm((uint32_t)utc) : rtc_alarm_disarm();
+	printf("ui: the RTC's alarm %lld: %d\n", (long long)utc, ret);
+}
+
+int64_t ui_port_alarm_started(void) {
+	return rtc_alarm_started_at();
 }
 
 void ui_port_switch_off(void) {

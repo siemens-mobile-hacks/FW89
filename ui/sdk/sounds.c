@@ -66,7 +66,7 @@ static fw89_settings *store(void) {
 		errno = ENOSYS;
 		return NULL;
 	}
-	if (!st && ui_power.starting)
+	if (!st && ui_power.starting && !ui_power.charge_mode && !ui_power.alarm_mode)
 		errno = EAGAIN; /* /data may not be there yet */
 	else if (!st)
 		st = fw89_settings_open(&def);
@@ -213,9 +213,9 @@ enum { R_NONE, R_TRY, R_MESSAGE, R_ALARM, R_CALL };
 static struct {
 	uint8_t what;
 	bool sounds;
-	bool refused; /* a recording has the sound: tried again, as a call ends it */
+	bool refused; /* a recording has the sound, or audiod still starts: tried again */
 	uint8_t use, level, flags;
-	bool vibrate;
+	bool vibrate, vibrates; /* now, and as the user set it */
 	bool vibrating;
 	uint32_t vibrate_ms; /* the next pulse */
 	uint32_t once_ms; /* a message or a trial began */
@@ -254,7 +254,7 @@ static int sound_use(int loops) {
 	fw89_ringtone_get(ring.use, tone, sizeof(tone));
 	int err = sound(tone, default_tone[ring.use], ring.level, loops, ring.flags);
 	ring.sounds = !err || err == -ETIMEDOUT; /* late, it may still begin */
-	ring.refused = err == -EBUSY && loops < 0;
+	ring.refused = err && loops < 0 && (err == -EBUSY || ui_power.starting);
 	return err;
 }
 
@@ -272,6 +272,7 @@ static void start(uint8_t what, int use, unsigned level, bool rising, bool vibra
 		err = sound_use(loops);
 	ring.what = what;
 	/* The microphone or a call has the sound: the phone still calls for attention. */
+	ring.vibrates = vibrates;
 	ring.vibrate = vibrates || (level && err);
 	ring.vibrate_ms = ui_ms();
 	if (ui_test.trace)
@@ -392,8 +393,8 @@ uint32_t ui_ring_tick(void) {
 	if (ring.vibrate) {
 		if ((int32_t)(ui_ms() - ring.vibrate_ms) >= 0) {
 			vibrate(1000);
-			if (ring.refused)
-				sound_use(-1);
+			if (ring.refused && !sound_use(-1))
+				ring.vibrate = ring.vibrates;
 			ring.vibrate_ms = ui_ms() + 2500;
 		}
 		next = ui_tick_min(next, ring.vibrate_ms - ui_ms());

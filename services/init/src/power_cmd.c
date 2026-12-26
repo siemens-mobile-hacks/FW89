@@ -374,7 +374,9 @@ static int powerd_status_cmd(void) {
 	printf("powerd: status mode=%s start=%s mv=%u raw=%u percent=%u capacity=%u charger=%s "
 	       "alert=%s screen=%s level=%u brightness=%u backlight=%u autolock=%u inhibit=%u "
 	       "offset=%d load=%u charge=%s reason=%s\n",
-	        s.mode == POWERD_MODE_CHARGE ? "charge" : "normal",
+	        s.mode == POWERD_MODE_CHARGE  ? "charge"
+	        : s.mode == POWERD_MODE_ALARM ? "alarm"
+	                                      : "normal",
 	        power_start_name((enum power_start)s.start), s.battery.mv, s.battery.raw_mv,
 	        s.battery.percent, s.battery.capacity,
 	        power_charger_name((enum power_charger)s.battery.charger),

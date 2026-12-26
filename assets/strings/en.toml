@@ -1630,6 +1630,10 @@ stop = "Stop"
 snoozed = { one = "Rings again in {n} minute", other = "Rings again in {n} minutes" }
 missed = "Missed alarm"
 save_failed = "The alarms could not be saved."
+auto_snooze = "Repeat unanswered"
+switch_on = "Switch on the phone?"
+yes = "Yes"
+no = "No"
 
 [contacts]
 name = "Contacts"

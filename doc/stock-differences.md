@@ -35,5 +35,6 @@ own document.
 
 | What | FW89 | Stock |
 |---|---|---|
+| An alarm in a phone that is off, with an empty battery | The phone goes off again without a sound | It rings; only the normal start checks the battery (A0548AB4) |
 | A cable that fits no known code, with a PC's power on it | USB starts after 2 s | Nothing happens. A phone with a worn connector would have no USB ([usb.md](usb.md)) |
 | The first USB connection fails | Tried once more | Not tried again, until a phone shows that FW89 doesn't need it either |

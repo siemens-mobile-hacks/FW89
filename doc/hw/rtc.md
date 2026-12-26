@@ -57,10 +57,15 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 2. Read the time (fact 8): `CLOCK_REALTIME` starts there. A reset (facts 7 and 10) shows as state
    "reset" in `fw89 power-info`; never set since as "not-set". The reset also clears RTCBAD
    (fact 17), so the next start finds the oscillator running.
-3. An alarm that has fired (fact 27: it switched the phone on, start reason `alarm`) or that another
-   firmware left armed is disabled (fact 26), as FW89 arms none. A stock installed again sets its own
-   from its calendar.
-4. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9.
+3. An alarm that has fired (fact 27: it switched the phone on, start reason `alarm`) or that is past
+   is disabled (fact 26). One in the future stays armed until the UI arms its own.
+4. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9, then the armed alarm again (fact
+   25): the write may have replaced its register's "never set" marker.
+5. `rtc_alarm_arm()` (`platform/rtc.h`) arms an alarm (fact 25) whenever the next one changes. While
+   the time was never set it answers `-EAGAIN` and arms the alarm once the time is set (step 4).
+6. `rtc_alarm_going_off()`, just before the PMIC's switch-off request: the comparison is for equality,
+   so an alarm that is due within 6 s, or became due in the last 10 minutes without ringing, is
+   moved to 6 s from now. The PMIC's watchdog can take 3 s to switch off.
 
 Every image runs these steps, the SGOLD's (`sgold-full`, flash and RAM boot) included. Step 1 comes
 before `board_late_initialize()` and so before the keypad (facts 13-15). `board_late_initialize()`
@@ -83,5 +88,9 @@ off. The state stays "not-set" (`rtc_next_is_guess()`) until the user or the net
 
 ## Open questions
 
-- FW89 doesn't use the RTC alarm to switch the phone on at a time; `hal/rtc.h` has the stock's sequences
-  for it (facts 25-27).
+- Whether RTCOUT starts each board's PMIC was not measured; the stocks rely on it (fact 27).
+
+## To test on a phone
+
+- Set an alarm a few minutes ahead and switch off: the phone starts and rings. Then the same with a
+  snooze, and with the battery out for a moment after the switch-off (the RTC may lose its alarm).

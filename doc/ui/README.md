@@ -1064,14 +1064,16 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
 off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
-has the volume, the snooze time, the tone, vibration and *Start quietly*, for all alarms.
+has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
+vibration and *Start quietly*, for all alarms.
 
 The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
 locked:
 
-- **Keys:** the left softkey, Centre and the volume keys snooze; the right softkey and END stop.
-- **Unanswered** it stops after a minute and comes back after the snooze time, three times; then a
-  *Missed alarm* notice stays until OK.
+- **Keys:** the right softkey and END stop it, any other key snoozes. The volume keys, Play/Pause and the
+  music key snooze when released after a short press and stop it when held. The slider does nothing.
+- **Unanswered** it stops after a minute, and a *Missed alarm* notice stays until OK. With *Repeat
+  unanswered* it comes back after the snooze time, twice, before that.
 - **Several alarms:** each has its own snooze. Changing, switching off or deleting an alarm ends its
   snooze and no other. Alarms due at the same time ring as one, with both labels; one that is due while
   another rings follows it.
@@ -1082,8 +1084,14 @@ locked:
   due in the call. A call that has ended and only shows how is no call: the alarm rings over it.
 - **A clock that is set** past an alarm doesn't make it ring; a step of up to ten minutes does, so a
   correction by the network loses none.
-- **Only while the phone is on.** FW89 doesn't start the phone for an alarm, nor rings on the charging
-  screen of a phone that is off.
+- **In a phone that is off** it rings too: the next alarm, or a snoozed one, is always armed in the RTC
+  ([../hw/rtc.md](../hw/rtc.md#fw89)), which starts the phone. The phone then only rings
+  ([../powerd.md](../powerd.md), "Start mode"): no PIN, no radio, no idle screen. After *Stop* it asks
+  *Switch on the phone?* for a minute; *No* or no answer switches it off again. END stops the alarm
+  and switches the phone on without the question. Snoozed or unanswered, the phone goes off and the
+  RTC starts it for the next time; a missed alarm is told at the next normal start.
+- **On the charging screen** it rings in the same way, and the charging goes on afterwards.
+- **With an empty battery** the phone goes off again without a sound, and that alarm is lost.
 
 The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
 `alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due

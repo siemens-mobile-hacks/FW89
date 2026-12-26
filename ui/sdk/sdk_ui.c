@@ -666,8 +666,13 @@ static bool powerd_in(const struct bus_msg *m) {
 			return true;
 		}
 		case POWERD_EVT_MODE:
-			if (m->data[0] == POWERD_MODE_NORMAL && ui_power.charge_mode)
+			if (m->data[0] == POWERD_MODE_NORMAL && (ui_power.charge_mode || ui_power.alarm_mode)) {
 				ui_power_switched_on();
+			} else if (m->data[0] == POWERD_MODE_CHARGE && ui_power.alarm_mode) {
+				ui_power.alarm_mode = false;
+				ui_power.charge_mode = true;
+				ui_sysmodal_show(UI_SYS_CHARGING, 0);
+			}
 			return true;
 		case POWERD_EVT_SHUTDOWN: {
 			struct powerd_shutdown sd;
@@ -766,6 +771,10 @@ void fw89_restart(void) {
 
 void ui_power_switch_on(void) {
 	powerd_send(POWERD_REQ_SWITCH_ON, 0, 0);
+}
+
+void ui_power_alarm(bool rings) {
+	powerd_send(POWERD_REQ_ALARM, 0, rings);
 }
 
 static int powerd_get(uint16_t type, void *out, size_t len) {
@@ -1796,6 +1805,7 @@ void ui_sdk_start(struct bus *bus) {
 			struct powerd_status st;
 			memcpy(&st, reply.data, sizeof(st));
 			ui_power.charge_mode = st.mode == POWERD_MODE_CHARGE;
+			ui_power.alarm_mode = st.mode == POWERD_MODE_ALARM;
 			ui_power.dark = st.screen.state == POWERD_SCREEN_OFF;
 			battery_in(&st.battery, false);
 			/* An alert powerd sent before the UI was up: shown after the boot screen. */

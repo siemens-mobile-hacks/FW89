@@ -20,6 +20,7 @@
 #include <platform/flashmap.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <siegsm/sim.h>
 
 #include "../dsp/stream.h"
@@ -246,6 +247,7 @@ static _Noreturn void switch_off(bool drain) {
 	display_off();
 	hal_pmic_charge_uc_low(); /* already, by power_charge_end(); here as in the stock */
 
+	rtc_alarm_going_off();
 	/* The stock order (doc/hw/pmic.md, "Switching off"): the request, then the watchdog loop. */
 	ret = pmic_power_off();
 	if (ret < 0)

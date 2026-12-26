@@ -30,7 +30,7 @@ and S68 v52 (fact 21).
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 8 | **Settings** are a text file in the stock's file system, `…\system\alarmclock.pd` (default in `Default/PD`): `alarm_active` 0, `alarm_time` 43200 (seconds of the local day), `days_in_use` (seven digits, Monday first), `snooze_time` 540 seconds, `auto_snooze` 0. EL71, S75 and S68 have the same defaults. | el71, s75, s68 | A0673F18; the default files | from stock code |
+| 8 | **Settings** are a text file on the stock's volume FFS_1, `/system/alarmclock.pd` (default `Default/PD/alarmclock.pd` on the configuration volume). Each line is a number, `:T:`, the name, `=` and the value, ended by CR LF: `alarm_active` 0, `alarm_time` 43200 (seconds of the local day), `days_in_use` (seven digits, Monday first), `snooze_time` 540 seconds, `auto_snooze` 0. EL71, S75 and S68 have the same defaults. | el71, s75, s68 | A0673F18; the default files | from stock code |
 | 9 | **State** is EEFULL block 5164, 12 bytes, flags at +4: 1 active, 2 missed, 4 snoozed, 8 and 0x10 first and second automatic snooze, 0x20 has rung. | el71 | A05C6C3C, A06739E4 | from stock code |
 | 10 | **It rings for 60 s**, with the light on. | el71 | A0710CB4 | from stock code |
 | 11 | **Unanswered:** with `auto_snooze` it returns after the snooze time, twice at most. Else, and after that, it counts as missed; the next start in normal mode shows it in the list of events. | el71 | A06739E4 | from stock code |

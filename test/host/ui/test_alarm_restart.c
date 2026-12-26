@@ -1,17 +1,39 @@
 /* SPDX-License-Identifier: MIT */
-/* The alarms over a restart (ui/sdk/alarm.c): one stopped in its own minute doesn't ring again when
- * the phone starts in that minute, one still ringing does; and the file of the version before. */
+/* The alarm engine (ui/sdk/alarm.c) with a faked clock: over restarts, in a phone that the RTC's alarm
+ * or the charger started, snoozed and unanswered, its file of the versions before, and what it arms
+ * the RTC for. */
 #undef NDEBUG
 #include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <time.h>
 
+time_t test_time(time_t *t);
+#define time(p) test_time(p)
 #include "../../../ui/sdk/alarm.c"
+#undef time
 
 #define PATH "test-alarm-restart.bin"
+/* 2026-12-08, a Tuesday, 07:00 UTC. */
+#define SEVEN INT64_C(1796713200)
 
 struct ui_power ui_power;
-static int clock_h = 7, clock_m;
+struct ui_test_cfg ui_test = {.clock_min = -1};
+struct ui_call ui_call;
+bool ui_call_shown;
+static int64_t now_s, moves_s, rtc, rtc_started;
+static int64_t rtc_at_off;
+static uint32_t ms;
+static int zone;
 static enum ui_sysmodal modal;
-static unsigned rings, writes;
+static unsigned rings, writes, notices, overs, switched_on;
+static char notice[80];
+
+time_t test_time(time_t *t) { (void)t; return (time_t)now_s; }
+int ui_zone_offset(int64_t at) { (void)at; return zone; }
+time_t ui_clock_now(int64_t *moved_by) { *moved_by = moves_s; return (time_t)now_s; }
+void ui_port_alarm(int64_t utc) { rtc = utc; }
+int64_t ui_port_alarm_started(void) { return rtc_started; }
 
 int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) {
 	assert(!strcmp(app, "alarm"));
@@ -31,12 +53,13 @@ int fw89_fs_replace(const char *path, const void *data, size_t len) {
 	return 0;
 }
 void ui_now(int *h, int *m, int *wd, int *md, int *mo, int *y) {
-	*h = clock_h, *m = clock_m, *wd = 2, *md = 8, *mo = 11, *y = 2026;
+	(void)h, (void)m, (void)wd, (void)md, (void)mo, (void)y;
+	abort();
 }
-uint32_t ui_ms(void) { return 1000; }
-uint32_t ui_tick_until(uint32_t at) { return at > 1000 ? at - 1000 : 0; }
-uint32_t ui_next_minute_ms(void) { return 60000; }
-void ui_clock_text(char *buf, size_t len) { snprintf(buf, len, "%d:%02d", clock_h, clock_m); }
+uint32_t ui_ms(void) { return ms; }
+uint32_t ui_tick_until(uint32_t at) { return (int32_t)(at - ms) > 0 ? at - ms : 0; }
+uint32_t ui_next_minute_ms(void) { return 60000 - (uint32_t)(now_s % 60) * 1000; }
+void ui_time_text(char *buf, size_t len, int h, int m) { snprintf(buf, len, "%d:%02d", h, m); }
 enum ui_sysmodal ui_sysmodal_get(void) { return modal; }
 void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 	(void)value;
@@ -45,56 +68,318 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 }
 void ui_sysmodal_close(void) { modal = UI_SYS_NONE; }
 void ui_status_changed(void) {}
-struct ui_call ui_call;
-bool ui_call_shown;
 void ui_ring_alarm(bool on) { (void)on; }
+void ui_notice_show(const char *title, const char *text) {
+	(void)title;
+	snprintf(notice, sizeof(notice), "%s", text);
+	notices++;
+}
+void ui_power_alarm(bool on) {
+	overs += !on;
+	if (!on)
+		rtc_at_off = rtc;
+}
+void ui_power_switch_on(void) { switched_on++; }
+void ui_power_switched_on(void) { ui_power.charge_mode = ui_power.alarm_mode = false; modal = UI_SYS_NONE; }
+void ui_toast_show(const char *text, uint16_t icon) { (void)text, (void)icon; }
+const char *ui_tr(const char *key) { return key; }
+const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
+	(void)key;
+	snprintf(buf, len, "%ld", n);
+	return buf;
+}
 fw89_screen *ui_front(void) {
 	static fw89_screen s;
 	return &s;
 }
 
-static void phone_starts(void) {
-	f = (struct alarm_file){.version = VERSION, .options = {.level = 12, .snooze = 10}};
-	loaded = ringing = false;
+enum mode { NORMAL, ALARM, CHARGE };
+
+static void phone_starts_as(enum mode mode, int64_t alarm) {
+	f = (struct alarm_file){.version = VERSION, .options = {.level = 12, .snooze = 9}};
+	loaded = ringing = over = false;
+	load_err = 0;
 	checked = -1;
+	armed = -2;
+	moved_s = moves_s = 0;
 	pending_n = 0;
-	modal = UI_SYS_NONE;
-	rings = writes = 0;
+	rtc_started = alarm;
+	ui_power = (struct ui_power){.alarm_mode = mode == ALARM, .charge_mode = mode == CHARGE,
+	        .starting = mode != NORMAL};
+	modal = mode == ALARM ? UI_SYS_BOOT : mode == CHARGE ? UI_SYS_CHARGING : UI_SYS_NONE;
+	rings = writes = notices = overs = switched_on = 0;
 	ui_alarm_tick();
 }
 
-int main(void) {
-	/* The file of version 1: as now, without the last stopped alarm. */
-	struct alarm_file d = {.version = 1, .options = {.level = 12, .snooze = 10}, .count = 1,
-	        .alarms = {{.minute = 420, .days = 0x7F, .on = true}}};
-	const size_t v1 = offsetof(struct alarm_file, stopped);
-	d.stopped = check_of(&d, v1);
-	fw89_fs_replace(PATH, &d, v1 + sizeof(d.check));
+static void phone_starts(void) {
+	phone_starts_as(NORMAL, 0);
+}
 
+/* Seconds go by, a tick in each. */
+static void pass(int seconds) {
+	while (seconds--) {
+		now_s++;
+		ms += 1000;
+		ui_alarm_tick();
+	}
+}
+
+static void key(uint8_t role, enum fw89_key_type type) {
+	struct fw89_key k = {.code = role, .role = role, .type = type};
+	ui_alarm_key(&k);
+	ui_alarm_tick();
+}
+
+static void alarm_at(int minute, uint8_t days) {
+	unlink(PATH);
 	phone_starts();
-	assert(f.count == 1 && f.alarms[0].minute == 420 && rings == 1);
+	assert(!fw89_alarms_set(&(struct fw89_alarm){.minute = (uint16_t)minute, .days = days,
+	                                .on = true, .label = "Up"}, 1));
+	ui_alarm_tick();
+}
+
+static uint32_t old_check(const void *d, size_t len) { return check_of(d, len); }
+
+static void check_files(void) {
+	struct {
+		uint32_t version;
+		struct fw89_alarm_options options;
+		uint32_t count;
+		struct fw89_alarm alarms[FW89_ALARMS];
+		uint32_t tail[2];
+	} d = {.version = 1, .options = {.level = 12, .snooze = 10}, .count = 1,
+	        .alarms = {{.minute = 420, .days = 0x7F, .on = true}}};
+	const size_t v1 = offsetof(struct alarm_file, taken);
+	now_s = SEVEN;
+	for (d.version = 1; d.version <= 2; d.version++) {
+		size_t len = v1 + (d.version - 1) * 4;
+		d.tail[0] = 12345;
+		d.tail[d.version - 1] = old_check(&d, len);
+		fw89_fs_replace(PATH, &d, len + 4);
+		phone_starts();
+		assert(f.count == 1 && f.alarms[0].minute == 420 && f.options.snooze == 10 && rings == 1);
+	}
 	phone_starts(); /* restarted while it rang */
 	assert(rings == 1);
 	stop();
 	assert(writes == 1);
 	phone_starts();
 	assert(f.count == 1 && rings == 0);
-	clock_h = 8;
+	now_s += 3600;
 	phone_starts();
 	assert(rings == 0);
 
 	/* The next day's, stopped after its minute: nothing is written. */
-	clock_h = 7;
-	f.stopped = 0;
-	assert(!save(&f));
+	now_s = SEVEN + 86400;
 	phone_starts();
 	assert(rings == 1);
-	clock_m = 1;
+	now_s += 60;
 	stop();
 	assert(writes == 0);
 	phone_starts();
 	assert(rings == 0);
 	assert(access(PATH ".bad", F_OK) != 0);
+
+	d.version = 2;
+	d.tail[1] = 1;
+	fw89_fs_replace(PATH, &d, v1 + 8);
+	phone_starts();
+	assert(f.count == 0 && !access(PATH ".bad", F_OK));
+	unlink(PATH ".bad");
+}
+
+/* The RTC is armed for the next one while this one rings, and follows every change. */
+static void check_arming(void) {
+	now_s = SEVEN - 3600;
+	alarm_at(420, 0x7F);
+	assert(rtc == SEVEN);
+	zone = 60; /* moved an hour to the east: it is 07:00 there */
+	pass(1);
+	assert(rtc == SEVEN + 86400 - 3600 && !rings);
+	zone = 0;
+	pass(1);
+	assert(rtc == SEVEN);
+	now_s -= 86400, moves_s -= 86400;
+	pass(1);
+	assert(rtc == SEVEN - 86400 && !rings);
+	now_s += 86400, moves_s += 86400;
+	pass(3600);
+	assert(rings == 1 && rtc == SEVEN + 86400);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_NONE && !switched_on && !overs);
+	struct fw89_alarm off = f.alarms[0];
+	off.on = false;
+	assert(!fw89_alarms_set(&off, 1));
+	pass(1);
+	assert(rtc == -1);
+}
+
+static void check_snooze(void) {
+	now_s = SEVEN - 60;
+	alarm_at(420, 0);
+	pass(60);
+	assert(rings == 1 && rtc == -1); /* once */
+	key(FW89_ROLE_DOWN, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_NONE && rtc == now_s + 540);
+	/* The clock is set meanwhile: nine minutes stay nine minutes. */
+	now_s += 7200, moves_s += 7200;
+	pass(1);
+	int64_t at = now_s + 539;
+	assert(rtc == at);
+	/* Switched off, the phone starts for it. */
+	now_s = at + 8;
+	phone_starts_as(ALARM, at);
+	assert(rings == 1 && !strcmp(ui_alarm_label(), "Up") && rtc == -1);
+	key(FW89_ROLE_CENTER, FW89_KEY_PRESS);
+	assert(overs == 1 && rtc == now_s + 540 && modal == UI_SYS_BOOT);
+	/* The user switches it on first; it rings there. */
+	now_s += 100;
+	phone_starts();
+	assert(!rings && rtc == now_s + 440);
+	pass(440);
+	assert(rings == 1);
+	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	phone_starts();
+	assert(!rings && rtc == -1 && !notices);
+	/* Long past when the phone comes on again: it was missed. */
+	now_s = SEVEN - 60 + 86400;
+	alarm_at(420, 0);
+	pass(60);
+	key(FW89_ROLE_SEND, FW89_KEY_PRESS);
+	now_s += 7200;
+	phone_starts();
+	assert(!rings && notices == 1 && !strcmp(notice, "7:00  Up"));
+	phone_starts();
+	assert(!rings && !notices);
+}
+
+static void check_keys(void) {
+	now_s = SEVEN - 60;
+	alarm_at(420, 0);
+	pass(60);
+	key(FW89_ROLE_VOLUME_UP, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_ALARM);
+	key(FW89_ROLE_VOLUME_UP, FW89_KEY_RELEASE);
+	assert(modal == UI_SYS_NONE && rtc == now_s + 540);
+	pass(540);
+	assert(rings == 2);
+	/* A key held since before it rang does nothing. */
+	key(FW89_ROLE_VOLUME_UP, FW89_KEY_LONG);
+	key(FW89_ROLE_VOLUME_UP, FW89_KEY_RELEASE);
+	assert(modal == UI_SYS_ALARM);
+	key(FW89_ROLE_PLAY_PAUSE, FW89_KEY_PRESS);
+	key(FW89_ROLE_PLAY_PAUSE, FW89_KEY_LONG);
+	assert(modal == UI_SYS_NONE && rtc == -1);
+	key(FW89_ROLE_PLAY_PAUSE, FW89_KEY_RELEASE);
+	pass(1200);
+	assert(rings == 2);
+}
+
+static void check_unanswered(void) {
+	now_s = SEVEN - 60;
+	alarm_at(420, 0x7F);
+	pass(60 + 59);
+	assert(rings == 1 && modal == UI_SYS_ALARM && !notices);
+	pass(1);
+	assert(modal == UI_SYS_NONE && notices == 1 && !strcmp(notice, "7:00  Up"));
+	pass(1200);
+	assert(rings == 1);
+	/* Repeated: twice at most. */
+	now_s = SEVEN - 60 + 86400;
+	alarm_at(420, 0x7F);
+	assert(!fw89_alarm_auto_snooze() && !fw89_alarm_auto_snooze_set(true));
+	pass(60 + 60);
+	assert(rings == 1 && !notices && rtc == now_s + 540);
+	pass(600);
+	assert(rings == 2 && !notices);
+	pass(600);
+	assert(rings == 3 && notices == 1 && !strcmp(notice, "7:00  Up"));
+	pass(1200);
+	assert(rings == 3 && rtc == SEVEN + 2 * 86400);
+}
+
+/* Started by the RTC's alarm: it rings, and the phone stays off unless the user wants it. */
+static void check_alarm_mode(void) {
+	now_s = SEVEN - 3600;
+	alarm_at(420, 0x7F);
+	/* Nothing is due: the alarm was another firmware's. */
+	phone_starts_as(ALARM, now_s - 5);
+	assert(!rings && overs == 1);
+	pass(5);
+	assert(overs == 1);
+
+	/* The start took over a minute, and it went off in the minute before. */
+	now_s = SEVEN + 130;
+	phone_starts_as(ALARM, SEVEN + 62);
+	assert(rings == 1 && rtc == SEVEN + 86400);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_ALARM_ASK && !overs);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(overs == 1 && !switched_on);
+	phone_starts_as(ALARM, SEVEN + 62); /* a second start can't ring it again */
+	assert(!rings && overs == 1);
+
+	now_s = SEVEN + 86400 + 5;
+	phone_starts_as(ALARM, SEVEN + 86400);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	pass(59);
+	assert(!overs);
+	pass(1);
+	assert(overs == 1 && !switched_on);
+
+	now_s = SEVEN + 2 * 86400 + 5;
+	phone_starts_as(ALARM, SEVEN + 2 * 86400);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	assert(switched_on == 1 && !overs && !ui_power.alarm_mode);
+
+	now_s = SEVEN + 3 * 86400 + 5;
+	phone_starts_as(ALARM, SEVEN + 3 * 86400);
+	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	assert(switched_on == 1 && !overs);
+
+	/* Nobody is there: told when the phone is on again, and once. */
+	now_s = SEVEN + 4 * 86400 + 5;
+	phone_starts_as(ALARM, SEVEN + 4 * 86400);
+	pass(60);
+	assert(rings == 1 && overs == 1 && !notices && rtc == SEVEN + 5 * 86400);
+	now_s += 7200;
+	phone_starts();
+	assert(notices == 1 && !strcmp(notice, "7:00  Up"));
+	phone_starts();
+	assert(!notices);
+
+	/* Snoozed: the RTC has it before the phone goes off. */
+	now_s = SEVEN + 5 * 86400 + 5;
+	phone_starts_as(ALARM, SEVEN + 5 * 86400);
+	key(FW89_ROLE_DOWN, FW89_KEY_PRESS);
+	assert(overs == 1 && rtc_at_off == now_s + 540);
+	now_s += 540;
+	phone_starts_as(ALARM, now_s);
+	assert(rings == 1);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(overs == 1 && rtc_at_off == SEVEN + 6 * 86400);
+
+	/* The charging screen rings too, and comes back. */
+	now_s = SEVEN + 6 * 86400 - 60;
+	phone_starts_as(CHARGE, 0);
+	assert(modal == UI_SYS_CHARGING && rtc == SEVEN + 6 * 86400);
+	pass(60);
+	assert(rings == 1);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_ALARM_ASK);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_CHARGING && overs == 1);
+}
+
+int main(void) {
+	check_files();
+	check_arming();
+	check_snooze();
+	check_keys();
+	check_unanswered();
+	check_alarm_mode();
 	unlink(PATH);
 	return 0;
 }

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 353
+#define FW89_API_COUNT 355
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -368,6 +368,8 @@ struct fw89_api {
 	int (*fw89_exit_log)(uint32_t *ids, unsigned max);
 	int (*fw89_exit_log_read)(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text, size_t text_size);
 	bool (*fw89_text_glyph)(int style, uint32_t codepoint, struct fw89_glyph *out);
+	bool (*fw89_alarm_auto_snooze)(void);
+	int (*fw89_alarm_auto_snooze_set)(bool on);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -728,4 +730,6 @@ struct fw89_api {
 		fw89_exit_log, \
 		fw89_exit_log_read, \
 		fw89_text_glyph, \
+		fw89_alarm_auto_snooze, \
+		fw89_alarm_auto_snooze_set, \
 	}

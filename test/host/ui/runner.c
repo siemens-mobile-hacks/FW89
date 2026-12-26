@@ -615,6 +615,14 @@ const uint16_t *ui_port_frame(uint32_t *frames) {
 	return NULL;
 }
 
+void ui_port_alarm(int64_t utc) {
+	(void)utc;
+}
+
+int64_t ui_port_alarm_started(void) {
+	return 0;
+}
+
 void ui_port_switch_off(void) {
 	printf("ui_host: switch off\n");
 }

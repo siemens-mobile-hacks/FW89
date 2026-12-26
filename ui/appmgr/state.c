@@ -140,6 +140,8 @@ static bool set_status(const char *k, const char *v) {
 		ui_power.batt_override = true;
 		return parse_bool(v, &ui_status.charging);
 	}
+	if (!strcmp(k, "alarm-mode"))
+		return parse_bool(v, &ui_power.alarm_mode);
 	if (!strcmp(k, "card"))
 		return parse_bool(v, &ui_status.card);
 	if (!strcmp(k, "locked"))
@@ -235,6 +237,11 @@ uint32_t ui_next_minute_ms(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_REALTIME, &ts);
 	return 60000u - (uint32_t)(ts.tv_sec % 60) * 1000u - (uint32_t)(ts.tv_nsec / 1000000);
+}
+
+int ui_zone_offset(int64_t utc_min) {
+	(void)utc_min;
+	return ui_status.tz_min;
 }
 
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year) {
