@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'tools/sdk'))
 from bluetooth_test import check_screen  # noqa: E402
 from bt_headset import Headset  # noqa: E402
-import bt_radio  # noqa: E402
+import bt_air  # noqa: E402
 from bt_peer import command, peer  # noqa: E402
 from sgold_menu_bench import Monitor  # noqa: E402
 import elf32  # noqa: E402
@@ -175,11 +175,11 @@ def bench(args, sock, symbols):
     if not set(cases) & set(CODECS):
         return
     headset = Headset(sock)
-    bt_radio.connect(phone, headset, check_screen)
+    bt_air.connect(phone, headset, check_screen)
     for codec in cases:
         if codec not in CODECS:
             continue
-        bt_radio.choose(phone, headset, codec)
+        bt_air.choose(phone, headset, codec)
         for kind in args.kinds.split(','):
             play(phone, kind, args, symbols, codec)
     headset.stop()

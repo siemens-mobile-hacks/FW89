@@ -12,7 +12,7 @@ Plays noise that never repeats and follows the captured sound through it (tools/
 silence put in, sound left out or played twice fails, whatever the phone counts. The phone's own
 counters are printed beside it, and a break they missed fails too. sbc and aac are a Bluetooth headset
 with that codec: the sound is decoded from its packets, and its buffer must not run dry, although the
-air takes its time and stands still now and then (test/emu/bt_radio.py). Time is the phone's throughout, so
+air takes its time and stands still now and then (test/emu/bt_air.py). Time is the phone's throughout, so
 a busy host doesn't matter. The loads:
 
   quiet     nothing, the screen goes dark
@@ -54,7 +54,7 @@ import numpy as np  # noqa: E402
 
 import audio  # noqa: E402
 import bt_peer  # noqa: E402
-import bt_radio  # noqa: E402
+import bt_air  # noqa: E402
 import continuity  # noqa: E402
 import emu  # noqa: E402
 import uidemo  # noqa: E402
@@ -194,8 +194,8 @@ def wireless(sound, name, rate, tmp, kind, load, keep):
     if not media:
         return rate, None, ['no packets']
     out = tmp / 'heard.wav'
-    bt_radio.decode(media, out)
-    heard = bt_radio.follow(media, rate)
+    bt_air.decode(media, out)
+    heard = bt_air.follow(media, rate)
     print(f'  headset: {len(media)} packets, {heard.length:.1f} s, {heard.lost} lost, buffer ran dry '
           f'{heard.dry} times, lowest {heard.low_ms} ms')
     if keep:
@@ -348,10 +348,10 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
     extra = [] if a.gsm == 'on' else ['--gsm', 'off']
     if path:
         # The link starts long after the emulator: the clock reads nothing until then.
-        clock = bt_radio.Clock(name)
+        clock = bt_air.Clock(name)
         emu.phone_us = clock.us
         stall, every = map(float, a.air.split(','))
-        radio = bt_radio.Radio(tmp / 'air', path, clock, stall, every)
+        radio = bt_air.Radio(tmp / 'air', path, clock, stall, every)
         extra += ['--bt-socket', tmp / 'air']
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', tmp / 'flash.bin', '--serial',
                '--wav', '--sdcard', tmp / 'card', *extra])
@@ -373,13 +373,13 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
                     emu.monitor(name, f'sendkey {ph.keys[role]} 120')
                 emu.phone_sleep(name, 0.62)
             ph.key = key
-            sound = bt_radio.Sound(sock)
+            sound = bt_air.Sound(sock)
             sound.clock = clock
             keys = uidemo.Phone(name, a.board)
             if err := keys.command('test-cfg trace=1 hold=1 noanim=1 lang=en theme=dark'):
                 raise RuntimeError(err)
-            bt_radio.connect(keys, sound, check_screen)
-            bt_radio.choose(keys, sound, a.output)
+            bt_air.connect(keys, sound, check_screen)
+            bt_air.choose(keys, sound, a.output)
             while keys.path != 'home':  # the loads' keys start there, away from Disconnect
                 if err := keys.key('soft_right'):
                     raise RuntimeError(err)
