@@ -75,7 +75,7 @@ FW89 only reads what the stock keeps, and only at its own first start.
 | A snooze that is pending, a missed alarm (fact 9) | Not taken over: they are minutes old at best | - |
 | Region, or the shift by hand | Taken over from EEFULL 5353 (fact 22) while FW89 has no settings. A region with summer time becomes FW89's region with the same rule, where there is one place for it; the others become the stock's offset without summer time. Region 0 counts as never set | Not possible: FW89 doesn't write this block. The stock keeps its own region |
 | The clock | The same: both keep UTC in the RTC (fact 1) | The same |
-| The RTC's alarm | One the stock left is replaced by FW89's next one, or disabled. When it starts the phone, FW89 rings if the alarm it took over is due, else the phone goes off again | The register is as the stock leaves it: armed for a time, or disabled. The stock replaces it with its own at its start (fact 7); if FW89's starts a phone with the stock on it, that goes off again without ringing |
+| The RTC's alarm | One the stock left is replaced by FW89's next one, or disabled. When it starts the phone, FW89 rings if the alarm it took over is due, else the phone goes off again | The register is as the stock leaves it: armed for a time, or disabled. A mark that FW89 keeps there while no alarm is armed only tells the stock that the clock is set ([rtc.md](rtc.md), fact 28). The stock replaces it with its own at its start (fact 7); if FW89's starts a phone with the stock on it, that goes off again without ringing |
 
 After *Erase drives* the stock's alarm file is gone, so only the region can be taken over. RAM boots
 read both as well.

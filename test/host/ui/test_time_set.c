@@ -52,6 +52,31 @@ int main(void) {
 	t = (struct fw89_datetime){.year = 2027, .mon = 10, .mday = 31, .hour = 2, .min = 30};
 	assert(!fw89_time_set(&t) && set_to == 1824942600);
 
+	/* A file on the card has its local time there: shown as that at any time of the year. */
+	const struct {
+		struct tm tm;
+		time_t utc;
+	} files[] = {
+	        {{.tm_year = 126, .tm_mon = 0, .tm_mday = 15, .tm_hour = 12, .tm_sec = 58}, 1768474858},
+	        {{.tm_year = 126, .tm_mon = 6, .tm_mday = 15, .tm_hour = 12, .tm_sec = 58}, 1784109658},
+	};
+	for (int summer = 0; summer < 2; summer++) {
+		zone.min = summer ? 120 : 60;
+		file_zone_set(&zone);
+		for (int i = 0; i < 2; i++) {
+			struct tm tm = files[i].tm;
+			time_t local = timegm(&tm), utc = rtc_utc(local);
+			struct fw89_datetime d;
+			assert(utc == files[i].utc && rtc_local(utc) == local);
+			assert(!fw89_local_time((uint32_t)utc, &d) && d.hour == 12 && d.min == 0 && d.mday == 15);
+		}
+	}
+	/* The network's offset instead of the region's, and a plain one. */
+	file_zone_set(&(struct ui_zone){.min = 180, .region = 4, .away = true});
+	assert(rtc_local(1784109658) == 1784109658 + 3 * 3600);
+	file_zone_set(&(struct ui_zone){.min = -210});
+	assert(rtc_utc(1784109658) == 1784109658 + 210 * 60);
+
 	struct fw89_datetime l;
 	assert(!fw89_local_time(1814445240, &l));
 	assert(l.year == 2027 && l.mon == 7 && l.mday == 1 && l.hour == 14 && l.min == 34 && l.wday == 4);

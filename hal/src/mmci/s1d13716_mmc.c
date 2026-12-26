@@ -494,6 +494,10 @@ bool hal_mmci_powered(void) {
 	return powered;
 }
 
+void hal_mmci_run(bool on) {
+	(void)on;
+}
+
 static int fail_count(int ret, bool command) {
 	if (ret == -ETIMEDOUT && command)
 		stats.cmd_timeouts++;

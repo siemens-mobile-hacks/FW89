@@ -1,0 +1,29 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: unlink() and rmdir() remove a file or folder with the read-only attribute.
+
+Why: the stock's file systems and FW89's on /data do; nothing on the phone cleared the attribute, so
+what a PC had marked read-only stayed on the card, and every folder with it. Files says that a file
+is write-protected before it deletes it.
+
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -3520,15 +3520,7 @@ int fat_remove(FAR struct fat_mountpt_s *fs, FAR const char *relpath,
+       return -EPERM;
+     }
+ 
+-  /* The object has to have write access to be deleted */
+-
+   direntry = &fs->fs_buffer[dirinfo.fd_seq.ds_offset];
+-  if ((DIR_GETATTRIBUTES(direntry) & FATATTR_READONLY) != 0)
+-    {
+-      /* It is a read-only entry */
+-
+-      return -EACCES;
+-    }
+ 
+   /* Get the directory sector and cluster containing the entry to be
+    * deleted.  The sector/index pair identifies the entry for open

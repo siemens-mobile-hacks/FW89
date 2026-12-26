@@ -23,6 +23,11 @@
 #include "inbox.h"
 #include <obex/packet.h>
 
+time_t rtc_local(time_t utc);
+time_t rtc_local(time_t utc) {
+	return utc;
+}
+
 static const char *model = "s66";
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
                      int16_t *bands, unsigned *cookie) {

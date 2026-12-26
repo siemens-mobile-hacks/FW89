@@ -25,6 +25,18 @@ static int g_clu;
 static unsigned g_reads; /* sectors read from the card */
 static atomic_bool g_hold, g_held, g_gone; /* the card: a read waits, one does, it is pulled */
 
+static int g_zone;
+static time_t g_summer = INT32_MAX; /* an hour more from then on */
+
+time_t fat_localtime(time_t utc) {
+	return utc + g_zone * 60 + (utc >= g_summer ? 3600 : 0);
+}
+
+time_t fat_utctime(time_t local) {
+	time_t utc = local - g_zone * 60;
+	return utc - 3600 >= g_summer ? utc - 3600 : utc;
+}
+
 pthread_mutex_t shim_lock = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t shim_changed = PTHREAD_COND_INITIALIZER;
 
@@ -819,6 +831,98 @@ static void case_pulled(void) {
 	EQ(wrong("sub/a.bin", 5000, 5000, 1), 0);
 }
 
+/* The place of the root's file with the short name NAME ("ONE     BIN") on the card, 0 for none, and
+ * its entry. */
+static off_t find_entry(const char *name, unsigned char *entry) {
+	EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+	mount_card();
+	for (off_t at = 32; at < g_sectors * 512ll && pread(g_image, entry, 32, at) == 32; at += 32)
+		if (!memcmp(entry, name, 11))
+			return at;
+	CHECK(false);
+	return 0;
+}
+
+/* The attributes of that file, replaced by SET if it isn't negative. */
+static int attributes(const char *name, int set) {
+	unsigned char entry[32] = {0}, value = (unsigned char)set;
+	off_t at = find_entry(name, entry);
+	if (at && set >= 0) {
+		CHECK(pwrite(g_image, &value, 1, at + 11) == 1);
+		EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+		mount_card();
+	}
+	return at ? entry[11] : -1;
+}
+
+/* Such a file isn't written, but goes, and so does a folder with the attribute. */
+static void case_write_protected(void) {
+	struct file f;
+	struct stat st;
+	EQ(put("ONE.BIN", 3 * (size_t)g_clu, 1), 0);
+	EQ(FAT.mkdir(&g_mnt, "DIR", 0777), 0);
+	CHECK(attributes("ONE     BIN", 0x21) >= 0);
+	CHECK(attributes("DIR        ", 0x11) >= 0);
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	CHECK(!(st.st_mode & S_IWUSR));
+	EQ(open_file(&f, "ONE.BIN", O_WRONLY), -EACCES);
+	EQ(open_file(&f, "ONE.BIN", O_WRONLY | O_CREAT | O_TRUNC), -EACCES);
+	EQ(wrong("ONE.BIN", 3 * (size_t)g_clu, 3 * (size_t)g_clu, 1), 0);
+	EQ(FAT.unlink(&g_mnt, "ONE.BIN"), 0);
+	EQ(FAT.rmdir(&g_mnt, "DIR"), 0);
+	CHECK(!exists("ONE.BIN") && !exists("DIR"));
+}
+
+/* Hidden and system stay whatever is done to a file's size. */
+static void case_attributes(void) {
+	struct file f;
+	size_t size = 3 * (size_t)g_clu;
+	EQ(put("ONE.BIN", size, 1), 0);
+	CHECK(attributes("ONE     BIN", 0x06) >= 0);
+	EQ(open_file(&f, "ONE.BIN", O_RDWR), 0);
+	EQ(FAT.truncate(&f, 100), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(attributes("ONE     BIN", 0x06), 0x26);
+	EQ(wrong("ONE.BIN", 100, 100, 1), 0);
+	EQ(open_file(&f, "ONE.BIN", O_RDWR), 0);
+	EQ(FAT.truncate(&f, 0), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(attributes("ONE     BIN", 0x06), 0x26);
+	EQ(put("ONE.BIN", size, 2), 0);
+	EQ(attributes("ONE     BIN", -1), 0x26);
+	EQ(wrong("ONE.BIN", size, size, 2), 0);
+}
+
+/* The card's times are local time: what a PC reads, and what it wrote. */
+static void case_zone(void) {
+	struct stat st;
+	unsigned char entry[32];
+	time_t before = time(NULL);
+	g_zone = 180;
+	EQ(put("ONE.BIN", 10, 1), 0);
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	CHECK(st.st_mtime >= before - 2 && st.st_mtime <= time(NULL));
+	time_t written = st.st_mtime;
+	off_t at = find_entry("ONE     BIN", entry);
+	time_t local = written + 180 * 60;
+	struct tm tm;
+	gmtime_r(&local, &tm);
+	EQ(entry[22] | entry[23] << 8, tm.tm_hour << 11 | tm.tm_min << 5 | tm.tm_sec / 2);
+	EQ(entry[24] | entry[25] << 8, (tm.tm_year - 80) << 9 | (tm.tm_mon + 1) << 5 | tm.tm_mday);
+	CHECK(at > 0);
+	g_zone = -300;
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	EQ(st.st_mtime, written + 8 * 3600);
+	/* The offset is that of the file's day. */
+	g_zone = 180;
+	g_summer = written + 86400;
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	EQ(st.st_mtime, written);
+	g_summer = written - 86400;
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	EQ(st.st_mtime, written - 3600);
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -829,7 +933,8 @@ int main(int argc, char **argv) {
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
-	        {"pulled", case_pulled}};
+	        {"pulled", case_pulled}, {"write-protected", case_write_protected},
+	        {"attributes", case_attributes}, {"zone", case_zone}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);

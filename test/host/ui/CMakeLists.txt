@@ -213,6 +213,12 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.card_format.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/card-format.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix card-format-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.card_format.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	add_test(NAME ui.headset.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/headset.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
@@ -829,3 +835,6 @@ foreach(t test_alarm_restart test_time_set)
 	target_link_libraries(${t} PRIVATE ${libs} Threads::Threads)
 	add_test(NAME ui.${t} COMMAND ${t})
 endforeach()
+target_sources(test_time_set PRIVATE "${FW89_ROOT}/platform/rtc/rtc_time.c"
+	"${FW89_ROOT}/ui/sdk/file_zone.c")
+target_include_directories(test_time_set PRIVATE "${FW89_ROOT}/hal/include")

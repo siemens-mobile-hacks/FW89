@@ -37,16 +37,21 @@ enum {
 #define SD_RCA          0x4567u
 #define ID_MAX_HZ       400000u
 
+static uint64_t now_us;
+
 static struct {
 	unsigned int state;
 	bool app;
 	unsigned int busy_left;
+	uint64_t ready_us;   /* the end of init_ms */
+	uint64_t program_us; /* the end of program_ms */
 	uint16_t rca;
 	uint32_t blocklen;
 	bool program_error;
 	bool multi_open; /* CMD18 or CMD25 waiting for CMD12 */
 	bool read_to_end; /* the open transfer is a CMD18 up to the last block */
 	bool powered;
+	bool running; /* the controller's clocks */
 	uint32_t clock_hz;
 } card;
 
@@ -192,6 +197,8 @@ static uint32_t r1(unsigned int state) {
 }
 
 static void log_cmd(unsigned int index, uint32_t arg) {
+	if (!card.running)
+		violation("CMD%u with the clocks stopped", index);
 	if (fc.n_log < FC_LOG_MAX)
 		fc.log[fc.n_log++] = (struct fc_cmd){(uint8_t)index, card.app, arg, card.clock_hz};
 	if (card.state == TRAN || card.state == DATA || card.state == RCV) {
@@ -219,6 +226,8 @@ static void go_idle(void) {
 	card.rca = 0;
 	card.multi_open = false;
 	card.busy_left = fc.spec.busy;
+	card.ready_us = now_us + fc.spec.init_ms * 1000u;
+	card.program_us = 0;
 	card.blocklen = fc.spec.sector ? 512u : 1u << (fc.spec.read_bl_len ? fc.spec.read_bl_len : 9);
 }
 
@@ -250,7 +259,7 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 			return -ETIMEDOUT;
 		}
 		bool hcs_missing = fc.spec.kind == FC_SDHC && !(arg & OCR_HCS);
-		if (fc.spec.never_ready || hcs_missing || card.busy_left) {
+		if (fc.spec.never_ready || hcs_missing || card.busy_left || now_us < card.ready_us) {
 			if (card.busy_left)
 				card.busy_left--;
 			return 0;
@@ -270,7 +279,7 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 				card.state = INA;
 				return -ETIMEDOUT;
 			}
-			if (fc.spec.never_ready || card.busy_left) {
+			if (fc.spec.never_ready || card.busy_left || now_us < card.ready_us) {
 				if (card.busy_left)
 					card.busy_left--;
 				return 0;
@@ -345,6 +354,8 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 			if (!rca_ok(arg))
 				return -ETIMEDOUT;
 			r[0] = r1(card.state);
+			if (now_us < card.program_us)
+				r[0] = PRG << 9;
 			if (card.program_error) {
 				/* ERROR is cleared by this status read, before READY_FOR_DATA. */
 				r[0] = (PRG << 9) | (1u << 19);
@@ -391,6 +402,10 @@ static int data_cmd(
 	card.app = false;
 	if (!fc.present || !card.powered || card.state != TRAN)
 		return -ETIMEDOUT;
+	if (now_us < card.program_us) {
+		violation("CMD%u while the card programs", index);
+		return -ETIMEDOUT;
+	}
 	*status = r1(card.state);
 	if (blocks < 1 || blocks > HAL_MMCI_MAX_BLOCKS) {
 		violation("CMD%u with %u blocks", index, blocks);
@@ -403,7 +418,17 @@ static int data_cmd(
 	return 0;
 }
 
+void hal_mmci_run(bool on) {
+	if (card.powered)
+		card.running = on;
+}
+
+bool fc_running(void) {
+	return card.running;
+}
+
 void hal_mmci_power_on(void) {
+	card.running = true;
 	card.powered = true;
 	card.clock_hz = HAL_MMCI_MCLK_HZ / (2u * (0x77u + 1u));
 	card.state = IDLE;
@@ -412,7 +437,9 @@ void hal_mmci_power_on(void) {
 
 void hal_mmci_power_off(bool keep_vcc) {
 	(void)keep_vcc;
-	card.powered = false;
+	if (!card.running)
+		violation("power off with the clocks stopped");
+	card.powered = card.running = false;
 	card.clock_hz = 0;
 	card.state = IDLE;
 }
@@ -433,6 +460,8 @@ uint32_t hal_mmci_usb_clock(bool on, uint32_t hz) {
 }
 
 uint32_t hal_mmci_set_clock(uint32_t hz) {
+	if (!card.running)
+		violation("clock set with the clocks stopped");
 	if (hz >= mclk_hz) {
 		card.clock_hz = mclk_hz;
 		return card.clock_hz;
@@ -524,6 +553,7 @@ int hal_mmci_write(
 	for (unsigned int i = 0; i < blocks; i++)
 		put_block(lba + i, (const uint8_t *)buf + 512u * i);
 	fc.blocks_written += blocks;
+	card.program_us = now_us + fc.spec.program_ms * 1000u;
 	return 0;
 }
 
@@ -557,8 +587,6 @@ void hal_mmci_get_stats(struct hal_mmci_stats *stats) {
 }
 
 /* hal/os.h: one thread, virtual time that moves with every look at the clock and every sleep. */
-static uint64_t now_us;
-
 uint64_t hal_time_us(void) {
 	return now_us += 50;
 }
@@ -569,6 +597,48 @@ void hal_msleep(uint32_t ms) {
 
 void hal_udelay(uint32_t us) {
 	now_us += us;
+}
+
+static struct {
+	void (*fn)(void *arg);
+	void *arg;
+	uint64_t due_us;
+	bool set;
+} timer;
+
+void hal_timer_init(hal_timer_t *t, void (*fn)(void *arg), void *arg) {
+	(void)t;
+	timer.fn = fn;
+	timer.arg = arg;
+}
+
+void hal_timer_start(hal_timer_t *t, uint32_t ms) {
+	(void)t;
+	timer.due_us = now_us + (uint64_t)ms * 1000u;
+	timer.set = true;
+}
+
+void hal_timer_stop(hal_timer_t *t) {
+	(void)t;
+	timer.set = false;
+}
+
+bool fc_timer(void) {
+	if (!timer.set)
+		return false;
+	if (now_us >= timer.due_us) {
+		timer.set = false;
+		timer.fn(timer.arg);
+	}
+	return true;
+}
+
+hal_irqstate_t hal_irq_save(void) {
+	return 0;
+}
+
+void hal_irq_restore(hal_irqstate_t state) {
+	(void)state;
 }
 
 void hal_mutex_init(hal_mutex_t *m) {

@@ -27,6 +27,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <safefile/safefile.h>
 #include <platform/sgold_storage.h>
 #include <powerd/powerd.h>
@@ -53,6 +54,7 @@
 #include "ui/build.h"
 #include "ui/core.h"
 #include "stock_clock.h"
+#include "file_zone.h"
 #include "zone.h"
 #include "ui/sounds.h"
 #include "ui/ui.h"
@@ -1292,6 +1294,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		jars_check();
 		return;
 	}
+	if (m->h.type == STORAGED_REQ_SPACE) {
+		ui_space_in(m);
+		return;
+	}
 	if (!card_in(m))
 		return;
 	ui_status_changed();
@@ -1332,6 +1338,7 @@ enum {
 	SYS_SLIDER_SOUNDS,
 	SYS_REGION,
 	SYS_REGION_AWAY,
+	SYS_SPACE_LOW,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1363,6 +1370,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_SLIDER_SOUNDS, "slider_sounds", 0),
         SETTINGS_KEY_INT(SYS_REGION, "time_region", 0, 0, UINT8_MAX),
         SETTINGS_KEY_BOOL(SYS_REGION_AWAY, "time_region_away", 0),
+        SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1410,6 +1418,7 @@ static int zone_set(struct ui_zone z) {
 		return ret;
 	bool moved = ui_status.zone.min != z.min;
 	ui_status.zone = z;
+	file_zone_set(&z);
 	if (moved)
 		ui_clock_zone_changed();
 	ui_status_changed();
@@ -1423,6 +1432,20 @@ void ui_message_new(bool on) {
 	ui_status_bar_changed();
 	if (!UI_SHELL_ONLY)
 		sys_store(SYS_MESSAGE_NEW, on);
+}
+
+/* In RAM too: the full disk may not take the setting. */
+static int8_t space_low = -1;
+
+bool ui_space_low(void) {
+	if (space_low < 0)
+		space_low = (int8_t)sys_int(SYS_SPACE_LOW);
+	return space_low;
+}
+
+void ui_space_low_set(bool low) {
+	space_low = low;
+	sys_store(SYS_SPACE_LOW, low);
 }
 
 int ui_theme_store(const char *variant) {
@@ -2027,6 +2050,7 @@ void ui_sdk_start(struct bus *bus) {
 				ui_icons_load((enum fw89_icon_group)g, id);
 		}
 	}
+	file_zone_set(&ui_status.zone);
 	if (input_held_at_start(FW89_KC_STAR)) { /* the key codes are enum fw89_key */
 		printf("cpu: * held at power-on, 104 MHz this boot\n");
 		cap = CPU_LEVEL_104M;

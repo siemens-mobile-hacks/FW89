@@ -76,6 +76,23 @@ int flashmap_read(uint32_t off, void *buf, size_t len);
 int flashmap_program(uint32_t off, const void *src, size_t len);
 /* Erases the data block that starts at off. */
 int flashmap_erase(uint32_t off);
+/*
+ * For a thread that finds the data region held: copies [off, off + len) while a block is erased,
+ * from any partition but the erase's, and with erase suspend on from the erase's too, except the
+ * block itself. False if that can't be: the caller waits for the end, and what is in buf is
+ * undefined.
+ */
+bool flashmap_read_beside_erase(uint32_t off, void *buf, size_t len);
+/* Whether a read may suspend an erase in its partition (Intel/ST chips; off at the start). */
+void flashmap_set_erase_suspend(bool on);
+/* The last erase: how long it took, how often a read suspended it, and whether the chip didn't
+ * confirm a suspend since the start, after which none is tried any more. */
+struct flashmap_erase_stats {
+	uint32_t ms;
+	unsigned suspends;
+	bool suspend_failed;
+};
+void flashmap_get_erase_stats(struct flashmap_erase_stats *stats);
 /* The chip's blank check of every erase block of the data block that starts at off
  * (hal_cfi_blank_check()): 1 when each is completely erased, 0 when one is not, or an error
  * (HAL_CFI_ERR_PARAM on a chip without the check). */
@@ -88,7 +105,8 @@ int flashmap_blank_check(uint32_t off);
  */
 int flashmap_freeze(uint32_t timeout_ms);
 
-/* Serialize one apps-area block with freeze. A refused acquire holds nothing. */
+/* Serialize one apps-area block with freeze. Refused after it, and while an operation that timed out
+ * may still run (hal_cfi_settle()). A refused acquire holds nothing. */
 bool flashmap_apps_hold(bool on);
 
 /*
@@ -110,6 +128,8 @@ void flashmap_reset_stats(void);
  * chip needs). For the read-while-write proof (hal_cfi_set_min_busy).
  */
 void flashmap_set_min_busy(uint32_t us);
+/* The same for the erases of the data region alone, for the proof of the reads beside them. */
+void flashmap_set_min_erase(uint32_t us);
 
 /*
  * Panics unless [addr, addr + len) may be written (hal_cfi_writable: the data region, or a RAM
@@ -183,7 +203,8 @@ const char *flashmap_region_name(uint32_t addr);
  * HAL_CFI_EEPROM_RANGES, each even and inside one block of EEFULL), and unlocks their blocks; flashmap_eeprom_word() and flashmap_eeprom_program() write
  * inside them; flashmap_eeprom_close() locks the blocks and closes the window; then
  * flashmap_eeprom_hold(false). Thread only; HAL_CFI_ERR_* codes. Without a hold hook, or with
- * the flash frozen for a power off, HAL_CFI_ERR_REFUSED.
+ * the flash frozen for a power off, HAL_CFI_ERR_REFUSED; HAL_CFI_ERR_BUSY while an operation that
+ * timed out may still run.
  */
 void flashmap_set_hold(void (*hold)(bool on));
 int flashmap_eeprom_hold(bool on);

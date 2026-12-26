@@ -561,6 +561,12 @@ void ui_app_end(fw89_app *app);
 struct bus_msg;
 void ui_usb_in(const struct bus_msg *m);
 uint32_t ui_usb_tick(void);
+/* The room on /data (sdk/space.c). */
+void ui_space_in(const struct bus_msg *m);
+uint32_t ui_space_tick(void);
+/* Whether /data is low and the user was told; kept over a restart. */
+bool ui_space_low(void);
+void ui_space_low_set(bool low);
 
 /* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's;
    NULL when there is no memory for it. */

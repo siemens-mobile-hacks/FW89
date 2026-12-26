@@ -28,6 +28,7 @@
 #include <platform/board.h>
 #include <platform/console.h>
 #include <platform/cpu.h>
+#include <platform/rtc.h>
 
 #include <obexd/obexd.h>
 
@@ -381,7 +382,7 @@ int obexd_init(const char *board) {
 	        .max_packet = max_packet(board),
 	        .body_chunk = 8192,
 	        .listing_max = 64 * 1024,
-	        .ops = {.space = space, .failed = on_failed},
+	        .ops = {.space = space, .failed = on_failed, .local_time = rtc_local},
 	};
 	obex_server_init(&g.server, &scfg);
 	lcfg = (struct obex_link_config){

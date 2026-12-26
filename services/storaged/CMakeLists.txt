@@ -4,7 +4,7 @@
 # it calls platform/sd, which the chip's NuttX library provides.
 add_library(fw89_storaged STATIC src/storaged.c)
 target_include_directories(fw89_storaged PUBLIC include)
-target_link_libraries(fw89_storaged PUBLIC fw89_bus fw89_platform)
+target_link_libraries(fw89_storaged PUBLIC fw89_bus fw89_platform PRIVATE fw89_cardfat)
 target_compile_definitions(fw89_storaged PRIVATE _POSIX_C_SOURCE=200809L)
 if(TARGET fw89_usb)
 	set(fatfs "${FW89_ROOT}/third_party/fatfs/source")
