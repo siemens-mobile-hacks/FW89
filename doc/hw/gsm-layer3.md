@@ -60,3 +60,4 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | STATUS with call state 0 | the network has no such call: RELEASE COMPLETE with cause **101**, and the call ends | A0F00274 |
 | EMERGENCY SETUP | has the bearer capability of a speech call. The emergency category is sent only when the USIM's list gives one; a GSM SIM's has none | A0D34554 |
 | Offered data or fax call | each parameter of the bearer is checked before the call is confirmed; the stock carries data, FW89 does not | A0D35688 |
+| Speech versions | full-rate AMR, half-rate AMR, EFR, half rate, in this order, with half rate preferred. A list in EELITE block 68 can change it; it is empty in the dump | A0D33A36, A0D33AAA, A0D33902 |

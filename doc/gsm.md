@@ -581,7 +581,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - SMS during a call: the request is made; delivery is unverified.
 - Packet access: attempts that never reach the packet channel and a lost first data grant on the S75
   are not explained.
-- Half rate: calls connect on both subchannels but were not sustained to a clean release.
+- Half rate is not offered: calls connected on both subchannels but were not held to a clean release.
+  `SIEGSM_HALF_RATE` in `mobile-no-half-rate.patch` turns it on again; then hold a half-rate call to its
+  clean end on the test network (`--fixed-hr`).
 - Reassignment to another timeslot during a call was seen once and the call did not survive.
 - Cell broadcast: hopping cells, and the S75 receiving all pages of a message while it looks for a
   neighbour.
