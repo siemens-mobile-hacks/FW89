@@ -79,6 +79,7 @@ LED) over the PMIC's locked I2C, and a panic can't do that.
 
 A hang whose report finds no place in EXIT lets the phone run on until the PMIC switches it off, so that the log may
 still reach `/data`. A panic in that time stops all three again and has a report of its own.
+Its dump may lack the end: the hang had the PMIC's last lease, and the switch-off isn't put off again.
 
 It needs no driver, thread or interrupt to run, touches nothing the drivers haven't used, and logs `crash: stopped
 radio=<0|1> sim=<0|1> charge=<0|1>`, what was on, into the report (radio: the TPU ran). An assertion in
