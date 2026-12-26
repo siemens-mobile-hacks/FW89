@@ -441,6 +441,7 @@ if(TARGET fw89_audiod_codecs)
 	endif()
 	list(POP_FRONT codec_elfs elf)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
+	# The version of services/audiod/decoder/src/package.c too: the phone keeps that one.
 	fw89_package_finish(codecs "${elf}" 1.1 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
