@@ -908,7 +908,8 @@ class Video:
             box = self.overlay_box(on, off, what) if off_ok else None
             if not box:
                 ok = False
-            elif turned and (box[0] > 4 or box[3] < on.shape[0] - 5):
+            # The name's letters start below their line's top.
+            elif turned and (box[0] > 10 or box[3] < on.shape[0] - 5):
                 ok = self.fail(f'overlay: full screen: {box} not at the bottom left')
             elif not turned and (box[0] > 4 or box[1] > on.shape[0] // 2):
                 ok = self.fail(f'overlay: view: {box} not at the top left')

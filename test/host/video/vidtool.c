@@ -115,6 +115,7 @@ static void raw_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) 
 /* Stall presentation once, outside the decoder timing sample. */
 struct frame_stall {
 	unsigned int at, duration;
+	unsigned int every; /* what showing each picture takes besides */
 };
 
 static void log_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) {
@@ -126,6 +127,8 @@ static void log_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) 
 		sleep_ms(s->duration);
 		s->duration = 0;
 	}
+	if (s && s->every)
+		sleep_ms(s->every);
 	for (int i = 0; i < w * h; i++) {
 		unsigned int p = px[i];
 		/* Luma from RGB565, scaled to 0-255. */
@@ -312,7 +315,9 @@ static int cmd_play(int argc, char **argv) {
 		} else if (!strcmp(argv[i], "--stall") && i + 2 < argc) {
 			stall.at = (unsigned int)atoi(argv[++i]);
 			stall.duration = (unsigned int)atoi(argv[++i]);
-		} else if (!strcmp(argv[i], "--delay") && i + 1 < argc)
+		} else if (!strcmp(argv[i], "--show") && i + 1 < argc)
+			stall.every = (unsigned int)atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--delay") && i + 1 < argc)
 			cfg.decode_delay_ms = (unsigned int)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--seek") && i + 1 < argc)
 			seek = (unsigned int)atoi(argv[++i]);

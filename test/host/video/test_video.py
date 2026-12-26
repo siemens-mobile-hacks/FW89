@@ -863,6 +863,16 @@ class Engine(unittest.TestCase):
                         self.assertGreater(t - start - a, 1500, (a, b))
                         break
 
+    def test_late_h263_with_a_slow_conversion(self):
+        # Showing takes over half the time of decoding, so some decoded pictures are dropped, but
+        # not all of those over 250 ms late.
+        path = WORK / 'late-h263-show.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=6',
+                   '-c:v', 'h263p', '-g', '25', '-bf', '0', '-b:v', '380k', str(path))
+        kv, _, frames = self.play(path, '--delay', '90', '--show', '50', '--limit', '15000')
+        self.assertGreater(len(frames), int(kv['decoded']) * 2 // 5)
+
     def test_recover_after_stall(self):
         # Force keys-only playback after the decoder has measured an 800 ms
         # key interval. Twelve keys would outlast the rest of this clip.

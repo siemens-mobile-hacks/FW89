@@ -2013,8 +2013,9 @@ static void present(struct video *v, AVFrame *f) {
 	bool drop = pace_by_clock(v) ? late > SHOW_LATE_MS || gap < SHOW_STALL_MS
 	                         : (gap < SHOW_EVERY_MS || late > SHOW_LATE_MS) &&
 	                                   (gap < SHOW_STALL_MS || keys_often(v));
-	if (keep_chain(v) && cheap_to_show(v))
-		drop = false;
+	/* A chain is kept however late it is: its pictures still are the newest there are. */
+	if (keep_chain(v))
+		drop = gap < SHOW_STALL_MS && !cheap_to_show(v);
 	if (late > DROP_MS && v->last_show_t && drop) {
 		pthread_mutex_lock(&v->mu);
 		measure_timing(v, late);
