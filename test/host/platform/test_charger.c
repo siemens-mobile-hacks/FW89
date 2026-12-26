@@ -696,6 +696,15 @@ static void test_start_foreign(void) {
 	log_hook = NULL;
 }
 
+/* The RTC's alarm switched the phone on. */
+static void test_start_alarm(void) {
+	reset_pmic();
+	alarm_start = true;
+	CHECK_INT(power_charger_init(), 0);
+	CHECK(power_charger_known());
+	CHECK_INT(power_start_reason(), POWER_START_ALARM);
+}
+
 int main(int argc, char **argv) {
 	end_held = false;
 	test_eval();
@@ -710,6 +719,8 @@ int main(int argc, char **argv) {
 	if (argc > 1) { /* power_charger_init() runs once in a process */
 		if (!strcmp(argv[1], "foreign"))
 			test_start_foreign();
+		else if (!strcmp(argv[1], "alarm"))
+			test_start_alarm();
 		else
 			test_start_fails();
 		return check_result("test_charger start");
