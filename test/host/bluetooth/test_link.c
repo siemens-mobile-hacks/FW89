@@ -202,8 +202,34 @@ static void test_completions(void) {
 	free(l);
 }
 
+/* What a peer looked for before it ended the link is in the log. */
+static void test_summary(void) {
+	/* A computer: headset sink, file transfer and an unknown service as a UUID of 128 bits. */
+	const uint8_t sink[] = {6, 0, 1, 0, 15, 0x35, 3, 0x19, 0x11, 0x0b, 2, 0, 0x35, 5, 0x0a, 0, 0, 0xff, 0xff, 0};
+	const uint8_t files[] = {2, 0, 2, 0, 8, 0x35, 3, 0x19, 0x11, 0x06, 0, 5, 0};
+	const uint8_t long_id[] = {2, 0, 3, 0, 22, 0x35, 17, 0x1c, 0, 0, 0x12, 0x34, 0, 0, 0x10, 0,
+	                           0x80, 0, 0, 0x80, 0x5f, 0x9b, 0x34, 0xfb, 0, 5, 0};
+	struct link *l = online(BT_BROWSE);
+	open_channel(l, 1, 0x50, 0);
+	assert(!channel_data(l, CID, sink, sizeof(sink)));
+	flush(l);
+	assert(!channel_data(l, CID, files, sizeof(files)));
+	flush(l);
+	assert(!channel_data(l, CID, long_id, sizeof(long_id)));
+	flush(l);
+	assert(l->sdp_asked[0].what == 0x110b && !l->sdp_asked[0].got);
+	assert(l->sdp_asked[1].what == 0x1106 && l->sdp_asked[1].got);
+	assert(l->sdp_asked[2].what == 0x1234 && !l->sdp_asked[2].got && !l->sdp_asked[3].asked);
+	assert(request_channel(l, 0x19, 0x51));
+	assert(l->psm_asked[0].what == 1 && l->psm_asked[0].got);
+	assert(l->psm_asked[1].what == 0x19 && !l->psm_asked[1].got && !l->psm_asked[2].asked);
+	assert(event(l, 5, (uint8_t[]){0, 1, 0, 0x13}, 4) == -ECONNRESET && request.peer_closed);
+	free(l);
+}
+
 int main(void) {
 	test_completions();
+	test_summary();
 	assert(!system("rm -r -f link-card link-phone"));
 	assert(!mkdir("link-card", 0755) && !mkdir("link-phone", 0755));
 
