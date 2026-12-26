@@ -37,6 +37,14 @@ uint32_t exitlog_crash_space(uint32_t len) {
 	       siesexit_payload_space(len);
 }
 
+#define NOTE_MAX 80u
+
+/* What has to be free after a start, before its turn-off record: a crash with the longest report. */
+static uint32_t crash_room(siesexit_flash *f) {
+	return EXITLOG_RESERVE + SIESEXIT_HEAD + SIESEXIT_EXIT_LEN + exitlog_crash_space(exitlog_report_max(f)) +
+	       siesexit_payload_space(NOTE_MAX);
+}
+
 const char *exitlog_turnoff_text(uint8_t reason) {
 	return reason < sizeof(g_turnoff) / sizeof(g_turnoff[0]) ? g_turnoff[reason] : g_turnoff[0];
 }
@@ -163,8 +171,6 @@ void exitlog_fault(struct siesexit_exit *e, const struct exitlog_fault *in) {
 		copy(e->file, sizeof(e->file), in->task && in->task[0] ? in->task : "FW89");
 	}
 }
-
-#define NOTE_MAX 80u
 
 int exitlog_crash_begin(struct exitlog_crash *c, siesexit_flash *f,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *e) {
@@ -429,7 +435,7 @@ int exitlog_boot_open(siesexit_flash *f, struct siesexit_scan *s, const struct e
 	int ret = siesexit_scan(f, s);
 
 	memset(out, 0, sizeof(*out));
-	if (ret == 0 && store)
+	if (ret == 0 && store && buf_size >= EXITLOG_BUF_FILE)
 		ret = finish_rewrite(f, s, store, buf, buf_size, out);
 	if (ret < 0)
 		return ret;
@@ -461,26 +467,33 @@ int exitlog_next_unchecked(siesexit_flash *f, const struct siesexit_scan *s, uin
 	return ret == SIESEXIT_ERR_IO ? ret : 0;
 }
 
-/* 1: rewritten, 0: nothing to gain, or the error; *erased: from then on the store has the records. */
+/* enum exitlog_rewrite, or the error; *erased: the region isn't what it was. */
 static int compact(siesexit_flash *f, struct siesexit_scan *s, const struct exitlog_store *store,
         uint8_t *buf, uint32_t buf_size, bool *erased) {
-	const uint32_t room = s->capacity / 3;
+	const uint32_t third = s->capacity / 3, keep = third < EXITLOG_KEEP ? third : EXITLOG_KEEP;
+	const uint32_t room = s->capacity - crash_room(f);
+	const bool must = damaged(s) || s->free < crash_room(f);
+	/* An unread crash in the file would look like one from after the cut. */
+	const bool file = store && !s->unchecked && buf_size >= EXITLOG_BUF_FILE;
 	struct siesexit_kept k;
 
-	if (!store)
-		return EXITLOG_ERR_UNSAVED;
-	int ret = siesexit_collect(f, s, EXITLOG_KIND, room < EXITLOG_KEEP ? room : EXITLOG_KEEP,
+	if (!file && !must)
+		return EXITLOG_PUT_OFF;
+	int ret = siesexit_collect(f, s, EXITLOG_KIND, keep, file ? keep : room < EXITLOG_UNREAD ? room : EXITLOG_UNREAD,
 	        buf + SAVED_HEAD, buf_size - SAVED_HEAD, &k);
 	if (ret < 0)
-		return ret == SIESEXIT_ERR_NOTNEEDED ? 0 : ret;
-	if (store->save(store->ctx, buf, saved_pack(buf, buf_size, &k)) < 0)
-		return EXITLOG_ERR_UNSAVED;
+		return ret == SIESEXIT_ERR_NOTNEEDED ? EXITLOG_NOT_NEEDED : ret;
+	const uint32_t len = saved_pack(buf, buf_size, &k);
+	const bool saved = file && store->save(store->ctx, buf, len) == 0;
+	if (!saved && !must)
+		return EXITLOG_PUT_OFF;
 	*erased = true;
 	ret = rewrite(f, s, buf, &k);
 	if (ret < 0)
 		return ret;
-	store->done(store->ctx, false);
-	return 1;
+	if (saved)
+		store->done(store->ctx, false);
+	return saved ? EXITLOG_WITH_FILE : EXITLOG_FROM_RAM;
 }
 
 int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
@@ -488,16 +501,19 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const struct exitlog_store *store, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out) {
 	const uint32_t want = EXITLOG_RESERVE + exitlog_crash_space(exitlog_report_max(f)) * 3 / 2;
 	bool erased = false;
+	int ret = siesexit_scan(f, s); /* the crashes marked since */
 
 	memset(out, 0, sizeof(*out));
-	if (damaged(s) || s->free < want) {
-		int ret = out->compacted = compact(f, s, store, buf, buf_size, &erased);
-		/* Nothing is written behind a half write-back: the next start does it again. */
-		if (ret < 0 && (erased || damaged(s))) {
-			out->free = s->free;
-			return out->info = out->turnoff = ret;
-		}
+	out->unread = s->unchecked;
+	if (ret == 0 && (damaged(s) || s->free < want))
+		ret = compact(f, s, store, buf, buf_size, &erased);
+	out->rewrite = ret;
+	/* Nothing is written behind a half write-back: the next start does it again. */
+	if (ret < 0 && (erased || damaged(s))) {
+		out->free = s->free;
+		return out->info = out->turnoff = ret;
 	}
+	out->dropped = erased ? (uint16_t)(out->unread - s->unchecked) : 0;
 	out->info = siesexit_write_info(f, s, info, EXITLOG_RESERVE);
 	out->turnoff = 1;
 	if (turnoff)

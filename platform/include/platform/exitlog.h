@@ -13,10 +13,13 @@
  * the region is damaged. Always at least SIESEXIT_BOOT_RESERVE stays free, so the stock never
  * compacts or erases the region because of FW89.
  * At the next start: every unchecked report is copied, then marked checked (F8 -> F0, as the
- * stock's ChkExit); a damaged region, and one with less than the reserve and one and a half of the
- * longest report free, is rewritten with its newest records, read or not, a third of it at most;
- * FW89's firmware info and a turn-off record with the PMIC's reason follow. Those records are in a
- * file before the erase and until they are back, so a power cut loses none.
+ * stock's ChkExit). A region that is damaged or filling up is rewritten with its newest records;
+ * FW89's firmware info and a turn-off record with the PMIC's reason follow. In this order:
+ *  1. The longest report fits after every start, whatever /data and the heap do.
+ *  2. Unread crashes stay before read ones, new before old.
+ *  3. A power cut loses nothing: the records are in a file from before the erase until they are back.
+ * Without that file, or with a crash that couldn't be copied, the rewrite waits until the longest
+ * report no longer fits, then goes without 3, from RAM alone.
  */
 #pragma once
 
@@ -28,11 +31,16 @@
 
 #define EXITLOG_KIND    0x89u
 #define EXITLOG_RESERVE SIESEXIT_BOOT_RESERVE
-#define EXITLOG_KEEP    0x6000u /* what a compaction keeps at most */
+#define EXITLOG_KEEP    0x6000u /* what a rewrite keeps at most, a third of the region at most */
+#define EXITLOG_UNREAD  0xD800u /* and with unread crashes: two with the longest report */
 #define EXITLOG_REPORT  0x6000u /* the longest report, but a quarter of the region at most */
 #define EXITLOG_PART    (8u * SIESEXIT_PART_DATA) /* what is written, and checked, at once */
 #define EXITLOG_NOTE    0xFFFEu /* the number of the part that says what was cut */
-#define EXITLOG_BUF     (16u + SIESEXIT_COMPACT_SIZE(EXITLOG_KEEP)) /* with the file's header */
+/* The buffer for a rewrite: for all it may keep, the least that works with the file, and the least that
+ * keeps the newest crash's record. */
+#define EXITLOG_BUF       (16u + EXITLOG_UNREAD)
+#define EXITLOG_BUF_FILE  (16u + EXITLOG_KEEP)
+#define EXITLOG_BUF_LEAST 1024u
 
 /* FW89's firmware info: version, git id, build time, project "FW89", board (the stock's order:
  * build id, type, time, project, hardware id). */
@@ -110,10 +118,11 @@ struct exitlog_store {
 struct exitlog_open {
 	uint32_t damaged; /* the scan's flags the stock would erase the region for, 0: none */
 	int saved;        /* 0 no file was left, 1 its records are back, 2 it was put aside: the region
-	                   * has newer ones; or it can't be read: exitlog_boot_finish() gets no store */
+	                   * has newer ones; or it can't be read, and exitlog_boot_finish() gets no store */
 };
 /* At start, first: finishes a rewrite that the power cut, and scans; an erased region gets its
- * block header, a damaged one stays as it is. buf: EXITLOG_BUF bytes. */
+ * block header, a damaged one stays as it is. buf: up to EXITLOG_BUF bytes; below EXITLOG_BUF_FILE
+ * the store isn't looked at. */
 int exitlog_boot_open(siesexit_flash *f, struct siesexit_scan *s, const struct exitlog_store *store,
         uint8_t *buf, uint32_t buf_size, struct exitlog_open *out);
 /* The next unchecked exit record after *pos (0 at first), its offset and sequence: 1, or 0 at
@@ -121,16 +130,23 @@ int exitlog_boot_open(siesexit_flash *f, struct siesexit_scan *s, const struct e
 int exitlog_next_unchecked(siesexit_flash *f, const struct siesexit_scan *s, uint32_t *pos,
         uint32_t *off, uint16_t *seq, struct siesexit_exit *e);
 
-#define EXITLOG_ERR_UNSAVED (-20)
+enum exitlog_rewrite {
+	EXITLOG_NOT_NEEDED,
+	EXITLOG_WITH_FILE,
+	EXITLOG_FROM_RAM,  /* a cut would have lost it */
+	EXITLOG_PUT_OFF,   /* without the file, and the longest report still fits */
+};
 struct exitlog_boot {
-	int compacted;   /* 0 no, 1 yes, or the error; EXITLOG_ERR_UNSAVED: it needs it, but no store */
+	int rewrite;     /* enum exitlog_rewrite, or the error */
+	uint16_t unread; /* crashes that weren't copied, before the rewrite */
+	uint16_t dropped; /* of those, the ones the rewrite had no room for */
 	uint32_t free;   /* afterwards */
 	int info;        /* 0 written, 1 unchanged, or the error */
 	int turnoff;     /* 0 written, 1 none given, or the error */
 	uint16_t turnoff_seq;
 };
-/* At start, last: the rewrite if needed (buf: EXITLOG_BUF bytes), the firmware info, the turn-off
- * record (turnoff NULL: none). store NULL, as when a crash couldn't be copied: nothing is erased. */
+/* At start, last: the rewrite if needed, the firmware info, the turn-off record (turnoff NULL: none).
+ * store NULL: there is no file. buf: up to EXITLOG_BUF bytes, EXITLOG_BUF_LEAST at least. */
 int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
         const struct exitlog_store *store, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out);

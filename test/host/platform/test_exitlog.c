@@ -34,7 +34,8 @@ struct mem {
 	/* The power, for the flash and the file in /data: goes at the operation left counts to. */
 	long left; /* negative: never */
 	unsigned ops, saved_at; /* the operations so far, and at the last save */
-	bool off, no_data;
+	bool off;
+	enum data { DATA_OK, DATA_FULL, DATA_READONLY, DATA_MISSING, DATA_BAD_FILE, DATA_STATES } data;
 	uint8_t *file, *aside;
 	uint32_t file_len, aside_len;
 };
@@ -93,7 +94,7 @@ static int st_save(void *ctx, const void *data, uint32_t len) {
 	const bool was_off = m->off;
 	const bool on = powered(m);
 	m->saved_at = m->ops;
-	if (was_off || m->no_data)
+	if (was_off || m->data)
 		return -1;
 	m->file_len = on ? len : len / 2;
 	memcpy(m->file, data, m->file_len);
@@ -102,6 +103,10 @@ static int st_save(void *ctx, const void *data, uint32_t len) {
 
 static int st_load(void *ctx, void *buf, uint32_t size) {
 	struct mem *m = ctx;
+	if (m->data == DATA_BAD_FILE)
+		return -5;
+	if (m->data == DATA_MISSING)
+		return 0;
 	CHECK(m->file_len <= size, "the saved file fits");
 	memcpy(buf, m->file, m->file_len);
 	return (int)m->file_len;
@@ -109,7 +114,7 @@ static int st_load(void *ctx, void *buf, uint32_t size) {
 
 static int st_done(void *ctx, bool keep) {
 	struct mem *m = ctx;
-	if (!powered(m))
+	if (!powered(m) || m->data > DATA_FULL)
 		return -1;
 	if (keep) {
 		memcpy(m->aside, m->file, m->file_len);
@@ -230,7 +235,7 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	CHECK(exitlog_boot_open(&m.f, &s, &store, buf, sizeof(buf), &o) == 0 && !o.damaged && !o.saved, "%s: open", name);
 	CHECK(exitlog_next_unchecked(&m.f, &s, &pos, &off, &seq, &got) == 0, "%s: nothing yet", name);
 	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, &store, buf, sizeof(buf), &b) == 0 &&
-	                b.info == 0 && b.turnoff == 0 && b.turnoff_seq == 1 && b.compacted == 0,
+	                b.info == 0 && b.turnoff == 0 && b.turnoff_seq == 1 && !b.rewrite,
 	        "%s: first start (info %d turnoff %d seq %u)", name, b.info, b.turnoff, b.turnoff_seq);
 	stock_ok(&m, "first start");
 
@@ -312,8 +317,8 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	for (pos = 0; exitlog_next_unchecked(&m.f, &s, &pos, &off, &seq, &got) > 0;)
 		siesexit_mark(&m.f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED);
 	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, &store, buf, sizeof(buf), &b) == 0 &&
-	                b.compacted == 1 && b.free >= exitlog_crash_space(exitlog_report_max(&m.f)) + EXITLOG_RESERVE,
-	        "%s: compacted %d, free %u", name, b.compacted, (unsigned)b.free);
+	                b.rewrite == EXITLOG_WITH_FILE && b.free >= exitlog_crash_space(exitlog_report_max(&m.f)) + EXITLOG_RESERVE,
+	        "%s: compacted %d, free %u", name, b.rewrite, (unsigned)b.free);
 	stock_ok(&m, "compacted");
 	/* The newest crashes are still there though they were read, the last whole report too. */
 	uint32_t at_seq[2];
@@ -325,7 +330,7 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	        "%s: the last whole report kept", name);
 
 	/* The next start has room for the longest report: nothing to erase. */
-	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, &store, buf, sizeof(buf), &b) == 0 && !b.compacted,
+	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, &store, buf, sizeof(buf), &b) == 0 && !b.rewrite,
 	        "%s: compacted again", name);
 
 	/* A damaged region: the crash writes nothing. */
@@ -368,7 +373,7 @@ static void crash_loop(enum siesexit_layout layout, uint32_t size) {
 		}
 		CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, &store, buf, sizeof(buf), &b) == 0, "%s: finish %d",
 		        name, i);
-		compactions += b.compacted == 1;
+		compactions += b.rewrite == EXITLOG_WITH_FILE;
 		memset(report, i, sizeof(report));
 		const int before = m.erases;
 		CHECK(crash(&m, &e, report, sizeof(report)) == 0 && !g_out.cut && m.erases == before,
@@ -418,6 +423,8 @@ static void look_file(const uint8_t *file, uint32_t file_len, uint32_t len, uint
 	mem_free(&m);
 }
 
+static uint32_t g_buf_size = EXITLOG_BUF; /* of the next starts */
+
 /* A start as fw89_logs.c does it; copied[seq]: the crash's whole report went to /data. */
 static int start(struct mem *m, uint32_t len, uint8_t copied[SEQS], struct exitlog_open *o,
         struct exitlog_boot *b) {
@@ -427,26 +434,22 @@ static int start(struct mem *m, uint32_t len, uint8_t copied[SEQS], struct exitl
 	struct siesexit_exit e, off_rec;
 	uint32_t pos = 0, off;
 	uint16_t seq;
-	bool left = false;
 
 	memset(b, 0, sizeof(*b));
-	if (exitlog_boot_open(&m->f, &s, &store, buf, sizeof(buf), o) < 0)
+	if (exitlog_boot_open(&m->f, &s, &store, buf, g_buf_size, o) < 0)
 		return -1;
 	while (exitlog_next_unchecked(&m->f, &s, &pos, &off, &seq, &e) > 0) {
 		if (e.type != SIESEXIT_TYPE_TURNOFF) {
-			if (m->off || m->no_data) {
-				left = true;
+			if (m->off || m->data)
 				continue;
-			}
 			if (back(m, seq) == 0 && g_back_len == len && seq < SEQS)
 				copied[seq] = 1;
 		}
-		if (siesexit_mark(&m->f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED) < 0)
-			left = true;
+		siesexit_mark(&m->f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED);
 	}
 	exitlog_turnoff(&off_rec, 4, 100);
-	return exitlog_boot_finish(&m->f, &s, INFO, &off_rec, left || o->saved < 0 ? NULL : &store, buf,
-	        sizeof(buf), b);
+	return exitlog_boot_finish(&m->f, &s, INFO, &off_rec, o->saved < 0 ? NULL : &store, buf,
+	        g_buf_size, b);
 }
 
 enum region { NEARLY_FULL, DIRTY_TAIL, STATUS_FF, BAD_STATUS, NO_HEADER, REGIONS };
@@ -491,6 +494,143 @@ static void fill_region(struct mem *m, enum region how, uint32_t len) {
 		}
 }
 
+static const char *const g_states[] = {"/data fine", "/data full", "/data read-only", "/data missing",
+        "a file that can't be read"};
+
+/* A report of the longest kind, all its bytes seq's: whether it is whole in the region. */
+static bool whole_report(struct mem *m, uint16_t seq) {
+	return back(m, seq) == 0 && !g_notes[0] && g_back_len == exitlog_report_max(&m->f) &&
+	       g_back[0] == (uint8_t)seq && !memcmp(g_back, g_back + 1, g_back_len - 1);
+}
+
+/* The longest report; its sequence, 0: it isn't whole in the region. */
+static uint16_t long_crash(struct mem *m, uint16_t expected) {
+	static uint8_t report[EXITLOG_REPORT];
+	struct siesexit_exit e;
+
+	exitlog_turnoff(&e, 0, 0);
+	e.type = 7;
+	memset(report, expected, sizeof(report));
+	const int erases = m->erases;
+	const bool ok = crash(m, &e, report, exitlog_report_max(&m->f)) == 0 && !g_out.cut &&
+	                g_out.seq == expected && m->erases == erases;
+	return ok && whole_report(m, expected) ? expected : 0;
+}
+
+static uint16_t newest_seq(struct mem *m) {
+	struct siesexit_scan s;
+
+	siesexit_scan(&m->f, &s);
+	return s.seq;
+}
+
+/* Whatever /data does, and with little memory too, the start leaves room for the longest report, and
+ * the newest crash before it stays. */
+static void always_room(enum siesexit_layout layout, uint32_t size) {
+	static const uint32_t sizes[] = {EXITLOG_BUF, EXITLOG_BUF / 2, 1024};
+	struct mem m;
+	struct exitlog_open o;
+	struct exitlog_boot b;
+	uint8_t copied[SEQS];
+
+	for (int state = DATA_OK; state < DATA_STATES; state++)
+		for (int how = 0; how < REGIONS; how++)
+			for (unsigned k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+				uint8_t have[SEQS] = {0};
+				char name[96];
+				snprintf(name, sizeof(name), "%s, %s, %u bytes of memory", g_states[state], g_regions[how],
+				        (unsigned)sizes[k]);
+				mem_init(&m, size, layout);
+				fill_region(&m, how, 3500);
+				/* Not a byte more than the reserve is left. */
+				static const char pad[60];
+				struct siesexit_scan s;
+				siesexit_scan(&m.f, &s);
+				while (how == NEARLY_FULL &&
+				        siesexit_append(&m.f, &s, 0, 9, pad, sizeof(pad), EXITLOG_RESERVE) == 0)
+					;
+				m.data = state;
+				g_buf_size = sizes[k];
+				start(&m, 3500, copied, &o, &b);
+				stock_ok(&m, name);
+				look(&m, 3500, have);
+				CHECK(have[5] >= (k == 2 ? 1 : 2) && (k == 2 || have[4] >= 2), "%s: the unread crashes: %u %u",
+				        name, have[4], have[5]);
+				const uint16_t next = (uint16_t)(newest_seq(&m) + 1);
+				CHECK(long_crash(&m, next) == next, "%s: a crash then: %s %d, %u cut", name, g_out.step,
+				        g_out.err, (unsigned)g_out.cut);
+				stock_ok(&m, name);
+				start(&m, 3500, copied, &o, &b);
+				CHECK(k == 2 || whole_report(&m, next), "%s: its report after the next start", name);
+				mem_free(&m);
+			}
+	g_buf_size = EXITLOG_BUF;
+}
+
+/* Without /data nothing is erased as long as the longest report fits, and no start leaves less. */
+static void put_off(enum siesexit_layout layout, uint32_t size) {
+	static const char pad[60];
+	struct mem m;
+	struct siesexit_scan s;
+	struct exitlog_open o;
+	struct exitlog_boot b;
+	uint8_t copied[SEQS];
+	unsigned ways[4] = {0};
+
+	for (uint32_t used = 0x100; used < siesexit_capacity(&(siesexit_flash){.size = size, .layout = (uint8_t)layout});
+	        used += 0x3C1) {
+		mem_init(&m, size, layout);
+		m.data = DATA_FULL;
+		siesexit_scan(&m.f, &s);
+		siesexit_prepare(&m.f, &s);
+		const uint16_t first = long_crash(&m, 1);
+		siesexit_scan(&m.f, &s);
+		while (s.end < used && siesexit_append(&m.f, &s, 0, 9, pad, sizeof(pad), 0) == 0)
+			;
+		const uint32_t before = s.free;
+		CHECK(start(&m, 0, copied, &o, &b) == 0 && b.rewrite >= 0 && m.erases == (b.rewrite == EXITLOG_FROM_RAM),
+		        "%u used: start: %d", (unsigned)used, b.rewrite);
+		ways[b.rewrite]++;
+		CHECK(first == 1 && whole_report(&m, 1), "%u used: the unread crash", (unsigned)used);
+		const uint16_t next = (uint16_t)(newest_seq(&m) + 1);
+		CHECK(long_crash(&m, next) == next, "%u used, %u free, way %d: the next crash", (unsigned)used,
+		        (unsigned)before, b.rewrite);
+		mem_free(&m);
+	}
+	CHECK(ways[EXITLOG_NOT_NEEDED] && ways[EXITLOG_PUT_OFF] && ways[EXITLOG_FROM_RAM] && !ways[EXITLOG_WITH_FILE],
+	        "ways: %u %u %u", ways[0], ways[2], ways[3]);
+}
+
+/* A phone whose /data takes nothing and that crashes at every start with the longest report. */
+static void crash_loop_without_data(enum siesexit_layout layout, uint32_t size) {
+	enum { STARTS = 50 };
+	const char *name = layout == SIESEXIT_AHALF ? "a-half" : "contiguous";
+	uint8_t copied[SEQS];
+
+	for (int state = DATA_FULL; state < DATA_STATES; state++) {
+		struct mem m;
+		struct exitlog_open o;
+		struct exitlog_boot b;
+		uint16_t last = 0, before = 0;
+		mem_init(&m, size, layout);
+		m.data = state;
+		for (int i = 0; i < STARTS; i++) {
+			start(&m, 0, copied, &o, &b);
+			stock_ok(&m, name);
+			CHECK(!last || whole_report(&m, last), "%s, %s: start %d: the crash before", name, g_states[state], i);
+			CHECK(!before || whole_report(&m, before), "%s, %s: start %d: the one before that", name,
+			        g_states[state], i);
+			before = last;
+			last = (uint16_t)(newest_seq(&m) + 1);
+			CHECK(long_crash(&m, last) == last, "%s, %s: crash %d: %s %d, %u cut", name, g_states[state], i,
+			        g_out.step, g_out.err, (unsigned)g_out.cut);
+		}
+		printf("test_exitlog: %s, %s: %d rewrites in %d starts that all crash\n", name, g_states[state],
+		        m.erases, STARTS);
+		mem_free(&m);
+	}
+}
+
 /* Everything that could be read before the start can be read after the next one, whatever the power
  * does in between and with a crash that comes before the next start gets to EXIT, too. */
 static void nothing_lost(enum siesexit_layout layout, uint32_t size) {
@@ -509,23 +649,24 @@ static void nothing_lost(enum siesexit_layout layout, uint32_t size) {
 		fill_region(&m, how, LEN);
 		memcpy(base, m.p, size);
 
-		/* Without /data nothing is erased, and the next start still has all. */
+		/* Without /data all of them stay too, the last two still unread. */
 		uint8_t copied[SEQS] = {0}, have[SEQS] = {0};
-		m.no_data = true;
+		m.data = DATA_FULL;
 		start(&m, LEN, copied, &o, &b);
-		CHECK(b.compacted == EXITLOG_ERR_UNSAVED && !m.erases, "%s: no /data: %d", g_regions[how],
-		        b.compacted);
+		CHECK(b.rewrite == EXITLOG_FROM_RAM && m.erases == 1 && b.unread == 2 && !b.dropped,
+		        "%s: no /data: %d", g_regions[how], b.rewrite);
 		look(&m, LEN, have);
 		for (int seq = 1; seq <= 5; seq++)
 			CHECK(have[seq] == (seq < 4 ? 3 : 2), "%s: no /data: seq %d: %u", g_regions[how], seq, have[seq]);
 
 		memcpy(m.p, base, size);
-		m.no_data = false;
+		m.data = DATA_OK;
 		m.ops = 0;
+		m.erases = 0;
 		memset(have, 0, sizeof(have));
-		CHECK(start(&m, LEN, copied, &o, &b) == 0 && b.compacted == 1 && m.erases == 1 &&
+		CHECK(start(&m, LEN, copied, &o, &b) == 0 && b.rewrite == EXITLOG_WITH_FILE && m.erases == 1 &&
 		                !o.damaged == (how == NEARLY_FULL) && !m.file_len && copied[4] && copied[5],
-		        "%s: start %d, flags %x", g_regions[how], b.compacted, (unsigned)o.damaged);
+		        "%s: start %d, flags %x", g_regions[how], b.rewrite, (unsigned)o.damaged);
 		stock_ok(&m, g_regions[how]);
 		look(&m, LEN, have);
 		for (int seq = 1; seq <= 5; seq++)
@@ -711,6 +852,12 @@ int main(void) {
 	crash_loop(SIESEXIT_CONTIGUOUS, 0x20000);
 	nothing_lost(SIESEXIT_AHALF, 0x40000);
 	nothing_lost(SIESEXIT_CONTIGUOUS, 0x20000);
+	always_room(SIESEXIT_AHALF, 0x40000);
+	always_room(SIESEXIT_CONTIGUOUS, 0x20000);
+	put_off(SIESEXIT_AHALF, 0x40000);
+	put_off(SIESEXIT_CONTIGUOUS, 0x20000);
+	crash_loop_without_data(SIESEXIT_AHALF, 0x40000);
+	crash_loop_without_data(SIESEXIT_CONTIGUOUS, 0x20000);
 	odd_record();
 	mark();
 	if (g_fail)

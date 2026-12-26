@@ -166,23 +166,29 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
 - **A Spansion S75:** the writer clears the volatile protection bit of the 32 KiB sector around each
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
-- **At the next start** the `logs` thread copies each unchecked FW89 record to `crash-<n>.log` and
-  marks it checked. On SGOLD2 it also adds a turn-off record with the PMIC's reason, and compacts
-  the region when one and a half of the longest report no longer fit (on the S75, below 43 KiB free
-  of 128). The newest records stay, a third of the region and 24 KiB at most, with crashes and
-  reports that the stock's own compaction would drop as already read. A compaction's erase holds `/data`'s MTD lock, because the
-  region shares a read-while-write partition with the end of `/data`.
-- **A damaged region is rewritten the same way, not thrown away.** The start first copies the
-  unchecked crashes in front of the damage, then the newest records there go back under a new block
-  header. Damaged is what a stock crash would erase the region for: a written byte behind the last
-  record, a broken header, a status byte outside the accepted set.
-- **No erase loses anything a reader could still find.** The records that stay are written to
-  `exit.sav` before the erase and the file goes once they are back and read back right. After a cut
-  the next start does the write-back again from it. If a crash was written after the cut, before that
-  start got there, the region stays and the file becomes `exit-old.sav`: four words (magic, bytes of
-  records, bytes of blobs, CRC-32) and the records in the stock's format. As long as a crash couldn't
-  be copied or `/data` doesn't take the file (full, read-only), nothing is erased, and a region that
-  is full takes no new crash.
+- **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it
+  read. On SGOLD2 it also adds a turn-off record with the PMIC's reason. It doesn't wait for a `/data`
+  that can't be mounted.
+- **Then it rewrites the region if it is damaged or filling up.** Damaged is what a stock crash would
+  erase the region for: a written byte behind the last record, a broken header, a status byte outside the
+  accepted set; the records in front of the damage stay. Filling up is less room than one and a half of
+  the longest report (on the S75, below 43 KiB free of 128). The erase holds `/data`'s MTD lock, because
+  the region shares a read-while-write partition with the end of `/data`. In this order
+  ([D180](decisions.md)):
+  1. **After every start the longest report fits,** whatever `/data` and the heap do.
+  2. **The newest records stay, unread crashes first,** each with its report and firmware info. Read ones
+     get a third of the region and 24 KiB at most; unread ones up to 54 KiB, on the EL71 family 42: at
+     least the two newest with the longest report. An older unread one that no longer fits is dropped,
+     and the log says how many.
+  3. **A power cut loses nothing.** The records that stay are in `exit.sav` from before the erase until
+     they are back and read back right; after a cut the next start writes them back from it. If a crash
+     was written after the cut, before that start got there, the region stays and the file becomes
+     `exit-old.sav`: four words (magic, bytes of records, bytes of blobs, CRC-32) and the records in the
+     stock's format.
+- **Without `exit.sav`** the rewrite waits until the longest report no longer fits, then goes from RAM
+  alone, where a cut in those seconds loses the records. That is so when `/data` is full, read-only or
+  missing, a crash couldn't be copied, `exit.sav` can't be read or memory is short. With no memory at all,
+  1 KiB of static memory keeps the newest crash's record.
 - A RAM-boot image contains none of this code (`tools/ramboot/check_flash_writes.py`).
 
 Lines:
@@ -192,11 +198,15 @@ crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…)[, cut], stopp
 crash: report not written to EXIT: <why>
 crash: the rest not written to EXIT: <why>
 logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq <n>: <FILE> pc <pc> <ExitString>
-logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, … bytes free
+logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, <way>, … bytes free
 logs: EXIT damaged (flags 0x<siesexit's SIESEXIT_F_*>)
 logs: EXIT: the power went while it was rewritten, its records are back (1)
-logs: EXIT not compacted: its records could not be saved in /data (-20, …)
+logs: EXIT: <n> crash(es) not copied to /data, <n> dropped for room
+logs: EXIT not compacted: <error> (flash: …)
 ```
+
+`<way>` is `compacted` (with `exit.sav`), `compacted from RAM`, `not compacted without its file yet` (the
+longest report still fits), `not compacted` (no need) or `compaction failed` (the flash).
 
 **Crash sound.** At the end of a panic an SGOLD2 flash image plays two clicks 150 ms apart on the
 PMIC's key-click generator, a tone of its own so that it can be told from the stock's
@@ -266,10 +276,12 @@ hold the log's last line and have a whole report's size; Exit log must show it, 
 be gone. For a deep sleep that doesn't end it is the mark. The command is in debug images only, and
 `tools/fw89.py` refuses a release image that holds it. `test_exitlog` starts a phone 200 times that
 crashes at every start: no erase in the crash, a compaction every seventh start, each report whole.
+With `/data` full, read-only or missing, `exit.sav` unreadable or little memory, a full and a damaged
+region must each take the longest report after the start, and 50 crashes in a row the two newest whole.
 It also cuts the power during a start with a full region and with each kind of damage, at the file, the
 erase and along the write-back, then again in the next start or with a crash before it: every crash
 must still be there with its report.
 
-`test/emu/logs_test.py` (crash, stop, reports after a power cycle, a full and a damaged region; `--spansion`: the S75 with a
+`test/emu/logs_test.py` (crash, stop, reports after a power cycle, a full and a damaged region, a full one without `/data`; `--spansion`: the S75 with a
 Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
 `test_exitlog`, `flashmap.cfi_amd_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).

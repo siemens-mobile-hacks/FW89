@@ -26,6 +26,8 @@
    IRQs on, holding /data's lock), logs "compacted", and /data still reads and writes after it.
 9. A third crash, and a written byte behind EXIT's last record: the start copies the crash, rewrites
    the region and keeps every crash that was in it, and leaves no exit.sav behind.
+10. EXIT full and /data not mountable: the start compacts EXIT from RAM, a crash writes its whole
+   report, and the next start leaves it unread in EXIT.
 Every start after a run that did not end with a switch-off says so from the end of its log ("logs:
 the last run ended without a switch-off"), and a start after a switch-off doesn't.
 After every power cycle the EXIT region passes a model of the stock's checks (nothing that would
@@ -488,6 +490,44 @@ def damaged(a, phone, name, failures):
           flush=True)
 
 
+def no_data(a, phone, name, failures):
+    """No volume in /data's flash can be mounted, and EXIT is full: a crash still finds room, and
+    its report stays in EXIT over the next start."""
+    emu_ok('stop', name)
+    flash = power_cycle(a, name, 50)
+    fill_exit(a.board, flash, 0x1800)
+    m = json.loads((ROOT / 'build' / f'{a.board}-debug' / 'gen/flashmap.json').read_text())['flash']
+    data = bytearray(Path(flash).read_bytes())
+    r = next(r for r in m['region'] if r['name'] == 'data')
+    start = r['start'] - m['base']
+    for block in range(start, start + r['size'], m['block']):
+        for at in (block, block + m['block'] - 32):
+            data[at:at + 32] = bytes(32)
+    Path(flash).write_bytes(bytes(data))
+    if not boot(a, name, flash) or \
+            not phone.wait_after(0, r'logs: EXIT \d+ crash[^\n]*, compacted from RAM,', 60):
+        failures.append('no /data: a full EXIT is not compacted from RAM')
+        return
+    if 'dmesg.log' in (phone.output('ls /data/fw89var/logs') or ''):
+        failures.append('no /data: it is mounted all the same')
+    seq = crash(phone, failures)
+    if seq is None:
+        return
+    flash = power_cycle(a, name, 51)
+    whole = Exit(a.board, flash).report(seq)
+    if not boot(a, name, flash) or \
+            not phone.wait_after(0, r'logs: EXIT: 1 crash not copied to /data, 0 dropped', 60):
+        failures.append('no /data: the start after the crash does not name it')
+    emu_ok('stop', name)
+    after = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
+    stock_safe(after, 'without /data', failures)
+    if whole[0] is None or after.report(seq)[0] != whole[0] or set(after.report(seq)[1]) != {0xF8}:
+        failures.append(f'no /data: the report of seq {seq}: {whole[2]} {after.report(seq)[2]}')
+    else:
+        print(f'logs: without /data: EXIT compacted from RAM, then seq {seq} with {len(whole[0])} bytes '
+              'stays unread in it', flush=True)
+
+
 def installed(a, base, flash):
     """The phone as a user has it: the stock's volumes and its EXIT log stay, for only these
     volumes' sectors are made writable at the mount."""
@@ -625,6 +665,7 @@ def check(a, base, name):
         # The last run's flash, for a stock boot on top (doc/hw/exit-crashlog.md, "Tests").
         shutil.copyfile(ROOT / 'build/run' / name / 'flash.bin',
                         ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}-exit.bin')
+        no_data(a, phone, name, failures)
     finally:
         emu_ok('stop', name)
     return failures
