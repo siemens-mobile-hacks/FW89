@@ -28,6 +28,13 @@ own document.
 | What | FW89 | Stock | Why not |
 |---|---|---|---|
 | Asking the SIM every 27 s whether it is still there | Notices a dead card when it next needs it, then tries again after 5 s and every 60 s | A STATUS command every 27 s; one wrong answer means "removed" (A0CCABE6, A0CCADB2) | The card can't be taken out without the battery. Each question costs a little power, and a card that misses one answer would lose the network for nothing ([hw/sim.md](hw/sim.md), "Lost answer bytes") |
+| "Room again" for the network after a full mailbox | Remembered in RAM. After a restart in between only a delete from a full mailbox reports it | Kept on the SIM (EF-SMSS) and reported at the next start (A0E2F144, A0F00A42) | Held messages may only come later. The network also tries by itself |
+| Class 2 messages ("for the SIM") | Go to the phone's mailbox like all others | Stored on the SIM only, and refused when it is full (A0E2F490, A0E2F1AC) | The mailbox has more room than 20 slots, and *Copy to SIM* puts a message on the card |
+| The SIM's REFRESH of kind 4 (reset) | Refused as beyond the phone's capabilities. Changed files are read again with the kinds 0 to 3 | Detaches, switches the card off and starts it again (A092E138) | A reset needs the PIN again, and cards announce changed files with the other kinds |
+| The SIM's REFRESH of kinds 0 to 3 | Answered before the files are read again, all of them for each kind, with a new registration | Answered after the work. Kinds 1 to 3 keep the registration (A092E3B6, A092DE32) | Seconds without service after a rare event, instead of a second way to read the card |
+| MODIFY of the network during a call | MODIFY REJECT, the call goes on | No answer, the call goes on (A0E2A7DE) | The network needn't wait for its timer |
+| Forbidden networks after a failed read of the SIM's list | Remembered in RAM, not written | Written over the card's list (A0CE83B6) | The card keeps its entries |
+| Channels kept for the next start | Up to four networks | The last network (A0E3A59C) | Borders and two operators' areas |
 | Codes for call forwarding, barring, waiting and number hiding | Sent as USSD, as typed. Networks that don't take them that way refuse them | Turned into the supplementary service operations (A092FDC6, A09B66C0) | Much code for codes that few people type. Codes that carry a PIN or PUK are never sent |
 | Attributes that a PC sets over OBEX (read-only, hidden, system) | Refused with an error | Stored | FW89's file systems keep only write protection, and saying "done" would be false ([obex.md](obex.md)) |
 
