@@ -6,6 +6,7 @@
  * power loss and an RTCBAD (supply drop) reset the counter once and clear RTCBAD, so the start
  * after that finds the clock running. Built for the PMB8875 (SGOLD) and the PMB8876 (SGOLD2).
  */
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -135,7 +136,64 @@ static void test_snapshot(void) {
 	CHECK_INT(fake_rtc_alarm(), 0xffffad00);
 }
 
+static void test_alarm(void) {
+	uint32_t at = 0;
+
+	fake_rtc_power_on_reset();
+	start();
+	CHECK_INT(hal_rtc_alarm_set(SET_TIME + 60), -EAGAIN); /* the marker of a time never set stays */
+	CHECK_INT(fake_rtc_alarm(), 0xffffadad);
+	CHECK_INT(rtc_write(SET_TIME), 0);
+	CHECK_INT(hal_rtc_alarm_get(&at), 0);
+	CHECK_INT(hal_rtc_alarm_set(0xffffadad), -EINVAL);
+	CHECK_INT(hal_rtc_alarm_set(SET_TIME + 60), 0);
+	CHECK_INT(hal_rtc_alarm_get(&at), 1);
+	CHECK_INT(at, SET_TIME + 60);
+	CHECK(!hal_rtc_alarm_fired());
+
+	/* Another clock setting keeps it. */
+	CHECK_INT(rtc_write(SET_TIME + 10), 0);
+	CHECK_INT(hal_rtc_alarm_get(&at), 1);
+	CHECK_INT(at, SET_TIME + 60);
+
+	/* It switches the phone on: known at that start, off for the next. */
+	fake_rtc_switched_off(OFF_FOR);
+	CHECK(fake_rtc_request());
+	CHECK(hal_rtc_alarm_fired());
+	start();
+	CHECK(rtc_alarm_started());
+	CHECK(!fake_rtc_request());
+	CHECK_INT(hal_rtc_alarm_get(&at), 0);
+	CHECK_INT(rtc_state(), RTC_STATE_OK);
+	CHECK_INT(now(), SET_TIME + 10 + OFF_FOR);
+	fake_rtc_switched_off(OFF_FOR);
+	start();
+	CHECK(!rtc_alarm_started());
+
+	/* Left armed by another firmware, not reached yet: it never fires. */
+	CHECK_INT(hal_rtc_alarm_set(now() + 2 * OFF_FOR), 0);
+	fake_rtc_switched_off(OFF_FOR);
+	start();
+	CHECK(!rtc_alarm_started());
+	fake_rtc_switched_off(2 * OFF_FOR);
+	CHECK(!hal_rtc_alarm_fired());
+	start();
+	CHECK(!rtc_alarm_started());
+
+	/* A time that is only a guess has no alarm. */
+	CHECK_INT(hal_rtc_alarm_set(now() + 60), 0);
+	rtc_next_is_guess();
+	CHECK_INT(rtc_write(SET_TIME), 0);
+	CHECK_INT(hal_rtc_alarm_get(&at), 0);
+	fake_rtc_switched_off(OFF_FOR);
+	start();
+	CHECK_INT(rtc_state(), RTC_STATE_NOT_SET);
+	CHECK(!rtc_alarm_started());
+	CHECK(fake_rtc_closed());
+}
+
 int main(void) {
+	test_alarm();
 	test_snapshot();
 	test_guess();
 	test_time_survives();

@@ -162,7 +162,7 @@ static int jbt_init(void) {
 	int ret = 0;
 
 	gram_mode = (struct panel_mode){.mirror_x = MOUNTED_UPSIDE_DN};
-	panel_reset(110);
+	panel_reset(120);
 	for (int i = 0; i < 3 && ret == 0; i++) {
 		ret = write_index(REG_OSCILLATION);
 		hal_msleep(1);

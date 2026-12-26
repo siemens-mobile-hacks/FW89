@@ -69,7 +69,9 @@ TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio',
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
-PMIC_STOCK_KEYS = {'types', 'unknown', 'supply_control', 'light', 'rf_voltage', 'supplies_card',
+PMIC_START_MAX = 10
+PMIC_START_NEVER = {0x0E, 0x10}  # POWER, CHARGE_CONTROL
+PMIC_STOCK_KEYS = {'types', 'unknown', 'start', 'light', 'rf_voltage', 'supplies_card',
                    'switch_mux_5_mask'}
 # SCU_CHIPID's CHIPD field by the bsp's CPU type (the bsp's pmb887x_regs.h; boot-handover.md fact 44).
 CHIP_IDS = {'pmb8875': 0x1A00, 'pmb8876': 0x1B00, 'pmb8877': 0x1C00}
@@ -416,7 +418,9 @@ def _charging(c, overlay):
 
 def _battery(c, overlay):
     table = c.table(overlay, 'battery', '')
-    c.only(table, {'curve', 'cutoff_mv', 'cutoff_floor_mv', 'start_min_mv'}, 'battery.')
+    adapt = {'cutoff_loaded_mv', 'cutoff_loaded_max_mv', 'cutoff_min_mv', 'cutoff_max_mv',
+             'burst_drop', 'burst_drop_low', 'burst_drop_max'}
+    c.only(table, {'curve', 'cutoff_mv', 'cutoff_floor_mv', 'start_min_mv'} | adapt, 'battery.')
     curve = table.get('curve')
     if not isinstance(curve, list) or not 2 <= len(curve) <= BATTERY_POINTS_MAX or not all(
             isinstance(p, list) and len(p) == 2 and all(
@@ -433,7 +437,33 @@ def _battery(c, overlay):
     cutoff = c.int(table, 'cutoff_mv', 'battery.', 2000, points[-1][0])
     floor = c.int(table, 'cutoff_floor_mv', 'battery.', 2000, cutoff)
     start = c.int(table, 'start_min_mv', 'battery.', 2000, 5000)
-    return {'curve': points, 'cutoff_mv': cutoff, 'cutoff_floor_mv': floor, 'start_min_mv': start}
+    out = {'curve': points, 'cutoff_mv': cutoff, 'cutoff_floor_mv': floor, 'start_min_mv': start,
+           'adapt': None}
+    if adapt & set(table):
+        out['adapt'] = _battery_adapt(c, table, cutoff, floor)
+    return out
+
+
+def _battery_adapt(c, table, cutoff, floor):
+    def row(value, name, n):
+        if not isinstance(value, list) or len(value) != n or not all(
+                isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 1000 for v in value):
+            c.fail(f'"battery.{name}" must be {n} integers of 1-1000 mV')
+        return value
+
+    drop = table.get('burst_drop')
+    if not isinstance(drop, list) or len(drop) != 3:
+        c.fail('"battery.burst_drop" must have a row for each of the 3 bands')
+    top = c.int(table, 'cutoff_loaded_max_mv', 'battery.', floor, 5000)
+    return {
+        'loaded_mv': c.int(table, 'cutoff_loaded_mv', 'battery.', floor, top),
+        'loaded_max_mv': top,
+        'idle_min_mv': c.int(table, 'cutoff_min_mv', 'battery.', 2000, cutoff),
+        'idle_max_mv': c.int(table, 'cutoff_max_mv', 'battery.', cutoff, 4095),
+        'drop': [row(r, f'burst_drop[{i}]', 6) for i, r in enumerate(drop)],
+        'drop_low': row(table.get('burst_drop_low'), 'burst_drop_low', 3),
+        'drop_max': row(table.get('burst_drop_max'), 'burst_drop_max', 3),
+    }
 
 
 def _pmic_stock(c, overlay):
@@ -457,7 +487,14 @@ def _pmic_stock(c, overlay):
                 c.fail(f'"{ctx}{key}" must be two values 0-0xFF')
             values[key] = tuple(pair)
         values['switch_mux_5_mask'] = c.int(e, 'switch_mux_5_mask', ctx, 0, 0xFF)
-        values['supply_control'] = c.int(e, 'supply_control', ctx, 0, 0xFF, required=False)
+        start = e.get('start', [])
+        if not isinstance(start, list) or len(start) > PMIC_START_MAX or not all(
+                isinstance(w, list) and len(w) == 2 and all(
+                    isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xFF for v in w)
+                and w[0] not in PMIC_START_NEVER for w in start):
+            c.fail(f'"{ctx}start" must be at most {PMIC_START_MAX} [register, value] pairs 0-0xFF, '
+                   'none of charging or power')
+        values['start'] = [tuple(w) for w in start]
         if e.get('unknown') is True:
             if 'types' in e or unknown is not None:
                 c.fail(f'{ctx[:-1]}: one entry has unknown = true, and no "types"')

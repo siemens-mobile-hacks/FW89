@@ -37,12 +37,5 @@ int hal_pmic_audio_init(void) {
 		ret = hal_pmic_write_seq(muted, N(muted));
 	if (ret == 0)
 		ret = hal_pmic_update(D1094XX_SUPPLY_VOLTAGE_2, AUDIO_MODES, AUDIO_MODES);
-	/*
-	 * The stock's whole SUPPLY_ENABLE_1 with bit 4 on (0x1D, doc/hw/pmic.md facts 4, 28), in RAM
-	 * boot and flash builds alike (D42): a read-modify-write would keep the regulators the stock
-	 * switches off and make a value the stock never writes (0x3F).
-	 */
-	if (ret == 0)
-		ret = hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, hal_pmic_stock()->supplies_card_on);
 	return ret;
 }

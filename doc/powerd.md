@@ -82,7 +82,7 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
 1. **Used capacity** in per mille from the board's idle curve, linear between points
    (`[battery] curve` in `boards/<board>.toml`): EL71 fact 15, S75 fact 16.
 2. **Capacity** = 100 − 100 · used(mV) / used(cut-off), clamped to 0–100 (fact 17). Cut-off:
-   EL71 3480 mV, S75 3450 mV, the stock's defaults for the idle curve (fact 19).
+   "The empty voltage" below.
 3. **Shown level** through the stock's three segments (fact 18): capacity 0–50 → 0–60 %,
    50–80 → 60–90 %, 80–100 → 90–100 %.
 4. **Estimate of the unloaded voltage** (`src/gauge.c`, FW89's own; the stock measures the load
@@ -120,13 +120,19 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
 6. **Empty** (D45). Without a charger, either condition below
    triggers the empty alert.
    - for 30 s (`GAUGE_EMPTY_HOLD_MS`): the median reading **without load** at or below the idle
-     cut-off (EL71 3480, S75 3450, S68 3485 mV; fact 19), or the **estimate** (step 4) at or
+     cut-off ("The empty voltage" below), or the **estimate** (step 4) at or
      below it once the held level has come down to 0;
    - for 10 s (`GAUGE_FLOOR_HOLD_MS`): the median reading **at any load** at or below the
      **floor**, the lowest loaded cut-off the stock adapts to (fact 19: EL71 3210, S75 3190;
      S68 3180, [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_floor_mv` in the board file.
 
-   Above the floor, the loaded reading alone cannot trigger shutdown. The stock firmware
+   - at once, without the countdown: a **collapse in transmit bursts** (fact 46): the lowest reading
+     taken in a burst since the last check at or below 3050 mV, and the ordinary reading, one between
+     bursts, below 3510 mV. The bursts' readings come from the strobe in layer 1's transmit window
+     (`hal/adc_burst.h`), one in 12 bursts; without any the test isn't made. powerd logs `powerd:
+     battery collapses in transmit bursts: low=… of <n> high=…` and switches off as "battery-empty".
+
+   Above the floor, one reading under any other load cannot trigger shutdown. The stock firmware
    normally compares its loaded cut-off (EL71 3400 mV) with a slowly changing average
    (facts 37–38). FW89 uses a five-reading median and requires a sustained drop. Each timer
    resets as soon as its condition clears. The floor applies even when the gauge still shows
@@ -137,15 +143,18 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
    The readings restart at a plug and an unplug (the voltage jumps), but the capacity is kept.
    While a charger powers the phone (wait, active, full) the gauge reads the AMC cycle's L (see
    "Charging supervision"), as the stock's GetAkku(0, 6); its estimate follows L without offsets
-   and never raises the level. With a supply that gives nothing it converts on its own every 5 s,
+   and never raises the level by itself. With a supply that gives nothing it converts on its own every 5 s,
    as on the battery: such a cycle lasts 30 s, and one low sample in it (a transmit burst), read
    six times, would pass the empty test's 10 s hold and switch the phone off.
    - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
      the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
    - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
      2 charging, 3 full, 4 fault, 5 paused): full after a lower status → 100; charging after
-     full → 100; charging after a fault or a pause restarts the estimate; charging with a capacity
-     below 80 → the plug-in capacity. Then, except while full, a measurement every 60 s (5 s at
+     full → 100; charging after a fault or a pause restarts the estimate, and after any of the three
+     the plug-in capacity is the capacity. **Charging raises the plug-in capacity** by 1 a minute up to
+     80, and to 81 (or the capacity) when the pulsed path is near its target (−60 ≤ e < 10); a
+     capacity below 80 becomes the plug-in capacity. So an unplug after a partial charge from nearly
+     empty isn't low at once, and the first measurements take away what the voltage doesn't bear. Then, except while full, a measurement every 60 s (5 s at
      10 or below) that only lowers it.
    - **Charger out:** the capacity is kept (100 after a full charge) and falls from there as
      without a charger.
@@ -154,12 +163,18 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
    measurements, as the stock's. FW89 adds the empty test of step 6 there, so the alerts and the
    switch-off still come.
 
-A session's start and the offsets are not kept: across a restart the gauge starts again from the
-first readings.
+**Across a restart** (fact 47) powerd keeps the capacity, the estimate in mV and whether a charger was
+in, packed in one number in FW89's own file `/data/fw89var/settings/battery` (not the stock's EEPROM
+block). It is saved when the level shown passes a step of ten and at a switch-off or restart, never
+for a faked battery. The next start's first readings keep the saved capacity when it is lower than the
+voltage's and the voltage's level moved by no more than 25 points up or 33 down since, or a charger was
+in at the save; otherwise the voltage decides, as after a change of battery. So a rest doesn't raise
+the level at a restart, and a start with a charger in doesn't take the charging voltage's. The learned
+offsets are not kept.
 
 **The level shown while charging** (D121; `src/display.c`). Reporting only: `percent` rises while a
 supply charges, `capacity` and everything the gauge decides (alerts, switch-off) stay the stock's,
-whose gauge holds the plug-in level until "full". From the plug-in level the estimate rises, never
+whose gauge rises in steps of 1 a minute (step 7). From the plug-in level the estimate rises, never
 falling while plugged, at most 2 % a minute at duty 100 (scaled by the duty), toward the curve's
 level of L − 200 mV and, on the pulsed path below the cap, the duty's taper (90 at duty 95 to 99 at
 duty 20); at most 99 until "full", 100 at "full". The 200 mV is L's lift over the resting voltage
@@ -215,22 +230,40 @@ long time keeps the offset learned at its start, so a heavy load running at the 
 minutes keeps the level high until the next rest. The level can fall several points at one
 measurement, as the stock's does.
 
-**Emulator levels:** the tests run at `tools/emu/emu.py`'s 3800 mV: EL71 3802 mV → 55 %, S75
-3772 mV → 37 %, S68 3831 mV → 64 %. At 3700 mV: EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV →
-capacity 11 → 13 %; S68 3631 mV → capacity 3 → 3 %, low, not empty. The stock EL71 shows 15 % at its
-own reading of 3746 mV (fact 23), with its adapted cut-off; the stock S68 shows 2 % at the same
-3631 mV and runs on (fact 27).
+**Emulator levels:** the tests run at `tools/emu/emu.py`'s 3800 mV, each with the cut-off its
+dump's stock learned: EL71 3802 mV → 52 %, S75 3772 mV → 37 %, S68 3830 mV → 63 %. At 3700 mV:
+EL71 3715 mV → capacity 15 → 18 %; S75 3686 mV → capacity 11 → 13 %; S68 3631 mV → capacity 3 → 3
+%, low, not empty. The stock EL71 shows 15 % at its own reading of 3746 mV (fact 23), with its
+adapted cut-off; the stock S68 shows 2 % at the same 3631 mV and runs on (fact 27).
+
+**The empty voltage** (`src/cutoff.c`; hw/battery.md facts 48-51) adapts to the phone's battery as the
+stock's does. powerd starts with the pair of cut-offs it learned itself (`/data/fw89var/settings/battery`),
+else the pair the phone's stock firmware learned (EEFULL block 0x13E5, only read), else the board's
+defaults (idle: EL71 3480, S75 3450, S68 3485 mV); a pair outside the board's limits isn't taken. On a
+dedicated channel, once a minute without a charger, it takes the drop from the reading between
+transmit bursts to the lowest in them (at least 11 readings), the power control level and the
+temperature, and works out the loaded cut-off and from it the idle one. The idle one is the gauge's
+cut-off in steps 2 and 6, always within the board's limits (EL71 3260-4050 mV). powerd logs `powerd: empty
+voltage idle=<mV> loaded=<mV> from <FW89|the stock|the board|bursts>` at the start and at a change of 10 mV.
+Unlike the stock: one pair for all bands; the drops expected at the lower levels stay the board's table,
+they aren't learned; the rise from the loaded to the idle cut-off is the EL71's battery type 2 on every
+board, as FW89 doesn't identify the battery; the band is the serving cell's; the loaded cut-off isn't
+compared itself, step 6's floor stays the lowest one.
 
 Not used, and why:
-- the loaded curve and the adapted cut-off (fact 19): they depend on the stock's measurement of the
-  load, which FW89 doesn't have; FW89 learns the load's offset instead (step 4) and uses only the
-  lowest adapted cut-off, as the floor of step 6;
+- the loaded curve and the loaded cut-off under load: they depend on the stock's measurement of the
+  load, which FW89 doesn't have; FW89 learns the load's offset instead (step 4) and uses the
+  lowest loaded cut-off as the floor of step 6;
 - the battery type (the curves per type, fact 14): FW89 uses the curve the stock picked on each
   phone; identifying the type on real phones is an open question in battery.md;
 - the stock's two class averages: FW89 keeps one, of the estimate (step 4), with the limits of
   the stock's class without load, which is what the estimate stands for.
 
 **Open:**
+- To test on a phone: a call of some minutes on battery; the `empty voltage` lines should settle near the
+  pair at the start, when that came from the stock.
+- To test on a phone: after a call, `battery collapses` lines should be rare; many of them on a good
+  battery would mean that the collapse voltage is reached by a normal burst's sag.
 - To confirm on a phone: the screen's real sag (under 20 mV in one EL71 log), and that a minute with
   the screen off is enough rest for the readings to stand for the rested voltage.
 - Whether the floor leaves enough margin for flash writes on an aged cell.
@@ -239,10 +272,6 @@ Not used, and why:
   plug-in. The drop came only without charge current, so the battery was under an extra load or
   behind a resistance (a re-seated battery, or a load left on by the reset). The codes in the
   start's lines will tell a conversion from a real voltage.
-- Keeping the gauge across a restart (proposed, not decided), used only if the first readings'
-  level is within about 15 points: in noinit SRAM (survives a reset, not a PMIC switch-off; which
-  blocks a real SCU reset clears is unknown, [hw/watchdog.md](hw/watchdog.md) fact 26), or in
-  `/data` at switch-off and every few minutes (a flash write per record; the RTC gives its age).
 
 ## Alerts and switch-off
 
@@ -494,13 +523,22 @@ STM as the system tick's). The interrupt walks the stock's 89-slot channel ring 
 the 44 battery slots, converts the battery at the end of the tick, before it switches PM_CHARGE_UC
 (`hal_adc_measure_irq()`; skipped while a thread converts). powerd's `battery` thread sorts the
 samples into cycles: 700 ms while waiting or charging, 30 s otherwise (fact 69), a slow cycle
-converting only its last lap. A cycle's lowest sample is L and its highest H; a cycle without a
-battery sample keeps the last values (fact 73). This is the stock's charge-only sampling (ADC mode
-2, fact 74) in every mode. The stock's sampling once per paging block when camped (fact 73) is not
-done: FW89 also samples during transmit bursts, which the stock leaves out of L. The stock's mode 2
+converting only its last lap. The last cycle's lowest sample is L; H is the highest sample of every
+cycle since the last check (`amc_take_high()`, facts 32, 56), so a peak anywhere in the 5 s counts. A
+cycle without a battery sample keeps the last values (fact 73), as does H at 2800 mV or less. This is
+the stock's charge-only sampling (ADC mode 2, fact 74) in every mode; the stock's sampling once per
+paging block when camped (fact 73) is not done. The stock's mode 2
 converts every 5.188 ms, free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's
 end, so at duty 95 its L has the off tick's full 4.6 ms of rest where the stock's best off-period
 sample has 0–4.6 ms (median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle.
+
+**Samples in transmit bursts** (fact 78). A burst pulls the voltage down by its current through the
+battery, so a sample in one shows the battery emptier than it is and would keep the current on longer.
+The TPU driver knows the running window's TXON and TXOFF (`hal_tpu_transmitting()`), and the tick marks
+a conversion that overlaps them or the half millisecond after. A marked sample stays out of L and the
+in-pulse L; H still takes it. A cycle with nothing else counts as one without a battery sample. The tick
+is as long as a GSM frame, so one that meets a burst would meet every one: after a marked sample one
+tick is 2 ms short, which moves the next samples (and once, by 2 ms, the pulse) out of the burst.
 
 **With the radio on, and the in-pulse limit** (D121). While layer 1 runs the check's L is the
 cycle's lowest sample taken in a pulse (when it has one), as the stock's camped L mostly is at a
@@ -514,14 +552,16 @@ PMIC's VBATT overvoltage threshold is not known: 4426 mV in a pulse has been see
 and it trips on in-pulse peaks FW89 may not sample.
 
 **Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
-the board temperature (`power_temperature_read()`) and runs one check on the last cycle's H and
-L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
-2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Two more inputs stand in for
-the stock's own:
+the board temperature (`power_temperature_read()`) and runs one check on H and L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
+2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Three more inputs stand in
+for the stock's own:
 - **busy:** a call in any state from ringing or dialling to held, from `TELEPHONY_EVT_CALL`, for the
-  stock's layer-1 state 0x10, a dedicated channel (fact 49). This leaves out the stock's short
-  dedicated channels (location updates, SMS, supplementary services), during which FW89 stays on the
-  pulsed path;
+  stock's layer-1 state 0x10, a dedicated channel (facts 43, 49);
+- **channel:** a dedicated channel without a call (a location update, an SMS, a supplementary
+  service), as layer 23 has it at the check (`telephony_dedicated()`). It selects the on/off path only
+  while L is below 4100 mV: above that the on/off path would go on with the full current up to 4200,
+  without the in-pulse limit, and FW89 stays pulsed where the stock doesn't. It doesn't stretch the
+  deadline;
 - **the sampling health Q:** +1 per cycle with a battery sample and −1 per cycle without, 0–100,
   for the AMC's count (fact 42).
 
@@ -541,8 +581,14 @@ the stock's own:
 | Path | When | Ceiling | Each check | Complete |
 |---|---|---|---|---|
 | stepped | the board correction isn't 0 (below 20 or above 40 °C) | 450 mA (code 4) | L < 4100: I + 450, at most the ceiling; L > 4200: I − 450, or 0 when I ≤ 900 | I = 0 |
-| pulsed | not busy | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
-| on/off | busy | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
+| pulsed | else | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
+| on/off | busy, or channel with L < 4100 | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
+
+**The ceiling** is the path's at the start (fact 37). Later a change of path only lowers it: a charge
+begun with the board below 20 or above 40 °C stays at 400 mA to its end, as the stock's, and one whose
+board gets cold or hot later drops to 400 mA for good, which the stock doesn't do. A pause keeps it; a
+new start (a replug, or the restart after "full") sets it again. At 400 mA a large battery can reach
+the 3 h deadline, which stops the charge.
 
 As the stock's (fact 52), "complete" is tested after the check's step, and the start duty 20
 is the full threshold: a step that doesn't raise it ends the charge.
@@ -623,8 +669,9 @@ would clear the latch.
   `powerd: charge state=<..> reason=<..> path=<..> code=<0-5> current=<mA> duty=<..> high=<mV>
   low=<mV> temp=<board 0.1 K> battery=<0.1 K>`, `powerd: charge timer ticks=<n> deadline=<n>
   q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
-  duty=<before>><after> samples=<n> in-pulse=<n> rest=<ms> low-rest=<ms>` (the last check's
-  step: the cycle's battery samples and those in a pulse; rest is the shortest time from a
+  duty=<before>><after> samples=<n> in-pulse=<n> bursts=<n> rest=<ms> low-rest=<ms>` (the last
+  check's step: the cycle's battery samples outside transmit bursts, those of them in a pulse, and
+  those in bursts; rest is the shortest time from a
   pulse's end to the end of a sampled tick, low-rest the one for L, 0 in a pulse, −1 with no
   pulse before). Each new code also
   gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
@@ -666,8 +713,8 @@ The six changes are kept in RAM (`POWERD_CHARGE_HISTORY`). Each change also goes
 charging log's file (`charge state=… reason=… path=… code=… high= low= temp=`), so a charge can
 be read afterwards with `fw89 powerd charge-log` or from the data drive. A check adds a line too
 when the duty or the state moved or the peak limit acted, else once a minute (D143):
-`check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= rest= low-rest= high=
-low=`.
+`check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= bursts= rest= low-rest=
+high= low=`.
 
 ## First charge on hardware
 
@@ -785,7 +832,9 @@ Debug builds only:
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89
   restart`; the level must fall, never rise, and end within 10 points of the next start's.
 - `test/host/powerd/test_charge.c`: the stock's state machine:
-  - the three paths: their steps, ceilings, the pulse timing and full;
+  - the three paths: their steps, ceilings (the start's, only lowered later: `test_ceiling`), the
+    pulse timing and full;
+  - H over all cycles since the last check (`test_high_since_check`);
   - the start, the restart, the temperature window with its hysteresis and start margin, and
     system OK;
   - FW89's stricter faults: stale readings, the guard in every state, refused writes; and

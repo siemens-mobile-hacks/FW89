@@ -17,6 +17,10 @@
 
 /* The stock's one-time set-up (fact 34), per phone. Once, before the first sleep. */
 void hal_sccu_init(void);
+/* Logs and counts a loss of the PLL's lock from now on; hal_sccu_init() calls it. */
+void hal_sccu_lock_watch(void);
+/* How often the PLL lost its lock since then (the log has the first four). */
+uint32_t hal_sccu_lock_lost(void);
 
 /*
  * The reference measurement of the 32 kHz crystal (facts 28, 41): started by the stock while

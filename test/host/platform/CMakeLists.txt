@@ -97,6 +97,7 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 	add_test(NAME platform.${name}_start COMMAND ${name} start)
 	add_test(NAME platform.${name}_foreign COMMAND ${name} foreign)
+	add_test(NAME platform.${name}_alarm COMMAND ${name} alarm)
 
 	set(name test_panel_detect_${board})
 	add_executable(${name} test_panel_detect.c "${FW89_ROOT}/platform/display/panel_detect.c")

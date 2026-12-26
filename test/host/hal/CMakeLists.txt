@@ -168,6 +168,32 @@ foreach(chip pmb8875 pmb8876)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# What a panic switches off first (hal/src/crash): the TPU, the SIM and the charge gate, with their
+# drivers, on fake/pmb887x.h's register file.
+add_executable(test_crash_stop fake/test_crash_stop.c "${FW89_ROOT}/hal/src/crash/crash.c"
+	"${FW89_ROOT}/hal/src/tpu/tpu.c" "${FW89_ROOT}/hal/src/sim/sim.c"
+	"${FW89_ROOT}/hal/src/pmic/pmic_charge_tick.c" "${FW89_ROOT}/hal/src/pmic/pmic_charger.c")
+set_target_properties(test_crash_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_crash_stop PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_crash_stop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_crash_stop PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_crash_stop COMMAND test_crash_stop)
+
+# The charging tick's samples in transmit bursts: the tick and the TPU driver on the same register file.
+add_executable(test_charge_tick fake/test_charge_tick.c "${FW89_ROOT}/hal/src/adc/adc_burst.c"
+	"${FW89_ROOT}/hal/src/tpu/tpu.c" "${FW89_ROOT}/hal/src/pmic/pmic_charge_tick.c")
+set_target_properties(test_charge_tick PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_charge_tick PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_charge_tick PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_charge_tick PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_charge_tick COMMAND test_charge_tick)
+
 add_executable(test_sgold_stop test_sgold_stop.c)
 set_target_properties(test_sgold_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_sgold_stop PRIVATE FW89_REGS_PMB8875)
@@ -220,6 +246,15 @@ target_compile_options(test_bluetooth_dma PRIVATE -g -O1 -Wall -Wextra -Wpedanti
 	-UNDEBUG ${FW89_HAL_SANITIZE})
 target_link_options(test_bluetooth_dma PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_bluetooth_dma COMMAND test_bluetooth_dma)
+
+add_executable(test_dma_error fake/test_dma_error.c "${FW89_ROOT}/hal/src/dma/dma.c")
+set_target_properties(test_dma_error PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_dma_error PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_dma_error PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	-UNDEBUG ${FW89_HAL_SANITIZE})
+target_link_options(test_dma_error PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_dma_error COMMAND test_dma_error)
 
 set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"

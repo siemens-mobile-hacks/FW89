@@ -48,10 +48,10 @@
 
 static bool on, initialized;
 static bool keypad_off; /* hal_light_keypad(false) */
-static unsigned int display_pwm;
+static uint8_t keypad_level;
 
-static uint8_t keypad_pwm(unsigned int pwm) {
-	return keypad_off ? 0 : (uint8_t)pwm;
+static uint8_t keypad_pwm(void) {
+	return keypad_off ? 0 : keypad_level;
 }
 
 #define SUPPLY2_IDLE  0x09u
@@ -63,6 +63,10 @@ static bool internal_boost(void) {
 
 /* FW89's own: lets a lit backlight drain VBOOST's capacitor before the sinks are switched off. */
 #define BOOST_DRAIN_MS 20u
+
+/* The converter's settling time before the light block loads it: the stock sleeps 2 ticks, 5-9 ms
+ * (doc/hw/backlight.md fact 13). */
+#define BOOST_SETTLE_MS 9u
 
 int hal_light_boost_off(void) {
 	static const uint8_t pwm_off[][2] = {
@@ -127,15 +131,19 @@ int hal_light_init(void) {
 }
 
 int hal_light_display(unsigned int pwm) {
+	return hal_light_levels(pwm, pwm);
+}
+
+int hal_light_levels(unsigned int display, unsigned int keypad) {
 	const uint8_t light_off[][2] = {
 	        {D1094XX_LIGHT_PWM1, 0},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
 	        {D1094XX_LIGHT_PWM2, 0},
 	};
 
-	if (pwm > HAL_LIGHT_PWM_MAX)
+	if (display > HAL_LIGHT_PWM_MAX || keypad > HAL_LIGHT_PWM_MAX)
 		return -EINVAL;
-	if (pwm == 0 && internal_boost()) {
+	if (display == 0 && internal_boost()) {
 		const uint8_t e71_off[][2] = {
 		        {D1094XX_LIGHT_PWM1, 0},
 		        {D1094XX_SUPPLY_ENABLE_2, SUPPLY2_IDLE},
@@ -145,7 +153,7 @@ int hal_light_display(unsigned int pwm) {
 		on = false;
 		return hal_pmic_write_seq(e71_off, sizeof(e71_off) / sizeof(e71_off[0]));
 	}
-	if (pwm == 0) {
+	if (display == 0) {
 		on = false;
 		return hal_pmic_write_seq(light_off, sizeof(light_off) / sizeof(light_off[0]));
 	}
@@ -164,17 +172,17 @@ int hal_light_display(unsigned int pwm) {
 		if (!initialized)
 			return -ENODEV;
 		/* The level alone lights nothing: the LEDs' anodes are on VBOOST. */
-		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
 		return ret < 0 ? ret : -EPERM;
 	}
-	display_pwm = pwm;
+	keypad_level = (uint8_t)keypad;
 	/* After a failed write the light block's state is unknown: the next call runs the whole
 	   on sequence, whatever the level. */
 	if (on) {
-		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
 
 		if (ret == 0)
-			ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm(pwm));
+			ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
 
 		on = ret == 0;
 		return ret;
@@ -182,28 +190,22 @@ int hal_light_display(unsigned int pwm) {
 	if (!initialized)
 		return -ENODEV;
 
-	const uint8_t boost_on[][2] = {
-	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
-	        {D1094XX_LIGHT_CONTROL, CONTROL_BOOST},
-	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},
-	        {D1094XX_LIGHT_PWM2, keypad_pwm(pwm)},
-	};
-	const uint8_t e71_on[][2] = {
-	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
-	        {D1094XX_SUPPLY_ENABLE_2, SUPPLY2_BOOST},
-	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},
-	        {D1094XX_LIGHT_PWM1, (uint8_t)pwm},
-	        {D1094XX_LIGHT_PWM2, keypad_pwm(pwm)},
-	};
-	if (internal_boost()) {
-		int ret = hal_pmic_write_seq(e71_on, sizeof(e71_on) / sizeof(e71_on[0]));
-
-		on = ret == 0;
-		return ret;
-	}
-	int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+	int ret = internal_boost() ? 0 : hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
 	if (ret == 0)
-		ret = hal_pmic_write_seq(boost_on, sizeof(boost_on) / sizeof(boost_on[0]));
+		ret = hal_pmic_write(D1094XX_LIGHT_ENABLE, ENABLE_ALL);
+	if (ret == 0)
+		ret = internal_boost() ? hal_pmic_write(D1094XX_SUPPLY_ENABLE_2, SUPPLY2_BOOST)
+		                       : hal_pmic_write(D1094XX_LIGHT_CONTROL, CONTROL_BOOST);
+	if (ret == 0) {
+		hal_msleep(BOOST_SETTLE_MS);
+		ret = hal_pmic_write(D1094XX_LIGHT_ENABLE, ENABLE_ON);
+	}
+	if (ret == 0 && internal_boost()) {
+		hal_msleep(BOOST_SETTLE_MS);
+		ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
+	}
+	if (ret == 0)
+		ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
 	if (!ret && fw89_board()->light_interlock == FW89_LIGHT_INTERLOCK_W2182_FLASH) {
 		/* On S75 check the wake separately from the requested policy level.
 		 * A failed check leaves on clear for powerd's full sequence retry. */
@@ -215,10 +217,10 @@ int hal_light_display(unsigned int pwm) {
 			ret = -EIO;
 		if (ret)
 			hal_log(HAL_LOG_ERR, "light: wake error=%d control=%02x pwm=%02x wanted=%02x",
-			        ret, control, level, pwm);
-		else if (level != pwm)
+			        ret, control, level, display);
+		else if (level != display)
 			/* Lit all the same: the owner's S75 once kept reading 0x20 for 0x28. */
-			hal_log(HAL_LOG_WARN, "light: on at pwm=%02x, wanted=%02x", level, pwm);
+			hal_log(HAL_LOG_WARN, "light: on at pwm=%02x, wanted=%02x", level, display);
 	}
 	on = ret == 0;
 	return ret;
@@ -230,7 +232,7 @@ int hal_light_keypad(bool follow) {
 	keypad_off = !follow;
 	if (!on)
 		return 0;
-	int ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm(display_pwm));
+	int ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
 	on = ret == 0;
 	return ret;
 }

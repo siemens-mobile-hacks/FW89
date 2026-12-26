@@ -87,9 +87,11 @@ version = 0x0202           # at file offset 0x200, followed by "LS"
 # The stock's PMIC writes that depend on the PMIC type, the identification's model and vendor bits
 # (doc/hw/pmic.md fact 16: types 0-4; 0x06 is unknown here). Fact 36: the S75's and S68's start-up
 # image and everything after it are the same for every type, and for an unknown identification.
+# start: [register, value] at start, in order (06 and 07 come before, hal_pmic_usb_boot()).
 [[pmic.stock]]
 types = [0, 1, 2, 3, 4]
-supply_control = 0xFF      # SUPPLY_CONTROL_1 at start
+start = [[0x09, 0xFF], [0x0B, 0x12], [0x08, 0x00], [0x0C, 0x07], [0x0D, 0x00], [0x12, 0x00], [0x13, 0x00],
+	[0x14, 0x3A]]
 light = [0x3A, 0x3E]       # LIGHT_CONTROL, boost off and on
 rf_voltage = [0x12, 0x1A]  # RF_VOLTAGE with VRF1, then VRF2
 supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
@@ -97,7 +99,8 @@ switch_mux_5_mask = 0xFF
 
 [[pmic.stock]]
 unknown = true
-supply_control = 0xFF
+start = [[0x09, 0xFF], [0x0B, 0x12], [0x08, 0x00], [0x0C, 0x07], [0x0D, 0x00], [0x12, 0x00], [0x13, 0x00],
+	[0x14, 0x3A]]
 light = [0x3A, 0x3E]
 rf_voltage = [0x12, 0x1A]
 supplies_card = [0x0D, 0x1D]
@@ -194,6 +197,16 @@ curve = [[3452, 1000], [3548, 986], [3613, 971], [3649, 957], [3662, 943], [3681
 	[3999, 171], [4139, 0]]
 cutoff_mv = 3450
 cutoff_floor_mv = 3190
+# The cut-offs' adapting to the drop in transmit bursts (doc/hw/battery.md facts 48-51): the default
+# loaded one, the limits, and by band (900/850, 1800, 1900) the drop expected at the six highest power
+# levels, the one below which the cut-off sinks slowly, and the one from which a drop isn't believed.
+cutoff_loaded_mv = 3350
+cutoff_loaded_max_mv = 3640
+cutoff_min_mv = 3235
+cutoff_max_mv = 4050
+burst_drop = [[249, 226, 185, 150, 125, 96], [173, 129, 121, 102, 92, 60], [172, 147, 124, 106, 94, 80]]
+burst_drop_low = [220, 160, 160]
+burst_drop_max = [380, 280, 255]
 start_min_mv = 3200
 
 # The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock

@@ -32,6 +32,7 @@
 #include <safefile/safefile.h>
 #include <powerd/off_limit.h>
 #include <storaged/storaged.h>
+#include <telephony/cell.h>
 #include <telephony/telephony.h>
 
 #include "core.h"
@@ -81,6 +82,10 @@ static struct {
 	uint8_t start;
 	enum power_charger charger;
 	int fake_mv;      /* 0: off */
+	struct power_battery_cutoffs cutoffs;
+	uint32_t cutoffs_at; /* the last learned from bursts, 0 none in this session */
+	int save_step;    /* gauge_save_step() at the last save */
+	bool raw_rested;  /* the gauge's last reading was a conversion between transmit bursts */
 	int fake_charger; /* 0: off, else enum power_charger */
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
@@ -208,8 +213,10 @@ static int read_mv(int *raw) {
 		return 0;
 	}
 	int ret = power_battery_read(&b);
-	if (ret == 0)
+	if (ret == 0) {
 		*raw = b.mv;
+		P.raw_rested = !b.burst;
+	}
 	/* The session's first readings with their ADC codes: a bad one after a reset (the owner's
 	   3600 mV after a watchdog switch-off) can then be told from a conversion fault. */
 	if (P.start_reads < GAUGE_WINDOW) {
@@ -226,6 +233,17 @@ static void apply(uint32_t act, uint32_t now);
 static void power_use(uint32_t now);
 #endif
 
+static void backlight(bool fresh, uint32_t now);
+
+/* As the stock, the light follows the battery's voltage where the phone's EEPROM says so. */
+static void scale_light(void) {
+	const struct power_light_scale *s = power_light_scale();
+	if (display_backlight_scale(power_light_percent(s->display, P.bat.mv),
+	            power_light_percent(s->keypad, P.bat.mv)) &&
+	        P.pol.screen != POWERD_SCREEN_OFF)
+		backlight(true, now_ms());
+}
+
 static void publish_battery(bool changed) {
 	static struct powerd_battery logged;
 	/* The charging's state alone is charge_report()'s to log. */
@@ -239,6 +257,8 @@ static void publish_battery(bool changed) {
 		        P.bat.mv, P.bat.raw_mv, P.bat.offset_mv, P.bat.loaded, P.bat.capacity,
 		        P.bat.percent, power_charger_name(P.bat.charger), policy_alert_name(P.bat.alert),
 		        P.bat.fake ? " fake" : "");
+	if (changed)
+		scale_light();
 	publish(POWERD_EVT_BATTERY, &P.bat, sizeof(P.bat));
 	P.last_publish = now_ms();
 }
@@ -246,6 +266,7 @@ static void publish_battery(bool changed) {
 /* While a charger powers the phone the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6)
    (battery.md fact 40); before the first cycle, and else, a reading of its own. */
 static int gauge_reading(int *raw) {
+	P.raw_rested = false;
 	if (policy_reads_cycle(P.charger, P.chg.state, P.chg.reason)) {
 		pthread_mutex_lock(&A.lock);
 		bool have = A.have;
@@ -275,6 +296,60 @@ static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	return shown_update(&P.disp, &in, now);
 }
 
+/* The gauge and its cut-offs for the next start; a faked battery isn't the phone's. */
+static void save_gauge(void) {
+	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && P.cutoffs_at)
+		powerd_state_save(POWERD_STATE_CUTOFFS, cutoff_pack(P.cutoffs));
+	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && !gauge_seeding(&P.gauge))
+		powerd_state_save(POWERD_STATE_GAUGE, gauge_pack(&P.gauge));
+}
+
+static bool read_temperature(int *dk);
+
+#define CUTOFF_SAY_MV 10
+
+static void say_cutoffs(const char *from) {
+	say("empty voltage idle=%u loaded=%u from %s", P.cutoffs.idle, P.cutoffs.loaded, from);
+}
+
+static void use_cutoffs(struct power_battery_cutoffs c) {
+	P.cutoffs = c;
+	P.gauge.prof.cutoff_mv = c.idle;
+}
+
+/* FW89's own, else the phone's stock's, else the board's default. */
+static void start_cutoffs(void) {
+	struct power_battery_cutoffs saved = cutoff_unpack(powerd_state_get(POWERD_STATE_CUTOFFS));
+	struct power_battery_cutoffs c = saved.idle ? saved : power_battery_stock_cutoffs();
+
+	use_cutoffs(cutoff_start(&P.gauge.prof, c));
+	bool taken = c.idle && c.idle == P.cutoffs.idle && c.loaded == P.cutoffs.loaded;
+	say_cutoffs(!taken ? "the board" : saved.idle ? "FW89" : "the stock");
+}
+
+/* Once a minute on a channel, from the lowest burst and the reading between the bursts. */
+static void learn_cutoffs(int drop, unsigned int bursts, uint32_t now) {
+#ifdef FW89_TELEPHONY
+	uint8_t band, pcl;
+	int dk;
+
+	if (P.fake_mv || bursts < CUTOFF_BURSTS_MIN || (P.cutoffs_at && now - P.cutoffs_at < CUTOFF_LEARN_MS) ||
+	        !telephony_transmit_level(&band, &pcl) || !read_temperature(&dk))
+		return;
+	P.cutoffs_at = now;
+	struct power_battery_cutoffs was = P.cutoffs;
+	use_cutoffs(cutoff_learn(&P.gauge.prof, was, drop, band, pcl, dk));
+	if (abs(P.cutoffs.idle - was.idle) >= CUTOFF_SAY_MV) {
+		say("bursts drop=%d band=%u pcl=%u temp=%d", drop, band, pcl, dk);
+		say_cutoffs("bursts");
+	}
+#else
+	(void)drop;
+	(void)bursts;
+	(void)now;
+#endif
+}
+
 static void sample(uint32_t now) {
 	int raw = 0;
 
@@ -295,6 +370,21 @@ static void sample(uint32_t now) {
 	b.charge = P.chg.state;
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
+	if (raw >= 0 && !gauge_seeding(&P.gauge) && gauge_save_step(&P.gauge) != P.save_step) {
+		P.save_step = gauge_save_step(&P.gauge);
+		save_gauge();
+	}
+	int sag = 0;
+	/* A reading taken in a burst can't say how the battery is between them: the next one will. */
+	if (P.raw_rested || b.charging) {
+		unsigned int bursts = power_battery_burst_low(&sag);
+		uint32_t off = bursts && P.raw_rested ? policy_collapse(&P.pol, &P.gauge, &b, sag, raw) : 0;
+		if (off)
+			say("battery collapses in transmit bursts: low=%d of %u high=%d", sag, bursts, raw);
+		act |= off;
+		if (P.raw_rested && P.charger == POWER_CHARGER_NONE)
+			learn_cutoffs(raw - sag, bursts, now);
+	}
 	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
 	if (raw >= 0)
 		b.percent = (uint8_t)shown_percent(&b, now);
@@ -408,9 +498,10 @@ static void charge_say(unsigned what) {
 	say_if(detail, "charge timer ticks=%lu deadline=%lu q=%u busy=%d request=%u ret=%d",
 	        (unsigned long)P.chg.ticks, (unsigned long)P.chg.deadline, P.chg.step.q, P.call_busy,
 	        P.chg.request, P.charge_ret);
-	say_if(detail, "charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u rest=%ld low-rest=%ld",
+	say_if(detail, "charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u "
+	    "bursts=%u rest=%ld low-rest=%ld",
 	        s->q, s->target, s->e, s->duty_before, s->duty_after, s->samples, s->in_pulse,
-	        rest_text(s->rest_min), rest_text(s->low_rest));
+	        s->bursts, rest_text(s->rest_min), rest_text(s->low_rest));
 }
 
 /* A check worth a line: what the regulator saw and did, to the log's file. */
@@ -421,10 +512,10 @@ static void charge_step_log(uint32_t now) {
 		return;
 	const struct charge_step *s = &P.chg.step;
 	charge_log("check state=%s path=%s q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u "
-	           "rest=%ld low-rest=%ld high=%d low=%d%s",
+	           "bursts=%u rest=%ld low-rest=%ld high=%d low=%d%s",
 	        charge_state_name(P.chg.state), charge_path_name(P.chg.path), s->q, s->target, s->e,
-	        s->duty_before, s->duty_after, s->samples, s->in_pulse, rest_text(s->rest_min),
-	        rest_text(s->low_rest), P.chg.last_high, P.chg.last_low,
+	        s->duty_before, s->duty_after, s->samples, s->in_pulse, s->bursts,
+	        rest_text(s->rest_min), rest_text(s->low_rest), P.chg.last_high, P.chg.last_low,
 	        s->pulse_l ? " l=in-pulse" : "");
 }
 
@@ -507,15 +598,27 @@ static bool read_temperature(int *dk) {
 	return true;
 }
 
+static bool channel_open(void) {
+#ifdef FW89_TELEPHONY
+	return telephony_dedicated();
+#else
+	return false;
+#endif
+}
+
 /* Every CHARGE_TICK_MS while a supply is in: a fresh temperature, then the check. */
 static void charge_check(uint32_t now) {
 	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
 		return;
 	P.next_charge = now + CHARGE_TICK_MS;
-	struct charge_in in = {.dk = -1, .busy = P.call_busy, .radio = telephony_radio_on()};
+	struct charge_in in = {.dk = -1,
+	        .busy = P.call_busy,
+	        .channel = channel_open(),
+	        .radio = telephony_radio_on()};
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
 	in.cycle = A.amc.last;
+	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
@@ -527,7 +630,8 @@ static void charge_check(uint32_t now) {
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
 	if (P.charger != POWER_CHARGER_NONE) {
-		gauge_charge_tick(&P.gauge, charge_status(&P.chg), CHARGE_TICK_MS);
+		gauge_charge_tick(&P.gauge, charge_status(&P.chg), charge_near_target(&P.chg),
+		        CHARGE_TICK_MS);
 		gauge_refresh();
 	}
 }
@@ -581,7 +685,7 @@ static void *sampler(void *arg) {
 			bool want = A.want;
 			amc_rate(&A.amc, A.period_ms);
 			for (unsigned k = 0; k < n; k++)
-				amc_sample(&A.amc, smp[k].mv, smp[k].pulse,
+				amc_sample(&A.amc, smp[k].mv, smp[k].pulse, smp[k].burst,
 				        smp[k].since_off == UINT32_MAX
 				                ? CHARGE_REST_NONE
 				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
@@ -1236,6 +1340,8 @@ int powerd_start(void) {
 #endif
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
+	start_cutoffs();
+	gauge_restore(&P.gauge, powerd_state_get(POWERD_STATE_GAUGE));
 	shown_init(&P.disp);
 	charge_init(&P.chg);
 	read_cfg(&cfg);
@@ -1386,6 +1492,7 @@ static void wind_down(const char *reason, bool restart) {
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
 	if (P.bus && powerd_music_save(P.bus, MUSIC_SAVE_MS) < 0)
 		say("music queue not saved yet, going on");
+	save_gauge();
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
 	watchdog_beat(P.wdt);

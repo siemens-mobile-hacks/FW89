@@ -87,9 +87,9 @@ version = 0x0300           # at file offset 0x1200, followed by "LS"
 
 # Detection at start (D84; the format is in boards/s75.toml).
 # The EL71's per-type settings, provisional for the E71 (doc/hw/pmic.md, doc/hw/board-e71.md).
-[[pmic.stock]]             # facts 25, 28, 33
+[[pmic.stock]]             # facts 25, 28, 33; start: 08 = 20 is the E71's (board-e71.md fact 12)
 types = [0, 1]
-supply_control = 0xB7      # SUPPLY_CONTROL_1 at start (only for these types)
+start = [[0x07, 0x01], [0x06, 0x0D], [0x08, 0x20], [0x09, 0xB7], [0x14, 0x01]]
 light = [0x01, 0x05]       # LIGHT_CONTROL, boost off and on
 rf_voltage = [0x00, 0x08]  # RF_VOLTAGE with VRF1, then VRF2
 supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
@@ -97,13 +97,24 @@ switch_mux_5_mask = 0x3F
 
 [[pmic.stock]]             # facts 25, 28
 types = [2, 3]
+start = [[0x06, 0x0D], [0x0B, 0x12], [0x0C, 0x07], [0x14, 0x3A]]
 light = [0x3A, 0x3E]
 rf_voltage = [0x12, 0x1A]
 supplies_card = [0x0D, 0x1D]
 switch_mux_5_mask = 0xFF
 
 [[pmic.stock]]             # facts 25, 28
-types = [4, 5]
+types = [4]
+start = [[0x06, 0x0D], [0x0B, 0x12], [0x0C, 0x07], [0x14, 0xBA], [0x15, 0x00], [0x16, 0x00],
+	[0x17, 0x00], [0x18, 0x00], [0x19, 0x00]]
+light = [0xBA, 0xBE]
+rf_voltage = [0x12, 0x1A]
+supplies_card = [0x0D, 0x1D]
+switch_mux_5_mask = 0xFF
+
+[[pmic.stock]]             # facts 25, 28
+types = [5]
+start = [[0x06, 0x0D], [0x0B, 0x12], [0x0C, 0x07], [0x14, 0xBA]]
 light = [0xBA, 0xBE]
 rf_voltage = [0x12, 0x1A]
 supplies_card = [0x0D, 0x1D]
@@ -115,6 +126,7 @@ switch_mux_5_mask = 0xFF
 # SUPPLY_ENABLE_2 bit 2, fact 2); 0xBE is the EL71's value for that light block.
 [[pmic.stock]]
 unknown = true
+start = [[0x06, 0x05], [0x0B, 0x12], [0x0C, 0x07], [0x14, 0xBA]]
 light = [0xBA, 0xBE]
 rf_voltage = [0x12, 0x1A]
 supplies_card = [0x05, 0x15]
@@ -196,6 +208,16 @@ curve = [[3398, 1000], [3590, 970], [3641, 956], [3657, 941], [3669, 913], [3694
 	[4141, 0]]
 cutoff_mv = 3480
 cutoff_floor_mv = 3210
+# The cut-offs' adapting to the drop in transmit bursts (doc/hw/battery.md facts 48-51): the default
+# loaded one, the limits, and by band (900/850, 1800, 1900) the drop expected at the six highest power
+# levels, the one below which the cut-off sinks slowly, and the one from which a drop isn't believed.
+cutoff_loaded_mv = 3400
+cutoff_loaded_max_mv = 3720
+cutoff_min_mv = 3260
+cutoff_max_mv = 4050
+burst_drop = [[220, 204, 174, 145, 124, 102], [158, 143, 121, 102, 84, 73], [167, 144, 114, 100, 83, 56]]
+burst_drop_low = [241, 227, 155]
+burst_drop_max = [460, 328, 340]
 start_min_mv = 3200
 
 # The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock

@@ -519,8 +519,8 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
-| `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
-| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied"). While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
+| `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
+| `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
@@ -529,6 +529,40 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
 <a id="predictive-text-t9"></a>
+
+#### Copying onto something that is there
+
+A copy or a move never overwrites without asking, and never says it is done when it isn't
+(`apps/files/fop.c`, [fop.h](../../sdk/include/fw89/system/fop.h)). *Already there: Trips* is a sheet:
+
+| Copied | There already | Choices |
+|---|---|---|
+| folder | folder | *Write into*, *Replace*, *Cancel* |
+| file | file | *Replace*, *Keep both*, *Cancel* |
+| file | folder, or the other way round | *Keep both*, *Cancel* |
+| anything | the folder it is in, of the same name | *Keep both*, *Cancel* |
+
+- *Write into* adds to the folder there; what only the old one has stays. For each file that is in both
+  a sheet asks *Replace*, *Skip* or *Keep both*, and while more of them are to come also *Replace all*,
+  *Skip all*, *Keep both for all*. Where one is a file and the other a folder, *Replace* isn't offered,
+  and *Replace all* keeps both. *Back* stops the copy.
+- *Keep both* gives the new one a number: "Trips (2)". A name too long for that is cut.
+- *Replace* brings the new one whole under a free name beside the old one; then the two change places,
+  and only then is the old one deleted. A failure before that leaves the old one as it was. When there
+  is room only without the old one, a dialog says so before anything is deleted, and *Replace* there
+  deletes it first.
+- Into its own folder, a copy gets a number without a question and a move says "It is already here". A
+  folder doesn't go into itself. Paths are compared as the drives do, without regard to case.
+- A name with a character that FAT refuses is named before anything is copied to the card.
+- **When it fails or is stopped,** a new copy is removed again. Written into a folder, the files that
+  were brought whole stay, and a dialog says how many of how many, and where the originals are. A
+  move to the other drive deletes originals only after everything is copied; one that can't delete
+  them all says that everything is copied and the originals are still there.
+- A cut of the power during a replace can leave both under their numbered names; nothing is lost.
+
+Goldens `files-onto-*` (`test/ui/files-onto.walk`, host, on the two drives of `disk_model.c`);
+`test_fop.c` fails every call of a merge and a replace in turn. `test/emu/files.walk` does both on the
+phone's own file systems.
 
 ### Predictive text (T9)
 
@@ -550,15 +584,24 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   of the text.
 - *Softkeys:* the left one is *Next* while a word is open. The right one is *Clear*, or *Spell* on the
   blank after the last candidate. A spelled word also goes to My dictionary. Centre saves the text.
-- After a T9 word and a space right after it, at the end of the text, the strip offers a next word
+- At the end of the text, after a space or a new line and in an empty text, the strip offers a next word
   (`↓ 1/5 how →`): Down steps through them, Right takes one with a space and offers the next. Any other
-  key does what it does without them. Right held takes nothing.
+  key does what it does without them. Right held takes nothing. In the middle of the text and while
+  text is marked nothing is offered: Down and Right move the cursor there.
+- What is offered follows the text alone (`t9w_before`), however it was written: typed with or without
+  T9, pasted, or there when the editor opened. It goes by the word before the cursor, whatever its
+  case, also with an apostrophe (*I'm*, *don't*): first the pairs learned, then the dictionary's
+  (`assets/t9/next.txt`, `en.pairs`, `ru.pairs`: about 2,200 English and 2,400 Russian words, which make
+  up 85 % and 72 % of the words in running text). After any other word, a digit or a sign come the
+  commonest words of the input language; at the start of a sentence and after a comma, those most
+  frequent there. `test/ui/next-word.walk` has every case.
 - After `0` the word gets a full stop, an apostrophe or a hyphen: English offers the common endings
   (`'s 't 'm 'd 'll 're 've`), then a new word after a stop or a hyphen. The stock's own list may differ.
 - The words and their order come from FW89's dictionaries, so the same keys can show another word first
   than the stock's.
 - Learning remembers confirmed words (without a mark that ends them) and pairs of words with only
-  spaces or new lines between them, on the phone alone and even if the message is never sent. Turning
+  spaces or new lines between them, on the phone alone and even if the message is never sent. They are
+  saved when the editor leaves the display and when the phone switches off. Turning
   learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
   and pairs. Reset settings keeps the dictionary.
 
@@ -578,9 +621,11 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
   highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
-  Otherwise a key legend in two columns: `#` with the mode it goes to, `*` Symbols, `0` `.,!?`, `1`
-  Space, and the holds with an underlined key: hold `#` *Modes*, hold `*` *Options*. In `123` the
-  hints of `0` and `1` are left out, as the keys type their digits.
+  Otherwise a key legend in two columns: `#` with the mode that is on now, always the pill's text, `*`
+  Symbols, `0` `.,!?`, `1` Space, and the holds with an underlined key: hold `#` *Modes*, hold `*`
+  *Options*. In `123` the hints of `0` and `1` are left out, as the keys type their digits. A field where
+  `#` changes nothing (numbers) has no hint for it. With T9 the legend stays below the candidates; the
+  small screen leaves out `0` and `1` there.
 - *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*

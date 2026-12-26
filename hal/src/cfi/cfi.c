@@ -778,12 +778,110 @@ HAL_RAMFUNC static int verify(uint32_t addr, const uint8_t *src, uint32_t words)
 	return 0;
 }
 
+/* The buffered program's command, once the chip has a buffer free. */
+HAL_RAMFUNC static bool load_begin(const struct hal_cfi_chip *chip, uint32_t addr, uint32_t words) {
+	uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_BUFFER_PERF : CMD_BUFFER_EXT;
+	uint16_t sr = 0;
+
+	put(addr, CMD_CLEAR_STATUS);
+	put(addr, cmd);
+	g_last_phase = HAL_CFI_PHASE_BUFFER_SETUP;
+	for (uint32_t n = 0; n < SEQ_POLLS; n++) {
+		sr = get(addr);
+		if (sr & HAL_CFI_SR_READY)
+			break;
+	}
+	g_last_sr = sr;
+	g_last_us = 0;
+	if (sr & HAL_CFI_SR_READY)
+		put(addr, (uint16_t)(words - 1));
+	return sr & HAL_CFI_SR_READY;
+}
+
+/* How often a load looks for a waiting interrupt, and how few words left are finished first: the
+ * stock's numbers (doc/hw/nor-flash.md fact 39). FW89's own: after so many restarts it goes on. */
+#define LOAD_LOOK     32u
+#define LOAD_FINISH   8u
+#define LOAD_RESTARTS 8u
+
+static uint32_t g_load_us, g_load_restarts;
+
+void hal_cfi_load_stats(uint32_t *longest_us, uint32_t *restarts) {
+	*longest_us = g_load_us;
+	*restarts = g_load_restarts;
+}
+
+HAL_RAMFUNC static void load_unmask(uint32_t s, uint32_t since) {
+	uint32_t us = cfi_time_us() - since;
+
+	if (us > g_load_us)
+		g_load_us = us;
+	irq_restore(s);
+}
+
+/*
+ * The stock's address for breaking off a load at ADDR, in another block of the same partition; 0
+ * where the MMU may refuse the write: outside the disk flash is read-only but for the block being
+ * written (memprot_flash_open).
+ */
+HAL_RAMFUNC static uint32_t abort_address(uint32_t addr) {
+#if defined(CFI_S66) || defined(FW89_UPDATER)
+	(void)addr;
+	return 0;
+#else
+	uint32_t other = addr ^ 0x40000u;
+#ifdef FW89_RAMBOOT
+	return hal_cfi_writable(other, 2) ? other : 0;
+#else
+	return other >= data_start && other - data_start < data_size ? other : 0;
+#endif
+#endif
+}
+
+/*
+ * Loads and confirms one buffered program with IRQ masked. An interrupt that waits ends the load
+ * as the stock ends it: a write to another block, which the chip takes as an abort without
+ * programming anything; then the load starts again. False when the chip gives no buffer.
+ */
+HAL_RAMFUNC static bool load_buffer(
+        const struct hal_cfi_chip *chip, uint32_t addr, const uint8_t *src, uint32_t words) {
+	uint32_t other = abort_address(addr), restarts = 0;
+	uint32_t s = irq_mask(), since = cfi_time_us();
+
+	bool ready = load_begin(chip, addr, words);
+	for (uint32_t i = 0; ready && i < words;) {
+		put(addr + i * 2, (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)));
+		i++;
+		if (!other || i % LOAD_LOOK || i + LOAD_FINISH > words || restarts >= LOAD_RESTARTS ||
+		        !cfi_irq_waiting(s))
+			continue;
+		put(other, CMD_READ_ARRAY);
+		put(addr, CMD_CLEAR_STATUS);
+		put(addr, CMD_READ_ARRAY);
+		load_unmask(s, since);
+		restarts++;
+		g_load_restarts++;
+		s = irq_mask();
+		since = cfi_time_us();
+		ready = load_begin(chip, addr, words);
+		i = 0;
+	}
+	if (ready) {
+		put(addr, CMD_CONFIRM);
+#ifndef CFI_S66
+	} else {
+		put(addr, CMD_READ_ARRAY);
+		g_busy = 0;
+#endif
+	}
+	load_unmask(s, since);
+	return ready;
+}
+
 /* One buffered program; [addr, addr + len) lies in one write buffer. */
 HAL_RAMFUNC static int program_chunk(
         const struct hal_cfi_chip *chip, uint32_t addr, const uint8_t *src, uint32_t len) {
-	uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_BUFFER_PERF : CMD_BUFFER_EXT;
 	uint32_t words = len / 2;
-	uint16_t sr = 0;
 
 	/* Empty SMS.dat slots and other FF padding can fill whole buffers.
 	 * Only omit a program if every word already has the requested value. */
@@ -798,32 +896,8 @@ HAL_RAMFUNC static int program_chunk(
 		int err = amd_finish(chip, start, addr + len - 2, false);
 		return err ? err : verify(addr, src, words);
 	}
-	uint32_t s = irq_mask();
-	put(addr, CMD_CLEAR_STATUS);
-	put(addr, cmd);
-	g_last_phase = HAL_CFI_PHASE_BUFFER_SETUP;
-	for (uint32_t n = 0; n < SEQ_POLLS; n++) {
-		sr = get(addr);
-		if (sr & HAL_CFI_SR_READY)
-			break;
-	}
-	g_last_sr = sr;
-	g_last_us = 0;
-	if (!(sr & HAL_CFI_SR_READY)) {
-#ifdef CFI_S66
-		irq_restore(s);
-#else
-		put(addr, CMD_READ_ARRAY);
-		irq_restore(s);
-		g_busy = 0;
-#endif
+	if (!load_buffer(chip, addr, src, words))
 		return HAL_CFI_ERR_TIMEOUT;
-	}
-	put(addr, (uint16_t)(words - 1));
-	for (uint32_t i = 0; i < words; i++)
-		put(addr + i * 2, (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)));
-	put(addr, CMD_CONFIRM);
-	irq_restore(s);
 
 	g_last_phase = HAL_CFI_PHASE_BUFFER;
 	int err = finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));

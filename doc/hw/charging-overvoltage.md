@@ -42,11 +42,11 @@ in.
 
 The pulsed path regulates on L (facts 37, 54 in [charging.md](charging.md)). At duty 91–95 the
 current is off one OS tick (4.6 ms) of every 104.6 ms (fact 55). The image took L only from a
-reading at the end of each off period, after ≥ 10 ms without current. In the log L rose 3797 → 4099
-mV while H rose 4149 → 4576 mV; e stayed between −400 and −100 mV, so the duty stayed at the cap of
-95 for 140 s until the PMIC raised battery overvoltage (fact 70). The 400–500 mV between H and L is
-the drop across the cell's resistance, contacts and protection at the PMIC's code-5 current: large
-on this pack.
+reading at the end of each off period, after ≥ 10 ms without current. In the log L rose 3797 →
+4099 mV while H rose 4149 → 4576 mV; e stayed between −400 and −100 mV, so the duty stayed at the
+cap of 95 for 140 s until the PMIC raised battery overvoltage (fact 70). The 400–500 mV between H
+and L is the drop across the cell's resistance, contacts and protection at the PMIC's code-5
+current: large on this pack.
 
 The stock's L is the lowest no-load sample of its AMC cycle, and when it samples depends on the
 phone's mode ([charging.md](charging.md) facts 69–75):
@@ -61,7 +61,7 @@ Both incidents ran in normal mode, where the stock regulates on an in-pulse L an
 In charge-only mode the stock's L is a rested one, so on this battery the stock would hold duty
 95 with H near 4.5 V there too.
 
-FW89 now takes L and H from the stock's 700 ms cycle, with an in-pulse L while the radio is on and a
+FW89 takes L from the stock's 700 ms cycle and H from every cycle since the last check, with an in-pulse L while the radio is on and a
 limit on H that the EL71's stock doesn't have (D121): above 4250 mV in a pulse the duty no longer
 rises, above 4280 it falls. It still samples densely when camped, where the stock converts once per
 paging block.

@@ -32,9 +32,9 @@ static void check(bool en, bool ru) {
 	assert(en ? c.exact && !strcmp(c.word[0], "home") : !c.count);
 	t9_lookup("664237", true, &c);
 	assert(ru ? c.exact && !strcmp(c.word[0], "привет") : !c.count);
-	t9_next("hello", &c);
+	t9_next("hello", false, &c);
 	assert(en ? c.count && !strcmp(c.word[0], "how") : !c.count);
-	t9_next("привет", &c);
+	t9_next("привет", true, &c);
 	assert(ru ? c.count && !strcmp(c.word[0], "как") : !c.count);
 }
 
