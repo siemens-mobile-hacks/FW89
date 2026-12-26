@@ -3649,7 +3649,7 @@
 .sdram_text libfw89_helix.a tns.c.obj .text.TNSDspFilters 0x19e08 860
 .sdram_text libfw89_helix.a tns.c.obj .text.raac_TNSFilter 0x19918 1264
 .sdram_text libfw89_javad.a javad.c.obj .text.front_post 0x2b528 40
-.sdram_text libfw89_javad.a javad.c.obj .text.java_midp_heap_bytes 0x2bd28 84
+.sdram_text libfw89_javad.a javad.c.obj .text.java_midp_heap_bytes 0x3ce70 108
 .sdram_text libfw89_javad.a javad.c.obj .text.javad_start 0x2bd7c 168
 .sdram_text libfw89_javad.a javad.c.obj .text.loop 0x2b80c 1308
 .sdram_text libfw89_javad.a javad.c.obj .text.now_ms 0x2b694 60
