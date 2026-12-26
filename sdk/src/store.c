@@ -1337,6 +1337,10 @@ static int core_library_open(int by, const char *name, const char *const *names,
 	}
 	if (!ret) {
 		*handle = m;
+		if (m->opened == 1)
+			syslog(LOG_INFO, "store: library %s opened at %08lx, code %lu bytes, in RAM %08lx %lu bytes\n",
+			        name, (unsigned long)m->code, (unsigned long)m->code_size,
+			        (unsigned long)m->hot_va, (unsigned long)m->hot_size);
 		for (unsigned i = 0; i < HELD_MAX; i++)
 			if (!g_held[i].m) {
 				g_held[i].m = m;

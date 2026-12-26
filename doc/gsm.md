@@ -281,8 +281,8 @@ cell. The packets waiting go on there after the cell or routing area update. A n
 itself (NETWORK_CONTROL_ORDER 2) is left only after 10 s of C1 below zero. The new cell's system information
 is read before the phone camps on it, so a wrong neighbour costs an interruption and nothing else.
 
-Not done: PACKET CELL CHANGE NOTIFICATION, PACKET CELL CHANGE ORDER and packet measurement reports. Host
-tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
+Not done: PACKET CELL CHANGE NOTIFICATION, PACKET CELL CHANGE ORDER, PACKET MEASUREMENT ORDER and packet
+measurement reports. Host tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
 
 ### The timing advance during a transfer
 
@@ -534,10 +534,8 @@ up only while the context is active.
   attaches with them. The packet key is separate from the circuit-switched one.
   Tests: `osmocom.packet_data_*`, `osmocom.mm`.
 - **Two-phase access.** The Packet Resource Request carries the serving band, the power class, A5/1
-  and class 1 (`osmocom.packet_access`). An assignment's starting time is honoured, and a scheduled
-  poll reply is sent on the old slot before the TPU is retimed (`platform.test_l1_pdch_switch`). An
-  expired single-block grant is released, at once or on the next indication, and queued data asks
-  again (`osmocom.rlcmac_sba_*`).
+  and class 1 (`osmocom.packet_access`). An expired single-block grant is
+  released, at once or on the next indication, and queued data asks again (`osmocom.rlcmac_sba_*`).
 - <a id="one-phase-assignment"></a>**One-phase access.** The network doesn't know the class yet and
   can reserve four downlink slots; the driver uses the slot common to both directions
   ([PCU limitation](emu-gaps/2026-12-16-pcu-one-phase-reservation.md)).
@@ -559,13 +557,29 @@ up only while the context is active.
   frame of the block up to GMM and SM, with their log lines, and a full transmit buffer makes it wait
   for the UART, which runs at 115200 baud with or without a cable. The lines of the GPRS attach alone
   are 636 bytes in a debug image, 33 ms with a buffer of 256; hence `CONFIG_UART0_TXBUFSIZE=2048`.
+- <a id="packet-reassignment"></a>**The network changes a transfer** with an assignment or PACKET TIMESLOT
+  RECONFIGURE: other carriers, another timeslot, USF, TFI or coding, for one direction or both
+  ([as the stock](hw/gsm-layer3.md#messages-that-change-or-end-a-transfer)). The change comes in the message's
+  starting frame, or with the third block after it. Until then everything goes on as before, the poll in the
+  message is answered on the old channel, and the timing advance, its index and the power wait too. No block
+  that was prepared for the old channel, and no answer to a poll there, goes out after it. A message that
+  can't be used as a whole changes nothing or ends the TBFs. The phone has one timeslot. Tests:
+  `osmocom.packet_order_*`, `osmocom.packet_change_*`, `osmocom.packet_carriers`, `osmocom.l1_bridge`, `platform.test_l1_pdch_switch`.
+- **The network ends a transfer** with PACKET TBF RELEASE or PACKET PDCH RELEASE. The phone stops at once, apart
+  from the acknowledgement asked for; packets that wait ask for a new TBF. A normal release lets the packet that
+  is being sent go out. After a PACKET ACCESS REJECT the next request waits for the time in the message; another
+  cell ends the wait. An uplink TBF whose window of 64 blocks stays unacknowledged ends after 5 s. A cell where
+  this keeps happening is left for another suitable one, as [N3102](hw/gsm-layer3.md#messages-that-change-or-end-a-transfer)
+  counts it from the cell's PAN values (`rlcmac-n3102.patch`; `osmocom.packet_order_n3102_*`,
+  `osmocom.circuit_access`).
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.
 - <a id="packet-timing"></a>**Timing advance and power** of the packet channel are kept apart from a
   call's (`GSM_L1_PDCH_PARAM_REQ`, `platform.test_l1_tx_orders`). The advance comes from the IMMEDIATE
   ASSIGNMENT and then from every PACCH message that carries one: uplink and downlink assignment,
-  uplink ack/nack, power control/timing advance (`osmocom.packet_ta_*`). While there is no valid
+  uplink ack/nack, timeslot reconfigure, power control/timing advance (`osmocom.packet_ta_*`). A timing
+  advance index ends with its TBF. While there is no valid
   one, as after a downlink assignment whose TA_VALID is 0, no block goes out (TS 44.060 §7.2), only
   access bursts; the stock gates its bursts the same way (A0BAF780). The log prints each change:
   `telephony: gprs ta <n> pcl <n>`, with −1 for no advance, and `telephony: gprs alpha <n>`.
@@ -905,6 +919,14 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Timing advance from the PTCCH.** Only on a network that uses it: the log has `telephony: gprs ta index`
   with a number, and at the transfer's end `ptcch=A/B` counts the advances received and the bursts sent, about
   equal and one for every 2 s.
+- **A transfer that the network changes.** On a cell with frequency hopping or several packet channels, during
+  long downloads and uploads: each `Rx packet assignment: … start_fn=<n>` (RLC/MAC messages on) without `refused`
+  is followed by data without a pause, and `telephony: pdch end` shows no more `lost=` than on another cell. A
+  line `, refused` or `Packet assignment with unknown carriers` should not appear; if it does, the lines before
+  it are needed.
+- **A transfer that the network ends.** On a busy cell, after `Rx Pkt TBF Release`, `Rx Pkt PDCH Release`
+  or `Pkt Access Reject` the page or download goes on by itself within a few seconds, or after the wait in the
+  message. Another phone's call or download beside it is not disturbed.
 - **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
   on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
   second or third line ends with `afc=`, and the next one's `f=` is small.

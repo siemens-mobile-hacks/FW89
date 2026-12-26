@@ -25,6 +25,7 @@ static size_t unready_from, unready_to;
 static size_t fail_at;
 static int fail_err;
 static unsigned int aac_limit;
+static size_t fifo, fifo_n; /* a headset's: subbands come for this many frames at a time */
 
 static uint16_t q14(uint16_t gain) {
 	return gain >= 32768u ? 0x4000u : (uint16_t)(gain >> 1);
@@ -95,7 +96,18 @@ static int d_granule(void *ctx, const struct dec_direct_granule *g, unsigned int
 			int32_t x = pcm[(g->head + i) * channels + (channels == 2 ? c : 0)];
 			out[2 * i + c] = (int16_t)((x * gain_q14) >> 14);
 		}
-	int err = frames ? fakeout_ops.write(ctx, out, 2u * frames) : 0;
+	int err = 0;
+	if (fifo) {
+		static int16_t held[4 * DEC_FLAC_DSP_MAX_BLOCK];
+		size_t n = fifo_n + frames, whole = n - n % fifo;
+
+		memcpy(held + 2 * fifo_n, out, 4u * frames);
+		err = whole ? fakeout_ops.write(ctx, held, 2u * whole) : 0;
+		fifo_n = n - whole;
+		memmove(held, held + 2 * whole, 4u * fifo_n);
+	} else if (frames) {
+		err = fakeout_ops.write(ctx, out, 2u * frames);
+	}
 
 	played += frames;
 	if (hook && played >= hook_at) {
@@ -148,6 +160,18 @@ static unsigned int d_aac_limit(void) {
 	return aac_limit;
 }
 
+void fakedirect_fifo(size_t frames) {
+	fifo = frames;
+}
+
+static size_t d_left(void *ctx) {
+	(void)ctx;
+	size_t n = fifo_n;
+
+	fifo_n = 0;
+	return n;
+}
+
 void fakedirect_at(size_t frames, void (*fn)(void *), void *arg) {
 	hook_at = frames;
 	hook = fn;
@@ -161,6 +185,7 @@ void fakedirect_ops(struct player_out_ops *ops) {
 	ops->direct_gain = d_gain;
 	ops->direct_ready = d_ready;
 	ops->direct_end = d_end;
+	ops->direct_left = d_left;
 	ops->direct_flac = true;
 	ops->aac_limit = d_aac_limit;
 }

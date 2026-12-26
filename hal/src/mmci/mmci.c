@@ -387,6 +387,10 @@ static int data_finish(void) {
 			}
 		}
 	}
+	if (ret) {
+		stats.failed_status = data_status;
+		stats.failed_left = MCI_DATACNT;
+	}
 	data_stop();
 	return ret;
 }

@@ -32,7 +32,7 @@ KIND = re.compile(r'\.(text|rodata|data|bss)(\.|$)')
 SHT_SYMTAB, SHT_REL, SHF_ALLOC, SHF_POOL = 2, 9, 2, 0x30  # SHF_MERGE | SHF_STRINGS
 PC24, THM_CALL, CALL, JUMP24 = 1, 10, 28, 29
 REACH = {THM_CALL: 0x3FFF00, PC24: 0x1FFFF00, CALL: 0x1FFFF00, JUMP24: 0x1FFFF00}
-FAR_SIZE = {'.text': 0x2000, '.sdram_text': 0x1000}
+FAR_SIZE = {'.text': 0x3000, '.sdram_text': 0x1000}
 FAR_AT = 0x200000  # in the middle of the largest .text a Thumb call crosses from both ends
 PAGE = 0x1000
 SLOTS = {'.text': '_fw89_slots_flash', '.sdram_text': '_fw89_slots_sdram'}
@@ -417,6 +417,7 @@ def place(sections, areas, unique, aligns, starts, slots, old, block, days):
             if not far or far[0] < used:
                 far = (max(up(used + SLOTS_SPARE, PAGE),
                            up(min(FAR_AT, size // 2), PAGE) if area == '.text' else 0), FAR_SIZE[area])
+            far = (far[0], max(far[1], FAR_SIZE[area]))  # what a larger one lies over moves away
             places[f'{area} far calls'] = far
             taken = [(0, used if old else used + SLOTS_SPARE), (far[0], sum(far))]
         a = Area(area, old, {'.text': block, '.boot': 32, '.data': 256}.get(area, PAGE),
@@ -518,14 +519,14 @@ def far_calls(objects, sections, at, bounds, places, old, symbols, wrapped):
     asm = ['\t.syntax unified', '\t.arch armv5te', '\t.arm']
     for area, wanted in tables.items():
         start, size = places[f'{area} far calls']
-        known = old if old.get(f'{area} far calls') == (start, size) else {}
+        known = old if old.get(f'{area} far calls', (None,))[0] == start else {}
         entries = {(known[k][0] - start) // 8: k for k in wanted if k in known}
         spare = (i for i in range(size // 8) if i not in entries)
         for k in wanted:
             if k not in known:
                 i = next(spare, None)
                 if i is None:
-                    raise Error(f'{area}: over {size // 8} far calls (FAR_SIZE)')
+                    raise Error(f'{area}: {len(wanted)} far calls, room for {size // 8} (FAR_SIZE)')
                 entries[i] = k
         asm.append(f'\t.section .fw89.far{area}, "ax", %progbits\n\t.balign 4')
         for i in range(max(entries, default=-1) + 1):
