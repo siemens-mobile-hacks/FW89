@@ -813,6 +813,32 @@ static void test_server(void) {
 	}
 	CHECK(stat(path, &st) == 0 && st.st_size == 0);
 
+	/* A checksum over the first bytes of a file, CRC-16/X.25, as the stock answers it. */
+	CHECK_INT(put_file(&s, "crc.txt", (const uint8_t *)"123456789", 9, 100), OBEX_RSP_SUCCESS);
+	const struct {
+		const char *name, *params;
+		uint8_t len, want;
+		uint16_t crc;
+	} sum[] = {{"crc.txt", "\x39\x04\0\0\0\x09", 6, OBEX_RSP_SUCCESS, 0x906E},
+	           {"crc.txt", "\x39\x04\0\x01\0\0", 6, OBEX_RSP_SUCCESS, 0x906E},
+	           {"crc.txt", "\x39\x04\0\0\0\x01", 6, OBEX_RSP_SUCCESS, 0xD072},
+	           {"crc.txt", "\x39\x04\0\0\0\0", 6, OBEX_RSP_SUCCESS, 0},
+	           {"big2.bin", "\x39\x04\0\0\x4E\x20", 6, OBEX_RSP_SUCCESS, bfb_crc(big, sizeof(big))},
+	           {"nothing.bin", "\x39\x04\0\0\0\x09", 6, OBEX_RSP_NOT_FOUND, 0},
+	           {"crc.txt", "\x39\x02\0\x09", 4, OBEX_RSP_BAD_REQUEST, 0}};
+	for (unsigned i = 0; i < sizeof(sum) / sizeof(sum[0]); i++) {
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		name_hdr(sum[i].name);
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, sum[i].params, sum[i].len);
+		finish();
+		n = call(&s);
+		CHECK_INT(rsp[0], sum[i].want);
+		const uint8_t want[] = {0x4C, 0, 7, 0x39, 2, (uint8_t)(sum[i].crc >> 8), (uint8_t)sum[i].crc};
+		CHECK(rsp[0] != OBEX_RSP_SUCCESS || (n == 10 && !memcmp(rsp + 3, want, sizeof(want))));
+	}
+	CHECK_INT(s.xfer, OBEX_XFER_NONE);
+	CHECK_INT(delete(&s, "crc.txt"), OBEX_RSP_SUCCESS);
+
 	/* Folder browsing: an ABORT, a DISCONNECT and a dropped cable in a PUT leave nothing. */
 	for (int end = 0; end < 3; end++) {
 		connect_to(folder_browsing, 0x4006);

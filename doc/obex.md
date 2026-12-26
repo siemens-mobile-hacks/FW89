@@ -204,6 +204,7 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | SETPATH | down, up (flag 0x01), root (empty name), mkdir (flags without 0x02; an existing folder is entered). Missing folder C4; mkdir in the root C4. |
 | GET listing | `x-obex/folder-listing`: 90 + LENGTH + BODY, then A0 with an empty END-OF-BODY. A listing longer than the server's buffer (64 KiB, about 450 files; 128 KiB over Bluetooth) goes out in parts and has no LENGTH |
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
+| GET with a checksum parameter (0x39, the number of bytes from the file's start) | A0 with CRC-16/X.25 in the same parameter; missing file C4; a length other than 4 C0 ([hw/obex-stock.md](hw/obex-stock.md) facts 4 to 6) |
 | GET without headers | A0 |
 | GET of another type | C3 |
 | PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file (the stock removes it for folder browsing and keeps it for FlexMem: A0681054, A0718EBC) |

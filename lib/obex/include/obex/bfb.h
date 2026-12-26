@@ -33,6 +33,8 @@
 
 /* CRC-16/X.25: reflected 0x1021, initial 0xFFFF, complemented. */
 uint16_t bfb_crc(const uint8_t *p, size_t n);
+/* The CRC of what crc covers (0: nothing yet) and the n bytes after it. */
+uint16_t bfb_crc_more(uint16_t crc, const uint8_t *p, size_t n);
 
 struct bfb_frame_rx {
 	uint8_t hdr[3];

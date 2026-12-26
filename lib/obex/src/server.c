@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <obex/bfb.h>
 #include <obex/packet.h>
 #include <obex/server.h>
 #include <path/changed.h>
@@ -36,6 +37,7 @@ static const char irmc_sync[] = "IRMC-SYNC";
 #define TLV_DST    0x36
 #define TLV_OFFSET 0x37
 #define TLV_ATTR   0x38
+#define TLV_CRC    0x39
 
 #define INFO_TOTAL 0x01
 #define INFO_FREE  0x02
@@ -719,9 +721,40 @@ static size_t do_info(struct obex_server *s, const struct req *r, uint8_t *rsp, 
 	return obex_build_end(&b);
 }
 
+static uint32_t get_u32(const uint8_t *p) {
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* The checksum of the first LEFT bytes of a file (doc/hw/obex-stock.md, facts 4 to 6). */
+static size_t do_crc(struct obex_server *s, const char *path, uint32_t left, uint8_t *rsp, size_t cap) {
+	uint8_t buf[COPY_CHUNK], tlv[4] = {TLV_CRC, 2};
+	struct obex_builder b;
+	uint16_t crc = 0;
+	ssize_t n = 0;
+	int fd = open(path, O_RDONLY), err;
+
+	if (fd < 0)
+		return report(s, "GET", path, errno, OBEX_RSP_NOT_FOUND, rsp, cap);
+	while (left && (n = read(fd, buf, left < sizeof(buf) ? left : sizeof(buf))) > 0) {
+		crc = bfb_crc_more(crc, buf, (size_t)n);
+		left -= (uint32_t)n;
+	}
+	err = errno;
+	close(fd);
+	if (n < 0)
+		return report(s, "GET", path, err, OBEX_RSP_NOT_FOUND, rsp, cap);
+	tlv[2] = (uint8_t)(crc >> 8);
+	tlv[3] = (uint8_t)crc;
+	obex_build_start(&b, rsp, cap, OBEX_RSP_SUCCESS);
+	obex_build_hdr(&b, OBEX_HDR_APP_PARAMS, tlv, sizeof(tlv));
+	return obex_build_end(&b);
+}
+
 static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
 	struct req r = {0};
 	char name[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
+	const uint8_t *v;
+	size_t len;
 	struct stat st;
 
 	if (parse_headers(req, n, 3, &r) < 0) {
@@ -774,25 +807,24 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (S_ISDIR(st.st_mode))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	if ((v = find_tlv(r.params, r.params_len, TLV_CRC, &len)) != NULL)
+		return len == 4 ? do_crc(s, path, get_u32(v), rsp, cap) : simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 	if ((s->fd = open(path, O_RDONLY)) < 0)
 		return fail(s, "GET", path, errno, rsp, cap);
 	snprintf(s->path, sizeof(s->path), "%s", path);
 	s->remaining = (uint64_t)st.st_size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)st.st_size;
-	{
-		size_t len;
-		const uint8_t *v = find_tlv(r.params, r.params_len, TLV_OFFSET, &len);
-		if (v && len == 4) {
-			uint32_t off = (uint32_t)v[0] << 24 | (uint32_t)v[1] << 16 | (uint32_t)v[2] << 8 | v[3];
-			/* Past the end the stock firmware sends empty packets for ever; FW89 an empty file. */
-			if (off > s->remaining)
-				off = s->remaining;
-			if (lseek(s->fd, (off_t)off, SEEK_SET) < 0) {
-				int err = errno;
-				end_xfer(s);
-				return fail(s, "GET", path, err, rsp, cap);
-			}
-			s->remaining -= off;
+	v = find_tlv(r.params, r.params_len, TLV_OFFSET, &len);
+	if (v && len == 4) {
+		uint32_t off = get_u32(v);
+		/* Past the end the stock firmware sends empty packets for ever; FW89 an empty file. */
+		if (off > s->remaining)
+			off = s->remaining;
+		if (lseek(s->fd, (off_t)off, SEEK_SET) < 0) {
+			int err = errno;
+			end_xfer(s);
+			return fail(s, "GET", path, err, rsp, cap);
 		}
+		s->remaining -= off;
 	}
 	s->xfer = OBEX_XFER_GET_FILE;
 	return get_next(s, rsp, cap, 1);
