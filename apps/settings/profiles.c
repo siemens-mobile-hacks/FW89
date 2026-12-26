@@ -115,6 +115,11 @@ static const struct fw89_screen_def edit_def = {.id = "profile",
         .activate = edit_activate,
         .destroy = edit_destroy};
 
+void profile_edit_push(fw89_app *app, int id) {
+	edited = id;
+	fw89_screen_push(app, &edit_def, NULL);
+}
+
 /* --- The list ------------------------------------------------------------------------------- */
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -155,8 +160,7 @@ static void option(fw89_screen *s, int index) {
 		return;
 	unsigned i = fw89_list_focus(s);
 	if (!index) {
-		edited = (int)i;
-		fw89_screen_push(fw89_screen_app(s), &edit_def, NULL);
+		profile_edit_push(fw89_screen_app(s), (int)i);
 		return;
 	}
 	saved(fw89_profile_use((int)i, hours[index - 1] * 60u));

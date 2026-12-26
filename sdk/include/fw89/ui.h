@@ -138,7 +138,7 @@ struct fw89_row {
 	uint8_t tail;    /* enum fw89_row_tail */
 	uint8_t flags;   /* FW89_ROW_* */
 	uint16_t icon;   /* leading icon, enum fw89_icon (| FW89_ICON_FILL), or FW89_ICON_NONE */
-	const char *num; /* a leading number instead of the icon ("3"), or NULL */
+	const char *num; /* a leading number ("3"), before the icon if there is one, or NULL */
 	const char *label;
 	const char *sub;   /* secondary line (DOUBLE, MENU), or NULL */
 	const char *value; /* FW89_TAIL_VALUE text, or the SLIDER's value */

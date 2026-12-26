@@ -54,6 +54,7 @@ char *app_strdup(const char *s) {
 	X(about)                                                                                       \
 	X(alarm) X(apps) X(browser) X(calculator) X(calendar) X(cellmon) X(contacts) X(converter) X(countdown) \
 	        X(date_calc) X(developer) X(disk_usage) X(documents) X(files) X(gallery) X(j2me)       \
+	                X(mainmenu)                                                                    \
 	                X(market) X(messages) X(music) X(notes) X(pictures) X(recorder) X(settings)    \
 	                        X(simmenu) X(speeddial) X(stopwatch) X(terminal) X(usb) X(video)       \
 	                                X(viewer) X(world_time)

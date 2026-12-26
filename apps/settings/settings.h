@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <fw89/fw89.h>
+#include <fw89/system/icon_packs.h>
 
 /* The phone's settings as last read or set (fw89_sys_get): the screens draw from these, so a
    service that doesn't answer leaves the default rather than an empty row. */
@@ -26,16 +27,21 @@ const char *st_free_text(char *buf, size_t len, const char *dir);
 
 /* Date and time (datetime.c). */
 void datetime_push(fw89_app *app);
+/* The editor of the date or the time. */
+void datetime_edit_push(fw89_app *app, bool date);
 void datetime_changed(void);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);
 
 /* The sound profiles (profiles.c), and the one in use ("Meeting, 1:20 left"). */
 void profiles_push(fw89_app *app);
+void profile_edit_push(fw89_app *app, int id);
 const char *profile_summary(void);
 
 /* Bluetooth (bluetooth.c). */
 void bt_push(fw89_app *app);
+/* Bluetooth and, while it is on, "My phone". */
+void bt_phone_push(fw89_app *app);
 void bt_pause(fw89_app *app);
 void bt_resume(fw89_app *app);
 void bt_summary(char *out, size_t size);
@@ -50,6 +56,7 @@ void themes_import(fw89_app *app, const char *path);
 
 /* The icon packs (icon_packs.c). */
 void icon_packs_push(fw89_app *app);
+void icon_packs_group_push(fw89_app *app, enum fw89_icon_group group);
 /* Asks to install a .7cicons file. */
 void icon_packs_import(fw89_app *app, const char *path);
 

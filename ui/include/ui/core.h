@@ -351,6 +351,7 @@ struct fw89_screen {
 	struct fw89_app *app; /* NULL for the system screens */
 	struct fw89_screen *below;
 	struct fw89_app *ret; /* backing out of it returns to this app (fw89_app_start) */
+	bool page; /* opened by itself (ui_app_launch): backing out of it closes its app */
 	/* What build() set, kept for the chrome. */
 	char *title, *pill;
 	bool title_data;
@@ -414,6 +415,17 @@ int ui_start_bench(unsigned rounds);
 /* "fw89 app-relink": what the first start of a new image does, with its progress over the home
    screen; the next start relinks once more. The modules to relink, or a negative errno. */
 int ui_relink_test(void);
+
+/* App ID of the image, as its package's definition while that runs, or NULL. */
+const struct fw89_app_def *ui_image_app(const char *id);
+/* NULL past the last. */
+const struct fw89_app_def *ui_image_app_at(unsigned index);
+/* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app
+   opens for ARG stands by itself, without the app's first screen under it (a page of Settings), and
+   takes the place of what the app showed. */
+int ui_app_launch(const char *id, const char *arg, bool page);
+/* The same for an installed app that isn't the image's (fw89_app_start_file). */
+int ui_file_launch(const char *path, char *why, size_t len);
 
 void ui_appmgr_init(void);
 /* One key event from platform/input. */

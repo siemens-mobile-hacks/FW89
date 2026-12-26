@@ -42,6 +42,8 @@
 #include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
+#include <fw89/system/speed.h>
+#include <fw89/system/target.h>
 #include <fw89/system/theme.h>
 #include <fw89/system/download.h>
 #include <fw89/timer.h>
@@ -1605,6 +1607,10 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
+	const int places[] = {fw89_menu_reset(), speed_reset()};
+	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
+		if (places[i] < 0 && !first)
+			first = places[i];
 	char variant[UI_THEME_VARIANT_MAX];
 	if (sys_open(false) && settings_get_str(sys, SYS_THEME, variant, sizeof(variant))) {
 		int ret = fw89_theme_reset();
