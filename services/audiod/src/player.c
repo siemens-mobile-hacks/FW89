@@ -117,7 +117,9 @@ struct player {
 	unsigned int dec_waiters; /* threads in wait_not_busy(): the decoder starts no chunk */
 	uint32_t gen;  /* bumped when the ring is flushed; older decode results are dropped */
 	bool dec_done; /* cur decoded to its end and nothing follows */
-	bool dec_fill; /* the decoder decodes a chunk at AUDIOD_PRIO_FILL */
+	bool dec_fill;  /* the decoder decodes a chunk at AUDIOD_PRIO_FILL as it has enough ready, */
+	bool dec_below; /* or as it was overloaded */
+	uint32_t dec_t0;
 	struct overload overload;
 	int16_t *pcm, *rsout;
 
@@ -557,8 +559,10 @@ static void dec_overload(struct player *p, uint32_t now, uint32_t busy, unsigned
 }
 
 static void dec_fill_check(struct player *p, unsigned int rate) {
-	if (p->dec_fill && p->wr - p->rd < (uint64_t)rate * fill_ms(p->cur) / 1000) {
-		p->dec_fill = false;
+	if ((p->dec_fill || p->dec_below) &&
+	        overload_lift(p->dec_fill, p->dec_t0, audiod_now_us(),
+	                p->wr - p->rd < (uint64_t)rate * fill_ms(p->cur) / 1000)) {
+		p->dec_fill = p->dec_below = false;
 		pthread_setschedprio(p->dec_th, AUDIOD_PRIO_DECODE);
 	}
 }
@@ -825,7 +829,9 @@ static void *decode_main(void *arg) {
 		 * the ARM. The DSP filter frees CPU but can take longer to finish. */
 		bool filter = p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool background = dec_fill_start(p, t);
-		bool fill = background || (p->cfg.priorities && p->overload.below);
+		p->dec_below = !background && p->cfg.priorities && p->overload.below;
+		p->dec_t0 = t0;
+		bool fill = background || p->dec_below;
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
@@ -852,17 +858,16 @@ static void *decode_main(void *arg) {
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_DECODE);
 		pthread_mutex_lock(&p->mu);
-		p->dec_fill = false;
+		p->dec_fill = p->dec_below = false;
 		p->dec_busy = false;
 		pthread_cond_broadcast(&p->busy_cv);
 		uint32_t t1 = audiod_now_us();
 		p->st.decode_us += t1 - t0;
-		/* Exclude time blocked on the writer or the card. A background feed refill
-		   can also spend most of the window preempted by video. Charging
-		   either wait as work can demote the next urgent refill. */
+		/* Not the time blocked on the writer or the card, and not a chunk below the UI, which
+		 * waits for the UI and video: neither says that the decoder is slow. */
 		uint32_t busy = t1 - t0;
 		wait = (t->feed ? audiod_feed_wait_us(t->feed) : acache_waited_ms(p->cache) * 1000u) - wait;
-		busy = (background && t->feed) || wait >= busy ? 0 : busy - wait;
+		busy = fill || wait >= busy ? 0 : busy - wait;
 		dec_overload(p, t1, busy, t->out_rate);
 		if (gen != p->gen || t != p->cur) {
 			p->jq_put = p->jq_wr;
@@ -1796,6 +1801,7 @@ static void *output_main(void *arg) {
 			pthread_mutex_lock(&p->mu);
 		}
 		report(p, PLAYER_REPORT_MS);
+		dec_fill_check(p, rate);
 		if (direct) {
 			direct_step(p);
 			continue;

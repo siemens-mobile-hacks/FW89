@@ -206,18 +206,20 @@ held at 160, since without priority inheritance (not configured) the output thre
 behind the UI, and the output thread raises a chunk still being decoded at 80 as soon as the ring
 falls under its threshold.
 
-**Overload** (`services/audiod/src/overload.h`). When the decoder was busy for 75 % of 500 ms, has less
-than 300 ms ready and gained less than 30 ms, it can't keep up, and the next 500 ms decode below the UI,
-so that the UI and video aren't starved. The 500 ms after that are above it again: below the UI a chunk
-takes as long as the UI likes, and until 2026-12-26 that kept the decoder there for as long as the UI had
-work (7 and 10 s in a phone's log). A decoder that gains keeps up however busy it looks: its time
-includes the threads above it, and a headset's AAC encoder takes half the CPU.
-It leaves out chunks that began as a feed's background fill and the time the reader waited for the
-feed's next packet: preemption and a slow producer aren't decoder load, and counting them would
-force the next urgent chunk below video priority even with an empty ring. The time the decoder waited
-for the card is left out too. Urgent decoding and
-resampling count in full. The reported decode time is elapsed time, waits included. See
-[video.md](video.md#speed) for the stress test.
+**Overload** (`services/audiod/src/overload.h`). A decoder that was busy for 75 % of 500 ms, has less than
+200 ms ready and gained less than 30 ms can't keep up. The next 500 ms then decode below the UI, so that
+the UI and video aren't starved, and the 500 ms after that above it again.
+
+- Only chunks that ran above the UI count as busy, without the time spent waiting for the card or a
+  feed's next packet. Below the UI a chunk takes as long as the UI likes. Until 2026-12-26 that counted:
+  after a page that took 3.5 s to open, the decoder looked overloaded and stayed below the UI for as
+  long as the UI had work (7 and 10 s in a phone's log).
+- A chunk that isn't done when its 500 ms below the UI are over is lifted by the output thread.
+- A decoder that gains keeps up, however busy it looks: its time includes the threads above it, and a
+  headset's AAC encoder takes half the CPU.
+
+The reported decode time is elapsed time, waits included. See [video.md](video.md#speed) for the stress
+test.
 
 ## Buffering
 
@@ -225,8 +227,9 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   sequential; the reader then keeps up to 28 blocks ahead of it. That is 224 KB of compressed data:
   14 s of 128 kbit/s MP3, 5.6 s at 320 kbit/s, about 2 s of 44.1 kHz FLAC and 1.3 s of
   CD WAV. One read takes up to four blocks: the file system is locked for the whole of each transfer,
-  so with single blocks the reader would wait for another program's large one after every 8 KB. Read-ahead follows the file being decoded; a next track's probe and first frames go
-  through the cache when it is opened.
+  so with single blocks the reader would wait for another program's large one after every 8 KB.
+  Read-ahead follows the file being decoded; a next track's probe and first frames go through the cache
+  when it is opened.
 - **PCM ring:** 2 s at 48 kHz (96,000 stereo frames, 384 KB). Marks in the ring carry track
   boundaries and rate changes to the output side, so a gapless change of track switches its play
   info at the exact frame. The decoder writes a contiguous chunk straight into free ring space,
@@ -289,7 +292,7 @@ CPU as decoding on the ARM (the table under "CPU").
 
 `test/emu/playback_test.py` plays noise that never repeats, follows the captured sound through the
 reference and fails for silence put in, sound left out or played twice, whatever the phone counts.
-`fw89 cpu-hold MS GAP_MS N` keeps the CPU at priority 205, above audiod, to stand for what a phone
+`fw89 cpu-hold MS EVERY_MS COUNT` keeps the CPU at priority 205, above audiod, to stand for what a phone
 does and the emulator doesn't.
 
 Every minute (every 10 s when something was wrong) and at the end of a stretch the log has
@@ -664,6 +667,11 @@ interpolation phases.
 | Seek to 60 s | lands at 60000.0 ms | |
 | Headset plug, unplug | output moves, unplug pauses | not checked |
 | 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
+
+- **Emulator, under load** (`test/emu/playback_test.py`, "Playback under load"): check.sh's `playback`,
+  `playback-controls`, `playback-sbc` and `playback-aac`.
+- **Emulator, CPU** (`test/emu/bt_cpu_bench.py`): the threads' share for each codec, wired, over SBC
+  and AAC, and with `--profile` the functions.
 
 What to know when reading captures:
 

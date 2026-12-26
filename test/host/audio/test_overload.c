@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: MIT */
-/* The decoder's place above or below the UI (services/audiod/src/overload.h), with a UI that always has
- * work and threads above the decoder, as a headset's encoder. */
+/* The decoder's place above or below the UI (services/audiod/src/overload.h): a CPU shared out by the
+ * millisecond between threads above the decoder, the decoder and a UI that is busy for BUSY_MS of
+ * every EVERY_MS. */
 #include <assert.h>
 #include <stdio.h>
 
 #include "overload.h"
 
 #define CHUNK_US 26000u
+#define RING_US  2000000
+#define FILL_US  300000 /* player.c's FILL_MS */
 
 struct run {
 	unsigned int gap_ms, lines, longest_ui_ms; /* the longest the UI had to wait */
@@ -14,31 +17,43 @@ struct run {
 };
 
 /* SECONDS of music whose decoding takes NEED % of the CPU while the threads above take ABOVE %. */
-static struct run play(unsigned int need, unsigned int above, unsigned int seconds, int ring_us) {
+static struct run play(unsigned int need, unsigned int above, unsigned int seconds,
+        unsigned int busy_ms, unsigned int every_ms) {
 	struct overload o = {0};
 	struct run r = {0};
-	uint32_t now = 1000000, ui = now;
+	int ring = 200000, left = 0;
+	unsigned int ui_waits = 0;
+	uint32_t t0 = 0;
+	bool began_below = false, below = false, fill = false;
 
-	while (now < seconds * 1000000u) {
-		bool fill = ring_us >= (int)OVERLOAD_LOW_MS * 1000 || o.below;
-		/* Below the UI a tenth of the time is left; the output lifts a chunk when the ring gets low. */
-		unsigned int left = fill ? (100 - above) / 10 : 100 - above;
-		uint32_t took = CHUNK_US * need / left;
+	for (uint32_t ms = 1; ms < seconds * 1000; ms++) {
+		uint32_t now = ms * 1000;
+		bool ui = ms % every_ms < busy_ms;
 
-		if (fill) {
-			if (now - ui > r.longest_ui_ms * 1000)
-				r.longest_ui_ms = (now - ui) / 1000;
-			if (!o.below && took > CHUNK_US)
-				took = CHUNK_US;
-			ui = now + took;
+		if (!left && ring + (int)CHUNK_US <= RING_US) {
+			left = (int)(CHUNK_US * need / 100);
+			t0 = now;
+			fill = ring >= FILL_US;
+			below = began_below = fill || o.below;
 		}
-		now += took;
-		ring_us += (int)CHUNK_US - (int)took;
-		if (ring_us < 0) {
-			r.gap_ms += (unsigned int)-ring_us / 1000;
-			ring_us = 0;
+		/* The output looks once a granule. */
+		if (left && below && ms % 26 == 0 && overload_lift(fill, t0, now, ring < FILL_US))
+			below = false;
+		bool runs = left && !(below && ui);
+
+		ui_waits = ui && runs && above + need >= 100 ? ui_waits + 1 : 0;
+		if (ui_waits > r.longest_ui_ms)
+			r.longest_ui_ms = ui_waits;
+		if (runs && (left -= (int)(1000 - above * 10)) <= 0) {
+			left = 0;
+			ring += (int)CHUNK_US;
+			r.lines += overload_add(&o, now, began_below ? 0 : now - t0, (uint32_t)ring / 1000);
 		}
-		r.lines += overload_add(&o, now, took, (uint32_t)ring_us / 1000);
+		ring -= 1000;
+		if (ring < 0) {
+			ring = 0;
+			r.gap_ms++;
+		}
 	}
 	r.known = o.known;
 	return r;
@@ -46,13 +61,19 @@ static struct run play(unsigned int need, unsigned int above, unsigned int secon
 
 int main(void) {
 	setvbuf(stdout, NULL, _IOLBF, 0);
+
+	/* A list that takes 3.5 s to open, for a headset's encoder above the decoder and without. */
+	struct run r = play(40, 45, 60, 3500, 8000);
+	printf("SBC, UI busy for 3.5 s: gaps %u ms, %u lines\n", r.gap_ms, r.lines);
+	assert(!r.gap_ms && !r.lines);
+
 	/* Behind an AAC encoder it is busy for nine tenths of the time, and keeps up. */
-	struct run r = play(40, 55, 60, 200000);
-	printf("keeps up: gaps %u ms, %u lines, UI waited %u ms\n", r.gap_ms, r.lines, r.longest_ui_ms);
-	assert(!r.gap_ms && !r.lines && r.longest_ui_ms < 3000);
+	r = play(40, 55, 60, 1000, 1000);
+	printf("AAC, UI always busy: gaps %u ms, %u lines\n", r.gap_ms, r.lines);
+	assert(!r.gap_ms && !r.lines);
 
 	/* It can't: the UI gets its turns, the music at least half of its time, the log one line. */
-	r = play(120, 0, 60, 200000);
+	r = play(120, 0, 60, 1000, 1000);
 	printf("too slow: gaps %u ms, %u lines, UI waited %u ms\n", r.gap_ms, r.lines, r.longest_ui_ms);
 	assert(r.known && r.lines == 1 && r.longest_ui_ms < 1000 && r.gap_ms < 40000);
 	puts("PASS");

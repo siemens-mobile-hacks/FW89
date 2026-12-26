@@ -8,7 +8,7 @@
 
 #define OVERLOAD_WINDOW_US 500000u
 #define OVERLOAD_PCT       75u
-#define OVERLOAD_LOW_MS    300u /* with more ready it decodes below the UI anyway */
+#define OVERLOAD_LOW_MS    200u /* below 300, where a UI that is busy holds a decoder that keeps up */
 #define OVERLOAD_GAIN_MS   30u  /* of sound a window: enough to get there within seconds */
 
 struct overload {
@@ -24,7 +24,7 @@ struct overload {
  * decodes below the UI. One that gains keeps up, however busy: the time includes the threads above it,
  * of which a headset's AAC encoder takes half the CPU. The window after that never does: below the UI a chunk takes as long as the UI likes, which says
  * nothing about the decoder and would keep it there for as long as the UI has work.
- * After each chunk of BUSY us, with RING_MS of sound ready. Returns whether the log has something new: known.
+ * After each chunk of BUSY us above the UI, or 0 for one that began below it, with RING_MS of sound ready. Returns whether the log has something new: known.
  */
 static inline bool overload_add(struct overload *o, uint32_t now, uint32_t busy, uint32_t ring_ms) {
 	if (!o->t0) {
@@ -44,6 +44,12 @@ static inline bool overload_add(struct overload *o, uint32_t now, uint32_t busy,
 	o->busy = 0;
 	o->ring_ms = ring_ms;
 	return o->known != known;
+}
+
+/* Whether to lift a chunk that began below the UI at T0: a background fill (FILL) when the sound
+ * runs low, one that made room when its window is over, although the UI let it finish nothing. */
+static inline bool overload_lift(bool fill, uint32_t t0, uint32_t now, bool low) {
+	return fill ? low : now - t0 >= OVERLOAD_WINDOW_US;
 }
 
 #endif
