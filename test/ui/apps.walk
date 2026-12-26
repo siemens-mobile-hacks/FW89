@@ -14,6 +14,7 @@ ui apps wait
 key center
 key 7
 expect apps/apps
+ui model rows 11                                   # at once, with every program
 ui apps wait
 ui apps wait
 shot top                                           # Calculator, Disk usage, the two duels by file name
@@ -95,9 +96,7 @@ key soft_left
 expect apps/program+dialog
 shot uninstall-java
 key soft_left
-wait 500
-wait 100
-expect apps/apps+toast
+await apps/apps+toast
 ui apps wait
 shot java-gone
 ui model gone Java/Часы
@@ -112,9 +111,7 @@ key up
 key center
 expect apps/apps+dialog
 key soft_left
-wait 500
-wait 100
-expect apps/apps+error
+await apps/apps+error
 shot read-only
 key soft_right
 ui model there Java/Locked/locked.jad
@@ -126,9 +123,7 @@ key soft_left
 key up
 key center
 key soft_left
-wait 500
-wait 100
-expect apps/apps+toast
+await apps/apps+toast
 ui apps wait
 ui model gone Java/Shared/icon-jad.jar
 ui model gone Java/Shared/icon-jad.jad
@@ -146,9 +141,7 @@ key center
 expect apps/apps+dialog
 shot uninstall-shared
 key soft_left
-wait 500
-wait 100
-expect apps/apps+toast
+await apps/apps+toast
 ui apps wait
 ui model there data/fw89var/java/rms/duel-176/save
 # The card goes while the question is open: an error, and the saved data stays.
@@ -159,9 +152,7 @@ key center
 expect apps/apps+dialog
 ui model pull
 key soft_left
-wait 500
-wait 100
-expect apps/apps+error
+await apps/apps+error
 shot removed
 key soft_right
 status card=0
@@ -173,6 +164,21 @@ status card=1
 ui apps wait
 ui apps wait
 shot card-in
+# Two programs come above the focus: it stays where it is on the screen, and goes back.
+key up
+key up
+shot in-place
+ui model add hello.jar A-first.jar
+ui model add hello.jar A-second.jar
+ui apps wait
+ui apps wait
+shot in-place-added
+ui model remove A-first.jar
+ui model remove A-second.jar
+ui apps wait
+shot in-place-back
+key down
+key down
 cfg theme=light
 ui apps wait
 ui apps wait

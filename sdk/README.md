@@ -237,7 +237,7 @@ version added, for choosing that oldest version.
 | 0.75 | `fw89_exit_log`, `fw89_exit_log_read`: the phone's turn-offs and crashes |
 | 0.76 | `fw89_text_glyph` returns the built-in caption and body glyphs and metrics for drawing on worker-owned surfaces. |
 | 0.77 | `FW89_CAPTURE_RATE_WIDE`: the microphone at 16 kHz |
-| 0.79 | `FW89_ROW_DENSE`: list rows of one caption line; `fw89_textview_dense`: a text page in the log's font |
+| 0.79 | `FW89_ROW_DENSE`: list rows of one caption line; `fw89_textview_dense`: a text page in the log's font; `fw89_list_follow`: the focus stays on its row, and the row on its place, when a list changed |
 
 ## The function table and the exports
 

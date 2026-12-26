@@ -19,9 +19,11 @@ void icons_free(struct icons *c);
 /* The list screen the thread's results refresh, or NULL. */
 void icons_set_screen(struct icons *c, fw89_screen *s);
 
-/* The icon of the jar at path (its .jad at jad): fills row->image when it is decoded, else asks
-   the thread for it and leaves the row as it is. UI thread. */
-void icons_row(struct icons *c, const char *path, const char *jad, struct fw89_row *row);
+/* The icon of the jar at path (stamp: java_jar's, another one is another icon): fills row->image
+   when it is decoded, else asks the thread for it and leaves the row as it is. UI thread. */
+void icons_row(struct icons *c, const char *path, uint32_t stamp, struct fw89_row *row);
+/* Icons that failed are tried again: the card is back. */
+void icons_again(struct icons *c);
 
 /* Waits up to ms for the thread to decode every icon asked for, and shows them (tests). */
 bool icons_wait(struct icons *c, unsigned ms);

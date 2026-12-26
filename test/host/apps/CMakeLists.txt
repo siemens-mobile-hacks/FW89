@@ -133,9 +133,9 @@ foreach(app calculator calendar)
 	add_test(NAME apps.${app} COMMAND test_${app})
 endforeach()
 
-# The Java list's icon reader (apps/j2me/icon.c) on damaged jars.
+# The Java list's icon reader (apps/apps/icon.c) on damaged jars.
 add_executable(test_jar_icon test_jar_icon.c "${FW89_ROOT}/apps/apps/icon.c" "${FW89_ROOT}/apps/apps/work.c"
-	"${FW89_ROOT}/apps/j2me/jars.c")
+	"${FW89_ROOT}/sdk/src/jar.c")
 set_target_properties(test_jar_icon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_jar_icon PRIVATE "${FW89_ROOT}/apps/apps" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_jar_icon PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
@@ -146,7 +146,7 @@ add_test(NAME apps.jar_icon COMMAND test_jar_icon)
 set_tests_properties(apps.jar_icon PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
 
 add_executable(test_java_uninstall test_java_uninstall.c "${FW89_ROOT}/apps/apps/uninstall.c"
-	"${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c")
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/apps/files/fop.c")
 set_target_properties(test_java_uninstall PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_java_uninstall PRIVATE "${FW89_ROOT}/apps/apps" "${FW89_ROOT}/sdk/include")
 target_compile_definitions(test_java_uninstall PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
@@ -154,6 +154,20 @@ target_compile_options(test_java_uninstall PRIVATE -g -O1 -Wall -Wextra -Werror 
 target_link_options(test_java_uninstall PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink)
 target_link_libraries(test_java_uninstall PRIVATE Threads::Threads)
 add_test(NAME apps.java_uninstall COMMAND test_java_uninstall "${CMAKE_CURRENT_BINARY_DIR}/java-uninstall")
+
+# The list of Java programs and its files (sdk/src/jars.c). The wraps count the .jad files read and
+# make a folder fail or the card go during a walk.
+add_executable(test_jars test_jars.c "${FW89_ROOT}/sdk/src/jars.c" "${FW89_ROOT}/sdk/src/jar.c"
+	"${FW89_ROOT}/apps/files/fop.c")
+set_target_properties(test_jars PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jars PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_jars PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_jars PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jars PRIVATE ${APPS_SANITIZE}
+	-Wl,--wrap=fopen,--wrap=opendir,--wrap=stat)
+target_link_libraries(test_jars PRIVATE Threads::Threads fw89_safefile fw89_path fw89_bus)
+add_test(NAME apps.jars COMMAND test_jars "${CMAKE_CURRENT_BINARY_DIR}/jars")
 
 # The drives of Files (apps/files/drives.c, included).
 add_executable(test_files_drives test_files_drives.c)

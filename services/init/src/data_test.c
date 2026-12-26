@@ -69,6 +69,7 @@
 #include <platform/paths.h>
 
 #include "debug_cmd.h"
+#include "path/changed.h"
 #include "safefile/safefile.h"
 #include "settings/settings.h"
 
@@ -459,6 +460,7 @@ static int fs_run(int argc, char *argv[]) {
 		const char *path = rest_path(argc, argv, 2, joined, sizeof(joined));
 		if (!path || fs_rm(path) < 0)
 			return fail("rm");
+		path_changed(path);
 		printf("fs: rm %s ok\n", path);
 	} else if (argc >= 3 && !strcmp(argv[1], "touch")) {
 		const char *path = rest_path(argc, argv, 2, joined, sizeof(joined));
@@ -467,10 +469,13 @@ static int fs_run(int argc, char *argv[]) {
 		int fd = path ? open(path, O_WRONLY | O_CREAT | O_EXCL, 0644) : -1;
 		if (fd < 0 || close(fd) < 0)
 			return fail("touch");
+		path_changed(path);
 		printf("fs: touch %s ok\n", path);
 	} else if (argc >= 4 && !strcmp(argv[1], "mv")) {
 		if (rename(argv[2], argv[3]) < 0)
 			return fail("mv");
+		path_changed(argv[2]);
+		path_changed(argv[3]);
 		printf("fs: mv %s ok\n", argv[2]);
 	} else if (argc >= 2 && !strcmp(argv[1], "df")) {
 		return df(argc >= 3 ? argv[2] : "/data");

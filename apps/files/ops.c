@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 #include <fw89/system/update.h>
 
@@ -116,6 +117,7 @@ static void op_end(struct files *f, int err, bool stop_requested) {
 	files_refresh(f);
 	files_media_changed(f, o.src);
 	if (o.install) {
+		jars_changed(o.dst);
 		if (err && err != -ECANCELED)
 			files_error(o.from, "files.cant_install", err, err_drive(o.src, o.dst));
 		else if (stop_requested || err)

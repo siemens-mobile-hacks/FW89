@@ -332,6 +332,13 @@ void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
 		ui_list_redraw(s);
 }
 
+void fw89_list_follow(fw89_screen *s, unsigned row) {
+	if (s->list.kind >= 0)
+		s->list.scroll +=
+		        ((int32_t)row - (int32_t)s->list.focus) * ui_row_height((uint8_t)s->list.kind);
+	fw89_list_set_focus(s, row);
+}
+
 void fw89_list_refresh(fw89_screen *s) {
 	if (s->building || !s->widget)
 		return;

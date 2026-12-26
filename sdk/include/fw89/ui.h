@@ -172,6 +172,9 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 void fw89_list_digits(fw89_screen *s, bool on);
 unsigned fw89_list_focus(fw89_screen *s);
 void fw89_list_set_focus(fw89_screen *s, unsigned focus);
+/* For a list of equal rows that changed: the focused one is number row now, and stays where it is
+   on the screen, as far as the list allows (SDK 0.79). */
+void fw89_list_follow(fw89_screen *s, unsigned row);
 /* Makes the rows on screen again (row is called for them), without building the screen: for a
    row whose content arrived later, such as a picture decoded in the background. */
 void fw89_list_refresh(fw89_screen *s);

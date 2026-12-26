@@ -44,6 +44,7 @@
 #include <fw89/settings.h>
 #include <fw89/system/theme.h>
 #include <fw89/system/download.h>
+#include <fw89/system/jars.h>
 #include <fw89/timer.h>
 
 #include "clock.h"
@@ -441,6 +442,8 @@ static bool card_in(const struct bus_msg *m) {
 		clean_downloads(FW89_DIR_CARD);
 	}
 	card_generation = c.generation;
+	if (!UI_SHELL_ONLY)
+		jars_card(ui_card_state == FW89_CARD_MOUNTED, c.id);
 	ui_status.card = ui_card_state == FW89_CARD_MOUNTED;
 	return true;
 }
@@ -1147,6 +1150,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		ui_usb_in(m);
 		return;
 	}
+	if (m->h.type == STORAGED_EVT_FILES) {
+		jars_check();
+		return;
+	}
 	if (!card_in(m))
 		return;
 	ui_status_changed();
@@ -1775,6 +1782,8 @@ void ui_sdk_start(struct bus *bus) {
 		if (bus_call(bus, BUS_EP_STORAGED, STORAGED_REQ_STATUS, NULL, 0, &reply, 2000) >= 0 &&
 		        reply.h.status == 0)
 			card_in(&reply);
+		if (!UI_SHELL_ONLY)
+			jars_check();
 		if (bus_call(bus, BUS_EP_POWERD, POWERD_REQ_STATUS, NULL, 0, &reply, 2000) >=
 		                (int)sizeof(struct powerd_status) &&
 		        reply.h.status == 0) {

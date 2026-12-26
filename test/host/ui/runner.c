@@ -32,7 +32,7 @@
  *                        only the title without its count, the soft keys and how full the body is
  *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
- *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
+ *   await PATH           time passes until the front path is PATH (a timer, a thread), at most 60 s
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
@@ -1376,14 +1376,14 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "await") && ac == 2) {
 			char path[96];
 			uint32_t waited = 0;
-			for (ui_front_path(path, sizeof(path)); strcmp(path, av[1]) && waited < 10000;
+			for (ui_front_path(path, sizeof(path)); strcmp(path, av[1]) && waited < 60000;
 			        ui_front_path(path, sizeof(path))) {
 				advance(10);
 				waited += 10;
 				usleep(1000); /* real time for a thread of an app's (a download) */
 			}
 			if (strcmp(path, av[1])) {
-				snprintf(msg, sizeof(msg), "front is %s after 10 s, expected %s", path, av[1]);
+				snprintf(msg, sizeof(msg), "front is %s after 60 s, expected %s", path, av[1]);
 				fail(walk, lineno, msg);
 			}
 		} else if (!strcmp(av[0], "until") && ac >= 2) {

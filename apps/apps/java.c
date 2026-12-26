@@ -74,7 +74,7 @@ static void remove_done(void *arg) {
 	removing_on = NULL;
 	fw89_progress_close(r->screen);
 	if (r->gone) {
-		java_gone(r->jar.path);
+		jars_gone(r->jar.path);
 		if (!r->err)
 			fw89_toast(with_name(text, sizeof(text), "store.uninstalled", r->jar.title),
 			        FW89_ICON_TRASH);

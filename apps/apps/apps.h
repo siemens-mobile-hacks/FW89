@@ -38,10 +38,8 @@ void java_uninstall(fw89_screen *s, const struct java_jar *jar, gone_fn gone);
 bool java_removing(void);
 /* The app closes: a deletion goes on by itself. */
 void java_stop(void);
-/* apps.c: a listed jar other than this one keeps its saved data under the same name; a jar was
-   deleted. */
+/* apps.c: a listed jar other than this one keeps its saved data under the same name. */
 bool java_shares_data(const struct java_jar *jar);
-void java_gone(const char *path);
 
 /* java_options.c */
 void java_options_show(fw89_app *app, const struct java_jar *jar);

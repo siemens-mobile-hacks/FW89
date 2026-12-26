@@ -335,11 +335,18 @@ void jar_info(const char *path, const char *jad, struct jar_info *out) {
 
 /* --- The cache and its thread -------------------------------------------------------------- */
 
-enum { I_WANTED, I_BUSY, I_DONE, I_FAILED };
+enum {
+	I_NONE,
+	I_WANTED,
+	I_BUSY,
+	I_DONE,
+	I_FAILED
+};
 
 struct icon {
 	char path[FW89_JAVA_PATH_MAX + 1];
-	char jad[FW89_JAVA_PATH_MAX + 1];
+	uint32_t stamp;
+	uint32_t used; /* c->clock when a row last showed it */
 	uint8_t state;
 	uint16_t *px;
 	uint16_t w, h;
@@ -353,6 +360,7 @@ struct icons {
 	pthread_mutex_t lock;
 	struct icon *items[ICONS_MAX];
 	unsigned n;
+	uint32_t clock;
 	/* Under lock. */
 	pthread_t thread;
 	bool running, joinable, quit, fresh;
@@ -426,7 +434,9 @@ static void *run(void *arg) {
 		ic->state = I_BUSY;
 		pthread_mutex_unlock(&c->lock);
 		uint16_t *px = NULL, w = 0, h = 0;
-		int err = jar_icon(ic->path, ic->jad[0] ? ic->jad : NULL, c->box, c->bg, &px, &w, &h);
+		char jad[FW89_JAVA_PATH_MAX + 1];
+		jar_jad(ic->path, jad, sizeof(jad));
+		int err = jar_icon(ic->path, jad, c->box, c->bg, &px, &w, &h);
 		pthread_mutex_lock(&c->lock);
 		ic->px = px;
 		ic->w = w;
@@ -485,24 +495,56 @@ static void start(struct icons *c) {
 		c->poll = fw89_timer_start(c->app, POLL_MS, true, icons_poll, c);
 }
 
-void icons_row(struct icons *c, const char *path, const char *jad, struct fw89_row *row) {
+/* A place for another icon: with the cache full, that of the one shown longest ago. */
+static struct icon *place(struct icons *c) {
+	struct icon *old = NULL;
+	if (c->n < ICONS_MAX) {
+		struct icon *ic = calloc(1, sizeof(*ic));
+		if (ic)
+			c->items[c->n++] = ic;
+		return ic;
+	}
+	for (unsigned i = 0; i < c->n; i++)
+		if (c->items[i]->state != I_BUSY && (!old || c->items[i]->used < old->used))
+			old = c->items[i];
+	if (old) {
+		free(old->px);
+		memset(old, 0, sizeof(*old));
+	}
+	return old;
+}
+
+void icons_row(struct icons *c, const char *path, uint32_t stamp, struct fw89_row *row) {
 	struct icon *ic = NULL;
 	if (!c)
 		return;
 	pthread_mutex_lock(&c->lock);
 	for (unsigned i = 0; i < c->n && !ic; i++)
-		if (!strcmp(c->items[i]->path, path))
+		if (c->items[i]->stamp == stamp && !strcmp(c->items[i]->path, path))
 			ic = c->items[i];
+	if (!ic && (ic = place(c)) != NULL) {
+		snprintf(ic->path, sizeof(ic->path), "%s", path);
+		ic->stamp = stamp;
+	}
+	if (ic)
+		ic->used = ++c->clock;
 	if (ic && ic->state == I_DONE) {
 		row->image = ic->px;
 		row->image_w = ic->w;
 		row->image_h = ic->h;
-	} else if (!ic && c->n < ICONS_MAX && (ic = calloc(1, sizeof(*ic)))) {
-		snprintf(ic->path, sizeof(ic->path), "%s", path);
-		snprintf(ic->jad, sizeof(ic->jad), "%s", jad ? jad : "");
+	} else if (ic && ic->state == I_NONE) {
 		ic->state = I_WANTED;
-		c->items[c->n++] = ic;
 		start(c);
 	}
+	pthread_mutex_unlock(&c->lock);
+}
+
+void icons_again(struct icons *c) {
+	if (!c)
+		return;
+	pthread_mutex_lock(&c->lock);
+	for (unsigned i = 0; i < c->n; i++)
+		if (c->items[i]->state == I_FAILED)
+			c->items[i]->state = I_NONE;
 	pthread_mutex_unlock(&c->lock);
 }
