@@ -472,18 +472,18 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 
 | Module | Record | Module | Record |
 |---|---|---|---|
-| ffmpeg | 1676 KiB | browser, music, pictures, video | 28 KiB each |
-| javavm | 952 KiB | j2me | 24 KiB |
-| t9ru | 504 KiB | camera, recorder, world_time | 20 KiB each |
-| documents | 356 KiB | calculator, disk_usage, viewer | 16 KiB each |
-| cjkfont | 344 KiB | calendar, converter, countdown, gallery | 12 KiB each |
-| videoengine | 256 KiB | date_calc, notes, stopwatch | 8 KiB each |
-| t9en | 208 KiB | | |
-| codecs | 156 KiB | aacdec | 152 KiB |
-| aacenc | 84 KiB | flacdec, mp3dec | 60 and 48 KiB |
+| ffmpeg | 1768 KiB | browser | 32 KiB |
+| javavm | 1012 KiB | disk_usage, music, pictures, video | 28 KiB each |
+| t9ru | 612 KiB | camera, j2me, recorder, world_time | 20 KiB each |
+| documents | 384 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
+| cjkfont | 344 KiB | alarm, converter, countdown | 12 KiB each |
+| t9en | 272 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
+| videoengine | 264 KiB | | |
+| codecs | 164 KiB | aacdec | 152 KiB |
+| aacenc | 92 KiB | flacdec, mp3dec | 60 and 48 KiB |
 
-With Java's classes, the icon packs and the other `share/` records, all 40 take 6,192 KiB on the S75 and
-S68 and leave 2,000 of 8,192 KiB; on the EL71 6,408 KiB, leaving 9,976 of 16,384.
+With Java's classes, the icon packs and the other `share/` records, all 40 take 6,568 KiB on the S75 and
+S68 and leave 1,624 of 8,192 KiB; on the EL71 6,784 KiB, leaving 9,600 of 16,384.
 
 ## Writing the area from the PC
 
