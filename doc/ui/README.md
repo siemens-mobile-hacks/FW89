@@ -286,8 +286,8 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 | Id | Screen | Keys |
 |---|---|---|
 | `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
-| `contact` | Its numbers with their type, e-mail and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text. Send calls the focused number. *Options*: Edit, Delete (asked first) |
-| `contact-edit` | Name, up to three numbers, e-mail, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
+| `contact` | Its numbers with their type, e-mail, birthday with its reminder, and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text; on the birthday: the editor. Send calls the focused number. *Options*: Edit, Delete (asked first) |
+| `contact-edit` | Name, up to three numbers, e-mail, birthday and its reminder, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
 | `contacts-file` | Import and export: the question (for a `.vcf` opened in Files), an import's progress, then what was added, what was there already and what could not be read | While it imports: *Cancel* adds nothing; END leaves it going |
 
@@ -296,9 +296,14 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   damaged file is never written over: it is renamed to `contacts.damaged-N.vcf`, an error says so,
   and importing it brings back what is readable. Until Contacts opens and does that, names are not
   looked up.
+- **Birthday:** typed as DDMMYYYY, or DDMM without the year; an empty field takes it away. *Reminder* is
+  off until it is switched on, for that day at 09:00 or another time
+  ([Reminders](#reminders)). In the file they are `BDAY` (`--MMDD` without a year) and
+  `X-FW89-REMIND`, so an export carries them.
 - **Import** reads vCard 2.1, 3.0 and 4.0, UTF-8, Windows-1251 and Latin-1, and skips pictures.
   Text without a declared encoding that isn't UTF-8 follows Settings' legacy text encoding. A
-  contact that is there already with the same name, numbers, e-mail and note isn't added again. An
+  contact that is there already with the same name, numbers, e-mail and note isn't added again, but
+  gets the file's birthday if it has none. An
   import that would go over 1000 adds nothing, nor does one that is cancelled or whose card goes
   while the file is read. It runs in short steps, so calls and keys work meanwhile; files over 8 MiB
   are refused. **Export** writes `contacts-YYYYMMDD.vcf` to the

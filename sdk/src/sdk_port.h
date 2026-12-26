@@ -49,6 +49,11 @@ void sdk_java_event(uint16_t type);
 /* Whether the user sees the Java app: the MIDlet's canvas hears of it. UI thread. */
 void sdk_java_front(bool front);
 
+struct fw89_birthday;
+/* Calls each for every contact with a birthday that is to be reminded of; the year is always 0. 0,
+   or the error of the store. UI thread. */
+int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void *ctx), void *ctx);
+
 /* Closes the running UI app whose code is module NAME (from a file or the apps area), its screens
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);

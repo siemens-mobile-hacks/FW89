@@ -19,6 +19,8 @@ enum {
 	ROW_NUMBER,
 	ROW_EMAIL = ROW_NUMBER + FW89_CONTACT_NUMBERS,
 	ROW_NOTE,
+	ROW_BIRTHDAY,
+	ROW_REMIND, /* only with a birthday */
 	ROWS
 };
 
@@ -28,6 +30,7 @@ struct state {
 	fw89_screen *edit, *add, *transfer; /* while they are open */
 	bool phone; /* calls and messages */
 	struct fw89_contact shown, edited, saved;
+	struct fw89_birthday shown_birthday, birthday, saved_birthday;
 	uint8_t rows[ROWS], nrows; /* of the contact shown; enum values */
 	uint8_t erows[ROWS], nerows; /* of the editor */
 	unsigned field; /* the row being edited or read */
@@ -92,9 +95,43 @@ static const char *one_line(const char *text) {
 	return line;
 }
 
-static void contact_row(const struct fw89_contact *c, unsigned row, struct fw89_row *r) {
+static void time_string(char *buf, size_t len, int minute) {
+	int32_t h24 = 1;
+	int h = minute / 60;
+	fw89_sys_get(FW89_SYS_CLOCK_24H, &h24);
+	if (h24)
+		snprintf(buf, len, "%02d:%02d", h, minute % 60);
+	else
+		snprintf(buf, len, "%d:%02d %s", (h + 11) % 12 + 1, minute % 60, h < 12 ? "AM" : "PM");
+}
+
+static void birthday_row(const struct fw89_birthday *b, unsigned row, struct fw89_row *r) {
+	static char line[80];
+	char time[16];
+	line[0] = 0;
+	if (row == ROW_REMIND) {
+		r->label = fw89_tr("contacts.remind");
+		time_string(time, sizeof(time), b->remind);
+		if (b->remind >= 0)
+			snprintf(line, sizeof(line), "%s, %s", fw89_tr("contacts.remind_day"), time);
+		else
+			snprintf(line, sizeof(line), "%s", fw89_tr("contacts.remind_off"));
+	} else {
+		r->label = fw89_tr("contacts.birthday");
+		if (b->month && b->year)
+			snprintf(line, sizeof(line), "%02u.%02u.%04u", b->day, b->month, b->year);
+		else if (b->month)
+			snprintf(line, sizeof(line), "%02u.%02u", b->day, b->month);
+	}
+	r->sub = line;
+}
+
+static void contact_row(const struct fw89_contact *c, const struct fw89_birthday *b, unsigned row,
+        struct fw89_row *r) {
 	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
-	if (is_number(row)) {
+	if (row == ROW_BIRTHDAY || row == ROW_REMIND)
+		birthday_row(b, row, r);
+	else if (is_number(row)) {
 		r->label = fw89_tr(kinds[c->numbers[row - ROW_NUMBER].kind]);
 		r->sub = c->numbers[row - ROW_NUMBER].number;
 	} else {
@@ -108,7 +145,7 @@ static void contact_row(const struct fw89_contact *c, unsigned row, struct fw89_
 static void edit_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct state *st = fw89_screen_ctx(s);
 	unsigned row = st->erows[i];
-	contact_row(&st->edited, row, r);
+	contact_row(&st->edited, &st->birthday, row, r);
 	if (is_number(row) && !*r->sub)
 		r->label = fw89_tr("contacts.number");
 	if (!*r->sub)
@@ -132,6 +169,9 @@ static void edit_rows(struct state *st) {
 	for (unsigned i = 0; i <= n && i < FW89_CONTACT_NUMBERS; i++)
 		st->erows[st->nerows++] = (uint8_t)(ROW_NUMBER + i);
 	st->erows[st->nerows++] = ROW_EMAIL;
+	st->erows[st->nerows++] = ROW_BIRTHDAY;
+	if (st->birthday.month)
+		st->erows[st->nerows++] = ROW_REMIND;
 	st->erows[st->nerows++] = ROW_NOTE;
 }
 
@@ -183,6 +223,76 @@ static bool text_done(fw89_screen *s, const char *text, const char **why) {
 	memset(to, 0, cap);
 	memcpy(to, text, len);
 	return true;
+}
+
+/* DDMMYYYY, DDMM without the year, or nothing. */
+static bool birthday_done(fw89_screen *s, const char *text, const char **why) {
+	struct state *st = fw89_screen_ctx(s);
+	struct fw89_birthday b = {.remind = st->birthday.remind};
+	size_t len = strlen(text);
+	if (len) {
+		static const uint8_t days[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+		unsigned day = 0, month = 0, year = 0;
+		int n = (len == 4 || len == 8) ? sscanf(text, "%2u%2u%4u", &day, &month, &year) : 0;
+		struct fw89_datetime now;
+		fw89_now(&now);
+		bool leap = !(year % 4) && (year % 100 || !(year % 400));
+		if (n < 2 || !month || month > 12 || !day || day > days[month - 1] ||
+		        (n == 3 && (year < 1850 || (int)year > now.year ||
+		                           (month == 2 && day == 29 && !leap)))) {
+			*why = fw89_tr("contacts.birthday_invalid");
+			return false;
+		}
+		b.year = (uint16_t)year;
+		b.month = (uint8_t)month;
+		b.day = (uint8_t)day;
+	} else {
+		b.remind = -1;
+	}
+	st->birthday = b;
+	return true;
+}
+
+static bool remind_done(fw89_screen *s, const char *text, const char **why) {
+	struct state *st = fw89_screen_ctx(s);
+	int t = atoi(text);
+	if (strlen(text) != 4 || t >= 2400 || t % 100 >= 60) {
+		*why = fw89_tr("alarm.time_invalid");
+		return false;
+	}
+	st->birthday.remind = (int16_t)(t / 100 * 60 + t % 100);
+	return true;
+}
+
+static void remind_choice(fw89_screen *s, int i) {
+	struct state *st = fw89_screen_ctx(s);
+	if (i == 0) {
+		st->birthday.remind = -1;
+		fw89_screen_rebuild(s);
+	} else if (i == 1) {
+		char text[8];
+		int t = st->birthday.remind < 0 ? 9 * 60 : st->birthday.remind; /* the stock's default */
+		snprintf(text, sizeof(text), "%02d%02d", t / 60, t % 60);
+		struct fw89_editor_def e = {.title = fw89_tr("alarm.time_format"),
+		        .text = text,
+		        .max = 4,
+		        .digits = true,
+		        .done = remind_done};
+		fw89_editor_push(st->app, &e, st);
+	}
+}
+
+static void edit_birthday(struct state *st) {
+	const struct fw89_birthday *b = &st->birthday;
+	char text[16] = "";
+	if (b->month)
+		snprintf(text, sizeof(text), b->year ? "%02u%02u%04u" : "%02u%02u", b->day, b->month, b->year);
+	struct fw89_editor_def e = {.title = fw89_tr("contacts.birthday_format"),
+	        .text = text,
+	        .max = 8,
+	        .digits = true,
+	        .done = birthday_done};
+	fw89_editor_push(st->app, &e, st);
 }
 
 static void edit_field(fw89_screen *s) {
@@ -244,6 +354,11 @@ static void edit_activate(fw89_screen *s, unsigned i) {
 		const char *items[] = {
 		        fw89_tr("tools.edit"), fw89_tr("contacts.kind"), fw89_tr("contacts.remove")};
 		fw89_sheet(s, st->edited.numbers[st->field - ROW_NUMBER].number, items, 3, 0, number_choice);
+	} else if (st->field == ROW_BIRTHDAY) {
+		edit_birthday(st);
+	} else if (st->field == ROW_REMIND) {
+		const char *items[] = {fw89_tr("contacts.remind_off"), fw89_tr("contacts.remind_day")};
+		fw89_sheet(s, fw89_tr("contacts.remind"), items, 2, st->birthday.remind >= 0, remind_choice);
 	} else {
 		edit_field(s);
 	}
@@ -270,11 +385,11 @@ static void save(fw89_screen *s) {
 		return;
 	}
 	bool added = !st->edited.id;
-	int err = fw89_contact_save(&st->edited);
+	int err = fw89_contact_save_birthday(&st->edited, &st->birthday);
 	if (err == -ENOENT) {
 		/* Deleted meanwhile: what was typed is still worth keeping. */
 		st->edited.id = 0;
-		err = fw89_contact_save(&st->edited);
+		err = fw89_contact_save_birthday(&st->edited, &st->birthday);
 	}
 	if (err) {
 		failed(err);
@@ -283,6 +398,7 @@ static void save(fw89_screen *s) {
 	if (strcmp(st->edited.name, st->saved.name))
 		fw89_t9_learn_name(st->edited.name);
 	st->shown = st->edited;
+	st->shown_birthday = st->birthday;
 	fw89_toast(fw89_tr("contacts.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 	fw89_screen_pop(s);
 	if (st->add)
@@ -309,7 +425,8 @@ static bool edit_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if ((k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END) &&
-	        memcmp(&st->edited, &st->saved, sizeof(st->edited))) {
+	        (memcmp(&st->edited, &st->saved, sizeof(st->edited)) ||
+	                memcmp(&st->birthday, &st->saved_birthday, sizeof(st->birthday)))) {
 		struct fw89_dialog d = {.icon = FW89_ICON_WARNING | FW89_ICON_FILL,
 		        .tone = FW89_TONE_WARN,
 		        .title = fw89_tr("contacts.discard"),
@@ -340,10 +457,14 @@ static const struct fw89_screen_def editor = {.id = "contact-edit",
 /* c may be NULL for a new contact; a number not kept yet goes into the first free place. */
 static void edit(struct state *st, const struct fw89_contact *c, const char *number) {
 	memset(&st->edited, 0, sizeof(st->edited));
-	if (c)
+	st->birthday = (struct fw89_birthday){.remind = -1};
+	if (c) {
 		st->edited = *c;
+		fw89_contact_birthday(c->id, &st->birthday);
+	}
 	edit_rows(st);
 	st->saved = st->edited;
+	st->saved_birthday = st->birthday;
 	for (unsigned i = 0; number && i < FW89_CONTACT_NUMBERS; i++)
 		if (!st->edited.numbers[i].number[0]) {
 			snprintf(st->edited.numbers[i].number, sizeof(st->edited.numbers[i].number), "%s", number);
@@ -365,7 +486,7 @@ static const struct fw89_screen_def note = {.id = "contact-note", .build = note_
 
 static void show_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct state *st = fw89_screen_ctx(s);
-	contact_row(&st->shown, st->rows[i], r);
+	contact_row(&st->shown, &st->shown_birthday, st->rows[i], r);
 }
 
 static void show_build(fw89_screen *s) {
@@ -377,6 +498,11 @@ static void show_build(fw89_screen *s) {
 			st->rows[st->nrows++] = (uint8_t)(ROW_NUMBER + i);
 	if (c->email[0])
 		st->rows[st->nrows++] = ROW_EMAIL;
+	if (st->shown_birthday.month) {
+		st->rows[st->nrows++] = ROW_BIRTHDAY;
+		if (st->shown_birthday.remind >= 0)
+			st->rows[st->nrows++] = ROW_REMIND;
+	}
 	if (c->note[0])
 		st->rows[st->nrows++] = ROW_NOTE;
 	fw89_title_data(s, c->name);
@@ -407,7 +533,9 @@ static void number_action(fw89_screen *s, int i) {
 static void show_activate(fw89_screen *s, unsigned i) {
 	struct state *st = fw89_screen_ctx(s);
 	st->field = st->rows[i];
-	if (!is_number(st->field)) {
+	if (st->field == ROW_BIRTHDAY || st->field == ROW_REMIND) {
+		edit(st, &st->shown, NULL);
+	} else if (!is_number(st->field)) {
 		fw89_screen_push(st->app, &note, st);
 	} else if (st->phone) {
 		const char *items[] = {fw89_tr("ui.call"), fw89_tr("contacts.message")};
@@ -687,6 +815,8 @@ static bool list_chosen(
 	(void)s;
 	(void)number;
 	st->shown = *c;
+	if (fw89_contact_birthday(c->id, &st->shown_birthday))
+		st->shown_birthday = (struct fw89_birthday){.remind = -1};
 	show(st);
 	return false;
 }

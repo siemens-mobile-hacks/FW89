@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 367
+#define FW89_API_COUNT 370
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -382,6 +382,9 @@ struct fw89_api {
 	void (*fw89_list_follow)(fw89_screen *s, unsigned row);
 	void (*fw89_t9_learn_name)(const char *name);
 	fw89_screen *(*fw89_name_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+	int (*fw89_contact_birthday)(uint32_t id, struct fw89_birthday *out);
+	int (*fw89_contact_save_birthday)(struct fw89_contact *c, const struct fw89_birthday *b);
+	int (*fw89_contact_born)(unsigned month, unsigned day, uint32_t *ids, unsigned max);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -756,4 +759,7 @@ struct fw89_api {
 		fw89_list_follow, \
 		fw89_t9_learn_name, \
 		fw89_name_push, \
+		fw89_contact_birthday, \
+		fw89_contact_save_birthday, \
+		fw89_contact_born, \
 	}
