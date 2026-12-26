@@ -25,6 +25,7 @@ SUBMODULES = ('third_party/sieffs', 'third_party/siegsm')
 # Files the build makes, by what they are made of.
 GENERATED = {'ui_strings.c': 'assets/strings/', 'fw89_licenses.c': 'tools/licenses/licenses.toml',
              'exports.c': 'sdk/exports', 'ui_images.c': 'tools/ui/gen_images.py'}
+MODULE_AREAS = ('.text', '.rodata', '.data', '.bss')
 AREAS = ('.boot', '.text', '.sdram_text', '.data', '.bss')
 FIRST = {'.boot': '.text'}  # an area that isn't an output section of its own, and that section
 KIND = re.compile(r'\.(text|rodata|data|bss)(\.|$)')
@@ -658,6 +659,78 @@ def link(command, out, slot_scripts, cc, old, block):
     return 0
 
 
+# --- A package's module --------------------------------------------------------------------------
+
+MODULE_HEADER = '''\
+# SPDX-License-Identifier: MIT
+#
+# Where this package's module has its functions, constants and variables (tools/sdk/layout.py,
+# doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
+# "layout.py save" when a branch is merged into main.
+'''
+
+
+def link_module(ld, script, objects, args, output, old, work):
+    """The relocatable link of a package's module (fw89pkg.py) with every section at the place that
+    the layout text OLD has for it, or a new one: the store then rewrites only the erase blocks that
+    differ. OBJECTS: [(library, object, path)]. Returns the layout's text."""
+    work.mkdir()
+    unique, paths = {}, []
+    for n, (lib, member, path) in enumerate(objects):
+        o = Object(lib, member, path.read_bytes())
+        o.rename(unique)
+        paths.append(work / f'{n}.o')
+        paths[-1].write_bytes(o.data)
+    text_of = script.read_text()
+
+    def run(name, content):
+        (work / f'{name}.ld').write_text(content)
+        subprocess.run([ld, *args, '-T', work / f'{name}.ld', f'-Map={work}/{name}.map', '-o',
+                        work / f'{name}.elf', *paths], check=True)
+        sections, areas = read_map(work / f'{name}.map')
+        return {s: (area, address - areas[area][0], size)
+                for s, (area, address, size) in sections.items() if area in MODULE_AREAS and size}
+    sections = run('trial', text_of)
+    aligns = {}
+    for path in paths:
+        o = Object('', '', path.read_bytes())
+        aligns.update((name, h[8]) for name, h in zip(o.names, o.heads) if name in sections)
+    named, was = keys(sections, unique), parse(old)
+    was = adopt(was, set(named.values()))
+    at, places = {}, {}
+    for area in MODULE_AREAS:
+        a = Area(area, was, 64)
+        kept, new = [], []
+        for s in sorted((s for s in sections if sections[s][0] == area), key=lambda s: sections[s][1]):
+            place_ = was.get(named[s])
+            if place_ and sections[s][2] <= place_[1] and place_[0] % max(aligns[s], 1) == 0 and \
+                    a.clear(place_[0], sum(place_)):
+                places[named[s]], at[s] = place_, place_[0]
+                kept.append((place_[0], sum(place_)))
+            else:
+                new.append(s)
+        a.keep(kept)
+        for s in new:
+            places[named[s]] = got = a.put(sections[s][2], max(aligns[s], 4), 0)
+            at[s] = got[0]
+        used = a.free[-1][0]
+        end = up(used + used // 50 + 64, 64) if a.first else max(a.end, up(used, 64))
+        places[f'{area} end'] = (end, 0)
+        lines = ''.join(f'. = {o:#x}; *({s})\n' for o, s in
+                        sorted((at[s], s) for s in at if sections[s][0] == area))
+        text_of, n = re.subn(rf'^(\t{re.escape(area)} : {{)(.*)}}$',
+                             lambda m: f'{m[1]}\n{lines}{m[2]}. = {end:#x};\n}}' if lines else m[0],
+                             text_of, flags=re.M)
+        if n != 1:
+            raise Error(f'{script}: no output section {area}')
+    got = run('final', text_of)
+    wrong = [s for s in sections if got.get(s, (0, -1))[1] != at[s]]
+    if wrong:
+        raise Error(f'{output}: {len(wrong)} sections are not at their places, {wrong[0]} among them')
+    shutil.copyfile(work / 'final.elf', output)
+    return MODULE_HEADER + render(places)[len(HEADER):]
+
+
 # --- Commands ------------------------------------------------------------------------------------
 
 def save(a):
@@ -667,13 +740,19 @@ def save(a):
         if not source.exists():
             continue
         target, content = LAYOUTS / f'{build.name}.txt', source.read_text()
-        parse(content)
-        if target.exists() and target.read_text() == content:
-            print(f'{target.name}: unchanged')
-        else:
-            target.write_text(content)
-            print(f'{target.name}: written')
+        record(target, content)
+        for module in sorted((build / 'packages/layout').glob('*.txt')):
+            record(LAYOUTS / f'{build.name}.{module.name}', module.read_text())
     return 0
+
+
+def record(target, content):
+    parse(content)
+    if target.exists() and target.read_text() == content:
+        print(f'{target.name}: unchanged')
+    else:
+        target.write_text(content)
+        print(f'{target.name}: written')
 
 
 def order(a):

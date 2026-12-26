@@ -217,6 +217,24 @@ static const char *struct_refused(const struct appstore *s, const char *abi, uin
 	return NULL;
 }
 
+/* Whether library P of store IN, which was installed again since M was linked, still has every
+ * export M takes from it where M calls it: the addresses are in M's veneers. */
+static bool library_stayed(const struct appstore *s, const struct appstore_module *m,
+        const struct appstore *in, const struct appstore_module *p) {
+	const struct hdr *h = hdr_of(s, m);
+	const char *imp = (const char *)at(s, m->addr + h->imports_off);
+	const uint8_t *veneer = at(s, m->code + h->veneers);
+	for (uint32_t k = 0; k < h->nimports; k++) {
+		const char *name = imp, *provider = imp + strlen(imp) + 1;
+		imp = provider + strlen(provider) + 1;
+		uint32_t addr;
+		if (!strcmp(provider, p->name) &&
+		        (appstore_export(in, p, name, &addr) || rd32(veneer + 8 * k + 4) != addr))
+			return false;
+	}
+	return true;
+}
+
 /* Whether the core differs from what M is linked against, import by import: the addresses are in
  * its veneers. */
 static bool core_moved(const struct appstore *s, const struct appstore_module *m) {
@@ -423,9 +441,16 @@ static void compute_states(struct appstore *s) {
 					char name[NAME_FIELD];
 					memcpy(name, pv[k].name, NAME_FIELD);
 					name[APPSTORE_NAME_MAX] = 0;
-					struct appstore_module *p = provider_named(s, name, NULL);
-					if (!p || p->seq != pv[k].seq || p->state != APPSTORE_READY)
+					struct appstore *in;
+					struct appstore_module *p = provider_named(s, name, &in);
+					if (!p || p->state != APPSTORE_READY) {
 						st = APPSTORE_STALE;
+					} else if (p->seq != pv[k].seq && p->seq != m->stayed) {
+						if (library_stayed(s, m, in, p))
+							m->stayed = p->seq;
+						else
+							st = APPSTORE_STALE;
+					}
 				}
 			}
 			if (st != m->state) {
@@ -865,9 +890,14 @@ struct layout {
 	        size;
 };
 
+#define BIG_MODULE 0x10000u
+#define META_SPARE 1024u /* a big module's, so that its code stays where it is as the tables grow */
+
+/* OLD_CODE: where the installed copy has its code, which is kept if the tables fit before it; or 0. */
 static void plan(struct layout *l, uint32_t strings_len, uint32_t manifest_len,
         uint32_t imports_len, uint32_t nexports, uint32_t relocs_len, uint32_t res_dir,
-        uint32_t code_size, uint32_t hot_size, uint32_t data_init, uint32_t res_bytes) {
+        uint32_t code_size, uint32_t hot_size, uint32_t data_init, uint32_t res_bytes,
+        uint32_t old_code) {
 	uint32_t o = META_OFF;
 	l->strings = o;
 	o = up(o + strings_len, 4);
@@ -883,7 +913,8 @@ static void plan(struct layout *l, uint32_t strings_len, uint32_t manifest_len,
 	o = up(o + relocs_len, 4);
 	l->res = o;
 	o += res_dir;
-	l->code = up(o, APPSTORE_PAGE);
+	l->code = old_code >= o ? old_code
+	                        : up(o + (code_size + res_bytes >= BIG_MODULE ? META_SPARE : 0), APPSTORE_PAGE);
 	o = l->code + code_size;
 	l->hot = up(o, APPSTORE_PAGE);
 	o = l->hot + hot_size;
@@ -903,27 +934,27 @@ static unsigned record_slot(const struct appstore *s) {
 	return s->n;
 }
 
-/* Writes a built record at ADDR: header, body, check, commit. */
-static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct hdr *h) {
-	/* A commit must never publish a record that the table cannot track. */
-	if (record_slot(s) == APPSTORE_MAX)
-		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
+static void put_header(uint8_t *buf, struct hdr *h) {
 	h->body_crc = crc32(0, buf + META_OFF, h->used - META_OFF);
 	h->header_crc = crc32(0, h, offsetof(struct hdr, header_crc));
 	memset(buf, 0xFF, META_OFF);
 	memcpy(buf + HDR_OFF, h, sizeof(*h));
-	/* allocate() expected the whole record: what it programs is the used part and the commit. */
-	uint32_t spared = h->size - (h->used - HDR_OFF + 4);
-	s->work.bytes = s->work.bytes > spared ? s->work.bytes - spared : 0;
+}
+
+/* The bytes [FROM, TO) of the record in BUF, one call per page. */
+static int program_pages(struct appstore *s, uint32_t addr, const uint8_t *buf, uint32_t from,
+        uint32_t to) {
 	int ret = 0;
-	if (in_memory(s)) /* BUF is the record's own block */
-		worked(s, 0, h->used - HDR_OFF);
-	for (uint32_t o = HDR_OFF; !in_memory(s) && !ret && o < h->used; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
+	for (uint32_t o = from; !ret && o < to; o = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE) {
 		uint32_t end = (o / APPSTORE_PAGE + 1) * APPSTORE_PAGE;
-		ret = program(s, addr + o, buf + o, up((end < h->used ? end : h->used) - o, 4));
+		ret = program(s, addr + o, buf + o, up((end < to ? end : to) - o, 4));
 	}
-	if (ret)
-		return fail(s, ret, "programming at %08lx failed", (unsigned long)addr);
+	return ret;
+}
+
+/* The programmed record at ADDR read back, then its commit word. */
+static int commit_record(struct appstore *s, uint32_t addr, const struct hdr *h) {
+	static const uint32_t zero = 0;
 	if (s->finish_step) {
 		s->finish_step = false;
 		step(s, APPSTORE_STEP_FINISH);
@@ -931,17 +962,35 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	if (crc32(0, at(s, addr + META_OFF), h->used - META_OFF) != h->body_crc ||
 	        memcmp(hdr_at(s, addr), h, sizeof(*h)) != 0)
 		return fail(s, -EIO, "the record at %08lx reads back wrong", (unsigned long)addr);
-	static const uint32_t zero = 0;
-	if (in_memory(s)) {
+	int ret = program(s, addr + COMMIT_OFF, &zero, 4);
+	return ret ? fail(s, ret, "commit at %08lx failed", (unsigned long)addr) : 0;
+}
+
+/* Writes a built record at ADDR: header, body, check, commit. */
+static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct hdr *h) {
+	/* A commit must never publish a record that the table cannot track. */
+	if (record_slot(s) == APPSTORE_MAX)
+		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
+	put_header(buf, h);
+	/* allocate() expected the whole record: what it programs is the used part and the commit. */
+	uint32_t spared = h->size - (h->used - HDR_OFF + 4);
+	s->work.bytes = s->work.bytes > spared ? s->work.bytes - spared : 0;
+	if (in_memory(s)) { /* BUF is the record's own block */
+		static const uint32_t zero = 0;
+		worked(s, 0, h->used - HDR_OFF);
+		if (s->finish_step) {
+			s->finish_step = false;
+			step(s, APPSTORE_STEP_FINISH);
+		}
 		memcpy(buf + COMMIT_OFF, &zero, 4);
 		worked(s, 0, 4);
 		s->e.seal(s->e.ctx, addr, h->size);
 		return 0;
 	}
-	ret = program(s, addr + COMMIT_OFF, &zero, 4);
+	int ret = program_pages(s, addr, buf, HDR_OFF, h->used);
 	if (ret)
-		return fail(s, ret, "commit at %08lx failed", (unsigned long)addr);
-	return 0;
+		return fail(s, ret, "programming at %08lx failed", (unsigned long)addr);
+	return commit_record(s, addr, h);
 }
 
 static int add_record(struct appstore *s, uint32_t addr) {
@@ -1046,9 +1095,9 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 					if ((!s->live[i] && !s->tomb[i]) || m->addr >= w + wsize ||
 					        m->addr + m->size <= w)
 						continue;
-					/* Moving relinks imports, so a missing provider pins the record. */
+					/* Moving relinks imports, so a missing one pins the record. */
 					if (s->tomb[i] || (int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
-					        m->state == APPSTORE_REBUILD || m->state == APPSTORE_WAITING)
+					        m->state == APPSTORE_REBUILD)
 						movable = false;
 					live += m->size;
 				}
@@ -1086,6 +1135,139 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	fail(s, -ENOSPC, "needs %lu KiB, %lu KiB free", (unsigned long)(size / 1024),
 	        (unsigned long)(free_bytes / 1024));
 	return 0;
+}
+
+/* --- Updating a record where it is ----------------------------------------------------------------
+ *
+ * A new version of a big module that differs from the installed one in a few erase blocks is written
+ * over it, only those blocks. The old copy is retired before the first erase and the new one
+ * committed after the last write, so a power cut in between leaves the module uninstalled, to
+ * install again; every other module stays, since no block with another live record is erased. */
+
+/* What a new version has at OFF of its record; without BYTES it counts as changed. */
+struct part {
+	uint32_t off, len;
+	const void *bytes;
+};
+
+static bool block_changes(const struct appstore *s, const struct appstore_module *old, uint32_t from,
+        uint32_t to, const struct part *part, unsigned nparts) {
+	for (unsigned i = 0; i < nparts; i++) {
+		uint32_t a = old->addr + part[i].off, b = a + part[i].len;
+		a = a > from ? a : from;
+		b = b < to ? b : to;
+		if (a < b && (!part[i].bytes ||
+		                     memcmp((const uint8_t *)part[i].bytes + (a - old->addr - part[i].off),
+		                             at(s, a), b - a) != 0))
+			return true;
+	}
+	return false;
+}
+
+static bool provides(struct appstore *s, const struct appstore_module *lib) {
+	for (unsigned i = 0; i < s->n; i++) {
+		const struct sprovider *pv;
+		if (!s->live[i] || is_resources(&s->rec[i]))
+			continue;
+		unsigned np = providers_of(s, &s->rec[i], &pv);
+		for (unsigned k = 0; k < np; k++)
+			if (!strncmp(pv[k].name, lib->name, NAME_FIELD))
+				return true;
+	}
+	return false;
+}
+
+/* Whether another record that must stay is in [FROM, TO): the first one's index in *I from there on. */
+static bool neighbour(const struct appstore *s, unsigned old, uint32_t from, uint32_t to,
+        unsigned *i) {
+	for (; *i < s->n; ++*i)
+		if (*i != old && (s->live[*i] || s->tomb[*i]) && s->rec[*i].addr < to &&
+		        s->rec[*i].addr + s->rec[*i].size > from)
+			return true;
+	return false;
+}
+
+/* Whether the new version of record OLD, SIZE bytes in the parts PART, is better written over it than
+ * at a new place, for which the store would write SIZE bytes and, for a library, its users. Small
+ * neighbours leave the blocks to erase for it first. */
+static bool update_in_place(struct appstore *s, unsigned old, uint32_t size, const struct part *part,
+        unsigned nparts) {
+	const struct appstore_module m = s->rec[old];
+	if (in_memory(s) || readonly_at(s, m.addr) || size > m.size ||
+	        (s->e.in_use && s->e.in_use(s->e.ctx, &s->rec[old])))
+		return false;
+	const struct appstore_span *span = &s->f.span[span_of(s, m.addr)];
+	uint32_t block = span->block, first = m.addr - (m.addr - span->start) % block;
+	uint32_t end = first + up(m.addr + m.size - first, block);
+	uint32_t apart = size, here = 0, blocks = 0;
+	for (unsigned i = 0; i < s->n && m.kind == APPSTORE_LIBRARY; i++) {
+		const struct sprovider *pv;
+		unsigned np = s->live[i] && !is_resources(&s->rec[i]) ? providers_of(s, &s->rec[i], &pv) : 0;
+		for (unsigned k = 0; k < np; k++)
+			if (!strncmp(pv[k].name, m.name, NAME_FIELD))
+				apart += s->rec[i].size;
+	}
+	for (uint32_t b = first; b < end; b += block) {
+		if (!block_changes(s, &m, b, b + block, part, nparts))
+			continue;
+		here += block;
+		blocks++;
+		for (unsigned i = 0; neighbour(s, old, b, b + block, &i); i++) {
+			const struct appstore_module *n = &s->rec[i];
+			if (s->tomb[i] || (!is_resources(n) && n->state != APPSTORE_READY && n->state != APPSTORE_WAITING) ||
+			        (s->e.in_use && s->e.in_use(s->e.ctx, n)) || provides(s, n))
+				return false;
+			here += n->size;
+		}
+	}
+	if (here >= apart)
+		return false;
+	for (uint32_t b = first; b < end; b += block)
+		if (block_changes(s, &m, b, b + block, part, nparts))
+			for (unsigned i = 0; neighbour(s, old, b, b + block, &i); i++)
+				if (move_record(s, i, first, end))
+					return false;
+	/* Making room for them may have moved anything, OLD too. */
+	if (!s->live[old] || s->rec[old].addr != m.addr || s->rec[old].seq != m.seq)
+		return false;
+	for (uint32_t b = first; b < end; b += block) {
+		unsigned i = 0;
+		if (block_changes(s, &m, b, b + block, part, nparts) && neighbour(s, old, b, b + block, &i))
+			return false;
+	}
+	expect(s, blocks, blocks * block);
+	return true;
+}
+
+/* Writes the record built in BUF over record OLD, which update_in_place() took. */
+static int write_over(struct appstore *s, unsigned old, uint8_t *buf, struct hdr *h) {
+	uint32_t addr = s->rec[old].addr;
+	const struct appstore_span *span = &s->f.span[span_of(s, addr)];
+	uint32_t first = addr - (addr - span->start) % span->block, end = addr + h->used;
+	h->size = s->rec[old].size;
+	put_header(buf, h);
+	int ret = mark_dead(s, &s->rec[old]);
+	if (ret)
+		return fail(s, ret, "can't retire %s", s->rec[old].name);
+	s->live[old] = 0;
+	uint32_t spared = 0;
+	/* The header's block last. */
+	for (uint32_t b = end - 1 - (end - 1 - first) % span->block; !ret && b >= first; b -= span->block) {
+		uint32_t from = b > addr ? b - addr : 0;
+		uint32_t to = b + span->block < end ? b + span->block - addr : h->used;
+		if (b != first && !memcmp(buf + from, at(s, addr + from), to - from))
+			continue;
+		spared += span->block - (to - from);
+		ret = erase(s, b);
+		if (!ret)
+			ret = program_pages(s, addr, buf, b == first ? HDR_OFF : from, to);
+		if (b < span->block)
+			break;
+	}
+	s->work.bytes = s->work.bytes > spared ? s->work.bytes - spared : 0;
+	if (ret)
+		return fail(s, ret, "writing at %08lx failed", (unsigned long)addr);
+	return commit_record(s, addr, h);
 }
 
 /* Where a record of SIZE bytes for ADDR is built: its own block in memory, else a buffer. */
@@ -1201,7 +1383,12 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 	uint32_t old_base[ELFLOAD_REGIONS] = {m->addr + oh->code_off, oh->hot_va, oh->data_va};
 	uint32_t new_base[ELFLOAD_REGIONS] = {addr + h.code_off, h.hot_va, h.data_va};
 	uint32_t region_off[ELFLOAD_REGIONS] = {h.code_off, h.hot_off, h.data_off};
-	if (!ret) {
+	/* A waiting one moves as it is, linked to what its missing library had, and stays waiting. */
+	bool as_is = avoid_to && m->state == APPSTORE_WAITING;
+	if (!ret && as_is) {
+		for (uint32_t k = 0; k < h.nimports; k++)
+			addr_of[k] = rd32(at(s, m->addr + oh->code_off + oh->veneers + 8 * k + 4));
+	} else if (!ret) {
 		ret = import_addresses(s, m, &b, addr_of);
 		if (ret == -ENOENT || ret == -EPROTO) {
 			m->state = APPSTORE_REBUILD;
@@ -1255,10 +1442,12 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 	free(addr_of);
 	if (!ret) {
 		h.seq = s->next_seq++;
-		h.core_id = s->e.core_id;
-		memset(buf + h.providers_off, 0, PROVIDERS * sizeof(struct sprovider));
-		memcpy(buf + h.providers_off, b.prov, b.nprov * sizeof(struct sprovider));
-		h.nproviders = b.nprov;
+		if (!as_is) {
+			h.core_id = s->e.core_id;
+			memset(buf + h.providers_off, 0, PROVIDERS * sizeof(struct sprovider));
+			memcpy(buf + h.providers_off, b.prov, b.nprov * sizeof(struct sprovider));
+			h.nproviders = b.nprov;
+		}
 		/* The new copy and its own state words, erased. */
 		memset(buf, 0xFF, HDR_OFF);
 		ret = write_record(s, addr, buf, &h);
@@ -1548,7 +1737,14 @@ static bool unchanged(struct build *b, const struct elfload *m, const struct sha
 		return false;
 	uint8_t *buf = calloc(1, l->code);
 	bool same = buf && !describe(b, m, sh, buf, NULL, 0);
+	/* Its libraries may have been installed again: the code says whether that matters. */
+	const struct sprovider *pv;
+	unsigned np = providers_of(s, old, &pv);
+	for (unsigned k = 0; same && k < b->nprov && k < np; k++)
+		((struct sprovider *)(void *)(buf + l->providers))[k].seq = pv[k].seq;
 	was.seq = was.body_crc = was.header_crc = 0;
+	if (was.size > l->size) /* write_over() leaves a record the pages it had */
+		was.size = l->size;
 	same = same && !memcmp(&b->h, &was, sizeof(was)) &&
 	       !memcmp(buf + META_OFF, at(s, old->addr + META_OFF), l->code - META_OFF) &&
 	       !memcmp(code, at(s, old->code), m->size[ELFLOAD_CODE]) &&
@@ -1693,17 +1889,24 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	        .nexports = nexports, .data_size = data_size, .data_init = data_init};
 	struct layout l = {0};
 	uint32_t relocs_len = ret ? 0 : (uint32_t)relocs_encode(b.site, b.nsite, NULL);
+	uint32_t old_code = compare ? old->code - old->addr : 0;
 	if (!ret)
 		plan(&l, strings_len, (uint32_t)m->manifest_len,
 		        (uint32_t)(m->imports_len + m->exports_len), nexports, relocs_len, 0,
-		        m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], data_init, 0);
+		        m->size[ELFLOAD_CODE], m->size[ELFLOAD_HOT], data_init, 0, old_code);
 	sh.l = l;
 	sh.relocs_len = relocs_len;
-	bool keep_old = false;
+	bool keep_old = false, in_place = false;
 	if (!ret && compare) {
 		sh.data_va = old->data_va;
 		sh.hot_va = old->hot_va;
 		keep_old = unchanged(&b, m, &sh, old, code, hot, data);
+		const struct part part[] = {{0, l.code, NULL}, {l.code, m->size[ELFLOAD_CODE], code},
+		        {l.hot, m->size[ELFLOAD_HOT], hot}, {l.data, data_init, data}};
+		if (!keep_old && l.code == old_code) {
+			step(s, APPSTORE_STEP_ROOM);
+			in_place = update_in_place(s, (unsigned)except, l.size, part, 4);
+		}
 	}
 	if (keep_old) {
 		s->kept[old - s->rec] = 1;
@@ -1715,11 +1918,18 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	/* The real link goes straight into the record: a big library doesn't fit twice. */
 	free(code);
 	free(hot);
-	if (!ret)
+	uint32_t addr = 0;
+	if (in_place) {
+		addr = s->rec[except].addr;
+		hot_va = sh.hot_va;
+		data_va = sh.data_va;
+	} else if (!ret) {
 		step(s, APPSTORE_STEP_ROOM);
-	if (!ret && (ret = make_way(s, l.size, &b)) != 0)
-		ret = say(why, why_len, ret, "%s: %s", name, s->error);
-	uint32_t addr = ret ? 0 : allocate(s, l.size, -1);
+		if ((ret = make_way(s, l.size, &b)) != 0)
+			ret = say(why, why_len, ret, "%s: %s", name, s->error);
+		else
+			addr = allocate(s, l.size, -1);
+	}
 	if (!ret && !addr)
 		ret = say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s doesn't fit: %s", name,
 		        s->error);
@@ -1766,7 +1976,7 @@ static int install(struct appstore *s, const void *elf, size_t len, const char *
 	b.h.seq = s->next_seq++;
 	step(s, APPSTORE_STEP_WRITE);
 	s->finish_step = true;
-	ret = write_record(s, addr, buf, &b.h);
+	ret = in_place ? write_over(s, (unsigned)except, buf, &b.h) : write_record(s, addr, buf, &b.h);
 	s->finish_step = false;
 	if (ret) {
 		ret = say(why, why_len, ret, "%s: %s", name, s->error);
@@ -1835,11 +2045,26 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	if (!in_memory(s) && same_files(s, bundle, count, names, data, lens))
 		return say(why, why_len, 0, "%s's files installed", bundle);
 	struct layout l;
-	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes);
-	int way = make_way(s, l.size, NULL);
+	int old = -1;
+	for (unsigned i = 0; i < s->n && !in_memory(s); i++)
+		if (s->live[i] && is_resources(&s->rec[i]) && !strcmp(s->rec[i].name, bundle))
+			old = (int)i;
+	uint32_t old_data = old >= 0 ? hdr_of(s, &s->rec[old])->code_off : 0;
+	plan(&l, strings_len, 0, 0, 0, 0, count * (uint32_t)sizeof(struct sres), 0, 0, 0, bytes, old_data);
+	bool in_place = false;
+	struct part *part = old >= 0 && l.code == old_data ? malloc((count + 1) * sizeof(*part)) : NULL;
+	if (part) {
+		part[0] = (struct part){0, l.code, NULL};
+		uint32_t o = l.data;
+		for (unsigned i = 0; i < count; o += up(lens[i], 4), i++)
+			part[i + 1] = (struct part){o, lens[i], data[i]};
+		in_place = update_in_place(s, (unsigned)old, l.size, part, count + 1);
+		free(part);
+	}
+	int way = in_place ? 0 : make_way(s, l.size, NULL);
 	if (way)
 		return say(why, why_len, way, "%s", s->error);
-	uint32_t addr = allocate(s, l.size, -1);
+	uint32_t addr = in_place ? s->rec[old].addr : allocate(s, l.size, -1);
 	if (!addr)
 		return say(why, why_len, in_memory(s) ? -ENOMEM : -ENOSPC, "%s's files don't fit: %s", bundle,
 		        s->error);
@@ -1881,7 +2106,7 @@ static int install_resources(struct appstore *s, const char *bundle, unsigned co
 	h.data_off = l.data;
 	h.res_off = l.res;
 	h.res_count = count;
-	int ret = write_record(s, addr, buf, &h);
+	int ret = in_place ? write_over(s, (unsigned)old, buf, &h) : write_record(s, addr, buf, &h);
 	build_buffer_free(s, buf);
 	if (ret)
 		return say(why, why_len, ret, "%s: %s", bundle, s->error);

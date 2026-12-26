@@ -1425,6 +1425,11 @@ every change: an update of the S75 wrote its whole 5.6 MB.
   core no longer carries and an update of the core doesn't touch.
 - **A package that is installed already isn't written again:** the store compares, module by module
   ([apps-store.md](apps-store.md#installing-updating-uninstalling)).
+- **A large package is updated in place,** only the blocks that differ, and its modules have fixed places
+  too. A power cut in such an update leaves that package uninstalled, to install again; everything else
+  stays. A journal could prevent that, for more writes and more code; the store made the same choice for
+  a full area before.
+- **What changes often is together** in a new layout, by the git history of its source.
 - **The commit and the date are in the first block,** which changes anyway.
 - **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
 

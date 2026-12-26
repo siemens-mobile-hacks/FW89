@@ -18,12 +18,20 @@ would pack them in order, and one longer function would move all that follow and
 4. The final link puts everything there. The tool compares every address with the plan and deletes the
    ELF if one is wrong.
 
-It takes about 4 s. The build needs no earlier build, only the file in the repository. Without a file,
-everything is placed in the linker's order.
+It takes about 4 s. The build needs no earlier build, only the file in the repository.
+
+**Without a file,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source
+changed in the last 60 days, what changes most at the end, next to the free room, so that changes and additions
+share erase blocks. `sdk/layout-order.txt` has the number of days for each source; `tools/sdk/layout.py
+order` writes it from the git history. It is read only then, and needs to be written again only before an
+image is laid out anew.
+
+**Texts** are one array for each table of a catalogue (`tools/i18n/gen_strings.py`), so a new text moves
+those of its table alone.
 
 | Area | What | Free room |
 |---|---|---|
-| `.boot` | the boot code and the helpers it shares with everything (division, `memset`) | up to the slots, or the second service header |
+| `.boot` | the boot code and the helpers it shares with everything (division, `memset`) | up to the slots, or the second service header. It starts at a multiple of 2 KiB, not right after the build's texts, whose length changes |
 | `.text` | code in flash, constants, strings | up to the end of its erase block, at least 32 KiB in a new layout |
 | `.sdram_text`, `.data`, `.bss` | code that runs from SDRAM, variables | about 4 % |
 
@@ -44,17 +52,29 @@ between the sections, in an order that changes with every new file. The tool sen
 in each area instead (`.fw89.far.*`), whose entries keep their places too. Calls from Thumb to ARM code
 switch by themselves (`--use-blx`).
 
+## Packages
+
+A module larger than an erase block, or nearly, is linked the same way: FFmpeg, the Java VM, the video
+engine, Documents and the codecs (`fw89_module_layout()` in `sdk/CMakeLists.txt`). `fw89pkg.py elf --layout
+FILE` takes the places from FILE, `--layout-out FILE` writes them. The files are
+`sdk/layout/<image>.<module>.txt`. Code, constants and variables each have about 2 % of free room at their
+end, so the module's parts stay where they are too. It makes these modules 4–6 % larger.
+
+The store then writes a new version over the installed one, only the blocks that differ
+([apps-store.md](apps-store.md#updating-in-place)).
+
 ## Recording the places
 
 `scripts/save-layout.sh` builds every image, gives new exports and those that outgrew their slot a slot in
-`sdk/slots.txt`, and writes `sdk/layout/`. It runs on main after a merge, and what it changes is
+`sdk/slots.txt`, and writes `sdk/layout/`, for the images and the large packages. It runs on main after a merge, and what it changes is
 committed. Branches don't touch these files: their builds place what is new by themselves, in the build
 folder (`OUT/sdk/slots/layout.txt`).
 
 An image built from a branch is a valid update, but the next one from main may have the branch's
 additions elsewhere.
 
-**To lay out an image anew** (after a large removal, or to close gaps) delete its file and run the script.
+**To lay out an image anew** (after a large removal, or to close gaps) run `tools/sdk/layout.py order`, delete
+the image's file and run the script.
 The next update then rewrites the whole image.
 
 ## Measuring
@@ -63,14 +83,16 @@ The next update then rewrites the whole image.
 tools/sdk/layout.py diff OLD.img NEW.img [--block 0x40000]
 ```
 
-S75 release images of 2026-12-25, one update after the other, 128 KiB blocks:
+Release images of 2026-12-25. Without fixed places every update writes every block.
 
-| Changed lines of code | Blocks written | Without fixed places |
+| Changed | S75, 128 KiB blocks | EL71's 256 KiB blocks |
 |---|---|---|
-| 986 | 15 of 38 | 36 of 36 |
-| 2493, GSM, Bluetooth and the package store | 27 of 39 | 36 of 36 |
-| 2232, the picture decoders | 19 of 40 | 36 of 36 |
-| a few fixes | 4 of 40 | 36 of 36 |
+| a few fixes, 57 lines in 7 files | 5 of 36 | 5 of 18 |
+| 20 commits, 1895 lines in 67 files | 19 of 36 | 12 of 18 |
+
+The same 20 commits change 2 of the Java VM's 8 blocks on the S75, 2 of Documents' 3, and none of
+FFmpeg's 14. The EL71's column is the S75's image compared in larger blocks. Sorting by how often sources
+change saves 2 and 3 blocks of the larger update and none of the smaller.
 
 ## When the link fails
 

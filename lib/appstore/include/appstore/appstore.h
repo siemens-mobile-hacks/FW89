@@ -103,6 +103,8 @@ struct appstore_module {
 	                  * it wasn't built for */
 	uint32_t relocs; /* bytes of its record that list the relocations */
 	uint32_t body_crc; /* its record's */
+	uint32_t stayed;   /* inside the store: the sequence number of a library it links to that was
+	                    * installed again with all it uses at the same addresses, or 0 */
 };
 
 /* What the store needs from the firmware it links against. */

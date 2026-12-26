@@ -236,7 +236,83 @@ class Layout(unittest.TestCase):
         self.assertIn('layout line', self.err.getvalue())
 
 
+MODULE = '''
+extern int far_away(int);
+static int count = 3; static int seen[40];
+static const char *const words[] = {"%(word)s", "end"};
+int work%(n)d(int x) { %(body)s seen[x & 31]++; return far_away(x) + count++ + words[x & 1][0]; }
+'''
+
+
+@unittest.skipUnless(CC, 'no arm-none-eabi-gcc')
+class Module(unittest.TestCase):
+    """The relocatable link of a package's module (fw89pkg.py)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='module-'))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.places, self.count = '', 0
+
+    def link(self, grown=0, word='first', files=12):
+        self.count += 1
+        d = self.tmp / f'{self.count}'
+        d.mkdir()
+        objects = []
+        for n in range(files):
+            (d / f'{n}.c').write_text(MODULE % {'n': n, 'body': grow(20 + (grown if n == 2 else 0)),
+                                                'word': word if n == 1 else f'word {n}'})
+            subprocess.run([CC, '-c', '-mcpu=arm926ej-s', '-marm', '-Os', '-ffunction-sections',
+                            '-fdata-sections', d / f'{n}.c', '-o', d / f'{n}.o'], check=True)
+            objects.append(('-', f'{n}.o', d / f'{n}.o'))
+        roots = [f'--undefined=work{n}' for n in range(files)]
+        self.places = layout.link_module('arm-none-eabi-ld', layout.ROOT / 'sdk/elf/module.ld', objects,
+                                         ['-r', '-d', '--gc-sections', *roots], d / 'module.o',
+                                         self.places, d / 'work')
+        out = subprocess.run(['arm-none-eabi-nm', d / 'module.o'], check=True, capture_output=True,
+                             text=True).stdout
+        found = {f[-1]: int(f[0], 16) for f in map(str.split, out.splitlines()) if len(f) == 3}
+        sizes = subprocess.run(['arm-none-eabi-size', '-A', d / 'module.o'], check=True,
+                               capture_output=True, text=True).stdout
+        return ({n: v for n, v in found.items() if n.startswith('work')},
+                re.findall(r'^\.(?:text|rodata|data|bss) +(\d+)', sizes, re.M))
+
+    def test_the_same_again(self):
+        first, places = self.link(), self.places
+        self.assertEqual(self.link(), first)
+        self.assertEqual(self.places, places)
+
+    def test_a_change_moves_only_what_outgrew_its_place(self):
+        first, sizes = self.link()
+        self.assertEqual(self.link(word='other'), (first, sizes))
+        second, _ = self.link(grown=20)
+        self.assertEqual({n for n in first if first[n] != second[n]}, {'work2'})
+
+    def test_a_new_file_moves_nothing(self):
+        first, _ = self.link()
+        second, _ = self.link(files=13)
+        self.assertEqual({n: second[n] for n in first}, first)
+
+
+class Order(unittest.TestCase):
+    def test_what_changes_often_is_last(self):
+        unique = {f'{n}~{i}': (lib, f'{n[6:]}.o', n, 1) for i, (lib, n) in enumerate([
+            ('a.a', '.text.busy'), ('a.a', '.text.calm'), ('a.a', '.rodata.busy.str1.1'),
+            ('b.a', '.rodata.table')])}
+        unique['.rodata.busy.str1.1~2'] = ('a.a', 'busy.o', '.rodata.busy.str1.1', 1)
+        sections = {'.text.busy~0': ('.text', 0, 40), '.text.calm~1': ('.text', 40, 40),
+                    '.rodata.busy.str1.1~2': ('.text', 80, 9), '.rodata.table~3': ('.text', 96, 9000)}
+        days = {'.text.busy~0': 9, '.rodata.busy.str1.1~2': 9}
+        self.assertEqual(sorted(sections, key=layout.reading_order(sections, unique, days)),
+                         ['.rodata.table~3', '.text.calm~1', '.text.busy~0',
+                          '.rodata.busy.str1.1~2'])
+
+
 class Files(unittest.TestCase):
+    def test_the_boot_area_does_not_follow_the_build_texts(self):
+        """Their length changes with the version: unaligned, all in the area moved with them."""
+        script = (ROOT / 'os/nuttx/boards/pmb887x/scripts/ld.script').read_text()
+        self.assertRegex(script, r'\. = ALIGN\(0x800\);\s+INCLUDE layout-boot\.ld')
+
     def test_numbers_of_the_compiler_do_not_matter(self):
         unique = {'.bss.state.12~1': ('libx.a', 'a.o', '.bss.state.12', 1),
                   '.bss.state.14~2': ('libx.a', 'a.o', '.bss.state.14', 1),
