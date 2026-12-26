@@ -28,3 +28,6 @@ it when the connection ends.
 | Another cell afterwards | compared with the cell of the failure: another area or network starts the count again, another cell of the area gets one attempt | A0E38978, A0E3849E, A0E385E4 |
 | Reject causes 13 and 15 | the area goes to the roaming list and another one is looked for. TMSI, area and key are kept, only the update status changes | A0DA73E4, A0DA7356, A0CE9594 |
 | Reject causes 11 and 12 | TMSI, area and key are deleted too | A0DA73E4, A0CE9594 |
+| T3212 | runs in steps of 6 minutes | A0DA65C8 |
+| First start of T3212 | a random number of steps from 1 to the cell's value | A0DA6666 |
+| Another value in a new cell | the rest modulo the new value; the whole value when that is 0 | A0D442E4 |
