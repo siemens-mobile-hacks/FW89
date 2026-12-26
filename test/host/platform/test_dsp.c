@@ -947,10 +947,10 @@ static void test_mic(void) {
 	uint32_t age = 0;
 	unsigned at = 0, n = 0;
 
-	CHECK_INT(dsp_mic_start(48000), -ENOTSUP);
+	CHECK_INT(dsp_mic_start(48000, AUDIO_SPEAKER), -ENOTSUP);
 	CHECK_INT(dsp_mic_read(pcm, 320, &age, 0), -EINVAL);
-	CHECK_INT(dsp_mic_start(DSP_MIC_WIDE), 0);
-	CHECK_INT(dsp_mic_start(DSP_MIC_NARROW), -EBUSY);
+	CHECK_INT(dsp_mic_start(DSP_MIC_WIDE, AUDIO_SPEAKER), 0);
+	CHECK_INT(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER), -EBUSY);
 	CHECK(fake.routed);
 	CHECK_INT(shared[0x03D + 1], 0x0010);
 	/* The player's interrupts on the same line aren't blocks. */

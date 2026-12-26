@@ -161,6 +161,10 @@ at a time, 80 or 160 ms, by interrupt (`platform/dsp/mic.c`,
 gates quiet sound; the stock's graph limits loud sound. The ring takes out the converter's constant
 offset (a high-pass at about 10 Hz).
 
+- **Whose microphone.** A plugged headset's, mono or stereo, else the phone's own; a music cable has
+  none. A headset plugged in or pulled during a capture moves it to the other microphone: the
+  output thread closes the one path and opens the other, the reader sees a gap of about 80 ms in the
+  times, which a recorder fills with silence, and the capture goes on (`audiod: capture moved 0`).
 - **Ring.** The client creates the `struct audiod_capture` with room for as many blocks as it
   wants buffered (the SDK: `buffer_ms`), and reads blocks from it, blocking or not. A reader
   that falls behind loses the newest blocks: they are counted (`audiod_capture_dropped()`) and
@@ -192,7 +196,8 @@ offset (a high-pass at about 10 Hz).
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
-  8 kHz; then `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
+  8 kHz; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
+  middle of one; `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
   blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in
   `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`. What needs a phone:
   [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#to-test-on-a-phone).

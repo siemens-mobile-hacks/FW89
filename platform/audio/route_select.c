@@ -32,26 +32,28 @@ int route_select(enum audio_route_user user, const struct audio_route_config *c,
 	        [AUDIO_ROUTE_RECORD] = RS_FORMAT_AMR,
 	};
 	const int rate = sm_voice(c->rate);
-	const bool call = user == AUDIO_ROUTE_CALL;
+	const bool call = user == AUDIO_ROUTE_CALL, record = user == AUDIO_ROUTE_RECORD;
 	enum audio_output output = c->output;
 
 	if (rate < 0 || (c->channels != 1 && c->channels != 2) || output > AUDIO_EARPIECE ||
 	        (!call && (output == AUDIO_EARPIECE || c->muted)))
 		return -EINVAL;
-	/* The cable has no microphone, and no route for a call (fact 66). */
-	if (call && output == AUDIO_HEADSET && headset == AUDIO_HEADSET_CABLE)
-		output = AUDIO_EARPIECE;
+	/* The cable has no microphone, and no routes with one (facts 66 and 68). */
+	if (output == AUDIO_HEADSET && headset == AUDIO_HEADSET_CABLE) {
+		if (call)
+			output = AUDIO_EARPIECE;
+		else if (record)
+			output = AUDIO_SPEAKER;
+	}
 	memset(sel, 0, RS_SELECTORS);
 	sel[RS_SEL_FORMAT - 1] = formats[user];
-	if (user == AUDIO_ROUTE_RECORD) {
-		sel[RS_SEL_ACTION - 1] = RS_ACTION_RECORD;
-	} else if (output == AUDIO_HEADSET) {
-		sel[RS_SEL_ACTION - 1] = RS_ACTION_WIRED;
+	if (output == AUDIO_HEADSET) {
+		sel[RS_SEL_ACTION - 1] = record ? RS_ACTION_RECORD_WIRED : RS_ACTION_WIRED;
 		/* The music cable's own route has one fixed, loud level (fact 65). */
 		sel[RS_SEL_WIRED_ACC - 1] = headset == AUDIO_HEADSET_MONO ? RS_WIRED_HSET_MONO
 		                                                          : RS_WIRED_HSET_ST;
 	} else {
-		sel[RS_SEL_ACTION - 1] = RS_ACTION_SPEAKER;
+		sel[RS_SEL_ACTION - 1] = record ? RS_ACTION_RECORD : RS_ACTION_SPEAKER;
 	}
 	if (call && output == AUDIO_SPEAKER)
 		sel[RS_SEL_MMI_OPT - 1] = RS_MMI_HANDSFREE;

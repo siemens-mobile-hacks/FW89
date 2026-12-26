@@ -1897,12 +1897,20 @@ static bool voice_is(unsigned int output, bool muted) {
 static bool mic_on;
 static unsigned int mic_starts, mic_stop_ms;
 
-static int mic_start(void *ctx, unsigned int rate) {
+static unsigned int mic_output;
+
+static int mic_start(void *ctx, unsigned int rate, unsigned int output) {
 	(void)ctx;
+	__atomic_store_n(&mic_output, output, __ATOMIC_SEQ_CST);
 	CHECK(rate == 8000 && !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
 	__atomic_fetch_add(&mic_starts, 1, __ATOMIC_SEQ_CST);
 	__atomic_store_n(&mic_on, true, __ATOMIC_SEQ_CST);
 	return 0;
+}
+
+static bool mic_on_output(unsigned int output) {
+	return __atomic_load_n(&mic_on, __ATOMIC_SEQ_CST) &&
+	       __atomic_load_n(&mic_output, __ATOMIC_SEQ_CST) == output;
 }
 
 static int mic_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
@@ -2348,6 +2356,22 @@ static void test_capture_timeout(void) {
 	mic_stop_ms = 0;
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
+
+	/* A headset plugged in and pulled moves the capture to its microphone and back. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
+	set_accessory(AUDIOD_OUT_HEADSET);
+	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_HEADSET));
+	CHECK(mic_on_output(AUDIOD_OUT_HEADSET) && !audiod_capture_ended(c));
+	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
+	CHECK(mic_on_output(AUDIOD_OUT_SPEAKER) && !audiod_capture_ended(c));
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	audiod_capture_unref(c);
+	mic_starts = 1;
 
 	c = audiod_capture_create(8000, 4);
 	m.u.capture.capture = (uintptr_t)c;

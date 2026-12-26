@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """platform/audio/route_select.c: the script's selectors for every user, output and headset, and
-what the stock's scripts then do (doc/hw/audio-scripts.md facts 24, 65).
+what the stock's scripts then do (doc/hw/audio-scripts.md facts 24, 65-68).
 
 The selectors are checked by the names of tools/audio_scripts.py. On the fullflashes in
 FW89_FULLFLASH_EL71, _E71, _S75 and _S68 every route must be complete, open only its own output's
@@ -55,14 +55,15 @@ def wanted(user, output, headset, muted, rate, channels, step):
         return None
     if user != 'call' and (output == 'earpiece' or muted):
         return None
-    if user == 'call' and output == 'headset' and headset == 'cable':
-        output = 'earpiece'
+    if output == 'headset' and headset == 'cable':
+        output = {'call': 'earpiece', 'record': 'speaker'}.get(user, output)
     want = {'Format': FORMATS[user], 'Action': 'PlaySpk', 'Volume': f'Step{step - 1}',
             'SMVoice': RATES[rate], 'SampleChn': 'Stereo' if channels == 2 else 'Mono'}
     if user == 'record':
-        want['Action'] = 'Record'
+        want['Action'] = 'RecordWrd' if output == 'headset' else 'Record'
     elif output == 'headset':
         want['Action'] = 'PlayWired'
+    if output == 'headset':
         want['WiredAcc'] = 'HsetMono' if headset == 'mono' else 'HsetSt'
     if user == 'call' and output == 'speaker':
         want['MMiOpt'] = 'StdHdsfre'
@@ -180,6 +181,21 @@ class StockScripts(unittest.TestCase):
                 self.assertEqual(microphone(on), None if muted else 0)
                 self.assertIsNone(microphone(change))
                 self.assertEqual(microphone(off), 1)
+
+    def test_recording(self):
+        """The microphone's supply, graph and unmute are there, no output is louder than a call's."""
+        for board, script, key, sel in self.each('record'):
+            _, output, headset, _, rate, channels, step = key
+            if rate not in (8000, 16000) or channels != 1:
+                continue
+            on, off = run(script, sel, ('on', 'off'))
+            with self.subTest(board=board, key=key):
+                self.assertGreaterEqual(graph(on), 4)
+                self.assertEqual(microphone(on), 0)
+                self.assertEqual(microphone(off), 1)
+                wired = output == 'headset' and headset != 'cable'
+                self.assertEqual(gains(on).get(HEADSET, MUTE) < MUTE, wired)
+                self.assertEqual(set(gains(off).values()) | {MUTE}, {MUTE})
 
     def test_earpiece_is_quieter_than_the_loudspeaker(self):
         """Where one register sets both, the earpiece's gain is far below the loudspeaker's."""

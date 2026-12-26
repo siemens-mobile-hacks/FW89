@@ -67,6 +67,7 @@ static struct {
 	struct rs_state rs;
 	struct user users[AUDIO_ROUTE_USERS];
 	bool wide_mic;      /* the request opens a 16 kHz recording */
+	enum { ALL, GRAPH_ONLY, BUT_GRAPH } part; /* of the request that is carried out */
 	bool deferring;     /* waits suspend the request (a volume change) */
 	uint64_t resume_us; /* when the suspended request goes on */
 	bool off_pending;   /* the suspended request is "off": park the pins after it */
@@ -104,6 +105,8 @@ static int find_script(void) {
 
 static int op_pmic(void *ctx, uint8_t reg, uint8_t value) {
 	(void)ctx;
+	if (rt.part == GRAPH_ONLY)
+		return 0;
 	int ret = hal_pmic_script_write(reg, value);
 
 	if (ret < 0)
@@ -124,8 +127,11 @@ static int op_pmic(void *ctx, uint8_t reg, uint8_t value) {
 
 static int op_dsp(void *ctx, unsigned int pipe, uint16_t id, const uint16_t *words, size_t n) {
 	uint16_t w[20];
+	const bool graph = id == DSP_CMD_DSET_SCAL || id == DSP_CMD_DCONF_JTAB || id == DSP_CMD_DCONF_LIB;
 
 	(void)ctx;
+	if (rt.part != ALL && graph != (rt.part == GRAPH_ONLY))
+		return 0;
 	if (rt.wide_mic && id == DSP_CMD_DCONF_2S && n > AFE_BCON && n <= sizeof(w) / sizeof(w[0]) &&
 	        words[0] == AFE_PART && (words[AFE_BCON] & AFE_TXSTART)) {
 		memcpy(w, words, n * sizeof(w[0]));
@@ -258,6 +264,10 @@ static int request(unsigned int entry, uint8_t sel[RS_SELECTORS], int device, bo
 
 static void run_pending(void);
 
+static bool board_is(const char *name) {
+	return strcmp(fw89_board()->name, name) == 0;
+}
+
 /* The suspended request, if any, run to its end now; then the volume changes kept meanwhile. */
 static void complete(void) {
 	while (rs_suspended(&rt.rs)) {
@@ -362,6 +372,26 @@ int audio_route_init(void) {
 		return ret_;                \
 	} while (0)
 
+/*
+ * The EL71's and S68's headset recording has the graph of a call, whose filters are made for 8 kHz:
+ * at 16 kHz they take away what is below 600 Hz. The E71's script gives a headset the recorder's own
+ * graph, and so does FW89 on all (doc/hw/dsp-audio-el71.md fact 66).
+ */
+static int recorder_graph(const struct audio_route_config *c) {
+	struct audio_route_config own = *c;
+	uint8_t sel[RS_SELECTORS];
+	int device;
+
+	own.output = AUDIO_SPEAKER;
+	int ret = route_select(AUDIO_ROUTE_RECORD, &own, AUDIO_HEADSET_STEREO, sel, &device);
+	if (ret < 0)
+		return ret;
+	rt.part = GRAPH_ONLY;
+	ret = request(RS_ON, sel, device, false);
+	rt.part = BUT_GRAPH;
+	return ret;
+}
+
 static int open_locked(enum audio_route_user user, const struct audio_route_config *c) {
 	struct user *u = &rt.users[user];
 	uint8_t sel[RS_SELECTORS];
@@ -380,7 +410,11 @@ static int open_locked(enum audio_route_user user, const struct audio_route_conf
 	/* Open even when the request fails, so that the caller's close takes the path back. */
 	u->open = true;
 	rt.wide_mic = user == AUDIO_ROUTE_RECORD && c->rate == DSP_MIC_WIDE;
-	ret = request(entry, sel, device, false);
+	if (sel[RS_SEL_ACTION - 1] == RS_ACTION_RECORD_WIRED && (board_is("el71") || board_is("s68")))
+		ret = recorder_graph(c);
+	if (ret == 0)
+		ret = request(entry, sel, device, false);
+	rt.part = ALL;
 	rt.wide_mic = false;
 	return ret;
 }
@@ -436,10 +470,6 @@ int audio_route_close(enum audio_route_user user) {
 	if ((unsigned int)user >= AUDIO_ROUTE_USERS)
 		return -EINVAL;
 	LOCKED(close_locked(user));
-}
-
-static bool board_is(const char *name) {
-	return strcmp(fw89_board()->name, name) == 0;
 }
 
 unsigned int audio_route_call_default(void) {

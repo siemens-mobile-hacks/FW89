@@ -139,6 +139,7 @@ struct player {
 	struct player_voice voice; /* its output and microphone */
 	unsigned int call_level;
 	struct audiod_capture *cap_wanted, *cap_on; /* each holds a reference */
+	unsigned int cap_output; /* the output whose microphone cap_on has */
 	bool cap_switching; /* the output thread starts or stops the microphone */
 	unsigned int run_rate, run_output;
 	unsigned int output, level;
@@ -1353,16 +1354,18 @@ static void capture_end(struct player *p, int why) {
 
 static void capture_begin(struct player *p) {
 	struct audiod_capture *c = p->cap_wanted;
+	const unsigned int output = p->output;
 
 	audiod_capture_ref(c);
 	p->beep_req = -1;
 	p->cap_switching = true;
 	pthread_mutex_unlock(&p->mu);
-	int err = p->cfg.out->capture_start(p->cfg.out_ctx, audiod_capture_rate(c));
+	int err = p->cfg.out->capture_start(p->cfg.out_ctx, audiod_capture_rate(c), output);
 	pthread_mutex_lock(&p->mu);
 	p->cap_switching = false;
 	if (!err) {
 		p->cap_on = c;
+		p->cap_output = output;
 		return;
 	}
 	printf("audiod: capture start %d\n", err);
@@ -1372,6 +1375,24 @@ static void capture_begin(struct player *p) {
 	}
 	audiod_capture_end(c, err);
 	audiod_capture_unref(c);
+}
+
+/* A headset plugged in or pulled: its microphone or the phone's goes on with the same capture. The
+ * reader sees the change's time as a gap. */
+static void capture_move(struct player *p) {
+	struct audiod_capture *c = p->cap_on;
+	const unsigned int output = p->output;
+
+	p->cap_switching = true;
+	pthread_mutex_unlock(&p->mu);
+	p->cfg.out->capture_stop(p->cfg.out_ctx);
+	int err = p->cfg.out->capture_start(p->cfg.out_ctx, audiod_capture_rate(c), output);
+	pthread_mutex_lock(&p->mu);
+	p->cap_switching = false;
+	p->cap_output = output;
+	printf("audiod: capture moved %d\n", err);
+	if (err)
+		capture_end(p, err);
 }
 
 static void capture_block(struct player *p) {
@@ -1455,7 +1476,10 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (p->cap_on) {
-			capture_block(p);
+			if (p->cap_output != p->output)
+				capture_move(p);
+			else
+				capture_block(p);
 			continue;
 		}
 		if (voice_differs(p, &voice)) {

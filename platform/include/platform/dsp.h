@@ -282,7 +282,8 @@ struct dsp_mic_stats { /* of the current or last recording */
 	uint32_t min_step_us, max_step_us; /* between two blocks */
 	uint32_t max_copy_us;              /* the longest copy, in the interrupt */
 };
-int dsp_mic_start(unsigned int rate);
+/* AUDIO_HEADSET: the plugged headset's microphone, else the phone's own. */
+int dsp_mic_start(unsigned int rate, enum audio_output input);
 int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms);
 int dsp_mic_stop(void);
 void dsp_mic_get_stats(struct dsp_mic_stats *out);

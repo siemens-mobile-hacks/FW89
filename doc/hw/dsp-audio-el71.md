@@ -146,6 +146,7 @@ words after it.
 | 63 | **FW89 records at 16 kHz**: the sound recorder's route (audio-scripts.md fact 62) with BCON's bits 6 and 2 set as the row 61 routes have them (`platform/dsp/routing.c`), then VM_CMD 25 `0010 7FFF 0…`; the INT_TOMCU3 handler copies the block and clears the flag (`platform/dsp/mic.c`). Tones of 100, 1000, 3000, 5000 and 7000 Hz fed together all come out at −20.2 dBFS (at 8 kHz, 300, 900 and 2700 Hz at −20.0): **the band up to 8 kHz is real, not upsampled, and no band filter sits in the path.** Blocks come 79.9 to 80.1 ms apart (160 ms at 8 kHz), none late or lost; the copy takes at most 58 µs. A radio restart (layer 1's IDLE) leaves a running recording undisturbed. | el71 | `fw89 mic`, test/emu/mic_test.py | verified (emulated); the converter's real bandwidth: "To test on a phone" |
 | 64 | **What the graph does to the level.** A 1 kHz input at −50, −36, −24, −12 and −3 dBFS comes out at −45.0, −31.3, −20.2, −9.2 and −3.0 dBFS. The emulated microphone and the analogue gain make −7 dB of it, so the graph adds 12 dB to quiet sound, less near full scale: a slow limiter (the stock's node 0x11), no noise gate. It has no high-pass either: the converter's offset, −600 in the emulator, passes through. audiod removes it (corner about 10 Hz). | el71 | FFT of `fw89 mic` files | verified (emulated) |
 | 65 | **The recorder's memory:** D:3ACA–3B7F, 4A32, 4A95–4EF4 and 521A, and shared 0x6DB–0xBDA. A pattern over the DSP decoders' ranges (D:0A00–2A5F, 3100–3A7F, 6300–673F, 6820–737F, YRAM F580–F97F) was unchanged after a recording, so the capture doesn't claim their XRAM. | el71 | `fw89 dsp-mem fill` and `check` around `fw89 mic 5` | verified (emulated) |
+| 66 | **The headset's microphone** (Format AMR, Action RecordWrd, WiredAcc HsetSt or HsetMono). The EL71's and S68's graph for it is a call's: filters (nodes 01, 02), a gate and noise reduction (20, 23, 24). Its coefficients are the same at 8 and 16 kHz, so at 16 kHz every corner lies twice as high. Eight tones of -20 dBFS each through it at 16 kHz: 150 Hz -51, 300 Hz -53, 600 Hz -26, 1200 Hz -22.5, 2400 Hz -21, 3600 Hz -19.4, 7000 Hz -18.7 dBFS, where the recorder's own graph (row 63) gives all eight the same level within 0.2 dB. The E71's script pairs the same converter and headset input with the recorder's graph (row 61), the S75's with its own recorder's graph. **FW89 does as the E71's script does on all:** the headset route's supply, input, gains and converter words with the recorder route's commands 41, 43 and 44. | el71, e71, s68, s75 | `tools/audio_scripts.py sim`; tones fed to `fw89 mic` with `headset-stereo` plugged in | verified (emulated) |
 
 ### To test on a phone
 
@@ -163,7 +164,10 @@ phone's microphone 20 cm from a loudspeaker in a quiet room:
    whistles above 4 kHz that aren't in the room are a fault.
 5. Repeat step 1 at 16 kHz on each phone type at hand. The S75 has another converter
    ([dsp-audio-s75.md](dsp-audio-s75.md)).
-6. Call the phone during a recording made in Voice recorder: the call must have sound both ways, and
+6. Plug a wired headset in, record speech with its microphone, then pull it and plug it in again
+   while recording: one recording, a short silence at each change, each part from its microphone, and
+   the headset's as full in the low voice as the phone's own.
+7. Call the phone during a recording made in Voice recorder: the call must have sound both ways, and
    the recording must be kept up to the ring.
 
 ## Sequence (FW89 PCM playback, from the stock order)

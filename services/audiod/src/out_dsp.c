@@ -605,10 +605,10 @@ static int o_key_click(void *ctx) {
 
 /* --- The microphone (platform/dsp mic.c) ------------------------------------------------------ */
 
-static int o_capture_start(void *ctx, unsigned int rate) {
+static int o_capture_start(void *ctx, unsigned int rate, unsigned int output) {
 	(void)ctx;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
-	int err = dsp_mic_start(rate);
+	int err = dsp_mic_start(rate, route(output));
 	if (err)
 		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;

@@ -72,11 +72,11 @@ struct player_out_ops {
 	 * moves the running stream to write() without stopping it (dsp_pcm_direct_end()). */
 	bool (*direct_ready)(void *ctx);
 	int (*direct_end)(void *ctx);
-	/* The microphone (NULL: none): capture_start() at rate gives the samples a block,
+	/* The microphone (NULL: none): capture_start() at rate, the headset's for AUDIOD_OUT_HEADSET,
 	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
 	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while
 	 * nothing plays. */
-	int (*capture_start)(void *ctx, unsigned int rate);
+	int (*capture_start)(void *ctx, unsigned int rate, unsigned int output);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
 	void (*aac_source)(unsigned rate, unsigned bitrate);
