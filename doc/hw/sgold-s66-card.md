@@ -367,6 +367,11 @@ and 44.
 
 So detect, power, clock and command issue work.
 
+**The bridge's name.** hwdb has an S1D13732 on the S65 and S66 (since 49d496a), as the S65 schematic
+does (S1D13732B01). The emulator's S1D13732 answers 706B in 0000; bits 1-0 are the revision, so the
+phone's 706A is the same chip code. FW89 calls it S1D13716, the name the bsp had, and drives it with
+the registers traced from the stock, whatever the name.
+
 ## FW89 driver
 
 `hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h) for the SGOLD

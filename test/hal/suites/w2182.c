@@ -91,13 +91,13 @@ HALTEST_SUITE(w2182) {
 	tap_ok(pins_are(data_pins, sizeof(data_pins), 0x0033, 0, 0), "bus data pins ALT2");
 	tap_eq_u32("MMICIF CLC", 0x00010100, MMICIF_CLC & 0x00FFFF3D);
 	tap_eq_u32("MMICIF CONFIG mode", 1, MMICIF_CONFIG & 3);
-	tap_eq_u32("MMICIF +0x48", 0x0400090A, MMICIF_TRANSFER_CONFIG);
-	tap_eq_u32("MMICIF +0x50", 0x1F1F1F00, MMICIF_UNK50);
-	tap_eq_u32("MMICIF +0x54", 0x09000200, MMICIF_UNK54);
+	tap_eq_u32("MMICIF +0x48", 0x0400090A, MMICIF_TIMA(1));
+	tap_eq_u32("MMICIF +0x50", 0x1F1F1F00, MMICIF_TIMC(1));
+	tap_eq_u32("MMICIF +0x54", 0x09000200, MMICIF_TIMD(1));
 
 	if (ret == 0) {
 		tap_eq_u32("id", HAL_W2182_CHIP_ID, id);
-		tap_eq_u32("MMICIF +0x44 after the id", 0x158, MMICIF_UNK44 & 0x3D8);
+		tap_eq_u32("MMICIF +0x44 after the id", 0x158, MMICIF_BUSCON(1) & 0x3D8);
 		gpio_ret = hal_w2182_gpio_safe(&lo, &hi);
 		tap_eq_u32("GPIO set-up", 0, (uint32_t)gpio_ret);
 		tap_diag("GPIO 0x41C = 0x%08x, 0x420 = 0x%08x", (unsigned)lo, (unsigned)hi);
@@ -105,7 +105,7 @@ HALTEST_SUITE(w2182) {
 		probe();
 	} else {
 		tap_ok(ret == -ENODEV || ret == -ETIMEDOUT, "no chip: -ENODEV or -ETIMEDOUT");
-		tap_eq_u32("MMICIF +0x44 without a chip", 0x140, MMICIF_UNK44 & 0x3D8);
+		tap_eq_u32("MMICIF +0x44 without a chip", 0x140, MMICIF_BUSCON(1) & 0x3D8);
 		tap_eq_u32("no chip: GPIO set-up refused", (uint32_t)-ENODEV,
 		        (uint32_t)hal_w2182_gpio_safe(&lo, &hi));
 		tap_eq_u32("no chip: write refused", (uint32_t)-ENODEV,

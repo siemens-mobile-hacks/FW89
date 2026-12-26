@@ -75,9 +75,10 @@ hardware_id = 408          # optional: the value the start checks
 personality = "el71-0801"  # the DSP command sequence for the stream (doc/hw/dsp-audio-el71.md)
 
 [panel]
-driver = "jbt6k71"         # one of PANELS in overlay.py; must be the bsp's LCD0 type
+driver = "jbt6k71"         # one of PANELS in overlay.py; the bsp's LCD0 type, unless other_drivers has it
+other_drivers = ["pcf8882"]  # optional: the panels fitted too, which the start tells apart (S75)
 backlight = "pmic"
-width = 240                # optional when the bsp's LCD0 gives them; must agree if both do
+width = 240
 height = 320
 rotation = 180             # optional, default the bsp's or 0
 
@@ -160,12 +161,14 @@ whose apps area then starts after the image's end, D111):
 - `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block (256
   KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB parameter blocks
   fall inside the data region);
-- `dsp.mask` is the bsp's `[dsp] rom_version`; accepted hashes need a stream address;
+- `dsp.mask` is the bsp's DSP ROM version (the board's `[soc.DSP] rom-version`, else the CPU's
+  `.dsp_rom_version`); accepted hashes need a stream address;
 - `[audio]` (optional): accepted script hashes need a script address and one length in
   `script_words` each; they go into the board's descriptor (`audio_script_addr`,
   `audio_script_hashes`, `audio_script_sha256`, `audio_script_words`), so a shared image picks the
   script of the phone it starts on;
-- the panel driver is the bsp's LCD0 type, the size is known, the rotation a multiple of 90;
+- the bsp's LCD0 type is the panel driver or one of the other drivers, the rotation agrees with the
+  bsp's and is a multiple of 90;
 - every required key role is set, names a key the board has, and no key has two roles;
 - every bsp key has a FW89 key code, uses matrix lines the board has, and the digits, `*` and `#`
   exist; the END key's line resolves (through the PMIC's `ON_OFF_OUT`);
@@ -191,7 +194,7 @@ whose apps area then starts after the image's end, D111):
 **Key codes** are the same on every board: `KEY_NAMES` in `overlay.py`, numbered from 1, with
 `FW89_KEY_NONE` = 0. They become part of the SDK, so new names are only ever appended.
 
-**ADC values:** the channels come from the bsp's analog parts whose port is an ADC input
+**ADC values:** the channels come from the bsp's analog parts whose pin is an ADC input
 (`"ADC:M<n>"`): a `voltage-divider` (input -[r1]- ADC -[r2]- GND, its input the `battery` part's
 voltage) or a `resistor` to ground. `value` is the bsp's emulated input: the resistance in ohms for
 a resistor channel, the input voltage in mV for a divider. Firmware must not treat it as a

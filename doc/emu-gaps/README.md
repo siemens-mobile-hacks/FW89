@@ -10,8 +10,8 @@ problem, with a reproducer.
 - A report is deleted once the emulator in use has the fix. Check that in its source or with the
   reproducer.
 
-The emulator in use is `/workspace/pmb887x-emu-latest` at 631b8405c5 (qemu ea7781bb72, hwdb 30775c5,
-bsp 8c28842). The chip's modules are in `qemu/hw/ifx/<module>/`, the DMA controller and MCI in
+The emulator in use is `/workspace/pmb887x-emu-latest` at 4338c1f979 (qemu 0a9c588e71, hwdb 3bac400,
+bsp b41b65b). The chip's modules are in `qemu/hw/ifx/<module>/`, the DMA controller and MCI in
 `qemu/hw/amba/`, the memory timing in `qemu/hw/ifx/soc/pmb887x/timings/`, the boards in
 `hwdb/board/`. A status "seen in the source" means that the code or board file at that version still
 has the gap; "not rerun" means that nobody has checked it there.

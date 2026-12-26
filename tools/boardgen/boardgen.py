@@ -145,6 +145,9 @@ SGOLD_BOOTCORE_VERSIONS = (0x0200, 0x0202)
 # volume maps: doc/hw/sgold-hwid.md, sgold-ffs.md).
 R65_MODEL = {'c6v': 'C6V'}
 R65_BSP = {'sp65': 's65', 'c6v': 'c65'}
+# The bridge's name in the bsp where it isn't R65_DISPLAY's: FW89 drives these phones' S1D13732 on
+# the S1D13716 path, with the stock's registers (doc/hw/sgold-s66-card.md, "The bridge's name").
+R65_BSP_BRIDGE = dict.fromkeys(('s66', 's65', 'sp65'), 's1d13732')
 # What a phone whose model or straps match no board starts with (hal/src/boot/sgold.c): the R65
 # default wiring (the bsp's include/siemens-sgl-r65.toml keypad, S1D13716 in 8-bit mode, LR38826).
 SGOLD_GENERIC_TEMPLATE = 'cx65'
@@ -239,7 +242,7 @@ def sk65_keys(periph, ru):
 
 def r65_board(name):
     board, files = load_board(DEFAULT_HWDB, 'siemens-' + R65_BSP.get(name, name))
-    cpu = board['board']['cpu']['type']
+    cpu = board['soc']['type']
     periph = board['peripheral']
     ram = periph['SDRAM']['props']['size']
     size, _ = cfi_geometry(DEFAULT_HWDB, *flash_ids(periph['FLASH0']))
@@ -286,7 +289,8 @@ def r65_board(name):
     if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
         raise BoardError(f'{name}: unexpected End wiring')
     # The bridge as the bsp wires it; the panel is the stock's (r65_display.py), not the bsp's.
-    if (periph['GIMMICK']['type'], b.pmic['type'], b.pmic['addr']) != (bridge, 'd1094xx', 0x31):
+    if (periph['GIMMICK']['type'], b.pmic['type'], b.pmic['addr']) != (
+            R65_BSP_BRIDGE.get(name, bridge), 'd1094xx', 0x31):
         raise BoardError(f'{name}: unexpected R65 peripherals')
     return b
 
