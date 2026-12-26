@@ -210,6 +210,54 @@ static void test_alarm(void) {
 	CHECK(fake_rtc_closed());
 }
 
+/* ALARM without ALARMIE is no alarm, whatever it holds: a mark (0xFE......), or a time to come. */
+static void test_left_in_alarm(void) {
+	const uint32_t left[] = {0xfe000000, 0xfe615f03, 0xfeffffff, SET_TIME + 3 * OFF_FOR};
+	uint32_t at;
+
+	for (unsigned i = 0; i < sizeof(left) / sizeof(left[0]); i++) {
+		fake_rtc_power_on_reset();
+		start();
+		CHECK_INT(rtc_write(SET_TIME), 0);
+		fake_rtc_alarm_left(left[i]);
+		fake_rtc_switched_off(OFF_FOR);
+		start();
+		CHECK_INT(rtc_state(), RTC_STATE_OK);
+		CHECK_INT(now(), SET_TIME + OFF_FOR);
+		CHECK(!rtc_alarm_started());
+		CHECK_INT(rtc_alarm_started_at(), 0);
+		CHECK_INT(hal_rtc_alarm_get(&at), 0);
+		CHECK_INT(fake_rtc_alarm(), left[i]);
+		rtc_alarm_going_off();
+		CHECK_INT(rtc_write(now()), 0);
+		CHECK_INT(hal_rtc_alarm_get(&at), 0);
+		CHECK_INT(fake_rtc_alarm(), left[i]);
+
+		/* An alarm over it switches the phone on. */
+		uint32_t due = now() + 60;
+		CHECK_INT(rtc_alarm_arm(due), 0);
+		rtc_alarm_going_off();
+		CHECK_INT(hal_rtc_alarm_get(&at), 1);
+		CHECK_INT(at, due);
+		fake_rtc_switched_off(OFF_FOR);
+		CHECK(hal_rtc_alarm_fired());
+		start();
+		CHECK(rtc_alarm_started());
+		CHECK_INT(rtc_alarm_started_at(), due);
+
+		/* It in the register again once the alarm is off. */
+		CHECK_INT(rtc_alarm_arm(now() + 60), 0);
+		CHECK_INT(rtc_alarm_disarm(), 0);
+		fake_rtc_alarm_left(left[i]);
+		CHECK_INT(hal_rtc_alarm_get(&at), 0);
+		fake_rtc_switched_off(2 * OFF_FOR);
+		CHECK(!hal_rtc_alarm_fired());
+		start();
+		CHECK(!rtc_alarm_started());
+		CHECK_INT(rtc_state(), RTC_STATE_OK);
+	}
+}
+
 /* Equality only: an alarm due while the phone goes off. */
 static void test_alarm_going_off(void) {
 	uint32_t at, t;
@@ -248,6 +296,7 @@ static void test_alarm_going_off(void) {
 int main(void) {
 	test_alarm();
 	test_alarm_going_off();
+	test_left_in_alarm();
 	test_snapshot();
 	test_guess();
 	test_time_survives();

@@ -31,6 +31,8 @@ bool fake_rtc_counting(void);
 /* SCU_RTCIF and CLK_SEL off again, and at least one access since the restart closed that way. */
 bool fake_rtc_closed(void);
 uint32_t fake_rtc_alarm(void);
+/* ALARM alone written, as by another firmware or a mark: nothing is armed by it. */
+void fake_rtc_alarm_left(uint32_t value);
 /* CNT writes since the restart. */
 unsigned fake_rtc_cnt_writes(void);
 /* Time from PU32K alone to CLK32KEN since the restart; -1 if the oscillator wasn't started. */
