@@ -743,6 +743,35 @@ the cell, start its channel, take the timing advance, or go back.
 - Access bursts stop by themselves after 217 (a second on a TCH), should no order come.
 - The AFC keeps the correction in use instead of the learned value, as FW89's other searches do.
 
+### Neighbours during a call on EL71
+
+The one frame in 26 without a burst of the call's own is too short for a neighbour's burst at an
+unknown time. The stock makes it longer at the cost of the frame before it, in which only the call's
+own bursts are left.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| When | multiframe positions 12, 13 and 25: the idle frame of a full-rate channel on an even or odd timeslot and of the half-rate subchannels | A0BADF32, A0B160F8 |
+| The frames | three steps: one frame before the idle frame, in it, and two after it | A0C81998, A0C819CC; A0B15D5C, A0B15D7E, A0B15DA0 |
+| Their lengths | the idle frame starts **1948 ticks** early (0x4458 − 0x15AC − 10000) and is that much longer; its INT1 is at tick 10948 | A8F1A0E8 |
+| FCCH | the DSP's search with flags 0x80 and the words 1, 0x73, 0x21; the receiver is open from tick 598 to 0x2E6C, a frame and 160 bits | A0B16474, A0A73C9A, A0CB9A78 |
+| Its place | (word 90 − 6) × 8 ticks, taken from −5 bits to 10000 + 32 ticks and clipped at 10000; COM_STATUS bit 3 means nothing found, bit 4 found | A0B15BA8, A0A754C6 |
+| How often | up to **11** idle frames; by then every FCCH has gone by once | A0B15926 |
+| SCH | two idle frames on, 52 frames, at the same place | A0B16454, A0A73CFC, A0CB99E8 |
+| Taken as good | word 113 zero and the metric in word 112 not above 0xC, as in every SCH | `l1_check_sch_result` |
+| Which cells | RR asks for the six strongest one after the other, 4 s each; three searches in vain drop a cell. A cell whose frame times are known is read at its next SCH without the FCCH search | A0DB00EE, A0D4540C, A0D461F6, A0DB0274 |
+| SDCCH | its free frames are enough for the ordinary search of fact 33, held between two blocks | A0A6CABE, A0A6CCF8 |
+
+**FW89** (`l1_neighbour.c`) uses the same frames, windows and limits. Its own choices:
+
+- Layer 1 picks the cell: of the six strongest in the last report the one searched longest ago. It
+  looks for the FCCH each time, so that a cell takes up to 13 idle frames, 1.6 s, and all six 9.4 s.
+- After an SCH that couldn't be read the rest of the 11 windows is used before the cell counts as
+  not found.
+- Requests of the upper layers wait during the long frame, one frame at most.
+- On an SDCCH nothing is searched: those connections are short, and the BSICs read in idle mode are
+  used there.
+
 ## Packet channel on EL71
 
 ### Packet starting times on EL71

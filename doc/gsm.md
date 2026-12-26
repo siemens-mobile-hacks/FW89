@@ -238,7 +238,10 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **Measurement reports.** FULL and SUB quality use speech, FACCH and SACCH errors; up to six
   permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). Layer 1 adds
   DTX-USED when it left out bursts of silence, which it does where the cell's options allow it
-  ([DSP fact 68](hw/gsm-l1-dsp.md)). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
+  ([DSP fact 68](hw/gsm-l1-dsp.md)). On a traffic channel layer 1 reads the neighbours' BSICs in the
+  idle frames [as the stock does](hw/gsm-l1.md#neighbours-during-a-call-on-el71); until a cell's turn has
+  come, the BSIC read in idle mode counts, for 30 s. Three searches in vain take a cell out of the
+  reports (`platform.test_l1_neighbour`, `osmocom.cs_leave_idle`). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
 
 ### Loss of the serving cell
 
@@ -632,8 +635,8 @@ still use the reserve up; a small request then fails as without it. Tests:
   tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`, and `pdch end …` at the
   release: lost blocks and late or refused transmissions.
 - `telephony: tch tn <n> tsc <n> tch_mode <n>` at an assignment, `telephony: tch end
-  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>`
-  at the release,
+  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>
+  neighbours=<searches that read a BSIC>/<all>` at the release,
   `audiod: handset call on 0` / `off 0`.
 
 ## How the checks are run
@@ -765,6 +768,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Handover.** A call from a moving car or train goes on from cell to cell with no more than a short gap.
   The log has `telephony: handover event 0` (cell found), and `1` where a cell wasn't found and the call
   stayed on the old one. No call ends or falls silent at such a line.
+- **Neighbours during a call.** In a town, where several cells are in reach, `telephony: tch end` after a
+  call of a minute shows `neighbours=` with the first number above 0. The sound has no click or gap every
+  120 ms, compared with the same place and call in the stock firmware, and `bad=` stays as low as before.
 - **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
   cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
   same place within a few dB.
