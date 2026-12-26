@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* What a flash block needs to hold what is wanted (test/host/platform/test_updater_plan.c). */
+/* What a flash block needs to hold what is wanted, and the counts on the screen
+ * (test/host/lib/test_upd89.c). */
 #pragma once
 
 #include <stdint.h>
@@ -26,4 +27,27 @@ static inline enum block_need block_need(
 		need = BLOCK_PROGRAM;
 	}
 	return need;
+}
+
+/* Tenths of a MB. */
+struct tally {
+	uint32_t checked, written, same;
+};
+
+/*
+ * Of the update's bytes, CHECKED are done with and WRITTEN of them were written. Rounded one by
+ * one, the numbers wouldn't add up, and with one of them as the others' difference 0.125 MB would
+ * go back and forth between 0.1 and 0.2. So the parts make up the first and none ever goes down.
+ */
+static inline void tally_count(struct tally *t, uint32_t checked, uint32_t written) {
+	uint32_t all = (uint32_t)((checked * 10ull + (1u << 19)) >> 20);
+	uint32_t same = (uint32_t)(((checked - written) * 10ull + (1u << 19)) >> 20);
+
+	if (same < t->same)
+		same = t->same;
+	if (same > all - t->written)
+		same = all - t->written;
+	t->checked = all;
+	t->same = same;
+	t->written = all - same;
 }

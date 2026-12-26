@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <board.h>
 #include <hal/os.h>
 
 #include "mem.h"
@@ -26,6 +27,8 @@ void mmu_start(void) {
 	table[0] |= CACHED;
 	for (uint32_t a = SDRAM_START; a < SDRAM_START + SDRAM_SIZE; a += MIB)
 		table[a / MIB] |= CACHED;
+	for (uint32_t i = 0; i < FLASH_BYTES / MIB; i++)
+		table[FLASH_CACHED / MIB + i] = (FW89_FLASH_BASE + i * MIB) | SECTION | CACHED;
 	table[VECTORS_VA / MIB] = (VECTORS_PA & ~(MIB - 1)) | SECTION;
 
 	__asm__ volatile("mcr p15, 0, %1, c7, c10, 4\n"

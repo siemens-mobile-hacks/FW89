@@ -243,11 +243,45 @@ static void test_plan(void) {
 	assert(block_need(now, want, 64, 16) == BLOCK_ERASE);
 }
 
+static void tally_run(uint32_t total, uint32_t size, uint32_t same_from, uint32_t same_to) {
+	struct tally t = {0}, before = {0};
+	uint32_t written = 0;
+
+	for (uint32_t at = 0, n; at < total; at += n) {
+		n = total - at < size ? total - at : size;
+		if (at < same_from || at >= same_to)
+			written += n;
+		tally_count(&t, at + n, written);
+		assert(t.written + t.same == t.checked);
+		assert(t.written >= before.written && t.same >= before.same);
+		assert(t.checked == ((at + n) * 10ull + (1u << 19)) >> 20);
+		assert(t.written * 1048576ull <= written * 10ull + 1048576 * 3 / 2);
+		assert(written * 10ull <= t.written * 1048576ull + 1048576 * 3 / 2);
+		before = t;
+	}
+}
+
+static void test_tally(void) {
+	const uint32_t total = 5328128, size = 0x20000;
+
+	for (uint32_t from = 0; from < total; from += size)
+		for (uint32_t to = from; to < total + size; to += size)
+			tally_run(total, size, from, to);
+	/* One block that was there, before 0.1 MB steps that end on either side of a tenth. */
+	struct tally t = {0};
+	tally_count(&t, size, 0);
+	for (uint32_t at = 2 * size; at < total; at += size) {
+		tally_count(&t, at, at - size);
+		assert(t.same == 1);
+	}
+}
+
 int main(void) {
 	memcpy(core + 0x3C, "CJKTFW89", 8);
 	test_open();
 	test_bad_manifests();
 	test_checks();
+	test_tally();
 	test_header();
 	test_damage();
 	test_plan();

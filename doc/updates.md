@@ -74,20 +74,26 @@ part of it were linked outside RAM.
 | Memory | Use |
 |---|---|
 | SRAM 0x80000 | page table, program, stack |
-| SDRAM, first 14 MiB | the update file, if it fits; a larger one is read as needed |
+| SDRAM, first 14 MiB | the update file, if it fits; a larger one is read as needed. After it the files unpacked, if they fit too |
 | SDRAM 0xA8E00000, 1 MiB | the request |
 | SDRAM 0xA8F00000, 1 MiB | buffers, exception vectors |
+
+The console says at the end how long reading the file, checking it, and comparing and writing took.
 
 Nothing can interrupt it: it is the only program, with one thread; the only interrupts on are the
 card's and the display's DMA; keys aren't read. It serves the PMIC's watchdog. Taking the battery out
 is the one thing that stops it.
 
 1. Everything is checked before anything is written: the places again, every file's CRC, the image's
-   header. An error here says so on the screen and restarts the phone as it was.
+   header. An error here says so on the screen and restarts the phone as it was. What was unpacked
+   for the check is kept in SDRAM, so an ordinary update is unpacked once.
 2. From the lowest address up, each erase block that holds the wanted data already is left alone. The
    others are unlocked, erased if they aren't blank where they change, programmed, compared and
-   locked again, with three tries each. The screen counts how much of the update is done, and how
-   much of that was written and how much was already there.
+   locked again, with three tries each. The flash is read for this through a second, cached mapping
+   (`FLASH_CACHED`), where 32 bytes are one burst; commands and programming keep the uncached one.
+   The screen counts how much of the update is done, and how much of that was written and how much
+   was already there (`tally_count()`). "Already there" is small between two builds: code that
+   moves changes nearly every erase block.
 3. If the card is taken out it asks for it, for up to 30 minutes, and goes on with the same card.
 4. The phone restarts. After an error in step 2 the screen says that the phone may not start; the
    cable then writes the firmware ([install.md](install.md), "When FW89 doesn't start").

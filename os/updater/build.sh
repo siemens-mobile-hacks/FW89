@@ -49,11 +49,12 @@ for s in platform/display/{display,panel_detect,jbt6k71,pd161971a,ssd1286,l2f503
 done
 compile os/bare/os.c -Ihal/include -I"$gen"
 compile os/bare/vectors.S
-compile os/updater/mem.c -Ihal/include
+compile os/updater/mem.c -Ihal/include -I"$gen"
 compile os/updater/main.c "${platform_inc[@]}" -Ihal/src/boot -Ilib/upd89/include -isystem third_party/miniz \
 	"${miniz[@]}"
 compile lib/upd89/src/upd89.c -Ilib/upd89/include
-compile third_party/miniz/miniz.c "${miniz[@]}" -w
+# Speed matters more than size where the update is unpacked.
+compile third_party/miniz/miniz.c "${miniz[@]}" -O2 -w
 
 "$cc" "${cflags[@]}" -nostdlib -T os/updater/updater.ld -Wl,--gc-sections \
 	-Wl,-Map="$out/updater.map" "${objs[@]}" -lgcc -o "$out/updater.elf"

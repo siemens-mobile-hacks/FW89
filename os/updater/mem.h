@@ -12,7 +12,11 @@
 #define REQUEST_START (CACHE_START + CACHE_BYTES)
 #define VECTORS_VA    0xFFFF0000u
 #define VECTORS_PA    0xA8FF0000u
+/* The flash once more, cached and only for reading: a line is one burst. */
+#define FLASH_CACHED 0x40000000u
+#define FLASH_BYTES  0x04000000u
 
-/* Flat, but for the vectors' MiB: SDRAM and SRAM cached, all else (the flash too: its command
- * cycles) uncached and in order. Turns the MMU, the caches and the high vectors on. */
+/* Flat, but for the vectors' MiB and the flash's second place: SDRAM and SRAM cached, all else (the
+ * flash too: its command cycles) uncached and in order. Turns the MMU, the caches and the high
+ * vectors on. */
 void mmu_start(void);

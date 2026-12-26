@@ -4,8 +4,8 @@
  * program on the phone while it runs: one thread, no code or data in the flash, its own page
  * table and vectors, and two interrupts, the card's and the display's DMA.
  *
- * In order: the update file into SDRAM if it fits, every CRC, the image's header, the flash's
- * chips and the places; only then the first erase. Blocks that hold their data already are left
+ * In order: the flash's chips and the places, the update file into SDRAM if it fits, every CRC and
+ * the image's header, with the contents kept in SDRAM if they fit too; only then the first erase. Blocks that hold their data already are left
  * alone. Any error before the first write restarts the phone as it was.
  *
  * Console lines: "updater: ...".
@@ -60,6 +60,8 @@ static struct hal_cfi_chip chips[MAX_CHIPS];
 static unsigned nchips;
 static bool cached, screen, writing;
 static uint32_t window_at = UINT32_MAX;
+/* All files' contents one after the other, checked, or NULL: they are inflated once more. */
+static uint8_t *contents;
 
 uint32_t updater_reset_busap, updater_reset_record;
 
@@ -99,7 +101,7 @@ void gfx_stat_add(int stage, uint32_t us, uint32_t pixels) {
 
 /* --- The screen ----------------------------------------------------------------------------- */
 
-static uint32_t tenths[UPDATER_NUMBERS]; /* of a MB */
+static uint32_t tenths[UPDATER_NUMBERS];
 
 static void show_number(enum updater_number_id id) {
 	const struct updater_digits *d = &req->digits;
@@ -125,14 +127,12 @@ static void show_number(enum updater_number_id id) {
 	display_flush(n->x, n->y, n->x + n->w - 1, n->y + d->h - 1, number);
 }
 
-/* Of the update's bytes, CHECKED are done with and WRITTEN of them were written. */
 static void count(uint32_t checked, uint32_t written) {
-	uint32_t now[UPDATER_NUMBERS];
+	static struct tally tally;
 
-	now[UPDATER_NUMBER_CHECKED] = (uint32_t)((checked * 10ull + (1u << 19)) >> 20);
-	now[UPDATER_NUMBER_WRITTEN] = (uint32_t)((written * 10ull + (1u << 19)) >> 20);
-	/* Not rounded by itself: the two make up the first. */
-	now[UPDATER_NUMBER_SAME] = now[UPDATER_NUMBER_CHECKED] - now[UPDATER_NUMBER_WRITTEN];
+	tally_count(&tally, checked, written);
+	const uint32_t now[UPDATER_NUMBERS] = {[UPDATER_NUMBER_CHECKED] = tally.checked,
+	        [UPDATER_NUMBER_WRITTEN] = tally.written, [UPDATER_NUMBER_SAME] = tally.same};
 	for (unsigned i = 0; i < UPDATER_NUMBERS; i++)
 		if (now[i] != tenths[i]) {
 			tenths[i] = now[i];
@@ -417,7 +417,12 @@ static void check_places(void) {
 }
 
 static void check_files(uint32_t total) {
+	const uint32_t room = (req->file_size + HAL_DCACHE_LINE - 1) & ~(HAL_DCACHE_LINE - 1u);
+	uint8_t *keep = NULL;
 	uint32_t done = 0;
+
+	if (cached && total <= CACHE_BYTES - room)
+		keep = (uint8_t *)(uintptr_t)(CACHE_START + room);
 
 	for (uint32_t i = 0; i < req->nfiles; i++) {
 		const struct updater_file *f = &req->file[i];
@@ -426,10 +431,11 @@ static void check_files(uint32_t total) {
 		stream_open(f);
 		for (uint32_t at = 0, n; at < f->size; at += n) {
 			n = f->size - at < WINDOW ? f->size - at : WINDOW;
-			if (!stream_read(block, n))
+			uint8_t *to = keep ? keep + done : block;
+			if (!stream_read(to, n))
 				stop("contents", f->addr + at);
 			if (at == 0 && f->addr == FW89_FLASH_FW_START &&
-			        (n < UPD89_HEADER_BYTES || memcmp(block + 0x3C, "CJKTFW89", 8)))
+			        (n < UPD89_HEADER_BYTES || memcmp(to + 0x3C, "CJKTFW89", 8)))
 				stop("header", f->addr);
 			done += n;
 			progress(CHECK_PERCENT / 2 +
@@ -438,31 +444,43 @@ static void check_files(uint32_t total) {
 		if (st.crc != f->crc)
 			stop("CRC", f->addr);
 	}
+	contents = keep;
 }
 
 /* --- Writing -------------------------------------------------------------------------------- */
 
+/* Where to read the flash at ADDR. What was erased or programmed since is read from the chip again
+ * only after flash_changed(). */
+static uint8_t *flash_at(uint32_t addr) {
+	return (uint8_t *)(uintptr_t)(addr - FW89_FLASH_BASE + FLASH_CACHED);
+}
+
+static void flash_changed(uint32_t start, uint32_t size) {
+	hal_dcache_invalidate(flash_at(start), size);
+}
+
 static int program(const struct hal_cfi_chip *c, uint32_t start, uint32_t size, bool erase) {
-	const uint8_t *now = (const uint8_t *)(uintptr_t)start;
+	const uint8_t *now = flash_at(start);
 	int err = erase ? hal_cfi_erase(c, start) : 0;
 
+	flash_changed(start, size);
 	for (uint32_t at = 0; at < size && !err; at += c->buffer_size) {
 		if (memcmp(now + at, block + at, c->buffer_size))
 			err = hal_cfi_program(c, start + at, block + at, c->buffer_size);
 		hal_pmic_wdt_poll();
 	}
+	flash_changed(start, size);
 	return err ? err : memcmp(now, block, size) ? HAL_CFI_ERR_VERIFY : 0;
 }
 
-/* The block at START gets block[]. */
-static void write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t size) {
+/* The block at START gets block[]; false if it held it already. */
+static bool write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t size) {
 	int err = 0;
 
 	for (unsigned i = 0; i < TRIES; i++) {
-		enum block_need need =
-		        block_need((const uint8_t *)(uintptr_t)start, block, size, c->buffer_size);
+		enum block_need need = block_need(flash_at(start), block, size, c->buffer_size);
 		if (need == BLOCK_SAME)
-			return;
+			return i > 0;
 		if (!writing)
 			show(UPDATER_PICTURE_WRITING);
 		writing = true;
@@ -488,7 +506,7 @@ static void write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t s
 		hal_cfi_apps_open(0, 0);
 		if (!err) {
 			say("%08x %s", (unsigned)start, need == BLOCK_ERASE ? "erased, written" : "written");
-			return;
+			return true;
 		}
 		say("%08x: %s", (unsigned)start, hal_cfi_strerror(err));
 	}
@@ -498,37 +516,39 @@ static void write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t s
 static void write_files(uint32_t total) {
 	uint32_t i = 0, at = 0, done = 0, written = 0, same = 0, blocks = 0;
 
-	stream_open(&req->file[0]);
+	if (!contents)
+		stream_open(&req->file[0]);
 	while (i < req->nfiles) {
 		uint32_t start, size, before = done;
 		const struct hal_cfi_chip *c = chip_at(req->file[i].addr + at);
 		hal_cfi_block(c, req->file[i].addr + at, &start, &size);
 		/* What no file covers keeps its contents. */
-		memcpy(block, (const void *)(uintptr_t)start, size);
+		if (req->file[i].addr + at > start || req->file[i].size - at < size)
+			memcpy(block, flash_at(start), size);
 		while (i < req->nfiles && req->file[i].addr + at < start + size) {
 			const struct updater_file *f = &req->file[i];
 			uint32_t to = f->addr + at - start, n = size - to;
 			if (n > f->size - at)
 				n = f->size - at;
-			if (!stream_read(block + to, n))
+			if (contents)
+				memcpy(block + to, contents + done, n);
+			else if (!stream_read(block + to, n))
 				stop("contents", start);
 			at += n;
 			done += n;
 			if (at < f->size)
 				break;
-			if (st.crc != f->crc)
+			if (!contents && st.crc != f->crc)
 				stop("CRC", f->addr);
 			at = 0;
-			if (++i < req->nfiles)
+			if (++i < req->nfiles && !contents)
 				stream_open(&req->file[i]);
 		}
-		if (block_need((const uint8_t *)(uintptr_t)start, block, size, c->buffer_size) ==
-		        BLOCK_SAME) {
-			same++;
-		} else {
-			write_block(c, start, size);
+		if (write_block(c, start, size))
 			written += done - before;
-		}
+		else
+			same++;
+		hal_pmic_wdt_poll();
 		blocks++;
 		count(done, written);
 		progress(CHECK_PERCENT + (uint32_t)((uint64_t)done * (100 - CHECK_PERCENT) / total));
@@ -577,17 +597,22 @@ _Noreturn void updater_main(const struct updater_request *from, uint32_t size) {
 	show(UPDATER_PICTURE_READING);
 	progress(0);
 
-	uint32_t total = 0;
+	uint32_t total = 0, began = hal_stm_us(), loaded, checked;
 	for (uint32_t i = 0; i < req->nfiles; i++)
 		total += req->file[i].size;
 	if (!total)
 		stop("size", 0);
 	check_places();
 	load();
+	loaded = hal_stm_us();
 	check_files(total);
-	say("checked%s, writing", cached ? " in memory" : "");
+	checked = hal_stm_us();
+	say("checked%s, writing", contents ? ", kept in memory" : cached ? " in memory" : "");
 	show(UPDATER_PICTURE_WRITING);
 	write_files(total);
+	say("%u ms to read the file, %u to check it, %u to compare and write",
+	        (unsigned)((loaded - began) / 1000), (unsigned)((checked - loaded) / 1000),
+	        (unsigned)((hal_stm_us() - checked) / 1000));
 	progress(100);
 	show(UPDATER_PICTURE_DONE);
 	say("done");
