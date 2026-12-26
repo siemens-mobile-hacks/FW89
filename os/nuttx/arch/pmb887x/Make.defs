@@ -48,7 +48,7 @@ VPATH += $(FW89_SRC)/os/nuttx/adapters
 
 HEAD_ASRC = head.S
 
-CHIP_ASRCS = pmb887x_vectors.S
+CHIP_ASRCS = pmb887x_vectors.S pmb887x_memcpy.S pmb887x_memset.S
 # Console programs (D111): their tasks, and faults that end only them.
 CHIP_ASRCS += pmb887x_progfault.S
 CHIP_CSRCS_PROGRAM = pmb887x_program.c

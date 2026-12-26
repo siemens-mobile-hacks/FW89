@@ -90,9 +90,23 @@ and 16.74 fps for W18I and W20I. The padded bars cost display time (direct send 
 22 ms).
 
 **Tried and rejected** for long gaps at 15 fps, in the emulator: a limit of four packets per refill
-(longest UI gap 809 ms against 649 ms), and a fixed 300 ms audio reserve (1,138 ms). Writing eight
-pixels at once in `vscale_vuy_420_armv5te` raised the instruction count, because the second row
-reads the chroma again.
+(longest UI gap 809 ms against 649 ms), and a fixed 300 ms audio reserve (1,138 ms).
+
+## What memory costs
+
+The data cache (8 KB) takes a line in on a read miss only. A write to memory that isn't in the cache
+goes to the SDRAM as it is, and a new picture never is in the cache. These costs, in CPU cycles, make
+a model of the ARM926 give the stage times that the owner's EL71 logged for seven formats, most of
+them within 20 % (estimated from those times, not measured one by one):
+
+| Access | Cycles |
+|---|---:|
+| a store of 1 to 3 words, a halfword or a byte | about 115 |
+| a store of 4 words with one `stm` | about 76 |
+| each further word of that `stm` | about 5 |
+
+So a loop that writes pictures or copies packets should store eight words at a time, onto 32-byte
+lines. The emulator doesn't model this, not with memory timing either.
 
 ## Comparing two builds
 
