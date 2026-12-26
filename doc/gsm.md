@@ -180,7 +180,8 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   channels stay on the BCCH carrier. `test_hopping` checks the hopping sequence against libosmocore.
   No live hopping cell has been available.
 - **A channel change that fails** is reported on the old channel with
-  [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). Host test: `osmocom.rr`.
+  [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). A command's cipher setting
+  takes effect with the new channel. Host test: `osmocom.rr`.
 - **No handover.** Every HANDOVER COMMAND is answered with HANDOVER FAILURE (cause 8) and the call stays
   on its channel, because layer 1 can't synchronise to the new cell from a dedicated channel
   (`SIEGSM_HANDOVER` in `mobile-refuse-handover.patch`).

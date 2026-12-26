@@ -11,3 +11,10 @@ air: there is no 2G network to test on.
 | ASSIGNMENT FAILURE | cause **0x6F** when the new channel doesn't answer; sent on the old channel | A0E3BEC2, A0E3BC18 |
 | HANDOVER FAILURE | cause **8** (handover impossible) after a failed access, **3** when the handover timer ends; sent on the old channel | A0E3BFB2, A0E3C00E, A0E3BC18 |
 | Unknown target cell | looked for during up to 4 s, then refused | A0E3C2DE |
+| Starting time | counted by layer 1 in frames; the channel changes in that frame | A0A71BEA |
+| Cipher Mode Setting element present | checked first: **0x6F** when ciphering is wanted and no CIPHERING MODE COMMAND was carried out in this connection, **0x5F** for an algorithm the phone doesn't have | A0E3AE50 |
+| Element absent | the present setting goes to the new channel | A0DAE296 |
+| Applying it | when the new channel starts, before its first command | A0BADF1A, A0BAF0FA |
+
+"Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
+it when the connection ends.
