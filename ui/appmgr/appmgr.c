@@ -73,6 +73,7 @@ static struct held {
 	bool down; /* its press came here: without it the hold and the release mean nothing */
 	bool long_seen;
 	bool direct; /* the press went through at once: so do the hold and the release */
+	bool alarm;  /* an alarm rang when it was pressed */
 } held_end, held_hash, held_star;
 static int last_min = -1;
 /* The switcher's card for the idle screen (with the main menu and the dialler), as XTask lists
@@ -1885,7 +1886,7 @@ void ui_appmgr_slider(bool closed) {
 	ui_power_slider(closed);
 	if (ui_test.trace)
 		printf("ui: slider %s\n", closed ? "closed" : "open");
-	if (ui_power.charge_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
+	if (ui_power.charge_mode || ui_power.alarm_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
 		return;
 	if (sys_on(FW89_SYS_SLIDER_SOUNDS) && !ui_call_live() && !ui_ring_on() &&
 	        ui_sysmodal_get() != UI_SYS_ALARM)
@@ -1941,7 +1942,7 @@ void ui_power_alert(int alert, int value) {
 		return;
 	if (alert == POWERD_ALERT_EMPTY)
 		ui_sysmodal_show(UI_SYS_BATTERY_EMPTY, value);
-	else if (alert == POWERD_ALERT_LOW && m != UI_SYS_BATTERY_EMPTY)
+	else if (alert == POWERD_ALERT_LOW && m != UI_SYS_BATTERY_EMPTY && !ui_power.alarm_mode)
 		ui_sysmodal_show(UI_SYS_LOW_BATTERY, value);
 	else
 		return;
@@ -1961,8 +1962,9 @@ void ui_power_empty_cleared(void) {
 }
 
 void ui_power_switched_on(void) {
-	ui_power.charge_mode = false;
-	if (ui_sysmodal_get() == UI_SYS_CHARGING)
+	enum ui_sysmodal m = ui_sysmodal_get();
+	ui_power.charge_mode = ui_power.alarm_mode = false;
+	if (m == UI_SYS_CHARGING || m == UI_SYS_ALARM_ASK)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
 }
 
@@ -2107,7 +2109,8 @@ static void dispatch(const struct fw89_key *k) {
 	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
-	if (!UI_SHELL_ONLY && ui_sysmodal_get() == UI_SYS_ALARM) {
+	if (!UI_SHELL_ONLY &&
+	        (ui_sysmodal_get() == UI_SYS_ALARM || ui_sysmodal_get() == UI_SYS_ALARM_ASK)) {
 		release_pressed();
 		ui_alarm_key(k);
 		return;
@@ -2214,7 +2217,7 @@ void ui_appmgr_headset_button(bool hold) {
 
 	if (ui_test.trace)
 		printf("ui: headset button %s\n", hold ? "hold" : "short");
-	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM)
+	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM || ui_power.alarm_mode)
 		return;
 	if (ui_call_live()) {
 		struct fw89_key k = {.type = FW89_KEY_PRESS,
@@ -2286,6 +2289,7 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 		switch (raw->type) {
 			case FW89_KEY_PRESS:
 				h->long_seen = false;
+				h->alarm = ui_sysmodal_get() == UI_SYS_ALARM;
 				if (h == &held_hash && ui_status.locked)
 					ui_lock_hint(true);
 				return;
@@ -2295,6 +2299,10 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 			case FW89_KEY_RELEASE:
 				if (h->long_seen)
 					return;
+				if (h != &held_end && !h->alarm && ui_sysmodal_get() == UI_SYS_ALARM) {
+					release_pressed(); /* begun before it rang: not the user's snooze */
+					return;
+				}
 				k.type = FW89_KEY_PRESS;
 				break;
 			default:
@@ -2502,6 +2510,7 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
+		ui_zone_tick();
 		if (last_min >= 0) {
 			ui_status_changed();
 			/* Rows that show the time. */

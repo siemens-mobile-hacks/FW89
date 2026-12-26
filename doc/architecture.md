@@ -22,7 +22,7 @@ apps/        the applications, built in or as packages               -> sdk/incl
 ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL, sdk
 sdk/src/     the SDK's calls that need no UI (settings, files, TLS)   -> lib, service headers, platform API
 services/    audiod, mediad, powerd, storaged, telephony, javad, …    -> platform API, lib, third_party
-lib/         bus, settings, safefile, text, tags, paths, midi, obex, elfload, appstore, … -> POSIX, lib
+lib/         bus, settings, safefile, text, tags, paths, zones, midi, obex, elfload, appstore, … -> POSIX, lib
 platform/    display, input, DSP manager, power, flash map, GSM L1, SIM, glue -> hal API, hal/os.h
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform

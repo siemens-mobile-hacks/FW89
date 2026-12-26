@@ -26,9 +26,15 @@ static unsigned g_reads; /* sectors read from the card */
 static atomic_bool g_hold, g_held, g_gone; /* the card: a read waits, one does, it is pulled */
 
 static int g_zone;
+static time_t g_summer = INT32_MAX; /* an hour more from then on */
 
-int fat_zone(void) {
-	return g_zone;
+time_t fat_localtime(time_t utc) {
+	return utc + g_zone * 60 + (utc >= g_summer ? 3600 : 0);
+}
+
+time_t fat_utctime(time_t local) {
+	time_t utc = local - g_zone * 60;
+	return utc - 3600 >= g_summer ? utc - 3600 : utc;
 }
 
 pthread_mutex_t shim_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -907,6 +913,14 @@ static void case_zone(void) {
 	g_zone = -300;
 	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
 	EQ(st.st_mtime, written + 8 * 3600);
+	/* The offset is that of the file's day. */
+	g_zone = 180;
+	g_summer = written + 86400;
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	EQ(st.st_mtime, written);
+	g_summer = written - 86400;
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	EQ(st.st_mtime, written - 3600);
 }
 
 int main(int argc, char **argv) {

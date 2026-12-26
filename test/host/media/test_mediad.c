@@ -810,8 +810,8 @@ static void test_song_read_error(void) {
 }
 
 /* After a change of the time zone the card's songs have other times, but aren't read again. */
-static int zone(void) {
-	return stat_zone;
+static time_t local_time(time_t utc) {
+	return utc + stat_zone * 60;
 }
 static void test_zone(void) {
 	struct player p = {0};
@@ -820,7 +820,7 @@ static void test_zone(void) {
 	touch(wpath("zone"), "a.mp3");
 	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
 	md->cfg.local_root = md->roots[0];
-	md->cfg.zone = zone;
+	md->cfg.local_time = local_time;
 	stat_zone = 180;
 	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0 && md->stats.reused == 1);
 	stat_zone = -300;

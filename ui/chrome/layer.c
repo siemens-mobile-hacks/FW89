@@ -943,6 +943,11 @@ static void build_modal(void) {
 			break;
 	}
 	lv_obj_t *area = ui_overlay_area(L.modal_obj, true, LV_FLEX_ALIGN_CENTER);
+	if (ui_power.alarm_mode || ui_power.charge_mode) {
+		/* The phone isn't on: no idle screen behind the dialog. */
+		lv_obj_set_style_bg_color(L.modal_obj, lv_color_black(), 0);
+		lv_obj_set_style_bg_opa(L.modal_obj, LV_OPA_COVER, 0);
+	}
 	const char *l = NULL, *r = NULL;
 	lv_obj_t *c;
 	switch (L.modal) {
@@ -994,6 +999,12 @@ static void build_modal(void) {
 			r = ui_tr("alarm.stop");
 			break;
 		}
+		case UI_SYS_ALARM_ASK:
+			c = ui_dialog_card(area, FW89_ICON_POWER, UI_C_SEMANTIC_INFO, ui_tr("alarm.name"));
+			snprintf(text, sizeof(text), "%s", ui_tr("alarm.switch_on"));
+			l = ui_tr("alarm.yes");
+			r = ui_tr("alarm.no");
+			break;
 		case UI_SYS_LOW_BATTERY:
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_SEMANTIC_WARNING,
 			        ui_tr("ui.battery_low"));
@@ -1013,7 +1024,7 @@ static void build_modal(void) {
 	}
 	lv_obj_t *keys = ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
 	/* An alarm's keys work with the keypad locked too. */
-	if ((l || r) && L.modal != UI_SYS_ALARM) {
+	if ((l || r) && L.modal != UI_SYS_ALARM && L.modal != UI_SYS_ALARM_ASK) {
 		L.modal_keys = keys;
 		L.modal_l = l;
 		L.modal_r = r;
@@ -1029,7 +1040,7 @@ bool ui_sysmodal_under_call(void) {
    call's screen only. */
 static bool modal_hidden(void) {
 	return ui_call_shown && L.modal != UI_SYS_NONE && ui_sysmodal_under_call() &&
-	       L.modal != UI_SYS_ALARM &&
+	       L.modal != UI_SYS_ALARM && L.modal != UI_SYS_ALARM_ASK &&
 	       (L.modal != UI_SYS_BATTERY_EMPTY || ui_call_ringing());
 }
 
@@ -1512,9 +1523,8 @@ bool ui_layer_transient(void) {
 }
 
 void ui_layer_path(char *buf, size_t len) {
-	static const char *const names[] = {
-	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging",
-	        "+chargediag", "+alarm"};
+	static const char *const names[] = {"", "+lowbattery", "+batteryempty", "+pin", "+boot",
+	        "+shutdown", "+charging", "+chargediag", "+alarm", "+alarmask"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s%s",
 	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart"

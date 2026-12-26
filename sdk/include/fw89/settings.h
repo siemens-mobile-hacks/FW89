@@ -67,7 +67,7 @@ int fw89_settings_reset(fw89_settings *st);
 enum fw89_sys_setting {
 	FW89_SYS_LANGUAGE = 1,    /* 0 English, 1 Russian */
 	FW89_SYS_CLOCK_24H,       /* 0 or 1 */
-	FW89_SYS_TIMEZONE_MIN,    /* UTC offset in minutes, -720 .. 840 */
+	FW89_SYS_TIMEZONE_MIN,    /* UTC offset in minutes now, summer time included: -720 .. 840 */
 	FW89_SYS_VOLUME,          /* 0 .. FW89_VOLUME_MAX (fw89/audio.h) */
 	FW89_SYS_KEY_TONES,       /* 0 .. FW89_VOLUME_MAX: the level of fw89_audio_beep, 0 silent */
 	FW89_SYS_EQ,              /* enum fw89_eq; audiod */
@@ -90,6 +90,9 @@ enum fw89_sys_setting {
 	FW89_SYS_TIME_AUTO, /* 0 or 1: the network sets the clock and the time zone (SDK 0.73) */
 	FW89_SYS_SLIDER_SOUNDS, /* 0 or 1: a tone when the slider opens or closes, at the key tones'
 	                           level (SDK 0.78) */
+	FW89_SYS_TIME_REGION,   /* a region with its summer time (fw89_region_at), or 0: only the offset
+	                           of FW89_SYS_TIMEZONE_MIN, which setting that one leads back to. Reads
+	                           0 too while the network tells another offset (SDK 0.82) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

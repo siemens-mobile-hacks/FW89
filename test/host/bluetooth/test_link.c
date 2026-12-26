@@ -8,9 +8,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-int rtc_zone(void);
-int rtc_zone(void) {
-	return 0;
+time_t rtc_local(time_t utc);
+time_t rtc_local(time_t utc) {
+	return utc;
 }
 
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands, unsigned *cookie) {

@@ -52,6 +52,7 @@ static const struct {
         {{"time", "settings.date_time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"time/date", "settings.date", FW89_ICON_CALENDAR_BLANK, NULL, NULL}, ALWAYS},
         {{"time/time", "settings.time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
+        {{"time/zone", "settings.time_zone", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language", "settings.language", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language/dictionary", "t9.dictionary", FW89_ICON_BOOK_OPEN, NULL, NULL}, INSTALLED},
         {{"lock", "settings.keypad_lock", FW89_ICON_LOCK_SIMPLE, NULL, NULL}, INSTALLED},

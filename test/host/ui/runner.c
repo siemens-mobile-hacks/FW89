@@ -124,8 +124,8 @@ enum rtc_state rtc_state(void) {
 	return rtc;
 }
 
-void rtc_set_zone(int minutes) {
-	(void)minutes;
+void rtc_set_zone(const struct rtc_zone *zone) {
+	(void)zone;
 }
 
 static uint32_t now_ms;
@@ -684,6 +684,20 @@ uint32_t ui_port_us(void) {
 const uint16_t *ui_port_frame(uint32_t *frames) {
 	*frames = 0;
 	return NULL;
+}
+
+void ui_port_alarm(int64_t utc) {
+	(void)utc;
+}
+
+int64_t ui_port_alarm_started(void) {
+	return 0;
+}
+
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOENT;
 }
 
 void ui_port_switch_off(void) {

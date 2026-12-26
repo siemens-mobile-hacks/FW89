@@ -81,7 +81,7 @@ struct rfcomm *rfcomm_open(bool files, bool writable) {
 		obex_server_init(&r->obex, &(struct obex_server_config){
 		    .roots = roots, .nroots = sizeof(roots) / sizeof(roots[0]),
 		    .max_packet = MAX_PACKET, .body_chunk = MAX_PACKET - 32,
-		    .listing_max = 128 * 1024, .ops = {.space = space, .zone = rtc_zone}, .file_browsing = 1,
+		    .listing_max = 128 * 1024, .ops = {.space = space, .local_time = rtc_local}, .file_browsing = 1,
 		    .read_only = !writable});
 	}
 	return r;

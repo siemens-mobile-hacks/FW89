@@ -634,7 +634,7 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 		}
 		if (S_ISREG(st.st_mode)) {
 			if (s->local)
-				st.st_mtime += md->cfg.zone() * 60;
+				st.st_mtime = md->cfg.local_time(st.st_mtime);
 			md->stats.files++;
 			if (audio && ext_is(name, ".srt") && !srt_tone(s->path))
 				audio = false;

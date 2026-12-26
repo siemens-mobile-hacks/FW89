@@ -893,7 +893,8 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `icon-packs` | FW89 and the group's packs; Options: Install from file, and for a pack Information, Export, Delete | centre applies |
 | `icon-pack-install`, `icon-pack-info` | A pack's name, group, author, version, licence and number of pictures | left softkey installs or replaces, with a progress dialog |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
-| `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
+| `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (the region with its UTC offset now, or the offset alone) ›, Internet time | centre edits, toggles, updates or opens the regions; Left/Right on time zone: an offset without a region, ±30 min; [below](#date-and-time) |
+| `time-zone` | *Without summer time*, then 83 cities from west to east with their offsets now; the focus is on the one in use, else on the first with the present offset | centre chooses |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" and "Sounds" (a tone at each end, at the key tones' level, off by default) for the slider | centre chooses |
@@ -1002,8 +1003,27 @@ and icons always take priority.
   seconds or more. A time before FW89's build date is refused, and its zone with it.
 - A time set by hand starts at its full minute; with the hour and the minute unchanged, setting the
   date leaves the seconds running.
-- Setting the date, the time or the zone by hand turns Automatic time off. Turning it on again applies
-  what the network said last.
+- Setting the date, the time or the UTC offset by hand turns Automatic time off. So does a region that
+  the network's last word contradicts. Turning it on again applies what the network said last.
+- **Time zone** is a region or a plain offset. A region (`lib/zones`, a city) begins and ends summer time
+  by itself: the clock changes at the minute of the change, or at the next start when the phone was off,
+  and the alarms keep their local time ([Alarm](#alarm)). The rules come from the build host's IANA
+  tzdata and hold until an update brings others. A plain offset never changes by itself.
+- **The network's offset has summer time in it already**, so nothing is ever added to it
+  (`ui/sdk/zone.h`). With a region set:
+  - An offset that the region has at the time the network told it changes nothing. For a day before and
+    after a change the region's other offset counts as agreement too, for a network that is early or
+    late.
+  - Any other offset means that the phone is abroad or that the rules are out of date: the network's
+    offset holds, without the region's rules, and the region waits. It is in force again as soon as the
+    network agrees with it.
+  - Without a region the network's offset is simply taken over.
+- At FW89's first start the stock's region or offset is taken over
+  ([../hw/alarm-stock.md](../hw/alarm-stock.md#between-the-stock-and-fw89)).
+- A time set by hand that summer time skips is moved on by the hour (02:30 is 03:30); of an hour that
+  comes twice, the first is meant.
+- Times of files are shown with the offset of their own day, also those on the memory card
+  ([../storage.md](../storage.md)).
 - **Internet time** asks `pool.ntp.org` once, over the data connection, and says *Clock updated* or
   what failed. It never runs by itself, because it costs data. It sets the clock, not the zone, and
   leaves Automatic time as it is.
@@ -1195,14 +1215,16 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
 off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
-has the volume, the snooze time, the tone, vibration and *Start quietly*, for all alarms.
+has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
+vibration and *Start quietly*, for all alarms.
 
 The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
 locked:
 
-- **Keys:** the left softkey, Centre and the volume keys snooze; the right softkey and END stop.
-- **Unanswered** it stops after a minute and comes back after the snooze time, three times; then a
-  *Missed alarm* notice stays until OK.
+- **Keys:** the right softkey and END stop it, any other key snoozes. The volume keys, Play/Pause and the
+  music key snooze when released after a short press and stop it when held. The slider does nothing.
+- **Unanswered** it stops after a minute, and a *Missed alarm* notice stays until OK. With *Repeat
+  unanswered* it comes back after the snooze time, twice, before that.
 - **Several alarms:** each has its own snooze. Changing, switching off or deleting an alarm ends its
   snooze and no other. Alarms due at the same time ring as one, with both labels; one that is due while
   another rings follows it.
@@ -1213,8 +1235,14 @@ locked:
   due in the call. A call that has ended and only shows how is no call: the alarm rings over it.
 - **A clock that is set** past an alarm doesn't make it ring; a step of up to ten minutes does, so a
   correction by the network loses none.
-- **Only while the phone is on.** FW89 doesn't start the phone for an alarm, nor rings on the charging
-  screen of a phone that is off.
+- **In a phone that is off** it rings too: the next alarm, or a snoozed one, is always armed in the RTC
+  ([../hw/rtc.md](../hw/rtc.md#fw89)), which starts the phone. The phone then only rings
+  ([../powerd.md](../powerd.md), "Start mode"): no PIN, no radio, no idle screen. After *Stop* it asks
+  *Switch on the phone?* for a minute; *No* or no answer switches it off again. END stops the alarm
+  and switches the phone on without the question. Snoozed or unanswered, the phone goes off and the
+  RTC starts it for the next time; a missed alarm is told at the next normal start.
+- **On the charging screen** it rings in the same way, and the charging goes on afterwards.
+- **With an empty battery** the phone goes off again without a sound, and that alarm is lost.
 
 The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
 `alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due

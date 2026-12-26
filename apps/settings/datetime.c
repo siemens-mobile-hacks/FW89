@@ -2,10 +2,11 @@
 /*
  * Settings > Date and time: the network's time on or off, the date and the time with their editors,
  * the 24-hour clock, the time zone, and one question to an internet time server (doc/ui/README.md).
- * Setting the date, the time or the zone by hand turns the network's time off. The editors are panels of fields: Left and Right move between
- * them, Up and Down step the value, digits type it (a field moves on when it is full); while
- * typing the right softkey erases the last digit, else it goes back. The left softkey or Centre
- * sets the clock.
+ * Setting the date, the time or the offset by hand turns the network's time off. The zone is a
+ * region from a list (Centre) or an offset without summer time (Left and Right). The editors are
+ * panels of fields: Left and Right move between them, Up and Down step the value, digits type it (a
+ * field moves on when it is full); while typing the right softkey erases the last digit, else it
+ * goes back. The left softkey or Centre sets the clock.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -249,6 +250,61 @@ static void editor_push(fw89_app *app, bool date) {
 		free(e);
 }
 
+/* --- The region ----------------------------------------------------------------------------- */
+
+static unsigned regions(void) {
+	static unsigned n;
+	while (fw89_region_at(n))
+		n++;
+	return n;
+}
+
+static void region_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char offset[24];
+	r->kind = FW89_ROW_SINGLE;
+	if (!i) {
+		r->label = fw89_tr("settings.no_region");
+		return;
+	}
+	unsigned region = fw89_region_at(i - 1);
+	r->label = fw89_region_name(region);
+	r->tail = FW89_TAIL_VALUE;
+	/* "+01:00": the title says what it is. */
+	r->value = tz_text(offset, sizeof(offset), fw89_region_offset(region)) + 3;
+}
+
+/* On the region of now, or else on the first with the offset of now. */
+static unsigned region_focus(void) {
+	unsigned now = (unsigned)st_get(FW89_SYS_TIME_REGION), near = 0;
+	for (unsigned i = 0; i < regions(); i++) {
+		unsigned region = fw89_region_at(i);
+		if (region == now)
+			return i + 1;
+		if (!near && fw89_region_offset(region) == st_get(FW89_SYS_TIMEZONE_MIN))
+			near = i + 1;
+	}
+	return near;
+}
+
+static void region_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.time_zone"));
+	fw89_list(s, regions() + 1, FW89_ROW_SINGLE, region_row, region_focus());
+	fw89_softkeys(s, fw89_tr("ui.select"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void region_activate(fw89_screen *s, unsigned row) {
+	if (st_set(FW89_SYS_TIME_REGION, row ? (int32_t)fw89_region_at(row - 1) : 0) >= 0)
+		fw89_screen_pop(s);
+}
+
+static const struct fw89_screen_def region_def = {
+        .id = "time-zone", .build = region_build, .activate = region_activate};
+
+void datetime_zone_push(fw89_app *app) {
+	fw89_screen_push(app, &region_def, NULL);
+}
+
 /* --- Date and time -------------------------------------------------------------------------- */
 
 enum {
@@ -266,8 +322,9 @@ static fw89_timer *sync_timer;
 
 static void datetime_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char sub[T_COUNT][24];
+	static char sub[T_COUNT][24], zone[80];
 	struct fw89_datetime t;
+	const char *region;
 	switch (i) {
 		case T_AUTO:
 			r->kind = FW89_ROW_SINGLE;
@@ -304,6 +361,12 @@ static void datetime_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->icon = FW89_ICON_GLOBE;
 			r->label = fw89_tr("settings.time_zone");
 			r->sub = tz_text(sub[i], sizeof(sub[i]), st_get(FW89_SYS_TIMEZONE_MIN));
+			r->tail = FW89_TAIL_NEXT;
+			region = fw89_region_name((unsigned)st_get(FW89_SYS_TIME_REGION));
+			if (region) {
+				snprintf(zone, sizeof(zone), "%s, %s", region, sub[i] + 3);
+				r->sub = zone;
+			}
 			break;
 	}
 	r->kind = FW89_ROW_DOUBLE;
@@ -383,6 +446,10 @@ void datetime_changed(void) {
 static void datetime_activate(fw89_screen *s, unsigned row) {
 	if (row == T_DATE || row == T_TIME) {
 		editor_push(fw89_screen_app(s), row == T_DATE);
+		return;
+	}
+	if (row == T_ZONE) {
+		datetime_zone_push(fw89_screen_app(s));
 		return;
 	}
 	if (row == T_AUTO)

@@ -41,12 +41,13 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 | 18 | **S66 start order:** the task-init message 0 handler (A1371BE0, call at A1371C2C) runs `rtc_start_32k_osc` (fact 13). The RTC task's message 0 (`rtc_task_message` A11BCAD8) checks `rtc_32k_osc_elapsed`. If the oscillator was started now, it arms a timer (A11BC9E4: 500 less the time already elapsed, in `rtc_32k_osc_elapsed`'s ticks divided by 1000; the tick unit isn't confirmed, so FW89 keeps the EL71's 700 ms). Otherwise, and when the timer fires, `rtc_32k_ready` A11BC994 runs `rtc_enable_32k_clock` A0B201E8 (`CTRL` \|= CLK32KEN), then `rtc_service_initialize` A15CA46C, then the alarm check (`rtc_alarm_status` A0B1FF68 via A15CA510; a fired alarm is cleared by `rtc_alarm_clear` A0B20094). | s66 | S66 Ghidra A1371BE0, A11BCAD8, A11BC9E4, A11BC994, A15CA510; literals A11BCA84-A11BCAA3 | from stock code |
 | 19 | **S66 service start** (`rtc_service_initialize` A15CA46C): `rtc_linear_counter_check` A0B1FEBC (status, then validate under the open access) non-zero, which covers bad, no clock, invalid and never set: convert 2004-04-01 00:00:00 to seconds and reset the counter to it (`rtc_linear_counter_reset` A0B1FC5C, fact 7 with the lock). Then `rtc_linear_counter_get`, keeping the value at A8475E3C + 4, and set the service's "started" flag (+ 8). The default is 2004 where the EL71's is 2006 (fact 10). FW89 keeps its own `HAL_RTC_DEFAULT_TIME`. | s66 | A15CA46C, A0B1FEBC, A0B1FC5C; data A15CA68C = A8475E3C | from stock code |
 | 20 | **Set and read time:** `rtc_service_set_time` A15CA288 converts the date (`rtc_datetime_to_seconds` A10BD164) and writes it with `rtc_linear_counter_set` (fact 9: `CNT`, and `ALARM` 0xFFFFADAD → 0xFFFFAD00). `rtc_service_get_time` A15CA300 reads with `rtc_linear_counter_get` and converts back (`rtc_seconds_to_datetime` A10BD2E0). Neither writes EEPROM or the FFS. The time lives only in the RTC's `CNT`. | s66 | A15CA288, A15CA300, A10BD164, A10BD2E0 | from stock code |
-| 21 | `rtc_datetime_to_seconds` counts seconds since 1970-01-01 00:00 (year base 0x7B2, 365-day years plus leap days; literals A10BD4B0 = 1970, A10BD4B4 = 365) for whatever date the caller passes. The RTC layer adds no time zone. Whether the S66's clock UI passes local time or UTC wasn't traced (open question below). | s66 | A10BD164, literals A10BD4B0-A10BD4C3 | from stock code |
+| 21 | `rtc_datetime_to_seconds` counts seconds since 1970-01-01 00:00 (year base 0x7B2, 365-day years plus leap days; literals A10BD4B0 = 1970, A10BD4B4 = 365) for whatever date the caller passes. The RTC layer adds no time zone. Whether the S66's clock UI passes local time or UTC wasn't traced; the EL71 keeps UTC there ([alarm-stock.md](alarm-stock.md), fact 1). | s66 | A10BD164, literals A10BD4B0-A10BD4C3 | from stock code |
 | 22 | **Owner's S66 RTC after battery pulls (RAM boot):** `CLC` = 3, `CTRL` = 0, so RTCBAD was clear. These are the reset values: the RTC's domain had been power-on reset, not left inconsistent. After FW89's two steps: `CLC` = 0x100, `CTRL` = 0x0C. | s66 | owner's log `s66-rtc.log` | verified (hardware) |
 | 24 | **The S65 stock (v50 and v58) has the S66's RTC code.** `tools/re/locate.py` of the S66 ranges finds (v58 address; v50 in brackets) the driver A0B1FB1C-A0B20114 at A125F454 [A125F5AC], 704/764 equal halfwords; `rtc_start_32k_osc` at A125FA4C [A125FBA4], 76/84; `rtc_enable_32k_clock` at A125FB20 [A125FC78], 32/36; the service A15CA288-A15CA510 at A1247820 [A124797C], 252 [260]/324; and `rtc_datetime_to_seconds` at A1284F68 [A12856A0], 400/422. The literal pool A125FAF4 [A125FC4C] holds the same values (SCU F4400000, RTC F4700000, 0xF000F000, 0xFFFFADAD, 0xFFFFAD00, 0x15180). Calls in v58 (`tools/re/arm_xref.py`): the oscillator start from task init at A122FF28; the CLK32KEN step at A122DBE4, then the service start (A1247A04) at A122DBE8, as in `rtc_32k_ready`; the counter read (A125F724) from the service's get-time (A12478D0) and its start (A1247A5C). Facts 16-21 hold for the S65. | s65 | S65v58 and S65 sw50 fullflashes, read only | from stock code |
 | 25 | **Alarm set** (`rtc_alarm_set` A057C0B4, from the calendar's `rtc_set_alarm_datetime`): with the access open and the time valid and set (the never-set marker is an error): `ALARM` = the time in `CNT`'s seconds; `ISNRC` \|= ALARM (0x400); `CTRL` \|= CLR_RTCINT \| RTCOUTEN (0x101, twice); `ISNC` = ALARMIE (0x400). `ALARM` so holds a time or one of the two markers; only 0xFFFFADAD means "never set" (fact 6). | el71 | A057C0B4 | from stock code |
 | 26 | **Alarm off** (`rtc_alarm_disable` A057C1E4): access open; `ISNC` = 0; `ISNRC` \|= 0x400; `CTRL` \|= CLR_RTCINT (twice); `RTC_SRC` \|= CLRR (0x4000); close. `ALARM` and RTCOUTEN stay as they are. | el71 | A057C1E4 (listing) | from stock code |
 | 27 | **Started by the alarm** (`rtc_get_poweron_by_alarm` A057BFF0): `CTRL` has RTCOUTEN and RTCINT both set. The start agent (`rtc_level_agent` A04B0374, step 1) asks this right after the RTC service's start, keeps the answer for the mode decision and then disables the alarm (fact 26). | el71 | A057BFF0, A04B0374, `rtc_modeman_level3_check` A04B0348 | from stock code |
+| 28 | **Who reads `ALARM`:** the validity check (fact 6), the RTC's interrupt handler (A062A3CC, only when `ISNC` has ALARMIR) and `rtc_alarm_get` A057BF60, which doesn't look at ALARMIE. Only the BFC handler's query for the alarm's date (A057B4E0) calls that one, so it answers with a date made of whatever is there, the stock's own 0xFFFFAD00 included. A start by the alarm is told from `CTRL` alone (fact 27). A value that no alarm put there so only says that the time is set. | el71 | xrefs of F470002C; A057BF60, A062A3CC, A04F9F44, A057B410 | from stock code |
 
 ## Sequence (FW89)
 
@@ -57,10 +58,15 @@ Trace names: "stock trace" is the stock EL71 firmware in the emulator with
 2. Read the time (fact 8): `CLOCK_REALTIME` starts there. A reset (facts 7 and 10) shows as state
    "reset" in `fw89 power-info`; never set since as "not-set". The reset also clears RTCBAD
    (fact 17), so the next start finds the oscillator running.
-3. An alarm that has fired (fact 27: it switched the phone on, start reason `alarm`) or that another
-   firmware left armed is disabled (fact 26), as FW89 arms none. A stock installed again sets its own
-   from its calendar.
-4. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9.
+3. An alarm that has fired (fact 27: it switched the phone on, start reason `alarm`) or that is past
+   is disabled (fact 26). One in the future stays armed until the UI arms its own.
+4. `clock_settime(CLOCK_REALTIME)` → `up_rtc_settime()` → fact 9, then the armed alarm again (fact
+   25): the write may have replaced its register's "never set" marker.
+5. `rtc_alarm_arm()` (`platform/rtc.h`) arms an alarm (fact 25) whenever the next one changes. While
+   the time was never set it answers `-EAGAIN` and arms the alarm once the time is set (step 4).
+6. `rtc_alarm_going_off()`, just before the PMIC's switch-off request: the comparison is for equality,
+   so an alarm that is due within 6 s, or became due in the last 10 minutes without ringing, is
+   moved to 6 s from now. The PMIC's watchdog can take 3 s to switch off.
 
 Every image runs these steps, the SGOLD's (`sgold-full`, flash and RAM boot) included. Step 1 comes
 before `board_late_initialize()` and so before the keypad (facts 13-15). `board_late_initialize()`
@@ -83,19 +89,20 @@ off. The state stays "not-set" (`rtc_next_is_guess()`) until the user or the net
 
 ## The mark
 
-`ALARM` also holds what the phone was doing (`hal_rtc_mark_set()`, `HAL_RTC_MARK` in `hal/rtc.h`;
-[../logs.md](../logs.md#crashes)). FW89 arms no alarm, and to the stock the register then only says that
-the time was set: every value but 0xFFFFADAD does (fact 6). A mark is 0xFE000000 or more, a time after
+While no alarm is armed, `ALARM` holds what the phone was doing (`hal_rtc_mark_set()`, `HAL_RTC_MARK` in
+`hal/rtc.h`; [../logs.md](../logs.md#crashes)). To the stock it then only says that the time was set:
+every value but 0xFFFFADAD does (facts 6 and 28). A mark is 0xFE000000 or more, a time after
 2105, so the counter never reaches it. It isn't written while the time was never set or while an alarm
-is armed, and an alarm set later replaces it. `REL` isn't free for this: it is what the counter reloads.
+is armed, and an alarm set later replaces it. FW89 takes the register for an alarm's time only with
+ALARMIE set (`hal_rtc_alarm_get()`). `REL` isn't free for this: it is what the counter reloads.
 That `ALARM` keeps its value while the phone is off follows from facts 6 and 9, where the stock relies
 on it for its two markers.
 
 ## Open questions
 
-- Whether the stock adds the time zone into `CNT` or keeps UTC there. Neither stock's RTC layer
-  adds a zone (fact 21); the emulator seeds UTC. FW89 keeps UTC and leaves time zones to the C
-  library, so a phone switched between the stock and FW89 shows the zone's offset until the time
-  is set again.
-- FW89 doesn't use the RTC alarm to switch the phone on at a time; `hal/rtc.h` has the stock's sequences
-  for it (facts 25-27).
+- Whether RTCOUT starts each board's PMIC was not measured; the stocks rely on it (fact 27).
+
+## To test on a phone
+
+- Set an alarm a few minutes ahead and switch off: the phone starts and rings. Then the same with a
+  snooze, and with the battery out for a moment after the switch-off (the RTC may lose its alarm).

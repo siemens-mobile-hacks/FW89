@@ -29,6 +29,7 @@ const char *st_free_text(char *buf, size_t len, const char *dir);
 void datetime_push(fw89_app *app);
 /* The editor of the date or the time. */
 void datetime_edit_push(fw89_app *app, bool date);
+void datetime_zone_push(fw89_app *app);
 void datetime_changed(void);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);

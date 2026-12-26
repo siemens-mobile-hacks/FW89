@@ -1620,6 +1620,47 @@ Details: [storage.md](storage.md).
 
 Details: [storage.md](storage.md).
 
+## D168. The alarm is the stock's, with ten of them and a safer end
+
+An alarm starts a phone that is off through the RTC, rings, returns after a snooze and switches off again as
+the stock's does ([hw/alarm-stock.md](hw/alarm-stock.md)). FW89 differs where the stock's way would lose
+something or can't be known:
+
+- **Ten alarms with names stay**, where the stock has one.
+- **An empty battery doesn't ring.** A phone that the alarm starts below the empty voltage goes off again,
+  and that alarm is lost.
+- **A crash that an alarm falls into** ends in the alarm mode, since the RTC doesn't tell whether the phone
+  was off. A restart that FW89 makes itself is a normal start.
+- **The keys that are unknown in the stock's table** are taken to be the volume keys, play and music.
+- **The slider does nothing to a ringing alarm** (owner, 2026-12-26).
+- **The SGOLD phones** have no start modes yet: the alarm starts them, and rings in a normal start.
+
+Details: [ui/README.md](ui/README.md#alarm), [powerd.md](powerd.md).
+
+## D169. The time zone is a region with today's rules, and the network counts more
+
+The stock's regions have the summer time rules of 2003, many of them wrong now.
+
+- **A region is a city**, with the rules of the build host's IANA tzdata; an update brings newer ones. A plain
+  offset stays possible.
+- **The network's offset is never added to.** Where it contradicts the region it holds until the network
+  agrees with the region again; around a change of the clock a day's difference is no contradiction.
+- **Choosing a region the network contradicts turns Automatic time off**, or the choice would be undone.
+- **An hour that comes twice** means the first one, for alarms too, and one that is skipped is moved on.
+- **A file's time is converted with the offset of its own day**, on the card as on the phone, not with that of
+  now: a picture of January shows the same time in July, and what remembers files by their time doesn't
+  take them for changed when summer time begins.
+
+Details: [ui/README.md](ui/README.md#date-and-time), [storage.md](storage.md).
+
+## D170. FW89 takes over the stock's alarm and region once, and writes nothing back
+
+At its first start, while it has no settings and no alarms of its own, FW89 reads the stock's alarm file and
+the region in EEFULL. It never writes either, so the stock keeps what it had. The stock's tone isn't taken
+over. A region without a clear place today becomes its offset.
+
+Details: [hw/alarm-stock.md](hw/alarm-stock.md#between-the-stock-and-fw89).
+
 ## D171. The main menu and speed dial open named targets, and Other has the rest
 
 - **A place or a key stores a name** (`app:`, `java:`, `set:`, and `tel:` for speed dial), never a position, so
