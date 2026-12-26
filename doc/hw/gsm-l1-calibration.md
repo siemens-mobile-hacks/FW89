@@ -257,13 +257,16 @@ From the EL71 v45's code (Ghidra), in FW89's `l1_level.c`, `l1_camp.c`, `l1_tch.
   been sent, so there it counts only from quality 0x17C up (word 0x8F × 0x7777 >> 16; A0BAE12E). A
   burst below it stays out of the gain's mean too, but still counts towards the fourteen. An
   SDCCH block has one RXLEV for both (A0BAE330).
+- **PWRC.** Where the cell options say PWRC (`l1_set_pwrc_mask` A0BAE11C, mask A8F43588) and the
+  channel's carrier list holds two or more (mask A8F43586, set at the start A0BADA48 and at an
+  assignment A0BADC6C), the bursts on the BCCH carrier stay out of both totals, SDCCH and traffic
+  channel alike: that carrier keeps its full power. The gain, the timing and the frequency still get them
+  (A0BAE12E). FW89 takes PWRC from the SI3 layer 1 reads, and on a channel from its SI6.
 
 FW89 differs from the stock here:
 
 - A hopping channel's second gain uses the correction of the carrier just received, not the hopping
   list's average. The gain is the same within the spread of the channel corrections.
-- With hopping and PWRC the stock leaves the BCCH carrier's bursts out of the measurement (A8F43586,
-  A8F43588). FW89 doesn't read PWRC.
 - The S68 keeps its fixed gains and uncalibrated levels.
 
 ## Packet uplink power
