@@ -151,6 +151,13 @@ pauses. When there is something to send, FW89 ends sniff mode with `0x0804` (par
 by itself) and tries again after 1 s if that is refused. These commands wait until the controller has
 answered the last one.
 
+Encryption can go off for a moment, because the controllers switch it off for a role switch. FW89 then
+sends no packet of any kind, takes signalling, service queries and a headset's commands and answers
+them later, drops network packets, and ends the link when file data comes. The link also ends if
+encryption isn't back after 3 s, the stock's time ([stock](bluetooth-stock.md#links-and-the-order-of-data)). The stock goes on
+sending meanwhile. Packets that the controller had taken before are out of FW89's hands. The log has
+`bluetooth: encryption off, status=<hci>` and `encryption back after <n> ms` or `the link stays without encryption`.
+
 On a link with a headset the log has:
 
 | Line | Meaning |
@@ -464,6 +471,6 @@ an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.
 5. **A lost link:** when the headset or a computer ends the connection, `the link was up for … ms`
    says which side opened it and what the other side looked for. `reason=13` in the line before it means
    the other side ended it, `08` that the radio lost it. With a headset the lines above it that belong
-   to it are `link mode=`, `role status=`, `refused …` and `headset … the stream` ([Links](#links)): the
+   to it are `link mode=`, `role status=`, `encryption off`, `refused …` and `headset … the stream` ([Links](#links)): the
    last of them before the end is the first suspect. Play for some minutes, pause for some minutes,
    play again, and switch the headset off and on once.

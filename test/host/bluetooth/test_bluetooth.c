@@ -64,6 +64,8 @@ static _Atomic unsigned scan_enable;
 static atomic_int elapsed, sleep_modes;
 static atomic_bool refuse_sleep, refuse_sniff, nudge;
 static atomic_int sniffs, unsniffs, failed_inquiries;
+static atomic_int paused; /* encryption, by the peer */
+static atomic_bool resume;
 static atomic_int policies[2]; /* everything allowed; only the role switch */
 /* 1: an ACL frame without a link, 2: bytes that start no frame, 3: the frame before the next
    command's reply. */
@@ -615,7 +617,10 @@ int platform_bt_read(uint8_t *out, size_t size) {
 			event(4, (uint8_t[]){10,20,30,40,50,60,0,0,0,1}, 10);
 		} else if (online && mode == 5) {
 			mode = 0;
+			paused++;
 			event(8, (uint8_t[]){0,1,0,0}, 4);
+		} else if (atomic_exchange(&resume, false)) {
+			event(8, (uint8_t[]){0,1,0,1}, 4);
 		} else
 			return 0;
 	}
@@ -1790,7 +1795,20 @@ int main(void) {
 	mode = 0;
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	assert(!strcmp(wait_link(FW89_BT_CONNECTED).ip, "192.168.44.2"));
+	/* Encryption that comes back in time doesn't end the link. */
 	mode = 5;
+	reach(&paused, 1);
+	elapsed += 2;
+	resume = true;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	elapsed += 2;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	wait_link(FW89_BT_CONNECTED);
+	mode = 5;
+	reach(&paused, 2);
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	assert(online);
+	elapsed += 3;
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
 	assert(!online);
 	assert(!fw89_bluetooth_connect(peer, "0123"));

@@ -56,7 +56,8 @@ int bt_pan_next(uint8_t *out, size_t n) { (void)out, (void)n; return 0; }
 void bt_pan_addresses(char peer[16], char gateway[16]) { peer[0] = gateway[0] = 0; }
 int bt_pan_ipv4(char ip[16]) { ip[0] = 0; return 0; }
 void bt_pan_stop(void) {}
-int bt_pan_receive(const uint8_t *sdu, size_t len) { (void)sdu, (void)len; return 0; }
+static unsigned pan_received;
+int bt_pan_receive(const uint8_t *sdu, size_t len) { (void)sdu, (void)len; pan_received++; return 0; }
 
 static struct bt_request request;
 
@@ -347,8 +348,57 @@ static void test_music_sniff(void) {
 	free(l);
 }
 
+static int encryption(struct link *l, uint8_t status, uint8_t on) {
+	return event(l, 8, (uint8_t[]){status, 1, 0, on}, 4);
+}
+
+/* A role switch of the peer's pauses encryption: nothing goes out before it is back. */
+static void test_encryption_pause(void) {
+	struct link *l = online(BT_HEADPHONES);
+	open_channel(l, 0x17, 0x53, 3);
+	l->channels[1] = (struct channel){.local = CID + 1, .remote = 0x51, .mtu = 672, .rx = true, .tx = true};
+	assert(!encryption(l, 0, 0) && !encryption(l, 0, 0));
+	unsigned before = written;
+	assert(!signal_send(l, 8, 1, last, 4));
+	assert(!channel_data(l, CID + 1, (uint8_t[]){0x10, 1}, 2) && l->control_size);
+	flush(l);
+	assert(written == before && link_wait(l) > 1 && link_wait(l) <= 1000);
+	assert(!encryption(l, 0, 1));
+	flush(l);
+	assert(written == before + 2);
+	/* Not for good: the loop ends the link when the time is over. */
+	assert(!encryption(l, 0, 0) && l->encrypt_by - tick() <= 3000 && l->encrypt_by - tick() > 2900);
+	free(l);
+	avdtp_reset();
+
+	/* A file doesn't go on without encryption, a network's packets are lost. */
+	l = online(BT_BROWSE);
+	open_channel(l, 3, 0x50, 1);
+	assert(!encryption(l, 0, 0));
+	assert(channel_data(l, CID + 1, (uint8_t[]){3, 0x3f, 1, 0x1c}, 4) == -EACCES);
+	free(l);
+	l = online(BT_LOCAL);
+	open_channel(l, 15, 0x50, 1);
+	l->pan = true;
+	assert(!channel_data(l, CID + 1, (uint8_t[]){1}, 1) && pan_received == 1);
+	assert(!encryption(l, 0, 0));
+	assert(!channel_data(l, CID + 1, (uint8_t[]){1}, 1) && pan_received == 1);
+	assert(channel_data(l, CID + FILE_SLOT, (uint8_t[]){1}, 1) == -EACCES);
+	assert(!encryption(l, 0, 1));
+	assert(!channel_data(l, CID + 1, (uint8_t[]){1}, 1) && pan_received == 2);
+	free(l);
+
+	/* Encryption that never began isn't waited for. */
+	l = paging(false);
+	request.encrypted = false;
+	assert(!completed(l, 0, request.remote, 1) && !event(l, 6, (uint8_t[]){0, 1, 0}, 3));
+	assert(l->phase == SECURE && encryption(l, 0, 0) == -EACCES && encryption(l, 6, 0) == -EACCES);
+	free(l);
+}
+
 int main(void) {
 	test_completions();
+	test_encryption_pause();
 	test_summary();
 	test_policy();
 	test_music_sniff();

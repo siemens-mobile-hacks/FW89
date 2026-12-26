@@ -1258,7 +1258,8 @@ phone. See [powerd.md](powerd.md#battery-gauge).
 
 ## D142. One selected Bluetooth peer and service per session
 
-The worker owns a single ACL link and requires encryption before any profile data. The rules behind the
+The worker owns a single ACL link and requires encryption before any profile data. When the peer switches
+encryption off, nothing is sent until it is back, for 3 s at most (D???). The rules behind the
 behaviour in [bluetooth.md](bluetooth.md):
 
 - A bond identifies a peer; it doesn't select a service. The chosen mode, access level and automatic
@@ -1785,3 +1786,10 @@ playing. It makes switching the radio off up to 46 ms longer. [hw/gsm-l1-dsp.md]
 The writer sleeps until the last byte has gone. Returning at once would let the encoder go on meanwhile, but
 other threads use that time already, and it needs a second buffer and errors that arrive later.
 [hw/bluetooth.md](hw/bluetooth.md)
+
+## D???. A Bluetooth link waits 3 s for its encryption, and sends nothing meanwhile
+
+Controllers switch encryption off for a role switch, which a headset may ask for at any time since the
+link policy allows it as the stock does. Ending the link at once would lose such a headset. The stock waits 3 s and goes on
+sending in clear. FW89 waits as long but holds back everything, because music, files and network
+traffic must never be on the air unencrypted (D142). See [hw/bluetooth.md](hw/bluetooth.md#links).

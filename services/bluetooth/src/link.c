@@ -27,6 +27,7 @@ enum {
 	TX_POWER = 0xc2d, FAILED_CONTACTS = 0x1401, AFH_MAP = 0x1406, RADIO = 6,
 	REMOTE_FEATURES = 0x41b, REMOTE_VERSION = 0x41d,
 	SNIFF_AFTER_MS = 5000,
+	ENCRYPT_MS = 3000, /* the stock's, A08CF4EC */
 	WAIT_MS = 1000, /* bounds what a missed wake-up can cost */
 };
 
@@ -82,6 +83,8 @@ struct link {
 	enum sniff sniff;
 	uint8_t mode, policy; /* policy: the last one sent, 0 for none */
 	bool traffic, sniff_said, pairing;
+	bool paused; /* the peer switched encryption off, for a role switch */
+	uint32_t encrypt_by;
 	uint32_t traffic_at, leave_at;
 	bool streaming, sleep_asked, sleep_refused;
 	int priority; /* the thread's without audio */
@@ -269,6 +272,8 @@ static void stream_ended(struct link *l) {
 }
 
 static int transmit(struct link *l) {
+	if (l->paused)
+		return 0;
 	if (!l->credits) {
 		if (l->credit_warning && (int32_t)(tick() - l->credit_warning) >= 0) {
 			l->credit_warning = 0;
@@ -700,7 +705,14 @@ static int query_services(struct link *l, const uint8_t *token, unsigned size) {
 	return 0;
 }
 
+/* What may come in while encryption is off: signalling, service queries and a headset's commands. */
+static bool harmless(const struct link *l, uint16_t cid) {
+	return cid == SIGNAL || cid == sdp_cid(l) || (audio_link(l) && (cid == CID + 1 || cid == CID + 3));
+}
+
 static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n) {
+	if (l->paused && !harmless(l, cid))
+		return l->pan && cid != CID + FILE_SLOT ? 0 : -EACCES; /* a network copes with a lost packet */
 	if (cid == sdp_cid(l) || (l->request->mode != BT_JOIN && cid > CID && cid < CID + SLOTS)) {
 		struct channel *c = &l->channels[cid - sdp_cid(l)];
 		if (!c->rx || !c->tx)
@@ -1188,8 +1200,23 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		break;
 	case 8: /* Encryption Change */
-		if (n != 4 || p[0] || !p[3] || get(p + 1) != l->handle)
+		if (n != 4 || get(p + 1) != l->handle)
 			return -EACCES;
+		if (p[0] || !p[3]) {
+			if (!req->encrypted)
+				return -EACCES;
+			if (!l->paused) {
+				printf("bluetooth: encryption off, status=%02x\n", p[0]);
+				l->paused = true;
+				l->encrypt_by = tick() + ENCRYPT_MS;
+			}
+			return 0;
+		}
+		if (l->paused) {
+			l->paused = false;
+			printf("bluetooth: encryption back after %lu ms\n",
+			       (unsigned long)(tick() + ENCRYPT_MS - l->encrypt_by));
+		}
 		/* When the peer requested authentication it may also initiate
 		 * encryption without a local Authentication Complete event. */
 		if (l->phase != SECURE && !(l->phase == AUTHENTICATE && l->deferred_auth &&
@@ -1464,13 +1491,15 @@ static void until(unsigned *wait, uint32_t deadline) {
 static unsigned link_wait(const struct link *l) {
 	/* The encoder can hold back a packet although it took samples. */
 	unsigned wait = avdtp_wait();
-	/* Without credits the controller's next event ends the wait. */
-	if (wait <= 1 && l->credits)
+	/* Without credits or encryption the controller's next event ends the wait. */
+	if (wait <= 1 && l->credits && !l->paused)
 		return 1;
 	if (wait <= 1 || wait > WAIT_MS)
 		wait = WAIT_MS;
 	if (l->phase != ONLINE)
 		until(&wait, l->deadline);
+	if (l->paused)
+		until(&wait, l->encrypt_by);
 	if (l->naming)
 		until(&wait, l->name_deadline);
 	if (l->credit_warning)
@@ -1527,6 +1556,11 @@ int bt_link_run(struct bt_request *req) {
 		}
 		if ((req->mode == BT_PROFILES || req->mode == BT_PUSH) && req->served)
 			break;
+		if (l->paused && (int32_t)(tick() - l->encrypt_by) >= 0) {
+			puts("bluetooth: the link stays without encryption");
+			rc = -EACCES;
+			break;
+		}
 		if (l->phase != ONLINE && (int32_t)(tick() - l->deadline) >= 0) {
 			if (l->phase == AUTHENTICATE && l->wait_peer) {
 				l->wait_peer = false;
