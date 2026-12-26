@@ -370,8 +370,9 @@ SDK's 15 volume steps map onto audiod's 0 to 20 with rounding. [mediad.md](media
 
 ## D42. SUPPLY_ENABLE_1 is written as the stock's whole value
 
-RAM and flash images write 0x1D (`hal/src/pmic/pmic_audio.c`). A read-modify-write would give 0x3F,
-which the stock never writes. [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md)
+RAM and flash images write only the stock's values: 0x0D (by PMIC type) at start and at switch-off,
+and 0x1D from the SIM driver while a card is in use. A read-modify-write would give 0x3F, which the
+stock never writes. [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md)
 
 ## D43. Installed apps run in place from a reserved flash area
 
@@ -1046,9 +1047,12 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
 above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20. This came from an E71
-the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. The level shown while
-charging rises by an estimate (at most 2 % a minute, 99 until "full"); the gauge, the alerts and the
-regulation don't use it. Not bench-checked. See [powerd.md](powerd.md).
+the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
+While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
+near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
+shown rises above it by an estimate (at most 2 % a minute, 99 until "full"), which the gauge, the
+alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.md).
 
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
@@ -1092,8 +1096,8 @@ next start offers the setup with one empty drive. See
 The first 5 readings of a start without a supply can raise the gauge to their median, never lower
 it, and no low alert comes meanwhile; the switch-off for a low battery at start needs their median,
 not one reading. A charger or USB supply is reported after holding the stock's 397 ms, its removal
-at once. Open: the gauge's state isn't kept across a restart (in RAM or in `/data`), which would
-keep one bad start from seeding it ([powerd.md](powerd.md)). Not bench-checked.
+at once. The level is kept in `/data` across a restart and can only lower the one that the first
+readings give, never raise it ([powerd.md](powerd.md)). Not bench-checked.
 
 ## D127. powerd runs above every thread but the watchdog's and does no file I/O itself
 
