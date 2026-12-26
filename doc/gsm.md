@@ -220,6 +220,9 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 - **Refused areas are forgotten** every 12 hours, all at once.
 - **A better network** is searched for after 2 minutes, then at the SIM's interval: the home network in
   its country, elsewhere the ones that the SIM's lists prefer there.
+- **Order.** Last network, its equivalents, home network, the SIM's lists, others. Cells of equivalent
+  networks count as the network's own. The list comes from LOCATION UPDATING ACCEPT only and is lost at
+  switch-off; the stock also reads it from the GPRS accepts and saves it.
 
 ### SIM network lists
 

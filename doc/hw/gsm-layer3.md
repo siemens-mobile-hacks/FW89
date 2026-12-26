@@ -42,3 +42,7 @@ it when the connection ends.
 | What is better | in the home country the home network; elsewhere an entry of the user's or operator's list for the same country before the present network's, unless forbidden | A0DA7B04 |
 | Same country | the same MCC, or both in the North American range | plmn_is_same_country |
 | No last network | the candidates start with the home network | A0CE8856 |
+| Order | last network, its equivalents, home network, user's list, operator's list, strong ones at random, the rest. In a search for a better network the first two are left out | A0CE8856 |
+| Equivalent networks | taken from LOCATION UPDATING ACCEPT or a GPRS accept, at most five, without forbidden ones; an accept without a list clears them | A0CC9824, A0E38EEA |
+| Forgotten | after a failed update that leaves the phone "not updated", and after a reject except causes 12, 14 and 15 | A0E38D94, A0E3902E |
+| Use | cells of an equivalent network are selected and reselected like the network's own | A0E3D072, A0E3D086 |
