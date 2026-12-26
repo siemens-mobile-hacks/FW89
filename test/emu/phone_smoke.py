@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: MIT
 """One start of a phone, its main functions checked: check.sh's default emulator level.
 
-  test/emu/phone_smoke.py --board PHONE [--name N] [--no-build] [--update]
+  test/emu/phone_smoke.py --board PHONE [--own-disk] [--name N] [--no-build] [--update]
 
 PHONE is any phone FW89 has an image and the emulator a board for: el71, e71, s75, s68, and every
 phone of the SGOLD image (tools/boardgen R65). FW89's debug image is installed on a copy of the
 phone's own fullflash ($FW89_FULLFLASH_<PHONE>; without it the test is skipped) as the flasher does,
 and in that one start:
-  - the board detected is the phone's, /data is mounted, no fault, no failed service;
+  - the board detected is the phone's, /data is mounted, the apps area is mapped as the phone's
+    flash layout has it, no fault, no failed service;
   - the picture has the panel's size, and the idle screen and the main menu look like
     test/emu/goldens/phone-<width>x<height>-*.png: compared in blocks (tools/emu/screen.py
     compare_rough), so that a changed text or a moved line doesn't fail it, but a wrong panel mode,
@@ -20,6 +21,9 @@ and in that one start:
   - an app opens and the End key closes it;
   - a beep is heard in the recorded sound, where FW89 has a driver for the phone's DSP;
   - the switch-off ends the emulator, and until then the watchdog was served in its window.
+
+--own-disk (SGOLD): the same start with FW89's own disk (doc/storage.md) in place of the stock's
+volumes, over every sector of the layout's disk runs.
 
 Serial lines (check.sh): "smoke PHONE ...: ..." for each, then PASS or FAIL.
 """
@@ -42,7 +46,7 @@ from sgold_shell import EXPANDER_KEYS, FAULT, SIRIUS, require, run, wait
 
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/emu')]
 from boardgen import boardgen  # noqa: E402
-from tools.sgold.full import package  # noqa: E402
+from tools.sgold import full  # noqa: E402
 import audio  # noqa: E402
 import emu  # noqa: E402
 import screen  # noqa: E402
@@ -53,6 +57,7 @@ CFG = 'test-cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark b
 STATUS = 'ui-status batt=76 card=0 play=none charging=0 locked=0'
 APP, APP_SCREEN = 'about', r'about/\S+'
 KEY_MS = 100
+SECTOR = 0x20000
 LIGHT = 0x12  # LIGHT_PWM1, the display's (doc/hw/display.md, doc/hw/backlight.md)
 LEVELS = (1, 3, 5)
 PMIC = re.compile(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
@@ -95,7 +100,7 @@ class Smoke:
         require(result.ok, f'{what}: {result.message}, see {shot}')
         return result.message
 
-    def start(self, flash):
+    def start(self, flash, own_disk):
         run(*EMU, 'start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
             '--rw', '--serial', '--sim', 'none', '--wav', '--trace-io', 'PMIC,GPIO', '--trace-time')
         wait(self.con, r'fw89_main: ui 0\r?\n', timeout=120)
@@ -106,7 +111,14 @@ class Smoke:
         require(not failed, f'services: {failed}')
         data = re.search(r'(?:^sgold: /data (mounted|read-only)|/data[^\n]*?(mounted|formatted))', log, re.M)
         require(data, 'no /data')
-        self.say('start', f'{banner[1]}, /data {data[1] or data[2]}')
+        cached = re.findall(r'apps [^\n]* cached (-?\d+)', log)
+        require(not self.sgold or cached or data[1] == 'read-only', 'no apps area')
+        require(set(cached) <= {'0'} and 'not protected' not in log, 'the flash is not mapped as the '
+                f'layout has it: {re.findall(r"[^" + chr(10) + r"]*(?:cached -|not protected)[^" + chr(10) + r"]*", log)}')
+        disk = re.search(r'^sgold: FW89 disk (\d+) sectors', log, re.M)
+        require(bool(disk) == own_disk, "FW89's own disk" + (' missing' if own_disk else ' unexpected'))
+        self.say('start', f'{banner[1]}, /data {data[1] or data[2]}'
+                 + (f", FW89's own disk of {disk[1]} sectors" if disk else ''))
         if 'input: END held at start' in log:
             wait(self.con, 'input: END released', timeout=60)
 
@@ -176,7 +188,7 @@ class Smoke:
         self.say('light', f'levels {LEVELS} on the PMIC: {" ".join(f"{v:02X}" for v in got)}')
 
     def battery(self):
-        text = self.send('fw89 powerd status', r'powerd: status [^\n]*')[0]
+        text = self.send('fw89 powerd status', r'powerd: status [^\n]*\n')[0]
         mv, percent = int(re.search(r' mv=(-?\d+)', text)[1]), int(re.search(r' percent=(-?\d+)', text)[1])
         if mv <= 0 or percent < 0:
             require('no battery calibration' in self.con.text(), f'battery: {text}')
@@ -190,7 +202,7 @@ class Smoke:
             self.say('sound', 'no driver for this phone\'s DSP')
             return
         wav = self.dir / 'audio.wav'
-        at = wav.stat().st_size
+        at = wav.stat().st_size if wav.exists() else 0  # made with the first sound
         self.send('fw89 audio beep 1', r'audio: beep 0')
         emu.phone_sleep(self.name, 1.5)
         with wav.open('rb') as f:
@@ -220,7 +232,7 @@ class Smoke:
 def install(board, base, out, flash):
     """FW89 on a copy of BASE, as the kit's flasher writes it."""
     if board in SGOLD:
-        package(board, base.read_bytes(), (out / 'fw89-sgold-132x176.img').read_bytes(), flash)
+        full.package(board, base.read_bytes(), (out / 'fw89-sgold-132x176.img').read_bytes(), flash)
         return
     flashmap = out / 'gen/flashmap.json'
     run(FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base, '--image',
@@ -228,10 +240,31 @@ def install(board, base, out, flash):
     data_image.install_default_packages(board, flash, flashmap)
 
 
+def make_disk(board, flash):
+    """FW89's own disk, empty, over all its runs of the phone's flash layout (as Erase drives leaves
+    it with the smallest apps area)."""
+    from files_bench import sieffsimg
+    layout = full.stock_volumes.map_name(board, full.stock_map(flash.read_bytes()))
+    runs = boardgen.SGOLD_DISK[layout]
+    offsets = [at for start, end in runs for at in range(start, end, SECTOR)]
+    data = bytearray(flash.read_bytes())
+    for start, end in runs:
+        data[start:end] = b'\xff' * (end - start)
+    flash.write_bytes(data)
+    blocks, out = flash.with_suffix('.blocks'), flash.with_suffix('.disk')
+    blocks.write_text(''.join(f'{at:x}\n' for at in offsets))
+    env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
+    subprocess.run([sieffsimg(), flash, '0', str(SECTOR), str(len(offsets)), 'SGOLD', 'FW89', '1024',
+                    'format'], check=True, stdout=subprocess.DEVNULL,
+                   env={**env, 'SIEFFSIMG_MAP': str(blocks), 'SIEFFSIMG_SGOLD_OUT': str(out)})
+    os.replace(out, flash)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--board', choices=[*SGOLD2, *SGOLD], required=True)
     parser.add_argument('--name')
+    parser.add_argument('--own-disk', action='store_true', help="with FW89's own disk")
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--update', action='store_true', help='write the panel size\'s goldens')
     args = parser.parse_args()
@@ -247,8 +280,10 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='smoke-') as tmp:
         flash = Path(tmp) / 'flash.bin'
         install(args.board, Path(base), out, flash)
+        if args.own_disk:
+            make_disk(args.board, flash)
         try:
-            smoke.start(flash)
+            smoke.start(flash, args.own_disk)
             smoke.shown()
             smoke.keypad(out)
             smoke.light()
