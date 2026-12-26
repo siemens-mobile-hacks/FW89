@@ -345,6 +345,11 @@ def put_above(flash, folder, elf, start, size, block):
     flash[at:at + size] = data
 
 
+def usual_border(board):
+    m = json.loads((ROOT / 'build' / f'{board}-debug/gen/flashmap.json').read_bytes())
+    return next(r['start'] for r in m['flash']['region'] if r['kind'] == 'data')
+
+
 def install(board, base, out):
     """Overlay just the installed firmware and preserve the stock filesystems."""
     sys.path.insert(0, str(ROOT / 'tools'))
@@ -367,12 +372,11 @@ def install(board, base, out):
     for start, apps, _ in files:
         at = start - m['flash']['base']
         flash[at:at + len(apps)] = apps
-    usual = next(r['start'] for r in m['flash']['region'] if r['kind'] == 'data')
     put_above(flash, fw89.out_dir(fw89.image_for(board), True), folder / f'fw89-{board}.elf',
-              usual, 0x200000, m['flash']['block'])
+              usual_border(board), 0x200000, m['flash']['block'])
     path = out / 'flash.bin'
     path.write_bytes(flash)
-    return path, usual
+    return path
 
 
 def main():
@@ -394,9 +398,9 @@ def main():
     name = a.name or f'erase-drives-{a.board}'
     failures = []
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
-        flash, usual = install(a.board, Path(base).resolve(), Path(tmp))
+        flash = install(a.board, Path(base).resolve(), Path(tmp))
         phone = Phone(name, a.board, Path(a.shots))
-        phone.usual = usual
+        phone.usual = usual_border(a.board)
         device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
         run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'])
         try:

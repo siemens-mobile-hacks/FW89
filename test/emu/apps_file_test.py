@@ -18,7 +18,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / 'test/emu')]
+sys.path[:0] = [str(ROOT / 'test/emu'), str(ROOT / 'tools')]
+import image_files  # noqa: E402
 from uidemo import Phone, boot_screen_gone, emu_ok, run  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
