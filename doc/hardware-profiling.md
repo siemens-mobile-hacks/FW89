@@ -101,7 +101,9 @@ and 16.74 fps for W18I and W20I. The padded bars cost display time (direct send 
 The data cache (8 KB) takes a line in on a read miss only. A write to memory that isn't in the cache
 goes to the SDRAM as it is, and a new picture never is in the cache. These costs, in CPU cycles, make
 a model of the ARM926 give the stage times that the owner's EL71 logged for seven formats, most of
-them within 20 % (estimated from those times, not measured one by one):
+them within 20 % (estimated from those times, not measured one by one). They are for loops that
+write a picture while they read others, so each access opens another row of the SDRAM; a plain fill
+is cheaper, about 20 cycles a store:
 
 | Access | Cycles |
 |---|---:|
@@ -110,7 +112,8 @@ them within 20 % (estimated from those times, not measured one by one):
 | each further word of that `stm` | about 5 |
 
 So a loop that writes pictures or copies packets should store eight words at a time, onto 32-byte
-lines. The emulator doesn't model this, not with memory timing either.
+lines. The emulator's memory timing gives other results
+([emu-gaps/2026-12-26-loop-memory-cost.md](emu-gaps/2026-12-26-loop-memory-cost.md)).
 
 ## Comparing two builds
 
