@@ -25,7 +25,17 @@
 enum audio_output {
 	AUDIO_SPEAKER,
 	AUDIO_HEADSET,
+	AUDIO_EARPIECE, /* calls and their tones only */
 };
+
+/* The wired headset's kind, which the script has routes of its own for. */
+enum audio_headset {
+	AUDIO_HEADSET_STEREO,
+	AUDIO_HEADSET_MONO,
+	AUDIO_HEADSET_CABLE, /* the music cable: a stereo headset, but calls stay on the earpiece */
+};
+/* What AUDIO_HEADSET is, for the requests that follow; a stereo headset until told. */
+void audio_route_headset(enum audio_headset kind);
 
 #define AUDIO_VOLUME_STEPS 16
 #define AUDIO_VOLUME_MUTE  1
@@ -33,8 +43,9 @@ enum audio_output {
 enum audio_route_user {
 	AUDIO_ROUTE_PCM,  /* platform/dsp pcm.c, the PCM player */
 	AUDIO_ROUTE_MIDI, /* platform/dsp midi.c, the wavetable synth */
-	AUDIO_ROUTE_CALL, /* exclusive handset route, managed by audio_route_call() */
+	AUDIO_ROUTE_CALL, /* exclusive, managed by audio_route_call() */
 	AUDIO_ROUTE_RECORD, /* platform/dsp mic.c, the microphone (the stock's sound recorder) */
+	AUDIO_ROUTE_TONE,   /* exclusive, managed by audio_route_tone_open() */
 	AUDIO_ROUTE_USERS,
 };
 
@@ -43,6 +54,7 @@ struct audio_route_config {
 	unsigned int rate;     /* Hz: 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 */
 	unsigned int channels; /* 1 or 2 */
 	unsigned int step;     /* AUDIO_VOLUME_MUTE to AUDIO_VOLUME_STEPS */
+	bool muted;            /* a call's microphone is off */
 };
 
 /* The PMIC's boot mutes and the script: found, checked, its state set up. Once at start-up. */
@@ -59,10 +71,16 @@ int audio_route_close(enum audio_route_user user);
 /* Runs the rest of a suspended request once its wait is over; cheap otherwise. */
 void audio_route_poll(void);
 
-/* Connected handset speech, serialized by audiod's output thread: its level from 1 to
- * AUDIO_CALL_LEVELS, or 0 when the call is over. */
+/* Connected speech, serialized by audiod's output thread: its level from 1 to AUDIO_CALL_LEVELS, or
+ * 0 when the call is over. Another output or the microphone switched closes the route and opens it
+ * again, as the stock does; another level alone is a volume request. */
 #define AUDIO_CALL_LEVELS 5
-int audio_route_call(unsigned int level);
+struct audio_call {
+	unsigned int level;
+	enum audio_output output;
+	bool muted;
+};
+int audio_route_call(const struct audio_call *call);
 /* The level of a phone whose user has chosen none. */
 unsigned int audio_route_call_default(void);
 /* The stock's steps for its five levels (doc/hw/audio-scripts.md fact 64). */
@@ -71,6 +89,22 @@ static inline unsigned int audio_call_step(unsigned int level) {
 
 	return steps[level < 1 ? 0 : (level > AUDIO_CALL_LEVELS ? AUDIO_CALL_LEVELS : level) - 1];
 }
+
+/*
+ * The DSP's tone generator (doc/hw/srt.md fact 20), a module of the graph. During a call it is the
+ * call's own, in the call's output and level; otherwise audio_route_tone_open() sets up a route for
+ * it alone, -EBUSY while anything else has one. *tone gets what lib/srt's block needs. audiod's
+ * output thread calls all three.
+ */
+struct audio_tone {
+	int16_t param[2];
+	uint16_t rate; /* Hz */
+	bool in_call;
+};
+int audio_route_tone_open(enum audio_output output, unsigned int step, struct audio_tone *tone);
+int audio_route_tone(const int16_t block[9]);
+int audio_route_tone_close(void);
+
 /*
  * The stock's click on a key press, the PMIC's key-click generator (doc/hw/pmic.md fact 42):
  * every SGOLD2 phone has it (fact 44). 0 or a negative errno. audiod's output thread calls it.
@@ -89,7 +123,7 @@ int audio_route_srt_gain_get(uint8_t *gain);
 int audio_route_srt_mono_get(uint8_t *mono);
 int audio_route_srt_gain_set(uint8_t gain);
 int audio_route_srt_mono_set(uint8_t mono);
-/* A ringer note's period (note x 1.024 ms) or silence for 0. */
+/* A ringer note in Hz, or silence for 0. */
 int audio_route_srt_ringer(unsigned int note);
 
 /* Bluetooth digital gain in Q15. Level 0 mutes and 20 is unity. */

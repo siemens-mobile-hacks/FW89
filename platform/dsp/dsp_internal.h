@@ -17,7 +17,6 @@ enum {
 	DSP_CMD_IDLE = 14,
 	DSP_CMD_DCONF_AUX = 25,
 	DSP_CMD_MIDI_WAVES = 28, /* a chunk of the synth's wave data (doc/hw/dsp-midi.md fact 4) */
-	DSP_CMD_PW_DOWN = 31,
 	DSP_CMD_WRITE_DSP = 32,
 	DSP_CMD_READ_DSP = 33,
 	DSP_CMD_WRITE_PROG = 34,

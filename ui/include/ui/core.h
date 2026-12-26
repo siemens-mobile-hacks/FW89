@@ -472,6 +472,7 @@ struct ui_call {
 	bool handled;        /* the user answered or rejected it: not a missed call */
 	bool waiting;        /* dialled here, and the stack has not reported the call yet */
 	uint32_t dialled_ms; /* ui_ms() when it was dialled */
+	bool speaker, muted; /* on the loudspeaker; the microphone off */
 };
 extern struct ui_call ui_call;
 extern bool ui_call_shown, ui_dial_shown;
@@ -492,6 +493,7 @@ bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
 bool ui_call_live(void);    /* on the screen, and not over */
 void ui_call_key(const struct fw89_key *k);
+void ui_call_audio(bool speaker, bool muted); /* audiod switched them */
 uint32_t ui_call_tick(void);
 /* The codes for the SIM's PINs, **04*…# and the like (ui/appmgr/simcode.c). ui_sim_code(): it holds
  * a PIN, complete or not, and is neither dialled nor sent. _send() tells the user what is wrong with

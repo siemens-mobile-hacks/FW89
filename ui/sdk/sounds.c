@@ -179,6 +179,12 @@ static int builtin(const char *tone) {
 	               : -1;
 }
 
+/* One of the stock's own, "stock:N" from 1; 0 for anything else. */
+static unsigned stock_tone(const char *tone) {
+	const size_t n = sizeof(AUDIOD_STOCK_TONE) - 1;
+	return strncmp(tone, AUDIOD_STOCK_TONE, n) ? 0 : (unsigned)strtoul(tone + n, NULL, 10);
+}
+
 void fw89_ringtone_get(int use, char *buf, size_t len) {
 	if (!len)
 		return;
@@ -193,7 +199,7 @@ void fw89_ringtone_get(int use, char *buf, size_t len) {
 
 int fw89_ringtone_set(int use, const char *tone) {
 	if (use < 0 || use >= FW89_RINGTONE_USES ||
-	        (tone && builtin(tone) < 0 && tone[0] != '/'))
+	        (tone && builtin(tone) < 0 && !stock_tone(tone) && tone[0] != '/'))
 		return -EINVAL;
 	return store() ? fw89_settings_set_str(st, (uint16_t)(K_TONE + use), tone ? tone : "") : -errno;
 }
@@ -202,7 +208,10 @@ void fw89_ringtone_name(const char *tone, char *buf, size_t len) {
 	static const char *const names[FW89_RINGTONES] = {"sound.tone_classic", "sound.tone_rise",
 	        "sound.tone_waltz", "sound.tone_ping", "sound.tone_notes", "sound.tone_alarm"};
 	int n = builtin(tone);
-	snprintf(buf, len, "%s", n < 0 ? fw89_path_name(tone) : ui_tr(names[n]));
+	if (stock_tone(tone))
+		snprintf(buf, len, "%s %u", ui_tr("sound.tone_stock"), stock_tone(tone));
+	else
+		snprintf(buf, len, "%s", n < 0 ? fw89_path_name(tone) : ui_tr(names[n]));
 }
 
 /* --- Ringing -------------------------------------------------------------------------------- */

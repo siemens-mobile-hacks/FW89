@@ -49,6 +49,11 @@ int sdk_audio_call(
 	return err == -ENOENT ? -ENOSYS : err;
 }
 
+unsigned sdk_audio_stock_tones(void) {
+	struct audiod_status st;
+	return sdk_audio_call(AUDIOD_REQ_STATUS, NULL, 0, &st) ? 0 : st.stock_tones;
+}
+
 static uint32_t opened; /* the last track fw89_audio_open() started */
 
 int fw89_audio_open(const char *path, uint32_t start_ms, bool play) {
@@ -179,6 +184,17 @@ int sdk_audio_call_volume_reset(void) {
 	struct audiod_msg m = {.u.volume = {.call = 1}};
 	call_volume = 0;
 	int err = sdk_audio_call(AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
+	return err == -ENOSYS ? 0 : err;
+}
+
+int sdk_audio_call_set(bool *speaker, bool *muted) {
+	struct audiod_msg m = {.u.call = {*speaker, *muted}};
+	struct audiod_status st;
+	int err = sdk_audio_call(AUDIOD_REQ_CALL, &m, sizeof(m.u.call), &st);
+	if (!err) {
+		*speaker = st.flags & AUDIOD_FLAG_CALL_SPEAKER;
+		*muted = st.flags & AUDIOD_FLAG_CALL_MUTED;
+	}
 	return err == -ENOSYS ? 0 : err;
 }
 

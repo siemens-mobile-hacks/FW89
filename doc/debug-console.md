@@ -80,7 +80,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `play FILE [--backend NAME]`, `decode FILE [--backend NAME] [--time]`, `audio status\|stats\|lines\|play\|open\|srt …`, `media status\|now\|rescan\|all N\|next\|prev\|resume\|stop` | audiod's player and decoders ([audiod.md](audiod.md), [audiod-decoders.md](audiod-decoders.md)) and mediad ([mediad.md](mediad.md)) |
 | `mic SECONDS [RATE] [stall] [/FILE]` | audiod's microphone capture at 16000 (default) or 8000 Hz: its level, pitch and continuity, and the DSP's block statistics; `/FILE` gets a WAV of it. A play request meanwhile must be refused (`-EBUSY`) |
 | `dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
-| `dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
+| `dsp-power down\|wake` | IDLE and the clock off, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
 | `dsp-hang` | the DSP stops answering (interrupts off in a loop over its idle loop's first words); the next DSP command or hold restarts it: `dsp-hang: <0\|-errno>` |
 | `dsp-mem`, `dsp-bench` | the DSP's memory ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)) and its codecs' speed ([dsp-phone-bench.md](dsp-phone-bench.md)) |
 | `w2182-audio`, `w2182-dump`, `audio-watch` | the W2182's registers and audio path ([hw/w2182.md](hw/w2182.md)) |

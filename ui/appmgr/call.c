@@ -18,6 +18,7 @@
 
 #include "ui/core.h"
 #include "ui/sounds.h"
+#include "sdk_port.h"
 
 struct ui_call ui_call;
 bool ui_call_shown, ui_dial_shown;
@@ -35,6 +36,7 @@ static bool dial_overflow;
 
 static struct {
 	lv_obj_t *state, *number, *under, *cause, *time; /* under: the number below its name */
+	lv_obj_t *speaker, *mute; /* what Up and Down do, in the cause's place */
 	uint32_t last_s;
 } call_w;
 
@@ -191,6 +193,27 @@ static enum ui_color state_color(void) {
 	                                              : UI_C_CALL_OUTGOING;
 }
 
+/* Up and Down switch the loudspeaker and the microphone, from the dialling on. */
+static bool call_switches(void) {
+	return (active_call(ui_call.st.state) || ui_call.st.state == FW89_CALL_DIALING ||
+	               ui_call.st.state == FW89_CALL_ALERTING) &&
+	       !ending_call();
+}
+
+static void call_switch_lines(void) {
+	const bool shown = call_switches();
+
+	ui_label_update(call_w.speaker,
+	        ui_tr(ui_call.speaker ? "ui.call_speaker_off" : "ui.call_speaker_on"));
+	ui_label_update(call_w.mute, ui_tr(ui_call.muted ? "ui.call_unmute" : "ui.call_mute"));
+	lv_obj_set_style_text_color(
+	        call_w.speaker, ui_color(ui_call.speaker ? UI_C_ACCENT : UI_C_TEXT2), 0);
+	lv_obj_set_style_text_color(call_w.mute, ui_color(ui_call.muted ? UI_C_ACCENT : UI_C_TEXT2), 0);
+	lv_obj_set_hidden(call_w.speaker, !shown);
+	lv_obj_set_hidden(call_w.mute, !shown);
+	lv_obj_set_hidden(call_w.cause, shown);
+}
+
 static void call_refresh(void) {
 	char buf[16];
 
@@ -200,6 +223,7 @@ static void call_refresh(void) {
 	lv_obj_set_style_text_color(call_w.state, ui_color(state_color()), 0);
 	party();
 	wrap_text(call_w.cause, cause_text(), 2);
+	call_switch_lines();
 	time_text(buf, sizeof(buf));
 	ui_label_update(call_w.time, buf);
 	call_w.last_s = call_ms() / 1000;
@@ -227,6 +251,9 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_flex_grow(space, 1);
 	call_w.cause = line(c, UI_T_CAPTION, UI_C_TEXT2, "");
 	wrap_text(call_w.cause, cause_text(), 2);
+	call_w.speaker = line(c, UI_T_CAPTION, UI_C_TEXT2, "");
+	call_w.mute = line(c, UI_T_CAPTION, UI_C_TEXT2, "");
+	call_switch_lines();
 	time_text(buf, sizeof(buf));
 	call_w.time = ui_label(c, UI_T_DISPLAY, UI_C_TEXT, buf);
 	call_w.last_s = call_ms() / 1000;
@@ -300,6 +327,15 @@ static void call_abandon(bool to_dialler) {
 	ui_show_front();
 }
 
+static void call_switch(bool speaker, bool muted) {
+	int err = sdk_audio_call_set(&speaker, &muted);
+
+	if (err)
+		ui_error_show(ui_tr("tools.failed"));
+	else
+		ui_call_audio(speaker, muted);
+}
+
 static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
 	/* A held Answer must not become End when the call connects. */
@@ -336,6 +372,14 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 			fw89_telephony_hold();
 			return true;
 		}
+	}
+	if (call_switches() && !ui_call.waiting &&
+	    (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		if (k->role == FW89_ROLE_UP)
+			call_switch(!ui_call.speaker, ui_call.muted);
+		else
+			call_switch(ui_call.speaker, !ui_call.muted);
+		return true;
 	}
 	if (ui_call.st.state == FW89_CALL_HELD && k->role == FW89_ROLE_SOFT_LEFT) {
 		fw89_telephony_retrieve();
@@ -670,6 +714,15 @@ bool ui_call_live(void) {
 void ui_call_key(const struct fw89_key *k) {
 	call_key(call_s, k);
 	ui_show_front();
+}
+
+void ui_call_audio(bool speaker, bool muted) {
+	if (speaker == ui_call.speaker && muted == ui_call.muted)
+		return;
+	ui_call.speaker = speaker;
+	ui_call.muted = muted;
+	if (ui_call_shown)
+		call_refresh();
 }
 
 /* The caller gave up, or the network did, before the user did anything. */

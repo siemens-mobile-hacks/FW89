@@ -413,15 +413,18 @@ sets it.
 - After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad,
   but only on the idle screen with no overlay or system dialog. Anywhere else the UI drops the
   event; powerd sends it again after the next key and a full `autolock_s` without keys.
-- When the backlight goes off and audiod isn't playing, powerd gates the DSP's clock
-  (`dsp_power_down()`, D29). Anything that needs the DSP wakes it: `dsp_pcm_start()` and every DSP
-  command hold it awake (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a
-  hold or PCM is active. While the screen stays off and audiod isn't playing, powerd tries again
-  after each event it gets (a bus message, a charger event, a policy action), at the earliest 5 s
-  after the last try: whatever woke the DSP reports its change on the bus. That covers playback, a
-  beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after the screen
-  went off, and anything that woke the DSP meanwhile. `powerd: dsp busy -16` is logged once per
-  screen-off, and `powerd: dsp gated 0` each time a retry succeeds.
+- When audiod isn't playing, powerd idles the DSP and stops its clock (`dsp_power_down()`, D29) 4 s
+  after its last user, as the stock does, and at once when the backlight goes off. Anything that
+  needs the DSP wakes it: `dsp_pcm_start()` and every DSP command hold it awake
+  (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a hold or PCM is active. With
+  the screen on powerd looks every 5 s while something holds the DSP. While the screen is off it
+  tries again only after an event it gets (a bus message, a charger event, a policy action), at the
+  earliest 5 s after the last try: whatever woke the DSP reports its change on the bus. That covers
+  playback, a beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after
+  the screen went off. `powerd: dsp busy -16` is logged once per screen-off, and `powerd: dsp gated
+  0` each time it succeeds. To test on a phone, with the radio off and the screen on: 10 s without
+  sound, then a key beep, a song and a ringtone preview each start whole and without a click, on the
+  loudspeaker and on a headset.
 - `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any
   activity cancels (D143). The UI sends 0 when END is held on the idle screen (D20) and 3000 when
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout

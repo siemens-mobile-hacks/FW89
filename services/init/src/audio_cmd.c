@@ -25,6 +25,7 @@
 #include "audiod/service.h"
 #include "audiod/capture.h"
 #include "bus/bus.h"
+#include <telephony/telephony.h>
 #include "debug_cmd.h"
 
 #define TIMEOUT_MS 10000
@@ -36,6 +37,14 @@ struct bus *debug_audio_client(void) {
 		b = bus_open(BUS_EP_TEST2, 0);
 	return b;
 }
+
+#ifdef FW89_TELEPHONY
+static volatile bool call_on;
+
+bool debug_audio_call(void) {
+	return call_on;
+}
+#endif
 
 static const char *state_name(unsigned int s) {
 	return s == AUDIOD_PLAYING ? "playing" : s == AUDIOD_PAUSED ? "paused" : "stopped";
@@ -104,11 +113,14 @@ int audio_cmd(int argc, char *argv[]) {
 		err = print_stats(argc > 2 && !strcmp(argv[2], "reset"));
 #ifndef FW89_SGOLD_FULL
 	} else if (!strcmp(sub, "lines")) {
+		static const char *const types[] = {"stereo", "mono", "cable"};
 		uint32_t l = accessory_lines();
+		enum accessory_kind kind = accessory_detect();
 
-		printf("audio: lines rx=%u tx=%u cts=%u rts=%u dcd=%u kind=%d\n", !!(l & ACCESSORY_RX),
+		printf("audio: lines rx=%u tx=%u cts=%u rts=%u dcd=%u kind=%d%s%s\n", !!(l & ACCESSORY_RX),
 		        !!(l & ACCESSORY_TX), !!(l & ACCESSORY_CTS), !!(l & ACCESSORY_RTS),
-		        !!(l & ACCESSORY_DCD), (int)accessory_detect());
+		        !!(l & ACCESSORY_DCD), (int)kind, kind == ACCESSORY_HEADSET ? " " : "",
+		        kind == ACCESSORY_HEADSET ? types[accessory_headset_type()] : "");
 		return 0;
 #endif
 	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
@@ -152,13 +164,40 @@ int audio_cmd(int argc, char *argv[]) {
 			return -1;
 		}
 		err = audiod_client_call(b, AUDIOD_REQ_SRT, &m, sizeof(m.u.value), NULL, TIMEOUT_MS);
+#ifdef FW89_TELEPHONY
+	} else if (!strcmp(sub, "call") && argc > 2) {
+		/* `call on|off`: as if a call connected or ended; `call SPEAKER MUTED`: its loudspeaker
+		 * and microphone, 0 or 1 each (-1: as it is). */
+		m.u.call.speaker = m.u.call.muted = -1;
+		if (!strcmp(argv[2], "on") || !strcmp(argv[2], "off")) {
+			call_on = !strcmp(argv[2], "on");
+			bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_STATUS, NULL, 0);
+			err = 0;
+		} else {
+			m.u.call.speaker = (int8_t)atoi(argv[2]);
+			m.u.call.muted = argc > 3 ? (int8_t)atoi(argv[3]) : -1;
+			err = audiod_client_call(b, AUDIOD_REQ_CALL, &m, sizeof(m.u.call), NULL, TIMEOUT_MS);
+		}
+	} else if (!strcmp(sub, "call-state") && argc > 2) {
+		/* What telephony would say: `call-state STATE [CAUSE]` (enum telephony_call_state). */
+		const struct telephony_call call = {
+		        .state = (uint8_t)atoi(argv[2]), .cause = argc > 3 ? (uint8_t)atoi(argv[3]) : 0};
+		err = bus_publish(b, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, &call, sizeof(call));
+		err = err < 0 ? err : 0; /* else the number of subscribers */
+	} else if (!strcmp(sub, "call-vol") && argc > 2) {
+		m.u.volume.level = (int8_t)atoi(argv[2]);
+		m.u.volume.call = 1;
+		err = audiod_client_call(b, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL, TIMEOUT_MS);
+#endif
 	} else if (!strcmp(sub, "unplug-pause") && argc > 2) {
 		m.u.options.pause_on_unplug = (uint8_t)atoi(argv[2]);
 		err = audiod_client_call(b, AUDIOD_REQ_OPTIONS, &m, sizeof(m.u.options), NULL, TIMEOUT_MS);
 	} else {
 		printf("audio: usage: fw89 audio status|stats [reset]|lines|play PATH [MS]|open PATH [MS]|"
-		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|srt N [T]|stop|"
-		       "unplug-pause 0|1\n",
+		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|srt N "
+		       "[T]|stop|"
+		       "call on|off|SPEAKER [MUTED]|call-state STATE [CAUSE]|call-vol 0-5|unplug-pause "
+		       "0|1\n",
 		        AUDIOD_VOLUME_MAX);
 		return -1;
 	}

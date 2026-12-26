@@ -1085,6 +1085,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either
     ends the call. END (short) does the same here, not "back". The time (*0:05*) shows once the
     call connected and counts while it runs.
+  - From the dialling on, Up switches the loudspeaker and Down the microphone; two lines above the
+    time say what each key does next, in the accent colour while the loudspeaker is on or the
+    microphone off. A headset plugged in takes the call from the loudspeaker.
   - During an active call, press a digit, * or # to send a tone. The left softkey requests
     *Hold*, then *Resume* when the network confirms the hold. End works while held too.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
@@ -1122,10 +1125,13 @@ Two screens, both system screens without a header, so the number gets the whole 
   from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
   after a restart.
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
-  each a built-in tone or any sound file the player plays.
+  each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
+  or any sound file the player plays.
 - **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
-  vibrates once.
+  vibrates once, and two short tones sound in the call every 4 s while it waits.
+- **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
+  come from the phone when the network doesn't send them ([audiod.md](../audiod.md#call-tones)).
 - **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
   ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.

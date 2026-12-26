@@ -243,7 +243,8 @@ one command loop that every component adds to; release images have no console co
 
 `fw89_main` boots the DSP in every build: after charge-only mode if the phone started in it, and at
 the first sound in an SGOLD RAM image. A refused stream is logged and leaves audio unavailable,
-nothing else. Power-down tries PW_DOWN and falls back to gating the DSP clock, as the stock does.
+nothing else. 4 s after its last use the DSP is told to idle, and its clock is stopped once it has, as the
+stock does; when the screen goes off, at once.
 Volume step 1 is mute; the gain of each step is what the stock's audio script writes (D85).
 [dsp-manager.md](dsp-manager.md), [audiod.md](audiod.md#volume)
 
@@ -905,10 +906,10 @@ restores the pin. The SRT ringer (D105) changes the period per note through the 
 
 `lib/srt` reproduces the stock player's parser, note lengths, loops and PMIC write order, because
 the tones are the phone's own sounds and the stock's timing is the reference. The 42 tones are
-bundled from the owner's fullflash at build time by hash. Not reproduced: the crescendo table (not
-recovered; the gain is set at once), DSP command 7 (a tone for the DSP alone is silent) and which
-event selects which tone. The ringer's pitch can only be checked on a phone. Vibration notes go to
-powerd, which owns the motor for all users. [hw/srt.md](hw/srt.md), [hw/vibra.md](hw/vibra.md)
+bundled from the owner's fullflash at build time by hash. They can be ringtones, and `.srt` files play in
+Music and Files. A call's own tones (ringing, waiting, busy, failed) are FW89's streams with the stock's
+frequencies and causes; the one after a call sounds where the call was heard. The ringer's pitch can
+only be checked on a phone. Vibration notes go to powerd, which owns the motor for all users. [hw/srt.md](hw/srt.md), [hw/vibra.md](hw/vibra.md)
 
 ## D106. Helix decodes MP3 and AAC-LC on the ARM; PacketVideo takes what Helix can't
 

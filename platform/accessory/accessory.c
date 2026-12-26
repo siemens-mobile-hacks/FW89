@@ -28,16 +28,20 @@ struct code {
 	bool uart; /* a UART peer: platform/accessory.h's accessory_uart_peer() */
 	/* A headset's own lines (facts 9, 10): out is high once it is gone. */
 	uint8_t out, button;
+	uint8_t type; /* enum accessory_headset_type */
 };
 
-#define SERIAL     ACCESSORY_OTHER, true, 0, 0
-#define OTHER      ACCESSORY_OTHER, false, 0, 0
-#define HEADSET    ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_DCD
-#define S75_MONO   ACCESSORY_HEADSET, false, ACCESSORY_CTS, ACCESSORY_DCD
-#define S75_STEREO ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_CTS
+#define NONE       ACCESSORY_NONE, false, 0, 0, 0
+#define SERIAL     ACCESSORY_OTHER, true, 0, 0, 0
+#define OTHER      ACCESSORY_OTHER, false, 0, 0, 0
+#define CABLE      ACCESSORY_HEADSET, false, ACCESSORY_RTS, 0, ACCESSORY_MUSIC_CABLE
+#define MONO       ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_DCD, ACCESSORY_MONO_HEADSET
+#define STEREO     ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_DCD, ACCESSORY_STEREO_HEADSET
+#define S75_MONO   ACCESSORY_HEADSET, false, ACCESSORY_CTS, ACCESSORY_DCD, ACCESSORY_MONO_HEADSET
+#define S75_STEREO ACCESSORY_HEADSET, false, ACCESSORY_RTS, ACCESSORY_CTS, ACCESSORY_STEREO_HEADSET
 
 static const struct code codes_s75[] = {
-        {L0, L1, L1, L1, ACCESSORY_NONE, false, 0, 0},
+        {L0, L1, L1, L1, NONE},
         {L1, L0, L0, L0, SERIAL},     /* data cable */
         {L0, L0, L0, L0, SERIAL},     /* USB cable */
         {L1, L1, L1, L1, SERIAL},     /* boot box */
@@ -54,7 +58,7 @@ static const struct code codes_s75[] = {
 };
 
 static const struct code codes_other[] = {
-        {L0, L0, L1, L1, ACCESSORY_NONE, false, 0, 0},
+        {L0, L0, L1, L1, NONE},
         {L1, L0, L0, L0, SERIAL},  /* data cable */
         {L1, L0, L1, L0, SERIAL},  /* the same, RTS high */
         {L0, L0, L1, L0, SERIAL},  /* the same, RX low too */
@@ -62,16 +66,18 @@ static const struct code codes_other[] = {
         {L1, L0, L1, L1, SERIAL},  /* boot box */
         {L1, L0, L0, L1, SERIAL},  /* the same, RTS low */
         {L0, L0, L0, TX, OTHER},   /* TTY */
-        {TX, TX, L0, TX, ACCESSORY_HEADSET, false, ACCESSORY_RTS, 0}, /* music cable */
-        {TX, TX, L0, L1, HEADSET}, /* mono headset */
-        {TX, TX, L0, L0, HEADSET}, /* the same, its other button level */
-        {L0, TX, L0, L1, HEADSET}, /* stereo headset */
-        {L0, TX, L0, L0, HEADSET}, /* the same, its other button level */
+        {TX, TX, L0, TX, CABLE},   /* music cable */
+        {TX, TX, L0, L1, MONO},    /* mono headset */
+        {TX, TX, L0, L0, MONO},    /* the same, its other button level */
+        {L0, TX, L0, L1, STEREO},  /* stereo headset */
+        {L0, TX, L0, L0, STEREO},  /* the same, its other button level */
         {L1, L1, L1, L0, OTHER},   /* ATC device */
 };
 
 /* The code of the headset accessory_detect() found last. */
 static const struct code *headset;
+static unsigned int types; /* a bit for each enum accessory_headset_type its lines allow */
+static int type = -1;      /* the one it is, once known */
 
 void accessory_init(void) {
 	hal_gpio_config(FW89_GPIO_AC_CTS, IN);
@@ -128,15 +134,19 @@ enum accessory_usb_path accessory_usb_sample(void) {
 	return uart_code(l, false) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_UNKNOWN;
 }
 
-bool accessory_usb_confirm(void) {
-	if (fw89_board_is(FW89_PHONE_S75))
-		return true;
+/* A line's level with AC_TX held high or low. */
+static bool line_with_tx(unsigned int line, bool high) {
 	uint32_t tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
-	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	hal_gpio_config(FW89_GPIO_AC_TX,
+	        HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | (high ? HAL_GPIO_HIGH : 0));
 	hal_msleep(10);
-	bool follows = !hal_gpio_read(FW89_GPIO_AC_RX);
+	bool l = hal_gpio_read(line);
 	hal_gpio_config(FW89_GPIO_AC_TX, tx);
-	return follows;
+	return l;
+}
+
+bool accessory_usb_confirm(void) {
+	return fw89_board_is(FW89_PHONE_S75) || !line_with_tx(FW89_GPIO_AC_RX, false);
 }
 
 /* A character on AC_RX pulls it low, which reads as another code (the EL71's data cable) or as
@@ -163,9 +173,10 @@ bool accessory_uart_peer(void) {
 	return peer;
 }
 
-enum accessory_kind accessory_detect(void) {
+static enum accessory_kind detect(void) {
 	uint32_t l = accessory_lines();
 	const struct code *found = NULL;
+	unsigned int allowed = 0;
 
 	const bool s75 = fw89_board_is(FW89_PHONE_S75);
 	const struct code *codes = s75 ? codes_s75 : codes_other;
@@ -180,12 +191,39 @@ enum accessory_kind accessory_detect(void) {
 		if (found && found->kind != c->kind)
 			return ACCESSORY_OTHER;
 		found = c;
+		allowed |= 1u << c->type;
 	}
 	if (!found)
 		return ACCESSORY_OTHER;
-	if (found->kind == ACCESSORY_HEADSET)
+	if (found->kind == ACCESSORY_HEADSET) {
 		headset = found;
+		types = allowed;
+	}
 	return (enum accessory_kind)found->kind;
+}
+
+enum accessory_kind accessory_detect(void) {
+	enum accessory_kind kind = detect();
+
+	if (kind != ACCESSORY_HEADSET)
+		type = -1;
+	return kind;
+}
+
+enum accessory_headset_type accessory_headset_type(void) {
+	if (!headset)
+		return ACCESSORY_STEREO_HEADSET;
+	/* A reading with AC_TX low allows more types than one with it high. */
+	if (type >= 0 && types & 1u << type)
+		return (enum accessory_headset_type)type;
+	if (!(types & (types - 1)))
+		type = headset->type;
+	else if (types & 1u << ACCESSORY_STEREO_HEADSET && !line_with_tx(FW89_GPIO_AC_RX, true))
+		type = ACCESSORY_STEREO_HEADSET;
+	else
+		type = line_with_tx(FW89_GPIO_AC_DCD, false) ? ACCESSORY_MONO_HEADSET
+		                                             : ACCESSORY_MUSIC_CABLE;
+	return (enum accessory_headset_type)type;
 }
 
 enum accessory_headset accessory_headset(void) {

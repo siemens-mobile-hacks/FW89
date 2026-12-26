@@ -265,9 +265,9 @@ static struct {
 	bool boots;   /* the records and BRANCH make it answer again */
 	bool clock;
 	bool accept_any;
-	bool routed, playing, reject_idle, fail_open;
+	bool routed, playing, reject_idle, stays_on, stopped, fail_open;
 	unsigned idles;
-	unsigned resets, records, branches, fasts, signals;
+	unsigned resets, records, branches, signals;
 	char log[512];
 	hal_irq_handler_t irq[HAL_DSP_IRQ_LINES];
 } fake = {.answers = true, .boots = true};
@@ -304,13 +304,13 @@ void hal_irq_restore(hal_irqstate_t s) {
 	(void)s;
 }
 void hal_mutex_init(hal_mutex_t *m) {
-	(void)m;
+	m->opaque[0] = 1;
 }
 void hal_mutex_destroy(hal_mutex_t *m) {
 	(void)m;
 }
 void hal_mutex_lock(hal_mutex_t *m) {
-	(void)m;
+	CHECK(m->opaque[0]); /* on the phone the caller would wait for ever */
 }
 static bool codec_busy;
 bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
@@ -371,7 +371,13 @@ int hal_dsp_reset(uint16_t *mask) {
 	return 0;
 }
 void hal_dsp_clock(bool on) {
+	/* The DSP stops first, unless it can't. */
+	CHECK(on || !fake.clock || fake.stopped || fake.stays_on || fake.reject_idle || !fake.answers);
 	fake.clock = on;
+	fake.stopped = !on;
+}
+bool hal_dsp_active(void) {
+	return !fake.stopped;
 }
 int hal_dsp_boot_write(enum hal_dsp_boot t, uint16_t a, const uint16_t *w, size_t n) {
 	(void)t, (void)a, (void)w, (void)n;
@@ -383,10 +389,6 @@ int hal_dsp_boot_branch(uint16_t a) {
 	fake.branches++;
 	if (fake.boots)
 		fake.answers = true;
-	return 0;
-}
-int hal_dsp_boot_fast(void) {
-	fake.fasts++;
 	return 0;
 }
 uint16_t hal_dsp_shared_get(unsigned int w) {
@@ -491,6 +493,7 @@ void hal_dsp_signal(uint16_t lines) {
 			CHECK(!fake.routed && !fake.playing);
 			fake.idles++;
 			reject = fake.reject_idle;
+			fake.stopped = !reject && !fake.stays_on;
 		}
 		if (p == DSP_PIPE_PCM && id == DSP_CMD_DCONF_PCMA) {
 			fake.playing = shared[pipe_word[p] + 3] != 0;
@@ -608,11 +611,10 @@ static void test_hang_timeouts(void) {
 	CHECK(dsp_irq_pending(DSP_PIPE_RESERVED));
 	CHECK_INT(fake.signals, signals);
 
-	/* The next command restarts it: reset and the whole stream again, not FAST. */
+	/* The next command restarts it: reset and the whole stream again. */
 	CHECK_INT(dsp_command(DSP_PIPE_CONFIG, 33, read_word, 3), 0);
 	CHECK_INT(fake.resets, resets + 1);
 	CHECK_INT(fake.records, records + 1);
-	CHECK_INT(fake.fasts, 0);
 	CHECK(!info().hung);
 	CHECK_INT(info().hangs, 1);
 	CHECK_INT(info().restarts, 1);
@@ -637,33 +639,60 @@ static void test_hang_not_in_a_row(void) {
 	CHECK_INT(info().hangs, 1);
 }
 
-/* A PW_DOWN nobody answers isn't a refusal: the clock is gated, and the wake-up boots it. */
-static void test_hang_pw_down(void) {
+/* IDLE, the DSP's own stop, then the clock; the wake-up is the clock alone. */
+static void test_idle(void) {
+	unsigned resets = fake.resets, idles = fake.idles;
+
+	CHECK_INT(dsp_power_hold(), 0);
+	CHECK(info().held);
+	CHECK_INT(dsp_power_down(), -EBUSY);
+	CHECK(fake.clock && fake.idles == idles);
+	dsp_power_release();
+	hal_udelay(5000);
+	CHECK(!info().held && info().free_ms >= 5);
+	CHECK_INT(dsp_power_down(), 0);
+	CHECK(info().powered_down && !info().gated && !fake.clock);
+	CHECK_INT(fake.idles, idles + 1);
+	CHECK_INT(dsp_power_down(), 0);
+	CHECK_INT(fake.idles, idles + 1);
+	CHECK_INT(dsp_power_hold(), 0);
+	CHECK(!info().powered_down && fake.clock && fake.resets == resets);
+	dsp_power_release();
+	/* One that doesn't stop by itself, and one that refuses: the clock is cut. */
+	for (int i = 0; i < 2; i++) {
+		fake.stays_on = i == 0;
+		fake.reject_idle = i == 1;
+		CHECK_INT(dsp_power_down(), 0);
+		CHECK(info().powered_down && info().gated && !info().hung && !fake.clock);
+		fake.stays_on = fake.reject_idle = false;
+		CHECK_INT(dsp_wake(), 0);
+	}
+	CHECK_INT(fake.resets, resets);
+}
+
+/* An IDLE nobody answers: the clock is cut, and the wake-up boots it. */
+static void test_hang_idle(void) {
 	unsigned resets = fake.resets;
 
-	fake.log[0] = 0;
 	fake.answers = false;
 	CHECK_INT(dsp_power_down(), 0);
 	CHECK(info().powered_down && info().gated && info().hung);
-	CHECK_INT(info().reason, DSP_RESTART_PW_DOWN);
-	CHECK(!strstr(fake.log, "refused"));
+	CHECK_INT(info().reason, DSP_RESTART_IDLE);
 	CHECK(!fake.clock);
 	CHECK_INT(dsp_power_hold(), 0);
 	dsp_power_release();
 	CHECK_INT(fake.resets, resets + 1);
 	CHECK(!info().powered_down && !info().hung);
 	CHECK_INT(info().restarts, 2);
-	CHECK_INT(events.why, DSP_RESTART_PW_DOWN);
+	CHECK_INT(events.why, DSP_RESTART_IDLE);
 }
 
-/* PW_DOWN refused, the clock gated; after the clock comes back the stream doesn't answer. */
+/* After the clock comes back the stream doesn't answer. */
 static void test_hang_wake(void) {
 	unsigned resets = fake.resets;
 
-	fake.rejects = true;
 	CHECK_INT(dsp_power_down(), 0);
-	fake.rejects = false;
-	CHECK(info().gated && !info().hung);
+	CHECK(info().powered_down && !info().hung);
 	fake.answers = false;
 	CHECK_INT(dsp_power_hold(), 0);
 	dsp_power_release();
@@ -888,11 +917,12 @@ static void test_pcm_idle(void) {
 		CHECK_INT(dsp_pcm_write(block, 640), 0);
 	}
 	CHECK(fake.playing);
+	const unsigned idles = fake.idles;
 	for (unsigned int i = 1; i <= 2; i++) {
 		fake.reject_idle = i == 2;
 		CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0),
 		        fake.reject_idle ? -EIO : 0);
-		CHECK_INT(fake.idles, i);
+		CHECK_INT(fake.idles, idles + i);
 		CHECK(fake.routed && fake.playing);
 		CHECK_INT(shared[DSP_PCM_BUFFER], i);
 		hal_dsp_flags_clear(DSP_PCM_FLAG);
@@ -953,10 +983,10 @@ static void test_mic(void) {
 	uint32_t age = 0;
 	unsigned at = 0, n = 0;
 
-	CHECK_INT(dsp_mic_start(48000), -ENOTSUP);
+	CHECK_INT(dsp_mic_start(48000, AUDIO_SPEAKER), -ENOTSUP);
 	CHECK_INT(dsp_mic_read(pcm, 320, &age, 0), -EINVAL);
-	CHECK_INT(dsp_mic_start(DSP_MIC_WIDE), 0);
-	CHECK_INT(dsp_mic_start(DSP_MIC_NARROW), -EBUSY);
+	CHECK_INT(dsp_mic_start(DSP_MIC_WIDE, AUDIO_SPEAKER), 0);
+	CHECK_INT(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER), -EBUSY);
 	CHECK(fake.routed);
 	CHECK_INT(shared[0x03D + 1], 0x0010);
 	/* The player's interrupts on the same line aren't blocks. */
@@ -1027,7 +1057,8 @@ static void test_hang(void) {
 	dsp_on_restart(on_restart, &events);
 	test_hang_timeouts();
 	test_hang_not_in_a_row();
-	test_hang_pw_down();
+	test_idle();
+	test_hang_idle();
 	test_hang_wake();
 	test_hang_irq();
 	test_hang_latches();
@@ -1045,6 +1076,7 @@ int main(void) {
 	test_entry_nth();
 	test_bundled();
 	test_personalities();
+	CHECK(info().state == -ENODEV); /* powerd asks before the DSP's start */
 	test_hang();
 	return check_result("dsp");
 }

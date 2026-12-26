@@ -99,6 +99,8 @@ uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
 unsigned sdk_audio_volume_from(unsigned level);
 /* And back. */
 unsigned sdk_audio_volume_to(unsigned step);
+/* How many of the stock's tones audiod can play (AUDIOD_STOCK_TONE). */
+unsigned sdk_audio_stock_tones(void);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */
@@ -107,6 +109,9 @@ unsigned sdk_audio_volume_step(int delta);
 #define SDK_CALL_VOLUME_MAX 5
 unsigned sdk_audio_call_volume_step(int delta);
 int sdk_audio_call_volume_reset(void);
+/* Switches the call's loudspeaker and microphone, and gives them as they then are. 0, or a negative
+   errno (-ENOTCONN: audiod knows of no call). */
+int sdk_audio_call_set(bool *speaker, bool *muted);
 /* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
 struct audiod_msg;
 int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);

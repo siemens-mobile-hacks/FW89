@@ -134,6 +134,7 @@ void mpeg_parse(struct ctx *c, uint64_t off);
 void adif_parse(struct ctx *c, uint64_t off);
 void amr_parse(struct ctx *c, uint64_t off);
 void midi_parse(struct ctx *c, uint64_t off);
+void srt_parse(struct ctx *c, uint64_t off);
 
 /* Vorbis comments: a reader over either a contiguous range (FLAC) or an Ogg packet. */
 struct vc_reader {
