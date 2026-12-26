@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <hal/os.h>
 #include <platform/sd.h>
 
 #include "../lib/check.h"
@@ -400,6 +401,38 @@ static void test_program_error(struct fc_spec spec) {
 	check_write(77, 2);
 }
 
+/* Slow cards the stock works with: it gives them 5 s to get ready and to program a write. */
+static void test_slow(struct fc_spec spec) {
+	struct sd_info info;
+
+	spec.init_ms = 4500;
+	probe_ok(&spec, &info);
+	spec.init_ms = 0;
+	spec.program_ms = 4500;
+	probe_ok(&spec, &info);
+	check_write(77, 1);
+	check_write(77, 5);
+	CHECK_INT(fc.violations, 0);
+	/* Longer: no data command to the busy card, and it works once it is ready. */
+	spec.program_ms = 6000;
+	probe_ok(&spec, &info);
+	fc_clear_log();
+	uint64_t t0 = hal_time_us();
+	CHECK_INT(sd_write(77, buf, 2), -EIO);
+	CHECK(hal_time_us() - t0 < 5500000);
+	CHECK_INT(fc_count(25, false), 1);
+	CHECK_INT(fc.violations, 0);
+	/* The time it is polled, not the commands: lower threads run meanwhile. */
+	CHECK(fc_count(13, false) < 5500);
+	hal_msleep(1000);
+	fc.spec.program_ms = 0;
+	check_write(77, 2);
+	spec.program_ms = 0;
+	spec.init_ms = 6000;
+	fc_insert(&spec);
+	CHECK_INT(sd_probe(), -ETIMEDOUT);
+}
+
 static void test_paged_buffers(void) {
 	struct sd_info info;
 
@@ -465,6 +498,8 @@ int main(void) {
 	test_paged_buffers();
 	test_program_error(SDHC);
 	test_program_error(MMC8G);
+	test_slow(SDHC);
+	test_slow(MMC8G);
 	test_rsmmc();
 	test_mmc_2g();
 	test_mmc_sector();

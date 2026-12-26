@@ -37,10 +37,14 @@ enum {
 #define SD_RCA          0x4567u
 #define ID_MAX_HZ       400000u
 
+static uint64_t now_us;
+
 static struct {
 	unsigned int state;
 	bool app;
 	unsigned int busy_left;
+	uint64_t ready_us;   /* the end of init_ms */
+	uint64_t program_us; /* the end of program_ms */
 	uint16_t rca;
 	uint32_t blocklen;
 	bool program_error;
@@ -219,6 +223,8 @@ static void go_idle(void) {
 	card.rca = 0;
 	card.multi_open = false;
 	card.busy_left = fc.spec.busy;
+	card.ready_us = now_us + fc.spec.init_ms * 1000u;
+	card.program_us = 0;
 	card.blocklen = fc.spec.sector ? 512u : 1u << (fc.spec.read_bl_len ? fc.spec.read_bl_len : 9);
 }
 
@@ -250,7 +256,7 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 			return -ETIMEDOUT;
 		}
 		bool hcs_missing = fc.spec.kind == FC_SDHC && !(arg & OCR_HCS);
-		if (fc.spec.never_ready || hcs_missing || card.busy_left) {
+		if (fc.spec.never_ready || hcs_missing || card.busy_left || now_us < card.ready_us) {
 			if (card.busy_left)
 				card.busy_left--;
 			return 0;
@@ -270,7 +276,7 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 				card.state = INA;
 				return -ETIMEDOUT;
 			}
-			if (fc.spec.never_ready || card.busy_left) {
+			if (fc.spec.never_ready || card.busy_left || now_us < card.ready_us) {
 				if (card.busy_left)
 					card.busy_left--;
 				return 0;
@@ -345,6 +351,8 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 			if (!rca_ok(arg))
 				return -ETIMEDOUT;
 			r[0] = r1(card.state);
+			if (now_us < card.program_us)
+				r[0] = PRG << 9;
 			if (card.program_error) {
 				/* ERROR is cleared by this status read, before READY_FOR_DATA. */
 				r[0] = (PRG << 9) | (1u << 19);
@@ -391,6 +399,10 @@ static int data_cmd(
 	card.app = false;
 	if (!fc.present || !card.powered || card.state != TRAN)
 		return -ETIMEDOUT;
+	if (now_us < card.program_us) {
+		violation("CMD%u while the card programs", index);
+		return -ETIMEDOUT;
+	}
 	*status = r1(card.state);
 	if (blocks < 1 || blocks > HAL_MMCI_MAX_BLOCKS) {
 		violation("CMD%u with %u blocks", index, blocks);
@@ -524,6 +536,7 @@ int hal_mmci_write(
 	for (unsigned int i = 0; i < blocks; i++)
 		put_block(lba + i, (const uint8_t *)buf + 512u * i);
 	fc.blocks_written += blocks;
+	card.program_us = now_us + fc.spec.program_ms * 1000u;
 	return 0;
 }
 
@@ -557,8 +570,6 @@ void hal_mmci_get_stats(struct hal_mmci_stats *stats) {
 }
 
 /* hal/os.h: one thread, virtual time that moves with every look at the clock and every sleep. */
-static uint64_t now_us;
-
 uint64_t hal_time_us(void) {
 	return now_us += 50;
 }

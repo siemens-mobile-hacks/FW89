@@ -28,8 +28,11 @@
 #define S66_OCR      0x00FF8000u /* 2.7-3.6 V (doc/hw/sgold-s66-card.md fact 32) */
 #define S66_CMD1_MAX 50u
 #define S66_CMD1_MS  10u
-#define INIT_MS      1000u
-#define BUSY_MS      1000u
+/* The stock's (doc/hw/mmci.md fact 28): to leave the idle state, and to program a write. */
+#define INIT_MS      5000u
+#define BUSY_MS      5000u
+#define STATE_MS     1000u /* in another state than TRAN without programming */
+#define SPIN_MS      5u    /* polls without a pause */
 #define DEBOUNCE_MS  100u
 #define DEBOUNCE_MAX 20u
 #define CD_POLL_MS   500u
@@ -44,6 +47,7 @@
 #define STATE_IDENT 2u
 #define STATE_STBY  3u
 #define STATE_TRAN  4u
+#define STATE_PRG   7u
 /* OUT_OF_RANGE, ADDRESS_ERROR, BLOCK_LEN_ERROR, WP_VIOLATION, LOCK_UNLOCK_FAILED, CARD_ECC_FAILED,
  * CC_ERROR, ERROR: errors of the command just answered. */
 #define R1_ERRORS 0xE5380000u
@@ -417,7 +421,8 @@ static int transfer_status(uint32_t r1) {
 	return (r1 & R1_ERRORS) ? -EIO : 0;
 }
 
-/* An error can clear on the first CMD13, before the card is ready for another command. */
+/* An error can clear on the first CMD13, before the card is ready for another command. -EBUSY: the
+ * card is still programming after BUSY_MS and takes no other data command. */
 static int wait_ready(void) {
 	uint64_t start = hal_time_us();
 	unsigned int silent = 0;
@@ -433,8 +438,12 @@ static int wait_ready(void) {
 		silent = ret == -ETIMEDOUT ? silent + 1 : 0;
 		if (silent >= 3)
 			return -ENODEV;
-		if (hal_time_us() - start > BUSY_MS * 1000u)
-			return -ETIMEDOUT;
+		uint64_t us = hal_time_us() - start;
+		bool programming = ret == 0 && R1_STATE(r1) == STATE_PRG;
+		if (us > (programming ? BUSY_MS : STATE_MS) * 1000u)
+			return programming ? -EBUSY : -ETIMEDOUT;
+		if (us > SPIN_MS * 1000u)
+			hal_msleep(1);
 	}
 }
 
@@ -516,6 +525,12 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 				lost = true;
 				hal_sem_post(&cd_sem);
 				return -ENODEV;
+			}
+			if (ready == -EBUSY) {
+				stats.errors++;
+				sd_warn("sd: %s %lu+%u: the card is still busy after %u ms",
+				        write ? "write" : "read", (unsigned long)lba, n, BUSY_MS);
+				return -EIO;
 			}
 			if (ret == 0)
 				ret = ready;

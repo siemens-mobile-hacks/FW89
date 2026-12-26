@@ -28,6 +28,8 @@ struct fc_spec {
 	uint32_t blocks;     /* capacity in 512-byte blocks */
 	unsigned int busy;   /* ACMD41/CMD1 answers busy this many times after CMD0 */
 	bool never_ready;    /* ...or for ever */
+	unsigned int init_ms; /* ...or for this long after CMD0 */
+	unsigned int program_ms; /* after a write: the programming state for this long */
 	uint8_t structure;   /* CSD_STRUCTURE */
 	uint8_t spec_vers;   /* MMC SPEC_VERS (4: EXT_CSD) */
 	uint8_t tran_speed;  /* the CSD's TRAN_SPEED byte */
