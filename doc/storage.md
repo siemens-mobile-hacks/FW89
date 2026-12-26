@@ -307,8 +307,9 @@ The driver keeps the conditions the stock firmware checks at boot:
   second of two records with one id, and a cut format or reclaim is finished. The mount line says
   how many repairs it made.
 - The driver uses the stock's operation journal for renames and moves. A writable mount completes a
-  rename or move the journal still holds, and undoes an uncommitted one of the kind the firmware
-  undoes. With any other stock operation in progress the volume stays read-only and isn't
+  rename or move the journal still holds, undoes an uncommitted write, and finishes the stock's
+  other operations when the files on the volume prove what was left to do. An operation they
+  contradict, or a write whose data was complete, leaves the volume read-only, and it isn't
   formatted. All other cut operations are repaired from the tree.
 - On SGOLD a writable mount repairs what one interrupted operation explains. After a cut in a
   truncation the old file comes back. At most one unlabelled block per volume is formatted, and only
