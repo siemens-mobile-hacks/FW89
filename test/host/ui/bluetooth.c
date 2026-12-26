@@ -198,9 +198,9 @@ int __wrap_fw89_bluetooth_options(const char *address, int codec) {
 	if (codec == -2)
 		return codec_choice;
 	if (codec == -3)
-		return 0x17;
+		return 0xf;
 	if (codec >= 0) {
-		if (codec > 4)
+		if (codec > 3)
 			abort();
 		codec_choice = codec;
 	}
@@ -217,7 +217,7 @@ int __wrap_fw89_bluetooth_mode(const char *address, int mode) {
 int __wrap_fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
 	bool paired = getenv("FW89_TEST_PAIRED") != NULL;
 	if (radio.state != FW89_BT_READY || strcmp(address, peer) || session || path ||
-	    (paired ? mode != FW89_BT_HEADPHONES || automatic || codec_choice != 4 :
+	    (paired ? mode != FW89_BT_HEADPHONES || automatic || codec_choice != 3 :
 	               mode != (bonded ? FW89_BT_JOIN : FW89_BT_PAIR_ONLY)))
 		abort();
 	requested = mode;

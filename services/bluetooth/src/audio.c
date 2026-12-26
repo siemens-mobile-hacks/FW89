@@ -602,7 +602,7 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 		/* Three joint stereo frames at bitpool 47 take 321 bytes.
 		 * With RTP, SBC and L2CAP headers this fits one 339-byte ACL
 		 * buffer. Respect sinks requiring a higher minimum. */
-		unsigned target = preferred == 4 ? BITPOOL_HIGH : BITPOOL;
+		unsigned target = preferred == 3 ? BITPOOL_HIGH : BITPOOL;
 		if (cfg[9] > target)
 			s->frame.bitpool = cfg[8] > target ? cfg[8] : target;
 		s->pool = s->frame.bitpool;

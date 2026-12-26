@@ -1082,7 +1082,7 @@ static void test_slow_link(void) {
 static void test_sbc_packets(void) {
 	/* Phone-initiated presets, including both ends of a narrower sink range. */
 	static const unsigned cases[][4] = {
-		{1, 2, 53, 47}, {4, 2, 53, 53}, {1, 50, 53, 50}, {4, 2, 45, 45}};
+		{1, 2, 53, 47}, {3, 2, 53, 53}, {1, 50, 53, 50}, {3, 2, 45, 45}};
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		const unsigned *p = cases[i];
 		struct avdtp_client client = {.preferred = p[0]};

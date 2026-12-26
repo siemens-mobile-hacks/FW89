@@ -249,7 +249,7 @@ version added, for choosing that oldest version.
 | 0.86 | `FW89_CALL_LOST`: a call whose radio link failed, until it goes on or ends |
 | 0.87 | `FW89_SYS_AUTO_ANSWER`: a wired headset answers a call by itself; `FW89_CALL_DIALING_HELD`, `FW89_CALL_ALERTING_HELD`: a second number while a call is held |
 | 0.88 | A number may go on with tones after a pause (`5550100p12`): `fw89_dial` sends them once the call is answered, the contacts, the call lists and the speed dial keep them, `fw89_number_push` takes them in a field of `FW89_NUMBER_MAX` characters; `fw89_number_dialled`: the length without them |
-| 0.89 | `fw89_bluetooth_options` with -3: the codec choices a saved headset takes; 3, SBC economy, is SBC now |
+| 0.89 | `fw89_bluetooth_options` with -3: the codec choices a saved headset takes. SBC high is 3, and SBC economy is gone |
 
 ## The function table and the exports
 

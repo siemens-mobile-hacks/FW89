@@ -109,9 +109,10 @@ class Test:
             raise Failed(f'{OLD!r} is not once in the image')
         at = core.index(OLD)
         core[at:at + len(NEW)] = NEW
-        if core[-4096:] != b'\xff' * 4096:
+        room = min(len(core) - len(core.rstrip(b'\xff')), 4096)
+        if not room:
             raise Failed('the image has no padding')
-        core[-4096:] = random.Random(89).randbytes(4096)
+        core[-room:] = random.Random(89).randbytes(room)
         return bytes(core)
 
     def make(self, path, parts, **kw):

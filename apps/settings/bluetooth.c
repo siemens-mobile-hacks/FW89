@@ -60,7 +60,7 @@ static const char *profile(unsigned mode) {
 }
 
 enum { CONNECT, MODES, AUTOMATIC, REFRESH, MORE, RENEW, FORGET, STOP, CODEC, AUTO, SBC, AAC,
-       SBC_HIGH = AAC + 2, PROFILE };
+       SBC_HIGH, PROFILE };
 enum { SERVICES, PERMISSIONS, MODE_LIST, OTHER, CODECS, LOCAL, SPEED };
 
 static bool audio_device(unsigned kind) {
@@ -170,9 +170,9 @@ static void device_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 		unsigned current = bt->codec_choice;
 		unsigned choice = id == CODEC ? current : id - AUTO;
 		const char *label = choice == 1 ? "SBC" : choice == 2 ? "AAC" :
-		                    choice == 4 ? fw89_tr("settings.bt_sbc_high") : fw89_tr("settings.bt_default");
+		                    choice == 3 ? fw89_tr("settings.bt_sbc_high") : fw89_tr("settings.bt_default");
 		r->label = id == CODEC ? fw89_tr("settings.bt_codec") : label;
-		r->sub = id == CODEC ? label : fw89_tr(choice == 4 ? "settings.bt_sbc_better" :
+		r->sub = id == CODEC ? label : fw89_tr(choice == 3 ? "settings.bt_sbc_better" :
 		         choice == 2 ? "settings.bt_cpu" :
 		         choice == 1 ? "settings.bt_sbc_standard" : "settings.bt_recommended");
 		if (id != CODEC) {
@@ -304,7 +304,7 @@ static void device_build(fw89_screen *s) {
 	bt->codec_choice = (bt->options >> 2) & 3;
 	if (bt->codec_choice == 1) {
 		int exact = fw89_bluetooth_options(bt->peer, -2);
-		if (exact == 3 || exact == 4)
+		if (exact == 3)
 			bt->codec_choice = exact;
 	}
 	int codecs = fw89_bluetooth_options(bt->peer, -3);
