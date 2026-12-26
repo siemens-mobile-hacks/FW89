@@ -10,6 +10,8 @@
 
 #include <board.h>
 #include <hal/cfi.h>
+#include <hal/os.h>
+#include <pmb887x.h>
 #include <hal/stm.h>
 #include <hal/wdt.h>
 
@@ -157,6 +159,54 @@ static void test_program(uint32_t blk, uint32_t blk_size) {
 	        (unsigned long)erase_us, (unsigned long)word_us, (unsigned long)buffer_us);
 }
 
+#define SHOT VIC_GPTU0_SRC6_IRQ
+#define FPI2_MHZ 26u
+
+static volatile uint32_t shot_us;
+
+static void shot(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	shot_us = hal_stm_us();
+	GPTU_SRC(GPTU0, 6) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
+}
+
+/* An interrupt during a buffer's load is served within it, and the data still arrives whole
+ * (nor-flash.md fact 39). Buffers of 32 words are too short to break off. */
+static void test_load_interrupted(uint32_t blk) {
+	uint32_t longest, before, restarts, a = blk + 16 * BUFFER;
+
+	GPTU_CLC(GPTU0) = 1 << MOD_CLC_RMC_SHIFT;
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR | GPTU_T012RUN_T2BCLRR;
+	GPTU_T2CON(GPTU0) = 0;
+	GPTU_SRSEL(GPTU0) = GPTU_SRSEL_SSR6_OUV_T2A;
+	GPTU_SRC(GPTU0, 6) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	hal_irq_attach(SHOT, shot, NULL);
+	hal_irq_enable(SHOT);
+	hal_cfi_load_stats(&longest, &before);
+	/* The verify and the command come first: shots from early to late, one of them in the load. */
+	for (uint32_t us = 5; us <= 400; us += 15) {
+		GPTU_T2(GPTU0) = 0u - FPI2_MHZ * us;
+		GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
+		int ret = hal_cfi_program(&chip, a, pattern, BUFFER);
+		if (ret || !equal(a, pattern, BUFFER)) {
+			tap_ok(false, "a shot after %lu us: program %d", (unsigned long)us, ret);
+			break;
+		}
+		a += BUFFER;
+	}
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
+	hal_irq_disable(SHOT);
+	hal_irq_attach(SHOT, NULL, NULL);
+	hal_cfi_load_stats(&longest, &restarts);
+	tap_ok(shot_us != 0, "interrupts served while programming");
+	tap_ok(BUFFER == 64 ? restarts == before : restarts > before,
+	        "a waiting interrupt breaks off the load");
+	tap_diag("emulated: longest load with IRQ off %lu us, %lu broken off", (unsigned long)longest,
+	        (unsigned long)(restarts - before));
+}
+
 static void test_errors(uint32_t blk) {
 	tap_eq_u32("decode: ready", 0, (uint32_t)hal_cfi_decode_status(0x80));
 	tap_eq_u32(
@@ -245,6 +295,7 @@ HALTEST_SUITE(cfi) {
 	}
 	test_locks(blk);
 	test_program(blk, fw89_board()->flash_block);
+	test_load_interrupted(blk);
 	test_errors(blk);
 	test_suspend(blk, fw89_board()->flash_block);
 	test_cleanup(blk);

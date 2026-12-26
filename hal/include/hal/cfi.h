@@ -203,6 +203,10 @@ enum { HAL_CFI_PHASE_BUFFER_SETUP = 1, HAL_CFI_PHASE_BUFFER = 2, HAL_CFI_PHASE_W
  * had waited then: what a failure log reports. */
 void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us);
 
+/* Since the start: the longest time a buffer's load kept IRQ masked, and how many loads were
+ * broken off and started again for a waiting interrupt. */
+void hal_cfi_load_stats(uint32_t *longest_us, uint32_t *restarts);
+
 /*
  * Keeps every program and erase in status mode for at least us microseconds after its command
  * (0, the default, waits only for the chip). Used by the read-while-write proof so that timer

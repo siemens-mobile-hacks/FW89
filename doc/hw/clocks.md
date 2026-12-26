@@ -320,4 +320,5 @@ the S75 "PDCH channel establishment failed", then T3190). GPRS after a call is n
 
 - `cpu-info`'s `pll_lost` and the `clock: PLL lock lost` lines after a day of use: 0 expected.
 - With SDCMSEL clear at 208 MHz (fact 26) the phone must run as stable as before, and copies in SDRAM
-  no slower: compare the same Java game or video, and the time asleep and awake, with an older build.
+  no slower: the boot line `cpu: … line fill flash <n> ns, sdram <n> ns` against an older build's, and the
+  same Java game or video.

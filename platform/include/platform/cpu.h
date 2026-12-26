@@ -105,6 +105,7 @@ const char *cpu_client_name(enum cpu_client client);
 /* The clocks as the CGU has them now, in Hz: the CPU, the AHB and FPI1 (USART, SIM). */
 struct cpu_clocks {
 	uint32_t cpu_hz, ahb_hz, fpi1_hz;
+	uint32_t flash_load_us, flash_load_restarts; /* hal_cfi_load_stats() */
 	uint32_t pll_lost; /* how often the PLL lost its lock (0 on the SGOLD, not watched there) */
 };
 void cpu_clocks(struct cpu_clocks *out);

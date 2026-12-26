@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <hal/boot.h>
+#include <hal/cfi.h>
 #include <hal/clock.h>
 #include <hal/os.h>
 #include <platform/cpu.h>
@@ -487,6 +488,7 @@ void cpu_clocks(struct cpu_clocks *out) {
 	out->cpu_hz = hal_clock_cpu_hz();
 	out->ahb_hz = hal_clock_ahb_hz();
 	out->fpi1_hz = hal_clock_fpi1_hz();
+	hal_cfi_load_stats(&out->flash_load_us, &out->flash_load_restarts);
 #ifdef CPU_SCCU_SLEEP
 	out->pll_lost = hal_sccu_lock_lost();
 #else

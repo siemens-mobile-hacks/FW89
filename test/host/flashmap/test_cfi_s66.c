@@ -26,6 +26,15 @@ void cfi_irq_restore(uint32_t state) {
 	(void)state;
 }
 
+bool cfi_irq_waiting(uint32_t state) {
+	(void)state;
+	return false;
+}
+
+uint32_t cfi_time_us(void) {
+	return 0;
+}
+
 void cfi_set_amd(uint32_t addr) {
 	(void)addr;
 	assert(false);
