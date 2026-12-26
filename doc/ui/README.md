@@ -79,7 +79,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
     opens the END menu (`power-menu`). In the switcher it does nothing.
   - Long press: back one screen, like the right softkey (Cancel in dialogs, close in options
     sheets; in the editor back without saving). In the switcher it closes the switcher. In a call
-    it goes to the idle screen behind the call.
+    the call stays in front, with the idle screen behind it for when the call ends.
   - Long press on the idle screen, locked or not: the screen off, as the backlight timeout does;
     the keypad lock stays as it was. Elsewhere while the keypad is locked it does nothing. When the
     phone is off, a long press switches it on.
