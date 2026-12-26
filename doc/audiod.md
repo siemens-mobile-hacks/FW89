@@ -416,8 +416,17 @@ unplug" is set, which is the default. The output restarts with the new route at 
 
 While a wired headset is followed, only its own lines count: the one that shows it is out, and its
 button's ([hw/accessory.md](hw/accessory.md) facts 9 and 10). It is followed while something plays,
-rings or a call is up and for ten minutes after that, every 50 ms. The CPU can't sleep deeply
-meanwhile; a headset that stays in longer costs nothing.
+rings or a call is up and for ten minutes after that (also after the start), every 50 ms.
+
+**What following costs:** the deep sleep is off for as long. It needs 8 GSM frames (36.9 ms) free
+after a margin of two, which 50 ms never leave. The EL71 in the emulator, screen dark, radio off,
+over 15 s: 95 % in deep sleep without a headset, none with one that is followed; the CPU then waits
+at 6.5 MHz for 98 % of the time. What that draws on a phone isn't measured. After the ten minutes
+the poll ends and the phone sleeps again; the button does nothing until something plays.
+
+The stock has interrupts on both lines instead (hw/accessory.md facts 9 and 10: EL71 A0785F44, S75
+A03767F4), through the capture units CAPCOM. FW89 has no driver for a capture on these lines, and
+whether an edge ends the deep sleep is open: the stock allows it on the S75 only. So FW89 polls.
 
 **The headset's button:** two equal samples 50 ms apart count, the stock's debounce. A line that is
 low from the moment the headset comes is no button until it was high once. audiod publishes
