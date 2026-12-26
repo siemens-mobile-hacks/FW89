@@ -191,6 +191,31 @@ FW89 does the same (`sm-modify.patch`, `modem-pdp-modify.patch`). It never asks 
 so it takes any. SNDCP goes on with the new SAPI and that SAPI's default frame sizes, and a new IPv4
 address goes to the interface.
 
+### A circuit connection and packet data
+
+The phone does one at a time (class B). RR ends a packet transfer or access as soon as it wants a
+circuit channel. When the link is up (A0E3CD20) it tells MM, sends CLASSMARK CHANGE if the cell allows
+the early one, and then the suspension (A0E10B8A):
+
+* GPRS SUSPENSION REQUEST (type 0x34, A0E10AF6) goes out only when GMM is registered. It holds the TLLI
+  for the serving area, the stored routing area and a cause. The table A1009F01 turns the establishment's
+  cause into the message's:
+
+  | Connection for | Cause |
+  |---|---|
+  | location updating | 1 |
+  | an SMS | 2 |
+  | another service on an SDCCH (USSD) | 3 |
+  | the answer to a page | 5 |
+  | everything else: calls, emergency calls, re-establishment | 0 |
+
+* Only a CHANNEL RELEASE whose GPRS Resumption element has the ACK bit counts as resumed (A0E3BA24,
+  A0E10BE4). Without the element, without the bit or after a local release, GMM starts a routing area
+  update when the connection is over (A0E09794).
+
+FW89 does the same (`mobile-packet-suspend.patch`, `rlcmac-leave-channel.patch`,
+`port/inproc/l23_gprs_area.c`).
+
 ## Calls
 
 What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).

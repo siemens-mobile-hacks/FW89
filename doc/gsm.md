@@ -488,6 +488,16 @@ up only while the context is active.
 - After a packet channel's release the camped cell's system information is replayed to the packet
   FSM, which refuses an AGCH assignment until the cell counts as usable again.
 
+### Calls while packet data is on
+
+A call, SMS, code or location update of the phone's own ends the packet channel at once, before its
+first channel request, and queued packets wait until it is over
+([as the stock](hw/gsm-layer3.md#a-circuit-connection-and-packet-data)). The part of a packet that was
+on its way is lost; the application's protocol repeats it. The phone tells the network with a GPRS
+SUSPENSION REQUEST. When the CHANNEL RELEASE doesn't say that the network has resumed the service, a
+routing area update follows. Tests: `osmocom.circuit_access`, `osmocom.packet_retry_leave`,
+`osmocom.packet_data_suspended`, `osmocom.rr`.
+
 ### Circuit paging while a packet channel is active
 
 A circuit page on the PACCH ([TS 44.060 §6.1.4](https://www.etsi.org/deliver/etsi_ts/144000_144099/144060/10.13.00_60/ts_144060v101300p.pdf#page=70))
@@ -710,7 +720,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   [the retry](#packet-access-retry) is outstanding.
 - The stock probably leaves for another cell after two packet accesses in a row without an answer.
   FW89 stays and tries again after each pause.
-- A transfer cut by a dedicated channel or a cell change ends by its timers.
+- A transfer cut by a cell change ends by its timers.
 - Routing area updates, combined procedures and the retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.
@@ -792,6 +802,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Calls and data registered together.** On a network with mode of operation I (`Location updated by
   GMM` in the log) the phone can be called after switching on, after moving to another area, and after
   hours of standby, and another phone hears "not available" soon after switching off.
+- **A call during a download.** Open a large page and dial: the call connects as fast as without one.
+  The log (RR messages on) has `GPRS SUSPENSION REQUEST (cause 0)`, and the page goes on within a few
+  seconds after hanging up. The same with an incoming call and an SMS sent meanwhile.
 - **The packet identity.** After switching off and on, the first GPRS attach has a P-TMSI, and the network
   does not ask for the IMSI (`IDENTITY REQ`). The same SIM then works in another phone.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
