@@ -323,6 +323,7 @@ CPU as decoding on the ARM (the table under "CPU").
 
 `test/emu/playback_test.py` plays noise that never repeats, follows the captured sound through the
 reference and fails for silence put in, sound left out or played twice, whatever the phone counts.
+A gap that a busy host made in the simulated headset's radio is told apart and printed as such.
 `fw89 cpu-hold MS EVERY_MS COUNT` keeps the CPU at priority 205, above audiod, to stand for what a phone
 does and the emulator doesn't.
 
@@ -340,7 +341,8 @@ once through a wired headset, with pages opened, the screen going dark and a cal
 is there. Then a MIDI ring tone while a page opens. In every `audiod: local` line `gaps=0 short=0` means that
 the phone delivered all of it; a fault heard all the same lies behind the DSP's queue. `low` near 0
 means that the queue is still too short for this phone, `ring` near 0 with a high `read` that the card is
-too slow. `dsp: MIDI was late for …` must not appear.
+too slow. `dsp: MIDI was late for …` must not appear, nor `dsp: no sound for <ms> ms, …`: the DSP had to be
+restarted, or its player set up again ([dsp-manager.md](dsp-manager.md#hang-recovery)).
 
 ## Output format, resampling and gapless
 

@@ -13,7 +13,9 @@ silence put in, sound left out or played twice fails, whatever the phone counts.
 counters are printed beside it, and a break they missed fails too. sbc and aac are a Bluetooth headset
 with that codec: the sound is decoded from its packets, and its buffer must not run dry, although the
 air takes its time and stands still now and then (test/emu/bt_air.py). Time is the phone's throughout, so
-a busy host doesn't matter. The loads:
+a busy host doesn't matter to the phone's own outputs. The simulated headset runs on the host: when that
+returns the phone's buffers more than 60 ms late, a gap within 1.5 s after it is printed but doesn't fail.
+The loads:
 
   quiet     nothing, the screen goes dark
   keys      the menu and lists are walked without a pause
