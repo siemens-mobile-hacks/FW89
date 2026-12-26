@@ -864,6 +864,30 @@ leaves out those past timeslot 7, runs no neighbour monitor beside them, and tak
 interrupt after the window's: word 191 one interrupt earlier tells whether the DSP had already counted the
 four.
 
+### Another cell during a packet transfer on EL71
+
+**Levels.** Each frame of the packet channel has one monitor, at 0x1C52 in group 6 (prepared by A0B1DC5E).
+Its carrier is the next one of a round over the serving cell's BCCH carrier and the neighbours (A0B1D5B4,
+A0B1CEA4: up to five lists, the first with the serving carrier alone). The result (A0B1D99A, normally word
+192) goes into a sum and a count for each carrier (A0B1CC00), so blocks sent or received don't interrupt the
+measurements.
+
+**Identity.** The idle frames of the 26-multiframe also search a neighbour's FCCH and SCH (A0BAF70C,
+A0B160F8). What they don't need is the [interference](#the-packet-channels-quality-reports-on-el71)'s.
+
+**Choice.** A0E0D5D4 runs every 216 frames, about a second (timer message 0x35):
+
+* With NETWORK_CONTROL_ORDER 2 (A0D905FC) the phone only watches the serving cell: more than 10 results in a
+  row with C1 below zero (A0EFB8FE) are the loss of the cell.
+* Otherwise 5 are enough, and the neighbours are ranked as in idle
+  ([above](#idle-neighbour-ranking-on-el71)), but a candidate has to be better 5 times in a row (A0E39F1C,
+  A0E39E34, A0DB0342). Its C1 has to be above zero. CELL_RESELECT_HYSTERESIS is added for every cell while GMM
+  is READY (A0D8F10C), not only for one of another area; for some time after a reselection at least 5 dB
+  (A8F38838). [TS 45.008](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/) 6.6.2 asks for the same.
+* Either way message 0x70000023 (reason 3 or 4) goes to RR, which ends the packet channel
+  (A0E0D6B6) and selects the cell as in idle. A cell that asks for it gets a PACKET CELL CHANGE
+  NOTIFICATION first. A PBCCH's cells are ranked by C31 and C32 (A0EFB724).
+
 ### GPRS attach and PDP retries on EL71
 
 * Attach: A0EF4670 sends the request again on T3310 (15 s), five times in all. A0EF3E2A counts the

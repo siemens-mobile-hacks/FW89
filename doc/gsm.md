@@ -254,6 +254,21 @@ and non-combined cells use the regular search, which leaves the serving cell. Th
 phone [one downlink](emu-gaps/2026-12-16-gsm-neighbour-downlink.md), so a real reselection has not
 been seen.
 
+### A better cell during a transfer
+
+On the packet channel layer 1 measures the serving cell and the neighbours in turn, one carrier a frame, as
+[the stock does](hw/gsm-l1.md#another-cell-during-a-packet-transfer-on-el71), and reports the means every
+52-multiframe. The comparison runs about once a second, only with neighbours whose system information was
+read in idle. After 5 s of a better cell (CELL_RESELECT_HYSTERESIS counts for every cell while the packet
+service is READY), or of the serving cell's C1 below zero, the phone leaves the channel and selects the
+cell. The packets waiting go on there after the cell or routing area update. A network that moves its phones
+itself (NETWORK_CONTROL_ORDER 2) is left only after 10 s of C1 below zero. The new cell's system information
+is read before the phone camps on it, so a wrong neighbour costs an interruption and nothing else.
+
+Not done: the neighbours' BSICs aren't checked during the transfer, and there are no PACKET CELL CHANGE
+NOTIFICATION, PACKET CELL CHANGE ORDER or packet measurement reports. Host tests: `osmocom.network_search`,
+`platform.test_l1_tx_orders`.
+
 ### Registering and choosing a network
 
 The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmocom.network_search`.
@@ -720,7 +735,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - An uplink silence of 20–25 s with packets queued after a TBF release was seen on the test network.
   The missing retry of an unanswered access explains it; a run there with
   [the retry](#packet-access-retry) is outstanding.
-- A transfer cut by a cell change ends by its timers.
 - Routing area updates, combined procedures and the retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.
@@ -783,6 +797,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Frequency and timing in a long call or transfer.** After ten minutes of one, better on the move,
   the sound is as at the start, and in the log's `telephony: l1 afc track traffic` (or `packet`, `now`)
   lines `word=` stays within a few tens of Hz and `timing=` within ±4; `frame_moves=` may grow.
+- **A transfer on the move.** A download of ten minutes in a car or train goes on after a pause of some
+  seconds at each change of cell. The log has `Leaving ARFCN … during a packet transfer: better cell` (cell
+  selection messages on), and not back and forth between two cells within 15 s.
 - **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
   on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
   second or third line ends with `afc=`, and the next one's `f=` is small.
