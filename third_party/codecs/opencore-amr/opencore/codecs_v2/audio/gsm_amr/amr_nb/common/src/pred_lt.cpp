@@ -35,6 +35,9 @@ terms listed above has been obtained from the copyright holder.
 /*----------------------------------------------------------------------------
 ; INCLUDES
 ----------------------------------------------------------------------------*/
+#ifdef FW89_CODEC_FILTER
+#include <platform/codec_filter.h>
+#endif
 #include "pred_lt.h"
 #include "cnst.h"
 
@@ -240,6 +243,17 @@ OSCL_EXPORT_REF void Pred_lt_3or6(
     pC1_ref = &inter_6_pred_lt[frac];
     pC2_ref = &inter_6_pred_lt[UP_SAMP_MAX-frac];
 
+
+#ifdef FW89_CODEC_FILTER
+    /* FW89: the DSP traverses both halves in increasing sample order. */
+    for (i = 0; i < L_INTER10; i++)
+    {
+        Coeff_1[L_INTER10-1-i] = pC1_ref[i*UP_SAMP_MAX];
+        Coeff_1[L_INTER10+i] = pC2_ref[i*UP_SAMP_MAX];
+    }
+    if (dsp_amr_pitch(Coeff_1, 20, exc, (exc - pX0) + 9, L_subfr))
+        return;
+#endif
 
     pC1 = Coeff_1;
 

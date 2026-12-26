@@ -296,7 +296,8 @@ test.
   resample directly into that space on the DSP after the prefill
   ([video-audio-dsp.md](video-audio-dsp.md)).
 - **Prefill:** playback starts once 200 ms are buffered. For wireless files, with at least a second
-  of ring capacity, it is 500 ms, or the whole of a shorter file: the decoder then reaches its
+  of ring capacity, it is 500 ms (800 ms for AMR-WB, which shares the DSP with the encoder),
+  or the whole of a shorter file. The decoder then reaches its
   background priority before the Bluetooth worker starts sending. Video feeds keep 200 ms.
 - **Card errors:** the card driver tries a failed read three times. The reader then tries a block that
   the decoder waits for three times more, after 100, 200 and 400 ms, before the song ends with an error.
@@ -404,8 +405,10 @@ are within 0.05 % at every rate, and the emulator measures 1000.00 and 1500.00 H
 A Bluetooth sink can fix the output rate to 48 kHz for a 44.1 kHz track or the reverse. For these
 ratios SpeexDSP builds a direct filter table at track open: 160 × 64 or 147 × 72 signed 16-bit
 coefficients, 20,480 or 21,168 bytes per resampler. That avoids computing four dot products for each
-output sample. Other ratios keep the usual table size selection. The host test checks stereo pitch
-in both directions.
+output sample. AMR at 8 and 16 kHz going to 44.1 kHz uses the mono polyphase filter with 441
+phases of 16 taps (14,112 bytes). It produces one channel before the stereo upmix. Other ratios
+keep the usual table size selection. The host test covers speech pitch and chunk boundaries as
+well as stereo pitch in both directions.
 
 A track is set up for a rate when it opens. If a sink connected or went away since, the rate is
 wrong when the output starts: the player then sets the resampler up again and seeks to the
@@ -758,7 +761,8 @@ in % of the CPU, with the emulator's memory timing (`test/emu/bt_cpu_bench.py`):
 - The direct output row is from before the code in RAM below.
 - Over SBC the DSP does the arithmetic, but not the rest: the ARM hands it each granule in about ten small
   transfers and waits for each, reads the subbands back, packs the bits and sends 115 packets a second.
-- For an AAC headset the encoder itself is a third of the CPU. FW89 has none for the DSP.
+- For an AAC headset the encoder itself is a third of the CPU in this measurement. Its DSP
+  contribution is described in [AMR and Bluetooth filters](audiod-decoders.md).
 - **The code runs from RAM** (`SDRAM_TEXT` in `os/nuttx/boards/pmb887x/scripts/ld.script`), with the
   semaphores, mutexes and drivers it calls for each block: a call between flash and SDRAM goes through a
   table of addresses and misses the cache twice more. With only the player itself in RAM, those jumps were

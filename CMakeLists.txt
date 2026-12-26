@@ -146,11 +146,14 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
-set(FW89_APP_ORDER music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer
+set(FW89_APP_ORDER music files apps agave j2me terminal messages simmenu developer settings about pictures video viewer
 	calculator calendar notes converter date_calc stopwatch countdown alarm calls speeddial recorder disk_usage gallery world_time contacts mainmenu)
 set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)
+endif()
+if(FW89_DIRECT_CAMERA OR FW89_BOARD MATCHES "^(sgold2-132x176|s75)$")
+	set(FW89_HAS_CAMERA ON)
 endif()
 # Apps that are UI-app packages in the apps area instead of code in the image (D131): the image
 # keeps a stub of each (ui/appmgr/packaged.c), and the build leaves OUT/packages/<name>.elf, which
@@ -191,14 +194,17 @@ if(NOT FW89_SGOLD_SHELL)
 	set(FW89_VIDEO_FFMPEG_PACKAGE ON)
 endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
-	# RAM-boot payloads have no apps area: only Java, the biggest, is left out, and its package
-	# runs from the card. The S66 shell has neither.
+	# RAM-boot payloads have no apps area: only Java and Agave, the biggest, are left out, and their
+	# packages run from the card. The S66 shell has neither. The SGOLD phones have no network yet.
 	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED j2me)
 	elseif(NOT FW89_SGOLD_SHELL)
-		set(FW89_PACKAGED music browser j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+		set(FW89_PACKAGED music j2me pictures video viewer documents camera calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 	else()
 		set(FW89_PACKAGED)
+	endif()
+	if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
+		list(APPEND FW89_PACKAGED agave)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)
@@ -235,6 +241,17 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
 	if(NOT FW89_SGOLD_FULL)
 		set(FW89_CODEC_LIBRARIES ON)
+	endif()
+endif()
+# Package code receives the callbacks at load time. Built-ins call the manager directly.
+if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
+	foreach(t fw89_codec_amrnb fw89_codec_amrwb fw89_codec_voaacenc)
+		target_include_directories(${t} PRIVATE "${FW89_ROOT}/platform/include")
+		target_compile_definitions(${t} PRIVATE FW89_CODEC_FILTER)
+	endforeach()
+	if(FW89_CODEC_LIBRARIES)
+		target_compile_definitions(fw89_codec_amrwb PRIVATE FW89_PACKAGE_PITCH)
+		target_compile_definitions(fw89_codec_voaacenc PRIVATE FW89_PACKAGE_CORR)
 	endif()
 endif()
 # What installed packages link to stays at fixed addresses (tools/sdk/slots.py).
@@ -314,7 +331,7 @@ endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too
 	# little memory for a MIDlet's heap (doc/java.md, "MIDlet heap on the S66").
-	list(REMOVE_ITEM found j2me terminal video browser calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+	list(REMOVE_ITEM found j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 endif()
 list(SORT found)
 set(apps)

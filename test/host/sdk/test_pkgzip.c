@@ -148,6 +148,9 @@ static void check(const char *path, int bad, const char *what) {
 	for (unsigned i = 0; !ret && i < FILES; i++)
 		EXPECT(!memcmp(all[i].data, plain, files[i].size), "%s: %s of all", what, files[i].name);
 	zip_free_all(&z, all);
+	ret = zip_check_all(&z, name);
+	EXPECT(ret == (bad < 0 ? 0 : -EBADMSG), "%s: the check gives %d", what, ret);
+	EXPECT(!strcmp(name, bad < 0 ? "" : files[bad].name), "%s: the check names \"%s\"", what, name);
 	zip_close(&z);
 }
 

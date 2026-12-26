@@ -64,7 +64,7 @@ int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsi
 	return 0;
 }
 
-/* --- Mono, downwards ------------------------------------------------------------------------- */
+/* --- Mono resampling ------------------------------------------------------------------------- */
 
 #define MONO_SLICE   256
 #define MONO_LIMITED 16 /* taps */
@@ -185,10 +185,14 @@ int audiod_resampler_init_mono(
 		a = b;
 		b = t;
 	}
-	if (out_rate >= in_rate || in_rate > 48000 || out_rate / a > 320)
+	/* Speech at a 44.1 kHz sink otherwise takes four dot products per sample. */
+	bool speech = (in_rate == 8000 || in_rate == 16000) && out_rate == 44100;
+	if (!speech && (out_rate >= in_rate || in_rate > 48000 || out_rate / a > 320))
 		return audiod_resampler_init(r, in_rate, 1, out_rate);
 	unsigned int den = out_rate / a, taps = MONO_LIMITED;
-	if (!limited)
+	if (speech)
+		taps = 16;
+	else if (!limited)
 		taps = (MONO_FULL * in_rate / 44100 + 3) & ~3u;
 	size_t coefs = (size_t)den * taps;
 	struct audiod_mono_rs *m = malloc(sizeof(*m) + (coefs + taps + MONO_SLICE) * sizeof(int16_t));
@@ -205,7 +209,7 @@ int audiod_resampler_init_mono(
 	m->taps = taps;
 	m->hist = m->coef + coefs;
 	/* The cut in units of in_rate / 2. */
-	mono_design(m, half, limited ? 1. : MONO_CUT_HZ / 8000. * out_rate / in_rate);
+	mono_design(m, half, speech ? .96 : limited ? 1. : MONO_CUT_HZ / 8000. * out_rate / in_rate);
 	free(half);
 	mono_reset(m);
 	r->in_rate = in_rate;

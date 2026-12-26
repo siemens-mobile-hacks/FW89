@@ -72,7 +72,7 @@ struct appstore_flash {
 	void *ctx;
 	unsigned nspans;
 	struct appstore_span span[APPSTORE_MAX_SPANS];
-	uint32_t flashed_to; /* a PC's apps file ends here at the latest; 0: it covers the whole area */
+	uint32_t flashed_to; /* a PC's apps file reaches at least here; 0: it covers the whole area */
 	/* The bytes at a flash address of a span (memory-mapped on the phone). */
 	const uint8_t *(*map)(void *ctx, uint32_t addr);
 	/* Clears bits only; 0 or a negative errno. LEN and ADDR are multiples of 4. */

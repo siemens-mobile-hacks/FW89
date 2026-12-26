@@ -161,8 +161,8 @@ def exercise_network(phone, pc, keys, mode, identity):
 def browse_via_pc(phone, pc):
     from bt_nap import WEB, BODY, dns, http
     start = phone.size()
-    assert emu_ok('serial', phone.name, '--send', 'fw89 browser fetch http://fw89.test/\r',
-                  '--expect', 'browser: OK', '--timeout', 15)
+    assert emu_ok('serial', phone.name, '--send', 'fw89 app-open agave http://fw89.test/\r',
+                  '--expect', 'app-open: OK', '--timeout', 15)
     resolved = False
     while True:
         ip = receive(pc)
@@ -184,6 +184,6 @@ def browse_via_pc(phone, pc):
             pc.send(pc.remote, b'\x02\x08\x00' + reply)
             if reply.endswith(BODY):
                 break
-    assert phone.wait(re.compile(rb'browser: loaded [^\r\n]*status=200 bytes=' +
-                                 str(len(BODY)).encode() + rb' '), start, 45)
+    assert phone.wait(re.compile(rb'agave: response 200 bytes=' +
+                                 str(len(BODY)).encode() + rb'\r?\n'), start, 45)
     print('PASS reverse PAN DNS and HTTP via PC')

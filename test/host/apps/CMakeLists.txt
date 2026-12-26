@@ -66,13 +66,12 @@ foreach(t music_library music_app video_app pictures_app gallery_app)
 endforeach()
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
-foreach(t notes calendar_app calculator_app cellmon documents_app folder_name open_file datetime browser_app)
+foreach(t notes calendar_app calculator_app cellmon documents_app folder_name open_file datetime)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/notes"
-		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/browser"
-		"${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/apps/cellmon"
+		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/apps/cellmon"
 		"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
 		"${FW89_ROOT}/lib/safefile/include" "${FW89_ROOT}/lib/path/include")
 	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
@@ -85,8 +84,6 @@ endforeach()
 
 target_sources(test_calculator_app PRIVATE "${FW89_ROOT}/apps/organizer/engine.c")
 target_link_libraries(test_calculator_app PRIVATE m)
-target_sources(test_browser_app PRIVATE "${FW89_ROOT}/apps/browser/html.c"
-	"${FW89_ROOT}/apps/browser/charset.c" "${FW89_ROOT}/apps/browser/url.c")
 
 # The viewer's logic (apps/viewer/tv.c): text detection, decoding, wrapping and hex rows.
 add_executable(test_tv test_tv.c "${FW89_ROOT}/apps/viewer/tv.c")

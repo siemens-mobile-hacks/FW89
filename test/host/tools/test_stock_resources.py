@@ -33,12 +33,13 @@ def synthetic(board):
 
 
 def image():
+    regions = [(16, 0xa0080000, 0x780000), (21, 0xa0800000, 0x800000), (21, 0xa1000000, 0x800000)]
     data = bytearray(b'\xff') * 0x70401
     struct.pack_into('<II', data, 0, 0xe51ff004, 0xa0080110)
-    # The shared 132x176 image on flash map 5: header version 2, fw and one apps region.
-    struct.pack_into('<I8sBBH', data, 56, 0xa0080000, b'CJKTFW89', 2, 2, 5)
+    # The shared 132x176 image on flash map 5: header version 2, fw and two apps regions.
+    struct.pack_into('<I8sBBH', data, 56, 0xa0080000, b'CJKTFW89', 2, len(regions), 5)
     struct.pack_into('<H8sII', data, 0x52, 0, b'132x176', len(data), 0xffffffff)
-    for i, (kind, start, size) in enumerate([(16, 0xa0080000, 0x780000), (21, 0xa0800000, 0x800000)]):
+    for i, (kind, start, size) in enumerate(regions):
         struct.pack_into('<III', data, 0x84 + i * 12, kind, start, size)
     data[0x64:0x84] = bytes(32)
     data[0x64:0x84] = hashlib.sha256(data).digest()

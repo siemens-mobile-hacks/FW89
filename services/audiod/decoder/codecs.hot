@@ -1,2 +1,4 @@
 # Tremor, which the image kept in SDRAM: in RAM while the codecs library is open (D131).
 obj:libfw89_codec_tremor.a:*
+# AMR-WB synthesis shares the CPU with the Bluetooth encoder.
+obj:libfw89_codec_amrwb.a:*

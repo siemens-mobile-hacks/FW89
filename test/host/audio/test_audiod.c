@@ -261,10 +261,10 @@ static void test_resampler(void) {
 	}
 }
 
-/* SGOLD's 16 kHz speaker: level and pitch in the passband, the stopband of the full filter (its
+/* Mono speaker and Bluetooth speech: level and pitch in the passband, the stopband of the full filter (its
  * source has everything; the limited one's has nothing up there), and no change with the chunks. */
 static void test_resampler_mono(void) {
-	static const unsigned int rates[] = {22050, 24000, 32000, 44100, 48000};
+	static const unsigned int rates[] = {8000, 16000, 22050, 24000, 32000, 44100, 48000};
 	static const struct {
 		double hz, min_db, max_db;
 		bool limited;
@@ -273,8 +273,10 @@ static void test_resampler_mono(void) {
 
 	for (size_t c = 0; c < sizeof(rates) / sizeof(rates[0]); c++)
 		for (size_t t = 0; t < sizeof(tones) / sizeof(tones[0]); t++) {
-			unsigned int in = rates[c];
-			size_t n = in, cap = 16000 + 64, got[2];
+			unsigned int in = rates[c], out = in <= 16000 ? 44100 : 16000;
+			if (out == 44100 && (tones[t].hz > in * .4 || tones[t].limited))
+				continue;
+			size_t n = in, cap = out + 64, got[2];
 			int16_t *s = malloc(n * sizeof(*s)), *o[2];
 
 			for (size_t i = 0; i < n; i++)
@@ -283,7 +285,7 @@ static void test_resampler_mono(void) {
 				struct audiod_resampler r;
 				size_t done = 0;
 
-				CHECK_INT(audiod_resampler_init_mono(&r, in, 16000, tones[t].limited), 0);
+				CHECK_INT(audiod_resampler_init_mono(&r, in, out, tones[t].limited), 0);
 				CHECK(r.fast != NULL);
 				o[run] = calloc(cap * 2, sizeof(int16_t));
 				for (size_t pos = 0, k; pos < n; pos += k) {
@@ -298,7 +300,7 @@ static void test_resampler_mono(void) {
 				audiod_resampler_free(&r);
 				got[run] = done;
 			}
-			CHECK(got[0] <= 16000 && got[0] + 40 > 16000);
+			CHECK(got[0] <= out && got[0] + (out == 44100 ? 70 : 40) > out);
 			CHECK(got[0] == got[1] && !memcmp(o[0], o[1], got[0] * 4));
 			for (size_t i = 0; i < got[0]; i++)
 				if (o[0][2 * i] != o[0][2 * i + 1]) {
@@ -306,10 +308,10 @@ static void test_resampler_mono(void) {
 					break;
 				}
 			double level = 20 * log10(rms(o[0], got[0], 2) / (10000.0 / sqrt(2.0)) + 1e-9);
-			double f = zc_freq(o[0], got[0], 2, 16000);
+			double f = zc_freq(o[0], got[0], 2, out);
 			if (level < tones[t].min_db || level > tones[t].max_db ||
 			        (tones[t].min_db > -100 && fabs(f - tones[t].hz) > tones[t].hz * .001)) {
-				fprintf(stderr, "mono %u->16000 %s %.0f Hz: %.2f Hz, %.2f dB\n", in,
+				fprintf(stderr, "mono %u->%u %s %.0f Hz: %.2f Hz, %.2f dB\n", in, out,
 				        tones[t].limited ? "limited" : "full", tones[t].hz, f, level);
 				failures++;
 			}

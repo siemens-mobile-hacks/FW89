@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * A TLS client on a socket the app connected (doc/browser.md): for apps that do HTTP or another
- * protocol themselves (apps/browser/fetch.c). Mbed TLS (third_party/mbedtls, Apache-2.0) does
+ * protocol themselves (apps/market/fetch.c). Mbed TLS (third_party/mbedtls, Apache-2.0) does
  * the TLS: 1.2 and 1.3 with ECDHE, ECDSA and RSA certificates, verified against the root
  * bundle of assets/tls/cacert.pem and whatever fw89_tls_trust() added, with the dates checked
  * against the clock. A clock that was never set (the RTC says so) or is before 2020 counts as

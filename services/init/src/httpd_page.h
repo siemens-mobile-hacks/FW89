@@ -1,9 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The page of the test HTTP server (httpd.c, "fw89 httpd start" in debug images; test/host/ui
- * serves it too for the browser walk): a small document with what the browser's text rendering
- * has to cope with, and links to follow. Rendered, it is test/emu/<board>/goldens/browser-*.png
- * and test/host/ui/goldens/<board>/browser-*.png.
+ * The page of the test HTTP server (httpd.c, "fw89 httpd start" in debug images): a small document
+ * with styles, entities, a script and links to follow.
  */
 #pragma once
 

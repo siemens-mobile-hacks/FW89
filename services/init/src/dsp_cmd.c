@@ -326,6 +326,8 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	printf("dsp-info: fir samples=%lu fallback=%lu errors=%lu slices=%lu busy_us=%llu\n",
 	        (unsigned long)fir.samples, (unsigned long)fir.fallback, (unsigned long)fir.errors,
 	        (unsigned long)fir.slices, (unsigned long long)fir.busy_us);
+	printf("dsp-info: filters pitch_nb=%lu pitch_wb=%lu aac_corr=%lu\n",
+	        (unsigned long)fir.pitch_nb, (unsigned long)fir.pitch_wb, (unsigned long)fir.aac_corr);
 	struct dsp_sbc_stats sbc;
 	dsp_sbc_get_stats(&sbc);
 	printf("dsp-info: sbc frames=%lu fallback=%lu errors=%lu elapsed_us=%llu max_us=%lu "

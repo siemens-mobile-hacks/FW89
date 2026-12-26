@@ -48,8 +48,7 @@ set(ui_link fw89_zones fw89_archive fw89_text fw89_settings fw89_safefile fw89_p
 	fw89_video fw89_mbedtls fw89_miniz Threads::Threads)
 # The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
 # runner stands in for the panel (display_get_info).
-set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
-	"${FW89_ROOT}/services/init/src/httpd_tls.c" ${FW89_TLS_ROOTS_C}
+set(ui_srcs_extra ${FW89_TLS_ROOTS_C}
 	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c"
 	"${FW89_ROOT}/services/java/src/runpath.c"
 	# The CPU widget's load from platform/cpu's counters (the runner stands in for the counters).
@@ -60,10 +59,9 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 # The picker of targets, which Speed dial and Main menu share.
 set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c")
 
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave messages
 	terminal market apps music files settings about simmenu cellmon camera usb mainmenu)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls speeddial contacts)
@@ -390,46 +388,6 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.developer.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/developer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix developer-
-		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	# The browser (apps/browser): its walk loads the phone's test page from the test HTTP server
-	# (services/init/src/httpd.c, started by the runner with --httpd) over the host's loopback;
-	# browser-https.walk and browser-clock.walk from the same server with --tls (--httpd-tls: a
-	# fixed loopback port per board, 18443 + 1 for the S75, in the screenshots).
-	set(bname ui_browser_${board})
-	add_executable(${bname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/browser/browser.c" "${FW89_ROOT}/apps/browser/charset.c"
-		"${FW89_ROOT}/apps/browser/url.c"
-		"${FW89_ROOT}/apps/browser/html.c" "${FW89_ROOT}/apps/browser/fetch.c" ${ui_srcs_extra}
-		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" "${gen}/ui_tokens.h")
-	add_dependencies(${bname} fw89_build_info_${board})
-	set_target_properties(${bname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
-	target_include_directories(${bname} PRIVATE ${dirs})
-	target_compile_definitions(${bname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
-	target_compile_options(${bname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
-	target_link_options(${bname} PRIVATE ${UI_SANITIZE})
-	target_link_libraries(${bname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
-		${ui_link})
-	# The test server with TLS is that of debug images (httpd_tls.c: the test certificate).
-	set_source_files_properties("${FW89_ROOT}/services/init/src/httpd_tls.c"
-		PROPERTIES COMPILE_DEFINITIONS FW89_DEBUG=1)
-	# A fixed loopback port per board (18080 and 18443, + 1 for the S75): they are in the
-	# screenshots.
-	add_test(NAME ui.browser.${board} COMMAND ${bname} --walk "${FW89_ROOT}/test/ui/browser.walk"
-		--httpd $<IF:$<STREQUAL:${board},el71>,18080,18081> --out
-		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
-		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	add_test(NAME ui.browser_https.${board} COMMAND ${bname}
-		--walk "${FW89_ROOT}/test/ui/browser-https.walk"
-		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18443,18444> --out
-		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
-		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	# The clock walk's server has its own port (18445, + 1 for the S75): the tests run at once,
-	# and one port cannot be bound twice.
-	add_test(NAME ui.browser_clock.${board} COMMAND ${bname}
-		--walk "${FW89_ROOT}/test/ui/browser-clock.walk" --rtc not-set
-		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18445,18446> --out
-		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
@@ -802,8 +760,7 @@ foreach(board el71 s75)
 		endforeach()
 	endforeach()
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.browser.${board}
-	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
+	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.pictures.${board}
 	                     ui.apps.${board} ui.j2me_output.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

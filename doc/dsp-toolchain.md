@@ -60,9 +60,9 @@ both:
 | P-RAM | Program |
 |---|---|
 | P:1A5E–1E63 | the codec overlay: FLAC, MP3's or AAC's job program, loaded on demand |
-| P:1E64–1EB0 | one of the EQ, SBC and FIR programs, loaded on demand |
+| P:1E64–1EB0 | one of the EQ, SBC, FIR and AMR pitch/AAC correlation programs, loaded on demand |
 | P:1EB1–1FBF | the job worker and direct output |
-| P:1FE4–1FE7, 1FEC–1FED | routes of FLAC's commands 53 and 54, and of 57 (FIR or SBC) |
+| P:1FE4–1FE7, 1FEC–1FED | routes of FLAC's commands 53 and 54, and of 57 (FIR, SBC or AMR pitch/AAC correlation) |
 
 Command IDs 53–66 are free on both phones: the stock streams route them to the mask ROM's reject
 handler. Commands take microseconds and are routed; long work is a job without a command

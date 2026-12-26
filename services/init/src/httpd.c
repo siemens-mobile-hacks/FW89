@@ -1,16 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * fw89 httpd start [PORT] | start --tls [PORT] | stop | status: a test HTTP server on the
- * loopback address, serving one built-in page (httpd_page.h) for the browser's tests without a
- * network (doc/browser.md). It is what the emulator test (test/emu/browser_test.py) and the host
- * walk (test/host/ui) fetch:
+ * loopback address, serving one built-in page (httpd_page.h) for tests without a network
+ * (doc/browser.md): Agave's (test/emu/agave_test.py) and those of the app store's client
+ * (test/host/market):
  *   / and /index.html   the page
  *   /redirect           302 to /index.html
  *   anything else       404
  * A TLS record at the plain server (an https:// to its port) closes the connection at once.
  * Requests are read until the end of the headers (1 KiB at most) and answered with HTTP/1.0 and
  * Content-Length, then the connection is closed. With --tls every connection is TLS
- * (httpd_tls.c: debug images), for the browser's https:// to the phone itself. Serial lines
+ * (httpd_tls.c: debug images), for https:// to the phone itself. Serial lines
  * ("fw89 httpd ..."):
  *   httpd: listening 127.0.0.1:<port> [tls]
  *   httpd: running 127.0.0.1:<port> [tls] served <n>
