@@ -94,6 +94,74 @@ values are in the table A1000888.
 | The counter | starts at 90 / BS_PA_MFRMS; 4 down for a bad block, 1 up for a good one, never above the start | A0DAAA90, A0DADB98 |
 | Below 1 | starts again and a cell is selected again | A0DADB98 |
 
+## Registration for packet data
+
+GMM in EL71 v45. How often it asks and what ends an attach is in
+[gsm-l1.md](gsm-l1.md#gprs-attach-and-pdp-retries-on-el71). *Status* is the update status of TS 24.008,
+as the SIM keeps it.
+
+### Another cell
+
+After each cell selection MM hands the cell to GMM (A0DA3208, A0D866AC).
+
+| Registered, and the new cell | What the stock does | Addresses |
+|---|---|---|
+| is in another routing area | status "not updated" and stored on the SIM, foreign TLLI, T3302 stopped, attempts counted anew, ROUTING AREA UPDATE REQUEST | A0E095A0, A0E0A4D4, A0E075F8 |
+| is in the same area, but an update is due or the status isn't "updated" | an update, the attempts not anew | A0E095A0 |
+| is in the same area, READY timer running, or the network asked for cell notification | an LLC frame (cell update) | A0E08366 |
+| is in the same area, READY timer not running | nothing | A0E095A0 |
+| belongs to another network | as above; the negotiated T3302 is forgotten too | A0E095A0 |
+
+| During | another routing area | another cell of it | Addresses |
+|---|---|---|---|
+| a routing area update | the procedure from the start, with the foreign TLLI | an LLC frame while T3330 runs | A0D87068 |
+| an attach | the procedure from the start | an LLC frame while T3310 runs | A0EF42BE |
+
+A circuit connection that excludes packet data stops all this until it ends (substate 2).
+
+### The update
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| LLC | suspended with the request, resumed only when an update was accepted | A0E0822C, A0E08270, A0D86CB0 |
+| Request | type, follow-on, the packet key's sequence number, old area, P-TMSI signature if there is one, READY timer if set, TMSI status in a combined one without TMSI, capabilities, PDP context status always | A0E08B30 |
+| COMPLETE | only when the accept brought a P-TMSI or a TMSI. An attach accept without either is followed by a cell update in READY | A0E084DA |
+| Fifth failure | T3302, status "not updated" and stored, foreign TLLI, MM told if it was combined. **The phone stays registered** | A0D86A2A |
+| Causes 13 and 15 | status "roaming not allowed" and stored, the area goes to the roaming list, MM told. The phone stays registered | A0D86B14, table A0D86B60 |
+| Causes 48 to 63 | a failure; the next try in another cell at once | A0D86AA8 |
+| Cause 8 in a combined update | MM told, detached; in any other a failure. FW89 ends packet service in both, as TS 24.008 4.7.5.1.4 asks | A0D86B14 |
+| Equivalent networks | from the accept; none clears them. A reject clears them except with causes 12, 14 and 15 | A0E08412, A0E085B8, A0D86B14 |
+| Contexts missing in the accept's PDP context status | ended | A0E23B62 |
+| T3312 without service | the update is made up for later | A0E09ADE |
+
+### For calls and data together
+
+In network mode of operation I one procedure registers the phone for both.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Attach type | combined in mode I when MM isn't registered, no circuit connection; else GPRS only | A0D86054 |
+| Update type | combined in mode I, with IMSI attach unless GMM has registered MM already; a periodic one is periodic, but combined with IMSI attach when MM isn't registered | A0D86092, A0D860C6 |
+| MM's own update | left out in mode I while GMM can do it, unless GMM failed in this very cell; T3212 too, for the periodic routing area update stands for it | A0D42E4C, A0D86418, A0E385E4 |
+| Both accepted (attach result 3, update result 1) | MM is registered: T3212 and T3211 stop; the accept's TMSI is taken, its IMSI deletes the TMSI | A0E08412, A0E31C7E |
+| Accepted for data only, cause 2 | the SIM is invalid for calls, data goes on | A0E31C7E |
+| Accepted for data only, causes 16, 17, 22 | combined updates with IMSI attach after T3311; after the fifth failure none until T3302, and MM updates itself | A0E09C34, A0D86A2A |
+| Refused | MM takes causes 2, 3, 6, 8, 11, 12, 13 and 15 as from a LOCATION UPDATING REJECT | A0E31C7E, A0D86B14 |
+| Detach by the network with cause 2 | the SIM is invalid for calls, data goes on; an IMSI detach is answered with a combined update | A0E091E0 |
+| Detach by the phone | combined in mode I when GMM registered MM | A0D86194 |
+
+FW89 differs in one point: MM waits 30 s for GMM, not through all five attempts.
+
+### On the SIM
+
+| File | Content | Written | Addresses |
+|---|---|---|---|
+| EF-LOCIGPRS (6F53) | P-TMSI 0–3, signature 4–6, routing area 7–12, status 13; status 2 or above 3 is read as 3, area code 0000 as FFFE | after an accept, a P-TMSI reallocation, a lost registration, a fifth failure, a move to another area, causes 13 and 15 | A0D86228, A0EF3AF6, A0D86246 |
+| EF-KcGPRS (6F52) | Kc 0–7, sequence number 8, 7 for none | after an authentication, and with a deleted identity | A0D86228, A0D86246 |
+
+The packet key is separate from the circuit one in EF-Kc. Neither file is written on a card that
+hasn't got both.
+
 ## Calls
 
 What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).

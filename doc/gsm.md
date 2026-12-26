@@ -305,7 +305,7 @@ in memory and the last four are written to EF-FPLMN. Host tests: `osmocom.sim_pl
 
 A card is refused only when its IMSI (6F07) cannot be read, [as by the stock](hw/sim.md) (fact 26).
 Without 2FE2, 6F7E or 6F53 the phone registers: the location update and the GPRS attach then start
-without a valid area, and 6F53 is never written.
+without a valid area. 6F52 and 6F53 are written only on a card where they could be read.
 
 ### Receive-only registration
 
@@ -413,13 +413,29 @@ up only while the context is active.
   | Causes 3, 6, 7, 8 | No packet service until the SIM changes or GSM is switched off and on |
   | Causes 11, 14; 12, 13, 15 | None in this network; in this location area. Forgotten after a day |
   | The network detaches the phone | Data goes off. "Re-attach required" attaches again at once, but a registration under 60 s counts as a failure; without a cause after T3302 |
-  | A periodic routing area update fails five times, or is refused for good | Data goes off, then as above |
+  | A routing area update fails five times | The phone stays registered and tries again after T3302 or in another cell; data stops until an update is accepted |
+  | It is refused for the area (13, 15) | The same, until the phone leaves the area |
+  | It is refused otherwise | Data goes off, then as above |
   | The context is refused, unanswered or ended | Again after 1, 2, 4, 8, then every 12 min; at once, but only once, if the network asks for it (cause 39) |
   | Causes 8, 27, 28, 29, 32, 33, 50, 51, 66 | No context in this network until the SIM changes or GSM is switched off and on |
 
   A switched-off GSM or a removed SIM sends one detach request and waits for nothing. The pauses are
   timers of the stack; the phone sleeps between the paging blocks meanwhile, and the state line says
   `gmm idle`.
+- <a id="packet-mobility"></a>**Moving** (`port/inproc/l23_gprs_area.c`, `gmm-mobility.patch`,
+  [as the stock](hw/gsm-layer3.md#registration-for-packet-data)). Another routing area gets a routing
+  area update with the foreign TLLI, another cell of the same one an LLC frame while the READY timer
+  runs. During a call, or without normal service, the update waits. Data in both directions is held from the
+  request until the accept.
+- **Calls and data registered together.** Where the cell says network mode of operation I, a combined
+  attach or update replaces MM's own location update, the periodic one too, and a combined detach its
+  IMSI detach (`mobile-combined-update.patch`). MM waits 30 s for it, then registers itself and leaves
+  GMM alone in this routing area; the stock waits through all of GMM's attempts. A refusal that counts
+  for calls too is MM's as well.
+- **The packet identity on the SIM** (`port/inproc/l23_gprs_sim.c`): the P-TMSI, its signature and the
+  area in EF-LOCIGPRS, the packet key in EF-KcGPRS, each written when it changes. The next start
+  attaches with them. The packet key is separate from the circuit-switched one.
+  Tests: `osmocom.packet_data_*`, `osmocom.mm`.
 - **Two-phase access.** The Packet Resource Request carries the serving band, the power class, A5/1
   and class 1 (`osmocom.packet_access`). An assignment's starting time is honoured, and a scheduled
   poll reply is sent on the old slot before the TPU is retimed (`platform.test_l1_pdch_switch`). An
@@ -694,12 +710,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   [the retry](#packet-access-retry) is outstanding.
 - The stock probably leaves for another cell after two packet accesses in a row without an answer.
   FW89 stays and tries again after each pause.
-- A cell reselection is not told to GMM: no routing area update. The network then does not find the
-  phone until the next periodic one. A transfer cut by a dedicated channel or a cell change ends by
-  its timers.
-- The packet identity (P-TMSI, routing area) is not written to the SIM, so the first attach after a
-  start may be asked for the IMSI. A network's MODIFY PDP CONTEXT REQUEST is refused (SM STATUS 97).
-  The retries were only tested against a scripted network.
+- A transfer cut by a dedicated channel or a cell change ends by its timers.
+- A network's MODIFY PDP CONTEXT REQUEST is refused (SM STATUS 97).
+- Routing area updates, combined procedures and the retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.
 - SMS: the network redelivers messages in some runs, and the return of a delivery report was never
@@ -774,6 +787,14 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   side hears no clicks, cut word beginnings or dead pauses, the call doesn't drop while nobody speaks,
   and at its end `telephony: tch end` shows `dtx=` above 0. The phone draws less current than while
   speaking.
+- **Data on the move.** With a page or a download open, go from one place to another, best by train.
+  Data goes on after a few seconds without a new address. In the log (GMM messages on) `Tx GMM RAU
+  REQUEST` follows each change of the routing area, and an accept follows it.
+- **Calls and data registered together.** On a network with mode of operation I (`Location updated by
+  GMM` in the log) the phone can be called after switching on, after moving to another area, and after
+  hours of standby, and another phone hears "not available" soon after switching off.
+- **The packet identity.** After switching off and on, the first GPRS attach has a P-TMSI, and the network
+  does not ask for the IMSI (`IDENTITY REQ`). The same SIM then works in another phone.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
   (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
   the call or update works at the next try.

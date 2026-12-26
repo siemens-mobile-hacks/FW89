@@ -821,8 +821,11 @@ above.
   (A0E0A18C drops the old one when the element is missing).
 * Attach reject (A0EF3E84): causes 3, 6, 7 and 8 end GPRS service, 11 to 15 wait for another network
   or area, all others count as a failed attempt.
+* Moving, combined procedures and the SIM's files are in
+  [gsm-layer3.md](gsm-layer3.md#registration-for-packet-data).
 * Routing area update: T3330 five times (A0D874F8), T3311 between five attempts (A0D86AA8), then
-  T3302. The reject is handled at A0D86B14: 9 and 10 attach again. LLC resumes at A0D86CB0.
+  T3302 with the phone still registered. The reject is handled at A0D86B14: 9 and 10 attach again. LLC
+  resumes at A0D86CB0, after an accepted update only.
 * Detach by the network (A0E091E0): answered, then "re-attach required" attaches at once, an IMSI
   detach and cause 2 leave the phone attached, the other causes act as in a reject.
 * Detach by the phone: T3321 five times, then the detach is taken as done (A0EF382A); a power-off
