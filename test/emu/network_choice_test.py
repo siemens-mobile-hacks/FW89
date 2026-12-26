@@ -52,7 +52,6 @@ def calls(phone):
 
 
 def switch_off(phone, line):
-    phone.press(END)
     after(phone, lambda: phone.press(END), r'ui: shown home\+sheet')
     check(emu, 'serial', phone.name, '--send', r'fw89 test-cfg hold=0\r', '--expect', 'test-cfg: OK',
           '--timeout', '20')
