@@ -115,6 +115,7 @@ Step-by-step, where order matters.
 | [audio-scripts.md](audio-scripts.md) | the stock's routing scripts and their interpreter |
 | [dsp-midi.md](dsp-midi.md), [srt.md](srt.md) | MIDI synthesis; ring and signal tones |
 | [dsp-aac-el71.md](dsp-aac-el71.md) | where the stock decodes AAC |
+| [stock-playback.md](stock-playback.md) | how the stock keeps music playing: buffers, tasks, empty buffers, next to FW89's |
 
 ### Serial, USB, Bluetooth and infrared
 
@@ -124,6 +125,7 @@ Step-by-step, where order matters.
 | [accessory.md](accessory.md) | telling accessories apart on the connector |
 | [usb.md](usb.md) | the USB controller and connector sequence |
 | [bluetooth.md](bluetooth.md), [bluetooth-stock.md](bluetooth-stock.md) | the controller's UART and sleep; the stock's set-up on every phone |
+| [bluetooth-a2dp-patch.md](bluetooth-a2dp-patch.md) | how a patch for the stock plays to a headset, and what FW89 can learn from it |
 | [irda.md](irda.md) | the infrared port |
 
 ### GSM and SIM
