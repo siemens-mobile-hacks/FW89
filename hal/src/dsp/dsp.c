@@ -105,8 +105,6 @@ void hal_dsp_i2s_pins(void) {
 }
 
 void hal_dsp_i2s_park(void) {
-	if (!fw89_board_is(FW89_PHONE_S75))
-		return;
 	static const struct {
 		uint8_t pin;
 		uint16_t config;
