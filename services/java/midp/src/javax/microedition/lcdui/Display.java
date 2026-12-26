@@ -696,9 +696,70 @@ public class Display {
 		}
 	}
 
+	/* A held key on a canvas repeats as on the stock phones (doc/hw/stock-java.md fact 18), for games
+	   that move with keyRepeated(). FW89's own screens keep the phone's faster repeats. */
+	static final int REPEAT_DELAY_MS = 600, REPEAT_MS = 400;
+	/* The phone's own repeats come every 150 ms and say that the key is still down. Without one for so
+	   long its release was lost, and the next one starts the key again. */
+	private static final int HELD_MS = 1000;
+
+	final class Held implements Runnable {
+		int key;
+		long due, seen;
+
+		/* The event loop's timer. */
+		public void run() {
+			long now = System.currentTimeMillis();
+			if (key == 0)
+				return;
+			if (now - seen > HELD_MS) {
+				key = 0;
+				return;
+			}
+			due = due + REPEAT_MS > now ? due + REPEAT_MS : now + REPEAT_MS;
+			schedule(this, due);
+			Displayable d = getCurrent();
+			if (d instanceof Canvas && !menuOpen)
+				deliver(3, key, d);
+		}
+	}
+
+	/* As many keys as the stock repeats at a time. */
+	final Held[] held = {new Held(), new Held()};
+
+	/* Notes a key for its repeats. */
+	private void hold(int type, int keyCode) {
+		long now = System.currentTimeMillis();
+		Held h = null;
+		for (int i = 0; i < held.length; i++) {
+			if (held[i].key == keyCode)
+				h = held[i];
+		}
+		if (type == 2) {
+			if (h != null)
+				h.key = 0;
+			return;
+		}
+		if (type == 3 && h != null) {
+			h.seen = now;
+			return;
+		}
+		for (int i = 0; i < held.length && h == null; i++) {
+			if (held[i].key == 0)
+				h = held[i];
+		}
+		if (h == null)
+			return;
+		h.key = keyCode;
+		h.seen = now;
+		h.due = now + (type == 1 ? REPEAT_DELAY_MS : 0);
+		schedule(h, h.due);
+	}
+
 	/* The event loop: a key of the phone (type 1 press, 2 release, 3 repeat). */
 	public void handleEvent(int type, int keyCode) {
 		Displayable d;
+		hold(type, keyCode);
 		synchronized (lock) {
 			d = current;
 			int bit = GameCanvas.bitFor(keyCode);
@@ -722,11 +783,13 @@ public class Display {
 			requestRepaint(d, 0, 0, sw, sh);
 			return;
 		}
-		if (Keys.isSoft(keyCode)) {
-			if (d.softKey(keyCode, type))
-				return;
-		}
-		d.keyEvent(type, keyCode);
+		if (type != 3 || !(d instanceof Canvas))
+			deliver(type, keyCode, d);
+	}
+
+	private static void deliver(int type, int keyCode, Displayable d) {
+		if (!Keys.isSoft(keyCode) || !d.softKey(keyCode, type))
+			d.keyEvent(type, keyCode);
 	}
 
 	/* The menu keeps the commands it opened with: the MIDlet may change its own at any time. */

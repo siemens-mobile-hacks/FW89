@@ -459,7 +459,8 @@ public final class DisplayTest {
 		d.runWork();
 		int left = Keys.softLeft();
 		d.handleEvent(1, left);
-		d.handleEvent(3, left);
+		d.handleEvent(3, left); /* the phone's own: the repeat comes by the timer */
+		d.held[0].run();
 		d.handleEvent(2, left);
 		check("a canvas without commands hears a soft key's release", keys.toString().equals("p" + left + "t" +
 		        left + "r" + left), keys.toString());

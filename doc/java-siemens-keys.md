@@ -36,7 +36,8 @@ small integers.
 - `getKeyCode`: UP -59, DOWN -60, LEFT -61, RIGHT -62, FIRE -26; GAME_A to GAME_D 49, 51, 55 and 57
   (the digits 1, 3, 7 and 9).
 - The soft keys report FIRE as well as the centre key.
-- `hasRepeatEvents()` is true. A held key repeats about every 0.4 s, after about 0.4 s.
+- `hasRepeatEvents()` is true. A held key repeats after 0.6 s and then every 0.4 s
+  ([hw/stock-java.md](hw/stock-java.md) fact 18).
 - A canvas in full-screen mode also gets -1, -4 and -26.
 - **End:** on the S75 the MIDlet gets `keyPressed(-12)`, then `pauseApp`, `hideNotify`,
   `showNotify`, `destroyApp` and `hideNotify`. On the EL71 it gets `destroyApp` first, then
@@ -47,7 +48,9 @@ small integers.
 passes on: the soft keys, the joystick, the digits, `*`, `#` and Send. The volume keys set the
 phone's volume and don't reach the MIDlet, though the set has their codes. The End key minimizes the
 MIDlet, which goes on running and isn't told ([java.md](java.md#minimized)). The camera and side
-keys aren't passed on.
+keys aren't passed on. A held key repeats on a canvas at the stock's times (`Display.Held`), for every
+key set; FW89's own lists, forms and text boxes repeat as the rest of the phone does, after 0.5 s and
+every 0.15 s.
 
 ## A GameCanvas that suppresses key events (S68 v31)
 
