@@ -179,7 +179,8 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   (`osmocom.gmm_capability`).
 - **Random access.** Non-combined cells allow all 51 frames; combined cells T3 4–5, 14–36 and 45–46
   ([TS 45.002 §7](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/17.00.00_60/ts_145002v170000p.pdf)).
-- **No answer to a request.** The phone takes another suitable cell if it knows one, as the
+- **No answer to a request.** After the last burst the phone waits 0.5 to 2.5 s, by the cell's
+  Tx-integer (T3126). Then it takes another suitable cell if it knows one, as the
   [stock](hw/gsm-layer3.md#access-to-a-cell), and doesn't come back for 15 s. Without one it stays.
   A location update is repeated after 4 s on the cell it is on then.
 - **Assignment.** Fixed and hopping SDCCH, TCH/F and PDCH, with timed frequency changes. Common
