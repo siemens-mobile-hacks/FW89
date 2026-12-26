@@ -309,7 +309,8 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 - **By hand** (`port/inproc/l23_network.c`, `include/siegsm/l23/osmo_l23_network.h`;
   `services/telephony/src/network.c` gives it to Settings, [stock](hw/gsm-layer3.md#choosing-the-network-by-hand)).
   The search leaves the network, a data transfer ends, and there are no calls until it is over; it is
-  refused during a call or message. A choice makes the phone try that network, also one that refused the
+  refused during a call. A channel that isn't released yet after a call, a location update or a message
+  delays it by up to 15 s, then it is refused too. A choice makes the phone try that network, also one that refused the
   SIM before, for up to 3 minutes. It counts when the network registers the phone.
 - **Nothing leaves the phone without a network.** The phone goes back to the way and the network it had
   when the search finds nothing (or takes 5 minutes), when it is cancelled, when nobody chooses for 3
