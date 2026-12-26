@@ -166,6 +166,12 @@ struct video {
 	bool awaiting_ui; /* wake the producer when the UI borrows the pending picture */
 	bool vuy_blocked; /* this open only fits RGB565 */
 	bool want_vuy;    /* the consumer sends frames to the DIF as VUY (video_set_vuy) */
+	struct {
+		const uint16_t *mask;
+		int x, y, w, h;
+		uint32_t *kept; /* the pixels under it, put back after the transfer */
+		size_t cap;
+	} over; /* the UI thread's (video_over) */
 	const void *lent; /* the ready frame's pixels while video_frame_direct sends them */
 	enum video_state state;
 	uint32_t pos_ms;
@@ -2853,6 +2859,7 @@ static void release(struct video *v) {
 		av_freep(&v->pb->buffer);
 		avio_context_free(&v->pb);
 	}
+	free(v->over.kept);
 	av_packet_free(&v->pkt);
 	av_frame_free(&v->frame);
 	av_frame_free(&v->last);
@@ -3080,6 +3087,48 @@ void video_view_size(struct video *v, int *w, int *h) {
 	pthread_mutex_unlock(&v->mu);
 }
 
+int video_over(struct video *v, const uint16_t *mask, int x, int y, int w, int h) {
+	v->over.mask = mask;
+	v->over.x = x;
+	v->over.y = y;
+	v->over.w = w;
+	v->over.h = h;
+	return 0;
+}
+
+static uint32_t *over_row(const struct video *v, const struct buf *b, int row) {
+	return (uint32_t *)b->px + (size_t)(v->over.y + row) * b->w + v->over.x;
+}
+
+static int over_draw(struct video *v, const struct buf *b) {
+	if (!v->over.mask)
+		return 0;
+	int w = v->over.w, h = v->over.h;
+	if (v->over.x < 0 || v->over.y < 0 || w <= 0 || h <= 0 || v->over.x + w > b->w ||
+	        v->over.y + h > b->h)
+		return -EAGAIN;
+	size_t need = (size_t)w * h * sizeof(*v->over.kept);
+	if (v->over.cap < need) {
+		free(v->over.kept);
+		v->over.kept = malloc(need);
+		v->over.cap = v->over.kept ? need : 0;
+		if (!v->over.kept)
+			return -EAGAIN;
+	}
+	for (int i = 0; i < h; i++) {
+		uint32_t *px = over_row(v, b, i);
+		memcpy(v->over.kept + (size_t)i * w, px, (size_t)w * sizeof(*px));
+		vscale_vuy_over(px, v->over.mask + (size_t)i * w, w);
+	}
+	return 0;
+}
+
+static void over_undo(struct video *v, const struct buf *b) {
+	size_t w = v->over.mask ? (size_t)v->over.w : 0;
+	for (int i = 0; w && i < v->over.h; i++)
+		memcpy(over_row(v, b, i), v->over.kept + i * w, w * sizeof(uint32_t));
+}
+
 int video_frame_direct(struct video *v, uint32_t *seq,
         int (*send)(void *ctx, const void *px, int w, int h, bool vuy), void *ctx) {
 	pthread_mutex_lock(&v->mu);
@@ -3095,6 +3144,10 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;
 	}
+	if (v->over.mask && !v->ready.vuy) {
+		pthread_mutex_unlock(&v->mu);
+		return -EAGAIN;
+	}
 	struct buf b = v->ready;
 	uint32_t n = v->seq;
 	v->lent = b.px;
@@ -3107,7 +3160,11 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 #if VIDEO_TIMING
 	uint32_t start = segment ? play_now() : 0;
 #endif
-	int r = send(ctx, b.px, b.w, b.h, b.vuy);
+	int r = over_draw(v, &b);
+	if (!r) {
+		r = send(ctx, b.px, b.w, b.h, b.vuy);
+		over_undo(v, &b);
+	}
 #if VIDEO_TIMING
 	uint32_t elapsed = segment ? play_now() - start : 0;
 #endif

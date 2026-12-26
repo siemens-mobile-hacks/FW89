@@ -648,6 +648,14 @@ void vscale_run_vuy(
 	}
 }
 
+void vscale_vuy_over(uint32_t *px, const uint16_t *mask, int n) {
+	for (int i = 0; i < n; i++) {
+		unsigned green = mask[i] >> 5 & 63;
+		px[i] = mask[i] ? (16 + (green * 445 >> 7)) << 16 | 0x8080
+		                : (px[i] >> 2 & 0x3f3f3f) + 0x0c6060;
+	}
+}
+
 void vscale_vuy_to_rgb565(const uint32_t *src, int n, uint16_t *dst) {
 	if (!tabs_ready)
 		make_tabs();

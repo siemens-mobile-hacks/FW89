@@ -44,8 +44,8 @@ overloaded on a phone.
   into another thread's. FFmpeg is configured without threads, so only one video is open at a time.
 - **The app's timer** copies or sends the newest picture. It runs every 20 ms, every 40 ms for
   compact or full-screen playback at up to 12 fps without the overlay, and every 10 ms while playing
-  above 25 fps if the picture has over 16K pixels, isn't turned or made smaller, and neither the
-  overlay nor the time covers it.
+  at 24 fps or more if the picture has over 16K pixels on the screen: a full one takes the panel
+  31 ms of the 40 at 25 fps.
 - **Reading:** four windows of 32 KB, starting at 4 KB file boundaries and aligned in memory to a
   cache line so that the card's DMA writes into them directly. Four, because an MP4 whose sound
   follows its picture is read in two places at once.
@@ -195,12 +195,14 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
 - **The technical overlay** (`*`) shows the file's name, the last second's fps and drops, the coded and
   drawn sizes, the picture's codec, profile, level and bit rate, and the sound's.
   `fw89 video overlay` prints it.
-  It makes the picture go through the UI, so leave it off for speed.
+  While playing a VUY picture the engine draws it into the picture (`fw89_video_over`). Paused, or
+  over an RGB565 picture, it makes the picture go through the UI, which is slower.
 
 ## Display path
 
-A picture nothing covers goes straight from the engine's buffer to the panel. When the overlay, a
-toast, a dialog or the time covers it, it goes as RGB565 through LVGL. The time doesn't cover it
+A picture nothing covers goes straight from the engine's buffer to the panel, with the technical
+overlay if it is a VUY picture that plays. When a toast, a dialog or the time covers it, or the
+overlay another picture, it goes as RGB565 through LVGL. The time doesn't cover it
 while playing if it fits in the black bar beside the picture. How the direct path works, its checks
 and its measurements: [display-path.md](display-path.md).
 

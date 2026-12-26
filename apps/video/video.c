@@ -73,6 +73,7 @@ struct player {
 		int name_w, name_h;
 		int x, y, w, h;     /* the mask's place in the box; w 0: none */
 		int dx, dy, dw, dh; /* where it was drawn last; dw 0: nowhere */
+		bool direct;        /* the engine draws it over the direct pictures */
 		uint32_t t, shown;  /* the last sample of the frames shown */
 		int fps;            /* frames shown in the second before it; -1 unknown */
 	} ov;
@@ -736,10 +737,28 @@ static bool clock_in_border(struct player *p) {
 	return spare - spare / 2 >= band_h(&o);
 }
 
+/* Whether the overlay leaves the picture to the direct path: off, or while playing given to the
+   engine, which draws it into each picture. */
+static bool ov_alone(struct player *p) {
+	int x = 0, y = 0;
+	bool give = p->ov.on && p->state == FW89_VIDEO_PLAYING;
+	if (give && p->ov.dirty)
+		ov_render(p);
+	if (give) {
+		x = p->ov.x - (p->box_w - p->pw) / 2;
+		y = p->ov.y - (p->box_h - p->ph) / 2;
+		give = p->ov.w && x >= 0 && y >= 0 && x + p->ov.w <= p->pw && y + p->ov.h <= p->ph;
+	}
+	if (give || p->ov.direct)
+		p->ov.direct = !fw89_video_over(p->fv, give ? p->ov.mask : NULL, x, y, p->ov.w, p->ov.h) &&
+		               give;
+	return p->ov.on ? p->ov.direct : !p->ov.dw;
+}
+
 /* The newest picture: straight to the panel while nothing is drawn over it (2), else copied
    into the box (1); 0 when there is none. */
 static bool pic_alone(struct player *p) {
-	if (!p->has_img || !p->s || p->ov.dw || p->ov.on)
+	if (!p->has_img || !p->s || !ov_alone(p))
 		return false;
 	if (p->osd_drawn == VIEW_NONE && !osd_visible(p))
 		return true;
@@ -765,7 +784,8 @@ static void tick(void *ctx) {
 		return;
 	bool got = pull(p) == 1;
 	set_state(p, fw89_video_state(p->fv));
-	bool ov = ov_sample(p);
+	/* The next direct picture brings the new text. */
+	bool ov = ov_sample(p) && !(p->ov.direct && p->state == FW89_VIDEO_PLAYING);
 	uint32_t want = osd_visible(p) ? shown_ms(p) / 1000 : VIEW_NONE;
 	if (got || ov || want != p->osd_drawn)
 		compose(p, got);
@@ -777,12 +797,9 @@ static void ticking(struct player *p, bool on) {
 		p->tick = NULL;
 		return;
 	}
-	/* At 30 fps a 20 ms poll can miss a frame during a long panel transfer.
-	   A faster poll helped direct pictures above 16K pixels. Smaller views
-	   and clips already downscaled for the panel gained little (doc/video.md). */
-	bool fast = p->state == FW89_VIDEO_PLAYING && p->info.fps_x100 > 2500 &&
-	            !p->turns && !p->ov.on && p->pw >= p->info.w &&
-	            p->pw * p->ph > 16 * 1024 && clock_in_border(p);
+	/* A full picture takes the panel 31 ms of the 40 at 25 fps: look for the next one soon. */
+	bool fast = p->state == FW89_VIDEO_PLAYING && p->info.fps_x100 >= 2400 &&
+	            p->pw * p->ph > 16 * 1024;
 	unsigned ms = fast ? TICK_MS / 2 : TICK_MS;
 	/* Even at 12 fps this checks for a new picture twice per frame. */
 	if ((p->compact || p->fullscreen) && p->state == FW89_VIDEO_PLAYING && !p->ov.on &&

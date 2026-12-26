@@ -54,6 +54,9 @@ void vscale_blocks(const struct vscale_src *s, uint16_t *dst, int stride, int tu
    the DIF's colour matrix takes (hal_dif_write_vuy_async). The source must have video levels. */
 void vscale_run_vuy(
         const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride);
+/* n VUY words with a mask over them: a gray in RGB565, or 0 for the picture at a quarter of its
+   brightness and colour. */
+void vscale_vuy_over(uint32_t *px, const uint16_t *mask, int n);
 /* n such words to RGB565 as vscale_run converts video levels. */
 void vscale_vuy_to_rgb565(const uint32_t *src, int n, uint16_t *dst);
 

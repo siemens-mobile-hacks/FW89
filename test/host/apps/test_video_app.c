@@ -107,6 +107,10 @@ int fw89_video_frame_rgb_direct(
         fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
 	return fw89_video_frame_direct(v, s, el, x, y, seq);
 }
+int fw89_video_over(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h) {
+	(void)v, (void)mask, (void)x, (void)y, (void)w, (void)h;
+	return -1;
+}
 void fw89_app_keep_screen_on(fw89_app *a, bool on) {
 	(void)a;
 	(void)on;
