@@ -21,6 +21,17 @@ static inline void lead_start(struct lead *l, uint64_t now, uint64_t ns) {
 	*l = (struct lead){.ns = ns, .next = now - ns, .low_ms = UINT32_MAX};
 }
 
+/* The output starts again. While the headset still plays what it was sent, or if the same sound GOES
+ * ON, the lead does too: a new one would overfill the headset's buffer, and hide a gap. */
+static inline void lead_again(struct lead *l, uint64_t now, uint64_t ns, bool goes_on) {
+	if (!ns || l->ns != ns || !l->filled || (!goes_on && now > l->next + ns)) {
+		lead_start(l, now, ns);
+		return;
+	}
+	l->gaps = 0;
+	l->low_ms = UINT32_MAX;
+}
+
 /* Sound of LENGTH has been sent at NOW: how long to wait before the next. */
 static inline uint64_t lead_sent(struct lead *l, uint64_t now, uint64_t length) {
 	if (now > l->next + (l->ns ? l->ns : LEAD_FORGET_NS)) {

@@ -90,6 +90,9 @@ struct player_out_ops {
 	 * moves the running stream to write() without stopping it (dsp_pcm_direct_end()). */
 	bool (*direct_ready)(void *ctx);
 	int (*direct_end)(void *ctx);
+	/* Takes back the frames of the last granules that a wireless sink hasn't been sent; the
+	 * track goes on with them on the ARM after a stop() (NULL: none). Called with the lock. */
+	size_t (*direct_left)(void *ctx);
 	/* The microphone (NULL: none): capture_start() at rate gives the samples a block,
 	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
 	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while

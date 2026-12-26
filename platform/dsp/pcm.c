@@ -84,6 +84,7 @@ static struct {
 	bool direct;
 	unsigned int direct_ch;
 	unsigned int need;            /* FIFO words per block */
+	unsigned int unsent;          /* a headset's: FIFO words of the granules before */
 	volatile unsigned int level;  /* FIFO words, after the last finished job and answer */
 	volatile unsigned int asked;  /* words the request being answered takes, + 1; 0: none */
 	volatile bool inflight;       /* a job runs: a short request waits for it */
@@ -650,7 +651,7 @@ static int bt_start_locked(unsigned channels, uint16_t gain) {
 		dsp_power_release();
 		return ret;
 	}
-	pcm.level = pcm.asked = pcm.sbc_cookie = 0;
+	pcm.level = pcm.unsent = pcm.asked = pcm.sbc_cookie = 0;
 	pcm.wireless = true;
 	return 0;
 }
@@ -691,6 +692,7 @@ static int bt_granule_locked(const struct dsp_direct_granule *g, unsigned *cooki
 	if (!bt_valid())
 		return -ENOTSUP;
 	unsigned count = g->frames * pcm.direct_ch;
+	pcm.unsent = pcm.level;
 	if (!g->job && !count)
 		return 0;
 	int ret = g->flac ? dsp_synth_flac_append(g->head * pcm.direct_ch, count) :
@@ -699,7 +701,10 @@ static int bt_granule_locked(const struct dsp_direct_granule *g, unsigned *cooki
 	if (ret < 0)
 		return ret;
 	pcm.level += count;
-	return bt_drain(bands, false);
+	int words = bt_drain(bands, false);
+	if (words >= 0)
+		pcm.unsent = pcm.level;
+	return words;
 }
 
 static int bt_stop_locked(int16_t *bands) {
@@ -853,6 +858,17 @@ int dsp_pcm_bt_start(unsigned channels, uint16_t gain) {
 
 int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands) {
 	LOCKED(bt_granule_locked(g, cookie, bands));
+}
+
+size_t dsp_pcm_bt_left(void) {
+	if (!pcm.lock_ready)
+		return 0;
+	hal_mutex_lock(&pcm.lock);
+	size_t frames = pcm.wireless ? pcm.unsent / pcm.direct_ch : 0;
+
+	pcm.unsent = pcm.level = 0;
+	hal_mutex_unlock(&pcm.lock);
+	return frames;
 }
 
 int dsp_pcm_bt_stop(int16_t *bands) {

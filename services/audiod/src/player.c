@@ -85,6 +85,7 @@ struct mark {
 	uint64_t at;
 	uint64_t jq; /* the job queue's write position there */
 	uint32_t ms; /* position of the frame at `at` */
+	uint64_t start; /* the same in frames at the output's rate */
 	struct play_info pi;
 	bool announce; /* publish TRACK (and END of the previous) when the output gets there */
 	bool gapless;
@@ -144,8 +145,10 @@ struct player {
 	uint8_t state; /* enum audiod_state */
 	bool at_end;   /* stopped at the end of the track */
 	struct play_info pi;
-	uint64_t pos_frame;
+	uint64_t pos_frame, pos_start;
 	uint32_t pos_ms;
+	size_t skip;  /* frames of the ring before the position the track goes on from */
+	bool resumed; /* it goes on from the DSP, and a headset plays what it was sent meanwhile */
 	bool running;
 	bool voice_wanted;
 	unsigned int call_level;
@@ -526,6 +529,7 @@ static void pass_marks(struct player *p) {
 		p->pi = m.pi;
 		p->pos_frame = m.at;
 		p->pos_ms = m.ms;
+		p->pos_start = m.start;
 		p->back = p->rd;
 		if (m.announce) {
 			pthread_cond_signal(&p->dec_cv);
@@ -574,6 +578,7 @@ static void flush_ring(struct player *p) {
 	p->jq_rd = p->jq_wr;
 	p->n_marks = 0;
 	p->eos = false;
+	p->skip = 0;
 	p->filled = false;
 	p->dec_done = false;
 	p->at_end = false;
@@ -918,6 +923,11 @@ static int output_path(struct player *p, struct track *t, bool arm) {
 	return init_resampler(p, t);
 }
 
+/* The frame a seek to MS went to. The decoders return its time rounded down again. */
+static uint64_t seek_frame(uint32_t ms, uint32_t returned, unsigned int rate) {
+	return (uint64_t)(ms - returned == 1 ? ms : returned) * rate / 1000;
+}
+
 /* The current track can't go on: an output error, and it pauses. */
 static void track_failed(struct player *p, int err) {
 	flush_ring(p);
@@ -928,8 +938,9 @@ static void track_failed(struct player *p, int err) {
 }
 
 /*
- * The current track goes on through the ARM (resampling, EQ, beeps) from where the output is:
- * a seek to that position in the other mode (doc/mp3-dsp.md "Direct output"). After an error
+ * The current track goes on through the ARM (resampling, EQ, beeps) from where the output is, to
+ * the frame: a seek to that position in the other mode (doc/mp3-dsp.md "Direct output"). What the
+ * DSP synthesized and a headset hasn't been sent is played by the ARM. After an error
  * direct output stays off until a track is opened (not a gapless next one). Not while the
  * decoder is on the next track already (rewind_next()). Returns whether the output's track
  * switched. Lock held, may drop it.
@@ -944,13 +955,25 @@ static bool leave_direct(struct player *p, bool error) {
 	if (!t || !t->direct || t->id != p->pi.id)
 		return false;
 	uint32_t ms = position_ms(p);
+	unsigned int rate = p->pi.out_rate;
+	uint64_t frame = p->pos_start + p->rd - p->pos_frame;
+	size_t left = !p->at_end && p->run_direct && p->cfg.out->direct_left ?
+	              p->cfg.out->direct_left(p->cfg.out_ctx) : 0;
 	unsigned refused = t->raw ? sink_aac_limit(p) : 0;
 	int err = output_path(p, t, true);
 
 	t->refused = p->pi.refused = refused;
 	/* At its end the track stays stopped there; the next play seeks to its start. */
-	if (!err && !p->at_end)
+	if (!err && !p->at_end) {
+		bool exact = p->pi.out_rate == rate && frame >= left;
+
+		if (exact)
+			ms = (uint32_t)((frame - left) * 1000 / rate);
 		err = seek_locked(p, ms);
+		if (!err && exact && frame - left - p->pos_start < rate / 100)
+			p->skip = (size_t)(frame - left - p->pos_start);
+		p->resumed = p->running;
+	}
 	printf("audiod: direct output off at %lu ms: %d\n", (unsigned long)ms, err);
 	if (err)
 		track_failed(p, err);
@@ -1075,7 +1098,7 @@ static bool match_rate(struct player *p) {
 	if (!err && seekable) {
 		err = seek_locked(p, ms);
 	} else if (!err) {
-		struct mark m = {.pi = p->pi, .ms = ms};
+		struct mark m = {.pi = p->pi, .ms = ms, .start = (uint64_t)ms * p->pi.out_rate / 1000};
 
 		flush_ring(p);
 		add_mark(p, &m);
@@ -1278,7 +1301,7 @@ static int out_start(struct player *p, unsigned int rate, bool direct, bool live
 	p->run_direct = direct;
 	p->run_live = live;
 	levels_start(p);
-	p->drop = false;
+	p->drop = p->resumed = false;
 	p->back = p->rd;
 	p->hold = p->cfg.out->take_back && !direct && !live && !sink ? p->cfg.out->back_max / 2 : 0;
 	if (p->hold > p->ring_frames / 2)
@@ -1754,13 +1777,25 @@ static void *output_main(void *arg) {
 			unsigned prefill = PREFILL_MS;
 			/* The wireless encoder runs below the decoder. Let decoding
 			 * reach background priority before starting its output clock. */
-			if (p->cur && !p->cur->feed && p->cfg.out->preferred_rate &&
+			if (p->cur && !p->cur->feed && !p->resumed && p->cfg.out->preferred_rate &&
 			    p->cfg.out->preferred_rate() && p->ring_frames >= (uint64_t)rate)
 				prefill += FILL_MS;
 			if (p->wr - p->rd < (uint64_t)rate * prefill / 1000) {
 				timed_wait(&p->out_cv, &p->mu, 20);
 				continue;
 			}
+		}
+		if (play && p->skip) {
+			size_t have = (size_t)(p->wr - p->rd);
+
+			if (have < p->skip && !p->eos) {
+				timed_wait(&p->out_cv, &p->mu, 2);
+				continue;
+			}
+			p->rd += have < p->skip ? have : p->skip;
+			p->back = p->rd;
+			p->skip = 0;
+			continue;
 		}
 		if (p->running && p->run_direct && !direct && p->run_rate == rate &&
 		        p->run_output == p->output && p->cfg.out->direct_end) {
@@ -2257,6 +2292,7 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 	p->cur = t;
 	play_info_of(t, &m.pi);
 	m.ms = pos;
+	m.start = seek_frame(start_ms, pos, m.pi.out_rate);
 	flush_ring(p);
 	lag_fill = true;
 	add_mark(p, &m);
@@ -2524,6 +2560,7 @@ int player_stop(struct player *p) {
 	p->state = AUDIOD_STOPPED;
 	memset(&p->pi, 0, sizeof(p->pi));
 	p->pos_ms = 0;
+	p->pos_start = 0;
 	p->pos_frame = p->rd;
 	if (changed)
 		emit_state(p);
@@ -2587,6 +2624,7 @@ static int seek_locked(struct player *p, uint32_t ms) {
 
 	m.pi = p->pi;
 	m.ms = (uint32_t)r;
+	m.start = seek_frame(ms, m.ms, p->pi.out_rate);
 	flush_ring(p);
 	add_mark(p, &m);
 	pass_marks(p);

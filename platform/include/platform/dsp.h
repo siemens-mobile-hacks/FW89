@@ -268,6 +268,9 @@ bool dsp_pcm_direct_ready(void);
 int dsp_pcm_bt_start(unsigned channels, uint16_t gain);
 int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands);
 int dsp_pcm_bt_stop(int16_t *bands);
+/* The frames of the granules before the last failure, or so far, that gave no subbands yet. They
+ * are dropped, so that dsp_pcm_bt_stop() has none left. */
+size_t dsp_pcm_bt_left(void);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 /* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while

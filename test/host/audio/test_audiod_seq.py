@@ -270,10 +270,9 @@ class Sequences(unittest.TestCase):
         r = play(f'open={a}', 'fail=20000:5', 'play', 'idle')
         self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
         self.assertEqual(r.direct, 20000)
-        self.assertTrue(np.array_equal(r.x[:20000], want.x[:20000]))
-        at = 20000 * 1000 // RATE * RATE // 1000  # the seek goes to a whole millisecond
-        rest = want.x[at:]
-        self.assertTrue(np.array_equal(r.x[20000:20000 + len(rest)], rest))
+        n = min(len(r.x), len(want.x))
+        self.assertGreaterEqual(n, len(want.x) - 640)
+        self.assertTrue(np.array_equal(r.x[:n], want.x[:n]))
 
     def test_passthrough(self):
         """A queue of M4A files goes to an AAC sink as it is, with the last frame's padding, also

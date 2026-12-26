@@ -58,6 +58,7 @@ static struct lead lead;
 static bool dsp_jobs;     /* the DSP synthesizes for the ARM too: more CPU than Helix takes */
 static bool wired_direct; /* direct output, 25 ms deep, to the phone's own outputs */
 static bool live;
+static bool moving; /* from the DSP's synthesis to the ARM's, on a wireless sink */
 
 static uint64_t now_ns(void) {
 	struct timespec t;
@@ -178,7 +179,8 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	wireless = sink_rate();
 	if (wireless) {
-		lead_start(&lead, now_ns(), live ? 0 : LEAD_NS);
+		lead_again(&lead, now_ns(), live ? 0 : LEAD_NS, moving);
+		moving = false;
 		meter_start(rate);
 		if (rate == wireless)
 			return 0;
@@ -417,6 +419,12 @@ static int o_direct_end(void *ctx) {
 		return n > 0 ? wireless_write(bands, n, true) : n;
 	}
 	return dsp_pcm_direct_end();
+}
+
+static size_t o_direct_left(void *ctx) {
+	(void)ctx;
+	moving = wireless;
+	return wireless && !raw_aac ? dsp_pcm_bt_left() : 0;
 }
 
 static bool o_direct_ready(void *ctx) {
@@ -817,6 +825,7 @@ static void direct_on(long mode) {
 	dsp_ops.direct_gain = o_direct_gain;
 	dsp_ops.direct_ready = o_direct_ready;
 	dsp_ops.direct_end = o_direct_end;
+	dsp_ops.direct_left = o_direct_left;
 }
 
 static void register_dsp_decoders(void) {

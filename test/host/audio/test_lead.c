@@ -64,5 +64,20 @@ int main(void) {
 	s = play(&l, 0, 60, 150);
 	assert(s.dry && s.most <= LEAD_FORGET_NS + 2 * PACKET);
 	puts("PASS");
+	/* The output starts again, 100 ms after it stopped or with the same sound 400 ms after. */
+	for (unsigned late = 0; late < 2; late++) {
+		s = play(&l, LEAD_NS, 0, 0);
+		s.now += (late ? 400u : 100u) * MS;
+		lead_again(&l, s.now, LEAD_NS, late);
+		for (unsigned i = 0; i < 100; i++)
+			packet(&s, &l);
+		assert(s.dry == late && l.gaps == late && s.most <= LEAD_NS + 2 * PACKET);
+	}
+	/* Other sound after a pause isn't a gap. */
+	s.now += 400u * MS;
+	lead_again(&l, s.now, LEAD_NS, false);
+	packet(&s, &l);
+	assert(!l.gaps);
+
 	return 0;
 }

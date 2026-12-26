@@ -844,6 +844,8 @@ static void test_headset(void) {
 	CHECK_INT(granule(576, &cookie, bands), -ENOTSUP);
 	dsp_xram_release();
 	CHECK_INT(granule(576, &cookie, bands), -ENOTSUP);
+	CHECK_INT(dsp_pcm_bt_left(), 64); /* the ARM plays them */
+	CHECK_INT(dsp_pcm_bt_left(), 0);
 	CHECK_INT(dsp_pcm_bt_stop(NULL), 0);
 
 	/* No answer: this stream ends, the next one may use the DSP again. */
