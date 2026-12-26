@@ -13,6 +13,11 @@
  * relocation list (each relocation with its original addend), and the old copy is then marked
  * dead.
  *
+ * The apps file a PC writes may cover only the lower part of the area (appstore_flash.flashed_to):
+ * records above it then stay, with higher sequence numbers than the file's. So the file has a stamp
+ * of its contents in every record, and the phone writes its own records with the stamp it finds
+ * there: of two copies the one with the present file's stamp wins, whatever their numbers.
+ *
  * A span may be read-only at run time (its flash partition holds something else FW89 reads, so
  * programming it would stall that): the flasher fills it, the store runs what is there and never
  * writes it. Copies made of its modules go elsewhere and win by their sequence number; an
@@ -67,6 +72,7 @@ struct appstore_flash {
 	void *ctx;
 	unsigned nspans;
 	struct appstore_span span[APPSTORE_MAX_SPANS];
+	uint32_t flashed_to; /* a PC's apps file ends here at the latest; 0: it covers the whole area */
 	/* The bytes at a flash address of a span (memory-mapped on the phone). */
 	const uint8_t *(*map)(void *ctx, uint32_t addr);
 	/* Clears bits only; 0 or a negative errno. LEN and ADDR are multiples of 4. */
@@ -81,7 +87,7 @@ struct appstore_flash {
 /* An installed module (live record). Strings point into flash. */
 struct appstore_module {
 	uint32_t addr, size; /* the record */
-	uint32_t seq;
+	uint32_t seq, stamp;
 	uint8_t kind, state;
 	bool thumb_entry;
 	const char *name, *version, *bundle;
@@ -200,6 +206,8 @@ struct appstore {
 	uint8_t live[APPSTORE_MAX]; /* rec[i] is the live copy of its name */
 	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
+	uint32_t stamp; /* of the apps file on the phone: what new records get */
+	uint32_t limit; /* appstore_evacuate(): nothing is written from here on; 0: no limit */
 	uint32_t writes; /* program and erase calls made, for the tests */
 	unsigned summed; /* records whose body the mount summed */
 	uint8_t whole[APPSTORE_MAX_BLOCKS / 8]; /* by block_index: its last erase completed */
@@ -271,6 +279,14 @@ unsigned appstore_stale(const struct appstore *s, uint32_t *bytes);
 /* Moves live modules together so that the free space is in one piece where possible, and erases
  * what no live module uses. */
 int appstore_compact(struct appstore *s);
+
+/* Whether everything installed has room below LIMIT, a block boundary: an estimate from the sizes. */
+bool appstore_fits_below(const struct appstore *s, uint32_t limit);
+/* Moves every record that reaches past LIMIT below it, for an area that will end there. What was
+ * installed is as before after it, also when it fails (-ENOSPC: no room, -EBUSY: one is in use) or
+ * is cut; some may then lie elsewhere. Until a mount with shorter spans the store may still write
+ * past LIMIT. */
+int appstore_evacuate(struct appstore *s, uint32_t limit);
 
 /* Live modules, in install order. */
 unsigned appstore_count(const struct appstore *s);

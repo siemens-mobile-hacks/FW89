@@ -44,7 +44,7 @@ struct hdr {
 	uint32_t providers_off, nproviders;
 	uint32_t res_off, res_count;
 	uint32_t buried;                   /* a tombstone: the kind of module it hides */
-	uint32_t unused;                   /* 0 */
+	uint32_t stamp; /* the apps file on the phone when it was written (appstore.h); 0: none */
 	uint32_t nrel[ELFLOAD_REGIONS];    /* the sites in each region (the .elf's relocations) */
 	uint32_t ncross;                   /* the PC-relative ones aimed outside their region */
 	uint32_t reserved[8];
@@ -52,6 +52,11 @@ struct hdr {
 };
 _Static_assert(sizeof(struct hdr) <= META_OFF - HDR_OFF, "header fits before the body");
 _Static_assert(sizeof(struct hdr) == 49 * 4 + 8, "the header keeps its size");
+
+/* Install order. Records of two apps files (appstore.h, "stamp") may have the same number. */
+static inline bool installed_before(const struct appstore_module *a, const struct appstore_module *b) {
+	return a->seq != b->seq ? a->seq < b->seq : a->addr < b->addr;
+}
 
 struct sexport {
 	uint32_t name_off; /* in the record */

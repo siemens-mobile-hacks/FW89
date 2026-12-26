@@ -47,6 +47,9 @@ The maps are flash map version 5, in `boards/*.toml`; boardgen and fw89img check
 start at the same addresses on the phones that share an image. Addresses are CPU addresses,
 inclusive.
 
+The tables show the smallest apps area with the default border. Where `/data` really starts differs
+from phone to phone ([The border](#the-border-between-the-apps-area-and-data)).
+
 ### EL71 and E71
 
 256 KiB erase blocks; one 64 MiB chip with eight read-while-write partitions of 8 MiB (the owner's
@@ -59,13 +62,12 @@ EL71 and other phones may have a different part: [hw/flash-chips.md](hw/flash-ch
 | fw | A0080000–A07FFFFF | the image, 7.5 MiB, partition 0 |
 | apps_low | A0800000–A0FFFFFF | apps area, partition 1 |
 | apps | A1000000–A17FFFFF | apps area, partition 2; one run with apps_low |
-| data | A1800000–A3F3FFFF | `/data` and the stock FFS volumes, 157 blocks |
+| data | A1800000–A3F3FFFF | `/data` and the stock FFS volumes, 157 blocks at the default border |
 | EEFULL | A3F40000–A3FBFFFF | kept, read for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log, shared with the stock |
 
 `image_into_apps = true` in the two board files lets an image run past the fw region with a build
-warning. The apps area then starts at the erase block after the image's end. Planned: once that
-allowance goes, A1000000–A17FFFFF moves to `/data`, as on the S75 and S68.
+warning. The apps area then starts at the erase block after the image's end.
 
 ### S75
 
@@ -79,7 +81,7 @@ allowance goes, A1000000–A17FFFFF moves to `/data`, as on the S75 and S68.
 | spare | A0060000–A007FFFF | the stock's empty UNUSED region. It shares the first partition with code; FW89 leaves it erased |
 | fw | A0080000–A07FFFFF | the image, partitions 0–3 |
 | apps_low | A0800000–A0FFFFFF | apps area, partitions 4–7 |
-| data | A1000000–A3F9FFFF | `/data` and the stock FFS volumes, 381 blocks; includes both groups of 32 KiB parameter blocks (A1FE0000–A201FFFF) |
+| data | A1000000–A3F9FFFF | `/data` and the stock FFS volumes, 381 blocks at the default border; includes both groups of 32 KiB parameter blocks (A1FE0000–A201FFFF) |
 | EEFULL | A3FA0000–A3FDFFFF | kept, read for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log, shared with the stock |
 
@@ -100,10 +102,37 @@ allowance goes, A1000000–A17FFFFF moves to `/data`, as on the S75 and S68.
 On the S75 and S68 a release image over 7.5 MiB fails the build. Debug images may run into the apps
 area (`boardgen.py --image-into-apps`).
 
-With the stock's volumes in the data region, the S75's and S68's A1000000–A17FFFFF stays unused and
-is never written: `fw89_data.c`'s `writable()` allows only the volumes' own blocks. An FW89 disk
-that starts at A1800000 (an older map) grows into those 8 MiB at the next mount, without a reformat
-(`flashmap_grown_head()`). A cut of power repeats that step at the next start.
+### The border between the apps area and /data
+
+`/data` starts at a border that the user can move ([D154](decisions.md)). The board files give its
+range, `[flash] apps_min` and `apps_max`, and the default, the data region's start:
+
+| | Lowest | Default | Highest | Step |
+|---|---|---|---|---|
+| EL71, E71 | A1000000 | A1800000 | A2000000 | 8 MiB |
+| S68 | A1000000 | A1000000 | A2000000 | 8 MiB |
+| S75 | A1000000 | A1000000 | A1E00000 | 2 MiB |
+
+- A border is the start of a read-while-write partition, so code in the apps area runs while `/data`
+  is written. Below it lie whole erase blocks only, which is why the S75 ends at A1E00000.
+- **Nothing records the border.** `flashmap_init()` finds it at every start, from what the flash
+  holds:
+  1. With all of the stock's volumes there, it is the highest one that isn't above the lowest volume.
+     The apps area so has what the stock leaves unused: up to A1C00000 on the S75, A1800000 on the
+     S68 and A2000000 on the EL71 and E71.
+  2. Otherwise it is the highest one that isn't above the lowest block with a volume's label.
+  3. Without any label (an erase that a cut of power stopped, a blank phone) it is the first one, from
+     the default up, above which everything reads erased. What is installed is then never taken.
+- The NOR driver's guard is closed until then, and `hal_cfi_data_open()` opens it from that border on
+  only, inside `apps_min` to `apps_max`. The installer's window ends there.
+- The page tables map everything from `apps_min` as a data bank. The storage makes what is the apps
+  area's on this phone cached, read-only code (`memprot_flash_cache()`).
+- The PC's files and the updater end at `apps_min`, so none of them can reach a `/data` of any size.
+
+With the stock's volumes, `fw89_data.c`'s `writable()` allows only the volumes' own blocks.
+
+**Older versions of FW89 don't know a border other than the default.** After installing one on a phone
+with another size, `/data` isn't mounted, and its Erase drives erases the apps area's larger part.
 
 ### Reflashing from an older map
 
@@ -128,17 +157,22 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Kept: EEFULL | 220000–260000 | 1FC0000–2000000 |
 | Kept: stock partition table | 800000–840000 | 200000–220000, 800000–840000 |
 | FW89's windows | 80000–A0000, 840000–E00000 | the same |
-| Apps area | 1000000–17E0000 (7.875 MiB) | A0000–200000 and 220000–7E0000 (7.25 MiB) |
+| Apps area, at least | 1000000–17E0000 (7.875 MiB) | A0000–200000 and 220000–7E0000 (7.25 MiB) |
+| Apps area, more of it | from 1800000 up to 1E00000 | from E00000 up to 1800000 |
 | Crash log sector | 17E0000–1800000 | 7E0000–800000 |
 | FW89's own disk | 20000–80000, A0000–220000, 260000–800000, E00000–FE0000, 1800000–2000000: 139 sectors, 17.375 MiB | 40000–80000, E00000–1FC0000: 144 sectors, 18 MiB; the SK65 also 2020000–4000000 (399 sectors, 49.875 MiB) |
 
 - FW89 writes an SGOLD phone's flash only if it is one die, 0089:880D, 32 MiB at A0000000. On any
   other flash the stock's volumes mount read-only, FW89's own disk isn't mounted and Erase drives
   isn't possible (`ENOTSUP`). The SK65's two dies are such a flash.
-- With the stock's volumes, the range from the end of FW89's body to the first stock FFS block is
-  unused on layouts B.
-- FW89's disk is recognised by the stock's table (which stays in flash) together with a last run
-  that carries FW89's label.
+- **The border** ([D154](decisions.md)) lies in the disk's last run on the first die, in steps of 2 MiB.
+  What is below it in the run is apps area, and the disk is smaller by as much. `find_border()` finds
+  it at every start: below the run's lowest sector with FW89's label; without one, below the stock's
+  first volume (nothing on layout A, E00000 up to 1200000, 1400000 or 1600000 on layouts B); with
+  neither, above everything that isn't erased. A flash FW89 can't write has no such part.
+- FW89's disk is recognised by the stock's table (which stays in flash) together with a last sector
+  that carries FW89's label. Once it is there, the NOR guard allows its runs only, no longer the
+  stock's volumes.
 
 **The layout check is the only gate on writing an SGOLD phone's flash** ([D110](decisions.md),
 [D124](decisions.md)). A map is mounted only if the stock's partition table lists exactly its
@@ -389,7 +423,17 @@ it. After it, only a full backup brings the stock's files back.
 
 - Nothing is erased unless every volume unmounts, and no data block may be protected by the chip or
   share a read-while-write partition with code FW89 runs.
-- It never erases installed packages: the data and apps regions don't overlap on any map.
+- **The user chooses the sizes** ([D154](decisions.md)): ←→ goes through what the phone's flash allows,
+  application area and drive side by side. It starts at the present sizes, and on a phone with the
+  stock's volumes at the default ones. `fw89_storage_splits()` lists them; those with a protected
+  sector in the drive or no partition for the installer are left out.
+- **It never erases installed packages.** For a smaller application area the store first closes what
+  runs and packs every record below the new border (`sdk_store_evacuate()`). If they don't fit, the
+  screen says so, nothing is erased, and the choice comes back.
+- `/data` is always erased, also when it only gets larger.
+- It erases from the top down, the application area's former end last, and moves the border before the
+  format. A cut of power at any point leaves every package, and the border where it was or at a
+  place above them; Erase drives then finishes the job, perhaps with the sizes chosen again.
 - SGOLD2 phones never offer it at start; they format an erased region themselves. With an unknown
   layout nothing is mounted until the user chooses Erase drives.
 - The screen shows blocks done, the time left, then "Formatting…" and "Checking…". The UI holds a
@@ -423,11 +467,13 @@ Names on `/card` are up to 255 bytes. Bus speed, DMA and the identification sequ
 |---|---|
 | `test/emu/nor_data.py` | `/data` on the debug image: preloaded volume, persistence, overhead, read-while-write proof, power cuts, `fw89img verify`; `--only rate` prints updates per second |
 | `test/emu/ramboot_test.py` | a RAM boot's three stock volumes, a nearly full FFS_0, filling to `ENOSPC` |
-| `test/emu/erase_drives_test.py` | Erase drives; installed packages survive it |
+| `test/emu/erase_drives_test.py` | Erase drives with the largest and the smallest application area, and a reset during it; installed packages survive |
+| `test/emu/sgold_format.py` | the same on the S66, and its setup at start |
+| `test/host/sgold_storage` | cuts of power at many points of an SGOLD resize, on layouts A and B |
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
 | `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names |
-| `test/host/flashmap`, `test/host/sieffs` | identify rules, growing disk, chip models, the driver's rename and power-cut rules |
+| `test/host/flashmap`, `test/host/sieffs` | identify rules, the border, chip models, the driver's rename and power-cut rules |
 | `test/host/lib/test_safefile.c` | every cut point of a safe update |
 
 Tests start with an empty, formatted `/data`: `tools/fw89.py` makes it once per layout

@@ -78,39 +78,181 @@ const struct hal_cfi_chip *flashmap_chip(uint32_t addr) {
 	return chip_at(addr);
 }
 
-/* The code FW89 runs from the flash (the fw region up to the end of the last apps region): no
- * data block may share a read-while-write partition with it, or a program would take the code
- * out of read-array mode (a die without partitions, doc/hw/flash-chips.md). */
-static bool shares_code(const struct hal_cfi_chip *c, uint32_t addr) {
-#if defined(FW89_FLASH_FW_START) && defined(FW89_FLASH_APPS_SPANS)
-	static const uint32_t apps[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
+/* The code FW89 runs from the flash (the fw region and the apps area up to CODE_END): no data
+ * block may share a read-while-write partition with it, or a program would take the code out of
+ * read-array mode (a die without partitions, doc/hw/flash-chips.md). */
+static bool shares_code(const struct hal_cfi_chip *c, uint32_t addr, uint32_t code_end) {
+#ifdef FW89_FLASH_FW_START
 	uint32_t start, size;
-	const uint32_t code = FW89_FLASH_FW_START;
-	const uint32_t code_end = apps[FW89_FLASH_APPS_COUNT - 1][0] + apps[FW89_FLASH_APPS_COUNT - 1][1];
 
 	if (hal_cfi_partition(c, addr, &start, &size))
 		return true;
-	return start < code_end && start + size > code;
+	return start < code_end && start + size > FW89_FLASH_FW_START;
 #else
 	(void)c;
 	(void)addr;
+	(void)code_end;
 	return false;
 #endif
 }
 
-int flashmap_init(void) {
-	const struct fw89_board_region *data = region_at(fw89_board()->data_start);
-	uint32_t addr = fw89_board()->data_start, end = fw89_board()->data_start + fw89_board()->data_size;
-	uint32_t buffer = UINT32_MAX;
+/* The first word of the block at ADDR that isn't all ones, 0 if none. */
+static uint32_t used_word(uint32_t addr) {
+	const uint32_t *w = FLASHMAP_PTR(addr);
 
-	if (!data || data->start != fw89_board()->data_start || data->size != fw89_board()->data_size)
+	for (uint32_t i = 0; i < fw89_board()->flash_block / sizeof(*w); i++)
+		if (w[i] != UINT32_MAX)
+			return addr + i * sizeof(*w);
+	return 0;
+}
+
+static uint32_t data_end(void) {
+	return fw89_board()->data_start + fw89_board()->data_size;
+}
+
+static uint32_t header_offset(void) {
+	return fw89_board_is(FW89_PHONE_S75) ? 0 : fw89_board()->flash_block - 32;
+}
+
+/* The header of the block at ADDR if it says valid (F0) or being reclaimed (C0), else NULL. */
+static const uint8_t *labelled_header(uint32_t addr) {
+	const uint8_t *h = FLASHMAP_PTR(addr + header_offset());
+	bool valid = !memcmp(h + 12, "\xf0\xff\xff\xff", 4) || !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
+	return valid ? h : NULL;
+}
+
+#ifndef FW89_RAMBOOT
+/* A border (D154): a partition starts there, as the apps area holds code that runs while /data is
+ * written, and below it lie whole erase blocks only, which the installer handles one at a time. */
+static bool valid_border(uint32_t at) {
+	const struct fw89_board *b = fw89_board();
+	const struct hal_cfi_chip *c = chip_at(at);
+	uint32_t start, size;
+
+	if (!c || at < b->apps_min || at > b->apps_max || hal_cfi_partition(c, at, &start, &size) ||
+	        start != at)
+		return false;
+	for (uint32_t a = b->apps_min; a < at; a += b->flash_block)
+		if (!(c = chip_at(a)) || hal_cfi_block(c, a, &start, &size) || start != a ||
+		        size != b->flash_block)
+			return false;
+	return true;
+}
+
+/* The highest border up to LIMIT, 0 if none. */
+static uint32_t border_below(uint32_t limit) {
+	const struct fw89_board *b = fw89_board();
+
+	for (uint32_t at = limit < b->apps_max ? limit : b->apps_max; at >= b->apps_min;
+	        at -= b->flash_block)
+		if (valid_border(at))
+			return at;
+	return 0;
+}
+
+static uint32_t first_stock_volume(void) {
+	const struct fw89_board *b = fw89_board();
+	uint32_t first = UINT32_MAX;
+
+	for (unsigned i = 0; i < b->stock_ffs_count; i++)
+		if (b->stock_ffs[i].start < first)
+			first = b->stock_ffs[i].start;
+	return first;
+}
+
+static bool stock_volumes(void);
+
+/*
+ * Where this phone's apps area ends and its data region starts (D154). Nothing records it but the
+ * volumes themselves:
+ *  - the stock's three volumes: the apps area takes the unused flash below the lowest one;
+ *  - a disk's block labels: the border is below the lowest one;
+ *  - no label at all (just erased, or never written): the usual place, or the first border above
+ *    it from which on everything is blank, as packages may lie beyond the usual place.
+ */
+static uint32_t find_border(void) {
+	const struct fw89_board *b = fw89_board();
+	const uint32_t end = data_end();
+	uint32_t lowest = UINT32_MAX, at;
+
+	if (stock_volumes()) {
+		at = border_below(first_stock_volume());
+		return at ? at : b->data_start;
+	}
+	for (uint32_t a = b->apps_min; a < end; a += b->flash_block) {
+		const uint8_t *h = labelled_header(a);
+		if (!h || memcmp(h, "FFS", 3))
+			continue;
+		if (a < lowest)
+			lowest = a;
+		/* Damaged stock volumes: the lowest one's blocks may have lost their labels. */
+		if (memcmp(h, "FFS_0\0\0", 8) && memcmp(h, "FFS\0\0\0\0", 8) &&
+		        first_stock_volume() < lowest)
+			lowest = first_stock_volume();
+	}
+	if (lowest != UINT32_MAX) {
+		at = border_below(lowest);
+		return at ? at : b->data_start;
+	}
+	uint32_t blank = end;
+	while (blank > b->data_start && !used_word(blank - b->flash_block))
+		blank -= b->flash_block;
+	for (at = blank; at <= b->apps_max; at += b->flash_block)
+		if (valid_border(at))
+			return at;
+	return b->data_start;
+}
+#endif
+
+/* Every data block from START on must be made of whole erase blocks of one chip. */
+static bool good_region(uint32_t start) {
+	const uint32_t block = fw89_board()->flash_block, end = data_end();
+
+	for (uint32_t addr = start; addr < end; addr += block) {
+		const struct hal_cfi_chip *c = chip_at(addr);
+		uint32_t a = addr, at, size;
+		if (!c || c != chip_at(addr + block - 1))
+			return false;
+		while (a < addr + block) {
+			if (hal_cfi_block(c, a, &at, &size) || at != a)
+				return false;
+			a += size;
+		}
+		if (a != addr + block || shares_code(c, addr, start))
+			return false;
+	}
+	return true;
+}
+
+static void use_region(uint32_t start, uint32_t buffer) {
+	g_data = (struct flashmap_data){
+	        .start = start,
+	        .size = data_end() - start,
+	        .block = fw89_board()->flash_block,
+	        .blocks = (data_end() - start) / fw89_board()->flash_block,
+	        .buffer = buffer,
+	};
+}
+
+int flashmap_init(void) {
+	const struct fw89_board *b = fw89_board();
+	const struct fw89_board_region *data = region_at(b->data_start);
+	uint32_t start = b->data_start, buffer = UINT32_MAX;
+
+	if (!data || data->start != b->data_start || data->size != b->data_size)
 		return HAL_CFI_ERR_PARAM;
 	if (!g_op_lock_ready) {
 		hal_mutex_init(&g_op_lock);
 		g_op_lock_ready = true;
 	}
 	g_nchips = 0;
-	while (addr < end) {
+#ifndef FW89_RAMBOOT
+	hal_cfi_data_open(0);
+	uint32_t addr = b->apps_min;
+#else
+	uint32_t addr = start;
+#endif
+	while (addr < data_end()) {
 		if (g_nchips == MAX_CHIPS)
 			return HAL_CFI_ERR_NOCHIP;
 		struct hal_cfi_chip *c = &g_chips[g_nchips];
@@ -122,41 +264,53 @@ int flashmap_init(void) {
 			buffer = c->buffer_size;
 		addr = c->base + c->size;
 	}
-
-	/* Every data block must be made of whole erase blocks of one chip. */
-	for (addr = fw89_board()->data_start; addr < end; addr += fw89_board()->flash_block) {
-		const struct hal_cfi_chip *c = chip_at(addr);
-		uint32_t a = addr, start, size;
-		if (!c || c != chip_at(addr + fw89_board()->flash_block - 1))
-			return HAL_CFI_ERR_PARAM;
-		while (a < addr + fw89_board()->flash_block) {
-			if (hal_cfi_block(c, a, &start, &size) || start != a)
-				return HAL_CFI_ERR_PARAM;
-			a += size;
-		}
-		if (a != addr + fw89_board()->flash_block || shares_code(c, addr))
-			return HAL_CFI_ERR_PARAM;
-	}
-
-	g_data = (struct flashmap_data){
-	        .start = fw89_board()->data_start,
-	        .size = fw89_board()->data_size,
-	        .block = fw89_board()->flash_block,
-	        .blocks = fw89_board()->data_size / fw89_board()->flash_block,
-	        .buffer = buffer,
-	};
+#ifndef FW89_RAMBOOT
+	start = find_border();
+#endif
+	if (!good_region(start))
+		return HAL_CFI_ERR_PARAM;
+#ifndef FW89_RAMBOOT
+	int err = hal_cfi_data_open(start);
+	if (err)
+		return err;
+#endif
+	use_region(start, buffer);
 	return 0;
+}
+
+unsigned flashmap_borders(uint32_t *out, unsigned max) {
+	unsigned n = 0;
+#ifndef FW89_RAMBOOT
+	const struct fw89_board *b = fw89_board();
+	for (uint32_t at = b->apps_min; g_data.buffer && at <= b->apps_max && n < max; at += b->flash_block)
+		if (valid_border(at) && good_region(at))
+			out[n++] = at;
+#else
+	(void)out;
+	(void)max;
+#endif
+	return n;
+}
+
+int flashmap_move_border(uint32_t start) {
+#ifdef FW89_RAMBOOT
+	(void)start;
+	return HAL_CFI_ERR_REFUSED;
+#else
+	if (!g_data.buffer || !valid_border(start) || !good_region(start))
+		return HAL_CFI_ERR_PARAM;
+	hal_mutex_lock(&g_op_lock);
+	int err = g_frozen ? HAL_CFI_ERR_REFUSED : hal_cfi_data_open(start);
+	if (!err)
+		use_region(start, g_data.buffer);
+	hal_mutex_unlock(&g_op_lock);
+	return err;
+#endif
 }
 
 int flashmap_init_readonly(void) {
 	g_nchips = 0;
-	g_data = (struct flashmap_data){
-	        .start = fw89_board()->data_start,
-	        .size = fw89_board()->data_size,
-	        .block = fw89_board()->flash_block,
-	        .blocks = fw89_board()->data_size / fw89_board()->flash_block,
-	        .buffer = 0,
-	};
+	use_region(fw89_board()->data_start, 0);
 	return 0;
 }
 
@@ -293,24 +447,55 @@ const struct flashmap_verdict *flashmap_identify_verdict(void) {
 	return &g_verdict;
 }
 
-enum flashmap_layout flashmap_identify(void) {
+/* Whether every volume of the stock is there; the first reason why not goes to the verdict. */
+static bool stock_volumes(void) {
 	const struct fw89_board *b = fw89_board();
 	bool stock = b->stock_ffs_count == 3;
-	unsigned single = 0, legacy = 0, single_way = 0, legacy_way = 0, single_outside = 0;
-	unsigned labelled[3] = {0};
-	uint32_t header = fw89_board_is(FW89_PHONE_S75) ? 0 : g_data.block - 32;
 
-	g_verdict = (struct flashmap_verdict){.blocks = g_data.blocks};
+	g_verdict = (struct flashmap_verdict){0};
+	if (!stock) {
+		g_verdict.check = "no stock volumes on this board";
+		return false;
+	}
+	for (unsigned j = 0; j < 3; j++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
+		uint8_t name[8] = {0};
+		unsigned labelled = 0;
+		memcpy(name, v->name, strlen(v->name));
+		for (uint32_t addr = v->start; addr - v->start < v->size; addr += b->flash_block) {
+			const uint8_t *h = FLASHMAP_PTR(addr + header_offset());
+			if (labelled_header(addr)) {
+				if (memcmp(h, name, 8)) {
+					stock = false;
+					stock_fail(v->name, "another label", addr, h);
+				} else {
+					labelled++;
+				}
+			} else if (!on_the_way(h, v->name)) {
+				stock = false;
+				stock_fail(v->name, "unfinished header of another label", addr, h);
+			}
+		}
+		if (!labelled) {
+			stock = false;
+			stock_fail(v->name, "no block with its label", v->start,
+			        FLASHMAP_PTR(v->start + header_offset()));
+		}
+	}
+	return stock;
+}
+
+enum flashmap_layout flashmap_identify(void) {
+	const struct fw89_board *b = fw89_board();
+	unsigned single = 0, legacy = 0, single_way = 0, legacy_way = 0, single_outside = 0;
+	bool stock = stock_volumes();
+
 	if (!g_data.blocks)
 		return FLASHMAP_UNKNOWN;
-	if (!stock)
-		g_verdict.check = "no stock volumes on this board";
 	for (uint32_t i = 0; i < g_data.blocks; i++) {
 		uint32_t addr = g_data.start + i * g_data.block;
-		const uint8_t *h = FLASHMAP_PTR(addr + header);
-		bool valid = !memcmp(h + 12, "\xf0\xff\xff\xff", 4);
-		bool reclaim = !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
-		if (valid || reclaim) {
+		const uint8_t *h = FLASHMAP_PTR(addr + header_offset());
+		if (labelled_header(addr)) {
 			bool ffs0 = !memcmp(h, "FFS_0\0\0", 8);
 			single += ffs0;
 			/* A stock FFS_0 whose other volumes are blank is not FW89's disk cut short. */
@@ -321,34 +506,8 @@ enum flashmap_layout flashmap_identify(void) {
 			single_way += on_the_way(h, "FFS_0");
 			legacy_way += on_the_way(h, "FFS");
 		}
-		for (unsigned j = 0; b->stock_ffs_count == 3 && j < 3; j++) {
-			const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
-			if (addr < v->start || addr - v->start >= v->size)
-				continue;
-			uint8_t name[8] = {0};
-			memcpy(name, v->name, strlen(v->name));
-			if (valid || reclaim) {
-				if (memcmp(h, name, 8)) {
-					stock = false;
-					stock_fail(v->name, "another label", addr, h);
-				} else {
-					labelled[j]++;
-				}
-				continue;
-			}
-			if (!on_the_way(h, v->name)) {
-				stock = false;
-				stock_fail(v->name, "unfinished header of another label", addr, h);
-			}
-		}
 	}
-	for (unsigned j = 0; b->stock_ffs_count == 3 && j < 3; j++) {
-		const struct fw89_board_stock_ffs *v = &b->stock_ffs[j];
-		if (labelled[j] || v->start < g_data.start || v->start - g_data.start >= g_data.size)
-			continue;
-		stock = false;
-		stock_fail(v->name, "no block with its label", v->start, FLASHMAP_PTR(v->start + header));
-	}
+	g_verdict.blocks = g_data.blocks;
 	g_verdict.single = single;
 	g_verdict.legacy = legacy;
 	if (stock)
@@ -359,48 +518,14 @@ enum flashmap_layout flashmap_identify(void) {
 	if (legacy && legacy + legacy_way == g_data.blocks)
 		return FLASHMAP_LEGACY_FFS;
 	/* The absence of a valid block header does not imply blank NOR. */
-	const uint32_t *words = FLASHMAP_PTR(g_data.start);
-	for (uint32_t i = 0; i < g_data.size / sizeof(*words); i++)
-		if (words[i] != UINT32_MAX) {
-			g_verdict.not_blank = g_data.start + i * sizeof(*words);
+	for (uint32_t i = 0; i < g_data.blocks; i++)
+		if ((g_verdict.not_blank = used_word(g_data.start + i * g_data.block)))
 			return FLASHMAP_UNKNOWN;
-		}
 	return FLASHMAP_ERASED;
 }
 
-bool flashmap_grown_head(uint32_t head) {
-	const struct fw89_board *b = fw89_board();
-	uint32_t header = fw89_board_is(FW89_PHONE_S75) ? 0 : g_data.block - 32;
-	uint32_t first = head / g_data.block;
-	unsigned outside = 0;
-
-	if (!g_data.blocks || head % g_data.block || first >= g_data.blocks)
-		return false;
-	for (uint32_t i = 0; i < g_data.blocks; i++) {
-		uint32_t addr = g_data.start + i * g_data.block;
-		const uint8_t *h = FLASHMAP_PTR(addr + header);
-		bool labelled = !memcmp(h + 12, "\xf0\xff\xff\xff", 4) || !memcmp(h + 12, "\xc0\xff\xff\xff", 4);
-		if (i < first) {
-			/* The head was the apps area: nothing of a volume may be in it. */
-			if (labelled)
-				return false;
-			continue;
-		}
-		bool ffs0 = labelled && !memcmp(h, "FFS_0\0\0", 8);
-		if (!ffs0 && (labelled || !on_the_way(h, "FFS_0")))
-			return false;
-		outside += ffs0 && (b->stock_ffs_count != 3 || addr < b->stock_ffs[0].start ||
-		                           addr - b->stock_ffs[0].start >= b->stock_ffs[0].size);
-	}
-	return outside > 0;
-}
-
 bool flashmap_block_erased(uint32_t off) {
-	const uint32_t *w = FLASHMAP_PTR(g_data.start + off);
-	for (uint32_t i = 0; i < g_data.block / sizeof(*w); i++)
-		if (w[i] != UINT32_MAX)
-			return false;
-	return true;
+	return !used_word(g_data.start + off);
 }
 
 /* Runs op on [addr, addr + len) one erase block at a time, unlocking each block for it. */

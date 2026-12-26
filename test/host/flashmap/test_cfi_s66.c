@@ -122,6 +122,13 @@ static void check_layout_b(void) {
 		count += allowed;
 	}
 	assert(count == 144);
+	/* A disk that leaves the apps area part of its run and of the stock's volumes (D154). */
+	static const uint32_t smaller[][2] = {{BASE + 0x40000, BASE + 0x80000}, {BASE + 0x1600000, BASE + 0x1fc0000}};
+	hal_cfi_sgold_disk(smaller, 2);
+	assert(!hal_cfi_writable(BASE + 0x1200000, BLOCK) && hal_cfi_writable(BASE + 0x1600000, BLOCK));
+	assert(hal_cfi_apps_open(BASE + 0x15e0000, BLOCK) == 0 && hal_cfi_writable(BASE + 0x15e0000, BLOCK));
+	assert(hal_cfi_apps_open(BASE + 0x1600000, BLOCK) == HAL_CFI_ERR_REFUSED);
+	assert(hal_cfi_apps_open(0, 0) == 0 && !hal_cfi_writable(BASE + 0x15e0000, BLOCK));
 	hal_cfi_sgold_disk(NULL, 0);
 	assert(hal_cfi_apps_open(BASE + 0xa0000, BLOCK) == 0);
 	assert(hal_cfi_apps_open(BASE + 0x220000, BLOCK) == 0);
@@ -149,6 +156,12 @@ int main(void) {
 	check_map(false);
 	hal_cfi_sgold_disk(disk_a, 5);
 	check_map(true);
+	static const uint32_t smaller[][2] = {{BASE + 0x1a00000, BASE + 0x2000000}};
+	hal_cfi_sgold_disk(smaller, 1);
+	assert(!hal_cfi_writable(BASE + 0x1800000, BLOCK) && !hal_cfi_writable(BASE + 0x260000, BLOCK));
+	assert(hal_cfi_writable(BASE + 0x1a00000, BLOCK));
+	assert(hal_cfi_apps_open(BASE + 0x1800000, BLOCK) == 0);
+	assert(hal_cfi_apps_open(0, 0) == 0);
 	hal_cfi_sgold_disk(NULL, 0);
 	check_map(false);
 	assert(hal_cfi_erase(&chip, BASE + 0x20000) == HAL_CFI_ERR_REFUSED);

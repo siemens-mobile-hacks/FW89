@@ -54,6 +54,7 @@ class Image:
                                                   if r.kind == kind])
         if not diagnostic:
             same('image_into_apps', lambda b: b.flash['image_into_apps'])
+            same('apps_min', lambda b: b.flash['apps_min'])
         # A name that is a different pin on another board (schematic net names can be) gets no
         # FW89_GPIO_ define: shared code can't use it, the board's own tables take the pin.
         self.gpios, split = {}, set()
@@ -226,6 +227,8 @@ def board_h(image, root, *, diagnostic=False):
             ('FW89_FLASH_BASE', f'0x{first.flash["base"]:08X}u'),
             ('FW89_FLASH_SIZE', f'0x{first.flash["size"]:08X}u'),
         ] + ([] if diagnostic else [
+            ('FW89_FLASH_APPS_MIN', f'0x{first.flash["apps_min"]:08X}u',
+             'the lowest place /data may start (D154)'),
             ('FW89_FLASH_DATA_MIN_START',
              f'0x{min(_region(b, "data").start for b in image.boards):08X}u',
              'the lowest data region of the boards'),
@@ -392,8 +395,10 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* The flash map: erase block, map version, the data region, every region */',
         '\tuint32_t flash_block;',
         '\tuint16_t flash_map_version;',
-        '\tuint32_t data_start;',
+        '\tuint32_t data_start; /* the usual place; platform/flashmap finds the phone\'s (D154) */',
         '\tuint32_t data_size;',
+        '\tuint32_t apps_min; /* where the apps area may end and the data region start */',
+        '\tuint32_t apps_max;',
         '\tuint8_t region_count;',
         '\tconst struct fw89_board_region *regions;',
         '\tuint8_t stock_ffs_count;',
@@ -489,6 +494,9 @@ def sgold_header(maps, versions):
         '};',
         '/* apps: the apps area (D111), in address order; a start of 0 is the erase block after',
         ' * the image\'s end. disk: FW89\'s own disk (D116), in address order. */',
+        'struct fw89_sgold_run {',
+        '\tuint32_t start, end;',
+        '};',
         'struct fw89_sgold_map {',
         '\tconst char *name;',
         '\tstruct fw89_sgold_volume volume[FW89_SGOLD_MAP_VOLUMES];',
@@ -497,9 +505,7 @@ def sgold_header(maps, versions):
         '\t\tuint32_t start, end;',
         '\t} apps[FW89_SGOLD_MAP_APPS];',
         '\tuint8_t disk_runs;',
-        '\tstruct {',
-        '\t\tuint32_t start, end;',
-        '\t} disk[FW89_SGOLD_MAP_DISK];',
+        '\tstruct fw89_sgold_run disk[FW89_SGOLD_MAP_DISK];',
         '};',
         'extern const struct fw89_sgold_map fw89_sgold_maps[FW89_SGOLD_MAPS];',
         '/* The board a phone that matches none starts from, when no board has its model or type */',
@@ -668,6 +674,8 @@ def _descriptor(image, board, p):
         ('flash_map_version', str(board.flash['map_version'])),
         ('data_start', f'0x{data.start:08X}u'),
         ('data_size', f'0x{data.size:08X}u'),
+        ('apps_min', f'0x{board.flash["apps_min"]:08X}u'),
+        ('apps_max', f'0x{board.flash["apps_max"]:08X}u'),
         ('region_count', str(len(board.regions))),
         ('regions', f'{p}_regions'),
         ('stock_ffs_count', str(len(board.stock_ffs))),
@@ -771,6 +779,8 @@ def flashmap(board, root, image_id=None):
         'size': board.flash['size'],
         'block': board.flash['block'],
         'map_version': board.flash['map_version'],
+        'apps_min': board.flash['apps_min'],
+        'apps_max': board.flash['apps_max'],
         **({'image_into_apps': True} if board.flash.get('image_into_apps') else {}),
         'region': [{'name': r.name, 'kind': r.kind, 'start': r.start, 'size': r.size}
                    for r in board.regions],

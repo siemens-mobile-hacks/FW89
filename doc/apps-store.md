@@ -34,18 +34,22 @@ firmware into the app, which is all an FW89 app is.
 
 ## The apps area
 
-| Phones | Range | Size |
-|---|---|---|
-| EL71, E71 | A0800000–A17FFFFF | 16 MiB |
-| S75, S68 | A0800000–A0FFFFFF | 8 MiB |
-| SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000 | 7.875 MiB |
-| SGOLD layouts B (C75, CX75, SK65, …) | A0000–200000 and 220000–7E0000 | 7.25 MiB |
+| Phones | Starts at | Smallest | Largest |
+|---|---|---|---|
+| EL71, E71, S68 | A0800000 | 8 MiB | 24 MiB |
+| S75 | A0800000 | 8 MiB | 22 MiB |
+| SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
+| SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
+
+- It ends where `/data` starts. The user chooses that in Settings → Storage → Erase drives, and with
+  the stock's volumes it has all they leave unused
+  ([storage.md](storage.md#the-border-between-the-apps-area-and-data)).
 
 - The area lies within ARM `BL` reach (32 MiB) of the core, so installed code calls the core
   directly. boardgen and fw89img refuse a map that breaks this.
 - If the image runs past the fw region, the area starts at the erase block after its end.
-- On SGOLD the area is known only once the storage has found the phone's layout
-  ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
+- The area is known only once the storage has found where `/data` starts, and on SGOLD the phone's
+  layout ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
 - A RAM boot has no apps area: its core isn't the one the packages are linked to. Its packages run from
   memory ([Without installing](#without-installing)).
 
@@ -62,13 +66,15 @@ each piece (`apps: piece <start>-<end> writable|flasher only`):
 | something another writer changes: `/data`, a stock volume | left out |
 
 EL71, E71 and S68: writable while the image fits the fw region. With the image's tail in partition
-1, the EL71 and E71 can still write A1000000–A17FFFFF. S75: all writable with a release image. A
+1, the EL71 and E71 can still write from A1000000 on; sizes that would leave them nothing to write
+aren't offered. S75: all writable with a release image. A
 debug image that reaches into partition 4 makes that partition flasher only.
 
 Layout A (S66): A1000000–A15FFFFF is writable, and the PC tools place packages only there. The piece from A1600000 shares its partition with the
 crash log sector. It is left out while the crash log is armed, and flasher only when it isn't
 ([hw/sgold-flash.md](hw/sgold-flash.md)). Layouts B: the BCORE, stock-table and crash log partitions
-overlap the area, so only 400000–600000 is writable.
+overlap the area, so only 400000–600000 is writable. The part from 1800000 (A) or E00000 (B) is all
+writable.
 
 ### Writing safely
 
@@ -81,8 +87,8 @@ overlap the area, so only 400000–600000 is writable.
 - On a Spansion S75 the sector's volatile protection bit (DYB) is cleared around the write and set
   again after it. The non-volatile bits are never touched
   ([hw/s75-flash-boot.md](hw/s75-flash-boot.md)).
-- The area is mapped cached and read-only, like the core. On SGOLD, `memprot_flash_cache()` does
-  this once the layout is known.
+- The area is mapped cached and read-only, like the core. `memprot_flash_cache()` does this for the
+  part above the smallest area once the border is known, and on SGOLD for all of it.
 - Nothing installed runs during a write, because a write may move any record.
 
 ## The record format
@@ -103,8 +109,14 @@ the header's region**: the chip refuses the second program and every uninstall f
 - **Writing:** header and body are programmed once, one call per 4 KiB page, read back and checked
   by CRC, then the commit word is written. A record without it is garbage that the next install
   erases.
-- **The newest wins:** among committed records of one name, the highest sequence number is live. A
-  power cut at any write leaves the old module or the new one. Two exceptions: a module
+- **The apps file's records win:** a PC writes only the smallest area, so records above it stay, with
+  higher sequence numbers than the file's. Each record therefore has a stamp in its header. The PC tool
+  makes the file's from its core and packages; the phone takes over the one of the newest record below
+  the file's end for whatever it writes. Of two records with one name, the one with that stamp is live.
+  A phone's own packages above the file so stay installed when a new one is flashed. Records of
+  versions without stamps have 0.
+- **The newest wins:** among committed records of one name and stamp, the highest sequence number is
+  live. A power cut at any write leaves the old module or the new one. Two exceptions: a module
   [updated in place](#updating-in-place); and when packages are
   installed again and a new one finds no free run of pages, the old copies of all packages still to
   come are removed at once (`appstore_replacing()`), except modules just found unchanged. A power cut
@@ -135,6 +147,9 @@ the header's region**: the chip refuses the second program and every uninstall f
   the firmware, and cut short, isn't noticed. The log says `store: N records summed`.
 - **Compaction** runs when an install doesn't fit otherwise: live records move out of the run of
   blocks with the least live data, which is then erased.
+- **Packing for a smaller area** (`appstore_evacuate()`): the largest record above the new end goes
+  first, if need be into blocks whose smaller records make way for it. What is installed is the same at
+  every step.
 
 Kinds: 1 console program, 2 UI app, 3 library, 4 a package's `share/` files, 5 tombstone.
 
@@ -367,7 +382,7 @@ Uninstall rules:
   list and `uninstall -a NAME`, which does it. A library that another package uses stays when its own
   package's app is uninstalled, with its package's files.
 
-Settings → Storage → Erase drives keeps installed packages
+Settings → Storage → Erase drives keeps installed packages, also with a smaller area
 ([storage.md](storage.md#erase-drives)).
 
 ## Without installing
@@ -479,7 +494,9 @@ S68 and leave 2,000 of 8,192 KiB; on the EL71 6,408 KiB, leaving 9,976 of 16,384
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
   also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
   install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
-- Flashing the apps file replaces the whole area.
+- The apps file is as large as the smallest area. Flashing it replaces what is in that part and leaves
+  the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
+  is used.
 
 ## Limits
 
@@ -503,7 +520,7 @@ S68 and leave 2,000 of 8,192 KiB; on the EL71 6,408 KiB, leaving 9,976 of 16,384
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |
-| `test/emu/ffmpeg_package_test.py`, `cjk_font_test.py`, `erase_drives_test.py` | a large library; the font during a write; packages survive Erase drives |
+| `test/emu/ffmpeg_package_test.py`, `cjk_font_test.py`, `erase_drives_test.py` | a large library; the font during a write; packages survive Erase drives with every size |
 
 Debug console: `fw89 app-start-bench [ROUNDS]` times each app from request to first frame (on a
 phone without a console, put the number in `/card/fw89/app-start-bench.txt`; results in

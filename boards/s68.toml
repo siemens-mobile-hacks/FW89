@@ -17,6 +17,10 @@ block = 0x40000            # 256 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 4: one apps area, its second range went to /data (D114)
                            # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D136)
+# The end of the apps area may lie anywhere from apps_min to apps_max, where the user puts it
+# (Erase drives, D154); the regions below give the usual place. PC files end at apps_min.
+apps_min = 0xA1000000
+apps_max = 0xA2000000      # the end of direct-call reach of fw
 
 [[flash.region]]
 name = "BCORE"

@@ -35,16 +35,13 @@ class AppsImage(unittest.TestCase):
         cls.s75 = flashmap('s75', 'sgold2-132x176')
 
     def test_spans(self):
-        # Flash map 5: the S75 has one apps region up to /data; the EL71 two that touch (one run)
-        # until its image fits the fw region (D114).
+        # PC files end where the smallest apps area ends, on every phone (D154).
         self.assertEqual(apps_image.apps_spans(self.s75, 7 * MiB), [(0xA0800000, 8 * MiB)])
         self.assertEqual(apps_image.apps_spans(self.el71, 7 * MiB),
-                         [(0xA0800000, 8 * MiB), (0xA1000000, 8 * MiB)])
-        self.assertEqual(apps_image.apps_runs(apps_image.apps_spans(self.el71, 7 * MiB)),
-                         [(0xA0800000, 16 * MiB)])
+                         [(0xA0800000, 8 * MiB)])
         # The EL71 image may run past fw (image_into_apps): its apps area starts at the next block.
         self.assertEqual(apps_image.apps_spans(self.el71, 8 * MiB + 4),
-                         [(0xA08C0000, 0xA1000000 - 0xA08C0000), (0xA1000000, 8 * MiB)])
+                         [(0xA08C0000, 0xA1000000 - 0xA08C0000)])
         with self.assertRaisesRegex(ValueError, 'runs into the apps region'):
             apps_image.apps_spans(self.s75, 8 * MiB)
 
@@ -79,7 +76,7 @@ class AppsImage(unittest.TestCase):
         flash = bytearray(b'\x5a' * (64 * MiB))
         files = self.files(self.el71, 8 * MiB + 4, flash)
         self.assertEqual([(s, len(d), n) for s, d, n in files], [
-            (0xA08C0000, 0xA1800000 - 0xA08C0000, 'Apps1_From_008C.bin')])
+            (0xA08C0000, 0xA1000000 - 0xA08C0000, 'Apps1_From_008C.bin')])
         self.assertEqual({b for _, d, _ in files for b in set(d)}, {0xff})
         self.assertEqual(apps_image.apps_runs([(0x100, 0x100), (0, 0x100), (0x300, 0x10)]),
                          [(0, 0x200), (0x300, 0x10)])
@@ -99,8 +96,8 @@ class AppsImage(unittest.TestCase):
                     with self.subTest(board=board, into=into, size=size):
                         files = self.files(fmap, int(size))
                         self.assertEqual(len(files), 1, 'flash map 5: one apps run')
-                        last = max(b for _, b in apps)
-                        self.assertEqual(files[0][0] + len(files[0][1]), last, 'to the end of the apps area')
+                        self.assertEqual(files[0][0] + len(files[0][1]), fmap['flash']['apps_min'],
+                                         'to where /data may start')
                         for s, d, _ in files:
                             e = s + len(d)
                             covered = sum(max(0, min(e, b) - max(s, a)) for a, b in apps)

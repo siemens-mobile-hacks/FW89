@@ -388,7 +388,7 @@ static const struct hal_cfi_chip *chip_at(uint32_t addr) {
 }
 
 static void check_places(void) {
-	const uint32_t end = fw89_board()->data_start;
+	const uint32_t end = fw89_board()->apps_min;
 
 	for (uint32_t at = FW89_FLASH_BASE; at < end;) {
 		if (nchips == MAX_CHIPS)

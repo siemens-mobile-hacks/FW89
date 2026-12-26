@@ -72,8 +72,8 @@ def exercise(name, flash, directory, phase, *, pooled=False, ram=None):
     after = (con.log.parent / 'flash.bin').read_bytes()
     require(len(after) == len(before), 'flash size changed')
     if pooled:
-        from tools.sgold.layout_plan import CHANGED_RANGES, MAX_BLOCKS, SECTOR, blocks
-        require(f'sgold: FW89 disk {len(MAX_BLOCKS)} sectors' in con.text(), 'missing disk')
+        from tools.sgold.layout_plan import CHANGED_RANGES, SECTOR, blocks
+        require(f'sgold: FW89 disk {pooled} sectors' in con.text(), 'missing disk')
         changed = {at for at in range(0, len(before), SECTOR)
                    if before[at:at + SECTOR] != after[at:at + SECTOR]}
         require(changed.issubset(blocks(*CHANGED_RANGES)), 'changed bytes outside the disk, apps '

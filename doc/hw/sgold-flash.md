@@ -129,7 +129,8 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
    It holds every block of the stock's FFS volumes and, on A, the stock's EXIT (200000–220000),
    on B the stock's EXIT (1FA0000–1FC0000) and the unlisted 1F80000–1FA0000. On layouts B the
    stock leaves E00000 up to its first FFS block (1200000, 1400000 or 1600000) unused; with the
-   stock's volumes FW89 leaves it unused too. 40000–80000 on B is stock code between EELITE
+   stock's volumes FW89 gives it to the apps area. The user can give the apps area part of the disk's last
+   run on any layout ([D154](../decisions.md)). 40000–80000 on B is stock code between EELITE
    and the startup sector, as 20000–80000 is on A. The SK65's second die's first block
    2000000–2020000 is erased in the dumps but in no table entry: it stays out.
 

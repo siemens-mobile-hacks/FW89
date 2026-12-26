@@ -634,9 +634,42 @@ static void test_crash(bool protected) {
 }
 #endif
 
+#ifndef FW89_RAMBOOT
+/* The driver's own guard follows the border flashmap finds (D154). */
+static void test_border(void) {
+	const uint32_t block = 0x20000, end = fw89_board()->data_start + fw89_board()->data_size;
+	static const uint32_t borders[] = {0xA1000000, 0xA1400000, 0xA1E00000};
+
+	CHECK(!hal_cfi_writable(fw89_board()->data_start, 2), "closed at the start");
+	CHECK(hal_cfi_apps_open(0xA0800000, block) == HAL_CFI_ERR_REFUSED, "and the apps area");
+	for (unsigned i = 0; i < 3; i++) {
+		const uint32_t at = borders[i];
+		amd_init(false);
+		for (uint32_t a = at; a < end; a += block)
+			memcpy(amd_mem(a), "FFS_0\0\0\0\1\0\0\0\xf0\xff\xff\xff", 16);
+		CHECK(flashmap_init() == 0 && flashmap_data()->start == at, "border %08x", at);
+		CHECK(hal_cfi_writable(at, block) && !hal_cfi_writable(at - 2, 2) &&
+		              !hal_cfi_writable(at - 2, 4) && hal_cfi_writable(end - 2, 2) &&
+		              !hal_cfi_writable(end - 2, 4), "/data from %08x", at);
+		CHECK(!hal_cfi_apps_open(at - block, block), "the last block below it");
+		CHECK(!hal_cfi_apps_open(0, 0), "close");
+		CHECK(hal_cfi_apps_open(at, block) == HAL_CFI_ERR_REFUSED, "the first above it");
+		CHECK(hal_cfi_apps_open(at - block, 2 * block) == HAL_CFI_ERR_REFUSED, "across it");
+	}
+	CHECK(hal_cfi_data_open(fw89_board()->apps_min - block) == HAL_CFI_ERR_REFUSED &&
+	              hal_cfi_data_open(fw89_board()->apps_max + block) == HAL_CFI_ERR_REFUSED &&
+	              hal_cfi_data_open(0xA1000002) == HAL_CFI_ERR_REFUSED, "outside the board's limits");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+	amd_init(false);
+}
+#endif
+
 int main(void) {
 	amd_init(false);
 	test_intel_rule();
+#ifndef FW89_RAMBOOT
+	test_border();
+#endif
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	test_probe();
 	test_banks();

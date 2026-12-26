@@ -15,10 +15,10 @@ HEADER_VERSION = 2
 # is left out: debug builds set it on every board (D114), and check_image checks the placement.
 FIELDS = ('board', 'image', 'hardware_id', 'flash', 'bootcore', 'dsp', 'audio', 'stock_ffs')
 MAPS = {
-    'e71': 'db5d3e1350aa80a17cec743217b589fa54c16d74785314e6a3cd4327b83e5940',
-    'el71': 'c197fe7276461d6f5da9dd7b385d0506bce952f1f8d5e9f2172fb63e196582d2',
-    's75': '0dff1158d1283cbdfff8689a5eb7962c320915ba1d21c419b0573d31836715cb',
-    's68': 'afe1f10d887bffa8db11f53620899e026fb20eb83dab63d684aa5d1b0db2e715',
+    'e71': '1d8d504be9caa43e1e372d4210bde30187954ddd4f4f976197ad0aab06bb0a46',
+    'el71': '7cc89947d9db04049407bfb19193781e0d01cc3617cf098996f9cb30a2b22f5e',
+    's75': '1e631d04619a2b841261105de453e85fb6ae2ea4467718a7ed39355a3192a057',
+    's68': 'a0fa963a9433d8f11e50b2d467031c69de42b427acd02efe72117c2c944327e0',
 }
 REGION_ID = {'BCORE': 1, 'EELITE': 2, 'EEFULL': 3, 'fw': 16, 'data': 19, 'spare': 20, 'apps': 21}
 MIDI = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532'

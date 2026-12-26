@@ -678,7 +678,8 @@ target_compile_definitions(test_storage_question PRIVATE _POSIX_C_SOURCE=200809L
 	FW89_ERASE_DRIVES)
 target_compile_options(test_storage_question PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
 # LVGL's default font is in the assets, which come before it.
-target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body)
+target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body
+	-Wl,--wrap=bus_call,--wrap=bus_send)
 target_link_libraries(test_storage_question PRIVATE ui_host_assets_el71 ui_host_lvgl fw89_bus
 	Threads::Threads)
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)

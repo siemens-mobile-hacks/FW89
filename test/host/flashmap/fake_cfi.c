@@ -40,6 +40,17 @@ void hal_cfi_eeprom_window(unsigned i, uint32_t start, uint32_t size) {
 	}
 }
 
+static uint32_t data_start, data_size;
+
+int hal_cfi_data_open(uint32_t start) {
+	const struct fw89_board *b = fw89_board();
+	if (start && (start < b->apps_min || start > b->apps_max))
+		return HAL_CFI_ERR_REFUSED;
+	data_start = start;
+	data_size = start ? b->data_start + b->data_size - start : 0;
+	return 0;
+}
+
 static bool eeprom_in_block(uint32_t start, uint32_t size) {
 	for (unsigned i = 0; i < HAL_CFI_EEPROM_RANGES; i++)
 		if (eeprom[i].size && eeprom[i].start >= start && eeprom[i].start - start < size)
@@ -74,6 +85,7 @@ void fake_init(void) {
 	fake_weak_block = 0;
 	nlocks = 0;
 	nchips = 0;
+	data_start = data_size = 0;
 #if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
 	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
 	next_part_size = fake_cs0_parts ? 0x800000u : 0;
@@ -171,8 +183,7 @@ bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 		if (eeprom[i].size && addr >= eeprom[i].start && len <= eeprom[i].size &&
 		        addr - eeprom[i].start <= eeprom[i].size - len)
 			return true;
-	return addr >= fw89_board()->data_start && len <= fw89_board()->data_size &&
-	       addr - fw89_board()->data_start <= fw89_board()->data_size - len;
+	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
 }
 
 int hal_cfi_partition(

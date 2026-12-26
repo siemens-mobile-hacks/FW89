@@ -15,6 +15,7 @@ from PIL import Image
 from sgold_full import (Console, EMU, REGIONS, ROOT, SCREENS, monitor, package, require, run,
                         switched_off, wait)
 from sgold_storage import RANGES, exercise
+from erase_drives_test import put_above
 from tools.sgold.layout_plan import MAX_BLOCKS
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
@@ -49,7 +50,13 @@ def open_setup(con):
             'storage clients started during setup')
 
 
-def confirm(con, key):
+def confirm(con, key, turn=None, times=0):
+    """Next, the sizes (D154) TIMES places to one side, Next, and OK, which must not erase."""
+    offset = len(con.text())
+    key('kp_enter')
+    wait(con, PROMPT + 'sizes', offset)
+    for _ in range(times):
+        key(turn)
     offset = len(con.text())
     key('kp_enter')
     wait(con, PROMPT + 'confirm', offset)
@@ -57,24 +64,25 @@ def confirm(con, key):
     require(PROMPT + 'wait' not in con.text(), 'erased without explicit confirmation')
 
 
-def format_drive(con, key):
+def format_drive(con, key, sectors=len(MAX_BLOCKS)):
     key('kp_divide')  # #
     wait(con, PROMPT + 'wait')
     wait(con, 'ui: storage format -?\\d+', timeout=180)
     require('ui: storage format 0' in con.text(), con.text()[-500:])
     wait(con, PROMPT + 'done')
-    require(con.text().count(f'sgold: format verified {len(MAX_BLOCKS)} sectors') == 1,
+    require(con.text().count(f'sgold: format verified {sectors} sectors') == 1,
             'firmware failed to verify new filesystem')
     key('f2')
     switched_off(con.name)
 
 
-def via_settings(name, flash):
+def via_settings(name, flash, turn=None, times=0, sectors=len(MAX_BLOCKS)):
     with boot(name, flash) as (con, key):
         wait(con, 'fw89_main: ui 0')
         home = con.log.parent / 'home.png'
         end = emu.PhoneDeadline(name, 15)
-        while True:
+        # An empty drive's Home says that there is no music: only the stock drives' is known.
+        while turn != 'left':
             run(*EMU, 'shot', name, home)
             with Image.open(home) as shot:
                 pixels = shot.convert('RGB').crop(REGIONS['home'])
@@ -82,6 +90,9 @@ def via_settings(name, flash):
                 break
             require(not end.expired(), f'Home not ready, see {home}')
             time.sleep(.3)
+        if turn == 'left':
+            wait(con, 'input: END released')
+            emu.phone_sleep(name, 10)
         # Menu, # Settings (the last item), 6 Storage, Up to its last row (erase_drives_test.py).
         for code in ('kp_enter', 'kp_divide', '6', 'up', 'kp_enter'):
             key(code)
@@ -92,8 +103,9 @@ def via_settings(name, flash):
         offset = len(con.text())
         key('kp_enter')
         wait(con, PROMPT + 'replace', offset)
-        confirm(con, key)
-        format_drive(con, key)
+        confirm(con, key, turn, times)
+        format_drive(con, key, sectors)
+        return con.text()
 
 
 def main():
@@ -149,11 +161,24 @@ def main():
             confirm(con, key)
             format_drive(con, key)
         package('s66', base, image, missing, verify=True, after_run=True, pooled=True)
-        via_settings(args.name, flash)
+        # Two sizes up: 4 MiB of the disk become the apps area's, 32 sectors.
+        smaller = len(MAX_BLOCKS) - 32
+        via_settings(args.name, flash, 'right', 2, smaller)
         package('s66', base, image, flash, verify=True, after_run=True, pooled=True)
+        # Two packages in the part the apps area gained, as if installed there.
+        data = bytearray(flash.read_bytes())
+        folder = ROOT / 'build/sgold-132x176'
+        put_above(data, folder, folder / 'fw89-sgold-132x176.elf', 0xA1800000, 0x200000, 0x20000)
+        flash.write_bytes(data)
         for phase in ('write', 'check', 'removed'):
-            exercise(args.name, flash, directory, phase, pooled=True)
+            exercise(args.name, flash, directory, phase, pooled=smaller)
             package('s66', base, image, flash, verify=True, after_run=True, pooled=True)
+        require('store: packed below a1800000' in via_settings(args.name, flash, 'left', 3),
+                'the packages were not moved')
+        with boot(args.name, flash) as (con, key):
+            wait(con, f'sgold: FW89 disk {len(MAX_BLOCKS)} sectors')
+            wait(con, r'store: 2 modules')
+            wait(con, 'fw89_main: ui 0')
     print('PASS S66 first boot, cancel, explicit erase, Settings and pooled cold-start persistence')
 
 

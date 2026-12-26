@@ -28,3 +28,4 @@ set_source_files_properties(test_sgold_storage.c PROPERTIES COMPILE_OPTIONS
 target_link_options(test_sgold_storage PRIVATE ${SGOLD_SANITIZE})
 target_link_libraries(test_sgold_storage PRIVATE Threads::Threads)
 add_test(NAME sgold_storage.power_cuts COMMAND test_sgold_storage)
+add_test(NAME sgold_storage.borders COMMAND test_sgold_storage borders)
