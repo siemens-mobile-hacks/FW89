@@ -814,6 +814,26 @@ T3168 (A0E0EA90), and back on the CCCH the request starts an access (A0D8BD5C). 
 frame goes to LLC through a queue and a message (A0E1A5BA), so no poll answer waits for the layers
 above.
 
+### The packet channel's quality reports on EL71
+
+A PACKET DOWNLINK ACK/NACK (A0E114C2) carries C, RXQUAL, SIGN_VAR and the interference of the timeslots
+measured; a PACKET RESOURCE REQUEST (A0E11258) carries C and the interference, and SIGN_VAR unless it is
+the second step of a two-phase access. A0B1C596 collects them, and each collection starts the means of
+RXQUAL and SIGN_VAR anew.
+
+* **C** is the filtered level of the power control (A0B1B6B8, −dBm × 8), rounded (+ 4, / 8), then
+  111 − level within 0–63 (A0DB07A0).
+* **RXQUAL** is the mean of the bit errors (word +0 of the downlink record,
+  [gsm-l1-dsp.md](gsm-l1-dsp.md) fact 41) of the good blocks with this phone's TFI (A0B1C894, called with
+  the marks of A0BB0156). A CS-4 block counts 60 errors (A0B20204). A0B1C8EA compares errors × 100 / blocks
+  with 91, 182, 365, 730, 1460, 2919 and 5837 (A0C82BF8), which are TS 45.008's 0.2 % to 12.8 % of 456 bits.
+  Without a block it is 7.
+* **SIGN_VAR** (A0B1B134, A0B1B61E): of each block's bursts those on the BCCH carrier or those off it,
+  whichever are three or four; the squared deviations from their mean in 1/8 dB, divided by their number
+  less one; the mean over the blocks since the last report in steps of 0.25 dB², at most 63. Without a new
+  block the last value stays. Entering the packet channel starts over (A0A7113C, A0B1B5AC); a value never
+  measured is sent as 63.
+
 ### GPRS attach and PDP retries on EL71
 
 * Attach: A0EF4670 sends the request again on T3310 (15 s), five times in all. A0EF3E2A counts the

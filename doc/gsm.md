@@ -807,6 +807,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   seconds after hanging up. The same with an incoming call and an SMS sent meanwhile.
 - **The packet identity.** After switching off and on, the first GPRS attach has a P-TMSI, and the network
   does not ask for the IMSI (`IDENTITY REQ`). The same SIM then works in another phone.
+- **Quality reports.** During a long download the network raises the coding scheme on a good signal and
+  lowers it on a weak one: the speed follows the distance to the mast instead of staying at the lowest
+  scheme's 1 KB/s.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
   (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
   the call or update works at the next try. The same line follows two packet accesses without an answer
