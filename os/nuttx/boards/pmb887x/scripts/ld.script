@@ -31,7 +31,9 @@
 /*
  * Flash images run this code from SDRAM (doc/architecture.md "Memory map at run time", D83):
  * the video, sound and Java paths whose code is far larger than the 16 KiB I-cache, which a
- * flash image would fetch from NOR again and again. fw89_os_start() copies .sdram_text with
+ * flash image would fetch from NOR again and again, and what they call for every block: a call
+ * between flash and SDRAM costs two cache misses more, as it goes through a table of addresses
+ * (doc/image-layout.md "Far calls"). fw89_os_start() copies .sdram_text with
  * .data, before anything in it runs; nothing the boot runs before that may be listed here.
  * RAM-boot images run everything from SDRAM already and leave it in .text.
  */
@@ -50,7 +52,37 @@
 	X(*libjvm.a:Interpreter_arm.o) X(*libjvm.a:HotRoutines1.o) X(*libfw89_javad.a:*) \
 	X(*libarch.a:dsp.o) X(*libarch.a:arm_vectors.o) X(*libarch.a:pmb887x_irq.o) \
 	X(*libsched.a:sem_wait.o) X(*libc.a:sem_wait.o) X(*libc.a:lib_bsdmemcpy.o) \
-	X(*libc.a:lib_memmove.o) X(*libgcc.a:_arm_addsubdf3.o) X(*libgcc.a:_arm_muldivdf3.o)
+	X(*libc.a:lib_memmove.o) X(*libgcc.a:_arm_addsubdf3.o) X(*libgcc.a:_arm_muldivdf3.o) \
+	X(*libsched.a:sem_post.o) X(*libsched.a:sem_tickwait.o) X(*libsched.a:sem_trywait.o) \
+	X(*libsched.a:irq_dispatch.o) X(*libsched.a:clock_systime_ticks.o) \
+	X(*libsched.a:clock_systime_timespec.o) X(*libsched.a:clock_gettime.o) \
+	X(*libsched.a:sched_idletask.o) X(*libsched.a:task_gettid.o) X(*libsched.a:wd_start.o) \
+	X(*libsched.a:wd_cancel.o) X(*libsched.a:sig_pending.o) \
+	X(*libsched.a:sched_addreadytorun.o) X(*libsched.a:sched_removereadytorun.o) \
+	X(*libsched.a:sched_setpriority.o) X(*libc.a:sem_post.o) X(*libc.a:sem_trywait.o) \
+	X(*libc.a:arch_atomic.o) X(*libc.a:pthread_mutex.o) X(*libc.a:pthread_condclockwait.o) \
+	X(*libc.a:sig_emptyset.o) X(*libc.a:sig_nandset.o) X(*libc.a:task_gettid.o) \
+	X(*libarch.a:arm_checkstack.o) X(*libarch.a:arm_doirq.o) X(*libarch.a:arm_getintstack.o) \
+	X(*libarch.a:arm_syscall.o) X(*libarch.a:pmb887x_timer.o) X(*libarch.a:manager.o) \
+	X(*libarch.a:synth.o) X(*libarch.a:pcm.o) X(*libarch.a:fir.o) X(*libarch.a:bt_uart.o) \
+	X(*libsched.a:clock_sched_ticks.o) X(*libsched.a:sched_switchcontext.o) \
+	X(*libsched.a:pthread_setschedprio.o) X(*libc.a:lib_mutex.o) \
+	X(*libc.a:pthread_mutex_lock.o) X(*libc.a:pthread_mutex_unlock.o) \
+	X(*libc.a:pthread_condwait.o) X(*libc.a:pthread_condbroadcast.o) X(*libc.a:pthread_self.o) \
+	X(*libc.a:tls_getinfo.o) X(*libc.a:sig_isemptyset.o) X(*libcrypto.a:random_pool.o) \
+	X(*libarch.a:flac.o) X(*libarch.a:mic.o) X(*libfw89_bluetooth.a:audio.c.obj) \
+	X(*libfw89_bluetooth.a:link.c.obj) \
+	X(*libfw89_audiod_dsp.a:*) X(*libfw89_audiod_decoder.a:*_helix_dsp.c.obj) \
+	X(*libfw89_bluetooth.a:sbc_encoder.c.obj) X(*libfw89_bluetooth.a:bits.c.obj) \
+	X(*libfw89_helix.a:imdct*) X(*libfw89_helix.a:huffman.c.obj) \
+	X(*libfw89_helix.a:bitstream.c.obj) X(*libfw89_helix.a:dequant.c.obj) \
+	X(*libfw89_helix.a:noiseless.c.obj) X(*libfw89_helix.a:stproc.c.obj) \
+	X(*libfw89_helix.a:dct32*) X(*libfw89_helix.a:mp3dec.c.obj) \
+	X(*libfw89_helix.a:scalfact.c.obj) X(*libfw89_helix.a:dqchan.c.obj) \
+	X(*libfw89_helix.a:tns.c.obj) X(*libfw89_helix.a:aacdec.c.obj) \
+	X(*libfw89_helix.a:decelmnt.c.obj) X(*libfw89_helix.a:pns.c.obj) \
+	X(*libfw89_helix.a:polyphase*) X(*libfw89_helix.a:fft*) X(*libfw89_helix.a:buffers.c.obj) \
+	X(*libfw89_helix.a:dct4.c.obj) X(*libfw89_helix.a:subband.c.obj)
 #define SDRAM_TEXT_FILE(f) f
 #define SDRAM_TEXT_INPUT(f) f(.text .text.*)
 
