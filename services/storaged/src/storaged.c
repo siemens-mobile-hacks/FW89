@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -450,6 +451,16 @@ static void *detect_thread(void *arg) {
 	return NULL;
 }
 
+static int space(struct storaged_space *out) {
+	struct statfs st;
+	if (statfs("/data", &st))
+		return -errno;
+	uint64_t kib = (uint64_t)st.f_bavail * st.f_bsize / 1024;
+	*out = (struct storaged_space){.free_kib = kib > UINT32_MAX ? UINT32_MAX : (uint32_t)kib,
+	        .read_only = st.f_fsid.val[1] == 1};
+	return 0;
+}
+
 static void *request_thread(void *arg) {
 	struct bus_msg msg;
 
@@ -463,6 +474,10 @@ static void *request_thread(void *arg) {
 			struct storaged_card card;
 			storaged_get(&card);
 			bus_reply(g_bus, &msg, 0, &card, sizeof(card));
+		} else if (msg.h.type == STORAGED_REQ_SPACE) {
+			struct storaged_space room = {0};
+			int ret = space(&room);
+			bus_reply(g_bus, &msg, ret, &room, sizeof(room));
 		} else if (msg.h.type == STORAGED_REQ_FORMAT) {
 			bus_reply(g_bus, &msg, storaged_format(), NULL, 0);
 		} else if (msg.h.type == STORAGED_REQ_FORMAT_AT) {

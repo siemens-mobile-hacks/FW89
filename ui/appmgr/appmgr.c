@@ -2227,6 +2227,7 @@ uint32_t ui_appmgr_tick(void) {
 	next = ui_tick_min(next, ui_call_tick());
 	next = ui_tick_min(next, ui_ussd_tick());
 	next = ui_tick_min(next, ui_usb_tick());
+	next = ui_tick_min(next, ui_space_tick());
 	if (!UI_SHELL_ONLY) {
 		next = ui_tick_min(next, ui_ring_tick());
 		next = ui_tick_min(next, ui_alarm_tick());

@@ -1148,6 +1148,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		ui_usb_in(m);
 		return;
 	}
+	if (m->h.type == STORAGED_REQ_SPACE) {
+		ui_space_in(m);
+		return;
+	}
 	if (!card_in(m))
 		return;
 	ui_status_changed();
@@ -1185,6 +1189,7 @@ enum {
 	SYS_ICONS_LAST = SYS_ICONS + FW89_ICON_GROUPS - 1,
 	SYS_TIME_AUTO,
 	SYS_MESSAGE_NEW,
+	SYS_SPACE_LOW,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1213,6 +1218,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_STATUS, "icons_status", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
         SETTINGS_KEY_BOOL(SYS_MESSAGE_NEW, "message_new", 0), /* the envelope, over a restart */
+        SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1253,6 +1259,20 @@ void ui_message_new(bool on) {
 	ui_status_bar_changed();
 	if (!UI_SHELL_ONLY)
 		sys_store(SYS_MESSAGE_NEW, on);
+}
+
+/* In RAM too: the full disk may not take the setting. */
+static int8_t space_low = -1;
+
+bool ui_space_low(void) {
+	if (space_low < 0)
+		space_low = (int8_t)sys_int(SYS_SPACE_LOW);
+	return space_low;
+}
+
+void ui_space_low_set(bool low) {
+	space_low = low;
+	sys_store(SYS_SPACE_LOW, low);
 }
 
 int ui_theme_store(const char *variant) {

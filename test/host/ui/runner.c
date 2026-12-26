@@ -1208,6 +1208,15 @@ int main(int argc, char *argv[]) {
 				ui_sdk_bus_in(&m);
 				advance(100);
 			}
+		} else if (!strcmp(av[0], "space") && ac >= 2) {
+			/* "space KIB [ro]": storaged's answer about /data */
+			struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_REPLY,
+			                          .type = STORAGED_REQ_SPACE}};
+			struct storaged_space room = {.free_kib = (uint32_t)strtoul(av[1], NULL, 10),
+			                              .read_only = ac > 2};
+			memcpy(m.data, &room, sizeof(room));
+			ui_sdk_bus_in(&m);
+			advance(300);
 		} else if (!strcmp(av[0], "format") && ac == 3) {
 			/* "format refuse ERRNO", "format at PERCENT", "format done ERRNO" */
 			int n = atoi(av[2]);

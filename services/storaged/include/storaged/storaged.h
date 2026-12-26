@@ -70,6 +70,14 @@ struct storaged_format {
 
 static_assert(sizeof(struct storaged_format) <= BUS_PAYLOAD_MAX, "storaged format payload");
 
+/* The room on /data. Asked of storaged, because the question waits for a write that is under way. */
+struct storaged_space {
+	uint32_t free_kib; /* file data that still fits */
+	bool read_only;
+};
+
+static_assert(sizeof(struct storaged_space) <= BUS_PAYLOAD_MAX, "storaged space payload");
+
 enum storaged_usb_phase {
 	STORAGED_USB_OFF,          /* no cable, or no PC at its other end */
 	STORAGED_USB_LISTING,      /* the files are being listed for the PC */

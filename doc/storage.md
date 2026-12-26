@@ -296,6 +296,10 @@ says once a start that `/data` is read-only, and `statfs` has 1 in `f_fsid.val[1
   On the stock's volumes the reserves include 3/4 of the stock's own (about 300 KiB on the EL71's
   FFS_0): the stock stops, or logs an error, with less.
   `sieffs_obex_space` gives the stock's own calculation.
+- **Low space:** while the screen is lit, the UI asks storaged once a minute for the room on `/data`
+  (`ui/sdk/space.c`). Under 256 KiB, an erase block of the EL71, it shows one notice, because writes
+  then wait for reclaims and soon fail. The next one comes only after there were 512 KiB free again,
+  also over a restart (setting `space_low`). A read-only `/data` isn't reported.
 - **A full `/data` can always delete.** Every other write leaves room for the directory record a
   delete writes, or is refused with `ENOSPC`. On a fragmented full volume, writes are therefore
   refused a little earlier. A volume that an older driver filled may still refuse a delete until
