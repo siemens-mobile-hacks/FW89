@@ -24,11 +24,14 @@ knows the facts, before .data and .bss exist.
    the SDRAM size (the controller probe of hal/src/boot/ebu.c: "ram probed"),
    the PMIC's ID ("light: PMIC ID=") and the display bridge, from its product
    code register 0000 after reset ("generic: bridge register 0000 ="): 706A or
-   706B (bits 1-0 are the revision) is the S1D13732. With 16 MiB of SDRAM that
-   is the CX75's and M75's wiring; with 8 MiB the S65 family's, driven in 16-bit
-   mode with its LR38826 path ([sgold-s66-card.md](sgold-s66-card.md) "The
-   bridge's name"). Anything else, and a phone whose model has a board, keeps the
-   template's path. The panel itself is then found by the straps of that path
+   706B (bits 1-0 are the revision) is the S1D13732. It is in the CX75 and M75
+   and, wired otherwise, in the S65 family
+   ([sgold-s66-card.md](sgold-s66-card.md) "The bridge's name"), so a template
+   with a 16-bit bridge keeps its path. With an 8-bit template, 16 MiB of SDRAM
+   means the CX75's wiring and 8 MiB the S65's; no emulator board shows the
+   latter
+   ([every part probes as 16 MiB](../emu-gaps/2026-12-17-sdram-geometry-never-aliases.md)). Anything else, and a phone whose model has
+   a board, keeps the template's path. The panel itself is then found by the straps of that path
    ([sgold-small-panels.md](sgold-small-panels.md)).
 5. Assumed from the template and listed in the banner's second line: keypad,
    display path (panel), light and audio. The line also says which board facts

@@ -832,8 +832,8 @@ static bool small_write(unsigned x, unsigned y, unsigned w, unsigned h, const ui
 
 /* A phone that matched no board (hal_sgold_generic()): the S1D13732 answers its product code, the
  * bridge of the 8-bit phones doesn't (doc/hw/sgold-generic.md). Read once, in 16-bit mode, after the
- * reset. The S65 family has the same chip, wired for the LR38826 path; the Sirius phones are the
- * ones with 16 MiB. */
+ * reset. The S65 family has the same chip, wired for the LR38826 path, so a 16-bit board of the same
+ * mobile type is kept; otherwise the Sirius phones are the ones with 16 MiB. */
 #define S1D13732_PRODUCT 0x1c1a /* bits 15-2, without the revision */
 
 static void probe_bridge(bool wide) {
@@ -842,7 +842,7 @@ static void probe_bridge(bool wide) {
 		serial_mode(true);
 	bool ok = bridge_read(0, &code);
 	hal_log(HAL_LOG_INFO, "generic: bridge register 0000 = %04x%s", code, ok ? "" : " (timeout)");
-	if (ok && code >> 2 == S1D13732_PRODUCT) {
+	if (ok && code >> 2 == S1D13732_PRODUCT && !wide) {
 		if (fw89_board()->ram_size >= 16u << 20)
 			hal_sgold_generic_bridge(FW89_BRIDGE_S1D13732, true, FW89_PANEL_SSD1286);
 		else
