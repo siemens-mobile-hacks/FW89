@@ -66,7 +66,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages speeddial contacts)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls speeddial contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
@@ -167,6 +167,7 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
+		"${FW89_ROOT}/apps/settings/phone.c" "${FW89_ROOT}/apps/settings/network.c" phone_model.c
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
@@ -182,6 +183,10 @@ foreach(board el71 s75)
 		SCHEMES_DIR="${schemes}" ICONS_DIR="${schemes}/icons" ICONS_ROM_DIR="${icon_rom}")
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${sname} PRIVATE ${UI_SANITIZE} -Wl,--wrap=fw89_sys_set,--wrap=fw89_sys_get,--wrap=fw89_sys_reset,--wrap=fw89_fs_space,--wrap=ui_theme_store,--wrap=ui_icons_store)
+	target_link_options(${sname} PRIVATE -Wl,--wrap=fw89_telephony_sim_lock,--wrap=fw89_fdn_count
+		-Wl,--wrap=fw89_fdn_get,--wrap=fw89_fdn_switch,--wrap=fw89_fdn_write
+		-Wl,--wrap=phone_access_get,--wrap=phone_access_set,--wrap=phone_network_search,--wrap=phone_network_choose
+		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
@@ -206,6 +211,14 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix paired-)
 	set_tests_properties(ui.paired.${board} PROPERTIES ENVIRONMENT
 		"FW89_TEST_BT=1;FW89_TEST_PAIRED=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.phone.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/phone.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix phone-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.auto_answer.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/auto-answer.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix answer-)
+	set_tests_properties(ui.phone.${board} ui.auto_answer.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.history.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/history.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix history-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -456,6 +469,7 @@ foreach(board el71 s75)
 	set(cname ui_contacts_${board})
 	add_executable(${cname} runner.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
+		"${FW89_ROOT}/apps/calls/calls.c"
 		"${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_pick_srcs} ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" "${gen}/ui_tokens.h")
 	add_dependencies(${cname} fw89_build_info_${board})
@@ -480,7 +494,17 @@ foreach(board el71 s75)
 	add_test(NAME ui.messages.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/messages.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/messages-${board}" --data --prefix messages-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.contacts.${board} ui.alerts.${board} ui.messages.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.second_call.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/second-call.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/second-${board}" --prefix second-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.call_list.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-list.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-list-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.call_lost.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-lost.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/lost-${board}" --prefix call-lost-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.contacts.${board} ui.alerts.${board} ui.messages.${board} ui.call_list.${board}
+		ui.second_call.${board} ui.call_lost.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
 	set(tname ui_viewer_${board})
@@ -572,7 +596,8 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/apps/speeddial/speeddial.c" "${FW89_ROOT}/apps/alarm/alarm.c"
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
-		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
+		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/phone.c"
+		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c"
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" "${gen}/ui_tokens.h")
@@ -673,12 +698,14 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list phone)
 			set(texts ui_settings_${board})
 			if(walk MATCHES "^(errors|shell|idle|developer)$")
 				set(texts ui_host_${board})
 			elseif(walk MATCHES "^alarm")
 				set(texts ui_pictures_${board})
+			elseif(walk STREQUAL "call-list")
+				set(texts ui_contacts_${board})
 			endif()
 			add_test(NAME ui.texts_${lang}_${walk}.${board} COMMAND ${texts} --texts ${lang}
 				--walk "${FW89_ROOT}/test/ui/${walk}.walk" --root "${FW89_ROOT}" --data
@@ -837,6 +864,16 @@ target_compile_options(test_t9_packages PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} $
 target_link_options(test_t9_packages PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_t9_packages PRIVATE fw89_text fw89_safefile Threads::Threads)
 add_test(NAME ui.test_t9_packages COMMAND test_t9_packages)
+
+add_executable(test_call_log test_call_log.c "${FW89_ROOT}/ui/sdk/call_log.c" "${FW89_ROOT}/sdk/src/fs.c")
+set_target_properties(test_call_log PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_call_log PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_call_log PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_link_libraries(test_call_log PRIVATE fw89_safefile fw89_path fw89_text)
+target_compile_options(test_call_log PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(test_call_log PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_call_log COMMAND test_call_log "${CMAKE_CURRENT_BINARY_DIR}/call-log-work")
 
 add_executable(test_target test_target.c "${FW89_ROOT}/ui/sdk/speed.c"
 	"${FW89_ROOT}/ui/sdk/menu_store.c" "${FW89_ROOT}/ui/sdk/target_file.c" "${FW89_ROOT}/sdk/src/fs.c"

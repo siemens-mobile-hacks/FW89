@@ -512,6 +512,8 @@ void ui_call_state(const struct fw89_call *c);
 void ui_call_event(const struct fw89_call *c);
 /* The idle screen's digit, or the Send key (NULL): the dialler. */
 void ui_call_open_dialler(const char *digit);
+/* The idle screen's Send key: the dialled calls, or the dialler without the Calls app. */
+void ui_call_open_list(void);
 void ui_call_close_dialler(void);
 fw89_screen *ui_call_screen(void);
 fw89_screen *ui_dial_screen(void);
@@ -521,7 +523,9 @@ fw89_screen *ui_dial_screen(void);
 void ui_call_show_ussd(void);
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
-bool ui_call_live(void);    /* on the screen, and not over */
+bool ui_call_live(void);    /* on the screen or left for a second number, and not over */
+void ui_call_return(void);  /* the call screen in front again when what it was left for is gone */
+bool ui_call_dial_in_front(void); /* the dialler, over any app: for a second number */
 void ui_call_key(const struct fw89_key *k);
 void ui_call_audio(bool speaker, bool muted); /* audiod switched them */
 uint32_t ui_call_tick(void);
@@ -533,6 +537,8 @@ bool ui_sim_code_complete(const char *text);
 int ui_sim_code_send(const char *text);
 void ui_sim_code_result(uint8_t op, uint8_t result, uint8_t tries);
 void ui_sim_code_puk_result(uint8_t result, uint8_t tries);
+/* TELEPHONY_EVT_NETWORK (ui/appmgr/network.c) */
+void ui_network_event(void);
 /* app: the one in front, which the answer is shown over, or NULL from the dialler. */
 void ui_ussd_start(const char *code, fw89_app *app);
 bool ui_ussd_over(const fw89_app *app);
@@ -754,6 +760,9 @@ void ui_app_pause_front(void);
 void ui_notice_show(const char *title, const char *text);
 /* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
 void ui_notice_replace(const char *title, const char *text);
+/* The left softkey of the notice with this title: it closes and run() goes on. LABEL is a
+   translation too. */
+void ui_notice_action(const char *title, const char *label, void (*run)(void));
 bool ui_notice_unread(const char *title);
 void ui_notice_close(const char *title);
 bool ui_error_shown(void);

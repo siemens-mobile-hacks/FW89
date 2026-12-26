@@ -1709,3 +1709,18 @@ See [gsm.md](gsm.md).
 - A cell that doesn't allow the re-establishment isn't tried (TS 45.008). No such check was found in the stock.
 
 See [gsm.md](gsm.md#a-lost-radio-link).
+
+## D176. The call lists are FW89's own files
+
+`/data` keeps one file for each list (dialled, received, missed), written once when a call ends. The stock's
+own lists are neither read nor changed.
+
+## D177. No table of access points
+
+The access point is `internet` until the user enters another one. FW89 doesn't have the stock's table of access
+points by network: such a table ages, and a wrong entry is harder to notice than a missing one.
+
+## D178. Automatic answer is for wired headsets
+
+As in the stock, a call is answered after 11 s with a wired headset plugged in, and only when the setting is on
+(it is off by default). A Bluetooth headset has its own button for that.

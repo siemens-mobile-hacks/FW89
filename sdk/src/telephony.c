@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <string.h>
 #include <sys/types.h>
 
@@ -14,11 +15,13 @@
 #include <fw89/sms.h>
 #include <fw89/sim_menu.h>
 #include <fw89/ussd.h>
+#include <fw89/system/phone.h>
 #ifdef FW89_SDK_MESSAGING
 #include <telephony/sms.h>
 #include <telephony/broadcast.h>
 #include <telephony/menu.h>
 #include <telephony/ussd.h>
+#include <telephony/network.h>
 #endif
 #include <telephony/telephony.h>
 
@@ -363,6 +366,70 @@ int fw89_fdn_write(unsigned place, const char *name, const char *number, const c
 	return name && number ? telephony_fdn_write(place, name, number, pin2) : -EINVAL;
 }
 
+_Static_assert(sizeof(struct phone_access) == sizeof(struct telephony_access) &&
+               offsetof(struct phone_access, password) == offsetof(struct telephony_access, password) &&
+               sizeof(struct phone_network) == sizeof(struct telephony_network) &&
+               offsetof(struct phone_network, name) == offsetof(struct telephony_network, name) &&
+               sizeof(struct phone_networks) == sizeof(struct telephony_networks) &&
+               offsetof(struct phone_networks, last) == offsetof(struct telephony_networks, last) &&
+               (int)PHONE_NETWORK_NO_SIM == (int)TELEPHONY_NETWORK_NO_SIM,
+               "fw89/system/phone.h mirrors telephony/network.h");
+
+int phone_access_get(struct phone_access *out) {
+	struct telephony_access a;
+	int ret = telephony_access_get(&a);
+
+	memcpy(out, &a, sizeof(a));
+	memset(&a, 0, sizeof(a));
+	return ret;
+}
+
+int phone_access_set(const struct phone_access *a) {
+	struct telephony_access to;
+
+	if (!a)
+		return telephony_access_set(NULL);
+	memcpy(&to, a, sizeof(to));
+	int ret = telephony_access_set(&to);
+	memset(&to, 0, sizeof(to));
+	return ret;
+}
+
+int phone_network_search(void) {
+	return telephony_network_search();
+}
+
+int phone_network_choose(const struct phone_network *n) {
+	struct telephony_network to;
+
+	memcpy(&to, n, sizeof(to));
+	return telephony_network_choose(&to);
+}
+
+int phone_network_automatic(void) {
+	return telephony_network_automatic();
+}
+
+int phone_network_cancel(void) {
+	return telephony_network_cancel();
+}
+
+void phone_networks(struct phone_networks *out) {
+	struct telephony_networks n;
+
+	telephony_networks(&n);
+	memcpy(out, &n, sizeof(*out));
+}
+
+int phone_network_get(unsigned index, struct phone_network *out) {
+	struct telephony_network n;
+	int ret = telephony_network_get(index, &n);
+
+	if (ret == 0)
+		memcpy(out, &n, sizeof(*out));
+	return ret;
+}
+
 int fw89_sms_flash(struct fw89_sms *out) {
 	struct telephony_sms m;
 	int rc = out ? telephony_sms_flash(&m) : -EINVAL;
@@ -389,6 +456,43 @@ int fw89_network_name(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_N
 	(void)name;
 	(void)provider;
 	return -ENOSYS;
+}
+
+int phone_access_get(struct phone_access *out) {
+	memset(out, 0, sizeof(*out));
+	return -ENOSYS;
+}
+
+int phone_access_set(const struct phone_access *a) {
+	(void)a;
+	return -ENOSYS;
+}
+
+int phone_network_search(void) {
+	return -ENOSYS;
+}
+
+int phone_network_choose(const struct phone_network *n) {
+	(void)n;
+	return -ENOSYS;
+}
+
+int phone_network_automatic(void) {
+	return -ENOSYS;
+}
+
+int phone_network_cancel(void) {
+	return -ENOSYS;
+}
+
+void phone_networks(struct phone_networks *out) {
+	memset(out, 0, sizeof(*out));
+}
+
+int phone_network_get(unsigned index, struct phone_network *out) {
+	(void)index;
+	(void)out;
+	return -ENOENT;
 }
 
 int fw89_fdn_count(void) {

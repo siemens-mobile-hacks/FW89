@@ -33,7 +33,10 @@ time_t test_time(time_t *t);
 struct ui_power ui_power;
 struct ui_test_cfg ui_test = {.clock_min = -1};
 struct ui_call ui_call;
-bool ui_call_shown;
+
+bool ui_call_live(void) {
+	return ui_call.st.state != FW89_CALL_NONE && ui_call.st.state != FW89_CALL_ENDED;
+}
 static int64_t now_s, moves_s, rtc, rtc_started;
 static int64_t rtc_at_off;
 static uint32_t ms;

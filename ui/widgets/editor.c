@@ -763,10 +763,11 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		}
 	}
 	if (m->phone && (k->code == FW89_KC_HASH ||
-	                        (k->code == FW89_KC_STAR && k->type == FW89_KEY_LONG)))
+	                        (k->code == FW89_KC_STAR && (k->type == FW89_KEY_LONG || m->code))))
 		return true; /* no letters: nothing to choose */
 	if (m->phone && d == 0 && k->type == FW89_KEY_LONG) {
-		mt_hold_plus(m);
+		if (!m->code)
+			mt_hold_plus(m);
 		redraw(s);
 		return true;
 	}
@@ -898,7 +899,8 @@ static struct ui_editor *make(const struct fw89_editor_def *def, enum input inpu
 		e->m.names = true;
 		mt_recase(&e->m, false);
 	}
-	e->m.phone = input == PHONE;
+	e->m.code = e->secret && def->digits;
+	e->m.phone = input == PHONE || e->m.code; /* no letters */
 	if (def->digits || e->m.phone)
 		mt_set_mode(&e->m, MT_DIGITS);
 	e->prose = input == PROSE && !def->digits && !def->fat_name && !ext;
