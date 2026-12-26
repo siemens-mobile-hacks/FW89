@@ -218,6 +218,8 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 - **Without a cell** the phone rests 20 s between two searches of all bands. The stock's setting for
   60 s doesn't exist here.
 - **Refused areas are forgotten** every 12 hours, all at once.
+- **A better network** is searched for after 2 minutes, then at the SIM's interval: the home network in
+  its country, elsewhere the ones that the SIM's lists prefer there.
 
 ### SIM network lists
 
