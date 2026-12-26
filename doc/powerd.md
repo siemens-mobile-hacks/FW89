@@ -521,12 +521,15 @@ and it trips on in-pulse peaks FW89 may not sample.
 
 **Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
 the board temperature (`power_temperature_read()`) and runs one check on H and L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
-2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Two more inputs stand in for
-the stock's own:
+2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Three more inputs stand in
+for the stock's own:
 - **busy:** a call in any state from ringing or dialling to held, from `TELEPHONY_EVT_CALL`, for the
-  stock's layer-1 state 0x10, a dedicated channel (fact 49). This leaves out the stock's short
-  dedicated channels (location updates, SMS, supplementary services), during which FW89 stays on the
-  pulsed path;
+  stock's layer-1 state 0x10, a dedicated channel (facts 43, 49);
+- **channel:** a dedicated channel without a call (a location update, an SMS, a supplementary
+  service), as layer 23 has it at the check (`telephony_dedicated()`). It selects the on/off path only
+  while L is below 4100 mV: above that the on/off path would go on with the full current up to 4200,
+  without the in-pulse limit, and FW89 stays pulsed where the stock doesn't. It doesn't stretch the
+  deadline;
 - **the sampling health Q:** +1 per cycle with a battery sample and −1 per cycle without, 0–100,
   for the AMC's count (fact 42).
 
@@ -546,8 +549,8 @@ the stock's own:
 | Path | When | Ceiling | Each check | Complete |
 |---|---|---|---|---|
 | stepped | the board correction isn't 0 (below 20 or above 40 °C) | 450 mA (code 4) | L < 4100: I + 450, at most the ceiling; L > 4200: I − 450, or 0 when I ≤ 900 | I = 0 |
-| pulsed | not busy | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
-| on/off | busy | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
+| pulsed | else | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
+| on/off | busy, or channel with L < 4100 | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
 
 **The ceiling** is the path's at the start (fact 37). Later a change of path only lowers it: a charge
 begun with the board below 20 or above 40 °C stays at 400 mA to its end, as the stock's, and one whose

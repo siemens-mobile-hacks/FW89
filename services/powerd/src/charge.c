@@ -104,10 +104,12 @@ static bool temperature_ok(struct charge *c, const struct charge_in *in) {
 
 /* Fact 37: stepped when the board correction is non-zero (class 1's +0x14 and the row's +0x60
    are 0), pulsed when the layer-1 state isn't 0x10 (class 1 and the row allow it), else on/off. */
-static uint8_t choose_path(const struct charge_in *in) {
+/* The on/off path has no limit on the in-pulse peak (D121): only a call goes there near the top. Below
+   CHARGE_ON_MV both paths want about the full current. */
+static uint8_t choose_path(const struct charge_in *in, int low) {
 	if (correction(in->dk) != 0)
 		return POWERD_PATH_STEPPED;
-	return in->busy ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
+	return in->busy || (in->channel && low < CHARGE_ON_MV) ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
 }
 
 static unsigned path_ceiling(uint8_t path) {
@@ -130,7 +132,7 @@ static void start(struct charge *c, const struct charge_in *in, int high, int lo
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
 	c->current = 0;
-	c->path = choose_path(in);
+	c->path = choose_path(in, low);
 	c->ceiling = path_ceiling(c->path);
 	if (c->form == CHARGE_FORM_S66) {
 		/* Full current and half the duty unless H is at the pulsed path's limit already, then
@@ -221,7 +223,7 @@ static bool regulate_s66(struct charge *c, const struct charge_in *in, int high,
 
 /* One step of the regulator (facts 37, 38). Returns true when it is complete (full). */
 static bool regulate(struct charge *c, const struct charge_in *in, int high, int low) {
-	uint8_t path = choose_path(in);
+	uint8_t path = choose_path(in, low);
 	if (path != c->path)
 		enter_path(c, path);
 	if (c->form == CHARGE_FORM_S66)

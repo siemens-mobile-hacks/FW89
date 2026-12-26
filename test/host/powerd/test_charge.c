@@ -524,6 +524,33 @@ static void test_onoff(void) {
 	CHECK_INT(c.state, POWERD_CHARGE_FULL);
 }
 
+/* A dedicated channel without a call: on/off below 4100 mV only, with the pulsed path's peak limit
+   kept above it and no stretch of the deadline. */
+static void test_channel(void) {
+	struct charge c;
+	struct charge_in i = in(ROOM_DK, false);
+	i.channel = i.radio = true;
+	plugged(&c);
+	tick_in(&c, 3800, in(ROOM_DK, false));
+	uint32_t deadline = c.deadline;
+	c.duty = 80;
+	i.cycle = cycle(4099, 4180);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_ONOFF);
+	CHECK_INT(c.current, CHARGE_NO_LIMIT);
+	i.cycle = cycle(4100, 4300);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_PULSED);
+	CHECK(c.step.peak != 0);
+	CHECK(c.duty < 80); /* the duty from before the channel, not a new start */
+	CHECK_INT(c.deadline, deadline);
+	/* The stepped path stays: a cold board keeps its lower current. */
+	i.dk = 2880;
+	i.cycle = cycle(3900, 3950);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_STEPPED);
+}
+
 static void test_already_full(void) {
 	struct charge c;
 	plugged(&c);
@@ -1030,6 +1057,7 @@ int main(void) {
 	test_stepped();
 	test_ceiling();
 	test_onoff();
+	test_channel();
 	test_already_full();
 	test_temperature();
 	test_stale();

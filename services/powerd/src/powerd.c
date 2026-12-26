@@ -32,6 +32,7 @@
 #include <safefile/safefile.h>
 #include <powerd/off_limit.h>
 #include <storaged/storaged.h>
+#include <telephony/cell.h>
 #include <telephony/telephony.h>
 
 #include "core.h"
@@ -519,12 +520,23 @@ static bool read_temperature(int *dk) {
 	return true;
 }
 
+static bool channel_open(void) {
+#ifdef FW89_TELEPHONY
+	return telephony_dedicated();
+#else
+	return false;
+#endif
+}
+
 /* Every CHARGE_TICK_MS while a supply is in: a fresh temperature, then the check. */
 static void charge_check(uint32_t now) {
 	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
 		return;
 	P.next_charge = now + CHARGE_TICK_MS;
-	struct charge_in in = {.dk = -1, .busy = P.call_busy, .radio = telephony_radio_on()};
+	struct charge_in in = {.dk = -1,
+	        .busy = P.call_busy,
+	        .channel = channel_open(),
+	        .radio = telephony_radio_on()};
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
 	in.cycle = A.amc.last;

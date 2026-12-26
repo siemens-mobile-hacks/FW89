@@ -402,7 +402,8 @@ int amc_take_high(struct amc *a);
 struct charge_in {
 	bool temp_ok; /* the board temperature was read for this check */
 	int dk;       /* the board temperature, 0.1 K */
-	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
+	bool busy;    /* a call: the stock's layer-1 state 0x10 (fact 43) in every state of it (D98) */
+	bool channel; /* a dedicated channel is open, for a call or not: the stock's state 0x10 itself */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */
 	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
 	struct amc_cycle cycle; /* the last cycle with a battery sample, its high from amc_take_high();

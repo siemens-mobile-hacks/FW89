@@ -13,6 +13,12 @@
 #include <telephony/cell.h>
 #include <telephony/telephony.h>
 
+bool telephony_dedicated(void) {
+	struct l23_cell l23;
+
+	return telephony_radio_on() && osmo_l23_cell(&l23) == 0 && l23.dm;
+}
+
 int telephony_cell(struct telephony_cell *out) {
 	struct l23_cell l23;
 	struct gsm_l1_channel cell;
