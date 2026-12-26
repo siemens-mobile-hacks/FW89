@@ -860,6 +860,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   on the screen.
 - **The operator's name** on the home screen is the one the stock firmware shows with the same SIM,
   at home and, if possible, abroad, with the provider's name below it where the stock has it.
+- **Tones after a pause.** A contact with `p` and an extension reaches it: a call centre's menu takes the digits
+  about 3 s after it answers, and not before.
 - **USSD with letters:** an operator's menu that asks for a word takes it. A message that the
   network sends by itself (a balance after a call) appears with a sound.
 - **Voicemail notices** of the operator: the notice comes with a new voice message, and the tape icon in

@@ -391,6 +391,19 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 - Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
 
+### Pauses and tones
+
+A number may go on with a pause and tones: `5550100p12pp3#` calls `5550100`, and once the call is answered it
+waits 3 s, sends `12`, waits 6 s and sends `3#`. A held 0 after the first digit types the `p`, as the stock's `+`
+does. On hold the tones wait; when the call ends the rest is dropped.
+
+- Contacts, the call lists, the speed dial and shortcuts keep the whole number, at most 32 characters. Everything
+  else goes by the number alone: the call and its screen, fixed dialling, whose number it is, and the
+  recipient of a message.
+- From a vCard `p`, `,`, `w`, a `+` inside the number, RFC 3966's `;ext=` and a `;` before a digit (Android's and
+  Apple's "wait", kept as `w`) are read as pauses. A wait doesn't ask before it goes on. A number whose tones don't fit is imported without them, and
+  the import's result counts it as cut.
+
 ### USB drive
 
 `apps/usb` comes to the front by itself when a PC starts using the phone as a drive, and again when
@@ -756,8 +769,9 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
 - *Symbols* (`*`): the stock's table of the screen's size, then a row with `№ « »`. What a field refuses
   is dimmed and keeps its place.
 - *Phone numbers* (a message's recipient, a contact's number, speed dial; `fw89_number_push`): digits
-  only, and a held `0` at the start is `+`, as in the dialler. `#` does nothing, the symbol table offers
-  only `+ * #`, and the legend shows `*` *Symbols* and, while the field is empty, hold `0` `+`.
+  only, and a held `0` at the start is `+`, as in the dialler. Where a number may have tones (a contact, the
+  speed dial, a shortcut) a held `0` further on is a [pause](#pauses-and-tones). `#` does nothing, the symbol table offers
+  only `+ * #`, and the legend shows `*` *Symbols* and hold `0`: `+` while the field is empty, then *Pause*.
 - *Sentence case:* a sentence starts with `Abc`; a password doesn't.
 - *FAT names:* the 0 key leaves out, and the symbol table dims, the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
@@ -1151,7 +1165,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 | Id | Screen | Keys |
 |---|---|---|
-| `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
+| `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`, and after the first digit a [pause](#pauses-and-tones) `p`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
 | `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Reconnecting…*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number, the longest on three lines; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.

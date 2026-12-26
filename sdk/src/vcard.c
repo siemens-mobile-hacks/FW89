@@ -317,20 +317,46 @@ static const char *text(const char *s, char *out, size_t cap, bool list, bool li
 	return *s ? s + 1 : s;
 }
 
-bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1]) {
-	size_t n = 0;
-	bool digit = false;
-	if (!strncasecmp(s, "tel:", 4))
-		s += 4;
-	for (; *s && *s != ';'; s++) {
-		if (strchr(" -.()/\t", *s))
+/* A semicolon that is the wait of Android and iOS, and not a parameter's. */
+static bool waits(const char *s) {
+	return *s == ';' && s[1] && strchr("0123456789*#", s[1]);
+}
+
+/* The tones' part: p and w as they are, a comma and the Siemens phones' + as p, a wait as w.
+   False if there is something else in it, or no room. */
+static bool tones(const char *s, char out[FW89_NUMBER_MAX + 1], size_t n) {
+	for (; *s && (*s != ';' || waits(s)); s++) {
+		if (strchr(" -.()/\t\\", *s))
 			continue;
 		if (!strncmp(s, "\xC2\xA0", 2)) {
 			s++;
 			continue;
 		}
-		/* What follows a pause is dialled after the call connects, not part of the number. */
-		if (digit && strchr("pPwW,", *s))
+		char c = *s == ',' || *s == '+' || *s == 'P' ? 'p' : *s == 'W' || *s == ';' ? 'w' : *s;
+		if (!strchr("0123456789*#pw", c) || n == FW89_NUMBER_MAX)
+			return false;
+		out[n++] = c;
+	}
+	while (n && (out[n - 1] == 'p' || out[n - 1] == 'w'))
+		n--;
+	out[n] = 0;
+	return true;
+}
+
+bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1], bool *cut) {
+	size_t n = 0;
+	bool digit = false;
+	*cut = false;
+	if (!strncasecmp(s, "tel:", 4))
+		s += 4;
+	for (; *s && *s != ';'; s++) {
+		if (strchr(" -.()/\t\\", *s))
+			continue;
+		if (!strncmp(s, "\xC2\xA0", 2)) {
+			s++;
+			continue;
+		}
+		if (digit && strchr("pPwW,+", *s))
 			break;
 		if (!((*s >= '0' && *s <= '9') || *s == '*' || *s == '#' || (*s == '+' && !n)))
 			return false;
@@ -339,7 +365,17 @@ bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1]) {
 		digit |= *s >= '0' && *s <= '9';
 		out[n++] = *s;
 	}
+	/* RFC 3966's extension is dialled after the answer too. */
+	char extension[FW89_NUMBER_MAX + 2] = "p";
+	if (!strncasecmp(s, ";ext=", 5)) {
+		snprintf(extension + 1, sizeof(extension) - 1, "%s", s + 5);
+		s = extension;
+	}
 	out[n] = 0;
+	if (digit && *s && !tones(s, out, n)) {
+		*cut = true;
+		out[n] = 0;
+	}
 	return digit;
 }
 
@@ -348,10 +384,12 @@ bool vcard_number(const char *s, char out[FW89_NUMBER_MAX + 1]) {
 static void add_number(struct vcard_reader *r, const struct property *p, const char *value,
         struct fw89_contact *c) {
 	char number[FW89_NUMBER_MAX + 1];
-	if (!vcard_number(value, number)) {
+	bool cut;
+	if (!vcard_number(value, number, &cut)) {
 		r->cut |= *value != 0;
 		return;
 	}
+	r->cut |= cut;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++) {
 		if (!strcmp(c->numbers[i].number, number))
 			return;

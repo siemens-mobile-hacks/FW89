@@ -500,11 +500,14 @@ foreach(board el71 s75)
 	add_test(NAME ui.call_list.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-list.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-list-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.tones.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/tones.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/tones-${board}" --prefix tones-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.call_lost.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-lost.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/lost-${board}" --prefix call-lost-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.contacts.${board} ui.alerts.${board} ui.messages.${board} ui.call_list.${board}
-		ui.second_call.${board} ui.call_lost.${board} PROPERTIES ENVIRONMENT
+		ui.second_call.${board} ui.call_lost.${board} ui.tones.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
 	set(tname ui_viewer_${board})

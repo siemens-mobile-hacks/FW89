@@ -212,6 +212,21 @@ EL71. The menu of an active call has an entry that opens an empty dial input (`D
 one is still held, with none active or being dialled, `CallUI_OnCallReleased` (`A05BCE5A`) asks *Return to
 held call?* (text 0x2F8, `CallUI_AskReturnToHeldCall`, `A0663E86`).
 
+## Pauses in a number
+
+EL71. A pause is a `+` inside the number (BCD nibble 0xC; the digits' table `0123456789*#+BC`, `A09C8FD8`), and
+there may be several. The number editor puts it in (`NumEdit_EnterPause`, `A06646A8`).
+
+- `ccala_parse_dial_string` (`A09C1B46`) dials what stands before the first one
+  (`PhoneNumber_FindDtmfSeparator`, `A0937A38`), and the fixed dialling list is asked for that part
+  (`ccala_start_fdn_lookup`, `A09C2062`).
+- The rest is kept with the call (`CC_SetEntryDialSuffix`, `A0CE5CF8`) and handed out only once the call is
+  active (`cc_take_pending_dtmf_digits`, `A0D3654C`, state 4), through `CCALA_DtmfQueueDigits` (`A0D9E446`).
+- Each `+` is a wait of 3 s, any other character a tone after the one before it is done
+  (`CCALA_DtmfSendDigitOrPause`, `A0D9E334`).
+- The vCard import keeps only `0123456789*#+?` of a number (`IrMCConv_SetPhoneField`, `A09D86E2`): of
+  `5550100p12` and `5550100,12` it makes `555010012`. FW89 reads both as a pause.
+
 ## Automatic answer
 
 EL71. It is a setting of the *Headset* and *Car Kit* profiles (menus `A07DADAA`, `A07DADA0`; toggle
