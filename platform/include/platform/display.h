@@ -110,3 +110,8 @@ int display_keypad_light(bool lit);
 /* Final step before reset. EL71 rejects further light-on requests and checks that
  * EXTBOOST_EN reads clear. On failure switch off instead of resetting the GPIOs. */
 int display_backlight_prepare_reset(void);
+
+/* Shared boost and, on S75, shared display pins. */
+bool display_torch_available(void);
+bool display_torch_on(void);
+int display_torch_set(bool enable);

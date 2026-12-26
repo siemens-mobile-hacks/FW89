@@ -3,8 +3,8 @@
  * hal/light (hal/src/light/light.c) on a fake PMIC whose writes can fail: every "on" after an
  * "off" or after a failed write must leave the light block lit as the stock's on sequence does
  * (doc/hw/display.md facts 33-35: PWM1 = level, LIGHT_ENABLE 07, LIGHT_CONTROL 3E, LIGHT_ENABLE
- * 05, PWM2 = level), also at the level it had before. On the S75 only while the W2182 holds the flash LED off
- * (D46). Built once per board.
+ * 05, PWM2 = level), also at the level it had before. On the S75 only while the W2182 holds the
+ * flash LED off (D46). Built once per board.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -96,7 +96,16 @@ int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
 	return 0;
 }
 
-bool hal_w2182_flash_held_off(void) {
+static bool bridge_led;
+
+int hal_w2182_torch(bool enable) {
+	if (!held_off)
+		return -EIO;
+	bridge_led = enable;
+	return 0;
+}
+
+bool hal_w2182_boost_safe(void) {
 	return held_off;
 }
 
@@ -322,7 +331,70 @@ static void test_other_path(void) {
 	CHECK(hal_light_init() == 0);
 }
 
+int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
+	CHECK_INT(addr, FW89_BOARD_PMIC_I2C_ADDR);
+	return hal_pmic_write(reg, value);
+}
+
+static void check_switch(bool enable) {
+	CHECK_INT(hal_light_torch_on(), enable);
+	if (fw89_board()->light_torch == FW89_LIGHT_TORCH_W2182)
+		CHECK_INT(bridge_led, enable);
+#ifdef FW89_GPIO_LED_FL_EN
+	else {
+		CHECK_INT(gpio[FW89_GPIO_LED_FL_EN], enable ? 0x700 : 0x500);
+		CHECK_INT(gpio[FW89_GPIO_LED_FL_TRIG], 0x500);
+	}
+#endif
+}
+
+static void test_torch(void) {
+	CHECK_INT(hal_light_init(), 0);
+	if (fw89_board()->light_torch == FW89_LIGHT_TORCH_NONE) {
+		int before = writes;
+		CHECK_INT(hal_light_torch(true), -ENODEV);
+		CHECK_INT(writes, before);
+		return;
+	}
+	for (unsigned order = 0; order < 4; order++) {
+		if (order & 1)
+			CHECK_INT(hal_light_display(32), 0);
+		CHECK_INT(hal_light_torch(true), 0);
+		check_switch(true);
+		CHECK_INT(pmic[CONTROL], 0x3e);
+		if (!(order & 1))
+			CHECK_INT(hal_light_display(32), 0);
+		CHECK(lit(32));
+		if (order & 2) {
+			CHECK_INT(hal_light_display(0), 0);
+			CHECK_INT(pmic[PWM1], 0);
+			CHECK_INT(pmic[D1094XX_LIGHT_PWM2], 0);
+			CHECK_INT(pmic[CONTROL], 0x3e);
+			check_switch(true);
+			CHECK_INT(hal_light_torch(false), 0);
+		} else {
+			CHECK_INT(hal_light_torch(false), 0);
+			CHECK(lit(32));
+			CHECK_INT(hal_light_display(0), 0);
+		}
+		check_switch(false);
+		CHECK(dark());
+	}
+	for (int i = 0; i < 3; i++) {
+		fail_in = i;
+		fail_applied = true;
+		CHECK_INT(hal_light_torch(true), -ETIMEDOUT);
+		check_switch(false);
+		CHECK(dark());
+	}
+	CHECK_INT(hal_light_torch(true), 0);
+	hal_light_crash_off();
+	CHECK(fw89_board()->light_torch == FW89_LIGHT_TORCH_W2182 ? dark() : gpio[63] == 0x500);
+	CHECK_INT(hal_light_torch(false), 0);
+}
+
 int main(void) {
+	test_torch();
 	test_on_off_on();
 	test_failed_on();
 	test_settle();

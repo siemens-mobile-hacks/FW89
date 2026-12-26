@@ -403,7 +403,7 @@ switch-off yet. A charge-only start boots no DSP until END is held, and removing
 off. Defaults: brightness 5, backlight 30 s, automatic key lock off.
 How the level is estimated: D141. Rules and numbers: [powerd.md](powerd.md).
 
-## D46. S75: the backlight boost starts only while the W2182 holds the flash LED off
+## D46. S75 verifies the flash LED switch before enabling the shared boost
 
 VBOOST also feeds the camera flash LED, whose switch is the W2182's GPIO3. The boost may start only
 after `hal_w2182_gpio_safe()` read GPIO3 back as an output driven low, in RAM and flash builds.
@@ -411,6 +411,12 @@ Otherwise the chip is powered down: a RAM boot has no display, and a flash build
 backlight refused (-EPERM). RAM boots write only W2182 values traced from the stock, and hardware
 probes are single-purpose HAL-test payloads from `os/bare/build.sh`'s `ram_suites` list. Before
 writing the chip's registers 0x408–0x418 with other values, read GPIO3's pin function back again.
+After startup, an explicit [flashlight](hw/torch-control.md) request can raise GPIO3 while
+GPIO17 and GPIO18 remain low. The driver verifies the requested output before allowing
+VBOOST. A mismatch cuts power to the LEDs. The display and torch share the converter,
+and the panel lock excludes DIF transfers during W2182 access. The EL71 uses its own
+steady switch on GPIO63. E71 and S68 have no flashlight. The flashlight stays on at
+screen timeout and turns off at the low-battery alert, reset, update or switch-off.
 Facts and tools: [hw/w2182.md](hw/w2182.md).
 
 ## D47. Time follows the STM; every RAM-boot session can end without a battery pull

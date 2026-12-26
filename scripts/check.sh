@@ -305,6 +305,8 @@ emu_tests() {
 	emu_test --alone power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
+	# The steady LED stays lit through display blank and wake.
+	emu_test torch 'el71 s75' '^(FAIL|PASS)' test/emu/torch_test.py --no-build
 	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \

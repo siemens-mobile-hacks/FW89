@@ -87,7 +87,7 @@ static const struct w2182_io io = {
 };
 
 static bool chip_ok;
-static bool flash_held_off;
+static bool flash_verified, torch;
 static bool bypassed;
 
 /* After writes the stock makes before its GPIO block: GPIO3 must still read as held low. */
@@ -97,9 +97,10 @@ static int recheck_flash(uint32_t *gpio_0_15) {
 
 	if (gpio_0_15)
 		*gpio_0_15 = lo;
-	if (ret == 0 && (lo & (HAL_W2182_GPIO3_OE | HAL_W2182_GPIO3_LEVEL)) != HAL_W2182_GPIO3_OE)
+	uint32_t wanted = HAL_W2182_GPIO3_OE | (torch ? HAL_W2182_GPIO3_LEVEL : 0);
+	if (!ret && (lo & (HAL_W2182_GPIO3_OE | HAL_W2182_GPIO3_LEVEL)) != wanted)
 		ret = -EIO;
-	flash_held_off = flash_held_off && ret == 0;
+	flash_verified = flash_verified && ret == 0;
 	/* The boost may already be on (the display's backlight): off before anything else. */
 	if (ret < 0)
 		(void)hal_light_boost_off();
@@ -108,7 +109,8 @@ static int recheck_flash(uint32_t *gpio_0_15) {
 
 int hal_w2182_power_up(uint32_t *id) {
 	/* The reset pulse puts GPIO3 back at its reset state. */
-	flash_held_off = false;
+	torch = false;
+	flash_verified = false;
 	bypassed = false;
 	if (NOT_S75 || hal_light_boost_off() < 0) {
 		if (id)
@@ -127,12 +129,52 @@ int hal_w2182_gpio_safe(uint32_t *gpio_0_15, uint32_t *gpio_16_31) {
 	if (bypassed)
 		return -EBUSY;
 	const int ret = w2182_seq_gpio_safe(&io, gpio_0_15, gpio_16_31);
-	flash_held_off = ret == 0;
+	torch = false;
+	flash_verified = ret == 0;
 	return ret;
 }
 
 bool hal_w2182_flash_held_off(void) {
-	return flash_held_off;
+	return flash_verified && !torch;
+}
+
+bool hal_w2182_boost_safe(void) {
+	return flash_verified && (!torch || hal_light_torch_on());
+}
+
+int hal_w2182_torch(bool enable) {
+	if (!chip_ok || !flash_verified || !bypassed) {
+		if (!enable) {
+			flash_verified = false;
+			(void)hal_light_boost_off();
+		}
+		return -ENODEV;
+	}
+	int ret = hal_w2182_bypass(false);
+	uint32_t pins = 0, triggers = 0;
+	if (!ret)
+		ret = hal_w2182_read(HAL_W2182_REG_GPIO_16_31, &triggers);
+	/* GPIO17 and 18 must be outputs at zero. Never change the flash trigger. */
+	if (!ret && (triggers & 0x00060006u) != 0x00060000u)
+		ret = -EIO;
+	if (!ret)
+		ret = hal_w2182_read(HAL_W2182_REG_GPIO_0_15, &pins);
+	if (!ret) {
+		uint32_t next = enable ? pins | HAL_W2182_GPIO3_LEVEL : pins & ~HAL_W2182_GPIO3_LEVEL;
+		ret = hal_w2182_write(HAL_W2182_REG_GPIO_0_15, next);
+		if (!ret) {
+			torch = enable;
+			ret = recheck_flash(NULL);
+		}
+	}
+	int back = hal_w2182_bypass(true);
+	if (!ret)
+		ret = back;
+	if (ret && flash_verified) {
+		flash_verified = false;
+		(void)hal_light_boost_off();
+	}
+	return ret;
 }
 
 int hal_w2182_read(uint32_t reg, uint32_t *value) {
@@ -161,7 +203,8 @@ int hal_w2182_write(uint32_t reg, uint32_t value) {
 
 void hal_w2182_power_down(void) {
 	chip_ok = false;
-	flash_held_off = false;
+	torch = false;
+	flash_verified = false;
 	bypassed = false;
 	if (NOT_S75)
 		return;
@@ -311,7 +354,8 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 
 	if (!r)
 		r = &local;
-	flash_held_off = false;
+	torch = false;
+	flash_verified = false;
 	bypassed = false;
 	if (NOT_S75) {
 		r->power_up = -ENODEV;
@@ -323,8 +367,8 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 		return -ENODEV;
 	}
 	/*
-	 * FW89 may start from a running stock (the memory card boot) with VBOOST on and the chip set up;
-	 * the power-up's reset would then light the flash LED (doc/hw/board-s75.md fact 47).
+	 * FW89 may start from a running stock (the memory card boot) with VBOOST on and the chip set
+	 * up; the power-up's reset would then light the flash LED (doc/hw/board-s75.md fact 47).
 	 */
 	if (hal_light_boost_off() < 0) {
 		r->power_up = -EIO;
@@ -342,7 +386,8 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 	const int ret = w2182_seq_hold_flash_off(&io, r);
 	/* On a failure the sequence powered the chip down. */
 	chip_ok = ret == 0;
-	flash_held_off = ret == 0;
+	torch = false;
+	flash_verified = ret == 0;
 	return ret;
 }
 
@@ -359,6 +404,15 @@ int hal_w2182_gpio_safe(uint32_t *gpio_0_15, uint32_t *gpio_16_31) {
 		*gpio_0_15 = 0;
 	if (gpio_16_31)
 		*gpio_16_31 = 0;
+	return -ENODEV;
+}
+
+bool hal_w2182_boost_safe(void) {
+	return false;
+}
+
+int hal_w2182_torch(bool enable) {
+	(void)enable;
 	return -ENODEV;
 }
 

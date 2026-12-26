@@ -71,6 +71,8 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 		hal_log(HAL_LOG_ERR, "update: the file can't be located (%d), restarting", ret);
 		power_restart();
 	}
+	if (display_torch_on() && display_torch_set(false) < 0)
+		power_off();
 	power_charge_end();
 	dsp_pcm_shutdown();
 #if defined(FW89_DIRECT_CAMERA)

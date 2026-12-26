@@ -153,7 +153,7 @@ static bool boost_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg
 	             (reg == D1094XX_LIGHT_CONTROL && value == stock->light_boost);
 
 	if (fw89_board_is(FW89_PHONE_S75))
-		return boost && hal_w2182_flash_held_off();
+		return boost && hal_w2182_boost_safe();
 	return boost;
 }
 

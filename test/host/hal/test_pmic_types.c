@@ -97,7 +97,7 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	(void)fmt;
 }
 
-bool hal_w2182_flash_held_off(void) {
+bool hal_w2182_boost_safe(void) {
 	return true;
 }
 

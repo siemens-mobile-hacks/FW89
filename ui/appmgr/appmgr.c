@@ -21,6 +21,7 @@
 #include <fw89/system/store.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
+#include <platform/display.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
@@ -1151,11 +1152,34 @@ static void profile_menu(fw89_screen *s) {
 	        profile_chosen);
 }
 
-enum { POWER_OFF, POWER_RESTART, POWER_GSM, POWER_PROFILE, POWER_ROWS };
+enum {
+	POWER_OFF,
+	POWER_RESTART,
+	POWER_GSM,
+	POWER_PROFILE,
+	POWER_TORCH,
+	POWER_ROWS
+};
 
 static bool power_has(int row) {
 	return row == POWER_OFF || (row == POWER_RESTART && UI_HAS_RESTART) ||
-	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI);
+	       (row == POWER_GSM && UI_HAS_GSM) || (row == POWER_PROFILE && !S66_RAM_UI) ||
+	       (row == POWER_TORCH && display_torch_available());
+}
+
+static void torch_switch(void) {
+	bool enable = !display_torch_on();
+	if (enable && !ui_status.charging && ui_status.battery <= 10) {
+		ui_error_show(ui_tr("ui.torch_low"));
+		return;
+	}
+	int ret = display_torch_set(enable);
+	if (ui_test.trace)
+		printf("ui: torch %s %d\n", enable ? "on" : "off", ret);
+	if (ret)
+		ui_error_show(ui_tr("ui.torch_failed"));
+	else
+		ui_toast_show(ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_NONE);
 }
 
 static void power_chosen(fw89_screen *s, int index) {
@@ -1168,6 +1192,8 @@ static void power_chosen(fw89_screen *s, int index) {
 			ui_restart();
 		else if (row == POWER_GSM)
 			gsm_switch();
+		else if (row == POWER_TORCH)
+			torch_switch();
 		else
 			profile_menu(s);
 	}
@@ -1178,7 +1204,8 @@ static void power_menu(fw89_screen *s) {
 	snprintf(profile, sizeof(profile), "%s: %s", ui_tr("sound.profile"),
 	        fw89_profile_name(fw89_profile_current()));
 	const char *all[POWER_ROWS] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile};
+	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off"), profile,
+	        ui_tr(display_torch_on() ? "ui.torch_off" : "ui.torch_on")};
 	const char *items[POWER_ROWS];
 	unsigned n = 0;
 	for (int row = 0; row < POWER_ROWS; row++)

@@ -20,6 +20,31 @@ key end
 expect home+sheet
 key end                       # END again closes it
 expect home
+# The fifth row selects the steady rear LED, also from the numerical shortcut.
+key end
+key 5
+expect home+toast
+shot torch-on
+key end
+expect home+sheet
+key down
+key down
+key down
+key down
+shot torch-menu
+key center
+expect home+toast
+shot torch-off
+key end
+key soft_right
+expect home
+status batt=9 charging=0
+key end
+key 5
+expect home+error
+key soft_right
+expect home
+status batt=76
 # Covered while open (Now playing, a call): closed, so END never finds it on another row.
 key end
 key down
