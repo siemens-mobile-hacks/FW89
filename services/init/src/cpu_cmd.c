@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 cpu-info [reset]: the CPU clock governor's counts since boot or the last reset (D70).
+ * fw89 cpu-info [reset|threads]: the CPU clock governor's counts since boot or the last reset (D70).
  * fw89 governor on|off: the governor's runtime switch, for the owner's battery A/B test.
  * fw89 cpu max [208|104|52]: the running clock's cap (D65), until the next start; Settings >
  * Processor keeps one. Without a value, prints it.
@@ -19,6 +19,8 @@
  *   cpu-info: request audio=<level|-> l1=... java=... sim=...   (each client's floor for the
  *             waits; sim's lifts the running clock too)
  *   cpu-info: reset
+ *   cpu-info: threads <name>=<percent> ...   (`cpu-info threads`: the busiest since the last call or
+ *             audiod's last report)
  *   governor: <on|off>
  *   cpu: max=<208|104|52> cpu_mhz=<n> ahb_mhz=<n>
  */
@@ -45,6 +47,12 @@ int cpu_info_cmd(int argc, char *argv[]) {
 	if (argc == 2 && strcmp(argv[1], "reset") == 0) {
 		cpu_stats_reset();
 		printf("cpu-info: reset\n");
+		return 0;
+	}
+	if (argc == 2 && strcmp(argv[1], "threads") == 0) {
+		char threads[160];
+		cpu_threads(threads, sizeof(threads));
+		printf("cpu-info: threads %s\n", threads);
 		return 0;
 	}
 	cpu_stats(&s);
