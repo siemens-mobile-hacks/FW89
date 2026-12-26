@@ -13,6 +13,7 @@
 #include <fw89/java.h>
 #include <fw89/settings.h>
 #include <fw89/system/jars.h>
+#include <fw89/ui.h>
 #include <safefile/safefile.h>
 
 #include "bus/bus.h"
@@ -215,8 +216,9 @@ int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
 	if (ret != 0 || !out)
 		return -EINVAL;
 	out->centre = FW89_JAVA_CENTRE_AUTO;
-	out->w = 132;
-	out->h = 176;
+	bool holds = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 132 && fw89_ui_size(FW89_SIZE_SCREEN_H) >= 176;
+	out->w = holds ? 132 : 128;
+	out->h = holds ? 176 : 128;
 	out->scale = FW89_JAVA_SCALE_FIT;
 	out->platform = FW89_JAVA_PLATFORM_AUTO;
 	(void)safefile_recover(path, options_valid, NULL);

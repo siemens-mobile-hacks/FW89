@@ -125,7 +125,7 @@ enum fw89_java_platform {
 #define FW89_STRUCT_V_JAVA_OPTIONS 1
 struct fw89_java_options {
 	uint8_t centre;   /* enum fw89_java_centre */
-	uint16_t w, h;    /* the canvas of FW89_JAVA_CENTRE_ON: 132 x 176 unless set */
+	uint16_t w, h;    /* the canvas of FW89_JAVA_CENTRE_ON */
 	uint8_t scale;    /* enum fw89_java_scale (SDK 0.44) */
 	uint8_t platform; /* enum fw89_java_platform (SDK 0.44) */
 };
@@ -133,8 +133,9 @@ struct fw89_java_options {
 /*
  * A suite's options, kept per suite in FW89_DIR_VAR "/java" and read when it starts: jar is its
  * name or path, with ".jar" or without (the file name counts, as for its record stores). get gives
- * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176, FW89_JAVA_SCALE_FIT, FW89_JAVA_PLATFORM_AUTO)
- * when none were set. 0, or -EINVAL (a bad name or value), or the error of the save.
+ * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176 or, on a smaller screen, 128 x 128,
+ * FW89_JAVA_SCALE_FIT, FW89_JAVA_PLATFORM_AUTO) when none were set. 0, or -EINVAL (a bad name or
+ * value), or the error of the save.
  */
 int fw89_java_options_get(const char *jar, struct fw89_java_options *out);
 int fw89_java_options_set(const char *jar, const struct fw89_java_options *options);
