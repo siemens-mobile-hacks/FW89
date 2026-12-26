@@ -128,9 +128,9 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 		uint32_t gaps = info.pcm.underruns - meter.underruns;
 
 		samples -= dsp_pcm_queued() < samples ? dsp_pcm_queued() : samples;
-		put_ms(low, sizeof(low), lv->direct || info.pcm.low >= DSP_PCM_DEPTH_MAX ?
+		put_ms(low, sizeof(low), lv->direct || info.pcm.low == UINT32_MAX ?
 		                UINT32_MAX : info.pcm.low * block_us / 1000);
-		bool good = !gaps && !lv->shorts && (lv->direct || info.pcm.low * block_us >= LOW_MS * 1000u);
+		bool good = !gaps && !lv->shorts && (lv->direct || info.pcm.low >= LOW_MS * 1000u / block_us);
 
 		if (good && quiet && quiet < QUIET_REPORTS) {
 			meter_start(meter.rate);

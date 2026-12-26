@@ -61,7 +61,7 @@ struct dsp_pcm_stats {
 	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
 	uint32_t taken;         /* blocks taken back before the DSP asked for them */
 	uint32_t low;           /* fewest blocks queued at a request since dsp_pcm_low_reset(), once the
-	                         * ring was full; DSP_PCM_DEPTH_MAX: none yet */
+	                         * ring was full; UINT32_MAX: none yet */
 };
 
 /* Why the DSP was taken for hung (D123). */

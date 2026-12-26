@@ -257,7 +257,7 @@ int dsp_pcm_init(void) {
 	hal_sem_init(&pcm.free, START_BLOCKS);
 	hal_sem_init(&pcm.tail, 0);
 	hal_sem_init(&pcm.answered, 0);
-	pcm.stats.low = DSP_PCM_DEPTH_MAX;
+	pcm.stats.low = UINT32_MAX;
 	int ret = hal_dsp_irq_attach(DSP_DIRECT_IRQ_LINE, direct_answered, NULL);
 	if (ret < 0)
 		return ret;
@@ -272,7 +272,7 @@ void dsp_pcm_stats(struct dsp_pcm_stats *stats) {
 }
 
 void dsp_pcm_low_reset(void) {
-	pcm.stats.low = DSP_PCM_DEPTH_MAX;
+	pcm.stats.low = UINT32_MAX;
 }
 
 bool dsp_pcm_running(void) {
