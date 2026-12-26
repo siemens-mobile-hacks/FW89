@@ -494,6 +494,34 @@ UTC on both. After a change of the time zone the card's files have another `st_m
 to find a changed file adds the zone (mediad does, so it doesn't read every song again). Bus speed, DMA and the identification sequence are in
 [hw/mmci.md](hw/mmci.md#sequence).
 
+### Formatting a card
+
+Settings → Storage → Format card asks, then gives the card one partition with a new file system. The
+stock does the same with a partition table, two cleared FATs and the type by size. `lib/cardfat`
+plans and writes it, `storaged_format()` runs it on a thread of its own:
+
+| Card | FAT | Cluster | Cluster 2 starts on a multiple of |
+|---|---|---|---|
+| up to 64 MiB | FAT12 | 8 or 16 KiB | 8 or 16 KiB |
+| up to 1 GiB | FAT16 | 16 KiB | 32 or 64 KiB |
+| up to 2 GiB | FAT16 | 32 KiB | 64 KiB |
+| up to 4 GiB | FAT32 | 16 KiB | 4 MiB |
+| up to 64 GiB | FAT32 | 32 KiB | 4 MiB |
+| over 64 GiB | FAT32 | 64 KiB | 16 MiB |
+
+- **Refused:** without a card, on a write-protected one, while a PC has the USB drive, while paged
+  code is read from the card. On SGOLD the row is missing, as cards are read-only there. What still
+  has a file open gets the `STORAGED_EVT_LEAVING` event and 3 s to close it, as for USB; after that
+  the format is refused and the card stays as it was.
+- **Order:** the partition table is cleared first and written last. After a power cut or a pulled
+  card in between, the card has no file system rather than half of one, and it can be formatted again.
+- A cable plugged in during a format shows the PC an empty slot until the format is done.
+- Folders aren't made in advance: each app makes its own when it first saves to the card.
+
+To test on a phone: format an MMC card up to 1 GB and an SDHC card in Settings, on battery; write
+photos and music from the phone and over USB; look at the card on a PC (`fsck.vfat -n` or Windows'
+error check finds nothing) and in the stock firmware, which has to list and play the files.
+
 ## Tests
 
 | Test | What it covers |
@@ -505,7 +533,8 @@ to find a changed file adds the zone (mediad does, so it doesn't read every song
 | `test/host/sgold_storage` | cuts of power at many points of Erase drives and of Drive sizes, on layouts A and B; a disk too full for the size; blocks moved within the rule of the EL71's chip for programs |
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
-| `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names |
+| `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names, formatting |
+| `test/host/fat/test_cardfat.c`, `run_cardfat_test.py` | a formatted card's layout for every size, a cut at each write, `fsck.vfat`, use by the FAT driver |
 | `test/host/flashmap`, `test/host/sieffs` | identify rules, the border, chip models, the driver's rename and power-cut rules |
 | `test/host/lib/test_safefile.c` | every cut point of a safe update |
 

@@ -29,12 +29,6 @@
 
 #include "fw89_card.h"
 
-#ifdef CONFIG_FW89_CARD_READONLY
-#define CARD_READONLY true
-#else
-#define CARD_READONLY false
-#endif
-
 static uint32_t g_generation;
 
 static int card_open(struct inode *inode) {
@@ -59,8 +53,6 @@ static ssize_t card_read(
 static ssize_t card_write(
         struct inode *inode, const unsigned char *buf, blkcnt_t start, unsigned int nsectors) {
 	(void)inode;
-	if (CARD_READONLY)
-		return -EROFS;
 	if ((uint64_t)start > UINT32_MAX)
 		return -ERANGE;
 	int ret = sd_write((uint32_t)start, buf, nsectors);
@@ -77,7 +69,7 @@ static int card_geometry(struct inode *inode, struct geometry *geo) {
 	memset(geo, 0, sizeof(*geo));
 	geo->geo_available = info.present;
 	geo->geo_mediachanged = info.present && info.generation != g_generation;
-	geo->geo_writeenabled = info.present && !info.csd.write_protected && !CARD_READONLY;
+	geo->geo_writeenabled = info.present && !info.write_protected;
 	geo->geo_nsectors = info.present ? info.csd.blocks : 0;
 	geo->geo_sectorsize = SD_BLOCK;
 	if (info.present)
@@ -110,6 +102,10 @@ int fw89_card_initialize(void) {
 		syslog(LOG_INFO, "card: none, the phone has no slot\n");
 		return -ENODEV;
 	}
+#ifdef CONFIG_FW89_CARD_READONLY
+	sd_refuse_writes();
+	syslog(LOG_INFO, "card: read-only (CONFIG_FW89_CARD_READONLY)\n");
+#endif
 	int ret = sd_init();
 
 	if (ret < 0) {
@@ -119,8 +115,6 @@ int fw89_card_initialize(void) {
 	ret = register_blockdriver(FW89_CARD_DEV, &g_card_bops, 0666, NULL);
 	if (ret < 0)
 		syslog(LOG_ERR, "card: FAIL register %d\n", ret);
-	else if (CARD_READONLY)
-		syslog(LOG_INFO, "card: read-only (CONFIG_FW89_CARD_READONLY)\n");
 	return ret;
 }
 

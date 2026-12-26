@@ -59,6 +59,7 @@ static hal_sem_t cd_sem;
 static bool initialized;
 static uint8_t *bounce;
 static struct sd_info info;
+static bool refuse_writes;
 static struct sd_stats stats;
 static volatile uint32_t cd_edges;
 /* A host without a detect interrupt (hal_mmci_cd_attach: -ENOSYS) is polled. */
@@ -607,7 +608,13 @@ int sd_read_quiet(uint32_t lba, void *buf, uint32_t count) {
 	return sd_access(false, true, lba, buf, count);
 }
 
+void sd_refuse_writes(void) {
+	refuse_writes = true;
+}
+
 int sd_write(uint32_t lba, const void *buf, uint32_t count) {
+	if (refuse_writes)
+		return -EROFS;
 	return sd_access(true, false, lba, (uint8_t *)(uintptr_t)buf, count);
 }
 
@@ -637,6 +644,7 @@ void sd_get_info(struct sd_info *out) {
 	hal_mutex_lock(&lock);
 	*out = info;
 	hal_mutex_unlock(&lock);
+	out->write_protected = out->csd.write_protected || refuse_writes;
 }
 
 void sd_get_stats(struct sd_stats *out) {

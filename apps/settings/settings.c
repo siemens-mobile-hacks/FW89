@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/card.h>
 #include <fw89/system/store.h>
 #include <fw89/t9.h>
 
@@ -670,6 +671,9 @@ enum {
 	M_CARD,
 	M_RESCAN,
 	M_SHOTS,
+#ifndef FW89_SGOLD_FULL /* its cards are read-only (doc/storage.md, "Memory card") */
+	M_CARD_FORMAT,
+#endif
 #ifdef FW89_ERASE_DRIVES
 	M_SIZES,
 	M_ERASE,
@@ -679,20 +683,36 @@ enum {
 	M_COUNT
 };
 
-/* The rows shown: no card row without a slot, no M_FORMAT_CUT without a drive to format. */
-static unsigned storage_rows(void) {
-	unsigned n = M_COUNT;
-#ifdef FW89_ERASE_DRIVES
-	if (!fw89_interrupted_drives())
-		n--;
+static bool storage_has(unsigned item) {
+#ifndef FW89_SGOLD_FULL
+	if (item == M_CARD_FORMAT)
+		return fw89_has_card_slot();
 #endif
-	return fw89_has_card_slot() ? n : n - 1;
+#ifdef FW89_ERASE_DRIVES
+	if (item == M_FORMAT_CUT)
+		return fw89_interrupted_drives();
+#endif
+	return item != M_CARD || fw89_has_card_slot();
+}
+
+/* The item of a row, or M_COUNT. */
+static unsigned storage_item(unsigned row) {
+	unsigned item = 0;
+	while (item < M_COUNT && (!storage_has(item) || row--))
+		item++;
+	return item;
+}
+
+static unsigned storage_rows(void) {
+	unsigned n = 0;
+	while (storage_item(n) < M_COUNT)
+		n++;
+	return n;
 }
 
 static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	if (i >= M_CARD && !fw89_has_card_slot())
-		i++;
 	(void)s;
+	i = storage_item(i);
 	static char sub[2][40];
 #ifdef FW89_ERASE_DRIVES
 	if (i == M_SIZES) {
@@ -711,6 +731,14 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
 		r->label = fw89_tr("settings.format_cut");
+		return;
+	}
+#endif
+#ifndef FW89_SGOLD_FULL
+	if (i == M_CARD_FORMAT) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("settings.card_format");
 		return;
 	}
 #endif
@@ -783,9 +811,87 @@ static void shots_pick(fw89_screen *s) {
 	fw89_folder_pick(fw89_screen_app(s), &def, NULL);
 }
 
+#ifndef FW89_SGOLD_FULL
+#define FORMAT_ASK_MS 300
+
+static fw89_timer *format_timer; /* while the card is formatted */
+
+static void format_failed(int err) {
+	fw89_error(fw89_tr(err == -ENODEV                     ? "settings.no_card"
+	                   : err == -EROFS                    ? "settings.card_format_protected"
+	                   : err == -EBUSY || err == -ETXTBSY ? "settings.card_format_busy"
+	                                                      : "settings.card_format_failed"));
+}
+
+static void format_tick(void *ctx) {
+	struct fw89_card_format f;
+	(void)ctx;
+	fw89_card_format_get(&f);
+	if (f.busy) {
+		if (storage)
+			fw89_progress_update(
+			        storage, fw89_tr("settings.card_format_wait"), NULL, f.percent, NULL);
+		return;
+	}
+	fw89_timer_stop(format_timer);
+	format_timer = NULL;
+	if (storage)
+		fw89_progress_close(storage);
+	if (f.error)
+		format_failed(f.error);
+	else
+		fw89_toast(fw89_tr("settings.card_formatted"), FW89_ICON_CHECK_CIRCLE);
+}
+
+static void format_show(fw89_screen *s) {
+	fw89_progress_show(s, FW89_ICON_WARNING, fw89_tr("settings.card_formatting"), NULL);
+	if (!format_timer)
+		format_timer = fw89_timer_start(fw89_screen_app(s), FORMAT_ASK_MS, true, format_tick, NULL);
+	format_tick(NULL);
+}
+
+static void format_answer(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	int err = fw89_card_format();
+	if (err)
+		format_failed(err);
+	else
+		format_show(s);
+}
+
+static void card_format(fw89_screen *s) {
+	struct fw89_card_format f;
+	fw89_card_format_get(&f);
+	if (f.busy) {
+		format_show(s);
+		return;
+	}
+	struct fw89_status st;
+	fw89_status_get(&st);
+	if (st.card == FW89_CARD_NONE) {
+		format_failed(-ENODEV);
+		return;
+	}
+	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
+	        .tone = FW89_TONE_DANGER,
+	        .title = fw89_tr("settings.card_format_title"),
+	        .text = fw89_tr("settings.card_format_text"),
+	        .left = fw89_tr("settings.cut_format"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = format_answer};
+	fw89_dialog_show(s, &d);
+}
+#endif
+
 static void storage_activate(fw89_screen *s, unsigned row) {
-	if (row >= M_CARD && !fw89_has_card_slot())
-		row++;
+	row = storage_item(row);
+#ifndef FW89_SGOLD_FULL
+	if (row == M_CARD_FORMAT) {
+		card_format(s);
+		return;
+	}
+#endif
 	if (row == M_SHOTS) {
 		shots_pick(s);
 		return;
@@ -1066,6 +1172,9 @@ static void settings_resume(fw89_app *app) {
 }
 
 static int settings_create(fw89_app *app) {
+#ifndef FW89_SGOLD_FULL
+	format_timer = NULL;
+#endif
 	load_all();
 	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD), on_event, NULL);
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;

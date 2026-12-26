@@ -429,7 +429,8 @@ struct fw89_dialog {
 };
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d);
 
-/* A progress dialog with a Cancel softkey; cancelled is called if the user cancels. */
+/* A progress dialog with a Cancel softkey; cancelled is called if the user cancels. NULL for work
+   that goes on: the softkey says Hide. */
 void fw89_progress_show(
         fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s));
 /* item: the file being worked on; counts: "2 of 3"; bytes: "15.2 MB / 34.9 MB". */

@@ -125,6 +125,8 @@
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
 	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
 	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \
+	X(STORAGED_REQ_FORMAT,     0x0604) /* a new file system for the card; reply status 0 (begun) or -errno */ \
+	X(STORAGED_REQ_FORMAT_AT,  0x0605) /* reply: struct storaged_format */ \
 	X(STORAGED_EVT_INSERTED,   0x0640) /* a usable card answered */ \
 	X(STORAGED_EVT_MOUNTED,    0x0641) \
 	X(STORAGED_EVT_REMOVED,    0x0642) /* /card is gone */ \

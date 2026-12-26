@@ -211,6 +211,12 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.card_format.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/card-format.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix card-format-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.card_format.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	add_test(NAME ui.settings_full.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/settings-full.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-full-${board}" --prefix settings-

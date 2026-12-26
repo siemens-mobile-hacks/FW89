@@ -25,6 +25,11 @@ then runs, each on a fresh boot:
            cards (doc/emu-gaps/2026-12-06-no-mmc-card.md); storaged must report "mmc" at
            12 MHz with RCA 1 (doc/hw/mmci.md facts 21-27);
   mmchc    the same with a 4 GiB image: an MMC card in sector mode, its capacity from EXT_CSD.
+  format   Settings' "Format card" ("fw89 card format") on a 128 MiB card with files and on a 4 GiB
+           card: /card comes back empty; files written after it are read back after a reboot;
+           fsck.vfat -n finds the FAT type for the size and nothing to repair. The 4 GiB card is
+           pulled during a first format: that one fails, the card is unusable when it is back, and
+           the next format makes it usable;
   stack    the debug build's stack checks (services/init/src/debug_cmd.h): "fw89 stack fill 4096"
            prints the high-water warning and the phone goes on; "fw89 stack fill 128" reaches
            into the CONFIG_STACKCHECK_MARGIN bytes and the margin check stops the phone
@@ -52,7 +57,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 GEN = [sys.executable, str(ROOT / 'test/fixtures/card/gen.py')]
-STEPS = ('nocard', 'dir', 'image', 'mmc', 'mmchc', 'stack')
+STEPS = ('nocard', 'dir', 'image', 'mmc', 'mmchc', 'format', 'stack')
 BIG = ('/card/big5.dat', 5 << 20, 77)
 CYRILLIC = ('/card/Документы/запись.dat', 33333, 78)
 FULL83 = ('/card/fullwrit.dat', 4000, 79)
@@ -342,6 +347,63 @@ def step_mmc(phone, work):
 
 def step_mmchc(phone, work):
     image_cycle(phone, work, 'mmchc', 4096, 'mmchc')
+
+
+def format_card(phone, label):
+    out = phone.cmd('card format', r'card: format -?\d+ ms \d+', timeout=600)
+    m = re.search(r'card: format (-?\d+) ms (\d+)', out)
+    fat = re.search(r'storaged: formatting (FAT\d+), (\d+) clusters of (\d+) KiB', out)
+    if not m or m[1] != '0' or not fat or phone.info()['state'] != 'mounted':
+        raise Failure(f'{label}: card format: {out.strip()[-200:]}')
+    left = phone.ls('/card')
+    if left:
+        raise Failure(f'{label}: /card still has {sorted(left)}')
+    return fat, int(m[2])
+
+
+def step_format(phone, work):
+    for mib, kind in ((128, 'FAT16'), (4096, 'FAT32')):
+        label = f'format-{mib}'
+        img = work / f'{label}.img'
+        run(GEN + ['image', img, '--mib', mib], stdout=subprocess.DEVNULL)
+        phone.boot(img)
+        if mib == 4096:
+            pos = len(phone.serial())
+            emu('serial', phone.name, '--send', 'fw89 card format\\r')
+            phone.wait(pos, r'storaged: formatting FAT32')
+            emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
+            m = phone.wait(pos, r'card: format (-?\d+) ms')
+            if m[1] == '0':
+                raise Failure(f'{label}: the card was formatted before it was pulled')
+            phone.wait(pos, r'storaged: no card answered')
+            pos = len(phone.serial())
+            emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'true')
+            phone.wait(pos, r'storaged: mount failed')
+        fat, ms = format_card(phone, label)
+        if fat[1] != kind:
+            raise Failure(f'{label}: formatted as {fat[1]}, expected {kind}')
+        for path, size, seed in (CYRILLIC, FULL83):
+            path = path.replace('/Документы', '')
+            out = phone.cmd(f'fs write {path} {size} {seed}', r'fs: write [^\n]*')
+            if f'fs: write {path} {size} ok' not in out:
+                raise Failure(f'{label}: fs write {path}: {out.strip()[-120:]}')
+        phone.stop()
+        written = work / f'{label}-written.img'
+        copy_sparse(phone.run_dir / 'sdcard.img', written)
+        r = subprocess.run(GEN + ['fsck', written], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode or not re.search(rf' 2 files, \d+/{fat[2]} clusters', r.stdout):
+            raise Failure(f'{label}: fsck.vfat -n: {(r.stdout + r.stderr).strip()[-300:]}')
+        phone.boot(written)
+        for path, size, seed in (CYRILLIC, FULL83):
+            path = path.replace('/Документы', '')
+            out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*')
+            if f'fs: check {path} ok' not in out:
+                raise Failure(f'{label}: after the reboot {path}: {out.strip()[-120:]}')
+        phone.stop()
+        print(f'{label}: {fat[1]}, {fat[2]} clusters of {fat[3]} KiB in {ms} ms; files written '
+              f'after it read back after a reboot; fsck.vfat -n clean', flush=True)
+        img.unlink()
+        written.unlink()
 
 
 def step_stack(phone, work):

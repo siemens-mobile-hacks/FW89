@@ -8,19 +8,20 @@
  *   fw89 card raw N       reads N blocks from block 0 through platform/sd, with the time taken
  *   fw89 card tree DIR    every file under DIR (on /card or /data) with its size and CRC-32,
  *                         and every folder; DIR may hold single spaces (files_test.py)
+ *   fw89 card format      a new file system for the card, as in Settings (storaged_format)
  *   fw89 card fault N     the next N transfer commands and CMD13s time out as if the card had
  *                         stopped answering (platform/sd's sd_inject_silence; video_test.py)
  *
  * Serial lines:
- *   card: info state <none|mounted|failed> error <e> blocks <n> sdhc <0|1> mmc <0|1> clock <hz>
- *         gen <g> cd <high|low> probes <n> read <blocks> written <blocks> retries <n> errors <n>
+ *   card: info state <none|mounted|failed|usb|format> error <e> blocks <n> sdhc <0|1> mmc <0|1>
+ *         clock <hz> gen <g> cd <high|low> probes <n> read <blocks> written <blocks> retries <n> errors <n>
  *         cd-events <n>
  *         (sdhc 1: block addressing, an SDHC card or an MMC card in sector mode)
  *   card: sum <size> <crc32, 8 hex digits> us <us> kib/s <k>
  *   card: raw <blocks> us <us> kib/s <k>
  *   card: tree <size> <crc32> <path under DIR>   card: tree dir <path under DIR>
  *   card: tree done <files>
- *   card: fault <n>
+ *   card: fault <n>      card: format <0 or -errno> ms <ms>
  *   card: FAIL <what> <errno>
  * Times are emulated (CLOCK_MONOTONIC).
  */
@@ -77,7 +78,7 @@ static int fail(const char *what, int err) {
 }
 
 static int info(void) {
-	static const char *const states[] = {"none", "mounted", "failed"};
+	static const char *const states[] = {"none", "mounted", "failed", "usb", "format"};
 	struct storaged_card card;
 	struct sd_stats st;
 
@@ -85,7 +86,7 @@ static int info(void) {
 	sd_get_stats(&st);
 	printf("card: info state %s error %d blocks %lu sdhc %u mmc %u clock %lu gen %lu cd %s "
 	       "probes %lu read %lu written %lu retries %lu errors %lu cd-events %lu\n",
-	        card.state < 3 ? states[card.state] : "?", card.error, (unsigned long)card.blocks,
+	        card.state < 5 ? states[card.state] : "?", card.error, (unsigned long)card.blocks,
 	        card.high_capacity, card.mmc, (unsigned long)card.clock_hz,
 	        (unsigned long)card.generation, sd_cd_level() ? "high" : "low",
 	        (unsigned long)st.probes, (unsigned long)st.blocks_read,
@@ -215,6 +216,14 @@ int card_cmd(int argc, char *argv[]) {
 			len += (size_t)w;
 		}
 		return argv[1][0] == 's' ? sum(path) : tree(path);
+	}
+	if (argc >= 2 && !strcmp(argv[1], "format")) {
+		uint64_t start = now_us();
+		struct storaged_format f = {.error = (int16_t)storaged_format()};
+		for (f.busy = !f.error; f.busy; storaged_format_get(&f))
+			usleep(20000);
+		printf("card: format %d ms %lu\n", f.error, (unsigned long)((now_us() - start) / 1000));
+		return 0;
 	}
 	if (argc >= 3 && !strcmp(argv[1], "fault")) {
 		unsigned int n = (unsigned int)strtoul(argv[2], NULL, 0);
