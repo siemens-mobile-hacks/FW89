@@ -306,7 +306,8 @@ Two things the hand-over must get right, both reproducible in the emulator:
 FW89 leaves SERIAL_EN in its previous UART configuration until USB
 handover. On S75 an idle serial adapter drives RX high. Native USB
 has D− low before attachment ([accessory codes](accessory.md), S75v47
-A01C9EE0, A032CB64). The other boards have different routing.
+A01C9EE0, A032CB64). On the EL71 USB shares RTS and CTS instead
+([fact 57](board-el71.md)), and the [cable check](accessory.md) (fact 12) is another.
 When taking the connector, signal
 the OBEX reader to close the old session, discard partial input and
 restore the startup baud. `test/emu/usb_test.py --board s75 --name

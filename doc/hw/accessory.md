@@ -44,8 +44,10 @@ While a headset is in and is being followed, `accessory_headset()` reads only th
 than a second ago is matched against the table again, since another accessory may be in its place.
 
 The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable or boot
-box, which keeps the phone awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (a USB
-cable candidate on the S75, all four inputs low).
+box, which keeps the phone awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (whether
+this can be a USB cable). `accessory_usb_confirm()` then drives AC_TX low for 10 ms to tell a USB
+cable from a serial one (fact 12); the S75 needs no such question. It is the only time FW89 takes
+AC_TX from the console.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
@@ -54,6 +56,7 @@ cable candidate on the S75, all four inputs low).
 | 9 | **EL71 headset while it is in** (`acc_phy_headset_lines_register`, A0785F44): AC_RTS's rising edge means unplugged. Both edges of AC_DCD are the button: low is pressed (`acc_line_is_active`, A04CDFD8, takes DCD low as active). `acc_phy_headset_hisr` (A0785BEC) reads the button again after 50 ms (50000 us, constant at A07862A0) and reports it only when it changed. The whole code is not read again until the headset is gone. | el71 | as given | read in the code |
 | 10 | **S75 headsets the same way,** with lines by type (A03769B8-A03769D4, registered at A03767F4): the stereo headset is unplugged when AC_RTS rises and has its button on AC_CTS; the mono headset is unplugged when AC_CTS rises and has its button on AC_DCD. Low is pressed (A03766A4), after 50 ms (constant at A0376B2C). | s75 | S75v47, as given | read in the code |
 | 11 | **The S75 stock's code** (A032C460; bits in [usb.md](usb.md), "Cable recognition") has two codes for each headset too: mono **0x7B and 0x59** (they differ in AC_DCD), stereo **0x6C and 0x7D** (AC_CTS). Serial cables are 0xFF, 0xBB and 0x33, and 0x99 is its type 6. 0xBB and 0x99 read as the two mono headset codes while AC_TX is high, so FW89, which doesn't drive AC_TX, can't have them. | s75 | S75v47, as given | read in the code |
+| 12 | **USB or serial cable on the EL71:** with AC_TX high both read 1 0 0 0. The stock drives AC_TX low (state 6 of `acc_detection_process`, A06F10F8), waits 10 ms (0x2710 µs), reads again (state 8) and drives it high. RX low then makes the code 0x5D, a USB cable, RX still high 0xDD, a serial one. 0x5D counts as USB only while the PMIC reports USB power (type 9, else type 10); 0xDD, 0xCC and 0x44 are serial cables with or without power. | el71 | A06F0F34, A06F10F8 | read in the code |
 
 ## Open questions
 
@@ -62,7 +65,8 @@ cable candidate on the S75, all four inputs low).
    identify themselves on the connector), is unknown.
 2. The music cable reads as the mono headset while AC_TX is high (fact 2); FW89 then takes its AC_DCD,
    which follows AC_TX, for a button. It is high whenever the console is quiet.
-3. The stock firmware drives AC_TX itself while probing; FW89 relies on the UART's idle level.
+3. The stock firmware drives AC_TX itself for every accessory; FW89 relies on the UART's idle level
+   but for fact 12.
 
 ## To test on a phone
 

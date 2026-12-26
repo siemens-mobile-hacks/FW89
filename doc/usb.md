@@ -36,11 +36,17 @@ USB and the serial port share the connector's pins through a switch
 ([hw/usb.md](hw/usb.md#s75-attach-path)).
 
 1. The worker starts looking when powerd reports USB power.
-2. On the S75 it waits for the inputs of a native cable (RX, CTS, RTS and DCD all low, the stock's
-   code 77) and no received serial data for 200 ms in a row. The check is passive and goes on as
-   long as there is power, so a cable swap without a new charger event still starts USB, and a
-   powered serial adapter keeps the serial port. The other phones have a separate path and need no
-   such check.
+2. It waits for the inputs of a USB cable and no received serial data for 200 ms in a row. The check
+   goes on as long as there is power, so a cable swap without a new charger event still starts USB,
+   and a powered serial adapter keeps the serial port.
+   - **S75:** RX, CTS, RTS and DCD all low, the stock's code 77.
+   - **EL71, E71 and S68:** CTS, RTS and DCD low and RX following TX, the stock's code 0x5D. A serial
+     cable reads the same while TX is high, so once the line is quiet the worker holds TX low for
+     10 ms, as the stock does ([hw/accessory.md](hw/accessory.md) fact 12). RX low is a USB cable. RX
+     high is a serial one: it keeps the port, sees one break, and isn't asked again until it is
+     pulled.
+   - Lines that fit no cable at all start USB after 2 s, and the log has them. The stock wouldn't; the
+     codes haven't been checked on real phones, and a PC's power is there.
 3. It ends the OBEX/AT session: the reader drops partial input and goes back to the startup baud
    rate.
 4. It isolates the serial switch, enables the PHY and the controller, prepares endpoint zero and only
@@ -202,6 +208,8 @@ eject doesn't wait for the save.
 | `usb: <label> <sectors> sectors rw\|ro` | a disk is ready |
 | `usb: <root> read-only: claim <n>` | why a disk is read-only |
 | `usb: <label> saved in <n> ms`, `sync failed in <n> ms` | a disk's changes written to the flash, or not |
+| `usb: a serial cable with power, not taken` | the cable keeps the serial port |
+| `usb: unknown cable, lines=<hex>` | USB started although the lines fit no cable; bits RX 1, CTS 2, RTS 4, DCD 8, TX 10 |
 | `usb: retry attach`, `retry failed` | no request from the PC within 3 s; one new attempt, not on the S75 |
 | `usb: start failed (<n> disks)` | the controller didn't start; the phone keeps its disks |
 | `usb: missing …`, `cannot represent …`, `cannot save …` | an entry skipped, a file not saved |
@@ -216,7 +224,7 @@ eject doesn't wait for the save.
 phone's writes during a connection. The host test `usb.both` runs the snapshot on the sieffs driver
 with a volume in RAM: the PC and the phone change files at random, also during the listing and the
 save, and nothing of either may be lost.
-`--no-host` leaves out the PC, and `--uart-swap` changes between a serial and a USB cable and checks
+`--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and checks
 OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
 reproduce an electrical failure to attach
 ([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)).

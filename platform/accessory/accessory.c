@@ -10,6 +10,7 @@
 
 #include <board.h>
 #include <hal/gpio.h>
+#include <hal/os.h>
 #include <platform/accessory.h>
 
 #define IN (HAL_GPIO_MANUAL | HAL_GPIO_ENAQ)
@@ -97,11 +98,25 @@ static bool matches(const struct code *c, uint32_t l) {
 }
 
 enum accessory_usb_path accessory_usb_sample(void) {
-	if (!fw89_board_is(FW89_PHONE_S75))
-		return ACCESSORY_USB_DEDICATED;
+	uint32_t handshake = ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD, l = accessory_lines();
+
 	/* S75v47 code 77 at A032CBB8. The UART still owns TX. */
-	uint32_t inputs = ACCESSORY_RX | ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD;
-	return (accessory_lines() & inputs) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+	if (fw89_board_is(FW89_PHONE_S75))
+		return (l & (handshake | ACCESSORY_RX)) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+	if (!(l & handshake) && !(l & ACCESSORY_RX) == !(l & ACCESSORY_TX))
+		return ACCESSORY_USB_CANDIDATE;
+	return accessory_uart_peer() ? ACCESSORY_USB_WAIT : ACCESSORY_USB_UNKNOWN;
+}
+
+bool accessory_usb_confirm(void) {
+	if (fw89_board_is(FW89_PHONE_S75))
+		return true;
+	uint32_t tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
+	hal_gpio_config(FW89_GPIO_AC_TX, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	hal_msleep(10);
+	bool follows = !hal_gpio_read(FW89_GPIO_AC_RX);
+	hal_gpio_config(FW89_GPIO_AC_TX, tx);
+	return follows;
 }
 
 bool accessory_uart_peer(void) {

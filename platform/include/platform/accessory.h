@@ -46,8 +46,11 @@ bool accessory_uart_peer(void);
 
 /* Sample only before handover, while the UART side of the switch is connected. */
 enum accessory_usb_path {
-	ACCESSORY_USB_DEDICATED,
-	ACCESSORY_USB_WAIT,
-	ACCESSORY_USB_CANDIDATE,
+	ACCESSORY_USB_WAIT,      /* not a USB cable (S75), or a serial one */
+	ACCESSORY_USB_CANDIDATE, /* a USB cable, or on phones other than the S75 a serial one */
+	ACCESSORY_USB_UNKNOWN,   /* no cable's code; never on the S75 */
 };
 enum accessory_usb_path accessory_usb_sample(void);
+/* Tells a candidate from a serial cable (doc/hw/accessory.md fact 12). Holds AC_TX low for 10 ms: the
+ * console must be quiet, and a peer on a serial cable sees a break. */
+bool accessory_usb_confirm(void);

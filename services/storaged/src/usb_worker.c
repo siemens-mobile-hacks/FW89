@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/statfs.h>
+#include <termios.h>
 #include <time.h>
+#include <unistd.h>
 #include <obexd/obexd.h>
 #include <platform/accessory.h>
 #include <platform/board.h>
@@ -291,20 +293,34 @@ static void session(unsigned id) {
 static bool wait_for_usb(unsigned id) {
 	/* The charger can stay present across a cable swap. Serial data may
 	 * also sample low, so require a quiet 200 ms window (doc/hw/usb.md). */
-	enum { SAMPLE_MS = 10, SILENT_MS = 200 };
+	enum { SAMPLE_MS = 10, SILENT_MS = 200, UNKNOWN_MS = 2000 };
 	const struct timespec poll = {.tv_nsec = 100000000L};
 	const struct timespec sample = {.tv_nsec = SAMPLE_MS * 1000000L};
 	unsigned reads = obexd_serial_reads(), stable = 0;
+	enum accessory_usb_path last = ACCESSORY_USB_WAIT;
+	bool serial = false; /* asked once for each cable: the question disturbs the line */
 	while (connected(id) && !wish()) {
 		enum accessory_usb_path path = accessory_usb_sample();
-		if (path == ACCESSORY_USB_DEDICATED)
-			return true;
+		if (serial && accessory_detect() == ACCESSORY_NONE)
+			serial = false;
 		unsigned now = obexd_serial_reads();
-		if (path == ACCESSORY_USB_WAIT || now != reads) {
+		if (path == ACCESSORY_USB_WAIT || serial || path != last || now != reads) {
 			reads = now;
+			last = path;
 			stable = 0;
+		} else if (path == ACCESSORY_USB_UNKNOWN) {
+			/* No known cable, but a PC's power. */
+			if (++stable == 1 + UNKNOWN_MS / SAMPLE_MS) {
+				printf("usb: unknown cable, lines=%02x\n", (unsigned)accessory_lines());
+				return true;
+			}
 		} else if (++stable == 1 + SILENT_MS / SAMPLE_MS) {
-			return true;
+			tcdrain(STDOUT_FILENO);
+			if (accessory_usb_confirm())
+				return true;
+			printf("usb: a serial cable with power, not taken\n");
+			serial = true;
+			stable = 0;
 		}
 		if (nanosleep(stable ? &sample : &poll, NULL) < 0)
 			stable = 0;

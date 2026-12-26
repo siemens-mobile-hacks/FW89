@@ -239,6 +239,8 @@ def check_disks(phone, port, card):
 
 
 def check_uart_swap(phone, connector, card):
+    """A powered serial cable keeps the serial port, and a USB cable after it gets the disks."""
+    s75 = phone.a.board == 's75'
     # The virtual UART answers even with the switch off. Check the pin trace too.
     port = obex_test.Port(phone.run_dir / 'serial.pty')
     try:
@@ -248,6 +250,9 @@ def check_uart_swap(phone, connector, card):
         emu.phone_sleep(phone.name, 2)
         assert 'charger=usb' in phone.serial()[pos:]
         assert 'usb: pull-up requested' not in phone.serial()
+        # The S75 knows its cables by levels alone. The others ask once, while the line is quiet.
+        asked = phone.serial().count('usb: a serial cable with power, not taken')
+        assert asked == (0 if s75 else 1), asked
         # A low RX alone can mean the data cable has just been removed.
         emu.monitor(phone.name, connector + 'none')
         emu.phone_sleep(phone.name, 1)
@@ -261,8 +266,11 @@ def check_uart_swap(phone, connector, card):
             port.write(b'\r')
             emu.phone_sleep(phone.name, 0.04)
         emu.monitor(phone.name, connector + 'data-cable')
-        emu.phone_sleep(phone.name, 1)
+        emu.phone_sleep(phone.name, 2)
         assert 'usb: pull-up requested' not in phone.serial()
+        # Another cable, another question.
+        asked = phone.serial().count('usb: a serial cable with power, not taken')
+        assert asked == (0 if s75 else 2), asked
         connect_obex(port)
         # Keep VBUS asserted across the swap. Only the connector lines change.
         emu.monitor(phone.name, connector + 'usb-cable')
@@ -551,7 +559,7 @@ def main():
     host = parser.add_mutually_exclusive_group()
     host.add_argument('--serial-usb', action='store_true', help='check configuration with --serial USB=<pty>')
     host.add_argument('--no-host', action='store_true', help='exercise attachment without USB/IP')
-    host.add_argument('--uart-swap', action='store_true', help='exercise S75 OBEX across a USB swap')
+    host.add_argument('--uart-swap', action='store_true', help='exercise OBEX on a powered serial cable and across a USB swap')
     a = parser.parse_args()
     if not a.no_build:
         subprocess.run(FW89 + ['build', '--board', a.board, '--debug'], check=True)
