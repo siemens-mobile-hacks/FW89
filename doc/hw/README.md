@@ -55,6 +55,7 @@ Step-by-step, where order matters.
 |---|---|
 | [platform.md](platform.md) | the chips, the memory map, the phone families, register documentation |
 | [board-el71.md](board-el71.md), [board-e71.md](board-e71.md), [board-s75.md](board-s75.md), [board-s68.md](board-s68.md) | the four PMB8876 boards: schematic facts, pins, differences |
+| [coverage.md](coverage.md) | every phone's hardware against FW89's drivers: what is supported, what is missing |
 | [driver-status.md](driver-status.md) | FW89's drivers per phone, and what was seen on real phones |
 | [schematics.md](schematics.md) | index of the service schematics, how to read them |
 | [stock-firmware.md](stock-firmware.md) | structure of the stock EL71 firmware: tasks, boot order, where components lie |
