@@ -61,10 +61,10 @@
  *   autoanswer 0|1       Settings > SIM and network > Answer automatically
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
+ *   sms lost             a text message couldn't be saved
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
- *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work;
- *                        "lost": one couldn't be saved
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
  *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)

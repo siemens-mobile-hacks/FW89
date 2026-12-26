@@ -3,7 +3,8 @@
 """The network and the access point chosen by hand (Settings > SIM and network) on the built-in cell.
 
 Each way out of a search leaves a phone that is registered and calls: the network chosen from the
-list, back to the automatic choice, a search cancelled. The chosen network holds over a restart.
+list, back to the automatic choice, a search cancelled. The chosen network holds over a restart, and
+so do the channels it was found on.
 An access point with a user and password gets a data session. Without any cell the search says so
 and the phone goes on looking by itself."""
 import argparse
@@ -50,6 +51,14 @@ def calls(phone):
     phone.press(END)
 
 
+def switch_off(phone, line):
+    phone.press(END)
+    after(phone, lambda: phone.press(END), r'ui: shown home\+sheet')
+    check(emu, 'serial', phone.name, '--send', r'fw89 test-cfg hold=0\r', '--expect', 'test-cfg: OK',
+          '--timeout', '20')
+    after(phone, lambda: phone.press(OK), 'powerd: shutdown request', line)
+
+
 def exercise(args, flash, storage):
     pin = dict(pin='1234', attempts=3, puk='12345678', unblock_attempts=10)
     storage.write_text(json.dumps(dict(chv1=dict(pin, enabled=False), chv2=pin, files={})))
@@ -86,6 +95,19 @@ def exercise(args, flash, storage):
         page(phone, 'network')
         after(phone, lambda: phone.press('1:180'), CHOICE + 'automatic, idle')
         calls(phone)
+        switch_off(phone, 'telephony: channel list saved 0')
+    finally:
+        emu('stop', phone.name)
+
+    # The next start looks only where the network was, and has nothing new to save.
+    written = phone.log.parent / 'flash.bin'
+    phone = start(args, 'channels', written, 'cell', storage)
+    try:
+        phone.await_line('telephony: pm scan 1 channels=1 ', timeout=180)
+        phone.await_line('telephony: registered ', timeout=180)
+        switch_off(phone, 'powerd: sync')
+        if 'channel list saved' in phone.log.read_text(errors='replace'):
+            raise Failure(f'{phone.name}: the same channels were written again, see {phone.log}')
     finally:
         emu('stop', phone.name)
 

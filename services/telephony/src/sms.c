@@ -145,27 +145,7 @@ static int init(void) {
 	return 0;
 }
 
-/* SMS.dat was changed from outside (Files, OBEX, USB). Index it again: the ids of its messages
- * are new, except for the one being sent, whose result is still to come. */
-static int reindex(void) {
-	unsigned slot = LEGACY;
-	while (slot < SLOTS && (!sending || ids[slot] != sending))
-		slot++;
-	uint32_t digest = slot < SLOTS ? sms_book_digest(slot - LEGACY) : 0;
-	uint32_t fresh[SMS_DAT_SLOTS] = {0};
-	if (newest > UINT32_MAX - 2 * SMS_DAT_SLOTS)
-		return -EOVERFLOW;
-	int rc = sms_book_init(fresh, &newest);
-	if (rc < 0)
-		return rc;
-	if (slot < SLOTS && fresh[slot - LEGACY] && sms_book_digest(slot - LEGACY) == digest)
-		fresh[slot - LEGACY] = sending;
-	memcpy(ids + LEGACY, fresh, sizeof(fresh));
-	memset(changed + LEGACY, 0, sizeof(fresh));
-	beside_changed = true;
-	printf("telephony: SMS.dat changed outside, indexed again\n");
-	return 0;
-}
+static int reindex(void);
 
 /* After reindex(): the same message, by its contents, in its slot or in another one. */
 static int find_again(unsigned slot) {
@@ -276,6 +256,28 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 		return save(slot, &msg);
 	}
 	return -ENOENT;
+}
+
+/* SMS.dat was changed from outside (Files, OBEX, USB). Index it again: the ids of its messages
+ * are new, except for the one being sent, whose result is still to come. */
+static int reindex(void) {
+	unsigned slot = LEGACY;
+	while (slot < SLOTS && (!sending || ids[slot] != sending))
+		slot++;
+	uint32_t digest = slot < SLOTS ? sms_book_digest(slot - LEGACY) : 0;
+	uint32_t fresh[SMS_DAT_SLOTS] = {0};
+	if (newest > UINT32_MAX - 2 * SMS_DAT_SLOTS)
+		return -EOVERFLOW;
+	int rc = sms_book_init(fresh, &newest);
+	if (rc < 0)
+		return rc;
+	if (slot < SLOTS && fresh[slot - LEGACY] && sms_book_digest(slot - LEGACY) == digest)
+		fresh[slot - LEGACY] = sending;
+	memcpy(ids + LEGACY, fresh, sizeof(fresh));
+	memset(changed + LEGACY, 0, sizeof(fresh));
+	beside_changed = true;
+	printf("telephony: SMS.dat changed outside, indexed again\n");
+	return 0;
 }
 
 static int store(struct telephony_sms *msg, const uint8_t *record, bool part) {
