@@ -276,7 +276,7 @@ static void test_audio(void) {
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
 	CHECK_INT(fw89_api_version(), 0x005B);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 90);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 91);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
