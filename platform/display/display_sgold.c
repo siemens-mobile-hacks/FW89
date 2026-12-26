@@ -8,6 +8,7 @@
 #include <hal/stm.h>
 #include "backlight_pwm.h"
 #include "panel.h"
+#include "../power/eelite.h"
 #include <platform/display.h>
 
 void panel_reset(unsigned settle_ms) {
@@ -38,14 +39,31 @@ static int clear(void) {
 	return ret;
 }
 
+static bool ssd1286(void) {
+	uint8_t code = hal_sgold_panel()->code;
+	return code == 0x31 || code == 0x3d;
+}
+
+/* The stock's contrast setting for the small panels (doc/hw/sgold-small-panels.md "Contrast"). */
+static void load_contrast(void) {
+	enum { CONTRAST_BLOCK = 5007, EEFULL_SIZE = 0x40000 };
+	uint32_t at = fw89_board()->eefull, len = 0;
+	uint8_t block[8], version;
+	if (at && eefull_read((const uint8_t *)(uintptr_t)at, EEFULL_SIZE, CONTRAST_BLOCK, block,
+	                  sizeof(block), &len, &version) == 0 && len && version == 0)
+		hal_sgold_display_contrast(block[0]);
+}
+
 int display_init(void) {
 	if (initialized)
 		return 0;
+	load_contrast();
 	if (!hal_sgold_display_init())
 		return -EIO;
-	hal_log(HAL_LOG_INFO, "sgold: display %s 132x176 on %ux%u", fw89_board()->panel_name,
-	        fw89_board()->panel_width, fw89_board()->panel_height);
-	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+	const struct hal_sgold_panel *fitted = hal_sgold_panel();
+	hal_log(HAL_LOG_INFO, "sgold: display %s 132x176 on %ux%u", fitted->name, fitted->width,
+	        fitted->height);
+	if (ssd1286()) {
 		hal_s66_bridge_lock();
 		int ret = panel_ssd1286.init();
 		hal_s66_bridge_unlock();
@@ -61,7 +79,7 @@ int display_init(void) {
 
 static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px, unsigned stride) {
 	unsigned width = x2 - x1 + 1;
-	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+	if (ssd1286()) {
 		int ret = panel_ssd1286.set_window(x1, y1, x2, y2);
 		if (ret < 0)
 			return ret;
@@ -80,7 +98,7 @@ static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px, unsign
 static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
 		return -EINVAL;
-	int width = fw89_board()->panel_width, height = fw89_board()->panel_height;
+	int width = hal_sgold_panel()->width, height = hal_sgold_panel()->height;
 	if (x1 >= width || y1 >= height)
 		return 0;
 	unsigned stride = x2 - x1 + 1;
@@ -94,7 +112,8 @@ static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 int display_off(void) {
 	if (!initialized)
 		return -ENODEV;
-	if (fw89_board()->panel != FW89_PANEL_LR38826)
+	uint8_t code = hal_sgold_panel()->code;
+	if (code != 0x2c && code != 0x26 && code != 0x2d)
 		return -ENOTSUP;
 	hal_s66_bridge_lock();
 	bool ok = hal_sgold_display_off();
@@ -127,7 +146,7 @@ unsigned display_backlight_get(void) {
 }
 
 void display_get_info(struct display_info *info) {
-	*info = (struct display_info){.width = 132, .height = 176, .panel = fw89_board()->panel_name,
+	*info = (struct display_info){.width = 132, .height = 176, .panel = hal_sgold_panel()->name,
 	        .panel_strap = -1};
 }
 

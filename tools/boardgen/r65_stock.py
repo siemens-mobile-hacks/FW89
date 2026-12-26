@@ -15,6 +15,11 @@ _EELITE = {0xA0FE0000: ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v
 R65_BATTERY = {board: {'block': 67, 'size': 20, 'eelite': base, 'pmic_i2c': 0x31}
                for base, boards in _EELITE.items() for board in boards}
 
+# The EEFULL partition (two 0x20000 blocks) of each stock, with the panel's contrast (block 5007):
+# tools/re/stock_display.py, doc/hw/sgold-small-panels.md "Contrast".
+R65_EEFULL = {board: 0xA0220000 if base == 0xA0FE0000 else 0xA1FC0000
+              for base, boards in _EELITE.items() for board in boards}
+
 # The first light-on of each stock in the emulator (tools/re/stock_light.py, facts 21-24): VBOOST by
 # the PMIC's own step-up (SUPPLY_ENABLE_2 VBOOST_EN), the LIGHT_CONTROL master value before it and
 # the first PWM1 level. None: the stock doesn't reach its light-on in the emulator (M65: the clean

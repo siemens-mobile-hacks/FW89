@@ -108,6 +108,7 @@ static const struct fw89_board *sgold_generic(const struct hal_board_facts *f, b
 		/* Nothing phone-specific (the S66's battery, light, card) on another phone. */
 		generic.phone = FW89_PHONE_SGOLD;
 		generic.has_card = false;
+		generic.eelite = generic.eefull = 0;
 	}
 	generic_info.active = true;
 	generic_info.unstable = unstable;
@@ -123,12 +124,13 @@ bool hal_sgold_generic(void) {
 }
 
 void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel) {
-	if (!generic_info.active)
+	/* A board with the phone's own model already has its display path. */
+	if (!generic_info.active || generic_info.from == FROM_MODEL)
 		return;
 	generic.bridge = bridge;
 	generic.bridge_wide = wide;
 	generic.panel = panel;
-	generic.panel_name = panel == FW89_PANEL_SSD1286 ? "ssd1286" : generic.panel_name;
+	generic.panel_name = panel == FW89_PANEL_SSD1286 ? "ssd1286" : "lr38826";
 }
 
 void hal_sgold_ram_probed(uint32_t bytes) {

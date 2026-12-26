@@ -16,6 +16,16 @@ static inline bool hal_sgold_s66_like(void) {
 	       fw89_board_is(FW89_PHONE_CX70);
 }
 
+/* The panel fitted to this phone, found by hal_sgold_display_init() from the straps the stocks
+ * read; before that, the board's usual one. code: the stocks' number of the display type
+ * (doc/hw/sgold-small-panels.md). */
+struct hal_sgold_panel {
+	uint8_t code, width, height;
+	const char *name;
+};
+const struct hal_sgold_panel *hal_sgold_panel(void);
+/* The phone's contrast setting (EEFULL 5007), before the init; 7F otherwise. */
+void hal_sgold_display_contrast(uint8_t value);
 bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
@@ -33,7 +43,8 @@ bool hal_sgold_light_pwm(unsigned pwm);
  * log of what was detected and what was assumed ("" otherwise). */
 bool hal_sgold_generic(void);
 void hal_sgold_ram_probed(uint32_t bytes);
-/* What the display found on such a phone: the bridge (enum fw89_bridge), its mode, the panel. */
+/* What the display found on such a phone: the bridge (enum fw89_bridge), its mode, the panel.
+ * Ignored when the nearest board is the same model. */
 void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel);
 size_t hal_sgold_generic_text(char *buf, size_t size);
 

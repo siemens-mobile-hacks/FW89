@@ -65,9 +65,10 @@ CHIP_ASRCS += flash_id.S flash_otp.S
 # The bootcore's service hook at 0xA0080100 (platform/power/bootsvc.c, the link script).
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
+endif
+# The panel's contrast (display_sgold.c) and the service hook.
 ifneq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += eelite.c sieeeprom.c
-endif
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c fastmem.c tcm.c

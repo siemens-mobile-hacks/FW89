@@ -330,11 +330,13 @@ def board_h(image, root, *, diagnostic=False):
           if diagnostic else []),
         *(['',
            '\t/* SGOLD display path (tools/boardgen/r65_display.py): the bridge (enum fw89_bridge),',
-           '\t * whether the stock starts it in 16-bit mode, and the panel\'s visible size: the UI is',
-           '\t * rendered at the image\'s screen size and what doesn\'t fit is dropped */',
+           '\t * and whether the stock starts it in 16-bit mode; the panel found at start and its size',
+           '\t * are hal_sgold_panel() */',
            '\tuint8_t bridge;',
            '\tbool bridge_wide;',
-           '\tuint8_t panel_width, panel_height;'] if diagnostic else []),
+           '',
+           '\t/* The stock\'s EEPROM partitions, read only: 0x20000 and 0x40000 bytes; 0: not known */',
+           '\tuint32_t eelite, eefull;'] if diagnostic else []),
         '',
         '\t/* DSP: mask ROM, personality, the stock stream\'s address (read in place by RAM boot;',
         '\t * 0: none) and its accepted SHA-256 values */',
@@ -456,8 +458,8 @@ def r65_descriptor(board, card=False):
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
         f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
         f'     .bridge = FW89_BRIDGE_{(board.bridge or "none").upper()}, '
-        f'.bridge_wide = {str(board.bridge_wide).lower()}, .panel_width = {board.visible[0]}, '
-        f'.panel_height = {board.visible[1]},',
+        f'.bridge_wide = {str(board.bridge_wide).lower()},',
+        f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
