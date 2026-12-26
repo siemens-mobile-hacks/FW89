@@ -109,7 +109,7 @@ static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
         .build = vibra_build, .activate = vibra_activate, .destroy = vibra_destroy};
 
 #define EXITS_MAX 100
-#define EXIT_TEXT 14336 /* a FW89 crash with its log lines and dump */
+#define EXIT_TEXT 24576 /* a FW89 crash with its threads, log lines and dump */
 
 static uint32_t exit_ids[EXITS_MAX], exit_shown;
 

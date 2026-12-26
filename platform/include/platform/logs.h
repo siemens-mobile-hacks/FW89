@@ -42,6 +42,23 @@ int platform_log_flush(void);
    thread hangs. Doesn't wait; lost if that thread holds /data. */
 void platform_log_last_words(void);
 
+/*
+ * A hang (doc/hw/watchdog.md "FW89's policy"): its report into the EXIT log, then the phone stays
+ * stopped for the PMIC watchdog. what: a line of the log. tid: the thread that hangs, -1 the one
+ * interrupted; regs: its registers (NuttX's order) if it was running, else NULL. Returns only when
+ * nothing could be written (a RAM boot, a second call), serving being stopped then.
+ */
+enum platform_hang {
+	PLATFORM_HANG_CLIENT,
+	PLATFORM_HANG_STARVED,
+	PLATFORM_HANG_MASKED,
+};
+void platform_hang_report(enum platform_hang how, const char *what, int tid, const uint32_t *regs);
+/* Debug images: makes the phone hang or crash in one of the ways PLATFORM_HANG_TESTS names.
+ * -EINVAL: no such way. */
+#define PLATFORM_HANG_TESTS "loop block starve masked nested badsp irq busy flash"
+int platform_hang_test(const char *way);
+
 /* Holds (true) or releases (false) the writer's appends while media plays: they wait until the
    last hold goes, unless the ring would otherwise drop lines. Counted; platform_log_flush and
    crash reports still write at once. */

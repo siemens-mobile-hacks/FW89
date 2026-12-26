@@ -902,6 +902,7 @@ static const struct {
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
+        {"hang", hang_cmd, false},
         {"wdt", wdt_cmd, false},
         {"logs", logs_cmd, false},
         {"dmesg", dmesg_cmd, false},

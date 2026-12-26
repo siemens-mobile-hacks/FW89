@@ -7,13 +7,15 @@
  * exitlog_*: the policy over any siesexit_flash (host-tested, test_exitlog). exitflash_*: the
  * flash under it, through the NOR driver's SRAM routines (hal_cfi_crash_*).
  *
- * At a panic: firmware info if FW89's strings changed, an exit record (type 7 for a CPU fault, 2
- * otherwise), then the report as records of kind EXITLOG_KIND; only the exit record when the
- * report doesn't fit; nothing when the region is damaged. Always at least SIESEXIT_BOOT_RESERVE
- * stays free, so the stock never compacts or erases the region because of FW89.
+ * At a panic or a hang: firmware info if FW89's strings changed, an exit record (type 7 for a CPU
+ * fault, 2 otherwise), then the report's text as it is made, in parts of kind EXITLOG_KIND that are
+ * each whole on their own; what doesn't fit is cut at the end and the report says so; nothing when
+ * the region is damaged. Always at least SIESEXIT_BOOT_RESERVE stays free, so the stock never
+ * compacts or erases the region because of FW89.
  * At the next start: every unchecked report is copied, then marked checked (F8 -> F0, as the
- * stock's ChkExit); when less than the reserve and one whole crash is free, the region is compacted
- * to its newest EXITLOG_KEEP bytes, read or not; FW89's firmware info and a turn-off record with the PMIC's reason follow.
+ * stock's ChkExit); when less than the reserve and one and a half of the longest report is free, the region is compacted
+ * to its newest records, read or not, a third of it at most; FW89's firmware info and a turn-off
+ * record with the PMIC's reason follow.
  */
 #pragma once
 
@@ -25,14 +27,19 @@
 
 #define EXITLOG_KIND    0x89u
 #define EXITLOG_RESERVE SIESEXIT_BOOT_RESERVE
-#define EXITLOG_KEEP    0x6000u /* two crashes with their reports and the turn-offs around them */
+#define EXITLOG_KEEP    0x6000u /* what a compaction keeps at most */
+#define EXITLOG_REPORT  0x6000u /* the longest report, but a quarter of the region at most */
+#define EXITLOG_PART    (8u * SIESEXIT_PART_DATA) /* what is written, and checked, at once */
+#define EXITLOG_NOTE    0xFFFEu /* the number of the part that says what was cut */
 #define EXITLOG_BUF     SIESEXIT_COMPACT_SIZE(EXITLOG_KEEP)
 
 /* FW89's firmware info: version, git id, build time, project "FW89", board (the stock's order:
  * build id, type, time, project, hardware id). */
 #define EXITLOG_PROJECT "FW89"
 
-/* What one crash with a report of len bytes takes: firmware info, exit record, report. */
+/* The longest report in this region, and what one crash with a report of len bytes takes: firmware
+ * info, exit record, report. */
+uint32_t exitlog_report_max(siesexit_flash *f);
 uint32_t exitlog_crash_space(uint32_t len);
 
 /* The exit record of a turn-off with the stock's reason code (enum pmic_turnoff), as the stock. */
@@ -57,15 +64,31 @@ struct exitlog_fault {
 void exitlog_fault(struct siesexit_exit *e, const struct exitlog_fault *in);
 
 struct exitlog_crash {
+	siesexit_flash *f;
+	struct siesexit_scan s;
 	int err;            /* 0, or the SIESEXIT_ERR_* that stopped it */
 	const char *step;   /* "scan", "damaged", "header", "info", "exit", "report" */
 	uint16_t seq;       /* the exit record's sequence, 0 none */
-	bool report;        /* the report was written */
-	uint32_t free;      /* left afterwards */
+	uint16_t no;        /* the next part's number */
+	uint32_t max;       /* the report's length at most */
+	uint32_t written, cut; /* the report's bytes */
+	uint32_t n;
+	uint8_t part[EXITLOG_PART];
 };
-/* At a panic. 0 when at least the exit record was written. */
-int exitlog_write_crash(siesexit_flash *f, const char *const info[SIESEXIT_INFO_STRINGS],
-        const struct siesexit_exit *e, const void *report, uint32_t len, struct exitlog_crash *out);
+/* At a panic: up to the exit record. 0 when it was written. */
+int exitlog_crash_begin(struct exitlog_crash *c, siesexit_flash *f,
+        const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *e);
+/* The report, most useful parts first. */
+int exitlog_crash_put(struct exitlog_crash *c, const void *data, uint32_t len);
+/* How much more of it fits. */
+uint32_t exitlog_crash_room(const struct exitlog_crash *c);
+int exitlog_crash_end(struct exitlog_crash *c);
+/* After a fault inside one of the above: goes on behind what it was writing. */
+int exitlog_crash_resume(struct exitlog_crash *c);
+/* The report of the exit record seq, a part at a time (buf: EXITLOG_PART bytes); note: a line about
+ * it, not its text. 0, or SIESEXIT_ERR_NOTFOUND: it has none; what emit returns below 0 ends it. */
+int exitlog_read_report(siesexit_flash *f, const struct siesexit_scan *s, uint16_t seq, uint8_t *buf,
+        int (*emit)(const char *text, uint32_t n, bool note, void *ctx), void *ctx);
 
 /* At start, first: scans; a region the stock would erase or that has no block header is erased
  * and formatted (*formatted). */
@@ -83,10 +106,10 @@ struct exitlog_boot {
 	uint16_t turnoff_seq;
 };
 /* At start, last: compaction if needed (buf: EXITLOG_BUF bytes), the firmware info,
- * the turn-off record (turnoff NULL: none). report_len: the size of one report. */
+ * the turn-off record (turnoff NULL: none). */
 int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
-        uint32_t report_len, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out);
+        uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out);
 
 /* --- Reading it (Developer > Restarts and crashes) -------------------------------------------- */
 
@@ -106,6 +129,7 @@ struct exitflash {
 	const void *chip;
 	uint32_t start;
 	bool panic;
+	uint32_t opened_us; /* a panic's: nothing is written EXITFLASH_LIMIT_US after it */
 	/* Outside a panic: keeps every other reader and writer of EXIT's flash partition out while
 	   on (the /data volume's lock); an erase without it is refused. */
 	void (*hold)(bool on);
@@ -117,7 +141,8 @@ struct exitflash {
 	uint32_t wait_us, write_us, toggles, programs;
 };
 /* How long a panic waits for a /data operation it interrupted. */
-#define EXITFLASH_BUSY_US 1000000u
+#define EXITFLASH_BUSY_US  1000000u
+#define EXITFLASH_LIMIT_US 8000000u
 /* The board's EXIT region on an Intel/ST chip known from /data's probe (flashmap_init()):
  * 0, or HAL_CFI_ERR_NOCHIP. panic: the flash is first made readable (an interrupted /data
  * operation waited out); outside a panic every access waits for the NOR driver to be idle. */

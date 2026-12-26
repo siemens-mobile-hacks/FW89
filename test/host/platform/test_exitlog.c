@@ -100,14 +100,51 @@ static void fault_kinds(void) {
 	CHECK(!strcmp(exitlog_turnoff_text(42), "Undefined"), "unknown reason");
 }
 
+static uint8_t g_back[0x8000];
+static uint32_t g_back_len;
+static char g_notes[256];
+
+static int back_emit(const char *text, uint32_t n, bool note, void *ctx) {
+	(void)ctx;
+	if (note) {
+		strncat(g_notes, text, n < 120 ? n : 120);
+	} else {
+		memcpy(g_back + g_back_len, text, n);
+		g_back_len += n;
+	}
+	return 0;
+}
+
+static int back(struct mem *m, uint16_t seq) {
+	static uint8_t part[EXITLOG_PART];
+	struct siesexit_scan s;
+
+	g_back_len = 0;
+	memset(g_notes, 0, sizeof(g_notes));
+	siesexit_scan(&m->f, &s);
+	return exitlog_read_report(&m->f, &s, seq, part, back_emit, NULL);
+}
+
+static struct exitlog_crash g_out;
+
+/* As the panic does it: pieces of uneven length. */
+static int crash(struct mem *m, const struct siesexit_exit *e, const uint8_t *report, uint32_t len) {
+	int ret = exitlog_crash_begin(&g_out, &m->f, INFO, e);
+
+	for (uint32_t at = 0, n; ret == 0 && at < len; at += n) {
+		n = at % 311 + 1 < len - at ? at % 311 + 1 : len - at;
+		ret = exitlog_crash_put(&g_out, report + at, n);
+	}
+	return ret < 0 ? ret : exitlog_crash_end(&g_out);
+}
+
 static void cycle(enum siesexit_layout layout, uint32_t size) {
 	struct mem m;
 	struct siesexit_scan s;
 	struct siesexit_exit e, got, off_rec;
-	struct exitlog_crash out;
 	struct exitlog_boot b;
-	static uint8_t report[8900], back[8900], buf[EXITLOG_BUF];
-	uint32_t pos = 0, off, len;
+	static uint8_t report[8900], buf[EXITLOG_BUF];
+	uint32_t pos = 0, off;
 	uint16_t seq;
 	bool formatted;
 	const char *name = layout == SIESEXIT_AHALF ? "a-half" : "contiguous";
@@ -120,7 +157,7 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	/* First start on an erased region: header, info, turn-off record. */
 	CHECK(exitlog_boot_open(&m.f, &s, &formatted) == 0 && !formatted, "%s: open", name);
 	CHECK(exitlog_next_unchecked(&m.f, &s, &pos, &off, &seq, &got) == 0, "%s: nothing yet", name);
-	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, sizeof(report), buf, sizeof(buf), &b) == 0 &&
+	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, buf, sizeof(buf), &b) == 0 &&
 	                b.info == 0 && b.turnoff == 0 && b.turnoff_seq == 1 && b.compacted == 0,
 	        "%s: first start (info %d turnoff %d seq %u)", name, b.info, b.turnoff, b.turnoff_seq);
 	stock_ok(&m, "first start");
@@ -128,9 +165,9 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	/* A crash: exit record seq 2 and the report. */
 	exitlog_turnoff(&e, 0, 0);
 	e.type = 7;
-	CHECK(exitlog_write_crash(&m.f, INFO, &e, report, sizeof(report), &out) == 0 && out.report &&
-	                out.seq == 2,
-	        "%s: crash (%s %d)", name, out.step, out.err);
+	CHECK(crash(&m, &e, report, sizeof(report)) == 0 && g_out.written == sizeof(report) &&
+	                !g_out.cut && g_out.seq == 2,
+	        "%s: crash (%s %d)", name, g_out.step, g_out.err);
 	stock_ok(&m, "crash");
 
 	/* The next start: the turn-off record (checked as the stock's own) and the crash. */
@@ -141,16 +178,15 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 		found++;
 		if (got.type == 7) {
 			CHECK(seq == 2, "%s: crash seq %u", name, seq);
-			CHECK(siesexit_read_payload(&m.f, &s, EXITLOG_KIND, seq, back, sizeof(back), &len) ==
-			                        0 &&
-			                len == sizeof(report) && !memcmp(back, report, len),
+			CHECK(back(&m, seq) == 0 && g_back_len == sizeof(report) && !g_notes[0] &&
+			                !memcmp(g_back, report, g_back_len),
 			        "%s: report back", name);
 		}
 		CHECK(siesexit_mark(&m.f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED) == 0, "%s: mark",
 		        name);
 	}
 	CHECK(found == 2, "%s: %d unchecked", name, found);
-	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, sizeof(report), buf, sizeof(buf), &b) == 0 &&
+	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, buf, sizeof(buf), &b) == 0 &&
 	                b.info == 1 && b.turnoff_seq == 3,
 	        "%s: second start (info %d seq %u)", name, b.info, b.turnoff_seq);
 	stock_ok(&m, "second start");
@@ -160,26 +196,51 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	                got.type == 1,
 	        "%s: only the new turn-off is unchecked", name);
 
-	/* Crashes until only the exit record fits, then none: the reserve always stays. */
-	int crashes = 0, exit_only = 0;
+	/* A fault in the middle of a part: what was whole stays, the rest goes on behind it. */
+	exitlog_crash_begin(&g_out, &m.f, INFO, &e);
+	exitlog_crash_put(&g_out, report, EXITLOG_PART);
+	exitlog_crash_put(&g_out, report, 1000);
+	siesexit_write_payload_no(&m.f, &g_out.s, EXITLOG_KIND, g_out.seq, g_out.no, report, 300, 0);
+	m.p[layout == SIESEXIT_AHALF ? (g_out.s.end - 40) / 16 * 32 : g_out.s.end - 40] = 0;
+	CHECK(exitlog_crash_resume(&g_out) == 0 && exitlog_crash_put(&g_out, "after", 5) == 0 &&
+	                exitlog_crash_end(&g_out) == 0 && back(&m, g_out.seq) == 0,
+	        "%s: resumed (%s %d)", name, g_out.step, g_out.err);
+	CHECK(g_back_len == EXITLOG_PART + 1005 && !memcmp(g_back + g_back_len - 5, "after", 5) &&
+	                strstr(g_notes, "damaged"),
+	        "%s: resumed report %u bytes, %s", name, (unsigned)g_back_len, g_notes);
+
+	/* Crashes until not even the exit record fits: each report that doesn't fit whole is there up
+	 * to where it was cut, and says so; the reserve always stays. */
+	int crashes = 0, cut = 0;
+	uint16_t whole = 0;
 	for (;;) {
-		int ret = exitlog_write_crash(&m.f, INFO, &e, report, sizeof(report), &out);
+		int ret = crash(&m, &e, report, sizeof(report));
 		stock_ok(&m, "filling");
 		if (ret < 0)
 			break;
 		crashes++;
-		exit_only += !out.report;
+		if (!g_out.cut) {
+			whole = g_out.seq;
+			continue;
+		}
+		cut++;
+		CHECK(g_out.written + g_out.cut == sizeof(report), "%s: %u + %u", name,
+		        (unsigned)g_out.written, (unsigned)g_out.cut);
+		if (g_out.written)
+			CHECK(back(&m, g_out.seq) == 0 && g_back_len == g_out.written &&
+			                !memcmp(g_back, report, g_back_len) && strstr(g_notes, "was cut"),
+			        "%s: cut report back, %s", name, g_notes);
+		CHECK(siesexit_scan(&m.f, &s) == 0 && s.free >= EXITLOG_RESERVE, "%s: reserve", name);
 	}
-	CHECK(exit_only >= 1 && out.err == SIESEXIT_ERR_NOSPC, "%s: %d crashes, %d exit records only",
-	        name, crashes, exit_only);
+	CHECK(crashes > cut && cut >= 1 && g_out.err == SIESEXIT_ERR_NOSPC,
+	        "%s: %d crashes, %d cut", name, crashes, cut);
 	/* The start after: compaction leaves room for a whole crash again. */
 	CHECK(exitlog_boot_open(&m.f, &s, &formatted) == 0, "%s: open 3", name);
 	const uint16_t newest = s.seq;
-	const uint16_t whole = (uint16_t)(newest - exit_only);
 	for (pos = 0; exitlog_next_unchecked(&m.f, &s, &pos, &off, &seq, &got) > 0;)
 		siesexit_mark(&m.f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED);
-	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, sizeof(report), buf, sizeof(buf), &b) == 0 &&
-	                b.compacted == 1 && b.free >= exitlog_crash_space(sizeof(report)) + EXITLOG_RESERVE,
+	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, buf, sizeof(buf), &b) == 0 &&
+	                b.compacted == 1 && b.free >= exitlog_crash_space(exitlog_report_max(&m.f)) + EXITLOG_RESERVE,
 	        "%s: compacted %d, free %u", name, b.compacted, (unsigned)b.free);
 	stock_ok(&m, "compacted");
 	/* The newest crashes are still there though they were read, the last whole report too. */
@@ -187,16 +248,19 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 	CHECK(exitlog_newest(&m.f, at_seq, 2) == 2 && siesexit_read_exit(&m.f, at_seq[1], &got, &seq) == 0 &&
 	                seq == newest && got.type == 7,
 	        "%s: the newest crash kept (seq %u of %u)", name, seq, newest);
-	CHECK(siesexit_read_payload(&m.f, &s, EXITLOG_KIND, whole, back, sizeof(back), &len) == 0 &&
-	                len == sizeof(report) && !memcmp(back, report, len),
+	CHECK(back(&m, whole) == 0 && g_back_len == sizeof(report) &&
+	                !memcmp(g_back, report, g_back_len),
 	        "%s: the last whole report kept", name);
+
+	/* The next start has room for the longest report: nothing to erase. */
+	CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, buf, sizeof(buf), &b) == 0 && !b.compacted,
+	        "%s: compacted again", name);
 
 	/* A damaged region: the crash writes nothing, the next start formats it. */
 	uint32_t at = layout == SIESEXIT_AHALF ? (s.end / 16) * 32 + s.end % 16 + 32 * 4 : s.end + 64;
 	m.p[at] = 0;
-	CHECK(exitlog_write_crash(&m.f, INFO, &e, report, sizeof(report), &out) ==
-	                        SIESEXIT_ERR_CORRUPT &&
-	                !strcmp(out.step, "damaged"),
+	CHECK(crash(&m, &e, report, sizeof(report)) == SIESEXIT_ERR_CORRUPT &&
+	                !strcmp(g_out.step, "damaged"),
 	        "%s: damaged region refused", name);
 	CHECK(exitlog_boot_open(&m.f, &s, &formatted) == 0 && formatted && s.records == 1,
 	        "%s: damaged region formatted", name);

@@ -23,6 +23,7 @@
 
 #include <nuttx/arch.h>
 #include <nuttx/fs/fs.h>
+#include <nuttx/init.h>
 #include <nuttx/irq.h>
 #include <nuttx/kmalloc.h>
 #include <nuttx/serial/serial.h>
@@ -35,6 +36,7 @@
 #endif
 
 #include <hal/usart.h>
+#include <hal/wdt.h>
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
 #define FW89_REGS_PMB8875
 #endif
@@ -381,6 +383,9 @@ int platform_console_drain(unsigned int timeout_ms) {
 /* Syslog's path from interrupt context and before the console exists: CR LF as the console
  * driver writes it (configs/common/base.defconfig, SYSLOG_CRLF off). */
 void up_putc(int ch) {
+	/* A panic's dump takes seconds on the UART. */
+	if (OSINIT_IS_PANIC())
+		hal_pmic_wdt_poll();
 #ifdef FW89_LOGS
 	char c = (char)ch;
 	platform_log_feed(&c, 1);
