@@ -637,6 +637,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Frequency and timing in a long call or transfer.** After ten minutes of one, better on the move,
   the sound is as at the start, and in the log's `telephony: l1 afc track traffic` (or `packet`, `now`)
   lines `word=` stays within a few tens of Hz and `timing=` within ±4; `frame_moves=` may grow.
+- **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
+  on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
+  second or third line ends with `afc=`, and the next one's `f=` is small.
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.
