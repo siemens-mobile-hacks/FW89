@@ -24,6 +24,8 @@ void ui_missed_call(const char *number, uint32_t when);
 /* One that waits already is not taken twice. ui_missed_save() after the last of them, before the file
    of what they come from: a power cut between the two loses none. */
 void ui_missed_add(const struct missed_item *item);
+/* So many that can only be counted. */
+void ui_missed_more(unsigned n);
 void ui_missed_save(void);
 /* Shows what waits once the phone is on: from the UI's tick. */
 void ui_missed_tick(void);

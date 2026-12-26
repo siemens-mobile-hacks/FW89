@@ -24,6 +24,7 @@ time_t test_time(time_t *t);
 #define save         reminder_save
 #define unanswered   reminder_unanswered
 #define missed       reminder_missed
+#define forget       reminder_forget
 #include <fw89/timer.h>
 #include "reminder.c"
 #undef f
@@ -32,6 +33,7 @@ time_t test_time(time_t *t);
 #undef save
 #undef unanswered
 #undef missed
+#undef forget
 
 #define f        missed_f
 #define file     missed_file
@@ -138,6 +140,12 @@ int fw89_contact_get(uint32_t id, struct fw89_contact *c) {
 	assert(id == 5);
 	strcpy(c->name, "Ann");
 	return 0;
+}
+int fw89_contact_born(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
+	bool hit = born.month == month && born.day == day;
+	if (hit && max)
+		ids[0] = 5;
+	return hit;
 }
 int fw89_contact_birthday(uint32_t id, struct fw89_birthday *b) {
 	assert(id == 5);
@@ -606,6 +614,103 @@ static void check_reminders(void) {
 	unlink(PATH ".reminded");
 }
 
+/* A snoozed reminder goes with its appointment, and keeps its distance when the clock is set. */
+static void check_snoozed_reminder(void) {
+	const int32_t day = (int32_t)(SEVEN / 86400);
+	struct fw89_reminder r[2] = {{.day = day, .minute = 435, .before = 15, .text = "Dentist"},
+	        {.day = day, .minute = 480, .repeat = FW89_REMINDER_DAILY, .text = "Pill"}};
+	now_s = SEVEN - 60;
+	unlink(PATH);
+	phone_starts();
+	assert(!fw89_reminders_set(r, 2));
+	pass(60);
+	assert(!strcmp(reminded(), "Dentist"));
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	assert(rtc == now_s + 300);
+	/* Reminded of earlier: it is still that appointment. */
+	r[0].before = 60;
+	assert(!fw89_reminders_set(r, 2));
+	pass(1);
+	assert(rtc == now_s + 299);
+	/* The clock was three hours fast. */
+	now_s -= 10800, moves_s -= 10800;
+	pass(1);
+	assert(rtc == now_s + 298);
+	int64_t at = rtc;
+	phone_starts(); /* and it is stored so */
+	assert(rtc == at);
+	now_s += 10800, moves_s += 10800;
+	pass(1);
+	assert(rtc == now_s + 297);
+	/* Moved to another time: the old one doesn't come back. */
+	r[0].minute = 1000;
+	assert(!fw89_reminders_set(r, 2));
+	pass(1);
+	assert(rtc == SEVEN + 3600);
+	phone_starts();
+	assert(rtc == SEVEN + 3600);
+	/* A daily one is snoozed; its appointment is deleted. */
+	now_s = SEVEN + 3600 - 5;
+	pass(5);
+	assert(!strcmp(reminded(), "Pill"));
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	pass(301);
+	assert(!strcmp(reminded(), "Pill"));
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	assert(!fw89_reminders_set(r, 0));
+	pass(400);
+	assert(!ui_reminder_shown() && rtc == -1);
+	/* A birthday whose contact is gone. */
+	born = (struct fw89_birthday){.month = 12, .day = 24, .remind = 540};
+	next.known = false;
+	now_s = (int64_t)reminder_days(2026, 12, 24) * 86400 + 9 * 3600 - 5;
+	pass(5);
+	assert(!strcmp(reminded(), "Ann"));
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	born.month = 11;
+	next.known = false;
+	ms += 86400000, now_s += 86400;
+	pass(1);
+	assert(!ui_reminder_shown() && !notices);
+	born = (struct fw89_birthday){.remind = -1};
+	unlink(PATH ".reminders");
+	unlink(PATH ".reminded");
+}
+
+/* More at one time than can wait: all of them are told. */
+static void check_many_reminders(void) {
+	const int32_t day = (int32_t)(SEVEN / 86400);
+	struct fw89_reminder r[30] = {0};
+	for (unsigned i = 0; i < 30; i++) {
+		r[i] = (struct fw89_reminder){.day = day, .minute = 420};
+		snprintf(r[i].text, sizeof(r[i].text), "R%u", i);
+	}
+	now_s = SEVEN - 5;
+	unlink(PATH);
+	phone_starts();
+	assert(!fw89_reminders_set(r, 30));
+	pass(5);
+	/* Eight wait for the dialog, sixteen are missed ones, and the last notice counts six. */
+	for (unsigned i = 0; i < DUE_MAX; i++) {
+		assert(ui_reminder_shown());
+		key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	}
+	assert(!ui_reminder_shown());
+	bool seen[30] = {false};
+	for (unsigned i = 0; i < 16; i++) {
+		unsigned n;
+		assert(item_shown && sscanf(notice, "R%u\n", &n) == 1 && !seen[n]);
+		seen[n] = true;
+		notice_read();
+	}
+	assert(item_shown && !strcmp(notice, "6"));
+	notice_read();
+	assert(!item_shown);
+	unlink(PATH ".reminders");
+	unlink(PATH ".reminded");
+	unlink(PATH ".missed");
+}
+
 static void check_stock(void) {
 	static const struct stock_alarm seven = {
 	        .alarm = {.minute = 420, .days = 0x7F, .on = true}, .snooze = 5, .auto_snooze = true};
@@ -630,7 +735,13 @@ static void check_stock(void) {
 }
 
 int main(void) {
+	unlink(PATH);
+	unlink(PATH ".reminders");
+	unlink(PATH ".reminded");
+	unlink(PATH ".missed");
 	check_reminders();
+	check_snoozed_reminder();
+	check_many_reminders();
 	check_stock();
 	check_files();
 	check_arming();

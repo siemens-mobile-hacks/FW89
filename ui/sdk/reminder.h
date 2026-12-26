@@ -15,6 +15,8 @@
 int64_t ui_reminder_first(int64_t after);
 /* Those after the one minute and up to the other are due. */
 void ui_reminder_take(int64_t after, int64_t at);
+/* The clock was set by so many seconds: a snoozed one keeps its distance. */
+void ui_reminder_moved(int64_t seconds);
 /* When a snoozed one comes back, in seconds; -1 for none. */
 int64_t ui_reminder_snoozed(void);
 /* The day of an appointment as text, "Today" for the present one, and its time: -1 for none. */

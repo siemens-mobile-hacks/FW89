@@ -223,6 +223,13 @@ void ui_missed_call(const char *number, uint32_t when) {
 	show();
 }
 
+void ui_missed_more(unsigned n) {
+	if (!n || !room())
+		return;
+	f->more += n;
+	unsaved = true;
+}
+
 void ui_missed_add(const struct missed_item *item) {
 	if (!room())
 		return;

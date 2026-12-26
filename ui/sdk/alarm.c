@@ -738,7 +738,10 @@ static void follow_clock(void) {
 	ui_clock_now(&moved);
 	int64_t by = moved - moved_s;
 	moved_s = moved;
-	if (!by || !pending_n)
+	if (!by)
+		return;
+	ui_reminder_moved(by);
+	if (!pending_n)
 		return;
 	for (unsigned i = 0; i < pending_n; i++)
 		pending[i].utc += by;

@@ -1359,7 +1359,10 @@ the title, the appointment's day and time (or *Birthday* with the date of birth)
 - **Nobody answers** for 45 s: it closes and is told as a missed reminder, with its day and time.
 - **During a call** it is a short vibration with a notice, and it comes again 5 minutes later. A call
   that comes while it shows does the same.
-- **Several at once** come one after the other; an alarm comes first, and the reminder after it.
+- **Several at once** come one after the other; an alarm comes first, and the reminder after it. Up to
+  eight wait or are snoozed; more are told as [missed](#missed).
+- **A snoozed one** goes when its appointment is deleted, renamed or moved, or when its contact or the
+  birthday is gone. When the clock is set, by hand or by the network, it keeps its distance.
 - **A phone that is off** starts for a reminder as it does for an alarm ([Alarm](#alarm)), snoozed ones
   included, only to show it. Answered or not, it goes off again without the question whether to switch
   on; one that nobody answered is told at the next normal start.

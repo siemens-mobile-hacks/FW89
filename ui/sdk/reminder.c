@@ -111,6 +111,32 @@ static struct fw89_reminder *list_read(unsigned *count) {
 	return NULL;
 }
 
+static void load(void);
+static void save(void);
+
+static void forget(unsigned i) {
+	memmove(&f.due[i], &f.due[i + 1], (--f.count - i) * sizeof(f.due[0]));
+}
+
+/* A snoozed one goes with its appointment, or when that was changed. */
+static void match_due(const struct fw89_reminder *list, unsigned count) {
+	unsigned had = f.count;
+	for (unsigned i = shown; i < f.count;) {
+		const struct due *d = &f.due[i];
+		unsigned j = 0;
+		while (!d->birthday && j < count &&
+		        (list[j].minute != d->minute || strcmp(list[j].text, d->text) ||
+		                reminder_next_day(&list[j], d->day) != d->day))
+			j++;
+		if (d->birthday || j < count)
+			i++;
+		else
+			forget(i);
+	}
+	if (f.count != had)
+		save();
+}
+
 int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
 	char path[128];
 	unsigned old_n;
@@ -125,10 +151,13 @@ int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
 	if (!same && !err)
 		err = fw89_fs_replace(path, list, count * sizeof(*list));
 	next.known = false;
+	if (!err) {
+		load();
+		match_due(list, count);
+	}
 	return err;
 }
 
-static void save(void);
 static void missed(const struct due *d);
 
 static void load(void) {
@@ -174,7 +203,8 @@ struct search {
 		struct due due;
 		uint32_t contact; /* whose birthday it is, or 0 */
 	} *hits;
-	unsigned n;
+	unsigned n, cap;
+	unsigned lost; /* no memory for them */
 };
 
 static void look(struct search *s, const struct fw89_reminder *r, uint32_t contact) {
@@ -185,7 +215,16 @@ static void look(struct search *s, const struct fw89_reminder *r, uint32_t conta
 	if (s->until < 0) {
 		if (s->first < 0 || at < s->first)
 			s->first = at;
-	} else if (at <= s->until && s->n < DUE_MAX) {
+	} else if (at <= s->until) {
+		if (s->n == s->cap) {
+			struct hit *more = realloc(s->hits, (s->cap + DUE_MAX) * sizeof(*more));
+			if (!more) {
+				s->lost++;
+				return;
+			}
+			s->hits = more;
+			s->cap += DUE_MAX;
+		}
 		struct due *d = &s->hits[s->n].due;
 		*d = (struct due){.at = at * 60, .day = day, .minute = r->minute, .birthday = contact != 0};
 		snprintf(d->text, sizeof(d->text), "%s", r->text);
@@ -242,10 +281,9 @@ void ui_reminder_take(int64_t after, int64_t at) {
 	int64_t first = ui_reminder_first(after);
 	if (first < 0 || first > at)
 		return;
-	struct search s = {.after = after, .until = at, .hits = calloc(DUE_MAX, sizeof(*s.hits))};
-	if (!s.hits)
-		return;
+	struct search s = {.after = after, .until = at};
 	search(&s);
+	ui_missed_more(s.lost);
 	for (unsigned i = 0; i < s.n; i++) {
 		struct due *d = &s.hits[i].due;
 		const uint32_t id = s.hits[i].contact;
@@ -269,12 +307,44 @@ void ui_reminder_take(int64_t after, int64_t at) {
 	save();
 }
 
+void ui_reminder_moved(int64_t seconds) {
+	load();
+	for (unsigned i = 0; i < f.count; i++)
+		f.due[i].at += seconds;
+	if (f.count)
+		save();
+}
+
 int64_t ui_reminder_snoozed(void) {
 	int64_t first = -1, now = ui_alarm_now();
 	for (unsigned i = 0; i < f.count; i++)
 		if (f.due[i].at > now && (first < 0 || f.due[i].at < first))
 			first = f.due[i].at;
 	return first;
+}
+
+/* The contact may have been deleted, or its birthday changed. */
+static bool birthday_is(const struct due *d) {
+	uint32_t ids[FW89_REMINDERS];
+	struct fw89_contact c;
+	int y;
+	unsigned m, day, n = 0;
+	reminder_date(d->day, &y, &m, &day);
+	for (int leap = 0; leap <= (m == 2 && day == 28); leap++) {
+		int more = fw89_contact_born(m, day + (unsigned)leap, ids + n, FW89_REMINDERS - n);
+		if (more < 0)
+			return true; /* the contacts can't be read */
+		n += (unsigned)more < FW89_REMINDERS - n ? (unsigned)more : FW89_REMINDERS - n;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		char text[FW89_REMINDER_TEXT];
+		if (fw89_contact_get(ids[i], &c))
+			continue;
+		snprintf(text, sizeof(text), "%s", c.name);
+		if (!strcmp(text, d->text))
+			return true;
+	}
+	return n == FW89_REMINDERS;
 }
 
 /* The one to show, which the list then has first. */
@@ -286,6 +356,11 @@ static bool bring(void) {
 			f.due[i].at = now; /* the clock was set back */
 		if (f.due[i].at <= now) {
 			struct due d = f.due[i];
+			if (d.birthday && !birthday_is(&d)) {
+				forget(i--);
+				save();
+				continue;
+			}
 			memmove(&f.due[1], &f.due[0], i * sizeof(d));
 			f.due[0] = d;
 			return true;
@@ -354,7 +429,7 @@ static void answered(bool snooze, unsigned min) {
 	if (snooze)
 		f.due[0].at = ui_alarm_now() + min * 60;
 	else
-		memmove(&f.due[0], &f.due[1], --f.count * sizeof(f.due[0]));
+		forget(0);
 	save();
 	hide();
 }
