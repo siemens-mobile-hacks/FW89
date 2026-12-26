@@ -236,8 +236,7 @@ foreach(board el71 s75)
 		add_test(NAME ui.square.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/square.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square"
 			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
-		set_tests_properties(ui.square.s75 PROPERTIES ENVIRONMENT
-			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+		set(square_tests ui.square.s75)
 	endif()
 	add_test(NAME ui.card_format.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/card-format.walk"
@@ -513,6 +512,25 @@ foreach(board el71 s75)
 	add_test(NAME ui.call_lost.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/call-lost.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/lost-${board}" --prefix call-lost-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# Other pages' walks on the square panel; ui.square.s75 has the shell's and the settings'.
+	if(board STREQUAL "s75")
+		foreach(walk errors shell editor tones)
+			set(file "${walk}.walk")
+			set(target ${name})
+			if(walk STREQUAL "editor")
+				set(file square-editor.walk)
+				set(target ${ename})
+			elseif(walk STREQUAL "tones")
+				set(target ${cname})
+			endif()
+			add_test(NAME ui.square_${walk}.s75 COMMAND ${target} --walk "${FW89_ROOT}/test/ui/${file}"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-${walk}" --prefix ${walk}-
+				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+			list(APPEND square_tests ui.square_${walk}.s75)
+		endforeach()
+		set_tests_properties(${square_tests} PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	endif()
 	set_tests_properties(ui.contacts.${board} ui.alerts.${board} ui.messages.${board} ui.call_list.${board}
 		ui.second_call.${board} ui.call_lost.${board} ui.tones.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

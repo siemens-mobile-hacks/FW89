@@ -1245,7 +1245,8 @@ H.264 files are smaller but take two to three times as long to code. AMR and unc
 ruled out by the owner; AVI's sound is IMA ADPCM, not AAC. Both formats are synced every 2 s
 (`FW89_RECORD_KEY_MS`), so a power cut or a full card loses about the last two seconds. 176 × 144 is
 the default because phones are slow; the rate goes up to 15 fps and falls to what the phone manages,
-with each picture at its own time. [video-recording.md](video-recording.md)
+with each picture at its own time. How many of them the screen shows is the owner's choice of a setting
+(every, every 2nd, 4th or 8th; default every 2nd), as it costs rate. [video-recording.md](video-recording.md)
 
 ## D141. The battery level follows the battery: the stock's average, corrected by rested readings
 
