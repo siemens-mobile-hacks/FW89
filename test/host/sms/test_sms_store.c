@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <siegsm/l23/osmo_l23_sms.h>
@@ -263,7 +264,15 @@ static void packed_sender(void) {
 	assert(telephony_sms_named(msg.id) == -ENOENT);
 	assert(!telephony_sms_delete(other));
 }
-static unsigned notifications;
+static unsigned notifications, announced;
+static uint32_t announced_id;
+static time_t now_s = 1000;
+int __wrap_clock_gettime(clockid_t clock, struct timespec *t);
+int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
+	assert(clock == CLOCK_MONOTONIC);
+	*t = (struct timespec){.tv_sec = now_s};
+	return 0;
+}
 static l23_waiting_fn waiting_read;
 static uint8_t kept[L23_WAITING_KINDS];
 
@@ -294,6 +303,10 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	assert(type == TELEPHONY_EVT_SMS && data && len == 4);
 	notifications++;
 	held_notices += !*(const uint32_t *)data;
+	if (*(const uint32_t *)data) {
+		announced++;
+		announced_id = *(const uint32_t *)data;
+	}
 	return 0;
 }
 
@@ -483,6 +496,20 @@ static int part_message(uint8_t pid, uint8_t ref, uint8_t part, char letter) {
 	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
 }
 
+static int part_of(uint8_t dcs, uint8_t ref, uint8_t total, uint8_t part, char letter) {
+	uint8_t pdu[] = {0x40, 4, 0x91, 0x21, 0x43, 0, dcs, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 7, 5, 0, 3, ref, total, part, (uint8_t)letter};
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+/* The status thread's turn: what it announces. */
+static unsigned turn(void) {
+	struct telephony_sms m;
+	announced = 0;
+	telephony_sms_publish((struct bus *)&m);
+	return announced;
+}
+
 static unsigned messages(void) {
 	struct telephony_sms m;
 	unsigned n = 0;
@@ -518,6 +545,111 @@ static void replacing(void) {
 	for (unsigned i = 0; i < 5; i++)
 		assert(!telephony_sms_get(0, &m) && !telephony_sms_delete(m.id));
 	assert(messages() == before);
+}
+
+/* One notice for a whole message; what stays incomplete is told once, also after a restart. */
+static void late_parts(unsigned run) {
+	struct telephony_sms m;
+	telephony_sms_start();
+	if (run == 0) {
+		assert(!turn());
+		assert(!part_of(4, 1, 3, 2, 'B') && !turn());
+		now_s += 50;
+		assert(!part_of(4, 1, 3, 1, 'A') && !turn());
+		now_s += 50;
+		assert(!turn());
+		assert(!part_of(4, 1, 3, 3, 'C') && turn() == 1);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "ABC") && m.id == announced_id);
+		now_s += 100;
+		assert(!turn() && !telephony_sms_delete(m.id) && turn() == 1 && !messages());
+
+		/* Told once after a minute, and not again for another part. The rest makes a new message. */
+		assert(!part_of(4, 2, 4, 1, 'A') && !part_of(4, 2, 4, 3, 'C') && !turn());
+		now_s += 59;
+		assert(!turn() && messages() == 2);
+		now_s += 1;
+		assert(turn() == 1 && !turn());
+		assert(!telephony_sms_get(0, &m) && m.id == announced_id && m.unread);
+		assert(!part_of(4, 2, 4, 2, 'B'));
+		now_s += 100;
+		assert(!turn() && messages() == 3);
+		assert(!part_of(4, 2, 4, 4, 'D') && turn() == 1 && messages() == 1);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "ABCD") && !telephony_sms_delete(m.id));
+		turn();
+
+		/* A message in between is told at once; one that was read before its minute isn't told. */
+		assert(!part_of(4, 3, 2, 1, 'A') && !turn());
+		assert(!short_message(0, 0, 3, 'S') && turn() == 1);
+		assert(!telephony_sms_get(1, &m) && !strcmp(m.text, "A") && !telephony_sms_read(m.id));
+		turn();
+		now_s += 100;
+		assert(!turn());
+		/* The same reference again belongs to another message. */
+		assert(!part_of(4, 3, 2, 1, 'X') && !turn());
+		now_s += 60;
+		assert(turn() == 1);
+		while (!telephony_sms_get(0, &m))
+			assert(!telephony_sms_delete(m.id));
+		turn();
+		assert(!part_of(4, 5, 2, 1, 'A') && !part_of(4, 6, 2, 1, 'P') && !turn());
+	} else if (run == 1) {
+		/* The phone went off before their minute was over. */
+		assert(!turn() && messages() == 2);
+		assert(!part_of(4, 6, 2, 2, 'Q') && turn() == 1);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "PQ") && m.id == announced_id);
+		now_s += 60;
+		assert(turn() == 1 && !turn());
+	} else {
+		now_s += 100;
+		assert(!turn() && messages() == 2);
+		now_s += 100;
+		assert(!turn());
+		assert(!part_of(4, 5, 2, 2, 'B') && turn() == 1 && messages() == 2);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "AB"));
+		while (!telephony_sms_get(0, &m))
+			assert(!telephony_sms_delete(m.id));
+		assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
+		assert(!rmdir(SMS_DIR));
+	}
+}
+
+/* A long class 0 message is shown whole, or with its gaps after a minute. */
+static void late_flash(void) {
+	struct telephony_sms m;
+	assert(!part_of(0x14, 1, 3, 3, 'C') && !part_of(0x14, 1, 3, 1, 'A'));
+	turn();
+	assert(telephony_sms_flash(&m) == -ENOENT);
+	assert(!part_of(0x14, 1, 3, 2, 'B') && !telephony_sms_flash(&m));
+	assert(m.id == 1 && !strcmp(m.text, "ABC") && !strcmp(m.number, "+1234") && !messages());
+	assert(!part_of(0x14, 2, 4, 2, 'B') && !part_of(0x14, 2, 4, 4, 'D'));
+	turn();
+	assert(!telephony_sms_flash(&m) && m.id == 1);
+	now_s += 60;
+	unsigned told = held_notices;
+	turn();
+	assert(!telephony_sms_flash(&m) && m.id == 2 && !strcmp(m.text, "…B…D") && held_notices == told + 1);
+	/* The next one doesn't wait for the one before it. */
+	assert(!part_of(0x14, 3, 2, 1, 'A') && !part_of(0x14, 4, 2, 1, 'P'));
+	assert(!telephony_sms_flash(&m) && m.id == 3 && !strcmp(m.text, "A…"));
+	assert(!part_of(0x14, 4, 2, 2, 'Q') && !telephony_sms_flash(&m));
+	assert(m.id == 4 && !strcmp(m.text, "PQ"));
+}
+
+static void in_child(void (*run)(unsigned), unsigned arg) {
+	pid_t child = fork();
+	assert(child >= 0);
+	if (!child) {
+		run(arg);
+		_exit(0);
+	}
+	int status;
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+}
+
+static void flash_run(unsigned arg) {
+	(void)arg;
+	telephony_sms_start();
+	late_flash();
 }
 
 static void beside_the_list(void) {
@@ -773,6 +905,9 @@ int main(void) {
 	card();
 	card_parts();
 	paired_reboot();
+	for (unsigned i = 0; i < 3; i++)
+		in_child(late_parts, i);
+	in_child(flash_run, 0);
 	legacy();
 	pid_t child = fork();
 	assert(child >= 0);

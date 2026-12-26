@@ -99,7 +99,7 @@ class Host:
             time.sleep(0.1)
 
 
-def write_file(host, lun, name, eject=True, filename=None):
+def write_file(host, lun, name, eject=True, filename=None, attributes=32):
     def read(lba, blocks=1):
         return bytearray(host.command(lun, struct.pack('>BBIBHB', 0x28, 0, lba, 0, blocks, 0),
                                       512 * blocks))
@@ -146,7 +146,7 @@ def write_file(host, lun, name, eject=True, filename=None):
             break
     assert slot is not None
     filename = filename or (b'USBTEST TXT' if eject else b'UNPLUG  TXT')
-    struct.pack_into('<11sB14xHI', directory, slot, filename, 32, number, len(content))
+    struct.pack_into('<11sB14xHI', directory, slot, filename, attributes, number, len(content))
     write(root + offset, directory)
     if not eject:
         return
@@ -177,6 +177,19 @@ def disk_start(host, lun):
                     for lba in range(0, 1024, 64))
 
 
+def short_entry(listing, name):
+    """Offset of the short directory entry behind NAME's long one."""
+    for at in range(0, len(listing) - 64, 32):
+        n = listing[at] & 0x1f
+        if not listing[at] & 0x40 or listing[at + 11] != 15 or not 0 < n <= 20:
+            continue
+        parts = [listing[i:i + 32] for i in range(at, at + n * 32, 32)]
+        text = b''.join(p[1:11] + p[14:26] + p[28:32] for p in reversed(parts))
+        if text.decode('utf-16-le', 'replace').split('\0')[0].lower() == name:
+            return at + n * 32
+    raise AssertionError(f'{name} is not listed')
+
+
 def usb_ip_port(name):
     log = (emu.rundir(name) / 'emu.log').read_text(errors='replace')
     return int(re.search(r'USB/IP listening on 127\.0\.0\.1:(\d+)', log)[1])
@@ -188,7 +201,8 @@ def console(phone, command):
 
 
 def check_both(phone, port, connector, lun):
-    """The phone goes on writing to /data. A file both sides change is kept twice."""
+    """The phone goes on writing to /data. A file both sides change is kept twice, and one the PC
+    marks read-only is write-protected."""
     console(phone, 'fw89 test-cfg trace=1')
     console(phone, 'echo old > /data/replace.txt')
     pos = len(phone.serial())
@@ -209,12 +223,13 @@ def check_both(phone, port, connector, lun):
         files = {k.lower(): v for k, v in phone.ls('/data').items()}
         assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
         assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
-        write_file(host, lun, b'data', filename=b'BOTH    TXT')
+        write_file(host, lun, b'data', filename=b'BOTH    TXT', attributes=33)
         emu.monitor(phone.name, connector + 'data-cable')
         phone.wait(pos, 'usb: detached')
     finally:
         host.sock.close()
-    phone.wait(pos, 'ui: error The PC and the phone')
+    phone.wait(pos, 'ui: error The PC changed a file')
+    console(phone, 'echo refused > /data/both.txt')
     keys = qemu_keys(phone.a.board, tomllib.loads((ROOT / f'boards/{phone.a.board}.toml').read_text())['keys'])
     emu.key(phone.name, keys['center'])
     files = {k.lower(): v for k, v in phone.ls('/data').items()}
@@ -225,6 +240,19 @@ def check_both(phone, port, connector, lun):
     while 'library.idx' not in phone.ls(index):
         assert not deadline.expired(), 'the music was not scanned'
         emu.phone_sleep(phone.name, 1)
+    pos = len(phone.serial())
+    emu.monitor(phone.name, connector + 'usb-cable')
+    host = Host(port)
+    try:
+        host.ready(lun)
+        listing = disk_start(host, lun)
+        marks = {name: listing[short_entry(listing, name) + 11] & 1 for name in ('both.txt', 'both (phone).txt')}
+        assert marks == {'both.txt': 1, 'both (phone).txt': 0}, marks
+        host.command(lun, bytes.fromhex('1b0000000200'))
+        emu.monitor(phone.name, connector + 'data-cable')
+        phone.wait(pos, 'usb: detached')
+    finally:
+        host.sock.close()
     print('usb: the phone wrote to /data during the connection')
 
 

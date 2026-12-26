@@ -923,6 +923,72 @@ static void case_zone(void) {
 	EQ(st.st_mtime, written - 3600);
 }
 
+/* --- Cards at the limits between FAT12, FAT16 and FAT32 -------------------------------------- */
+
+static size_t limit_size(void) {
+	uint32_t clusters = g_fs->fs_nclusters / 8 < 20 ? g_fs->fs_nclusters / 8 : 20;
+	return clusters * (size_t)g_clu - 100;
+}
+
+static void limit_files(void) {
+	EQ(wrong("sub/first.bin", 3000, 3000, 1), 0);
+	EQ(wrong("sub/A long name.bin", limit_size(), limit_size(), 2), 0);
+	EQ(wrong("LAST.BIN", limit_size(), limit_size(), 3), 0);
+	EQ(wrong("WRAPPED.BIN", limit_size(), limit_size(), 4), 0);
+}
+
+/* What statfs() gives, against the FAT itself. */
+static void limit_free(void) {
+	struct statfs st;
+	uint32_t n = 0;
+	EQ(FAT.statfs(&g_mnt, &st), 0);
+	for (uint32_t c = 2; c < g_fs->fs_nclusters + 2; c++)
+		n += fat_getcluster(g_fs, c) == 0;
+	EQ(st.f_bfree, n);
+}
+
+/* Files in the first and the last clusters. */
+static void case_limit_write(void) {
+	EQ(FAT.mkdir(&g_mnt, "sub", 0777), 0);
+	EQ(put("sub/first.bin", 3000, 1), 0);
+	limit_free();
+	uint32_t taken = (uint32_t)(limit_size() / (size_t)g_clu + 1) * 5 / 2;
+	g_fs->fs_fsinextfree = g_fs->fs_nclusters + 1 - taken;
+	EQ(put("sub/A long name.bin", limit_size(), 2), 0);
+	EQ(put("LAST.BIN", limit_size(), 9), 0);
+	EQ(put("WRAPPED.BIN", limit_size(), 4), 0);
+	EQ(FAT.unlink(&g_mnt, "LAST.BIN"), 0);
+	EQ(put("LAST.BIN", limit_size(), 3), 0);
+	remount();
+	limit_free();
+	limit_files();
+}
+
+static void case_limit_read(void) {
+	limit_files();
+}
+
+/* A card without room for another cluster. */
+static void case_filled(void) {
+	char name[16];
+	int n = 0, ret;
+	const size_t size = 200 * (size_t)g_clu;
+	do {
+		snprintf(name, sizeof(name), "F%d.BIN", n++);
+		ret = put(name, size, n);
+	} while (!ret);
+	EQ(ret, -ENOSPC);
+	remount();
+	struct statfs st;
+	EQ(FAT.statfs(&g_mnt, &st), 0);
+	EQ(st.f_bfree, 0);
+	limit_free();
+	for (int i = 0; i < n - 1; i++) {
+		snprintf(name, sizeof(name), "F%d.BIN", i);
+		EQ(wrong(name, size, size, i + 1), 0);
+	}
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -934,7 +1000,8 @@ int main(int argc, char **argv) {
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
 	        {"pulled", case_pulled}, {"write-protected", case_write_protected},
-	        {"attributes", case_attributes}, {"zone", case_zone}};
+	        {"attributes", case_attributes}, {"zone", case_zone},
+	        {"limit-write", case_limit_write}, {"limit-read", case_limit_read}, {"filled", case_filled}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);

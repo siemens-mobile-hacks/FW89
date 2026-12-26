@@ -32,6 +32,7 @@ struct mt {
 	bool fat;      /* refuse \ / : * ? " < > | */
 	bool phone;    /* a phone number: refuse all but digits, + * # */
 	bool code;     /* with phone: digits only */
+	bool tones;    /* with phone: pauses too, and the tones after them */
 	bool multiline; /* takes a newline */
 	bool autocase;  /* a sentence starts with a capital */
 	bool names;     /* every word does: a person's name */
@@ -53,8 +54,9 @@ bool mt_tick(struct mt *m, uint32_t now_ms);
 void mt_commit(struct mt *m);
 /* A held digit key: the digit itself in place of the letter being chosen. */
 void mt_hold_digit(struct mt *m, int digit);
-/* A held 0 at the start of a phone number: "+" in place of the 0 just typed. */
-void mt_hold_plus(struct mt *m);
+/* A held 0 in a phone number, in place of the 0 just typed: "+" at the start, further on a pause
+   if the field takes tones. */
+void mt_hold_zero(struct mt *m);
 /* # as the stock steps (doc/ui/stock-t9.md, "The # key"): abc, Abc, then the same in the other
    method, 123, abc... Straight after a capital, abc goes to ABC. The caller clears m->cycling on
    any other key. */

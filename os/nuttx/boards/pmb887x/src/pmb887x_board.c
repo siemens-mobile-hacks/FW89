@@ -314,6 +314,7 @@ void board_late_initialize(void) {
 	display_start();
 	if (fw89_sgold_storage() < 0)
 		syslog(LOG_ERR, "sgold: storage mount failed\n");
+	fw89_logs_mounts_done();
 	display_join();
 #elif defined(CONFIG_FS_SIEFFS)
 	display_start();

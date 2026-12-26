@@ -97,16 +97,38 @@ shot ru
 key center
 expect home
 cfg lang=en theme=dark
-# The automatic lock waits for an error to be closed.
+# The automatic lock comes under an error or a notice, which then waits behind it.
 alert error First
 powerd autolock
+shot autolocked               # the padlock in place of OK
 key center
-expect home
-powerd autolock
-key center
-expect home+lock
+expect home+error+lock
 status locked=0
 wait 4000
+key center
+expect home
+# One that came during a call is made up for when the idle screen is back, a missed call's notice on it.
+status call=incoming number=8916
+powerd autolock
+expect call
+status call=none
+expect home+error
+key center
+expect home+error+lock
+status locked=0
+wait 4000
+key center
+expect home
+# Not over a question, and not after a key.
+alert low-battery 8
+powerd autolock
+key soft_left
+expect home
+wait 100
+key 5
+expect dial
+key end
+expect home
 # The other dialogs, locked and unlocked.
 alert low-battery 8
 status locked=1

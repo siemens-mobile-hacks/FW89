@@ -755,6 +755,9 @@ static void *status_thread(void *arg) {
 		int card_clock = sim_clock_poll();
 		if (card_clock >= 0 && (wait < 0 || card_clock < wait))
 			wait = card_clock;
+		int sms = telephony_sms_wait();
+		if (sms >= 0 && (wait < 0 || sms < wait))
+			wait = sms;
 		if (call_view(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);

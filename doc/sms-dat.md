@@ -43,6 +43,7 @@ indexing and updates.
   type with no digits. Incoming timestamps use UTC; SUBMIT has none.
 - Order, time and error information is in optional checksummed `/data/fw89var/sms/NN.idx` files
   matched to the slot contents. Losing one loses only that.
+- `untold` beside them has the parts of long messages that wait for their notice ([gsm.md](gsm.md#messages)).
 - Older `NN.msg` files stay separate, and can be read, marked read and deleted.
 - The stock's unsent records show as failed. Nothing is resubmitted automatically.
 

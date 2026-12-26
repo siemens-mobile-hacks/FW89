@@ -48,6 +48,12 @@ extern bool amd_fault_after;
  * others end the sequence or, while busy, do nothing. */
 extern bool amd_any_cycle;
 
+/* The status of a buffer program or an erase shows this long after its last cycle (the stock waits
+ * 4 us before it looks); a read before that gives array data and counts in amd_early. */
+#define AMD_STATUS_US 4u
+extern uint32_t (*amd_clock_us)(void); /* unset: at once */
+extern unsigned amd_early;
+
 extern jmp_buf amd_panic_jmp;
 extern char amd_panic_msg[256];
 

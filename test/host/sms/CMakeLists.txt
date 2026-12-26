@@ -10,7 +10,7 @@ target_include_directories(test_sms_store PRIVATE "${FW89_ROOT}/services/telepho
 target_compile_definitions(test_sms_store PRIVATE SMS_DIR="sms-test" SMS_SYSTEM="system" _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sms_store PRIVATE -g -Wall -Wextra -Wpedantic -Werror
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_options(test_sms_store PRIVATE -fsanitize=address,undefined)
+target_link_options(test_sms_store PRIVATE -fsanitize=address,undefined -Wl,--wrap=clock_gettime)
 target_link_libraries(test_sms_store PRIVATE pthread)
 add_test(NAME telephony.sms_store COMMAND test_sms_store)
 

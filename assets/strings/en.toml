@@ -100,6 +100,7 @@ nothing_playing = "Nothing playing"
 no_music = "No music found"
 no_apps_installed = "No apps in this build"
 space = "Space"
+pause = "Pause"
 playing = "Playing"
 paused = "Paused"
 cant_play = "Can't play this file"
@@ -1517,6 +1518,7 @@ timer_invalid = "Enter a time from 00:00:01 to 23:59:59"
 
 [cal]
 full = "Calendar full"
+full_past = "Delete past events (%u)? Repeating ones stay."
 damaged = "Calendar damaged"
 damaged_text = "The events that could be read are shown. The old file was kept."
 month = "Month"
@@ -1773,7 +1775,7 @@ failed = "Not all files from the PC could be saved. The phone memory may be full
 busy_title = "Memory card in use"
 busy = "The PC can only read the card: a file on it is open. Close it, then choose Sync now."
 twice_title = "Two versions"
-twice = "The PC and the phone changed the same file. Both are kept, the phone's with “(phone)” in its name."
+twice = "The PC changed a file that is protected or that the phone changed too. Both are kept, the phone's with “(phone)” in its name."
 
 [update]
 restarts = "Everything open is closed and the phone restarts."
@@ -1925,6 +1927,8 @@ no = "No"
 
 [reminder]
 missed = "Missed reminder"
+more.one = "And {n} more reminder"
+more.other = "And {n} more reminders"
 birthday = "Birthday"
 again = "Again in"
 hour = "1 h"

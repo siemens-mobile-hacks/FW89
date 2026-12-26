@@ -186,18 +186,18 @@ static void edit_build(fw89_screen *s) {
 static bool number_done(fw89_screen *s, const char *text, const char **why) {
 	struct state *st = fw89_screen_ctx(s);
 	char number[FW89_NUMBER_MAX + 1];
-	size_t n = 0;
-	for (; *text; text++) {
-		if (strchr(" -()", *text))
+	size_t n = 0, end = fw89_number_dialled(text);
+	for (size_t i = 0; text[i]; i++) {
+		if (strchr(" -()", text[i]))
 			continue;
-		if (!strchr("0123456789*#", *text) && !(*text == '+' && !n)) {
+		if (i < end && !strchr("0123456789*#", text[i]) && !(text[i] == '+' && !n)) {
 			*why = fw89_tr("messages.invalid");
 			return false;
 		}
-		number[n++] = *text;
+		number[n++] = text[i];
 	}
 	number[n] = 0;
-	if (n && !number[strspn(number, "+*#")]) {
+	if (n && strcspn(number, "0123456789") >= fw89_number_dialled(number)) {
 		*why = fw89_tr("messages.invalid");
 		return false;
 	}

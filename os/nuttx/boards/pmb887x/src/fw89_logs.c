@@ -79,6 +79,8 @@
 #define DMESG_NAME   "/dmesg.log"
 #define DMESG_OLD    "/dmesg.old.log"
 #define OFF_FILE     PLATFORM_LOG_DIR "/off"
+#define EXIT_SAVED   PLATFORM_LOG_DIR "/exit.sav" /* EXIT's records while it is rewritten */
+#define EXIT_OLD     PLATFORM_LOG_DIR "/exit-old.sav"
 #define DMESG_MAX    (128 * 1024L)
 #define RING_SIZE    (16 * 1024u)
 #define BATCH_BYTES  4096u
@@ -114,6 +116,7 @@ static mutex_t g_exit_lock = NXMUTEX_INITIALIZER; /* the start's work on EXIT, w
 static sem_t g_wake = SEM_INITIALIZER(0);
 static bool g_started, g_dir_ok, g_failed_said;
 static bool g_tail_read;          /* last_run() has looked */
+static volatile bool g_mounts_done;   /* /data is there or stays away */
 static bool g_switch_read;        /* OFF_FILE looked for, /data being mounted */
 static volatile bool g_off;       /* platform_log_set() */
 static bool g_crash_added;        /* the dump is in g_crash */
@@ -578,19 +581,69 @@ static int report_write(siesexit_flash *f, const struct siesexit_scan *s, uint16
 	return ret;
 }
 
+/* struct exitlog_store in EXIT_SAVED. */
+static int saved_save(void *ctx, const void *data, uint32_t len) {
+	(void)ctx;
+	int fd = open(EXIT_SAVED, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+	if (fd < 0)
+		return -errno;
+	int ret = write_all(fd, data, len);
+	if (ret == 0 && fsync(fd) < 0)
+		ret = -errno;
+	if (close(fd) < 0 && ret == 0)
+		ret = -errno;
+	if (ret < 0) {
+		syslog(LOG_ERR, "logs: %s failed %d\n", EXIT_SAVED, ret);
+		unlink(EXIT_SAVED);
+	}
+	return ret;
+}
+
+static int saved_load(void *ctx, void *buf, uint32_t size) {
+	(void)ctx;
+	int fd = open(EXIT_SAVED, O_RDONLY);
+	if (fd < 0)
+		return errno == ENOENT ? 0 : -errno;
+	uint32_t at = 0;
+	ssize_t n;
+	while ((n = read(fd, (char *)buf + at, size - at)) != 0) {
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			break;
+		at += (uint32_t)n;
+	}
+	int ret = n < 0 ? -errno : (int)at;
+	close(fd);
+	return ret;
+}
+
+static int saved_done(void *ctx, bool keep) {
+	(void)ctx;
+	if (keep)
+		unlink(EXIT_OLD);
+	return (keep ? rename(EXIT_SAVED, EXIT_OLD) : unlink(EXIT_SAVED)) < 0 ? -errno : 0;
+}
+
 /*
- * Once per start, with g_lock held and the directory there (platform/exitlog.h): every unchecked
+ * Once per start, with g_lock held and /data mounted if it ever will be (platform/exitlog.h): every unchecked
  * crash in EXIT becomes crash-<n>.log (from its report, else from SRAM, else from the record) and
- * is marked checked; then compaction if needed, FW89's firmware info and the turn-off record.
+ * is marked checked; then the rewrite if needed, FW89's firmware info and the turn-off record. All but
+ * the copies goes on with little memory and without the directory (data false: no path in it may be
+ * opened, /data may not be mounted).
  */
-static void exit_boot(void) {
+static void exit_boot(bool data) {
 	static struct exitflash x;
+	static const struct exitlog_store store = {NULL, saved_save, saved_load, saved_done};
+	static uint8_t least[EXITLOG_BUF_LEAST];
+	static const char *const ways[] = {"not compacted", "compacted", "compacted from RAM",
+	        "not compacted without its file yet"};
 	struct siesexit_scan s;
 	struct siesexit_exit e;
-	uint32_t pos = 0, off, damaged = 0, copied = 0;
+	struct exitlog_open o;
+	uint32_t pos = 0, off, copied = 0;
 	uint16_t seq;
 	char path[48];
-	bool formatted;
 
 	if (exitflash_open(&x, false) < 0) {
 		syslog(LOG_WARNING, "logs: EXIT: no crash log on this flash\n");
@@ -601,19 +654,33 @@ static void exit_boot(void) {
 #else
 	x.hold = fw89_data_hold;
 #endif
-	if (siesexit_scan(&x.f, &s) == 0)
-		damaged = s.flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW;
-	int ret = exitlog_boot_open(&x.f, &s, &formatted);
-	if (formatted)
-		syslog(LOG_WARNING, "logs: EXIT damaged (flags 0x%lx), %s\n", (unsigned long)damaged,
-		        ret < 0 ? "erase failed" : "erased");
+	uint32_t size = EXITLOG_BUF;
+	uint8_t *heap = malloc(size);
+	if (!heap)
+		heap = malloc(size = EXITLOG_BUF / 2);
+	if (!heap) {
+		size = sizeof(least);
+		syslog(LOG_ERR, "logs: EXIT: no memory, a rewrite keeps only the newest crash's record\n");
+	}
+	uint8_t *const buf = heap ? heap : least;
+	int ret = exitlog_boot_open(&x.f, &s, data ? &store : NULL, buf, size, &o);
+	if (o.saved)
+		syslog(LOG_WARNING, "logs: EXIT: the power went while it was rewritten, its records %s (%d)\n",
+		        o.saved == 1 && ret == 0 ? "are back" : o.saved == 2 ? "are in " EXIT_OLD
+		                                                    : "stay in " EXIT_SAVED,
+		        o.saved);
+	if (o.damaged)
+		syslog(LOG_WARNING, "logs: EXIT damaged (flags 0x%lx)\n", (unsigned long)o.damaged);
 	if (ret < 0) {
+		free(heap);
 		syslog(LOG_ERR, "logs: EXIT unusable: %d (flash: %s %s at 0x%08lx)\n", ret, x.step,
 		        x.err ? hal_cfi_strerror(x.err) : "ok", (unsigned long)x.addr);
 		return;
 	}
-	while (exitlog_next_unchecked(&x.f, &s, &pos, &off, &seq, &e) > 0) {
+	while ((ret = exitlog_next_unchecked(&x.f, &s, &pos, &off, &seq, &e)) > 0) {
 		if (e.type != SIESEXIT_TYPE_TURNOFF) {
+			if (!data)
+				continue;
 			const bool sram = fw89_crash_valid() && g_crash.fatal;
 			const char *from = "";
 			ret = report_write(&x.f, &s, seq, path, sizeof(path));
@@ -642,7 +709,6 @@ static void exit_boot(void) {
 	uint32_t up_ms, rt_s;
 	const char *info[SIESEXIT_INFO_STRINGS];
 	struct exitlog_boot b;
-	uint8_t *buf = malloc(EXITLOG_BUF);
 
 	fw89_logs_stamps(&up_ms, &rt_s);
 #if LOGS_SGOLD
@@ -662,22 +728,22 @@ static void exit_boot(void) {
 		syslog(LOG_WARNING, "logs: the phone went off %s (mark %08lx)\n",
 		        exitlog_mark_text(mark, words, sizeof(words)), (unsigned long)mark);
 	fw89_crash_info(info);
-	ret = buf ? exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL, buf,
-	                    EXITLOG_BUF, &b)
-	          : -ENOMEM;
-	free(buf);
-	if (ret == -ENOMEM) {
-		syslog(LOG_ERR, "logs: EXIT: no memory for the turn-off record\n");
-		return;
-	}
+	ret = exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL, data && o.saved >= 0 ? &store : NULL,
+	        buf, size, &b);
+	free(heap);
+	if (b.unread)
+		syslog(LOG_WARNING, "logs: EXIT: %u crash%s not copied to /data, %u dropped for room\n", b.unread,
+		        b.unread == 1 ? "" : "es", b.dropped);
+	if (b.rewrite < 0)
+		syslog(LOG_ERR, "logs: EXIT not compacted: %d (flash: %s %s)\n", b.rewrite, x.step,
+		        x.err ? hal_cfi_strerror(x.err) : "ok");
 	syslog(ret < 0 ? LOG_ERR : LOG_INFO,
 	        "logs: EXIT %u crash%s copied, turn-off seq %u %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
 	        (unsigned)copied, copied == 1 ? "" : "es", b.turnoff_seq,
 	        turnoff_read ? turnoff.text : "unknown", b.turnoff,
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
-	        b.compacted == 1 ? "compacted" : b.compacted == 0 ? "not compacted" : "compaction failed",
-	        (unsigned long)b.free);
+	        b.rewrite < 0 ? "compaction failed" : ways[b.rewrite], (unsigned long)b.free);
 }
 
 int platform_exit_newest(uint32_t *ids, unsigned max) {
@@ -813,11 +879,11 @@ static int writer(int argc, char *argv[]) {
 		read_switch();
 #if LOGS_EXIT
 		int dir = flash_done || g_dir_ok ? 0 : platform_log_dir();
-		if (!flash_done && (dir == 0 || dir == -EROFS)) {
+		if (!flash_done && (dir == 0 || g_mounts_done)) {
 			g_dir_ok = dir == 0;
 			flash_done = true;
 			nxmutex_lock(&g_exit_lock);
-			exit_boot();
+			exit_boot(dir == 0 || dir == -EROFS);
 			nxmutex_unlock(&g_exit_lock);
 		}
 #else
@@ -901,6 +967,9 @@ void fw89_logs_initialize(void) {
 	clock_restore();
 #endif
 	fw89_crash_initialize();
+#ifndef CONFIG_PMB887X_SGOLD_FULL
+	g_mounts_done = true;
+#endif
 	int ret = kthread_create("logs", 60, 8192, writer, NULL);
 	if (ret < 0) {
 		syslog(LOG_ERR, "logs: thread failed %d\n", ret);
@@ -908,4 +977,9 @@ void fw89_logs_initialize(void) {
 	}
 	g_writer = ret;
 	g_started = true;
+}
+
+void fw89_logs_mounts_done(void) {
+	g_mounts_done = true;
+	nxsem_post(&g_wake);
 }

@@ -63,10 +63,11 @@ bool usb_snapshot_hidden(const char *name);
 /* The PC's side. */
 const char *usb_snapshot_source(struct usb_snapshot *s, const char *path);
 /* Whether a folder's entry is one the PC sees, and as what. */
-bool usb_snapshot_entry(struct usb_snapshot *s, const char *path, uint8_t *is_dir, uint32_t *size);
+bool usb_snapshot_entry(struct usb_snapshot *s, const char *path, uint8_t *is_dir, uint32_t *size, uint16_t *attributes);
 
-/* Saving. 1 when the phone's file got another name. */
-int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path, bool phone_wins);
+/* Saving. 1 when the phone's file got another name. FLAGS: platform/usb.h. */
+int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path, bool phone_wins, unsigned flags);
+int usb_snapshot_mark(struct usb_snapshot *s, const char *path, unsigned flags);
 int usb_snapshot_remove(struct usb_snapshot *s, const char *path, bool dir);
 int usb_snapshot_make_dir(struct usb_snapshot *s, const char *path);
 int usb_snapshot_recase(struct usb_snapshot *s, const char *from, const char *to);

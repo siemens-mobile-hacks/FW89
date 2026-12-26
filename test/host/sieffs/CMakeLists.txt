@@ -46,6 +46,9 @@ foreach(phone el71 s68 s75 s66 sk65)
 	if(phone STREQUAL sk65) # its ids run out first
 		set(tests small)
 	endif()
+	if(phone STREQUAL el71) # the same for all
+		list(APPEND tests priority)
+	endif()
 	foreach(what ${tests})
 		add_test(NAME sieffs.binding.${what}.${phone} COMMAND test_binding ${phone} ${what})
 		set_tests_properties(sieffs.binding.${what}.${phone} PROPERTIES TIMEOUT 600 ENVIRONMENT

@@ -115,7 +115,7 @@ bool volume_after_cut(void) {
 static int fail(int r) {
 	static const int codes[] = {[0] = 0, [1] = EIO, [2] = EINVAL, [3] = ENOENT, [4] = EEXIST,
 	        [5] = ENOTDIR, [6] = EISDIR, [7] = ENOTEMPTY, [8] = ENOSPC, [9] = EROFS,
-	        [10] = ENAMETOOLONG, [11] = ENOMEM, [12] = ENOMEM, [13] = EFBIG, [14] = EBUSY};
+	        [10] = ENAMETOOLONG, [11] = ENOMEM, [12] = ENOMEM, [13] = EFBIG, [14] = EBUSY, [15] = EACCES};
 	if (r >= 0)
 		return r;
 	errno = codes[-r];
@@ -221,6 +221,20 @@ int vol_stat(const char *name, struct stat *st) {
 	return fail(r);
 }
 
+/* The phone's chmod(), and what it finds. */
+void volume_protect(const char *name, bool on) {
+	sieffs_stat_t s;
+	assert(!sieffs_stat(&vol, inside(name), &s));
+	s.attributes = (s.attributes & ~SIEFFS_ATTR_READONLY) | (on ? SIEFFS_ATTR_READONLY : 0);
+	assert(!sieffs_set_attr(&vol, inside(name), s.attributes));
+}
+
+bool volume_protected(const char *name) {
+	sieffs_stat_t s;
+	assert(!sieffs_stat(&vol, inside(name), &s));
+	return s.attributes & SIEFFS_ATTR_READONLY;
+}
+
 int vol_access(const char *name, int mode) {
 	struct stat st;
 	(void)mode;
@@ -300,7 +314,7 @@ struct dirent *vol_readdir(DIR *dir) {
 	return &h->entry;
 }
 
-int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size) {
+int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size, bool *is_protected) {
 	struct handle *h = &handles[fd];
 	sieffs_dirent_t e;
 	char path[900];
@@ -310,12 +324,13 @@ int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size) {
 		r = sieffs_readdir(&h->folder, &e);
 		if (r > 0)
 			snprintf(path, sizeof(path), "%s/%s", h->path[1] ? h->path : "", e.name);
-	} while (r > 0 && claimed && !usb_snapshot_entry(&snapshot, path, &e.is_dir, &e.size));
+	} while (r > 0 && claimed && !usb_snapshot_entry(&snapshot, path, &e.is_dir, &e.size, &e.attributes));
 	if (r <= 0)
 		return fail(r) ? -errno : 0;
 	entry->d_type = e.is_dir ? DT_DIR : DT_REG;
 	snprintf(entry->d_name, sizeof(entry->d_name), "%.255s", e.name);
 	*size = e.size;
+	*is_protected = e.attributes & SIEFFS_ATTR_READONLY;
 	return 1;
 }
 
@@ -331,7 +346,7 @@ int usb_volume_claim(const char *mount, bool claim) {
 	return 0;
 }
 
-int usb_volume_apply(const char *mount, enum usb_change change, const char *from, const char *path) {
+int usb_volume_apply(const char *mount, enum usb_change change, unsigned flags, const char *from, const char *path) {
 	int r;
 	assert(!strcmp(mount, "/data") && claimed && !phone);
 	path = inside(path);
@@ -339,10 +354,13 @@ int usb_volume_apply(const char *mount, enum usb_change change, const char *from
 	switch (change) {
 		case USB_PUT:
 		case USB_PUT_PHONE_WINS:
-			r = usb_snapshot_put(&snapshot, from, path, change == USB_PUT_PHONE_WINS);
+			r = usb_snapshot_put(&snapshot, from, path, change == USB_PUT_PHONE_WINS, flags);
 			break;
 		case USB_RECASE:
 			r = usb_snapshot_recase(&snapshot, from, path);
+			break;
+		case USB_MARK:
+			r = usb_snapshot_mark(&snapshot, path, flags);
 			break;
 		case USB_MAKE_DIR:
 			r = usb_snapshot_make_dir(&snapshot, path);
