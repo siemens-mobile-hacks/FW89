@@ -52,7 +52,9 @@ TIME_SLACK_S = 2
 # sleep in 3500 ends so since the OS timers bound the sleeps (cause not traced): one per soak, or
 # one per ABANDONED_PER sleeps, is allowed.
 ABANDONED_PER = 1000
-WDOG_MIN_S, WDOG_MAX_S = 0.372, 2.954
+# The stock's own longest gap is 2.2035 s; what the PMIC takes beyond it isn't known (watchdog.md
+# facts 16, 21).
+WDOG_MIN_S, WDOG_MAX_S = 0.372, 2.21
 FRAME_S = 60 / 13 / 1000
 
 TRACE = re.compile(r'\[\s*([\d.]+)\] \[(\w+)\]\s+(READ|WRITE)\[\d\] ([0-9A-F]{8}): ([0-9A-F]{8})')
