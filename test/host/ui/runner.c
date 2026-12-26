@@ -63,7 +63,8 @@
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
- *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work;
+ *                        "lost": one couldn't be saved
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
  *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)
@@ -1431,8 +1432,11 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "sms") && (ac == 2 || ac == 3) && sms_arrive) {
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
 			                          .type = TELEPHONY_EVT_SMS}};
-			uint32_t id = ac == 3 ? sms_arrive(av[1], av[2]) : sms_command(av[1]);
+			bool lost = ac == 2 && !strcmp(av[1], "lost");
+			uint32_t id = lost ? 0 : ac == 3 ? sms_arrive(av[1], av[2]) : sms_command(av[1]);
 
+			if (lost)
+				m.h.type = TELEPHONY_EVT_SMS_LOST;
 			memcpy(m.data, &id, sizeof(id));
 			ui_sdk_bus_in(&m);
 			advance(100);

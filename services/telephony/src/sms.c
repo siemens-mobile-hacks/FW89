@@ -50,6 +50,8 @@ static bool refused, room;
 /* TELEPHONY_EVT_SMS with id 0 tells of these: one was refused and nothing was deleted since, what
  * the network's mailboxes hold, and the last class 0 message. */
 static bool held, beside_changed;
+/* A message couldn't be saved for another reason: told once, until one is saved again. */
+static bool unsaved, unsaved_due;
 static uint8_t waiting[TELEPHONY_SMS_WAITING_KINDS];
 static unsigned waiting_told;
 static struct telephony_sms flash;
@@ -143,6 +145,42 @@ static int init(void) {
 	return 0;
 }
 
+/* SMS.dat was changed from outside (Files, OBEX, USB). Index it again: the ids of its messages
+ * are new, except for the one being sent, whose result is still to come. */
+static int reindex(void) {
+	unsigned slot = LEGACY;
+	while (slot < SLOTS && (!sending || ids[slot] != sending))
+		slot++;
+	uint32_t digest = slot < SLOTS ? sms_book_digest(slot - LEGACY) : 0;
+	uint32_t fresh[SMS_DAT_SLOTS] = {0};
+	if (newest > UINT32_MAX - 2 * SMS_DAT_SLOTS)
+		return -EOVERFLOW;
+	int rc = sms_book_init(fresh, &newest);
+	if (rc < 0)
+		return rc;
+	if (slot < SLOTS && fresh[slot - LEGACY] && sms_book_digest(slot - LEGACY) == digest)
+		fresh[slot - LEGACY] = sending;
+	memcpy(ids + LEGACY, fresh, sizeof(fresh));
+	memset(changed + LEGACY, 0, sizeof(fresh));
+	beside_changed = true;
+	printf("telephony: SMS.dat changed outside, indexed again\n");
+	return 0;
+}
+
+/* After reindex(): the same message, by its contents, in its slot or in another one. */
+static int find_again(unsigned slot) {
+	uint32_t digest = sms_book_digest(slot - LEGACY);
+	int rc = reindex();
+	if (rc < 0)
+		return rc;
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
+		unsigned at = LEGACY + (slot - LEGACY + i) % SMS_DAT_SLOTS;
+		if (ids[at] && sms_book_digest(at - LEGACY) == digest)
+			return (int)at;
+	}
+	return -ENOENT;
+}
+
 static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
 	int rc = init();
 	if (rc < 0)
@@ -169,6 +207,10 @@ static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
 		outgoing[i].validity = osmo_l23_sms_validity();
 	}
 	rc = sms_book_submit(msg, outgoing, total_parts);
+	if (rc == -ESTALE && (rc = reindex()) == 0) {
+		msg->id = newest + 1;
+		rc = sms_book_submit(msg, outgoing, total_parts);
+	}
 	if (rc < 0)
 		return rc;
 	newest = msg->id;
@@ -190,6 +232,14 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 				return -EBUSY;
 			bool full = sms_book_full();
 			rc = sms_book_change(slot - LEGACY, remove, report, result);
+			if (rc == -ESTALE) {
+				rc = find_again(slot);
+				if (rc < 0)
+					return rc;
+				slot = (unsigned)rc;
+				full = sms_book_full();
+				rc = sms_book_change(slot - LEGACY, remove, report, result);
+			}
 			/* A full mailbox may have refused one before the last start. */
 			if (!rc && remove && full)
 				refused = true;
@@ -226,27 +276,6 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 		return save(slot, &msg);
 	}
 	return -ENOENT;
-}
-
-/* SMS.dat was changed from outside (Files, OBEX, USB). Index it again: the ids of its messages
- * are new, except for the one being sent, whose result is still to come. */
-static int reindex(void) {
-	unsigned slot = LEGACY;
-	while (slot < SLOTS && (!sending || ids[slot] != sending))
-		slot++;
-	uint32_t digest = slot < SLOTS ? sms_book_digest(slot - LEGACY) : 0;
-	uint32_t fresh[SMS_DAT_SLOTS] = {0};
-	if (newest > UINT32_MAX - 2 * SMS_DAT_SLOTS)
-		return -EOVERFLOW;
-	int rc = sms_book_init(fresh, &newest);
-	if (rc < 0)
-		return rc;
-	if (slot < SLOTS && fresh[slot - LEGACY] && sms_book_digest(slot - LEGACY) == digest)
-		fresh[slot - LEGACY] = sending;
-	memcpy(ids + LEGACY, fresh, sizeof(fresh));
-	memset(changed + LEGACY, 0, sizeof(fresh));
-	printf("telephony: SMS.dat changed outside, indexed again\n");
-	return 0;
 }
 
 static int store(struct telephony_sms *msg, const uint8_t *record, bool part) {
@@ -351,14 +380,18 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 			rc = 0;
 		}
 	}
-	if (rc) {
+	/* -ENOSPC tells the network to hold messages back until one is deleted here. A full /data
+	 * says the same, and no deleted message would end it. */
+	if (rc == -ENOSPC && !sms_book_full())
+		rc = -EIO;
+	if (rc == -ENOSPC) {
 		refused = true;
-		if (rc == -ENOSPC && !held)
-			held = beside_changed = true;
-		/* The message itself is fine: the network is to try again, not to drop it. */
-		if (rc == -EINVAL || rc == -ENOTSUP || rc == -EILSEQ)
-			rc = -EIO;
+		beside_changed |= !held;
+		held = true;
+	} else if (rc) {
+		unsaved_due |= !unsaved;
 	}
+	unsaved = rc && rc != -ENOSPC;
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
@@ -416,6 +449,9 @@ void telephony_sms_publish(struct bus *bus) {
 	if (beside_changed &&
 	        bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS, &none, sizeof(none)) >= 0)
 		beside_changed = false;
+	if (unsaved_due &&
+	        bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS_LOST, NULL, 0) >= 0)
+		unsaved_due = false;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -506,10 +542,7 @@ int telephony_sms_submit_report(const char *number, const char *text, unsigned m
 	return rc;
 }
 
-int telephony_sms_get(unsigned index, struct telephony_sms *out) {
-	if (!out)
-		return -EINVAL;
-	pthread_mutex_lock(&lock);
+static int get(unsigned index, struct telephony_sms *out) {
 	int rc = init();
 	if (rc == 0) {
 		rc = -ENOENT;
@@ -544,6 +577,16 @@ int telephony_sms_get(unsigned index, struct telephony_sms *out) {
 			}
 		}
 	}
+	return rc;
+}
+
+int telephony_sms_get(unsigned index, struct telephony_sms *out) {
+	if (!out)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	int rc = get(index, out);
+	if (rc == -ESTALE && (rc = reindex()) == 0)
+		rc = get(index, out);
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
@@ -587,6 +630,8 @@ int telephony_sms_sim_copy(uint32_t id, uint32_t *ticket) {
 				rc = -ENOTSUP;
 			else
 				rc = sms_book_export(i - LEGACY, &raw);
+			if (rc == -ESTALE && (rc = find_again(i)) >= 0)
+				rc = sms_book_export((unsigned)rc - LEGACY, &raw);
 			break;
 		}
 	}
