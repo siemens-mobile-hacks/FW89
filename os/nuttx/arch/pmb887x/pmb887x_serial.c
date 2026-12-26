@@ -27,6 +27,7 @@
 #include <nuttx/irq.h>
 #include <nuttx/kmalloc.h>
 #include <nuttx/serial/serial.h>
+#include <nuttx/signal.h>
 
 #include <platform/console.h>
 #if defined(CONFIG_FS_SIEFFS) && \
@@ -35,6 +36,7 @@
 #include <platform/logs.h>
 #endif
 
+#include <hal/stm.h>
 #include <hal/usart.h>
 #include <hal/wdt.h>
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
@@ -109,6 +111,9 @@ static void imsc_modify(uint32_t clear, uint32_t set) {
 /* What the port was asked to run at: the console's start speed, then TCSETS's. */
 static uint32_t g_baud;
 
+static struct platform_console_stats g_stats;
+static uint32_t g_last_rx_us, g_last_tx_us;
+
 /* One 8N1 character at the current speed, rounded up. */
 static uint32_t char_us(void) {
 	return 10000000u / (g_baud ? g_baud : CONFIG_UART0_BAUD) + 1;
@@ -120,6 +125,8 @@ static void usart_hw_init(void) {
 	USART_IMSC(USART0) = 0;
 	USART_RXFCON(USART0) = USART_RXFCON_RXFEN | RX_LEVEL << USART_RXFCON_RXFITL_SHIFT;
 	USART_TXFCON(USART0) = USART_TXFCON_TXFEN | TX_LEVEL << USART_TXFCON_TXFITL_SHIFT;
+	USART_CON(USART0) |= USART_CON_FEN | USART_CON_OEN;
+	USART_WHBCON(USART0) = USART_WHBCON_CLRFE | USART_WHBCON_CLROE;
 	USART_ICR(USART0) = 0xFF;
 }
 
@@ -147,6 +154,13 @@ static int usart_interrupt(int irq, void *context, void *arg) {
 	UNUSED(context);
 
 	if (mis & USART_MIS_RX) {
+		uint32_t con = USART_CON(USART0);
+
+		if (con & (USART_CON_FE | USART_CON_OE)) {
+			USART_WHBCON(USART0) = USART_WHBCON_CLRFE | USART_WHBCON_CLROE;
+			g_stats.framing += (con & USART_CON_FE) != 0;
+			g_stats.overrun += (con & USART_CON_OE) != 0;
+		}
 		USART_ICR(USART0) = USART_ICR_RX;
 		uart_recvchars(dev);
 	}
@@ -214,6 +228,8 @@ static int usart_ioctl(struct file *filep, int cmd, unsigned long arg) {
 static int usart_receive(struct uart_dev_s *dev, unsigned int *status) {
 	UNUSED(dev);
 	*status = 0;
+	g_stats.rx++;
+	g_last_rx_us = hal_stm_us();
 	return (int)(USART_RXB(USART0) & 0xFF);
 }
 
@@ -233,6 +249,8 @@ static bool usart_rxavailable(struct uart_dev_s *dev) {
 static void usart_send(struct uart_dev_s *dev, int ch) {
 	UNUSED(dev);
 	USART_TXB(USART0) = (uint8_t)ch;
+	g_stats.tx++;
+	g_last_tx_us = hal_stm_us();
 }
 
 static void usart_txint(struct uart_dev_s *dev, bool enable) {
@@ -263,6 +281,7 @@ void arm_earlyserialinit(void) {
 
 #ifdef CONFIG_PMB887X_CONSOLE_GATE
 static volatile bool g_console_muted;
+static volatile unsigned int g_writers;
 
 static int gate_open(FAR struct file *filep) {
 	FAR struct file *uart = kmm_zalloc(sizeof(*uart));
@@ -295,9 +314,12 @@ static ssize_t gate_write(FAR struct file *filep, FAR const char *buf, size_t le
 #ifdef FW89_LOGS
 	platform_log_feed_stdio(buf, len);
 #endif
-	if (g_console_muted)
+	if (!platform_console_begin())
 		return (ssize_t)len;
-	return file_write(filep->f_priv, buf, len);
+
+	ssize_t ret = file_write(filep->f_priv, buf, len);
+	platform_console_end();
+	return ret;
 }
 
 static int gate_ioctl(FAR struct file *filep, int cmd, unsigned long arg) {
@@ -337,6 +359,72 @@ int platform_console_muted(void) {
 	return g_console_muted;
 #else
 	return 0;
+#endif
+}
+
+int platform_console_begin(void) {
+#if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
+	irqstate_t flags = up_irq_save();
+	bool open = !g_console_muted;
+
+	if (open)
+		g_writers++;
+	up_irq_restore(flags);
+	return open;
+#else
+	return 1;
+#endif
+}
+
+void platform_console_end(void) {
+#if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
+	irqstate_t flags = up_irq_save();
+
+	g_writers--;
+	up_irq_restore(flags);
+#endif
+}
+
+int platform_console_flush(void) {
+#if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
+	for (unsigned int ms = 0; ms < 200; ms++) {
+		bool last = g_writers == 0;
+		irqstate_t flags = enter_critical_section();
+
+		g_usart0.xmit.tail = g_usart0.xmit.head;
+		uart_datasent(&g_usart0);
+		leave_critical_section(flags);
+		if (last)
+			return 0;
+		nxsig_usleep(1000);
+	}
+	return -ETIMEDOUT;
+#else
+	return 0;
+#endif
+}
+
+#define RX_FOLLOWS_US 2000000u
+
+int platform_console_busy(void) {
+#ifdef USE_SERIALDRIVER
+	uint32_t now = hal_stm_us();
+
+	return g_usart0.xmit.head != g_usart0.xmit.tail || tx_level() != 0 ||
+	       now - g_last_tx_us < 2 * char_us() || now - g_last_rx_us < RX_FOLLOWS_US;
+#else
+	return 0;
+#endif
+}
+
+void platform_console_stats(struct platform_console_stats *out) {
+#ifdef USE_SERIALDRIVER
+	irqstate_t flags = up_irq_save();
+
+	*out = g_stats;
+	up_irq_restore(flags);
+#else
+	*out = (struct platform_console_stats){0};
 #endif
 }
 

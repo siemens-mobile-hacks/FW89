@@ -10,8 +10,10 @@ it says otherwise.
 |---|---|
 | OBEX packets, the FlexMem server, BFB framing, the AT interpreter and mode switches | lib/obex (POSIX only, host-tested by test/host/lib/test_obex.c) |
 | The port, termios, the console's log, the debug console's lines, the last failure | services/obexd |
+| When a PC has the port to itself | services/obexd/src/session.c, host-tested by test/host/lib/test_obexd_session.c |
 | The console gate (`platform_console_mute()`) | platform/include/platform/console.h, os/nuttx/arch/pmb887x/pmb887x_serial.c, os/nuttx/boards/pmb887x/src/fw89_syslog.c |
 | Emulator test with sieobex, also against the stock firmware | test/emu/obex_test.py |
+| Emulator test of whole sessions on a phone in use, with sleep allowed and keys pressed | test/emu/obex_session_test.py |
 | The port's speed (`AT+IPR`, the BFB speed frame, the fallbacks) | lib/obex (the link), services/obexd (termios, the cable), os/nuttx/arch/pmb887x/pmb887x_serial.c (TCSETS), hal/src/usart; test/emu/obex_speed_test.py |
 
 ## Transport
@@ -27,8 +29,8 @@ The UART is shared by the debug console, the system's log and a PC tool:
 
 - **/dev/ttyS0 is the port, /dev/console a gate in front of it** (`CONFIG_PMB887X_CONSOLE_GATE`,
   set in FW89's configs, not in NSH's). stdio writes through the gate; while it is muted the
-  output is dropped. syslog (hal_log, NuttX's messages) writes /dev/ttyS0 itself and checks
-  `platform_console_muted()`: a second file layer under every line overflowed the small kernel
+  output is dropped. syslog (hal_log, NuttX's messages) writes /dev/ttyS0 itself between
+  `platform_console_begin()` and `_end()`, which honour the mute: a second file layer under every line overflowed the small kernel
   threads that log (the watchdog's 1 KiB stack). Panic and early boot output (`up_putc`) bypass
   both.
 - **obexd reads every byte.** At start (fw89_main, after the services) it switches the port to raw
@@ -42,8 +44,24 @@ The UART is shared by the debug console, the system's log and a PC tool:
   an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is known to
   be an AT command (`obex_link_at_coming()`), before its echo. If a UART read ends after the initial
   `A`, the log is muted provisionally for up to 100 ms. A following `T` confirms the command and any
-  other letter cancels the provisional mute. A tool's dialogue therefore sees only its answers, and
-  a person typing `fw89 ...` sees the log as before.
+  other letter cancels the provisional mute. What the console wrote before and hasn't sent yet is
+  dropped from the port with the first command (`platform_console_flush()`), so a tool's dialogue
+  sees only its answers. A person typing `fw89 ...` sees the log as before. The log file and
+  `fw89 dmesg` have every line.
+- **The phone stays awake for the PC.** The SCCU sleep stops the UART's clock: characters that arrive
+  then are lost and one being sent is cut ([sleep.md](sleep.md)). From the first AT command until the
+  mute ends obexd holds the `serial` CPU request, which rules the sleep out and keeps the waits at
+  52 MHz or more, whatever the connector's lines say. An OBEX session that has been silent for a
+  minute lets go of it until its next request. Outside a dialogue a character received within the last
+  two seconds or output still being sent holds the sleep off (`short_uart` in `fw89 sleep`).
+- **USB waits for a second of silence** instead of 200 ms while a PC has the port (`obexd_session()`)
+  before it takes the line for a USB cable's or, on phones other than the S75, asks: the question
+  pulls AC_TX low for 10 ms ([usb.md](usb.md)). It is asked once for each cable.
+- **One log line for each dialogue**, when the console returns:
+  `obex: port free after 24350 ms, lines=1f/1f rx=39081 tx=30957 overrun=0 framing=0 sleeps=0`. `lines`
+  are the connector's at the start and now (bits RX 1, CTS 2, RTS 4, DCD 8, TX 10), `rx` and `tx` the
+  characters, `overrun` and `framing` the USART's error flags seen (each stands for one character or
+  more), `sleeps` the SCCU sleeps, which must be 0.
 - **Output:** in AT mode LF becomes CR LF on the way out (OPOST, ONLCR), so the link's CR LF is
   written as LF; in OBEX mode OPOST is off and the bytes go out untouched.
 - **The receive buffer holds a whole OBEX request** (`CONFIG_UART0_RXBUFSIZE=9216`): with
@@ -72,6 +90,11 @@ node-sie-serial (sieobex) leaves with `+++` only when it can set DTR; on the emu
 can't, so it leaves the phone in OBEX mode. On the stock phone the next AT command is then lost
 in a packet; on FW89 the next console line or AT command takes the port back (the row above).
 A letter can't start an OBEX request, and with no session open no packet is expected.
+
+**Stray characters.** A cable plugged in, a cut character or a break reads as 00 or noise. In OBEX mode
+a request must start with a byte that can be one's opcode, which 00 can't. With no session open, a
+CONNECT, DISCONNECT or ABORT after 200 ms of silence starts afresh, whatever came before it: read as
+the body of a request that noise had begun, a CONNECT would get no answer.
 
 ## Speed
 
@@ -266,6 +289,7 @@ cmake -S test/host -B build/host && cmake --build build/host --target test_obex
 ctest --test-dir build/host -R lib.test_obex --output-on-failure
 test/emu/obex_test.py --board el71              # FW89 (builds the debug image)
 test/emu/obex_test.py --board el71 --stock      # the sieobex step on the stock firmware
+test/emu/obex_session_test.py --board el71|s75  # whole sessions on a phone in use
 FW89_SIEOBEX=<sieobex with speed negotiation> test/emu/obex_speed_test.py --board el71|s66
 ```
 
@@ -284,6 +308,12 @@ speed left with `+++`, the cable out and in (el71), and sieobex at 115200 and ne
 emulator ignores the host side's speed (emu-gaps 2026-12-18-host-serial-speed-not-modelled.md),
 so a wrong speed can't be made there: the fallback is tested with silence and in test_obex.
 
+obex_session_test sends node-sie-serial's steps with its pauses, with GSM off and keys pressed all the
+time, and takes only the exact bytes for an answer. It checks the phone's own line for `sleeps=0`, that
+the keys' lines are on the port before and after, and a new session after a client that left in the
+middle of a PUT. The emulator holds the PC's characters while the UART has no clock instead of losing
+them ([emu-gaps](emu-gaps/2026-12-26-serial-input-waits-for-the-clock.md)), hence the count of sleeps.
+
 ## On the phone
 
 With a debug or release image on the EL71 or S75, the data cable on a PC, 115200 baud:
@@ -300,6 +330,12 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
    FT232R). A push and pull of a few MB compare equal. In a terminal at 115200, `AT+IPR=3250000`
    and then typing: 115200 is back within 3 s. sieobex's `tests/hw/fw89-el71.sh` and
    `fw89-s66.sh` do all of this and write a report.
+6. A web page's file explorer or sieobex while keys are pressed, with music playing, and after the
+   screen has been off for a few minutes: it connects at the first try. Ten seconds after the
+   disconnect the log has `obex: port free after ...` with `sleeps=0`. If a session fails, that line
+   says why: `sleeps` above 0 is the phone's fault, `framing` the line's or the speed's, `overrun` a
+   phone too busy to read, and `lines` is the cable's code
+   ([hw/accessory.md](hw/accessory.md) facts 2, 3, 8).
 
 ## Open
 
@@ -308,4 +344,6 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
   comparison.
 - **Hidden and system attributes** of sieffs files aren't reported, so `WD` folders read as `RWD`.
 - **IrDA**: no driver. **USB** carries no OBEX.
+- **An S75 with a cable that reads as a headset** (0xBB and 0x99, [hw/accessory.md](hw/accessory.md)
+  fact 11) can sleep before a PC's first AT command and lose it. A key press wakes the phone.
 - **The S68's max packet** is the EL71's until a stock S68 is measured.

@@ -10,6 +10,7 @@
 #ifndef FW89_OBEXD_H
 #define FW89_OBEXD_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /* Opens the port; board is platform_board_name() ("el71", "s75", "s68"). 0 or -errno. */
@@ -24,6 +25,10 @@ void obexd_wake(void);
 
 /* Changes on each successful receive, including while the session is open. */
 unsigned obexd_serial_reads(void);
+/* Whether a PC's AT dialogue or OBEX session has the port: nobody drives its lines between two
+   requests.
+   False again when an open session has been silent for a minute. */
+bool obexd_session(void);
 /* USB took the connector. The reader must drop the previous serial session. */
 void obexd_serial_detached(void);
 

@@ -427,6 +427,10 @@ emu_tests() {
 	# Alone: the "+++" guards and sieobex's response timeouts run on the host's clock.
 	emu_test --alone obex 'el71 s75' '^(at|info|sieobex|console|FAIL|PASS)' \
 		test/emu/obex_test.py --no-build
+	# A PC's whole session on a phone in use: GSM off, a cable the EL71 doesn't know, keys pressed. No
+	# console byte in the dialogue, no SCCU sleep during it, the console back, a client gone mid-PUT.
+	emu_test --alone obex-session 'el71 s75' '^(sleep|session|console|reopen|FAIL|PASS)' \
+		test/emu/obex_session_test.py --no-build
 	# D128 speed negotiation: AT+IPR's list, the fallbacks (silence, "+++", the cable), sieobex at
 	# 115200 and at the fastest speed (with $FW89_SIEOBEX a sieobex that negotiates). Alone: the
 	# "+++" guards and sieobex's timeouts run on the host's clock. s66 with CHECK_BOARDS.
