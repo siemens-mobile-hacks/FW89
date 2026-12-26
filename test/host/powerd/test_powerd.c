@@ -1286,7 +1286,15 @@ static void test_start(void) {
 	int min = prof.start_min_mv;
 
 	CHECK_INT(policy_start_mode(POWER_START_KEY, false, 3800, min), POWERD_MODE_NORMAL);
-	CHECK_INT(policy_start_mode(POWER_START_ALARM, false, 3800, min), POWERD_MODE_NORMAL);
+	/* An alarm's start only rings, and never on an empty battery: it switches off at once, or
+	   charges. */
+	CHECK_INT(policy_start_mode(POWER_START_ALARM, false, 3800, min), POWERD_MODE_ALARM);
+	CHECK_INT(policy_start_mode(POWER_START_ALARM, true, 3800, min), POWERD_MODE_ALARM);
+	CHECK_INT(policy_start_mode(POWER_START_ALARM, false, min, min), -1);
+	CHECK_INT(policy_start_mode(POWER_START_ALARM, true, min, min), POWERD_MODE_CHARGE);
+	CHECK_INT(policy_start_min(POWER_START_ALARM, min, min + 397), min + 397);
+	CHECK_INT(policy_start_min(POWER_START_ALARM, min, 0), min);
+	CHECK_INT(policy_start_min(POWER_START_KEY, min, min + 397), min);
 	/* S68: charger boot latched, then removal before the first powerd sample. */
 	CHECK_INT(policy_start_mode(POWER_START_CHARGER, false, 3789, min), -1);
 	CHECK_INT(policy_start_mode(POWER_START_CHARGER, false, 3000, min), -1);
@@ -1302,7 +1310,10 @@ static void test_start(void) {
 	CHECK_INT(policy_start_reason(POWER_START_CHARGER, false, false), POWER_START_CHARGER);
 	CHECK_INT(policy_start_reason(POWER_START_KEY, false, false), POWER_START_KEY);
 	CHECK_INT(policy_start_reason(POWER_START_KEY, true, false), POWER_START_CHARGER);
-	CHECK_INT(policy_start_reason(POWER_START_ALARM, false, true), POWER_START_ALARM);
+	/* One that fires during a restart rings in the phone that was on. */
+	CHECK_INT(policy_start_reason(POWER_START_ALARM, false, true), POWER_START_KEY);
+	CHECK_INT(policy_start_reason(POWER_START_ALARM, false, false), POWER_START_ALARM);
+	CHECK_INT(policy_start_reason(POWER_START_ALARM, true, false), POWER_START_CHARGER);
 	enum power_start again = policy_start_reason(POWER_START_CHARGER, false, true);
 	CHECK_INT(policy_start_mode(again, true, 3800, min), POWERD_MODE_NORMAL);
 	CHECK_INT(policy_start_mode(again, false, 3800, min), POWERD_MODE_NORMAL);

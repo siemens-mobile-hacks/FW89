@@ -47,6 +47,7 @@
 #include "ui_fonts.h"
 #include "ui_strings.h"
 #include "ui_tokens.h"
+#include "ui/zone.h"
 
 /* --- Theme (ui/theme) ----------------------------------------------------------------------- */
 
@@ -193,7 +194,7 @@ struct ui_status {
 	bool voicemail;       /* a mailbox of the network has something (fw89_sms_waiting) */
 	uint8_t limit;        /* enum ui_limit, while FW89_REG_UNREGISTERED */
 	char msisdn[31];      /* the SIM's own number; "" when none or not read yet */
-	int16_t tz_min;       /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
+	struct ui_zone zone;
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
 	bool message;         /* one came since Messages was last in front */
@@ -206,6 +207,17 @@ int ui_test_set(int argc, char *argv[], const char **bad);
 int ui_status_set(int argc, char *argv[], const char **bad);
 /* The time shown by the UI. */
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year);
+/* Local time less UTC in minutes, at this UTC minute (minutes since 1970). */
+int ui_zone_offset(int64_t utc_min);
+/* Now, or noon of the test date. */
+int64_t ui_utc_min(void);
+/* A local time (minutes since 1970) in UTC: one that summer time skips is moved on, of one that
+   comes twice it is the first. */
+int64_t ui_zone_utc(int64_t local_min);
+/* Tells everyone when summer time began or ended. */
+void ui_zone_tick(void);
+/* FW89_EV_SETTING for the apps. */
+void ui_setting_event(int id);
 /* Until the wall clock's next minute (the clock shown changes), UI_TICK_NONE for a test's
    fixed clock. */
 uint32_t ui_next_minute_ms(void);
@@ -226,6 +238,12 @@ uint32_t ui_port_us(void);
 /* Has powerd switch the phone off (it syncs the files), or does it itself without powerd; the
    UI stops drawing (ui/port). */
 void ui_port_switch_off(void);
+/* The RTC's alarm, which starts the phone, at this time in seconds UTC; -1: none. */
+void ui_port_alarm(int64_t utc);
+/* The time of the one that started it, or fired during a restart; 0: none did. */
+int64_t ui_port_alarm_started(void);
+/* rtc_stock_zone() */
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters);
 /* The same for a restart (ui_restart). */
 void ui_port_restart(void);
 /* The UI stops drawing: the phone is switching off and powerd puts the panel to sleep. */
@@ -674,6 +692,8 @@ enum ui_sysmodal {
 	UI_SYS_CHARGE_DIAG,
 	/* An alarm rings (ui/sdk/alarm.c). */
 	UI_SYS_ALARM,
+	/* It was stopped in a phone that it or the charger started: switch on? */
+	UI_SYS_ALARM_ASK,
 };
 /* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
 void ui_clock_text(char *buf, size_t len);
@@ -754,6 +774,7 @@ void ui_layer_path(char *buf, size_t len);
 struct ui_power {
 	bool dark;          /* the backlight is off: the next key press only lights it */
 	bool charge_mode;   /* started by the charger: the charging screen until END is held */
+	bool alarm_mode;    /* started by the RTC's alarm: it only rings, then the phone goes off */
 	bool batt_override; /* "ui-status batt= / charging=" set: powerd's battery is ignored (tests) */
 	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause, an app's keep) */
 	bool core_inhibit;  /* the core's own reason (ui_power_inhibit) */
@@ -776,8 +797,11 @@ bool ui_power_key(const struct fw89_key *k);
 void ui_power_inhibit(bool on);
 /* A call or an alarm rings: the screen is lit and stays so. */
 void ui_power_ringing(bool on);
-/* Charging screen, END held: asks powerd for the normal start. */
+/* Charging screen, END held, or an alarm's yes: asks powerd for the normal start. */
 void ui_power_switch_on(void);
+/* In a phone that the charger or the alarm started: an alarm rings, or no longer does
+   (POWERD_REQ_ALARM). */
+void ui_power_alarm(bool rings);
 /* powerd's charging diagnostics and its last state changes; 0 or a negative errno. */
 struct powerd_charge_diag;
 struct powerd_charge_history;

@@ -7,6 +7,8 @@
 #include <fw89/fs.h>
 #include <fw89/settings.h>
 
+#include "ui/core.h"
+
 int __real_fw89_sys_set(int id, int32_t value);
 int __real_fw89_sys_get(int id, int32_t *value);
 int __wrap_ui_theme_store(const char *variant);
@@ -17,14 +19,24 @@ int __wrap_ui_icons_store(int group, const char *id) {
 	return 0;
 }
 
-static bool written[FW89_SYS_SLIDER_SOUNDS + 1];
-static int32_t values[FW89_SYS_SLIDER_SOUNDS + 1];
+static bool written[FW89_SYS_TIME_REGION + 1];
+static int32_t values[FW89_SYS_TIME_REGION + 1];
 
 int __wrap_fw89_sys_set(int id, int32_t value) {
-	if (id <= 0 || id > FW89_SYS_SLIDER_SOUNDS)
+	if (id <= 0 || id > FW89_SYS_TIME_REGION)
 		return -EINVAL;
 	if (getenv("FW89_TEST_SETTINGS_FULL"))
 		return -ENOSPC;
+	if (id == FW89_SYS_TIMEZONE_MIN || id == FW89_SYS_TIME_REGION) {
+		bool region = id == FW89_SYS_TIME_REGION;
+		ui_status.zone =
+		        (struct ui_zone){.min = (int16_t)(region ? ui_zone_offset(ui_utc_min()) : value),
+		                .region = (uint8_t)(region ? value : 0)};
+		ui_zone_tick();
+		ui_setting_event(FW89_SYS_TIMEZONE_MIN);
+		ui_setting_event(FW89_SYS_TIME_REGION);
+		return 0;
+	}
 	int ret = __real_fw89_sys_set(id, value);
 	if (ret == -ERANGE || ret == -EINVAL)
 		return ret;
@@ -34,7 +46,7 @@ int __wrap_fw89_sys_set(int id, int32_t value) {
 }
 
 int __wrap_fw89_sys_get(int id, int32_t *value) {
-	if (id <= 0 || id > FW89_SYS_SLIDER_SOUNDS || !written[id])
+	if (id <= 0 || id > FW89_SYS_TIME_REGION || !written[id])
 		return __real_fw89_sys_get(id, value);
 	*value = values[id];
 	return 0;

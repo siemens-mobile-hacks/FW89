@@ -28,9 +28,10 @@ const char ui_build_date[] = "2026-12-06";
 #define BUILD INT64_C(1796515200)
 
 static int64_t real_ms, mono_ms;
-static int32_t automatic = 1, zone;
+static int32_t automatic = 1;
+static struct ui_zone z;
 static unsigned sets, events, zones;
-static int64_t moved_by;
+static int64_t moved_by, moved_all;
 
 int test_gettime(clockid_t c, struct timespec *ts) {
 	int64_t ms = c == CLOCK_REALTIME ? real_ms : mono_ms;
@@ -59,21 +60,29 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	assert(b && topic == BUS_TOPIC_TIME && type == TIMED_EVT_CLOCK && n == sizeof(m));
 	memcpy(&m, d, n);
 	moved_by = m.moved_s;
+	moved_all += m.moved_s;
 	events++;
 	return 1;
 }
 
 int fw89_sys_get(int id, int32_t *v) {
-	*v = id == FW89_SYS_TIME_AUTO ? automatic : zone;
+	*v = id == FW89_SYS_TIME_AUTO ? automatic : zone_by_region(&z) ? z.region : 0;
 	return 0;
 }
 
 int fw89_sys_set(int id, int32_t v) {
-	assert(id == FW89_SYS_TIMEZONE_MIN);
-	zone = v;
-	zones++;
-	ui_clock_zone_changed();
+	assert(id == FW89_SYS_TIME_AUTO);
+	automatic = v;
 	return 0;
+}
+
+void ui_zone_network(int min, int64_t utc_min) {
+	struct ui_zone was = z;
+	zone_network(&z, min, utc_min);
+	if (z.min != was.min) {
+		zones++;
+		ui_clock_zone_changed();
+	}
 }
 
 static void network_told(int64_t utc, int zone_min, bool has_utc, bool has_zone) {
@@ -85,32 +94,100 @@ static void check_network(void) {
 	mono_ms = 100000;
 	real_ms = BUILD * 1000;
 	network_told(BUILD + 3600, 60, true, true);
-	assert(sets == 1 && real_ms == (BUILD + 3600) * 1000 + 500 && moved_by == 3600);
-	assert(zones == 1 && zone == 60 && events == 2);
+	assert(sets == 1 && real_ms == (BUILD + 3600) * 1000 + 500 && moved_all == 3600);
+	assert(zones == 1 && z.min == 60 && events == 2);
 	/* As good as it was: nothing moves. */
 	network_told(BUILD + 3601, 60, true, true);
 	network_told(BUILD + 3599, 60, true, true);
 	assert(sets == 1 && zones == 1 && events == 2);
 	/* The zone alone, also a quarter of an hour and one no setting holds. */
 	network_told(0, -225, false, true);
-	assert(sets == 1 && zone == -225 && moved_by == 0 && events == 3);
+	assert(sets == 1 && z.min == -225 && moved_by == 0 && events == 3);
 	network_told(0, 855, false, true);
 	assert(zones == 2);
 	/* The time without a zone; backwards too. */
 	network_told(BUILD + 10, 0, true, false);
-	assert(sets == 2 && zone == -225 && moved_by == -3590);
+	assert(sets == 2 && z.min == -225 && moved_by == -3590);
 	/* Before the build, or after the clock's end: the zone is not believed either. */
 	network_told(BUILD - 1, 60, true, true);
 	network_told(CLOCK_END, 60, true, true);
-	assert(sets == 2 && zone == -225);
+	assert(sets == 2 && z.min == -225);
 	/* Off: kept, and taken when it is turned on, moved on by the time since. */
 	automatic = 0;
 	network_told(BUILD + 86400, 120, true, true);
-	assert(sets == 2 && zone == -225);
+	assert(sets == 2 && z.min == -225);
 	automatic = 1;
 	mono_ms += 60000;
 	ui_clock_auto_on();
-	assert(sets == 3 && zone == 120 && real_ms == (BUILD + 86460) * 1000 + 500);
+	assert(sets == 3 && z.min == 120 && real_ms == (BUILD + 86460) * 1000 + 500);
+}
+
+#define MIN(day, h, m) (INT64_C(day) * 1440 + (h) * 60 + (m))
+#define SPRING         MIN(20905, 1, 0) /* 28 March 2027, 01:00 UTC */
+#define AUTUMN         MIN(21122, 1, 0) /* 31 October 2027 */
+#define BERLIN         4
+#define DUBAI          15
+
+/* Summer time by the region's rules, and what the network says about it. */
+static void check_region(void) {
+	z = (struct ui_zone){.region = BERLIN, .min = 60};
+	assert(!zone_follow(&z, SPRING - 1) && z.min == 60);
+	assert(zone_follow(&z, SPRING) && z.min == 120);
+	assert(zone_offset(&z, AUTUMN - 1) == 120 && zone_offset(&z, AUTUMN) == 60);
+	/* Off over the change: right at the next start. */
+	assert(zone_follow(&z, AUTUMN + 9000) && z.min == 60);
+
+	/* The network's offset has summer time in it: nothing is added. */
+	z = (struct ui_zone){.region = BERLIN, .min = 60};
+	zone_network(&z, 120, SPRING + 5);
+	assert(!z.away && z.min == 120 && zone_offset(&z, SPRING + 5) == 120);
+	/* Some hours late or early: the region is right. */
+	zone_network(&z, 60, SPRING + 600);
+	assert(!z.away && z.min == 120);
+	zone_network(&z, 120, SPRING - 600);
+	assert(!z.away && z.min == 60);
+	zone_network(&z, 120, AUTUMN + 600);
+	assert(!z.away && z.min == 60);
+	/* Abroad: the network's offset holds, and no rule of the region moves it. */
+	zone_network(&z, 240, SPRING - 5000);
+	assert(z.away && z.min == 240 && !zone_follow(&z, SPRING) && z.min == 240);
+	assert(zone_offset(&z, AUTUMN) == 240);
+	/* Back: the region again. */
+	zone_network(&z, 120, SPRING + 5000);
+	assert(!z.away && z.min == 120 && zone_offset(&z, AUTUMN) == 60);
+	/* A network without summer time is believed for good. */
+	zone_network(&z, 60, SPRING + 5000);
+	assert(z.away && z.min == 60);
+	/* No region: only the network moves the offset. */
+	z = (struct ui_zone){.min = 60};
+	assert(!zone_follow(&z, SPRING) && z.min == 60);
+	zone_network(&z, 120, SPRING);
+	assert(!z.away && z.min == 120);
+
+	/* What the network said in winter doesn't argue with the summer. */
+	z = (struct ui_zone){.region = BERLIN, .min = 60};
+	automatic = 0;
+	mono_ms = 1000000;
+	real_ms = (SPRING - 5000) * 60000;
+	network_told((SPRING - 5000) * 60, 60, true, true);
+	mono_ms += INT64_C(10000) * 60000;
+	real_ms += INT64_C(10000) * 60000;
+	automatic = 1;
+	ui_clock_auto_on();
+	assert(!z.away && z.min == 60);
+	assert(zone_follow(&z, real_ms / 60000) && z.min == 120);
+	/* So too without a time in the message. */
+	network_told(0, 120, false, true);
+	assert(!z.away && z.min == 120);
+
+	/* A region against the network's word: the user's choice, so the network's time goes off. */
+	ui_clock_region_chosen();
+	assert(automatic);
+	z = (struct ui_zone){.region = DUBAI, .min = 240};
+	ui_clock_region_chosen();
+	assert(!automatic);
+	automatic = 1;
+	z = (struct ui_zone){0};
 }
 
 static void (*meanwhile)(void);
@@ -246,6 +323,7 @@ static void check_exchange(void) {
 
 int main(void) {
 	check_network();
+	check_region();
 	check_sync();
 	check_decode();
 	check_exchange();

@@ -15,7 +15,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_SLIDER_SOUNDS + 1)
+#define SYS_COUNT (FW89_SYS_TIME_REGION + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)

@@ -24,7 +24,6 @@ when it is done.
 | Clock | sets itself only when the network sends its time, and not every network does (Settings > Date and time > Internet time asks a server); without a set clock no `https://` page loads |
 | TLS | the root certificates are compiled in, with no way to add one; the random numbers rest on interrupt timing and ADC noise ([browser.md](browser.md#open)) |
 | Camera | the S75 takes no pictures: its camera hangs on the W2182, whose camera bridge FW89 doesn't drive ([hw/camera-stock.md](hw/camera-stock.md)) |
-| Alarm | rings only while the phone is on: nothing starts it from the RTC ([ui/README.md](ui/README.md#alarm)) |
 | Contacts | those on the SIM card can't be read; there is no sync, other than .vcf files |
 | Calendar | no alerts for events; a countdown ends only while its app runs |
 | Text | pages in legacy encodings show wrongly in the browser; nobody who reads CJK has judged the 12 px font on the 132 × 176 screens |

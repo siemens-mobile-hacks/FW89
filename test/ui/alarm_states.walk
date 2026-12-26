@@ -178,6 +178,7 @@ key center
 expect alarm/options
 key down
 key down
+key down
 key center
 expect alarm/ringtone
 key up
@@ -223,3 +224,31 @@ expect call+alarm
 saw ring 4 level 16 loops -1 rising speaker
 key soft_right
 expect call
+key end
+expect alarm/alarm
+# Started by the RTC's alarm, the phone only rings, and "Stop" asks whether to switch it on.
+status h24=1
+cfg clock=12:39
+key down                       # New alarm
+key center
+key center
+type 1240
+key center
+key soft_left
+text Rings in 0:01
+key end
+expect home+toast
+status alarm-mode=1
+cfg clock=12:40
+wait 3000
+expect home+alarm
+shot alone
+key soft_right
+expect home+alarmask
+shot switch-on
+key left                       # does nothing
+expect home+alarmask
+key center
+expect home+boot
+alert none
+expect home

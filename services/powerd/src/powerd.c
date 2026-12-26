@@ -736,7 +736,10 @@ __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ..
 }
 
 static const char *mode_name(int mode) {
-	return mode == POWERD_MODE_CHARGE ? "charge" : mode < 0 ? "off" : "normal";
+	return mode == POWERD_MODE_CHARGE  ? "charge"
+	       : mode == POWERD_MODE_ALARM ? "alarm"
+	       : mode < 0                  ? "off"
+	                                   : "normal";
 }
 
 /* Once a minute while a charger is in: what the battery does and what the phone draws. */
@@ -895,7 +898,7 @@ static void slider(bool closed, uint32_t now) {
 static void set_mode(uint8_t mode) {
 	pthread_mutex_lock(&P.lock);
 	P.mode = mode;
-	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
+	P.pol.charge_mode = mode != POWERD_MODE_NORMAL;
 	pthread_cond_broadcast(&P.mode_cv);
 	pthread_mutex_unlock(&P.lock);
 	struct powerd_mode m = {.mode = mode};
@@ -1086,7 +1089,7 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = -EINVAL;
 			else
 				ret = vibration_request(m->h.sender, req.id, req.value,
-				        P.mode == POWERD_MODE_NORMAL && P.bat.alert != POWERD_ALERT_EMPTY);
+				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY);
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
@@ -1109,13 +1112,24 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			apply(policy_inhibit(&P.pol, req.value != 0, now), now);
 			break;
 		case POWERD_REQ_SWITCH_ON:
-			if (P.mode == POWERD_MODE_CHARGE) {
+			if (P.mode != POWERD_MODE_NORMAL) {
 				say("switch on");
 				set_mode(POWERD_MODE_NORMAL);
 				if (charging())
 					charge_log("switch on");
 			}
 			apply(policy_activity(&P.pol, now), now);
+			break;
+		case POWERD_REQ_ALARM:
+			if (req.value && P.mode == POWERD_MODE_CHARGE) {
+				say("alarm rings");
+				set_mode(POWERD_MODE_ALARM);
+			} else if (!req.value && P.mode == POWERD_MODE_ALARM) {
+				say("alarm over");
+				if (P.charger == POWER_CHARGER_NONE || !charging())
+					powerd_shutdown("alarm");
+				set_mode(POWERD_MODE_CHARGE);
+			}
 			break;
 		case POWERD_REQ_FAKE:
 			ret = fake(req.id, req.value, now);
@@ -1358,8 +1372,10 @@ int powerd_start(void) {
 	   snapshot, catch it here rather than showing the charge screen first. */
 	bool present = P.charger != POWER_CHARGER_NONE && charging();
 	int start_mv = P.bat.raw_mv;
-	if (P.start != POWER_START_CHARGER && policy_start_mode((enum power_start)P.start, present,
-	                                              start_mv, prof.start_min_mv) < 0) {
+	int min_mv =
+	        policy_start_min((enum power_start)P.start, prof.start_min_mv, (int)P.cutoffs.idle);
+	if (P.start != POWER_START_CHARGER &&
+	        policy_start_mode((enum power_start)P.start, present, start_mv, min_mv) < 0) {
 		/* Too low for a start on one reading: the stock decides on the AMC cycle's mean
 		   (GetAkku(0, 3), charging.md fact 23), so a bad first reading isn't a switch-off. */
 		while (P.gauge.n < GAUGE_WINDOW) {
@@ -1369,7 +1385,7 @@ int powerd_start(void) {
 		start_mv = P.gauge.median;
 		say("low at start, median=%d", start_mv);
 	}
-	int mode = policy_start_mode((enum power_start)P.start, present, start_mv, prof.start_min_mv);
+	int mode = policy_start_mode((enum power_start)P.start, present, start_mv, min_mv);
 	say("start mode=%s reason=%s mv=%d", mode_name(mode),
 	        power_start_name((enum power_start)P.start), start_mv);
 	if (charging()) {
@@ -1390,7 +1406,7 @@ int powerd_start(void) {
 		powerd_shutdown(
 		        P.start == POWER_START_CHARGER ? "charger-removed" : "battery-low-at-start");
 	P.mode = (uint8_t)mode;
-	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
+	P.pol.charge_mode = mode != POWERD_MODE_NORMAL;
 
 	ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
 	if (ret != 0)
@@ -1403,9 +1419,16 @@ int powerd_start(void) {
 	return mode;
 }
 
-void powerd_wait_normal(void) {
+void powerd_wait_sound(void) {
 	pthread_mutex_lock(&P.lock);
 	while (P.mode == POWERD_MODE_CHARGE)
+		pthread_cond_wait(&P.mode_cv, &P.lock);
+	pthread_mutex_unlock(&P.lock);
+}
+
+void powerd_wait_normal(void) {
+	pthread_mutex_lock(&P.lock);
+	while (P.mode != POWERD_MODE_NORMAL)
 		pthread_cond_wait(&P.mode_cv, &P.lock);
 	pthread_mutex_unlock(&P.lock);
 }
