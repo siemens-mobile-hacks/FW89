@@ -74,7 +74,10 @@ committed. Branches don't touch these files: their builds place what is new by t
 folder (`OUT/sdk/slots/layout.txt`).
 
 An image built from a branch is a valid update, but the next one from main may have the branch's
-additions elsewhere.
+additions elsewhere. So `tools/kit.py` makes no install files from an image with places that
+`sdk/layout/` doesn't have, except with `--unsaved-layout`, which `BUILD.txt` then says; and
+`scripts/check.sh` fails on main (`tools/sdk/layout.py check BUILD…`, D204). A plain build doesn't
+stop: the script needs it to save anything.
 
 **To lay out an image anew** (after a large removal, or to close gaps) run `tools/sdk/layout.py order`, delete
 the image's file and run the script.

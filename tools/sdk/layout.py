@@ -747,6 +747,32 @@ def save(a):
     return 0
 
 
+def unsaved(build):
+    """How many places of BUILD's image and large packages sdk/layout doesn't have."""
+    image = build / 'sdk/slots/layout.txt'
+    if not image.exists():
+        raise Error(f'{build}: no {image.relative_to(build)}')
+    count = 0
+    for made, saved in [(image, LAYOUTS / f'{build.name}.txt')] + [
+            (m, LAYOUTS / f'{build.name}.{m.name}')
+            for m in sorted((build / 'packages/layout').glob('*.txt'))]:
+        old = parse(saved.read_text()) if saved.exists() else {}
+        count += sum(old.get(k) != v for k, v in parse(made.read_text()).items())
+    return count
+
+
+def check(a):
+    status = 0
+    for build in a.builds:
+        n = unsaved(build)
+        print(f'{build.name}: ' + (
+            f'{n} places are not in sdk/layout, so the next update would write more of the flash than '
+            'it has to. Run scripts/save-layout.sh and commit what it changes.' if n else
+            'every place is in sdk/layout'))
+        status |= n > 0
+    return status
+
+
 def record(target, content):
     parse(content)
     if target.exists() and target.read_text() == content:
@@ -801,6 +827,9 @@ def main():
     sp = sub.add_parser('save')
     sp.add_argument('builds', type=Path, nargs='+')
     sp.set_defaults(run=save)
+    sp = sub.add_parser('check')
+    sp.add_argument('builds', type=Path, nargs='+')
+    sp.set_defaults(run=check)
     sp = sub.add_parser('order')
     sp.set_defaults(run=order)
     sp = sub.add_parser('diff')

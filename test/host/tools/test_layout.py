@@ -320,6 +320,37 @@ class Order(unittest.TestCase):
                           '.rodata.busy.str1.1~2'])
 
 
+class Saved(unittest.TestCase):
+    def test_check_and_save(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            build, made = root / 'build/one', {'.text a.a f.o .text.f': (0, 8)}
+            (build / 'sdk/slots').mkdir(parents=True)
+            (build / 'packages/layout').mkdir(parents=True)
+            image, module = build / 'sdk/slots/layout.txt', build / 'packages/layout/big.txt'
+            image.write_text(layout.render(made))
+            module.write_text(layout.render(made))
+            args = mock.Mock(builds=[build])
+
+            def run(what):
+                with mock.patch.object(layout, 'LAYOUTS', root / 'saved'), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    return what(args), out.getvalue()
+
+            status, said = run(layout.check)
+            self.assertEqual(status, 1)
+            self.assertIn('one: 2 places are not in sdk/layout', said)
+            run(layout.save)
+            self.assertEqual(run(layout.check), (0, 'one: every place is in sdk/layout\n'))
+            module.write_text(layout.render(made | {'.text a.a g.o .text.g': (8, 8)}))
+            self.assertIn('one: 1 places', run(layout.check)[1])
+            image.write_text(layout.render({'.text a.a f.o .text.f': (16, 8)}))
+            self.assertIn('one: 2 places', run(layout.check)[1])
+            image.unlink()
+            with self.assertRaises(layout.Error):
+                layout.unsaved(build)
+
+
 class Files(unittest.TestCase):
     def test_the_boot_area_does_not_follow_the_build_texts(self):
         """Their length changes with the version: unaligned, all in the area moved with them."""

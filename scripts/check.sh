@@ -1187,6 +1187,34 @@ queue_images() {
 	done
 }
 
+# On main the places in the images just built must be in sdk/layout (D204); a branch leaves that to
+# the merge.
+check_layouts() {
+	git merge-base --is-ancestor HEAD main 2>/dev/null || return 0
+	local what image
+	local -A made=()
+	for what in "${!JOB_STATUS[@]}"; do
+		[ "${JOB_STATUS[$what]}" -eq 0 ] || continue
+		case $what in
+			build\ e[l7]1\ release) image=sgold2-240x320 ;;
+			build\ e[l7]1\ debug) image=sgold2-240x320-debug ;;
+			build\ s[76][58]\ release) image=sgold2-132x176 ;;
+			build\ s[76][58]\ debug) image=sgold2-132x176-debug ;;
+			build\ s6[56]\ full) image=sgold-132x176 ;;
+			build\ s6[56]\ full-debug) image=sgold-132x176-debug ;;
+			*) continue ;;
+		esac
+		made[build/$image]=1
+	done
+	((${#made[@]} == 0)) && return 0
+	if .venv/bin/python tools/sdk/layout.py check "${!made[@]}"; then
+		echo "saved layout: PASS"
+	else
+		echo "saved layout: FAIL"
+		return 1
+	fi
+}
+
 # The images of CHECK_BOARDS, built at the same time. S66 only has bare and cable NSH.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
@@ -1220,6 +1248,7 @@ tier_build() {
 		fi
 		grep -E '^(fw89: .*(\.img:|error)|wrote )' "$log"
 	done
+	check_layouts || status=1
 	return "$status"
 }
 

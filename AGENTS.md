@@ -84,7 +84,8 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
   goldens are regenerated in that step too
   ([doc/testing.md](doc/testing.md#checks)). After the merge the coordinator runs
   `scripts/save-layout.sh` on main and commits what it changes; branches leave `sdk/slots.txt` and
-  `sdk/layout/` alone ([doc/image-layout.md](doc/image-layout.md#recording-the-places)).
+  `sdk/layout/` alone ([doc/image-layout.md](doc/image-layout.md#recording-the-places)). Without it
+  `scripts/check.sh` fails on main and `tools/kit.py` makes no install files.
 - Every emulator acceptance test is one `emu_test` line in `scripts/check.sh`. The tests run in
   parallel: each takes `--board`, `--name` and `--no-build`, builds nothing shared (shared
   inputs go into `emu_prepare`), writes only its own files and judges time by the phone's clock,

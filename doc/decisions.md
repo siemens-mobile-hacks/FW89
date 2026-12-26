@@ -1891,3 +1891,10 @@ and controller are separate roles with a record each, as in the stock, whose rec
 
 The stock doesn't, and such a call stays silent. One more try after 300 ms covers a DSP that was
 busy. More would only delay the log line that says why there is no sound. [audiod.md](audiod.md)
+
+## D204. No install files from a layout that isn't saved
+
+**Decision (owner, 2026-12-26):** the build enforces that the places of an image are recorded (D153).
+`tools/kit.py` refuses to make install files otherwise, and `scripts/check.sh` fails on main. Left to a
+rule alone the step was skipped for a day of merges, and each update then placed what was new afresh. A
+branch's own files need `--unsaved-layout`. [image-layout.md](image-layout.md#recording-the-places)

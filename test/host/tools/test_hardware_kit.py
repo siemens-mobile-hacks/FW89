@@ -151,6 +151,16 @@ class HardwareKit(unittest.TestCase):
                                            for n in ('Apps', 'Java')])
             self.assertEqual(collected, [['clock.elf'], ['j2me.pkg89']])
 
+    def test_unsaved_layout(self):
+        """No install files from an image whose places aren't saved, except when asked for."""
+        with patch.object(kit, 'run', return_value=1) as run:
+            with self.assertRaisesRegex(kit.KitError, 'save-layout'):
+                kit.check_layout('sgold2-132x176', '-debug', Path('/logs'), {})
+            self.assertEqual(run.call_args[0][0][-2:], ['check', 'build/sgold2-132x176-debug'])
+            run.reset_mock()
+            kit.check_layout('sgold2-132x176', '-debug', Path('/logs'), {'FW89_UNSAVED_LAYOUT': '1'})
+            run.assert_not_called()
+
     def test_report(self):
         """BUILD.txt after --flasher-only names the new files and keeps what it said on the rest."""
         with tempfile.TemporaryDirectory() as temp:

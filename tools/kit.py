@@ -170,6 +170,7 @@ def build_flash(image, phones, out, logs, env, debug):
         if run(fw + ['build', '--board', image], log, env):
             raise KitError(f'{image}: release build failed, see {log}')
         suffix = ''
+    check_layout(image, suffix, logs, env)
     stage = out / 'flash' / image
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
@@ -231,6 +232,16 @@ def build_flash(image, phones, out, logs, env, debug):
     update = phone_update(stage, f'FW89-{env["FW89_KIT_REV"]}_{phone_names}', img, start,
                           ROOT / f'build/{image}{suffix}/packages', env, log.with_name(f'update-{image}.log'))
     return {f'flasher/{image}/{n}': stage / n for n in (name, *apps_names, full, *update)}
+
+
+def check_layout(image, suffix, logs, env):
+    """A phone's next update writes little only if the places in this image were saved (D204)."""
+    if env.get('FW89_UNSAVED_LAYOUT'):
+        return
+    log = logs / f'layout-{image}.log'
+    if run([sys.executable, 'tools/sdk/layout.py', 'check', f'build/{image}{suffix}'], log, env):
+        raise KitError(f'{image}: its layout is not saved: run scripts/save-layout.sh on main and commit '
+                       f'what it changes, or pass --unsaved-layout for a branch (see {log})')
 
 
 def phone_update(stage, stem, img, start, packages, env, log):
@@ -462,7 +473,8 @@ def flash_report(a, rev, images, flashed):
     report = []
     for image, paths in flashed.items():
         kind = 'release' if a.release or 's66' in images[image] else 'debug'
-        report.append(f'{image}: {kind} flash install, FW89 {rev}')
+        report.append(f'{image}: {kind} flash install, FW89 {rev}' +
+                      (', layout not saved' if a.unsaved_layout else ''))
         report += [f'  {p}' for p in paths]
     return report
 
@@ -500,6 +512,9 @@ def main():
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
     ap.add_argument('--allow-dirty', action='store_true',
                     help='build a tree with uncommitted changes (BUILD.txt says so)')
+    ap.add_argument('--unsaved-layout', action='store_true',
+                    help="build flash files whose layout sdk/layout doesn't have, for a branch: the "
+                    'update after them writes more of the flash (BUILD.txt says so)')
     ap.add_argument('--jobs', '-j', type=int, default=BUILD_JOBS,
                     help='concurrent target builds (default %(default)s)')
     a = ap.parse_args()
@@ -521,6 +536,8 @@ def main():
         raise KitError('the tree has uncommitted changes: commit them, or pass --allow-dirty')
     env = load_env(kit)
     env['FW89_KIT_REV'] = rev
+    if a.unsaved_layout:
+        env['FW89_UNSAVED_LAYOUT'] = '1'
     if quick:
         env['FW89_INCREMENTAL'] = '1'
     out = ROOT / 'build/kit'
