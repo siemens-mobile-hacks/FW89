@@ -102,8 +102,11 @@ watchdog) would be a sign to do that.
 
 - the policy allows the 6.5 MHz level and no DMA channel runs;
 - no veto: `fw89 sleep off`, a UART peer on the connector (`accessory_uart_peer()`: the stock
-  doesn't sleep with a data cable, a USB cable or a boot box either, fact 48), or USB, which needs
-  the PLL even while it waits for a bus reset;
+  doesn't sleep with a data cable, a USB cable or a boot box either, fact 48; FW89 adds any unknown
+  accessory that holds AC_RX high), or USB, which needs the PLL even while it waits for a bus reset;
+- the console UART is idle (`platform_console_busy()`): nothing left to send, nothing received for two
+  seconds. A PC's AT or OBEX dialogue rules the sleep out for its whole length
+  ([obex.md](obex.md#one-port-three-users));
 - the 32 kHz reference has been measured (facts 27, 28, 41);
 - the Bluetooth controller is asleep or off ([hw/bluetooth.md](hw/bluetooth.md#controller-sleep));
 - every client leaves more than 8 frames (`HAL_SCCU_MIN_FRAMES`).
@@ -184,7 +187,7 @@ frames: a missing cell alone never overrides its veto.
 without layer 1), the reference's state and `rtc_syncs`; the sleeps, `early` (ended by another
 interrupt), `abandoned` (the CPU clock didn't stop), `missed` (the wait before it didn't end on the
 frame interrupt), the longest, the time asleep, `stm_lost_ms`, and the refused sleeps by reason
-(`short_os`, `short_wdt`, `short_bt`) with the timers that caused most of them; then layer 1's blocks
+(`short_os`, `short_wdt`, `short_bt`, `short_uart`) with the timers that caused most of them; then layer 1's blocks
 (decoded, bad CRC, lost) and timing moves. `fw89 cpu-info` has a `level=sccu` line. powerd logs an
 hourly summary ([powerd.md](powerd.md#power-summary)).
 

@@ -214,7 +214,7 @@ eject doesn't wait for the save.
 | `usb: <root> read-only: claim <n>` | why a disk is read-only |
 | `usb: <label> saved in <n> ms`, `sync failed in <n> ms` | a disk's changes written to the flash, or not |
 | `usb: a serial cable with power, not taken` | the cable keeps the serial port |
-| `usb: unknown cable, lines=<hex>` | USB started although the lines fit no cable; bits RX 1, CTS 2, RTS 4, DCD 8, TX 10 |
+| `usb: unknown cable, lines=<hex>` | the lines fit no cable; USB starts unless AC_RX stays high while AC_TX is low (then `a serial cable with power`); bits RX 1, CTS 2, RTS 4, DCD 8, TX 10 |
 | `usb: suspended by the PC`, `in use again` | the PC went to sleep, or let the port rest, and is back |
 | `usb: retry attach`, `retry failed` | no request from the PC within 3 s; one new attempt, not on the S75 |
 | `usb: start failed (<n> disks)` | the controller didn't start; the phone keeps its disks |
