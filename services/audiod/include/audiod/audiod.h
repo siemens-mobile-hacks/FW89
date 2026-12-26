@@ -91,7 +91,8 @@ enum audiod_beep {
 	AUDIOD_BEEP_ERROR = 2,
 	AUDIOD_BEEP_WARNING = 3,
 	AUDIOD_BEEP_CALL_LOST = 4,
-	AUDIOD_BEEPS = 5,
+	AUDIOD_BEEP_CALL_ALARM = 5, /* an alarm or a reminder: only in a connected call, over its sound */
+	AUDIOD_BEEPS = 6,
 };
 
 /* The built-in ringtones (struct audiod_msg.ring.tone). */

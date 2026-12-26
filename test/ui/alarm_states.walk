@@ -212,6 +212,7 @@ saw vibrate 0 0
 status call=active number=1001
 elapse 601000
 wait 100
+saw beep 5 level 0
 saw vibrate 100 400
 expect call+toast
 status call=ended

@@ -198,6 +198,34 @@ static void call_route(struct service *s) {
 		player_voice(s->pl, true, call_output(s), s->call_muted);
 }
 
+static int start_call_tone(struct service *s, enum call_tone tone) {
+	const struct call_tone_def *d = call_tone_def(tone);
+	struct audiod_status st;
+
+	player_status(s->pl, &st);
+	const struct player_tone t = {.words = d->words,
+	        .n = d->n,
+	        .target = SRT_TARGET_DSP,
+	        .output = s->call_out,
+	        .step = s->call_out == AUDIOD_OUT_SPEAKER ? d->level : (uint8_t)st.call_volume,
+	        .call = true,
+	        .endless = d->endless};
+	int err = player_call_tone(s->pl, &t);
+
+	if (err == 0)
+		printf("audiod: call tone %s\n", d->name);
+	return err;
+}
+
+/* An alarm or a reminder that comes due in a call. A second caller's tone goes on instead. */
+static int call_alarm(struct service *s) {
+	if (!s->in_call || s->call.state == TELEPHONY_CALL_ALERTING ||
+	        s->call.state == TELEPHONY_CALL_ALERTING_HELD || call_tone_def(s->call_tone)->endless)
+		return -EBUSY;
+	s->call_out = (uint8_t)call_output(s);
+	return start_call_tone(s, CALL_TONE_ALARM);
+}
+
 /* What the call has become, for the tones the phone makes itself. */
 static void call_changed(struct service *s, const struct telephony_call *call) {
 	const enum call_tone tone = call_tone_for(&s->call, call);
@@ -213,20 +241,7 @@ static void call_changed(struct service *s, const struct telephony_call *call) {
 		if (s->call_tone != CALL_TONE_NONE)
 			player_call_tone(s->pl, NULL);
 	} else {
-		const struct call_tone_def *d = call_tone_def(tone);
-		struct audiod_status st;
-
-		player_status(s->pl, &st);
-		const struct player_tone t = {.words = d->words,
-		        .n = d->n,
-		        .target = SRT_TARGET_DSP,
-		        .output = s->call_out,
-		        .step = s->call_out == AUDIOD_OUT_SPEAKER ? d->level : (uint8_t)st.call_volume,
-		        .call = true,
-		        .endless = d->endless};
-
-		if (player_call_tone(s->pl, &t) == 0)
-			printf("audiod: call tone %s\n", d->name);
+		start_call_tone(s, tone);
 	}
 	s->call_tone = tone;
 }
@@ -484,6 +499,8 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 	*with_status = false;
 	if (short_request(req->h.type, size))
 		return -EINVAL;
+	if (req->h.type == AUDIOD_REQ_BEEP && (m->u.value & 0xFF) == AUDIOD_BEEP_CALL_ALARM)
+		return call_alarm(s);
 	if (s->in_call || player_capturing(s->pl)) {
 		switch (req->h.type) {
 			case AUDIOD_REQ_CAPTURE:

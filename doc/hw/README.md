@@ -122,6 +122,7 @@ Step-by-step, where order matters.
 
 | File | What |
 |---|---|
+| [obex-stock.md](obex-stock.md) | the parameters of the stock's OBEX server, with its checksum |
 | [usart.md](usart.md), [usart-speed.md](usart-speed.md) | the serial port; speed changes with `AT+IPR` |
 | [accessory.md](accessory.md) | telling accessories apart on the connector |
 | [usb.md](usb.md) | the USB controller and connector sequence |

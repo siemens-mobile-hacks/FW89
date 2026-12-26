@@ -769,6 +769,76 @@ static void test_server(void) {
 	finish();
 	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
 
+	/* Only a plain request deletes: none with a parameter, served or not, whole or cut short. */
+	static const struct {
+		const char *params;
+		uint8_t len;
+	} odd[] = {{"\x37\x04\0\0\0\0", 6}, {"\x39\x04\0\0\0\x10", 6}, {"\x32\x01\x02", 3},
+	           {"\x31\x00", 2}, {"\x35\x02\0a", 4}, {"\x99\x01\x01", 3}, {"\x34\x04mo", 4},
+	           {"\x38\x05\"R", 4}, {"\x37", 1}, {"", 0}};
+	for (unsigned i = 0; i < 2 * sizeof(odd) / sizeof(odd[0]); i++) {
+		const char *params = odd[i / 2].params;
+		begin(OBEX_OP_PUT | OBEX_FINAL);
+		name_hdr("half.bin");
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, params, odd[i / 2].len);
+		if (i % 2)
+			obex_build_hdr(&rb, OBEX_HDR_END_BODY, "new", 3);
+		finish();
+		CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+		CHECK(stat(path, &st) == 0 && st.st_size == 0);
+	}
+	/* A move while a file is open is a move, not that file's end. */
+	begin(OBEX_OP_PUT);
+	name_hdr("open.bin");
+	obex_build_hdr(&rb, OBEX_HDR_BODY, "part", 4);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+	CHECK_INT(move(&s, "move", "/Data/Misc/open.bin", "/Data/Misc/open2.bin"), OBEX_RSP_SUCCESS);
+	CHECK_INT(delete(&s, "open.bin"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(delete(&s, "open2.bin"), OBEX_RSP_SUCCESS);
+	/* Nor one that says there is content, or that isn't about a file. */
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("half.bin");
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 5);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_BAD_REQUEST);
+	for (int body = 0; body < 2; body++) {
+		begin(OBEX_OP_PUT | OBEX_FINAL);
+		name_hdr("half.bin");
+		obex_build_hdr(&rb, OBEX_HDR_TYPE, "x-obex/object-profile", 22);
+		if (body)
+			obex_build_hdr(&rb, OBEX_HDR_END_BODY, "new", 3);
+		finish();
+		CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	}
+	CHECK(stat(path, &st) == 0 && st.st_size == 0);
+
+	/* A checksum over the first bytes of a file, CRC-16/X.25, as the stock answers it. */
+	CHECK_INT(put_file(&s, "crc.txt", (const uint8_t *)"123456789", 9, 100), OBEX_RSP_SUCCESS);
+	const struct {
+		const char *name, *params;
+		uint8_t len, want;
+		uint16_t crc;
+	} sum[] = {{"crc.txt", "\x39\x04\0\0\0\x09", 6, OBEX_RSP_SUCCESS, 0x906E},
+	           {"crc.txt", "\x39\x04\0\x01\0\0", 6, OBEX_RSP_SUCCESS, 0x906E},
+	           {"crc.txt", "\x39\x04\0\0\0\x01", 6, OBEX_RSP_SUCCESS, 0xD072},
+	           {"crc.txt", "\x39\x04\0\0\0\0", 6, OBEX_RSP_SUCCESS, 0},
+	           {"big2.bin", "\x39\x04\0\0\x4E\x20", 6, OBEX_RSP_SUCCESS, bfb_crc(big, sizeof(big))},
+	           {"nothing.bin", "\x39\x04\0\0\0\x09", 6, OBEX_RSP_NOT_FOUND, 0},
+	           {"crc.txt", "\x39\x02\0\x09", 4, OBEX_RSP_BAD_REQUEST, 0}};
+	for (unsigned i = 0; i < sizeof(sum) / sizeof(sum[0]); i++) {
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		name_hdr(sum[i].name);
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, sum[i].params, sum[i].len);
+		finish();
+		n = call(&s);
+		CHECK_INT(rsp[0], sum[i].want);
+		const uint8_t want[] = {0x4C, 0, 7, 0x39, 2, (uint8_t)(sum[i].crc >> 8), (uint8_t)sum[i].crc};
+		CHECK(rsp[0] != OBEX_RSP_SUCCESS || (n == 10 && !memcmp(rsp + 3, want, sizeof(want))));
+	}
+	CHECK_INT(s.xfer, OBEX_XFER_NONE);
+	CHECK_INT(delete(&s, "crc.txt"), OBEX_RSP_SUCCESS);
+
 	/* Folder browsing: an ABORT, a DISCONNECT and a dropped cable in a PUT leave nothing. */
 	for (int end = 0; end < 3; end++) {
 		connect_to(folder_browsing, 0x4006);

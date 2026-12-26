@@ -179,10 +179,10 @@ routes.
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
   for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
   encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.
-- **AVRCP**: every track attribute a headset asks for is answered, with an empty value.
-- **AVRCP**: target and controller, with the play status and its changes for the headset (AVRCP 1.3's
-  questions are logged as `bluetooth: headset asks <PDU>`; the track's name and times are left empty); Play, Pause, Stop, Next, Previous and volume. Next and Previous
-  use the Music queue. No browsing, no track metadata.
+- **AVRCP** 1.4 over AVCTP 1.3, with a service record for each role: target for Play, Pause, Stop, Next, Previous
+  and volume, controller for the headset's absolute volume. Next and Previous use the Music queue. The
+  headset gets the play status and its changes (AVRCP 1.3's questions are logged as `bluetooth: headset asks
+  <PDU>`). Every track attribute is answered with an empty value. No browsing.
 
 ## A faster or slower controller link
 

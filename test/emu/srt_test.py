@@ -180,6 +180,9 @@ def generator(phone, rundir, failures):
         failures.append(f'waiting: blocks {sent}, not 200 ms on, 600 off, 200 on, 3000 off')
     if any(on for _, on in blocks('the call goes on', ['call-state 4'], 5)):
         failures.append('the tone for a waiting call goes on after it')
+    sent = blocks('an alarm', ['beep 5'], 2)
+    if [on for _, on in sent] != [True, False] or abs((sent[1][0] - sent[0][0]) * 1000 - 210) > 30:
+        failures.append(f'an alarm in the call: blocks {sent}, not 210 ms on, then off')
     record('its end', ['call-state 6 0', 'call off', 'call-state 0'], 2)
 
 

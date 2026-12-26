@@ -204,10 +204,12 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | SETPATH | down, up (flag 0x01), root (empty name), mkdir (flags without 0x02; an existing folder is entered). Missing folder C4; mkdir in the root C4. |
 | GET listing | `x-obex/folder-listing`: 90 + LENGTH + BODY, then A0 with an empty END-OF-BODY. A listing longer than the server's buffer (64 KiB, about 450 files; 128 KiB over Bluetooth) goes out in parts and has no LENGTH |
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
+| GET with a checksum parameter (0x39, the number of bytes from the file's start) | A0 with CRC-16/X.25 in the same parameter; missing file C4; a length other than 4 C0 ([hw/obex-stock.md](hw/obex-stock.md) facts 4 to 6) |
 | GET without headers | A0 |
 | GET of another type | C3 |
 | PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file (the stock removes it for folder browsing and keeps it for FlexMem: A0681054, A0718EBC) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
+| PUT with any other parameter, or one that is cut short | C4, and no file is written or deleted, with a body or without ([hw/obex-stock.md](hw/obex-stock.md) facts 2, 3) |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files, a folder is C3; across volumes a move copies and deletes |
 | Attributes (0x38) | The user's and the group's permissions as a listing has them, each in quotes: `"RWD""R"`, the group's may be missing. No W is read-only, no R hidden, no D system; the group's R is the archive bit, ignored. A0 only if the file then has what was asked for. So `"RD"` protects a file on `/data` and `"RWD"` lifts that; on the card a change of the mark gives C4, as FW89 can't set it there. No R or no D gives C4 too, as FW89 has no hidden or system files, and so does a parameter that can't be read |
 | Names | UTF-16; `:` `/` `\` `..`, a path over 511 bytes and a name the file system refuses as too long C4 |
@@ -278,6 +280,9 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | `AT^SQWE=1` | BFC mode | ERROR |
 | A letter in OBEX mode without a session | start of a packet | back to AT |
 | Printable garbage before `AT` (`+++AT`) | not echoed | echoed |
+| PUT with a type `x-obex/…` | C3 for `x-obex/object-profile` | C3 for all of them |
+| PUT-final without a body but with a LENGTH above 0 | deletes the file | C0 |
+| PUT with an empty or an unknown parameter | ignores it, so it writes or deletes the file | C4 |
 | Attributes parameter | sets read-only, hidden, system | C4 for what the file system can't keep |
 | CONNECT with an unknown target | not tried on the stock | C3 |
 | A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (seen by the owner) | the same: the partial file stays, listed with the bytes received |

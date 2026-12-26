@@ -158,5 +158,7 @@ and levels in the recorded sound; for a waiting call the blocks and their times)
 - A busy number, a call that fails (no such number) and a call whose other side goes out of
   coverage: the tone is heard at the ear, no louder than the voice was, and it is not cut at its
   start. The same with the loudspeaker on, and with a headset.
+- An alarm that comes due in a call: one short tone at the ear, no louder than a second caller's, and
+  the voice goes on. With the loudspeaker on and with a headset it comes from there.
 - A second caller: two short tones every 4 s in the call, quieter than the voice, and the voice
   goes on.

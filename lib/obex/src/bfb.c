@@ -12,8 +12,12 @@ static uint16_t crc_update(uint16_t crc, const uint8_t *p, size_t n) {
 	return crc;
 }
 
+uint16_t bfb_crc_more(uint16_t crc, const uint8_t *p, size_t n) {
+	return (uint16_t)~crc_update((uint16_t)~crc, p, n);
+}
+
 uint16_t bfb_crc(const uint8_t *p, size_t n) {
-	return (uint16_t)~crc_update(0xFFFF, p, n);
+	return bfb_crc_more(0, p, n);
 }
 
 void bfb_frame_rx_init(struct bfb_frame_rx *r) {

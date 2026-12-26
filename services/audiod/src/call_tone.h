@@ -19,6 +19,7 @@ enum call_tone {
 	CALL_TONE_CONGESTION,
 	CALL_TONE_DROPPED, /* the radio link of a connected call was lost */
 	CALL_TONE_FAILED,
+	CALL_TONE_ALARM, /* an alarm or a reminder came due in the call */
 	CALL_TONES,
 };
 

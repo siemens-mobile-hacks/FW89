@@ -1258,7 +1258,8 @@ phone. See [powerd.md](powerd.md#battery-gauge).
 
 ## D142. One selected Bluetooth peer and service per session
 
-The worker owns a single ACL link and requires encryption before any profile data. The rules behind the
+The worker owns a single ACL link and requires encryption before any profile data. When the peer switches
+encryption off, nothing is sent until it is back, for 3 s at most (D201). The rules behind the
 behaviour in [bluetooth.md](bluetooth.md):
 
 - A bond identifies a peer; it doesn't select a service. The chosen mode, access level and automatic
@@ -1872,3 +1873,21 @@ That cause makes the network hold back every message until the phone reports roo
 does. Any other failure is a passing one (111): the network sends the message again, and the user is told
 once, not at each repeat. A message is refused for its form only if it is cut off inside a mandatory element.
 [sms-dat.md](sms-dat.md)
+
+## D201. A Bluetooth link waits 3 s for its encryption, and sends nothing meanwhile
+
+Controllers switch encryption off for a role switch, which a headset may ask for at any time since the
+link policy allows it as the stock does. Ending the link at once would lose such a headset. The stock waits
+3 s and goes on sending in clear. FW89 waits as long but holds back everything, because music, files and
+network traffic must never be on the air unencrypted (D142). [hw/bluetooth.md](hw/bluetooth.md#links)
+
+## D202. The remote control has two service records, AVRCP 1.4 over AVCTP 1.3
+
+FW89 needs 1.4 to set the headset's absolute volume, and the specification pairs it with AVCTP 1.3. Target
+and controller are separate roles with a record each, as in the stock, whose records say 1.0.
+[bluetooth.md](bluetooth.md)
+
+## D203. A call's sound route that fails to open is tried once more
+
+The stock doesn't, and such a call stays silent. One more try after 300 ms covers a DSP that was
+busy. More would only delay the log line that says why there is no sound. [audiod.md](audiod.md)

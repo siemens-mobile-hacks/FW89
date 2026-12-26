@@ -1035,6 +1035,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                 # The controller must not sleep between a stream's packets, nor the link sniff.
                 assert phone.wait(re.compile(rb'bluetooth: audio packets=[1-9]\d* [^\r\n]* awake=1'), 0)
                 assert b'bluetooth: sniff' not in phone.log.read_bytes()
+                assert b'bluetooth: link mode=2 status=00' not in phone.log.read_bytes()
                 pc.headphones(False, preferred=True)
                 assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                               '--expect', 'bt: codec=AAC rate=44100')

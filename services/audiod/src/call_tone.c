@@ -14,6 +14,7 @@ static const uint16_t busy[] = {MARK, 425, 500, PAUSE(500), TIMES(5)};
 static const uint16_t congestion[] = {MARK, 425, 200, PAUSE(200), TIMES(5)};
 static const uint16_t dropped[] = {MARK, 425, 200, PAUSE(200), TIMES(3)};
 static const uint16_t failed[] = {MARK, 950, 330, 1400, 330, 1800, 330, PAUSE(1000), TIMES(3)};
+static const uint16_t alarm[] = {860, 210};
 
 #define DEF(stream, lvl, loop) \
 	{.name = #stream, .words = stream, .n = sizeof(stream) / 2, .level = lvl, .endless = loop}
@@ -25,6 +26,7 @@ static const struct call_tone_def defs[CALL_TONES] = {
         [CALL_TONE_CONGESTION] = DEF(congestion, 4, false),
         [CALL_TONE_DROPPED] = DEF(dropped, 4, false),
         [CALL_TONE_FAILED] = DEF(failed, 2, false),
+        [CALL_TONE_ALARM] = DEF(alarm, 4, false),
 };
 
 const struct call_tone_def *call_tone_def(enum call_tone tone) {
