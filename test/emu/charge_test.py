@@ -51,6 +51,7 @@ CHARGE_CONTROL = 0x10
 UC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[\d\]\s+\S+\s+\S+\s+\(GPIO_PIN44_\w*\):'
                 r'.*DATA\((HIGH|LOW)\)')
 TICK_S = 60 / 13 / 1000  # the stock's OS tick (charging.md fact 55)
+SLIP_TICKS = 0.002 / TICK_S
 
 
 def trace(phone):
@@ -101,7 +102,11 @@ def check_pulse_timing(phone, since, failures, what):
           f'{sorted(off)[len(off) // 2]:.2f} ticks (median of {len(lows)})', flush=True)
     if abs(hi / TICK_S - 21) > 0.3:
         failures.append(f'{what}: pulse {hi * 1000:.1f} ms, expected 21 ticks (96.9 ms)')
-    if any(abs(t - round(t)) > 0.3 or round(t) < 1 for t in off[1:]):
+    odd = [t for t in off[1:] if abs(t - round(t)) > 0.3 or round(t) < 1]
+    # A battery sample in a transmit burst (the phone registers meanwhile) shortens one tick
+    # (hal/src/pmic/pmic_charge_tick.c, SLIP_US).
+    slips = [t for t in odd if t > 1 and abs(round(t + SLIP_TICKS) - t - SLIP_TICKS) < 0.06]
+    if len(odd) > len(slips) or len(slips) > 3:
         failures.append(f'{what}: off periods {[round(t, 2) for t in off]} ticks, expected whole')
 
 
@@ -198,7 +203,9 @@ def check_charge(phone, failures):
     if re.search(rb'powerd: charge state=fault', phone.log()[start:]):
         failures.append('overvoltage: a fault after the PMIC event')
     lv = uc_levels(phone, t0)
-    if 'HIGH' not in lv or 'LOW' not in lv:
+    # At a duty of 100 the pulses follow each other without a low phase.
+    full = re.findall(rb'powerd: charge state=active [^\r\n]*duty=(\d+)', phone.log())[-1:] == [b'100']
+    if 'HIGH' not in lv or ('LOW' not in lv and not full):
         failures.append(f'overvoltage: GPIO 44 {lv[-3:]}, expected pulses on')
     line = status(phone, failures, 'overvoltage status')
     if field(line, 'charge') != 'active':
