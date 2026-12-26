@@ -62,7 +62,7 @@ key 3                           # The
 key center
 expect menu
 key 3
-expect browser/address
+expect agave/page
 key soft_right
 expect menu
 key soft_left

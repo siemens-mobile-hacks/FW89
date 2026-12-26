@@ -113,7 +113,7 @@ static const char *config_path = config_kept;
 #define STACK_SIZE 16384
 /* Above the UI (100) and the apps: the stack answers a block's request within ten frames (46 ms),
  * and a page's rendering or a TLS handshake in an app must not take that time from it (traced:
- * with the browser's handshake running, every uplink block came late and the download stalled). */
+ * with a TLS handshake running, every uplink block came late and the download stalled). */
 #define STACK_PRIORITY 120
 #define STACK_FILL 0xA5
 /* The stack's reserve (osmo_mem.c): what it needs to go on through a GPRS attach and the cell's

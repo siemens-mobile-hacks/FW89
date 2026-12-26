@@ -43,3 +43,6 @@
 [submodule "third_party/hwdb"]
 	path = third_party/hwdb
 	url = https://github.com/siemens-mobile-hacks/hwdb
+[submodule "third_party/fw89-agave"]
+	path = third_party/fw89-agave
+	url = ../fw89-agave

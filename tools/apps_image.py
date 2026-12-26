@@ -2,10 +2,11 @@
 """The apps-area files (D111): what a phone's install writes after the core image.
 
 One file per contiguous run of the apps area, erased (a fresh apps store) or holding the packages
-preinstalled: a file never covers anything else. Since flash map 5 the NewSGold apps area is one
-run, so one file (the EL71/E71's two apps regions touch). The core image never reaches the apps
-area: on the EL71 and E71, whose image may run past the fw region, the first span starts at the
-erase block after the image's end (tools/fw89img/src/board.ts appsSpans,
+preinstalled. A file never covers anything else. It ends after the last block in use, but never
+below apps_min (D154), up to where the phone looks for the file's stamp. Since flash map 5 the
+NewSGold apps area is one run, so one file: its two apps regions touch. The core image never reaches
+the apps area: on the EL71 and E71, whose image may run past the fw region, the first span starts at
+the erase block after the image's end (tools/fw89img/src/board.ts appsSpans,
 os/nuttx/boards/pmb887x/src/fw89_apps_area.c).
 """
 
@@ -14,9 +15,9 @@ from pathlib import Path
 
 
 def apps_spans(flashmap, image_size):
-    """The part of the apps area PC files hold, of a board's flashmap.json for an image of
-    IMAGE_SIZE bytes: [(start, size)], CPU addresses, in address order. It ends at the lowest
-    place the phone's /data may start (apps_min, D154)."""
+    """The part of the apps area PC files may hold, of a board's flashmap.json for an image of
+    IMAGE_SIZE bytes: [(start, size)], CPU addresses, in address order. It ends at the default
+    place of the phone's /data (D154), below every stock volume."""
     flash = flashmap['flash']
     fw = next(r for r in flash['region'] if r['kind'] == 'fw')
     block = flash['block']
@@ -28,7 +29,7 @@ def apps_spans(flashmap, image_size):
             if not flash.get('image_into_apps') or start != fw['start'] + fw['size']:
                 raise ValueError(f'the image ({image_size} bytes) runs into the apps region at {start:#010x}')
             start = end
-        top = min(r['start'] + r['size'], flash['apps_min'])
+        top = r['start'] + r['size']
         if start < top:
             spans.append((start, top - start))
     return spans
@@ -80,14 +81,15 @@ def file_name(pattern, n, start, flash_base=0xA0000000):
 
 
 def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA0000000,
-                    core=None, partition=None, block=None, shift=0):
+                    core=None, partition=None, block=None, shift=0, least=0):
     """Writes the apps-area files of SPANS ([(start, size)], CPU addresses), one per run
     (apps_runs), to OUT(n, start) -> path, and returns [(start, bytes, path)] in address order.
     PACKAGES (.elf, .so or .pkg89 paths) are installed with lib/appstore (tools/appstore/appstore.py)
     for CORE (the text of appstore.core_description), flasher-only pieces first so the run-time
     space stays free; PARTITION and BLOCK are the flash's. SHIFT (tests) links them for another
-    core, as a core update leaves them: the phone relinks them on its first start. FLASH (the
-    whole flash's bytes from FLASH_BASE) only bounds the area: no byte of it is written."""
+    core, as a core update leaves them: the phone relinks them on its first start. A file ends
+    after the last BLOCK in use, at the address LEAST at the earliest. FLASH (the whole flash's
+    bytes from FLASH_BASE) only bounds the area: no byte of it is written."""
     if not spans:
         raise ValueError('no apps area')
     runs = apps_runs(spans)
@@ -107,6 +109,9 @@ def apps_area_image(spans, out, packages=(), *, flash=None, flash_base=0xA000000
     for i, (s, n) in enumerate(runs, 1):
         path = Path(out(i, s))
         chunk = bytes(data[s - start:s - start + n])
+        if block:
+            used = -(-len(chunk.rstrip(b'\xff')) // block) * block
+            chunk = chunk[:min(n, max(used, least - s, block))]
         path.write_bytes(chunk)
         files.append((s, chunk, path))
     return files

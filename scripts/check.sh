@@ -726,13 +726,13 @@ emu_tests() {
 	# must be the stock's (both from the traces) and the report must call it the model's
 	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' third_party/siegsm/test/emu/afc_test.py --no-build
 	emu_test market 'el71 s75' '^(PASS|FAIL|SKIP)' test/emu/market_test.py --no-build
-	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
-	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
-	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,
-	# 404, redirect, connection refused). --gprs adds https://example.com/ over GPRS
-	# through slirp: 77 (SKIP) until the GPRS layer 1 brings the TUN up, so it is not on yet.
-	emu_test browser 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): (gprs|browser: (failed|loaded))|skipped)' \
-		test/emu/browser_test.py --no-build
+	# The kit's one file of every default package, installed by a phone without any, telephony on, and
+	# again over them: all are installed and none lacks memory
+	emu_test apps-file 'el71 s75' '^(ok|FAIL|PASS)' test/emu/apps_file_test.py --no-build
+	# Agave, the web browser (doc/browser.md): the menu opens it, the phone's test page over HTTP and
+	# TLS is painted, also with music playing; Settings uninstalls it, the menu says so, Files
+	# installs it again
+	emu_test agave 'el71 s75' '^(ok|FAIL|PASS|SKIP|skipped)' test/emu/agave_test.py --no-build
 	# A call's outputs, moves, levels and mute without a network, each PMIC write and DSP command
 	# against the stock script's (doc/audiod.md "Calls")
 	emu_test call-route 'el71 s75 s68' '^(ok|FAIL|PASS|SKIP)' test/emu/call_route_test.py --no-build
@@ -756,10 +756,9 @@ emu_tests() {
 	emu_test sim-sms 'el71 e71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build
 	emu_test sim-sms-copy 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --copy
 	emu_test sim-sms-multipart 'el71 s75' '^(PASS|FAIL)' test/emu/sim_sms_test.py --no-build --multipart
-	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
-	# (apps/browser, os/nuttx/siegsm/osmo_tun.c). The loopback walk is the row above.
-	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
-		test/emu/browser_test.py --no-build --gprs --name gprs-ip
+	# HTTPS over GPRS: Agave loads https://example.com/ over the telephony app's TUN
+	# (os/nuttx/siegsm/osmo_tun.c). The loopback pages are the row above.
+	emu_test gprs-ip 'el71' '^(ok|FAIL|PASS|SKIP|skipped)' test/emu/agave_test.py --no-build --gprs --name gprs-ip
 	# The traffic channel (third_party/siegsm/platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
 	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
 	# network's ports are fixed: alone, after the others.

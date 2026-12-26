@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Test certificates for the browser's HTTPS (doc/browser.md): made for the tests, never used
+"""Test certificates for HTTPS (doc/browser.md): made for the tests, never used
 for anything real, and every one of them says "FW89 test" in its name. The keys are in the
 repository or made at test time on purpose: the client must refuse some of these certificates
 for what they are, not for where their keys were.
 
-  gen.py OUTDIR     the host tests' set (test/host/browser/test_fetch.c), at test time: two
+  gen.py OUTDIR     the host tests' set (test/host/market/test_fetch.c), at test time: two
                     test CAs and server certificates for localhost and 127.0.0.1 with every
                     property the client tells apart (a trusted issuer, RSA-PSS and EC P-384
                     signatures, expired, not yet valid, another host, an unknown issuer, self-
@@ -163,7 +163,7 @@ def header_text():
  * test/fixtures/tls/gen.py --embedded (--check compares): a test CA ("FW89 Test CA") and its
  * server certificate for localhost and 127.0.0.1, with the private key. Test material, in the
  * repository on purpose (doc/browser.md); it is never used for anything but the phone's own
- * test server, and the CA is trusted by the browser only in debug images.
+ * test server, and the CA is trusted only in debug images.
  */
 #pragma once
 

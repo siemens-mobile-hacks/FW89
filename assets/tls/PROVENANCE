@@ -1,4 +1,4 @@
-# Mbed TLS's root bundle for the browser's HTTPS: the certificates that fw89_tls_* (sdk/src/tls.c)
+# Mbed TLS's root bundle for HTTPS: the certificates that fw89_tls_* (sdk/src/tls.c)
 # verifies a server's chain against, as curl's "Certificate Authority (CA) Bundle" distributes them.
 # This file is TOML: tools/tls/gen_roots.py checks the bundle against the values below (--check).
 #

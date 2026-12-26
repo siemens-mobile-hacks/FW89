@@ -1,0 +1,114 @@
+Agave, FW89's web browser, is one program made of these parts. Their licences follow this notice.
+
+- The app (fw89-agave): MIT.
+- Agave's WebKit, WebCore and WTF: LGPL-2.0-or-later and BSD; notices below.
+- Agave's other code: BSD-3-Clause.
+- Picasso, which draws: BSD-3-Clause.
+- QuickJS, which runs JavaScript: MIT.
+- curl, declarations only: the curl licence.
+- zlib, inflate: the zlib licence. Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
+- newlib's mathematics: permissive; notice below.
+- libgcc: GPL-3.0-or-later with the GCC Runtime Library Exception.
+
+The LGPL-licensed parts are used under version 2.1. You may change them and link the program again,
+and take it apart to debug such changes. Nothing on the phone prevents installing the result.
+
+Complete corresponding source, with the scripts that build and link it:
+- https://github.com/siemens-mobile-hacks/fw89-agave at commit adfe965: the app, its changes to the
+  engine and the build scripts.
+- https://github.com/onecoolx/agave at commit d118acdc14e219e99d3ec948596a326b38584da0: the engine,
+  which the build scripts download.
+- https://github.com/siemens-mobile-hacks/FW89: zlib, the SDK and tools/agave/build.py, which runs the
+  scripts. Its AGAVE_SOURCE names a changed engine.
+
+WebCore and WTF, LGPL-2.0-or-later or LGPL-2.1-or-later (of the files under MPL 1.1, GPL 2.0 or
+LGPL 2.1, the LGPL is chosen):
+
+  Copyright (C) 1997 Martin Jones
+  Copyright (C) 1997-1999 Torben Weis
+  Copyright (C) 1998-2006 Lars Knoll
+  Copyright (C) 1998-2002 Netscape Communications Corporation
+  Copyright (C) 1998-2002 Waldo Bastian
+  Copyright (C) 1999-2001 Antti Koivisto
+  Copyright (C) 1999-2001 Harri Porten
+  Copyright (C) 2000-2001 Dawit Alemayehu
+  Copyright (C) 2000-2003 Dirk Mueller
+  Copyright (C) 2000 Frederik Holljen
+  Copyright (C) 2000 Gunnstein Lye
+  Copyright (C) 2000-2001 Peter Kelly
+  Copyright (C) 2000 Simon Hausmann
+  Copyright (C) 2000 Stefan Schimanski
+  Copyright (C) 2001 Tobias Anton
+  Copyright (C) 2001-2006 mozilla.org
+  Copyright (C) 2002-2007 Apple Inc.
+  Copyright (C) 2002 Cyrus Patel
+  Copyright (C) 2002-2003 The Karbon Developers
+  Copyright (C) 2004-2006 Allan Sandfeld Jensen
+  Copyright (C) 2004 Germain Garand
+  Copyright (C) 2004-2007 Nikolas Zimmermann
+  Copyright (C) 2004-2007 Rob Buis
+  Copyright (C) 2004 Zack Rusin
+  Copyright (C) 2005-2006 Alexander Kellett
+  Copyright (C) 2005-2007 Alexey Proskuryakov
+  Copyright (C) 2005-2006 Oliver Hunt
+  Copyright (C) 2005-2007 Samuel Weinig
+  Copyright (C) 2006 Andrew Wellington
+  Copyright (C) 2006 George Staikos
+  Copyright (C) 2006 Graham Dennis
+  Copyright (C) 2006 Jon Shier
+  Copyright (C) 2006 Nicholas Shanks
+  Copyright (C) 2007 David Smith
+  Copyright (C) 2007 Eric Seidel
+  Copyright (C) 2007 Trolltech ASA
+  Copyright (C) 2024-2026 Zhang Ji Peng
+
+WebCore and WTF, BSD:
+
+  Copyright (C) 2003-2008 Apple Inc.
+  Copyright (C) 2005-2007 Alexey Proskuryakov
+  Copyright (C) 2005 Frerich Raabe
+  Copyright (C) 2005-2006 Kimmo Kinnunen
+  Copyright (C) 2005 Maksim Orlovich
+  Copyright (C) 2005 Nokia
+  Copyright (C) 2005 Rob Buis
+  Copyright (C) 2006 Alexander Kellett
+  Copyright (C) 2006-2007 Graham Dennis
+  Copyright (C) 2006 Samuel Weinig
+  Copyright (C) 2007 Alp Toker
+  Copyright (C) 2007 Trolltech ASA
+  Copyright (C) 2009 Google Inc
+  Copyright (C) 2024-2026 Zhang Ji Peng
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted
+  provided that the following conditions are met:
+  1. Redistributions of source code must retain the above copyright notice, this list of
+     conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice, this list of
+     conditions and the following disclaimer in the documentation and/or other materials provided
+     with the distribution.
+  And of some files:
+  3. Neither the name of Apple Computer, Inc. ("Apple") nor the names of its contributors may be
+     used to endorse or promote products derived from this software without specific prior written
+     permission.
+
+  THIS SOFTWARE IS PROVIDED BY APPLE COMPUTER, INC., THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+  IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+  OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE
+  COMPUTER, INC., THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+  INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+  LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The parser of style sheets was made by GNU Bison: Copyright (C) 1984, 1989-1990, 2000-2015,
+2018-2020 Free Software Foundation, Inc. Bison's special exception lets it be distributed under the
+terms of the work that contains it.
+
+Picasso's polygon clipping (src/core/clipper.cpp) comes from GPC 2.31 by Alan Murta: Copyright (C)
+1997-1999 Advanced Interfaces Group, University of Manchester.
+
+newlib's mathematical functions:
+  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+  Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and
+  distribute this software is freely granted, provided that this notice is preserved.

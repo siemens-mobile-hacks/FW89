@@ -5,15 +5,9 @@
  * (test/ui/<name>.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
  *
  *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]
- *              [--root DIR] [--httpd PORT | --httpd-tls PORT] [--rtc not-set]
+ *              [--root DIR]
  *
- * --httpd PORT serves the phone's test page (services/init/src/httpd.c) on the loopback port
- * for the walk (a fixed one: it is in the screenshots): "{httpd}" in a line becomes
- * "127.0.0.1:<port>". --httpd-tls PORT is the same server with --tls (httpd_tls.c: Mbed TLS
- * and the test certificate), for the browser's https://: "{https}" becomes "127.0.0.1:<port>".
  * --root DIR: "{root}" in a line becomes DIR (the source tree, for the walks' pictures).
- * --rtc not-set makes the RTC report a clock that never was set, as a phone without its time
- * does at start (the TLS client refuses then: the "clock not set" screen).
  *
  * Walk file lines (# comments):
  *   cfg KEY=VALUE...     fw89 test-cfg
@@ -33,7 +27,7 @@
  *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
- *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
+ *   ui CMD ARGS...       a UI console command, on the UI thread ("ui pictures open FILE")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
  *   svc speed            start with empty key 7 in the test output directory
@@ -122,12 +116,9 @@ void lodepng_free(void *ptr);
 #include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
-#include "httpd.h"
 
-/* The phone's RTC state (platform/rtc.h): set, unless the walk is about a clock that isn't. */
-static enum rtc_state rtc = RTC_STATE_OK;
 enum rtc_state rtc_state(void) {
-	return rtc;
+	return RTC_STATE_OK;
 }
 
 void rtc_set_zone(const struct rtc_zone *zone) {
@@ -250,7 +241,7 @@ int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size
 	        "where: arm/arm_dataabort.c:169 panic\n\nlast lines:\n"
 	        "2026-12-25 14:36:52 up=85.020 storaged: mounted /card\n"
 	        "2026-12-25 14:36:55 up=88.410 mediad: scan 1 in 2370 ms, 214 files, 3 read\n"
-	        "2026-12-25 14:36:59 up=92.900 ui: started browser\n" AT
+	        "2026-12-25 14:36:59 up=92.900 ui: started agave\n" AT
 	        "arm_dataabort: Data abort. PC: a0001234 FAR: 30000000 FSR: 00000005\n\ndump:\n" AT
 	        "dump_assert_info: Assertion failed panic: at file: arm/arm_dataabort.c:169 task: "
 	        "fw89_main\n" AT
@@ -1047,8 +1038,7 @@ static bool glyph_metrics(void) {
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
-	bool data = false, update = false, tls = false, px_log = false;
-	unsigned httpd_port = 0;
+	bool data = false, update = false, px_log = false;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
 			walk = argv[++i];
@@ -1070,20 +1060,10 @@ int main(int argc, char *argv[]) {
 			sdk_port_set_dirs(out, out); /* after --out: those of the walk before, as at a restart */
 		else if (!strcmp(argv[i], "--px"))
 			px_log = true;
-		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
-		         i + 1 < argc) {
-			if (httpd_port) {
-				fprintf(stderr, "ui_host: one test server: --httpd or --httpd-tls\n");
-				return 2;
-			}
-			tls = !strcmp(argv[i], "--httpd-tls");
-			httpd_port = (unsigned)strtoul(argv[++i], NULL, 10); /* 0: any free port */
-		} else if (!strcmp(argv[i], "--rtc") && i + 1 < argc && !strcmp(argv[++i], "not-set"))
-			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
 			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG] "
-			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
+			        "[--px]\n",
 			        argv[0]);
 			return 2;
 		}
@@ -1118,16 +1098,6 @@ int main(int argc, char *argv[]) {
 	}
 	advance(100);
 
-	if (httpd_port) {
-		unsigned count;
-		bool serving_tls;
-
-		if (httpd_start(httpd_port, tls) < 0 ||
-		    httpd_status(&httpd_port, &serving_tls, &count) < 0 || serving_tls != tls) {
-			fprintf(stderr, "ui_host: the test HTTP server did not start\n");
-			return 2;
-		}
-	}
 	FILE *f = fopen(walk, "r");
 	if (!f) {
 		fprintf(stderr, "ui_host: %s: %s\n", walk, strerror(errno));
@@ -1148,18 +1118,6 @@ int main(int argc, char *argv[]) {
 			char tail[256];
 			snprintf(tail, sizeof(tail), "%s", at + 6);
 			snprintf(at, sizeof(line) - (size_t)(at - line), "%s%s", root, tail);
-		}
-		if (httpd_port) {
-			char *at;
-			const char *mark = tls ? "{https}" : "{httpd}";
-			size_t ml = strlen(mark);
-
-			while ((at = strstr(line, mark))) {
-				char tail[256];
-				snprintf(tail, sizeof(tail), "%s", at + ml);
-				snprintf(at, sizeof(line) - (size_t)(at - line), "127.0.0.1:%u%s", httpd_port,
-				         tail);
-			}
 		}
 		if (texts) {
 			cut_texts(lv_screen_active(), walk, lineno - 1);
@@ -1613,8 +1571,6 @@ int main(int argc, char *argv[]) {
 		}
 	}
 	fclose(f);
-	if (httpd_port)
-		httpd_stop();
 	lv_mem_monitor_t mon;
 	lv_mem_monitor(&mon);
 	printf("ui_host %s: %d screenshots, LVGL heap max used %lu of %lu bytes\n", UI_DENSITY, shots,

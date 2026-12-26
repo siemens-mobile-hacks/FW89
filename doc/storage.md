@@ -47,7 +47,7 @@ The maps are flash map version 5, in `boards/*.toml`; boardgen and fw89img check
 start at the same addresses on the phones that share an image. Addresses are CPU addresses,
 inclusive.
 
-The tables show the smallest apps area with the default border. Where `/data` really starts differs
+The tables show the default border. Where `/data` really starts differs
 from phone to phone ([The border](#the-border-between-the-apps-area-and-data)).
 
 ### EL71 and E71
@@ -81,7 +81,8 @@ warning. The apps area then starts at the erase block after the image's end.
 | spare | A0060000–A007FFFF | the stock's empty UNUSED region. It shares the first partition with code; FW89 leaves it erased |
 | fw | A0080000–A07FFFFF | the image, partitions 0–3 |
 | apps_low | A0800000–A0FFFFFF | apps area, partitions 4–7 |
-| data | A1000000–A3F9FFFF | `/data` and the stock FFS volumes, 381 blocks at the default border; includes both groups of 32 KiB parameter blocks (A1FE0000–A201FFFF) |
+| apps | A1000000–A17FFFFF | apps area, partitions 8–11; one run with apps_low |
+| data | A1800000–A3F9FFFF | `/data` and the stock FFS volumes, 317 blocks at the default border; includes both groups of 32 KiB parameter blocks (A1FE0000–A201FFFF) |
 | EEFULL | A3FA0000–A3FDFFFF | kept, read for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log, shared with the stock |
 
@@ -95,7 +96,8 @@ warning. The apps area then starts at the erase block after the image's end.
 | BCORE, EELITE | A0000000–A007FFFF | kept |
 | fw | A0080000–A07FFFFF | the image, partition 0 |
 | apps_low | A0800000–A0FFFFFF | apps area, partition 1 |
-| data | A1000000–A3F3FFFF | `/data` and the stock FFS volumes |
+| apps | A1000000–A17FFFFF | apps area, partition 2; one run with apps_low |
+| data | A1800000–A3F3FFFF | `/data` and the stock FFS volumes, 157 blocks at the default border |
 | EEFULL | A3F40000–A3FBFFFF | kept |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log |
 
@@ -110,8 +112,8 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
 | | Lowest | Default | Highest | Step |
 |---|---|---|---|---|
 | EL71, E71 | A1000000 | A1800000 | A2000000 | 8 MiB |
-| S68 | A1000000 | A1000000 | A2000000 | 8 MiB |
-| S75 | A1000000 | A1000000 | A1E00000 | 2 MiB |
+| S68 | A1000000 | A1800000 | A2000000 | 8 MiB |
+| S75 | A1000000 | A1800000 | A1E00000 | 2 MiB |
 
 - A border is the start of a read-while-write partition, so code in the apps area runs while `/data`
   is written. Below it lie whole erase blocks only, which is why the S75 ends at A1E00000.
@@ -127,7 +129,11 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
   only, inside `apps_min` to `apps_max`. The installer's window ends there.
 - The page tables map everything from `apps_min` as a data bank. The storage makes what is the apps
   area's on this phone cached, read-only code (`memprot_flash_cache()`).
-- The PC's files and the updater end at `apps_min`, so none of them can reach a `/data` of any size.
+- FW89 offers no border below the default. A phone that has one keeps it, and can move it up.
+- The PC's files may reach the default border, but end after the last erase block that a package uses,
+  at `apps_min` at the earliest. No stock volume starts below the default border, so they never touch
+  one. **They overwrite the start of a `/data` that begins lower.**
+- The updater ends at `apps_min`, below every `/data`.
 
 With the stock's volumes, `fw89_data.c`'s `writable()` allows only the volumes' own blocks.
 
@@ -338,8 +344,7 @@ it lists a file it can't open, which the driver's next mount repairs.
 
 ### Cost
 
-Capacity of an empty volume (host, the driver alone; EL71 157 blocks, S75 317 blocks, the size of
-its region before the map gained A1000000–A17FFFFF; it is 381 blocks now):
+Capacity of an empty volume (host, the driver alone; EL71 157 blocks, S75 317 blocks):
 
 | File size | EL71 | S75 |
 |---|---|---|
@@ -353,9 +358,8 @@ of the index's slots may be used, their number is a power of two, and a slot is 
 
 | Drive | Records of a full drive of large files | Index | Room for |
 |---|---|---|---|
-| EL71, E71: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
-| S68: 189 blocks of 256 KiB | 46,000 | 512 KiB | 49,152 |
-| S75: 381 blocks of 128 KiB | 47,800 | 512 KiB | 49,152 |
+| EL71, E71, S68: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
+| S75: 317 blocks of 128 KiB | 39,800 | 512 KiB | 49,152 |
 | S66: 139 or 144 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
 
 Files of a few hundred bytes use up the index before the flash, after about 24,000 of them. The free
@@ -547,7 +551,8 @@ it. After it, only a full backup brings the stock's files back.
   share a read-while-write partition with code FW89 runs.
 - **The user chooses the sizes** ([D154](decisions.md)): ←→ goes through what the phone's flash allows,
   application area and drive side by side. It starts at the present sizes, and on a phone with the
-  stock's volumes at the default ones. `fw89_storage_splits()` lists them; those with a protected
+  stock's volumes at the default ones. `fw89_storage_splits()` lists them, on SGOLD2 none with an
+  application area below the default but the phone's own; those with a protected
   sector in the drive or no partition for the installer are left out.
 - **It never erases installed packages.** For a smaller application area the store first closes what
   runs and packs every record below the new border (`sdk_store_evacuate()`). If they don't fit, the

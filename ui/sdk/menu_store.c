@@ -21,7 +21,7 @@
 #endif
 
 static const char *const defaults[FW89_MENU_PLACES] = {
-        "app:contacts", "app:developer", "app:browser",
+        "app:contacts", "app:developer", "app:agave",
         "app:camera", "app:messages", "app:market",
         "app:apps", "app:music", "",
         "", "app:files", "app:settings",
