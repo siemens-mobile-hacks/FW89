@@ -26,3 +26,5 @@ it when the connection ends.
 | Failed attempt | counted; tried again after **15 s** (T3211) three times | A0E38D94 |
 | Fourth failure | T3212 starts with its whole period, and one search for all networks is asked for unless one is running or queued | A0E38D94, A0DA66EE, A0E38374 |
 | Another cell afterwards | compared with the cell of the failure: another area or network starts the count again, another cell of the area gets one attempt | A0E38978, A0E3849E, A0E385E4 |
+| Reject causes 13 and 15 | the area goes to the roaming list and another one is looked for. TMSI, area and key are kept, only the update status changes | A0DA73E4, A0DA7356, A0CE9594 |
+| Reject causes 11 and 12 | TMSI, area and key are deleted too | A0DA73E4, A0CE9594 |

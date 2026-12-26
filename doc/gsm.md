@@ -214,6 +214,7 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 - **Failed location updates.** Three retries after 15 s each, then one search for all networks. After
   that the phone tries again on another cell or when T3212 ends. A call or SMS of the user also
   starts a new attempt, but is itself refused; the stock keeps it waiting for the result.
+- **Refused areas.** Reject causes 12, 13 and 15 bar the area. 13 and 15 keep the TMSI, area and key.
 
 ### SIM network lists
 
