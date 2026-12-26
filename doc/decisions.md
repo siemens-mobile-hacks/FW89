@@ -1211,7 +1211,9 @@ neighbours are measured in the stock's rounds (fact 30).
 
 `third_party/siecamera` (MIT) has the camera interface, the sensors and the pixel layout, reached
 through a port in the HAL, and holds no stock data: the sensors' tables are extracted from the
-owner's fullflash at build time. The encoders are in `services/encode`. Photos are JPEG with Exif
+owner's fullflash at build time. On S75 the HAL drives the W2182 under the display lock,
+uses siecamera for the sensor and repacks the bridge output for the same picture readers.
+The encoders are in `services/encode`. Photos are JPEG with Exif
 (default 1280 × 1024, quality 80) or 24-bit BMP, at four of the stock's five sizes. A still's buffer
 is separate from the preview's and freed after the picture; if the interface doesn't stop, the
 buffer stays allocated and opens answer `-EBUSY` until it does, because the hardware may still write

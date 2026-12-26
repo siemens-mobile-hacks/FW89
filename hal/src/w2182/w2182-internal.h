@@ -62,6 +62,8 @@ struct w2182_io {
 	uint64_t (*time_us)(void);
 };
 
+const struct w2182_io *w2182_host_bus(void);
+
 struct w2182_reg_value {
 	uint32_t reg;
 	uint32_t value;

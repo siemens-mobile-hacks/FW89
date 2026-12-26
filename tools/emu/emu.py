@@ -886,7 +886,7 @@ def add_start_options(p):
                    'phone records (EL71, E71, S68)')
     p.add_argument('--camera', metavar='image:PNG|video:FILE|webcam',
                    help="what the camera sees (dark without it): the EL71 and the "
-                        "E71; the S75 and S68 have no camera here")
+                        "E71 and S75")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Extract verified direct-CIF cold starts for third_party/siecamera. See doc/hw/camera-stock.md.
+"""Extract verified camera cold starts for third_party/siecamera. See doc/hw/camera-stock.md.
 
 FW89_FULLFLASH_EL71=... FW89_FULLFLASH_E71=... python3 tools/re/stock_camera.py --check
 """
@@ -11,6 +11,10 @@ import struct
 
 # ROM list, descriptor bases and hashes over count-prefixed tables in execution order.
 PROFILES = {
+    's75': (0xa13aa3c8, {
+        9: (0xa13b0f20, '881a560648b4b853d8c05fb35cdb43f26a4ae1b4de49c92ecd2b1e7cc40ac75f'),
+        10: (0xa13b1008, 'a690ae53824f5dab554710d2da068b64901ad14b19214ec841dad993c71856ba'),
+    }),
     'el71': (0xa083e910, {
         9: (0xa12ec84c, '7bb559b500f27767a6cac0af227830242fd77fe7c9ba276c765d8d5332fd8880'),
         10: (0xa12eca1c, '87656637089e02462a143cc47d2705bc1d086ce1627340567df55fce57d6d834'),
@@ -28,6 +32,13 @@ PROFILES = {
 TABLES = ((0, 12, 1, 9, 19), (0, 23, 28, 1, 17, 13, 2, 10, 16))
 
 
+def tables_for(phone, sensor):
+    if phone == 's75':
+        # The last two tables select preview and still. See doc/hw/s75-camera.md.
+        return (0, 1, 17, 13, 2, 10, 16, 20, 23) if sensor == 10 else (0, 14, 12, 1, 9, 17, 19)
+    return TABLES[sensor == 10]
+
+
 def extract(phone, data):
     def read(address, length):
         off = address - 0xa0000000
@@ -36,12 +47,16 @@ def extract(phone, data):
         return data[off:off + length]
 
     address, sensors = PROFILES[phone]
-    if read(address, len(sensors) + 1) != bytes(sensors) + b'\0':
+    if phone == 's75':
+        expected = struct.pack('<III', 0xa0434c28, 0xa0434c70, 0)
+        if read(address, 24) != expected * 2:
+            raise ValueError('s75: unrecognized camera list')
+    elif read(address, len(sensors) + 1) != bytes(sensors) + b'\0':
         raise ValueError(f'{phone}: unrecognized camera list')
     result = {}
     for sensor, (base, digest) in sensors.items():
         script = bytearray()
-        for index in TABLES[sensor == 10]:
+        for index in tables_for(phone, sensor):
             pointer, count = struct.unpack('<IB', read(base + index * 8, 5))
             script.append(count)
             script.extend(read(pointer, count * (4 if sensor == 10 else 2)))
@@ -69,7 +84,7 @@ def generate(phones, gen, log=print):
         entries = []
         for sensor, script in scripts.items():
             name = f'{phone}_sensor_{sensor}'
-            tables = TABLES[sensor == 10]
+            tables = tables_for(phone, sensor)
             lines.append(f'static const uint8_t {name}[] = {{')
             for i in range(0, len(script), 20):
                 lines.append('    ' + ','.join(map(str, script[i:i+20])) + ',')
