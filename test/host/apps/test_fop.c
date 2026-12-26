@@ -933,6 +933,12 @@ static void test_every_failure(void) {
 				/* A move's file may wait under its free name when nothing can be renamed back. */
 				CHECK(found || (kind == FOP_MOVE && !across && p.partial));
 			}
+			/* What is there under a new file's name is all of it, or the user hears of it. */
+			for (unsigned i = 1; i < NEW_FILES && how == FOP_MERGE; i++) {
+				char q[64];
+				snprintf(q, sizeof(q), "two/to/M/%s", names[i][1]);
+				CHECK(!exists(at(q)) || has(q, names[i][2]) || has(q, "old y") || p.partial);
+			}
 			if (how == FOP_REPLACE) {
 				/* The old folder goes only once the new one has its name. */
 				CHECK(complete || old_somewhere());
