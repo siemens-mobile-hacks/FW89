@@ -350,6 +350,16 @@ void ui_ring_waiting(void) {
 		vibrate(400);
 }
 
+void ui_ring_call_lost(void) {
+	struct fw89_profile p;
+	fw89_profile_get(fw89_profile_current(), &p);
+	struct audiod_msg m = {.u.value = AUDIOD_BEEP_CALL_LOST | (uint32_t)p.ring << 8};
+	if (p.ring && sdk_port_bus())
+		bus_send(sdk_port_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value));
+	if (p.vibrate || p.ring)
+		vibrate(400);
+}
+
 void ui_ring_message(void) {
 	/* Messages kept by the network while the phone was off arrive together. */
 	if (ring.what > R_MESSAGE || (ring.what == R_MESSAGE && ui_ms() - ring.once_ms < 5000))

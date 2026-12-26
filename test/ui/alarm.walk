@@ -135,6 +135,15 @@ shot tones
 key down
 key soft_right
 expect alarm/options
+# The lost link is heard and felt once, by the profile, and the call back isn't.
+status call=active number=8916
+status call=lost
+saw beep 4 level 11
+saw vibrate 100 400
+status call=lost number=8917
+status call=active
+status call=none
+expect alarm/options
 # With "Repeat unanswered" it comes back twice first.
 key up
 key center

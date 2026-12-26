@@ -1699,3 +1699,13 @@ See [ui/README.md](ui/README.md).
 - The PTCCH counts only on the channel's own timeslot, as FW89 uses one.
 
 See [gsm.md](gsm.md).
+
+## D175. A call is taken up again as in the stock, but END ends every call
+
+- END while the phone looks for a cell ends a held call too. The stock keeps it and sends the DISCONNECT later.
+- The carriers are ordered by one new power measurement, not by the averages of the last 5 s.
+- The loss sounds at the profile's level. The stock's second tone, for the call's return, is left out: the
+  speech path is open again by then.
+- A cell that doesn't allow the re-establishment isn't tried (TS 45.008). No such check was found in the stock.
+
+See [gsm.md](gsm.md#a-lost-radio-link).

@@ -11,6 +11,8 @@
 /* A call began to ring, or stopped: answered, or not. */
 void ui_ring_call(bool ringing, bool answered);
 void ui_ring_waiting(void);
+/* The call has no radio link any more, and no sound of its own. */
+void ui_ring_call_lost(void);
 void ui_ring_message(void);
 void ui_ring_alarm(bool on);
 /* An alarm during a call, which has the sound. */

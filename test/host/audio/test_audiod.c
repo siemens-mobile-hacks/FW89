@@ -420,6 +420,7 @@ static void test_beep(void) {
 	CHECK(!audiod_beep_active(&b));
 	CHECK_INT(audiod_beep_ms(AUDIOD_BEEP_KEY), 25);
 	CHECK_INT(audiod_beep_ms(AUDIOD_BEEP_ERROR), 300);
+	CHECK_INT(audiod_beep_ms(AUDIOD_BEEP_CALL_LOST), 1000);
 	audiod_beep_start(&b, AUDIOD_BEEP_CONFIRM, 48000);
 	for (unsigned int i = 0; i < 4800; i++)
 		s[2 * i] = s[2 * i + 1] = 10000;
@@ -2663,6 +2664,29 @@ static void test_ring(void) {
 	CHECK(status(ui).state == AUDIOD_STOPPED);
 	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
 	WAIT_UNTIL(!voice_running());
+
+	/* A call loses its radio link: the tone sounds in its place, whole or until the call is back.
+	 * A request makes audiod look at the call, as telephony's events do. */
+	for (int back = 0; back < 2; back++) {
+		struct audiod_msg lost = {.u.value = AUDIOD_BEEP_CALL_LOST | 10 << 8};
+
+		__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+		status(ui);
+		WAIT_UNTIL(voice_running());
+		__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+		CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &lost, sizeof(lost.u.value), NULL), 0);
+		WAIT_UNTIL(fo.running && !voice_running());
+		CHECK(fo.running && !voice_running());
+		if (back) {
+			__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+			status(ui);
+			WAIT_UNTIL(voice_running());
+			CHECK(voice_running());
+			__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+		}
+		WAIT_UNTIL(!fo.running && !voice_running());
+		CHECK(!fo.running && !voice_running());
+	}
 
 	/* Stopping audiod while it rings. */
 	CHECK_INT(audiod_client_ring(ui, wpath("ring.wav"), 0, 10, -1, 0, CALL_MS), 0);

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.85
+# FW89 SDK v0.86
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -246,6 +246,7 @@ version added, for choosing that oldest version.
 | 0.83 | the stock's SRT tones: `.srt` files in `fw89_file_kind`, `stock:N` ringtones in `sound.h` |
 | 0.84 | A row with both `num` and `icon` shows the number before the icon; the number alone before |
 | 0.85 | `fw89_name_push`: an editor for a person's name; `fw89_t9_learn_name`: its words for T9; `fw89_contact_birthday`, `fw89_contact_save_birthday`, `fw89_contact_born`: birthdays; `reminder.h`: an appointment's reminder |
+| 0.86 | `FW89_CALL_LOST`: a call whose radio link failed, until it goes on or ends |
 
 ## The function table and the exports
 

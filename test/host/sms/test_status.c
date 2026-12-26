@@ -375,6 +375,28 @@ static void emergency(void) {
 	card = (struct sim_status){0};
 }
 
+static void lost_link(void) {
+	unsigned before = hangups;
+
+	/* No speech without a radio link, and the call isn't over. */
+	talking(TELEPHONY_CALL_ACTIVE);
+	assert(telephony_call_active());
+	talking(TELEPHONY_CALL_LOST);
+	assert(!telephony_call_active() && ask(TELEPHONY_CALL_HANGUP) == 0 && hangups == before + 1);
+	talking(TELEPHONY_CALL_TWO);
+	assert(telephony_call_active());
+	/* The radio goes meanwhile. */
+	talking(TELEPHONY_CALL_LOST);
+	on_radio(NULL, false);
+	assert(turn() == TELEPHONY_CALL_ENDED);
+	on_radio(NULL, true);
+	stack_call = (struct l23_call){0};
+	(void)turn();
+	assert(ask(TELEPHONY_CALL_CLEAR) == 0 && turn() == TELEPHONY_CALL_NONE);
+	hangups = before;
+	talking(TELEPHONY_CALL_INCOMING);
+}
+
 int main(void) {
 	bus = (struct bus *)&reply;
 	assert(turn() == TELEPHONY_CALL_NONE);
@@ -428,6 +450,7 @@ int main(void) {
 	network_names();
 	network_time();
 	emergency();
+	lost_link();
 
 	/* The stack itself ends: nothing asks it any more. */
 	telephony_status_stack_gone();
