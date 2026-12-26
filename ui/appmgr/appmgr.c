@@ -522,6 +522,8 @@ fw89_screen *ui_front(void) {
 	/* A call is in front of any app; the dialler only comes from the idle screen. */
 	if (ui_call_shown)
 		return ui_call_screen();
+	if (ui_call_dial_in_front())
+		return ui_dial_screen();
 #ifdef FW89_UI_BLUETOOTH
 	if (ui_bt_screen())
 		return ui_bt_screen();
@@ -559,6 +561,7 @@ void ui_power_menu_close(void) {
 }
 
 static void show_front(void) {
+	ui_call_return();
 	fw89_screen *f = ui_front();
 	ui_layer_call();
 	if (!UI_SHELL_ONLY && built == sw_s && f != sw_s)

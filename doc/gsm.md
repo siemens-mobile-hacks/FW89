@@ -375,6 +375,12 @@ accepted only when the first call is active or held; a third gets busy. Answerin
 and waits for its confirmation; a rejected hold or a withdrawn offer cancels the answer. Swap holds
 the active leg before retrieving the other. When one leg ends, the other and its caller ID stay.
 
+While the only call is held and no HOLD or RETRIEVE waits, a second number can be dialled
+(`DIALING_HELD`, `ALERTING_HELD`, then `TWO`); in any other state a dial is `-EBUSY`. When the second
+call ends before it was answered, the state is `HELD` again and its cause says why, until the call
+goes on. Fixed dialling and the emergency numbers apply as to a first call; without service nothing
+is dialled beside a held call.
+
 A HOLD or RETRIEVE that gets no answer for 10 s is given up: the calls stay as the network last
 confirmed them, and the next request goes out. A swap has one limit for both of its steps. Key tones
 without an answer for 10 s drop the keys that wait. The limits are the
@@ -808,6 +814,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
   take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
   not show the same frame twice 220 ms apart.
+- **A second number.** Hold a call and dial another: the first party hears the network's hold, the second
+  one rings and is heard. Swap, join and end each once, and try a busy number: the held call goes on
+  after it.
 - **Automatic answer.** With the setting on and a wired headset in, a call is answered after 11 s and both
   sides hear each other; without the headset it rings on.
 - **Silence in a call.** In a call of a few minutes with pauses, on a network that allows DTX, the other

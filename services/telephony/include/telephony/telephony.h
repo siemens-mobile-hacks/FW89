@@ -260,13 +260,16 @@ enum telephony_call_state {
 	TELEPHONY_CALL_INCOMING, /* the network offers a call */
 	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event. With a cause:
 	                          * the network ended the call and plays its announcement */
-	TELEPHONY_CALL_HELD,     /* connected, on hold */
+	TELEPHONY_CALL_HELD,     /* connected, on hold; with a cause: why the second number dialled
+	                          * meanwhile wasn't reached */
 	TELEPHONY_CALL_ENDED,    /* over; cause says why, the UI clears it when it showed it */
 	TELEPHONY_CALL_WAITING,      /* a second caller while the first call is active */
 	TELEPHONY_CALL_WAITING_HELD, /* a second caller while the first call is held */
 	TELEPHONY_CALL_TWO,          /* active call with another party held */
 	TELEPHONY_CALL_JOINING,      /* waiting for a BuildMPTY result */
 	TELEPHONY_CALL_CONFERENCE,   /* network confirmed both legs joined */
+	TELEPHONY_CALL_DIALING_HELD, /* a second number is being called while the first call is held */
+	TELEPHONY_CALL_ALERTING_HELD, /* the second number's phone rings; the first call is held */
 };
 
 struct telephony_call {

@@ -340,7 +340,7 @@ static void unanswered(void) {
 
 /* The screen of a call that ended stays until the user closes it. */
 static bool in_call(void) {
-	return ui_call_shown && ui_call.st.state != FW89_CALL_ENDED;
+	return ui_call_live();
 }
 
 /* Not ui_tick_until(): the test's hold stops what closes by itself, not the alarms. */

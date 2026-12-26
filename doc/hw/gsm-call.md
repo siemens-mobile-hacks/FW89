@@ -194,6 +194,15 @@ of 38 entries (`A099E482`).
 - The green key on the idle screen opens the lists (`CruiList_Open`, `A0802200`, from the idle screen's key
   handler `A0672002`, case 5). Their options menu has eight rows (`A0A8CCC8`).
 
+## A second outgoing call
+
+EL71. The menu of an active call has an entry that opens an empty dial input (`DialInput_OpenEmpty`, from
+`CallUI_ActiveCall_OnMenuKey`, `A0666DEA`); the request then goes the way of any other
+(`CCALA_StartOutgoingCall`, `A09C0B60`), which refuses only while another dial is pending. Swap
+(`CCAL_SwapCalls`), join (`CallUI_JoinConference`) and hang up are in the same menu. When a call ends and
+one is still held, with none active or being dialled, `CallUI_OnCallReleased` (`A05BCE5A`) asks *Return to
+held call?* (text 0x2F8, `CallUI_AskReturnToHeldCall`, `A0663E86`).
+
 ## Automatic answer
 
 EL71. It is a setting of the *Headset* and *Car Kit* profiles (menus `A07DADAA`, `A07DADA0`; toggle

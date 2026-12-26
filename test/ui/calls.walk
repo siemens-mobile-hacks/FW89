@@ -39,7 +39,6 @@ status call=held callms=65000
 px partial
 expect call
 shot held
-key 3
 key soft_left
 saw retrieve
 status call=active callms=120000

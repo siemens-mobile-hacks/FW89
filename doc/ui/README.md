@@ -1075,6 +1075,15 @@ Two screens, both system screens without a header, so the number gets the whole 
   phone answers the waiting caller. When one party is held, Swap requests
   a hold of the active party followed by retrieval of the other. Ending
   the active call leaves the other on hold. Use Resume to return to it.
+  The time is that of the party shown.
+- **A second number:** while the only call is on hold, its screen says how to call another. A digit,
+  `*` or `#` opens the dialler with it, Down opens Contacts and the Send key the
+  [dialled calls](#call-lists), over whatever app the call covers. Leaving them without calling leads
+  back to the held call; the volume keys and a headset's button still mean the call. The second call
+  shows *Calling…* and *Ringing…* with *First call on hold*, and End gives it up. Once it is
+  answered, Swap, joining and End work as with a waiting caller. When it can't be reached the held
+  call is in front again with the reason (*Busy.*), without one with *Call ended*. While a call is
+  active the digits are its tones: hold it first (`test/ui/second-call.walk`).
 - **Answer automatically** ([SIM and network](#sim-and-network), off at first): a call is answered after
   11 s of ringing when a wired headset is plugged in at that moment. Not a second caller, not with a
   Bluetooth headset, and not in a profile whose ring tone is off, as the
