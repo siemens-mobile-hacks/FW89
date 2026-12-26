@@ -371,7 +371,7 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
+| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for, and only the last ones when they would push out the title | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
 | `contact` | Its numbers with their type, e-mail, birthday with its reminder, and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text; on the birthday: the editor. Send calls the focused number. *Options*: Edit, Delete (asked first) |
 | `contact-edit` | Name, up to three numbers, e-mail, birthday and its reminder, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
