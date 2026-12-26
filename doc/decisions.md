@@ -1688,3 +1688,14 @@ below every Java class. See [java.md](java.md).
 - Reminder times come from a list, and a birthday has no actions such as a call.
 
 See [ui/README.md](ui/README.md).
+
+## D174. Packet data follows the stock, with four differences
+
+- MM waits 30 s for the combined packet registration, not for all five attempts: a packet channel that
+  doesn't work mustn't cost the calls.
+- Cause 8 ends packet service after any routing area update, as TS 24.008 asks; the stock counts a failure.
+- After two packet accesses without an answer and no other cell found, the 13 s pause follows again; the
+  stock sets no timer there.
+- The PTCCH counts only on the channel's own timeslot, as FW89 uses one.
+
+See [gsm.md](gsm.md).
