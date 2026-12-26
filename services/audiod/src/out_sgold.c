@@ -21,10 +21,13 @@ struct encoder {
 	unsigned int words_left;
 	int16_t carry[4];
 	unsigned int saved;
-	int16_t mono[324];
 };
 
 static struct encoder speaker;
+/* The encoder before each packet that the queue may give back. */
+#define PAST (SGOLD_IMA_DEPTH + 1u)
+static struct encoder past[PAST];
+static unsigned int written;
 static unsigned int write_errors;
 static int peak; /* of the samples sent, for the log */
 
@@ -105,19 +108,21 @@ static int downmix(const struct encoder *e, const int16_t *samples) {
 
 static int write_block(void *ctx, const int16_t *samples, size_t n) {
 	struct encoder *e = ctx;
+	static int16_t mono[324];
 	if (n != block(ctx))
 		return -EINVAL;
+	past[written++ % PAST] = *e;
 
 	/* Each 505-sample block has one predictor and 126 words of
 	 * differences. Every fourth header replaces a word in the next
 	 * slot. Four initial zero samples cover that variable lead. */
-	memcpy(e->mono, e->carry, e->saved * sizeof(*e->carry));
+	memcpy(mono, e->carry, e->saved * sizeof(*e->carry));
 	for (unsigned int i = 0; i < 320; ++i) {
 		int v = downmix(e, samples + 2 * i);
-		e->mono[e->saved + i] = v;
+		mono[e->saved + i] = v;
 		peak = v > peak ? v : -v > peak ? -v : peak;
 	}
-	const int16_t *src = e->mono;
+	const int16_t *src = mono;
 	uint16_t packet[96] = {0};
 	for (unsigned int slot = 0; slot < 4; ++slot) {
 		uint16_t *frame = packet + 24 * slot;
@@ -136,8 +141,8 @@ static int write_block(void *ctx, const int16_t *samples, size_t n) {
 				--e->saved;
 				e->words_left = 126;
 			}
-			for (unsigned int n = 0; n < 4; ++n)
-				*p |= nibble(e, *src++) << (4 * n);
+			for (unsigned int k = 0; k < 4; ++k)
+				*p |= nibble(e, *src++) << (4 * k);
 			++p;
 			--e->words_left;
 		}
@@ -149,6 +154,22 @@ static int write_block(void *ctx, const int16_t *samples, size_t n) {
 	return err;
 }
 
+static size_t queued(void *ctx) {
+	return sgold_ima_queued() * block(ctx);
+}
+
+static size_t take_back(void *ctx, size_t max) {
+	struct encoder *e = ctx;
+	unsigned int n = sgold_ima_take_back(max / block(ctx) < PAST ? max / block(ctx) : PAST), step = e->step;
+
+	if (!n)
+		return 0;
+	written -= n;
+	*e = past[written % PAST];
+	e->step = step;
+	return n * block(ctx);
+}
+
 static int stop(void *ctx) {
 	(void)ctx;
 	int err = sgold_ima_stop();
@@ -156,8 +177,8 @@ static int stop(void *ctx) {
 	struct sgold_ima_stats st;
 	sgold_ima_stats(&st);
 	/* The last buffer of a stop is always empty. */
-	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, longest wait %u us, peak %d\n",
-	        err, write_errors, st.requests, st.empty, st.longest_us, peak);
+	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, lowest queue %u, longest wait %u us, peak %d\n",
+	        err, write_errors, st.requests, st.empty, st.low, st.longest_us, peak);
 	return err;
 }
 
@@ -218,6 +239,9 @@ static const struct player_out_ops ops = {
         .block = block,
         .write = write_block,
         .volume = volume,
+        .queued = queued,
+        .take_back = take_back,
+        .back_max = SGOLD_IMA_DEPTH * 640,
         .stop = stop,
         .midi_bank = midi_bank,
         .midi_start = midi_start,

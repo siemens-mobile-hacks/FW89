@@ -19,7 +19,9 @@ It needs a debug build.
    invoked with `--force`). Copy the `Audio/dsp` and `Videos/dsp` folders to the same locations on
    the memory card, including `Videos/dsp/work.jpg`. The media takes about 7 MB. Keep another 1 MB
    free for reports.
-2. Use normal audio settings. Remove any `audio.dsp_decoders` override for the test boot. Leave the
+2. Use normal audio settings. For direct output on the phone's own speaker or headset put
+   `audio.dsp_decoders = 4` in `/card/fw89-test.cfg`; without it the ARM decodes there. Remove the line
+   after the test. Leave the
    slider open, stop other playback and wait for the SIM, network and media scan to settle. Choose a
    comfortable low volume before starting. The 997 Hz test tone repeats. Keep the output device,
    volume, CPU cap, power source and radio conditions fixed for a comparison. Avoid calls and key

@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <board.h>
 #include <hal/adc.h>
@@ -33,18 +35,27 @@ struct write {
 static struct write log_[64];
 static unsigned logged;
 
+/* A module whose clock doesn't come back: DISS stays, and nothing else of it may be touched. */
+static bool sim_dead;
+static unsigned sim_reads;
+
 /* Writes go through the pointer, so a change shows at the next access. */
 static void settle(void) {
-	for (unsigned i = 0; i < regs; i++)
+	for (unsigned i = 0; i < regs; i++) {
+		if (sim_dead && reg[i].addr == SIM_BASE)
+			reg[i].value |= MOD_CLC_DISS;
 		if (reg[i].value != reg[i].seen) {
 			reg[i].seen = reg[i].value;
 			if (logged < 64)
 				log_[logged++] = (struct write){reg[i].addr, reg[i].value};
 		}
+	}
 }
 
 volatile uint32_t *fake_mmio32(uint32_t addr) {
 	settle();
+	if (addr > SIM_BASE && addr < SIM_BASE + 0x100)
+		sim_reads++;
 	unsigned i = 0;
 	while (i < regs && reg[i].addr != addr)
 		i++;
@@ -167,8 +178,9 @@ static void expect(const struct write *w, unsigned n) {
 	logged = calls = 0;
 }
 
-int main(void) {
-	const uint32_t gate = GPIO_BASE + 0x20 + FW89_GPIO_PM_CHARGE_UC * 4;
+static const uint32_t gate = GPIO_BASE + 0x20 + FW89_GPIO_PM_CHARGE_UC * 4;
+
+static void test_idle(void) {
 	const uint32_t on = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
 
 	/* A crash before any driver ran: the modules' clocks off, the gate's pin not FW89's. */
@@ -185,8 +197,13 @@ int main(void) {
 	set(&SIM_CLC, 4u << MOD_CLC_RMC_SHIFT);
 	CHECK_INT(hal_crash_stop(), 0);
 	expect(NULL, 0);
+}
 
+static void test_busy(void) {
 	/* A crash in a call, in a charge pulse, with the card powered. */
+	set(&TPU_CLC, 1u << MOD_CLC_RMC_SHIFT);
+	set(&TPU_TGER, 0x80100007u);
+	set(&SIM_CLC, 4u << MOD_CLC_RMC_SHIFT);
 	set(&TPU_PARAM, TPU_PARAM_TINI | TPU_PARAM_FDIS);
 	set(&TPU_FADE, 0x700);
 	set(&SIM_CON, 0x246C | SIM_CON_CLKHIGH);
@@ -208,6 +225,39 @@ int main(void) {
 	expect(want, sizeof(want) / sizeof(want[0]));
 	CHECK_INT(delays, 2);
 
+	/* The usual state with a card in use: its clock stopped at a level, and the module's with it. */
+	set(&SIM_CON, 0x246C);
+	hal_sim_clock_start();
+	hal_sim_clock_stop(true);
+	settle();
+	CHECK(SIM_CLC & MOD_CLC_DISR);
+	SIM_CLC |= MOD_CLC_DISS;
+	settle();
+	logged = calls = 0;
+	CHECK(hal_sim_crash_off());
+	const struct write stopped[] = {
+	        {SIM_BASE, 4u << MOD_CLC_RMC_SHIFT}, /* the module's clock on */
+	        {SIM_BASE + 0x20, 0x106C},           /* UARTON off, CLKHIGH was set */
+	        {SIM_BASE + 0x20, 0x104C},           /* SIMRST low */
+	        {SIM_BASE + 0x20, 0x004C},           /* CLKHIGH clear */
+	        {SIM_BASE + 0x20, 0x0048},           /* the I/O line off */
+	};
+	expect(stopped, sizeof(stopped) / sizeof(stopped[0]));
+
+	/* Its clock doesn't come: an end, and no access that could block the bus. */
+	set(&SIM_CON, 0x246C);
+	hal_sim_clock_start();
+	hal_sim_clock_stop(false);
+	sim_dead = true;
+	settle();
+	calls = sim_reads = 0;
+	CHECK(!hal_sim_crash_off());
+	CHECK_INT(sim_reads, 0);
+	sim_dead = false;
+	calls = 0;
+	set(&SIM_CLC, 4u << MOD_CLC_RMC_SHIFT);
+	set(&SIM_CON, 0x0048);
+
 	/* The next pulse doesn't come: the pulses are off. */
 	struct hal_charge_pulse_state st;
 	hal_charge_pulse_state(&st);
@@ -215,5 +265,34 @@ int main(void) {
 	/* Again (a fault in the panic path): nothing is switched on. */
 	CHECK_INT(hal_crash_stop(), HAL_CRASH_RADIO | HAL_CRASH_SIM);
 	expect(NULL, 0);
+
+	/* A hang's report without a place in EXIT returns to the running phone: its charging can't raise
+	   the gate again, by neither way. */
+	hal_pmic_charge_uc_high();
+	settle();
+	CHECK(!(*fake_mmio32(gate) & GPIO_DATA_HIGH));
+	CHECK(!hal_pmic_charge_uc_is_high());
+	hal_charge_pulse_stop(true);
+	settle();
+	CHECK(!(*fake_mmio32(gate) & GPIO_DATA_HIGH));
+	for (unsigned i = 0; i < logged; i++)
+		CHECK(log_[i].addr != gate || !(log_[i].value & GPIO_DATA_HIGH));
+}
+
+/* Each from a reset: a crash holds the gate low until the next. */
+static void run(void (*test)(void)) {
+	int status;
+	fflush(NULL);
+	pid_t pid = fork();
+	if (pid == 0) {
+		test();
+		_exit(failures != 0);
+	}
+	CHECK(waitpid(pid, &status, 0) == pid && status == 0);
+}
+
+int main(void) {
+	run(test_idle);
+	run(test_busy);
 	return check_result("test_crash_stop");
 }

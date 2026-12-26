@@ -115,6 +115,16 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
 	return true;
 }
 
+static unsigned offs;
+static int locks;
+
+static int off(void) {
+	CHECK(!hal_dif_busy());
+	CHECK(locks > 0);
+	offs++;
+	return 0;
+}
+
 static int mode(const struct panel_mode *p) {
 	(void)p;
 	return 0;
@@ -143,7 +153,7 @@ static int idle(bool in) {
 }
 
 #define PANEL {.width = 2, .height = 2, .init = hal_dif_init, .set_mode = mode, \
-        .set_window = window, .write = panel_write_pixels, .idle = idle}
+        .set_window = window, .write = panel_write_pixels, .idle = idle, .off = off}
 const struct panel panel_jbt6k71 = PANEL;
 const struct panel panel_ssd1286 = PANEL;
 const struct panel panel_l2f50333t = PANEL;
@@ -205,11 +215,17 @@ int blit_copy16(uint16_t *dst, int dst_stride, const uint16_t *src, int src_stri
 void hal_mutex_init(hal_mutex_t *m) { (void)m; }
 
 /* Another thread sets the light as soon as no lock is held any more. */
-static int locks, other_level = -1;
+static int other_level = -1;
 
 void hal_mutex_lock(hal_mutex_t *m) {
 	(void)m;
 	locks++;
+}
+
+bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
+	(void)timeout_ms;
+	hal_mutex_lock(m);
+	return true;
 }
 
 void hal_mutex_unlock(hal_mutex_t *m) {
@@ -422,5 +438,13 @@ int main(int argc, char **argv) {
 	wakes = 2;
 	CHECK_INT(display_backlight_dim(8), 0);
 	CHECK_INT(wakes, 2);
+	/* Switching off: after the transfer that runs, and nothing is drawn afterwards. */
+	CHECK_INT(display_flush_async(0, 0, 1, 0, (const uint16_t *)&pixel, ignore_done, NULL), 0);
+	idle_busy = true;
+	CHECK_INT(display_off(), 0);
+	CHECK_INT(offs, 1);
+	CHECK_INT(locks, 0);
+	CHECK_INT(display_flush(0, 0, 1, 0, (const uint16_t *)&pixel), -ENODEV);
+	CHECK(!hal_dif_busy());
 	return check_result("display");
 }

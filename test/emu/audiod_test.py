@@ -506,9 +506,7 @@ def el71_underruns(a, flash, failures):
             return
         ph.cmd('fw89 audio stats reset', r'audio: stats -?\d+', 15)
         ph.audio('vol 12')
-        # A flat EQ: the MP3 plays through direct output (doc/mp3-dsp.md), whose blocks count as
-        # direct, not blocks.
-        pattern = r'dsp-info: pcm blocks=(\d+) requests=(\d+)[^\r\n]* direct=(\d+)[^\r\n]*'
+        pattern = r'dsp-info: pcm blocks=(\d+) requests=(\d+)[^\r\n]* underruns=(\d+)[^\r\n]*'
         before = re.search(pattern, ph.cmd('fw89 dsp-info', pattern + NL, 15) or '')
         if ph.audio('play /data/long.mp3') != 0:
             failures.append('underruns: play failed')
@@ -531,19 +529,18 @@ def el71_underruns(a, flash, failures):
         if len(screens) < 2:
             failures.append('underruns: the key script did not change the screen')
         print(f'underruns: {dsp}')
-        mp3 = ph.cmd('fw89 dsp-info', r'dsp-info: mp3 [^\r\n]*' + NL, 15) or ''
-        print(f'underruns: {mp3}')
-        window = re.search(r'granules=(\d+) fallback=\d+ errors=(\d+)', mp3)
-        if not window or int(window[1]) == 0 or int(window[2]) != 0:
-            failures.append('underruns: missing DSP MP3 synthesis or a command failed')
         pcm = re.search(pattern, dsp)
-        if not before or not pcm or any(int(pcm[i]) <= int(before[i]) for i in (2, 3)):
-            failures.append('underruns: no direct DSP output for MP3 playback')
+        if not before or not pcm or int(pcm[1]) - int(before[1]) < 20000:
+            failures.append('underruns: too few blocks went to the DSP')
+        elif pcm[3] != before[3]:
+            failures.append(f'underruns: the DSP found no block {int(pcm[3]) - int(before[3])} times')
         if not st or st['state'] != 'stopped':
             failures.append('underruns: the 3-minute MP3 did not play to its end')
         m = re.search(r'underruns=(\d+) underrun_ms=(\d+)', stats)
         if m:
             print(f'underruns: audiod {m.group(1)} ({m.group(2)} ms of silence)')
+        if not m or m.group(1) != '0':
+            failures.append(f'underruns: audiod {stats}')
     finally:
         stop.set()
         emu('stop', name)

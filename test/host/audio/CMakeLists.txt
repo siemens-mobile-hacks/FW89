@@ -120,6 +120,25 @@ add_test(NAME audiod.seq
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(audiod.seq PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
 
+add_executable(test_lead test_lead.c)
+target_include_directories(test_lead PRIVATE "${FW89_ROOT}/services/audiod/src")
+target_compile_options(test_lead PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_lead PRIVATE ${FW89_SANITIZE})
+add_test(NAME audiod.lead COMMAND test_lead)
+add_executable(test_overload test_overload.c)
+target_include_directories(test_overload PRIVATE "${FW89_ROOT}/services/audiod/src")
+target_compile_options(test_overload PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_overload PRIVATE ${FW89_SANITIZE})
+add_test(NAME audiod.overload COMMAND test_overload)
+add_executable(test_out_sgold test_out_sgold.c "${FW89_ROOT}/services/audiod/src/out_sgold.c")
+target_include_directories(test_out_sgold PRIVATE "${FW89_ROOT}/services/audiod/src"
+	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/audiod/decoder/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/lib/midi/include" "${FW89_ROOT}/lib/bus/include"
+	"${FW89_ROOT}/lib/tags/include" "${FW89_ROOT}/lib/text/include")
+target_compile_options(test_out_sgold PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_out_sgold PRIVATE ${FW89_SANITIZE})
+target_link_libraries(test_out_sgold PRIVATE m)
+add_test(NAME audiod.out_sgold COMMAND test_out_sgold)
 add_executable(test_headset test_headset.c "${FW89_ROOT}/services/audiod/src/headset.c")
 target_include_directories(test_headset PRIVATE "${FW89_ROOT}/services/audiod/include"
 	"${FW89_ROOT}/services/bluetooth/include")
@@ -129,6 +148,7 @@ target_link_libraries(test_headset PRIVATE pthread)
 add_test(NAME audiod.headset COMMAND test_headset)
 add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
 add_test(NAME audiod.ring COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-ring-work" ring)
+add_test(NAME audiod.busy_ui COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-ui-work" busy-ui)
 set_tests_properties(audiod.ring PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 

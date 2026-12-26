@@ -192,7 +192,6 @@ void hal_sccu_init(void) {
 		RTC_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
 		hal_irq_enable(VIC_RTC_IRQ);
 	}
-	hal_sccu_lock_watch();
 }
 
 /* Fact 28's restart (the stock's A054ED34): SLPRST, SLPSTP and REFEN cleared, then REFEN. */

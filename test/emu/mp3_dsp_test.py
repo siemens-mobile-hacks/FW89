@@ -143,7 +143,9 @@ def volume_steps(x, rate):
 def check(a, base):
     work = ROOT / 'build' / (a.board + '-debug') / 'mp3-dsp-test'
     data = work / 'data'
-    data.mkdir(parents=True, exist_ok=True)
+    (data / 'fw89var').mkdir(parents=True, exist_ok=True)
+    # The DSP decodes and plays directly on the phone's own outputs only when told to.
+    (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
     streams = [fixture(data, 44100, 2), fixture(data, 16000, 1)]
     # The automatic choices on the same boot, without a forced DSP override.
     automatic = [('sine44100.mp3', 'mp3-dsp', 44100, 2),

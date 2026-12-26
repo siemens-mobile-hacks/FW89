@@ -33,9 +33,10 @@ A debug image reads `audio.dsp_decoders` in `/data/fw89var/fw89-test.cfg`, then
 | Value | Decoders and filter |
 | --- | --- |
 | 0 | no FW89 DSP codecs, no filter |
-| 1 or omitted | automatic: the filter, MP3 and AAC-LC as DSP jobs, FLAC files on the DSP |
-| 2 | as 1, and FLAC video soundtracks through flac-dsp |
-| 3 | as 1, without direct output |
+| 1 or omitted | automatic: the filter, and MP3, AAC-LC and FLAC files directly from the DSP to a Bluetooth SBC headset; the ARM decodes for the phone's own outputs |
+| 2 | the DSP decoders everywhere, FLAC video soundtracks too |
+| 3 | as 2, without direct output |
+| 4 | as 1, with direct output to the phone's own outputs too |
 
 ## Implementation
 

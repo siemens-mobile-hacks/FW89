@@ -800,6 +800,9 @@ a forward distance modulo 42,432 strictly below 31,824. This is specific
 to a starting time. A request reference instead identifies an earlier
 access burst.
 
+An assignment on the PACCH without a starting time, or with one less than 13 frames ahead, starts at the block
+12 frames after the message's or the next one after that (A0E0E23C), which is the third block after it.
+
 The host tests `osmocom.rlcmac_sba_cycle` and
 `osmocom.rlcmac_sba_wrap` reuse the S75 TN7 Immediate Assignment
 with its 16-bit starting time set to zero. Sent 35 frames before the
@@ -910,8 +913,9 @@ carry no block:
   goes to word 192 ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 14).
 * A0B1BF8A waits for both frames and takes the stronger level of each timeslot; the mean of the timeslots
   moves the measurement's own gain. A frame on the BCCH carrier doesn't count.
-* A0B1BE1C averages them: the plain mean of the first 2^(N/2) samples, then a running mean with the weight
-  2^(−N/2). N is the cell's N_AVG_I (A0B1C494); a new value starts over (A0A710AA).
+* A0B1BE1C averages them: first the sum of 2^(N/2) + 1 samples divided by 2^(N/2) (table A0C82BAC), so the first
+  value is too high, then a running mean with the weight 2^(−N/2). N is the cell's N_AVG_I (A0B1C494); a new value
+  starts over (A0A710AA). FW89 starts with the plain mean of 2^(N/2) samples.
 * A0D8FFF4 hands a record on to the next transfer on the same carriers while it is younger than
   26 · 2^(N/2) frames (A0D903C2).
 * A0A705B2 measures in idle too, but only on a list of channels that nothing in the image sends

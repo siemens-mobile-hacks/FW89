@@ -100,3 +100,24 @@ target_compile_options(test_off_limit PRIVATE -g -O1 -Wall -Wextra -Werror ${FW8
 target_link_options(test_off_limit PRIVATE ${FW89_POWERD_SANITIZE})
 target_link_libraries(test_off_limit PRIVATE pthread)
 add_test(NAME powerd.test_off_limit COMMAND test_off_limit)
+
+# powerd.c itself on a clock of the test's. The parts it never reaches are left out by the linker. Without
+# ASan: the switch-off and its limit take turns with swapcontext().
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")
+set(services "${FW89_ROOT}/services")
+add_executable(test_powerd_off test_powerd_off.c "${services}/powerd/src/gauge.c"
+	"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
+	"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
+	"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
+set_target_properties(test_powerd_off PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_powerd_off PRIVATE _GNU_SOURCE FW89_TELEPHONY)
+target_include_directories(test_powerd_off PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/power" "${services}/powerd/include" "${services}/powerd/src"
+	"${services}/audiod/include" "${services}/bluetooth/include" "${services}/storaged/include"
+	"${services}/telephony/include" "${FW89_ROOT}/lib/bus/include" "${FW89_ROOT}/lib/safefile/include"
+	"${FW89_ROOT}/lib/settings/include")
+target_compile_options(test_powerd_off PRIVATE -g -O1 -Wall -Wextra -Werror -ffunction-sections
+	-fdata-sections)
+target_link_options(test_powerd_off PRIVATE -Wl,--gc-sections
+	-Wl,--wrap=usleep,--wrap=clock_gettime,--wrap=sync)
+add_test(NAME powerd.test_powerd_off COMMAND test_powerd_off)

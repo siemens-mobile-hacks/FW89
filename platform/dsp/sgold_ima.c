@@ -18,13 +18,16 @@
 #define CONFIG SGOLD_PIPE_CONFIG
 #define OUTPUT SGOLD_PIPE_OUTPUT
 
-#define QUEUE_SIZE 4
+#define QUEUE_SIZE SGOLD_IMA_DEPTH
+#define START 4u /* packets before the DSP is started */
+#define KEEP  1u /* never taken back: the DSP may be about to ask for it */
 static uint16_t packets[QUEUE_SIZE][96];
 static unsigned int head;
 static volatile unsigned int count;
 static volatile bool playing;
 static bool running;
 static bool attached;
+static bool filled;
 static struct sgold_ima_stats stats;
 static uint64_t last_request;
 
@@ -131,6 +134,8 @@ static void refill(void) {
 	stats.requests++;
 	playing = count != 0;
 	stats.empty += !playing;
+	if (filled && count < stats.low)
+		stats.low = count;
 	hal_dsp_shared_write(0x22d, playing ? packets[head] : silence, 96);
 	if (playing) {
 		head = (head + 1) % QUEUE_SIZE;
@@ -170,7 +175,8 @@ static int start(void) {
 		idle();
 		return ret < 0 ? ret : -EIO;
 	}
-	stats = (struct sgold_ima_stats){0};
+	stats = (struct sgold_ima_stats){.low = QUEUE_SIZE};
+	filled = false;
 	last_request = 0;
 	refill();
 	ret = clock_mode(OUTPUT, true);
@@ -200,7 +206,7 @@ int sgold_ima_stop(void) {
 		CHECK(begin());
 	}
 	uint64_t start = hal_time_us();
-	while ((count || playing) && hal_time_us() - start < 120000)
+	while ((count || playing) && hal_time_us() - start < (QUEUE_SIZE + 2) * 20000)
 		hal_msleep(2);
 	hal_dsp_irq_enable(1, false);
 	running = false;
@@ -229,7 +235,7 @@ int sgold_ima_write(const uint16_t packet[96]) {
 		head = 0;
 		memcpy(packets[count], packet, sizeof(packets[0]));
 		++count;
-		return count == QUEUE_SIZE ? begin() : 0;
+		return count == START ? begin() : 0;
 	}
 	uint64_t began = hal_time_us();
 	while (count == QUEUE_SIZE) {
@@ -244,9 +250,25 @@ int sgold_ima_write(const uint16_t packet[96]) {
 	hal_irq_restore(state);
 	memcpy(packets[tail], packet, sizeof(packets[tail]));
 	state = hal_irq_save();
-	++count;
+	filled |= ++count == QUEUE_SIZE;
 	hal_irq_restore(state);
 	return 0;
+}
+
+unsigned int sgold_ima_queued(void) {
+	return running ? count : 0;
+}
+
+unsigned int sgold_ima_take_back(unsigned int max) {
+	hal_irqstate_t state = hal_irq_save();
+	unsigned int n = running && count > KEEP ? count - KEEP : 0;
+
+	if (n > max)
+		n = max;
+	count -= n;
+	filled &= !n;
+	hal_irq_restore(state);
+	return n;
 }
 
 int sgold_key_click(void) {

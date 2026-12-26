@@ -295,9 +295,21 @@ checks the connected accessory list at A8E26FD4 under its mutex against 28 IDs a
 returns one and suppresses the note. The accessory diagnostic `acc_format_list_and_vibra_lock` at
 A0544EF0 lists the devices and calls the same check at A0544F6C to decide whether to report “Vibra
 locked”. This gate is separate from profile selection and from the temperature and voltage checks in
-`SetVibration`. FW89's [connector detection](accessory.md) classifies line levels into three groups.
-The correspondence to the 28 stock IDs is unverified, so FW89 does not yet apply this filter to SRT
-playback.
+`SetVibration`.
+
+The IDs, by the names A0544728 gives them:
+
+| IDs | Accessory |
+|---|---|
+| 0x01–0x0B | car kits |
+| 0x0C, 0x0D | desktop charger, standard charger |
+| 0x0E–0x11 | data cable, USB-RS232 cable, USB cable |
+| 0x13, 0x1E, 0x21, 0x45 | no name |
+| the others | clip-on flash, TTY, Java device, FM radio, MP3 player, Mobile Music Set |
+
+The headsets and the music cable (0x14, 0x15, 0x20) are not among them. So the stock doesn't vibrate on a
+charger or a cable; that a plain charger enters the list as 0x0D is inferred from its name. FW89 doesn't
+apply the lock: a phone that charges vibrates.
 
 ### Emulator verification
 

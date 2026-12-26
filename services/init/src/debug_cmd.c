@@ -904,6 +904,7 @@ static const struct {
         {"cpu-info", cpu_info_cmd, false},
         {"wakeups", wakeups_cmd, false},
         {"governor", governor_cmd, false},
+        {"cpu-hold", cpu_hold_cmd, false},
         {"cpu", cpu_cmd, false},
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},

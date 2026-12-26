@@ -84,7 +84,7 @@ bool display_recover(void);
 /* Panel sleep (display off, panel in deep standby) and wake-up (doc/hw/display.md fact 72). */
 int display_sleep(bool sleep);
 /* Display off for switching off: the stock off sequence, panel left in reset (fact 71). Final:
-   sleep and wake-up refuse afterwards. */
+   sleep, wake-up and drawing refuse afterwards. */
 int display_off(void);
 
 /* Backlight brightness: 0 is off, DISPLAY_BACKLIGHT_LEVELS the brightest. */

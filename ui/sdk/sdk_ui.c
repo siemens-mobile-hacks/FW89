@@ -739,12 +739,12 @@ static bool key_clicks; /* FW89_SYS_KEY_CLICKS */
 /* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
    the first press of a key only lights the screen, except media keys and END (D27 roles). */
 bool ui_power_key(const struct fw89_key *k) {
-	if (ui_power.swallow) {
-		if (k->code == ui_power.swallow_code) {
-			if (k->type == FW89_KEY_RELEASE)
-				ui_power.swallow = false;
+	if (ui_power.swallow && k->code == ui_power.swallow_code) {
+		/* A new press: the release was lost in a full queue. */
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_RELEASE)
+			ui_power.swallow = false;
+		if (k->type != FW89_KEY_PRESS)
 			return false;
-		}
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return true;

@@ -666,7 +666,7 @@ static void test_charging_rules(void) {
 static struct power_battery_cutoffs learn(int from, int drop, unsigned int band, unsigned int pcl,
         int dk) {
 	struct power_battery_cutoffs c = {prof.cutoff_mv, (uint16_t)from};
-	c = cutoff_learn(&prof, c, drop, band, pcl, dk);
+	c = cutoff_learn(&prof, c, &(struct cutoff_drop){drop, (uint8_t)band, (uint8_t)pcl}, dk);
 	CHECK(c.loaded >= prof.cutoff_floor_mv && c.loaded <= prof.adapt.loaded_max_mv);
 	CHECK(c.idle >= prof.adapt.idle_min_mv && c.idle <= prof.adapt.idle_max_mv);
 	CHECK(c.idle > c.loaded || c.idle == prof.cutoff_mv);
@@ -716,15 +716,16 @@ static void test_cutoffs(void) {
 	c = learn(def, 60, 0, 5, 2980);
 	CHECK_INT(c.loaded, (7 * def + 3110 + 60) / 8);
 	for (int i = 0; i < 100; i++)
-		c = cutoff_learn(&prof, c, 60, 0, 5, 2980);
+		c = cutoff_learn(&prof, c, &(struct cutoff_drop){60, 0, 5}, 2980);
 	CHECK_INT(c.loaded, prof.cutoff_floor_mv);
 	/* An extrapolation above the limit: the default, as the stock. */
 	CHECK_INT(learn(def, a->drop_max[0] - 1, 0, 10, 2980).loaded, def);
 	/* No band, or a board that doesn't adapt. */
-	CHECK_INT(cutoff_learn(&prof, board, drop, 0xFF, 5, 2980).loaded, def);
+	CHECK_INT(cutoff_learn(&prof, board, &(struct cutoff_drop){drop, 0xFF, 5}, 2980).loaded, def);
 	struct power_battery_profile fixed = prof;
 	fixed.adapt.loaded_mv = 0;
-	CHECK_INT(cutoff_learn(&fixed, board, drop, 0, 5, 2980).idle, board.idle);
+	CHECK_INT(
+	        cutoff_learn(&fixed, board, &(struct cutoff_drop){drop, 0, 5}, 2980).idle, board.idle);
 
 	/* The stock's block: the pair of the band it used last. */
 	uint8_t block[0x4C] = {0};
@@ -745,6 +746,64 @@ static void test_cutoffs(void) {
 	clock_ms = 0;
 	hold(&g, 3595, false, false, 2 * GAUGE_EMPTY_HOLD_MS);
 	CHECK(g.empty);
+}
+
+/* The stock's step every 5 s with the session's last drop, on a call or not (battery.md fact 48).
+ */
+static struct power_battery_cutoffs steps(
+        struct cutoff_follow *f, struct power_battery_cutoffs c, int drop, int dk, int n) {
+	for (int i = 0; i < n; i++) {
+		if (drop >= 0)
+			cutoff_drop_add(f, (struct cutoff_drop){drop, 0, 5});
+		cutoff_follow(f, &prof, &c, dk, NULL);
+	}
+	return c;
+}
+
+static void test_cutoff_follow(void) {
+	const struct power_battery_adapt *a = &prof.adapt;
+	const struct power_battery_cutoffs high = {
+	        (uint16_t)(a->loaded_max_mv - 100), (uint16_t)(a->loaded_max_mv - 200)};
+	struct cutoff_follow f = {0};
+
+	/* No bursts yet in this session: the pair of the start stays, whatever the temperature. */
+	struct power_battery_cutoffs c = steps(&f, high, -1, 2980, 5);
+	c = steps(&f, c, -1, 2630, 5);
+	CHECK_INT(c.idle, high.idle);
+	CHECK_INT(c.loaded, high.loaded);
+
+	/* A call with small drops: two thirds of the way in 40 s, and the rest after it. */
+	const int small = prof.cutoff_floor_mv - 3110 + 20, goal = 3110 + small;
+	f = (struct cutoff_follow){0};
+	c = steps(&f, high, small, 2980, 2 + 9);
+	CHECK(c.loaded - goal <= (high.loaded - goal) / 3);
+	c = steps(&f, c, -1, 2980, 60);
+	CHECK(c.loaded - goal <= 8);
+
+	/* The phone cools after the call: the idle one rises with it, without another burst. */
+	struct power_battery_cutoffs warm = c;
+	c = steps(&f, c, -1, 2730, 5);
+	CHECK_INT(c.loaded, warm.loaded);
+	CHECK(c.idle >= warm.idle + 40);
+	c = steps(&f, c, -1, 2980, 5);
+	CHECK_INT(c.idle, warm.idle);
+
+	/* One wrong temperature, one drop far too large or too small: nothing. */
+	const struct cutoff_drop usual = {a->drop_low[0] + 30, 0, 5};
+	f = (struct cutoff_follow){0};
+	c = steps(&f, high, usual.mv, 2980, 5);
+	const struct power_battery_cutoffs was = c;
+	c = steps(&f, c, -1, 2630, 1);
+	CHECK_INT(c.idle, was.idle);
+	c = steps(&f, c, -1, 2980, 3);
+	for (int wrong = 0; wrong < 3; wrong++) {
+		cutoff_drop_add(
+		        &f, (struct cutoff_drop){(int[]){a->drop_max[0] - 1, 20, -300}[wrong], 0, 5});
+		c = steps(&f, c, -1, 2980, 30); /* also as the last of the call */
+		CHECK_INT(c.idle, was.idle);
+		CHECK_INT(c.loaded, was.loaded);
+		c = steps(&f, c, usual.mv, 2980, 3);
+	}
 }
 
 /* The gauge's state across a restart (battery.md fact 47). */
@@ -947,6 +1006,35 @@ static void test_collapse(void) {
 			CHECK_INT(act & (POLICY_ACT_ALERT_EMPTY | POLICY_ACT_ALERT_LOW), 0);
 			CHECK_INT(policy_tick(&p, t + 5000 + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN, 0);
 		}
+}
+
+/* The highest reading between bursts of the last 30 s decides (fact 46). */
+static void test_rested(void) {
+	struct policy p;
+	policy_init(&p, &cfg, 0);
+	uint32_t t = 0;
+	for (unsigned int i = 0; i < POLICY_RESTED; i++, t += 5000) {
+		CHECK_INT(policy_rested_high(&p), -1);
+		policy_rested(&p, i == 0 ? 3600 : 3400 + (int)i, t);
+	}
+	CHECK_INT(policy_rested_high(&p), 3600);
+	policy_rested(&p, 3300, t);
+	CHECK_INT(policy_rested_high(&p), 3405);
+	/* The start's readings, 400 ms apart, are no 30 s. */
+	policy_rested_forget(&p);
+	for (unsigned int i = 0; i < 2 * POLICY_RESTED; i++, t += 400)
+		policy_rested(&p, 3400, t);
+	CHECK_INT(policy_rested_high(&p), -1);
+	policy_rested_forget(&p);
+	CHECK_INT(policy_rested_high(&p), -1);
+
+	struct gauge g;
+	struct powerd_battery b = {.charge = POWERD_CHARGE_NONE};
+	gauge_init(&g, &prof);
+	CHECK_INT(policy_collapse(&p, &g, &b, 2900, -1), 0);
+	CHECK_INT(policy_detach_ms(&b), POLICY_DETACH_MS);
+	CHECK(policy_collapse(&p, &g, &b, 2900, 3400) & POLICY_ACT_SHUTDOWN);
+	CHECK_INT(policy_detach_ms(&b), POLICY_DETACH_EMPTY_MS);
 }
 
 /* Owner decision S3 (D119): a supply that charges nothing (USB from a PC, a paused charger, a phone
@@ -1680,12 +1768,14 @@ int main(void) {
 	test_alerts();
 	test_charging_rules();
 	test_cutoffs();
+	test_cutoff_follow();
 	test_restart();
 	test_plugin_rise();
 	test_fault_discharge();
 	test_charger_adc_failure();
 	test_inhibited_supply();
 	test_collapse();
+	test_rested();
 	test_dip_with_supply();
 	test_wait_for_cooling();
 	test_update_level();

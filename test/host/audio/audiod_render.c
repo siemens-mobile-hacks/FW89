@@ -6,12 +6,13 @@
  *
  *   audiod_render IN OUT.wav [--eq PRESET] [--gains G0,G1,G2,G3,G4] [--seek MS] [--volume N]
  *                [--mp3-model N] [--direct 1] [--eq-at FRAMES:PRESET] [--beep-at FRAMES]
- *                [--unready FROM:TO]
+ *                [--unready FROM:TO] [--fifo FRAMES]
  *
  * --mp3-model N registers mp3-dsp with the C model of the DSP synthesis, refusing every Nth
  * granule (0: none); --direct 1 adds direct output (doc/mp3-dsp.md) with that model. --eq-at and
  * --beep-at set the EQ or ask for a beep once direct output has played FRAMES. --unready: the DSP
- * can't take granules while the output has FROM to TO frames.
+ * can't take granules while the output has FROM to TO frames. --fifo: it sends FRAMES at a time,
+ * and keeps the rest, as for a headset.
  *
  * Prints "rate=<out rate> src_rate=<rate> channels=<n> frames=<frames> duration_ms=<ms>
  * direct_frames=<frames the direct output played>".
@@ -26,6 +27,7 @@ void mp3model_init(unsigned refuse_every);
 void fakedirect_ops(struct player_out_ops *ops);
 void fakedirect_at(size_t frames, void (*fn)(void *), void *arg);
 void fakedirect_unready(size_t from, size_t to);
+void fakedirect_fifo(size_t frames);
 
 static struct player *player;
 static unsigned int at_preset = AUDIOD_EQ_PRESETS;
@@ -104,6 +106,8 @@ int main(int argc, char **argv) {
 			if (!to)
 				return 2;
 			fakedirect_unready(strtoul(argv[i + 1], NULL, 0), strtoul(to + 1, NULL, 0));
+		} else if (!strcmp(argv[i], "--fifo")) {
+			fakedirect_fifo(strtoul(argv[i + 1], NULL, 0));
 		} else if (!strcmp(argv[i], "--beep-at")) {
 			fakedirect_at(strtoul(argv[i + 1], NULL, 0), at_beep, NULL);
 		} else {
