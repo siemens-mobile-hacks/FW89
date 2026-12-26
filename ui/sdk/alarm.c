@@ -32,6 +32,8 @@
 #define ASK_MS        60000  /* "Switch on the phone?" */
 #define CHECK_MS      600000 /* the clock may be set meanwhile */
 #define VERSION       3
+#define BACK_MIN      (3 * ALARM_DAY) /* how old a missed one is told at most: a weekend without power */
+#define TOLD_MAGIC    0x31444c54u     /* "TLD1" */
 
 struct saved_alarm {
 	struct fw89_alarm of;
@@ -61,6 +63,12 @@ static struct alarm_file f = {
 static bool loaded;
 static int load_err;
 static int64_t checked = -1; /* the alarms up to this minute (UTC) have rung */
+static int64_t ring_after = -1; /* of what is taken next, those up to this minute are only told as missed */
+/* The file "told": what was due up to this minute rang, showed or was told; 0: not known. Looked at
+   again when told_new: then something may lie between it and `checked`. */
+static int64_t told;
+static bool told_new;
+static int64_t behind;       /* `told` when the phone started with an older clock; 0: it didn't */
 static int64_t armed = -2;   /* the RTC's alarm, in seconds UTC; -1 none, -2 not known yet */
 static int64_t moved_s;      /* the clock's moves so far (ui_clock_now) */
 static bool resave;          /* the file has what is missed.c's now */
@@ -335,6 +343,7 @@ int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
 		return err;
 	f = d;
 	checked = minute_now();
+	told_new = true;
 	match_pending();
 	if (f.waiting)
 		save_pending(false);
@@ -432,11 +441,71 @@ static void silence(void) {
 		base_screen();
 }
 
+/* --- What was due while the phone had no power ----------------------------------------------- */
+
+struct told_file {
+	uint32_t magic, minute, check;
+};
+
+static bool read_told(int fd, struct told_file *t) {
+	char extra;
+	bool ok = read(fd, t, sizeof(*t)) == sizeof(*t) && read(fd, &extra, 1) == 0;
+	close(fd);
+	return ok && t->magic == TOLD_MAGIC && t->check == ~t->minute;
+}
+
+static bool told_complete(const char *path, void *ctx) {
+	int fd = open(path, O_RDONLY);
+	return fd >= 0 && read_told(fd, ctx);
+}
+
+static void told_load(void) {
+	char path[128];
+	struct told_file t;
+	int fd = fw89_fs_app_path("alarm", "told", path, sizeof(path))
+	                 ? -1
+	                 : fw89_fs_open(path, told_complete, &t);
+	told = fd >= 0 && read_told(fd, &t) ? t.minute : 0;
+}
+
+/* Written only when something was due, entered or passed since: not in every minute the phone is on. */
+static void told_sync(void) {
+	char path[128];
+	if (!told_new || ringing || checked < 0)
+		return;
+	told_new = false;
+	if (told && told <= checked) {
+		int64_t first = alarm_first(f.alarms, f.count, told, ui_zone_offset);
+		int64_t reminder = ui_reminder_first(told);
+		if (first < 0 || (reminder >= 0 && reminder < first))
+			first = reminder;
+		if (first < 0 || first > checked)
+			return;
+	}
+	struct told_file t = {TOLD_MAGIC, (uint32_t)checked, ~(uint32_t)checked};
+	int err = fw89_fs_app_path("alarm", "told", path, sizeof(path));
+	if (!err)
+		err = fw89_fs_replace(path, &t, sizeof(t));
+	if (err)
+		printf("ui: the alarms' last minute isn't saved: %d\n", err);
+	told = checked;
+}
+
+/* From here on what is due: as `checked`, or further back when the phone wasn't there. */
+static void look_from(int64_t last, int64_t at) {
+	ring_after = checked;
+	if (!last || last >= checked)
+		return;
+	checked = last > at - BACK_MIN ? last : at - BACK_MIN;
+	told_new = true;
+}
+
 /* Nothing rings any more: a phone in a reduced mode goes off again, or on charging. */
 static void arm(void);
 static void reduced_over(void) {
 	if (!reduced() || over)
 		return;
+	told_sync();
 	enum ui_sysmodal m = ui_sysmodal_get();
 	if (ui_reminder_waits()) {
 		if (m == UI_SYS_ALARM_ASK)
@@ -498,6 +567,7 @@ static void stop(void) {
 		}
 	silence();
 	save_pending(again);
+	told_sync();
 	ui_status_changed();
 }
 
@@ -689,18 +759,28 @@ int fw89_alarm_ring(const char *label) {
 static void take(int64_t at) {
 	struct alarm_file d = f;
 	bool once = false;
+	/* The list may have been saved after "told" was. */
+	int64_t after = f.taken > checked && f.taken <= at ? f.taken : checked;
 	for (unsigned i = 0; i < d.count; i++) {
 		struct fw89_alarm *a = &d.alarms[i];
-		int64_t t = alarm_due(a, checked, ui_zone_offset);
+		int64_t t = alarm_due(a, after, ui_zone_offset), later;
 		if (t < 0 || t > at)
 			continue;
 		if (!a->days) {
 			a->on = false;
 			once = true;
 		}
-		add_pending(a, repeats(), t);
+		/* The last of those that were missed. */
+		while (a->days && (later = alarm_due(a, t, ui_zone_offset)) >= 0 && later <= at)
+			t = later;
+		if (t <= ring_after)
+			missed(a, t);
+		else
+			add_pending(a, repeats(), t);
+		told_new = true;
 	}
-	ui_reminder_take(checked, at);
+	told_new |= ui_reminder_take(checked, at, ring_after);
+	ui_missed_save();
 	checked = at;
 	if (once) {
 		f = d;
@@ -730,6 +810,10 @@ static void arm(void) {
 		return;
 	armed = next;
 	ui_port_alarm(next);
+}
+
+void ui_alarm_told_new(void) {
+	told_new = true;
 }
 
 /* The clock was set: what is snoozed keeps its distance. */
@@ -765,8 +849,19 @@ static uint32_t tick(void) {
 			checked = from - 2;
 		if (f.taken > checked && f.taken <= at)
 			checked = f.taken;
-	} else if (at > checked + LATE_MIN || at < checked - LATE_MIN)
+		told_load();
+		if (told > at)
+			behind = told;
+		told_new = !told;
+		look_from(told, at);
+	} else if (at > checked + LATE_MIN || at < checked - LATE_MIN) {
+		/* It was set over what is between, but for what the phone had no power for. */
 		checked = at - 1;
+		told_new = true;
+		look_from(at > behind ? behind : 0, at);
+		if (at > behind)
+			behind = 0;
+	}
 	if (!off && at > checked)
 		take(at);
 	if (resave) {
@@ -811,6 +906,7 @@ static uint32_t tick(void) {
 uint32_t ui_alarm_tick(void) {
 	uint32_t next = tick();
 	if (checked >= 0) {
+		told_sync();
 		enum ui_sysmodal m = ui_sysmodal_get();
 		bool off = m == UI_SYS_SHUTDOWN || m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_ALARM_ASK ||
 		           (m == UI_SYS_BOOT && !ui_power.alarm_mode);

@@ -1326,7 +1326,8 @@ locked:
   and switches the phone on without the question. Snoozed or unanswered, the phone goes off and the
   RTC starts it for the next time; a missed alarm is told at the next normal start.
 - **On the charging screen** it rings in the same way, and the charging goes on afterwards.
-- **With an empty battery** the phone goes off again without a sound, and that alarm is lost.
+- **With an empty battery** the phone goes off again without a sound; the alarm is told as
+  [missed](#missed) at the next start.
 
 The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
 `alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
@@ -1341,7 +1342,16 @@ stock keeps a mark beside each missed call that wasn't seen. All calls are one n
 reminders come one after the other. The file has room for 16 of them; the last notice says how many more
 there were. It is written when something is missed and when a notice is closed, before the next frame
 shows, so one that was read doesn't come back after a power cut. A phone that only rings or charges
-keeps what it missed there for the next normal start. Tests: `test/ui/missed.walk` and the two walks
+keeps what it missed there for the next normal start.
+
+**Without power.** An alarm or a reminder that was due while the battery was empty or out is told as
+missed at the next start, up to three days back (a weekend), of a repeating one the last time only.
+`alarm.told` holds the minute up to which everything rang, showed or was told. It is written after
+something was due, or when an alarm or appointment is entered whose time that day is past, not while
+the phone just runs. What the clock is set over is not missed. If the clock itself was lost with the battery, the
+phone looks back when the network or the user has set it.
+
+Tests: `test/ui/missed.walk` and the two walks
 after it, which start with its files, and `test/host/ui/test_alarm_restart.c`.
 
 ### Reminders

@@ -154,6 +154,8 @@ int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
 	if (!err) {
 		load();
 		match_due(list, count);
+		if (!same)
+			ui_alarm_told_new();
 	}
 	return err;
 }
@@ -212,6 +214,10 @@ static void look(struct search *s, const struct fw89_reminder *r, uint32_t conta
 	int64_t at = reminder_due(r, s->after, ui_zone_offset, &day);
 	if (at < 0)
 		return;
+	int32_t later_day;
+	for (int64_t later; s->until >= 0 &&
+	        (later = reminder_due(r, at, ui_zone_offset, &later_day)) >= 0 && later <= s->until;)
+		at = later, day = later_day;
 	if (s->until < 0) {
 		if (s->first < 0 || at < s->first)
 			s->first = at;
@@ -274,13 +280,13 @@ static void missed(const struct due *d) {
 	ui_missed_add(&it);
 }
 
-void ui_reminder_take(int64_t after, int64_t at) {
+bool ui_reminder_take(int64_t after, int64_t at, int64_t before) {
 	load();
 	if (f.taken > after && f.taken <= at)
 		after = f.taken;
 	int64_t first = ui_reminder_first(after);
 	if (first < 0 || first > at)
-		return;
+		return false;
 	struct search s = {.after = after, .until = at};
 	search(&s);
 	ui_missed_more(s.lost);
@@ -295,7 +301,7 @@ void ui_reminder_take(int64_t after, int64_t at) {
 			d->born = b.year;
 			snprintf(d->text, sizeof(d->text), "%s", c.name);
 		}
-		if (f.count == DUE_MAX)
+		if (d->at <= before * 60 || f.count == DUE_MAX)
 			missed(d);
 		else
 			f.due[f.count++] = *d;
@@ -305,6 +311,7 @@ void ui_reminder_take(int64_t after, int64_t at) {
 	next.known = false;
 	ui_missed_save();
 	save();
+	return true;
 }
 
 void ui_reminder_moved(int64_t seconds) {

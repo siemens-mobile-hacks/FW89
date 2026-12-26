@@ -67,7 +67,7 @@ static int64_t rtc_at_off;
 static uint32_t ms;
 static int zone;
 static enum ui_sysmodal modal;
-static unsigned rings, writes, notices, overs, switched_on;
+static unsigned told_writes, rings, writes, notices, overs, switched_on;
 static char notice[80];
 
 time_t test_time(time_t *t) { (void)t; return (time_t)now_s; }
@@ -95,7 +95,8 @@ int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) 
 		return 0;
 	}
 	assert(!strcmp(app, "alarm"));
-	snprintf(path, len, "%s%s", PATH, strcmp(name, "list") ? ".bad" : "");
+	snprintf(path, len, "%s%s%s", PATH, strcmp(name, "list") ? "." : "",
+	        !strcmp(name, "list") ? "" : !strcmp(name, "told") ? "told" : "bad");
 	return 0;
 }
 int fw89_fs_open(const char *path, bool (*whole)(const char *, void *), void *ctx) {
@@ -107,7 +108,8 @@ int fw89_fs_replace(const char *path, const void *data, size_t len) {
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0 && write(fd, data, len) == (ssize_t)len);
 	close(fd);
-	writes++;
+	writes += !strstr(path, ".told");
+	told_writes += strstr(path, ".told") != NULL;
 	return 0;
 }
 void ui_now(int *h, int *m, int *wd, int *md, int *mo, int *y) {
@@ -216,7 +218,9 @@ static void phone_starts_as(enum mode mode, int64_t alarm) {
 	f = (struct alarm_file){.version = VERSION, .options = {.level = 12, .snooze = 9}};
 	loaded = ringing = over = false;
 	load_err = 0;
-	checked = -1;
+	checked = ring_after = -1;
+	told = behind = 0;
+	told_new = false;
 	armed = -2;
 	moved_s = moves_s = 0;
 	pending_n = 0;
@@ -711,6 +715,124 @@ static void check_many_reminders(void) {
 	unlink(PATH ".missed");
 }
 
+static void files_gone(void) {
+	unlink(PATH);
+	unlink(PATH ".reminders");
+	unlink(PATH ".reminded");
+	unlink(PATH ".missed");
+	unlink(PATH ".told");
+}
+
+static bool told_next(const char *text) {
+	bool is = item_shown && !strcmp(notice, text);
+	if (!is)
+		printf("notice: %s\n", item_shown ? notice : "none");
+	if (item_shown)
+		notice_read();
+	return is;
+}
+
+/* What was due while the phone had no power is told once it is on. */
+static void check_no_power(void) {
+	const int32_t day = (int32_t)(SEVEN / 86400);
+	const struct fw89_alarm a[2] = {{.minute = 420, .days = 0x7F, .on = true, .label = "Up"},
+	        {.minute = 450, .on = true, .label = "Bus"}};
+	struct fw89_reminder r[2] = {{.day = day, .minute = 480, .before = 0, .text = "Dentist"},
+	        {.day = day - 9, .minute = 510, .repeat = FW89_REMINDER_DAILY, .text = "Pill"}};
+	files_gone();
+	told_writes = 0;
+	now_s = SEVEN - 7200;
+	phone_starts();
+	assert(!fw89_alarms_set(a, 2) && !fw89_reminders_set(r, 2));
+	pass(3600);
+	assert(told_writes == 1); /* the first start's only: nothing was due */
+	now_s = SEVEN + 3 * 3600;
+	phone_starts();
+	assert(!rings && !ui_reminder_shown());
+	assert(told_next("7:00  Up") && told_next("7:30  Bus") && told_next("Dentist\ncal.today, 8:00") &&
+	        told_next("Pill\ncal.today, 8:30") && !item_shown);
+	assert(!f.alarms[1].on && rtc == SEVEN + 86400);
+	phone_starts();
+	assert(!notices && !rings);
+
+	/* What rang or showed, and was answered later than in its minute, isn't told again. */
+	now_s = SEVEN + 86400 - 5;
+	phone_starts();
+	pass(5 + 50);
+	assert(rings == 1);
+	now_s += 60;
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_NONE && !notices);
+	now_s = SEVEN + 86400 + 1800;
+	phone_starts();
+	assert(!notices && !rings);
+	/* Nor what was entered with a time that is past, or what the clock was set over. */
+	now_s = SEVEN + 86400 + 4 * 3600;
+	phone_starts();
+	assert(told_next("Pill\ncal.today, 8:30") && !item_shown);
+	struct fw89_alarm more[2] = {a[0], {.minute = 600, .days = 0x7F, .on = true}};
+	assert(!fw89_alarms_set(more, 2));
+	r[0] = (struct fw89_reminder){.day = day + 1, .minute = 630, .text = "Dentist"};
+	assert(!fw89_reminders_set(r, 2));
+	pass(1);
+	phone_starts();
+	assert(!notices);
+	now_s += 22 * 3600, moves_s += 22 * 3600;
+	pass(1);
+	phone_starts();
+	assert(!notices && !rings);
+
+	/* Off for long: the last of a daily one, and nothing that is older than three days. */
+	now_s = SEVEN + 9 * 86400 + 600;
+	r[0] = (struct fw89_reminder){.day = day + 9, .minute = 500, .text = "Old"};
+	r[1] = (struct fw89_reminder){.day = day + 11, .minute = 500, .text = "New"};
+	assert(!fw89_reminders_set(r, 2) && !fw89_alarms_set(a, 1));
+	phone_starts();
+	assert(told_next("7:00  Up") && !item_shown);
+	now_s = SEVEN + 13 * 86400 + 600;
+	phone_starts();
+	assert(told_next("7:00  Up") && !strncmp(notice, "New", 3));
+	read_notice();
+	assert(!item_shown);
+
+	/* The clock was lost with the battery: told when the network sets it. */
+	now_s = 1000000000;
+	phone_starts();
+	pass(60);
+	assert(!notices);
+	int64_t to = SEVEN + 14 * 86400 + 600;
+	moves_s += to - now_s, now_s = to;
+	pass(1);
+	assert(!rings && told_next("7:00  Up") && !item_shown);
+	phone_starts();
+	assert(!notices);
+
+	/* It went off while it rang. */
+	now_s = SEVEN + 15 * 86400 - 5;
+	phone_starts();
+	pass(10);
+	assert(rings == 1);
+	now_s += 7200;
+	phone_starts();
+	assert(!rings && told_next("7:00  Up") && !item_shown);
+
+	/* An FW89 before this one kept no such minute: nothing is told. */
+	unlink(PATH ".told");
+	told_writes = 0;
+	now_s = SEVEN + 16 * 86400 + 600;
+	phone_starts();
+	assert(!notices && told_writes == 1);
+	/* On the charger first: told once the phone is on. */
+	now_s = SEVEN + 17 * 86400 + 600;
+	phone_starts_as(CHARGE, 0);
+	pass(5);
+	assert(!notices && !rings);
+	now_s += 600;
+	phone_starts();
+	assert(told_next("7:00  Up") && !item_shown);
+	files_gone();
+}
+
 static void check_stock(void) {
 	static const struct stock_alarm seven = {
 	        .alarm = {.minute = 420, .days = 0x7F, .on = true}, .snooze = 5, .auto_snooze = true};
@@ -735,13 +857,11 @@ static void check_stock(void) {
 }
 
 int main(void) {
-	unlink(PATH);
-	unlink(PATH ".reminders");
-	unlink(PATH ".reminded");
-	unlink(PATH ".missed");
+	files_gone();
 	check_reminders();
 	check_snoozed_reminder();
 	check_many_reminders();
+	check_no_power();
 	check_stock();
 	check_files();
 	check_arming();
@@ -749,7 +869,6 @@ int main(void) {
 	check_keys();
 	check_unanswered();
 	check_alarm_mode();
-	unlink(PATH);
-	unlink(PATH ".missed");
+	files_gone();
 	return 0;
 }
