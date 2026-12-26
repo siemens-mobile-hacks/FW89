@@ -8,3 +8,5 @@ void telephony_sms_start(void);
 int telephony_sms_reference(void);
 int telephony_sms_reference_keep(uint8_t last);
 void telephony_sms_publish(struct bus *bus);
+/* A text that the SIM shows by itself, as a class 0 message. */
+void telephony_sms_card_text(const char *text);

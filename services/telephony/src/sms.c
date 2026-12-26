@@ -304,6 +304,22 @@ int telephony_sms_flash(struct telephony_sms *out) {
 	return out->id ? 0 : -ENOENT;
 }
 
+void telephony_sms_card_text(const char *text) {
+	size_t n = strlen(text);
+
+	if (n >= sizeof(flash.text)) {
+		n = sizeof(flash.text) - 1;
+		while (n && ((unsigned char)text[n] & 0xc0) == 0x80)
+			n--;
+	}
+	pthread_mutex_lock(&lock);
+	flash = (struct telephony_sms){.id = flash.id + 1, .number = "SIM"};
+	memcpy(flash.text, text, n);
+	beside_changed = true;
+	pthread_mutex_unlock(&lock);
+	telephony_status_wake();
+}
+
 static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size_t bytes) {
 	struct telephony_sms msg;
 	struct sms_parts parts;

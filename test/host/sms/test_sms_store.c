@@ -535,6 +535,12 @@ static void beside_the_list(void) {
 	assert(m.id == 1 && !strcmp(m.text, "H") && !strcmp(m.number, "+1234"));
 	assert(!short_message(0x41, 0xf0, 3, 'I') && !telephony_sms_flash(&m));
 	assert(m.id == 2 && !strcmp(m.text, "I") && messages() == before);
+	/* The SIM's own texts go the same way, cut at a character. */
+	char text[600];
+	memset(text, 'x', sizeof(text));
+	memcpy(text + 479, "\u0411", 3);
+	telephony_sms_card_text(text);
+	assert(!telephony_sms_flash(&m) && m.id == 3 && !strcmp(m.number, "SIM") && strlen(m.text) == 479);
 	telephony_sms_publish(bus);
 	held_notices = told;
 }

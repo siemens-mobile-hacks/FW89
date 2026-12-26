@@ -511,6 +511,28 @@ network starts is answered in `port/inproc/l23_ussd.c`, as the [stock](hw/stock-
   stock sends 81/2. A FACILITY while the user still writes ends the session with cause 98.
 - Such a session has the bit `TELEPHONY_USSD_NETWORK` in its id. The UI shows it; apps don't see it.
 
+## SIM Toolkit
+
+`third_party/siegsm/src/stk.c` talks to the card as the [stock](hw/stock-sim.md#6-sim-toolkit) does;
+`services/telephony/src/toolkit.c` gives it a thread while there is something to do, because a card may
+work for seconds (host tests `platform.test_stk`, `osmocom.sms_rp`, `telephony.toolkit`; emulator test
+`sim-menu`).
+
+- **Profile:** a phase 2+ card gets TERMINAL PROFILE once after each start, also after a reset that
+  [repaired a lost answer](hw/sim.md). It names only what is done: the menu, texts, polls and messages
+  for the card. No call control.
+- **Commands:** 91 xx after any command leads to FETCH. SET UP MENU, DISPLAY TEXT, MORE TIME, POLL
+  INTERVAL and POLLING OFF are done, any other is refused, and each gets one TERMINAL RESPONSE. After 32
+  in a row the rest waits for the card's next answer. The menu is kept for the SIM menu app. A text
+  outside the menu is shown like a class 0 message, from "SIM", and answered at once.
+- **Polls:** STATUS goes out only while a card asks for it, every 5 to 255 s as it asks. The stock polls
+  every 27 s anyway, so it never uses a longer interval.
+- **Messages for the card** (SMS-PP data download): with service 26, PID 7F or 7C and class 2 a message
+  goes to the card in an ENVELOPE and is neither stored nor shown. The network's answer waits for the
+  card's: RP-ACK or RP-ERROR, with its data in an SMS-DELIVER-REPORT. Without the service it is an
+  ordinary message.
+- REFRESH isn't done: files that the card changes by itself count from the next start of the card on.
+
 ## Cell broadcast
 
 `fw89_broadcast_subscribe` (service: `telephony_broadcast_subscribe`) replaces the session's list of
@@ -699,6 +721,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **SIM Toolkit:** the SIM's menu opens as before. With a card that asks for it, the log says
+  `telephony: SIM polls every … s`. An operator's update of the SIM over SMS arrives without a message
+  on the screen.
 - **The operator's name** on the home screen is the one the stock firmware shows with the same SIM,
   at home and, if possible, abroad.
 - **USSD with letters:** an operator's menu that asks for a word takes it. A message that the

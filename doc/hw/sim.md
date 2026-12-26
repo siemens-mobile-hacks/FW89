@@ -96,7 +96,7 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    clear one (A0628488, A0628484) are empty; so state 8 (A0CCAA64) waits for the user. After every CHV
    command, also a failed one, it reads the tries with STATUS (A0CED78E), and with none left it waits
    for the PUK in state 9 (A0CCAC16).
-9. A SIM menu command (TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE) comes from its own
+9. A Toolkit command (TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE) comes from its own
    thread. While layer23 has yet to fetch a response (9F xx), which the card drops at any other
    command, it waits without the lock: 0.5 s at most after the 9F xx, and it gives up with -EBUSY
    after 2 s of such waits. layer23 never waits for the menu.

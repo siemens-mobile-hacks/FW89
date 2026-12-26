@@ -39,6 +39,7 @@
 #include "status.h"
 #include "status_wake.h"
 #include "sms_internal.h"
+#include "toolkit.h"
 #include "ussd_internal.h"
 
 /* How often a card that failed is tried again while the stack runs without one. The stock tries
@@ -198,6 +199,7 @@ int telephony_status_init(void) {
 		.puk_result = on_puk_result,
 		.network_time = on_network_time,
 		.code_result = on_code_result,
+		.toolkit = telephony_toolkit_due,
 	};
 
 	return siegsm_init(&config);
@@ -645,6 +647,9 @@ static void *status_thread(void *arg) {
 		}
 		if (retry >= 0 && (wait < 0 || retry < wait))
 			wait = retry;
+		int poll_card = telephony_toolkit_poll();
+		if (poll_card >= 0 && (wait < 0 || poll_card < wait))
+			wait = poll_card;
 		if (call_view(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);

@@ -8,6 +8,9 @@ static struct l23_call stack_call;
 static struct l23_status stack_status;
 static unsigned hangups, rejects, clears, asks;
 static int pin_left = -1, dial_ret, reply;
+void telephony_toolkit_due(void *ctx) { (void)ctx; }
+int telephony_toolkit_poll(void) { return -1; }
+
 static struct telephony_pin_result pin_event, puk_event;
 static struct telephony_time time_event;
 static int puk_left = -1, puk_events, unblocks;
