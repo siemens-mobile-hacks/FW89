@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.78
+# FW89 SDK v0.79
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -238,6 +238,7 @@ version added, for choosing that oldest version.
 | 0.76 | `fw89_text_glyph` returns the built-in caption and body glyphs and metrics for drawing on worker-owned surfaces. |
 | 0.77 | `FW89_CAPTURE_RATE_WIDE`: the microphone at 16 kHz |
 | 0.78 | `FW89_SYS_SLIDER_SOUNDS`: a tone when the slider opens or closes |
+| 0.79 | A row with both `num` and `icon` shows the number before the icon; the number alone before |
 
 ## The function table and the exports
 
