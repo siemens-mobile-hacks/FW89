@@ -179,6 +179,9 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   (`osmocom.gmm_capability`).
 - **Random access.** Non-combined cells allow all 51 frames; combined cells T3 4–5, 14–36 and 45–46
   ([TS 45.002 §7](https://www.etsi.org/deliver/etsi_ts/145000_145099/145002/17.00.00_60/ts_145002v170000p.pdf)).
+- **No answer to a request.** The phone takes another suitable cell if it knows one, as the
+  [stock](hw/gsm-layer3.md#access-to-a-cell), and doesn't come back for 15 s. Without one it stays.
+  A location update is repeated after 4 s on the cell it is on then.
 - **Assignment.** Fixed and hopping SDCCH, TCH/F and PDCH, with timed frequency changes. Common
   channels stay on the BCCH carrier. `test_hopping` checks the hopping sequence against libosmocore.
   No live hopping cell has been available.
@@ -630,3 +633,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
   take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
   not show the same frame twice 220 ms apart.
+- **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
+  (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
+  the call or update works at the next try.

@@ -19,6 +19,16 @@ air: there is no 2G network to test on.
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
 
+## Access to a cell
+
+The channel request runs in state 3, and in state 4 after an IMMEDIATE ASSIGNMENT REJECT. The end of
+T3126 is message 0x27; the tables of the two states (A10024E8, A1002550) give it to different handlers.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| No answer until T3126 ends | the request fails and another cell is asked for, for 10 s, whatever its C2 | A0E3C98E, A0E3C920, A0DA9894 |
+| Rejected, and no assignment until T3126 ends | the request fails; the phone stays on the cell | A0E3C9A8, A0E3C920 |
+
 ## The signalling link
 
 LAPDm on the main channel (SAPI 0). A0DA5B2A counts T200 down once per block of the channel, from the
