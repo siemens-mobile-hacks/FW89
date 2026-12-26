@@ -272,6 +272,7 @@ ask for a second MM connection during speech.
   measurement period (104 frames, 480 ms) to RR, with RR's one-second timer as the fallback. SACCH
   holds a second block for SAPI 3 behind a queued report; a newer report replaces an unsent one.
 - **Caller ID, DTMF, hold and resume** go through MNCC.
+- **Data and fax calls** are refused with cause 88, incompatible destination; the phone does not ring.
 - **No answer from the network.** The call ends 30 s after CALL PROCEEDING without ringing, unless the
   network says that it plays its own tones or an announcement. The call screen ends at the first
   timer; DISCONNECT, RELEASE and its one repeat go on without it. Timers:

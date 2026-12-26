@@ -59,3 +59,4 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | No answer to RELEASE | repeated once after **30 s** (T308); after another 30 s the call is dropped | A0E2AA7E |
 | STATUS with call state 0 | the network has no such call: RELEASE COMPLETE with cause **101**, and the call ends | A0F00274 |
 | EMERGENCY SETUP | has the bearer capability of a speech call. The emergency category is sent only when the USIM's list gives one; a GSM SIM's has none | A0D34554 |
+| Offered data or fax call | each parameter of the bearer is checked before the call is confirmed; the stock carries data, FW89 does not | A0D35688 |
