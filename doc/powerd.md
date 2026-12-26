@@ -262,6 +262,8 @@ Not used, and why:
 **Open:**
 - To test on a phone: a call of some minutes on battery; the `empty voltage` lines should settle near the
   pair at the start, when that came from the stock.
+- To test on a phone: after a call, `battery collapses` lines should be rare; many of them on a good
+  battery would mean that the collapse voltage is reached by a normal burst's sag.
 - To confirm on a phone: the screen's real sag (under 20 mV in one EL71 log), and that a minute with
   the screen off is enough rest for the readings to stand for the rested voltage.
 - Whether the floor leaves enough margin for flash writes on an aged cell.
@@ -270,10 +272,6 @@ Not used, and why:
   plug-in. The drop came only without charge current, so the battery was under an extra load or
   behind a resistance (a re-seated battery, or a load left on by the reset). The codes in the
   start's lines will tell a conversion from a real voltage.
-- Keeping the gauge across a restart (proposed, not decided), used only if the first readings'
-  level is within about 15 points: in noinit SRAM (survives a reset, not a PMIC switch-off; which
-  blocks a real SCU reset clears is unknown, [hw/watchdog.md](hw/watchdog.md) fact 26), or in
-  `/data` at switch-off and every few minutes (a flash write per record; the RTC gives its age).
 
 ## Alerts and switch-off
 

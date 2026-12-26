@@ -182,6 +182,8 @@ DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery wa
   line now names the check that failed.
 - What bit 3 of TURNOFF_REASON records on the S75.
 - SGOLD phones have no turn-off record and no crash sound ([sgold-parity.md](sgold-parity.md)).
+- To test on a phone: a crash during a call or while registering. `crash: stopped radio=1` must come
+  first, and the phone must not warm up or disturb a speaker nearby while it stands still.
 
 ## Tests
 

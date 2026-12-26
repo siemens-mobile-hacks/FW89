@@ -281,3 +281,10 @@ None of these blocks FW89's parity with the stock (D98); no current meter was av
 - What switched an EL71 off silently while charging (fact 60).
 - Fact 27's flags, and source 1 of fact 23.
 - For the S75 and S68: a stock trace with a charger, to see the one write of fact 66 on the bus.
+
+## To test on a phone
+
+- Charging during a call: the cycle's in-pulse L must not fall with the transmit bursts (their samples
+  are marked and left out), and the charging log's duty stays as without a call.
+- That the tick moves out of the burst: after a marked sample one tick is 2 ms short, so marked
+  samples should be few and never fill a whole cycle during a call.

@@ -42,11 +42,11 @@ in.
 
 The pulsed path regulates on L (facts 37, 54 in [charging.md](charging.md)). At duty 91–95 the
 current is off one OS tick (4.6 ms) of every 104.6 ms (fact 55). The image took L only from a
-reading at the end of each off period, after ≥ 10 ms without current. In the log L rose 3797 → 4099
-mV while H rose 4149 → 4576 mV; e stayed between −400 and −100 mV, so the duty stayed at the cap of
-95 for 140 s until the PMIC raised battery overvoltage (fact 70). The 400–500 mV between H and L is
-the drop across the cell's resistance, contacts and protection at the PMIC's code-5 current: large
-on this pack.
+reading at the end of each off period, after ≥ 10 ms without current. In the log L rose 3797 →
+4099 mV while H rose 4149 → 4576 mV; e stayed between −400 and −100 mV, so the duty stayed at the
+cap of 95 for 140 s until the PMIC raised battery overvoltage (fact 70). The 400–500 mV between H
+and L is the drop across the cell's resistance, contacts and protection at the PMIC's code-5
+current: large on this pack.
 
 The stock's L is the lowest no-load sample of its AMC cycle, and when it samples depends on the
 phone's mode ([charging.md](charging.md) facts 69–75):
