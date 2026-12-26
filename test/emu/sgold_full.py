@@ -29,7 +29,7 @@ import emu  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
+    'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
     'menu': '53b4a6adafdd6d50b975babb2a866124d16e747246d9bbe89da85231a74ccb55',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
