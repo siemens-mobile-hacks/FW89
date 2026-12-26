@@ -200,11 +200,18 @@ def wireless(sound, name, rate, tmp, kind, load, keep):
     heard = bt_air.follow(media, rate)
     held = [(a, b) for a, b in list(sound.air.held) if b >= media[0][0]]
     dry = [t for t in heard.dry if not sound.air.excuses(t)]
+    stopped = [b for _, b in list(sound.air.stopped) if b >= media[0][0]]
     print(f'  headset: {len(media)} packets, {heard.length:.1f} s, {heard.lost} lost, buffer ran dry '
           f'{len(heard.dry)} times, lowest {heard.low_ms} ms')
+    if dry:
+        print('  dry at ' + ', '.join(f'{t - media[0][0]:.2f} s' for t in dry[:20]))
     if held:
         print(f'  the host held the headset up {len(held)} times, for up to '
-              f'{max(b - a for a, b in held) * 1000:.0f} ms: {len(heard.dry) - len(dry)} of these gaps')
+              f'{max(b - a for a, b in held) * 1000:.0f} ms: '
+              f'{sum(bt_air.near(t, held) for t in heard.dry)} of these gaps')
+    if stopped:
+        print(f'  the radio stood still {len(stopped)} times for {sound.air.stall:.1f} s: '
+              f'{sum(bt_air.near(t, sound.air.stopped) for t in heard.dry)} of these gaps')
     if keep:
         shutil.copy(out, ROOT / 'build/run' / name / f'{kind}-{load}.wav')
     bad = [f'{heard.lost} packets lost'] * bool(heard.lost) + [f'ran dry {len(dry)} times'] * bool(dry)
@@ -443,7 +450,8 @@ def main():
     ap.add_argument('--keep-wav', action='store_true')
     ap.add_argument('--cfg', default='', help='lines of fw89-test.cfg, separated by ";"')
     ap.add_argument('--controls', type=int, default=0, metavar='N')
-    ap.add_argument('--air', default='150,5', help='a headset: the air stands still for MS every S seconds')
+    ap.add_argument('--air', default='150,5', help='a headset: the air stands still for MS every S seconds; '
+                    'after more than 500 ms the sound must be whole again within 1.5 s')
     a = ap.parse_args()
     name = a.name or f'{ROOT.name}-playback-{a.board}'
     if not a.no_memory_timing:

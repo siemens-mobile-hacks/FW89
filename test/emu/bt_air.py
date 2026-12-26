@@ -26,6 +26,8 @@ SLOT = 625e-6
 AIR = ((27, 2), (183, 4), (339, 6))
 
 HELD_S = 0.06  # the headset's side was this late: the host's doing
+STOP_S = 0.5   # a stall no buffer covers
+SETTLE_S = 1.5 # after either the sound is whole again
 
 PHONE_US = emu.phone_us
 
@@ -59,7 +61,9 @@ class Clock:
     def now(self):
         host, phone, rate = self.at
         with self.lock:
-            self.last = max(self.last, phone + (time.monotonic() - host) * rate)
+            # No further than HELD_S: when the host holds the emulator up, a reading is seconds late,
+            # and a clock that had run on would stand still until the phone has caught up.
+            self.last = max(self.last, phone + min((time.monotonic() - host) * rate, HELD_S))
             return self.last
 
 
@@ -73,13 +77,19 @@ def exactly(sock, n):
     return data
 
 
+def near(t, times):
+    return any(a <= t <= b + SETTLE_S for a, b in list(times))
+
+
 class Radio:
     def __init__(self, path, server, clock, stall_ms=0, every_s=0, repeat=0.0):
         self.path, self.server, self.clock = path, server, clock
         self.stall, self.every, self.repeat = stall_ms / 1000, every_s, repeat
         self.free = 0.0       # when the air is free again
+        self.due = every_s    # the next stall
         self.stalls = self.packets = 0
         self.held = []        # (from, to) by the phone's clock
+        self.stopped = []     # the same, of stalls longer than any headset's buffer
         self.sent = collections.deque()  # when btvirt got each packet whose buffer it still has
         self.listener = socket.socket(socket.AF_UNIX)
         self.listener.bind(str(path))
@@ -100,8 +110,8 @@ class Radio:
             self.late(last)
 
     def excuses(self, t):
-        """Whether the host had held the headset up shortly before T."""
-        return any(a <= t <= b + 1.5 for a, b in list(self.held))
+        """Whether the host had held the headset up shortly before T, or the air had stopped."""
+        return near(t, self.held) or near(t, self.stopped)
 
     def serve(self):
         while True:
@@ -172,8 +182,11 @@ class Radio:
             data = exactly(phone, size)
             now = self.clock.now()
             slots = next((s for most, s in AIR if size <= most), AIR[-1][1])
-            if self.every and int(self.free / self.every) != int(now / self.every):
+            if self.every and now >= self.due:
+                self.due = max(self.due, now - self.every) + self.every
                 self.free = max(self.free, now) + self.stall
+                if self.stall > STOP_S:
+                    self.stopped.append((now, self.free))
                 self.stalls += 1
             self.free = max(self.free, now) + slots * SLOT * (1 + self.repeat)
             self.packets += 1
