@@ -1141,7 +1141,7 @@ int main(int argc, char *argv[]) {
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
 			sdk_port_set_dirs(out, out);
-			if (speed_write(7, ""))
+			if (speed_write(7, NULL))
 				fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
@@ -1155,7 +1155,7 @@ int main(int argc, char *argv[]) {
 			remove(file);
 			sdk_port_set_dirs(dir, dir);
 			for (unsigned i = 1; i <= 9; i++)
-				if (speed_write(i, ""))
+				if (speed_write(i, NULL))
 					fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.81
+# FW89 SDK v0.84
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -242,6 +242,7 @@ version added, for choosing that oldest version.
 | 0.80 | `fw89_video_over`: text over the pictures of `fw89_video_frame_direct` |
 | 0.81 | `FW89_ROW_DENSE`: list rows of one caption line; `fw89_textview_dense`: a text page in the log's font; `fw89_list_follow`: the focus stays on its row, and the row on its place, when a list changed |
 | 0.83 | the stock's SRT tones: `.srt` files in `fw89_file_kind`, `stock:N` ringtones in `sound.h` |
+| 0.84 | A row with both `num` and `icon` shows the number before the icon; the number alone before |
 
 ## The function table and the exports
 

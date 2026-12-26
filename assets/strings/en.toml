@@ -1531,7 +1531,30 @@ key = "Key"
 empty = "Unassigned"
 invalid = "Enter digits with an optional leading +."
 clear = "Clear assignment?"
-finish = "Finish editing first"
+on_idle = "Opens when held on the idle screen"
+
+[mainmenu]
+name = "Main menu"
+empty = "Empty"
+assign = "Assign"
+change = "Change"
+move = "Move"
+moving = "Move"
+remove = "Remove"
+reset = "Reset menu"
+reset_ask = "Reset the main menu?"
+reset_text = "Every place gets its default back."
+reset_ok = "Reset"
+in_other = "Now in Other (*)"
+failed = "The main menu can't be saved"
+
+[target]
+app = "App"
+page = "Settings page"
+none_found = "Nothing found"
+card_out = "{name} is on the memory card. Insert the card."
+deleted = "{name} was deleted or moved."
+no_page = "{name} isn't in this version."
 
 [shot]
 saved = "Screenshot saved"

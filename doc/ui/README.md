@@ -103,7 +103,7 @@ in the tokens (the scaled CJK caption face is generated from it).
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
   position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
   that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
-  rows directly in Library, Settings, Developer, Other and Speed dial. A row may lead with a picture
+  rows directly in Library, Settings, Developer, Other, Speed dial and Main menu. A row may lead with a picture
   instead of an icon (`fw89_row.image`: a game's icon in Apps): fitted to the cover thumb's square
   (22/36 px; 18/30 px in a one-line row, `FW89_SIZE_ROW_IMAGE`) on a raised tile, a picture up to half that size grown by whole pixels; the rows
   without one keep their icon centred in the same square (`FW89_ROW_IMAGE`), so the text lines up.
@@ -221,15 +221,35 @@ screen adds to the conventions above.
 
 ### Main menu
 
-The title identifies the selected tile. Use the arrows and Centre or press the
-corresponding keypad key. Empty positions do nothing.
+The title names the selected tile, or says *Empty*. Use the arrows and Centre, or press the key of
+the tile. Every place but `*` can be changed; these are the defaults:
 
 | Left | Middle | Right |
 |---|---|---|
-| 1 — | 2 Developer | 3 Browser |
+| 1 Contacts | 2 Developer | 3 Browser |
 | 4 Camera (where available) | 5 Messages | 6 App store (not on the SGOLD phones) |
 | 7 Apps | 8 Mediaplayer | 9 — |
 | * Other | 0 File Explorer | # Settings |
+
+A place whose app the phone's image doesn't have (Camera on the S68, the App store on the SGOLD
+phones) is empty.
+
+- **Changing it:** *Options* (left softkey) on a tile: *Change* (*Assign* on an empty place) opens
+  the picker of [targets](#targets), *Move*, *Remove*, and *Reset menu*, which asks first. While a
+  tile is moved it follows the cursor, the title says so, and Centre or a key makes the two places
+  change their targets; Cancel leaves everything as it was. On an empty place the key only selects
+  it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
+  places is in Settings → Display → Main menu (`apps/mainmenu`, screen `layout`), with *Change*,
+  *Remove* and *Reset menu*.
+- **Other** has everything of the image that the menu doesn't show, About first, then by name in the
+  interface's language. An app taken out of the menu is there again (a toast says so), one put into
+  the menu leaves it. *Enter PIN* or *Enter PUK* is above About while the SIM waits for it, and the
+  SIM menu is listed when the SIM has one. A new app of the image needs no entry of its own
+  (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
+  no place for are listed in Apps, whether they are in the menu or not.
+- **Storage:** `/data/fw89var/apps/mainmenu.layout` holds only the places the user changed, so a new
+  default reaches the others with an update. It is checked and replaced whole: a damaged file gives
+  the defaults. Settings → Reset settings resets the menu too.
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
@@ -246,9 +266,11 @@ page in the log font (`fw89_textview_dense()`): its text, number, code, time and
 crash the registers, and from FW89 the report: its part records joined, the last log lines and the
 dump. `apps/developer/dense.c` makes the report fit: no empty lines, the seconds up instead of each
 line's stamp, registers and the stack four words a line (two on the narrow screens), and `*` for
-stack lines equal to the one above. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
-remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
-Files.
+stack lines equal to the one above. Goldens `developer-*` (`test/ui/developer.walk`). File viewers
+open from Files.
+
+The walks of the menu, Other, the picker and speed dial are `test/ui/menu.walk` (goldens `menu-*`)
+and `test/emu/menu.walk`.
 
 Camera → Settings (left softkey): Resolution, Quality, File format, Video size and Video format
 (MPEG-4 (MP4), the default, or Motion JPEG (AVI)) where video is available, and Save
@@ -263,23 +285,50 @@ now. The S68 has no camera and leaves this position empty. On the EL71 and E71 a
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.
 
+### Targets
+
+What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
+`ui/appmgr/target.c`). The picker (`apps/mainmenu/pick.c`) is the same for both:
+
+| Id | Screen | Keys |
+|---|---|---|
+| `target` | *From contacts* (with contacts in the phone) and *Enter number*, for speed dial only; *App*; *Settings page* | centre or the digit |
+| `targets` | The apps by name: the image's, the installed packages and the Java programs. Or the pages of Settings in its menus' order, each with the page it is on below. A pill shows the digits searched for | 0–9 search, as in Contacts: the start of any word. Right softkey *Clear* takes a digit back, then *Back*. Centre chooses |
+
+- **Names, not positions:** a target is saved as `tel:NUMBER`, `app:ID`, `java:PATH` or `set:PAGE`,
+  with the name it had, so a restart or an update of the app changes nothing. The page ids are in
+  `pages` (`ui/appmgr/target.c`) and never get another meaning.
+- **The list opens at once:** the Java programs come from the cached list that Apps shows too
+  (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
+  programs of one title have their files' names. They have the Java icon, not their own.
+- **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
+  settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
+  one device. Back from a page opened this way leaves Settings.
+- **One that is gone** (its package uninstalled, its jar deleted, the card out) stays, dimmed, under
+  the name it had; opening it says what is wrong. It works again when the app or the card is back,
+  and can be changed or removed. While packages are written they count as present.
+
 ### Speed dial
 
-Hold a digit from 1 to 9 on the idle screen or as the first digit of an empty
-dialler. An empty slot opens the number editor. Saving a number assigns the
-key without making a call. Holding an assigned key calls the number through
-the normal dialler. Holding 0 still enters +. A long press after another
-digit leaves the typed number alone.
+Hold a digit from 1 to 9 on the idle screen: a number is called through the normal dialler, an app
+or a settings page opens, and Back returns to the idle screen. A key without a target opens the
+[picker](#targets) for it; choosing assigns the key, a toast names it, and nothing is called or
+opened. Holding 0 still enters +.
 
-In Other → Speed dial, press a digit or choose its row to assign, edit or
-clear the number. Clearing requires confirmation. Slots accept digits and
-an optional leading +, up to 32 characters. Each slot has its own checked
-file in `/data/fw89var/apps/speeddial.N`. With contacts in the phone, a slot can
-be filled *From contacts*, and shows the name of its number.
+Held as the first digit of an empty dialler that was opened with Send, a digit calls its number, or
+opens the picker if it has none.
+A digit of an app or a page stays typed there, as the dialler is for numbers, and a toast says
+where it works. A long press after another digit leaves the typed number alone.
+
+Other → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
+number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits with an optional
+leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
+`/data/fw89var/apps/speeddial.N`; a number is stored in a form older firmware reads too, any other
+target in a second one. Reset settings clears the keys of apps and pages and keeps the numbers.
 
 ### Contacts
 
-`apps/contacts` is in Other, and Down in the dialler opens it. The list is the SDK's
+`apps/contacts` is at 1 in the main menu, and Down in the dialler opens it. The list is the SDK's
 (`fw89_contact_pick`, `ui/sdk/contact_pick.c`); Messages and Speed dial choose numbers from the same
 one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 
@@ -836,7 +885,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper or either toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper or either toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |

@@ -281,6 +281,8 @@ static void call_build(fw89_screen *s) {
 	call_softkeys(s);
 }
 
+static unsigned dial_from_idle; /* the key press that opened the dialler (ui_appmgr_presses) */
+
 /* A call that is over does not lead back into the dialler with its number. */
 static void dial_forget(void) {
 	ui_ussd_close();
@@ -558,25 +560,37 @@ static void dial_to_contacts(void) {
 		ui_show_front();
 }
 
+/* A digit held as the first of a number (doc/ui/README.md, "Speed dial"). */
+static void speed_key(unsigned key) {
+	static struct fw89_target t;
+	const char *number;
+	if (speed_read(key, &t)) {
+		ui_error_show(ui_tr("tools.failed"));
+	} else if ((number = fw89_target_is(t.id, FW89_TARGET_NUMBER))) {
+		strcpy(dial_number, number);
+		dial_typed();
+		dial_now();
+	} else if (t.id[0] && ui_appmgr_presses() != dial_from_idle) {
+		/* In the dialler digits are for numbers: this one stays typed. */
+		ui_toast_show(ui_tr("speeddial.on_idle"), FW89_ICON_INFO);
+	} else {
+		char digit[] = {(char)('0' + key), 0};
+		dial_forget();
+		ui_show_front();
+		if (t.id[0])
+			fw89_target_open(&t);
+		else
+			ui_app_launch("speeddial", digit, true);
+	}
+}
+
 static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
 	int d = fw89_key_digit(k);
 	size_t n = strlen(dial_number);
 
 	if (UI_HAS_GSM && k->type == FW89_KEY_LONG && d > 0 && n == 1 && dial_number[0] == '0' + d) {
-		char number[FW89_NUMBER_MAX + 1];
-		if (speed_read(d, number)) {
-			ui_error_show(ui_tr("tools.failed"));
-		} else if (number[0]) {
-			strcpy(dial_number, number);
-			dial_typed();
-			dial_now();
-		} else {
-			char digit[] = {dial_number[0], 0};
-			dial_forget();
-			if (fw89_app_start("speeddial", digit))
-				ui_show_front();
-		}
+		speed_key((unsigned)d);
 		return true;
 	}
 	if (k->type == FW89_KEY_LONG && d == 0) {
@@ -664,6 +678,7 @@ void ui_call_init(void) {
 
 /* The idle screen's digit (or the Send key with NULL): the dialler, with that digit typed. */
 void ui_call_open_dialler(const char *digit) {
+	dial_from_idle = ui_appmgr_presses();
 	if (digit && strlen(dial_number) < sizeof(dial_number) - 1)
 		strcat(dial_number, digit);
 	else if (!digit)

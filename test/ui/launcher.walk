@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 key center
-key 1                                              # an empty place
+key 1                                              # an empty place: this image has no Contacts
 expect menu
 key 4
 expect camera/probe
@@ -49,11 +49,11 @@ key star
 key 3
 expect menu
 key 1
-expect terminal/probe
+expect about/probe
 key soft_right
 expect menu
 key 2
-expect about/probe
+expect terminal/probe
 key soft_right
 expect menu
 key soft_right

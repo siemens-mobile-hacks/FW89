@@ -7,13 +7,12 @@ cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
 key center
 key star
-key down
+key up
 key center
 expect world_time/world-time
 shot world-time
 key soft_right
-key up
-key center
+key 2
 expect countdown/countdown
 key center                                         # five minutes
 elapse 298000
@@ -42,7 +41,6 @@ key soft_right
 key soft_right
 expect menu
 # A date is typed as the title says, without its dots.
-key down
 key down
 key center
 expect date_calc/date-calc

@@ -16,6 +16,7 @@
 
 #include <fw89/contacts.h>
 #include <fw89/fs.h>
+#include <fw89/system/target.h>
 #include <fw89/timer.h>
 
 #include "vcard.h"
@@ -324,13 +325,19 @@ static bool starts(const char *name, const char *query) {
 	return true;
 }
 
-static bool found(const struct fw89_contact *c, const char *query, bool numbers) {
+bool fw89_name_matches(const char *name, const char *query) {
 	bool word = true;
-	for (const char *s = c->name; *s; s++) {
+	for (const char *s = name; *s; s++) {
 		if (word && starts(s, query))
 			return true;
 		word = strchr(" -.,(\"'/", *s) != NULL;
 	}
+	return false;
+}
+
+static bool found(const struct fw89_contact *c, const char *query, bool numbers) {
+	if (fw89_name_matches(c->name, query))
+		return true;
 	for (unsigned i = 0; numbers && i < FW89_CONTACT_NUMBERS; i++)
 		if (strstr(c->numbers[i].number, query))
 			return true;

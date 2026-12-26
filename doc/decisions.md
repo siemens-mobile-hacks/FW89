@@ -1619,3 +1619,16 @@ Details: [storage.md](storage.md).
   copy thousands of switches.
 
 Details: [storage.md](storage.md).
+
+## D171. The main menu and speed dial open named targets, and Other has the rest
+
+- **A place or a key stores a name** (`app:`, `java:`, `set:`, and `tel:` for speed dial), never a position, so
+  it holds over updates. A target that isn't there is dimmed, says why, and comes back by itself.
+- **Only what the user changed is stored**, so a new default reaches everyone who left that place alone.
+- **`*` is always Other**: About, then by name every app of the image that the menu doesn't show. Packages
+  and Java programs are in Apps instead, also while the menu shows them.
+- **In the dialler digits are for numbers**: a held digit opens an app or a page only from the idle screen.
+- Rows that act at once (Reset settings, Erase drives, Drive sizes) can't be targets.
+- Reset settings clears the menu and the keys for apps and pages; phone numbers stay.
+
+Details: [ui/README.md](ui/README.md#targets).

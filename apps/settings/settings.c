@@ -331,6 +331,7 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
+	D_MENU,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -370,6 +371,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_SQUARES_FOUR;
 		r->label = fw89_tr("icons.title");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_MENU) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_LIST;
+		r->label = fw89_tr("mainmenu.name");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -415,6 +423,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
+	else if (row == D_MENU)
+		fw89_app_start("mainmenu", NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM) {
@@ -804,7 +814,7 @@ static bool shots_chosen(fw89_screen *s, const char *path, void *ctx) {
 }
 
 /* Screenshot location (fw89_screenshot_folder): the folder picker, from the folder in use. */
-static void shots_pick(fw89_screen *s) {
+static void shots_pick(fw89_app *app) {
 	char at[256];
 	fw89_screenshot_folder(at, sizeof(at));
 	struct fw89_folder_pick def = {.title = fw89_tr("settings.shots"),
@@ -813,7 +823,7 @@ static void shots_pick(fw89_screen *s) {
 	        .reset_sub = fw89_tr("settings.shots_default"),
 	        .new_folder = true,
 	        .done = shots_chosen};
-	fw89_folder_pick(fw89_screen_app(s), &def, NULL);
+	fw89_folder_pick(app, &def, NULL);
 }
 
 #ifndef FW89_SGOLD_FULL
@@ -898,7 +908,7 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 	}
 #endif
 	if (row == M_SHOTS) {
-		shots_pick(s);
+		shots_pick(fw89_screen_app(s));
 		return;
 	}
 #ifdef FW89_ERASE_DRIVES
@@ -1185,10 +1195,113 @@ static int settings_create(fw89_app *app) {
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 
-/* "theme:PATH" installs a colour scheme's file, "icons:PATH" an icon pack's, "bt..." is
+static void push_sound(fw89_app *app) {
+	fw89_screen_push(app, &sound_def, NULL);
+}
+static void push_normal(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_NORMAL);
+}
+static void push_meeting(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_MEETING);
+}
+static void push_outdoors(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_OUTDOORS);
+}
+static void push_silent(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_SILENT);
+}
+static void push_call_tone(fw89_app *app) {
+	fw89_ringtone_pick(app, 0);
+}
+static void push_message_tone(fw89_app *app) {
+	fw89_ringtone_pick(app, 1);
+}
+static void push_equalizer(fw89_app *app) {
+	fw89_screen_push(app, &eq_def, NULL);
+}
+static void push_display(fw89_app *app) {
+	fw89_screen_push(app, &display_def, NULL);
+}
+static void push_backlight(fw89_app *app) {
+	fw89_screen_push(app, &backlight_def, NULL);
+}
+static void push_app_icons(fw89_app *app) {
+	icon_packs_group_push(app, FW89_ICONS_APPS);
+}
+static void push_system_icons(fw89_app *app) {
+	icon_packs_group_push(app, FW89_ICONS_SYSTEM);
+}
+static void push_status_icons(fw89_app *app) {
+	icon_packs_group_push(app, FW89_ICONS_STATUS);
+}
+static void push_date(fw89_app *app) {
+	datetime_edit_push(app, true);
+}
+static void push_time(fw89_app *app) {
+	datetime_edit_push(app, false);
+}
+static void push_language(fw89_app *app) {
+	fw89_screen_push(app, &language_def, NULL);
+}
+static void push_dictionary(fw89_app *app) {
+	fw89_screen_push(app, &dictionary, NULL);
+}
+static void push_keypad(fw89_app *app) {
+	fw89_screen_push(app, &keypad_def, NULL);
+}
+static void push_storage(fw89_app *app) {
+	fw89_screen_push(app, &storage_def, NULL);
+}
+static void push_processor(fw89_app *app) {
+	fw89_screen_push(app, &processor_def, NULL);
+}
+
+/* The pages of fw89_settings_page_at() that are Settings' own. */
+static const struct {
+	const char *id;
+	void (*push)(fw89_app *app);
+} pages[] = {
+        {"sound", push_sound},
+        {"sound/profile", profiles_push},
+        {"sound/profile/normal", push_normal},
+        {"sound/profile/meeting", push_meeting},
+        {"sound/profile/outdoors", push_outdoors},
+        {"sound/profile/silent", push_silent},
+        {"sound/call", push_call_tone},
+        {"sound/message", push_message_tone},
+        {"sound/equalizer", push_equalizer},
+        {"display", push_display},
+        {"display/backlight", push_backlight},
+        {"display/theme", themes_push},
+        {"display/icons", icon_packs_push},
+        {"display/icons/apps", push_app_icons},
+        {"display/icons/system", push_system_icons},
+        {"display/icons/status", push_status_icons},
+        {"time", datetime_push},
+        {"time/date", push_date},
+        {"time/time", push_time},
+        {"language", push_language},
+        {"language/dictionary", push_dictionary},
+        {"lock", push_keypad},
+        {"storage", push_storage},
+        {"storage/screenshots", shots_pick},
+        {"processor", push_processor},
+        {"bluetooth", bt_push},
+        {"bluetooth/phone", bt_phone_push},
+};
+
+static void open_page(fw89_app *app, const char *id) {
+	for (unsigned i = 0; i < sizeof(pages) / sizeof(pages[0]); i++)
+		if (!strcmp(pages[i].id, id))
+			pages[i].push(app);
+}
+
+/* "page:ID" opens a page (fw89_settings_page_at), "theme:PATH" installs a colour scheme's file, "icons:PATH" an icon pack's, "bt..." is
    Bluetooth's. */
 static void settings_open(fw89_app *app, const char *arg) {
-	if (!strncmp(arg, "theme:", 6))
+	if (!strncmp(arg, "page:", 5))
+		open_page(app, arg + 5);
+	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);

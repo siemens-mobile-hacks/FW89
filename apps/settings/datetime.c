@@ -400,6 +400,10 @@ static const struct fw89_screen_def datetime_def = {.id = "date-time",
         .activate = datetime_activate,
         .destroy = datetime_destroy};
 
+void datetime_edit_push(fw89_app *app, bool date) {
+	editor_push(app, date);
+}
+
 void datetime_push(fw89_app *app) {
 	fw89_screen_push(app, &datetime_def, NULL);
 }

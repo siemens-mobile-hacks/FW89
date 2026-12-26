@@ -25,7 +25,9 @@
 #include "audiod/service.h"
 #include "audiod/capture.h"
 #include "bus/bus.h"
+#ifdef FW89_TELEPHONY
 #include <telephony/telephony.h>
+#endif
 #include "debug_cmd.h"
 
 #define TIMEOUT_MS 10000

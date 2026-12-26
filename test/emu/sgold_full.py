@@ -30,7 +30,7 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': 'f03c5b8a1857558cd8d26039c3dad5a06f1e2bc4571c7d0253b2453a503aab7c',
-    'menu': '9da9e1a26c23e27ce347a9ab7189deaf6de4bb8a82903366bf24e538a2f10aa6',
+    'menu': '53b4a6adafdd6d50b975babb2a866124d16e747246d9bbe89da85231a74ccb55',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
@@ -53,11 +53,11 @@ RAM_SCREENS = {
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
-    'menu': '7c9b223552cceeec78463002899cbee8ddf7d20647a84386b44a08252d1bdb9b',
+    'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
     'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 3 Browser, 7 Apps, 8 Music, 0 Files, # Settings.
-KEYS = {'browser': '3', 'terminal': 'kp_multiply 1', 'apps': '7', 'music': '8', 'files': '0',
+KEYS = {'browser': '3', 'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
         'settings': 'kp_divide'}
 # Skip the clock, date, the blinking terminal cursor and Phone's free space, which changes with
 # the logs written.

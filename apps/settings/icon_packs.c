@@ -305,8 +305,12 @@ static void groups_build(fw89_screen *s) {
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
+void icon_packs_group_push(fw89_app *app, enum fw89_icon_group group) {
+	fw89_screen_push(app, &packs_def, (void *)(uintptr_t)group);
+}
+
 static void groups_activate(fw89_screen *s, unsigned row) {
-	fw89_screen_push(fw89_screen_app(s), &packs_def, (void *)(uintptr_t)row);
+	icon_packs_group_push(fw89_screen_app(s), (enum fw89_icon_group)row);
 }
 
 static const struct fw89_screen_def groups_def = {
