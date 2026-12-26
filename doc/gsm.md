@@ -564,7 +564,7 @@ up only while the context is active.
   message is answered on the old channel, and the timing advance, its index and the power wait too. No block
   that was prepared for the old channel, and no answer to a poll there, goes out after it. A message that
   can't be used as a whole changes nothing or ends the TBFs. The phone has one timeslot. Tests:
-  `osmocom.packet_order_*`, `osmocom.packet_carriers`, `osmocom.l1_bridge`, `platform.test_l1_pdch_switch`.
+  `osmocom.packet_order_*`, `osmocom.packet_change_*`, `osmocom.packet_carriers`, `osmocom.l1_bridge`, `platform.test_l1_pdch_switch`.
 - **The network ends a transfer** with PACKET TBF RELEASE or PACKET PDCH RELEASE. The phone stops at once, apart
   from the acknowledgement asked for; packets that wait ask for a new TBF. A normal release lets the packet that
   is being sent go out. After a PACKET ACCESS REJECT the next request waits for the time in the message; another

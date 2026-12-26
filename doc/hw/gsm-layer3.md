@@ -309,9 +309,9 @@ A0E0B8F0, A0E0B86C), if flag A8F2380F allows it. That flag is probably RANDOM_AC
 A downlink TBF taken up again after its last block starts T3190 (5 s). The stock leaves T3192 running with it; TS
 44.060, table 13.1 stops it.
 
-FW89 does the same, but stops T3192 (`rlcmac-assignment-in-transfer.patch`, `rlcmac-finished-downlink.patch`, `rlcmac-timeslot-reconfigure.patch`,
-`rlcmac-network-release.patch`, `rlcmac-access-reject.patch`, `rlcmac-window-stall.patch`,
-`rlcmac-n3102.patch`, `port/inproc/l23_packet_carriers.c`), with one timeslot: an assignment that needs two ends the
+FW89 does the same, but stops T3192 (`rlcmac-assignment-in-transfer.patch`, `rlcmac-finished-downlink.patch`,
+`rlcmac-timeslot-reconfigure.patch`, `rlcmac-network-release.patch`, `rlcmac-access-reject.patch`,
+`rlcmac-window-stall.patch`, `rlcmac-n3102.patch`, `port/inproc/l23_packet_carriers.c`), with one timeslot: an assignment that needs two ends the
 TBF it is for, a running uplink one's with the downlink TBF. A change mark is compared with the SYSTEM
 INFORMATION 13 last read.
 
