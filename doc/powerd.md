@@ -143,15 +143,18 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
    The readings restart at a plug and an unplug (the voltage jumps), but the capacity is kept.
    While a charger powers the phone (wait, active, full) the gauge reads the AMC cycle's L (see
    "Charging supervision"), as the stock's GetAkku(0, 6); its estimate follows L without offsets
-   and never raises the level. With a supply that gives nothing it converts on its own every 5 s,
+   and never raises the level by itself. With a supply that gives nothing it converts on its own every 5 s,
    as on the battery: such a cycle lasts 30 s, and one low sample in it (a transmit burst), read
    six times, would pass the empty test's 10 s hold and switch the phone off.
    - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
      the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
    - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
      2 charging, 3 full, 4 fault, 5 paused): full after a lower status → 100; charging after
-     full → 100; charging after a fault or a pause restarts the estimate; charging with a capacity
-     below 80 → the plug-in capacity. Then, except while full, a measurement every 60 s (5 s at
+     full → 100; charging after a fault or a pause restarts the estimate, and after any of the three
+     the plug-in capacity is the capacity. **Charging raises the plug-in capacity** by 1 a minute up to
+     80, and to 81 (or the capacity) when the pulsed path is near its target (−60 ≤ e < 10); a
+     capacity below 80 becomes the plug-in capacity. So an unplug after a partial charge from nearly
+     empty isn't low at once, and the first measurements take away what the voltage doesn't bear. Then, except while full, a measurement every 60 s (5 s at
      10 or below) that only lowers it.
    - **Charger out:** the capacity is kept (100 after a full charge) and falls from there as
      without a charger.
@@ -165,7 +168,7 @@ first readings.
 
 **The level shown while charging** (D121; `src/display.c`). Reporting only: `percent` rises while a
 supply charges, `capacity` and everything the gauge decides (alerts, switch-off) stay the stock's,
-whose gauge holds the plug-in level until "full". From the plug-in level the estimate rises, never
+whose gauge rises in steps of 1 a minute (step 7). From the plug-in level the estimate rises, never
 falling while plugged, at most 2 % a minute at duty 100 (scaled by the duty), toward the curve's
 level of L − 200 mV and, on the pulsed path below the cap, the duty's taper (90 at duty 95 to 99 at
 duty 20); at most 99 until "full", 100 at "full". The 200 mV is L's lift over the resting voltage

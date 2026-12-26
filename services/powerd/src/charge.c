@@ -446,6 +446,10 @@ void charge_pulse_ticks(const struct charge *c, unsigned *on, unsigned *off) {
 	*off = charge_off_ticks(c->duty);
 }
 
+bool charge_near_target(const struct charge *c) {
+	return c->state == POWERD_CHARGE_ACTIVE && c->step.target && c->step.e >= -60 && c->step.e < 10;
+}
+
 uint32_t charge_amc_period(const struct charge *c) {
 	return c->state == POWERD_CHARGE_WAIT || c->state == POWERD_CHARGE_ACTIVE ? AMC_FAST_MS
 	                                                                          : AMC_SLOW_MS;

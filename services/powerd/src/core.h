@@ -48,6 +48,9 @@
 #define GAUGE_PLUG_MIN_CAP    7
 #define GAUGE_PLUG_MV         30
 #define GAUGE_PLUG_KEEP_CAP   80
+#define GAUGE_PLUG_RISE_MS    60000u /* charging: the plug-in capacity + 1, up to GAUGE_PLUG_KEEP_CAP */
+#define GAUGE_PLUG_RISES      79     /* at most so often in one charge */
+#define GAUGE_PLUG_NEAR_CAP   81     /* near the pulsed path's target */
 
 /* Used capacity in per mille at mv, linear between the curve's points, clamped at its ends. */
 int gauge_used(const struct power_battery_profile *p, int mv);
@@ -90,7 +93,9 @@ struct gauge {
 	uint32_t low_ms, floor_ms;
 	bool plugged;   /* the charger rules apply (supply not GAUGE_BATTERY) */
 	bool seeding;   /* a fresh start's first GAUGE_WINDOW readings: a low first one is replaced */
-	int plugin;     /* the capacity at plug-in (fact 42) */
+	int plugin;     /* the capacity at plug-in, rising while charging (facts 42, 43) */
+	uint32_t rise_ms; /* charging since its last rise */
+	unsigned rises;
 	uint8_t status; /* the last charging status (charge_status), 2 after a plug */
 	uint32_t measure_ms; /* time since the last measurement */
 };
@@ -124,11 +129,13 @@ void gauge_reset(struct gauge *g);
 void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, uint32_t now_ms);
 /*
  * The stock's 5 s tick with a charger (facts 40, 43), status from charge_status(): full after a
- * lower status sets 100, as does charging after full; charging puts a capacity below
- * GAUGE_PLUG_KEEP_CAP back to the plug-in one; then, except while full, a measurement every
+ * lower status sets 100, as does charging after full; charging after a fault, a pause or full makes the
+ * capacity the plug-in one. Charging raises the plug-in one, by 1 each GAUGE_PLUG_RISE_MS to
+ * GAUGE_PLUG_KEEP_CAP, and with near (charge_near_target()) to GAUGE_PLUG_NEAR_CAP, and puts a capacity
+ * below GAUGE_PLUG_KEEP_CAP to it; then, except while full, a measurement every
  * GAUGE_MEASURE_MS (GAUGE_MEASURE_FAST_MS at GAUGE_FAST_CAP or less) that only lowers it.
  */
-void gauge_charge_tick(struct gauge *g, unsigned status, uint32_t dt_ms);
+void gauge_charge_tick(struct gauge *g, unsigned status, bool near, uint32_t dt_ms);
 /* The estimated unloaded voltage. */
 int gauge_mv(const struct gauge *g);
 int gauge_percent(const struct gauge *g);
@@ -556,6 +563,8 @@ unsigned charge_s66_off_ticks(unsigned pulse_ms, int duty);
 uint32_t charge_off_ms(int duty);
 /* The AMC's period for the state: fast while waiting or charging, else slow (fact 69). */
 uint32_t charge_amc_period(const struct charge *c);
+/* The last check ran the pulsed path with L close to its target (-60 <= e < 10; battery.md fact 43). */
+bool charge_near_target(const struct charge *c);
 /* The stock's battery-process status for the gauge (fact 41): 1 waiting, 2 charging, 3 full,
    4 fault, 5 paused; 0 without a supply. */
 unsigned charge_status(const struct charge *c);

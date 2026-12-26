@@ -552,7 +552,8 @@ static void charge_check(uint32_t now) {
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
 	if (P.charger != POWER_CHARGER_NONE) {
-		gauge_charge_tick(&P.gauge, charge_status(&P.chg), CHARGE_TICK_MS);
+		gauge_charge_tick(&P.gauge, charge_status(&P.chg), charge_near_target(&P.chg),
+		        CHARGE_TICK_MS);
 		gauge_refresh();
 	}
 }
