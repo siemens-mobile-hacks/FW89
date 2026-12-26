@@ -227,7 +227,7 @@ The reserve needn't be next to the heap, so one block that another service alloc
 doesn't shrink the next MIDlet's heap. It protects the other services: with memory exhausted and
 telephony on, an unchecked allocation in the GPRS stack stopped the phone.
 
-If 3 MiB doesn't fit, 2 MiB is tried under the same rules; larger games can exhaust it. If that
+If 3 MiB doesn't fit, 2 MiB and then 1.5 MiB are tried under the same rules; larger games can exhaust it. If that
 fails too, the run ends with `-ENOMEM` and "Not enough memory to start Java. Close other apps." This
 happens after something else has split the free memory: in a RAM boot, which shares SDRAM with the
 firmware, playing a video did. The probe is an estimate: another thread can allocate between it and
@@ -240,7 +240,7 @@ holds a large buffer of the run's.
 ### MIDlet heap on the S66
 
 The SGOLD phones have 8 MiB of SDRAM, and a RAM boot takes 3.3 MiB of it. There the native reserve
-is 1 MiB and the smallest heap 1.5 MiB, tried after 2 MiB. The stock S66's VM has a 1500 KiB heap:
+is 1 MiB. The smallest heap, on every phone, comes from the stock S66, whose VM has a 1500 KiB heap:
 its `HeapCapacity` variable (0xA8725668, named in the VM's option table) holds 0x177000 after boot
 (read in the emulator).
 

@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: MIT
-# Terminal is the first of Other.
+# Terminal is the first of Other on the host and the third from its end on a phone.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
 key star
-key 1
+host-only key 1
+emu-only key up
+emu-only key up
+emu-only key up
+emu-only key center
 expect terminal/console
 shot welcome
 type 79
