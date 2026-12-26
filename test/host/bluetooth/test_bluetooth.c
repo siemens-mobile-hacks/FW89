@@ -333,7 +333,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		assert(size == 7);
 		pad_class = data[4] == 8 && data[5] == 5 && !data[6];
 		/* A phone that takes files: senders leave out one that doesn't say so. */
-		assert(pad_class || (data[4] == 4 && data[5] == 2 && data[6] == 0x10));
+		assert(pad_class || (data[4] == 4 && data[5] == 2 && data[6] == 0x12));
 		event(14, done, 4);
 		break;
 	case 0xff36:

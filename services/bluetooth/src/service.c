@@ -899,7 +899,7 @@ static int benchmark(unsigned baud) {
 	return 0;
 }
 
-static const uint8_t phone_class[] = {4, 2, 0x10}; /* a phone that takes files (Object Transfer) */
+static const uint8_t phone_class[] = {4, 2, 0x12}; /* a phone with Object Transfer and Networking */
 static const uint8_t gamepad_class[] = {8, 5, 0};
 
 #define LOCAL_FILE PAN_FILE ".identity"
