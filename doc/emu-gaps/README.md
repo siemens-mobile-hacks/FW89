@@ -105,6 +105,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-panel-selection](2026-12-16-s75-panel-selection.md) | s75 | No board with the LR38826A panel; its model has other window registers |
 | [ssd1286-no-id-read](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 can't be read |
 | [el71-panel-strap](2026-12-14-el71-panel-strap.md) | el71, e71 | The panel strap reads low in all six steps |
+| [s1d13732-command-polarity](2026-12-26-s1d13732-command-polarity.md) | cx75, m75 | The bridge ignores the LCD command polarity: an LR38826A behind it stays black |
 | [pd161971a-panel](2026-12-15-pd161971a-panel.md) | e71, el71 | No PD161971A panel |
 | [el71-h263-display-timing](2026-12-21-el71-h263-display-timing.md) | el71 | Preparing and sending full-screen video takes far longer on the phone |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
