@@ -711,7 +711,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The stock probably leaves for another cell after two packet accesses in a row without an answer.
   FW89 stays and tries again after each pause.
 - A transfer cut by a dedicated channel or a cell change ends by its timers.
-- A network's MODIFY PDP CONTEXT REQUEST is refused (SM STATUS 97).
 - Routing area updates, combined procedures and the retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
   paired tests' zero-error check fails.

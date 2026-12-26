@@ -175,6 +175,22 @@ FW89 does the same (`sm-deactivate.patch`). The interface goes down with the fir
 command that ends a single session: the phone ends one that it cannot use, and switching packet data off
 detaches.
 
+### A change of a running session
+
+MODIFY PDP CONTEXT REQUEST (type 0x48, table A1009640) in an active context, A0D95FE6:
+
+| The request | Answer | Addresses |
+|---|---|---|
+| is short or has a bad element | SM STATUS 96 | A0D946B8 |
+| names LLC SAPI 0 or one that isn't 3, 5, 9 or 11 | the phone ends the context with cause 37 | A0D3EE02 |
+| offers a quality below the minimum the application asked for | the same | A0D3EECA |
+| else | MODIFY PDP CONTEXT ACCEPT (0x49, table A10094EC) first, then quality, SAPI, radio priority and address are stored and the user plane is told | A0D3EAC4 |
+| comes in a state without the context | SM STATUS 81 (unknown context) or 98 | A0D946B8 |
+
+FW89 does the same (`sm-modify.patch`, `modem-pdp-modify.patch`). It never asks for a minimum quality,
+so it takes any. SNDCP goes on with the new SAPI and that SAPI's default frame sizes, and a new IPv4
+address goes to the interface.
+
 ## Calls
 
 What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).
