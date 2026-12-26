@@ -81,6 +81,14 @@ void simhw_diag(struct simhw_diag *out) {
 	hal_sim_diag((struct hal_sim_diag *)out);
 }
 
+void simhw_clock_stop(bool high) {
+	hal_sim_clock_stop(high);
+}
+
+void simhw_clock_start(void) {
+	hal_sim_clock_start();
+}
+
 void simhw_off(void) {
 	hal_sim_off();
 }

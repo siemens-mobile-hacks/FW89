@@ -650,6 +650,9 @@ static void *status_thread(void *arg) {
 		int poll_card = telephony_toolkit_poll();
 		if (poll_card >= 0 && (wait < 0 || poll_card < wait))
 			wait = poll_card;
+		int card_clock = sim_clock_poll();
+		if (card_clock >= 0 && (wait < 0 || card_clock < wait))
+			wait = card_clock;
 		if (call_view(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);

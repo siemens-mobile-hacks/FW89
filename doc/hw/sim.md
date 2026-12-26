@@ -101,6 +101,14 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    command, it waits without the lock: 0.5 s at most after the 9F xx, and it gives up with -EBUSY
    after 2 s of such waits. layer23 never waits for the menu.
 
+10. Half a second after the last command `sim_clock_poll()`, called by the telephony service, stops
+    the card's clock and the module, if the card allows it: at the high level with bit 2 of the file
+    characteristics, else at the low level with bit 0 or 3 ([stock](stock-sim.md#3-clock-stop)). They
+    come from the last answer about a directory (STATUS, or SELECT with its GET RESPONSE) since the
+    card's start. While the card waits for its PIN the clock runs on, as the stock's. The next command starts it and
+    waits 255 µs before its first byte (at least 744 clocks, 229 µs). Unlike the stock, FW89 doesn't
+    ask the card every 27 s whether it is still there.
+
 ## Lost answer bytes
 
 If an interrupt-off section covers the moment between the last sent byte's OK and the card's first

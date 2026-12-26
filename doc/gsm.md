@@ -721,6 +721,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **The SIM's clock stop:** with several SIMs, old and new, calls, messages and registration work after
+  hours of standby, without `sim: reset after` lines in the log. The standby current with and without a
+  SIM is of interest too.
 - **SIM Toolkit:** the SIM's menu opens as before. With a card that asks for it, the log says
   `telephony: SIM polls every … s`. An operator's update of the SIM over SMS arrives without a message
   on the screen.
