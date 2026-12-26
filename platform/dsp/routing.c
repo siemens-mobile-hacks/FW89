@@ -281,12 +281,12 @@ static void complete(void) {
 	run_pending();
 }
 
-static int volume_request(struct user *u, unsigned int step) {
+static int volume_request(struct user *u, unsigned int step, bool defer) {
 	uint8_t sel[RS_SELECTORS];
 
 	u->sel[RS_SEL_VOLUME - 1] = route_select_volume(step);
 	memcpy(sel, u->sel, sizeof(sel));
-	return request(RS_CHANGE, sel, u->device, true);
+	return request(RS_CHANGE, sel, u->device, defer);
 }
 
 static void run_pending(void) {
@@ -298,7 +298,7 @@ static void run_pending(void) {
 			continue;
 		u->pending_step = 0;
 		if (u->open)
-			volume_request(u, step);
+			volume_request(u, step, true);
 	}
 }
 
@@ -442,7 +442,8 @@ static int volume_locked(enum audio_route_user user, unsigned int step) {
 		u->pending_step = step;
 		return 0;
 	}
-	return volume_request(u, step);
+	/* In a call no player's blocks go on that would finish the request from audio_route_poll(). */
+	return volume_request(u, step, user != AUDIO_ROUTE_CALL);
 }
 
 static int poll_locked(void) {
