@@ -983,7 +983,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
-| `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
+| `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Right softkey or centre: OK |
 | `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
 
@@ -1167,7 +1167,7 @@ Nor does it repeat a PIN whose result it doesn't know.
   (or *The tries left are unknown.*). When the card took the PUK all the same, **Enter PIN** follows,
   for the new PIN.
 - No try left: **SIM blocked**, *No PUK try is left. This SIM can't be used any more: ask the operator
-  for a new one.*, and only Cancel remains.
+  for a new one.*, and only OK remains.
 - Leaving the dialog forgets what was typed.
 
 ### Calls

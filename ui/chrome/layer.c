@@ -968,7 +968,7 @@ static void build_modal(void) {
 			    pin_title());
 		col = ui_col(c, UI_SPACE_XS);
 		lv_obj_set_width(col, LV_PCT(100));
-		lv_obj_set_style_pad_all(col, UI_SQUARE ? 0 : UI_SPACE_S, 0);
+		lv_obj_set_style_pad_ver(col, UI_SQUARE ? 0 : UI_SPACE_S, 0);
 		/* Eight digits fit, and the S75's clock font has no asterisk. */
 		if (L.pin_state != PIN_DEAD)
 			ui_label(col, UI_T_HEADLINE, UI_C_DIALOG_FOREGROUND, pin_field());
@@ -982,7 +982,7 @@ static void build_modal(void) {
 		ui_label_wrap(m, 0);
 		if (L.pin_state != PIN_CHECKING && L.pin_state != PIN_DEAD)
 			l = ui_tr("ui.ok");
-		r = ui_tr("ui.cancel");
+		r = ui_tr(L.pin_state == PIN_DEAD ? "ui.ok" : "ui.cancel");
 		text[0] = '\0';
 		break;
 	}
@@ -1035,7 +1035,7 @@ static void build_modal(void) {
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_SEMANTIC_WARNING,
 			        ui_tr("ui.battery_low"));
 			fw89_trn("ui.battery_low_text", L.value, text, sizeof(text));
-			l = ui_tr("ui.ok");
+			r = ui_tr("ui.ok");
 			break;
 		default:
 			c = ui_dialog_card(
