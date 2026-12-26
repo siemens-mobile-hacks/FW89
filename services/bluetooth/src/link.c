@@ -73,7 +73,7 @@ struct link {
 	uint16_t handle, cid, mtu;
 	unsigned credits;
 	bool media_packet, audio_busy;
-	uint32_t audio_since, credit_warning;
+	uint32_t audio_since, idle_us, credit_warning; /* idle_us: this thread waited since audio_since */
 	enum sniff sniff;
 	bool traffic, sniff_said;
 	uint32_t traffic_at;
@@ -307,6 +307,7 @@ static int transmit(struct link *l) {
 			stream_started(l);
 			if (!l->audio_busy) {
 				l->audio_since = tick();
+				l->idle_us = 0;
 				l->audio_busy = true;
 			}
 		} else if (l->pad_ready) {
@@ -351,7 +352,7 @@ static int transmit(struct link *l) {
 	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
 	uint32_t start = micros();
 	int rc = l->rf && !l->channels[FILE_SLOT].remote ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
-	spent(&l->write_us, &l->slowest_write, start);
+	l->idle_us += spent(&l->write_us, &l->slowest_write, start);
 	l->stream_pieces += l->media_packet;
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
@@ -362,11 +363,13 @@ static int transmit(struct link *l) {
 			l->streaming = false;
 			stream_started(l);
 		}
-		/* No FIFO time slicing. With continuous credits even the RX wait
-		 * can return immediately. Let the UI run between packets, and the
-		 * lower-priority decoder refill if the queue never drains. */
-		if (tick() - l->audio_since >= 50) {
-			delay();
+		/* The UI and the decoder run while this thread waits for the UART or for credits. An
+		 * encoder that leaves them too little of that gives way for a moment: one of 10 ms and
+		 * more, which music that is behind can't spare without need. */
+		uint32_t busy = tick() - l->audio_since;
+		if (busy >= 50) {
+			if (l->idle_us / 1000 * 5 < busy)
+				delay();
 			l->audio_busy = false;
 		} else {
 			sched_yield();
@@ -1395,9 +1398,10 @@ static void until(unsigned *wait, uint32_t deadline) {
 static unsigned link_wait(const struct link *l) {
 	/* The encoder can hold back a packet although it took samples. */
 	unsigned wait = avdtp_wait();
-	if (wait <= 1)
+	/* Without credits the controller's next event ends the wait. */
+	if (wait <= 1 && l->credits)
 		return 1;
-	if (wait > WAIT_MS)
+	if (wait <= 1 || wait > WAIT_MS)
 		wait = WAIT_MS;
 	if (l->phase != ONLINE)
 		until(&wait, l->deadline);
@@ -1491,8 +1495,12 @@ int bt_link_run(struct bt_request *req) {
 		} while (!rc && l->credits && l->credits < before);
 		if (!rc)
 			rc = save_power(l);
-		if (!rc && !received)
+		if (!rc && !received) {
+			uint32_t start = micros();
+
 			platform_bt_wait(1, link_wait(l));
+			l->idle_us += micros() - start;
+		}
 	}
 	if (rc == -ETIMEDOUT && l->phase == PAGE)
 		puts("bluetooth: the device did not answer");
