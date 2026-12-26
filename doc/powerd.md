@@ -389,7 +389,9 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
   earliest 5 s after the last try: whatever woke the DSP reports its change on the bus. That covers
   playback, a beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after
   the screen went off. `powerd: dsp busy -16` is logged once per screen-off, and `powerd: dsp gated
-  0` each time it succeeds.
+  0` each time it succeeds. To test on a phone, with the radio off and the screen on: 10 s without
+  sound, then a key beep, a song and a ringtone preview each start whole and without a click, on the
+  loudspeaker and on a headset.
 - `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any
   activity cancels (D143). The UI sends 0 when END is held on the idle screen (D20) and 3000 when
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
