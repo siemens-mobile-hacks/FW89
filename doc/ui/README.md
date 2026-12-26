@@ -336,7 +336,9 @@ connected; a missed number that called more than once says how often.
 
 Centre or Send calls the number in focus, which is the last one after opening: Send twice on the idle
 screen repeats the last call. Options: Call, Send message, Add to contacts (a number without a
-contact), Details, Delete, the other lists, Delete all and Contacts.
+contact), Details, Delete, the other lists, Delete all and Contacts. They are about the entry they were
+opened for, also when a call moves the list meanwhile; if its number called again, Delete leaves the
+new entry.
 
 A list holds 20 numbers. A number that calls again moves to the top instead of taking a second row.
 Each list is a checked file of its own in `/data/fw89var/apps/calls.N` (`ui/sdk/call_log.c`),

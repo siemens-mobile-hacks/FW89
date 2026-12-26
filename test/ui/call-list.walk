@@ -206,3 +206,73 @@ key left
 shot missed-ru
 key end
 expect home
+
+# A call that comes under the question moves the list: the entry asked about goes, not another.
+cfg lang=en noanim=1
+cfg clock=13:00
+status number=5550130 call=incoming
+status call=ended
+saw clear
+status call=none
+expect home+error
+key soft_right
+cfg clock=13:01
+status number=5550131 call=incoming
+status call=ended
+saw clear
+status call=none
+expect home+error
+key soft_right
+key send
+key right
+expect calls/calls
+key down                      # 5550130
+key soft_left
+expect calls/calls+sheet
+cfg clock=13:02
+status number=5550132 call=incoming
+status call=ended
+saw clear
+status call=none
+expect calls/calls+sheet+error
+key soft_right
+expect calls/calls+sheet
+key up
+key up
+key up
+key up
+key up
+key center                    # Delete
+expect calls/calls+dialog
+shot delete-moved
+cfg clock=13:03
+status number=5550133 call=incoming
+status call=ended
+saw clear
+status call=none
+key soft_right
+expect calls/calls+dialog
+key soft_left
+expect calls/calls
+shot deleted-moved
+# The number called again meanwhile: that call wasn't asked about, and stays.
+key soft_left
+key up
+key up
+key up
+key up
+key up
+key center
+expect calls/calls+dialog
+cfg clock=13:04
+status number=5550133 call=incoming
+status call=ended
+saw clear
+status call=none
+key soft_right
+expect calls/calls+dialog
+key soft_left
+expect calls/calls
+shot kept-new
+key end
+expect home
