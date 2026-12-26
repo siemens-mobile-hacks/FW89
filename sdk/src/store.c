@@ -3013,6 +3013,10 @@ static int job_start(int kind, const char *arg, const char *caller) {
 		snprintf(g_job.name, sizeof(g_job.name), "%s", bare_name(arg, buf, sizeof(buf)));
 	atomic_store(&g_job_file, 0);
 	atomic_store(&g_pr.step, -1);
+	/* The last job's counts would show as this one's until it has its own. */
+	atomic_store(&g_pr.all, 0);
+	atomic_store(&g_pr.before, 0);
+	atomic_store(&g_relink_bytes, 0);
 	atomic_store(&g_job.ended, false);
 	atomic_store(&g_job_short, kind == FW89_STORE_JOB_RUN);
 	atomic_store(&g_job_running, true);

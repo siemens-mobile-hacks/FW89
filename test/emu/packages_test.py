@@ -328,9 +328,13 @@ def main():
             start = mark()
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   not wait(r'store: step (room|write)', start, 1), 'and again, unchanged, writes nothing')
+            start = mark()
             check(term('install /data/big/big-1.0.pkg89', r'terminal\| big installed', 60) and
                   term('install /data/big/caller.pkg89', r'terminal\| caller installed', 60) and
                   term('caller', r'terminal\| mark 100 101'), 'a library of 1.2 MB and its user')
+            shown = next((x for x in since(start) if re.search(r'terminal\| .*: \d+%', x)), '')
+            check(shown.rstrip().endswith(': 0%'),
+                  f'after a .pkg89 of packages the next progress starts at 0 ({shown.strip()})')
             start = mark()
             check(term('install /data/big/big-1.1.pkg89', r'terminal\| big installed', 60) and
                   wait(r'store: step write \d+ ms, 2 erases', start, 1) and

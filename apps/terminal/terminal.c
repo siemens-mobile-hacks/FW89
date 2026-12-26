@@ -333,13 +333,13 @@ static int start_job(fw89_screen *s, int kind, const char *arg) {
 		return 0;
 	}
 	char name[48];
-	unsigned pct;
+	unsigned pct = 0;
 	const char *step = "";
 	fw89_store_job_get(name, sizeof(name), &pct, &step);
 	t->job = poll;
 	t->job_kind = kind;
 	t->job_shown = 0;
-	print(s, "%s %s: 0%%\n", job_text(kind), name);
+	print(s, "%s %s: %u%%\n", job_text(kind), name, pct);
 	return 0;
 }
 
