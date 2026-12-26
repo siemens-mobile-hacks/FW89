@@ -18,13 +18,15 @@ struct overload {
 };
 
 /*
- * A decoder busy for most of a window can't keep up with real time (a slow CPU clock, an encoder for
- * a headset above it): decoding above the UI would starve it for good, and its watchdog switches the
- * phone off. So after OVERLOAD_PCT of a window with little sound ready and none gained, one window
- * decodes below the UI. One that gains keeps up, however busy: the time includes the threads above it,
- * of which a headset's AAC encoder takes half the CPU. The window after that never does: below the UI a chunk takes as long as the UI likes, which says
+ * A decoder busy for most of a window can't keep up with real time (a slow CPU clock, an encoder
+ * for a headset above it): decoding above the UI would starve it for good, and its watchdog
+ * switches the phone off. So after OVERLOAD_PCT of a window with little sound ready and none
+ * gained, one window decodes below the UI. One that gains keeps up, however busy: the time
+ * includes the threads above it, of which a headset's AAC encoder takes half the CPU.
+ * The window after that never does: below the UI a chunk takes as long as the UI likes, which says
  * nothing about the decoder and would keep it there for as long as the UI has work.
- * After each chunk of BUSY us above the UI, or 0 for one that began below it, with RING_MS of sound ready. Returns whether the log has something new: known.
+ * Called after each chunk of BUSY us above the UI, or 0 for one that began below it, with RING_MS
+ * of sound ready. Returns whether the log has something new: known.
  */
 static inline bool overload_add(struct overload *o, uint32_t now, uint32_t busy, uint32_t ring_ms) {
 	if (!o->t0) {

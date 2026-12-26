@@ -124,10 +124,10 @@ routing and output are the same.
   makes the route request time out on the hung DSP. `out_dsp.c` then starts the output once more on
   the restarted DSP (`audiod: output start failed -110, again`). Without the retry the track would
   pause and the video play to its end without sound.
-- **With GSM on**, a new track can start before layer 1 finishes restarting. The PCM driver closes
-  the route before layer 1's IDLE command and reopens it right after, keeping the queued samples:
-  otherwise the DSP sometimes stops asking for PCM, and neither reopening the route afterwards nor
-  pausing only the buffer command around IDLE restores it.
+- **With GSM on**, a new track can start before layer 1 finishes restarting, and the radio can be
+  switched on or off while music plays. Layer 1's IDLE command would stop the DSP's PCM requests, so
+  the DSP driver leaves it out while a player is on, as the stock does
+  ([hw/dsp-boot.md](hw/dsp-boot.md) fact 31).
 - **Tests:** `test/emu/video_sound_test.py` (check.sh `video-sound`) plays a recorded AVI
   (IMA ADPCM) stopped mid-way, an MP4 (AAC), and the MP4 again after `fw89 dsp-hang` with GSM off,
   and checks the 1 kHz tone in the capture of each. `video-sound-gsm` keeps the radio on, checks for
@@ -645,6 +645,28 @@ plus a 5-band EQ (29 MHz). 96 kHz sources are beyond the ARM with EQ on.
 
 Flash: audiod 18.7 KB and SpeexDSP 7.8 KB on the EL71, besides the decoders. Static RAM is 0.6 KB;
 everything else is heap ("Buffering").
+
+**While music plays** (EL71 at 208 MHz, 44.1 kHz stereo, 320 kbit/s MP3, 256 kbit/s AAC, 16-bit FLAC),
+in % of the CPU, with the emulator's memory timing (`test/emu/bt_cpu_bench.py`):
+
+| Output | File | Decoder | Output thread | Bluetooth | All three |
+|---|---|---:|---:|---:|---:|
+| the phone's own | MP3, AAC | 15 | 7 | | 22 |
+| | FLAC | 16 | 7 | | 23 |
+| | MP3, AAC, FLAC by direct output (mode 4) | 10, 13, 6 | 15, 14, 34 | | 25, 27, 40 |
+| Bluetooth, SBC | MP3, AAC: synthesis and filter bank on the DSP | 10, 12 | 21 | 15, 17 | 46, 50 |
+| | FLAC, on the ARM | 21 | 6 | 36 | 63 |
+| Bluetooth, AAC | MP3, FLAC: encoded on the ARM | 15, 17 | 5 | 47 | 67, 69 |
+| | AAC at up to the headset's bit rate, sent as it is | 1 | 1 | 6 | 8 |
+
+- The direct output row is from before the code in RAM below.
+- Over SBC the DSP does the arithmetic, but not the rest: the ARM hands it each granule in about ten small
+  transfers and waits for each, reads the subbands back, packs the bits and sends 115 packets a second.
+- For an AAC headset the encoder itself is a third of the CPU. FW89 has none for the DSP.
+- **The code runs from RAM** (`SDRAM_TEXT` in `os/nuttx/boards/pmb887x/scripts/ld.script`), with the
+  semaphores, mutexes and drivers it calls for each block: a call between flash and SDRAM goes through a
+  table of addresses and misses the cache twice more. With only the player itself in RAM, those jumps were
+  13 to 16 % of all time over SBC.
 
 ## Host reference
 
