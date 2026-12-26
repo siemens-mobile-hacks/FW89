@@ -39,11 +39,6 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 	snprintf(buf, len, "%u", (unsigned)bytes);
 }
 
-void fw89_screen_style(fw89_screen *s, unsigned flags) {
-	(void)s;
-	(void)flags;
-}
-
 fw89_el fw89_panel(fw89_screen *s, int gap) {
 	(void)s;
 	(void)gap;
