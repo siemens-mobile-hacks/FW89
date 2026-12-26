@@ -149,6 +149,8 @@ SECTIONS
 		 * fact 36), hal_irq_save among them, and the report hung after its first line.
 		 */
 #ifdef FW89_SLOTS
+		/* Not right after the build's texts above, whose length changes. */
+		. = ALIGN(0x800);
 		INCLUDE layout-boot.ld
 #endif
 		*libarch.a:boot.o(.text .text.* .rodata .rodata.*)
