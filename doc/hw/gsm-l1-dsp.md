@@ -255,19 +255,38 @@ BSIC 47 so that neither the NCC nor the BCC is zero.
 
 ### Continuous timing advance on EL71
 
-FW89 doesn't have it. The stock keeps the timing advance index (0–15) and its timeslot from the
-assignments and PACKET POWER CONTROL/TIMING ADVANCE (A0BB29D8, A0E10634). The two idle frames of each
-52-multiframe number 16 slots in 416 frames (A0B187E0). In the slot of its index it sends one access
-burst with all bits set, 0x7F or 0x7FF, in the cell's access burst type and with advance 0
-(A0B188F8). After its first burst it also receives the PTCCH's downlink block of the four idle frames
-that begin at slot ((index / 4) × 4 + 4) mod 16. When that block is good (A0B206EC), octet number
-*index* without its top bit is the new advance if below 0x40 (A0B18984, A0B20706). The block's bursts
-move the gain as others do (A0B18942, A0BB52D8). Idle frames without PTCCH measure interference
-(A0B1BDC6). It starts at A0B18A62 and ends at A0B18ABC.
+**The index.** The network gives a timing advance index (0–15) and its timeslot in the assignments, in PACKET
+UPLINK ACK/NACK and in PACKET POWER CONTROL/TIMING ADVANCE. Each direction keeps its own; the downlink TBF's
+is used when it has one, else the uplink's (A0D915C4, A0D916AC, A0E11B98, A0E11C82). A timeslot outside the
+allocation is refused. Layer 1 gets it with message 0x52 (A0D8D832, A0BB29D8); a new access clears it
+(A0B18764).
 
-For FW89 that would be about 70 lines from the RLC/MAC messages to layer 1 and about 200 in layer 1 (the
-schedule of the idle frame, one more access burst and a downlink block of four idle frames), plus
-tests. The DSP order that receives the block has to be traced first.
+**The frames.** Frames 12 and 38 of each 52-multiframe number 16 slots in 416 frames: 2 × (multiframe mod 8),
+plus 1 for frame 38 (A0B187E0). The channel's schedule of 104 frames has for each of its four slots:
+
+| Where | List | What |
+|---|---|---|
+| mid-frame interrupt before the slot (11, 37, 63, 89) | 0x10E | carrier (A0B1A452), the burst's record (A0B188F8), the TPU groups of receive and transmit (A0B18932), the shift for another timeslot (A0B189BE, at most 3), power (A0984CF6), the receive's gain (A0B18B08) |
+| start of the slot's frame (12, 38, 64, 90) | 0x10B | the shift undone (A0B18A38) |
+| start of the frame after (13, 39, 65) | 0x10C | the burst's level (A0B18942), end (A0B18ABC) |
+| the same after the fourth (91) | 0x10D | the level and the block (A0B18984), end |
+
+**Uplink.** In the slot of its index the phone sends one access burst with all bits set, 0x7F or 0x7FF, in the
+cell's access burst type and with advance 0. It is the record at words 0xC8–0xCC (fact 17): type 1 (8 bits) or
+2 (11 bits), 0, 0, the bits, the BSIC (A0B188F8, A0A74F44).
+
+**Downlink.** After its first burst the phone receives the block of the four slots that begin at
+((index / 4) × 4 + 4) mod 16. No order goes to the DSP: its packet mode decodes the block itself (mask ROM 0801
+P:59D8) and writes a status to word 0x24D and the octets from word 0x24E on, the even ones in the low bytes. 0
+and 1 are good (A0B206EC). Octet number *index* without its top bit is the new advance if below 0x40
+(A0B20706, A0B18984); the reception then waits for the next round. After a bad block the next one is received,
+as each has the advances of all indices. The bursts move a gain as others do (A0BB5322).
+
+A frame with neither measures interference (A0BAF732, A0B1BDC6).
+
+FW89 does the same (`l1_ptcch.c`, `rlcmac-ta-index.patch`), with two differences: a timeslot other than the
+channel's own is left out, as FW89 has one timeslot, and word 0x24D is set to 0xFFFF before a block, so that an
+old one is never taken for it. Not seen at work: the emulator's cell gives no index.
 
 ## Open questions
 
@@ -284,5 +303,3 @@ tests. The DSP order that receives the block has to be traced first.
 3. Where the decoded block's 23 bytes start inside words 0xDB–0xE6, and the byte order.
 4. The meanings of CCH_RX's UNK3–UNK6 and MODU_INIT's UNK7/UNK8 (the bsp's [`rom/dsp/0801.md`](../../third_party/bsp/rom/dsp/0801.md) lists them as open
    too).
-5. Which DSP order receives the PTCCH's downlink block
-   ([below](#continuous-timing-advance-on-el71)).

@@ -269,6 +269,13 @@ Not done: the neighbours' BSICs aren't checked during the transfer, and there ar
 NOTIFICATION, PACKET CELL CHANGE ORDER or packet measurement reports. Host tests: `osmocom.network_search`,
 `platform.test_l1_tx_orders`.
 
+### The timing advance during a transfer
+
+The network's messages set it. A network that gives a timing advance index gets an access burst every 416 frames
+(1.9 s) on the PTCCH and answers there with the advance, [as in the
+stock](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71). Host tests: `platform.test_l1_ptcch`,
+`platform.test_l1_tx_orders`, `osmocom.packet_ta_*`.
+
 ### Registering and choosing a network
 
 The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmocom.network_search`.
@@ -719,9 +726,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
-- No continuous timing advance (PTCCH, the timing advance index;
-  [what the stock does](hw/gsm-l1-dsp.md#continuous-timing-advance-on-el71)): on a long transfer the
-  advance changes only with the network's messages.
 - No GSM 850: neither the calibration masks nor the configuration allow it; no transmit on the S68; no telephony on SGOLD.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
@@ -800,6 +804,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **A transfer on the move.** A download of ten minutes in a car or train goes on after a pause of some
   seconds at each change of cell. The log has `Leaving ARFCN … during a packet transfer: better cell` (cell
   selection messages on), and not back and forth between two cells within 15 s.
+- **Timing advance from the PTCCH.** Only on a network that uses it: the log has `telephony: gprs ta index`
+  with a number, and at the transfer's end `ptcch=A/B` counts the advances received and the bursts sent, about
+  equal and one for every 2 s.
 - **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
   on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
   second or third line ends with `afc=`, and the next one's `f=` is small.

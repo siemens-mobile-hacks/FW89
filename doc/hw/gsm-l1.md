@@ -839,7 +839,7 @@ RXQUAL and SIGN_VAR anew.
 **The interference** is the level of the channel's own carrier in the two frames of a 26-multiframe that
 carry no block:
 
-* Frame 12 (A0B1BDC6, only without a PTCCH assigned, A0BAF732) and frame 25 (when the search for neighbour
+* Frame 12 (A0B1BDC6, only when the PTCCH has no burst for the phone in it, A0BAF732) and frame 25 (when the search for neighbour
   cells leaves it, A0BAF70C). A0B1BF04 takes up to four timeslots in a row from the lowest of the
   transfer's, none past 7.
 * The window (event lists A0CBA324 and A0CB9F28, TGER groups 0, 6, 10, 31) has no receive. Group 10 holds
