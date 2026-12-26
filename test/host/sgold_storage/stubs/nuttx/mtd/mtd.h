@@ -21,3 +21,7 @@ struct mtd_geometry_s {
 
 #define MTDIOC_GEOMETRY  1
 #define MTDIOC_BULKERASE 2
+
+#define MTD_ERASE(d, b, n)     ((d)->erase(d, b, n))
+#define MTD_BWRITE(d, b, n, s) ((d)->bwrite(d, b, n, s))
+#define MTD_READ(d, o, n, t)   ((d)->read(d, o, n, t))

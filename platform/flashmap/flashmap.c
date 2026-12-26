@@ -7,6 +7,7 @@
 #include <board.h>
 #include <hal/cfi.h>
 #include <hal/os.h>
+#include <platform/disk_release.h>
 #include <platform/flashmap.h>
 
 #define MAX_CHIPS 2
@@ -139,6 +140,19 @@ static bool valid_border(uint32_t at) {
 	return true;
 }
 
+/* Whether the partition of ADDR has a block that says it isn't /data's (D155). */
+static bool partition_released(uint32_t addr) {
+	const struct hal_cfi_chip *c = chip_at(addr);
+	uint32_t start, size;
+
+	if (!c || hal_cfi_partition(c, addr, &start, &size))
+		return false;
+	for (uint32_t a = start; a < start + size; a += fw89_board()->flash_block)
+		if (disk_released(FLASHMAP_PTR(a), header_offset()))
+			return true;
+	return false;
+}
+
 /* The highest border up to LIMIT, 0 if none. */
 static uint32_t border_below(uint32_t limit) {
 	const struct fw89_board *b = fw89_board();
@@ -166,7 +180,8 @@ static bool stock_volumes(void);
  * Where this phone's apps area ends and its data region starts (D154). Nothing records it but the
  * volumes themselves:
  *  - the stock's three volumes: the apps area takes the unused flash below the lowest one;
- *  - a disk's block labels: the border is below the lowest one;
+ *  - a disk's block labels: the border is below the lowest one, but for those in a partition that a
+ *    change of the sizes released (D155);
  *  - no label at all (just erased, or never written): the usual place, or the first border above
  *    it from which on everything is blank, as packages may lie beyond the usual place.
  */
@@ -181,7 +196,7 @@ static uint32_t find_border(void) {
 	}
 	for (uint32_t a = b->apps_min; a < end; a += b->flash_block) {
 		const uint8_t *h = labelled_header(a);
-		if (!h || memcmp(h, "FFS", 3))
+		if (!h || memcmp(h, "FFS", 3) || (a < b->apps_max && partition_released(a)))
 			continue;
 		if (a < lowest)
 			lowest = a;
@@ -421,14 +436,17 @@ int flashmap_read(uint32_t off, void *buf, size_t len) {
  * (owner, 2026-12-18: any number of blocks on their way, not one). */
 static struct flashmap_verdict g_verdict;
 
-/* Every bit of label set in the header's 8 bytes: blank, or a header a cut stopped on its way. */
+/* Every bit of label set in the header's 8 bytes: blank, or a header a cut stopped on its way. Or
+ * the state 0 and no bit but the label's: an erase that had only cleared cells so far. */
 static bool on_the_way(const uint8_t *h, const char *label) {
 	uint8_t want[8] = {0};
+	bool set = true, cleared = !memcmp(h + 12, "\0\0\0", 4);
 	memcpy(want, label, strlen(label));
-	for (unsigned k = 0; k < 8; k++)
-		if ((h[k] & want[k]) != want[k])
-			return false;
-	return true;
+	for (unsigned k = 0; k < 8; k++) {
+		set &= (h[k] & want[k]) == want[k];
+		cleared &= !(h[k] & ~want[k]);
+	}
+	return set || cleared;
 }
 
 static void stock_fail(const char *volume, const char *check, uint32_t addr, const uint8_t *h) {

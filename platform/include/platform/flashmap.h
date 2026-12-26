@@ -33,7 +33,7 @@ int flashmap_init(void);
 /* The places the border may be moved to on this chip, ascending: how many, at most MAX. */
 unsigned flashmap_borders(uint32_t *out, unsigned max);
 /* Moves the border to START, one of flashmap_borders(). Destructive for what then lies on the other
- * side: only for Erase drives (fw89_storage_reset()). */
+ * side: only for fw89_storage_reset() and fw89_storage_resize(). */
 int flashmap_move_border(uint32_t start);
 /* The data region for reading only, without a probe: for a chip FW89 can't drive (a command
  * set other than Intel's, as AMD's 0002). No chip is known, so every program and erase fails. */
@@ -132,6 +132,9 @@ unsigned flashmap_protected(uint32_t addr, uint32_t len);
 /* The volume mounted at MOUNT: 1 when it reclaimed a block because less than ROOM bytes were left
  * before a write would have had to, 0 when none is due, or -errno. Holds the volume meanwhile. */
 int platform_volume_tidy(const char *mount, uint32_t room);
+/* Reclaims at most BLOCKS blocks with deleted records of the volume mounted at MOUNT, whether room
+ * is short or not: how many it did, or -errno. *LIVE: the bytes its records take up. */
+int platform_volume_pack(const char *mount, uint32_t blocks, uint32_t *live);
 /*
  * Where the bytes of the file open for reading as FD lie in the data region, in file order: up to
  * MAX pieces {offset in the region, bytes}, and *COUNT how many it has. Its last *TAIL_LEN bytes,

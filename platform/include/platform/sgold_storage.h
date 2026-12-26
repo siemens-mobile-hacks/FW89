@@ -37,14 +37,24 @@ unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max);
  * begun. */
 int fw89_storage_reset(uint32_t border);
 
+/* FW89's own disk only (FW89_STORAGE_POOLED): the same border without losing a file (D155).
+ * fw89_storage_pack() reclaims blocks of the mounted /data until what is on it fits a disk from
+ * BORDER on: 0, -ENOSPC when it can't, or another negative errno; every file stays either way.
+ * fw89_storage_resize() then moves the border, on the conditions of fw89_storage_reset(). -EBUSY,
+ * -EINVAL and -ENOSPC: nothing changed. Restart after success, or on any other error: a cut or a
+ * failure leaves the files, and the next start finishes what is left. */
+int fw89_storage_pack(uint32_t border);
+int fw89_storage_resize(uint32_t border);
+
 enum fw89_storage_phase {
 	FW89_STORAGE_PHASE_IDLE,
 	FW89_STORAGE_PHASE_ERASE,
+	FW89_STORAGE_PHASE_MOVE, /* fw89_storage_resize()'s blocks */
 	FW89_STORAGE_PHASE_FORMAT,
 	FW89_STORAGE_PHASE_CHECK
 };
 
-/* fw89_storage_reset()'s progress, safe from any thread: blocks erased of the total, updated per
+/* The progress of a reset or a resize, safe from any thread: blocks done of the total, updated per
  * block; done == total from the format on. IDLE until a first erase; after a reset its last phase
  * stays until the next begins erasing. */
 void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_phase *phase);

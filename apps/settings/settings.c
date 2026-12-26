@@ -671,6 +671,7 @@ enum {
 	M_RESCAN,
 	M_SHOTS,
 #ifdef FW89_ERASE_DRIVES
+	M_SIZES,
 	M_ERASE,
 	/* Only while a drive's format was cut (D125). */
 	M_FORMAT_CUT,
@@ -694,6 +695,12 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[2][40];
 #ifdef FW89_ERASE_DRIVES
+	if (i == M_SIZES) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_ARROWS_LEFT_RIGHT;
+		r->label = fw89_tr("settings.drive_resize");
+		return;
+	}
 	if (i == M_ERASE) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
@@ -784,6 +791,10 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 #ifdef FW89_ERASE_DRIVES
+	if (row == M_SIZES) {
+		fw89_app_start("storage-sizes", NULL);
+		return;
+	}
 	if (row == M_ERASE) {
 		fw89_app_start("storage-setup", NULL);
 		return;

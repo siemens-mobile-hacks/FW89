@@ -131,6 +131,29 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
 
 With the stock's volumes, `fw89_data.c`'s `writable()` allows only the volumes' own blocks.
 
+#### Moving it without losing files
+
+Settings → Storage → Drive sizes ([D155](decisions.md)) moves the border on a phone that has FW89's
+own disk. With the stock's volumes there is nothing to move: the apps area already has what they leave.
+`fw89_disk_resize.c` works on the unmounted volume's blocks, on every phone the same way. It relies on
+two properties of a sieffs volume: a record is found by its id, wherever its block lies, and an empty
+block with a label is as good as any other.
+
+- **A smaller disk:** `fw89_storage_pack()` first reclaims blocks of the mounted volume, until the
+  rest of it has an empty block for each one with files in the part that goes, and two more. If it
+  can't, nothing changes. Then each such block is copied to an empty one: erase the target, copy all
+  but the header, set the old block's state to "being reclaimed" (`C0`), write the target's header,
+  erase the old block and give it an empty one's header. Last the partitions go, the lowest first.
+- **A larger disk:** the store packs the packages below the new border as for Erase drives. The blocks
+  are erased, and then get an empty block's header, partition by partition from the top.
+- **A mark decides whose a partition is.** A block with the state 0 and the text `FW89: not /data` at
+  offset 32 (`platform/disk_release.h`) says that its partition isn't the disk's, whatever labels the
+  other blocks have. One mark releases a partition; one erase, of the marked block, adds one.
+- **After a cut of power** the border is where it was or at a partition already done, every file is
+  there, and at most one block is unfinished, which sieffs's mount repairs like a cut reclaim. At the
+  start `disk_finish_release()` marks the blocks that still have a label in a released partition: the
+  store may erase the marked one, and the border must not come back over what is installed.
+
 **Older versions of FW89 don't know a border other than the default.** After installing one on a phone
 with another size, `/data` isn't mounted, and its Erase drives erases the apps area's larger part.
 
@@ -467,9 +490,9 @@ Names on `/card` are up to 255 bytes. Bus speed, DMA and the identification sequ
 |---|---|
 | `test/emu/nor_data.py` | `/data` on the debug image: preloaded volume, persistence, overhead, read-while-write proof, power cuts, `fw89img verify`; `--only rate` prints updates per second |
 | `test/emu/ramboot_test.py` | a RAM boot's three stock volumes, a nearly full FFS_0, filling to `ENOSPC` |
-| `test/emu/erase_drives_test.py` | Erase drives with the largest and the smallest application area, and a reset during it; installed packages survive |
+| `test/emu/erase_drives_test.py` | Erase drives with the largest and the smallest application area, and Drive sizes both ways, each with a reset during it; packages, and with Drive sizes files, survive |
 | `test/emu/sgold_format.py` | the same on the S66, and its setup at start |
-| `test/host/sgold_storage` | cuts of power at many points of an SGOLD resize, on layouts A and B |
+| `test/host/sgold_storage` | cuts of power at many points of Erase drives and of Drive sizes, on layouts A and B; a disk too full for the size; blocks moved within the rule of the EL71's chip for programs |
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
 | `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names |

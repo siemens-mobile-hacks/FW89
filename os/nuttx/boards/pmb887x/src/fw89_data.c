@@ -42,12 +42,14 @@
 #include <hal/cfi.h>
 #include <hal/os.h>
 #include <platform/apps_area.h>
+#include <platform/disk_release.h>
 #include <platform/flashmap.h>
 #include <platform/memprot.h>
 
 #include <platform/sgold_storage.h>
 
 #include "fw89_data.h"
+#include "fw89_disk_resize.h"
 #include "fw89_storage_cut.h"
 #include "board_init.h"
 #include "fw89_storage_progress.h"
@@ -544,14 +546,113 @@ fail:
 	return -EIO;
 }
 
+/* The change between two borders as seen from the lower one, where the data region then starts. */
+static struct disk_resize blocks_between(uint32_t low, uint32_t high) {
+	const struct flashmap_data *map = flashmap_data();
+	uint32_t start = low, size = high - low;
+	const struct hal_cfi_chip *c = flashmap_chip(low);
+	if (c)
+		hal_cfi_partition(c, low, &start, &size);
+	return (struct disk_resize){.mtd = &g_data_mtd.mtd, .block = map->block,
+	        .header = fw89_board_is(FW89_PHONE_S75) ? 0 : map->block - 32,
+	        .count = map->blocks, .n = (high - low) / map->block, .per = size / map->block};
+}
+
+static bool may_resize(uint32_t border) {
+	return fw89_storage_state() == FW89_STORAGE_POOLED && border != flashmap_data()->start &&
+	       may_move(border);
+}
+
+int fw89_storage_pack(uint32_t border) {
+	const struct flashmap_data *map = flashmap_data();
+	if (!may_resize(border))
+		return -EINVAL;
+	if (border < map->start)
+		return 0;
+	struct disk_resize d = blocks_between(map->start, border);
+	return storage_pack(&d, "/data");
+}
+
+static int resize(uint32_t border) {
+	const struct flashmap_data *map = flashmap_data();
+	uint32_t was = map->start;
+	if (!may_resize(border))
+		return -EINVAL;
+	if (flashmap_shares_partition(was, map->size) || flashmap_protected(was, map->size))
+		return -EINVAL;
+	int ret = nx_umount2("/data", 0);
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: resize: /data busy %d, nothing changed\n", ret);
+		return -EBUSY;
+	}
+	g_mounted = false;
+	if (border > was) {
+		struct disk_resize d = blocks_between(was, border);
+		ret = disk_shrink(&d);
+		if (ret == -ENOSPC) {
+			g_mounted = mount_single("/data", false, false) >= 0;
+			return ret;
+		}
+	} else {
+		ret = take_apps(border);
+		if (!ret) {
+			struct disk_resize d = blocks_between(border, was);
+			ret = disk_grow(&d);
+		}
+	}
+	if (!ret && border != map->start)
+		ret = to_errno(flashmap_move_border(border));
+	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
+	if (!ret)
+		ret = mount_single(FORMAT_POINT, false, false);
+	if (!ret) {
+		if (refuses_writes(FORMAT_POINT))
+			ret = -EROFS;
+		int err = nx_umount2(FORMAT_POINT, 0);
+		ret = ret ? ret : err;
+	}
+	storage_progress_end(ret);
+	syslog(ret ? LOG_ERR : LOG_WARNING, "data: resized from 0x%08lx to 0x%08lx, %lu blocks: %d\n",
+	        (unsigned long)was, (unsigned long)border, (unsigned long)map->blocks, ret);
+	return ret ? -EIO : 0;
+}
+
+static mutex_t g_reset_lock = NXMUTEX_INITIALIZER;
+
 int fw89_storage_reset(uint32_t border) {
-	static mutex_t lock = NXMUTEX_INITIALIZER;
-	int ret = nxmutex_trylock(&lock);
+	int ret = nxmutex_trylock(&g_reset_lock);
 	if (ret < 0)
 		return ret;
 	ret = reset(border);
-	nxmutex_unlock(&lock);
+	nxmutex_unlock(&g_reset_lock);
 	return ret;
+}
+
+int fw89_storage_resize(uint32_t border) {
+	int ret = nxmutex_trylock(&g_reset_lock);
+	if (ret < 0)
+		return ret;
+	ret = resize(border);
+	nxmutex_unlock(&g_reset_lock);
+	return ret;
+}
+
+/* Before the apps area is made read-only code. */
+static void finish_release(void) {
+	uint32_t border = flashmap_data()->start, low = FW89_FLASH_APPS_MIN;
+	bool labels = false;
+	if (border == low || flashmap_move_border(low))
+		return;
+	struct disk_resize d = blocks_between(low, border);
+	for (unsigned i = 0; i < d.n; i++)
+		labels |= disk_released((const uint8_t *)(uintptr_t)(low + i * d.block), d.header);
+	if (labels && !flashmap_protected(low, border - low)) {
+		g_layout = FLASHMAP_ERASED; /* writable() */
+		disk_finish_release(&d);
+		g_layout = FLASHMAP_UNKNOWN;
+	}
+	if (flashmap_move_border(border))
+		syslog(LOG_ERR, "data: the border is not back at 0x%08lx\n", (unsigned long)border);
 }
 #endif
 
@@ -575,6 +676,7 @@ static int data_mount(void) {
 	if (!mtd)
 		return -ENODEV;
 #ifndef CONFIG_FW89_RAMBOOT
+	finish_release();
 	cache_apps();
 	g_layout = flashmap_identify();
 #endif

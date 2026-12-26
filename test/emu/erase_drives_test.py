@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Settings > Storage > Erase drives on an installed SGOLD2 phone, in the emulator.
+"""Settings > Storage > Erase drives and Drive sizes on an installed SGOLD2 phone, in the emulator.
 
 Installs the debug image (for fw89 erase-delay) on a copy of the user's fullflash at the firmware
 offset, keeping the stock FFS. Boots it with the serial console and checks (every wait and pause in
@@ -8,7 +8,8 @@ the phone's time, its STM read through the monitor, so that a loaded host doesn'
   stock:   /data /cache /config are the phone's FFS;
   cancel:  Erase drives, Next, Next at the sizes, then OK again (not #) erases nothing; Off-softkey
            cancels;
-  erase:   with the next larger apps area (D154), # erases ("data: erased, one empty volume"), "ui: storage format 0"; with each
+  erase:   with the largest apps area (D154), # erases ("data: erased, one empty volume"),
+           "ui: storage format 0"; with each
            block slowed (fw89 erase-delay) and a 5 s backlight, the progress reaches N of N with a
            time left on the way, the screen stays lit (no "powerd: screen dim|off" while held) and
            the "storage: erase timing" line follows;
@@ -21,9 +22,14 @@ the phone's time, its STM read through the monitor, so that a loaded host doesn'
            after each erase and restart (D131, owner 2026-12-18: Erase drives keeps installed
            packages): the store mounts with the same modules, its size changed by what the border
            moved.
+Part resize, on its own phone: Erase drives with the smallest apps area, 8 MB of files, then Drive
+sizes (D155), after each restart with /data whole, every file's content and the packages checked:
+  resize-cut:   the next larger apps area, and a system reset once three blocks have moved;
+  resize-apps:  the next larger one, to its end;
+  resize-files: one size back.
 The instance is always stopped.
 
-  test/emu/erase_drives_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/erase_drives_test.py --board el71|s75|s68 [--part erase|resize] [--name N] [--no-build]
 """
 import argparse
 import json
@@ -245,6 +251,57 @@ def erase(phone, label, keys, key, times=1):
     print(f'{label}: erased, /data one FW89 volume after a restart', flush=True)
 
 
+# D155: enough for the first blocks of an empty volume, which are the ones that go, to be used.
+FILES = [(f'/data/resize/f{i}', 700000 + 1237 * i, 11 + i) for i in range(12)]
+
+
+def files(phone, what, label):
+    # On a screen gone dark meanwhile the next key would only light it.
+    if not phone.command('powerd set backlight 600', rb'powerd: set 0'):
+        raise Failed(f'{label}: powerd did not take a 600 s backlight')
+    for path, size, seed in FILES:
+        if not phone.command(f'fs {what} {path} {size} {seed}', rb'fs: %s %s (?:\d+ )?ok' %
+                             (what.encode(), path.encode()), 90):
+            raise Failed(f'{label}: fs {what} {path}')
+    print(f'{label}: {len(FILES)} files: {what} ok', flush=True)
+
+
+def resize(phone, label, key, times=1, reset_at=0):
+    """Settings > Storage > Drive sizes, the row above Erase drives. With RESET_AT, a reset once that
+    many blocks were moved."""
+    start = len(phone.log())
+    for k in ['center', 'hash', '6', 'up', 'up', 'center']:
+        press(phone, k)
+    last = need(phone, SIZES, start, f'{label}: Drive sizes did not show the sizes', 20)
+    for _ in range(times):
+        press(phone, key)
+        last = need(phone, SIZES, last.end(), f'{label}: the size did not change', 10)
+    press(phone, 'center')
+    need(phone, PROMPT.replace(b'drive_', b'resize_') + rb'confirm', start, f'{label}: no confirmation', 20)
+    press(phone, 'kp_divide')
+    if reset_at:
+        need(phone, rb'ui: storage progress move [%d-9]/\d+' % reset_at, start,
+             f'{label}: no block moved', 300)
+    else:
+        done = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: it never ended', 900)
+        if done[1] != b'0':
+            raise Failed(f'{label}: the resize returned {done[1].decode()}')
+        need(phone, rb'data: resized from 0x[0-9a-f]+ to 0x[0-9a-f]+, \d+ blocks: 0', start,
+             f'{label}: no "data: resized" line', 5)
+        phone.shot(f'{label}-done')
+    at = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    booted(phone, at, label)
+    m = need(phone, SINGLE, at, f'{label}: /data is not one FW89 volume after the restart', 5)
+    if re.search(rb'READ ONLY|damaged', phone.log()[at:]):
+        raise Failed(f'{label}: /data is damaged')
+    if not reset_at and int(m[1]) * int(m[2]) != int(last[2]):
+        raise Failed(f'{label}: /data has {int(m[1]) * int(m[2])} KiB, not the {int(last[2])} chosen')
+    check_store(phone, at, label)
+    files(phone, 'check', label)
+    print(f'{label}: the border is at {phone.border:#x}, every file is there', flush=True)
+
+
 # Installed past the smallest apps area, as by the user: a smaller area must move them.
 ABOVE = ('world_time.elf', 'calculator.elf')
 
@@ -297,6 +354,7 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
+    p.add_argument('--part', choices=['erase', 'resize'], help='only this part (default: both)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
     p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
     a = p.parse_args()
@@ -320,10 +378,16 @@ def main():
                 raise Failed('packages: the default packages are not installed')
             print(f'packages: {int(phone.store[0])} modules installed', flush=True)
             print('stock: /data /cache /config are the phone\'s FFS', flush=True)
-            cancel(phone)
-            erase(phone, 'erase', ['center'], 'right', 20)
-            cut(phone, full_path(a.board))
-            erase(phone, 'again', full_path(a.board), 'left', 20)
+            if a.part != 'resize':
+                cancel(phone)
+                erase(phone, 'erase', ['center'], 'right', 20)
+                cut(phone, full_path(a.board))
+            erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
+            if a.part != 'erase':
+                files(phone, 'write', 'resize')
+                resize(phone, 'resize-cut', 'right', reset_at=3)
+                resize(phone, 'resize-apps', 'right')
+                resize(phone, 'resize-files', 'left')
         except Failed as e:
             failures.append(str(e))
             phone.shot('failed')

@@ -164,13 +164,15 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
 }
 
 static uint32_t erased = 1, packed_to;
+static bool own_disk = true;
 static int fits_from; /* the first size the installed apps fit in */
 
 unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
 	assert(max >= 3);
 	for (unsigned i = 0; i < 3; i++)
 		out[i] = (struct fw89_storage_split){.border = 0x100 + i, .apps = (8 + 8 * i) << 20,
-		        .disk = (48 - 8 * i) << 20, .current = i == 1, .preset = i == 1};
+		        .disk = (48 - 8 * i) << 20, 
+		        .current = i == 1 && own_disk, .preset = i == 1};
 	return 3;
 }
 
@@ -202,6 +204,18 @@ int __wrap_bus_call(struct bus *bus, enum bus_endpoint to, uint16_t type, const 
 
 int __wrap_bus_send(struct bus *bus, enum bus_endpoint to, uint16_t type, const void *data, size_t len) {
 	(void)bus, (void)to, (void)type, (void)data, (void)len;
+	return 0;
+}
+
+static uint32_t resized;
+static int room_from; /* the last size the files fit in */
+
+int fw89_storage_pack(uint32_t border) {
+	return border > 0x100u + (uint32_t)room_from ? -ENOSPC : 0;
+}
+
+int fw89_storage_resize(uint32_t border) {
+	resized = border;
 	return 0;
 }
 
@@ -318,6 +332,31 @@ int main(int argc, char **argv) {
 	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_END, 0};
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 1 && packed_to == 0x100 && erased == 1 && !ui_format_pending());
+
+	/* Drive sizes: the present size is no answer, the files that don't fit bring the choice back,
+	 * and what grows on the other side has the apps packed instead. */
+	erased = 1;
+	packed_to = 0;
+	room_from = 1;
+	ui_resize_prompt();
+	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_LEFT,
+	        FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	fits_from = 0;
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 2 && resized == 0x100 && packed_to == 0x100 && erased == 1);
+	room_from = 2;
+	ui_resize_prompt();
+	steps = (const int[]){FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	packed_to = 0;
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 3 && resized == 0x102 && !packed_to && erased == 1);
+	/* Not with the stock's volumes. */
+	own_disk = false;
+	resized = 0;
+	ui_resize_prompt();
+	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 3 && !resized && erased == 1 && !ui_format_pending());
 
 	/* Yes, on a lit screen. */
 	ui_cut_prompt();

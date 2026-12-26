@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Installed images: Settings > Storage > Erase drives, and the installed S66's setup at start.
+/* Installed images: Settings > Storage > Erase drives and Drive sizes, and the installed S66's setup at start.
  * Keep LVGL and all input on the UI thread during storage setup. */
 #include <errno.h>
 #include <limits.h>
@@ -26,8 +26,10 @@
 #include "ui/port.h"
 
 static bool pending, setup;
+/* Drive sizes: the files stay (fw89_storage_resize()). */
+static bool keep;
 static atomic_int result;
-/* What the user chose (fw89_storage_reset()). */
+/* What the user chose (fw89_storage_reset(), fw89_storage_resize()). */
 static uint32_t border;
 
 bool ui_format_setup(void) {
@@ -45,6 +47,12 @@ bool ui_format_setup(void) {
 
 void ui_format_prompt(void) {
 	pending = true;
+	keep = false;
+}
+
+void ui_resize_prompt(void) {
+	pending = true;
+	keep = true;
 }
 
 bool ui_format_pending(void) {
@@ -86,7 +94,7 @@ static lv_obj_t *show(
 	return body;
 }
 
-/* Erase drives' wait screen: the bar, "Erasing n of N blocks" and the time left. */
+/* The wait screen: the bar, "Erasing n of N blocks" and the time left. */
 struct progress {
 	lv_obj_t *fill, *count, *left;
 	struct erase_eta eta;
@@ -107,7 +115,7 @@ static lv_obj_t *centered(lv_obj_t *panel, lv_obj_t *under, int32_t gap) {
 }
 
 static void progress_show(lv_obj_t *panel, int fd, struct progress *p) {
-	lv_obj_t *body = show(panel, fd, "settings.drive_wait", NULL, NULL);
+	lv_obj_t *body = show(panel, fd, keep ? "settings.resize_wait" : "settings.drive_wait", NULL, NULL);
 	lv_obj_align(body, LV_ALIGN_TOP_MID, 0, 26);
 	lv_obj_t *track = ui_box(panel);
 	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
@@ -144,10 +152,10 @@ static void progress_update(struct progress *p) {
 	unsigned done, total;
 	enum fw89_storage_phase phase;
 	fw89_storage_progress(&done, &total, &phase);
-	int32_t left_s =
-	        phase == FW89_STORAGE_PHASE_ERASE ? erase_eta_left_s(&p->eta, done, total, now) : -1;
+	bool blocks = phase == FW89_STORAGE_PHASE_ERASE || phase == FW89_STORAGE_PHASE_MOVE;
+	int32_t left_s = blocks ? erase_eta_left_s(&p->eta, done, total, now) : -1;
 	/* Before this erase begins, the last one's phase is still there. */
-	if ((p->phase == FW89_STORAGE_PHASE_IDLE && phase != FW89_STORAGE_PHASE_ERASE) ||
+	if ((p->phase == FW89_STORAGE_PHASE_IDLE && !blocks) ||
 	        (phase == p->phase && done == p->done && total == p->total && left_s == p->left_s))
 		return;
 	p->phase = phase;
@@ -155,8 +163,10 @@ static void progress_update(struct progress *p) {
 	p->total = total;
 	p->left_s = left_s;
 	char text[96], fmt[96];
-	if (phase == FW89_STORAGE_PHASE_ERASE)
-		fill_i(text, sizeof(text), ui_trn("settings.drive_erasing", total, fmt, sizeof(fmt)), done);
+	if (blocks)
+		fill_i(text, sizeof(text), ui_trn(phase == FW89_STORAGE_PHASE_MOVE ? "settings.resize_moving"
+		                                                                  : "settings.drive_erasing",
+		                                   total, fmt, sizeof(fmt)), done);
 	else
 		snprintf(text, sizeof(text), "%s",
 		        ui_tr(phase == FW89_STORAGE_PHASE_FORMAT ? "settings.drive_formatting"
@@ -173,7 +183,7 @@ static void progress_update(struct progress *p) {
 	                (int32_t)(total ? total : 1);
 	lv_obj_set_width(p->fill, width);
 	lv_refr_now(NULL);
-	static const char *const names[] = {"idle", "erase", "format", "check"};
+	static const char *const names[] = {"idle", "erase", "move", "format", "check"};
 	printf("ui: storage progress %s %u/%u left=%ld\n", names[phase], done, total, (long)left_s);
 	fflush(stdout);
 }
@@ -200,7 +210,13 @@ static void *erase(void *arg) {
 		audiod_stop();
 	}
 	sync();
-	atomic_store(&result, fw89_storage_reset(border));
+	atomic_store(&result, keep ? fw89_storage_resize(border) : fw89_storage_reset(border));
+	return NULL;
+}
+
+static void *pack_files(void *arg) {
+	(void)arg;
+	atomic_store(&result, fw89_storage_pack(border));
 	return NULL;
 }
 
@@ -324,6 +340,22 @@ static int evacuate(int fd, int wdt) {
 	return ret;
 }
 
+/* Makes what the border leaves less room for fit it, with everything still in use: the installed
+ * apps or, with KEEP, the files. 0, -ENOSPC or another negative errno; nothing is lost then. */
+static int make_room(lv_obj_t *panel, int fd, int wdt, struct bus *bus, uint32_t now) {
+	if (!border)
+		return 0;
+	if (!keep || border < now) {
+		show(panel, fd, "settings.drive_moving", NULL, NULL);
+		return evacuate(fd, wdt);
+	}
+	show(panel, fd, "settings.resize_room", NULL, NULL);
+	keep_on(bus, true);
+	int ret = run_job(pack_files, fd, wdt, NULL);
+	keep_on(bus, false);
+	return ret;
+}
+
 void ui_format_run(int fd, int wdt, struct bus *bus) {
 	enum ui_sysmodal modal = ui_sysmodal_get();
 	lv_obj_t *panel = ui_box(lv_layer_top());
@@ -333,14 +365,24 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 	bool finished = state == FW89_STORAGE_IO, choose = false, confirm = false;
 	struct fw89_storage_split split[FW89_STORAGE_SPLITS];
 	unsigned nsplits = finished ? 0 : fw89_storage_splits(split, FW89_STORAGE_SPLITS), at = 0;
-	for (unsigned i = 0; i < nsplits; i++)
+	uint32_t now = 0;
+	for (unsigned i = 0; i < nsplits; i++) {
 		if (split[i].preset)
 			at = i;
+		if (split[i].current)
+			now = split[i].border;
+	}
+	bool no_resize = keep && !finished && (!now || nsplits < 2);
 	border = 0;
 	const char *cancel = setup ? "settings.drive_off" : "ui.cancel";
 	if (finished)
 		show(panel, fd, "settings.drive_io", NULL, "settings.drive_off");
-	else
+	else if (no_resize)
+		show(panel, fd, "settings.resize_none", NULL, "ui.ok");
+	else if (keep) {
+		choose = true;
+		split_show(panel, fd, &split[at], "settings.drive_sizes", cancel);
+	} else
 		show(panel, fd, state == FW89_STORAGE_MISSING ? "settings.drive_missing" :
 		                state == FW89_STORAGE_DAMAGED ? "settings.drive_damaged" :
 		                                                 "settings.drive_replace",
@@ -367,6 +409,8 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			fflush(stdout);
 			return;
 		}
+		if (no_resize || (keep && choose && next && split[at].current))
+			continue;
 		if (choose && (ev.role == FW89_ROLE_UP || ev.role == FW89_ROLE_RIGHT ||
 		                      ev.role == FW89_ROLE_DOWN || ev.role == FW89_ROLE_LEFT)) {
 			bool more = ev.role == FW89_ROLE_UP || ev.role == FW89_ROLE_RIGHT;
@@ -381,19 +425,19 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			border = choose ? split[at].border : 0;
 			choose = false;
 			confirm = true;
-			show(panel, fd, "settings.drive_confirm", NULL, cancel);
+			show(panel, fd, keep ? "settings.resize_confirm" : "settings.drive_confirm", NULL, cancel);
 		} else if (confirm && ev.key == FW89_KC_HASH) {
 			if (!power_ready(bus)) {
 				finished = true;
 				show(panel, fd, "settings.drive_battery", NULL, "settings.drive_off");
 				continue;
 			}
-			show(panel, fd, "settings.drive_moving", NULL, NULL);
-			int packed = border ? evacuate(fd, wdt) : 0;
+			int packed = make_room(panel, fd, wdt, bus, now);
 			if (packed == -ENOSPC) {
 				confirm = false;
 				choose = true;
-				split_show(panel, fd, &split[at], "settings.drive_apps_big", cancel);
+				split_show(panel, fd, &split[at], keep && border > now ? "settings.resize_files_big"
+				                                                       : "settings.drive_apps_big", cancel);
 				continue;
 			}
 			if (packed) {
@@ -411,8 +455,10 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			keep_on(bus, false);
 			printf("ui: storage format %d\n", ret);
 			finished = true;
-			show(panel, fd, !ret ? "settings.drive_done" :
-			                ret == -EBUSY ? "settings.drive_busy" : "settings.drive_failed",
+			bool untouched = ret == -EBUSY || (keep && (ret == -ENOSPC || ret == -EINVAL));
+			show(panel, fd, untouched ? "settings.drive_busy" :
+			                !ret ? (keep ? "settings.resize_done" : "settings.drive_done") :
+			                keep ? "settings.resize_failed" : "settings.drive_failed",
 			        NULL, "settings.drive_off");
 		}
 	}

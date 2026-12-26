@@ -70,6 +70,7 @@ def format_drive(con, key, sectors=len(MAX_BLOCKS)):
     wait(con, 'ui: storage format -?\\d+', timeout=180)
     require('ui: storage format 0' in con.text(), con.text()[-500:])
     wait(con, PROMPT + 'done')
+    emu.phone_sleep(con.name, 1)  # a key from before the screen is drawn answers nothing
     require(con.text().count(f'sgold: format verified {sectors} sectors') == 1,
             'firmware failed to verify new filesystem')
     key('f2')
@@ -106,6 +107,34 @@ def via_settings(name, flash, turn=None, times=0, sectors=len(MAX_BLOCKS)):
         confirm(con, key, turn, times)
         format_drive(con, key, sectors)
         return con.text()
+
+
+def resize(name, flash, turn, times, sectors):
+    """Settings > Storage > Drive sizes (D155), the row above Erase drives: the files stay."""
+    with boot(name, flash) as (con, key):
+        wait(con, 'fw89_main: ui 0')
+        emu.phone_sleep(name, 10)
+        offset = len(con.text())
+        for code in ('kp_enter', 'kp_divide', '6', 'up', 'up', 'kp_enter'):
+            key(code)
+        wait(con, PROMPT + 'sizes', offset)
+        for _ in range(times):
+            key(turn)
+        key('kp_enter')
+        wait(con, 'ui: storage settings.resize_confirm', offset)
+        key('kp_divide')
+        wait(con, r'ui: storage format -?\d+', offset, timeout=180)
+        log = con.text()[offset:]
+        require('ui: storage format 0' in log and 'sgold: resized from' in log, log[-500:])
+        print(next(line for line in log.splitlines() if 'sgold: resized from' in line), flush=True)
+        wait(con, 'ui: storage settings.resize_done', offset)
+        emu.phone_sleep(name, 1)
+        key('f2')
+        switched_off(con.name)
+    with boot(name, flash) as (con, key):
+        wait(con, f'sgold: FW89 disk {sectors} sectors')
+        wait(con, r'store: 2 modules')
+        wait(con, 'fw89_main: ui 0')
 
 
 def main():
@@ -179,7 +208,14 @@ def main():
             wait(con, f'sgold: FW89 disk {len(MAX_BLOCKS)} sectors')
             wait(con, r'store: 2 modules')
             wait(con, 'fw89_main: ui 0')
-    print('PASS S66 first boot, cancel, explicit erase, Settings and pooled cold-start persistence')
+        full = len(MAX_BLOCKS)
+        exercise(args.name, flash, directory, 'write', pooled=full)
+        resize(args.name, flash, 'right', 2, smaller)
+        resize(args.name, flash, 'left', 2, full)
+        for phase in ('check', 'removed'):
+            exercise(args.name, flash, directory, phase, pooled=full)
+        package('s66', base, image, flash, verify=True, after_run=True, pooled=True)
+    print('PASS S66 first boot, cancel, explicit erase, Settings, new sizes with the files kept and pooled cold-start persistence')
 
 
 if __name__ == '__main__':

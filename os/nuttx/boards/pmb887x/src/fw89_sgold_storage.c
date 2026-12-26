@@ -10,6 +10,7 @@
 
 #include "fw89_sgold_storage.h"
 #include "fw89_storage_cut.h"
+#include "fw89_disk_resize.h"
 #include "board_init.h"
 #include "fw89_storage_progress.h"
 
@@ -38,6 +39,7 @@
 #include <hal/os.h>
 #include <nuttx/mutex.h>
 #include <platform/apps_area.h>
+#include <platform/disk_release.h>
 #include <platform/sgold_storage.h>
 #include <platform/flashmap.h>
 #include <platform/memprot.h>
@@ -375,19 +377,28 @@ static void use_disk(const struct fw89_sgold_map *map, uint32_t at) {
 }
 
 static bool disk_tag(uint32_t addr) {
-	return !memcmp((const void *)addr, "FW89\0\0\0", 8);
+	return !memcmp((const void *)addr, "FW89\0\0\0", 8) && !disk_released((const void *)addr, 0);
+}
+
+/* Whether the partition of ADDR has a sector that says it isn't the disk's (D155). */
+static bool partition_released(uint32_t addr) {
+	uint32_t start = addr & ~(PARTITION - 1);
+	for (uint32_t a = start; a < start + PARTITION; a += SECTOR)
+		if (disk_released((const void *)a, 0))
+			return true;
+	return false;
 }
 
 static bool blank(uint32_t addr, size_t size);
 
 /* Where the disk starts in the shared run, a partition's start: below the lowest sector of FW89's
- * disk in it; without one, below the stock's volumes; and with neither (a cut of power during
+ * disk in it, but for partitions a change of the sizes released; without one, below the stock's volumes; and with neither (a cut of power during
  * Erase drives) where only erased flash follows, so that nothing installed is in the disk. */
 static uint32_t find_border(const struct fw89_sgold_map *map) {
 	const struct fw89_sgold_run *run = shared_run(map);
 	uint32_t most = border_max(map), lowest = 0;
 	for (uint32_t a = run->start; a < run->end && !lowest; a += SECTOR)
-		if (disk_tag(a))
+		if (disk_tag(a) && !partition_released(a))
 			lowest = a;
 	bool stock = false;
 	for (size_t i = 0; i < STOCK_COUNT && !lowest; i++)
@@ -835,11 +846,127 @@ static int reset(uint32_t to) {
 	return 0;
 }
 
+/* The sectors between two borders in the disk as it is from LOW on (open_disk()). */
+static struct disk_resize sectors_between(uint32_t low, uint32_t high) {
+	unsigned first = 0;
+	while (first < pool.count && sector(&pool, first) != low)
+		first++;
+	return (struct disk_resize){.mtd = &pool.mtd, .block = SECTOR, .count = pool.count,
+	        .first = first, .n = (high - low) / SECTOR, .per = PARTITION / SECTOR};
+}
+
+static int may_resize(uint32_t to) {
+#ifdef CONFIG_FW89_RAMBOOT
+	return -EPERM;
+#endif
+	if (!own_disk || read_only || !pooled || fw89_storage_state() != FW89_STORAGE_POOLED)
+		return -ENOTSUP;
+	const uint32_t first = shared_run(stock_map)->start;
+	return to == border || to < first || to > border_max(stock_map) || (to - first) % PARTITION
+	               ? -EINVAL : 0;
+}
+
+int fw89_storage_pack(uint32_t to) {
+	int ret = may_resize(to);
+	if (ret || to < border)
+		return ret;
+	struct disk_resize d = sectors_between(border, to);
+	return storage_pack(&d, pool.mount);
+}
+
+static int resize(uint32_t to) {
+	int ret = may_resize(to);
+	if (ret)
+		return ret;
+	if (nx_umount2(pool.mount, 0) < 0)
+		return -EBUSY;
+	if ((ret = bus_take()) < 0)
+		return ret;
+	const uint32_t was = border, low = to < was ? to : was, high = to < was ? was : to;
+	bool ready = state == FW89_STORAGE_POOLED && !hal_cfi_busy() &&
+	             !(low < was && memprot_flash_uncache(low, was - low));
+	if (ready) {
+		open_disk(low);
+		ready = valid_blocks(&pool);
+	}
+	state = FW89_STORAGE_IO;
+	mounts_ready = false;
+	formatting = ready ? gettid() : 0;
+	bus_give();
+	if (!ready)
+		return -EIO;
+	struct disk_resize d = sectors_between(low, high);
+	ret = to > was ? disk_shrink(&d) : disk_grow(&d);
+	if (ret == -ENOSPC) {
+		/* Files were written since fw89_storage_pack(). Nothing was moved. */
+		(void)bus_take();
+		formatting = 0;
+		state = FW89_STORAGE_POOLED;
+		bus_give();
+		if (mount_volume(&pool) < 0)
+			return -EIO;
+		mounts_ready = true;
+		return ret;
+	}
+	if (!ret && (ret = bus_take()) >= 0) {
+		border = to;
+		open_disk(to);
+		bus_give();
+		ret = 0;
+	}
+	storage_progress_phase(FW89_STORAGE_PHASE_CHECK);
+	if (!ret)
+		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS);
+	if (!ret)
+		ret = nx_umount2(FORMAT_POINT, 0);
+	(void)bus_take();
+	formatting = 0;
+	bus_give();
+	storage_progress_end(ret);
+	syslog(ret ? LOG_ERR : LOG_INFO, "sgold: resized from %08" PRIx32 " to %08" PRIx32 ", %u sectors: %d\n",
+	       was, to, pool.count, ret);
+	return ret ? -EIO : 0;
+}
+
+/* At the start, before the apps area is made read-only code. With the guard as open_disk() leaves
+ * it for the border. */
+static void finish_release(void) {
+	const uint32_t first = shared_run(stock_map)->start, at = border;
+	bool marked = false;
+	for (uint32_t a = first; a < at; a += SECTOR)
+		marked |= disk_released((const void *)a, 0);
+	if (!marked || bus_take() < 0)
+		return;
+	bool was = pooled;
+	open_disk(first);
+	pooled = true;
+	formatting = gettid();
+	bool ready = valid_blocks(&pool);
+	bus_give();
+	struct disk_resize d = sectors_between(first, at);
+	if (ready)
+		disk_finish_release(&d);
+	(void)bus_take();
+	formatting = 0;
+	pooled = was;
+	open_disk(at);
+	bus_give();
+}
+
 int fw89_storage_reset(uint32_t to) {
 	int ret = nxmutex_trylock(&reset_lock);
 	if (ret < 0)
 		return ret;
 	ret = reset(to);
+	nxmutex_unlock(&reset_lock);
+	return ret;
+}
+
+int fw89_storage_resize(uint32_t to) {
+	int ret = nxmutex_trylock(&reset_lock);
+	if (ret < 0)
+		return ret;
+	ret = resize(to);
 	nxmutex_unlock(&reset_lock);
 	return ret;
 }
@@ -1027,6 +1154,8 @@ static int stock_mount(void) {
 		syslog(LOG_WARNING, "sgold: flash not writable by FW89 here, stock volumes read-only\n");
 	own_disk = !read_only;
 #ifndef CONFIG_FW89_RAMBOOT
+	if (found == FW89_STORAGE_POOLED)
+		finish_release();
 	/* Also when the disk is damaged: the setup's erase expects it so. */
 	cache_apps(map);
 #endif

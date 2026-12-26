@@ -1439,8 +1439,8 @@ Details: [image-layout.md](image-layout.md).
 **Decision (owner, 2026-12-25):** Settings → Storage → Erase drives offers the sizes of the application
 area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike.
 
-- **`/data` is erased whenever the sizes change,** also when only the application area grows. Moving a
-  file system's start would need a way to do that in sieffs and a journal for the move.
+- **Erase drives erases `/data`,** also when only the application area grows. Changing the sizes without
+  that is [D155](#d155-the-sizes-can-change-without-losing-a-file).
 - **Installed packages stay.** If they don't fit the size, the phone says so and changes nothing.
 - **With the stock's volumes the application area gets what they leave unused,** without a question: no
   file is touched.
@@ -1457,3 +1457,19 @@ area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike
 
 Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
 [apps-store.md](apps-store.md#the-apps-area).
+
+## D155. The sizes can change without losing a file
+
+**Decision (owner, 2026-12-25):** Settings → Storage → Drive sizes moves the border of
+[D154](#d154-the-user-chooses-how-much-flash-applications-get) and keeps files and packages.
+
+- **Only for FW89's own disk.** The stock's three volumes stay where the stock looks for them; a phone
+  that has them needs Erase drives once.
+- **Blocks are moved, not files.** That needs no room for a copy of the files, and nothing new in
+  sieffs: the copy uses the states of its reclaim, which every mount can finish.
+- **No setting and no journal** say how far it got. A mark in one block of a partition decides whose it
+  is, so that a cut of power finds the old border or the new one and never half a partition.
+- **What doesn't fit is refused before anything moves,** files as well as packages.
+- The screen still asks for a backup: a flash chip that fails during the move is not a cut of power.
+
+Details: [storage.md](storage.md#moving-it-without-losing-files).

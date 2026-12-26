@@ -11,6 +11,7 @@
 
 #include <board.h>
 #include <hal/cfi.h>
+#include <platform/disk_release.h>
 #include <platform/flashmap.h>
 
 #include "fake_cfi.h"
@@ -146,6 +147,29 @@ static void check_border(uint32_t want, enum flashmap_layout layout, const char 
 	CHECK(!hal_cfi_writable(region_end(), 2), "%s: the guard ends with the region", what);
 }
 
+/* D155: a partition with one released block isn't the disk's, whichever block it is and whatever the
+ * others' labels say. */
+static void test_released(void) {
+	const uint32_t block = fw89_board()->flash_block;
+	char what[80];
+
+	for (unsigned i = 0; i + 1 < BORDERS; i++)
+		for (uint32_t a = borders[i]; a < borders[i + 1]; a += block) {
+			fake_init();
+			put_disk(borders[i], "FFS_0");
+			snprintf(what, sizeof(what), "%08x marked", a);
+			memcpy(flash_at(a) + DISK_RELEASE_OFFSET, DISK_RELEASE_MARK, 16);
+			check_border(borders[i], FLASHMAP_SINGLE, "a mark's text in a block in use");
+			memset(header_at(a) + 12, 0, 4);
+			check_border(borders[i + 1], FLASHMAP_SINGLE, what);
+			/* A state cleared for the mark, and no mark yet. */
+			memset(flash_at(a) + DISK_RELEASE_OFFSET, 0xff, 16);
+			check_border(borders[i], FLASHMAP_SINGLE, "a state cleared");
+		}
+	fake_init();
+	CHECK(flashmap_init() == 0, "init again");
+}
+
 static void test_borders(void) {
 	const struct fw89_board *b = fw89_board();
 	const uint32_t block = b->flash_block;
@@ -173,7 +197,10 @@ static void test_borders(void) {
 		check_border(at, FLASHMAP_SINGLE, what);
 		memset(header_at(at), 0xff, 16);
 		check_border(at, FLASHMAP_SINGLE, what);
+		/* An erase cut after it had only cleared the cells. */
 		memset(flash_at(at), 0, block);
+		check_border(at, FLASHMAP_SINGLE, what);
+		memset(flash_at(at), 0x5A, block);
 		check_border(at, FLASHMAP_UNKNOWN, what);
 		/* Erase drives cut at every block: it erases from the top down. */
 		memset(flash_at(at), 0xff, block);
@@ -509,6 +536,7 @@ int main(void) {
 	test_refusals();
 	test_layout();
 	test_borders();
+	test_released();
 	test_erase_program();
 	test_blank_check();
 	test_eeprom();

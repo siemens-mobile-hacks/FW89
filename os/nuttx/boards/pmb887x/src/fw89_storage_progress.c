@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Erase drives' progress (platform/sgold_storage.h) and the timing of its block erases.
+ * Erase drives' and a resize's progress (platform/sgold_storage.h) and the timing of its block erases.
  *
  * Console line, at the end of every reset that began erasing (doc/hw/nor-flash.md, fact 4):
  *   storage: erase timing blocks=<n> erased=<n> kib=<k> erase_ms=<ms> avg_ms=<ms> min_ms=<ms>
@@ -54,7 +54,8 @@ void storage_progress_begin(unsigned total, unsigned block_kib) {
 }
 
 void storage_progress_block(uint32_t started_ms, bool erased) {
-	if (atomic_load(&g_phase) != FW89_STORAGE_PHASE_ERASE)
+	unsigned phase = atomic_load(&g_phase);
+	if (phase != FW89_STORAGE_PHASE_ERASE && phase != FW89_STORAGE_PHASE_MOVE)
 		return;
 	unsigned delay = atomic_load(&g_delay);
 	if (delay && erased)
@@ -84,7 +85,7 @@ void storage_progress_end(int result) {
 	if (!t.running)
 		return;
 	t.running = false;
-	if (phase == FW89_STORAGE_PHASE_ERASE)
+	if (phase == FW89_STORAGE_PHASE_ERASE || phase == FW89_STORAGE_PHASE_MOVE)
 		t.format = t.check = now;
 	else if (phase == FW89_STORAGE_PHASE_FORMAT)
 		t.check = now;

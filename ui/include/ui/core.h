@@ -430,6 +430,8 @@ void ui_history_tick(void);
 fw89_screen *ui_front(void);
 #ifdef FW89_ERASE_DRIVES
 void ui_format_prompt(void);
+/* Settings > Storage > Drive sizes: the same screen, and the files stay (D155). */
+void ui_resize_prompt(void);
 /* D125: Settings > Storage asks again about the drives whose format was cut. */
 void ui_cut_prompt(void);
 #endif
