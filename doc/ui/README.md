@@ -85,9 +85,10 @@ in the tokens (the scaled CJK caption face is generated from it).
   | Play/pause | front play/pause key [2,6] | PLAY_PAUSE | PLAY_PAUSE | PTT |
   | Music | side push-to-talk key [2,10] | – | MUSIC | – |
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
-  play/pause and the headset button (short: play/pause, hold: next track). Outside the player a
-  toast confirms play/pause. The music key opens Now playing in the Music app and goes
-  back on the second press. The camera key opens Camera. **Send** opens the dialler on the idle
+  play/pause and the wired headset's button (short: play/pause, hold: next track; in a call either
+  answers or ends it, and answers a second one that waits). Outside the player a toast confirms
+  play/pause. The music key opens Now playing in the Music app and goes back on the second press. The
+  camera key opens Camera. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
   when set, it locks only on the idle screen, never in an app or a dialog). While locked,

@@ -40,14 +40,17 @@ static void check(const char *code, bool tx, enum accessory_kind want, const cha
 	}
 }
 
-/* A headset found with `before`, then the lines read `now`: is it still in? */
-static void check_headset(const char *before, const char *now, bool tx, bool in, const char *what) {
+enum { GONE = ACCESSORY_HEADSET_GONE, IN = ACCESSORY_HEADSET_IN, PRESSED = ACCESSORY_HEADSET_PRESSED };
+
+/* A headset found with `before`, then the lines read `now`. */
+static void check_headset(const char *before, const char *now, bool tx, int want, const char *what) {
 	set(before, true);
 	accessory_detect();
 	set(now, tx);
-	if ((accessory_headset() != ACCESSORY_HEADSET_GONE) != in) {
-		fprintf(stderr, "%s (%s, then %s, TX %d): in %d, expected %d\n", what, before, now, tx,
-		        !in, in);
+	int got = accessory_headset();
+	if (got != want) {
+		fprintf(stderr, "%s (%s, then %s, TX %d): %d, expected %d\n", what, before, now, tx, got,
+		        want);
 		failures++;
 	}
 }
@@ -70,11 +73,12 @@ int main(void) {
 	check("T0T0", true, ACCESSORY_HEADSET, "mono headset");
 	check("T00T", true, ACCESSORY_HEADSET, "stereo headset, button");
 	check("T0T1", true, ACCESSORY_HEADSET, "mono headset, button");
-	check_headset("T10T", "T00T", true, true, "stereo headset, button");
-	check_headset("T10T", "T10T", false, true, "stereo headset, TX low");
-	check_headset("T10T", "0111", true, false, "stereo headset pulled");
-	check_headset("T0T0", "T0T1", false, true, "mono headset, button");
-	check_headset("T0T0", "0111", true, false, "mono headset pulled");
+	check_headset("T10T", "T00T", true, PRESSED, "stereo headset, button");
+	check_headset("T10T", "T10T", false, IN, "stereo headset, TX low");
+	check_headset("T10T", "0111", true, GONE, "stereo headset pulled");
+	check_headset("T0T1", "T0T0", false, PRESSED, "mono headset, button");
+	check_headset("T0T0", "T0T1", true, IN, "mono headset, button let go");
+	check_headset("T0T0", "0111", true, GONE, "mono headset pulled");
 	check("1000", true, ACCESSORY_OTHER, "data cable");
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
@@ -107,10 +111,11 @@ int main(void) {
 	check("TT01", false, ACCESSORY_HEADSET, "mono headset");
 	check("0T00", true, ACCESSORY_HEADSET, "stereo headset, button");
 	check("TT00", true, ACCESSORY_HEADSET, "mono headset, button");
-	check_headset("0T01", "0T00", true, true, "stereo headset, button");
-	check_headset("0T01", "0T00", false, true, "stereo headset, button, TX low");
-	check_headset("TT01", "1111", true, false, "mono headset, half pulled");
-	check_headset("TT01", "0011", true, false, "mono headset pulled");
+	check_headset("0T01", "0T00", true, PRESSED, "stereo headset, button");
+	check_headset("0T01", "0T00", false, PRESSED, "stereo headset, button, TX low");
+	check_headset("TT01", "1111", true, GONE, "mono headset, half pulled");
+	check_headset("TT01", "0011", true, GONE, "mono headset pulled");
+	check_headset("0T00", "0T01", true, IN, "stereo headset, button let go");
 	check("TT0T", true, ACCESSORY_HEADSET, "music cable");
 	check("TT0T", false, ACCESSORY_OTHER, "music cable (reads as the USB cable)");
 	check("1000", false, ACCESSORY_OTHER, "data cable");

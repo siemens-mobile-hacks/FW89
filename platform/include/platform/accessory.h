@@ -36,6 +36,7 @@ enum accessory_kind accessory_detect(void);
 enum accessory_headset {
 	ACCESSORY_HEADSET_GONE,
 	ACCESSORY_HEADSET_IN,
+	ACCESSORY_HEADSET_PRESSED, /* in, its button held down */
 };
 enum accessory_headset accessory_headset(void);
 /* Whether the lines match a code whose accessory talks on the UART: the data cable, the USB

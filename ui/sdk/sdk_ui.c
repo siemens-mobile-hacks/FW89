@@ -913,6 +913,9 @@ static bool playback_in(const struct bus_msg *m) {
 			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
 				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
 			return true;
+		case AUDIOD_EVT_BUTTON:
+			ui_appmgr_headset_button(a->u.value == AUDIOD_BUTTON_HOLD);
+			return true;
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;

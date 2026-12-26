@@ -145,5 +145,8 @@ enum accessory_kind accessory_detect(void) {
 enum accessory_headset accessory_headset(void) {
 	uint32_t l = accessory_lines();
 
-	return !headset || (l & headset->out) ? ACCESSORY_HEADSET_GONE : ACCESSORY_HEADSET_IN;
+	if (!headset || (l & headset->out))
+		return ACCESSORY_HEADSET_GONE;
+	return headset->button && !(l & headset->button) ? ACCESSORY_HEADSET_PRESSED
+	                                                 : ACCESSORY_HEADSET_IN;
 }

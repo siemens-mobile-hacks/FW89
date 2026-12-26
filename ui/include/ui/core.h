@@ -419,6 +419,8 @@ void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
 /* The slider moved (doc/ui/README.md, "Conventions"): the light, the keypad lock and the sound. */
+/* The wired headset's button, let go or (hold) held down. */
+void ui_appmgr_headset_button(bool hold);
 void ui_appmgr_slider(bool closed);
 /* Key events went elsewhere: the keys held now act only from their next press. */
 void ui_appmgr_keys_lost(void);

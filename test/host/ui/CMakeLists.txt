@@ -211,6 +211,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.headset.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/headset.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
 	if(board STREQUAL "el71")
 		add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-)

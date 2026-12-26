@@ -1976,6 +1976,24 @@ static void dispatch(const struct fw89_key *k) {
 	show_front();
 }
 
+void ui_appmgr_headset_button(bool hold) {
+	struct fw89_app *video = app_by_id("video");
+
+	if (ui_test.trace)
+		printf("ui: headset button %s\n", hold ? "hold" : "short");
+	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM)
+		return;
+	if (ui_call_live()) {
+		struct fw89_key k = {.type = FW89_KEY_PRESS,
+		        .role = ui_call_ringing() ? FW89_ROLE_SEND : FW89_ROLE_END};
+		ui_call_key(&k);
+	} else if (!hold) {
+		dispatch(&(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_PLAY_PAUSE});
+	} else if (!video || fg != video || sw_open) {
+		fw89_media_next();
+	}
+}
+
 /* The keys with hold actions, whose short presses are deferred: * only in a terminal. */
 static struct held *held_key(const struct fw89_key *k) {
 	return k->role == FW89_ROLE_END  ? &held_end

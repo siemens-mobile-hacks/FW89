@@ -40,7 +40,7 @@ reads low, fact 7) give "other"; so does no match. A reading taken while a chara
 wrong, so audiod only acts on two equal readings in a row.
 
 While a headset is in and is being followed, `accessory_headset()` reads only the headset's own lines
-(facts 9, 10): its unplug line, and never the whole code. A headset that was last looked at more
+(facts 9, 10): its unplug line and its button's, and never the whole code. A headset that was last looked at more
 than a second ago is matched against the table again, since another accessory may be in its place.
 
 The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable or boot
@@ -60,7 +60,9 @@ cable candidate on the S75, all four inputs low).
 1. The codes are the emulator's board model and the stock's table. Whether real accessories pull the lines this way,
    and whether the stock firmware also talks to them over the serial lines (Siemens accessories
    identify themselves on the connector), is unknown.
-2. The stock firmware drives AC_TX itself while probing; FW89 relies on the UART's idle level.
+2. The music cable reads as the mono headset while AC_TX is high (fact 2); FW89 then takes its AC_DCD,
+   which follows AC_TX, for a button. It is high whenever the console is quiet.
+3. The stock firmware drives AC_TX itself while probing; FW89 relies on the UART's idle level.
 
 ## To test on a phone
 

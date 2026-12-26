@@ -661,9 +661,16 @@ static int detect(void *ctx) {
 	return accessory_detect() == ACCESSORY_HEADSET ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER;
 }
 
-static bool headset_in(void *ctx) {
+static enum audiod_headset headset(void *ctx) {
 	(void)ctx;
-	return accessory_headset() != ACCESSORY_HEADSET_GONE;
+	switch (accessory_headset()) {
+		case ACCESSORY_HEADSET_IN:
+			return AUDIOD_HEADSET_IN;
+		case ACCESSORY_HEADSET_PRESSED:
+			return AUDIOD_HEADSET_PRESSED;
+		default:
+			return AUDIOD_HEADSET_GONE;
+	}
 }
 
 #ifdef DEC_HAVE_FLAC
@@ -781,7 +788,7 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	cfg->out = &dsp_ops;
 	cfg->priorities = true;
 	cfg->accessory = detect;
-	cfg->headset_in = headset_in;
+	cfg->headset = headset;
 	cfg->call_volume = audio_route_call_default();
 	_Static_assert(AUDIO_CALL_LEVELS == AUDIOD_CALL_VOLUME_MAX, "the calls' levels");
 	accessory_init();

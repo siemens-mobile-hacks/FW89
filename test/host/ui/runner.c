@@ -55,6 +55,7 @@
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
  *   slider open|closed   the slider reaches that position
+ *   headset short|hold   the wired headset's button
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
@@ -1029,6 +1030,15 @@ int main(int argc, char *argv[]) {
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
 			if (sound_start() < 0)
 				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
+		if (!strcmp(av[0], "headset") && ac == 2 && (!strcmp(av[1], "short") || !strcmp(av[1], "hold"))) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_BUTTON}};
+			uint32_t value = av[1][0] == 'h' ? AUDIOD_BUTTON_HOLD : AUDIOD_BUTTON_SHORT;
+
+			memcpy(m.data, &value, sizeof(value));
+			ui_sdk_bus_in(&m);
+			advance(100);
 			continue;
 		}
 		if (!strcmp(av[0], "headset") && ac == 3 && !strcmp(av[1], "volume")) {

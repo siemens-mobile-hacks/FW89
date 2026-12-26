@@ -24,6 +24,12 @@ extern "C" {
 #define AUDIOD_PART_MAX   48  /* path bytes per AUDIOD_REQ_PATH */
 #define AUDIOD_CALL_VOLUME_MAX 5 /* the calls' own levels, from 1; the stock's */
 #define AUDIOD_VOLUME_MAX 20  /* volume levels 0 (mute) .. 20, evenly spaced in dB */
+/* The wired headset's button (doc/audiod.md, "The headset's button"). */
+enum audiod_button {
+	AUDIOD_BUTTON_SHORT, /* sent when it is let go */
+	AUDIOD_BUTTON_HOLD,  /* sent while it is still down */
+};
+
 #define AUDIOD_EQ_BANDS   5
 #define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
 

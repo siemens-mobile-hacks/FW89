@@ -414,6 +414,22 @@ during a capture. Otherwise the lines are read at start and when a request comes
 it to the loudspeaker. Going from the headset to anything else pauses playback when "pause on
 unplug" is set, which is the default. The output restarts with the new route at the next block.
 
+While a wired headset is followed, only its own lines count: the one that shows it is out, and its
+button's ([hw/accessory.md](hw/accessory.md) facts 9 and 10). It is followed while something plays,
+rings or a call is up and for ten minutes after that, every 50 ms. The CPU can't sleep deeply
+meanwhile; a headset that stays in longer costs nothing.
+
+**The headset's button:** two equal samples 50 ms apart count, the stock's debounce. A line that is
+low from the moment the headset comes is no button until it was high once. audiod publishes
+`AUDIOD_EVT_BUTTON`: `AUDIOD_BUTTON_SHORT` when the button is let go within 700 ms, else
+`AUDIOD_BUTTON_HOLD` while it is still down. The UI makes the actions of it
+([ui/README.md](ui/README.md), "Conventions").
+
+To test on a phone: with a wired headset that has a button, play music, press (pause), press (play),
+hold (next track); let a call come in, press (answered), press (ended). Then lock the keypad and
+repeat. Nothing happens while the headset lay idle for more than ten minutes, until the phone plays
+or rings again.
+
 **The route itself** (D85) is the phone's stock audio script, run by FW89's own interpreter
 (`platform/audio/route_script.c`, written from [hw/audio-scripts.md](hw/audio-scripts.md)).
 `platform/dsp/routing.c` turns the start, volume step and stop of the PCM player and the synth into
@@ -565,7 +581,7 @@ interpolation phases.
     design, volume map, beeps, the cache with read-ahead, and the player offline (play, seek,
     gapless, rate changes, events, how long requests wait for the decoder) and in real time with a fake output (pause and resume, beeps and
     ducking, 1.2 s and 4 s read stalls). The service over the bus covers settings persistence and
-    accessory changes with pause on unplug.
+    accessory changes with pause on unplug, and the headset's button.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
     sample-exact seek, the volume curve and an MP3.
   - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks

@@ -1798,11 +1798,27 @@ static void set_accessory(int v) {
 	__atomic_store_n(&accessory_now, v, __ATOMIC_SEQ_CST);
 }
 
-static bool plugged; /* the headset's own lines, whatever accessory() makes of them */
+/* The headset's own lines, whatever accessory() makes of them. */
+static int headset_now = AUDIOD_HEADSET_GONE;
 
-static bool headset_in(void *ctx) {
+static enum audiod_headset headset(void *ctx) {
 	(void)ctx;
-	return __atomic_load_n(&plugged, __ATOMIC_SEQ_CST);
+	return (enum audiod_headset)__atomic_load_n(&headset_now, __ATOMIC_SEQ_CST);
+}
+
+static void set_headset(enum audiod_headset h) {
+	__atomic_store_n(&headset_now, h, __ATOMIC_SEQ_CST);
+}
+
+/* The next AUDIOD_EVT_BUTTON's value within ms, or -1. */
+static int button(struct bus *b, long ms) {
+	for (long until = now_ms() + ms; now_ms() < until;) {
+		struct bus_msg ev;
+
+		if (bus_recv(b, &ev, 20) >= 0 && ev.h.type == AUDIOD_EVT_BUTTON)
+			return (int)((const struct audiod_msg *)ev.data)->u.value;
+	}
+	return -1;
 }
 
 static int call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
@@ -1932,7 +1948,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
 	cfg.accessory_poll_ms = 50;
-	cfg.headset_in = headset_in;
+	cfg.headset = headset;
 	CHECK_INT(audiod_start(&cfg), 0);
 }
 
@@ -2080,14 +2096,24 @@ static void test_service(void) {
 	CHECK_INT(late.h.status, -ECANCELED);
 
 	/* The headset's button changes its code; it plays on. */
-	__atomic_store_n(&plugged, true, __ATOMIC_SEQ_CST);
+	set_headset(AUDIOD_HEADSET_PRESSED);
 	set_accessory(AUDIOD_OUT_SPEAKER);
-	sleep_ms(400);
+	CHECK_INT(button(ui, 1000), -1); /* low since the headset came: no button */
 	st = status(ui);
 	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_HEADSET);
+	set_headset(AUDIOD_HEADSET_IN);
+	sleep_ms(200);
+	set_headset(AUDIOD_HEADSET_PRESSED);
+	sleep_ms(200);
+	set_headset(AUDIOD_HEADSET_IN);
+	CHECK_INT(button(ui, WAIT_MS), AUDIOD_BUTTON_SHORT);
+	set_headset(AUDIOD_HEADSET_PRESSED);
+	CHECK_INT(button(ui, WAIT_MS), AUDIOD_BUTTON_HOLD);
+	set_headset(AUDIOD_HEADSET_IN);
+	CHECK_INT(button(ui, 300), -1);
 
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
-	__atomic_store_n(&plugged, false, __ATOMIC_SEQ_CST);
+	set_headset(AUDIOD_HEADSET_GONE);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER);
 	uint32_t paused_at = st.position_ms;
