@@ -1709,3 +1709,51 @@ See [gsm.md](gsm.md).
 - A cell that doesn't allow the re-establishment isn't tried (TS 45.008). No such check was found in the stock.
 
 See [gsm.md](gsm.md#a-lost-radio-link).
+
+## D176. The call lists are FW89's own files
+
+`/data` keeps one file for each list (dialled, received, missed), written once when a call ends. The stock's
+own lists are neither read nor changed.
+
+## D177. No table of access points
+
+The access point is `internet` until the user enters another one. FW89 doesn't have the stock's table of access
+points by network: such a table ages, and a wrong entry is harder to notice than a missing one.
+
+## D178. Automatic answer is for wired headsets
+
+As in the stock, a call is answered after 11 s with a wired headset plugged in, and only when the setting is on
+(it is off by default). A Bluetooth headset has its own button for that.
+
+## D179. The radio goes off first, and an empty battery waits less for it
+
+At every switch-off the radio stops before Bluetooth and the files: the transmitter is the battery's heaviest
+load. The network gets the stock's 5 s to answer the detach, but 2 s when the battery is empty, because every
+burst until then may be the one that the battery collapses in, before the files are saved.
+
+The empty voltage follows the middle one of the last three drops in transmit bursts. The stock takes the last
+one, which lets a single wrong reading at the end of a call stay in force.
+
+## D180. After every start EXIT has room for a whole crash report, whatever /data does
+
+A phone with a full, read-only or broken `/data` crashes most, and a lost crash report is worse than a
+small risk to old ones. So a start rewrites a damaged or full EXIT, in this order of importance:
+
+- The longest report fits afterwards, always.
+- The newest records stay, unread crashes before read ones.
+- A power cut loses nothing: the records are in `exit.sav` from before the erase until they are back.
+
+Without that file the rewrite goes from RAM once the longest report no longer fits, where a cut in those
+seconds loses the records. Rejected: erasing nothing while `/data` takes no file, as a full region then
+takes no new crash. [logs.md](logs.md#where-a-panic-writes)
+
+## D181. A PC sees the write protection of /data's files, and one it writes to anyway is kept
+
+- The mark is FAT's read-only one. A PC can ignore it, so the phone keeps both files as when both sides
+  changed one: the PC's has the name, the phone's becomes `name (phone).ext`, both are protected.
+- Taking the mark off or putting it on at the PC does so on the phone. A mark that is missing from a file
+  made anew says nothing, as few programs carry it over.
+- Deleting a protected file on the PC deletes it: Windows and `rm` ask first.
+- What the PC wrote itself since it connected isn't kept a second time.
+
+[usb.md](usb.md#the-phone-writes-too)

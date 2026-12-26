@@ -13,6 +13,8 @@
  *   irq     a timer's handler faults
  *   busy    hang-busy faults while hang-writer fills a file on /data
  *   flash   hang-flash faults inside a command sequence of the flash driver
+ *   noexit  hang-noexit never beats and its report finds no place in EXIT; then the running phone asks
+ *           for the charge gate and crashes
  *   sleep   the next deep sleep doesn't wake: no report, only the RTC's mark (hal/rtc.h)
  */
 #include <nuttx/config.h>
@@ -37,6 +39,7 @@
 
 #include <board.h>
 #include <hal/cfi.h>
+#include <hal/pmic.h>
 #include <hal/sccu.h>
 #include <platform/flashmap.h>
 #include <platform/logs.h>
@@ -173,6 +176,19 @@ static int hang_flash(int argc, char *argv[]) {
 	return 0;
 }
 
+static int hang_noexit(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	fw89_crash_no_exit = true;
+	watchdog_register("hang-noexit", CLIENT_MS);
+	while (fw89_crash_no_exit)
+		nxsig_usleep(10000);
+	hal_pmic_charge_uc_high();
+	syslog(LOG_INFO, "hang: gate=%d\n", hal_pmic_charge_uc_is_high());
+	fault();
+	return 0;
+}
+
 int fw89_hang_test(const char *way) {
 	static const struct {
 		const char *way, *name;
@@ -191,6 +207,7 @@ int fw89_hang_test(const char *way) {
 	        {"busy", "hang-writer", 50, hang_writer},
 	        {"busy", "hang-busy", UI_PRIO, hang_busy},
 	        {"flash", "hang-flash", UI_PRIO, hang_flash},
+	        {"noexit", "hang-noexit", UI_PRIO, hang_noexit},
 	};
 	int ret = -EINVAL;
 

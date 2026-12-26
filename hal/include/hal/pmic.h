@@ -129,11 +129,12 @@ int hal_pmic_irq_masks_init(void);
 int hal_pmic_charge_bit3_clear(void);
 /* PM_CHARGE_UC (GPIO 44) as an output, low (fact 18). */
 void hal_pmic_charge_uc_low(void);
-/* PM_CHARGE_UC high: the charge gate on (facts 17, 48). */
+/* PM_CHARGE_UC high: the charge gate on (facts 17, 48). Low instead after a crash. */
 void hal_pmic_charge_uc_high(void);
 /* False, and nothing written, until one of the two above has driven the pin: on boards whose charging
  * isn't decoded it may be something else (hal_charge_crash_stop()). */
 bool hal_pmic_charge_uc_is_high(void);
+/* Until the reset: a hang's report can return to the running phone, whose charging then goes on. */
 void hal_pmic_charge_uc_crash_low(void);
 /*
  * CHARGE_CONTROL's current bits as the stock's PASIC_SetChargeCurrent writes them (facts 16,

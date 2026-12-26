@@ -127,8 +127,10 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
      S68 3180, [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_floor_mv` in the board file.
 
    - at once, without the countdown: a **collapse in transmit bursts** (fact 46): the lowest reading
-     taken in a burst since the last check at or below 3050 mV, and the ordinary reading, one between
-     bursts, below 3510 mV. The bursts' readings come from the strobe in layer 1's transmit window
+     taken in a burst since the last check at or below 3050 mV, and the highest of the last six ordinary
+     readings, those between bursts, below 3510 mV. The six are the stock's cycle of 30 s: without them
+     (after the start, after charging) there is no collapse, and readings less than 4 s apart count as
+     one, the higher. The bursts' readings come from the strobe in layer 1's transmit window
      (`hal/adc_burst.h`), one in 12 bursts; without any the test isn't made. powerd logs `powerd:
      battery collapses in transmit bursts: low=… of <n> high=…` and switches off as "battery-empty".
 
@@ -240,9 +242,12 @@ adapted cut-off; the stock S68 shows 2 % at the same 3631 mV and runs on (fact 2
 stock's does. powerd starts with the pair of cut-offs it learned itself (`/data/fw89var/settings/battery`),
 else the pair the phone's stock firmware learned (EEFULL block 0x13E5, only read), else the board's
 defaults (idle: EL71 3480, S75 3450, S68 3485 mV); a pair outside the board's limits isn't taken. On a
-dedicated channel, once a minute without a charger, it takes the drop from the reading between
-transmit bursts to the lowest in them (at least 11 readings), the power control level and the
-temperature, and works out the loaded cut-off and from it the idle one. The idle one is the gauge's
+dedicated channel without a charger each sample gives a drop, from the reading between transmit bursts to the
+lowest in them (at least 11 readings), and its power control level. From the third drop of the session on
+every sample, in a call or not and with a charger too, works out the loaded cut-off from the last drops and
+from it and the present temperature the idle one, so the empty voltage rises when the phone cools after a
+call. Of the last three drops and of the last three temperatures the middle one counts: one wrong reading
+changes nothing, also when it is a call's last. The idle one is the gauge's
 cut-off in steps 2 and 6, always within the board's limits (EL71 3260-4050 mV). powerd logs `powerd: empty
 voltage idle=<mV> loaded=<mV> from <FW89|the stock|the board|bursts>` at the start and at a change of 10 mV.
 Unlike the stock: one pair for all bands; the drops expected at the lower levels stay the board's table,
@@ -262,6 +267,8 @@ Not used, and why:
 **Open:**
 - To test on a phone: a call of some minutes on battery; the `empty voltage` lines should settle near the
   pair at the start, when that came from the stock.
+- To test on a phone: an empty battery in a call. `powerd: radio off 0 in <ms> ms` should stay below
+  2000, the call end for the other side, and the last lines and the settings be saved.
 - To test on a phone: after a call, `battery collapses` lines should be rare; many of them on a good
   battery would mean that the collapse voltage is reached by a normal burst's sag.
 - To confirm on a phone: the screen's real sag (under 20 mV in one EL71 log), and that a minute with
@@ -337,8 +344,11 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
 **Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons), in this order:
 
 1. Charging stopped, since nothing supervises it from here on, vibration off, `POWERD_EVT_SHUTDOWN`,
-   Bluetooth off, and on a request the radio off.
-2. For powerd's own reasons, 1 s for the UI's shutdown screen.
+   the radio off, Bluetooth off. The network gets 5 s to answer the detach, as in the stock, and with an
+   empty battery 2 s: each burst until then may be the one the battery collapses in, before anything is
+   saved. In a call the detach goes out on the open channel and is answered well within that. If layer 1
+   doesn't stop, powerd goes on after 2 s more. A restart keeps the radio on, except for an update.
+2. For powerd's own reasons, 1 s since step 1's event for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
 5. mediad's queue and place (the UI has asked for them already, before the battery history: on a full
@@ -849,6 +859,11 @@ Debug builds only:
   a re-plug starts from the voltage's level (`test_replug_display`); a logged session with the
   camera running in the start's learning, which must fall from 51 % to within 10 points of the next
   start's 24 % (`test_owner_2026_12_19`); the diagnostic's threshold and rate limit (`test_diag`).
+- `test/host/powerd/test_powerd_off.c`: `powerd.c` itself on a simulated battery and clock: empty in a
+  call with the network answering (off 2.0 s after the decision), with layer 1 stuck (5.3 s) and with
+  telephony never returning (12 s, `off_limit.h`), the radio off before anything is written; single wrong
+  readings in and between the bursts, a loaded start, the empty voltage after a call and at another
+  temperature, and a whole discharge with and without a call.
 - `test/emu/gauge_follow_test.py` (three boards, in `scripts/check.sh` as `gauge-follow`): the
   emulator's battery driven through QOM on the phone's clock: an 85 mV load for 40 s in the
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89

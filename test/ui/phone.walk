@@ -1,0 +1,298 @@
+# SPDX-License-Identifier: MIT
+# Settings > SIM and network (doc/ui/README.md), on test/host/ui/phone_model.c. "saw" fails on
+# anything else the page asked for.
+svc telephony
+cfg noanim=1 clock=10:08 lang=en theme=dark
+status locked=0 registration=registered operator=Telekom.de signal=4
+phone sim 1 3 3 10 0
+key center
+key hash
+expect settings/settings
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+shot row
+key center
+expect settings/phone
+shot page
+# --- The network
+key center
+expect settings/network
+shot network
+key down
+key center
+saw search
+expect settings/network-search
+shot searching
+key soft_right
+saw cancel
+expect settings/network
+key center
+saw search
+phone network searching
+phone network list
+shot networks
+key down
+key center
+saw choose 262 02
+phone network trying
+shot trying
+phone network refused
+expect settings/network+error
+shot refused
+key center
+# The list is gone: cancelled by nobody, found nothing
+key center
+saw search
+phone network searching
+phone network none
+expect settings/network+error
+shot none
+key center
+key center
+saw search
+phone network busy
+expect settings/network+error
+key center
+key center
+saw search
+phone network list
+key center
+saw choose 262 01
+phone network trying
+phone network chosen manual
+expect settings/network+toast
+shot chosen
+wait 4000
+key up
+key center
+saw automatic
+expect settings/network+toast
+phone network idle
+# GSM off
+phone refuse 100
+key down
+key center
+expect settings/network+error+toast
+key center
+phone refuse 0
+key soft_right
+# --- The access point
+key down
+key center
+expect settings/access-point
+shot access
+key center
+type 2
+key soft_left
+saw access interneta '' ''
+expect settings/access-point
+phone refuse 22
+key center
+type 3
+key soft_left
+expect settings/editor+error
+shot access-bad
+key center
+phone refuse 0
+key soft_left
+saw access internetad '' ''
+key down
+key down
+key center
+type 2
+key soft_left
+saw access internetad '' 'a'
+shot access-own
+key center
+expect settings/access-point+sheet
+key down
+key center
+saw access internetad '' ''
+key down
+key center
+expect settings/access-point+dialog
+shot access-reset
+key soft_left
+saw access internet '' ''
+key soft_right
+expect settings/phone
+# --- The SIM's codes
+key down
+key down
+key center
+expect settings/sim-codes
+shot codes
+key down
+key center
+expect settings/editor
+type 12
+key soft_left
+expect settings/editor+error
+key center
+type 34
+shot code
+key soft_left
+type 5678
+key soft_left
+type 5679
+key soft_left
+expect settings/editor+error
+shot differ
+key center
+key soft_right
+type 8
+key soft_left
+saw simcode 0 1234 5678
+expect settings/sim-codes+toast
+simcode 0 ok 0
+wait 4000
+expect settings/sim-codes
+# Back from the second prompt is the first one, and nothing goes out.
+key center
+type 1111
+key soft_left
+key soft_right
+expect settings/editor
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+expect settings/sim-codes
+# The PIN is no longer asked for
+key up
+key center
+type 1234
+key soft_left
+saw simcode 4 1234
+simcode 4 ok 0
+wait 4000
+shot codes-off
+key down
+key center
+expect settings/sim-codes+error
+key center
+# A wrong PIN2, then a blocked one
+key down
+key center
+type 1111
+key soft_left
+type 2222
+key soft_left
+type 2222
+key soft_left
+saw simcode 1 1111 2222
+simcode 1 wrong 1
+expect settings/sim-codes+error+toast
+shot pin2-wrong
+key center
+phone sim 1 3 0 10 0
+simcode 1 blocked 0
+wait 4000
+key center
+expect settings/sim-codes+error
+shot pin2-blocked
+key center
+key down
+key center
+type 1234
+key soft_left
+expect settings/editor+error
+key center
+type 5678
+key soft_left
+type 2222
+key soft_left
+type 2222
+key soft_left
+saw simcode 2 12345678 2222
+simcode 2 ok 0
+wait 4000
+phone sim 1 3 3 10 0
+key soft_right
+# --- Fixed dialling
+key down
+key center
+expect settings/fixed-dialling
+shot fixed
+# Without PIN2 first, then with a wrong and a right one
+key center
+saw fixed on -
+simcode 5 wrong 3
+expect settings/editor
+shot fixed-pin2
+type 1111
+key soft_left
+saw fixed on 1111
+simcode 5 wrong 2
+expect settings/editor+error
+key center
+type 2222
+key soft_left
+saw fixed on 2222
+simcode 5 ok 0
+expect settings/fixed-dialling+toast
+wait 4000
+shot fixed-on
+# Edit, delete, add
+key down
+key center
+expect settings/fixed-dialling+sheet
+shot fixed-options
+key center
+expect settings/editor
+key soft_right
+type 9
+key soft_left
+key soft_left
+saw fixed 1 'Ann' '+493012345679' -
+simcode 7 ok 0
+wait 4000
+key soft_left
+key down
+key center
+expect settings/fixed-dialling+dialog
+key soft_left
+saw fixed 1 '' '' -
+simcode 7 ok 0
+wait 4000
+shot fixed-deleted
+key down
+key center
+expect settings/editor
+type 555
+key soft_left
+expect settings/editor
+key soft_left
+saw fixed 1 '' '555' -
+simcode 7 error 0
+expect settings/fixed-dialling+error
+key center
+key soft_right
+expect settings/phone
+# --- What stops it
+phone sim error 11
+key center
+expect settings/fixed-dialling
+text @phone.reading
+key soft_right
+phone sim error 95
+key center
+text @phone.fixed_none
+shot fixed-none
+key soft_right
+phone sim 1 3 3 10 0
+# --- The automatic answer
+key up
+key up
+key center
+shot answer-on
+key center

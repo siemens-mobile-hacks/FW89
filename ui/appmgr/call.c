@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Calls (doc/ui/README.md, "Calls"): the dialler, which the idle screen's digits and the Send
- * key open, and the call screen, a system screen in front of whatever ran while a call is
+ * Calls (doc/ui/README.md, "Calls"): the dialler, which the idle screen's digits open, and the
+ * call screen, a system screen in front of whatever ran while a call is
  * dialled, alerting, incoming, active or just ended. The stack's word comes from
  * services/telephony through the SDK (ui_call_state); the requests go back the same way
  * (fw89_telephony_*). The time of a call is counted here, from the event that said "active".
@@ -11,10 +11,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <fw89/bus.h>
+#include <fw89/audio.h>
 #include <fw89/contacts.h>
+#include <fw89/settings.h>
+#include <fw89/sound.h>
+#include <fw89/system/calls.h>
 #include <fw89/system/speed.h>
+#include <fw89/timer.h>
 
 #include "ui/core.h"
 #include "ui/sounds.h"
@@ -30,8 +36,18 @@ bool ui_call_shown, ui_dial_shown;
 #define DIAL_CODE_IMEI "*#06#"
 #define DIAL_CODE_CHARGE "*#2427#" /* C-H-A-R: the charging diagnostics */
 
+/* As the stock (doc/hw/gsm-call.md, "Automatic answer"). */
+#define AUTO_ANSWER_MS 11000
+
 static fw89_screen *call_s, *dial_s;
+static bool auto_answer; /* the call that rings since auto_ms is answered with a wired headset */
+static uint32_t auto_ms;
 static char dial_number[FW89_NUMBER_MAX + 1];
+/* The held call left for the dialler ("") or for this app, to dial a second number: the call screen
+ * is back as soon as neither is in front (ui_call_return). */
+static const char *aside;
+static struct fw89_call first; /* the held one, while fw89_dial() waits for the stack's word on the second */
+static bool second_cancel; /* End came before the stack reported the second call */
 static bool dial_overflow;
 
 static struct {
@@ -53,6 +69,20 @@ static bool ending_call(void) {
 
 static bool waiting_call(uint8_t state) {
 	return state == FW89_CALL_WAITING || state == FW89_CALL_WAITING_HELD;
+}
+
+static bool have_app(const char *id) {
+	const struct fw89_app_def *def;
+
+	for (unsigned i = 0; (def = fw89_app_at(i)); i++)
+		if (!strcmp(def->id, id))
+			return true;
+	return false;
+}
+
+/* A second number is dialled while the first call is held. */
+static bool second_call(uint8_t state) {
+	return state == FW89_CALL_DIALING_HELD || state == FW89_CALL_ALERTING_HELD;
 }
 
 static uint32_t call_ms(void) {
@@ -82,8 +112,10 @@ static const char *state_text(void) {
 		return ui_tr("ui.call_ending");
 	switch (ui_call.st.state) {
 	case FW89_CALL_DIALING:
+	case FW89_CALL_DIALING_HELD:
 		return ui_tr("ui.call_dialing");
 	case FW89_CALL_ALERTING:
+	case FW89_CALL_ALERTING_HELD:
 		return ui_tr("ui.call_alerting");
 	case FW89_CALL_INCOMING:
 		return ui_tr("ui.call_incoming");
@@ -109,7 +141,7 @@ static const char *state_text(void) {
 
 /* Why a call ended, when the network said (GSM 04.08 cause values; 16, "normal", is the other
  * side hanging up or our own end: nothing to say). */
-static const char *cause_text(void) {
+static const char *cause_name(uint8_t cause) {
 	static const struct {
 		uint8_t cause;
 		const char *key;
@@ -123,12 +155,31 @@ static const char *cause_text(void) {
 	        {42, "ui.call_cause_congestion"}, {47, "ui.call_cause_temporary"},
 	};
 
-	if ((ui_call.st.state != FW89_CALL_ENDED && !ending_call()) || ui_call.st.cause == 0 || ui_call.st.cause == 16)
+	if (cause == 0 || cause == 16)
 		return "";
 	for (unsigned i = 0; i < sizeof(causes) / sizeof(causes[0]); i++)
-		if (causes[i].cause == ui_call.st.cause)
+		if (causes[i].cause == cause)
 			return ui_tr(causes[i].key);
 	return ui_tr("ui.call_cause_other");
+}
+
+/* A held call's keys for a second number (call_key). */
+static bool second_offered(void) {
+	return ui_call.st.state == FW89_CALL_HELD && !ui_status.locked;
+}
+
+/* Above the time: why the call ended, or what else can be done. */
+static const char *cause_text(void) {
+	static char keys[96];
+
+	if (second_call(ui_call.st.state))
+		return ui_tr("ui.call_first_held");
+	if (second_offered()) {
+		snprintf(keys, sizeof(keys), "%s%s%s", ui_tr("ui.call_second"), have_app("contacts") ? "\n" : "",
+		        have_app("contacts") ? ui_tr("ui.dial_contacts") : "");
+		return keys;
+	}
+	return ui_call.st.state == FW89_CALL_ENDED || ending_call() ? cause_name(ui_call.st.cause) : "";
 }
 
 /* The contact with this number, or "". */
@@ -178,6 +229,94 @@ static void party(void) {
 	lv_obj_set_hidden(call_w.under, !named);
 }
 
+/* --- The call lists (ui/sdk/call_log.c) --------------------------------------------------------- */
+
+/* The calls under way, for their lists once they end: the one in front, and one held or waiting. */
+static struct leg {
+	bool used, dialled, connected;
+	char number[FW89_NUMBER_MAX + 1];
+	uint32_t when, active_ms;
+} legs[2];
+
+static uint32_t unix_now(void) {
+	struct fw89_datetime t;
+
+	fw89_now(&t);
+	struct tm tm = {.tm_year = t.year - 1900, .tm_mon = t.mon - 1, .tm_mday = t.mday,
+	        .tm_hour = t.hour, .tm_min = t.min};
+	int64_t now = ui_zone_utc(timegm(&tm) / 60) * 60;
+	return now > 0 ? (uint32_t)now : 0;
+}
+
+/* The list has every call that ended: written once for each. */
+static void leg_end(struct leg *l) {
+	uint32_t ms = !l->connected ? 0 : ui_call.frozen ? ui_call.frozen_ms : ui_ms() - l->active_ms;
+	enum calls_list list = l->dialled                       ? CALLS_DIALLED
+	                       : l->connected || ui_call.handled ? CALLS_RECEIVED
+	                                                         : CALLS_MISSED;
+	int err = calls_add(list, l->number, l->when, (ms + 999) / 1000);
+
+	l->used = false;
+	if (err)
+		printf("ui: call list %d: error %d\n", list, err);
+}
+
+static struct leg *leg_of(const char *number, bool offered) {
+	struct leg *found = NULL;
+
+	for (struct leg *l = legs; l < legs + 2; l++)
+		if (l->used && !strcmp(l->number, number) &&
+		    (!found || (offered ? !l->connected && !l->dialled : l->connected)))
+			found = l;
+	return found && offered && (found->connected || found->dialled) ? NULL : found;
+}
+
+/* The leg of a second number being dialled: never the held one, which may have the same number. */
+static struct leg *leg_second(const char *number) {
+	for (struct leg *l = legs; l < legs + 2; l++)
+		if (l->used && l->dialled && !l->connected && !strcmp(l->number, number))
+			return l;
+	return NULL;
+}
+
+static struct leg *leg_new(const char *number, bool dialled) {
+	struct leg *l = !legs[0].used ? &legs[0] : &legs[1];
+
+	if (l->used)
+		leg_end(l);
+	*l = (struct leg){.used = true, .dialled = dialled, .when = unix_now()};
+	snprintf(l->number, sizeof(l->number), "%s", number);
+	return l;
+}
+
+/* The stack's word on the calls, before ui_call takes it. The leg of the call it names. */
+static const struct leg *legs_follow(const struct fw89_call *c) {
+	bool offered = c->state == FW89_CALL_INCOMING || waiting_call(c->state);
+	bool two = waiting_call(c->state) || second_call(c->state) || c->state == FW89_CALL_TWO ||
+	           c->state == FW89_CALL_JOINING || c->state == FW89_CALL_CONFERENCE;
+	/* A lost link names one party. A held one goes on with it, one not connected yet is over. */
+	bool lost = c->state == FW89_CALL_LOST;
+	bool over = c->state == FW89_CALL_NONE || c->state == FW89_CALL_ENDED;
+	struct leg *l = over                    ? NULL
+	                : second_call(c->state) ? leg_second(c->number)
+	                                        : leg_of(c->number, offered);
+
+	if (!UI_HAS_GSM)
+		return NULL;
+	for (struct leg *o = legs; o < legs + 2; o++)
+		if (o->used && o != l && !two && !(lost && o->connected))
+			leg_end(o);
+	if (over)
+		return NULL;
+	if (!l)
+		l = leg_new(c->number, !offered);
+	if (!l->connected && !c->cause && (active_call(c->state) || c->state == FW89_CALL_HELD)) {
+		l->connected = true;
+		l->active_ms = ui_ms();
+	}
+	return l;
+}
+
 /* --- The call screen ------------------------------------------------------------------------ */
 
 static bool call_incoming(void) {
@@ -199,7 +338,7 @@ static enum ui_color state_color(void) {
 /* Up and Down switch the loudspeaker and the microphone, from the dialling on. */
 static bool call_switches(void) {
 	return (active_call(ui_call.st.state) || ui_call.st.state == FW89_CALL_DIALING ||
-	               ui_call.st.state == FW89_CALL_ALERTING) &&
+	               ui_call.st.state == FW89_CALL_ALERTING || second_call(ui_call.st.state)) &&
 	       !ending_call();
 }
 
@@ -214,7 +353,7 @@ static void call_switch_lines(void) {
 	lv_obj_set_style_text_color(call_w.mute, ui_color(ui_call.muted ? UI_C_ACCENT : UI_C_TEXT2), 0);
 	lv_obj_set_hidden(call_w.speaker, !shown);
 	lv_obj_set_hidden(call_w.mute, !shown);
-	lv_obj_set_hidden(call_w.cause, shown);
+	lv_obj_set_hidden(call_w.cause, shown && !second_call(ui_call.st.state));
 }
 
 static void call_refresh(void) {
@@ -309,9 +448,52 @@ static void call_done(void) {
 	ui_show_front();
 }
 
+/* Away from the held call, to app or ("") to the dialler. */
+static void call_leave(const char *app) {
+	aside = app;
+	ui_call_shown = false;
+}
+
+static void second_from_app(const char *app, const char *arg) {
+	if (!have_app(app))
+		return;
+	call_leave(app);
+	if (fw89_app_start(app, arg))
+		ui_show_front();
+}
+
+/* Before anything is put in front: the call, when what it was left for is gone. */
+void ui_call_return(void) {
+	if (!aside)
+		return;
+	ui_call_shown = false;
+	const fw89_screen *f = ui_front();
+	if (aside[0] ? !ui_dial_shown && !(f->app && !strcmp(f->app->def->id, aside)) : !ui_dial_shown) {
+		aside = NULL;
+		ui_call_shown = true;
+	}
+}
+
+bool ui_call_dial_in_front(void) {
+	return aside && ui_dial_shown;
+}
+
+/* The second call was not made or is over: the held one is in front again. */
+static void second_failed(uint8_t cause) {
+	const char *why = cause_name(cause);
+
+	if (why[0])
+		ui_error_show(why);
+	else
+		ui_toast_show(ui_tr("ui.call_ended"), FW89_ICON_X);
+}
+
 static void call_hangup(void) {
 	ui_ring_silence();
-	if (call_incoming()) {
+	if (ui_call.waiting && second_call(ui_call.st.state)) {
+		/* The stack may still have the held call only: End would be for that one. */
+		second_cancel = true;
+	} else if (call_incoming()) {
 		ui_call.handled = true;
 		fw89_telephony_reject();
 	} else {
@@ -322,6 +504,7 @@ static void call_hangup(void) {
 /* The dialled call the stack never took up: cancelled, and the screen closed. */
 static void call_abandon(bool to_dialler) {
 	fw89_telephony_hangup();
+	legs_follow(&(struct fw89_call){0});
 	memset(&ui_call, 0, sizeof(ui_call));
 	ui_call_shown = false;
 	if (to_dialler) {
@@ -331,6 +514,32 @@ static void call_abandon(bool to_dialler) {
 		dial_forget();
 	}
 	ui_show_front();
+}
+
+static void call_answer(void) {
+	ui_ring_silence();
+	ui_call.handled = true;
+	fw89_telephony_answer();
+}
+
+/* The accessory's state is asked for at the end: it may have been plugged in or out meanwhile. */
+static void auto_answer_due(void) {
+	struct fw89_playback p;
+
+	auto_answer = false;
+	if (ui_call.st.state == FW89_CALL_INCOMING && !ui_call.handled && !fw89_audio_state(&p) && p.headset) {
+		printf("ui: call answered automatically\n");
+		call_answer();
+	}
+}
+
+static void auto_answer_arm(void) {
+	struct fw89_profile p;
+	int32_t on = 0;
+
+	fw89_profile_get(fw89_profile_current(), &p);
+	auto_answer = !fw89_sys_get(FW89_SYS_AUTO_ANSWER, &on) && on && p.ring;
+	auto_ms = ui_ms();
 }
 
 static void call_switch(bool speaker, bool muted) {
@@ -347,7 +556,7 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	/* A held Answer must not become End when the call connects. */
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (ui_call.waiting &&
+	if (ui_call.waiting && !second_call(ui_call.st.state) &&
 	    (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT ||
 	     k->role == FW89_ROLE_END)) {
 		call_abandon(false);
@@ -391,11 +600,29 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 		fw89_telephony_retrieve();
 		return true;
 	}
+	if (second_offered()) {
+		int d = fw89_key_digit(k);
+
+		if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
+			char digit[] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '#', 0};
+
+			ui_dial_shown = false;
+			dial_number[0] = '\0';
+			call_leave("");
+			ui_call_open_dialler(digit);
+			return true;
+		}
+		if (k->role == FW89_ROLE_DOWN || k->role == FW89_ROLE_SEND) {
+			if (k->role == FW89_ROLE_DOWN)
+				second_from_app("contacts", NULL);
+			else
+				second_from_app("calls", "dialled");
+			return true;
+		}
+	}
 	if (call_incoming() && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT ||
 	                        k->role == FW89_ROLE_SEND)) {
-		ui_ring_silence();
-		ui_call.handled = true;
-		fw89_telephony_answer();
+		call_answer();
 		return true;
 	}
 	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT ||
@@ -433,22 +660,13 @@ static void dial_refresh(void) {
 
 static lv_obj_t *dial_hint_label, *dial_number_label, *dial_down_label; /* while dial_s is built */
 
-static bool have_contacts(void) {
-	const struct fw89_app_def *def;
-
-	for (unsigned i = 0; (def = fw89_app_at(i)); i++)
-		if (!strcmp(def->id, "contacts"))
-			return true;
-	return false;
-}
-
 static const char *dial_hint(void) {
 	return dial_number[0] ? name_of(dial_number) : ui_tr("ui.dial_hint");
 }
 
 /* What Down does, at the bottom. */
 static const char *dial_down(void) {
-	if (!have_contacts() || name_of(dial_number)[0])
+	if (!have_app("contacts") || name_of(dial_number)[0])
 		return "";
 	return ui_tr(dial_number[0] ? "ui.dial_save" : "ui.dial_contacts");
 }
@@ -531,11 +749,20 @@ void fw89_dial(const char *number) {
 		return;
 	}
 	/* The stack's word follows within half a second; the screen shows the call from here. */
+	bool second = ui_call.st.state == FW89_CALL_HELD;
+	const bool speaker = second && ui_call.speaker, muted = second && ui_call.muted;
+	if (second)
+		first = ui_call.st;
+	aside = NULL;
+	second_cancel = false;
 	memset(&ui_call, 0, sizeof(ui_call));
 	ui_call.waiting = true;
 	ui_call.dialled_ms = ui_ms();
-	ui_call.st.state = FW89_CALL_DIALING;
+	ui_call.speaker = speaker;
+	ui_call.muted = muted;
+	ui_call.st.state = second ? FW89_CALL_DIALING_HELD : FW89_CALL_DIALING;
 	snprintf(ui_call.st.number, sizeof(ui_call.st.number), "%s", number);
+	legs_follow(&ui_call.st);
 	ui_dial_shown = false;
 	ui_call_shown = true;
 	call_refresh();
@@ -555,11 +782,13 @@ static void dial_now(void) {
 static void dial_to_contacts(void) {
 	char arg[8 + FW89_NUMBER_MAX] = "";
 
-	if (!have_contacts() || dial_overflow)
+	if (!have_app("contacts") || dial_overflow)
 		return;
 	if (dial_number[0])
 		snprintf(arg, sizeof(arg), "add:%s", dial_number);
 	dial_forget();
+	if (aside)
+		aside = "contacts";
 	if (fw89_app_start("contacts", arg[0] ? arg : NULL))
 		ui_show_front();
 }
@@ -703,6 +932,11 @@ void ui_call_open_dialler(const char *digit) {
 	}
 }
 
+void ui_call_open_list(void) {
+	if (!have_app("calls") || fw89_app_start("calls", "dialled") != 0)
+		ui_call_open_dialler(NULL);
+}
+
 void ui_call_show_ussd(void) {
 	dial_overflow = false;
 	memset(dial_number, 0, sizeof(dial_number));
@@ -734,7 +968,7 @@ bool ui_call_ringing(void) {
 }
 
 bool ui_call_live(void) {
-	return ui_call_shown && !call_over();
+	return (ui_call_shown || aside) && !call_over();
 }
 
 /* Forward the call screen's keys where the lock or a system dialog would stop them. */
@@ -761,6 +995,10 @@ static bool missed(uint8_t before, uint8_t now) {
 	                                              now != FW89_CALL_INCOMING;
 }
 
+static void missed_show(void) {
+	fw89_app_start("calls", "missed");
+}
+
 /* One notice for all calls until it is read: how many, and the last one. */
 static void missed_notice(void) {
 	static unsigned count;
@@ -779,6 +1017,8 @@ static void missed_notice(void) {
 	        number[0] ? number : ui_tr("ui.call_anonymous"), clock, date, count > 1 ? "\n" : "",
 	        calls);
 	ui_notice_replace(title, text);
+	if (have_app("calls"))
+		ui_notice_action(title, ui_tr("calls.show"), missed_show);
 }
 
 void ui_call_state(const struct fw89_call *c) {
@@ -786,9 +1026,14 @@ void ui_call_state(const struct fw89_call *c) {
 	bool was_ending = ending_call();
 	bool unseen = missed(before, c->state);
 
+	if (c->state != FW89_CALL_INCOMING)
+		auto_answer = false;
+	const struct leg *leg = legs_follow(c);
 	ui_ring_call(c->state == FW89_CALL_INCOMING, active_call(c->state));
 	if (waiting_call(c->state) && c->state != before)
 		ui_ring_waiting();
+	if (c->state != FW89_CALL_HELD)
+		aside = NULL;
 	if (c->state == FW89_CALL_LOST && before != FW89_CALL_LOST)
 		ui_ring_call_lost();
 	if (c->state == FW89_CALL_NONE) {
@@ -818,10 +1063,17 @@ void ui_call_state(const struct fw89_call *c) {
 	if ((c->state == FW89_CALL_INCOMING || waiting_call(c->state)) && c->state != before) {
 		if (before != FW89_CALL_INCOMING && !waiting_call(before))
 			ui_call.handled = false;
+		if (c->state == FW89_CALL_INCOMING)
+			auto_answer_arm();
 		ui_power_lit();
 	}
 	if (before == FW89_CALL_JOINING && c->state == FW89_CALL_TWO)
 		ui_error_show(ui_tr("ui.call_join_failed"));
+	if (second_call(before) && c->state == FW89_CALL_HELD)
+		second_failed(c->cause);
+	if (second_cancel && second_call(c->state))
+		fw89_telephony_hangup();
+	second_cancel = false;
 	if (before == FW89_CALL_ENDED && c->state != FW89_CALL_ENDED) {
 		/* Another call before the ended one was cleared: its time is not this one's. */
 		ui_call.connected = ui_call.frozen = false;
@@ -835,6 +1087,12 @@ void ui_call_state(const struct fw89_call *c) {
 		ui_call.active_ms = ui_ms();
 		ui_call.duration_ms = 0;
 	}
+	/* Each party has its own time. */
+	if (leg && !waiting_call(c->state)) {
+		ui_call.connected = leg->connected;
+		if (leg->connected)
+			ui_call.active_ms = leg->active_ms;
+	}
 	if (c->state == FW89_CALL_ENDED && before != FW89_CALL_ENDED) {
 		if (ui_call.connected && before != FW89_CALL_NONE)
 			ui_call.duration_ms = ui_ms() - ui_call.active_ms;
@@ -842,6 +1100,7 @@ void ui_call_state(const struct fw89_call *c) {
 			/* Not on the screen (the call was never shown here): say so, and let it go. */
 			ui_toast_show(ui_tr("ui.call_ended"), FW89_ICON_X);
 			fw89_telephony_call_clear();
+			ui_show_front();
 			return;
 		}
 	}
@@ -861,12 +1120,21 @@ uint32_t ui_call_tick(void) {
 	uint32_t ms = call_ms(), s = ms / 1000;
 
 	if (ui_call_shown && ui_call.waiting && ui_ms() - ui_call.dialled_ms >= CALL_CONFIRM_MS) {
+		if (second_call(ui_call.st.state)) {
+			ui_error_show(ui_tr("ui.call_failed"));
+			ui_call.st.state = FW89_CALL_NONE; /* no word on how it ended */
+			ui_call_state(&first);
+			return UI_TICK_ACTIVE;
+		}
 		call_abandon(true);
 		return UI_TICK_ACTIVE;
 	}
+	if (auto_answer && ui_ms() - auto_ms >= AUTO_ANSWER_MS)
+		auto_answer_due();
 	if (!ui_call_shown)
 		return UI_TICK_NONE;
 	uint32_t next = ui_call.waiting ? ui_tick_until(ui_call.dialled_ms + CALL_CONFIRM_MS)
+	                : auto_answer   ? ui_tick_until(auto_ms + AUTO_ANSWER_MS)
 	                                : UI_TICK_NONE;
 	if (ui_call.connected && !ui_call.frozen)
 		next = ui_tick_min(next, 1000u - ms % 1000u);
@@ -884,7 +1152,7 @@ uint32_t ui_call_tick(void) {
 int ui_call_status_set(const char *k, const char *v) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
 	                                    "held", "ended", "waiting", "waiting-held", "two", "joining", "conference",
-	                                    "lost"};
+	                                    "lost", "dialing-held", "alerting-held"};
 
 	if (!strcmp(k, "callms")) {
 		char *end;

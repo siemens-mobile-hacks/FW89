@@ -102,9 +102,14 @@ def check_sim(before, failures):
         return
     # Other PMIC clients can read the rail. Flash also reads before updating 06.
     tail = transitions[len(transitions) - transitions[::-1].index(active):]
-    expected = [('con', 0x42c), ('con', 0x40c), ('con', 0x0c), ('con', 8),
-                ('WRITE', 0), ('con', 0), ('disable', 1)]
-    if [t for t in tail if t[0] != 'READ'] != expected or tail[-1:] != [('READ', 0)]:
+    steps = [t for t in tail if t[0] != 'READ']
+    # Between two exchanges the card's clock may be stopped. The module's clock comes back before the rest.
+    stopped = steps[:2] == [('con', 0x202c), ('disable', 1)]
+    clock = 0 if stopped else 0x400
+    expected = [('con', 0x202c), ('disable', 1)] * stopped + [
+        ('disable', 0), ('con', 0x2c | clock), ('con', 0x0c | clock), ('con', 0x0c), ('con', 8),
+        ('WRITE', 0), ('con', 0), ('disable', 1)]
+    if steps != expected or tail[-1:] != [('READ', 0)]:
         failures.append(f'incomplete SIM shutdown before reset: {tail[-12:]}')
     else:
         print('sequence: SIM UART, reset, clock, I/O and supply off, rail read back off')

@@ -72,11 +72,17 @@ LED) over the PMIC's locked I2C, and a panic can't do that.
    last one, perhaps a transmit one, again every frame until the PMIC cuts the power. From the next
    frame on only the group that closes a window runs, and the TPU's fade-out unit is on. A burst that is
    on the air ends as its window says.
-2. **The SIM's contacts,** in order: UART, reset, clock, I/O line. The supply goes with the PMIC.
+2. **The SIM's contacts,** in order: UART, reset, clock, I/O line. The supply goes with the PMIC. Between
+   two commands the card's clock and the SIM module's are stopped: the module gets its clock back first,
+   and if that doesn't come within 100 reads its other registers stay untouched.
 3. **The charge gate** (PM_CHARGE_UC) low, so a crash in a charge pulse doesn't leave the current on
-   without regulation.
+   without regulation. It stays low until the reset, whatever charging asks for.
 
-It needs no driver, thread or interrupt to run, touches nothing that is off, and logs `crash: stopped
+A hang whose report finds no place in EXIT lets the phone run on until the PMIC switches it off, so that the log may
+still reach `/data`. A panic in that time stops all three again and has a report of its own.
+Its dump may lack the end: the hang had the PMIC's last lease, and the switch-off isn't put off again.
+
+It needs no driver, thread or interrupt to run, touches nothing the drivers haven't used, and logs `crash: stopped
 radio=<0|1> sim=<0|1> charge=<0|1>`, what was on, into the report (radio: the TPU ran). An assertion in
 an ordinary thread isn't a panic: layer 1 goes on in its interrupts, and the charge pulses at their
 last duty, until the watchdog switches off.
@@ -254,6 +260,8 @@ battery was out.
 - SGOLD phones have no turn-off record and no crash sound ([sgold-parity.md](sgold-parity.md)).
 - To test on a phone: a crash during a call or while registering. `crash: stopped radio=1` must come
   first, and the phone must not warm up or disturb a speaker nearby while it stands still.
+- To test on a phone: a crash on the idle screen with a SIM in, its clock stopped. The line must say
+  `sim=1`, and the SIM must work after the next start.
 
 ## To test on a phone
 

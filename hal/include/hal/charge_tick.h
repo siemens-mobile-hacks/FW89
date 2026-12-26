@@ -32,7 +32,8 @@ uint32_t hal_charge_tick_hz(void);
 void hal_charge_pulse(unsigned int on, unsigned int off);
 /* Stops the pulses and leaves PM_CHARGE_UC high or low, in one step. */
 void hal_charge_pulse_stop(bool high);
-/* A crash: the pulses stop and PM_CHARGE_UC goes low, if FW89 has driven it (doc/hw/pmic.md fact 38).
+/* A crash: the pulses stop and PM_CHARGE_UC goes low, if FW89 has driven it (doc/hw/pmic.md fact 38), and
+   stays low until the reset, whatever is asked for after it.
    True when it was high. */
 bool hal_charge_crash_stop(void);
 
