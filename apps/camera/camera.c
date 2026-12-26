@@ -18,10 +18,11 @@
 #define H 156
 /* A recording stops, complete, below this much free space (D140). */
 #define MIN_FREE (1024u * 1024u)
-#define PREVIEW_EVERY 8u
 /* The viewfinder's frames at most 8 a second: at the sensor's 15 the handset's conversion alone
    (about 95 ms a frame) took the whole CPU. */
 #define VIEWFINDER_US 125000
+/* Within a picture's time at the sensor's 15 a second: a recording may show every one. */
+#define UPDATE_MS 60
 /* Below the UI's 100 (SCHED_FIFO without time slices, D127): a worker that never waits for a
    frame would otherwise hold off keys and drawing. */
 #define WORKER_PRIORITY 90
@@ -162,9 +163,7 @@ static enum notice record(
 		pthread_mutex_unlock(&v->lock);
 		if (end || notice)
 			break;
-		/* The preview every eighth picture (the owner, D140): its conversion costs about as
-		   much as coding a 176x144 picture. */
-		bool show = frame % PREVIEW_EVERY == 0;
+		bool show = frame % shot->video_preview == 0;
 		err = fw89_camera_record_frame(show ? pixels : NULL);
 		if (err) {
 			notice = err == -ECANCELED ? NOTICE_NONE
@@ -563,7 +562,7 @@ static void start(fw89_app *app) {
 	v->shown = v->state = OPENING;
 	v->stop = v->shutter = v->fresh = v->record = v->finish = v->parked = false;
 	v->halt = NOTICE_NONE;
-	v->timer = fw89_timer_start(app, 80, true, update, v);
+	v->timer = fw89_timer_start(app, UPDATE_MS, true, update, v);
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 16384);

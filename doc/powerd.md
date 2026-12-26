@@ -396,7 +396,8 @@ the start minimum still gives charge-only mode, or a switch-off without a supply
 
 **Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
 charger too, else the restart's steps with the radio off, then the updater in place of the reset
-([updates.md](updates.md)).
+([updates.md](updates.md)). On SGOLD the switch-off's steps, and at any level where FW89 can't read the
+battery.
 
 ## Backlight, keypad lock, sleep
 

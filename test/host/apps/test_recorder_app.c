@@ -70,6 +70,9 @@ int fw89_open_file(const char *path) {
 	snprintf(opened, sizeof(opened), "%s", path);
 	return 0;
 }
+int fw89_ui_size(int size) {
+	return size == FW89_SIZE_SCREEN_H ? 176 : 132;
+}
 void fw89_app_set_label(fw89_app *app, const char *label) {
 	(void)app;
 	(void)label;
@@ -190,11 +193,6 @@ static unsigned rescans;
 int fw89_media_rescan(void) {
 	rescans++;
 	return 0;
-}
-
-int fw89_ui_size(int size) {
-	(void)size;
-	return 8;
 }
 
 #include "../../../apps/recorder/recorder.c"

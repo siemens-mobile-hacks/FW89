@@ -1245,7 +1245,8 @@ H.264 files are smaller but take two to three times as long to code. AMR and unc
 ruled out by the owner; AVI's sound is IMA ADPCM, not AAC. Both formats are synced every 2 s
 (`FW89_RECORD_KEY_MS`), so a power cut or a full card loses about the last two seconds. 176 × 144 is
 the default because phones are slow; the rate goes up to 15 fps and falls to what the phone manages,
-with each picture at its own time. [video-recording.md](video-recording.md)
+with each picture at its own time. How many of them the screen shows is the owner's choice of a setting
+(every, every 2nd, 4th or 8th; default every 2nd), as it costs rate. [video-recording.md](video-recording.md)
 
 ## D141. The battery level follows the battery: the stock's average, corrected by rested readings
 
@@ -1337,6 +1338,10 @@ would run code from a block being erased.
 - **It reads the file where it lies,** card sectors or flash addresses, so the free RAM doesn't limit
   its size.
 - **It has no texts:** FW89 draws its screens beforehand, in the user's language.
+- **SGOLD phones get one file for all,** matched on the image and on the flash layout FW89 found, never
+  on the phone's name. They end switched off (P9), and a RAM boot can't install one: the stock's bytes
+  for the way back are only kept by the cable install. Where FW89 can't read the battery, the prompt
+  asks to charge it instead of refusing for good: a cut update is repaired by cable.
 
 Details: [updates.md](updates.md).
 

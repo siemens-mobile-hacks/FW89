@@ -238,6 +238,8 @@ static int parse(struct upd89 *u, const struct zip *z, char *text) {
 			ok = append(u->description, sizeof(u->description), "\n", value);
 		else if (!strcasecmp(key, "Image"))
 			ok = append(u->images, sizeof(u->images), " ", value);
+		else if (!strcasecmp(key, "Layout"))
+			ok = append(u->layouts, sizeof(u->layouts), " ", value);
 		else if (!strcasecmp(key, "File")) {
 			int r = add_file(u, z, value);
 			if (r)
@@ -281,15 +283,35 @@ static bool has_word(const char *list, const char *word) {
 	return false;
 }
 
-const struct upd89_file *upd89_firmware(const struct upd89 *u, const struct upd89_phone *p) {
+static const struct upd89_file *file_from(const struct upd89 *u, uint32_t addr) {
 	for (unsigned i = 0; i < u->nfiles; i++)
-		if (u->file[i].addr == p->fw_start)
+		if (u->file[i].addr == addr)
 			return &u->file[i];
 	return NULL;
 }
 
+const struct upd89_file *upd89_firmware(const struct upd89 *u, const struct upd89_phone *p) {
+	return file_from(u, p->fw_start);
+}
+
+uint32_t upd89_firmware_size(const struct upd89 *u, const struct upd89_phone *p) {
+	const struct upd89_file *last = file_from(u, p->gap_end ? p->gap_end : p->fw_start);
+	return last ? last->addr + last->size - p->fw_start : 0;
+}
+
+static bool in_firmware(const struct upd89_phone *p, uint32_t addr) {
+	return addr - p->fw_start < p->fw_size && (addr < p->gap_start || addr >= p->gap_end);
+}
+
+static bool firmware_whole(const struct upd89 *u, const struct upd89_phone *p) {
+	const struct upd89_file *f = upd89_firmware(u, p);
+	return f && (!p->gap_end || (f->addr + f->size == p->gap_start && file_from(u, p->gap_end)));
+}
+
 int upd89_check(const struct upd89 *u, const struct upd89_phone *p) {
 	if (u->images[0] && !has_word(u->images, p->image) && !has_word(u->images, p->board))
+		return UPD89_ERR_PHONE;
+	if (p->layout ? !has_word(u->layouts, p->layout) : u->layouts[0] != '\0')
 		return UPD89_ERR_PHONE;
 	for (unsigned i = 0; i < u->nfiles; i++) {
 		const struct upd89_file *f = &u->file[i];
@@ -301,7 +323,7 @@ int upd89_check(const struct upd89 *u, const struct upd89_phone *p) {
 				return UPD89_ERR_RANGE;
 		if (i && overlaps(f->addr, f->size, f[-1].addr, f[-1].size))
 			return UPD89_ERR_OVERLAP;
-		if (f->addr - p->fw_start < p->fw_size && !upd89_firmware(u, p))
+		if (in_firmware(p, f->addr) && !firmware_whole(u, p))
 			return UPD89_ERR_IMAGE;
 	}
 	return 0;
@@ -310,7 +332,8 @@ int upd89_check(const struct upd89 *u, const struct upd89_phone *p) {
 int upd89_check_header(const uint8_t *head, uint32_t size, const struct upd89_phone *p) {
 	char id[ID_BYTES + 1] = "";
 	if (size < UPD89_HEADER_BYTES || memcmp(head + HEADER_CJKT, "CJKT", 4) ||
-	        memcmp(head + HEADER_MAGIC, "FW89", 4) || le32(head + HEADER_SIZE) > size)
+	        memcmp(head + HEADER_MAGIC, "FW89", 4) || le32(head + HEADER_SIZE) > size ||
+	        (p->gap_end && le32(head + HEADER_SIZE) <= p->gap_end - p->fw_start))
 		return UPD89_ERR_IMAGE;
 	memcpy(id, head + HEADER_ID, ID_BYTES);
 	return strcmp(id, p->image) && strcmp(id, p->board) ? UPD89_ERR_PHONE : 0;

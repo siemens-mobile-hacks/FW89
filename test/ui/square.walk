@@ -27,3 +27,29 @@ shot four
 key star
 expect menu
 shot other
+key soft_right
+
+# Settings: rows of two lines, a dialog with a long title, the time, About without a card slot.
+key hash
+expect settings/settings
+shot settings
+key up
+key up
+key up
+key up
+key center
+expect settings/settings+dialog
+shot reset
+key soft_right
+key down
+key center
+expect about/about
+shot about
+key up
+key up
+shot about-end
+key soft_right
+cfg lang=ru theme=light
+shot settings-ru
+key end
+shot home-ru

@@ -61,7 +61,11 @@ in the tokens (the scaled CJK caption face is generated from it).
 
 On the 130 × 130 phones the status bar is visible on the idle screen. Apps and menus use
 the space for content. With an 18-pixel title and 16-pixel softkeys the body is 96 pixels
-high, or 114 without a title. Full-screen content uses all 130 × 130 pixels.
+high, or 114 without a title. Full-screen content uses all 130 × 130 pixels. A menu row
+(Developer) is as high as a row of two lines, so three fit. Dialogs have narrower margins, a long
+text scrolls by whole lines, and an error takes the place of a toast that is showing, which would
+cover its text. None of these phones has a card slot. The host tests `ui.square.s75` and
+`ui.square_*.s75` compare the main pages with `test/host/ui/goldens/square/`.
 
 - **Softkeys:** left is *Options* (or the confirm action, such as Done, where a screen has no
   options); the centre key does the main action, shown as an icon in the middle of the softkey
@@ -228,7 +232,8 @@ screen adds to the conventions above.
 ### Main menu
 
 Settings → Display → **3×3 menu** shows three rows at a time. This is the default on square
-phones (C65, C6V, C72 and SL65). Selecting the fourth row scrolls the grid up one row.
+phones (C65, C6V, C72 and SL65). Selecting the fourth row scrolls the grid up one row;
+on a square screen a bar at the right edge shows which rows are in view.
 The shortcuts `*`, `0` and `#` work even when that row is out of view. Turning the setting off
 shows all four rows. Switching layouts keeps the same places and assignments.
 
@@ -736,7 +741,9 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
   Symbols, `0` `.,!?`, `1` Space, and the holds with an underlined key: hold `#` *Modes*, hold `*`
   *Options*. In `123` the hints of `0` and `1` are left out, as the keys type their digits. A field where
   `#` changes nothing (numbers) has no hint for it. With T9 the legend stays below the candidates; the
-  small screen leaves out `0` and `1` there.
+  small screen leaves out `0` and `1` there. The 130 × 130 screen has room for four keys: among letters
+  without a T9 word it leaves out the held ones, and while candidates or a key's letters show, the
+  alphabet and the counter are hidden.
 - *Softkeys:* Done, the check icon, and on the right *Clear*, *Cancel* while the cursor is at the start
   of the text (it leaves without a change; not in a prose editor), or *Back* when the field is empty.
 - *Keys:*
@@ -961,7 +968,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on SGOLD2 phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
-| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
+| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
 | `licenses` | Every component and its license, plus the DSP startup code | centre opens the text |

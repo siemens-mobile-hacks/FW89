@@ -2,14 +2,15 @@
 /*
  * The updater runs from SRAM, so that all of SDRAM can hold the update: the page table, the
  * program and its stack in SRAM; .bss, with the large buffers, in SDRAM's last MiB with the
- * vectors' page in its last 64 KiB (mapped at 0xFFFF0000). mem.h has SDRAM's other parts.
+ * vectors' page in its last 64 KiB (mapped at 0xFFFF0000). mem.h has SDRAM's other parts; build.sh
+ * gives SDRAM_END.
  */
 ENTRY(__start)
 
 MEMORY {
 	table (rw) : ORIGIN = 0x00080000, LENGTH = 16K
 	sram (rwx) : ORIGIN = 0x00084000, LENGTH = 80K
-	work (rw) : ORIGIN = 0xA8F00000, LENGTH = 960K
+	work (rw) : ORIGIN = SDRAM_END - 1M, LENGTH = 960K
 }
 
 STACK_SIZE = 8K;

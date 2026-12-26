@@ -26,6 +26,7 @@
 
 #include <board.h>
 #include <hal/board.h>
+#include <hal/sgold.h>
 
 /* The stocks' volume maps are board data (fw89_sgold_maps, doc/hw/sgold-ffs.md): a phone's
  * volumes are the largest map whose every block carries its volume's name (find_map(): but for one
@@ -1240,6 +1241,29 @@ const struct fw89_sgold_map *fw89_sgold_stock_map(void) {
 #else
 	return NULL;
 #endif
+}
+
+const struct fw89_sgold_map *fw89_sgold_update_map(void) {
+#if defined(STOCK_WRITE) && !defined(CONFIG_FW89_RAMBOOT)
+	return own_disk && !read_only && !quarantined && !hal_sgold_generic() ? stock_map : NULL;
+#else
+	return NULL;
+#endif
+}
+
+unsigned fw89_sgold_data_parts(uint32_t (*parts)[2], unsigned max) {
+	unsigned n = 0;
+#ifdef STOCK_WRITE
+	if (pooled)
+		for (; n < disk_nruns && n < max; n++)
+			memcpy(parts[n], disk_runs[n], sizeof(parts[n]));
+	else if (state == FW89_STORAGE_STOCK)
+		for (; n < volumes[0].vol->runs && n < max; n++) {
+			parts[n][0] = volumes[0].vol->run[n].start;
+			parts[n][1] = volumes[0].vol->run[n].end;
+		}
+#endif
+	return n;
 }
 
 int fw89_sgold_storage(void) {

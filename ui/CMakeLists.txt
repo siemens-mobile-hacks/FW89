@@ -54,7 +54,7 @@ target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_asse
 	fw89_text fw89_bus fw89_settings fw89_storaged fw89_powerd fw89_platform fw89_audiod
 	fw89_mediad fw89_lodepng fw89_safefile fw89_zones)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
-if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
+if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 	# The updater (os/updater, doc/updates.md), which tools/fw89.py builds before the image.
 	set(updater "${FW89_OUT}/updater/updater.bin")
 	set(updater_asm "${CMAKE_CURRENT_BINARY_DIR}/updater_data.S")

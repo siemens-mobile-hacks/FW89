@@ -52,7 +52,8 @@ heap.
 Files are `IMG_NNNN.jpg` or `.bmp` in `Pictures` on the card, `/data/Pictures` without one, or the
 folder from Settings → Save location; a missing folder falls back to the default with a note.
 Settings live in the namespace `app-camera`: resolution, quality, file format, video format, video
-size, save location, and whether the viewfinder takes photos or videos.
+size, video preview (every, every 2nd, 4th or 8th picture while recording; default: every 2nd), save
+location, and whether the viewfinder takes photos or videos.
 
 ## The app
 

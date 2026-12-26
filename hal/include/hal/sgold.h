@@ -22,6 +22,11 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 /* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
  * afterwards. False on other panels or a DIF timeout. */
 bool hal_sgold_display_off(void);
+/* The display and the bridge as they are set up, for a program that takes them over running: the
+ * updater (os/updater) gives it to hal_sgold_display_adopt() instead of the init. Read it with the
+ * bridge locked. */
+uint32_t hal_sgold_display_state(void);
+void hal_sgold_display_adopt(uint32_t state);
 bool hal_sgold_light(bool on);
 /* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
