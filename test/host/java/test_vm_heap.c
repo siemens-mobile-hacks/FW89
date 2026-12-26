@@ -51,15 +51,19 @@ int main(void) {
 	/* The reserve can be scattered. Its largest hole must still fit the bitmap. */
 	large = 2 * MIB + JAVA_HEAP_EXTRA;
 	second = MIB / 16;
-	CHECK_INT(java_heap_capacity(STACK, probe), 0);
+	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB / 2);
 	second = MIB / 4;
 	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
 
 	/* The minimum receives the same reserve check as larger capacities.
 	   The thread stack is charged to the reserve exactly once. */
 	total = 2 * MIB + JAVA_HEAP_RESERVE_BYTES - STACK;
-	CHECK_INT(java_heap_capacity(0, probe), 0);
+	CHECK_INT(java_heap_capacity(0, probe), 3 * MIB / 2);
 	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
+	total--;
+	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB / 2);
+	total = 3 * MIB / 2 + JAVA_HEAP_RESERVE_BYTES - STACK;
+	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB / 2);
 	total--;
 	CHECK_INT(java_heap_capacity(STACK, probe), 0);
 
@@ -68,6 +72,8 @@ int main(void) {
 	large = 2370096;
 	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
 	large = 2 * MIB;
+	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB / 2);
+	large = 3 * MIB / 2;
 	CHECK_INT(java_heap_capacity(STACK, probe), 0);
 	total = 6 * MIB;
 	large = 3 * MIB + JAVA_HEAP_EXTRA;
