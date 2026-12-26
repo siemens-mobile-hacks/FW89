@@ -172,8 +172,9 @@ void pmb887x_mmu_init(void) {
 
 	uint32_t sctlr;
 	__asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(sctlr));
-	sctlr &= ~(CR_R | CR_A);
-	sctlr |= CR_M | CR_C | CR_I | CR_V | CR_S;
+	sctlr &= ~CR_R;
+	/* A: an unaligned access aborts, as in the stock, instead of moving rotated data. */
+	sctlr |= CR_A | CR_M | CR_C | CR_I | CR_V | CR_S;
 	__asm__ volatile("mcr p15, 0, %0, c1, c0, 0\n\t"
 	                 "nop\n\t"
 	                 "nop"

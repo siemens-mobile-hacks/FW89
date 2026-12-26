@@ -324,16 +324,17 @@ def assertion(phone, failures):
     phone.output(f'rm {path}')
 
 
-def crash(phone, failures):
-    """"fw89 logs crash": the transmitter, the SIM and the charge gate are switched off before the
-    report (doc/logs.md, "Crashes"), it goes to EXIT and the phone stops. Returns its sequence."""
+def crash(phone, failures, what='crash'):
+    """"fw89 logs crash", or "align" (an unaligned load, which aborts as in the stock): the
+    transmitter, the SIM and the charge gate are switched off before the report (doc/logs.md,
+    "Crashes"), it goes to EXIT and the phone stops. Returns its sequence."""
     start = phone.size()
-    phone.send('fw89 logs crash', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
+    phone.send(f'fw89 logs {what}', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
     text = phone.text(start)
     bad = re.search(NOT_WRITTEN, text)
     good = re.search(WRITTEN, text)
     if bad or not good:
-        failures.append(f'after "fw89 logs crash": {bad.group(0) if bad else "no report line"}')
+        failures.append(f'after "fw89 logs {what}": {bad.group(0) if bad else "no report line"}')
         return None
     print(f'logs: {good.group(0)}', flush=True)
     stop = re.search(STOPPED, text)
@@ -536,7 +537,7 @@ def check(a, base, name):
 
         # D101: a panic stops the phone (no restart, D83); the report survives in EXIT.
         for n in (1, 2):
-            seq = crash(phone, failures)
+            seq = crash(phone, failures, 'crash' if n == 1 else 'align')
             if seq is None:
                 return failures
             flash = power_cycle(a, name, 10 + n)

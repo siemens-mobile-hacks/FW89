@@ -226,7 +226,7 @@ int time_cmd(int argc, char *argv[]) {
 
 /* /data/fw89var/logs (D101, D113): "logs flush" writes the ring to dmesg.log now ("logs: flush
    <ret>"); "logs crash" stores to an unmapped address, a data abort: the panic, the crash report
-   and the stop; "logs assert" fails an assertion in a task of its own while the log is held with
+   and the stop; "logs align" the same by an unaligned load; "logs assert" fails an assertion in a task of its own while the log is held with
    more than a batch pending, so that only the report itself wakes the writer, and ends the hold
    with "logs: assert <ret>" (debug images only). */
 #ifdef FW89_DEBUG
@@ -256,6 +256,17 @@ int logs_cmd(int argc, char *argv[]) {
 		*(volatile uint32_t *)0x30000000u = 0xDEAD;
 		return 0;
 	}
+	if (!strcmp(what, "align")) {
+		uint32_t words[2] = {0x11223344, 0x55667788};
+		volatile uintptr_t at = (uintptr_t)words + 1;
+		printf("logs: crash by an unaligned load\n");
+		fflush(stdout);
+		usleep(100000);
+		uint32_t got;
+		__asm__ volatile("ldr %0, [%1]" : "=r"(got) : "r"(at) : "memory");
+		printf("logs: no crash, loaded %08lx\n", (unsigned long)got);
+		return 0;
+	}
 	if (!strcmp(what, "assert")) {
 		platform_log_quiet(true);
 		int pid = task_create("asserting", 100, 4096, asserting, NULL);
@@ -267,7 +278,7 @@ int logs_cmd(int argc, char *argv[]) {
 		return 0;
 	}
 #endif
-	printf("logs: usage: logs flush|crash|assert\n");
+	printf("logs: usage: logs flush|crash|align|assert\n");
 	return -EINVAL;
 }
 
