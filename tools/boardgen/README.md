@@ -85,6 +85,7 @@ rotation = 180             # optional, default the bsp's or 0
 [light]                    # required: the backlight path (doc/hw/backlight.md)
 boost = "led2"             # what starts VBOOST: "led2" (the PMIC's LED2 to an external step-up,
                            #   LIGHT_CONTROL bit 2) or "vboost" (SUPPLY_ENABLE_2 VBOOST_EN)
+torch = "w2182"           # optional, default "none". EL71 uses "gpio" and both LED pins in rest_low.
 interlock = "w2182_flash"  # optional, default "none": VBOOST starts only while the W2182 holds
                            #   the flash LED off
 rest_low = ["LED_FL_TRIG"] # optional: pins on VBOOST put in output low before it starts

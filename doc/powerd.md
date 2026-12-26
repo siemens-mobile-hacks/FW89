@@ -979,3 +979,11 @@ key vibration. Each start uses [handset calibration and fresh readings](hw/vibra
 The debug console command `fw89 powerd vibrate 100 400` requests a 400 ms pulse.
 `fw89 powerd vibrate 0 0` cancels a console pulse. See `test/emu/vibration_test.py` for
 the register and timing checks.
+
+## Flashlight
+
+On EL71 and S75, press END briefly at home and choose the fifth row to toggle the
+[steady rear LED](hw/torch-control.md). The setting lasts until switched off or the
+phone shuts down. Display timeout leaves it on. The battery gauge treats it as a load
+even when the display is dark. A low or empty battery alert switches it off. Enabling
+it at 10% or less requires a charger. No high-current flash pulse is used.

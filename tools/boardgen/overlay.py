@@ -57,6 +57,7 @@ BACKLIGHTS = ('pmic',)
 # (SUPPLY_ENABLE_2 VBOOST_EN). Ids as in the generated enum fw89_light_boost.
 LIGHT_BOOSTS = {'led2': 1, 'vboost': 2}
 # What else must hold before VBOOST may start (doc/hw/backlight.md fact 6).
+LIGHT_TORCHES = {'none': 0, 'gpio': 1, 'w2182': 2}
 LIGHT_INTERLOCKS = {'none': 0, 'w2182_flash': 1}
 ADC_TYPES = {'resistor': 1, 'resistor_divider': 2, 'voltage': 3}
 # The END key reaches the CPU through this PMIC output (architecture section 6, "Input").
@@ -517,7 +518,7 @@ def _pmic_stock(c, overlay):
 
 def _light(c, overlay, resolve):
     table = c.table(overlay, 'light', '')
-    c.only(table, {'boost', 'interlock', 'rest_low'}, 'light.')
+    c.only(table, {'boost', 'interlock', 'rest_low', 'torch'}, 'light.')
     boost = c.str(table, 'boost', 'light.')
     if boost not in LIGHT_BOOSTS:
         c.fail(f'"light.boost" = "{boost}" must be one of {", ".join(LIGHT_BOOSTS)}')
@@ -527,7 +528,17 @@ def _light(c, overlay, resolve):
     names = table.get('rest_low', [])
     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
         c.fail('"light.rest_low" must be a list of GPIO names')
-    return {'boost': boost, 'interlock': interlock, 'rest_low': [(n, resolve(n)) for n in names]}
+    torch = table.get('torch', 'none')
+    if not isinstance(torch, str) or torch not in LIGHT_TORCHES:
+        c.fail('light.torch must be none, gpio or w2182')
+    if torch != 'none' and boost != 'led2':
+        c.fail('light.torch requires the external boost')
+    if torch == 'gpio' and (interlock != 'none' or not {'LED_FL_EN', 'LED_FL_TRIG'} <= set(names)):
+        c.fail('GPIO torch needs both LED_FL_EN and LED_FL_TRIG in light.rest_low')
+    if torch == 'w2182' and interlock != 'w2182_flash':
+        c.fail('W2182 torch requires the flash interlock')
+    return {'boost': boost, 'interlock': interlock, 'torch': torch,
+            'rest_low': [(n, resolve(n)) for n in names]}
 
 
 def _exit(c, overlay, regions):

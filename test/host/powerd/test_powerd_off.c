@@ -186,6 +186,15 @@ int platform_log_flush(void) {
 	return 0;
 }
 
+static bool torch;
+bool display_torch_on(void) {
+	return torch;
+}
+int display_torch_set(bool enable) {
+	torch = enable;
+	return 0;
+}
+
 /* The rest of the phone, of no interest here. */
 void bluetooth_screen_on(void) {
 }
@@ -459,7 +468,18 @@ static void run(const char *name, void (*body)(void), void (*check)(void)) {
 
 #define RUN(body, check) run(#body, body, check)
 
+static void torch_alerts(void) {
+	phone(3900, 100, true);
+	torch = true;
+	apply(POLICY_ACT_ALERT_LOW, clock_us / 1000);
+	CHECK(!torch);
+	torch = true;
+	apply(POLICY_ACT_ALERT_EMPTY, clock_us / 1000);
+	CHECK(!torch);
+}
+
 int main(void) {
+	RUN(torch_alerts, still_on);
 	RUN(empty_answers, empty_answers_end);
 	RUN(empty_stuck, empty_stuck_end);
 	RUN(empty_never, empty_never_end);

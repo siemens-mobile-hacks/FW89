@@ -133,6 +133,8 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 		hal_log(HAL_LOG_ERR, "update: the file can't be located (%d), giving up", ret);
 		give_up();
 	}
+	if (display_torch_on() && display_torch_set(false) < 0)
+		power_off();
 	power_charge_end();
 	prepare(req);
 	sd_get_info(&card);

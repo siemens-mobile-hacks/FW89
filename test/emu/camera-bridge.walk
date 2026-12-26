@@ -26,6 +26,11 @@ key soft_right
 expect menu
 key soft_right
 expect home
+# The flashlight's LED is on the same chip: the camera works with it lit, and leaves it lit.
+key end
+expect home+sheet
+key 5
+log ui: torch on 0
 key camera
 expect camera/viewfinder
 log camera: viewfinder ready
@@ -57,3 +62,7 @@ expect camera/settings
 key soft_right
 key soft_right
 expect home
+key end
+expect home+sheet
+key 5
+log ui: torch off 0

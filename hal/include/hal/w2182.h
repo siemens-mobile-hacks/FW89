@@ -2,7 +2,7 @@
 /*
  * The S75's ATI Imageon W2182 multimedia chip (doc/hw/w2182.md): its power and reset pins, the
  * MMICIF host bus, register access, and the stock's set-up of the chip's GPIO block, which holds
- * the camera flash LED's enable (W2182 GPIO3 = LED_FL_EN) at output low.
+ * the camera flash LED's enable (W2182 GPIO3 = LED_FL_EN) at output low until a torch request.
  *
  * Every step is the stock S75 firmware's (v40 addresses in doc/hw/w2182.md); its delays are in real
  * time. Boards without a W2182 get -ENODEV from every call and nothing is touched. One user at a
@@ -42,6 +42,10 @@ int hal_w2182_gpio_safe(uint32_t *gpio_0_15, uint32_t *gpio_16_31);
 
 /* True after hal_w2182_gpio_safe() returned 0 and until hal_w2182_power_down(). */
 bool hal_w2182_flash_held_off(void);
+/* GPIO3 matches the commanded steady-light state. Only the light driver changes it,
+ * with the display bus reserved. */
+bool hal_w2182_boost_safe(void);
+int hal_w2182_torch(bool enable);
 
 struct hal_w2182_report {
 	int power_up;        /* hal_w2182_power_up()'s result */
@@ -84,7 +88,7 @@ struct hal_w2182_panel {
 /*
  * The stock's first set-up steps after the id (fact 37) and its chip-side panel strap (fact 38),
  * which saves the six registers it uses and puts them back; then 0x41C is read again. Returns 0
- * (p filled, flash still held off), -EIO if GPIO3 no longer reads as an output driven low (then
+ * (p filled, flash switch verified), -EIO if GPIO3 no longer matches the commanded output (then
  * hal_w2182_flash_held_off() is false), -EBUSY in the pin bypass, -ENODEV without a chip.
  */
 int hal_w2182_panel_detect(struct hal_w2182_panel *p);
