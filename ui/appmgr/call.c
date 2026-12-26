@@ -267,8 +267,12 @@ static void call_done(void) {
 	if (ui_call.st.state == FW89_CALL_ENDED)
 		fw89_telephony_call_clear();
 	ui_call_shown = false;
-	/* Not back into the dialler with the number still in it: the idle screen. */
-	dial_forget();
+	/* Not back into the dialler with the number still in it: the idle screen, or what the network
+	   asked during the call. */
+	if (ui_ussd_asked())
+		ui_call_show_ussd();
+	else
+		dial_forget();
 	ui_show_front();
 }
 
@@ -626,6 +630,12 @@ void ui_call_open_dialler(const char *digit) {
 	} else {
 		dial_refresh();
 	}
+}
+
+void ui_call_show_ussd(void) {
+	dial_overflow = false;
+	memset(dial_number, 0, sizeof(dial_number));
+	ui_dial_shown = true;
 }
 
 /* END outside a call: the dialler closes with its number. */

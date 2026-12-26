@@ -626,8 +626,21 @@ void ui_status_bar_changed(void) {
 	ui_changed();
 }
 
+void ui_screen_drop(fw89_screen *s) {
+	if (built == s)
+		built = NULL;
+	ui_screen_free(s);
+}
+
+fw89_app *ui_ussd_place(void) {
+	sw_open = false;
+	return fg && fg->top ? fg : NULL;
+}
+
 void ui_back(fw89_screen *s) {
-	if (s == sw_s)
+	if (ui_ussd_editor_back(s))
+		;
+	else if (s == sw_s)
 		sw_open = false;
 	else if (s == menu_s)
 		menu_open = false;
@@ -706,6 +719,8 @@ fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, 
 
 void fw89_screen_pop(fw89_screen *s) {
 	struct fw89_app *a = s->app;
+	if (!a && ui_ussd_editor_back(s))
+		show_front();
 	if (!a || a->top != s)
 		return;
 	bool was_fg = fg == a;

@@ -994,9 +994,13 @@ Two screens, both system screens without a header, so the number gets the whole 
   likewise. A call the stack took but hasn't reported within 10 s goes back to the dialler with
   *The call could not be made.*; until then END ends it at once.
 - **USSD:** Send, Centre or the left softkey submits a code such as `*100#` to the network.
-  Up and Down scroll the response. When a reply is requested, type up to 32 digits, `*` or
-  `#` and press Send. Clear removes a character, Back returns to the prompt, and Cancel or
-  END ends the request. Done or Centre dismisses a completed response.
+  Up and Down scroll the response. When the network asks for a reply, a digit or *Reply* opens the
+  editor (Latin letters after `#`; up to 182 characters of the GSM alphabet); Send, Centre or Done
+  sends, Back returns to the question, Cancel or END ends the request. Done or Centre dismisses a
+  completed response. A session that the network opens (*Network message*) comes to the front over
+  any app with the message sound. During a call its text is a notice, and a question waits for the
+  end of the call. When the network ends the session first, the screen says that a reply is no
+  longer possible.
 - **The SIM's codes** (TS 22.030 6.6.2) are the phone's and hold a PIN, so whatever begins with
   `**04` or `**05`, right or wrong in form, is neither sent to the network nor dialled, from an app
   or a contact either:

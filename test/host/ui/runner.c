@@ -109,6 +109,7 @@ void lodepng_free(void *ptr);
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
+#include <telephony/ussd.h>
 #include <fw89/ui.h>
 #include <fw89/system/speed.h>
 #include "ui/port.h"
@@ -277,7 +278,7 @@ static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony 
 static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The host SDK has no USSD service. Only the call walkthrough binary wraps it. */
-static uint32_t ussd_id;
+static uint32_t ussd_id, ussd_own;
 static struct fw89_ussd ussd;
 
 static int ussd_request(const char *op, const char *text) {
@@ -294,7 +295,7 @@ static int ussd_request(const char *op, const char *text) {
 int __wrap_fw89_ussd_send(const char *code, uint32_t *id) {
 	int ret = ussd_request("ussd ", code);
 	if (!ret)
-		*id = ++ussd_id;
+		*id = ussd_id = ++ussd_own;
 	return ret;
 }
 
@@ -1190,10 +1191,16 @@ int main(int argc, char *argv[]) {
 			}
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
 			                          .type = TELEPHONY_EVT_USSD}};
+			/* "network", "network-ask": a session of the network's. */
+			static uint32_t network_id = TELEPHONY_USSD_NETWORK;
+			if (!strncmp(av[1], "network", 7))
+				ussd_id = ++network_id;
 			uint32_t id = ussd_id - (!strcmp(av[1], "stale") ? 1 : 0);
 			if (id == ussd_id) {
-				ussd.status = !strcmp(av[1], "timeout") ? -ETIMEDOUT : 0;
-				ussd.more = !strcmp(av[1], "prompt");
+				ussd.status = !strcmp(av[1], "timeout") ? -ETIMEDOUT :
+				              !strcmp(av[1], "gone")    ? -ECONNABORTED :
+				                                          0;
+				ussd.more = !strcmp(av[1], "prompt") || !strcmp(av[1], "network-ask");
 				snprintf(ussd.text, sizeof(ussd.text), "%s", av[2]);
 			}
 			memcpy(m.data, &id, sizeof(id));

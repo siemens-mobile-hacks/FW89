@@ -21,14 +21,27 @@ static struct {
 	bool more, changed, cancelling;
 	char text[TELEPHONY_USSD_TEXT];
 } session;
+static uint32_t newest; /* of the phone's own sessions */
 static bool ready;
+_Static_assert(TELEPHONY_USSD_NETWORK == L23_USSD_NETWORK, "USSD origin");
 
 static bool active(void) {
 	return session.status == -EINPROGRESS || session.more;
 }
 
+static void pending(uint32_t id, bool cancelling) {
+	session.id = id;
+	session.status = -EINPROGRESS;
+	session.more = session.changed = false;
+	session.cancelling = cancelling;
+	memset(session.text, 0, sizeof(session.text));
+}
+
 static void result(uint32_t id, int status, const char *text, bool more) {
 	pthread_mutex_lock(&lock);
+	/* The network opens a session only while there is no other. */
+	if ((id & TELEPHONY_USSD_NETWORK) && session.id != id)
+		pending(id, false);
 	if (session.id == id && active() && !(more && session.cancelling)) {
 		session.status = status;
 		session.more = !status && more;
@@ -64,14 +77,6 @@ void telephony_ussd_publish(struct bus *bus) {
 	pthread_mutex_unlock(&lock);
 }
 
-static void pending(uint32_t id, bool cancelling) {
-	session.id = id;
-	session.status = -EINPROGRESS;
-	session.more = session.changed = false;
-	session.cancelling = cancelling;
-	memset(session.text, 0, sizeof(session.text));
-}
-
 int telephony_ussd_send(const char *code, uint32_t *id) {
 	if (!code || !id)
 		return -EINVAL;
@@ -93,11 +98,11 @@ int telephony_ussd_send(const char *code, uint32_t *id) {
 		return -ENETDOWN;
 	}
 	pthread_mutex_lock(&lock);
-	uint32_t next = session.id == UINT32_MAX ? 1 : session.id + 1;
+	uint32_t next = newest == TELEPHONY_USSD_NETWORK - 1 ? 1 : newest + 1;
 	int rc = !ready ? -EAGAIN : active() ? -EBUSY : osmo_l23_ussd_send(next, code);
 	if (!rc) {
 		pending(next, false);
-		*id = next;
+		*id = newest = next;
 	}
 	pthread_mutex_unlock(&lock);
 	if (rc == -EACCES)

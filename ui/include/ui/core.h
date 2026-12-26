@@ -477,6 +477,8 @@ fw89_screen *ui_call_screen(void);
 fw89_screen *ui_dial_screen(void);
 /* The call screen takes its keys with the keypad locked too: ui_call_takes_keys() says so, and
  * ui_call_key() passes them. */
+/* The dialler's place for a session of the network's, without its number. */
+void ui_call_show_ussd(void);
 bool ui_call_takes_keys(void);
 bool ui_call_ringing(void); /* an incoming call waits for an answer */
 bool ui_call_live(void);    /* on the screen, and not over */
@@ -496,6 +498,14 @@ bool ui_ussd_over(const fw89_app *app);
 void ui_ussd_close(void);
 fw89_screen *ui_ussd_screen(void);
 void ui_ussd_changed(uint32_t id);
+/* The network waits for the user's answer to a session that it opened. */
+bool ui_ussd_asked(void);
+/* s is the reply's editor, which this closes. */
+bool ui_ussd_editor_back(const fw89_screen *s);
+/* ui/appmgr: brings a session of the network's to the front, over the app returned or, for NULL,
+ * in the dialler's place; and frees a system screen, in front or not. */
+fw89_app *ui_ussd_place(void);
+void ui_screen_drop(fw89_screen *s);
 uint32_t ui_ussd_tick(void);
 #ifdef FW89_UI_BLUETOOTH
 fw89_screen *ui_bt_screen(void);
@@ -592,6 +602,9 @@ bool ui_textview_key(fw89_screen *s, const struct fw89_key *k);
 void ui_textview_rewrap(fw89_screen *s);
 void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const char *hint);
 
+/* An editor of the system's own, without an app, for Latin text: ui/appmgr/ussd.c. Send is Done,
+ * too. */
+fw89_screen *ui_editor_system(const struct fw89_editor_def *def);
 void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);

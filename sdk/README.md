@@ -236,7 +236,7 @@ version added, for choosing that oldest version.
 | 0.74 | `kbps` in `struct fw89_bluetooth_details` (version 3; packages with versions 1 and 2 still link): the bitrate of the connected headset's sound |
 | 0.75 | `fw89_exit_log`, `fw89_exit_log_read`: the phone's turn-offs and crashes |
 | 0.76 | `fw89_text_glyph` returns the built-in caption and body glyphs and metrics for drawing on worker-owned surfaces. |
-| 0.79 | `fw89_telephony_sim_code`, `FW89_EV_SIM_CODE`, `fw89_telephony_sim_lock`: change the PIN and PIN2, unblock PIN2, ask for the PIN at the start or not; `fw89_sms_waiting`, `fw89_sms_flash`. `struct fw89_event` is version 2; packages with version 1 still link |
+| 0.79 | `fw89_telephony_sim_code`, `FW89_EV_SIM_CODE`, `fw89_telephony_sim_lock`: change the PIN and PIN2, unblock PIN2, ask for the PIN at the start or not; `fw89_sms_waiting`, `fw89_sms_flash`; `fw89_ussd_reply` takes letters. `struct fw89_event` is version 2; packages with version 1 still link |
 
 ## The function table and the exports
 

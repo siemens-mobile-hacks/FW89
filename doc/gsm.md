@@ -476,6 +476,22 @@ the UI in [ui/README.md](ui/README.md#messages).
   (newest first, from 0), `sim N` (raw record, from 1), `sim-view N` (joined, from 0). They print
   numbers and texts: keep such logs private. The built-in cell can't carry SMS.
 
+## USSD
+
+The phone's own requests go out as the user typed them, with a limit of 30 s for the answer. What the
+network starts is answered in `port/inproc/l23_ussd.c`, as the [stock](hw/stock-sms-ussd.md) does
+(host tests `osmocom.ussd`, `telephony.ussd`, `ui.ussd`):
+
+- A **notification** is confirmed at once and shown. A **request** waits for the user without a
+  limit. After either answer the network has 60 s for its next step, a further text included; then
+  the phone sends RELEASE COMPLETE.
+- Answers are in the GSM alphabet with DCS 0F, 182 septets at most.
+- One session at a time: another gets the error "USSD busy". A text in an alphabet that can't be
+  shown gets "unknown alphabet". A component that isn't well formed, or another operation, gets a
+  REJECT in RELEASE COMPLETE. For an unknown operation that is TS 24.080's own code (81/1), where the
+  stock sends 81/2. A FACILITY while the user still writes ends the session with cause 98.
+- Such a session has the bit `TELEPHONY_USSD_NETWORK` in its id. The UI shows it; apps don't see it.
+
 ## Cell broadcast
 
 `fw89_broadcast_subscribe` (service: `telephony_broadcast_subscribe`) replaces the session's list of
@@ -664,6 +680,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **USSD with letters:** an operator's menu that asks for a word takes it. A message that the
+  network sends by itself (a balance after a call) appears with a sound.
 - **Voicemail notices** of the operator: the notice comes with a new voice message and goes when the
   mailbox is empty.
 - **Long and failing messages.** A message of several parts goes out faster than one part after the

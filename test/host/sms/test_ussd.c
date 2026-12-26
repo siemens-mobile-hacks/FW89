@@ -100,5 +100,23 @@ int main(void) {
 	assert(!telephony_ussd_send("*100#", &current));
 	response(current, -ETIMEDOUT, NULL, false);
 	expect(-ETIMEDOUT, false, "");
+
+	/* The network opens sessions of its own: a text, and a question that is answered. */
+	uint32_t own = current, count = (uint32_t)events;
+	current = TELEPHONY_USSD_NETWORK | 1;
+	response(current, 0, "News", false);
+	telephony_ussd_publish(bus);
+	assert(events == (int)count + 1);
+	expect(0, false, "News");
+	assert(telephony_ussd_reply(current, "1") == -ENOENT);
+	current++;
+	response(current, 0, "Go on?", true);
+	expect(0, true, "Go on?");
+	uint32_t other;
+	assert(telephony_ussd_send("*100#", &other) == -EBUSY);
+	assert(!telephony_ussd_reply(current, "1"));
+	response(current, -ECONNABORTED, NULL, false);
+	expect(-ECONNABORTED, false, "");
+	assert(!telephony_ussd_send("*100#", &current) && current == own + 1);
 	return 0;
 }
