@@ -19,7 +19,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -50,7 +49,7 @@ LIBRARY = re.compile(rb'store: library (\S+) opened at ([0-9a-f]{8}), code (\d+)
 class Symbols:
     """Functions by run address: the image's, and the package libraries' the log names."""
     def __init__(self, build):
-        self.build, self.parts = build, []
+        self.build, self.parts, self.marks = build, [], []
         for path in sorted(build.glob('fw89-*.elf')):
             self.add(path, None, None)
         self.known = set()
@@ -66,7 +65,10 @@ class Symbols:
                     base = hot if name.startswith('.fw89.hot') else code
                     start = start - sec + base
                 self.parts.append((start, start + s.size, s.name))
+            elif s.defined and s.name and code is None and not s.name.startswith('$'):
+                self.marks.append((s.value & ~1, s.name))  # without a size: assembler, the linker's jumps
         self.parts.sort()
+        self.marks.sort()
 
     def libraries(self, log):
         for name, code, _, hot, _ in LIBRARY.findall(log):
@@ -81,27 +83,30 @@ class Symbols:
         i = bisect.bisect_right(self.parts, (pc, 1 << 32, '')) - 1
         if i >= 0 and self.parts[i][0] <= pc < self.parts[i][1]:
             return self.parts[i][2]
+        i = bisect.bisect_right(self.marks, (pc, '\uffff')) - 1
+        if i >= 0 and pc - self.marks[i][0] < 256:
+            return self.marks[i][1]
         return f'<{pc >> 16:04x}xxxx>'
 
 
-class Sampler:
-    def __init__(self, name):
-        self.mon, self.pcs, self.on = Monitor(name), collections.Counter(), True
-        self.thread = threading.Thread(target=self.work, daemon=True)
-        self.thread.start()
+def sample(name, seconds):
+    """The guest's PC over SECONDS of the phone's time. The monitor takes one client, so the clock is
+    read through the same connection."""
+    mon, pcs = Monitor(name), collections.Counter()
 
-    def work(self):
-        while self.on:
-            pc = self.mon.pc()
-            if pc is not None:
-                self.pcs[pc] += 1
-            time.sleep(.004)
-
-    def stop(self):
-        self.on = False
-        self.thread.join(10)
-        self.mon.close()
-        return self.pcs
+    def clock():
+        return int(re.search(r':\s*0x([0-9a-f]+)', mon.cmd(f'xp /1wx {emu.STM_TIM0:#x}'))[1], 16)
+    try:
+        start = clock()
+        while (clock() - start) % (1 << 32) < seconds * 1e6:
+            for _ in range(20):
+                pc = mon.pc()
+                if pc is not None:
+                    pcs[pc] += 1
+                time.sleep(.004)
+    finally:
+        mon.close()
+    return pcs
 
 
 def report(pcs, symbols, top):
@@ -121,9 +126,11 @@ def play(phone, kind, args, symbols, label):
     console(phone, 'play', f'/card/{KINDS[kind][0]}')
     emu.phone_sleep(phone.name, 4)  # the first fill
     assert emu_ok('serial', phone.name, '--send', r'fw89 cpu-info threads\r', '--expect', 'cpu-info: threads')
-    sampler = Sampler(phone.name) if args.profile else None
-    emu.phone_sleep(phone.name, args.seconds)
-    pcs = sampler.stop() if sampler else None
+    if args.profile:
+        pcs = sample(phone.name, args.seconds)
+    else:
+        pcs = None
+        emu.phone_sleep(phone.name, args.seconds)
     assert emu_ok('serial', phone.name, '--send', r'fw89 cpu-info threads\r', '--expect', 'cpu-info: threads')
     assert emu_ok('serial', phone.name, '--send', r'fw89 audio status\r', '--expect', 'audio: status 0')
     log = phone.log.read_bytes()
@@ -176,11 +183,13 @@ def bench(args, sock, symbols):
     assert phone.wait(re.compile(rb'ui: shown bt-incoming'), 0, 60)
     keys(phone, *'1234', 'center')
     headset.wait(lambda h: h.playing, 60)
+    row = 0  # the list opens on the choice that holds
     for codec in cases:
         if codec not in CODEC_ROW:
             continue
         links = headset.links
-        keys(phone, 'center', *['down'] * 4, 'center', *['down'] * CODEC_ROW[codec], 'center')
+        keys(phone, 'center', *['down'] * 4, 'center', *['down'] * (CODEC_ROW[codec] - row), 'center')
+        row = CODEC_ROW[codec]
         headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
         keys(phone, 'soft_right')
         for kind in args.kinds.split(','):
@@ -202,6 +211,7 @@ def main():
     ap.add_argument('--top', type=int, default=30)
     ap.add_argument('--eq', help='an equalizer preset')
     ap.add_argument('--mhz', type=int, choices=(104, 208))
+    ap.add_argument('--cfg', default='', help='lines of fw89-test.cfg, separated by ";"')
     ap.add_argument('--no-memory-timing', action='store_true')
     args = ap.parse_args()
     if not args.no_memory_timing:
@@ -213,6 +223,7 @@ def main():
         tmp = Path(tmp)
         for d in ('data', 'card'):
             (tmp / d).mkdir()
+        (tmp / 'card/fw89-test.cfg').write_text(args.cfg.replace(';', '\n') + '\n')
         for kind in args.kinds.split(','):
             name, options = KINDS[kind]
             subprocess.run(['ffmpeg', '-v', 'error', '-t', '60', '-i', args.music, '-map', '0:a', '-ac', '2',

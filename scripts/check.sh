@@ -433,6 +433,12 @@ emu_tests() {
 	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
 	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 		test/emu/audiod_test.py --no-build
+	# Music without a break while the phone is busy, followed through the captured sound; then a queue
+	# that is paused, sought and skipped, with the place heard against the place shown.
+	emu_test playback 'el71 s75' '^(mp3|wav|FAIL|playback)' \
+		test/emu/playback_test.py --no-build --kinds mp3,wav --loads hold,keys,data --seconds 25
+	emu_test playback-controls 'el71 s75' '^(controls|FAIL|playback)' \
+		test/emu/playback_test.py --no-build --kinds mp3,wav,flac --seconds 30 --controls 25
 	# DSP synthesis hashes against the ARM paths and captured speaker tones.
 	emu_test mp3-dsp 'el71 s75 s68' '^(mp3|FAIL|PASS)' test/emu/mp3_dsp_test.py --no-build
 	# AAC-LC synthesis jobs (D122): the model's PCM, direct output, FLAC/MP3/AAC overlay switches;
@@ -583,6 +589,13 @@ emu_tests() {
 	for mode in sbc aac headphones-sbc headphones-aac; do
 		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
+		fi
+	done
+	# The same for a headset whose radio stands still for 150 ms every 5 s.
+	for mode in sbc aac; do
+		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-$mode "* ]]; then
+			emu_test "playback-$mode" el71 '^(mp3|air|FAIL|playback)' \
+				test/emu/playback_test.py --no-build --output "$mode" --kinds mp3 --loads keys,hold --seconds 40
 		fi
 	done
 	for mode in reconnect readonly gamepad incoming inbox restart; do
