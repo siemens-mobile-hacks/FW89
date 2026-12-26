@@ -25,7 +25,8 @@ void obexd_wake(void);
 
 /* Changes on each successful receive, including while the session is open. */
 unsigned obexd_serial_reads(void);
-/* Whether a PC's AT dialogue or OBEX session has the port: nobody else drives its lines then.
+/* Whether a PC's AT dialogue or OBEX session has the port: nobody drives its lines between two
+   requests.
    False again when an open session has been silent for a minute. */
 bool obexd_session(void);
 /* USB took the connector. The reader must drop the previous serial session. */

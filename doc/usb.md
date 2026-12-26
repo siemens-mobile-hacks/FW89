@@ -36,7 +36,8 @@ USB and the serial port share the connector's pins through a switch
 ([hw/usb.md](hw/usb.md#s75-attach-path)).
 
 1. The worker starts looking when powerd reports USB power.
-2. It waits for the inputs of a USB cable and no received serial data for 200 ms in a row. The check
+2. It waits for the inputs of a USB cable and no received serial data for 200 ms in a row, or a
+   second while a PC's OBEX session is open. The check
    goes on as long as there is power, so a cable swap without a new charger event still starts USB,
    and a powered serial adapter keeps the serial port.
    - **S75:** RX, CTS, RTS and DCD all low, the stock's code 77.

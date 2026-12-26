@@ -54,8 +54,9 @@ The UART is shared by the debug console, the system's log and a PC tool:
   52 MHz or more, whatever the connector's lines say. An OBEX session that has been silent for a
   minute lets go of it until its next request. Outside a dialogue a character received within the last
   two seconds or output still being sent holds the sleep off (`short_uart` in `fw89 sleep`).
-- **USB leaves the line alone** while a PC has the port (`obexd_session()`): the test that tells a
-  serial cable with power from a USB one pulls AC_TX low ([usb.md](usb.md)).
+- **USB waits for a second of silence** instead of 200 ms while a PC has the port (`obexd_session()`)
+  before it takes the line for a USB cable's or, on phones other than the S75, asks: the question
+  pulls AC_TX low for 10 ms ([usb.md](usb.md)). It is asked once for each cable.
 - **One log line for each dialogue**, when the console returns:
   `obex: port free after 24350 ms, lines=1f/1f rx=39081 tx=30957 overrun=0 framing=0 sleeps=0`. `lines`
   are the connector's at the start and now (bits RX 1, CTS 2, RTS 4, DCD 8, TX 10), `rx` and `tx` the
