@@ -298,7 +298,7 @@ foreach(board el71 s75)
 	target_compile_options(${dname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
-		"-Wl,--wrap=write,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
+		"-Wl,--wrap=write,--wrap=fsync,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
 		"-Wl,--wrap=fw89_fs_space")
 	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})

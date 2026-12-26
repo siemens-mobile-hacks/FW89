@@ -114,6 +114,11 @@ ssize_t __wrap_write(int fd, const void *buf, size_t len) {
 	return __real_write(fd, buf, len);
 }
 
+int __wrap_fsync(int fd) {
+	(void)fd;
+	return 0;
+}
+
 int __real_rename(const char *from, const char *to);
 int __wrap_rename(const char *from, const char *to) {
 	char a[1024], b[1024];
@@ -268,8 +273,12 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		tree();
 		return 0;
 	}
-	if (!strcmp(argv[0], "settled"))
-		return ui_front()->ov == UI_OV_PROGRESS;
+	if (!strcmp(argv[0], "settled")) {
+		if (ui_front()->ov != UI_OV_PROGRESS)
+			return 0;
+		usleep(20 * 1000); /* "until" asks a thousand times: the copy has time on a busy host */
+		return 1;
+	}
 	if (argc == 3 && !strcmp(argv[0], "space")) {
 		room[argv[1][0] == 'c'] = strcmp(argv[2], "-") ? strtoull(argv[2], NULL, 10) << 10 : 0;
 		return 0;
