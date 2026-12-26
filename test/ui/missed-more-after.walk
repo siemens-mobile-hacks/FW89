@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+#
+# The start after missed-more.walk: the reminder, then "3 more". The next one is missed while that is
+# up: closing the notice leaves the new one, which comes after it. Host only (ctest
+# ui.missed_more_after.<board>).
+cfg noanim=1 hold=1 clock=15:00 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+expect home+error
+shot more-first
+key soft_right
+expect home+error
+shot more-again
+cfg clock=16:15
+expect home+alarm
+cfg hold=0
+elapse 45100
+wait 100
+cfg hold=1
+expect home+error
+shot more-behind-again
+key soft_right
+expect home+error
+shot more-second
+key soft_right
+expect home

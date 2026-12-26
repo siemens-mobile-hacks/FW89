@@ -35,7 +35,8 @@ struct fw89_contact {
 	char email[65];
 	char note[193]; /* may have several lines */
 	struct {
-		char number[FW89_NUMBER_MAX + 1]; /* digits, *, # and a leading +; "" for none */
+		char number[FW89_NUMBER_MAX + 1]; /* digits, *, # and a leading +; "" for none. With tones
+		                                     after it: fw89_number_dialled() */
 		uint8_t kind;                     /* enum fw89_number_kind */
 	} numbers[FW89_CONTACT_NUMBERS];
 };

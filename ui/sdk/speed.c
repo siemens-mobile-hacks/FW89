@@ -27,7 +27,8 @@ static uint8_t check(const struct entry *e) {
 static bool valid(const char *number) {
 	if (*number == '+')
 		number++;
-	return *number && !number[strspn(number, "0123456789")];
+	size_t n = strspn(number, "0123456789");
+	return n && n == fw89_number_dialled(number) && !number[n + strspn(number + n, "0123456789*#pw")];
 }
 
 static bool read_entry(int fd, struct entry *e) {

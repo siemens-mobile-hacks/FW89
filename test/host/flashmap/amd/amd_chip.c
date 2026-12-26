@@ -21,6 +21,8 @@ unsigned amd_word_programs, amd_buffer_programs, amd_erases;
 enum amd_inject amd_inject_next;
 unsigned amd_fault_in;
 bool amd_fault_after, amd_any_cycle;
+uint32_t (*amd_clock_us)(void);
+unsigned amd_early;
 
 enum mode {
 	READ,
@@ -64,6 +66,8 @@ struct die {
 	enum op op;
 	uint32_t op_bank, op_addr, op_sector;
 	int reads_left; /* < 0: never ends */
+	uint32_t since;
+	bool word;
 	bool dq5, toggle;
 	uint16_t last; /* the last word programmed, for DQ7# */
 	/* the write buffer being loaded */
@@ -211,6 +215,8 @@ static void start(struct die *d, enum op op, uint32_t off) {
 	d->op_bank = off / AMD_BANK_SIZE;
 	d->op_sector = sector_index(off);
 	d->dq5 = false;
+	d->word = false;
+	d->since = amd_clock_us ? amd_clock_us() : 0;
 	d->reads_left = op == ERASE ? ERASE_READS : BUSY_READS;
 	enum amd_inject inject = amd_inject_next;
 	amd_inject_next = AMD_OK;
@@ -231,6 +237,10 @@ uint16_t amd_chip_read(uint32_t addr) {
 	uint32_t bank = off / AMD_BANK_SIZE;
 
 	if (d->op != NONE && bank == d->op_bank) {
+		if (amd_clock_us && !d->word && amd_clock_us() - d->since < AMD_STATUS_US) {
+			amd_early++;
+			return word_at(d, off);
+		}
 		d->toggle = !d->toggle;
 		uint16_t status = d->toggle ? 0x40 : 0;
 		if (d->op == PROGRAM)
@@ -365,6 +375,7 @@ static void write_cycle(uint32_t addr, uint16_t value) {
 			d->buf_data[0] = d->last = value;
 			amd_word_programs++;
 			start(d, PROGRAM, off);
+			d->word = true;
 			return;
 		case BUF_COUNT:
 			if (sector_off(off) != d->buf_sector || value >= 32) {

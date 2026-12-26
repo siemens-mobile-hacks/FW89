@@ -50,9 +50,28 @@ static bool refused, room;
 /* TELEPHONY_EVT_SMS with id 0 tells of these: one was refused and nothing was deleted since, what
  * the network's mailboxes hold, and the last class 0 message. */
 static bool held, beside_changed;
+/* A message couldn't be saved for another reason: told once, until one is saved again. */
+static bool unsaved, unsaved_due;
 static uint8_t waiting[TELEPHONY_SMS_WAITING_KINDS];
 static unsigned waiting_told;
 static struct telephony_sms flash;
+
+/* A long message is told once it is whole, and one whose rest doesn't come after this time without
+ * another part. Its parts follow each other within some 10 s, also on a call's slow channel; when
+ * the network has to send one again it takes minutes, too long to say nothing. */
+#define LATE_S 60
+/* The parts not told yet, by digest, for the next start. */
+#define UNTOLD SMS_DIR "/untold"
+static uint32_t late[SMS_DAT_SLOTS]; /* when, in seconds() */
+static bool untold;                  /* the file is there */
+
+/* The parts of a long class 0 message, only in memory. */
+#define FLASH_PARTS 8u
+static struct flash_part {
+	struct telephony_sms msg;
+	struct sms_parts parts; /* total 0: not here */
+} *flash_parts;
+static uint32_t flash_late;
 
 static uint32_t digest(const struct record *r) {
 	const unsigned char *b = (const unsigned char *)r;
@@ -103,6 +122,162 @@ static int save(unsigned slot, const struct telephony_sms *msg) {
 	return rc;
 }
 
+/* Never 0. */
+static uint32_t seconds(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)t.tv_sec + 1;
+}
+
+static void untold_save(void) {
+	uint32_t digests[SMS_DAT_SLOTS];
+	unsigned n = 0;
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+		if (late[i])
+			digests[n++] = sms_book_digest(i);
+	int rc = 0;
+	if (n)
+		rc = safefile_replace(UNTOLD, digests, n * sizeof(digests[0]));
+	else if (untold && unlink(UNTOLD) < 0 && errno != ENOENT)
+		rc = -errno;
+	if (rc)
+		printf("telephony: untold SMS parts not kept, error %d\n", rc);
+	else
+		untold = n != 0;
+}
+
+static bool untold_valid(const char *path, void *ctx) {
+	struct stat st;
+	(void)ctx;
+	return !stat(path, &st) && st.st_size && st.st_size <= (off_t)sizeof(late) &&
+	        st.st_size % (off_t)sizeof(late[0]) == 0;
+}
+
+static void untold_load(void) {
+	uint32_t digests[SMS_DAT_SLOTS];
+	memset(late, 0, sizeof(late));
+	int fd = safefile_open(UNTOLD, untold_valid, NULL);
+	if (fd < 0)
+		return;
+	ssize_t n = read(fd, digests, sizeof(digests));
+	close(fd);
+	untold = true;
+	unsigned found = 0;
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+		for (ssize_t k = 0; ids[LEGACY + i] && k < n / (ssize_t)sizeof(digests[0]); k++)
+			if (sms_book_digest(i) == digests[k]) {
+				late[i] = seconds() + LATE_S;
+				found++;
+				break;
+			}
+	if (!found)
+		untold_save();
+}
+
+/* A message was stored in slot, or a part of one. */
+static void arrived(unsigned slot, bool part) {
+	uint8_t set[SMS_DAT_SLOTS];
+	bool dirty = late[slot], told = false;
+	changed[LEGACY + slot] = ids[LEGACY + slot];
+	late[slot] = 0;
+	if (part && !sms_book_whole(slot) && !sms_book_loose(set) && set[slot]) {
+		changed[LEGACY + slot] = 0;
+		for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+			told |= i != slot && set[i] == set[slot] && !late[i];
+		for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+			if (!told && set[i] == set[slot])
+				late[i] = seconds() + LATE_S;
+		dirty |= !told;
+	}
+	/* What is joined now has no id of its own. */
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+		if (late[i] && !ids[LEGACY + i]) {
+			late[i] = 0;
+			dirty = true;
+		}
+	if (dirty)
+		untold_save();
+}
+
+/* Announces one part of each message whose rest didn't come. */
+static bool late_tell(void) {
+	uint8_t set[SMS_DAT_SLOTS];
+	uint32_t now = 0;
+	bool looked = false;
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
+		if (!late[i] || late[i] > (now ? now : (now = seconds())))
+			continue;
+		if (!looked && sms_book_loose(set))
+			for (unsigned k = 0; k < SMS_DAT_SLOTS; k++)
+				set[k] = (uint8_t)(k + 1);
+		looked = true;
+		late[i] = 0;
+		if (!set[i])
+			continue; /* read meanwhile */
+		unsigned top = i;
+		for (unsigned k = i + 1; k < SMS_DAT_SLOTS; k++)
+			if (set[k] == set[i]) {
+				late[k] = 0;
+				if (ids[LEGACY + k] > ids[LEGACY + top])
+					top = k;
+			}
+		changed[LEGACY + top] = ids[LEGACY + top];
+	}
+	return looked;
+}
+
+static void flash_show(const struct telephony_sms *msg) {
+	uint32_t id = flash.id + 1;
+	flash = *msg;
+	flash.id = id;
+	beside_changed = true;
+}
+
+/* Shows the parts that are here, in their order, with "…" for what is missing. */
+static void flash_join(void) {
+	struct sms_parts before = {0};
+	const struct flash_part *any = flash_parts;
+	while (!any->parts.total)
+		any++;
+	const unsigned total = any->parts.total;
+	flash_show(&any->msg);
+	flash.text[0] = 0;
+	for (unsigned i = 0; i < total; i++) {
+		static const struct sms_parts none;
+		const struct flash_part *p = &flash_parts[i];
+		bool here = p->parts.total;
+		if (!here && i && !flash_parts[i - 1].parts.total)
+			continue;
+		if (!sms_dat_append(flash.text, &before, here ? p->msg.text : "…", here ? &p->parts : &none))
+			break;
+	}
+	free(flash_parts);
+	flash_parts = NULL;
+}
+
+static void flash_arrived(const struct telephony_sms *msg, const struct sms_parts *parts) {
+	const struct flash_part *any = NULL;
+	for (unsigned i = 0; flash_parts && i < FLASH_PARTS && !any; i++)
+		any = flash_parts[i].parts.total ? &flash_parts[i] : NULL;
+	if (any && (any->parts.ref != parts->ref || any->parts.total != parts->total ||
+	        any->parts.wide != parts->wide || strcmp(any->msg.number, msg->number)))
+		flash_join();
+	bool part = parts->total > 1 && parts->total <= FLASH_PARTS && parts->part &&
+	        parts->part <= parts->total;
+	if (part && !flash_parts)
+		flash_parts = calloc(FLASH_PARTS, sizeof(*flash_parts));
+	if (!part || !flash_parts) {
+		flash_show(msg);
+		return;
+	}
+	flash_parts[parts->part - 1] = (struct flash_part){*msg, *parts};
+	flash_late = seconds() + LATE_S;
+	for (unsigned i = 0; i < parts->total; i++)
+		if (!flash_parts[i].parts.total)
+			return;
+	flash_join();
+}
+
 static int init(void) {
 	if (ready)
 		return 0;
@@ -140,7 +315,24 @@ static int init(void) {
 	if (rc < 0)
 		return rc;
 	ready = true;
+	untold_load();
 	return 0;
+}
+
+static int reindex(void);
+
+/* After reindex(): the same message, by its contents, in its slot or in another one. */
+static int find_again(unsigned slot) {
+	uint32_t digest = sms_book_digest(slot - LEGACY);
+	int rc = reindex();
+	if (rc < 0)
+		return rc;
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
+		unsigned at = LEGACY + (slot - LEGACY + i) % SMS_DAT_SLOTS;
+		if (ids[at] && sms_book_digest(at - LEGACY) == digest)
+			return (int)at;
+	}
+	return -ENOENT;
 }
 
 static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
@@ -169,6 +361,10 @@ static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
 		outgoing[i].validity = osmo_l23_sms_validity();
 	}
 	rc = sms_book_submit(msg, outgoing, total_parts);
+	if (rc == -ESTALE && (rc = reindex()) == 0) {
+		msg->id = newest + 1;
+		rc = sms_book_submit(msg, outgoing, total_parts);
+	}
 	if (rc < 0)
 		return rc;
 	newest = msg->id;
@@ -190,6 +386,14 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 				return -EBUSY;
 			bool full = sms_book_full();
 			rc = sms_book_change(slot - LEGACY, remove, report, result);
+			if (rc == -ESTALE) {
+				rc = find_again(slot);
+				if (rc < 0)
+					return rc;
+				slot = (unsigned)rc;
+				full = sms_book_full();
+				rc = sms_book_change(slot - LEGACY, remove, report, result);
+			}
 			/* A full mailbox may have refused one before the last start. */
 			if (!rc && remove && full)
 				refused = true;
@@ -197,6 +401,10 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 				if (remove)
 					ids[slot] = 0;
 				changed[slot] = id;
+				if (late[slot - LEGACY]) {
+					late[slot - LEGACY] = 0;
+					untold_save();
+				}
 			}
 			return rc;
 		}
@@ -245,6 +453,8 @@ static int reindex(void) {
 		fresh[slot - LEGACY] = sending;
 	memcpy(ids + LEGACY, fresh, sizeof(fresh));
 	memset(changed + LEGACY, 0, sizeof(fresh));
+	beside_changed = true;
+	untold_load();
 	printf("telephony: SMS.dat changed outside, indexed again\n");
 	return 0;
 }
@@ -335,9 +545,7 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 		return 0;
 	pthread_mutex_lock(&lock);
 	if (sort.flash) {
-		msg.id = flash.id + 1;
-		flash = msg;
-		beside_changed = true;
+		flash_arrived(&msg, &parts);
 		pthread_mutex_unlock(&lock);
 		return 0;
 	}
@@ -347,18 +555,23 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 		if (rc == -ESTALE && (rc = reindex()) == 0)
 			rc = put(&msg, record, parts.total > 1, sort.replace);
 		if (rc >= 0) {
-			ids[LEGACY + rc] = changed[LEGACY + rc] = ++newest;
+			ids[LEGACY + rc] = ++newest;
+			arrived(rc, parts.total > 1);
 			rc = 0;
 		}
 	}
-	if (rc) {
+	/* -ENOSPC tells the network to hold messages back until one is deleted here. A full /data
+	 * says the same, and no deleted message would end it. */
+	if (rc == -ENOSPC && !sms_book_full())
+		rc = -EIO;
+	if (rc == -ENOSPC) {
 		refused = true;
-		if (rc == -ENOSPC && !held)
-			held = beside_changed = true;
-		/* The message itself is fine: the network is to try again, not to drop it. */
-		if (rc == -EINVAL || rc == -ENOTSUP || rc == -EILSEQ)
-			rc = -EIO;
+		beside_changed |= !held;
+		held = true;
+	} else if (rc) {
+		unsaved_due |= !unsaved;
 	}
+	unsaved = rc && rc != -ENOSPC;
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
@@ -407,6 +620,14 @@ void telephony_sms_publish(struct bus *bus) {
 	if (!bus)
 		return;
 	pthread_mutex_lock(&lock);
+	static bool looked;
+	/* The book is read at once only if a part of the last run waits in it. */
+	if (!looked && (!access(UNTOLD, F_OK) || !access(UNTOLD ".tmp", F_OK)))
+		(void)init();
+	looked = true;
+	bool told = late_tell();
+	if (flash_parts && flash_late <= seconds())
+		flash_join();
 	for (unsigned slot = 0; slot < SLOTS; slot++) {
 		uint32_t id = changed[slot];
 		if (id && bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS, &id, sizeof(id)) >= 0)
@@ -416,7 +637,23 @@ void telephony_sms_publish(struct bus *bus) {
 	if (beside_changed &&
 	        bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS, &none, sizeof(none)) >= 0)
 		beside_changed = false;
+	if (unsaved_due &&
+	        bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS_LOST, NULL, 0) >= 0)
+		unsaved_due = false;
+	if (told)
+		untold_save();
 	pthread_mutex_unlock(&lock);
+}
+
+int telephony_sms_wait(void) {
+	pthread_mutex_lock(&lock);
+	uint32_t next = flash_parts ? flash_late : 0;
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+		if (late[i] && (!next || late[i] < next))
+			next = late[i];
+	uint32_t now = next ? seconds() : 0;
+	pthread_mutex_unlock(&lock);
+	return !next ? -1 : next > now ? (int)(next - now) * 1000 : 1000;
 }
 
 bool telephony_sms_held(void) {
@@ -506,10 +743,7 @@ int telephony_sms_submit_report(const char *number, const char *text, unsigned m
 	return rc;
 }
 
-int telephony_sms_get(unsigned index, struct telephony_sms *out) {
-	if (!out)
-		return -EINVAL;
-	pthread_mutex_lock(&lock);
+static int get(unsigned index, struct telephony_sms *out) {
 	int rc = init();
 	if (rc == 0) {
 		rc = -ENOENT;
@@ -544,6 +778,16 @@ int telephony_sms_get(unsigned index, struct telephony_sms *out) {
 			}
 		}
 	}
+	return rc;
+}
+
+int telephony_sms_get(unsigned index, struct telephony_sms *out) {
+	if (!out)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	int rc = get(index, out);
+	if (rc == -ESTALE && (rc = reindex()) == 0)
+		rc = get(index, out);
 	pthread_mutex_unlock(&lock);
 	return rc;
 }
@@ -587,6 +831,8 @@ int telephony_sms_sim_copy(uint32_t id, uint32_t *ticket) {
 				rc = -ENOTSUP;
 			else
 				rc = sms_book_export(i - LEGACY, &raw);
+			if (rc == -ESTALE && (rc = find_again(i)) >= 0)
+				rc = sms_book_export((unsigned)rc - LEGACY, &raw);
 			break;
 		}
 	}

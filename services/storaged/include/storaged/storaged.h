@@ -95,7 +95,7 @@ struct storaged_usb_status {
 	bool writes;       /* SAVING: there are files to write */
 	uint16_t failures; /* saves that lost something, since the start */
 	uint16_t busy;     /* times the PC got the card read-only as a file on it was open */
-	uint16_t twice;    /* files changed on both sides and kept as two, since the start */
+	uint16_t twice;    /* files changed on both sides, or protected and changed by the PC, kept as two, since the start */
 	uint32_t files;    /* listed */
 	uint32_t read_kib, written_kib; /* by the PC, since the cable went in */
 	uint32_t unsaved_kib;

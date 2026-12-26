@@ -61,9 +61,11 @@
  *   autoanswer 0|1       Settings > SIM and network > Answer automatically
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
+ *   sms lost             a text message couldn't be saved
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
- *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work; or one
+ *                        arrives with a part behind it that isn't told
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
  *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)
@@ -646,7 +648,8 @@ static int standin_start(void) {
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
 	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
-	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft"};
+	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft",
+	        "missed.unseen"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -1062,6 +1065,8 @@ int main(int argc, char *argv[]) {
 			update = true;
 		else if (!strcmp(argv[i], "--data"))
 			data = true;
+		else if (!strcmp(argv[i], "--data-kept"))
+			sdk_port_set_dirs(out, out); /* after --out: those of the walk before, as at a restart */
 		else if (!strcmp(argv[i], "--px"))
 			px_log = true;
 		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
@@ -1076,7 +1081,7 @@ int main(int argc, char *argv[]) {
 			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data] [--update] [--texts LANG] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG] "
 			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
 			        argv[0]);
 			return 2;
@@ -1208,6 +1213,8 @@ int main(int argc, char *argv[]) {
 			mkdir(dir, 0777);
 			remove(file);
 			snprintf(file, sizeof(file), "%s/messages.draft", dir);
+			remove(file);
+			snprintf(file, sizeof(file), "%s/missed.unseen", dir);
 			remove(file);
 			for (int i = 0; i < 3; i++) {
 				snprintf(file, sizeof(file), "%s/calls.%d", dir, i);
@@ -1432,8 +1439,11 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "sms") && (ac == 2 || ac == 3) && sms_arrive) {
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
 			                          .type = TELEPHONY_EVT_SMS}};
-			uint32_t id = ac == 3 ? sms_arrive(av[1], av[2]) : sms_command(av[1]);
+			bool lost = ac == 2 && !strcmp(av[1], "lost");
+			uint32_t id = lost ? 0 : ac == 3 ? sms_arrive(av[1], av[2]) : sms_command(av[1]);
 
+			if (lost)
+				m.h.type = TELEPHONY_EVT_SMS_LOST;
 			memcpy(m.data, &id, sizeof(id));
 			ui_sdk_bus_in(&m);
 			advance(100);

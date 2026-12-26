@@ -211,7 +211,7 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
 | PUT with any other parameter, or one that is cut short | C4, and no file is written or deleted, with a body or without ([hw/obex-stock.md](hw/obex-stock.md) facts 2, 3) |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files, a folder is C3; across volumes a move copies and deletes |
-| Attributes (0x38) | The user's and the group's permissions as a listing has them, each in quotes: `"RWD""R"`, the group's may be missing. No W is read-only, no R hidden, no D system; the group's R is the archive bit, ignored. A0 only if the file then has what was asked for. FW89 has no hidden or system files, and sieffs and FAT under NuttX keep no read-only mark, so there everything but R, W and D gives C4, as does a parameter that can't be read |
+| Attributes (0x38) | The user's and the group's permissions as a listing has them, each in quotes: `"RWD""R"`, the group's may be missing. No W is read-only, no R hidden, no D system; the group's R is the archive bit, ignored. A0 only if the file then has what was asked for. So `"RD"` protects a file on `/data` and `"RWD"` lifts that; on the card a change of the mark gives C4, as FW89 can't set it there. No R or no D gives C4 too, as FW89 has no hidden or system files, and so does a parameter that can't be read |
 | Names | UTF-16; `:` `/` `\` `..`, a path over 511 bytes and a name the file system refuses as too long C4 |
 
 FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH is

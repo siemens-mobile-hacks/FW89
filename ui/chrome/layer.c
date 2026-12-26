@@ -27,7 +27,8 @@
 #define CHG_TEXT3 0x6E747E
 #define CHG_LEVEL 0x3DD68C
 
-#define ERROR_MAX 4
+#define ERROR_MAX  4
+#define NOTICE_MAX 8
 
 static struct {
 	enum ui_sysmodal modal;
@@ -68,9 +69,11 @@ static struct {
 		char *text;
 		const char *title; /* NULL: an error */
 		bool in_call; /* raised during a call: shown over it */
-		const char *left; /* ui_notice_action() */
+		/* ui_notice_keep() */
+		const char *left;
 		void (*run)(void);
-	} err[ERROR_MAX];
+		void (*read)(void);
+	} err[ERROR_MAX + NOTICE_MAX];
 	unsigned err_n;
 	lv_obj_t *err_obj, *err_box, *err_thumb, *err_keys;
 	const char *err_built; /* the text err_obj shows */
@@ -1137,6 +1140,21 @@ static void error_sync(void) {
 	ui_changed();
 }
 
+static bool error_add(const char *title, const char *text) {
+	unsigned same = 0; /* errors, or notices */
+	for (unsigned i = 0; i < L.err_n; i++)
+		same += !L.err[i].title == !title;
+	char *copy = same < (title ? NOTICE_MAX : ERROR_MAX) ? ui_strdup(text) : NULL;
+	if (!copy)
+		return false;
+	memset(&L.err[L.err_n], 0, sizeof(L.err[0]));
+	L.err[L.err_n].text = copy;
+	L.err[L.err_n].title = title;
+	L.err[L.err_n++].in_call = ui_call_shown;
+	restack();
+	return true;
+}
+
 void ui_notice_show(const char *title, const char *text) {
 	if (ui_test.trace)
 		printf("ui: error %s\n", text);
@@ -1148,17 +1166,8 @@ void ui_notice_show(const char *title, const char *text) {
 			return;
 		}
 	}
-	char *copy = L.err_n < ERROR_MAX ? ui_strdup(text) : NULL;
-	if (!copy) {
+	if (!error_add(title, text))
 		ui_toast_show(text, FW89_ICON_WARNING);
-		return;
-	}
-	L.err[L.err_n].text = copy;
-	L.err[L.err_n].title = title;
-	L.err[L.err_n].left = NULL;
-	L.err[L.err_n].run = NULL;
-	L.err[L.err_n++].in_call = ui_call_shown;
-	restack();
 }
 
 static int notice_of(const char *title) {
@@ -1166,10 +1175,6 @@ static int notice_of(const char *title) {
 		if (L.err[i].title == title)
 			return (int)i;
 	return -1;
-}
-
-bool ui_notice_unread(const char *title) {
-	return notice_of(title) >= 0;
 }
 
 void ui_notice_replace(const char *title, const char *text) {
@@ -1189,14 +1194,32 @@ void ui_notice_replace(const char *title, const char *text) {
 	ui_changed();
 }
 
-void ui_notice_action(const char *title, const char *label, void (*run)(void)) {
-	int i = notice_of(title);
-	if (i < 0)
-		return;
+bool ui_notice_keep(const char *title, const char *text, const char *label, void (*run)(void),
+        void (*read)(void)) {
+	unsigned i = 0;
+	while (i < L.err_n && L.err[i].read != read)
+		i++;
+	if (i < L.err_n) {
+		char *copy = ui_strdup(text);
+		if (!copy)
+			return false;
+		error_drop();
+		lv_free(L.err[i].text);
+		L.err[i].text = copy;
+		L.err[i].title = title;
+	} else if (!error_add(title, text)) {
+		return false;
+	}
+	if (ui_test.trace)
+		printf("ui: error %s\n", text);
 	L.err[i].left = label;
 	L.err[i].run = run;
+	L.err[i].read = read;
+	L.err[i].in_call = false;
 	error_drop();
 	restack();
+	ui_changed();
+	return true;
 }
 
 void ui_error_show(const char *text) {
@@ -1223,7 +1246,11 @@ static void error_remove(int i) {
 }
 
 void ui_error_close(void) {
-	error_remove(error_due());
+	int i = error_due();
+	void (*read)(void) = i < 0 ? NULL : L.err[i].read;
+	error_remove(i);
+	if (read)
+		read();
 }
 
 void ui_notice_close(const char *title) {

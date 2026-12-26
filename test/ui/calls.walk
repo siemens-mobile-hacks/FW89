@@ -116,13 +116,15 @@ key soft_right
 saw reject
 status call=none
 expect home
-# From Home a held leading zero becomes +. A held zero within the number stays 0.
+# From Home a held leading zero becomes +. A held zero within the number is a pause (tones.walk).
 status locked=0
 key 0:long
 expect dial
 key 1
-key 0:long
+key 0
 key 2
+key 0:long
+key 3
 key center
 saw dial +102
 status call=none
@@ -257,8 +259,7 @@ shot long-incoming
 status call=ended
 saw clear
 status call=none
-expect home+error
-key soft_right                # Read
+expect home+error             # Still one notice, now in Russian
 shot missed-ru
 key soft_right
 expect home

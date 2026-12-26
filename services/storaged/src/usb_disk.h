@@ -27,7 +27,7 @@ struct usb_work {
 	uint64_t listed;                  /* their bytes */
 	uint32_t done, total;             /* of the save, about a sector each */
 	unsigned saves;                   /* that changed files */
-	unsigned conflicts;               /* files the phone changed too, kept under another name */
+	unsigned conflicts;               /* files the phone changed too or that are write-protected, kept under another name */
 	/* Called between the parts of a save in the background, or NULL. It may answer commands for
 	 * other disks. */
 	void (*step)(void);

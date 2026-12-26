@@ -32,7 +32,8 @@ int usb_volume_claim(const char *mount, bool claim);
 #define USB_VOLUME_NAME_MAX 126 /* UTF-16 units of a name on such a volume */
 
 /* Changes of the PC's, for the claiming thread. FROM and PATH start with MOUNT. A file the phone
- * changed too stays, renamed to "name (phone).ext". Returns 1 then, 0, or a negated errno. */
+ * changed too, or that is write-protected, stays, renamed to "name (phone).ext". Returns 1 then, 0,
+ * or a negated errno. */
 enum usb_change {
 	USB_PUT,            /* the complete file FROM becomes PATH, in new folders if needed */
 	USB_PUT_PHONE_WINS, /* the phone's stays in its place, and only the PC sees its own */
@@ -40,9 +41,15 @@ enum usb_change {
 	USB_REMOVE_DIR,
 	USB_MAKE_DIR,
 	USB_RECASE, /* FROM to PATH, the same but for upper and lower case */
+	USB_MARK,   /* only PATH's write protection, as in FLAGS */
 };
-int usb_volume_apply(const char *mount, enum usb_change change, const char *from, const char *path);
+/* Of the PC's file, for USB_PUT, USB_PUT_PHONE_WINS and USB_MARK. The file at PATH that is replaced
+ * hands its protection on, unless the PC took it off. */
+#define USB_PROTECTED   1u /* the PC shows it as read-only */
+#define USB_UNPROTECTED 2u /* the PC took that mark off: it may be replaced */
+#define USB_PCS_OWN     4u /* what is at PATH came from the PC: it may be replaced */
+int usb_volume_apply(const char *mount, enum usb_change change, unsigned flags, const char *from, const char *path);
 
-/* The next entry of an open directory, with its size: 1, 0 at the end, or a negated errno. An entry
+/* The next entry of an open directory, with its size and whether it is write-protected: 1, 0 at the end, or a negated errno. An entry
  * its path doesn't lead to has the type DT_UNKNOWN. */
-int usb_volume_entry(int dir, struct dirent *entry, uint32_t *size);
+int usb_volume_entry(int dir, struct dirent *entry, uint32_t *size, bool *is_protected);

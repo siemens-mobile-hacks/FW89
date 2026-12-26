@@ -91,7 +91,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   camera key opens Camera. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
-  when set, it locks only on the idle screen, never in an app or a dialog). While locked,
+  when set, it locks only on the idle screen, under a notice too, never in an app, a call, an alarm
+  or a dialog with a question, but then once the idle screen is back without a key). While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
@@ -126,7 +127,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   - The other keys do nothing, but for volume, play/pause and END: END closes it and goes to the
     idle screen, held it only closes it. The keypad still locks, and the error waits behind the
     lock.
-  - Up to four wait their turn, oldest first; the same text again is one error.
+  - Up to four errors and eight notices (the same dialog for what isn't a failure) wait their turn,
+    oldest first; one more is a toast. The same text again is one error.
   - Start-up, switching off, charging, the SIM PIN and battery dialogs come first. So does a call:
     an error from before it shows after it, one raised during it shows over it (END still ends the
     call) but never while the phone rings.
@@ -336,12 +338,15 @@ connected; a missed number that called more than once says how often.
 
 Centre or Send calls the number in focus, which is the last one after opening: Send twice on the idle
 screen repeats the last call. Options: Call, Send message, Add to contacts (a number without a
-contact), Details, Delete, the other lists, Delete all and Contacts.
+contact), Details, Delete, the other lists, Delete all and Contacts. They are about the entry they were
+opened for, also when a call moves the list meanwhile; if its number called again, Delete leaves the
+new entry.
 
 A list holds 20 numbers. A number that calls again moves to the top instead of taking a second row.
 Each list is a checked file of its own in `/data/fw89var/apps/calls.N` (`ui/sdk/call_log.c`),
-replaced once when a call ends, so a missed call is there after a restart too. A call to a number of
-the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
+replaced once when a call ends, so a missed call is there after a restart too. A number that couldn't be called
+for lack of a network, or because the SIM was still being read, is a dialled one too, to call it again; one that
+fixed dialling refused isn't. A call to a number of the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
 USSD code is not a call. Numbers never go into a log.
 
 ### Contacts
@@ -385,6 +390,19 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
   or Add to a contact* opens when the editor closes.
 - Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
+
+### Pauses and tones
+
+A number may go on with a pause and tones: `5550100p12pp3#` calls `5550100`, and once the call is answered it
+waits 3 s, sends `12`, waits 6 s and sends `3#`. A held 0 after the first digit types the `p`, as the stock's `+`
+does. On hold the tones wait; when the call ends the rest is dropped.
+
+- Contacts, the call lists, the speed dial and shortcuts keep the whole number, at most 32 characters. Everything
+  else goes by the number alone: the call and its screen, fixed dialling, whose number it is, and the
+  recipient of a message.
+- From a vCard `p`, `,`, `w`, a `+` inside the number, RFC 3966's `;ext=` and a `;` before a digit (Android's and
+  Apple's "wait", kept as `w`) are read as pauses. A wait doesn't ask before it goes on. A number whose tones don't fit is imported without them, and
+  the import's result counts it as cut.
 
 ### USB drive
 
@@ -515,7 +533,9 @@ events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type d
 YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. Each event has a reminder ([Reminders](#reminders)); a new one's comes
 15 minutes before it. A day also shows the birthdays of Contacts, first; Centre opens the contact.
-There are no locked notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
+There are no locked notes. Calendar and the date calculator cover 1900 through 2200. The
+calendar holds 64 events. When it is full, a new one offers to delete those that are over (events that repeat
+stay), and nothing is deleted without that answer. A damaged calendar
 file opens with the events that can be read; the old file stays beside it as
 `calendar.events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
 `calendar.events-v1`, is read once and stays; its events get the reminder of a new one, from the first
@@ -741,18 +761,19 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     (Latin) language: lower case at `0xa0c76990`, upper case at `0xa0c76930` (keys `0` and `1`
     are the same in both; `*` and `#` are empty). `FUN_a0af7e70` (`0xa0af7e70`) picks the entry
     for (language, case, key code), `FUN_a0af7f8c` (`0xa0af7f8c`) makes the editor's candidate
-    string from it. The Cyrillic table is language 8, case 0, at `0xa0c76c30` (the stock has no
-    upper-case Cyrillic: case 1 of that language is Arabic). The stock's own upper-case tables
-    differ from its lower-case ones in the accents they list (`ABC2ÄÆÅ`, `DEF3É`, `MNO6ÖØÑ`,
-    `TUV8Ü`); FW89 derives the upper case from the lower-case table instead (`mt_upper`), so
+    string from it. Cyrillic is language 7: lower case at `0xa0c76c30`, upper case at `0xa0c76bd0`
+    (`АБВГABC`, `ДЕЁЖЗЄDEF`, …). The stock's upper-case tables
+    differ from its lower-case ones in what they list: the Latin ones other accents (`ABC2ÄÆÅ`,
+    `DEF3É`, `MNO6ÖØÑ`, `TUV8Ü`), the Cyrillic one no digit; FW89 derives the upper case from the lower-case table instead (`mt_upper`), so
     every accented letter exists in both cases. The numeric mode is the stock's language `0x23`
     (case 0, `0xa0c772f0`): digits only, `*` = `.e`, `#` = `-`; FW89 keeps `*` for the symbol
     table there.
 - *Symbols* (`*`): the stock's table of the screen's size, then a row with `№ « »`. What a field refuses
   is dimmed and keeps its place.
 - *Phone numbers* (a message's recipient, a contact's number, speed dial; `fw89_number_push`): digits
-  only, and a held `0` at the start is `+`, as in the dialler. `#` does nothing, the symbol table offers
-  only `+ * #`, and the legend shows `*` *Symbols* and, while the field is empty, hold `0` `+`.
+  only, and a held `0` at the start is `+`, as in the dialler. Where a number may have tones (a contact, the
+  speed dial, a shortcut) a held `0` further on is a [pause](#pauses-and-tones). `#` does nothing, the symbol table offers
+  only `+ * #`, and the legend shows `*` *Symbols* and hold `0`: `+` while the field is empty, then *Pause*.
 - *Sentence case:* a sentence starts with `Abc`; a password doesn't.
 - *FAT names:* the 0 key leaves out, and the symbol table dims, the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
@@ -1146,7 +1167,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 | Id | Screen | Keys |
 |---|---|---|
-| `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
+| `dial` | **Dialler:** the number in the headline type, on as many lines as it needs, with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+`, and after the first digit a [pause](#pauses-and-tones) `p`; Down opens [Contacts](#contacts), or saves the number typed (a line at the bottom says which). The contact with the number typed is named above it |
 | `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Reconnecting…*, *Call ending*, *Call ended*), the other party in the headline type (the contact's name with the number below it, else the number, the longest on three lines; *Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Call waiting** shows the second caller's number when the network provides it.
@@ -1247,7 +1268,7 @@ Two screens, both system screens without a header, so the number gets the whole 
     it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
     and number, the time and the date, and with several calls how many (the last caller's name and
     number). *Show* opens the list of missed calls. A second caller who gave up is told of after
-    the running call. The notice does not outlive a restart; the list does.
+    the running call. An unread notice is there again after a restart ([Missed](#missed)).
   - **Volume:** the volume keys set the call's own volume, five levels as on the stock, apart from
     the media volume and kept over restarts. Before the first change it is level 3 on the EL71 and
     E71 and 4 on the S75 ([../audiod.md](../audiod.md), "Calls"). While it rings they silence
@@ -1307,7 +1328,7 @@ locked:
 
 - **Keys:** the right softkey and END stop it, any other key snoozes. The volume keys, Play/Pause and the
   music key snooze when released after a short press and stop it when held. The slider does nothing.
-- **Unanswered** it stops after a minute, and a *Missed alarm* notice stays until OK. With *Repeat
+- **Unanswered** it stops after a minute, and is told as a [missed](#missed) alarm. With *Repeat
   unanswered* it comes back after the snooze time, twice, before that.
 - **Several alarms:** each has its own snooze. Changing, switching off or deleting an alarm ends its
   snooze and no other. Alarms due at the same time ring as one, with both labels; one that is due while
@@ -1326,12 +1347,33 @@ locked:
   and switches the phone on without the question. Snoozed or unanswered, the phone goes off and the
   RTC starts it for the next time; a missed alarm is told at the next normal start.
 - **On the charging screen** it rings in the same way, and the charging goes on afterwards.
-- **With an empty battery** the phone goes off again without a sound, and that alarm is lost.
+- **With an empty battery** the phone goes off again without a sound; the alarm is told as
+  [missed](#missed) at the next start.
 
 The alarms are in one checked file (`alarm.list`), replaced as a whole. A damaged one is kept as
 `alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
 stores that minute there, so a phone restarted within it doesn't ring again; one that was still
 ringing at the restart does.
+
+### Missed
+
+A missed call, alarm or reminder is a notice that stays until OK. What wasn't read yet is kept in one
+small checked file (`missed.unseen`, `ui/sdk/missed.c`) and told again at every start until it is, as the
+stock keeps a mark beside each missed call that wasn't seen. All calls are one notice; alarms and
+reminders come one after the other. The file has room for 16 of them; the last notice says how many more
+there were, and what is missed while it is up comes after it. It is written when something is missed and when a notice is closed, before the next frame
+shows, so one that was read doesn't come back after a power cut. A phone that only rings or charges
+keeps what it missed there for the next normal start.
+
+**Without power.** An alarm or a reminder that was due while the battery was empty or out is told as
+missed at the next start, up to three days back (a weekend), of a repeating one the last time only.
+`alarm.told` holds the minute up to which everything rang, showed or was told. It is written after
+something was due, or when an alarm or appointment is entered whose time that day is past, not while
+the phone just runs. What the clock is set over is not missed. If the clock itself was lost with the battery, the
+phone looks back when the network or the user has set it.
+
+Tests: `test/ui/missed.walk` and the two walks
+after it, which start with its files, the `test/ui/missed-more*.walk`, and `test/host/ui/test_alarm_restart.c`.
 
 ### Reminders
 
@@ -1345,10 +1387,13 @@ the title, the appointment's day and time (or *Birthday* with the date of birth)
   in *Silent* or with the ringtones off.
 - **Keys:** *Snooze* (or Centre) for the time shown, *Close* (or END). Left and Right choose among
   5 min, 15 min, 1 h, 12 h and 1 day; a birthday starts at 1 day. Any other key only ends the sound.
-- **Nobody answers** for 45 s: it closes and is told as a missed reminder.
+- **Nobody answers** for 45 s: it closes and is told as a missed reminder, with its day and time.
 - **During a call** it is a short vibration with a notice, and it comes again 5 minutes later. A call
   that comes while it shows does the same.
-- **Several at once** come one after the other; an alarm comes first, and the reminder after it.
+- **Several at once** come one after the other; an alarm comes first, and the reminder after it. Up to
+  eight wait or are snoozed; more are told as [missed](#missed).
+- **A snoozed one** goes when its appointment is deleted, renamed or moved, or when its contact or the
+  birthday is gone. When the clock is set, by hand or by the network, it keeps its distance.
 - **A phone that is off** starts for a reminder as it does for an alarm ([Alarm](#alarm)), snoozed ones
   included, only to show it. Answered or not, it goes off again without the question whether to switch
   on; one that nobody answered is told at the next normal start.
@@ -1394,11 +1439,14 @@ snoozed; and one while the phone sleeps with its screen off.
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
-- The notice of a new message names the contact, else the number or the name the sender gave. The
+- The notice of a new message names the contact, else the number or the name the sender gave. A long
+  message has one, when all its parts are here, or a minute after the last one if some are missing. The
   envelope in the status bar stays until the list was in front, over a restart too.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
   message and sends it again after a delete ([../gsm.md](../gsm.md#messages)).
+- A message that couldn't be saved for another reason gives the notice *SMS not saved*, with the message
+  tone, once until a message is saved again: the network repeats it many times.
 - For a complete saved text, Options → Copy to SIM asks for confirmation.
   The original stays on the phone. A multipart text needs a free record
   for each part. An interrupted copy can leave some parts on the SIM.

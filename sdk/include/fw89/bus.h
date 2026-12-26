@@ -16,6 +16,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <fw89/app.h>
 #include <fw89/audio.h>
@@ -45,6 +46,13 @@ enum fw89_card {
 };
 
 #define FW89_NUMBER_MAX 32
+
+/* A number may go on with tones for after the call's answer: "5550100p12pp3#". Each p, or w, is a
+   pause of three seconds. fw89_dial() takes such a number, and the contacts, the call lists and the speed
+   dial keep it; everything else takes only its first fw89_number_dialled() characters. (SDK 0.88) */
+static inline size_t fw89_number_dialled(const char *number) {
+	return strcspn(number, "pw");
+}
 
 #define FW89_STRUCT_V_STATUS 1
 struct fw89_status {
@@ -169,6 +177,7 @@ int fw89_call_get(struct fw89_call *out);
 int fw89_telephony_dial(const char *number);
 /* Calls number as the dialler does: the call screen comes at once, a code such as "*100#" is sent
    as USSD with its answer shown over the app, and the user is told why a call can't be made.
+   A number's tones (fw89_number_dialled()) follow once the call is answered.
    (SDK 0.73) */
 void fw89_dial(const char *number);
 int fw89_telephony_answer(void);

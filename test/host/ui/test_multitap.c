@@ -240,12 +240,24 @@ static void test_capitals(void) {
 	p.phone = true;
 	mt_set_mode(&p, MT_DIGITS);
 	keys(&p, "0", &t);
-	mt_hold_plus(&p);
+	mt_hold_zero(&p);
 	keys(&p, "70", &t);
-	mt_hold_plus(&p);
+	mt_hold_zero(&p);
 	CHECK(!strcmp(p.text, "+70"));
 	CHECK(mt_symbol_allowed(&p, "+") && mt_symbol_allowed(&p, "*") && mt_symbol_allowed(&p, "#"));
 	CHECK(!mt_symbol_allowed(&p, "@") && !mt_symbol_allowed(&p, "€") && !mt_insert(&p, "a"));
+	/* One that takes tones: a held 0 further on is a pause. */
+	mt_init(&p, "", MT_EN, 32, false);
+	p.phone = p.tones = true;
+	mt_set_mode(&p, MT_DIGITS);
+	keys(&p, "0", &t);
+	mt_hold_zero(&p);
+	keys(&p, "120", &t);
+	mt_hold_zero(&p);
+	keys(&p, "0", &t);
+	mt_hold_zero(&p);
+	keys(&p, "3", &t);
+	CHECK(!strcmp(p.text, "+12pp3"));
 	/* 123 by # and back. */
 	mt_set_mode(&m, MT_DIGITS);
 	keys(&m, "77", &t);

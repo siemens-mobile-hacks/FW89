@@ -4,7 +4,8 @@
 # in Many the files of @photos and @many.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0 call=none
-key send
+key 1
+key soft_right                  # the empty dialler
 expect dial
 key down                        # Contacts
 expect contacts/contacts
@@ -63,7 +64,8 @@ status call=none
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 key end                         # @timing left Contacts in front
-key send
+key 1
+key soft_right
 key down
 expect contacts/contacts
 shot many

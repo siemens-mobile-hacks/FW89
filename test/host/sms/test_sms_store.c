@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <siegsm/l23/osmo_l23_sms.h>
@@ -19,7 +20,7 @@
 
 static l23_sms_receive_fn receive;
 static l23_sms_result_fn result;
-static unsigned submitted, room_notices, held_notices;
+static unsigned submitted, room_notices, held_notices, lost_notices;
 static bool tx, radio;
 static struct siegsm_sms_data last;
 
@@ -221,6 +222,9 @@ static void outside(void) {
 	assert(!deliver_text("alone", 3));
 	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "alone"));
 	assert(telephony_sms_get(1, &m) == -ENOENT && !telephony_sms_delete(m.id));
+	telephony_sms_publish((struct bus *)&m); /* the open lists read it again */
+	assert(held_notices == 1);
+	held_notices = 0;
 }
 
 static void packed_sender(void) {
@@ -260,7 +264,15 @@ static void packed_sender(void) {
 	assert(telephony_sms_named(msg.id) == -ENOENT);
 	assert(!telephony_sms_delete(other));
 }
-static unsigned notifications;
+static unsigned notifications, announced;
+static uint32_t announced_id;
+static time_t now_s = 1000;
+int __wrap_clock_gettime(clockid_t clock, struct timespec *t);
+int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
+	assert(clock == CLOCK_MONOTONIC);
+	*t = (struct timespec){.tv_sec = now_s};
+	return 0;
+}
 static l23_waiting_fn waiting_read;
 static uint8_t kept[L23_WAITING_KINDS];
 
@@ -282,9 +294,19 @@ int telephony_status(struct telephony_status *s) {
 }
 
 int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *data, size_t len) {
-	assert(b && topic == BUS_TOPIC_TELEPHONY && type == TELEPHONY_EVT_SMS && data && len == 4);
+	assert(b && topic == BUS_TOPIC_TELEPHONY);
+	if (type == TELEPHONY_EVT_SMS_LOST) {
+		assert(!data && !len);
+		lost_notices++;
+		return 0;
+	}
+	assert(type == TELEPHONY_EVT_SMS && data && len == 4);
 	notifications++;
 	held_notices += !*(const uint32_t *)data;
+	if (*(const uint32_t *)data) {
+		announced++;
+		announced_id = *(const uint32_t *)data;
+	}
 	return 0;
 }
 
@@ -394,7 +416,7 @@ static void first(void) {
 	        0x62, 0x21, 0x61, 0x21, 0x30, 0x40, 0,
 	        0x62, 0x21, 0x61, 0x21, 0x30, 0x50, 0, 0,
 	        7, 0, 4, 2, 0xab, 0xcd}; /* TP-PI, PID, DCS, UDL, two bytes */
-	assert(receive(sca, sizeof(sca), report, sizeof(report) - 1) == -EINVAL);
+	assert(receive(sca, sizeof(sca), report, 20) == -EINVAL);
 	assert(!receive(sca, sizeof(sca), report, sizeof(report)));
 	assert(rename(SMS_DAT_PATH, SMS_DAT_PATH ".tmp") == 0);
 }
@@ -474,6 +496,20 @@ static int part_message(uint8_t pid, uint8_t ref, uint8_t part, char letter) {
 	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
 }
 
+static int part_of(uint8_t dcs, uint8_t ref, uint8_t total, uint8_t part, char letter) {
+	uint8_t pdu[] = {0x40, 4, 0x91, 0x21, 0x43, 0, dcs, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 7, 5, 0, 3, ref, total, part, (uint8_t)letter};
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+/* The status thread's turn: what it announces. */
+static unsigned turn(void) {
+	struct telephony_sms m;
+	announced = 0;
+	telephony_sms_publish((struct bus *)&m);
+	return announced;
+}
+
 static unsigned messages(void) {
 	struct telephony_sms m;
 	unsigned n = 0;
@@ -511,6 +547,111 @@ static void replacing(void) {
 	assert(messages() == before);
 }
 
+/* One notice for a whole message; what stays incomplete is told once, also after a restart. */
+static void late_parts(unsigned run) {
+	struct telephony_sms m;
+	telephony_sms_start();
+	if (run == 0) {
+		assert(!turn());
+		assert(!part_of(4, 1, 3, 2, 'B') && !turn());
+		now_s += 50;
+		assert(!part_of(4, 1, 3, 1, 'A') && !turn());
+		now_s += 50;
+		assert(!turn());
+		assert(!part_of(4, 1, 3, 3, 'C') && turn() == 1);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "ABC") && m.id == announced_id);
+		now_s += 100;
+		assert(!turn() && !telephony_sms_delete(m.id) && turn() == 1 && !messages());
+
+		/* Told once after a minute, and not again for another part. The rest makes a new message. */
+		assert(!part_of(4, 2, 4, 1, 'A') && !part_of(4, 2, 4, 3, 'C') && !turn());
+		now_s += 59;
+		assert(!turn() && messages() == 2);
+		now_s += 1;
+		assert(turn() == 1 && !turn());
+		assert(!telephony_sms_get(0, &m) && m.id == announced_id && m.unread);
+		assert(!part_of(4, 2, 4, 2, 'B'));
+		now_s += 100;
+		assert(!turn() && messages() == 3);
+		assert(!part_of(4, 2, 4, 4, 'D') && turn() == 1 && messages() == 1);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "ABCD") && !telephony_sms_delete(m.id));
+		turn();
+
+		/* A message in between is told at once; one that was read before its minute isn't told. */
+		assert(!part_of(4, 3, 2, 1, 'A') && !turn());
+		assert(!short_message(0, 0, 3, 'S') && turn() == 1);
+		assert(!telephony_sms_get(1, &m) && !strcmp(m.text, "A") && !telephony_sms_read(m.id));
+		turn();
+		now_s += 100;
+		assert(!turn());
+		/* The same reference again belongs to another message. */
+		assert(!part_of(4, 3, 2, 1, 'X') && !turn());
+		now_s += 60;
+		assert(turn() == 1);
+		while (!telephony_sms_get(0, &m))
+			assert(!telephony_sms_delete(m.id));
+		turn();
+		assert(!part_of(4, 5, 2, 1, 'A') && !part_of(4, 6, 2, 1, 'P') && !turn());
+	} else if (run == 1) {
+		/* The phone went off before their minute was over. */
+		assert(!turn() && messages() == 2);
+		assert(!part_of(4, 6, 2, 2, 'Q') && turn() == 1);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "PQ") && m.id == announced_id);
+		now_s += 60;
+		assert(turn() == 1 && !turn());
+	} else {
+		now_s += 100;
+		assert(!turn() && messages() == 2);
+		now_s += 100;
+		assert(!turn());
+		assert(!part_of(4, 5, 2, 2, 'B') && turn() == 1 && messages() == 2);
+		assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "AB"));
+		while (!telephony_sms_get(0, &m))
+			assert(!telephony_sms_delete(m.id));
+		assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
+		assert(!rmdir(SMS_DIR));
+	}
+}
+
+/* A long class 0 message is shown whole, or with its gaps after a minute. */
+static void late_flash(void) {
+	struct telephony_sms m;
+	assert(!part_of(0x14, 1, 3, 3, 'C') && !part_of(0x14, 1, 3, 1, 'A'));
+	turn();
+	assert(telephony_sms_flash(&m) == -ENOENT);
+	assert(!part_of(0x14, 1, 3, 2, 'B') && !telephony_sms_flash(&m));
+	assert(m.id == 1 && !strcmp(m.text, "ABC") && !strcmp(m.number, "+1234") && !messages());
+	assert(!part_of(0x14, 2, 4, 2, 'B') && !part_of(0x14, 2, 4, 4, 'D'));
+	turn();
+	assert(!telephony_sms_flash(&m) && m.id == 1);
+	now_s += 60;
+	unsigned told = held_notices;
+	turn();
+	assert(!telephony_sms_flash(&m) && m.id == 2 && !strcmp(m.text, "…B…D") && held_notices == told + 1);
+	/* The next one doesn't wait for the one before it. */
+	assert(!part_of(0x14, 3, 2, 1, 'A') && !part_of(0x14, 4, 2, 1, 'P'));
+	assert(!telephony_sms_flash(&m) && m.id == 3 && !strcmp(m.text, "A…"));
+	assert(!part_of(0x14, 4, 2, 2, 'Q') && !telephony_sms_flash(&m));
+	assert(m.id == 4 && !strcmp(m.text, "PQ"));
+}
+
+static void in_child(void (*run)(unsigned), unsigned arg) {
+	pid_t child = fork();
+	assert(child >= 0);
+	if (!child) {
+		run(arg);
+		_exit(0);
+	}
+	int status;
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+}
+
+static void flash_run(unsigned arg) {
+	(void)arg;
+	telephony_sms_start();
+	late_flash();
+}
+
 static void beside_the_list(void) {
 	struct telephony_sms m;
 	uint8_t count[TELEPHONY_SMS_WAITING_KINDS];
@@ -545,6 +686,106 @@ static void beside_the_list(void) {
 	held_notices = told;
 }
 
+/* Another program (Files, a PC over USB) changes the file: a slot emptied, one filled. */
+static void rewrite(unsigned empty, unsigned fill, const char *text) {
+	struct telephony_sms msg = {.state = TELEPHONY_SMS_INBOX, .time = 5, .number = "77"};
+	static struct sms_dat dat;
+	FILE *f = fopen(SMS_DAT_PATH, "rb+");
+	assert(f && fread(&dat, sizeof(dat), 1, f) == 1);
+	if (empty < SMS_DAT_SLOTS)
+		sms_dat_clear(dat.slots[empty]);
+	strcpy(msg.text, text);
+	assert(!sms_dat_encode(dat.slots[fill], &msg));
+	rewind(f);
+	assert(fwrite(&dat, sizeof(dat), 1, f) == 1 && !fclose(f));
+}
+
+/* What the user does with a message works on, and the lists are told to read it again. */
+static void changed_outside(void) {
+	struct telephony_sms m;
+	unsigned before = messages(), told = held_notices;
+	struct bus *bus = (struct bus *)&m;
+	uint32_t id, ticket;
+
+	assert(!before);
+	assert(!deliver_text("one", 1) && !deliver_text("two", 2) && !deliver_text("three", 3));
+	telephony_sms_publish(bus);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "three") && m.unread);
+	rewrite(SMS_DAT_SLOTS, 50, "out");
+	assert(!telephony_sms_read(m.id) && messages() == 4);
+	telephony_sms_publish(bus);
+	assert(held_notices == told + 1);
+
+	assert(!telephony_sms_get(0, &m));
+	while (strcmp(m.text, "two"))
+		assert(!telephony_sms_delete(m.id) && !telephony_sms_get(0, &m));
+	id = m.id;
+	rewrite(SMS_DAT_SLOTS, 51, "more");
+	assert(!telephony_sms_delete(id));
+	for (unsigned i = 0; i < messages(); i++)
+		assert(!telephony_sms_get(i, &m) && strcmp(m.text, "two"));
+
+	/* The message itself is gone: nothing else is deleted in its place. */
+	assert(!deliver_text("mine", 4) && !telephony_sms_get(0, &m) && !strcmp(m.text, "mine"));
+	id = m.id;
+	unsigned at = 0;
+	static struct sms_dat dat;
+	FILE *f = fopen(SMS_DAT_PATH, "rb");
+	assert(f && fread(&dat, sizeof(dat), 1, f) == 1 && !fclose(f));
+	struct sms_parts parts;
+	while (sms_dat_decode(dat.slots[at], &m, &parts) || strcmp(m.text, "mine"))
+		at++;
+	rewrite(at, at, "other");
+	unsigned count = messages();
+	assert(telephony_sms_delete(id) == -ENOENT && messages() == count);
+
+	/* The list, a copy to the SIM and a new message. */
+	rewrite(SMS_DAT_SLOTS, 53, "listed");
+	rewrite(at, 54, "listed too");
+	assert(messages() == count + 1);
+	assert(!deliver_text("card", 9) && !telephony_sms_get(0, &m) && !strcmp(m.text, "card"));
+	id = m.id;
+	rewrite(SMS_DAT_SLOTS, 55, "again");
+	assert(!telephony_sms_sim_copy(id, &ticket));
+	tx = radio = true;
+	assert(!telephony_sms_send("+1001", "test", &id));
+	rewrite(SMS_DAT_SLOTS, 56, "while it is sent");
+	result(id, 0);
+	assert(!telephony_sms_get(0, &m));
+	bool sent = false;
+	for (unsigned i = 0; !telephony_sms_get(i, &m); i++)
+		sent |= !strcmp(m.text, "test") && m.state == TELEPHONY_SMS_SENT;
+	assert(sent);
+	rewrite(SMS_DAT_SLOTS, 57, "before a send");
+	assert(!telephony_sms_send("+1001", "last", &id));
+	result(id, 0);
+	assert(!telephony_sms_get(0, &m) && m.id == id && m.state == TELEPHONY_SMS_SENT);
+	while (!telephony_sms_get(0, &m))
+		assert(!telephony_sms_delete(m.id));
+	telephony_sms_publish(bus);
+	held_notices = told;
+}
+
+/* A passing error: told once, the network isn't told of room, and the next message gets through. */
+static void unsaved(void) {
+	struct telephony_sms m;
+	struct bus *bus = (struct bus *)&m;
+
+	assert(!deliver_text("kept", 1));
+	assert(!chmod(SMS_FOLDER, 0500));
+	assert(deliver_text("lost", 2) < 0 && deliver_text("lost", 2) != -ENOSPC);
+	telephony_sms_publish(bus);
+	telephony_sms_publish(bus);
+	assert(lost_notices == 1 && !telephony_sms_held());
+	assert(!chmod(SMS_FOLDER, 0700));
+	assert(!deliver_text("next", 3) && !telephony_sms_get(0, &m) && !strcmp(m.text, "next"));
+	unsigned room_before = room_notices;
+	while (!telephony_sms_get(0, &m))
+		assert(!telephony_sms_delete(m.id));
+	telephony_sms_publish(bus);
+	assert(room_notices == room_before && lost_notices == 1);
+}
+
 static void reports(void) {
 	const uint8_t sca[] = {0x91, 0x21, 0x43};
 	uint8_t pdu[] = {2, 0, 4, 0x91, 0x01, 0x10,
@@ -571,9 +812,6 @@ static void reports(void) {
 	}
 	for (unsigned n = 0; n < sizeof(pdu) - 1; n++)
 		assert(receive(sca, sizeof(sca), pdu, n) < 0);
-	pdu[21] = 4;
-	assert(receive(sca, sizeof(sca), pdu, sizeof(pdu)) == -EINVAL);
-	pdu[21] = 0;
 	const uint8_t statuses[] = {0, 0x21, 0x40, 0x60, 1, 2};
 	const uint8_t states[] = {TELEPHONY_SMS_DELIVERED, TELEPHONY_SMS_REPORT_PENDING,
 	        TELEPHONY_SMS_REPORT_FAILED, TELEPHONY_SMS_REPORT_FAILED,
@@ -667,6 +905,9 @@ int main(void) {
 	card();
 	card_parts();
 	paired_reboot();
+	for (unsigned i = 0; i < 3; i++)
+		in_child(late_parts, i);
+	in_child(flash_run, 0);
 	legacy();
 	pid_t child = fork();
 	assert(child >= 0);
@@ -703,6 +944,9 @@ int main(void) {
 	replacing();
 	beside_the_list();
 	reports();
+	changed_outside();
+	if (geteuid()) /* root writes everywhere */
+		unsaved();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)

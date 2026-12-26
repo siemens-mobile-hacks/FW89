@@ -1259,7 +1259,7 @@ phone. See [powerd.md](powerd.md#battery-gauge).
 ## D142. One selected Bluetooth peer and service per session
 
 The worker owns a single ACL link and requires encryption before any profile data. When the peer switches
-encryption off, nothing is sent until it is back, for 3 s at most (D???). The rules behind the
+encryption off, nothing is sent until it is back, for 3 s at most (D201). The rules behind the
 behaviour in [bluetooth.md](bluetooth.md):
 
 - A bond identifies a peer; it doesn't select a service. The chosen mode, access level and automatic
@@ -1734,6 +1734,30 @@ burst until then may be the one that the battery collapses in, before the files 
 The empty voltage follows the middle one of the last three drops in transmit bursts. The stock takes the last
 one, which lets a single wrong reading at the end of a call stay in force.
 
+## D180. After every start EXIT has room for a whole crash report, whatever /data does
+
+A phone with a full, read-only or broken `/data` crashes most, and a lost crash report is worse than a
+small risk to old ones. So a start rewrites a damaged or full EXIT, in this order of importance:
+
+- The longest report fits afterwards, always.
+- The newest records stay, unread crashes before read ones.
+- A power cut loses nothing: the records are in `exit.sav` from before the erase until they are back.
+
+Without that file the rewrite goes from RAM once the longest report no longer fits, where a cut in those
+seconds loses the records. Rejected: erasing nothing while `/data` takes no file, as a full region then
+takes no new crash. [logs.md](logs.md#where-a-panic-writes)
+
+## D181. A PC sees the write protection of /data's files, and one it writes to anyway is kept
+
+- The mark is FAT's read-only one. A PC can ignore it, so the phone keeps both files as when both sides
+  changed one: the PC's has the name, the phone's becomes `name (phone).ext`, both are protected.
+- Taking the mark off or putting it on at the PC does so on the phone. A mark that is missing from a file
+  made anew says nothing, as few programs carry it over.
+- Deleting a protected file on the PC deletes it: Windows and `rm` ask first.
+- What the PC wrote itself since it connected isn't kept a second time.
+
+[usb.md](usb.md#the-phone-writes-too)
+
 ## D182. The phone's own outputs decode on the ARM, with a queue of 232 ms
 
 Direct output holds 25 ms on the DSP, so any thread above the output thread that ran longer was heard as a gap,
@@ -1787,15 +1811,83 @@ The writer sleeps until the last byte has gone. Returning at once would let the 
 other threads use that time already, and it needs a second buffer and errors that arrive later.
 [hw/bluetooth.md](hw/bluetooth.md)
 
-## D???. A Bluetooth link waits 3 s for its encryption, and sends nothing meanwhile
+## D191. What wasn't read is kept on /data
+
+Missed calls, alarms and reminders are told again at each start until their notice was closed. They are in one
+small file on `/data`, written on a change only; the stock's marks are in the EEPROM, which FW89 doesn't write.
+There is room for 16 alarms and reminders, and more are only counted. [ui/README.md](ui/README.md#missed)
+
+## D192. After a time without power FW89 looks back three days
+
+Alarms and reminders that were due meanwhile are told as missed, of a repeating one the last time only. Three
+days cover a weekend with an empty battery; a longer list would say little. [ui/README.md](ui/README.md#missed)
+
+## D193. The automatic keypad lock comes under a notice too
+
+As on the stock, a notice or an error on the idle screen doesn't keep the keys unlocked. A ringing call, an alarm
+and an open editor do hold the lock off; it comes once the idle screen is back.
+[powerd.md](powerd.md), [hw/keypad.md](hw/keypad.md)
+
+## D194. A number keeps its pauses, and its tones follow the answer
+
+A pause is `p`, or `w` where the source had a wait; both are 3 s, the stock's pause. The tones go out once the
+called party has answered, and everything but the call goes by the number alone. The stock writes a pause as
+`+`, which other phones don't read, and its vCard import runs the tones into the number.
+[ui/README.md](ui/README.md#pauses-and-tones)
+
+## D195. A long message that stays incomplete is told after a minute
+
+A whole one has one notice, as on the stock, which never tells of an incomplete one. FW89 does, once, 60 s after
+the last part that came: the parts follow each other within some 10 s, and what the network sends again takes
+minutes. [gsm.md](gsm.md#messages)
+
+## D196. A full calendar deletes past events only when asked
+
+A new event in a full calendar offers to delete those that are over; repeating ones stay. Nothing is deleted
+without that answer. [ui/README.md](ui/README.md#organizer-apps)
+
+## D197. END frees the phone before the network has released the call
+
+A call is over for the user with the DISCONNECT, as in the stock, and the next number goes out on the same
+channel. Waiting for the network's RELEASE took up to 90 s with one that doesn't answer, and kept an
+emergency number waiting too. What still comes for the old call is told apart by its reference.
+[gsm.md](gsm.md#calls-and-ciphering)
+
+## D198. The networks' channels are written only when GSM or the phone goes off
+
+They shorten the next start's search, but change with almost every cell. So they stay in RAM until the radio is
+off, and are written only if they differ from the file: once or twice a day at most, and never on the radio's
+thread. A pulled battery costs one longer search. Four networks are kept, the stock keeps one.
+[gsm.md](gsm.md#registering-and-choosing-a-network)
+
+## D199. The SIM's REFRESH reads the whole card again, without a reset
+
+For kinds 0 to 3 the phone leaves the network, reads all files and registers. Reading only the files that
+the card names would need a second way through every file, for an event that comes a few times in a
+card's life. A reset (kind 4) is refused: it needs the PIN again, and no PIN try may be used that the user
+didn't type. [gsm.md](gsm.md#sim-toolkit)
+
+## D200. Only a full mailbox is "memory capacity exceeded"
+
+That cause makes the network hold back every message until the phone reports room, which only a delete
+does. Any other failure is a passing one (111): the network sends the message again, and the user is told
+once, not at each repeat. A message is refused for its form only if it is cut off inside a mandatory element.
+[sms-dat.md](sms-dat.md)
+
+## D201. A Bluetooth link waits 3 s for its encryption, and sends nothing meanwhile
 
 Controllers switch encryption off for a role switch, which a headset may ask for at any time since the
-link policy allows it as the stock does. Ending the link at once would lose such a headset. The stock waits 3 s and goes on
-sending in clear. FW89 waits as long but holds back everything, because music, files and network
-traffic must never be on the air unencrypted (D142). See [hw/bluetooth.md](hw/bluetooth.md#links).
+link policy allows it as the stock does. Ending the link at once would lose such a headset. The stock waits
+3 s and goes on sending in clear. FW89 waits as long but holds back everything, because music, files and
+network traffic must never be on the air unencrypted (D142). [hw/bluetooth.md](hw/bluetooth.md#links)
 
-## D???. The remote control has two service records, AVRCP 1.4 over AVCTP 1.3
+## D202. The remote control has two service records, AVRCP 1.4 over AVCTP 1.3
 
 FW89 needs 1.4 to set the headset's absolute volume, and the specification pairs it with AVCTP 1.3. Target
 and controller are separate roles with a record each, as in the stock, whose records say 1.0.
 [bluetooth.md](bluetooth.md)
+
+## D203. A call's sound route that fails to open is tried once more
+
+The stock doesn't, and such a call stays silent. One more try after 300 ms covers a DSP that was
+busy. More would only delay the log line that says why there is no sound. [audiod.md](audiod.md)

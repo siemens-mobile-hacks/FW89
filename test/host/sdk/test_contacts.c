@@ -145,9 +145,27 @@ static void reading(void) {
 	            "END:VCARD\r\n", &c, &cut) == 1);
 	CHECK(!strcmp(c.name, "Anna Smith") && !cut);
 	CHECK(!strcmp(c.numbers[0].number, "+79161234567") && c.numbers[0].kind == FW89_NUMBER_MOBILE);
-	CHECK(!strcmp(c.numbers[1].number, "84951234567") && c.numbers[1].kind == FW89_NUMBER_WORK);
-	CHECK(!strcmp(c.numbers[2].number, "112") && c.numbers[2].kind == FW89_NUMBER_HOME);
+	CHECK(!strcmp(c.numbers[1].number, "84951234567p12") && c.numbers[1].kind == FW89_NUMBER_WORK);
+	CHECK(!strcmp(c.numbers[2].number, "112p5") && c.numbers[2].kind == FW89_NUMBER_HOME);
 	CHECK(!strcmp(c.email, "anna@example.org") && !strcmp(c.note, "One, two\nthree;"));
+
+	/* Tones after a pause: Apple's and Android's commas and waits, a Siemens phone's +. */
+	CHECK(parse("BEGIN:VCARD\nFN:A\nTEL:+1 555,,12 34#\nTEL:555W1\nTEL:+49301234+5+6\nEND:VCARD\n", &c,
+	              &cut) == 1 && !cut);
+	CHECK(!strcmp(c.numbers[0].number, "+1555pp1234#") && !strcmp(c.numbers[1].number, "555w1") &&
+	        !strcmp(c.numbers[2].number, "+49301234p5p6"));
+	/* Android and iOS write their wait as a semicolon; other parameters aren't tones. */
+	CHECK(parse("BEGIN:VCARD\nFN:A\nTEL:555\\;12,3\nTEL:556,1;2\nTEL:tel:557;phone-context=+1\nEND:VCARD\n",
+	              &c, &cut) == 1 && !cut);
+	CHECK(!strcmp(c.numbers[0].number, "555w12p3") && !strcmp(c.numbers[1].number, "556p1w2") &&
+	        !strcmp(c.numbers[2].number, "557"));
+	/* Those that don't fit, or are none, are left out, and that is told. */
+	CHECK(parse("BEGIN:VCARD\nFN:A\nTEL:+4930123456p1234567890123456789012\nEND:VCARD\n", &c, &cut) == 1 &&
+	        cut && !strcmp(c.numbers[0].number, "+4930123456"));
+	CHECK(parse("BEGIN:VCARD\nFN:A\nTEL:555p12x\nEND:VCARD\n", &c, &cut) == 1 && cut &&
+	        !strcmp(c.numbers[0].number, "555"));
+	CHECK(parse("BEGIN:VCARD\nFN:A\nTEL:555,\nTEL:p12\nEND:VCARD\n", &c, &cut) == 1 && cut &&
+	        !strcmp(c.numbers[0].number, "555") && !c.numbers[1].number[0]);
 
 	/* 2.1 of old phones: quoted-printable with soft breaks, a declared code page, no FN. */
 	CHECK(parse("BEGIN:VCARD\nVERSION:2.1\n"
@@ -448,6 +466,10 @@ static void finding(void) {
 	WHO("0611", "Short");
 	WHO("+790611", "");
 	WHO("5550611", "");
+	add("Office", "+49 30 123456p789");
+	WHO("+4930123456", "Office");
+	WHO("030123456p1", "Office");
+	WHO("+4930123456789", "");
 	add("Code", "*100#");
 	WHO("*100#", "");
 	WHO("Bank1234567", "");

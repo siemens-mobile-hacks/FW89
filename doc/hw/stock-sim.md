@@ -118,8 +118,10 @@ read in the code or in the file table A0FED2DC.
 | # | Fact | Source | Basis |
 |---|---|---|---|
 | 4.13 | A card is a CPHS card when **6F16 can be read**. 6F14 (operator name) is then always read, 6F18 (short name) only with CPHS service 4. | A0CEBB3A | read |
-| 4.14 | EF-IMSI unreadable → state 14, the card isn't used. | A0CEBB3A | read |
+| 4.14 | EF-IMSI unreadable → state 14, the card isn't used. Its length octet isn't checked. | A0CEBB3A, A0CE96EC | read |
 | 4.15 | With s43 or s44, 6F30 isn't read. | A0CEB640, A0CEB032 | read |
+| 4.16 | Kc and its sequence number are stored together, after the card's answer to RUN GSM ALGORITHM. | A0E36BAE | read |
+| 4.17 | A failed read of EF-FPLMN isn't remembered: the next refused network is written with an empty list around it. | A0CEBB3A, A0CE830E, A0CE83B6, A0CE960E | read |
 
 ## 5. Operator name
 

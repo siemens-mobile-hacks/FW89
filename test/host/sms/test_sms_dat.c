@@ -56,12 +56,12 @@ static void codec(void) {
 	assert(!sms_dat_decode(raw, &out, &parts));
 	assert(!strcmp(out.number, "A") && !strcmp(out.text, "B") && parts.total == 2);
 	assert(out.time == 1700000000 - 3600);
-	raw[19] = 140;
-	assert(sms_dat_decode(raw, &out, &parts) < 0);
+	raw[19] = 140; /* a header longer than the text: all of it shows */
+	assert(!sms_dat_decode(raw, &out, &parts) && !parts.total && strlen(out.text) >= 8);
 	raw[19] = 5;
 	raw[24] = 0; /* TS 23.040 9.2.3.24.1: part 0, the element is ignored */
 	assert(!sms_dat_decode(raw, &out, &parts) && !parts.total && !strcmp(out.text, "B"));
-	raw[5] = 2;
+	raw[5] = 3;
 	assert(sms_dat_decode(raw, &out, &parts) < 0);
 }
 
@@ -95,9 +95,9 @@ static void accepted(void) {
 	assert(!deliver(0, 4, 9, push, 9, true, &m, &parts) && !strcmp(m.text, ".x"));
 	/* The user data header alone. */
 	assert(!deliver(0, 4, 7, push, 7, true, &m, &parts) && !m.text[0]);
-	/* Malformed ones stay refused. */
+	/* Only a text that is cut off is refused. */
 	assert(deliver(0, 8, 5, emoji, 4, false, &m, &parts) == -EINVAL);
-	assert(deliver(0, 4, 5, push, 5, true, &m, &parts) == -EINVAL);
+	assert(deliver(0, 4, 6, push, 5, true, &m, &parts) == -EINVAL);
 
 	/* The sender's * # a b c, and no sender at all. */
 	const uint8_t sca[] = {0x91, 0x21};
@@ -109,6 +109,54 @@ static void accepted(void) {
 	const uint8_t hidden[] = {0, 0, 0x80, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0, 1, 'A'};
 	assert(!sms_dat_deliver(raw, sca, sizeof(sca), hidden, sizeof(hidden), &m, &parts));
 	assert(!m.number[0] && !strcmp(m.text, "A"));
+}
+
+/* Stored as far as they can be read (EL71 A0DA5566, A0E3580A, A0E358B0). */
+static void irregular(void) {
+	struct telephony_sms m;
+	struct sms_parts parts;
+	uint8_t raw[SMS_DAT_RECORD], long_text[150];
+	const uint8_t sca[] = {0x91, 0x21};
+
+	/* Octets after the text, and more of it than a message can have. */
+	assert(!deliver(0, 0, 1, "A\x55\xaa", 3, false, &m, &parts) && !strcmp(m.text, "A"));
+	memset(long_text, 'z', sizeof(long_text));
+	uint8_t pdu[240] = {0, 4, 0x81, 1, 0, 0, 4, 0x62, 0x21, 0x61, 0, 0, 0, 0, 150};
+	memcpy(pdu + 15, long_text, sizeof(long_text));
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), pdu, 165, &m, &parts));
+	assert(strlen(m.text) == 140 && !strcmp(m.number, "1000"));
+	pdu[14] = 140;
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), pdu, sizeof(pdu), &m, &parts));
+	assert(strlen(m.text) == 140 && !sms_dat_decode(raw, &m, &parts) && strlen(m.text) == 140);
+	/* UCS-2 with half a character. */
+	assert(!deliver(0, 8, 3, "\4\x16\4", 3, false, &m, &parts) && !strcmp(m.text, "Ж"));
+	assert(!deliver(0, 8, 1, "\4", 1, false, &m, &parts) && !m.text[0]);
+	/* The sender's number ends at a filler, or after 20 digits. */
+	const uint8_t filler[] = {0, 6, 0x81, 0x21, 0xf3, 0x65, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0, 1, 'A'};
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), filler, sizeof(filler), &m, &parts));
+	assert(!strcmp(m.number, "123") && !strcmp(m.text, "A"));
+	const uint8_t digits[] = {0, 22, 0x91, 0x21, 0x43, 0x65, 0x87, 0x09, 0x21, 0x43, 0x65, 0x87, 0x09,
+	        0x21, 0, 0, 0x62, 0x21, 0x61, 0, 0, 0, 0, 1, 'A'};
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), digits, sizeof(digits), &m, &parts));
+	assert(!strcmp(m.number, "+12345678901234567890") && !strcmp(m.text, "A"));
+	/* The header: one longer than the text, an element that overruns it, one of a wrong length. */
+	const uint8_t over[] = {9, 0, 3, 'a', 'b'};
+	assert(!deliver(0, 4, 5, over, 5, true, &m, &parts) && !strcmp(m.text, "...ab") && !parts.total);
+	const uint8_t element[] = {7, 0, 3, 1, 2, 1, 5, 9, 'x'};
+	assert(!deliver(0, 4, 9, element, 9, true, &m, &parts) && !strcmp(m.text, "x"));
+	assert(parts.total == 2 && parts.part == 1);
+	const uint8_t size[] = {4, 0, 2, 2, 1, 'x'};
+	assert(!deliver(0, 4, 6, size, 6, true, &m, &parts) && !strcmp(m.text, "x") && !parts.total);
+	/* Seven-bit text, all of it taken by the header. */
+	assert(!deliver(0, 0, 1, "\0", 1, true, &m, &parts) && !m.text[0]);
+
+	/* Delivery reports: reserved bits, a text of another alphabet, one that is cut off. */
+	uint8_t report[] = {2, 7, 4, 0x91, 0x01, 0x10, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	        0x62, 0x21, 0x61, 0, 0, 0, 0, 0, 0xfc, 0x11, 9, 'x'};
+	assert(!sms_dat_deliver(raw, sca, sizeof(sca), report, sizeof(report), &m, &parts));
+	assert(m.state == TELEPHONY_SMS_DELIVERED && !strcmp(m.number, "+1001"));
+	assert(!sms_dat_decode(raw, &m, &parts) && m.state == TELEPHONY_SMS_DELIVERED);
+	assert(sms_dat_deliver(raw, sca, sizeof(sca), report, 20, &m, &parts) == -EINVAL);
 }
 
 static void segment(uint8_t *slot, unsigned part) {
@@ -123,6 +171,7 @@ static void segment(uint8_t *slot, unsigned part) {
 int main(void) {
 	codec();
 	accepted();
+	irregular();
 	char path[] = "dat-XXXXXX";
 	assert(mkdtemp(path) && !chdir(path));
 	assert(!mkdir(SMS_SYSTEM, 0700) && !mkdir(SMS_FOLDER, 0700));

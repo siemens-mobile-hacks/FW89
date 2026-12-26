@@ -78,7 +78,7 @@ static struct {
 	int rested_once;   /* the next reading between them, once; 0 none */
 	bool call, radio;
 	enum answer answer;
-	uint64_t told, radio_off, synced, off;
+	uint64_t told, radio_off, kept, synced, off;
 	uint32_t detach;
 	char reason[24];
 } T;
@@ -121,6 +121,10 @@ int telephony_radio_off(uint32_t detach_ms) {
 	T.radio = T.call = T.answer == STUCK;
 	T.radio_off = clock_us;
 	return T.answer == ANSWERS ? 0 : -EIO;
+}
+
+void telephony_channels_keep(void) {
+	T.kept = clock_us;
 }
 
 int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *data, size_t len) {
@@ -305,7 +309,7 @@ static void empty_answers_end(void) {
 	said("empty in a call, the network answers");
 	CHECK_STR(T.reason, "battery-empty");
 	CHECK_INT(T.detach, POLICY_DETACH_EMPTY_MS);
-	CHECK(T.radio_off && T.radio_off <= T.synced);
+	CHECK(T.radio_off && T.radio_off <= T.kept && T.kept <= T.synced);
 	CHECK(ms(T.told, T.off) <= 2000);
 }
 

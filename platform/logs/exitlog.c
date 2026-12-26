@@ -37,6 +37,14 @@ uint32_t exitlog_crash_space(uint32_t len) {
 	       siesexit_payload_space(len);
 }
 
+#define NOTE_MAX 80u
+
+/* What has to be free after a start, before its turn-off record: a crash with the longest report. */
+static uint32_t crash_room(siesexit_flash *f) {
+	return EXITLOG_RESERVE + SIESEXIT_HEAD + SIESEXIT_EXIT_LEN + exitlog_crash_space(exitlog_report_max(f)) +
+	       siesexit_payload_space(NOTE_MAX);
+}
+
 const char *exitlog_turnoff_text(uint8_t reason) {
 	return reason < sizeof(g_turnoff) / sizeof(g_turnoff[0]) ? g_turnoff[reason] : g_turnoff[0];
 }
@@ -163,8 +171,6 @@ void exitlog_fault(struct siesexit_exit *e, const struct exitlog_fault *in) {
 		copy(e->file, sizeof(e->file), in->task && in->task[0] ? in->task : "FW89");
 	}
 }
-
-#define NOTE_MAX 80u
 
 int exitlog_crash_begin(struct exitlog_crash *c, siesexit_flash *f,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *e) {
@@ -300,15 +306,142 @@ int exitlog_read_report(siesexit_flash *f, const struct siesexit_scan *s, uint16
 	return ret < 0 ? 0 : emit((const char *)buf, len, true, ctx);
 }
 
-int exitlog_boot_open(siesexit_flash *f, struct siesexit_scan *s, bool *formatted) {
-	int ret = siesexit_scan(f, s);
+/* Whether a record's body was written whole. */
+static bool whole(const struct siesexit_rec *r) {
+	return r->status != SIESEXIT_ST_START && r->status != SIESEXIT_ST_BODY;
+}
 
-	*formatted = false;
+/* In front of the records in the store: magic, struct siesexit_kept, the CRC-32 of all that and them. */
+#define SAVED_HEAD  16u
+#define SAVED_MAGIC 0x31585346u
+
+static uint32_t saved_crc(const uint8_t *buf, uint32_t len) {
+	return siesexit_crc32(siesexit_crc32(0, buf, SAVED_HEAD - 4), buf + SAVED_HEAD, len - SAVED_HEAD);
+}
+
+/* The records and blobs that siesexit_collect() left at the two ends of buf + SAVED_HEAD, packed for
+ * the store: its length. */
+static uint32_t saved_pack(uint8_t *buf, uint32_t buf_size, const struct siesexit_kept *k) {
+	const uint32_t len = SAVED_HEAD + k->recs + k->blobs;
+	uint32_t head[3] = {SAVED_MAGIC, k->recs, k->blobs};
+
+	memmove(buf + SAVED_HEAD + k->recs, buf + buf_size - k->blobs, k->blobs);
+	memcpy(buf, head, sizeof(head));
+	head[0] = saved_crc(buf, len);
+	memcpy(buf + sizeof(head), head, 4);
+	return len;
+}
+
+static bool saved_unpack(const uint8_t *buf, uint32_t len, struct siesexit_kept *k) {
+	uint32_t head[4];
+
+	if (len <= SAVED_HEAD)
+		return false;
+	memcpy(head, buf, sizeof(head));
+	*k = (struct siesexit_kept){head[1], head[2]};
+	return head[0] == SAVED_MAGIC && k->recs <= len && k->blobs <= len &&
+	       SAVED_HEAD + k->recs + k->blobs == len && head[3] == saved_crc(buf, len);
+}
+
+/* Erases the region and writes what saved_pack() made. */
+static int rewrite(siesexit_flash *f, struct siesexit_scan *s, const uint8_t *buf,
+        const struct siesexit_kept *k) {
+	const uint32_t size = k->recs + k->blobs;
+	int ret = siesexit_rewrite(f, s, buf + SAVED_HEAD, size, k);
+
 	if (ret < 0)
 		return ret;
-	if (s->flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW) {
-		*formatted = true;
-		return siesexit_format(f, s);
+	return siesexit_rewritten(f, buf + SAVED_HEAD, size, k) == 1 ? 0 : SIESEXIT_ERR_IO;
+}
+
+static bool damaged(const struct siesexit_scan *s) {
+	return s->flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW;
+}
+
+/* What a cut left of the region, next to the saved records. */
+enum left {
+	LEFT_PART,  /* a cut erase, or a part of the write-back: nothing that isn't saved */
+	LEFT_ALL,   /* the erase never began */
+	LEFT_NEWER, /* something was written after the cut, such as a crash before this start got here */
+};
+
+/* That, or SIESEXIT_ERR_IO. Until a start has been here what was written since is unchecked, and the
+ * erase comes only when nothing is. */
+static int what_is_left(siesexit_flash *f, const struct siesexit_scan *s, const uint8_t *recs,
+        const struct siesexit_kept *k) {
+	struct siesexit_walk w;
+	struct siesexit_rec r;
+	uint8_t body[SIESEXIT_INFO_MAX];
+	uint16_t newest = 0;
+	int ret;
+
+	for (uint32_t o = 0; o < k->recs; o += SIESEXIT_HEAD + recs[o + 1])
+		if (recs[o + 2] == SIESEXIT_KIND_EXIT && recs[o + 1] == SIESEXIT_EXIT_LEN)
+			newest = (uint16_t)(recs[o + SIESEXIT_HEAD] | recs[o + SIESEXIT_HEAD + 1] << 8);
+	if (damaged(s))
+		return !s->unchecked && s->seq <= newest ? LEFT_PART : LEFT_NEWER;
+	const enum left other = !s->unchecked && s->seq == newest ? LEFT_ALL : LEFT_NEWER;
+	siesexit_walk_init(&w, s->limit);
+	while ((ret = siesexit_walk_next(f, &w, &r)) > 0) {
+		const uint8_t *h = recs + r.off;
+		if (!whole(&r))
+			continue;
+		if (r.off >= k->recs || r.len != h[1] || r.kind != h[2])
+			return other;
+		if (siesexit_read(f, r.off + SIESEXIT_HEAD, body, r.len) < 0)
+			return SIESEXIT_ERR_IO;
+		if (memcmp(body, h + SIESEXIT_HEAD, r.len))
+			return other;
+	}
+	return ret == SIESEXIT_ERR_IO ? ret : LEFT_PART;
+}
+
+/* A rewrite that didn't get to its end: out->saved. 0, or an error of the flash. */
+static int finish_rewrite(siesexit_flash *f, struct siesexit_scan *s, const struct exitlog_store *store,
+        uint8_t *buf, uint32_t buf_size, struct exitlog_open *out) {
+	struct siesexit_kept k;
+	int len = store->load(store->ctx, buf, buf_size);
+
+	if (len <= 0) {
+		out->saved = len;
+		return 0;
+	}
+	/* One that wasn't written whole: the erase came after it. */
+	if (!saved_unpack(buf, (uint32_t)len, &k)) {
+		store->done(store->ctx, false);
+		return 0;
+	}
+	int ret = siesexit_rewritten(f, buf + SAVED_HEAD, k.recs + k.blobs, &k);
+	if (ret == 0) {
+		ret = what_is_left(f, s, buf + SAVED_HEAD, &k);
+		if (ret == LEFT_NEWER) {
+			ret = store->done(store->ctx, true);
+			out->saved = ret < 0 ? ret : 2;
+			return 0;
+		}
+		if (ret == LEFT_PART) {
+			ret = rewrite(f, s, buf, &k);
+			out->saved = 1;
+		}
+	}
+	if (ret < 0)
+		return ret;
+	store->done(store->ctx, false);
+	return 0;
+}
+
+int exitlog_boot_open(siesexit_flash *f, struct siesexit_scan *s, const struct exitlog_store *store,
+        uint8_t *buf, uint32_t buf_size, struct exitlog_open *out) {
+	int ret = siesexit_scan(f, s);
+
+	memset(out, 0, sizeof(*out));
+	if (ret == 0 && store && buf_size >= EXITLOG_BUF_FILE)
+		ret = finish_rewrite(f, s, store, buf, buf_size, out);
+	if (ret < 0)
+		return ret;
+	if (damaged(s)) {
+		out->damaged = s->flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW;
+		return 0;
 	}
 	return siesexit_prepare(f, s);
 }
@@ -325,38 +458,68 @@ int exitlog_next_unchecked(siesexit_flash *f, const struct siesexit_scan *s, uin
 			continue;
 		*pos = r.off + 1;
 		*off = r.off;
-		return siesexit_read_exit(f, r.off, e, seq) < 0 ? SIESEXIT_ERR_IO : 1;
+		ret = siesexit_read_exit(f, r.off, e, seq);
+		if (ret == SIESEXIT_ERR_IO)
+			return ret;
+		if (ret == 0)
+			return 1;
 	}
 	return ret == SIESEXIT_ERR_IO ? ret : 0;
 }
 
+/* enum exitlog_rewrite, or the error; *erased: the region isn't what it was. */
+static int compact(siesexit_flash *f, struct siesexit_scan *s, const struct exitlog_store *store,
+        uint8_t *buf, uint32_t buf_size, bool *erased) {
+	const uint32_t third = s->capacity / 3, keep = third < EXITLOG_KEEP ? third : EXITLOG_KEEP;
+	const uint32_t room = s->capacity - crash_room(f);
+	const bool must = damaged(s) || s->free < crash_room(f);
+	/* An unread crash in the file would look like one from after the cut. */
+	const bool file = store && !s->unchecked && buf_size >= EXITLOG_BUF_FILE;
+	struct siesexit_kept k;
+
+	if (!file && !must)
+		return EXITLOG_PUT_OFF;
+	int ret = siesexit_collect(f, s, EXITLOG_KIND, keep, file ? keep : room < EXITLOG_UNREAD ? room : EXITLOG_UNREAD,
+	        buf + SAVED_HEAD, buf_size - SAVED_HEAD, &k);
+	if (ret < 0)
+		return ret == SIESEXIT_ERR_NOTNEEDED ? EXITLOG_NOT_NEEDED : ret;
+	const uint32_t len = saved_pack(buf, buf_size, &k);
+	const bool saved = file && store->save(store->ctx, buf, len) == 0;
+	if (!saved && !must)
+		return EXITLOG_PUT_OFF;
+	*erased = true;
+	ret = rewrite(f, s, buf, &k);
+	if (ret < 0)
+		return ret;
+	if (saved)
+		store->done(store->ctx, false);
+	return saved ? EXITLOG_WITH_FILE : EXITLOG_FROM_RAM;
+}
+
 int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
-        uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out) {
-	memset(out, 0, sizeof(*out));
+        const struct exitlog_store *store, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out) {
 	const uint32_t want = EXITLOG_RESERVE + exitlog_crash_space(exitlog_report_max(f)) * 3 / 2;
-	if (s->free < want) {
-		uint32_t room = s->capacity / 3;
-		int ret = siesexit_compact_crashes(f, s, EXITLOG_KIND,
-		        room < EXITLOG_KEEP ? room : EXITLOG_KEEP, buf, buf_size);
-		out->compacted = ret == 0 ? 1 : ret == SIESEXIT_ERR_NOTNEEDED ? 0 : ret;
-		if (ret < 0 && ret != SIESEXIT_ERR_NOTNEEDED) {
-			/* Whatever is left: a failed write-back leaves only interrupted records. */
-			if (siesexit_scan(f, s) < 0 || (s->flags & SIESEXIT_F_UNSAFE & ~SIESEXIT_F_CRASH_LOW))
-				return ret;
-		}
+	bool erased = false;
+	int ret = siesexit_scan(f, s); /* the crashes marked since */
+
+	memset(out, 0, sizeof(*out));
+	out->unread = s->unchecked;
+	if (ret == 0 && (damaged(s) || s->free < want))
+		ret = compact(f, s, store, buf, buf_size, &erased);
+	out->rewrite = ret;
+	/* Nothing is written behind a half write-back: the next start does it again. */
+	if (ret < 0 && (erased || damaged(s))) {
+		out->free = s->free;
+		return out->info = out->turnoff = ret;
 	}
+	out->dropped = erased ? (uint16_t)(out->unread - s->unchecked) : 0;
 	out->info = siesexit_write_info(f, s, info, EXITLOG_RESERVE);
 	out->turnoff = 1;
 	if (turnoff)
 		out->turnoff = siesexit_write_exit(f, s, turnoff, EXITLOG_RESERVE, &out->turnoff_seq);
 	out->free = s->free;
 	return out->info < 0 ? out->info : out->turnoff < 0 ? out->turnoff : 0;
-}
-
-/* Whether a record's body was written whole. */
-static bool whole(const struct siesexit_rec *r) {
-	return r->status != SIESEXIT_ST_START && r->status != SIESEXIT_ST_BODY;
 }
 
 int exitlog_newest(siesexit_flash *f, uint32_t *offs, unsigned max) {

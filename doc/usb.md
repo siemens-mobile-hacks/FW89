@@ -138,6 +138,8 @@ sparse FAT16 image:
   the disk answers "becoming ready"; Linux gives up on a disk that doesn't answer at all after about
   20 s.
 
+- **A write-protected file** has the read-only mark ([storage.md](storage.md#behaviour-applications-see)).
+
 **Writes** are kept in RAM (up to 4096 sectors, 2 MiB). Larger transfers spill to the same volume,
 each run of sectors into its own `.fw89-N.t`. On synchronize, eject or unplug the worker checks the
 cluster chains, stages the changed files, then applies renames and deletions:
@@ -188,6 +190,18 @@ A save applies only what the PC changed, one file at a time under the volume's l
 - **`fw89var`, `System/SMS` and the volumes other than `/data`:** the phone's version wins, as two
   versions of a setting are of no use.
 
+**Write-protected files.** The phone can't enforce the mark on a PC, and Linux replaces a marked file
+without a word:
+
+- The PC writes one anyway: both stay, as when both sides changed it, in every folder and on every
+  volume. The PC's has the name and is protected too, the phone's becomes `name (phone).ext`, and the
+  phone says so. What the PC wrote itself since it connected isn't kept a second time.
+- The PC's user takes the mark off: the protection goes, and the PC may then change the file as any
+  other. Only the listed directory entry counts, known by its short name: most programs save into a new
+  file without the mark, which says nothing, so that one is protected again.
+- The PC's user puts the mark on a file: it is protected on the phone.
+- A file the PC renames keeps its protection. One the PC deletes is deleted; Windows and `rm` ask first.
+
 Once a disk is back, `STORAGED_EVT_FILES` has mediad look for music again.
 
 The phone's writes and the PC's share the free space, which the PC was told at the start. A save that
@@ -227,10 +241,11 @@ eject doesn't wait for the save.
 
 ## Tests
 
-`test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject, reconnecting and the
-phone's writes during a connection. The host test `usb.both` runs the snapshot on the sieffs driver
-with a volume in RAM: the PC and the phone change files at random, also during the listing and the
-save, and nothing of either may be lost. `hal.test_usb_bus_<board>` runs the driver on simulated
+`test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject, reconnecting, the
+read-only mark and the phone's writes during a connection. The host test `usb.both` runs the snapshot on
+the sieffs driver with a volume in RAM: the PC and the phone change files at random, also during the
+listing and the save, and nothing of either may be lost. It also has write-protected files that the PC changes in place,
+replaces, renames, deletes and marks, and a power cut at each step of such a save. `hal.test_usb_bus_<board>` runs the driver on simulated
 registers: the connector order, the second attempt, and the PC's sleep, which the emulator's host can't
 do.
 `--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and
@@ -267,3 +282,8 @@ but none of them has run on a phone. On an EL71 or E71, which had another order 
    restart of the phone, and another phone has another one.
 
 On the S75 repeat 1 to 3: its order is unchanged, the sleep and the serial number are new.
+
+With Windows, macOS and Linux, on `/data`: protect a file (its attribute read-only, set on the PC, then
+eject and connect again). It must show as read-only. Clear the mark and eject: the phone must let it be
+changed. Save over a protected file from an editor that doesn't mind the mark (on Linux, `mv` a new file
+over it): both versions must be there and the phone must say "Two versions".

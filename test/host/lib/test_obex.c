@@ -755,7 +755,7 @@ static void test_server(void) {
 		CHECK_INT(code(&s), attr[i].want);
 		CHECK(stat(path, &st) == 0 && !!(st.st_mode & S_IWUSR) == attr[i].writable);
 	}
-	/* A file system that ignores chmod(), as sieffs. */
+	/* A file system that ignores chmod(). */
 	chmod_ignored = 1;
 	begin(OBEX_OP_PUT | OBEX_FINAL);
 	name_hdr("half.bin");

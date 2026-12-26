@@ -130,6 +130,16 @@ static bool valid_number(const char *number) {
 	return *digits && strlen(number) <= 20 && !digits[strspn(digits, "0123456789")];
 }
 
+/* A message goes to the number alone, without the tones of a call. False if it is none. */
+static bool take_number(char to[21], const char *number) {
+	size_t n = fw89_number_dialled(number);
+	if (n > 20)
+		return false;
+	memmove(to, number, n);
+	to[n] = 0;
+	return valid_number(to);
+}
+
 /* The beginning of a text for one line, cut between characters. */
 static void snippet(char *to, size_t cap, const char *text) {
 	size_t n = strlen(text);
@@ -350,11 +360,12 @@ static bool contact_done(
 	struct messages *m = ctx;
 	(void)s;
 	(void)c;
-	if (!valid_number(number)) {
+	char to[21];
+	if (!take_number(to, number)) {
 		fw89_toast(fw89_tr("messages.invalid"), FW89_ICON_WARNING);
 		return false;
 	}
-	strcpy(m->number, number);
+	strcpy(m->number, to);
 	return true;
 }
 
@@ -460,7 +471,8 @@ static void open_arg(fw89_app *app, const char *arg) {
 	struct messages *m = fw89_app_data(app);
 	if (strncmp(arg, "to:", 3))
 		return;
-	if (!valid_number(arg + 3)) {
+	char to[21];
+	if (!take_number(to, arg + 3)) {
 		fw89_error(fw89_tr("messages.invalid"));
 		return;
 	}
@@ -468,7 +480,7 @@ static void open_arg(fw89_app *app, const char *arg) {
 		fw89_toast(fw89_tr("speeddial.finish"), FW89_ICON_INFO);
 		return;
 	}
-	strcpy(m->asked, arg + 3);
+	strcpy(m->asked, to);
 	bool draft = m->text[0] || (m->number[0] && strcmp(m->number, m->asked));
 	if (!draft)
 		strcpy(m->number, m->asked);

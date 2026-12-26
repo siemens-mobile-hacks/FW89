@@ -1044,7 +1044,7 @@ static size_t set_attributes(struct obex_server *s, const char *path, const uint
 	if (!end || !memchr(start, 'R', (size_t)(end - start)) || !memchr(start, 'D', (size_t)(end - start)))
 		return report(s, "ATTRIBUTES", path, ENOTSUP, OBEX_RSP_NOT_FOUND, rsp, cap);
 	int write = memchr(start, 'W', (size_t)(end - start)) != NULL;
-	/* sieffs's driver answers success to a chmod() it ignores: only what is there afterwards counts. */
+	/* /data keeps the mark, the card's driver has no chmod(): only what is there afterwards counts. */
 	if (!(st.st_mode & S_IWUSR) != !write &&
 	        (chmod(path, write ? st.st_mode | S_IWUSR : st.st_mode & ~(S_IWUSR | S_IWGRP | S_IWOTH)) ||
 	         stat(path, &st) || !(st.st_mode & S_IWUSR) != !write))

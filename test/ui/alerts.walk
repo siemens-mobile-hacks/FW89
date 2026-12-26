@@ -35,6 +35,14 @@ wait 100
 elapse 1000
 wait 100
 saw ring off resume
+elapse 6000
+sms behind
+saw ring 3 level 12 loops 1
+elapse 9000
+wait 100
+elapse 1000
+wait 100
+saw ring off resume
 cfg hold=1
 # Opening Messages takes the envelope away.
 status locked=0

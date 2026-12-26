@@ -131,6 +131,28 @@ int main(int argc, char **argv) {
 	fw89_screen_pop(the_app.top);
 	unlink(v1);
 
+	/* Full: the past events are offered, and deleted only when the user agrees; one that repeats stays. */
+	const int now = today();
+	static struct event all[LIMIT];
+	for (unsigned i = 0; i < LIMIT; i++)
+		all[i] = (struct event){.day = i < 10 ? now - 1 - (int)i : now + (int)i - 10, .minute = -1, .remind = -1,
+		        .repeat = i == 3 ? YEARLY : ONCE, .title = "x"};
+	write_all(file, all, LIMIT * sizeof(*ev));
+	CHECK(create(&the_app) == 0 && count == LIMIT);
+	fw89_screen *before = the_app.top;
+	dialog_title = NULL;
+	edit(the_app.top, count);
+	CHECK(dialog_title && count == LIMIT && the_app.top == before);
+	make_room(the_app.top, false);
+	CHECK(count == LIMIT && the_app.top == before);
+	make_room(the_app.top, true);
+	CHECK(count == LIMIT - 9 && read_all(file, got, sizeof(got)) == (LIMIT - 9) * sizeof(*ev));
+	for (unsigned i = 0; i < count; i++)
+		CHECK(events[i].day >= now || events[i].repeat == YEARLY);
+	CHECK(the_app.top != before && selected == count); /* the new event's form */
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+
 	/* A birthday counts and comes first in its day. */
 	day = pim_date(2026, 12, 24);
 	CHECK(birthdays(day, NULL, 0) == 1 && birthdays(day + 1, NULL, 0) == 0);

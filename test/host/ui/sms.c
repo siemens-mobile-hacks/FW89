@@ -105,6 +105,12 @@ int __wrap_fw89_sms_flash(struct fw89_sms *out) {
 /* "full", "room": the mailbox. "fail", "work": the next sends. "flash:TEXT": a class 0 message.
    "waiting:V,F,E,O": the network's mailboxes. */
 uint32_t sms_command(const char *what) {
+	/* A part of a long message came after it, and isn't told yet. */
+	if (!strcmp(what, "behind")) {
+		uint32_t id = add("1003", "Whole", FW89_SMS_INBOX);
+		add("1004", "Part", FW89_SMS_INBOX);
+		return id;
+	}
 	if (!strncmp(what, "flash:", 6)) {
 		flash.id++;
 		snprintf(flash.number, sizeof(flash.number), "+79161234567");

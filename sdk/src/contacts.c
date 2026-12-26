@@ -62,7 +62,11 @@ struct digits {
 /* False for a number that is no subscriber's: a service code, a name. */
 static bool digits_of(const char *number, struct digits *out) {
 	char clean[FW89_NUMBER_MAX + 1];
-	if (!vcard_number(number, clean) || strpbrk(clean, "*#"))
+	bool cut;
+	if (!vcard_number(number, clean, &cut))
+		return false;
+	clean[fw89_number_dialled(clean)] = 0;
+	if (strpbrk(clean, "*#"))
 		return false;
 	const char *s = clean;
 	out->full = *s == '+' || (!strncmp(s, "00", 2) && strlen(s) > 9);
@@ -631,13 +635,15 @@ static bool name_ok(const char *s) {
 
 static int check(const struct fw89_contact *c) {
 	char number[FW89_NUMBER_MAX + 1];
+	bool cut = false;
 	if (!field_ok(c->name, sizeof(c->name)) || !field_ok(c->email, sizeof(c->email)) ||
 	        !field_ok(c->note, sizeof(c->note)) || !name_ok(c->name))
 		return -EINVAL;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
 		if (!field_ok(c->numbers[i].number, sizeof(c->numbers[i].number)) ||
 		        c->numbers[i].kind >= FW89_NUMBER_KINDS ||
-		        (c->numbers[i].number[0] && !vcard_number(c->numbers[i].number, number)))
+		        (c->numbers[i].number[0] &&
+		                (!vcard_number(c->numbers[i].number, number, &cut) || cut)))
 			return -EINVAL;
 	if (!tx_utf8_valid(c->name, strlen(c->name)) || !tx_utf8_valid(c->email, strlen(c->email)) ||
 	        !tx_utf8_valid(c->note, strlen(c->note)))

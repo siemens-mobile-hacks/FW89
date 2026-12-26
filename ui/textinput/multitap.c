@@ -71,7 +71,7 @@ static bool refused(const struct mt *m, uint32_t c) {
 	if (c == '\n' && !m->multiline)
 		return true;
 	if (m->phone)
-		return c >= 0x80 || !c || !strchr("0123456789+*#", (int)c);
+		return c >= 0x80 || !c || !strchr(m->tones ? "0123456789+*#pw" : "0123456789+*#", (int)c);
 	return m->fat && (c < 0x20 || (c < 0x80 && strchr("\\/:*?\"<>|", (int)c)));
 }
 
@@ -236,9 +236,13 @@ void mt_hold_digit(struct mt *m, int digit) {
 	mt_commit(m);
 }
 
-void mt_hold_plus(struct mt *m) {
-	if (m->phone && m->cur == 1 && m->text[0] == '0')
+void mt_hold_zero(struct mt *m) {
+	if (!m->phone || !m->cur || mt_char(m, m->cur - 1) != '0')
+		return;
+	if (m->cur == 1)
 		put_cp(m, '+', true);
+	else if (m->tones)
+		put_cp(m, 'p', true);
 }
 
 void mt_set_mode(struct mt *m, enum mt_mode mode) {

@@ -20,6 +20,11 @@ bool sms_book_full(void);
 uint32_t sms_book_digest(unsigned slot);
 /* Returns the number of EF-SMS records in the allocated snapshot. */
 int sms_book_export(unsigned slot, uint8_t **copy);
+/* The slot starts a long message that is all here. */
+bool sms_book_whole(unsigned slot);
+/* The unread parts of long messages that aren't: those of one message have the same number, any
+ * other slot 0. */
+int sms_book_loose(uint8_t set[SMS_DAT_SLOTS]);
 int sms_book_get(unsigned slot, struct telephony_sms *msg);
 int sms_book_submit(const struct telephony_sms *msg, const struct siegsm_sms_data *parts, unsigned n);
 int sms_book_insert(const struct telephony_sms *msg);

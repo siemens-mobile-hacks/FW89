@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+#
+# A number with a pause (doc/ui/README.md, "Pauses and tones"): kept in a contact, called without
+# its tones, which follow once the call is answered, listed with them, and without them for a
+# message. Host only (ctest ui.tones.<board>; shots goldens/<board>/tones-NAME.png).
+svc contacts
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+
+# Typed in the dialler: a held 0 after the first digits is a pause.
+type 5550100
+shot dialler
+key 0:long
+type 12
+key 0:long
+key 0:long
+type 3
+key hash
+expect dial
+shot typed
+key down
+expect contacts/contact-add
+key center
+expect contacts/contact-edit
+key center
+type 2662
+key soft_left
+expect contacts/contact-edit
+key down
+key center
+expect contacts/contact-edit+sheet
+key center
+expect contacts/editor
+shot editor
+key soft_left
+key soft_left
+expect contacts/contacts+toast
+key center
+expect contacts/contact
+shot contact
+
+# Called: the number alone, then after the answer a pause, tones, two pauses, tones.
+key send
+saw dial 5550100
+expect call
+shot dialling
+status number=5550100 call=dialing
+status number=5550100 call=alerting
+elapse 9000
+status number=5550100 call=active
+elapse 2900
+elapse 100
+saw dtmf 12
+# On hold it waits; and each tone takes its time before the next pause begins.
+status number=5550100 call=held
+elapse 9000
+status number=5550100 call=active
+elapse 10
+saw dtmf 3#
+elapse 9000
+key 7
+saw dtmf 7
+key end
+saw hangup
+status call=none
+
+# The list keeps all of it, and calls it again so; the notice of a missed call has the name.
+key end
+key send
+expect calls/calls
+key soft_left
+key down
+key down
+key center
+expect calls/calls+dialog
+shot listed
+key soft_right
+key send
+saw dial 5550100
+status number=5550100 call=dialing
+status call=ended cause=17
+key end
+saw clear
+status call=none
+expect calls/calls
+status number=5550100 call=incoming
+shot incoming
+status call=ended
+saw clear
+status call=none
+key soft_right
+
+# A message goes to the number alone.
+key soft_left
+key down
+key center
+expect messages/compose
+shot message
+key end
+expect home
+cfg lang=ru
+type 5550101
+key down
+key center
+expect contacts/contact-edit
+key down
+key center
+key center
+expect contacts/editor
+shot editor-ru
+key end
+expect home
