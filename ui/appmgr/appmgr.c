@@ -1083,8 +1083,11 @@ static void profile_chosen(fw89_screen *s, int index) {
 
 static void profile_menu(fw89_screen *s) {
 	const char *items[FW89_PROFILES];
-	for (int i = 0; i < FW89_PROFILES; i++)
-		items[i] = fw89_profile_name(i);
+	char names[FW89_PROFILES][48];
+	for (int i = 0; i < FW89_PROFILES; i++) {
+		ui_profile_label(i, names[i], sizeof(names[i]));
+		items[i] = names[i];
+	}
 	fw89_sheet(s, ui_tr("sound.profile"), items, FW89_PROFILES, (unsigned)fw89_profile_current(),
 	        profile_chosen);
 }

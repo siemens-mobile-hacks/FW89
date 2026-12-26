@@ -187,6 +187,13 @@ int ui_sounds_reset(void) {
 	return err;
 }
 
+void ui_profile_label(int id, char *buf, size_t len) {
+	struct fw89_profile p;
+	bool quiet = !fw89_profile_get(id, &p) && !p.ring && !p.message && !p.vibrate;
+	snprintf(buf, len, "%s%s%s", fw89_profile_name(id), quiet ? ", " : "",
+	        quiet ? ui_tr("sound.no_vibration") : "");
+}
+
 /* The profile as it is heard now. */
 static struct fw89_profile heard(void) {
 	struct fw89_profile p;

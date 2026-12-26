@@ -26,6 +26,8 @@ uint32_t ui_ring_tick(void);
 void ui_ringtones_toggle(void);
 /* The profiles and ringtones as they came. */
 int ui_sounds_reset(void);
+/* A profile's name; one without a sound and vibration says so. */
+void ui_profile_label(int id, char *buf, size_t len);
 /* The status bar's icon for a profile without sound, else FW89_ICON_NONE. */
 uint16_t ui_profile_icon(void);
 
