@@ -73,6 +73,7 @@
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
 #define KEY_GAP_MS    2000
+#define GIVE_UP_MS    2000 /* this late: a chain with no key in sight isn't worth decoding */
 #define KEY_LOOKAHEAD  16 /* packets to search for a key frame when falling behind */
 #define KEY_LEAD_MS   500 /* usual limit on how early to start decoding a key */
 #define RESTART_MS    850 /* after abandoning an expensive H.264 prediction chain */
@@ -204,6 +205,7 @@ struct video {
 	bool cpu_held;
 	int64_t late_ms;           /* the last decoded frame's lateness */
 	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
+	int64_t show_x4;             /* smoothed cost of show(), in quarters of a ms */
 	int64_t drain_deadline; /* latest time to release a delayed H.264 key, or zero */
 	bool key_pending; /* waiting for the first output after a jump */
 	int64_t key_ms, key_gap; /* the last key frame read, the gap before it (-1 unknown) */
@@ -1265,6 +1267,17 @@ static bool pace_by_clock(const struct video *v) {
 	       v->overloaded;
 }
 
+/* Every picture of these is needed for the next, so leaving the chain means a still picture until
+ * a key: stay in it while late, until a key is due. */
+static bool keep_chain(const struct video *v) {
+	return adaptive_pacing(v) && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 && !v->cfg.every_frame;
+}
+
+/* Dropping a decoded picture gains only what showing it costs. */
+static bool cheap_to_show(const struct video *v) {
+	return v->show_x4 * 3 <= v->decode_ms * 4;
+}
+
 static bool slow_h264_reorder(const struct video *v) {
 	return v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
 	       v->decode_ms * (1 + v->vc->has_b_frames) >= KEY_LEAD_MS;
@@ -1312,7 +1325,8 @@ static bool want_more(struct video *v) {
 		return true;
 	/* With no sound to feed, two packets can hide a key frame already due.
 	   Look farther ahead only while skipping the loop filter. */
-	unsigned lookahead = early_restart(v) ? RESTART_PKTS : KEY_LOOKAHEAD;
+	unsigned lookahead = early_restart(v) || (keep_chain(v) && v->late_ms > KEY_LEAD_MS)
+	                             ? RESTART_PKTS : KEY_LOOKAHEAD;
 	if (v->lag >= 2 && v->vq.n < lookahead && pace_by_clock(v))
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
@@ -1733,7 +1747,8 @@ static void adjust_lag(struct video *v, int64_t late) {
 			v->cal_done = true;
 		/* Even a B-frame can be a reference. Abandon the chain only for a growing
 		   backlog that dropping non-references and skipping deblocking couldn't fix. */
-		bool behind = v->late_ms > CATCH_UP_MS && late > v->late_ms;
+		int64_t limit = !keep_chain(v) ? CATCH_UP_MS : keys_often(v) ? KEYS_ONLY_MS : GIVE_UP_MS;
+		bool behind = v->late_ms > limit && late > v->late_ms;
 		want = behind ? 3 : late > DROP_MS ? 2 : late > NONREF_MS ? 1 : 0;
 	} else {
 		want = late > KEYS_ONLY_MS && keys_often(v) ? 3 : late > 150 ? 2 : late > 40 ? 1 : 0;
@@ -1974,6 +1989,8 @@ static void present(struct video *v, AVFrame *f) {
 	bool drop = pace_by_clock(v) ? late > SHOW_LATE_MS || gap < SHOW_STALL_MS
 	                         : (gap < SHOW_EVERY_MS || late > SHOW_LATE_MS) &&
 	                                   (gap < SHOW_STALL_MS || keys_often(v));
+	if (keep_chain(v) && cheap_to_show(v))
+		drop = false;
 	if (late > DROP_MS && v->last_show_t && drop) {
 		pthread_mutex_lock(&v->mu);
 		measure_timing(v, late);
@@ -2003,8 +2020,10 @@ static void present(struct video *v, AVFrame *f) {
 		if (ahead > LONG_GAP_MS)
 			follow_clock(v);
 	}
+	t = now_ms();
 	show(v, f, (uint32_t)ms);
 	v->last_show_t = now_ms();
+	v->show_x4 = (3 * v->show_x4 + 4 * (v->last_show_t - t)) / 4;
 	av_frame_unref(v->last);
 	av_frame_ref(v->last, f);
 	pthread_mutex_lock(&v->mu);

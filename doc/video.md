@@ -144,7 +144,8 @@ they never switch. A brief stall therefore doesn't change how a clip is decoded.
 
 1. Past 20 ms late, skip pictures no other picture needs. Past 120 ms, skip the loop filter too.
    Show a picture 120 to 250 ms late only if the last one was at least 100 ms ago; discard older
-   ones before scaling.
+   ones before scaling. The codecs that change over to this policy, but for Microsoft Video 1, show
+   every picture they decode when converting it takes at most a third of the time of decoding it.
 2. While skipping, look for the newest key frame due within the estimated decode time (packet times
    smoothed by a quarter, plus the reorder depth), at most 500 ms ahead. After a chain was given up,
    H.263 and H.264 without reordering may start the next key up to three decode times early, and
@@ -152,7 +153,9 @@ they never switch. A brief stall therefore doesn't change how a clip is decoded.
    apart up to 850 ms early, looking through 28 packets. A picture that is ready early waits for its
    time. MJPEG can start at any picture: it budgets one decode and jumps without a flush.
 3. While skipping the loop filter, keep 16 video packets queued so that a due key frame is visible.
-4. When a picture more than 300 ms late is followed by a later one, give the prediction chain up:
+4. When a picture more than 300 ms late is followed by a later one, give the prediction chain up.
+   The codecs that change over, but for Microsoft Video 1, stay in it to 1 s, or to 2 s if key frames
+   are more than 2 s apart: a late picture that moves is better than one that stands still. Then
    discard packets at playback speed, keep the sound fed and resume at a key frame. No second jump
    before the first picture of the new chain.
 5. H.264 and HEVC can hold a key frame in the reorder buffer. When decoding it and its reorder depth

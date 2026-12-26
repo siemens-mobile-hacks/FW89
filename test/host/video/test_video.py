@@ -833,6 +833,24 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
 
+    def test_late_h263_stays_in_motion(self):
+        # A fifth over budget: every picture decoded is shown, and the prediction chain goes on
+        # while it is less than 2 s late, with the next key 10 s away or one second.
+        for gop in (25, 250):
+            with self.subTest(gop=gop):
+                path = WORK / f'late-h263-{gop}.mkv'
+                if not path.exists():
+                    ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=6',
+                           '-c:v', 'h263p', '-g', str(gop), '-bf', '0', '-b:v', '380k', str(path))
+                kv, _, frames = self.play(path, '--delay', '48', '--limit', '15000')
+                self.assertEqual(kv['dropped'], '0')
+                self.assertGreater(len(frames), 30)
+                start = frames[0][0]
+                for (_, a, _, _), (t, b, _, _) in zip(frames, frames[1:]):
+                    if b - a > 1000:
+                        self.assertGreater(t - start - a, 1500, (a, b))
+                        break
+
     def test_recover_after_stall(self):
         # Force keys-only playback after the decoder has measured an 800 ms
         # key interval. Twelve keys would outlast the rest of this clip.
