@@ -858,6 +858,26 @@ static void case_write_protected(void) {
 	CHECK(!exists("ONE.BIN") && !exists("DIR"));
 }
 
+/* Hidden and system stay whatever is done to a file's size. */
+static void case_attributes(void) {
+	struct file f;
+	size_t size = 3 * (size_t)g_clu;
+	EQ(put("ONE.BIN", size, 1), 0);
+	CHECK(attributes("ONE     BIN", 0x06) >= 0);
+	EQ(open_file(&f, "ONE.BIN", O_RDWR), 0);
+	EQ(FAT.truncate(&f, 100), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(attributes("ONE     BIN", 0x06), 0x26);
+	EQ(wrong("ONE.BIN", 100, 100, 1), 0);
+	EQ(open_file(&f, "ONE.BIN", O_RDWR), 0);
+	EQ(FAT.truncate(&f, 0), 0);
+	EQ(FAT.close(&f), 0);
+	EQ(attributes("ONE     BIN", 0x06), 0x26);
+	EQ(put("ONE.BIN", size, 2), 0);
+	EQ(attributes("ONE     BIN", -1), 0x26);
+	EQ(wrong("ONE.BIN", size, size, 2), 0);
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -868,7 +888,8 @@ int main(int argc, char **argv) {
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
-	        {"pulled", case_pulled}, {"write-protected", case_write_protected}};
+	        {"pulled", case_pulled}, {"write-protected", case_write_protected},
+	        {"attributes", case_attributes}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);
