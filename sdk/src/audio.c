@@ -20,6 +20,9 @@
 static unsigned volume = 9;
 static bool volume_known;
 static unsigned tones = 8;
+#define SLIDER_OPEN_HZ  1760
+#define SLIDER_CLOSE_HZ 880
+#define SLIDER_MS       40
 static unsigned call_volume; /* 0: not heard yet */
 _Static_assert(SDK_CALL_VOLUME_MAX == AUDIOD_CALL_VOLUME_MAX, "the UI's copy");
 
@@ -213,6 +216,14 @@ void sdk_audio_set_tones(unsigned level) {
 	tones = level > FW89_VOLUME_MAX ? FW89_VOLUME_MAX : level;
 }
 
+void sdk_audio_slider(bool closed) {
+	struct audiod_msg m = {
+	        .u.value = AUDIOD_TONE(closed ? SLIDER_CLOSE_HZ : SLIDER_OPEN_HZ, SLIDER_MS, tones)};
+	struct bus *b = sdk_port_bus();
+	if (b && tones)
+		bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_TONE, &m, sizeof(m.u.value));
+}
+
 void sdk_audio_click(void) {
 	fw89_audio_beep(FW89_BEEP_KEY);
 }
@@ -220,8 +231,10 @@ void sdk_audio_click(void) {
 _Static_assert(FW89_CAPTURE_BLOCK_MAX == AUDIOD_CAPTURE_BLOCK_MAX, "capture block");
 
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
-	if (!out || rate != FW89_CAPTURE_RATE)
-		return rate == FW89_CAPTURE_RATE ? -EINVAL : -ENOTSUP;
+	if (rate != FW89_CAPTURE_RATE && rate != FW89_CAPTURE_RATE_WIDE)
+		return -ENOTSUP;
+	if (!out)
+		return -EINVAL;
 	unsigned blocks = (buffer_ms + 19) / 20;
 	struct audiod_capture *c = audiod_capture_create(rate, blocks < 2 ? 2 : blocks);
 	if (!c)

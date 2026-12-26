@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <stdbool.h>
+
 /* LIGHT_PWM1 runs from 0 to this. */
 #define HAL_LIGHT_PWM_MAX 80u
 
@@ -34,3 +36,9 @@ int hal_light_init(void);
 int hal_light_display(unsigned int pwm);
 /* The same with a keypad level of its own; display 0 switches both off. */
 int hal_light_levels(unsigned int display, unsigned int keypad);
+
+/*
+ * Whether the keypad light has its level (from the start) or stays off, as the stock
+ * keeps it under a closed slider (doc/hw/backlight.md fact 12). Changes a lit light at once.
+ */
+int hal_light_keypad(bool follow);

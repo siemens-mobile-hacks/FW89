@@ -1633,7 +1633,7 @@ static void test_update_level(void) {
 	}
 }
 
-/* doc/hw/backlight.md fact 13. */
+/* doc/hw/backlight.md fact 14. */
 static void test_light_scale(void) {
 	struct power_light_scale s;
 	const uint8_t dim[20] = {100, 100, 100, 100, 100, 100, 60, 44, 33, 26, 100, 68, 50, 35, 30};

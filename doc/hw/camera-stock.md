@@ -267,7 +267,7 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
   bytes at +0x2C and W × H / 4 each at +0x30 and +0x34. The order of the samples inside the planes
   hasn't been checked on a phone. The stock's reader of these frames in the recording path
   (`camdrv_start_recording`, `A051AD98`, and the frame callback it installs) was not traced. FW89 records from format 2 instead (D140): MPEG-4 Part 2 at 176 × 144
-  (cropped from the 320 × 240 row) with AAC-LC 8 kHz in fragmented MP4, encoded on the ARM by
+  (cropped from the 320 × 240 row) with AAC-LC 16 kHz in fragmented MP4, encoded on the ARM by
   `services/encode` with PacketVideo's encoder (MPEG-4 mode rather than the stock's H.263 short
   header); the stock's H.263 + AMR 3GP is not reproduced.
 

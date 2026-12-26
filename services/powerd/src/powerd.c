@@ -879,6 +879,19 @@ static void apply(uint32_t act, uint32_t now) {
 		powerd_shutdown("battery-empty");
 }
 
+/* The stock's keypad light under the slider (doc/hw/backlight.md fact 12). A failed write leaves the
+   light block to the whole on sequence, which backlight() asks for. */
+static void slider(bool closed, uint32_t now) {
+	say("slider %s", closed ? "closed" : "open");
+	int ret = display_keypad_light(!closed);
+	if (ret < 0) {
+		say("keypad light error %d", ret);
+		backlight(true, now);
+	}
+	if (!closed)
+		apply(policy_activity(&P.pol, now), now);
+}
+
 static void set_mode(uint8_t mode) {
 	pthread_mutex_lock(&P.lock);
 	P.mode = mode;
@@ -1080,6 +1093,9 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			break;
 		case POWERD_REQ_SCREEN_OFF:
 			apply(policy_screen_off_in(&P.pol, req.value > 0 ? (uint32_t)req.value : 0, now), now);
+			break;
+		case POWERD_REQ_SLIDER:
+			slider(req.value != 0, now);
 			break;
 		case POWERD_REQ_GET:
 			req.value = setting(req.id);

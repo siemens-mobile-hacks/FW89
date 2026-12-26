@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.73
+# FW89 SDK v0.78
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -114,7 +114,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock and sounds, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
 | `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
@@ -235,6 +235,9 @@ version added, for choosing that oldest version.
 | 0.73 | `fw89_row.app` (`struct fw89_row` is version 2; packages with version 1 still link); `FW89_SIZE_ROW_IMAGE`, the picture size in a `FW89_ROW_SINGLE` row; `sound.h`: the sound profiles and ringtones; `alarm.h`, with `fw89_alarm_ring` for a timer's end; `contacts.h`, `FW89_ICON_USER`; `fw89_ima_encode`: IMA ADPCM blocks for WAV files; `fw89_telephony_unblock`, `FW89_EV_PUK`; `FW89_SYS_TIME_AUTO`, `fw89_time_sync_start`, `fw89_time_sync_result`. `fw89_time_set` turns nothing off: an app that sets the clock for the user sets `FW89_SYS_TIME_AUTO` to 0 too; `fw89_number_push`, `fw89_editor_text`; `fw89_format_when`; `fw89_sms_held`; `pthread_condattr_init`, `_setclock` and `_destroy` |
 | 0.74 | `kbps` in `struct fw89_bluetooth_details` (version 3; packages with versions 1 and 2 still link): the bitrate of the connected headset's sound |
 | 0.75 | `fw89_exit_log`, `fw89_exit_log_read`: the phone's turn-offs and crashes |
+| 0.76 | `fw89_text_glyph` returns the built-in caption and body glyphs and metrics for drawing on worker-owned surfaces. |
+| 0.77 | `FW89_CAPTURE_RATE_WIDE`: the microphone at 16 kHz |
+| 0.78 | `FW89_SYS_SLIDER_SOUNDS`: a tone when the slider opens or closes |
 
 ## The function table and the exports
 

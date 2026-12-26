@@ -47,6 +47,12 @@
 #define OUT_LOW (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
 
 static bool on, initialized;
+static bool keypad_off; /* hal_light_keypad(false) */
+static uint8_t keypad_level;
+
+static uint8_t keypad_pwm(void) {
+	return keypad_off ? 0 : keypad_level;
+}
 
 #define SUPPLY2_IDLE  0x09u
 #define SUPPLY2_BOOST (SUPPLY2_IDLE | D1094XX_SUPPLY_ENABLE_2_VBOOST_EN)
@@ -59,7 +65,7 @@ static bool internal_boost(void) {
 #define BOOST_DRAIN_MS 20u
 
 /* The converter's settling time before the light block loads it: the stock sleeps 2 ticks, 5-9 ms
- * (doc/hw/backlight.md fact 12). */
+ * (doc/hw/backlight.md fact 13). */
 #define BOOST_SETTLE_MS 9u
 
 int hal_light_boost_off(void) {
@@ -169,13 +175,14 @@ int hal_light_levels(unsigned int display, unsigned int keypad) {
 		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
 		return ret < 0 ? ret : -EPERM;
 	}
+	keypad_level = (uint8_t)keypad;
 	/* After a failed write the light block's state is unknown: the next call runs the whole
 	   on sequence, whatever the level. */
 	if (on) {
 		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
 
 		if (ret == 0)
-			ret = hal_pmic_write(D1094XX_LIGHT_PWM2, (uint8_t)keypad);
+			ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
 
 		on = ret == 0;
 		return ret;
@@ -198,7 +205,7 @@ int hal_light_levels(unsigned int display, unsigned int keypad) {
 		ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)display);
 	}
 	if (ret == 0)
-		ret = hal_pmic_write(D1094XX_LIGHT_PWM2, (uint8_t)keypad);
+		ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
 	if (!ret && fw89_board()->light_interlock == FW89_LIGHT_INTERLOCK_W2182_FLASH) {
 		/* On S75 check the wake separately from the requested policy level.
 		 * A failed check leaves on clear for powerd's full sequence retry. */
@@ -215,6 +222,17 @@ int hal_light_levels(unsigned int display, unsigned int keypad) {
 			/* Lit all the same: the owner's S75 once kept reading 0x20 for 0x28. */
 			hal_log(HAL_LOG_WARN, "light: on at pwm=%02x, wanted=%02x", level, display);
 	}
+	on = ret == 0;
+	return ret;
+}
+
+int hal_light_keypad(bool follow) {
+	if (keypad_off == !follow)
+		return 0;
+	keypad_off = !follow;
+	if (!on)
+		return 0;
+	int ret = hal_pmic_write(D1094XX_LIGHT_PWM2, keypad_pwm());
 	on = ret == 0;
 	return ret;
 }

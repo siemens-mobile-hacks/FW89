@@ -37,7 +37,7 @@ detect events; `platform/include/platform/sd.h`), `os/nuttx/boards/pmb887x/src/f
 `test/hal/suites/mmci.c` (HAL), `test/host/platform/test_sd.c` (register parsing),
 `test/host/platform/test_sd_card.c` (the SD and MMC protocol against a scripted card,
 `fake_card.c`), `test/emu/card_test.py` (acceptance; steps `mmc` and `mmchc` use
-QEMU's eMMC model, [../emu-gaps/2026-12-06-no-mmc-card.md](../emu-gaps/2026-12-06-no-mmc-card.md)),
+QEMU's eMMC model),
 `test/emu/ramboot_test.py --card mmc` (an MMC card in a RAM boot).
 
 Unless stated otherwise, "stock trace" means a stock boot of EL71v45 or S75v40lg1 with a card
@@ -172,11 +172,7 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
   ACMD41 with HCS (OCR 0xC0FFFF00); the HAL suite's block transfers and a `/card` write, check and
   `fsck.vfat -n` pass with block addressing (S75). The stock firmware can't use such a card
   (fact 15).
-- Writes: see
-  [../emu-gaps/2026-12-06-sd-card-programs-instantly.md](../emu-gaps/2026-12-06-sd-card-programs-instantly.md)
-  (the emulated card is never busy).
-- MMC (QEMU's eMMC model,
-  [../emu-gaps/2026-12-06-no-mmc-card.md](../emu-gaps/2026-12-06-no-mmc-card.md)): a 128 MiB card is
+- MMC (QEMU's eMMC model): a 128 MiB card is
   identified as `mmc` (byte mode) and a 4 GiB card as `mmchc` (sector mode, 8388608 blocks from
   EXT_CSD), both at 12 MHz with RCA 1, on both phones; each mounts, lists, takes a 5 MiB and a
   Cyrillic-named file, reads them back after a reboot and passes `fsck.vfat -n`

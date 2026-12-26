@@ -1473,3 +1473,28 @@ Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
 - The screen still asks for a backup: a flash chip that fails during the move is not a cut of power.
 
 Details: [storage.md](storage.md#moving-it-without-losing-files).
+
+## D156. The stock's behaviour is the default, and exceptions are listed
+
+**Decision (owner, 2026-12-26):** where FW89 and the stock firmware differ without a reason, FW89 changes to
+the stock's behaviour. A comparison of all of FW89 with EL71v45 was the occasion.
+
+- **What stays different is written down** in [stock-differences.md](stock-differences.md), or in the
+  decision or the document that explains it, so that nobody "repairs" it later.
+- **FW89 may be safer or do more than the stock.** That is a reason; "it was written that way" is none.
+- **The radio follows the stock closely,** because it can't be tried on a live 2G network.
+
+Details: [stock-differences.md](stock-differences.md).
+
+## D157. The microphone records at 16 kHz, uncompressed by default
+
+**Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
+SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
+
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
+  ADPCM at the same 16 kHz (8 KB a second), is an option.
+- **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
+- **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
+  there, 8 kHz is still in the driver.
+
+Details: [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md), "Microphone" and "To test on a phone".

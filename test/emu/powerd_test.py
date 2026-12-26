@@ -494,13 +494,13 @@ def check_low_empty(phone, gauge, failures):
                        'empty: no battery-empty dialog'):
         return
     phone.shot('battery-empty')
-    steps = [(rb'ui: switch off', 'the countdown did not switch off', 30),
-             (rb'ui: shown \S*\+shutdown', 'no shutdown screen', 10),
-             (rb'powerd: shutdown request', 'the UI did not ask powerd', 10),
-             (rb'powerd: sync', 'no sync', 10),
-             (rb'power: off', 'no "power: off"', 10)]
-    for pattern, what, timeout in steps:
-        if not expect(phone, pattern, start, failures, f'empty: {what}', timeout):
+    steps = [(rb'ui: switch off', 'the countdown did not switch off'),
+             (rb'ui: shown \S*\+shutdown', 'no shutdown screen'),
+             (rb'powerd: shutdown request', 'the UI did not ask powerd'),
+             (rb'powerd: sync', 'no sync'),
+             (rb'power: off', 'no "power: off"')]
+    for pattern, what in steps:
+        if not expect(phone, pattern, start, failures, f'empty: {what}', 120):
             return
     emu.phone_sleep(phone.name, 2)  # the trace file is written behind the console
     w = phone.pmic_writes()

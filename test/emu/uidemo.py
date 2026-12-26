@@ -410,7 +410,7 @@ def check(a, base):
     rundir = ROOT / 'build/run' / name
     camera = a.camera and camera_input.resolve(a.camera, out / f'camera-{Path(name).name}')
     run(EMU + ['start', name, '--device', a.device or f'siemens-{a.board}', '--flash', flash, '--serial']
-        + (['--camera', camera] if camera else []) + (['--icount', a.icount] if a.icount else []))
+        + (['--camera', camera] if camera else []))
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
             return ['no "fw89_main: bus OK"']
@@ -451,15 +451,17 @@ def main():
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam; '
                    'image:bars, image:shapes and video:clip are made by test/emu/camera_input.py')
-    p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71+ov9650")
-    p.add_argument('--icount', help='the CPU clocked by instructions (emu.py --icount), e.g. '
-                   'shift=4,sleep=off: about the handset\'s speed on the phone\'s clock')
+    p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71")
+    p.add_argument('--memory-timing', action='store_true',
+                   help='with the emulator\'s memory cost model: the closest to the handset\'s speed')
     shots = p.add_mutually_exclusive_group()
     shots.add_argument('--keys-only', action='store_true',
                        help='check keys and screen transitions without taking screenshots')
     shots.add_argument('--update-goldens', action='store_true',
                        help='write the screenshots to the goldens instead of comparing')
     a = p.parse_args()
+    if a.memory_timing:
+        os.environ['PMB887X_MEMORY_TIMING'] = '1'
     a.walk = a.walk or [ROOT / 'test/ui/shell.walk']
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:

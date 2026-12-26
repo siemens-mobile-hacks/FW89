@@ -107,6 +107,20 @@ foreach(board el71 e71 s75 s68)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# hal/usb with the bsp's control endpoint on fake/pmb887x.h's register file, for both connectors.
+foreach(board el71 s75)
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	set(name test_usb_bus_${board})
+	add_executable(${name} test_usb_bus.c "${gen}/board.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/regs"
+		"${FW89_ROOT}/third_party/bsp" "${FW89_ROOT}/third_party/bsp/lib/gen")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_HAL_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()
+
 # FW89's crash sound on a fake bus (doc/hw/pmic.md "Crash sound"): flash image and RAM boot.
 foreach(variant flash ramboot)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")

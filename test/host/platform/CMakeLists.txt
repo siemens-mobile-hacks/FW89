@@ -50,7 +50,7 @@ foreach(board el71 s75)
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
 		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/pcm.c"
-		"${FW89_ROOT}/platform/dsp/flac.c"
+		"${FW89_ROOT}/platform/dsp/flac.c" "${FW89_ROOT}/platform/dsp/mic.c"
 		"${FW89_ROOT}/platform/dsp/synth.c" "${FW89_ROOT}/platform/dsp/fir.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -176,9 +176,9 @@ foreach(board el71 s75)
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)
 	add_executable(${name} test_power.c ${EELITE_SRCS}
-		"${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
+		"${FW89_ROOT}/platform/power/battery.c" "${FW89_ROOT}/platform/dsp/sha256.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror

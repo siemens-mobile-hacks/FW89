@@ -102,8 +102,8 @@ declare -A DESCRIPTION=(
 emu_tests() {
 	emu_test usb "el71 e71 s75 s68" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build
 	emu_test usb-serial "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --serial-usb
-	emu_test usb-idle "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
-	emu_test --alone usb-uart "s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
+	emu_test usb-idle "el71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --no-host
+	emu_test --alone usb-uart "el71 s75" '^(usb:|FAIL|PASS)' test/emu/usb_test.py --no-build --uart-swap
 	emu_test e71 e71 '^(e71:|FAIL|PASS)' test/emu/e71_test.py --no-build
 	# E71: a sub-range move saved into EEFULL 5436 and taken at the next start (D130 amended
 	# 2026-12-18). S75 (SG layout) and EL71: a learning sample saved into EEFULL 5439 (D132 and
@@ -330,12 +330,12 @@ emu_tests() {
 	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
 	emu_test camera el71 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera.walk \
-		--camera image:shapes --device siemens-el71+ov9650
-	# The Camera's keys while the viewfinder streams, at about the handset's CPU speed (icount):
+		--camera image:shapes
+	# The Camera's keys while the viewfinder streams, with the memory cost model:
 	# scan to screen within a budget on the phone's clock, Settings, the video switch, recording
 	emu_test camera-latency el71 '^(latency|ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build \
 		--keys-only --walk test/emu/camera-latency.walk --camera image:shapes \
-		--device siemens-el71+ov9650 --icount shift=4,sleep=off
+		--memory-timing
 	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
 	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
@@ -554,6 +554,9 @@ emu_tests() {
 	emu_test powerd 'el71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
+	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
+	emu_test slider 'el71' '^(files|before|close|dark|open|dim|FAIL|PASS)' \
+		test/emu/slider_test.py --no-build
 	# Charging (doc/powerd.md, D98): CHARGE_CONTROL and GPIO 44 per path against the stocks'
 	# documented writes on every phone, a pause, a fault, USB refused, the diagnostics view
 	# (screenshots in tmp/charge-shots)

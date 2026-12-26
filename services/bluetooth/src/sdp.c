@@ -97,6 +97,7 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 	uint8_t browse[] = {0x35,3,0x19,0x10,2};
 	uint8_t profile[] = {0x35,8,0x35,6,0x19,0x11,6,9,1,0};
 	uint8_t name[] = "\x25\x0a" "FW89 Files";
+	uint8_t text[] = {0x35,9,9,'e','n',9,0,106,9,1,0}; /* the texts from 0x100 are English in UTF-8 */
 	uint8_t network[] = {0x35,24,0x35,6,0x19,1,0,9,0,15,
 	                     0x35,14,0x19,0,15,9,1,0,0x35,6,9,8,0,9,8,6};
 	uint8_t security[] = {9,0,1}, access[] = {9,0xff,0xfe}, speed[] = {10,0,0,0,0};
@@ -152,7 +153,7 @@ static size_t record(uint8_t *out, unsigned channel, struct bytes attrs) {
 		{0,handle,sizeof(handle)},
 		{1,channel == 6 ? remote : standard,channel == 6 ? sizeof(remote) : sizeof(standard)},
 		{4,push ? protocol : channel >= 5 ? audio : pad ? hid : pan ? network : protocol,push ? sizeof(protocol) : channel >= 5 ? sizeof(audio) : pad ? sizeof(hid) : pan ? sizeof(network) : sizeof(protocol)}, {5,browse,sizeof(browse)},
-		{9,profile,sizeof(profile)}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
+		{6,text,sizeof(text)}, {9,profile,sizeof(profile)}, {0x0d,interrupt,pad ? sizeof(interrupt) : 0},
 		{0x100,name,sizeof(name)-1},
 		{0x201,version,pad ? 3 : 0}, {0x202,subclass,pad ? 2 : 0}, {0x203,country,pad ? 2 : 0},
 		{0x204,yes,pad ? 2 : 0}, {0x205,no,pad ? 2 : 0},

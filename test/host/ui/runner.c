@@ -54,6 +54,8 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
+ *   slider open|closed   the slider reaches that position
+ *   headset short|hold   the wired headset's button
  *   minute HH:MM         the fixed clock moves on by itself, unlike "cfg clock", which builds the
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
@@ -108,6 +110,7 @@ void lodepng_free(void *ptr);
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
+#include <fw89/ui.h>
 #include <fw89/system/speed.h>
 #include "ui/port.h"
 #include "ui_assert.h"
@@ -908,6 +911,22 @@ static void fail(const char *walk, int lineno, const char *what) {
 	failures++;
 }
 
+static bool glyph_metrics(void) {
+	struct fw89_glyph g;
+	for (int style = FW89_TEXT_CAPTION; style <= FW89_TEXT_BODY_STRONG; ++style) {
+		if (!fw89_text_glyph(style, 'W', &g) || !g.w || !g.h || !g.pixels ||
+		        (g.bpp != 1 && g.bpp != 4) || !g.ascent || g.ascent > g.line ||
+		        g.line != fw89_text_line(style) || g.advance != fw89_text_width(style, "W", 1) ||
+		        !fw89_text_glyph(style, ' ', &g) || !g.advance ||
+		        g.advance != fw89_text_width(style, " ", 1))
+			return false;
+	}
+	return !fw89_text_glyph(FW89_TEXT_BODY, '\t', &g) &&
+	        !fw89_text_glyph(FW89_TEXT_BODY, 0x110000, &g) &&
+	        !fw89_text_glyph(FW89_TEXT_CLOCK, 'W', &g) &&
+	        !fw89_text_glyph(FW89_TEXT_BODY, 'W', NULL);
+}
+
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
 	bool data = false, update = false, tls = false, px_log = false;
@@ -969,6 +988,10 @@ int main(int argc, char *argv[]) {
 	if (data)
 		data_start(out);
 	ui_core_init();
+	if (!glyph_metrics()) {
+		fprintf(stderr, "ui_host: SDK glyph metrics mismatch\n");
+		return 1;
+	}
 	advance(100);
 
 	if (httpd_port) {
@@ -1028,6 +1051,15 @@ int main(int argc, char *argv[]) {
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
 			if (sound_start() < 0)
 				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
+		if (!strcmp(av[0], "headset") && ac == 2 && (!strcmp(av[1], "short") || !strcmp(av[1], "hold"))) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_BUTTON}};
+			uint32_t value = av[1][0] == 'h' ? AUDIOD_BUTTON_HOLD : AUDIOD_BUTTON_SHORT;
+
+			memcpy(m.data, &value, sizeof(value));
+			ui_sdk_bus_in(&m);
+			advance(100);
 			continue;
 		}
 		if (!strcmp(av[0], "headset") && ac == 3 && !strcmp(av[1], "volume")) {
@@ -1230,6 +1262,10 @@ int main(int argc, char *argv[]) {
 
 			memcpy(m.data, &sc, sizeof(sc));
 			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "slider") && ac == 2 &&
+		           (!strcmp(av[1], "open") || !strcmp(av[1], "closed"))) {
+			ui_appmgr_slider(av[1][0] == 'c');
 			advance(100);
 		} else if (!strcmp(av[0], "minute") && ac == 2) {
 			int h = 0, min = 0;

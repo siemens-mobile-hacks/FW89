@@ -101,14 +101,11 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 
 | Report | Phones | Gap |
 |---|---|---|
-| [s75-panel-selection](2026-12-16-s75-panel-selection.md) | s75 | The PCF8882 and LR38826 boards give the same strap |
+| [s75-panel-selection](2026-12-16-s75-panel-selection.md) | s75 | No board with the LR38826A panel; its model has other window registers |
 | [ssd1286-no-id-read](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 can't be read |
 | [el71-panel-strap](2026-12-14-el71-panel-strap.md) | el71, e71 | The panel strap reads low in all six steps |
 | [pd161971a-panel](2026-12-15-pd161971a-panel.md) | e71, el71 | No PD161971A panel |
 | [el71-h263-display-timing](2026-12-21-el71-h263-display-timing.md) | el71 | Preparing and sending full-screen video takes far longer on the phone |
-| [ppm-screendump-row-padding](2026-12-17-ppm-screendump-row-padding.md) | c65, c72, sl65 | PPM screenshots of 130-pixel-wide screens are skewed |
-| [el71-no-camera-sensor](2026-12-20-el71-no-camera-sensor.md) | el71 | The board has no camera sensor; `siemens-el71+ov9650` adds one |
-| [no-mt9m111](2026-12-20-no-mt9m111.md) | el71, e71 | Only the OV9650 is modelled |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
 
@@ -121,16 +118,14 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |
-| [dsp-icount-crash](2026-12-25-dsp-icount-crash.md) | el71 | With `--icount` the emulator exits when the DSP raises an interrupt |
+| [headset-button](2026-12-26-headset-button.md) | el71, s75 | The headset has no button |
+| [bluetooth-address](2026-12-26-bluetooth-address.md) | el71, e71, s75, s68 | The address given to the Bluetooth controller does not reach the virtual radio |
 
 ### Memory card
 
 | Report | Phones | Gap |
 |---|---|---|
-| [no-mmc-card](2026-12-06-no-mmc-card.md) | el71, s75 | An MMC card is only QEMU's eMMC model |
 | [sd-card-no-read-access-time](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | Reads answer in 2 clocks |
-| [sd-card-programs-instantly](2026-12-06-sd-card-programs-instantly.md) | el71, s75 | The card is never busy after a write |
-| [no-write-protected-card](2026-12-07-no-write-protected-card.md) | el71, s75 | No card with the CSD's write-protect bits |
 | [vvfat-delete-needs-next-write](2026-12-10-vvfat-delete-needs-next-write.md) | all | A deleted file stays in the host directory until the next write |
 | [host-folder-extraction](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory card |
 | [sd-read-overrun](2026-12-19-sd-read-overrun.md) | el71, s75 | A card read the host serves late overruns the FIFO: the words come in one loop, before the DMA can run |
@@ -164,7 +159,6 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [no-power-control-orders](2026-12-11-no-power-control-orders.md) | all | The built-in cell orders one fixed power level |
 | [gsm-neighbour-downlink](2026-12-16-gsm-neighbour-downlink.md) | all | On the two-cell network each phone hears only its own cell |
 | [gsm-trx-clock-skew](2026-12-16-gsm-trx-clock-skew.md) | el71, s75 | osmo-bts-trx shuts cells down for late clock indications |
-| [trxmux-remote-bind](2026-12-20-trxmux-remote-bind.md) | all | A remote mux address is also used for the local bind |
 | [amr-call-radio-link-timeout](2026-12-06-amr-call-radio-link-timeout.md) | el71, s75 | AMR calls drop right after assignment |
 | [s75-tch-measurements-invalid](2026-12-06-s75-tch-measurements-invalid.md) | s75 | Unciphered calls give invalid measurements and uplink RXQUAL 7 |
 | [egprs-uplink-tbf-silent](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | The phone never sends on an EGPRS uplink assignment |
@@ -205,4 +199,9 @@ depend on them.
 - The PMIC's watchdog, power-off, charger event, key click, regulator outputs and microphone ADC are
   modelled.
 - S68: the WAV capture follows the loudspeaker gain.
-- The CIF and the OV9650 (on the E71) are modelled.
+- The CIF and the OV9650 (EL71, E71) are modelled; there is an MT9M111 model (no board uses it).
+- Memory cards are busy while they program, keep the CSD's write-protect bits (`--sdcard-state`), and
+  can be an MMC 3.x or 4.x card (`--sdcard-type`).
+- A remote trxmux address no longer has to be a local one.
+- PPM screenshots of screens whose width isn't a multiple of 4 are right.
+- A branch near the end of a page that runs as MMIO no longer ends the emulator.

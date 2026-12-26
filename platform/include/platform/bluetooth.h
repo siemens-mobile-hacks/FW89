@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,5 +23,8 @@ void platform_bt_kick(void);
 /* The stock's vendor commands for the controller's start, as opcode (little-endian), length and
  * parameters each, or NULL: none in this build (tools/bt_script.py). */
 const uint8_t *platform_bt_script(size_t *size);
+/* The phone's factory address from its EEPROM, in the order it is written; false: none there. It is the
+ * owner's: never log it from here. */
+bool platform_bt_address(uint8_t address[6]);
 /* Log the transport counters, USART1, pin and PMIC OUTPORT registers. */
 void platform_bt_dump(const char *why);

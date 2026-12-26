@@ -69,6 +69,7 @@
 	X(POWERD_REQ_CHARGE_HISTORY, 0x020C) /* the charging state's last changes */ \
 	X(POWERD_REQ_VIBRATE,      0x020D) \
 	X(POWERD_REQ_UPDATE,       0x020E) /* writes a firmware update, then a reset */ \
+	X(POWERD_REQ_SLIDER,       0x020F) /* the slider moved: struct powerd_req's value */ \
 	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(POWERD_EVT_BATTERY,      0x0241) /* BUS_TOPIC_BATTERY, with the rest of powerd's events */ \
 	X(POWERD_EVT_SCREEN,       0x0242) \
@@ -122,6 +123,7 @@
 	X(AUDIOD_EVT_ERROR,        0x0442) \
 	X(AUDIOD_EVT_END,          0x0443) \
 	X(AUDIOD_EVT_VOLUME,       0x0444) /* u.value: the level a headset's own keys set */ \
+	X(AUDIOD_EVT_BUTTON,       0x0445) /* u.value: the wired headset's button, enum audiod_button */ \
 	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
 	X(STORAGED_REQ_USB,        0x0602) /* reply: struct storaged_usb_status */ \
 	X(STORAGED_REQ_USB_ACTION, 0x0603) /* uint8_t, enum storaged_usb_action; reply status 0 or -errno */ \

@@ -136,8 +136,9 @@ Across a switch-off and a stock session the RTC must keep counting. After a batt
 ### D3. Display and backlight
 
 `fw89 display-test`: the patterns look right, the screen goes dark at `backlight off` and comes back
-after `sleep out`. FW89's panel sleep sequence isn't the stock's ([hw/display.md](hw/display.md)),
-so a panel that stays blank there is the likely kind of failure. Brightness 1 to 5 in Settings:
+after `sleep out`. On the EL71 and E71 the panel's sequences are the stock's
+([hw/display.md](hw/display.md)); on the S75 and S68 they aren't, so a panel that stays blank there
+is the likely kind of failure. Brightness 1 to 5 in Settings:
 every camera and slider LED stays dark at every level.
 
 ### D4. Keys
@@ -327,6 +328,6 @@ Log and line / photo or recording / how it ended
 ## Open on hardware
 
 - Not recorded on a phone: the bare payload's self-ending, `wdt-hang`, which path ends a switch-off,
-  the RTC across sessions, the slider's levels, panel sleep, the EL71's headset, and the battery
+  the RTC across sessions, the slider's levels, panel sleep on the S75 and S68, the EL71's headset, and the battery
   reading against a multimeter.
 - Restart on the EL71 ([report](hw/watchdog.md#restarts-on-physical-phones)).

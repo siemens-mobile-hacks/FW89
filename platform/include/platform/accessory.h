@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The accessory connector (doc/hw/accessory.md): what is plugged in, from the levels of its
- * lines. There is no detect interrupt; audiod polls accessory_detect().
+ * lines. FW89 polls them; the stock uses CAPCOM interrupts (facts 9, 10).
  *
  * Some codes have lines that follow AC_TX, which the console UART owns; they are matched with
- * AC_TX's level as read. Codes are the emulator's board model (doc/hw/accessory.md facts 2-4);
- * real phones are an open question.
+ * AC_TX's level as read. Codes are the emulator's board model and the stock's own table
+ * (doc/hw/accessory.md facts 2-4, 8, 11); real phones are an open question.
  */
 #pragma once
 
@@ -29,6 +29,16 @@ void accessory_init(void);
 /* The line levels, ACCESSORY_* bits. */
 uint32_t accessory_lines(void);
 enum accessory_kind accessory_detect(void);
+
+/* While the headset the last accessory_detect() found is in, only its own lines count, as in the
+   stock: its button changes the others and must not look like another accessory. Not for a headset
+   last looked at long ago: another accessory may have taken its place. */
+enum accessory_headset {
+	ACCESSORY_HEADSET_GONE,
+	ACCESSORY_HEADSET_IN,
+	ACCESSORY_HEADSET_PRESSED, /* in, its button held down */
+};
+enum accessory_headset accessory_headset(void);
 /* Whether the lines match a code whose accessory talks on the UART: the data cable, the USB
    cable, the boot box. The SCCU sleep waits while one is plugged in, as the stock's does
    (doc/hw/clocks.md fact 38; platform/cpu.h). */
@@ -36,8 +46,11 @@ bool accessory_uart_peer(void);
 
 /* Sample only before handover, while the UART side of the switch is connected. */
 enum accessory_usb_path {
-	ACCESSORY_USB_DEDICATED,
-	ACCESSORY_USB_WAIT,
-	ACCESSORY_USB_CANDIDATE,
+	ACCESSORY_USB_WAIT,      /* not a USB cable (S75), or a serial one */
+	ACCESSORY_USB_CANDIDATE, /* a USB cable, or on phones other than the S75 a serial one */
+	ACCESSORY_USB_UNKNOWN,   /* no cable's code; never on the S75 */
 };
 enum accessory_usb_path accessory_usb_sample(void);
+/* Tells a candidate from a serial cable (doc/hw/accessory.md fact 12). Holds AC_TX low for 10 ms: the
+ * console must be quiet, and a peer on a serial cable sees a break. */
+bool accessory_usb_confirm(void);

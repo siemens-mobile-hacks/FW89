@@ -18,6 +18,12 @@ extern "C" {
 
 struct player_out_ops;
 
+enum audiod_headset {
+	AUDIOD_HEADSET_GONE,
+	AUDIOD_HEADSET_IN,
+	AUDIOD_HEADSET_PRESSED, /* its button is held down */
+};
+
 struct audiod_config {
 	bool (*call_active)(void); /* NULL without telephony */
 	unsigned int call_volume;  /* the calls' level until the user sets one */
@@ -35,6 +41,10 @@ struct audiod_config {
 	 * the loudspeaker. Polled every accessory_poll_ms (0: 250); a change counts after two
 	 * equal readings. */
 	int (*accessory)(void *ctx);
+	/* While the output is the headset and accessory() read it so less than a second ago: what its
+	 * own lines say, and nothing else counts then: its button changes what accessory() sees.
+	 * NULL: accessory(), and no button. */
+	enum audiod_headset (*headset)(void *ctx);
 	void *accessory_ctx;
 	unsigned int accessory_poll_ms;
 };

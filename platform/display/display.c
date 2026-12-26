@@ -19,6 +19,7 @@
 
 #define CLEAR_LINES      16
 #define FLUSH_TIMEOUT_MS 1000u
+#define IDLE_WAIT_MS     100u /* for a transfer to end; the longest takes a third of it */
 
 static const struct panel *const panels[] = {
         [FW89_PANEL_JBT6K71] = &panel_jbt6k71,
@@ -38,6 +39,10 @@ static struct {
 	unsigned int backlight;
 	unsigned int light_cut, key_cut; /* percent off (display_backlight_scale) */
 	hal_mutex_t light_lock;
+	/* Held while commands go to the panel: a flush starts, or its power mode changes. Taken after
+	 * light_lock, never before. */
+	hal_mutex_t panel_lock;
+	bool idle, idle_wanted;
 	bool restarting;
 	bool shown;
 	uint64_t start_us;
@@ -167,6 +172,8 @@ int display_init(void) {
 	if (st.ready)
 		return 0;
 	hal_sem_init(&st.sem, 0);
+	hal_mutex_init(&st.light_lock);
+	hal_mutex_init(&st.panel_lock);
 	if ((ret = hal_dif_init()) < 0 || (ret = hal_light_init()) < 0 || (ret = detect()) < 0)
 		return ret;
 	if ((ret = PANEL->init()) < 0 || (ret = PANEL->set_mode(&upright)) < 0)
@@ -183,8 +190,6 @@ int display_init(void) {
 		return ret;
 	if (blit_init() < 0)
 		hal_log(HAL_LOG_WARN, "display: no DMA channel for blits");
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_init(&st.light_lock);
 	st.ready = true;
 	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
 	return 0;
@@ -198,6 +203,8 @@ int display_adopt(int strap) {
 	if (ret < 0)
 		return ret;
 	hal_sem_init(&st.sem, 0);
+	hal_mutex_init(&st.light_lock);
+	hal_mutex_init(&st.panel_lock);
 	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71)) {
 		if (el71_panel_from_strap((unsigned int)strap, fw89_board_is(FW89_PHONE_EL71)).type ==
 		        EL71_PANEL_PD161971A)
@@ -238,18 +245,50 @@ static void flush_done(int status, void *arg) {
 	st.done(status, st.arg);
 }
 
+/* With panel_lock and an idle bus. */
+static void idle_apply(void) {
+	if (st.idle == st.idle_wanted || !PANEL->idle)
+		return;
+	int ret = PANEL->idle(st.idle_wanted);
+
+	/* A half done mode is left as the reduced one, so that lighting up sets every register. */
+	st.idle = ret < 0 || st.idle_wanted;
+	if (ret < 0)
+		hal_log(HAL_LOG_WARN, "display: panel %s: %d", st.idle_wanted ? "idle" : "wake", ret);
+}
+
+/*
+ * Lit or dark. The commands wait for a transfer that runs, and a flush waits for them, so nothing
+ * drawn meanwhile is lost. If the bus stays busy, the next flush changes the mode. False: the mode
+ * isn't changed yet.
+ */
+static bool set_idle(bool idle) {
+	if (!PANEL->idle || st.off)
+		return true;
+	hal_mutex_lock(&st.panel_lock);
+	st.idle_wanted = idle;
+	if (st.idle != idle) {
+		for (unsigned int ms = 0; ms < IDLE_WAIT_MS && hal_dif_busy(); ms++)
+			hal_msleep(1);
+		if (!hal_dif_busy())
+			idle_apply();
+	}
+	bool done = st.idle == idle;
+	hal_mutex_unlock(&st.panel_lock);
+	return done;
+}
+
 enum fmt { FMT_RGB565, FMT_ARGB, FMT_VUY };
 
-static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt,
+static int flush_locked(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt,
         display_done_fn done, void *arg) {
-	if (!st.ready)
-		return -ENODEV;
 	if (x1 < 0 || y1 < 0 || x2 >= PANEL->width || y2 >= PANEL->height || x1 > x2 || y1 > y2 ||
 	        done == NULL)
 		return -EINVAL;
 	if (hal_dif_busy())
 		return -EBUSY;
 
+	idle_apply();
 	size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
 	st.stat_t0 = gfx_now();
 	st.stat_px = (uint32_t)n;
@@ -271,6 +310,16 @@ static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt 
 	if (fmt == FMT_VUY)
 		return hal_dif_write_vuy_async(px, n, flush_done, NULL);
 	return PANEL->write(px, n, flush_done, NULL);
+}
+
+static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt,
+        display_done_fn done, void *arg) {
+	if (!st.ready)
+		return -ENODEV;
+	hal_mutex_lock(&st.panel_lock);
+	int ret = flush_locked(x1, y1, x2, y2, px, fmt, done, arg);
+	hal_mutex_unlock(&st.panel_lock);
+	return ret;
 }
 
 int display_flush_async(
@@ -348,7 +397,11 @@ bool display_recover(void) {
 int display_sleep(bool sleep) {
 	if (!st.ready || st.off)
 		return -ENODEV;
-	return PANEL->sleep(sleep);
+	hal_mutex_lock(&st.panel_lock);
+	int ret = PANEL->sleep(sleep);
+	st.idle = false; /* the wake-up sets every register */
+	hal_mutex_unlock(&st.panel_lock);
+	return ret;
 }
 
 int display_off(void) {
@@ -363,17 +416,23 @@ static unsigned int scaled(unsigned int pwm, unsigned int cut) {
 	return pwm && !out ? 1 : out;
 }
 
+/* light_lock over all of it, so that the panel's mode is always the last light's. */
 static int set_light(unsigned int level, unsigned int pwm) {
 	if (!st.ready)
 		return -ENODEV;
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_lock(&st.light_lock);
-	int ret = st.restarting && level ? -EBUSY : hal_light_levels(scaled(pwm, st.light_cut),
-	                                                       scaled(pwm, st.key_cut));
-	if (ret == 0)
-		st.backlight = level;
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_unlock(&st.light_lock);
+	hal_mutex_lock(&st.light_lock);
+	int ret = -EBUSY;
+	if (!st.restarting || !level) {
+		if (level)
+			set_idle(false);
+		ret = hal_light_levels(scaled(pwm, st.light_cut), scaled(pwm, st.key_cut));
+		if (ret == 0)
+			st.backlight = level;
+		/* Lit with the panel not awake: the caller tries again, as nothing may be drawn. */
+		if (!set_idle(!st.backlight) && st.backlight && ret == 0)
+			ret = -EAGAIN;
+	}
+	hal_mutex_unlock(&st.light_lock);
 	return ret;
 }
 
@@ -391,6 +450,15 @@ bool display_backlight_scale(unsigned int display, unsigned int keypad) {
 
 int display_backlight_dim(unsigned int pwm) {
 	return !pwm || pwm > backlight_pwm[1] ? -EINVAL : set_light(1, pwm);
+}
+
+int display_keypad_light(bool lit) {
+	if (!st.ready)
+		return -ENODEV;
+	hal_mutex_lock(&st.light_lock);
+	int ret = hal_light_keypad(lit);
+	hal_mutex_unlock(&st.light_lock);
+	return ret;
 }
 
 int display_backlight_prepare_reset(void) {

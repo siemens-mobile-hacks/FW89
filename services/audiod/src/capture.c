@@ -2,11 +2,18 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "audiod/capture.h"
+
+/* The converter's offset (doc/hw/dsp-audio-el71.md, "Microphone") as a slow mean with this many
+   fraction bits, taken off every sample: a high-pass at 10 Hz (16 kHz) or less. */
+#define MEAN_BITS        14
+#define MEAN_SHIFT(rate) ((rate) > 8000 ? 8 : 7)
 
 /* Blocks whose read times set the stream's clock: 160 ms at 20 ms blocks. */
 #define CLOCK_BLOCKS 8u
@@ -14,27 +21,38 @@
 struct block {
 	uint64_t t_us;
 	uint16_t n;
-	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	int16_t pcm[];
 };
 
 struct audiod_capture {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	unsigned int refs, rate, cap;
+	unsigned int len; /* samples a block at most */
 	unsigned int rd, count;
 	uint32_t dropped;
+	int32_t mean;
 	uint64_t samples; /* put so far, dropped ones too */
 	int64_t lag[CLOCK_BLOCKS]; /* each recent block's read time less its place in the stream */
 	unsigned int lags;
 	bool ended;
 	int why;
-	struct block blocks[];
+	uint64_t blocks[];
 };
 
+static size_t block_size(unsigned int len) {
+	return (offsetof(struct block, pcm) + len * sizeof(int16_t) + 7u) & ~(size_t)7;
+}
+
+static struct block *block_at(struct audiod_capture *c, unsigned int i) {
+	return (struct block *)(void *)((char *)c->blocks + i % c->cap * block_size(c->len));
+}
+
 struct audiod_capture *audiod_capture_create(unsigned int rate, unsigned int blocks) {
-	if (!rate || !blocks)
+	const unsigned int len = rate / AUDIOD_CAPTURE_BLOCKS_S;
+	if (!len || len > AUDIOD_CAPTURE_BLOCK_MAX || !blocks)
 		return NULL;
-	struct audiod_capture *c = calloc(1, sizeof(*c) + blocks * sizeof(struct block));
+	struct audiod_capture *c = calloc(1, sizeof(*c) + blocks * block_size(len));
 	if (!c)
 		return NULL;
 	pthread_mutex_init(&c->mu, NULL);
@@ -45,6 +63,7 @@ struct audiod_capture *audiod_capture_create(unsigned int rate, unsigned int blo
 	pthread_condattr_destroy(&attr);
 	c->refs = 1;
 	c->rate = rate;
+	c->len = len;
 	c->cap = blocks;
 	return c;
 }
@@ -72,9 +91,26 @@ unsigned int audiod_capture_rate(const struct audiod_capture *c) {
 	return c->rate;
 }
 
+unsigned int audiod_capture_block(const struct audiod_capture *c) {
+	return c->len;
+}
+
+static void remove_offset(struct audiod_capture *c, int16_t *pcm, size_t n) {
+	const int shift = MEAN_SHIFT(c->rate);
+	int32_t mean = c->mean;
+
+	for (size_t i = 0; i < n; i++) {
+		const int32_t x = pcm[i];
+		mean += (x * (1 << MEAN_BITS) - mean) >> shift;
+		const int32_t y = x - (mean >> MEAN_BITS);
+		pcm[i] = (int16_t)(y > INT16_MAX ? INT16_MAX : y < INT16_MIN ? INT16_MIN : y);
+	}
+	c->mean = mean;
+}
+
 void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, uint64_t t_us) {
-	if (n > AUDIOD_CAPTURE_BLOCK_MAX)
-		n = AUDIOD_CAPTURE_BLOCK_MAX;
+	if (n > c->len)
+		n = c->len;
 	pthread_mutex_lock(&c->mu);
 	/* A block is read some time after it is ready, never before: the least lag of the recent
 	   blocks is the stream's clock and a block's time is its place on it, so late reads leave
@@ -89,10 +125,11 @@ void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, 
 	if (c->ended || c->count == c->cap) {
 		c->dropped++;
 	} else {
-		struct block *b = &c->blocks[(c->rd + c->count) % c->cap];
+		struct block *b = block_at(c, c->rd + c->count);
 		b->t_us = (uint64_t)(end + lag);
 		b->n = (uint16_t)n;
 		memcpy(b->pcm, pcm, n * sizeof(*pcm));
+		remove_offset(c, b->pcm, n);
 		c->count++;
 		pthread_cond_broadcast(&c->cv);
 	}
@@ -132,7 +169,7 @@ long audiod_capture_read(
 	pthread_mutex_lock(&c->mu);
 	for (;;) {
 		if (c->count) {
-			struct block *b = &c->blocks[c->rd];
+			struct block *b = block_at(c, c->rd);
 			size_t n = b->n < cap ? b->n : cap;
 			memcpy(pcm, b->pcm, n * sizeof(*pcm));
 			if (t_us)

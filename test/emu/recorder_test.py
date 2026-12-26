@@ -31,7 +31,7 @@ import uidemo
 from files_test import ROOT
 
 files_test.TREE = [('note.txt', 'dat', 100)]
-HEADER, BLOCK, SAMPLES = 60, 256, 505
+RATE, HEADER = 16000, 44  # 16-bit PCM, the recorder's best quality
 # What runs on by itself: x0, y0, x1, y1 as parts of the screen.
 TIMES = {'recording': [(0, .3, 1, .9)], 'paused': [(0, .3, 1, .9)], 'ask': [(0, 0, 1, .36), (0, .6, 1, .85)],
          'switcher': [(0, .12, 1, .75)], 'list': [(0, .3, 1, .6)],
@@ -39,7 +39,7 @@ TIMES = {'recording': [(0, .3, 1, .9)], 'paused': [(0, .3, 1, .9)], 'ask': [(0, 
 
 
 def seconds(size):
-    return (size - HEADER) / BLOCK * SAMPLES / 8000
+    return (size - HEADER) / 2 / RATE
 
 
 class Run(files_test.Run):
@@ -120,12 +120,12 @@ def check_card(img, work, tone):
         r = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(f), '-f', 's16le', '-'],
                            capture_output=True)
         pcm = np.frombuffer(r.stdout, '<i2').astype(float)
-        if len(pcm) < 8000 * 2.5:
+        if len(pcm) < RATE * 2.5:
             failures.append(f'{f.name}: {len(pcm)} samples decoded: {r.stderr.decode()[-200:]}')
             continue
-        x = pcm[8000:8000 + 8192] * np.hanning(8192)
-        hz = np.argmax(np.abs(np.fft.rfft(x))) * 8000 / 8192
-        print(f'recorder_test: {f.name}: {len(pcm) / 8000:.1f} s, {hz:.0f} Hz, rms {pcm.std():.0f}')
+        x = pcm[RATE:RATE + 16384] * np.hanning(16384)
+        hz = np.argmax(np.abs(np.fft.rfft(x))) * RATE / 16384
+        print(f'recorder_test: {f.name}: {len(pcm) / RATE:.1f} s, {hz:.0f} Hz, rms {pcm.std():.0f}')
         if tone and (abs(hz - 1000) > 20 or pcm.std() < 500):
             failures.append(f'{f.name}: {hz:.0f} Hz, rms {pcm.std():.0f}: not the 1 kHz tone')
     return failures
@@ -158,7 +158,7 @@ def main():
         extra = []
         if a.board == 'el71':
             feed = subprocess.Popen([sys.executable, str(ROOT / 'tools/emu/micfeed.py'), str(mic),
-                                     '--rate', '8000', '--freq', '1000', '--level', '-12'],
+                                     '--rate', str(RATE), '--freq', '1000', '--level', '-12'],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             extra = ['--mic', mic]
         if not (uidemo.emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', flash,

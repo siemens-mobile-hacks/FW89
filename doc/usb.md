@@ -36,17 +36,24 @@ USB and the serial port share the connector's pins through a switch
 ([hw/usb.md](hw/usb.md#s75-attach-path)).
 
 1. The worker starts looking when powerd reports USB power.
-2. On the S75 it waits for the inputs of a native cable (RX, CTS, RTS and DCD all low, the stock's
-   code 77) and no received serial data for 200 ms in a row. The check is passive and goes on as
-   long as there is power, so a cable swap without a new charger event still starts USB, and a
-   powered serial adapter keeps the serial port. The other phones have a separate path and need no
-   such check.
+2. It waits for the inputs of a USB cable and no received serial data for 200 ms in a row. The check
+   goes on as long as there is power, so a cable swap without a new charger event still starts USB,
+   and a powered serial adapter keeps the serial port.
+   - **S75:** RX, CTS, RTS and DCD all low, the stock's code 77.
+   - **EL71, E71 and S68:** CTS, RTS and DCD low and RX following TX, the stock's code 0x5D. A serial
+     cable reads the same while TX is high, so once the line is quiet the worker holds TX low for
+     10 ms, as the stock does ([hw/accessory.md](hw/accessory.md) fact 12). RX low is a USB cable. RX
+     high is a serial one: it keeps the port, sees one break, and isn't asked again until it is
+     pulled.
+   - Lines that fit no cable at all start USB after 2 s, and the log has them. The stock wouldn't; the
+     codes haven't been checked on real phones, and a PC's power is there.
 3. It ends the OBEX/AT session: the reader drops partial input and goes back to the startup baud
    rate.
-4. It releases the console pins, isolates the serial switch, enables the PHY, prepares endpoint zero
-   and only then asks for the pull-up. On the S75 DCD goes low, then high, just before, as the
-   stock's cable driver has it. The other accessory pins stay inputs, because a cable may ground
-   them.
+4. It isolates the serial switch, enables the PHY and the controller, prepares endpoint zero and only
+   then asks for the pull-up, the stock's order on every phone
+   ([hw/usb.md](hw/usb.md#connector-order)). The S75 also releases the console pins before, and DCD
+   goes low, then high, as the stock's cable driver has it. The other accessory pins stay inputs,
+   because a cable may ground them.
 5. It waits for the host to choose a configuration. **Until then the phone keeps its disks**, so a
    charger doesn't take them away.
 
@@ -54,6 +61,17 @@ If the bus stays silent at address zero for 3 s, phones other than the S75 try o
 keeps the pull-up on until the cable goes, as its stock does. A configured session survives host
 resets. It ends when the cable is pulled, or 1 s after the PC has ejected every disk or dropped the
 configuration (Linux's *Safely remove*).
+
+**A PC that goes to sleep** suspends the bus. The session, the disks and what the PC has written
+stay, and the PC goes on where it was, also when it resets the port on waking. If it switches the
+port's power off instead, that is a pulled cable: what it had sent is saved, and it finds the disks
+anew.
+
+**Serial number.** The PC sees 12 hexadecimal digits that are the same at every connection and
+differ between phones, so it knows two phones apart and the same one on another port
+(`platform_usb_serial()`): the start of a SHA-256 over the phone's Bluetooth address and the chip's
+unique ID. Neither these nor the IMEI, which isn't in it, can be got back from it. A phone without a
+factory address has no serial number.
 
 During the session the worker vetoes the SCCU sleep ([D86](decisions.md)). The USB clock is phase 4
 of the PLL, shared with the card and the camera: phones other than the S75 switch it to 48 MHz under
@@ -195,6 +213,9 @@ eject doesn't wait for the save.
 | `usb: <label> <sectors> sectors rw\|ro` | a disk is ready |
 | `usb: <root> read-only: claim <n>` | why a disk is read-only |
 | `usb: <label> saved in <n> ms`, `sync failed in <n> ms` | a disk's changes written to the flash, or not |
+| `usb: a serial cable with power, not taken` | the cable keeps the serial port |
+| `usb: unknown cable, lines=<hex>` | USB started although the lines fit no cable; bits RX 1, CTS 2, RTS 4, DCD 8, TX 10 |
+| `usb: suspended by the PC`, `in use again` | the PC went to sleep, or let the port rest, and is back |
 | `usb: retry attach`, `retry failed` | no request from the PC within 3 s; one new attempt, not on the S75 |
 | `usb: start failed (<n> disks)` | the controller didn't start; the phone keeps its disks |
 | `usb: missing …`, `cannot represent …`, `cannot save …` | an entry skipped, a file not saved |
@@ -208,9 +229,11 @@ eject doesn't wait for the save.
 `test/emu/usb_test.py --board <b>` checks enumeration, reads, writes, eject, reconnecting and the
 phone's writes during a connection. The host test `usb.both` runs the snapshot on the sieffs driver
 with a volume in RAM: the PC and the phone change files at random, also during the listing and the
-save, and nothing of either may be lost.
-`--no-host` leaves out the PC, and `--uart-swap` changes between a serial and a USB cable and checks
-OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
+save, and nothing of either may be lost. `hal.test_usb_bus_<board>` runs the driver on simulated
+registers: the connector order, the second attempt, and the PC's sleep, which the emulator's host can't
+do.
+`--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and
+checks OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
 reproduce an electrical failure to attach
 ([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)).
 
@@ -224,3 +247,22 @@ To find out whether an S75 attaches at all without FW89's storage, run the RAM p
 - The listing and eject times of the current code haven't been measured on a phone.
 - PC writes, a safe eject and serial OBEX afterwards aren't recorded separately for the owner's S75;
   the report is that USB works.
+
+## To test on a phone
+
+The connector order, the cable check, the PC's sleep and the serial number are the stock's or follow it,
+but none of them has run on a phone. On an EL71 or E71, which had another order before:
+
+1. Plug the USB cable into a PC, with the phone on and once more from switched off: the disks appear
+   as fast as before. `usb: configured ms=` in `dmesg.log` gives the time, and there should be no
+   `usb: retry attach`, `unknown cable` or `a serial cable with power`.
+2. Copy a file each way, eject, pull the cable. Do it twice, and once pull without ejecting.
+3. With a disk open on the PC, put the PC to sleep for a minute and wake it. The disks are still there
+   (or come back by themselves), a file copied before the sleep is whole, and one more can be copied.
+   The log has `usb: suspended by the PC` and `in use again`, or a detach and a new connection.
+4. With a serial data cable that also charges, if there is one: the console and OBEX go on working,
+   and the log says `a serial cable with power, not taken`. Then swap it for the USB cable.
+5. On the PC the serial number (Linux: `lsusb -v -d 1209:0001`, `iSerial`) is the same after a
+   restart of the phone, and another phone has another one.
+
+On the S75 repeat 1 to 3: its order is unchanged, the sleep and the serial number are new.

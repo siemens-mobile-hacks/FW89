@@ -44,7 +44,7 @@ FW89's codecs leave their frames to the ARM's decoders meanwhile. Claims count.
 
 | Claim | Memory | Claimed by |
 |---|---|---|
-| `dsp_xram_claim()` | the codecs' XRAM ([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 26) | a traffic channel, the microphone's recorder |
+| `dsp_xram_claim()` | the codecs' XRAM ([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 26) | a traffic channel |
 | `dsp_staging_claim()` | shared words 0x380–0x55F (fact 28), which also covers the packet mode's XRAM writes (fact 38) | a packet channel |
 
 ## Power

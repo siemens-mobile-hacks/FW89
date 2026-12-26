@@ -68,6 +68,32 @@ static enum ui_type type_of(int style) {
 	return (enum ui_type)types[style >= 0 && (size_t)style < N(types) ? style : FW89_TEXT_BODY];
 }
 
+bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out) {
+	if (!out || style < FW89_TEXT_CAPTION || style > FW89_TEXT_BODY_STRONG ||
+	        codepoint < 32 || codepoint > 0x10ffff)
+		return false;
+	/* Only the immutable face. The UI can unpin a fallback during a worker's draw.
+	   Tabs have a synthetic double width and no corresponding bitmap. */
+	const lv_font_t *font = ui_font(type_of(style));
+	const lv_font_fmt_txt_dsc_t *face = font->dsc;
+	lv_font_glyph_dsc_t d;
+	if ((face->bpp != 1 && face->bpp != 4) || face->bitmap_format || face->stride ||
+	        !font->get_glyph_dsc(font, &d, codepoint, 0))
+		return false;
+	*out = (struct fw89_glyph){
+	        .pixels = face->glyph_bitmap + face->glyph_dsc[d.gid.index].bitmap_index,
+	        .x = d.ofs_x,
+	        .y = -d.ofs_y - (int)d.box_h,
+	        .w = d.box_w,
+	        .h = d.box_h,
+	        .advance = d.adv_w,
+	        .ascent = font->line_height - font->base_line,
+	        .line = font->line_height,
+	        .bpp = face->bpp,
+	};
+	return true;
+}
+
 int fw89_text_width(int style, const char *text, size_t len) {
 	const lv_font_t *font = ui_font(type_of(style));
 	const uint8_t *p = (const uint8_t *)text;

@@ -57,6 +57,7 @@ enum obex_xfer {
 struct obex_server {
 	struct obex_server_config cfg;
 	int connected;
+	int browsing;         /* connected to the folder browsing target */
 	uint32_t sessions;    /* CONNECTs not yet disconnected, which the connection id counts */
 	uint16_t peer_max;    /* the packet size both sides take */
 	int root;             /* -1 in the virtual root, else the index of the root the cwd is in */

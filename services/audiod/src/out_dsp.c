@@ -599,27 +599,22 @@ static int o_key_click(void *ctx) {
 
 static int o_capture_start(void *ctx, unsigned int rate) {
 	(void)ctx;
-	if (rate != DSP_MIC_RATE)
-		return -ENOTSUP;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
-	int err = dsp_mic_start();
+	int err = dsp_mic_start(rate);
 	if (err)
 		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;
 }
 
-/* The block's time is when its read ended: the DSP's flag is polled every few ms and the read
- * takes well under one, far below a video frame. */
 static int o_capture_read(
         void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
 	(void)ctx;
-	if (cap < DSP_MIC_BLOCK)
-		return -EINVAL;
-	int n = dsp_mic_read(pcm, NULL, timeout_ms);
+	uint32_t age = 0;
+	int n = dsp_mic_read(pcm, cap, &age, timeout_ms);
 	if (n > 0) {
 		struct timespec ts;
 		clock_gettime(CLOCK_MONOTONIC, &ts);
-		*t_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+		*t_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u - age;
 	}
 	return n;
 }
@@ -659,6 +654,18 @@ static struct player_out_ops dsp_ops = {
 static int detect(void *ctx) {
 	(void)ctx;
 	return accessory_detect() == ACCESSORY_HEADSET ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER;
+}
+
+static enum audiod_headset headset(void *ctx) {
+	(void)ctx;
+	switch (accessory_headset()) {
+		case ACCESSORY_HEADSET_IN:
+			return AUDIOD_HEADSET_IN;
+		case ACCESSORY_HEADSET_PRESSED:
+			return AUDIOD_HEADSET_PRESSED;
+		default:
+			return AUDIOD_HEADSET_GONE;
+	}
 }
 
 #ifdef DEC_HAVE_FLAC
@@ -776,6 +783,7 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	cfg->out = &dsp_ops;
 	cfg->priorities = true;
 	cfg->accessory = detect;
+	cfg->headset = headset;
 	cfg->call_volume = audio_route_call_default();
 	_Static_assert(AUDIO_CALL_LEVELS == AUDIOD_CALL_VOLUME_MAX, "the calls' levels");
 	accessory_init();

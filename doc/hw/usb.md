@@ -22,10 +22,9 @@ The example and its USB library sources match FW89's BSP at 8c288420.
 * BSP
   [lib/usb.c](https://github.com/siemens-mobile-hacks/pmb887x-dev/blob/6d3f8668b68924247c8606a6d00012020f94764d/lib/usb.c)
   pulses SCU_RST_REQ.USB, sets USB_CLC to 0x100, disables USB_CONTROL and sets only DRIVE_ENABLE for
-  90 ms. Then it enables the controller. After endpoint zero is ready, assert USBHS1, drive
-  SERIAL_EN low and set USB_CFG to PHY_ENABLE | DRIVE_ENABLE. See the EL71 [switch](board-el71.md)
-  and the S75 [connector](board-s75.md). The S75 uses the stock connector sequence described below.
-  All phones restore the saved connector settings on detach.
+  90 ms, enables the controller, and asserts USBHS1 before it drives SERIAL_EN low. FW89 uses the
+  stock's [order](#connector-order) instead, on every phone. See the EL71 [switch](board-el71.md)
+  and the S75 [connector](board-s75.md). All phones restore the saved connector settings on detach.
 * Use the BSP's `usb_msc_start` for the mass storage descriptors and the
   shared control path in `lib/usb-cdc-acm.c`. The default bulk endpoints
   are IN 1 and OUT 2 (slots 2 and 3). Read each slot's byte count and
@@ -33,6 +32,24 @@ The example and its USB library sources match FW89's BSP at 8c288420.
   64 bytes free again. Finish CONFIG writes before filling the FIFO, as a
   host IN can change its data toggle immediately. FW89 uses programmed I/O
   because channel 2, used for USB DMA in recovery89, serves the display.
+
+## Suspend and resume
+
+A bus idle for 3 ms is suspended: a PC goes to sleep, or lets a port rest. The EL71's stock
+(`usb_hw_hisr_dispatch` A053B464, `usb_hal_dispatch_event` A04C9D40, `usb_handle_bus_event` A0CCCA10):
+
+1. USB_EVENT_INT_ENABLE is E8 until the first bus reset, then EA: suspend (bit 1) is only watched
+   from there on. Before it an idle line with the pull-up on reads as suspended.
+2. On suspend the mask becomes D8 (resume, bit 4, in place of suspend and SETUP), and USB_CFG's two
+   low bits are cleared and set, twice, back to back. The upper layers are told; address,
+   configuration and endpoints stay.
+3. On resume the mask is C9, then EA again, and the upper layers go back to "configured".
+
+FW89 does this in `poll_device()` (`hal/src/usb/usb.c`), which replaces the bsp's `usb_cdc_poll()`, with
+SETUP left on and without the transfer events, which it polls. The transceiver off for 2.5 µs or more
+would read as a bus reset (the emulator's model of the controller), so the two pulses run with
+interrupts off. In the emulator a bus only suspends without a host; the sequence is checked on
+simulated registers (`hal.test_usb_bus_<board>`).
 
 ## Stock supply traces
 
@@ -59,7 +76,9 @@ controller generation change, address, PMIC supply and read result,
 SERIAL_EN and USB_CFG. In emulator 631b8405c5 an S75 with no USB/IP
 host can still report a reset at address zero when the PHY is cycled. Reproduce with
 `test/emu/usb_test.py --board s75 --name usb-idle --no-host`.
-After three quiet seconds phones other than the S75 retry once.
+After three quiet seconds phones other than the S75 retry once. The stock keeps the pull-up; FW89's
+second try dates from the time before it had the stock's order, and stays until a phone has shown that
+it is of no use.
 
 `usb: history` follows `configured` and `unconfigured detach`. It lists the
 line's changes as milliseconds since the pull-up request and the new state
@@ -106,7 +125,13 @@ CDC example. The PC once saw a connection of 639 µs with speed code 2. With the
 read J. Since FW89 follows the stock's DCD sequence ([below](#the-stocks-cable-driver-and-dcd)) the
 phone enumerates at full speed.
 
-### S75 connector order
+### Connector order
+
+The EL71's stock has the S75's order (`usb_hw_start_controller` A053B76C, then `usb_hal_set_connect`
+A04CA308): SCU_RST_REQ.USB set and cleared, USB_CLC 0x100, SERIAL_EN 0x500, USB_CFG 3, USB_CONTROL 1,
+address 0, the FIFOs and endpoint zero, and USBHS1 last. The serial switch is open before the pull-up
+is on, so D+ never pulls at the UART's lines. No release of the UART's pins and no DCD level were
+found there. FW89 does the same on the EL71, E71 and S68.
 
 S75v40, with a USB cable at boot and on a change from data-cable to usb-cable. At boot A01CBADC
 drives SERIAL_EN high (0x700). On insertion A01CBEC4 parks AC_CTS, AC_DCD, AC_RTS and AC_RX at
@@ -169,8 +194,7 @@ to the USB controller. Resetting USB_CFG alone cannot remove it.
 
 SUPPLY_ENABLE_2 (0x07) bits 0 and 1 are VREGUSB_EN and USBHS1_EN
 (`peripheral/pmic/D1094XX.h`). FW89 clears USBHS1 and enables VREGUSB
-before handover. On the S75 SERIAL_EN goes low before the PHY
-is enabled. On other models it goes low after USBHS1 is set.
+before handover. SERIAL_EN goes low before the PHY is enabled.
 The stock's USB_MODE signal comes from the PMIC, independently of
 USB_CFG. Readback verifies the register value only.
 
@@ -300,7 +324,8 @@ Two things the hand-over must get right, both reproducible in the emulator:
 FW89 leaves SERIAL_EN in its previous UART configuration until USB
 handover. On S75 an idle serial adapter drives RX high. Native USB
 has D− low before attachment ([accessory codes](accessory.md), S75v47
-A01C9EE0, A032CB64). The other boards have different routing.
+A01C9EE0, A032CB64). On the EL71 USB shares RTS and CTS instead
+([fact 57](board-el71.md)), and the [cable check](accessory.md) (fact 12) is another.
 When taking the connector, signal
 the OBEX reader to close the old session, discard partial input and
 restore the startup baud. `test/emu/usb_test.py --board s75 --name
