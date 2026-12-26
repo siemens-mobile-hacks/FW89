@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: MIT */
+/* The drives of Files (apps/files/drives.c, included): what the apps area's row says. */
+#include "sdk_stand_in.h"
+
+#include "../../../apps/files/drives.c"
+
+static uint32_t store_free, store_total;
+static int screen_w = 240;
+
+int fw89_ui_size(int which) {
+	CHECK(which == FW89_SIZE_SCREEN_W);
+	return screen_w;
+}
+
+void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+	if (bytes < 1024 * 1024)
+		snprintf(buf, len, "%u KB", (unsigned)(bytes / 1024));
+	else
+		snprintf(buf, len, "%.1f MB", (double)bytes / (1024 * 1024));
+}
+void fw89_status_get(struct fw89_status *st) {
+	memset(st, 0, sizeof(*st));
+}
+
+void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
+	*free_bytes = store_free;
+	*total = store_total;
+}
+bool files_drive_readonly(int drive) {
+	return drive == DRIVE_APPS;
+}
+bool files_drive_ready(int drive) {
+	return drive != DRIVE_CARD;
+}
+const char *files_drive_root(int drive) {
+	return drive == DRIVE_APPS ? "/app" : "/data";
+}
+const char *files_drive_name(int drive) {
+	return drive == DRIVE_APPS ? "Apps" : "Phone";
+}
+unsigned files_drives(int out[DRIVE_COUNT]) {
+	out[0] = DRIVE_PHONE;
+	out[1] = DRIVE_APPS;
+	return 2;
+}
+bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
+	(void)drive;
+	(void)bsize;
+	*avail = 250;
+	*total = 1000;
+	return true;
+}
+void files_free_text(char *buf, size_t len, uint64_t bytes) {
+	snprintf(buf, len, "%u free", (unsigned)bytes);
+}
+const char *files_subst(
+        char *buf, size_t len, const char *key, const char *name, const char *value) {
+	(void)name;
+	const bool narrow = !strcmp(key, "files.used_of_short");
+	CHECK(narrow || !strcmp(key, "files.used_of"));
+	snprintf(buf, len, "%s of {total}%s", value, narrow ? "" : " used");
+	return buf;
+}
+void files_front(fw89_screen *s) {
+	(void)s;
+}
+void files_screen_gone(fw89_screen *s) {
+	(void)s;
+}
+void files_push_folder(fw89_app *app, const char *path) {
+	(void)app;
+	(void)path;
+}
+
+static struct fw89_row row(unsigned i) {
+	struct fw89_row r = {.icon = FW89_ICON_NONE, .usage = -1};
+	the_app.top->row(the_app.top, i, &r);
+	return r;
+}
+
+int main(void) {
+	fw89_screen_push(&the_app, &files_drives_def, NULL);
+	fw89_screen_rebuild(the_app.top);
+	CHECK(the_app.top->rows == 2);
+	CHECK(!strcmp(row(0).sub, "250 free") && row(0).usage == 750);
+
+	/* "store: 40 modules, 14092 of 20480 KiB free" */
+	store_free = 14092 * 1024;
+	store_total = 20480 * 1024;
+	CHECK(!strcmp(row(1).sub, "6.2 of 20.0 MB used"));
+	CHECK(row(1).usage == 311);
+	screen_w = 132;
+	CHECK(!strcmp(row(1).sub, "6.2 of 20.0 MB"));
+	screen_w = 240;
+	/* Units that differ both stay. */
+	store_free = store_total - 300 * 1024;
+	CHECK(!strcmp(row(1).sub, "300 KB of 20.0 MB used"));
+	CHECK(row(1).usage == 14);
+
+	/* Packages in memory in a RAM boot, or an install that runs: no area to measure. */
+	store_free = store_total = 0;
+	CHECK(!strcmp(row(1).sub, "files.read_only") && row(1).usage == -1);
+	puts(failures ? "test_files_drives: FAIL" : "test_files_drives: ok");
+	return failures != 0;
+}

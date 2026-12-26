@@ -20,7 +20,7 @@ it. Apps (key 7 in the main menu) lists every game it finds, among the phone's a
 - A jar right in `Java` (`Java/Tetris.jar`) is listed too. Deeper folders are not searched.
 - Folder names are matched without regard to case: `Java`, `java` and `JAVA` are the same
   folder.
-- Apps shows up to 128 games. A jar's file name may have up to 39 bytes, `.jar` included.
+- Apps shows up to 512 games on the phone and 512 on the card. A jar's file name may have up to 39 bytes, `.jar` included.
 - A game's saved data and settings are kept elsewhere (in `/data/fw89var/java`, FW89's own
   folder): the `Java` folder holds only your games.
 

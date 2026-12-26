@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: MIT
 #
 # apps/files: the Files app (doc/ui/README.md, "File manager"), on the SDK and POSIX only.
-fw89_app(files files.c folder.c ops.c fop.c)
+fw89_app(files files.c drives.c folder.c ops.c fop.c)

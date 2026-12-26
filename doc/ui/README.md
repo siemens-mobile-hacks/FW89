@@ -114,8 +114,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   is (`ui/theme/marquee.c`, up to 24 KiB from the system heap while it scrolls), and each step
   shows another part of the strip. LVGL draws it letter by letter when the strip can't hold it: an
   emoji, a letter without a glyph, a longer text or no memory.
-- **Text pages** (`fw89_textview()`): Up/Down scroll three lines, 3/9 a page up/down; Left/Right
-  scroll sideways where the page doesn't wrap its lines.
+- **Text pages** (`fw89_textview()`; `fw89_textview_dense()` in the log font): Up/Down scroll three
+  lines, 3/9 a page up/down; Left/Right scroll sideways where the page doesn't wrap its lines.
 - **Overlays** (system-modal layer of the app manager): dialogs are centred (Up and Down scroll a
   text too long for the screen), options menus are
   bottom sheets, toasts and the volume overlay sit above the softkey bar. A dialog's actions are
@@ -238,9 +238,15 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
 refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
-first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes));
-a record opens with its code, time, firmware and, for a crash, the registers and, from FW89, the
-report: its part records joined, the last log lines and the dump. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
+first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
+a record a line (`FW89_ROW_DENSE`: 11 rows on the 240 × 320 screens): the time and a few words,
+with the power icon for a turn-off and the warning icon for a crash. On the 132 × 176 screens the
+days are captions above their records, so a row has only the time of day. A record opens as a dense
+page in the log font (`fw89_textview_dense()`): its text, number, code, time and firmware, for a
+crash the registers, and from FW89 the report: its part records joined, the last log lines and the
+dump. `apps/developer/dense.c` makes the report fit: no empty lines, the seconds up instead of each
+line's stamp, registers and the stack four words a line (two on the narrow screens), and `*` for
+stack lines equal to the one above. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 
@@ -516,7 +522,7 @@ opens the file on the UI thread: about 280 ms for 300 files.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
@@ -794,7 +800,7 @@ every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/
 
 | Id | Screen | Keys |
 |---|---|---|
-| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The apps show at once, the Java programs as soon as a thread has read the folders. The list follows the card, installs and removals, and the focus stays on its entry | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
+| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The first frame has all of them; only while the Java folders were never read (the first start, another card) it says "Reading…" instead. The list follows the card, installs and removals, and the focus stays on its entry and its place on the screen (`fw89_list_follow()`) | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
 | `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
 | `package` | An FW89 package's ID, version, kind, state, package, sizes and what it needs | Left softkey: Uninstall |
 | `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |

@@ -1578,3 +1578,17 @@ Details: [sleep.md](sleep.md).
 - Which rate the phone reaches is estimated from its logs, not shown: the emulator prices memory differently.
 
 Details: [video.md](video.md).
+
+## D165. The list of Java programs is kept on the phone, and the folders decide
+
+Apps shows Java programs in its first frame. The image keeps their list in the cache folder, one file for
+the phone and one for the card last used, tied to that card's own ID.
+
+- **No folder says when its contents changed,** neither on FAT nor on sieffs. So every `.jar` and `.jad` is
+  compared by path, size and time, at start, when a card comes in, when Apps comes to the front and after
+  every change FW89 makes itself. Only a program that differs is read again.
+- **A time that may be wrong doesn't count:** with the clock not set, or within the seconds the file
+  system rounds to, the program is read again.
+- A damaged file or another card's is never shown.
+
+Details: [java.md](java.md).

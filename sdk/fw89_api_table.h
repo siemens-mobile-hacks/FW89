@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 363
+#define FW89_API_COUNT 365
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -378,6 +378,8 @@ struct fw89_api {
 	int (*fw89_fdn_write)(unsigned place, const char *name, const char *number, const char *pin2);
 	int (*fw89_network_name)(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_NAME]);
 	int (*fw89_video_over)(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h);
+	void (*fw89_textview_dense)(fw89_screen *s, const char *text);
+	void (*fw89_list_follow)(fw89_screen *s, unsigned row);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -748,4 +750,6 @@ struct fw89_api {
 		fw89_fdn_write, \
 		fw89_network_name, \
 		fw89_video_over, \
+		fw89_textview_dense, \
+		fw89_list_follow, \
 	}
