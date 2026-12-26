@@ -236,7 +236,7 @@ def erase(phone, label, keys, key, times=1):
     need(phone, rb'ui: storage progress erase \d+/\d+ left=\d+', start,
          f'{label}: no time left during the erase', 120)
     phone.shot(f'{label}-progress')
-    if key == 'left' and not re.search(rb'store: packed below [0-9a-f]{8} in \d+ ms: 0', phone.log()[start:]):
+    if key == 'left' and phone.border > phone.usual and not re.search(rb'store: packed below [0-9a-f]{8} in \d+ ms: 0', phone.log()[start:]):
         raise Failed(f'{label}: the packages were not moved below the new border')
     m = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: the erase never ended', 900)
     if m.group(1) != b'0':
@@ -326,7 +326,8 @@ def stock_sizes(phone):
     print('sizes: Drive sizes and Erase drives open with the stock\'s volumes', flush=True)
 
 
-# Installed past the smallest apps area, as by the user: a smaller area must move them.
+# Installed past the smallest apps area, as by the user: a smaller area must move them. (The S68's
+# stock volumes leave no room there: its border is at the usual place already.)
 ABOVE = ('world_time.elf', 'calculator.elf')
 
 
@@ -371,7 +372,7 @@ def install(board, base, out):
               usual, 0x200000, m['flash']['block'])
     path = out / 'flash.bin'
     path.write_bytes(flash)
-    return path
+    return path, usual
 
 
 def main():
@@ -393,8 +394,9 @@ def main():
     name = a.name or f'erase-drives-{a.board}'
     failures = []
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
-        flash = install(a.board, Path(base).resolve(), Path(tmp))
+        flash, usual = install(a.board, Path(base).resolve(), Path(tmp))
         phone = Phone(name, a.board, Path(a.shots))
+        phone.usual = usual
         device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
         run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'])
         try:

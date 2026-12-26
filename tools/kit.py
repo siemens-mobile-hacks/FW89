@@ -190,7 +190,7 @@ def build_flash(image, phones, out, logs, env, debug):
                '--apps', str(apps)]
         if run(cmd, log.with_name(f'install-{image}.log'), env):
             raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
-        # A running S66 has memory for Java only in a file of its own, and never for FFmpeg.
+        # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg.
         for name, only, without in (('Apps', (), ('j2me', 'ffmpeg')), ('Java', ('j2me',), ())):
             packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_S66_{name}.pkg89',
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),

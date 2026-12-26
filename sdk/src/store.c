@@ -1772,8 +1772,6 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 	int ret = zip_look(z, in, &nfiles, &packed);
 	if (!ret && packed && inner)
 		ret = -ENOEXEC;
-	if (!ret && packed)
-		atomic_store(&g_pr.all, packed);
 	/* The packages still to come, for appstore_replacing. */
 	char(*coming)[APPSTORE_NAME_MAX + 1] = NULL;
 	unsigned ncoming = 0;
@@ -1794,13 +1792,16 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 	}
 	if (!ret && nfiles)
 		ret = shares_alloc(&files, nfiles);
-	/* For the flash all of it is read, and so checked, before anything is written. In memory, where
-	 * it wouldn't fit twice, what is there of a damaged package goes again (loaded). */
+	/* For the flash all of it is checked before anything is written; only the packages of a
+	 * collection, which can be larger than the free memory, are read again one by one. In memory,
+	 * where it wouldn't fit twice, what is there of a damaged package goes again (loaded). */
 	struct zip_data *all = NULL;
 	if (!ret && !in->from) {
 		char bad[PKG_MEMBER_MAX + 1];
-		ret = member_ret(in, bad, zip_read_all(z, &all, bad));
+		ret = member_ret(in, bad, packed ? zip_check_all(z, bad) : zip_read_all(z, &all, bad));
 	}
+	if (!ret && packed)
+		atomic_store(&g_pr.all, packed);
 	for (uint32_t i = 0, at = 0; !ret && i < z->count; i++) {
 		struct zip_member m;
 		struct zip_data d;
@@ -1812,6 +1813,11 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			d = all[i];
 			all[i].mem = NULL;
 		} else if (!ret) {
+			if (packed && is_bundled(m.name)) {
+				step_to(-1);
+				progress_part(m.usize);
+				step_to(ST_READ);
+			}
 			ret = member_ret(in, m.name, zip_read(z, &m, &d));
 		}
 		free(room);
@@ -1827,8 +1833,6 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 			ret = !sub ? -ENOMEM : zip_open(&one, data, size) ? 0 : -ENOEXEC;
 			if (!ret) {
 				sub->to = in->to;
-				step_to(-1);
-				progress_part(size);
 				stem(name, sub->bundle, sizeof(sub->bundle));
 				if (coming)
 					appstore_replacing(in->to, coming + done, ncoming - done);
@@ -1881,21 +1885,82 @@ static int install_zip(const struct zip *z, bool inner, struct installing *in) {
 	return ret;
 }
 
+/* Where a package comes from: the .pkg89 at PATH, or package MEMBER of the collection at PATH.
+ * A library it needs and nobody has is looked for beside it: in the collection, or as
+ * <library>.pkg89 in the same folder. */
+struct source {
+	const char *path;
+	bool collection;
+	unsigned depth;
+	char missing[APPSTORE_NAME_MAX + 1]; /* a library that isn't beside it either */
+	unsigned nloaded;
+	char loaded[8][APPSTORE_NAME_MAX + 1]; /* the packages brought along */
+};
+
+/* Opens package NAME of SRC (NULL: the file SRC names); zip_close it. A collection stores its
+ * packages as they are. */
+static int source_open(const struct source *src, const char *name, struct zip *z) {
+	size_t size = strlen(src->path) + APPSTORE_NAME_MAX + 8;
+	char *path = malloc(size), want[APPSTORE_NAME_MAX + 8];
+	struct stat st;
+	*z = (struct zip){.fd = -1};
+	if (!path)
+		return -ENOMEM;
+	strcpy(path, src->path);
+	snprintf(want, sizeof(want), "%s.pkg89", name ? name : "");
+	if (name && !src->collection) {
+		char *slash = strrchr(path, '/');
+		strcpy(slash ? slash + 1 : path, want);
+	}
+	int fd = open(path, O_RDONLY), ret = fd < 0 ? -errno : 0;
+	free(path);
+	if (ret)
+		return ret;
+	if (fstat(fd, &st) < 0) {
+		ret = -errno;
+		close(fd);
+		return ret;
+	}
+	ret = zip_open_file(z, fd, 0, (uint32_t)st.st_size);
+	z->read = &g_pr.read;
+	if (ret || !name || !src->collection)
+		return ret;
+	struct zip all = *z;
+	struct zip_member m;
+	uint32_t at = 0, i = 0;
+	while (!ret && i++ < all.count) {
+		ret = zip_next(&all, &at, &m);
+		if (!ret && !strcmp(m.name, want))
+			break;
+	}
+	free(all.dir);
+	z->dir = NULL;
+	if (ret || i > all.count)
+		return ret ? ret : -ENOENT;
+	if (m.method)
+		return -ENOTSUP;
+	ret = zip_open_file(z, fd, m.at, m.csize);
+	z->read = &g_pr.read;
+	return ret;
+}
+
 static int install_pkg(const char *path, char *why, size_t len) {
 	struct installing in = {.to = &g_s};
 	stem(path, in.bundle, sizeof(in.bundle));
-	size_t zlen;
-	int err = 0;
-	uint8_t *z = read_file(path, PKG_MAX, &zlen, &err);
-	if (!z)
-		return outcome(err ? err : -EIO, in.bundle, "", why, len);
-	struct zip zip;
-	int ret = -EBADMSG;
-	if (zip_open(&zip, z, zlen))
-		ret = install_zip(&zip, false, &in);
-	else
+	struct source src = {.path = path};
+	struct zip z;
+	int ret = source_open(&src, NULL, &z);
+	if (!ret && z.len > PKG_MAX) {
+		ret = -ENOEXEC;
+	} else if (!ret) {
+		progress_start(z.len);
+		step_to(ST_READ);
+		ret = install_zip(&z, false, &in);
+	} else if (ret == -ENOEXEC) {
+		ret = -EBADMSG;
 		snprintf(in.msg, sizeof(in.msg), "%s", fw89_tr("store.damaged"));
-	free(z);
+	}
+	zip_close(&z);
 	const char *name = in.bundle;
 	if (!ret && in.last[0]) {
 		/* Of several modules the one the package is named after, unless the last one waits. */
@@ -2205,65 +2270,6 @@ unsigned fw89_store_users(const char *arg, char *list, size_t len) {
 }
 
 /* --- Running a package without installing it --------------------------------------------------- */
-
-/* Where a package comes from: the .pkg89 at PATH, or package MEMBER of the collection at PATH.
- * A library it needs and nobody has is looked for beside it: in the collection, or as
- * <library>.pkg89 in the same folder. */
-struct source {
-	const char *path;
-	bool collection;
-	unsigned depth;
-	char missing[APPSTORE_NAME_MAX + 1]; /* a library that isn't beside it either */
-	unsigned nloaded;
-	char loaded[8][APPSTORE_NAME_MAX + 1]; /* the packages brought along */
-};
-
-/* Opens package NAME of SRC (NULL: the file SRC names); zip_close it. A collection stores its
- * packages as they are. */
-static int source_open(const struct source *src, const char *name, struct zip *z) {
-	size_t size = strlen(src->path) + APPSTORE_NAME_MAX + 8;
-	char *path = malloc(size), want[APPSTORE_NAME_MAX + 8];
-	struct stat st;
-	*z = (struct zip){.fd = -1};
-	if (!path)
-		return -ENOMEM;
-	strcpy(path, src->path);
-	snprintf(want, sizeof(want), "%s.pkg89", name ? name : "");
-	if (name && !src->collection) {
-		char *slash = strrchr(path, '/');
-		strcpy(slash ? slash + 1 : path, want);
-	}
-	int fd = open(path, O_RDONLY), ret = fd < 0 ? -errno : 0;
-	free(path);
-	if (ret)
-		return ret;
-	if (fstat(fd, &st) < 0) {
-		ret = -errno;
-		close(fd);
-		return ret;
-	}
-	ret = zip_open_file(z, fd, 0, (uint32_t)st.st_size);
-	z->read = &g_pr.read;
-	if (ret || !name || !src->collection)
-		return ret;
-	struct zip all = *z;
-	struct zip_member m;
-	uint32_t at = 0, i = 0;
-	while (!ret && i++ < all.count) {
-		ret = zip_next(&all, &at, &m);
-		if (!ret && !strcmp(m.name, want))
-			break;
-	}
-	free(all.dir);
-	z->dir = NULL;
-	if (ret || i > all.count)
-		return ret ? ret : -ENOENT;
-	if (m.method)
-		return -ENOTSUP;
-	ret = zip_open_file(z, fd, m.at, m.csize);
-	z->read = &g_pr.read;
-	return ret;
-}
 
 static bool zip_has(const struct zip *z, const char *want, bool inner);
 

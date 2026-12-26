@@ -60,4 +60,6 @@ int zip_read(const struct zip *z, const struct zip_member *m, struct zip_data *o
 /* Every member, count of them in the directory's order: zip_free_all. After an error nothing is
  * kept, and BAD is the damaged member's name ("" for another error). */
 int zip_read_all(const struct zip *z, struct zip_data **out, char bad[PKG_MEMBER_MAX + 1]);
+/* The same check without keeping any of it. */
+int zip_check_all(const struct zip *z, char bad[PKG_MEMBER_MAX + 1]);
 void zip_free_all(const struct zip *z, struct zip_data *all);

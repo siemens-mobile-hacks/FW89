@@ -363,14 +363,15 @@ for a package's files. Only the erase blocks that differ are written; the header
 - A waiting module moves as it is, so it can't be in the way of the library it waits for.
 
 **A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
-while it is read or unpacked. An install to the flash reads every member before it writes anything, so
+while it is read or unpacked. An install to the flash checks every member before it writes anything, so
 nothing of the package is installed. A package that runs from memory is read a member at a time, for
 the memory; what was already loaded of it goes again.
 
 **A `.pkg89` of packages** (`fw89pkg.py collect`) is one job over its members, libraries first. Each is
 installed as the package it is, and nothing remembers that they came together. If one fails, the
-message names it, and those before it stay installed. The file is read into RAM whole, at most
-8 MiB, and its members are stored, so they aren't copied. Packages don't nest further.
+message names it, and those before it stay installed. The file, at most 8 MiB, is never in RAM as a
+whole: it is read once to check every package, then each package is read when its turn comes, so the
+largest one decides how much memory the job takes. Packages don't nest further.
 
 Uninstall rules:
 
@@ -473,18 +474,18 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 
 | Module | Record | Module | Record |
 |---|---|---|---|
-| ffmpeg | 1768 KiB | browser | 32 KiB |
-| javavm | 1012 KiB | disk_usage, music, pictures, video | 28 KiB each |
-| t9ru | 512 KiB | camera, j2me, recorder, world_time | 20 KiB each |
-| documents | 384 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
-| cjkfont | 344 KiB | alarm, converter, countdown | 12 KiB each |
-| videoengine | 264 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
-| t9en | 224 KiB | | |
-| codecs | 164 KiB | aacdec | 152 KiB |
-| aacenc | 92 KiB | flacdec, mp3dec | 60 and 48 KiB |
+| agave | 2276 KiB | disk_usage, music, pictures, video | 28 KiB each |
+| ffmpeg | 1768 KiB | camera, j2me, recorder, world_time | 20 KiB each |
+| javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
+| t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
+| documents | 384 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
+| cjkfont | 344 KiB | codecs | 164 KiB |
+| videoengine | 264 KiB | aacdec | 152 KiB |
+| t9en | 224 KiB | aacenc | 92 KiB |
+| | | flacdec, mp3dec | 60 and 48 KiB |
 
-With Java's classes, the icon packs and the other `share/` records, all 40 take 6,420 KiB on the S75 and
-S68 and leave 1,772 of 8,192 KiB; on the EL71 6,636 KiB, leaving 9,748 of 16,384. The S66 has the least
+With Java's classes, the icon packs and the other `share/` records, all 41 take 8,784 KiB on the S75 and
+S68 and leave 7,600 of 16,384 KiB; on the EL71 9,000 KiB, leaving 7,384. The S66 has the least
 room: its 35 take 6,016 KiB of the 6,144 the PC tools may fill (debug image: 6,024). Its build fails
 when they don't fit.
 
@@ -522,6 +523,7 @@ when they don't fit.
 | `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
+| `test/emu/apps_file_test.py` | the kit's file of all default packages, installed by the phone, and again over them |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |
 | `test/emu/ffmpeg_package_test.py`, `cjk_font_test.py`, `erase_drives_test.py` | a large library; the font during a write; packages survive Erase drives with every size |
 

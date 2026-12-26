@@ -110,11 +110,12 @@ static const uint8_t *chunk_at(const struct zip *z, uint32_t at, uint8_t *buf, u
 	return buf;
 }
 
-static int read_stored(const struct zip *z, const struct zip_member *m, uint8_t *out) {
+/* To OUT; or with KEEP false only through OUT, 2 * ZIP_CHUNK bytes, for the check. */
+static int read_stored(const struct zip *z, const struct zip_member *m, uint8_t *out, bool keep) {
 	uint32_t crc = MZ_CRC32_INIT;
 	for (uint32_t got = 0; got < m->csize;) {
 		uint32_t n = m->csize - got > 2 * ZIP_CHUNK ? 2 * ZIP_CHUNK : m->csize - got;
-		const uint8_t *p = chunk_at(z, m->at + got, out ? out + got : NULL, n);
+		const uint8_t *p = chunk_at(z, m->at + got, keep ? out + got : out, n);
 		if (!p)
 			return -EIO;
 		crc = (uint32_t)mz_crc32(crc, p, n);
@@ -163,11 +164,32 @@ int zip_read(const struct zip *z, const struct zip_member *m, struct zip_data *o
 		if (!out->mem)
 			return -ENOMEM;
 	}
-	int ret = m->method ? read_deflated(z, m, out->mem) : read_stored(z, m, out->mem);
+	int ret = m->method ? read_deflated(z, m, out->mem) : read_stored(z, m, out->mem, true);
 	if (ret) {
 		free(out->mem);
 		*out = (struct zip_data){0};
 	}
+	return ret;
+}
+
+int zip_check_all(const struct zip *z, char bad[PKG_MEMBER_MAX + 1]) {
+	uint8_t *buf = malloc(2 * ZIP_CHUNK);
+	int ret = buf ? 0 : -ENOMEM;
+	bad[0] = 0;
+	for (uint32_t i = 0, at = 0; !ret && i < z->count; i++) {
+		struct zip_member m;
+		struct zip_data d;
+		ret = zip_next(z, &at, &m);
+		if (!ret && !m.method) {
+			ret = read_stored(z, &m, buf, false);
+		} else if (!ret) {
+			ret = zip_read(z, &m, &d);
+			free(d.mem);
+		}
+		if (ret == -EBADMSG)
+			strcpy(bad, m.name);
+	}
+	free(buf);
 	return ret;
 }
 
