@@ -14,7 +14,8 @@ limits and its tests are in its `README.md`.
   ([apps-store.md](apps-store.md)); Settings > Apps or Files uninstalls it, and opening its file in
   Files installs it again. The image has only its stub (`ui/appmgr/packaged.c`): the menu's key 3 and
   apps that start `agave` say that it isn't installed when it is gone. An image started from RAM has no
-  apps area: there the package runs from the card.
+  apps area, and too little memory to run Agave from its file as it runs other packages: linking takes
+  the unpacked 3.4 MB and the 2.3 MB of the result at once. Files then says that memory is short.
 - **Not on the S66 and S65:** they have no network ([sgold-parity.md](sgold-parity.md)).
 - **Build:** `tools/fw89.py build` runs Agave's own `Makefile` through `tools/agave/build.py`, in a copy
   under `build/agave/`. One build serves both SGOLD2 images, and nothing is built again while Agave,
@@ -27,7 +28,9 @@ limits and its tests are in its `README.md`.
   where the corresponding source is. `tools/agave/build.py` fails when the engine's own notices no
   longer match. To run a changed engine, build Agave with it (`AGAVE_SOURCE`) and install the package.
 - **Memory:** the engine has a budget of 6 MiB of heap, which it takes only as a page needs it. A page
-  that doesn't fit is shown as text or as an error page; the rest of the phone goes on.
+  that doesn't fit, or that finds less memory free, is shown as text under the title "Text: page
+  limit"; music and telephony go on. On the S75 with both running, a 150 KB page with pictures takes
+  4.7 MB and leaves 7.8 MB free.
 - Its texts are in English only.
 
 ## HTTPS: the SDK's TLS client (`sdk/src/tls.c`, `fw89/tls.h`)

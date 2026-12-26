@@ -33,7 +33,7 @@ def install(phone, path, packages):
     if not emu_ok('serial', phone.name, '--send', rf'fw89 terminal type install {path}\r',
                   '--expect', 'terminal: OK', '--timeout', 30):
         return 'the terminal does not take the line'
-    end = phone.wait(re.compile(rb'terminal\| (?!installing)[^\r\n]*\r?\n'), start, INSTALL_S)
+    end = phone.wait(re.compile(rb'terminal\| (?!installing|>)[^\r\n]*\r?\n'), start, INSTALL_S)
     log = phone.log.read_bytes()[start:end.end() if end else None].decode(errors='replace')
     done = dict(re.findall(r'store: package (\S+) \((-?\d+)\)', log))
     missing = [p for p in packages if done.get(p) != '0']
@@ -55,7 +55,7 @@ def main():
     files = image_files.default_packages(ROOT / f'build/{IMAGES[a.board]}-debug/packages')
     packages = [Path(f).stem for f in files]
     problems = []
-    with tempfile.TemporaryDirectory(prefix='fw89-apps-file-') as tmp:
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         data, flash = Path(tmp) / 'data', Path(tmp) / 'flash.bin'
         data.mkdir()
         subprocess.run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', data / 'apps.pkg89',
