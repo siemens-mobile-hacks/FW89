@@ -86,6 +86,31 @@ values are in the table A1000888.
 | Forgotten | after a failed update that leaves the phone "not updated", and after a reject except causes 12, 14 and 15 | A0E38D94, A0E3902E |
 | Use | cells of an equivalent network are selected and reselected like the network's own | A0E3D072, A0E3D086 |
 
+### Choosing the network by hand
+
+- The setup's *Choose network* asks *automatic* or *manual* (`A07940F4`); the choice itself is
+  `Net_SetAutomaticSelection` (`A09358B8`). Only the way is kept, not a network: a start in manual mode
+  goes to the SIM's last one.
+- *Manual* searches at once behind a popup that can be cancelled (`A070D36E`), with an error popup when
+  the search fails. The list (`A070D582`) marks the forbidden networks and lets them be chosen.
+- A choice returns to the idle screen and goes to the network scan (`PlmnScan_SelectEntry`,
+  `A09C3F24`). The next change of the registration shows *connected*, or *Please select new network*
+  (`A066F748`, `A070D738`).
+
+## Access point, user and password
+
+The protocol configuration options of the EL71's context request (`GAPI_SendPcoOptions`, `A0D372F2`)
+begin with the configuration octet 0x80 and stay below 251 bytes. In this order:
+
+1. a CHAP challenge and response (0xC223), or a PAP request (0xC023);
+2. an IPCP request (0x8021).
+
+- **Authentication** (`GAPI_SetAuthentication`, `A0D3715A`). Type 1 is a PAP Authenticate-Request with
+  identifier 1; user and password have at most 94 bytes together. Type 2 is CHAP: a 20-byte challenge that
+  the phone makes itself, and its MD5 response.
+- **DNS** (`GAPI_SetDnsServers`, `A0D36C58`). Without servers of the profile, an IPCP Configure-Request
+  with identifier 1 and 16 bytes asks for them: options 0x81 and 0x83, both 0.0.0.0.
+
 ## Loss of the cell
 
 | Subject | What the stock does | Addresses |

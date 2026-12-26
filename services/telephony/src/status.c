@@ -36,6 +36,7 @@
 #include <siegsm/l1.h>
 #include <siegsm/siegsm.h>
 #include "diag.h"
+#include "network.h"
 #include "status.h"
 #include "status_wake.h"
 #include "sms_internal.h"
@@ -81,6 +82,10 @@ void telephony_status_stack_gone(void) {
 
 static bool down(void) {
 	return radio_off || stack_gone;
+}
+
+bool telephony_status_up(void) {
+	return !down() && !user_off;
 }
 
 void telephony_status_user_off(bool off) {
@@ -724,6 +729,7 @@ static void *status_thread(void *arg) {
 			telephony_diag_poll();
 		telephony_sms_publish(bus);
 		telephony_ussd_publish(bus);
+		telephony_network_publish(bus);
 		if (status_read(&now, &whole) == 0) {
 			bool renamed = names_changed(&whole);
 			if (bus && (renamed || !have_last || memcmp(&now, &last, sizeof(now)) != 0))
