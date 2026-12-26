@@ -249,6 +249,10 @@ void l1hw_rf_board_stop(void) {
 #endif
 }
 
+bool l1hw_rf_board_power(bool on) {
+	return hal_rf_board_power(on);
+}
+
 void l1hw_afc_init(void) {
 	hal_afc_init();
 }
@@ -313,6 +317,10 @@ int l1hw_dsp_power_hold(void) {
 
 void l1hw_dsp_power_release(void) {
 	dsp_power_release();
+}
+
+bool l1hw_dsp_idle_ok(void) {
+	return dsp_l1_alone();
 }
 
 void l1hw_dsp_xram_claim(void) {

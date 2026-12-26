@@ -110,7 +110,7 @@ static void test_held_read(void) {
 	struct fw89_row row = {0};
 	struct icons *c = icons_new(NULL, 36, 0);
 	hold = true;
-	icons_row(c, "/nonexistent/a.jar", NULL, &row);
+	icons_row(c, "/nonexistent/a.jar", 0, &row);
 	for (int i = 0; i < 1000 && !held; i++)
 		usleep(5000);
 	CHECK(held);

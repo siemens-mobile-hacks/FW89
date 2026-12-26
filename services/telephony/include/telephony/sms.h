@@ -6,8 +6,22 @@
 
 /* TELEPHONY_EVT_SMS on BUS_TOPIC_TELEPHONY carries the changed uint32_t id.
  * Read the current list on open and on notifications. Newest first. The id 0 tells that
- * telephony_sms_held() changed: a message refused for lack of room, and no delete since. */
+ * something beside the list changed: telephony_sms_held(), telephony_sms_waiting() or
+ * telephony_sms_flash(). */
+/* A message was refused for lack of room, and nothing was deleted since. */
 bool telephony_sms_held(void);
+
+/* What waits in the network's mailboxes. */
+enum telephony_sms_waiting {
+	TELEPHONY_SMS_WAITING_VOICE,
+	TELEPHONY_SMS_WAITING_FAX,
+	TELEPHONY_SMS_WAITING_EMAIL,
+	TELEPHONY_SMS_WAITING_OTHER,
+	TELEPHONY_SMS_WAITING_KINDS,
+};
+/* Fills in how many per kind, 0xff for some. Returns how often the network has told since the
+ * start: 0 while it is the SIM's state from before, or nothing is known. */
+unsigned telephony_sms_waiting(uint8_t count[TELEPHONY_SMS_WAITING_KINDS]);
 
 enum telephony_sms_state {
 	TELEPHONY_SMS_INBOX,
@@ -51,6 +65,9 @@ int telephony_sms_send(const char *number, const char *text, uint32_t *id);
 int telephony_sms_named(uint32_t id);
 int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
 int telephony_sms_read(uint32_t id); /* mark read */
+/* The last class 0 message, which is in no list and gone after a restart. Its id counts them
+ * from 1 on, apart from the others' ids. -ENOENT before the first. */
+int telephony_sms_flash(struct telephony_sms *out);
 int telephony_sms_delete(uint32_t id);
 
 /* Read one absolute EF-SMS record (1..254) without changing the card.

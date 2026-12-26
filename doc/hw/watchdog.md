@@ -311,8 +311,9 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
   if 450 ms have passed since the last, facts 16–17), and before an SCCU sleep as the stock's
   watchdog client ([clocks.md](clocks.md) fact 30). Until the check's first toggle, during the boot,
   the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed); after it
-  the tick steps in only when the check is late, 2.3 s after a toggle, so that the phone stays on for
-  the whole lease and not just the PMIC's 3 s. The
+  the tick steps in only 2.19 s after a toggle. That happens when the check came less than 450 ms after
+  a sleep's own toggle and had to leave the pin alone (the stock waits the 450 ms out, fact 17), and
+  when the check is late, so that the phone stays on for the whole lease and not just the PMIC's 3 s. The
   thread starts after the mounts (`pmb887x_watchdog_start()`): they run above its priority, and the
   repair of a cut reclaim takes seconds. Each erase and write of a mount starts the 30 s again
   (`pmb887x_start_goes_on()`): the first format of a whole drive takes longer.

@@ -140,6 +140,8 @@ Step-by-step, where order matters.
 | [gsm-layer3.md](gsm-layer3.md) | the stock's radio resource and mobility management: causes, counters and timers |
 | [radio-capabilities.md](radio-capabilities.md) | what the stock announces to the network |
 | [sim.md](sim.md) | the SIM's supply, activation and protocol |
+| [stock-sim.md](stock-sim.md) | what the stock does with the card: PIN codes, fixed dialling, clock stop, files, names, toolkit |
+| [stock-sms-ussd.md](stock-sms-ussd.md) | the stock's sorting and sending of SMS, USSD from the network, limits of hold and tones |
 
 ### Java
 

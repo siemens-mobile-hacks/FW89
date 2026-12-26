@@ -293,7 +293,9 @@ def shot(phone, a, out, golden, path, frame, titled):
     if frame or against == host:
         result = same(against)
     else:
-        result = screen.compare(actual, screen.load_rgb(against))
+        mask = against.with_suffix('.mask.png')
+        result = screen.compare(actual, screen.load_rgb(against),
+                                screen.load_mask(mask) if mask.exists() else None)
     if result.ok:
         return None
     err = f'{out.name} differs from {against.relative_to(ROOT)}: {result.message}'

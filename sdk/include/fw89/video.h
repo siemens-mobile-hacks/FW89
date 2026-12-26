@@ -111,6 +111,13 @@ int fw89_video_frame_direct(fw89_video *v, fw89_screen *s, fw89_el el, int x, in
    require or enable YUV conversion. Fall back to fw89_video_frame on -1. */
 int fw89_video_frame_rgb_direct(
         fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
+/*
+ * Since 0.80. Text over the pictures of fw89_video_frame_direct: a mask of w x h pixels at x, y of
+ * the picture, each a gray in RGB565, or 0 for the picture darkened. It stays the app's, unchanged
+ * until the next call; NULL ends it. When it can't be drawn, fw89_video_frame_direct returns -1.
+ * Negative when this phone's video engine has no such masks. UI thread.
+ */
+int fw89_video_over(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h);
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out);
 
 /*

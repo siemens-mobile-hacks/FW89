@@ -156,6 +156,8 @@ static bool set_status(const char *k, const char *v) {
 		return parse_bool(v, &ui_status.message);
 	if (!strcmp(k, "msgfull"))
 		return parse_bool(v, &ui_status.message_full);
+	if (!strcmp(k, "voicemail"))
+		return parse_bool(v, &ui_status.voicemail);
 	if (!strcmp(k, "h24"))
 		return parse_bool(v, &ui_status.h24);
 	if (!strcmp(k, "signal")) {
@@ -191,6 +193,18 @@ static bool set_status(const char *k, const char *v) {
 		if (strlen(v) >= sizeof(ui_status.operator))
 			return false;
 		strcpy(ui_status.operator, v);
+		snprintf(ui_status.network, sizeof(ui_status.network), "%s", v);
+		return true;
+	}
+	/* A _ stands for a space. */
+	if (!strcmp(k, "network") || !strcmp(k, "provider")) {
+		char *to = *k == 'n' ? ui_status.network : ui_status.provider;
+		if (strlen(v) >= sizeof(ui_status.network))
+			return false;
+		strcpy(to, v);
+		for (; *to; to++)
+			if (*to == '_')
+				*to = ' ';
 		return true;
 	}
 	if (ui_call_status_set(k, v))

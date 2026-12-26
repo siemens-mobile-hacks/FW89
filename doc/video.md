@@ -44,8 +44,8 @@ overloaded on a phone.
   into another thread's. FFmpeg is configured without threads, so only one video is open at a time.
 - **The app's timer** copies or sends the newest picture. It runs every 20 ms, every 40 ms for
   compact or full-screen playback at up to 12 fps without the overlay, and every 10 ms while playing
-  above 25 fps if the picture has over 16K pixels, isn't turned or made smaller, and neither the
-  overlay nor the time covers it.
+  at 24 fps or more if the picture has over 16K pixels on the screen: a full one takes the panel
+  31 ms of the 40 at 25 fps.
 - **Reading:** four windows of 32 KB, starting at 4 KB file boundaries and aligned in memory to a
   cache line so that the card's DMA writes into them directly. Four, because an MP4 whose sound
   follows its picture is read in two places at once.
@@ -144,7 +144,9 @@ they never switch. A brief stall therefore doesn't change how a clip is decoded.
 
 1. Past 20 ms late, skip pictures no other picture needs. Past 120 ms, skip the loop filter too.
    Show a picture 120 to 250 ms late only if the last one was at least 100 ms ago; discard older
-   ones before scaling.
+   ones before scaling. The codecs that change over to this policy, but for Microsoft Video 1, show
+   every picture they decode when converting it takes at most a third of the time of decoding it or
+   both fit into the time of a picture, and otherwise one each 100 ms, however late.
 2. While skipping, look for the newest key frame due within the estimated decode time (packet times
    smoothed by a quarter, plus the reorder depth), at most 500 ms ahead. After a chain was given up,
    H.263 and H.264 without reordering may start the next key up to three decode times early, and
@@ -152,7 +154,9 @@ they never switch. A brief stall therefore doesn't change how a clip is decoded.
    apart up to 850 ms early, looking through 28 packets. A picture that is ready early waits for its
    time. MJPEG can start at any picture: it budgets one decode and jumps without a flush.
 3. While skipping the loop filter, keep 16 video packets queued so that a due key frame is visible.
-4. When a picture more than 300 ms late is followed by a later one, give the prediction chain up:
+4. When a picture more than 300 ms late is followed by a later one, give the prediction chain up.
+   The codecs that change over, but for Microsoft Video 1, stay in it to 1 s, or to 2 s if key frames
+   are more than 2 s apart: a late picture that moves is better than one that stands still. Then
    discard packets at playback speed, keep the sound fed and resume at a key frame. No second jump
    before the first picture of the new chain.
 5. H.264 and HEVC can hold a key frame in the reorder buffer. When decoding it and its reorder depth
@@ -172,6 +176,10 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
   view with its pixel aspect, by nearest neighbour from pixel centres, BT.601 to RGB565. It has fast
   paths for the native size, 3:2, 2×, a 4:3 reduction, a quarter turn at native size and RGB555.
   Gray pictures go through it as 4:2:0 with one neutral chroma line.
+- **To VUY words**, for the EL71's direct output: one loop for the native size and one for every
+  other scale and turn, which takes each column's place from a table. Both store eight words at a
+  time, because the output isn't in the cache and a single store costs the SDRAM almost as much as
+  eight. Turned pictures go in strips of 16 columns, so that the source rows stay in the cache.
 - **Full screen** (`#`) turns a landscape picture a quarter counter-clockwise, as the stock player
   does ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)), and a square one too, which the
   stock doesn't; portrait pictures stay upright. The time and progress bar appear only while
@@ -185,14 +193,17 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
 - **Compact view** (`0`, until the player closes) limits each side to 160 pixels or the source's
   long side.
 - **Start full screen / Start with bars** (saved) choose how a video opens.
-- **The technical overlay** (`*`) shows the last second's fps and drops, the coded and drawn sizes,
-  the picture's codec, profile, level and bit rate, and the sound's. `fw89 video overlay` prints it.
-  It makes the picture go through the UI, so leave it off for speed.
+- **The technical overlay** (`*`) shows the file's name, the last second's fps and drops, the coded and
+  drawn sizes, the picture's codec, profile, level and bit rate, and the sound's.
+  `fw89 video overlay` prints it.
+  While playing a VUY picture the engine draws it into the picture (`fw89_video_over`). Paused, or
+  over an RGB565 picture, it makes the picture go through the UI, which is slower.
 
 ## Display path
 
-A picture nothing covers goes straight from the engine's buffer to the panel. When the overlay, a
-toast, a dialog or the time covers it, it goes as RGB565 through LVGL. The time doesn't cover it
+A picture nothing covers goes straight from the engine's buffer to the panel, with the technical
+overlay if it is a VUY picture that plays. When a toast, a dialog or the time covers it, or the
+overlay another picture, it goes as RGB565 through LVGL. The time doesn't cover it
 while playing if it fits in the black bar beside the picture. How the direct path works, its checks
 and its measurements: [display-path.md](display-path.md).
 
@@ -348,6 +359,10 @@ headset and radio on. It prints the summary, the ARM's busy time and the `gfx-st
   options.
 - `--speed-set` is the matched set of the table above. `--phone-set`, `--el71-set`, `--el71-fast`,
   `--el71-hq`, `--el71-h264` and `--el71-sustain` play the converter's presets.
+- `--h263-set` plays H.263 for under a minute: 240 × 320, 320 × 240 with 4:3 pixels and 132 × 176 at
+  25 fps, 180 × 320 at 15 fps, with AAC and IMA sound. `--files A,B` plays your own files. For H.263
+  it adds a `stage:` line with the milliseconds of each stage per decoded picture, to compare with a
+  phone's log.
 - `--profile` samples the PC by stopping the VM every 3 ms. The PC of a running VM is stale: a leaf
   function is charged to its caller.
 - Build the image with the board's fullflash variable set. Without the DSP stream there is no sound,

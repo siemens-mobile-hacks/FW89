@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 enable_language(C)
 add_executable(test_sms_store test_sms_store.c "${FW89_ROOT}/services/telephony/src/sms.c"
+	"${FW89_ROOT}/services/telephony/src/sms_sort.c"
 	"${FW89_ROOT}/services/telephony/src/sms_book.c" "${FW89_ROOT}/services/telephony/src/sms_dat.c"
 	"${FW89_ROOT}/lib/safefile/src/safefile.c" "${SIEGSM}/src/sms.c")
 target_include_directories(test_sms_store PRIVATE "${FW89_ROOT}/services/telephony/include"
@@ -13,6 +14,15 @@ target_link_options(test_sms_store PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_sms_store PRIVATE pthread)
 add_test(NAME telephony.sms_store COMMAND test_sms_store)
 
+add_executable(test_sms_sort test_sms_sort.c "${FW89_ROOT}/services/telephony/src/sms_sort.c"
+	"${SIEGSM}/src/sms.c")
+target_include_directories(test_sms_sort PRIVATE "${FW89_ROOT}/services/telephony/include"
+	"${FW89_ROOT}/services/telephony/src" "${SIEGSM}/include")
+target_compile_options(test_sms_sort PRIVATE -g -Wall -Wextra -Wpedantic -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_sms_sort PRIVATE -fsanitize=address,undefined)
+add_test(NAME telephony.sms_sort COMMAND test_sms_sort)
+
 add_executable(test_fw89_ussd test_ussd.c "${FW89_ROOT}/services/telephony/src/ussd.c")
 target_include_directories(test_fw89_ussd PRIVATE "${FW89_ROOT}/services/telephony/include"
 	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include"
@@ -23,6 +33,17 @@ target_compile_options(test_fw89_ussd PRIVATE -g -Wall -Wextra -Wpedantic -Werro
 target_link_options(test_fw89_ussd PRIVATE -fsanitize=address,undefined)
 target_link_libraries(test_fw89_ussd PRIVATE pthread)
 add_test(NAME telephony.ussd COMMAND test_fw89_ussd)
+
+add_executable(test_fw89_toolkit test_toolkit.c "${FW89_ROOT}/services/telephony/src/toolkit.c"
+	"${FW89_ROOT}/services/telephony/src/menu.c")
+target_include_directories(test_fw89_toolkit PRIVATE "${FW89_ROOT}/services/telephony/include"
+	"${FW89_ROOT}/services/telephony/src" "${FW89_ROOT}/lib/bus/include" "${SIEGSM}/include")
+target_compile_definitions(test_fw89_toolkit PRIVATE _DEFAULT_SOURCE)
+target_compile_options(test_fw89_toolkit PRIVATE -g -Wall -Wextra -Wpedantic -Werror
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_fw89_toolkit PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_fw89_toolkit PRIVATE pthread)
+add_test(NAME telephony.toolkit COMMAND test_fw89_toolkit)
 
 add_executable(test_sms_dat test_sms_dat.c
 	"${FW89_ROOT}/services/telephony/src/sms_book.c" "${FW89_ROOT}/services/telephony/src/sms_dat.c"

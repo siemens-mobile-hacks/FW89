@@ -5,7 +5,9 @@
  * walk's commands:
  *   setup FROM  makes the folder from the jars in FROM, and has Apps read it
  *   pull, put   the card goes and comes back
+ *   add FROM FILE, remove FILE  FILE is copied from the first folder, or deleted, behind Apps' back
  *   run FILE    FILE is the jar that runs ("" for none)
+ *   rows N      fails unless the list in front has N rows
  *   there PATH, gone PATH   fails unless PATH is there, or gone
  */
 #include <errno.h>
@@ -160,8 +162,11 @@ static int text(const char *file, const char *content) {
 	return f && fputs(content, f) >= 0 && fclose(f) == 0 ? 0 : -1;
 }
 
+static char jars_from[512];
+
 static int setup(const char *from) {
 	char dir[512];
+	snprintf(jars_from, sizeof(jars_from), "%s", from);
 	fop_remove_tree(root());
 	mkdir(root(), 0755);
 	int bad = text("Java/Часы/Часы.jad",
@@ -205,6 +210,19 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		return card(!strcmp(argv[0], "put"));
 	if (!strcmp(argv[0], "setup"))
 		return setup(argv[1]);
+	if (!strcmp(argv[0], "add") && argc == 3) {
+		int bad = copy(jars_from, argv[1], argv[2]);
+		jars_check();
+		return bad;
+	}
+	if (!strcmp(argv[0], "rows"))
+		return ui_front()->list.count == (unsigned)atoi(argv[1]) ? 0 : -1;
+	if (!strcmp(argv[0], "remove")) {
+		snprintf(path, sizeof(path), "%s/Java/%s", root(), argv[1]);
+		int bad = unlink(path);
+		jars_check();
+		return bad;
+	}
 	if (!strcmp(argv[0], "run")) {
 		snprintf(runs, sizeof(runs), "%s", strcmp(argv[1], "none") ? argv[1] : "");
 		return 0;

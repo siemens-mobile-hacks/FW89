@@ -156,6 +156,12 @@ the frames slept plus that frame. The one-time set-up is the stock's per phone (
   from the block it reads (fact 47): `gsm_l1_slept()` counts the skipped frames towards the timing
   tracker's and the AFC loop's updates. Without it every own paging block fails after about 840
   sleeps.
+- **The radio between two blocks,** the sleep or not, as the stock's (gsm-l1-dsp.md facts 67 and 69,
+  gsm-l1-rf.md fact 56): with the block read, the receiver's supply goes off (PM_RF2_EN, EL71 and S75)
+  and the DSP gets BB_OFF, then IDLE, the latter not while sound plays. The neighbours are measured at
+  every other wake-up, at each one while the serving cell's level varies. The supply comes back three
+  frames before the next block, the transceiver is set up in the next one, and a request that comes in
+  between waits for that.
 - **Paging and BCCH blocks end early,** as the stock's: after the first and the second burst layer 1
   asks the DSP whether it has decoded the block, and leaves the other bursts to the air
   (gsm-l1-dsp.md fact 61).
@@ -188,11 +194,13 @@ frames: a missing cell alone never overrides its veto.
 
 ### Differences from the stock
 
-- After a paging block the stock sends BB_OFF and IDLE and measures the neighbours at every other
-  wake-up (fact 39, gsm-l1-dsp.md fact 61). FW89 measures in the three frames after every block and
-  leaves the DSP in its receive state; the stock's order in a wake-up that measures isn't traced.
-- FW89's DSP has decoded a block after two bursts, the stock's after one. The cause is FW89's
-  receive path (gsm-l1.md fact 27), not the sleep.
+- In a wake-up that measures, the stock receives the neighbours in the block's own frames, FW89 in the
+  three frames after it. FW89's receiver is on two to three frames longer then.
+- Without a cell FW89 also switches the receiver's supply off between two searches (EL71, S75).
+- FW89's DSP has decoded a block after two bursts, the stock's after one: at the same moment of the
+  frame its status word still says busy. The cause is in FW89's receive path (gsm-l1.md fact 27) and
+  isn't known; the DSP in IDLE before the block and CCH_RX sent a frame earlier, as the stock does,
+  don't change it in the emulator.
 - The watchdog's lease, above, and the debug images' CPU-load count (`CONFIG_SCHED_CPULOAD_EXTCLK`,
   fed from the tick interrupt), which counts a sleep as idle time.
 - The E71 is built like the EL71 (D-cache steps, HWWAKEUP), but its stock was not traced.
@@ -204,8 +212,10 @@ without layer 1), the reference's state and `rtc_syncs`; the sleeps, `early` (en
 interrupt), `abandoned` (the CPU clock didn't stop), `missed` (the wait before it didn't end on the
 frame interrupt), the longest, the time asleep, `stm_lost_ms`, and the refused sleeps by reason
 (`short_os`, `short_wdt`, `short_bt`, `short_uart`) with the timers that caused most of them; then layer 1's blocks
-(decoded, bad CRC, lost) and timing moves. `fw89 cpu-info` has a `level=sccu` line. powerd logs an
-hourly summary ([powerd.md](powerd.md#power-summary)).
+(decoded, bad CRC, lost), timing moves, the blocks decoded after one and two bursts (`early1`,
+`early2`), the wake-ups that measured neighbours (`rounds`), and how often and for how many frames the
+receiver's supply was off (`rf_off`, `rf_off_frames`). `fw89 cpu-info` has a `level=sccu` line.
+powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 
 ## Tests and results
 
@@ -222,12 +232,13 @@ hourly summary ([powerd.md](powerd.md#power-summary)).
 | | EL71 | S75 | S68 |
 |---|---|---|---|
 | stock: sleeps, median frames asked, oscillator off | 184, 95, 64.3 % | 267, 95, 91.2 % | 267, 95, 89.9 % |
-| FW89, screen on / off: SCCU residency | 87 / 88 % | 87 / 87 % | 87 / 88 % |
-| FW89, screen off: sleeps / paging periods | 1548 / 1275 | 1551 / 1277 | 1549 / 1276 |
-| FW89, on / off: own blocks decoded; bad CRC, lost | 640 / 1277; 0, 0 | 642 / 1280; 0, 0 | 641 / 1277; 0, 0 |
-| FW89, on / off: abandoned sleeps | 0 / 0 | 1 / 0 | 0 / 0 |
-| FW89: PMIC watchdog gaps (emulator's window 0.372–2.954 s) | 0.45–0.91 s | 0.45–0.92 s | 0.45–0.49 s |
-| FW89, screen off: blocks ended after 1 / 2 bursts | 13 / 1284 | 13 / 1287 | 13 / 1284 |
+| FW89, screen on / off: SCCU residency | 89 / 89 % | 89 / 89 % | 89 / 90 % |
+| FW89, screen off: sleeps / paging periods | 1567 / 1279 | 1567 / 1276 | 1574 / 1284 |
+| FW89, on / off: own blocks decoded; bad CRC, lost | 648 / 1283; 0, 0 | 651 / 1279; 0, 0 | 650 / 1285; 0, 0 |
+| FW89, on / off: abandoned sleeps | 0 / 0 | 0 / 0 | 0 / 0 |
+| FW89, screen on: PM_RF2_EN low | 94.5 % | 94.5 % | never |
+| FW89: PMIC watchdog gaps (emulator's window 0.372–2.954 s) | 0.45–0.93 s | 0.45–0.94 s | 0.45–0.91 s |
+| FW89, screen off: blocks ended after 1 / 2 bursts | 11 / 1292 | 14 / 1285 | 14 / 1292 |
 
 The clock stays within 1 s of the RTC. The stock EL71's lower figure is its two long awake
 stretches (fact 38). About one sleep in five ends at an OS timer (the watchdog's check, powerd's
@@ -276,6 +287,10 @@ contacts), averaging over at least 60 s; the stock, and FW89 with `fw89 sleep of
 4. FW89: plug the data cable and note `fw89 sleep` and `fw89 cpu-info` (`veto=cable` while plugged is
    expected; the counts cover the time unplugged).
 5. After 30 minutes unplugged the phone must still be on (the PMIC watchdog served).
+
+The receiver's supply is off between two paging blocks (EL71, S75): over a night on the network calls
+and SMS must arrive at the first try, `fw89 sleep` must show `lost=` and `crc_bad=` near 0 and `rf_off=`
+near `blocks=`, and the signal bars must not drop when the screen goes dark.
 
 Expect FW89 with the screen off close to the stock. `fw89 sleep off` lasts until the next start and
 needs the console, so set it before unplugging.

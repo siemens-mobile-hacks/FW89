@@ -47,12 +47,16 @@ ussd expect @ui.ussd_wait
 ussd prompt Баланс:123
 ussd expect Баланс:123
 shot prompt-ru
+# Reply opens the editor, in digits; # changes to letters, and Send sends.
 key soft_left
+expect editor
 key 3
 key soft_right
 key 4
+shot reply-ru
 key send
 saw reply 4
+expect ussd
 ussd expect @ui.ussd_wait
 ussd dropped Принято
 wait 1500
@@ -78,6 +82,77 @@ saw ussd *100#
 key end
 saw cancel
 expect home
+
+# The answer can have letters. A digit on the question starts it; Back leaves it to the question.
+cfg lang=en
+key star
+type 100
+key hash
+key send
+saw ussd *100#
+ussd prompt Name?
+key 7
+key hash
+key 2
+shot reply
+key soft_right
+key soft_right
+key soft_right
+ussd expect Name?
+key 5
+key center
+saw reply 5
+ussd expect @ui.ussd_wait
+ussd result Done
+key center
+expect home
+
+# The network begins: a text to read, and a question; the connection ends while the user writes.
+ussd network Hello
+expect ussd
+ussd expect Hello
+shot network
+key center
+expect home
+ui files
+ussd network-ask Continue?
+expect ussd
+ussd expect Continue?
+shot network-ask
+key 1
+ussd gone -
+ussd expect @ui.ussd_gone
+shot network-gone
+key soft_right
+expect files/probe
+ussd network-ask Again?
+key soft_right
+saw cancel
+expect files/probe
+key end
+expect home
+
+# During a call the text is a notice, and a question waits for the call's end.
+status call=active number=1001 callms=5000
+expect call
+ussd network-ask During?
+expect call+error
+key center
+expect call
+status call=ended cause=16 callms=12000
+key center
+saw clear
+wait 3000
+expect ussd
+ussd expect During?
+key 2
+key center
+saw reply 2
+ussd result Thanks
+key center
+expect home
+
+cfg lang=ru
 svc telephony refuse EPERM
 key star
 type 100

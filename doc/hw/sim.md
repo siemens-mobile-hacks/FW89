@@ -96,10 +96,18 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    clear one (A0628488, A0628484) are empty; so state 8 (A0CCAA64) waits for the user. After every CHV
    command, also a failed one, it reads the tries with STATUS (A0CED78E), and with none left it waits
    for the PUK in state 9 (A0CCAC16).
-9. A SIM menu command (TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE) comes from its own
+9. A Toolkit command (TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE) comes from its own
    thread. While layer23 has yet to fetch a response (9F xx), which the card drops at any other
    command, it waits without the lock: 0.5 s at most after the 9F xx, and it gives up with -EBUSY
    after 2 s of such waits. layer23 never waits for the menu.
+
+10. Half a second after the last command `sim_clock_poll()`, called by the telephony service, stops
+    the card's clock and the module, if the card allows it: at the high level with bit 2 of the file
+    characteristics, else at the low level with bit 0 or 3 ([stock](stock-sim.md#3-clock-stop)). They
+    come from the last answer about a directory (STATUS, or SELECT with its GET RESPONSE) since the
+    card's start. While the card waits for its PIN the clock runs on, as the stock's. The next command starts it and
+    waits 255 µs before its first byte (at least 744 clocks, 229 µs). Unlike the stock, FW89 doesn't
+    ask the card every 27 s whether it is still there.
 
 ## Lost answer bytes
 

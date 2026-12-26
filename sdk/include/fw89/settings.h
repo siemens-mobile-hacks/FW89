@@ -92,7 +92,7 @@ enum fw89_sys_setting {
 	                           level (SDK 0.78) */
 	FW89_SYS_TIME_REGION,   /* a region with its summer time (fw89_region_at), or 0: only the offset
 	                           of FW89_SYS_TIMEZONE_MIN, which setting that one leads back to. Reads
-	                           0 too while the network tells another offset (SDK 0.79) */
+	                           0 too while the network tells another offset (SDK 0.82) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

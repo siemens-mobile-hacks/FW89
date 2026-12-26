@@ -7,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 
 #include "files.h"
@@ -242,6 +243,7 @@ static void rescan(void *ctx) {
 }
 
 void files_media_changed(struct files *f, const char *path) {
+	jars_changed(path);
 	if (!fw89_path_within(path, FW89_DIR_CARD) && !fw89_path_within(path, "/data/music") &&
 	        !fw89_path_within("/data/music", path) && !fw89_path_within(path, "/data/Sounds") &&
 	        !fw89_path_within("/data/Sounds", path))
