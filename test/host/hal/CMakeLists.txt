@@ -222,6 +222,15 @@ target_compile_options(test_bluetooth_dma PRIVATE -g -O1 -Wall -Wextra -Wpedanti
 target_link_options(test_bluetooth_dma PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_bluetooth_dma COMMAND test_bluetooth_dma)
 
+add_executable(test_dma_error test_dma_error.c "${FW89_ROOT}/hal/src/dma/dma.c")
+set_target_properties(test_dma_error PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_dma_error PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_dma_error PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	-UNDEBUG ${FW89_HAL_SANITIZE})
+target_link_options(test_dma_error PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_dma_error COMMAND test_dma_error)
+
 set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
 	"${FW89_ROOT}/platform/camera/platform_camera.c" "${siecamera}/src/siecamera_cif.c"

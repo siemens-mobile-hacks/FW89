@@ -15,8 +15,11 @@ memory, and the owner of line 6), `hal/src/dif/dif.c`, `hal/src/mmci/mmci.c` and
 | 3 | 39 | USART1 transmit (Bluetooth) | below |
 | 4–7 | 40–43 | free | |
 
-The lower channel is served first. VIC source 35 is every channel's error interrupt. No driver uses
-it: they see an error in `DMAC_RAW_ERR_STATUS` when a transfer is late. A running channel keeps the
+The lower channel is served first. VIC source 35 is every channel's error interrupt; a channel's own
+stays quiet on an error. The stock's handler (TCM 0x434, set up by A04D0094 at priority 9) ends in a
+fatal exit. FW89's (`hal/src/dma/dma.c`) logs `dma: error, channel=…` with the addresses, ends a
+memory-to-memory transfer with -EIO, and leaves the status bit to the other channels' drivers, which
+see it in `DMAC_RAW_ERR_STATUS`. A running channel keeps the
 clock levels that stop the SDRAM away ([clocks.md](clocks.md), "Idle").
 
 ## Facts
