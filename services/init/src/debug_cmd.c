@@ -507,7 +507,8 @@ static int radio_cmd(int argc, char *argv[]) {
    "sleep: os_limit <task, or timer function in hex>=<sleeps it refused or shortened> ..."
    "sleep: l1 drx=<0|1> plan=<0|1> period=<BS_PA_MFRMS of the plan|0> si3_period=<the cell's|0>
     block=<n> page_mode=<0-2> blocks=<n> decoded=<n> crc_bad=<n> lost=<n> bcch=<n> sleeps=<n> frames=<n>
-   timing_moves=<n> timing_moved=<ticks> afc_updates=<n> early1=<n> early2=<n>" */
+   timing_moves=<n> timing_moved=<ticks> afc_updates=<n> early1=<n> early2=<n> rounds=<n>
+   rf_off=<n> rf_off_frames=<n>" */
 static int sleep_cmd(int argc, char *argv[]) {
 	struct cpu_sleep_stats z;
 	struct gsm_l1_sleep_info l1;
@@ -546,11 +547,12 @@ static int sleep_cmd(int argc, char *argv[]) {
 	gsm_l1_afc_track(&afc);
 	printf("sleep: l1 drx=%d plan=%d period=%u si3_period=%u block=%u page_mode=%u blocks=%lu "
 	       "decoded=%lu crc_bad=%lu lost=%lu bcch=%lu sleeps=%lu frames=%lu "
-	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu\n",
+	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu rounds=%lu rf_off=%lu rf_off_frames=%lu\n",
 	        l1.drx, l1.plan, l1.period, l1.si3_period, l1.block, l1.page_mode, (unsigned long)l1.blocks,
 	        (unsigned long)l1.decoded, (unsigned long)l1.crc_bad, (unsigned long)l1.lost, (unsigned long)l1.bcch, (unsigned long)l1.sleeps, (unsigned long)l1.frames,
 	        (unsigned long)afc.timing_moves, (long)afc.timing_moved, (unsigned long)afc.updates,
-	        (unsigned long)l1.early[0], (unsigned long)l1.early[1]);
+	        (unsigned long)l1.early[0], (unsigned long)l1.early[1], (unsigned long)l1.rounds,
+	        (unsigned long)l1.rf_off, (unsigned long)l1.rf_off_frames);
 	return 0;
 }
 #endif

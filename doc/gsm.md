@@ -186,8 +186,8 @@ for a phone's calibration on the transmit side: without it the phone only receiv
 |---|---|
 | Transceiver | Chosen at each radio start from the phone's calibration (D130): Bright 6PLA when its AFC blocks are present, otherwise HD155153NP (S68: HD155165BP) |
 | Search | An FCCH beyond ±359 Hz is refused, but feeds the AFC, and the search repeats. After the SCH the equaliser position corrects the frame ([DSP facts 45 and 54](hw/gsm-l1-dsp.md)) |
-| Receive gain | Four-pass scan and per-channel gain from EELITE 55, 56, 58 and 285. The cell keeps the gain the search found; camped monitors run at a fixed gain, so camped RXLEV is uncalibrated ([RF fact 22](hw/gsm-l1-rf.md)). A call's and the packet channel's bursts are measured with the gain of their window, neighbours in a call with their own ([levels](hw/gsm-l1-calibration.md#levels-of-the-received-bursts)) |
-| AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access and dedicated channels, and is held on the packet channel ([RF facts 27–52](hw/gsm-l1-rf.md)) |
+| Receive gain | The scan reports each channel's mean of up to five readings ([fact 32](hw/gsm-l1.md)); per-channel gain from EELITE 55, 56, 58 and 285. The camped cell and its neighbours keep a gain each, moved by their measured level as in the stock ([RF facts 22 and 54](hw/gsm-l1-rf.md)). A call's and the packet channel's bursts are measured with the gain of their window, neighbours in a call with their own ([levels](hw/gsm-l1-calibration.md#levels-of-the-received-bursts)) |
+| AFC | The start value comes from the VCXO temperature and EEFULL 5439, 5437 and EELITE 306; the stock's tracking loop runs in the search, the idle camp, the access, and on SDCCH, traffic and packet channels ([RF facts 27–55](hw/gsm-l1-rf.md)) |
 | EEPROM writes | Two only: EEFULL 5436 +0x12 (E71's AFC sub-range, D130) and 5439 +0x34 (AFC learning, D137), written as D132 says ([decisions.md](decisions.md)) |
 | Modulator | The band's I/Q pair from EELITE 65; without the block layer 1 does not start ([calibration facts 40–43](hw/gsm-l1-calibration.md)) |
 | Transmit power | One timeslot, GMSK: band class limits, ramps from EELITE 1–7 and 15, AM loop from 27, channel correction. Power orders step at the reporting boundaries. The packet channel has a level of its own ([below](#packet-service)). The S68 has no usable set and stays receive-only |
@@ -230,8 +230,9 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   `osmocom.cs_leave_idle`). Without this the Immediate Assignment is discarded and the request ends
   with cause 47.
 - **Measurement reports.** FULL and SUB quality use speech, FACCH and SACCH errors; up to six
-  permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). A complete
-  consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
+  permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). Layer 1 adds
+  DTX-USED when it left out bursts of silence, which it does where the cell's options allow it
+  ([DSP fact 68](hw/gsm-l1-dsp.md)). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
 
 ### Loss of the serving cell
 
@@ -625,7 +626,8 @@ still use the reserve up; a small request then fails as without it. Tests:
   tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`, and `pdch end …` at the
   release: lost blocks and late or refused transmissions.
 - `telephony: tch tn <n> tsc <n> tch_mode <n>` at an assignment, `telephony: tch end
-  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>` at the release,
+  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>`
+  at the release,
   `audiod: handset call on 0` / `off 0`.
 
 ## How the checks are run
@@ -753,12 +755,25 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
   dialling is on…*. A network's codes such as `*100#` need an entry of their own. Once a screen for it
   exists: switch it and change an entry with PIN2, and see that another phone finds the same.
+- **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
+  cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
+  same place within a few dB.
+- **Frequency and timing in a long call or transfer.** After ten minutes of one, better on the move,
+  the sound is as at the start, and in the log's `telephony: l1 afc track traffic` (or `packet`, `now`)
+  lines `word=` stays within a few tens of Hz and `timing=` within ±4; `frame_moves=` may grow.
+- **Finding a cell.** Registration comes as soon as with the stock firmware, also on a weak signal and
+  on a phone whose first `fbsb` lines show an `f=` beyond ±359 (an E71 read about −980): there the
+  second or third line ends with `afc=`, and the next one's `f=` is small.
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
   take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
   not show the same frame twice 220 ms apart.
+- **Silence in a call.** In a call of a few minutes with pauses, on a network that allows DTX, the other
+  side hears no clicks, cut word beginnings or dead pauses, the call doesn't drop while nobody speaks,
+  and at its end `telephony: tch end` shows `dtx=` above 0. The phone draws less current than while
+  speaking.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
   (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
   the call or update works at the next try.

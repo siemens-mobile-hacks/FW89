@@ -140,7 +140,7 @@ the schematic ([board-el71.md](board-el71.md)).
 | MONO_CONTROL, STEREO_CONTROL, DAC (0x42, 0x43, 0x52) | loudspeaker and headset amplifiers | 0x00 / 0x04 at idle | 0x00 at idle | same |
 | LED_FL_OFF, LED_FL_EN, LED_FL_TRIG, LIGHT_PWM3 | flash LED, slider LED | output low | output low | same |
 | PM_CHARGE_UC | charger | low | low | same |
-| PM_RF2_EN | RF | high | high while layer 1 runs | same |
+| PM_RF2_EN | RF | high around each paging block (EL71, S75), always (S68, E71) ([gsm-l1-rf.md](gsm-l1-rf.md) fact 56) | the same | same |
 | MMC_VCC_EN | card supply | on with a card | on (high in the emulator) | card idle current only |
 | CPU | | 6.5 MHz 84 % of the time, between frame interrupts | 6.5 MHz 96 % of the time, layer 1 idle (no SIM) | the emulator's share; on hardware `cpu-info` in the audit |
 

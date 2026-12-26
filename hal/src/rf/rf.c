@@ -323,3 +323,10 @@ void hal_rf_board_stop(void) {
 	if (!BRIGHT)
 		hal_gpio_write(FW89_GPIO_PM_RF2_EN, false);
 }
+
+bool hal_rf_board_power(bool on) {
+	if (BRIGHT || !(fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_S75)))
+		return false;
+	hal_gpio_write(FW89_GPIO_PM_RF2_EN, on);
+	return true;
+}

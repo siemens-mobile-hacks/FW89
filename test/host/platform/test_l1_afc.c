@@ -454,19 +454,19 @@ static void test_track_channel(void) {
 	CHECK_INT(t.set, 2);
 	CHECK_INT(t.index, 0);
 	/* 100 * 64 * 36 / 2176 = 105 (index 1 after the first update), no integral at age 1. */
-	l1_afc_track_block(&t, 100, 0);
+	l1_afc_track_burst(&t, 100, 0);
 	CHECK_INT(l1_afc_track_update(&t, 51, t.k), 949 + 105);
 	CHECK_INT(t.index, 1);
 	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 0, false);
 	CHECK_INT(t.f, 1054);
 	CHECK_INT(t.index, 1);
 	/* Quality 0x13F: no measurement, F stays. */
-	l1_afc_track_block(&t, 100, 0x13F);
+	l1_afc_track_burst(&t, 100, 0x13F);
 	CHECK_INT(l1_afc_track_update(&t, 51, t.k), 1054);
 	CHECK_INT(t.x, 0);
 	/* Quality 0x140, age 3: I = 100 * 64 * 51 / 51, r = I * 10 / 16 = 4000,
 	 * (230400 + 4000) / 2176 = 107, 4000 mod 2176 left. */
-	l1_afc_track_block(&t, 100, 0x140);
+	l1_afc_track_burst(&t, 100, 0x140);
 	CHECK_INT(l1_afc_track_update(&t, 51, t.k), 1161);
 	CHECK_INT(t.integral, 6400);
 	CHECK_INT(t.rest, 1824);
@@ -478,12 +478,119 @@ static void test_track_channel(void) {
 	/* Callback 1 also takes a gain index above 2 back to 2. */
 	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 0, false);
 	for (int i = 0; i < 40; i++) { /* index 1 after 1, 2 after 4, 3 after 20, 4 after 40 */
-		l1_afc_track_block(&t, 0, 0x200);
+		l1_afc_track_burst(&t, 0, 0x200);
 		l1_afc_track_update(&t, 51, 51);
 	}
 	CHECK_INT(t.index, 4);
 	l1_afc_track_update(&t, 51, 51);
 	CHECK_INT(t.index, 2);
+	CHECK_INT(t.left, 15); /* loaded with index 2's 16 again */
+}
+
+static void traffic(struct l1_afc_track *t, int32_t f) {
+	memset(t, 0, sizeof(*t));
+	l1_afc_track_reset(t, f);
+	l1_afc_track_enter(t, L1_AFC_TRACK_TRAFFIC, 0, 0, false);
+}
+
+/* A traffic channel (gsm-l1-rf.md fact 55), worked by hand; D is 2176. */
+static void test_track_traffic(void) {
+	struct l1_afc_track t;
+
+	traffic(&t, 0);
+	/* A burst that may not have been sent counts from quality 0x148 on, as good from 0x140. */
+	l1_afc_track_burst_if_good(&t, 2000, 0x13F);
+	CHECK(t.count == 0 && t.hq == 0);
+	l1_afc_track_burst_if_good(&t, 2000, 0x147);
+	CHECK(t.count == 0 && t.hq == 1);
+	for (int i = 0; i < 9; i++)
+		l1_afc_track_burst_if_good(&t, 100, 0x148);
+	CHECK(!l1_afc_track_fast(&t));
+	/* The tenth word: 100 * 2048 / 2176, and again after ten more. */
+	l1_afc_track_burst(&t, 100, 0);
+	CHECK(l1_afc_track_fast(&t));
+	CHECK_INT(t.f, 94);
+	CHECK(t.count == 0 && t.hq == 0 && t.integral == 0 && t.age == 0);
+	CHECK(!l1_afc_track_fast(&t));
+	for (int i = 0; i < 10; i++)
+		l1_afc_track_burst(&t, -50, 0x200);
+	CHECK(l1_afc_track_fast(&t));
+	CHECK_INT(t.f, 94 - 47);
+	/* The first update ends it, without an integral; so does no other state have it. */
+	t.integral = 5000;
+	l1_afc_track_burst(&t, 0, 0x200);
+	l1_afc_track_update(&t, 52, 51);
+	CHECK_INT(t.integral, 0);
+	for (int i = 0; i < 10; i++)
+		l1_afc_track_burst(&t, 100, 0x200);
+	CHECK(!l1_afc_track_fast(&t));
+	l1_afc_track_enter(&t, L1_AFC_TRACK_DEDICATED, 0, 0, false);
+	CHECK(!t.fast);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_TRAFFIC, 0, 0, false);
+	CHECK(t.fast);
+
+	/* Without a good word: the drift predictor's q = -(52 * 5 * 5 * 1000) / 128 = -10156 moves F by
+	 * q * 52 / 128 / 52 = -79 of a division by D, kept in the remainder. */
+	traffic(&t, 0);
+	t.slope = 1000;
+	t.pcl = 0x20;
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.q, -10156);
+	CHECK_INT(t.integral, -79);
+	CHECK_INT(t.rest, -79);
+	CHECK_INT(t.f, 0);
+}
+
+/* The packet channel's categories (callback 2), worked by hand. */
+static void test_track_packet(void) {
+	struct l1_afc_track t = {0};
+	enum { WEAK = 400, GOOD = 501, OTHER = 0x490 };
+
+	l1_afc_track_reset(&t, 0);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_PACKET, 0, 0, false);
+	/* Refused: at most 0x158, exactly 500, another kind up to 0x48F. */
+	l1_afc_track_packet(&t, 2000, 0x158, 0);
+	l1_afc_track_packet(&t, 2000, 500, 0);
+	l1_afc_track_packet(&t, 2000, 0x48F, 3);
+	CHECK(t.count == 0 && t.good.count == 0 && t.other.count == 0);
+	CHECK(t.good.refused == 1 && t.other.refused == 1);
+	l1_afc_track_enter(&t, L1_AFC_TRACK_PACKET, 0, 0, false);
+	l1_afc_track_update(&t, 52, 52);
+	/* More than four of the first two: their mean. */
+	for (int i = 0; i < 3; i++)
+		l1_afc_track_packet(&t, 100, WEAK, 0);
+	for (int i = 0; i < 2; i++)
+		l1_afc_track_packet(&t, 200, GOOD, 0);
+	l1_afc_track_packet(&t, -2000, OTHER, 3);
+	CHECK_INT(l1_afc_track_mean(&t), 140);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 140);
+	CHECK_INT(t.samples, 5);
+	/* Four in all, three of them good: the good ones' mean. */
+	l1_afc_track_packet(&t, 1000, WEAK, 0);
+	for (int i = 0; i < 3; i++)
+		l1_afc_track_packet(&t, 50, GOOD, 0);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 50);
+	/* Otherwise the other kind's, with at least 63 of 127 taken. */
+	l1_afc_track_packet(&t, 1000, WEAK, 0);
+	l1_afc_track_packet(&t, 3000, OTHER, 3);
+	l1_afc_track_packet(&t, 0, 0x100, 3);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 2000);
+	for (int i = 0; i < 60; i++) {
+		for (int k = 0; k < 6; k++)
+			l1_afc_track_packet(&t, 0, GOOD, 0);
+		l1_afc_track_update(&t, 52, 52);
+	}
+	CHECK_INT(t.index, 4);
+	l1_afc_track_packet(&t, 1000, WEAK, 0);
+	l1_afc_track_packet(&t, 3000, OTHER, 3);
+	l1_afc_track_packet(&t, 0, 0x100, 3);
+	l1_afc_track_packet(&t, 0, 0x100, 3);
+	l1_afc_track_update(&t, 52, 52);
+	CHECK_INT(t.x, 0);
+	CHECK_INT(t.index, 3);
 }
 
 /* The start value's learning (l1_afc_track.c, gsm-l1-rf.md fact 47), worked by hand. */
@@ -540,6 +647,82 @@ static void test_timing(void) {
 	CHECK_INT(t.updates, 2);
 }
 
+/* A deterministic noise of +-n. */
+static int noise(int n) {
+	static uint32_t seed = 1;
+
+	seed = seed * 1103515245u + 12345u;
+	return (int)((seed >> 16) % (2u * (unsigned)n + 1u)) - n;
+}
+
+/* n bursts of a channel at an offset from the air; the ticks moved. */
+static int channel_bursts(struct l1_timing_channel *c, int n, int *toa, int spread, uint16_t quality) {
+	int moved = 0;
+
+	for (int i = 0; i < n; i++) {
+		l1_timing_channel_sample(c, quality, (int16_t)(*toa + noise(spread)));
+		int move = l1_timing_channel_check(c);
+
+		CHECK(move == 0 || move == 2 || move == -2);
+		*toa -= move;
+		moved += move;
+	}
+	return moved;
+}
+
+/* A channel's timing tracking (gsm-l1.md fact 27). */
+static void test_channel_timing(void) {
+	static const struct { uint8_t step; int bursts; } STEP[] = {
+		{L1_TIMING_STEP_TRAFFIC, 312}, {L1_TIMING_STEP_DEDICATED, 35},
+		{L1_TIMING_STEP_ACCESS, 20}, {L1_TIMING_STEP_PACKET, 312},
+	};
+	struct l1_timing_channel c;
+	int toa;
+
+	/* An offset either way moves the frame by two at each check, down to where the mean is
+	 * under 4, and no further. */
+	for (size_t i = 0; i < sizeof(STEP) / sizeof(STEP[0]); i++) {
+		for (int sign = -1; sign <= 1; sign += 2) {
+			l1_timing_channel_start(&c, STEP[i].step);
+			toa = 9 * sign;
+			CHECK_INT(channel_bursts(&c, STEP[i].bursts - 1, &toa, 0, 0x200), 0);
+			CHECK_INT(channel_bursts(&c, 1, &toa, 0, 0x200), 2 * sign);
+			CHECK_INT(channel_bursts(&c, 2 * STEP[i].bursts, &toa, 0, 0x200), 4 * sign);
+			CHECK_INT(toa, 3 * sign);
+			CHECK_INT(channel_bursts(&c, 20 * STEP[i].bursts, &toa, 0, 0x200), 0);
+		}
+	}
+
+	/* Noise of up to 30 ticks round a right frame start hardly moves it, and nothing swings:
+	 * thirty minutes of a call. */
+	l1_timing_channel_start(&c, L1_TIMING_STEP_TRAFFIC);
+	toa = 0;
+	for (int i = 0; i < 1200; i++) {
+		channel_bursts(&c, 312, &toa, 30, 0x200);
+		CHECK(toa >= -6 && toa <= 6);
+	}
+
+	/* A phone going away at 200 km/h, a tick (138 m) in 2.5 s: the frame follows. */
+	toa = 0;
+	for (int i = 0; i < 400; i++) {
+		toa++;
+		channel_bursts(&c, 520, &toa, 10, 0x200);
+		CHECK(toa <= 8);
+	}
+
+	/* Bad bursts say nothing. */
+	l1_timing_channel_start(&c, L1_TIMING_STEP_TRAFFIC);
+	toa = 500;
+	CHECK_INT(channel_bursts(&c, 2000, &toa, 100, 0x140), 0);
+	CHECK_INT(c.last, 0);
+
+	/* A very large sum is looked at right away. */
+	l1_timing_channel_start(&c, L1_TIMING_STEP_TRAFFIC);
+	toa = 9000;
+	CHECK_INT(channel_bursts(&c, 2, &toa, 0, 0x200), 0);
+	CHECK_INT(channel_bursts(&c, 1, &toa, 0, 0x200), 2);
+}
+
 static void test_track_arith(void) {
 	static const uint16_t DIV[4] = {2176, 4416, 4672, 2048};
 	struct l1_afc_track t = {0};
@@ -570,10 +753,10 @@ static void test_track_arith(void) {
 	/* The samples: a block's word clamped to 2000, a sync word not; the mean truncated; none, 0. */
 	l1_afc_track_reset(&t, 0);
 	l1_afc_track_enter(&t, L1_AFC_TRACK_SEARCH, 0, 0, false);
-	l1_afc_track_block(&t, 3000, 0);
+	l1_afc_track_burst(&t, 3000, 0);
 	l1_afc_track_update(&t, 52, 52);
 	CHECK_INT(t.x, 2000);
-	l1_afc_track_block(&t, -2500, 0);
+	l1_afc_track_burst(&t, -2500, 0);
 	l1_afc_track_update(&t, 52, 52);
 	CHECK_INT(t.x, -2000);
 	l1_afc_track_sync(&t, 2500);
@@ -710,6 +893,54 @@ static void test_track_converge(void) {
 		}
 		printf("test_l1_afc: track %d Hz on band %u: %d search updates, correction %ld for %ld\n",
 		       CASES[c].word, CASES[c].band, tries, (long)t.f, (long)f_true);
+	}
+}
+
+/*
+ * A call and a packet transfer with a crystal that warms by 0.5 ppm a minute, bursts that are 40 Hz
+ * off either way, and in a call half of them lost to fading: the correction goes to the carrier
+ * within two seconds, stays within 20 Hz (45.010 asks for 0.1 ppm, 90 Hz) and doesn't swing, also
+ * over ten seconds in which the network sends nothing but the SACCH.
+ */
+static void test_channel_converge(void) {
+	static const uint8_t STATE[] = {L1_AFC_TRACK_TRAFFIC, L1_AFC_TRACK_PACKET};
+
+	for (size_t c = 0; c < 2; c++) {
+		struct l1_afc_track t = {0};
+		int32_t f_true = 300; /* 162 Hz off at the start */
+		int worst = 0;
+
+		l1_afc_track_reset(&t, 0);
+		l1_afc_track_enter(&t, STATE[c], 0, 0, false);
+		for (int i = 0; i < 1300; i++) { /* 5 min */
+			bool silent = i >= 600 && i < 643;
+
+			for (int k = 0; k < 48; k++) {
+				int16_t w = (int16_t)(word_of(f_true, t.f, 935800) + noise(40));
+
+				if (STATE[c] == L1_AFC_TRACK_PACKET) {
+					if (!silent)
+						l1_afc_track_packet(&t, w, 0x300, 0);
+					continue;
+				}
+				if (k % 12 == 0)
+					l1_afc_track_burst(&t, w, 0x300);
+				else if (silent || (k & 1))
+					l1_afc_track_burst_if_good(&t, (int16_t)noise(2000), 0x100);
+				else
+					l1_afc_track_burst_if_good(&t, w, 0x300);
+				(void)l1_afc_track_fast(&t);
+			}
+			l1_afc_track_update(&t, 52, 52);
+			f_true += 3 + (i % 5 == 0); /* 832 a minute in 260 updates */
+			int off = word_of(f_true, t.f, 935800);
+
+			off = off < 0 ? -off : off;
+			if (i >= 8 && off > worst)
+				worst = off;
+		}
+		printf("test_l1_afc: channel state %02x: at most %d Hz off\n", STATE[c], worst);
+		CHECK(worst <= 20);
 	}
 }
 
@@ -980,11 +1211,15 @@ int main(void) {
 	test_fullflash();
 	test_track_arith();
 	test_track_channel();
+	test_track_traffic();
+	test_track_packet();
 	test_timing();
+	test_channel_timing();
 	test_start();
 	test_learn();
 	test_predict();
 	test_track_converge();
+	test_channel_converge();
 #ifdef PHONE_VAR
 	test_track_phone();
 #endif

@@ -144,3 +144,6 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
  */
 int hal_rf_board_init(void);
 void hal_rf_board_stop(void);
+/* PM_RF2_EN between two paging blocks, from an interrupt: the EL71 and the S75 only, as their stock
+ * (gsm-l1-rf.md fact 56). False on the others, whose receiver stays on. */
+bool hal_rf_board_power(bool on);
