@@ -36,7 +36,8 @@ small integers.
 - `getKeyCode`: UP -59, DOWN -60, LEFT -61, RIGHT -62, FIRE -26; GAME_A to GAME_D 49, 51, 55 and 57
   (the digits 1, 3, 7 and 9).
 - The soft keys report FIRE as well as the centre key.
-- `hasRepeatEvents()` is true. A held key repeats about every 0.4 s, after about 0.4 s.
+- `hasRepeatEvents()` is true. A held key repeats after 0.6 s and then every 0.4 s
+  (EL71v45, A0C361FC).
 - A canvas in full-screen mode also gets -1, -4 and -26.
 - **End:** on the S75 the MIDlet gets `keyPressed(-12)`, then `pauseApp`, `hideNotify`,
   `showNotify`, `destroyApp` and `hideNotify`. On the EL71 it gets `destroyApp` first, then

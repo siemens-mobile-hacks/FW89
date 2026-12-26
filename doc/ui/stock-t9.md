@@ -48,7 +48,7 @@ method last used, T9 or not, is where later editors start.
 
 | Key | Short | Held |
 |---|---|---|
-| `2`–`9` | letters, about 1 s to choose | the digit |
+| `2`–`9` | letters; one is taken 0.8 s after the key is let go | the digit |
 | `1` | space, newline, `1` | `1` |
 | `0` | `.,?!'"0+-()@/:_` | `0` |
 | `*` | the symbol table; `*` again closes it | Options: mark text, copy, insert, *Input language* (*Automatic* and the languages) |
@@ -104,6 +104,6 @@ last row goes to its last symbol.
 - How the code's `#` cycle leads to the runs measured in the message editor: read alone, it gives the
   order seen once in the contact's name.
 - Which marks and endings T9 has after `0` beyond those above, and all of them in Russian.
-- Whether *Spell* saves the word: the code sends it to the user dictionary, the phone was not checked.
+- *Spell* on a phone: in the code it stores the word in the user dictionary (A0A249DA, A0957BE8).
 - Whether the stock ever offers a next word: FW89's are its own, on keys that are free there (above),
   and so is where it offers them ([README.md](README.md#predictive-text-t9)).

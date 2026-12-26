@@ -19,7 +19,7 @@ Sources: the stock firmware's own region table, recorded by web-tools' region te
 | FFS_2 "Config" (2:) | A2040000, 8 MiB | Stock file system | in FW89's data region; mounted in place by sieffs |
 | FFS_0 "Data" (0:) | A2840000, 17.75 MiB | Stock file system | in FW89's data region; mounted in place by sieffs |
 | FFS_1 "Cache" (1:) | A3A00000, 5 MiB | Stock file system | in FW89's data region; mounted in place by sieffs |
-| (unnamed) | A3F00000, 256 KiB | Empty (all 0xFF) in EL71v45; x65flasher counts it as firmware | FW89's (data region) |
+| (unnamed) | A3F00000, 256 KiB | The EEPROM's spare block, empty (all 0xFF) in EL71v45. If it holds a whole copy of a block (check sum in its last 8 bytes, A3F3FFF8), the stock restores that block from it at the start and erases the spare (A0576594); FW89 doesn't look. x65flasher counts it as firmware | FW89's (data region) |
 | EEFULL | A3F40000, 512 KiB | Large EEPROM blocks (calibration, IMEI-related, settings) | **never written**, but for the AFC learning's sums (5439 +0x34, 16 bytes) and, on the E71 only, the AFC sub-range (5436 +0x12), saved the stock's way ([../hw/eefull-write.md](../hw/eefull-write.md)); calibration may be read |
 | EXIT | A3FC0000, 256 KiB | The stock's crash and turn-off log ([../hw/exit-crashlog.md](../hw/exit-crashlog.md); 28 % non-0xFF) | FW89 writes its own log there in the same format |
 

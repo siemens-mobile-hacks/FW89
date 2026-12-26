@@ -48,5 +48,6 @@ addresses (file offset + 0xA0000000).
 - Which bytecodes the ARM926EJ-S executes in hardware with this configuration (`fw89 java jazelle
   scan` answers it), and whether a thread switch ever clears JOSCR.CV (fact 15 shows it kept between
   two probe runs).
-- The Java heap's address range and size; the EL71's clock under Java; the display path of a
+- The Java heap's address range (its most is 0x380000 bytes, 3.5 MiB, at A8F6240C, read by `JVM_ObjectHeap_Create`
+  A00BB23C; EL71v45); the EL71's clock under Java; the display path of a
   MIDlet's frame.

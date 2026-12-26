@@ -443,7 +443,7 @@ settings and the time are kept.
 
 ## D51. Files works on POSIX paths and copies safely
 
-Files shows drives instead of paths, and hides the system folders. Copying, moving and deleting run on
+Files shows drives instead of paths. Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
 can't be deleted keeps the copy and says so. "Same name" ignores case and accents. Times on
 the card are local, as on a PC, and those on `/data` UTC. See [ui/README.md](ui/README.md#file-manager).
@@ -489,9 +489,9 @@ See [browser.md](browser.md#https-the-sdks-tls-client-sdksrctlsc-fw89tlsh).
 
 ## D60. The multi-tap editor's keys are the stock's
 
-The letter cycles are the EL71 firmware's own tables. FW89's own are the upper case of the Cyrillic
-table (the stock has none), the candidate strip and the symbol sheet's order. A short `#` changes the
-case and never reaches `123`, which is a held `#`; a held `*` changes the alphabet. See
+The letter cycles are the EL71 firmware's own tables. FW89's own are the candidate
+strip and the symbol sheet's order. A short `#` steps through the modes, `123` included, as the stock's; a
+held `#` lists them. See
 [ui/README.md](ui/README.md#multi-tap-editor).
 
 ## D61. phoneME's CLDC VM with FW89's own MIDP 2.0 ships with every build, which makes an image GPL-2.0
@@ -752,7 +752,7 @@ only as a test reference. [audiod.md](audiod.md#routing),
 ## D86. The phone sleeps through the SCCU as the stock does, with the radio on or off
 
 Below 6.5 MHz the idle thread enters the SCCU deep sleep, with the stock's sequence and values, only
-when every client (the PMIC watchdog, the OS timers, layer 1) gives at least 8 frames. The stock is
+when every client (the PMIC watchdog, the OS timers, layer 1) leaves more than 8 frames (the stock: 8 or more). The stock is
 matched in everything, including no sleep with a cable on the connector. Kept without a stock
 counterpart: a sleep ends 200 ms before the watchdog lease (D34) would run out, and the time across
 a sleep is measured rather than assumed, because whether the STM stops on a phone is unknown. With
