@@ -154,9 +154,12 @@ static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static fop *cancel_after_unlink;
 
 int __real_unlink(const char *path);
+static const char *vanishes; /* another program deletes it first */
 int __wrap_unlink(const char *path) {
 	if (fails())
 		return -1;
+	if (vanishes && !strcmp(path, vanishes))
+		__real_unlink(path);
 	int rc = __real_unlink(path);
 	pthread_mutex_lock(&gate);
 	if (cancel_after_unlink) {
@@ -386,6 +389,18 @@ static void test_copy_move_delete(void) {
 	CHECK(run(FOP_DELETE, at("moved"), NULL, &p) == 0);
 	CHECK(!exists(at("moved")));
 	CHECK(p.index == 3);
+}
+
+/* A file that something else deletes out of the folder doesn't end the delete. */
+static void test_vanished(void) {
+	struct fop_progress p;
+	static char gone[FOP_PATH_MAX];
+	make_tree("going");
+	snprintf(gone, sizeof(gone), "%s", at("going/a.bin"));
+	vanishes = gone;
+	CHECK(run(FOP_DELETE, at("going"), NULL, &p) == 0 && !exists(at("going")));
+	vanishes = NULL;
+	CHECK(run(FOP_DELETE, at("going"), NULL, &p) == -ENOENT);
 }
 
 static void test_collisions(void) {
@@ -959,6 +974,7 @@ int main(int argc, char **argv) {
 	test_unique();
 	test_copy_move_delete();
 	test_move_across();
+	test_vanished();
 	test_collisions();
 	cancel_removal(NULL);
 	test_cancel();

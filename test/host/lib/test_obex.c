@@ -61,8 +61,23 @@ int __wrap_chmod(const char *path, mode_t mode) {
 int __real_rename(const char *from, const char *to);
 static int renames_left = -1; /* before the cut; -1: none */
 
+/* The card is another volume, and what is written to it can't be stored. */
+static int two_volumes, sync_fails;
+
+int __real_fsync(int fd);
+int __wrap_fsync(int fd) {
+	if (!sync_fails)
+		return __real_fsync(fd);
+	errno = EIO;
+	return -1;
+}
+
 int __wrap_rename(const char *from, const char *to) {
 	struct stat st;
+	if (two_volumes) {
+		errno = EXDEV;
+		return -1;
+	}
 	if (renames_left == 0) {
 		errno = EIO;
 		return -1;
@@ -662,7 +677,16 @@ static void test_server(void) {
 	CHECK_INT(move(&s, "copy", "/Data/Misc/big2.bin", "/Data/big3.bin"), OBEX_RSP_SUCCESS);
 	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/Data/Misc/big2.bin"), OBEX_RSP_FORBIDDEN);
 	CHECK_INT(move(&s, "move", "/Data/Misc/nosuch", "/Data/Misc/nosuch2"), OBEX_RSP_NOT_FOUND);
+	/* To the other volume: the original goes only once the copy is stored. */
+	two_volumes = sync_fails = 1;
+	CHECK(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin") != OBEX_RSP_SUCCESS);
+	snprintf(path, sizeof(path), "%s/big3.bin", data_dir);
+	CHECK(stat(path, &st) == 0 && st.st_size == sizeof(big));
+	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);
+	CHECK(stat(path, &st) != 0);
+	sync_fails = 0;
 	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin"), OBEX_RSP_SUCCESS);
+	two_volumes = 0;
 	CHECK_INT(move(&s, "move", "/Data/Misc/../x", "/Data/y"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(move(&s, "frob", "/Data/Misc/a.txt", "/Data/y"), OBEX_RSP_NOT_IMPLEMENTED);
 	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);

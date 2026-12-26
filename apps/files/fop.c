@@ -315,8 +315,9 @@ static int remove_at(char *path, size_t n, unsigned depth, fop *op) {
 	struct stat st;
 	if (op && atomic_load(&op->cancel))
 		return -ECANCELED;
+	/* What another program has deleted out of the folder meanwhile doesn't stop the rest. */
 	if (lstat(path, &st) != 0)
-		return -errno;
+		return depth && errno == ENOENT ? 0 : -errno;
 	if (!S_ISDIR(st.st_mode)) {
 		if (op && op->kind == FOP_DELETE) {
 			pthread_mutex_lock(&op->lock);
@@ -324,7 +325,7 @@ static int remove_at(char *path, size_t n, unsigned depth, fop *op) {
 			snprintf(op->p.item, sizeof(op->p.item), "%s", base_name(path));
 			pthread_mutex_unlock(&op->lock);
 		}
-		int err = unlink(path) == 0 ? 0 : -errno;
+		int err = unlink(path) == 0 || (depth && errno == ENOENT) ? 0 : -errno;
 		if (op && op->kind == FOP_DELETE && !err) {
 			pthread_mutex_lock(&op->lock);
 			op->p.done += (uint64_t)st.st_size;

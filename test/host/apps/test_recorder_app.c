@@ -269,6 +269,14 @@ static void test_card(void) {
 	CHECK(g.list->rows == 1 && focus == 0);
 	make_recording();
 	CHECK(shows(focus, "2026-12-07 14.41.wav") && !g.e[focus - 1].card);
+	/* The limit is in characters, not in bytes: 100 letters of two bytes fit on the phone. */
+	char russian[256] = "";
+	for (int i = 0; i < 100; i++)
+		strcat(russian, "Ж");
+	rename_to(russian);
+	strcat(russian, ".wav");
+	CHECK(shows(focus, russian));
+	rename_to("2026-12-07 14.41");
 	/* The card's recordings come in around the focused one. */
 	card(true);
 	CHECK(g.n == 4 && shows(focus, "2026-12-07 14.41.wav") && !g.e[focus - 1].card);

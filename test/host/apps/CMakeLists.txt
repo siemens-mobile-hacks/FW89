@@ -185,6 +185,7 @@ add_executable(test_disk_usage_app test_disk_usage_app.c "${FW89_ROOT}/apps/disk
 	"${FW89_ROOT}/apps/files/fop.c" "${FW89_ROOT}/sdk/src/text.c")
 target_include_directories(test_disk_usage_app PRIVATE "${FW89_ROOT}/apps/disk_usage")
 target_link_options(test_disk_usage_app PRIVATE -Wl,--wrap=readdir)
+target_link_libraries(test_disk_usage_app PRIVATE fw89_text)
 add_executable(test_recorder_app test_recorder_app.c "${FW89_ROOT}/apps/recorder/wav.c"
 	"${FW89_ROOT}/sdk/src/ima.c" "${FW89_ROOT}/services/encode/src/ima.c")
 target_include_directories(test_recorder_app PRIVATE "${FW89_ROOT}/apps/recorder"

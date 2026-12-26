@@ -367,7 +367,7 @@ static void delete_poll(void *ctx) {
 	fw89_progress_close(g.top);
 	g.rescan_tries = 0;
 	rescan(NULL);
-	if (!err || err == -ENOENT) {
+	if (!err || (err == -ENOENT && mounted(g.drive))) {
 		forget(n);
 		fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
 		return;
@@ -379,7 +379,7 @@ static void delete_poll(void *ctx) {
 		fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
 	else if (err == -EROFS && g.drive == CARD)
 		fw89_error(fw89_tr("files.err_readonly"));
-	else if (err == -EIO || err == -ENODEV)
+	else if (err == -EIO || err == -ENODEV || err == -ENOENT)
 		error(err);
 	else
 		fw89_error(fw89_tr("files.cant_delete"));
