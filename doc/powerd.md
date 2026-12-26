@@ -230,11 +230,11 @@ long time keeps the offset learned at its start, so a heavy load running at the 
 minutes keeps the level high until the next rest. The level can fall several points at one
 measurement, as the stock's does.
 
-**Emulator levels:** the tests run at `tools/emu/emu.py`'s 3800 mV: EL71 3802 mV → 52 % with its adapted cut-off, S75
-3772 mV → 37 %, S68 3831 mV → 64 %. At 3700 mV: EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV →
-capacity 11 → 13 %; S68 3631 mV → capacity 3 → 3 %, low, not empty. The stock EL71 shows 15 % at its
-own reading of 3746 mV (fact 23), with its adapted cut-off; the stock S68 shows 2 % at the same
-3631 mV and runs on (fact 27).
+**Emulator levels:** the tests run at `tools/emu/emu.py`'s 3800 mV, each with the cut-off its
+dump's stock learned: EL71 3802 mV → 52 %, S75 3772 mV → 37 %, S68 3830 mV → 63 %. At 3700 mV:
+EL71 3715 mV → capacity 15 → 18 %; S75 3686 mV → capacity 11 → 13 %; S68 3631 mV → capacity 3 → 3
+%, low, not empty. The stock EL71 shows 15 % at its own reading of 3746 mV (fact 23), with its
+adapted cut-off; the stock S68 shows 2 % at the same 3631 mV and runs on (fact 27).
 
 **The empty voltage** (`src/cutoff.c`; hw/battery.md facts 48-51) adapts to the phone's battery as the
 stock's does. powerd starts with the pair of cut-offs it learned itself (`/data/fw89var/settings/battery`),
