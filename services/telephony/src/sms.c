@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <siegsm/l23/osmo_l23_fdn.h>
 #include <siegsm/l23/osmo_l23_sms.h>
 #include <siegsm/l23/osmo_l23_sim.h>
 #include <safefile/safefile.h>
@@ -393,6 +394,11 @@ int telephony_sms_submit_report(const char *number, const char *text, unsigned m
 		telephony_diag_event(DIAG_SMS_REFUSED, "-ENETDOWN (%s)",
 		                     telephony_radio_on() ? "not registered" : "radio off");
 		return -ENETDOWN;
+	}
+	rc = osmo_l23_fdn_check(number);
+	if (rc) {
+		telephony_diag_event(DIAG_SMS_REFUSED, "%d (fixed dialling)", rc);
+		return rc;
 	}
 	strcpy(msg.number, number);
 	strcpy(msg.text, text);

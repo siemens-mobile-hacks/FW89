@@ -100,6 +100,8 @@ int telephony_ussd_send(const char *code, uint32_t *id) {
 		*id = next;
 	}
 	pthread_mutex_unlock(&lock);
+	if (rc == -EACCES)
+		telephony_diag_event(DIAG_USSD_REFUSED, "-EACCES (fixed dialling)");
 	return rc;
 }
 

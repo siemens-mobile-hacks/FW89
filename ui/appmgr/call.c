@@ -446,6 +446,10 @@ const char *ui_call_refusal(int err) {
 		                                                 "ui.call_not_registered";
 	if (err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN)
 		return "ui.call_no_network";
+	if (err == -EACCES)
+		return "ui.call_fixed";
+	if (err == -EAGAIN)
+		return "ui.call_sim_reading";
 	return "ui.call_failed";
 }
 

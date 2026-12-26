@@ -104,7 +104,8 @@ int fw89_telephony_sim_lock(struct fw89_sim_lock *out) {
 		return -EIO;
 	memcpy(&l, reply.data, sizeof(l));
 	*out = (struct fw89_sim_lock){.pin_on = l.pin_on, .pin_tries = l.pin_tries,
-	        .puk_tries = l.puk_tries, .pin2_tries = l.pin2_tries, .puk2_tries = l.puk2_tries};
+	        .puk_tries = l.puk_tries, .pin2_tries = l.pin2_tries, .puk2_tries = l.puk2_tries,
+	        .fdn = l.fdn};
 	return 0;
 }
 

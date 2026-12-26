@@ -29,6 +29,9 @@ static const char *failure(int error) {
 		if (ui_status.registration == FW89_REG_UNREGISTERED)
 			return ui_tr(ui_call_refusal(-ENETUNREACH));
 		return ui_tr("ui.call_no_network");
+	case -EACCES:
+	case -EAGAIN:
+		return ui_tr(ui_call_refusal(error));
 	case -EPERM:
 		return ui_tr("messages.disabled");
 	case -EBUSY:

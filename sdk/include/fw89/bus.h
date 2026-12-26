@@ -211,6 +211,8 @@ int fw89_telephony_sim_code(enum fw89_sim_code op, const char *now, const char *
 struct fw89_sim_lock {
 	int8_t pin_on; /* 1: the SIM asks for the PIN at its start */
 	int8_t pin_tries, puk_tries, pin2_tries, puk2_tries; /* left; 0: blocked */
+	int8_t fdn; /* 1: fixed dialling is on: calls, SMS and codes only to the SIM's own list, others
+	               are refused with -EACCES, and with -EAGAIN until the list is read */
 };
 
 /* 0, or an error of fw89_telephony_sim_code(). */

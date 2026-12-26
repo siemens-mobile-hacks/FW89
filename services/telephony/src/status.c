@@ -26,6 +26,7 @@
 
 #include <bus/bus.h>
 #include <siegsm/l23/osmo_l23_call.h>
+#include <siegsm/l23/osmo_l23_fdn.h>
 #include <siegsm/l23/osmo_l23_sim.h>
 #include <siegsm/l23/osmo_l23_status.h>
 #include <platform/board.h>
@@ -351,6 +352,10 @@ static const char *dial_refusal(int err) {
 		return "bad number";
 	if (err == -EBUSY)
 		return "busy";
+	if (err == -EACCES)
+		return "fixed dialling";
+	if (err == -EAGAIN)
+		return "sim being read";
 	if (telephony_status(&now) != 0)
 		return "no stack";
 	switch (now.registration) {
@@ -477,7 +482,8 @@ static void unblock_request(const struct bus_msg *req, int len) {
 static struct telephony_sim_lock sim_lock(void) {
 	return (struct telephony_sim_lock){.pin_on = (int8_t)l1_pin_on(),
 	        .pin_tries = (int8_t)l1_pin_tries(), .puk_tries = (int8_t)l1_puk_tries(),
-	        .pin2_tries = (int8_t)l1_pin2_tries(), .puk2_tries = (int8_t)l1_puk2_tries()};
+	        .pin2_tries = (int8_t)l1_pin2_tries(), .puk2_tries = (int8_t)l1_puk2_tries(),
+	        .fdn = (int8_t)osmo_l23_fdn_state()};
 }
 
 /* The SIM's answer is known before it is asked. */

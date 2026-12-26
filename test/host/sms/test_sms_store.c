@@ -294,6 +294,12 @@ int osmo_l23_sms_memory_available(void) {
 	return 0;
 }
 
+static int fdn;
+int osmo_l23_fdn_check(const char *number) {
+	assert(number);
+	return fdn;
+}
+
 int osmo_l23_sms_send(uint32_t id, const char *number, const struct siegsm_sms_data *data) {
 	assert(id && !strcmp(number, "+1001"));
 	submitted++;
@@ -328,6 +334,15 @@ static void first(void) {
 	tx = true;
 	assert(telephony_sms_send("+1001", "test", &id) == -ENETDOWN);
 	radio = true;
+	/* Refused by the SIM's list: nothing is stored, the text stays with the app. */
+	struct telephony_sms none;
+	int stored = 0;
+	while (telephony_sms_get(stored, &none) == 0)
+		stored++;
+	fdn = -EACCES;
+	assert(telephony_sms_send("+1001", "test", &id) == -EACCES);
+	assert(submitted == 0 && telephony_sms_get(stored, &none) == -ENOENT);
+	fdn = 0;
 	assert(telephony_sms_send("+1001", "test", &id) == 0);
 	assert(telephony_sms_send("+1001", "test", &id) == -EBUSY);
 	assert(telephony_sms_delete(id) == -EBUSY);

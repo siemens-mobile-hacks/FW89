@@ -66,6 +66,7 @@ static int pin2_left = 3, puk2_left = 10, pin_on = 1, codes;
 static enum l23_sim_code last_code;
 int l1_pin2_tries(void) { return pin2_left; }
 int l1_puk2_tries(void) { return puk2_left; }
+int osmo_l23_fdn_state(void) { return 1; }
 int l1_pin_on(void) { return pin_on; }
 int osmo_l23_sim_code(enum l23_sim_code code, const char *now, const char *next) {
 	assert(!strcmp(now, "1234") && !next == (code == L23_SIM_PIN_ON || code == L23_SIM_PIN_OFF));
@@ -213,7 +214,7 @@ static void sim_codes(void) {
 	sim_lock_request(&m);
 	struct telephony_sim_lock l;
 	memcpy(&l, replied, sizeof(l));
-	assert(!reply && l.pin_on == 1 && l.pin_tries == 2 && l.puk2_tries == -1);
+	assert(!reply && l.pin_on == 1 && l.pin_tries == 2 && l.puk2_tries == -1 && l.fdn == 1);
 
 	static const char *const typed[] = {"**04*1234*5678*5678#", "**042*1234", "**05*12345678*1234*1234",
 	                                    "**052*", "**04"};

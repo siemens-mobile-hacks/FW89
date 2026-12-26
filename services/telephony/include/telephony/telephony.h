@@ -195,6 +195,7 @@ struct telephony_sim_code_result {
 struct telephony_sim_lock {
 	int8_t pin_on; /* 1: the SIM asks for the PIN at its start */
 	int8_t pin_tries, puk_tries, pin2_tries, puk2_tries;
+	int8_t fdn; /* 1: fixed dialling is on, only the numbers of the SIM's list pass */
 };
 
 /* A code that TS 22.030 6.6.2 gives the phone for the SIM's PINs (**04, **042, **05, **052),

@@ -133,6 +133,16 @@ block between messages.
   or `**05` are refused as calls and as USSD ([the dialler's](ui/README.md#calls)). Console:
   `telephony: pin change|pin2 change|pin2 unblock|pin on|pin off ok|wrong|blocked|not judged (N tries)`.
   Switching the PIN off needs the SIM's service 1, which the card itself checks.
+- **Fixed dialling:** the card decides ([stock](hw/stock-sim.md)). While its phone book (EF-ADN) is
+  invalidated, calls, SMS and codes only go to numbers that begin with an entry of EF-FDN; others are
+  refused with `-EACCES`, and with `-EAGAIN` until the list is read. Emergency numbers, `*#06#` and
+  the PIN codes always work, and an answer in an open USSD session isn't checked. A `+` in front only
+  matches an international entry; `00` isn't one. The IMSI and location files, which such a card
+  invalidates at each start, are rehabilitated when they are used, so it registers. What the card
+  doesn't tell refuses: a list that can't be read allows nothing. `fw89_telephony_sim_lock()` has the
+  state in `fdn`; switching it and editing the list (both need PIN2) have no function yet. Console:
+  `telephony: fixed dialling on`, `telephony: fixed dialling: N numbers`, `telephony: dial refused
+  -13 (fixed dialling)`.
 - **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both
   (`telephony: network time <utc> zone <minutes>`, `(none)` for what it left out). The service
   publishes `TELEPHONY_EVT_TIME` with the monotonic time of arrival, and the UI applies it
@@ -545,6 +555,7 @@ the network itself and must run alone, because the network's ports are fixed. Al
 | Script | Checks |
 |---|---|
 | `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters |
+| `sim_fixed_test.py` (`test/emu`) | A card with fixed dialling on: registers, and refuses calls and codes off its list |
 | `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
@@ -640,6 +651,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **Fixed dialling.** With it switched on in another phone, the SIM registers after switching on and
+  after GSM off and on, a listed number can be called and written to, and another gives *Fixed
+  dialling is on…*. A network's codes such as `*100#` need an entry of their own.
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.

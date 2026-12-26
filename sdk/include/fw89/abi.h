@@ -15,7 +15,7 @@
  *   fw89_status 1 87b16b43416a
  *   fw89_call 1 23d2795ccb44
  *   fw89_event 2 36084841293d
- *   fw89_sim_lock 1 fdcf32d6472e
+ *   fw89_sim_lock 1 3a5540f7988a
  *   fw89_transmit 1 7fe8b9828ab2
  *   fw89_surface 1 ab2ab4476547
  *   fw89_neigh 1 80993b28f416

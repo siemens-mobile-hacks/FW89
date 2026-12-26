@@ -1154,7 +1154,8 @@ int main(int argc, char *argv[]) {
 				const char *name;
 				int err;
 			} errs[] = {{"0", 0}, {"ENETDOWN", ENETDOWN}, {"ENETUNREACH", ENETUNREACH},
-			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM}};
+			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM},
+			            {"EACCES", EACCES}, {"EAGAIN", EAGAIN}};
 			unsigned i = 0;
 
 			while (i < sizeof(errs) / sizeof(errs[0]) && strcmp(av[3], errs[i].name))
