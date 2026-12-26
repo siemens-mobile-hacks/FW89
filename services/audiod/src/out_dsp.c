@@ -54,6 +54,7 @@ static void o_local(void *ctx, bool on) {
 /* Only the output thread accesses this clock. */
 static unsigned wireless;
 static struct lead lead;
+static atomic_uint sent_until; /* in ms, for the decoder's thread: what was sent is heard until then */
 
 static bool dsp_jobs;     /* the DSP synthesizes for the ARM too: more CPU than Helix takes */
 static bool wired_direct; /* direct output, 25 ms deep, to the phone's own outputs */
@@ -180,6 +181,7 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	wireless = sink_rate();
 	if (wireless) {
 		lead_again(&lead, now_ns(), live ? 0 : LEAD_NS, moving);
+		atomic_store(&sent_until, (unsigned)(lead_until(&lead) / 1000000));
 		moving = false;
 		meter_start(rate);
 		if (rate == wireless)
@@ -206,6 +208,16 @@ static void o_live(void *ctx, bool on) {
 static size_t o_queued(void *ctx) {
 	(void)ctx;
 	return wireless ? 0 : dsp_pcm_queued();
+}
+
+static uint32_t o_ahead_ms(void *ctx) {
+	(void)ctx;
+	if (wireless) {
+		int32_t left = (int32_t)(atomic_load(&sent_until) - (uint32_t)(now_ns() / 1000000));
+
+		return left > 0 ? (uint32_t)left : 0;
+	}
+	return meter.rate ? dsp_pcm_queued() * 500u / meter.rate : 0;
 }
 
 static size_t o_take_back(void *ctx, size_t max) {
@@ -249,6 +261,7 @@ static int bt_granule(const struct dsp_direct_granule *g, unsigned int *cookie, 
 static void pace(size_t n) {
 	uint64_t now = now_ns(), wait = lead_sent(&lead, now, (uint64_t)n * 500000000 / wireless);
 
+	atomic_store(&sent_until, (unsigned)(lead_until(&lead) / 1000000));
 	if (wait) {
 		nanosleep(&(struct timespec){.tv_nsec = wait}, NULL);
 		meter.idle += now_ns() - now;
@@ -806,6 +819,7 @@ static struct player_out_ops dsp_ops = {
         .volume = o_volume,
         .stop = o_stop,
         .queued = o_queued,
+        .ahead_ms = o_ahead_ms,
         .take_back = o_take_back,
         .live = o_live,
         .back_max = DSP_PCM_DEPTH_MAX * 640u,

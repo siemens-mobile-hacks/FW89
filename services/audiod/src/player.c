@@ -34,6 +34,7 @@
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
 #define QUEUE_LOW_MS  25     /* below this much in the output's queue a block goes out unfinished */
+#define SENT_LOW_MS   60     /* the same for a headset, where some of it is still to be encoded and sent */
 #define EQ_PAST       40u    /* blocks whose EQ state is kept, more than the output takes back */
 struct jq_entry {
 	uint16_t words; /* JQ_WRAP: the next entry is at the start */
@@ -563,7 +564,9 @@ static bool dec_fill_start(struct player *p, const struct track *t) {
 
 /* Called with the lock held, after each chunk. */
 static void dec_overload(struct player *p, uint32_t now, uint32_t busy, unsigned int rate) {
-	if (overload_add(&p->overload, now, busy, (uint32_t)((p->wr - p->rd) * 1000 / rate)))
+	uint32_t ahead = p->running && p->cfg.out->ahead_ms ? p->cfg.out->ahead_ms(p->cfg.out_ctx) : 0;
+
+	if (overload_add(&p->overload, now, busy, (uint32_t)((p->wr - p->rd) * 1000 / rate), ahead))
 		printf("audiod: decoder %s\n",
 		        p->overload.known ? "overloaded, at times below the UI" : "keeps up again");
 }
@@ -1635,6 +1638,13 @@ static bool voice_differs(const struct player *p, const struct player_voice *now
 	       now->muted != p->voice.muted;
 }
 
+/* What was written goes on being heard: silence now would be a gap where a late block isn't. */
+static bool out_can_wait(const struct player *p, unsigned int rate) {
+	if (p->hold)
+		return p->cfg.out->queued(p->cfg.out_ctx) > (size_t)rate * 2 * QUEUE_LOW_MS / 1000;
+	return p->cfg.out->ahead_ms && p->cfg.out->ahead_ms(p->cfg.out_ctx) > SENT_LOW_MS;
+}
+
 static void *output_main(void *arg) {
 	struct player *p = arg;
 	struct loop_guard guard = {0};
@@ -1932,12 +1942,10 @@ static void *output_main(void *arg) {
 		if (play) {
 			/* Half a block of waiting still leaves the queued block playing. */
 			unsigned int budget = (unsigned int)(frames * 500 / rate), waited = 0;
-			size_t low = (size_t)rate * 2 * QUEUE_LOW_MS / 1000;
 
 			while (playable(p, frames) < frames && playable(p, frames) == p->wr - p->rd &&
 			        !p->eos && !p->drop && p->state == AUDIOD_PLAYING && !p->quit &&
-			        (waited < budget || p->cfg.offline ||
-			                (p->hold && p->cfg.out->queued(p->cfg.out_ctx) > low))) {
+			        (waited < budget || p->cfg.offline || out_can_wait(p, rate))) {
 				timed_wait(&p->out_cv, &p->mu, 2);
 				waited += 2;
 			}

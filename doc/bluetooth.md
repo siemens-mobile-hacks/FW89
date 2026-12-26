@@ -177,7 +177,8 @@ routes.
   the time's music went out and the controller had no free buffer for at least half of it. After 15 s
   without that the next higher rate gets a try, later each time it fails soon. The log has
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
-  for the time of a full queue drops that sound; the player pauses only after ten in a row.
+  for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
+  encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.
 - **AVRCP**: every track attribute a headset asks for is answered, with an empty value.
 - **AVRCP**: target and controller, with the play status and its changes for the headset (AVRCP 1.3's
   questions are logged as `bluetooth: headset asks <PDU>`; the track's name and times are left empty); Play, Pause, Stop, Next, Previous and volume. Next and Previous

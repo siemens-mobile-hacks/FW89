@@ -32,6 +32,11 @@ static inline void lead_again(struct lead *l, uint64_t now, uint64_t ns, bool go
 	l->low_ms = UINT32_MAX;
 }
 
+/* When the headset has played all that was sent. */
+static inline uint64_t lead_until(const struct lead *l) {
+	return l->next + l->ns;
+}
+
 /* Sound of LENGTH has been sent at NOW: how long to wait before the next. */
 static inline uint64_t lead_sent(struct lead *l, uint64_t now, uint64_t length) {
 	if (now > l->next + (l->ns ? l->ns : LEAD_FORGET_NS)) {

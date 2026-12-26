@@ -614,6 +614,11 @@ emu_tests() {
 				test/emu/playback_test.py --no-build --output "$mode" --kinds mp3 --loads keys,hold --seconds 40
 		fi
 	done
+	# Standing still for 3 s while flash is written: whole again within 1.5 s.
+	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-stop "* ]]; then
+		emu_test playback-stop el71 '^(mp3|air|FAIL|playback)' \
+			test/emu/playback_test.py --no-build --output aac --kinds mp3 --loads data --seconds 60 --air 3000,15
+	fi
 	for mode in reconnect readonly gamepad incoming inbox restart; do
 		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" bluetooth-$mode "* ]]; then
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"

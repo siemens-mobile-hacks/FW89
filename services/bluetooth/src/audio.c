@@ -545,23 +545,28 @@ void avdtp_starved(unsigned us) {
 unsigned avdtp_wait(void) {
 	unsigned wait = UINT_MAX;
 	struct stream *s = stream;
-	/* An open encoder keeps the apps store from writing. */
-	if (s && s->enc) {
-		if (now_ms() - s->encoded_at >= ENCODER_IDLE_MS) {
-			aacenc_close(s->enc);
-			s->enc = NULL;
-		} else
-			wait = ENCODER_IDLE_MS;
-	}
+	bool sound = false;
 	pthread_mutex_lock(&mu);
 	if (s && s->playing) {
 		unsigned available = (s->head - s->tail) / 2;
+		sound = available >= 1024;
 		if (s->length || s->pending_bytes)
 			wait = 1;
 		else if (available >= (s->aac ? 1024u : 128u))
 			wait = partial(s, available, SIZE_MAX) ? PARTIAL_MS : 1;
 	}
 	pthread_mutex_unlock(&mu);
+	/* An open encoder keeps the apps store from writing. While sound waits for the radio the music goes
+	 * on: loading the encoder again would take the CPU that the headset's buffer needs. */
+	if (s && s->enc) {
+		if (sound)
+			s->encoded_at = now_ms();
+		if (now_ms() - s->encoded_at >= ENCODER_IDLE_MS) {
+			aacenc_close(s->enc);
+			s->enc = NULL;
+		} else if (wait > ENCODER_IDLE_MS)
+			wait = ENCODER_IDLE_MS;
+	}
 	return wait;
 }
 

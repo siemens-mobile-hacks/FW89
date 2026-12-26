@@ -233,8 +233,9 @@ behind the UI, and the output thread raises a chunk still being decoded at 80 as
 falls under its threshold.
 
 **Overload** (`services/audiod/src/overload.h`). A decoder that was busy for 75 % of 500 ms, has less than
-200 ms ready and gained less than 30 ms can't keep up. The next 500 ms then decode below the UI, so that
-the UI and video aren't starved, and the 500 ms after that above it again.
+200 ms in the ring and gained less than 30 ms, twice in a row, can't keep up. The next 500 ms then decode
+below the UI, so that the UI and video aren't starved, and the 500 ms after that above it again. That goes
+on until there is a gain.
 
 - Only chunks that ran above the UI count as busy, without the time spent waiting for the card or a
   feed's next packet. Below the UI a chunk takes as long as the UI likes: if that counted, a page that
@@ -248,6 +249,9 @@ the UI and video aren't starved, and the 500 ms after that above it again.
   (its slowest read is an atomic) nor the DSP's (no 2× filter while direct output plays).
 - A decoder that gains keeps up, however busy it looks: its time includes the threads above it, and a
   headset's AAC encoder takes half the CPU.
+- The gain is of all the sound ahead: the ring, the output's queue and the headset's buffer. After the
+  radio stood still the last two fill first, from the ring. A program that writes flash meanwhile would
+  otherwise take the CPU they need, and the sound would stay broken for as long as it writes.
 
 The reported decode time is elapsed time, waits included. See [video.md](video.md#speed) for the stress
 test.
@@ -277,8 +281,9 @@ test.
 - **The output's queue:** 32 blocks (232 ms at 44.1 kHz stereo) lie ready for the DSP's interrupt,
   below.
 - **Stalls:** the host test stalls the file reads in real time: 1.2 s gives no underrun, 4 s gives
-  354 ms of silence. An underrun waits at most half a block for data, then writes silence and counts
-  it.
+  354 ms of silence. While the output's queue holds 25 ms, or a headset 60 ms (`ahead_ms`), a block
+  waits for the decoder: late isn't heard. Below that it waits half a block at most, then the rest is
+  silence and is counted.
 - **Output errors:** a write error pauses playback and closes the output, since a failed PCM write
   can still hold the DSP route and make the next start fail with -EBUSY. A Bluetooth sink that goes
   away does the same, so music never moves from the headset to the loudspeaker by itself. After 50
@@ -758,7 +763,7 @@ interpolation phases.
 | 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
 
 - **Emulator, under load** (`test/emu/playback_test.py`, "Playback under load"): check.sh's `playback`,
-  `playback-radio`, `playback-controls`, `playback-sbc` and `playback-aac`.
+  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac` and `playback-stop`.
 - **Emulator, CPU** (`test/emu/bt_cpu_bench.py`): the threads' share for each codec, wired, over SBC
   and AAC, and with `--profile` the functions.
 

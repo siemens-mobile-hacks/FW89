@@ -1766,6 +1766,11 @@ static void test_player_busy_ui(void) {
 	fakeout_free(&fo);
 }
 
+static uint32_t headset_full(void *ctx) {
+	(void)ctx;
+	return 250;
+}
+
 static void test_player_realtime(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -1905,6 +1910,30 @@ static void test_player_realtime(void) {
 	player_get_stats(p, &ps);
 	CHECK(hk.done && ps.underruns > 0 && ps.underrun_ms > 200);
 	printf("4 s stall: %u underruns, %u ms of silence\n", ps.underruns, ps.underrun_ms);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* The same while a headset still has sound: the block comes late, not silent. */
+	struct player_out_ops full = fakeout_ops;
+
+	full.ahead_ms = headset_full;
+	fakeout_init(&fo, 640, true);
+	player_ops = &full;
+	p = make_player(&fo, &ev, false, 0);
+	player_ops = &fakeout_ops;
+	memset(&hk, 0, sizeof(hk));
+	hk.at = 4 * 176400;
+	hk.ms = 4000;
+	player_set_read_hook(p, stall_hook, &hk);
+	CHECK_INT(player_open(p, 0, wpath("long.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 30000), 0);
+	player_get_stats(p, &ps);
+	CHECK(hk.done);
+	CHECK_INT(ps.underruns, 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 352800);
+	same_signal(out, 0, 352800, 44100, 2, "stall, headset");
+	free(out);
 	player_destroy(p);
 	fakeout_free(&fo);
 

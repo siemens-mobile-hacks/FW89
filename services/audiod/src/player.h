@@ -71,6 +71,7 @@ struct player_out_ops {
 	 * many. live(): before start(), whether the stream needs a short delay instead (a video, a
 	 * game, a beep alone). back_max: the most take_back() can return. */
 	size_t (*queued)(void *ctx);
+	uint32_t (*ahead_ms)(void *ctx); /* or NULL: written and not heard yet, a headset's buffer included */
 	size_t (*take_back)(void *ctx, size_t max);
 	void (*live)(void *ctx, bool on);
 	size_t back_max;
