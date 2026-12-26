@@ -213,12 +213,13 @@ powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 | | EL71 | S75 | S68 |
 |---|---|---|---|
 | stock: sleeps, median frames asked, oscillator off | 184, 95, 64.3 % | 267, 95, 91.2 % | 267, 95, 89.9 % |
-| FW89, screen on / off: SCCU residency | 87 / 88 % | 87 / 87 % | 87 / 88 % |
-| FW89, screen off: sleeps / paging periods | 1548 / 1275 | 1551 / 1277 | 1549 / 1276 |
-| FW89, on / off: own blocks decoded; bad CRC, lost | 640 / 1277; 0, 0 | 642 / 1280; 0, 0 | 641 / 1277; 0, 0 |
-| FW89, on / off: abandoned sleeps | 0 / 0 | 1 / 0 | 0 / 0 |
-| FW89: PMIC watchdog gaps (emulator's window 0.372–2.954 s) | 0.45–0.91 s | 0.45–0.92 s | 0.45–0.49 s |
-| FW89, screen off: blocks ended after 1 / 2 bursts | 13 / 1284 | 13 / 1287 | 13 / 1284 |
+| FW89, screen on / off: SCCU residency | 89 / 89 % | 89 / 89 % | 89 / 90 % |
+| FW89, screen off: sleeps / paging periods | 1567 / 1279 | 1567 / 1276 | 1574 / 1284 |
+| FW89, on / off: own blocks decoded; bad CRC, lost | 648 / 1283; 0, 0 | 651 / 1279; 0, 0 | 650 / 1285; 0, 0 |
+| FW89, on / off: abandoned sleeps | 0 / 0 | 0 / 0 | 0 / 0 |
+| FW89, screen on: PM_RF2_EN low | 94.5 % | 94.5 % | never |
+| FW89: PMIC watchdog gaps (emulator's window 0.372–2.954 s) | 0.45–0.93 s | 0.45–0.94 s | 0.45–0.91 s |
+| FW89, screen off: blocks ended after 1 / 2 bursts | 11 / 1292 | 14 / 1285 | 14 / 1292 |
 
 The clock stays within 1 s of the RTC. The stock EL71's lower figure is its two long awake
 stretches (fact 38). About one sleep in five ends at an OS timer (the watchdog's check, powerd's
