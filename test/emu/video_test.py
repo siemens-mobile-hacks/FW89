@@ -19,7 +19,7 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
     the global display setting on EL71 and S75.
   - --only aac: stereo AAC at 44.1 kHz plays to its end with the tones in the capture, its
     frames synthesized by aac-dsp's DSP jobs.
-  - --only fir: default stereo AAC at 22.05 kHz uses the DSP for interpolation.
+  - --only fir: stereo AAC at 22.05 kHz uses the DSP for interpolation (audio.dsp_decoders = 2).
     Both tests check both tones in the output.
   - --only opus: stereo Opus at 48 kHz with MPEG-4 video. Checks the PCM
     output, the duration and the number of pictures reaching the screen.
@@ -1125,6 +1125,10 @@ def main():
                 '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     make_card(card, work / 'clips')
+    if a.only in ('aac', 'fir'):  # by default the ARM decodes and interpolates
+        cfg = work / 'fw89-test.cfg'
+        cfg.write_text('audio.dsp_decoders = 2\n')
+        files_test.mtools(['mcopy', '-i', gen.part_spec(card), str(cfg), '::'])
     v = Video(a, name)
     default = 'on' if a.board == 'el71' else 'off'
     wanted = default if a.only == 'modes' else 'on' if a.yuv else 'off'

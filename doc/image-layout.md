@@ -20,7 +20,7 @@ would pack them in order, and one longer function would move all that follow and
 
 It takes about 4 s. The build needs no earlier build, only the file in the repository.
 
-**Without a file,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source
+**With an empty file or none,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source
 changed in the last 60 days, what changes most at the end, next to the free room, so that changes and additions
 share erase blocks. `sdk/layout-order.txt` has the number of days for each source; `tools/sdk/layout.py
 order` writes it from the git history. It is read only then, and needs to be written again only before an
@@ -83,7 +83,7 @@ additions elsewhere. So `tools/kit.py` makes no install files from an image with
 `scripts/check.sh` fails on main (`tools/sdk/layout.py check BUILD…`, D204). A plain build doesn't
 stop: the script needs it to save anything.
 
-**To lay out an image anew** (after a large removal, or to close gaps) run `tools/sdk/layout.py order`, delete
+**To lay out an image anew** (after a large removal, or to close gaps) run `tools/sdk/layout.py order`, empty
 the image's file and run the script.
 The next update then rewrites the whole image.
 

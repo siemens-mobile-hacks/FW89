@@ -63,6 +63,7 @@
 #define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
+#define DSP_HELD_MS     60000u /* the same with the screen on, where the user mostly stays */
 #define DSP_FREE_MS     4000u /* the DSP stays ready for the next sound (doc/hw/dsp-boot.md fact 13) */
 #define TEST_CFG        FW89_VAR "/powerd-test.cfg"
 #define CHARGE_LOG_MAX  65536L
@@ -850,8 +851,10 @@ static void dsp_idle(uint32_t now) {
 		P.dsp_armed = false;
 		return;
 	}
-	if (!dark && info.held)
+	if (!dark && info.held) {
+		P.dsp_next = now + DSP_HELD_MS;
 		return;
+	}
 	if (!info.held && info.free_ms < DSP_FREE_MS && !P.dsp_now) {
 		P.dsp_next = now + DSP_FREE_MS - info.free_ms;
 		return;

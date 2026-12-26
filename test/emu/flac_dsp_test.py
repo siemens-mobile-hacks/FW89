@@ -59,7 +59,7 @@ GAP_MAX_MS = 5.0
 PURITY_MIN = 0.98  # per 20 ms window; 0.93 is a 100-sample jump, 0.996 a single sample
 TIME_FIXTURE = 'flac_16_44k_st.flac'
 SINE_PAD_S = 0.25  # silence before and after, so two plays are apart in the capture
-FIXTURE_VERSION = 2  # bump when the sine or the selection changes
+FIXTURE_VERSION = 3  # bump when the sine, the selection or the test settings change
 DECODE = re.compile(r'decode: backend=(\S+) us=(\d+) dsp_frames=(\d+) dsp_refused=(\d+) '
                     r'dsp_us=(\d+) dsp_run_us=(\d+) slices=(\d+) max_slice_us=(\d+)')
 FLAC_INFO = re.compile(r'dsp-info: flac available=(\d) frames=(\d+) refused=(\d+) slices=(\d+) '

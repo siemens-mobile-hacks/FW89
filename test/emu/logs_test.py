@@ -483,7 +483,10 @@ def damaged(a, phone, name, failures):
     emu_ok('stop', name)
     checked_after(a, name, 3, seq, failures)
     after = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
-    lost = [x[0] for x in before.exits() if x[2] != 1 and x[0] not in [y[0] for y in after.exits()]]
+    # Without room for all, only the oldest read ones may go (doc/logs.md).
+    kept = [y[0] for y in after.exits()]
+    lost = [x[0] for x in before.exits() if x[2] != 1 and x[0] not in kept and
+            (x[1] == 0xF8 or not kept or x[0] > min(kept))]
     if lost:
         failures.append(f'a damaged EXIT: crashes {lost} are gone')
     print(f'logs: EXIT damaged at 0x{at:x}: {len(after.exits())} of {len(before.exits())} records kept',

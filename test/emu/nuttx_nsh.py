@@ -174,7 +174,8 @@ def check_fw89(con, a, failures):
         # The telephony stack (every FW89 image, D66) logs and reports while the rest is idle:
         # its own lines, "telephony: ..." and Osmocom's "<00xx> file:line ..." or "DMM INFO ...",
         # and the CPU clock changes its layer 1 and SIM ask for ("cpu: ... by=l1").
-        other = [line for line in ANSI.sub('', con.text()[before:]).splitlines()
+        # Not the last line while the console is inside it.
+        other = [line for line in ANSI.sub('', con.text()[before:]).rpartition('\n')[0].splitlines()
                  if line.strip() and not STACK_LINE.match(line.strip())]
         if other:
             failures.append(f'output while idle: {other[0][:80]!r}')
