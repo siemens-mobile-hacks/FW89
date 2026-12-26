@@ -104,7 +104,7 @@ Check a size, a checksum or an end mark; for a format without one, accept a `.tm
 ## Recording sound
 
 The microphone is `fw89/audio.h`'s capture (SDK 0.53, [../doc/audiod.md](../doc/audiod.md)): mono
-16-bit PCM at 16 kHz (`FW89_CAPTURE_RATE_WIDE`, SDK 0.76) or 8 kHz in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a
+16-bit PCM at 16 kHz (`FW89_CAPTURE_RATE_WIDE`, SDK 0.77) or 8 kHz in 20 ms blocks, each with the `CLOCK_MONOTONIC` time the phone saw it, so a
 recorder can line the sound up with pictures or notice a lost block (a jump in the times). Capturing
 has the audio path to itself: it stops playback, playback and beeps are refused (-EBUSY) until it
 stops, and a call ends it (`read` returns -EINTR). The capture calls are the exception to the
