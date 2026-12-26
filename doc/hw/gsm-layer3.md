@@ -40,7 +40,7 @@ it when the connection ends.
 | Lists of refused areas | both cleared every **43200 s** (12 h), counted from the start or the SIM's removal | A0D4345A, A0D434B0 |
 | Search for a better network | automatic selection only; first after **120 s**, then every *n* × 6 minutes with *n* from the SIM. Above 80 *n* becomes 10; 0 means never | A0DA7C6A, A0CE934C, A0E398E6 |
 | What is better | in the home country the home network; elsewhere an entry of the user's or operator's list for the same country before the present network's, unless forbidden | A0DA7B04 |
-| Same country | the same MCC, or both in the North American range | plmn_is_same_country |
+| Same country | the same MCC, or both in the North American range | A0CE4E72 |
 | No last network | the candidates start with the home network | A0CE8856 |
 | Order | last network, its equivalents, home network, user's list, operator's list, strong ones at random, the rest. In a search for a better network the first two are left out | A0CE8856 |
 | Equivalent networks | taken from LOCATION UPDATING ACCEPT or a GPRS accept, at most five, without forbidden ones; an accept without a list clears them | A0CC9824, A0E38EEA |
@@ -54,3 +54,6 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | Subject | What the stock does | Addresses |
 |---|---|---|
 | T310 | **30 s** from CALL PROCEEDING to ALERTING, not started when the last progress description is 1, 2 or 64 (the network's own tones); PROGRESS stops it | A0EFFEAC, A0E2A4C8, A0F002F6, A0F0058A |
+| No answer to SETUP | RELEASE COMPLETE with cause **102** | A0E2B1E4 |
+| No answer to DISCONNECT | RELEASE, with the stored cause or **102** | A0E2AA7E |
+| No answer to RELEASE | repeated once after **30 s** (T308); after another 30 s the call is dropped | A0E2AA7E |
