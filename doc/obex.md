@@ -186,7 +186,7 @@ stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 | PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule: the stock's for a failed write is not known) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files, a folder is C3; across volumes a move copies and deletes |
-| Attributes (0x38) | A0 when the target exists, no effect |
+| Attributes (0x38) | The user's and the group's permissions as a listing has them, each in quotes: `"RWD""R"`, the group's may be missing. No W is read-only, no R hidden, no D system; the group's R is the archive bit, ignored. A0 only if the file then has what was asked for. FW89 has no hidden or system files, and sieffs and FAT under NuttX keep no read-only mark, so there everything but R, W and D gives C4, as does a parameter that can't be read |
 | Names | UTF-16; `:` `/` `\` `..`, a path over 511 bytes and a name the file system refuses as too long C4 |
 
 FW89 writes every BODY and END-OF-BODY fragment of a PUT in packet order. LENGTH is
@@ -255,7 +255,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | `AT^SQWE=1` | BFC mode | ERROR |
 | A letter in OBEX mode without a session | start of a packet | back to AT |
 | Printable garbage before `AT` (`+++AT`) | not echoed | echoed |
-| Attributes parameter | sets read-only | accepted, no effect |
+| Attributes parameter | sets read-only, hidden, system | C4 for what the file system can't keep |
 | CONNECT with an unknown target | not tried on the stock | C3 |
 | A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (seen by the owner) | the same: the partial file stays, listed with the bytes received |
 

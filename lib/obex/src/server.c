@@ -969,6 +969,29 @@ static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t
 	return simple(rsp, cap, final ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE);
 }
 
+/* The attributes parameter is the listing's user-perm and group-perm in quotes, as "RWD""R". A file
+ * without R is hidden and one without D a system file, which no file system here keeps; without W it
+ * is read-only. */
+static size_t set_attributes(struct obex_server *s, const char *path, const uint8_t *v, size_t len,
+                             uint8_t *rsp, size_t cap) {
+	const uint8_t *start = memchr(v, '"', len), *end = NULL;
+	struct stat st;
+
+	if (stat(path, &st))
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (start)
+		end = memchr(start + 1, '"', (size_t)(v + len - start - 1));
+	if (!end || !memchr(start, 'R', (size_t)(end - start)) || !memchr(start, 'D', (size_t)(end - start)))
+		return report(s, "ATTRIBUTES", path, ENOTSUP, OBEX_RSP_NOT_FOUND, rsp, cap);
+	int write = memchr(start, 'W', (size_t)(end - start)) != NULL;
+	/* sieffs's driver answers success to a chmod() it ignores: only what is there afterwards counts. */
+	if (!(st.st_mode & S_IWUSR) != !write &&
+	        (chmod(path, write ? st.st_mode | S_IWUSR : st.st_mode & ~(S_IWUSR | S_IWGRP | S_IWOTH)) ||
+	         stat(path, &st) || !(st.st_mode & S_IWUSR) != !write))
+		return report(s, "ATTRIBUTES", path, ENOTSUP, OBEX_RSP_NOT_FOUND, rsp, cap);
+	return simple(rsp, cap, OBEX_RSP_SUCCESS);
+}
+
 static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
 	struct req r = {0};
 	char name[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
@@ -1000,10 +1023,8 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return simple(rsp, cap, final && !r.has_body ? OBEX_RSP_NOT_FOUND : OBEX_RSP_FORBIDDEN);
 	if (join(path, sizeof(path), s->cwd, name))
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
-	if (find_tlv(r.params, r.params_len, TLV_ATTR, &len)) {
-		/* Permissions are not kept: FW89's file systems have no attributes to change. */
-		return simple(rsp, cap, stat(path, &st) == 0 ? OBEX_RSP_SUCCESS : OBEX_RSP_NOT_FOUND);
-	}
+	if ((v = find_tlv(r.params, r.params_len, TLV_ATTR, &len)) != NULL)
+		return set_attributes(s, path, v, len, rsp, cap);
 	if (final && !r.has_body) {
 		if (stat(path, &st) != 0)
 			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);

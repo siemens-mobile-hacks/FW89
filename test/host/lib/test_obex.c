@@ -47,6 +47,13 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 	return -1;
 }
 
+int __real_chmod(const char *path, mode_t mode);
+static int chmod_ignored;
+
+int __wrap_chmod(const char *path, mode_t mode) {
+	return chmod_ignored ? 0 : __real_chmod(path, mode);
+}
+
 /* NuttX's rename() leaves an existing destination alone. A power cut is the failure of this and every
    later call. */
 int __real_rename(const char *from, const char *to);
@@ -685,6 +692,38 @@ static void test_server(void) {
 	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
 	snprintf(path, sizeof(path), "%s/Misc/half.bin", data_dir);
 	CHECK(stat(path, &st) == 0);
+
+	/* The attributes parameter: done, or an error, never a wrong success. */
+	static const struct {
+		const char *perm;
+		uint8_t want;
+		int writable;
+	} attr[] = {{"\"RWD\"\"R\"", OBEX_RSP_SUCCESS, 1}, {"\"RD\"\"\"", OBEX_RSP_SUCCESS, 0},
+	            {"\"RWD\"", OBEX_RSP_SUCCESS, 1}, {"\"WD\"\"R\"", OBEX_RSP_NOT_FOUND, 1},
+	            {"\"RW\"\"R\"", OBEX_RSP_NOT_FOUND, 1}, {"RWD", OBEX_RSP_NOT_FOUND, 1}};
+	for (unsigned i = 0; i < sizeof(attr) / sizeof(attr[0]); i++) {
+		uint8_t tlv[16] = {0x38, (uint8_t)strlen(attr[i].perm)};
+		memcpy(tlv + 2, attr[i].perm, tlv[1]);
+		begin(OBEX_OP_PUT | OBEX_FINAL);
+		name_hdr("half.bin");
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, tlv, 2u + tlv[1]);
+		finish();
+		CHECK_INT(code(&s), attr[i].want);
+		CHECK(stat(path, &st) == 0 && !!(st.st_mode & S_IWUSR) == attr[i].writable);
+	}
+	/* A file system that ignores chmod(), as sieffs. */
+	chmod_ignored = 1;
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("half.bin");
+	obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, "\x38\x04\"RD\"", 6);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+	chmod_ignored = 0;
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("nothing.bin");
+	obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, "\x38\x05\"RWD\"", 7);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
 
 	/* A small peer: every response fits its 255 bytes. */
 	connect_flexmem(100);
