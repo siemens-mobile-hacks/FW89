@@ -18,6 +18,7 @@ when licenses.toml and THIRD_PARTY.md disagree about the components, or when a s
 names a commit that is not the one git pins.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -290,7 +291,7 @@ def c_bytes(data):
 
 def write_if_changed(path, text):
     if not path.exists() or path.read_text() != text:
-        tmp = path.with_name(path.name + '.tmp')
+        tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
         tmp.write_text(text)
         tmp.replace(path)
 
