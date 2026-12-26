@@ -1005,6 +1005,28 @@ class AppStore(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             self.assertIn(why, p.stderr)
 
+    def test_sdk_limits(self):
+        """--sdk-min and --sdk-max write the App store's limits."""
+        out = self.tmp / 'limits.pkg89'
+        both = self.tmp / 'limits-all.pkg89'
+        head = 'fw89-package=1\nname=relocs\nversion=1\n'
+        self.fw89pkg('pkg', '-o', out, '--name', 'relocs', '--version', '1', '--sdk-min', '0.71',
+                     '--sdk-max', '0.100', self.relocs())
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual(z.read('manifest').decode(),
+                             head + 'sdk-min=0.71\nsdk-max=0.100\nelf=relocs.elf\n')
+        self.assertIn('sdk-max: 0.100', self.fw89pkg('info', out).stdout)
+        self.fw89pkg('collect', '-o', both, '--name', 'all', '--version', '1', '--sdk-max', '0.89',
+                     out)
+        with zipfile.ZipFile(both) as z:
+            self.assertIn('\nsdk-max=0.89\n', z.read('manifest').decode())
+        for limits, why in ((('--sdk-min', '1'), 'is not N.N'),
+                            (('--sdk-min', '0.100', '--sdk-max', '0.90'), 'newer than')):
+            p = self.fw89pkg('pkg', '-o', out, '--name', 'relocs', '--version', '1', *limits,
+                             self.relocs(), check=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(why, p.stderr)
+
     def test_titles(self):
         """Friendly names (FW89_TITLE, --title), English only: checked by fw89pkg.py, the main
         module's in a package's manifest, kept by the store, and in the .pkg89 the store gives

@@ -303,8 +303,10 @@ static void browse(struct market *m, fw89_screen *s, unsigned page, const char *
 	if (m->channel >= 0)
 		snprintf(path, sizeof(path), "/v1/%s/%s.json", m->platform, feeds[m->channel]);
 	else {
+		unsigned sdk = fw89_api_version();
 		int n = snprintf(path, sizeof(path),
-		        "/v1/apps?platform=%s&page=%u&limit=%u&q=", m->platform, page, PAGE);
+		        "/v1/apps?platform=%s&sdk=%u.%u&page=%u&limit=%u&q=", m->platform, sdk >> 8,
+		        sdk & 0xff, page, PAGE);
 		for (const unsigned char *q = (const unsigned char *)m->requested; *q && n + 3 < URL_MAX;
 		        q++)
 			n += snprintf(path + n, sizeof(path) - n, "%%%02X", *q);

@@ -4,7 +4,8 @@ On E71, EL71, S75 and S68 open **Apps → App store** (left softkey) or
 **App store** in the main menu (6). The store uses the phone's Internet connection. Set
 the clock before connecting so TLS can check certificate dates.
 
-**Browse apps** lists ten packages at a time. **Search** uses the same catalog
+**Browse apps** lists ten packages at a time, each in its newest version that runs on
+this firmware. **Search** uses the same catalog
 with a text query. The Search softkey lets you refine it from any page,
 even when there are no matches. Choose a result to see its version, download size and
 description. Options includes screenshots when available. Pictures opens a
@@ -43,8 +44,10 @@ The built-in app in apps/market uses the browser's HTTP worker with the
 SDK's TLS client. It contacts https://fw89-store.siepatch.dev only. The
 server project is fw89-swouta. The service uses schema 1.
 
-- GET `/v1/apps?platform=PLATFORM&page=1&limit=10&q=TEXT` returns apps
-  and the total number of matches.
+- GET `/v1/apps?platform=PLATFORM&sdk=0.90&page=1&limit=10&q=TEXT` returns apps
+  and the total number of matches. `sdk` is the phone's `FW89_API_VERSION`. The
+  server answers with the newest version of each app that runs on it, and leaves out
+  apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
   for E71 and EL71, sgold2-132x176 for S75 and S68. The store checks both

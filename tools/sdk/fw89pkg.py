@@ -144,6 +144,16 @@ def extension(man):
     return '.so' if man['kind'] == 'library' else '.elf'
 
 
+def sdk_limits(low, high):
+    """The package manifest's lines for the App store's SDK limits."""
+    for version in (low, high):
+        if version and not re.fullmatch(r'\d{1,5}\.\d{1,5}', version):
+            raise Error(f'SDK version "{version}" is not N.N')
+    if low and high and parse_version(low) > parse_version(high):
+        raise Error(f'--sdk-min {low} is newer than --sdk-max {high}')
+    return [f'{k}={v}' for k, v in (('sdk-min', low), ('sdk-max', high)) if v]
+
+
 def titles_of(man):
     return [('title', man['title'])] if 'title' in man else []
 
@@ -489,7 +499,7 @@ def build_pkg(args, quiet=False):
         main[1] = retitle(main[1], titles)
     elif main:
         titles = titles_of(main[0])
-    lines += [f'{k}={v}' for k, v in titles]
+    lines += [f'{k}={v}' for k, v in titles] + sdk_limits(args.sdk_min, args.sdk_max)
     members = []
     for man, data in modules:
         member = man['name'] + extension(man)
@@ -525,6 +535,7 @@ def build_collection(args):
     parse_version(args.version)
     lines = [f'fw89-package={PACKAGE_FORMAT}', f'name={args.name}', f'version={args.version}']
     lines += [f'{k}={v}' for k, v in title_records(args.title, 'package')]
+    lines += sdk_limits(args.sdk_min, args.sdk_max)
     members, libraries = {}, []
     with tempfile.TemporaryDirectory() as t:
         for path in args.files:
@@ -533,7 +544,8 @@ def build_collection(args):
                 man, _, _ = describe(elf32.Elf(data))
                 single = Path(t) / 'single.pkg89'
                 build_pkg(argparse.Namespace(output=single, name=man['name'], version=man['version'],
-                                             title=None, res=[], elfs=[path]), quiet=True)
+                                             title=None, res=[], elfs=[path],
+                                             sdk_min=None, sdk_max=None), quiet=True)
                 data = single.read_bytes()
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 man = package_manifest(z.read('manifest'))
@@ -573,6 +585,9 @@ def show_package(data, indent):
         print(f'{indent}package {man["name"]} {man["version"]}')
         for key, value in titles_of(man):
             print(f'{indent}  {key}: {value}')
+        for key in ('sdk-min', 'sdk-max'):
+            if key in man:
+                print(f'{indent}  {key}: {man[key]}')
         for member in man['elf']:
             print(f'{indent}  {member}:')
             show(elf32.Elf(z.read(member)), indent + '    ')
@@ -726,6 +741,10 @@ def main(argv=None):
     sp.add_argument('--version', required=True)
     sp.add_argument('--title')
     sp.add_argument('files', nargs='+')
+    for sp in (sub.choices['pkg'], sp):
+        sp.add_argument('--sdk-min', help='the oldest SDK the App store offers it to '
+                        '(otherwise from its modules)')
+        sp.add_argument('--sdk-max', help='the newest SDK the App store offers it to')
     sp = sub.add_parser('info')
     sp.add_argument('file')
     sp = sub.add_parser('hot')

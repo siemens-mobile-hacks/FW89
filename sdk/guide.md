@@ -164,6 +164,19 @@ else its first module): `pkg --title` writes it there and into the package's `ma
 `title=` line; without `--title`, `pkg` copies the main module's. A module or package without one
 shows its id.
 
+## SDK versions in the App store
+
+The [App store](../doc/market.md) keeps several versions of an app and offers a phone the newest one
+that runs on its SDK:
+
+- The oldest SDK is the one the modules name with `FW89_REQUIRES("core", "0.71")`, or the one they
+  were built with if they name none. Name it when the app also runs on older firmware.
+- `fw89pkg.py pkg --sdk-max 0.89` limits a version that a newer SDK breaks (`sdk-max=0.89` in the
+  package's `manifest`). `--sdk-min` replaces the modules' oldest SDK.
+
+These limits are for the store. The phone installs a package from a file if it links, whatever
+they say; only `FW89_REQUIRES` also counts there.
+
 ## Installing
 
 **Running.** On the phone, opening an `.elf` runs it, wherever it is. In Files a UI app opens and a
