@@ -73,6 +73,9 @@ the stock's audio script ([audiod.md](audiod.md#routing)). Volume has 16 steps, 
   count; they judge themselves.
 - the frame interrupt's command unanswered for 3 command timeouts (60 ms; layer 1 sends nothing more
   on the pipe meanwhile, so it is one long wait, not a count);
+- a command refused by a DSP that then doesn't acknowledge READ_DSP either. A crashed DSP clears the
+  command flags and does nothing ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 30), so everything looks
+  refused;
 - no answer after the gated clock comes back;
 - PW_DOWN not answered at all (which isn't a refusal).
 

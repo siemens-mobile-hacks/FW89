@@ -265,7 +265,8 @@ static struct {
 	bool boots;   /* the records and BRANCH make it answer again */
 	bool clock;
 	bool accept_any;
-	bool routed, playing, reject_idle, fail_open;
+	bool routed, playing, fail_open;
+	uint16_t reject_id; /* the one command the live DSP refuses */
 	unsigned idles;
 	unsigned resets, records, branches, fasts, signals;
 	char log[512];
@@ -486,11 +487,10 @@ void hal_dsp_signal(uint16_t lines) {
 		fake.signals++;
 		if (!fake.answers || !fake.clock)
 			continue;
-		bool reject = fake.rejects;
+		bool reject = fake.rejects || (id && id == fake.reject_id);
 		if (p == DSP_PIPE_RESERVED && id == DSP_CMD_IDLE) {
 			CHECK(!fake.routed && !fake.playing);
 			fake.idles++;
-			reject = fake.reject_idle;
 		}
 		if (p == DSP_PIPE_PCM && id == DSP_CMD_DCONF_PCMA) {
 			fake.playing = shared[pipe_word[p] + 3] != 0;
@@ -660,9 +660,9 @@ static void test_hang_pw_down(void) {
 static void test_hang_wake(void) {
 	unsigned resets = fake.resets;
 
-	fake.rejects = true;
+	fake.reject_id = DSP_CMD_PW_DOWN;
 	CHECK_INT(dsp_power_down(), 0);
-	fake.rejects = false;
+	fake.reject_id = 0;
 	CHECK(info().gated && !info().hung);
 	fake.answers = false;
 	CHECK_INT(dsp_power_hold(), 0);
@@ -671,6 +671,25 @@ static void test_hang_wake(void) {
 	CHECK_INT(info().reason, DSP_RESTART_WAKE);
 	CHECK_INT(info().restarts, 3);
 	CHECK_INT(events.count[DSP_EVENT_RESTARTED], 3);
+}
+
+/* A crashed DSP clears the flags and does nothing: that isn't a refusal. A live one can refuse. */
+static void test_hang_crashed(void) {
+	unsigned resets = fake.resets, restarts = info().restarts;
+
+	fake.reject_id = DSP_CMD_IDLE;
+	CHECK_INT(dsp_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), -EIO);
+	fake.reject_id = 0;
+	CHECK(!info().hung);
+	fake.rejects = true;
+	CHECK_INT(dsp_command(DSP_PIPE_RESERVED, 5, NULL, 0), -EIO);
+	CHECK(info().hung);
+	fake.rejects = false;
+	CHECK_INT(dsp_power_hold(), 0);
+	dsp_power_release();
+	CHECK(!info().hung);
+	CHECK_INT(fake.resets, resets + 1);
+	CHECK_INT(info().restarts, restarts + 1);
 }
 
 /* Layer 1's interrupt command left unanswered: it sends nothing more, so it's one long wait. */
@@ -838,7 +857,9 @@ static void test_headset(void) {
 	CHECK_INT(granule(576, &cookie, bands), 1024);
 	CHECK(dram.take[(dram.answers - 1) % 8] == 256);
 	idles = fake.idles;
+	CHECK_INT(dsp_power_hold(), 0); /* layer 1's */
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
+	dsp_power_release();
 	CHECK_INT(fake.idles, idles);
 	dsp_xram_claim();
 	CHECK_INT(granule(576, &cookie, bands), -ENOTSUP);
@@ -905,9 +926,9 @@ static void test_pcm_idle(void) {
 	CHECK(!fake.routed && !fake.playing);
 	CHECK(dsp_l1_alone());
 	dsp_power_release();
-	fake.reject_idle = true;
+	fake.reject_id = DSP_CMD_IDLE;
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), -EIO);
-	fake.reject_idle = false;
+	fake.reject_id = 0;
 	CHECK_INT(fake.idles, idles + 2);
 }
 
@@ -1078,6 +1099,7 @@ static void test_hang(void) {
 	test_hang_pw_down();
 	test_hang_wake();
 	test_hang_irq();
+	test_hang_crashed();
 	test_hang_latches();
 	test_synth_restart_loop();
 	test_config_timeout_with_traffic();

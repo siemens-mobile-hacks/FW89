@@ -227,6 +227,27 @@ static int slot_wait(enum dsp_pipe pipe, uint32_t *retries) {
 static struct dsp_probe *volatile active_probe;
 #endif
 
+/* A DSP that crashed clears the command flags without doing anything (doc/hw/gsm-l1-dsp.md fact 30),
+ * so that every command looks refused, not unanswered. A live one acknowledges READ_DSP, here of
+ * the pipe's own parameter word onto itself. The pipe is the caller's. */
+static bool alive(enum dsp_pipe pipe) {
+	const unsigned int base = pipe_base[pipe];
+	const uint16_t flag = (uint16_t)(1u << pipe);
+	const uint16_t params[] = {(uint16_t)(HAL_DSP_SHARED_DSP + base + 1), (uint16_t)(base + 1), 1};
+	uint32_t start = hal_stm_us();
+
+	hal_dsp_shared_set(base, DSP_CMD_READ_DSP);
+	hal_dsp_shared_write(base + 1, params, 3);
+	hal_irqstate_t s = hal_irq_save();
+	hal_dsp_flags_set(flag);
+	hal_dsp_signal(flag);
+	hal_irq_restore(s);
+	while (hal_dsp_shared_get(base) != (uint16_t)-DSP_CMD_READ_DSP)
+		if (hal_stm_us() - start > PIPE_TIMEOUT_US)
+			return false;
+	return true;
+}
+
 /* done: a semaphore the command's handler posts at its end (FW89's long commands); the caller
  * sleeps on it before it polls the flag. */
 static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
@@ -356,6 +377,8 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 		st->last_id = id;
 		st->last_reply = reply;
 		ret = -EIO;
+		if (id != DSP_CMD_PW_DOWN && !alive(pipe))
+			mark_hung(DSP_RESTART_TIMEOUTS, pipe, id, "refused, and dead");
 		goto out;
 	}
 	if (out)
