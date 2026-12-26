@@ -1579,6 +1579,14 @@ static void inbox_test(void) {
 		int n = bt_sdp(ask, sizeof(ask), out, 640, mode);
 		assert(n > 60 && out[0] == 7 && out[7] == 0x36);
 		assert(bt_sdp_push_channel(out + 7, out[5] << 8 | out[6]) < 0); /* every attribute */
+		/* Every service names its language, and a record's length fits its one byte. */
+		unsigned records = 0, languages = 0, end = 10 + (out[8] << 8 | out[9]);
+		for (unsigned at = 10; at < end; at += 2 + out[at + 1], records++)
+			assert(out[at] == 0x35);
+		static const uint8_t english[] = {9, 0, 6, 0x35, 9, 9, 0x65, 0x6e, 9, 0, 0x6a, 9, 1, 0};
+		for (unsigned at = 10; at + sizeof(english) <= end; at++)
+			languages += !memcmp(out + at, english, sizeof(english));
+		assert(records && languages == records && (int)end + 1 == n);
 	}
 	uint8_t channel[] = {6, 0, 1, 0, 13, 0x35, 3, 0x19, 0x11, 5, 2, 0x7f, 0x35, 3, 9, 0, 4, 0};
 	assert(bt_sdp(channel, sizeof(channel), out, 640, BT_RECEIVE) > 0);
