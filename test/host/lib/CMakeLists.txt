@@ -43,6 +43,9 @@ target_sources(test_relocs PRIVATE "${FW89_ROOT}/lib/appstore/src/relocs.c"
 	"${FW89_ROOT}/lib/elfload/src/elfload.c")
 target_include_directories(test_relocs PRIVATE "${FW89_ROOT}/lib/appstore/src"
 	"${FW89_ROOT}/lib/elfload/include")
+fw89_lib_test(test_obexd_session fw89_obex)
+target_sources(test_obexd_session PRIVATE "${FW89_ROOT}/services/obexd/src/session.c")
+target_include_directories(test_obexd_session PRIVATE "${FW89_ROOT}/services/obexd/src")
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/safefile-work")
 fw89_lib_test(test_safefile fw89_safefile)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")

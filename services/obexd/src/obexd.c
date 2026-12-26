@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/statfs.h>
 #include <sys/stat.h>
+#include <syslog.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -26,14 +27,13 @@
 #include <platform/accessory.h>
 #include <platform/board.h>
 #include <platform/console.h>
+#include <platform/cpu.h>
 
 #include <obexd/obexd.h>
 
+#include "session.h"
+
 #define PORT "/dev/ttyS0"
-/* After the last AT command the log stays muted this long: a PC tool's dialogue goes on. */
-#define AT_QUIET_MS 10000
-/* Allow for a UART read ending at the first A without silencing a human typing a. */
-#define AT_PREFIX_MS 100
 /* The stock switches about 44 ms after its answer to AT+IPR has left (doc/hw/usart-speed.md). */
 #define SWITCH_DELAY_MS 40
 /* Check for cable loss during OBEX and at negotiated UART speeds. */
@@ -75,15 +75,21 @@ static struct {
 	struct obex_link link;
 	atomic_bool ready, serial_detached;
 	atomic_uint serial_reads;
-	int held_cr, muted, prefix;
-	uint32_t last_at_ms, at_count;
+	int held_cr;
+	struct session session;
+	bool muted, awake, begun; /* the session's state as apply() left it */
+	atomic_bool taken;
+	struct {
+		uint32_t ms, lines, sleeps;
+		struct platform_console_stats port;
+	} begin;
+	uint32_t at_count;
 	char line[OBEX_LINE_MAX + 1];
 	uint8_t buf[256]; /* read from the port, from off to len not yet given to the link */
 	size_t off, len;
 	uint32_t speeds[sizeof(speed_list) / sizeof(speed_list[0])];
 	size_t nspeeds;
 	uint32_t cable_ms;
-	int cable_gone;
 	int wake[2]; /* obexd_wake() */
 	atomic_bool wake_pending;
 } g = {.fd = -1, .wake = {-1, -1}};
@@ -253,15 +259,12 @@ static int check_cable(uint32_t now) {
 	return -1;
 #else
 	if (g.link.speed == g.link.cfg.baud && g.link.mode == OBEX_LINK_AT) {
-		g.cable_gone = 0;
+		session_cable(&g.session, false);
 		return -1;
 	}
 	if (now - g.cable_ms >= CABLE_POLL_MS) {
 		g.cable_ms = now;
-		if (accessory_detect() != ACCESSORY_NONE)
-			g.cable_gone = 0;
-		else if (++g.cable_gone >= 2) {
-			g.cable_gone = 0;
+		if (session_cable(&g.session, accessory_detect() == ACCESSORY_NONE)) {
 			obex_link_unplugged(&g.link);
 			return -1;
 		}
@@ -270,32 +273,57 @@ static int check_cable(uint32_t now) {
 #endif
 }
 
-static void set_mute(int on) {
-	if (on != g.muted) {
-		g.muted = on;
-		platform_console_mute(on);
+/* One line for the log when a dialogue is over: what the port saw, for a report from a phone. */
+static void log_session(uint32_t now) {
+	struct platform_console_stats c;
+	struct cpu_sleep_stats z;
+
+	platform_console_stats(&c);
+	cpu_sleep_stats(&z);
+	/* Not printf(): the debug command thread's own lines stay out of the log. */
+	syslog(LOG_INFO,
+	        "obex: port free after %lu ms, lines=%02x/%02x rx=%lu tx=%lu overrun=%lu framing=%lu "
+	        "sleeps=%lu\n",
+	        (unsigned long)(now - g.begin.ms), (unsigned)g.begin.lines, (unsigned)accessory_lines(),
+	        (unsigned long)(c.rx - g.begin.port.rx), (unsigned long)(c.tx - g.begin.port.tx),
+	        (unsigned long)(c.overrun - g.begin.port.overrun),
+	        (unsigned long)(c.framing - g.begin.port.framing),
+	        (unsigned long)(z.sleeps + z.early - g.begin.sleeps));
+}
+
+/* Brings the console, the clock and the USB side in line with the session. The clock's log lines
+   fall within the mute. */
+static void apply(uint32_t now) {
+	bool taken = g.session.awake && !g.awake;
+
+	if (g.session.muted && !g.muted) {
+		g.muted = true;
+		platform_console_mute(1);
 	}
-	if (!on) {
-		g.prefix = 0;
+	if (g.session.awake != g.awake) {
+		g.awake = g.session.awake;
+		atomic_store(&g.taken, g.awake);
+		cpu_request(CPU_CLIENT_SERIAL, g.awake ? CPU_LEVEL_52M : CPU_LEVEL_6M5);
+	}
+	if (taken && !g.begun) {
+		struct cpu_sleep_stats z;
+
+		platform_console_flush();
+		cpu_sleep_stats(&z);
+		g.begun = true;
+		g.begin.ms = now;
+		g.begin.lines = accessory_lines();
+		g.begin.sleeps = z.sleeps + z.early;
+		platform_console_stats(&g.begin.port);
+	}
+	if (!g.session.muted && g.muted) {
+		g.muted = false;
+		platform_console_mute(0);
+		if (g.begun)
+			log_session(now);
+		g.begun = false;
 		print_failure();
 	}
-}
-
-static uint32_t quiet_ms(void) {
-	return g.prefix ? AT_PREFIX_MS : AT_QUIET_MS;
-}
-
-static void update_mute(uint32_t now) {
-	if (g.link.at_count != g.at_count) {
-		g.at_count = g.link.at_count;
-		g.prefix = 0;
-		g.last_at_ms = now;
-		set_mute(1);
-	}
-	if (g.link.mode != OBEX_LINK_AT)
-		set_mute(1);
-	else if (g.muted && now - g.last_at_ms >= quiet_ms())
-		set_mute(0);
 }
 
 static uint16_t max_packet(const char *board) {
@@ -382,26 +410,24 @@ static int serve(int timeout_ms) {
 
 		if (atomic_exchange(&g.serial_detached, false)) {
 			g.off = g.len = 0;
-			g.cable_gone = 0;
+			session_cable(&g.session, false);
 			obex_link_unplugged(&g.link);
-			set_mute(0);
+			session_end(&g.session);
+			apply(now);
 		}
 		while (g.off < g.len) {
 			const char *line;
 			/* Muted before the link echoes and answers: a log line written between them
 			   would break the tool's dialogue. */
-			enum obex_at_preview at = obex_link_at_coming(&g.link, g.buf + g.off, g.len - g.off);
-			if (at == OBEX_AT_COMMAND || (at == OBEX_AT_PREFIX && !g.muted)) {
-				g.prefix = at == OBEX_AT_PREFIX;
-				g.last_at_ms = now_ms();
-				set_mute(1);
-			} else if (g.prefix && at == OBEX_AT_NONE)
-				set_mute(0);
+			session_at(&g.session, obex_link_at_coming(&g.link, g.buf + g.off, g.len - g.off), now);
+			apply(now);
 			g.off += obex_link_input(&g.link, g.buf + g.off, g.len - g.off, now_ms(), &line);
 			flush_cr();
+			g.session.input_ms = now_ms(); /* a long request isn't a silent PC */
 			if (line) {
 				snprintf(g.line, sizeof(g.line), "%s", line);
-				set_mute(0);
+				session_end(&g.session);
+				apply(now_ms());
 				return 1;
 			}
 		}
@@ -411,11 +437,15 @@ static int serve(int timeout_ms) {
 			int cable = check_cable(now);
 			wait = cable >= 0 && (wait < 0 || cable < wait) ? cable : wait;
 		}
-		update_mute(now);
-		if (g.muted && g.link.mode == OBEX_LINK_AT) {
-			int left = (int)(quiet_ms() - (now - g.last_at_ms));
-			wait = wait < 0 || left < wait ? left : wait;
+		if (g.link.at_count != g.at_count) {
+			g.at_count = g.link.at_count;
+			session_command(&g.session, now);
 		}
+		{
+			int quiet = session_poll(&g.session, g.link.mode != OBEX_LINK_AT, now);
+			wait = quiet >= 0 && (wait < 0 || quiet < wait) ? quiet : wait;
+		}
+		apply(now);
 		if (timeout_ms >= 0) {
 			int left = timeout_ms - (int)(now - start);
 			if (left <= 0)
@@ -444,8 +474,10 @@ static int serve(int timeout_ms) {
 				continue;
 			return -1;
 		}
-		if (n > 0)
+		if (n > 0) {
 			atomic_fetch_add_explicit(&g.serial_reads, 1, memory_order_relaxed);
+			session_input(&g.session, now_ms());
+		}
 		g.off = 0;
 		g.len = (size_t)n;
 	}
@@ -458,6 +490,10 @@ void obexd_wake(void) {
 
 unsigned obexd_serial_reads(void) {
 	return atomic_load_explicit(&g.serial_reads, memory_order_relaxed);
+}
+
+bool obexd_session(void) {
+	return atomic_load(&g.taken);
 }
 
 void obexd_serial_detached(void) {
