@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-RATE = 8000
+RATE = 16000
 FRAME_S = 1 / 15
 DELAY = 1760  # recmux's DELAY: the codec's delay in samples (AACENC_DELAY)
 

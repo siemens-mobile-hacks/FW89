@@ -2551,6 +2551,34 @@ static void test_ring_route(void) {
 	fakeout_free(&fo);
 }
 
+/* A microphone's offset goes, its sound stays; 16 kHz blocks are 320 samples. */
+static void test_capture_offset(void) {
+	struct audiod_capture *c = audiod_capture_create(16000, 4);
+	int16_t pcm[320], out[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+	double sum = 0, sq = 0;
+	assert(audiod_capture_block(c) == 320 && !audiod_capture_create(96000, 4));
+	for (unsigned b = 0; b < 100; b++) {
+		for (unsigned i = 0; i < 320; i++)
+			pcm[i] = (int16_t)(-600 + 8000 * sin(2 * PI * 100 * (b * 320 + i) / 16000));
+		audiod_capture_put(c, pcm, 320, 20000u * (b + 1));
+		assert(audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0) == 320);
+		for (unsigned i = 0; b >= 50 && i < 320; i++) {
+			sum += out[i];
+			sq += (double)out[i] * out[i];
+		}
+	}
+	assert(fabs(sum / 16000) < 2);
+	assert(fabs(sqrt(sq / 16000) - 8000 / sqrt(2)) < 60);
+	for (unsigned i = 0; i < 320; i++)
+		pcm[i] = i & 1 ? INT16_MIN : INT16_MAX; /* no wrap-around */
+	audiod_capture_put(c, pcm, 320, 20000u * 101);
+	audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0);
+	for (unsigned i = 0; i < 320; i++)
+		assert(i & 1 ? out[i] < -30000 : out[i] > 30000);
+	audiod_capture_unref(c);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -2642,6 +2670,7 @@ int main(int argc, char **argv) {
 		return check_result("test_audiod ring");
 	}
 	test_capture();
+	test_capture_offset();
 	test_out_rate();
 	test_resampler();
 	test_resampler_mono();

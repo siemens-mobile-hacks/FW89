@@ -516,12 +516,12 @@ int audio_route_init(void) {
 }
 int audio_route_open(enum audio_route_user user, const struct audio_route_config *config) {
 	(void)config;
-	CHECK(user == AUDIO_ROUTE_PCM && !fake.routed);
+	CHECK((user == AUDIO_ROUTE_PCM || user == AUDIO_ROUTE_RECORD) && !fake.routed);
 	fake.routed = true;
 	return fake.fail_open ? -EIO : 0;
 }
 int audio_route_close(enum audio_route_user user) {
-	CHECK(user == AUDIO_ROUTE_PCM && !fake.playing);
+	CHECK((user == AUDIO_ROUTE_PCM || user == AUDIO_ROUTE_RECORD) && !fake.playing);
 	fake.routed = false;
 	return 0;
 }
@@ -912,6 +912,90 @@ static void test_pcm_idle(void) {
 	CHECK(!fake.routed && !fake.playing);
 }
 
+#define MIC_FLAG  0x0040u
+#define MIC_WORDS 1280u
+
+/* The DSP's recorder: block n of a ramp, unless the ARM hasn't taken the last one. */
+static bool mic_block(unsigned n) {
+	bool lost = flags & MIC_FLAG;
+
+	for (unsigned i = 0; !lost && i < MIC_WORDS; i++)
+		shared[DSP_PCM_BUFFER + i] = (uint16_t)(n * MIC_WORDS + i);
+	flags |= MIC_FLAG;
+	fake.irq[DSP_DIRECT_IRQ_LINE](DSP_DIRECT_IRQ_LINE, NULL);
+	return !lost;
+}
+
+static unsigned mic_check(unsigned at, unsigned samples) {
+	int16_t pcm[320];
+	uint32_t age;
+
+	for (unsigned got = 0; got < samples; got += 320) {
+		CHECK_INT(dsp_mic_read(pcm, 320, &age, 0), 320);
+		for (unsigned i = 0; i < 320; i++)
+			if (pcm[i] != (int16_t)(at + got + i)) {
+				CHECK_INT(pcm[i], (int16_t)(at + got + i));
+				return 0;
+			}
+	}
+	return at + samples;
+}
+
+static void test_mic(void) {
+	struct dsp_mic_stats st;
+	int16_t pcm[320];
+	uint32_t age = 0;
+	unsigned at = 0, n = 0;
+
+	CHECK_INT(dsp_mic_start(48000), -ENOTSUP);
+	CHECK_INT(dsp_mic_read(pcm, 320, &age, 0), -EINVAL);
+	CHECK_INT(dsp_mic_start(DSP_MIC_WIDE), 0);
+	CHECK_INT(dsp_mic_start(DSP_MIC_NARROW), -EBUSY);
+	CHECK(fake.routed);
+	CHECK_INT(shared[0x03D + 1], 0x0010);
+	/* The player's interrupts on the same line aren't blocks. */
+	fake.irq[DSP_DIRECT_IRQ_LINE](DSP_DIRECT_IRQ_LINE, NULL);
+	CHECK_INT(dsp_mic_read(pcm, 320, &age, 5), -ETIMEDOUT);
+
+	for (; n < 10; n++) {
+		now += 80000;
+		CHECK(mic_block(n) && !(flags & MIC_FLAG));
+		at = mic_check(at, MIC_WORDS);
+	}
+	dsp_mic_get_stats(&st);
+	CHECK(st.blocks == 10 && !st.late && !st.lost && st.timeouts == 1);
+
+	/* The age of the first samples of a block that waited 5 ms: 60 ms were still to come. */
+	now += 80000;
+	mic_block(n++);
+	now += 5000;
+	CHECK_INT(dsp_mic_read(pcm, 320, &age, 0), 320);
+	CHECK(age >= 65000 && age < 65100);
+	at = mic_check(at + 320, 960);
+
+	/* A reader held up for four blocks loses the newest one and only that. */
+	for (unsigned i = 0; i < 4; i++, n++) {
+		now += 80000;
+		mic_block(n);
+	}
+	at = mic_check(at, 3 * MIC_WORDS);
+	CHECK_INT(dsp_mic_read(pcm, 320, &age, 0), -ETIMEDOUT);
+	now += 80000;
+	mic_block(n++);
+	mic_check(at + MIC_WORDS, MIC_WORDS);
+	dsp_mic_get_stats(&st);
+	CHECK(st.lost == 1 && !st.late);
+	now += 90000; /* a 160-sample frame that the DSP dropped */
+	mic_block(n);
+	dsp_mic_get_stats(&st);
+	CHECK(st.late == 1);
+
+	CHECK_INT(dsp_mic_stop(), 0);
+	CHECK(!fake.routed && !(flags & MIC_FLAG));
+	CHECK_INT(shared[0x03D + 1], 0);
+	CHECK_INT(dsp_mic_stop(), -EINVAL);
+}
+
 /* Other pipes can keep answering while audio configuration stalls. */
 static void test_config_timeout_with_traffic(void) {
 	unsigned resets = fake.resets;
@@ -944,6 +1028,7 @@ static void test_hang(void) {
 	test_synth_restart_loop();
 	test_config_timeout_with_traffic();
 	test_pcm_idle();
+	test_mic();
 	test_headset();
 	test_hang_dead();
 }

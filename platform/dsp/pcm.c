@@ -188,6 +188,8 @@ static void direct_answered(int irq, void *arg) {
 
 	(void)irq;
 	(void)arg;
+	if (dsp_mic_request())
+		return;
 	hal_dsp_shared_read(DIRECT_ACK, &ack, 1);
 	if (!pcm.asked || ack != pcm.req)
 		return;

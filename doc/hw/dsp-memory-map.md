@@ -76,7 +76,7 @@ Trace names: see [dsp-boot.md](dsp-boot.md#how-the-traces-were-made).
 | P-RAM (EL71) | P:1A59–1FBF | 1383 | zeroed at start-up (fact 18); load with WRITE_PROG after the BRANCH; untouched afterwards (fact 19) |
 | P-RAM (S75) | P:1A5E–1FBF | 1378 | same (fact 18; fact 19 not run on the S75) |
 | Command IDs | 53–66 | 14 IDs | reject handler in the stream (fact 10); routed by FW89 with WRITE_PROG (fact 19) |
-| XRAM | D:09A0–2A5F, D:30E3–3AC9, D:62ED–6787, D:681F–738B | 8384, 2535, 1179, 2925 | word-exact, with layer 1 (camped, GPRS, SDCCH) and PCM playback (facts 24, 25); a traffic channel writes parts of the first two (fact 26); GPRS data transfer leaves D:0A00–2A5F and D:3800–3A7F alone (fact 27); AMR not probed |
+| XRAM | D:09A0–2A5F, D:30E3–3AC9, D:62ED–6787, D:681F–738B | 8384, 2535, 1179, 2925 | word-exact, with layer 1 (camped, GPRS, SDCCH) and PCM playback (facts 24, 25); a traffic channel writes parts of the first two (fact 26); GPRS data transfer leaves D:0A00–2A5F and D:3800–3A7F alone (fact 27); the PCM recorder leaves both and MP3's ranges alone ([dsp-audio-el71.md](dsp-audio-el71.md) fact 65); AMR not probed |
 | Shared RAM | areas outside facts 13–17 | – | inference only; 0x380–0x55F holds the packet channel's records while it runs (fact 28) |
 
 FW89 code that must fit both phones' stream layouts should start at P:1A5E or above, the S75's

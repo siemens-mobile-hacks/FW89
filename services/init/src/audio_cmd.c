@@ -8,6 +8,7 @@
  *   play: <0 or the error>
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 
 #ifndef FW89_SGOLD_FULL
 #include <bluetooth/audio.h>
+#include <platform/dsp.h>
 #endif
 #include <platform/accessory.h>
 
@@ -187,23 +189,47 @@ int play_cmd(int argc, char *argv[]) {
 	return err;
 }
 
-/* The capture's blocks for SECONDS: a time step over 30 ms is a lost block. A play request
-   meanwhile must be refused (-EBUSY: the capture has the audio path). */
+/* A PCM WAV's header, for a microphone recording to look at on a PC. */
+static int mic_wav_header(int fd, unsigned rate, uint32_t samples) {
+	const uint32_t bytes = samples * 2;
+	const uint32_t h[11] = {0x46464952, bytes + 36, 0x45564157, 0x20746D66, 16, 1 | 1 << 16, rate,
+	        rate * 2, 2 | 16 << 16, 0x61746164, bytes};
+	return lseek(fd, 0, SEEK_SET) == 0 && write(fd, h, sizeof(h)) == (ssize_t)sizeof(h) ? 0
+	                                                                                    : -errno;
+}
+
+/* mic SECONDS [RATE] [stall] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
+   block. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
 int mic_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 3;
 	/* "stall": a reader that falls 300 ms behind a 4-block ring, whose lost blocks must show. */
-	bool stall = argc > 2 && !strcmp(argv[2], "stall");
+	bool stall = false;
+	unsigned rate = 16000;
+	const char *path = NULL;
+	for (int i = 2; i < argc; i++) {
+		if (!strcmp(argv[i], "stall"))
+			stall = true;
+		else if (argv[i][0] == '/')
+			path = argv[i];
+		else
+			rate = (unsigned)strtoul(argv[i], NULL, 0);
+	}
+	int fd = path ? open(path, O_RDWR | O_CREAT | O_TRUNC, 0666) : -1;
 	struct bus *b = debug_audio_client();
-	struct audiod_capture *c = audiod_capture_create(8000, stall ? 4 : 50);
-	if (!b || !c) {
+	struct audiod_capture *c = audiod_capture_create(rate, stall ? 4 : 100);
+	if (!b || !c || (path && (fd < 0 || mic_wav_header(fd, rate, 0)))) {
 		audiod_capture_unref(c);
-		printf("mic: FAIL no bus or memory\n");
-		return -ENOMEM;
+		if (fd >= 0)
+			close(fd);
+		printf("mic: FAIL no bus, memory or file, or a rate that isn't 8000 or 16000\n");
+		return -EINVAL;
 	}
 	struct audiod_msg m = {.u.capture.capture = (uint64_t)(uintptr_t)c};
 	int err = audiod_client_call(b, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL, TIMEOUT_MS);
 	if (err) {
 		audiod_capture_unref(c);
+		if (fd >= 0)
+			close(fd);
 		printf("mic: FAIL capture %d\n", err);
 		return err;
 	}
@@ -211,9 +237,10 @@ int mic_cmd(int argc, char *argv[]) {
 	uint64_t first = 0, last = 0, sq = 0;
 	unsigned long samples = 0, crossings = 0;
 	unsigned blocks = 0, gaps = 0, max_gap = 0;
+	uint32_t written = 0;
 	int peak = 0, prev = 0, play = 1;
 	long n = 0;
-	while (blocks < seconds * 50) {
+	while (blocks < seconds * AUDIOD_CAPTURE_BLOCKS_S) {
 		uint64_t t;
 		n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, 500);
 		if (n <= 0)
@@ -226,6 +253,13 @@ int mic_cmd(int argc, char *argv[]) {
 			first = t;
 		}
 		last = t;
+		if (fd >= 0) {
+			if (write(fd, pcm, (size_t)n * 2) != n * 2) {
+				n = -errno;
+				break;
+			}
+			written += (uint32_t)n;
+		}
 		/* The first blocks hold the uplink's start-up, not the microphone. */
 		for (long i = 0; blocks >= 5 && i < n; i++) {
 			int v = pcm[i];
@@ -246,11 +280,27 @@ int mic_cmd(int argc, char *argv[]) {
 		end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
 	uint32_t dropped = audiod_capture_dropped(c);
 	audiod_capture_unref(c);
+	if (fd >= 0) {
+		int r = mic_wav_header(fd, rate, written);
+		if (close(fd) != 0 || r)
+			n = -EIO;
+	}
 	double rms = samples ? __builtin_sqrt((double)sq / (double)samples) : 0;
-	printf("mic: %u blocks over %lu ms, gaps %u (max %u ms), dropped %lu, peak %d, rms %d, "
+	printf("mic: %u Hz, %u blocks over %lu ms, gaps %u (max %u ms), dropped %lu, peak %d, rms %d, "
 	       "%lu Hz, play during capture %d, stop %d, end %ld\n",
-	        blocks, (unsigned long)((last - first) / 1000), gaps, max_gap, (unsigned long)dropped,
-	        peak, (int)rms, samples ? crossings * 4000ul / samples : 0ul, play, err, end);
+	        rate, blocks, (unsigned long)((last - first) / 1000), gaps, max_gap,
+	        (unsigned long)dropped, peak, (int)rms,
+	        samples ? (unsigned long)((uint64_t)crossings * (rate / 2) / samples) : 0ul, play, err,
+	        end);
+#ifndef FW89_SGOLD_FULL
+	struct dsp_mic_stats st;
+	dsp_mic_get_stats(&st);
+	printf("mic: DSP at %lu Hz: %lu blocks, late %lu, lost %lu, %lu to %lu us apart, copy up to "
+	       "%lu us, timeouts %lu\n",
+	        (unsigned long)st.rate, (unsigned long)st.blocks, (unsigned long)st.late,
+	        (unsigned long)st.lost, (unsigned long)st.min_step_us, (unsigned long)st.max_step_us,
+	        (unsigned long)st.max_copy_us, (unsigned long)st.timeouts);
+#endif
 	bool ok = n > 0 && !err && end == -EPIPE && play == -EBUSY;
 	printf("mic: %s\n", ok ? "PASS" : "FAIL");
 	return ok ? 0 : -EIO;

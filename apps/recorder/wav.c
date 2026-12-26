@@ -7,10 +7,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define US_PER_SAMPLE (1000000 / FW89_CAPTURE_RATE)
-#define JITTER_US     30000 /* a block's time may be off by a tick or two */
-#define FILL_MAX      (60 * FW89_CAPTURE_RATE)
-#define UNKNOWN       0xffffffffu /* a size that is not known yet: players read to the end */
+#define JITTER_US  30000 /* a block's time may be off by a tick or two */
+#define FILL_MAX   (60 * WAV_RATE)
+#define UNKNOWN    0xffffffffu /* a size that is not known yet: players read to the end */
+#define HEADER_MAX 60
 
 static void le32(uint8_t *p, uint32_t v) {
 	for (int i = 0; i < 4; i++)
@@ -21,20 +21,34 @@ static uint32_t get32(const uint8_t *p) {
 	return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static void header(uint8_t h[WAV_HEADER], uint32_t data, uint32_t samples) {
+unsigned wav_header(enum wav_format format) {
+	return format == WAV_PCM ? 44 : HEADER_MAX;
+}
+
+unsigned wav_bytes_s(enum wav_format format) {
+	return format == WAV_PCM ? WAV_RATE * 2 : WAV_RATE * FW89_IMA_BLOCK / FW89_IMA_SAMPLES;
+}
+
+/* Returns its length. */
+static size_t header(uint8_t h[HEADER_MAX], enum wav_format format, uint32_t data) {
+	const bool pcm = format == WAV_PCM;
+	const unsigned len = wav_header(format);
 	memcpy(h, "RIFF....WAVEfmt ", 16);
-	le32(h + 4, data == UNKNOWN ? UNKNOWN : data + WAV_HEADER - 8);
-	le32(h + 16, 20);
-	le32(h + 20, 0x11 | 1 << 16); /* IMA ADPCM, mono */
-	le32(h + 24, FW89_CAPTURE_RATE);
-	le32(h + 28, FW89_CAPTURE_RATE * FW89_IMA_BLOCK / FW89_IMA_SAMPLES);
-	le32(h + 32, FW89_IMA_BLOCK | 4 << 16);
-	le32(h + 36, 2 | FW89_IMA_SAMPLES << 16);
-	memcpy(h + 40, "fact", 4);
-	le32(h + 44, 4);
-	le32(h + 48, samples);
-	memcpy(h + 52, "data", 4);
-	le32(h + 56, data);
+	le32(h + 4, data == UNKNOWN ? UNKNOWN : data + len - 8);
+	le32(h + 16, pcm ? 16 : 20);
+	le32(h + 20, (pcm ? 1 : 0x11) | 1 << 16); /* mono */
+	le32(h + 24, WAV_RATE);
+	le32(h + 28, wav_bytes_s(format));
+	le32(h + 32, pcm ? 2 | 16 << 16 : FW89_IMA_BLOCK | 4 << 16);
+	if (!pcm) {
+		le32(h + 36, 2 | FW89_IMA_SAMPLES << 16);
+		memcpy(h + 40, "fact", 4);
+		le32(h + 44, 4);
+		le32(h + 48, data == UNKNOWN ? 0 : data / FW89_IMA_BLOCK * FW89_IMA_SAMPLES);
+	}
+	memcpy(h + len - 8, "data", 4);
+	le32(h + len - 4, data);
+	return len;
 }
 
 static int put_all(int fd, const uint8_t *p, size_t n, size_t *done) {
@@ -49,14 +63,14 @@ static int put_all(int fd, const uint8_t *p, size_t n, size_t *done) {
 	return 0;
 }
 
-int wav_begin(struct wav *w, int fd, uint64_t limit) {
-	uint8_t h[WAV_HEADER];
+int wav_begin(struct wav *w, int fd, enum wav_format format, uint64_t limit) {
+	uint8_t h[HEADER_MAX];
 	size_t done;
 	memset(w, 0, sizeof(*w));
 	w->fd = fd;
+	w->format = format;
 	w->limit = limit;
-	header(h, UNKNOWN, 0);
-	return w->err = put_all(fd, h, sizeof(h), &done);
+	return w->err = put_all(fd, h, header(h, format, UNKNOWN), &done);
 }
 
 static void flush(struct wav *w) {
@@ -67,34 +81,46 @@ static void flush(struct wav *w) {
 	w->used = 0;
 }
 
+/* Room for n more bytes in the file; else what is there is written and the recording is full. */
+static bool fits(struct wav *w, unsigned n) {
+	if (w->bytes + w->used + n <= w->limit)
+		return true;
+	flush(w);
+	if (!w->err)
+		w->err = -ENOSPC;
+	return false;
+}
+
 static void sample(struct wav *w, int16_t v) {
-	w->pcm[w->have++] = v;
-	if (w->have < FW89_IMA_SAMPLES)
-		return;
-	w->have = 0;
-	if (w->err)
-		return;
-	if (w->bytes + w->used + FW89_IMA_BLOCK > w->limit) {
-		flush(w);
-		if (!w->err)
-			w->err = -ENOSPC;
-		return;
+	if (w->format == WAV_PCM) {
+		if (w->err || !fits(w, 2))
+			return;
+		w->out[w->used++] = (uint8_t)v;
+		w->out[w->used++] = (uint8_t)((uint16_t)v >> 8);
+	} else {
+		w->pcm[w->have++] = v;
+		if (w->have < FW89_IMA_SAMPLES)
+			return;
+		w->have = 0;
+		if (w->err || !fits(w, FW89_IMA_BLOCK))
+			return;
+		fw89_ima_encode(&w->state, w->pcm, w->out + w->used);
+		w->used += FW89_IMA_BLOCK;
 	}
-	fw89_ima_encode(&w->state, w->pcm, w->out + w->used);
-	w->used += FW89_IMA_BLOCK;
 	if (w->used == sizeof(w->out))
 		flush(w);
 }
 
 int wav_put(struct wav *w, const int16_t *pcm, unsigned n, uint64_t t_us) {
+	/* The time is the last sample's. */
 	if (w->next_us && t_us > w->next_us + JITTER_US) {
-		uint64_t lost = (t_us - w->next_us) / US_PER_SAMPLE;
+		uint64_t lost = (t_us - w->next_us) * WAV_RATE / 1000000;
 		for (uint64_t i = 0; i < lost && i < FILL_MAX && !w->err; i++)
 			sample(w, 0);
 	}
 	for (unsigned i = 0; i < n && !w->err; i++)
 		sample(w, pcm[i]);
-	w->next_us = t_us + (uint64_t)n * US_PER_SAMPLE;
+	w->next_us = t_us + (uint64_t)n * 1000000 / WAV_RATE;
 	return w->err;
 }
 
@@ -116,13 +142,11 @@ int wav_end(struct wav *w, bool in_place) {
 		sample(w, 0);
 	flush(w);
 	int err = w->err;
-	if (in_place && w->bytes < UNKNOWN - WAV_HEADER) {
-		uint8_t h[WAV_HEADER];
-		size_t done;
-		header(h, (uint32_t)w->bytes,
-		        (uint32_t)(w->bytes / FW89_IMA_BLOCK * FW89_IMA_SAMPLES));
+	if (in_place && w->bytes < UNKNOWN - HEADER_MAX) {
+		uint8_t h[HEADER_MAX];
+		size_t done, len = header(h, w->format, (uint32_t)w->bytes);
 		if (lseek(w->fd, 0, SEEK_SET) == 0) {
-			int r = put_all(w->fd, h, sizeof(h), &done);
+			int r = put_all(w->fd, h, len, &done);
 			err = err ? err : r;
 		}
 	}
@@ -136,13 +160,20 @@ int wav_end(struct wav *w, bool in_place) {
 	return err;
 }
 
-uint64_t wav_bytes_ms(uint64_t bytes) {
-	return bytes * FW89_IMA_SAMPLES / FW89_IMA_BLOCK * 1000 / FW89_CAPTURE_RATE;
+uint64_t wav_bytes_ms(enum wav_format format, uint64_t bytes) {
+	uint64_t samples = format == WAV_PCM ? bytes / 2 : bytes * FW89_IMA_SAMPLES / FW89_IMA_BLOCK;
+	return samples * 1000 / WAV_RATE;
+}
+
+uint64_t wav_ms_bytes(enum wav_format format, uint64_t ms) {
+	uint64_t samples = ms * WAV_RATE / 1000;
+	return format == WAV_PCM ? samples * 2 : samples * FW89_IMA_BLOCK / FW89_IMA_SAMPLES;
 }
 
 uint32_t wav_ms(const struct wav *w) {
-	uint64_t n = (w->bytes + w->used) / FW89_IMA_BLOCK * FW89_IMA_SAMPLES + w->have;
-	return (uint32_t)(n * 1000 / FW89_CAPTURE_RATE);
+	uint64_t n = w->bytes + w->used;
+	n = w->format == WAV_PCM ? n / 2 : n / FW89_IMA_BLOCK * FW89_IMA_SAMPLES + w->have;
+	return (uint32_t)(n * 1000 / WAV_RATE);
 }
 
 int wav_length(const char *path, uint32_t *ms) {

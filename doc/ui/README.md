@@ -361,7 +361,7 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 
 | Screen | Keys |
 |---|---|
-| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
+| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete, Sound quality |
 | `recording`: the time, the state, the time left | Centre: pause and resume. Left softkey: stop and save. Right softkey and a held END ask whether to stop |
 
 - **In the background.** A short END leaves it recording. The switcher then shows the app as
@@ -370,8 +370,10 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
   when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
   the USB drive takes it.
-- **Format.** WAV with IMA ADPCM, 8 kHz mono, 4 KB a second (14 MB an hour). Blocks the microphone
-  lost become silence, so the length stays true.
+- **Sound quality** (in Options, also of New recording) is kept. *Best*, the default: 16-bit PCM WAV,
+  16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
+  ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.
+  Blocks the microphone lost become silence, so the length stays true.
 - **A cut file plays.** The header gives no size until the end, which players take as "to the end of
   the file", and the file is synced after 1 s and then
   every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled

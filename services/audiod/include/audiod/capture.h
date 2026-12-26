@@ -18,19 +18,22 @@
 extern "C" {
 #endif
 
-#define AUDIOD_CAPTURE_BLOCK_MAX 160 /* samples a block at most: 20 ms at 8 kHz */
+#define AUDIOD_CAPTURE_BLOCKS_S  50  /* blocks a second: 20 ms each */
+#define AUDIOD_CAPTURE_BLOCK_MAX 320 /* samples a block at most, at 16 kHz */
 
 struct audiod_capture;
 
-/* A capture at rate Hz (8000 is the only rate the phone's microphone has) holding up to blocks
-   blocks; NULL without memory. The caller holds its one reference. */
+/* A capture at rate Hz (at most 16000) holding up to blocks blocks; NULL without memory. The
+   caller holds its one reference. */
 struct audiod_capture *audiod_capture_create(unsigned int rate, unsigned int blocks);
 void audiod_capture_ref(struct audiod_capture *c);
 /* Drops a reference; the last one frees the capture. c may be NULL. */
 void audiod_capture_unref(struct audiod_capture *c);
 unsigned int audiod_capture_rate(const struct audiod_capture *c);
+/* The samples of its blocks: 160 at 8 kHz, 320 at 16 kHz. */
+unsigned int audiod_capture_block(const struct audiod_capture *c);
 
-/* Writer, audiod: one block (n <= AUDIOD_CAPTURE_BLOCK_MAX samples) seen at t_us; dropped and
+/* Writer, audiod: one block (n <= audiod_capture_block() samples) seen at t_us; dropped and
    counted when the ring is full or the capture has ended. The times given to the reader are
    each block's place in the stream on the clock the recent read times set (the least lag of the
    last 160 ms): a read late by a tick or two is no step in them, a dropped block is its length
@@ -44,7 +47,7 @@ void audiod_capture_end(struct audiod_capture *c, int why);
 bool audiod_capture_ended(struct audiod_capture *c);
 
 /*
- * Reader: the next block into pcm (cap samples at least AUDIOD_CAPTURE_BLOCK_MAX) and its time;
+ * Reader: the next block into pcm (cap samples at least audiod_capture_block()) and its time;
  * waits up to timeout_ms (negative: for ever). Returns the samples, 0 after the timeout, -EPIPE
  * after a requested stop, or the end's error.
  */
