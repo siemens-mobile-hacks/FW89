@@ -69,6 +69,18 @@ terms listed above has been obtained from the copyright holder.
 ; INCLUDES
 ----------------------------------------------------------------------------*/
 
+#ifdef FW89_CODEC_FILTER
+#include <platform/codec_filter.h>
+#ifdef FW89_PACKAGE_PITCH
+static amr_pitch_fn *codec_pitch;
+void codec_set_pitch(amr_pitch_fn *fn)
+{
+    codec_pitch = fn;
+}
+#else
+#define codec_pitch dsp_amr_pitch
+#endif
+#endif
 #include "pv_amr_wb_type_defs.h"
 #include "pvamrwbdecoder_basic_op.h"
 #include "pvamrwbdecoder_acelp.h"
@@ -178,6 +190,11 @@ void Pred_lt4(
     pt_exc -= (L_INTERPOL2 - 1);
 
     pt_inter4_2 = inter4_2[UP_SAMP-1 - frac];
+#ifdef FW89_CODEC_FILTER
+    /* FW89: recursive pitch prediction includes the extra lookahead sample. */
+    if (codec_pitch && codec_pitch(pt_inter4_2, 32, exc, exc - pt_exc, L_subfr))
+        return;
+#endif
 
     for (j = 0; j < (L_subfr >> 2); j++)
     {

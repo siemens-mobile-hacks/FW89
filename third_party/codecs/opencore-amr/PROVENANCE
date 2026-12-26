@@ -24,3 +24,4 @@ Local changes (each marked "FW89:" in the source):
   opencore/.../amr_wb/dec/src/voice_factor.cpp: energy shift counts are capped at 15 (an int16
     is then only its sign, as an ARM shift by more gives); damaged frames gave counts past the
     width, undefined in C (UBSan, fuzzing).
+  pred_lt.cpp and pred_lt4.cpp: optional FW89 DSP adaptive codebook interpolation.

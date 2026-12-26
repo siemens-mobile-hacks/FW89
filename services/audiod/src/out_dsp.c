@@ -5,7 +5,7 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
- * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, the ARM decodes all else
+ * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, and predicts AMR pitch
  * (doc/audiod.md "The output's queue"). 2 decodes on the DSP everywhere, for comparisons, 3 is
  * that without direct output (doc/mp3-dsp.md), 4 is 1 with direct output to the phone's own outputs.
  * Serial line: "audiod: dsp decoders <names>|none" */
@@ -991,6 +991,7 @@ static void register_dsp_decoders(void) {
 		}
 	}
 #endif
+	dsp_codec_filters_enable(enabled);
 	dsp_ops.fir = enabled ? dsp_fir_upsample : NULL;
 	printf("audiod: dsp decoders%s%s%s%s\n", *flac || *mp3 || *aac ? "" : " none", flac, mp3,
 	        aac);
@@ -1007,6 +1008,7 @@ void audiod_bench_mode(bool arm_filter, bool force_codec) {
 #if defined(DEC_HAVE_AAC) && defined(FW89_HELIX)
 	dec_aac_dsp_init(aac_frame);
 #endif
+	dsp_codec_filters_enable(!arm_filter);
 	dsp_ops.fir = arm_filter ? NULL : dsp_fir_upsample;
 }
 #endif

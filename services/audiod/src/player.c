@@ -739,7 +739,7 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 static int init_resampler(struct player *p, struct track *t) {
 	const struct dec_info *in = &t->info;
 
-	if (p->cfg.out->mono)
+	if (p->cfg.out->mono || in->format == TAGS_FMT_AMR || in->format == TAGS_FMT_AMR_WB)
 		return audiod_resampler_init_mono(&t->rs, in->sample_rate, t->out_rate, t->mono);
 	return audiod_resampler_init(&t->rs, in->sample_rate, in->channels, t->out_rate);
 }
@@ -1965,8 +1965,12 @@ static void *output_main(void *arg) {
 			/* The wireless encoder runs below the decoder. Let decoding
 			 * reach background priority before starting its output clock. */
 			if (p->cur && !p->cur->feed && !p->resumed && p->cfg.out->preferred_rate &&
-			    p->cfg.out->preferred_rate() && p->ring_frames >= (uint64_t)rate)
+			    p->cfg.out->preferred_rate() && p->ring_frames >= (uint64_t)rate) {
 				prefill += FILL_MS;
+				/* Wideband speech shares the DSP with the wireless encoder. */
+				if (p->cur->info.format == TAGS_FMT_AMR_WB)
+					prefill += FILL_MS;
+			}
 			if (p->wr - p->rd < (uint64_t)rate * prefill / 1000) {
 				timed_wait(&p->out_cv, &p->mu, 20);
 				continue;

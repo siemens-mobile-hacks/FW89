@@ -40,7 +40,8 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
 | AAC-LC (ADTS, MP4) | `aac-dsp`, `m4a-dsp` ([aac-dsp.md](aac-dsp.md)) | the same | `helix-aac`, `helix-m4a`, `pvaac`* |
 | HE-AAC, ADIF | `pvaac`* | the same | |
 | FLAC | `flac-dsp` ("FLAC on the DSP") | `dr_flac`* | `dr_flac`* (over 16 bits or 2 channels) |
-| AMR-NB, AMR-WB*, Vorbis*, WAV | software | software | |
+| AMR-NB, AMR-WB* | OpenCORE with DSP pitch prediction | the same | OpenCORE on ARM |
+| Vorbis*, WAV | software | software | |
 
 \* In the codecs package (below).
 
@@ -48,13 +49,39 @@ SGOLD phones have no DSP backends: Helix first, then PacketVideo. The SGOLD RAM 
 and host builds use PacketVideo.
 
 - `audio.dsp_decoders` in a debug build's `/data/fw89var/fw89-test.cfg` or `/card/fw89-test.cfg`
-  changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default (the ARM decodes for
+  changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default (apart from AMR pitch prediction the ARM decodes for
   the phone's own outputs, the DSP plays MP3 and AAC directly into a Bluetooth SBC headset's encoder), 2 the DSP
   decoders everywhere, FLAC video soundtracks too (for comparisons), 3 as 2 without direct output,
   4 direct output on the phone's own outputs too. The boot log says `audiod: dsp decoders <names>` or `none`.
 - `fw89 play FILE --backend NAME` and `fw89 decode FILE --backend NAME` choose a backend by name.
 - The mask ROM has an AMR-NB decoder (command 25). FW89 doesn't use it: `.amr` is decoded by
-  opencore-amr.
+  opencore-amr. Its PCM feeds both the local output and Bluetooth.
+
+**AMR and Bluetooth filters on SGOLD2.** OpenCORE selects the adaptive codebook lag, phase and
+coefficients on ARM. [Command 57](../dsp/fir/codec.asm) predicts each subframe in place in a
+copy of the excitation history, so short lags read the samples just produced. NB uses 20 Q15 taps
+and 40 samples, WB 32 Q14 taps and 65 samples including lookahead. ARM handles bit unpacking,
+the remaining synthesis and postfilter, seeks and error concealment.
+
+For WAV and decoded AMR, audiod converts PCM to the negotiated stereo rate. For identical
+channels, SBC analyzes once when all 72 history pairs match too. A return to stereo restores both
+histories from ARM. The bit allocator and packet packing stay on ARM.
+
+VisualOn AAC-LC shares one MDCT when both input channels, their delay lines and window types
+match. For temporal noise shaping the DSP computes the final autocorrelation lag over the first
+384 spectral lines (or fewer for short windows), shifting each product right by nine. ARM adds
+the remaining terms, computes the preceding lags and handles the transform, quantization and
+bitstream. This bounds the wait for synchronous commands on the Bluetooth controller thread.
+The same encoder serves recordings. Compatible AAC passthrough skips encoding.
+
+The [driver](../platform/dsp/fir.c) shares the filter overlay with FIR, EQ and SBC. Replacing SBC
+invalidates its history cookie. Contention, a radio claim or an unsuccessful command leaves the
+original input for the ARM routine. The package loader binds optional callbacks for AMR-WB and
+AAC encoding on first open. Older packages run those routines on ARM. The debug setting
+`audio.dsp_decoders = 0` disables both new filters. The `fw89 dsp-info` filters line counts
+completed NB and WB subframes and AAC correlation calls. The emulator tests
+`playback-filters-sbc` and `playback-filters-aac` check counter changes and decode the packets
+received by a simulated headset for AMR-NB, AMR-WB and WAV.
 
 Why Helix before PacketVideo (D106): it leaves more ARM time on the EL71, clearly for stereo AAC
 ([dsp-phone-bench.md](dsp-phone-bench.md#which-decoder-leaves-more-arm-time)).

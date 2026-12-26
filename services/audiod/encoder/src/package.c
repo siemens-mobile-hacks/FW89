@@ -8,3 +8,6 @@ FW89_EXPORT(aacenc_open);
 FW89_EXPORT(aacenc_close);
 FW89_EXPORT(aacenc_config);
 FW89_EXPORT(aacenc_frame);
+#ifdef FW89_AUDIO_FILTER_EXPORT
+FW89_EXPORT(codec_set_corr);
+#endif
