@@ -13,7 +13,7 @@ int32_t ui_row_height(int kind) {
 		case FW89_ROW_SLIDER:
 			return UI_ROW_DOUBLE;
 		case FW89_ROW_MENU:
-			return UI_ROW_MENU;
+			return UI_SQUARE ? UI_ROW_DOUBLE : UI_ROW_MENU;
 		case FW89_ROW_SECTION:
 			return UI_ROW_SECTION;
 		case FW89_ROW_DENSE:
