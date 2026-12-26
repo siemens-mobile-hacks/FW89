@@ -86,6 +86,9 @@ last row goes to its last symbol.
   so it can be changed or shortened. Words the dictionary lacks are passed character by character.
 - A capital belongs to its place in the word and stays for every candidate.
 
+- The texts of a saved contact's name, company and address go to the user dictionary, each field of up to
+  32 characters in one piece (`ABEdit_StoreTextField`, `0xa07d3f3e`; `T9_StoreUserWord`, `0xa0957be8`).
+
 ## Code (EL71 v45)
 
 | Function | Address |

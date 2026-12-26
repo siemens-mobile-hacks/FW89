@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/settings.h>
 #include <platform/paths.h>
 #include <safefile/safefile.h>
 #include <text/text.h>
@@ -341,6 +342,26 @@ int fw89_t9_add(const char *word) {
 	if (!remember(book->words, "", lower, true))
 		return -ENOSPC;
 	return t9_flush();
+}
+
+void fw89_t9_learn_name(const char *name) {
+	int32_t on = 0;
+	if (fw89_sys_get(FW89_SYS_T9_LEARN, &on) || !on)
+		return;
+	/* A word with any other character is none: t9_learn() refuses it. */
+	static const char gaps[] = " \n.,;:-/()'\"&+";
+	while (*(name += strspn(name, gaps))) {
+		char word[T9_BYTES], lower[T9_BYTES];
+		size_t n = strcspn(name, gaps);
+		if (n < sizeof(word)) {
+			memcpy(word, name, n);
+			word[n] = 0;
+			if (t9_normalize(word, lower))
+				t9_learn("", lower);
+		}
+		name += n;
+	}
+	t9_flush();
 }
 
 static void remove_word(struct entry *list, const char *word) {

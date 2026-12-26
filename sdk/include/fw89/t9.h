@@ -12,3 +12,6 @@
 bool fw89_t9_word(unsigned index, char *word, size_t capacity);
 int fw89_t9_add(const char *word);
 int fw89_t9_delete(const char *word);
+/* Learns the words of a name the user has saved, as if they had been typed in a message: not while
+   learning is off. (SDK 0.82) */
+void fw89_t9_learn_name(const char *name);

@@ -607,7 +607,8 @@ The keys give the stock's results; [stock-t9.md](stock-t9.md) has every key (D13
   than the stock's.
 - Learning remembers confirmed words (without a mark that ends them) and pairs of words with only
   spaces or new lines between them, on the phone alone and even if the message is never sent. They are
-  saved when the editor leaves the display and when the phone switches off. Turning
+  saved when the editor leaves the display and when the phone switches off. The words of a contact's name
+  are learned when it is saved with a new one, not at an import (`fw89_t9_learn_name`). Turning
   learning off keeps earlier entries. My dictionary lets you add and delete words or clear all words
   and pairs. Reset settings keeps the dictionary.
 

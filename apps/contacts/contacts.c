@@ -280,6 +280,8 @@ static void save(fw89_screen *s) {
 		failed(err);
 		return;
 	}
+	if (strcmp(st->edited.name, st->saved.name))
+		fw89_t9_learn_name(st->edited.name);
 	st->shown = st->edited;
 	fw89_toast(fw89_tr("contacts.saved"), FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL);
 	fw89_screen_pop(s);
