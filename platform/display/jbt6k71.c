@@ -246,19 +246,33 @@ static int reinit(void) {
 	return ret < 0 ? ret : write_reg(REG_DISPLAY_CONTROL, DISPLAY_ON);
 }
 
+/* The stock's power mode 3 and back (fact 72). Unlike in deep standby the oscillator runs on. */
+static int jbt_idle(bool in) {
+	static const uint16_t regs[][2] = {
+	        {0x102, 0x00F6}, {0x002, 0x0200}, {REG_DISPLAY_MODE_1, 0x0004}, {0x00D, 0x0110},
+	        {REG_GATE_SCAN, 0x0000}};
+	int ret = restore_regs();
+
+	if (!in) {
+		hal_msleep(10);
+		return ret < 0 ? ret : reinit();
+	}
+	for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]) && ret == 0; i++)
+		ret = write_reg(regs[i][0], regs[i][1]);
+	hal_msleep(1);
+	return ret;
+}
+
 /* In: the off ramp, then deep standby. Out: restore_regs, 10 ms, the re-init (facts 71, 72). */
 static int jbt_sleep(bool in) {
 	int ret;
 
-	if (in) {
-		ret = display_off_ramp();
-		if (ret == 0)
-			ret = write_reg(REG_DEEP_STANDBY, 0x0000);
-		return ret < 0 ? ret : write_reg(REG_OSCILLATION, 0x0000);
-	}
-	ret = restore_regs();
-	hal_msleep(10);
-	return ret < 0 ? ret : reinit();
+	if (!in)
+		return jbt_idle(false);
+	ret = display_off_ramp();
+	if (ret == 0)
+		ret = write_reg(REG_DEEP_STANDBY, 0x0000);
+	return ret < 0 ? ret : write_reg(REG_OSCILLATION, 0x0000);
 }
 
 /* Switching off: the off ramp, 5 ms, the panel's reset held (fact 71). */
@@ -281,5 +295,6 @@ const struct panel panel_jbt6k71 = {
         .set_window = jbt_set_window,
         .write = panel_write_pixels,
         .sleep = jbt_sleep,
+        .idle = jbt_idle,
         .off = jbt_off,
 };

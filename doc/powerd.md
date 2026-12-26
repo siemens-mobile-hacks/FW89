@@ -411,8 +411,10 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
 On SGOLD2 the display and keypad fade together from dim level 1 (PWM 8) to zero
 at the end of the five seconds. Each step takes 28 ms ([hw/display.md](hw/display.md)
 fact 35). Late ticks skip steps. A key restores the configured level immediately.
-Explicit screen-off requests bypass the fade. The timeout remains configurable
-and the panel stays awake because its sleep sequence is unvalidated.
+Explicit screen-off requests bypass the fade. The timeout remains configurable.
+With the light off the JBT6K71 (EL71, E71) goes into the stock's reduced power mode, which keeps the
+picture and takes drawing, and is back in full power before the light comes on, about 15 ms later
+([hw/display.md](hw/display.md) fact 88). The other panels stay awake.
 
 The SGOLD flash image's powerd (`src/sgold_powerd.c`) runs the same
 policy for the screen: activity, screen-off, inhibit and the three settings. The brightness levels,
