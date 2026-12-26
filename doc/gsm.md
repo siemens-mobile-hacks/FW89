@@ -321,7 +321,7 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   to automatic. `both.cfg` keeps the way, `network-selection-mode auto` or `manual`, and is written only
   when that changes; the network is the SIM's last one, as in the stock. Console: `telephony: network
   choice manual|automatic, <state>, <n> found`. Host tests: `osmocom.network_search`,
-  `telephony.network`, `ui.phone`.
+  `telephony.network`, `ui.phone`; emulator test: `test/emu/network_choice_test.py`.
 
 ### The network's name
 

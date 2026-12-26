@@ -7,6 +7,7 @@ list, back to the automatic choice, a search cancelled. The chosen network holds
 An access point with a user and password gets a data session. Without any cell the search says so
 and the phone goes on looking by itself."""
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -20,10 +21,10 @@ CHOICE = 'telephony: network choice '
 SESSION = 'Rx SM Activate PDP Context Accept'
 
 
-def start(args, label, flash, gsm):
+def start(args, label, flash, gsm, storage):
     phone = Phone(f'{args.name}-{label}', args.board, '1000', flash)
     check(emu, 'start', phone.name, '--device', 'siemens-' + args.board, '--flash', flash,
-          '--serial', '--rw', '--sim', 'virtual', '--gsm', gsm)
+          '--serial', '--rw', '--sim', 'virtual', '--sim-storage', str(storage), '--gsm', gsm)
     phone.wake()
     return phone
 
@@ -42,15 +43,17 @@ def page(phone, name):
 
 
 def calls(phone):
+    """The network answers a call: this cell with a refusal."""
     phone.press(END)
     after(phone, lambda: phone.press('1:120', '0:120', '0:120', '0:120', OK),
-          'telephony: call outgoing dialing 1000')
-    after(phone, lambda: phone.press(END), 'telephony: call .*ended')
+          'telephony: call outgoing dialing 1000', 'CM SERVICE REJECT', 'telephony: call .*ended')
     phone.press(END)
 
 
-def exercise(args, flash):
-    phone = start(args, 'choice', flash, 'cell')
+def exercise(args, flash, storage):
+    pin = dict(pin='1234', attempts=3, puk='12345678', unblock_attempts=10)
+    storage.write_text(json.dumps(dict(chv1=dict(pin, enabled=False), chv2=pin, files={})))
+    phone = start(args, 'choice', flash, 'cell', storage)
     try:
         phone.await_line('telephony: registered ', timeout=180)
         phone.await_line(SESSION, timeout=240)
@@ -75,8 +78,10 @@ def exercise(args, flash):
     finally:
         emu('stop', phone.name)
 
-    phone = start(args, 'kept', flash, 'cell')
+    written = phone.log.parent / 'flash.bin'
+    phone = start(args, 'kept', written, 'cell', storage)
     try:
+        phone.await_line(CHOICE + 'manual, ', timeout=180)
         phone.await_line('telephony: registered ', timeout=180)
         page(phone, 'network')
         after(phone, lambda: phone.press('1:180'), CHOICE + 'automatic, idle')
@@ -84,7 +89,7 @@ def exercise(args, flash):
     finally:
         emu('stop', phone.name)
 
-    phone = start(args, 'none', flash, 'off')
+    phone = start(args, 'none', flash, 'off', storage)
     try:
         phone.await_line('telephony: summary 5 ', timeout=120)
         page(phone, 'network')
@@ -106,12 +111,16 @@ def main():
     source.add_argument('--flash', type=Path)
     source.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
+    storage = ROOT / 'build' / f'{args.name}-{args.board}-sim.json'
+    storage.parent.mkdir(exist_ok=True)
     try:
         flash = args.flash.resolve() if args.flash else flash_for(args.board, args.name)
-        exercise(args, flash)
+        exercise(args, flash, storage)
     except Failure as error:
         print('FAIL', error)
         return 1
+    finally:
+        storage.unlink(missing_ok=True)
     print('PASS network found, chosen, left again and kept, access point with a user', args.board)
     return 0
 
