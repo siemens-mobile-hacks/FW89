@@ -11,6 +11,7 @@
 static enum rtc_state state = RTC_STATE_NONE;
 static bool clock_started;
 static volatile bool guess;
+static volatile int zone;
 
 static enum rtc_state from_hal(int ret) {
 	switch (ret) {
@@ -91,4 +92,12 @@ const char *rtc_state_name(enum rtc_state s) {
 		default:
 			return "none";
 	}
+}
+
+void rtc_set_zone(int minutes) {
+	zone = minutes;
+}
+
+int rtc_zone(void) {
+	return zone;
 }

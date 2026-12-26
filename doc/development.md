@@ -256,6 +256,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0036-sieffs-write-protected.patch` | `fs/sieffs`: a write-protected file isn't opened for writing (`EACCES`); `chmod()` sets and clears the protection | the stock refuses it, and FAT does on the card; `chmod()` reported a change it didn't make |
 | `0037-fat-remove-write-protected.patch` | `fs/fat`: `unlink()` and `rmdir()` take a read-only entry | what a PC marked read-only stayed on the card, and every folder with it |
 | `0038-fat-keep-attributes.patch` | `fs/fat`: a file that is emptied or shortened keeps "hidden" and "system" | a PC showed the file |
+| `0039-fat-local-time.patch` | `fs/fat`: times on the medium are local time, `fat_zone()` minutes ahead of UTC (`fw89_card.c`) | a photo had its time in UTC on a PC, and a PC's file was off by the time zone on the phone |
 
 `test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
 which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.

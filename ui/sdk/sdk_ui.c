@@ -27,6 +27,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <safefile/safefile.h>
 #include <platform/sgold_storage.h>
 #include <powerd/powerd.h>
@@ -1466,6 +1467,7 @@ int fw89_sys_set(int id, int32_t value) {
 			ret = sys_store(SYS_TIMEZONE, value);
 			if (ret >= 0 && ui_status.tz_min != value) {
 				ui_status.tz_min = (int16_t)value;
+				rtc_set_zone(value);
 				ui_clock_zone_changed();
 				ui_status_changed();
 			}
@@ -1800,6 +1802,7 @@ void ui_sdk_start(struct bus *bus) {
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.message = settings_get_bool(sys, SYS_MESSAGE_NEW);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
+		rtc_set_zone(ui_status.tz_min);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));

@@ -29,5 +29,9 @@ int rtc_write(uint32_t seconds);
 /* The next rtc_write(), which the OS makes after clock_settime() returned, is a guess: the state is
  * RTC_STATE_NOT_SET until the one after it. */
 void rtc_next_is_guess(void);
+/* The minutes local time is ahead of UTC, from the settings (0 until the UI read them): for what
+ * keeps local time, such as the memory card's file system. */
+void rtc_set_zone(int minutes);
+int rtc_zone(void);
 /* "ok", "not-set", "reset", "none". */
 const char *rtc_state_name(enum rtc_state state);

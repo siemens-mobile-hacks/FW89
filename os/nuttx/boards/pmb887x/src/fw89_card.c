@@ -7,7 +7,7 @@
  * card is reported as not write-able, which FAT mounts read-only; with CONFIG_FW89_CARD_READONLY
  * every card is, and writes are refused.
  *
- * Also fat_dma_alloc and fat_dma_free for CONFIG_FAT_DMAMEMORY: the FAT sector buffers are
+ * Also fat_zone, the time zone of the card's file times, and fat_dma_alloc and fat_dma_free for CONFIG_FAT_DMAMEMORY: the FAT sector buffers are
  * cache-line aligned, so platform/sd moves them by DMA without its bounce buffer.
  */
 #include <nuttx/config.h>
@@ -24,6 +24,7 @@
 
 #include <board.h>
 #include <hal/os.h>
+#include <platform/rtc.h>
 #include <platform/sd.h>
 
 #include "fw89_card.h"
@@ -130,4 +131,8 @@ void *fat_dma_alloc(size_t size) {
 void fat_dma_free(void *memory, size_t size) {
 	(void)size;
 	kmm_free(memory);
+}
+
+int fat_zone(void) {
+	return rtc_zone();
 }

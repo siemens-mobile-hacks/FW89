@@ -119,6 +119,10 @@ enum rtc_state rtc_state(void) {
 	return rtc;
 }
 
+void rtc_set_zone(int minutes) {
+	(void)minutes;
+}
+
 static uint32_t now_ms;
 
 /* The CPU's counters (platform/cpu.h) as the walk's "cpu" line has them run. */

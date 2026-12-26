@@ -22,6 +22,7 @@ struct album_cover {
 struct scan {
 	struct mdxb *b;
 	unsigned root;
+	bool local; /* the root's file system keeps local time */
 	int depth, cover_rank;
 	struct {
 		DIR *d;
@@ -554,6 +555,7 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 			if (s->root >= md->n_roots)
 				return finish(md);
 			strcpy(s->path, md->roots[s->root++]);
+			s->local = md->cfg.local_root && !strcmp(s->path, md->cfg.local_root);
 			int opened = push_dir(s);
 			if (opened < 0)
 				goto io_error;
@@ -617,6 +619,8 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 			continue;
 		}
 		if (S_ISREG(st.st_mode)) {
+			if (s->local)
+				st.st_mtime += md->cfg.zone() * 60;
 			md->stats.files++;
 			if (audio && mdxb_tracks(s->b) < md->cfg.max_tracks) {
 				char nm[256];

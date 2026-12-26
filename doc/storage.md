@@ -488,7 +488,10 @@ publishes `BUS_TOPIC_STORAGE` events. The UI must not assume a card.
 | Writes | yes | no: `CONFIG_FW89_CARD_READONLY` until the write path has run on a phone ([D109](decisions.md)) |
 
 The S68 has no slot. A card whose CSD marks it write-protected mounts read-only (NuttX patch 0003).
-Names on `/card` are up to 255 bytes. Bus speed, DMA and the identification sequence are in
+Names on `/card` are up to 255 bytes. File times on the card are local time, as the stock and PCs
+write them (NuttX patch 0039, `rtc_zone()`); on `/data` they are UTC, as on the stock. `stat` gives
+UTC on both. After a change of the time zone the card's files have another `st_mtime`: what keeps one
+to find a changed file adds the zone (mediad does, so it doesn't read every song again). Bus speed, DMA and the identification sequence are in
 [hw/mmci.md](hw/mmci.md#sequence).
 
 ## Tests

@@ -67,6 +67,10 @@ int __wrap_rename(const char *from, const char *to) {
 	return __real_rename(from, to);
 }
 
+static int zone(void) {
+	return 180;
+}
+
 static const struct obex_root roots[] = {
         {"Data", data_dir, "W", ""},
         {"Cache", "/nonexistent-cache", "W", ""},
@@ -631,6 +635,13 @@ static void test_server(void) {
 	CHECK(strstr(l, "<file name=\"big.bin\" size=\"20000\" modified=\"") != NULL);
 	CHECK(strstr(l, "user-perm=\"RWD\" group-perm=\"\" />\r\n") != NULL);
 	CHECK(strstr(l, "<folder name=\"sub\" modified=\"") != NULL);
+	/* Times are the phone's local time. */
+	snprintf(path, sizeof(path), "%s/Misc/big.bin", data_dir);
+	CHECK(!utimensat(AT_FDCWD, path, (const struct timespec[]){{.tv_sec = 1766700000}, {.tv_sec = 1766700000}}, 0));
+	CHECK(strstr(list(&s), "<file name=\"big.bin\" size=\"20000\" modified=\"20251225T220000\"") != NULL);
+	s.cfg.ops.zone = zone;
+	CHECK(strstr(list(&s), "<file name=\"big.bin\" size=\"20000\" modified=\"20251226T010000\"") != NULL);
+	s.cfg.ops.zone = NULL;
 
 	/* Delete: a missing file, a folder with something in it, an empty folder. */
 	CHECK_INT(delete(&s, "nosuch"), OBEX_RSP_NOT_FOUND);

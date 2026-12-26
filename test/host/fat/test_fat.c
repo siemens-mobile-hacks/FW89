@@ -25,6 +25,12 @@ static int g_clu;
 static unsigned g_reads; /* sectors read from the card */
 static atomic_bool g_hold, g_held, g_gone; /* the card: a read waits, one does, it is pulled */
 
+static int g_zone;
+
+int fat_zone(void) {
+	return g_zone;
+}
+
 pthread_mutex_t shim_lock = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t shim_changed = PTHREAD_COND_INITIALIZER;
 
@@ -819,25 +825,28 @@ static void case_pulled(void) {
 	EQ(wrong("sub/a.bin", 5000, 5000, 1), 0);
 }
 
-/* The attributes of the root's file with the short name NAME, as the entry has them ("ONE     BIN"),
- * replaced by those of SET if it isn't negative. */
-static int attributes(const char *name, int set) {
-	unsigned char entry[32];
-	int found = -1;
+/* The place of the root's file with the short name NAME ("ONE     BIN") on the card, 0 for none, and
+ * its entry. */
+static off_t find_entry(const char *name, unsigned char *entry) {
 	EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
-	for (off_t at = 0; at < g_sectors * 512ll && found < 0; at += sizeof(entry)) {
-		if (pread(g_image, entry, sizeof(entry), at) != sizeof(entry))
-			break;
-		if (memcmp(entry, name, 11))
-			continue;
-		found = entry[11];
-		if (set >= 0) {
-			entry[11] = (unsigned char)set;
-			CHECK(pwrite(g_image, entry, sizeof(entry), at) == sizeof(entry));
-		}
-	}
 	mount_card();
-	return found;
+	for (off_t at = 32; at < g_sectors * 512ll && pread(g_image, entry, 32, at) == 32; at += 32)
+		if (!memcmp(entry, name, 11))
+			return at;
+	CHECK(false);
+	return 0;
+}
+
+/* The attributes of that file, replaced by SET if it isn't negative. */
+static int attributes(const char *name, int set) {
+	unsigned char entry[32] = {0}, value = (unsigned char)set;
+	off_t at = find_entry(name, entry);
+	if (at && set >= 0) {
+		CHECK(pwrite(g_image, &value, 1, at + 11) == 1);
+		EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+		mount_card();
+	}
+	return at ? entry[11] : -1;
 }
 
 /* Such a file isn't written, but goes, and so does a folder with the attribute. */
@@ -878,6 +887,28 @@ static void case_attributes(void) {
 	EQ(wrong("ONE.BIN", size, size, 2), 0);
 }
 
+/* The card's times are local time: what a PC reads, and what it wrote. */
+static void case_zone(void) {
+	struct stat st;
+	unsigned char entry[32];
+	time_t before = time(NULL);
+	g_zone = 180;
+	EQ(put("ONE.BIN", 10, 1), 0);
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	CHECK(st.st_mtime >= before - 2 && st.st_mtime <= time(NULL));
+	time_t written = st.st_mtime;
+	off_t at = find_entry("ONE     BIN", entry);
+	time_t local = written + 180 * 60;
+	struct tm tm;
+	gmtime_r(&local, &tm);
+	EQ(entry[22] | entry[23] << 8, tm.tm_hour << 11 | tm.tm_min << 5 | tm.tm_sec / 2);
+	EQ(entry[24] | entry[25] << 8, (tm.tm_year - 80) << 9 | (tm.tm_mon + 1) << 5 | tm.tm_mday);
+	CHECK(at > 0);
+	g_zone = -300;
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	EQ(st.st_mtime, written + 8 * 3600);
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -889,7 +920,7 @@ int main(int argc, char **argv) {
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
 	        {"pulled", case_pulled}, {"write-protected", case_write_protected},
-	        {"attributes", case_attributes}};
+	        {"attributes", case_attributes}, {"zone", case_zone}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);
