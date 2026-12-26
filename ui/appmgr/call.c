@@ -254,6 +254,8 @@ static void call_build(fw89_screen *s) {
 	call_softkeys(s);
 }
 
+static unsigned dial_from_idle; /* the key press that opened the dialler (ui_appmgr_presses) */
+
 /* A call that is over does not lead back into the dialler with its number. */
 static void dial_forget(void) {
 	ui_ussd_close();
@@ -543,6 +545,14 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 		}
 		return true;
 	}
+	/* Held on the idle screen, as on the stock: its press opened the dialler. */
+	if (!UI_SHELL_ONLY && k->type == FW89_KEY_LONG && k->code == FW89_KC_STAR &&
+	        ui_appmgr_presses() == dial_from_idle) {
+		dial_forget();
+		ui_show_front();
+		ui_ringtones_toggle();
+		return true;
+	}
 	if (k->type != FW89_KEY_PRESS)
 		return false;
 	if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
@@ -620,6 +630,7 @@ void ui_call_init(void) {
 
 /* The idle screen's digit (or the Send key with NULL): the dialler, with that digit typed. */
 void ui_call_open_dialler(const char *digit) {
+	dial_from_idle = ui_appmgr_presses();
 	if (digit && strlen(dial_number) < sizeof(dial_number) - 1)
 		strcat(dial_number, digit);
 	else if (!digit)

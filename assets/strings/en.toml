@@ -1643,6 +1643,8 @@ off = "Off"
 ring_at = "Volume {v}"
 no_ring = "No sound"
 vibrates = "vibrates"
+tones_off = "Ringtones off"
+tones_on = "Ringtones on"
 change = "Change"
 use_hours = { one = "Use for {n} hour", other = "Use for {n} hours" }
 tone_call = "Ringtone"

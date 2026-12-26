@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -1124,6 +1124,12 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Options → Change** sets a profile's two volumes, vibration and *Start quietly* (the ringtone rises
   from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
   after a restart.
+- **A profile that neither sounds nor vibrates says so**, in Settings and in the END menu's list: a stock
+  phone's *Silent* vibrates, FW89's doesn't. *Meeting* has no beep, only vibration.
+- **Held `*` on the idle screen** switches all ringtones off, or on again, with a notice: calls, messages
+  and the key tones, whatever the profile. Vibration stays as the profile has it, and alarms ring. Choosing
+  a profile or a restart switches them on, as on the stock
+  ([hw/stock-organizer.md](../hw/stock-organizer.md)).
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone or any sound file the player plays.
 - **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,

@@ -21,6 +21,9 @@ void ui_ring_silence(void);
 /* Any key: a message's tone ends. */
 void ui_ring_key(void);
 uint32_t ui_ring_tick(void);
+/* Switches all ringtones off, or on again: calls, messages and the key tones, whatever the profile,
+   until a profile is chosen or the phone restarts. Vibration and the alarms stay. */
+void ui_ringtones_toggle(void);
 /* The profiles and ringtones as they came. */
 int ui_sounds_reset(void);
 /* The status bar's icon for a profile without sound, else FW89_ICON_NONE. */

@@ -60,6 +60,7 @@ static const uint8_t default_tone[FW89_RINGTONE_USES] = {
         AUDIOD_RING_CLASSIC, AUDIOD_RING_PING, AUDIOD_RING_ALARM};
 
 static fw89_settings *st;
+static bool tones_off; /* ui_ringtones_toggle() */
 
 static fw89_settings *store(void) {
 	if (UI_SHELL_ONLY) {
@@ -114,7 +115,22 @@ unsigned fw89_profile_left(void) {
 	return until > now ? (unsigned)(until - now) : 0;
 }
 
-int fw89_profile_use(int id, unsigned minutes) {
+static void tones_switch(bool off) {
+	int32_t keys_level = 0;
+	tones_off = off;
+	if (!off)
+		(void)fw89_sys_get(FW89_SYS_KEY_TONES, &keys_level);
+	sdk_audio_set_tones((unsigned)keys_level);
+}
+
+void ui_ringtones_toggle(void) {
+	tones_switch(!tones_off);
+	ui_toast_show(ui_tr(tones_off ? "sound.tones_off" : "sound.tones_on"),
+	        tones_off ? FW89_ICON_BELL_SLASH : FW89_ICON_BELL);
+	ui_status_changed();
+}
+
+static int use(int id, unsigned minutes) {
 	if (id < 0 || id >= FW89_PROFILES || minutes > PROFILE_MAX_MIN)
 		return -EINVAL;
 	int err = 0;
@@ -130,6 +146,15 @@ int fw89_profile_use(int id, unsigned minutes) {
 	if (!err)
 		err = put(K_CURRENT, id);
 	ui_status_changed();
+	return err;
+}
+
+int fw89_profile_use(int id, unsigned minutes) {
+	int err = use(id, minutes);
+	if (!err && tones_off) {
+		tones_switch(false);
+		ui_status_changed();
+	}
 	return err;
 }
 
@@ -162,9 +187,17 @@ int ui_sounds_reset(void) {
 	return err;
 }
 
-uint16_t ui_profile_icon(void) {
+/* The profile as it is heard now. */
+static struct fw89_profile heard(void) {
 	struct fw89_profile p;
 	fw89_profile_get(fw89_profile_current(), &p);
+	if (tones_off)
+		p.ring = p.message = 0;
+	return p;
+}
+
+uint16_t ui_profile_icon(void) {
+	struct fw89_profile p = heard();
 	return p.ring || p.message ? FW89_ICON_NONE
 	       : p.vibrate         ? FW89_ICON_VIBRATE
 	                           : FW89_ICON_BELL_SLASH;
@@ -288,26 +321,23 @@ void ui_ring_call(bool ringing, bool answered) {
 		return;
 	if (ring.what == R_ALARM)
 		ui_alarm_interrupted();
-	struct fw89_profile p;
-	fw89_profile_get(fw89_profile_current(), &p);
+	struct fw89_profile p = heard();
 	start(R_CALL, FW89_RINGTONE_CALL, p.ring, p.rising, p.vibrate, -1);
 	ui_power_ringing(true);
 }
 
 /* A second call while one is connected: its sound has the output. */
 void ui_ring_waiting(void) {
-	struct fw89_profile p;
-	fw89_profile_get(fw89_profile_current(), &p);
+	struct fw89_profile p = heard();
 	if (p.vibrate || p.ring)
 		vibrate(400);
 }
 
 void ui_ring_message(void) {
-	struct fw89_profile p;
 	/* Messages kept by the network while the phone was off arrive together. */
 	if (ring.what > R_MESSAGE || (ring.what == R_MESSAGE && ui_ms() - ring.once_ms < 5000))
 		return;
-	fw89_profile_get(fw89_profile_current(), &p);
+	struct fw89_profile p = heard();
 	start(R_MESSAGE, FW89_RINGTONE_MESSAGE, p.message, false, p.vibrate, 1);
 	if (ring.vibrate)
 		vibrate(400);
@@ -378,7 +408,7 @@ uint32_t ui_ring_tick(void) {
 
 	if (get(K_UNTIL)) {
 		if (!left)
-			fw89_profile_use(get(K_BACK), 0);
+			use(get(K_BACK), 0); /* by itself: ringtones that are off stay so */
 		else
 			next = 60000;
 	}
