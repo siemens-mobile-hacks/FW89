@@ -235,6 +235,14 @@ void hal_charge_pulse_stop(bool high) {
 	hal_irq_restore(s);
 }
 
+bool hal_charge_crash_stop(void) {
+	bool high = hal_pmic_charge_uc_is_high();
+	pulse.on = false;
+	pulse.level = false;
+	hal_pmic_charge_uc_crash_low();
+	return high;
+}
+
 void hal_charge_pulse_state(struct hal_charge_pulse_state *out) {
 	hal_irqstate_t s = hal_irq_save();
 	out->running = pulse.on;

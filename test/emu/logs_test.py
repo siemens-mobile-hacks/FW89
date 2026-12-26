@@ -12,7 +12,8 @@
 4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off
    record, the older ones checked (F0); "logs: EXIT ... turn-off seq" in dmesg.log.
    "fw89 logs assert": a task's assertion is in crash-1.log at once, its dump included.
-5. "fw89 logs crash": a data abort and the panic, "crash: report written to EXIT, seq <n>", and no
+5. "fw89 logs crash": a data abort and the panic, first "crash: stopped radio=...", then "crash:
+   report written to EXIT, seq <n>", and no
    restart (D101, D83: the phone stops, the PMIC switches it off). The run's flash (emu.py --rw)
    holds an unchecked exit record (type 7, Data_Abort!) and the report's kind-0x89 parts, complete
    with their CRC.
@@ -67,6 +68,7 @@ STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 READY = r'fw89_main: ui 0'
 WRITTEN = r'crash: report written to EXIT, seq (\d+), \d+ bytes in \d+ us[^\n]*stopped'
 NOT_WRITTEN = r'crash: (?:report not written to EXIT|exit record written to EXIT)[^\n]*'
+STOPPED = r'crash: stopped radio=[01] sim=[01] charge=0'
 CUT = r'logs: the last run ended without a switch-off, its last line is from up=[\d.]+ '
 CPU_LINE = re.compile(r'(?<! )cpu: run=[^\n]* cpu_mhz=\d+\n')
 KIND = 0x89
@@ -323,7 +325,8 @@ def assertion(phone, failures):
 
 
 def crash(phone, failures):
-    """"fw89 logs crash": the report goes to EXIT and the phone stops. Returns its sequence."""
+    """"fw89 logs crash": the transmitter, the SIM and the charge gate are switched off before the
+    report (doc/logs.md, "Crashes"), it goes to EXIT and the phone stops. Returns its sequence."""
     start = phone.size()
     phone.send('fw89 logs crash', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
     text = phone.text(start)
@@ -333,6 +336,11 @@ def crash(phone, failures):
         failures.append(f'after "fw89 logs crash": {bad.group(0) if bad else "no report line"}')
         return None
     print(f'logs: {good.group(0)}', flush=True)
+    stop = re.search(STOPPED, text)
+    if not stop or stop.start() > good.start():
+        failures.append('no "crash: stopped ..." line before the report\'s')
+    else:
+        print(f'logs: {stop.group(0)}', flush=True)
     if phone.wait_after(start, r'FW89 [0-9a-f]{8}', 15):
         failures.append('the phone restarted after the panic')
         return None

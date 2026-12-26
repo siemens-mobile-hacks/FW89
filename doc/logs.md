@@ -63,6 +63,23 @@ are written all the same.
 restart would also be unsafe on the EL71, which must first switch off VBOOST (it feeds the flash
 LED) over the PMIC's locked I2C, and a panic can't do that.
 
+**First, a panic switches off what must not go on by itself** (`hal/src/crash`, called by
+`fw89_crash_stop.c` before every other panic notifier; the stock does the same,
+[hw/exit-crashlog.md](hw/exit-crashlog.md) facts 26–28):
+
+1. **The transmitter.** With interrupts off, layer 1 publishes no new window, and the TPU would run the
+   last one, perhaps a transmit one, again every frame until the PMIC cuts the power. From the next
+   frame on only the group that closes a window runs, and the TPU's fade-out unit is on. A burst that is
+   on the air ends as its window says.
+2. **The SIM's contacts,** in order: UART, reset, clock, I/O line. The supply goes with the PMIC.
+3. **The charge gate** (PM_CHARGE_UC) low, so a crash in a charge pulse doesn't leave the current on
+   without regulation.
+
+It needs no driver, thread or interrupt to run, touches nothing that is off, and logs `crash: stopped
+radio=<0|1> sim=<0|1> charge=<0|1>`, what was on, into the report (radio: the TPU ran). An assertion in
+an ordinary thread isn't a panic: layer 1 goes on in its interrupts, and the charge pulses at their
+last duty, until the watchdog switches off.
+
 | What happens | Report | How the phone stops |
 |---|---|---|
 | A panic: a CPU fault, an assertion in an interrupt or a kernel thread | written to flash at once, copied to `crash-<n>.log` at the next start | the PMIC watchdog switches it off |

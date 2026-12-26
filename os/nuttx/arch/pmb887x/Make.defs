@@ -29,7 +29,7 @@ FW89_SRC := ../../../../fw89
 VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/usart
 VPATH += $(FW89_SRC)/hal/src/board
 VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/light
-VPATH += $(FW89_SRC)/hal/src/dma
+VPATH += $(FW89_SRC)/hal/src/dma $(FW89_SRC)/hal/src/crash
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
 VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic $(FW89_SRC)/hal/src/mmci
 VPATH += $(FW89_SRC)/hal/src/rtc $(FW89_SRC)/hal/src/adc $(FW89_SRC)/hal/src/w2182
@@ -96,7 +96,7 @@ CHIP_CSRCS += tpu.c afc.c sgold_cell.c
 sim$(OBJEXT): CFLAGS += -DSIM_SGOLD
 VPATH += $(FW89_SRC)/platform/gsm
 # Charging on the boards with charge_enabled (doc/hw/sgold-s66-charging.md, D120).
-CHIP_CSRCS += sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
+CHIP_CSRCS += crash.c sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif
 # RAM boot writes the three stock FFS volumes too, never the pool (fw89_sgold_storage.c).
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
@@ -137,7 +137,7 @@ endif
 endif
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
 HAL_CSRCS += tpu.c sccu.c rf.c rf_bright.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
-HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c dma.c
+HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c crash.c dma.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
 # layer 1 (platform/gsm, doc/gsm.md).

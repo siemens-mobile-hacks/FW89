@@ -90,5 +90,8 @@ void hal_sim_diag(struct hal_sim_diag *out);
 /* The card's deactivation, the stock's (doc/hw/sim.md fact 8): reset low, the clock, the I/O
  * line and the supply off, the interface off. */
 void hal_sim_off(void);
-/* As above, also inhibit later supply enables and verify the card rail off for restart. */
+/* The contacts alone, in the stock's crash order (doc/hw/exit-crashlog.md fact 28): no PMIC access, so
+ * the supply stays. False, and nothing written, when the interface is off. */
+bool hal_sim_crash_off(void);
+/* As hal_sim_off(), also inhibit later supply enables and verify the card rail off for restart. */
 int hal_sim_prepare_reset(void);

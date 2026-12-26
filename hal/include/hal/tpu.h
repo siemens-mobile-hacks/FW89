@@ -85,6 +85,12 @@ void hal_tpu_strobe_low(void);
 void hal_tpu_start(void);
 /* PARAM = 0 and the frame interrupt off: nothing runs. */
 void hal_tpu_stop(void);
+/*
+ * A crash (doc/hw/exit-crashlog.md fact 27): without a new window the TPU would run the last one,
+ * perhaps a transmit one, again every frame. From the next frame on only the closing group runs, and
+ * the fade-out unit is on. False, and nothing written, when the TPU isn't running.
+ */
+bool hal_tpu_crash_stop(void);
 
 /*
  * Writes events into the bank and publishes it for the next frame: the window is events[0..n) and

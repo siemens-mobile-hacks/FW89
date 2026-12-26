@@ -65,6 +65,17 @@ void hal_tpu_stop(void) {
 	TPU_SRC(0) = MOD_SRC_CLRR;
 }
 
+bool hal_tpu_crash_stop(void) {
+	if ((TPU_CLC & MOD_CLC_DISS) || !(TPU_PARAM & TPU_PARAM_TINI))
+		return false;
+	/* TGER is taken over at the frame's end (gsm-l1.md fact 6), so a burst on the air still ends as
+	   its window says. The events stay as they are: which bank runs isn't known here. */
+	TPU_TGER = HAL_TPU_GROUP(31);
+	TPU_PARAM = TPU_PARAM_TINI;
+	TPU_FADE = 0;
+	return true;
+}
+
 void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size_t n,
         uint32_t groups) {
 	unsigned int first = bank ? HAL_TPU_BANK1_FIRST : 0;
