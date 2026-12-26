@@ -1297,9 +1297,11 @@ static bool keep_chain(const struct video *v) {
 	return adaptive_pacing(v) && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 && !v->cfg.every_frame;
 }
 
-/* Dropping a decoded picture gains only what showing it costs. */
+/* Dropping a decoded picture gains only what showing it costs: little next to decoding it, or
+ * nothing needed where both fit into the time of a picture. */
 static bool cheap_to_show(const struct video *v) {
-	return v->show_x4 * 3 <= v->decode_ms * 4;
+	return v->show_x4 * 3 <= v->decode_ms * 4 ||
+	       (v->show_x4 + 4 * v->decode_ms) * v->info.fps_x100 <= 400000;
 }
 
 static bool slow_h264_reorder(const struct video *v) {
@@ -2048,7 +2050,8 @@ static void present(struct video *v, AVFrame *f) {
 	t = now_ms();
 	show(v, f, (uint32_t)ms);
 	v->last_show_t = now_ms();
-	v->show_x4 = (3 * v->show_x4 + 4 * (v->last_show_t - t)) / 4;
+	int64_t took = v->last_show_t - t; /* one stall mustn't pass for the usual cost */
+	v->show_x4 = (3 * v->show_x4 + 4 * (took < SHOW_STALL_MS ? took : SHOW_STALL_MS)) / 4;
 	av_frame_unref(v->last);
 	av_frame_ref(v->last, f);
 	pthread_mutex_lock(&v->mu);

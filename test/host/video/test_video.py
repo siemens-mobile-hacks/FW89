@@ -873,6 +873,18 @@ class Engine(unittest.TestCase):
         kv, _, frames = self.play(path, '--delay', '90', '--show', '50', '--limit', '15000')
         self.assertGreater(len(frames), int(kv['decoded']) * 2 // 5)
 
+    def test_small_h263_shows_all_it_decodes(self):
+        # The size of a phone log that lost half its decoded pictures. A stall makes it late, but
+        # decoding and showing fit into the time of a picture.
+        path = WORK / 'small-h263.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=132x176:rate=15:duration=5',
+                   '-c:v', 'h263p', '-g', '15', '-bf', '0', '-b:v', '300k', str(path))
+        kv, _, frames = self.play(path, '--delay', '12', '--show', '12', '--stall', '1100', '240',
+                                  '--limit', '15000')
+        self.assertLessEqual(int(kv['dropped']), 1)
+        self.assertGreater(len(frames), 40)
+
     def test_recover_after_stall(self):
         # Force keys-only playback after the decoder has measured an 800 ms
         # key interval. Twelve keys would outlast the rest of this clip.
@@ -886,7 +898,8 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertLess(int(kv['decoded']), 80)
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
-                self.assertGreater(max(b - a for a, b in zip(shown, shown[1:])), 1000)
+                # It did skip a whole key interval.
+                self.assertGreaterEqual(max(b - a for a, b in zip(shown, shown[1:])), 800)
                 self.assertGreater(sum(ms >= 3500 for ms in shown), 24)
 
     def test_h263_coefficients(self):

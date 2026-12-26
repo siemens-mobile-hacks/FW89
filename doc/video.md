@@ -145,8 +145,8 @@ they never switch. A brief stall therefore doesn't change how a clip is decoded.
 1. Past 20 ms late, skip pictures no other picture needs. Past 120 ms, skip the loop filter too.
    Show a picture 120 to 250 ms late only if the last one was at least 100 ms ago; discard older
    ones before scaling. The codecs that change over to this policy, but for Microsoft Video 1, show
-   every picture they decode when converting it takes at most a third of the time of decoding it, and
-   otherwise one each 100 ms, however late.
+   every picture they decode when converting it takes at most a third of the time of decoding it or
+   both fit into the time of a picture, and otherwise one each 100 ms, however late.
 2. While skipping, look for the newest key frame due within the estimated decode time (packet times
    smoothed by a quarter, plus the reorder depth), at most 500 ms ahead. After a chain was given up,
    H.263 and H.264 without reordering may start the next key up to three decode times early, and
