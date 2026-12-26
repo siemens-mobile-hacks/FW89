@@ -819,6 +819,45 @@ static void case_pulled(void) {
 	EQ(wrong("sub/a.bin", 5000, 5000, 1), 0);
 }
 
+/* The attributes of the root's file with the short name NAME, as the entry has them ("ONE     BIN"),
+ * replaced by those of SET if it isn't negative. */
+static int attributes(const char *name, int set) {
+	unsigned char entry[32];
+	int found = -1;
+	EQ(FAT.unbind(g_mnt.i_private, NULL, 0), 0);
+	for (off_t at = 0; at < g_sectors * 512ll && found < 0; at += sizeof(entry)) {
+		if (pread(g_image, entry, sizeof(entry), at) != sizeof(entry))
+			break;
+		if (memcmp(entry, name, 11))
+			continue;
+		found = entry[11];
+		if (set >= 0) {
+			entry[11] = (unsigned char)set;
+			CHECK(pwrite(g_image, entry, sizeof(entry), at) == sizeof(entry));
+		}
+	}
+	mount_card();
+	return found;
+}
+
+/* Such a file isn't written, but goes, and so does a folder with the attribute. */
+static void case_write_protected(void) {
+	struct file f;
+	struct stat st;
+	EQ(put("ONE.BIN", 3 * (size_t)g_clu, 1), 0);
+	EQ(FAT.mkdir(&g_mnt, "DIR", 0777), 0);
+	CHECK(attributes("ONE     BIN", 0x21) >= 0);
+	CHECK(attributes("DIR        ", 0x11) >= 0);
+	EQ(FAT.stat(&g_mnt, "ONE.BIN", &st), 0);
+	CHECK(!(st.st_mode & S_IWUSR));
+	EQ(open_file(&f, "ONE.BIN", O_WRONLY), -EACCES);
+	EQ(open_file(&f, "ONE.BIN", O_WRONLY | O_CREAT | O_TRUNC), -EACCES);
+	EQ(wrong("ONE.BIN", 3 * (size_t)g_clu, 3 * (size_t)g_clu, 1), 0);
+	EQ(FAT.unlink(&g_mnt, "ONE.BIN"), 0);
+	EQ(FAT.rmdir(&g_mnt, "DIR"), 0);
+	CHECK(!exists("ONE.BIN") && !exists("DIR"));
+}
+
 int main(int argc, char **argv) {
 	static const struct {
 		const char *name;
@@ -829,7 +868,7 @@ int main(int argc, char **argv) {
 	        {"card-full", case_card_full}, {"two-gb", case_two_gb},
 	        {"over-two-gb", case_over_two_gb}, {"listing", case_listing},
 	        {"listing-moved", case_listing_moved}, {"long-utf8", case_long_utf8},
-	        {"pulled", case_pulled}};
+	        {"pulled", case_pulled}, {"write-protected", case_write_protected}};
 	if (argc != 3 || (g_image = open(argv[1], O_RDWR)) < 0)
 		return 2;
 	setvbuf(stdout, NULL, _IOLBF, 0);

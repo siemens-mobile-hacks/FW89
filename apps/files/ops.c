@@ -657,9 +657,14 @@ static void delete_done(fw89_screen *s, bool left) {
 static void ask_delete(fw89_screen *s, const char *path, const struct fop_scan *scan) {
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);
-	char meta[64], size[24], count[32];
+	char meta[64], size[24], count[32], text[160];
 	if (!e || strcmp(e->name, fw89_path_name(path)) || e->dir != (scan != NULL))
 		return;
+	struct stat st;
+	bool protected = scan ? scan->protected : !stat(path, &st) && !(st.st_mode & S_IWUSR);
+	snprintf(text, sizeof(text), "%s%s%s",
+	        !protected ? "" : fw89_tr(scan ? "files.protected_in" : "files.err_protected"),
+	        protected ? " " : "", fw89_tr("files.cant_undo"));
 	if (scan) {
 		files_of(s)->delete_scan = *scan;
 		fw89_format_size(size, sizeof(size), scan->bytes);
@@ -673,7 +678,7 @@ static void ask_delete(fw89_screen *s, const char *path, const struct fop_scan *
 	        .title = fw89_tr(e->dir ? "files.delete_folder" : "files.delete_file"),
 	        .name = e->name,
 	        .meta = meta[0] ? meta : NULL,
-	        .text = fw89_tr("files.cant_undo"),
+	        .text = text,
 	        .left = fw89_tr("files.delete"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = delete_done};

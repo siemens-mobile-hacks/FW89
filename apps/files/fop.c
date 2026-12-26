@@ -125,6 +125,7 @@ static int scan_at(char *path, size_t n, unsigned depth, struct fop_scan *out, f
 	note_name(out, base_name(path));
 	if (!S_ISDIR(st.st_mode)) {
 		out->files++;
+		out->protected += !(st.st_mode & S_IWUSR);
 		out->bytes += (uint64_t)st.st_size;
 		return 0;
 	}

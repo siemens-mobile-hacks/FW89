@@ -34,6 +34,7 @@ struct fop_scan {
 	uint64_t bytes;      /* of the files */
 	size_t name_max;     /* the longest name (fw89_name_units()), the top one included */
 	char long_name[256]; /* that name (cut at 255 bytes) */
+	uint32_t protected;  /* files without write permission */
 };
 
 /* Counts what path holds (itself if a file). 0 or a negative errno. */
