@@ -124,6 +124,11 @@ target_include_directories(test_lead PRIVATE "${FW89_ROOT}/services/audiod/src")
 target_compile_options(test_lead PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
 target_link_options(test_lead PRIVATE ${FW89_SANITIZE})
 add_test(NAME audiod.lead COMMAND test_lead)
+add_executable(test_overload test_overload.c)
+target_include_directories(test_overload PRIVATE "${FW89_ROOT}/services/audiod/src")
+target_compile_options(test_overload PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_overload PRIVATE ${FW89_SANITIZE})
+add_test(NAME audiod.overload COMMAND test_overload)
 add_executable(test_out_sgold test_out_sgold.c "${FW89_ROOT}/services/audiod/src/out_sgold.c")
 target_include_directories(test_out_sgold PRIVATE "${FW89_ROOT}/services/audiod/src"
 	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/audiod/decoder/include"

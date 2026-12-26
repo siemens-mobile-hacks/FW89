@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: MIT */
+/* When the decoder has to make room for the UI. Pure arithmetic in us, tested on the host. */
+#ifndef AUDIOD_OVERLOAD_H
+#define AUDIOD_OVERLOAD_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define OVERLOAD_WINDOW_US 500000u
+#define OVERLOAD_PCT       75u
+#define OVERLOAD_LOW_MS    300u /* with more ready it decodes below the UI anyway */
+#define OVERLOAD_GAIN_MS   30u  /* of sound a window: enough to get there within seconds */
+
+struct overload {
+	uint32_t t0, busy, ring_ms;
+	bool below; /* this window decodes below the UI */
+	bool known; /* the log has it */
+};
+
+/*
+ * A decoder busy for most of a window can't keep up with real time (a slow CPU clock, an encoder for
+ * a headset above it): decoding above the UI would starve it for good, and its watchdog switches the
+ * phone off. So after OVERLOAD_PCT of a window with little sound ready and none gained, one window
+ * decodes below the UI. One that gains keeps up, however busy: the time includes the threads above it,
+ * of which a headset's AAC encoder takes half the CPU. The window after that never does: below the UI a chunk takes as long as the UI likes, which says
+ * nothing about the decoder and would keep it there for as long as the UI has work.
+ * After each chunk of BUSY us, with RING_MS of sound ready. Returns whether the log has something new: known.
+ */
+static inline bool overload_add(struct overload *o, uint32_t now, uint32_t busy, uint32_t ring_ms) {
+	if (!o->t0) {
+		o->t0 = now;
+		o->ring_ms = ring_ms;
+	}
+	o->busy += busy;
+	uint32_t span = now - o->t0;
+	if (span < OVERLOAD_WINDOW_US)
+		return false;
+	bool was_below = o->below, known = o->known;
+
+	o->below = !was_below && ring_ms < OVERLOAD_LOW_MS && ring_ms < o->ring_ms + OVERLOAD_GAIN_MS &&
+	           (uint64_t)o->busy * 100 > (uint64_t)span * OVERLOAD_PCT;
+	o->known = o->below || (was_below && known);
+	o->t0 = now;
+	o->busy = 0;
+	o->ring_ms = ring_ms;
+	return o->known != known;
+}
+
+#endif

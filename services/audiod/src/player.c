@@ -15,6 +15,7 @@
 
 #include "audiod/aac_synth.h"
 #include "audiod/mp3_synth.h"
+#include "overload.h"
 #include "player.h"
 #include "audiod/capture.h"
 #include "thread.h"
@@ -117,9 +118,7 @@ struct player {
 	uint32_t gen;  /* bumped when the ring is flushed; older decode results are dropped */
 	bool dec_done; /* cur decoded to its end and nothing follows */
 	bool dec_fill; /* the decoder decodes a chunk at AUDIOD_PRIO_FILL */
-	bool overload;      /* the decoder can't keep up: it decodes below the UI (dec_overload()) */
-	uint32_t load_t0;   /* start of the current load window */
-	uint32_t load_busy; /* decoding time in it */
+	struct overload overload;
 	int16_t *pcm, *rsout;
 
 	/* The ring: stereo frames; wr and rd count frames since creation. */
@@ -550,30 +549,11 @@ static bool dec_fill_start(struct player *p, const struct track *t) {
 	return p->dec_fill;
 }
 
-/*
- * A decoder busy for most of a window can't keep up with real time (a slow CPU clock): decoding
- * above the UI would then starve it for good, and the UI's watchdog switches the phone off. Over
- * OVERLOAD_PCT of a window with the ring still low, the next window decodes below the UI; playback
- * stutters instead.
- * Called with the lock held, after each chunk.
- */
-#define LOAD_WINDOW_US 500000u
-#define OVERLOAD_PCT   75u
+/* Called with the lock held, after each chunk. */
 static void dec_overload(struct player *p, uint32_t now, uint32_t busy, unsigned int rate) {
-	if (!p->load_t0)
-		p->load_t0 = now;
-	p->load_busy += busy;
-	uint32_t span = now - p->load_t0;
-	if (span < LOAD_WINDOW_US)
-		return;
-	/* A busy decoder that has filled the ring is only catching up after a start or a seek. */
-	bool over = (uint64_t)p->load_busy * 100 > (uint64_t)span * OVERLOAD_PCT &&
-	            p->wr - p->rd < (uint64_t)rate * FILL_MS / 1000;
-	if (over != p->overload)
-		printf("audiod: decoder %s\n", over ? "overloaded, decoding below the UI" : "keeps up again");
-	p->overload = over;
-	p->load_t0 = now;
-	p->load_busy = 0;
+	if (overload_add(&p->overload, now, busy, (uint32_t)((p->wr - p->rd) * 1000 / rate)))
+		printf("audiod: decoder %s\n",
+		        p->overload.known ? "overloaded, at times below the UI" : "keeps up again");
 }
 
 static void dec_fill_check(struct player *p, unsigned int rate) {
@@ -845,7 +825,7 @@ static void *decode_main(void *arg) {
 		 * the ARM. The DSP filter frees CPU but can take longer to finish. */
 		bool filter = p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool background = dec_fill_start(p, t);
-		bool fill = background || (p->cfg.priorities && p->overload);
+		bool fill = background || (p->cfg.priorities && p->overload.below);
 		pthread_mutex_unlock(&p->mu);
 		if (fill)
 			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
