@@ -2,21 +2,20 @@
 #
 # Apps (apps/apps): FW89's apps and the Java programs in one list, with their options, information
 # and uninstalling. Host only (ctest ui.apps.<board>): test/host/ui/apps_model.c has the packages,
-# makes the jars from test/java's and shows their folder as the card's. "ui apps wait" waits for
-# the list's threads.
+# makes the jars from test/java's and shows their folder as the card's. "until apps idle" waits
+# for Apps' threads, however long they take, without its clock going on.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 ui model setup {root}/test/java
 key end
 expect home
-ui apps wait
+until apps idle
 key center
 key 7
 expect apps/apps
 ui model rows 11                                   # at once, with every program
-ui apps wait
-ui apps wait
+until apps idle
 shot top                                           # Calculator, Disk usage, the two duels by file name
 key soft_left
 shot options-app
@@ -35,21 +34,19 @@ expect apps/apps+dialog
 shot uninstall-app
 key soft_left
 expect apps/apps+toast
-wait 3000
-ui apps wait
+until apps idle
 shot app-gone
 # The focus is on Disk usage. A key moves it to a Java program and it stays there while the list
 # changes around it.
 key up                                             # wraps to the end: Мои часы
-ui apps wait
+until apps idle
 shot end                                           # icons of the suites that have one
 key soft_left
 expect apps/apps+sheet
 shot options-java
 key center
 expect apps/program
-wait 500
-wait 100
+until apps idle
 shot info-java
 key up
 key up
@@ -90,28 +87,27 @@ key soft_right
 # Uninstalled from its information: jar, .jad, data and its own folder go.
 key soft_left
 key center
-wait 500
-wait 100
+until apps idle
 key soft_left
 expect apps/program+dialog
 shot uninstall-java
 key soft_left
-await apps/apps+toast
-ui apps wait
+until apps idle
+expect apps/apps+toast
 shot java-gone
 ui model gone Java/Часы
 ui model gone data/fw89var/java/rms/Часы
 ui model gone data/fw89var/java/options/Часы
 ui model run none
 # Now on Notes, which waits for a library. Locked game, two up, can't be deleted: nothing goes.
-wait 3000
 key up
 key soft_left
 key up
 key center
 expect apps/apps+dialog
 key soft_left
-await apps/apps+error
+until apps idle
+expect apps/apps+error
 shot read-only
 key soft_right
 ui model there Java/Locked/locked.jad
@@ -123,8 +119,8 @@ key soft_left
 key up
 key center
 key soft_left
-await apps/apps+toast
-ui apps wait
+until apps idle
+expect apps/apps+toast
 ui model gone Java/Shared/icon-jad.jar
 ui model gone Java/Shared/icon-jad.jad
 ui model there Java/Shared/notes.txt
@@ -141,8 +137,8 @@ key center
 expect apps/apps+dialog
 shot uninstall-shared
 key soft_left
-await apps/apps+toast
-ui apps wait
+until apps idle
+expect apps/apps+toast
 ui model there data/fw89var/java/rms/duel-176/save
 # The card goes while the question is open: an error, and the saved data stays.
 key up
@@ -152,17 +148,17 @@ key center
 expect apps/apps+dialog
 ui model pull
 key soft_left
-await apps/apps+error
+until apps idle
+expect apps/apps+error
 shot removed
 key soft_right
 status card=0
-ui apps wait
+until apps idle
 shot card-out
 ui model there data/fw89var/java/rms/duel-176/save
 ui model put
 status card=1
-ui apps wait
-ui apps wait
+until apps idle
 shot card-in
 # Two programs come above the focus: it stays where it is on the screen, and goes back.
 key up
@@ -170,18 +166,16 @@ key up
 shot in-place
 ui model add hello.jar A-first.jar
 ui model add hello.jar A-second.jar
-ui apps wait
-ui apps wait
+until apps idle
 shot in-place-added
 ui model remove A-first.jar
 ui model remove A-second.jar
-ui apps wait
+until apps idle
 shot in-place-back
 key down
 key down
 cfg theme=light
-ui apps wait
-ui apps wait
+until apps idle
 shot light
 # The programs go while an information screen covers the list, and come back.
 key up
@@ -191,15 +185,14 @@ ui model pull
 key soft_right
 key soft_left
 key center
-ui apps wait
+until apps idle
 key soft_right
-ui apps wait
+until apps idle
 expect apps/apps
 status card=0
 ui model put
 status card=1
-ui apps wait
-ui apps wait
+until apps idle
 # Back from a program returns to the list. There is no VM here: its screen says that it can't start.
 key up
 key center

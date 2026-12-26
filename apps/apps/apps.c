@@ -547,9 +547,34 @@ static void time_icons(void) {
 	jars_put(&l);
 }
 
+/* 0 once nothing went on for QUIET_MS of the UI's time, else 1. It waits for the threads itself, so
+   how long they take isn't seen on the UI's clock (a toast stays up): for the walks' "until". */
+#define QUIET_MS 100
+static int idle(void) {
+	static uint32_t since;
+	const uint32_t now = fw89_ms();
+	bool busy = !jars_wait(0);
+	busy |= !work_rest(10000);
+	busy |= !jars_wait(10000);
+	update(); /* the host tests have no bus that tells of another list */
+	if (icons_busy(g.icons)) {
+		busy = true;
+		icons_wait(g.icons, 10000);
+	}
+	if (busy || !since) {
+		since = now ? now : 1;
+		return 1;
+	}
+	if (now - since < QUIET_MS)
+		return 1;
+	since = 0;
+	return 0;
+}
+
 /* "fw89 apps manage" opens Settings → Apps; "show NAME" a package's information; "wait" until the
-   list has its Java programs and their icons so far (up to 10 s each); "icons" times them; "dir
-   PATH" takes the Java programs from PATH and its folders instead ("" for the usual ones). */
+   list has its Java programs and their icons so far (up to 10 s each); "idle" is 0 when no thread
+   of Apps has anything left; "icons" times them; "dir PATH" takes the Java programs from PATH and
+   its folders instead ("" for the usual ones). */
 static int apps_command(fw89_app *app, int argc, char *argv[]) {
 	if (argc == 1 && !strcmp(argv[0], "manage")) {
 		push_packages(app);
@@ -557,6 +582,8 @@ static int apps_command(fw89_app *app, int argc, char *argv[]) {
 		package_show(app, argv[1]);
 	} else if (argc == 1 && !strcmp(argv[0], "icons")) {
 		time_icons();
+	} else if (argc == 1 && !strcmp(argv[0], "idle")) {
+		return idle();
 	} else if (argc == 1 && !strcmp(argv[0], "wait")) {
 		bool done = jars_wait(10000);
 		update();
@@ -572,7 +599,7 @@ static int apps_command(fw89_app *app, int argc, char *argv[]) {
 		if (g.screen)
 			fw89_screen_rebuild(g.screen);
 	} else {
-		printf("apps: FAIL usage: manage | show NAME | wait | icons | dir PATH\n");
+		printf("apps: FAIL usage: manage | show NAME | wait | idle | icons | dir PATH\n");
 		return -1;
 	}
 	printf("apps: OK %s\n", argv[0]);

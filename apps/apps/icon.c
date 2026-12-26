@@ -482,6 +482,10 @@ bool icons_wait(struct icons *c, unsigned ms) {
 	return true;
 }
 
+bool icons_busy(const struct icons *c) {
+	return c && c->poll;
+}
+
 static void start(struct icons *c) {
 	pthread_attr_t attr;
 	if (c->running)

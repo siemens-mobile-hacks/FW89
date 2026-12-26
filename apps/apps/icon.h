@@ -27,6 +27,8 @@ void icons_again(struct icons *c);
 
 /* Waits up to ms for the thread to decode every icon asked for, and shows them (tests). */
 bool icons_wait(struct icons *c, unsigned ms);
+/* Icons are decoded, or decoded and not shown yet. */
+bool icons_busy(const struct icons *c);
 
 /* What the thread does for one jar: the icon's name from the .jad or the manifest, its file read
    from the jar and decoded into at most box x box. 0 or a negative errno. Any thread. */
