@@ -224,6 +224,7 @@ int telephony_call(struct telephony_call *out) {
 	out->state = l23.state;
 	out->dir = l23.dir;
 	out->cause = l23.cause;
+	out->inband = l23.inband;
 	memcpy(out->number, l23.number, sizeof(out->number));
 	return 0;
 }
@@ -233,8 +234,9 @@ bool telephony_call_active(void) {
 
 	return !user_off && telephony_call(&call) == 0 &&
 	       (call.state == TELEPHONY_CALL_ACTIVE || call.state == TELEPHONY_CALL_WAITING ||
-	        call.state == TELEPHONY_CALL_TWO || call.state == TELEPHONY_CALL_JOINING ||
-	        call.state == TELEPHONY_CALL_CONFERENCE);
+	               (call.state == TELEPHONY_CALL_ALERTING && call.inband) ||
+	               call.state == TELEPHONY_CALL_TWO || call.state == TELEPHONY_CALL_JOINING ||
+	               call.state == TELEPHONY_CALL_CONFERENCE);
 }
 
 static bool live(uint8_t state) {

@@ -384,6 +384,29 @@ Measured (ARM biquads): the host test (`test_audiod_render.py`) checks every pre
 noise, within 1.5 dB of each band's gain and within 1 dB where it is 0. In the emulator, bass raises
 40-80 Hz by +5.86 dB (preset 6 dB) and 900-1100 Hz by +0.45 dB.
 
+## Call tones
+
+The phone itself makes the sounds of a call that the network doesn't send: `call_changed()`
+(`src/service.c`) follows `TELEPHONY_EVT_CALL`, and `src/call_tone.c` has the stock's tones and its
+choice by the release cause ([hw/srt.md](hw/srt.md) facts C1 to C5).
+
+| Tone | When |
+|---|---|
+| ringing | the other phone rings (ALERTING), unless the network sends the sound itself: the call's sound is on then (`inband`) |
+| waiting | a second caller, until it is answered, refused or gone |
+| busy | the call ends with cause 17 |
+| congestion | causes 34, 41, 42, 44, 49 and 58 |
+| dropped | a connected call ends with cause 41 or 47: the link was lost |
+| failed | any other cause but 16, 22, 30, 31 and none |
+
+Nothing sounds when the user hangs up, when an incoming call isn't answered, or after the network's
+own announcement. The DSP's generator makes the tones, in the call's own route or, without one, in a
+route opened for them, on the output the call had: the earpiece, the loudspeaker or the headset. At
+the ear and in a call they are as loud as the stock's in a call, on the loudspeaker they have the
+stock's level. They move with the call to another output. The next call, or anything that plays, ends
+them. `fw89 audio call-state STATE [CAUSE]` publishes a call's state for tests. SGOLD has none, as it
+has no route for a call.
+
 ## Beeps and focus
 
 The key beep is the PMIC's own key-click generator (D103, [hw/pmic.md](hw/pmic.md) fact 44), which

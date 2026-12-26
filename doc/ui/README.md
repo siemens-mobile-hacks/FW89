@@ -1053,7 +1053,9 @@ Two screens, both system screens without a header, so the number gets the whole 
   or any sound file the player plays.
 - **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
-  vibrates once.
+  vibrates once, and two short tones sound in the call every 4 s while it waits.
+- **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
+  come from the phone when the network doesn't send them ([audiod.md](../audiod.md#call-tones)).
 - **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
   ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The stock's SRT tones through audiod (doc/hw/srt.md): `fw89 audio srt N`.
+"""Tones of notes through audiod (doc/hw/srt.md).
 
-Each tone writes the PMIC as the stock's player does: AMPLIFIER_GAIN_0 (0x40) and MONO_CONTROL
-(0x42) read at every note, then gain 0x39 and MONO_CONTROL 0x04 unless they are already so, then
-the gain of the volume step; MONO_CONTROL back as it was at the end. The time between two notes'
-writes is the note's length in stock ticks (duration x 1300 / 6 / 1000 frames of 60/13 ms). The
-ringer's PWM on CAPCOM1 CC5 is not traced by the emulator; the sound is not judged.
+The ringer: `fw89 audio srt N` plays the stock's tone N on CAPCOM1's CC5: a note is timer 0's reload
+value and its compare value 0 is a pause. The PMIC is written only at the tone's start (mute, the
+gain's rise in ten steps of 100 ms, facts 14 and 15) and at its end.
+
+The DSP's generator, on the board's recorded sound: the same tone on the loudspeaker, then a call's
+own tones (`fw89 audio call-state`, services/audiod/src/call_tone.c) after a call. In one, where the
+emulator has no speech to mix them with, the blocks the DSP gets.
 
   test/emu/srt_test.py --board el71 [--base FULLFLASH] [--name N] [--no-build]
 """
@@ -14,6 +16,7 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -22,44 +25,161 @@ import data_image  # noqa: E402
 from settings_test import BOOTED, TRACE  # noqa: E402
 from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, wait_registered  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import audio  # noqa: E402
 import emu  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
+from audio_scripts import read_trace  # noqa: E402
 
 GAIN, MONO = 0x40, 0x42
-TICK_MS = 60 / 13
-GAIN_39, MONO_04 = 0x39, 0x04
+MUTE, RINGER = 0x39, 0x04
+RELOAD, COMPARE = 0xF4100044, 0xF4100018  # CAPCOM1 T0REL and CC5
+RISE = [0x1C, 0x1B, 0x1A, 0x18, 0x17, 0x15, 0x13, 0x11, 0x0F, 0x0C]  # srt.md fact 15
 
 
-def pmic_writes(rundir, first_line):
-    """(time s, register, value) of the PMIC accesses in the trace from line first_line on."""
-    p = rundir / 'trace.log'
+def writes(rundir, first_line, registers):
+    """(time s, register, value) of the writes to the registers from the trace's line on."""
     out = []
-    if not p.exists():
-        return out
-    for line in p.read_text(errors='replace').splitlines()[first_line:]:
+    for line in (rundir / 'trace.log').read_text(errors='replace').splitlines()[first_line:]:
         m = TRACE.match(line)
-        if m and m.group(2) == 'PMIC':
-            out.append((float(m.group(1)), int(m.group(4), 16), int(m.group(5), 16), m.group(3)))
+        if m and m.group(3) == 'WRITE' and int(m.group(4), 16) in registers:
+            out.append((float(m.group(1)), int(m.group(4), 16), int(m.group(5), 16)))
     return out
 
 
 def trace_lines(rundir):
-    p = rundir / 'trace.log'
-    return len(p.read_text(errors='replace').splitlines()) if p.exists() else 0
+    return len((rundir / 'trace.log').read_text(errors='replace').splitlines())
 
 
-def notes_of(accesses, gain):
-    """The notes among the PMIC accesses of the audio block: each is the gain written after the
-    registers were read, with its time."""
-    notes, pending = [], None
-    for t, reg, val, op in accesses:
-        if reg not in (GAIN, MONO):
-            continue
-        if op == 'READ' and reg == GAIN:
-            pending = t
-        elif op == 'WRITE' and reg == GAIN and pending is not None and val == gain:
-            notes.append(pending)
-            pending = None
-    return notes
+def pitch(reload):
+    """Hz of a reload value: 26 MHz through the 16-bit timer (srt.md fact 17)."""
+    return 26e6 / (0x10000 - reload)
+
+
+def ringer(phone, rundir, failures):
+    """The stock's tones 13 (one note of 10000 ms) and 1 (600 ms and a pause of 150 ms, for ever)."""
+    mark, log_mark = trace_lines(rundir), phone.size()
+    if err := phone.console(['audio', 'srt', '13']):
+        failures.append(err)
+    phone.wait(re.compile(rb'audiod: srt tone ended after \d+ ms'), log_mark, 40)
+    time.sleep(0.5)  # the trace file is written in batches
+    pmic = writes(rundir, mark, {GAIN, MONO})
+    print('srt: tone 13: ' + ' '.join(f'{t - pmic[0][0]:.3f} {r:02X}={v:02X}' for t, r, v in pmic),
+          flush=True)
+    gains = [(t, v) for t, r, v in pmic if r == GAIN and v != MUTE]
+    mono = [(t, v) for t, r, v in pmic if r == MONO]
+    steps = [v for _, v in gains]
+    if [(r, v) for _, r, v in pmic[:2]] != [(GAIN, MUTE), (MONO, RINGER)]:
+        failures.append(f'tone 13 does not start with 40={MUTE:02X} 42={RINGER:02X}')
+    if len(steps) < 2 or steps != sorted(steps, reverse=True) or not set(steps[:-1]) <= set(RISE):
+        failures.append(f'tone 13 rises over {[hex(s) for s in steps]}, not the table of fact 15')
+    elif not 600 <= (gains[-1][0] - gains[0][0]) * 1000 <= 2200:
+        failures.append(f'tone 13 rises for {(gains[-1][0] - gains[0][0]) * 1000:.0f} ms')
+    if len(mono) != 2 or mono[1][1] != 0 or not 9.7 <= mono[1][0] - mono[0][0] <= 10.3:
+        failures.append(f'tone 13 wrote MONO_CONTROL {[hex(v) for _, v in mono]} in '
+                        f'{mono[-1][0] - mono[0][0] if mono else 0:.2f} s, not twice in 10 s')
+
+    mark = trace_lines(rundir)
+    if err := phone.console(['audio', 'srt', '1']):
+        failures.append(err)
+    deadline = emu.PhoneDeadline(phone.name, 60)
+    while len(writes(rundir, mark, {RELOAD})) < 5 and not deadline.expired():
+        time.sleep(0.5)
+    if err := phone.console(['audio', 'srt', 'stop']):
+        failures.append(err)
+    time.sleep(0.5)
+    w = writes(rundir, mark, {RELOAD, COMPARE})
+    starts = [(t, v) for t, r, v in w if r == RELOAD]
+    pauses = [t for t, r, v in w if r == COMPARE and v == 0]
+    lengths = [(next((p for p in pauses if p > t), 0) - t) * 1000 for t, _ in starts[:4]]
+    periods = [(b[0] - a[0]) * 1000 for a, b in zip(starts, starts[1:])]
+    print('srt: tone 1: ' + ' '.join(f'{pitch(v):.0f} Hz' for _, v in starts[:4]) + ', notes ' +
+          ' '.join(f'{n:.0f}' for n in lengths) + ' ms, passes ' +
+          ' '.join(f'{n:.0f}' for n in periods) + ' ms', flush=True)
+    if len(starts) < 5 or any(not 1900 <= pitch(v) <= 1960 for _, v in starts):
+        failures.append('tone 1 is not a row of notes of 1900 Hz (1953 on this timer)')
+    if any(not 575 <= n <= 640 for n in lengths) or any(not 720 <= n <= 790 for n in periods[:4]):
+        failures.append(f'tone 1 has notes of {lengths} ms every {periods} ms, not 600 every 750')
+    mark = trace_lines(rundir)
+    time.sleep(2)
+    if writes(rundir, mark, {GAIN, MONO, RELOAD, COMPARE}):
+        failures.append('tone 1 went on after "srt stop"')
+
+    mark, log_mark = trace_lines(rundir), phone.size()
+    phone.console(['audio', 'srt', '99'])
+    if not phone.wait(re.compile(rb'audiod: srt: no tone 99'), log_mark, 10):
+        failures.append('no "no tone 99" on the console')
+    time.sleep(0.5)
+    if writes(rundir, mark, {GAIN, MONO, RELOAD, COMPARE}):
+        failures.append('tone 99 (not in the table) sounded')
+
+
+def generator(phone, rundir, failures):
+    wav = rundir / 'audio.wav'
+
+    def record(what, commands, seconds):
+        """The sound from the first command until the phone's seconds have gone by."""
+        rate, x = audio.read_wav(wav)
+        begin = len(x)
+        for c in commands:
+            if err := phone.console(['audio', *c.split()]):
+                failures.append(f'{what}: {err}')
+        emu.phone_sleep(phone.name, seconds)
+        time.sleep(0.5)
+        rate, x = audio.read_wav(wav)
+        return rate, x[begin:]
+
+    def expect(what, commands, seconds, notes, count, level, endless=False):
+        """The recorded sound is notes [(Hz, ms), ...], the gaps' Hz None, `count` times in all;
+        level: the least and the most dBFS. Returns the notes' level."""
+        rate, x = record(what, commands, seconds)
+        segs = audio.active_segments(x, rate, threshold_db=-60, window_ms=5)
+        heard = []
+        for s, e in segs:
+            part = audio.mono(x)[int(s * rate):int(e * rate)]
+            heard.append((audio.dominant_frequency(part, rate), (e - s) * 1000, audio.rms_db(part)))
+        print(f'srt: {what}: ' + ' '.join(f'{f:.0f} Hz {ms:.0f} ms {db:.1f} dBFS;'
+                                         for f, ms, db in heard[:8]) + f' {len(heard)} in all',
+              flush=True)
+        if len(heard) < count if endless else len(heard) != count:
+            failures.append(f'{what}: {len(heard)} sounds, not {count}')
+        for f, ms, db in heard[:count]:
+            if not any(abs(f - hz) <= hz * 0.02 and abs(ms - length) <= 30 for hz, length in notes):
+                failures.append(f'{what}: a sound of {f:.0f} Hz for {ms:.0f} ms, not one of {notes}')
+                break
+            if not level[0] <= db <= level[1]:
+                failures.append(f'{what}: {db:.1f} dBFS, not {level[0]} to {level[1]}')
+                break
+
+    def blocks(what, commands, seconds):
+        """The generator's blocks (doc/hw/srt.md fact 20) from the first command on, as
+        [(seconds, sounds), ...]. A call's graph makes no sound without a network's speech."""
+        mark = trace_lines(rundir)
+        record(what, commands, seconds)
+        with tempfile.NamedTemporaryFile('w', suffix='.log') as f:
+            f.write('\n'.join((rundir / 'trace.log').read_text(errors='replace')
+                              .splitlines()[mark:]) + '\n')
+            f.flush()
+            sent = [(t, any(w & 0xFFFF for w in e[3][7:10])) for t, e in read_trace(f.name)
+                    if e[0] == 'dsp' and e[1] == 43 and e[3][0] & 0xFFFF == 0xFFF7]
+        print(f'srt: {what}: ' + ' '.join(f'{t - sent[0][0]:.3f} {"on" if on else "off"}'
+                                         for t, on in sent), flush=True)
+        return sent
+
+    loud, quiet = (-45, -3), (-55, -20)
+    expect('tone 1 on the DSP', ['srt 1 1'], 3.9, [(1900, 600)], 5, loud, endless=True)
+    record('stop', ['srt stop'], 1)
+    expect('busy', ['call-state 1', 'call-state 6 17'], 7, [(425, 500)], 5, quiet)
+    expect('dropped', ['call-state 4', 'call-state 6 41'], 4, [(425, 200)], 3, quiet)
+    expect('hung up', ['call-state 4', 'call-state 6 0'], 2, [], 0, quiet)
+    record('a call', ['call on', 'call-state 4'], 3)
+    sent = blocks('waiting', ['call-state 7'], 5)
+    gaps = [(b[0] - a[0]) * 1000 for a, b in zip(sent, sent[1:])][:4]
+    if [on for _, on in sent[:5]] != [True, False, True, False, True] or any(
+            abs(gap - want) > 30 for gap, want in zip(gaps, (200, 600, 200, 3000))):
+        failures.append(f'waiting: blocks {sent}, not 200 ms on, 600 off, 200 on, 3000 off')
+    if any(on for _, on in blocks('the call goes on', ['call-state 4'], 5)):
+        failures.append('the tone for a waiting call goes on after it')
+    record('its end', ['call-state 6 0', 'call off', 'call-state 0'], 2)
 
 
 def check(a, base):
@@ -73,8 +193,8 @@ def check(a, base):
         data_image.args(a.board, out / 'gen/flashmap.json'))
     name = a.name or f'srt-{a.board}'
     rundir = ROOT / 'build/run' / name
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-               '--trace-io', 'PMIC', '--trace-time', '--siemens-imei', '490154203237518',
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial', '--wav',
+               '--trace-io', 'PMIC,CAPCOM1,DSP', '--trace-time', '--siemens-imei', '490154203237518',
                '--siemens-esn', '12345678'])
     try:
         phone = Phone(name, a.board)
@@ -85,77 +205,8 @@ def check(a, base):
             return ['no "input: END released"']
         if err := wait_registered(phone.name):
             print(f'note: {err}', flush=True)
-        print(f'srt: tone 13 (one note of 10000 ms, then the end)', flush=True)
-        mark = trace_lines(rundir)
-        log_mark = phone.size()
-        if err := phone.console(['audio', 'srt', '13']):
-            failures.append(err)
-        phone.wait(re.compile(rb'audiod: srt tone ended after \d+ ms'), log_mark, 30)
-        time.sleep(0.5)  # the trace file is written in batches
-        acc = pmic_writes(rundir, mark)
-        audio = [x for x in acc if x[1] in (GAIN, MONO)]
-        gain = next((v for _, r, v, op in audio if r == GAIN and op == 'WRITE' and v != GAIN_39),
-                    None)
-        print('srt: ' + ' '.join(f'{t - audio[0][0]:.3f} {"W" if op == "WRITE" else "R"} '
-                                f'{r:02X}={v:02X}' for t, r, v, op in audio[:6]), flush=True)
-        if gain is None:
-            failures.append('tone 13 wrote no gain but 0x39')
-        else:
-            # The stock's first note: 0x39 and 0x04 (the registers were not so), then the gain.
-            writes = [(r, v) for _, r, v, op in audio if op == 'WRITE']
-            if writes[:3] != [(GAIN, GAIN_39), (MONO, MONO_04), (GAIN, gain)]:
-                failures.append(f'tone 13 starts with {writes[:3]}, not 40=39, 42=04, 40={gain:02X}')
-            # 10000 ms is 2166 stock ticks, 9996 ms; then MONO_CONTROL back as it was (0x00).
-            mono = [(t, v) for t, r, v, op in audio if r == MONO and op == 'WRITE']
-            last = mono[-1][0] - audio[0][0] if mono else 0
-            if len(mono) != 2 or mono[-1][1] != 0 or not 9700 <= last * 1000 <= 10300:
-                failures.append(f'tone 13 wrote MONO_CONTROL {[hex(v) for _, v in mono]} and lasted '
-                                f'{last * 1000:.0f} ms, not 9996')
-        ended = re.findall(rb'audiod: srt tone ended after (\d+) ms', phone.log.read_bytes()[log_mark:])
-        if not ended or ended[0] != b'9996':
-            failures.append(f'tone 13 counted {ended[0] if ended else b"?"} ms, not 9996')
-
-        # Tone 1 loops until stopped: a note of 600 ms (130 ticks) and a pause of 148 ms (32
-        # ticks, 150 ms); each writes the gain.
-        mark = trace_lines(rundir)
-        if err := phone.console(['audio', 'srt', '1']):
-            failures.append(err)
-        # 2.2 s of the phone's time, ten notes, however slowly the host runs it.
-        deadline = emu.PhoneDeadline(name, 30)
-        while True:
-            time.sleep(0.5)
-            acc = pmic_writes(rundir, mark)
-            if not gain or len(notes_of(acc, gain)) >= 10 or deadline.expired():
-                break
-        if err := phone.console(['audio', 'srt', 'stop']):
-            failures.append(err)
-        time.sleep(0.5)
-        acc += pmic_writes(rundir, mark)[len(acc):]
-        notes = notes_of(acc, gain) if gain else []
-        gaps = [(b - a) * 1000 for a, b in zip(notes, notes[1:])]
-        print(f'srt: tone 1: {len(notes)} notes, gaps ' +
-              ' '.join(f'{g:.0f}' for g in gaps), flush=True)
-        if len(notes) < 9:
-            failures.append(f'tone 1 made {len(notes)} notes in 30 s, fewer than 10')
-        long_ = gaps[::2] + gaps[1::2]
-        if any(not 560 <= g <= 640 for g in gaps[::2]) or any(not 120 <= g <= 180 for g in gaps[1::2]):
-            failures.append(f'tone 1: a note or a pause is not 600 / 148 ms: {gaps[:4]}')
-        stopped = pmic_writes(rundir, mark)[len(acc):]
-        time.sleep(0.6)
-        later = pmic_writes(rundir, mark)[len(acc) + len(stopped):]
-        if [x for x in later if x[1] in (GAIN, MONO)]:
-            failures.append('tone 1 went on writing the PMIC after "srt stop"')
-
-        # No such tone: nothing is written.
-        mark = trace_lines(rundir)
-        log_mark = phone.size()
-        if err := phone.console(['audio', 'srt', '99']):
-            failures.append(err)
-        time.sleep(0.5)
-        if [x for x in pmic_writes(rundir, mark) if x[1] in (GAIN, MONO)]:
-            failures.append('tone 99 (not in the table) wrote the PMIC')
-        if not phone.wait(re.compile(rb'audiod: srt: no tone 99'), log_mark, 5):
-            failures.append('no "no tone 99" on the console')
+        ringer(phone, rundir, failures)
+        generator(phone, rundir, failures)
     finally:
         emu_ok('stop', name)
     return failures

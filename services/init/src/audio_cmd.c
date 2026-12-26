@@ -25,6 +25,7 @@
 #include "audiod/service.h"
 #include "audiod/capture.h"
 #include "bus/bus.h"
+#include <telephony/telephony.h>
 #include "debug_cmd.h"
 
 #define TIMEOUT_MS 10000
@@ -177,6 +178,12 @@ int audio_cmd(int argc, char *argv[]) {
 			m.u.call.muted = argc > 3 ? (int8_t)atoi(argv[3]) : -1;
 			err = audiod_client_call(b, AUDIOD_REQ_CALL, &m, sizeof(m.u.call), NULL, TIMEOUT_MS);
 		}
+	} else if (!strcmp(sub, "call-state") && argc > 2) {
+		/* What telephony would say: `call-state STATE [CAUSE]` (enum telephony_call_state). */
+		const struct telephony_call call = {
+		        .state = (uint8_t)atoi(argv[2]), .cause = argc > 3 ? (uint8_t)atoi(argv[3]) : 0};
+		err = bus_publish(b, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, &call, sizeof(call));
+		err = err < 0 ? err : 0; /* else the number of subscribers */
 	} else if (!strcmp(sub, "call-vol") && argc > 2) {
 		m.u.volume.level = (int8_t)atoi(argv[2]);
 		m.u.volume.call = 1;
@@ -187,8 +194,10 @@ int audio_cmd(int argc, char *argv[]) {
 		err = audiod_client_call(b, AUDIOD_REQ_OPTIONS, &m, sizeof(m.u.options), NULL, TIMEOUT_MS);
 	} else {
 		printf("audio: usage: fw89 audio status|stats [reset]|lines|play PATH [MS]|open PATH [MS]|"
-		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|srt N [T]|stop|"
-		       "call on|off|SPEAKER [MUTED]|call-vol 0-5|unplug-pause 0|1\n",
+		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|srt N "
+		       "[T]|stop|"
+		       "call on|off|SPEAKER [MUTED]|call-state STATE [CAUSE]|call-vol 0-5|unplug-pause "
+		       "0|1\n",
 		        AUDIOD_VOLUME_MAX);
 		return -1;
 	}

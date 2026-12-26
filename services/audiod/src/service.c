@@ -9,11 +9,14 @@
 
 #include "audiod/service.h"
 #include "bus/bus.h"
+#include "call_tone.h"
 #include "powerd/powerd.h"
 #include "platform/paths.h"
 #include "player.h"
 #include "client_claim.h"
 #include "settings/settings.h"
+#include "srt/srt.h"
+#include "telephony/telephony.h"
 #include "thread.h"
 
 enum {
@@ -92,6 +95,9 @@ struct service {
 	bool pause_on_unplug;
 	bool in_call;
 	bool call_speaker, call_muted; /* the user's, until there is no call any more */
+	struct telephony_call call;    /* the last one reported */
+	uint8_t call_tone;             /* enum call_tone, the last one started */
+	uint8_t call_out;      /* the call's output, or the last one's, whose end may have a tone */
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
 	uint32_t acc_changes;
 	struct {
@@ -181,13 +187,48 @@ static int read_accessory(struct service *s, bool followed) {
 
 /* The connected call's route: the loudspeaker if the user chose it, else the headset that is
  * plugged in, else the earpiece. */
+static unsigned int call_output(const struct service *s) {
+	return s->call_speaker                    ? AUDIOD_OUT_SPEAKER
+	       : s->acc_now == AUDIOD_OUT_HEADSET ? AUDIOD_OUT_HEADSET
+	                                          : AUDIOD_OUT_EARPIECE;
+}
+
 static void call_route(struct service *s) {
 	if (s->in_call)
-		player_voice(s->pl, true,
-		        s->call_speaker                    ? AUDIOD_OUT_SPEAKER
-		        : s->acc_now == AUDIOD_OUT_HEADSET ? AUDIOD_OUT_HEADSET
-		                                           : AUDIOD_OUT_EARPIECE,
-		        s->call_muted);
+		player_voice(s->pl, true, call_output(s), s->call_muted);
+}
+
+/* What the call has become, for the tones the phone makes itself. */
+static void call_changed(struct service *s, const struct telephony_call *call) {
+	const enum call_tone tone = call_tone_for(&s->call, call);
+
+	s->call = *call;
+	if (tone == s->call_tone && call_tone_def(tone)->endless)
+		return;
+	/* A tone that says why a call ended is heard to its end. */
+	if (tone == CALL_TONE_NONE && !call_tone_def(s->call_tone)->endless &&
+	        (call->state == TELEPHONY_CALL_NONE || call->state == TELEPHONY_CALL_ENDED))
+		return;
+	if (tone == CALL_TONE_NONE) {
+		if (s->call_tone != CALL_TONE_NONE)
+			player_call_tone(s->pl, NULL);
+	} else {
+		const struct call_tone_def *d = call_tone_def(tone);
+		struct audiod_status st;
+
+		player_status(s->pl, &st);
+		const struct player_tone t = {.words = d->words,
+		        .n = d->n,
+		        .target = SRT_TARGET_DSP,
+		        .output = s->call_out,
+		        .step = s->call_out == AUDIOD_OUT_SPEAKER ? d->level : (uint8_t)st.call_volume,
+		        .call = true,
+		        .endless = d->endless};
+
+		if (player_call_tone(s->pl, &t) == 0)
+			printf("audiod: call tone %s\n", d->name);
+	}
+	s->call_tone = tone;
 }
 
 static void call_set(struct service *s, bool speaker, bool muted) {
@@ -651,6 +692,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 				return -ENOTCONN;
 			call_set(s, m->u.call.speaker < 0 ? s->call_speaker : m->u.call.speaker,
 			        m->u.call.muted < 0 ? s->call_muted : m->u.call.muted);
+			s->call_out = (uint8_t)call_output(s);
 			__attribute__((fallthrough));
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
@@ -778,8 +820,13 @@ out:
 				player_voice(s->pl, false, AUDIOD_OUT_EARPIECE, false);
 			}
 		}
-		if ((s->call_speaker || s->call_muted) && !call_live(s))
+		if (call_live(s))
+			s->call_out = (uint8_t)call_output(s);
+		else if (s->call_speaker || s->call_muted)
 			call_set(s, false, false);
+		if (n >= 0 && msg.h.kind == BUS_K_EVENT && msg.h.type == TELEPHONY_EVT_CALL &&
+		        (size_t)n >= sizeof(struct telephony_call))
+			call_changed(s, (const struct telephony_call *)(const void *)msg.data);
 		if (n >= 0 && (msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL ||
 		                      msg.h.kind == BUS_K_SEND)) {
 			struct audiod_status st;
