@@ -1567,3 +1567,14 @@ searches. The E71 and the S68 keep it on, and the S66 wasn't seen switching it, 
 that no page is missed.
 
 Details: [sleep.md](sleep.md).
+
+## D164. A late H.263 picture is shown, and its decoder gets the CPU's data TCM
+
+- Every H.263 picture is needed for the next, so dropping out of the chain means a still picture until a key
+  picture comes, often seconds. The player stays in the chain until it is 2 s late. Late pictures are
+  shown when that costs little, and otherwise at least every 100 ms.
+- The 8 KB of data TCM belong to the video decoder while it plays (`platform/fastmem.h`). They are tested each
+  time they are taken; without them the decoder uses ordinary memory.
+- Which rate the phone reaches is estimated from its logs, not shown: the emulator prices memory differently.
+
+Details: [video.md](video.md).

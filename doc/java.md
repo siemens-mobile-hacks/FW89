@@ -684,11 +684,6 @@ collection frees.
 The S75's Marble Madness asks 20 times while loading: 1695 ms in collections without this, 337 ms
 with it (EL71, memory timing).
 
-### Library fills on SGOLD2
-
-The board builds `lib_memset.o` with NuttX's word-at-a-time fill. On the EL71 with memory timing,
-`bench.jar`'s total was 2720-2890 ms against 3000-3210 ms with byte fills.
-
 ## M3G (JSR-184)
 
 FW89's own M3G 1.1 (MIT, [D81](decisions.md)), written from the JSR-184 specification. The scene is

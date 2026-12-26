@@ -496,7 +496,11 @@ av_cold void ff_codec_close(AVCodecContext *avctx)
     if (avctx->priv_data && avctx->codec && avctx->codec->priv_class)
         av_opt_free(avctx->priv_data);
     av_opt_free(avctx);
-    av_freep(&avctx->priv_data);
+    if (ffcodeccontext(avctx)->priv_data_lent) {
+        avctx->priv_data = NULL;
+        ffcodeccontext(avctx)->priv_data_lent = 0;
+    } else
+        av_freep(&avctx->priv_data);
     if (av_codec_is_encoder(avctx->codec)) {
         av_freep(&avctx->extradata);
         avctx->extradata_size = 0;

@@ -50,7 +50,9 @@
 	X(avformat_open_input) \
 	X(avformat_seek_file) \
 	X(avio_alloc_context) \
-	X(avio_context_free)
+	X(avio_context_free) \
+	/* Last: a package made before it has the others (ff.c), and the pointer is NULL. */ \
+	X(avcodec_lend_private)
 
 struct ff_api {
 #define FF_FIELD(name) __typeof__(name) *name;
@@ -106,6 +108,7 @@ void ff_release(void);
 #define avformat_seek_file (g_ff->avformat_seek_file)
 #define avio_alloc_context (g_ff->avio_alloc_context)
 #define avio_context_free (g_ff->avio_context_free)
+#define avcodec_lend_private (g_ff->avcodec_lend_private)
 #endif
 
 #endif
