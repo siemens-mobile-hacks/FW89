@@ -429,7 +429,8 @@ rings or a call is up and for ten minutes after that (also after the start), eve
 after a margin of two, which 50 ms never leave. The EL71 in the emulator, screen dark, radio off,
 over 15 s: 95 % in deep sleep without a headset, none with one that is followed; the CPU then waits
 at 6.5 MHz for 98 % of the time. What that draws on a phone isn't measured. After the ten minutes
-the poll ends and the phone sleeps again; the button does nothing until something plays.
+the poll ends and the phone sleeps again with the headset in (96 %); the button does nothing until
+something plays.
 
 The stock has interrupts on both lines instead (hw/accessory.md facts 9 and 10: EL71 A0785F44, S75
 A03767F4), through the capture units CAPCOM. FW89 has no driver for a capture on these lines, and
