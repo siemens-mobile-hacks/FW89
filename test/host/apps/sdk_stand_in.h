@@ -187,3 +187,8 @@ static inline void fire_timers(void) {
 		fn(ctx);
 	}
 }
+
+void fw89_screen_style(fw89_screen *s, unsigned flags) {
+	(void)s;
+	(void)flags;
+}
