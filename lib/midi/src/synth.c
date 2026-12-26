@@ -186,6 +186,8 @@ static unsigned int level(const struct midi_synth *s, const struct midi_voice *v
 	const struct midi_channel *c = &s->channels[v->ch];
 	unsigned int vol = (unsigned int)c->volume * c->expression / 127 * s->master / 127;
 
+	if (v->ch != MIDI_TONE_CHANNEL)
+		vol = vol * s->song_master / 127;
 	return level_curve[((unsigned int)v->vel * vol + 126) / 127];
 }
 
@@ -597,10 +599,47 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 	}
 }
 
+static void all_volumes(struct midi_synth *s) {
+	for (uint8_t ch = 0; ch <= MIDI_TONE_CHANNEL; ch++)
+		each_voice(s, ch, false, volume_record);
+}
+
+/* SP-MIDI's table: pairs of a channel and the voices the song needs with it and the ones before.
+ * Channels beyond the synth's voices, and those not in the table, are silent. */
+static void mip_table(struct midi_synth *s, const uint8_t *pairs, unsigned int n) {
+	if (n > MIDI_TONE_CHANNEL)
+		return;
+	for (unsigned int i = 0; i < n; i++)
+		if (pairs[2 * i] >= MIDI_TONE_CHANNEL || (i && pairs[2 * i + 1] < pairs[2 * i - 1]))
+			return;
+	for (unsigned int ch = 0; ch < MIDI_TONE_CHANNEL; ch++)
+		s->channels[ch].muted = true;
+	for (unsigned int i = 0; i < n; i++)
+		if (pairs[2 * i + 1] <= n_voices(s))
+			s->channels[pairs[2 * i]].muted = false;
+}
+
+/* Universal realtime messages to any device: 7F, device, two identifiers, data, F7. */
+static void sysex(struct midi_synth *s, const struct midi_event *ev) {
+	const uint8_t *d = ev->data;
+
+	if (ev->status != 0xF0 || ev->len < 5 || d[0] != 0x7F || d[ev->len - 1] != 0xF7)
+		return;
+	if (d[2] == 0x04 && d[3] == 0x01 && ev->len >= 7) {
+		s->song_master = d[5] & 0x7Fu;
+		all_volumes(s);
+	} else if (d[2] == 0x0B && d[3] == 0x01 && ev->len % 2) {
+		mip_table(s, d + 4, (unsigned int)(ev->len - 5) / 2);
+	}
+}
+
 void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
+	if (ev->kind == MIDI_EV_SYSEX)
+		sysex(s, ev);
 	if (ev->kind != MIDI_EV_CHANNEL)
 		return;
 	uint8_t ch = ev->status & 0x0F;
+	const bool muted = s->channels[ch].muted;
 
 	switch (ev->status & 0xF0) {
 		case 0x80:
@@ -609,18 +648,20 @@ void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
 		case 0x90:
 			if (ev->d2 == 0)
 				note_off(s, ch, ev->d1);
-			else if (!s->silent)
+			else if (!s->silent && !muted)
 				note_on(s, ch, ev->d1, ev->d2);
 			break;
 		case 0xB0:
 			controller(s, ch, ev->d1, ev->d2);
 			break;
 		case 0xC0:
-			s->channels[ch].program = ev->d1;
+			if (!muted)
+				s->channels[ch].program = ev->d1;
 			break;
 		case 0xE0:
 			s->channels[ch].bend = (uint16_t)(ev->d1 | ev->d2 << 7);
-			each_voice(s, ch, true, pitch_record);
+			if (!muted)
+				each_voice(s, ch, true, pitch_record);
 			break;
 		default:
 			break;
@@ -629,8 +670,7 @@ void midi_synth_event(struct midi_synth *s, const struct midi_event *ev) {
 
 void midi_synth_set_master(struct midi_synth *s, uint8_t master) {
 	s->master = master > 127 ? 127 : master;
-	for (uint8_t ch = 0; ch <= MIDI_TONE_CHANNEL; ch++)
-		each_voice(s, ch, false, volume_record);
+	all_volumes(s);
 }
 
 /* The key nearest freq and the bend (range 2) that makes up the rest. Key k sounds at
@@ -686,6 +726,7 @@ void midi_synth_reset(struct midi_synth *s) {
 		channel_reset(&s->channels[ch], ch);
 	s->channels[MIDI_TONE_CHANNEL].program = MIDI_TONE_PROGRAM;
 	s->tone_key = 0xFF;
+	s->song_master = 127;
 	s->clock = 0;
 	s->silent = false;
 	s->head = s->tail = 0;
@@ -703,6 +744,7 @@ void midi_synth_loop(struct midi_synth *s) {
 	}
 	for (unsigned int ch = 0; ch < MIDI_TONE_CHANNEL; ch++)
 		channel_reset(&s->channels[ch], ch);
+	s->song_master = 127;
 }
 
 void midi_synth_init(struct midi_synth *s, const struct midi_bank *bank) {

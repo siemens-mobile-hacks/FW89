@@ -83,6 +83,13 @@ static void test_smf(void) {
 	EV(&s, 0, 0xFF, 0x2F, 0);
 	end_track(&s);
 
+	/* In a RIFF file, as the stock finds it. */
+	static uint8_t riff[sizeof(s.b) + 20];
+	memcpy(riff, "RIFF\0\0\0\0RMIDdata", 16);
+	memcpy(riff + 20, s.b, s.n);
+	CHECK(midi_is_smf(riff, s.n + 20) && !midi_is_smf(riff, 30));
+	CHECK_INT(midi_open(&f, riff, s.n + 20), 0);
+	CHECK_INT(f.n_tracks, 2);
 	CHECK_INT(midi_open(&f, s.b, s.n), 0);
 	CHECK_INT(f.format, 1);
 	CHECK_INT(f.n_tracks, 2);
@@ -155,8 +162,7 @@ static void make_bank(struct midi_bank *bank) {
 	table[0] = MIDI_BANK_INDEX;
 	table[1] = MIDI_BANK_INDEX + MIDI_ZONE_WORDS;
 	table[0x300 + 36 * 6] = MIDI_BANK_INDEX + 2 * MIDI_ZONE_WORDS;
-	bank->table = table;
-	bank->words = sizeof(table) / sizeof(table[0]);
+	*bank = (struct midi_bank){.table = table, .words = sizeof(table) / sizeof(table[0])};
 }
 
 static void chan(struct midi_synth *s, uint8_t status, uint8_t d1, uint8_t d2) {
@@ -327,6 +333,68 @@ static void make_bank_0602(struct midi_bank *bank) {
 	table_0602[0x300 + 36 * 6] = MIDI_BANK_INDEX_0602 + 2 * MIDI_ZONE_WORDS;
 	*bank = (struct midi_bank){.table = table_0602,
 	        .words = sizeof(table_0602) / sizeof(table_0602[0]), .kind = MIDI_BANK_0602};
+}
+
+static void send(struct midi_synth *s, const uint8_t *d, uint32_t n) {
+	const struct midi_event ev = {.kind = MIDI_EV_SYSEX, .status = 0xF0, .data = d, .len = n};
+
+	midi_synth_event(s, &ev);
+}
+
+/* The drums' pans, a song's own volume and its SP-MIDI table, as the stock (dsp-midi.md facts 11
+ * and 16). */
+static void test_song_setup(void) {
+	static struct midi_synth s;
+	static const uint8_t loud[] = {0x7F, 0x7F, 4, 1, 0, 64, 0xF7};
+	static const uint8_t mip[] = {0x7F, 0x7F, 0x0B, 1, 9, 20, 0, 64, 1, 65, 0xF7};
+	static const uint8_t falling[] = {0x7F, 0x7F, 0x0B, 1, 1, 20, 0, 10, 0xF7};
+	uint8_t pans[MIDI_DRUM_PANS] = {[1] = 20};
+	struct midi_bank bank;
+	uint16_t lane[MIDI_LANE_WORDS];
+
+	make_bank(&bank);
+	bank.drum_pans = pans;
+	midi_synth_init(&s, &bank);
+	chan(&s, 0x99, 36, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[8], 20);
+	chan(&s, 0xB9, 10, 100); /* the song's own wins */
+	chan(&s, 0x99, 36, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[8], 100);
+
+	/* Half the volume: records for what sounds, and the next notes; not for a beep. */
+	midi_synth_reset(&s);
+	chan(&s, 0x90, 60, 100);
+	midi_synth_lane(&s, lane);
+	const uint16_t full = lane[1] >> 8 & 0x1F;
+	send(&s, loud, sizeof(loud));
+	midi_synth_lane(&s, lane);
+	const uint16_t half = lane[1] >> 8 & 0x1F;
+	CHECK(full == 25 && half > 10 && half < full);
+	memcpy(&table[MIDI_TONE_PROGRAM * 6], table, 6 * sizeof(table[0]));
+	midi_synth_tone(&s, 440, 100);
+	midi_synth_lane(&s, lane);
+	CHECK_INT(lane[1] >> 8 & 0x1F, 25);
+	send(&s, loud, 5); /* cut off: nothing */
+	CHECK(!midi_synth_pending(&s));
+
+	/* 65 voices with channel 1: it and the channels the table leaves out are silent. */
+	midi_synth_reset(&s);
+	send(&s, mip, sizeof(mip));
+	chan(&s, 0x91, 60, 100);
+	chan(&s, 0x92, 60, 100);
+	CHECK(!midi_synth_pending(&s));
+	chan(&s, 0x90, 60, 100);
+	CHECK(midi_synth_pending(&s));
+	midi_synth_lane(&s, lane);
+	send(&s, falling, sizeof(falling)); /* not a table: the old one stays */
+	chan(&s, 0x91, 60, 100);
+	CHECK(!midi_synth_pending(&s));
+	midi_synth_loop(&s);
+	midi_synth_lane(&s, lane);
+	chan(&s, 0x91, 60, 100);
+	CHECK(midi_synth_pending(&s));
 }
 
 static void test_synth_0602(void) {
@@ -661,6 +729,7 @@ static void test_tones(void) {
 int main(void) {
 	test_smf();
 	test_synth();
+	test_song_setup();
 	test_synth_0602();
 	test_player_tones();
 	test_player();

@@ -158,6 +158,7 @@ struct midi_synth {
 	struct midi_channel channels[MIDI_TONE_CHANNEL + 1];
 	uint8_t tone_key; /* the tone channel's sounding key, 0xFF for none */
 	uint8_t master; /* 0-127, scales every level (Java's VolumeControl) */
+	uint8_t song_master; /* the same, by the song */
 	uint32_t clock;
 	bool silent; /* events change the state but queue nothing (seeking) */
 	uint16_t queue[MIDI_QUEUE_WORDS];
