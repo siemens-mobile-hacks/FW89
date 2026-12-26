@@ -743,7 +743,7 @@ foreach(board el71 s75)
 	if(board STREQUAL "s75")
 		add_test(NAME ui.square_apps.s75 COMMAND ${mname}
 			--walk "${FW89_ROOT}/test/ui/square-apps.walk"
-			--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-square" --prefix apps- --data
+			--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-apps" --prefix apps- --data
 			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 		set_tests_properties(ui.square_apps.s75 PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")

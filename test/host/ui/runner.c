@@ -648,9 +648,9 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
-	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft",
-	        "missed.unseen"};
+	static const char *const files[] = {"alarm.list", "app-sounds", "calculator.prefs",
+	        "calendar.events-v2", "calendar.reminded", "calendar.reminders", "contacts.vcf",
+	        "messages.draft", "missed.unseen"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);

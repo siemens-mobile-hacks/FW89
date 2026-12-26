@@ -17,13 +17,6 @@ key end
 ui app-open calendar
 shot month
 key end
-# The editor: its key hints, and the longest cycle of letters
-ui app-open notes
-key soft_left
-shot editor-hints
-key 0
-shot editor-letters
-key end
 ui app-open countdown
 shot countdown
 key soft_left
