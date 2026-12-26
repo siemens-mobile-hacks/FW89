@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'tools/sdk'))
 from bluetooth_test import check_screen  # noqa: E402
 from bt_headset import Headset  # noqa: E402
+import bt_radio  # noqa: E402
 from bt_peer import command, peer  # noqa: E402
 from sgold_menu_bench import Monitor  # noqa: E402
 import elf32  # noqa: E402
@@ -40,7 +41,7 @@ KINDS = {
     'mp3-48': ('d.mp3', ['-ar', '48000', '-b:a', '192k']),
     'wav': ('e.wav', ['-ar', '44100']),
 }
-CODEC_ROW = {'sbc': 1, 'aac': 2}
+CODECS = ('sbc', 'aac')
 LINES = re.compile(rb'(?:audiod: (?:bluetooth ms|threads|direct output|AAC)|bluetooth: (?:audio |AAC pass|SBC )|'
                    rb'cpu-info: threads)[^\r\n]*')
 LIBRARY = re.compile(rb'store: library (\S+) opened at ([0-9a-f]{8}), code (\d+) bytes, in RAM ([0-9a-f]{8}) (\d+)')
@@ -171,28 +172,14 @@ def bench(args, sock, symbols):
         for kind in args.kinds.split(','):
             play(phone, kind, args, symbols, 'wired')
     console(phone, 'stop')
-    if not set(cases) & set(CODEC_ROW):
+    if not set(cases) & set(CODECS):
         return
-    keys(phone, 'center', 'hash', 'up', 'center', 'center')
-    assert phone.wait(re.compile(rb'controller ready '), 0, 60)
-    check_screen(phone, 'on')
-    headset = Headset(sock).start()
-    keys(phone, 'down', 'center')
-    check_screen(phone, 'found')
-    keys(phone, 'down', 'center', 'soft_right', 'center', 'soft_left')
-    assert phone.wait(re.compile(rb'ui: shown bt-incoming'), 0, 60)
-    keys(phone, *'1234', 'center')
-    headset.wait(lambda h: h.playing, 60)
+    headset = Headset(sock)
+    bt_radio.connect(phone, headset, check_screen)
     for codec in cases:
-        if codec not in CODEC_ROW:
+        if codec not in CODECS:
             continue
-        links = headset.links
-        keys(phone, 'center', *['down'] * 4, 'center', *['down'] * CODEC_ROW[codec], 'center')
-        headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
-        # The device's page may have closed when the link came back.
-        while phone.path != 'settings/settings':
-            keys(phone, 'soft_right')
-        keys(phone, 'center', 'down')
+        bt_radio.choose(phone, headset, codec)
         for kind in args.kinds.split(','):
             play(phone, kind, args, symbols, codec)
     headset.stop()

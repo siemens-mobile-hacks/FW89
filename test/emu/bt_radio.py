@@ -222,11 +222,19 @@ def connect(phone, headset, check_screen):
 
 
 def choose(phone, headset, codec):
-    """The codec on the headset's page, which is shown: SBC or AAC."""
+    """SBC or AAC on the connected headset's page. Leaves Bluetooth's list with the headset focused."""
+    def to_headset():
+        # Which row has the focus after a connection depends on when it came.
+        while phone.path != 'settings/settings':
+            press('soft_right')
+        press('center', 'down')
+
+    def press(*seq):
+        for k in seq:
+            if err := phone.key(k):
+                raise RuntimeError(err)
     links = headset.links
-    for k in ('center', *['down'] * 4, 'center', *['down'] * {'sbc': 1, 'aac': 2}[codec], 'center'):
-        if err := phone.key(k):
-            raise RuntimeError(err)
+    to_headset()
+    press('center', *['down'] * 4, 'center', *['down'] * {'sbc': 1, 'aac': 2}[codec], 'center')
     headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
-    if err := phone.key('soft_right'):
-        raise RuntimeError(err)
+    to_headset()

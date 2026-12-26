@@ -367,11 +367,11 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
         if a.output == 'headset' and not ph.plug('headset-stereo'):
             raise RuntimeError('no headset')
         if path:
-            press = ph.key
-
+            # Here and not in a process of its own, so that the radio's clock misses one reading only.
             def key(role):
                 with clock.monitor:
-                    return press(role)
+                    emu.monitor(name, f'sendkey {ph.keys[role]} 120')
+                emu.phone_sleep(name, 0.62)
             ph.key = key
             sound = bt_radio.Sound(sock)
             sound.clock = clock
@@ -380,7 +380,9 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
                 raise RuntimeError(err)
             bt_radio.connect(keys, sound, check_screen)
             bt_radio.choose(keys, sound, a.output)
-            ph.key('soft_right')
+            while keys.path != 'home':  # the loads' keys start there, away from Disconnect
+                if err := keys.key('soft_right'):
+                    raise RuntimeError(err)
         ph.audio('vol 12')
         if a.controls:
             wav = ph.dir / 'audio.wav'
