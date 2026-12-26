@@ -793,6 +793,7 @@ static void test_headset(void) {
 	static const uint16_t idle[] = {0xd4bc, 0xde92, 0x0000};
 	unsigned cookie = 0, pcm_cookie = 0;
 	struct dsp_sbc_stats before, after;
+	unsigned int idles;
 
 	if (!dsp_codecs_ready())
 		return;
@@ -836,6 +837,9 @@ static void test_headset(void) {
 	CHECK_INT(dsp_pcm_bt_start(1, 32768), 0);
 	CHECK_INT(granule(576, &cookie, bands), 1024);
 	CHECK(dram.take[(dram.answers - 1) % 8] == 256);
+	idles = fake.idles;
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
+	CHECK_INT(fake.idles, idles);
 	dsp_xram_claim();
 	CHECK_INT(granule(576, &cookie, bands), -ENOTSUP);
 	dsp_xram_release();
@@ -871,45 +875,32 @@ static void test_hang_dead(void) {
 	CHECK_INT(dsp_power_hold(), info().state);
 }
 
-/* An IDLE during playback must see the route down. Its success or failure leaves
- * the shared block in place and the next request takes the next queued block. */
+/* Layer 1's IDLE goes out only while no player is on, and playback doesn't notice it. */
 static void test_pcm_idle(void) {
 	const struct dsp_pcm_config c = {
 	        .rate = 32000, .channels = 2, .output = AUDIO_SPEAKER, .volume = 8};
 	int16_t block[640] = {0};
+	unsigned int idles = fake.idles;
 
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
+	CHECK_INT(fake.idles, idles + 1);
 	CHECK_INT(dsp_pcm_start(&c), 0);
 	for (int i = 1; i <= 5; i++) {
-		block[0] = i;
+		block[0] = (int16_t)i;
 		CHECK_INT(dsp_pcm_write(block, 640), 0);
 	}
 	CHECK(fake.playing);
-	for (unsigned int i = 1; i <= 2; i++) {
-		fake.reject_idle = i == 2;
-		CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0),
-		        fake.reject_idle ? -EIO : 0);
-		CHECK_INT(fake.idles, i);
-		CHECK(fake.routed && fake.playing);
-		CHECK_INT(shared[DSP_PCM_BUFFER], i);
-		hal_dsp_flags_clear(DSP_PCM_FLAG);
-		fake.irq[DSP_PCM_IRQ_LINE](DSP_PCM_IRQ_LINE, NULL);
-		CHECK(flags & DSP_PCM_FLAG);
-		CHECK_INT(shared[DSP_PCM_BUFFER], i + 1);
-	}
-	fake.reject_idle = false;
-
-	/* A failed route resume belongs to the writer, not to the radio command. */
-	unsigned resets = fake.resets;
-	fake.fail_open = true;
+	CHECK_INT(shared[DSP_PCM_BUFFER], 1);
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
-	CHECK(!fake.playing);
-	fake.fail_open = false;
-	for (int i = 0; i < 5; i++)
-		CHECK_INT(dsp_pcm_write(block, 640), 0);
-	CHECK(fake.routed && fake.playing);
-	CHECK_INT(fake.resets, resets);
+	CHECK_INT(fake.idles, idles + 1);
+	CHECK(fake.routed && fake.playing && (flags & DSP_PCM_FLAG));
+	CHECK_INT(shared[DSP_PCM_BUFFER], 1);
 	CHECK_INT(dsp_pcm_stop(), 0);
 	CHECK(!fake.routed && !fake.playing);
+	fake.reject_idle = true;
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), -EIO);
+	fake.reject_idle = false;
+	CHECK_INT(fake.idles, idles + 2);
 }
 
 static void pcm_request(void) {
