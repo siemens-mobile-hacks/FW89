@@ -131,10 +131,11 @@ def choose(phone, start, key, times=1):
     last = need(phone, SIZES, start, 'Next did not show the sizes', 20)
     for _ in range(times):
         press(phone, key)
-        new = list(re.compile(SIZES).finditer(phone.log(), start))[-1]
-        if new.start() == last.start():
+        # The line can come after the key's own; without one the end of the range is reached.
+        try:
+            last = need(phone, SIZES, last.end(), '', 5)
+        except Failed:
             break
-        last = new
     phone.shot('sizes')
     print(f'sizes: {int(last[1]) >> 10} MiB for apps, {int(last[2]) >> 10} MiB for /data', flush=True)
     press(phone, 'center')

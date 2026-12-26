@@ -473,7 +473,8 @@ static void audiod_serve(void) {
 			snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "beep %u level %u",
 			        (unsigned)a.u.value & 0xFF, (unsigned)a.u.value >> 8);
 		}
-		struct audiod_status st = {.output = headset_in ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER};
+		struct audiod_status st = {.volume = AUDIOD_VOLUME_DEFAULT,
+		        .output = headset_in ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER};
 		pthread_mutex_unlock(&tel_lock);
 		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL)
 			continue;

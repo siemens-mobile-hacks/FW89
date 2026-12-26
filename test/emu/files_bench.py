@@ -143,7 +143,8 @@ def bench(a, flash, card):
             deadline = emu.PhoneDeadline(a.name, 15)
             while True:
                 require(not re.search(FAULT, con.text()[mark:]), con.text()[-400:])
-                m = STATS.search(con.text(), mark)
+                # Not the late line of the key before.
+                m = next((m for m in STATS.finditer(con.text(), mark) if m[1] == key), None)
                 if m or not stats:
                     break
                 require(not deadline.expired(), f'no ui-stats line after {key}')
