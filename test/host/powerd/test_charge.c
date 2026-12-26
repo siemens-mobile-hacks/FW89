@@ -182,6 +182,52 @@ static void test_amc(void) {
 	CHECK_INT(charge_q(0, false), 0);
 }
 
+/* One AMC cycle with the given samples. */
+static void run_cycle(struct amc *a, int low, int high) {
+	amc_sample(a, low, false, 4);
+	amc_sample(a, high, true, CHARGE_REST_NONE);
+	CHECK_INT(amc_end(a, a->start_ms + a->period_ms), 1);
+}
+
+/* H covers every cycle since the last check (facts 32, 56): a peak in the first of a check's seven
+   cycles still limits the duty, and the next check no longer sees it. */
+static void test_high_since_check(void) {
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 0);
+	CHECK_INT(amc_take_high(&a), -1);
+	run_cycle(&a, 4150, 4360);
+	for (unsigned k = 0; k < 6; k++)
+		run_cycle(&a, 4100, 4200);
+	CHECK_INT(a.last.high, 4200);
+	struct charge c;
+	plugged(&c);
+	tick_lh(&c, 3900, 3950);
+	c.duty = 80;
+	struct charge_in i = in(ROOM_DK, false);
+	i.cycle = a.last;
+	i.cycle.high = amc_take_high(&a);
+	CHECK_INT(i.cycle.high, 4360);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.step.peak, 3);
+	CHECK_INT(c.duty, 0);
+	CHECK_INT(c.state, POWERD_CHARGE_FULL);
+	/* No cycle ended since: the last H stays; then only the new cycles count. */
+	CHECK_INT(amc_take_high(&a), 4360);
+	run_cycle(&a, 4100, 4190);
+	run_cycle(&a, 4100, 4180);
+	CHECK_INT(amc_take_high(&a), 4190);
+	/* 2800 mV or less is no reading. */
+	run_cycle(&a, 2700, 2800);
+	CHECK_INT(amc_take_high(&a), 4190);
+	run_cycle(&a, 2700, 2801);
+	CHECK_INT(amc_take_high(&a), 2801);
+	/* Samples from before a change of rate don't reach it. */
+	amc_sample(&a, 4342, true, CHARGE_REST_NONE);
+	amc_rate(&a, AMC_SLOW_MS);
+	run_cycle(&a, 4140, 4144);
+	CHECK_INT(amc_take_high(&a), 4144);
+}
+
 /* The E71 tester's log of 2026-12-18 (dmesg.log 21:36:36-21:36:57, GSM on): the duty climbed
    20 -> 40 -> 60 -> 80 -> 94 while H rose 3957 -> 4273, and the PMIC switched the phone off for
    battery overvoltage within seconds; the charging screen had shown L/H 4147/4417 at duty 69.
@@ -935,6 +981,7 @@ int main(void) {
 	test_pulsed();
 	test_off_ticks();
 	test_amc();
+	test_high_since_check();
 	test_cycle_duty();
 	test_pulse_readings();
 	test_duty_95_trace();

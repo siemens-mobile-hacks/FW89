@@ -485,8 +485,9 @@ STM as the system tick's). The interrupt walks the stock's 89-slot channel ring 
 the 44 battery slots, converts the battery at the end of the tick, before it switches PM_CHARGE_UC
 (`hal_adc_measure_irq()`; skipped while a thread converts). powerd's `battery` thread sorts the
 samples into cycles: 700 ms while waiting or charging, 30 s otherwise (fact 69), a slow cycle
-converting only its last lap. A cycle's lowest sample is L and its highest H; a cycle without a
-battery sample keeps the last values (fact 73). This is the stock's charge-only sampling (ADC mode
+converting only its last lap. The last cycle's lowest sample is L; H is the highest sample of every
+cycle since the last check (`amc_take_high()`, facts 32, 56), so a peak anywhere in the 5 s counts. A
+cycle without a battery sample keeps the last values (fact 73), as does H at 2800 mV or less. This is the stock's charge-only sampling (ADC mode
 2, fact 74) in every mode. The stock's sampling once per paging block when camped (fact 73) is not
 done: FW89 also samples during transmit bursts, which the stock leaves out of L. The stock's mode 2
 converts every 5.188 ms, free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's
@@ -505,8 +506,7 @@ PMIC's VBATT overvoltage threshold is not known: 4426 mV in a pulse has been see
 and it trips on in-pulse peaks FW89 may not sample.
 
 **Inputs.** Every 5 s with a supply in (`CHARGE_TICK_MS`, the stock's 1083 ticks), powerd reads
-the board temperature (`power_temperature_read()`) and runs one check on the last cycle's H and
-L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
+the board temperature (`power_temperature_read()`) and runs one check on H and L. Both get the stock's correction for a cold or warm board (fact 32; T in 0.1 K):
 2·(2930 − T)/10 mV below 20 °C, 5·(T − 3130)/10 mV above 40 °C. Two more inputs stand in for
 the stock's own:
 - **busy:** a call in any state from ringing or dialling to held, from `TELEPHONY_EVT_CALL`, for the
@@ -784,6 +784,7 @@ Debug builds only:
 - `test/host/powerd/test_charge.c`: the stock's state machine:
   - the three paths: their steps, ceilings (the start's, only lowered later: `test_ceiling`), the
     pulse timing and full;
+  - H over all cycles since the last check (`test_high_since_check`);
   - the start, the restart, the temperature window with its hysteresis and start margin, and
     system OK;
   - FW89's stricter faults: stale readings, the guard in every state, refused writes; and

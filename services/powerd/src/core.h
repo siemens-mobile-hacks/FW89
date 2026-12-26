@@ -339,6 +339,8 @@ enum charge_form {
 #define AMC_FAST_MS 700u   /* the cycle while charging (fact 69) ... */
 #define AMC_SLOW_MS 30000u /* ... and while stopped or full */
 #define AMC_LAP_MS  (AMC_LAP * CHARGE_OS_TICK_US / 1000u)
+/* No H at or below this (fact 32). */
+#define AMC_HIGH_MIN_MV 2800
 
 /* A cycle's battery samples. */
 struct amc_cycle {
@@ -359,6 +361,8 @@ struct amc_cycle {
  */
 struct amc {
 	struct amc_cycle cur, last;
+	int peak;        /* the highest sample of the cycles since the last amc_take_high(), -1 none */
+	int high;        /* amc_take_high()'s last answer, -1 none yet */
 	uint32_t cycles; /* completed cycles */
 	uint32_t start_ms, period_ms;
 };
@@ -374,6 +378,9 @@ bool amc_sampling(const struct amc *a, uint32_t now_ms);
 void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms);
 /* At now_ms: -1 the cycle runs on; else it ended, 1 with a battery sample, 0 without. */
 int amc_end(struct amc *a, uint32_t now_ms);
+/* A check's H (facts 32, 56): the highest sample of all cycles that ended since the last call. With
+   none, or only one of AMC_HIGH_MIN_MV or less, the last H stays. */
+int amc_take_high(struct amc *a);
 
 /* One check's inputs. */
 struct charge_in {
@@ -382,7 +389,8 @@ struct charge_in {
 	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */
 	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
-	struct amc_cycle cycle; /* the last cycle with a battery sample; low < 0: none yet */
+	struct amc_cycle cycle; /* the last cycle with a battery sample, its high from amc_take_high();
+	                           low < 0: none yet */
 };
 
 struct charge {

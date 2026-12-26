@@ -273,6 +273,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
 	in.cycle = A.amc.last;
+	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
