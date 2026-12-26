@@ -3,9 +3,12 @@
  * path runs in a panic. */
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include <hal/rtc.h>
+#include <hal/sccu.h>
 #include <platform/exitlog.h>
 
 /* The stock's turn-off texts by reason (doc/hw/exit-crashlog.md fact 7, pmic.md fact 6). */
@@ -55,6 +58,54 @@ void exitlog_turnoff(struct siesexit_exit *e, uint8_t reason, uint32_t time) {
 	e->time = time;
 	copy(e->text, sizeof(e->text), exitlog_turnoff_text(reason));
 	copy(e->file, sizeof(e->file), "TurnOff!");
+}
+
+#define MARK_FIELD "FW89 mark "
+
+void exitlog_turnoff_mark(struct siesexit_exit *e, uint32_t mark) {
+	if (mark)
+		snprintf((char *)e->context, sizeof(e->context), MARK_FIELD "%08lx", (unsigned long)mark);
+}
+
+const char *exitlog_mark_text(uint32_t mark, char *buf, size_t size) {
+	static const char *const steps[] = {
+	        [HAL_SCCU_STEP_ASLEEP] = "it did not wake, or the CPU stopped on the bus",
+	        [HAL_SCCU_STEP_SDRAM_IN] = "the SDRAM did not go to sleep",
+	        [HAL_SCCU_STEP_GSM_STOP] = "the GSM timer did not stop",
+	        [HAL_SCCU_STEP_CPU_CLOCK] = "the oscillator did not come back",
+	        [HAL_SCCU_STEP_PLL_LOCK] = "the PLL did not lock",
+	        [HAL_SCCU_STEP_GSM_EARLY] = "woken early, the GSM timer did not come back",
+	        [HAL_SCCU_STEP_CPU_ABANDONED] = "given up, the oscillator did not come back",
+	        [HAL_SCCU_STEP_SDRAM_OUT] = "the SDRAM did not wake",
+	        [HAL_SCCU_STEP_GSM_ABANDONED] = "given up, the GSM timer did not come back",
+	};
+	const unsigned step = mark >> HAL_RTC_MARK_STEP_SHIFT & 0xFu, frames = mark >> 8 & 0x1FFu;
+	const unsigned number = mark & 0xFFu;
+
+	buf[0] = 0;
+	if (mark >> 24 != HAL_RTC_MARK_ID)
+		return buf;
+	switch ((enum hal_rtc_mark)(mark >> 21 & 7u)) {
+		case HAL_RTC_MARK_OFF:
+			snprintf(buf, size, "switching off as asked");
+			break;
+		case HAL_RTC_MARK_AWAKE:
+			snprintf(buf, size, "awake, no deep sleep yet");
+			break;
+		case HAL_RTC_MARK_WOKEN:
+			snprintf(buf, size, "awake after deep sleep %u", number);
+			break;
+		case HAL_RTC_MARK_ASLEEP:
+		case HAL_RTC_MARK_ASLEEP_OFF:
+			snprintf(buf, size, "in deep sleep %u of %u frames, GSM %s: %s", number, frames,
+			        (mark >> 21 & 7u) == HAL_RTC_MARK_ASLEEP ? "on" : "off",
+			        step < sizeof(steps) / sizeof(steps[0]) ? steps[step] : "?");
+			break;
+		case HAL_RTC_MARK_REPORT:
+			snprintf(buf, size, "writing a crash report");
+			break;
+	}
+	return buf;
 }
 
 /* The last place in log where text starts, or NULL. */
@@ -419,6 +470,11 @@ int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size) {
 		add(&t, "time: -\n");
 	add(&t, "counter: %lu\n", (unsigned long)e.counter);
 	add_firmware(f, off, &t);
+	if (turnoff && !memcmp(e.context, MARK_FIELD, sizeof(MARK_FIELD) - 1)) {
+		char hex[9] = "", words[EXITLOG_MARK_TEXT];
+		memcpy(hex, e.context + sizeof(MARK_FIELD) - 1, 8);
+		add(&t, "before it: %s\n", exitlog_mark_text((uint32_t)strtoul(hex, NULL, 16), words, sizeof(words)));
+	}
 	if (!turnoff) {
 		add(&t, "address: %08lx\ncpsr: %08lx\ntask id: %u\n", (unsigned long)e.address,
 		        (unsigned long)e.cpsr, e.cep_id);

@@ -62,6 +62,7 @@
 #include <platform/rtc.h>
 #if LOGS_EXIT
 #include <hal/cfi.h>
+#include <hal/rtc.h>
 #include <platform/exitlog.h>
 #if !LOGS_SGOLD
 #include <platform/pmic.h>
@@ -654,6 +655,12 @@ static void exit_boot(void) {
 	exitlog_turnoff(&turnoff, pmic_turnoff_decode(pb->turnoff), rt_s);
 #endif
 	turnoff.counter = up_ms;
+	const uint32_t mark = rtc_last_mark();
+	char words[EXITLOG_MARK_TEXT];
+	exitlog_turnoff_mark(&turnoff, mark);
+	if (mark && (mark >> 21 & 7u) != HAL_RTC_MARK_OFF)
+		syslog(LOG_WARNING, "logs: the phone went off %s (mark %08lx)\n",
+		        exitlog_mark_text(mark, words, sizeof(words)), (unsigned long)mark);
 	fw89_crash_info(info);
 	ret = buf ? exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL, buf,
 	                    EXITLOG_BUF, &b)

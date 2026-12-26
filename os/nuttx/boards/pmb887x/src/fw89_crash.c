@@ -38,6 +38,7 @@
 #include <platform/exitlog.h>
 #if !defined(CONFIG_PMB887X_SGOLD_FULL)
 #include <hal/pmic.h>
+#include <hal/rtc.h>
 #endif
 #endif
 
@@ -627,6 +628,8 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 		mask_all();
 		hal_pmic_wdt_last_lease(LEASE_US);
 	}
+	if (fatal)
+		hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));
 	struct tcb_s *over = fatal ? pmb887x_overflowed : NULL;
 	start(over ? over : p->rtcb, over && over->xcp.regs ? over->xcp.regs : p->regs,
 	        fatal ? "panic (the phone stopped)" : "assertion in a thread");
@@ -679,6 +682,7 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 	hal_pmic_wdt_last_lease(LEASE_US);
 	const int stopped = fw89_crash_stop();
 	fw89_logs_crashed(false);
+	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));
 	start(tcb, regs ? regs : tcb ? tcb->xcp.regs : NULL, kinds[how]);
 	g.fatal = g.hang = true;
 	g_crash.fatal = true;

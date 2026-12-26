@@ -8,7 +8,7 @@
 
 #include <platform/logring.h>
 
-#define CRASH_TEXT 7936u
+#define CRASH_TEXT 7168u
 
 /* The report in .sram_noinit: an assertion that ended only its thread, and what a restart leaves
  * when EXIT had no place. text is the report's: lines of its own, and the ring's bytes with their

@@ -44,6 +44,12 @@ uint32_t exitlog_crash_space(uint32_t len);
 
 /* The exit record of a turn-off with the stock's reason code (enum pmic_turnoff), as the stock. */
 void exitlog_turnoff(struct siesexit_exit *e, uint8_t reason, uint32_t time);
+/* What the phone was doing when it went off, by the mark its run left (hal/rtc.h), into the turn-off
+ * record's context, which the stock leaves empty; 0: none. exitlog_text() shows it. */
+void exitlog_turnoff_mark(struct siesexit_exit *e, uint32_t mark);
+/* That in words, "" for no mark: at most EXITLOG_MARK_TEXT characters with the NUL. */
+#define EXITLOG_MARK_TEXT 120
+const char *exitlog_mark_text(uint32_t mark, char *buf, size_t size);
 /* The stock's text for a reason, "Undefined" for an unknown one. */
 const char *exitlog_turnoff_text(uint8_t reason);
 

@@ -126,6 +126,22 @@ As in the stock it is aligned to the frame: layer 1's mid-frame interrupt off, o
 the sleep only if that wait ended on the frame interrupt, which is consumed. Every client is told
 the frames slept plus that frame. The one-time set-up is the stock's per phone (facts 34, 42).
 
+- **No data memory while SDRAM refreshes itself:** both this routine and the 6.5 MHz wait keep all they
+  need in registers. A variable in SRAM isn't safe there: SRAM is mapped write-back like SDRAM, the S75
+  and the S68 leave the D-cache on across the sleep as their stock does (fact 31), and the line a load
+  brings in can push a changed line of SDRAM out to a chip that is asleep. The EL71 turns the cache off
+  first. The same goes for a TLB miss: the page tables that map the routine and the registers are in
+  SRAM ([architecture.md](architecture.md), "Memory map at run time"). What was under way before is
+  finished by then: the write buffer, through which a line pushed out goes too, is drained last, and
+  the read of SDRMREF that follows takes its turn behind any line still being filled. The stock's S75
+  does no more: it drains and sets SELFREN, with a changed D-cache kept across the sleep, and so do all
+  phones at each 6.5 MHz wait (clocks.md facts 13 and 31). The emulator has neither a data cache nor a sleeping SDRAM
+  ([emu-gaps](emu-gaps/2026-12-10-sdram-self-refresh.md)), so `tools/check_sleep_code.py` checks the
+  linked code of every build.
+- **A wait that finds no end:** the stock's routine waits without a limit for the SDRAM controller, the
+  clocks and the PLL. FW89 gives each about a second; then the step's number goes into the RTC's mark
+  (`enum hal_sccu_step`), the PMIC switches the phone off, and the next start says which it was
+  ([logs.md](logs.md#crashes)).
 - **The tick** (GPTU0) is paused across the sleep; afterwards the missed ticks run and the timers
   that are due expire, as the stock adds the frames to its tick count.
 - **The time:** the sleep measures the real time from the GSM timer (the frames slept plus the TPU

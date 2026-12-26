@@ -86,7 +86,8 @@ last duty, until the watchdog switches off.
 | An assertion in an ordinary thread (`assert`, `DEBUGASSERT`, `hal_panic`) | `crash-<n>.log` within a second: NuttX ends only that task (all of `fw89_main`), and `logs` lives on | the watchdog switches it off |
 | A hang: a watched thread stops answering, the watchdog's thread gets no turn, interrupts stay masked | the same as a panic's, of the thread that hangs ([hw/watchdog.md](hw/watchdog.md#fw89s-policy)) | the same |
 | A fault while a report is made | the report goes on behind the section it was in | the same |
-| The CPU stops altogether: a bus access that never ends, FIQ masked too, the RAM gone | nothing; up to 30 s of log are lost | the PMIC watchdog switches it off |
+| A deep sleep that doesn't end | one line in the turn-off's record and in `dmesg.log`: the mark, below | the PMIC watchdog switches it off |
+| The CPU stops altogether: a bus access that never ends, FIQ masked too, the RAM gone | the mark alone, which says "awake"; up to 30 s of log are lost | the PMIC watchdog switches it off |
 | The battery contact opens, or its voltage collapses | nothing; up to 30 s of log are lost | at once |
 | A panic or a hang in a RAM boot | none in flash: a panic's is kept in SRAM and lost with the power, a hang has only its `wdt:` line; read the console | the PMIC watchdog |
 
@@ -121,6 +122,24 @@ PMIC watchdog for 10 s at most; the flash writer gives up after 8. A fault in a 
 `[a fault in <section>: pc … lr …]` there and the next section follows. A thread's stack pointer that
 points nowhere gets another stack before NuttX's handlers push to it (`pmb887x_fault_stack()`). The
 report's first 7.75 KiB are in `.sram_noinit` too, for an assertion that ended only its thread.
+
+### The mark: where the phone was when nothing could be written
+
+FW89 keeps one word in the RTC's alarm register, the one free register that outlives a turn-off
+([hw/rtc.md](hw/rtc.md), "The mark"): awake, in deep sleep (its number, the frames asked for, GSM on or
+off), writing a report, or switching off as asked. The sleep's routine adds the step at which a wait
+found no end ([sleep.md](sleep.md#the-sccu-sleep)). Without a step it did not wake, or the CPU stopped
+on a bus access inside the routine, which leaves no time to write. The next start puts the mark into
+the turn-off's EXIT record, where Exit log shows it as `before it:`, and logs it unless the phone was
+switched off:
+
+```
+logs: the phone went off in deep sleep 12 of 475 frames, GSM off: the PLL did not lock (mark fea9db0c)
+```
+
+A `watchdog-max` turn-off with `before it: switching off as asked` is a switch-off whose request the
+PMIC didn't take. There is no mark while the time was never set (after the battery was out, until it
+is set).
 
 ### Where a panic writes
 
@@ -217,12 +236,21 @@ DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery wa
   about 15 s; after the next start Developer → Restarts and crashes shows the report with
   `hang-loop` or `hang-masked` as its task. The emulator has the timer and the FIQ behind the second;
   no phone has run them yet.
+- `fw89 hang sleep`, then take the cable off with GSM and the light off: the phone stops in its next
+  deep sleep. After the next start Exit log's newest entry has to say `before it: in deep sleep … the
+  PLL did not lock`: then the register does keep the mark over the PMIC's cut.
 - How long a report takes on the real flash: `in <us> us` of the `crash:` line, or the difference
   between its time and the last line's.
 
 ## Tests
 
-`test/emu/hang_test.py`: every way `fw89 hang` knows to hang or crash the phone, and its report.
+`test/emu/hang_test.py` (`hang` and `hang-spansion` in `scripts/check.sh`, each in four parts that run
+side by side): every way `fw89 hang` knows to hang or crash the phone, and a stack overflow. After the
+next start each report must name the kind and the thread, lead to the function that was made to fail,
+hold the log's last line and have a whole report's size; Exit log must show it, and no older record may
+be gone. For a deep sleep that doesn't end it is the mark. The command is in debug images only, and
+`tools/fw89.py` refuses a release image that holds it. `test_exitlog` starts a phone 200 times that
+crashes at every start: no erase in the crash, a compaction every seventh start, each report whole.
 
 `test/emu/logs_test.py` (crash, stop, reports after a power cycle; `--spansion`: the S75 with a
 Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and

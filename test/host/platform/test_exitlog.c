@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <hal/rtc.h>
+#include <hal/sccu.h>
 #include <platform/exitlog.h>
 
 #include "stock_model.h"
@@ -27,6 +29,7 @@ static int g_fail;
 struct mem {
 	siesexit_flash f;
 	uint8_t *p;
+	int erases;
 	int bad; /* a program that sets a bit, crosses 16 bytes or leaves the A half */
 };
 
@@ -49,6 +52,7 @@ static int m_program(siesexit_flash *f, uint32_t off, const void *buf, uint32_t 
 }
 
 static int m_erase(siesexit_flash *f) {
+	((struct mem *)f->ctx)->erases++;
 	memset(((struct mem *)f->ctx)->p, 0xFF, f->size);
 	return 0;
 }
@@ -56,6 +60,7 @@ static int m_erase(siesexit_flash *f) {
 static void mem_init(struct mem *m, uint32_t size, enum siesexit_layout layout) {
 	m->p = malloc(size);
 	memset(m->p, 0xFF, size);
+	m->erases = 0;
 	m->bad = 0;
 	m->f = (siesexit_flash){.ctx = m, .size = size, .layout = (uint8_t)layout, .read = m_read,
 	        .program = m_program, .erase = m_erase};
@@ -269,6 +274,79 @@ static void cycle(enum siesexit_layout layout, uint32_t size) {
 }
 
 /* What Developer's Exit log shows: the newest records first, and one as text. */
+/* A phone that crashes at every start: never an erase in the crash itself, a compaction only every
+ * few starts, and the last crash's report whole each time. */
+static void crash_loop(enum siesexit_layout layout, uint32_t size) {
+	enum { STARTS = 200 };
+	static uint8_t report[9000], buf[EXITLOG_BUF];
+	const char *name = layout == SIESEXIT_AHALF ? "a-half" : "contiguous";
+	struct mem m;
+	struct siesexit_scan s;
+	struct siesexit_exit e, got, off_rec;
+	struct exitlog_boot b;
+	int compactions = 0;
+
+	mem_init(&m, size, layout);
+	exitlog_turnoff(&off_rec, 8, 100);
+	exitlog_turnoff(&e, 0, 0);
+	e.type = 7;
+	for (int i = 0; i < STARTS; i++) {
+		uint32_t pos = 0, off;
+		uint16_t seq;
+		bool formatted;
+		CHECK(exitlog_boot_open(&m.f, &s, &formatted) == 0 && !formatted, "%s: start %d", name, i);
+		while (exitlog_next_unchecked(&m.f, &s, &pos, &off, &seq, &got) > 0) {
+			if (got.type == 7)
+				CHECK(back(&m, seq) == 0 && g_back_len == sizeof(report) && g_back[5] == (uint8_t)(i - 1),
+				        "%s: start %d: the report before", name, i);
+			siesexit_mark(&m.f, &s, seq, EXITLOG_KIND, SIESEXIT_ST_CHECKED);
+		}
+		CHECK(exitlog_boot_finish(&m.f, &s, INFO, &off_rec, buf, sizeof(buf), &b) == 0, "%s: finish %d",
+		        name, i);
+		compactions += b.compacted == 1;
+		memset(report, i, sizeof(report));
+		const int before = m.erases;
+		CHECK(crash(&m, &e, report, sizeof(report)) == 0 && !g_out.cut && m.erases == before,
+		        "%s: crash %d", name, i);
+		stock_ok(&m, "crash loop");
+	}
+	CHECK(compactions && compactions <= STARTS / 2, "%s: %d compactions in %d starts", name, compactions,
+	        STARTS);
+	printf("test_exitlog: %s: %d compactions in %d starts that all crash\n", name, compactions, STARTS);
+	free(m.p);
+}
+
+static void mark(void) {
+	struct mem m;
+	struct siesexit_scan s;
+	struct siesexit_exit e;
+	char text[1200];
+	uint32_t off;
+	uint16_t seq;
+
+	CHECK(!exitlog_mark_text(0, text, sizeof(text))[0], "no mark");
+	CHECK(!exitlog_mark_text(0xFFFFAD00, text, sizeof(text))[0], "the stock's marker");
+	exitlog_mark_text(HAL_RTC_MARK(HAL_RTC_MARK_WOKEN, 0, 200), text, sizeof(text));
+	CHECK(!strcmp(text, "awake after deep sleep 200"), "%s", text);
+
+	mem_init(&m, 0x20000, SIESEXIT_CONTIGUOUS);
+	siesexit_format(&m.f, &s);
+	siesexit_write_info(&m.f, &s, INFO, EXITLOG_RESERVE);
+	exitlog_turnoff(&e, 8, 100);
+	exitlog_turnoff_mark(&e, HAL_RTC_MARK(HAL_RTC_MARK_ASLEEP_OFF, 475, 7) |
+	                                 HAL_SCCU_STEP_PLL_LOCK << HAL_RTC_MARK_STEP_SHIFT);
+	CHECK(siesexit_write_exit(&m.f, &s, &e, EXITLOG_RESERVE, &seq) == 0 &&
+	                exitlog_newest(&m.f, &off, 1) == 1 &&
+	                exitlog_text(&m.f, off, text, sizeof(text)) > 0 &&
+	                strstr(text, "\nbefore it: in deep sleep 7 of 475 frames, GSM off: the PLL did not lock\n"),
+	        "%s", text);
+	stock_ok(&m, "mark");
+	exitlog_turnoff(&e, 8, 100);
+	exitlog_turnoff_mark(&e, 0);
+	CHECK(!e.context[0], "none given");
+	free(m.p);
+}
+
 static void viewer(enum siesexit_layout layout) {
 	struct mem m;
 	struct siesexit_scan s;
@@ -321,6 +399,9 @@ int main(void) {
 	fault_kinds();
 	cycle(SIESEXIT_AHALF, 0x40000);
 	cycle(SIESEXIT_CONTIGUOUS, 0x20000);
+	crash_loop(SIESEXIT_AHALF, 0x40000);
+	crash_loop(SIESEXIT_CONTIGUOUS, 0x20000);
+	mark();
 	if (g_fail)
 		return 1;
 	printf("test_exitlog: ok\n");
