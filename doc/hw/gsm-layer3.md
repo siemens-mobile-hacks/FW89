@@ -19,6 +19,19 @@ air: there is no 2G network to test on.
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
 
+## The signalling link
+
+LAPDm on the main channel (SAPI 0). A0DA5B2A counts T200 down once per block of the channel, from the
+block that carries the frame. An unanswered SABM is repeated five times on every channel. The two
+values are in the table A1000888.
+
+| Channel | T200, blocks | About | Repeats of a frame (N200) |
+|---|---|---|---|
+| FACCH/F | 8 | 160 ms | 34 |
+| FACCH/H | 5 | 200 ms | 29 |
+| SDCCH | 1 | 235 ms | 23 |
+| SACCH | 3 | 1.4 s | 5 |
+
 ## What the phone says about itself
 
 | Subject | What the stock does | Addresses |

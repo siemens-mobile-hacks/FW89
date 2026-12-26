@@ -273,6 +273,9 @@ ask for a second MM connection during speech.
   correction, so every window keeps its timeslot-0 position ([L1 fact 23](hw/gsm-l1.md)). Speech
   stays in the DSP; audiod runs the stock handset profile on an active call
   ([hw/audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). AMR is disabled.
+- **Lost signalling frames.** On a traffic channel LAPDm repeats a frame after the
+  [stock's time](hw/gsm-layer3.md#the-signalling-link) plus 60 ms, because its timer starts when the
+  frame is queued: 220 ms on FACCH/F, 260 ms on FACCH/H. On an SDCCH it stays 1 s.
 - **FACCH.** A queued block waits for the [stock's preparation
   frames](hw/gsm-l1.md#uplink-facch-timing-on-el71); the idle buffer is primed and restored
   ([facts](hw/gsm-l1.md#idle-facch-buffer-on-el71)); speech-only opportunities are acknowledged
@@ -624,3 +627,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.
+- **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
+  take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
+  not show the same frame twice 220 ms apart.
