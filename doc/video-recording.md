@@ -89,7 +89,7 @@ dialled: the ring starts once the file is complete), and leaving the Camera.
 
 ## Measured
 
-**Emulator** (`siemens-el71+ov9650`, memory timing, `test/emu/camera_record_cam_test.py`):
+**Emulator** (memory timing, `test/emu/camera_record_cam_test.py`):
 
 | | File's fps, EL71; E71 | Recorder busy |
 |---|---|---|

@@ -217,6 +217,21 @@ enum fw89_text_style {
 	FW89_TEXT_MONO,
 };
 
+/* One built-in glyph (SDK 0.76). The pixels live in firmware, packed across rows,
+   high bits first, 1 or 4 bits each, 0 transparent to all ones opaque. Place the top left at (pen + x,
+   baseline + y), then move the pen by advance pixels. Ascent is the baseline
+   offset from the line top. No kerning or optional font packages. */
+#define FW89_STRUCT_V_GLYPH 1
+struct fw89_glyph {
+	const uint8_t *pixels;
+	int16_t x, y;
+	uint16_t w, h, advance, ascent, line, bpp;
+};
+
+/* Caption, body and their strong styles. Safe on a worker. False for an unknown
+   style or missing character. Spaces can have an advance without any pixels. */
+bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out);
+
 /* Pixels that len bytes of UTF-8 text take on one line in a style (enum fw89_text_style), as a
    text element draws it (SDK 0.29). */
 int fw89_text_width(int style, const char *text, size_t len);

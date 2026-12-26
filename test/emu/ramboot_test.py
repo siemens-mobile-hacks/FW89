@@ -28,7 +28,7 @@ or, for full images, the executable specified by FW89_RAM_LOADER:
     bank ("dsp: MIDI bank at ... (stock) ... in N ms", D75, D124), looked for at that first play
     and not at start.
     With --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC
-    model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
+    model), which must be identified as "mmc" at 12 MHz,
     pass fsck.vfat -n afterwards and hold its original files and nothing else: the owner's
     RS-MMC step on the S75 (doc/ramboot.md).
     The fw89 payload runs on a copy whose FFS_0 is first filled nearly full (EL71, S75; not

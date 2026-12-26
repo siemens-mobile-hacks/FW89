@@ -35,7 +35,6 @@ import uidemo
 import video_test as v
 from flac_dsp_test import ROOT, run
 
-DEVICE = {'el71': 'siemens-el71+ov9650', 'e71': 'siemens-e71'}
 MODEL = {'el71': 'EL71', 'e71': 'E71'}
 SIZES = [(1280, 1024), (640, 480), (320, 240), (240, 320)]
 QUALITIES = ['Low', 'Normal', 'High']  # 60, 80, 92
@@ -164,7 +163,7 @@ def check_photo(path, size, quality, sensor_rgb, board):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=sorted(DEVICE))
+    p.add_argument('--board', default='el71', choices=['e71', 'el71'])
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='camera-photo')
     a = p.parse_args()
@@ -188,7 +187,7 @@ def main():
     failures = []
     uidemo.emu_ok('stop', a.name)
     try:
-        if not uidemo.emu_ok('start', a.name, '--device', DEVICE[a.board], '--flash', flash,
+        if not uidemo.emu_ok('start', a.name, '--device', f'siemens-{a.board}', '--flash', flash,
                              '--serial', '--sdcard', card, '--camera', f'image:{picture}'):
             raise ValueError('the emulator did not start')
         if not uidemo.emu_ok('wait', a.name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
