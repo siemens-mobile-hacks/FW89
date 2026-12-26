@@ -29,7 +29,7 @@ sizes (D155), after each restart with /data whole, every file's content and the 
   resize-files: one size back.
 The instance is always stopped.
 
-  test/emu/erase_drives_test.py --board el71|s75|s68 [--part erase|resize] [--name N] [--no-build]
+  test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize] [--name N] [--no-build]
 """
 import argparse
 import json
@@ -351,7 +351,7 @@ def install(board, base, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
     p.add_argument('--part', choices=['erase', 'resize'], help='only this part (default: both)')
