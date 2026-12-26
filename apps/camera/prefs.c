@@ -206,8 +206,8 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_SINGLE;
 	r->tail = FW89_TAIL_VALUE;
 	r->value = choice_name(k, get(screen.st, k), value[i], sizeof(value[i]));
-	if (k == KEY_VIDEO_FORMAT && get(screen.st, k) == 1)
-		r->value = fw89_tr("camera.avi_short"); /* the full name doesn't fit beside the label */
+	if (k == KEY_VIDEO_FORMAT) /* the full name doesn't fit beside the label */
+		r->value = fw89_tr(get(screen.st, k) ? "camera.avi_short" : "camera.mp4_short");
 }
 
 static void prefs_build(fw89_screen *s) {

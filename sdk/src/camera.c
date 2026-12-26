@@ -8,7 +8,7 @@
 #include <fw89/settings.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -20,7 +20,7 @@
 _Static_assert(
         FW89_CAMERA_WIDTH == CAMERA_WIDTH && FW89_CAMERA_HEIGHT == CAMERA_HEIGHT, "geometry");
 
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 static int write_fd(void *ctx, const void *data, size_t n) {
 	int fd = *(int *)ctx;
 	for (const char *p = data; n;) {
@@ -98,7 +98,7 @@ static int encode_still(
 #endif
 
 int fw89_camera_open(void) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	return camera_open();
 #else
 	return -ENODEV;
@@ -106,7 +106,7 @@ int fw89_camera_open(void) {
 }
 
 int fw89_camera_frame(uint8_t *bgr) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	return camera_frame(bgr);
 #else
 	(void)bgr;
@@ -115,7 +115,7 @@ int fw89_camera_frame(uint8_t *bgr) {
 }
 
 int fw89_camera_close(void) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	return camera_close();
 #else
 	return -ENODEV;
@@ -123,7 +123,7 @@ int fw89_camera_close(void) {
 }
 
 int fw89_camera_size(unsigned index, unsigned *width, unsigned *height) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	if (index >= CAMERA_SIZES || !width || !height)
 		return -EINVAL;
 	*width = camera_sizes[index].width;
@@ -138,7 +138,7 @@ int fw89_camera_size(unsigned index, unsigned *width, unsigned *height) {
 }
 
 int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned quality, int fd) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	if (format > FW89_CAMERA_BMP || quality < 1 || quality > 100)
 		return -EINVAL;
 	struct still s = {.format = format, .quality = quality, .fd = fd};
@@ -155,13 +155,13 @@ int fw89_camera_still(unsigned index, enum fw89_camera_format format, unsigned q
 }
 
 void fw89_camera_abort(void) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	camera_abort();
 #endif
 }
 
 int fw89_camera_dump(unsigned index, int fd) {
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 	return camera_dump(index, write_fd, &fd);
 #else
 	(void)index;
@@ -172,7 +172,7 @@ int fw89_camera_dump(unsigned index, int fd) {
 
 /* --- Video recording (D140) ------------------------------------------------------------------ */
 
-#ifdef FW89_DIRECT_CAMERA
+#ifdef FW89_HAS_CAMERA
 #define FRAGMENT     (128u * 1024u)
 #define SOUND_MS     3000u
 #define FRAME_US     (1000000u / FW89_RECORD_FPS)

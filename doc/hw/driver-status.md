@@ -23,7 +23,7 @@ tests; **stock** means the values come from that phone's stock code, bytes or tr
 | Bluetooth ([bluetooth.md](bluetooth.md)) | BRF6150 on USART1. Phone | same. Emulator | same. Phone | same. Emulator |
 | USB mass storage ([usb.md](usb.md)) | emulator | phone | phone, with the stock's connector sequence | emulator |
 | Vibration ([vibra.md](vibra.md)) | PMIC register 0x47 | same | same | same |
-| Camera ([../camera.md](../camera.md)) | SGOLD2 camera interface. Phone | same driver | none: behind the W2182 | the phone has none |
+| Camera ([../camera.md](../camera.md)) | SGOLD2 camera interface. Phone | same driver | W2182 VIP and scaler, handset untested | the phone has none |
 | Infrared ([irda.md](irda.md)) | the phone has no port | no port | no driver | no port |
 | FM radio | the phone has none | no driver | the phone has none | the phone has none |
 

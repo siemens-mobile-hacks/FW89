@@ -98,10 +98,8 @@ static void prepare(struct updater_request *req) {
 	struct display_info panel;
 
 	dsp_pcm_shutdown();
-#if defined(FW89_DIRECT_CAMERA)
 	while (camera_close() == 0)
 		;
-#endif
 	int ret = sim_prepare_reset(SIM_MS);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "update: SIM shutdown failed (%d), switching off", ret);

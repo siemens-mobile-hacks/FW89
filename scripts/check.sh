@@ -357,11 +357,11 @@ emu_tests() {
 	emu_test camera-latency el71 '^(latency|ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build \
 		--keys-only --walk test/emu/camera-latency.walk --camera image:shapes \
 		--memory-timing
-	# The Camera's photos (D138) at every size, quality and format through the keys, pulled off the
+	# The Camera's photos (D138) at every size through the keys, all qualities and formats on EL71/E71, pulled off the
 	# card: geometry, PSNR/SSIM and colour against what the sensor saw, the JPEG Exif
-	emu_test camera-photo 'el71 e71' '^(camera_photo_test: IMG|FAIL|PASS)' \
+	emu_test camera-photo 'el71 e71 s75' '^(camera_photo_test: IMG|FAIL|PASS)' \
 		test/emu/camera_photo_test.py --no-build
-	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk
+	emu_test camera-bridge s75 '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/camera-bridge.walk --camera image:shapes
 	# The folder picker: Settings → Storage → Screenshots, a new folder on the phone chosen, and a
 	# screenshot (the switcher's *) that must land in it (fw89 card tree)
 	emu_test folder-pick 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/ui/folder-pick.walk

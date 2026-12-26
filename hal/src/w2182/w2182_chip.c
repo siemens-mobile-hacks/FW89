@@ -86,6 +86,10 @@ static const struct w2182_io io = {
         .time_us = hal_time_us,
 };
 
+const struct w2182_io *w2182_host_bus(void) {
+	return &io;
+}
+
 static bool chip_ok;
 static bool flash_held_off;
 static bool bypassed;
