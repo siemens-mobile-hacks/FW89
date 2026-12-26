@@ -1760,6 +1760,13 @@ static void test_factory_address(void) {
 	has_factory = address_set = address_refused = false;
 }
 
+static void test_audio_turn(void) {
+	assert(audio_turn(49, 0, false) == TURN_KEEP && audio_turn(50, 0, false) == TURN_GIVE);
+	assert(audio_turn(50, 9000, false) == TURN_GIVE && audio_turn(50, 10000, false) == TURN_NEW);
+	assert(audio_turn(149, 0, true) == TURN_KEEP && audio_turn(150, 0, true) == TURN_GIVE);
+	assert(audio_turn(150, 7000, true) == TURN_GIVE && audio_turn(150, 8000, true) == TURN_NEW);
+}
+
 int main(void) {
 	/* Left by a run that failed. */
 	unlink("test-pan.bin.ssh");
@@ -1785,6 +1792,7 @@ int main(void) {
 	test_sbc_packets();
 	test_player_status();
 	test_slow_link();
+	test_audio_turn();
 	setbuf(stdout, NULL);
 	unlink("test-pan.bin.keys");
 	unlink("test-pan.bin.enabled");
