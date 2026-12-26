@@ -995,7 +995,7 @@ static bool telephony_in(const struct bus_msg *m) {
 		struct telephony_sim_code_result r;
 		struct fw89_event ev = {.type = FW89_EV_SIM_CODE};
 
-		_Static_assert((int)FW89_SIM_PIN_OFF == (int)TELEPHONY_SIM_PIN_OFF &&
+		_Static_assert((int)FW89_SIM_FDN_WRITE == (int)TELEPHONY_SIM_FDN_WRITE &&
 		                       (int)FW89_SIM_UNBLOCK_PIN2 == (int)TELEPHONY_SIM_UNBLOCK_PIN2,
 		               "enum fw89_sim_code mirrors enum telephony_sim_code_op");
 		memcpy(&r, m->data, sizeof(r));

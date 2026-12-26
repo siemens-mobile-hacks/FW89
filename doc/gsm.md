@@ -146,9 +146,12 @@ block between messages.
   up`); if the SIM then says that fixed dialling is on, it applies. Emergency numbers, `*#06#` and
   the PIN codes always work, and an answer in an open USSD session isn't checked. A `+` in front only
   matches an international entry; `00` isn't one. The IMSI and location files, which such a card
-  invalidates at each start, are rehabilitated when they are used, so it registers. What the card
-  doesn't tell refuses: a list that can't be read allows nothing. `fw89_telephony_sim_lock()` has the
-  state in `fdn`; switching it and editing the list (both need PIN2) have no function yet. Console:
+  invalidates at each start, are rehabilitated when they are used, so it registers.
+  `fw89_telephony_sim_lock()` has the state in `fdn`. `fw89_fdn_switch()` switches it (INVALIDATE and
+  REHABILITATE of EF-ADN) and `fw89_fdn_write()` changes its list (UPDATE RECORD of EF-FDN), with PIN2 as
+  the user typed it, given to the card once; `fw89_fdn_count()` and `fw89_fdn_get()` show the list, also
+  while it is off. `FW89_EV_SIM_CODE` tells the end. No screen uses them yet. Numbers longer than 20
+  digits can be shown, not written. Console:
   `telephony: fixed dialling on`, `telephony: fixed dialling: N numbers`, `telephony: dial refused
   -13 (fixed dialling)`.
 - **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both

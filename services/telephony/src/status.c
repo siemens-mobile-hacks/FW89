@@ -167,9 +167,13 @@ static void on_code_result(void *ctx, enum l23_sim_code code, enum siegsm_pin_re
 	                       (int)L23_SIM_CHANGE_PIN2 == TELEPHONY_SIM_CHANGE_PIN2 &&
 	                       (int)L23_SIM_UNBLOCK_PIN2 == TELEPHONY_SIM_UNBLOCK_PIN2 &&
 	                       (int)L23_SIM_PIN_ON == TELEPHONY_SIM_PIN_ON &&
-	                       (int)L23_SIM_PIN_OFF == TELEPHONY_SIM_PIN_OFF,
+	                       (int)L23_SIM_PIN_OFF == TELEPHONY_SIM_PIN_OFF &&
+	                       (int)L23_SIM_FDN_ON == TELEPHONY_SIM_FDN_ON &&
+	                       (int)L23_SIM_FDN_OFF == TELEPHONY_SIM_FDN_OFF &&
+	                       (int)L23_SIM_FDN_WRITE == TELEPHONY_SIM_FDN_WRITE,
 	               "SIM code ops");
-	static const char *const names[] = {"pin change", "pin2 change", "pin2 unblock", "pin on", "pin off"};
+	static const char *const names[] = {"pin change", "pin2 change", "pin2 unblock", "pin on", "pin off",
+	        "fixed dialling on", "fixed dialling off", "fixed dialling list"};
 	static const char *const results[] = {"ok", "wrong", "blocked", "not judged"};
 	struct telephony_sim_code_result r = {code, result, tries};
 
@@ -517,21 +521,65 @@ static int sim_ready(void) {
 	return now.registration == TELEPHONY_OFF ? -ENODEV : 0;
 }
 
-static void sim_code_request(const struct bus_msg *req, int len) {
-	const struct telephony_sim_code *c = (const struct telephony_sim_code *)req->data;
+/* A SIM that is read and asks for nothing. */
+static int sim_idle(void) {
 	struct telephony_status now;
 	int ret = sim_ready();
+
+	return ret == 0 && telephony_status(&now) == 0 && now.registration == TELEPHONY_PIN_REQUIRED ?
+	               -EBUSY : ret;
+}
+
+static void sim_code_request(const struct bus_msg *req, int len) {
+	const struct telephony_sim_code *c = (const struct telephony_sim_code *)req->data;
+	int ret = sim_idle();
 
 	if (len < (int)sizeof(*c) || !memchr(c->now, 0, sizeof(c->now)) ||
 	    !memchr(c->next, 0, sizeof(c->next)))
 		ret = -EINVAL;
-	else if (ret == 0 && telephony_status(&now) == 0 && now.registration == TELEPHONY_PIN_REQUIRED)
-		ret = -EBUSY;
 	else if (ret == 0 && code_refused(c->op))
 		ret = -EPERM;
 	else if (ret == 0)
 		ret = osmo_l23_sim_code(c->op, c->now, c->next[0] ? c->next : NULL);
 	bus_reply(bus, req, ret, NULL, 0);
+}
+
+int telephony_fdn_count(void) {
+	int ret = sim_idle();
+
+	return ret ? ret : osmo_l23_fdn_count();
+}
+
+int telephony_fdn_get(unsigned place, char name[TELEPHONY_FDN_NAME], char number[TELEPHONY_FDN_NUMBER]) {
+	_Static_assert(TELEPHONY_FDN_NAME == L23_FDN_NAME && TELEPHONY_FDN_NUMBER == L23_FDN_NUMBER, "sizes");
+	struct l23_fdn_entry e;
+	int ret = sim_idle();
+
+	if (!ret)
+		ret = osmo_l23_fdn_get(place, &e);
+	if (ret)
+		return ret;
+	memcpy(name, e.name, sizeof(e.name));
+	memcpy(number, e.number, sizeof(e.number));
+	return e.cut;
+}
+
+static int pin2_ready(void) {
+	int ret = sim_idle();
+
+	return ret == 0 && l1_pin2_tries() == 0 ? -EPERM : ret;
+}
+
+int telephony_fdn_switch(bool on, const char *pin2) {
+	int ret = pin2_ready();
+
+	return ret ? ret : osmo_l23_fdn_switch(on, pin2);
+}
+
+int telephony_fdn_write(unsigned place, const char *name, const char *number, const char *pin2) {
+	int ret = pin2_ready();
+
+	return ret ? ret : osmo_l23_fdn_write(place, name, number, pin2);
 }
 
 static void sim_lock_request(const struct bus_msg *req) {

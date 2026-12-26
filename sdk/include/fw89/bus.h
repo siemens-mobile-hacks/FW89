@@ -195,6 +195,10 @@ enum fw89_sim_code {
 	FW89_SIM_UNBLOCK_PIN2, /* now: PUK2, 8 digits */
 	FW89_SIM_PIN_ON,       /* the SIM asks for the PIN at every start */
 	FW89_SIM_PIN_OFF,
+	/* Only in FW89_EV_SIM_CODE: fw89_fdn_switch() and fw89_fdn_write(). */
+	FW89_SIM_FDN_ON,
+	FW89_SIM_FDN_OFF,
+	FW89_SIM_FDN_WRITE,
 };
 
 /* now is the code the SIM knows, next the one that takes its place (4 to 8 digits; NULL for PIN_ON
@@ -217,6 +221,27 @@ struct fw89_sim_lock {
 
 /* 0, or an error of fw89_telephony_sim_code(). */
 int fw89_telephony_sim_lock(struct fw89_sim_lock *out);
+
+/* Fixed dialling's list on the SIM: its places, taken or free, also while it is off (SDK 0.79).
+   -EAGAIN: the SIM is still being read. -ENOTSUP: it has no fixed dialling. Or -EBUSY, -ENODEV,
+   -ENETDOWN and -ENOSYS as for fw89_telephony_sim_code(). */
+int fw89_fdn_count(void);
+#define FW89_FDN_NAME   64 /* bytes of UTF-8, the end included; a longer name is cut */
+#define FW89_FDN_NUMBER 42
+/* Place 1 and up: 0, or 1 when the number's end is missing and the entry allows nothing. number: "+" in
+   front of an international one, digits, * and #, and ? for any digit; "" when the place is free. All
+   numbers that begin with it are allowed. -EINVAL: no such place. -EIO: the SIM couldn't tell. */
+int fw89_fdn_get(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]);
+/* Turn it on or off, and change a place ("" as number frees it). pin2, 4 to 8 digits, is what the user
+   just typed: it goes to the SIM once, and a wrong one costs a try. The SIM remembers a right one until
+   it is reset, so further changes can pass NULL. After 0, FW89_EV_SIM_CODE tells the end: FW89_PIN_OK;
+   FW89_PIN_WRONG and FW89_PIN_BLOCKED with PIN2's tries, after NULL without one lost: ask for PIN2; or
+   FW89_PIN_ERROR, the SIM refused or didn't answer, and the list is read again.
+   -EINVAL: pin2, the place or the number. -EPERM: it is so already, or PIN2 is blocked. -EBUSY: another
+   change is on its way. -E2BIG: more than 20 digits. -ENAMETOOLONG: no room for the name, whose size
+   the SIM sets (often 14 Latin or 11 Cyrillic letters). Or an error of fw89_fdn_count(). */
+int fw89_fdn_switch(bool on, const char *pin2);
+int fw89_fdn_write(unsigned place, const char *name, const char *number, const char *pin2);
 
 /* GSM on or off, as the user chooses it (kept over restarts, like flight mode): off stops the
    radio and the search, the registration becomes FW89_REG_RADIO_OFF and calls are refused; on

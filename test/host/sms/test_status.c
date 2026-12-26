@@ -71,6 +71,24 @@ static enum l23_sim_code last_code;
 int l1_pin2_tries(void) { return pin2_left; }
 int l1_puk2_tries(void) { return puk2_left; }
 int osmo_l23_fdn_state(void) { return 1; }
+static int fdn_changes;
+int osmo_l23_fdn_count(void) { return 8; }
+int osmo_l23_fdn_get(unsigned record, struct l23_fdn_entry *out) {
+	if (record > 8)
+		return -EINVAL;
+	*out = (struct l23_fdn_entry){.name = "Ann", .number = "+49301?", .cut = record == 2};
+	return 0;
+}
+int osmo_l23_fdn_switch(bool on, const char *pin2) {
+	assert(!on && !strcmp(pin2, "2222"));
+	fdn_changes++;
+	return 0;
+}
+int osmo_l23_fdn_write(unsigned record, const char *name, const char *number, const char *pin2) {
+	assert(record == 3 && !strcmp(name, "Ann") && !strcmp(number, "112") && !pin2);
+	fdn_changes++;
+	return -EBUSY;
+}
 int l1_pin_on(void) { return pin_on; }
 int osmo_l23_sim_code(enum l23_sim_code code, const char *now, const char *next) {
 	assert(!strcmp(now, "1234") && !next == (code == L23_SIM_PIN_ON || code == L23_SIM_PIN_OFF));
@@ -174,6 +192,30 @@ static int code_request(uint8_t op, const char *next) {
 	reply = 1;
 	sim_code_request(&m, sizeof(c));
 	return reply;
+}
+
+/* Fixed dialling's list and switch, on a card that asks for nothing and could still take PIN2. */
+static void fixed_dialling(void) {
+	char name[TELEPHONY_FDN_NAME], number[TELEPHONY_FDN_NUMBER];
+
+	stack_status.registration = L23_REGISTERED;
+	pin2_left = 3;
+	assert(telephony_fdn_count() == 8);
+	assert(!telephony_fdn_get(1, name, number) && !strcmp(name, "Ann") && !strcmp(number, "+49301?"));
+	assert(telephony_fdn_get(2, name, number) == 1 && telephony_fdn_get(9, name, number) == -EINVAL);
+	assert(!telephony_fdn_switch(false, "2222") && fdn_changes == 1);
+	assert(telephony_fdn_write(3, "Ann", "112", NULL) == -EBUSY && fdn_changes == 2);
+	pin2_left = 0;
+	assert(telephony_fdn_switch(false, "2222") == -EPERM);
+	assert(telephony_fdn_write(3, "Ann", "112", NULL) == -EPERM && telephony_fdn_count() == 8);
+	pin2_left = 3;
+	stack_status.registration = L23_PIN_REQUIRED;
+	assert(telephony_fdn_switch(false, "2222") == -EBUSY && telephony_fdn_count() == -EBUSY);
+	stack_status.registration = L23_OFF;
+	assert(telephony_fdn_write(3, "Ann", "112", NULL) == -ENODEV);
+	assert(telephony_fdn_get(1, name, number) == -ENODEV && fdn_changes == 2);
+	on_code_result(NULL, L23_SIM_FDN_WRITE, SIEGSM_PIN_BLOCKED, 0);
+	assert(code_event.op == TELEPHONY_SIM_FDN_WRITE && code_event.result == TELEPHONY_PIN_BLOCKED);
 }
 
 /* The SIM's other codes reach a card that asks for nothing and could take them; and no code of
@@ -357,6 +399,7 @@ int main(void) {
 
 	blocked_sim();
 	sim_codes();
+	fixed_dialling();
 	network_time();
 	emergency();
 

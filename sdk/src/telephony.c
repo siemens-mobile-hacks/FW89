@@ -341,6 +341,23 @@ unsigned fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
 	return telephony_sms_waiting(count);
 }
 
+int fw89_fdn_count(void) {
+	return telephony_fdn_count();
+}
+
+int fw89_fdn_get(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]) {
+	_Static_assert(FW89_FDN_NAME == TELEPHONY_FDN_NAME && FW89_FDN_NUMBER == TELEPHONY_FDN_NUMBER, "sizes");
+	return name && number ? telephony_fdn_get(place, name, number) : -EINVAL;
+}
+
+int fw89_fdn_switch(bool on, const char *pin2) {
+	return telephony_fdn_switch(on, pin2);
+}
+
+int fw89_fdn_write(unsigned place, const char *name, const char *number, const char *pin2) {
+	return name && number ? telephony_fdn_write(place, name, number, pin2) : -EINVAL;
+}
+
 int fw89_sms_flash(struct fw89_sms *out) {
 	struct telephony_sms m;
 	int rc = out ? telephony_sms_flash(&m) : -EINVAL;
@@ -360,6 +377,31 @@ unsigned fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
 
 int fw89_sms_flash(struct fw89_sms *out) {
 	(void)out;
+	return -ENOSYS;
+}
+
+int fw89_fdn_count(void) {
+	return -ENOSYS;
+}
+
+int fw89_fdn_get(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]) {
+	(void)place;
+	(void)name;
+	(void)number;
+	return -ENOSYS;
+}
+
+int fw89_fdn_switch(bool on, const char *pin2) {
+	(void)on;
+	(void)pin2;
+	return -ENOSYS;
+}
+
+int fw89_fdn_write(unsigned place, const char *name, const char *number, const char *pin2) {
+	(void)place;
+	(void)name;
+	(void)number;
+	(void)pin2;
 	return -ENOSYS;
 }
 

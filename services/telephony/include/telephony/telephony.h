@@ -178,6 +178,10 @@ enum telephony_sim_code_op {
 	TELEPHONY_SIM_UNBLOCK_PIN2, /* now: PUK2, 8 digits */
 	TELEPHONY_SIM_PIN_ON,       /* the SIM asks for the PIN at every start */
 	TELEPHONY_SIM_PIN_OFF,
+	/* Only in the result: telephony_fdn_switch() and telephony_fdn_write(). */
+	TELEPHONY_SIM_FDN_ON,
+	TELEPHONY_SIM_FDN_OFF,
+	TELEPHONY_SIM_FDN_WRITE,
 };
 
 struct telephony_sim_code {
@@ -197,6 +201,15 @@ struct telephony_sim_lock {
 	int8_t pin_tries, puk_tries, pin2_tries, puk2_tries;
 	int8_t fdn; /* 1: fixed dialling is on, only the numbers of the SIM's list pass */
 };
+
+/* Fixed dialling's list on the SIM and its switch, from any thread: fw89_fdn_count() and the others in
+ * fw89/bus.h. The results are TELEPHONY_EVT_SIM_CODE. */
+#define TELEPHONY_FDN_NAME   64
+#define TELEPHONY_FDN_NUMBER 42
+int telephony_fdn_count(void);
+int telephony_fdn_get(unsigned place, char name[TELEPHONY_FDN_NAME], char number[TELEPHONY_FDN_NUMBER]);
+int telephony_fdn_switch(bool on, const char *pin2);
+int telephony_fdn_write(unsigned place, const char *name, const char *number, const char *pin2);
 
 /* A code that TS 22.030 6.6.2 gives the phone for the SIM's PINs (**04, **042, **05, **052),
  * complete or not: it holds a PIN and never leaves the phone, neither as USSD nor as a call. */
