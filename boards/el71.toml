@@ -16,7 +16,8 @@ block = 0x40000            # 256 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D136)
 # The end of the apps area may lie anywhere from apps_min to apps_max, where the user puts it
-# (Erase drives, D154); the regions below give the usual place. PC files end at apps_min.
+# (Erase drives, D154); the regions below give the
+# usual place, below which FW89 offers none.
 apps_min = 0xA1000000
 apps_max = 0xA2000000      # below the stock FFS_2 at A2040000
 # The image may run past the fw region; the apps area then starts at the erase block after the

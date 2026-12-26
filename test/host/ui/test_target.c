@@ -181,7 +181,7 @@ static void menu(void) {
 		CHECK(!chmod(dir, 0700));
 	}
 
-	CHECK(!menu_store_reset() && place_is(2, "app:browser", false));
+	CHECK(!menu_store_reset() && place_is(2, "app:agave", false));
 	CHECK(size_of("mainmenu.layout") < 0 && !menu_store_reset());
 	menu_store_forget();
 }

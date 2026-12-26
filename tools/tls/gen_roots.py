@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The root certificates the browser's HTTPS trusts (doc/browser.md): assets/tls/cacert.pem,
+"""The root certificates HTTPS trusts (doc/browser.md): assets/tls/cacert.pem,
 curl's bundle of Mozilla's root certificates (assets/tls/PROVENANCE), as C arrays for the SDK's
 TLS client (sdk/src/tls.c).
 

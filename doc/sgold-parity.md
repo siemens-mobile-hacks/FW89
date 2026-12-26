@@ -42,6 +42,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Battery level and charging | yes | S66, S65 and CX70 only | the other phones' measuring and charging facts |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66 and S65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
+| Web browser | Agave ([browser.md](browser.md)) | none | the phones have no network yet |
 | Card paging | RAM images | no | |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | USB mass storage | installed images | no | |
@@ -52,7 +53,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 ## Reduced on purpose in the SGOLD RAM image
 
 The RAM image must fit code and data into 8 MiB. It leaves out Java
-([java.md](java.md#midlet-heap-on-the-s66)), Terminal, Video, Browser, Calculator,
+([java.md](java.md#midlet-heap-on-the-s66)), Terminal, Video, Calculator,
 Calendar, Notes, the converters, the timers, Gallery and World time, Vorbis and FLAC, powerd and the
 SIM start. The DSP starts with the first sound, which keeps the cable's clock until then.
 

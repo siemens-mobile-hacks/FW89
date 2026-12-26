@@ -89,7 +89,7 @@ modules. `fw89pkg.py info` shows what a module imports, from whom.
 The rules of sdk/README.md hold: `fw89_*` calls only on the UI thread (a UI app's callbacks); a
 console program uses POSIX and the C library from its own task and must not call the UI.
 
-An app may detach a thread and close while it still runs (Browser does, for a name lookup): the
+An app may detach a thread and close while it still runs, for a name lookup for example: the
 module's code stays, and its RAM stays mapped, until the thread's start routine returns.
 But when the app is opened again before that, its variables are reset for the new start, so the
 thread must own its data and call nothing of the app's by then. The same goes for a library that

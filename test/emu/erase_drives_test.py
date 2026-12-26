@@ -24,9 +24,11 @@ the phone's time, its STM read through the monitor, so that a loaded host doesn'
            moved.
 Part resize, on its own phone: Erase drives with the smallest apps area, 8 MB of files, then Drive
 sizes (D155), after each restart with /data whole, every file's content and the packages checked:
-  resize-cut:   the next larger apps area, and a system reset once three blocks have moved;
+  resize-cut:   the next larger apps area, and a system reset once three blocks have moved, which
+                leaves the border where it was or at the new place;
   resize-apps:  the next larger one, to its end;
-  resize-files: one size back.
+  resize-files: one size back. Before resize-apps when the cut one had moved the border: most
+                phones have two sizes.
 Part stock, on a phone as it came, with the stock's volumes:
   sizes:   Drive sizes says that it needs one FW89 drive, and Erase drives asks its question, twice
            each, and the phone goes on. --spansion: on AMD flash with every sector protected as at
@@ -364,8 +366,9 @@ def install(board, base, out):
     for start, apps, _ in files:
         at = start - m['flash']['base']
         flash[at:at + len(apps)] = apps
+    usual = next(r['start'] for r in m['flash']['region'] if r['kind'] == 'data')
     put_above(flash, fw89.out_dir(fw89.image_for(board), True), folder / f'fw89-{board}.elf',
-              m['flash']['apps_min'], 0x200000, m['flash']['block'])
+              usual, 0x200000, m['flash']['block'])
     path = out / 'flash.bin'
     path.write_bytes(flash)
     return path
@@ -412,10 +415,12 @@ def main():
             if a.part != 'stock':
                 erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
             if a.part not in ('erase', 'stock'):
+                smallest = phone.border
                 files(phone, 'write', 'resize')
                 resize(phone, 'resize-cut', 'right', reset_at=3)
-                resize(phone, 'resize-apps', 'right')
-                resize(phone, 'resize-files', 'left')
+                steps = [('resize-apps', 'right'), ('resize-files', 'left')]
+                for label, key in steps if phone.border == smallest else steps[::-1]:
+                    resize(phone, label, key)
         except Failed as e:
             failures.append(str(e))
             phone.shot('failed')

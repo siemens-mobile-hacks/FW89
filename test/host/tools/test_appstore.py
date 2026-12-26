@@ -1323,11 +1323,11 @@ class AppStore(unittest.TestCase):
                 out = self.ok(work, 'list', host=True, area=0x40000)
                 self.assertEqual([m[:2] for m in modules(out)], want, f'cut {cut}: {out}')
 
-    def flashed(self, name, new, old):
-        """OLD's phone after a PC wrote NEW's first 256 KiB."""
+    def flashed(self, name, new, old, size=0x40000):
+        """OLD's phone after a PC wrote NEW's first SIZE bytes."""
         img = self.image(name)
         a, b = new.read_bytes(), old.read_bytes()
-        img.write_bytes(a[:0x40000] + b[0x40000:])
+        img.write_bytes(a[:size] + b[size:])
         return img
 
     def test_stamp(self):
@@ -1353,6 +1353,37 @@ class AppStore(unittest.TestCase):
         first = self.places(out)['stamped']
         self.assertEqual(self.places(self.ok(img, 'list', flashed_to=0x40000))['stamped'], first)
         self.assertEqual(modules(self.ok(img, 'list', flashed_to=0x40000)), modules(out))
+
+    def test_long_file(self):
+        """A file that goes on above the place where the phone looks for its stamp and ends after its
+        last block, over what older ones and another firmware left: every package of the file counts,
+        and of what lies above it only whole packages that the file doesn't have."""
+        def pads(version, names):
+            return [w for n in names for w in ('install', self.build(
+                f'{n}-{version}', 'pad.c', defines=[f'-DNAME="{n}"', f'-DPAD={24000 + version}']), ',')]
+        names = [f'pad{i}' for i in range(7)]
+        old, new = self.image('long-old'), self.image('long-new')
+        self.ok(old, 'stamp', 1, ',', *pads(0, [*names, 'gone']), *pads(1, ['own', *names[:3]]), 'list')
+        self.ok(new, 'stamp', 2, ',', *pads(2, names), 'list')
+        size, stamp = 0x40000, 0x20000
+        self.assertEqual(new.read_bytes()[size:].strip(b'\xff'), b'', 'the file ends there')
+        self.assertTrue(new.read_bytes()[0x30000:size].strip(b'\xff'), 'but not before')
+        self.assertEqual({n for n, at in self.places(self.ok(old, 'list', host=True)).items() if at >= size},
+                         {'own', *names[:3]}, 'the old copies')
+        for name, after in (('records', old.read_bytes()), ('code', bytes(range(251)) * 0x2000)):
+            left = self.image(f'long-{name}-old')
+            left.write_bytes(after[:old.stat().st_size].ljust(old.stat().st_size, b'\x5a'))
+            img = self.flashed(f'long-{name}', new, left, size)
+            out = self.ok(img, 'list', flashed_to=stamp)
+            here = self.places(out)
+            self.assertEqual('own' in here, name == 'records', out)
+            self.assertEqual(set(here) - {'own'}, set(names), out)
+            self.assertTrue(all(here[n] < size for n in names), out)
+            self.assertFalse([m for m in modules(out) if m[2] != 'ready'], out)
+            # What it can't read is free, erased before use.
+            out = self.ok(img, *pads(3, ['more']), 'list', flashed_to=stamp)
+            self.assertEqual(set(self.places(out)) - {'own'}, {*names, 'more'}, out)
+            self.assertEqual(modules(self.ok(img, 'list', flashed_to=stamp)), modules(out))
 
     def test_stamp_provider(self):
         """An app left above the file whose library's number another file used for another copy of

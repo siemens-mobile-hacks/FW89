@@ -464,13 +464,21 @@ DSP command blocks the stock's PCM interrupt, so one command decodes 64 samples:
 with 64). Frames that arrive while GSM claims the XRAM or the staging words go to dr_flac. Measured
 in the emulator only. [audiod-decoders.md](audiod-decoders.md#flac-on-the-dsp)
 
-## D57. The browser has its own HTTP client; the network stack is its own Kconfig fragment
+## D57. The web browser is Agave, a package; the network stack is its own Kconfig fragment
 
-`apps/browser` is on the SDK and POSIX only, with an HTTP client of its own: NuttX-Apps' `webclient` is
-not an allowed include for `apps/`, and a service for one user would be the larger change. The network
-options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or `bare`. An app can
-have a debug console command (`command` in `struct fw89_app_def`), which is how tests start a
-download. See [browser.md](browser.md).
+- The browser is Agave, from its own repository (`third_party/fw89-agave`), installed with the default
+  packages of the SGOLD2 phones and uninstalled like any other. FW89 has no browser of its own beside it.
+- Its engine has code under the LGPL, so it is never linked into an image: it is a package with its
+  notices and the place of its source, and anyone can build a changed one and install it.
+- FW89's build makes it, so that the package always fits the image's SDK; one build serves both SGOLD2
+  images. The host tests and lint need neither it nor a network.
+- The app store has an HTTP client of its own (`apps/market`): NuttX-Apps' `webclient` is not an allowed
+  include for `apps/`, and a service for one user would be the larger change.
+- The network options are in `common/net.defconfig`, included by FW89's images and not by `nsh` or
+  `bare`.
+- An app can have a debug console command (`command` in `struct fw89_app_def`) for its tests.
+
+See [browser.md](browser.md).
 
 ## D59. HTTPS: Mbed TLS in the SDK, Mozilla's roots compiled in, no "continue anyway"
 
@@ -1457,9 +1465,13 @@ area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike
   reason: a cut of power leaves the labels that show the old border until last.
 - **The guard of the NOR driver opens for the border found,** not for the largest drive. It is closed
   until the storage has checked the border against the board's limits and the chip's partitions.
-- **PC files cover only the smallest application area,** the same for every phone, so that flashing one
-  never writes into a drive. Records above it stay; a stamp in every record tells which copy of a
-  package belongs to the file that was flashed last.
+- **The default is 16 MiB for applications on every SGOLD2 phone, and no less is offered.** The default
+  packages with the browser fill more than half of it. A phone with a smaller area keeps it and can
+  enlarge it.
+- **PC files may cover the area up to the default border,** the same for every phone, and end after the
+  last block in use. They never reach a stock volume, but writing one by cable overwrites the start of
+  FW89's own drive on a phone whose application area is smaller. Records above the file's end stay; a
+  stamp in every record tells which copy of a package belongs to the file that was flashed last.
 - **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
   a border inside one would stop code while `/data` is written.
 

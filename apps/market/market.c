@@ -110,7 +110,7 @@ static void receive(struct market *m, char *body, size_t len) {
 		m->list = fw89_screen_push(m->app, &results, NULL);
 		if (!m->list) {
 			clear_list(m);
-			fw89_error(fw89_tr("browser.no_memory"));
+			fw89_error(fw89_tr("ui.no_memory"));
 		}
 	}
 }
@@ -199,7 +199,7 @@ static void failed(int err) {
 	fw89_error(fw89_tr(err == -ENOSPC                    ? "market.space"
 	                   : err == -EBUSY || err == -EEXIST ? "market.busy"
 	                   : err == -EBADMSG                 ? "market.verify"
-	                   : err == -ENOMEM                  ? "browser.no_memory"
+	                   : err == -ENOMEM                  ? "ui.no_memory"
 	                                                     : "market.failed"));
 }
 
@@ -209,8 +209,8 @@ static void tick(void *ctx) {
 	fetch_get(m->request, &p);
 	fw89_screen *s = m->owner;
 	if (!p.finished) {
-		static const char *const stages[] = {"browser.resolving", "browser.connecting",
-		        "browser.securing", "browser.sending", "browser.receiving"};
+		static const char *const stages[] = {"market.resolving", "market.connecting",
+		        "market.securing", "market.sending", "market.receiving"};
 		char bytes[24], total[24], progress[52] = "";
 		if (p.bytes || p.total) {
 			fw89_format_size(bytes, sizeof(bytes), p.bytes);
@@ -252,17 +252,17 @@ static void tick(void *ctx) {
 			        message, sizeof(message), "%s (HTTP %d)", fw89_tr("market.failed"), res.status);
 			fw89_error(message);
 		} else if (res.tls_error == FW89_TLS_ERR_CLOCK)
-			fw89_error(fw89_tr("browser.tls_clock"));
+			fw89_error(fw89_tr("market.tls_clock"));
 		else if (res.tls_error == FW89_TLS_ERR_EXPIRED)
-			fw89_error(fw89_tr("browser.tls_expired"));
+			fw89_error(fw89_tr("market.tls_expired"));
 		else if (res.tls_error == FW89_TLS_ERR_UNTRUSTED)
-			fw89_error(fw89_tr("browser.tls_untrusted"));
+			fw89_error(fw89_tr("market.tls_untrusted"));
 		else if (err == -ETIMEDOUT)
-			fw89_error(fw89_tr("browser.timeout"));
+			fw89_error(fw89_tr("market.timeout"));
 		else if (err == -ENOENT)
-			fw89_error(fw89_tr("browser.no_host"));
+			fw89_error(fw89_tr("market.no_host"));
 		else if (err == -ENETUNREACH || err == -ENETDOWN)
-			fw89_error(fw89_tr("browser.no_net"));
+			fw89_error(fw89_tr("market.no_net"));
 		else if (res.truncated)
 			fw89_error(fw89_tr("market.too_large"));
 		else
@@ -293,7 +293,7 @@ static void start(struct market *m, fw89_screen *s, const char *path, unsigned s
 		return;
 	}
 	fw89_progress_show(s, FW89_ICON_GLOBE,
-	        fw89_tr(m->download ? "market.transfer" : "browser.loading"), cancel);
+	        fw89_tr(m->download ? "market.transfer" : "market.loading"), cancel);
 }
 
 static void browse(struct market *m, fw89_screen *s, unsigned page, const char *query) {
@@ -435,7 +435,7 @@ static void detail_build(fw89_screen *s) {
 		fw89_textview(s, text);
 		free(text);
 	} else
-		fw89_textview(s, fw89_tr("browser.no_memory"));
+		fw89_textview(s, fw89_tr("ui.no_memory"));
 	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
@@ -490,7 +490,7 @@ static void list_select(fw89_screen *s, unsigned row) {
 		m->item = &m->catalog.items[row];
 		m->details = fw89_screen_push(m->app, &detail, NULL);
 		if (!m->details)
-			fw89_error(fw89_tr("browser.no_memory"));
+			fw89_error(fw89_tr("ui.no_memory"));
 	} else
 		browse(m, s, m->page > 1 && row == m->catalog.count ? m->page - 1 : m->page + 1, m->query);
 }
@@ -548,7 +548,7 @@ static bool search_done(fw89_screen *s, const char *text, const char **why) {
 	struct market *m = state(s);
 	m->timer = fw89_timer_start(m->app, 1, false, search, m);
 	if (!m->timer) {
-		*why = fw89_tr("browser.no_memory");
+		*why = fw89_tr("ui.no_memory");
 		return false;
 	}
 	snprintf(m->requested, sizeof(m->requested), "%s", text);

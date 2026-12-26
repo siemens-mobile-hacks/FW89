@@ -34,10 +34,10 @@ firmware into the app, which is all an FW89 app is.
 
 ## The apps area
 
-| Phones | Starts at | Smallest | Largest |
+| Phones | Starts at | Default, and the smallest offered | Largest |
 |---|---|---|---|
-| EL71, E71, S68 | A0800000 | 8 MiB | 24 MiB |
-| S75 | A0800000 | 8 MiB | 22 MiB |
+| EL71, E71, S68 | A0800000 | 16 MiB | 24 MiB |
+| S75 | A0800000 | 16 MiB | 22 MiB |
 | SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
 | SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
 
@@ -88,7 +88,7 @@ writable.
   again after it. The non-volatile bits are never touched
   ([hw/s75-flash-boot.md](hw/s75-flash-boot.md)).
 - The area is mapped cached and read-only, like the core. `memprot_flash_cache()` does this for the
-  part above the smallest area once the border is known, and on SGOLD for all of it.
+  part from A1000000 on once the border is known, and on SGOLD for all of it.
 - Nothing installed runs during a write, because a write may move any record.
 
 ## The record format
@@ -109,10 +109,10 @@ the header's region**: the chip refuses the second program and every uninstall f
 - **Writing:** header and body are programmed once, one call per 4 KiB page, read back and checked
   by CRC, then the commit word is written. A record without it is garbage that the next install
   erases.
-- **The apps file's records win:** a PC writes only the smallest area, so records above it stay, with
+- **The apps file's records win:** a PC's file may end before the area does, so records above its end stay, with
   higher sequence numbers than the file's. Each record therefore has a stamp in its header. The PC tool
   makes the file's from its core and packages; the phone takes over the one of the newest record below
-  the file's end for whatever it writes. Of two records with one name, the one with that stamp is live.
+  A1000000, which every file covers, for whatever it writes. Of two records with one name, the one with that stamp is live.
   A phone's own packages above the file so stay installed when a new one is flashed. Records of
   versions without stamps have 0.
 - **The newest wins:** among committed records of one name and stamp, the highest sequence number is
@@ -437,13 +437,14 @@ AAC-LC, AMR-NB, WAV, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` 
 `default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
 made, and so what `flash` and the kit take):
 
-- **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
+- **Apps:** music, agave, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
   notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
-  disk_usage.
+  disk_usage. The SGOLD phones have no agave: they have no network.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
-boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
+boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM, and Agave, which is never code
+in an image ([browser.md](browser.md#agave)).
 
 - **Stubs.** The image keeps a stub of each packaged app (`ui/appmgr/packaged.c`): id, name, icon
   and status line. The menu, the softkeys and `fw89_app_start` see the app as if it were built in.
@@ -463,7 +464,7 @@ boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
   and exports. C++ needs `--force-group-allocation`, or COMDAT groups exceed the store's section
   limit.
 
-Still in the core: Mbed TLS (257 KiB), used by the browser through `fw89_tls_*`. Java carries its
+Still in the core: Mbed TLS (257 KiB), used by Agave and the app store through `fw89_tls_*`. Java carries its
 own copy. Moving it needs a "tls" library behind a shim, as the video engine has.
 
 ### Sizes
@@ -496,8 +497,8 @@ when they don't fit.
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
   also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
   install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
-- The apps file is as large as the smallest area. Flashing it replaces what is in that part and leaves
-  the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
+- The apps file ends after the last erase block its packages use, on SGOLD2 phones at A1000000 at the
+  earliest. Flashing it replaces what is in that part and leaves the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
   is used.
 
 ## Limits

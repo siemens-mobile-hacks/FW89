@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The test HTTP server (httpd.c): one page on the loopback address, for the browser's tests
- * (doc/browser.md). Plain POSIX, so test/host/ui runs the same code for the host walk. With
- * tls, each connection is TLS (httpd_tls.c: Mbed TLS and the test certificate, debug images
- * and the host walks only).
+ * The test HTTP server (httpd.c): one page on the loopback address, for the tests of Agave
+ * (doc/browser.md) and of the app store's client. Plain POSIX: test/host/market runs the same
+ * code. With tls, each connection is TLS (httpd_tls.c: Mbed TLS and the test certificate, debug
+ * images and the host tests only).
  */
 #pragma once
 
@@ -32,11 +32,11 @@ int httpd_cmd(int argc, char *argv[]);
 
 /*
  * TLS for the server's connections (httpd_tls.c): Mbed TLS with the test certificate of
- * httpd_tls.h, for the browser's HTTPS on the phone alone. Debug images and the host walks
+ * httpd_tls.h, for HTTPS on the phone alone. Debug images and the host tests
  * have it; release images get the stubs, so httpd_tls_accept answers NULL there.
  */
 struct httpd_tls;
-/* Makes the SDK's TLS client (fw89/tls.h) trust the test CA once: the browser then accepts
+/* Makes the SDK's TLS client (fw89/tls.h) trust the test CA once: apps then accept
  * this server's certificate. */
 void httpd_tls_trust(void);
 /* Wraps an accepted socket in a TLS session after the handshake (the socket is made

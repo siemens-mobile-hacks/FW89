@@ -32,7 +32,7 @@ build removes the previous generated kit and private buffers before compiling.
 Keep original backups and readbacks outside the build directory.
 RAM and diagnostic builds do not replace this kit.
 
-Music, Java, Browser, Video, FFmpeg and most other apps are packages
+Music, Java, Video, FFmpeg and most other apps are packages
 ([apps-store.md](apps-store.md#what-the-image-ships-as-packages)). The apps file holds them, linked
 to this one image: write both from the same build. Without it the menu says "Not installed" for them.
 

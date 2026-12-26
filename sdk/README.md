@@ -60,9 +60,7 @@ A counter like it, built outside the firmware as a package, is the SDK's `ui-app
 An app may also have a console command of its own for debug builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
 (started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
-`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for. The browser's loads a page
-(`fw89 browser fetch https://example.com/`), which is how its walks start a download
-(doc/browser.md).
+`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for.
 
 ## Rules
 

@@ -34,8 +34,7 @@ export interface Board {
 	file: string;
 	// imageIntoApps: the image may run past the fw region into the apps region right after it,
 	// whose apps area then starts after the image's end (D111: the EL71/E71).
-	// appsMin, appsMax: where the phone may end its apps area and start /data (D154); PC files end
-	// at appsMin.
+	// appsMin, appsMax: where the phone may end its apps area and start /data (D154).
 	flash: { base: number; size: number; block: number; mapVersion: number; appsMin: number; appsMax: number; imageIntoApps: boolean };
 	regions: Region[];
 	bootcore: { name: string; version: number };
@@ -268,15 +267,16 @@ export function imageRoomText(board: Board): string {
 	return `${board.flash.imageIntoApps ? 'the fw region and the apps region after it hold' : 'the fw region holds'} ${room} (0x${room.toString(16).toUpperCase()})`;
 }
 
-// The apps area's spans in PC files for an image of LENGTH bytes: the apps regions up to appsMin, the
-// one after fw starting at the erase block after the image's end when the image runs into it (D111).
+// The apps area up to the default border, which PC files may cover, for an image of LENGTH bytes: the
+// apps regions, the one after fw starting at the erase block after the image's end when the image runs
+// into it (D111).
 export function appsSpans(board: Board, length: number): Region[] {
 	const fw = regionOf(board, 'fw');
-	const end = fw.start + Math.ceil(length / board.flash.block) * board.flash.block;
+	const imageEnd = fw.start + Math.ceil(length / board.flash.block) * board.flash.block;
 	return appsRegions(board).flatMap((r) => {
-		const start = r.start + r.size <= fw.start ? r.start : Math.max(r.start, end);
-		const top = Math.min(r.start + r.size, board.flash.appsMin);
-		return start < top ? [{ ...r, start, size: top - start }] : [];
+		const start = r.start + r.size <= fw.start ? r.start : Math.max(r.start, imageEnd);
+		const end = r.start + r.size;
+		return start < end ? [{ ...r, start, size: end - start }] : [];
 	});
 }
 

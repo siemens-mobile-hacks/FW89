@@ -16,7 +16,7 @@ scripts/setup-toolchain.sh
 ```
 
 Don't clone with `--recurse-submodules`: it also fetches the submodules' own submodules, which
-FW89 doesn't need. FW89's own libraries (siegsm, sieffs, siesexit, sieeeprom, siecamera) have `../`
+FW89 doesn't need. FW89's own libraries (siegsm, sieffs, siesexit, sieeeprom, siecamera) and Agave (fw89-agave) have `../`
 URLs, relative to where FW89 was cloned from; each can be pointed at a local checkout as above.
 The setting is shared by linked worktrees, and the setup script allows file transport for such
 explicit absolute paths only.
@@ -24,10 +24,11 @@ explicit absolute paths only.
 `scripts/setup-toolchain.sh` is idempotent. Rerun it whenever the container has lost packages;
 when everything is present it finishes in about two seconds. It:
 
-- installs with apt (through sudo when not root) whatever is missing or no longer works, among
-  them `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `openjdk-8-jdk-headless`, `gcc-multilib`,
-  `g++-multilib`, `cmake`, `ninja-build`, `genromfs`, `python3-venv`, `perl`, `nodejs`,
-  `node-corepack`, `qemu-user`, and the programs the test fixtures need;
+- installs with apt (through sudo when not root) whatever is missing or no longer works, among them
+  `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `libstdc++-arm-none-eabi-dev`,
+  `openjdk-8-jdk-headless`, `gcc-multilib`, `g++-multilib`, `cmake`, `ninja-build`, `genromfs`,
+  `python3-venv`, `perl`, `nodejs`, `node-corepack`, `qemu-user`, and the programs the test fixtures
+  need;
 - runs a 32-bit x86 program. The Java VM's generators and the preverifier are 32-bit host
   programs; a kernel without IA32 emulation (a VM such as the development container's: the binary
   then dies with `Exec format error`, whatever 32-bit libraries are installed) runs them through
@@ -359,8 +360,12 @@ the family supports. The SGOLD image has no telephony, Bluetooth or USB drive
 
 ### Offline
 
-The build downloads nothing: every input is a submodule, in the tree, or fetched once beforehand
-(the Osmocom sources, below).
+Every input is a submodule, in the tree, or fetched once beforehand (the Osmocom sources, below), with
+one exception: the first build with Agave ([browser.md](browser.md#agave)) downloads its engine's
+sources, 124 MB, with curl into `build/agave-source/`, which stays there for later builds and for new
+worktrees. Without a network the build stops and says so: put the archive there, or name it in
+`AGAVE_ARCHIVE` (its SHA-256 is checked either way). `python3 tools/agave/build.py --fetch` only downloads the archive. `AGAVE_SOURCE` names an unpacked,
+perhaps changed, source tree to build instead. The host tests and lint need neither Agave nor a network.
 
 ### Telephony (in every image)
 
