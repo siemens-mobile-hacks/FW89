@@ -29,6 +29,7 @@
 #include "ui/emoji_font.h"
 #endif
 #include "ui/core.h"
+#include "ui/missed.h"
 #include "ui/sounds.h"
 #include "ui/build.h"
 #include "ui/t9.h"
@@ -2561,6 +2562,7 @@ uint32_t ui_appmgr_tick(void) {
 		next = ui_tick_min(next, ui_ring_tick());
 		next = ui_tick_min(next, ui_alarm_tick());
 	}
+	ui_missed_tick();
 	/* Seen once the list is in front, not a message or a draft left open. */
 	if (ui_status.message && built && built->app && !strcmp(built->app->def->id, "messages") &&
 	        !strcmp(built->def->id, "messages")) {

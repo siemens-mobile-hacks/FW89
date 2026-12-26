@@ -23,12 +23,35 @@ time_t test_time(time_t *t);
 #define load         reminder_load
 #define save         reminder_save
 #define unanswered   reminder_unanswered
+#define missed       reminder_missed
+#include <fw89/timer.h>
 #include "reminder.c"
 #undef f
 #undef loaded
 #undef load
 #undef save
 #undef unanswered
+#undef missed
+
+#define f        missed_f
+#define file     missed_file
+#define loaded   missed_loaded
+#define load     missed_load
+#define check    missed_check
+#define complete missed_complete
+#define path_of  missed_path_of
+#define read_file missed_read_file
+#define show     missed_show
+#include "missed.c"
+#undef f
+#undef file
+#undef loaded
+#undef load
+#undef check
+#undef complete
+#undef path_of
+#undef read_file
+#undef show
 
 struct ui_power ui_power;
 struct ui_test_cfg ui_test = {.clock_min = -1};
@@ -63,6 +86,10 @@ int64_t ui_port_alarm_started(void) { return rtc_started; }
 int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) {
 	if (!strcmp(app, "calendar")) {
 		snprintf(path, len, "%s.%s", PATH, name);
+		return 0;
+	}
+	if (!strcmp(app, "missed")) {
+		snprintf(path, len, "%s.missed", PATH);
 		return 0;
 	}
 	assert(!strcmp(app, "alarm"));
@@ -117,11 +144,32 @@ int fw89_contact_birthday(uint32_t id, struct fw89_birthday *b) {
 	*b = born;
 	return 0;
 }
-void ui_notice_show(const char *title, const char *text) {
-	(void)title;
+static void (*notice_read)(void);
+bool ui_notice_keep(const char *title, const char *text, const char *label, void (*run)(void),
+        void (*read)(void)) {
+	(void)title, (void)label, (void)run;
 	snprintf(notice, sizeof(notice), "%s", text);
 	notices++;
+	notice_read = read;
+	return true;
 }
+void fw89_format_when(char *buf, size_t len, uint32_t when, bool full) {
+	int32_t day = (int32_t)(when / 86400);
+	char time[16];
+	ui_time_text(time, sizeof(time), (int)(when / 3600 % 24), (int)(when / 60 % 60));
+	if (full)
+		snprintf(buf, len, "day %d, %s", (int)day, time);
+	else if (day == now_s / 86400)
+		snprintf(buf, len, "%s", time);
+	else
+		snprintf(buf, len, "day %d", (int)day);
+}
+int fw89_contact_find(const char *number, char *name, size_t len, uint32_t *id) {
+	(void)number, (void)name, (void)len, (void)id;
+	return 0;
+}
+int fw89_app_start(const char *id, const char *arg) { (void)id, (void)arg; return 0; }
+const struct fw89_app_def *fw89_app_at(unsigned i) { (void)i; return NULL; }
 void ui_power_alarm(bool on) {
 	overs += !on;
 	if (!on)
@@ -143,6 +191,19 @@ fw89_screen *ui_front(void) {
 
 enum mode { NORMAL, ALARM, CHARGE };
 
+static void tick_all(void) {
+	ui_alarm_tick();
+	ui_missed_tick();
+}
+
+/* The user closes the notice: it never comes back. */
+static void read_notice(void) {
+	unsigned before = notices;
+	assert(item_shown);
+	notice_read();
+	assert(notices == before && access(PATH ".missed", F_OK) == 0);
+}
+
 static void phone_starts_as(enum mode mode, int64_t alarm) {
 	f = (struct alarm_file){.version = VERSION, .options = {.level = 12, .snooze = 9}};
 	loaded = ringing = over = false;
@@ -154,12 +215,15 @@ static void phone_starts_as(enum mode mode, int64_t alarm) {
 	memset(&reminder_f, 0, sizeof(reminder_f));
 	reminder_f.version = 1;
 	reminder_loaded = shown = next.known = false;
+	free(missed_f);
+	missed_f = NULL;
+	missed_loaded = unsaved = call_shown = item_shown = resave = false;
 	rtc_started = alarm;
 	ui_power = (struct ui_power){.alarm_mode = mode == ALARM, .charge_mode = mode == CHARGE,
 	        .starting = mode != NORMAL};
 	modal = mode == ALARM ? UI_SYS_BOOT : mode == CHARGE ? UI_SYS_CHARGING : UI_SYS_NONE;
 	rings = writes = notices = overs = switched_on = 0;
-	ui_alarm_tick();
+	tick_all();
 }
 
 static void phone_starts(void) {
@@ -171,14 +235,14 @@ static void pass(int seconds) {
 	while (seconds--) {
 		now_s++;
 		ms += 1000;
-		ui_alarm_tick();
+		tick_all();
 	}
 }
 
 static void key(uint8_t role, enum fw89_key_type type) {
 	struct fw89_key k = {.code = role, .role = role, .type = type};
 	ui_alarm_key(&k);
-	ui_alarm_tick();
+	tick_all();
 }
 
 static void alarm_at(int minute, uint8_t days) {
@@ -300,6 +364,13 @@ static void check_snooze(void) {
 	now_s += 7200;
 	phone_starts();
 	assert(!rings && notices == 1 && !strcmp(notice, "7:00  Up"));
+	phone_starts(); /* unread, it is there again */
+	assert(!rings && notices == 1 && !strcmp(notice, "7:00  Up"));
+	now_s += 86400;
+	phone_starts();
+	assert(!strncmp(notice, "day ", 4) && strstr(notice, ", 7:00  Up"));
+	now_s -= 86400;
+	read_notice();
 	phone_starts();
 	assert(!rings && !notices);
 }
@@ -335,6 +406,7 @@ static void check_unanswered(void) {
 	assert(modal == UI_SYS_NONE && notices == 1 && !strcmp(notice, "7:00  Up"));
 	pass(1200);
 	assert(rings == 1);
+	read_notice();
 	/* Repeated: twice at most. */
 	now_s = SEVEN - 60 + 86400;
 	alarm_at(420, 0x7F);
@@ -347,6 +419,7 @@ static void check_unanswered(void) {
 	assert(rings == 3 && notices == 1 && !strcmp(notice, "7:00  Up"));
 	pass(1200);
 	assert(rings == 3 && rtc == SEVEN + 2 * 86400);
+	read_notice();
 }
 
 /* Started by the RTC's alarm: it rings, and the phone stays off unless the user wants it. */
@@ -397,6 +470,7 @@ static void check_alarm_mode(void) {
 	now_s += 7200;
 	phone_starts();
 	assert(notices == 1 && !strcmp(notice, "7:00  Up"));
+	read_notice();
 	phone_starts();
 	assert(!notices);
 
@@ -477,7 +551,8 @@ static void check_reminders(void) {
 	assert(overs == 1 && !notices && rtc == SEVEN + 3600 + 86400);
 	now_s += 600;
 	phone_starts();
-	assert(!rings && notices == 1 && !strcmp(notice, "Pill"));
+	assert(!rings && notices == 1 && !strcmp(notice, "Pill\ncal.today, 8:00"));
+	read_notice();
 	phone_starts();
 	assert(!rings && !notices);
 
@@ -500,6 +575,7 @@ static void check_reminders(void) {
 	assert(!strcmp(reminded(), "Pill") && !notices);
 	pass(45);
 	assert(notices == 1 && modal == UI_SYS_NONE);
+	read_notice();
 	unlink(PATH ".reminders");
 
 	/* A birthday, every year. */
@@ -563,5 +639,6 @@ int main(void) {
 	check_unanswered();
 	check_alarm_mode();
 	unlink(PATH);
+	unlink(PATH ".missed");
 	return 0;
 }

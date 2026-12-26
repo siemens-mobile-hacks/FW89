@@ -23,6 +23,7 @@
 #include <fw89/timer.h>
 
 #include "ui/core.h"
+#include "ui/missed.h"
 #include "ui/sounds.h"
 #include "sdk_port.h"
 
@@ -995,32 +996,6 @@ static bool missed(uint8_t before, uint8_t now) {
 	                                              now != FW89_CALL_INCOMING;
 }
 
-static void missed_show(void) {
-	fw89_app_start("calls", "missed");
-}
-
-/* One notice for all calls until it is read: how many, and the last one. */
-static void missed_notice(void) {
-	static unsigned count;
-	const char *title = ui_tr("ui.call_missed"), *number = ui_call.st.number;
-	const char *name = name_of(number);
-	char text[256], clock[16], date[48], calls[64] = "";
-	int h, m, wday, mday, mon, year;
-
-	count = ui_notice_unread(title) ? count + 1 : 1;
-	if (count > 1)
-		snprintf(calls, sizeof(calls), ui_tr("ui.call_missed_count"), count);
-	ui_now(&h, &m, &wday, &mday, &mon, &year);
-	ui_clock_text(clock, sizeof(clock));
-	ui_date_short(date, sizeof(date), wday, mday, mon);
-	snprintf(text, sizeof(text), "%s%s%s\n%s, %s%s%s", name, name[0] ? "\n" : "",
-	        number[0] ? number : ui_tr("ui.call_anonymous"), clock, date, count > 1 ? "\n" : "",
-	        calls);
-	ui_notice_replace(title, text);
-	if (have_app("calls"))
-		ui_notice_action(title, ui_tr("calls.show"), missed_show);
-}
-
 void ui_call_state(const struct fw89_call *c) {
 	uint8_t before = ui_call.st.state;
 	bool was_ending = ending_call();
@@ -1040,7 +1015,7 @@ void ui_call_state(const struct fw89_call *c) {
 		/* Cleared: by the screen's Done, or here when it was not shown. */
 		bool shown = ui_call_shown;
 		if (unseen)
-			missed_notice();
+			ui_missed_call(ui_call.st.number, unix_now());
 		memset(&ui_call, 0, sizeof(ui_call));
 		if (shown) {
 			ui_call_shown = false;
@@ -1050,7 +1025,7 @@ void ui_call_state(const struct fw89_call *c) {
 		return;
 	}
 	if (unseen)
-		missed_notice();
+		ui_missed_call(ui_call.st.number, unix_now());
 	if (unseen && before == FW89_CALL_INCOMING) {
 		/* The notice says it all: back to what the call covered. */
 		fw89_telephony_call_clear();

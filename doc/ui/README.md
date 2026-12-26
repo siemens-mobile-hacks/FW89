@@ -126,7 +126,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   - The other keys do nothing, but for volume, play/pause and END: END closes it and goes to the
     idle screen, held it only closes it. The keypad still locks, and the error waits behind the
     lock.
-  - Up to four wait their turn, oldest first; the same text again is one error.
+  - Up to four errors and eight notices (the same dialog for what isn't a failure) wait their turn,
+    oldest first; one more is a toast. The same text again is one error.
   - Start-up, switching off, charging, the SIM PIN and battery dialogs come first. So does a call:
     an error from before it shows after it, one raised during it shows over it (END still ends the
     call) but never while the phone rings.
@@ -1249,7 +1250,7 @@ Two screens, both system screens without a header, so the number gets the whole 
     it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
     and number, the time and the date, and with several calls how many (the last caller's name and
     number). *Show* opens the list of missed calls. A second caller who gave up is told of after
-    the running call. The notice does not outlive a restart; the list does.
+    the running call. An unread notice is there again after a restart ([Missed](#missed)).
   - **Volume:** the volume keys set the call's own volume, five levels as on the stock, apart from
     the media volume and kept over restarts. Before the first change it is level 3 on the EL71 and
     E71 and 4 on the S75 ([../audiod.md](../audiod.md), "Calls"). While it rings they silence
@@ -1306,7 +1307,7 @@ locked:
 
 - **Keys:** the right softkey and END stop it, any other key snoozes. The volume keys, Play/Pause and the
   music key snooze when released after a short press and stop it when held. The slider does nothing.
-- **Unanswered** it stops after a minute, and a *Missed alarm* notice stays until OK. With *Repeat
+- **Unanswered** it stops after a minute, and is told as a [missed](#missed) alarm. With *Repeat
   unanswered* it comes back after the snooze time, twice, before that.
 - **Several alarms:** each has its own snooze. Changing, switching off or deleting an alarm ends its
   snooze and no other. Alarms due at the same time ring as one, with both labels; one that is due while
@@ -1332,6 +1333,17 @@ The alarms are in one checked file (`alarm.list`), replaced as a whole. A damage
 stores that minute there, so a phone restarted within it doesn't ring again; one that was still
 ringing at the restart does.
 
+### Missed
+
+A missed call, alarm or reminder is a notice that stays until OK. What wasn't read yet is kept in one
+small checked file (`missed.unseen`, `ui/sdk/missed.c`) and told again at every start until it is, as the
+stock keeps a mark beside each missed call that wasn't seen. All calls are one notice; alarms and
+reminders come one after the other. The file has room for 16 of them; the last notice says how many more
+there were. It is written when something is missed and when a notice is closed, before the next frame
+shows, so one that was read doesn't come back after a power cut. A phone that only rings or charges
+keeps what it missed there for the next normal start. Tests: `test/ui/missed.walk` and the two walks
+after it, which start with its files, and `test/host/ui/test_alarm_restart.c`.
+
 ### Reminders
 
 An appointment's reminder and a contact's birthday come up over whatever is on the screen, with the
@@ -1344,7 +1356,7 @@ the title, the appointment's day and time (or *Birthday* with the date of birth)
   in *Silent* or with the ringtones off.
 - **Keys:** *Snooze* (or Centre) for the time shown, *Close* (or END). Left and Right choose among
   5 min, 15 min, 1 h, 12 h and 1 day; a birthday starts at 1 day. Any other key only ends the sound.
-- **Nobody answers** for 45 s: it closes and is told as a missed reminder.
+- **Nobody answers** for 45 s: it closes and is told as a missed reminder, with its day and time.
 - **During a call** it is a short vibration with a notice, and it comes again 5 minutes later. A call
   that comes while it shows does the same.
 - **Several at once** come one after the other; an alarm comes first, and the reminder after it.

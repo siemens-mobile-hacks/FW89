@@ -1923,6 +1923,8 @@ no = "No"
 
 [reminder]
 missed = "Missed reminder"
+more.one = "And {n} more reminder"
+more.other = "And {n} more reminders"
 birthday = "Birthday"
 again = "Again in"
 hour = "1 h"

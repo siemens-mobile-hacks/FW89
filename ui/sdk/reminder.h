@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* --- reminder.c, for alarm.c --------------------------------------------------------------- */
@@ -16,6 +17,8 @@ int64_t ui_reminder_first(int64_t after);
 void ui_reminder_take(int64_t after, int64_t at);
 /* When a snoozed one comes back, in seconds; -1 for none. */
 int64_t ui_reminder_snoozed(void);
+/* The day of an appointment as text, "Today" for the present one, and its time: -1 for none. */
+void ui_reminder_when(char *buf, size_t len, int32_t day, int minute);
 /* One waits to be shown now. */
 bool ui_reminder_waits(void);
 /* Shows the next one, unless something else is due first (free: no alarm rings or asks). */

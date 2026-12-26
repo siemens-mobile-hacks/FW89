@@ -21,6 +21,7 @@
 #include "reminder_time.h"
 #include "sdk_port.h"
 #include "ui/core.h"
+#include "ui/missed.h"
 #include "ui/port.h"
 #include "ui/sounds.h"
 
@@ -32,9 +33,9 @@
 static const uint16_t snoozes[] = {SNOOZE_MIN, 15, 60, 12 * 60, ALARM_DAY};
 #define SNOOZES (sizeof(snoozes) / sizeof(snoozes[0]))
 
-/* One that is due: it waits for its turn, shows, is snoozed, or was missed. */
+/* One that is due: it waits for its turn, shows, or is snoozed. */
 struct due {
-	int64_t at; /* when it shows, in seconds; 0: missed in a phone that wasn't on */
+	int64_t at; /* when it shows, in seconds; 0 in an older file: missed in a phone that wasn't on */
 	int32_t day;
 	int16_t minute; /* the appointment's; -1: all day */
 	uint16_t born;  /* the year, or 0 */
@@ -127,6 +128,9 @@ int fw89_reminders_set(const struct fw89_reminder *list, unsigned count) {
 	return err;
 }
 
+static void save(void);
+static void missed(const struct due *d);
+
 static void load(void) {
 	if (loaded)
 		return;
@@ -139,6 +143,16 @@ static void load(void) {
 		if (!text_ok(d.due[i].text))
 			return;
 	f = d;
+	f.count = 0;
+	for (unsigned i = 0; i < d.count; i++)
+		if (d.due[i].at)
+			f.due[f.count++] = d.due[i];
+		else
+			missed(&d.due[i]);
+	if (f.count != d.count) {
+		ui_missed_save();
+		save();
+	}
 }
 
 static void save(void) {
@@ -214,7 +228,11 @@ int64_t ui_reminder_first(int64_t after) {
 }
 
 static void missed(const struct due *d) {
-	ui_notice_show(ui_tr(d->birthday ? "reminder.birthday" : "reminder.missed"), d->text);
+	struct missed_item it = {.kind = d->birthday ? MISSED_BIRTHDAY : MISSED_REMINDER,
+	        .day = d->day,
+	        .minute = d->birthday ? -1 : d->minute};
+	snprintf(it.text, sizeof(it.text), "%s", d->text);
+	ui_missed_add(&it);
 }
 
 void ui_reminder_take(int64_t after, int64_t at) {
@@ -247,6 +265,7 @@ void ui_reminder_take(int64_t after, int64_t at) {
 	free(s.hits);
 	f.taken = (uint32_t)at;
 	next.known = false;
+	ui_missed_save();
 	save();
 }
 
@@ -265,7 +284,7 @@ static bool bring(void) {
 	for (unsigned i = 0; i < f.count; i++) {
 		if (f.due[i].at > now + 2 * 86400)
 			f.due[i].at = now; /* the clock was set back */
-		if (f.due[i].at && f.due[i].at <= now) {
+		if (f.due[i].at <= now) {
 			struct due d = f.due[i];
 			memmove(&f.due[1], &f.due[0], i * sizeof(d));
 			f.due[0] = d;
@@ -285,26 +304,36 @@ bool ui_reminder_shown(void) {
 	return shown;
 }
 
+void ui_reminder_when(char *buf, size_t len, int32_t day, int minute) {
+	int64_t now = ui_alarm_now() / 60;
+	char time[16] = "";
+	int y;
+	unsigned m, d;
+	reminder_date(day, &y, &m, &d);
+	if (day == (int32_t)((now + ui_zone_offset(now)) / ALARM_DAY))
+		snprintf(buf, len, "%s", ui_tr("cal.today"));
+	else
+		snprintf(buf, len, "%02u.%02u.%04d", d, m, y);
+	if (minute >= 0)
+		ui_time_text(time, sizeof(time), minute / 60, minute % 60);
+	size_t n = strlen(buf);
+	snprintf(buf + n, len - n, "%s%s", time[0] ? ", " : "", time);
+}
+
 void ui_reminder_card(struct ui_reminder_card *out) {
 	const struct due *d = &f.due[0];
 	int y;
 	unsigned m, day;
-	char when[24], time[16];
-	int32_t today = (int32_t)((ui_alarm_now() / 60 + ui_zone_offset(ui_alarm_now() / 60)) / ALARM_DAY);
+	char when[24] = "";
 	reminder_date(d->day, &y, &m, &day);
 	out->title = d->text;
-	snprintf(when, sizeof(when), "%02u.%02u.%04d", day, m, y);
 	if (d->birthday) {
 		if (d->born)
 			snprintf(when, sizeof(when), "%02u.%02u.%04u", day, m, d->born);
 		snprintf(out->when, sizeof(out->when), "%s%s%s", ui_tr("reminder.birthday"),
 		        d->born ? ": " : "", d->born ? when : "");
 	} else {
-		time[0] = '\0';
-		if (d->minute >= 0)
-			ui_time_text(time, sizeof(time), d->minute / 60, d->minute % 60);
-		snprintf(out->when, sizeof(out->when), "%s%s%s",
-		        d->day == today ? ui_tr("cal.today") : when, time[0] ? ", " : "", time);
+		ui_reminder_when(out->when, sizeof(out->when), d->day, d->minute);
 	}
 	unsigned min = snoozes[choice];
 	if (min < 60)
@@ -368,15 +397,9 @@ void ui_reminder_key(const struct fw89_key *k) {
 
 /* Nobody answered. */
 static void unanswered(void) {
-	if (ui_alarm_reduced()) {
-		f.due[0].at = 0; /* told once the phone is on */
-		save();
-		hide();
-		return;
-	}
-	struct due d = f.due[0];
+	missed(&f.due[0]);
+	ui_missed_save();
 	answered(false, 0);
-	missed(&d);
 }
 
 uint32_t ui_reminder_tick(bool free, bool in_call) {
@@ -397,17 +420,6 @@ uint32_t ui_reminder_tick(bool free, bool in_call) {
 	}
 	if (!free)
 		return UI_TICK_NONE;
-	if (!ui_alarm_reduced()) {
-		bool told = false;
-		for (unsigned i = f.count; i--;)
-			if (!f.due[i].at) {
-				missed(&f.due[i]);
-				memmove(&f.due[i], &f.due[i + 1], (--f.count - i) * sizeof(f.due[0]));
-				told = true;
-			}
-		if (told)
-			save();
-	}
 	if (bring()) {
 		if (in_call) {
 			ui_ring_alarm_in_call();

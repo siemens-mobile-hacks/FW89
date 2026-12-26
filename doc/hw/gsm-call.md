@@ -191,6 +191,11 @@ of 38 entries (`A099E482`).
   `A0A85430`).
 - A record says how the call ended: missed, busy, rejected, released, connected or interrupted
   (`A08FEAE0`, `A08FEEF4`). A call that the user rejected goes to the received ones, not to the missed.
+- Each missed call has a mark beside its number and time in the EEPROM, read back with the list at a start
+  (`PBAL_LoadCallRecordsStep`, `A099CC66`; `PBAL_ReadCallRecordFlagFromEe`, `A099D480`). The idle screen's
+  event list has only marked calls (`UDIAL_AppList_MCall_CheckElement`, `A05D9E50`) and counts them
+  (`IdleUI_CountUnhandledEntries`, `A066ED08`), so the mark means that the user hasn't seen the call
+  (inferred from this use). FW89 keeps this in `/data` instead ([../ui/README.md](../ui/README.md#missed)).
 - The green key on the idle screen opens the lists (`CruiList_Open`, `A0802200`, from the idle screen's key
   handler `A0672002`, case 5). Their options menu has eight rows (`A0A8CCC8`).
 

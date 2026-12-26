@@ -23,6 +23,7 @@
 #include "reminder.h"
 #include "stock_clock.h"
 #include "ui/core.h"
+#include "ui/missed.h"
 #include "ui/port.h"
 #include "ui/sounds.h"
 
@@ -51,7 +52,7 @@ struct alarm_file {
 	/* What waits, for a phone that goes off meanwhile: snoozed, or due and not answered yet. */
 	uint32_t waiting;
 	struct saved_alarm wait[FW89_ALARMS];
-	struct saved_alarm missed; /* in a reduced mode: told at the next normal start; at 0: none */
+	struct saved_alarm missed; /* of an older firmware: to be told; at 0: none */
 	uint32_t check;
 };
 
@@ -62,6 +63,7 @@ static int load_err;
 static int64_t checked = -1; /* the alarms up to this minute (UTC) have rung */
 static int64_t armed = -2;   /* the RTC's alarm, in seconds UTC; -1 none, -2 not known yet */
 static int64_t moved_s;      /* the clock's moves so far (ui_clock_now) */
+static bool resave;          /* the file has what is missed.c's now */
 static bool over;            /* a reduced mode was told that nothing rings any more */
 static uint32_t ask_end;
 /* The alarms that were due and not stopped yet. Those that are due together ring as one. */
@@ -157,6 +159,8 @@ static void take_stock(void) {
 	printf("ui: the stock's alarm taken over: %d\n", err);
 }
 
+static void missed(const struct fw89_alarm *of, int64_t due);
+
 static int load(void) {
 	char path[128];
 	if (UI_SHELL_ONLY)
@@ -184,7 +188,8 @@ static int load(void) {
 			const struct saved_alarm *w = &d.wait[i];
 			int64_t left = w->at - now;
 			if (left < -LATE_MIN * 60) {
-				f.missed = *w; /* the phone was off, or its battery out */
+				missed(&w->of, w->due); /* the phone was off, or its battery out */
+				resave = true;
 				continue;
 			}
 			pending[pending_n++] = (struct pending){.of = w->of,
@@ -193,6 +198,12 @@ static int load(void) {
 			        .utc = w->at,
 			        .due = w->due};
 		}
+		if (d.missed.at) {
+			missed(&d.missed.of, d.missed.due);
+			memset(&f.missed, 0, sizeof(f.missed));
+			resave = true;
+		}
+		ui_missed_save();
 	} else {
 		char bad[128];
 		fw89_fs_app_path("alarm", "list.bad", bad, sizeof(bad));
@@ -235,11 +246,6 @@ static int64_t utc_now(void) {
 
 static int64_t minute_now(void) {
 	return utc_now() / 60;
-}
-
-static void time_of(char *buf, size_t len, int64_t minute) {
-	int local = (int)((minute + ui_zone_offset(minute)) % ALARM_DAY);
-	ui_time_text(buf, len, local / 60, local % 60);
 }
 
 unsigned fw89_alarms_get(struct fw89_alarm *out) {
@@ -495,11 +501,10 @@ static void stop(void) {
 	ui_status_changed();
 }
 
-static void missed_notice(const struct fw89_alarm *of, int64_t due) {
-	char time[16], text[80];
-	time_of(time, sizeof(time), due);
-	snprintf(text, sizeof(text), "%s%s%s", time, of->label[0] ? "  " : "", of->label);
-	ui_notice_show(ui_tr("alarm.missed"), text);
+static void missed(const struct fw89_alarm *of, int64_t due) {
+	struct missed_item it = {.kind = MISSED_ALARM, .at = (uint32_t)(due * 60)};
+	snprintf(it.text, sizeof(it.text), "%s", of->label);
+	ui_missed_add(&it);
 }
 
 /* Nobody answered for a minute: it returns twice at most, and only when so set, as the stock's
@@ -509,13 +514,8 @@ static void unanswered(void) {
 	for (unsigned i = 0; i < pending_n;) {
 		struct pending *p = &pending[i];
 		if (p->ringing && !p->repeats) {
-			struct pending was = *p;
+			missed(&p->of, p->due);
 			forget(i);
-			if (reduced())
-				f.missed = (struct saved_alarm){
-				        .of = was.of, .at = (uint32_t)utc_now(), .due = (uint32_t)was.due};
-			else
-				missed_notice(&was.of, was.due);
 			continue;
 		}
 		if (p->ringing) {
@@ -524,6 +524,7 @@ static void unanswered(void) {
 		}
 		i++;
 	}
+	ui_missed_save();
 	save_pending(reduced());
 	ui_status_changed();
 	reduced_over();
@@ -765,9 +766,8 @@ static uint32_t tick(void) {
 		checked = at - 1;
 	if (!off && at > checked)
 		take(at);
-	if (f.missed.at && !off && !reduced()) {
-		missed_notice(&f.missed.of, f.missed.due);
-		memset(&f.missed, 0, sizeof(f.missed));
+	if (resave) {
+		resave = false;
 		save_pending(true);
 	}
 	uint32_t minute = ui_next_minute_ms();
