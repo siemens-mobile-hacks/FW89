@@ -13,7 +13,6 @@ struct t9_word {
 	struct t9_choices c;
 	char keys[T9_LENGTH + 1];       /* 2-9, and at most one 0 for a mark inside the word */
 	char base[T9_BYTES];            /* the word before that mark, in small letters */
-	char previous[T9_BYTES];        /* the last word typed: see t9w_previous */
 	uint32_t capitals;              /* one bit per character */
 	uint32_t mark_until;            /* until when another 0 means the punctuation cycle */
 	unsigned shown, choice, before; /* before: the choice a held digit goes back to */
@@ -34,8 +33,10 @@ void t9w_unblank(struct t9_word *w, struct mt *m);
 bool t9w_clear(struct t9_word *w, struct mt *m);
 /* Ends the word where it is; learn: it was typed on purpose. */
 void t9w_close(struct t9_word *w, struct mt *m, bool learn);
-/* The last word typed, if only blanks part it from character first of the text; else "". */
-const char *t9w_previous(const struct t9_word *w, const struct mt *m, unsigned first);
+/* What is before character at of the text, as t9_next takes it: the word in small letters if only
+ * blanks part it from there, or "." "," "*". It comes from the text alone, however that was
+ * written. */
+void t9w_before(const struct mt *m, unsigned at, char before[T9_BYTES]);
 /* Forgets the word after something else changed the text. */
 void t9w_forget(struct t9_word *w);
 /* Left and Right: out of an open word, into a known one at the cursor, or one character. */

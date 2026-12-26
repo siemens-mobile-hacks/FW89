@@ -25,8 +25,11 @@ enum input {
 
 struct prediction {
 	struct t9_word w;
-	unsigned suggestion; /* the next word offered, of w.c, while next */
-	bool next, available;
+	bool available;
+	bool next;             /* words that may follow the text are in w.c */
+	unsigned suggestion;   /* the one of them that Right takes */
+	char before[T9_BYTES]; /* what they follow (t9w_before), "" when it must be looked up again */
+	uint8_t lang;          /* enum mt_lang */
 };
 
 /* Options in the stock's order, so its number keys choose the same; then FW89's own. */
@@ -59,7 +62,7 @@ struct ui_editor {
 	uint8_t held;     /* the role of a held Left, Right or Clear, and its repeats since */
 	unsigned repeats;
 	uint8_t options[OPTION_COUNT];
-	lv_obj_t *field, *meta_l, *meta_r, *below;
+	lv_obj_t *field, *meta_l, *meta_r, *choices, *below;
 };
 
 static struct ui_editor *ed_of(fw89_screen *s) {
@@ -119,10 +122,15 @@ static bool word_open(const struct ui_editor *e) {
 	return prediction(e) && prediction(e)->w.open;
 }
 
+static void drop_next(struct prediction *t) {
+	t->next = false;
+	t->before[0] = 0;
+}
+
 static void close_word(struct ui_editor *e, bool learn) {
 	if (!prediction(e))
 		return;
-	prediction(e)->next = false;
+	drop_next(prediction(e));
 	t9w_close(&prediction(e)->w, &e->m, learn);
 }
 
@@ -131,33 +139,53 @@ static void mode(const struct ui_editor *e, const struct mt *m, char *buf, size_
 	snprintf(buf, size, "%s%s", t9 ? "T9" : "", mt_mode_label(m));
 }
 
-static void legend(struct ui_editor *e) {
-	char next[16];
-	struct mt m = e->m;
-	mt_next_mode(&m, available(e));
-	mode(e, &m, next, sizeof(next));
-	ui_mtstrip_update(e->below, &e->m, next, ui_tr("edit.modes"), ui_tr("ui.options"));
+/* A next word is offered at the end of the text, where Down and Right do nothing in the stock:
+ * after a blank, and in an empty text. A 1 that still cycles is a blank until it is the digit. */
+static void suggest_next(struct ui_editor *e) {
+	struct prediction *t = prediction(e);
+	const struct mt *m = &e->m;
+	if (!t)
+		return;
+	if (!predicting(e) || t->w.open || e->selecting || m->cur != m->len || m->len >= m->max ||
+	        m->pend > 1 || m->pend == 0 || (m->len && !mt_blank(mt_char(m, m->len - 1)))) {
+		drop_next(t);
+		return;
+	}
+	char before[T9_BYTES];
+	t9w_before(m, m->cur, before);
+	if (t->lang == m->lang && !strcmp(t->before, before))
+		return;
+	strcpy(t->before, before);
+	t->lang = m->lang;
+	t9_next(before, m->lang == MT_RU, &t->w.c);
+	t->suggestion = 0;
+	t->next = t->w.c.count != 0;
 }
 
+/* The hints stay under a T9 word and a next word: they tell the mode. */
 static void strip(struct ui_editor *e) {
 	struct prediction *t = prediction(e);
 	bool next = t && t->next;
-	if (!next && (e->m.pend >= 0 || !word_open(e) || !t->w.c.count)) {
-		legend(e);
+	bool choices = next || (e->m.pend < 0 && word_open(e) && t->w.c.count);
+	char now[16];
+	mode(e, &e->m, now, sizeof(now));
+	if (choices || e->m.pend < 0)
+		ui_mtstrip_hints(e->below, &e->m, now, choices && UI_SCREEN_W < 240);
+	else
+		ui_mtstrip_letters(e->below, &e->m);
+	lv_obj_set_hidden(e->choices, !choices);
+	if (!choices)
 		return;
-	}
 	const struct t9_choices *c = &t->w.c;
 	unsigned choice = next ? t->suggestion : t->w.choice;
-	lv_obj_clean(e->below);
-	lv_obj_set_flex_flow(e->below, LV_FLEX_FLOW_ROW);
-	lv_obj_set_style_pad_column(e->below, UI_SPACE_S, 0);
+	lv_obj_clean(e->choices);
 	char label[64];
 	if (choice < c->count)
 		snprintf(label, sizeof(label), "%s%u/%u", next && c->count > 1 ? "↓ " : "", choice + 1,
 		        c->count);
 	else
 		snprintf(label, sizeof(label), "–/%u", c->count);
-	ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, label);
+	ui_label(e->choices, UI_T_CAPTION, UI_C_TEXT2, label);
 	lv_point_t size;
 	lv_text_get_size(&size, label, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 	int room = UI_SCREEN_W - 2 * UI_PAD - size.x - UI_SPACE_S;
@@ -172,7 +200,7 @@ static void strip(struct ui_editor *e) {
 		if (i && size.x > room)
 			break;
 		lv_obj_t *word =
-		        ui_label(e->below, UI_T_CAPTION, i ? UI_C_TEXT2 : UI_C_ACCENT_SECONDARY, label);
+		        ui_label(e->choices, UI_T_CAPTION, i ? UI_C_TEXT2 : UI_C_ACCENT_SECONDARY, label);
 		if (size.x > room)
 			lv_obj_set_width(word, room);
 		room -= size.x + UI_SPACE_S;
@@ -213,6 +241,7 @@ static void redraw(fw89_screen *s) {
 	struct mt *m = &e->m;
 	if (!e->f.label)
 		return;
+	suggest_next(e);
 	if (e->prose)
 		lv_label_set_recolor(e->f.label, !e->selecting);
 	if (e->secret)
@@ -281,6 +310,8 @@ void ui_editor_build(fw89_screen *s) {
 	e->meta_l = ui_label(meta, UI_T_CAPTION, UI_C_TEXT3, "");
 	e->meta_r = ui_label(meta, UI_T_CAPTION, UI_C_TEXT3, "");
 
+	e->choices = ui_mtstrip_create(col);
+	lv_obj_set_style_pad_column(e->choices, UI_SPACE_S, 0);
 	e->below = ui_mtstrip_create(col);
 	redraw(s);
 }
@@ -294,15 +325,18 @@ static void remember_method(struct ui_editor *e) {
 		ui_error_show(ui_tr("t9.failed"));
 }
 
+void ui_editor_keep_words(fw89_screen *s) {
+	if (HAS_T9 && s && s->editor && prediction(ed_of(s)))
+		t9_flush();
+}
+
 void ui_editor_free(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	if (!e)
 		return;
 	remember_method(e);
-	if (HAS_T9 && prediction(e)) {
-		t9_flush();
+	if (HAS_T9 && prediction(e))
 		lv_free(prediction(e));
-	}
 	lv_free(e->title);
 	lv_free(e);
 	s->editor = NULL;
@@ -388,33 +422,23 @@ static void spell(fw89_screen *s) {
 	mt_set_mode(m, capital ? MT_ONCE : MT_LOWER);
 }
 
-static void suggest_next(struct ui_editor *e) {
-	struct prediction *t = prediction(e);
-	const char *previous = t9w_previous(&t->w, &e->m, e->m.cur);
-	if (!*previous || e->m.cur != e->m.len)
-		return;
-	t9_next(previous, &t->w.c);
-	t->suggestion = 0;
-	t->next = t->w.c.count != 0;
-}
-
 static void accept_next(struct ui_editor *e) {
 	struct t9_word *w = &prediction(e)->w;
 	struct mt *m = &e->m;
 	const char *word = w->c.word[prediction(e)->suggestion];
 	uint32_t capitals = m->mode == MT_UPPER ? ~0u : m->mode == MT_ONCE;
+	char before[T9_BYTES];
+	t9w_before(m, m->cur, before);
 	if (!mt_replace_word(m, 0, word, capitals))
 		return;
 	mt_recase(m, false);
 	if (w->learn)
-		t9_learn(w->previous, word);
-	strcpy(w->previous, word);
-	if (mt_insert(m, " "))
-		suggest_next(e);
+		t9_learn(before, word);
+	mt_insert(m, " ");
 }
 
-/* The next word, offered only at the end of the text, where Down and Right do nothing in the
- * stock: Down steps, Right takes it, any other key goes on as if it weren't there. */
+/* Down steps through the next words, Right takes one, any other key goes on as if they weren't
+ * there. */
 static bool suggestion_key(struct ui_editor *e, const struct fw89_key *k) {
 	struct prediction *t = prediction(e);
 	bool press = k->type == FW89_KEY_PRESS;
@@ -426,7 +450,7 @@ static bool suggestion_key(struct ui_editor *e, const struct fw89_key *k) {
 	}
 	if (!press)
 		return false;
-	t->next = false;
+	drop_next(t);
 	if (k->role != FW89_ROLE_RIGHT)
 		return false;
 	accept_next(e);
@@ -506,7 +530,7 @@ static bool held_key(struct ui_editor *e, const struct fw89_key *k) {
 			e->repeats = 0;
 			e->m = e->before;
 			if (prediction(e)) {
-				prediction(e)->next = false;
+				drop_next(prediction(e));
 				t9w_forget(&prediction(e)->w);
 			}
 			break;
@@ -770,8 +794,6 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 			mt_hold_digit(m, d);
 		else
 			return true;
-		if (d == 1 && press && m->idx == 0 && predicting(e))
-			suggest_next(e);
 		redraw(s);
 		return true;
 	}

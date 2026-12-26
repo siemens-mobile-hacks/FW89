@@ -1232,8 +1232,11 @@ to it. [camera.md](camera.md)
   cursor at the end of the text, where the stock's do nothing.
 - The dictionaries are packages (`t9en`, `t9ru`) read in place from flash; without one the editor falls
   back to multi-tap. RAM builds without an apps area link the tables; the S66's have none.
-- Only words typed and confirmed in a predictive editor are learned, never existing messages: 128 words
-  and 128 pairs at most, saved when an editor closes, so a power loss while editing loses the latest.
+- The next word follows from the text before the cursor, however that got there; at a sentence's start,
+  in an empty text and after a word without pairs, the language's commonest words are offered.
+- Only words typed and confirmed in a predictive editor are learned, never existing messages, though a
+  pair may begin with a word that was there: 128 words and 128 pairs at most, saved when an editor
+  leaves the screen, so a power loss while editing loses the latest.
 
 See [ui/README.md](ui/README.md#predictive-text-t9).
 
@@ -1502,3 +1505,36 @@ SGOLD2 phone's converter was found to give more. The stock's own apps record 8 k
   there, 8 kHz is still in the driver.
 
 Details: [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md), "Microphone" and "To test on a phone".
+
+## D158. A mark in the RTC says where the phone was when nothing could be written
+
+A hang or a crash leaves a report in EXIT. A phone that stops on the bus or never wakes from deep sleep can
+write nothing, and the PMIC then cuts the power. The RTC's ALARM register is the one free word that is
+expected to outlive that, so it holds what the phone was doing, and the next start puts that into the Exit
+log.
+
+- **An alarm comes first.** While one is armed, or while the clock was never set, there is no mark.
+- **The stock isn't disturbed:** to it, any value but its marker only says that the clock is set.
+- **Not proven on a phone:** that the register survives the cut is known from the stock's code only.
+
+Details: [logs.md](logs.md), [hw/rtc.md](hw/rtc.md) ("The mark").
+
+## D159. The accepted PIN is given to the SIM again after a reset
+
+**Decision (owner, 2026-12-26):** when the SIM has to be reset while the phone runs, the driver sends it the
+PIN the user typed before, without asking. Only to the same card (its ICCID), and only while all three tries
+are left. In every other case the user is asked, and no PIN is ever sent that the user didn't type.
+
+## D160. Copying onto a name that is taken asks first, and nothing is deleted before its copy is stored
+
+**Decision (owner, 2026-12-26: write into, replace or cancel):**
+
+- A folder onto a folder can be written into; then each file that exists in both places is replaced,
+  skipped or kept beside the other, one by one or all.
+- **Replacing** copies beside the old one, swaps the names and only then deletes it, since `rename()` never
+  replaces ([D28](#d28-files-are-replaced-safely-and-nuttx-is-changed-only-by-small-build-time-patches)). If
+  there is no room for both, the user is told before anything is deleted.
+- **Back or the app switcher at the question stops the copy.** What is already copied into a folder stays.
+- A move to the other drive deletes only originals whose copy is stored and that didn't change meanwhile.
+
+Details: [ui/README.md](ui/README.md).

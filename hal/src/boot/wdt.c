@@ -54,6 +54,8 @@ static uint32_t lease_until_us HAL_SRAM_NOINIT;
 static bool leased HAL_SRAM_NOINIT;
 static bool stopped HAL_SRAM_NOINIT;
 static bool served HAL_SRAM_NOINIT;
+static bool last_leased HAL_SRAM_NOINIT;
+static bool ran_out HAL_SRAM_NOINIT;
 
 /* Software-controlled output with bit 11 set, as the stock firmware drives it (fact 14). */
 #define WADOG_PIN_OUT (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
@@ -188,6 +190,8 @@ void hal_pmic_wdt_start(void) {
 	leased = false;
 	stopped = false;
 	served = false;
+	last_leased = false;
+	ran_out = false;
 }
 
 /*
@@ -204,6 +208,8 @@ void hal_pmic_wdt_take_over(void) {
 	leased = false;
 	stopped = false;
 	served = false;
+	last_leased = false;
+	ran_out = false;
 }
 
 static void toggle(uint32_t now) {
@@ -217,7 +223,7 @@ bool hal_pmic_wdt_poll(void) {
 	bool done = false;
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
-		stopped = true;
+		stopped = ran_out = true;
 	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_PERIOD_US) {
 		toggle(now);
 		done = true;
@@ -232,7 +238,7 @@ bool hal_pmic_wdt_serve(void) {
 	bool done = false;
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
-		stopped = true;
+		stopped = ran_out = true;
 	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US) {
 		toggle(now);
 		served = done = true;
@@ -241,8 +247,32 @@ bool hal_pmic_wdt_serve(void) {
 	return done;
 }
 
+/* Past the check's period and its latency, before the PMIC's 2.95 s (watchdog.md fact 21). */
+#define LATE_US 2300000u
+
 bool hal_pmic_wdt_tick(void) {
-	return !served && hal_pmic_wdt_poll();
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t now = hal_stm_us();
+
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = ran_out = true;
+	if (!stopped && now - wadog_last_us >= (served ? LATE_US : HAL_PMIC_WDT_PERIOD_US))
+		toggle(now);
+	bool out = ran_out;
+	hal_irq_restore(irq);
+	return out;
+}
+
+void hal_pmic_wdt_last_lease(uint32_t us) {
+	hal_irqstate_t irq = hal_irq_save();
+
+	if (!last_leased) {
+		last_leased = true;
+		stopped = false;
+		leased = true;
+		lease_until_us = hal_stm_us() + us;
+	}
+	hal_irq_restore(irq);
 }
 
 uint32_t hal_pmic_wdt_sleep_us(void) {
@@ -250,7 +280,7 @@ uint32_t hal_pmic_wdt_sleep_us(void) {
 	uint32_t now = hal_stm_us();
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
-		stopped = true;
+		stopped = ran_out = true;
 	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US)
 		toggle(now);
 	uint32_t since = now - wadog_last_us;
@@ -268,7 +298,7 @@ HAL_RAMFUNC bool hal_pmic_wdt_poll_sram(void) {
 	uint32_t now = STM_TIM0 + hal_stm_offset_lo;
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
-		stopped = true;
+		stopped = ran_out = true;
 	if (stopped || now - wadog_last_us < HAL_PMIC_WDT_PERIOD_US)
 		return false;
 	GPIO_PIN(FW89_GPIO_PM_WADOG) ^= GPIO_DATA;
@@ -281,7 +311,7 @@ bool hal_pmic_wdt_lease(uint32_t us) {
 	uint32_t now = hal_stm_us();
 
 	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
-		stopped = true;
+		stopped = ran_out = true;
 	if (!stopped) {
 		leased = true;
 		lease_until_us = now + us;
@@ -303,6 +333,15 @@ bool hal_pmic_wdt_stopped(void) {
 
 void hal_pmic_wdt_force_off(bool guarded) {
 	(void)hal_irq_save();
+#ifdef __arm__
+	/* This loop is no hang for the tick's FIQ to report. */
+	__asm__ volatile("mrs r0, cpsr\n"
+	                 "orr r0, r0, #0x40\n"
+	                 "msr cpsr_c, r0\n"
+	                 :
+	                 :
+	                 : "r0", "memory");
+#endif
 	stopped = true;
 	uint32_t now = hal_stm_us();
 	if (guarded && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US)

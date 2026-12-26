@@ -61,8 +61,23 @@ int __wrap_chmod(const char *path, mode_t mode) {
 int __real_rename(const char *from, const char *to);
 static int renames_left = -1; /* before the cut; -1: none */
 
+/* The card is another volume, and what is written to it can't be stored. */
+static int two_volumes, sync_fails;
+
+int __real_fsync(int fd);
+int __wrap_fsync(int fd) {
+	if (!sync_fails)
+		return __real_fsync(fd);
+	errno = EIO;
+	return -1;
+}
+
 int __wrap_rename(const char *from, const char *to) {
 	struct stat st;
+	if (two_volumes) {
+		errno = EXDEV;
+		return -1;
+	}
 	if (renames_left == 0) {
 		errno = EIO;
 		return -1;
@@ -662,7 +677,16 @@ static void test_server(void) {
 	CHECK_INT(move(&s, "copy", "/Data/Misc/big2.bin", "/Data/big3.bin"), OBEX_RSP_SUCCESS);
 	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/Data/Misc/big2.bin"), OBEX_RSP_FORBIDDEN);
 	CHECK_INT(move(&s, "move", "/Data/Misc/nosuch", "/Data/Misc/nosuch2"), OBEX_RSP_NOT_FOUND);
+	/* To the other volume: the original goes only once the copy is stored. */
+	two_volumes = sync_fails = 1;
+	CHECK(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin") != OBEX_RSP_SUCCESS);
+	snprintf(path, sizeof(path), "%s/big3.bin", data_dir);
+	CHECK(stat(path, &st) == 0 && st.st_size == sizeof(big));
+	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);
+	CHECK(stat(path, &st) != 0);
+	sync_fails = 0;
 	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin"), OBEX_RSP_SUCCESS);
+	two_volumes = 0;
 	CHECK_INT(move(&s, "move", "/Data/Misc/../x", "/Data/y"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(move(&s, "frob", "/Data/Misc/a.txt", "/Data/y"), OBEX_RSP_NOT_IMPLEMENTED);
 	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);
@@ -1240,7 +1264,7 @@ static void test_link_raw(void) {
 	off = 0;
 	feed(&l, "+++", 3, t += 2000);
 	CHECK_INT(obex_link_poll(&l, t + 500), 500);
-	feed(&l, "\x00", 1, t += 600); /* 0x2B2B: a long packet, which a stall drops */
+	feed(&l, "\x82", 1, t += 600); /* a packet that stops there, which a stall drops */
 	CHECK_INT(l.mode, OBEX_LINK_RAW);
 	CHECK(obex_link_poll(&l, t + 100) > 0);
 	CHECK_INT(obex_link_poll(&l, t + 5000), -1);
@@ -1282,6 +1306,44 @@ static void test_link_raw(void) {
 		huge[2] = 0x00;
 		feed(&l, huge, sizeof(huge), t += 10);
 		CHECK(port_is("\xCD\x00\x03"));
+	}
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+/* Characters a cut or waking line adds between the answer to AT^SQWE=3 and the CONNECT. */
+static void test_link_noise(void) {
+	static const struct {
+		const char *bytes;
+		size_t n;
+	} noise[] = {{"\x00", 1}, {"\x00\x00\x00", 3}, {"\x01", 1}, {"\x80", 1}, {"\x02\x81", 2},
+	             {"\x83\x00", 2}, {"\x82\x7F\xFF", 3}, {"\x82\x20\x00\x95\x3C", 5}, {"\xFE\x07", 2}};
+	struct obex_server s;
+	struct obex_link l;
+	uint32_t t = 1000;
+
+	link_init(&l, &s);
+	for (size_t i = 0; i < sizeof(noise) / sizeof(noise[0]); i++) {
+		uint8_t c = 0;
+		size_t off = 0, len = 0;
+
+		feeds(&l, "AT^SQWE=3\r", t += 1000);
+		feed(&l, noise[i].bytes, noise[i].n, t += 5);
+		port_len = 0;
+		connect_flexmem(0x4006);
+		/* In two reads, the second held up: no pause of the client's. */
+		feed(&l, req, 5, t += 300);
+		feed(&l, req + 5, req_len - 5, t += 400);
+		if (!port_packet(&off, &c, &len) || c != OBEX_RSP_SUCCESS || len != 0x1F) {
+			fprintf(stderr, "CONNECT after noise %zu: %02x, %zu bytes\n", i, c, len);
+			failures++;
+		}
+		/* In a session a stray 00 between requests costs nothing either. */
+		port_len = off = 0;
+		feed(&l, "\x00", 1, t += 10);
+		feed(&l, "\x81\x00\x03", 3, t += 10);
+		CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_SUCCESS);
+		obex_link_unplugged(&l);
 	}
 	obex_link_free(&l);
 	obex_server_free(&s);
@@ -1572,7 +1634,7 @@ static void test_link_speed(void) {
 	CHECK_INT(l.mode, OBEX_LINK_RAW);
 	CHECK_INT(port_baud, 460800);
 	port_len = 0;
-	feed(&l, "\x04\x00\x03", 3, t + 10);
+	feed(&l, "\x84\x00\x03", 3, t + 10);
 	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_NOT_IMPLEMENTED);
 	obex_link_poll(&l, t + 3000);
 	CHECK_INT(port_baud, 115200);
@@ -1973,6 +2035,7 @@ int main(int argc, char **argv) {
 	test_server_fuzz();
 	test_link_at();
 	test_link_raw();
+	test_link_noise();
 	test_link_bfb();
 	test_link_speed();
 	test_link_slow_request();

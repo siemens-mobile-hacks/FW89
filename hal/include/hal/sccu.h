@@ -35,6 +35,23 @@ enum hal_sccu_ref {
 };
 enum hal_sccu_ref hal_sccu_ref_state(void);
 
+/*
+ * Where a sleep's routine stopped for good: a bit it waits for didn't come. Every wait but the one for
+ * the wake-up itself has a limit, about a second; then the step goes into the RTC's mark
+ * (hal/rtc.h), if the caller set one, and the phone waits for the PMIC to switch it off.
+ */
+enum hal_sccu_step {
+	HAL_SCCU_STEP_ASLEEP, /* none: it never woke, or died on the way */
+	HAL_SCCU_STEP_SDRAM_IN,
+	HAL_SCCU_STEP_GSM_STOP,
+	HAL_SCCU_STEP_CPU_CLOCK,
+	HAL_SCCU_STEP_PLL_LOCK,
+	HAL_SCCU_STEP_GSM_EARLY,
+	HAL_SCCU_STEP_CPU_ABANDONED,
+	HAL_SCCU_STEP_SDRAM_OUT,
+	HAL_SCCU_STEP_GSM_ABANDONED
+};
+
 enum hal_sccu_end {
 	/* No frame interrupt ended the 6.5 MHz wait: no sleep (fact 29 step 4). */
 	HAL_SCCU_NOT_ALIGNED,
@@ -66,3 +83,6 @@ struct hal_sccu_sleep {
  * the sleep is left pending for layer 1. *out says how it went.
  */
 void hal_sccu_sleep(uint32_t frames, struct hal_sccu_sleep *out);
+
+/* For the test of the mark: the next sleep stops as if the PLL didn't lock (HAL_SCCU_STEP_PLL_LOCK). */
+void hal_sccu_sleep_stick(void);

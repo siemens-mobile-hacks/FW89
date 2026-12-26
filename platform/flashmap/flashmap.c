@@ -376,6 +376,26 @@ unsigned flashmap_protected(uint32_t addr, uint32_t len) {
 	return protection(addr, len, NULL);
 }
 
+uint32_t flashmap_unprotected_from(uint32_t lowest, int (*open)(uint32_t block, size_t size),
+        void (*close)(uint32_t block, size_t size)) {
+	uint32_t at = g_data.start + g_data.size;
+
+	while (at > lowest && at - lowest >= g_data.block) {
+		const uint32_t block = at - g_data.block;
+		const struct hal_cfi_chip *c = chip_at(block);
+		const bool code = block < g_data.start && c && c->cmdset == HAL_CFI_CMDSET_AMD;
+		if (code && open(block, g_data.block))
+			break;
+		const unsigned n = flashmap_protected(block, g_data.block);
+		if (code)
+			close(block, g_data.block);
+		if (n)
+			break;
+		at = block;
+	}
+	return at;
+}
+
 unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared) {
 	*cleared = 0;
 	return protection(addr, len, cleared);

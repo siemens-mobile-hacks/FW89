@@ -72,6 +72,10 @@ static int x_program(siesexit_flash *f, uint32_t off, const void *buf, uint32_t 
 	struct hal_cfi_crash h;
 	int err;
 
+	if (x->panic && hal_stm_us() - x->opened_us > EXITFLASH_LIMIT_US) {
+		x->step = "time";
+		return x->err = HAL_CFI_ERR_TIMEOUT, -1;
+	}
 	if (len > 16 || x_read(f, a, w, e - a) < 0)
 		return -1;
 	memcpy(w + (off - a), buf, len);
@@ -129,6 +133,7 @@ int exitflash_open(struct exitflash *x, bool panic) {
 	x->chip = c;
 	x->start = start;
 	x->panic = panic;
+	x->opened_us = hal_stm_us();
 	x->f.ctx = x;
 	x->f.size = size;
 	x->f.layout = ahalf ? SIESEXIT_AHALF : SIESEXIT_CONTIGUOUS;

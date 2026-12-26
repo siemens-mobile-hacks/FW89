@@ -310,7 +310,9 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
   apart so that the wake-up's latency keeps the gap within 2.2 s (`hal_pmic_wdt_serve()`: a toggle
   if 450 ms have passed since the last, facts 16–17), and before an SCCU sleep as the stock's
   watchdog client ([clocks.md](clocks.md) fact 30). Until the check's first toggle, during the boot,
-  the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed). The
+  the NuttX tick interrupt polls it (`hal_pmic_wdt_tick()`, a toggle when 1 s has passed); after it
+  the tick steps in only when the check is late, 2.3 s after a toggle, so that the phone stays on for
+  the whole lease and not just the PMIC's 3 s. The
   thread starts after the mounts (`pmb887x_watchdog_start()`): they run above its priority, and the
   repair of a cut reclaim takes seconds. Each erase and write of a mount starts the 30 s again
   (`pmb887x_start_goes_on()`): the first format of a whole drive takes longer.
@@ -342,18 +344,29 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
 - **Clients:** a thread whose hang should end in a switch-off calls
   `watchdog_register(name, timeout_ms)` and `watchdog_beat()` in its loop. Today: the UI thread
   (20 s, `ui/port/port_nuttx.c`) and powerd (10 s).
-- **On a hang:** when a client misses its timeout, the watchdog thread first logs `wdt: <name>
-  missed its heartbeat for <n> ms, switching off`, then stops serving for good
-  (`hal_pmic_wdt_stop()`). The toggling stops, and the PMIC switches the phone off after its maximum
-  time (≤ 3 s, fact 21): turn-off reason 8 (TURNOFF_REASON bit 1, 0x02, [pmic.md](pmic.md) fact 20)
-  at the next start, shown by `fw89 power-info` and the start log. If the watchdog thread itself
-  can't run (a higher-priority thread or the kernel stuck, interrupts off for good), the lease runs
-  out and the same happens without the log line ("wdt: lease ran out" if it runs late). A renewal
-  more than half a lease (2.5 s) after the one before logs `wdt: lease renewed late, <n> ms after
-  the last (lease 5000 ms)`: the warning a starved watchdog thread gives before a longer stall
-  switches the phone off silently.
-- **Worst case** from a hang to the switch-off: timeout + 2.2 s check + the PMIC's maximum
-  (≤ 3 s) after the last check's toggle: about 25 s for the UI. Hung in its wait: 10 s + 2.2 s
+- **On a hang** the phone writes a full report of it into the EXIT log ([logs.md](../logs.md#crashes))
+  and stops as after a panic; the next start copies the report. Three things see one:
+  - **the check**, when a client misses its timeout, leaves input unanswered or doesn't answer a ping:
+    the report is of the client's thread, with the registers it was stopped at, its calls and, if it
+    waits for a lock, that lock's holder (`wdt: <name> missed its heartbeat for <n> ms, switching off`);
+  - **the tick**, when the lease ran out because the watchdog's thread didn't run or itself hangs: the
+    report is of the thread the tick interrupted, and says what the watchdog's thread does;
+  - **an FIQ**, when the tick doesn't come either, because interrupts stay masked or a handler doesn't
+    return. GPTU0's timer T0 is started again by every tick; 500 ms after the last one it raises
+    service request 5, routed to FIQ, which serves the PMIC under the same lease and, once that ran
+    out, reports the thread it interrupted ([interrupts.md](interrupts.md), "FIQ in FW89").
+  The report has 10 s of service of its own, once (`hal_pmic_wdt_last_lease()`). Then serving stops for
+  good, and the PMIC switches the phone off after its maximum time (≤ 3 s, fact 21): turn-off reason 8
+  (TURNOFF_REASON bit 1, 0x02, [pmic.md](pmic.md) fact 20) at the next start, shown by
+  `fw89 power-info` and the start log. If EXIT can't be written, and in a RAM boot, there is only the
+  `wdt:` line, which the log's thread saves in the time left. A renewal more than half a lease (2.5 s)
+  after the one before logs `wdt: lease renewed late, <n> ms after the last (lease 5000 ms)`.
+- **What still leaves nothing:** a CPU that stops in a bus access or a sleep that doesn't end; code
+  that masks FIQ as well (the flash driver's and the clock's sequences, which are bounded); the
+  switch-off's own loop; SDRAM that no longer answers; an FIQ in a RAM boot, whose threads keep it
+  masked.
+- **Worst case** from a hang to the switch-off: timeout + 2.2 s check + the report (about 1 s, 10 s at
+  most) + the PMIC's maximum (≤ 3 s): about 26 s for the UI. Hung in its wait: 10 s + 2.2 s
   check + the same tail with input waiting (about 15 s), or up to 3 min + 5 s + 2.2 s and the
   tail without.
 - **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if

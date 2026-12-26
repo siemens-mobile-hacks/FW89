@@ -67,32 +67,72 @@ static void lookup(struct t9_word *w, const struct mt *m) {
 
 void t9w_forget(struct t9_word *w) {
 	w->open = w->added = false;
-	w->keys[0] = w->previous[0] = 0;
+	w->keys[0] = 0;
 	w->capitals = 0;
 	w->shown = w->choice = 0;
 }
 
-const char *t9w_previous(const struct t9_word *w, const struct mt *m, unsigned first) {
-	char word[T9_BYTES], lower[T9_BYTES];
-	unsigned last = first, length = (unsigned)tx_utf8_length(w->previous);
+static bool apostrophe(uint32_t c) {
+	return c == '\'' || c == 0x2019;
+}
+
+static bool letter(uint32_t c) {
+	return mt_wordy(c) && !(c >= '0' && c <= '9');
+}
+
+/* The letters and apostrophes before last in small letters; "" if they are no word. */
+static void word_before(const struct mt *m, unsigned last, char out[T9_BYTES]) {
+	unsigned first = last, letters = 0;
+	while (first && (letter(mt_char(m, first - 1)) || apostrophe(mt_char(m, first - 1))))
+		first--;
+	while (first < last && apostrophe(mt_char(m, first)))
+		first++;
+	out[0] = 0;
+	if (first == last || last - first > T9_LENGTH || (first && mt_wordy(mt_char(m, first - 1))))
+		return;
+	char plain[T9_BYTES], lower[T9_BYTES];
+	size_t bytes = 0;
+	for (unsigned i = first; i < last; i++) {
+		if (apostrophe(mt_char(m, i)))
+			continue;
+		letters++;
+		bytes += tx_utf8_encode(mt_char(m, i), plain + bytes);
+	}
+	plain[bytes] = 0;
+	if (!t9_normalize(plain, lower) || strlen(lower) + (last - first - letters) >= T9_BYTES)
+		return;
+	const char *next = lower;
+	bytes = 0;
+	for (unsigned i = first; i < last; i++) {
+		uint32_t c = apostrophe(mt_char(m, i)) ? '\'' : tx_utf8_next(&next);
+		bytes += tx_utf8_encode(c, out + bytes);
+	}
+	out[bytes] = 0;
+}
+
+void t9w_before(const struct mt *m, unsigned at, char before[T9_BYTES]) {
+	unsigned last = at;
 	while (last && mt_blank(mt_char(m, last - 1)))
 		last--;
-	if (last == first || last < length ||
-	        (last > length && mt_wordy(mt_char(m, last - length - 1))))
-		return "";
-	size_t start = mt_offset(m, last - length), bytes = mt_offset(m, last) - start;
-	if (bytes >= sizeof(word))
-		return "";
-	memcpy(word, m->text + start, bytes);
-	word[bytes] = 0;
-	return t9_normalize(word, lower) && !strcmp(lower, w->previous) ? w->previous : "";
+	uint32_t c = last ? mt_char(m, last - 1) : '.';
+	if (last && last == at) { /* no blank: nothing starts here */
+		strcpy(before, "*");
+		return;
+	}
+	if (c == '.' || c == '!' || c == '?' || c == ':' || c == 0x2026) {
+		strcpy(before, ".");
+		return;
+	}
+	word_before(m, last, before);
+	if (!*before)
+		strcpy(before, c == ',' || c == ';' ? "," : "*");
 }
 
 void t9w_close(struct t9_word *w, struct mt *m, bool learn) {
 	if (!w->open)
 		return;
-	char word[T9_BYTES] = "", previous[T9_BYTES];
-	strcpy(previous, t9w_previous(w, m, m->cur - w->shown));
+	char word[T9_BYTES] = "", before[T9_BYTES];
+	t9w_before(m, m->cur - w->shown, before);
 	/* The mark that ends a word isn't part of it. */
 	bool mark = w->keys[strlen(w->keys) - 1] == '0';
 	if (t9w_blank(w)) {
@@ -103,8 +143,7 @@ void t9w_close(struct t9_word *w, struct mt *m, bool learn) {
 	}
 	t9w_forget(w);
 	if (*word && learn && w->learn)
-		t9_learn(previous, word);
-	strcpy(w->previous, word);
+		t9_learn(before, word);
 }
 
 static void take_back(struct t9_word *w, struct mt *m) {
@@ -155,10 +194,7 @@ void t9w_digit(struct t9_word *w, struct mt *m, int digit, uint32_t now_ms, uint
 	if (w->open && (n == T9_LENGTH || (digit && !w->c.count)))
 		return;
 	if (!w->open) {
-		char previous[T9_BYTES];
-		strcpy(previous, w->previous);
 		t9w_forget(w);
-		strcpy(w->previous, previous);
 		w->base[0] = 0;
 		w->c.count = 0;
 		n = 0;
@@ -278,7 +314,6 @@ void t9w_left(struct t9_word *w, struct mt *m) {
 		m->cur = start;
 		if (blank)
 			mt_left(m);
-		w->previous[0] = 0;
 		return;
 	}
 	mt_left(m);
@@ -294,7 +329,6 @@ void t9w_left(struct t9_word *w, struct mt *m) {
 void t9w_right(struct t9_word *w, struct mt *m) {
 	if (w->open) {
 		t9w_close(w, m, false);
-		w->previous[0] = 0;
 		return;
 	}
 	mt_commit(m);

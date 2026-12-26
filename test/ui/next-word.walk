@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: MIT
+# Where T9 offers a next word (doc/ui/README.md, "Predictive text (T9)"; ctest
+# ui.next_word.<board>, test/host/ui/editor.c; host only): "ui editor next WORD" is the first one
+# offered, "any" or "none". _ is a space. good is followed by morning, hello by how, привет by как.
+cfg noanim=1 hold=0 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui editor forget
+ui editor learn 0
+# 1 An empty text, as a reply starts
+ui editor open
+ui editor next I
+key right
+ui editor text I_
+ui editor next am
+# 2 After a word of T9's first candidate
+ui editor open
+type 4663
+ui editor next none
+key 1
+ui editor next morning
+wait 1100
+ui editor next morning
+key right
+ui editor text Good_morning_
+# 3 After another candidate
+ui editor open
+type 4663
+key soft_left
+key 1
+ui editor text Home_
+ui editor next any
+# 4 After a word taken from the offer
+ui editor open hello_
+key down
+key down
+key right
+ui editor text hello_everyone_
+ui editor next any
+# 5 After a word typed letter by letter
+ui editor open x_
+key hash:long
+key 1
+key 4
+wait 1100
+key 6
+key 6
+key 6
+wait 1100
+key 6
+key 6
+key 6
+wait 1100
+key 3
+wait 1100
+key 1
+wait 1100
+ui editor text x_good_
+ui editor next none
+key hash:long
+key 4
+ui editor next morning
+# 6 After a word spelled into My dictionary
+ui editor open
+type 99997799
+key soft_right
+type 222
+key center
+expect editor/editor
+key 1
+ui editor next any
+# 7 After a stop, a comma, a new line, two spaces
+ui editor open good._
+ui editor next I
+ui editor open good,_
+ui editor next but
+ui editor open
+type 4663
+key 1
+key 1
+wait 1100
+ui editor next morning
+ui editor open
+type 4663
+key 1
+wait 1100
+key 1
+ui editor text Good__
+ui editor next morning
+# 8 After a digit, a symbol
+ui editor open at_5_
+ui editor next to
+ui editor open good_)_
+ui editor next to
+# The digit of key 1 itself is no blank
+ui editor open good_
+key 1
+key 1
+key 1
+ui editor text good_1
+ui editor next none
+# 9 After Clear: a letter begun and taken back, the blank taken and typed again
+ui editor open good_
+key 4
+ui editor next none
+key soft_right
+ui editor text good_
+ui editor next morning
+key soft_right
+ui editor next none
+wait 1100
+key 1
+ui editor next morning
+# 10 The cursor moved away and back; the middle of a text
+ui editor open good_
+key left
+ui editor next none
+key right
+key right
+ui editor next morning
+ui editor open good_dog
+key left
+key left
+ui editor next none
+# 11 After a paste (a copy of all the text first)
+ui editor open hello_
+key star:long
+key 2
+ui editor open
+key star:long
+key 3
+ui editor text hello_
+ui editor next how
+# 12 A capital, all capitals
+ui editor open Good_
+ui editor next morning
+ui editor open GOOD_
+ui editor next morning
+# 13 Words with an apostrophe, typed with 0 or already there
+ui editor open I'm_
+ui editor next not
+ui editor open
+type 4807
+key 1
+ui editor text It's_
+ui editor next any
+# 14 A word nobody has a pair for
+ui editor open zyzzyva_
+ui editor next to
+# 15 Russian, and after a change of the language
+ui editor open привет_
+key star:long
+key 4
+key 3
+ui editor next как
+ui editor open good_
+ui editor next не
+key star:long
+key 4
+key 2
+ui editor next morning
+# 16 The editor left and entered again
+ui editor open good_
+ui editor next morning
+ui editor cover
+key center
+ui editor next morning
+key end
+ui editor front
+ui editor next morning
+# 17 Marking text, other modes, a field without T9
+ui editor open good_
+key star:long
+key 1
+ui editor next none
+ui editor open good_
+key hash:long
+key 7
+ui editor next none
+ui editor prose good_
+ui editor next none
+# 18 Learned pairs come first; with learning off they are still offered, and none is added
+ui editor learn 1
+ui editor open
+type 4663
+key 1
+wait 1100
+type 364
+key 1
+ui editor open good_
+ui editor next dog
+ui editor learn 0
+ui editor open good_
+ui editor next dog
+type 228
+key 1
+ui editor open good_
+ui editor next dog
+ui editor unpaired good cat
+ui editor learn 1
+# After an apostrophe too
+ui editor open don't_
+type 364
+key 1
+ui editor open don't_
+ui editor next dog
+ui editor forget

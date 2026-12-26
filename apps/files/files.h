@@ -57,6 +57,10 @@ struct files_pick {
 	char **dirs;           /* its sub-folders */
 	unsigned ndirs;
 	fw89_screen *from; /* the folder screen it was opened from */
+	/* Once "Copy here" has looked: */
+	char dst[FOP_PATH_MAX];
+	struct fop_scan scan;
+	struct fop_there there;
 };
 
 /* A running operation. */
@@ -70,9 +74,12 @@ struct files_op {
 	fw89_screen *screen; /* showing the progress dialog */
 	fw89_screen *from;   /* the folder screen to show the result on */
 	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX];
-	uint32_t files;
 	fw89_timer *poll;
 	bool cancelled;
+	enum fop_onto onto;
+	uint32_t both;  /* files in both folders not asked about yet */
+	bool asked;     /* the sheet about the file that waits is open */
+	bool ask_kinds; /* without "Replace" */
 	bool install; /* a jar copied into its folder in FW89_JAVA_DIR: its .jad follows and it runs */
 };
 
@@ -91,6 +98,7 @@ struct files {
 	struct files_folder *folders;
 	fw89_screen *front;
 	struct fop_scan delete_scan;
+	struct fop_there there; /* of the last scan with a destination */
 	bool confirmed_dir;
 	struct files_op op; /* op.op is NULL when nothing runs */
 	fw89_timer *rescan;

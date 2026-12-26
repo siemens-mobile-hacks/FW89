@@ -48,7 +48,12 @@ void pmb887x_dcache_clean(uintptr_t start, uintptr_t end);
    written as data becomes executable. */
 void pmb887x_code_sync(uintptr_t start, uintptr_t end);
 
-/* FIQ: installed, but every source routed to it is masked and logged from the timer tick. */
+/* FIQ: the watch over masked interrupts (pmb887x_timer.c); any other source routed to it is masked
+   and logged from the timer tick. */
+#define PMB887X_WATCH_IRQ 94 /* GPTU0 service request 5 */
+/* From the FIQ: serves the PMIC watchdog; true when its lease ran out. */
+bool pmb887x_watch_fired(void);
+void pmb887x_masked_hang(const uint32_t *regs);
 void pmb887x_fiq_init(void);
 void pmb887x_fiq_report(void);
 /* The interrupt counts behind hal_os_irq_count(). */

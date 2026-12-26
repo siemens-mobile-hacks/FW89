@@ -50,6 +50,18 @@ int rtc_start(void) {
 	return 0;
 }
 
+uint32_t rtc_last_mark(void) {
+	static uint32_t mark;
+	static bool read;
+
+	if (!read) {
+		read = true;
+		mark = hal_rtc_mark_get();
+		hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_AWAKE, 0, 0));
+	}
+	return mark;
+}
+
 bool rtc_alarm_started(void) {
 	return alarm_start;
 }

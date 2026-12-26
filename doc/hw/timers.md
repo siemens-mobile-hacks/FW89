@@ -8,7 +8,9 @@ timers.
 **STM cannot raise an interrupt.** It is a free-running 56-bit counter (1 MHz after
 hal_boot_early()) with no compare register, no service request and no VIC line. FW89 uses it as
 the clock source (hal_time_us(), delays) and takes the periodic tick interrupt from **GPTU0 timer
-T2A**, which reloads itself on overflow and raises GPTU0 service request 6 (VIC 93).
+T2A**, which reloads itself on overflow and raises GPTU0 service request 6 (VIC 93). GPTU0's **T0**, its
+four parts joined to 32 bits, watches that tick: each one starts it again, and 500 ms without one raise
+service request 5 (VIC 94) as an FIQ ([interrupts.md](interrupts.md), "FIQ in FW89").
 
 **The tick assumes no GPTU0 clock** (fact 11): FW89 measures GPTU0 against STM at start, and NuttX's
 time follows STM, any number of ticks per interrupt. On an EL71 the hardware reload period was a

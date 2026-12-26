@@ -156,6 +156,7 @@ void ui_screen_build(fw89_screen *s) {
 void ui_screen_unbuild(fw89_screen *s) {
 	if (!s->obj)
 		return;
+	ui_editor_keep_words(s);
 	lv_obj_delete(s->obj);
 	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
 	s->sheet.rows = NULL;
