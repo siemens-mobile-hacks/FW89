@@ -16,7 +16,7 @@ python3 test/emu/settings_test.py --board el71 --no-build             # one test
 CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh build emu   # or through check.sh
 ```
 
-The full `scripts/check.sh` runs once per finished branch, merged with current main, and before a
+The full check, `CHECK_FULL=1 scripts/check.sh`, runs once per finished branch, merged with current main, and before a
 release; who runs it is in [../AGENTS.md](../AGENTS.md). Rerun only its failed tests
 (`CHECK_TESTS="…" CHECK_BOARDS="…" scripts/check.sh build emu`) until they pass. Screenshot goldens
 of an intended change are regenerated once, at the end of the work (`--update-goldens` of the tests
@@ -31,6 +31,18 @@ scripts/check.sh lint          # one or more tiers by name: lint build host emu
 CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
 ```
 
+**The emulator tier has three levels.** The other tiers are the same in each.
+
+| Level | What runs | On |
+|---|---|---|
+| `scripts/check.sh` | one start of every phone (`test/emu/phone_smoke.py`, a minute for all twenty once the images are built): the right board and panel, the idle screen, every key and side key, the light's levels, the battery's level, the vibrator, a sound, the menu, an application opened and closed, `/data`, no watchdog gap and the switch-off | every phone |
+| `CHECK_FULL=1 scripts/check.sh` | that and every test of the four main phones: **the full check, before a release and before a merge** | el71, e71, s75, s68 |
+| `CHECK_FULL=all scripts/check.sh` | that and the `sgold-*` tests, the other tests that otherwise only run when named, and every phone. A test written for other phones doesn't run on a phone; the summary counts these per phone | every phone |
+
+The tests of the virtual Bluetooth radio need BlueZ's `btvirt`; the full levels find or build it
+([bluetooth.md](bluetooth.md)), and list the tests as SKIP with the reason where that fails.
+`CHECK_TESTS` runs the tests it names at any level.
+
 **The Osmocom network tests** (`gsmnet_test` in the script: calls and messages between two phones,
 cell broadcast, the cell monitor) run only on a machine that has what the network needs
 ([gsm-test-network.md](gsm-test-network.md#what-it-needs)). Elsewhere, as in a container without
@@ -39,7 +51,8 @@ anyway.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `CHECK_BOARDS` | the boards of the build and emulator tiers: el71, e71, s75, s68, s66, s65 | `el71 e71 s75 s68` |
+| `CHECK_FULL` | the emulator tier's level: unset, `1` or `all` (above) | unset |
+| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the four main phones |
 | `CHECK_TESTS` | only these emulator tests (space or comma separated); the build tier and `emu_prepare` then make only what they need (`NEEDED_BY` in check.sh: most need only the debug image) | all |
 | `CHECK_JOBS` | builds, host tests and emulator tests at once | half the cores |
 | `CHECK_EMU_JOBS` | emulator tests at once | `CHECK_JOBS` if set, else three quarters of the cores |
@@ -47,8 +60,7 @@ anyway.
 | `CHECK_EMU_NICE` | niceness of the emulator jobs off the critical path | 10 |
 
 A test name that is no emulator test on any of the boards ends the script with an error before
-anything is built, and a build or emulator tier with nothing to do is SKIP, not PASS. Many S66 and S65
-tests run only when named with both variables.
+anything is built, and a build or emulator tier with nothing to do is SKIP, not PASS.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
 wall-clock time. The script exits non-zero if any tier fails.
@@ -58,7 +70,42 @@ wall-clock time. The script exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests |
 | `build` | for each board the bare-metal image, the NSH image, FW89's image in release and debug and the RAM-boot payloads (bare and debug), all at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`); in a run of every tier it runs alongside the build tier (its output, `build/check-host.log`, follows the build's). After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | on each board whose `FW89_FULLFLASH_<BOARD>` is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step; logs in `build/check-emu-<board>-<name>.log` |
+| `emu` | on each board whose `FW89_FULLFLASH_<BOARD>` is set, the level's tests of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step; logs in `build/check-emu-<board>-<name>.log` |
+
+### The fullflashes
+
+The tests read each phone's stock firmware from a fullflash of your own, named by
+`FW89_FULLFLASH_<PHONE>`. A phone without one is listed as SKIP. The dump is a whole, unmodified
+flash (32 or 64 MiB) of that model with its stock firmware; other versions work where the tests don't
+compare the stock's own values. The tests were last run with:
+
+| Variable | Version | SHA-256 starts with |
+|---|---|---|
+| `FW89_FULLFLASH_EL71` | v45 | 467c166b298472b6 |
+| `FW89_FULLFLASH_E71` | v45 | 39a9e1edf510b1f8 |
+| `FW89_FULLFLASH_S75` | v40 lg1 | ac28e7b1744c4413 |
+| `FW89_FULLFLASH_S68` | v52 | e4294886869d6e9e |
+| `FW89_FULLFLASH_S66` | any | |
+| `FW89_FULLFLASH_S65` | v58 | 1b472c2922276824 |
+| `FW89_FULLFLASH_SP65` | any | afbbdd0c2c444787 |
+| `FW89_FULLFLASH_CX65` | v50 | 95392af803588dd4 |
+| `FW89_FULLFLASH_CX70` | v56 | b5febbb693423475 |
+| `FW89_FULLFLASH_M65` | v58 | bdd9420d57ab6026 (its stock doesn't start in the emulator; FW89 does) |
+| `FW89_FULLFLASH_C65` | v56 | eadf85a1ad774a70 |
+| `FW89_FULLFLASH_C6V` | any | cda551c02adea723 |
+| `FW89_FULLFLASH_C72` | v22 | 147d984a4ec7e21a |
+| `FW89_FULLFLASH_SL65` | v53 | fc58228cdcb9c9ef |
+| `FW89_FULLFLASH_C75` | v24 | dff97aed2fc5de7c |
+| `FW89_FULLFLASH_ME75` | v22 | c6fd9aaba833e241 |
+| `FW89_FULLFLASH_CF75` | v23 | 445b2fa47a6c2a78 |
+| `FW89_FULLFLASH_CX75` | v25 | 5b8c2400e73d14f9 |
+| `FW89_FULLFLASH_M75` | the other of the two known stocks | 81f0bdcb4d5c9bf3 |
+| `FW89_FULLFLASH_SK65` | v50, 64 MiB | 565caf75113fdf7a |
+| `FW89_FULLFLASH_SK65RU` | as `SK65`, for the Russian keyboard's test | the same file |
+| `FW89_SGOLD_DUMPS` | folders, separated by `:`, with one dump per SGOLD model (`sgold-boards`), and for `sgold-noffs` one whose stock keeps a volume where FW89's image goes, such as a CX65 sw50 | 252a933eee6a66be (that CX65) |
+
+The emulator has devices for all of them; `siemens-sp65` and `siemens-c6v` are derived from the S65's
+and C65's.
 
 ## Emulator tests in check.sh
 
