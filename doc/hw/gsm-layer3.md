@@ -19,6 +19,15 @@ air: there is no 2G network to test on.
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
 
+## What the phone says about itself
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Voice group and broadcast calls | not supported, in every classmark 2 | A0F019A8, A0F018A0 |
+| Classmark 3 available | always set | A0F019A8, A0F018A0 |
+| CM service prompt | supported; FW89 says no, as it doesn't handle one | A0F019A8 |
+| Revision | 2 when the cell's system information is of release 99, else 1. FW89 always says 1 | A0F019A8 |
+
 ## Location updating
 
 | Subject | What the stock does | Addresses |
