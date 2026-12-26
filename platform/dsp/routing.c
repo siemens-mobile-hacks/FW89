@@ -397,7 +397,8 @@ static int open_locked(enum audio_route_user user, const struct audio_route_conf
 	uint8_t sel[RS_SELECTORS];
 	int device, ret;
 
-	if (u->open || rt.users[AUDIO_ROUTE_CALL].open || (user == AUDIO_ROUTE_CALL && open_users()))
+	if (u->open || rt.users[AUDIO_ROUTE_CALL].open || rt.users[AUDIO_ROUTE_TONE].open ||
+	        ((user == AUDIO_ROUTE_CALL || user == AUDIO_ROUTE_TONE) && open_users()))
 		return -EBUSY;
 	if ((ret = route_select(user, c, atomic_load(&headset), sel, &device)) < 0)
 		return ret;
@@ -506,6 +507,44 @@ int audio_route_call(const struct audio_call *call) {
 		now.level = 0;
 		dsp_power_release();
 	}
+	return ret;
+}
+
+int audio_route_tone_open(enum audio_output output, unsigned int step, struct audio_tone *tone) {
+	const struct audio_route_config cfg = {
+	        .output = output, .rate = 8000, .channels = 1, .step = step};
+
+	/* The words the scripts keep for the generator on these routes (srt.md fact 11). */
+	*tone = (struct audio_tone){.param = {2048, 16384}, .rate = 8000};
+	if (rt.users[AUDIO_ROUTE_CALL].open) {
+		tone->param[1] = 32767;
+		tone->in_call = true;
+		return 0;
+	}
+	int ret = dsp_power_hold();
+	if (ret < 0)
+		return ret;
+	ret = audio_route_open(AUDIO_ROUTE_TONE, &cfg);
+	if (ret < 0) {
+		audio_route_close(AUDIO_ROUTE_TONE);
+		dsp_power_release();
+	}
+	return ret;
+}
+
+int audio_route_tone(const int16_t block[9]) {
+	uint16_t w[10] = {(uint16_t)-9}; /* a negative count changes the module in place */
+
+	for (unsigned int i = 0; i < 9; i++)
+		w[1 + i] = (uint16_t)block[i];
+	return dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, w, 10);
+}
+
+int audio_route_tone_close(void) {
+	if (!rt.users[AUDIO_ROUTE_TONE].open)
+		return 0;
+	int ret = audio_route_close(AUDIO_ROUTE_TONE);
+	dsp_power_release();
 	return ret;
 }
 

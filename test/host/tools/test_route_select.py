@@ -23,7 +23,8 @@ NAMES = dict(a.SELECTORS)
 ORDER = [name for name, _ in a.SELECTORS[1:]]
 LOUDSPEAKER, HEADSET = 0x50, 0x53  # the gain registers
 MUTE = 0x39
-FORMATS = {'pcm': 'PCM0', 'midi': 'SSE160', 'call': 'Call', 'record': 'AMR'}
+FORMATS = {'pcm': 'PCM0', 'midi': 'SSE160', 'call': 'Call', 'record': 'AMR',
+           'tone': 'SRTDSP'}
 RATES = {8000: 'Freq08', 16000: 'Freq16', 32000: 'Freq32', 44100: 'Freq44', 48000: 'Freq48'}
 
 
@@ -53,10 +54,11 @@ def wanted(user, output, headset, muted, rate, channels, step):
     """The selectors by name, or None for a combination that must be refused."""
     if rate not in RATES or channels not in (1, 2):
         return None
-    if user != 'call' and (output == 'earpiece' or muted):
+    if output == 'earpiece' and user not in ('call', 'tone') or muted and user != 'call':
         return None
     if output == 'headset' and headset == 'cable':
-        output = {'call': 'earpiece', 'record': 'speaker'}.get(user, output)
+        output = {'call': 'earpiece', 'tone': 'earpiece',
+                  'record': 'speaker'}.get(user, output)
     want = {'Format': FORMATS[user], 'Action': 'PlaySpk', 'Volume': f'Step{step - 1}',
             'SMVoice': RATES[rate], 'SampleChn': 'Stereo' if channels == 2 else 'Mono'}
     if user == 'record':
@@ -65,7 +67,7 @@ def wanted(user, output, headset, muted, rate, channels, step):
         want['Action'] = 'PlayWired'
     if output == 'headset':
         want['WiredAcc'] = 'HsetMono' if headset == 'mono' else 'HsetSt'
-    if user == 'call' and output == 'speaker':
+    if user in ('call', 'tone') and output == 'speaker':
         want['MMiOpt'] = 'StdHdsfre'
     if muted:
         want['AudioMute'] = 'Uplink'
@@ -196,6 +198,35 @@ class StockScripts(unittest.TestCase):
                 wired = output == 'headset' and headset != 'cable'
                 self.assertEqual(gains(on).get(HEADSET, MUTE) < MUTE, wired)
                 self.assertEqual(set(gains(off).values()) | {MUTE}, {MUTE})
+
+    def test_tones(self):
+        """A tone's own route holds the DSP's generator, silent until its notes come, and opens the
+        amplifier a call has there, never louder than the call's."""
+        for board, script, key, sel in self.each('tone'):
+            _, output, headset, muted, rate, channels, step = key
+            if (rate, channels) != (8000, 1):
+                continue
+            on, off = run(script, sel, ('on', 'off'))
+            in_call = gains(run(script, self.call(output, headset, step=step), ('on',))[0])
+            with self.subTest(board=board, key=key):
+                self.assertGreaterEqual(graph(on), 1)
+                for reg in (LOUDSPEAKER, HEADSET):
+                    self.assertGreaterEqual(gains(on).get(reg, MUTE), in_call.get(reg, MUTE))
+                self.assertEqual(microphone(off), 1)
+                self.assertEqual(set(gains(off).values()) | {MUTE}, {MUTE})
+
+    def test_a_tone_joins_a_call(self):
+        """In a call the generator is there already: the join sends nothing."""
+        for board, path in fullflashes():
+            script = a.load(path)[0]
+            for output in ('earpiece', 'speaker', 'headset'):
+                sim = a.Sim(script, list(self.call(output)))
+                sim.request(a.ENTRIES['on'])
+                sim.sel = list(self.rows[('tone', output, 'stereo', 0, 8000, 1, 9)])
+                sim.events = []
+                sim.request(a.ENTRIES['e12'])
+                with self.subTest(board=board, output=output):
+                    self.assertEqual(audible(sim.events), ([], {}))
 
     def test_earpiece_is_quieter_than_the_loudspeaker(self):
         """Where one register sets both, the earpiece's gain is far below the loudspeaker's."""

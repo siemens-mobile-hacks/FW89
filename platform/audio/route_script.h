@@ -62,6 +62,7 @@ enum {
 	RS_FORMAT_SSE160 = 4,
 	RS_FORMAT_ADPCM0 = 8,
 	RS_FORMAT_PCM0 = 10,
+	RS_FORMAT_SRTDSP = 12,
 	RS_MMI_HANDSFREE = 2, /* 1 and 3, the alternatives, are empty on every phone (fact 66) */
 	RS_MUTE_UPLINK = 1,
 	RS_WIRED_HSET_MONO = 7,

@@ -121,6 +121,17 @@ foreach(board el71 s75)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# The ringer's PWM on fake/pmb887x.h's register file.
+add_executable(test_pmic_ringin fake/test_pmic_ringin.c "${FW89_ROOT}/hal/src/pmic/pmic_ringin.c")
+set_target_properties(test_pmic_ringin PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_pmic_ringin PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_pmic_ringin PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_pmic_ringin PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_pmic_ringin COMMAND test_pmic_ringin)
+
 # FW89's crash sound on a fake bus (doc/hw/pmic.md "Crash sound"): flash image and RAM boot.
 foreach(variant flash ramboot)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")

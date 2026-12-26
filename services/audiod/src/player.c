@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include <midi/midi.h>
+#include <srt/srt.h>
 
 #include "audiod/flac_dsp.h"
 #include "audiod/feed.h"
@@ -152,9 +153,10 @@ struct player {
 	struct audiod_beep_gen beep;
 	int beep_req; /* a beep's id and level, a tone's value | BEEP_REQ_TONE, -1 for none */
 	bool beep_off; /* the beep that sounds ends; the output thread mixes it without the lock */
-	bool srt_pending; /* an SRT request waits for the output thread */
-	uint32_t srt_req;  /* AUDIOD_SRT()'s value; 0 stops the tone */
-	bool srt_on;       /* a tone plays: the next playback stops it first */
+	bool tone_pending;           /* tone_req waits for the output thread */
+	struct player_tone tone_req; /* without words and number: only stop the tone */
+	bool tone_on;                /* `tone` plays, or its route is still open */
+	struct player_tone tone;
 	bool no_click;     /* the output has no key click: key beeps are the software's */
 	int click_err;     /* the last key click's error, logged when it changes */
 	int16_t *blk;
@@ -1123,13 +1125,13 @@ static bool sink_lost(const struct player *p) {
 	return p->sink && p->cfg.out->preferred_rate() != p->sink;
 }
 
-static bool srt_stop(struct player *p) {
-	if (!p->srt_on)
+static bool tone_stop(struct player *p) {
+	if (!p->tone_on)
 		return false;
 	pthread_mutex_unlock(&p->mu);
-	p->cfg.out->srt(p->cfg.out_ctx, 0);
+	p->cfg.out->tone(p->cfg.out_ctx, NULL);
 	pthread_mutex_lock(&p->mu);
-	p->srt_on = false;
+	p->tone_on = false;
 	return true;
 }
 
@@ -1141,7 +1143,7 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	int err;
 
 	out_stop(p);
-	srt_stop(p);
+	tone_stop(p);
 	unsigned int output = p->output, step = p->vol.step, channels = p->pi.channels;
 	uint16_t gain = output_gain(p);
 
@@ -1412,9 +1414,42 @@ static void capture_block(struct player *p) {
 }
 
 /* Called with mu held, both at submission and after waiting for output. */
-static bool srt_busy(struct player *p) {
+static bool tone_blocked(struct player *p) {
 	return p->state == AUDIOD_PLAYING || p->midi_on || p->beep_req >= 0 ||
 	       audiod_beep_active(&p->beep);
+}
+
+/* The tone's part of a round of the output loop; false: nothing of it to do. A tone plays alone,
+ * and in a connected call only a call's own does, into its route. */
+static bool tone_step(struct player *p, bool in_call) {
+	if (p->tone_pending && (p->tone_req.call || !in_call)) {
+		if (tone_stop(p) || (p->tone_req.call && out_stop(p)))
+			return true;
+		if (p->tone_req.call && p->midi_on) {
+			midi_out_stop(p);
+			return true;
+		}
+		const struct player_tone t = p->tone_req;
+
+		p->tone_pending = false;
+		if ((!t.words && !t.number) || (!t.call && tone_blocked(p)))
+			return true;
+		pthread_mutex_unlock(&p->mu);
+		int err = p->cfg.out->tone(p->cfg.out_ctx, &t);
+		pthread_mutex_lock(&p->mu);
+		p->tone_on = err == 0;
+		p->tone = t;
+		if (err)
+			printf("audiod: tone %d\n", err);
+		return true;
+	}
+	if (!p->tone_on || (!in_call && p->beep_req >= 0))
+		return false;
+	if ((!p->tone.call && tone_blocked(p)) || !p->cfg.out->tone_active(p->cfg.out_ctx))
+		return tone_stop(p);
+	if (!deliver(p))
+		timed_wait(&p->out_cv, &p->mu, 20);
+	return true;
 }
 
 /* The output loop runs above the decoder, the UI and audiod's service: going round without a wait
@@ -1466,7 +1501,7 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (p->cap_wanted && !p->cap_on && !voice.level && !p->voice_wanted) {
-			if (out_stop(p) || srt_stop(p))
+			if (out_stop(p) || tone_stop(p))
 				continue;
 			if (p->midi_on) {
 				midi_out_stop(p);
@@ -1483,8 +1518,19 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (voice_differs(p, &voice)) {
-			if (out_stop(p) || srt_stop(p))
+			const bool moves = !voice.level || !p->voice_wanted ||
+			                   voice.output != p->voice.output || voice.muted != p->voice.muted;
+
+			if (out_stop(p))
 				continue;
+			if (moves && p->tone_on) {
+				if (voice.level && p->voice_wanted && p->tone.endless && !p->tone_pending) {
+					p->tone_req = p->tone;
+					p->tone_pending = true;
+				}
+				tone_stop(p);
+				continue;
+			}
 			if (p->midi_on) {
 				midi_out_stop(p);
 				continue;
@@ -1500,6 +1546,8 @@ static void *output_main(void *arg) {
 			pthread_mutex_lock(&p->mu);
 			continue;
 		}
+		if (tone_step(p, voice.level != 0))
+			continue;
 		if (voice.level) {
 			pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
@@ -1520,29 +1568,12 @@ static void *output_main(void *arg) {
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
-		/* A stock SRT tone (doc/hw/srt.md): alone; nothing else plays meanwhile. */
-		if (p->srt_pending && p->cfg.out->srt) {
-			uint32_t value = p->srt_req;
-
-			p->srt_pending = false;
-			if (value && srt_busy(p))
-				continue; /* playback started after submission */
-			pthread_mutex_unlock(&p->mu);
-			int err = value ?
-			          p->cfg.out->srt(p->cfg.out_ctx, value | p->vol.step << 20) :
-			          p->cfg.out->srt(p->cfg.out_ctx, 0);
-			pthread_mutex_lock(&p->mu);
-			p->srt_on = value && err == 0;
-			if (err)
-				printf("audiod: srt %d\n", err);
-			continue;
-		}
 		if (p->beep_off) {
 			p->beep_off = false;
 			audiod_beep_init(&p->beep);
 		}
-		if (p->beep_req >= 0)
-			srt_stop(p);
+		if (p->beep_req >= 0 && !p->tone.call)
+			tone_stop(p);
 		/* The phone's key click is the stock's: over anything that plays. */
 		if (p->beep_req >= 0 && !(p->beep_req & BEEP_REQ_TONE) &&
 		    (unsigned int)p->beep_req % 256u == AUDIOD_BEEP_KEY && p->cfg.out->key_click &&
@@ -1564,6 +1595,8 @@ static void *output_main(void *arg) {
 			p->click_err = err;
 			continue;
 		}
+		if (p->beep_req >= 0)
+			tone_stop(p);
 		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {
 			if (p->beep_req >= 0)
 				synth_beep(p);
@@ -1780,6 +1813,7 @@ static void *output_main(void *arg) {
 		capture_end(p, 0);
 	out_stop(p);
 	midi_out_stop(p);
+	tone_stop(p);
 	pthread_mutex_unlock(&p->mu);
 	if (voice.level) {
 		voice.level = 0;
@@ -2396,7 +2430,7 @@ void player_voice(struct player *p, bool active, unsigned int output, bool muted
 	p->voice.muted = muted;
 	if (active) {
 		p->beep_req = -1;
-		p->srt_pending = false;
+		p->tone_pending = p->tone_pending && p->tone_req.call;
 		if (p->cap_wanted && p->cap_wanted != p->cap_on) {
 			audiod_capture_end(p->cap_wanted, -EINTR);
 			audiod_capture_unref(p->cap_wanted);
@@ -2595,21 +2629,37 @@ int player_tone(struct player *p, uint32_t tone) {
 	return 0;
 }
 
-int player_srt(struct player *p, uint32_t value) {
-	if (!p->cfg.out->srt)
+static int tone_request(struct player *p, const struct player_tone *t) {
+	if (!p->cfg.out->tone)
 		return -ENOSYS;
-	if (value & ~(0xFFFFu | 0x3u << 16))
-		return -EINVAL;
 	pthread_mutex_lock(&p->mu);
-	if (value && srt_busy(p)) {
+	if (!t->call && (t->words || t->number) && tone_blocked(p)) {
 		pthread_mutex_unlock(&p->mu);
 		return -EBUSY;
 	}
-	p->srt_req = value;
-	p->srt_pending = true;
+	p->tone_req = *t;
+	p->tone_pending = true;
 	pthread_cond_broadcast(&p->out_cv);
 	pthread_mutex_unlock(&p->mu);
 	return 0;
+}
+
+int player_srt(struct player *p, uint32_t value) {
+	if (value & ~(0xFFFFu | 0x3u << 16))
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	const struct player_tone t = {.number = (uint16_t)value,
+	        .target = value >> 16 ? (uint8_t)(value >> 16) : SRT_TARGET_RINGER,
+	        .output = (uint8_t)p->output,
+	        .step = (uint8_t)p->vol.step};
+	pthread_mutex_unlock(&p->mu);
+	return tone_request(p, &t);
+}
+
+int player_call_tone(struct player *p, const struct player_tone *tone) {
+	static const struct player_tone none = {.call = true};
+
+	return tone_request(p, tone ? tone : &none);
 }
 
 static void status_locked(struct player *p, struct audiod_status *st) {

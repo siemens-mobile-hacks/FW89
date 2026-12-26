@@ -10,9 +10,11 @@
 #include "route_select.h"
 
 int main(void) {
-	static const char *const users[AUDIO_ROUTE_USERS] = {
-	        [AUDIO_ROUTE_PCM] = "pcm", [AUDIO_ROUTE_MIDI] = "midi", [AUDIO_ROUTE_CALL] = "call",
-	        [AUDIO_ROUTE_RECORD] = "record"};
+	static const char *const users[AUDIO_ROUTE_USERS] = {[AUDIO_ROUTE_PCM] = "pcm",
+	        [AUDIO_ROUTE_MIDI] = "midi",
+	        [AUDIO_ROUTE_CALL] = "call",
+	        [AUDIO_ROUTE_RECORD] = "record",
+	        [AUDIO_ROUTE_TONE] = "tone"};
 	static const char *const outputs[] = {[AUDIO_SPEAKER] = "speaker", [AUDIO_HEADSET] = "headset",
 	        [AUDIO_EARPIECE] = "earpiece"};
 	static const char *const headsets[] = {[AUDIO_HEADSET_STEREO] = "stereo",

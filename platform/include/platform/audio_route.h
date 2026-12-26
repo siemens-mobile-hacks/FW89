@@ -25,7 +25,7 @@
 enum audio_output {
 	AUDIO_SPEAKER,
 	AUDIO_HEADSET,
-	AUDIO_EARPIECE, /* calls only */
+	AUDIO_EARPIECE, /* calls and their tones only */
 };
 
 /* The wired headset's kind, which the script has routes of its own for. */
@@ -45,6 +45,7 @@ enum audio_route_user {
 	AUDIO_ROUTE_MIDI, /* platform/dsp midi.c, the wavetable synth */
 	AUDIO_ROUTE_CALL, /* exclusive, managed by audio_route_call() */
 	AUDIO_ROUTE_RECORD, /* platform/dsp mic.c, the microphone (the stock's sound recorder) */
+	AUDIO_ROUTE_TONE,   /* exclusive, managed by audio_route_tone_open() */
 	AUDIO_ROUTE_USERS,
 };
 
@@ -88,6 +89,22 @@ static inline unsigned int audio_call_step(unsigned int level) {
 
 	return steps[level < 1 ? 0 : (level > AUDIO_CALL_LEVELS ? AUDIO_CALL_LEVELS : level) - 1];
 }
+
+/*
+ * The DSP's tone generator (doc/hw/srt.md fact 20), a module of the graph. During a call it is the
+ * call's own, in the call's output and level; otherwise audio_route_tone_open() sets up a route for
+ * it alone, -EBUSY while anything else has one. *tone gets what lib/srt's block needs. audiod's
+ * output thread calls all three.
+ */
+struct audio_tone {
+	int16_t param[2];
+	uint16_t rate; /* Hz */
+	bool in_call;
+};
+int audio_route_tone_open(enum audio_output output, unsigned int step, struct audio_tone *tone);
+int audio_route_tone(const int16_t block[9]);
+int audio_route_tone_close(void);
+
 /*
  * The stock's click on a key press, the PMIC's key-click generator (doc/hw/pmic.md fact 42):
  * every SGOLD2 phone has it (fact 44). 0 or a negative errno. audiod's output thread calls it.
@@ -106,7 +123,7 @@ int audio_route_srt_gain_get(uint8_t *gain);
 int audio_route_srt_mono_get(uint8_t *mono);
 int audio_route_srt_gain_set(uint8_t gain);
 int audio_route_srt_mono_set(uint8_t mono);
-/* A ringer note's period (note x 1.024 ms) or silence for 0. */
+/* A ringer note in Hz, or silence for 0. */
 int audio_route_srt_ringer(unsigned int note);
 
 /* Bluetooth digital gain in Q15. Level 0 mutes and 20 is unity. */

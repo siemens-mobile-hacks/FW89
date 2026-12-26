@@ -15,8 +15,6 @@
 
 #include "stream.h"
 
-#include "stream.h"
-
 #define PMIC_GAIN_0 0x40u
 #define PMIC_MONO   0x42u
 

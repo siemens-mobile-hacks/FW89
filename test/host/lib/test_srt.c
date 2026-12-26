@@ -228,14 +228,14 @@ static void test_records(void) {
 enum { OP_END };
 
 struct log {
-	char text[64][40];
+	char text[64][64];
 	unsigned int n;
 	uint32_t ms[64];
 };
 
 static void put(struct log *l, uint32_t ms, const char *s) {
 	if (l->n < 64) {
-		snprintf(l->text[l->n], 40, "%s", s);
+		snprintf(l->text[l->n], 64, "%s", s);
 		l->ms[l->n] = ms;
 		l->n++;
 	}
@@ -267,7 +267,7 @@ static int f_mono_get(void *ctx, uint8_t *v) {
 
 static int f_gain_set(void *ctx, uint8_t v) {
 	struct fake *f = ctx;
-	char s[40];
+	char s[64];
 
 	f->gain = v;
 	snprintf(s, sizeof(s), "gain %u", v);
@@ -277,7 +277,7 @@ static int f_gain_set(void *ctx, uint8_t v) {
 
 static int f_mono_set(void *ctx, uint8_t v) {
 	struct fake *f = ctx;
-	char s[40];
+	char s[64];
 
 	f->mono = v;
 	snprintf(s, sizeof(s), "mono %u", v);
@@ -287,7 +287,7 @@ static int f_mono_set(void *ctx, uint8_t v) {
 
 static int f_ringer(void *ctx, unsigned int note) {
 	struct fake *f = ctx;
-	char s[40];
+	char s[64];
 
 	snprintf(s, sizeof(s), note ? "ring %u" : "ring off", note);
 	put(&f->l, f->now, s);
@@ -304,17 +304,14 @@ static int f_vibra(void *ctx, uint32_t ms) {
 
 static int f_dsp(void *ctx, const int16_t block[9]) {
 	struct fake *f = ctx;
-	char s[40];
+	char s[64];
 
-	snprintf(s, sizeof(s), "dsp %d %d %d", block[1], block[3], block[5]);
+	CHECK_INT(block[0], 7);
+	CHECK(block[1] == 2048 && block[2] == 16384);
+	snprintf(s, sizeof(s), "dsp %d,%d,%d %d,%d,%d", block[3], block[4], block[5], block[6],
+	        block[7], block[8]);
 	put(&f->l, f->now, s);
 	return 0;
-}
-
-static void f_dsp_off(void *ctx) {
-	struct fake *f = ctx;
-
-	put(&f->l, f->now, "dsp off");
 }
 
 static void f_ended(void *ctx, enum srt_end end, uint32_t elapsed) {
@@ -327,9 +324,14 @@ static void f_ended(void *ctx, enum srt_end end, uint32_t elapsed) {
 }
 
 static const struct srt_out fake_out = {
-	.gain_get = f_gain_get, .mono_get = f_mono_get, .gain_set = f_gain_set,
-	.mono_set = f_mono_set, .ringer = f_ringer, .vibra = f_vibra, .dsp = f_dsp,
-	.dsp_off = f_dsp_off, .ended = f_ended,
+        .gain_get = f_gain_get,
+        .mono_get = f_mono_get,
+        .gain_set = f_gain_set,
+        .mono_set = f_mono_set,
+        .ringer = f_ringer,
+        .vibra = f_vibra,
+        .dsp = f_dsp,
+        .ended = f_ended,
 };
 
 static int f_count_ringer(void *ctx, unsigned int note) {
@@ -361,32 +363,34 @@ static void test_player_ringer(void) {
 	/* A note of 2500 ms and an end at once: 541 ticks, 2496 ms. */
 	static const uint16_t once[] = {0x1A9, 2500, 0xFFF9, 1};
 	static const uint16_t bad[] = {0x1A9, 100, 0xFFF2, 0};
-	static const uint16_t loud[] = {0xFA1, 100, 0xFFFB, 0};
+	static const uint16_t loud[] = {4000, 100, 0xFFFB, 0};
+	static const uint16_t chord[] = {0xFFF6, 2, 425, 50, 100, 1000, 4000, 100};
 	static const uint16_t thrice[] = {0xFFFA, 0, 1, 100, 0xFFF9, 3};
 	struct srt_player p;
 	struct fake f, g = {.gain = 0x10, .mono = 4};
-	struct srt_route route = {.target = SRT_TARGET_RINGER, .gain = 0x10};
+	struct srt_route route = {.target = SRT_TARGET_RINGER,
+	        .gain = 0x10,
+	        .dsp_param = {2048, 16384},
+	        .dsp_volume = 100};
 
 	memset(&f, 0, sizeof(f));
 	CHECK_INT(srt_player_start(&p, (const uint8_t *)loop, 8, &route, &fake_out, &f), 0);
 	CHECK_INT(f.l.n, 4);
 	CHECK_STR(f.l.text[0], "gain 57"); /* the ringer path on, as the stock writes it */
 	CHECK_STR(f.l.text[1], "mono 4");
-	CHECK_STR(f.l.text[2], "gain 16"); /* the target gain at once: no crescendo table */
+	CHECK_STR(f.l.text[2], "gain 16"); /* the target gain at once: no rise asked for */
 	CHECK_STR(f.l.text[3], "ring 425");
 	CHECK(p.active);
 	CHECK_INT(srt_player_next_deadline(&p), 198);
 	run(&p, &f, 197);
 	CHECK_INT(f.l.n, 4);
 	run(&p, &f, 199);
-	CHECK_INT(f.l.n, 6);
+	CHECK_INT(f.l.n, 5);
 	CHECK_STR(f.l.text[4], "ring off");
-	CHECK_STR(f.l.text[5], "gain 16"); /* the stock sets the gain again at every note */
-	run(&p, &f, 400); /* the pause ends: the ringer was off; the gain, then the note */
-	CHECK_INT(f.l.n, 8);
-	CHECK_STR(f.l.text[6], "gain 16");
-	CHECK_INT(f.l.ms[6], 396);
-	CHECK_STR(f.l.text[7], "ring 425");
+	run(&p, &f, 400); /* the gain is set once a tone, not once a note */
+	CHECK_INT(f.l.n, 6);
+	CHECK_STR(f.l.text[5], "ring 425");
+	CHECK_INT(f.l.ms[5], 396);
 	CHECK(p.active);
 	CHECK_INT(srt_player_clock(&p, 100000, 4), 0); /* the budget ends the pass; it loops on */
 	CHECK(p.active);
@@ -432,7 +436,7 @@ static void test_player_ringer(void) {
 	CHECK_INT(f.end, SRT_END_FAILED);
 	CHECK_INT(f.mono, 4);
 
-	/* A word above 0xFA0 is not played; the tone goes on to its end. */
+	/* 4000 Hz is refused as on the stock; the tone goes on to its end. */
 	memset(&f, 0, sizeof(f));
 	CHECK_INT(srt_player_start(&p, (const uint8_t *)loud, 4, &route, &fake_out, &f), 0);
 	CHECK_INT(p.ringer_on, 0);
@@ -448,17 +452,28 @@ static void test_player_ringer(void) {
 	CHECK_INT(f.end, SRT_END_DONE);
 	CHECK_INT(f.elapsed, 288);
 
-	/* The DSP-only target: no ringer path, the gain, the block, no MONO_CONTROL at the end. */
+	/* The DSP-only target touches no PMIC register: the ringer's path stays off. */
 	memset(&f, 0, sizeof(f));
 	route.target = SRT_TARGET_DSP;
 	CHECK_INT(srt_player_start(&p, (const uint8_t *)once, 4, &route, &fake_out, &f), 0);
-	CHECK_INT(f.l.n, 2);
-	CHECK_STR(f.l.text[0], "gain 16");
-	CHECK_STR(f.l.text[1], "dsp 0 425 0");
+	CHECK_INT(f.l.n, 1);
+	CHECK_STR(f.l.text[0], "dsp 30958,0,0 10735,0,0");
 	run(&p, &f, 3000);
 	CHECK(!p.active);
-	CHECK_INT(f.mono, 0);
-	CHECK_STR(f.l.text[f.l.n - 2], "dsp off");
+	CHECK_INT(f.l.n, 3);
+	CHECK_STR(f.l.text[1], "dsp 0,0,0 0,0,0");
+	CHECK_STR(f.l.text[2], "ended");
+
+	/* The volume is on the first values alone, 50 Hz and less is no voice, and one refused voice
+	 * silences its note. */
+	memset(&f, 0, sizeof(f));
+	route.dsp_volume = 50;
+	CHECK_INT(srt_player_start(&p, (const uint8_t *)chord, 8, &route, &fake_out, &f), 0);
+	CHECK_STR(f.l.text[0], "dsp 30958,0,0 5367,0,0");
+	run(&p, &f, 150);
+	CHECK(p.active && !p.dsp_on);
+	CHECK_INT(f.l.n, 2);
+	srt_player_stop(&p);
 
 	/* Without the DSP callback the synthesizer is silent; the ringer alone needs less. */
 	memset(&f, 0, sizeof(f));
@@ -472,52 +487,54 @@ static void test_player_ringer(void) {
 	CHECK_INT(srt_player_start(&p, (const uint8_t *)once, 4, &route, &plain_out, &f), -EBADMSG);
 }
 
-static void test_player_crescendo_vibra(void) {
-	/* Gain codes fall towards the target: a ramp starts at code 18 and each tick takes the next,
-	 * not below the target; a note that begins while the current gain is still above the target
-	 * starts the ramp again (A06E6A1A). */
-	static const uint8_t ramp[19] = {15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 20, 25, 30,
-	                                 35, 40, 45, 50, 57};
-	static const uint16_t tone[] = {0xFFF1, 500, 100, 500, 0xFFFB, 0};
+/* The rise goes on over the notes: its steps come every 97 ms from the tone's start. */
+static void test_player_rise_vibra(void) {
+	static const uint8_t steps[] = {28, 28, 28, 28, 28, 28, 28, 28, 27, 26, 24, 23, 21, 20};
+	static const uint16_t tone[] = {0xFFF1, 500, 100, 500, 100, 1000, 0xFFFB, 0};
 	struct srt_player p;
 	struct fake f;
-	struct srt_route route = {.target = SRT_TARGET_RINGER, .gain = 20, .crescendo = &ramp};
+	struct srt_route route = {.target = SRT_TARGET_RINGER, .gain = 20, .rise = true};
+	unsigned int step = 0;
 
 	memset(&f, 0, sizeof(f));
-	CHECK_INT(srt_player_start(&p, (const uint8_t *)tone, 6, &route, &fake_out, &f), 0);
+	CHECK_INT(srt_player_start(&p, (const uint8_t *)tone, 8, &route, &fake_out, &f), 0);
+	run(&p, &f, 5000);
+	CHECK(!p.active);
 	CHECK_STR(f.l.text[0], "gain 57");
 	CHECK_STR(f.l.text[1], "mono 4");
-	CHECK_STR(f.l.text[2], "gain 57");
-	CHECK_STR(f.l.text[3], "vibra");
-	run(&p, &f, 497);
-	CHECK(p.vibra_on);
-	CHECK_INT(p.ramp_step, 13);
-	CHECK_STR(f.l.text[f.l.n - 1], "gain 30");
-	CHECK_INT(f.l.ms[f.l.n - 1], 485);
-	run(&p, &f, 499);
-	CHECK_STR(f.l.text[f.l.n - 3], "vibra off");
-	CHECK_STR(f.l.text[f.l.n - 2], "gain 57"); /* the ramp from its top again */
-	CHECK_STR(f.l.text[f.l.n - 1], "ring 100");
-	CHECK_INT(f.l.ms[f.l.n - 1], 498);
-	run(&p, &f, 2000);
-	CHECK(!p.active);
-	CHECK_STR(f.l.text[f.l.n - 3], "ring off");
-	CHECK_INT(f.l.ms[f.l.n - 3], 996);
-	CHECK_INT(p.ramp_step, 0);
-	CHECK_INT(p.gain_now, 30);
-	CHECK_INT(f.end, SRT_END_DONE);
-	CHECK_INT(f.elapsed, 996);
+	for (unsigned int i = 2; i < f.l.n; i++) {
+		unsigned int g;
 
-	/* The target at the ramp's top: one write, no ramp. */
-	memset(&f, 0, sizeof(f));
-	route.gain = 57;
-	CHECK_INT(srt_player_start(&p, (const uint8_t *)tone, 6, &route, &fake_out, &f), 0);
-	CHECK_INT(f.l.n, 2);
-	CHECK_STR(f.l.text[0], "gain 57");
-	CHECK_STR(f.l.text[1], "vibra");
-	CHECK_INT(p.ramp_deadline, 0);
-	run(&p, &f, 2000);
+		if (sscanf(f.l.text[i], "gain %u", &g) != 1)
+			continue;
+		CHECK(step < sizeof(steps));
+		if (step >= sizeof(steps))
+			break;
+		CHECK_INT(g, steps[step]);
+		CHECK_INT(f.l.ms[i], step * SRT_RISE_MS);
+		step++;
+	}
+	CHECK_INT(step, sizeof(steps));
+	CHECK_STR(f.l.text[3], "vibra");
 	CHECK_INT(f.end, SRT_END_DONE);
+	CHECK_INT(f.elapsed, 498 + 498 + 996);
+
+	/* The loudest level takes all 18 steps, one quieter than the rise's start none. */
+	memset(&f, 0, sizeof(f));
+	route.gain = 0;
+	CHECK_INT(srt_player_start(&p, (const uint8_t *)tone, 8, &route, &fake_out, &f), 0);
+	run(&p, &f, 18 * SRT_RISE_MS);
+	CHECK_INT(p.gain_now, 8);
+	run(&p, &f, 18 * SRT_RISE_MS + 1);
+	CHECK_INT(p.gain_now, 0);
+	CHECK_INT(p.ramp_deadline, 0);
+	srt_player_stop(&p);
+	memset(&f, 0, sizeof(f));
+	route.gain = 40;
+	CHECK_INT(srt_player_start(&p, (const uint8_t *)tone, 8, &route, &fake_out, &f), 0);
+	CHECK_STR(f.l.text[2], "gain 40");
+	CHECK_INT(p.ramp_deadline, 0);
+	srt_player_stop(&p);
 }
 
 static void test_stock_table(void) {
@@ -554,8 +571,8 @@ static void test_stock_table(void) {
 		srt_reader_init(&r, w, n);
 		while (srt_next(&r, &ev) == 1 && ev.type == SRT_EV_NOTE && notes < 500) {
 			CHECK(ev.kind == SRT_NOTE_TONE || ev.kind == SRT_NOTE_PAUSE);
-			if (i == 4) /* tone 5: words above 0xFA0, which the stock does not play */
-				CHECK(ev.kind != SRT_NOTE_TONE || ev.freq[0] > SRT_MAX_FREQ);
+			if (i == 4) /* tone 5: frequencies above the limit, which the stock does not play */
+				CHECK(ev.kind != SRT_NOTE_TONE || ev.freq[0] >= SRT_FREQ_LIMIT);
 			notes++;
 		}
 		if (!loops)
@@ -589,7 +606,7 @@ int main(void) {
 	test_reader_commands();
 	test_records();
 	test_player_ringer();
-	test_player_crescendo_vibra();
+	test_player_rise_vibra();
 	test_stock_table();
 	return check_result("test_srt");
 }

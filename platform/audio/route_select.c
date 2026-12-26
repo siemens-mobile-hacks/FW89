@@ -30,17 +30,19 @@ int route_select(enum audio_route_user user, const struct audio_route_config *c,
 	        [AUDIO_ROUTE_MIDI] = RS_FORMAT_SSE160,
 	        [AUDIO_ROUTE_CALL] = RS_FORMAT_CALL,
 	        [AUDIO_ROUTE_RECORD] = RS_FORMAT_AMR,
+	        [AUDIO_ROUTE_TONE] = RS_FORMAT_SRTDSP,
 	};
 	const int rate = sm_voice(c->rate);
 	const bool call = user == AUDIO_ROUTE_CALL, record = user == AUDIO_ROUTE_RECORD;
+	const bool earpiece = call || user == AUDIO_ROUTE_TONE; /* the outputs a call has */
 	enum audio_output output = c->output;
 
 	if (rate < 0 || (c->channels != 1 && c->channels != 2) || output > AUDIO_EARPIECE ||
-	        (!call && (output == AUDIO_EARPIECE || c->muted)))
+	        (output == AUDIO_EARPIECE && !earpiece) || (c->muted && !call))
 		return -EINVAL;
 	/* The cable has no microphone, and no routes with one (facts 66 and 68). */
 	if (output == AUDIO_HEADSET && headset == AUDIO_HEADSET_CABLE) {
-		if (call)
+		if (earpiece)
 			output = AUDIO_EARPIECE;
 		else if (record)
 			output = AUDIO_SPEAKER;
@@ -55,7 +57,7 @@ int route_select(enum audio_route_user user, const struct audio_route_config *c,
 	} else {
 		sel[RS_SEL_ACTION - 1] = record ? RS_ACTION_RECORD : RS_ACTION_SPEAKER;
 	}
-	if (call && output == AUDIO_SPEAKER)
+	if (earpiece && output == AUDIO_SPEAKER)
 		sel[RS_SEL_MMI_OPT - 1] = RS_MMI_HANDSFREE;
 	if (c->muted)
 		sel[RS_SEL_AUDIO_MUTE - 1] = RS_MUTE_UPLINK;
