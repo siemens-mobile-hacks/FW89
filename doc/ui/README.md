@@ -1436,7 +1436,8 @@ snoozed; and one while the phone sleeps with its screen off.
   centre accepted the message. Only a Delivered report confirms receipt by the destination phone. A
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
-- The notice of a new message names the contact, else the number or the name the sender gave. The
+- The notice of a new message names the contact, else the number or the name the sender gave. A long
+  message has one, when all its parts are here, or a minute after the last one if some are missing. The
   envelope in the status bar stays until the list was in front, over a restart too.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the

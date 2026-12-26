@@ -629,6 +629,14 @@ the UI in [ui/README.md](ui/README.md#messages).
   exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. The first
   delete that makes room is reported to the network (RP-SMMA, `osmo_l23_sms_memory_available`) as soon
   as there is service, and the network then sends what it held back. An alphanumeric sender is a display name and can't be replied to.
+- A long message is told (`TELEPHONY_EVT_SMS`) once, when its last part is here, as on the stock. Of one whose
+  rest doesn't come, a part is told 60 s after the last that came, once; the stock never tells of it. Parts
+  follow each other within some 10 s, also on a call's slow channel, and what the network sends again
+  takes minutes. All parts are in the mailbox from the start, and the rest completes the message whenever it
+  comes. The parts not told yet are in `/data/fw89var/sms/untold` (their digests), so that a restart in that
+  minute doesn't lose the notice; the file is there only while a part waits.
+- A long class 0 message is put together in RAM (up to eight parts) and shown whole. After 60 s, or when another
+  one comes, it is shown with `…` for what is missing. What doesn't fit in 480 bytes is cut.
 - Debug console: `fw89 sms send NUMBER WORD`, `send2` (up to two parts), `send-report`, `get INDEX`
   (newest first, from 0), `sim N` (raw record, from 1), `sim-view N` (joined, from 0). They print
   numbers and texts: keep such logs private. The built-in cell can't carry SMS.
@@ -866,6 +874,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   network sends by itself (a balance after a call) appears with a sound.
 - **Voicemail notices** of the operator: the notice comes with a new voice message, and the tape icon in
   the status bar stays until the mailbox is empty.
+- **A long message received** sounds and shows its notice once, when all of it is there.
 - **Long and failing messages.** A message of several parts goes out faster than one part after the
   other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.
 - **Choosing the network by hand** (Settings → SIM and network). The list has the operators in reach,

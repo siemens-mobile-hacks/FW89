@@ -63,7 +63,8 @@
  *                        screen again
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
- *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work; or one
+ *                        arrives with a part behind it that isn't told
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
  *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
  *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)

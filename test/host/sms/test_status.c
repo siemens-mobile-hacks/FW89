@@ -111,6 +111,7 @@ void telephony_diag_poll(void) {}
 void telephony_diag_event(int k, const char *f, ...) { (void)k; (void)f; }
 void telephony_sms_start(void) {}
 void telephony_sms_publish(struct bus *b) { (void)b; }
+int telephony_sms_wait(void) { return -1; }
 void telephony_ussd_start(void) {}
 void telephony_ussd_publish(struct bus *b) { (void)b; }
 struct bus *bus_open(enum bus_endpoint e, unsigned d) { (void)e; (void)d; return NULL; }
