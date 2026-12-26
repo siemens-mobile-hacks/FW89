@@ -1266,8 +1266,10 @@ void files_options(fw89_screen *s) {
 	}
 	uint8_t ops[OPT_COUNT];
 	unsigned n = option_list(d, e, ops);
+	char path[FOP_PATH_MAX];
+	entry_path(path, sizeof(path), d, e->name);
 	const char *open =
-	        !e->dir && fw89_file_kind(e->name) == FW89_FILE_AUDIO ? "files.play" : "files.open";
+	        !e->dir && fw89_file_kind(path) == FW89_FILE_AUDIO ? "files.play" : "files.open";
 	for (unsigned i = 0; i < n; i++)
 		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);
 	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, option_chosen);

@@ -399,6 +399,7 @@ const char *tags_format_name(enum tags_format format) {
 	        "AMR",
 	        "AMR-WB",
 	        "MIDI",
+	        "SRT",
 	};
 	if ((unsigned)format >= TAGS_FMT_COUNT)
 		return names[0];
@@ -441,6 +442,8 @@ int tags_read(const struct tags_io *io, const struct tags_options *opt, struct t
 	else if (memcmp(h, "MThd", 4) == 0 ||
 	         (memcmp(h, "RIFF", 4) == 0 && memcmp(h + 8, "RMID", 4) == 0))
 		midi_parse(&c, off);
+	else if (memcmp(h, "SRTF\0", 6) == 0)
+		srt_parse(&c, off);
 	else if (memcmp(h + 4, "ftyp", 4) == 0)
 		mp4_parse(&c);
 	else if (memcmp(h, "ADIF", 4) == 0)

@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "srt/render.h"
 #include "srt/srt.h"
 
 /* --- The reader ------------------------------------------------------------------------------ */
@@ -600,6 +601,73 @@ static void test_stock_table(void) {
 	CHECK(total > 200);
 }
 
+#define NOTE (996 * 44100 / 1000) /* a note of 1000 ms: 216 of the stock's ticks */
+
+/* Zero crossings upwards, and the peak, of such a note. */
+static void measure(struct srt_render *r, unsigned int *hz, int *peak) {
+	static int16_t pcm[NOTE];
+	size_t n = 0, got;
+
+	while (n < NOTE && (got = srt_render(r, pcm + n, NOTE - n)) > 0)
+		n += got;
+	*hz = 0;
+	*peak = 0;
+	for (size_t i = 1; i < n; i++) {
+		*hz += pcm[i - 1] < 0 && pcm[i] >= 0;
+		if (abs(pcm[i]) > *peak)
+			*peak = abs(pcm[i]);
+	}
+}
+
+static void test_render(void) {
+	static const uint16_t tone[] = {440, 1000, SRT_NOTHING, 1000, 1000, 1000, 4500, 1000};
+	static const uint16_t endless[] = {SRT_MARKER, 0, 500, 3000, SRT_NOTHING, 4000, SRT_LOOP, 0};
+	static const uint16_t empty[] = {SRT_LOOP, 0};
+	const uint8_t *w = (const uint8_t *)tone;
+	struct srt_render r;
+	unsigned int hz;
+	int peak, quiet;
+	int16_t pcm[64];
+
+	srt_render_init(&r, w, 8, 44100);
+	measure(&r, &hz, &peak);
+	CHECK(hz >= 437 && hz <= 440 && peak > 8000 && peak < 20000);
+	measure(&r, &hz, &quiet);
+	CHECK(hz == 0 && quiet == 0);
+	measure(&r, &hz, &peak);
+	CHECK(hz >= 994 && hz <= 998 && peak > 8000 && peak < 20000);
+	measure(&r, &hz, &peak); /* above the limit: silent, as the stock's ringer */
+	CHECK(hz == 0 && peak == 0);
+	CHECK_INT(srt_render(&r, pcm, 64), 0);
+	CHECK_INT(srt_render_length(w, 8), 4 * 996);
+	CHECK_INT(srt_render_seek(&r, 2500), 2 * 996);
+	measure(&r, &hz, &peak);
+	CHECK(hz >= 994 && hz <= 998);
+	CHECK_INT(srt_render_seek(&r, 0), 0);
+	CHECK_INT(srt_render_seek(&r, 99999), 4 * 996);
+	CHECK_INT(srt_render(&r, pcm, 64), 0);
+
+	/* An endless one ends with the pass that reaches SRT_ENDLESS_MS. */
+	uint32_t ms = srt_render_length((const uint8_t *)endless, 8);
+	CHECK(ms >= SRT_ENDLESS_MS && ms <= SRT_ENDLESS_MS + 6996 && ms % 6996 == 0);
+	CHECK_INT(srt_render_length((const uint8_t *)empty, 2), 0);
+
+	/* Whatever the words are, it ends within its limit and stays inside the buffer. */
+	unsigned int seed = 1;
+	for (int round = 0; round < 300; round++) {
+		uint16_t junk[40];
+
+		for (size_t i = 0; i < 40; i++) {
+			seed = seed * 1103515245u + 12345u;
+			junk[i] = (uint16_t)(seed >> 16 & 3 ? seed >> 18 : 0xFFF0u + (seed >> 18) % 16u);
+		}
+		CHECK(srt_render_length((const uint8_t *)junk, 40) <= SRT_RENDER_MAX_MS);
+		srt_render_init(&r, (const uint8_t *)junk, 40, 8000);
+		for (int i = 0; i < 200 && srt_render(&r, pcm, 64) > 0; i++)
+			;
+	}
+}
+
 int main(void) {
 	test_reader_notes();
 	test_reader_errors();
@@ -608,5 +676,6 @@ int main(void) {
 	test_player_ringer();
 	test_player_rise_vibra();
 	test_stock_table();
+	test_render();
 	return check_result("test_srt");
 }

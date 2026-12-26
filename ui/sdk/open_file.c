@@ -27,6 +27,19 @@ static bool ext_in(const char *name, const char *const *list, size_t n) {
 }
 #define EXT_IN(name, list) ext_in(name, list, sizeof(list) / sizeof((list)[0]))
 
+/* A tone and subtitles have the same extension. */
+static bool srt_tone(const char *path) {
+	char head[6];
+	if (strcasecmp(fw89_path_ext(path), "srt") || path[0] != '/')
+		return false;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	bool tone = read(fd, head, sizeof(head)) == (ssize_t)sizeof(head) && !memcmp(head, "SRTF\0", 6);
+	close(fd);
+	return tone;
+}
+
 int fw89_file_kind(const char *name) {
 	static const char *const audio[] = {"mp3", "m4a", "aac", "wav", "amr", "awb"};
 	static const char *const more_audio[] = {"flac", "ogg", "oga", "mid", "midi", "kar"};
@@ -34,6 +47,8 @@ int fw89_file_kind(const char *name) {
 	        "tzst", "bz2", "tbz", "tbz2", "cpio", "z", "cbz", "cbr"};
 	static const char *const programs[] = {"elf", "so", "pkg89", "upd89", "jar", "jad"};
 	if (EXT_IN(name, audio) || (FULL_MEDIA && EXT_IN(name, more_audio)))
+		return FW89_FILE_AUDIO;
+	if (srt_tone(name))
 		return FW89_FILE_AUDIO;
 	if (EXT_IN(name, programs))
 		return FW89_FILE_PROGRAM;
@@ -111,7 +126,7 @@ static bool sound_only(const char *path) {
 }
 
 int fw89_open_file(const char *path) {
-	int kind = fw89_file_kind(fw89_path_name(path));
+	int kind = fw89_file_kind(path);
 	if (kind == FW89_FILE_PROGRAM || fw89_path_within(path, "/app/bin"))
 		return -ENOTSUP;
 	if (!strcasecmp(fw89_path_ext(path), "vcf")) {

@@ -17,6 +17,10 @@ applies the EQ, mixes beeps, applies the gain and writes blocks to the DSP. Ther
 | Direct output ([mp3-dsp.md](mp3-dsp.md#direct-output)) | seekable MP3, AAC-LC and FLAC files at an output rate, with a flat EQ or one the DSP can run, and no beep pending | the bitstream only: no PCM reaches the ARM |
 | Synth ("MIDI" below) | MIDI files and MIDI data | sends the synth's records |
 
+A path `stock:N` (`AUDIOD_STOCK_TONE`) is the Nth of the stock's SRT tones, from the image's bundled
+data; `AUDIOD_REQ_STATUS` tells how many there are (`stock_tones`). They and `.srt` files are decoded
+by `lib/srt` ([hw/srt.md](hw/srt.md), "Files").
+
 The core (`src/player.c`, `cache.c`, `pipeline.c`, `service.c`, `client.c`) is POSIX C over
 `lib/bus`, `lib/settings` and the decoders, so the same code runs in the host tests and in the
 firmware. `src/out_dsp.c` (SGOLD2) and `src/out_sgold.c` (SGOLD) connect it to the platform: the

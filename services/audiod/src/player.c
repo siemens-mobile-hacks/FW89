@@ -58,6 +58,7 @@ struct track {
 	struct dec *dec;
 	struct acache_file af;
 	struct audiod_feed *feed; /* instead of a file (af unused); the track holds a reference */
+	struct dec_mem_reader mem; /* a stock tone, instead of a file (data NULL: no) */
 	struct dec_info info;
 	struct audiod_resampler rs;
 	unsigned int out_rate;
@@ -118,6 +119,7 @@ struct player {
 	uint32_t load_t0;   /* start of the current load window */
 	uint32_t load_busy; /* decoding time in it */
 	int16_t *pcm, *rsout;
+	uint8_t stock_tones; /* how many the output's stock_tone() has */
 
 	/* The ring: stereo frames; wr and rd count frames since creation. */
 	int16_t *ring;
@@ -601,9 +603,10 @@ static void track_close(struct player *p, struct track *t) {
 	audiod_resampler_free(&t->rs);
 	if (t->feed)
 		audiod_feed_unref(t->feed);
-	else
+	else if (!t->mem.data)
 		acache_close(p->cache, t->slot);
 	t->feed = NULL;
+	t->mem.data = NULL;
 	t->dec = NULL;
 }
 
@@ -658,6 +661,16 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		audiod_feed_reader(feed, &t->af.r);
 		audiod_feed_probe(feed, &pr);
 		err = dec_open_known(&t->dec, &t->af.r, &pr);
+	} else if (!strncmp(path, AUDIOD_STOCK_TONE, sizeof(AUDIOD_STOCK_TONE) - 1)) {
+		const uint8_t *data;
+		size_t size;
+
+		const unsigned int n = (unsigned int)atoi(path + sizeof(AUDIOD_STOCK_TONE) - 1);
+		err = p->cfg.out->stock_tone ? p->cfg.out->stock_tone(n, &data, &size) : -ENOENT;
+		if (err)
+			return err;
+		dec_reader_mem(&t->mem, data, size);
+		err = dec_open(&t->dec, &t->mem.r, path);
 	} else {
 		err = acache_open(p->cache, slot, path, &t->af);
 		if (err)
@@ -668,9 +681,10 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		t->dec = NULL;
 		if (feed)
 			audiod_feed_unref(feed);
-		else
+		else if (!t->mem.data)
 			acache_close(p->cache, slot);
 		t->feed = NULL;
+		t->mem.data = NULL;
 		return dec_errno(err);
 	}
 	dec_get_info(t->dec, &t->info);
@@ -1864,6 +1878,12 @@ int player_create(const struct player_config *cfg, struct player **out) {
 	audiod_beep_init(&p->beep);
 	p->st.ring_min_ms = UINT32_MAX;
 	pthread_mutex_init(&p->mu, NULL);
+	const uint8_t *tone;
+	size_t tone_size;
+
+	while (cfg->out->stock_tone && p->stock_tones < UINT8_MAX &&
+	        !cfg->out->stock_tone(p->stock_tones + 1u, &tone, &tone_size))
+		p->stock_tones++;
 	pthread_cond_init(&p->dec_cv, NULL);
 	pthread_cond_init(&p->out_cv, NULL);
 	pthread_cond_init(&p->busy_cv, NULL);
@@ -2682,6 +2702,7 @@ static void status_locked(struct player *p, struct audiod_status *st) {
 	st->sample_rate = p->pi.sample_rate;
 	st->out_rate = p->pi.out_rate;
 	st->underruns = p->st.underruns;
+	st->stock_tones = p->stock_tones;
 	if (p->run_direct)
 		st->flags |= AUDIOD_FLAG_DIRECT;
 }

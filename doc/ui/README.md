@@ -1049,7 +1049,8 @@ Two screens, both system screens without a header, so the number gets the whole 
   from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
   after a restart.
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
-  each a built-in tone or any sound file the player plays.
+  each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
+  or any sound file the player plays.
 - **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once.

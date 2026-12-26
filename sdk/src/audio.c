@@ -49,6 +49,11 @@ int sdk_audio_call(
 	return err == -ENOENT ? -ENOSYS : err;
 }
 
+unsigned sdk_audio_stock_tones(void) {
+	struct audiod_status st;
+	return sdk_audio_call(AUDIOD_REQ_STATUS, NULL, 0, &st) ? 0 : st.stock_tones;
+}
+
 static uint32_t opened; /* the last track fw89_audio_open() started */
 
 int fw89_audio_open(const char *path, uint32_t start_ms, bool play) {

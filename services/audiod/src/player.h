@@ -71,6 +71,9 @@ struct player_out_ops {
 	 * player stops it, to close its route. Called from the output thread, without the lock. */
 	int (*tone)(void *ctx, const struct player_tone *tone);
 	bool (*tone_active)(void *ctx);
+	/* The stock's tone n, from 1, as an SRT file in memory that stays; -ENOENT after the last. The
+	 * ones that make no sound are left out. NULL: there are none. */
+	int (*stock_tone)(unsigned int n, const uint8_t **data, size_t *size);
 	/* Direct output (doc/mp3-dsp.md "Direct output"); NULL direct_granule: none. Called from
 	 * the output thread without the lock. After start(): the DSP synthesizes and plays the
 	 * granules of a track with channels (1 or 2) itself, at Q15 gain (32768: unity). A granule

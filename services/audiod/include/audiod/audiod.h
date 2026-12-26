@@ -166,6 +166,9 @@ enum audiod_error_source {
 	AUDIOD_ERROR_OUTPUT,
 };
 
+/* A path of this and a number is one of the stock's own tones, from the phone's flash. */
+#define AUDIOD_STOCK_TONE "stock:"
+
 struct audiod_status {
 	uint8_t state;  /* enum audiod_state */
 	uint8_t output; /* enum audiod_output */
@@ -182,6 +185,7 @@ struct audiod_status {
 	uint32_t out_rate;    /* the DSP's: 16000, 22050, 24000, 32000, 44100 or 48000 */
 	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
 	uint8_t call_volume;  /* 1 .. AUDIOD_CALL_VOLUME_MAX */
+	uint8_t stock_tones;  /* AUDIOD_STOCK_TONE "1" to this number can be opened */
 };
 
 struct audiod_open {

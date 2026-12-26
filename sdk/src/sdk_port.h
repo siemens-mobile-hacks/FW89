@@ -99,6 +99,8 @@ uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
 unsigned sdk_audio_volume_from(unsigned level);
 /* And back. */
 unsigned sdk_audio_volume_to(unsigned step);
+/* How many of the stock's tones audiod can play (AUDIOD_STOCK_TONE). */
+unsigned sdk_audio_stock_tones(void);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */

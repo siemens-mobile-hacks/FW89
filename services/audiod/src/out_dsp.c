@@ -504,6 +504,33 @@ static int tone_at(const uint8_t *table, size_t size, unsigned int index, const 
 	return -ENOENT;
 }
 
+static bool sounds(const uint8_t *words, size_t n) {
+	struct srt_reader r;
+	struct srt_event ev;
+
+	srt_reader_init(&r, words, n);
+	for (size_t i = 0; i < n && srt_next(&r, &ev) == 1; i++)
+		if (ev.type == SRT_EV_NOTE && ev.kind == SRT_NOTE_TONE && ev.freq[0] < SRT_FREQ_LIMIT)
+			return true;
+	return false;
+}
+
+static int o_stock_tone(unsigned int number, const uint8_t **data, size_t *size) {
+	const uint8_t *table, *words;
+	size_t len, n;
+	int err = audio_route_srt_table(&table, &len);
+
+	for (unsigned int i = 0; !err; i++) {
+		err = tone_at(table, len, i, &words, &n);
+		if (!err && sounds(words, n) && --number == 0) {
+			*data = words - 8; /* the record's head */
+			*size = 8 + n * 2;
+			return 0;
+		}
+	}
+	return -ENOENT;
+}
+
 static void play(void) {
 	if (srt_player_start(&srt.player, srt.words, srt.n, &srt.route, &srt_out, NULL))
 		return;
@@ -697,6 +724,7 @@ static struct player_out_ops dsp_ops = {
         .key_click = o_key_click,
         .tone = o_tone,
         .tone_active = o_tone_active,
+        .stock_tone = o_stock_tone,
         .capture_start = o_capture_start,
         .capture_read = o_capture_read,
         .capture_stop = o_capture_stop,

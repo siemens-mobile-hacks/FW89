@@ -1876,6 +1876,18 @@ static void voice_route(void *ctx, const struct player_voice *v) {
 	__atomic_store_n(&routed, level != 0, __ATOMIC_SEQ_CST);
 }
 
+/* A second of 440 Hz, and one that is over at once. */
+static int stock_tone(unsigned int n, const uint8_t **data, size_t *size) {
+	static const uint8_t files[2][12] = {{'S', 'R', 'T', 'F', 0, 0, 4, 0, 0xB8, 1, 0xE8, 3},
+	        {'S', 'R', 'T', 'F', 0, 0, 4, 0, 0xB8, 1, 1, 0}};
+
+	if (!n || n > 2)
+		return -ENOENT;
+	*data = files[n - 1];
+	*size = sizeof(files[0]);
+	return 0;
+}
+
 static int call_volume(struct bus *ui, int level, int delta) {
 	struct audiod_msg m = {.u.volume = {.level = (int8_t)level, .delta = (int8_t)delta, .call = 1}};
 
@@ -1974,6 +1986,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	ops.capture_start = mic_start;
 	ops.capture_read = mic_read;
 	ops.capture_stop = mic_stop;
+	ops.stock_tone = stock_tone;
 	cfg.call_active = active_call;
 	cfg.call_live = live_call;
 	cfg.call_volume = 4;
@@ -2080,9 +2093,16 @@ static void test_service(void) {
 	CHECK_INT(call(other, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	bus_close(other);
 
+	/* The stock's own tones, by number. */
+	struct audiod_open open = {0};
+	CHECK_INT(status(ui).stock_tones, 2);
+	CHECK_INT(audiod_client_open(ui, AUDIOD_STOCK_TONE "3", 0, 0, 0, CALL_MS), -ENOENT);
+	CHECK_INT(audiod_client_open_slot(ui, AUDIOD_STOCK_TONE "1", &open, &st, CALL_MS), 0);
+	CHECK(st.format == TAGS_FMT_SRT && st.duration_ms == 996 && st.sample_rate == 44100);
+
 	/* A path longer than one message, in parts. The DAC plays its first 200 ms and waits:
 	 * the 2 s track stays the current one, playing, until the seek below. */
-	struct audiod_open open = {.play = 1};
+	open.play = 1;
 	struct audiod_status opened = {0};
 	fakeout_limit(&fo, 9600);
 	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, CALL_MS), 0);
