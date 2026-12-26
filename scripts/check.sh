@@ -222,16 +222,16 @@ emu_tests() {
 			emu_test sgold-rtc-ram s66 '^(first start|after reset|PASS|FAIL)' test/emu/sgold_rtc_test.py --no-build --ram
 		fi
 		if [[ " $TESTS " == *" sgold-r65 "* ]]; then
-			emu_test sgold-r65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
+			emu_test sgold-r65 s66 '^(navigation|keys|skipped|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile r65 --all-keys
 		fi
 		if [[ " $TESTS " == *" sgold-sirius "* ]]; then
-			emu_test sgold-sirius s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sirius --all-keys
+			emu_test sgold-sirius s66 '^(navigation|keys|skipped|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sirius --all-keys
 		fi
 		if [[ " $TESTS " == *" sgold-sk65 "* ]]; then
-			emu_test sgold-sk65 s66 '^(navigation|keys|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sk --all-keys
+			emu_test sgold-sk65 s66 '^(navigation|keys|skipped|PASS|FAIL)' test/emu/sgold_shell.py --no-build --profile sk --all-keys
 		fi
 		if [[ " $TESTS " == *" sgold-package "* ]]; then
-			emu_test sgold-package s66 '^(flash:|cable:|PASS|FAIL)' test/emu/sgold_package.py
+			emu_test sgold-package s66 '^(flash:|cable:|skipped|PASS|FAIL)' test/emu/sgold_package.py
 		fi
 		if [[ " $TESTS " == *" sgold-bootsvc "* ]]; then
 			emu_test sgold-bootsvc s66 '^(cable|flash|control|FAIL|PASS)' test/emu/bootsvc_test.py --no-build
