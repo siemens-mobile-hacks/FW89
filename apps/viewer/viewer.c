@@ -72,6 +72,7 @@ struct viewer {
 	bool hex;
 	struct tv_text text;
 	struct tv_hex hx;
+	bool spread; /* the characters of a hex row stand in every other cell */
 	fw89_settings *settings; /* NULL: the choice lasts until the app closes */
 	bool nowrap;
 	int skip;   /* pixels scrolled to the right while lines don't wrap */
@@ -249,6 +250,14 @@ static void set_pill(struct viewer *v) {
 	fw89_title_pill(v->s, pill);
 }
 
+/* " abc" to " a b c ": the caption's "W" and "@" are wider than a cell. */
+static void spread(char *chars) {
+	for (size_t i = strlen(chars); i-- > 1;) {
+		chars[2 * i] = ' ';
+		chars[2 * i - 1] = chars[i];
+	}
+}
+
 /* Lays out the lines from top and puts them in the elements; false after a read error. */
 static bool render(struct viewer *v) {
 	uint64_t p = v->top;
@@ -256,11 +265,13 @@ static bool render(struct viewer *v) {
 	for (unsigned r = 0; r < v->rows; r++) {
 		v->starts[r] = p;
 		if (v->hex) {
-			char offs[17], hex[49], chars[18];
+			char offs[17], hex[49], chars[34] = {0};
 			size_t got = 0;
 			const uint8_t *b = p < v->size ? tv_win_at(&v->win, p, v->hx.bytes, &got) : NULL;
 			if (b) {
 				tv_hex_row(&v->hx, p, b, got < v->hx.bytes ? got : v->hx.bytes, offs, hex, chars);
+				if (v->spread)
+					spread(chars);
 				p += got < v->hx.bytes ? got : v->hx.bytes;
 			} else {
 				offs[0] = hex[0] = chars[0] = '\0';
@@ -320,7 +331,9 @@ static void view_build(fw89_screen *s) {
 	v->rows = rows < 1 ? 1 : rows > ROWS_MAX ? ROWS_MAX : rows;
 	if (v->hex) {
 		int cell = fw89_text_width(FW89_TEXT_MONO, "0", 1);
-		tv_hex_layout(&v->hx, v->size, (unsigned)(w / (cell > 0 ? cell : 1)));
+		unsigned cols = (unsigned)(w / (cell > 0 ? cell : 1));
+		tv_hex_layout(&v->hx, v->size, cols);
+		v->spread = tv_hex_cells(&v->hx) + v->hx.bytes <= cols;
 	} else {
 		/* A pixel to spare: a label applies kerning, the layout adds single glyphs. */
 		tv_text_init(&v->text, &v->win, enc_of(v), w - 1, measure, v);
