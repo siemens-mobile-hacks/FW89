@@ -479,9 +479,14 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 	for (unsigned int attempt = 0; attempt < ATTEMPTS; attempt++) {
 		if (attempt) {
 			stats.retries++;
-			if (!quiet)
-				sd_warn("sd: %s %lu+%u failed (%d), retrying", write ? "write" : "read",
-				        (unsigned long)lba, n, ret);
+			if (!quiet) {
+				struct hal_mmci_stats mmci;
+
+				hal_mmci_get_stats(&mmci);
+				sd_warn("sd: %s %lu+%u failed (%d), retrying, status=%lx left=%lu",
+				        write ? "write" : "read", (unsigned long)lba, n, ret,
+				        (unsigned long)mmci.failed_status, (unsigned long)mmci.failed_left);
+			}
 		}
 		if (silence) {
 			silence--;

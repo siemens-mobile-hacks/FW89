@@ -97,6 +97,7 @@ struct hal_mmci_stats {
 	uint32_t data_errors;
 	uint32_t data_timeouts;
 	uint32_t cd_edges;
+	uint32_t failed_status, failed_left; /* the last data error's MCI_STATUS and MCI_DATACNT */
 };
 
 void hal_mmci_get_stats(struct hal_mmci_stats *stats);

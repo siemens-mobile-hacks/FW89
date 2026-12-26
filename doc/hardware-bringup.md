@@ -165,7 +165,7 @@ Then `fw89 fs ls /card`, `fw89 card sum /card/<file>` (the CRC-32 must equal the
 | `-124` | no 2.8–3.0 V bit, or a sector-mode card without EXT_CSD |
 | `-5` | an error bit in a response |
 | `mount failed` | not FAT |
-| `read … failed (-84), retrying` | CRC errors on the bus ([hw/mmci.md](hw/mmci.md) fact 12) |
+| `read … failed (-84), retrying, status=N left=N` | CRC errors on the bus ([hw/mmci.md](hw/mmci.md) fact 12). `status` is MCI_STATUS (hex) and `left` MCI_DATACNT of the last data error; with -5, status bit 5 is a receive overrun |
 
 ### D7. Sound and music
 
