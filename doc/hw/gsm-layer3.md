@@ -279,7 +279,24 @@ network has given them away, so none of these is left out:
 The carriers come in four codings (A0E11AE2, A0D3ADE0): an ARFCN; the number of a list, 14 for the one of SYSTEM
 INFORMATION 13 (its change mark must fit), 15 for the last assignment's, IMMEDIATE ASSIGNMENT included; a choice
 from the cell's channels, as a bit map or as the indexes left out (A0D3ACB4); the channels themselves
-(A0D3AF9C). MAIO must be below their number, and ARFCN 0 comes first in the list.
+(A0D3AF9C). MAIO must be below their number.
+
+ARFCN 0 has two places. In the cell's channels, which a bit map or an index counts, it is the last one (TS 44.018,
+10.5.2.21; TS 44.060, 12.10a; A0D3AD10). In the hopping list made from them it is the first, because MAI 0 is the
+lowest ARFCN (TS 45.002, 6.2.3). The stock moves it there for every coding:
+
+| Assignment | Addresses |
+|---|---|
+| ASSIGNMENT and HANDOVER COMMAND, mobile allocation | A0DAE3C8, A0DB140C |
+| the same, frequency list or channel sequence: ascending as it is | A0DAE436, A0DAE488, A0DB11B4 |
+| IMMEDIATE ASSIGNMENT | A0D3AE58 |
+| the CBCH | A0D450EE |
+| packet, from the cell's channels | A0D3ADE0, A0D3ACB4, A0D3AD4A |
+| packet, the channels themselves: ascending as they are | A0D3AF9C |
+
+Layer 1 takes the list as it is, cyclic with FN + MAIO (A0B1A062) or by the hopping table (A0B1A1FC); A0B1A392
+stores it. FW89's lists have the same order (`mobile-hopping-order.patch`, `modem-gprs-in-mobile.patch`,
+`port/inproc/l23_packet_carriers.c`).
 
 When a window of 64 blocks is full, or the last block has gone out, 5 s without an acknowledgement (T3182,
 A0E1F220) end the TBFs of both directions (A0EFED7A). There the stock also counts N3102: PAN_MAX at the start,
