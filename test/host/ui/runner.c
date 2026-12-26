@@ -891,6 +891,34 @@ out:
 #define SHOT_TITLE  (UI_SQUARE ? 18u : SHOT_BIG ? 48u : 32u)
 #define SHOT_KEYS   (UI_SCREEN_H - UI_BAR_SOFTKEY)
 
+/* --redraw: what a step left on the screen that a redraw of all of it doesn't show, or NULL. */
+static const char *stale(lv_display_t *d) {
+	static uint16_t was[UI_MAX_W * UI_MAX_H];
+	static char msg[96];
+	uint32_t px = key_px, changed = key_changed;
+	unsigned areas = key_areas, n = 0;
+	int first = -1;
+
+	lv_refr_now(d);
+	memcpy(was, fb, sizeof(was));
+	lv_obj_invalidate(lv_screen_active());
+	lv_refr_now(d);
+	key_px = px;
+	key_changed = changed;
+	key_areas = areas;
+	for (int i = 0; i < UI_SCREEN_W * UI_SCREEN_H; i++)
+		if (was[i] != fb[i]) {
+			if (first < 0)
+				first = i;
+			n++;
+		}
+	if (!n)
+		return NULL;
+	snprintf(msg, sizeof(msg), "%u stale pixels, the first at %d,%d", n, first % UI_SCREEN_W,
+	        first / UI_SCREEN_W);
+	return msg;
+}
+
 static int by_colour(const void *a, const void *b) {
 	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
 	return (x > y) - (x < y);
@@ -1047,7 +1075,7 @@ static bool glyph_metrics(void) {
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
-	bool data = false, update = false, tls = false, px_log = false;
+	bool data = false, update = false, tls = false, px_log = false, redraw = false;
 	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
@@ -1070,6 +1098,8 @@ int main(int argc, char *argv[]) {
 			sdk_port_set_dirs(out, out); /* after --out: those of the walk before, as at a restart */
 		else if (!strcmp(argv[i], "--px"))
 			px_log = true;
+		else if (!strcmp(argv[i], "--redraw"))
+			redraw = true;
 		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
 		         i + 1 < argc) {
 			if (httpd_port) {
@@ -1083,7 +1113,7 @@ int main(int argc, char *argv[]) {
 		else {
 			fprintf(stderr,
 			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--data|--data-kept] [--update] [--texts LANG] "
-			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px]\n",
+			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set] [--px] [--redraw]\n",
 			        argv[0]);
 			return 2;
 		}
@@ -1165,6 +1195,9 @@ int main(int argc, char *argv[]) {
 			cut_texts(lv_screen_active(), walk, lineno - 1);
 			cut_texts(lv_layer_top(), walk, lineno - 1);
 		}
+		const char *left = redraw ? stale(d) : NULL;
+		if (left)
+			fail(walk, lineno - 1, left);
 		int ac = split(line, av, 16);
 		if (ac > 1 && !strcmp(av[0], "host-only")) {
 			memmove(av, av + 1, (size_t)(ac - 1) * sizeof(av[0]));

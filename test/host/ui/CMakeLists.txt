@@ -635,7 +635,13 @@ foreach(board el71 s75)
 	add_test(NAME ui.menu.${board} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/menu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix menu-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.menu_rows.${board} COMMAND ${uname} --redraw
+		--walk "${FW89_ROOT}/test/ui/menu-rows.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix menu-rows-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.menu.${board} PROPERTIES ENVIRONMENT "${menu_env}")
+	set_tests_properties(ui.menu_rows.${board} PROPERTIES ENVIRONMENT
+		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/menu-rows-${board}")
 	foreach(lang en ru)
 		add_test(NAME ui.texts_${lang}_menu.${board} COMMAND ${uname} --texts ${lang}
 			--walk "${FW89_ROOT}/test/ui/menu.walk"
