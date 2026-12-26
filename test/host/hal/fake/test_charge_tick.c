@@ -18,7 +18,7 @@
 #include <hal/tpu.h>
 #include <pmb887x.h>
 
-#include "../lib/check.h"
+#include "../../lib/check.h"
 
 #define REGS 2048
 static struct {

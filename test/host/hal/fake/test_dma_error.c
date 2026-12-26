@@ -10,7 +10,7 @@
 #include <hal/os.h>
 #include <pmb887x.h>
 
-#include "../lib/check.h"
+#include "../../lib/check.h"
 
 static uint32_t dmac[128], other;
 static hal_irq_handler_t error_handler;
