@@ -28,7 +28,8 @@ import uidemo  # noqa: E402
 from uidemo import ROOT, FW89IMG  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-MOUNTS = re.compile(rb"data: /data /cache /config the phone's FFS, (READ-WRITE|read-only)")
+MOUNTS = re.compile(rb"data: (?:/data /cache /config the phone's FFS, (READ-WRITE)|"
+                    rb"stock FFS: (1 read-only, 2 writable, 0 failed))")
 DAMAGED = re.compile(rb'sieffs: FFS_2 object check, \d+ found \(read only\)')
 
 
@@ -70,9 +71,9 @@ def one_start(a, name, flash, walk, damaged):
         log = phone.log.read_bytes()
         m = MOUNTS.search(log)
         if not m:
-            failures.append('no "data: /data /cache /config the phone\'s FFS" line')
+            failures.append('no line about the stock FFS')
         else:
-            print(f'files_drives_test: {walk.stem}: stock FFS {m.group(1).decode()}', flush=True)
+            print(f'files_drives_test: {walk.stem}: stock FFS {(m[1] or m[2]).decode()}', flush=True)
         if bool(DAMAGED.search(log)) != damaged:
             failures.append(f'FFS_2 {"not " if damaged else ""}mounted read-only')
         if b'END held at start' in log and not uidemo.emu_ok(
