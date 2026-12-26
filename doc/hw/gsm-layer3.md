@@ -57,3 +57,4 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | No answer to SETUP | RELEASE COMPLETE with cause **102** | A0E2B1E4 |
 | No answer to DISCONNECT | RELEASE, with the stored cause or **102** | A0E2AA7E |
 | No answer to RELEASE | repeated once after **30 s** (T308); after another 30 s the call is dropped | A0E2AA7E |
+| STATUS with call state 0 | the network has no such call: RELEASE COMPLETE with cause **101**, and the call ends | A0F00274 |
