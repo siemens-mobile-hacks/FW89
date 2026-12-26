@@ -185,8 +185,9 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
 - **Compact view** (`0`, until the player closes) limits each side to 160 pixels or the source's
   long side.
 - **Start full screen / Start with bars** (saved) choose how a video opens.
-- **The technical overlay** (`*`) shows the last second's fps and drops, the coded and drawn sizes,
-  the picture's codec, profile, level and bit rate, and the sound's. `fw89 video overlay` prints it.
+- **The technical overlay** (`*`) shows the file's name, the last second's fps and drops, the coded and
+  drawn sizes, the picture's codec, profile, level and bit rate, and the sound's.
+  `fw89 video overlay` prints it.
   It makes the picture go through the UI, so leave it off for speed.
 
 ## Display path
