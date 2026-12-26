@@ -312,8 +312,7 @@ def main():
                     start = mark()
                     send(f'fw89 files option /data/{f.name} files.install_package', r'files: (OK|FAIL)')
                     key('soft_left', 2)
-                    # A bundle's install ends with its last module's line.
-                    check(bool(wait(rf'store: {modules(f)[-1][0]} installed', start, 300)),
+                    check(bool(wait(rf'store: {head} installed', start, 300)),
                           f'again: Files installs /data/{f.name}')
                     time.sleep(1)
                     check(card_sum(f'/app/{where[f.name]}/{f.name}', 120) == sums[f.name],
@@ -323,7 +322,7 @@ def main():
                         send('fw89 files option /data/video.pkg89 files.install_package',
                              r'files: (OK|FAIL)')
                         key('soft_left', 2)
-                        check(bool(wait(r'store: videoengine installed', start, 300)),
+                        check(bool(wait(r'store: video installed', start, 300)),
                               'again: and the video app is installed again')
                     kinds = {n: kind(e) for n, e in modules(f)}
                     if kinds.get(head) == 'ui':
