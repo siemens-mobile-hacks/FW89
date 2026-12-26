@@ -46,6 +46,8 @@ int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h)
 
 /* An event of javad's has come off the bus, before the apps hear of it. UI thread. */
 void sdk_java_event(uint16_t type);
+/* Whether the user sees the Java app: the MIDlet's canvas hears of it. UI thread. */
+void sdk_java_front(bool front);
 
 /* Closes the running UI app whose code is module NAME (from a file or the apps area), its screens
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */

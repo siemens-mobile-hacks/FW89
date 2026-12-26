@@ -389,12 +389,46 @@ public class Display {
 	   change, an alert that timed out. */
 	public boolean hasWork() {
 		synchronized (lock) {
-			if (repaintPending || serial.size() > 0 || toShow != null || toHide != null)
+			if (serial.size() > 0 || alertLeft() == 0)
 				return true;
-			if (current != null && current.resized || alertLeft() == 0)
+			if (front && (repaintPending || toShow != null || toHide != null ||
+			        current != null && current.resized))
 				return true;
 			Timer t = nextTimer();
 			return t != null && System.currentTimeMillis() >= t.at;
+		}
+	}
+
+	/* Whether the user sees the MIDlet: not while it is minimized, nor behind a call, the switcher or
+	   a dialog of the phone. Until it is seen again nothing is shown, hidden or painted; the
+	   runnables, the timers and the alerts' times go on. */
+	private boolean front = true;
+
+	/* The event loop: the MIDlet is covered, or seen again (MIDP: a canvas hears of both). */
+	public void front(boolean on) {
+		Displayable hide = null;
+		synchronized (lock) {
+			if (front == on)
+				return;
+			front = on;
+			if (on) {
+				/* Shown and painted whole by the loop's next pass. */
+				if (current != null && !current.shown)
+					toShow = current;
+				return;
+			}
+			pressed = latched = 0;
+			for (int i = 0; i < held.length; i++)
+				held[i].key = 0;
+			/* The screen that was told it is shown, also when the next one waits already. */
+			hide = toHide != null ? toHide : current;
+			toHide = null;
+			if (hide != null && !hide.shown)
+				hide = null;
+		}
+		if (hide != null) {
+			hide.hidden();
+			hide.hideNotify();
 		}
 	}
 
@@ -462,7 +496,9 @@ public class Display {
 	private void notifyScreens() {
 		Displayable hide, show;
 		synchronized (lock) {
-			hide = toHide;
+			if (!front)
+				return;
+			hide = toHide != null && toHide.shown ? toHide : null;
 			show = toShow;
 			toHide = toShow = null;
 			/* The first paint waits for what showNotify() sets up. */
@@ -522,7 +558,7 @@ public class Display {
 		boolean canvas;
 		Graphics g;
 		synchronized (lock) {
-			if (painter == me)
+			if (painter == me || !front)
 				return;
 			long end = waitMs < 0 || painter == null ? 0 : System.currentTimeMillis() + waitMs;
 			while (painter != null) {
@@ -664,7 +700,7 @@ public class Display {
 		synchronized (lock) {
 			if (c.shown)
 				return true;
-			if (toShow != c || loop != me || painter == me)
+			if (!front || toShow != c || loop != me || painter == me)
 				return false;
 		}
 		notifyScreens();

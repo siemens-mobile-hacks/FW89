@@ -17,7 +17,7 @@ import javax.microedition.midlet.MIDletStateChangeException;
  * same way whichever phone it is (Canvas).
  */
 public final class Midp {
-	private static final int EV_EXIT = 4;
+	private static final int EV_EXIT = 4, EV_FRONT = 5;
 	private static MIDlet midlet;
 	private static Manifest manifest;
 	private static boolean destroyed;
@@ -159,6 +159,10 @@ public final class Midp {
 			return;
 		if (ev[0] == EV_EXIT) {
 			exitRequested = true;
+			return;
+		}
+		if (ev[0] == EV_FRONT) {
+			d.front(ev[1] != 0);
 			return;
 		}
 		int key = key(ev[1], ev[2], ev[3]);

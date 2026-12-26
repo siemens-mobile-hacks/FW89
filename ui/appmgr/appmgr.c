@@ -2264,10 +2264,28 @@ static void bench_trigger(void) {
 	ui_start_bench(rounds);
 }
 
+/* Tells a running MIDlet when something covers it, and when it is back (doc/java.md, "Minimized"). */
+static void java_front(void) {
+	static bool front = true;
+	struct fw89_app *java = app_by_id("j2me");
+	bool now = true;
+	if (java && java->running) {
+		const fw89_screen *f = ui_front();
+		now = f->app == java && f->ov == UI_OV_NONE && ui_sysmodal_get() == UI_SYS_NONE &&
+		      !ui_error_shown();
+	}
+	if (now != front) {
+		front = now;
+		sdk_java_front(now);
+	}
+}
+
 uint32_t ui_appmgr_tick(void) {
 	int h, m, wd, md, mo, y;
 	uint32_t next = !UI_SHELL_ONLY && screenshot_tick() ? 100 : UI_TICK_NONE;
 	unload_closed();
+	if (!UI_SHELL_ONLY)
+		java_front();
 	static uint32_t trigger_at;
 	if (!trigger_at)
 		trigger_at = ui_ms() + 10000;

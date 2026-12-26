@@ -47,8 +47,13 @@ static void l_shown(bool shown) {
 	(void)shown;
 }
 
+static atomic_int fronts, front_last;
+
 static void l_event(const struct midp_event *e) {
-	(void)e;
+	if (e->type == MIDP_EV_FRONT) {
+		front_last = e->a;
+		fronts++;
+	}
 }
 
 static void l_exit(void) {
@@ -197,6 +202,26 @@ int main(void) {
 	early_stop("Loop", true);
 	early_stop("", true);
 	early_stop("Loop", true);
+	CHECK_INT(fronts, 0);
+
+	/* A MIDlet covered while its library opens is told once it is there; the next one isn't. */
+	struct java_req suite = {.path = "x.jar"};
+	struct java_shown front = {.shown = 0};
+	CHECK_INT(request(JAVA_REQ_RUN, &suite, sizeof(suite), 2000), 0);
+	sem_post(&may_start);
+	sem_wait(&opening);
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &front, sizeof(front)), 0);
+	sleep_ms(100); /* javad takes it: the library's lock is not held while it opens */
+	sem_post(&may_open);
+	for (int i = 0; i < 200 && fronts == 0; i++)
+		sleep_ms(10);
+	CHECK(fronts == 1 && front_last == 0);
+	front.shown = 1;
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &front, sizeof(front)), 0);
+	CHECK_INT(request(JAVA_REQ_STOP, NULL, 0, 5000), 0);
+	CHECK(fronts == 2 && front_last == 1);
+	for (int i = 0; i < 100 && state() == JAVA_RUNNING; i++)
+		sleep_ms(10);
 
 	CHECK_INT(request(JAVA_REQ_RUN, &req, sizeof(req), 2000), 0);
 	sem_post(&may_start);

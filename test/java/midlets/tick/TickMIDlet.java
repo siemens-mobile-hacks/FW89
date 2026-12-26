@@ -3,7 +3,7 @@
  * A MIDlet's own timing thread: every 100 ms it counts a tick and repaints, and every 20 ticks
  * it prints how long they took by the phone's clock. A key changes the background and is
  * printed. The emulator test minimizes it (javad's CPU floor drops to 6.5 MHz, D70), checks
- * that its ticks keep time meanwhile, and that keys and frames go on once it is back
+ * that it was told, that its ticks keep time meanwhile, and that keys and frames go on once it is back
  * (test/emu/java_hidden_test.py). Built into test/java/tick.jar.
  */
 import javax.microedition.lcdui.Canvas;
@@ -69,6 +69,14 @@ public class TickMIDlet extends MIDlet implements Runnable {
 			line.append("ticks ").append(ticks);
 			g.drawString(line.toString(), w / 2, h / 2, Graphics.TOP | Graphics.HCENTER);
 			g.fillRect(0, h - 8, (ticks % 20) * w / 20, 8);
+		}
+
+		protected void showNotify() {
+			System.out.println("TickMIDlet: seen");
+		}
+
+		protected void hideNotify() {
+			System.out.println("TickMIDlet: covered");
 		}
 
 		protected void keyPressed(int keyCode) {

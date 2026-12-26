@@ -434,6 +434,59 @@ public final class DisplayTest {
 		check("a game canvas flushes before the callback ends", (d.screen[0] & 0xffffff) == 0x123456, "");
 	}
 
+	/* Something of the phone covers the MIDlet, and goes. */
+	private static void covered() throws Exception {
+		fresh();
+		final Screened a = new Screened("a"), b = new Screened("b");
+		d.setCurrent(a);
+		d.runWork();
+		log.removeAllElements();
+		d.front(false);
+		d.front(false);
+		check("a covered canvas hears it once", log.toString().equals("[hide a]") && !a.isShown(), log.toString());
+		log.removeAllElements();
+		a.repaint();
+		a.serviceRepaints();
+		check("a covered canvas isn't painted", log.isEmpty() && !d.hasWork(), log.toString());
+		final boolean[] ran = new boolean[1];
+		d.callSerially(new Runnable() {
+			public void run() {
+				ran[0] = true;
+			}
+		});
+		check("a runnable is work while covered", d.hasWork(), "");
+		d.runWork();
+		check("a runnable runs while covered", ran[0] && log.isEmpty() && !d.hasWork(), log.toString());
+		d.front(true);
+		d.runWork();
+		check("back in front it is shown and painted whole", log.toString().equals("[show a, paint a " +
+		        full() + "]") && a.isShown(), log.toString());
+
+		log.removeAllElements();
+		d.front(false);
+		d.setCurrent(b);
+		d.runWork();
+		check("a screen set while covered waits", log.toString().equals("[hide a]") && !b.isShown() && !d.hasWork(),
+		        log.toString());
+		d.front(true);
+		d.runWork();
+		check("it is shown when the MIDlet is back", log.toString().equals("[hide a, show b, paint b " +
+		        full() + "]"), log.toString());
+
+		log.removeAllElements();
+		d.setCurrent(a);
+		d.front(false);
+		check("covered before a change was told", log.toString().equals("[hide b]"), log.toString());
+		d.front(true);
+		d.runWork();
+		check("and shown after it", log.toString().equals("[hide b, show a, paint a " + full() + "]"),
+		        log.toString());
+
+		d.handleEvent(1, Canvas.KEY_NUM5);
+		d.front(false);
+		check("a held key is let go when covered", d.held[0].key == 0 && d.getKeyStates() == 0, "");
+	}
+
 	private static void softKeys() throws Exception {
 		fresh();
 		final StringBuffer keys = new StringBuffer();
@@ -628,7 +681,7 @@ public final class DisplayTest {
 
 	public static int run() throws Exception {
 		Display before = Display.instance();
-		for (int i = 0; i < 11; i++) {
+		for (int i = 0; i < 12; i++) {
 			try {
 				if (i == 0)
 					locks();
@@ -650,6 +703,8 @@ public final class DisplayTest {
 					early();
 				else if (i == 9)
 					softKeys();
+				else if (i == 10)
+					covered();
 				else
 					tickers();
 			} catch (Exception e) {

@@ -32,6 +32,9 @@
  *                   in the background), javad's floor for the idle waits is 6.5 MHz instead
  *                   of 52 (D70); nothing else changes. Every run starts shown.
  * and publishes on BUS_TOPIC_JAVA
+ *   JAVA_REQ_FRONT  struct java_shown: whether the user sees the MIDlet (the UI's app manager): not
+ *                   while its app is minimized, nor behind a call, the switcher or a dialog of
+ *                   the phone. The MIDlet's canvas gets hideNotify() and showNotify()
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
  *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take); at most one

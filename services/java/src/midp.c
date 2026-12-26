@@ -173,6 +173,11 @@ static void ev_post(const struct midp_event *ev) {
 	if (ev_count < EV_QUEUE) {
 		ev_queue[(ev_head + ev_count) % EV_QUEUE] = *ev;
 		ev_count++;
+	} else if (ev->type == MIDP_EV_FRONT) {
+		/* A key may be lost, the return to the front not. After the end it doesn't matter. */
+		struct midp_event *last = &ev_queue[(ev_head + ev_count - 1) % EV_QUEUE];
+		if (last->type != 4)
+			*last = *ev;
 	}
 	pthread_mutex_unlock(&ev_lock);
 	if (fresh)

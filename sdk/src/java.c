@@ -134,6 +134,14 @@ int fw89_java_shown(bool shown) {
 	return bus_send(bus, BUS_EP_JAVA, JAVA_REQ_SHOWN, &s, sizeof(s));
 }
 
+void sdk_java_front(bool front) {
+	struct bus *bus = sdk_port_bus();
+	struct java_shown s = {.shown = front};
+
+	if (bus)
+		bus_send(bus, BUS_EP_JAVA, JAVA_REQ_FRONT, &s, sizeof(s));
+}
+
 int fw89_java_frame_size(int *w, int *h) {
 	return java_frame_size(w, h);
 }

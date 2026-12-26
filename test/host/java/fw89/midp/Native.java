@@ -123,7 +123,7 @@ public final class Native {
 		return true;
 	}
 
-	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
+	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4, EV_FRONT = 5;
 
 	public static void post(int type, int game, int digit, int role) {
 		synchronized (events) {

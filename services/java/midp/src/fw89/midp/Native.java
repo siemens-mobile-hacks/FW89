@@ -29,10 +29,11 @@ public final class Native {
 	public static native boolean window(int w, int h, int x, int y, int dw, int dh, boolean smooth);
 
 	/* Event types (ev[0]). */
-	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
+	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4, EV_FRONT = 5;
 	/* Waits up to timeout ms (-1: forever) for an event and fills ev[0..3]: the type, the
 	   phone's game action (fw89_game), the digit (-1: none), the key's role. Returns 1, or 0
-	   when the wait ended without one. The wait is cooperative: other Java threads run. */
+	   when the wait ended without one. EV_FRONT has 1 or 0 in the action's place: the user sees the
+	   MIDlet, or something covers it. The wait is cooperative: other Java threads run. */
 	public static native int getEvent(int[] ev, int timeout);
 
 	/* File modes. */

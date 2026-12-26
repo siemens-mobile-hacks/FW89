@@ -176,11 +176,18 @@ has ended.
 
 ### Minimized
 
-A minimized run (END, or another app chosen in the switcher) goes on: the MIDlet isn't told, its
-threads, timers and frames continue, and nothing it draws is shown. Java's pause and resume call
-`fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run is hidden
-([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
+A minimized run (END, or another app chosen in the switcher) goes on, and nothing it draws is shown.
+Java's pause and resume call `fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run
+is hidden ([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
 minimized.
+
+**The MIDlet is told when something covers it**, so that a game can pause: its canvas gets
+`hideNotify()`, and `showNotify()` and a whole repaint when it is seen again. Minimized, a call, the
+switcher, a menu or dialog of the phone and an alarm count; a toast and the volume bar don't. The app
+manager decides it at each tick (`java_front()`) and sends `JAVA_REQ_FRONT`; `Display.front()` does the
+rest. While it is covered `isShown()` is false, `paint()` isn't called, a held key counts as released,
+and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()` go on, and
+`pauseApp()` isn't called.
 
 ## What does not run, and why
 
