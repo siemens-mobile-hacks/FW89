@@ -25,6 +25,7 @@
 
 #include <hal/dsp.h>
 #include <hal/os.h>
+#include <hal/stm.h>
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 
@@ -36,6 +37,8 @@
 #define START_BLOCKS  4u
 #define KEEP_BLOCKS   2u    /* never taken back: the interrupt may be about to need them */
 #define WRITE_TIMEOUT 1000u /* ms without a block request before the writer gives up */
+#define CHECK_TIMEOUT 100u  /* ms without one before the writer asks whether the DSP still runs */
+#define PROGRESS      64u   /* blocks that make a set-up a success: the next one is worth a try */
 #define TAIL_BLOCKS   6u    /* mono silence blocks after the last one: the DSP holds about 4 */
 #define PCMA_FLAGS    0x0400u
 #define DIRECT_REQ    (FW89_DSP_MP3_CORE_REQ - HAL_DSP_SHARED_DSP)
@@ -97,6 +100,8 @@ static struct {
 	volatile bool handover, ho_tail;
 	unsigned int ho_rem;
 	uint32_t restarts; /* dsp_restart_count() when the player was set up */
+	volatile uint32_t request_us; /* the last block request */
+	uint32_t relaunched_at; /* stats.blocks at the last set-up under way */
 } pcm;
 
 /* The graph needs setting up again (D123). */
@@ -147,6 +152,7 @@ static void block_request(int irq, void *arg) {
 	if (dsp_midi_request())
 		return;
 	pcm.stats.requests++;
+	pcm.request_us = hal_stm_us();
 	if (!pcm.started || pcm.restarts != dsp_restart_count())
 		return;
 	/* As the stock player: while the DSP hasn't taken the last block, the request is left. */
@@ -346,16 +352,50 @@ static void ring_reset(void) {
 /*
  * After a restart the player starts over as at its start: the route opened again (the DSP's graph
  * went with it), the ring empty, so the writer's next blocks prime and start it. Direct output's
- * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md).
+ * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md). The same for a DSP
+ * that runs but has stopped asking for blocks.
  */
 static int relaunch_locked(void) {
+	bool restarted = lost();
+
 	if (pcm.direct)
 		return -EIO;
+	if (pcm.started) {
+		uint32_t us = hal_stm_us() - pcm.request_us;
+		uint32_t block_us = pcm.len / pcm.config.channels * 1000000u / pcm.config.rate;
+
+		hal_log(HAL_LOG_WARN, "dsp: no sound for %lu ms, %s", (unsigned long)(us / 1000),
+		        restarted ? "the DSP was restarted" : "the DSP runs");
+		pcm.stats.underruns += us / block_us;
+	}
+	if (restarted)
+		audio_route_close(AUDIO_ROUTE_PCM);
+	else
+		stop_sequence();
 	ring_reset();
-	audio_route_close(AUDIO_ROUTE_PCM);
+	pcm.relaunched_at = pcm.stats.blocks;
 	int ret = configure();
-	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again after the DSP's restart (%d)", ret);
+	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again (%d)", ret);
 	return ret;
+}
+
+/* Without a block request a hung DSP is restarted (D123), and a player that has stopped set up again. */
+static int wait_slot(void) {
+	for (unsigned int ms = 0; !hal_sem_timedwait(&pcm.free, CHECK_TIMEOUT);) {
+		ms += CHECK_TIMEOUT;
+		if (pcm.started && !lost() && dsp_check() < 0)
+			return -ETIMEDOUT;
+		if (!lost()) {
+			if (ms < WRITE_TIMEOUT)
+				continue;
+			if (!pcm.started || pcm.stats.blocks - pcm.relaunched_at < PROGRESS)
+				return -ETIMEDOUT;
+		}
+		if (relaunch_locked() < 0)
+			return -ETIMEDOUT;
+	}
+	pcm.have_slot = true;
+	return 0;
 }
 
 static int start_locked(const struct dsp_pcm_config *config) {
@@ -380,6 +420,7 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	            config->depth > RING ? RING : config->depth;
 	pcm.tail_target = TAIL_BLOCKS * config->channels;
 	ring_reset();
+	pcm.relaunched_at = pcm.stats.blocks - PROGRESS;
 	pcm.running = true;
 	if ((ret = configure()) < 0) {
 		/* A direct PCM request during a handset call was refused before opening.
@@ -400,6 +441,7 @@ static int start_player(void) {
 	        (uint16_t)pcm.len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, (uint16_t)pcm.len, PCMA_FLAGS};
 
 	pcm.started = true;
+	pcm.request_us = hal_stm_us();
 	int ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, start, 4);
 	if (ret < 0)
 		pcm.started = false;
@@ -441,15 +483,8 @@ static int write_locked(const int16_t *samples, size_t n) {
 		return ret;
 	audio_route_poll();
 	while (n) {
-		if (!pcm.have_slot) {
-			if (!hal_sem_timedwait(&pcm.free, WRITE_TIMEOUT)) {
-				/* A second without a block request: a hung DSP is restarted (D123). */
-				if (!pcm.started || dsp_check() < 0 || !lost() || relaunch_locked() < 0)
-					return -ETIMEDOUT;
-				continue;
-			}
-			pcm.have_slot = true;
-		}
+		if (!pcm.have_slot && (ret = wait_slot()) < 0)
+			return ret;
 		size_t k = pcm.len - pcm.fill_pos;
 
 		if (k > n)

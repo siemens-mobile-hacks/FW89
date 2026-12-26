@@ -1014,13 +1014,15 @@ void dsp_get_info(struct dsp_info *info) {
 
 int dsp_check(void) {
 	const uint16_t params[] = {HAL_DSP_SHARED_DSP, STAGING, 1};
+	uint32_t restarts = dsp_restart_count();
 	int ret = -ETIMEDOUT;
 
 	for (unsigned int i = 0; i < DSP_HANG_TIMEOUTS && ret == -ETIMEDOUT && !hang.hung; i++)
 		ret = dsp_command(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3);
 	if (hang.hung && (ret = dsp_power_hold()) == 0)
 		dsp_power_release();
-	return ret;
+	/* Another user may have restarted it since the command failed. */
+	return ret < 0 && !hang.hung && dsp_restart_count() != restarts ? 0 : ret;
 }
 
 #ifdef CONFIG_DEBUG_FEATURES

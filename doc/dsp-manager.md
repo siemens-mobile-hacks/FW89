@@ -79,8 +79,11 @@ the stock's audio script ([audiod.md](audiod.md#routing)). Volume has 16 steps, 
 - no answer after the gated clock comes back;
 - PW_DOWN not answered at all (which isn't a refusal).
 
-A writer that waits a second for a block request pings the DSP (`dsp_check()`), so a hang is noticed
-during playback that sends no commands.
+A writer that waits 100 ms for a block request pings the DSP (`dsp_check()`), so a hang is noticed
+during playback that sends no commands. A DSP that answers but hasn't asked for a block for a second is
+taken for a player that stopped: it is set up again too, once per 64 blocks played, before the writer
+gives up with -ETIMEDOUT. Either way the log has `dsp: no sound for <ms> ms, the DSP was restarted|the DSP
+runs`, and the missing blocks count as underruns.
 
 **What is logged:** two lines at the hang, from any context: `dsp: hung (<why>): <n> unanswered in a
 row, last command <id> on pipe <p> (<which wait>)` and `dsp: at the hang pcm= direct= midi=

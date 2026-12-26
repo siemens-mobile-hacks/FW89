@@ -262,6 +262,7 @@ static void test_entry_nth(void) {
 static struct {
 	bool answers; /* commands are acknowledged */
 	bool rejects; /* ... with 0 in word 0 instead of -ID */
+	bool restart_after_refusal; /* another thread restarts the DSP as soon as it is taken for hung */
 	bool boots;   /* the records and BRANCH make it answer again */
 	bool clock;
 	bool accept_any;
@@ -320,7 +321,17 @@ bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
 	return !codec_busy;
 }
 void hal_mutex_unlock(hal_mutex_t *m) {
+	struct dsp_info i;
+
 	(void)m;
+	if (!fake.restart_after_refusal)
+		return;
+	dsp_get_info(&i);
+	if (i.hung) {
+		fake.restart_after_refusal = fake.rejects = false;
+		CHECK_INT(dsp_power_hold(), 0);
+		dsp_power_release();
+	}
 }
 static unsigned sem_count(hal_sem_t *s) {
 	unsigned v;
@@ -366,6 +377,7 @@ int hal_dsp_start(uint16_t *mask) {
 }
 int hal_dsp_reset(uint16_t *mask) {
 	fake.resets++;
+	fake.playing = false;
 	fake.clock = true;
 	flags = 0;
 	*mask = fw89_board()->dsp_rom;
@@ -987,6 +999,47 @@ static void test_pcm_queue(void) {
 	CHECK_INT(dsp_pcm_stop(), 0);
 }
 
+/* The writer finds the ring full and no request comes: another thread has restarted the DSP, or it runs
+ * and has only stopped asking. Playback goes on and the time without sound is counted. */
+static void test_pcm_silent(void) {
+	const struct dsp_pcm_config c = {.rate = 44100, .channels = 2, .output = AUDIO_SPEAKER,
+	        .volume = 8, .depth = DSP_PCM_DEPTH_MAX};
+	int16_t block[640] = {0};
+
+	CHECK_INT(dsp_pcm_start(&c), 0);
+	for (unsigned int i = 0; i <= DSP_PCM_DEPTH_MAX; i++)
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	for (unsigned int i = 0; i < 100; i++) {
+		pcm_request();
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	}
+
+	uint32_t underruns = info().pcm.underruns, restarts = info().restarts;
+	uint64_t since = now;
+	fake.restart_after_refusal = fake.rejects = true;
+	CHECK_INT(dsp_pcm_write(block, 640), 0);
+	CHECK_INT(info().restarts, restarts + 1);
+	CHECK(now - since < 250000);
+	CHECK(info().pcm.underruns - underruns >= 100000 / 7256);
+
+	for (unsigned int i = 0; i < DSP_PCM_DEPTH_MAX; i++)
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	for (unsigned int i = 0; i < 100; i++) {
+		pcm_request();
+		CHECK_INT(dsp_pcm_write(block, 640), 0);
+	}
+	underruns = info().pcm.underruns;
+	CHECK_INT(dsp_pcm_write(block, 640), 0);
+	CHECK_INT(info().restarts, restarts + 1);
+	CHECK(info().pcm.underruns - underruns >= 1000000 / 7256);
+	/* Not for ever: no request after that either. */
+	int ret = 0;
+	for (unsigned int i = 0; i <= DSP_PCM_DEPTH_MAX + 1 && !ret; i++)
+		ret = dsp_pcm_write(block, 640);
+	CHECK_INT(ret, -ETIMEDOUT);
+	CHECK_INT(dsp_pcm_stop(), 0);
+}
+
 #define MIC_FLAG  0x0040u
 #define MIC_WORDS 1280u
 
@@ -1105,6 +1158,7 @@ static void test_hang(void) {
 	test_config_timeout_with_traffic();
 	test_pcm_idle();
 	test_pcm_queue();
+	test_pcm_silent();
 	test_mic();
 	test_headset();
 	test_hang_dead();

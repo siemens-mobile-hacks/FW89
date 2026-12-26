@@ -13,7 +13,7 @@ after the one before:
             it for hung ("dsp: hung (<why>): ..." and "dsp: at the hang ...", what was running:
             the PCM player among it) and boot the stream again ("dsp: restarted after hang
             (<why>) in <us> us, restart 1");
-  audio:    the PCM player sets itself up again ("dsp: PCM player set up again after the DSP's
+  audio:    the PCM player sets itself up again ("dsp: PCM player set up again
             restart (0)"), audiod's position goes on, the track plays to its end, and the capture
             after the restart holds the 1 kHz tone for at least 5 s;
   gsm:      services/telephony restarts layer 1 ("telephony: dsp <hung|restarted> (<why>), layer 1
@@ -158,7 +158,7 @@ def hang(ph):
 
 
 def audio_back(ph, at, frames, pos_before):
-    ph.need(rb"dsp: PCM player set up again after the DSP's restart \(0\)" + NL, at - 200,
+    ph.need(rb"dsp: PCM player set up again \(0\)" + NL, at - 200,
             'audio: the PCM player was not set up again', 30)
     deadline = emu.PhoneDeadline(ph.name, 120)
     state, pos, seen = None, None, []
