@@ -14,7 +14,10 @@
 #include <time.h>
 
 #include <fw89/bus.h>
+#include <fw89/audio.h>
 #include <fw89/contacts.h>
+#include <fw89/settings.h>
+#include <fw89/sound.h>
 #include <fw89/system/calls.h>
 #include <fw89/system/speed.h>
 #include <fw89/timer.h>
@@ -32,7 +35,12 @@ bool ui_call_shown, ui_dial_shown;
 #define DIAL_CODE_IMEI "*#06#"
 #define DIAL_CODE_CHARGE "*#2427#" /* C-H-A-R: the charging diagnostics */
 
+/* As the stock (doc/hw/gsm-call.md, "Automatic answer"). */
+#define AUTO_ANSWER_MS 11000
+
 static fw89_screen *call_s, *dial_s;
+static bool auto_answer; /* the call that rings since auto_ms is answered with a wired headset */
+static uint32_t auto_ms;
 static char dial_number[FW89_NUMBER_MAX + 1];
 static bool dial_overflow;
 
@@ -379,6 +387,32 @@ static void call_abandon(bool to_dialler) {
 	ui_show_front();
 }
 
+static void call_answer(void) {
+	ui_ring_silence();
+	ui_call.handled = true;
+	fw89_telephony_answer();
+}
+
+/* The accessory's state is asked for at the end: it may have been plugged in or out meanwhile. */
+static void auto_answer_due(void) {
+	struct fw89_playback p;
+
+	auto_answer = false;
+	if (ui_call.st.state == FW89_CALL_INCOMING && !ui_call.handled && !fw89_audio_state(&p) && p.headset) {
+		printf("ui: call answered automatically\n");
+		call_answer();
+	}
+}
+
+static void auto_answer_arm(void) {
+	struct fw89_profile p;
+	int32_t on = 0;
+
+	fw89_profile_get(fw89_profile_current(), &p);
+	auto_answer = !fw89_sys_get(FW89_SYS_AUTO_ANSWER, &on) && on && p.ring;
+	auto_ms = ui_ms();
+}
+
 static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
 	/* A held Answer must not become End when the call connects. */
@@ -422,9 +456,7 @@ static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (call_incoming() && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT ||
 	                        k->role == FW89_ROLE_SEND)) {
-		ui_ring_silence();
-		ui_call.handled = true;
-		fw89_telephony_answer();
+		call_answer();
 		return true;
 	}
 	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT ||
@@ -797,6 +829,8 @@ void ui_call_state(const struct fw89_call *c) {
 	bool was_ending = ending_call();
 	bool unseen = missed(before, c->state);
 
+	if (c->state != FW89_CALL_INCOMING)
+		auto_answer = false;
 	legs_follow(c);
 	ui_ring_call(c->state == FW89_CALL_INCOMING, active_call(c->state));
 	if (waiting_call(c->state) && c->state != before)
@@ -828,6 +862,8 @@ void ui_call_state(const struct fw89_call *c) {
 	if ((c->state == FW89_CALL_INCOMING || waiting_call(c->state)) && c->state != before) {
 		if (before != FW89_CALL_INCOMING && !waiting_call(before))
 			ui_call.handled = false;
+		if (c->state == FW89_CALL_INCOMING)
+			auto_answer_arm();
 		ui_power_lit();
 	}
 	if (before == FW89_CALL_JOINING && c->state == FW89_CALL_TWO)
@@ -874,9 +910,12 @@ uint32_t ui_call_tick(void) {
 		call_abandon(true);
 		return UI_TICK_ACTIVE;
 	}
+	if (auto_answer && ui_ms() - auto_ms >= AUTO_ANSWER_MS)
+		auto_answer_due();
 	if (!ui_call_shown)
 		return UI_TICK_NONE;
 	uint32_t next = ui_call.waiting ? ui_tick_until(ui_call.dialled_ms + CALL_CONFIRM_MS)
+	                : auto_answer   ? ui_tick_until(auto_ms + AUTO_ANSWER_MS)
 	                                : UI_TICK_NONE;
 	if (ui_call.connected && !ui_call.frozen)
 		next = ui_tick_min(next, 1000u - ms % 1000u);
