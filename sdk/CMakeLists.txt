@@ -11,7 +11,8 @@ if(FW89_SGOLD_SHELL)
 	# store take their variants without one.
 	set_source_files_properties(src/program.c src/store.c PROPERTIES COMPILE_OPTIONS "-U__NuttX__")
 	target_include_directories(fw89_sdk_impl PRIVATE "${FW89_ROOT}/services/audiod/include"
-		"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/platform/include")
+		"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/lib/safefile/include")
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk fw89_miniz fw89_bus fw89_audiod)
 	return()
 endif()
