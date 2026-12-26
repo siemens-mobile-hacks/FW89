@@ -118,7 +118,10 @@ block between messages.
   required`). `fw89_telephony_pin()` goes to layer23's thread; `FW89_EV_PIN` reports `FW89_PIN_OK`,
   `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer or
   no verdict; the tries as for `WRONG`, because the card may have counted one) or `ASKED`. An entry
-  whose result is unknown is never sent again: SieGSM reads the tries and waits for the user.
+  whose result is unknown is never sent again: SieGSM reads the tries and waits for the user. The
+  phone sends no PIN that the user didn't just type, with one exception: after a reset of the card
+  the SIM driver sends the PIN that this card has accepted once more, only to the same card (EF-ICCID)
+  and only with all three tries left ([step 8](hw/sim.md)).
 - **PUK:** a blocked PIN, at start or after the last wrong try, sends `FW89_EV_PUK` with `ASKED` and
   the PUK's own tries. `fw89_telephony_unblock()` gives the card the PUK and a new PIN once;
   `FW89_EV_PUK` reports `OK`, `WRONG` (tries left), `BLOCKED` (the SIM is unusable for good) or
@@ -128,7 +131,8 @@ block between messages.
 - **The other codes:** `fw89_telephony_sim_code()` changes the PIN or PIN2, unblocks PIN2 with PUK2,
   and switches the question for the PIN on and off, on a SIM that asks for nothing. `FW89_EV_SIM_CODE`
   tells the operation, the result and the tries left; `fw89_telephony_sim_lock()` whether the PIN is
-  on and the tries of all four codes. The card gets each once. The PIN's last wrong try makes the
+  on and the tries of all four codes. The card gets each once; an accepted new PIN is then the one of the
+  exception above. The PIN's last wrong try makes the
   registration `TELEPHONY_PIN_REQUIRED` with the PUK, without a restart. Codes that begin with `**04`
   or `**05` are refused as calls and as USSD ([the dialler's](ui/README.md#calls)). Console:
   `telephony: pin change|pin2 change|pin2 unblock|pin on|pin off ok|wrong|blocked|not judged (N tries)`.
