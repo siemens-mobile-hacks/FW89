@@ -167,7 +167,7 @@ void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const cha
 	lv_obj_set_size(c, LV_PCT(100), LV_PCT(100));
 	lv_obj_set_style_pad_hor(c, UI_SQUARE ? UI_PAD : UI_SPACE_XL, 0);
 	lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	ui_icon(c, icon, UI_SQUARE ? UI_IS_MENU : UI_IS_HERO, UI_C_TEXT3);
+	lv_obj_t *i = ui_icon(c, icon, UI_SQUARE ? UI_IS_MENU : UI_IS_HERO, UI_C_TEXT3);
 	lv_obj_t *l = ui_label(c, UI_T_BODY_STRONG, UI_C_TEXT, line);
 	ui_label_wrap(l, 0);
 	lv_obj_set_width(l, LV_PCT(100));
@@ -177,5 +177,10 @@ void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const cha
 		ui_label_wrap(h, 0);
 		lv_obj_set_width(h, LV_PCT(100));
 		lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_update_layout(c);
+		int32_t texts = lv_obj_get_height(l) + UI_SPACE_XS + lv_obj_get_height(h);
+		/* On a square screen a long hint takes the picture's place. */
+		if (UI_SQUARE && texts + UI_SPACE_XS + lv_obj_get_height(i) > lv_obj_get_height(c))
+			lv_obj_set_hidden(i, true);
 	}
 }

@@ -283,20 +283,22 @@ static void redraw(fw89_screen *s) {
 
 void ui_editor_build(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
-	lv_obj_t *col = ui_col(s->bodyobj, UI_SPACE_S);
+	/* A square screen's body holds the field, its foot and two rows of hints or letters exactly. */
+	int32_t gap = UI_SQUARE ? 1 : UI_SPACE_S;
+	lv_obj_t *col = ui_col(s->bodyobj, gap);
 	lv_obj_set_size(col, UI_SCREEN_W, ui_body_height(s));
-	lv_obj_set_style_pad_top(col, UI_SPACE_M, 0);
-	lv_obj_set_style_pad_bottom(col, UI_SPACE_S, 0);
+	lv_obj_set_style_pad_top(col, UI_SQUARE ? 1 : UI_SPACE_M, 0);
+	lv_obj_set_style_pad_bottom(col, UI_SQUARE ? 0 : UI_SPACE_S, 0);
 	lv_obj_set_style_pad_hor(col, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(col, LV_FLEX_ALIGN_START, 0);
 
 	e->field = ui_box(col);
-	lv_obj_set_size(e->field, LV_PCT(100), 3 * UI_TYPE_BODY_LINE + 2 * UI_SPACE_S + 2);
+	lv_obj_set_size(e->field, LV_PCT(100), 3 * UI_TYPE_BODY_LINE + 2 * gap + 2);
 	ui_set_bg(e->field, UI_C_INPUT_BACKGROUND, LV_OPA_COVER);
 	lv_obj_set_style_border_width(e->field, 1, 0);
 	lv_obj_set_style_border_color(e->field, ui_color(UI_C_INPUT_FOCUS_BORDER), 0);
 	lv_obj_set_style_radius(e->field, UI_RADIUS_M, 0);
-	lv_obj_set_style_pad_ver(e->field, UI_SPACE_S, 0);
+	lv_obj_set_style_pad_ver(e->field, gap, 0);
 	lv_obj_set_style_pad_hor(e->field, UI_SPACE_M, 0);
 	ui_mtfield_init(&e->f, e->field, 3);
 	e->pressed = e->star_down = 0;

@@ -182,7 +182,7 @@ void ui_mtstrip_letters(lv_obj_t *below, const struct mt *m) {
 		bool f = i == m->idx;
 		char ch[5] = {0};
 		lv_obj_t *cell = ui_box(row);
-		lv_obj_set_size(cell, LV_SIZE_CONTENT, UI_TYPE_BODY_LINE + 2);
+		lv_obj_set_size(cell, LV_SIZE_CONTENT, UI_TYPE_BODY_LINE + (UI_SQUARE ? 0 : 2));
 		lv_obj_set_style_min_width(cell, CELL_MIN, 0);
 		lv_obj_set_style_pad_hor(cell, 1, 0);
 		lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
@@ -215,7 +215,8 @@ void ui_mtstrip_letters(lv_obj_t *below, const struct mt *m) {
 	}
 }
 
-/* Two columns; an underlined key is held. */
+/* Two columns; an underlined key is held. A square screen has room for two rows, and for one
+   when brief. */
 void ui_mtstrip_hints(lv_obj_t *below, const struct mt *m, const char *mode, bool brief) {
 	lv_obj_clean(below);
 	const char *texts[] = {mode, ui_tr("ui.symbols"), ui_tr("edit.modes"), ui_tr("ui.options"),
@@ -223,11 +224,11 @@ void ui_mtstrip_hints(lv_obj_t *below, const struct mt *m, const char *mode, boo
 	static const char *const caps[] = {"#", "*", "#", "*", "0", "1", "0", "0"};
 	/* 0 and 1 have marks and the space only among letters; a phone number has no letters, and
 	 * "+" only as its first character. */
-	const bool letters = m->mode != MT_DIGITS && !brief;
+	const bool letters = m->mode != MT_DIGITS && !brief && !UI_SQUARE;
+	const bool held = !m->phone && !(brief && UI_SQUARE);
 	const bool plus = m->phone && !m->code && (!m->text[0] || !strcmp(m->text, "0"));
 	const bool shown[] = {
-	        !m->phone, !m->code, !m->phone, !m->phone, letters, letters, plus,
-	        m->tones && !plus};
+	        !m->phone, !m->code, held, held, letters, letters, plus, m->tones && !plus};
 	lv_obj_set_flex_flow(below, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_row(below, 1, 0);
 	lv_obj_set_style_pad_column(below, UI_SPACE_M, 0);
