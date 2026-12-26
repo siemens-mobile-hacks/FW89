@@ -117,10 +117,11 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 		unsigned known = dsp + queue + idle;
 
 		put_ms(low, sizeof(low), lead.low_ms);
-		printf("audiod: bluetooth ms=%u played=%u gaps=%lu lead=%s dsp=%u queue=%u ahead=%u decoder=%u "
-		       "ring=%s read=%lu cpu=%u%%\n",
-		        ms, (unsigned)(meter.samples * 500 / meter.rate), (unsigned long)lead.gaps, low, dsp,
-		        queue, idle, ms > known ? ms - known : 0, ring, (unsigned long)lv->read_ms, load.pct);
+		printf("audiod: bluetooth ms=%u played=%u gaps=%lu short=%lu lead=%s dsp=%u queue=%u ahead=%u "
+		       "decoder=%u ring=%s read=%lu cpu=%u%%\n",
+		        ms, (unsigned)(meter.samples * 500 / meter.rate), (unsigned long)lead.gaps,
+		        (unsigned long)lv->shorts, low, dsp, queue, idle, ms > known ? ms - known : 0, ring,
+		        (unsigned long)lv->read_ms, load.pct);
 	} else {
 		dsp_get_info(&info);
 		uint32_t block_us = (uint32_t)((uint64_t)dsp_pcm_block_words() * 500000 / meter.rate);

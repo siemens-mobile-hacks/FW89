@@ -29,6 +29,7 @@
 #include "mp4.h"
 #include "settings/settings.h"
 #include "tags/tags.h"
+#include "thread.h"
 
 #define PI 3.14159265358979323846
 
@@ -1700,6 +1701,68 @@ static void test_player_seek_back(void) {
 	dec_unregister(&ctl_backend);
 }
 
+/* A UI that always has work: what the decoder starts below it stands still until the output thread
+ * lifts it. The UI comes in 8 ms before the decoder has dropped, when the output may already look. */
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool on;
+	int prio;
+	unsigned int held, never;
+} busy_ui = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false, 0, 0, 0};
+
+int pthread_setschedprio(pthread_t thread, int prio) {
+	bool drops = busy_ui.on && pthread_equal(thread, pthread_self()) && prio < AUDIOD_PRIO_DECODE;
+
+	if (drops)
+		nanosleep(&(struct timespec){.tv_nsec = 8000000}, NULL);
+	pthread_mutex_lock(&busy_ui.mu);
+	busy_ui.prio = prio;
+	pthread_cond_broadcast(&busy_ui.cv);
+	if (drops) {
+		struct timespec end;
+		int err = 0;
+
+		clock_gettime(CLOCK_REALTIME, &end);
+		end.tv_sec += 10;
+		busy_ui.held++;
+		while (busy_ui.prio == prio && !err)
+			err = pthread_cond_timedwait(&busy_ui.cv, &busy_ui.mu, &end);
+		if (err) {
+			busy_ui.never++;
+			busy_ui.on = false; /* the rest of the song without it */
+		}
+	}
+	pthread_mutex_unlock(&busy_ui.mu);
+	return 0;
+}
+
+static void test_player_busy_ui(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player_config pc = {0};
+	struct player *p;
+
+	make_wav("busy.wav", 3.0, 44100, 2);
+	fakeout_init(&fo, 640, true);
+	memset(&ev, 0, sizeof(ev));
+	pthread_mutex_init(&ev.mu, NULL);
+	pc.out = &fakeout_ops;
+	pc.out_ctx = &fo;
+	pc.priorities = true;
+	pc.event = on_event;
+	pc.event_arg = &ev;
+	CHECK_INT(player_create(&pc, &p), 0);
+	busy_ui.on = true;
+	CHECK_INT(player_open(p, 0, wpath("busy.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 60000), 0);
+	busy_ui.on = false;
+	CHECK(busy_ui.held > 20);
+	CHECK_INT(busy_ui.never, 0);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
 static void test_player_realtime(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -2780,6 +2843,10 @@ int main(int argc, char **argv) {
 		test_ring_route();
 		test_sink_returns();
 		return check_result("test_audiod ring");
+	}
+	if (argc > 2 && !strcmp(argv[2], "busy-ui")) {
+		test_player_busy_ui();
+		return check_result("test_audiod busy-ui");
 	}
 	test_capture();
 	test_capture_offset();

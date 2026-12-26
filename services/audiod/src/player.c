@@ -561,10 +561,10 @@ static void dec_overload(struct player *p, uint32_t now, uint32_t busy, unsigned
 static void dec_fill_check(struct player *p, unsigned int rate) {
 	if ((p->dec_fill || p->dec_below) &&
 	        overload_lift(p->dec_fill, p->dec_t0, audiod_now_us(),
-	                p->wr - p->rd < (uint64_t)rate * fill_ms(p->cur) / 1000)) {
-		p->dec_fill = p->dec_below = false;
+	                p->wr - p->rd < (uint64_t)rate * fill_ms(p->cur) / 1000))
+		/* Every round until the chunk is done: the decoder drops itself after it has let go of
+		 * the lock, so the first time may come before that. */
 		pthread_setschedprio(p->dec_th, AUDIOD_PRIO_DECODE);
-	}
 }
 
 static void flush_ring(struct player *p) {
@@ -826,8 +826,10 @@ static void *decode_main(void *arg) {
 		 * half a ring of PCM before spending time on more DSP round trips. */
 		bool low = p->running && p->wr - p->rd < p->ring_frames / 2;
 		/* Give video a quick start and refill an almost empty ring on
-		 * the ARM. The DSP filter frees CPU but can take longer to finish. */
-		bool filter = p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
+		 * the ARM. The DSP filter frees CPU but can take longer to finish. Direct output of the
+		 * track before waits for the DSP too, which a filter below the UI would hold. */
+		bool filter = !p->run_direct &&
+		        p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool background = dec_fill_start(p, t);
 		p->dec_below = !background && p->cfg.priorities && p->overload.below;
 		p->dec_t0 = t0;

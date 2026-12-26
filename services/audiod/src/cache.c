@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,7 +67,8 @@ struct acache {
 	acache_hook hook;
 	void *hook_arg;
 	struct acache_stats st;
-	uint32_t slowest_ms, waited_ms;
+	atomic_uint slowest_ms;
+	uint32_t waited_ms;
 };
 
 static uint32_t now_ms(void) {
@@ -506,12 +508,8 @@ uint32_t acache_waited_ms(struct acache *c) {
 }
 
 uint32_t acache_slowest_ms(struct acache *c) {
-	pthread_mutex_lock(&c->mu);
-	uint32_t ms = c->slowest_ms;
-
-	c->slowest_ms = 0;
-	pthread_mutex_unlock(&c->mu);
-	return ms;
+	/* Without the lock: the output thread asks, and the decoder may hold it below the UI. */
+	return atomic_exchange(&c->slowest_ms, 0);
 }
 
 void acache_get_stats(struct acache *c, struct acache_stats *s) {

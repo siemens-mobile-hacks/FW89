@@ -147,6 +147,7 @@ target_link_libraries(test_headset PRIVATE pthread)
 add_test(NAME audiod.headset COMMAND test_headset)
 add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
 add_test(NAME audiod.ring COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-ring-work" ring)
+add_test(NAME audiod.busy_ui COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-ui-work" busy-ui)
 set_tests_properties(audiod.ring PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)
 
