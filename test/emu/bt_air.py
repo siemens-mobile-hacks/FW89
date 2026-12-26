@@ -5,7 +5,10 @@ Radio sits between the emulator's H4 socket and btvirt's. Each ACL packet of the
 time on the air of the smallest packet type that holds it, one after the other, and at STALLS the
 air stands still for a while, as when a body is in the way. btvirt gets the packet after that and
 gives the buffer back, so the phone has as few buffers as with a real controller. Everything goes by
-the phone's clock. Sound is a headset that keeps the media packets with that clock."""
+the phone's clock. Sound is a headset that keeps the media packets with that clock.
+
+A real controller never waits for a CPU. On a loaded host the phone runs on while the processes here
+don't, and it gets no buffers back: Radio.held has those times, which say nothing about the phone."""
 
 import bisect
 import collections
@@ -21,6 +24,8 @@ from bt_headset import Headset, MEDIA
 SLOT = 625e-6
 # Bytes of an ACL packet without its header, and the slots of a DH1, DH3 or DH5 with its answer.
 AIR = ((27, 2), (183, 4), (339, 6))
+
+HELD_S = 0.06  # the headset's side was this late: the host's doing
 
 PHONE_US = emu.phone_us
 
@@ -74,10 +79,29 @@ class Radio:
         self.stall, self.every, self.repeat = stall_ms / 1000, every_s, repeat
         self.free = 0.0       # when the air is free again
         self.stalls = self.packets = 0
+        self.held = []        # (from, to) by the phone's clock
+        self.sent = collections.deque()  # when btvirt got each packet whose buffer it still has
         self.listener = socket.socket(socket.AF_UNIX)
         self.listener.bind(str(path))
         self.listener.listen(1)
         threading.Thread(target=self.serve, daemon=True).start()
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def late(self, since):
+        now = self.clock.now()
+        if now - since > HELD_S:
+            self.held.append((since, now))
+
+    def watch(self):
+        """This process itself didn't get the CPU."""
+        while self.listener.fileno() >= 0:
+            last = self.clock.now()
+            time.sleep(.005)
+            self.late(last)
+
+    def excuses(self, t):
+        """Whether the host had held the headset up shortly before T."""
+        return any(a <= t <= b + 1.5 for a, b in list(self.held))
 
     def serve(self):
         while True:
@@ -87,6 +111,7 @@ class Radio:
                 return
             far = socket.socket(socket.AF_UNIX)
             far.connect(str(self.server))
+            self.sent.clear()
             back = threading.Thread(target=self.copy, args=(far, phone), daemon=True)
             back.start()
             try:
@@ -102,13 +127,33 @@ class Radio:
             phone.close()
             far.close()
 
-    @staticmethod
-    def copy(src, dst):
+    def copy(self, src, dst):
+        rest = b''
         try:
             while data := src.recv(4096):
                 dst.sendall(data)
+                rest = self.returned(rest + data)
         except OSError:
             pass
+
+    def returned(self, data):
+        """Takes btvirt's whole packets off DATA, for the buffers they give back."""
+        while len(data) >= 5:
+            if data[0] == 4:
+                size = 3 + data[2]
+            elif data[0] == 2:
+                size = 5 + struct.unpack_from('<H', data, 3)[0]
+            else:
+                return data[1:]
+            if len(data) < size:
+                break
+            if data[:2] == b'\x04\x13':  # Number of Completed Packets
+                for i in range(data[3]):
+                    for _ in range(struct.unpack_from('<H', data, 6 + 4 * i)[0]):
+                        if self.sent:
+                            self.late(self.sent.popleft())
+            data = data[size:]
+        return data
 
     def send(self, phone, far):
         while True:
@@ -134,6 +179,8 @@ class Radio:
             self.packets += 1
             while (left := self.free - self.clock.now()) > 0:
                 time.sleep(min(left, .002))
+            self.late(self.free)
+            self.sent.append(self.clock.now())
             far.sendall(kind + head + data)
 
     def close(self):
@@ -143,7 +190,7 @@ class Radio:
 
 class Sound(Headset):
     """Keeps the media packets."""
-    clock = None
+    clock = air = None
 
     def __init__(self, sock):
         super().__init__(sock)
@@ -160,7 +207,11 @@ class Sound(Headset):
         return media
 
 
-Heard = collections.namedtuple('Heard', 'lost low_ms dry length')
+class Heard(collections.namedtuple('Heard', 'lost low_ms dry length got times')):
+    """dry: the phone's times when the buffer ran dry."""
+    def when(self, s):
+        """The phone's time when second S of the sound came."""
+        return self.times[min(bisect.bisect_left(self.got, s), len(self.times) - 1)]
 
 
 def decode(media, out):
@@ -181,7 +232,7 @@ def decode(media, out):
 
 def follow(media, rate, start_ms=150):
     """What a headset hears that begins to play with START_MS in its buffer: the packets that are
-    missing, the lowest level after the lead has been filled, and how often its buffer ran dry."""
+    missing, the lowest level after the lead has been filled, and when its buffer ran dry."""
     lost = sum((b[2][2] << 8 | b[2][3]) != ((a[2][2] << 8 | a[2][3]) + 1) % 65536
                for a, b in zip(media, media[1:]))
     first = struct.unpack_from('>I', media[0][2], 4)[0]
@@ -189,16 +240,16 @@ def follow(media, rate, start_ms=150):
     times = [t for t, _, _ in media]
     i = bisect.bisect_left(got, start_ms / 1000)
     if i >= len(got):
-        return Heard(lost, None, 0, got[-1])
-    base, dry, low = times[i], 0, None
+        return Heard(lost, None, [], got[-1], got, times)
+    base, dry, low = times[i], [], None
     for t, at in zip(times[i:-1], got[i + 1:]):
         left = at - (t - base)
         if left < 0:
-            dry += 1
+            dry.append(t)
             base = t - at + start_ms / 1000
         elif t - times[i] > 1:
             low = left if low is None else min(low, left)
-    return Heard(lost, None if low is None else round(low * 1000), dry, got[-1])
+    return Heard(lost, None if low is None else round(low * 1000), dry, got[-1], got, times)
 
 
 def connect(phone, headset, check_screen):

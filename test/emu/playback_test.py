@@ -192,16 +192,21 @@ def wireless(sound, name, rate, tmp, kind, load, keep):
     """What the headset got: (rate, samples, what is wrong with it)."""
     media = sound.take()
     if not media:
-        return rate, None, ['no packets']
+        return rate, None, ['no packets'], None
     out = tmp / 'heard.wav'
     bt_air.decode(media, out)
     heard = bt_air.follow(media, rate)
+    held = [(a, b) for a, b in list(sound.air.held) if b >= media[0][0]]
+    dry = [t for t in heard.dry if not sound.air.excuses(t)]
     print(f'  headset: {len(media)} packets, {heard.length:.1f} s, {heard.lost} lost, buffer ran dry '
-          f'{heard.dry} times, lowest {heard.low_ms} ms')
+          f'{len(heard.dry)} times, lowest {heard.low_ms} ms')
+    if held:
+        print(f'  the host held the headset up {len(held)} times, for up to '
+              f'{max(b - a for a, b in held) * 1000:.0f} ms: {len(heard.dry) - len(dry)} of these gaps')
     if keep:
         shutil.copy(out, ROOT / 'build/run' / name / f'{kind}-{load}.wav')
-    bad = [f'{heard.lost} packets lost'] * bool(heard.lost) + [f'ran dry {heard.dry} times'] * bool(heard.dry)
-    return *audio.read_wav(out), bad
+    bad = [f'{heard.lost} packets lost'] * bool(heard.lost) + [f'ran dry {len(dry)} times'] * bool(dry)
+    return *audio.read_wav(out), bad, lambda s: sound.air.excuses(heard.when(s))
 
 
 def scenario(ph, kind, load, fixture, a, wav, sound=None):
@@ -229,9 +234,9 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
     state = ph.status() or state
     counted, text = counters(ph)
     ref_rate, r = audio.read_wav(ref)
-    bad = []
+    bad, excused = [], lambda s: False
     if sound:
-        rate, part, bad = wireless(sound, ph.name, 44100, ref.parent, kind, load, a.keep_wav)
+        rate, part, bad, excused = wireless(sound, ph.name, 44100, ref.parent, kind, load, a.keep_wav)
         if part is None:
             return bad
     else:
@@ -243,7 +248,7 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
     print(f'{kind} {load} ({work.steps} steps): {report}')
     print(f'  phone: {text.strip()}')
     short = a.seconds - 1.0 - report.played
-    heard = [e for e in report.events if e.kind != 'lost']
+    heard = [e for e in report.events if e.kind != 'lost' and not excused(e.at)]
     for line in re.findall(r'audiod: (?:local|bluetooth) ms[^\r\n]*',
                            (ph.dir / 'serial.log').read_bytes()[log:].decode(errors='replace')):
         print(f'  log: {line[8:]}')
@@ -374,7 +379,7 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
                 emu.phone_sleep(name, 0.62)
             ph.key = key
             sound = bt_air.Sound(sock)
-            sound.clock = clock
+            sound.clock, sound.air = clock, radio
             keys = uidemo.Phone(name, a.board)
             if err := keys.command('test-cfg trace=1 hold=1 noanim=1 lang=en theme=dark'):
                 raise RuntimeError(err)
