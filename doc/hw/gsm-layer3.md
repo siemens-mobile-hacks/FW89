@@ -271,7 +271,7 @@ network has given them away, so none of these is left out:
 | no timeslot | a downlink assignment is ignored; a reconfigure ends both TBFs | A0E0E622 |
 | carriers it can't work out, or of several bands | both TBFs end | A0E0E622 |
 | carriers other than those of a TBF that goes on in the other direction | ignored | A0D8DBCE |
-| CONTROL_ACK of a downlink assignment | 1: a new TBF. 0: the running one goes on, with its window | A0E0F394 |
+| CONTROL_ACK of a downlink assignment | 1: a new TBF. 0: the running one goes on, with its window, also after its last block: the network has missed the final acknowledgement (TS 44.060, 11.2.7) | A0E0F394, A0E1EB7E |
 | PACKET TBF RELEASE | the named directions end. An uplink TBF released normally ends after the LLC frame that is being sent | A0E0EE74, A0E0EA90 |
 | PACKET PDCH RELEASE | the timeslots that aren't named are taken away; a TBF without one ends | A0E0EEFE |
 | PACKET ACCESS REJECT | only for an uplink TBF that is asked for: the request ends, and the next waits for the message's time | A0E0F0CC, A0D8DA9C |
@@ -306,7 +306,10 @@ PAN_INC more for each acknowledgement that moves the window (A0E1EC20), PAN_DEC 
 A0E0B8F0, A0E0B86C), if flag A8F2380F allows it. That flag is probably RANDOM_ACCESS_RETRY; not proven, and FW89 has no such condition. TS 44.060,
 9.3.3.2 and 9.4.2 say the same, and TS 45.008, 10.1.3.1 puts it above the network's own cell control.
 
-FW89 does the same (`rlcmac-assignment-in-transfer.patch`, `rlcmac-timeslot-reconfigure.patch`,
+A downlink TBF taken up again after its last block starts T3190 (5 s). The stock leaves T3192 running with it; TS
+44.060, table 13.1 stops it.
+
+FW89 does the same, but stops T3192 (`rlcmac-assignment-in-transfer.patch`, `rlcmac-finished-downlink.patch`, `rlcmac-timeslot-reconfigure.patch`,
 `rlcmac-network-release.patch`, `rlcmac-access-reject.patch`, `rlcmac-window-stall.patch`,
 `rlcmac-n3102.patch`, `port/inproc/l23_packet_carriers.c`), with one timeslot: an assignment that needs two ends the
 TBF it is for, a running uplink one's with the downlink TBF. A change mark is compared with the SYSTEM
