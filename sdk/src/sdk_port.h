@@ -115,6 +115,8 @@ void sdk_audio_set_tones(unsigned level);
 /* A key click at that level, without waiting for audiod: audiod plays it on the phone's own key-click
  * generator where the stock firmware has one (doc/hw/pmic.md fact 42), else as the key beep. */
 void sdk_audio_click(void);
+/* The slider's tone, at the key tones' level. */
+void sdk_audio_slider(bool closed);
 
 /* A request to mediad: 0, a negative errno, or -ENOSYS without mediad. */
 struct mediad_msg;

@@ -1654,6 +1654,9 @@ void ui_appmgr_slider(bool closed) {
 		printf("ui: slider %s\n", closed ? "closed" : "open");
 	if (ui_power.charge_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
 		return;
+	if (sys_on(FW89_SYS_SLIDER_SOUNDS) && !ui_call_live() && !ui_ring_on() &&
+	        ui_sysmodal_get() != UI_SYS_ALARM)
+		sdk_audio_slider(closed);
 	if (!closed) {
 		if (was_locked) {
 			ui_status.locked = false;

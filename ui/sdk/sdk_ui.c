@@ -1190,6 +1190,7 @@ enum {
 	SYS_ICONS_LAST = SYS_ICONS + FW89_ICON_GROUPS - 1,
 	SYS_TIME_AUTO,
 	SYS_MESSAGE_NEW,
+	SYS_SLIDER_SOUNDS,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1218,6 +1219,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_STATUS, "icons_status", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
         SETTINGS_KEY_BOOL(SYS_MESSAGE_NEW, "message_new", 0), /* the envelope, over a restart */
+        SETTINGS_KEY_BOOL(SYS_SLIDER_SOUNDS, "slider_sounds", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1392,9 +1394,10 @@ int fw89_sys_get(int id, int32_t *value) {
 			*value = sys_int(SYS_KEY_CLICKS);
 			return 0;
 		case FW89_SYS_SLIDER_LOCK:
+		case FW89_SYS_SLIDER_SOUNDS:
 			if (!has_slider())
 				return -ENOSYS;
-			*value = sys_int(SYS_SLIDER_LOCK);
+			*value = sys_int(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS);
 			return 0;
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
@@ -1499,11 +1502,12 @@ int fw89_sys_set(int id, int32_t value) {
 			key_clicks = value;
 			break;
 		case FW89_SYS_SLIDER_LOCK:
+		case FW89_SYS_SLIDER_SOUNDS:
 			if (!has_slider())
 				return -ENOSYS;
 			if (!is_bool(value))
 				return -ERANGE;
-			ret = sys_store(SYS_SLIDER_LOCK, value);
+			ret = sys_store(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS, value);
 			break;
 		case FW89_SYS_LOGGING:
 			if (!is_bool(value))
@@ -1577,6 +1581,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_KEY_TONES, sys_keys[SYS_KEY_TONES - 1].def},
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
 	        {FW89_SYS_SLIDER_LOCK, sys_keys[SYS_SLIDER_LOCK - 1].def},
+	        {FW89_SYS_SLIDER_SOUNDS, sys_keys[SYS_SLIDER_SOUNDS - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
@@ -1733,6 +1738,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_T9_LEARN] = "t9_learn",
 	        [FW89_SYS_LOGGING] = "logging",
 	        [FW89_SYS_TIME_AUTO] = "time_auto",
+	        [FW89_SYS_SLIDER_SOUNDS] = "slider_sounds",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
