@@ -8,6 +8,7 @@
 #include <hal/cfi.h>
 #include <hal/clock.h>
 #include <hal/os.h>
+#include <hal/rtc.h>
 #include <platform/cpu.h>
 #ifdef CPU_SCCU_SLEEP
 #include <hal/bluetooth.h>
@@ -244,8 +245,11 @@ static bool sleep_idle(void) {
 		return false;
 	}
 	struct hal_sccu_sleep r;
+	const uint32_t number = g_sleep.stats.sleeps + g_sleep.stats.early + g_sleep.stats.abandoned + 1u;
 	hal_os_sleep_enter();
+	hal_rtc_mark_set(HAL_RTC_MARK(off ? HAL_RTC_MARK_ASLEEP_OFF : HAL_RTC_MARK_ASLEEP, n - 1u, number));
 	hal_sccu_sleep(n - 1u, &r);
+	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_WOKEN, 0, number));
 	hal_bt_sleep_exit();
 	if (r.end == HAL_SCCU_NOT_ALIGNED) {
 		g_sleep.stats.missed++;

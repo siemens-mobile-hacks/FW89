@@ -67,11 +67,12 @@ FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 STAMP = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d up=\d+\.\d{3} '
 READY = r'fw89_main: ui 0'
 WRITTEN = r'crash: report written to EXIT, seq (\d+), \d+ bytes in \d+ us[^\n]*stopped'
-NOT_WRITTEN = r'crash: (?:report not written to EXIT|exit record written to EXIT)[^\n]*'
+NOT_WRITTEN = r'crash: (?:report|the rest) not written to EXIT[^\n]*'
 STOPPED = r'crash: stopped radio=[01] sim=[01] charge=0'
 CUT = r'logs: the last run ended without a switch-off, its last line is from up=[\d.]+ '
 CPU_LINE = re.compile(r'(?<! )cpu: run=[^\n]* cpu_mhz=\d+\n')
 KIND = 0x89
+NOTE = 0xFFFE  # the payload that says what was cut (platform/exitlog.h)
 # SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
 SGOLD = ('s66', 's65')
 SGOLD_CRASHLOG = 0x17E0000
@@ -238,23 +239,30 @@ class Exit:
         return out
 
     def report(self, seq):
-        """The kind-0x89 report of seq: (bytes or None, statuses of its parts, why)."""
-        parts, statuses = {}, []
+        """The report of seq, its kind-0x89 payloads in the order of their numbers: (bytes or None,
+        statuses of the records, why)."""
+        payloads, statuses = {}, []
         for pos, flag, kind, st, body in self.records:
             if kind != KIND or len(body) < 12 or struct.unpack_from('<H', body)[0] != seq:
                 continue
             statuses.append(st)
-            index, count, total, _, crc = struct.unpack_from('<BBHHI', body, 2)
-            parts[index] = (count, total, crc, body[12:])
-        if not parts:
+            index, count, total, number, crc = struct.unpack_from('<BBHHI', body, 2)
+            payloads.setdefault(number, {})[index] = (count, total, crc, body[12:])
+        if not payloads:
             return None, statuses, 'no parts'
-        count, total, crc, _ = parts[min(parts)]
-        if sorted(parts) != list(range(count)):
-            return None, statuses, f'{len(parts)} of {count} parts'
-        data = b''.join(parts[i][3] for i in range(count))
-        if len(data) != total or zlib.crc32(data) != crc:
-            return None, statuses, 'length or CRC-32 wrong'
-        return data, statuses, ''
+        out = b''
+        numbers = sorted(n for n in payloads if n != NOTE)
+        if numbers != list(range(len(numbers))):
+            return None, statuses, f'payloads {numbers}'
+        for number, parts in sorted(payloads.items()):
+            count, total, crc, _ = parts[min(parts)]
+            if sorted(parts) != list(range(count)):
+                return None, statuses, f'payload {number}: {len(parts)} of {count} parts'
+            data = b''.join(parts[i][3] for i in range(count))
+            if len(data) != total or zlib.crc32(data) != crc:
+                return None, statuses, f'payload {number}: length or CRC-32 wrong'
+            out += data
+        return out, statuses, ''
 
 
 def kept_as_was(board, before, after, failures):
@@ -734,8 +742,7 @@ def check_sgold(a, base, name):
         # A watchdog stop: every client's timeout cut to 1 ms and its idle flag cleared
         # (platform/watchdog/watchdog.c struct client, 48 bytes: timeout_ms at 4, idle at 21), so
         # the next check finds one missed, as a hung thread's; the PMIC watchdog is no longer served (the emulator doesn't switch off:
-        # doc/emu-gaps). No crash record follows (no SGOLD turn-off reason yet), and the next start
-        # copies nothing.
+        # doc/emu-gaps). The hang's report is written like a panic's.
         clients = sg_symbol('clients')
         phone, gdb = sg_boot(a, name, flash, [
             cmd for client in range(clients, clients + 8 * 48, 48)
@@ -747,13 +754,19 @@ def check_sgold(a, base, name):
         sg_key(a, phone)
         if not phone.wait_after(start, r'wdt: \w+ missed its heartbeat for \d+ ms, switching off', 30):
             failures.append('watchdog: no "missed its heartbeat ... switching off"')
+        elif not phone.wait_after(start, rf'(?:{WRITTEN}|{NOT_WRITTEN})', 30) or \
+                not re.search(WRITTEN, phone.text(start)):
+            failures.append(f'watchdog: no report written: {phone.text(start)[-600:]}')
         else:
             print('logs: ' + re.search(r'wdt: \w+ missed[^\n]*', phone.text(start)).group(0), flush=True)
         gdb.wait(30)
         flash = sg_cycle(a, name, 'wdt')
+        hung = Exit(a.board, flash).exits()[-1]
+        if hung[1:4] != (0xF8, 2, 0) or 'missed its' not in hung[5]:
+            failures.append(f'watchdog: the hang\'s exit record is {hung}')
         phone, _ = sg_boot(a, name, flash)
-        if not phone or not phone.wait_after(0, r'logs: EXIT 0 crashes copied', 30):
-            failures.append('watchdog: the next start did not log "logs: EXIT 0 crashes copied"')
+        if not phone or not phone.wait_after(0, r'logs: EXIT 1 crash copied', 30):
+            failures.append('watchdog: the next start did not log "logs: EXIT 1 crash copied"')
 
         # A nearly full sector: the start compacts it with IRQs on, under the storage's bus lock.
         flash = sg_cycle(a, name, 'full')

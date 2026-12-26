@@ -359,7 +359,7 @@ set(SIESEXIT "${FW89_ROOT}/third_party/siesexit")
 add_executable(test_exitlog test_exitlog.c "${FW89_ROOT}/platform/logs/exitlog.c"
 	"${SIESEXIT}/src/siesexit.c" "${SIESEXIT}/tests/stock_model.c")
 set_target_properties(test_exitlog PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_exitlog PRIVATE "${FW89_ROOT}/platform/include"
+target_include_directories(test_exitlog PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include"
 	"${SIESEXIT}/include" "${SIESEXIT}/tests")
 target_compile_options(test_exitlog PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})

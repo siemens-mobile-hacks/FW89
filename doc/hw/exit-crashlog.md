@@ -114,7 +114,10 @@ FW89 writes its crash reports and turn-off records here in the stock's format (d
 library siesexit). The report goes into records of kind 0x89 behind its exit record; their layout,
 the write order and the free-space rules are in siesexit's
 [doc/stock-exit.md](../../third_party/siesexit/doc/stock-exit.md). The stock-visible exit record is
-written first, so a cut in the middle of a report still leaves it.
+written first, so a cut in the middle of a report still leaves it. A report is several payloads of that
+kind, numbered from 0, each whole with its own CRC-32, so what was written before a fault or the end
+of the power is readable; number 0xFFFE is the line that says what was cut. A hang's exit record is
+type 2 with the thread's name as FILE and the watchdog's reason as ExitString.
 
 SGOLD flash images (D117) write the same records into a crash log sector of their own, not the
 stock's EXIT: [sgold-flash.md](sgold-flash.md#crash-log).
