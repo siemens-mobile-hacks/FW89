@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -890,7 +890,8 @@ From left to right:
   no bars); with GSM turned off in the END menu, the
   airplane (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
-  while the phone is registered or roaming). Camped on a cell without a
+  while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
+  begin). Camped on a cell without a
   registration, the idle screen names the state instead, in the secondary colour: *Registering…*
   while the location update goes on, *Limited service* once one failed or was rejected (emergency
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
@@ -902,6 +903,8 @@ From left to right:
 - play or pause while something is queued;
 - an envelope once a message came, until the list in Messages was in front; red while a message waits
   for room in the mailbox;
+- a tape (`voicemail`, fill) while something waits in one of the network's mailboxes, whatever its
+  kind, until the network says that they are empty;
 - an alarm clock while an alarm is on or snoozed;
 - a crossed bell or a vibrating phone for a profile that makes no sound
   ([Sound profiles](#sound-profiles));
@@ -1039,12 +1042,34 @@ Two screens, both system screens without a header, so the number gets the whole 
   network.* (the stock says *Netw. blocked* on a forbidden network). Emergency numbers still go out
   on a camp without a registration. With GSM turned off in the END menu the dialler refuses it
   itself, with *GSM is off.* and the airplane; emergency numbers too (a phone in flight mode makes
-  no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler with
+  no calls). With fixed dialling on (the SIM decides) a number that isn't on the SIM's list gives
+  *Fixed dialling is on: the SIM allows only the numbers of its own list.*, a USSD code and an SMS
+  likewise. A call the stack took but hasn't reported within 10 s goes back to the dialler with
   *The call could not be made.*; until then END ends it at once.
 - **USSD:** Send, Centre or the left softkey submits a code such as `*100#` to the network.
-  Up and Down scroll the response. When a reply is requested, type up to 32 digits, `*` or
-  `#` and press Send. Clear removes a character, Back returns to the prompt, and Cancel or
-  END ends the request. Done or Centre dismisses a completed response.
+  Up and Down scroll the response. When the network asks for a reply, a digit or *Reply* opens the
+  editor (Latin letters after `#`; up to 182 characters of the GSM alphabet); Send, Centre or Done
+  sends, Back returns to the question, Cancel or END ends the request. Done or Centre dismisses a
+  completed response. A session that the network opens (*Network message*) comes to the front over
+  any app with the message sound. During a call its text is a notice, and a question waits for the
+  end of the call. When the network ends the session first, the screen says that a reply is no
+  longer possible.
+- **The SIM's codes** (TS 22.030 6.6.2) are the phone's and hold a PIN, so whatever begins with
+  `**04` or `**05`, right or wrong in form, is neither sent to the network nor dialled, from an app
+  or a contact either:
+
+  | Typed | What it does |
+  |---|---|
+  | `**04*PIN*new PIN*new PIN#` | changes the PIN |
+  | `**042*PIN2*new PIN2*new PIN2#` | changes PIN2 |
+  | `**05*PUK*new PIN*new PIN#` | unblocks the PIN, only while it is blocked |
+  | `**052*PUK2*new PIN2*new PIN2#` | unblocks PIN2 |
+
+  A complete code goes to the SIM once, at its last `#` or with Call; the dialler closes, *Checking…*
+  shows, then *PIN changed* or an error with the tries left. A code that is incomplete, has a wrong
+  length or two different new PINs costs no try: an error says how to type it, and the number stays.
+  The PIN's last try spent here opens the PUK dialog (`test/ui/simcode.walk`,
+  `test/emu/sim_code_test.py`).
 - **`*#06#`** (the GSM code for the IMEI) opens About as soon as its last `#` is typed, without
   Call, in every build (no network needed); the dialler closes and drops the code, so Back from
   About leads to the idle screen and the next digit starts a new number

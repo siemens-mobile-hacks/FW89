@@ -8,6 +8,10 @@ static struct l23_call stack_call;
 static struct l23_status stack_status;
 static unsigned hangups, rejects, clears, asks;
 static int pin_left = -1, dial_ret, reply;
+void telephony_toolkit_due(void *ctx) { (void)ctx; }
+int telephony_toolkit_poll(void) { return -1; }
+int sim_clock_poll(void) { return -1; }
+
 static struct telephony_pin_result pin_event, puk_event;
 static struct telephony_time time_event;
 static int puk_left = -1, puk_events, unblocks;
@@ -62,6 +66,36 @@ int osmo_l23_sim_unblock(const char *puk, const char *pin) {
 	unblocks++;
 	return 0;
 }
+static int pin2_left = 3, puk2_left = 10, pin_on = 1, codes;
+static enum l23_sim_code last_code;
+int l1_pin2_tries(void) { return pin2_left; }
+int l1_puk2_tries(void) { return puk2_left; }
+int osmo_l23_fdn_state(void) { return 1; }
+static int fdn_changes;
+int osmo_l23_fdn_count(void) { return 8; }
+int osmo_l23_fdn_get(unsigned record, struct l23_fdn_entry *out) {
+	if (record > 8)
+		return -EINVAL;
+	*out = (struct l23_fdn_entry){.name = "Ann", .number = "+49301?", .cut = record == 2};
+	return 0;
+}
+int osmo_l23_fdn_switch(bool on, const char *pin2) {
+	assert(!on && !strcmp(pin2, "2222"));
+	fdn_changes++;
+	return 0;
+}
+int osmo_l23_fdn_write(unsigned record, const char *name, const char *number, const char *pin2) {
+	assert(record == 3 && !strcmp(name, "Ann") && !strcmp(number, "112") && !pin2);
+	fdn_changes++;
+	return -EBUSY;
+}
+int l1_pin_on(void) { return pin_on; }
+int osmo_l23_sim_code(enum l23_sim_code code, const char *now, const char *next) {
+	assert(!strcmp(now, "1234") && !next == (code == L23_SIM_PIN_ON || code == L23_SIM_PIN_OFF));
+	last_code = code;
+	codes++;
+	return 0;
+}
 int siegsm_init(const struct siegsm_config *c) { return c->api_version ? 0 : -EINVAL; }
 int sim_start(struct sim_atr *a) { (void)a; return -ETIMEDOUT; }
 bool sim_up(void) { return true; }
@@ -85,14 +119,18 @@ int bus_pending(const struct bus *b) {
 	return 0;
 }
 int bus_recv(struct bus *b, struct bus_msg *m, int t) { (void)b; (void)m; (void)t; return -EAGAIN; }
+static uint8_t replied[16];
 int bus_reply(struct bus *b, const struct bus_msg *r, int status, const void *d, size_t n) {
 	(void)b;
 	(void)r;
 	(void)d;
 	(void)n;
 	reply = status;
+	if (n && n <= sizeof(replied))
+		memcpy(replied, d, n);
 	return 0;
 }
+static struct telephony_sim_code_result code_event;
 int bus_publish(struct bus *b, enum bus_topic t, uint16_t type, const void *d, size_t n) {
 	(void)b;
 	(void)t;
@@ -100,6 +138,10 @@ int bus_publish(struct bus *b, enum bus_topic t, uint16_t type, const void *d, s
 		assert(n == sizeof(pin_event));
 		memcpy(&pin_event, d, n);
 		asks++;
+	}
+	if (type == TELEPHONY_EVT_SIM_CODE) {
+		assert(n == sizeof(code_event));
+		memcpy(&code_event, d, n);
 	}
 	if (type == TELEPHONY_EVT_PUK) {
 		assert(n == sizeof(puk_event));
@@ -139,6 +181,119 @@ static int unblock(const char *puk, const char *pin) {
 	reply = 1;
 	unblock_request(&m, sizeof(u));
 	return reply;
+}
+
+static int code_request(uint8_t op, const char *next) {
+	struct telephony_sim_code c = {.op = op, .now = "1234"};
+	struct bus_msg m = {0};
+
+	strcpy(c.next, next);
+	memcpy(m.data, &c, sizeof(c));
+	reply = 1;
+	sim_code_request(&m, sizeof(c));
+	return reply;
+}
+
+/* The whole names: told with the status, and a change of theirs alone publishes it again. */
+static void network_names(void) {
+	char name[TELEPHONY_NETWORK_NAME], provider[TELEPHONY_NETWORK_NAME];
+	struct telephony_status now;
+	struct names whole;
+
+	stack_status.registration = L23_ROAMING;
+	strcpy(stack_status.operator, "Net");
+	strcpy(stack_status.name, "A network's whole name");
+	strcpy(stack_status.provider, "My SIM");
+	assert(!status_read(&now, &whole) && names_changed(&whole) && !strcmp(now.operator, "Net"));
+	assert(!telephony_network_name(name, provider));
+	assert(!strcmp(name, "A network's whole name") && !strcmp(provider, "My SIM"));
+	assert(!status_read(&now, &whole) && !names_changed(&whole));
+	strcpy(stack_status.provider, "");
+	assert(!status_read(&now, &whole) && names_changed(&whole));
+	/* GSM turned off: no names. */
+	telephony_status_user_off(true);
+	assert(!status_read(&now, &whole) && names_changed(&whole));
+	assert(!telephony_network_name(name, provider) && !name[0] && !provider[0]);
+	telephony_status_user_off(false);
+	memset(stack_status.operator, 0, sizeof(stack_status.operator));
+	memset(stack_status.name, 0, sizeof(stack_status.name));
+}
+
+/* Fixed dialling's list and switch, on a card that asks for nothing and could still take PIN2. */
+static void fixed_dialling(void) {
+	char name[TELEPHONY_FDN_NAME], number[TELEPHONY_FDN_NUMBER];
+
+	stack_status.registration = L23_REGISTERED;
+	pin2_left = 3;
+	assert(telephony_fdn_count() == 8);
+	assert(!telephony_fdn_get(1, name, number) && !strcmp(name, "Ann") && !strcmp(number, "+49301?"));
+	assert(telephony_fdn_get(2, name, number) == 1 && telephony_fdn_get(9, name, number) == -EINVAL);
+	assert(!telephony_fdn_switch(false, "2222") && fdn_changes == 1);
+	assert(telephony_fdn_write(3, "Ann", "112", NULL) == -EBUSY && fdn_changes == 2);
+	pin2_left = 0;
+	assert(telephony_fdn_switch(false, "2222") == -EPERM);
+	assert(telephony_fdn_write(3, "Ann", "112", NULL) == -EPERM && telephony_fdn_count() == 8);
+	pin2_left = 3;
+	stack_status.registration = L23_PIN_REQUIRED;
+	assert(telephony_fdn_switch(false, "2222") == -EBUSY && telephony_fdn_count() == -EBUSY);
+	stack_status.registration = L23_OFF;
+	assert(telephony_fdn_write(3, "Ann", "112", NULL) == -ENODEV);
+	assert(telephony_fdn_get(1, name, number) == -ENODEV && fdn_changes == 2);
+	on_code_result(NULL, L23_SIM_FDN_WRITE, SIEGSM_PIN_BLOCKED, 0);
+	assert(code_event.op == TELEPHONY_SIM_FDN_WRITE && code_event.result == TELEPHONY_PIN_BLOCKED);
+}
+
+/* The SIM's other codes reach a card that asks for nothing and could take them; and no code of
+ * this kind is dialled. */
+static void sim_codes(void) {
+	pin_left = 3;
+	stack_status.registration = L23_REGISTERED;
+	assert(!code_request(TELEPHONY_SIM_CHANGE_PIN, "4321") && codes == 1);
+	assert(!code_request(TELEPHONY_SIM_PIN_OFF, "") && codes == 2 && last_code == L23_SIM_PIN_OFF);
+	assert(code_request(TELEPHONY_SIM_PIN_ON, "") == -EPERM);
+	pin_on = 0;
+	assert(code_request(TELEPHONY_SIM_CHANGE_PIN, "4321") == -EPERM);
+	assert(code_request(TELEPHONY_SIM_PIN_OFF, "") == -EPERM);
+	assert(!code_request(TELEPHONY_SIM_PIN_ON, "") && codes == 3);
+	assert(!code_request(TELEPHONY_SIM_CHANGE_PIN2, "4321") && codes == 4);
+	pin2_left = 0;
+	assert(code_request(TELEPHONY_SIM_CHANGE_PIN2, "4321") == -EPERM);
+	assert(!code_request(TELEPHONY_SIM_UNBLOCK_PIN2, "4321") && codes == 5);
+	puk2_left = 0;
+	assert(code_request(TELEPHONY_SIM_UNBLOCK_PIN2, "4321") == -EPERM);
+	/* Nothing the card didn't tell stands in the way. */
+	pin_on = pin2_left = puk2_left = pin_left = -1;
+	assert(!code_request(TELEPHONY_SIM_CHANGE_PIN2, "4321") && codes == 6);
+	stack_status.registration = L23_PIN_REQUIRED;
+	assert(code_request(TELEPHONY_SIM_CHANGE_PIN, "4321") == -EBUSY);
+	stack_status.registration = L23_OFF;
+	assert(code_request(TELEPHONY_SIM_CHANGE_PIN, "4321") == -ENODEV && codes == 6);
+
+	struct bus_msg m = {0};
+	memset(m.data, '1', sizeof(struct telephony_sim_code)); /* no end */
+	sim_code_request(&m, sizeof(struct telephony_sim_code));
+	assert(reply == -EINVAL);
+	sim_code_request(&m, 3);
+	assert(reply == -EINVAL && codes == 6);
+
+	on_code_result(NULL, L23_SIM_CHANGE_PIN2, SIEGSM_PIN_WRONG, 2);
+	assert(code_event.op == TELEPHONY_SIM_CHANGE_PIN2 && code_event.result == TELEPHONY_PIN_WRONG &&
+	       code_event.tries == 2);
+	stack_status.registration = L23_REGISTERED;
+	pin_on = 1;
+	pin_left = 2;
+	sim_lock_request(&m);
+	struct telephony_sim_lock l;
+	memcpy(&l, replied, sizeof(l));
+	assert(!reply && l.pin_on == 1 && l.pin_tries == 2 && l.puk2_tries == -1 && l.fdn == 1);
+
+	static const char *const typed[] = {"**04*1234*5678*5678#", "**042*1234", "**05*12345678*1234*1234",
+	                                    "**052*", "**04"};
+	dial_path[0] = '\0';
+	for (unsigned i = 0; i < sizeof(typed) / sizeof(*typed); i++)
+		assert(dial(typed[i]) == -EINVAL);
+	assert(!dial_path[0]);
+	pin_left = -1;
 }
 
 static void blocked_sim(void) {
@@ -268,6 +423,9 @@ int main(void) {
 	assert(asks == 1 && pin_event.result == TELEPHONY_PIN_ASKED && pin_event.tries == 1);
 
 	blocked_sim();
+	sim_codes();
+	fixed_dialling();
+	network_names();
 	network_time();
 	emergency();
 

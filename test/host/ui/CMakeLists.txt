@@ -348,6 +348,8 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
 	add_test(NAME ui.ussd.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/ussd.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix ussd-)
+	add_test(NAME ui.simcode.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/simcode.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix simcode-)
 	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -452,7 +454,8 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
 		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report
-		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held)
+		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
+		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.alerts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/alerts.walk"

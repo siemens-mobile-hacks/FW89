@@ -147,6 +147,9 @@
 	X(TELEPHONY_REQ_UNBLOCK,   0x090A) /* to BUS_EP_TELEPHONY: struct telephony_unblock; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_PUK,       0x090B) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
 	X(TELEPHONY_EVT_TIME,      0x090C) /* BUS_TOPIC_TELEPHONY: struct telephony_time */ \
+	X(TELEPHONY_REQ_SIM_CODE,  0x090D) /* to BUS_EP_TELEPHONY: struct telephony_sim_code; reply status 0 or -errno */ \
+	X(TELEPHONY_EVT_SIM_CODE,  0x090E) /* BUS_TOPIC_TELEPHONY: struct telephony_sim_code_result */ \
+	X(TELEPHONY_REQ_SIM_LOCK,  0x090F) /* to BUS_EP_TELEPHONY: no payload; reply status 0 or -errno, struct telephony_sim_lock */ \
 	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
 	X(JAVA_REQ_STOP,           0x0A02) /* reply once ended: status 0, -EINVAL or -ETIMEDOUT */ \
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \

@@ -20,6 +20,7 @@ enum input {
 	PLAIN,
 	PROSE,
 	SECRET,
+	LATIN, /* like PLAIN, for text of the GSM alphabet */
 	PHONE
 };
 
@@ -747,6 +748,10 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		edit_menu(s, e);
 		return true;
 	}
+	if (!s->app && press && k->role == FW89_ROLE_SEND) {
+		save(s, false);
+		return true;
+	}
 	if (e->selecting && nav && k->role == FW89_ROLE_SOFT_RIGHT) {
 		e->selecting = false;
 		if (m->cur != e->anchor) {
@@ -869,8 +874,7 @@ static void editor_build(fw89_screen *s) {
 
 static const struct fw89_screen_def editor_def = {.id = "editor", .build = editor_build};
 
-static fw89_screen *push(
-        fw89_app *app, const struct fw89_editor_def *def, void *ctx, enum input input) {
+static struct ui_editor *make(const struct fw89_editor_def *def, enum input input) {
 	struct ui_editor *e = lv_malloc_zeroed(sizeof(*e));
 	LV_ASSERT_MALLOC(e);
 	bool ext = def->ext && def->ext[0];
@@ -879,7 +883,7 @@ static fw89_screen *push(
 	LV_ASSERT_MALLOC(whole);
 	lv_snprintf(whole, size, "%s%s", def->text ? def->text : "", ext ? def->ext : "");
 	e->secret = input == SECRET;
-	mt_init(&e->m, whole, e->secret ? MT_EN : language(), def->max ? def->max : 1, def->fat_name);
+	mt_init(&e->m, whole, e->secret || input == LATIN ? MT_EN : language(), def->max ? def->max : 1, def->fat_name);
 	lv_free(whole);
 	if (ext)
 		e->m.cur = (unsigned)tx_utf8_length(def->text ? def->text : "");
@@ -903,7 +907,21 @@ static fw89_screen *push(
 	e->done = def->done;
 	e->title = ui_strdup(def->title);
 	e->opened_empty = !def->text || !def->text[0];
-	return ui_screen_push_with(app, &editor_def, ctx, e);
+	return e;
+}
+
+static fw89_screen *push(
+        fw89_app *app, const struct fw89_editor_def *def, void *ctx, enum input input) {
+	return ui_screen_push_with(app, &editor_def, ctx, make(def, input));
+}
+
+fw89_screen *ui_editor_system(const struct fw89_editor_def *def) {
+	fw89_screen *s = lv_malloc_zeroed(sizeof(*s));
+	LV_ASSERT_MALLOC(s);
+	s->def = &editor_def;
+	s->sk_icon = FW89_ICON_NONE;
+	s->editor = make(def, LATIN);
+	return s;
 }
 
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {

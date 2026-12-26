@@ -118,13 +118,42 @@ block between messages.
   required`). `fw89_telephony_pin()` goes to layer23's thread; `FW89_EV_PIN` reports `FW89_PIN_OK`,
   `WRONG` (tries left from the card's STATUS, 0 when unknown), `BLOCKED`, `ERROR` (no answer or
   no verdict; the tries as for `WRONG`, because the card may have counted one) or `ASKED`. An entry
-  whose result is unknown is never sent again: SieGSM reads the tries and waits for the user.
+  whose result is unknown is never sent again: SieGSM reads the tries and waits for the user. The
+  phone sends no PIN that the user didn't just type, with one exception: after a reset of the card
+  the SIM driver sends the PIN that this card has accepted once more, only to the same card (EF-ICCID)
+  and only with all three tries left ([step 8](hw/sim.md)).
 - **PUK:** a blocked PIN, at start or after the last wrong try, sends `FW89_EV_PUK` with `ASKED` and
   the PUK's own tries. `fw89_telephony_unblock()` gives the card the PUK and a new PIN once;
   `FW89_EV_PUK` reports `OK`, `WRONG` (tries left), `BLOCKED` (the SIM is unusable for good) or
   `ERROR` (tries as well; `FW89_EV_PIN` with `ASKED` follows when the card took the PUK after all). The call answers `-EPERM` unless the PIN is blocked and a PUK try is left. The console
   shows results and tries, never a PIN or PUK: `telephony: puk asked|ok|wrong|blocked for good|not
   judged (<n> tries)`.
+- **The other codes:** `fw89_telephony_sim_code()` changes the PIN or PIN2, unblocks PIN2 with PUK2,
+  and switches the question for the PIN on and off, on a SIM that asks for nothing. `FW89_EV_SIM_CODE`
+  tells the operation, the result and the tries left; `fw89_telephony_sim_lock()` whether the PIN is
+  on and the tries of all four codes. The card gets each once; an accepted new PIN is then the one of the
+  exception above. The PIN's last wrong try makes the
+  registration `TELEPHONY_PIN_REQUIRED` with the PUK, without a restart. Codes that begin with `**04`
+  or `**05` are refused as calls and as USSD ([the dialler's](ui/README.md#calls)). Console:
+  `telephony: pin change|pin2 change|pin2 unblock|pin on|pin off ok|wrong|blocked|not judged (N tries)`.
+  Switching the PIN off needs the SIM's service 1, which the card itself checks.
+- **Fixed dialling:** the card decides ([stock](hw/stock-sim.md)). While its phone book (EF-ADN) is
+  invalidated, calls, SMS and codes only go to numbers that begin with an entry of EF-FDN; others are
+  refused with `-EACCES`, and with `-EAGAIN` until the list is read. A SIM file that can't be read counts
+  as one that isn't there and doesn't stop the others, as in the stock: a SIM that doesn't tell
+  whether fixed dialling is on allows calls, and one that has it on without giving its list refuses
+  them. What failed is read again five times, 10 s apart (`telephony: SIM file … not read (…), given
+  up`); if the SIM then says that fixed dialling is on, it applies. Emergency numbers, `*#06#` and
+  the PIN codes always work, and an answer in an open USSD session isn't checked. A `+` in front only
+  matches an international entry; `00` isn't one. The IMSI and location files, which such a card
+  invalidates at each start, are rehabilitated when they are used, so it registers.
+  `fw89_telephony_sim_lock()` has the state in `fdn`. `fw89_fdn_switch()` switches it (INVALIDATE and
+  REHABILITATE of EF-ADN) and `fw89_fdn_write()` changes its list (UPDATE RECORD of EF-FDN), with PIN2 as
+  the user typed it, given to the card once; `fw89_fdn_count()` and `fw89_fdn_get()` show the list, also
+  while it is off. `FW89_EV_SIM_CODE` tells the end. No screen uses them yet. Numbers longer than 20
+  digits can be shown, not written. Console:
+  `telephony: fixed dialling on`, `telephony: fixed dialling: N numbers`, `telephony: dial refused
+  -13 (fixed dialling)`.
 - **Time:** the network's MM INFORMATION or GMM INFORMATION gives its time, its zone or both
   (`telephony: network time <utc> zone <minutes>`, `(none)` for what it left out). The service
   publishes `TELEPHONY_EVT_TIME` with the monotonic time of arrival, and the UI applies it
@@ -241,6 +270,28 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
   networks count as the network's own. The list comes from LOCATION UPDATING ACCEPT only and is lost at
   switch-off; the stock also reads it from the GPRS accepts and saves it.
 
+### The network's name
+
+`port/inproc/l23_names.c` takes it from the first source that has one, in the
+[stock's order](hw/stock-sim.md#5-operator-name) (host tests `osmocom.sim_files`,
+`osmocom.registration`):
+
+1. the SIM's service provider name (EF-SPN), when registered at home and the file asks for no other
+   name beside it;
+2. the SIM's list of names (EF-PNN) as EF-OPL picks one for the network and the area, then for the
+   network alone; at home without EF-OPL its first name;
+3. the name that the network sent in MM or GMM INFORMATION, kept for the last four networks;
+4. the CPHS names (6F14, 6F18) at home, when the SIM has no EF-SPN;
+5. Osmocom's table of networks, but not for the test networks of MCC 001;
+6. MCC-MNC.
+
+The idle screen shows it whole: up to 24 characters, and from 19 on the short name, if the source has
+one. Below it, while registered, is the SIM's service provider (EF-SPN) when the file asks for both
+names or the network isn't the SIM's own; FW89 leaves it out when it is the same text. As in the
+stock, SIMs of 214-04, 262-13 and 262-14 show only their provider on the network that stands for their
+own (214-01, 262-03). `fw89_network_name()` gives apps both; `fw89_status.operator` keeps 16 bytes, in
+which a longer name gives way to the short one or is cut.
+
 ### SIM network lists
 
 The preferred and forbidden lists follow the [EL71](hw/sim.md#preferred-and-forbidden-networks): user
@@ -305,11 +356,16 @@ accepted only when the first call is active or held; a third gets busy. Answerin
 and waits for its confirmation; a rejected hold or a withdrawn offer cancels the answer. Swap holds
 the active leg before retrieving the other. When one leg ends, the other and its caller ID stay.
 
+A HOLD or RETRIEVE that gets no answer for 10 s is given up: the calls stay as the network last
+confirmed them, and the next request goes out. A swap has one limit for both of its steps. Key tones
+without an answer for 10 s drop the keys that wait. The limits are the
+[stock's](hw/stock-sms-ussd.md); the user sees nothing of them.
+
 ### Joining calls
 
 With one active and one held call, `fw89_telephony_join()` sends BuildMPTY over the active call's
-FACILITY and checks the call reference and invoke ID of the answer. An error, a reject or 30 seconds
-without an answer (FW89's own limit) leaves the calls separate. End clears both legs.
+FACILITY and checks the call reference and invoke ID of the answer. An error, a reject or 7 seconds
+without an answer leaves the calls separate. End clears both legs.
 
 ### The network's announcement
 
@@ -434,9 +490,17 @@ the UI in [ui/README.md](ui/README.md#messages).
   66. At most 480 UTF-8 bytes and eight parts.
 - `fw89_sms_send` permits one part. Messages uses `fw89_sms_parts` and `fw89_sms_submit`, or
   `fw89_sms_submit_report`, and sends no more parts than the user confirmed.
-- Each RP-ACK permits the next part, after the preceding connection is released. **Sent** means the
-  service centre acknowledged every part, not that the recipient has the text.
-- A failed or interrupted submission is never repeated automatically.
+- Each RP-ACK permits the next part. The connection of the part before stays open until the next
+  part's CP-DATA has taken its place, five seconds at most, as in the [stock](hw/stock-sms-ussd.md)
+  (`mobile-sms-send.patch`). **Sent** means the service centre acknowledged every part, not that the
+  recipient has the text.
+- A part that fails is sent up to twice more at once, with the same TP-MR and marked as a repeat
+  (TP-RD), so that the centre can drop doubles; its "duplicate" (TP-FCS C5) then counts as sent. The
+  causes that no repeat helps (1, 8, 10, 21, 28, 30, 95–97, 99) end it at once. A message that got no
+  answer at all ends with cause 41. After a restart nothing is sent again.
+- The validity period is the SIM's (EF-SMSP), or the longest; the saved copy has the same one. The
+  message reference goes on from the SIM's EF-SMSS, or without one from the setting `sms_reference`.
+- The IMEISV has FW89's own version, major and minor, as its two digits (`platform/version.h`).
 - An incoming text is stored before it is acknowledged; a full store answers "memory capacity
   exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. The first
   delete that makes room is reported to the network (RP-SMMA, `osmo_l23_sms_memory_available`) as soon
@@ -444,6 +508,44 @@ the UI in [ui/README.md](ui/README.md#messages).
 - Debug console: `fw89 sms send NUMBER WORD`, `send2` (up to two parts), `send-report`, `get INDEX`
   (newest first, from 0), `sim N` (raw record, from 1), `sim-view N` (joined, from 0). They print
   numbers and texts: keep such logs private. The built-in cell can't carry SMS.
+
+## USSD
+
+The phone's own requests go out as the user typed them, with a limit of 30 s for the answer. What the
+network starts is answered in `port/inproc/l23_ussd.c`, as the [stock](hw/stock-sms-ussd.md) does
+(host tests `osmocom.ussd`, `telephony.ussd`, `ui.ussd`):
+
+- A **notification** is confirmed at once and shown. A **request** waits for the user without a
+  limit. After either answer the network has 60 s for its next step, a further text included; then
+  the phone sends RELEASE COMPLETE.
+- Answers are in the GSM alphabet with DCS 0F, 182 septets at most.
+- One session at a time: another gets the error "USSD busy". A text in an alphabet that can't be
+  shown gets "unknown alphabet". A component that isn't well formed, or another operation, gets a
+  REJECT in RELEASE COMPLETE. For an unknown operation that is TS 24.080's own code (81/1), where the
+  stock sends 81/2. A FACILITY while the user still writes ends the session with cause 98.
+- Such a session has the bit `TELEPHONY_USSD_NETWORK` in its id. The UI shows it; apps don't see it.
+
+## SIM Toolkit
+
+`third_party/siegsm/src/stk.c` talks to the card as the [stock](hw/stock-sim.md#6-sim-toolkit) does;
+`services/telephony/src/toolkit.c` gives it a thread while there is something to do, because a card may
+work for seconds (host tests `platform.test_stk`, `osmocom.sms_rp`, `telephony.toolkit`; emulator test
+`sim-menu`).
+
+- **Profile:** a phase 2+ card gets TERMINAL PROFILE once after each start, also after a reset that
+  [repaired a lost answer](hw/sim.md). It names only what is done: the menu, texts, polls and messages
+  for the card. No call control.
+- **Commands:** 91 xx after any command leads to FETCH. SET UP MENU, DISPLAY TEXT, MORE TIME, POLL
+  INTERVAL and POLLING OFF are done, any other is refused, and each gets one TERMINAL RESPONSE. After 32
+  in a row the rest waits for the card's next answer. The menu is kept for the SIM menu app. A text
+  outside the menu is shown like a class 0 message, from "SIM", and answered at once.
+- **Polls:** STATUS goes out only while a card asks for it, every 5 to 255 s as it asks. The stock polls
+  every 27 s anyway, so it never uses a longer interval.
+- **Messages for the card** (SMS-PP data download): with service 26, PID 7F or 7C and class 2 a message
+  goes to the card in an ENVELOPE and is neither stored nor shown. The network's answer waits for the
+  card's: RP-ACK or RP-ERROR, with its data in an SMS-DELIVER-REPORT. Without the service it is an
+  ordinary message.
+- REFRESH isn't done: files that the card changes by itself count from the next start of the card on.
 
 ## Cell broadcast
 
@@ -536,6 +638,8 @@ the network itself and must run alone, because the network's ports are fixed. Al
 
 | Script | Checks |
 |---|---|
+| `sim_code_test.py` (`test/emu`) | The dialler's PIN codes against the simulated card's counters |
+| `sim_fixed_test.py` (`test/emu`) | A card with fixed dialling on: registers, and refuses calls and codes off its list |
 | `telephony.py --board B` | Built-in cell: registration, PIN, the phone's number, attach, PDP context, a page over GPRS, a dialled call (rejected by the cell), the page again. S68: camped, receive only |
 | `telephony_oom.py` | An attach with the heap empty |
 | `gsm-sync/run.py`, `gsm-l1/run.py --board B` | Layer 1 alone, without NuttX |
@@ -631,6 +735,24 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **The SIM's clock stop:** with several SIMs, old and new, calls, messages and registration work after
+  hours of standby, without `sim: reset after` lines in the log. The standby current with and without a
+  SIM is of interest too.
+- **SIM Toolkit:** the SIM's menu opens as before. With a card that asks for it, the log says
+  `telephony: SIM polls every … s`. An operator's update of the SIM over SMS arrives without a message
+  on the screen.
+- **The operator's name** on the home screen is the one the stock firmware shows with the same SIM,
+  at home and, if possible, abroad, with the provider's name below it where the stock has it.
+- **USSD with letters:** an operator's menu that asks for a word takes it. A message that the
+  network sends by itself (a balance after a call) appears with a sound.
+- **Voicemail notices** of the operator: the notice comes with a new voice message, and the tape icon in
+  the status bar stays until the mailbox is empty.
+- **Long and failing messages.** A message of several parts goes out faster than one part after the
+  other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.
+- **Fixed dialling.** With it switched on in another phone, the SIM registers after switching on and
+  after GSM off and on, a listed number can be called and written to, and another gives *Fixed
+  dialling is on…*. A network's codes such as `*100#` need an entry of their own. Once a screen for it
+  exists: switch it and change an entry with PIN2, and see that another phone finds the same.
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.

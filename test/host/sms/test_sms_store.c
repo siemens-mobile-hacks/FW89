@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <siegsm/l23/osmo_l23_sms.h>
+#include <siegsm/l23/osmo_l23_waiting.h>
 #include <siegsm/l23/osmo_l23_sim.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
@@ -260,6 +261,13 @@ static void packed_sender(void) {
 	assert(!telephony_sms_delete(other));
 }
 static unsigned notifications;
+static l23_waiting_fn waiting_read;
+static uint8_t kept[L23_WAITING_KINDS];
+
+void osmo_l23_waiting_callback(l23_waiting_fn fn) { waiting_read = fn; }
+void osmo_l23_waiting_keep(const uint8_t count[L23_WAITING_KINDS]) {
+	memcpy(kept, count, sizeof(kept));
+}
 
 bool telephony_transmit_on(void) { return tx; }
 void telephony_diag_event(int kind, const char *fmt, ...) {
@@ -291,6 +299,22 @@ void telephony_status_wake(void) {}
 
 int osmo_l23_sms_memory_available(void) {
 	room_notices++;
+	return 0;
+}
+
+static int fdn;
+int osmo_l23_fdn_check(const char *number) {
+	assert(number);
+	return fdn;
+}
+
+/* The references: the card's, or the settings'. */
+static int card_reference = -1, own_reference = -1;
+int osmo_l23_sms_last_reference(void) { return card_reference; }
+uint8_t osmo_l23_sms_validity(void) { return 0xad; }
+int telephony_sms_reference(void) { return own_reference; }
+int telephony_sms_reference_keep(uint8_t last) {
+	own_reference = last;
 	return 0;
 }
 
@@ -328,6 +352,15 @@ static void first(void) {
 	tx = true;
 	assert(telephony_sms_send("+1001", "test", &id) == -ENETDOWN);
 	radio = true;
+	/* Refused by the SIM's list: nothing is stored, the text stays with the app. */
+	struct telephony_sms none;
+	int stored = 0;
+	while (telephony_sms_get(stored, &none) == 0)
+		stored++;
+	fdn = -EACCES;
+	assert(telephony_sms_send("+1001", "test", &id) == -EACCES);
+	assert(submitted == 0 && telephony_sms_get(stored, &none) == -ENOENT);
+	fdn = 0;
 	assert(telephony_sms_send("+1001", "test", &id) == 0);
 	assert(telephony_sms_send("+1001", "test", &id) == -EBUSY);
 	assert(telephony_sms_delete(id) == -EBUSY);
@@ -399,6 +432,117 @@ static void outgoing_parts(void) {
 	assert(submitted == before);
 	assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_FAILED && m.error == 22);
 	assert(!strcmp(text, m.text) && !telephony_sms_delete(id));
+}
+
+/* TP-MR goes on from the card's, else from the settings', over restarts. The stored copy has the
+ * validity period that is sent. */
+static void references(void) {
+	uint32_t id, ticket;
+	char text[162];
+	memset(text, 'r', 161);
+	text[161] = 0;
+	tx = radio = true;
+	own_reference = 254;
+	assert(!telephony_sms_submit("+1001", text, 2, &id));
+	assert(last.reference == 255 && last.validity == 0xad && own_reference == 0);
+	result(id, 0);
+	assert(last.reference == 0);
+	result(id, 0);
+	assert(!telephony_sms_sim_copy(id, &ticket) && copied_count == 2);
+	/* marker, status, SCA (length 1), TP-MTI, TP-MR, the address, TP-PID, TP-DCS, TP-VP */
+	assert(copied[0][5] == 0x51 && copied[0][6] == 255 && copied[1][6] == 0);
+	assert(copied[0][13] == 0xad && copied[1][13] == 0xad);
+	assert(!telephony_sms_delete(id));
+	card_reference = 41;
+	own_reference = 7;
+	assert(!telephony_sms_send("+1001", "x", &id));
+	assert(last.reference == 42 && own_reference == 7);
+	result(id, 0);
+	assert(!telephony_sms_delete(id));
+	card_reference = -1;
+}
+
+static int short_message(uint8_t pid, uint8_t dcs, uint8_t digit, char letter) {
+	uint8_t pdu[] = {0, 4, 0x91, 0x21, (uint8_t)(0x40 | digit), pid, dcs, 0x62, 0x21, 0x61, 0, 0,
+	                 0, 0, 1, (uint8_t)letter};
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+static int part_message(uint8_t pid, uint8_t ref, uint8_t part, char letter) {
+	uint8_t pdu[] = {0x40, 4, 0x91, 0x21, 0x43, pid, 4, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 7, 5, 0, 3, ref, 2, part, (uint8_t)letter};
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+static unsigned messages(void) {
+	struct telephony_sms m;
+	unsigned n = 0;
+	while (!telephony_sms_get(n, &m))
+		n++;
+	return n;
+}
+
+/* The replace types take the place of the same sender's last one of the same type. */
+static void replacing(void) {
+	struct telephony_sms m;
+	unsigned before = messages();
+	assert(!short_message(0x41, 0, 3, 'A') && !telephony_sms_get(0, &m));
+	uint32_t old = m.id;
+	assert(!telephony_sms_read(old));
+	assert(!short_message(0x42, 0, 3, 'B') && !short_message(0x41, 0, 5, 'C'));
+	assert(!short_message(0, 0, 3, 'D') && !short_message(0, 0, 3, 'E'));
+	assert(messages() == before + 5);
+	assert(!short_message(0x41, 0, 3, 'F') && messages() == before + 5);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "F") && m.unread && m.id != old);
+	assert(telephony_sms_read(old) == -ENOENT);
+
+	/* A long one replaces it whole, whatever the order of its parts, and is replaced whole. */
+	assert(!part_message(0x41, 9, 2, 'Y') && !part_message(0x41, 9, 1, 'X'));
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "XY") && messages() == before + 5);
+	assert(!part_message(0x41, 9, 2, 'Z')); /* the same part again */
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "XZ") && messages() == before + 5);
+	assert(!part_message(0x41, 10, 1, 'P') && messages() == before + 5);
+	assert(!part_message(0x41, 10, 2, 'Q') && messages() == before + 5);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "PQ"));
+	assert(!short_message(0x41, 0, 3, 'G') && messages() == before + 5);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "G"));
+	for (unsigned i = 0; i < 5; i++)
+		assert(!telephony_sms_get(0, &m) && !telephony_sms_delete(m.id));
+	assert(messages() == before);
+}
+
+static void beside_the_list(void) {
+	struct telephony_sms m;
+	uint8_t count[TELEPHONY_SMS_WAITING_KINDS];
+	unsigned before = messages(), told = held_notices;
+	struct bus *bus = (struct bus *)&m;
+	assert(!telephony_sms_waiting(count) && !count[0]);
+	waiting_read((const uint8_t[]){2, 0, 0, 0});
+	assert(!telephony_sms_waiting(count) && count[0] == 2);
+	telephony_sms_publish(bus);
+	assert(held_notices == told);
+	assert(!short_message(0, 0xc9, 3, ' ') && messages() == before);
+	assert(telephony_sms_waiting(count) == 1 && count[0] == 2 && count[1] == 0xff);
+	assert(!memcmp(kept, count, sizeof(count)));
+	telephony_sms_publish(bus);
+	assert(held_notices == told + 1);
+	assert(!short_message(0, 0xd0, 3, 'V') && messages() == before + 1); /* with a text to keep */
+	assert(telephony_sms_waiting(count) == 2 && !count[0] && count[1] == 0xff);
+	assert(!telephony_sms_get(0, &m) && !telephony_sms_delete(m.id));
+
+	assert(telephony_sms_flash(&m) == -ENOENT);
+	assert(!short_message(0, 0x10, 3, 'H') && !telephony_sms_flash(&m));
+	assert(m.id == 1 && !strcmp(m.text, "H") && !strcmp(m.number, "+1234"));
+	assert(!short_message(0x41, 0xf0, 3, 'I') && !telephony_sms_flash(&m));
+	assert(m.id == 2 && !strcmp(m.text, "I") && messages() == before);
+	/* The SIM's own texts go the same way, cut at a character. */
+	char text[600];
+	memset(text, 'x', sizeof(text));
+	memcpy(text + 479, "\u0411", 3);
+	telephony_sms_card_text(text);
+	assert(!telephony_sms_flash(&m) && m.id == 3 && !strcmp(m.number, "SIM") && strlen(m.text) == 479);
+	telephony_sms_publish(bus);
+	held_notices = told;
 }
 
 static void reports(void) {
@@ -555,6 +699,9 @@ int main(void) {
 	outside();
 	packed_sender();
 	outgoing_parts();
+	references();
+	replacing();
+	beside_the_list();
 	reports();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);

@@ -60,6 +60,8 @@ struct messages {
 static const char *failure(int err) {
 	switch (err) {
 		case -EPERM: return fw89_tr("messages.disabled");
+		case -EACCES: return fw89_tr("messages.fixed");
+		case -EAGAIN: return fw89_tr("messages.sim_reading");
 		case -ENETDOWN: return fw89_tr("messages.offline");
 		case -ENOSPC: return fw89_tr("messages.full");
 		case -EBUSY: return fw89_tr("messages.busy");
