@@ -427,7 +427,8 @@ times or until it is stopped. `ui/sdk/sounds.c` is its only user.
   new track meanwhile cancels that, and so does a call that connects, the headset unplugged (with "pause
   on unplug") or the wireless headset gone. Until then `AUDIOD_REQ_STATUS` has `AUDIOD_FLAG_RINGING`,
   by which the video player tells this pause from others and goes on too.
-- `AUDIOD_RING_RISING` starts quietly and raises the level every 1.5 s. `AUDIOD_RING_SPEAKER` uses the
+- `AUDIOD_RING_RISING` starts at level 1 and reaches level 20 after 15.5 s, as the stock
+  (A04B233E: 14 steps of 240 ticks); a lower level is reached sooner. `AUDIOD_RING_SPEAKER` uses the
   loudspeaker also with a headset in or a Bluetooth sink connected (`local()` of the output); the
   Bluetooth stream stays open meanwhile, for the music after it.
 - **`-EBUSY`** in a call and while the microphone records: the caller vibrates instead. While a

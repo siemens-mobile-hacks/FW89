@@ -70,7 +70,7 @@ struct ring {
 };
 
 #define RING_RING_MS  500  /* PCM kept decoded */
-#define RING_RISE_MS  1500 /* between two levels of a rising ringtone */
+#define RING_RISE_MS  816  /* between two levels of a rising ringtone: 20 in the stock's 15.5 s */
 #define RING_REST_MS  300  /* a round starts this long before the last one's rest ends */
 #define RING_FILE_MS  150  /* a file that ends sooner has nothing to hear */
 
@@ -374,9 +374,10 @@ static void ring_step(struct service *s) {
 
 	if (!r->on)
 		return;
-	if (r->level_now < r->level && now - r->rise_ms >= RING_RISE_MS) {
-		r->rise_ms = now;
-		player_set_volume(ring_player(s), ++r->level_now);
+	if (r->level_now < r->level && (now - r->rise_ms) / RING_RISE_MS >= r->level_now) {
+		const uint32_t level = 1 + (now - r->rise_ms) / RING_RISE_MS;
+		r->level_now = level < r->level ? (uint8_t)level : r->level;
+		player_set_volume(ring_player(s), r->level_now);
 	}
 	bool round;
 	if (r->file) {

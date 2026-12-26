@@ -2402,6 +2402,17 @@ static void test_capture_timeout(void) {
 
 /* Ringing: playback pauses and goes on where it was, with its successor; its clients see no other
  * track; a file that can't play is the built-in tone; a call ends it for good. */
+/* The output's step for what a rising ringtone has reached after ms, a level lasting level_ms. */
+static unsigned int rising_step(long ms, long level_ms) {
+	int16_t db[AUDIOD_STEPS + 1];
+	struct audiod_volume v;
+	const long level = 1 + ms / level_ms;
+
+	steps(db);
+	audiod_volume_map(db, (unsigned int)(level < 20 ? level : 20), &v);
+	return v.step;
+}
+
 static void test_ring(void) {
 	struct fakeout fo;
 	struct audiod_status st, was;
@@ -2462,7 +2473,15 @@ static void test_ring(void) {
 
 	/* Paused by the user, it stays so. A finite tone gives way to playback. */
 	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
-	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, AUDIOD_RING_RISING, CALL_MS), 0);
+	const long rise = now_ms();
+	starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 20, -1, AUDIOD_RING_RISING, CALL_MS), 0);
+	WAIT_UNTIL(fo.starts > starts);
+	CHECK(fo.step <= rising_step(now_ms() - rise, 815));
+	sleep_ms(6000);
+	CHECK(fo.step <= rising_step(now_ms() - rise, 815));
+	WAIT_UNTIL(fo.step >= rising_step(5500, 817));
+	CHECK(now_ms() - rise < 9000); /* all 20 after 15.5 s */
 	ring_off(ui, AUDIOD_RING_RESUME);
 	CHECK(status(ui).state == AUDIOD_PAUSED);
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, 2, 0, CALL_MS), 0);
