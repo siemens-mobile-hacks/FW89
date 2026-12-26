@@ -163,13 +163,15 @@ void fw89_settings_close(fw89_settings *st) {
 	(void)st;
 }
 
+static unsigned preview_every = 2; /* the setting */
+
 /* prefs.c and photo.c's folder. */
 fw89_settings *camera_prefs_open(void) {
 	return NULL;
 }
 void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
 	(void)st;
-	*p = (struct camera_prefs){.video = true};
+	*p = (struct camera_prefs){.video = true, .video_preview = preview_every};
 }
 void camera_prefs_set_video(fw89_settings *st, bool video) {
 	(void)st;
@@ -242,6 +244,7 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	return start_error;
 }
 int fw89_camera_record_frame(uint8_t *bgr) {
+	CHECK(!bgr == (pictures % (int)preview_every != 0));
 	if (bgr)
 		memset(bgr, 0, FW89_CAMERA_BYTES);
 	usleep(1000);
@@ -409,6 +412,10 @@ int main(int argc, char **argv) {
 	run_idle();
 	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
 	clean();
+
+	for (preview_every = 1; preview_every <= 8; preview_every *= 2)
+		record_and_stop("data");
+	preview_every = 2;
 
 	/* L9: stopped before the first picture: no file, nothing shown as saved. */
 	stop_in_start = true;

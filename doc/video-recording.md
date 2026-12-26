@@ -62,8 +62,10 @@ comparison.
 
 The camera interface runs continuously into three DMA buffers (`siecamera_stream_*`), and its frame
 interrupt marks the newest. Coding works on one buffer while the camera writes the next. Without the
-interrupt the recorder falls back to single frames. The preview is refreshed every eighth picture,
-because converting it costs about as much as coding a 176 × 144 picture.
+interrupt the recorder falls back to single frames. The Camera shows every picture, every 2nd (the
+default), 4th or 8th while it records, as Settings → Video preview says. Converting one costs about as
+much as coding a 176 × 144 picture, so on a slow phone fewer previews give the video more pictures a
+second.
 
 **Memory while recording:** the encoder's work memory, a 128 KB fragment buffer, 96 KB of sound (3
 s) and three camera buffers of 115,200 bytes. AVI takes 35 KB of writer state and a small JPEG
