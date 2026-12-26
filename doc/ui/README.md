@@ -640,6 +640,8 @@ without T9. The keys give the stock's results ([stock-t9.md](stock-t9.md)).
     digit itself.
   - `#`: abc → Abc → 123, with the T9 modes between them where there is T9. `Abc` is one capital, also in
     the middle of a sentence; `#` straight after a capital is `ABC`. Hold `#`: the list of modes.
+  - A contact's name (`fw89_name_push`) starts every word with a capital, also after a hyphen or a full
+    stop, as on the stock; the other fields only a sentence.
   - A held key acts only if it was pressed in the editor: the key that closed a menu or a call does
     nothing more until its next press.
   - `*`: the symbol table. Hold `*`: Options, with *Input language*: *Automatic* (the interface's),

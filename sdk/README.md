@@ -241,6 +241,7 @@ version added, for choosing that oldest version.
 | 0.79 | `fw89_telephony_sim_code`, `FW89_EV_SIM_CODE`, `fw89_telephony_sim_lock`: change the PIN and PIN2, unblock PIN2, ask for the PIN at the start or not; `fw89_fdn_count`, `fw89_fdn_get`, `fw89_fdn_switch`, `fw89_fdn_write`: fixed dialling and its list; `fw89_network_name`: the network's whole name and the SIM's provider; `fw89_sms_waiting`, `fw89_sms_flash`; `FW89_ICON_VOICEMAIL`; `fw89_ussd_reply` takes letters. `struct fw89_event` is version 2; packages with version 1 still link |
 | 0.80 | `fw89_video_over`: text over the pictures of `fw89_video_frame_direct` |
 | 0.81 | `FW89_ROW_DENSE`: list rows of one caption line; `fw89_textview_dense`: a text page in the log's font; `fw89_list_follow`: the focus stays on its row, and the row on its place, when a list changed |
+| 0.82 | `fw89_name_push`: an editor for a person's name |
 
 ## The function table and the exports
 

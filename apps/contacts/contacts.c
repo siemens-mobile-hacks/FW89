@@ -207,6 +207,8 @@ static void edit_field(fw89_screen *s) {
 		fw89_prose_push(st->app, &e, st);
 	else if (is_number(st->field))
 		fw89_number_push(st->app, &e, st);
+	else if (st->field == ROW_NAME)
+		fw89_name_push(st->app, &e, st);
 	else
 		fw89_editor_push(st->app, &e, st);
 }

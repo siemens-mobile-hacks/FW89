@@ -353,6 +353,8 @@ fw89_screen *fw89_secret_push(fw89_app *app, const struct fw89_editor_def *def, 
 /* Like fw89_editor_push for a phone number: digits, "+", "*" and "#" only, and a held 0 at the
    start is "+", as in the dialler. (SDK 0.73) */
 fw89_screen *fw89_number_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+/* Like fw89_editor_push for a person's name: every word starts with a capital. (SDK 0.82) */
+fw89_screen *fw89_name_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 /* What is typed so far in one of these editors, for keeping it when the app goes to the
    background; the word being typed ends. -ENOSPC when buf is too small. (SDK 0.73) */
 int fw89_editor_text(fw89_screen *s, char *buf, size_t len);
