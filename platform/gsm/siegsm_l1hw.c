@@ -249,6 +249,10 @@ void l1hw_rf_board_stop(void) {
 #endif
 }
 
+bool l1hw_rf_board_power(bool on) {
+	return hal_rf_board_power(on);
+}
+
 void l1hw_afc_init(void) {
 	hal_afc_init();
 }
