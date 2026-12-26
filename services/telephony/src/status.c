@@ -304,17 +304,18 @@ static int dial(const char *number) {
 		return -ENETDOWN;
 	if (telephony_status(&now) != 0)
 		return -ENOTCONN;
-	if (now.registration == TELEPHONY_OFF) {
-		struct sim_status card;
-		sim_status(&card);
-		if (card.starts && card.state == SIM_NO_ATR)
-			return osmo_l23_call_dial_no_sim(number);
-	}
-	if (now.registration == TELEPHONY_UNREGISTERED)
-		return osmo_l23_call_dial_limited(number);
 	if (now.registration == TELEPHONY_REGISTERED || now.registration == TELEPHONY_ROAMING)
 		return osmo_l23_call_dial(number);
-	return -ENETUNREACH;
+	if (now.registration == TELEPHONY_PIN_REQUIRED)
+		return -ENETUNREACH;
+
+	int ret = osmo_l23_call_dial_limited(number);
+	struct sim_status card;
+
+	sim_status(&card);
+	if (ret == -ENETUNREACH && card.starts && card.state != SIM_UP)
+		ret = osmo_l23_call_dial_no_sim(number);
+	return ret;
 }
 
 /* Why a dial was refused, in the console's words. */

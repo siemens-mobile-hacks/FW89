@@ -1375,7 +1375,7 @@ def main():
         with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
             if args.audio and args.audio.startswith('headphones'):
                 command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
-            device = 'siemens-' + args.board + ('+ov9650' if args.open_camera else '')
+            device = 'siemens-' + args.board
             card = ['--sdcard', args.music_card.resolve()] if args.music_card else []
             if args.incoming == 'inbox':
                 empty = Path(tmp) / 'card'
