@@ -185,6 +185,19 @@ void avcodec_free_context(AVCodecContext **pavctx)
     av_freep(pavctx);
 }
 
+size_t avcodec_lend_private(AVCodecContext *avctx, void *mem, size_t size)
+{
+    size_t need = avctx->codec ? ffcodec(avctx->codec)->priv_data_size : 0;
+
+    if (!avctx->priv_data || avctx->internal || !need || need > size)
+        return 0;
+    memcpy(mem, avctx->priv_data, need);
+    av_free(avctx->priv_data);
+    avctx->priv_data = mem;
+    ffcodeccontext(avctx)->priv_data_lent = 1;
+    return need;
+}
+
 const AVClass *avcodec_get_class(void)
 {
     return &av_codec_context_class;

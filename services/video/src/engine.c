@@ -42,6 +42,7 @@
 #include <stdio.h>
 
 #include <platform/cpu.h>
+#include <platform/fastmem.h>
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
 #define VUY_PROTO() gfx_proto_on(GFX_P_YUV)
@@ -49,6 +50,22 @@
 #define GFX_NOW()                  0u
 #define GFX_ADD(stage, t0, pixels) ((void)(t0))
 #define VUY_PROTO()                false
+#include <stdatomic.h>
+/* The host's stand-in for platform/fastmem.h, so that the tests decode in lent memory too. */
+static _Alignas(32) uint8_t host_fast[16384];
+static atomic_flag host_fast_taken = ATOMIC_FLAG_INIT;
+
+static void *fastmem_claim(size_t *size) {
+	*size = sizeof(host_fast);
+	if (atomic_flag_test_and_set(&host_fast_taken))
+		return NULL;
+	return memset(host_fast, 0, sizeof(host_fast));
+}
+
+static void fastmem_release(void *mem) {
+	if (mem)
+		atomic_flag_clear(&host_fast_taken);
+}
 #endif
 #include "scale.h"
 
@@ -203,6 +220,7 @@ struct video {
 	int lag, on_time;
 	bool overloaded; /* sustained overload enables clock-based recovery until a seek */
 	bool cpu_held;
+	void *fast; /* the CPU's fast memory, which holds the decoder's own data */
 	int64_t late_ms;           /* the last decoded frame's lateness */
 	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
 	int64_t show_x4;             /* smoothed cost of show(), in quarters of a ms */
@@ -2549,6 +2567,23 @@ static bool room_for(const struct vmem *m, size_t held) {
 	return ok;
 }
 
+/* H.263 and its relatives keep all they touch for every block in some 6 KB. In the CPU's fast
+ * memory it takes no room in the 8 KB data cache, which the pictures then have for themselves. */
+static void lend_fast(struct video *v) {
+	size_t size;
+	if (!avcodec_lend_private || !(v->fast = fastmem_claim(&size)))
+		return;
+	size_t used = avcodec_lend_private(v->vc, v->fast, size);
+	if (!used) {
+		fastmem_release(v->fast);
+		v->fast = NULL;
+	}
+#if FW89_VIDEO_CPU
+	else
+		printf("video: decoder data %zu bytes in fast memory\n", used);
+#endif
+}
+
 /* H.264's sequence parameter sets: in the extradata, or else in the first packets (Annex B
    in AVI), which are kept in peek[] for the queues. 1 found, 0 none, -1 malformed. */
 static int find_sps(struct video *v, struct vmem_sps *sps, AVPacket **peek, int *npeek) {
@@ -2783,6 +2818,7 @@ static int open_streams(struct video *v, const char *path) {
 		if (vp->codec_id == AV_CODEC_ID_MSVIDEO1 && vp->width <= 320 && vp->height <= 320)
 			v->changes = malloc(2 * sizeof(*v->changes));
 		v->vc->flags2 |= AV_CODEC_FLAG2_FAST;
+		lend_fast(v);
 		r = avcodec_open2(v->vc, vcodec, NULL);
 		if (r < 0)
 			r = r == AVERROR(ENOMEM) ? -ENOMEM : -ENOTSUP;
@@ -2808,6 +2844,8 @@ static void release(struct video *v) {
 	free(v->vq.p);
 	free(v->aq.p);
 	avcodec_free_context(&v->vc);
+	fastmem_release(v->fast);
+	v->fast = NULL;
 	vpcm_close(v->a.dec);
 	if (v->ic)
 		avformat_close_input(&v->ic);

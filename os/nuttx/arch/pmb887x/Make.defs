@@ -27,7 +27,7 @@ endif
 # relative paths.
 FW89_SRC := ../../../../fw89
 VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/usart
-VPATH += $(FW89_SRC)/hal/src/board
+VPATH += $(FW89_SRC)/hal/src/board $(FW89_SRC)/hal/src/tcm
 VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/light
 VPATH += $(FW89_SRC)/hal/src/dma $(FW89_SRC)/hal/src/crash
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
@@ -70,7 +70,7 @@ CHIP_CSRCS += eelite.c sieeeprom.c
 endif
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c
+CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c fastmem.c tcm.c
 # The governor (platform/cpu.h) on the stock S65/S66's CPU divider; RAM images keep their own.
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += cpu.c
@@ -201,7 +201,7 @@ CHIP_CSRCS += charger_eval.c
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
 CHIP_CSRCS += update.c vic.c
-CHIP_CSRCS += cpu.c cpu_policy.c cache.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
+CHIP_CSRCS += cpu.c cpu_policy.c cache.c fastmem.c tcm.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
 # The IMEI from the boot's OTP read (platform/imei.h).
 CHIP_CSRCS += imei.c imei_decode.c
 # The system log's ring (platform/logring.h, D101).

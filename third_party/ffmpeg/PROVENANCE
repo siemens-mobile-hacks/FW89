@@ -118,6 +118,8 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0024-int-option-enums.patch: a last constant that needs an int in every enum an
   AVOption writes as an int. The phone's ABI makes smaller enums one or two bytes,
   so setting such an option overwrote the fields next to it.
+- 0025-lend-private-data.patch: avcodec_lend_private() puts a decoder's private
+  data into the caller's memory, for the phone's data TCM.
 - 0026-arm-put-fetch.patch: the ARMv5TE IDCT's put reads each destination line
   once first, so that its stores stay in the ARM926's cache.
 
