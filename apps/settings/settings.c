@@ -16,7 +16,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_AUTO_ANSWER + 1)
+#define SYS_COUNT (FW89_SYS_MENU_3X3 + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -338,6 +338,7 @@ enum {
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+	D_GRID,
 	D_COUNT
 };
 
@@ -390,6 +391,10 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->label = fw89_tr("settings.wallpaper_reset");
 		return;
 	}
+	if (i == D_GRID) {
+		toggle(r, "settings.menu_3x3", st_get(FW89_SYS_MENU_3X3));
+		return;
+	}
 	if (i == D_RAM) {
 		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
 		return;
@@ -430,8 +435,10 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_app_start("mainmenu", NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
-	else if (row == D_CPU || row == D_RAM) {
-		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
+	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
+		int id = row == D_GRID  ? FW89_SYS_MENU_3X3
+		         : row == D_CPU ? FW89_SYS_CPU_WIDGET
+		                        : FW89_SYS_RAM_WIDGET;
 		st_set(id, !st_get(id));
 		fw89_list_set_focus(s, row - D_FIRST);
 	}
@@ -1074,7 +1081,8 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case R_DISPLAY:
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-			snprintf(b, n, "132 × 176");
+			snprintf(b, n, "%d × %d", fw89_ui_size(FW89_SIZE_SCREEN_W),
+			        fw89_ui_size(FW89_SIZE_SCREEN_H));
 			break;
 #endif
 			snprintf(b, n, "%s %ld · %s", fw89_tr("settings.brightness"),

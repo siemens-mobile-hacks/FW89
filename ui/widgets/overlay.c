@@ -199,8 +199,8 @@ static lv_obj_t *sheet_frame(lv_obj_t *area, const char *title) {
 
 /* The rows the sheet shows: n of them from *first, the focus near the middle. */
 static unsigned sheet_window(const struct ui_sheet *sh, unsigned *first) {
-	int32_t maxh = UI_SCREEN_H - UI_BAR_STATUS - UI_BAR_SOFTKEY - UI_TYPE_CAPTION_LINE -
-	               2 * UI_SPACE_XS - 4;
+	int32_t maxh = UI_SCREEN_H - (UI_SQUARE ? 0 : UI_BAR_STATUS) - UI_BAR_SOFTKEY -
+	               UI_TYPE_CAPTION_LINE - 2 * UI_SPACE_XS - 4;
 	unsigned n = sh->count, fit = (unsigned)(maxh / UI_ROW_SINGLE);
 	if (n > fit)
 		n = fit;

@@ -1,7 +1,7 @@
 # FW89 UI design
 
 What the UI looks like and how it behaves: conventions, every screen with its keys, the status bar,
-theme, icons and fonts. The 132 × 176 phones (S75, S68, the SGOLD phones) use the `compact` density,
+theme, icons and fonts. The S75, S68 and SGOLD phones use the `compact` density at their panel size,
 the 240 × 320 ones (EL71, E71) the `regular` one; "S75" and "EL71" below stand for the two unless a
 sentence is about that phone alone.
 
@@ -58,6 +58,10 @@ the page uses, so re-run with the fonts after adding CJK sample text, or after c
 in the tokens (the scaled CJK caption face is generated from it).
 
 ## Conventions
+
+On the 130 × 130 phones the status bar is visible on the idle screen. Apps and menus use
+the space for content. With an 18-pixel title and 16-pixel softkeys the body is 96 pixels
+high, or 114 without a title. Full-screen content uses all 130 × 130 pixels.
 
 - **Softkeys:** left is *Options* (or the confirm action, such as Done, where a screen has no
   options); the centre key does the main action, shown as an icon in the middle of the softkey
@@ -222,6 +226,11 @@ screen adds to the conventions above.
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
 ### Main menu
+
+Settings → Display → **3×3 menu** shows three rows at a time. This is the default on square
+phones (C65, C6V, C72 and SL65). Selecting the fourth row scrolls the grid up one row.
+The shortcuts `*`, `0` and `#` work even when that row is out of view. Turning the setting off
+shows all four rows. Switching layouts keeps the same places and assignments.
 
 The title names the selected tile, or says *Empty*. Use the arrows and Centre, or press the key of
 the tile. Every place but `*` can be changed; these are the defaults:
@@ -936,7 +945,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar and Free RAM (independent toggles, both off by default) | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper or either toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper or a toggle |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |

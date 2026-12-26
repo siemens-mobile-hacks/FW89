@@ -331,8 +331,9 @@ static void make_text(struct ui_el *e, lv_obj_t *parent, bool sized) {
 		        0);
 	}
 	if (e->flags & FW89_EL_COMPACT) {
-		lv_obj_set_style_pad_ver(l, 1, 0);
-		lv_obj_set_height(l, ui_line((enum ui_type)types[e->style]) + 2);
+		int pad = UI_SQUARE ? 0 : 1;
+		lv_obj_set_style_pad_ver(l, pad, 0);
+		lv_obj_set_height(l, ui_line((enum ui_type)types[e->style]) + 2 * pad);
 		if (e->color == FW89_C_ON_ACCENT)
 			tile(l, e->color);
 	}

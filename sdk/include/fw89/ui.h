@@ -2,7 +2,7 @@
 /*
  * Screen content and overlays (doc/ui/README.md; sdk/README.md).
  *
- * Every screen has the status bar at the top and the softkey bar at the bottom. Between them:
+ * On square panels the status bar is only on the idle screen. Between the visible bars:
  * an optional header (fw89_title) and one body: a list, a text view, an empty state, an editor,
  * a terminal (scrolling output over a command line) or a panel (a free layout of elements, for
  * Now playing, the idle widget, field editors).
@@ -65,7 +65,8 @@ enum fw89_size {
 	FW89_SIZE_COUNT,
 };
 
-/* Pixels of a theme size on this phone (132x176 compact or 240x320 regular). */
+/* Pixels on the active panel. FW89_SIZE_STATUS_BAR is the space reserved in apps (0 on
+   square panels). */
 int fw89_ui_size(int size);
 /* Pixels of a gap (enum fw89_gap). A FW89_EL_CARD box has FW89_GAP_M of padding all around.
    (SDK 0.68) */

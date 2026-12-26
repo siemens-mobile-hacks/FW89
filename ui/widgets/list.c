@@ -189,6 +189,19 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	}
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%u/%u", pos, n);
+	/* A list that fits on a taller phone can need a counter on a square panel. */
+	if (UI_SQUARE && s->header && s->title) {
+		lv_obj_t *title = lv_obj_get_child(s->header, 0);
+		lv_point_t name, count;
+		lv_text_get_size(
+		        &name, s->title, ui_font(UI_T_TITLE), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_text_get_size(&count, buf, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		int room = UI_SCREEN_W - 2 * lv_obj_get_style_pad_left(s->header, 0) -
+		           lv_obj_get_style_pad_column(s->header, 0) - count.x;
+		enum ui_type type = name.x > room ? UI_T_CAPTION_STRONG : UI_T_TITLE;
+		lv_obj_set_style_text_font(title, ui_font(type), 0);
+		lv_obj_set_height(title, ui_line(type));
+	}
 	lv_label_set_text(s->counter, buf);
 	lv_obj_set_hidden(s->counter, false);
 }

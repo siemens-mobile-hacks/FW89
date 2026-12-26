@@ -11,6 +11,10 @@
 #include "ui/core.h"
 #include "ui/marquee.h"
 
+#if UI_DENSITY_COMPACT
+uint16_t ui_screen_width = UI_MAX_W, ui_screen_height = UI_MAX_H;
+#endif
+
 static const lv_font_t *const type_fonts[UI_T_COUNT] = {
         UI_FONT_CAPTION,
         UI_FONT_CAPTION_STRONG,

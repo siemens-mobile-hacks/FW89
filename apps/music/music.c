@@ -201,7 +201,10 @@ static void now_build(fw89_screen *s) {
 		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
-	fw89_el root = fw89_panel(s, FW89_GAP_M);
+	bool square = fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+	if (square)
+		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
+	fw89_el root = fw89_panel(s, square ? FW89_GAP_0 : FW89_GAP_M);
 	fw89_el top = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_L);
 	int cs = m->cover_edge > 0 ? m->cover_edge : fw89_ui_size(FW89_SIZE_COVER_PLAYER);
 	m->built_edge = m->cover_edge > 0 ? m->cover_edge : 0;
@@ -239,14 +242,15 @@ static void now_build(fw89_screen *s) {
 	fw89_el_text(s, eq, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2, eq_name(m->play.eq, key, sizeof(key)));
 
 	fw89_el tx = fw89_el_box(s, root, FW89_EL_FILL, FW89_GAP_0);
-	m->el_title = fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_TITLE, FW89_C_TEXT, m->song.title);
-	m->el_artist = fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT,
-	        music_or(m->song.artist, "music.unknown_artist"));
+	m->el_title = fw89_el_text(s, tx, FW89_EL_DATA,
+	        square ? FW89_TEXT_BODY_STRONG : FW89_TEXT_TITLE, FW89_C_TEXT, m->song.title);
+	m->el_artist = fw89_el_text(s, tx, FW89_EL_DATA, square ? FW89_TEXT_CAPTION : FW89_TEXT_BODY,
+	        FW89_C_TEXT, music_or(m->song.artist, "music.unknown_artist"));
 	m->el_album = fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2,
 	        music_or(m->song.album, "music.unknown_album"));
 	fw89_el_box(s, root, FW89_EL_GROW, FW89_GAP_0);
 
-	fw89_el pg = fw89_el_box(s, root, FW89_EL_FILL, FW89_GAP_XS);
+	fw89_el pg = fw89_el_box(s, root, FW89_EL_FILL, square ? FW89_GAP_0 : FW89_GAP_XS);
 	m->el_bar = fw89_el_bar(s, pg, FW89_EL_FILL, 0, bar_value(m), 1000);
 	fw89_el times = fw89_el_box(s, pg, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_0);
 	music_mmss(buf, sizeof(buf), elapsed(m));

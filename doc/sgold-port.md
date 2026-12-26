@@ -23,9 +23,10 @@ PMB8876 ([D92](decisions.md)).
 | M75 | 16 MiB | DIF → Epson S1D13732 | SSD1286 (132×176) | b72 |
 | SK65, SK65 RU | 16 MiB | direct serial DIF | LR38826 (132×176) | sk65 |
 
-The UI is 132×176 on every phone; a smaller panel shows its top-left part
-([hw/sgold-small-panels.md](hw/sgold-small-panels.md)). Every stock's own volumes are used where its
-partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
+The image uses the detected panel's visible width and height for LVGL and the SDK
+([small panels](hw/sgold-small-panels.md)). The 130×130 phones use the compact fonts and icons,
+a [three-row main menu](ui/README.md#main-menu) by default and a status bar on the idle screen.
+Every stock's own volumes are used where its partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
 CF75's Spansion part and the SK65's second die.
 
 ## Tested
