@@ -27,7 +27,7 @@ endif
 # relative paths.
 FW89_SRC := ../../../../fw89
 VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/usart
-VPATH += $(FW89_SRC)/hal/src/board
+VPATH += $(FW89_SRC)/hal/src/board $(FW89_SRC)/hal/src/tcm
 VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/light
 VPATH += $(FW89_SRC)/hal/src/dma $(FW89_SRC)/hal/src/crash
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
@@ -48,7 +48,7 @@ VPATH += $(FW89_SRC)/os/nuttx/adapters
 
 HEAD_ASRC = head.S
 
-CHIP_ASRCS = pmb887x_vectors.S
+CHIP_ASRCS = pmb887x_vectors.S pmb887x_memcpy.S pmb887x_memset.S
 # Console programs (D111): their tasks, and faults that end only them.
 CHIP_ASRCS += pmb887x_progfault.S
 CHIP_CSRCS_PROGRAM = pmb887x_program.c
@@ -70,13 +70,13 @@ CHIP_CSRCS += eelite.c sieeeprom.c
 endif
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c
+CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c fastmem.c tcm.c
 # The governor (platform/cpu.h) on the stock S65/S66's CPU divider; RAM images keep their own.
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += cpu.c
 endif
 CHIP_CSRCS += shell.c
-CHIP_CSRCS += pmb887x_rtc.c rtc_time.c
+CHIP_CSRCS += pmb887x_rtc.c rtc_time.c stock_zone.c
 # The IMEI's EEPROM fallback reads the stock EEPROM in RAM images too.
 CHIP_CSRCS += imei.c imei_decode.c eelite.c sieeeprom.c
 # The system log's ring (platform/logring.h, D101; on SGOLD since D113).
@@ -191,8 +191,8 @@ gfx_proto_$(GFX_PROTO_MASK).stamp:
 CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c device_ecc.c identity.c
 CHIP_CSRCS += manager.c dsp_profile.c pcm.c mic.c midi.c flac.c synth.c fir.c stream.c sha256.c personality.c route.c accessory.c
-CHIP_CSRCS += routing.c route_script.c srt.c
-CHIP_CSRCS += power.c battery.c temperature.c vibra.c vibra_curve.c eelite.c sieeeprom.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
+CHIP_CSRCS += routing.c route_script.c route_select.c srt.c
+CHIP_CSRCS += power.c battery.c temperature.c vibra.c vibra_curve.c eelite.c sieeeprom.c rtc_time.c stock_zone.c watchdog.c pmic_info.c charger.c audit.c
 # The bootcore's service hook at 0xA008FE00 (platform/power/bootsvc.c, the link script).
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
@@ -201,7 +201,7 @@ CHIP_CSRCS += charger_eval.c
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
 CHIP_CSRCS += update.c vic.c
-CHIP_CSRCS += cpu.c cpu_policy.c cache.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
+CHIP_CSRCS += cpu.c cpu_policy.c cache.c fastmem.c tcm.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
 # The IMEI from the boot's OTP read (platform/imei.h).
 CHIP_CSRCS += imei.c imei_decode.c
 # The system log's ring (platform/logring.h, D101).

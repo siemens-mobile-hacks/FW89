@@ -849,8 +849,9 @@ reported. It does not time TBF release or subsequent random access.
 A0DADD42 starts an access and A0DADE6E follows each CHANNEL REQUEST sent: Max retrans + 1 of them,
 then a timer of T + 2S slots (A0E3CF10). When it expires, A0E3C920 hands packet causes to A0E0FFC6.
 The first failure starts the timer at A8F25AD0 for 13 s (the literal 0x0D at A0E100FC, in frames as
-× 1300 / 6); the second in a row, counted by A0D91B28, sends 0xD0000015 to 0x4068 instead. That is
-probably a request for a cell reselection: reselection code sends the same message (A0E0D6B6).
+× 1300 / 6); the second in a row, counted by A0D91B28, sends 0xD0000015 with argument 1 to 0x4068
+instead. A failed circuit access sends the very same message (A0E3C920), and it starts the same cell
+reselection (A0DA9894): up to 10 s, any suitable cell, whatever its C2. No timer runs then.
 A0D8BD5C clears the count when a transfer returns to the CCCH. An IMMEDIATE ASSIGNMENT REJECT
 starts the same timer with its wait indication in seconds (A0E1005A). While the timer runs,
 A0E0FF42 refuses a packet request.
@@ -869,6 +870,80 @@ T3168 (A0E0EA90), and back on the CCCH the request starts an access (A0D8BD5C). 
 frame goes to LLC through a queue and a message (A0E1A5BA), so no poll answer waits for the layers
 above.
 
+### The packet channel's quality reports on EL71
+
+A PACKET DOWNLINK ACK/NACK (A0E114C2) carries C, RXQUAL, SIGN_VAR and the interference of the timeslots
+measured; a PACKET RESOURCE REQUEST (A0E11258) carries C and the interference, and SIGN_VAR unless it is
+the second step of a two-phase access. A0B1C596 collects them, and each collection starts the means of
+RXQUAL and SIGN_VAR anew.
+
+* **C** is the filtered level of the power control (A0B1B6B8, −dBm × 8), rounded (+ 4, / 8), then
+  111 − level within 0–63 (A0DB07A0).
+* **RXQUAL** is the mean of the bit errors (word +0 of the downlink record,
+  [gsm-l1-dsp.md](gsm-l1-dsp.md) fact 41) of the good blocks with this phone's TFI (A0B1C894, called with
+  the marks of A0BB0156). A CS-4 block counts 60 errors (A0B20204). A0B1C8EA compares errors × 100 / blocks
+  with 91, 182, 365, 730, 1460, 2919 and 5837 (A0C82BF8), which are TS 45.008's 0.2 % to 12.8 % of 456 bits.
+  Without a block it is 7.
+* **SIGN_VAR** (A0B1B134, A0B1B61E): of each block's bursts those on the BCCH carrier or those off it,
+  whichever are three or four; the squared deviations from their mean in 1/8 dB, divided by their number
+  less one; the mean over the blocks since the last report in steps of 0.25 dB², at most 63. Without a new
+  block the last value stays. Entering the packet channel starts over (A0A7113C, A0B1B5AC); a value never
+  measured is sent as 63.
+* **I_LEVEL** (A0E111F2, A0E11D34) is present for a timeslot measured: 0 for interference stronger than C,
+  else half the difference in dB, plus 1, at most 15.
+
+**The interference** is the level of the channel's own carrier in the two frames of a 26-multiframe that
+carry no block:
+
+* Frame 12 (A0B1BDC6, only when the PTCCH has no burst for the phone in it, A0BAF732) and frame 25 (when the search for neighbour
+  cells leaves it, A0BAF70C). A0B1BF04 takes up to four timeslots in a row from the lowest of the
+  transfer's, none past 7.
+* The window (event lists A0CBA324 and A0CB9F28, TGER groups 0, 6, 10, 31) has no receive. Group 10 holds
+  four monitors at 0x003C + 1250 k on the channel's TPU frame: channel telegram at the base, gain telegram
+  at +0xAE, RXON +0x182, MONON +0x21A, clear with R4 +0x42C, RXOFF +0x42E, all from one pair of telegram
+  slots. Group 6 holds the neighbour monitor of the frame at 0x2134.
+* Word 191 is set to 0 at the start of the frame before (A0B2072E, list 0xFF) and to 8 at the start of the
+  frame after (A0B20740): the monitor of the frame before fills word 192, the four words 193–196, the
+  neighbour's word 197. In all other frames the index is none of the eight, and the one monitor's result
+  goes to word 192 ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 14).
+* A0B1BF8A waits for both frames and takes the stronger level of each timeslot; the mean of the timeslots
+  moves the measurement's own gain. A frame on the BCCH carrier doesn't count.
+* A0B1BE1C averages them: the plain mean of the first 2^(N/2) samples, then a running mean with the weight
+  2^(−N/2). N is the cell's N_AVG_I (A0B1C494); a new value starts over (A0A710AA).
+* A0D8FFF4 hands a record on to the next transfer on the same carriers while it is younger than
+  26 · 2^(N/2) frames (A0D903C2).
+* A0A705B2 measures in idle too, but only on a list of channels that nothing in the image sends
+  (A0B1FC40 and A0B1FC70 have no caller).
+
+FW89 does the same with the TPU windows of the channel's one timeslot. It always runs the four monitors and
+leaves out those past timeslot 7, runs no neighbour monitor beside them, and takes the results at the second
+interrupt after the window's: word 191 one interrupt earlier tells whether the DSP had already counted the
+four.
+
+### Another cell during a packet transfer on EL71
+
+**Levels.** Each frame of the packet channel has one monitor, at 0x1C52 in group 6 (prepared by A0B1DC5E).
+Its carrier is the next one of a round over the serving cell's BCCH carrier and the neighbours (A0B1D5B4,
+A0B1CEA4: up to five lists, the first with the serving carrier alone). The result (A0B1D99A, normally word
+192) goes into a sum and a count for each carrier (A0B1CC00), so blocks sent or received don't interrupt the
+measurements.
+
+**Identity.** The idle frames of the 26-multiframe also search a neighbour's FCCH and SCH (A0BAF70C,
+A0B160F8). What they don't need is the [interference](#the-packet-channels-quality-reports-on-el71)'s.
+
+**Choice.** A0E0D5D4 runs every 216 frames, about a second (timer message 0x35):
+
+* With NETWORK_CONTROL_ORDER 2 (A0D905FC) the phone only watches the serving cell: more than 10 results in a
+  row with C1 below zero (A0EFB8FE) are the loss of the cell.
+* Otherwise 5 are enough, and the neighbours are ranked as in idle
+  ([above](#idle-neighbour-ranking-on-el71)), but a candidate has to be better 5 times in a row (A0E39F1C,
+  A0E39E34, A0DB0342). Its C1 has to be above zero. CELL_RESELECT_HYSTERESIS is added for every cell while GMM
+  is READY (A0D8F10C), not only for one of another area; for some time after a reselection at least 5 dB
+  (A8F38838). [TS 45.008](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/) 6.6.2 asks for the same.
+* Either way message 0x70000023 (reason 3 or 4) goes to RR, which ends the packet channel
+  (A0E0D6B6) and selects the cell as in idle. A cell that asks for it gets a PACKET CELL CHANGE
+  NOTIFICATION first. A PBCCH's cells are ranked by C31 and C32 (A0EFB724).
+
 ### GPRS attach and PDP retries on EL71
 
 * Attach: A0EF4670 sends the request again on T3310 (15 s), five times in all. A0EF3E2A counts the
@@ -877,13 +952,17 @@ above.
   (A0E0A18C drops the old one when the element is missing).
 * Attach reject (A0EF3E84): causes 3, 6, 7 and 8 end GPRS service, 11 to 15 wait for another network
   or area, all others count as a failed attempt.
+* Moving, combined procedures and the SIM's files are in
+  [gsm-layer3.md](gsm-layer3.md#registration-for-packet-data).
 * Routing area update: T3330 five times (A0D874F8), T3311 between five attempts (A0D86AA8), then
-  T3302. The reject is handled at A0D86B14: 9 and 10 attach again. LLC resumes at A0D86CB0.
+  T3302 with the phone still registered. The reject is handled at A0D86B14: 9 and 10 attach again. LLC
+  resumes at A0D86CB0, after an accepted update only.
 * Detach by the network (A0E091E0): answered, then "re-attach required" attaches at once, an IMSI
   detach and cause 2 leave the phone attached, the other causes act as in a reject.
 * Detach by the phone: T3321 five times, then the detach is taken as done (A0EF382A); a power-off
   detach waits for nothing (A0D868E6).
-* PDP context: T3380 five times (A0D99164), then the failure is reported; T3390 likewise (A0D99354).
+* PDP context: T3380 five times (A0D99164), then the failure is reported. Its end and its changes are in
+  [gsm-layer3.md](gsm-layer3.md#the-end-of-a-session).
   A deactivation by the network is accepted (A0D996F0), an unexpected message answered with SM STATUS
   (A0D93BFA). The stock activates a context only for an application, never again by itself.
 * A0D3CD80 gives the phone's own transactions the identifiers 0 to 6, and A0E0A7D6 encodes them with

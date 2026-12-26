@@ -25,9 +25,10 @@ dies the stocks accept in [flash-chips.md](flash-chips.md).
   whose partition holds no code
   ([../apps-store.md](../apps-store.md#pieces-what-the-phone-may-write)).
 - The stock firmware writes every flash command with the EBU write protection of the
-  asynchronous flash alias (BUSCON4 WRITE) lifted only for that command group, from SRAM, with each
-  block unlocked only for its operation (facts 9–11). FW89's NOR driver (`hal/src/cfi/`, its one
-  store `hal_cfi_put()` in `cfi_bus.c`) does the same.
+  asynchronous flash alias (BUSCON4 WRITE) lifted only for that command group, from SRAM. FW89's NOR
+  driver (`hal/src/cfi/`, its one store `hal_cfi_put()` in `cfi_bus.c`) does the same. The stock
+  leaves a volume's blocks unlocked once it is open; FW89 unlocks each block only for its operation
+  (facts 9–11).
 - **EL71 program regions:** the M58PR512LE takes either repeated programs of the first 16 bytes
   of every 32 or one program of a whole 1 KiB region, never both and never twice before an erase
   (fact 16). The stock firmware keeps to it (fact 17), and so does sieffs, FW89's `/data`. The
@@ -87,7 +88,7 @@ in the analysed EL71v45 Ghidra program (`/es89/EL71`).
 | 8 | The EL71 (0x0200) takes word program 0x41, buffered program 0xE9 and blank check 0xBC; 0x40 and 0xE8 are not declared for it and the emulator rejects them (`cfi_intel_command_is_declared`, `intel.c:524`). The S75 chips (0x0001) take 0x40 and 0xE8. The stock EL71 firmware programs with 0x41 and 0xE9, the S75 with 0xE8. | el71 / s75 | stock traces; `intel.c` | verified (emulator) |
 | 9 | The stock firmware clears the WRITE bit (31) of BUSCON4, the asynchronous alias of the flash window, around every command group (which of CS0 and CS4 serves an access when both match is not established, [ebu-sdram.md](ebu-sdram.md) fact 17): EL71 0x80522600 → 0x00522600 → 0x80522600, S75 0x80520600 ↔ 0x00520600. The BUSCON4 writes come from SRAM (PCs 0x8A128 and 0x8A134). | el71, s75 | stock traces (`EBU` writes between `FLASH` command lines); Ghidra `/es89/EL71` FUN_0008a120 | from stock code |
 | 10 | CS0 (burst) and CS4 keep WRITE set the rest of the time ([ebu-sdram.md](ebu-sdram.md) facts 17, 19), so a stray store into the flash window doesn't reach the chip. FW89 does the same: `wp_off()`/`wp_on()` around each command group, with IRQ masked. | el71, s75 | stock traces | from stock code |
-| 11 | Blocks power up locked. At boot the stock firmware locks every block (0x60, 0x01); before each program or erase it unlocks that block (0x60, 0xD0), afterwards it locks it again. It polls with 0x70 until SR.7 is set, then returns the partition to read array (0xFF). No suspend (0xB0) appears in either trace. | el71, s75 | stock traces; emulator (all blocks locked at reset) | from stock code |
+| 11 | Blocks power up locked. At boot the stock firmware locks every block (0x60, 0x01), then unlocks each block of a volume once, when it opens it (0x60, 0xD0; `FFS_FlashOperationStep` A0571890, called at A0572554). It sends no 0x60 after that: a folder made on FFS_0 was written without one, and so were the writes and the two or three erases of the first 45 s. It polls with 0x70 until SR.7 is set, then returns the partition to read array (0xFF). On the EL71 it suspends a running buffer program for a read in the same partition and resumes it about 35 µs later, some twenty times in a start, with 10 µs to 1.6 ms left; no erase was suspended in the trace. The S75 trace has no suspend. | el71, s75 | stock traces (emulator, EL71v45 and S75v40, `--trace 'FLASH*'`); emulator (all blocks locked at reset) | verified (emulator trace of stock code) |
 | 12 | Stock buffered programs never cross a write-buffer boundary. The EL71 programs buffers of any word count at any word address, split at 1 KiB boundaries, and programs some words again later (bits only cleared); the S75 programs 32-word buffers. | el71 / s75 | stock traces (`buffered program <n> words` lines) | from stock code |
 | 13 | The emulator takes the chips' typical program and erase times. FW89's driver overhead alone, measured on an older emulator whose operations finished at once: erase 181 µs, word 262 µs, full buffer 349–376 µs. | el71, s75 | HAL suite `cfi` diagnostics; [../emu-gaps/README.md](../emu-gaps/README.md#fixed-upstream) (cfi-flash-instant-operations) | verified (emulator) |
 | 14 | The S75 data region holds both parameter-block groups: A1FE0000–A1FFFFFF and A2000000–A201FFFF each make one 128 KiB data block of four 32 KiB erase blocks. The 381 data blocks from A1000000 to A3F9FFFF take 387 physical erases. | s75 | `test/host/flashmap` (prints the blocks and physical erases) | verified |
@@ -125,7 +126,7 @@ IRQ and FIQ masked; waiting for SR.7 (Intel/ST) or for DQ6 to stop toggling (AMD
 from SRAM, and after 2 ms sleeps between polls. `hal_cfi_program()` splits at write-buffer
 boundaries (fact 12), uses 0x41/0xE9, 0x40/0xE8 or AMD's 0x25/0x29 by command set (facts 8, 33) and
 reads the data back. `platform/flashmap` splits operations at physical erase blocks (fact 14),
-unlocks each block for its operation only (fact 11), and panics on any address `hal_cfi_writable()`
+unlocks each block for its operation only, and panics on any address `hal_cfi_writable()`
 refuses: it allows the data region, the parts of the apps area the phone may write, the crash log's
 block, and the EEPROM window while it is open ([eefull-write.md](eefull-write.md) fact 10). In a RAM
 boot it allows only the stock's volumes and that window. `os/nuttx/boards/pmb887x/src/fw89_data.c`
@@ -135,6 +136,17 @@ is the MTD device (`/dev/data`) and mounts `/data`. How it decides what the regi
 At switch-off and restart, `power.c` calls `flashmap_freeze()` before the PMIC: it waits for the
 erase or program under way (at most 5 s) and refuses every later one. The log says
 `power: flash writes stopped (waited N ms)`.
+
+**An operation that outlasts its time limit** (twice the chip's maximum, at least 10 ms for a program
+and 10 s for an erase) may still be running, and its partition then gives status words instead of
+data. The driver leaves the chip as it is and marked busy: every later command, on any chip, is
+refused with `HAL_CFI_ERR_BUSY`, `/data` reads fail with `EBUSY`, and the installer and the EEPROM
+writer get no access, until one look (`hal_cfi_settle()`, at the start of each) finds the operation
+ended. Without that the phone has to restart, which resets the flash. A write buffer that the chip
+never gave always needs the restart: it may still take the next word as a word count. The stock waits
+without a limit and stops the phone at an error (EL71v45 A12F4648, A12F49E8,
+flash_check_status_or_exit A12F4A1C). On the SGOLD the storage takes no writes after any failed
+operation until a restart.
 
 ### Skipping erased blocks
 
@@ -165,7 +177,8 @@ which has no blank check for its 381 blocks. The bytes written are the same eith
   as does the bsp's `examples/flash_info`.
 - The exact DYB power-up option. Autoselect reports combined DYB/PPB protection.
 - Whether the owner's dies' PPBs are all erased (fact 32; the stock programs none, fact 34).
-- Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's driver.
+- Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's driver
+  (off by default; the test is in [storage.md](../storage.md), "Reading while a block is erased").
   **Measuring fact 4's block erase:** Settings → Storage → Erase drives (D96) ends with one serial
   line, `storage: erase timing blocks=<n> erased=<n> kib=<k> erase_ms=<ms> avg_ms=<ms> min_ms=<ms>
   max_ms=<ms> format_ms=<ms> check_ms=<ms> delay_ms=<ms> result=<0|-errno>`

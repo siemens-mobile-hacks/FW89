@@ -8,12 +8,15 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <cardfat/cardfat.h>
 #include <platform/board.h>
 #include <platform/paging.h>
 #include <platform/sd.h>
@@ -28,7 +31,8 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
  * g_lock, so status requests stay responsive while the payload is checked. */
 static pthread_mutex_t g_paging = PTHREAD_MUTEX_INITIALIZER;
 static struct storaged_card g_card;
-static bool g_leaving; /* STORAGED_USB, but still mounted (usb_card_open) */
+static bool g_leaving; /* STORAGED_USB or _FORMAT, but still mounted (leave) */
+static struct storaged_format g_format;
 static struct bus *g_bus;
 
 static const char *level(void) {
@@ -69,6 +73,18 @@ static void mount_card(void) {
 	publish(STORAGED_EVT_MOUNTED);
 }
 
+/* Everything its maker wrote into the card: no two have the same. */
+static uint32_t card_id(const struct sd_info *info) {
+	const struct sd_cid *c = &info->cid;
+	const uint32_t parts[] = {c->mid, c->prv, c->psn, c->year, c->month, info->csd.blocks};
+	uint32_t id = 2166136261u;
+	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+		id = (id ^ parts[i]) * 16777619u;
+	for (const char *s = c->pnm; *s; s++)
+		id = (id ^ (uint8_t)*s) * 16777619u;
+	return id;
+}
+
 /* Probes and mounts; g_lock held. forced: commands even with the detect saying empty. */
 static void attach_probe(bool forced) {
 	struct sd_info info;
@@ -91,6 +107,7 @@ static void attach_probe(bool forced) {
 	g_card.mmc = info.mmc;
 	g_card.blocks = info.csd.blocks;
 	g_card.generation = info.generation;
+	g_card.id = card_id(&info);
 	g_card.clock_hz = info.clock_hz;
 	say("card %lu blocks %lu MiB %s clock %lu cid %02X %s %s (cd %s)",
 	        (unsigned long)info.csd.blocks, (unsigned long)(info.csd.blocks / 2048u),
@@ -140,6 +157,61 @@ bool storaged_card_in_use(void) {
 	return open_files(false) > 0;
 }
 
+/* g_lock held. Wait for any switch already in progress before deciding on writes past the file
+ * system. */
+static bool paging_uses_card(void) {
+	struct paging_stats stats;
+	pthread_mutex_lock(&g_paging);
+	paging_get_stats(&stats);
+	pthread_mutex_unlock(&g_paging);
+	return stats.state == PAGING_CARD;
+}
+
+/* For what still reads the card when a PC or a format wants it. */
+#define LEAVE_MS      3000
+#define LEAVE_STEP_MS 25
+
+/* g_lock held: the card didn't leave. */
+static void still_mounted(void) {
+	g_leaving = false;
+	g_card.state = STORAGED_MOUNTED;
+	publish(STORAGED_EVT_MOUNTED);
+}
+
+/* g_lock held, released while waiting. Takes the card from the file system: its state is STATE
+ * then. An error leaves it mounted, or it is another card's now (-ENODEV). */
+static int leave(uint8_t state) {
+	uint32_t generation = g_card.generation;
+	g_leaving = g_card.state == STORAGED_MOUNTED;
+	g_card.state = state;
+	if (g_leaving)
+		publish(STORAGED_EVT_LEAVING);
+	/* A scanner or player may still be closing its last file.
+	 * Never force an unmount here: FAT would discard dirty buffers. */
+	for (unsigned attempt = 0; g_leaving; attempt++) {
+		if (umount2(STORAGED_MOUNTPOINT, 0) == 0)
+			break;
+		int err = -errno;
+		if (err != -EBUSY || attempt == LEAVE_MS / LEAVE_STEP_MS) {
+			open_files(true);
+			still_mounted();
+			return err;
+		}
+		pthread_mutex_unlock(&g_lock);
+		nanosleep(&(struct timespec){.tv_nsec = LEAVE_STEP_MS * 1000000L}, NULL);
+		pthread_mutex_lock(&g_lock);
+		if (!g_leaving || g_card.generation != generation)
+			return -ENODEV;
+		if (paging_uses_card()) {
+			still_mounted();
+			return -ETXTBSY;
+		}
+	}
+	g_leaving = false;
+	publish(STORAGED_EVT_REMOVED);
+	return 0;
+}
+
 #ifdef STORAGED_HAS_USB
 static uint32_t usb_generation;
 
@@ -155,7 +227,7 @@ void usb_files_changed(void) {
 
 bool usb_card_changed(void) {
 	pthread_mutex_lock(&g_lock);
-	bool changed = g_card.generation != usb_generation;
+	bool changed = !g_format.busy && g_card.generation != usb_generation;
 	pthread_mutex_unlock(&g_lock);
 	return changed;
 }
@@ -181,28 +253,15 @@ static void card_release(void *ctx) {
 		tell_paging();
 }
 
-/* g_lock held. Wait for any switch already in progress before deciding on USB writes. */
-static bool paging_uses_card(void) {
-	struct paging_stats stats;
-	pthread_mutex_lock(&g_paging);
-	paging_get_stats(&stats);
-	pthread_mutex_unlock(&g_paging);
-	return stats.state == PAGING_CARD;
-}
-
-/* For what still reads the card when a PC wants it. */
-#define LEAVE_MS      3000
-#define LEAVE_STEP_MS 25
-
-/* g_lock held: the card didn't leave. */
-static void still_mounted(void) {
-	g_leaving = false;
-	g_card.state = STORAGED_MOUNTED;
-	publish(STORAGED_EVT_MOUNTED);
-}
-
 void usb_card_open(struct usb_disk *disk) {
 	pthread_mutex_lock(&g_lock);
+	if (g_format.busy) {
+		/* An empty slot for the PC until usb_card_changed. */
+		usb_generation = g_card.generation - 1;
+		disk->sectors = 0;
+		pthread_mutex_unlock(&g_lock);
+		return;
+	}
 	usb_generation = g_card.generation;
 	disk->sectors = g_card.blocks;
 	disk->transfer = card_transfer;
@@ -211,37 +270,12 @@ void usb_card_open(struct usb_disk *disk) {
 		if (paging_uses_card()) {
 			say("USB card read-only: paging");
 		} else {
-			g_leaving = g_card.state == STORAGED_MOUNTED;
-			g_card.state = STORAGED_USB;
-			if (g_leaving)
-				publish(STORAGED_EVT_LEAVING);
-			/* A scanner or player may still be closing its last file.
-			 * Never force an unmount here: FAT would discard dirty buffers. */
-			for (unsigned attempt = 0; g_leaving; attempt++) {
-				if (umount2(STORAGED_MOUNTPOINT, 0) == 0)
-					break;
-				if (errno != EBUSY || attempt == LEAVE_MS / LEAVE_STEP_MS) {
-					say("USB card read-only: unmount %d", -errno);
-					open_files(true);
-					usb_card_busy();
-					still_mounted();
-					pthread_mutex_unlock(&g_lock);
-					return;
-				}
-				pthread_mutex_unlock(&g_lock);
-				nanosleep(&(struct timespec){.tv_nsec = LEAVE_STEP_MS * 1000000L}, NULL);
-				pthread_mutex_lock(&g_lock);
-				bool same = g_leaving && g_card.generation == usb_generation;
-				if (!same || paging_uses_card()) {
-					if (same)
-						still_mounted();
-					pthread_mutex_unlock(&g_lock);
-					return;
-				}
+			int err = leave(STORAGED_USB);
+			if (err && err != -ENODEV && err != -ETXTBSY) {
+				say("USB card read-only: unmount %d", err);
+				usb_card_busy();
 			}
-			g_leaving = false;
-			disk->writable = true;
-			publish(STORAGED_EVT_REMOVED);
+			disk->writable = !err;
 		}
 	}
 	pthread_mutex_unlock(&g_lock);
@@ -262,6 +296,124 @@ static void detach(const char *why) {
 	sd_release();
 	memset(&g_card, 0, sizeof(g_card));
 	publish(STORAGED_EVT_REMOVED);
+}
+
+static int spawn(void *(*fn)(void *), void *arg) {
+	pthread_attr_t attr;
+	pthread_t thread;
+
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	int ret = pthread_create(&thread, &attr, fn, arg);
+	pthread_attr_destroy(&attr);
+	if (ret == 0)
+		pthread_detach(thread);
+	return -ret;
+}
+
+/* --- Format --------------------------------------------------------------------------------- */
+
+#define FORMAT_SECTORS 32u
+
+static uint64_t ms(void) {
+	struct timespec t;
+	(void)clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+}
+
+static int format_write(void *ctx, uint32_t lba, const void *data, uint32_t count) {
+	const uint32_t *generation = ctx;
+	pthread_mutex_lock(&g_lock);
+	/* Another card may be in the slot by now. */
+	int ret = g_card.state == STORAGED_FORMAT && g_card.generation == *generation
+	                  ? sd_write(lba, data, count)
+	                  : -ENODEV;
+	pthread_mutex_unlock(&g_lock);
+	return ret;
+}
+
+static void format_progress(void *ctx, unsigned percent) {
+	(void)ctx;
+	pthread_mutex_lock(&g_lock);
+	g_format.percent = (uint8_t)percent;
+	pthread_mutex_unlock(&g_lock);
+}
+
+/* g_lock held. */
+static int format_refused(void) {
+	struct sd_info info;
+	sd_get_info(&info);
+	if (g_card.state == STORAGED_USB || paging_uses_card())
+		return -EBUSY;
+	if (g_card.state == STORAGED_NONE || !g_card.blocks)
+		return -ENODEV;
+	return info.write_protected ? -EROFS : 0;
+}
+
+static void *format_thread(void *arg) {
+	void *buf = arg;
+	uint64_t start = ms();
+	struct cardfat fat;
+	pthread_mutex_lock(&g_lock);
+	uint32_t generation = g_card.generation, blocks = g_card.blocks;
+	int ret = format_refused();
+	if (ret == 0)
+		ret = cardfat_plan(&fat, blocks, (uint32_t)time(NULL));
+	if (ret == 0)
+		ret = leave(STORAGED_FORMAT);
+	pthread_mutex_unlock(&g_lock);
+	bool ours = ret == 0;
+	if (ours) {
+		say("formatting FAT%u, %lu clusters of %u KiB", fat.bits, (unsigned long)fat.clusters,
+		        fat.cluster / 2u);
+		struct cardfat_ops ops = {&generation, format_write, format_progress};
+		ret = cardfat_write(&fat, &ops, buf, FORMAT_SECTORS);
+	}
+	free(buf);
+	if (ret)
+		say("format failed %d", ret);
+	else
+		say("formatted %lu ms", (unsigned long)(ms() - start));
+	pthread_mutex_lock(&g_lock);
+	if (ours && g_card.state == STORAGED_FORMAT && g_card.generation == generation) {
+		if (ret)
+			fail(ret);
+		else
+			mount_card();
+		if (!ret && g_card.state == STORAGED_FAILED)
+			ret = g_card.error;
+	}
+	g_format = (struct storaged_format){.error = (int16_t)ret};
+	pthread_mutex_unlock(&g_lock);
+	tell_paging();
+	return NULL;
+}
+
+int storaged_format(void) {
+#ifdef STORAGED_HAS_USB
+	struct storaged_usb_status usb;
+	storaged_usb_get(&usb);
+	if (usb.phase != STORAGED_USB_OFF && usb.phase != STORAGED_USB_DISCONNECTED)
+		return -EBUSY;
+#endif
+	pthread_mutex_lock(&g_lock);
+	int ret = g_format.busy ? -EBUSY : format_refused();
+	if (ret == 0) {
+		void *buf = malloc(FORMAT_SECTORS * CARDFAT_SECTOR);
+		ret = buf ? spawn(format_thread, buf) : -ENOMEM;
+		if (ret)
+			free(buf);
+		else
+			g_format = (struct storaged_format){.busy = true};
+	}
+	pthread_mutex_unlock(&g_lock);
+	return ret;
+}
+
+void storaged_format_get(struct storaged_format *out) {
+	pthread_mutex_lock(&g_lock);
+	*out = g_format;
+	pthread_mutex_unlock(&g_lock);
 }
 
 /* After a card stopped answering: probes again at these seconds while none answers. */
@@ -312,6 +464,16 @@ static void *detect_thread(void *arg) {
 	return NULL;
 }
 
+static int space(struct storaged_space *out) {
+	struct statfs st;
+	if (statfs("/data", &st))
+		return -errno;
+	uint64_t kib = (uint64_t)st.f_bavail * st.f_bsize / 1024;
+	*out = (struct storaged_space){.free_kib = kib > UINT32_MAX ? UINT32_MAX : (uint32_t)kib,
+	        .read_only = st.f_fsid.val[1] == 1};
+	return 0;
+}
+
 static void *request_thread(void *arg) {
 	struct bus_msg msg;
 
@@ -325,6 +487,16 @@ static void *request_thread(void *arg) {
 			struct storaged_card card;
 			storaged_get(&card);
 			bus_reply(g_bus, &msg, 0, &card, sizeof(card));
+		} else if (msg.h.type == STORAGED_REQ_SPACE) {
+			struct storaged_space room = {0};
+			int ret = space(&room);
+			bus_reply(g_bus, &msg, ret, &room, sizeof(room));
+		} else if (msg.h.type == STORAGED_REQ_FORMAT) {
+			bus_reply(g_bus, &msg, storaged_format(), NULL, 0);
+		} else if (msg.h.type == STORAGED_REQ_FORMAT_AT) {
+			struct storaged_format format;
+			storaged_format_get(&format);
+			bus_reply(g_bus, &msg, 0, &format, sizeof(format));
 #ifdef STORAGED_HAS_USB
 		} else if (msg.h.type == STORAGED_REQ_USB) {
 			struct storaged_usb_status usb;
@@ -388,19 +560,6 @@ static void *watch_thread(void *arg) {
 }
 #endif
 
-static int spawn(void *(*fn)(void *)) {
-	pthread_attr_t attr;
-	pthread_t thread;
-
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, STACK_SIZE);
-	int ret = pthread_create(&thread, &attr, fn, NULL);
-	pthread_attr_destroy(&attr);
-	if (ret == 0)
-		pthread_detach(thread);
-	return -ret;
-}
-
 int storaged_start(void) {
 	g_bus = bus_open(BUS_EP_STORAGED, 0);
 	if (!g_bus)
@@ -408,14 +567,14 @@ int storaged_start(void) {
 	pthread_mutex_lock(&g_lock);
 	attach();
 	pthread_mutex_unlock(&g_lock);
-	int ret = spawn(detect_thread);
+	int ret = spawn(detect_thread, NULL);
 	if (ret == 0 && g_bus)
-		ret = spawn(request_thread);
+		ret = spawn(request_thread, NULL);
 #ifdef FW89_SGOLD_FULL
 	struct platform_board_device dev;
 	platform_board_device(&dev);
 	if (ret == 0 && dev.has_card)
-		ret = spawn(watch_thread);
+		ret = spawn(watch_thread, NULL);
 #endif
 	if (ret < 0)
 		say("thread failed %d", ret);

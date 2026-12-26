@@ -40,10 +40,11 @@
 #define HAL_CFI_ERR_ERASE    (-6)  /* SR5, or AMD DQ5 in an erase */
 #define HAL_CFI_ERR_SEQUENCE (-7)  /* SR4 and SR5, or AMD DQ1: a sequence the chip refused */
 #define HAL_CFI_ERR_REGION   (-8)  /* SR8/SR9: programming-region violation (0x0200 chips) */
-#define HAL_CFI_ERR_TIMEOUT  (-9)  /* not ready within the CFI maximum time */
+#define HAL_CFI_ERR_TIMEOUT  (-9)  /* not ready within the CFI maximum time (hal_cfi_settle()) */
 #define HAL_CFI_ERR_VERIFY   (-10) /* read back differs after a successful program */
 #define HAL_CFI_ERR_REFUSED  (-11) /* outside hal_cfi_writable(): nothing was sent */
-#define HAL_CFI_ERR_BUSY     (-12) /* the crash writer: another operation didn't end in time */
+#define HAL_CFI_ERR_BUSY     (-12) /* an operation that timed out may still run, or, for the crash
+                                    * writer, another one didn't end in time */
 #define HAL_CFI_ERR_DIRTY    (-13) /* the crash writer: the range isn't blank (or only clears bits) */
 
 /* Status register bits. */
@@ -143,11 +144,14 @@ HAL_CFI_FN int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr);
 
 /*
- * Erase in steps: start, then poll until it returns 0 (done) or an error; 1 means busy.
+ * Erase in steps: start, then poll until it returns 0 (done) or an error; 1 means busy. After
+ * HAL_CFI_ERR_TIMEOUT, which counts only the time the erase ran, the chip may still be busy
+ * (hal_cfi_settle()).
  * hal_cfi_suspend stops a running erase so that the partition can be read: 1 means suspended,
- * 0 means the erase had already finished. hal_cfi_resume continues a suspended erase. Between
- * suspend and resume the partition reads array data. AMD chips: no suspend or resume
- * (HAL_CFI_ERR_PARAM).
+ * 0 means the erase had already finished, and HAL_CFI_ERR_TIMEOUT that the chip didn't confirm it
+ * in 10 ms: go on polling, a suspend that comes late is resumed there. hal_cfi_resume continues a
+ * suspended erase. Between suspend and resume the partition reads array data, except the block
+ * itself. AMD chips: no suspend or resume (HAL_CFI_ERR_PARAM).
  */
 HAL_CFI_FN int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr);
@@ -277,5 +281,13 @@ HAL_CFI_FN const struct hal_cfi_chip *hal_cfi_exit_chip(uint32_t *start, uint32_
 
 /* Number of operations so far during which a partition was out of read-array mode. */
 HAL_CFI_FN uint32_t hal_cfi_busy_count(void);
-/* Non-zero while an operation keeps a partition out of read-array mode. */
+/* Non-zero while an operation keeps a partition out of read-array mode: also after one timed out,
+ * until hal_cfi_settle() finds it ended. */
 HAL_CFI_FN int hal_cfi_busy(void);
+/*
+ * After HAL_CFI_ERR_TIMEOUT the chip may still be working: its reads would give status words, not
+ * data. Every command of this driver is then refused with HAL_CFI_ERR_BUSY until the operation has
+ * ended or the phone restarts. One look: 0 the flash can be used (and reads array data),
+ * HAL_CFI_ERR_BUSY it cannot. Under the lock that serializes the flash's writers.
+ */
+HAL_CFI_FN int hal_cfi_settle(void);

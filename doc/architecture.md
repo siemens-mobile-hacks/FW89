@@ -22,7 +22,7 @@ apps/        the applications, built in or as packages               -> sdk/incl
 ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL, sdk
 sdk/src/     the SDK's calls that need no UI (settings, files, TLS)   -> lib, service headers, platform API
 services/    audiod, mediad, powerd, storaged, telephony, javad, …    -> platform API, lib, third_party
-lib/         bus, settings, safefile, text, tags, paths, midi, obex, elfload, appstore, … -> POSIX, lib
+lib/         bus, settings, safefile, text, tags, paths, zones, midi, obex, elfload, appstore, … -> POSIX, lib
 platform/    display, input, DSP manager, power, flash map, GSM L1, SIM, glue -> hal API, hal/os.h
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
@@ -245,6 +245,7 @@ image_into_apps`, EL71 and E71): the apps area then starts at the erase block af
 | `.ramfunc` (PLL/EBU switch, SDRAM refresh, flash program/erase, crash writer) | SRAM (96 KiB at 0x80000), copied from flash |
 | vector page, L1 page table (16 KiB), the L2 tables made at boot (they map the SRAM, the ITCM and the vector page), boot and exception stacks, crash record, LVGL draw buffers, Helix's work buffer | SRAM |
 | nothing: enabled and mapped, but unused | ITCM (8 KiB at 0x01000000) |
+| the open video's decoder data, if it fits (H.263 and its relatives); `platform/fastmem.h` | DTCM (8 KiB at 0x01002000), turned on by its user |
 | `.sdram_text`, flash images only: hot code of the interrupts, `memcpy`, drawing and sound (about 250 KiB, D83) | SDRAM at 0xA8000000, copied from flash at boot |
 | `.data`, `.bss`, the L2 page tables of sections split at run time (`memprot_set()`; RAM and flash only) | SDRAM, after `.sdram_text`; about 1 MiB with it |
 | NuttX heap | the rest of the SDRAM |

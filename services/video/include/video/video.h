@@ -132,6 +132,13 @@ void video_set_vuy(struct video *v, bool on);
 /* The picture's size in the current view (0 before video_set_view). */
 void video_view_size(struct video *v, int *w, int *h);
 /*
+ * A mask over the pictures of video_frame_direct, w x h at x, y of the view: a gray in RGB565, or
+ * 0 for the darkened picture. NULL ends it. It stays the caller's, unchanged until the next call.
+ * -ENOSYS: the engine's package is older. Pictures that aren't VUY, or that the mask doesn't lie
+ * in, give -EAGAIN then. From video_frame_direct's thread.
+ */
+int video_over(struct video *v, const uint16_t *mask, int x, int y, int w, int h);
+/*
  * If a new VUY or eligible RGB565 frame is available, call send(ctx, px, w, h, vuy), during
  * which the engine leaves them alone; 1 and *seq updated when send returned 0, send's negative
  * errno otherwise. 0: nothing new. -EAGAIN: use video_frame to composite the picture.

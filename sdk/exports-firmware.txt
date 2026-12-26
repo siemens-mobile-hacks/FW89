@@ -19,6 +19,8 @@ cpu_request
 dec_backend_for
 dec_backend_named
 dec_force_dsp_codecs
+fastmem_claim
+fastmem_release
 gfx_now
 gfx_proto_on
 gfx_stat_add
@@ -59,6 +61,7 @@ java_frame_game
 java_frame_size
 java_frame_window
 java_frame_write
+java_locale_get
 java_output_notify
 java_output_write
 javad_bus

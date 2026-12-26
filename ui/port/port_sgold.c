@@ -43,6 +43,22 @@ const uint16_t *ui_port_frame(uint32_t *frames) {
 	return NULL;
 }
 
+/* This image never switches off with an alarm. */
+void ui_port_alarm(int64_t utc) {
+	(void)utc;
+}
+
+int64_t ui_port_alarm_started(void) {
+	return 0;
+}
+
+/* A RAM image without settings: nothing to take over. */
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOSYS;
+}
+
 static uint32_t tick_ms(void) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);

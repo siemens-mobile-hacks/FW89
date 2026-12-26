@@ -103,7 +103,8 @@ card code and tables are byte-identical to S75v40lg1's at the addresses given.
 | 24 | **Bus width 1 bit, default timing:** neither phone sets MCI_CLOCK WIDEBUS (bit 11) or sends CMD6 (SWITCH: bus width, HS_TIMING) or CMD8 (SEND_EXT_CSD) to an MMC card. Only DAT0 is wired anyway ([board-s75.md](board-s75.md) fact 9, [board-el71.md](board-el71.md) fact 16). | el71, s75 | stock MMC traces (every MCI_CLOCK value and every command over 40 s); identification code of fact 22 | verified (emulator) |
 | 25 | **Capacity and addressing:** the stock takes an MMC card's size from the CSD alone: CSD_STRUCTURE 1 is read as SD 2.0, every other value with C_SIZE, C_SIZE_MULT and READ_BL_LEN. It never sets the sector-mode bit in CMD1 nor reads EXT_CSD, and addresses blocks in bytes (CMD17 arguments 0x0, 0x100000, 0x200, … in the traces). So it handles MMC cards in byte mode, up to 2 GB; a card over 2 GB (sector mode, C_SIZE 0xFFF) can't be used. | el71, s75 | Ghidra `/es89/EL71` FUN_a04df33c (CSD decoding); stock MMC traces | from stock code; verified (emulator) |
 | 26 | **Data with an MMC card:** as with SD (facts 15, 17, 18): CMD16 = 512 before every read, single-block CMD17 and CMD24 with byte addresses, CMD13 polling. In its first 40 s the stock wrote 22–24 blocks to the card (its folders). | el71, s75 | stock MMC traces: el71 1039 CMD16, 1015 CMD17, 24 CMD24; s75 1061 CMD16, 1039 CMD17, 22 CMD24 | verified (emulator) |
-| 27 | **FW89's MMC sequence** keeps every stock value of facts 22–24 (200 kHz identification, voltage window 0x00030000, RCA 1, 12 MHz at most, 1-bit bus, no CMD6) and differs in: CMD8 (0x1AA) is sent before CMD55, because FW89 probes for SD 2.0 first (an MMC card in the idle state treats CMD8 as an illegal command and doesn't answer, JESD84 command classes; the owner's RS-MMC got it in the first hardware run); CMD1 carries bit 30 (0x40030000: the host supports sector mode, JESD84 OCR access mode) so a card over 2 GB answers in sector mode; a card in sector mode gets CMD8 (SEND_EXT_CSD, one 512-byte read at 12 MHz after CMD7) for SEC_COUNT; CMD1 is repeated every 10 ms for up to 1 s (stock: no delay, 5 s); multiple-block transfers as for SD. FW89 trace of a 128 MiB card: CMD0, CMD8, CMD55, CMD0, CMD1 0, CMD1 0x40030000, CMD2, CMD3 0x00010000, CMD9, CMD7, MCI_CLOCK 0x300, CMD16 0x200, CMD17 0. | el71, s75 | `platform/sd/sd.c` `identify_mmc`; FW89 MMC trace s75 0.871528–0.877546 s | verified (emulator) |
+| 27 | **FW89's MMC sequence** keeps every stock value of facts 22–24 (200 kHz identification, voltage window 0x00030000, RCA 1, 12 MHz at most, 1-bit bus, no CMD6) and differs in: CMD8 (0x1AA) is sent before CMD55, because FW89 probes for SD 2.0 first (an MMC card in the idle state treats CMD8 as an illegal command and doesn't answer, JESD84 command classes; the owner's RS-MMC got it in the first hardware run); CMD1 carries bit 30 (0x40030000: the host supports sector mode, JESD84 OCR access mode) so a card over 2 GB answers in sector mode; a card in sector mode gets CMD8 (SEND_EXT_CSD, one 512-byte read at 12 MHz after CMD7) for SEC_COUNT; CMD1 is repeated every 10 ms for up to 5 s (stock: no delay); multiple-block transfers as for SD. FW89 trace of a 128 MiB card: CMD0, CMD8, CMD55, CMD0, CMD1 0, CMD1 0x40030000, CMD2, CMD3 0x00010000, CMD9, CMD7, MCI_CLOCK 0x300, CMD16 0x200, CMD17 0. | el71, s75 | `platform/sd/sd.c` `identify_mmc`; FW89 MMC trace s75 0.871528–0.877546 s | verified (emulator) |
+| 28 | **The stock's time limits for a card:** 5,000,000 µs for ACMD41 and CMD1 until the card is ready, and 5,000,000 µs for the CMD13 polling after each read and write. | el71 | Ghidra `/EL71` mmc_card_identify A04DEC48, mmc_read_blocks A04DE7A0, mmc_write_blocks A04DE2D0 | from stock code |
 
 ## Sequence
 
@@ -114,7 +115,7 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
 2. **Power on:** fact 1 (clock on), MMCI_CLC = 0x400, MCI_CLOCK = 0x277, pins and power in fact
    10's order, 10 ms in POWER_UP, power-up clocks for 5 ms at 100 kHz without PWRSAVE.
 3. **Identify** at 200 kHz: CMD0; CMD8 (0x1AA); ACMD41 with 0x00030000 (+ HCS bit 30 when CMD8 was
-   answered) every 10 ms for up to 1 s; CMD2, CMD3, CMD9, CMD7; then at most 12 MHz; CMD16 = 512 for
+   answered) every 10 ms for up to 5 s (fact 28); CMD2, CMD3, CMD9, CMD7; then at most 12 MHz; CMD16 = 512 for
    standard-capacity cards. When SD TRAN_SPEED permits 24 MHz, read block 0 at 12 MHz and again with
    MCI_CLOCK.BYPASS (bit 10, MCLK directly, bsp `unit/mmci/clock.c` and `lib/gen/pmb8876_regs.h`).
    Only use 24 MHz if the full blocks match. This follows [Recovery89's clock
@@ -122,7 +123,7 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
    already uses the 24 MHz module clock, so only the PL180 divider changes. A transfer error at 24
    MHz restores 12 MHz before recovery and retries. This lower rate stays in effect until the next
    probe. **MMC** (CMD55 not answered, no CMD8 answer either), fact 27: CMD0; CMD1 0 (refused with
-   -EMEDIUMTYPE if the card has no 2.8–3.0 V bit); CMD1 0x40030000 every 10 ms for up to 1 s; CMD2;
+   -EMEDIUMTYPE if the card has no 2.8–3.0 V bit); CMD1 0x40030000 every 10 ms for up to 5 s; CMD2;
    CMD3 with RCA 1; CMD9 (MMC CSD); CMD7; 12 MHz at most; CMD16 = 512 in byte mode, or EXT_CSD's
    SEC_COUNT in sector mode (MMC 4.x only).
 4. **Read:** take the request line, which USART1's transmitter shares ([dma.md](dma.md)); DMA as
@@ -130,8 +131,15 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
    CMD12), wait for DATAEND or an error by interrupt, then for the DMA channel. Each block
    takes 128 words, so 31 fit in the 4095-word descriptor (fact 20) for both reads and writes.
 5. **Write:** as fact 18, but DATACTRL is cleared only after DATAEND; CMD24 or CMD25 (then
-   CMD12); CMD13 until READY_FOR_DATA and state TRAN.
+   CMD12); CMD13 until READY_FOR_DATA and state TRAN, for up to 5 s while the card programs (fact
+   28), then the write fails without another attempt: a busy card takes no data command. In any other
+   state it gets 1 s, then CMD12 and the write again.
 6. **Power off:** fact 11's order, then the clock off (fact 1).
+7. **Between operations** the clocks stop as in the stock (fact 1), but 100 ms after the last one, so
+   that a file copy doesn't switch them for each block: MCI_CLOCK.ENABLE cleared, MMCI_CLKSEL
+   disabled, phase 4 off unless the camera's CLKOUT2 or USB's CLK48M uses it. The next operation
+   starts them in the opposite order. The card keeps its power and state; a write's programming has
+   ended before (step 5), so a stopped clock never meets a busy card.
 
 Card presence: the card is probed at boot and after every MMC_CD edge (the CC1 interrupt,
 debounced 100 ms); the pin's level is only logged. While FW89 powers the card up or down the CC1
@@ -178,6 +186,14 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
   Cyrillic-named file, reads them back after a reboot and passes `fsck.vfat -n`
   (`test/emu/card_test.py` steps `mmc`, `mmchc`).
 
+## To test on a phone
+
+- **The clock between transfers:** with a card in, play a song from it for a few minutes, record a
+  video to it, copy a folder to it over USB, and leave the phone alone for ten minutes between them.
+  The log must have no `storaged: removed /card` and no `sd:` error lines, and the card's files must
+  open. A card that is lost after a pause points at this. The battery log's current at rest with a
+  card in should be no higher than without one.
+
 ## Open questions
 
 - A card swapped while `sd_probe()` runs can be missed, because the card detect is masked then.
@@ -191,7 +207,7 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
   CAPCOM capture sees the slow edge through R4807/C4806.
 - MMC on hardware: the owner's S75 detected an RS-MMC card as MMC, but no log shows one mounted.
   Not seen in the emulator: an MMC
-  3.x card without EXT_CSD (the emulated card is MMC 4.5), how long a real card's CMD1 stays busy
-  (FW89 allows 1 s, the stock 5 s), MMC hot plug, and the programming time after writes.
+  3.x card without EXT_CSD (the emulated card is MMC 4.5), how long a real card's CMD1 stays busy,
+  MMC hot plug, and the programming time after writes.
 - Data timeouts follow the stock's 5 s; the SD specification's 100 ms (read) and 250 ms (write)
   would detect a dead card sooner.

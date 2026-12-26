@@ -253,6 +253,11 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0031-sieffs-lock-priority.patch` | `fs/sieffs`: who holds a volume while a thread of higher priority waits runs at that one's priority | the log's or the music's writer, reclaiming a block of a full volume, held up the UI for as long as decoders and scans kept it from the CPU |
 | `0032-sieffs-write-by-piece.patch` | `fs/sieffs`: a write gives the volume free after each piece of the file; a seek to a place takes no lock | one 4 KB write on a full `/data` reclaimed blocks for 20 s, with the UI waiting for a read: its watchdog switched the phone off |
 | `0033-thread-run-time.patch` | debug builds report each context switch to the architecture (`up_thread_ran()`) | the CPU load sampled at the tick misses threads that wake at a tick and are done before the next |
+| `0036-sieffs-write-protected.patch` | `fs/sieffs`: a write-protected file isn't opened for writing (`EACCES`); `chmod()` sets and clears the protection | the stock refuses it, and FAT does on the card; `chmod()` reported a change it didn't make |
+| `0037-fat-remove-write-protected.patch` | `fs/fat`: `unlink()` and `rmdir()` take a read-only entry | what a PC marked read-only stayed on the card, and every folder with it |
+| `0038-fat-keep-attributes.patch` | `fs/fat`: a file that is emptied or shortened keeps "hidden" and "system" | a PC showed the file |
+| `0039-fat-local-time.patch` | `fs/fat`: times on the medium are local time, converted by `fat_localtime()` and `fat_utctime()` (`fw89_card.c`) | a photo had its time in UTC on a PC, and a PC's file was off by the time zone on the phone |
+| `0040-sieffs-read-during-erase.patch` | `fs/sieffs`: the reclaims a change makes due are done before it in two halves, with the volume free for readers during the erase; other changes wait at a second lock ([storage.md](storage.md)) | every read of `/data` waited for an erase of about a second |
 
 `test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
 which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.

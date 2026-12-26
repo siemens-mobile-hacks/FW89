@@ -77,7 +77,7 @@ key center
 expect menu
 shot menu
 cfg noanim=0
-key left                     # Other, and back: Settings' animation, 4 frames at 8 a second
+key left                     # the place beside it, and back: Settings' animation, 4 frames at 8 a second
 key right
 wait 60
 shot frame-1

@@ -27,6 +27,7 @@
 static struct bus *bus;
 static struct java_status status;
 static atomic_bool running;
+static bool front = true; /* JAVA_REQ_FRONT */
 static bool midlet; /* the running suite is a MIDlet: it ends through its event loop */
 static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
@@ -205,6 +206,11 @@ static bool text(const char *s, size_t n) {
 	return memchr(s, 0, n) != NULL;
 }
 
+static void front_post(void) {
+	const struct midp_event ev = {.type = MIDP_EV_FRONT, .a = front, .b = -1};
+	midp_event_post(&ev);
+}
+
 static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 	struct java_req req;
 	int ret;
@@ -279,6 +285,8 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			/* Before the reply: a JAVA_REQ_SHOWN the starter sends after it is not undone. */
 			vm_shown(true);
 			vm_prepare();
+			if (!front)
+				front_post();
 			/* The run is RUNNING before its thread exists: the VM draws and prints at
 			 * once, and a reader of the status (the Java app, on its first event)
 			 * must not get the state of the run before. */
@@ -348,6 +356,18 @@ static void handle(struct bus *b, const struct bus_msg *m, size_t size) {
 			vm_shown(shown.shown != 0);
 			printf("javad: %s\n", shown.shown ? "shown" : "hidden");
 			fflush(stdout);
+			return;
+		}
+		case JAVA_REQ_FRONT: {
+			struct java_shown shown;
+			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
+				return;
+			if (size < sizeof(shown))
+				return;
+			memcpy(&shown, m->data, sizeof(shown));
+			front = shown.shown != 0;
+			if (running && midlet)
+				front_post();
 			return;
 		}
 		default:

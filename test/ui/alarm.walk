@@ -8,7 +8,6 @@ status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=
 expect home
 key center
 key star
-key down
 key center
 expect alarm/alarm
 shot empty
@@ -56,7 +55,7 @@ key soft_left
 expect home+toast
 saw vibrate 0 0
 saw ring off resume
-elapse 599000
+elapse 539000
 wait 100
 expect home+toast
 elapse 1500
@@ -77,7 +76,6 @@ expect home
 # Back on, and a clock set over it doesn't make it ring.
 key center
 key star
-key down
 key center
 expect alarm/alarm
 shot rang-once
@@ -109,34 +107,8 @@ wait 100
 expect alarm/alarm+alarm
 saw ring 5 level 16 loops -1 rising speaker
 saw vibrate 100 1000
-# Unanswered it stops after a minute and comes back three times, then says it was missed.
+# Unanswered it stops after a minute and says that it was missed.
 cfg hold=0
-elapse 60500
-wait 100
-expect alarm/alarm
-saw vibrate 0 0
-saw ring off resume
-elapse 601000
-wait 100
-expect alarm/alarm+alarm
-saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
-elapse 60500
-wait 100
-saw vibrate 0 0
-saw ring off resume
-elapse 601000
-wait 100
-saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
-elapse 60500
-wait 100
-saw vibrate 0 0
-saw ring off resume
-elapse 601000
-wait 100
-saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
 elapse 60500
 wait 100
 saw vibrate 0 0
@@ -156,6 +128,7 @@ saw ring 5 level 17 loops 1
 key down
 key left
 key down
+key down
 key center
 expect alarm/ringtone
 shot tones
@@ -171,3 +144,46 @@ status call=lost number=8917
 status call=active
 status call=none
 expect alarm/options
+# With "Repeat unanswered" it comes back twice first.
+key up
+key center
+key soft_right
+saw ring off resume
+expect alarm/alarm
+key up
+key up
+key center
+cfg hold=0
+cfg date=2026-12-10
+cfg clock=06:50
+cfg clock=06:59
+cfg clock=07:00
+wait 100
+expect alarm/alarm+alarm
+saw ring 5 level 17 loops -1 rising speaker
+saw vibrate 100 1000
+elapse 60500
+wait 100
+saw vibrate 0 0
+saw ring off resume
+elapse 601000
+wait 100
+expect alarm/alarm+alarm
+saw ring 5 level 17 loops -1 rising speaker
+saw vibrate 100 1000
+elapse 60500
+wait 100
+saw vibrate 0 0
+saw ring off resume
+elapse 601000
+wait 100
+expect alarm/alarm+alarm
+saw ring 5 level 17 loops -1 rising speaker
+saw vibrate 100 1000
+elapse 60500
+wait 100
+saw vibrate 0 0
+saw ring off resume
+expect alarm/alarm+error
+key soft_right
+expect alarm/alarm

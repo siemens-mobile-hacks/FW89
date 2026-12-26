@@ -11,6 +11,7 @@
 
 #include <fw89/input.h>
 #include <fw89/java.h>
+#include <fw89/settings.h>
 #include <fw89/system/jars.h>
 #include <safefile/safefile.h>
 
@@ -66,6 +67,10 @@ int fw89_java_run(const char *jar, const char *main_class) {
 		strcpy(req.path, jar);
 	}
 	strcpy(req.main, main_class);
+	int32_t language = 0, h24 = 1;
+	(void)fw89_sys_get(FW89_SYS_LANGUAGE, &language);
+	(void)fw89_sys_get(FW89_SYS_CLOCK_24H, &h24);
+	java_locale_set((struct java_locale){.russian = language != 0, .h12 = !h24});
 #ifdef __NuttX__
 	if (!java_midp_heap_bytes())
 		sdk_store_make_room("j2me", heap_there, NULL);
@@ -127,6 +132,14 @@ int fw89_java_shown(bool shown) {
 	if (!bus)
 		return -ENOENT;
 	return bus_send(bus, BUS_EP_JAVA, JAVA_REQ_SHOWN, &s, sizeof(s));
+}
+
+void sdk_java_front(bool front) {
+	struct bus *bus = sdk_port_bus();
+	struct java_shown s = {.shown = front};
+
+	if (bus)
+		bus_send(bus, BUS_EP_JAVA, JAVA_REQ_FRONT, &s, sizeof(s));
 }
 
 int fw89_java_frame_size(int *w, int *h) {

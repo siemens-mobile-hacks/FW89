@@ -28,6 +28,7 @@
 #include <platform/board.h>
 #include <platform/console.h>
 #include <platform/cpu.h>
+#include <platform/rtc.h>
 
 #include <obexd/obexd.h>
 
@@ -273,22 +274,37 @@ static int check_cable(uint32_t now) {
 #endif
 }
 
+/* The cable's lines and the count of deep sleeps, which the SGOLD phones' images don't have. */
+static uint32_t cable_lines(void) {
+#ifdef FW89_SGOLD_FULL
+	return 0;
+#else
+	return accessory_lines();
+#endif
+}
+
+static uint32_t sleeps(void) {
+	struct cpu_sleep_stats z = {0};
+#ifndef FW89_SGOLD_FULL
+	cpu_sleep_stats(&z);
+#endif
+	return z.sleeps + z.early;
+}
+
 /* One line for the log when a dialogue is over: what the port saw, for a report from a phone. */
 static void log_session(uint32_t now) {
 	struct platform_console_stats c;
-	struct cpu_sleep_stats z;
 
 	platform_console_stats(&c);
-	cpu_sleep_stats(&z);
 	/* Not printf(): the debug command thread's own lines stay out of the log. */
 	syslog(LOG_INFO,
 	        "obex: port free after %lu ms, lines=%02x/%02x rx=%lu tx=%lu overrun=%lu framing=%lu "
 	        "sleeps=%lu\n",
-	        (unsigned long)(now - g.begin.ms), (unsigned)g.begin.lines, (unsigned)accessory_lines(),
+	        (unsigned long)(now - g.begin.ms), (unsigned)g.begin.lines, (unsigned)cable_lines(),
 	        (unsigned long)(c.rx - g.begin.port.rx), (unsigned long)(c.tx - g.begin.port.tx),
 	        (unsigned long)(c.overrun - g.begin.port.overrun),
 	        (unsigned long)(c.framing - g.begin.port.framing),
-	        (unsigned long)(z.sleeps + z.early - g.begin.sleeps));
+	        (unsigned long)(sleeps() - g.begin.sleeps));
 }
 
 /* Brings the console, the clock and the USB side in line with the session. The clock's log lines
@@ -306,14 +322,11 @@ static void apply(uint32_t now) {
 		cpu_request(CPU_CLIENT_SERIAL, g.awake ? CPU_LEVEL_52M : CPU_LEVEL_6M5);
 	}
 	if (taken && !g.begun) {
-		struct cpu_sleep_stats z;
-
 		platform_console_flush();
-		cpu_sleep_stats(&z);
 		g.begun = true;
 		g.begin.ms = now;
-		g.begin.lines = accessory_lines();
-		g.begin.sleeps = z.sleeps + z.early;
+		g.begin.lines = cable_lines();
+		g.begin.sleeps = sleeps();
 		platform_console_stats(&g.begin.port);
 	}
 	if (!g.session.muted && g.muted) {
@@ -369,7 +382,7 @@ int obexd_init(const char *board) {
 	        .max_packet = max_packet(board),
 	        .body_chunk = 8192,
 	        .listing_max = 64 * 1024,
-	        .ops = {.space = space, .failed = on_failed},
+	        .ops = {.space = space, .failed = on_failed, .local_time = rtc_local},
 	};
 	obex_server_init(&g.server, &scfg);
 	lcfg = (struct obex_link_config){

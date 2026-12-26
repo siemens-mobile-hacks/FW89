@@ -129,12 +129,23 @@ out:
 	return ret;
 }
 
+#if defined(FW89_TELEPHONY) && defined(FW89_DEBUG)
+static bool debug_call_active(void) {
+	return debug_audio_call() || telephony_call_active();
+}
+#endif
+
 static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
 
 #ifdef FW89_TELEPHONY
+#ifdef FW89_DEBUG
+	cfg.call_active = debug_call_active;
+#else
 	cfg.call_active = telephony_call_active;
+#endif
+	cfg.call_live = telephony_call_live;
 #endif
 #ifndef FW89_SGOLD_FULL
 	cfg.sink_returns = audiod_headset_returns;
@@ -208,8 +219,7 @@ static int media_button(enum bt_media_key key) {
 }
 #endif
 
-/* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
-static void start_rest(void) {
+static void start_sound(void) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 	/* Preserve the cable clock and keypad setup until sound is requested. */
 	puts("fw89_main: dsp deferred");
@@ -221,6 +231,9 @@ static void start_rest(void) {
 	if (!dsp)
 		start_audiod();
 #endif
+}
+
+static void start_rest(void) {
 	start_mediad();
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 	sgold_sim_start();
@@ -233,8 +246,12 @@ static void start_rest(void) {
 }
 
 #ifndef FW89_SGOLD_FULL
-static void *start_after_charging(void *arg) {
+/* Started by the charger or the RTC's alarm: an alarm needs the sound, and only the user's yes the
+   rest (doc/powerd.md, "Start modes"). */
+static void *start_later(void *arg) {
 	(void)arg;
+	powerd_wait_sound();
+	start_sound();
 	powerd_wait_normal();
 	start_rest();
 	ui_started();
@@ -287,14 +304,14 @@ int fw89_main(int argc, char *argv[]) {
 #endif
 	fflush(stdout);
 #ifndef FW89_SGOLD_FULL
-	if (mode == POWERD_MODE_CHARGE) {
+	if (mode == POWERD_MODE_CHARGE || mode == POWERD_MODE_ALARM) {
 		printf("fw89_main: ui %d\n", ui_start());
 		fflush(stdout);
 		pthread_attr_t attr;
 		pthread_t th;
 		pthread_attr_init(&attr);
 		pthread_attr_setstacksize(&attr, REST_STACK_SIZE);
-		int ret = pthread_create(&th, &attr, start_after_charging, NULL);
+		int ret = pthread_create(&th, &attr, start_later, NULL);
 		pthread_attr_destroy(&attr);
 		if (ret == 0)
 			pthread_detach(th);
@@ -308,6 +325,7 @@ int fw89_main(int argc, char *argv[]) {
 		/* The S66 card is behind the display bridge, which ui_start brings up. */
 		storaged_start();
 #endif
+		start_sound();
 		start_rest();
 		ui_started();
 		printf("fw89_main: ui %d\n", ui);

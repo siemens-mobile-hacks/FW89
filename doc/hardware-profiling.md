@@ -55,6 +55,10 @@ preset asks for a key frame each second, above that every eight frames. The last
 with AAC sound on the same pictures. A group with fewer stages than its last line names is dropped;
 log rotation can split one, so join the files first.
 
+A play whose decoder data is in the CPU's fast memory logs `video: decoder data 6160 bytes in fast
+memory` when it opens. Without that line for an H.263 file the data TCM was missing, taken or failed
+its test, and decoding should take about a quarter longer (from a model of the CPU).
+
 Each stage has its calls, total, an upper bound for the 95th percentile and the maximum, in
 microseconds of elapsed time, preemption included. Pauses, seeking and the audio tail are left out.
 
@@ -90,9 +94,26 @@ and 16.74 fps for W18I and W20I. The padded bars cost display time (direct send 
 22 ms).
 
 **Tried and rejected** for long gaps at 15 fps, in the emulator: a limit of four packets per refill
-(longest UI gap 809 ms against 649 ms), and a fixed 300 ms audio reserve (1,138 ms). Writing eight
-pixels at once in `vscale_vuy_420_armv5te` raised the instruction count, because the second row
-reads the chroma again.
+(longest UI gap 809 ms against 649 ms), and a fixed 300 ms audio reserve (1,138 ms).
+
+## What memory costs
+
+The data cache (8 KB) takes a line in on a read miss only. A write to memory that isn't in the cache
+goes to the SDRAM as it is, and a new picture never is in the cache. These costs, in CPU cycles, make
+a model of the ARM926 give the stage times that the owner's EL71 logged for seven formats, most of
+them within 20 % (estimated from those times, not measured one by one). They are for loops that
+write a picture while they read others, so each access opens another row of the SDRAM; a plain fill
+is cheaper, about 20 cycles a store:
+
+| Access | Cycles |
+|---|---:|
+| a store of 1 to 3 words, a halfword or a byte | about 115 |
+| a store of 4 words with one `stm` | about 76 |
+| each further word of that `stm` | about 5 |
+
+So a loop that writes pictures or copies packets should store eight words at a time, onto 32-byte
+lines. The emulator's memory timing gives other results
+([emu-gaps/2026-12-26-loop-memory-cost.md](emu-gaps/2026-12-26-loop-memory-cost.md)).
 
 ## Comparing two builds
 
@@ -102,6 +123,16 @@ reads the chroma again.
   gap, late pictures, underruns and A/V drift. Look at the picture too: a higher frame count can
   look worse.
 - An improvement in the emulator counts only when it repeats on the phone.
+
+## To test on a phone
+
+- H.263 at 240 × 320, 25 fps, full screen, played to its end with the technical overlay off and once
+  with it on: about 25 fps both times, sound whole, volume keys answer at once. The log has the
+  `video: decoder data` line and the stages of both plays.
+- The same with 320 × 240 (turned) and 132 × 176 at 25 fps, whose conversion took 88 to 94 ms and
+  43 ms: `vuy` should be under 10 ms.
+- Overlay on, then pause, seek and resume: its text is sharp and the picture under it isn't darkened
+  twice.
 
 ## Open
 

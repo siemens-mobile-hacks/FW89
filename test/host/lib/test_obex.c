@@ -91,6 +91,11 @@ int __wrap_rename(const char *from, const char *to) {
 	return __real_rename(from, to);
 }
 
+/* An hour more from 27 December 2025 on. */
+static time_t local_time(time_t utc) {
+	return utc + (utc < 1766800000 ? 3 : 4) * 3600;
+}
+
 static const struct obex_root roots[] = {
         {"Data", data_dir, "W", ""},
         {"Cache", "/nonexistent-cache", "W", ""},
@@ -659,6 +664,15 @@ static void test_server(void) {
 	CHECK(strstr(l, "<file name=\"big.bin\" size=\"20000\" modified=\"") != NULL);
 	CHECK(strstr(l, "user-perm=\"RWD\" group-perm=\"\" />\r\n") != NULL);
 	CHECK(strstr(l, "<folder name=\"sub\" modified=\"") != NULL);
+	/* Times are the phone's local time. */
+	snprintf(path, sizeof(path), "%s/Misc/big.bin", data_dir);
+	CHECK(!utimensat(AT_FDCWD, path, (const struct timespec[]){{.tv_sec = 1766700000}, {.tv_sec = 1766700000}}, 0));
+	CHECK(strstr(list(&s), "<file name=\"big.bin\" size=\"20000\" modified=\"20251225T220000\"") != NULL);
+	s.cfg.ops.local_time = local_time;
+	CHECK(strstr(list(&s), "<file name=\"big.bin\" size=\"20000\" modified=\"20251226T010000\"") != NULL);
+	CHECK(!utimensat(AT_FDCWD, path, (const struct timespec[]){{.tv_sec = 1766872800}, {.tv_sec = 1766872800}}, 0));
+	CHECK(strstr(list(&s), "<file name=\"big.bin\" size=\"20000\" modified=\"20251228T020000\"") != NULL);
+	s.cfg.ops.local_time = NULL;
 
 	/* Delete: a missing file, a folder with something in it, an empty folder. */
 	CHECK_INT(delete(&s, "nosuch"), OBEX_RSP_NOT_FOUND);

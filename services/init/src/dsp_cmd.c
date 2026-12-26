@@ -4,7 +4,7 @@
  * the ARM, played through platform/dsp, by default at 44.1 kHz mono; STEP2 is a volume step taken
  * halfway (for the routing script's volume request, test/emu/audio_route_test.py).
  * fw89 dsp-info [flac-reset]: mask ID, stream hash, pipe, PCM and DSP FLAC decoder statistics.
- * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
+ * fw89 dsp-power down|wake: IDLE and the wake-up.
  * fw89 dsp-hang (debug images): the DSP stops answering (dsp_debug_hang()); the next command or
  * hold restarts it (D123, test/emu/dsp_hang_test.py).
  * fw89 dsp-mem fill|check|nonzero|read|pread ADDR COUNT (hex) | flac-code: probes of the DSP's
@@ -290,7 +290,7 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        info.mask, info.personality, info.volume,
 	        !info.powered_down ? "on"
 	        : info.gated       ? "gated"
-	                           : "pw_down");
+	                           : "idle");
 	printf("dsp-info: stream bytes=%lu records=%u words=%lu from=0x%08lx boot_us=%lu sha256=",
 	        (unsigned long)info.stream_bytes, info.records, (unsigned long)info.words,
 	        (unsigned long)info.stream_from, (unsigned long)info.boot_us);
@@ -532,7 +532,7 @@ static void watch_line(unsigned int t, char phase, const struct dsp_info *start)
 	        (unsigned long)(info.pcm.silence - start->pcm.silence),
 	        !info.powered_down ? "on"
 	        : info.gated       ? "gated"
-	                           : "pw_down");
+	                           : "idle");
 	if (pins_ret == 0) {
 		printf(" chip=%d bypass=%d clk32=%d con2=%08lx g61=%04lx g87=%04lx g89=%04lx g112=%04lx "
 		       "i2s=",
@@ -567,7 +567,7 @@ static void ui_resume(void) {
  *   E  the stock's I2S routing written (audio_route_chip_route()), pin bypass, the UI drawing
  *   F  with that routing, out of the pin bypass as in C, the UI paused
  * Lines: "audio-watch: phase <X> <what>[: <ret>, flash held off <0|1>]" at each phase, then
- * "audio-watch: t=<s> <X> blocks=... underruns=... silence=... dsp=<on|gated|pw_down> chip=...
+ * "audio-watch: t=<s> <X> blocks=... underruns=... silence=... dsp=<on|gated|idle> chip=...
  * bypass=... clk32=... con2=... g61=... g87=... g89=... g112=... i2s=<6 configs> pmic 42=..."
  * and "audio-watch: done <0|-1>". Chip register writes: E's routing only; PMIC writes are the
  * tone's.

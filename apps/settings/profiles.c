@@ -115,6 +115,11 @@ static const struct fw89_screen_def edit_def = {.id = "profile",
         .activate = edit_activate,
         .destroy = edit_destroy};
 
+void profile_edit_push(fw89_app *app, int id) {
+	edited = id;
+	fw89_screen_push(app, &edit_def, NULL);
+}
+
 /* --- The list ------------------------------------------------------------------------------- */
 
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -128,13 +133,15 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->on = (int)i == fw89_profile_current();
 	if (r->on && fw89_profile_left()) {
 		left_text(sub[i], sizeof(sub[i]));
+	} else if (!p.ring && !p.vibrate) {
+		snprintf(sub[i], sizeof(sub[i]), "%s", fw89_tr("sound.nothing"));
 	} else {
 		char level[12], ring[48];
 		snprintf(level, sizeof(level), "%u", p.ring);
-		snprintf(sub[i], sizeof(sub[i]), "%s%s%s",
+		snprintf(sub[i], sizeof(sub[i]), "%s, %s",
 		        p.ring ? st_subst(ring, sizeof(ring), "sound.ring_at", level)
 		               : fw89_tr("sound.no_ring"),
-		        p.vibrate ? ", " : "", p.vibrate ? fw89_tr("sound.vibrates") : "");
+		        fw89_tr(p.vibrate ? "sound.vibrates" : "sound.no_vibration"));
 	}
 	r->sub = sub[i];
 }
@@ -155,8 +162,7 @@ static void option(fw89_screen *s, int index) {
 		return;
 	unsigned i = fw89_list_focus(s);
 	if (!index) {
-		edited = (int)i;
-		fw89_screen_push(fw89_screen_app(s), &edit_def, NULL);
+		profile_edit_push(fw89_screen_app(s), (int)i);
 		return;
 	}
 	saved(fw89_profile_use((int)i, hours[index - 1] * 60u));

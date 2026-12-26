@@ -63,8 +63,7 @@ suite. Earlier cases are flushed between plays, so a partial file can still be r
 | `mp3-dsp or aac-dsp not registered, check dsp-info` | the boot log's `audiod: dsp decoders` line should list `mp3-dsp` and `aac-dsp`; save it with `dsp-info` and the `fw89_main: dsp` lines |
 | `check /card/Videos/dsp/work.jpg` | the card's files are missing |
 
-A later idle `PW_DOWN refused` followed by clock gating has nothing to do with this check. Shell
-replies may be missing from dmesg, so save them separately.
+Shell replies may be missing from dmesg, so save them separately.
 
 ## What is being compared
 

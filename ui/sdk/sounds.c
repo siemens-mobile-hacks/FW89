@@ -60,13 +60,14 @@ static const uint8_t default_tone[FW89_RINGTONE_USES] = {
         AUDIOD_RING_CLASSIC, AUDIOD_RING_PING, AUDIOD_RING_ALARM};
 
 static fw89_settings *st;
+static bool tones_off; /* ui_ringtones_toggle() */
 
 static fw89_settings *store(void) {
 	if (UI_SHELL_ONLY) {
 		errno = ENOSYS;
 		return NULL;
 	}
-	if (!st && ui_power.starting)
+	if (!st && ui_power.starting && !ui_power.charge_mode && !ui_power.alarm_mode)
 		errno = EAGAIN; /* /data may not be there yet */
 	else if (!st)
 		st = fw89_settings_open(&def);
@@ -114,7 +115,22 @@ unsigned fw89_profile_left(void) {
 	return until > now ? (unsigned)(until - now) : 0;
 }
 
-int fw89_profile_use(int id, unsigned minutes) {
+static void tones_switch(bool off) {
+	int32_t keys_level = 0;
+	tones_off = off;
+	if (!off)
+		(void)fw89_sys_get(FW89_SYS_KEY_TONES, &keys_level);
+	sdk_audio_set_tones((unsigned)keys_level);
+}
+
+void ui_ringtones_toggle(void) {
+	tones_switch(!tones_off);
+	ui_toast_show(ui_tr(tones_off ? "sound.tones_off" : "sound.tones_on"),
+	        tones_off ? FW89_ICON_BELL_SLASH : FW89_ICON_BELL);
+	ui_status_changed();
+}
+
+static int use(int id, unsigned minutes) {
 	if (id < 0 || id >= FW89_PROFILES || minutes > PROFILE_MAX_MIN)
 		return -EINVAL;
 	int err = 0;
@@ -130,6 +146,15 @@ int fw89_profile_use(int id, unsigned minutes) {
 	if (!err)
 		err = put(K_CURRENT, id);
 	ui_status_changed();
+	return err;
+}
+
+int fw89_profile_use(int id, unsigned minutes) {
+	int err = use(id, minutes);
+	if (!err && tones_off) {
+		tones_switch(false);
+		ui_status_changed();
+	}
 	return err;
 }
 
@@ -162,9 +187,24 @@ int ui_sounds_reset(void) {
 	return err;
 }
 
-uint16_t ui_profile_icon(void) {
+void ui_profile_label(int id, char *buf, size_t len) {
+	struct fw89_profile p;
+	bool quiet = !fw89_profile_get(id, &p) && !p.ring && !p.message && !p.vibrate;
+	snprintf(buf, len, "%s%s%s", fw89_profile_name(id), quiet ? ", " : "",
+	        quiet ? ui_tr("sound.no_vibration") : "");
+}
+
+/* The profile as it is heard now. */
+static struct fw89_profile heard(void) {
 	struct fw89_profile p;
 	fw89_profile_get(fw89_profile_current(), &p);
+	if (tones_off)
+		p.ring = p.message = 0;
+	return p;
+}
+
+uint16_t ui_profile_icon(void) {
+	struct fw89_profile p = heard();
 	return p.ring || p.message ? FW89_ICON_NONE
 	       : p.vibrate         ? FW89_ICON_VIBRATE
 	                           : FW89_ICON_BELL_SLASH;
@@ -177,6 +217,12 @@ static int builtin(const char *tone) {
 	                       !tone[6]
 	               ? tone[5] - '0'
 	               : -1;
+}
+
+/* One of the stock's own, "stock:N" from 1; 0 for anything else. */
+static unsigned stock_tone(const char *tone) {
+	const size_t n = sizeof(AUDIOD_STOCK_TONE) - 1;
+	return strncmp(tone, AUDIOD_STOCK_TONE, n) ? 0 : (unsigned)strtoul(tone + n, NULL, 10);
 }
 
 void fw89_ringtone_get(int use, char *buf, size_t len) {
@@ -193,7 +239,7 @@ void fw89_ringtone_get(int use, char *buf, size_t len) {
 
 int fw89_ringtone_set(int use, const char *tone) {
 	if (use < 0 || use >= FW89_RINGTONE_USES ||
-	        (tone && builtin(tone) < 0 && tone[0] != '/'))
+	        (tone && builtin(tone) < 0 && !stock_tone(tone) && tone[0] != '/'))
 		return -EINVAL;
 	return store() ? fw89_settings_set_str(st, (uint16_t)(K_TONE + use), tone ? tone : "") : -errno;
 }
@@ -202,7 +248,10 @@ void fw89_ringtone_name(const char *tone, char *buf, size_t len) {
 	static const char *const names[FW89_RINGTONES] = {"sound.tone_classic", "sound.tone_rise",
 	        "sound.tone_waltz", "sound.tone_ping", "sound.tone_notes", "sound.tone_alarm"};
 	int n = builtin(tone);
-	snprintf(buf, len, "%s", n < 0 ? fw89_path_name(tone) : ui_tr(names[n]));
+	if (stock_tone(tone))
+		snprintf(buf, len, "%s %u", ui_tr("sound.tone_stock"), stock_tone(tone));
+	else
+		snprintf(buf, len, "%s", n < 0 ? fw89_path_name(tone) : ui_tr(names[n]));
 }
 
 /* --- Ringing -------------------------------------------------------------------------------- */
@@ -213,9 +262,9 @@ enum { R_NONE, R_TRY, R_MESSAGE, R_ALARM, R_CALL };
 static struct {
 	uint8_t what;
 	bool sounds;
-	bool refused; /* a recording has the sound: tried again, as a call ends it */
+	bool refused; /* a recording has the sound, or audiod still starts: tried again */
 	uint8_t use, level, flags;
-	bool vibrate;
+	bool vibrate, vibrates; /* now, and as the user set it */
 	bool vibrating;
 	uint32_t vibrate_ms; /* the next pulse */
 	uint32_t once_ms; /* a message or a trial began */
@@ -254,7 +303,7 @@ static int sound_use(int loops) {
 	fw89_ringtone_get(ring.use, tone, sizeof(tone));
 	int err = sound(tone, default_tone[ring.use], ring.level, loops, ring.flags);
 	ring.sounds = !err || err == -ETIMEDOUT; /* late, it may still begin */
-	ring.refused = err == -EBUSY && loops < 0;
+	ring.refused = err && loops < 0 && (err == -EBUSY || ui_power.starting);
 	return err;
 }
 
@@ -272,6 +321,7 @@ static void start(uint8_t what, int use, unsigned level, bool rising, bool vibra
 		err = sound_use(loops);
 	ring.what = what;
 	/* The microphone or a call has the sound: the phone still calls for attention. */
+	ring.vibrates = vibrates;
 	ring.vibrate = vibrates || (level && err);
 	ring.vibrate_ms = ui_ms();
 	if (ui_test.trace)
@@ -288,16 +338,14 @@ void ui_ring_call(bool ringing, bool answered) {
 		return;
 	if (ring.what == R_ALARM)
 		ui_alarm_interrupted();
-	struct fw89_profile p;
-	fw89_profile_get(fw89_profile_current(), &p);
+	struct fw89_profile p = heard();
 	start(R_CALL, FW89_RINGTONE_CALL, p.ring, p.rising, p.vibrate, -1);
 	ui_power_ringing(true);
 }
 
 /* A second call while one is connected: its sound has the output. */
 void ui_ring_waiting(void) {
-	struct fw89_profile p;
-	fw89_profile_get(fw89_profile_current(), &p);
+	struct fw89_profile p = heard();
 	if (p.vibrate || p.ring)
 		vibrate(400);
 }
@@ -313,11 +361,10 @@ void ui_ring_call_lost(void) {
 }
 
 void ui_ring_message(void) {
-	struct fw89_profile p;
 	/* Messages kept by the network while the phone was off arrive together. */
 	if (ring.what > R_MESSAGE || (ring.what == R_MESSAGE && ui_ms() - ring.once_ms < 5000))
 		return;
-	fw89_profile_get(fw89_profile_current(), &p);
+	struct fw89_profile p = heard();
 	start(R_MESSAGE, FW89_RINGTONE_MESSAGE, p.message, false, p.vibrate, 1);
 	if (ring.vibrate)
 		vibrate(400);
@@ -335,6 +382,12 @@ void ui_ring_alarm(bool on) {
 	struct fw89_alarm_options o;
 	fw89_alarm_options_get(&o);
 	start(R_ALARM, FW89_RINGTONE_ALARM, o.level, o.rising, o.vibrate, -1);
+	ui_power_ringing(true);
+}
+
+void ui_ring_reminder(void) {
+	struct fw89_profile p = heard();
+	start(R_ALARM, FW89_RINGTONE_ALARM, p.ring, p.rising, p.vibrate, -1);
 	ui_power_ringing(true);
 }
 
@@ -388,7 +441,7 @@ uint32_t ui_ring_tick(void) {
 
 	if (get(K_UNTIL)) {
 		if (!left)
-			fw89_profile_use(get(K_BACK), 0);
+			use(get(K_BACK), 0); /* by itself: ringtones that are off stay so */
 		else
 			next = 60000;
 	}
@@ -402,8 +455,8 @@ uint32_t ui_ring_tick(void) {
 	if (ring.vibrate) {
 		if ((int32_t)(ui_ms() - ring.vibrate_ms) >= 0) {
 			vibrate(1000);
-			if (ring.refused)
-				sound_use(-1);
+			if (ring.refused && !sound_use(-1))
+				ring.vibrate = ring.vibrates;
 			ring.vibrate_ms = ui_ms() + 2500;
 		}
 		next = ui_tick_min(next, ring.vibrate_ms - ui_ms());

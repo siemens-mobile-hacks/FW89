@@ -17,6 +17,18 @@ int fw89_time_set(const struct fw89_datetime *t) {
 void fw89_format_clock(char *buf, size_t len) {
 	snprintf(buf, len, "-");
 }
+unsigned fw89_region_at(unsigned n) {
+	(void)n;
+	return 0;
+}
+const char *fw89_region_name(unsigned region) {
+	(void)region;
+	return NULL;
+}
+int fw89_region_offset(unsigned region) {
+	(void)region;
+	return 0;
+}
 int32_t st_get(int id) {
 	(void)id;
 	return 0;

@@ -23,8 +23,9 @@ struct work_def {
 /* NULL when the thread can't start: then arg is still the caller's. */
 struct work *work_start(fw89_app *app, const struct work_def *def, void *arg);
 void work_drop(struct work *w);
-/* Waits up to ms for the work and calls its done() (tests). NULL is done. */
-bool work_wait(struct work *w, unsigned ms);
+/* Tests: waits up to ms for the threads of all work, dropped work's too. True when no done() is
+   left to come either. */
+bool work_rest(unsigned ms);
 
 /* The attributes of a thread that never holds up a key. */
 void work_attr(pthread_attr_t *attr, size_t stack);

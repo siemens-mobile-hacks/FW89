@@ -124,6 +124,10 @@ enum rtc_state rtc_state(void) {
 	return rtc;
 }
 
+void rtc_set_zone(const struct rtc_zone *zone) {
+	(void)zone;
+}
+
 static uint32_t now_ms;
 
 /* The CPU's counters (platform/cpu.h) as the walk's "cpu" line has them run. */
@@ -196,32 +200,78 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	return (int)sizeof(text) - 1;
 }
 
-/* The exit log (platform/logs.h): a crash between two turn-offs, for the Developer walk. */
+/* The exit log (platform/logs.h) for the Developer walk: turn-offs and crashes, newest first, texts
+   as platform/logs and NuttX's dump write them. */
+static const struct {
+	uint32_t time;
+	bool crash;
+	const char *name;
+} exits[] = {
+        {1798209480, false, "Switch-off"},
+        {1798209420, true, "Data Abort A0001234"},
+        {1798205000, false, "Watchdog max"},
+        {1798200000, true, "fw89_main: mm/umm_heap.c:142 panic"},
+        {1798140000, false, "Switch-off"},
+        {1798120000, false, "VBATT low"},
+        {1798060000, false, "Switch-off"},
+        {1798020000, false, "Switch-off"},
+        {1797960000, true, "Undefined Instruction 00000004"},
+        {1797940000, false, "Watchdog max"},
+        {1797900000, false, "Switch-off"},
+        {1766700000, false, "REG 2a low"},
+        {0, false, "No reason"},
+        {0, false, "Undefined"},
+};
+#define N_EXITS (sizeof(exits) / sizeof(exits[0]))
+
 int platform_exit_newest(uint32_t *ids, unsigned max) {
-	unsigned n = max < 3 ? max : 3;
+	unsigned n = max < N_EXITS ? max : N_EXITS;
 	for (unsigned i = 0; i < n; i++)
-		ids[i] = 3 - i;
+		ids[i] = 100 + i;
 	return (int)n;
 }
 
 int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
         size_t text_size) {
-	const bool crash = id == 2;
-	const char *what = crash ? "Data_Abort!: Address: 0xA0001234"
-	                   : id == 3 ? "Shutdown_By_Register" : "No_Reason_Stored";
+#define AT "2026-12-25 14:37:00 up=93.210 "
+	static const char crash[] =
+	        "Data_Abort! Address: 0xA0001234\n#41 CPU fault 0x0205 counter 93210\n"
+	        "2026-12-25 14:37:00\nFW89 0.1.0 0123abcd-debug 2026-12-24 FW89 EL71\n"
+	        "addr=a0001234 id=52 cpsr=6000001f\n"
+	        "r0  00000000 a80040cc\nr2  00000008 30000000\nr4  a83c220a 00000000\n"
+	        "r6  00000002 00000000\nr8  00000000 a8019118\nr10 a05272ec 00000001\n"
+	        "r12 00000224 a83c2158\nr14 a00e3308 a0001234\n\ntask: fw89_main\n"
+	        "where: arm/arm_dataabort.c:169 panic\n\nlast lines:\n"
+	        "2026-12-25 14:36:52 up=85.020 storaged: mounted /card\n"
+	        "2026-12-25 14:36:55 up=88.410 mediad: scan 1 in 2370 ms, 214 files, 3 read\n"
+	        "2026-12-25 14:36:59 up=92.900 ui: started browser\n" AT
+	        "arm_dataabort: Data abort. PC: a0001234 FAR: 30000000 FSR: 00000005\n\ndump:\n" AT
+	        "dump_assert_info: Assertion failed panic: at file: arm/arm_dataabort.c:169 task: "
+	        "fw89_main\n" AT
+	        "up_dump_register: R0: 00000000 R1: a80040cc R2: 00000008  R3: 30000000\n" AT
+	        "up_dump_register: CPSR: 6000001f\n" AT "dump_stackinfo: User Stack:\n" AT
+	        "dump_stackinfo:   base: 0xa83ba3b0\n" AT "dump_stackinfo:   size: 00032744\n" AT
+	        "dump_stackinfo:     sp: 0xa83c2158\n" AT
+	        "stack_dump: 0xa83c2158: 0000001c a83c2174 0000001c a83c2174 00000002 a05b750f "
+	        "a83c2200 a83c2205\n" AT "stack_dump: 0xa83c2178: deadbeef deadbeef deadbeef deadbeef "
+	                                 "deadbeef deadbeef deadbeef deadbeef\n" AT
+	        "stack_dump: 0xa83c2198: deadbeef deadbeef deadbeef deadbeef 00000000 00000000 "
+	        "00000000 00000000\n" AT
+	        "dump_task:       8     8 100 FIFO     Task    -   Waiting Semaphore  0000000000000000 "
+	        "0xa81838a0      8144      4588    56.3%      0.0%   fw89_main\n";
+#undef AT
+	const unsigned i = id - 100;
 	if (time)
-		*time = id == 1 ? 0 : 1798209300 + id * 60;
+		*time = exits[i].time;
 	if (name)
-		snprintf(name, name_size, "%s", what);
+		snprintf(name, name_size, "%s", exits[i].name);
 	if (text)
-		snprintf(text, text_size,
-		        crash ? "Address: 0xA0001234\nData_Abort!\n\nrecord: 2\nkind: processor fault\n"
-		                "code: 0x0205\ntime: 2026-12-25 14:37:00\naddress: a0001234\n"
-		                "r0  00000000 a80040cc\nr2  00000008 00000000\n"
-		              : "%s\nTurnOff!\n\nrecord: 3\nkind: turn-off, written at the next start\n"
-		                "code: 0x0006\ntime: 2026-12-25 14:38:00\n",
-		        what);
-	return crash;
+		snprintf(text, text_size, "%s",
+		        exits[i].crash ? crash
+		                       : "TurnOff! Shutdown_By_Register\n#42 turn-off 0x0006 counter 1840\n"
+		                         "2026-12-25 14:38:00 (next start)\n"
+		                         "FW89 0.1.0 0123abcd-debug 2026-12-24 FW89 EL71\n");
+	return exits[i].crash;
 }
 
 static bool log_on = true;
@@ -274,6 +324,8 @@ static int failures;
 static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
 static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
+static struct storaged_format card_format;
+static int card_format_refused;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
@@ -453,6 +505,13 @@ static void storaged_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "usb %s",
 				        m.data[0] == STORAGED_USB_SYNC ? "sync" : "disconnect");
 			bus_reply(storaged_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == STORAGED_REQ_FORMAT) {
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "format card");
+			bus_reply(storaged_bus, &m, card_format_refused, NULL, 0);
+			card_format.busy = !card_format_refused;
+		} else if (m.h.type == STORAGED_REQ_FORMAT_AT) {
+			bus_reply(storaged_bus, &m, 0, &card_format, sizeof(card_format));
 		} else {
 			bus_reply(storaged_bus, &m, -ENOSYS, NULL, 0);
 		}
@@ -562,7 +621,8 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds", "messages.draft"};
+	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
+	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -629,6 +689,20 @@ uint32_t ui_port_us(void) {
 const uint16_t *ui_port_frame(uint32_t *frames) {
 	*frames = 0;
 	return NULL;
+}
+
+void ui_port_alarm(int64_t utc) {
+	(void)utc;
+}
+
+int64_t ui_port_alarm_started(void) {
+	return 0;
+}
+
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOENT;
 }
 
 void ui_port_switch_off(void) {
@@ -1086,7 +1160,7 @@ int main(int argc, char *argv[]) {
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
 			sdk_port_set_dirs(out, out);
-			if (speed_write(7, ""))
+			if (speed_write(7, NULL))
 				fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
@@ -1100,7 +1174,7 @@ int main(int argc, char *argv[]) {
 			remove(file);
 			sdk_port_set_dirs(dir, dir);
 			for (unsigned i = 1; i <= 9; i++)
-				if (speed_write(i, ""))
+				if (speed_write(i, NULL))
 					fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
@@ -1250,6 +1324,27 @@ int main(int argc, char *argv[]) {
 				ui_sdk_bus_in(&m);
 				advance(100);
 			}
+		} else if (!strcmp(av[0], "space") && ac >= 2) {
+			/* "space KIB [ro]": storaged's answer about /data */
+			struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_REPLY,
+			                          .type = STORAGED_REQ_SPACE}};
+			struct storaged_space room = {.free_kib = (uint32_t)strtoul(av[1], NULL, 10),
+			                              .read_only = ac > 2};
+			memcpy(m.data, &room, sizeof(room));
+			ui_sdk_bus_in(&m);
+			advance(300);
+		} else if (!strcmp(av[0], "format") && ac == 3) {
+			/* "format refuse ERRNO", "format at PERCENT", "format done ERRNO" */
+			int n = atoi(av[2]);
+			pthread_mutex_lock(&tel_lock);
+			if (!strcmp(av[1], "refuse"))
+				card_format_refused = -n;
+			else if (!strcmp(av[1], "at"))
+				card_format.percent = (uint8_t)n;
+			else
+				card_format = (struct storaged_format){.error = (int16_t)-n};
+			pthread_mutex_unlock(&tel_lock);
+			advance(700);
 		} else if (!strcmp(av[0], "usb") && ac >= 2) {
 			if (!usb_event(ac, av))
 				fail(walk, lineno, "unknown USB state");

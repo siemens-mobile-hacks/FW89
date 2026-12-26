@@ -43,7 +43,7 @@ int hal_dsp_start(uint16_t *mask);
 
 /*
  * Resets a running DSP back into the mask ROM's boot loop (SCU_RST_REQ, as the bsp's validated
- * tests do) and returns the mask ID. Needed to boot again or to wake up after PW_DOWN.
+ * tests do) and returns the mask ID. Needed to boot again.
  */
 int hal_dsp_reset(uint16_t *mask);
 
@@ -73,8 +73,6 @@ int hal_dsp_boot_write(enum hal_dsp_boot type, uint16_t address, const uint16_t 
 int hal_dsp_boot_read(enum hal_dsp_boot type, uint16_t address, uint16_t *words, size_t n);
 /* BRANCH to address: the loaded code runs. */
 int hal_dsp_boot_branch(uint16_t address);
-/* FAST: restore the state PW_DOWN saved (bsp rom/dsp/0801.md, boot record 5). */
-int hal_dsp_boot_fast(void);
 
 /* Shared RAM by word index (16-bit accesses only). */
 uint16_t hal_dsp_shared_get(unsigned int word);

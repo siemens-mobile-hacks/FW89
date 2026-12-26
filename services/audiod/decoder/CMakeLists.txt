@@ -15,9 +15,9 @@ if(NOT TARGET fw89_codec_pvmp3)
 	add_subdirectory("${_root}/third_party/codecs" "${CMAKE_CURRENT_BINARY_DIR}/codecs")
 endif()
 
-add_library(fw89_audiod_decoder STATIC src/common.c src/registry.c)
+add_library(fw89_audiod_decoder STATIC src/common.c src/registry.c src/dec_srt.c)
 target_include_directories(fw89_audiod_decoder PUBLIC include)
-target_link_libraries(fw89_audiod_decoder PUBLIC fw89_tags)
+target_link_libraries(fw89_audiod_decoder PUBLIC fw89_tags fw89_srt)
 set_target_properties(fw89_audiod_decoder PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 	C_EXTENSIONS OFF)
 target_compile_definitions(fw89_audiod_decoder PRIVATE _POSIX_C_SOURCE=200809L)

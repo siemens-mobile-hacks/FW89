@@ -121,6 +121,17 @@ foreach(board el71 s75)
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
 
+# The ringer's PWM on fake/pmb887x.h's register file.
+add_executable(test_pmic_ringin fake/test_pmic_ringin.c "${FW89_ROOT}/hal/src/pmic/pmic_ringin.c")
+set_target_properties(test_pmic_ringin PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_pmic_ringin PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_pmic_ringin PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_pmic_ringin PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_pmic_ringin COMMAND test_pmic_ringin)
+
 # FW89's crash sound on a fake bus (doc/hw/pmic.md "Crash sound"): flash image and RAM boot.
 foreach(variant flash ramboot)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")
@@ -137,6 +148,19 @@ foreach(variant flash ramboot)
 	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
+
+# hal/src/boot/wdt.c: the PMIC watchdog's toggle gaps with the OS tick, the watchdog thread's check and
+# deep sleeps. FW89_SGOLD_ONLY leaves the restart's ARM code out.
+add_executable(test_wdt fake/test_wdt.c "${FW89_ROOT}/hal/src/boot/wdt.c")
+set_target_properties(test_wdt PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_wdt PRIVATE FW89_SGOLD_ONLY)
+target_include_directories(test_wdt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_wdt PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	-Wno-attributes ${FW89_HAL_SANITIZE})
+target_link_options(test_wdt PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_wdt COMMAND test_wdt)
 
 # hal/rtc and platform/rtc on a fake RTC that keeps its registers across a restart, as with the
 # battery in (doc/hw/rtc.md): the set time survives, a power loss costs it once. Both chips.

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <hal/os.h>
 #include <platform/sd.h>
 
 #include "../lib/check.h"
@@ -400,6 +401,38 @@ static void test_program_error(struct fc_spec spec) {
 	check_write(77, 2);
 }
 
+/* Slow cards the stock works with: it gives them 5 s to get ready and to program a write. */
+static void test_slow(struct fc_spec spec) {
+	struct sd_info info;
+
+	spec.init_ms = 4500;
+	probe_ok(&spec, &info);
+	spec.init_ms = 0;
+	spec.program_ms = 4500;
+	probe_ok(&spec, &info);
+	check_write(77, 1);
+	check_write(77, 5);
+	CHECK_INT(fc.violations, 0);
+	/* Longer: no data command to the busy card, and it works once it is ready. */
+	spec.program_ms = 6000;
+	probe_ok(&spec, &info);
+	fc_clear_log();
+	uint64_t t0 = hal_time_us();
+	CHECK_INT(sd_write(77, buf, 2), -EIO);
+	CHECK(hal_time_us() - t0 < 5500000);
+	CHECK_INT(fc_count(25, false), 1);
+	CHECK_INT(fc.violations, 0);
+	/* The time it is polled, not the commands: lower threads run meanwhile. */
+	CHECK(fc_count(13, false) < 5500);
+	hal_msleep(1000);
+	fc.spec.program_ms = 0;
+	check_write(77, 2);
+	spec.program_ms = 0;
+	spec.init_ms = 6000;
+	fc_insert(&spec);
+	CHECK_INT(sd_probe(), -ETIMEDOUT);
+}
+
 static void test_paged_buffers(void) {
 	struct sd_info info;
 
@@ -453,11 +486,55 @@ static void test_lost(void) {
 	sd_inject_silence(0);
 }
 
+/* The fake reports a violation for every command, clock change or power-off with stopped clocks. */
+static void test_idle_clock(void) {
+	struct sd_info info;
+
+	probe_ok(&SD1, &info);
+	CHECK(fc_timer());
+	CHECK(fc_running());
+	hal_msleep(200);
+	CHECK(fc_timer());
+	CHECK(!fc_running());
+	CHECK(!fc_timer());
+
+	check_reads(1000, 4);
+	CHECK(fc_running());
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	check_write(2000, 4);
+
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	sd_usb_clock(true);
+	sd_get_info(&info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	sd_usb_clock(false);
+	check_reads(2000, 4);
+
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	CHECK(sd_alive());
+	hal_msleep(200);
+	fc_timer();
+	sd_release();
+	CHECK(!fc_running());
+	CHECK(!fc_timer());
+	CHECK_INT(fc.violations, 0);
+}
+
 int main(void) {
 	CHECK_INT(sd_init(), 0);
 	test_lost();
 	test_sd();
 	test_usb_card_change();
+	test_idle_clock();
 	test_last_block(SD1);
 	test_last_block(SDHC);
 	test_last_block(MMC8G);
@@ -465,6 +542,8 @@ int main(void) {
 	test_paged_buffers();
 	test_program_error(SDHC);
 	test_program_error(MMC8G);
+	test_slow(SDHC);
+	test_slow(MMC8G);
 	test_rsmmc();
 	test_mmc_2g();
 	test_mmc_sector();

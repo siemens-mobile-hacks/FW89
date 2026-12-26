@@ -67,8 +67,15 @@ int fw89_collate(const char *a, const char *b) {
 /* Files whose name starts with "bad" can't be opened. */
 int fw89_file_kind(const char *name) {
 	const char *ext = strrchr(name, '.');
+	if (ext && !strcmp(ext, ".srt")) /* the file tells, so it needs the path */
+		return name[0] == '/' && strstr(name, "/tone.") ? FW89_FILE_AUDIO : FW89_FILE_OTHER;
 	return ext && (!strcmp(ext, ".mp3") || !strcmp(ext, ".wav")) ? FW89_FILE_AUDIO
 	                                                             : FW89_FILE_OTHER;
+}
+
+const char *fw89_path_ext(const char *path) {
+	const char *ext = strrchr(path, '.');
+	return ext ? ext + 1 : "";
 }
 
 static char opened[512];
@@ -235,7 +242,7 @@ static void start_at(struct music *m, const char *dir, const char *name) {
 /* --- Tests --------------------------------------------------------------------------------------
  */
 
-static char plain[300], broken[300], allbad[300];
+static char plain[300], broken[300], allbad[300], tones[300];
 
 static void test_steps(void) {
 	struct music *m = app();
@@ -273,6 +280,18 @@ static void test_steps(void) {
 	int before = opens;
 	CHECK(music_folder_step(m, MUSIC_STEP_END) == 0 && opens == before + 1);
 	CHECK(!strcmp(opened, "c.mp3"));
+	close_app(m);
+}
+
+/* A phone's tone plays in its turn; subtitles have the same extension. */
+static void test_tones(void) {
+	struct music *m = app();
+	reset();
+	start_at(m, tones, "a.mp3");
+	CHECK(m->folder.len == 2);
+	CHECK(music_folder_step(m, MUSIC_STEP_NEXT) == -EINPROGRESS);
+	poll_all();
+	CHECK(!strcmp(opened, "tone.srt") && m->folder.pos == 1);
 	close_app(m);
 }
 
@@ -422,6 +441,11 @@ int main(int argc, char **argv) {
 	touch(plain, "b.mp3");
 	touch(plain, "c.mp3");
 	touch(plain, "notes.txt");
+	snprintf(tones, sizeof(tones), "%s/tones", work); /* an absolute path */
+	mkdir(tones, 0755);
+	touch(tones, "a.mp3");
+	touch(tones, "film.srt");
+	touch(tones, "tone.srt");
 	touch(broken, "a-good.mp3");
 	for (int i = 0; i < 50; i++) {
 		char name[32];
@@ -439,6 +463,7 @@ int main(int argc, char **argv) {
 	}
 
 	test_steps();
+	test_tones();
 	test_broken_run();
 	test_while_reading();
 	test_cancel();

@@ -180,10 +180,16 @@ static bool sentence_start(const struct mt *m) {
 	return c == '.' || c == '!' || c == '?' || c == ':';
 }
 
+/* At the start and after the stock's word separators (doc/ui/stock-t9.md, "Case"). */
+static bool word_begins(const struct mt *m) {
+	uint32_t c = m->cur ? mt_char(m, m->cur - 1) : ' ';
+	return mt_blank(c) || (c > ' ' && c <= '/' && c != '\'') || (c >= ':' && c <= '?');
+}
+
 void mt_recase(struct mt *m, bool keep) {
 	if ((m->mode != MT_LOWER && m->mode != MT_ONCE) || (keep && m->mode == MT_ONCE && m->manual))
 		return;
-	m->mode = m->autocase && sentence_start(m) ? MT_ONCE : MT_LOWER;
+	m->mode = m->autocase && (m->names ? word_begins(m) : sentence_start(m)) ? MT_ONCE : MT_LOWER;
 	m->manual = false;
 }
 

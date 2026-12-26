@@ -7,8 +7,18 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <fw89/settings.h>
+
 #include "ui/multitap.h"
 #include "ui/t9word.h"
+
+static int32_t learning = 1;
+
+int fw89_sys_get(int id, int32_t *value) {
+	assert(id == FW89_SYS_T9_LEARN);
+	*value = learning;
+	return 0;
+}
 
 static struct t9_choices c;
 
@@ -266,6 +276,19 @@ int main(void) {
 	assert(!fw89_t9_word(0, word, sizeof(word)));
 	t9_next("hello", false, &c);
 	assert(c.count && !strcmp(c.word[0], "how"));
+
+	/* A saved contact's name. */
+	learning = 0;
+	fw89_t9_learn_name("Zoltan");
+	assert(!fw89_t9_word(0, word, sizeof(word)));
+	learning = 1;
+	fw89_t9_learn_name("Dr. Xavier O'Brien-Müller Кузьма 7up ");
+	static const char *const learned[] = {"кузьма", "brien", "xavier", "dr"};
+	for (unsigned i = 0; i < 4; i++)
+		assert(fw89_t9_word(i, word, sizeof(word)) && !strcmp(word, learned[i]));
+	assert(!fw89_t9_word(4, word, sizeof(word)));
+	first("928437", false, "xavier");
+	assert(!fw89_t9_delete(NULL));
 
 	assert(!fw89_t9_add("goodbye"));
 	first("4663", false, "good");

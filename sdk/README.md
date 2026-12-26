@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.80
+# FW89 SDK v0.86
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -108,13 +108,14 @@ few functions `sdk/exports-firmware.txt` lists.
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `theme.h` | The colour schemes: list, the one in use, apply, a colour by its token ([../doc/ui/themes.md](../doc/ui/themes.md)) |
-| `contacts.h` | The phone's contacts: list, search, read, save, delete, whose number, .vcf import and export, and a list to choose a number from. |
-| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`, or once from a time server with `fw89_time_sync_start`), the clock and date in the user's format |
+| `contacts.h` | The phone's contacts: list, search, read, save, delete, birthdays, whose number, .vcf import and export, and a list to choose a number from. |
+| `reminder.h` | Reminders of appointments, which the UI shows by itself; a phone that is off starts for them |
+| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`, or once from a time server with `fw89_time_sync_start`), the clock and date in the user's format, any time in the phone's zone (`fw89_local_time`), the regions for the time zone setting (`fw89_region_at`) |
 | `sms.h` | Read, send, mark read and delete single text messages. Count GSM 7-bit units or UCS-2 characters with `fw89_sms_length`. |
 | `sim_menu.h` | Read the SIM Toolkit menu, select an item and acknowledge its text. |
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock and sounds, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone and region, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock and sounds, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
 | `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
@@ -127,7 +128,7 @@ few functions `sdk/exports-firmware.txt` lists.
 ### Where the phone's settings live
 
 Every `fw89_sys_*` setting is kept by the part of the system that uses it, so it holds across
-restarts without the UI: language, 24-hour clock, time zone, automatic time, key tones, key clicks, slider lock, the
+restarts without the UI: language, 24-hour clock, time zone and region, automatic time, key tones, key clicks, slider lock, the
 CPU and RAM widgets, the CPU's top speed and the T9 options in the UI's namespace "system"; volume,
 EQ and pause on unplug by audiod; brightness, backlight timeout and keypad lock by powerd (namespace
 "power"); the legacy tag encoding by mediad (namespace "media",
@@ -239,7 +240,13 @@ version added, for choosing that oldest version.
 | 0.77 | `FW89_CAPTURE_RATE_WIDE`: the microphone at 16 kHz |
 | 0.78 | `FW89_SYS_SLIDER_SOUNDS`: a tone when the slider opens or closes |
 | 0.79 | `fw89_telephony_sim_code`, `FW89_EV_SIM_CODE`, `fw89_telephony_sim_lock`: change the PIN and PIN2, unblock PIN2, ask for the PIN at the start or not; `fw89_fdn_count`, `fw89_fdn_get`, `fw89_fdn_switch`, `fw89_fdn_write`: fixed dialling and its list; `fw89_network_name`: the network's whole name and the SIM's provider; `fw89_sms_waiting`, `fw89_sms_flash`; `FW89_ICON_VOICEMAIL`; `fw89_ussd_reply` takes letters. `struct fw89_event` is version 2; packages with version 1 still link |
-| 0.80 | `FW89_CALL_LOST`: a call whose radio link failed, until it goes on or ends |
+| 0.80 | `fw89_video_over`: text over the pictures of `fw89_video_frame_direct` |
+| 0.81 | `FW89_ROW_DENSE`: list rows of one caption line; `fw89_textview_dense`: a text page in the log's font; `fw89_list_follow`: the focus stays on its row, and the row on its place, when a list changed |
+| 0.82 | `fw89_alarm_auto_snooze`, `fw89_alarm_auto_snooze_set`: an unanswered alarm returns twice; `FW89_SYS_TIME_REGION`, `fw89_region_at`, `fw89_region_name`, `fw89_region_offset`: a time zone with summer time; `fw89_local_time` |
+| 0.83 | the stock's SRT tones: `.srt` files in `fw89_file_kind`, `stock:N` ringtones in `sound.h` |
+| 0.84 | A row with both `num` and `icon` shows the number before the icon; the number alone before |
+| 0.85 | `fw89_name_push`: an editor for a person's name; `fw89_t9_learn_name`: its words for T9; `fw89_contact_birthday`, `fw89_contact_save_birthday`, `fw89_contact_born`: birthdays; `reminder.h`: an appointment's reminder |
+| 0.86 | `FW89_CALL_LOST`: a call whose radio link failed, until it goes on or ends |
 
 ## The function table and the exports
 

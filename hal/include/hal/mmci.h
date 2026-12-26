@@ -41,6 +41,12 @@ void hal_mmci_power_on(void);
  */
 void hal_mmci_power_off(bool keep_vcc);
 bool hal_mmci_powered(void);
+/*
+ * Stops the bus clock and the MMCI's own between card operations, and starts them again; PLL phase
+ * 4 stops too unless the camera or USB uses it. The card keeps its state. Any context; nothing
+ * without power. hal_mmci_power_on starts them; every other call needs them running.
+ */
+void hal_mmci_run(bool on);
 
 /* Switch the shared phase between USB and normal operation, between card
  * commands. Return the actual card clock after restoring the requested rate. */

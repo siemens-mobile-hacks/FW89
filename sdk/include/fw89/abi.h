@@ -21,6 +21,7 @@
  *   fw89_neigh 1 80993b28f416
  *   fw89_cell 1 7bb05c72b5ce
  *   fw89_contact 1 7baafcb1f121
+ *   fw89_birthday 1 94bf069f3deb
  *   fw89_contact_import 1 9562cee70bd3
  *   fw89_contact_pick 1 c5b1ea08de95
  *   fw89_device 2 629ce86d3353
@@ -35,6 +36,7 @@
  *   fw89_picture_info 1 4d29616522ce
  *   fw89_picture_opts 1 c74f6d74b43a
  *   fw89_picture 1 a61c53c197ca
+ *   fw89_reminder 1 c5ba37e9071f
  *   fw89_setting 1 2c8721d8780d
  *   fw89_settings_def 1 83400885e817
  *   fw89_sms 1 e3b5d3280b36
@@ -58,7 +60,7 @@
 #define FW89_STR_(x) #x
 #define FW89_STR(x)  FW89_STR_(x)
 
-#define FW89_ABI_COUNT 46
+#define FW89_ABI_COUNT 48
 #define FW89_ABI_STRUCTS \
 	"fw89_alarm:" FW89_STR(FW89_STRUCT_V_ALARM) "," \
 	"fw89_alarm_options:" FW89_STR(FW89_STRUCT_V_ALARM_OPTIONS) "," \
@@ -77,6 +79,7 @@
 	"fw89_neigh:" FW89_STR(FW89_STRUCT_V_NEIGH) "," \
 	"fw89_cell:" FW89_STR(FW89_STRUCT_V_CELL) "," \
 	"fw89_contact:" FW89_STR(FW89_STRUCT_V_CONTACT) "," \
+	"fw89_birthday:" FW89_STR(FW89_STRUCT_V_BIRTHDAY) "," \
 	"fw89_contact_import:" FW89_STR(FW89_STRUCT_V_CONTACT_IMPORT) "," \
 	"fw89_contact_pick:" FW89_STR(FW89_STRUCT_V_CONTACT_PICK) "," \
 	"fw89_device:" FW89_STR(FW89_STRUCT_V_DEVICE) "," \
@@ -91,6 +94,7 @@
 	"fw89_picture_info:" FW89_STR(FW89_STRUCT_V_PICTURE_INFO) "," \
 	"fw89_picture_opts:" FW89_STR(FW89_STRUCT_V_PICTURE_OPTS) "," \
 	"fw89_picture:" FW89_STR(FW89_STRUCT_V_PICTURE) "," \
+	"fw89_reminder:" FW89_STR(FW89_STRUCT_V_REMINDER) "," \
 	"fw89_setting:" FW89_STR(FW89_STRUCT_V_SETTING) "," \
 	"fw89_settings_def:" FW89_STR(FW89_STRUCT_V_SETTINGS_DEF) "," \
 	"fw89_sms:" FW89_STR(FW89_STRUCT_V_SMS) "," \

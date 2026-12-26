@@ -57,12 +57,20 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/appmgr.c
 	${FW89_UI_DIR}/appmgr/call.c
 	${FW89_UI_DIR}/appmgr/screenshot.c
+	${FW89_UI_DIR}/appmgr/target.c
 	${FW89_UI_DIR}/sdk/speed.c
+	${FW89_UI_DIR}/sdk/menu_store.c
+	${FW89_UI_DIR}/sdk/target_file.c
 	${FW89_UI_DIR}/sdk/sounds.c
 	${FW89_UI_DIR}/sdk/alarm.c
+	${FW89_UI_DIR}/sdk/reminder.c
+	${FW89_UI_DIR}/sdk/stock_clock.c
+	${FW89_UI_DIR}/sdk/file_zone.c
 	${FW89_UI_DIR}/sdk/ringtone_pick.c
 	${FW89_UI_DIR}/sdk/build.c
 	${FW89_UI_DIR}/sdk/clock.c
+	${FW89_UI_DIR}/sdk/card.c
+	${FW89_UI_DIR}/sdk/space.c
 	${FW89_UI_DIR}/sdk/sntp.c
 	${FW89_UI_DIR}/appmgr/simcode.c
 	${FW89_UI_DIR}/appmgr/ussd.c

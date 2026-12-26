@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Build a random-access, bit-packed dictionary for one Siemens keypad layout."""
+from collections import Counter
 from pathlib import Path
 import re
 import sys
@@ -74,10 +75,62 @@ def index(out, name, entries, groups, alphabet, forms=False):
             if size == 4:
                 for c in word[4:]:
                     bits.put(alphabet.index(c), (len(alphabet) - 1).bit_length())
-    array(out, 'uint32_t', name + '_start', offsets + [bits.pos])
+    offsets.append(bits.pos)
+    array(out, 'uint32_t', name + '_base', offsets[::4])
+    start = [at - offsets[i & ~3] for i, at in enumerate(offsets)]
+    assert max(start) < 65536
+    array(out, 'uint16_t', name + '_start', start)
     # The decoder reads up to three bytes for an unaligned ten-bit field.
     array(out, 'uint8_t', name + '_bits', bits.data + bytes(2))
     print(name, len(entries), 'entries,', len(bits.data), 'packed bytes')
+
+
+def pairs(out, name, phrases, alphabet):
+    """struct t9_pairs of {word: what may follow it}."""
+    codes = {c: i for i, c in enumerate(alphabet + "'.,*")}
+    capital = len(codes)
+    width = capital.bit_length()
+
+    def spell(word):
+        out = []
+        for c in word:
+            if c not in codes:
+                out.append(capital)
+            out.append(codes[c.lower()])
+        return tuple(out)
+
+    words = sorted(set(phrases).union(*phrases.values()), key=spell)
+    number = {w: i for i, w in enumerate(words)}
+    uses = Counter(w for choices in phrases.values() for w in choices)
+    common = sorted(uses, key=lambda w: (-uses[w], number[w]))[:64]
+    rank = {w: i for i, w in enumerate(common)}
+    assert len(words) < 4096 and len(common) == 64
+    bits, start, last = Bits(), [], ()
+    for i, word in enumerate(words):
+        if i % 32 == 0:
+            start.append(bits.pos)
+            last = ()
+        code = spell(word)
+        assert 1 <= len(code) <= 24
+        shared = 0
+        while shared < min(15, len(last), len(code) - 1) and last[shared] == code[shared]:
+            shared += 1
+        bits.put(shared, 4)
+        bits.put(len(code) - shared, 5)
+        for c in code[shared:]:
+            bits.put(c, width)
+        last = code
+        choices = phrases.get(word, [])
+        bits.put(len(choices), 3)
+        for w in choices:
+            bits.put(int(w not in rank), 1)
+            bits.put(*((rank[w], 6) if w in rank else (number[w], 12)))
+    array(out, 'uint32_t', name + '_pair_start', start)
+    array(out, 'uint16_t', name + '_common', [number[w] for w in common])
+    array(out, 'uint8_t', name + '_pairs', bits.data + bytes(2))
+    print(name, len(phrases), 'words with a next one,', len(words), 'in all,',
+          len(bits.data) + 4 * len(start) + 2 * len(common), 'bytes')
+    return len(words)
 
 
 def build(out, lang):
@@ -126,20 +179,12 @@ def build(out, lang):
         phrases[prev] = list(dict.fromkeys(own.pop(prev, []) + choices))[:5]
     phrases.update(own)
     assert set('.,*') <= set(phrases)
-    size = 0
-    print(f'static const char {name}_phrases[] =', file=out)
-    for prev, choices in phrases.items():
-        for word in [prev, *choices]:
-            assert 1 <= len(word) <= 24 and (word in '.,*' or
-                                             all(c in alphabet + "'" for c in word.lower()))
-        size += sum(len(w.encode()) + 1 for w in [prev, *choices]) + 1
-        print('"' + r'\0'.join([prev, *choices]) + r'\0\0"', file=out)
-    print(';', file=out)
-    print(name, len(phrases), 'words with a next one,', size, 'bytes')
-    print(f'const struct t9_dictionary {name}_v1 = {{', file=out)
-    print(f'    .words = {{{name}_start, {name}_bits}}, .phrases = {name}_phrases,', file=out)
+    total = pairs(out, name, phrases, alphabet)
+    print(f'const struct t9_dictionary {name}_v2 = {{', file=out)
+    print(f'    .words = {{{name}_base, {name}_start, {name}_bits}},', file=out)
+    print(f'    .pairs = {{{name}_pair_start, {name}_common, {name}_pairs, {total}}},', file=out)
     if lang == 'ru':
-        print('    .forms = {t9ru_forms_start, t9ru_forms_bits}, .offsets = t9ru_offsets,'
+        print('    .forms = {t9ru_forms_base, t9ru_forms_start, t9ru_forms_bits}, .offsets = t9ru_offsets,'
               ' .endings = t9ru_endings,', file=out)
     print('    .alphabet = {' + ','.join(str(ord(c)) for c in alphabet) + '},', file=out)
     print('    .digits = "' + ''.join(str(i) * len(g) for i, g in enumerate(groups, 2)) +

@@ -29,6 +29,7 @@ typedef int mutex_t;
 int nxmutex_lock(mutex_t *m);
 int nxmutex_trylock(mutex_t *m);
 /* One thread: nobody ever waits. */
+#define nxmutex_is_hold(m)      (*(m) != 0)
 #define nxmutex_get_holder(m)   (*(m) ? 1 : -1)
 #define nxsched_get_param(p, s) ((void)(p), (s)->sched_priority = 1, OK)
 #define nxsched_set_param(p, s) ((void)(p), (void)(s))
@@ -113,6 +114,7 @@ void inode_release(struct inode *node);
 int file_get(int fd, struct file **f);
 void file_put(struct file *f);
 #define CH_STAT_MTIME 1
+#define CH_STAT_MODE  2
 
 void *fs_heap_malloc(size_t n);
 void *fs_heap_zalloc(size_t n);

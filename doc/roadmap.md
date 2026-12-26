@@ -11,6 +11,8 @@ when it is done.
 | EDGE (EGPRS) | FW89 announces GPRS only. Needs the DSP's EDGE support and the emulator's silent EGPRS uplink fixed ([gsm.md](gsm.md)). Changes that assume GPRS only, such as `rlcmac-gprs-sns.patch`, must stay easy to undo |
 | SGOLD parity | the x65/x75 phones' image lacks telephony, Bluetooth, battery protection and more: [sgold-parity.md](sgold-parity.md) lists each difference with its plan, [sgold-port.md](sgold-port.md) the phones |
 | FW89's own audio routing | the stock's audio routing script runs in FW89's interpreter (D85). A description of FW89's own would replace it, and the script would stay only as a test's reference ([hw/audio-scripts.md](hw/audio-scripts.md)) |
+| Bluetooth hands-free | calls over a Bluetooth headset or a car kit (HFP and HSP), as the stock has them; not its serial, dial-up, SIM and sync services ([bluetooth.md](bluetooth.md)) |
+| Camera flash | the stock uses it for pictures and as a torch. First the stock's battery limits have to be copied: at a low charge the flash pulls the voltage down |
 | Apps from the internet | packages install from files only; an internet store needs a signed index ([apps-store.md](apps-store.md#open)) |
 | SSH and SFTP over the serial cable | worked out, not scheduled: [below](#ssh-and-sftp-over-the-serial-cable) |
 
@@ -24,9 +26,8 @@ when it is done.
 | Clock | sets itself only when the network sends its time, and not every network does (Settings > Date and time > Internet time asks a server); without a set clock no `https://` page loads |
 | TLS | the root certificates are compiled in, with no way to add one; the random numbers rest on interrupt timing and ADC noise ([browser.md](browser.md#open)) |
 | Camera | the S75 takes no pictures: its camera hangs on the W2182, whose camera bridge FW89 doesn't drive ([hw/camera-stock.md](hw/camera-stock.md)) |
-| Alarm | rings only while the phone is on: nothing starts it from the RTC ([ui/README.md](ui/README.md#alarm)) |
 | Contacts | those on the SIM card can't be read; there is no sync, other than .vcf files |
-| Calendar | no alerts for events; a countdown ends only while its app runs |
+| Calendar | a countdown ends only while its app runs |
 | Text | pages in legacy encodings show wrongly in the browser; nobody who reads CJK has judged the 12 px font on the 132 × 176 screens |
 | Core updates | FW89 itself is updated with the cable only ([apps-store.md](apps-store.md#open)) |
 

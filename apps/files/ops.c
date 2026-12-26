@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 #include <fw89/system/update.h>
 
@@ -191,6 +192,7 @@ static void op_end(struct files *f, const struct fop_progress *p, bool stop_requ
 	files_refresh(f);
 	files_media_changed(f, o.src);
 	if (o.install) {
+		jars_changed(o.dst);
 		if (err && err != -ECANCELED)
 			files_error(o.from, "files.cant_install", err, err_drive(o.src, o.dst));
 		else if (stop_requested || err)
@@ -855,9 +857,14 @@ static void delete_done(fw89_screen *s, bool left) {
 static void ask_delete(fw89_screen *s, const char *path, const struct fop_scan *scan) {
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);
-	char meta[64], size[24], count[32];
+	char meta[64], size[24], count[32], text[160];
 	if (!e || strcmp(e->name, fw89_path_name(path)) || e->dir != (scan != NULL))
 		return;
+	struct stat st;
+	bool protected = scan ? scan->protected : !stat(path, &st) && !(st.st_mode & S_IWUSR);
+	snprintf(text, sizeof(text), "%s%s%s",
+	        !protected ? "" : fw89_tr(scan ? "files.protected_in" : "files.err_protected"),
+	        protected ? " " : "", fw89_tr("files.cant_undo"));
 	if (scan) {
 		files_of(s)->delete_scan = *scan;
 		fw89_format_size(size, sizeof(size), scan->bytes);
@@ -871,7 +878,7 @@ static void ask_delete(fw89_screen *s, const char *path, const struct fop_scan *
 	        .title = fw89_tr(e->dir ? "files.delete_folder" : "files.delete_file"),
 	        .name = e->name,
 	        .meta = meta[0] ? meta : NULL,
-	        .text = fw89_tr("files.cant_undo"),
+	        .text = text,
 	        .left = fw89_tr("files.delete"),
 	        .right = fw89_tr("ui.cancel"),
 	        .done = delete_done};
@@ -1464,8 +1471,10 @@ void files_options(fw89_screen *s) {
 	}
 	uint8_t ops[OPT_COUNT];
 	unsigned n = option_list(d, e, ops);
+	char path[FOP_PATH_MAX];
+	entry_path(path, sizeof(path), d, e->name);
 	const char *open =
-	        !e->dir && fw89_file_kind(e->name) == FW89_FILE_AUDIO ? "files.play" : "files.open";
+	        !e->dir && fw89_file_kind(path) == FW89_FILE_AUDIO ? "files.play" : "files.open";
 	for (unsigned i = 0; i < n; i++)
 		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);
 	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, option_chosen);
@@ -1599,13 +1608,9 @@ static void show_info(fw89_screen *from, const char *path, const struct fop_scan
 		free(song);
 	}
 	if (st.st_mtime > 0) {
-		int32_t tz = 0;
-		struct tm tm;
-		fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz);
-		time_t t = st.st_mtime + (time_t)tz * 60;
-		gmtime_r(&t, &tm);
-		snprintf(a, sizeof(a), "%02d.%02d.%04d %02d:%02d", tm.tm_mday, tm.tm_mon + 1,
-		        tm.tm_year + 1900, tm.tm_hour, tm.tm_min);
+		struct fw89_datetime t = {0};
+		fw89_local_time((uint32_t)st.st_mtime, &t);
+		snprintf(a, sizeof(a), "%02d.%02d.%04d %02d:%02d", t.mday, t.mon, t.year, t.hour, t.min);
 		add(in, "files.modified", a);
 	}
 	char parent[FOP_PATH_MAX];

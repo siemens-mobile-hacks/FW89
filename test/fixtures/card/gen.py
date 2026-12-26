@@ -190,7 +190,8 @@ def main():
         with tempfile.TemporaryDirectory(dir=a.img.parent) as tmp:
             part = Path(tmp) / 'part.img'
             with open(a.img, 'rb') as src, open(part, 'wb') as dst:
-                src.seek(PART_START * SECTOR)
+                src.seek(446 + 8)
+                src.seek(struct.unpack('<I', src.read(4))[0] * SECTOR)
                 shutil.copyfileobj(src, dst, 1 << 20)
             r = subprocess.run(['fsck.vfat', '-n', str(part)])
         sys.exit(r.returncode)

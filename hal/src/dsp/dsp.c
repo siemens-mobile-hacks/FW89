@@ -31,6 +31,7 @@
 
 #define START_TIMEOUT_US  100000u
 #define RECORD_TIMEOUT_US 20000u
+#define RESET_FLAGS_US    1000u
 
 #ifndef FW89_BOARD_CPU_PMB8875
 #define CON2_FIELDS   (CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)
@@ -105,8 +106,6 @@ void hal_dsp_i2s_pins(void) {
 }
 
 void hal_dsp_i2s_park(void) {
-	if (!fw89_board_is(FW89_PHONE_S75))
-		return;
 	static const struct {
 		uint8_t pin;
 		uint16_t config;
@@ -192,6 +191,8 @@ int hal_dsp_reset(uint16_t *mask) {
 	SCU_DSP_INT = 0;
 	SHARED[0] = 0;
 	SCU_RST_REQ = SCU_RST_REQ_DSP;
+	/* As the stock (doc/hw/dsp-boot.md fact 47); a hung DSP may never clear them. */
+	wait_flags_clear(UINT16_MAX, RESET_FLAGS_US);
 	SCU_RST_REQ = 0;
 	return wait_mask_rom(mask);
 }
@@ -234,11 +235,6 @@ int hal_dsp_boot_read(enum hal_dsp_boot type, uint16_t address, uint16_t *words,
 int hal_dsp_boot_branch(uint16_t address) {
 	SHARED[BOOT_TYPE] = HAL_DSP_BRANCH;
 	SHARED[BOOT_ADDRESS] = address;
-	return boot_submit();
-}
-
-int hal_dsp_boot_fast(void) {
-	SHARED[BOOT_TYPE] = HAL_DSP_FAST;
 	return boot_submit();
 }
 

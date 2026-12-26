@@ -42,6 +42,7 @@
 #include <stdio.h>
 
 #include <platform/cpu.h>
+#include <platform/fastmem.h>
 #include <platform/gfxstats.h>
 #include <platform/logs.h>
 #define VUY_PROTO() gfx_proto_on(GFX_P_YUV)
@@ -49,6 +50,22 @@
 #define GFX_NOW()                  0u
 #define GFX_ADD(stage, t0, pixels) ((void)(t0))
 #define VUY_PROTO()                false
+#include <stdatomic.h>
+/* The host's stand-in for platform/fastmem.h, so that the tests decode in lent memory too. */
+static _Alignas(32) uint8_t host_fast[16384];
+static atomic_flag host_fast_taken = ATOMIC_FLAG_INIT;
+
+static void *fastmem_claim(size_t *size) {
+	*size = sizeof(host_fast);
+	if (atomic_flag_test_and_set(&host_fast_taken))
+		return NULL;
+	return memset(host_fast, 0, sizeof(host_fast));
+}
+
+static void fastmem_release(void *mem) {
+	if (mem)
+		atomic_flag_clear(&host_fast_taken);
+}
 #endif
 #include "scale.h"
 
@@ -73,6 +90,7 @@
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
 #define KEY_GAP_MS    2000
+#define GIVE_UP_MS    2000 /* this late: a chain with no key in sight isn't worth decoding */
 #define KEY_LOOKAHEAD  16 /* packets to search for a key frame when falling behind */
 #define KEY_LEAD_MS   500 /* usual limit on how early to start decoding a key */
 #define RESTART_MS    850 /* after abandoning an expensive H.264 prediction chain */
@@ -148,6 +166,12 @@ struct video {
 	bool awaiting_ui; /* wake the producer when the UI borrows the pending picture */
 	bool vuy_blocked; /* this open only fits RGB565 */
 	bool want_vuy;    /* the consumer sends frames to the DIF as VUY (video_set_vuy) */
+	struct {
+		const uint16_t *mask;
+		int x, y, w, h;
+		uint32_t *kept; /* the pixels under it, put back after the transfer */
+		size_t cap;
+	} over; /* the UI thread's (video_over) */
 	const void *lent; /* the ready frame's pixels while video_frame_direct sends them */
 	enum video_state state;
 	uint32_t pos_ms;
@@ -202,8 +226,10 @@ struct video {
 	int lag, on_time;
 	bool overloaded; /* sustained overload enables clock-based recovery until a seek */
 	bool cpu_held;
+	void *fast; /* the CPU's fast memory, which holds the decoder's own data */
 	int64_t late_ms;           /* the last decoded frame's lateness */
 	int64_t decode_t, decode_ms; /* start and smoothed cost per decoded picture */
+	int64_t show_x4;             /* smoothed cost of show(), in quarters of a ms */
 	int64_t drain_deadline; /* latest time to release a delayed H.264 key, or zero */
 	bool key_pending; /* waiting for the first output after a jump */
 	int64_t key_ms, key_gap; /* the last key frame read, the gap before it (-1 unknown) */
@@ -1265,6 +1291,19 @@ static bool pace_by_clock(const struct video *v) {
 	       v->overloaded;
 }
 
+/* Every picture of these is needed for the next, so leaving the chain means a still picture until
+ * a key: stay in it while late, until a key is due. */
+static bool keep_chain(const struct video *v) {
+	return adaptive_pacing(v) && v->vc->codec_id != AV_CODEC_ID_MSVIDEO1 && !v->cfg.every_frame;
+}
+
+/* Dropping a decoded picture gains only what showing it costs: little next to decoding it, or
+ * nothing needed where both fit into the time of a picture. */
+static bool cheap_to_show(const struct video *v) {
+	return v->show_x4 * 3 <= v->decode_ms * 4 ||
+	       (v->show_x4 + 4 * v->decode_ms) * v->info.fps_x100 <= 400000;
+}
+
 static bool slow_h264_reorder(const struct video *v) {
 	return v->vc->codec_id == AV_CODEC_ID_H264 && v->vc->has_b_frames >= 2 &&
 	       v->decode_ms * (1 + v->vc->has_b_frames) >= KEY_LEAD_MS;
@@ -1312,7 +1351,8 @@ static bool want_more(struct video *v) {
 		return true;
 	/* With no sound to feed, two packets can hide a key frame already due.
 	   Look farther ahead only while skipping the loop filter. */
-	unsigned lookahead = early_restart(v) ? RESTART_PKTS : KEY_LOOKAHEAD;
+	unsigned lookahead = early_restart(v) || (keep_chain(v) && v->late_ms > KEY_LEAD_MS)
+	                             ? RESTART_PKTS : KEY_LOOKAHEAD;
 	if (v->lag >= 2 && v->vq.n < lookahead && pace_by_clock(v))
 		return true;
 	if (v->a.kind == A_NONE || v->a.failed)
@@ -1733,7 +1773,8 @@ static void adjust_lag(struct video *v, int64_t late) {
 			v->cal_done = true;
 		/* Even a B-frame can be a reference. Abandon the chain only for a growing
 		   backlog that dropping non-references and skipping deblocking couldn't fix. */
-		bool behind = v->late_ms > CATCH_UP_MS && late > v->late_ms;
+		int64_t limit = !keep_chain(v) ? CATCH_UP_MS : keys_often(v) ? KEYS_ONLY_MS : GIVE_UP_MS;
+		bool behind = v->late_ms > limit && late > v->late_ms;
 		want = behind ? 3 : late > DROP_MS ? 2 : late > NONREF_MS ? 1 : 0;
 	} else {
 		want = late > KEYS_ONLY_MS && keys_often(v) ? 3 : late > 150 ? 2 : late > 40 ? 1 : 0;
@@ -1974,6 +2015,9 @@ static void present(struct video *v, AVFrame *f) {
 	bool drop = pace_by_clock(v) ? late > SHOW_LATE_MS || gap < SHOW_STALL_MS
 	                         : (gap < SHOW_EVERY_MS || late > SHOW_LATE_MS) &&
 	                                   (gap < SHOW_STALL_MS || keys_often(v));
+	/* A chain is kept however late it is: its pictures still are the newest there are. */
+	if (keep_chain(v))
+		drop = gap < SHOW_STALL_MS && !cheap_to_show(v);
 	if (late > DROP_MS && v->last_show_t && drop) {
 		pthread_mutex_lock(&v->mu);
 		measure_timing(v, late);
@@ -2003,8 +2047,11 @@ static void present(struct video *v, AVFrame *f) {
 		if (ahead > LONG_GAP_MS)
 			follow_clock(v);
 	}
+	t = now_ms();
 	show(v, f, (uint32_t)ms);
 	v->last_show_t = now_ms();
+	int64_t took = v->last_show_t - t; /* one stall mustn't pass for the usual cost */
+	v->show_x4 = (3 * v->show_x4 + 4 * (took < SHOW_STALL_MS ? took : SHOW_STALL_MS)) / 4;
 	av_frame_unref(v->last);
 	av_frame_ref(v->last, f);
 	pthread_mutex_lock(&v->mu);
@@ -2530,6 +2577,23 @@ static bool room_for(const struct vmem *m, size_t held) {
 	return ok;
 }
 
+/* H.263 and its relatives keep all they touch for every block in some 6 KB. In the CPU's fast
+ * memory it takes no room in the 8 KB data cache, which the pictures then have for themselves. */
+static void lend_fast(struct video *v) {
+	size_t size;
+	if (!avcodec_lend_private || !(v->fast = fastmem_claim(&size)))
+		return;
+	size_t used = avcodec_lend_private(v->vc, v->fast, size);
+	if (!used) {
+		fastmem_release(v->fast);
+		v->fast = NULL;
+	}
+#if FW89_VIDEO_CPU
+	else
+		printf("video: decoder data %zu bytes in fast memory\n", used);
+#endif
+}
+
 /* H.264's sequence parameter sets: in the extradata, or else in the first packets (Annex B
    in AVI), which are kept in peek[] for the queues. 1 found, 0 none, -1 malformed. */
 static int find_sps(struct video *v, struct vmem_sps *sps, AVPacket **peek, int *npeek) {
@@ -2764,6 +2828,7 @@ static int open_streams(struct video *v, const char *path) {
 		if (vp->codec_id == AV_CODEC_ID_MSVIDEO1 && vp->width <= 320 && vp->height <= 320)
 			v->changes = malloc(2 * sizeof(*v->changes));
 		v->vc->flags2 |= AV_CODEC_FLAG2_FAST;
+		lend_fast(v);
 		r = avcodec_open2(v->vc, vcodec, NULL);
 		if (r < 0)
 			r = r == AVERROR(ENOMEM) ? -ENOMEM : -ENOTSUP;
@@ -2789,6 +2854,8 @@ static void release(struct video *v) {
 	free(v->vq.p);
 	free(v->aq.p);
 	avcodec_free_context(&v->vc);
+	fastmem_release(v->fast);
+	v->fast = NULL;
 	vpcm_close(v->a.dec);
 	if (v->ic)
 		avformat_close_input(&v->ic);
@@ -2796,6 +2863,7 @@ static void release(struct video *v) {
 		av_freep(&v->pb->buffer);
 		avio_context_free(&v->pb);
 	}
+	free(v->over.kept);
 	av_packet_free(&v->pkt);
 	av_frame_free(&v->frame);
 	av_frame_free(&v->last);
@@ -3023,6 +3091,48 @@ void video_view_size(struct video *v, int *w, int *h) {
 	pthread_mutex_unlock(&v->mu);
 }
 
+int video_over(struct video *v, const uint16_t *mask, int x, int y, int w, int h) {
+	v->over.mask = mask;
+	v->over.x = x;
+	v->over.y = y;
+	v->over.w = w;
+	v->over.h = h;
+	return 0;
+}
+
+static uint32_t *over_row(const struct video *v, const struct buf *b, int row) {
+	return (uint32_t *)b->px + (size_t)(v->over.y + row) * b->w + v->over.x;
+}
+
+static int over_draw(struct video *v, const struct buf *b) {
+	if (!v->over.mask)
+		return 0;
+	int w = v->over.w, h = v->over.h;
+	if (v->over.x < 0 || v->over.y < 0 || w <= 0 || h <= 0 || v->over.x + w > b->w ||
+	        v->over.y + h > b->h)
+		return -EAGAIN;
+	size_t need = (size_t)w * h * sizeof(*v->over.kept);
+	if (v->over.cap < need) {
+		free(v->over.kept);
+		v->over.kept = malloc(need);
+		v->over.cap = v->over.kept ? need : 0;
+		if (!v->over.kept)
+			return -EAGAIN;
+	}
+	for (int i = 0; i < h; i++) {
+		uint32_t *px = over_row(v, b, i);
+		memcpy(v->over.kept + (size_t)i * w, px, (size_t)w * sizeof(*px));
+		vscale_vuy_over(px, v->over.mask + (size_t)i * w, w);
+	}
+	return 0;
+}
+
+static void over_undo(struct video *v, const struct buf *b) {
+	size_t w = v->over.mask ? (size_t)v->over.w : 0;
+	for (int i = 0; w && i < v->over.h; i++)
+		memcpy(over_row(v, b, i), v->over.kept + i * w, w * sizeof(uint32_t));
+}
+
 int video_frame_direct(struct video *v, uint32_t *seq,
         int (*send)(void *ctx, const void *px, int w, int h, bool vuy), void *ctx) {
 	pthread_mutex_lock(&v->mu);
@@ -3038,6 +3148,10 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 		pthread_mutex_unlock(&v->mu);
 		return -EAGAIN;
 	}
+	if (v->over.mask && !v->ready.vuy) {
+		pthread_mutex_unlock(&v->mu);
+		return -EAGAIN;
+	}
 	struct buf b = v->ready;
 	uint32_t n = v->seq;
 	v->lent = b.px;
@@ -3050,7 +3164,11 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 #if VIDEO_TIMING
 	uint32_t start = segment ? play_now() : 0;
 #endif
-	int r = send(ctx, b.px, b.w, b.h, b.vuy);
+	int r = over_draw(v, &b);
+	if (!r) {
+		r = send(ctx, b.px, b.w, b.h, b.vuy);
+		over_undo(v, &b);
+	}
 #if VIDEO_TIMING
 	uint32_t elapsed = segment ? play_now() - start : 0;
 #endif

@@ -13,7 +13,7 @@
 #define FW89_VAR_SETTINGS  FW89_VAR "/settings"  /* lib/settings' files, the wallpaper, PAN bonds */
 #define FW89_VAR_APPS      FW89_VAR "/apps"      /* the SDK's per-app files (FW89_DIR_APPS) */
 #define FW89_VAR_JAVA      FW89_VAR "/java"      /* record stores, suite options, VM switches */
-#define FW89_VAR_CACHE     FW89_VAR "/cache"     /* mediad's index and thumbnails */
+#define FW89_VAR_CACHE     FW89_VAR "/cache"     /* mediad's index and thumbnails, the Java list */
 #define FW89_VAR_TELEPHONY FW89_VAR "/telephony" /* the GSM stack's configuration */
 #define FW89_VAR_SMS       FW89_VAR "/sms"       /* the SMS store's own state */
 #define FW89_VAR_TEST      FW89_VAR "/test"      /* the debug commands' file-system tests */

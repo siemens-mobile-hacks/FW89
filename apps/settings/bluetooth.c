@@ -1194,6 +1194,13 @@ void bt_push(fw89_app *app) {
 	bt->screen = fw89_screen_push(app, &bt_def, bt);
 }
 
+void bt_phone_push(fw89_app *app) {
+	bt_push(app);
+	struct bt_screen *bt = fw89_app_data(app);
+	if (bt && (bt->status.state == FW89_BT_READY || bt->status.state == FW89_BT_SCANNING))
+		device_open(bt, NULL);
+}
+
 void bt_pause(fw89_app *app) {
 	struct bt_screen *bt = fw89_app_data(app);
 	if (bt) {

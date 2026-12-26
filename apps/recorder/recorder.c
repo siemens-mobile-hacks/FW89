@@ -476,15 +476,11 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			wav_length(path, &e->ms);
 		}
 	}
-	int32_t tz = 0;
-	struct tm tm;
+	struct fw89_datetime t = {0};
 	char len[24];
-	fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &tz);
-	time_t t = e->when + (time_t)tz * 60;
-	gmtime_r(&t, &tm);
+	fw89_local_time((uint32_t)e->when, &t);
 	stamp(len, sizeof(len), e->ms);
-	snprintf(sub, sizeof(sub), "%s · %02d.%02d.%04d", len, tm.tm_mday, tm.tm_mon + 1,
-	        tm.tm_year + 1900);
+	snprintf(sub, sizeof(sub), "%s · %02d.%02d.%04d", len, t.mday, t.mon, t.year);
 	r->icon = FW89_ICON_FILE_AUDIO;
 	r->flags = FW89_ROW_DATA;
 	r->label = e->name;

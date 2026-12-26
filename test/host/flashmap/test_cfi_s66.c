@@ -178,7 +178,7 @@ int main(void) {
 	assert(!stores);
 	assert(hal_cfi_erase(&chip, BASE + 0x260000) == HAL_CFI_ERR_TIMEOUT);
 	assert(hal_cfi_busy() && !read_array);
-	assert(hal_cfi_poll(&chip, BASE + 0x260000) == 1);
+	assert(hal_cfi_poll(&chip, BASE + 0x260000) == HAL_CFI_ERR_TIMEOUT);
 	assert(hal_cfi_busy() && !read_array);
 	ready = true;
 	assert(!hal_cfi_poll(&chip, BASE + 0x260000));

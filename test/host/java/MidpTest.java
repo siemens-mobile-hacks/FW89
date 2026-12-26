@@ -89,6 +89,7 @@ public final class MidpTest {
 		bluetooth();
 		midp2();
 		failing();
+		repeats();
 		files();
 		midlet(args[1]);
 		centring();
@@ -1120,6 +1121,60 @@ public final class MidpTest {
 		}
 		Display.install(before);
 		check("a failing paint lets the keys in", n[1] == 2 && n[0] >= 4, n[0] + " paints, " + n[1] + " keys");
+	}
+
+	/* A held key as the phone sends it: a press, and its own repeats every 150 ms after 500 ms. */
+	private static void hold(Display d, int key, int ms, int[] n) throws InterruptedException {
+		long start = System.currentTimeMillis(), next = start + 500, now;
+		d.handleEvent(1, key);
+		while ((now = System.currentTimeMillis()) < start + ms) {
+			if (now >= next) {
+				d.handleEvent(3, key);
+				next += 150;
+			}
+			if (d.hasWork())
+				d.runWork();
+			Thread.sleep(5);
+		}
+		n[0] = (int)(now - start);
+	}
+
+	private static void repeats() throws Exception {
+		Display before = Display.instance(), d = new Display();
+		Display.install(d);
+		final Vector at = new Vector();
+		d.setCurrent(new Canvas() {
+			protected void paint(Graphics g) {
+			}
+
+			protected void keyRepeated(int key) {
+				at.addElement(new Long(System.currentTimeMillis()));
+			}
+		});
+		int[] took = new int[1];
+		long start = System.currentTimeMillis();
+		hold(d, Canvas.KEY_NUM8, 1500, took);
+		int n = at.size();
+		boolean slow = n > 0 && ((Long)at.elementAt(0)).longValue() - start >= 600;
+		check("a key held on a canvas repeats after 600 ms, then every 400 ms",
+		        slow && n >= 1 && n <= 1 + (took[0] - 600) / 400, n + " in " + took[0] + " ms");
+		d.handleEvent(2, Canvas.KEY_NUM8);
+		Thread.sleep(450);
+		if (d.hasWork())
+			d.runWork();
+		check("none after its release", at.size() == n, at.size() + " " + n);
+
+		/* FW89's own screens keep the phone's repeats: a list scrolls with each. */
+		javax.microedition.lcdui.List l = new javax.microedition.lcdui.List("l",
+		        javax.microedition.lcdui.List.IMPLICIT, new String[] {"a", "b", "c", "d"}, null);
+		d.setCurrent(l);
+		int down = fw89.midp.Keys.code(-1, 5);
+		d.handleEvent(1, down);
+		d.handleEvent(3, down);
+		check("a list takes each of the phone's repeats", l.getSelectedIndex() == 2,
+		        "" + l.getSelectedIndex());
+		d.handleEvent(2, down);
+		Display.install(before);
 	}
 
 	private static void jar(String hello) throws IOException {

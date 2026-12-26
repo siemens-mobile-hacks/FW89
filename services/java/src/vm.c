@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -47,6 +48,7 @@
 #include "keyscan.h"
 #include "output_rate.h"
 #include "path_text.h"
+#include "siemens_property.h"
 #include "vm_heap.h"
 #include "vm_report.h"
 #include "stock_version.h"
@@ -376,6 +378,7 @@ static const char *const java_properties[][2] = {
 	   midp20.jar (phoneME patch 0008). */
 	{"javax.microedition.io.Connector.protocolpath.fallback", "fw89"},
 	{"microedition.profiles", "MIDP-2.0"},
+	{"microedition.jtwi.version", "1.0"},
 	/* MIDP lets it be null, but stock jars build their locale from it (Blog2Go). */
 	{"microedition.locale", "en-US"},
 	{"microedition.io.file.FileConnection.version", "1.0"},
@@ -388,15 +391,6 @@ static const char *const java_properties[][2] = {
 	{"supports.audio.capture", "false"},
 	{"supports.video.capture", "false"},
 	{"supports.recording", "false"},
-	/* The stock phones' folders, as "file:///" + the value: their FFS is FW89's /data. */
-	{"com.siemens.mp.systemfolder.pictures", "0:/Pictures/"},
-	{"com.siemens.mp.systemfolder.pictures.frames", "0:/Pictures/Frames/"},
-	{"com.siemens.mp.systemfolder.pictures.icons", "0:/Pictures/Icons/"},
-	{"com.siemens.mp.systemfolder.ringingtone", "0:/Sounds/"},
-	{"com.siemens.mp.systemfolder.videos", "0:/Videos/"},
-	{"com.siemens.mp.systemfolder.misc", "0:/Misc/"},
-	{"com.siemens.mp.systemfolder.java.games", "0:/Games/"},
-	{"com.siemens.mp.systemfolder.java.applications", "0:/Java/"},
 };
 
 /* The stock phones give their 15-digit IMEI, and stock games parse it without a null check
@@ -431,20 +425,21 @@ char *JVMSPI_GetSystemProperty(const char *name) {
 		snprintf(text, sizeof(text), "SIE-%s/%s", model, java_stock_version(model));
 		return text;
 	}
-	if (strcmp(name, "com.siemens.OSVersion") == 0)
-		return (char *)java_stock_version(stock_model());
 	/* The stock's spelling, and the only one phoneME's ISO 8859-1 fast path takes. */
 	if (strcmp(name, "microedition.encoding") == 0)
 		return "ISO8859_1";
 	if (strcmp(name, "microedition.hostname") == 0)
 		return "fw89";
-	if (strcmp(name, "com.siemens.IMEI") == 0)
-		return java_imei();
 	for (size_t i = 0; i < sizeof(java_properties) / sizeof(java_properties[0]); i++) {
 		if (strcmp(name, java_properties[i][0]) == 0)
 			return (char *)java_properties[i][1];
 	}
-	return NULL;
+	if (strncasecmp(name, "com.siemens.", 12) != 0)
+		return NULL;
+	const struct java_locale locale = java_locale_get();
+	const struct siemens_phone phone = {.imei = java_imei(), .version = java_stock_version(stock_model()),
+	        .language = locale.russian ? "ru" : "en", .h24 = !locale.h12};
+	return (char *)siemens_property(name, &phone);
 }
 
 void JVMSPI_SetSystemProperty(const char *name, const char *value) {
@@ -598,7 +593,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		goto out;
 	}
 	snprintf(suite, sizeof(suite), "%.*s", (int)java_suite_len(base), base);
-	midp_set_suite(midlet ? suite : "", midlet ? base : "");
+	midp_set_suite(midlet ? suite : "", midlet ? path : "");
 
 	if (midlet)
 		snprintf(cp, sizeof(cp), "%s;%s", JAVA_MIDP_JAR, path);

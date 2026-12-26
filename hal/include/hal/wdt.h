@@ -29,8 +29,9 @@ bool hal_pmic_wdt_poll(void);
 bool hal_pmic_wdt_serve(void);
 /*
  * From the OS tick (and, with interrupts masked too long, its FIQ). After the watchdog check has
- * served once it only steps in when that check is late: the lease outlasts the PMIC's window, and
- * the phone stays on until the lease says who is to blame. True: the lease has run out, no
+ * served once it only steps in when no toggle came for almost HAL_PMIC_WDT_MAX_US: the check may
+ * have come too soon after a sleep's own toggle, or be late; the lease outlasts the PMIC's window,
+ * and the phone stays on until the lease says who is to blame. True: the lease has run out, no
  * hal_pmic_wdt_stop() before it.
  */
 bool hal_pmic_wdt_tick(void);

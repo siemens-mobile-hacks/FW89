@@ -386,6 +386,15 @@ static int about_create(fw89_app *app) {
 	return 0;
 }
 
+static void about_open(fw89_app *app, const char *arg) {
+	if (!strcmp(arg, "battery"))
+		battery_open(app);
+	else if (!strcmp(arg, "statistics"))
+		battery_statistics_open(app);
+	else if (!strcmp(arg, "licenses"))
+		fw89_screen_push(app, &licenses_def, NULL);
+}
+
 #ifdef FW89_DEBUG
 /* "fw89 about licenses": the licence list, with the installed packages' after the image's. */
 static int about_command(fw89_app *app, int argc, char *argv[]) {
@@ -405,6 +414,7 @@ const struct fw89_app_def fw89_app_about = {
         .status = "settings.about_status",
         .icon = FW89_ICON_INFO,
         .create = about_create,
+        .open = about_open,
         .menu_hidden = true,
 #ifdef FW89_DEBUG
         .command = about_command,

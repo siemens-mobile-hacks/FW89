@@ -72,6 +72,9 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 - **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
   `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
   and takes only descriptors it opened.
+- **Files:** a MIDlet can read, change and delete all of the user's own files on the phone and the card,
+  without a question. FW89's own files, other suites' record stores and everything outside the two
+  drives are closed to it ([java-siemens-api.md](java-siemens-api.md#files-the-stock-roots-on-fw89)).
 - **Class files** of version 45.3 to 48 load. A newer javac's output must be rewritten before it is
   preverified, as `build_midlets.py` does.
 - **The VM's own packages come from its ROM only:** `java.*`, `com.sun.cldc.*` and
@@ -173,11 +176,18 @@ has ended.
 
 ### Minimized
 
-A minimized run (END, or another app chosen in the switcher) goes on: the MIDlet isn't told, its
-threads, timers and frames continue, and nothing it draws is shown. Java's pause and resume call
-`fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run is hidden
-([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
+A minimized run (END, or another app chosen in the switcher) goes on, and nothing it draws is shown.
+Java's pause and resume call `fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run
+is hidden ([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
 minimized.
+
+**The MIDlet is told when something covers it**, so that a game can pause: its canvas gets
+`hideNotify()`, and `showNotify()` and a whole repaint when it is seen again. Minimized, a call, the
+switcher, a menu or dialog of the phone and an alarm count; a toast and the volume bar don't. The app
+manager decides it at each tick (`java_front()`) and sends `JAVA_REQ_FRONT`; `Display.front()` does the
+rest. While it is covered `isShown()` is false, `paint()` isn't called, a held key counts as released,
+and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()` go on, and
+`pauseApp()` isn't called.
 
 ## What does not run, and why
 
@@ -684,11 +694,6 @@ collection frees.
 The S75's Marble Madness asks 20 times while loading: 1695 ms in collections without this, 337 ms
 with it (EL71, memory timing).
 
-### Library fills on SGOLD2
-
-The board builds `lib_memset.o` with NuttX's word-at-a-time fill. On the EL71 with memory timing,
-`bench.jar`'s total was 2720-2890 ms against 3000-3210 ms with byte fills.
-
 ## M3G (JSR-184)
 
 FW89's own M3G 1.1 (MIT, [D81](decisions.md)), written from the JSR-184 specification. The scene is
@@ -803,7 +808,7 @@ FW89's folder for games is `Java`, on the phone (`FW89_JAVA_DIR`, `/data/Java`) 
 with a folder per game holding its `.jar` and `.jad`. The list also shows the stock firmware's
 folders: `Games` and `Applications` on the phone and the card, and on the SGOLD phones
 `/data/Java/jam/Games` and `/data/Java/jam/Applications`. A suite is a jar in a folder of its own
-there, or a jar right in it; at most 128.
+there, or a jar right in it; at most 512 on the phone and as many on the card.
 
 - **FW89's own files** are in `/data/fw89var/java` (`JAVA_OWN_DIR`): `rms/`, `options/`, and the
   developer's switches, which are files:
@@ -824,8 +829,8 @@ there, or a jar right in it; at most 128.
 - **Case.** sieffs folds case, NuttX's FAT only for 8.3 names (`fat_cmplfnchunk`). The app therefore
   finds the card's folders by listing its root, and makes the card's `Java` only when no folder of
   that name in any case is there.
-- **Made when missing:** `/data/Java` by javad at boot, the card's `Java` when the list is built. No
-  stock folder is made.
+- **Made when missing:** `/data/Java` by javad at boot, the card's `Java` when Apps is opened with a
+  card that has no programs. A card that is only put in is left as it is. No stock folder is made.
 
 **A jar anywhere** runs from Files as the list would run it. Its path is too long for a bus message,
 so the SDK stages it and javad takes it with the request (`JAVA_REQ_PATH`). A name over 39 bytes
@@ -840,10 +845,33 @@ with the jar's name.
 ### The programs on the phone
 
 Apps lists the Java programs beside FW89's own apps ([ui/README.md](ui/README.md#apps)); Java itself
-has no list. `apps/j2me/jars.c` (`fw89/system/jars.h`) finds and describes the jars. It is built into
-both apps, as Java is a package that the phone may not have: Apps then still lists, describes and
-uninstalls the programs, and opening one says what is missing. A thread below the UI's priority
-reads the folders each time the list is built.
+has no list. The list (`sdk/src/jars.c`, `fw89/system/jars.h`) is the image's, as Java is a package
+that the phone may not have: Apps then still lists, describes and uninstalls the programs, and
+opening one says what is missing. `sdk/src/jar.c` finds and describes the jars, for the list and in
+the j2me package.
+
+**The list is kept in files**, so that Apps has every program in its first frame, also right after a
+start: `/data/fw89var/cache/java.idx` for the phone and `java-card.idx` for the card, which names its
+card by the card's own identity (`storaged_card.id`), so another card's programs never show. Each is
+one block, as in RAM: a head with a version and a checksum, a record per jar by path, then the texts.
+It is replaced through `lib/safefile`, and only when something changed. A file that is missing,
+damaged or of another version isn't used. Without a list, Apps says "Reading…" until the folders were
+read, and shows no part of it before.
+
+**The folders decide.** A thread at a priority below everything else walks them and compares path,
+size and time of each `.jar` and `.jad` with the list. FAT and the phone's own files don't give a
+folder a new time when something in it changes, so nothing less would do. Only what differs has its
+`.jad` read. A `.jad` or jar with a time within 4 s of its reading, in the future or before 2000 (a
+clock that isn't set) is read again at every check: the next change could leave the same size and
+time. A folder that can't be read, or a card that goes during the walk, changes nothing.
+
+The thread checks at the start, when a card comes, each time Apps comes to the front, and when files
+changed: a PC's changes over USB (`STORAGED_EVT_FILES`), `path_changed()` (`path/changed.h`) from
+the OBEX servers (cable and Bluetooth) and the debug console, `jars_changed()` from Files, and
+`fw89_media_rescan()`, which the packaged apps call. `JAVA_EVT_PROGRAMS` then tells the UI of another
+list, and Apps moves its rows around the one in focus. What a running program writes itself is seen
+the next time Apps comes to the front. The debug image prints each check ("jars: /data 14 programs,
+0 read, 12 ms") and each build of Apps' list.
 
 A program's options and record stores are kept under its jar's file name, so two jars of one name
 share them, wherever they are. `java_data_path()` names those files; uninstalling
@@ -858,7 +886,8 @@ the S75 and 30 on the EL71; one of up to half that size is grown by whole pixels
 usable icon shows a cup.
 
 Only the rows on screen ask for their icon. A thread below the UI's priority decodes them, newest
-request first. At most 96 stay in RAM while the app runs. There is no cache on flash: a game-sized
+request first. The 96 shown last stay in RAM while the app runs, each until its jar or `.jad`
+changes. There is no cache on flash: a game-sized
 jar takes about 20 ms, so writing one would cost more than it saves. `fw89 apps icons` prints each
 jar's time, and `fw89 apps wait` waits for the list and its icons.
 
@@ -872,12 +901,14 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
 | ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
+| ctest `apps.jars` | the list: there at once after a start, every kind of change, damaged files, cards that change or go, folders that can't be read |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
 | `test/emu/java_icons_test.py` | the list's icons against goldens |
+| `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening |
 | `java_bench.py`, `java_m3g.py`, `java_math.py`, `midi_test.py` | "Speed", "M3G", "Doubles", "Sound" |
 
 ## Open items

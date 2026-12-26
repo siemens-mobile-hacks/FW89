@@ -107,6 +107,10 @@ int fw89_video_frame_rgb_direct(
         fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
 	return fw89_video_frame_direct(v, s, el, x, y, seq);
 }
+int fw89_video_over(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h) {
+	(void)v, (void)mask, (void)x, (void)y, (void)w, (void)h;
+	return -1;
+}
 void fw89_app_keep_screen_on(fw89_app *a, bool on) {
 	(void)a;
 	(void)on;
@@ -133,6 +137,16 @@ void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h
 void fw89_hud(unsigned level, unsigned max) {
 	(void)level;
 	(void)max;
+}
+/* Every character ten pixels wide, but the ellipsis six. */
+bool fw89_text_glyph(int style, uint32_t codepoint, struct fw89_glyph *out) {
+	(void)style;
+	*out = (struct fw89_glyph){.advance = codepoint == 0x2026 ? 6 : 10, .line = 12, .bpp = 1};
+	return true;
+}
+int fw89_text_line(int style) {
+	(void)style;
+	return 12;
 }
 uint16_t fw89_rgb565(int color) {
 	return (uint16_t)color;
@@ -226,6 +240,26 @@ static void test_play_again(struct player *p) {
 	open_err = 0;
 }
 
+static bool fits_as(const char *name, int width, const char *want) {
+	char out[100];
+	name_fit(out, sizeof(out), name, width);
+	if (strcmp(out, want))
+		printf("%s in %d: %s, not %s\n", name, width, out, want);
+	return !strcmp(out, want);
+}
+
+/* The overlay's file name: whole, or cut before its extension, and never inside a letter. */
+static void test_name_fit(void) {
+	CHECK(fits_as("clip.3gp", 80, "clip.3gp"));
+	CHECK(fits_as("clip.3gp", 79, "cli….3gp"));
+	CHECK(fits_as("Видео из отпуска.3gp", 116, "Видео и….3gp"));
+	CHECK(fits_as("Видео из отпуска.3gp", 96, "Видео….3gp")); /* no space before the ellipsis */
+	CHECK(fits_as("日本語のビデオ.mp4", 76, "日本語….mp4"));
+	CHECK(fits_as("no extension", 56, "no ex…"));
+	CHECK(fits_as("a.long sentence", 56, "a.lon…"));
+	CHECK(fits_as("\xd0.mp4", 50, "\xd0.mp4"));
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -236,6 +270,7 @@ int main(int argc, char **argv) {
 	touch(".hidden.mp4");
 	touch("odd.bin");
 
+	test_name_fit();
 	CHECK(fw89_app_video.create(&the_app) == 0);
 	struct player *p = the_app.data;
 	fw89_app_video.open(&the_app, file("a.mp4"));

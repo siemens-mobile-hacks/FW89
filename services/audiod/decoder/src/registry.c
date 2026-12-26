@@ -68,6 +68,7 @@ void dec_register_arm(void) {
 #ifdef DEC_HAVE_WAV
 	        &dec_backend_wav,
 #endif
+	        &dec_backend_srt,
 #ifdef DEC_HAVE_FLAC
 	        &dec_backend_flac,
 #endif

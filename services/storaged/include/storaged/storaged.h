@@ -21,6 +21,8 @@
  *             (cd ..)
  *   storaged: mounted /card
  *   storaged: card unusable <errno> (cd ..)       storaged: mount failed <errno>
+ *   storaged: formatting FAT<bits>, <n> clusters of <n> KiB
+ *   storaged: formatted <ms> ms                   storaged: format failed <errno>
  *   storaged: cd edge, level <high|low>           storaged: card still there
  *   storaged: card stopped answering (cd ..)      (platform/sd lost it during a transfer)
  *   storaged: probe again after the loss (<n>)    (at 1, 3 and 10 s while none answers)
@@ -43,6 +45,7 @@ enum storaged_state {
 	STORAGED_MOUNTED, /* /card is there */
 	STORAGED_FAILED,  /* a card is in, but unusable or not mountable */
 	STORAGED_USB,     /* the host owns the card */
+	STORAGED_FORMAT,  /* it gets a new file system */
 };
 
 struct storaged_card {
@@ -52,10 +55,29 @@ struct storaged_card {
 	uint32_t blocks;       /* 512-byte blocks */
 	uint32_t generation;   /* changes with every card inserted */
 	uint32_t clock_hz;
+	uint32_t id; /* of the card itself: the same whenever this one is in */
 	uint8_t mmc; /* an MMC, RS-MMC or MMCmobile card */
 };
 
 static_assert(sizeof(struct storaged_card) <= BUS_PAYLOAD_MAX, "storaged payload");
+
+/* The format STORAGED_REQ_FORMAT began. _LEAVING and _REMOVED come before it, _MOUNTED or _FAILED
+ * after it. */
+struct storaged_format {
+	bool busy;
+	uint8_t percent;
+	int16_t error; /* of the last one, once it isn't busy: 0 or a negative errno */
+};
+
+static_assert(sizeof(struct storaged_format) <= BUS_PAYLOAD_MAX, "storaged format payload");
+
+/* The room on /data. Asked of storaged, because the question waits for a write that is under way. */
+struct storaged_space {
+	uint32_t free_kib; /* file data that still fits */
+	bool read_only;
+};
+
+static_assert(sizeof(struct storaged_space) <= BUS_PAYLOAD_MAX, "storaged space payload");
 
 enum storaged_usb_phase {
 	STORAGED_USB_OFF,          /* no cable, or no PC at its other end */
@@ -95,6 +117,14 @@ int storaged_start(void);
 
 /* The current state, for the debug commands. */
 void storaged_get(struct storaged_card *card);
+/*
+ * Begins to format the card: FAT12, FAT16 or FAT32 by its size (cardfat/cardfat.h). Everything on it
+ * is lost, also of a card that doesn't mount. 0, -ENODEV without a card, -EBUSY while a PC has it, a
+ * file on it is open (after waiting for those that close it) or paging needs it, -EROFS for a
+ * write-protected one.
+ */
+int storaged_format(void);
+void storaged_format_get(struct storaged_format *out);
 /* Whether the services or an app have a file on the card open. */
 bool storaged_card_in_use(void);
 

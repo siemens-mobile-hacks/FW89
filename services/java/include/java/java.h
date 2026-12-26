@@ -32,6 +32,9 @@
  *                   in the background), javad's floor for the idle waits is 6.5 MHz instead
  *                   of 52 (D70); nothing else changes. Every run starts shown.
  * and publishes on BUS_TOPIC_JAVA
+ *   JAVA_REQ_FRONT  struct java_shown: whether the user sees the MIDlet (the UI's app manager): not
+ *                   while its app is minimized, nor behind a call, the switcher or a dialog of
+ *                   the phone. The MIDlet's canvas gets hideNotify() and showNotify()
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
  *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take); at most one
@@ -181,6 +184,13 @@ bool java_run_path_take(char *out, size_t len);
 /* The path of the jar that runs: javad sets it, "" once the run has ended. False when none runs
    or it does not fit len. */
 void java_run_jar_set(const char *path);
+/* The phone's language and clock, which the next MIDlets are told (siemens_property.h): the SDK sets
+   them with each run. */
+struct java_locale {
+	bool russian, h12;
+};
+void java_locale_set(struct java_locale l);
+struct java_locale java_locale_get(void);
 bool java_run_jar_get(char *out, size_t len);
 /* True when output arrived since the last read; the reader clears it. */
 bool java_output_pending(void);

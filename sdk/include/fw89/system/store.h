@@ -72,6 +72,9 @@ int fw89_store_item(int index, struct fw89_store_item *out);
 int fw89_store_title(const char *what, char *out, size_t len);
 /* The index of NAME (a program, app or library), or -ENOENT. */
 int fw89_store_find(const char *name);
+/* NAME is installed. Without the ordered walk of fw89_store_find, so a screen can ask for every tile.
+ * True while packages are written, when nobody can tell. */
+bool fw89_store_has(const char *name);
 /* Requirement K of item INDEX: 1 with the provider and its minimum version, 0 past the last. */
 int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min, size_t mlen);
 /* Bytes free and in all of the apps area. */

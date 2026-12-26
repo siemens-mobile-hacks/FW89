@@ -14,7 +14,7 @@ On a copy of the user's fullflash, with its stock FFS kept (nearly full on the o
            volumes, OWN_FREE short of full from the start: more pieces than the index had room for
            at its default size, so the drive must mount, and take files until under a megabyte is
            free.
-The SGOLD2 phones then switch off from the END menu with /data still full, which must be done
+The SGOLD2 phones show the notice about a nearly full /data once, then switch off from the END menu with /data still full, which must be done
 within OFF_S. Every board fails on any "wdt:" line that reports a missed heartbeat, a late lease
 or a lapsed one: any of them ends in a switch-off. Waits are in phone time (the STM), the OBEX replies' too:
 near the end of /data's space one request waits for up to 40 s of it on sieffs's reclaims.
@@ -47,6 +47,7 @@ OFF_S = 35         # powerd's two limits of 12 s, the UI's 2 s and power_off()
 FILL_S = 900       # phone seconds for the fill and for the large write
 FILL_FILES = 4000  # of 64 KiB: more than any phone's /data takes
 PUSH_BYTES = 4 << 20
+NOTICE_S = 90      # the UI looks once a minute
 OWN_FREE = 4 << 20
 # The UI's and the console's level: "fw89 fs" runs at 80 unless told (data_test.c, D127).
 FILL_PRIORITY = 100
@@ -83,6 +84,26 @@ def switch_off(name, failures):
             return
         time.sleep(.3)
     failures.append(f'the phone was not off {OFF_S} s after Switch off')
+
+
+def low_notice(name, failures):
+    """The UI says once that /data is nearly full (ui/sdk/space.c), when the screen is lit."""
+    start = emu.PhoneClock(name)
+    # The notice may have come during the filling, and the screen gone dark since: a dark screen
+    # takes the first key for itself.
+    emu.key(name, 'kp_add')
+    emu.phone_sleep(name, 5)
+    while not (low := re.findall(rb'ui: /data low, (\d+) KiB free', log_of(name))):
+        if start.elapsed() > NOTICE_S:
+            failures.append(f'no notice about a full /data within {NOTICE_S} s')
+            return
+        emu.key(name, 'kp_add')  # a volume key: only lights the screen or shows the volume
+        emu.phone_sleep(name, 5)
+    print(f'notice: at {int(low[0])} KiB free', flush=True)
+    if len(low) != 1:
+        failures.append(f'the notice about a full /data came {len(low)} times')
+    emu.key(name, 'f2')
+    emu.phone_sleep(name, 1)
 
 
 def own_drive(board, flash, tmp):
@@ -158,6 +179,7 @@ def sgold2(a, base, name, failures):
                 failures.append('powerd is not a watchdog client')
             elif gap >= POWERD_GAP_MS:
                 failures.append(f'powerd went {gap} ms without a heartbeat')
+            low_notice(name, failures)
             switch_off(name, failures)
         except Failed as e:
             failures.append(str(e))

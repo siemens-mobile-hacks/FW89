@@ -20,6 +20,7 @@
 
 #include <fw89/audio.h>
 #include <fw89/media.h>
+#include <fw89/system/jars.h>
 #include <fw89/ui.h>
 
 #include <platform/lagtrace.h>
@@ -119,6 +120,8 @@ int fw89_media_status(struct fw89_media_status *out) {
 }
 
 int fw89_media_rescan(void) {
+	/* The apps that change files say so here, the packaged ones too. */
+	jars_check();
 	return sdk_media_call(MEDIAD_REQ_RESCAN, NULL, NULL);
 }
 
@@ -328,8 +331,8 @@ uint32_t fw89_media_song_at(const char *path) {
 }
 
 const char *fw89_media_format_name(int format) {
-	static const char *const names[] = {
-	        "", "MP3", "AAC", "M4A", "MP4", "FLAC", "Vorbis", "WAV", "AMR", "AMR-WB", "MIDI"};
+	static const char *const names[] = {"", "MP3", "AAC", "M4A", "MP4", "FLAC", "Vorbis", "WAV",
+	        "AMR", "AMR-WB", "MIDI", "SRT"};
 	return format >= 0 && (size_t)format < sizeof(names) / sizeof(names[0]) ? names[format] : "";
 }
 

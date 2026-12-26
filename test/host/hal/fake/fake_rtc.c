@@ -156,6 +156,10 @@ bool fake_rtc_closed(void) {
 	return rtcif == 0 && (CTRL & RTC_CTRL_CLK_SEL) == 0 && closed_accesses > 0;
 }
 
+void fake_rtc_alarm_left(uint32_t value) {
+	ALARM = value;
+}
+
 uint32_t fake_rtc_alarm(void) {
 	return ALARM;
 }

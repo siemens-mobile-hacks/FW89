@@ -9,7 +9,6 @@ status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=
 expect home
 key center
 key star
-key down
 key center
 expect alarm/alarm
 # 7:00, 7:05 and 9:00, once each: the toast is about the one just saved.
@@ -69,7 +68,6 @@ saw ring off resume
 # Deleting 9:00 leaves the snooze of 7:00 alone; it rings over the Alarm app's list.
 key center
 key star
-key down
 key center
 wait 3000
 expect alarm/alarm
@@ -178,6 +176,7 @@ key center
 expect alarm/options
 key down
 key down
+key down
 key center
 expect alarm/ringtone
 key up
@@ -191,7 +190,6 @@ status h24=0
 cfg clock=12:29
 key center
 key star
-key down
 key center
 key soft_right
 key soft_right
@@ -223,3 +221,31 @@ expect call+alarm
 saw ring 4 level 16 loops -1 rising speaker
 key soft_right
 expect call
+key end
+expect alarm/alarm
+# Started by the RTC's alarm, the phone only rings, and "Stop" asks whether to switch it on.
+status h24=1
+cfg clock=12:39
+key down                       # New alarm
+key center
+key center
+type 1240
+key center
+key soft_left
+text Rings in 0:01
+key end
+expect home+toast
+status alarm-mode=1
+cfg clock=12:40
+wait 3000
+expect home+alarm
+shot alone
+key soft_right
+expect home+alarmask
+shot switch-on
+key left                       # does nothing
+expect home+alarmask
+key center
+expect home+boot
+alert none
+expect home
