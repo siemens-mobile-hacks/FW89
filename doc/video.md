@@ -349,6 +349,10 @@ headset and radio on. It prints the summary, the ARM's busy time and the `gfx-st
   options.
 - `--speed-set` is the matched set of the table above. `--phone-set`, `--el71-set`, `--el71-fast`,
   `--el71-hq`, `--el71-h264` and `--el71-sustain` play the converter's presets.
+- `--h263-set` plays H.263 for under a minute: 240 × 320, 320 × 240 with 4:3 pixels and 132 × 176 at
+  25 fps, 180 × 320 at 15 fps, with AAC and IMA sound. `--files A,B` plays your own files. For H.263
+  it adds a `stage:` line with the milliseconds of each stage per decoded picture, to compare with a
+  phone's log.
 - `--profile` samples the PC by stopping the VM every 3 ms. The PC of a running VM is stale: a leaf
   function is charged to its caller.
 - Build the image with the board's fullflash variable set. Without the DSP stream there is no sound,
