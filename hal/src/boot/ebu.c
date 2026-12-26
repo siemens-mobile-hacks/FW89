@@ -678,11 +678,18 @@ HAL_RAMFUNC void hal_boot_ebu_ram(const struct hal_boot_ebu *e) {
 }
 #endif /* FW89_RAMBOOT */
 
-/* Puts the SDRAM into self-refresh or takes it out (the bsp's flasher89 clocks.c). */
+/* More polls than the controller can need; past them the clock switch goes on as without them. */
+#define SELF_REFRESH_POLLS 10000u
+
+/* Puts the SDRAM into self-refresh or takes it out, and waits until the controller says so, as the
+ * stock does (its SRAM routines 0x8A1E4 and 0x8A228). */
 HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter) {
 	uint32_t cmd = enter ? EBU_SDRMREF_SELFREN : EBU_SDRMREF_SELFREX;
+	uint32_t done = enter ? EBU_SDRMREF_SELFRENST : EBU_SDRMREF_SELFREXST;
 
 	EBU_SDRMREF(0) |= cmd;
+	for (unsigned int n = SELF_REFRESH_POLLS; !(EBU_SDRMREF(0) & done) && n; n--)
+		;
 	EBU_SDRMREF(0) &= ~cmd;
 }
 
