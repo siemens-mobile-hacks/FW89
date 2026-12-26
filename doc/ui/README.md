@@ -91,7 +91,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   camera key opens Camera. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
-  when set, it locks only on the idle screen, never in an app or a dialog). While locked,
+  when set, it locks only on the idle screen, under a notice too, never in an app, a call, an alarm
+  or a dialog with a question, but then once the idle screen is back without a key). While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and

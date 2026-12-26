@@ -413,8 +413,10 @@ sets it.
 - With the backlight off, the first press of a key only lights the screen: the UI drops the press,
   its repeats and its release. Volume, play/pause and END act at once.
 - After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad,
-  but only on the idle screen with no overlay or system dialog. Anywhere else the UI drops the
-  event; powerd sends it again after the next key and a full `autolock_s` without keys.
+  but only on the idle screen with no overlay or system dialog. An error or a notice there doesn't
+  hold it off: it waits behind the lock. Anywhere else the UI keeps the event until the next key and
+  locks when the idle screen comes back by itself, after a call for example. After a key powerd
+  sends it again once `autolock_s` has passed.
 - When audiod isn't playing, powerd idles the DSP and stops its clock (`dsp_power_down()`, D29) 4 s
   after its last user, as the stock does, and at once when the backlight goes off. Anything that
   needs the DSP wakes it: `dsp_pcm_start()` and every DSP command hold it awake

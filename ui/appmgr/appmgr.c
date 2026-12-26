@@ -1888,11 +1888,14 @@ static bool sys_on(int id) {
 	return fw89_sys_get(id, &value) == 0 && value;
 }
 
+static bool lock_due; /* the automatic lock's time came, and no key since */
+
 /* Closing locks, if so set, and goes to the idle screen: apps, their dialogs, playback and a call
    go on, unlike with END, which cancels what is open. Opening always unlocks (the stock's:
    doc/hw/keypad.md facts 21, 22). A ringing alarm isn't touched. */
 void ui_appmgr_slider(bool closed) {
 	bool was_locked = ui_status.locked;
+	lock_due = false;
 	ui_power_slider(closed);
 	if (ui_test.trace)
 		printf("ui: slider %s\n", closed ? "closed" : "open");
@@ -1924,18 +1927,26 @@ void ui_appmgr_slider(bool closed) {
 		ui_power_screen_off(was_locked ? 0 : LOCK_SCREEN_OFF_MS);
 }
 
-/* Only on the idle screen: elsewhere the event is dropped, and powerd sends it again after the
- * next key and a full timeout. */
-void ui_autolock(void) {
+/* Only on the idle screen, under an error or a notice too. Elsewhere it waits: a call or an alarm may
+   end, or an app close, without a key. */
+static void autolock_tick(void) {
 	fw89_screen *f = ui_front();
-	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || ui_error_shown() || f != home_s ||
-	        f->ov != UI_OV_NONE)
+	if (!lock_due || (!ui_status.locked && (ui_sysmodal_get() != UI_SYS_NONE || f != home_s ||
+	                                               f->ov != UI_OV_NONE)))
+		return;
+	lock_due = false;
+	if (ui_status.locked)
 		return;
 	ui_status.locked = true;
 	ui_power_screen_off(LOCK_SCREEN_OFF_MS);
 	if (ui_test.trace)
 		printf("ui: autolock\n");
 	ui_status_changed();
+}
+
+void ui_autolock(void) {
+	lock_due = true;
+	autolock_tick();
 }
 
 void ui_power_alert(int alert, int value) {
@@ -2276,6 +2287,7 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 	struct held *h = held_key(raw);
 	if (raw->type == FW89_KEY_PRESS) {
 		presses++;
+		lock_due = false;
 		ui_layer_close_transient();
 		ui_ring_key();
 	}
@@ -2575,6 +2587,7 @@ uint32_t ui_appmgr_tick(void) {
 		ui_term_tick(built);
 		next = UI_TICK_ACTIVE;
 	}
+	autolock_tick();
 	next = ui_tick_min(next, ui_layer_tick());
 	next = ui_tick_min(next, ui_stats_tick());
 	return next;
