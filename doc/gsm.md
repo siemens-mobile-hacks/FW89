@@ -221,9 +221,15 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **A channel change that fails** is reported on the old channel with
   [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). A command's cipher setting
   takes effect with the new channel. Host test: `osmocom.rr`.
-- **No handover.** Every HANDOVER COMMAND is answered with HANDOVER FAILURE (cause 8) and the call stays
-  on its channel, because layer 1 can't synchronise to the new cell from a dedicated channel
-  (`SIEGSM_HANDOVER` in `mobile-refuse-handover.patch`).
+- **Handover** between SDCCHs and full-rate TCHs of two cells, as [the stock](hw/gsm-layer3.md#handover)
+  does it: the link is suspended, layer 1 leaves the channel, finds the new cell within 4 s and starts
+  the channel there with access bursts. Synchronised, non-synchronised and pre-synchronised handovers
+  are carried out, a pseudo-synchronised one is refused. If the cell isn't found, nobody answers the
+  access (T3124) or the link isn't resumed, the phone goes back to the old channel without another
+  search and reports HANDOVER FAILURE there. A hang-up or a lost link on the way ends the connection.
+  After the call the phone chooses its cell among the last one's neighbours and that cell itself.
+  Host tests: `platform.test_l1_handover` (every burst against the frames of two simulated cells),
+  `osmocom.rr`, `osmocom.handover_link` (with the real LAPDm).
 - **SDCCH release** sends BB_OFF once before the common channel is read; a TCH release uses IDLE.
 - **Leaving idle.** When RR leaves idle during a neighbour search, the pending neighbour is cleared
   and either sync result returns to the serving cell (`mobile-leave-idle-neighbour.patch`,
@@ -719,7 +725,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 **Needs a compatible network or hardware**
 
-- Hopping, assignment off the BCCH carrier, handover, reselection with two signals.
+- Hopping, assignment off the BCCH carrier, handover (only simulated cells have been used), reselection
+  with two signals.
 - A5/3 and GEA, each with traffic in both directions; AMR, which
   [the stock loses too](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) in the emulator.
 - The AFC loop, calibrated RXLEV while camped, RF output during power orders, non-zero timing
@@ -755,6 +762,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
   dialling is on…*. A network's codes such as `*100#` need an entry of their own. Once a screen for it
   exists: switch it and change an entry with PIN2, and see that another phone finds the same.
+- **Handover.** A call from a moving car or train goes on from cell to cell with no more than a short gap.
+  The log has `telephony: handover event 0` (cell found), and `1` where a cell wasn't found and the call
+  stayed on the old one. No call ends or falls silent at such a line.
 - **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
   cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
   same place within a few dB.

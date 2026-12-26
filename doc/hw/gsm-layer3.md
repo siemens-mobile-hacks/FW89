@@ -9,8 +9,6 @@ air: there is no 2G network to test on.
 | Subject | What the stock does | Addresses |
 |---|---|---|
 | ASSIGNMENT FAILURE | cause **0x6F** when the new channel doesn't answer; sent on the old channel | A0E3BEC2, A0E3BC18 |
-| HANDOVER FAILURE | cause **8** (handover impossible) after a failed access, **3** when the handover timer ends; sent on the old channel | A0E3BFB2, A0E3C00E, A0E3BC18 |
-| Unknown target cell | looked for during up to 4 s, then refused | A0E3C2DE |
 | Starting time | counted by layer 1 in frames; the channel changes in that frame | A0A71BEA |
 | Cipher Mode Setting element present | checked first: **0x6F** when ciphering is wanted and no CIPHERING MODE COMMAND was carried out in this connection, **0x5F** for an algorithm the phone doesn't have | A0E3AE50 |
 | Element absent | the present setting goes to the new channel | A0DAE296 |
@@ -18,6 +16,22 @@ air: there is no 2G network to test on.
 
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
+
+### Handover
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Order of things | the link is suspended, then the cell is looked for, always, for up to **4 s**; the starting time is corrected to the new cell's frames afterwards | A0E3C3F6, A0E3C2DE, A0E3C1BC |
+| Non-synchronised | access bursts until PHYSICAL INFORMATION, whose timing advance is taken; T3124 is **675 ms** on an SDCCH, else **320 ms** | A0E3BF26, A0E3C090 |
+| Synchronised | the advance is the old one plus the difference of the two cells' frame starts: (x + 2) / 4 with x in TPU ticks, x above 5000 taken as negative; a little under zero is 0 | A0DAD594 |
+| Out of range (above 63) | cause 8, or 63 with the command's NCI bit | A0DAD594, A0E3BFF4 |
+| Pre-synchronised | the command's timing advance, **1** without one | A0DAE34C |
+| Pseudo-synchronised | refused with cause **0x5F** before anything is left | A0DAE34C |
+| HANDOVER COMPLETE | with the mobile time difference when the command's ROT bit asks: old minus new frame number × 2500 + (x + 2) / 4 + the old advance, 21 bits | A0DAD594, A0E3BD04 |
+| HANDOVER FAILURE | on the old channel: cause **0** when the cell isn't found, **3** when T3124 ends, **8** after a failed access | A0E3BB54, A0E3C264, A0E3C00E, A0E3BFB2, A0E3BC18 |
+
+FW89 follows this (`mobile-handover.patch`), but doesn't take the synchronised advance modulo 256: there a
+difference far out of range can come back as a valid one.
 
 ## Access to a cell
 
