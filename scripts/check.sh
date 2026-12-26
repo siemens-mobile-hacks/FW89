@@ -329,6 +329,10 @@ emu_tests() {
 	emu_test features 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/features.walk
 	emu_test t9 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/t9.walk
 	emu_test organizer 'el71 s75' '^(ui-bench|FAIL|PASS)' test/emu/uidemo.py --no-build --walk test/emu/organizer.walk
+	# An alarm in a phone that is off: the RTC's alarm at each switch-off, starts by it (doc/powerd.md)
+	emu_test alarm-start 'el71 s75' '^(off|start|no|yes|end|snooze|alone|empty|summer|stock|FAIL|PASS)' \
+		test/emu/alarm_start_test.py --no-build
+	emu_test reminder 'el71 s75' '^(off|start|close|snooze|on|FAIL|PASS)' test/emu/reminder_test.py --no-build
 	emu_test alarm 'el71 s75' '^(FAIL|PASS)' test/emu/uidemo.py --no-build --keys-only --walk test/emu/alarm.walk
 	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch
@@ -624,6 +628,8 @@ emu_tests() {
 		test/emu/settings_test.py --no-build
 	# contacts typed in and opened from the card, kept over a restart, the name on a call; 1000 of them
 	emu_test contacts 'el71 s75' '^(contacts_test|FAIL|PASS)' test/emu/contacts_test.py --no-build
+	# the main menu and speed dial with apps, a Java program and settings pages, kept over a restart
+	emu_test menu 'el71 s75' '^(menu_test|FAIL|PASS)' test/emu/menu_test.py --no-build
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
@@ -687,6 +693,9 @@ emu_tests() {
 	# through slirp: 77 (SKIP) until the GPRS layer 1 brings the TUN up, so it is not on yet.
 	emu_test browser 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build
+	# A call's outputs, moves, levels and mute without a network, each PMIC write and DSP command
+	# against the stock script's (doc/audiod.md "Calls")
+	emu_test call-route 'el71 s75 s68' '^(ok|FAIL|PASS|SKIP)' test/emu/call_route_test.py --no-build
 	# telephony (services/telephony, D64, D66; 77 is its skip without the Osmocom sources): the
 	# debug image registers on the built-in cell and unlocks the SIM with its PIN; then one boot
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
@@ -1192,6 +1201,16 @@ tier_build() {
 	return "$status"
 }
 
+# A host test that was killed leaves its message queues ("/fw89<name><pid>."), and the system has room
+# for 256 only: without it the tests fail at random.
+drop_dead_queues() {
+	local queue pid
+	for queue in /dev/mqueue/*; do
+		pid=$(basename "$queue" | sed -nE 's/^(fw89[a-z]+|jvstop)([0-9]+)\..*/\2/p')
+		if [ -n "$pid" ] && [ ! -d "/proc/$pid" ]; then rm -f -- "$queue"; fi
+	done
+}
+
 tier_host() {
 	if ! .venv/bin/python -c "import numpy, PIL" 2>/dev/null; then
 		echo ".venv missing or incomplete; run scripts/setup-toolchain.sh"
@@ -1212,6 +1231,7 @@ tier_host() {
 	cmake -S test/host -B build/host >/dev/null || return 1
 	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
 	find build/host -name '*.gcda' -delete
+	drop_dead_queues
 	local status=0
 	ctest --test-dir build/host --output-on-failure -j "$JOBS" || status=1
 	echo "coverage:"

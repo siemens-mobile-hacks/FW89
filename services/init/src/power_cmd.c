@@ -383,7 +383,9 @@ static int powerd_status_cmd(void) {
 	printf("powerd: status mode=%s start=%s mv=%u raw=%u percent=%u capacity=%u charger=%s "
 	       "alert=%s screen=%s level=%u brightness=%u backlight=%u autolock=%u inhibit=%u "
 	       "offset=%d load=%u charge=%s reason=%s\n",
-	        s.mode == POWERD_MODE_CHARGE ? "charge" : "normal",
+	        s.mode == POWERD_MODE_CHARGE  ? "charge"
+	        : s.mode == POWERD_MODE_ALARM ? "alarm"
+	                                      : "normal",
 	        power_start_name((enum power_start)s.start), s.battery.mv, s.battery.raw_mv,
 	        s.battery.percent, s.battery.capacity,
 	        power_charger_name((enum power_charger)s.battery.charger),
@@ -471,14 +473,14 @@ int powerd_cmd(int argc, char *argv[]) {
 		ret = powerd_call(
 		        POWERD_REQ_FAKE, POWERD_FAKE_EVENTS, (int32_t)strtol(argv[2], NULL, 0), &reply);
 	} else if (!strcmp(what, "set") && argc >= 4) {
-		static const char *const names[] = {"", "brightness", "backlight", "autolock"};
-		for (int i = 1; i < 4; i++)
+		static const char *const names[] = {"", "brightness", "backlight", "autolock", "erase-suspend"};
+		for (int i = 1; i < 5; i++)
 			if (!strcmp(argv[2], names[i]))
 				ret = powerd_call(POWERD_REQ_SET, i, (int32_t)strtol(argv[3], NULL, 0), &reply);
 	} else {
 		printf("powerd: usage: fw89 powerd status | vibrate STRENGTH MS | fake-mv MV|off | "
 		       "fake-charger none|charger|usb|off | fake-temp DK|fail|off | fake-events BITS | "
-		       "set brightness|backlight|autolock N | load | "
+		       "set brightness|backlight|autolock|erase-suspend N | load | "
 		       "charge-log\n");
 		return -EINVAL;
 	}

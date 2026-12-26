@@ -113,6 +113,23 @@ static void test_sound_only(void) {
 	remove(file("open-file.mp4", "", 0));
 }
 
+/* The phones' tones and subtitles have the same extension. */
+static void test_srt(void) {
+	char want[700];
+	const char *path = file("open-file.srt", "SRTF\0\0\4\0\270\1\350\3", 12);
+
+	CHECK_INT(fw89_file_kind("open-file.srt"), FW89_FILE_OTHER);
+	CHECK_INT(fw89_file_kind(path), FW89_FILE_AUDIO);
+	plays_as = 1;
+	snprintf(want, sizeof(want), "music now-playing:%s", path);
+	OPENS(path, want);
+	path = file("open-file.srt", "1\n00:00:01,000 --> 00:00:02,000\nSRTF\n", 38);
+	CHECK_INT(fw89_file_kind(path), FW89_FILE_OTHER);
+	snprintf(want, sizeof(want), "viewer %s", path);
+	OPENS(path, want);
+	remove(path);
+}
+
 int main(void) {
 	CHECK_INT(fw89_file_kind("Song.MP3"), FW89_FILE_AUDIO);
 	CHECK_INT(fw89_file_kind("tune.mid"), FW89_FILE_AUDIO);
@@ -145,5 +162,6 @@ int main(void) {
 	REFUSES("/card/a.pkg89", -ENOTSUP);
 	looks_like = "";
 	test_sound_only();
+	test_srt();
 	return failures ? 1 : 0;
 }

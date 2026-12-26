@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: MIT
+#
+# Reminders (ui/sdk/reminder.c; doc/ui/README.md, "Reminders"): an appointment of the Calendar's and
+# a contact's birthday. 2026-12-08 is a Tuesday. Host only (ctest ui.reminder.<board>).
+svc sound
+cfg noanim=1 hold=1 clock=14:00 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+
+# An appointment for 14:30: 15 minutes before it is what a new one has.
+ui app-open calendar
+expect calendar/calendar
+key center
+expect calendar/agenda
+key soft_left
+expect calendar/event
+shot all-day
+key center
+expect calendar/editor
+type 6
+key soft_left
+expect calendar/event
+key down
+key down
+key center
+expect calendar/event+sheet
+key down
+key center
+expect calendar/editor
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+type 1430
+key soft_left
+expect calendar/event
+shot event
+key down
+key center
+expect calendar/event+sheet
+shot choices
+key soft_right
+key soft_left
+expect calendar/agenda
+key end
+expect home
+
+# It shows over the idle screen, the keypad locked too, and rings as the profile says.
+status locked=1
+cfg clock=14:14
+expect home
+cfg clock=14:15
+expect home+alarm
+saw ring 5 level 15 loops -1 speaker
+saw vibrate 100 1000
+shot shown
+# A key ends the sound; left and right choose the time.
+key up
+saw vibrate 0 0
+saw ring off resume
+expect home+alarm
+shot longer
+cfg lang=ru
+shot shown-ru
+cfg lang=en
+key down
+key soft_left
+expect home
+cfg clock=14:19
+expect home
+cfg clock=14:20
+expect home+alarm
+saw ring 5 level 15 loops -1 speaker
+saw vibrate 100 1000
+# Nobody answers: it is told as missed.
+cfg hold=0
+elapse 45100
+wait 100
+cfg hold=1
+expect home+error
+shot missed
+status locked=0
+key soft_right
+expect home
+
+# A birthday, of a contact, on the day at its time; the calendar shows it too.
+ui app-open contacts
+key soft_left
+key center
+expect contacts/contact-edit
+key center
+type 2662
+key soft_left
+key up
+key up
+key center
+expect contacts/editor
+type 08121980
+key soft_left
+expect contacts/contact-edit
+key down
+key center
+key down
+key center
+expect contacts/editor
+key soft_left
+expect contacts/contact-edit
+key soft_left
+expect contacts/contact+toast
+key end
+expect home
+cfg date=2027-12-08
+cfg clock=08:59
+cfg clock=09:00
+expect home+alarm
+shot birthday
+cfg lang=ru
+shot birthday-ru
+cfg lang=en
+key soft_right
+expect home
+ui app-open calendar
+expect calendar/agenda
+key soft_right
+expect calendar/calendar
+shot month
+key center
+expect calendar/agenda
+shot agenda
+key center
+expect contacts/contact

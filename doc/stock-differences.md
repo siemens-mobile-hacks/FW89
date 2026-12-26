@@ -29,11 +29,32 @@ own document.
 |---|---|---|---|
 | Asking the SIM every 27 s whether it is still there | Notices a dead card when it next needs it, then tries again after 5 s and every 60 s | A STATUS command every 27 s; one wrong answer means "removed" (A0CCABE6, A0CCADB2) | The card can't be taken out without the battery. Each question costs a little power, and a card that misses one answer would lose the network for nothing ([hw/sim.md](hw/sim.md), "Lost answer bytes") |
 | Codes for call forwarding, barring, waiting and number hiding | Sent as USSD, as typed. Networks that don't take them that way refuse them | Turned into the supplementary service operations (A092FDC6, A09B66C0) | Much code for codes that few people type. Codes that carry a PIN or PUK are never sent |
-| Attributes that a PC sets over OBEX (read-only, hidden, system) | Refused with an error | Stored | FW89's file systems have no place for these marks, and saying "done" would be false ([obex.md](obex.md)) |
+| Attributes that a PC sets over OBEX (read-only, hidden, system) | Refused with an error | Stored | FW89's file systems keep only write protection, and saying "done" would be false ([obex.md](obex.md)) |
+
+## Left out by the owner
+
+Features of the stock that nobody missed so far:
+
+| What | FW89 | Stock |
+|---|---|---|
+| Cell broadcast | 8 topics kept in RAM, no screen | Topics from the SIM and languages (A092E8FC) |
+| Automatic redial | None | 10 tries for causes that pass, 1 for others (A0AA5AF6, A09C1794) |
+| Sounds in a call: connected, each minute, audible DTMF | None | Settings (A0668A82) |
+| Call transfer, private call in a conference | None | Both (A09BDF64, A09BDDCC) |
+| AMR speech | FR, HR and EFR | AMR with link adaptation (A0BAD15C-A0BAD904) |
+| Backlight times | Off after 30 s, dimmed for the last 5 s | Two steps from a table (A8F58EF8), a slow fade (A093FB3E) |
+| Vibration patterns with lights | Plain pulses | Six patterns (A05AF8AC, A06E554E) |
+| Modem commands on the cable | None but those that start OBEX | A full set |
+| Message, tone and sound profile when an accessory is plugged in | None | All three (A066C910, A066C646) |
+| Keys on the idle screen | Fixed | Can be assigned (A06722F4) |
 
 ## Safer than the stock
 
 | What | FW89 | Stock |
 |---|---|---|
+| Summer time rules | Today's, from the IANA database, for 83 regions | Those of 2003 for 86 regions, wrong today in the USA, Russia, Brazil and others ([hw/alarm-stock.md](hw/alarm-stock.md), fact 23) |
+| An alarm in the hour that summer time repeats | Rings the first time | Differs by region (fact 24 there) |
+| An alarm in a phone that is off, with an empty battery | The phone goes off again without a sound | It rings; only the normal start checks the battery (A0548AB4) |
 | A cable that fits no known code, with a PC's power on it | USB starts after 2 s | Nothing happens. A phone with a worn connector would have no USB ([usb.md](usb.md)) |
 | The first USB connection fails | Tried once more | Not tried again, until a phone shows that FW89 doesn't need it either |
+| The tone after a call that is busy, fails or drops | Where the call was heard, at the ear no louder than the stock's tones in a call | Always the loudspeaker, also with the phone still at the ear ([srt.md](hw/srt.md) facts C5 and C6) |

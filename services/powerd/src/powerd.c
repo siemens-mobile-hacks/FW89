@@ -22,6 +22,7 @@
 #include <audiod/audiod.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
+#include <platform/flashmap.h>
 #include <platform/dsp.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -61,7 +62,8 @@
 #define RESTART_MARK    FW89_VAR "/.restart"
 #define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
-#define DSP_RETRY_MS    5000u /* screen off: the next try to idle a DSP that is awake */
+#define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
+#define DSP_FREE_MS     4000u /* the DSP stays ready for the next sound (doc/hw/dsp-boot.md fact 13) */
 #define TEST_CFG        FW89_VAR "/powerd-test.cfg"
 #define CHARGE_LOG_MAX  65536L
 #define CHARGE_LOG_MS   60000u
@@ -102,6 +104,7 @@ static struct {
 	bool dsp_busy_said; /* "dsp busy" once per screen-off, not at every retry */
 	uint32_t dsp_next;
 	bool dsp_armed;  /* something changed since the last try to idle the DSP */
+	bool dsp_now;    /* the screen went off: without waiting DSP_FREE_MS */
 	int chg_fd[2];   /* charger events, from the forwarder thread (charger_forward()) */
 	uint32_t next_sample, last_publish;
 	int wdt;
@@ -192,6 +195,7 @@ static void read_cfg(struct policy_cfg *cfg) {
 	cfg->brightness = (uint8_t)setting(POWERD_SET_BRIGHTNESS);
 	cfg->backlight_ms = (uint32_t)setting(POWERD_SET_BACKLIGHT_S) * 1000u;
 	cfg->autolock_ms = (uint32_t)setting(POWERD_SET_AUTOLOCK_S) * 1000u;
+	flashmap_set_erase_suspend(setting(POWERD_SET_ERASE_SUSPEND));
 }
 
 /* --- Battery -------------------------------------------------------------------------------- */
@@ -736,7 +740,10 @@ __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ..
 }
 
 static const char *mode_name(int mode) {
-	return mode == POWERD_MODE_CHARGE ? "charge" : mode < 0 ? "off" : "normal";
+	return mode == POWERD_MODE_CHARGE  ? "charge"
+	       : mode == POWERD_MODE_ALARM ? "alarm"
+	       : mode < 0                  ? "off"
+	                                   : "normal";
 }
 
 /* Once a minute while a charger is in: what the battery does and what the phone draws. */
@@ -813,21 +820,31 @@ static void power_use(uint32_t now) {
 /* --- Screen, DSP, alerts -------------------------------------------------------------------- */
 
 /*
- * With the screen off and audiod not playing, idles the DSP: at the screen's off, then again
- * DSP_RETRY_MS after a try at the earliest, and only after something changed (dsp_armed): the DSP
- * is woken by a client, and each client's change wakes powerd (the bus).
+ * Idles the DSP DSP_FREE_MS after its last user, as the stock, and at once when the screen goes off.
+ * With the screen off it is tried again DSP_RETRY_MS after a try at the earliest, and only after
+ * something changed (dsp_armed): each user's change wakes powerd (the bus).
  */
 static void dsp_idle(uint32_t now) {
+	const bool dark = P.pol.screen == POWERD_SCREEN_OFF;
 	struct dsp_info info;
 
-	if (P.playing || P.pol.screen != POWERD_SCREEN_OFF || !P.dsp_armed ||
-	        (int32_t)(now - P.dsp_next) < 0)
+	if (P.playing)
+		P.dsp_now = false;
+	if (P.playing || !P.dsp_armed || (int32_t)(now - P.dsp_next) < 0)
 		return;
-	P.dsp_next = now + DSP_RETRY_MS;
-	P.dsp_armed = false;
 	dsp_get_info(&info);
-	if (info.state < 0 || info.powered_down)
-		return; /* not booted (charge-only mode, a refused stream), or idle already */
+	P.dsp_next = now + DSP_RETRY_MS;
+	if (info.state < 0 || info.powered_down) { /* not booted (charge-only mode, a refused stream) */
+		P.dsp_armed = false;
+		return;
+	}
+	if (!dark && info.held)
+		return;
+	if (!info.held && info.free_ms < DSP_FREE_MS && !P.dsp_now) {
+		P.dsp_next = now + DSP_FREE_MS - info.free_ms;
+		return;
+	}
+	P.dsp_armed = P.dsp_now = false;
 	int ret = dsp_power_down();
 	if (ret == -EBUSY && P.dsp_busy_said)
 		return;
@@ -855,6 +872,7 @@ static void apply(uint32_t act, uint32_t now) {
 		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !P.playing);
 		if (s.state == POWERD_SCREEN_OFF) {
 			P.dsp_next = now;
+			P.dsp_now = true;
 			P.dsp_busy_said = false;
 			dsp_idle(now);
 		}
@@ -895,7 +913,7 @@ static void slider(bool closed, uint32_t now) {
 static void set_mode(uint8_t mode) {
 	pthread_mutex_lock(&P.lock);
 	P.mode = mode;
-	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
+	P.pol.charge_mode = mode != POWERD_MODE_NORMAL;
 	pthread_cond_broadcast(&P.mode_cv);
 	pthread_mutex_unlock(&P.lock);
 	struct powerd_mode m = {.mode = mode};
@@ -1086,7 +1104,7 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = -EINVAL;
 			else
 				ret = vibration_request(m->h.sender, req.id, req.value,
-				        P.mode == POWERD_MODE_NORMAL && P.bat.alert != POWERD_ALERT_EMPTY);
+				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY);
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
@@ -1109,13 +1127,24 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			apply(policy_inhibit(&P.pol, req.value != 0, now), now);
 			break;
 		case POWERD_REQ_SWITCH_ON:
-			if (P.mode == POWERD_MODE_CHARGE) {
+			if (P.mode != POWERD_MODE_NORMAL) {
 				say("switch on");
 				set_mode(POWERD_MODE_NORMAL);
 				if (charging())
 					charge_log("switch on");
 			}
 			apply(policy_activity(&P.pol, now), now);
+			break;
+		case POWERD_REQ_ALARM:
+			if (req.value && P.mode == POWERD_MODE_CHARGE) {
+				say("alarm rings");
+				set_mode(POWERD_MODE_ALARM);
+			} else if (!req.value && P.mode == POWERD_MODE_ALARM) {
+				say("alarm over");
+				if (P.charger == POWER_CHARGER_NONE || !charging())
+					powerd_shutdown("alarm");
+				set_mode(POWERD_MODE_CHARGE);
+			}
 			break;
 		case POWERD_REQ_FAKE:
 			ret = fake(req.id, req.value, now);
@@ -1217,7 +1246,7 @@ static void *thread(void *arg) {
 		wait = sooner(wait, charger_settle_wait_ms(&P.settle, now));
 		if (P.chg.present || charger_now() != POWER_CHARGER_NONE || !P.bus || !forward)
 			wait = sooner(wait, LOOP_MS);
-		if (P.dsp_armed && !P.playing && P.pol.screen == POWERD_SCREEN_OFF)
+		if (P.dsp_armed && !P.playing)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
 		wait = sooner(wait, vibration_wait());
@@ -1358,8 +1387,10 @@ int powerd_start(void) {
 	   snapshot, catch it here rather than showing the charge screen first. */
 	bool present = P.charger != POWER_CHARGER_NONE && charging();
 	int start_mv = P.bat.raw_mv;
-	if (P.start != POWER_START_CHARGER && policy_start_mode((enum power_start)P.start, present,
-	                                              start_mv, prof.start_min_mv) < 0) {
+	int min_mv =
+	        policy_start_min((enum power_start)P.start, prof.start_min_mv, (int)P.cutoffs.idle);
+	if (P.start != POWER_START_CHARGER &&
+	        policy_start_mode((enum power_start)P.start, present, start_mv, min_mv) < 0) {
 		/* Too low for a start on one reading: the stock decides on the AMC cycle's mean
 		   (GetAkku(0, 3), charging.md fact 23), so a bad first reading isn't a switch-off. */
 		while (P.gauge.n < GAUGE_WINDOW) {
@@ -1369,7 +1400,7 @@ int powerd_start(void) {
 		start_mv = P.gauge.median;
 		say("low at start, median=%d", start_mv);
 	}
-	int mode = policy_start_mode((enum power_start)P.start, present, start_mv, prof.start_min_mv);
+	int mode = policy_start_mode((enum power_start)P.start, present, start_mv, min_mv);
 	say("start mode=%s reason=%s mv=%d", mode_name(mode),
 	        power_start_name((enum power_start)P.start), start_mv);
 	if (charging()) {
@@ -1390,7 +1421,7 @@ int powerd_start(void) {
 		powerd_shutdown(
 		        P.start == POWER_START_CHARGER ? "charger-removed" : "battery-low-at-start");
 	P.mode = (uint8_t)mode;
-	P.pol.charge_mode = mode == POWERD_MODE_CHARGE;
+	P.pol.charge_mode = mode != POWERD_MODE_NORMAL;
 
 	ret = powerd_thread("battery", POWERD_PRIORITY, SAMPLER_STACK, sampler);
 	if (ret != 0)
@@ -1403,9 +1434,16 @@ int powerd_start(void) {
 	return mode;
 }
 
-void powerd_wait_normal(void) {
+void powerd_wait_sound(void) {
 	pthread_mutex_lock(&P.lock);
 	while (P.mode == POWERD_MODE_CHARGE)
+		pthread_cond_wait(&P.mode_cv, &P.lock);
+	pthread_mutex_unlock(&P.lock);
+}
+
+void powerd_wait_normal(void) {
+	pthread_mutex_lock(&P.lock);
+	while (P.mode != POWERD_MODE_NORMAL)
 		pthread_cond_wait(&P.mode_cv, &P.lock);
 	pthread_mutex_unlock(&P.lock);
 }

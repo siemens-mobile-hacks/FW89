@@ -14,6 +14,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 import wave
 from pathlib import Path
 
@@ -24,7 +26,7 @@ import uidemo
 from flac_dsp_test import ROOT, run
 
 
-TONES = (1000, 6000)
+TONES = (300, 1000, 6000)
 
 
 def start_mic(name, board, flash, mic, *extra, tones=(1000,), level=-12):
@@ -38,6 +40,39 @@ def start_mic(name, board, flash, mic, *extra, tones=(1000,), level=-12):
         feed.kill()
         return None
     return feed
+
+
+def mic(name, what, limit):
+    if not uidemo.emu_ok('serial', name, '--send', f'fw89 mic {what}\r', '--expect',
+                         r'mic: (PASS|FAIL)', '--timeout', limit):
+        raise ValueError(f'fw89 mic {what} did not finish')
+
+
+def accessory(name, what):
+    uidemo.emu_ok('mon', name, 'qom-set', '/machine/peripheral/IO_CONNECTOR', 'accessory', what)
+
+
+def check_headset(log, files):
+    """The headset's own recording has both tones and no gap; a pull or a plug in the middle is one
+    gap of less than half a second, and the tones are there after it."""
+    print(''.join(l for l in log.splitlines(True) if l.startswith(('mic: ', 'audiod: capture'))))
+    if log.count('audiod: capture moved 0') != 2 or log.count('mic: PASS') != 3:
+        raise ValueError('a headset did not move the capture')
+    runs = [tuple(map(int, m)) for m in re.findall(
+        r'\d+ Hz, (\d+) blocks over (\d+) ms, gaps (\d+) \(max (\d+) ms\), dropped (\d+)', log)]
+    (blocks, _, gaps, _, dropped), *moves = runs
+    if (blocks, gaps, dropped) != (250, 0, 0):
+        raise ValueError(f'the headset: {blocks} blocks, {gaps} gaps, {dropped} dropped')
+    for blocks, _, gaps, longest, dropped in moves:
+        if not 1 <= gaps <= 2 or longest > 500 or dropped:
+            raise ValueError(f'a change: {gaps} gaps (max {longest} ms), {dropped} dropped')
+    for name in ('headset.wav', 'pulled.wav', 'plugged.wav'):
+        levels, offset = tones_in(files / name, 16000)
+        print(f'mic: {name}: ' + ', '.join(f'{t} Hz {v:.1f} dBFS' for t, v in levels.items()) +
+              f', offset {offset:.1f}')
+        if min(levels.values()) < -40 or max(levels.values()) - min(levels.values()) > 2 or \
+                abs(offset) > 20:
+            raise ValueError(f'{name} does not hold the tones fed')
 
 
 def tones_in(path, rate):
@@ -75,17 +110,27 @@ def main():
     files_test.TREE = []
     files_test.make_card(card)
     feed = start_mic(a.name, a.board, flash, work / 'mic.wav', '--sdcard', card, tones=TONES,
-                     level=-18)
+                     level=-20)
     try:
         if not feed or not uidemo.emu_ok('wait', a.name, '--serial', r'fw89_main: ui -?\d+',
                                          '--timeout', 240):
             raise ValueError('boot failed')
         for what, limit in ((f'{a.seconds} 16000 /card/wide.wav', 60 + 3 * a.seconds),
                             ('5 8000 /card/narrow.wav', 75), ('4 stall', 60)):
-            if not uidemo.emu_ok('serial', a.name, '--send', f'fw89 mic {what}\r', '--expect',
-                                 r'mic: (PASS|FAIL)', '--timeout', limit):
-                raise ValueError(f'fw89 mic {what} did not finish')
+            mic(a.name, what, limit)
+        plain = len(log.read_text(errors='replace'))
+        accessory(a.name, 'headset-stereo')
+        for _ in range(3):  # the console's own characters disturb the headset's lines
+            uidemo.emu_ok('serial', a.name, '--send', 'fw89 audio status\r', '--expect',
+                          r'output=\w+', '--timeout', 30)
+            time.sleep(1)
+        mic(a.name, '5 16000 /card/headset.wav', 75)
+        print('mic: the headset is pulled and plugged in while it records')
+        for plugged, what in (('data-cable', 'pulled'), ('headset-stereo', 'plugged')):
+            threading.Timer(5, accessory, (a.name, plugged)).start()
+            mic(a.name, f'12 16000 /card/{what}.wav', 120)
         text = log.read_text(errors='replace')
+        moved, text = text[plain:], text[:plain]
     finally:
         uidemo.emu_ok('stop', a.name)
         if feed:
@@ -119,6 +164,7 @@ def main():
         if min(levels.values()) < -40 or max(levels.values()) - min(levels.values()) > 2 or \
                 abs(offset) > 20:
             raise ValueError(f'{name} does not hold the tones fed')
+    check_headset(moved, work / 'after')
     print('PASS')
     return 0
 

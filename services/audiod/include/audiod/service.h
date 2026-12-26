@@ -25,7 +25,8 @@ enum audiod_headset {
 };
 
 struct audiod_config {
-	bool (*call_active)(void); /* NULL without telephony */
+	bool (*call_active)(void); /* a call is connected; NULL without telephony */
+	bool (*call_live)(void);   /* there is a call, connected or not; NULL: call_active() */
 	unsigned int call_volume;  /* the calls' level until the user sets one */
 	const char *settings_dir; /* NULL: FW89_VAR_SETTINGS */
 	const struct player_out_ops *out;

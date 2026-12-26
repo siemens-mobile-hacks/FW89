@@ -2,7 +2,7 @@
 
 The power service: the battery gauge, the low-battery warning and battery-empty switch-off, the
 backlight, the automatic keypad lock, idle DSP clock gating, the clean switch-off, the charge-only
-start mode, the charging supervision and vibration. The code is in `services/powerd`; the interface
+and alarm start modes, the charging supervision and vibration. The code is in `services/powerd`; the interface
 (bus messages, structs, console lines) is in
 [`services/powerd/include/powerd/powerd.h`](../services/powerd/include/powerd/powerd.h). What the
 stock firmwares and the hardware do is in [hw/battery.md](hw/battery.md),
@@ -330,7 +330,9 @@ raises its low message, not the empty one. A level alone never switches off: the
 
 **Start check** ([hw/charging.md](hw/charging.md) fact 25): a battery at or below 3200 mV
 (`start_min_mv`) switches off at once without a charger ("battery-low-at-start") and starts in
-charge-only mode with one. A reading below 2500 mV is taken as a broken measurement and ignored.
+charge-only mode with one. For a start by an alarm the empty voltage counts instead if it is higher
+(the stock doesn't look at the battery): the phone would ring, switch off empty and start again for
+the snooze. A reading below 2500 mV is taken as a broken measurement and ignored.
 
 **Switch-off** (`POWERD_REQ_POWEROFF` from the UI, or powerd's own reasons), in this order:
 
@@ -397,6 +399,10 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
 | backlight_s | 30 | 5–600 | the UI mockup's default (list 10/15/30/60/120/300 s) |
 | autolock_s | 0 (never) | 0 (never)–3600 | FW89's choice (list never/30 s/1/2/5 min) |
 
+`erase_suspend` (0, 0–1) in the same file isn't in Settings: it lets a read of `/data` suspend an
+erase ([storage.md](storage.md), "Reading while a block is erased"). `fw89 powerd set erase-suspend 1`
+sets it.
+
 - The screen stays dark at start until the UI has drawn its first frame and sends its first
   activity.
 - Every key the UI receives restarts the timers (`POWERD_REQ_ACTIVITY`).
@@ -409,15 +415,18 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
 - After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad,
   but only on the idle screen with no overlay or system dialog. Anywhere else the UI drops the
   event; powerd sends it again after the next key and a full `autolock_s` without keys.
-- When the backlight goes off and audiod isn't playing, powerd gates the DSP's clock
-  (`dsp_power_down()`, D29). Anything that needs the DSP wakes it: `dsp_pcm_start()` and every DSP
-  command hold it awake (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a
-  hold or PCM is active. While the screen stays off and audiod isn't playing, powerd tries again
-  after each event it gets (a bus message, a charger event, a policy action), at the earliest 5 s
-  after the last try: whatever woke the DSP reports its change on the bus. That covers playback, a
-  beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after the screen
-  went off, and anything that woke the DSP meanwhile. `powerd: dsp busy -16` is logged once per
-  screen-off, and `powerd: dsp gated 0` each time a retry succeeds.
+- When audiod isn't playing, powerd idles the DSP and stops its clock (`dsp_power_down()`, D29) 4 s
+  after its last user, as the stock does, and at once when the backlight goes off. Anything that
+  needs the DSP wakes it: `dsp_pcm_start()` and every DSP command hold it awake
+  (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a hold or PCM is active. With
+  the screen on powerd looks every 5 s while something holds the DSP. While the screen is off it
+  tries again only after an event it gets (a bus message, a charger event, a policy action), at the
+  earliest 5 s after the last try: whatever woke the DSP reports its change on the bus. That covers
+  playback, a beep, layer 1 (which holds the DSP while the radio is on) or a call that ends after
+  the screen went off. `powerd: dsp busy -16` is logged once per screen-off, and `powerd: dsp gated
+  0` each time it succeeds. To test on a phone, with the radio off and the screen on: 10 s without
+  sound, then a key beep, a song and a ringtone preview each start whole and without a click, on the
+  loudspeaker and on a headset.
 - `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any
   activity cancels (D143). The UI sends 0 when END is held on the idle screen (D20) and 3000 when
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
@@ -453,9 +462,9 @@ boards without FW89's battery reading (every SGOLD board but the S66, S65 and CX
 `platform/power/sgold_battery.c`) it runs the screen policy alone and answers the status request
 with -ENODEV. The SGOLD RAM image has no powerd; its input thread turns the light off after 15 s.
 
-## Start, boot screen and charge-only mode
+## Start, boot screen, charge-only and alarm mode
 
-`fw89_main` starts the UI right after powerd in both modes: `powerd_start()` has brought
+`fw89_main` starts the UI right after powerd in every mode: `powerd_start()` has brought
 the display up for the backlight, so the boot screen is on from that point. In a normal start the
 DSP, audiod and mediad start under it; `ui_started()` then lets it close (after at least 1.5 s),
 and only then does `fw89_main` print `fw89_main: ui <ret>`, so tests that wait for that line
@@ -475,6 +484,22 @@ mode powerd calls `power_charge_only()` before the rest of the start can run (D9
 isn't booted gated (`dsp_park()`); console `power: charge-only supplies <ret> dsp <ret>`. Switching
 on boots the DSP, which clocks it again, and the audio set-up writes 0x1D. Taking the charger out in
 charge-only mode switches off ("charger-removed", fact 26).
+
+**Alarm mode** (`POWERD_MODE_ALARM`) is a start by the RTC's alarm
+([hw/alarm-stock.md](hw/alarm-stock.md) facts 16-19; what the user sees is in
+[ui/README.md](ui/README.md#alarm)). The DSP, audiod and mediad start for the sound
+(`powerd_wait_sound()`); telephony and the rest wait in `powerd_wait_normal()`. The UI ends the mode
+with `POWERD_REQ_ALARM` 0: powerd switches off ("alarm"), or goes to charge-only mode with a charger
+in. `POWERD_REQ_SWITCH_ON` leads to the normal mode, as from charge-only mode. An alarm that rings in
+charge-only mode makes it alarm mode (`POWERD_REQ_ALARM` 1).
+
+- **No loop of starts:** `rtc_start()` disables the alarm that has fired before anything else runs.
+  The next one is armed by the UI only once it has read its alarms.
+- **A restart by FW89** (`power_restart()`) is a normal start, also when an alarm came due meanwhile:
+  the UI then rings it over the idle screen. After a crash or a watchdog reset in the second of an
+  alarm the phone is in alarm mode, as in the stock: the RTC doesn't tell whether it was off.
+- **The SGOLD's powerd** has no start modes: the alarm starts these phones too, and it rings in a
+  normal start.
 
 ## Charging supervision
 
@@ -787,7 +812,7 @@ wakes nothing itself. SGOLD boards have no deep sleep and don't write it.
 
 Debug builds only:
 - `fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off |
-  fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock N | load |
+  fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock|erase-suspend N | load |
   charge-log | vibrate STRENGTH MS` (`services/init/src/power_cmd.c`). A faked voltage restarts the
   gauge; faked values are marked `fake` in the battery line. `fake-temp` replaces the board
   temperature of the charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd
@@ -878,6 +903,9 @@ Debug builds only:
   backlight timing out on the charging screen, the pulse stopping and a key lighting it), switching
   on (the boot screen until mediad has started) and the charger taken out. Screenshots in
   `tmp/powerd-shots/`.
+- `test/emu/reminder_test.py` (`reminder`): the same for an appointment's reminder.
+- `test/emu/alarm_start_test.py` (`alarm-start`): the RTC's alarm armed at every switch-off, and starts
+  by it that ring, ask, switch on, snooze, go off unanswered or stay silent on an empty battery.
 - `test/emu/power_test.py`: the boot screen from right after powerd until the start is done; the
   UI's switch-off during playback through powerd (both shutdown steps, no assertion). Screenshots
   in `tmp/power-shots/`.

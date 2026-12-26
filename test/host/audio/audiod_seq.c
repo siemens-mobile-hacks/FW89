@@ -81,9 +81,9 @@ static int sink_end(void *ctx) {
 	return sink_gone() ? -ENOTCONN : direct.direct_end(ctx);
 }
 
-static void voice(void *ctx, unsigned int level) {
+static void voice(void *ctx, const struct player_voice *v) {
 	(void)ctx;
-	printf("voice=%d\n", level != 0);
+	printf("voice=%d\n", v->level != 0);
 }
 
 static void sleep_ms(long ms) {
@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
 		} else if (IS("output")) {
 			err = player_set_output(p, (unsigned int)n);
 		} else if (IS("call")) {
-			player_voice(p, n != 0);
+			player_voice(p, n != 0, AUDIOD_OUT_EARPIECE, false);
 		} else if (IS("decoded")) {
 			err = -1;
 			for (int w = 0; err && w < WAIT_MS; w += 5) {

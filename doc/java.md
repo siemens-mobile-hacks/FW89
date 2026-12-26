@@ -72,6 +72,9 @@ package a run fails with `-ENOPKG` and javad logs `no Java VM`.
 - **FW89's natives** are for the classes of `midp20.jar`; a CLDC program that declares them gets an
   `UnsatisfiedLinkError`. Each checks its arrays' types and lengths itself (`services/java/src/array.h`)
   and takes only descriptors it opened.
+- **Files:** a MIDlet can read, change and delete all of the user's own files on the phone and the card,
+  without a question. FW89's own files, other suites' record stores and everything outside the two
+  drives are closed to it ([java-siemens-api.md](java-siemens-api.md#files-the-stock-roots-on-fw89)).
 - **Class files** of version 45.3 to 48 load. A newer javac's output must be rewritten before it is
   preverified, as `build_midlets.py` does.
 - **The VM's own packages come from its ROM only:** `java.*`, `com.sun.cldc.*` and
@@ -173,11 +176,18 @@ has ended.
 
 ### Minimized
 
-A minimized run (END, or another app chosen in the switcher) goes on: the MIDlet isn't told, its
-threads, timers and frames continue, and nothing it draws is shown. Java's pause and resume call
-`fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run is hidden
-([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
+A minimized run (END, or another app chosen in the switcher) goes on, and nothing it draws is shown.
+Java's pause and resume call `fw89_java_shown()`, and javad drops its 52 MHz idle floor while the run
+is hidden ([sleep.md](sleep.md)). A call screen or the open switcher in front of Java doesn't count as
 minimized.
+
+**The MIDlet is told when something covers it**, so that a game can pause: its canvas gets
+`hideNotify()`, and `showNotify()` and a whole repaint when it is seen again. Minimized, a call, the
+switcher, a menu or dialog of the phone and an alarm count; a toast and the volume bar don't. The app
+manager decides it at each tick (`java_front()`) and sends `JAVA_REQ_FRONT`; `Display.front()` does the
+rest. While it is covered `isShown()` is false, `paint()` isn't called, a held key counts as released,
+and a screen set meanwhile is shown on return. Its threads, timers and `callSerially()` go on, and
+`pauseApp()` isn't called.
 
 ## What does not run, and why
 

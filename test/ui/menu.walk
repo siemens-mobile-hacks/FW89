@@ -1,0 +1,271 @@
+# SPDX-License-Identifier: MIT
+#
+# The main menu that the user changes, Other, speed dial and the picker of their targets
+# (doc/ui/README.md, "Main menu", "Targets", "Speed dial"). Host only (ctest ui.menu.<board>; shots
+# goldens/<board>/menu-NAME.png); the emulator's test is test/emu/menu_test.py.
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+key end
+expect home
+
+# The default: Contacts at 1; places without their app are empty, and only their key goes there.
+key center
+expect menu
+key 1
+expect contacts/contacts
+key soft_right
+expect menu
+key 9
+expect menu
+shot empty-place
+
+# Other: About, then by name.
+key star
+expect menu
+shot other
+key 1
+expect about/about
+key soft_right
+key soft_right
+
+# An installed app at 9: Centre on an empty place opens the picker.
+key 9
+key center
+expect mainmenu/target
+shot kinds
+key 1
+expect mainmenu/targets
+until model listed Duel
+shot apps
+type 78
+shot apps-search
+key soft_right
+key soft_right
+expect mainmenu/targets
+type 789
+key center
+expect menu
+shot puzzle
+key 9
+expect model/probe
+key soft_right
+expect menu
+
+# A page of Settings at 2, by search; Back from it returns to the menu.
+key 2
+key soft_left
+expect menu+sheet
+shot options-empty
+key center
+expect mainmenu/target
+key 2
+expect mainmenu/targets
+shot pages
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+shot page-equalizer
+key center
+expect menu
+key 2
+expect settings/equalizer
+key soft_right
+expect menu
+
+# An app of Other's put into the menu leaves Other; removed from it, it is there again.
+ui model place 2 app:alarm
+key end
+key center
+key star
+shot other-without-alarm
+key soft_right
+key 3
+expect alarm/alarm
+key soft_right
+key soft_left
+expect menu+sheet
+shot options
+key down
+key down
+key center
+expect menu+toast
+shot removed
+wait 3000
+key star
+shot other-with-alarm
+key soft_right
+
+# Moving a tile; * can't take it.
+key 9
+key soft_right
+expect menu
+key soft_left
+key down
+key center
+expect menu
+key up
+shot moving
+key soft_right
+expect menu
+key soft_left
+key down
+key center
+key up
+key center
+expect menu
+shot moved
+key 6
+expect model/probe
+key soft_right
+
+# A Java program, then everything after a restart.
+key 4
+key center
+key 1
+wait 200
+type 383
+shot java-search
+key center
+expect menu
+ui model restart
+key end
+key center
+key 4
+expect j2me/duel
+key soft_right
+key soft_right
+expect menu
+
+# What is gone is dimmed and says why; it comes back by itself.
+ui model puzzle off
+ui model duel off
+key end
+key center
+expect menu
+shot missing
+key 6
+expect menu+error
+shot missing-app
+key center
+key 4
+expect menu+error
+shot missing-java
+key center
+ui model puzzle on
+ui model duel on
+key end
+key center
+key 6
+expect model/probe
+key soft_right
+key 4
+expect j2me/duel
+key soft_right
+key soft_right
+expect menu
+
+# The same places in Settings.
+key end
+key center
+key hash
+expect settings/settings
+key soft_right
+expect menu
+ui model pages
+expect model/probe
+key end
+key center
+
+# The menu as it was at first.
+key soft_left
+key down
+key down
+key down
+key center
+expect menu+dialog
+shot reset
+key soft_left
+expect menu
+shot default
+key end
+expect home
+
+# Speed dial: an empty digit asks what it is for.
+key 5:long
+expect speeddial/target
+shot speed-kinds
+key 2
+expect speeddial/targets
+until model listed Duel
+type 789
+key center
+expect home+toast
+shot speed-saved
+wait 3000
+key 5:long
+expect model/probe
+key soft_right
+expect home
+key 6:long
+key 3
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key center
+expect home+toast
+wait 3000
+key 6:long
+expect settings/equalizer
+key soft_right
+expect home
+key 7:long
+key 1
+type 5550100
+key center
+expect home+toast
+wait 3000
+key center
+key star
+key 3
+expect speeddial/speed
+shot speed
+ui model puzzle off
+key end
+key center
+key star
+key 3
+expect speeddial/speed
+shot speed-missing
+key 5
+expect speeddial/speed+sheet
+shot speed-options
+key down
+key center
+expect speeddial/speed+dialog
+key soft_left
+expect speeddial/speed
+key end
+
+# In the dialler a digit that opens something stays a digit.
+key send
+expect dial
+key 6:long
+expect dial+toast
+shot dial-digit
+key end
+wait 3000
+key 7:long
+saw dial 5550100
+expect call

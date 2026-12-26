@@ -22,6 +22,7 @@ struct album_cover {
 struct scan {
 	struct mdxb *b;
 	unsigned root;
+	bool local; /* the root's file system keeps local time */
 	int depth, cover_rank;
 	struct {
 		DIR *d;
@@ -46,12 +47,26 @@ struct scan {
 /* clang-format off */
 static const char *const audio_ext[] = {
         ".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".wav", ".amr", ".awb", ".mid", ".midi", ".kar",
+        ".srt",
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
         ".flac", ".ogg", ".oga",
 #endif
 };
 static const char *const cover_names[] = {"cover.jpg", "folder.jpg", "front.jpg", "albumart.jpg",
         "cover.jpeg", "folder.jpeg", "cover.png", "folder.png", "front.png"};
+
+/* A tone and subtitles have the same extension. */
+static bool srt_tone(const char *path) {
+	char head[6];
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+
+	if (fd < 0)
+		return false;
+	bool tone = read(fd, head, sizeof(head)) == (ssize_t)sizeof(head) &&
+	            !memcmp(head, "SRTF\0", sizeof(head));
+	close(fd);
+	return tone;
+}
 
 static bool ext_is(const char *name, const char *ext) {
 	size_t n = strlen(name), k = strlen(ext);
@@ -554,6 +569,7 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 			if (s->root >= md->n_roots)
 				return finish(md);
 			strcpy(s->path, md->roots[s->root++]);
+			s->local = md->cfg.local_root && !strcmp(s->path, md->cfg.local_root);
 			int opened = push_dir(s);
 			if (opened < 0)
 				goto io_error;
@@ -617,7 +633,11 @@ int md_scan_step(struct mediad *md, unsigned budget) {
 			continue;
 		}
 		if (S_ISREG(st.st_mode)) {
+			if (s->local)
+				st.st_mtime = md->cfg.local_time(st.st_mtime);
 			md->stats.files++;
+			if (audio && ext_is(name, ".srt") && !srt_tone(s->path))
+				audio = false;
 			if (audio && mdxb_tracks(s->b) < md->cfg.max_tracks) {
 				char nm[256];
 				memcpy(nm, name, n + 1 < sizeof(nm) ? n + 1 : sizeof(nm));

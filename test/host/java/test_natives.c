@@ -24,8 +24,10 @@
 #include "keyscan.h"
 #include "m3g.h"
 #include "midi/midi.h"
+#include "path_rule.h"
 #include "path_text.h"
 #include "platform/display.h"
+#include "siemens_property.h"
 
 #include "../lib/check.h"
 
@@ -697,6 +699,150 @@ static void test_kinds(void) {
 	unlink(path);
 }
 
+/* --- What a MIDlet may open (path_rule.h) ------------------------------------------------------- */
+
+extern struct path_rule midp_rule;
+
+static void test_rule(void) {
+	const char *was = midp_rule.drives[1];
+	midp_rule.drives[1] = "/card";
+	static const struct {
+		const char *path;
+		char may[5]; /* of r(ead), w(rite), d(elete), m(ake a directory) */
+	} rows[] = {
+		/* The user's files, on both drives. */
+		{"/data/Pictures/a.jpg", "rwdm"},
+		{"/card/Music", "rwdm"},
+		{"/data/Other/../Pictures/./a.jpg", "rwdm"},
+		{"/data/fw89var2", "rwdm"},
+		{"/data/Games/fw89var", "rwdm"},
+		{"/data/fw89", "rwdm"},
+		/* A drive itself is only looked at. */
+		{"/data", "rm"},
+		{"/card/", "rm"},
+		{"/data/x/..", "rm"},
+		/* FW89's own folder, in every spelling the file systems take. */
+		{"/data/fw89var", "m"}, /* on the way to the suite's own; it is there */
+		{"/data/fw89var/settings/system", ""},
+		{"/data/FW89Var/settings/system", ""},
+		{"/data//fw89var//settings", ""},
+		{"/data/./fw89var/settings", ""},
+		{"/data/Pictures/../fw89var/settings", ""},
+		{"/data/../data/fw89var/settings", ""},
+		{"/card/../data/fw89var/settings", ""},
+		{"/../../data/fw89var/settings", ""},
+		{"/data/fw89var./settings", ""},
+		{"/data/fw89var .. /settings", ""},
+		{"/card/fw89var", ""},
+		{"/card/fw89var/logs/dmesg.log", ""},
+		{"/card/FW89VA~1/logs", ""},
+		{"/card/fw1a2b~2/logs", ""},
+		{"/data/fw89var/sms/../java/rms/Other/save.db", ""},
+		/* Its own record stores, and no other suite's. */
+		{"/data/fw89var/java/rms/Game/save.db", "rwdm"},
+		{"/data/fw89var/java/rms/Game/files/x", "rwdm"},
+		{"/data/fw89var/java/rms", "m"},
+		{"/data/fw89var/java/rms/Game2/save.db", ""},
+		{"/data/fw89var/java/rms/Game/../Other/save.db", ""},
+		{"/data/fw89var/java/nojit", ""},
+		{"/data/fw89var/java/options/Game", "r"},
+		{"/data/fw89var/java/options/Other", ""},
+		/* Outside the drives: only its jar and the .jad. */
+		{"/dev/data", ""},
+		{"/data/../dev/data", ""},
+		{"/cache/x", ""},
+		{"/config/x", ""},
+		{"/", ""},
+		{"/..", ""},
+		{"/database", ""},
+		{"/DATA/x", ""},
+		{"data/x", ""},
+		{"/rom/Game.jar", "r"},
+		{"/rom/Game.jad", "r"},
+		{"/rom/Game.txt", ""},
+		{"/rom/Other.jar", ""},
+	};
+	midp_set_suite("Game", "/rom/./Game.jar");
+	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+		char got[5] = "", path[128];
+		for (int use = PATH_READ; use <= PATH_MKDIR; use++) {
+			snprintf(path, sizeof(path), "%s", rows[i].path);
+			if (path_check(&midp_rule, path, (enum path_use)use) == 0)
+				strncat(got, &"rwdm"[use], 1);
+		}
+		if (strcmp(got, rows[i].may) != 0)
+			printf("%s: %s, not %s\n", rows[i].path, got, rows[i].may);
+		CHECK_STR(got, rows[i].may);
+	}
+	/* What is opened is what was checked. */
+	char path[] = "/data//Pictures/../Music/./a/";
+	CHECK_INT(path_check(&midp_rule, path, PATH_READ), 0);
+	CHECK_STR(path, "/data/Music/a");
+	midp_rule.drives[1] = was;
+}
+
+/* The natives on two drives of the test's, whose one is a folder beside a secret. */
+static void test_drives(void) {
+	char drive[80], var[128], settings[160], secret[128], song[128], names[64] = "";
+	struct path_rule was = midp_rule;
+	snprintf(drive, sizeof(drive), "%s/drive", dir);
+	snprintf(var, sizeof(var), "%s/fw89var", drive);
+	snprintf(settings, sizeof(settings), "%s/settings", var);
+	snprintf(secret, sizeof(secret), "%s/secret", dir);
+	snprintf(song, sizeof(song), "%s/song", drive);
+	CHECK(mkdir(drive, 0755) == 0 && mkdir(var, 0755) == 0);
+	close(open(settings, O_CREAT | O_WRONLY, 0644));
+	close(open(secret, O_CREAT | O_WRONLY, 0644));
+	close(open(song, O_CREAT | O_WRONLY, 0644));
+	midp_rule.drives[0] = drive;
+	midp_rule.drives[1] = "/nowhere";
+
+	const char *const kept[] = {settings, secret, var};
+	for (int i = 0; i < 3; i++) {
+		char way[200];
+		snprintf(way, sizeof(way), "%s/x/../../%s", drive, kept[i] + strlen(dir) + 1);
+		const char *const ways[] = {kept[i], way};
+		for (int k = 0; k < 2; k++) {
+			for (int mode = 1; mode <= 3; mode++) {
+				heap_free();
+				kni_params[1].o = string(ways[k]);
+				kni_params[2].i = mode;
+				CHECK_INT(Java_fw89_midp_Native_open(), -EACCES);
+			}
+			CHECK_INT(with_path(Java_fw89_midp_Native_remove, ways[k]), -EACCES);
+			CHECK_INT(with_path(Java_fw89_midp_Native_exists, ways[k]), -EACCES);
+			CHECK_INT(with_path(Java_fw89_midp_Native_mkdir, ways[k]), -EACCES);
+			CHECK_INT(with_path(Java_fw89_midp_Native_keyScan, ways[k]), -EACCES);
+			CHECK_INT(with_path(space_path, ways[k]), -EACCES);
+			CHECK_INT(stat_path(ways[k]), -EACCES);
+			CHECK_INT(rename_paths(ways[k], song), -EACCES);
+			CHECK_INT(rename_paths(song, ways[k]), -EACCES);
+			heap_free();
+			kni_params[1].o = string(ways[k]);
+			CHECK(Java_fw89_midp_Native_list() == NULL);
+		}
+		CHECK(there(kept[i]));
+	}
+	CHECK_INT(with_path(Java_fw89_midp_Native_remove, drive), -EACCES);
+
+	/* The drive lists the song and not the folder; the song is the program's to change. */
+	heap_free();
+	kni_params[1].o = string(drive);
+	struct object *l = Java_fw89_midp_Native_list();
+	CHECK(l && l->len == 1);
+	struct object *name = l && l->len ? ((struct object **)l->data)[0] : NULL;
+	for (int i = 0; name && i < name->len; i++)
+		names[i] = (char)((jchar *)name->data)[i];
+	CHECK_STR(names, "song");
+	CHECK_INT(with_path(Java_fw89_midp_Native_remove, song), 0);
+
+	midp_rule = was;
+	unlink(settings);
+	unlink(secret);
+	rmdir(var);
+	rmdir(drive);
+}
+
 /* --- The suite's name ---------------------------------------------------------------------------- */
 
 jobject Java_fw89_midp_Native_rmsDir(void);
@@ -727,6 +873,9 @@ static void test_suite(void) {
 	suite_is("Game.jar", JAVA_RMS_DIR "/Game/");
 	suite_is("GAME.JAR", JAVA_RMS_DIR "/GAME/");
 	suite_is("game.zip", JAVA_RMS_DIR "/game.zip/");
+	/* Not the folder of all suites' stores, nor that of Java's own files. */
+	suite_is("..jar", JAVA_RMS_DIR "/..jar/");
+	suite_is("...jar", JAVA_RMS_DIR "/...jar/");
 	/* What a version that kept the ending saved. */
 	old_dir = JAVA_RMS_DIR "/GAME.JAR";
 	suite_is("GAME.JAR", JAVA_RMS_DIR "/GAME.JAR/");
@@ -790,6 +939,38 @@ static void test_class_path(void) {
 	CHECK(memcmp(got, odd, sizeof(odd)) == 0);
 }
 
+/* --- Siemens' system properties ------------------------------------------------------------------ */
+
+static void test_siemens_properties(void) {
+	static const char *const same[][2] = {
+		{"com.siemens.IMEI", "350000000000006"},
+		{"com.siemens.mp.IMEI", "350000000000006"},
+		{"com.siemens.mp.imei", "350000000000006"},
+		{"COM.SIEMENS.imei", "350000000000006"},
+		{"com.siemens.OSVersion", "45"},
+		{"com.siemens.mp.osversion", "45"},
+		{"com.siemens.language", "en"},
+		{"com.siemens.mp.systemfolder.pictures", "0:/Pictures/"},
+		{"com.siemens.systemfolder.Pictures.Frames", "0:/Pictures/Frames/"},
+		{"com.siemens.mp.systemfolder.java.games", "0:/Games/"},
+		{"com.siemens.dateformat.long", "dd.MM.yyyy"},
+		{"com.siemens.mp.DateFormat", "EU"},
+		{"com.siemens.timeformat.short", "HH:mm"},
+	};
+	struct siemens_phone p = {.imei = "350000000000006", .version = "45", .language = "en", .h24 = true};
+	for (size_t i = 0; i < sizeof(same) / sizeof(same[0]); i++) {
+		const char *v = siemens_property(same[i][0], &p);
+		CHECK_STR(v ? v : "null", same[i][1]);
+	}
+	p.h24 = false;
+	CHECK_STR(siemens_property("com.siemens.timeformat.short", &p), "hh:mma");
+	static const char *const none[] = {"com.siemens.MCC", "com.siemens.mp.msisdn", "com.siemens.",
+	        "com.siemens.mp.", "com.siemens.IMEI2", "imei", "com.nokia.mid.imei",
+	        "com.siemens.mp.mp.imei"};
+	for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); i++)
+		CHECK(siemens_property(none[i], &p) == NULL);
+}
+
 /* --- The output buffer --------------------------------------------------------------------------- */
 
 static void test_output(void) {
@@ -840,13 +1021,16 @@ int main(int argc, char **argv) {
 	} tests[] = {
 	        {"draw", test_draw}, {"clear", test_clear}, {"background", test_background},
 	        {"sprite", test_sprite}, {"morph", test_morph}, {"skin", test_skin},
-	        {"inflate", test_inflate}, {"fill", test_fill}, {"paths", test_paths},
+	        {"inflate", test_inflate}, {"fill", test_fill}, {"rule", test_rule},
+	        {"drives", test_drives}, {"paths", test_paths},
 	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"suite", test_suite},
-	        {"list", test_list}, {"class_path", test_class_path}, {"output", test_output},
+	        {"list", test_list}, {"class_path", test_class_path},
+	        {"siemens_properties", test_siemens_properties}, {"output", test_output},
 	        {"output_rate", test_output_rate},
 	};
 	if (!mkdtemp(dir))
 		return 1;
+	midp_rule.drives[1] = dir; /* the files of the tests below */
 	for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
 		if (argc < 2 || strcmp(argv[1], tests[i].name) == 0)
 			tests[i].fn();

@@ -21,7 +21,8 @@ enum input {
 	PROSE,
 	SECRET,
 	LATIN, /* like PLAIN, for text of the GSM alphabet */
-	PHONE
+	PHONE,
+	NAME
 };
 
 struct prediction {
@@ -894,6 +895,10 @@ static struct ui_editor *make(const struct fw89_editor_def *def, enum input inpu
 		e->m.autocase = false;
 		mt_set_mode(&e->m, MT_LOWER);
 	}
+	if (input == NAME) {
+		e->m.names = true;
+		mt_recase(&e->m, false);
+	}
 	e->m.code = e->secret && def->digits;
 	e->m.phone = input == PHONE || e->m.code; /* no letters */
 	if (def->digits || e->m.phone)
@@ -936,6 +941,10 @@ fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, v
 
 fw89_screen *fw89_secret_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
 	return push(app, def, ctx, SECRET);
+}
+
+fw89_screen *fw89_name_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	return push(app, def, ctx, NAME);
 }
 
 fw89_screen *fw89_number_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {

@@ -24,10 +24,12 @@
 #include "audiod/service.h"
 #include "bus/bus.h"
 #include "cache.h"
+#include "call_tone.h"
 #include "fakeout.h"
 #include "player.h"
 #include "mp4.h"
 #include "settings/settings.h"
+#include "srt/srt.h"
 #include "tags/tags.h"
 
 #define PI 3.14159265358979323846
@@ -1846,19 +1848,69 @@ static bool active_call(void) {
 	return __atomic_load_n(&connected, __ATOMIC_SEQ_CST);
 }
 
+/* As telephony's event does, which wakes the service. */
+static void connect_call(struct bus *b, bool on) {
+	__atomic_store_n(&connected, on, __ATOMIC_SEQ_CST);
+	bus_send(b, BUS_EP_AUDIOD, AUDIOD_REQ_STATUS, NULL, 0);
+}
+
+static bool dialling; /* a call that isn't connected */
+
+static bool live_call(void) {
+	return __atomic_load_n(&dialling, __ATOMIC_SEQ_CST);
+}
+
 static bool voice_running(void) {
 	return __atomic_load_n(&routed, __ATOMIC_SEQ_CST);
 }
 
-static unsigned int voice_level;
+static unsigned int voice_level, voice_output, voice_muted;
 
-static void voice_route(void *ctx, unsigned int level) {
+static void voice_route(void *ctx, const struct player_voice *v) {
+	const unsigned int level = v->level;
 	struct fakeout *fo = ctx;
 
 	CHECK(!fo->running && !fo->midi_running);
 	CHECK(voice_running() || level);
 	__atomic_store_n(&voice_level, level, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&voice_output, v->output, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&voice_muted, v->muted, __ATOMIC_SEQ_CST);
 	__atomic_store_n(&routed, level != 0, __ATOMIC_SEQ_CST);
+}
+
+static struct player_tone tone_heard;  /* the last one started */
+static unsigned int tones, tone_state; /* 0 silent, 1 plays, 2 has ended by itself */
+
+static int tone_out(void *ctx, const struct player_tone *t) {
+	struct fakeout *fo = ctx;
+
+	if (!t) {
+		__atomic_store_n(&tone_state, 0, __ATOMIC_SEQ_CST);
+		return 0;
+	}
+	CHECK(!fo->running && !fo->midi_running);
+	CHECK(!__atomic_load_n(&tone_state, __ATOMIC_SEQ_CST));
+	tone_heard = *t;
+	__atomic_fetch_add(&tones, 1, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&tone_state, 1, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
+/* A second of 440 Hz, and one that is over at once. */
+static int stock_tone(unsigned int n, const uint8_t **data, size_t *size) {
+	static const uint8_t files[2][12] = {{'S', 'R', 'T', 'F', 0, 0, 4, 0, 0xB8, 1, 0xE8, 3},
+	        {'S', 'R', 'T', 'F', 0, 0, 4, 0, 0xB8, 1, 1, 0}};
+
+	if (!n || n > 2)
+		return -ENOENT;
+	*data = files[n - 1];
+	*size = sizeof(files[0]);
+	return 0;
+}
+
+static bool tone_active(void *ctx) {
+	(void)ctx;
+	return __atomic_load_n(&tone_state, __ATOMIC_SEQ_CST) == 1;
 }
 
 static int call_volume(struct bus *ui, int level, int delta) {
@@ -1867,15 +1919,35 @@ static int call_volume(struct bus *ui, int level, int delta) {
 	return call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
 }
 
+/* speaker and muted: 1, 0 or -1 for as it is. */
+static int call_switch(struct bus *ui, int speaker, int muted, struct audiod_status *st) {
+	struct audiod_msg m = {.u.call = {(int8_t)speaker, (int8_t)muted}};
+
+	return call(ui, AUDIOD_REQ_CALL, &m, sizeof(m.u.call), st);
+}
+
+static bool voice_is(unsigned int output, bool muted) {
+	return voice_running() && __atomic_load_n(&voice_output, __ATOMIC_SEQ_CST) == output &&
+	       __atomic_load_n(&voice_muted, __ATOMIC_SEQ_CST) == muted;
+}
+
 static bool mic_on;
 static unsigned int mic_starts, mic_stop_ms;
 
-static int mic_start(void *ctx, unsigned int rate) {
+static unsigned int mic_output;
+
+static int mic_start(void *ctx, unsigned int rate, unsigned int output) {
 	(void)ctx;
+	__atomic_store_n(&mic_output, output, __ATOMIC_SEQ_CST);
 	CHECK(rate == 8000 && !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
 	__atomic_fetch_add(&mic_starts, 1, __ATOMIC_SEQ_CST);
 	__atomic_store_n(&mic_on, true, __ATOMIC_SEQ_CST);
 	return 0;
+}
+
+static bool mic_on_output(unsigned int output) {
+	return __atomic_load_n(&mic_on, __ATOMIC_SEQ_CST) &&
+	       __atomic_load_n(&mic_output, __ATOMIC_SEQ_CST) == output;
 }
 
 static int mic_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms) {
@@ -1939,7 +2011,11 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	ops.capture_start = mic_start;
 	ops.capture_read = mic_read;
 	ops.capture_stop = mic_stop;
+	ops.tone = tone_out;
+	ops.tone_active = tone_active;
+	ops.stock_tone = stock_tone;
 	cfg.call_active = active_call;
+	cfg.call_live = live_call;
 	cfg.call_volume = 4;
 	cfg.out = &ops;
 	cfg.out_ctx = fo;
@@ -1950,6 +2026,182 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	cfg.accessory_poll_ms = 50;
 	cfg.headset = headset;
 	CHECK_INT(audiod_start(&cfg), 0);
+}
+
+/* In a connected call at the start and at the end. */
+static void test_call_routes(struct bus *ui) {
+	const uint8_t both = AUDIOD_FLAG_CALL_SPEAKER | AUDIOD_FLAG_CALL_MUTED;
+	struct audiod_status st;
+
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+	CHECK_INT(call_switch(ui, 1, -1, &st), 0);
+	CHECK((st.flags & both) == AUDIOD_FLAG_CALL_SPEAKER);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, false));
+	CHECK_INT(call_switch(ui, -1, 1, &st), 0);
+	CHECK((st.flags & both) == both);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, true));
+	/* A headset takes the call from the loudspeaker; the microphone stays off. */
+	set_accessory(AUDIOD_OUT_HEADSET);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_HEADSET, true));
+	CHECK((status(ui).flags & both) == AUDIOD_FLAG_CALL_MUTED);
+	CHECK_INT(call_switch(ui, 1, 0, &st), 0);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, false));
+	CHECK_INT(call_switch(ui, 0, -1, &st), 0);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_HEADSET, false));
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+	/* On hold they are kept, after the call they are not. */
+	CHECK_INT(call_switch(ui, 1, 1, &st), 0);
+	__atomic_store_n(&dialling, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
+	WAIT_UNTIL(!voice_running());
+	CHECK((status(ui).flags & both) == both);
+	connect_call(ui, true);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, true));
+	__atomic_store_n(&dialling, false, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
+	WAIT_UNTIL(!voice_running());
+	WAIT_UNTIL(!(status(ui).flags & both));
+	CHECK_INT(call_switch(ui, 1, 1, &st), -ENOTCONN);
+	/* Chosen while it was dialled. */
+	__atomic_store_n(&dialling, true, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_switch(ui, 1, -1, &st), 0);
+	connect_call(ui, true);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_SPEAKER, false));
+	__atomic_store_n(&dialling, false, __ATOMIC_SEQ_CST);
+	CHECK_INT(call_switch(ui, 0, -1, &st), 0);
+	WAIT_UNTIL(voice_is(AUDIOD_OUT_EARPIECE, false));
+}
+
+static void call_state(struct bus *tel, uint8_t state, uint8_t cause) {
+	const struct telephony_call c = {.state = state, .cause = cause};
+
+	__atomic_store_n(&dialling, state != TELEPHONY_CALL_NONE && state != TELEPHONY_CALL_ENDED,
+	        __ATOMIC_SEQ_CST);
+	CHECK(bus_publish(tel, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, &c, sizeof(c)) > 0);
+}
+
+static bool tone_is(enum call_tone tone, unsigned int n) {
+	return __atomic_load_n(&tones, __ATOMIC_SEQ_CST) == n &&
+	       __atomic_load_n(&tone_state, __ATOMIC_SEQ_CST) == 1 &&
+	       tone_heard.words == call_tone_def(tone)->words;
+}
+
+static bool tone_silent(void) {
+	return !__atomic_load_n(&tone_state, __ATOMIC_SEQ_CST);
+}
+
+/* In a connected call at the start and at the end; nothing plays. */
+static void test_call_tones(struct bus *ui) {
+	struct bus *tel = bus_open(BUS_EP_TEST1, 0);
+	struct audiod_status st;
+	unsigned int n = tones;
+
+	CHECK(tel != NULL);
+	call_state(tel, TELEPHONY_CALL_ACTIVE, 0);
+	/* A second caller, into the call's own route; the tone moves with the call. */
+	call_state(tel, TELEPHONY_CALL_WAITING, 0);
+	WAIT_UNTIL(tone_is(CALL_TONE_WAITING, n + 1));
+	CHECK(tone_heard.output == AUDIOD_OUT_EARPIECE && tone_heard.target == SRT_TARGET_DSP);
+	CHECK(tone_heard.step == status(ui).call_volume);
+	CHECK_INT(call_switch(ui, 1, -1, &st), 0);
+	WAIT_UNTIL(tone_is(CALL_TONE_WAITING, n + 2) && voice_is(AUDIOD_OUT_SPEAKER, false));
+	CHECK_INT(call_switch(ui, 0, -1, &st), 0);
+	WAIT_UNTIL(tone_is(CALL_TONE_WAITING, n + 3) && voice_is(AUDIOD_OUT_EARPIECE, false));
+	call_state(tel, TELEPHONY_CALL_ACTIVE, 0);
+	WAIT_UNTIL(tone_silent());
+	/* The end's tone: after the call's route has gone, where it was; the same event again and the
+	 * call's record going away don't touch it. */
+	call_state(tel, TELEPHONY_CALL_ENDED, 41);
+	connect_call(ui, false);
+	WAIT_UNTIL(tone_is(CALL_TONE_DROPPED, n + 4) && !voice_running());
+	CHECK(tone_heard.output == AUDIOD_OUT_EARPIECE);
+	call_state(tel, TELEPHONY_CALL_ENDED, 41);
+	call_state(tel, TELEPHONY_CALL_NONE, 0);
+	sleep_ms(100);
+	CHECK(tone_is(CALL_TONE_DROPPED, n + 4));
+	__atomic_store_n(&tone_state, 2, __ATOMIC_SEQ_CST); /* it has played */
+	WAIT_UNTIL(tone_silent());
+	/* A call on the loudspeaker that fails sounds there, at the stock's level for it. */
+	call_state(tel, TELEPHONY_CALL_DIALING, 0);
+	CHECK_INT(call_switch(ui, 1, -1, &st), 0);
+	call_state(tel, TELEPHONY_CALL_ENDED, 17);
+	WAIT_UNTIL(tone_is(CALL_TONE_BUSY, n + 5));
+	CHECK(tone_heard.output == AUDIOD_OUT_SPEAKER && tone_heard.step == 2);
+	/* The next call ends it. */
+	call_state(tel, TELEPHONY_CALL_DIALING, 0);
+	WAIT_UNTIL(tone_silent());
+	call_state(tel, TELEPHONY_CALL_ALERTING, 0);
+	WAIT_UNTIL(tone_is(CALL_TONE_RINGING, n + 6));
+	call_state(tel, TELEPHONY_CALL_ACTIVE, 0);
+	connect_call(ui, true);
+	WAIT_UNTIL(tone_silent() && voice_running());
+	/* The user hangs up: nothing. */
+	call_state(tel, TELEPHONY_CALL_ENDED, 0);
+	sleep_ms(100);
+	CHECK(tones == n + 6 && tone_silent());
+	bus_close(tel);
+}
+
+static void test_call_tone_causes(void) {
+	const struct telephony_call dialled = {.state = TELEPHONY_CALL_DIALING};
+	struct telephony_call rings = {.state = TELEPHONY_CALL_ALERTING};
+	static const uint8_t none[] = {0, 16, 22, 30, 31}, congestion[] = {34, 42, 44, 49, 58};
+
+	for (unsigned int from = TELEPHONY_CALL_NONE; from <= TELEPHONY_CALL_WAITING_HELD; from++)
+		for (unsigned int cause = 0; cause < 128; cause++) {
+			const struct telephony_call c = {
+			        .state = TELEPHONY_CALL_ENDED, .cause = (uint8_t)cause};
+			const bool talked = from >= TELEPHONY_CALL_ACTIVE;
+			enum call_tone want = CALL_TONE_FAILED;
+
+			if (memchr(none, (int)cause, sizeof(none)) || from == TELEPHONY_CALL_NONE ||
+			        from == TELEPHONY_CALL_INCOMING || from == TELEPHONY_CALL_ENDED)
+				want = CALL_TONE_NONE;
+			else if (cause == 17)
+				want = CALL_TONE_BUSY;
+			else if (cause == 41 || (cause == 47 && talked))
+				want = talked ? CALL_TONE_DROPPED : CALL_TONE_CONGESTION;
+			else if (memchr(congestion, (int)cause, sizeof(congestion)))
+				want = CALL_TONE_CONGESTION;
+			struct telephony_call was = {.state = (uint8_t)from};
+			CHECK_INT(call_tone_for(&was, &c), want);
+			was.cause = 1; /* the network has said so in the call */
+			CHECK_INT(
+			        call_tone_for(&was, &c), from == TELEPHONY_CALL_ACTIVE ? CALL_TONE_NONE : want);
+		}
+	CHECK_INT(call_tone_for(&dialled, &rings), CALL_TONE_RINGING);
+	rings.inband = 1; /* the network's own */
+	CHECK_INT(call_tone_for(&dialled, &rings), CALL_TONE_NONE);
+	/* A second number while the first call is held. */
+	struct telephony_call second = {.state = TELEPHONY_CALL_DIALING_HELD}, held = {.state = TELEPHONY_CALL_HELD};
+	rings = (struct telephony_call){.state = TELEPHONY_CALL_ALERTING_HELD};
+	CHECK_INT(call_tone_for(&held, &second), CALL_TONE_NONE);
+	CHECK_INT(call_tone_for(&second, &rings), CALL_TONE_RINGING);
+	CHECK_INT(call_tone_for(&second, &held), CALL_TONE_NONE);
+	held.cause = 17;
+	CHECK_INT(call_tone_for(&rings, &held), CALL_TONE_BUSY);
+	second.state = TELEPHONY_CALL_ACTIVE;
+	CHECK_INT(call_tone_for(&second, &held), CALL_TONE_NONE);
+	rings.inband = 1;
+	CHECK_INT(call_tone_for(&second, &rings), CALL_TONE_NONE);
+	for (enum call_tone t = CALL_TONE_NONE + 1; t < CALL_TONES; t++) {
+		const struct call_tone_def *d = call_tone_def(t);
+		struct srt_reader r;
+		struct srt_event ev;
+		unsigned int notes = 0, ms = 0;
+		int got;
+
+		srt_reader_init(&r, (const uint8_t *)d->words, d->n);
+		while (notes < 100 && (got = srt_next(&r, &ev)) == 1 && ev.type == SRT_EV_NOTE) {
+			notes++;
+			ms += ev.duration;
+		}
+		CHECK(d->endless ? notes == 100
+		                 : got == 1 && ev.type == SRT_EV_END && ms >= 1200 && ms <= 6000);
+		CHECK(d->level >= 1 && d->level <= AUDIOD_CALL_VOLUME_MAX);
+	}
 }
 
 static void test_service(void) {
@@ -1998,9 +2250,16 @@ static void test_service(void) {
 	CHECK_INT(call(other, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	bus_close(other);
 
+	/* The stock's own tones, by number. */
+	struct audiod_open open = {0};
+	CHECK_INT(status(ui).stock_tones, 2);
+	CHECK_INT(audiod_client_open(ui, AUDIOD_STOCK_TONE "3", 0, 0, 0, CALL_MS), -ENOENT);
+	CHECK_INT(audiod_client_open_slot(ui, AUDIOD_STOCK_TONE "1", &open, &st, CALL_MS), 0);
+	CHECK(st.format == TAGS_FMT_SRT && st.duration_ms == 996 && st.sample_rate == 44100);
+
 	/* A path longer than one message, in parts. The DAC plays its first 200 ms and waits:
 	 * the 2 s track stays the current one, playing, until the seek below. */
-	struct audiod_open open = {.play = 1};
+	open.play = 1;
 	struct audiod_status opened = {0};
 	fakeout_limit(&fo, 9600);
 	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, CALL_MS), 0);
@@ -2169,14 +2428,14 @@ static void test_service(void) {
 	/* Releasing an idle call must not start a zero-rate PCM stream.
 	 * Wait for a second route to bracket the output thread's idle pass. */
 	unsigned idle_starts = fo.starts;
-	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, true);
 	WAIT_UNTIL(voice_running());
-	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
 	WAIT_UNTIL(!voice_running());
-	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, true);
 	WAIT_UNTIL(voice_running());
 	CHECK(fo.starts == idle_starts);
-	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
 	WAIT_UNTIL(!voice_running());
 	/* A connected call preempts PCM and keeps media out until release. The DAC holds the
 	 * track's first block until the call connects, so the track can't end unseen. */
@@ -2185,18 +2444,18 @@ static void test_service(void) {
 	WAIT_UNTIL(fo.running);
 	CHECK(fo.running);
 	fakeout_unlimit(&fo);
-	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, true);
 	WAIT_UNTIL(voice_running());
 	CHECK(status(ui).state == AUDIOD_STOPPED);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
 	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), -EBUSY);
 	fakeout_limit(&fo, 0);
-	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
 	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, CALL_MS), 0);
 	WAIT_UNTIL(!voice_running() && fo.running);
 	CHECK(!voice_running() && fo.running);
 	fakeout_unlimit(&fo);
-	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, true);
 	WAIT_UNTIL(voice_running());
 	CHECK(voice_running());
 	/* The call's own level: the phone's default, stepped within 1-5, apart from the music's. */
@@ -2213,6 +2472,8 @@ static void test_service(void) {
 	CHECK(status(ui).call_volume == 4);
 	CHECK_INT(call_volume(ui, 2, 0), 0);
 	CHECK(voice_running() && status(ui).volume == music);
+	test_call_routes(ui);
+	test_call_tones(ui);
 	bus_close(ui);
 	audiod_stop();
 	CHECK(!voice_running());
@@ -2274,6 +2535,22 @@ static void test_capture_timeout(void) {
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
 
+	/* A headset plugged in and pulled moves the capture to its microphone and back. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
+	set_accessory(AUDIOD_OUT_HEADSET);
+	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_HEADSET));
+	CHECK(mic_on_output(AUDIOD_OUT_HEADSET) && !audiod_capture_ended(c));
+	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
+	CHECK(mic_on_output(AUDIOD_OUT_SPEAKER) && !audiod_capture_ended(c));
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	audiod_capture_unref(c);
+	mic_starts = 1;
+
 	c = audiod_capture_create(8000, 4);
 	m.u.capture.capture = (uintptr_t)c;
 	__atomic_store_n(&hold_service, true, __ATOMIC_SEQ_CST);
@@ -2299,6 +2576,17 @@ static void test_capture_timeout(void) {
 	bus_close(ui);
 	audiod_stop();
 	fakeout_free(&fo);
+}
+
+/* The output's step for what a rising ringtone has reached after ms, a level lasting level_ms. */
+static unsigned int rising_step(long ms, long level_ms) {
+	int16_t db[AUDIOD_STEPS + 1];
+	struct audiod_volume v;
+	const long level = 1 + ms / level_ms;
+
+	steps(db);
+	audiod_volume_map(db, (unsigned int)(level < 20 ? level : 20), &v);
+	return v.step;
 }
 
 /* Ringing: playback pauses and goes on where it was, with its successor; its clients see no other
@@ -2363,7 +2651,15 @@ static void test_ring(void) {
 
 	/* Paused by the user, it stays so. A finite tone gives way to playback. */
 	CHECK_INT(call(ui, AUDIOD_REQ_PAUSE, NULL, 0, NULL), 0);
-	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, AUDIOD_RING_RISING, CALL_MS), 0);
+	const long rise = now_ms();
+	starts = fo.starts;
+	CHECK_INT(audiod_client_ring(ui, NULL, 0, 20, -1, AUDIOD_RING_RISING, CALL_MS), 0);
+	WAIT_UNTIL(fo.starts > starts);
+	CHECK(fo.step <= rising_step(now_ms() - rise, 815));
+	sleep_ms(6000);
+	CHECK(fo.step <= rising_step(now_ms() - rise, 815));
+	WAIT_UNTIL(fo.step >= rising_step(5500, 817));
+	CHECK(now_ms() - rise < 9000); /* all 20 after 15.5 s */
 	ring_off(ui, AUDIOD_RING_RESUME);
 	CHECK(status(ui).state == AUDIOD_PAUSED);
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, 2, 0, CALL_MS), 0);
@@ -2733,6 +3029,7 @@ int main(int argc, char **argv) {
 	test_player_midi_bank();
 	test_player_no_synth();
 	test_player_realtime();
+	test_call_tone_causes();
 	test_service();
 	test_capture_timeout();
 	return check_result("test_audiod");

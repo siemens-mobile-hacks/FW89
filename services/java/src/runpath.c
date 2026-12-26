@@ -51,6 +51,21 @@ bool java_run_jar_get(char *out, size_t len) {
 	return ok;
 }
 
+static struct java_locale locale;
+
+void java_locale_set(struct java_locale l) {
+	pthread_mutex_lock(&lock);
+	locale = l;
+	pthread_mutex_unlock(&lock);
+}
+
+struct java_locale java_locale_get(void) {
+	pthread_mutex_lock(&lock);
+	struct java_locale l = locale;
+	pthread_mutex_unlock(&lock);
+	return l;
+}
+
 const struct java_library_ops *java_library;
 
 void java_set_library_ops(const struct java_library_ops *ops) {

@@ -16,8 +16,10 @@
 
 #include <fw89/contacts.h>
 #include <fw89/fs.h>
+#include <fw89/system/target.h>
 #include <fw89/timer.h>
 
+#include "sdk_port.h"
 #include "vcard.h"
 
 #define NO_ID       0
@@ -31,8 +33,10 @@ struct entry {
 	uint32_t off;
 	uint32_t key[FW89_CONTACT_NUMBERS];
 	uint16_t id, len;
+	uint8_t month, day; /* the birthday, as in struct fw89_birthday */
+	int16_t remind;
 };
-_Static_assert(sizeof(struct entry) == 20, "contact index");
+_Static_assert(sizeof(struct entry) == 24, "contact index");
 
 #define KEY_DIGITS 10000000u
 #define KEY_COUNT  24
@@ -119,7 +123,11 @@ static int store_path(char path[128]) {
 	return fw89_fs_app_path("contacts", "vcf", path, 128);
 }
 
-static void set_keys(struct entry *e, const struct fw89_contact *c) {
+static void set_keys(
+        struct entry *e, const struct fw89_contact *c, const struct fw89_birthday *b) {
+	e->month = b->month;
+	e->day = b->day;
+	e->remind = b->remind;
 	for (unsigned i = 0; i < FW89_CONTACT_NUMBERS; i++)
 		e->key[i] = key_of(c->numbers[i].number);
 }
@@ -158,7 +166,7 @@ static int scan(int fd, struct entry **into, unsigned *count, uint32_t *end) {
 			struct entry *e = &list[n];
 			*e = (struct entry){.off = r->start};
 			e->len = (uint16_t)len;
-			set_keys(e, &c);
+			set_keys(e, &c, &r->birthday);
 		}
 		n++;
 	}
@@ -264,8 +272,8 @@ static int store_open(void) {
 	return fd < 0 ? -errno : fd;
 }
 
-/* The card at off of an open file. */
-static int read_card(int fd, uint32_t off, struct fw89_contact *out) {
+/* The card at off of an open file; b may be NULL. */
+static int read_card(int fd, uint32_t off, struct fw89_contact *out, struct fw89_birthday *b) {
 	if (lseek(fd, (off_t)off, SEEK_SET) < 0)
 		return -errno;
 	struct vcard_reader *r = malloc(sizeof(*r) + VCARD_BLOCK);
@@ -273,6 +281,8 @@ static int read_card(int fd, uint32_t off, struct fw89_contact *out) {
 		return -ENOMEM;
 	vcard_reader_init(r, fd, off, (uint8_t *)(r + 1), VCARD_BLOCK);
 	int rc = vcard_next(r, out);
+	if (b)
+		*b = r->birthday;
 	free(r);
 	return rc > 0 ? 0 : rc ? rc : -EBADMSG;
 }
@@ -286,7 +296,7 @@ uint32_t fw89_contact_generation(void) {
 	return generation;
 }
 
-int fw89_contact_get(uint32_t id, struct fw89_contact *out) {
+static int get(uint32_t id, struct fw89_contact *out, struct fw89_birthday *b) {
 	int rc = load();
 	if (rc)
 		return rc;
@@ -296,9 +306,43 @@ int fw89_contact_get(uint32_t id, struct fw89_contact *out) {
 	int fd = store_open();
 	if (fd < 0)
 		return fd;
-	rc = read_card(fd, e->off, out);
+	rc = read_card(fd, e->off, out, b);
 	close(fd);
 	out->id = id;
+	return rc;
+}
+
+int fw89_contact_get(uint32_t id, struct fw89_contact *out) {
+	return get(id, out, NULL);
+}
+
+int fw89_contact_birthday(uint32_t id, struct fw89_birthday *out) {
+	struct fw89_contact c;
+	return get(id, &c, out);
+}
+
+int fw89_contact_born(unsigned month, unsigned day, uint32_t *ids, unsigned max) {
+	int rc = load();
+	if (rc)
+		return rc;
+	unsigned n = 0;
+	for (unsigned i = 0; month && i < ncards; i++)
+		if (cards[i].month == month && cards[i].day == day) {
+			if (n < max)
+				ids[n] = cards[i].id;
+			n++;
+		}
+	return (int)n;
+}
+
+int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void *ctx), void *ctx) {
+	int rc = load();
+	for (unsigned i = 0; !rc && i < ncards; i++) {
+		const struct entry *e = &cards[i];
+		const struct fw89_birthday b = {.month = e->month, .day = e->day, .remind = e->remind};
+		if (b.month && b.remind >= 0)
+			each(e->id, &b, ctx);
+	}
 	return rc;
 }
 
@@ -324,13 +368,19 @@ static bool starts(const char *name, const char *query) {
 	return true;
 }
 
-static bool found(const struct fw89_contact *c, const char *query, bool numbers) {
+bool fw89_name_matches(const char *name, const char *query) {
 	bool word = true;
-	for (const char *s = c->name; *s; s++) {
+	for (const char *s = name; *s; s++) {
 		if (word && starts(s, query))
 			return true;
 		word = strchr(" -.,(\"'/", *s) != NULL;
 	}
+	return false;
+}
+
+static bool found(const struct fw89_contact *c, const char *query, bool numbers) {
+	if (fw89_name_matches(c->name, query))
+		return true;
 	for (unsigned i = 0; numbers && i < FW89_CONTACT_NUMBERS; i++)
 		if (strstr(c->numbers[i].number, query))
 			return true;
@@ -397,7 +447,7 @@ int fw89_contact_find(const char *number, char *name, size_t len, uint32_t *id) 
 			continue;
 		if (fd < 0 && (fd = store_open()) < 0)
 			return fd;
-		if ((rc = read_card(fd, e->off, &c)))
+		if ((rc = read_card(fd, e->off, &c, NULL)))
 			break;
 		unsigned mine = 0;
 		for (unsigned k = 0; k < FW89_CONTACT_NUMBERS; k++) {
@@ -463,16 +513,17 @@ struct slot {
 	char *name, *text;
 };
 
-static int make_text(struct slot *s, const struct fw89_contact *c) {
+static int make_text(
+        struct slot *s, const struct fw89_contact *c, const struct fw89_birthday *b) {
 	char buf[VCARD_MAX];
-	int len = vcard_write(c, buf, sizeof(buf));
+	int len = vcard_write(c, b, buf, sizeof(buf));
 	if (len < 0)
 		return len;
 	if (!(s->text = malloc((size_t)len)))
 		return -ENOMEM;
 	memcpy(s->text, buf, (size_t)len);
 	s->e.len = (uint16_t)len;
-	set_keys(&s->e, c);
+	set_keys(&s->e, c, b);
 	return 0;
 }
 
@@ -603,7 +654,7 @@ static int place(const char *name, unsigned *out) {
 	while (lo < hi) {
 		struct fw89_contact c;
 		unsigned mid = (lo + hi) / 2;
-		if ((rc = read_card(fd, cards[mid].off, &c)))
+		if ((rc = read_card(fd, cards[mid].off, &c, NULL)))
 			break;
 		if (tx_collate(c.name, name) <= 0)
 			lo = mid + 1;
@@ -617,7 +668,11 @@ static int place(const char *name, unsigned *out) {
 }
 
 int fw89_contact_save(struct fw89_contact *c) {
-	int rc = check(c);
+	return fw89_contact_save_birthday(c, NULL);
+}
+
+int fw89_contact_save_birthday(struct fw89_contact *c, const struct fw89_birthday *b) {
+	int rc = b && !vcard_birthday_ok(b) ? -EINVAL : check(c);
 	if (!rc)
 		rc = job ? -EBUSY : load();
 	if (rc)
@@ -628,10 +683,13 @@ int fw89_contact_save(struct fw89_contact *c) {
 	if (!old && ncards == FW89_CONTACTS_MAX)
 		return -E2BIG;
 	unsigned at, n = 0;
-	if ((rc = place(c->name, &at)))
+	struct fw89_birthday was = {.remind = -1};
+	if (!b && old && old->month)
+		rc = fw89_contact_birthday(c->id, &was);
+	if (rc || (rc = place(c->name, &at)))
 		return rc;
 	struct slot *list = calloc(ncards + 1, sizeof(*list)), new = {.e.id = old ? old->id : new_id()};
-	rc = list ? make_text(&new, c) : -ENOMEM;
+	rc = list ? make_text(&new, c, b ? b : &was) : -ENOMEM;
 	for (unsigned i = 0; !rc && i <= ncards; i++) {
 		if (i == at)
 			list[n++] = new;
@@ -687,6 +745,7 @@ struct fw89_contact_job {
 	uint32_t generation;
 	struct slot *list;
 	unsigned n, cap, own; /* own: contacts of the phone listed */
+	bool changed;         /* a contact of the phone got a birthday */
 	struct fw89_contact c;
 	struct fw89_contact_import out;
 	struct vcard_reader r;
@@ -699,6 +758,23 @@ static uint32_t hash_of(const struct fw89_contact *c) {
 		h = vcard_crc32(h, c->numbers[i].number, strlen(c->numbers[i].number) + 1);
 	h = vcard_crc32(h, c->email, strlen(c->email) + 1);
 	return vcard_crc32(h, c->note, strlen(c->note));
+}
+
+/* A known contact gets the birthday it lacks: s is its place in the list. */
+static int add_birthday(fw89_contact_job *j, struct slot *s) {
+	if (!j->r.birthday.month || s->e.month)
+		return 0;
+	j->changed = true;
+	if (s->text) {
+		free(s->text);
+		s->text = NULL;
+		return make_text(s, &j->c, &j->r.birthday);
+	}
+	struct fw89_contact c;
+	int fd = store_open(), rc = fd < 0 ? fd : read_card(fd, s->e.off, &c, NULL);
+	if (fd >= 0)
+		close(fd);
+	return rc ? rc : make_text(s, &c, &j->r.birthday);
 }
 
 /* Lists j->c after the contacts with a name up to its own. */
@@ -715,12 +791,12 @@ static int put_slot(fw89_contact_job *j, struct slot *s) {
 	}
 	s->hash = hash_of(&j->c);
 	if (j->phase == READ) {
-		set_keys(&s->e, &j->c);
+		set_keys(&s->e, &j->c, &j->r.birthday);
 		for (unsigned i = lo; i > 0 && !strcmp(j->list[i - 1].name, j->c.name); i--)
 			if (j->list[i - 1].hash == s->hash &&
 			        !memcmp(j->list[i - 1].e.key, s->e.key, sizeof(s->e.key))) {
 				j->out.known++;
-				return 0;
+				return add_birthday(j, &j->list[i - 1]);
 			}
 		if (j->n == FW89_CONTACTS_MAX)
 			return -E2BIG;
@@ -734,7 +810,7 @@ static int put_slot(fw89_contact_job *j, struct slot *s) {
 	}
 	if (!(s->name = strdup(j->c.name)))
 		return -ENOMEM;
-	int rc = j->phase == READ ? make_text(s, &j->c) : 0;
+	int rc = j->phase == READ ? make_text(s, &j->c, &j->r.birthday) : 0;
 	if (rc) {
 		free(s->name);
 		return rc;
@@ -783,10 +859,10 @@ static int read_piece(fw89_contact_job *j, int fd) {
 		read_from(j, READ);
 		return 1;
 	}
-	if (!j->out.added)
+	if (!j->out.added && !j->changed)
 		return j->out.known ? 0 : -EBADMSG;
 	for (unsigned i = 0; i < j->n; i++)
-		if (j->list[i].text)
+		if (!j->list[i].e.id)
 			j->list[i].e.id = new_id();
 	j->phase = WRITE;
 	rc = write_begin(&j->w, j->list, j->n);

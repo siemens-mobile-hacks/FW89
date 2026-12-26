@@ -78,6 +78,23 @@ static void check_headset(const char *before, const char *now, bool tx, int want
 	}
 }
 
+/* Which headset, and how long AC_TX was held low for it. */
+static void check_type_tx(const char *code, bool tx, int want, unsigned low_ms, const char *what) {
+	set(code, tx);
+	accessory_detect();
+	tx_low_ms = 0;
+	int got = accessory_headset_type();
+	if (got != want || tx_low_ms != low_ms || tx_config != 0x123) {
+		fprintf(stderr, "%s (%s): type %d after %u ms, TX %x\n", what, code, got, tx_low_ms,
+		        (unsigned)tx_config);
+		failures++;
+	}
+}
+
+static void check_type(const char *code, int want, unsigned low_ms, const char *what) {
+	check_type_tx(code, true, want, low_ms, what);
+}
+
 /* The SCCU sleep's cable veto (D86): the UART peers only. */
 static void check_uart(const char *code, bool tx, enum accessory_kind kind, bool want, const char *what) {
 	/* The accessory before it is long gone. */
@@ -149,6 +166,10 @@ int main(void) {
 	check_headset("T0T1", "T0T0", false, PRESSED, "mono headset, button");
 	check_headset("T0T0", "T0T1", true, IN, "mono headset, button let go");
 	check_headset("T0T0", "0111", true, GONE, "mono headset pulled");
+	check_type("T10T", ACCESSORY_STEREO_HEADSET, 0, "stereo headset");
+	check_type("T0T0", ACCESSORY_MONO_HEADSET, 0, "mono headset");
+	check_type("T00T", ACCESSORY_STEREO_HEADSET, 0, "stereo headset, button");
+	check_type("T0T1", ACCESSORY_MONO_HEADSET, 0, "mono headset, button");
 	check("1000", true, ACCESSORY_OTHER, "data cable");
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
@@ -193,6 +214,22 @@ int main(void) {
 	check_headset("TT01", "0011", true, GONE, "mono headset pulled");
 	check_headset("0T00", "0T01", true, IN, "stereo headset, button let go");
 	check("TT0T", true, ACCESSORY_HEADSET, "music cable");
+	check("0011", true, ACCESSORY_NONE, "none");
+	check_type("TT0T", ACCESSORY_MUSIC_CABLE, 10, "music cable");
+	check_type("TT0T", ACCESSORY_MUSIC_CABLE, 0, "music cable, asked already");
+	check_type("0T01", ACCESSORY_STEREO_HEADSET, 0, "stereo headset");
+	check_type("TT01", ACCESSORY_MONO_HEADSET, 10, "mono headset");
+	check_type("TT00", ACCESSORY_MONO_HEADSET, 0, "mono headset, button");
+	check_type("TT01", ACCESSORY_MONO_HEADSET, 0, "mono headset, button let go");
+	check("0011", true, ACCESSORY_NONE, "none");
+	check_type("TT0T", ACCESSORY_MUSIC_CABLE, 10, "music cable after the mono headset");
+	/* Read while a character goes out. */
+	check("0011", true, ACCESSORY_NONE, "none");
+	check_type_tx("TT01", false, ACCESSORY_MONO_HEADSET, 10, "mono headset, TX low");
+	check_type_tx("TT01", false, ACCESSORY_MONO_HEADSET, 0, "mono headset, TX low, known");
+	check("0011", true, ACCESSORY_NONE, "none");
+	check_type_tx("0T01", false, ACCESSORY_STEREO_HEADSET, 0, "stereo headset, TX low");
+	check_type("TT01", ACCESSORY_MONO_HEADSET, 10, "mono headset in the stereo one's place");
 	check("TT0T", false, ACCESSORY_OTHER, "music cable (reads as the USB cable)");
 	check("1000", false, ACCESSORY_OTHER, "data cable");
 	check("000T", true, ACCESSORY_OTHER, "TTY");

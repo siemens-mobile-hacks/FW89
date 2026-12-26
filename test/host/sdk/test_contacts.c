@@ -281,6 +281,79 @@ static void storing(void) {
 	CHECK(!memcmp(&c, &d, sizeof(c)));
 }
 
+static struct fw89_birthday reminded[8];
+static unsigned reminded_n;
+
+static void remind(uint32_t id, const struct fw89_birthday *b, void *ctx) {
+	(void)id;
+	(void)ctx;
+	if (reminded_n < 8)
+		reminded[reminded_n++] = *b;
+}
+
+static void birthdays(void) {
+	static const struct {
+		const char *line;
+		struct fw89_birthday want;
+	} dates[] = {{"BDAY:1980-05-21", {1980, 5, 21, -1}}, {"BDAY;VALUE=date:19800521", {1980, 5, 21, -1}},
+	        {"BDAY:1980-05-21T00:00:00Z", {1980, 5, 21, -1}}, {"BDAY:--0229", {0, 2, 29, -1}},
+	        {"BDAY:--02-29", {0, 2, 29, -1}}, {"BDAY:1604-03-01", {0, 3, 1, -1}},
+	        {"BDAY:1981-02-29", {0, 0, 0, -1}}, {"BDAY:19801301", {0, 0, 0, -1}},
+	        {"BDAY:May 21", {0, 0, 0, -1}}, {"BDAY:", {0, 0, 0, -1}},
+	        {"BDAY:1980-05-21\r\nX-FW89-REMIND:0930", {1980, 5, 21, 570}},
+	        {"BDAY:1980-05-21\r\nX-FW89-REMIND:2460", {1980, 5, 21, -1}}};
+	struct fw89_contact c = {0};
+	struct fw89_birthday b;
+	uint32_t ids[4];
+	char path[300], card[400];
+	snprintf(path, sizeof(path), "%s/birthday.vcf", work);
+	for (unsigned i = 0; i < sizeof(dates) / sizeof(dates[0]); i++) {
+		struct fw89_contact_import in;
+		clean();
+		int n = snprintf(card, sizeof(card),
+		        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ann\r\n%s\r\nEND:VCARD\r\n", dates[i].line);
+		write_file(path, card, (size_t)n);
+		CHECK(!import_file(path, &in) && in.added == 1);
+		CHECK(fw89_contact_search("", ids, 4) == 1 && !fw89_contact_birthday(ids[0], &b));
+		if (memcmp(&b, &dates[i].want, sizeof(b))) {
+			fprintf(stderr, "%s: %u-%u-%u %d\n", dates[i].line, b.year, b.month, b.day, b.remind);
+			failures++;
+		}
+	}
+
+	/* A contact that is there gets the birthday of the same one in a file, once, and keeps its id. */
+	struct fw89_contact_import in;
+	clean();
+	strcpy(c.name, "Ann");
+	CHECK(!fw89_contact_save(&c));
+	write_file(path, card, strlen(card));
+	memcpy(strstr(card, "2460"), "0815", 4);
+	write_file(path, card, strlen(card));
+	CHECK(!import_file(path, &in) && !in.added && in.known == 1);
+	CHECK(!fw89_contact_birthday(c.id, &b) && b.year == 1980 && b.remind == 8 * 60 + 15);
+	CHECK(!import_file(path, &in) && in.known == 1 && fw89_contact_count() == 1);
+
+	/* Kept by a save without one, also over a restart; found by its day; and taken away. */
+	strcpy(c.note, "x");
+	CHECK(!fw89_contact_save(&c));
+	restart();
+	CHECK(fw89_contact_born(5, 21, ids, 4) == 1 && fw89_contact_born(5, 22, ids, 4) == 0);
+	CHECK(!fw89_contact_birthday(ids[0], &b) && b.year == 1980 && b.remind == 8 * 60 + 15);
+	reminded_n = 0;
+	CHECK(!sdk_birthdays(remind, NULL) && reminded_n == 1 && reminded[0].month == 5 &&
+	        reminded[0].day == 21 && reminded[0].remind == 8 * 60 + 15);
+	CHECK(!fw89_contact_get(ids[0], &c));
+	b.remind = -1;
+	CHECK(!fw89_contact_save_birthday(&c, &b));
+	reminded_n = 0;
+	CHECK(!sdk_birthdays(remind, NULL) && !reminded_n);
+	b = (struct fw89_birthday){.month = 2, .day = 30, .remind = -1};
+	CHECK(fw89_contact_save_birthday(&c, &b) == -EINVAL);
+	b = (struct fw89_birthday){.remind = -1};
+	CHECK(!fw89_contact_save_birthday(&c, &b) && fw89_contact_born(5, 21, ids, 4) == 0);
+	clean();
+}
+
 static void cuts(void) {
 	static char data[8192], tmp[8192];
 	struct fw89_contact c;
@@ -705,6 +778,7 @@ int main(int argc, char **argv) {
 	clean();
 	reading();
 	storing();
+	birthdays();
 	cuts();
 	finding();
 	damage_kept();

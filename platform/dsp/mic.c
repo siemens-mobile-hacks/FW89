@@ -106,9 +106,9 @@ static void teardown(bool command) {
 	mic.running = false;
 }
 
-int dsp_mic_start(unsigned int rate) {
+int dsp_mic_start(unsigned int rate, enum audio_output input) {
 	const struct audio_route_config cfg = {
-	        .output = AUDIO_SPEAKER, .rate = rate, .channels = 1, .step = 2};
+	        .output = input, .rate = rate, .channels = 1, .step = 2};
 	if (rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
 		return -ENOTSUP;
 	enter();

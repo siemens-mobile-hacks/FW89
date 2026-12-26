@@ -20,6 +20,7 @@
 #include <nuttx/semaphore.h>
 #include <nuttx/signal.h>
 #include <nuttx/syslog/syslog.h>
+#include <nuttx/wdog.h>
 
 #include <hal/os.h>
 #include <platform/flashmap.h>
@@ -169,6 +170,40 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms) {
 
 void hal_sem_post(hal_sem_t *s) {
 	nxsem_post(os_sem(s));
+}
+
+void hal_sched_hold(bool on) {
+	if (on)
+		sched_lock();
+	else
+		sched_unlock();
+}
+
+struct os_timer {
+	struct wdog_s wd;
+	void (*fn)(void *arg);
+	void *arg;
+};
+
+static_assert(sizeof(struct os_timer) <= HAL_TIMER_SIZE, "os_timer does not fit hal_timer_t");
+static_assert(_Alignof(struct os_timer) <= HAL_OS_OPAQUE_ALIGN, "os_timer needs more alignment");
+
+static void timer_expired(wdparm_t arg) {
+	struct os_timer *t = (struct os_timer *)arg;
+	t->fn(t->arg);
+}
+
+void hal_timer_init(hal_timer_t *t, void (*fn)(void *arg), void *arg) {
+	*(struct os_timer *)t->opaque = (struct os_timer){.fn = fn, .arg = arg};
+}
+
+void hal_timer_start(hal_timer_t *t, uint32_t ms) {
+	struct os_timer *o = (struct os_timer *)t->opaque;
+	wd_start(&o->wd, MSEC2TICK(ms), timer_expired, (wdparm_t)o);
+}
+
+void hal_timer_stop(hal_timer_t *t) {
+	wd_cancel(&((struct os_timer *)t->opaque)->wd);
 }
 
 void hal_dcache_clean(const void *addr, size_t len) {

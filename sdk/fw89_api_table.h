@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 365
+#define FW89_API_COUNT 377
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -380,6 +380,18 @@ struct fw89_api {
 	int (*fw89_video_over)(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h);
 	void (*fw89_textview_dense)(fw89_screen *s, const char *text);
 	void (*fw89_list_follow)(fw89_screen *s, unsigned row);
+	bool (*fw89_alarm_auto_snooze)(void);
+	int (*fw89_alarm_auto_snooze_set)(bool on);
+	int (*fw89_local_time)(uint32_t when, struct fw89_datetime *t);
+	unsigned (*fw89_region_at)(unsigned n);
+	const char *(*fw89_region_name)(unsigned region);
+	int (*fw89_region_offset)(unsigned region);
+	int (*fw89_contact_birthday)(uint32_t id, struct fw89_birthday *out);
+	int (*fw89_contact_save_birthday)(struct fw89_contact *c, const struct fw89_birthday *b);
+	int (*fw89_contact_born)(unsigned month, unsigned day, uint32_t *ids, unsigned max);
+	void (*fw89_t9_learn_name)(const char *name);
+	fw89_screen *(*fw89_name_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+	int (*fw89_reminders_set)(const struct fw89_reminder *list, unsigned count);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -752,4 +764,16 @@ struct fw89_api {
 		fw89_video_over, \
 		fw89_textview_dense, \
 		fw89_list_follow, \
+		fw89_alarm_auto_snooze, \
+		fw89_alarm_auto_snooze_set, \
+		fw89_local_time, \
+		fw89_region_at, \
+		fw89_region_name, \
+		fw89_region_offset, \
+		fw89_contact_birthday, \
+		fw89_contact_save_birthday, \
+		fw89_contact_born, \
+		fw89_t9_learn_name, \
+		fw89_name_push, \
+		fw89_reminders_set, \
 	}

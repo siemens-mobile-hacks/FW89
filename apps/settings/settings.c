@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <fw89/bluetooth.h>
+#include <fw89/system/card.h>
 #include <fw89/system/store.h>
 #include <fw89/t9.h>
 
@@ -333,6 +334,7 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
+	D_MENU,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -372,6 +374,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_SQUARES_FOUR;
 		r->label = fw89_tr("icons.title");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_MENU) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_LIST;
+		r->label = fw89_tr("mainmenu.name");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -417,6 +426,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
+	else if (row == D_MENU)
+		fw89_app_start("mainmenu", NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM) {
@@ -678,6 +689,9 @@ enum {
 	M_CARD,
 	M_RESCAN,
 	M_SHOTS,
+#ifndef FW89_SGOLD_FULL /* its cards are read-only (doc/storage.md, "Memory card") */
+	M_CARD_FORMAT,
+#endif
 #ifdef FW89_ERASE_DRIVES
 	M_SIZES,
 	M_ERASE,
@@ -687,20 +701,36 @@ enum {
 	M_COUNT
 };
 
-/* The rows shown: no card row without a slot, no M_FORMAT_CUT without a drive to format. */
-static unsigned storage_rows(void) {
-	unsigned n = M_COUNT;
-#ifdef FW89_ERASE_DRIVES
-	if (!fw89_interrupted_drives())
-		n--;
+static bool storage_has(unsigned item) {
+#ifndef FW89_SGOLD_FULL
+	if (item == M_CARD_FORMAT)
+		return fw89_has_card_slot();
 #endif
-	return fw89_has_card_slot() ? n : n - 1;
+#ifdef FW89_ERASE_DRIVES
+	if (item == M_FORMAT_CUT)
+		return fw89_interrupted_drives();
+#endif
+	return item != M_CARD || fw89_has_card_slot();
+}
+
+/* The item of a row, or M_COUNT. */
+static unsigned storage_item(unsigned row) {
+	unsigned item = 0;
+	while (item < M_COUNT && (!storage_has(item) || row--))
+		item++;
+	return item;
+}
+
+static unsigned storage_rows(void) {
+	unsigned n = 0;
+	while (storage_item(n) < M_COUNT)
+		n++;
+	return n;
 }
 
 static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	if (i >= M_CARD && !fw89_has_card_slot())
-		i++;
 	(void)s;
+	i = storage_item(i);
 	static char sub[2][40];
 #ifdef FW89_ERASE_DRIVES
 	if (i == M_SIZES) {
@@ -719,6 +749,14 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
 		r->label = fw89_tr("settings.format_cut");
+		return;
+	}
+#endif
+#ifndef FW89_SGOLD_FULL
+	if (i == M_CARD_FORMAT) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("settings.card_format");
 		return;
 	}
 #endif
@@ -779,7 +817,7 @@ static bool shots_chosen(fw89_screen *s, const char *path, void *ctx) {
 }
 
 /* Screenshot location (fw89_screenshot_folder): the folder picker, from the folder in use. */
-static void shots_pick(fw89_screen *s) {
+static void shots_pick(fw89_app *app) {
 	char at[256];
 	fw89_screenshot_folder(at, sizeof(at));
 	struct fw89_folder_pick def = {.title = fw89_tr("settings.shots"),
@@ -788,14 +826,92 @@ static void shots_pick(fw89_screen *s) {
 	        .reset_sub = fw89_tr("settings.shots_default"),
 	        .new_folder = true,
 	        .done = shots_chosen};
-	fw89_folder_pick(fw89_screen_app(s), &def, NULL);
+	fw89_folder_pick(app, &def, NULL);
 }
 
+#ifndef FW89_SGOLD_FULL
+#define FORMAT_ASK_MS 300
+
+static fw89_timer *format_timer; /* while the card is formatted */
+
+static void format_failed(int err) {
+	fw89_error(fw89_tr(err == -ENODEV                     ? "settings.no_card"
+	                   : err == -EROFS                    ? "settings.card_format_protected"
+	                   : err == -EBUSY || err == -ETXTBSY ? "settings.card_format_busy"
+	                                                      : "settings.card_format_failed"));
+}
+
+static void format_tick(void *ctx) {
+	struct fw89_card_format f;
+	(void)ctx;
+	fw89_card_format_get(&f);
+	if (f.busy) {
+		if (storage)
+			fw89_progress_update(
+			        storage, fw89_tr("settings.card_format_wait"), NULL, f.percent, NULL);
+		return;
+	}
+	fw89_timer_stop(format_timer);
+	format_timer = NULL;
+	if (storage)
+		fw89_progress_close(storage);
+	if (f.error)
+		format_failed(f.error);
+	else
+		fw89_toast(fw89_tr("settings.card_formatted"), FW89_ICON_CHECK_CIRCLE);
+}
+
+static void format_show(fw89_screen *s) {
+	fw89_progress_show(s, FW89_ICON_WARNING, fw89_tr("settings.card_formatting"), NULL);
+	if (!format_timer)
+		format_timer = fw89_timer_start(fw89_screen_app(s), FORMAT_ASK_MS, true, format_tick, NULL);
+	format_tick(NULL);
+}
+
+static void format_answer(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	int err = fw89_card_format();
+	if (err)
+		format_failed(err);
+	else
+		format_show(s);
+}
+
+static void card_format(fw89_screen *s) {
+	struct fw89_card_format f;
+	fw89_card_format_get(&f);
+	if (f.busy) {
+		format_show(s);
+		return;
+	}
+	struct fw89_status st;
+	fw89_status_get(&st);
+	if (st.card == FW89_CARD_NONE) {
+		format_failed(-ENODEV);
+		return;
+	}
+	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
+	        .tone = FW89_TONE_DANGER,
+	        .title = fw89_tr("settings.card_format_title"),
+	        .text = fw89_tr("settings.card_format_text"),
+	        .left = fw89_tr("settings.cut_format"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = format_answer};
+	fw89_dialog_show(s, &d);
+}
+#endif
+
 static void storage_activate(fw89_screen *s, unsigned row) {
-	if (row >= M_CARD && !fw89_has_card_slot())
-		row++;
+	row = storage_item(row);
+#ifndef FW89_SGOLD_FULL
+	if (row == M_CARD_FORMAT) {
+		card_format(s);
+		return;
+	}
+#endif
 	if (row == M_SHOTS) {
-		shots_pick(s);
+		shots_pick(fw89_screen_app(s));
 		return;
 	}
 #ifdef FW89_ERASE_DRIVES
@@ -1089,6 +1205,9 @@ static void settings_resume(fw89_app *app) {
 }
 
 static int settings_create(fw89_app *app) {
+#ifndef FW89_SGOLD_FULL
+	format_timer = NULL;
+#endif
 	load_all();
 	fw89_subscribe(app,
 	        FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_TELEPHONY) |
@@ -1100,10 +1219,121 @@ static int settings_create(fw89_app *app) {
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 
-/* "theme:PATH" installs a colour scheme's file, "icons:PATH" an icon pack's, "bt..." is
+static void push_sound(fw89_app *app) {
+	fw89_screen_push(app, &sound_def, NULL);
+}
+static void push_normal(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_NORMAL);
+}
+static void push_meeting(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_MEETING);
+}
+static void push_outdoors(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_OUTDOORS);
+}
+static void push_silent(fw89_app *app) {
+	profile_edit_push(app, FW89_PROFILE_SILENT);
+}
+static void push_call_tone(fw89_app *app) {
+	fw89_ringtone_pick(app, 0);
+}
+static void push_message_tone(fw89_app *app) {
+	fw89_ringtone_pick(app, 1);
+}
+static void push_equalizer(fw89_app *app) {
+	fw89_screen_push(app, &eq_def, NULL);
+}
+static void push_display(fw89_app *app) {
+	fw89_screen_push(app, &display_def, NULL);
+}
+static void push_backlight(fw89_app *app) {
+	fw89_screen_push(app, &backlight_def, NULL);
+}
+static void push_app_icons(fw89_app *app) {
+	icon_packs_group_push(app, FW89_ICONS_APPS);
+}
+static void push_system_icons(fw89_app *app) {
+	icon_packs_group_push(app, FW89_ICONS_SYSTEM);
+}
+static void push_status_icons(fw89_app *app) {
+	icon_packs_group_push(app, FW89_ICONS_STATUS);
+}
+static void push_date(fw89_app *app) {
+	datetime_edit_push(app, true);
+}
+static void push_time(fw89_app *app) {
+	datetime_edit_push(app, false);
+}
+static void push_language(fw89_app *app) {
+	fw89_screen_push(app, &language_def, NULL);
+}
+static void push_dictionary(fw89_app *app) {
+	fw89_screen_push(app, &dictionary, NULL);
+}
+static void push_keypad(fw89_app *app) {
+	fw89_screen_push(app, &keypad_def, NULL);
+}
+static void push_storage(fw89_app *app) {
+	fw89_screen_push(app, &storage_def, NULL);
+}
+static void push_processor(fw89_app *app) {
+	fw89_screen_push(app, &processor_def, NULL);
+}
+
+/* The pages of fw89_settings_page_at() that are Settings' own. */
+static const struct {
+	const char *id;
+	void (*push)(fw89_app *app);
+} pages[] = {
+        {"sound", push_sound},
+        {"sound/profile", profiles_push},
+        {"sound/profile/normal", push_normal},
+        {"sound/profile/meeting", push_meeting},
+        {"sound/profile/outdoors", push_outdoors},
+        {"sound/profile/silent", push_silent},
+        {"sound/call", push_call_tone},
+        {"sound/message", push_message_tone},
+        {"sound/equalizer", push_equalizer},
+        {"display", push_display},
+        {"display/backlight", push_backlight},
+        {"display/theme", themes_push},
+        {"display/icons", icon_packs_push},
+        {"display/icons/apps", push_app_icons},
+        {"display/icons/system", push_system_icons},
+        {"display/icons/status", push_status_icons},
+        {"time", datetime_push},
+        {"time/date", push_date},
+        {"time/time", push_time},
+        {"time/zone", datetime_zone_push},
+        {"language", push_language},
+        {"language/dictionary", push_dictionary},
+        {"lock", push_keypad},
+        {"storage", push_storage},
+        {"storage/screenshots", shots_pick},
+        {"processor", push_processor},
+#ifndef FW89_SGOLD_FULL
+        {"phone", phone_push},
+        {"phone/network", network_push},
+        {"phone/access", access_push},
+        {"phone/codes", phone_codes_push},
+        {"phone/fixed", phone_fixed_push},
+#endif
+        {"bluetooth", bt_push},
+        {"bluetooth/phone", bt_phone_push},
+};
+
+static void open_page(fw89_app *app, const char *id) {
+	for (unsigned i = 0; i < sizeof(pages) / sizeof(pages[0]); i++)
+		if (!strcmp(pages[i].id, id))
+			pages[i].push(app);
+}
+
+/* "page:ID" opens a page (fw89_settings_page_at), "theme:PATH" installs a colour scheme's file, "icons:PATH" an icon pack's, "bt..." is
    Bluetooth's. */
 static void settings_open(fw89_app *app, const char *arg) {
-	if (!strncmp(arg, "theme:", 6))
+	if (!strncmp(arg, "page:", 5))
+		open_page(app, arg + 5);
+	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);

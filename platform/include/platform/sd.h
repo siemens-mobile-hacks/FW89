@@ -71,6 +71,7 @@ struct sd_info {
 	uint32_t ocr;
 	uint16_t rca;
 	uint32_t clock_hz; /* bus clock in use */
+	bool write_protected; /* by the card's CSD, or by sd_refuse_writes */
 	struct sd_cid cid;
 	struct sd_csd csd;
 };
@@ -113,6 +114,9 @@ bool sd_alive(void);
 void sd_release(void);
 
 void sd_get_info(struct sd_info *info);
+
+/* From now on sd_write returns -EROFS: a host whose write path hasn't been tried on hardware. */
+void sd_refuse_writes(void);
 
 /* SGOLD2: switch phase 4 between card commands, even on a phone without a slot. */
 void sd_usb_clock(bool on);

@@ -24,7 +24,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static void *fn[F_COUNT];
 static const void *handle;
 static bool held, shown, kept;
-static bool stop_asked, exit_asked; /* while the library was not open yet */
+static bool stop_asked, exit_asked, covered; /* while the library was not open yet */
 
 uint32_t vm_last_ms;
 
@@ -37,6 +37,10 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	}
 	if (ret == 0 && stop_asked)
 		((void (*)(void))fn[F_STOP])();
+	if (ret == 0 && covered) {
+		static const struct midp_event ev = {.type = MIDP_EV_FRONT, .b = -1};
+		((void (*)(const struct midp_event *))fn[F_EVENT])(&ev);
+	}
 	if (ret == 0 && exit_asked)
 		((void (*)(void))fn[F_EXIT])();
 	pthread_mutex_unlock(&lock);
@@ -62,7 +66,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 
 void vm_prepare(void) {
 	pthread_mutex_lock(&lock);
-	stop_asked = exit_asked = false;
+	stop_asked = exit_asked = covered = false;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -87,6 +91,8 @@ void midp_event_post(const struct midp_event *ev) {
 	pthread_mutex_lock(&lock);
 	if (held)
 		((void (*)(const struct midp_event *))fn[F_EVENT])(ev);
+	else if (ev->type == MIDP_EV_FRONT)
+		covered = !ev->a;
 	pthread_mutex_unlock(&lock);
 }
 

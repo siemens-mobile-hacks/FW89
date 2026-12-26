@@ -46,6 +46,13 @@ int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h)
 
 /* An event of javad's has come off the bus, before the apps hear of it. UI thread. */
 void sdk_java_event(uint16_t type);
+/* Whether the user sees the Java app: the MIDlet's canvas hears of it. UI thread. */
+void sdk_java_front(bool front);
+
+struct fw89_birthday;
+/* Calls each for every contact with a birthday that is to be reminded of; the year is always 0. 0,
+   or the error of the store. UI thread. */
+int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void *ctx), void *ctx);
 
 /* Closes the running UI app whose code is module NAME (from a file or the apps area), its screens
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
@@ -99,6 +106,8 @@ uint8_t sdk_audio_player_state(const struct fw89_playback *p, uint8_t queue);
 unsigned sdk_audio_volume_from(unsigned level);
 /* And back. */
 unsigned sdk_audio_volume_to(unsigned step);
+/* How many of the stock's tones audiod can play (AUDIOD_STOCK_TONE). */
+unsigned sdk_audio_stock_tones(void);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */
@@ -107,6 +116,9 @@ unsigned sdk_audio_volume_step(int delta);
 #define SDK_CALL_VOLUME_MAX 5
 unsigned sdk_audio_call_volume_step(int delta);
 int sdk_audio_call_volume_reset(void);
+/* Switches the call's loudspeaker and microphone, and gives them as they then are. 0, or a negative
+   errno (-ENOTCONN: audiod knows of no call). */
+int sdk_audio_call_set(bool *speaker, bool *muted);
 /* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
 struct audiod_msg;
 int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);

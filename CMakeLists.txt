@@ -125,6 +125,7 @@ if(FW89_BOARD STREQUAL "s66")
 	add_compile_definitions(FW89_SGOLD_SHELL)
 	fw89_add_layer(lib/text lib)
 	fw89_add_layer(lib/bus lib)
+	fw89_add_layer(lib/zones lib)
 	fw89_add_layer(services/audiod services)
 	fw89_add_layer(sdk sdk)
 	fw89_add_layer(ui ui)
@@ -146,7 +147,7 @@ endif()
 
 # Registry order for the SDK and Other. Keypad positions live in ui/appmgr/appmgr.c.
 set(FW89_APP_ORDER music files apps browser j2me terminal messages simmenu developer settings about pictures video viewer
-	calculator calendar notes converter date_calc stopwatch countdown alarm calls speeddial recorder disk_usage gallery world_time contacts)
+	calculator calendar notes converter date_calc stopwatch countdown alarm calls speeddial recorder disk_usage gallery world_time contacts mainmenu)
 set_property(GLOBAL PROPERTY FW89_APPS)
 if(FW89_BOARD MATCHES "^(sgold2-240x320|el71|e71)$")
 	set(FW89_DIRECT_CAMERA ON)

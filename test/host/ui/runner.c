@@ -128,6 +128,10 @@ enum rtc_state rtc_state(void) {
 	return rtc;
 }
 
+void rtc_set_zone(const struct rtc_zone *zone) {
+	(void)zone;
+}
+
 static uint32_t now_ms;
 
 /* The CPU's counters (platform/cpu.h) as the walk's "cpu" line has them run. */
@@ -325,6 +329,8 @@ static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
 static bool headset_in;
 static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
+static struct storaged_format card_format;
+static int card_format_refused;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
@@ -518,6 +524,13 @@ static void storaged_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "usb %s",
 				        m.data[0] == STORAGED_USB_SYNC ? "sync" : "disconnect");
 			bus_reply(storaged_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == STORAGED_REQ_FORMAT) {
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "format card");
+			bus_reply(storaged_bus, &m, card_format_refused, NULL, 0);
+			card_format.busy = !card_format_refused;
+		} else if (m.h.type == STORAGED_REQ_FORMAT_AT) {
+			bus_reply(storaged_bus, &m, 0, &card_format, sizeof(card_format));
 		} else {
 			bus_reply(storaged_bus, &m, -ENOSYS, NULL, 0);
 		}
@@ -627,7 +640,8 @@ static int standin_start(void) {
 
 /* "--data": the settings' and the apps' files are in the output directory, none at first. */
 static void data_start(const char *dir) {
-	static const char *const files[] = {"alarm.list", "app-sounds", "messages.draft"};
+	static const char *const files[] = {"alarm.list", "app-sounds", "calendar.events-v2",
+	        "calendar.reminded", "calendar.reminders", "contacts.vcf", "messages.draft"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -694,6 +708,20 @@ uint32_t ui_port_us(void) {
 const uint16_t *ui_port_frame(uint32_t *frames) {
 	*frames = 0;
 	return NULL;
+}
+
+void ui_port_alarm(int64_t utc) {
+	(void)utc;
+}
+
+int64_t ui_port_alarm_started(void) {
+	return 0;
+}
+
+int ui_port_stock_zone(uint8_t *region, int8_t *quarters) {
+	(void)region;
+	(void)quarters;
+	return -ENOENT;
 }
 
 void ui_port_switch_off(void) {
@@ -1164,7 +1192,7 @@ int main(int argc, char *argv[]) {
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {
 			sdk_port_set_dirs(out, out);
-			if (speed_write(7, ""))
+			if (speed_write(7, NULL))
 				fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
@@ -1182,7 +1210,7 @@ int main(int argc, char *argv[]) {
 			}
 			sdk_port_set_dirs(dir, dir);
 			for (unsigned i = 1; i <= 9; i++)
-				if (speed_write(i, ""))
+				if (speed_write(i, NULL))
 					fail(walk, lineno, "could not reset test speed dial");
 			continue;
 		}
@@ -1332,6 +1360,27 @@ int main(int argc, char *argv[]) {
 				ui_sdk_bus_in(&m);
 				advance(100);
 			}
+		} else if (!strcmp(av[0], "space") && ac >= 2) {
+			/* "space KIB [ro]": storaged's answer about /data */
+			struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_REPLY,
+			                          .type = STORAGED_REQ_SPACE}};
+			struct storaged_space room = {.free_kib = (uint32_t)strtoul(av[1], NULL, 10),
+			                              .read_only = ac > 2};
+			memcpy(m.data, &room, sizeof(room));
+			ui_sdk_bus_in(&m);
+			advance(300);
+		} else if (!strcmp(av[0], "format") && ac == 3) {
+			/* "format refuse ERRNO", "format at PERCENT", "format done ERRNO" */
+			int n = atoi(av[2]);
+			pthread_mutex_lock(&tel_lock);
+			if (!strcmp(av[1], "refuse"))
+				card_format_refused = -n;
+			else if (!strcmp(av[1], "at"))
+				card_format.percent = (uint8_t)n;
+			else
+				card_format = (struct storaged_format){.error = (int16_t)-n};
+			pthread_mutex_unlock(&tel_lock);
+			advance(700);
 		} else if (!strcmp(av[0], "usb") && ac >= 2) {
 			if (!usb_event(ac, av))
 				fail(walk, lineno, "unknown USB state");

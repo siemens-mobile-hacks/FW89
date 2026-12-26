@@ -236,6 +236,29 @@ void hal_sem_wait(hal_sem_t *s) {
 		hal_pmic_wdt_poll();
 }
 
+struct bare_timer {
+	void (*fn)(void *arg);
+	void *arg;
+};
+
+void hal_sched_hold(bool on) {
+	(void)on;
+}
+
+void hal_timer_init(hal_timer_t *t, void (*fn)(void *arg), void *arg) {
+	*(struct bare_timer *)t->opaque = (struct bare_timer){fn, arg};
+}
+
+void hal_timer_start(hal_timer_t *t, uint32_t ms) {
+	struct bare_timer *b = (struct bare_timer *)t->opaque;
+	(void)ms;
+	b->fn(b->arg);
+}
+
+void hal_timer_stop(hal_timer_t *t) {
+	(void)t;
+}
+
 bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms) {
 	uint64_t end = hal_stm_us64() + (uint64_t)timeout_ms * 1000u;
 

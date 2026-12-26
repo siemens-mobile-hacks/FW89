@@ -314,6 +314,9 @@ static void test_scan(void) {
 	CHECK(s.bytes == 75000);
 	CHECK(s.name_max == 7);
 	CHECK(!strcmp(s.long_name, "宇多田.txt"));
+	CHECK(!s.protected);
+	CHECK(chmod(at("scan/a.bin"), 0444) == 0);
+	CHECK(fop_scan(at("scan"), &s) == 0 && s.protected == 1 && s.files == 3);
 	/* As the drives count names: 126 fit on the phone, in Russian too. */
 	char russian[300] = "";
 	for (int i = 0; i < 100; i++)

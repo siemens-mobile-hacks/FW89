@@ -252,7 +252,11 @@ bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now
 enum power_start policy_start_reason(enum power_start reason, bool offline, bool restart) {
 	if (offline)
 		return POWER_START_CHARGER;
-	return restart && reason != POWER_START_ALARM ? POWER_START_KEY : reason;
+	return restart ? POWER_START_KEY : reason;
+}
+
+int policy_start_min(enum power_start reason, int start_min_mv, int empty_mv) {
+	return reason == POWER_START_ALARM && empty_mv > start_min_mv ? empty_mv : start_min_mv;
 }
 
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {
@@ -262,7 +266,7 @@ int policy_start_mode(enum power_start reason, bool charger, int mv, int start_m
 		return charger ? POWERD_MODE_CHARGE : -1;
 	if (mv >= POLICY_PLAUSIBLE_MV && mv <= start_min_mv)
 		return charger ? POWERD_MODE_CHARGE : -1;
-	return POWERD_MODE_NORMAL;
+	return reason == POWER_START_ALARM ? POWERD_MODE_ALARM : POWERD_MODE_NORMAL;
 }
 
 const char *policy_screen_name(unsigned int state) {

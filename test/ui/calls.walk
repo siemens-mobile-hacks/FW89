@@ -27,6 +27,13 @@ status call=active callms=5000
 px partial
 expect call
 shot active
+key up                        # The loudspeaker, then the microphone off
+key down
+px partial
+expect call
+shot speaker-muted
+key up
+key down
 key 2
 saw dtmf 2
 key star
@@ -219,6 +226,10 @@ status call=none              # The network took it back
 expect home+error
 shot missed-three
 cfg lang=ru
+status call=active number=1001 callms=0
+key down
+shot muted-ru
+status call=none
 status call=incoming number=+7916123456789012345678901234567
 shot long-incoming
 status call=ended

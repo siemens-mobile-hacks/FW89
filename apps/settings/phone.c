@@ -683,6 +683,14 @@ static void page_build(fw89_screen *s) {
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
+void phone_codes_push(fw89_app *a) {
+	fw89_screen_push(a, &codes_def, NULL);
+}
+
+void phone_fixed_push(fw89_app *a) {
+	fw89_screen_push(a, &fixed_def, NULL);
+}
+
 static void page_activate(fw89_screen *s, unsigned row) {
 	switch (row) {
 	case P_NETWORK:
@@ -696,10 +704,10 @@ static void page_activate(fw89_screen *s, unsigned row) {
 		fw89_list_refresh(s);
 		break;
 	case P_CODES:
-		fw89_screen_push(app, &codes_def, NULL);
+		phone_codes_push(app);
 		break;
 	default:
-		fw89_screen_push(app, &fixed_def, NULL);
+		phone_fixed_push(app);
 		break;
 	}
 }

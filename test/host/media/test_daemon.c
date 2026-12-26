@@ -22,6 +22,11 @@
 #include "mediad/index.h"
 #include "storaged/storaged.h"
 
+time_t rtc_local(time_t utc);
+time_t rtc_local(time_t utc) {
+	return utc;
+}
+
 #define SONGS 8
 #define CARD  5 /* the first one on the card, as those after it */
 

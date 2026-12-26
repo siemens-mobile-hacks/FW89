@@ -20,6 +20,7 @@ import json
 import os
 import random
 import shutil
+import struct
 import subprocess
 import unittest
 from pathlib import Path
@@ -323,6 +324,28 @@ class Behaviour(unittest.TestCase):
             with self.subTest(name):
                 info, _ = HOST.run(FX / name, pcm=False)
                 self.assertLess(info["result"], 0)
+
+    def test_phone_tone(self):
+        """An SRT tone: its pitch and lengths, chunks, seeks and damaged copies."""
+        words = struct.pack("<8H", 0xFFFA, 0, 440, 500, 0xFFFF, 500, 0xFFF9, 3)
+        path = WORK / "tone.srt"
+        path.write_bytes(struct.pack("<4sHH", b"SRTF", 0, len(words)) + words)
+        info, pcm = HOST.run(path)
+        self.assertEqual((info["result"], info["channels"], info["rate"]), (0, 1, 44100))
+        note = 498 * 44100 // 1000  # 108 ticks of 60/13 ms
+        self.assertEqual(len(pcm), 6 * note)
+        for i in range(6):
+            part = pcm[i * note:(i + 1) * note, 0].astype(int)
+            rises = int(np.count_nonzero((part[:-1] < 0) & (part[1:] >= 0)))
+            if i % 2:
+                self.assertFalse(part.any())
+            else:
+                self.assertAlmostEqual(rises, 219, delta=1)
+        for args in (["-c", "1"], ["-c", "333"], ["-m"]):
+            self.assertTrue(np.array_equal(HOST.run(path, *args)[1], pcm), args)
+        r = subprocess.run([DECFUZZ, str(path), "300", "89"], capture_output=True, text=True,
+                           timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
     def test_wav_rate_limits(self):
         """A rate that gives no whole frame per decode call, or anything near it, is refused

@@ -48,5 +48,7 @@ grep 'sd: read' build/run/overrun/serial.log
 
 ## Effect on FW89
 
-None on the data: the retries succeed. Tests that allow no card error fail now and then
+None on the data: the retries of a read succeed. By the same code a write can underrun
+(TXUNDERRUN), and one whose three tries all do is refused. The USB test had one refused write on a
+busy host; its cause wasn't recorded. Tests that allow no card error fail now and then
 (`video-yuv`, `video-modes`), and card-heavy tests take longer.

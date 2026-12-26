@@ -34,6 +34,7 @@ struct mt {
 	bool code;     /* with phone: digits only */
 	bool multiline; /* takes a newline */
 	bool autocase;  /* a sentence starts with a capital */
+	bool names;     /* every word does: a person's name */
 	bool manual;    /* MT_ONCE was asked for: a space or a cursor move keeps it */
 	bool t9;        /* the chosen method is T9; the editor does the prediction */
 	bool cycling;   /* the last key was #: see mt_next_mode */

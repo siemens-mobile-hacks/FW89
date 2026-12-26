@@ -4,33 +4,18 @@ The stock's own tone format, the 42 tones it ships, its player, and FW89's copy 
 
 ## Summary
 
-SRT is the stock firmware's own tone format and the player for it: a stream of 16-bit words with
-up to three voices per note, played to the DSP's synthesizer, to the PMIC's RINGER input, or to
-both. The module lives at A06E5E8A..A06E7114 in EL71v45 (Ghidra project `fid-EL71`, program
-`/EL71`; the functions are named there, see "Functions"). The module also holds other players next
-to it (a WAV player at A06E48C0.., a rhythm-sync player "RS" at A06E536C..); only the SRT player is
-written up here.
+SRT is the stock firmware's own tone format and the player for it: a stream of 16-bit words with up to
+three voices per note, each a frequency in Hz, played by the DSP's tone generator, by the PMIC's
+ringer, or by both. The module lies at A06E5E8A..A06E7114 in EL71v45 (Ghidra program `/EL71`, see
+"Functions"). Other players lie next to it (WAV at A06E48C0, the rhythm player "RS" at A06E536C).
 
-Each fact below says how it was seen: **asm** (read from the disassembly), **decompile** (only from
-the decompiler's C, the listing not read), **inference**.
+Each fact says how it was seen: **asm** (read from the disassembly), **decompile** (only from the
+decompiler's C), **inference**.
 
-**FW89 has the player.** `lib/srt` reads and plays a stream as the stock does; audiod plays the
-stock's own tones from the image's bundled stock data through it to the ringer (`AUDIOD_REQ_SRT`).
-Tested on the host (synthetic streams and the stock's 42 tones) and in the emulator (the PMIC writes
-and the note lengths, `test/emu/srt_test.py`). Open: the crescendo table, the DSP command 7, the
-loader, and the sound itself on hardware ("Open questions").
+FW89 plays the stock's tones as the stock does, to the ringer or the DSP ("FW89's code").
+Vibration notes (`0xFFF1`) go to powerd at strength 100 for the note's length ([vibra.md](vibra.md)).
 
-For `0xFFF1` audiod requests [vibration](vibra.md) from powerd at strength 100 for the
-converted note duration. Output stop cancels it early. The loader's event policy is still open.
-
-The audio type 7 of the routing script's selectors is "SRT" ([audio-scripts.md](audio-scripts.md)
-fact 24). Only targets 2 and 3 reach hardware outside the DSP: `pasic_RingerControl` (A04FC544)
-drives CAPCOM1 CC5 on PM_RINGIN, the PWM pair that bit 2 of MONO_CONTROL holds (audio-scripts.md
-facts 51, 63).
-
-Unless stated otherwise, offsets are byte offsets in the channel record: 0xA0 bytes per channel
-at A8F046C0 in EL71v45 (the literal at A06E6B90; the literals at A06E66B0 and A06E6F68 hold the
-same address), the channel number from FUN_a06e1b14().
+Offsets are byte offsets in the channel record: 0xA0 bytes per channel at A8F046C0.
 
 ## Where the stock's SRT tones are
 
@@ -40,7 +25,7 @@ same address), the channel number from FUN_a06e1b14().
 | S2 | EL71v45 holds a table of 42 such tones, back to back, at file offsets 0x216414..0x21690C: 1272 bytes, 468 words, 8 to 44 words per tone. They contain the marker (0xFFFA), the loops (0xFFF8, 0xFFF9) and no 0xFFF6, 0xFFFB..0xFFFE: every tone ends in `FFF8 0000` (until stopped) or `FFF9 000N`. One voice throughout; words from 0x0020 to 0x2710. | `SRTF` byte search and a walk of the records by their lengths | read from the image |
 | S3 | Examples (EL71v45), tone numbers from 1: **1** A0216414 `FFFA 0000 076C 0258 FFFF 0096 FFF8 0000` (a note of 600 ms and a pause of 150 ms, forever); **2** A021642C `FFFA 0000 03E8 0064 02E4 0064 ...` (a melody of 100 ms notes); **5** A02164EC `FFFA 0000 91F7 005A 92BF 005A ... FFFF 03E8 FFF8 0000`: its notes' words are above 0xFA0, which srt_play_note refuses, so the stock plays no sound for them (fact 18); **13** A02166B8 `FFFA 0000 01A9 2710 FFF9 0001` (one note of 10000 ms, then the end); **34** A0216834 `01B8 012C FFFA 0000 FFFF 25E4 01B8 0064 FFFF 0064 01B8 0064 FFF8 0000`. 0xFFFF is a pause of the length of its duration word. A duration word is a time in ms (fact 16). | hex dump; the records walked | read from the image. |
 | S4 | The same 42-tone table is in every flash of the family that was searched, at other offsets: S65 sw50 (file 0x13DE924), CX65 (0x13B0400), CX70 (0x1523E1C), M75 (0x4CD9A0), S75 (0x103358C), E71 (0x220E68), C1F0/CF130 (0x10283DC), S66 (0x9B9438). Walked and hashed in EL71v45, E71 and S75: the same 1272 bytes, sha256 `93800d6c...dd670` (the hash FW89's tools accept). The M55 and A65 flashes have no `SRTF` data. | `SRTF` search over `/workspace/fullflashes-untracked` | read from the images |
-| S5 | No other `SRTF` data is in the EL71v45 image (the other two byte matches are in string tables at 0x1B1F64 and 0x12E3F80). Where a user's downloaded ringtone in SRT form would live is not known. **The loader is not found**: no code comparing `SRTF`, no data references in the project; the literal A0216414 at A0011AE9 lies in a literal pool of A0011AC0.., not in code that was followed. | `find32` searches; disassembly of A0011AC0..A0011B10 | open |
+| S5 | **From a tone's number to its stream:** a table at A0219270, 16 bytes for each tone number 1 to 0x76 (`SAE_T_Prv_GetMelody` A0636EA8): the number of passes, the tone number, the kind (2 a single-voice SRT, 3 a three-voice SRT, 4 and 5 MIDI, 1, 7, 8 and A others) and a pointer to {address, length}. The 42 tones of S2 are of kind 2; the three-voice ones (kind 3) lie behind them. The firmware also knows SRT as a file type with the extension `.srt` (A0D2B7A0, A0855C5A). | tables read | read from the image |
 | S6 | The SRT code of EL71v45 is not the S65's or the S66's (the module A06E5E8A..A06E7114 has 110 of 2373 halfwords in common with both) and is the S75's (2025 of 2373, A0311BBA). The SGOLD players were not studied further. | `tools/re/locate.py` | read from the images |
 
 So the SRT player and its tones are shared across the hardware family; FW89 supports the
@@ -65,85 +50,113 @@ EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's
 | # | Fact | Source | Confidence |
 |---|---|---|---|
 | 10 | Start: srt_set_buffers (A06E6ADE) takes the stream from buf1 (+8 pointer, +0xC length in bytes, halved into +0x24) or buf2; neither: error 0x1C. | srt_set_buffers | decompile |
-| 11 | srt_apply_route_gain (A06E6C84) copies the route: target = param[0], +0x36 = param[2], +0x38 = param[4], +0x32 = param[6] (8000 when 0 for targets 1 and 2), target gain +0x68 = param[10] for targets 2 and 3 else param[8], +0x70 = param[12]; the DSP block's first word is 7; target 1: current gain +0x6C = target; +0x4C = the asic access id (0: error 0x16). A route change while a tone plays (its +0x94 set and +0x98 = 1) starts the crescendo again (A06E6D6C..A06E6E3A). | srt_apply_route_gain | decompile and asm |
-| 12 | Init (srt_init A06E6EC0) sets +0x32 = 1, +0x34 = 7, the target gain +0x68 = table[0] (the word at A08707EC, the literal at A06E6FE0), the current gain +0x6C = config+0x48, with the config structure at A0870838 (the literal at A06E6B8C). | srt_init | asm |
-| 13 | srt_start (A06E68AC): the outputs and timers off; +0x84 = 1; for a target other than 1 the crescendo's step +0x78 = 18 and the current gain = **table[18]** (the word at A0870834 = [A0870838 - 0x4C + 0x48]). The first note follows from the caller through the note handler. | srt_start | asm |
-| 14 | A note (srt_on_timer_note, the message handler A06E6648 for the note timer, A06E6998..): when +0x84 is 0 the elapsed sum +0x7C is reset, else +0x84 is. The parser returns 0: end handling (fact 17). Otherwise PASIC registers 0x40 (index 0x1B, into +0x93) and 0x42 (index 0x1D, into +0x92) are read; unless the target is 1, the target gain is 0x39 or register 0x42 is already 0x04: AMPLIFIER_GAIN_0 = 0x39 (the mute code, fact 24) and MONO_CONTROL = 0x04. +0x94 = 1. | srt_on_timer_note at A06E6998..A06E6A16 | asm |
-| 15 | The gain at a note: when the **current** gain (+0x6C) is **above** the target (+0x68), the crescendo starts: step = 18, current = table[18], PASIC_SetAmplifierGain(0, current), the crescendo timer +0x60 with 21 ticks; otherwise current = target and the gain is set once. So with every note: the gain is written, from the table's top or as the target. Crescendo tick (srt_on_timer_crescendo, the message A06E676C, A06E6678..): while the step is above 0 it goes down by one; current = table[step]; a value below the target becomes the target; the gain is set; while current is above target the timer is rearmed with 21 ticks, else +0x98 = 0. A note that begins while the current gain is still above the target starts the crescendo again. The stock's gain codes count the other way from loudness (0x39 is mute, fact 24), so the ramp goes from the quiet table[18] up to the target's loudness: a crescendo. **The table's 19 values are not known**: they are RAM at A08707EC..A0870838, no literal of that range is in the code but the ones named, and nothing was found that writes it. The same range lies inside the MIDI player's channel records (the table at A0870778, two records of 0x70 bytes, the literal at A06E41D0), so the two players may share that RAM; **stock-unverified**. | srt_on_timer_note A06E6A16..A06E6A56, srt_on_timer_crescendo | asm; the table open |
+| 11 | `srt_apply_route_gain` (A06E6C84) copies the route's seven words: the target; two words for the DSP block (+0x36, +0x38); the generator's rate in Hz (+0x32, 8000 when 0 for targets 1 and 2); the DSP's gain; the ringer's gain; the volume in percent (+0x70). The final gain +0x68 is the ringer's for targets 2 and 3, else the DSP's. The DSP block's first word is 7. The first three words come from the routing script's opcode 21: 2048, 16384, 8000 on the SRTDSP routes, 2048, 32767, 8000 in a call. A route change while a tone plays starts the rise again from the step nearest to the current gain. | srt_apply_route_gain; `tools/audio_scripts.py` | asm; simulated |
+| 12 | `SndPly_SRT_Init` (A06E6EC0) fills the method table and sets the current gain +0x6C to 0x1C (28) and the final one to 0; it reads MONO_CONTROL (0x42) into +0x90, which the end of a tone writes back (fact 17). | SndPly_SRT_Init | asm |
+| 13 | `SndPly_SRT_Pause` (A06E68AC): the outputs and timers off, +0x84 = 1, and for a target other than 1 step 18 and the current gain 28. | A06E68AC | asm |
+| 14 | **Start** (`SndPly_SRT_Start` A06E6998), once for a tone: the first note is read; registers 0x40 and 0x42 are read; unless the target is 1, the final gain is 0x39 or 0x42 is already 04, AMPLIFIER_GAIN_0 = 0x39 (mute) and MONO_CONTROL = 04. Then the gain: the rise (fact 15), or the final gain at once. Then the note. | A06E6998..A06E6A7A | asm |
+| 15 | **The rise.** At the start, when the final gain is below the current one (28; a smaller code is louder), the step is 18, the gain 28 and a timer runs every 21 ticks (97 ms). Each time the step goes down by one and the gain is the table's code for it, never below the final one; at the final gain the timer ends (`srt_on_timer_crescendo` A06E6648). The table is flash at A08707EC, 19 words, codes for the steps 0 to 18: 0, 8, 12, 15, 17, 19, 21, 23, 24, 26, 27, then 28 eight times. So the first 0.7 s stay level and a full rise takes 1.7 s. Notes in between don't touch the gain or MONO_CONTROL: their timer only ends one note and starts the next. | A06E6648, A06E6998; the table as bytes | asm; read from the image |
 | 16 | The note's length: `(duration x 1300 / 6 / 1000)` as an integer (the doubles at A06E6B6C, A06E6B74, A06E6B7C are 1300.0, 6.0 and 1000.0: bytes `14 05 ..`, `06 00 ..`, `E8 03 ..`; the veneers A07FEB68..A07FEB78 are unsigned-to-double, multiply, divide and to-integer), at least 1, into the stock's timer (FUN_a0097B64, FUN_a0097AA2). **The stock's OS tick is one TDMA frame**, 60/13 = 4.615 ms ([clocks.md](clocks.md) fact 30, the "NUS-Tick" client), so the length is duration x 13/60 ticks = **duration in ms** to within a tick: 200 gives 43 ticks (198 ms), 10000 gives 2166 (9996 ms). | A06E6A5A..A06E6A7A; clocks.md fact 30 | asm; verified in the emulator by the note lengths of the stock's tones (FW89's player, `test/emu/srt_test.py`) |
-| 17 | Note timer expiry (A06E6786): srt_stop_outputs (FUN_a06e5f30) stops the current outputs (the DSP block when +0x54, the ringer with pasic_RingerControl(0, 0, +0x4C) when +0x58, SetVibration(0) when +0x5C); elapsed (+0x7C and the caller's +0xC) += duration; the parser runs; a note: srt_play_note and the timer again. No note: srt_reset (A06E5FE6), and when +0x30 is 0: MONO_CONTROL restored from +0x90 for targets 2 and 3, +0x98 = 0, +0x94 = 0, a 4-byte message (id at A06E6B88) with the elapsed time; +0x30 not 0: +0x10 = 1 and event 0x17 (FUN_a07784d8) to the caller, MONO_CONTROL left as it is. Nothing in the module writes +0x90 (the register 0x42 read goes to +0x92): the intent is the MONO_CONTROL from before the tone; FW89 restores the value it read at its first note. | A06E6786..A06E6868 | asm; +0x90 stock-unverified |
-| 18 | srt_play_note (A06E638A): +0x10 not 0: nothing. First word above 0xFA0 (`0x7D << 5`) and not 0xFFF1/0xFFFF: "Frequency too high", the event, no sound; the tone goes on. First word 0xFFF1: [vibra_accessory_locked](vibra.md#accessory-lock-on-el71) (A04B32AA) == 0, +0x5C = 1, SetVibration(100). First word 0xFFFF: nothing. | srt_play_note A06E63A4.. | asm |
-| 19 | Target 1: +0x54 = 1, srt_build_dsp_block, `dsp_rf_adapt_legacy(-9, +0x34)`. Target 2: the same, then +0x58 = 1 and `pasic_RingerControl(freq1, 0, +0x4C)`. Target 3: +0x58 = 1 and `pasic_RingerControl(freq1, 0, +0x4C)`. Any other target: error. | srt_play_note at A06E645E..A06E64C0 | asm |
-| 20 | The DSP block at +0x34 is 9 words: 7, +0x36, +0x38 (from the route), then for each voice a value and an amplitude: voice i value at +0x3A + 2i, amplitude at +0x40 + 2i. srt_build_dsp_block (A06E6064): k = volume(+0x80, 0..100, srt_set_volume) / 100.0; a frequency word at most 0x32 gives 0; otherwise value = `f((word / +0x32) x 2 pi) x k` as an integer, clamped to +/-0x7FFF (A06E6250, A06E66A8), where f = FUN_a0FBDADC (a fixed-point cosine or sine by its quadrant reduction: not identified by name), and both the value and the amplitude get that number. **The meaning of command 7 on the DSP is not written up**; FW89 has no model of it. | srt_build_dsp_block | asm; command 7 open |
-| 21 | `pasic_RingerControl(freq, mode, owner)` (A04FC544, ARM): freq not 0 and mode not 1: pasic_pwm_period (A04D49C8) with the period `freq << 10` us (`lsl r1, r8, #10`), which calls capcom_pwm_set_period (A054D844), then pasic_pwm_duty (A04D4A64) with duty x 10, i.e. 500 permille, which calls capcom_pwm_set_duty (A054D9A0). freq 0 and mode not 1: FUN_a04d526c = pasic_pwm_duty(h, 0, 0): the duty 0. | A04FC544, A04D49C8, A04D4A64, A04D526C | asm |
-| 22 | capcom_pwm_compute_period (A054D2AC, ARM): f = 26 000 000 (the literal at A054D814), divided by 8 when CLC has bits 16 and 17 (`tst r0, #0x30000`); prescale +0xC = 0; `n = period x f / 1e6` (the helper A0FBC694, `udiv`, with (period, f)); while `n << 10` is above 0x10000, f is halved, the prescale raised and n recomputed; the reload `0x10000 - (n << 10)` goes to T0REL and T0 (A054D304..A054D31C). A prescale above 7 with the CLC bits clear becomes prescale - 3 and CLC gets 0x30000. capcom_pwm_set_duty (A054D9A0): a duty above 990 (0x300 + 0xDE) is refused; the channel's single-event bits are cleared (SEM and SEE); the compare register = `0x10000 - duty x count / 1000` (A054DA10..A054DA58), where count = 0x10000 - T0REL; the channel's three mode bits get **7** when the duty is not 0 and 0 when it is (A054DA5C..A054DA8C). capcom_pwm_start_timer (A054D5C0): T0REL and T0 from the handle and T01CON bit 6 (T0R) for timer 0. capcom_pwm_set_period stops the timer first and, if a duty is given, calls capcom_pwm_rescale_duty (A054E1B8) after computing. The writes to base + 0x108 and + 0x10C (bits 14 and 12) are not in the CAPCOM register map of the bsp's header and were not followed. | A054D2AC..A054D354, A054D844..A054DB00, A054D5C0..A054D6C8 | asm |
-| 23 | So by the stock's arithmetic a ringer note's period is `freq << 10` us: word 1 is 1.024 ms, word 0x76C (1900, tone 1's note) 1.946 s. With CLC bits 16 and 17 clear the same period comes out with a prescale 3 higher, and the driver's fallback (prescale - 3, bits set) keeps it so: the stock runs with the bits set and the module clock divided by 8. The emulator models the timer as its module clock / 2^T0I, divided by 8 unless IOC bit 2 is set, and the module clock as the input divided by the RMC field (bits 8-15): the stock's values give the stock's periods there with RMC = 1, which is what FW89's hold leaves. **What the PMIC makes of a RINGIN square wave of 0.5 Hz to 30 Hz is a question for the hardware**: the stock's tones' words 0x20..0x20B4 are periods of 33 ms to 8.4 s by this arithmetic. | facts 21, 22; `qemu/hw/arm/pmb887x/capcom.c`, `mod.c` | inference; unverified on hardware |
-| 24 | The PMIC's AMPLIFIER_GAIN_0 code 0x39 is mute: the stock's own boot mutes with it (HAL's `hal_pmic_audio_init` from the stock's init, [pmic.md](pmic.md)) and the larger codes are the quieter. | hal/src/pmic/pmic_audio.c, doc/hw/pmic.md | from stock code |
-| 25 | Stop (srt_stop A06E6934): srt_reset, a message (id 0x25B6 + 2) with +0x88, MONO_CONTROL from +0x90 for targets 2 and 3. srt_stop_timers (A06E686A): the two timers stopped and the buffers freed. | A06E686A, A06E6934 | decompile and asm |
+| 17 | Note timer expiry (A06E6786): the outputs off (`SndPly_SRT_RingerAndVibraOff` A06E5F30: the DSP block with zeros for the voices, the ringer's duty 0, the motor off); the elapsed time counted; the parser; a note: play it and set the timer. No note: at a normal end MONO_CONTROL gets the value of fact 12 for targets 2 and 3 and the caller gets the elapsed time; at an error end the caller gets event 0x17 and MONO_CONTROL stays. | A06E6786..A06E6868 | asm |
+| 18 | `srt_play_note` (A06E638A): a frequency of 4000 Hz or more in any voice: "Frequency too high", no sound, the tone goes on. First word 0xFFF1: the vibration motor at 100, unless the accessory lock is on ([vibra.md](vibra.md#accessory-lock-on-el71)). 0xFFFF: nothing. | A06E63A4.. | asm |
+| 19 | Target 1: the DSP block. Target 2: the DSP block and the ringer with the first voice's frequency. Target 3: the ringer with the first voice's frequency. | A06E645E..A06E64C0 | asm |
+| 20 | **The DSP block** is command 43 on pipe 1 with the count -9: the tone generator is module 7 of the graph that the routing script loads (`43: 0107 0000` for SRTDSP), and a negative count changes a module in place ([dsp-audio-el71.md](dsp-audio-el71.md)). Nine words: 7; the route's two words (fact 11); for the three voices the cosine; for the three voices the sine. The angle is 2 pi x Hz / rate; the cosine is scaled by 32767, the sine by 32767 x volume / 100; both are clamped to +/-0x7FFF; a frequency of 50 Hz or less gives 0 for both (`SndPly_SRT_SetResonatorCoefficients` A06E6064, sent by A0985E1C). These are a digital resonator's coefficient and first value. **The graph of a call has module 7 too** (record `4207` on the EL71, S68, S75 and E71), with the words 2048 and 32767. | A06E6064, A0985E1C; `tools/audio_scripts.py` | asm; simulated |
+| 21 | `pasic_RingerControl(hz, mode, owner)` (A04FC544): `hz << 10` goes to the PWM's period function (A04D49C8, A054D844), then a duty of 500 permille (A04D4A64, A054D9A0). 0 Hz: duty 0. | A04FC544, A04D49C8, A04D4A64, A04D526C | asm |
+| 22 | **The PWM's timer** (A054D2AC): the count is clock / (`hz << 10`) in steps of 1024, that is clock / hz: the division helper A0FBC694 takes the divisor first, as `capcom_pwm_set_duty` (A054D9A0), which divides by 1000 with it, shows. The clock is 26 MHz, or an eighth when CLC has bits 16 and 17. While the count is above 0x10000 the clock is halved and the prescale raised; only a prescale above 7 sets the two CLC bits and takes 3 off. T0REL = 0x10000 - count; the compare register = 0x10000 - duty x count / 1000; mode 7, or 0 for silence. | A054D2AC..A054D354, A054D844..A054DB00, A054D5C0..A054D6C8, A0FBC694 | asm |
+| 23 | So a word is a frequency in Hz, made with the coarse count of fact 22: 1900 Hz becomes 26 MHz / (13 x 1024) = 1953 Hz, 425 Hz 423 Hz. The ringer's rest value 0x32 is 50 Hz with duty 0 ([audio-scripts.md](audio-scripts.md) fact 63). | facts 21, 22 | asm |
+| 24 | The PMIC's AMPLIFIER_GAIN_0 code 0x39 is mute: the stock's own boot mutes with it ([pmic.md](pmic.md)), and the larger codes are the quieter. | hal/src/pmic/pmic_audio.c, doc/hw/pmic.md | from stock code |
+| 25 | Stop (`SndPly_SRT_StopAndReport` A06E6934): the outputs off, a message with the elapsed time, MONO_CONTROL as at a normal end. | A06E6934 | asm |
 
-## Functions (named in the Ghidra project `fid-EL71`, program `/EL71`, saved)
+## Functions (Ghidra program `/EL71`)
 
-| Address | Name | Evidence |
+| Address | Name | Facts |
 |---|---|---|
-| A06E5E8A | srt_register_stream | the two-entry table at A8F046B0 (the literal at A06E6118) |
-| A06E5EC4 | srt_set_volume | +0x70 = the level, 0..100 |
-| A06E5EFA | srt_trace | the "SRT - ..." strings (A06E6110) |
-| A06E5F08 | srt_clear_dsp_voices | zeroes +0x3A..+0x44 |
-| A06E5F30 | srt_stop_outputs | fact 17 |
-| A06E5FE6 | srt_reset | fact 17 |
-| A06E6064 | srt_build_dsp_block | fact 20 |
-| A06E638A | srt_play_note | facts 18-19 (named before) |
-| A06E64F8 | srt_next_event | facts 1-9 |
-| A06E6648 | srt_on_timer_crescendo | facts 14-17: the handler of both timers (named before) |
-| A06E686A | srt_stop_timers | fact 25 |
-| A06E68AC | srt_start | fact 13 |
-| A06E6934 | srt_stop | fact 25 |
-| A06E6998 | (inside srt_on_timer_crescendo's range in the project) | the note handler, fact 14 |
-| A06E6ADE | srt_set_buffers | fact 10 |
-| A06E6C84 | srt_apply_route_gain | fact 11 (named before) |
-| A06E6EC0 | srt_init | fact 12 |
-| A06E6F5C | srt_hisr | "SRT - HISR was called. Not used in this player" |
-| A04D49C8 | pasic_pwm_period | fact 21 |
-| A04D4A64 | pasic_pwm_duty | fact 21 |
-| A04FC544 | pasic_RingerControl, A04FBE78 PASIC_SetAmplifierGain, A04FCBA8 PASIC_MonoControl | named before |
+| A06E5EC4 | SndPly_SRT_SetVolumePercent | 11 |
+| A06E5F30 | SndPly_SRT_RingerAndVibraOff | 17 |
+| A06E6064 | SndPly_SRT_SetResonatorCoefficients | 20 |
+| A06E638A | srt_play_note | 18, 19 |
+| A06E64F8 | srt_read_next_event | 1-9 |
+| A06E6648 | srt_on_timer_crescendo (both timers) | 15, 17 |
+| A06E68AC | SndPly_SRT_Pause | 13 |
+| A06E6934 | SndPly_SRT_StopAndReport | 25 |
+| A06E6998 | SndPly_SRT_Start | 14 |
+| A06E6ADE | SndPly_SRT_CopyBuffers | 10 |
+| A06E6C84 | srt_apply_route_gain | 11 |
+| A06E6EC0 | SndPly_SRT_Init | 12 |
+| A0636EA8 | SAE_T_Prv_GetMelody | S5 |
+
+## Call tones
+
+The tones the stock plays for a call are streams of their own behind the 42 of S2, reached through
+the table of S5 by these numbers.
+
+| # | Fact | Source | Confidence |
+|---|---|---|---|
+| C1 | **Released calls:** the low four bits of the byte at A0C527F8 + cause choose the tone: cause 17: 0x12 (busy); 34, 41, 42, 44, 49, 58: 0x13 (congestion); 16, 22, 30, 31: none; every other: 0x16 (error). `Ccal_EvaluateReleaseCause` A09BF150; not while another call is active. | A09BF150; the table as bytes | asm; read from the image |
+| C2 | A lost radio link of a connected call: 0x15 (class 9, value 1 in A09BF150; A09BD94C). The link again there: 0x1A (A09BD9F2). A second caller: 0x17 (A09BD8D6). | those functions | decompile |
+| C3 | **Ringing** (0x18, `CcAlm_PlayLocalRingingTone` A0AA5950): at ALERTING, unless its progress indicator says that the network sends its own sound and a speech channel is there; then the call's sound is connected at once instead (`ccala_on_alerting_indication` A0D9DD3E, `cc_start_ringing_if_needed` A0E2BE2C, `cc_connect_voice_channel`). | A0D9DD3E, A0E2BE2C, A0E2C0B8 | decompile |
+| C4 | The streams: 0x12 425 Hz 500 ms, 500 ms pause, 5 times; 0x13 the same with 200 ms; 0x15 200 ms each, 3 times; 0x16 950, 1400 and 1800 Hz, 330 ms each, 1 s pause, 3 times; 0x17 425 Hz 200 ms, 600 ms pause, 200 ms, 3 s pause, until stopped; 0x18 425 Hz 1 s, 4 s pause, until stopped; 0x1A 860 Hz 230 ms, 3 times. In North America (MCC 302, 310 to 316) `CCAL_MapToneForNorthAmerica` A05A478C takes others. | table A0219270 | read from the image |
+| C5 | **Levels:** the table at A8F5A9AC (16 bytes a tone) has the volume, 1 to 5, for a call volume below 4 and from 4 on: 2 for 0x12, 0x16 and 0x1A, 4 for 0x13, 0x15, 0x17 and 0x18, the same for both. In a call the level is the call's, with the value 0x0A of the same record (`SAE_RP_GetVolumeSettings` A0501C34). | A0501C34; the table as bytes | asm; that 0x0A is the volume of fact 11 in percent is an inference |
+| C6 | A failed call in the emulator: Format SRTDSP, PlaySpk, handsfree, step 5, the generator at 100 %: the end's tone comes from the loudspeaker. The blocks are fact 20's with 950, 1400 and 1800 Hz at 8000 Hz. | trace of the stock E71 firmware | verified (emulated) |
+| C7 | A tone that joins a call (Format SRTDSP over Call, entry 0x12) sends nothing: only the block of fact 20 follows. | `tools/audio_scripts.py`, EL71, E71, S75, S68 | simulated |
+
+FW89 differs in the place: an end's tone is heard where the call was, because the phone may still be
+at the ear. There, and in a call, the generator is as loud as fact C5's 10 % in a call's graph;
+only on the loudspeaker it has the stock's level and 100 %. The tone for a link that is there again
+is left out, as the stack does not report it, and so are the North American ones.
 
 ## FW89's code
 
 - `lib/srt` (`lib/srt/include/srt/srt.h`): `srt_next()` is the parser of facts 1-9;
   `srt_record_at()` and `srt_table()` read a stored tone and the table (S1, S2); `srt_player_*` is
-  the player of facts 13-25 as a state machine with a driven clock (`srt_player_clock()`, in ms of
+  the player of facts 14-25 as a state machine with a driven clock (`srt_player_clock()`, in ms of
   the stock's tick) and the outputs as callbacks (`struct srt_out`: the PMIC's 0x40 and 0x42 read
-  and written, the ringer note, the motor, the DSP block of command 7, the end). No I/O, no `hal/`:
-  the host tests drive it. No crescendo unless the route gives the table (the binding gives none,
-  fact 15).
-- `hal/ringin.h`: the bit 2's resource on CAPCOM1 CC5 with the stock's arithmetic of fact
-  22 register for register.
+  and written, the ringer note, the motor, the DSP block, the end). No I/O, no `hal/`: the host
+  tests drive it. `srt_dsp_block()` makes the block of fact 20.
+- `hal/ringin.h`: the ringer's square wave on CAPCOM1 CC5 with the stock's arithmetic of fact 22.
 - `platform/dsp/srt.c` (`audio_route_srt_table()`, `audio_route_srt_*()`): the image's own copy
   of the table and the outputs on the stock's paths: the PMIC's registers 0x40 and 0x42 through
   `hal_pmic_script_write()` and `hal_pmic_read()`, the ringer through `hal_ringin_note()`.
-- `services/audiod`: `AUDIOD_REQ_SRT` plays one of the tones by number ([audiod.md](../audiod.md));
-  `fw89 audio srt N [TARGET]` from the console.
+- `platform/dsp/routing.c`: `audio_route_tone_open()` sets up a route of its own for the generator
+  (Format SRTDSP), or finds a call's; `audio_route_tone()` sends the block.
+- `services/audiod`: `src/call_tone.c` chooses a call's tone (C1 to C4), the player plays it in the
+  call's route or in one of its own; `AUDIOD_REQ_SRT` plays one of the tones by number
+  ([audiod.md](../audiod.md)); `fw89 audio srt N [TARGET]` and `fw89 audio call-state` from the
+  console.
 - The image carries the table (entry `srt-tones`, type 5, of its bundled index), which
   `tools/embedded_audio.py` copies from the base at build time when its hash is S4's.
 
+**Files.** A record of fact S1 in a file of its own (`.srt`, told from subtitles by its magic
+`SRTF`) opens and plays in Music and Files like other music, from the library as well, and can be a
+ringtone. `lib/srt/render.c` makes PCM of it: each voice a square wave as the ringer makes it,
+without the overtones above half the rate, the notes with fact 14's lengths. A tone without an end
+plays for 20 s to the end of a pass. So it has the volume, the equalizer, the headset and Bluetooth
+of any track; only `AUDIOD_REQ_SRT` and the call tones use the generator and the ringer. The 42
+tones of the phone's own table are offered where a ringtone is chosen; their path is `stock:N`
+(`AUDIOD_STOCK_TONE`, [audiod.md](../audiod.md)). SGOLD images carry no table and offer none.
+
 Tests: `test/host/lib/test_srt.c` (the parser on synthetic streams; the player's output sequences
 and times; with `FW89_FULLFLASH_EL71`, all 42 stock tones read and played: every one ends or
-loops, and tone 5 never sounds) and `test/emu/srt_test.py` (the PMIC writes in
-the stock's order and the stock's note lengths on the EL71 debug image).
+loops, and tone 5 never sounds), `test/host/tools/test_route_select.py` (the tone's route on every
+phone and output), `audiod.unit` (every cause; the tones of a call in its changes) and
+`test/emu/srt_test.py` (the ringer's notes, lengths and rise; the generator's frequencies, lengths
+and levels in the recorded sound; for a waiting call the blocks and their times).
 
 ## Open questions
 
-- **The crescendo table** (fact 15): its 19 codes, and whether a stock ringtone uses the ramp at
-  all. Until it is read out of a running stock (RAM at A08707EC), FW89 sets the target gain at
-  once.
-- **DSP command 7** (fact 20): the synthesizer's tone format behind the 9-word block. FW89's
-  player builds the block (the route's words and each voice's frequency word, unshaped) and
-  offers it to a callback that the binding leaves out: a tone for target 1 or 2 is silent on the
-  synthesizer.
-- **The loader** (S5): which code selects a tone from the table for which event (an incoming
-  call, the alarms, the key tones). FW89's request takes the number.
-- **The ringer's pitch on hardware** (fact 23): the emulator does not trace the PWM and does not
-  model what the PMIC's ringer does with so slow a square wave; only a phone can tell.
+- **A tone in a connected call is not heard in the emulator without a network.** The DSP gets the
+  blocks of fact 20, as from the stock, but the recording has only the call's noise of -59.5 dBFS,
+  also with the block's first word set to the module's own `4207`. Probably that part of the graph
+  runs only with the network's speech; not proven.
+- **The ringer's sound** (fact 23): the emulator does not model what the PMIC's ringer makes of the
+  square wave; only a phone can tell.
 - The S68's fullflash was not checked for the table (S4). Every SGOLD2 image has the player, and
   the build adds the table of each phone whose fullflash holds it (`tools/stock_resources.py`); only
   the EL71 is tested (`scripts/check.sh`).
+
+## To test on a phone
+
+- A busy number, a call that fails (no such number) and a call whose other side goes out of
+  coverage: the tone is heard at the ear, no louder than the voice was, and it is not cut at its
+  start. The same with the loudspeaker on, and with a headset.
+- A second caller: two short tones every 4 s in the call, quieter than the voice, and the voice
+  goes on.

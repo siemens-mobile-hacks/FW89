@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The alarms (fw89/alarm.h; doc/ui/README.md, "Alarm"): their file, when they are due, and the one
- * that rings.
+ * The alarms (fw89/alarm.h; doc/ui/README.md, "Alarm"): their file, when they are due, the one that
+ * rings, and the RTC's alarm, which starts the phone for the next one. A phone that this alarm or
+ * the charger started is in a reduced mode (ui_power.alarm_mode, charge_mode): it only rings.
+ * The reminders (reminder.c) have the same clock, RTC alarm and dialog, and come after the alarms.
  */
 #include <errno.h>
 #include <fcntl.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <fw89/alarm.h>
@@ -16,39 +19,59 @@
 #include <fw89/ui.h>
 
 #include "alarm_time.h"
+#include "clock.h"
+#include "reminder.h"
+#include "stock_clock.h"
 #include "ui/core.h"
+#include "ui/port.h"
 #include "ui/sounds.h"
 
 #define LATE_MIN      10 /* the clock moved by more: it was set, and what it passed isn't due */
 #define RING_MS       60000
-#define REPEATS       3 /* unanswered, before it is given up */
+#define ASK_MS        60000  /* "Switch on the phone?" */
 #define CHECK_MS      600000 /* the clock may be set meanwhile */
-#define VERSION       2
+#define VERSION       3
+
+struct saved_alarm {
+	struct fw89_alarm of;
+	uint8_t repeats;
+	uint32_t at;  /* when it rings again, in seconds UTC */
+	uint32_t due; /* when it first did, in minutes UTC */
+};
 
 struct alarm_file {
 	uint32_t version;
 	struct fw89_alarm_options options;
 	uint32_t count;
 	struct fw89_alarm alarms[FW89_ALARMS];
-	/* The minute (minute_now()) of the last alarm stopped in the minute it was due: after a restart
-	   in that minute it doesn't ring again. Version 1 ends without it. */
-	uint32_t stopped;
+	/* The alarms up to this minute (UTC) were answered: they don't ring again after a restart in
+	   that minute. Version 1 ends before it, version 2 after it, with a local time in it. */
+	uint32_t taken;
+	uint32_t auto_snooze; /* 0 or 1: an unanswered alarm returns */
+	/* What waits, for a phone that goes off meanwhile: snoozed, or due and not answered yet. */
+	uint32_t waiting;
+	struct saved_alarm wait[FW89_ALARMS];
+	struct saved_alarm missed; /* in a reduced mode: told at the next normal start; at 0: none */
 	uint32_t check;
 };
 
 static struct alarm_file f = {
-        .version = VERSION, .options = {.level = 12, .snooze = 10, .vibrate = true, .rising = true}};
+        .version = VERSION, .options = {.level = 12, .snooze = 9, .vibrate = true, .rising = true}};
 static bool loaded;
 static int load_err;
-static int64_t checked = -1; /* the alarms up to this minute have rung */
+static int64_t checked = -1; /* the alarms up to this minute (UTC) have rung */
+static int64_t armed = -2;   /* the RTC's alarm, in seconds UTC; -1 none, -2 not known yet */
+static int64_t moved_s;      /* the clock's moves so far (ui_clock_now) */
+static bool over;            /* a reduced mode was told that nothing rings any more */
+static uint32_t ask_end;
 /* The alarms that were due and not stopped yet. Those that are due together ring as one. */
 static struct pending {
 	struct fw89_alarm of; /* minute ALARM_DAY: an app's (fw89_alarm_ring), not in the list */
 	bool ringing; /* else it waits: snoozed, or another one rings */
 	uint8_t repeats;
-	uint32_t at;   /* when it rings again */
-	int64_t due;
-	char time[16]; /* when it was due */
+	uint32_t at; /* when it rings again, on ui_ms() */
+	int64_t utc; /* the same in seconds UTC, for the RTC and the file */
+	int64_t due; /* when it first was, in minutes UTC */
 } pending[FW89_ALARMS];
 static unsigned pending_n;
 static bool ringing;
@@ -76,19 +99,39 @@ static bool alarms_ok(const struct fw89_alarm *a, unsigned n) {
 }
 
 static bool read_file(int fd, struct alarm_file *d) {
-	const size_t v1 = offsetof(struct alarm_file, stopped);
+	const size_t old = offsetof(struct alarm_file, taken);
+	/* The checksum follows what the version has. */
+	const size_t sizes[VERSION] = {old, old + sizeof(d->taken), offsetof(struct alarm_file, check)};
+	uint32_t check;
 	char extra;
 	ssize_t n = read(fd, d, sizeof(*d));
-	bool ok = n == sizeof(*d) && read(fd, &extra, 1) == 0 && d->version == VERSION &&
-	          d->check == check_of(d, offsetof(struct alarm_file, check));
+	bool whole = n >= (ssize_t)sizeof(d->version) && read(fd, &extra, 1) == 0;
 	close(fd);
-	if (n == (ssize_t)(v1 + sizeof(d->check)) && d->version == 1 && d->stopped == check_of(d, v1)) {
-		d->version = VERSION;
-		d->stopped = 0;
-		ok = true;
-	}
-	return ok && options_ok(&d->options) && alarms_ok(d->alarms, d->count);
+	if (!whole || !d->version || d->version > VERSION)
+		return false;
+	size_t len = sizes[d->version - 1];
+	if (n != (ssize_t)(len + sizeof(check)))
+		return false;
+	memcpy(&check, (char *)d + len, sizeof(check));
+	if (check != check_of(d, len))
+		return false;
+	if (d->version < VERSION)
+		memset((char *)d + old, 0, sizeof(*d) - old);
+	d->version = VERSION;
+	if (!options_ok(&d->options) || !alarms_ok(d->alarms, d->count) || d->waiting > FW89_ALARMS)
+		return false;
+	for (unsigned i = 0; i < d->waiting; i++)
+		if (!memchr(d->wait[i].of.label, 0, FW89_ALARM_LABEL))
+			return false;
+	return memchr(d->missed.of.label, 0, FW89_ALARM_LABEL) != NULL;
 }
+
+static bool reduced(void) {
+	return ui_power.alarm_mode || ui_power.charge_mode;
+}
+
+static int64_t utc_now(void);
+static int64_t minute_now(void);
 
 static bool complete(const char *path, void *ctx) {
 	(void)ctx;
@@ -97,13 +140,30 @@ static bool complete(const char *path, void *ctx) {
 	return fd >= 0 && read_file(fd, &d);
 }
 
+static int save(struct alarm_file *d);
+
+/* FW89 has no alarms yet: the stock's is the first. */
+static void take_stock(void) {
+	struct stock_alarm s;
+	if (!stock_alarm_read(STOCK_ALARM_FILE, &s))
+		return;
+	f.alarms[0] = s.alarm;
+	f.count = 1;
+	f.auto_snooze = s.auto_snooze;
+	if (s.snooze)
+		f.options.snooze = (uint8_t)s.snooze;
+	struct alarm_file d = f;
+	int err = save(&d);
+	printf("ui: the stock's alarm taken over: %d\n", err);
+}
+
 static int load(void) {
 	char path[128];
 	if (UI_SHELL_ONLY)
 		return -ENOSYS;
 	if (loaded)
 		return load_err;
-	if (ui_power.starting)
+	if (ui_power.starting && !reduced())
 		return -EAGAIN;
 	loaded = true;
 	load_err = fw89_fs_app_path("alarm", "list", path, sizeof(path));
@@ -111,12 +171,28 @@ static int load(void) {
 		return load_err;
 	struct alarm_file d;
 	int fd = fw89_fs_open(path, complete, NULL);
-	if (fd == -ENOENT)
+	if (fd == -ENOENT) {
+		take_stock();
 		return 0;
+	}
 	if (fd < 0)
 		return load_err = fd;
 	if (read_file(fd, &d)) {
 		f = d;
+		int64_t now = utc_now();
+		for (unsigned i = 0; i < d.waiting; i++) {
+			const struct saved_alarm *w = &d.wait[i];
+			int64_t left = w->at - now;
+			if (left < -LATE_MIN * 60) {
+				f.missed = *w; /* the phone was off, or its battery out */
+				continue;
+			}
+			pending[pending_n++] = (struct pending){.of = w->of,
+			        .repeats = w->repeats,
+			        .at = ui_ms() + (left > 0 ? (uint32_t)left * 1000u : 0),
+			        .utc = w->at,
+			        .due = w->due};
+		}
 	} else {
 		char bad[128];
 		fw89_fs_app_path("alarm", "list.bad", bad, sizeof(bad));
@@ -145,10 +221,25 @@ static int64_t days_of(int y, int m, int d) {
 	return (int64_t)era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
 }
 
-static int64_t minute_now(void) {
+static bool test_clock(void) {
+	return ui_test.clock_min >= 0 || ui_test.year;
+}
+
+static int64_t utc_now(void) {
+	if (!test_clock())
+		return time(NULL);
 	int h, m, wd, md, mo, y;
 	ui_now(&h, &m, &wd, &md, &mo, &y);
-	return days_of(y, mo + 1, md) * ALARM_DAY + h * 60 + m;
+	return alarm_utc(days_of(y, mo + 1, md) * ALARM_DAY + h * 60 + m, ui_zone_offset) * 60;
+}
+
+static int64_t minute_now(void) {
+	return utc_now() / 60;
+}
+
+static void time_of(char *buf, size_t len, int64_t minute) {
+	int local = (int)((minute + ui_zone_offset(minute)) % ALARM_DAY);
+	ui_time_text(buf, len, local / 60, local % 60);
 }
 
 unsigned fw89_alarms_get(struct fw89_alarm *out) {
@@ -192,6 +283,32 @@ static void match_pending(void) {
 		silence();
 }
 
+static void save_state(struct alarm_file *d) {
+	int err = save(d);
+	if (err)
+		printf("ui: the alarms aren't saved: %d\n", err);
+	f = *d;
+}
+
+/* What waits, into the file if it isn't there so; always: also when only `taken` is new. */
+static void save_pending(bool always) {
+	struct alarm_file d = f;
+	memset(d.wait, 0, sizeof(d.wait));
+	d.waiting = pending_n;
+	for (unsigned i = 0; i < pending_n; i++) {
+		const struct pending *p = &pending[i];
+		d.wait[i].of = p->of;
+		d.wait[i].repeats = p->repeats;
+		d.wait[i].at = (uint32_t)p->utc;
+		d.wait[i].due = (uint32_t)p->due;
+	}
+	if (always || d.waiting != f.waiting || memcmp(d.wait, f.wait, sizeof(d.wait))) {
+		if (checked >= 0)
+			d.taken = (uint32_t)checked;
+		save_state(&d);
+	}
+}
+
 int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
 	int err = load();
 	if (err)
@@ -213,6 +330,8 @@ int fw89_alarms_set(const struct fw89_alarm *alarms, unsigned count) {
 	f = d;
 	checked = minute_now();
 	match_pending();
+	if (f.waiting)
+		save_pending(false);
 	ui_status_changed();
 	return 0;
 }
@@ -236,6 +355,23 @@ int fw89_alarm_options_set(const struct fw89_alarm_options *options) {
 	return err;
 }
 
+bool fw89_alarm_auto_snooze(void) {
+	load();
+	return f.auto_snooze;
+}
+
+int fw89_alarm_auto_snooze_set(bool on) {
+	int err = load();
+	if (err)
+		return err;
+	struct alarm_file d = f;
+	d.auto_snooze = on;
+	err = save(&d);
+	if (!err)
+		f = d;
+	return err;
+}
+
 bool ui_alarm_set(void) {
 	load();
 	for (unsigned i = 0; i < f.count; i++)
@@ -249,7 +385,7 @@ bool ui_alarm_set(void) {
 
 long fw89_alarm_next(void) {
 	load();
-	int64_t at = minute_now(), first = alarm_first(f.alarms, f.count, at);
+	int64_t at = minute_now(), first = alarm_first(f.alarms, f.count, at, ui_zone_offset);
 	long next = first < 0 ? -1 : (long)(first - at);
 	for (unsigned i = 0; i < pending_n; i++) {
 		int32_t left = (int32_t)(pending[i].at - ui_ms());
@@ -273,16 +409,68 @@ const char *ui_alarm_label(void) {
 	return text[0] ? text : ui_tr("alarm.name");
 }
 
+/* What a reduced mode shows while nothing rings. */
+static void base_screen(void) {
+	if (ui_power.charge_mode)
+		ui_sysmodal_show(UI_SYS_CHARGING, 0);
+	else if (ui_power.alarm_mode)
+		ui_sysmodal_show(UI_SYS_BOOT, 0);
+	else
+		ui_sysmodal_close();
+}
+
 static void silence(void) {
 	ringing = false;
 	ui_ring_alarm(false);
 	if (ui_sysmodal_get() == UI_SYS_ALARM)
-		ui_sysmodal_close();
+		base_screen();
+}
+
+/* Nothing rings any more: a phone in a reduced mode goes off again, or on charging. */
+static void arm(void);
+static void reduced_over(void) {
+	if (!reduced() || over)
+		return;
+	enum ui_sysmodal m = ui_sysmodal_get();
+	if (ui_reminder_waits()) {
+		if (m == UI_SYS_ALARM_ASK)
+			base_screen();
+		return; /* its turn now */
+	}
+	over = true;
+	if (m == UI_SYS_ALARM_ASK)
+		base_screen();
+	/* Now: the switch-off that follows leaves this thread no other tick. */
+	arm();
+	ui_power_alarm(false);
+}
+
+int64_t ui_alarm_now(void) {
+	return utc_now();
+}
+
+bool ui_alarm_reduced(void) {
+	return reduced();
+}
+
+void ui_alarm_show(void) {
+	over = false;
+	if (reduced())
+		ui_power_alarm(true);
+	ui_sysmodal_show(UI_SYS_ALARM, 0);
+}
+
+void ui_alarm_close(void) {
+	ui_ring_alarm(false);
+	if (ui_sysmodal_get() == UI_SYS_ALARM)
+		base_screen();
+	reduced_over();
 }
 
 static void snooze_one(struct pending *p) {
 	p->ringing = false;
 	p->at = ui_ms() + f.options.snooze * 60000u;
+	p->utc = utc_now() + f.options.snooze * 60;
 }
 
 static void snooze(void) {
@@ -290,43 +478,44 @@ static void snooze(void) {
 		if (pending[i].ringing)
 			snooze_one(&pending[i]);
 	silence();
+	save_pending(false);
 	ui_status_changed();
-}
-
-static void save_state(struct alarm_file *d) {
-	int err = save(d);
-	if (err)
-		printf("ui: the alarms aren't saved: %d\n", err);
-	f = *d;
 }
 
 static void stop(void) {
 	int64_t now = minute_now();
-	bool again = false; /* it would ring after a restart */
+	bool again = reduced(); /* it would ring after a restart */
 	for (unsigned i = pending_n; i--;)
 		if (pending[i].ringing) {
 			again |= pending[i].of.days && pending[i].due == now;
 			forget(i);
 		}
 	silence();
-	if (again) {
-		struct alarm_file d = f;
-		d.stopped = (uint32_t)now;
-		save_state(&d);
-	}
+	save_pending(again);
 	ui_status_changed();
 }
 
-/* Nobody answered for a minute. */
+static void missed_notice(const struct fw89_alarm *of, int64_t due) {
+	char time[16], text[80];
+	time_of(time, sizeof(time), due);
+	snprintf(text, sizeof(text), "%s%s%s", time, of->label[0] ? "  " : "", of->label);
+	ui_notice_show(ui_tr("alarm.missed"), text);
+}
+
+/* Nobody answered for a minute: it returns twice at most, and only when so set, as the stock's
+   (doc/hw/alarm-stock.md fact 11). */
 static void unanswered(void) {
 	silence();
 	for (unsigned i = 0; i < pending_n;) {
 		struct pending *p = &pending[i];
 		if (p->ringing && !p->repeats) {
-			char text[80];
-			snprintf(text, sizeof(text), "%s%s%s", p->time, p->of.label[0] ? "  " : "", p->of.label);
+			struct pending was = *p;
 			forget(i);
-			ui_notice_show(ui_tr("alarm.missed"), text);
+			if (reduced())
+				f.missed = (struct saved_alarm){
+				        .of = was.of, .at = (uint32_t)utc_now(), .due = (uint32_t)was.due};
+			else
+				missed_notice(&was.of, was.due);
 			continue;
 		}
 		if (p->ringing) {
@@ -335,7 +524,9 @@ static void unanswered(void) {
 		}
 		i++;
 	}
+	save_pending(reduced());
 	ui_status_changed();
+	reduced_over();
 }
 
 /* The screen of a call that ended stays until the user closes it. */
@@ -364,7 +555,8 @@ static bool ring(void) {
 	}
 	ringing = true;
 	ring_end = ui_ms() + RING_MS;
-	ui_sysmodal_show(UI_SYS_ALARM, 0);
+	ui_reminder_hide(false);
+	ui_alarm_show();
 	ui_ring_alarm(true);
 	return true;
 }
@@ -372,26 +564,96 @@ static bool ring(void) {
 void ui_alarm_interrupted(void) {
 	if (ringing)
 		snooze();
+	else
+		ui_reminder_hide(true);
+}
+
+static uint8_t repeats(void) {
+	return f.auto_snooze ? 2 : 0;
+}
+
+static void switch_on(void) {
+	ui_power_switch_on();
+	ui_power_switched_on();
+}
+
+/* After "Stop" in a phone that the alarm or the charger started, as in the stock
+   (doc/hw/alarm-stock.md facts 17, 19). */
+static void ask(void) {
+	ask_end = ui_ms() + ASK_MS;
+	ui_sysmodal_show(UI_SYS_ALARM_ASK, 0);
+}
+
+static void ask_key(const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS)
+		return;
+	if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER)
+		switch_on();
+	else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+		reduced_over();
+}
+
+static void snooze_key(void) {
+	char text[80];
+	for (unsigned i = 0; i < pending_n; i++)
+		if (pending[i].ringing)
+			pending[i].repeats = repeats();
+	snooze();
+	fw89_trn("alarm.snoozed", f.options.snooze, text, sizeof(text));
+	ui_toast_show(text, FW89_ICON_ALARM);
+	reduced_over();
 }
 
 void ui_alarm_key(const struct fw89_key *k) {
-	if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END) {
-		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_LONG)
-			stop();
-	} else if (k->type == FW89_KEY_PRESS &&
-	           (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER ||
-	                   k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN)) {
-		char text[80];
-		for (unsigned i = 0; i < pending_n; i++)
-			if (pending[i].ringing)
-				pending[i].repeats = REPEATS;
-		snooze();
-		fw89_trn("alarm.snoozed", f.options.snooze, text, sizeof(text));
-		ui_toast_show(text, FW89_ICON_ALARM);
+	static uint8_t held; /* a side or media key that was pressed while it rang */
+	bool press = k->type == FW89_KEY_PRESS, longer = k->type == FW89_KEY_LONG;
+	if (ui_reminder_shown()) {
+		ui_reminder_key(k);
+		return;
+	}
+	if (ui_sysmodal_get() == UI_SYS_ALARM_ASK) {
+		ask_key(k);
+		return;
+	}
+	switch (k->role) {
+		case FW89_ROLE_END:
+			if (press || longer) {
+				stop();
+				if (reduced())
+					switch_on();
+			}
+			return;
+		case FW89_ROLE_SOFT_RIGHT:
+			if (press || longer) {
+				stop();
+				if (reduced())
+					ask();
+			}
+			return;
+		case FW89_ROLE_VOLUME_UP:
+		case FW89_ROLE_VOLUME_DOWN:
+		case FW89_ROLE_PLAY_PAUSE:
+		case FW89_ROLE_MUSIC:
+			/* Released soon it is snoozed, held it is stopped. */
+			if (press) {
+				held = k->code;
+			} else if (longer && held == k->code) {
+				held = 0;
+				stop();
+				if (reduced())
+					ask();
+			} else if (k->type == FW89_KEY_RELEASE && held == k->code) {
+				held = 0;
+				snooze_key();
+			}
+			return;
+		default:
+			if (press)
+				snooze_key();
 	}
 }
 
-static int add_pending(const struct fw89_alarm *a, uint8_t repeats, int64_t due) {
+static int add_pending(const struct fw89_alarm *a, uint8_t times, int64_t due) {
 	unsigned i = 0;
 	while (i < pending_n && !same(&pending[i].of, a))
 		i++;
@@ -400,10 +662,10 @@ static int add_pending(const struct fw89_alarm *a, uint8_t repeats, int64_t due)
 	if (i == pending_n)
 		pending[pending_n++].ringing = false;
 	pending[i].of = *a;
-	pending[i].repeats = repeats;
+	pending[i].repeats = times;
 	pending[i].at = ui_ms();
+	pending[i].utc = utc_now();
 	pending[i].due = due;
-	ui_clock_text(pending[i].time, sizeof(pending[i].time));
 	return 0;
 }
 
@@ -417,7 +679,7 @@ int fw89_alarm_ring(const char *label) {
 	if (ui_power.starting)
 		return -EAGAIN;
 	strcpy(a.label, label);
-	int err = add_pending(&a, 0, -1);
+	int err = add_pending(&a, 0, minute_now());
 	ui_status_changed();
 	return err;
 }
@@ -428,18 +690,20 @@ static void take(int64_t at) {
 	bool once = false;
 	for (unsigned i = 0; i < d.count; i++) {
 		struct fw89_alarm *a = &d.alarms[i];
-		int64_t t = alarm_due(a, checked);
+		int64_t t = alarm_due(a, checked, ui_zone_offset);
 		if (t < 0 || t > at)
 			continue;
 		if (!a->days) {
 			a->on = false;
 			once = true;
 		}
-		add_pending(a, REPEATS, t);
+		add_pending(a, repeats(), t);
 	}
+	ui_reminder_take(checked, at);
 	checked = at;
 	if (once) {
-		save_state(&d);
+		f = d;
+		save_pending(true);
 		/* The Alarm app's list under the dialog. */
 		fw89_screen *s = ui_front();
 		if (s->app && !strcmp(s->app->def->id, "alarm") && !strcmp(s->def->id, "alarm"))
@@ -447,20 +711,65 @@ static void take(int64_t at) {
 	}
 }
 
-uint32_t ui_alarm_tick(void) {
+/* The RTC starts the phone for what comes first, snoozed ones included. The next alarm is armed as
+   soon as this one rings: whatever ends the session, the phone starts for it. */
+static void arm(void) {
+	int64_t first = alarm_first(f.alarms, f.count, checked, ui_zone_offset);
+	int64_t next = first < 0 ? -1 : first * 60;
+	for (unsigned i = 0; i < pending_n; i++)
+		if (!pending[i].ringing && (next < 0 || pending[i].utc < next))
+			next = pending[i].utc;
+	const int64_t reminders[] = {ui_reminder_first(checked), ui_reminder_snoozed()};
+	for (unsigned i = 0; i < 2; i++) {
+		int64_t at = i || reminders[i] < 0 ? reminders[i] : reminders[i] * 60;
+		if (at >= 0 && (next < 0 || at < next))
+			next = at;
+	}
+	if (next == armed || test_clock())
+		return;
+	armed = next;
+	ui_port_alarm(next);
+}
+
+/* The clock was set: what is snoozed keeps its distance. */
+static void follow_clock(void) {
+	int64_t moved;
+	ui_clock_now(&moved);
+	int64_t by = moved - moved_s;
+	moved_s = moved;
+	if (!by || !pending_n)
+		return;
+	for (unsigned i = 0; i < pending_n; i++)
+		pending[i].utc += by;
+	save_pending(false);
+}
+
+static uint32_t tick(void) {
 	enum ui_sysmodal m = ui_sysmodal_get();
 	if (load() == -EAGAIN)
 		return UI_TICK_NONE; /* the end of the start draws */
-	bool off = m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || m == UI_SYS_BATTERY_EMPTY ||
-	           m == UI_SYS_BOOT;
+	bool off = m == UI_SYS_SHUTDOWN || m == UI_SYS_BATTERY_EMPTY ||
+	           (m == UI_SYS_BOOT && !ui_power.alarm_mode);
 	int64_t at = minute_now();
-	/* At the start too: the minute the phone was restarted in is not lost. */
-	if (checked < 0)
-		checked = at == f.stopped ? at : at - 1;
-	else if (at > checked + LATE_MIN || at < checked - LATE_MIN)
+	follow_clock();
+	/* At the start too: the minute the phone was restarted in is not lost, nor, when the RTC's
+	   alarm started it, that alarm's and the one before, in which it may have gone off. */
+	if (checked < 0) {
+		int64_t from = ui_port_alarm_started() / 60;
+		checked = at - 1;
+		if (from && from <= at && from + LATE_MIN >= at)
+			checked = from - 2;
+		if (f.taken > checked && f.taken <= at)
+			checked = f.taken;
+	} else if (at > checked + LATE_MIN || at < checked - LATE_MIN)
 		checked = at - 1;
 	if (!off && at > checked)
 		take(at);
+	if (f.missed.at && !off && !reduced()) {
+		missed_notice(&f.missed.of, f.missed.due);
+		memset(&f.missed, 0, sizeof(f.missed));
+		save_pending(true);
+	}
 	uint32_t minute = ui_next_minute_ms();
 	if (ringing) {
 		uint32_t left = ui_tick_until(ring_end);
@@ -475,12 +784,35 @@ uint32_t ui_alarm_tick(void) {
 		return CHECK_MS;
 	if (ring())
 		return 0;
+	if (m == UI_SYS_ALARM_ASK) {
+		uint32_t left = ui_tick_until(ask_end);
+		if (left)
+			return ui_tick_min(left, minute);
+		reduced_over();
+	} else if (ui_power.alarm_mode && !ui_reminder_shown()) {
+		reduced_over(); /* nothing was due */
+	}
 	uint32_t next = UI_TICK_NONE;
 	for (unsigned i = 0; i < pending_n; i++)
 		next = ui_tick_min(next, wait_ms(&pending[i]));
-	int64_t first = alarm_first(f.alarms, f.count, checked);
+	int64_t first = alarm_first(f.alarms, f.count, checked, ui_zone_offset);
+	int64_t reminder = ui_reminder_first(checked);
+	if (reminder >= 0 && (first < 0 || reminder < first))
+		first = reminder;
 	if (first >= 0 && minute != UI_TICK_NONE)
 		next = ui_tick_min(next, first - at > 10 ? CHECK_MS :
 		                                 minute + (uint32_t)(first > at ? first - at - 1 : 0) * 60000u);
+	return next;
+}
+
+uint32_t ui_alarm_tick(void) {
+	uint32_t next = tick();
+	if (checked >= 0) {
+		enum ui_sysmodal m = ui_sysmodal_get();
+		bool off = m == UI_SYS_SHUTDOWN || m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_ALARM_ASK ||
+		           (m == UI_SYS_BOOT && !ui_power.alarm_mode);
+		next = ui_tick_min(next, ui_reminder_tick(!ringing && !off, in_call()));
+		arm();
+	}
 	return next;
 }

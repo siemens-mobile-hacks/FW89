@@ -173,6 +173,20 @@ class Library(unittest.TestCase):
                     self.assertTrue(close(q, want, 14), f"{t['album']}: {q} vs {want}")
         self.assertGreater(len(seen), 0)
 
+    def test_phone_tones(self):
+        """The stock phones' tones are songs, subtitles of the same extension are not."""
+        card = self.dir / "tones"
+        card.mkdir(exist_ok=True)
+        words = struct.pack("<8H", 0xFFFA, 0, 440, 500, 0xFFFF, 500, 0xFFF9, 3)
+        (card / "ring.srt").write_bytes(struct.pack("<4sHH", b"SRTF", 0, len(words)) + words)
+        (card / "film.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+        cache = self.dir / "cache-tones"
+        s = run_tool("scan", cache, card)
+        self.assertEqual((s["audio"], s["unreadable"]), (1, 0))
+        (track,) = run_tool("dump", cache)["tracks"]
+        self.assertTrue(track["path"].endswith("ring.srt"))
+        self.assertEqual(track["duration_ms"], 2988)  # 6 x 108 ticks of 60/13 ms
+
     def test_rescan(self):
         cache = self.dir / "cache-rescan"
         shutil.copytree(self.cache, cache)
