@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+# The compact image on a square panel. The keypad still has all twelve places.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=0 play=none charging=0 locked=0 h24=1
+expect home
+shot home
+key center
+expect menu
+shot grid
+key down
+key down
+expect menu
+shot bottom
+key hash
+expect settings/settings
+key down
+key center
+expect settings/display
+key up
+shot enabled
+key center
+shot disabled
+key soft_right
+key soft_right
+expect menu
+shot four
+key star
+expect menu
+shot other

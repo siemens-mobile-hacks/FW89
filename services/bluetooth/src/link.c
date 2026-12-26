@@ -384,17 +384,13 @@ static int transmit(struct link *l) {
 			l->streaming = false;
 			stream_started(l);
 		}
-		/* The UI and the decoder run while this thread waits for the UART or for credits. An
-		 * encoder that leaves them too little of that gives way for a moment: one of 10 ms and
-		 * more, which music that is behind can't spare without need. */
-		uint32_t busy = tick() - l->audio_since;
-		if (busy >= 50) {
-			if (l->idle_us / 1000 * 5 < busy)
-				delay();
-			l->audio_busy = false;
-		} else {
+		enum audio_turn turn = audio_turn(tick() - l->audio_since, l->idle_us, bt_audio_full());
+		if (turn == TURN_KEEP)
 			sched_yield();
-		}
+		else
+			l->audio_busy = false;
+		if (turn == TURN_GIVE)
+			delay();
 	}
 	return rc;
 }

@@ -80,10 +80,15 @@ static void build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("calculator.name"));
 	fw89_title_pill(s, c.memory_valid ? "M" : NULL);
 	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("tools.calc_delete"));
-	fw89_el root = fw89_panel(s, FW89_GAP_XS);
+	bool square = fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+	if (square)
+		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
+	fw89_el root = fw89_panel(s, square && extended ? FW89_GAP_0 : FW89_GAP_XS);
 	fw89_el display =
 	        fw89_el_box(s, root, FW89_EL_CARD | FW89_EL_FILL | FW89_EL_COMPACT, FW89_GAP_0);
-	for (int i = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240 ? 1 : 0; i >= 0; --i)
+	bool full = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
+	int history = full ? 2 : square && extended ? 0 : 1;
+	for (int i = history - 1; i >= 0; --i)
 		fw89_el_text(s, display, FW89_EL_END | FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2,
 		        c.history[i][0] ? c.history[i] : " ");
 	char pending[CALC_NUMBER + 12] = " ";
@@ -95,7 +100,6 @@ static void build(fw89_screen *s) {
 	fw89_el_text(s, display, FW89_EL_END, FW89_TEXT_CAPTION, FW89_C_ACCENT, pending);
 	const char *value = c.error ? fw89_tr(errors[c.error]) : c.input;
 	size_t len = strlen(value);
-	bool full = fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
 	int style = c.error                   ? FW89_TEXT_BODY_STRONG
 	            : len <= (full ? 12 : 7)  ? FW89_TEXT_HEADLINE
 	            : len <= (full ? 17 : 10) ? FW89_TEXT_TITLE

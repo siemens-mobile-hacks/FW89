@@ -11,6 +11,7 @@ padding. Files opens it, the dialog's left key installs it, and FW89 starts agai
                    sector is unprotected for its own write only, and protected again after it
   --case ram-card  the RAM-boot payload over the stock firmware: the update replaces it. A second
   --case ram-data  file goes to the apps area; from the card, or copied to the stock's /data first
+                   (the S68 has no card slot: there it is in the stock's /data from the start)
   --case refused   an update whose contents don't match their CRC: nothing is written, and the
                    phone starts as before; and files Files refuses with a message
 
@@ -18,7 +19,7 @@ Each checks the flash file afterwards: the update is there, only blocks that dif
 and the kept regions and everything else outside /data and EXIT are untouched. Screenshots of the
 dialog and of the updater's screen are left in build/check/update-<board>-<case>/.
 
-  test/emu/update_test.py --board el71|e71|s75 --case CASE [--name NAME] [--no-build]
+  test/emu/update_test.py --board el71|e71|s75|s68 --case CASE [--name NAME] [--no-build]
 """
 import argparse
 import os
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'test/emu'), str(ROOT / 'tools/emu'), str(ROOT / 'tools')]
 import emu  # noqa: E402
 import upd89  # noqa: E402
+from fw89 import build_mksieffs  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
 from ramboot_test import DYB_WRITE, SPEED, UI_UP, boot as ram_boot  # noqa: E402
 
@@ -59,7 +61,8 @@ class Test:
         self.run_dir = ROOT / 'build/run' / self.name
         self.log = self.run_dir / 'serial.log'
         self.failures = []
-        roles = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
+        board = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())
+        self.slot, roles = 'card' in board, board['keys']
         self.left = QEMU_KEYS[roles['soft_left']]
         self.right = QEMU_KEYS[roles['soft_right']]
         self.down = QEMU_KEYS[roles['down']]
@@ -218,19 +221,20 @@ class Test:
             for f in d.iterdir():
                 f.unlink()
         parts = [(FW, self.new_core())]
-        on_card = self.case not in ('data', 'dyb')
-        update = (card if on_card else data) / 'new.upd89'
+        on_card = self.slot and self.case not in ('data', 'dyb')
+        folder = card if on_card else data
+        update = folder / 'new.upd89'
         self.make(update, parts)
         if self.case == 'card':
             with zipfile.ZipFile(update, 'a') as z:
                 z.writestr('unused', random.Random(1).randbytes(15 << 20), zipfile.ZIP_STORED)
         if self.case == 'refused':
-            shutil.copyfile(update, card / 'other.upd89')
-            (card / 'text.upd89').write_text('not a zip\n')
+            shutil.copyfile(update, folder / 'other.upd89')
+            (folder / 'text.upd89').write_text('not a zip\n')
             self.damage(update)
             other = bytearray(parts[0][1])
             other[0x54:0x5C] = b'99x99\0\0\0'
-            self.make(card / 'other.upd89', [(FW, bytes(other))])
+            self.make(folder / 'other.upd89', [(FW, bytes(other))])
         flash = self.out / 'flash.bin'
         if not self.run(PY, 'tools/fw89.py', 'flash', '--board', self.board, '--debug', '--data-dir',
                         data, '--no-samples', '--out', flash):
@@ -239,14 +243,14 @@ class Test:
         self.start_flash(flash, card if on_card else None)
         if self.case == 'refused':
             for f, what in (('text', 'not an update'), ('other', "another phone's update")):
-                self.open(f'/card/{f}.upd89')
+                self.open(f'/{folder.name}/{f}.upd89')
                 self.shot(what.replace(' ', '-').replace("'", ''))
                 state = self.text(self.send('fw89 ui-state', r'ui-state: \S+ keys \d+'))
                 self.check('+error' in state, f'{what}: refused with a message')
                 self.emu('key', self.name, self.right)
                 state = self.text(self.send('fw89 ui-state', r'ui-state: \S+ keys \d+'))
                 self.check('+error' not in state, f'{what}: the message closes')
-        start = self.install(f'/{"card" if on_card else "data"}/new.upd89')
+        start = self.install(f'/{folder.name}/new.upd89')
         if self.case == 'refused':
             self.wait(r'updater: FAIL [^\n]*nothing written', start, 300, 'the refusal')
             emu.phone_sleep(self.name, 1)
@@ -278,6 +282,18 @@ class Test:
         self.check(opened is None and seen == wrote and wrote,
                    f'DYBs cleared {[hex(s) for s in seen]}, sectors written {[hex(s) for s in wrote]}')
 
+    def on_stock_disk(self, base, update):
+        """A copy of BASE with UPDATE in the stock's own /data."""
+        flash = self.out / 'stock.bin'
+        shutil.copyfile(base, flash)
+        board = tomllib.loads((ROOT / f'boards/{self.board}.toml').read_text())
+        v, block = board['stock_ffs'][0], board['flash']['block']
+        os.environ['SIEFFSIMG_ID_LIMIT'] = str(v['ids'])
+        if not self.run(build_mksieffs(), flash, v['start'] - BASE, block, v['blocks'],
+                        v['layout'].upper(), v['name'], v['chunk'], 'put', '/new.upd89', update):
+            raise Failed("the update did not go into the stock's /data")
+        return flash
+
     def ram(self):
         base = Path(os.environ[f'FW89_FULLFLASH_{self.board.upper()}'])
         card = self.out / 'card'
@@ -286,9 +302,13 @@ class Test:
         apps = next(r for r in self.regions() if r['kind'] == 'apps')['start'] - BASE
         parts = [(FW, self.new_core()), (apps + 0x20000, extra)]
         self.make(card / 'new.upd89', parts)
-        self.start_ram(base, card)
         path = '/card/new.upd89'
-        if self.case == 'ram-data':
+        if self.slot:
+            self.start_ram(base, card)
+        else:
+            base, path = self.on_stock_disk(base, card / 'new.upd89'), '/data/new.upd89'
+            self.start_ram(base, None)
+        if self.slot and self.case == 'ram-data':
             self.send('cp /card/new.upd89 /data/new.upd89', r'cp ')
             self.send('echo copied-$?', r'copied-0', 300)
             path = '/data/new.upd89'
@@ -311,7 +331,7 @@ class Test:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75'))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68'))
     p.add_argument('--case', required=True,
                    choices=('card', 'data', 'dyb', 'ram-card', 'ram-data', 'refused'))
     p.add_argument('--name')

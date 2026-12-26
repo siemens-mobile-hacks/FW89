@@ -107,11 +107,11 @@ static unsigned running(struct fw89_app **out) {
 }
 
 static int32_t thumb_w(void) {
-	return (UI_SCREEN_W * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
+	return (UI_SCREEN_W * (UI_SQUARE ? 42 : UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
 static int32_t thumb_h(void) {
-	return (UI_SCREEN_H * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
+	return (UI_SCREEN_H * (UI_SQUARE ? 42 : UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
 /* Move green to the high half so the RGB565 channels have room for
@@ -160,7 +160,7 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	if (a->thumb) {
 		/* Cells of at most 2 x 2 pixels (every phone's thumbnail is half the screen or more) are
 		   averaged in all three channels at once, without the ARM926's software division. */
-		static int16_t xs[UI_SCREEN_W + 1];
+		static int16_t xs[UI_MAX_W + 1];
 		bool small = sw <= 2 * tw && sh <= 2 * th;
 		for (int32_t x = 0; x <= tw; x++)
 			xs[x] = (int16_t)(x * sw / tw);
@@ -907,12 +907,12 @@ static void home_widget(lv_obj_t *c) {
 	home_w.pos = home_w.fill = home_w.btn = NULL;
 	home_w.duration_ms = 0;
 	memset(&home_w.dsc, 0, sizeof(home_w.dsc));
-	lv_obj_t *wg = ui_col(c, UI_SPACE_M);
+	lv_obj_t *wg = ui_col(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M);
 	lv_obj_set_width(wg, LV_PCT(100));
 	lv_obj_set_style_flex_cross_place(wg, LV_FLEX_ALIGN_START, 0);
 	ui_set_bg(wg, UI_C_SURFACE, 224);
 	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
-	lv_obj_set_style_pad_all(wg, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_all(wg, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
 	if (now->song != FW89_MEDIA_NONE && (song = lv_malloc(sizeof(*song))) != NULL &&
 	        fw89_media_song(now->song, song) == 0) {
 		lv_obj_t *r = ui_row(wg, UI_SPACE_M);
@@ -1005,8 +1005,8 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	lv_obj_t *c = ui_col(body, 0);
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
-	lv_obj_set_style_pad_top(c, UI_SPACE_S, 0);
-	lv_obj_set_style_pad_bottom(c, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_top(c, UI_SQUARE ? 0 : UI_SPACE_S, 0);
+	lv_obj_set_style_pad_bottom(c, UI_SQUARE ? 1 : UI_SPACE_M, 0);
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
@@ -1026,8 +1026,10 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		return;
 	}
 	/* The SIM's provider, below the network's name in the status bar. */
-	if (ui_status.provider[0] && (ui_status.registration == FW89_REG_REGISTERED ||
-	                              ui_status.registration == FW89_REG_ROAMING)) {
+	bool provider = ui_status.provider[0] && (ui_status.registration == FW89_REG_REGISTERED ||
+	                                                 ui_status.registration == FW89_REG_ROAMING);
+	bool compact_clock = UI_SQUARE && (provider || fw89_has_card_slot());
+	if (provider && !(UI_SQUARE && fw89_has_card_slot())) {
 		lv_obj_t *p = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, ui_status.provider);
 		lv_obj_set_width(p, LV_PCT(100));
 		ui_label_data(p, false);
@@ -1038,11 +1040,12 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
 	else
 		snprintf(buf, sizeof(buf), "%d:%02d", h % 12 ? h % 12 : 12, m);
-	ui_label(clk, UI_T_DISPLAY, UI_C_TEXT, buf);
+	ui_label(clk, compact_clock ? UI_T_HEADLINE : UI_T_DISPLAY, UI_C_TEXT, buf);
 	if (!ui_status.h24) {
 		lv_obj_t *ap = ui_label(clk, UI_T_TITLE, UI_C_TEXT, h < 12 ? "AM" : "PM");
 		lv_obj_set_height(ap, LV_SIZE_CONTENT);
-		lv_obj_set_style_pad_bottom(ap, (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
+		lv_obj_set_style_pad_bottom(
+		        ap, compact_clock ? 0 : (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
 	}
 	ui_date_short(buf, sizeof(buf), wd, md, mo);
 	ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
@@ -1285,6 +1288,12 @@ static unsigned selected = 4;
    in, so a stale set (the screen unbuilt since) is never touched. */
 static lv_obj_t *tiles[PLACES], *grid_parent;
 static bool dimmed[PLACES];
+static unsigned grid_rows, grid_first;
+
+/* Keep the keypad's fourth row reachable in the three-row view. */
+static unsigned grid_start(unsigned place) {
+	return grid_rows == 3 && place >= 9 ? 3 : 0;
+}
 
 /* What tile i shows: while one is moved, it and the tile under the cursor have changed places. */
 static bool tile_target(unsigned i, struct fw89_target *t) {
@@ -1326,8 +1335,13 @@ static void tile_focus(unsigned i, bool focus) {
 
 static void grid_body(fw89_screen *s, lv_obj_t *body) {
 	ui_set_area(body, UI_C_MENU_BACKGROUND);
-	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / 4;
-	for (unsigned i = 0; i < PLACES; i++) {
+	int32_t small = UI_SQUARE;
+	fw89_sys_get(FW89_SYS_MENU_3X3, &small);
+	grid_rows = small ? 3 : 4;
+	grid_first = grid_start(selected);
+	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / (int)grid_rows;
+	bool tight = h < UI_ICON_MENU_ART + 4;
+	for (unsigned i = grid_first; i < grid_first + grid_rows * 3; i++) {
 		struct fw89_target t;
 		struct fw89_target_look look = {.icon = FW89_ICON_ASTERISK, .app = UI_ICON_MENU_OTHER};
 		bool any = i == OTHER;
@@ -1335,12 +1349,14 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 			fw89_target_look(&t, &look);
 		lv_obj_t *tile = ui_box(body);
 		lv_obj_set_size(tile, w - 4, h - 4);
-		lv_obj_set_pos(tile, (i % 3) * w + 2, (i / 3) * h + 2);
+		lv_obj_set_pos(tile, (i % 3) * w + 2, ((i - grid_first) / 3) * h + 2);
 		lv_obj_set_style_radius(tile, 5, 0);
 		if (any) {
-			lv_obj_t *icon = ui_app_icon(tile, look.app, UI_ICON_MENU_ART, UI_C_MENU_ICON);
+			lv_obj_t *icon = ui_app_icon(
+			        tile, look.app, tight ? UI_ICON_LIST : UI_ICON_MENU_ART, UI_C_MENU_ICON);
 			if (!icon)
-				icon = ui_icon(tile, look.icon | FW89_ICON_FILL, UI_IS_MENU, UI_C_MENU_ICON);
+				icon = ui_icon(tile, look.icon | FW89_ICON_FILL, tight ? UI_IS_LIST : UI_IS_MENU,
+				        UI_C_MENU_ICON);
 			lv_obj_center(icon);
 		}
 		tiles[i] = tile;
@@ -1549,7 +1565,7 @@ static bool menu_key(fw89_screen *s, const struct fw89_key *k) {
 		unsigned was = selected;
 		selected = i;
 		/* Two tiles and the title change, not the screen: a rebuild redraws every pixel. */
-		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent) {
+		if (moving < 0 && s->bodyobj && s->bodyobj == grid_parent && grid_start(i) == grid_first) {
 			tile_focus(was, false);
 			tile_focus(i, true);
 			if (lv_obj_get_child_count(tiles[was]))
@@ -1676,7 +1692,13 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	unsigned n = running(run);
 	char buf[16];
 	if (!n) {
-		ui_empty_build(body, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
+		lv_obj_t *empty = body;
+		if (UI_SQUARE && !UI_SHELL_ONLY) {
+			empty = ui_box(body);
+			lv_obj_set_size(
+			        empty, UI_SCREEN_W, ui_body_height(s) - UI_TYPE_CAPTION_LINE - UI_SPACE_S);
+		}
+		ui_empty_build(empty, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
 		sw_hints_bottom(body, false);
 		return;
 	}
@@ -2637,6 +2659,7 @@ void ui_appmgr_init(void) {
 	t9_start();
 #endif
 	home_s = sys_screen(&home_def, home_body);
+	home_s->home = true;
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);
 	ui_call_init();

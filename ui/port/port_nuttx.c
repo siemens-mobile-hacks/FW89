@@ -64,12 +64,12 @@
 /* SGOLD transfers synchronously. Let LVGL finish rendering even a full
  * invalidation before the first DIF word. Partial mode still bounds a
  * small redraw to the changed area. Keep the 46,464-byte buffer in SDRAM. */
-static uint16_t buf1[UI_SCREEN_W * UI_SCREEN_H] __attribute__((aligned(4)));
+static uint16_t buf1[UI_MAX_W * UI_MAX_H] __attribute__((aligned(4)));
 static uint16_t *const buf2 = NULL;
 #else
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
-static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
-static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+static uint16_t buf1[UI_MAX_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+static uint16_t buf2[UI_MAX_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
 #endif
 
 static sem_t flush_sem;
@@ -197,7 +197,7 @@ static struct {
 	uint16_t *px;
 	uint32_t frames;
 	unsigned stale_rows;
-	uint8_t stale[(UI_SCREEN_H + 7) / 8];
+	uint8_t stale[(UI_MAX_H + 7) / 8];
 } fc;
 
 static void frame_copy(int x1, int y1, int x2, int y2, const uint16_t *px) {
@@ -485,6 +485,12 @@ static void command_in(void) {
 /* Everything LVGL runs on the UI thread's own stack: rendering needs more than the caller has. */
 static int setup(void) {
 	sem_init(&flush_sem, 0, 0);
+#if UI_DENSITY_COMPACT
+	struct display_info panel;
+	display_get_info(&panel);
+	ui_screen_width = panel.width;
+	ui_screen_height = panel.height;
+#endif
 	lv_init();
 	lv_tick_set_cb(tick_ms);
 	lv_display_t *disp = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);

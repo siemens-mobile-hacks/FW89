@@ -30,14 +30,14 @@ void ui_strset(char **dst, const char *s) {
 
 /* A titleless terminal uses every row above the softkeys. */
 static bool has_status(const fw89_screen *s) {
-	return !s->full && (s->body != UI_BODY_TERMINAL || s->title);
+	return !s->full && (!UI_SQUARE || s->home) && (s->body != UI_BODY_TERMINAL || s->title);
 }
 
 /* A full-screen body (FW89_SCREEN_FULLSCREEN: a MIDlet's pixels) has no bars at all. */
 int32_t ui_body_top(const fw89_screen *s) {
-	if (!has_status(s))
+	if (s->full)
 		return 0;
-	return UI_BAR_STATUS + (s->title ? UI_BAR_HEADER : 0);
+	return (has_status(s) ? UI_BAR_STATUS : 0) + (s->title ? UI_BAR_HEADER : 0);
 }
 
 int32_t ui_body_height(const fw89_screen *s) {

@@ -242,6 +242,12 @@ what it has, and takes that much from the ring at once when the radio works agai
 the decoder little of the CPU, and a program that writes flash takes the rest. A start keeps the plain
 threshold, so that the UI has its turn as early as ever.
 
+**The Bluetooth thread** encodes and sends above the decoder. While it waits for the UART or the radio
+the others run; if that was less than a fifth of the last 50 ms, it sleeps for a moment (10 to 20 ms,
+`audio_turn()`). With its queue full, music is behind: it then sleeps only every 150 ms, and only after less
+than a twentieth. Otherwise an AAC encoder with a busy UI below it has just what the music needs, and
+after a gap in the radio the headset never gets its reserve back.
+
 **Overload** (`services/audiod/src/overload.h`). A decoder that was busy for 75 % of 500 ms, has less than
 200 ms in the ring and gained less than 30 ms, twice in a row, can't keep up. The next 500 ms then decode
 below the UI, so that the UI and video aren't starved, and the 500 ms after that above it again. That goes

@@ -258,8 +258,9 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	bool menu = r->kind == FW89_ROW_MENU, dense = r->kind == FW89_ROW_DENSE;
 	lv_obj_t *row = ui_row(parent, menu ? UI_SPACE_L : dense ? UI_SPACE_S : UI_SPACE_M);
 	lv_obj_set_size(row, LV_PCT(100), ui_row_height(r->kind));
-	lv_obj_set_style_pad_left(row, UI_PAD, 0);
-	lv_obj_set_style_pad_right(row, sheet ? UI_PAD : UI_PAD + UI_SCROLLBAR, 0);
+	int pad = UI_PAD - (UI_MAX_W - UI_SCREEN_W) / 2;
+	lv_obj_set_style_pad_left(row, pad, 0);
+	lv_obj_set_style_pad_right(row, sheet ? pad : pad + UI_SCROLLBAR, 0);
 	if (f)
 		focus_bar(row, menu, true);
 
@@ -327,7 +328,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		/* Leave the switch visible without losing the end of a long translated label. */
 		if (r->tail == FW89_TAIL_TOGGLE && r->label && lt == UI_T_BODY && !sheet &&
 		        r->icon == FW89_ICON_NONE && !r->num) {
-			int32_t room = UI_SCREEN_W - 2 * UI_PAD - UI_SCROLLBAR - UI_SPACE_M - UI_ICON_LIST;
+			int32_t room = UI_SCREEN_W - 2 * pad - UI_SCROLLBAR - UI_SPACE_M - UI_ICON_LIST;
 			lv_point_t size;
 			lv_text_get_size(&size, r->label, ui_font(lt), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 			if (size.x > room) {

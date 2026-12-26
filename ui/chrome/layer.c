@@ -636,16 +636,19 @@ static const lv_image_dsc_t *boot_image(void) {
 static void build_boot(lv_obj_t *o, const char *line1, const char *line2) {
 	ui_set_bg(o, UI_C_BG, LV_OPA_COVER);
 	int32_t cap = ui_line(UI_T_CAPTION);
-	int32_t total = UI_BOOT_IMAGE + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
+	int32_t art = UI_SQUARE ? UI_BOOT_IMAGE * 3 / 4 : UI_BOOT_IMAGE;
+	int32_t total = art + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
 	int32_t top = (UI_SCREEN_H - total) / 2;
 	const lv_image_dsc_t *img = boot_image();
 	if (img) {
 		lv_obj_t *im = lv_image_create(o);
 		lv_image_set_src(im, img);
+		if (UI_SQUARE)
+			lv_image_set_scale(im, LV_SCALE_NONE * 3 / 4);
 		lv_obj_set_pos(im, (UI_SCREEN_W - (int32_t)img->header.w) / 2,
-		        top - ((int32_t)img->header.h - UI_BOOT_IMAGE) / 2);
+		        top - ((int32_t)img->header.h - art) / 2);
 	}
-	int32_t y = top + UI_BOOT_IMAGE + UI_SPACE_S;
+	int32_t y = top + art + UI_SPACE_S;
 	lv_obj_t *l = centred(o, UI_T_CAPTION, 0, line1, y);
 	lv_obj_set_style_text_color(l, ui_color(UI_C_TEXT2), 0);
 	if (line2) {
@@ -965,11 +968,11 @@ static void build_modal(void) {
 			    pin_title());
 		col = ui_col(c, UI_SPACE_XS);
 		lv_obj_set_width(col, LV_PCT(100));
-		lv_obj_set_style_pad_all(col, UI_SPACE_S, 0);
+		lv_obj_set_style_pad_all(col, UI_SQUARE ? 0 : UI_SPACE_S, 0);
 		/* Eight digits fit, and the S75's clock font has no asterisk. */
 		if (L.pin_state != PIN_DEAD)
 			ui_label(col, UI_T_HEADLINE, UI_C_DIALOG_FOREGROUND, pin_field());
-		lv_obj_t *m = ui_label(col, UI_T_BODY,
+		lv_obj_t *m = ui_label(col, UI_SQUARE ? UI_T_CAPTION : UI_T_BODY,
 			    L.pin_state == PIN_WRONG || L.pin_state == PIN_FAILED ||
 			                    L.pin_state == PIN_DIFFER || L.pin_state == PIN_DEAD
 			            ? UI_C_SEMANTIC_ERROR

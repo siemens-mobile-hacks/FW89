@@ -66,10 +66,17 @@ static lv_obj_t *show_body(
 	        ui_label(panel, UI_T_CAPTION_STRONG, UI_C_ACCENT_SECONDARY, ui_tr("settings.storage"));
 	lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 4);
 	lv_obj_t *label = ui_label(panel, UI_T_CAPTION, UI_C_TEXT, body);
-	lv_obj_set_width(label, UI_SCREEN_W - 10);
+	lv_obj_set_width(label, UI_SCREEN_W - (UI_SQUARE ? 4 : 10));
 	ui_label_wrap(label, 0);
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_center(label);
+	if (UI_SQUARE) {
+		lv_obj_update_layout(panel);
+		if (lv_obj_get_height(label) > UI_SCREEN_H - 2 * (UI_TYPE_CAPTION_LINE + UI_SPACE_S)) {
+			lv_obj_set_hidden(title, true);
+			lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 1);
+		}
+	}
 	if (left) {
 		lv_obj_t *l = ui_label(panel, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_tr(left));
 		lv_obj_align(l, LV_ALIGN_BOTTOM_LEFT, 4, -4);
@@ -108,7 +115,7 @@ struct progress {
 
 static lv_obj_t *centered(lv_obj_t *panel, lv_obj_t *under, int32_t gap) {
 	lv_obj_t *label = ui_label(panel, UI_T_CAPTION, UI_C_TEXT, "");
-	lv_obj_set_width(label, UI_SCREEN_W - 10);
+	lv_obj_set_width(label, UI_SCREEN_W - (UI_SQUARE ? 4 : 10));
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_align_to(label, under, LV_ALIGN_OUT_BOTTOM_MID, 0, gap);
 	return label;
@@ -116,7 +123,7 @@ static lv_obj_t *centered(lv_obj_t *panel, lv_obj_t *under, int32_t gap) {
 
 static void progress_show(lv_obj_t *panel, int fd, struct progress *p) {
 	lv_obj_t *body = show(panel, fd, keep ? "settings.resize_wait" : "settings.drive_wait", NULL, NULL);
-	lv_obj_align(body, LV_ALIGN_TOP_MID, 0, 26);
+	lv_obj_align(body, LV_ALIGN_TOP_MID, 0, UI_SQUARE ? 18 : 26);
 	lv_obj_t *track = ui_box(panel);
 	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
 	lv_obj_set_style_radius(track, 2, 0);
@@ -300,11 +307,11 @@ static void split_show(lv_obj_t *panel, int fd, const struct fw89_storage_split 
 	snprintf(body, sizeof(body), "%s\n%s\n%s\n%s", ui_tr(text), line[0], line[1],
 	        s->current ? ui_tr("settings.drive_now") : "");
 	lv_obj_t *label = show_body(panel, fd, body, "settings.drive_next", cancel);
-	lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 24);
+	lv_obj_align(label, LV_ALIGN_TOP_MID, 0, UI_SQUARE ? 18 : 24);
 	lv_obj_t *track = ui_box(panel);
 	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
 	ui_set_bg(track, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
-	lv_obj_align(track, LV_ALIGN_BOTTOM_MID, 0, -28);
+	lv_obj_align(track, LV_ALIGN_BOTTOM_MID, 0, UI_SQUARE ? -21 : -28);
 	lv_obj_t *fill = ui_box(track);
 	lv_obj_set_size(fill, (int32_t)((uint64_t)(UI_SCREEN_W - 20) * s->apps / (s->apps + s->disk)),
 	        UI_PROGRESS);

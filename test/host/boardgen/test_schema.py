@@ -72,7 +72,8 @@ class S66Shell(Base):
         self.assertEqual(table.count('.panel = FW89_PANEL_LH15KAH2'), 3)
         self.assertEqual(table.count('.panel = FW89_PANEL_L2F50250'), 1)
         self.assertEqual(table.count('.panel = FW89_PANEL_S6B33B2'), 1)
-        self.assertEqual(table.count('.panel_width = 130, .panel_height = 130'), 4)
+        self.assertEqual(table.count('.eefull = 0xa0220000'), 10)
+        self.assertEqual(table.count('.eefull = 0xa1fc0000'), 6)
         self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 8)
         self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 16)
         for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65', 'c65',
