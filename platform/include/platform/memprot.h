@@ -45,11 +45,13 @@ void memprot_unmap(uint32_t va, size_t size);
  * memprot_flash_close maps it back and drops its cache lines (D and I). 0, -EINVAL, -ENOMEM. */
 int memprot_flash_open(uint32_t addr, size_t size);
 void memprot_flash_close(uint32_t addr, size_t size);
-/* The SGOLD's apps area (D114): [addr, addr + size) of flash mapped uncached and writable becomes
- * read-only and cached, a code bank memprot_flash_open/close then serve as on the NewSGold. For
- * the storage, once it knows the layout and the area is the apps area's (not a disk's). 0,
+/* The apps area where the image maps a data bank (D114, D154): [addr, addr + size) of flash mapped
+ * uncached and writable becomes read-only and cached, a code bank that memprot_flash_open/close
+ * serve. For the storage, once it knows that the area is the apps area's and not a disk's. 0,
  * -EINVAL, -ENOMEM. */
 int memprot_flash_cache(uint32_t addr, size_t size);
+/* Back again, for the end of such a range that becomes a disk's: nothing may run there. */
+int memprot_flash_uncache(uint32_t addr, size_t size);
 
 /* Whether ADDR is in a page memprot_set made MEMPROT_NONE (for the abort handler). */
 int memprot_is_guard(const void *addr);

@@ -63,7 +63,8 @@ class HardwareKit(unittest.TestCase):
             board = root / 'build/e71-debug/gen'
             board.mkdir(parents=True)
             (board / 'flashmap.json').write_text(
-                '{"flash":{"base":0,"block":262144,"region":[{"kind":"fw","start":524288,"size":7864320},'
+                '{"flash":{"base":0,"block":262144,"apps_min":16777216,'
+                '"region":[{"kind":"fw","start":524288,"size":7864320},'
                 '{"kind":"apps","start":8388608,"size":8388608},{"kind":"apps","start":16777216,"size":8388608}]}}')
             ready = threading.Event()
 

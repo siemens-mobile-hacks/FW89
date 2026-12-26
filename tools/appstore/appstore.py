@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -136,7 +137,8 @@ def items_in(data):
 
 def install(image, base, spans, core_text, packages, shift=0, extra=()):
     """Installs PACKAGES (.elf, .so or .pkg89 paths) into IMAGE (a bytearray of the flash from BASE)
-    in its SPANS ([(start, size, block, readonly)]); returns storetool's output."""
+    in its SPANS ([(start, size, block, readonly)]); returns storetool's output. The records get a
+    stamp of the core and the packages: the phone prefers them to copies another file left above it."""
     tool = storetool()
     with tempfile.TemporaryDirectory(prefix='appstore-') as tmp:
         tmp = Path(tmp)
@@ -170,6 +172,10 @@ def install(image, base, spans, core_text, packages, shift=0, extra=()):
             args += ['--span', f'{start:#x}:{size:#x}:{block:#x}' + (':ro' if ro else '')]
         if shift:
             args += ['--shift', hex(shift)]
+        stamp = zlib.crc32(core_text.encode())
+        for pkg in packages:
+            stamp = zlib.crc32(Path(pkg).read_bytes(), stamp)
+        args += ['--stamp', hex(stamp or 1)]
         p = subprocess.run(args + (cmds or ['list']), capture_output=True, text=True)
         if p.returncode:
             raise RuntimeError(f'storetool failed:\n{p.stdout}{p.stderr}')

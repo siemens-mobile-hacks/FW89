@@ -647,6 +647,13 @@ static int command(struct appstore *s, int argc, char **argv) {
 		for (int i = 1; i < argc && n < 8; i++)
 			snprintf(names[n++], sizeof(names[0]), "%s", argv[i]);
 		appstore_replacing(s, names, n);
+	} else if (!strcmp(cmd, "stamp") && argc == 2) {
+		s->stamp = (uint32_t)strtoul(argv[1], NULL, 0);
+	} else if (!strcmp(cmd, "evacuate") && argc == 2) {
+		uint32_t limit = FLASH_BASE + (uint32_t)strtoul(argv[1], NULL, 0);
+		bool fits = appstore_fits_below(s, limit);
+		ret = appstore_evacuate(s, limit);
+		printf("evacuate %d fits %d: %s\n", ret, fits, ret ? s->error : "");
 	} else if (!strcmp(cmd, "compact")) {
 		ret = appstore_compact(s);
 		printf("compact %d\n", ret);
@@ -698,6 +705,7 @@ static void erasing(void *ctx) {
 int main(int argc, char **argv) {
 	int i = 1;
 	bool relink = false, has_blank = true, fixed = false;
+	uint32_t area = FLASH_SIZE, flashed_to = 0;
 	for (; i < argc && argv[i][0] == '-'; i++) {
 		if (!strcmp(argv[i], "--core-id") && i + 1 < argc)
 			core_id = (uint32_t)atoi(argv[++i]);
@@ -721,6 +729,10 @@ int main(int argc, char **argv) {
 			readonly_span = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--head") && i + 1 < argc)
 			head = (uint32_t)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--area") && i + 1 < argc)
+			area = (uint32_t)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--flashed-to") && i + 1 < argc)
+			flashed_to = FLASH_BASE + (uint32_t)strtoul(argv[++i], NULL, 0);
 		else {
 			printf("error: usage\n");
 			return 2;
@@ -767,6 +779,14 @@ int main(int argc, char **argv) {
 	        .program = program,
 	        .erase = erase,
 	        .blank = has_blank ? blank : NULL};
+	/* A shorter area, as after Erase drives with less room for apps. */
+	fl.flashed_to = flashed_to;
+	if (area <= 0x40000) {
+		fl.nspans = 1;
+		fl.span[0].size = area - head;
+	} else {
+		fl.span[1].size = area - 0x40000;
+	}
 	struct appstore_env env = {.core_version = core_version,
 	        .core_id = fixed ? APPSTORE_CORE : core_id,
 	        .resolve_core = resolve_core,

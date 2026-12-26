@@ -262,6 +262,7 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 	m->addr = addr;
 	m->size = h->size;
 	m->seq = h->seq;
+	m->stamp = h->stamp;
 	m->kind = (uint8_t)h->kind;
 	m->buried = (uint8_t)h->buried;
 	m->relocs = h->relocs_len;
@@ -445,7 +446,8 @@ static void compute_states(struct appstore *s) {
 					struct appstore_module *p = provider_named(s, name, &in);
 					if (!p || p->state != APPSTORE_READY) {
 						st = APPSTORE_STALE;
-					} else if (p->seq != pv[k].seq && p->seq != m->stayed) {
+					} else if ((p->seq != pv[k].seq || p->stamp != m->stamp) && p->seq != m->stayed) {
+						/* Another apps file may have used the same number for another copy. */
 						if (library_stayed(s, m, in, p))
 							m->stayed = p->seq;
 						else
@@ -477,6 +479,7 @@ static bool body_ok(struct appstore *s, uint32_t addr, const struct hdr *h) {
 static int scan(struct appstore *s) {
 	s->n = 0;
 	s->next_seq = 1;
+	uint32_t newest[2] = {0}, stamp[2] = {0}; /* below flashed_to, and of the whole area */
 	for (unsigned k = 0; k < s->f.nspans; k++) {
 		const struct appstore_span *sp = &s->f.span[k];
 		uint32_t end = sp->start + sp->size;
@@ -488,6 +491,11 @@ static int scan(struct appstore *s) {
 			const struct hdr *h = hdr_at(s, a);
 			if (h->seq >= s->next_seq)
 				s->next_seq = h->seq + 1;
+			for (unsigned w = 0; committed(s, a) && w < 2; w++)
+				if (h->seq >= newest[w] && (w || a < s->f.flashed_to)) {
+					newest[w] = h->seq;
+					stamp[w] = h->stamp;
+				}
 			/* Only live records own all their pages. A block under a retired record
 			 * may already contain another module. space_init checks erased pages directly. */
 			if (!committed(s, a) || dead(s, a) || !sane(h) || !strings_ok(s, a) ||
@@ -502,7 +510,15 @@ static int scan(struct appstore *s) {
 			a += h->size;
 		}
 	}
+	s->stamp = newest[0] ? stamp[0] : stamp[1];
 	return 0;
+}
+
+/* Which of two copies is the later: the one with the present apps file's stamp, else by number. */
+static bool older(const struct appstore *s, const struct appstore_module *a,
+        const struct appstore_module *b) {
+	bool now_a = a->stamp == s->stamp, now_b = b->stamp == s->stamp;
+	return now_a == now_b ? a->seq < b->seq : now_b;
 }
 
 static int settle(struct appstore *s) {
@@ -513,7 +529,7 @@ static int settle(struct appstore *s) {
 		for (unsigned j = 0; s->live[i] && j < s->n; j++) {
 			if (i == j || !s->live[j] || !same_identity(&s->rec[i], &s->rec[j]))
 				continue;
-			bool i_old = s->rec[i].seq < s->rec[j].seq;
+			bool i_old = older(s, &s->rec[i], &s->rec[j]);
 			unsigned old = i_old ? i : j, young = i_old ? j : i;
 			int ret = mark_dead(s, &s->rec[old]);
 			if (ret)
@@ -553,8 +569,10 @@ int appstore_mount(struct appstore *s, const struct appstore_flash *f,
 		for (uint32_t a = s->rec[i].addr; a < s->rec[i].addr + s->rec[i].size; a += APPSTORE_PAGE)
 			set_whole(s, a, true);
 	/* Apart from the outer stores' numbers: a provider is recognised by its own. */
-	if (in_memory(s))
+	if (in_memory(s)) {
 		s->next_seq = 0x80000000u;
+		s->stamp = s->e.outer ? s->e.outer->stamp : 0;
+	}
 	if (!ret)
 		ret = settle(s);
 	/* A module that can't be relinked keeps its state (waiting, needs rebuild); the rest mount. */
@@ -640,7 +658,7 @@ static int space_init(struct appstore *s, struct space *sp, uint32_t reserve_fro
 	doubt_blocks(s, sp);
 	for (unsigned q = 0; q < sp->pages; q++)
 		if ((sp->page_addr[q] >= reserve_from && sp->page_addr[q] < reserve_to) ||
-		        readonly_at(s, sp->page_addr[q]))
+		        (s->limit && sp->page_addr[q] >= s->limit) || readonly_at(s, sp->page_addr[q]))
 			sp->status[q] = PAGE_RESERVED;
 	return 0;
 }
@@ -971,6 +989,7 @@ static int write_record(struct appstore *s, uint32_t addr, uint8_t *buf, struct 
 	/* A commit must never publish a record that the table cannot track. */
 	if (record_slot(s) == APPSTORE_MAX)
 		return fail(s, -ENOSPC, "more than %d records", APPSTORE_MAX);
+	h->stamp = s->stamp;
 	put_header(buf, h);
 	/* allocate() expected the whole record: what it programs is the used part and the commit. */
 	uint32_t spared = h->size - (h->used - HDR_OFF + 4);
@@ -1054,6 +1073,39 @@ static bool window_empties(const struct appstore *s, const struct space *sp, uin
 	return fits;
 }
 
+/* The window of whole blocks for SIZE bytes with the least live data, all of it records smaller than
+ * SMALLER that can move away (none in use, nor EXCEPT): its address and *END, or 0. */
+static uint32_t movable_window(struct appstore *s, const struct space *sp, uint32_t size, int except,
+        uint32_t smaller, uint32_t *end) {
+	uint32_t best = 0, best_live = ~0u;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		const struct appstore_span *span = &s->f.span[k];
+		uint32_t wsize = up(size, span->block);
+		if (span->readonly)
+			continue;
+		for (uint32_t w = span->start; w + wsize <= span->start + span->size; w += span->block) {
+			uint32_t live = 0;
+			bool movable = !s->limit || w + wsize <= s->limit;
+			for (unsigned i = 0; i < s->n && movable; i++) {
+				const struct appstore_module *m = &s->rec[i];
+				if ((!s->live[i] && !s->tomb[i]) || m->addr >= w + wsize || m->addr + m->size <= w)
+					continue;
+				/* Moving relinks imports, so a missing one pins the record. */
+				if (s->tomb[i] || (int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
+				        m->state == APPSTORE_REBUILD || m->size >= smaller)
+					movable = false;
+				live += m->size;
+			}
+			if (movable && live < best_live && window_empties(s, sp, w, w + wsize)) {
+				best = w;
+				best_live = live;
+				*end = w + wsize;
+			}
+		}
+	}
+	return best;
+}
+
 static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	struct space sp;
 	if (in_memory(s)) {
@@ -1081,33 +1133,7 @@ static uint32_t allocate(struct appstore *s, uint32_t size, int except) {
 	for (int attempt = 0; attempt < 4; attempt++) {
 		if (space_init(s, &sp, 0, 0))
 			return 0;
-		uint32_t best = 0, best_live = ~0u, best_end = 0;
-		for (unsigned k = 0; k < s->f.nspans; k++) {
-			const struct appstore_span *span = &s->f.span[k];
-			uint32_t wsize = up(size, span->block);
-			if (span->readonly)
-				continue;
-			for (uint32_t w = span->start; w + wsize <= span->start + span->size; w += span->block) {
-				uint32_t live = 0;
-				bool movable = true;
-				for (unsigned i = 0; i < s->n && movable; i++) {
-					const struct appstore_module *m = &s->rec[i];
-					if ((!s->live[i] && !s->tomb[i]) || m->addr >= w + wsize ||
-					        m->addr + m->size <= w)
-						continue;
-					/* Moving relinks imports, so a missing one pins the record. */
-					if (s->tomb[i] || (int)i == except || (s->e.in_use && s->e.in_use(s->e.ctx, m)) ||
-					        m->state == APPSTORE_REBUILD)
-						movable = false;
-					live += m->size;
-				}
-				if (movable && live < best_live && window_empties(s, &sp, w, w + wsize)) {
-					best = w;
-					best_live = live;
-					best_end = w + wsize;
-				}
-			}
-		}
+		uint32_t best_end = 0, best = movable_window(s, &sp, size, except, ~0u, &best_end);
 		space_free(&sp);
 		if (!best)
 			break;
@@ -1245,6 +1271,7 @@ static int write_over(struct appstore *s, unsigned old, uint8_t *buf, struct hdr
 	const struct appstore_span *span = &s->f.span[span_of(s, addr)];
 	uint32_t first = addr - (addr - span->start) % span->block, end = addr + h->used;
 	h->size = s->rec[old].size;
+	h->stamp = s->stamp;
 	put_header(buf, h);
 	int ret = mark_dead(s, &s->rec[old]);
 	if (ret)
@@ -1383,8 +1410,9 @@ static int rewrite(struct appstore *s, unsigned i, uint32_t avoid_from, uint32_t
 	uint32_t old_base[ELFLOAD_REGIONS] = {m->addr + oh->code_off, oh->hot_va, oh->data_va};
 	uint32_t new_base[ELFLOAD_REGIONS] = {addr + h.code_off, h.hot_va, h.data_va};
 	uint32_t region_off[ELFLOAD_REGIONS] = {h.code_off, h.hot_off, h.data_off};
-	/* A waiting one moves as it is, linked to what its missing library had, and stays waiting. */
-	bool as_is = avoid_to && m->state == APPSTORE_WAITING;
+	/* A waiting one moves as it is, linked to what its missing library had, and stays waiting; so
+	 * does one whose import is gone. */
+	bool as_is = avoid_to && (m->state == APPSTORE_WAITING || m->state == APPSTORE_REBUILD);
 	if (!ret && as_is) {
 		for (uint32_t k = 0; k < h.nimports; k++)
 			addr_of[k] = rd32(at(s, m->addr + oh->code_off + oh->veneers + 8 * k + 4));
@@ -1742,7 +1770,7 @@ static bool unchanged(struct build *b, const struct elfload *m, const struct sha
 	unsigned np = providers_of(s, old, &pv);
 	for (unsigned k = 0; same && k < b->nprov && k < np; k++)
 		((struct sprovider *)(void *)(buf + l->providers))[k].seq = pv[k].seq;
-	was.seq = was.body_crc = was.header_crc = 0;
+	was.seq = was.stamp = was.body_crc = was.header_crc = 0;
 	if (was.size > l->size) /* write_over() leaves a record the pages it had */
 		was.size = l->size;
 	same = same && !memcmp(&b->h, &was, sizeof(was)) &&
@@ -2440,6 +2468,99 @@ int appstore_compact(struct appstore *s) {
 	return 0;
 }
 
+/* --- A shorter area ---------------------------------------------------------------------------- */
+
+static bool reaches(const struct appstore *s, unsigned i, uint32_t limit) {
+	return (s->live[i] || s->tomb[i]) && s->rec[i].addr + s->rec[i].size > limit;
+}
+
+bool appstore_fits_below(const struct appstore *s, uint32_t limit) {
+	uint32_t room = 0, need = 0;
+	for (unsigned k = 0; k < s->f.nspans; k++) {
+		const struct appstore_span *span = &s->f.span[k];
+		if (!span->readonly && span->start < limit)
+			room += (span->start + span->size < limit ? span->start + span->size : limit) - span->start;
+	}
+	for (unsigned i = 0; i < s->n; i++) {
+		if (readonly_at(s, s->rec[i].addr) && reaches(s, i, limit))
+			return false;
+		if ((s->live[i] || s->tomb[i]) && !readonly_at(s, s->rec[i].addr))
+			need += s->rec[i].size;
+	}
+	/* The packing leaves gaps, and libraries that moved have their users written again. */
+	return need <= room - room / 16;
+}
+
+/* A tombstone copied below the limit: the old one is retired once the new one is committed. */
+static int move_tomb(struct appstore *s, unsigned i, uint32_t limit) {
+	uint32_t size = s->rec[i].size, addr = allocate_outside(s, size, limit, ~0u);
+	uint8_t *buf = addr ? malloc(size) : NULL;
+	if (!buf)
+		return addr ? fail(s, -ENOMEM, "out of memory") : -ENOSPC;
+	struct hdr h = *hdr_of(s, &s->rec[i]);
+	memcpy(buf, at(s, s->rec[i].addr), size);
+	h.seq = s->next_seq++;
+	int ret = write_record(s, addr, buf, &h);
+	free(buf);
+	int n = ret ? ret : add_record(s, addr);
+	if (n < 0)
+		return n;
+	s->live[n] = 0;
+	s->tomb[n] = 1;
+	ret = retire(s, i);
+	s->tomb[i] = 0;
+	return ret;
+}
+
+/* Record I below LIMIT: into free pages, or those of a window whose smaller records go elsewhere,
+ * past LIMIT too if there is no other room; they have their turn later. */
+static int move_below(struct appstore *s, unsigned i, uint32_t limit) {
+	for (int attempt = 0; attempt < 8; attempt++) {
+		int ret = s->tomb[i] ? move_tomb(s, i, limit) : move_record(s, i, limit, ~0u);
+		if (ret != -ENOSPC)
+			return ret;
+		struct space sp;
+		if (space_init(s, &sp, 0, 0))
+			return -ENOMEM;
+		uint32_t size = s->rec[i].size, end = 0;
+		s->limit = limit;
+		uint32_t from = movable_window(s, &sp, size, (int)i, size, &end);
+		s->limit = 0;
+		space_free(&sp);
+		if (!from)
+			break;
+		for (unsigned j = 0; j < s->n; j++)
+			if (s->live[j] && s->rec[j].addr < end && s->rec[j].addr + s->rec[j].size > from &&
+			        (ret = move_record(s, j, from, end)) != 0)
+				return ret;
+	}
+	return fail(s, -ENOSPC, "no room for %s", s->rec[i].name);
+}
+
+int appstore_evacuate(struct appstore *s, uint32_t limit) {
+	int ret = 0;
+	s->error[0] = 0;
+	for (unsigned i = 0; i < s->n; i++)
+		if (s->live[i] && s->e.in_use && s->e.in_use(s->e.ctx, &s->rec[i]))
+			return fail(s, -EBUSY, "%s is running", s->rec[i].name);
+	/* The largest first: a record that makes way is always smaller than the one it makes way for, so
+	 * none comes back once it lies below. */
+	while (!ret) {
+		int next = -1;
+		for (unsigned i = 0; i < s->n; i++)
+			if (reaches(s, i, limit) && (next < 0 || s->rec[i].size > s->rec[next].size))
+				next = (int)i;
+		if (next < 0)
+			break;
+		ret = move_below(s, (unsigned)next, limit);
+	}
+	/* The users of what moved are linked again, below LIMIT too. */
+	s->limit = ret ? 0 : limit;
+	ret = finish(s, ret);
+	s->limit = 0;
+	return ret;
+}
+
 /* --- Queries ---------------------------------------------------------------------------------- */
 
 unsigned appstore_count(const struct appstore *s) {
@@ -2450,17 +2571,18 @@ unsigned appstore_count(const struct appstore *s) {
 }
 
 const struct appstore_module *appstore_at(const struct appstore *s, unsigned index) {
-	/* Install order: by sequence number. */
-	const struct appstore_module *pick = NULL;
-	uint32_t after = 0;
+	const struct appstore_module *pick = NULL, *after = NULL;
 	for (unsigned k = 0; k <= index; k++) {
 		pick = NULL;
-		for (unsigned i = 0; i < s->n; i++)
-			if (s->live[i] && s->rec[i].seq > after && (!pick || s->rec[i].seq < pick->seq))
-				pick = &s->rec[i];
+		for (unsigned i = 0; i < s->n; i++) {
+			const struct appstore_module *m = &s->rec[i];
+			if (s->live[i] && (!after || installed_before(after, m)) &&
+			        (!pick || installed_before(m, pick)))
+				pick = m;
+		}
 		if (!pick)
 			return NULL;
-		after = pick->seq;
+		after = pick;
 	}
 	return pick;
 }

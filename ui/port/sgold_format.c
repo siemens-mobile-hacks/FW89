@@ -12,6 +12,8 @@
 #include <powerd/powerd.h>
 #include <unistd.h>
 #include <audiod/service.h>
+#include <fw89/app.h>
+#include <fw89/system/store.h>
 #include <mediad/daemon.h>
 #include <platform/input.h>
 #include <platform/sgold_storage.h>
@@ -25,6 +27,8 @@
 
 static bool pending, setup;
 static atomic_int result;
+/* What the user chose (fw89_storage_reset()). */
+static uint32_t border;
 
 bool ui_format_setup(void) {
 #ifdef FW89_SGOLD_FULL
@@ -196,7 +200,7 @@ static void *erase(void *arg) {
 		audiod_stop();
 	}
 	sync();
-	atomic_store(&result, fw89_storage_reset());
+	atomic_store(&result, fw89_storage_reset(border));
 	return NULL;
 }
 
@@ -260,13 +264,79 @@ static bool interrupted(enum ui_sysmodal before) {
 	return ui_call_shown || ui_error_shown() || ui_sysmodal_get() != before;
 }
 
+/* FMT with WITH for its MARK ("{v}"). */
+static void fill_text(char *buf, size_t len, const char *fmt, const char *mark, const char *with) {
+	const char *at = strstr(fmt, mark);
+	if (!at)
+		snprintf(buf, len, "%s", fmt);
+	else
+		snprintf(buf, len, "%.*s%s%s", (int)(at - fmt), fmt, with, at + strlen(mark));
+}
+
+/* The choice of the sizes (D154): what applications and the drive get, and a bar of both. */
+static void split_show(lv_obj_t *panel, int fd, const struct fw89_storage_split *s,
+        const char *text, const char *cancel) {
+	char body[2 * UI_STR_LONGEST + 64], v[2][24], line[2][64];
+	fw89_format_size(v[0], sizeof(v[0]), s->apps);
+	fw89_format_size(v[1], sizeof(v[1]), s->disk);
+	fill_text(line[0], sizeof(line[0]), ui_tr("settings.drive_apps"), "{v}", v[0]);
+	fill_text(line[1], sizeof(line[1]), ui_tr("settings.drive_files"), "{v}", v[1]);
+	snprintf(body, sizeof(body), "%s\n%s\n%s\n%s", ui_tr(text), line[0], line[1],
+	        s->current ? ui_tr("settings.drive_now") : "");
+	lv_obj_t *label = show_body(panel, fd, body, "settings.drive_next", cancel);
+	lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 24);
+	lv_obj_t *track = ui_box(panel);
+	lv_obj_set_size(track, UI_SCREEN_W - 20, UI_PROGRESS);
+	ui_set_bg(track, UI_C_PROGRESS_TRACK, LV_OPA_COVER);
+	lv_obj_align(track, LV_ALIGN_BOTTOM_MID, 0, -28);
+	lv_obj_t *fill = ui_box(track);
+	lv_obj_set_size(fill, (int32_t)((uint64_t)(UI_SCREEN_W - 20) * s->apps / (s->apps + s->disk)),
+	        UI_PROGRESS);
+	ui_set_bg(fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
+	lv_refr_now(NULL);
+	printf("ui: storage %s apps=%lu disk=%lu%s\n", text, (unsigned long)(s->apps >> 10),
+	        (unsigned long)(s->disk >> 10), s->current ? " current" : "");
+	fflush(stdout);
+}
+
+/* Closes the installed apps and packs them below the new border, on the store's own thread, which
+ * needs this one for the closing (fw89_store_job_get()). 0, -ENOSPC when they don't fit, or
+ * another negative errno; nothing is erased then. */
+static int evacuate(int fd, int wdt) {
+	int ret = sdk_store_evacuate(border);
+	if (ret)
+		return ret > 0 ? 0 : ret;
+	char name[48], why[160];
+	unsigned percent;
+	const char *step;
+	while (fw89_store_job_get(name, sizeof(name), &percent, &step) == 1) {
+		watchdog_beat(wdt);
+		struct pollfd pfd = {.fd = fd, .events = POLLIN};
+		poll(&pfd, 1, 100);
+		struct input_event ev;
+		while (read(fd, &ev, sizeof(ev)) == sizeof(ev))
+			;
+	}
+	if (fw89_store_job_end(&ret, why, sizeof(why)))
+		ret = -EIO;
+	if (ret)
+		syslog(LOG_WARNING, "ui: apps area: %d %s\n", ret, why);
+	return ret;
+}
+
 void ui_format_run(int fd, int wdt, struct bus *bus) {
 	enum ui_sysmodal modal = ui_sysmodal_get();
 	lv_obj_t *panel = ui_box(lv_layer_top());
 	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
 	enum fw89_storage_state state = fw89_storage_state();
-	bool finished = state == FW89_STORAGE_IO, confirm = false;
+	bool finished = state == FW89_STORAGE_IO, choose = false, confirm = false;
+	struct fw89_storage_split split[FW89_STORAGE_SPLITS];
+	unsigned nsplits = finished ? 0 : fw89_storage_splits(split, FW89_STORAGE_SPLITS), at = 0;
+	for (unsigned i = 0; i < nsplits; i++)
+		if (split[i].preset)
+			at = i;
+	border = 0;
 	const char *cancel = setup ? "settings.drive_off" : "ui.cancel";
 	if (finished)
 		show(panel, fd, "settings.drive_io", NULL, "settings.drive_off");
@@ -297,13 +367,39 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			fflush(stdout);
 			return;
 		}
-		if (!confirm && next) {
+		if (choose && (ev.role == FW89_ROLE_UP || ev.role == FW89_ROLE_RIGHT ||
+		                      ev.role == FW89_ROLE_DOWN || ev.role == FW89_ROLE_LEFT)) {
+			bool more = ev.role == FW89_ROLE_UP || ev.role == FW89_ROLE_RIGHT;
+			if (more ? at + 1 < nsplits : at > 0) {
+				at += more ? 1 : -1;
+				split_show(panel, fd, &split[at], "settings.drive_sizes", cancel);
+			}
+		} else if (!confirm && !choose && next && nsplits > 1) {
+			choose = true;
+			split_show(panel, fd, &split[at], "settings.drive_sizes", cancel);
+		} else if (!confirm && next) {
+			border = choose ? split[at].border : 0;
+			choose = false;
 			confirm = true;
 			show(panel, fd, "settings.drive_confirm", NULL, cancel);
 		} else if (confirm && ev.key == FW89_KC_HASH) {
 			if (!power_ready(bus)) {
 				finished = true;
 				show(panel, fd, "settings.drive_battery", NULL, "settings.drive_off");
+				continue;
+			}
+			show(panel, fd, "settings.drive_moving", NULL, NULL);
+			int packed = border ? evacuate(fd, wdt) : 0;
+			if (packed == -ENOSPC) {
+				confirm = false;
+				choose = true;
+				split_show(panel, fd, &split[at], "settings.drive_apps_big", cancel);
+				continue;
+			}
+			if (packed) {
+				finished = true;
+				printf("ui: storage format %d\n", packed);
+				show(panel, fd, "settings.drive_busy", NULL, "settings.drive_off");
 				continue;
 			}
 			struct progress progress;
@@ -345,18 +441,10 @@ bool ui_cut_due(void) {
 	return fw89_storage_failed() || fw89_storage_readonly() || fw89_storage_cut(points, FW89_STORAGE_CUT_MAX) > 0;
 }
 
-static void fill_d(char *buf, size_t len, const char *fmt, const char *d) {
-	const char *at = strstr(fmt, "{d}");
-	if (!at)
-		snprintf(buf, len, "%s", fmt);
-	else
-		snprintf(buf, len, "%.*s%s%s", (int)(at - fmt), fmt, d, at + 3);
-}
-
 static void cut_show(lv_obj_t *panel, int fd, const char *text, const char *point,
         const char *left, const char *right) {
 	char body[UI_STR_LONGEST + 32];
-	fill_d(body, sizeof(body), ui_tr(text), point);
+	fill_text(body, sizeof(body), ui_tr(text), "{d}", point);
 	show_body(panel, fd, body, left, right);
 	printf("ui: storage %s %s\n", text, point);
 	fflush(stdout);

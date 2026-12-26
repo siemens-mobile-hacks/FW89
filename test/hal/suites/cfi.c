@@ -236,6 +236,8 @@ static void test_second_chip(void) {
 HALTEST_SUITE(cfi) {
 	test_probe();
 	uint32_t blk = fw89_board()->data_start;
+	tap_ok(!hal_cfi_writable(blk, 2), "the data region is closed until it is opened");
+	tap_eq_u32("open the data region", 0, (uint32_t)hal_cfi_data_open(blk));
 	uint32_t before = *(volatile uint32_t *)(blk - 4);
 	if (!blank(blk, fw89_board()->flash_block)) {
 		tap_skip("cfi write tests", "the first data block is not blank");

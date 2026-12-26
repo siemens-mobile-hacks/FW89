@@ -155,8 +155,8 @@ HAL_CFI_FN int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
 
 /* Installed SGOLD images only: FW89's own disk's runs ({start, end} addresses, D116) once the
- * storage found the disk or confirmed Erase drives; NULL, 0 to close them. Writable except
- * where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
+ * storage found the disk or confirmed Erase drives; NULL, 0 to close them. While they are open the
+ * stock's volumes are not writable. Writable except where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
  * boot ignores it (the disk's sectors hold the running stock firmware). */
 HAL_CFI_FN void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n);
 /* Whether the storage found layout A's volumes (the S66's map), writable from then on. */
@@ -164,6 +164,10 @@ HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);
 /* The stock volume runs ({start, end} addresses) of the map a layout B stock keeps them in:
  * writable too, except where a layout B stock keeps its bootcore, EEPROM or table. */
 HAL_CFI_FN void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n);
+/* Flash images but the SGOLD's: the data region is [start, the board's end of it) and writable from
+ * now on; 0 closes it, as it is at start. Only platform/flashmap calls it, once it has found the
+ * phone's border (D154). HAL_CFI_ERR_REFUSED outside the board's apps_min to apps_max. */
+int hal_cfi_data_open(uint32_t start);
 /* Opens [start, start + size) of the apps area to programs and erases until it is closed (size
  * 0): the installer's one block at a time (D111). Refused (HAL_CFI_ERR_REFUSED) in a RAM boot,
  * and for a range in the fw region, the data region or EXIT (on the SGOLD: any stock's bootcore

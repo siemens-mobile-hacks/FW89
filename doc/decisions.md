@@ -1187,8 +1187,7 @@ The NewSGold maps have no regions for stock data or the crash log: the image car
 (D124) and the crash writer uses EXIT (D101). A phone with an older map is reflashed with the core
 and the apps file together, or with the kit's `_Full_` file; `/data` isn't moved. Tools refuse
 images with the older header version. `[flash] image_into_apps` lets the EL71's and E71's image run
-past the fw region; once that goes, A1000000–A17FFFFF is to become part of `/data`, as on the S75
-and S68. See
+past the fw region. Where `/data` starts is the user's choice ([D154](#d154-the-user-chooses-how-much-flash-applications-get)). See
 [storage.md](storage.md#flash-maps-of-the-newsgold-phones).
 
 ## D137. The AFC loop is the stock's, in the search and the idle camp
@@ -1434,3 +1433,27 @@ every change: an update of the S75 wrote its whole 5.6 MB.
 - **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
 
 Details: [image-layout.md](image-layout.md).
+
+## D154. The user chooses how much flash applications get
+
+**Decision (owner, 2026-12-25):** Settings → Storage → Erase drives offers the sizes of the application
+area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike.
+
+- **`/data` is erased whenever the sizes change,** also when only the application area grows. Moving a
+  file system's start would need a way to do that in sieffs and a journal for the move.
+- **Installed packages stay.** If they don't fit the size, the phone says so and changes nothing.
+- **With the stock's volumes the application area gets what they leave unused,** without a question: no
+  file is touched.
+- **The border isn't stored.** It follows from the volumes' labels and, without any, from what is
+  installed, so no setting can disagree with the flash. An erase goes from the top down for the same
+  reason: a cut of power leaves the labels that show the old border until last.
+- **The guard of the NOR driver opens for the border found,** not for the largest drive. It is closed
+  until the storage has checked the border against the board's limits and the chip's partitions.
+- **PC files cover only the smallest application area,** the same for every phone, so that flashing one
+  never writes into a drive. Records above it stay; a stamp in every record tells which copy of a
+  package belongs to the file that was flashed last.
+- **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
+  a border inside one would stop code while `/data` is written.
+
+Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
+[apps-store.md](apps-store.md#the-apps-area).

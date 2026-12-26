@@ -190,13 +190,16 @@ class _Checker:
 
 def _check_flash(c, doc, chips):
     flash_table = c.table(doc, 'flash', '')
-    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'image_into_apps', 'region'},
+    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'apps_min', 'apps_max',
+                         'image_into_apps', 'region'},
            'flash.')
     flash = {
         'base': c.int(flash_table, 'base', 'flash.'),
         'size': c.int(flash_table, 'size', 'flash.', 1),
         'block': c.int(flash_table, 'block', 'flash.', 0x1000),
         'map_version': c.int(flash_table, 'map_version', 'flash.', 1, 0xFFFF),
+        'apps_min': c.int(flash_table, 'apps_min', 'flash.'),
+        'apps_max': c.int(flash_table, 'apps_max', 'flash.'),
         'image_into_apps': flash_table.get('image_into_apps', False),
     }
     if not isinstance(flash['image_into_apps'], bool):
@@ -273,6 +276,17 @@ def _check_flash(c, doc, chips):
     if flash['image_into_apps'] and not any(r.kind == 'apps' and r.start == fw.start + fw.size
                                             for r in regions):
         c.fail('image_into_apps needs an apps region right after the fw region')
+    data = next(r for r in regions if r.kind == 'data')
+    low, high = flash['apps_min'], flash['apps_max']
+    if (low - flash['base']) % flash['block'] or (high - flash['base']) % flash['block']:
+        c.fail('apps_min and apps_max must be erase block addresses')
+    if not fw.start + fw.size < low <= data.start <= high < data.start + data.size:
+        c.fail(f'apps_min {_hex(low)} and apps_max {_hex(high)} must lie around the start of the '
+               f'data region, {_hex(data.start)}')
+    if any(r.kind != 'apps' and fw.start + fw.size <= r.start < data.start for r in regions):
+        c.fail('only apps regions may lie between the fw and the data region')
+    if high - fw.start > BL_REACH:
+        c.fail(f'apps_max {_hex(high)} is out of BL reach of the fw region (32 MiB)')
     return flash, regions
 
 

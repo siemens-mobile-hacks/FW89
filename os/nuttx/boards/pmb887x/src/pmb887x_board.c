@@ -54,8 +54,13 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
         "NuttX's RAM is the board's SDRAM");
 
 #define MIB(n)        ((uint32_t)(n) << 20)
-/* The lowest data region of the image's boards: above it, flash may be written. */
+/* The lowest place /data may start on the image's boards (D154): above it, flash may be written.
+ * The storage makes what is the apps area's on this phone a code bank (fw89_data.c). */
+#ifdef CONFIG_FW89_RAMBOOT
 #define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
+#else
+#define DATA_SECTIONS FW89_FLASH_APPS_MIN
+#endif
 
 const struct pmb887x_map g_pmb887x_map[] = {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)

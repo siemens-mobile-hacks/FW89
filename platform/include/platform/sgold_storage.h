@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Installed images only (the S66: fw89_sgold_storage.c; SGOLD2: fw89_data.c). RAM boots have
  * neither. */
@@ -17,10 +18,24 @@ enum fw89_storage_state {
 
 enum fw89_storage_state fw89_storage_state(void);
 
-/* Destructive. Call only after explicit confirmation with user services
- * quiesced. Returns -EBUSY without erasing if a volume is still in use.
- * Restart after success, or on an I/O error after the erase has begun. */
-int fw89_storage_reset(void);
+/* How the flash may be divided between the apps area and FW89's own disk (D154). */
+struct fw89_storage_split {
+	uint32_t border; /* the disk's part that can shrink starts here; the apps area ends at it */
+	uint32_t apps, disk; /* bytes */
+	bool current;        /* the phone has it now, with FW89's own disk */
+	bool preset;         /* what to propose: the current one, else the board's own */
+};
+#define FW89_STORAGE_SPLITS 16
+/* Those this phone's flash allows, the smallest apps area first: how many, 0 if it can't be
+ * erased. What is installed isn't looked at: sdk_store_evacuate() packs it below the border. */
+unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max);
+
+/* Destructive: one empty disk from BORDER on, one of fw89_storage_splits(), or 0 for as it is.
+ * Call only after explicit confirmation with user services quiesced, and with nothing installed
+ * past BORDER: the disk takes that flash. Returns -EBUSY or -EINVAL without erasing if a volume is
+ * still in use or BORDER isn't one. Restart after success, or on an I/O error after the erase has
+ * begun. */
+int fw89_storage_reset(uint32_t border);
 
 enum fw89_storage_phase {
 	FW89_STORAGE_PHASE_IDLE,

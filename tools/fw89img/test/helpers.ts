@@ -33,6 +33,8 @@ base = 0xA0000000
 size = 0x200000
 block = 0x10000
 map_version = 1
+apps_min = 0xA0120000
+apps_max = 0xA0180000
 
 ${regions}
 [bootcore]

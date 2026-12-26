@@ -1260,7 +1260,8 @@ static bool mounted(void) {
 		syslog(LOG_INFO, "store: no apps area\n");
 		return false;
 	}
-	struct appstore_flash fl = {.map = flash_map,
+	struct appstore_flash fl = {.flashed_to = apps_area_flashed_end(),
+	        .map = flash_map,
 	        .program = flash_program,
 	        .erase = flash_erase,
 	        .blank = flash_blank};
@@ -2905,16 +2906,60 @@ static void close_now(void) {
 	atomic_store(&g_close.phase, 2);
 }
 
+static int job_start(int kind, const char *arg, const char *caller);
+
+/* Beside the SDK's FW89_STORE_JOB_*: sdk_store_evacuate(). */
+#define JOB_EVACUATE (-1)
+static uint32_t g_limit;
+
+static bool fits_below(void) {
+	lock();
+	bool fits = mounted() && appstore_fits_below(&g_s, g_limit);
+	unlock();
+	return fits;
+}
+
+static int evacuate_job(char *why, size_t len) {
+	lock();
+	int ret = -EBUSY;
+	if (!refuse_writes(why, len)) {
+		uint32_t t0 = now_ms();
+		ret = appstore_evacuate(&g_s, g_limit);
+		if (ret)
+			snprintf(why, len, "%s", g_s.error);
+		syslog(ret ? LOG_WARNING : LOG_INFO, "store: packed below %08lx in %lu ms: %d%s%s\n",
+		        (unsigned long)g_limit, (unsigned long)(now_ms() - t0), ret, ret ? " " : "",
+		        ret ? why : "");
+	}
+	unlock();
+	return ret;
+}
+
+int sdk_store_evacuate(uint32_t limit) {
+	struct apps_piece p[APPS_AREA_MAX_PIECES];
+	unsigned n = apps_area_pieces(p, APPS_AREA_MAX_PIECES);
+	if (!n || p[n - 1].start + p[n - 1].size <= limit)
+		return 1;
+	if (atomic_load(&g_job_running))
+		return -EBUSY;
+	g_limit = limit;
+	return job_start(JOB_EVACUATE, "", "");
+}
+
 static int job_work(char *why, size_t len) {
 	bool remove = g_job.kind == FW89_STORE_JOB_UNINSTALL || g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS;
 	if (g_job.kind == FW89_STORE_JOB_RUN)
 		return run_from_file(g_job.arg, why, len);
+	if (g_job.kind == JOB_EVACUATE && !fits_below())
+		return -ENOSPC;
 	bool memory = remove && job_in_memory();
 	int ret = memory ? close_memory(why, len) : close_targets(why, len);
 	if (!ret)
 		ret = wait_threads(memory, why, len);
 	if (ret)
 		return ret;
+	if (g_job.kind == JOB_EVACUATE)
+		return evacuate_job(why, len);
 	return remove ? uninstall(g_job.arg, g_job.kind == FW89_STORE_JOB_UNINSTALL_USERS, why, len)
 	     : g_job.kind == FW89_STORE_JOB_RELINK ? relink_job(why, len)
 	                                           : fw89_store_install(g_job.arg, why, len);
@@ -3308,6 +3353,11 @@ const char *fw89_store_ran(int *kind) {
 static int job_start(int kind, const char *arg, const char *caller) {
 	(void)kind, (void)arg, (void)caller;
 	return -ENODEV;
+}
+
+int sdk_store_evacuate(uint32_t limit) {
+	(void)limit;
+	return 1;
 }
 
 int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {

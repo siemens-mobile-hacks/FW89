@@ -37,6 +37,7 @@
 #include <hal/cfi.h>
 #include <hal/os.h>
 #include <nuttx/mutex.h>
+#include <platform/apps_area.h>
 #include <platform/sgold_storage.h>
 #include <platform/flashmap.h>
 #include <platform/memprot.h>
@@ -81,6 +82,10 @@ static struct stock pool = {.name = "FW89", .device = "/dev/fw89pool", .mount = 
 static enum fw89_storage_state state = FW89_STORAGE_IO;
 /* own_disk: Erase drives can make the map's disk (the map is known, the flash writable). */
 static bool pooled, own_disk;
+/* The border (D154): the disk's last run on the first die starts there on this phone, and what is
+ * left of the run below it is apps area. */
+#define PARTITION 0x200000u
+static uint32_t border;
 static pid_t formatting;
 static mutex_t reset_lock = NXMUTEX_INITIALIZER;
 #endif
@@ -344,11 +349,26 @@ static bool valid_blocks(const struct stock *s) {
 	return true;
 }
 
-static void use_disk(const struct fw89_sgold_map *map) {
+/* The disk's run the apps area can grow into. */
+static const struct fw89_sgold_run *shared_run(const struct fw89_sgold_map *map) {
+	const struct fw89_sgold_run *run = &map->disk[0];
+	for (unsigned r = 1; r < map->disk_runs; r++)
+		if (map->disk[r].start < 0xa2000000)
+			run = &map->disk[r];
+	return run;
+}
+
+/* A partition of layout A's run stays the disk's, and about half of the run on layouts B. */
+static uint32_t border_max(const struct fw89_sgold_map *map) {
+	return strcmp(map->name, "a") ? 0xa1800000u : 0xa1e00000u;
+}
+
+static void use_disk(const struct fw89_sgold_map *map, uint32_t at) {
+	const struct fw89_sgold_run *shared = shared_run(map);
 	disk_nruns = 0;
 	pool.count = 0;
 	for (unsigned r = 0; r < map->disk_runs; r++, disk_nruns++) {
-		disk_runs[r][0] = map->disk[r].start;
+		disk_runs[r][0] = &map->disk[r] == shared ? at : map->disk[r].start;
 		disk_runs[r][1] = map->disk[r].end;
 		pool.count += (disk_runs[r][1] - disk_runs[r][0]) / SECTOR;
 	}
@@ -356,6 +376,46 @@ static void use_disk(const struct fw89_sgold_map *map) {
 
 static bool disk_tag(uint32_t addr) {
 	return !memcmp((const void *)addr, "FW89\0\0\0", 8);
+}
+
+static bool blank(uint32_t addr, size_t size);
+
+/* Where the disk starts in the shared run, a partition's start: below the lowest sector of FW89's
+ * disk in it; without one, below the stock's volumes; and with neither (a cut of power during
+ * Erase drives) where only erased flash follows, so that nothing installed is in the disk. */
+static uint32_t find_border(const struct fw89_sgold_map *map) {
+	const struct fw89_sgold_run *run = shared_run(map);
+	uint32_t most = border_max(map), lowest = 0;
+	for (uint32_t a = run->start; a < run->end && !lowest; a += SECTOR)
+		if (disk_tag(a))
+			lowest = a;
+	bool stock = false;
+	for (size_t i = 0; i < STOCK_COUNT && !lowest; i++)
+		for (unsigned j = 0; j < volumes[i].count && !stock; j++)
+			stock = !memcmp((const void *)sector(&volumes[i], j), volumes[i].name,
+			        strlen(volumes[i].name) + 1);
+	if (stock) {
+		lowest = run->end;
+		for (size_t i = 0; i < STOCK_COUNT; i++)
+			for (unsigned r = 0; r < volumes[i].vol->runs; r++) {
+				uint32_t a = volumes[i].vol->run[r].start;
+				if (a >= run->start && a < lowest)
+					lowest = a;
+			}
+	}
+	if (lowest) {
+		uint32_t at = lowest & ~(PARTITION - 1);
+		return at < run->start ? run->start : at > most ? most : at;
+	}
+	for (uint32_t at = run->start; at <= most; at += PARTITION)
+		if (blank(at, run->end - at))
+			return at;
+	return run->start;
+}
+
+uint32_t fw89_sgold_apps_more(uint32_t *start) {
+	*start = stock_map ? shared_run(stock_map)->start : 0;
+	return stock_map ? border : 0;
 }
 
 /* An Intel die FW89's driver writes, with the stock's block geometry. */
@@ -625,7 +685,7 @@ enum fw89_storage_state fw89_storage_state(void) {
 static enum fw89_storage_state detect(const struct fw89_sgold_map *map) {
 	unsigned fresh = 0, stock = 0;
 	bool whole = true;
-	use_disk(map);
+	use_disk(map, border);
 	for (unsigned i = 0; i < pool.count; i++)
 		fresh += disk_tag(sector(&pool, i));
 	if (fresh)
@@ -645,7 +705,34 @@ static enum fw89_storage_state detect(const struct fw89_sgold_map *map) {
 	return whole ? FW89_STORAGE_STOCK : FW89_STORAGE_DAMAGED;
 }
 
-static int reset(void) {
+unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
+	unsigned n = 0;
+	if (!own_disk || read_only || !stock_map)
+		return 0;
+	const struct fw89_sgold_run *run = shared_run(stock_map);
+	struct apps_span spans[APPS_AREA_MAX_SPANS];
+	uint32_t apps = 0, disk = 0;
+	for (unsigned i = apps_area_spans(spans, APPS_AREA_MAX_SPANS); i--;)
+		if (spans[i].start != run->start)
+			apps += spans[i].size;
+	for (unsigned r = 0; r < stock_map->disk_runs; r++)
+		disk += stock_map->disk[r].end - stock_map->disk[r].start;
+	for (uint32_t at = run->start; at <= border_max(stock_map) && n < max; at += PARTITION)
+		out[n++] = (struct fw89_storage_split){.border = at,
+		        .apps = apps + (at - run->start),
+		        .disk = disk - (at - run->start),
+		        .current = pooled && at == border,
+		        .preset = at == (pooled ? border : run->start)};
+	return n;
+}
+
+/* The disk from AT on in the shared run, and the guard opened for it. With bus_lock held. */
+static void open_disk(uint32_t at) {
+	use_disk(stock_map, at);
+	hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
+}
+
+static int reset(uint32_t to) {
 #ifdef CONFIG_FW89_RAMBOOT
 	/* Erasing the drives reuses the OS sectors, which a RAM boot runs from. */
 	return -EPERM;
@@ -655,6 +742,11 @@ static int reset(void) {
 	enum fw89_storage_state initial = fw89_storage_state();
 	if (initial == FW89_STORAGE_IO)
 		return -EIO;
+	const uint32_t first = shared_run(stock_map)->start;
+	if (!to)
+		to = border;
+	if (to < first || to > border_max(stock_map) || (to - first) % PARTITION)
+		return -EINVAL;
 	struct stock *drives = pooled ? &pool : volumes;
 	unsigned count = pooled ? 1 : STOCK_COUNT;
 	if (initial == FW89_STORAGE_STOCK || initial == FW89_STORAGE_POOLED) {
@@ -685,8 +777,13 @@ static int reset(void) {
 	state = FW89_STORAGE_IO;
 	mounts_ready = false;
 	pooled = true;
-	use_disk(stock_map);
-	hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
+	/* The old disk and, with a smaller apps area, its former end, which was evacuated. */
+	uint32_t low = to < border ? to : border;
+	if (low < border && memprot_flash_uncache(low, border - low)) {
+		bus_give();
+		return -EIO;
+	}
+	open_disk(low);
 	if (hal_cfi_busy() || !valid_blocks(&pool)) {
 		bus_give();
 		return -EIO;
@@ -696,11 +793,19 @@ static int reset(void) {
 
 	syslog(LOG_INFO, "sgold: resetting %u sectors\n", pool.count);
 	storage_progress_begin(pool.count, SECTOR >> 10);
-	for (unsigned i = 0; i < pool.count && !ret; i++) {
+	/* From the top down: until a sector of the shared run is left, a start after a cut of power
+	 * finds the old border by it (find_border()). */
+	for (unsigned i = pool.count; i-- && !ret;) {
 		uint32_t started = storage_progress_ms();
 		ret = stock_change(&pool, i * SECTOR, SECTOR, NULL);
 		if (!ret)
 			storage_progress_block(started, true);
+	}
+	if (!ret && (ret = bus_take()) >= 0) {
+		border = to;
+		open_disk(to);
+		bus_give();
+		ret = 0;
 	}
 	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
 	if (!ret)
@@ -725,15 +830,16 @@ static int reset(void) {
 		syslog(LOG_ERR, "sgold: format failed %d\n", ret);
 		return -EIO;
 	}
-	syslog(LOG_INFO, "sgold: format verified %u sectors\n", pool.count);
+	syslog(LOG_INFO, "sgold: format verified %u sectors, apps area up to %08" PRIx32 "\n", pool.count,
+	       border);
 	return 0;
 }
 
-int fw89_storage_reset(void) {
+int fw89_storage_reset(uint32_t to) {
 	int ret = nxmutex_trylock(&reset_lock);
 	if (ret < 0)
 		return ret;
-	ret = reset();
+	ret = reset(to);
 	nxmutex_unlock(&reset_lock);
 	return ret;
 }
@@ -847,6 +953,12 @@ static void cache_apps(const struct fw89_sgold_map *map) {
 		syslog(ret ? LOG_ERR : LOG_INFO, "sgold: apps %08" PRIx32 "-%08" PRIx32 " cached %d\n",
 		        start, end, ret);
 	}
+	uint32_t start, end = fw89_sgold_apps_more(&start);
+	if (end > start) {
+		int ret = memprot_flash_cache(start, end - start);
+		syslog(ret ? LOG_ERR : LOG_INFO, "sgold: apps %08" PRIx32 "-%08" PRIx32 " cached %d\n",
+		        start, end, ret);
+	}
 }
 #endif
 
@@ -856,7 +968,7 @@ static const struct fw89_sgold_map *disk_map(void) {
 	for (int tagged = 1; tagged >= 0; tagged--)
 		for (unsigned i = 0; i < FW89_SGOLD_MAPS; i++) {
 			const struct fw89_sgold_map *m = &fw89_sgold_maps[i];
-			uint32_t last = m->disk[m->disk_runs - 1].start;
+			uint32_t last = m->disk[m->disk_runs - 1].end - SECTOR;
 			if ((!tagged || (in_flash(last, SECTOR) && disk_tag(last))) && table_lists(m, false))
 				return m;
 		}
@@ -904,6 +1016,8 @@ static int stock_mount(void) {
 	int ret = register_volume(&pool);
 	if (ret < 0)
 		return ret;
+	/* A flash FW89 can't write has no installer either. */
+	border = read_only ? shared_run(map)->start : find_border(map);
 	enum fw89_storage_state found = detect(map);
 	if (read_only && found == FW89_STORAGE_POOLED) {
 		syslog(LOG_ERR, "sgold: FW89 disk on a flash FW89 can't write, no mounts\n");
@@ -912,6 +1026,10 @@ static int stock_mount(void) {
 	if (read_only)
 		syslog(LOG_WARNING, "sgold: flash not writable by FW89 here, stock volumes read-only\n");
 	own_disk = !read_only;
+#ifndef CONFIG_FW89_RAMBOOT
+	/* Also when the disk is damaged: the setup's erase expects it so. */
+	cache_apps(map);
+#endif
 	if (found == FW89_STORAGE_MISSING || found == FW89_STORAGE_DAMAGED) {
 		state = found;
 		syslog(LOG_WARNING, "sgold: FFS %s\n", found == FW89_STORAGE_MISSING ? "missing" : "damaged");
@@ -952,7 +1070,6 @@ static int stock_mount(void) {
 #ifndef CONFIG_FW89_RAMBOOT
 	if (!read_only)
 		crashlog_arm(map);
-	cache_apps(map);
 #endif
 #else
 	for (unsigned i = 0; i < STOCK_COUNT; i++) {

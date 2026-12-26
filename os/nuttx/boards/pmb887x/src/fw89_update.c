@@ -51,7 +51,7 @@ static int in_flash(int fd, struct updater_run *runs, uint32_t max, struct updat
 	for (uint32_t i = 0; i < where->nruns; at += runs[i++].len) {
 		uint8_t is[SAMPLE];
 		size_t n = runs[i].len < SAMPLE ? runs[i].len : SAMPLE;
-		runs[i].at += fw89_board()->data_start;
+		runs[i].at += flashmap_data()->start;
 		if (pread(fd, is, n, at) != (ssize_t)n || memcmp(is, (void *)(uintptr_t)runs[i].at, n))
 			return -EIO;
 	}

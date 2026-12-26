@@ -101,8 +101,7 @@ FFmpeg; [apps-store.md](apps-store.md#what-the-image-ships-as-packages)); the re
 
 | Phones | Apps area (raw offsets) |
 |---|---|
-| EL71, E71 | `0x800000`–`0x1800000` |
-| S75, S68 | `0x800000`–`0x1000000` |
+| EL71, E71, S75, S68 | `0x800000`–`0x1000000` |
 
 On the EL71 and E71 the image may be larger than its 7.5 MiB region (`image_into_apps` in the board
 files); the apps area then starts at the erase block after the image's end, and the build says how
@@ -151,8 +150,10 @@ Without a cable: put an `.upd89` file on the card or the phone and open it in Fi
 installs the default packages of that build, and leaves the others you installed. Over the cable:
 
 Write the new core and apps files together, or the Full file, the same way. `/data` isn't touched.
-The default packages come back with the apps or Full file; packages installed by hand are gone with
-the old apps area, so copy them from `/app` first. A phone with an older flash map is updated the
+The default packages come back with the apps or Full file. Packages installed by hand are gone if they
+lay in the part of the apps area that the file covers, so copy them from `/app` first. **Don't write an
+apps or Full file of an older version that is 16 MiB long** (EL71, E71) to a phone whose application
+area was made smaller: it overwrites `/data`. A phone with an older flash map is updated the
 same way: FW89 never reads what an older map left in the apps area and erases it before use.
 
 ## 5. When FW89 doesn't start
@@ -179,9 +180,10 @@ If a speed chosen in Settings → Processor keeps an S66 from starting, hold `*`
 ## 6. Back to the stock firmware
 
 1. Save the files you want to keep from the phone.
-2. From the phone's own backup, write back exactly the ranges the install wrote: 0x80000 to the end
-   of the apps area (0x1800000 on the EL71 and E71, 0x1000000 on the S75 and S68). **Write the first
-   erase block (0x80000) last:** the stock's service hook needs the stock's body.
+2. From the phone's own backup, write back 0x80000 up to where the stock's file system starts:
+   0x2040000 on the EL71 and E71, 0x1C00000 on the S75 and S68. That is what the install wrote and what
+   packages may have been installed in since. **Write the first erase block (0x80000) last:** the
+   stock's service hook needs the stock's body.
 3. If Erase drives was used, or the data region was formatted, write the backup's data region back
    too. Everything changed since the backup is lost.
 4. Read back, compare with the backup, and check that BCORE and EELITE are unchanged. EXIT may

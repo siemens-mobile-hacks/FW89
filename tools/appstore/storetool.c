@@ -5,7 +5,7 @@
  * kit's apps .bin (packages preinstalled) and the tests.
  *
  *   storetool --core FILE --image FILE --base ADDR --span START:SIZE:BLOCK[:ro]...
- *             [--shift N] COMMAND [ARGS] [, COMMAND [ARGS]]...
+ *             [--shift N] [--stamp N] COMMAND [ARGS] [, COMMAND [ARGS]]...
  *     install FILE.elf [BUNDLE] | res BUNDLE NAME=FILE... | uninstall NAME | list
  *
  * The core file has lines "core-version V", "core-id N", "data-window VA SIZE", "hot-window VA
@@ -14,6 +14,7 @@
  * the firmware-only names (FW89's own packages alone link to them). The image holds the flash
  * from ADDR; spans must lie in it. --shift N adds N to every export address and makes the core id
  * another: modules linked so must be relinked by the phone (a core update, for the tests).
+ * --stamp N: the apps file's stamp in its records (appstore.h).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -158,7 +159,7 @@ int main(int argc, char **argv) {
 	        .map_hot = map_hot,
 	        .unmap = unmap};
 	static char version[16];
-	uint32_t shift = 0;
+	uint32_t shift = 0, stamp = 0;
 	int i = 1;
 	for (; i < argc && argv[i][0] == '-'; i++) {
 		if (!strcmp(argv[i], "--core") && i + 1 < argc)
@@ -169,6 +170,8 @@ int main(int argc, char **argv) {
 			flash_base = (uint32_t)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--shift") && i + 1 < argc)
 			shift = (uint32_t)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--stamp") && i + 1 < argc)
+			stamp = (uint32_t)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--span") && i + 1 < argc && fl.nspans < APPSTORE_MAX_SPANS) {
 			struct appstore_span *s = &fl.span[fl.nspans++];
 			char ro[4] = "";
@@ -233,6 +236,8 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "storetool: mount: %s\n", s.error);
 		return 1;
 	}
+	if (stamp)
+		s.stamp = stamp;
 	int status = 0;
 	while (i < argc) {
 		int start = i;

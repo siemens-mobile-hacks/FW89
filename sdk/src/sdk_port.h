@@ -55,6 +55,12 @@ void sdk_ui_close_module(const char *name);
    says so or none is left, and tells the user. Package KEEP stays; may be NULL. UI thread. */
 void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx);
 
+/* Erase drives with a smaller apps area (D154): starts the store job that closes what is installed
+   and runs, and packs everything installed below LIMIT. 0: follow it with fw89_store_job_get() and
+   fw89_store_job_end(), which says -ENOSPC when it doesn't fit (nothing is lost then); 1: nothing
+   to do; or a negative errno. UI thread. */
+int sdk_store_evacuate(uint32_t limit);
+
 /* Drop a pending store dialog before its screen or app code goes away. */
 void sdk_store_screen_closed(fw89_screen *s);
 

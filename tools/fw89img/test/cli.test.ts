@@ -182,7 +182,7 @@ function flashmapOf(board: ReturnType<typeof testBoard>['board']): string {
 	return JSON.stringify({
 		format: 1,
 		board: board.name,
-		flash: { base: board.flash.base, size: board.flash.size, block: board.flash.block, map_version: board.flash.mapVersion, region: board.regions },
+		flash: { base: board.flash.base, size: board.flash.size, block: board.flash.block, map_version: board.flash.mapVersion, apps_min: board.flash.appsMin, apps_max: board.flash.appsMax, region: board.regions },
 		bootcore: board.bootcore,
 		dsp: { mask: 0x0801, personality: 'test', stream_sha256: [] },
 	});

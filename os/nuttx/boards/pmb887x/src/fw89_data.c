@@ -5,7 +5,8 @@
  * unit is DATA_PROG bytes and its erase block the board's flash block (256 KiB on the EL71 and
  * S68, 128 KiB on the S75), through platform/flashmap.
  *
- * Installed images recognize either the stock runs below or a single FW89 volume.
+ * Installed images recognize either the stock runs below or a single FW89 volume, which starts
+ * where the user put the border to the apps area (D154); what lies below it is made cached code.
  * Only an entirely erased region may be formatted automatically.
  *
  * A RAM-boot image (CONFIG_FW89_RAMBOOT) mounts the phone's own partitions where the stock
@@ -40,7 +41,9 @@
 #include <board.h>
 #include <hal/cfi.h>
 #include <hal/os.h>
+#include <platform/apps_area.h>
 #include <platform/flashmap.h>
+#include <platform/memprot.h>
 
 #include <platform/sgold_storage.h>
 
@@ -100,7 +103,7 @@ static bool writable(uint32_t off, size_t len) {
 		const struct fw89_board *b = fw89_board();
 		for (unsigned i = 0; i < b->stock_ffs_count; i++) {
 			const struct fw89_board_stock_ffs *v = &b->stock_ffs[i];
-			uint32_t start = v->start - b->data_start;
+			uint32_t start = v->start - flashmap_data()->start;
 			if (off >= start && len <= v->size && off - start <= v->size - len)
 				return true;
 		}
@@ -315,7 +318,7 @@ static int mount_one(const struct fw89_board_stock_ffs *v, bool *readonly) {
 	n = snprintf(options, sizeof(scratch),
 	        "layout=%s,name=%s,base=0x%lx,blocks=%lu,ids=0x%lx,chunk=%u",
 	        v->sgold2 ? "sgold2" : "elka", v->name,
-	        (unsigned long)(v->start - fw89_board()->data_start),
+	        (unsigned long)(v->start - flashmap_data()->start),
 	        (unsigned long)(v->size / fw89_board()->flash_block), (unsigned long)v->ids, v->chunk);
 	if (v->records)
 		n += snprintf(options + n, sizeof(scratch) - n, ",records=%u", v->records);
@@ -407,9 +410,63 @@ enum fw89_storage_state fw89_storage_state(void) {
 	return g_layout == FLASHMAP_STOCK ? FW89_STORAGE_STOCK : FW89_STORAGE_POOLED;
 }
 
+/* What the apps area of at least one whole read-while-write partition, which the installer needs,
+ * and a data region of blocks FW89 may write leave of the borders. */
+static bool border_works(uint32_t apps_start, uint32_t border) {
+	const struct flashmap_data *map = flashmap_data();
+	const struct hal_cfi_chip *c = flashmap_chip(border - 1);
+	uint32_t start, size, end = map->start + map->size;
+	return c && !hal_cfi_partition(c, border - 1, &start, &size) && start >= apps_start &&
+	       !flashmap_shares_partition(border, end - border) &&
+	       !flashmap_protected(border, end - border);
+}
+
+unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
+	const struct flashmap_data *map = flashmap_data();
+	uint32_t at[FW89_STORAGE_SPLITS];
+	struct apps_span apps;
+	unsigned n = 0, count = g_readonly || !g_registered ? 0 : flashmap_borders(at, FW89_STORAGE_SPLITS);
+	if (!count || !apps_area_spans(&apps, 1))
+		return 0;
+	bool own = g_layout == FLASHMAP_SINGLE || g_layout == FLASHMAP_LEGACY_FFS ||
+	           g_layout == FLASHMAP_ERASED;
+	for (unsigned i = 0; i < count && n < max; i++) {
+		if (!border_works(apps.start, at[i]))
+			continue;
+		bool current = own && at[i] == map->start;
+		out[n++] = (struct fw89_storage_split){.border = at[i],
+		        .apps = at[i] - apps.start,
+		        .disk = map->start + map->size - at[i],
+		        .current = current,
+		        .preset = own ? current : at[i] == fw89_board()->data_start};
+	}
+	return n;
+}
+
+static bool may_move(uint32_t border) {
+	struct fw89_storage_split s[FW89_STORAGE_SPLITS];
+	unsigned n = fw89_storage_splits(s, FW89_STORAGE_SPLITS);
+	for (unsigned i = 0; i < n; i++)
+		if (s[i].border == border)
+			return true;
+	return false;
+}
+
+/* The data region from the lower one of the two borders on, for the erase: with a smaller apps
+ * area its former end, evacuated by now, goes with the old disk. */
+static int take_apps(uint32_t border) {
+	uint32_t was = flashmap_data()->start;
+	if (border >= was)
+		return 0;
+	int ret = memprot_flash_uncache(border, was - border);
+	return ret ? ret : to_errno(flashmap_move_border(border));
+}
+
 /* Settings > Storage > Erase drives (ui/port/sgold_format.c): the whole data region becomes one
- * empty FW89 volume. Nothing is erased unless every volume unmounted. */
-static int reset(void) {
+ * empty FW89 volume, from BORDER on. Nothing is erased unless every volume unmounted. From the top
+ * down: until the last block is gone a start after a cut of power finds the old border by it, and
+ * then by what is installed below (flashmap_init()). */
+static int reset(uint32_t border) {
 	const struct fw89_board *b = fw89_board();
 	const struct flashmap_data *map = flashmap_data();
 	enum fw89_storage_state initial = fw89_storage_state();
@@ -417,6 +474,10 @@ static int reset(void) {
 
 	if (initial == FW89_STORAGE_IO)
 		return -EIO;
+	if (!border)
+		border = map->start;
+	if (border != map->start && !may_move(border))
+		return -EINVAL;
 	if (flashmap_shares_partition(map->start, map->size) || flashmap_protected(map->start, map->size)) {
 		syslog(LOG_ERR, "data: erase: the region shares or protects blocks, nothing erased\n");
 		return -EIO;
@@ -439,11 +500,16 @@ static int reset(void) {
 	g_mounted = false;
 	/* From here the whole region is FW89's single volume (writable()). */
 	g_layout = FLASHMAP_ERASED;
+	int ret = take_apps(border);
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: erase: border 0x%08lx %d, nothing erased\n", (unsigned long)border,
+		        ret);
+		return -EIO;
+	}
 	syslog(LOG_WARNING, "data: erasing %lu blocks at 0x%08lx\n", (unsigned long)map->blocks,
 	        (unsigned long)map->start);
 	storage_progress_begin(map->blocks, map->block >> 10);
-	int ret = 0;
-	for (size_t i = 0; i < map->blocks && ret >= 0; i++) {
+	for (size_t i = map->blocks; i-- && ret >= 0;) {
 		uint32_t started = storage_progress_ms();
 		bool erase = data_blank(&g_data_mtd.mtd, (off_t)i) != 1;
 		if (erase)
@@ -451,6 +517,8 @@ static int reset(void) {
 		if (ret >= 0)
 			storage_progress_block(started, erase);
 	}
+	if (ret >= 0 && border != map->start)
+		ret = to_errno(flashmap_move_border(border));
 	if (ret < 0)
 		goto fail;
 	storage_progress_phase(FW89_STORAGE_PHASE_FORMAT);
@@ -467,8 +535,8 @@ static int reset(void) {
 	if (ret < 0)
 		goto fail;
 	storage_progress_end(0);
-	syslog(LOG_WARNING, "data: erased, one empty volume of %lu blocks\n",
-	        (unsigned long)map->blocks);
+	syslog(LOG_WARNING, "data: erased, one empty volume of %lu blocks at 0x%08lx\n",
+	        (unsigned long)map->blocks, (unsigned long)map->start);
 	return 0;
 fail:
 	storage_progress_end(ret);
@@ -476,45 +544,24 @@ fail:
 	return -EIO;
 }
 
-int fw89_storage_reset(void) {
+int fw89_storage_reset(uint32_t border) {
 	static mutex_t lock = NXMUTEX_INITIALIZER;
 	int ret = nxmutex_trylock(&lock);
 	if (ret < 0)
 		return ret;
-	ret = reset();
+	ret = reset(border);
 	nxmutex_unlock(&lock);
 	return ret;
 }
 #endif
 
 #ifndef CONFIG_FW89_RAMBOOT
-/* The 8 MiB the S75's and S68's second apps range gave /data (D114, flash map 4). */
-#define GROWN_HEAD      0x800000u
-#define MAP4_DATA_START 0xA1000000u
-
-/* FW89's own disk from before flash map 4 starts GROWN_HEAD into the region: the head's blocks
- * that aren't erased are erased (what was there was the apps area's), and the mount formats them
- * into the disk. A cut of power leaves the same state, done again at the next start. */
-static bool grow(void) {
-	const struct flashmap_data *map = flashmap_data();
-	if (map->start != MAP4_DATA_START)
-		return false;
-	if (map->size <= GROWN_HEAD || !flashmap_grown_head(GROWN_HEAD))
-		return false;
-	syslog(LOG_WARNING, "data: /data grows by %u KiB at 0x%08lx (flash map 4)\n", GROWN_HEAD >> 10,
-	        (unsigned long)map->start);
-	g_layout = FLASHMAP_SINGLE;
-	for (uint32_t off = 0; off < GROWN_HEAD; off += map->block) {
-		if (flashmap_block_erased(off))
-			continue;
-		int ret = data_erase(&g_data_mtd.mtd, (off_t)(off / map->block), 1);
-		if (ret < 0) {
-			syslog(LOG_ERR, "data: growing: erase at +0x%lx failed %d\n", (unsigned long)off, ret);
-			g_layout = FLASHMAP_UNKNOWN;
-			return false;
-		}
-	}
-	return true;
+/* What lies below this phone's border is the apps area's: code. */
+static void cache_apps(void) {
+	uint32_t start = FW89_FLASH_APPS_MIN, end = flashmap_data()->start;
+	int ret = end > start ? memprot_flash_cache(start, end - start) : 0;
+	syslog(ret ? LOG_ERR : LOG_INFO, "data: apps area up to 0x%08lx, cached %d\n",
+	        (unsigned long)end, ret);
 }
 #endif
 
@@ -528,6 +575,7 @@ static int data_mount(void) {
 	if (!mtd)
 		return -ENODEV;
 #ifndef CONFIG_FW89_RAMBOOT
+	cache_apps();
 	g_layout = flashmap_identify();
 #endif
 	int ret = register_mtddriver(DATA_DEV, mtd, 0755, NULL);
@@ -539,8 +587,6 @@ static int data_mount(void) {
 	return mount_stock();
 #else
 	g_registered = true;
-	if (g_layout == FLASHMAP_UNKNOWN && grow())
-		g_layout = flashmap_identify();
 	if (g_layout == FLASHMAP_UNKNOWN) {
 		const struct flashmap_verdict *v = flashmap_identify_verdict();
 		syslog(LOG_ERR, "data: unknown or damaged layout, no writes\n");

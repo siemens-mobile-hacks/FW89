@@ -14,8 +14,9 @@ from pathlib import Path
 
 
 def apps_spans(flashmap, image_size):
-    """The apps area of a board's flashmap.json for an image of IMAGE_SIZE bytes: [(start, size)],
-    CPU addresses, in address order."""
+    """The part of the apps area PC files hold, of a board's flashmap.json for an image of
+    IMAGE_SIZE bytes: [(start, size)], CPU addresses, in address order. It ends at the lowest
+    place the phone's /data may start (apps_min, D154)."""
     flash = flashmap['flash']
     fw = next(r for r in flash['region'] if r['kind'] == 'fw')
     block = flash['block']
@@ -27,8 +28,9 @@ def apps_spans(flashmap, image_size):
             if not flash.get('image_into_apps') or start != fw['start'] + fw['size']:
                 raise ValueError(f'the image ({image_size} bytes) runs into the apps region at {start:#010x}')
             start = end
-        if start < r['start'] + r['size']:
-            spans.append((start, r['start'] + r['size'] - start))
+        top = min(r['start'] + r['size'], flash['apps_min'])
+        if start < top:
+            spans.append((start, top - start))
     return spans
 
 

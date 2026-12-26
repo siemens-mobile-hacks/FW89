@@ -188,11 +188,14 @@ class AppStore(unittest.TestCase):
         return elf
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
-              head=None, late=False, blank=True, fixed=False, app_abi=None, known=None):
+              head=None, late=False, blank=True, fixed=False, app_abi=None, known=None,
+              area=None, flashed_to=None):
         opts = (['--known', known] if known else []) + ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
             ['--head', hex(head)] if head is not None else []) + (
+            ['--area', hex(area)] if area is not None else []) + (
+            ['--flashed-to', hex(flashed_to)] if flashed_to is not None else []) + (
             ['--late'] if late else []) + (['--fixed'] if fixed else []) + (
             ['--app-abi', str(app_abi)] if app_abi is not None else []) + ([] if blank else ['--no-blank'])
         cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
@@ -1229,6 +1232,143 @@ class AppStore(unittest.TestCase):
                 redo = [m for m in modules(p.stdout)]
                 self.assertEqual([(n, v) for n, v, _ in redo], [(n, v) for n, v, _ in after],
                                  f'{what} cut {cut}: {redo} != {after}')
+
+    def places(self, out):
+        return {line.split()[1]: int(line.split(' at ')[1].split()[0], 16)
+                for line in out.splitlines() if line.startswith('module ')}
+
+    def evacuation(self, name, host=False):
+        """A store whose second span holds what must move, its first one with room in pieces only."""
+        img = self.image(name)
+        pads = [self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in range(4)]
+        pair = self.build('pair', 'pad.c', defines=['-DNAME="pair"', '-DPAD=109000'])
+        self.ok(img, 'install', pads[0], ',', 'install', pads[1], ',', 'install', pads[2], ',',
+                'install', pads[3], ',', 'install', pair, ',', 'uninstall', 'pad0', ',',
+                'uninstall', 'pad2', host=host)
+        return img
+
+    def test_evacuate(self):
+        """Everything goes below the end of a shorter area, whatever has to make way for it."""
+        img = self.evacuation('evacuate')
+        out = self.ok(img, 'list', ',', 'evacuate', 0x40000, ',', 'list', ',', 'run', 'pad1', ',',
+                      'run', 'pad3', ',', 'run', 'pair')
+        self.assertIn('evacuate 0', out)
+        names = ['pad1', 'pad3', 'pair']
+        for n in names:
+            self.assertIn(f'{n} p 3 0', out)
+        out = self.ok(img, 'list', ',', 'run', 'pair', area=0x40000)
+        self.assertEqual([m[0] for m in modules(out)], names)
+        self.assertIn('pair p 3 0', out)
+        # Again: nothing to do.
+        out = self.ok(img, 'evacuate', 0x40000, host=True)
+        self.assertIn('evacuate 0 fits', out)
+        self.assertTrue(out.endswith('writes 0\n'), out)
+
+    def test_evacuate_relinks_users(self):
+        """A library that moves takes its users along, below the limit too; what waits for a
+        library moves as it is."""
+        img = self.image('evacuate-users')
+        lib = self.build('padded-lib', 'lib.c', defines=['-DPAD=56000'])
+        user = self.build('padded-lib-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=20000'],
+                          opts=['--lib', lib])
+        other = self.build('textlib', 'textlib.c')
+        out = self.ok(img, 'install', lib, ',', 'install', user, ',', 'install', other, ',', 'list',
+                      readonly=0)
+        self.assertTrue(all(a >= 0x40000 for a in self.places(out).values()), out)
+        out = self.ok(img, 'evacuate', 0x40000, ',', 'list', ',', 'run', 'user')
+        self.assertIn('evacuate 0 fits 1', out)
+        self.assertIn('lib 42 1', out)
+        out = self.ok(img, 'list', ',', 'run', 'user', area=0x40000)
+        self.assertEqual({m[2] for m in modules(out)}, {'ready'}, out)
+        self.assertEqual(len(modules(out)), 3)
+        self.assertIn('lib 42 1', out)
+        waiting = self.image('evacuate-waiting')
+        self.ok(waiting, 'install', user, readonly=0)
+        out = self.ok(waiting, 'evacuate', 0x40000, ',', 'install', lib, ',', 'run', 'user')
+        self.assertIn('lib 42 1', out)
+
+    def test_evacuate_without_room(self):
+        """Too much for the shorter area: an error, and everything still there and running."""
+        img = self.image('evacuate-full')
+        args = []
+        for i in range(5):
+            args += ['install', self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"',
+                                                                        '-DPAD=56000']), ',']
+        before = modules(self.ok(img, *args, 'list'))
+        out = self.ok(img, 'evacuate', 0x40000, ',', 'list', ',', 'run', 'pad4')
+        self.assertIn('evacuate -28 fits 0: no room for pad', out)
+        self.assertEqual(modules(out), before)
+        self.assertIn('pad4 p 3 0', out)
+        self.assertEqual(modules(self.ok(img, 'list')), before)
+        out = self.ok(img, 'open', 'pad0', ',', 'evacuate', 0x50000)
+        self.assertIn('evacuate -16', out)
+
+    def test_evacuate_cut(self):
+        """Cut at each write: every package is there at the next start, and doing it again works."""
+        base = self.evacuation('evacuate-cut', host=True)
+        work = self.tmp / 'evacuate-work.img'
+        want = [m[:2] for m in modules(self.ok(base, 'list', host=True))]
+        shutil.copyfile(base, work)
+        total = int(self.ok(work, 'evacuate', 0x40000, host=True).split('writes ')[-1])
+        self.assertGreater(total, 0)
+        for late in (False, True):
+            for cut in range(total):
+                shutil.copyfile(base, work)
+                p = self.store(work, 'evacuate', 0x40000, host=True, cut=cut, late=late)
+                self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+                out = self.ok(work, 'list', ',', 'evacuate', 0x40000, host=True)
+                self.assertEqual([m[:2] for m in modules(out)], want, f'cut {cut}: {out}')
+                self.assertIn('evacuate 0', out, f'cut {cut}')
+                out = self.ok(work, 'list', host=True, area=0x40000)
+                self.assertEqual([m[:2] for m in modules(out)], want, f'cut {cut}: {out}')
+
+    def flashed(self, name, new, old):
+        """OLD's phone after a PC wrote NEW's first 256 KiB."""
+        img = self.image(name)
+        a, b = new.read_bytes(), old.read_bytes()
+        img.write_bytes(a[:0x40000] + b[0x40000:])
+        return img
+
+    def test_stamp(self):
+        """Packages a PC flashed win over the copies an older one left above the file, whatever
+        their numbers; so does what the phone installs after that."""
+        pad = [self.build(f'stamp{v}', 'pad.c', defines=['-DNAME="stamped"', f'-DPAD={v}'])
+               for v in (5000, 9000)]
+        extra = self.build('pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=56000'])
+        old = self.image('stamp-old')
+        self.ok(old, 'stamp', 1, ',', *(['install', extra, ',', 'uninstall', 'pad1', ','] * 5),
+                'install', pad[0], ',', 'install', extra, readonly=0)
+        new = self.image('stamp-new')
+        self.ok(new, 'stamp', 2, ',', 'install', pad[1])
+        out = self.ok(self.flashed('stamp-plain', new, old), 'list', host=True)
+        self.assertGreaterEqual(self.places(out)['stamped'], 0x40000, 'without a stamp the old one wins')
+        img = self.flashed('stamp', new, old)
+        out = self.ok(img, 'list', ',', 'run', 'stamped', ',', 'run', 'pad1', flashed_to=0x40000)
+        self.assertLess(self.places(out)['stamped'], 0x40000, out)
+        self.assertEqual([m[0] for m in modules(out)], ['pad1', 'stamped'])
+        self.assertIn('pad1 p 3 0', out)
+        # The phone's own update of it, with the present stamp, is the newest again.
+        out = self.ok(img, 'install', pad[0], ',', 'list', flashed_to=0x40000)
+        first = self.places(out)['stamped']
+        self.assertEqual(self.places(self.ok(img, 'list', flashed_to=0x40000))['stamped'], first)
+        self.assertEqual(modules(self.ok(img, 'list', flashed_to=0x40000)), modules(out))
+
+    def test_stamp_provider(self):
+        """An app left above the file whose library's number another file used for another copy of
+        it: linked again, not run against the wrong addresses."""
+        pad = self.build('pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=56000'])
+        old = self.image('provider-old')
+        self.ok(old, 'stamp', 1, ',', 'install', self.lib())
+        self.ok(old, 'install', self.user(), readonly=0, flashed_to=0x40000)
+        new = self.image('provider-new')
+        shifted = self.build('shifted-lib', 'lib.c', defines=['-DPAD=30000'])
+        self.ok(new, 'stamp', 2, ',', 'install', shifted, ',', 'install', pad)
+        img = self.flashed('provider', new, old)
+        out = self.ok(img, 'list', flashed_to=0x40000)
+        self.assertIn(('user', '1.0', 'stale'), modules(out))
+        out = self.ok(img, 'list', ',', 'run', 'user', flashed_to=0x40000, relink=True)
+        self.assertIn('lib 42 1', out)
 
     def test_known_records(self):
         """A start sums only the records the last one didn't list; an erase removes the list first,
