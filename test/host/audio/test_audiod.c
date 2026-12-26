@@ -575,6 +575,77 @@ static void test_cache(void) {
 	free(data);
 }
 
+struct restore {
+	const char *path;
+	const uint8_t *data;
+	size_t size;
+	unsigned int ms;
+};
+
+static void *restore_file(void *arg) {
+	struct restore r = *(struct restore *)arg;
+
+	sleep_ms(r.ms);
+	int fd = open(r.path, O_WRONLY);
+	CHECK(write(fd, r.data, r.size) == (ssize_t)r.size);
+	close(fd);
+	return NULL;
+}
+
+/* Another program's large read holds the file system for a while before each read of ours: the
+ * read-ahead takes several blocks at once, so that a WAV file still keeps up, and doesn't come back
+ * for every single block while plenty is there. */
+static void behind_hook(void *arg, unsigned int slot, uint64_t off) {
+	(void)slot;
+	(void)off;
+	(*(unsigned int *)arg)++;
+}
+
+static void test_cache_runs(void) {
+	const size_t size = 1 << 20, bs = 8192;
+	uint8_t *data = malloc(size), *buf = malloc(bs);
+	struct acache *c = acache_create(bs, 32, 0);
+	struct acache_file f;
+	struct acache_stats st;
+	unsigned int reads = 0;
+
+	for (size_t i = 0; i < size; i++)
+		data[i] = (uint8_t)(i * 13 + (i >> 11));
+	int fd = open(wpath("runs.bin"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	CHECK(write(fd, data, size) == (ssize_t)size);
+	close(fd);
+	acache_set_hook(c, behind_hook, &reads);
+	CHECK_INT(acache_open(c, 0, wpath("runs.bin"), &f), 0);
+	acache_set_active(c, 0);
+	WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= 28 * bs));
+	CHECK(reads <= 8);
+	for (size_t at = 0; at < size; at += bs) {
+		uint64_t left = size - at - bs, full = left < 24 * bs ? left : 24 * bs;
+
+		CHECK_INT(f.r.read(f.r.ctx, buf, bs), bs);
+		CHECK(!memcmp(buf, data + at, bs));
+		WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= full));
+		CHECK(st.ahead_bytes >= full);
+	}
+	CHECK(reads <= size / bs / 4 + 6);
+	acache_destroy(c);
+
+	/* A read that fails for a moment is no end of the song. */
+	c = acache_create(bs, 32, 0);
+	CHECK_INT(acache_open(c, 0, wpath("runs.bin"), &f), 0);
+	CHECK_INT(truncate(wpath("runs.bin"), 0), 0);
+	pthread_t back;
+	pthread_create(&back, NULL, restore_file, &(struct restore){wpath("runs.bin"), data, size, 250});
+	CHECK_INT(f.r.read(f.r.ctx, buf, bs), bs);
+	CHECK(!memcmp(buf, data, bs));
+	acache_get_stats(c, &st);
+	CHECK(st.retries >= 1);
+	pthread_join(back, NULL);
+	acache_destroy(c);
+	free(data);
+	free(buf);
+}
+
 /* --- Player ---------------------------------------------------------------------------------- */
 
 #define MAX_EVENTS 256
@@ -2720,6 +2791,7 @@ int main(int argc, char **argv) {
 	test_volume();
 	test_beep();
 	test_cache();
+	test_cache_runs();
 	dec_register_arm();
 	test_pcm_feed(1);
 	test_pcm_feed(2);
