@@ -1144,12 +1144,15 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	if (S66_RAM_UI && k->role != FW89_ROLE_CENTER && k->role != FW89_ROLE_SOFT_LEFT &&
 	        k->role != FW89_ROLE_SOFT_RIGHT)
 		return false;
-	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
-	 * opens it empty. */
+	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). */
 	int d = fw89_key_digit(k);
-	if (d >= 0 || k->code == FW89_KC_STAR || (k->role == FW89_ROLE_SEND && UI_HAS_GSM)) {
-		char digit[2] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '\0'};
-		ui_call_open_dialler(digit[0] ? digit : NULL);
+	if (d >= 0 || k->code == FW89_KC_STAR) {
+		char digit[2] = {d >= 0 ? (char)('0' + d) : '*'};
+		ui_call_open_dialler(digit);
+		return true;
+	}
+	if (k->role == FW89_ROLE_SEND && UI_HAS_GSM) {
+		ui_call_open_list();
 		return true;
 	}
 	switch (k->role) {

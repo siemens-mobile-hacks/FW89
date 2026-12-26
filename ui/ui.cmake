@@ -56,6 +56,7 @@ endif()
 set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/appmgr.c
 	${FW89_UI_DIR}/appmgr/call.c
+	${FW89_UI_DIR}/sdk/call_log.c
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/sdk/speed.c
 	${FW89_UI_DIR}/sdk/sounds.c
@@ -180,8 +181,13 @@ function(fw89_ui_generate dir board)
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
 			COMMENT "UI fonts (${density})" VERBATIM)
 	endif()
+	# SGOLD phones have no GSM, and the S66's image has no room for the texts of screens it lacks.
+	set(no_strings)
+	if(FW89_SGOLD_FULL)
+		set(no_strings --without calls)
+	endif()
 	add_custom_command(OUTPUT "${dir}/ui_strings.c" "${dir}/ui_strings.h"
-		COMMAND "${py}" "${root}/tools/i18n/gen_strings.py" --out "${dir}"
+		COMMAND "${py}" "${root}/tools/i18n/gen_strings.py" --out "${dir}" ${no_strings}
 		DEPENDS "${root}/tools/i18n/gen_strings.py" ${strings}
 		COMMENT "UI strings" VERBATIM)
 	add_custom_command(OUTPUT "${dir}/ui_images.c" "${dir}/ui_images.h"

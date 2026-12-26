@@ -481,6 +481,8 @@ void ui_call_state(const struct fw89_call *c);
 void ui_call_event(const struct fw89_call *c);
 /* The idle screen's digit, or the Send key (NULL): the dialler. */
 void ui_call_open_dialler(const char *digit);
+/* The idle screen's Send key: the dialled calls, or the dialler without the Calls app. */
+void ui_call_open_list(void);
 void ui_call_close_dialler(void);
 fw89_screen *ui_call_screen(void);
 fw89_screen *ui_dial_screen(void);
@@ -714,6 +716,9 @@ void ui_app_pause_front(void);
 void ui_notice_show(const char *title, const char *text);
 /* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
 void ui_notice_replace(const char *title, const char *text);
+/* The left softkey of the notice with this title: it closes and run() goes on. LABEL is a
+   translation too. */
+void ui_notice_action(const char *title, const char *label, void (*run)(void));
 bool ui_notice_unread(const char *title);
 void ui_notice_close(const char *title);
 bool ui_error_shown(void);

@@ -68,10 +68,13 @@ static struct {
 		char *text;
 		const char *title; /* NULL: an error */
 		bool in_call; /* raised during a call: shown over it */
+		const char *left; /* ui_notice_action() */
+		void (*run)(void);
 	} err[ERROR_MAX];
 	unsigned err_n;
 	lv_obj_t *err_obj, *err_box, *err_thumb, *err_keys;
 	const char *err_built; /* the text err_obj shows */
+	const char *err_left;
 	/* SIM PIN */
 	char pin[9]; /* the field, whatever pin_stage asks for */
 	unsigned pin_n;
@@ -904,7 +907,7 @@ static void softkeys_lock(void) {
 		ui_softkeys_set(L.modal_keys, lock ? NULL : L.modal_l,
 		        lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_NONE, lock ? NULL : L.modal_r);
 	if (L.err_keys)
-		ui_softkeys_set(L.err_keys, NULL, lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_CHECK,
+		ui_softkeys_set(L.err_keys, lock ? NULL : L.err_left, lock ? FW89_ICON_LOCK_SIMPLE : FW89_ICON_CHECK,
 		        lock ? NULL : ui_tr("ui.ok"));
 }
 
@@ -1058,8 +1061,9 @@ static void error_drop(void) {
 	L.err_built = NULL;
 }
 
-static void build_error(const char *title, const char *text) {
+static void build_error(const char *title, const char *text, const char *left) {
 	L.err_built = text;
+	L.err_left = left;
 	L.err_obj = ui_box(lv_layer_top());
 	lv_obj_set_size(L.err_obj, UI_SCREEN_W, UI_SCREEN_H);
 	lv_obj_t *area = ui_overlay_area(L.err_obj, true, LV_FLEX_ALIGN_CENTER);
@@ -1089,7 +1093,7 @@ static void build_error(const char *title, const char *text) {
 		lv_obj_update_layout(L.err_obj);
 		scroll_thumb(L.err_box, L.err_thumb);
 	}
-	L.err_keys = ui_softkeys_create(L.err_obj, NULL, FW89_ICON_CHECK, ui_tr("ui.ok"));
+	L.err_keys = ui_softkeys_create(L.err_obj, left, FW89_ICON_CHECK, ui_tr("ui.ok"));
 	softkeys_lock();
 }
 
@@ -1101,7 +1105,7 @@ static void error_sync(void) {
 		return;
 	error_drop();
 	if (text)
-		build_error(L.err[i].title, text);
+		build_error(L.err[i].title, text, L.err[i].left);
 	ui_changed();
 }
 
@@ -1123,6 +1127,8 @@ void ui_notice_show(const char *title, const char *text) {
 	}
 	L.err[L.err_n].text = copy;
 	L.err[L.err_n].title = title;
+	L.err[L.err_n].left = NULL;
+	L.err[L.err_n].run = NULL;
 	L.err[L.err_n++].in_call = ui_call_shown;
 	restack();
 }
@@ -1153,6 +1159,16 @@ void ui_notice_replace(const char *title, const char *text) {
 		L.err[i].in_call = false;
 	restack();
 	ui_changed();
+}
+
+void ui_notice_action(const char *title, const char *label, void (*run)(void)) {
+	int i = notice_of(title);
+	if (i < 0)
+		return;
+	L.err[i].left = label;
+	L.err[i].run = run;
+	error_drop();
+	restack();
 }
 
 void ui_error_show(const char *text) {
@@ -1190,6 +1206,11 @@ void ui_error_key(const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
 	if (press && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT)) {
 		ui_error_close();
+	} else if (press && k->role == FW89_ROLE_SOFT_LEFT && error_due() >= 0 &&
+	           L.err[error_due()].run) {
+		void (*run)(void) = L.err[error_due()].run;
+		ui_error_close();
+		run();
 	} else if (L.err_thumb && (press || k->type == FW89_KEY_REPEAT) &&
 	           (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
 		int32_t step = 2 * UI_TYPE_BODY_LINE;

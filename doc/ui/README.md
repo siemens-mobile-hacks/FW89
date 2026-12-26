@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -276,6 +276,24 @@ clear the number. Clearing requires confirmation. Slots accept digits and
 an optional leading +, up to 32 characters. Each slot has its own checked
 file in `/data/fw89var/apps/speeddial.N`. With contacts in the phone, a slot can
 be filled *From contacts*, and shows the name of its number.
+
+### Call lists
+
+Other → Calls (`apps/calls`), and Send on the idle screen, which opens it on the dialled calls. There
+are three lists, as in the stock: dialled, missed and received (answered or rejected). Left and Right
+go from one to the next, and so do the lists' names in Options. The newest call is on top. A row has
+the contact's name or the number, the time (the date of another day) and the length of a call that
+connected; a missed number that called more than once says how often.
+
+Centre or Send calls the number in focus, which is the last one after opening: Send twice on the idle
+screen repeats the last call. Options: Call, Send message, Add to contacts (a number without a
+contact), Details, Delete, the other lists, Delete all and Contacts.
+
+A list holds 20 numbers. A number that calls again moves to the top instead of taking a second row.
+Each list is a checked file of its own in `/data/fw89var/apps/calls.N` (`ui/sdk/call_log.c`),
+replaced once when a call ends, so a missed call is there after a restart too. A call to a number of
+the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
+USSD code is not a call. Numbers never go into a log.
 
 ### Contacts
 
@@ -1035,10 +1053,10 @@ Two screens, both system screens without a header, so the number gets the whole 
   *Joining…* while it waits and *Conference* on confirmation. End
   clears both legs of a confirmed conference. If the request fails,
   the two calls stay separate.
-- **Without GSM** (SGOLD phones) the dialler has no Call and Send doesn't open it; digits still
-  open it for the codes below and to keep a number in Contacts.
+- **Without GSM** (SGOLD phones) the dialler has no Call, and there are no call lists; digits still
+  open the dialler for the codes below and to keep a number in Contacts.
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the Send
-  key opens it empty. Hold the first 0 for an international + prefix. **Call** (left softkey, centre
+  key opens the [dialled calls](#call-lists). Hold the first 0 for an international + prefix. **Call** (left softkey, centre
   or Send) dials the number; the softkeys are *Clear* while there is a number and *Back* when there
   is none, and END held clears a digit or goes back; END closes the dialler and drops the number, as
   it goes to the idle screen. Without a network the dial is refused at once with an error over the
@@ -1099,8 +1117,8 @@ Two screens, both system screens without a header, so the number gets the whole 
   - **Missed:** a call that ended before it was answered or rejected closes the screen, back to what
     it covered, and leaves the notice *Missed call* until the user has read it: the caller's name
     and number, the time and the date, and with several calls how many (the last caller's name and
-    number). A second caller who gave up is told of after the running call. There is no list
-    of calls, and the notice does not outlive a restart.
+    number). *Show* opens the list of missed calls. A second caller who gave up is told of after
+    the running call. The notice does not outlive a restart; the list does.
   - **Volume:** the volume keys set the call's own volume, five levels as on the stock, apart from
     the media volume and kept over restarts. Before the first change it is level 3 on the EL71 and
     E71 and 4 on the S75 ([../audiod.md](../audiod.md), "Calls"). While it rings they silence

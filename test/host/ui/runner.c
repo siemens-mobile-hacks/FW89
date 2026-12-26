@@ -1140,6 +1140,10 @@ int main(int argc, char *argv[]) {
 			remove(file);
 			snprintf(file, sizeof(file), "%s/messages.draft", dir);
 			remove(file);
+			for (int i = 0; i < 3; i++) {
+				snprintf(file, sizeof(file), "%s/calls.%d", dir, i);
+				remove(file);
+			}
 			sdk_port_set_dirs(dir, dir);
 			for (unsigned i = 1; i <= 9; i++)
 				if (speed_write(i, ""))
