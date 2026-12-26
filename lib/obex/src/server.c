@@ -28,6 +28,7 @@ static const char irmc_sync[] = "IRMC-SYNC";
 
 #define ROOT_MODIFIED "19970101T000000"
 #define LISTING_TYPE  "x-obex/folder-listing"
+#define OBEX_TYPES    "x-obex/"
 
 #define TLV_INFO   0x32
 #define TLV_OP     0x34
@@ -1032,8 +1033,8 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		end_xfer(s);
 		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 	}
-	/* A name starts another file, also when the last one never got its final packet. */
-	if (s->xfer == OBEX_XFER_PUT && !r.name)
+	/* A name or a parameter starts another request, also when the last file never got its final packet. */
+	if (s->xfer == OBEX_XFER_PUT && !r.name && !r.params)
 		return put_body(s, &r, req, n, NULL, 0, rsp, cap);
 	end_xfer(s);
 
@@ -1041,6 +1042,10 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	if ((v = find_tlv(r.params, r.params_len, TLV_OP, &len)) != NULL)
 		return do_move(s, &r, v, len, rsp, cap);
+	/* Without this a delete with a parameter that isn't served, or is cut short, would still delete. */
+	const uint8_t *attributes = find_tlv(r.params, r.params_len, TLV_ATTR, &len);
+	if (r.params && !attributes)
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	if (!r.name)
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	if (decode_name(s, &r, name, sizeof(name)))
@@ -1050,9 +1055,14 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return simple(rsp, cap, final && !r.has_body ? OBEX_RSP_NOT_FOUND : OBEX_RSP_FORBIDDEN);
 	if (join(path, sizeof(path), s->cwd, name))
 		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
-	if ((v = find_tlv(r.params, r.params_len, TLV_ATTR, &len)) != NULL)
-		return set_attributes(s, path, v, len, rsp, cap);
+	if (attributes)
+		return set_attributes(s, path, attributes, len, rsp, cap);
+	/* An object of OBEX's own, not a file. */
+	if (r.type_len >= sizeof(OBEX_TYPES) - 1 && !strncasecmp((const char *)r.type, OBEX_TYPES, sizeof(OBEX_TYPES) - 1))
+		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	if (final && !r.has_body) {
+		if (r.has_length && r.length) /* the content is missing */
+			return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 		if (stat(path, &st) != 0)
 			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 		if ((S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path)) != 0)
