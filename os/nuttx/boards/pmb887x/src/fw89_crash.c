@@ -30,6 +30,7 @@
 #include <nuttx/semaphore.h>
 #include <nuttx/syslog/syslog.h>
 
+#include <hal/rtc.h>
 #include <hal/wdt.h>
 #include <platform/logs.h>
 #if CRASH_EXIT
@@ -38,7 +39,6 @@
 #include <platform/exitlog.h>
 #if !defined(CONFIG_PMB887X_SGOLD_FULL)
 #include <hal/pmic.h>
-#include <hal/rtc.h>
 #endif
 #endif
 

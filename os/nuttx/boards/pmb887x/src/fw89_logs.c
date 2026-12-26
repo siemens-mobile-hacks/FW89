@@ -119,7 +119,7 @@ static volatile bool g_off;       /* platform_log_set() */
 static bool g_crash_added;        /* the dump is in g_crash */
 static volatile bool g_crash_feed; /* off, but a crash's dump goes through the ring */
 static unsigned g_crash_tries;    /* failed writes of the report in g_crash */
-static int g_put_err;             /* of put_text() and put_ring() since crash_write() cleared it */
+static int g_put_err;             /* of put() and put_ring() since crash_write() cleared it */
 /* Where dmesg.log went last: none yet, /data, or the card while /data is not mounted. */
 static enum { TO_NONE, TO_DATA, TO_CARD } g_target;
 static struct logfmt g_fmt;
@@ -454,16 +454,6 @@ static void put(int fd, size_t n) {
 		g_put_err = ret;
 }
 
-static void put_text(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void put_text(int fd, const char *fmt, ...) {
-	va_list ap;
-	va_start(ap, fmt);
-	int n = vsnprintf(g_text, sizeof(g_text), fmt, ap);
-	va_end(ap);
-	if (n > 0)
-		put(fd, (size_t)n < sizeof(g_text) ? (size_t)n : sizeof(g_text) - 1);
-}
-
 /* The next crash-<n>.log, removing all but the newest CRASH_KEEP - 1 others. */
 static unsigned crash_number(void) {
 	unsigned max = 0;
@@ -542,6 +532,16 @@ static int crash_write(char *path, size_t path_size) {
 }
 
 #if LOGS_EXIT
+static void put_text(int fd, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void put_text(int fd, const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	int n = vsnprintf(g_text, sizeof(g_text), fmt, ap);
+	va_end(ap);
+	if (n > 0)
+		put(fd, (size_t)n < sizeof(g_text) ? (size_t)n : sizeof(g_text) - 1);
+}
+
 /* Without a report (one that didn't fit, or the stock's own record): what the record holds. */
 static int exit_write(siesexit_flash *f, uint32_t off, char *path, size_t path_size) {
 	int fd = crash_open(path, path_size);
