@@ -12,14 +12,17 @@ expect settings/bt-device
 shot saved
 key down
 key down
+key down
 key center                   # Disable auto-connect
 expect settings/bt-device
 cfg lang=ru
 shot auto-off
-key down
+key up
 key center                   # Audio codec
 shot more
+key up                       # AAC
 key up                       # SBC High
+shot codecs
 key center                   # Save without starting a connection
 expect settings/bt-device
 key center                   # Connect

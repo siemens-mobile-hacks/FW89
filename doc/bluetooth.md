@@ -146,14 +146,15 @@ Object Push stays hidden until another profile search succeeds.
 or AAC-LC (MPEG-2 or MPEG-4). Calls and MIDI don't use this path. Stop the track before switching
 routes.
 
-- **Audio codec** in the device menu: Automatic takes AAC when the current track is stereo AAC-LC
-  with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC Economy, SBC and SBC
-  High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond; music
+- **Audio codec** in the device menu, after *Mode*: Automatic takes AAC when the current track is stereo AAC-LC
+  with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC and SBC
+  High aim at bitpool 47 and 53 (295 and 328 kbit/s at 44.1 kHz). Once a headset has connected,
+  High is offered only if it takes more than bitpool 47. A change reconnects a live headset and is saved per bond; music
   that played on it goes on there by itself. A rejected codec falls back to the other one, and AAC
   falls back to SBC without the encoder, which is in the `codecs` package
   ([audiod-decoders.md](audiod-decoders.md)).
-- **Codec and bitrate in use:** the device's page shows them under *Disconnect* with the sample rate
-  (`SBC · 295 kbit/s · 44.1 kHz`), and follows them: SBC's bitrate falls on a slow link, AAC that is
+- **Codec and bitrate in use:** while the headset is connected the same row shows them with the sample
+  rate (`SBC · 44.1 kHz`, `295 kbit/s`) instead of *Audio codec*, and follows them: SBC's bitrate falls on a slow link, AAC that is
   passed on has the file's.
 - **AAC passthrough** sends the file's own AAC-LC frames when the endpoint accepts MPEG-4 LC with
   variable bitrate and confirms absolute volume over AVRCP. Select **AAC** before playing and keep

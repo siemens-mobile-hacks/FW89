@@ -299,6 +299,6 @@ def choose(phone, headset, codec):
                 raise RuntimeError(err)
     links = headset.links
     to_headset()
-    press('center', *['down'] * 4, 'center', *['down'] * {'sbc': 1, 'aac': 2}[codec], 'center')
+    press('center', *['down'] * 2, 'center', *['down'] * {'sbc': 1, 'aac': 3}[codec], 'center')
     headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
     to_headset()

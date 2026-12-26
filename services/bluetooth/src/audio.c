@@ -594,7 +594,7 @@ static bool configure(unsigned id, const uint8_t *cfg, size_t n, unsigned prefer
 		/* Three joint stereo frames at bitpool 47 take 321 bytes.
 		 * With RTP, SBC and L2CAP headers this fits one 339-byte ACL
 		 * buffer. Respect sinks requiring a higher minimum. */
-		unsigned target = preferred == 3 ? 35 : preferred == 4 ? 53 : 47;
+		unsigned target = preferred == 4 ? BITPOOL_HIGH : BITPOOL;
 		if (cfg[9] > target)
 			s->frame.bitpool = cfg[8] > target ? cfg[8] : target;
 		s->pool = s->frame.bitpool;
@@ -968,7 +968,9 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 			if (!c->sbc_id) {
 				memcpy(c->sbc, cfg, sizeof(cfg));
 				c->sbc_id = c->remote;
-				c->supported |= 1;
+				c->supported |= SINK_SBC;
+				if (cfg[9] > BITPOOL)
+					c->supported |= SINK_SBC_HIGH;
 			}
 		}
 		if (p[0] == 7 && len == 10 && !p[2] && p[3] == 2 && !c->aac_id && (p[4] & 0xc0) &&
@@ -991,7 +993,7 @@ static int capabilities(struct avdtp_client *c, const uint8_t *p, size_t n, uint
 			if (!max || max >= 128000) {
 				memcpy(c->aac, cfg, sizeof(cfg));
 				c->aac_id = c->remote;
-				c->supported |= 2;
+				c->supported |= SINK_AAC;
 			}
 		}
 		n -= len;

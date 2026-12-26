@@ -93,7 +93,8 @@ struct preference {
 	/* The old last byte held only 0..7. Keep the record size and offsets. */
 	uint8_t last : 3, selected : 1, kind : 4;
 	uint8_t used, reported, flags;
-	uint32_t order;
+	/* Bit 31 was always 0: SBC High is offered until the sink is known not to take it. */
+	uint32_t order : 31, no_high : 1;
 	char name[sizeof(((struct bt_device *)0)->name)];
 };
 static struct preference prefs[MAX_BONDS];
@@ -138,13 +139,11 @@ enum { CODECS = 3u << 3, PREFERRED = 3u << 5, HEADSET = 128 };
 
 /* Read/write permissions are local choices, never SDP results. Reuse
  * those two reserved bits without resizing existing peer records. */
-enum { SBC_LOW = 1u << BT_BROWSE, SBC_HIGH = 1u << BT_WRITE, QUALITY = SBC_LOW | SBC_HIGH };
+enum { SBC_HIGH = 1u << BT_WRITE, QUALITY = (1u << BT_BROWSE) | SBC_HIGH }; /* the other was SBC Economy */
 
 static unsigned codec_choice(const struct preference *p) {
 	unsigned codec = (p->flags & PREFERRED) >> 5;
-	if (codec == 1 && (p->reported & QUALITY))
-		return p->reported & SBC_LOW ? 3 : 4;
-	return codec;
+	return codec == 1 && (p->reported & SBC_HIGH) ? 4 : codec;
 }
 
 /* Its presence is the setting; the check is for a .tmp left by a power cut. */
@@ -291,9 +290,14 @@ static void remember(bool connected) {
 	unsigned i = slot - bonds;
 	struct preference p = preference(i);
 	if (connected && request.mode == BT_HEADPHONES && request.codecs) {
-		p.flags = (p.flags & ~CODECS) | (request.codecs << 3);
+		p.flags = (p.flags & ~CODECS) | ((request.codecs & 3) << 3);
 		if (!(request.codecs & ((p.flags & PREFERRED) >> 5)))
 			p.flags &= ~PREFERRED;
+		if (request.codecs & SINK_SBC) {
+			p.no_high = !(request.codecs & SINK_SBC_HIGH);
+			if (p.no_high)
+				p.reported &= ~SBC_HIGH;
+		}
 	}
 	if (request.incoming && incoming_kind)
 		p.kind = incoming_kind;
@@ -2332,7 +2336,7 @@ int bluetooth_generate_pin(char pin[17]) {
 }
 
 int bluetooth_options(const char *addr, int codec) {
-	if (!addr || codec < -2 || codec > 4)
+	if (!addr || codec < -3 || codec > 4)
 		return -EINVAL;
 	pthread_mutex_lock(&lock);
 	const uint8_t *remote = lookup_peer(addr);
@@ -2347,20 +2351,24 @@ int bluetooth_options(const char *addr, int codec) {
 		struct preference p = preference(i);
 		if (codec == -2) {
 			rc = codec_choice(&p);
+		} else if (codec == -3) {
+			unsigned known = (p.flags & CODECS) >> 3;
+			rc = 1 | known << 1;
+			if (known & SINK_SBC)
+				rc |= !p.no_high << 4;
 		} else if (codec >= 0) {
 			int base = codec >= 3 ? 1 : codec;
 			if (base && !((p.flags >> 3) & base))
 				rc = -ENOTSUP;
 			else {
 				p.flags = (p.flags & ~PREFERRED) | (base << 5);
-				p.reported = (p.reported & ~QUALITY) |
-				             (codec == 3 ? SBC_LOW : codec == 4 ? SBC_HIGH : 0);
+				p.reported = (p.reported & ~SBC_HIGH) | (codec == 4 ? SBC_HIGH : 0);
 				int result = store_pref(i, &p);
 				if (result)
 					rc = result;
 			}
 		}
-		if (rc >= 0 && codec != -2) {
+		if (rc >= 0 && codec >= -1) {
 			if (!rc && p.kind)
 				rc = p.kind << 4;
 			if ((p.flags & HEADSET) && !rc)

@@ -126,8 +126,9 @@ int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, u
 int fw89_bluetooth_local(char name[64], const char *set, int visible);
 /* Compatible codec mask in bits 0..1, preference in bits 2..3 (0 Auto,
  * 1 SBC, 2 AAC), Classic device category in bits 4..7. -1 reads.
- * Set 3 for SBC economy or 4 for SBC high. Both report as 1 in the
- * mask. -2 reads the exact selected choice (0..4) on a saved device. */
+ * Set 4 for SBC high, which reports as 1 in the mask. 3 was SBC economy
+ * before SDK 0.89 and is SBC now. -2 reads the exact selected choice (0..4) on a saved device, -3 the
+ * choices it takes, as a mask of 1 << choice (SDK 0.89). */
 int fw89_bluetooth_options(const char *address, int codec);
 
 /* -1 reads the selected mode. A mode from JOIN through HEADPHONES saves

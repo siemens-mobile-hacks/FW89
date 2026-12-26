@@ -22,6 +22,7 @@ class Headset(PC):
         self.disconnecting = True  # an end of the link is no error
         self.key = key
         self.reuse = key is not None
+        self.caps = dict(CAPS)
         self.codec = None
         self.playing = False
         self.packets = 0
@@ -123,7 +124,7 @@ class Headset(PC):
         if signal == 1:
             answer = bytes.fromhex('10080c08')
         elif signal == 2:
-            answer = CAPS[p[2]]
+            answer = self.caps[p[2]]
         elif signal == 3:
             self.codec = NAMES[p[2]]
         elif signal == 7:

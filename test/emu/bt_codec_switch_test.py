@@ -77,7 +77,9 @@ class Test:
         self.keys('center', 'hash', 'up', 'center', 'center')
         assert phone.wait(re.compile(rb'controller ready '), 0, 60)
         check_screen(phone, 'on')
-        headset = Headset(self.sock).start()
+        headset = Headset(self.sock)
+        headset.caps[0x0c] = headset.caps[0x0c][:-1] + b'\x2f'  # bitpool 47 at most: no SBC High above AAC in the menu
+        headset.start()
         self.keys('down', 'center')
         check_screen(phone, 'found')
         self.keys('down', 'center', 'soft_right', 'center', 'soft_left')
@@ -88,10 +90,10 @@ class Test:
         self.console('play', '/card/tone.wav')
         at = self.plays(headset, 'connected')
 
-        # The device's page: Disconnect, the stream, two more, Audio codec: Automatic (the default), SBC, AAC, ...
+        # The device's page: Disconnect, Mode, the codec: Automatic (the default), SBC, AAC, ...
         for choice, codec in ((1, 'sbc'), (2, 'aac')):
             size, links = phone.size(), headset.links
-            self.keys('center', *['down'] * 4, 'center', *['down'] * choice, 'center')
+            self.keys('center', *['down'] * 2, 'center', *['down'] * choice, 'center')
             headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
             after = self.plays(headset, f'{codec} picked')
             assert after >= at, (at, after)

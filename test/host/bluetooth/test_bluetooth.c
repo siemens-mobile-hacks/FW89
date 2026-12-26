@@ -665,6 +665,22 @@ static void test_refusal(void) {
 	assert(!memcmp(out, (uint8_t[]){0x23, 6, 0x31}, 3));
 }
 
+/* SBC High is offered only to a sink that takes more than SBC uses. */
+static void test_sbc_choices(void) {
+	static const struct { uint8_t min, max; unsigned supported; } sinks[] = {
+		{2, 53, SINK_SBC | SINK_SBC_HIGH}, {2, 48, SINK_SBC | SINK_SBC_HIGH}, {2, 47, SINK_SBC}, {2, 35, SINK_SBC},
+	};
+	for (unsigned i = 0; i < sizeof(sinks) / sizeof(sinks[0]); i++) {
+		struct avdtp_client client = {0};
+		uint8_t out[20];
+		assert(avdtp_discover(&client, out) == 2);
+		assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8}, 4, out) == 3);
+		assert(avdtp_response(&client, (uint8_t[]){0x22,2, 1,0,7,6,0,0,0xff,0xff,sinks[i].min,sinks[i].max}, 12, out) == 14);
+		assert(client.supported == sinks[i].supported);
+		avdtp_reset();
+	}
+}
+
 static void test_headphone_codecs(void) {
 	/* Inspect every compatible endpoint before choosing a codec. */
 	struct avdtp_client client = {0};
@@ -678,7 +694,7 @@ static void test_headphone_codecs(void) {
 	assert(out[2] == 16);
 	aac[0] = 0x32;
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 14);
-	assert(client.supported == 3 && out[2] == 12 && out[3] == 4 && out[10] == 0x21);
+	assert(client.supported == 7 && out[2] == 12 && out[3] == 4 && out[10] == 0x21);
 	assert(avdtp_response(&client, (uint8_t[]){0x43,3,7,0x29}, 4, out) == 16);
 	assert(out[2] == 16 && out[3] == 8 && !out[11] && out[12] == 0x84);
 	assert(avdtp_response(&client, (uint8_t[]){0x53,3,7,0x29}, 4, out) == -ENOTSUP);
@@ -689,7 +705,7 @@ static void test_headphone_codecs(void) {
 	assert(avdtp_response(&client, (uint8_t[]){0x12,1,12,8,16,8}, 6, out) == 3);
 	assert(avdtp_response(&client, caps, sizeof(caps), out) == 3);
 	assert(avdtp_response(&client, aac, sizeof(aac), out) == 16);
-	assert(client.supported == 3 && out[2] == 16 && out[3] == 8);
+	assert(client.supported == 7 && out[2] == 16 && out[3] == 8);
 	avdtp_reset();
 
 	client = (struct avdtp_client){0};
@@ -1066,7 +1082,7 @@ static void test_slow_link(void) {
 static void test_sbc_packets(void) {
 	/* Phone-initiated presets, including both ends of a narrower sink range. */
 	static const unsigned cases[][4] = {
-		{1, 2, 53, 47}, {3, 2, 53, 35}, {4, 2, 53, 53}, {3, 40, 53, 40}, {4, 2, 45, 45}};
+		{1, 2, 53, 47}, {4, 2, 53, 53}, {1, 50, 53, 50}, {4, 2, 45, 45}};
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		const unsigned *p = cases[i];
 		struct avdtp_client client = {.preferred = p[0]};
@@ -1083,7 +1099,7 @@ static void test_sbc_packets(void) {
 		assert(!bt_audio_write(samples, 768));
 		int n = avdtp_packet(packet, sizeof(packet));
 		assert(n > 15 && n + 4 <= 339 && packet[15] == p[3]);
-		assert(packet[12] == (p[3] == 53 ? 2 : 3));
+		assert(packet[12] == (p[3] > BITPOOL ? 2 : 3));
 		avdtp_reset();
 	}
 	/* Stereo, 16 blocks, 8 subbands, bitpool 53 gives 118 bytes per frame. */
@@ -1763,6 +1779,7 @@ int main(void) {
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
 	test_refusal();
+	test_sbc_choices();
 	test_headphone_codecs();
 	test_passthrough();
 	test_sbc_packets();

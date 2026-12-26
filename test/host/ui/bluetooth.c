@@ -197,6 +197,8 @@ int __wrap_fw89_bluetooth_options(const char *address, int codec) {
 		return -ENOENT;
 	if (codec == -2)
 		return codec_choice;
+	if (codec == -3)
+		return 0x17;
 	if (codec >= 0) {
 		if (codec > 4)
 			abort();

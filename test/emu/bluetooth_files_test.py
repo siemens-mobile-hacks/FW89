@@ -994,7 +994,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             start = phone.size()
             keys('center')
             assert phone.wait(re.compile(rb'ui: shown settings/bt-device'), start)
-            keys('down', 'down')
+            keys('down', 'down', 'down')
             assert emu_ok('shot', phone.name, phone.log.parent / 'connected-auto.png')
             keys('soft_right')
             assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
@@ -1028,7 +1028,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                     disconnect = rx.submit(pc.wait_disconnect)
                     keys('center')
                     assert emu_ok('shot', phone.name, phone.log.parent / 'headset.png')
-                    keys('down', 'down', 'down', 'down', 'center', 'down', 'down')
+                    keys('down', 'down', 'center', 'down', 'down', 'down')
                     assert emu_ok('shot', phone.name, phone.log.parent / 'codecs.png')
                     keys('center')
                     disconnect.result()

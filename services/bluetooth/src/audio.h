@@ -14,6 +14,10 @@ unsigned avdtp_wait(void);
 void avdtp_starved(unsigned us);
 void avdtp_reset(void);
 
+/* What the sink takes, in supported. High only where it differs from plain SBC. */
+enum { SINK_SBC = 1, SINK_AAC = 2, SINK_SBC_HIGH = 4 };
+enum { BITPOOL = 47, BITPOOL_HIGH = 53 };
+
 struct avdtp_client {
 	unsigned source_rate, source_bitrate;
 	uint8_t seid[62], count, next, transaction, expected;
