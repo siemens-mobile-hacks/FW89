@@ -16,6 +16,7 @@
 #include <hal/tpu.h>
 #include <hal/wdt.h>
 #include <platform/accessory.h>
+#include <platform/console.h>
 #include <platform/sleep_time.h>
 #endif
 
@@ -211,6 +212,11 @@ static bool sleep_idle(void) {
 		return false;
 	}
 	g_sleep.stats.vetoes &= ~(1u << CPU_SLEEP_VETO_CABLE);
+	/* The sleep stops the UART's clock: it would cut a character being sent and lose the next. */
+	if (platform_console_busy()) {
+		g_sleep.stats.short_uart++;
+		return false;
+	}
 	if (off && !timer_start())
 		return false;
 	if (!g_sleep.set_up) {
