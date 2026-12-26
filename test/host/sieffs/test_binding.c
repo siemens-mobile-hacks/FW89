@@ -331,6 +331,30 @@ static void test_pieces(void) {
 	unmount();
 }
 
+/* chmod() protects a file from writing and lifts that again; its time and its bytes stay. */
+static void test_protect(void) {
+	struct file f = {.f_inode = &mounted};
+	struct stat st, set = {.st_mode = 0444};
+	fresh("");
+	put("f", 5000);
+	CHECK(!g_sieffs_operations.stat(&mounted, "f", &st) && (st.st_mode & S_IWUSR));
+	time_t written = st.st_mtime;
+	CHECK(!g_sieffs_operations.chstat(&mounted, "f", &set, CH_STAT_MODE));
+	unmount();
+	mount("");
+	CHECK(!g_sieffs_operations.stat(&mounted, "f", &st) && !(st.st_mode & S_IWUSR));
+	CHECK(st.st_mtime == written);
+	CHECK(g_sieffs_operations.open(&f, "f", O_WRONLY, 0) == -EACCES);
+	CHECK(g_sieffs_operations.open(&f, "f", O_RDWR | O_CREAT | O_TRUNC, 0666) == -EACCES);
+	whole("f", 5000);
+	set.st_mode = 0644;
+	CHECK(!g_sieffs_operations.chstat(&mounted, "f", &set, CH_STAT_MODE));
+	CHECK(!g_sieffs_operations.open(&f, "f", O_WRONLY, 0) && !g_sieffs_operations.close(&f));
+	CHECK(g_sieffs_operations.chstat(&mounted, "none", &set, CH_STAT_MODE) == -ENOENT);
+	whole("f", 5000);
+	unmount();
+}
+
 int main(int argc, char **argv) {
 	CHECK(argc == 3);
 	for (unsigned i = 0; i < sizeof(drives) / sizeof(drives[0]); i++)
@@ -346,6 +370,8 @@ int main(int argc, char **argv) {
 		test_small();
 	} else if (!strcmp(argv[2], "pieces")) {
 		test_pieces();
+	} else if (!strcmp(argv[2], "protect")) {
+		test_protect();
 	} else {
 		test_regrow();
 		test_nomem();

@@ -253,6 +253,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0031-sieffs-lock-priority.patch` | `fs/sieffs`: who holds a volume while a thread of higher priority waits runs at that one's priority | the log's or the music's writer, reclaiming a block of a full volume, held up the UI for as long as decoders and scans kept it from the CPU |
 | `0032-sieffs-write-by-piece.patch` | `fs/sieffs`: a write gives the volume free after each piece of the file; a seek to a place takes no lock | one 4 KB write on a full `/data` reclaimed blocks for 20 s, with the UI waiting for a read: its watchdog switched the phone off |
 | `0033-thread-run-time.patch` | debug builds report each context switch to the architecture (`up_thread_ran()`) | the CPU load sampled at the tick misses threads that wake at a tick and are done before the next |
+| `0036-sieffs-write-protected.patch` | `fs/sieffs`: a write-protected file isn't opened for writing (`EACCES`); `chmod()` sets and clears the protection | the stock refuses it, and FAT does on the card; `chmod()` reported a change it didn't make |
 
 `test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
 which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.

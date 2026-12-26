@@ -113,6 +113,7 @@ void inode_release(struct inode *node);
 int file_get(int fd, struct file **f);
 void file_put(struct file *f);
 #define CH_STAT_MTIME 1
+#define CH_STAT_MODE  2
 
 void *fs_heap_malloc(size_t n);
 void *fs_heap_zalloc(size_t n);
