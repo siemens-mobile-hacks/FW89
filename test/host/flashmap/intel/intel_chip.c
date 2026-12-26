@@ -159,7 +159,23 @@ uint16_t intel_read(uint32_t addr) {
 	return (uint16_t)(mem[off] | mem[off + 1] << 8);
 }
 
+uint16_t intel_peek(uint32_t addr) {
+	uint32_t off = addr - CHIP_BASE, p = off / CHIP_PART;
+
+	tick();
+	if (mode[p] != ARRAY || (running() && p == busy.part))
+		return sr;
+	/* The cells of a block whose erase is suspended hold anything. */
+	if (busy.suspended && off / CHIP_BLOCK == busy.block)
+		return 0x5555;
+	return (uint16_t)(mem[off] | mem[off + 1] << 8);
+}
+
+const void *(*intel_racy)(uint32_t addr);
+
 const void *intel_ptr(uint32_t addr) {
+	if (intel_racy)
+		return intel_racy(addr);
 	intel_read(addr & ~1u);
 	uint32_t p = (addr - CHIP_BASE) / CHIP_PART;
 	if (mode[p] != ARRAY)

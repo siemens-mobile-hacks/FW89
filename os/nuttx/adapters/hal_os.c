@@ -154,6 +154,13 @@ void hal_sem_post(hal_sem_t *s) {
 	nxsem_post(os_sem(s));
 }
 
+void hal_sched_hold(bool on) {
+	if (on)
+		sched_lock();
+	else
+		sched_unlock();
+}
+
 struct os_timer {
 	struct wdog_s wd;
 	void (*fn)(void *arg);

@@ -66,6 +66,10 @@ void hal_msleep(uint32_t ms) {
 	g_now += ms * 1000;
 }
 
+void hal_sched_hold(bool on) {
+	(void)on;
+}
+
 /* One thread: flashmap's write lock never waits. */
 void hal_mutex_init(hal_mutex_t *m) {
 	(void)m;

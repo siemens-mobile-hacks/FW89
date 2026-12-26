@@ -6,9 +6,11 @@
  * command group goes through the asynchronous alias CS4 with its write protection lifted for the
  * moment (facts 9-11), and buffered programs never cross a write-buffer boundary (fact 12).
  *
- * The whole file is .ramfunc and is built with -mlong-calls, so the waits can call the timer and
- * the OS in flash: those calls happen between command sequences, when the partition being
- * programmed is busy but code fetches from other partitions work (read-while-write).
+ * The file is .ramfunc, but for three functions, and is built with -mlong-calls, so the waits can
+ * call the timer and the OS in flash: those calls happen between command sequences, when the
+ * partition being programmed is busy but code fetches from other partitions work
+ * (read-while-write). For the same reason the erase's poll, suspend and resume, which only
+ * platform/flashmap uses, aren't in SRAM, where room is short.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -48,6 +50,7 @@
 #define MIN_ERASE_TIMEOUT_MS   10000u
 /* The M58PR512LE's blank check takes 3.2 ms (typical; no maximum given, fact 38). */
 #define BLANK_CHECK_TIMEOUT_US 100000u
+#define SUSPEND_TIMEOUT_US     10000u
 
 #define CHUNK_MAX 1024u
 
@@ -320,6 +323,13 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
 #endif
 }
+
+/* The erase of hal_cfi_erase_start(): when it last started to run, how long it ran before that, and
+ * its block from the suspend command until it runs again or has ended, for the crash writer. */
+static struct {
+	uint32_t since, ran;
+	volatile uint32_t suspended;
+} g_erase;
 
 static HAL_ALWAYS_INLINE void put(uint32_t addr, uint16_t value) {
 	hal_cfi_put(addr, value);
@@ -769,20 +779,23 @@ HAL_RAMFUNC static uint32_t erase_timeout_us(const struct hal_cfi_chip *chip) {
 	return (timeout_ms < MIN_ERASE_TIMEOUT_MS ? MIN_ERASE_TIMEOUT_MS : timeout_ms) * 1000u;
 }
 
+HAL_RAMFUNC static int amd_stuck(uint32_t sector, uint32_t addr, bool erase) {
+	g_stuck.amd = true;
+	g_stuck.erase = erase;
+	g_stuck.sector = sector;
+	g_stuck.addr = addr;
+	g_stuck.state = STUCK_POLL;
+	return HAL_CFI_ERR_TIMEOUT;
+}
+
 /* An AMD program or erase started at sector: waits for it and ends the busy state. */
 HAL_RAMFUNC static int amd_finish(const struct hal_cfi_chip *chip, uint32_t sector, uint32_t addr,
         bool erase) {
 	int err = cfi_amd_wait(sector, addr, hal_stm_us(),
 	        erase ? erase_timeout_us(chip) : program_timeout(chip), g_min_busy_us, erase, erase);
 
-	if (err == HAL_CFI_ERR_TIMEOUT) {
-		g_stuck.amd = true;
-		g_stuck.erase = erase;
-		g_stuck.sector = sector;
-		g_stuck.addr = addr;
-		g_stuck.state = STUCK_POLL;
-		return err;
-	}
+	if (err == HAL_CFI_ERR_TIMEOUT)
+		return amd_stuck(sector, addr, erase);
 	g_busy = 0;
 	return err;
 }
@@ -934,8 +947,11 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 	if (hal_cfi_settle())
 		return HAL_CFI_ERR_BUSY;
 	busy_begin();
+	g_erase.ran = 0;
+	g_erase.suspended = 0;
 	if (amd(chip)) {
 		cfi_amd_erase_start(start);
+		g_erase.since = hal_stm_us();
 		return 0;
 	}
 	uint32_t s = irq_mask();
@@ -943,6 +959,7 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 	put(start, CMD_ERASE);
 	put(start, CMD_CONFIRM);
 	irq_restore(s);
+	g_erase.since = hal_stm_us();
 	return 0;
 }
 
@@ -955,13 +972,20 @@ HAL_RAMFUNC static int erased(uint32_t start, uint32_t size) {
 	return 0;
 }
 
-HAL_RAMFUNC int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
+int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	/* The time comes before the look, as in wait_ready(). */
+	uint32_t ran = g_erase.ran + (hal_stm_us() - g_erase.since);
+	bool late = ran > erase_timeout_us(chip) + g_min_busy_us;
+	if (ran < g_min_busy_us)
+		return 1;
 	if (amd(chip)) {
 		int r = cfi_amd_poll(start, start, true);
+		if (r == 1 && late)
+			return amd_stuck(start, start, true);
 		if (r != 1)
 			g_busy = 0;
 		return r ? r : erased(start, size);
@@ -971,7 +995,13 @@ HAL_RAMFUNC int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint16_t sr = get(start);
 	irq_restore(s);
 	if (!(sr & HAL_CFI_SR_READY))
-		return 1;
+		return late ? finish(start, 0) : 1;
+	/* A suspend that came after hal_cfi_suspend() gave up on it. */
+	if (sr & HAL_CFI_SR_ERASE_SUSPEND) {
+		g_erase.ran = ran;
+		return hal_cfi_resume(chip, addr) ? HAL_CFI_ERR_ERASE : 1;
+	}
+	g_erase.suspended = 0;
 	return finish(start, sr);
 }
 
@@ -1011,30 +1041,37 @@ HAL_RAMFUNC int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t ad
 	return err ? err : 1;
 }
 
-/* AMD chips: not supported (FW89 never needs a suspended erase, doc/hw/nor-flash.md). */
-HAL_RAMFUNC int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
+/* AMD chips: not supported. */
+int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 
 	if (amd(chip) || hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;
+	uint32_t t0 = hal_stm_us(), elapsed;
+	uint16_t sr;
 	uint32_t s = irq_mask();
+	g_erase.suspended = start;
 	put(start, CMD_SUSPEND);
 	put(start, CMD_READ_STATUS);
 	irq_restore(s);
-	uint16_t sr = wait_ready(start, hal_stm_us(), MIN_PROGRAM_TIMEOUT_US, false);
+	do {
+		elapsed = hal_stm_us() - t0;
+		sr = get(start);
+	} while (!(sr & HAL_CFI_SR_READY) && elapsed <= SUSPEND_TIMEOUT_US);
 	if (!(sr & HAL_CFI_SR_READY))
 		return HAL_CFI_ERR_TIMEOUT;
 	if (sr & HAL_CFI_SR_ERASE_SUSPEND) {
+		g_erase.ran += hal_stm_us() - g_erase.since;
 		read_array(start);
 		return 1;
 	}
-	int err = finish(start, sr);
-	return err ? err : 0;
+	g_erase.suspended = 0;
+	return finish(start, sr);
 }
 
-HAL_RAMFUNC int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
+int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 
 	if (amd(chip) || hal_cfi_block(chip, addr, &start, &size))
@@ -1045,8 +1082,14 @@ HAL_RAMFUNC int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t s = irq_mask();
 	put(start, CMD_CONFIRM);
 	put(start, CMD_READ_STATUS);
+	g_erase.suspended = 0;
 	irq_restore(s);
+	g_erase.since = hal_stm_us();
 	return 0;
+}
+
+HAL_RAMFUNC uint32_t cfi_suspended(void) {
+	return g_erase.suspended;
 }
 
 void hal_cfi_last_status(uint8_t *phase, uint16_t *sr, uint32_t *us) {

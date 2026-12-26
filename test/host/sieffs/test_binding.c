@@ -10,6 +10,8 @@
  *   a larger one, has room again and keeps its files.
  * - pieces: a write gives the volume free between a file's pieces, a seek to a place leaves it
  *   alone, and a refused write leaves the position.
+ * - erase: while a block is erased for a change, the other calls read the volume, and no change to
+ *   a full volume erases with the volume held.
  * - nomem: a mount that gets no memory, at any of its allocations, fails with ENOMEM, gives back
  *   what it took and leaves the flash as it was.
  */
@@ -47,12 +49,14 @@ static const struct drive *drive;
 static uint8_t *flash;
 static unsigned long writes;
 static size_t taken, largest;
-static unsigned allocations, refuse, locks;
+static unsigned allocations, refuse, locks, held;
+static void (*beside)(void);
 
 int nxmutex_lock(mutex_t *m) {
 	CHECK(!*m);
 	*m = 1;
 	locks++;
+	held++;
 	return 0;
 }
 
@@ -67,6 +71,7 @@ int nxmutex_trylock(mutex_t *m) {
 int nxmutex_unlock(mutex_t *m) {
 	CHECK(*m);
 	*m = 0;
+	held--;
 	return 0;
 }
 
@@ -109,6 +114,8 @@ ssize_t MTD_BWRITE(struct mtd_dev_s *dev, off_t block, size_t n, const uint8_t *
 int MTD_ERASE(struct mtd_dev_s *dev, off_t block, size_t n) {
 	(void)dev;
 	writes++;
+	if (beside)
+		beside();
 	memset(flash + (size_t)block * drive->block, 0xff, n * drive->block);
 	return (int)n;
 }
@@ -121,7 +128,19 @@ int MTD_IOCTL(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 	return 0;
 }
 
-static struct inode mounted;
+static struct inode mounted = {.u.i_mops = &g_sieffs_operations};
+
+int platform_volume_tidy(const char *path, uint32_t room);
+int platform_volume_pack(const char *path, uint32_t blocks, uint32_t *live);
+
+int inode_find(struct inode_search_s *d) {
+	d->node = &mounted;
+	return 0;
+}
+
+void inode_release(struct inode *node) {
+	CHECK(node == &mounted);
+}
 
 static int try_mount(const char *more) {
 	static struct mtd_dev_s mtd;
@@ -303,7 +322,7 @@ static void test_pieces(void) {
 	CHECK(g_sieffs_operations.write(&f, (char *)content(0), 700) == 700);
 	locks = 0;
 	CHECK(g_sieffs_operations.write(&f, (char *)content(0) + 700, 3396) == 3396);
-	CHECK(locks == 4096 / piece);
+	CHECK(locks == 2 * 4096 / piece); /* the change's and the volume's for each */
 	CHECK(f.f_pos == 4096);
 	locks = 0;
 	CHECK(g_sieffs_operations.seek(&f, 1000, SEEK_SET) == 1000);
@@ -328,6 +347,72 @@ static void test_pieces(void) {
 	unmount();
 	mount("");
 	whole("f", 4096);
+	unmount();
+}
+
+static unsigned erases, holding;
+static struct file reader;
+#define KEPT_SIZE 200000u
+
+/* A block is about to be erased: with the volume free, whatever another thread may read. */
+static void read_beside(void) {
+	static unsigned n;
+	struct file f = {.f_inode = &mounted};
+	struct fs_dirent_s *dir;
+	struct dirent entry;
+	struct stat st;
+	char buf[1000];
+	erases++;
+	if (held != 1) {
+		holding++;
+		return;
+	}
+	uint32_t at = n++ * 4096 % (KEPT_SIZE - 4096);
+	reader.f_pos = at;
+	CHECK(g_sieffs_operations.read(&reader, buf, sizeof(buf)) == sizeof(buf));
+	CHECK(!memcmp(buf, content(at / 4096), sizeof(buf)));
+	CHECK(!g_sieffs_operations.open(&f, "kept", O_RDONLY, 0));
+	CHECK(g_sieffs_operations.seek(&f, 0, SEEK_END) == KEPT_SIZE);
+	CHECK(!g_sieffs_operations.close(&f));
+	CHECK(!g_sieffs_operations.stat(&mounted, "kept", &st) && st.st_size == KEPT_SIZE);
+	CHECK(!g_sieffs_operations.opendir(&mounted, "d000", &dir));
+	CHECK(!g_sieffs_operations.readdir(&mounted, dir, &entry));
+	CHECK(!g_sieffs_operations.closedir(&mounted, dir));
+	CHECK(space() < 4000000);
+	CHECK(held == 1);
+}
+
+static void test_erase(void) {
+	fresh("");
+	CHECK(put("kept", KEPT_SIZE) == KEPT_SIZE);
+	fill(0, 300000, UINT32_MAX);
+	CHECK(!g_sieffs_operations.unlink(&mounted, "d000/f00002"));
+	reader = (struct file){.f_inode = &mounted};
+	CHECK(!g_sieffs_operations.open(&reader, "kept", O_RDONLY, 0));
+	beside = read_beside;
+	for (unsigned i = 0; i < 3000; i++) {
+		uint32_t size = 100 + i * 7919 % 9000;
+		CHECK(put("save", size) == size);
+		if (i % 5 == 0) {
+			CHECK(!g_sieffs_operations.rename(&mounted, "save", "moved"));
+			CHECK(!g_sieffs_operations.unlink(&mounted, "moved"));
+		}
+	}
+	printf("%s: %u erases, %u with the volume held\n", drive->name, erases, holding);
+	CHECK(erases > 20 && !holding);
+	erases = 0;
+	/* Housekeeping erases so too. */
+	uint32_t live;
+	int ret, packed = platform_volume_pack("", 3, &live);
+	CHECK(packed >= 0 && live);
+	while ((ret = platform_volume_tidy("", drive->block / 2)) == 1)
+		packed++;
+	CHECK(!ret && erases == (unsigned)packed && !holding);
+	beside = NULL;
+	CHECK(!g_sieffs_operations.close(&reader));
+	unmount();
+	mount("");
+	whole("kept", KEPT_SIZE);
 	unmount();
 }
 
@@ -370,6 +455,8 @@ int main(int argc, char **argv) {
 		test_small();
 	} else if (!strcmp(argv[2], "pieces")) {
 		test_pieces();
+	} else if (!strcmp(argv[2], "erase")) {
+		test_erase();
 	} else if (!strcmp(argv[2], "protect")) {
 		test_protect();
 	} else {

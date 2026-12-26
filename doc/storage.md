@@ -386,7 +386,7 @@ statically too, the stock at a difference of 16 erases. sieffs: after a reclaim,
 Every program and erase of the data region (and EXIT's erase, through `fw89_data_hold()`) runs under
 one lock, and a counter is odd while anything holds it. A read copies from the uncached data banks
 without the lock if the counter is even before the copy and the same after it, and no NOR operation
-is in progress; otherwise it reads under the lock. A mount makes about 200,000 reads on the S66, and
+is in progress; otherwise it reads beside an erase, as below, or under the lock. A mount makes about 200,000 reads on the S66, and
 a mutex on ARMv5 is software atomics, so the lock would dominate the mount.
 
 | | Counter, lock | Mount time, without against with the lock (emulator, memory timing on) |
@@ -396,6 +396,91 @@ a mutex on ARMv5 is software atomics, so the lock would dominate the mount.
 
 The crash writer masks interrupts for each operation and leaves every partition in read-array mode,
 so it needs no count.
+
+### Reading while a block is erased
+
+An erase takes about a second by the chips' tables, and every other operation a few milliseconds at
+most. So only an erase lets readers in. A reader has two things in its way: the file system, whose
+tables a write is changing, and the chip, whose busy partition returns status instead of data.
+
+**The file system.** A reclaim is two halves (`sieffs_gc_begin()`, `sieffs_gc_end()`). The first
+moves the block's records to other blocks and marks its header (state 0). The erase follows, done by
+the caller, and the second half writes the new header. Between the halves nothing in the volume's
+tables leads to the block, no other operation is under way and the driver's buffers are free, so
+every reading call works as always. A changing call is refused (`SIEFFS_ERR_BUSY`), and the caller
+keeps it out with a lock of its own.
+
+The NuttX glue (`fs/sieffs/sieffs_vfs.c`) does this before each changing call: while the next record
+would need a reclaim, it reclaims in halves and lets the volume go for the erase; readers still wait
+while the first half moves records. A reclaim that is only found necessary inside a call, such as
+one that replaces a large file in a single write, still erases inside it, with the volume held.
+
+**The chip.** `flashmap_erase()` publishes the block it erases and polls it. A read of `/data` then
+goes one of three ways (`flashmap_read_beside_erase()`):
+
+| The bytes are in | The read |
+|---|---|
+| another partition, or the other die | copies at once: read-while-write |
+| the partition being erased, erase suspend on | suspends the erase (`0xB0`), copies, and leaves it suspended for the reads that follow |
+| the partition being erased, erase suspend off or not supported | waits for the end of the erase |
+
+The thread that erases resumes it (`0xD0`): 1 ms after the last read, or after 8 ms in any case. It
+then runs for at least 4 ms before the next read may suspend it, so an erase always ends, in at most
+three times its own length. AMD chips (the S75's Spansion) aren't suspended.
+
+What counts is where every byte a call needs is, not only the file's. Opening a file reads the
+records of its directory, which every change in the directory writes anew somewhere else.
+
+**Locks,** in this order; none is taken while holding a later one:
+
+| Lock | Held by | For |
+|---|---|---|
+| the volume's change lock (`change`) | every call that can write | the whole call, erases included |
+| the volume lock (`lock`) | every call | the call, but not an erase between the halves |
+| the MTD's lock (`fw89_data.c`) | programs, erases, `fw89_data_hold()`, reads that have to wait | each operation |
+| the flash lock (`flashmap.c`) | programs and erases of `/data` and of the apps area | each operation |
+
+The erase's state itself has no lock: a reader and the erasing thread change it with preemption off,
+and each change counts up. A reader copies at most 2 KiB at a time and then looks at the count: if it
+changed, the erase went on or ended under the copy, which is made again, and after four tries the read
+waits like one that can't go beside. A read that waits for the MTD's lock looks again every 10 ms.
+
+**What can go wrong:**
+
+- *Power fails in the erase, suspended or not.* The flash holds what a cut reclaim always left: the
+  records are in their new places and the block's state is 0, so the next mount formats it. Readers
+  write nothing.
+- *The chip doesn't confirm a suspend within 10 ms.* The read waits for the end of the erase like one
+  without suspend, and suspend stays off until the next start (`data: erase suspend failed`). If the
+  chip suspends late, the thread that erases sees that in the status register and resumes it.
+- *The erase itself exceeds its limit.* Only the time it ran counts, not the time it was suspended.
+  Then the rule for every timed-out operation holds: no command and no read of the flash until the
+  chip is known to be ready.
+- *A crash during a suspended erase.* The crash writer resumes it and waits for its end, as for one
+  that runs, before it touches the flash.
+- *A change is under way (an update of a file, an installation).* It waits at the change lock for
+  the erase to end, as before. Readers see the volume as it was between two changes.
+- *Code.* `/data` never shares a partition with code that runs in place, and the functions that
+  suspend, copy and resume the erase run from SRAM or from the partitions of the code.
+
+**The switch.** Erase suspend is off unless powerd's setting `erase_suspend` is 1, because no phone
+has proven it. `fw89 powerd set erase-suspend 1` on a debug image turns it on at once and for later
+starts, those of a release image too, and `0` turns it off. Reads of other partitions don't depend on
+it.
+
+To test on a phone (EL71 or an S75 with Intel chips): fill `/data` to about 90 % with music, play a
+song from it, and delete and copy files over USB for some minutes, first with the switch off and then
+on. The log has a line for each erase that was suspended (`data: block N erased in … ms, suspended …
+times`). With the switch on the music must not stop, the copied files must read back the same, and no
+`data:` error may appear. Then pull the battery a few times during a copy: the next start must mount
+`/data` read-write. `data: erase suspend failed` means the chip doesn't do it FW89's way: turn it off.
+
+`flashmap.cfi_intel` runs a writer and two readers against a model of the EL71's chip, switched at
+any point and in the middle of copies, and the faults above; `sieffs.binding.erase.*` reads the volume
+during each erase of a full drive; `nor-data` reads a file in the emulator while another partition is
+erased. The emulated chip erases at once, so no suspend is tested there.
+
+On the S66, `fw89_sgold_storage.c` has a lock of its own, and a read there waits for the erase.
 
 ## Updating a file safely
 

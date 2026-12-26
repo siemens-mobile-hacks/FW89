@@ -49,11 +49,12 @@ endforeach()
 target_compile_definitions(test_cfi_amd PRIVATE FW89_RAMBOOT)
 target_sources(test_cfi_amd_installed PRIVATE "${FW89_ROOT}/hal/src/cfi/cfi_crash.c")
 
+find_package(Threads REQUIRED)
 # The same for the Intel/ST command set, the EL71's M58PR512LE (intel/intel_chip.h).
 add_executable(test_cfi_intel intel/test_cfi_intel.c intel/intel_chip.c
 	"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c"
-	"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/platform/flashmap/flashmap.c"
-	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71/board.c")
+	"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/hal/src/cfi/cfi_crash.c"
+	"${FW89_ROOT}/platform/flashmap/flashmap.c" "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/board.c")
 set_target_properties(test_cfi_intel PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_cfi_intel PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/intel"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71" "${FW89_ROOT}/hal/include"
@@ -62,6 +63,7 @@ target_compile_definitions(test_cfi_intel PRIVATE "FW89_BOARD_NAME_STR=\"el71\""
 target_compile_options(test_cfi_intel PRIVATE -g -O1 -Wall -Wextra -Werror
 	-include "${CMAKE_CURRENT_SOURCE_DIR}/intel/intel_flashmap.h" ${FW89_FLASHMAP_SANITIZE})
 target_link_options(test_cfi_intel PRIVATE ${FW89_FLASHMAP_SANITIZE})
+target_link_libraries(test_cfi_intel PRIVATE Threads::Threads)
 add_test(NAME flashmap.cfi_intel COMMAND test_cfi_intel)
 
 # S66 uses fixed Intel NOR bounds rather than board-generated data regions.

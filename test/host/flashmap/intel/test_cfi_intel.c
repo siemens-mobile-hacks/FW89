@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 /*
  * hal/src/cfi with platform/flashmap against the model of the EL71's flash (intel_chip.h): an
- * operation that outlasts its time limit leaves the flash alone until it has ended.
+ * operation that outlasts its time limit leaves the flash alone until it has ended, and reads go
+ * beside an erase: two readers and a writer that the scheduler below switches between at any
+ * reading of the clock and inside every copy.
  */
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +14,7 @@
 #include <board.h>
 #include <hal/cfi.h>
 #include <hal/os.h>
+#include <hal/wdt.h>
 #include <platform/flashmap.h>
 
 #include "intel_chip.h"
@@ -27,7 +31,67 @@ static int failures;
 		}                                                   \
 	} while (0)
 
+/* One thread runs at a time; the chip's clock is the only one. */
+#define THREADS 3
+static struct {
+	bool on, held;
+	unsigned now;
+	uint32_t random;
+	bool ended[THREADS];
+	uint64_t wake[THREADS];
+	pthread_mutex_t m;
+	pthread_cond_t c;
+} sched = {.m = PTHREAD_MUTEX_INITIALIZER, .c = PTHREAD_COND_INITIALIZER};
+static _Thread_local unsigned self;
+
+static uint32_t rnd(uint32_t below) {
+	sched.random = sched.random * 1103515245u + 12345u;
+	return (sched.random >> 8) % below;
+}
+
+/* sched.m held. */
+static void pass_on(void) {
+	unsigned ready[THREADS], n = 0;
+	uint64_t first = UINT64_MAX;
+
+	for (unsigned i = 0; i < THREADS; i++)
+		if (!sched.ended[i] && sched.wake[i] < first)
+			first = sched.wake[i];
+	if (first == UINT64_MAX)
+		return;
+	if (first > intel_now)
+		intel_now = first;
+	for (unsigned i = 0; i < THREADS; i++)
+		if (!sched.ended[i] && sched.wake[i] <= intel_now)
+			ready[n++] = i;
+	sched.now = ready[rnd(n)];
+	pthread_cond_broadcast(&sched.c);
+}
+
+static void turn(void) {
+	pthread_mutex_lock(&sched.m);
+	pass_on();
+	while (sched.now != self)
+		pthread_cond_wait(&sched.c, &sched.m);
+	pthread_mutex_unlock(&sched.m);
+}
+
+static void preempt(unsigned one_in) {
+	if (sched.on && !sched.held && !rnd(one_in))
+		turn();
+}
+
+void hal_sched_hold(bool on) {
+	if (on)
+		preempt(4);
+	CHECK(sched.held != on, "the scheduler held twice");
+	sched.held = on;
+	if (!on)
+		preempt(4);
+}
+
 uint32_t hal_stm_us(void) {
+	preempt(8);
 	return (uint32_t)(intel_now += 7);
 }
 
@@ -36,7 +100,17 @@ uint64_t hal_time_us(void) {
 }
 
 void hal_msleep(uint32_t ms) {
-	intel_now += ms * 1000;
+	CHECK(!sched.held, "asleep with the scheduler held");
+	if (!sched.on) {
+		intel_now += ms * 1000;
+		return;
+	}
+	sched.wake[self] = intel_now + ms * 1000;
+	turn();
+}
+
+bool hal_pmic_wdt_poll_sram(void) {
+	return false;
 }
 
 void hal_mutex_init(hal_mutex_t *m) {
@@ -154,11 +228,276 @@ static void test_timeouts(void) {
 	CHECK(intel_commands == commands, "no command until a restart");
 }
 
-int main(void) {
+static bool greedy; /* reader 1 never pauses and nothing holds it up */
+
+/* What a copy gets: other threads run in the middle of it, with whatever they do to the chip. */
+static const void *racy(uint32_t addr) {
+	static _Thread_local uint8_t copy[2048];
+
+	for (unsigned i = 0; i < sizeof(copy) && addr + i < CHIP_BASE + CHIP_SIZE; i += 2) {
+		uint16_t v = intel_peek(addr + i);
+		memcpy(copy + i, &v, 2);
+		if (i % 64 == 0) {
+			intel_now += 5;
+			preempt(16);
+			/* A more urgent thread runs for some ms. */
+			if (!greedy && rnd(200) == 0)
+				hal_msleep(1 + rnd(12));
+		}
+	}
+	return copy;
+}
+
+/* The data driver's lock and its count (os/nuttx/boards/pmb887x/src/fw89_data.c). */
+static volatile uint32_t seq;
+
+static void take(void) {
+	while (seq & 1)
+		hal_msleep(1);
+	seq++;
+}
+
+static void give(void) {
+	seq++;
+}
+
+static int beside_reads;
+
+static int copy(uint32_t off, void *buf, uint32_t len) {
+	for (;;) {
+		uint32_t was = seq;
+
+		if (!(was & 1) && !hal_cfi_busy()) {
+			flashmap_read(off, buf, len);
+			if (seq == was)
+				return 0;
+		}
+		if (flashmap_read_beside_erase(off, buf, len)) {
+			beside_reads++;
+			return 0;
+		}
+		for (int ms = 0; (seq & 1) && ms < 10; ms++)
+			hal_msleep(1);
+		if (!(seq & 1))
+			break;
+	}
+	seq++;
+	int err = hal_cfi_settle();
+	if (!err)
+		err = flashmap_read(off, buf, len);
+	give();
+	return err;
+}
+
+#define ERASED_BLOCK 5u /* partition 0 of the data region's, the writer's */
+#define PER_PART     (CHIP_PART / CHIP_BLOCK)
+
+static uint8_t pattern(uint32_t off) {
+	return (uint8_t)(off * 31 + (off >> 11));
+}
+
+static uint32_t first_in_part; /* the data region's first block at a partition's start */
+static bool writer_done;
+static uint64_t longest[THREADS];
+static uint32_t longest_erase;
+static unsigned suspends;
+
+/* Reader 1 stays in the partition being erased, reader 2 in the next one. */
+static void read_all(void) {
+	uint8_t buf[1500];
+	uint32_t base = (first_in_part + (self == 1 ? 0 : PER_PART)) * CHIP_BLOCK;
+
+	while (!writer_done) {
+		uint32_t block = 8 + rnd(8), len = 2 + rnd(sizeof(buf) - 2);
+		uint32_t off = base + block * CHIP_BLOCK + rnd(8192);
+		uint64_t t0 = intel_now;
+		int err = copy(off, buf, len);
+		uint64_t took = intel_now - t0;
+		CHECK(!err, "read: %s", hal_cfi_strerror(err));
+		for (uint32_t i = 0; i < len; i++)
+			if (buf[i] != pattern(off + i)) {
+				CHECK(false, "reader %u got %02x at %x, not %02x", self, buf[i], off + i,
+				        pattern(off + i));
+				break;
+			}
+		if (took > longest[self])
+			longest[self] = took;
+		CHECK(!flashmap_read_beside_erase((first_in_part + ERASED_BLOCK) * CHIP_BLOCK + 64, buf, 16),
+		        "a read of the block being erased");
+		if (!greedy && rnd(3) == 0)
+			hal_msleep(1 + rnd(20));
+	}
+}
+
+static void write_all(void) {
+	uint8_t data[512];
+	uint32_t off = (first_in_part + ERASED_BLOCK) * CHIP_BLOCK;
+
+	memset(data, 0x77, sizeof(data));
+	for (int i = 0; i < 6; i++) {
+		struct flashmap_erase_stats stats;
+		take();
+		int err = flashmap_program(off + 512, data, sizeof(data));
+		give();
+		take();
+		err = err ? err : flashmap_erase(off);
+		flashmap_get_erase_stats(&stats);
+		give();
+		CHECK(!err, "writer: %s", hal_cfi_strerror(err));
+		CHECK(intel_mem(flashmap_data()->start + off + 512)[0] == 0xFF, "erased");
+		suspends += stats.suspends;
+		if (stats.ms > longest_erase)
+			longest_erase = stats.ms;
+		hal_msleep(30);
+	}
+	writer_done = true;
+}
+
+static void *run_thread(void *arg) {
+	self = (unsigned)(uintptr_t)arg;
+	pthread_mutex_lock(&sched.m);
+	while (sched.now != self)
+		pthread_cond_wait(&sched.c, &sched.m);
+	pthread_mutex_unlock(&sched.m);
+	if (self)
+		read_all();
+	else
+		write_all();
+	pthread_mutex_lock(&sched.m);
+	sched.ended[self] = true;
+	pass_on();
+	pthread_mutex_unlock(&sched.m);
+	return NULL;
+}
+
+static void race(uint32_t seed, bool suspend) {
+	pthread_t t[THREADS];
+
+	start();
+	const struct flashmap_data *d = flashmap_data();
+	first_in_part = (CHIP_PART - (d->start - CHIP_BASE) % CHIP_PART) % CHIP_PART / CHIP_BLOCK;
+	for (unsigned part = 0; part < 2; part++)
+		for (uint32_t block = 8; block < 16; block++)
+			for (uint32_t i = 0; i < 10240; i++) {
+				uint32_t off = (first_in_part + part * PER_PART + block) * CHIP_BLOCK + i;
+				*intel_mem(d->start + off) = pattern(off);
+			}
+	flashmap_set_erase_suspend(suspend);
+	greedy = seed % 4 == 1;
+	memset(longest, 0, sizeof(longest));
+	writer_done = false;
+	seq = suspends = longest_erase = 0;
+	beside_reads = 0;
+	memset(sched.ended, 0, sizeof(sched.ended));
+	memset(sched.wake, 0, sizeof(sched.wake));
+	sched.random = seed;
+	sched.now = 0;
+	intel_racy = racy;
+	sched.on = true;
+	for (unsigned i = 0; i < THREADS; i++)
+		pthread_create(&t[i], NULL, run_thread, (void *)(uintptr_t)i);
+	for (unsigned i = 0; i < THREADS; i++)
+		pthread_join(t[i], NULL);
+	sched.on = false;
+	intel_racy = NULL;
+	CHECK(!hal_cfi_busy() && !intel_busy(), "seed %u: the chip is idle", seed);
+	CHECK(beside_reads, "seed %u: no read went beside an erase", seed);
+	CHECK(longest[2] < 200000, "seed %u: %llu us for a read of another partition", seed,
+	        (unsigned long long)longest[2]);
+	if (suspend) {
+		CHECK(suspends && intel_suspends >= suspends && intel_resumes == suspends,
+		        "seed %u: %u suspends, %u resumes", seed, intel_suspends, intel_resumes);
+		CHECK(longest[1] < 200000, "seed %u: %llu us for a read of the erase's partition", seed,
+		        (unsigned long long)longest[1]);
+		CHECK(longest_erase < 3500, "seed %u: an erase took %u ms", seed, longest_erase);
+	} else {
+		CHECK(!intel_suspends && longest[1] > 500000, "seed %u: without suspend a read waits",
+		        seed);
+	}
+	good("reads beside an erase");
+	flashmap_set_erase_suspend(false);
+}
+
+/* An erase left running: what flashmap_erase() does, up to its first sleep. */
+static const struct hal_cfi_chip *begin_erase(uint32_t at) {
+	const struct hal_cfi_chip *c = flashmap_chip(at);
+
+	CHECK(!hal_cfi_unlock(c, at) && !hal_cfi_erase_start(c, at), "erase start");
+	intel_now += 5000;
+	return c;
+}
+
+static void test_suspend_faults(void) {
+	uint32_t at;
+	int r;
+
+	/* Suspended late: the poll makes it go on. */
+	start();
+	at = flashmap_data()->start;
+	intel_suspend_us = 15000;
+	const struct hal_cfi_chip *c = begin_erase(at);
+	uint64_t t0 = intel_now;
+	CHECK(hal_cfi_suspend(c, at) == HAL_CFI_ERR_TIMEOUT && intel_now - t0 < 11000, "unconfirmed");
+	intel_now += 10000;
+	CHECK(hal_cfi_poll(c, at) == 1 && intel_resumes == 1, "resumed by the poll");
+	while ((r = hal_cfi_poll(c, at)) == 1)
+		intel_now += 1000;
+	CHECK(!r && !intel_busy() && !hal_cfi_busy(), "the erase ends: %d", r);
+	good("a late suspend");
+
+	/* The time it is suspended doesn't count to its limit; the time it ran before does. */
+	start();
+	at = flashmap_data()->start;
+	intel_stuck_next = true;
+	c = begin_erase(at);
+	intel_now += 6000000;
+	CHECK(hal_cfi_suspend(c, at) == 1, "suspended");
+	intel_now += 60000000;
+	CHECK(!hal_cfi_resume(c, at) && hal_cfi_poll(c, at) == 1, "goes on after a long stop");
+	intel_now += 3000000;
+	CHECK(hal_cfi_poll(c, at) == 1, "9 s of running");
+	intel_now += 2000000;
+	CHECK(hal_cfi_poll(c, at) == HAL_CFI_ERR_TIMEOUT, "11 s of running");
+	CHECK(hal_cfi_settle() == HAL_CFI_ERR_BUSY && hal_cfi_busy(), "the chip is left alone");
+	good("a time-out after a suspend");
+	intel_release();
+	CHECK(!hal_cfi_settle() && !hal_cfi_busy(), "settled");
+}
+
+/* A crash while the erase is suspended, or told to: it goes on to its end before EXIT is written. */
+static void test_crash(void) {
+	static const char text[] = "crash!";
+	struct hal_cfi_crash out;
+
+	for (int late = 0; late < 2; late++) {
+		start();
+		uint32_t at = flashmap_data()->start, exit = fw89_board()->exit_start;
+		const struct hal_cfi_chip *c = begin_erase(at);
+		intel_suspend_us = late ? 15000 : 20;
+		*intel_mem(at) = 0;
+		CHECK(hal_cfi_suspend(c, at) == (late ? HAL_CFI_ERR_TIMEOUT : 1), "suspend");
+		CHECK(hal_cfi_crash_ready(c, 5000000, false, &out) == HAL_CFI_ERR_BUSY,
+		        "refused without a panic");
+		int err = hal_cfi_crash_program(c, exit, text, 6, true, 5000000, true, &out);
+		CHECK(!err, "crash write: %s, step %u", hal_cfi_strerror(err), out.step);
+		CHECK(!memcmp(intel_mem(exit), text, 6) && !intel_busy() && *intel_mem(at) == 0xFF,
+		        "the erase ended and EXIT is written");
+		good("a crash");
+	}
+}
+
+int main(int argc, char **argv) {
+	uint32_t from = argc > 1 ? strtoul(argv[1], NULL, 0) : 1, n = argc > 2 ? atoi(argv[2]) : 12;
+
 	test_basic();
+	test_suspend_faults();
+	test_crash();
+	for (uint32_t seed = from; seed < from + n && !failures; seed++)
+		race(seed, seed % 4);
+	/* Ends with a chip that only a restart brings back. */
 	test_timeouts();
 	if (failures)
 		return 1;
-	puts("PASS Intel/ST driver: basics, time-outs");
+	puts("PASS Intel/ST driver: basics, time-outs, reads beside an erase, a crash in one");
 	return 0;
 }

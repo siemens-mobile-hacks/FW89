@@ -97,6 +97,9 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms);
 /* Safe in interrupt handlers. */
 void hal_sem_post(hal_sem_t *s);
 
+/* While held, no other thread runs; interrupts do. The holder must not sleep. */
+void hal_sched_hold(bool on);
+
 /*
  * A one-shot timer. fn(arg) runs in interrupt context, so nothing in it may block. Starting one that
  * runs starts it again; once hal_timer_stop has returned with IRQ masked, fn isn't called. The

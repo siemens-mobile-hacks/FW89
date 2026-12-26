@@ -176,7 +176,8 @@ which has no blank check for its 381 blocks. The bytes written are the same eith
   as does the bsp's `examples/flash_info`.
 - The exact DYB power-up option. Autoselect reports combined DYB/PPB protection.
 - Whether the owner's dies' PPBs are all erased (fact 32; the stock programs none, fact 34).
-- Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's driver.
+- Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's driver
+  (off by default; the test is in [storage.md](../storage.md), "Reading while a block is erased").
   **Measuring fact 4's block erase:** Settings → Storage → Erase drives (D96) ends with one serial
   line, `storage: erase timing blocks=<n> erased=<n> kib=<k> erase_ms=<ms> avg_ms=<ms> min_ms=<ms>
   max_ms=<ms> format_ms=<ms> check_ms=<ms> delay_ms=<ms> result=<0|-errno>`

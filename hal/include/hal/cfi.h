@@ -144,11 +144,14 @@ HAL_CFI_FN int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr);
 
 /*
- * Erase in steps: start, then poll until it returns 0 (done) or an error; 1 means busy.
+ * Erase in steps: start, then poll until it returns 0 (done) or an error; 1 means busy. After
+ * HAL_CFI_ERR_TIMEOUT, which counts only the time the erase ran, the chip may still be busy
+ * (hal_cfi_settle()).
  * hal_cfi_suspend stops a running erase so that the partition can be read: 1 means suspended,
- * 0 means the erase had already finished. hal_cfi_resume continues a suspended erase. Between
- * suspend and resume the partition reads array data. AMD chips: no suspend or resume
- * (HAL_CFI_ERR_PARAM).
+ * 0 means the erase had already finished, and HAL_CFI_ERR_TIMEOUT that the chip didn't confirm it
+ * in 10 ms: go on polling, a suspend that comes late is resumed there. hal_cfi_resume continues a
+ * suspended erase. Between suspend and resume the partition reads array data, except the block
+ * itself. AMD chips: no suspend or resume (HAL_CFI_ERR_PARAM).
  */
 HAL_CFI_FN int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr);

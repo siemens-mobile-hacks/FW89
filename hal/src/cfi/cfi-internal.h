@@ -46,6 +46,9 @@ HAL_CFI_FN bool cfi_exit_opened(uint32_t addr, uint32_t len);
 /* cfi.c, flash images: [addr, addr + len) lies in the block hal_cfi_apps_open() has open. */
 HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
 
+/* cfi.c: the block of an erase that is suspended or was told to suspend, or 0. */
+HAL_CFI_FN uint32_t cfi_suspended(void);
+
 /* cfi_amd.c */
 /* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle
  * belongs to; window keeps the two chip selects' sequences apart. */

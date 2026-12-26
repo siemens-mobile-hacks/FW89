@@ -22,6 +22,8 @@
  *   data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes the phone's flash
  *   data: <name> shares a flash partition with <region>: read-only
  *   data: <name> has <n> sectors the flash protects: read-only
+ *   data: block <n> erased in <n> ms, suspended <n> times
+ *   data: erase suspend failed: off until the next start
  *   data: FAIL <step> <error>
  */
 #include <nuttx/config.h>
@@ -58,6 +60,7 @@
 /* statfs() of a sieffs volume (os/nuttx/patches): f_fsid is {not formatted, takes no writes}. */
 #define SIEFFS_MAGIC 0x53494546
 #define DATA_PROG 16u
+#define LOOK_MS 10u
 #define FORMAT_POINT "/fw89format"
 /* os/nuttx/patches/0005-sieffs.patch: the chip's blank check of one erase block. */
 #define SIEFFS_MTDIOC_BLANKCHECK _MTDIOC(0x0080)
@@ -136,17 +139,22 @@ void fw89_data_hold(bool on) {
 }
 
 static int copy(struct data_mtd *d, uint32_t off, uint8_t *buf, size_t len) {
-	uint32_t seq = g_seq;
+	do {
+		uint32_t seq = g_seq;
 
-	if (!(seq & 1) && !hal_cfi_busy()) {
-		/* The copy stays between the two reads of g_seq (one core, in order). */
-		__asm__ volatile("" ::: "memory");
-		int err = flashmap_read(off, buf, len);
-		__asm__ volatile("" ::: "memory");
-		if (g_seq == seq)
-			return err;
-	}
-	take(d);
+		if (!(seq & 1) && !hal_cfi_busy()) {
+			/* The copy stays between the two reads of g_seq (one core, in order). */
+			__asm__ volatile("" ::: "memory");
+			int err = flashmap_read(off, buf, len);
+			__asm__ volatile("" ::: "memory");
+			if (g_seq == seq)
+				return err;
+		}
+		if (flashmap_read_beside_erase(off, buf, len))
+			return 0;
+		/* The holder may be about to erase: then the next look lets the read go beside it. */
+	} while (nxmutex_timedlock(&d->lock, LOOK_MS) < 0);
+	g_seq++;
 	/* Under the lock only an operation that timed out can leave the chip busy. */
 	int err = hal_cfi_settle();
 	if (!err)
@@ -164,10 +172,21 @@ static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
 		return -EINVAL;
 	if (!writable(startblock * map->block, nblocks * map->block))
 		return -EROFS;
-	take(d);
-	for (size_t i = 0; i < nblocks && !err; i++)
-		err = flashmap_erase((uint32_t)(startblock + i) * map->block);
-	give(d);
+	static bool told;
+	for (size_t i = 0; i < nblocks && !err; i++) {
+		struct flashmap_erase_stats stats;
+		uint32_t block = (uint32_t)(startblock + i);
+		take(d);
+		err = flashmap_erase(block * map->block);
+		flashmap_get_erase_stats(&stats);
+		give(d);
+		if (!err && stats.suspends)
+			syslog(LOG_INFO, "data: block %lu erased in %lu ms, suspended %u times\n",
+			        (unsigned long)block, (unsigned long)stats.ms, stats.suspends);
+		if (stats.suspend_failed && !told)
+			syslog(LOG_ERR, "data: erase suspend failed: off until the next start\n");
+		told = stats.suspend_failed;
+	}
 	if (err)
 		syslog(LOG_ERR, "data: erase of block %ld: %s\n", (long)startblock, hal_cfi_strerror(err));
 	return err ? to_errno(err) : (int)nblocks;

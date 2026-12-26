@@ -22,6 +22,7 @@
 #include <audiod/audiod.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
+#include <platform/flashmap.h>
 #include <platform/dsp.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -187,6 +188,7 @@ static void read_cfg(struct policy_cfg *cfg) {
 	cfg->brightness = (uint8_t)setting(POWERD_SET_BRIGHTNESS);
 	cfg->backlight_ms = (uint32_t)setting(POWERD_SET_BACKLIGHT_S) * 1000u;
 	cfg->autolock_ms = (uint32_t)setting(POWERD_SET_AUTOLOCK_S) * 1000u;
+	flashmap_set_erase_suspend(setting(POWERD_SET_ERASE_SUSPEND));
 }
 
 /* --- Battery -------------------------------------------------------------------------------- */

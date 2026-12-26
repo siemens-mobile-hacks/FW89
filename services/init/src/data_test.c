@@ -158,17 +158,12 @@ static int write_file(
 
 /* 0 if the file holds exactly size bytes of seed's stream after skip bytes, 1 if not, -1 if
  * it can't be read. */
-static int compare_file(const char *path, size_t skip, size_t size, uint32_t seed) {
-	int fd = open(path, O_RDONLY);
+static int compare_open(int fd, size_t skip, size_t size, uint32_t seed) {
 	uint32_t s = seed_of(seed);
 	int ret = 0;
 
-	if (fd < 0)
-		return -1;
-	if (lseek(fd, (off_t)skip, SEEK_SET) != (off_t)skip) {
-		close(fd);
+	if (lseek(fd, (off_t)skip, SEEK_SET) != (off_t)skip)
 		return 1;
-	}
 	size_t done = skip;
 	while (done < size && ret == 0) {
 		size_t n = size - done < CHUNK ? size - done : CHUNK;
@@ -179,7 +174,15 @@ static int compare_file(const char *path, size_t skip, size_t size, uint32_t see
 	}
 	if (ret == 0 && read(fd, g_buf, 1) != 0)
 		ret = 1;
-	close(fd);
+	return ret;
+}
+
+static int compare_file(const char *path, size_t skip, size_t size, uint32_t seed) {
+	int fd = open(path, O_RDONLY);
+	int ret = fd < 0 ? -1 : compare_open(fd, skip, size, seed);
+
+	if (fd >= 0)
+		close(fd);
 	return ret;
 }
 
@@ -533,6 +536,74 @@ int fs_cmd(int argc, char *argv[]) {
 }
 
 #ifndef FW89_RAMBOOT
+static struct {
+	volatile bool done;
+	int packed;
+} beside;
+
+static void *beside_pack(void *arg) {
+	uint32_t live;
+	(void)arg;
+	beside.packed = platform_volume_pack("/data", 2, &live);
+	beside.done = true;
+	return NULL;
+}
+
+/*
+ * "rww beside [HOLD_MS]": an open file is read over and over while two blocks with deleted records,
+ * 9 MiB further on and so in another partition, are reclaimed with their erases held HOLD_MS (2000)
+ * long. Its reads go on meanwhile, and right. Opening it each time could wait: that reads the
+ * directory's record, which was written last, beside the blocks.
+ */
+static int beside_cmd(uint32_t hold_ms) {
+	static const char kept[] = FW89_VAR_TEST "/kept.bin", more[] = FW89_VAR_TEST "/more.bin";
+	enum { SIZE = 8192 };
+	unsigned reads = 0, longest = 0;
+	pthread_t thread;
+	int bad = 0;
+
+	uint32_t live, kept_at[8][2], pieces, tail_len;
+	uint8_t tail[2048];
+	safefile_mkdirs(FW89_VAR_TEST);
+	/* So that the blocks with deleted records are those of the file that is gone. */
+	platform_volume_pack("/data", UINT32_MAX, &live);
+	if (write_file(kept, NULL, 0, SIZE, 1) < 0 || write_file(more, NULL, 0, 9u << 20, 2) < 0 ||
+	        write_file(FW89_VAR_TEST "/gone.bin", NULL, 0, 1u << 20, 3) < 0 ||
+	        unlink(FW89_VAR_TEST "/gone.bin") < 0)
+		return fail("rww");
+	int fd = open(kept, O_RDONLY);
+	if (fd < 0 || platform_volume_extents(fd, kept_at, 8, &pieces, tail, sizeof(tail), &tail_len) < 0)
+		return fail("rww");
+	beside.done = false;
+	flashmap_reset_stats();
+	flashmap_set_min_erase(hold_ms * 1000u);
+	bool started = !pthread_create(&thread, NULL, beside_pack, NULL);
+	while (started && !beside.done) {
+		struct flashmap_stats t0, t1;
+		flashmap_get_stats(&t0);
+		bad |= compare_open(fd, 0, SIZE, 1);
+		flashmap_get_stats(&t1);
+		if (t1.now_us - t0.now_us > longest)
+			longest = (unsigned)(t1.now_us - t0.now_us);
+		reads++;
+		usleep(5000);
+	}
+	if (started)
+		pthread_join(thread, NULL);
+	flashmap_set_min_erase(0);
+	struct flashmap_stats where;
+	flashmap_get_stats(&where);
+	close(fd);
+	unlink(kept);
+	unlink(more);
+	bool ok = started && !bad && beside.packed > 0 && reads >= 20u * beside.packed;
+	printf("rww: beside %d erases of %lu ms at 0x%08lx-0x%08lx, the file at 0x%08lx: %u reads, "
+	       "longest %u us, %s %s\n", beside.packed, (unsigned long)hold_ms, (unsigned long)where.lo,
+	        (unsigned long)where.hi, (unsigned long)(flashmap_data()->start + kept_at[0][0]), reads,
+	        longest, bad ? "wrong" : "right", ok ? "OK" : "FAIL");
+	return ok ? 0 : -1;
+}
+
 /*
  * Rewrites a 16 KiB file in /data for SECONDS while every program and erase holds its data
  * partition in status mode for at least HOLD_US (default 15 ms) with IRQ enabled. Meanwhile the
@@ -542,6 +613,8 @@ int fs_cmd(int argc, char *argv[]) {
  * counted match the time passed (STM) within one: no tick was lost.
  */
 int rww_cmd(int argc, char *argv[]) {
+	if (argc > 1 && !strcmp(argv[1], "beside"))
+		return beside_cmd(argc > 2 ? strtoul(argv[2], NULL, 0) : 2000);
 	unsigned seconds = argc > 1 ? strtoul(argv[1], NULL, 0) : 5;
 	uint32_t hold = argc > 2 ? strtoul(argv[2], NULL, 0) : 15000;
 	long hz = sysconf(_SC_CLK_TCK);

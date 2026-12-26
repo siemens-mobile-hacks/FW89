@@ -29,6 +29,7 @@ typedef int mutex_t;
 int nxmutex_lock(mutex_t *m);
 int nxmutex_trylock(mutex_t *m);
 /* One thread: nobody ever waits. */
+#define nxmutex_is_hold(m)      (*(m) != 0)
 #define nxmutex_get_holder(m)   (*(m) ? 1 : -1)
 #define nxsched_get_param(p, s) ((void)(p), (s)->sched_priority = 1, OK)
 #define nxsched_set_param(p, s) ((void)(p), (void)(s))

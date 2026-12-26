@@ -33,5 +33,9 @@ bool intel_busy(void);
 bool intel_suspended(void);
 /* What a memcpy() of the CPU would get; reads of status or half-erased cells count as bad. */
 const void *intel_ptr(uint32_t addr);
+/* Takes the place of intel_ptr() if set: for a copy that other threads may interrupt. */
+extern const void *(*intel_racy)(uint32_t addr);
+/* What the bus gives at addr, status and half-erased cells included, without the count. */
+uint16_t intel_peek(uint32_t addr);
 uint16_t intel_read(uint32_t addr);
 void intel_write(uint32_t addr, uint16_t value);
