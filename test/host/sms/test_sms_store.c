@@ -300,6 +300,16 @@ int osmo_l23_fdn_check(const char *number) {
 	return fdn;
 }
 
+/* The references: the card's, or the settings'. */
+static int card_reference = -1, own_reference = -1;
+int osmo_l23_sms_last_reference(void) { return card_reference; }
+uint8_t osmo_l23_sms_validity(void) { return 0xad; }
+int telephony_sms_reference(void) { return own_reference; }
+int telephony_sms_reference_keep(uint8_t last) {
+	own_reference = last;
+	return 0;
+}
+
 int osmo_l23_sms_send(uint32_t id, const char *number, const struct siegsm_sms_data *data) {
 	assert(id && !strcmp(number, "+1001"));
 	submitted++;
@@ -414,6 +424,34 @@ static void outgoing_parts(void) {
 	assert(submitted == before);
 	assert(!telephony_sms_get(0, &m) && m.state == TELEPHONY_SMS_FAILED && m.error == 22);
 	assert(!strcmp(text, m.text) && !telephony_sms_delete(id));
+}
+
+/* TP-MR goes on from the card's, else from the settings', over restarts. The stored copy has the
+ * validity period that is sent. */
+static void references(void) {
+	uint32_t id, ticket;
+	char text[162];
+	memset(text, 'r', 161);
+	text[161] = 0;
+	tx = radio = true;
+	own_reference = 254;
+	assert(!telephony_sms_submit("+1001", text, 2, &id));
+	assert(last.reference == 255 && last.validity == 0xad && own_reference == 0);
+	result(id, 0);
+	assert(last.reference == 0);
+	result(id, 0);
+	assert(!telephony_sms_sim_copy(id, &ticket) && copied_count == 2);
+	/* marker, status, SCA (length 1), TP-MTI, TP-MR, the address, TP-PID, TP-DCS, TP-VP */
+	assert(copied[0][5] == 0x51 && copied[0][6] == 255 && copied[1][6] == 0);
+	assert(copied[0][13] == 0xad && copied[1][13] == 0xad);
+	assert(!telephony_sms_delete(id));
+	card_reference = 41;
+	own_reference = 7;
+	assert(!telephony_sms_send("+1001", "x", &id));
+	assert(last.reference == 42 && own_reference == 7);
+	result(id, 0);
+	assert(!telephony_sms_delete(id));
+	card_reference = -1;
 }
 
 static void reports(void) {
@@ -570,6 +608,7 @@ int main(void) {
 	outside();
 	packed_sender();
 	outgoing_parts();
+	references();
 	reports();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);

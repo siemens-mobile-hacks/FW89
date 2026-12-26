@@ -452,9 +452,17 @@ the UI in [ui/README.md](ui/README.md#messages).
   66. At most 480 UTF-8 bytes and eight parts.
 - `fw89_sms_send` permits one part. Messages uses `fw89_sms_parts` and `fw89_sms_submit`, or
   `fw89_sms_submit_report`, and sends no more parts than the user confirmed.
-- Each RP-ACK permits the next part, after the preceding connection is released. **Sent** means the
-  service centre acknowledged every part, not that the recipient has the text.
-- A failed or interrupted submission is never repeated automatically.
+- Each RP-ACK permits the next part. The connection of the part before stays open until the next
+  part's CP-DATA has taken its place, five seconds at most, as in the [stock](hw/stock-sms-ussd.md)
+  (`mobile-sms-send.patch`). **Sent** means the service centre acknowledged every part, not that the
+  recipient has the text.
+- A part that fails is sent up to twice more at once, with the same TP-MR and marked as a repeat
+  (TP-RD), so that the centre can drop doubles; its "duplicate" (TP-FCS C5) then counts as sent. The
+  causes that no repeat helps (1, 8, 10, 21, 28, 30, 95–97, 99) end it at once. A message that got no
+  answer at all ends with cause 41. After a restart nothing is sent again.
+- The validity period is the SIM's (EF-SMSP), or the longest; the saved copy has the same one. The
+  message reference goes on from the SIM's EF-SMSS, or without one from the setting `sms_reference`.
+- The IMEISV has FW89's own version, major and minor, as its two digits (`platform/version.h`).
 - An incoming text is stored before it is acknowledged; a full store answers "memory capacity
   exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. The first
   delete that makes room is reported to the network (RP-SMMA, `osmo_l23_sms_memory_available`) as soon
@@ -651,6 +659,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **Long and failing messages.** A message of several parts goes out faster than one part after the
+  other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.
 - **Fixed dialling.** With it switched on in another phone, the SIM registers after switching on and
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
   dialling is on…*. A network's codes such as `*100#` need an entry of their own.

@@ -138,7 +138,6 @@ static int init(void) {
 }
 
 static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
-	static uint8_t next_ref = 1;
 	int rc = init();
 	if (rc < 0)
 		return rc;
@@ -153,17 +152,22 @@ static int insert(struct telephony_sms *msg, unsigned max_parts, bool report) {
 	total_parts = rc;
 	sent_parts = 0;
 	strcpy(destination, msg->number);
+	/* TS 23.040 9.2.3.6: the last one used, also by the SIM's phones before, plus one. */
+	int last = osmo_l23_sms_last_reference();
+	bool own = last < 0;
+	if (own)
+		last = telephony_sms_reference();
 	for (unsigned i = 0; i < total_parts; i++) {
-		outgoing[i].reference = next_ref + i;
+		outgoing[i].reference = last + 1 + i;
 		outgoing[i].request_report = report;
+		outgoing[i].validity = osmo_l23_sms_validity();
 	}
 	rc = sms_book_submit(msg, outgoing, total_parts);
-	if (rc >= 0)
-		next_ref += total_parts;
-	if (rc >= 0)
-		newest = msg->id;
 	if (rc < 0)
 		return rc;
+	newest = msg->id;
+	if (own && telephony_sms_reference_keep(last + total_parts) < 0)
+		printf("telephony: SMS reference not kept\n");
 	ids[LEGACY + rc] = changed[LEGACY + rc] = msg->id;
 	return 0;
 }

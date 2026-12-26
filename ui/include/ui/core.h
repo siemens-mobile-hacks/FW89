@@ -40,6 +40,7 @@
 #include <fw89/input.h>
 #include <fw89/system/icon_packs.h>
 #include <fw89/ui.h>
+#include <platform/version.h>
 
 #include "platform/paths.h"
 #include "ui/multitap.h"
@@ -654,7 +655,7 @@ enum ui_sysmodal {
 void ui_clock_text(char *buf, size_t len);
 void ui_time_text(char *buf, size_t len, int hour, int min);
 /* Shared by the boot screen and About. */
-#define UI_FW_BASE_VERSION "FW89 0.1.0"
+#define UI_FW_BASE_VERSION "FW89 " FW89_RELEASE
 #define UI_FW_VERSION UI_FW_BASE_VERSION "-dev"
 /* The boot screen stays until the start is done (ui_core_started), and at least this long unless
    test-cfg noanim=1. */
