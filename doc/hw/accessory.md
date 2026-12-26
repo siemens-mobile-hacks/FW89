@@ -78,7 +78,7 @@ out. This and
 2. The music cable reads as the mono headset while AC_TX is high (fact 2); FW89 then takes its AC_DCD,
    which follows AC_TX, for a button. It is high whenever the console is quiet.
 3. The stock firmware drives AC_TX itself for every accessory; FW89 relies on the UART's idle level
-   but for fact 12.
+   but for facts 12 and 13.
 
 ## To test on a phone
 
