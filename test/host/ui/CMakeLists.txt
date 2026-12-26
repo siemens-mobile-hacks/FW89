@@ -58,8 +58,8 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/encode/src/ima.c")
 
 # The picker of targets, which Speed dial and Main menu share.
-set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c" "${FW89_ROOT}/apps/apps/work.c"
-	"${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c")
+set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c" "${FW89_ROOT}/apps/j2me/jars.c"
+	"${FW89_ROOT}/apps/files/fop.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
 	terminal market apps music files settings about simmenu cellmon camera usb mainmenu)

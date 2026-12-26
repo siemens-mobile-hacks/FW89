@@ -7,8 +7,7 @@
 
 #include <fw89/fw89.h>
 #include <fw89/system/speed.h>
-
-#include "../mainmenu/pick.h"
+#include <fw89/system/target_pick.h>
 
 #define KEYS 9
 

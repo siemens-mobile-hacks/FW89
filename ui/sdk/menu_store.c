@@ -65,10 +65,11 @@ static void load(void) {
 	if (loaded)
 		return;
 	loaded = true;
-	int err = file(path), no_memory = 0;
 	unread = 0;
-	if (!err)
-		err = target_file_read(path, loaded_one, &no_memory);
+	/* Without the folder nothing was ever saved. */
+	if (file(path))
+		return;
+	int no_memory = 0, err = target_file_read(path, loaded_one, &no_memory);
 	if (!err)
 		err = no_memory;
 	if (err && err != -ENOENT)

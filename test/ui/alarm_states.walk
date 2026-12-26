@@ -9,7 +9,6 @@ status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=
 expect home
 key center
 key star
-key down
 key center
 expect alarm/alarm
 # 7:00, 7:05 and 9:00, once each: the toast is about the one just saved.
@@ -69,7 +68,6 @@ saw ring off resume
 # Deleting 9:00 leaves the snooze of 7:00 alone; it rings over the Alarm app's list.
 key center
 key star
-key down
 key center
 wait 3000
 expect alarm/alarm
@@ -191,7 +189,6 @@ status h24=0
 cfg clock=12:29
 key center
 key star
-key down
 key center
 key soft_right
 key soft_right

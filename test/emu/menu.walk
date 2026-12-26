@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: MIT
+# Apps, a Java program and pages of Settings on speed dial keys and in the main menu, kept over a
+# restart (test/emu/menu_test.py, which does the "@" lines). /data/Java has icon-midlet.jar.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0 call=none
+@times default
+# Speed dial 5: Calculator; 6: Settings, Sound, Equalizer.
+key 5:long
+expect speeddial/target
+key down
+key center                      # App
+expect speeddial/targets
+sleep 3
+shot apps
+key 2
+key 2
+key 5
+key 2                           # Calc
+key center
+@wait home+toast 10
+sleep 4
+key 6:long
+expect speeddial/target
+key 3                           # Settings page
+expect speeddial/targets
+shot pages
+key 3
+key 7
+key 8                           # Equ
+key center
+@wait home+toast 10
+sleep 4
+# The menu's 9: the Java program; 2: Display, Theme; Alarm at 3, which is then not in Other.
+key center
+expect menu
+key 9
+key center
+expect mainmenu/target
+key 1
+expect mainmenu/targets
+sleep 3
+key 3
+key 9
+key 8
+key 9                           # FW89
+shot java
+key center
+expect menu
+key 2
+expect developer/developer
+key soft_right
+expect menu
+key soft_left
+expect menu+sheet
+key center
+expect mainmenu/target
+key 2
+expect mainmenu/targets
+key 8
+key 4
+key 3                           # The
+key center
+expect menu
+key 3
+expect browser/start
+key soft_right
+expect menu
+key soft_left
+key center
+key 1
+sleep 3
+key 2
+key 5
+key 2                           # Ala
+key center
+expect menu
+shot changed
+key star
+shot other
+key end
+expect home
+@restart
+@times changed
+key 5:long
+expect calculator/calc
+key end
+key 6:long
+expect settings/equalizer
+key soft_right
+expect home
+key center
+key 2
+expect settings/theme
+key soft_right
+expect menu
+key 3
+expect alarm/alarm
+key soft_right
+expect menu
+key 1
+expect contacts/contacts
+key soft_right
+expect menu
+key 9
+expect j2me/run
+sleep 5
+key end:long
+expect menu
+# The program goes: its tile says so, and the place is still its.
+@rm /data/Java/icon-midlet.jar
+key end
+key center
+expect menu
+key 9
+expect menu+error
+shot deleted
+key center
+expect menu
+# Back to the default, by Settings' reset; the numbers of speed dial stay, its apps go.
+key end
+@reset
+key center
+shot default
+key end
+key 5:long
+expect speeddial/target
+key soft_right
+expect home

@@ -7,9 +7,7 @@
 #include <string.h>
 
 #include <fw89/fw89.h>
-#include <fw89/system/target.h>
-
-#include "pick.h"
+#include <fw89/system/target_pick.h>
 
 #define ROWS (FW89_MENU_PLACES - 1)
 

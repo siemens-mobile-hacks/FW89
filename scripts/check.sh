@@ -615,6 +615,8 @@ emu_tests() {
 		test/emu/settings_test.py --no-build
 	# contacts typed in and opened from the card, kept over a restart, the name on a call; 1000 of them
 	emu_test contacts 'el71 s75' '^(contacts_test|FAIL|PASS)' test/emu/contacts_test.py --no-build
+	# the main menu and speed dial with apps, a Java program and settings pages, kept over a restart
+	emu_test menu 'el71 s75' '^(menu_test|FAIL|PASS)' test/emu/menu_test.py --no-build
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build

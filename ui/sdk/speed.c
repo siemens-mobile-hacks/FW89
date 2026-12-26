@@ -110,7 +110,10 @@ int speed_write(unsigned key, const struct fw89_target *t) {
 }
 
 int speed_reset(void) {
+	char file[128];
 	int err = 0;
+	if (path(1, file))
+		return 0; /* without the folder nothing was ever saved */
 	for (unsigned key = 1; key <= 9; key++) {
 		static struct fw89_target t;
 		int rc = speed_read(key, &t);

@@ -5,6 +5,7 @@
  *   reset              no saved layout and speed dial, the package and the program there
  *   restart            forgets the layout in memory, as a restart
  *   puzzle on|off, duel on|off
+ *   place N TARGET     puts it at that place of the menu
  *   pages              opens every page of Settings by itself, and leaves it with Back
  */
 #include <errno.h>
@@ -113,6 +114,12 @@ static int pages(void) {
 	return bad;
 }
 
+static int place(char *argv[]) {
+	struct fw89_target t = {0};
+	snprintf(t.id, sizeof(t.id), "%s", argv[2]);
+	return fw89_menu_set((unsigned)atoi(argv[1]), &t);
+}
+
 static int command(fw89_app *app, int argc, char *argv[]) {
 	(void)app;
 	const char *what = argc ? argv[0] : "";
@@ -134,6 +141,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		puzzle = on;
 	else if (!strcmp(what, "duel"))
 		set_duel(on);
+	else if (!strcmp(what, "place") && argc == 3)
+		return place(argv);
 	else if (!strcmp(what, "pages"))
 		return pages();
 	else

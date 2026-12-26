@@ -1320,15 +1320,20 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 static void grid_title(fw89_screen *s) {
 	struct fw89_target t;
 	struct fw89_target_look look;
+	char text[FW89_TARGET_NAME_MAX + 48];
 	if (selected == OTHER || !tile_target(selected, &t)) {
 		fw89_title(s, ui_tr(selected == OTHER ? "ui.menu_other" : "mainmenu.empty"));
 		return;
 	}
 	fw89_target_look(&t, &look);
-	if (look.data && s->building)
-		fw89_title_data(s, look.name);
+	if (moving < 0)
+		strcpy(text, look.name);
 	else
-		fw89_title(s, look.name);
+		snprintf(text, sizeof(text), "%s: %s", ui_tr("mainmenu.moving"), look.name);
+	if (look.data && s->building)
+		fw89_title_data(s, text);
+	else
+		fw89_title(s, text);
 }
 
 /* --- Changing the main menu --- */
