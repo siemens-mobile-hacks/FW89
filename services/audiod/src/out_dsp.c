@@ -368,8 +368,7 @@ static int o_midi_bank(void *ctx, struct midi_bank *bank) {
 	(void)ctx;
 	if (err)
 		return err;
-	bank->table = b.table;
-	bank->words = b.table_words;
+	*bank = (struct midi_bank){.table = b.table, .words = b.table_words, .drum_pans = b.drum_pans};
 	return 0;
 }
 

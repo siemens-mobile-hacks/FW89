@@ -117,7 +117,11 @@ struct midi_bank {
 	const uint16_t *table;
 	size_t words;
 	uint8_t kind; /* enum midi_bank_kind: which synth takes the records */
+	const uint8_t *drum_pans; /* MIDI_DRUM_PANS keys from MIDI_DRUM_PAN_KEY on; NULL: centred */
 };
+
+#define MIDI_DRUM_PAN_KEY 35u
+#define MIDI_DRUM_PANS    47u
 
 /* The lane word for "nothing in this slot" of the bank's synth. */
 uint16_t midi_lane_empty(const struct midi_bank *bank);
@@ -139,6 +143,8 @@ struct midi_channel {
 	uint8_t range, range_cents; /* pitch bend range */
 	uint16_t bend;
 	bool drum, sustain;
+	bool pan_set; /* by the song: wins over the drums' own pans */
+	bool muted;   /* by the song's SP-MIDI table */
 };
 
 /* Beeps and tones over a song (midi_synth_tone): a channel of their own after the file's 16,

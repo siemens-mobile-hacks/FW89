@@ -128,35 +128,6 @@ static uint8_t drum_group(const struct midi_synth *s, uint8_t key) {
 	}
 }
 
-/* FW89's drum kit pans: toms spread from left to right, hi-hats and ride right, crash left. */
-static uint8_t drum_pan(uint8_t key) {
-	switch (key) {
-		case 41:
-			return 44;
-		case 43:
-			return 52;
-		case 45:
-			return 60;
-		case 47:
-			return 68;
-		case 48:
-			return 76;
-		case 50:
-			return 84;
-		case 42:
-		case 44:
-		case 46:
-		case 51:
-		case 59:
-			return 84;
-		case 49:
-		case 57:
-			return 44;
-		default:
-			return 64;
-	}
-}
-
 /* --- The queue ------------------------------------------------------------------------------- */
 
 /* A group: a header (length, offset of its last sub-command), then the words. */
@@ -219,7 +190,12 @@ static unsigned int level(const struct midi_synth *s, const struct midi_voice *v
 }
 
 static uint8_t voice_pan(const struct midi_synth *s, const struct midi_voice *v) {
-	return v->drum ? drum_pan(v->key) : s->channels[v->ch].pan;
+	const struct midi_channel *c = &s->channels[v->ch];
+	const unsigned int drum = v->key - MIDI_DRUM_PAN_KEY;
+
+	if (v->drum && !c->pan_set)
+		return s->bank.drum_pans && drum < MIDI_DRUM_PANS ? s->bank.drum_pans[drum] : 64;
+	return c->pan;
 }
 
 /* The pitch of key with the channel's bend: fnum and octave (fact 9). */
@@ -565,6 +541,7 @@ static void controller(struct midi_synth *s, uint8_t ch, uint8_t cc, uint8_t val
 			break;
 		case 10:
 			c->pan = value;
+			c->pan_set = true;
 			each_voice(s, ch, true, pan_record);
 			break;
 		case 11:

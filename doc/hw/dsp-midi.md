@@ -68,7 +68,7 @@ The ARM names below are from the analysed EL71v45 program (`/es89/EL71`).
 | 8 | **Sub-commands** (v = voice 0–63). Key-on, 9 words: `0800 \| (z1&0xF)<<7 \| v`; `lvl<<8 \| (z1&0xE000) \| X`, where X is `(z2&0xFF)>>4 \| (z2>>8)&0xF0` for zone types 0–1 and `(z2>>8)&0xF0 \| 1` for types 2–3; `fnum<<6 \| oct<<2 \| (z1&0x3F)>>4`; `z2 & 0x0F0F` (types 0–1) or `z2 & 0x0FFF` (types 2–3); z3; z4; z5; z6; `pan & 0x7F`. Pitch, 4 words: `1800\|v`; `fnum<<6 \| oct<<2`; `z2>>12 \| (z2&0xF0` for types 0–1, `0x10` for 2–3`)`; the modulation word. Volume, 2 words: `1000\|v`, `lvl<<8 \| (z1&0xE000) \| 1`. Pan, 2 words: `2800\|v`, `(z1>>13)<<8 \| pan`. Key-off, 1 word: `v`. Damp, 1 word: `2000\|v`. A melodic note-on is a key-on followed by a pitch record (13 words); a drum note-on is a key-on only. | all | T-MIDI-EL71 a_notes … f_format1; ARM A0779B04, A0779820, A077A628, A077A6E8, A077A0D8, A077B866 | verified (emulated) |
 | 9 | **Pitch.** oct = key/12 − 1 (0 below key 12). fnum for the 12 semitones from C: 345 365 387 410 435 460 488 517 547 580 615 651, ≈ 345·2^(k/12). The key is the note plus coarse tune and master tune (both 0x40 = none). Pitch bend scales fnum within the bend range (default ±2 semitones; RPN 0,0 with CC6/CC38 changes it; NRPN deselects it). | all | T-MIDI-EL71 a_notes, d_controls; ARM A0779820 | verified (emulated) |
 | 10 | **Level.** lvl = curve((velocity × chanvol + 126) / 127), where chanvol = CC7 × CC11 / 127 × master / 127. CC7 starts at 100, CC11 and master at 127. The curve maps 0–127 to 0–31, close to 1.27 + 2.64·√x (0 for x < 2). CC7 and CC11 send volume records to the sounding voices of the channel. | all | T-MIDI-EL71 a_notes, d_controls | verified (emulated) |
-| 11 | **Pan.** CC10 (default 64) goes into key-on word 8 and pan records. Drum keys 35–81 have a fixed pan per key from a table in the flash. | all | T-MIDI-EL71 c_drums, d_controls | verified (emulated) |
+| 11 | **Pan.** CC10 (default 64) goes into key-on word 8 and pan records. Drum keys 35–81 have a fixed pan per key from 47 bytes in the flash (EL71 A088A4DE, E71 A0880B2E, S75 A043E296, S68 A041044A: the same bytes), unless the song has set the drum channel's pan itself (`midi_note_on` A0779B04). The stock takes keys 27–87 and reads the bytes beside the table for the rest; FW89 centres those. FW89 bundles the table with the bank (entry type 6, tools/fw89img/README.md). | all | T-MIDI-EL71 c_drums, d_controls | verified (emulated) |
 | 12 | **Modulation word** (pitch word 3). Zone types 0 and 2: `(m&7)<<4 \| z6>>13`; type 1: `m \| m<<4`; type 3: `m`. m starts at 0xFF (off; the word then has 7 in the m field). CC1 values from 26 set m = 1–4 (for <51, <76, <101 and above) and send pitch records to the channel's voices; a value below 26 sets m back to 0xFF and sends nothing. | all | T-MIDI-EL71 d_controls | verified (emulated) |
 | 13 | **Zones.** Melodic: the first of the program's 6 slots whose top key (zone word 0, bits 14–8) is ≥ the key. Drums: keys 27–87 only; zone word 0's low byte is the key to play. When the zone type (z1>>13) is 2 or 3 and `(z6&7) \| (z2>>1)&0x78` ≥ the threshold (fact 4), the zone in slot 5 is used instead. | all | T-MIDI-EL71 b_programs, c_drums; ARM A0779972, A077B7F8 | verified (emulated) |
 | 14 | **Voices.** 64 voices. A note-on takes: the voice that last played that channel and key (sounding or not); else the free voice that has been free longest; else the voice that started first. Drum voices count as free once keyed on (drums get no key-off). Exclusive drum groups cut each other (keys 42/44/46, 73/74, 78/79, 80/81, 86/87, 28/29). | all | T-MIDI-EL71 e_poly_tempo; ARM A0779DDE | verified (emulated) |
@@ -84,13 +84,12 @@ The ARM names below are from the analysed EL71v45 program (`/es89/EL71`).
 
 `lib/midi` was written from facts 7–16. Fed the six test files with the bank from the same
 flash, its slot records match the T-MIDI-EL71 and T-MIDI-S75 records word for word, except:
-- drum pans (FW89 uses its own per-key pans, not the flash table);
 - one bend: a semitone down gives fnum 651 where the stock sends 652.
 
 ## Open questions
 
-- **Pan direction.** Outside notes say the DSP takes pan 127 as left. If so, FW89's drum pans
-  (`drum_pan()` in `lib/midi/src/synth.c`) are mirrored. An emulator run with CC10 = 0 answers it.
+- **Pan direction.** Outside notes say the DSP takes pan 127 as left. FW89 sends the stock's
+  numbers either way. An emulator run with CC10 = 0 answers it.
 - **Voices off** (fact 17) names only voices whose number is a multiple of 4, in the stock and in
   FW89. That does no harm while the route closes right after the stop; if the route ever stays open,
   every sounding voice must be released first.

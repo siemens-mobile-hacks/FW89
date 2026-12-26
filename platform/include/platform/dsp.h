@@ -303,6 +303,7 @@ struct dsp_midi_bank {
 	size_t wave_words;
 	uintptr_t at; /* where the table was found */
 	bool stock;   /* the stock firmware's bank (its SHA-256) */
+	const uint8_t *drum_pans; /* of the keys 35-81; NULL: none in the image */
 };
 
 /* The bundled bank, looked up at the first call and kept, as is its absence (-ENOENT). */
