@@ -31,6 +31,7 @@
 
 #define START_TIMEOUT_US  100000u
 #define RECORD_TIMEOUT_US 20000u
+#define RESET_FLAGS_US    1000u
 
 #ifndef FW89_BOARD_CPU_PMB8875
 #define CON2_FIELDS   (CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)
@@ -190,6 +191,8 @@ int hal_dsp_reset(uint16_t *mask) {
 	SCU_DSP_INT = 0;
 	SHARED[0] = 0;
 	SCU_RST_REQ = SCU_RST_REQ_DSP;
+	/* As the stock (doc/hw/dsp-boot.md fact 47); a hung DSP may never clear them. */
+	wait_flags_clear(UINT16_MAX, RESET_FLAGS_US);
 	SCU_RST_REQ = 0;
 	return wait_mask_rom(mask);
 }

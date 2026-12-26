@@ -94,6 +94,8 @@ P:1FC0–1FFE, so the stream decides what they do. The commands audio uses:
 | 43 | DCONF_JTAB | job table: a graph of processing blocks such as biquads |
 | 44 | DCONF_LIB | library configuration |
 | 45 | DCONF_PCMA | PCM player: block size and buffer |
+| 46 | **How the stock idles the DSP** (`dsp_idle` A0A74574): command 14 (IDLE) on pipe 0, flag and interrupt; it does not wait for the command's answer but for CGU_STAT bit 9 to go off (the DSP has stopped its clock itself), at most 0x259 STM ticks (23 µs at 26 MHz), else it aborts; only then CGU_CON2 changes. FW89 does the same with a limit of 1 ms, after which it cuts the clock. | el71 | A0A74574 | from stock code |
+| 47 | **The reset pulse** (`dsp_pulse_reset` A09853AA, only the service check A09853E0 uses it): SCU_RST_REQ bit 0 set, the DSP's communication flags awaited idle, the bit cleared. FW89's reset after a hang waits the same way, at most 1 ms. | el71 | A09853AA | from stock code |
 | 53–66 | free | FW89's own ([../dsp-toolchain.md](../dsp-toolchain.md)) |
 
 The PMB7870 DSP manual's names for IDs 41–45 (MP3, SYNTH, AUDIOPOSTPROC, PCMPLAY) don't describe
