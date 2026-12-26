@@ -100,6 +100,7 @@ foreach(board el71 s75)
 
 	set(name ui_host_${board})
 	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
+		"${FW89_ROOT}/apps/developer/dense.c"
 		"${FW89_ROOT}/apps/usb/usb.c" ${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -155,6 +155,14 @@ target_link_options(test_java_uninstall PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unli
 target_link_libraries(test_java_uninstall PRIVATE Threads::Threads)
 add_test(NAME apps.java_uninstall COMMAND test_java_uninstall "${CMAKE_CURRENT_BINARY_DIR}/java-uninstall")
 
+# A crash's text made dense for the screen (apps/developer/dense.c).
+add_executable(test_dense test_dense.c "${FW89_ROOT}/apps/developer/dense.c")
+set_target_properties(test_dense PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_dense PRIVATE "${FW89_ROOT}/apps/developer")
+target_compile_options(test_dense PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_dense PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.dense COMMAND test_dense)
+
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)
 set_target_properties(test_camera_app PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

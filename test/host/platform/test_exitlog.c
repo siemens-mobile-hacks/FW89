@@ -236,16 +236,32 @@ static void viewer(enum siesexit_layout layout) {
 	        "viewer: three newest");
 	siesexit_read_exit(&m.f, ids[0], &e, &seq);
 	exitlog_name(&e, text, sizeof(text));
-	CHECK(seq == 5 && !strcmp(text, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF: Address: ??"),
+	CHECK(seq == 5 && !strcmp(text, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF Address: ??"),
 	        "viewer: crash name %s", text);
 	CHECK(exitlog_text(&m.f, ids[0], text, sizeof(text)) == (int)strlen(text) &&
-	                strstr(text, "kind: processor fault\ncode: 0x0205\ntime: -\n") &&
-	                strstr(text, "firmware: FW89 9.9.9\n") && strstr(text, "r14 00000000 a0001234\n"),
+	                strstr(text, "\n#5 CPU fault 0x0205 counter 0\nno time\nFW89 "
+	                             "9.9.9\naddr=00000000 id=0 "
+	                             "cpsr=00000000\nr0  00000000 00000000\n") &&
+	                strstr(text, "r14 00000000 a0001234\n"),
 	        "viewer: crash text\n%s", text);
-	CHECK(exitlog_text(&m.f, ids[1], text, sizeof(text)) > 0 && strstr(text, "record: 4\n") &&
-	                strstr(text, "time: 2026-12-25 14:35:43\n") &&
-	                strstr(text, "firmware: FW89 0.1.0 0123abcd-debug") && !strstr(text, "r14"),
+	CHECK(exitlog_text(&m.f, ids[1], text, sizeof(text)) > 0 &&
+	                !strncmp(text,
+	                        "TurnOff! Undervoltage_REG_2a\n#4 turn-off 0x0004 counter 0\n"
+	                        "2026-12-25 14:35:43 (next start)\nFW89 0.1.0 0123abcd-debug",
+	                        100) &&
+	                !strstr(text, "r14") && !strstr(text, "\n\n"),
 	        "viewer: turn-off text\n%s", text);
+	siesexit_read_exit(&m.f, ids[1], &e, &seq);
+	exitlog_name(&e, text, sizeof(text));
+	CHECK(!strcmp(text, "REG 2a low"), "viewer: turn-off name %s", text);
+	strcpy(e.text, "Something_Else");
+	exitlog_name(&e, text, sizeof(text));
+	CHECK(!strcmp(text, "Something_Else"), "viewer: another text for that code: %s", text);
+	exitlog_fault(&e, &(struct exitlog_fault){.log = (const uint8_t *)"Data abort. PC: a0001234",
+	                          .log_len = 24,
+	                          .regs = (const uint32_t[16]){[15] = 0xA0001234}});
+	exitlog_name(&e, text, sizeof(text));
+	CHECK(!strcmp(text, "Data Abort A0001234"), "viewer: fault name %s", text);
 	CHECK(exitlog_text(&m.f, ids[0], tiny, sizeof(tiny)) == 7 && strlen(tiny) == 7,
 	        "viewer: cut text");
 	free(m.p);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* FW89's EXIT log policy (platform/exitlog.h, doc/decisions.md D101). No allocation: the crash
  * path runs in a panic. */
+#include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -230,15 +231,44 @@ static const char *field(const char *text, size_t size, char out[33]) {
 	return out;
 }
 
+/* g_turnoff[] for a line of 20 characters. */
+static const char *const g_turnoff_short[] = {
+        "Undefined",
+        "No reason",
+        "VBATT low",
+        "REG 3 low",
+        "REG 2a low",
+        "REG 1 low",
+        "Switch-off",
+        "Watchdog min",
+        "Watchdog max",
+        "VBATT high",
+};
+
+static_assert(sizeof(g_turnoff_short) == sizeof(g_turnoff), "a short name for each reason");
+
 void exitlog_name(const struct siesexit_exit *e, char *buf, size_t size) {
+	static const char address[] = "Address: 0x";
 	char text[33], file[33];
 
 	field(e->text, sizeof(e->text), text);
 	field(e->file, sizeof(e->file), file);
-	if (e->type == SIESEXIT_TYPE_TURNOFF)
-		snprintf(buf, size, "%s", text[0] ? text : exitlog_turnoff_text((uint8_t)e->code));
-	else
-		snprintf(buf, size, "%s%s%s", file, file[0] && text[0] ? ": " : "", text);
+	if (e->type == SIESEXIT_TYPE_TURNOFF) {
+		const unsigned n = e->code & 0xFFu;
+		const bool ours = n < sizeof(g_turnoff) / sizeof(g_turnoff[0]) &&
+		                  (!text[0] || !strcmp(text, g_turnoff[n]));
+		snprintf(buf, size, "%s", ours ? g_turnoff_short[n] : text[0] ? text : g_turnoff_short[0]);
+		return;
+	}
+	if (e->type == SIESEXIT_TYPE_CPU && file[0]) {
+		for (char *p = file; *p; p++)
+			*p = *p == '_' ? ' ' : *p == '!' && !p[1] ? 0 : *p;
+		const bool at = !strncmp(text, address, sizeof(address) - 1);
+		snprintf(buf, size, "%s%s%s", file, text[0] ? " " : "",
+		        at ? text + sizeof(address) - 1 : text);
+		return;
+	}
+	snprintf(buf, size, "%s%s%s", file, file[0] && text[0] ? ": " : "", text);
 }
 
 struct text {
@@ -273,13 +303,16 @@ static void add_firmware(siesexit_flash *f, uint32_t off, struct text *t) {
 	if (!len || siesexit_read(f, at + SIESEXIT_HEAD, body, len) < 0)
 		return;
 	siesexit_info_decode(body, len, str);
-	add(t, "firmware:");
+	bool any = false;
 	for (int i = 0; i < SIESEXIT_INFO_STRINGS; i++) {
 		char out[33];
-		if (field(str[i], strlen(str[i]), out)[0])
-			add(t, " %s", out);
+		if (field(str[i], strlen(str[i]), out)[0]) {
+			add(t, "%s%s", any ? " " : "", out);
+			any = true;
+		}
 	}
-	add(t, "\n");
+	if (any)
+		add(t, "\n");
 }
 
 int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size) {
@@ -297,26 +330,28 @@ int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size) {
 	const time_t when = (time_t)e.time;
 	struct tm tm;
 	buf[0] = 0;
-	add(&t, "%s\n", field(e.text, sizeof(e.text), text));
-	if (field(e.file, sizeof(e.file), file)[0])
-		add(&t, "%s\n", file);
-	add(&t, "\nrecord: %u\n", seq);
-	add(&t, "kind: %s\n", turnoff ? "turn-off, written at the next start"
-	                      : e.type == SIESEXIT_TYPE_EXIT ? "exit"
-	                      : e.type == SIESEXIT_TYPE_SEXIT ? "exit within an exit"
-	                      : e.type == SIESEXIT_TYPE_RESTART ? "restart"
-	                      : e.type == SIESEXIT_TYPE_CPU ? "processor fault" : "unknown");
-	add(&t, "code: 0x%04x\n", e.code);
+	field(e.text, sizeof(e.text), text);
+	field(e.file, sizeof(e.file), file);
+	add(&t, "%s%s%s\n", file, file[0] && text[0] ? " " : "", text);
+	add(&t, "#%u %s", seq,
+	        turnoff                           ? "turn-off"
+	        : e.type == SIESEXIT_TYPE_EXIT    ? "exit"
+	        : e.type == SIESEXIT_TYPE_SEXIT   ? "exit within an exit"
+	        : e.type == SIESEXIT_TYPE_RESTART ? "restart"
+	        : e.type == SIESEXIT_TYPE_CPU     ? "CPU fault"
+	                                          : "unknown");
+	add(&t, " 0x%04x counter %lu\n", e.code, (unsigned long)e.counter);
 	if (e.time && gmtime_r(&when, &tm))
-		add(&t, "time: %04d-%02d-%02d %02d:%02d:%02d\n", tm.tm_year + 1900, tm.tm_mon + 1,
-		        tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+		add(&t, "%04d-%02d-%02d %02d:%02d:%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+		        tm.tm_hour, tm.tm_min, tm.tm_sec);
 	else
-		add(&t, "time: -\n");
-	add(&t, "counter: %lu\n", (unsigned long)e.counter);
+		add(&t, "no time");
+	/* A turn-off is recorded once the phone is on again. */
+	add(&t, "%s\n", turnoff ? " (next start)" : "");
 	add_firmware(f, off, &t);
 	if (!turnoff) {
-		add(&t, "address: %08lx\ncpsr: %08lx\ntask id: %u\n", (unsigned long)e.address,
-		        (unsigned long)e.cpsr, e.cep_id);
+		add(&t, "addr=%08lx id=%u cpsr=%08lx\n", (unsigned long)e.address, e.cep_id,
+		        (unsigned long)e.cpsr);
 		for (int i = 0; i < 16; i += 2)
 			add(&t, "r%-2d %08lx %08lx\n", i, (unsigned long)e.regs[i],
 			        (unsigned long)e.regs[i + 1]);

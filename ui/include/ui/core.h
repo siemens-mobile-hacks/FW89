@@ -364,7 +364,8 @@ struct fw89_screen {
 	uint16_t empty_icon;
 	int32_t text_scroll, text_hscroll;
 	bool text_nowrap; /* fw89_textview_wrap */
-	bool text_log; /* text view: UI_T_SMALL, built scrolled to its end (fw89_textview_log) */
+	bool text_small;  /* text view: UI_T_SMALL (fw89_textview_log, fw89_textview_dense) */
+	bool text_log;    /* text view: built scrolled to its end (fw89_textview_log) */
 	struct ui_editor *editor;
 	struct ui_term *term;
 	struct ui_panel panel;
