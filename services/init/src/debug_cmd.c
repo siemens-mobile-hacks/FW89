@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <bus/bus.h>
@@ -160,6 +161,7 @@ static void *overflow_thread(void *arg) {
 	uintptr_t bottom = (uintptr_t)arg;
 
 	pthread_setname_np(pthread_self(), "stack-ovf");
+	syslog(LOG_INFO, "hang: mark-overflow\n");
 	stack_touch((uintptr_t)&here - bottom + OVF_PAST);
 	usleep(100 * 1000);
 	printf("fw89: stack overflow not caught\n");
