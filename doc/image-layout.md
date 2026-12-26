@@ -33,13 +33,17 @@ those of its table alone.
 |---|---|---|
 | `.boot` | the boot code and the helpers it shares with everything (division, `memset`) | up to the slots, or the second service header. It starts at a multiple of 2 KiB, not right after the build's texts, whose length changes |
 | `.text` | code in flash, constants, strings | up to the end of its erase block, at least 32 KiB in a new layout |
-| `.sdram_text`, `.data`, `.bss` | code that runs from SDRAM, variables | about 4 % |
+| `.sdram_text`, `.data`, `.bss` | code that runs from SDRAM, variables | about 4 %, and 32 KiB at the end of `.sdram_text`, 8 KiB at the end of `.data` |
+| the fixed slots before `.text` and `.sdram_text` | jumps to the functions that packages call | 32 KiB and 4 KiB for new ones |
 
 - **Room to grow:** a section has 1/24 of its size to spare (at least 4 bytes; 1/64 above 4 KiB).
 - **What outgrows its room moves,** alone, to a new place; its callers are linked to that. There is no
   jump at the old one.
 - **More than the free room:** the area grows by a block. What follows `.text` in the flash (the copies
   of `.sdram_text` and `.data`, about 300 KB) then moves once.
+- **`.data` starts where `.sdram_text` ends, `.bss` where `.data` does.** If either outgrew its end by a
+  page, every variable after it would move, and with it every piece of code that names one: nearly all blocks.
+  That is what the room at their ends is for, and an area that uses it up gets as much again.
 - **Names in the file** are the library, the object and the section, without the numbers GCC gives to
   static variables. A file that goes to another library keeps its places.
 - **What changes with every build** (commit, date) is in the image's first block (`ui/include/ui/build.h`),
@@ -92,6 +96,10 @@ Release images of 2026-12-25. Without fixed places every update writes every blo
 |---|---|---|
 | a few fixes, 57 lines in 7 files | 5 of 36 | 5 of 18 |
 | 20 commits, 1895 lines in 67 files | 19 of 36 | 12 of 18 |
+
+With debug images of 2026-12-26: a menu change, the updater and the store (5 commits) change 12 of the
+S75's 42 blocks, 7 of them by less than 4 KiB. Two days of work with 226 new functions change 33 of 42, 18
+of them by less than 4 KiB.
 
 The same 20 commits change 2 of the Java VM's 8 blocks on the S75, 2 of Documents' 3, and none of
 FFmpeg's 14. The EL71's column is the S75's image compared in larger blocks. Sorting by how often sources

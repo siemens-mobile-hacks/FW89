@@ -1424,7 +1424,9 @@ every change: an update of the S75 wrote its whole 5.6 MB.
 - **They are recorded when a branch is merged,** from builds of every image. Branches place what is new by
   themselves, without an error or a manual step, and so don't conflict in these files.
 - **What outgrows its place moves to a new one,** without a jump at the old: its callers change, but the
-  call stays direct. Room to spare makes that rare, and new places share erase blocks. The images are
+  call stays direct. Room to spare makes that rare, and new places share erase blocks. The slots of exported
+  functions, the code in SDRAM and the initialized data have room of their own, since what lies behind them
+  would move with them. The images are
   7–9 % larger for it, and take about 90 KB more RAM.
 - **Data that grows is in packages:** Java's classes in `j2me`, the icon packs in `icons`, 1 MB that the
   core no longer carries and an update of the core doesn't touch.
