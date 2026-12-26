@@ -306,9 +306,12 @@ announcement releases the old call.
 The dialler uses layer23's emergency setup for exactly 112 and 911, up to five records of EF-ECC on
 the SIM and the two records of device block 0x4A. A number must match in full; malformed records are
 ignored. The SIM's list is cleared when the card goes; a queued request is dropped if its
-classification changed. A camped but unregistered phone may place such a call. When the SIM gave no
-ATR, only the device records and the EL71's defaults (000, 08, 110, 112, 118, 119, 911, 999) are
-allowed, with a selected cell and an idle NO IMSI state. A missing ATR can also mean a supply fault.
+classification changed.
+
+Without registration such a call is possible on any cell that the phone camps on, whatever the reason:
+limited service, a refused location update, or a card that the network has refused (reject causes 2, 3
+and 6). When no card answers, or the card failed, the numbers are the device records and the EL71's
+defaults (000, 08, 110, 112, 118, 119, 911, 999). The request then names the phone by its IMEI.
 Classification: [hw/gsm-call.md](hw/gsm-call.md#emergency-number-recognition).
 
 **No emergency calls are possible while the SIM waits for its PIN or is blocked**, while GSM is off,
