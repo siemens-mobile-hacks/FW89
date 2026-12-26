@@ -45,6 +45,7 @@
 #define OFF_STEP_US 10u
 /* doc/hw/stock-sim.md facts 3.4 and 3.6: 1860 and 744 card clocks at least (GSM 11.11 5.6). */
 #define CLOCK_LEVEL_US 900u
+#define CLOCK_ON_READS 100u /* of SIM_CLC, at a crash: the module's clock is on by the next read */
 #define CLOCK_START_US 255u
 
 static volatile unsigned int parity_errors, line_overruns, ring_overruns;
@@ -393,6 +394,9 @@ uint32_t hal_sim_ris(void) {
 	return SIM_RIS;
 }
 
+/* The clock is stopped with the contacts up (hal_sim_clock_stop()). */
+static volatile bool stopped;
+
 void hal_sim_clock_stop(bool high) {
 	if (high)
 		SIM_CON |= SIM_CON_CLKHIGH;
@@ -400,11 +404,13 @@ void hal_sim_clock_stop(bool high) {
 		SIM_CON &= ~SIM_CON_CLKHIGH;
 	hal_udelay(CLOCK_LEVEL_US);
 	SIM_CON &= ~SIM_CON_SIMON;
+	stopped = true;
 	SIM_CLC = (4u << MOD_CLC_RMC_SHIFT) | MOD_CLC_DISR;
 }
 
 void hal_sim_clock_start(void) {
 	SIM_CLC = 4u << MOD_CLC_RMC_SHIFT;
+	stopped = false;
 	SIM_CON |= SIM_CON_SIMON;
 	hal_udelay(CLOCK_START_US);
 	flush();
@@ -412,6 +418,7 @@ void hal_sim_clock_start(void) {
 
 static int deactivate(void) {
 	SIM_CLC = 4u << MOD_CLC_RMC_SHIFT; /* off while the clock is stopped */
+	stopped = false;
 	SIM_CON &= ~SIM_CON_UARTON;
 	SIM_CON &= ~SIM_CON_SIMRST;
 	hal_udelay(OFF_STEP_US);
@@ -426,6 +433,11 @@ static int deactivate(void) {
 }
 
 bool hal_sim_crash_off(void) {
+	if (stopped)
+		SIM_CLC = 4u << MOD_CLC_RMC_SHIFT;
+	/* Its other registers only with its clock on: without it an access may never end. */
+	for (unsigned int i = 0; stopped && i < CLOCK_ON_READS && (SIM_CLC & MOD_CLC_DISS); i++)
+		;
 	if ((SIM_CLC & MOD_CLC_DISS) || !(SIM_CON & SIM_CON_SIMEN))
 		return false;
 	SIM_CON &= ~SIM_CON_UARTON;

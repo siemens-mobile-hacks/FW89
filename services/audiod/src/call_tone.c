@@ -61,10 +61,15 @@ static enum call_tone ended(bool connected, uint8_t cause) {
 enum call_tone call_tone_for(const struct telephony_call *from, const struct telephony_call *to) {
 	switch (to->state) {
 		case TELEPHONY_CALL_ALERTING:
+		case TELEPHONY_CALL_ALERTING_HELD:
 			return to->inband ? CALL_TONE_NONE : CALL_TONE_RINGING;
 		case TELEPHONY_CALL_WAITING:
 		case TELEPHONY_CALL_WAITING_HELD:
 			return CALL_TONE_WAITING;
+		case TELEPHONY_CALL_HELD:
+			return from->state == TELEPHONY_CALL_DIALING_HELD || from->state == TELEPHONY_CALL_ALERTING_HELD
+			               ? ended(false, to->cause)
+			               : CALL_TONE_NONE;
 		case TELEPHONY_CALL_ENDED:
 			/* A call that nobody answered here just stops ringing. One ACTIVE with a cause had
 			 * the network's announcement. */

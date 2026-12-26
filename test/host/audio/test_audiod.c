@@ -2338,6 +2338,18 @@ static void test_call_tone_causes(void) {
 	CHECK_INT(call_tone_for(&dialled, &rings), CALL_TONE_RINGING);
 	rings.inband = 1; /* the network's own */
 	CHECK_INT(call_tone_for(&dialled, &rings), CALL_TONE_NONE);
+	/* A second number while the first call is held. */
+	struct telephony_call second = {.state = TELEPHONY_CALL_DIALING_HELD}, held = {.state = TELEPHONY_CALL_HELD};
+	rings = (struct telephony_call){.state = TELEPHONY_CALL_ALERTING_HELD};
+	CHECK_INT(call_tone_for(&held, &second), CALL_TONE_NONE);
+	CHECK_INT(call_tone_for(&second, &rings), CALL_TONE_RINGING);
+	CHECK_INT(call_tone_for(&second, &held), CALL_TONE_NONE);
+	held.cause = 17;
+	CHECK_INT(call_tone_for(&rings, &held), CALL_TONE_BUSY);
+	second.state = TELEPHONY_CALL_ACTIVE;
+	CHECK_INT(call_tone_for(&second, &held), CALL_TONE_NONE);
+	rings.inband = 1;
+	CHECK_INT(call_tone_for(&second, &rings), CALL_TONE_NONE);
 	for (enum call_tone t = CALL_TONE_NONE + 1; t < CALL_TONES; t++) {
 		const struct call_tone_def *d = call_tone_def(t);
 		struct srt_reader r;

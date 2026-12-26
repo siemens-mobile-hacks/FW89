@@ -65,6 +65,13 @@ static const struct {
                 ALWAYS},
         {{"about/licenses", "settings.licenses", FW89_ICON_FILE_TEXT, "about", "licenses"}, ALWAYS},
         {{"apps", "settings.apps", FW89_ICON_SQUARES_FOUR, "apps", "manage"}, INSTALLED},
+#if UI_HAS_GSM
+        {{"phone", "phone.name", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
+        {{"phone/network", "phone.network", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
+        {{"phone/access", "phone.access_point", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
+        {{"phone/codes", "phone.codes", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
+        {{"phone/fixed", "phone.fixed", FW89_ICON_SIM_CARD, NULL, NULL}, ALWAYS},
+#endif
         {{"bluetooth", "settings.bluetooth", FW89_ICON_BLUETOOTH, NULL, NULL}, BLUETOOTH},
         {{"bluetooth/phone", "settings.bt_my", FW89_ICON_DEVICE_MOBILE, NULL, NULL}, BLUETOOTH},
 };

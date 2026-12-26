@@ -25,21 +25,13 @@ def walk(args, flash, sim):
             p.pos = 0
             p.await_line('telephony: SIM menu, 1 items')
             p.pos = p.log.stat().st_size
-        p.press('kp_enter:180')
-        p.await_line('ui: shown menu keys')
+        check(emu, 'serial', p.name, '--send', r'fw89 app-open simmenu\r', '--expect', 'app-open: OK',
+              '--timeout', '20')
         p.pos = p.log.stat().st_size
-        p.press('kp_multiply:180')  # Other
-        p.await_line('ui: shown menu keys', timeout=10)
-        p.pos = p.log.stat().st_size
-        p.press('down:180')  # past Terminal
-        p.await_line('ui: shown menu keys', timeout=10)
-        p.press('kp_enter:180')
-        if sim == 'none':
-            # About moves up when no SIM menu is available.
-            p.await_line('ui: shown about/about keys', timeout=15)
-        else:
-            p.await_line('ui: shown simmenu/simmenu keys', timeout=15)
-            p.shot(p.log.parent, 'menu')
+        p.press('down:180')
+        p.await_line('ui: shown simmenu/simmenu keys', timeout=15)
+        p.shot(p.log.parent, 'menu-' + sim)
+        if sim == 'virtual':
             for attempt in (1, 2):
                 p.pos = p.log.stat().st_size
                 p.press('kp_enter:180')

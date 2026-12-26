@@ -85,6 +85,9 @@ extern const uint8_t _stext[], _etext[], _sramfunc[], _eramfunc[];
 #if CRASH_EXIT
 extern const uint8_t _ssdram_text[], _esdram_text[];
 static struct exitflash g_flash;
+#ifdef CONFIG_DEBUG_FEATURES
+volatile bool fw89_crash_no_exit;
+#endif
 static struct exitlog_crash g_exit;
 static struct siesexit_exit g_record;
 static uint8_t g_last[LAST_BYTES];
@@ -431,6 +434,13 @@ static void open_exit(void) {
 	}
 	fw89_crash_info(info);
 	exitlog_fault(&g_record, &f);
+#ifdef CONFIG_DEBUG_FEATURES
+	if (fw89_crash_no_exit) {
+		fw89_crash_no_exit = false;
+		g_exit.step = "test";
+		return;
+	}
+#endif
 	g_exit.step = "flash";
 	if (exitflash_open(&g_flash, true) == 0)
 		exitlog_crash_begin(&g_exit, &g_flash.f, info, &g_record);
@@ -693,6 +703,7 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 		/* No EXIT: the log's last words may still reach /data. */
 		g.active = false;
 		hal_pmic_wdt_stop();
+		fw89_crash_stop_again();
 		up_irq_restore(flags);
 		return;
 	}

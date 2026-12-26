@@ -1,0 +1,285 @@
+/* SPDX-License-Identifier: MIT */
+/* The dialled, missed and received calls (doc/ui/README.md, "Call lists"). */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <fw89/fw89.h>
+#include <fw89/system/calls.h>
+
+enum { CALL, MESSAGE, ADD, DETAILS, DELETE, DELETE_ALL, CONTACTS, SHOW };
+#define ACTIONS (SHOW + CALLS_LISTS - 1)
+
+struct calls {
+	fw89_screen *s;
+	enum calls_list list;
+	int n; /* or a negative errno */
+	struct calls_entry e[CALLS_MAX];
+	char names[CALLS_MAX][49], subs[CALLS_MAX][64], text[160];
+	uint8_t actions[ACTIONS];
+};
+
+static const struct {
+	const char *id, *title, *none;
+} lists[CALLS_LISTS] = {
+        {"dialled", "calls.dialled", "calls.none_dialled"},
+        {"missed", "calls.missed", "calls.none_missed"},
+        {"received", "calls.received", "calls.none_received"},
+};
+
+static const char *who(const struct calls *c, unsigned i) {
+	return c->names[i][0]      ? c->names[i]
+	       : c->e[i].number[0] ? c->e[i].number
+	                           : fw89_tr("ui.call_anonymous");
+}
+
+static void length_text(char *buf, size_t len, uint32_t s) {
+	if (s >= 3600)
+		snprintf(buf, len, "%u:%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60),
+		        (unsigned)(s % 60));
+	else
+		snprintf(buf, len, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+}
+
+/* "14:41, 1:05" and "14:41, 3 calls". */
+static void sub_text(struct calls *c, unsigned i) {
+	char *buf = c->subs[i], length[16];
+	size_t len = sizeof(c->subs[i]);
+
+	fw89_format_when(buf, len, c->e[i].when, false);
+	if (c->e[i].seconds) {
+		length_text(length, sizeof(length), c->e[i].seconds);
+		snprintf(buf + strlen(buf), len - strlen(buf), ", %s", length);
+	}
+	if (c->list == CALLS_MISSED && c->e[i].times > 1) {
+		strncat(buf, ", ", len - strlen(buf) - 1);
+		fw89_trn("calls.times", c->e[i].times, buf + strlen(buf), len - strlen(buf));
+	}
+}
+
+static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct calls *c = fw89_screen_ctx(s);
+
+	r->label = who(c, i);
+	r->sub = c->subs[i];
+	r->flags = FW89_ROW_DATA;
+}
+
+static void build(fw89_screen *s) {
+	struct calls *c = fw89_screen_ctx(s);
+	struct calls_entry first = c->e[0];
+	char pill[8];
+
+	c->n = calls_read(c->list, c->e);
+	fw89_title(s, fw89_tr(lists[c->list].title));
+	snprintf(pill, sizeof(pill), "%u/%u", (unsigned)c->list + 1, (unsigned)CALLS_LISTS);
+	fw89_title_pill(s, pill);
+	if (c->n <= 0) {
+		fw89_empty(s, FW89_ICON_CLOCK, fw89_tr(c->n ? "calls.unreadable" : lists[c->list].none),
+		        NULL);
+		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	for (int i = 0; i < c->n; i++) {
+		c->names[i][0] = 0;
+		if (c->e[i].number[0])
+			fw89_contact_find(c->e[i].number, c->names[i], sizeof(c->names[i]), NULL);
+		sub_text(c, (unsigned)i);
+	}
+	fw89_list(s, (unsigned)c->n, FW89_ROW_DOUBLE, row, 0);
+	/* A call since: it is at the top, and the green key repeats it. */
+	if (first.when != c->e[0].when || strcmp(first.number, c->e[0].number))
+		fw89_list_set_focus(s, 0);
+	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void show(struct calls *c, enum calls_list list) {
+	c->list = list;
+	memset(&c->e[0], 0, sizeof(c->e[0]));
+	fw89_screen_rebuild(c->s);
+}
+
+static void call(fw89_screen *s, unsigned i) {
+	struct calls *c = fw89_screen_ctx(s);
+
+	if (c->e[i].number[0])
+		fw89_dial(c->e[i].number);
+	else
+		fw89_error(fw89_tr("calls.withheld"));
+}
+
+static void deleted(fw89_screen *s, bool yes, int i) {
+	struct calls *c = fw89_screen_ctx(s);
+
+	if (!yes)
+		return;
+	unsigned focus = fw89_list_focus(s);
+	if (calls_delete(c->list, i))
+		fw89_error(fw89_tr("tools.failed"));
+	memset(&c->e[0], 0, sizeof(c->e[0]));
+	fw89_screen_rebuild(s);
+	if (i >= 0 && c->n > 0)
+		fw89_list_set_focus(s, focus < (unsigned)c->n ? focus : (unsigned)c->n - 1);
+}
+
+static void delete_one(fw89_screen *s, bool yes) {
+	deleted(s, yes, (int)fw89_list_focus(s));
+}
+
+static void delete_all(fw89_screen *s, bool yes) {
+	deleted(s, yes, -1);
+}
+
+static void details(fw89_screen *s, unsigned i) {
+	struct calls *c = fw89_screen_ctx(s);
+	const struct calls_entry *e = &c->e[i];
+	char length[16];
+	size_t len = sizeof(c->text);
+
+	fw89_format_when(c->text, len, e->when, true);
+	if (e->seconds) {
+		length_text(length, sizeof(length), e->seconds);
+		snprintf(c->text + strlen(c->text), len - strlen(c->text), "\n%s: %s",
+		        fw89_tr("calls.length"), length);
+	} else if (c->list == CALLS_DIALLED) {
+		snprintf(c->text + strlen(c->text), len - strlen(c->text), "\n%s",
+		        fw89_tr("calls.not_connected"));
+	}
+	strncat(c->text, "\n", len - strlen(c->text) - 1);
+	fw89_trn("calls.times", e->times, c->text + strlen(c->text), len - strlen(c->text));
+	struct fw89_dialog d = {.icon = FW89_ICON_CLOCK,
+	        .title = fw89_tr(lists[c->list].title),
+	        .name = who(c, i),
+	        .meta = c->names[i][0] ? e->number : NULL,
+	        .text = c->text,
+	        .right = fw89_tr("ui.done")};
+	fw89_dialog_show(s, &d);
+}
+
+static void ask(fw89_screen *s, const char *title, const char *name,
+        void (*done)(fw89_screen *, bool)) {
+	struct fw89_dialog d = {.icon = FW89_ICON_TRASH,
+	        .tone = FW89_TONE_DANGER,
+	        .title = title,
+	        .name = name,
+	        .left = fw89_tr("calls.delete"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = done};
+	fw89_dialog_show(s, &d);
+}
+
+static void chosen(fw89_screen *s, int index) {
+	struct calls *c = fw89_screen_ctx(s);
+	unsigned i = c->n > 0 ? fw89_list_focus(s) : 0;
+	char arg[8 + FW89_NUMBER_MAX];
+
+	if (index < 0)
+		return;
+	uint8_t action = c->actions[index];
+	switch (action) {
+	case CALL:
+		call(s, i);
+		break;
+	case MESSAGE:
+	case ADD:
+		snprintf(arg, sizeof(arg), "%s:%s", action == ADD ? "add" : "to", c->e[i].number);
+		if (fw89_app_start(action == ADD ? "contacts" : "messages", arg))
+			fw89_error(fw89_tr("tools.failed"));
+		break;
+	case DETAILS:
+		details(s, i);
+		break;
+	case DELETE:
+		ask(s, fw89_tr("calls.delete_ask"), who(c, i), delete_one);
+		break;
+	case DELETE_ALL:
+		ask(s, fw89_tr("calls.delete_all_ask"), fw89_tr(lists[c->list].title), delete_all);
+		break;
+	case CONTACTS:
+		fw89_app_start("contacts", NULL);
+		break;
+	default:
+		show(c, action - SHOW);
+	}
+}
+
+static void options(fw89_screen *s) {
+	struct calls *c = fw89_screen_ctx(s);
+	const char *items[ACTIONS];
+	unsigned n = 0, i = c->n > 0 ? fw89_list_focus(s) : 0;
+	const char *title = c->n > 0 ? who(c, i) : fw89_tr("ui.options");
+
+	if (c->n > 0) {
+		if (c->e[i].number[0]) {
+			items[n] = fw89_tr("ui.call"), c->actions[n++] = CALL;
+			items[n] = fw89_tr("contacts.message"), c->actions[n++] = MESSAGE;
+			if (!c->names[i][0])
+				items[n] = fw89_tr("contacts.add_number"), c->actions[n++] = ADD;
+		}
+		items[n] = fw89_tr("calls.details"), c->actions[n++] = DETAILS;
+		items[n] = fw89_tr("calls.delete"), c->actions[n++] = DELETE;
+	}
+	/* What the left and right keys do. */
+	for (unsigned l = 0; l < CALLS_LISTS; l++)
+		if (l != c->list)
+			items[n] = fw89_tr(lists[l].title), c->actions[n++] = (uint8_t)(SHOW + l);
+	if (c->n > 0)
+		items[n] = fw89_tr("calls.delete_all"), c->actions[n++] = DELETE_ALL;
+	items[n] = fw89_tr("contacts.name"), c->actions[n++] = CONTACTS;
+	fw89_sheet(s, title, items, n, 0, chosen);
+}
+
+static bool key(fw89_screen *s, const struct fw89_key *k) {
+	struct calls *c = fw89_screen_ctx(s);
+
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	switch (k->role) {
+	case FW89_ROLE_SOFT_LEFT:
+		options(s);
+		return true;
+	case FW89_ROLE_LEFT:
+		show(c, (c->list + CALLS_LISTS - 1) % CALLS_LISTS);
+		return true;
+	case FW89_ROLE_RIGHT:
+		show(c, (c->list + 1) % CALLS_LISTS);
+		return true;
+	case FW89_ROLE_SEND:
+		if (c->n > 0)
+			call(s, fw89_list_focus(s));
+		return true;
+	default:
+		return false;
+	}
+}
+
+static const struct fw89_screen_def def = {
+        .id = "calls", .build = build, .activate = call, .key = key};
+
+static int create(fw89_app *app) {
+	struct calls *c = calloc(1, sizeof(*c));
+
+	if (!c)
+		return -ENOMEM;
+	fw89_app_set_data(app, c);
+	c->s = fw89_screen_push(app, &def, c);
+	return c->s ? 0 : -ENOMEM;
+}
+
+static void open_list(fw89_app *app, const char *arg) {
+	for (unsigned l = 0; l < CALLS_LISTS; l++)
+		if (!strcmp(arg, lists[l].id))
+			show(fw89_app_data(app), l);
+}
+
+static void destroy(fw89_app *app) {
+	free(fw89_app_data(app));
+}
+
+const struct fw89_app_def fw89_app_calls = {.id = "calls",
+        .name = "calls.name",
+        .icon = FW89_ICON_CLOCK,
+        .create = create,
+        .open = open_list,
+        .destroy = destroy};

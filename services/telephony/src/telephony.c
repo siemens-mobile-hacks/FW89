@@ -93,10 +93,12 @@
 #include <safefile/safefile.h>
 #include <settings/settings.h>
 #include <telephony/telephony.h>
+#include <telephony/network.h>
 
 #include <siegsm/l1.h>
 #include "config.h"
 #include "diag.h"
+#include "network.h"
 #include "status.h"
 
 #define APP "both"
@@ -194,37 +196,42 @@ static const char *transmit_why;
 static unsigned int transmit_block;
 static int transmit_err;
 
-/* The location update follows whether this session may transmit: an existing configuration's
- * line is turned over when it says the other. Any other text stays the user's. */
-static void update_config_lupd(const char *path) {
-	static const char yes[] = "\n location-updating\n", no[] = "\n no location-updating\n";
+int telephony_config_line(const char *path, const char *from, const char *to) {
 	/* static: fw89_main's 8 KiB stack can't hold them (its TLS block at the base was overwritten) */
 	static char text[2048], out[2048 + 4];
 	ssize_t n;
 	int fd;
 
 	if ((fd = open(path, O_RDONLY)) < 0)
-		return;
+		return -errno;
 	n = read(fd, text, sizeof(text) - 1);
 	close(fd);
-	if (n <= 0 || n == (ssize_t)sizeof(text) - 1)
-		return;
+	if (n <= 0 || n >= (ssize_t)sizeof(text) - 4)
+		return -EFBIG;
 	text[n] = '\0';
-	const char *from = transmit ? no : yes, *to = transmit ? yes : no;
 	char *at = strstr(text, from);
 	if (!at)
-		return;
+		return -ENOENT;
 	size_t head = (size_t)(at - text), len = (size_t)n - head - strlen(from);
 
 	memcpy(out, text, head);
 	memcpy(out + head, to, strlen(to));
 	memcpy(out + head + strlen(to), at + strlen(from), len);
-	int ret = safefile_replace(path, out, head + strlen(to) + len);
-	printf("telephony: location updating of %s %s %d\n", path, transmit ? "on" : "off", ret);
+	return safefile_replace(path, out, head + strlen(to) + len);
+}
+
+/* The location update follows whether this session may transmit: an existing configuration's
+ * line is turned over when it says the other. Any other text stays the user's. */
+static void update_config_lupd(const char *path) {
+	static const char yes[] = "\n location-updating\n", no[] = "\n no location-updating\n";
+	int ret = telephony_config_line(path, transmit ? no : yes, transmit ? yes : no);
+
+	if (ret != -ENOENT)
+		printf("telephony: location updating of %s %s %d\n", path, transmit ? "on" : "off", ret);
 }
 
 static int default_config(const char *path) {
-	/* static, as in update_config_lupd() */
+	/* static, as in telephony_config_line() */
 	static char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS + 4];
 	size_t len = (size_t)snprintf(text, sizeof(text), DEFAULT_CONFIG, config_imei(),
 	                              transmit ? "" : "no ");
@@ -625,13 +632,14 @@ static int report_start(void) {
 }
 
 /* Key 2, "transmit", was the switch of Developer until 2026-12-21: a kept "off" is ignored. */
-enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY, KEY_SMS_REFERENCE };
+enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY, KEY_SMS_REFERENCE, KEY_ACCESS };
 
 static const struct settings_key keys[] = {
 	SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true),
 	SETTINGS_KEY_BOOL(KEY_OLD_TRANSMIT, "transmit", true),
 	SETTINGS_KEY_BOOL(KEY_RECEIVE_ONLY, "receive_only", false),
 	SETTINGS_KEY_INT(KEY_SMS_REFERENCE, "sms_reference", -1, -1, 255),
+	SETTINGS_KEY_BLOB(KEY_ACCESS, "access_point", "", 0, sizeof(struct telephony_access)),
 };
 
 static const struct settings_ns telephony_ns = {
@@ -674,10 +682,28 @@ int telephony_sms_reference_keep(uint8_t last) {
 	return ret;
 }
 
+int telephony_access_kept(struct telephony_access *out) {
+	pthread_mutex_lock(&set_lock);
+	size_t n = settings(false) ? settings_get_blob(set, KEY_ACCESS, out, sizeof(*out)) : 0;
+	pthread_mutex_unlock(&set_lock);
+	return n == sizeof(*out) && !out->name[sizeof(out->name) - 1] &&
+	       !out->user[sizeof(out->user) - 1] && !out->password[sizeof(out->password) - 1];
+}
+
+int telephony_access_keep(const struct telephony_access *a) {
+	pthread_mutex_lock(&set_lock);
+	int ret = settings(true) ? settings_set_blob(set, KEY_ACCESS, a ? a : (const void *)"",
+	                                   a ? sizeof(*a) : 0) :
+	                           -errno;
+	pthread_mutex_unlock(&set_lock);
+	return ret;
+}
+
 /* When a layer 1 that did not come up after a DSP restart is tried again (now_ms()), or 0. */
 #define DSP_RETRY_MS 10000u
 static uint64_t dsp_retry_ms;
 static atomic_bool dsp_retry_off; /* the radio was switched by hand: not tried again */
+static atomic_bool switched_off;  /* telephony_radio_off() */
 
 int telephony_radio_user(bool on) {
 	int ret;
@@ -793,6 +819,11 @@ int telephony_radio(bool on) {
 	return l1_radio(on);
 }
 
+int telephony_radio_off(uint32_t detach_ms) {
+	atomic_store(&switched_off, true);
+	return l1_radio_off(detach_ms);
+}
+
 bool telephony_radio_on(void) {
 	return l1_radio_on();
 }
@@ -818,7 +849,8 @@ static void dsp_restarted(void *ctx, enum dsp_restart_event event, enum dsp_rest
 }
 
 static int dsp_retry(void) {
-	if (atomic_exchange(&dsp_retry_off, false) || !dsp_retry_ms || l1_radio_on()) {
+	if (atomic_exchange(&dsp_retry_off, false) || atomic_load(&switched_off) || !dsp_retry_ms ||
+	        l1_radio_on()) {
 		dsp_retry_ms = 0;
 		return -1;
 	}
@@ -843,7 +875,7 @@ int telephony_dsp_poll(void) {
 
 	if (event < 0)
 		return dsp_retry();
-	if (!l1_radio_on()) {
+	if (!l1_radio_on() || atomic_load(&switched_off)) {
 		dsp_event = -1;
 		return dsp_retry();
 	}
@@ -852,7 +884,7 @@ int telephony_dsp_poll(void) {
 	fflush(stdout);
 	atomic_store(&dsp_retry_off, false);
 	int off = l1_radio(false);
-	int on = l1_radio(true);
+	int on = atomic_load(&switched_off) ? -ESHUTDOWN : l1_radio(true);
 
 	/* The restart that the layer's stop or start made is part of this one. */
 	dsp_event = -1;
@@ -901,6 +933,7 @@ int telephony_start(void) {
 		telephony_status_start(true);
 		goto out;
 	}
+	telephony_network_start(config_path);
 	stack_pid = getpid();
 	osmo_port_set_exit_hook(app_exited);
 	/* Before the app's first allocation; without it the stack runs on the heap alone. */

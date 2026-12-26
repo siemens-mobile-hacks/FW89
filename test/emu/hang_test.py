@@ -48,12 +48,16 @@ WAYS = {
     'irq': (r'panic', None, [r', in an interrupt\n']),
     'busy': (r'panic', 'hang-busy', [THREAD + 'hang-writer\n']),
     'flash': (r'panic', 'hang-flash', [r'Data abort']),
+    # The hang's report has no place in EXIT and returns: the crash after it stops everything again,
+    # has its report, and until then nothing raised the charge gate. The watchdog's thread has ended
+    # by then, and the PMIC cuts the dump's end off: the hang had the last lease.
+    'noexit': (r'panic', 'hang-noexit', [r'hang: gate=0\n', r'crash: stopped radio=\d sim=\d charge=0']),
 }
-PARTS = {'hang': 'loop block starve masked', 'panic': 'abort assert nested overflow badsp irq',
+PARTS = {'hang': 'loop block starve masked noexit', 'panic': 'abort assert nested overflow badsp irq',
          'flash': 'busy flash', 'sleep': 'sleep'}
 # The least a whole report has, in bytes: a panic also has the log and NuttX's dump, unless the
 # report itself faulted.
-SIZE = {'nested': 3000, **{way: 4500 for way in PARTS['hang'].split()}}
+SIZE = {'nested': 3000, **{way: 4500 for way in PARTS['hang'].split()}, 'noexit': 3000}
 SIZE_PANIC = 9000
 FUNCTION = {'overflow': 'overflow_thread'}
 
@@ -146,7 +150,7 @@ def check_report(phone, way, n, failures):
     text = saved(phone, n)
     for what in [rf'\nkind: {kind}', rf'\ntask: {task or "[^ ]+"} pid -?\d+', r'\npc [0-9a-f]{8} lr ',
                  r'\nr0  [0-9a-f]{8}', r'\nlast lines:\n' + logs.STAMP, r'\nthreads:\n',
-                 *([] if way == 'nested' else [THREAD + 'watchdog\n']),
+                 *([] if way in ('nested', 'noexit') else [THREAD + 'watchdog\n']),
                  *([] if way == 'badsp' else [r'\nstack [0-9a-f]{8}-[0-9a-f]{8}, \d+ words from sp']),
                  *([] if way in ('badsp', 'nested') else [r'\ncalls: [0-9a-f]{8}']), *wanted]:
         if not re.search(what, text):

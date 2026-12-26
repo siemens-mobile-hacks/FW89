@@ -47,20 +47,32 @@ struct power_battery_cutoffs cutoff_start(
 	return c;
 }
 
-struct power_battery_cutoffs cutoff_learn(const struct power_battery_profile *p,
-        struct power_battery_cutoffs now, int drop, unsigned int band, unsigned int pcl, int dk) {
+/* The loaded cut-off a drop asks for: a burst's at full power. -1: it says nothing. */
+static int wanted(const struct power_battery_profile *p, const struct cutoff_drop *d) {
 	const struct power_battery_adapt *a = &p->adapt;
 
-	if (!a->loaded_mv || band > 3)
-		return now;
-	bool low_band = band == 0 || band == 3;
-	unsigned int row = low_band ? 0 : band;
-	/* Level 5 is the highest of 900 and 850, 0 (and 1900's 30 and 31) of the others; 2 dB a level. */
-	unsigned int k = low_band ? (pcl > 5 ? pcl - 5 : 0) : pcl >= 29 ? 0 : pcl;
+	if (!a->loaded_mv || d->band > 3)
+		return -1;
+	bool low_band = d->band == 0 || d->band == 3;
+	unsigned int row = low_band ? 0 : d->band;
+	/* Level 5 is the highest of 900 and 850, 0 (and 1900's 30 and 31) of the others; 2 dB each. */
+	unsigned int k = low_band ? (d->pcl > 5 ? d->pcl - 5 : 0) : d->pcl >= 29 ? 0 : d->pcl;
 
-	int loaded = now.loaded;
-	if (k < LEVELS && drop >= DROP_MIN && drop < a->drop_max[row])
-		loaded = BURST_MIN_MV + drop * a->drop[row][0] / a->drop[row][k];
+	if (k >= LEVELS || d->mv < DROP_MIN || d->mv >= a->drop_max[row])
+		return -1;
+	return BURST_MIN_MV + d->mv * a->drop[row][0] / a->drop[row][k];
+}
+
+struct power_battery_cutoffs cutoff_learn(const struct power_battery_profile *p,
+        struct power_battery_cutoffs now, const struct cutoff_drop *d, int dk) {
+	const struct power_battery_adapt *a = &p->adapt;
+
+	if (!a->loaded_mv || d->band > 3)
+		return now;
+	unsigned int row = d->band == 3 ? 0 : d->band;
+	int loaded = wanted(p, d);
+	if (loaded < 0)
+		loaded = now.loaded;
 	if (loaded < BURST_MIN_MV + a->drop_low[row])
 		loaded = (7 * now.loaded + loaded) / 8;
 	if (loaded < p->cutoff_floor_mv)
@@ -71,6 +83,35 @@ struct power_battery_cutoffs cutoff_learn(const struct power_battery_profile *p,
 	if (idle < a->idle_min_mv || idle > a->idle_max_mv)
 		idle = p->cutoff_mv;
 	return (struct power_battery_cutoffs){(uint16_t)idle, (uint16_t)loaded};
+}
+
+static bool in_order(int a, int b, int c) {
+	return (a <= b && b <= c) || (c <= b && b <= a);
+}
+
+/* The index of the middle one. */
+static unsigned int middle(const int v[CUTOFF_LAST]) {
+	return in_order(v[0], v[1], v[2]) ? 1 : in_order(v[1], v[0], v[2]) ? 0 : 2;
+}
+
+void cutoff_drop_add(struct cutoff_follow *f, struct cutoff_drop drop) {
+	f->drop[f->drops++ % CUTOFF_LAST] = drop;
+}
+
+bool cutoff_follow(struct cutoff_follow *f, const struct power_battery_profile *p,
+        struct power_battery_cutoffs *c, int dk, struct cutoff_drop *used) {
+	int want[CUTOFF_LAST];
+
+	f->dk[f->temps++ % CUTOFF_LAST] = dk;
+	if (f->drops < CUTOFF_LAST || f->temps < CUTOFF_LAST)
+		return false;
+	for (unsigned int i = 0; i < CUTOFF_LAST; i++)
+		want[i] = wanted(p, &f->drop[i]);
+	const struct cutoff_drop *d = &f->drop[middle(want)];
+	*c = cutoff_learn(p, *c, d, f->dk[middle(f->dk)]);
+	if (used)
+		*used = *d;
+	return true;
 }
 
 int32_t cutoff_pack(struct power_battery_cutoffs c) {

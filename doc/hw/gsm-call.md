@@ -182,6 +182,40 @@ camp state, SI3 and access barring. This source trace cannot establish
 whether an absent card reaches camp on either board, or whether an
 operator will accept the request. There was no radio test.
 
+## Lists of calls
+
+EL71. The stock keeps dialled, missed and received calls in storages 7, 8 and 9, with an order table
+of 38 entries (`A099E482`).
+
+- A number that is there already moves to the top and is counted instead of standing twice (`A0A85062`,
+  `A0A85430`).
+- A record says how the call ended: missed, busy, rejected, released, connected or interrupted
+  (`A08FEAE0`, `A08FEEF4`). A call that the user rejected goes to the received ones, not to the missed.
+- The green key on the idle screen opens the lists (`CruiList_Open`, `A0802200`, from the idle screen's key
+  handler `A0672002`, case 5). Their options menu has eight rows (`A0A8CCC8`).
+
+## A second outgoing call
+
+EL71. The menu of an active call has an entry that opens an empty dial input (`DialInput_OpenEmpty`, from
+`CallUI_ActiveCall_OnMenuKey`, `A0666DEA`); the request then goes the way of any other
+(`CCALA_StartOutgoingCall`, `A09C0B60`), which refuses only while another dial is pending. Swap
+(`CCAL_SwapCalls`), join (`CallUI_JoinConference`) and hang up are in the same menu. When a call ends and
+one is still held, with none active or being dialled, `CallUI_OnCallReleased` (`A05BCE5A`) asks *Return to
+held call?* (text 0x2F8, `CallUI_AskReturnToHeldCall`, `A0663E86`).
+
+## Automatic answer
+
+EL71. It is a setting of the *Headset* and *Car Kit* profiles (menus `A07DADAA`, `A07DADA0`; toggle
+`A064119C`), off from the factory.
+
+- Only a **wired** accessory answers (`A065E840` compares the transport with 2). The object that is
+  created for a wired one has that transport (`WAC_Create`, `A066313C`), a Bluetooth one has 0
+  (`BAC_Create`, `A0659A8A`).
+- The timer runs 0x94F ticks, 11.0 s, from the incoming call (`A065E5EA`). It stops when the call changes
+  and isn't started when the ring tones are off.
+- Then the call is answered as with the key (`CCALA_AnswerCall`, from `A065E622`), and an information tone
+  (sound 0x25) plays 0.25 s later.
+
 ## SMS transaction release on EL71
 
 Ghidra on EL71 v45 identifies the four GBS processes by their creation

@@ -23,6 +23,8 @@
 
 /* Driven at least once: other boards may use the pin for something else. */
 static bool driven;
+/* A crash put the gate low: it stays low until the reset. */
+static volatile bool crashed;
 
 void hal_pmic_charge_uc_low(void) {
 	driven = true;
@@ -30,8 +32,13 @@ void hal_pmic_charge_uc_low(void) {
 }
 
 void hal_pmic_charge_uc_high(void) {
-	driven = true;
-	GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_HIGH;
+	if (!crashed) {
+		driven = true;
+		GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_HIGH;
+	}
+	/* Also when the crash came between the test and the write. */
+	if (crashed)
+		hal_pmic_charge_uc_crash_low();
 }
 
 bool hal_pmic_charge_uc_is_high(void) {
@@ -39,6 +46,7 @@ bool hal_pmic_charge_uc_is_high(void) {
 }
 
 void hal_pmic_charge_uc_crash_low(void) {
+	crashed = true;
 	if (driven)
 		GPIO_PIN(FW89_GPIO_PM_CHARGE_UC) = CHARGE_UC_OUT_LOW;
 }
