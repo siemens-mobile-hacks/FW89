@@ -18,6 +18,11 @@
  *   returns=1|0   a wireless output that has gone comes back: the music waits for it
  *   fail=N:ERRNO  the DSP fails from N frames on, inside a FLAC frame too
  *   passthrough=N the output takes a file's own AAC frames up to N bit/s (0: none)
+ *   queue=N       before play: the output queues N blocks and gives back what isn't heard yet; no
+ *                 direct output
+ *   heard=N       lets that output take N frames, waits until its queue is full again behind them
+ *                 (or the track has ended), and prints how many it has
+ *   volume=N      eq=N (dB in every band)
  *   output=0|1    the loudspeaker or the wired headset
  *   call=1|0      a call begins or ends
  *   clear         forgets what the output has collected so far
@@ -37,6 +42,7 @@ void mp3model_init(unsigned refuse_every);
 void aacmodel_init(unsigned refuse_every, const char *dump_path);
 void fakedirect_ops(struct player_out_ops *ops);
 void fakedirect_fail(size_t frames, int err);
+void fakedirect_unready(size_t from, size_t to);
 void fakedirect_passthrough(unsigned int limit);
 
 #define WAIT_MS 60000
@@ -140,6 +146,7 @@ int main(int argc, char **argv) {
 	ops.direct_granule = sink_granule;
 	ops.direct_end = sink_end;
 	ops.voice = voice;
+	fakeout_queue_ops(&ops);
 	fakeout_init(&fo, 640, false);
 	for (unsigned int s = 0; s <= AUDIOD_STEPS; s++)
 		pc.step_db10[0][s] = pc.step_db10[1][s] =
@@ -185,6 +192,25 @@ int main(int argc, char **argv) {
 			fakedirect_fail(n, e ? -atoi(e + 1) : 0);
 		} else if (IS("passthrough")) {
 			fakedirect_passthrough((unsigned int)n);
+		} else if (IS("queue")) {
+			fakedirect_unready(0, SIZE_MAX);
+			fo.depth = n * fo.block / 2;
+		} else if (IS("heard")) {
+			fakeout_hear(&fo, n);
+			err = -1;
+			for (int w = 0; err && w < WAIT_MS; w += 5)
+				if (collected(&fo) + fo.block / 2 > n + fo.depth || (fo.starts && stopped(&fo)))
+					err = 0;
+				else
+					sleep_ms(5);
+			printf("queued=%zu\n", collected(&fo) - n);
+		} else if (IS("volume")) {
+			err = player_set_volume(p, (unsigned int)n);
+		} else if (IS("eq")) {
+			int8_t gains[AUDIOD_EQ_BANDS];
+
+			memset(gains, arg ? atoi(arg) : 0, sizeof(gains));
+			err = player_set_eq(p, AUDIOD_EQ_CUSTOM, gains);
 		} else if (IS("output")) {
 			err = player_set_output(p, (unsigned int)n);
 		} else if (IS("call")) {
@@ -218,6 +244,7 @@ int main(int argc, char **argv) {
 			fakeout_unlimit(&fo);
 		} else if (IS("idle")) {
 			fakeout_unlimit(&fo);
+			fakeout_hear(&fo, SIZE_MAX);
 			err = player_wait_idle(p, 20000);
 		} else if (IS("clear")) {
 			pthread_mutex_lock(&fo.mu);
@@ -227,6 +254,8 @@ int main(int argc, char **argv) {
 			fprintf(stderr, "unknown command %s\n", argv[i]);
 			return 2;
 		}
+		if (!IS("heard") && !IS("play") && !IS("stopped"))
+			fakeout_step(&fo);
 		player_status(p, &st);
 		printf("%.*s=%d state=%u track=%u rate=%u position=%u duration=%u next=%u\n", (int)len, argv[i],
 		        err, st.state, (unsigned)st.track, (unsigned)st.out_rate, (unsigned)st.position_ms,

@@ -119,6 +119,11 @@ add_test(NAME audiod.seq
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(audiod.seq PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
 
+add_executable(test_lead test_lead.c)
+target_include_directories(test_lead PRIVATE "${FW89_ROOT}/services/audiod/src")
+target_compile_options(test_lead PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(test_lead PRIVATE ${FW89_SANITIZE})
+add_test(NAME audiod.lead COMMAND test_lead)
 add_executable(test_headset test_headset.c "${FW89_ROOT}/services/audiod/src/headset.c")
 target_include_directories(test_headset PRIVATE "${FW89_ROOT}/services/audiod/include"
 	"${FW89_ROOT}/services/bluetooth/include")

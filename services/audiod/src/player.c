@@ -31,6 +31,8 @@
 #define FEED_FILL_MS  600  /* the video thread can be decoding a picture before it feeds us */
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
+#define QUEUE_LOW_MS  25     /* below this much in the output's queue a block goes out unfinished */
+#define EQ_PAST       40u    /* blocks whose EQ state is kept, more than the output takes back */
 struct jq_entry {
 	uint16_t words; /* JQ_WRAP: the next entry is at the start */
 	uint16_t head, frames;
@@ -124,6 +126,13 @@ struct player {
 	int16_t *ring;
 	size_t ring_frames;
 	uint64_t wr, rd;
+	/* The ring keeps the frames from `back` on that the output may give back, up to `hold`. Nothing
+	 * before a mark, a flush, silence or a beep comes back. */
+	uint64_t back;
+	size_t hold;
+	bool drop; /* flushed: what the output holds isn't wanted either */
+	int32_t eq_past[EQ_PAST][AUDIOD_EQ_BANDS][2][4]; /* the EQ's state before each block */
+	uint32_t n_blk;
 	struct mark marks[MARKS];
 	unsigned int n_marks;
 	bool eos;
@@ -165,6 +174,8 @@ struct player {
 	bool delivering;
 	pthread_cond_t ev_cv; /* delivering cleared */
 	struct player_stats st;
+	struct player_levels lv;
+	uint32_t lv_t0;
 
 	/* Direct output (doc/mp3-dsp.md): the DSP synthesizes and plays MP3 granules itself. The
 	 * job queue holds the granules of the ring's direct frames, entries of struct jq_entry and
@@ -178,6 +189,7 @@ struct player {
 	bool no_direct;
 	bool try_direct; /* the sink is back: the next start may go direct again */
 	bool run_direct;
+	bool run_live; /* started with a short queue (player_out_ops.live) */
 	unsigned int run_channels; /* the FIFO's, while run_direct */
 	unsigned int sink; /* the wireless sink's rate since playback started on it, 0 */
 	/* It has gone for a moment, as the user asked (player_config.sink_returns). */
@@ -251,11 +263,16 @@ static void emit(struct player *p, uint16_t type, const struct audiod_msg *m, si
 
 /* Delivers queued events; called with the lock held, which it drops around each callback.
  * Several threads deliver: one callback at a time keeps the events in order, and a caller
- * returns only once its own events have been delivered. Returns whether it dropped the lock. */
+ * returns only once its own events have been delivered. The player's own threads don't wait for
+ * another thread's callback, which may be below the UI: that thread delivers theirs too. Returns
+ * whether it dropped the lock. */
 static bool deliver(struct player *p) {
 	bool dropped = false;
+	bool own = pthread_equal(pthread_self(), p->out_th) || pthread_equal(pthread_self(), p->dec_th);
 
 	while (p->n_ev || p->delivering) {
+		if (p->delivering && own)
+			break;
 		dropped = true;
 		if (p->delivering) {
 			pthread_cond_wait(&p->ev_cv, &p->mu);
@@ -336,8 +353,15 @@ static int dec_errno(long e) {
 
 /* --- Ring ------------------------------------------------------------------------------------ */
 
+/* Played frames the output may still give back. */
+static size_t held(const struct player *p) {
+	uint64_t n = p->rd - p->back;
+
+	return n < p->hold ? (size_t)n : p->hold;
+}
+
 static size_t ring_free(const struct player *p) {
-	return p->ring_frames - (size_t)(p->wr - p->rd);
+	return p->ring_frames - (size_t)(p->wr - p->rd) - held(p);
 }
 
 static void ring_put(struct player *p, const int16_t *f, size_t n) {
@@ -411,7 +435,7 @@ static void jq_pop(struct player *p, const struct jq_entry *e) {
 	p->jq_rd += (sizeof(*e) + (e->job ? e->words * 2u : 0u) + 3u) & ~(size_t)3;
 }
 
-static unsigned required_rate(struct player *p) {
+static unsigned required_rate(const struct player *p) {
 	unsigned rate = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
 	return rate ? rate : p->cfg.out->fixed_rate;
 }
@@ -501,6 +525,7 @@ static void pass_marks(struct player *p) {
 		p->pi = m.pi;
 		p->pos_frame = m.at;
 		p->pos_ms = m.ms;
+		p->back = p->rd;
 		if (m.announce) {
 			pthread_cond_signal(&p->dec_cv);
 			emit_track(p, &p->pi, m.gapless);
@@ -560,7 +585,8 @@ static void dec_fill_check(struct player *p, unsigned int rate) {
 
 static void flush_ring(struct player *p) {
 	p->gen++;
-	p->wr = p->rd;
+	p->wr = p->back = p->rd;
+	p->drop = p->running;
 	p->jq_rd = p->jq_wr;
 	p->n_marks = 0;
 	p->eos = false;
@@ -576,7 +602,11 @@ static uint32_t position_ms(const struct player *p) {
 		return midi_player_position_ms(p->midi);
 	if (!p->pi.out_rate)
 		return 0;
-	return p->pos_ms + (uint32_t)((p->rd - p->pos_frame) * 1000 / p->pi.out_rate);
+	/* What is heard, not what the output's queue holds. */
+	uint64_t ahead = p->hold && p->running ? p->cfg.out->queued(p->cfg.out_ctx) / 2 : 0;
+	uint64_t played = p->rd - p->pos_frame;
+
+	return p->pos_ms + (uint32_t)((played > ahead ? played - ahead : 0) * 1000 / p->pi.out_rate);
 }
 
 /* --- Tracks ---------------------------------------------------------------------------------- */
@@ -796,7 +826,7 @@ static void *decode_main(void *arg) {
 		}
 		uint32_t gen = p->gen, t0 = audiod_now_us();
 		p->jq_end = p->jq_rd + p->jq_bytes;
-		uint32_t wait = t->feed ? audiod_feed_wait_us(t->feed) : 0;
+		uint32_t wait = t->feed ? audiod_feed_wait_us(t->feed) : acache_waited_ms(p->cache) * 1000u;
 		size_t out = 0;
 
 		/* Reserve below the write cursor's wrap point while holding the
@@ -847,14 +877,12 @@ static void *decode_main(void *arg) {
 		pthread_cond_broadcast(&p->busy_cv);
 		uint32_t t1 = audiod_now_us();
 		p->st.decode_us += t1 - t0;
-		/* Exclude time blocked on the writer. A background feed refill
+		/* Exclude time blocked on the writer or the card. A background feed refill
 		   can also spend most of the window preempted by video. Charging
 		   either wait as work can demote the next urgent refill. */
 		uint32_t busy = t1 - t0;
-		if (t->feed) {
-			wait = audiod_feed_wait_us(t->feed) - wait;
-			busy = background || wait >= busy ? 0 : busy - wait;
-		}
+		wait = (t->feed ? audiod_feed_wait_us(t->feed) : acache_waited_ms(p->cache) * 1000u) - wait;
+		busy = (background && t->feed) || wait >= busy ? 0 : busy - wait;
 		dec_overload(p, t1, busy, t->out_rate);
 		if (gen != p->gen || t != p->cur) {
 			p->jq_put = p->jq_wr;
@@ -1073,10 +1101,76 @@ static bool match_rate(struct player *p) {
 	return true;
 }
 
+/*
+ * What the output has queued and the DSP hasn't asked for goes back into the ring, or away after a
+ * flush: a pause, a seek, another volume, EQ or a beep is heard at once although the queue is deep.
+ * The output thread's; the lock is held, and dropped around the call.
+ */
+static void out_take_back(struct player *p) {
+	bool drop = p->drop;
+	size_t max = drop ? SIZE_MAX : held(p) * 2;
+	uint32_t gen = p->gen;
+
+	p->drop = false;
+	if (!max || !p->running || p->run_direct || !p->cfg.out->take_back)
+		return;
+	pthread_mutex_unlock(&p->mu);
+	size_t block = p->cfg.out->block(p->cfg.out_ctx);
+	size_t n = p->cfg.out->take_back(p->cfg.out_ctx, max);
+	pthread_mutex_lock(&p->mu);
+	p->st.taken_back += (uint32_t)(n / 2);
+	if (n && p->eq.active && n / block < EQ_PAST) {
+		p->n_blk -= (uint32_t)(n / block);
+		memcpy(p->eq.z, p->eq_past[p->n_blk % EQ_PAST], sizeof(p->eq.z));
+	}
+	if (!drop && gen == p->gen)
+		p->rd -= n / 2;
+}
+
+static void levels_start(struct player *p) {
+	memset(&p->lv, 0, sizeof(p->lv));
+	p->lv.ring_ms = UINT32_MAX;
+	p->lv_t0 = audiod_now_us();
+}
+
+/* The lowest level while streaming: not the prefill after a flush, nor the drain after the last
+ * track's end. */
+static void level(struct player *p, unsigned int rate) {
+	uint32_t ms = (uint32_t)((p->wr - p->rd) * 1000 / rate);
+
+	if (p->wr - p->rd >= p->ring_frames / 2)
+		p->filled = true;
+	if (!p->filled || p->eos)
+		return;
+	if (ms < p->st.ring_min_ms)
+		p->st.ring_min_ms = ms;
+	if (ms < p->lv.ring_ms)
+		p->lv.ring_ms = ms;
+}
+
+/* The output thread's; the lock is held, and dropped around the call. */
+static void report(struct player *p, unsigned int min_ms) {
+	uint32_t ms = (audiod_now_us() - p->lv_t0) / 1000;
+
+	if (!p->cfg.out->report || ms < min_ms)
+		return;
+	struct player_levels lv = p->lv;
+
+	lv.ms = ms;
+	lv.direct = p->run_direct;
+	pthread_mutex_unlock(&p->mu);
+	lv.read_ms = acache_slowest_ms(p->cache);
+	p->cfg.out->report(p->cfg.out_ctx, &lv);
+	pthread_mutex_lock(&p->mu);
+	levels_start(p);
+}
+
 /* Returns whether it dropped the lock. */
 static bool out_stop(struct player *p) {
 	if (!p->running)
 		return false;
+	report(p, 1000);
+	out_take_back(p);
 	pthread_mutex_unlock(&p->mu);
 	p->cfg.out->stop(p->cfg.out_ctx);
 	pthread_mutex_lock(&p->mu);
@@ -1157,7 +1251,8 @@ static uint16_t output_gain(const struct player *p) {
 	return p->cfg.out->digital_gain ? p->cfg.out->digital_gain(p->level, p->vol.gain) : p->vol.gain;
 }
 
-static int out_start(struct player *p, unsigned int rate, bool direct) {
+/* live: player_out_ops.live. */
+static int out_start(struct player *p, unsigned int rate, bool direct, bool live) {
 	int err;
 
 	out_stop(p);
@@ -1174,6 +1269,8 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	if (sink && p->cfg.sink_returns)
 		p->cfg.sink_returns(true);
 	pthread_mutex_unlock(&p->mu);
+	if (p->cfg.out->live)
+		p->cfg.out->live(p->cfg.out_ctx, live);
 	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
 	if (!err && direct) {
 		err = p->cfg.out->direct_start(p->cfg.out_ctx, channels, gain);
@@ -1187,6 +1284,11 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 		return err;
 	p->running = true;
 	p->run_direct = direct;
+	p->run_live = live;
+	levels_start(p);
+	p->drop = false;
+	p->back = p->rd;
+	p->hold = p->cfg.out->take_back && !direct && !live && !sink ? p->cfg.out->back_max / 2 : 0;
 	p->run_channels = channels;
 	p->direct_cookie = 0;
 	p->run_rate = rate;
@@ -1217,6 +1319,7 @@ static void end_of_track(struct player *p) {
 
 	p->state = AUDIOD_STOPPED;
 	p->at_end = true;
+	p->back = p->rd; /* the rest plays out */
 	m.u.end.track = p->pi.id;
 	emit(p, AUDIOD_EVT_END, &m, sizeof(m.u.end));
 	emit_state(p);
@@ -1347,8 +1450,7 @@ static void direct_step(struct player *p) {
 	jq_pop(p, e);
 	p->rd += e->frames;
 	p->st.direct_frames += e->frames;
-	if (p->wr - p->rd >= p->ring_frames / 2)
-		p->filled = true;
+	level(p, p->run_rate);
 	dec_fill_check(p, p->run_rate);
 	pthread_cond_broadcast(&p->dec_cv);
 	deliver(p);
@@ -1577,7 +1679,10 @@ static void *output_main(void *arg) {
 			else
 				audiod_beep_start(&p->beep, (unsigned int)p->beep_req, rate);
 			p->beep_req = -1;
+			out_take_back(p);
 		}
+		if (p->drop)
+			out_take_back(p);
 		pass_marks(p);
 		bool play = p->state == AUDIOD_PLAYING && !p->at_end;
 		bool beep = audiod_beep_active(&p->beep);
@@ -1626,6 +1731,7 @@ static void *output_main(void *arg) {
 			 * cookie. Drain that half before restarting the output. */
 			struct jq_entry *next = restart ? jq_peek(p) : NULL;
 			if (!restart || (next && !next->again)) {
+				out_take_back(p);
 				audiod_eq_set(&p->eq, p->eq_gains);
 				p->eq_dirty = false;
 				if (restart) {
@@ -1634,6 +1740,8 @@ static void *output_main(void *arg) {
 				}
 			}
 		}
+		bool live = !play || (p->cur && p->cur->feed);
+
 		if (direct && p->eq.active && !direct_eq_supported(p) && leave_direct(p, false))
 			continue;
 
@@ -1673,8 +1781,9 @@ static void *output_main(void *arg) {
 				continue;
 		}
 		if (!p->running || p->run_rate != rate || p->run_output != p->output ||
-		        p->run_direct != direct || (direct && p->run_channels != p->pi.channels)) {
-			int err = out_start(p, rate, direct);
+		        p->run_direct != direct || (direct && p->run_channels != p->pi.channels) ||
+		        (p->run_live && !live)) {
+			int err = out_start(p, rate, direct, live);
 
 			if (err && direct) {
 				direct_failed(p, err, false);
@@ -1692,12 +1801,14 @@ static void *output_main(void *arg) {
 			uint16_t gain = output_gain(p);
 
 			p->vol_dirty = false;
+			out_take_back(p);
 			pthread_mutex_unlock(&p->mu);
 			p->cfg.out->volume(p->cfg.out_ctx, step);
 			if (direct)
 				p->cfg.out->direct_gain(p->cfg.out_ctx, gain);
 			pthread_mutex_lock(&p->mu);
 		}
+		report(p, PLAYER_REPORT_MS);
 		if (direct) {
 			direct_step(p);
 			continue;
@@ -1711,25 +1822,20 @@ static void *output_main(void *arg) {
 		if (play) {
 			/* Half a block of waiting still leaves the queued block playing. */
 			unsigned int budget = (unsigned int)(frames * 500 / rate), waited = 0;
+			size_t low = (size_t)rate * 2 * QUEUE_LOW_MS / 1000;
 
 			while (playable(p, frames) < frames && playable(p, frames) == p->wr - p->rd &&
-			        !p->eos && p->state == AUDIOD_PLAYING &&
-			        !p->quit && (waited < budget || p->cfg.offline)) {
+			        !p->eos && !p->drop && p->state == AUDIOD_PLAYING && !p->quit &&
+			        (waited < budget || p->cfg.offline ||
+			                (p->hold && p->cfg.out->queued(p->cfg.out_ctx) > low))) {
 				timed_wait(&p->out_cv, &p->mu, 2);
 				waited += 2;
 			}
-			if (p->state != AUDIOD_PLAYING || p->quit)
+			if (p->state != AUDIOD_PLAYING || p->quit || p->drop)
 				continue;
 			got = playable(p, frames);
 			ring_get(p, p->blk, got);
-			uint64_t ring_ms = (p->wr - p->rd) * 1000 / rate;
-
-			/* The lowest level while streaming: not the prefill after a flush, nor the
-			 * drain after the last track's end. */
-			if (p->wr - p->rd >= p->ring_frames / 2)
-				p->filled = true;
-			if (p->filled && !p->eos && ring_ms < p->st.ring_min_ms)
-				p->st.ring_min_ms = (uint32_t)ring_ms;
+			level(p, rate);
 			dec_fill_check(p, rate);
 			pthread_cond_broadcast(&p->dec_cv);
 			bool boundary = (p->eos && p->rd >= p->eos_at);
@@ -1741,9 +1847,15 @@ static void *output_main(void *arg) {
 			if (got < frames && !boundary) {
 				p->st.underruns++;
 				p->st.underrun_ms += (uint32_t)((frames - got) * 1000 / rate);
+				p->lv.shorts++;
+				p->lv.short_ms += (uint32_t)((frames - got) * 1000 / rate);
 			}
 		}
 		memset(p->blk + 2 * got, 0, (frames - got) * 4);
+		if (got < frames || audiod_beep_active(&p->beep))
+			p->back = p->rd;
+		if (p->eq.active)
+			memcpy(p->eq_past[p->n_blk++ % EQ_PAST], p->eq.z, sizeof(p->eq.z));
 		uint16_t gain = output_gain(p);
 
 		pthread_mutex_unlock(&p->mu);

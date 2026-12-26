@@ -333,6 +333,77 @@ class Sequences(unittest.TestCase):
                 self.assertNotIn('error', r.names())
                 self.assertGreaterEqual(r.direct, len(r.x), r.text)
 
+    def test_direct_after_aac_sink(self):
+        """A song an AAC sink can't take as it is goes through the ARM only as long as that sink
+        plays: the next output, wireless or not, gets it direct, also a next song opened meanwhile."""
+        for fmt in FORMATS:
+            if fmt == 'm4a':
+                continue
+            a, b, _ = self.files(fmt)
+            for name, wireless in (('sbc', 44100), ('wired', 0)):
+                for queue in ((), (f'next={b}',)):
+                    with self.subTest(fmt=fmt, to=name, queue=len(queue)):
+                        r = play('passthrough=320000', 'wireless=44100', f'open={a}', *queue,
+                                 'limit=11025', 'play', 'played=11025', 'pause', 'release',
+                                 'stopped', 'passthrough=0', f'wireless={wireless}', 'clear',
+                                 'play', 'idle')
+                        self.assertEqual((r.last('idle'), r.last('state')), (0, STOPPED), r.text)
+                        self.assertNotIn('error', r.names())
+                        self.assertGreaterEqual(r.direct, len(r.x), r.text)
+
+    def test_deep_queue(self):
+        """The output's queue is deep, so that a late thread isn't heard, but a pause, a seek, another
+        volume or EQ and a beep are heard at once, and nothing of the song is lost or repeated."""
+        block, queue, at = 320, 32, 11025
+        soon = at + 4 * block
+        for fmt in FORMATS:
+            a, b, _ = self.files(fmt)
+            head = ('queue=32', f'open={a}', 'play', f'heard={at}')
+            want = play('queue=32', f'open={a}', 'play', 'idle').x
+
+            with self.subTest(fmt=fmt, case='depth'):
+                r = play(*head, 'idle')
+                self.assertGreater(int(re.search(r'queued=(\d+)', r.text)[1]), (queue - 1) * block)
+                self.assertTrue(np.array_equal(r.x, want), r.text)
+                heard = next(s for s in r.steps if 'heard' in s)
+                self.assertAlmostEqual(int(heard['position']), at * 1000 / RATE, delta=10)
+            with self.subTest(fmt=fmt, case='pause'):
+                r = play(*head, 'pause', 'stopped')
+                self.assertLessEqual(len(r.x), soon, r.text)
+                r = play(*head, 'pause', 'stopped', 'play', 'idle')
+                self.assertTrue(np.array_equal(r.x, want), r.text)
+            with self.subTest(fmt=fmt, case='seek'):
+                r = play(*head, 'seek=0', 'idle')
+                self.assertLessEqual(len(r.x), soon + len(want), r.text)
+                self.assertTrue(np.array_equal(r.x[-len(want) + 4 * block:], want[4 * block:]))
+            with self.subTest(fmt=fmt, case='another song'):
+                r = play(*head, f'open={b}', 'play', 'idle')
+                self.assertLessEqual(len(r.x), soon + int(1.5 * RATE) + 2 * 1152, r.text)
+            with self.subTest(fmt=fmt, case='volume'):
+                r = play(*head, 'volume=5', 'idle')
+                self.assertEqual(len(r.x), len(want), r.text)
+                quiet = int(np.flatnonzero(np.abs(r.x[:, 0] - want[:, 0]) > 0.002)[0])
+                self.assertLessEqual(quiet, soon)
+                # The PMIC takes the steps; the samples get only what lies between two of them.
+                ratio = np.abs(r.x[soon:-2000, 0]).max() / np.abs(want[soon:-2000, 0]).max()
+                self.assertLess(ratio, 0.99)
+                self.assertTrue(np.allclose(r.x[soon:-2000], want[soon:-2000] * ratio, atol=0.001))
+            with self.subTest(fmt=fmt, case='eq'):
+                r = play(*head, 'eq=6', 'idle')
+                self.assertEqual(len(r.x), len(want), r.text)
+                changed = int(np.flatnonzero(np.abs(r.x[:, 0] - want[:, 0]) > 0.01)[0])
+                self.assertLessEqual(changed, soon)
+                # The EQ's state goes back with the samples: a pause under it changes nothing.
+                whole = play('queue=32', 'eq=6', f'open={a}', 'play', 'idle').x
+                r = play('queue=32', 'eq=6', *head[1:], 'pause', 'stopped', 'play', 'idle')
+                self.assertTrue(np.array_equal(r.x, whole), r.text)
+            with self.subTest(fmt=fmt, case='beep'):
+                r = play(*head, 'beep', 'idle')
+                self.assertEqual(len(r.x), len(want), r.text)
+                changed = np.flatnonzero(np.abs(r.x[:, 0] - want[:, 0]) > 0.002)
+                self.assertLessEqual(int(changed[0]), soon)
+                self.assertTrue(np.array_equal(r.x[changed[-1] + block:], want[changed[-1] + block:]))
+
     def test_sink_goes_away(self):
         """A wireless output that goes away pauses the music, whichever way it plays and wherever the
         decoder is; the next play goes on aloud from there (A2-2)."""

@@ -21,6 +21,19 @@
 #include "audiod/pipeline.h"
 #include "cache.h"
 
+#define PLAYER_REPORT_MS 10000u
+
+/* How playback went since the last report (player_out_ops.report). */
+struct player_levels {
+	uint32_t ms;
+	uint32_t ring_ms;   /* the lowest level of the PCM or job queue once it had been half full,
+	                     * UINT32_MAX: it hasn't */
+	uint32_t shorts;    /* blocks the decoder was too late for */
+	uint32_t short_ms;  /* the silence in them */
+	uint32_t read_ms;   /* the longest read of a block of the file */
+	bool direct;
+};
+
 struct player_out_ops {
 	/* Optional digital-only route. Zero level means mute. */
 	uint16_t (*digital_gain)(unsigned level, uint16_t analog_trim);
@@ -33,6 +46,17 @@ struct player_out_ops {
 	int (*write)(void *ctx, const int16_t *samples, size_t n);
 	int (*volume)(void *ctx, unsigned int step);
 	int (*stop)(void *ctx);
+	/* A queue deep enough that a late output thread isn't heard (NULL: write() returns when the
+	 * sound is nearly out). queued(): the samples written that haven't gone to the DSP.
+	 * take_back() takes up to max of them back, the newest first, in whole blocks, and returns how
+	 * many. live(): before start(), whether the stream needs a short delay instead (a video, a
+	 * game, a beep alone). back_max: the most take_back() can return. */
+	size_t (*queued)(void *ctx);
+	size_t (*take_back)(void *ctx, size_t max);
+	void (*live)(void *ctx, bool on);
+	size_t back_max;
+	/* Every PLAYER_REPORT_MS while it plays, and before stop(). */
+	void (*report)(void *ctx, const struct player_levels *lv);
 	/* The DSP synth (lib/midi frames; NULL midi_bank: no MIDI). volume() also sets its level.
 	 * midi_bank is called once, at the first MIDI track, on a low-priority thread of its own. */
 	int (*midi_bank)(void *ctx, struct midi_bank *bank);
@@ -106,6 +130,7 @@ struct player_stats {
 	uint32_t underrun_ms;    /* silence they added */
 	uint32_t blocks;         /* output blocks written */
 	uint32_t ring_min_ms;    /* lowest ring level seen while playing, since the last reset */
+	uint32_t taken_back;     /* output frames taken back for a pause, a seek, a volume */
 	uint32_t decode_us;      /* time in the decoder, resampler and ring writes */
 	uint32_t output_us;      /* time in EQ, beep mix and gain */
 	uint64_t decoded_frames; /* source frames decoded */

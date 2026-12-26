@@ -70,6 +70,14 @@ static int f_write(void *ctx, const int16_t *s, size_t n) {
 		if (f->limited)
 			f->budget -= frames < f->budget ? frames : f->budget;
 	}
+	while (f->depth && f->heard != SIZE_MAX && (f->n + n) / 2 > f->heard + f->depth) {
+		if (!f->waiting) {
+			f->waiting = true;
+			f->waits++;
+		}
+		pthread_cond_wait(&f->clock_cv, &f->mu);
+	}
+	f->waiting = false;
 	if (f->n + n > f->cap) {
 		size_t cap = f->cap ? f->cap * 2 : 1u << 16;
 		int16_t *b;
@@ -210,6 +218,67 @@ const struct player_out_ops fakeout_ops = {
         .midi_write = f_midi_write,
         .midi_stop = f_midi_stop,
 };
+
+#define KEEP_BLOCKS 2 /* platform/dsp/pcm.c */
+
+static size_t f_queued(void *ctx) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	size_t n = f->depth && f->n / 2 > f->heard ? f->n - 2 * f->heard : 0;
+	pthread_mutex_unlock(&f->mu);
+	return n;
+}
+
+static size_t f_take_back(void *ctx, size_t max) {
+	struct fakeout *f = ctx;
+	size_t got = 0;
+
+	pthread_mutex_lock(&f->mu);
+	while (f->depth && f->heard != SIZE_MAX && got + f->block <= max &&
+	        f->n >= 2 * f->heard + (KEEP_BLOCKS + 1) * f->block) {
+		f->n -= f->block;
+		got += f->block;
+	}
+	pthread_mutex_unlock(&f->mu);
+	return got;
+}
+
+void fakeout_queue_ops(struct player_out_ops *ops) {
+	ops->queued = f_queued;
+	ops->take_back = f_take_back;
+	ops->back_max = 32 * 640;
+}
+
+void fakeout_hear(struct fakeout *f, size_t frames) {
+	pthread_mutex_lock(&f->mu);
+	f->heard = frames;
+	pthread_cond_broadcast(&f->clock_cv);
+	pthread_mutex_unlock(&f->mu);
+}
+
+static bool settled(struct fakeout *f, unsigned int waits) {
+	for (int i = 0; i < 60000; i++) {
+		pthread_mutex_lock(&f->mu);
+		bool done = f->starts == f->stops || (f->waiting && f->waits != waits);
+		pthread_mutex_unlock(&f->mu);
+		if (done)
+			return true;
+		nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+	}
+	return false;
+}
+
+void fakeout_step(struct fakeout *f) {
+	if (!f->depth || f->heard == SIZE_MAX || !settled(f, 0))
+		return;
+	pthread_mutex_lock(&f->mu);
+	unsigned int waits = f->waits;
+	f->heard += f->block / 2;
+	pthread_cond_broadcast(&f->clock_cv);
+	pthread_mutex_unlock(&f->mu);
+	settled(f, waits);
+}
 
 void fakeout_init(struct fakeout *f, size_t block, bool realtime) {
 	memset(f, 0, sizeof(*f));
