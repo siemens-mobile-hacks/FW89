@@ -544,10 +544,10 @@ class AppStore(unittest.TestCase):
         self.assertIn('uninstall 0: mylib uninstalled', out)
         self.assertEqual(modules(self.ok(img, 'list', core=2, readonly=0, host=True)), [])
 
-    def test_compaction_skips_waiting(self):
+    def test_compaction_moves_waiting(self):
         img = self.image('waiting-compact')
-        # The first two-block window contains only a waiting app. Block 2
-        # can instead move to block 3, leaving blocks 1 and 2 free together.
+        # The first two-block window contains only a waiting app: it moves as it is, and is linked
+        # when its library comes.
         user = self.build('padded-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=60000'],
                           opts=['--lib', self.lib()])
         args = ['install', user, ',']
@@ -559,7 +559,10 @@ class AppStore(unittest.TestCase):
                       'uninstall', 'pad5', ',', 'install', big, ',', 'list', ',', 'run', 'pad2')
         self.assertIn('install 0: pair 1.0 installed', out)
         self.assertIn(('user', '1.0', 'waiting mylib'), modules(out))
+        self.assertNotRegex(out, r'module user .* at 00000 ')
         self.assertIn('pad2 p 3 0', out)
+        out = self.ok(img, 'uninstall', 'pad2', ',', 'install', self.lib(), ',', 'list')
+        self.assertIn(('user', '1.0', 'ready'), modules(out))
 
     def test_compaction_tries_other_windows(self):
         """The window with the least in it may hold a module that fits nowhere else."""
@@ -1255,6 +1258,86 @@ class AppStore(unittest.TestCase):
         self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
         self.assertFalse(known.exists())
         self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 5)
+
+    def big(self, version, mark, pad=190000):
+        return self.build(f'big-{version}', 'big.c',
+                          defines=[f'-DVER="{version}"', f'-DMARK={mark}', f'-DPAD={pad}'])
+
+    def in_place_base(self, name, host=False):
+        """A big library, its user and small packages in the blocks at its ends."""
+        img = self.image(name)
+        small = [self.build(f'small{i}', 'pad.c', defines=[f'-DNAME="small{i}"', '-DPAD=9000'])
+                 for i in range(3)]
+        caller = self.build('caller', 'big.c', defines=['-DCALLER'],
+                            opts=['--lib', self.big('1.0', 1)])
+        self.ok(img, 'install', small[0], ',', 'install', self.big('1.0', 1), ',', 'install',
+                small[1], ',', 'install', caller, ',', 'install', small[2], host=host)
+        return img, caller
+
+    def test_big_module_is_updated_in_place(self):
+        img, caller = self.in_place_base('in-place')
+
+        def at(name):
+            return re.search(rf'^module {name} .* seq (\d+) at (\w+) size (\d+)',
+                             self.ok(img, 'list'), re.M).groups()
+        place, user = at('big')[1:], at('caller')
+        out = self.ok(img, 'install', self.big('1.1', 2), ',', 'list', ',', 'run', 'caller')
+        self.assertIn(('big', '1.1', 'ready'), modules(out))
+        self.assertIn('mark 200 201', out)
+        self.assertIn('erased 2 of 2', out)
+        self.assertEqual(at('big')[1:], place)
+        self.assertEqual(at('caller'), user)
+        self.assertIn('writes 0\n', self.ok(img, 'install', self.big('1.1', 2), ',', 'install',
+                                            caller))
+        for i in range(3):
+            self.assertIn(f'small{i}', self.ok(img, 'run', f'small{i}'))
+        # A smaller one leaves the record its pages; it still counts as installed.
+        self.ok(img, 'install', self.big('1.2', 3, 186000), ',', 'run', 'caller')
+        self.assertIn('writes 0\n', self.ok(img, 'install', self.big('1.2', 3, 186000)))
+        # Nothing is written over a module in use.
+        out = self.store(img, 'open', 'caller', ',', 'install', self.big('1.1', 2)).stdout
+        self.assertIn('close it first', out)
+        self.assertIn('writes 0\n', out)
+
+    def test_power_cut_in_an_update_in_place(self):
+        """The other modules stay whatever happens, and the library installs again."""
+        base, _ = self.in_place_base('in-place-cut', host=True)
+        work, known = self.tmp / 'in-place-work.img', self.tmp / 'in-place.known'
+        new, others = self.big('1.1', 2), {'small0', 'small1', 'small2', 'caller'}
+        shutil.copyfile(base, work)
+        total = int(self.ok(work, 'install', new, host=True).split('writes ')[-1])
+        self.assertGreater(total, 0)
+        lost = 0
+        for late in (False, True):
+            for cut in range(total):
+                shutil.copyfile(base, work)
+                known.unlink(missing_ok=True)
+                self.ok(work, 'list', host=True, known=known)
+                p = self.store(work, 'install', new, host=True, cut=cut, late=late,
+                               known=known)
+                self.assertEqual(p.returncode, 77, f'cut {cut}: {p.stdout}{p.stderr}')
+                now = modules(self.ok(work, 'list', host=True, known=known))
+                self.assertLessEqual(others, {n for n, _, _ in now}, f'cut {cut}: {now}')
+                big = [m for m in now if m[0] == 'big']
+                self.assertIn(big, ([], [('big', '1.0', 'ready')], [('big', '1.1', 'ready')]))
+                lost += not big
+                now = modules(self.ok(work, 'install', new, ',', 'list', host=True))
+                self.assertEqual({(n, s) for n, _, s in now},
+                                 {(n, 'ready') for n in others | {'big'}}, f'cut {cut}')
+                self.assertIn(('big', '1.1', 'ready'), now)
+        self.assertGreater(lost, 0)
+
+    def test_files_are_updated_in_place(self):
+        img, a, b = self.image('files-in-place'), self.tmp / 'a.bin', self.tmp / 'b.bin'
+        a.write_bytes(bytes(i * 7 & 255 for i in range(150000)))
+        b.write_bytes(b'b' * 40000)
+        files = ['res', 'files', f'a.bin={a}', f'b.bin={b}']
+        self.ok(img, *files)
+        b.write_bytes(b'b' * 39999 + b'c')
+        out = self.ok(img, *files, ',', 'list')
+        self.assertIn(' at 00000 ', out)
+        self.assertLess(int(out.split('writes ')[-1]), 40)
+        self.assertIn('writes 0\n', self.ok(img, *files))
 
     def test_erase_cut(self):
         """After a power cut in an erase, late or not, with and without the chip's blank check: no

@@ -52,6 +52,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import elf32  # noqa: E402
+import layout  # noqa: E402
 
 ROOT = HERE.parents[1]
 MODULE_LD = ROOT / 'sdk/elf/module.ld'
@@ -323,6 +324,8 @@ def build_elf(args):
             if not (args.name and args.kind and args.version):
                 raise Error('--name, --version and --kind go together')
             objs.append(manifest_object(args, tmp, sdk))
+        named = [(p.parent.name, p.name, p) if p.is_relative_to(tmp) and p.parent != tmp else
+                 ('-', '/'.join(p.parts[-3:]) if p.parent != tmp else p.name, p) for p in objs]
         objs = hot_rename(objs, hot, tmp)
         merged = tmp / 'merged.o'
         man = None
@@ -342,8 +345,20 @@ def build_elf(args):
         roots += sorted(exports)
         # --force-group-allocation: C++ COMDAT groups (inline functions) become plain input
         # sections, merged like the rest, as in a final link.
-        run(tool('ld'), '-r', '-d', '--force-group-allocation', '-T', MODULE_LD, '--gc-sections',
-            *[f'--undefined={r}' for r in roots], '-o', merged, *objs)
+        flags = ['-r', '-d', '--force-group-allocation', '--gc-sections',
+                 *[f'--undefined={r}' for r in roots]]
+        if args.layout_out:
+            old = args.layout.read_text() if args.layout and args.layout.exists() else ''
+            try:
+                places = layout.link_module(
+                    tool('ld'), MODULE_LD, [(lib, member, p) for (lib, member, _), p in
+                                            zip(named, objs)], flags, merged, old, tmp / 'layout')
+            except layout.Error as e:
+                raise Error(str(e)) from None
+            args.layout_out.parent.mkdir(parents=True, exist_ok=True)
+            args.layout_out.write_text(places)
+        else:
+            run(tool('ld'), *flags, '-T', MODULE_LD, '-o', merged, *objs)
         module = elf32.Elf(merged.read_bytes())
         defined = module.globals()
         for r in roots:
@@ -688,6 +703,8 @@ def main(argv=None):
     sp.add_argument('--requires', action='append', default=[])
     sp.add_argument('--uses', action='append', default=[], metavar='LIB',
                     help='a library it opens by itself while it runs, without linking to it')
+    sp.add_argument('--layout', type=Path, help='everything at the place this file has for it')
+    sp.add_argument('--layout-out', type=Path, help='write the places here (tools/sdk/layout.py)')
     sp.add_argument('--hot')
     sp.add_argument('--thumb', action='store_true', help='allow Thumb code (smaller, slower)')
     sp.add_argument('--firmware', action='store_true',

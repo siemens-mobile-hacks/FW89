@@ -13,6 +13,8 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
   - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
     (the second time writes nothing),
     as those three packages;
+  - a new version of a 1.2 MB library is written over the installed one, two erase blocks of it, and
+    the program that uses it isn't written (test/arm/appstore/modules/big.c);
   - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.so, /app/packages a
     .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
@@ -249,6 +251,22 @@ def main():
         if run([PY, 'tools/sdk/fw89pkg.py', 'collect', '-o', pkgs['all.pkg89'], '--name', 'all',
                 '--version', '1.0', pkgs['shout.pkg89'], pkgs['hot.elf'], pkgs['spin.elf']]).returncode:
             sys.exit(f'FAIL {board}: packages: all.pkg89 does not build')
+        # Not in /data/pkg, whose files the screenshots count.
+        (data / 'big').mkdir()
+        big = ROOT / 'test/arm/appstore/modules/big.c'
+        for what, defs, opts in (
+                ('big-1.0', ['-DVER="1.0"', '-DMARK=1', '-DPAD=1200000'], []),
+                ('big-1.1', ['-DVER="1.1"', '-DMARK=2', '-DPAD=1200000'], []),
+                ('caller', ['-DCALLER'], ['--lib', data / 'big-1.0.elf'])):
+            if run([PY, 'tools/sdk/fw89pkg.py', 'cc', '--sdk', sdk, *defs, '-c', big, '-o',
+                    data / f'{what}.o']).returncode or \
+                    run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, *opts, '-o',
+                         data / f'{what}.elf', data / f'{what}.o']).returncode or \
+                    run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '--name', what.split('-')[0], '--version',
+                         '1.0', '-o', data / f'big/{what}.pkg89', data / f'{what}.elf']).returncode:
+                sys.exit(f'FAIL {board}: packages: {what} does not build')
+        for f in data.glob('big-*.*'):
+            f.unlink()
         (data / 'pkg').mkdir()
         for n, f in pkgs.items():
             shutil.copyfile(f, data / 'pkg' / n)
@@ -310,6 +328,18 @@ def main():
             start = mark()
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   not wait(r'store: step (room|write)', start, 1), 'and again, unchanged, writes nothing')
+            check(term('install /data/big/big-1.0.pkg89', r'terminal\| big installed', 60) and
+                  term('install /data/big/caller.pkg89', r'terminal\| caller installed', 60) and
+                  term('caller', r'terminal\| mark 100 101'), 'a library of 1.2 MB and its user')
+            start = mark()
+            check(term('install /data/big/big-1.1.pkg89', r'terminal\| big installed', 60) and
+                  wait(r'store: step write \d+ ms, 2 erases', start, 1) and
+                  not any(re.search(r'store: step \w+ \d+ ms, \d+ erases, (\d{4,}|[6-9]\d\d) KiB', x)
+                          for x in since(start)),
+                  'its new version is written over it, two erase blocks')
+            check(term('caller', r'terminal\| mark 200 201'), 'its user calls the new one')
+            check(term('uninstall caller', r'terminal\| caller uninstalled') and
+                  term('uninstall big', r'terminal\| big uninstalled'), 'and both uninstall')
             names = ls('/app/packages')
             check({'shout.pkg89', 'hot.pkg89', 'spin.pkg89'} <= names and 'all.pkg89' not in names,
                   f'and they are packages of their own ({names})')

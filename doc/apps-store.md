@@ -104,7 +104,8 @@ the header's region**: the chip refuses the second program and every uninstall f
   by CRC, then the commit word is written. A record without it is garbage that the next install
   erases.
 - **The newest wins:** among committed records of one name, the highest sequence number is live. A
-  power cut at any write leaves the old module or the new one. One exception: when packages are
+  power cut at any write leaves the old module or the new one. Two exceptions: a module
+  [updated in place](#updating-in-place); and when packages are
   installed again and a new one finds no free run of pages, the old copies of all packages still to
   come are removed at once (`appstore_replacing()`), except modules just found unchanged. A power cut
   then leaves them to install again.
@@ -326,7 +327,25 @@ installed copy. If the record that gives is the installed one to the byte, apart
 number, the install ends there and the copy stays, also one that a move or a relink wrote. The same
 goes for a package's `share/` files. So a file of all default packages writes only those that differ
 from the installed ones, and installing a damaged module's package again repairs it. A module whose
-library changed is still written once: it holds the library's addresses.
+library was installed again stays as it is when everything it takes from the library is still at the same
+address (`library_stayed()`), else it is written once: it holds those addresses.
+
+### Updating in place
+
+A new version of a large module is written over the installed one if it fits in the record's pages and
+that writes less than a new record would, a library's users included (`update_in_place()`). The same goes
+for a package's files. Only the erase blocks that differ are written; the header's always is.
+
+- The large packages keep their functions at the same places inside
+  ([image-layout.md](image-layout.md#packages)), so few blocks differ. A module over 64 KiB has 1 KiB of
+  room before its code for its tables to grow.
+- The record keeps its address, its variables' and its size, so a library's users stay as they are.
+- Small modules in the blocks to be erased move away first. If one can't (it is in use, a library with
+  users, a tombstone), the update takes a new place as before.
+- **Order:** the old copy's dead word, the blocks from the last to the first, the check, the commit word.
+  **A power cut in between leaves this one module uninstalled,** and what needs it waiting, until its
+  package is installed again. No other module is touched: no block with another live record is erased.
+- A waiting module moves as it is, so it can't be in the way of the library it waits for.
 
 **A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
 while it is read or unpacked. An install to the flash reads every member before it writes anything, so
@@ -399,7 +418,7 @@ section, no debug sections, and a `.pkg89` stored without compression.
 The core keeps everything the phone needs to boot, make calls and recover with an empty apps area:
 drivers and services, telephony, messages, contacts (the call screen and the dialler use them) and alarms, the UI shell, Settings, Files, the
 terminal and logs, the store, SSH, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
-AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
+AAC-LC, AMR-NB, WAV, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
 `default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
 made, and so what `flash` and the kit take):
 
@@ -479,7 +498,7 @@ S68 and leave 2,000 of 8,192 KiB; on the EL71 6,408 KiB, leaving 9,976 of 16,384
 
 | Test | What it covers |
 |---|---|
-| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, unchanged modules, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
+| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, unchanged modules, updates in place, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
 | `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |

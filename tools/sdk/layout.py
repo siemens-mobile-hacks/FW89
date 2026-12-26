@@ -4,6 +4,7 @@ next image keeps, so that an update rewrites only the erase blocks with changes 
 tools/sdk/slots.py calls link().
 
   layout.py save BUILD...   record the places of these build folders in sdk/layout/ (on main only)
+  layout.py order           write how often each source changed to sdk/layout-order.txt
   layout.py diff OLD NEW [--block N]   the erase blocks an update from image OLD to NEW writes
 """
 import argparse
@@ -18,6 +19,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYOUTS = ROOT / 'sdk/layout'
+ORDER = ROOT / 'sdk/layout-order.txt'
+ORDER_DAYS = 60
+SUBMODULES = ('third_party/sieffs', 'third_party/siegsm')
+# Files the build makes, by what they are made of.
+GENERATED = {'ui_strings.c': 'assets/strings/', 'fw89_licenses.c': 'tools/licenses/licenses.toml',
+             'exports.c': 'sdk/exports', 'ui_images.c': 'tools/ui/gen_images.py'}
+MODULE_AREAS = ('.text', '.rodata', '.data', '.bss')
 AREAS = ('.boot', '.text', '.sdram_text', '.data', '.bss')
 FIRST = {'.boot': '.text'}  # an area that isn't an output section of its own, and that section
 KIND = re.compile(r'\.(text|rodata|data|bss)(\.|$)')
@@ -36,6 +44,14 @@ HEADER = '''\
 # Where this image has its functions, constants and variables (tools/sdk/layout.py,
 # doc/image-layout.md): area, library, object, section, offset in the area, room. Written by
 # "layout.py save" when a branch is merged into main.
+'''
+
+
+ORDER_HEADER = '''\
+# SPDX-License-Identifier: MIT
+#
+# On how many of the last days each source changed (tools/sdk/layout.py order): an image that has no
+# layout yet gets what changes often together (doc/image-layout.md).
 '''
 
 
@@ -306,27 +322,81 @@ class Area:
         return max(self.end, up(base + used, self.block) - base)
 
 
-def reading_order(sections, unique):
-    """As linked, but a function's strings after it, and large data last."""
+def changes():
+    """{source: the days it changed on} from ORDER."""
+    if not ORDER.exists():
+        return {}
+    lines = (line.split(' ', 1) for line in ORDER.read_text().splitlines() if line[:1] != '#')
+    return {path: int(days) for days, path in lines}
+
+
+def often(elf, nm, sections, unique):
+    """{section: how many days its source changed on}, by the ELF's debug information."""
+    days = changes()
+    if not days:
+        return {}
+    known = collections.defaultdict(list)
+    for path in days:
+        known[path.rsplit('/', 1)[-1]].append(path)
+    folders = {name: max((n for p, n in days.items() if p.startswith(folder)), default=0)
+               for name, folder in GENERATED.items()}
+
+    def count(source):
+        name = source.rsplit('/', 1)[-1]
+        # The build has copies of some sources in folders of its own: the longest common end counts.
+        mine = [p for p in known[name] if source.endswith('/' + p)] or \
+            [p for p in known[name] if source.endswith('/' + '/'.join(p.split('/')[-3:]))]
+        return max((days[p] for p in mine), default=folders.get(name, 0))
+    ordered = sorted((v[1], v[2], s) for s, v in sections.items() if v[2])
+    first = [o[0] for o in ordered]
+    out, objects, counted = {}, collections.defaultdict(collections.Counter), {}
+    lines = subprocess.run([nm, '-l', elf], capture_output=True, text=True, errors='replace',
+                           check=True).stdout
+    for line in lines.splitlines():
+        symbol, _, source = line.partition('\t')
+        if not source:
+            continue
+        value, source = int(symbol.split()[0], 16) & ~1, source.rsplit(':', 1)[0]
+        i = bisect.bisect_right(first, value) - 1
+        if i < 0 or value >= ordered[i][0] + ordered[i][1]:
+            continue
+        if source not in counted:
+            counted[source] = count(source)
+        s = ordered[i][2]
+        out[s] = max(out.get(s, 0), counted[source])
+        objects[unique[s][:2]][counted[source]] += 1
+    for s in sections:
+        if s not in out and unique[s][:2] in objects:
+            out[s] = objects[unique[s][:2]].most_common(1)[0][0]
+    return out
+
+
+def reading_order(sections, unique, days):
+    """What changes often last, next to the free room, so that updates and additions share erase
+    blocks (sdk/layout-order.txt). Else as linked, but large data first and a function's strings after
+    it."""
     code = {unique[s][:3]: sections[s][1] for s in sections if unique[s][2].startswith('.text')}
 
     def key(s):
         area, address, size = sections[s]
         lib, member, name, _ = unique[s]
-        if area != '.text' or name.startswith('.text'):
-            return 0, address, 0
+        if area not in ('.text', '.sdram_text'):
+            return 0, 0, address, 0
+        often = days.get(s, 0)
+        if name.startswith('.text'):
+            return often, 1, address, 0
         if m := re.match(r'\.rodata\.(.+)\.(?:str|cst)\d', name):
             owner = code.get((lib, member, f'.text.{m[1]}'))
             if owner:
-                return 0, owner, 1
-        return (2 if size > 8192 else 1), address, 0
+                return often, 1, owner, 1
+        return often, (0 if size > 8192 else 2), address, 0
     return key
 
 
-def place(sections, areas, unique, aligns, starts, slots, old, block):
+def place(sections, areas, unique, aligns, starts, slots, old, block, days):
     """({unique section: address}, {layout key: (offset, room)}, {area: (address, size)})."""
     ours = {s: v for s, v in sections.items() if v[0] in starts and v[1] >= starts[v[0]] and v[2]}
-    named, order = keys(ours, unique), reading_order(ours, unique)
+    named, order = keys(ours, unique), reading_order(ours, unique, days)
     old = adopt(old, set(named.values()))
     at, places, bounds = {}, {}, {}
     base = 0
@@ -549,7 +619,8 @@ def link(command, out, slot_scripts, cc, old, block):
             if mine:
                 objects.append(o)
     was = parse(old.read_text()) if old and old.exists() else {}
-    at, places, bounds = place(sections, areas, unique, aligns, starts, slot_starts, was, block)
+    days = {} if was else often(trial / 'image.elf', re.sub(r'gcc$', 'nm', str(cc)), sections, unique)
+    at, places, bounds = place(sections, areas, unique, aligns, starts, slot_starts, was, block, days)
     wrapped = {n for a in command for n in re.findall(r'--wrap[=,]([^,]+)', a)}
     before = {id(o): len(o.data) for i in inputs.values() for o in i.objects}
     asm = far_calls(objects, sections, at, bounds, places, was, symbols, wrapped)
@@ -588,6 +659,78 @@ def link(command, out, slot_scripts, cc, old, block):
     return 0
 
 
+# --- A package's module --------------------------------------------------------------------------
+
+MODULE_HEADER = '''\
+# SPDX-License-Identifier: MIT
+#
+# Where this package's module has its functions, constants and variables (tools/sdk/layout.py,
+# doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
+# "layout.py save" when a branch is merged into main.
+'''
+
+
+def link_module(ld, script, objects, args, output, old, work):
+    """The relocatable link of a package's module (fw89pkg.py) with every section at the place that
+    the layout text OLD has for it, or a new one: the store then rewrites only the erase blocks that
+    differ. OBJECTS: [(library, object, path)]. Returns the layout's text."""
+    work.mkdir()
+    unique, paths = {}, []
+    for n, (lib, member, path) in enumerate(objects):
+        o = Object(lib, member, path.read_bytes())
+        o.rename(unique)
+        paths.append(work / f'{n}.o')
+        paths[-1].write_bytes(o.data)
+    text_of = script.read_text()
+
+    def run(name, content):
+        (work / f'{name}.ld').write_text(content)
+        subprocess.run([ld, *args, '-T', work / f'{name}.ld', f'-Map={work}/{name}.map', '-o',
+                        work / f'{name}.elf', *paths], check=True)
+        sections, areas = read_map(work / f'{name}.map')
+        return {s: (area, address - areas[area][0], size)
+                for s, (area, address, size) in sections.items() if area in MODULE_AREAS and size}
+    sections = run('trial', text_of)
+    aligns = {}
+    for path in paths:
+        o = Object('', '', path.read_bytes())
+        aligns.update((name, h[8]) for name, h in zip(o.names, o.heads) if name in sections)
+    named, was = keys(sections, unique), parse(old)
+    was = adopt(was, set(named.values()))
+    at, places = {}, {}
+    for area in MODULE_AREAS:
+        a = Area(area, was, 64)
+        kept, new = [], []
+        for s in sorted((s for s in sections if sections[s][0] == area), key=lambda s: sections[s][1]):
+            place_ = was.get(named[s])
+            if place_ and sections[s][2] <= place_[1] and place_[0] % max(aligns[s], 1) == 0 and \
+                    a.clear(place_[0], sum(place_)):
+                places[named[s]], at[s] = place_, place_[0]
+                kept.append((place_[0], sum(place_)))
+            else:
+                new.append(s)
+        a.keep(kept)
+        for s in new:
+            places[named[s]] = got = a.put(sections[s][2], max(aligns[s], 4), 0)
+            at[s] = got[0]
+        used = a.free[-1][0]
+        end = up(used + used // 50 + 64, 64) if a.first else max(a.end, up(used, 64))
+        places[f'{area} end'] = (end, 0)
+        lines = ''.join(f'. = {o:#x}; *({s})\n' for o, s in
+                        sorted((at[s], s) for s in at if sections[s][0] == area))
+        text_of, n = re.subn(rf'^(\t{re.escape(area)} : {{)(.*)}}$',
+                             lambda m: f'{m[1]}\n{lines}{m[2]}. = {end:#x};\n}}' if lines else m[0],
+                             text_of, flags=re.M)
+        if n != 1:
+            raise Error(f'{script}: no output section {area}')
+    got = run('final', text_of)
+    wrong = [s for s in sections if got.get(s, (0, -1))[1] != at[s]]
+    if wrong:
+        raise Error(f'{output}: {len(wrong)} sections are not at their places, {wrong[0]} among them')
+    shutil.copyfile(work / 'final.elf', output)
+    return MODULE_HEADER + render(places)[len(HEADER):]
+
+
 # --- Commands ------------------------------------------------------------------------------------
 
 def save(a):
@@ -597,12 +740,43 @@ def save(a):
         if not source.exists():
             continue
         target, content = LAYOUTS / f'{build.name}.txt', source.read_text()
-        parse(content)
-        if target.exists() and target.read_text() == content:
-            print(f'{target.name}: unchanged')
-        else:
-            target.write_text(content)
-            print(f'{target.name}: written')
+        record(target, content)
+        for module in sorted((build / 'packages/layout').glob('*.txt')):
+            record(LAYOUTS / f'{build.name}.{module.name}', module.read_text())
+    return 0
+
+
+def record(target, content):
+    parse(content)
+    if target.exists() and target.read_text() == content:
+        print(f'{target.name}: unchanged')
+    else:
+        target.write_text(content)
+        print(f'{target.name}: written')
+
+
+def order(a):
+    """The sources that changed in the last ORDER_DAYS before the last commit, with the days."""
+    def git(folder, *args):
+        return subprocess.run(['git', '-C', folder, *args], capture_output=True, text=True,
+                              check=True).stdout
+    now = int(git(ROOT, 'log', '-1', '--format=%ct'))
+    seen = collections.defaultdict(set)
+    for folder in ('', *SUBMODULES):
+        if folder and not any((ROOT / folder).glob('.git')):
+            raise Error(f'{folder}: not checked out')
+        day = None
+        for line in git(ROOT / folder, 'log', f'--since={now - ORDER_DAYS * 86400}', '--no-merges',
+                        '--date=short', '--format=@%cd', '--name-only').splitlines():
+            if line[:1] == '@':
+                day = line
+            elif line and (ROOT / folder / line).is_file():
+                seen[f'{folder}/{line}' if folder else line].add(day)
+    kept = {p: len(d) for p, d in seen.items() if not p.startswith('test/') and
+            p.endswith(('.c', '.cpp', '.h', '.S')) or
+            p.startswith(tuple(GENERATED.values()))}
+    ORDER.write_text(ORDER_HEADER + ''.join(f'{n} {p}\n' for p, n in sorted(kept.items())))
+    print(f'{ORDER.name}: {len(kept)} sources')
     return 0
 
 
@@ -626,6 +800,8 @@ def main():
     sp = sub.add_parser('save')
     sp.add_argument('builds', type=Path, nargs='+')
     sp.set_defaults(run=save)
+    sp = sub.add_parser('order')
+    sp.set_defaults(run=order)
     sp = sub.add_parser('diff')
     sp.add_argument('old', type=Path)
     sp.add_argument('new', type=Path)

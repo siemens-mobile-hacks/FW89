@@ -197,6 +197,21 @@ function(fw89_package_finish name elf version out)
 	set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
 	set(${out} "${dir}/${name}.pkg89" PARENT_SCOPE)
 endfunction()
+# A package's module over an erase block keeps its functions where they are from one version to the
+# next, as the image does: the store then writes only the blocks that differ (doc/image-layout.md).
+function(fw89_module_layout module args_out dep_out)
+	set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.${module}.txt")
+	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+		set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}-debug.${module}.txt")
+	endif()
+	set(${args_out} --layout "${file}" --layout-out "${FW89_OUT}/packages/layout/${module}.txt" PARENT_SCOPE)
+	set(dep "${FW89_ROOT}/tools/sdk/layout.py")
+	if(EXISTS "${file}")
+		list(APPEND dep "${file}")
+	endif()
+	set(${dep_out} ${dep} PARENT_SCOPE)
+endfunction()
+
 function(fw89_app_package name)
 	cmake_parse_arguments(P "HIDDEN" "" "LIBS" ${ARGN})
 	set(hidden)
@@ -249,12 +264,17 @@ function(fw89_app_package name)
 	foreach(lib IN LISTS used)
 		list(APPEND uses --uses ${lib})
 	endforeach()
+	set(places)
+	set(places_dep)
+	if(name STREQUAL "documents")
+		fw89_module_layout(${name} places places_dep)
+	endif()
 	add_custom_command(OUTPUT "${elf}"
-		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk" ${places}
 			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden} ${uses}
 			-o "${elf}" ${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
-		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
+		DEPENDS ${objs} ${P_LIBS} ${places_dep} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
 			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ${name}.elf" VERBATIM)
 	fw89_package_finish(${name} "${elf}" 1.0 final)
@@ -272,6 +292,7 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.so")
 	fw89_package_title(ffmpeg title "FFmpeg video decoders")
+	fw89_module_layout(ffmpeg places places_dep)
 	# About 60 KiB of SDRAM while the library is open on SGOLD2. See doc/video.md.
 	set(ffmpeg_hot)
 	set(ffmpeg_hot_args)
@@ -283,10 +304,10 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} ${ffmpeg_hot_args} -o "${elf}"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} ${ffmpeg_hot_args} ${places} -o "${elf}"
 			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
 		COMMAND_EXPAND_LISTS
-		DEPENDS fw89_ffmpeg ${ffmpeg_hot} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
+		DEPENDS fw89_ffmpeg ${ffmpeg_hot} ${places_dep} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ffmpeg.so" VERBATIM)
@@ -309,17 +330,18 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
 	fw89_package_title(videoengine title "Video engine")
+	fw89_module_layout(videoengine places places_dep)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/video"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror ${engine_defs}
 			-c "${FW89_ROOT}/services/video/src/package.c" -o "${dir}/obj/video/package.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/video/videoengine.hot" --uses ffmpeg
+			--hot "${FW89_ROOT}/services/video/videoengine.hot" --uses ffmpeg ${places}
 			-o "${elf}" "${dir}/obj/video/package.o"
 			"$<TARGET_FILE:fw89_video>" "$<TARGET_FILE:fw89_video_names>"
 			"$<TARGET_FILE:fw89_codec_tremor>" "$<TARGET_FILE:fw89_codec_opus>"
 			"$<TARGET_FILE:fw89_tags>"
-		DEPENDS fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus fw89_tags
+		DEPENDS ${places_dep} fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus fw89_tags
 			"${FW89_ROOT}/services/video/src/package.c" "${FW89_ROOT}/services/video/videoengine.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
@@ -346,16 +368,17 @@ if(TARGET fw89_javavm)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
 	fw89_package_title(javavm title "Java virtual machine")
+	fw89_module_layout(javavm places places_dep)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/j2me"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/services/java/src/package.c" -o "${dir}/obj/j2me/package.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/java/javavm.hot"
+			--hot "${FW89_ROOT}/services/java/javavm.hot" ${places}
 			-o "${elf}" "${dir}/obj/j2me/package.o"
 			"$<TARGET_FILE:fw89_javavm>" ${phoneme} "$<TARGET_FILE:fw89_lodepng>"
 			"$<TARGET_FILE:fw89_miniz>" "$<TARGET_FILE:fw89_jpeg>" "$<TARGET_FILE:fw89_mbedtls>"
-		DEPENDS fw89_javavm fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls ${phoneme}
+		DEPENDS ${places_dep} fw89_javavm fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls ${phoneme}
 			"${FW89_ROOT}/services/java/src/package.c" "${FW89_ROOT}/services/java/javavm.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
@@ -388,13 +411,14 @@ if(TARGET fw89_audiod_codecs)
 			set(hot_args --hot "${hot}")
 		endif()
 		fw89_package_title(${name} title "${title_text}")
+		fw89_module_layout(${name} places places_dep)
 		add_custom_command(OUTPUT "${elf}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
 			COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 				-c "${src}" -o "${dir}/obj/codecs/${name}.o"
 			COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-				${hot_args} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
-			DEPENDS ${ARGN} "${src}" ${hot} "${sdk_out}/include.stamp"
+				${hot_args} ${places} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
+			DEPENDS ${ARGN} "${src}" ${hot} ${places_dep} "${sdk_out}/include.stamp"
 				"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
 				"${FW89_ROOT}/sdk/elf/module.ld"
