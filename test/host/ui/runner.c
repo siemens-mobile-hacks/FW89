@@ -322,8 +322,8 @@ void display_get_info(struct display_info *info) {
 __attribute__((weak)) uint32_t sms_arrive(const char *number, const char *text);
 __attribute__((weak)) uint32_t sms_command(const char *what);
 
-static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
-static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
+static uint16_t fb[UI_MAX_W * UI_MAX_H];
+static uint16_t buf1[UI_MAX_W * BUF_ROWS], buf2[UI_MAX_W * BUF_ROWS];
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
@@ -856,8 +856,8 @@ static void press(uint8_t role, uint8_t code, uint32_t hold) {
 }
 
 static int write_png(const char *path) {
-	static uint8_t rgb[UI_SCREEN_W * UI_SCREEN_H * 3];
-	for (size_t i = 0; i < sizeof(fb) / sizeof(fb[0]); i++) {
+	static uint8_t rgb[UI_MAX_W * UI_MAX_H * 3];
+	for (size_t i = 0; i < (size_t)UI_SCREEN_W * UI_SCREEN_H; i++) {
 		uint16_t c = fb[i];
 		uint8_t r = c >> 11, g = (c >> 5) & 0x3F, b = c & 0x1F;
 		rgb[i * 3] = (uint8_t)(r << 3 | r >> 2);
@@ -887,9 +887,9 @@ out:
 }
 
 #define SHOT_BIG    (UI_SCREEN_H == 320)
-#define SHOT_STATUS (SHOT_BIG ? 22u : 14u)
-#define SHOT_TITLE  (SHOT_BIG ? 48u : 32u)
-#define SHOT_KEYS   (SHOT_BIG ? 294u : 160u)
+#define SHOT_STATUS (UI_SQUARE ? 0u : SHOT_BIG ? 22u : 14u)
+#define SHOT_TITLE  (UI_SQUARE ? 18u : SHOT_BIG ? 48u : 32u)
+#define SHOT_KEYS   (UI_SCREEN_H - UI_BAR_SOFTKEY)
 
 static int by_colour(const void *a, const void *b) {
 	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
@@ -898,7 +898,7 @@ static int by_colour(const void *a, const void *b) {
 
 /* The pixels of rows from..to that are not of their most common colour, *paper. */
 static unsigned ink(const unsigned char *rgb, unsigned from, unsigned to, uint32_t *paper) {
-	static uint32_t colours[UI_SCREEN_W * UI_SCREEN_H];
+	static uint32_t colours[UI_MAX_W * UI_MAX_H];
 	unsigned n = 0, most = 0, run = 0;
 	for (size_t i = (size_t)from * UI_SCREEN_W; i < (size_t)to * UI_SCREEN_W; i++)
 		colours[n++] = (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
@@ -1099,6 +1099,10 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 
+#if UI_DENSITY_COMPACT
+	if (getenv("FW89_TEST_SQUARE"))
+		ui_screen_width = ui_screen_height = 130;
+#endif
 	lv_init();
 	lv_tick_set_cb(tick);
 	lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
@@ -1270,8 +1274,9 @@ int main(int argc, char *argv[]) {
 			else
 				fail(walk, lineno, "unknown key");
 		} else if (!strcmp(av[0], "px") && ac == 2) {
-			unsigned long max = !strcmp(av[1], "partial") ? UI_SCREEN_W * UI_SCREEN_H - 1
-			                                             : strtoul(av[1], NULL, 10);
+			unsigned long max = !strcmp(av[1], "partial")
+			                            ? (unsigned long)UI_SCREEN_W * UI_SCREEN_H - 1
+			                            : strtoul(av[1], NULL, 10);
 			if (key_px > max) {
 				snprintf(msg, sizeof(msg), "redrew %lu pixels in %u areas, more than %lu",
 				        (unsigned long)key_px, key_areas, max);

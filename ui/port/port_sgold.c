@@ -21,7 +21,7 @@
 void ui_port_wake(void) {
 }
 
-static uint16_t pixels[UI_SCREEN_W * UI_SCREEN_H];
+static uint16_t pixels[UI_MAX_W * UI_MAX_H];
 static int error;
 
 void ui_assert_failed(void) {
@@ -95,6 +95,12 @@ int ui_start(void) {
 		return -errno;
 	if (display_init() < 0)
 		return -EIO;
+#if UI_DENSITY_COMPACT
+	struct display_info panel;
+	display_get_info(&panel);
+	ui_screen_width = panel.width;
+	ui_screen_height = panel.height;
+#endif
 	lv_init();
 	lv_tick_set_cb(tick_ms);
 	lv_display_t *disp = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);

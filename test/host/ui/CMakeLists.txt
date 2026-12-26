@@ -232,6 +232,13 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	if(board STREQUAL "s75")
+		add_test(NAME ui.square.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/square.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square"
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	endif()
 	add_test(NAME ui.card_format.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/card-format.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix card-format-

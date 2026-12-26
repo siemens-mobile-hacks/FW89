@@ -163,11 +163,11 @@ bool ui_textview_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const char *hint) {
-	lv_obj_t *c = ui_col(parent, UI_SPACE_S);
+	lv_obj_t *c = ui_col(parent, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S);
 	lv_obj_set_size(c, LV_PCT(100), LV_PCT(100));
-	lv_obj_set_style_pad_hor(c, UI_SPACE_XL, 0);
+	lv_obj_set_style_pad_hor(c, UI_SQUARE ? UI_PAD : UI_SPACE_XL, 0);
 	lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	ui_icon(c, icon, UI_IS_HERO, UI_C_TEXT3);
+	ui_icon(c, icon, UI_SQUARE ? UI_IS_MENU : UI_IS_HERO, UI_C_TEXT3);
 	lv_obj_t *l = ui_label(c, UI_T_BODY_STRONG, UI_C_TEXT, line);
 	ui_label_wrap(l, 0);
 	lv_obj_set_width(l, LV_PCT(100));

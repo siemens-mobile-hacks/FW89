@@ -16,13 +16,11 @@
 #include "ui/port.h"
 #include "screenshot.h"
 
-enum {
-	BYTES = UI_SCREEN_W * UI_SCREEN_H * 2
-};
+#define BYTES ((size_t)UI_SCREEN_W * UI_SCREEN_H * 2)
 struct shot {
 	char folder[256], stamp[32];
 	bool fallback; /* the chosen folder is missing: the default instead */
-	uint16_t pixels[UI_SCREEN_H * UI_SCREEN_W];
+	uint16_t pixels[UI_MAX_H * UI_MAX_W];
 };
 static struct shot *pending;
 static atomic_int result;

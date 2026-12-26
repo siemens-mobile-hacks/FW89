@@ -33,8 +33,9 @@ static int clear(void) {
 	enum { LINES = 8 };
 	static const uint16_t black[132 * LINES];
 	int ret = 0;
-	for (int y = 0; y < 176 && ret == 0; y += LINES)
-		ret = write_rect(0, y, 131, y + LINES - 1 < 175 ? y + LINES - 1 : 175, black);
+	int w = fw89_board()->panel_width, h = fw89_board()->panel_height;
+	for (int y = 0; y < h && ret == 0; y += LINES)
+		ret = write_rect(0, y, w - 1, y + LINES < h ? y + LINES - 1 : h - 1, black);
 	return ret;
 }
 
@@ -43,7 +44,7 @@ int display_init(void) {
 		return 0;
 	if (!hal_sgold_display_init())
 		return -EIO;
-	hal_log(HAL_LOG_INFO, "sgold: display %s 132x176 on %ux%u", fw89_board()->panel_name,
+	hal_log(HAL_LOG_INFO, "sgold: display %s %ux%u", fw89_board()->panel_name,
 	        fw89_board()->panel_width, fw89_board()->panel_height);
 	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
 		hal_s66_bridge_lock();
@@ -59,34 +60,28 @@ int display_init(void) {
 	return 0;
 }
 
-static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px, unsigned stride) {
+static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	unsigned width = x2 - x1 + 1;
 	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
 		int ret = panel_ssd1286.set_window(x1, y1, x2, y2);
 		if (ret < 0)
 			return ret;
-		if (stride == width)
-			return panel_ssd1286.write(px, width * (y2 - y1 + 1), NULL, NULL);
-		for (int y = y1; y <= y2 && ret >= 0; y++, px += stride)
-			ret = panel_ssd1286.write(px, width, NULL, NULL);
-		return ret;
+		return panel_ssd1286.write(px, width * (y2 - y1 + 1), NULL, NULL);
 	}
-	return hal_sgold_display_write(x1, y1, width, y2 - y1 + 1, px, stride) ? 0 : -EIO;
+	return hal_sgold_display_write(x1, y1, width, y2 - y1 + 1, px, width) ? 0 : -EIO;
 }
 
-/* The UI is 132x176 on every SGOLD; a smaller panel shows its top left and the rest is dropped,
- * with no layout of its own yet. The S66 card controller shares the bridge (hal/sgold.h): one
- * whole update at a time. */
+static bool valid_rect(int x1, int y1, int x2, int y2) {
+	return x1 >= 0 && y1 >= 0 && x1 <= x2 && y1 <= y2 && x2 < fw89_board()->panel_width &&
+	       y2 < fw89_board()->panel_height;
+}
+
+/* The S66 card controller shares the bridge (hal/sgold.h): one whole update at a time. */
 static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
-	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
+	if (!px || !valid_rect(x1, y1, x2, y2))
 		return -EINVAL;
-	int width = fw89_board()->panel_width, height = fw89_board()->panel_height;
-	if (x1 >= width || y1 >= height)
-		return 0;
-	unsigned stride = x2 - x1 + 1;
 	hal_s66_bridge_lock();
-	int ret = panel_rect(x1, y1, x2 < width ? x2 : width - 1, y2 < height ? y2 : height - 1, px,
-	        stride);
+	int ret = panel_rect(x1, y1, x2, y2, px);
 	hal_s66_bridge_unlock();
 	return ret;
 }
@@ -127,7 +122,9 @@ unsigned display_backlight_get(void) {
 }
 
 void display_get_info(struct display_info *info) {
-	*info = (struct display_info){.width = 132, .height = 176, .panel = fw89_board()->panel_name,
+	*info = (struct display_info){.width = fw89_board()->panel_width,
+	        .height = fw89_board()->panel_height,
+	        .panel = fw89_board()->panel_name,
 	        .panel_strap = -1};
 }
 
@@ -169,7 +166,7 @@ bool display_recover(void) {
 }
 
 int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
-	if (!px || x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 || x2 >= 132 || y2 >= 176)
+	if (!px || !valid_rect(x1, y1, x2, y2))
 		return -EINVAL;
 	uint32_t start = hal_stm_us();
 	uint16_t row[132];

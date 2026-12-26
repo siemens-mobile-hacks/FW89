@@ -75,10 +75,13 @@ static bool has_slider(void) {
 /* --- Theme ---------------------------------------------------------------------------------- */
 
 int fw89_ui_size(int size) {
+	if (size == FW89_SIZE_SCREEN_W)
+		return UI_SCREEN_W;
+	if (size == FW89_SIZE_SCREEN_H)
+		return UI_SCREEN_H;
+	if (size == FW89_SIZE_STATUS_BAR)
+		return UI_SQUARE ? 0 : UI_BAR_STATUS;
 	static const int16_t px[FW89_SIZE_COUNT] = {
-	        [FW89_SIZE_SCREEN_W] = UI_SCREEN_W,
-	        [FW89_SIZE_SCREEN_H] = UI_SCREEN_H,
-	        [FW89_SIZE_STATUS_BAR] = UI_BAR_STATUS,
 	        [FW89_SIZE_HEADER] = UI_BAR_HEADER,
 	        [FW89_SIZE_SOFTKEY_BAR] = UI_BAR_SOFTKEY,
 	        [FW89_SIZE_PAD] = UI_PAD,
@@ -1368,6 +1371,7 @@ enum {
 	SYS_REGION_AWAY,
 	SYS_SPACE_LOW,
 	SYS_AUTO_ANSWER,
+	SYS_MENU_3X3,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1401,6 +1405,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_REGION_AWAY, "time_region_away", 0),
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
         SETTINGS_KEY_BOOL(SYS_AUTO_ANSWER, "auto_answer", 0),
+        SETTINGS_KEY_INT(SYS_MENU_3X3, "menu_3x3", -1, -1, 1), /* -1 follows the panel */
 };
 
 static const struct settings_ns sys_ns = {
@@ -1621,6 +1626,11 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_AUTO_ANSWER:
 			*value = sys_int(SYS_AUTO_ANSWER);
 			return 0;
+		case FW89_SYS_MENU_3X3:
+			*value = sys_int(SYS_MENU_3X3);
+			if (*value < 0)
+				*value = UI_SQUARE;
+			return 0;
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
 			return 0;
@@ -1746,6 +1756,11 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = platform_log_set(value);
 			break;
+		case FW89_SYS_MENU_3X3:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_MENU_3X3, value == UI_SQUARE ? -1 : value);
+			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
@@ -1827,6 +1842,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_SLIDER_SOUNDS, sys_keys[SYS_SLIDER_SOUNDS - 1].def},
 	        {FW89_SYS_AUTO_ANSWER, sys_keys[SYS_AUTO_ANSWER - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
+	        {FW89_SYS_MENU_3X3, UI_SQUARE},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
 	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
@@ -1989,6 +2005,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_SLIDER_SOUNDS] = "slider_sounds",
 	        [FW89_SYS_TIME_REGION] = "time_region",
 	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
+	        [FW89_SYS_MENU_3X3] = "menu_3x3",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();

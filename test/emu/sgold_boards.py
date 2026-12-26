@@ -120,6 +120,8 @@ def boot(name, model, device, base, image, work, expect):
     require(not blank(shot), f'{model}: blank screen')
     with Image.open(shot) as im:
         size = im.size
+    require(re.search(rf'^sgold: display \S+ {size[0]}x{size[1]}$', log, re.M),
+            f'{model}: display dimensions differ from the panel {size}')
     digest = hashlib.sha256(shot.read_bytes()).hexdigest()[:12]
     board = generic[1] if generic else banner[1]
     rw = 'rw' if set(mounts.values()) == {'mounted'} else 'ro'

@@ -363,10 +363,10 @@ lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock) {
 
 lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const char *pill,
         lv_obj_t **counter) {
-	lv_obj_t *hd = ui_row(parent, UI_SPACE_S);
+	lv_obj_t *hd = ui_row(parent, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S);
 	lv_obj_set_size(hd, UI_SCREEN_W, UI_BAR_HEADER);
-	lv_obj_set_pos(hd, 0, UI_BAR_STATUS);
-	lv_obj_set_style_pad_hor(hd, UI_PAD, 0);
+	lv_obj_set_pos(hd, 0, UI_SQUARE ? 0 : UI_BAR_STATUS);
+	lv_obj_set_style_pad_hor(hd, UI_PAD - (UI_MAX_W - UI_SCREEN_W) / 2, 0);
 	lv_obj_set_style_border_side(hd, LV_BORDER_SIDE_BOTTOM, 0);
 	lv_obj_set_style_border_width(hd, 1, 0);
 	lv_obj_set_style_border_color(hd, ui_color(UI_C_HEADER_SEPARATOR), 0);
@@ -382,7 +382,7 @@ lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const
 		lv_obj_t *p = ui_label(hd, UI_T_CAPTION_STRONG, UI_C_HEADER_BADGE_FOREGROUND, pill);
 		ui_set_bg(p, UI_C_HEADER_BADGE_BACKGROUND, LV_OPA_COVER);
 		lv_obj_set_style_radius(p, UI_RADIUS_S, 0);
-		lv_obj_set_style_pad_hor(p, UI_SPACE_S, 0);
+		lv_obj_set_style_pad_hor(p, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_S, 0);
 	}
 	return hd;
 }

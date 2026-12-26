@@ -17,8 +17,8 @@
 
 #define BUF_ROWS 44
 
-static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
-static uint16_t buf[UI_SCREEN_W * BUF_ROWS];
+static uint16_t fb[UI_MAX_W * UI_MAX_H];
+static uint16_t buf[UI_MAX_W * BUF_ROWS];
 static lv_display_t *disp;
 static lv_obj_t *scr, *label;
 static int failures;
@@ -32,7 +32,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 	const uint16_t *p = (const uint16_t *)px;
 	for (int32_t y = a->y1; y <= a->y2; y++)
 		for (int32_t x = a->x1; x <= a->x2; x++)
-			fb[y * UI_SCREEN_W + x] = *p++;
+			fb[y * UI_MAX_W + x] = *p++;
 	lv_display_flush_ready(d);
 }
 
@@ -104,7 +104,7 @@ static unsigned long check_screen(const char *font_name, const lv_font_t *font, 
 			lv_obj_set_style_text_color(label, fg, 0);
 			lv_label_set_text(label, text);
 			lv_obj_update_layout(scr);
-			if (lv_obj_get_height(label) > UI_SCREEN_H) {
+			if (lv_obj_get_height(label) > UI_MAX_H) {
 				printf("FAIL %s U+%04lX-U+%04lX: %ld px of text don't fit the screen\n",
 				        font_name, (unsigned long)first, (unsigned long)last,
 				        (long)lv_obj_get_height(label));
@@ -132,7 +132,7 @@ static unsigned long check_screen(const char *font_name, const lv_font_t *font, 
 static void check_font(const char *name, const lv_font_t *font, int size) {
 	static char text[8192];
 	/* A glyph may be up to 1.5 times the size wide (CJK fallback at 12 px in 10 px text). */
-	int per_screen = (UI_SCREEN_W * 2 / (size * 3)) * (UI_SCREEN_H / lv_font_get_line_height(font));
+	int per_screen = (UI_MAX_W * 2 / (size * 3)) * (UI_MAX_H / lv_font_get_line_height(font));
 	unsigned long glyphs = 0, ink = 0;
 	if (!one_bpp(font)) {
 		printf("FAIL %s is not a 1 bpp font\n", name);
@@ -178,7 +178,7 @@ static void check_font(const char *name, const lv_font_t *font, int size) {
 
 int main(void) {
 	lv_init();
-	disp = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
+	disp = lv_display_create(UI_MAX_W, UI_MAX_H);
 	lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
 	lv_display_set_buffers(disp, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(disp, flush);
@@ -186,7 +186,7 @@ int main(void) {
 	lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 	lv_obj_set_style_pad_all(scr, 0, 0);
 	label = lv_label_create(scr);
-	lv_obj_set_width(label, UI_SCREEN_W);
+	lv_obj_set_width(label, UI_MAX_W);
 	for (size_t i = 0; i < sizeof(fonts) / sizeof(fonts[0]); i++)
 		check_font(fonts[i].name, fonts[i].font, fonts[i].size);
 	printf("%s ui_noblend %s\n", failures ? "FAIL" : "PASS", UI_DENSITY);

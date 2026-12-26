@@ -94,6 +94,7 @@ enum fw89_sys_setting {
 	                           of FW89_SYS_TIMEZONE_MIN, which setting that one leads back to. Reads
 	                           0 too while the network tells another offset (SDK 0.82) */
 	FW89_SYS_AUTO_ANSWER,   /* 0 or 1: with a wired headset, a call is answered after 11 s (SDK 0.87) */
+	FW89_SYS_MENU_3X3, /* 0 or 1: show three rows of the main menu, default on square screens (SDK 0.90) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

@@ -116,8 +116,17 @@ def main():
            '#pragma once', '', '#include <stdint.h>', '',
            f'#define UI_DENSITY "{name}"',
            f'#define UI_DENSITY_COMPACT {1 if name == "compact" else 0}',
-           f'#define UI_SCREEN_W {d["screen"]["width"]}',
-           f'#define UI_SCREEN_H {d["screen"]["height"]}']
+           f'#define UI_MAX_W {d["screen"]["width"]}',
+           f'#define UI_MAX_H {d["screen"]["height"]}',
+           '#if UI_DENSITY_COMPACT',
+           'extern uint16_t ui_screen_width, ui_screen_height;',
+           '#define UI_SCREEN_W ui_screen_width',
+           '#define UI_SCREEN_H ui_screen_height',
+           '#else',
+           '#define UI_SCREEN_W UI_MAX_W',
+           '#define UI_SCREEN_H UI_MAX_H',
+           '#endif',
+           '#define UI_SQUARE (UI_SCREEN_H == UI_SCREEN_W)']
     for key in ('space', 'radius', 'icon', 'bar', 'row', 'cover'):
         for k, v in d[key].items():
             out.append(f'#define {macro(key, k)} {v}')

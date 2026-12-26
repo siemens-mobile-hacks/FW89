@@ -228,7 +228,7 @@ static void wrap_text(lv_obj_t *label, const char *text, int lines) {
 static void party(void) {
 	bool named = name_of(ui_call.st.number)[0] != '\0';
 
-	wrap_text(call_w.number, number_text(), named ? 2 : 3);
+	wrap_text(call_w.number, number_text(), named ? (UI_SQUARE ? 1 : 2) : 3);
 	wrap_text(call_w.under, named ? ui_call.st.number : "", 2);
 	lv_obj_set_hidden(call_w.under, !named);
 }
@@ -416,14 +416,14 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_t *c = ui_col(body, 0);
 
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
-	lv_obj_set_style_pad_top(c, UI_SPACE_M, 0);
-	lv_obj_set_style_pad_bottom(c, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_top(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
+	lv_obj_set_style_pad_bottom(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
 	call_w.state = line(c, UI_T_CAPTION, state_color(), state_text());
-	call_w.number = line(c, UI_T_HEADLINE, UI_C_TEXT, "");
-	call_w.under = line(c, UI_T_BODY, UI_C_TEXT2, "");
+	call_w.number = line(c, UI_SQUARE ? UI_T_BODY_STRONG : UI_T_HEADLINE, UI_C_TEXT, "");
+	call_w.under = line(c, UI_SQUARE ? UI_T_CAPTION : UI_T_BODY, UI_C_TEXT2, "");
 	party();
 
 	lv_obj_t *space = ui_box(c);
@@ -435,7 +435,7 @@ static void call_body(fw89_screen *s, lv_obj_t *body) {
 	call_w.mute = line(c, UI_T_CAPTION, UI_C_TEXT2, "");
 	call_switch_lines();
 	time_text(buf, sizeof(buf));
-	call_w.time = ui_label(c, UI_T_DISPLAY, UI_C_TEXT, buf);
+	call_w.time = ui_label(c, UI_SQUARE ? UI_T_HEADLINE : UI_T_DISPLAY, UI_C_TEXT, buf);
 	call_w.last_s = call_ms() / 1000;
 }
 
@@ -715,7 +715,7 @@ static void dial_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_t *c = ui_col(body, 0);
 
 	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
-	lv_obj_set_style_pad_top(c, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_top(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 	dial_hint_label = line(c, UI_T_CAPTION, UI_C_DIALER_SECONDARY_FOREGROUND, dial_hint());

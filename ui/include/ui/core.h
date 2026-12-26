@@ -395,7 +395,7 @@ struct fw89_screen {
 	struct ui_panel panel;
 	/* System screens draw their own body (home, menu, switcher). */
 	void (*custom)(fw89_screen *s, lv_obj_t *body);
-	bool wall, noclock, full, nopad;
+	bool home, wall, noclock, full, nopad;
 	bool building; /* inside def->build: SDK calls record, nothing is drawn */
 	uint32_t built_frames; /* ui_port_frame()'s count when show_front() built it */
 	/* Overlay */

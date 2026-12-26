@@ -399,10 +399,13 @@ static void live_build(fw89_screen *s) {
 	bool on = g.state == RECORDING;
 	g.live = s;
 	fw89_title(s, fw89_tr("recorder.name"));
-	fw89_el root = fw89_panel(s, FW89_GAP_M);
-	fw89_el card = fw89_el_box(s, root, FW89_EL_CARD | FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_S);
-	fw89_el_icon(s, card, 0, on ? FW89_ICON_MICROPHONE_STAGE : FW89_ICON_PAUSE, FW89_ICONSIZE_MENU,
-	        on ? FW89_C_DANGER : FW89_C_TEXT3);
+	bool square = fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+	fw89_el root = fw89_panel(s, square ? FW89_GAP_XS : FW89_GAP_M);
+	fw89_el card = fw89_el_box(s, root,
+	        FW89_EL_CARD | FW89_EL_CENTER | FW89_EL_FILL | (square ? FW89_EL_COMPACT : 0),
+	        square ? FW89_GAP_0 : FW89_GAP_S);
+	fw89_el_icon(s, card, 0, on ? FW89_ICON_MICROPHONE_STAGE : FW89_ICON_PAUSE,
+	        square ? FW89_ICONSIZE_INLINE : FW89_ICONSIZE_MENU, on ? FW89_C_DANGER : FW89_C_TEXT3);
 	g.time_el = fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_CLOCK, FW89_C_TEXT, "");
 	fw89_el_text(s, card, FW89_EL_CENTER, FW89_TEXT_BODY, FW89_C_TEXT2,
 	        fw89_tr(on ? "recorder.recording" : "recorder.paused"));
