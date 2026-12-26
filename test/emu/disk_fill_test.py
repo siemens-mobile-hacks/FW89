@@ -89,6 +89,10 @@ def switch_off(name, failures):
 def low_notice(name, failures):
     """The UI says once that /data is nearly full (ui/sdk/space.c), when the screen is lit."""
     start = emu.PhoneClock(name)
+    # The notice may have come during the filling, and the screen gone dark since: a dark screen
+    # takes the first key for itself.
+    emu.key(name, 'kp_add')
+    emu.phone_sleep(name, 5)
     while not (low := re.findall(rb'ui: /data low, (\d+) KiB free', log_of(name))):
         if start.elapsed() > NOTICE_S:
             failures.append(f'no notice about a full /data within {NOTICE_S} s')
