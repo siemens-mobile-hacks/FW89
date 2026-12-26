@@ -476,14 +476,15 @@ def main():
             # What the phones' own MIDlets rely on (doc/java.md, "The phones' own MIDlets").
             ok, log = keyed('stock', 'StockMIDlet: menu', ['kp_enter'], 'f2')
             want = ['MIDP: keys siemens', 'StockMIDlet: imei 15 digits',
+                    f'StockMIDlet: properties true {SIEMENS_PLATFORM[board][-2:]} en HH:mm null',
                     'StockMIDlet: files own user',
                     'StockMIDlet: painted the buffer', 'StockMIDlet: chose 1',
                     'StockMIDlet: destroyApp 1', 'stock.jar MIDlet  exited 0 in ']
             bad = ['StockMIDlet: files own user ', 'StockMIDlet: destroyApp 2', 'callback threw', 'destroyApp threw']
             check(ok and all(any(w in l for l in log) for w in want) and
                   not any(b in l for b in bad for l in log),
-                  "java: the stock MIDlets' needs: first paint, IMEI, OptionsMenu, one destroyApp, files; "
-                  "FW89's own files are refused")
+                  "java: the stock MIDlets' needs: first paint, IMEI, OptionsMenu, one destroyApp, "
+                  "properties in any case, files; FW89's own files are refused")
 
             # D74: a game for a 132x176 phone that never asks for the size (small.jar) is
             # centred at that size on a larger screen, and fills a screen of its size; its

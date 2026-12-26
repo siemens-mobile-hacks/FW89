@@ -6,6 +6,7 @@
  *    exception from paint;
  *  - the IMEI, which stock games parse without a null check (Wappo 2): "StockMIDlet: imei N
  *    digits";
+ *  - Siemens' properties in another case and with "mp.": "StockMIDlet: properties true 45 en HH:mm null";
  *  - Siemens' OptionsMenu, an implicit list whose choice comes as SELECT_COMMAND
  *    (Emergency Phone Book, Survival Dictionary): "StockMIDlet: chose N";
  *  - an exit through its own destroyApp() and notifyDestroyed() (Brick Challenge), after which
@@ -43,6 +44,13 @@ public class StockMIDlet extends MIDlet implements CommandListener {
 		String imei = System.getProperty("com.siemens.IMEI");
 		StringBuffer line = new StringBuffer("StockMIDlet: imei ");
 		line.append(imei == null ? -1 : digits(imei)).append(" digits");
+		System.out.println(line.toString());
+		line = new StringBuffer("StockMIDlet: properties ");
+		line.append(imei != null && imei.equals(System.getProperty("com.siemens.mp.imei")));
+		line.append(' ').append(System.getProperty("com.siemens.MP.osversion"));
+		line.append(' ').append(System.getProperty("com.siemens.language"));
+		line.append(' ').append(System.getProperty("com.siemens.timeformat.short"));
+		line.append(' ').append(System.getProperty("com.siemens.MCC"));
 		System.out.println(line.toString());
 		System.out.println("StockMIDlet: files".concat(files()));
 		splash = new Splash();

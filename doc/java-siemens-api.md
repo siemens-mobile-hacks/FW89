@@ -125,10 +125,21 @@ ask.
 | `fileconn.dir.photos`, `.tones`, `.videos` | `file:///0:/Pictures/`, `Sounds/`, `Videos/` |
 | `microedition.media.version` | `1.1` |
 | `supports.mixing`, `supports.audio.capture`, `supports.video.capture`, `supports.recording` | `false` (Blog2Go compares them without a null check) |
-| `com.siemens.mp.systemfolder.pictures` (`.frames`, `.icons`), `.ringingtone`, `.videos`, `.misc`, `.java.games`, `.java.applications` | the stock's folders relative to the root (`0:/Pictures/`), as the stock apps put `file:///` before them |
-| `com.siemens.IMEI` | 15 digits, as on the stock phones: the phone's own from its flash's OTP ([hw/imei.md](hw/imei.md)), or telephony's test IMEI, 358900000000890, when it is unknown. Stock games parse it without a null check |
-| `com.siemens.OSVersion` | the phone's newest stock firmware version (`45` on the EL71) |
-| `com.siemens.MCC`, `com.siemens.MNC` | null |
+| `microedition.jtwi.version` | `1.0` |
+
+**Names under `com.siemens.`** (`services/java/src/siemens_property.h`) match in any case, with or without
+`mp.` after the prefix, as on the stock phones ([hw/stock-java.md](hw/stock-java.md) fact 17):
+`com.siemens.IMEI`, `com.siemens.mp.imei` and `COM.SIEMENS.imei` are one.
+
+| Name after the prefix | Value |
+|---|---|
+| `IMEI` | 15 digits, as on the stock phones: the phone's own from its flash's OTP ([hw/imei.md](hw/imei.md)), or telephony's test IMEI, 358900000000890, when it is unknown. Stock games parse it without a null check |
+| `OSVersion` | the phone's newest stock firmware version (`45` on the EL71) |
+| `language` | the phone's language, `en` or `ru` |
+| `dateformat.long`, `dateformat.short`, `DateFormat`, `isoyearoffset` | `dd.MM.yyyy`, `dd.MM.yy`, `EU`, `0`: FW89 writes dates in one way |
+| `timeformat.short`, `timeformat.long` | `HH:mm`, `HH:mm:ss`, or `hh:mma`, `hh:mm:ssa` with the 12-hour clock |
+| `systemfolder.pictures` (`.frames`, `.icons`), `.camera`, `.ringingtone`, `.voicememo`, `.mp3`, `.videos`, `.misc`, `.java`, `.java.games`, `.java.applications` | FW89's folder for each, relative to the root (`0:/Pictures/`), as the stock apps put `file:///` before them |
+| `MCC`, `MNC`, `msisdn`, `SATTitle` and any other | null |
 
 ## What does nothing, and why
 

@@ -27,6 +27,7 @@
 #include "path_rule.h"
 #include "path_text.h"
 #include "platform/display.h"
+#include "siemens_property.h"
 
 #include "../lib/check.h"
 
@@ -938,6 +939,38 @@ static void test_class_path(void) {
 	CHECK(memcmp(got, odd, sizeof(odd)) == 0);
 }
 
+/* --- Siemens' system properties ------------------------------------------------------------------ */
+
+static void test_siemens_properties(void) {
+	static const char *const same[][2] = {
+		{"com.siemens.IMEI", "350000000000006"},
+		{"com.siemens.mp.IMEI", "350000000000006"},
+		{"com.siemens.mp.imei", "350000000000006"},
+		{"COM.SIEMENS.imei", "350000000000006"},
+		{"com.siemens.OSVersion", "45"},
+		{"com.siemens.mp.osversion", "45"},
+		{"com.siemens.language", "en"},
+		{"com.siemens.mp.systemfolder.pictures", "0:/Pictures/"},
+		{"com.siemens.systemfolder.Pictures.Frames", "0:/Pictures/Frames/"},
+		{"com.siemens.mp.systemfolder.java.games", "0:/Games/"},
+		{"com.siemens.dateformat.long", "dd.MM.yyyy"},
+		{"com.siemens.mp.DateFormat", "EU"},
+		{"com.siemens.timeformat.short", "HH:mm"},
+	};
+	struct siemens_phone p = {.imei = "350000000000006", .version = "45", .language = "en", .h24 = true};
+	for (size_t i = 0; i < sizeof(same) / sizeof(same[0]); i++) {
+		const char *v = siemens_property(same[i][0], &p);
+		CHECK_STR(v ? v : "null", same[i][1]);
+	}
+	p.h24 = false;
+	CHECK_STR(siemens_property("com.siemens.timeformat.short", &p), "hh:mma");
+	static const char *const none[] = {"com.siemens.MCC", "com.siemens.mp.msisdn", "com.siemens.",
+	        "com.siemens.mp.", "com.siemens.IMEI2", "imei", "com.nokia.mid.imei",
+	        "com.siemens.mp.mp.imei"};
+	for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); i++)
+		CHECK(siemens_property(none[i], &p) == NULL);
+}
+
 /* --- The output buffer --------------------------------------------------------------------------- */
 
 static void test_output(void) {
@@ -991,7 +1024,8 @@ int main(int argc, char **argv) {
 	        {"inflate", test_inflate}, {"fill", test_fill}, {"rule", test_rule},
 	        {"drives", test_drives}, {"paths", test_paths},
 	        {"kinds", test_kinds}, {"descriptors", test_descriptors}, {"suite", test_suite},
-	        {"list", test_list}, {"class_path", test_class_path}, {"output", test_output},
+	        {"list", test_list}, {"class_path", test_class_path},
+	        {"siemens_properties", test_siemens_properties}, {"output", test_output},
 	        {"output_rate", test_output_rate},
 	};
 	if (!mkdtemp(dir))
