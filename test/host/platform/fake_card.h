@@ -68,6 +68,10 @@ extern char fc_log_text[4096];
 
 /* Inserts a card with this spec (and forgets what an earlier card stored); NULL removes it. */
 void fc_insert(const struct fc_spec *spec);
+/* Runs the driver's timer if it is due by now; false if none is set. */
+bool fc_timer(void);
+/* Whether the bus clock runs. */
+bool fc_running(void);
 /* Clears the command log and the counters, keeping the card and its contents. */
 void fc_clear_log(void);
 /* The block's content: what was written, or a pattern derived from its number. */

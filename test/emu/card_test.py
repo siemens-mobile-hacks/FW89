@@ -62,6 +62,8 @@ BIG = ('/card/big5.dat', 5 << 20, 77)
 CYRILLIC = ('/card/Документы/запись.dat', 33333, 78)
 FULL83 = ('/card/fullwrit.dat', 4000, 79)
 SLOT = '/machine/peripheral/SD_SLOT'
+CGU_CON3 = 0xF45000B4
+MMCI_CLKSEL_DISABLE = 3 << 8  # both bits of the field
 
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
 import gen  # noqa: E402
@@ -196,6 +198,21 @@ def check_files(phone, manifest, label):
     return checked
 
 
+def card_clock_stops(phone):
+    """The controller's clock is off soon after the last transfer, with the card still mounted."""
+    end = PhoneDeadline(phone.name, 5)
+    while True:
+        out = emu('mon', phone.name, 'xp', '/1wx', hex(CGU_CON3)).stdout
+        value = int(re.search(r':\s*0x([0-9a-f]+)', out)[1], 16)
+        if value & MMCI_CLKSEL_DISABLE == MMCI_CLKSEL_DISABLE:
+            break
+        if end.expired():
+            raise Failure(f'the card controller still has its clock: CGU_CON3 {value:#x}')
+        time.sleep(0.2)
+    if phone.info()['state'] != 'mounted':
+        raise Failure('the card is gone after its clock stopped')
+
+
 def step_nocard(phone, work):
     log = phone.boot()
     main = log.index('fw89_main: bus')
@@ -243,6 +260,12 @@ def step_dir(phone, work):
     print(f'throughput: {phone.a.board} read {kib} KiB/s through FAT ({size} bytes in {us} us), '
           f'raw {m[3]} KiB/s ({int(m[1]) * 512} bytes in {m[2]} us), bus clock '
           f'{info["clock"]} Hz', flush=True)
+
+    for _ in range(3):
+        card_clock_stops(phone)
+        check_files(phone, manifest[:1], 'after the clock stopped')
+    card_clock_stops(phone)
+    print('clock: off between transfers', flush=True)
 
     gen0 = info['gen']
     pos = len(phone.serial())

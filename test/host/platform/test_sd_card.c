@@ -486,11 +486,55 @@ static void test_lost(void) {
 	sd_inject_silence(0);
 }
 
+/* The fake reports a violation for every command, clock change or power-off with stopped clocks. */
+static void test_idle_clock(void) {
+	struct sd_info info;
+
+	probe_ok(&SD1, &info);
+	CHECK(fc_timer());
+	CHECK(fc_running());
+	hal_msleep(200);
+	CHECK(fc_timer());
+	CHECK(!fc_running());
+	CHECK(!fc_timer());
+
+	check_reads(1000, 4);
+	CHECK(fc_running());
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	check_write(2000, 4);
+
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	sd_usb_clock(true);
+	sd_get_info(&info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	sd_usb_clock(false);
+	check_reads(2000, 4);
+
+	hal_msleep(200);
+	fc_timer();
+	CHECK(!fc_running());
+	CHECK(sd_alive());
+	hal_msleep(200);
+	fc_timer();
+	sd_release();
+	CHECK(!fc_running());
+	CHECK(!fc_timer());
+	CHECK_INT(fc.violations, 0);
+}
+
 int main(void) {
 	CHECK_INT(sd_init(), 0);
 	test_lost();
 	test_sd();
 	test_usb_card_change();
+	test_idle_clock();
 	test_last_block(SD1);
 	test_last_block(SDHC);
 	test_last_block(MMC8G);

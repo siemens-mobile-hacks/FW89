@@ -98,6 +98,21 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms);
 void hal_sem_post(hal_sem_t *s);
 
 /*
+ * A one-shot timer. fn(arg) runs in interrupt context, so nothing in it may block. Starting one that
+ * runs starts it again; once hal_timer_stop has returned with IRQ masked, fn isn't called. The
+ * bare-metal adapter has no timers and calls fn at once.
+ */
+#define HAL_TIMER_SIZE 64
+
+typedef struct {
+	_Alignas(HAL_OS_OPAQUE_ALIGN) unsigned char opaque[HAL_TIMER_SIZE];
+} hal_timer_t;
+
+void hal_timer_init(hal_timer_t *t, void (*fn)(void *arg), void *arg);
+void hal_timer_start(hal_timer_t *t, uint32_t ms);
+void hal_timer_stop(hal_timer_t *t);
+
+/*
  * Cache and DMA. Before a memory-to-peripheral transfer, clean the buffer (this also drains the
  * write buffer); before a peripheral-to-memory transfer, invalidate it. DMA buffers come from
  * hal_dma_alloc, so they never share a cache line with other data.

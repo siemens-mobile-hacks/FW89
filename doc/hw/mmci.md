@@ -135,6 +135,11 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
    28), then the write fails without another attempt: a busy card takes no data command. In any other
    state it gets 1 s, then CMD12 and the write again.
 6. **Power off:** fact 11's order, then the clock off (fact 1).
+7. **Between operations** the clocks stop as in the stock (fact 1), but 100 ms after the last one, so
+   that a file copy doesn't switch them for each block: MCI_CLOCK.ENABLE cleared, MMCI_CLKSEL
+   disabled, phase 4 off unless the camera's CLKOUT2 or USB's CLK48M uses it. The next operation
+   starts them in the opposite order. The card keeps its power and state; a write's programming has
+   ended before (step 5), so a stopped clock never meets a busy card.
 
 Card presence: the card is probed at boot and after every MMC_CD edge (the CC1 interrupt,
 debounced 100 ms); the pin's level is only logged. While FW89 powers the card up or down the CC1
@@ -184,6 +189,14 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
   EXT_CSD), both at 12 MHz with RCA 1, on both phones; each mounts, lists, takes a 5 MiB and a
   Cyrillic-named file, reads them back after a reboot and passes `fsck.vfat -n`
   (`test/emu/card_test.py` steps `mmc`, `mmchc`).
+
+## To test on a phone
+
+- **The clock between transfers:** with a card in, play a song from it for a few minutes, record a
+  video to it, copy a folder to it over USB, and leave the phone alone for ten minutes between them.
+  The log must have no `storaged: removed /card` and no `sd:` error lines, and the card's files must
+  open. A card that is lost after a pause points at this. The battery log's current at rest with a
+  card in should be no higher than without one.
 
 ## Open questions
 
