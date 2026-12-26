@@ -58,8 +58,8 @@ layout at start. **A** is the ten phones of flash layout a.
 | Vibrator | yes | yes | yes | yes | yes |
 | Speaker (facts 25-33) | yes | yes (mixed route) | yes | yes (Sirius route) | yes |
 | Earpiece, microphone, headset | no | no | no | no | no |
-| Memory card (facts 1-6) | S66, S65: part, read-only; SP65: no; the others: – | – | – | no: behind the S1D13732 | – |
-| Camera ([camera-stock.md](camera-stock.md)) | no: behind the bridge; the CX65, C65 and others with one | no | no | no | – |
+| Memory card (facts 1-6) | S66, S65, SP65: part, read-only; the others: – | – | – | no: behind the S1D13732 | – |
+| Camera, behind the bridge ([camera-stock.md](camera-stock.md)) | no; the sensors are known for the S66 and S65, and by mobile type from the S66's stock for the others | no | no | no | unknown: its stock names camera drivers, as every SGOLD stock does |
 | Bluetooth, PMB8761 ([bluetooth-stock.md](bluetooth-stock.md)) | S66, S65, SP65: no; the others: – | – | – | no | no |
 | Infrared ([irda.md](irda.md)) | no | no | no | no | no |
 | USB mass storage | no | no | no | no | no |
