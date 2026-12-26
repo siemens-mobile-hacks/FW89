@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define TELEPHONY_CELL_NEIGH_MAX 8u
@@ -85,3 +86,8 @@ struct telephony_cell {
 /* The cell now. Returns 0, -ENOTCONN when the stack is not running or the radio is off (then
  * *out is zeroed: no cell, no values). */
 int telephony_cell(struct telephony_cell *out);
+/* A dedicated channel is open: a call, an SMS, a location update, a USSD request. */
+bool telephony_dedicated(void);
+/* With one open, the serving cell's band (enum telephony_band) and the power control level its bursts
+   take now. */
+bool telephony_transmit_level(uint8_t *band, uint8_t *pcl);

@@ -85,15 +85,18 @@ in the tokens (the scaled CJK caption face is generated from it).
   | Play/pause | front play/pause key [2,6] | PLAY_PAUSE | PLAY_PAUSE | PTT |
   | Music | side push-to-talk key [2,10] | – | MUSIC | – |
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
-  play/pause and the headset button (short: play/pause, hold: next track). Outside the player a
-  toast confirms play/pause. The music key opens Now playing in the Music app and goes
-  back on the second press. The camera key opens Camera. **Send** opens the dialler on the idle
+  play/pause and the wired headset's button (short: play/pause, hold: next track; in a call either
+  answers or ends it, and answers a second one that waits). Outside the player a toast confirms
+  play/pause. The music key opens Now playing in the Music app and goes back on the second press. The
+  camera key opens Camera. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
   when set, it locks only on the idle screen, never in an app or a dialog). While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
-  unlocks; locking this way goes to the idle screen and leaves apps running.
+  unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
+  leaves apps, their dialogs, playback and calls running, and the screen goes dark after 3 s, or at
+  once if the keypad was locked already. A call or a ringing alarm stays in front and rings on.
   A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
   place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
   and a call take theirs locked too.
@@ -361,7 +364,7 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 
 | Screen | Keys |
 |---|---|
-| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete |
+| `recordings`: New recording with the time there is room for, then the recordings of both drives, last name first, with length and date. A new or renamed recording gets the focus, wherever its name puts it | Centre: records, or plays in Music. Left softkey: Play, Rename, Delete, Sound quality |
 | `recording`: the time, the state, the time left | Centre: pause and resume. Left softkey: stop and save. Right softkey and a held END ask whether to stop |
 
 - **In the background.** A short END leaves it recording. The switcher then shows the app as
@@ -370,8 +373,10 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
   when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
   the USB drive takes it.
-- **Format.** WAV with IMA ADPCM, 8 kHz mono, 4 KB a second (14 MB an hour). Blocks the microphone
-  lost become silence, so the length stays true.
+- **Sound quality** (in Options, also of New recording) is kept. *Best*, the default: 16-bit PCM WAV,
+  16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
+  ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.
+  Blocks the microphone lost become silence, so the length stays true.
 - **A cut file plays.** The header gives no size until the end, which players take as "to the end of
   the file", and the file is synced after 1 s and then
   every 3 s, so a pulled card or a power cut loses about the last 3 s. The message about a pulled
@@ -791,7 +796,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `date-time` | Automatic time (toggle), Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset), Internet time | centre edits, toggles or updates; Left/Right on time zone: ±30 min; [below](#date-and-time) |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
-| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
+| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" and "Sounds" (a tone at each end, at the key tones' level, off by default) for the slider | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |

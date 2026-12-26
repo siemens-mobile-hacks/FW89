@@ -104,15 +104,24 @@ static bool temperature_ok(struct charge *c, const struct charge_in *in) {
 
 /* Fact 37: stepped when the board correction is non-zero (class 1's +0x14 and the row's +0x60
    are 0), pulsed when the layer-1 state isn't 0x10 (class 1 and the row allow it), else on/off. */
-static uint8_t choose_path(const struct charge_in *in) {
+/* The on/off path has no limit on the in-pulse peak (D121): only a call goes there near the top. Below
+   CHARGE_ON_MV both paths want about the full current. */
+static uint8_t choose_path(const struct charge_in *in, int low) {
 	if (correction(in->dk) != 0)
 		return POWERD_PATH_STEPPED;
-	return in->busy ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
+	return in->busy || (in->channel && low < CHARGE_ON_MV) ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
 }
 
+static unsigned path_ceiling(uint8_t path) {
+	return path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
+}
+
+/* The stock sets the ceiling only at the start (fact 37). FW89 also lowers it when the path turns
+   stepped, and nothing raises it before the next start: a charge begun cold or hot stays at 400 mA. */
 static void enter_path(struct charge *c, uint8_t path) {
 	c->path = path;
-	c->ceiling = path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
+	if (path_ceiling(path) < c->ceiling)
+		c->ceiling = path_ceiling(path);
 	if (c->current > c->ceiling)
 		c->current = c->ceiling;
 }
@@ -123,7 +132,8 @@ static void start(struct charge *c, const struct charge_in *in, int high, int lo
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
 	c->current = 0;
-	enter_path(c, choose_path(in));
+	c->path = choose_path(in, low);
+	c->ceiling = path_ceiling(c->path);
 	if (c->form == CHARGE_FORM_S66) {
 		/* Full current and half the duty unless H is at the pulsed path's limit already, then
 		   at once the first step (A0AA6BAC). */
@@ -213,7 +223,7 @@ static bool regulate_s66(struct charge *c, const struct charge_in *in, int high,
 
 /* One step of the regulator (facts 37, 38). Returns true when it is complete (full). */
 static bool regulate(struct charge *c, const struct charge_in *in, int high, int low) {
-	uint8_t path = choose_path(in);
+	uint8_t path = choose_path(in, low);
 	if (path != c->path)
 		enter_path(c, path);
 	if (c->form == CHARGE_FORM_S66)
@@ -295,6 +305,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	uint8_t was_path = c->path;
 	c->step = (struct charge_step){.samples = in->cycle.n,
 	        .in_pulse = in->cycle.in_pulse,
+	        .bursts = in->cycle.bursts,
 	        .rest_min = in->cycle.rest_min,
 	        .low_rest = in->cycle.low_rest,
 	        .q = in->q,
@@ -433,6 +444,10 @@ void charge_pulse_ticks(const struct charge *c, unsigned *on, unsigned *off) {
 	}
 	*on = CHARGE_PULSE_ON_TICKS;
 	*off = charge_off_ticks(c->duty);
+}
+
+bool charge_near_target(const struct charge *c) {
+	return c->state == POWERD_CHARGE_ACTIVE && c->step.target && c->step.e >= -60 && c->step.e < 10;
 }
 
 uint32_t charge_amc_period(const struct charge *c) {

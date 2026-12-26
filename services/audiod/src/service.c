@@ -93,7 +93,14 @@ struct service {
 	bool in_call;
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
 	uint32_t acc_changes;
-	uint32_t last_state_ms, last_poll_ms;
+	struct {
+		bool level, down; /* pressed: the last sample, and two in a row */
+		bool released;    /* it was seen up since the headset came: a line that stays low is
+		                     no button */
+		bool held;
+		uint32_t since_ms;
+	} button;
+	uint32_t last_state_ms, last_poll_ms, last_busy_ms;
 };
 
 static struct service *svc;
@@ -103,6 +110,11 @@ int audiod_vibrate(uint32_t ms) {
 	return svc ? bus_send(svc->bus, BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req))
 	           : -ENODEV;
 }
+
+#define FOLLOW_MS 1000 /* the longest gap between two looks at a headset that is followed */
+#define BUTTON_MS 50   /* between two samples of the button; two equal ones count */
+#define HOLD_MS   700  /* platform/input.h's long press */
+#define WATCH_MS  (10 * 60 * 1000) /* a headset is followed this long after the last sound */
 
 static uint32_t now_ms(void) {
 	struct timespec ts;
@@ -122,8 +134,52 @@ static void set_int(struct service *s, uint16_t key, int32_t v) {
 		settings_set_int(s->set, key, v);
 }
 
-static void poll_accessory(struct service *s) {
-	int out = s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
+static void button_sample(struct service *s, bool down, uint32_t t) {
+	struct audiod_msg m = {0};
+
+	if (down != s->button.level) {
+		s->button.level = down;
+		return;
+	}
+	if (!s->button.released) {
+		s->button.released = !down;
+		return;
+	}
+	if (down != s->button.down) {
+		s->button.down = down;
+		s->last_busy_ms = t;
+		if (down) {
+			s->button.since_ms = t;
+			s->button.held = false;
+			return;
+		}
+		if (s->button.held)
+			return;
+		m.u.value = AUDIOD_BUTTON_SHORT;
+	} else if (down && !s->button.held && t - s->button.since_ms >= HOLD_MS) {
+		s->button.held = true;
+		m.u.value = AUDIOD_BUTTON_HOLD;
+	} else {
+		return;
+	}
+	bus_publish(s->bus, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_BUTTON, &m, sizeof(m.u.value));
+}
+
+/* followed: read less than FOLLOW_MS ago, so the headset known then can't have been swapped. */
+static int read_accessory(struct service *s, bool followed) {
+	if (followed && s->acc_now == AUDIOD_OUT_HEADSET && s->cfg.headset) {
+		enum audiod_headset h = s->cfg.headset(s->cfg.accessory_ctx);
+
+		if (h != AUDIOD_HEADSET_GONE) {
+			button_sample(s, h == AUDIOD_HEADSET_PRESSED, now_ms());
+			return AUDIOD_OUT_HEADSET;
+		}
+	}
+	return s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
+}
+
+static void poll_accessory(struct service *s, bool followed) {
+	int out = read_accessory(s, followed);
 	struct audiod_status st;
 
 	if (out < 0 || out != s->acc_last) {
@@ -133,6 +189,8 @@ static void poll_accessory(struct service *s) {
 	if (out == s->acc_now)
 		return;
 	s->acc_changes++;
+	memset(&s->button, 0, sizeof(s->button));
+	s->button.level = true;
 	player_status(s->pl, &st);
 	if (s->acc_now == AUDIOD_OUT_HEADSET && out != AUDIOD_OUT_HEADSET && s->pause_on_unplug) {
 		s->ring.paused = false;
@@ -151,7 +209,8 @@ static void poll_accessory(struct service *s) {
    request is handled. A character on AC_TX can spoil one reading (doc/hw/accessory.md). */
 static void accessory_now(struct service *s) {
 	for (int i = 0; i < 3 && s->cfg.accessory; i++) {
-		poll_accessory(s);
+		poll_accessory(s, false);
+		s->last_poll_ms = now_ms();
 		if (s->acc_last == s->acc_now)
 			break;
 		nanosleep(&(struct timespec){0, 2000000L}, NULL);
@@ -642,18 +701,24 @@ out:
 
 	/* A call starting or ending comes with telephony's events: the loop looks at the call then. */
 	bus_subscribe(s->bus, BUS_TOPIC_TELEPHONY);
-	s->last_state_ms = s->last_poll_ms = now_ms();
+	s->last_state_ms = s->last_poll_ms = s->last_busy_ms = now_ms();
 	while (!s->quit) {
 		struct bus_msg msg;
 		struct audiod_status now;
 
 		/* Playing or in a call, the accessory is polled and the state published; otherwise
 		   nothing changes until a message comes (audiod_stop() sends one too), and the
-		   accessory is read when a request comes (accessory_now()). */
+		   accessory is read when a request comes (accessory_now()). A wired headset is
+		   followed a while longer, for its button. */
 		player_status(s->pl, &now);
 		bool busy = now.state == AUDIOD_PLAYING || s->in_call || player_capturing(s->pl) ||
 		            s->ring.on;
-		int n = bus_recv(s->bus, &msg, busy ? 100 : BUS_FOREVER);
+		if (busy)
+			s->last_busy_ms = now_ms();
+		bool headset = s->acc_now == AUDIOD_OUT_HEADSET && s->cfg.headset;
+		bool watch = busy || (headset && now_ms() - s->last_busy_ms < WATCH_MS);
+		uint32_t step = headset ? BUTTON_MS : poll;
+		int n = bus_recv(s->bus, &msg, headset && watch ? BUTTON_MS : busy ? 100 : BUS_FOREVER);
 		uint32_t t = now_ms();
 
 		bool connected = s->cfg.call_active && s->cfg.call_active();
@@ -671,7 +736,7 @@ out:
 		                      msg.h.kind == BUS_K_SEND)) {
 			struct audiod_status st;
 
-			if (!busy)
+			if (!watch)
 				accessory_now(s);
 			bool with_status;
 			int status = handle(s, &msg, (size_t)n, &st, &with_status);
@@ -680,9 +745,11 @@ out:
 				bus_reply(s->bus, &msg, status, with_status ? &st : NULL,
 				        with_status ? sizeof(st) : 0);
 		}
-		if (busy && t - s->last_poll_ms >= poll) {
+		if (watch && t - s->last_poll_ms >= step) {
+			bool followed = t - s->last_poll_ms < FOLLOW_MS;
+
 			s->last_poll_ms = t;
-			poll_accessory(s);
+			poll_accessory(s, followed);
 		}
 		ring_step(s);
 		struct audiod_status st;

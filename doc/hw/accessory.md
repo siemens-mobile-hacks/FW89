@@ -13,8 +13,8 @@ between console characters, a stereo or mono headset can be told from the data c
 "nothing plugged" by the levels alone.
 
 audiod uses this for routing (speaker or headset) and to pause when the headset is unplugged.
-The line codes are the bsp's board model, which is all the emulator knows; they have not been
-checked on real phones.
+The line codes are the bsp's board model, which is all the emulator knows, and the stock's own
+table (facts 8, 11); they have not been checked on real phones.
 
 ## Facts
 
@@ -39,17 +39,37 @@ A unique match names the accessory. Several matches of different kinds (which ca
 reads low, fact 7) give "other"; so does no match. A reading taken while a character goes out can be
 wrong, so audiod only acts on two equal readings in a row.
 
+While a headset is in and is being followed, `accessory_headset()` reads only the headset's own lines
+(facts 9, 10): its unplug line and its button's, and never the whole code. A headset that was last looked at more
+than a second ago is matched against the table again, since another accessory may be in its place.
+
 The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable or boot
-box, which keeps the phone awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (a USB
-cable candidate on the S75, all four inputs low).
+box, which keeps the phone awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (whether
+this can be a USB cable). `accessory_usb_confirm()` then drives AC_TX low for 10 ms to tell a USB
+cable from a serial one (fact 12); the S75 needs no such question. It is the only time FW89 takes
+AC_TX from the console.
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 7 | **With AC_TX low the S75's headsets can't be told apart from other accessories:** the stereo headset (0 1 0 0) reads like the desktop charger and the mono headset (0 0 0 0) like the USB cable. The EL71's stereo and mono headsets both read 0 0 0 1, which no other EL71 code does, but its music cable (0 0 0 0) reads like its USB cable and TTY. Older emulator versions read AC_TX low while USART0 owned it ([fixed](../emu-gaps/README.md#fixed-upstream)); the EL71's hot plug was tested on such a version. | el71, s75 | facts 2–3; `test/emu/audiod_test.py` (EL71 hot plug moves audiod to the headset and back) | verified (emulated, EL71); the S75's detection in FW89 is not recorded as tested |
+| 8 | **The EL71 stock's code** is one byte: the low nibble read with AC_TX high, the high one with it low. Bit 0 = AC_RTS low, bit 1 = AC_CTS high, bit 2 = AC_DCD low, bit 3 = AC_RX high. `acc_detection_code_to_type` (A06F0F34) turns it into a type: 4 = mono headset for **0x1B and 0x5F**, 5 = stereo headset for **0x13 and 0x57**, 0x17 = serial data cable for **0x44, 0xCC and 0xDD**, 7 and 8 = boot box for 0x88 and **0x99**, 9 or 10 = USB cable for 0x5D. Each headset's two codes differ only in AC_DCD. The E71's stock has the same routine (A06E4C4C has its comparisons). | el71 (e71: located only) | A06F1094 (nibble), A06F10F8 (both halves), A06F0F34 | read in the code |
+| 9 | **EL71 headset while it is in** (`acc_phy_headset_lines_register`, A0785F44): AC_RTS's rising edge means unplugged. Both edges of AC_DCD are the button: low is pressed (`acc_line_is_active`, A04CDFD8, takes DCD low as active). `acc_phy_headset_hisr` (A0785BEC) reads the button again after 50 ms (50000 us, constant at A07862A0) and reports it only when it changed. The whole code is not read again until the headset is gone. Both lines are interrupts the whole time, nothing polls them: AC_RTS (GPIO 14) is CAPCOM1 CC2 and AC_DCD (GPIO 15) CAPCOM1 CC6; neither has an external interrupt input. SCCU_HWWAKEUP has a bit that lets a CAPCOM pin end the deep sleep (EXT_EN, by the register's description); the EL71's stock leaves it clear, the S75's sets it ([clocks.md](clocks.md) fact 34). Whether the stock sleeps deeply with a headset in, and whether the button then wakes it, isn't known. | el71 | as given | read in the code |
+| 10 | **S75 headsets the same way,** with lines by type (A03769B8-A03769D4, registered at A03767F4): the stereo headset is unplugged when AC_RTS rises and has its button on AC_CTS; the mono headset is unplugged when AC_CTS rises and has its button on AC_DCD. Low is pressed (A03766A4), after 50 ms (constant at A0376B2C). | s75 | S75v47, as given | read in the code |
+| 11 | **The S75 stock's code** (A032C460; bits in [usb.md](usb.md), "Cable recognition") has two codes for each headset too: mono **0x7B and 0x59** (they differ in AC_DCD), stereo **0x6C and 0x7D** (AC_CTS). Serial cables are 0xFF, 0xBB and 0x33, and 0x99 is its type 6. 0xBB and 0x99 read as the two mono headset codes while AC_TX is high, so FW89, which doesn't drive AC_TX, can't have them. | s75 | S75v47, as given | read in the code |
+| 12 | **USB or serial cable on the EL71:** with AC_TX high both read 1 0 0 0. The stock drives AC_TX low (state 6 of `acc_detection_process`, A06F10F8), waits 10 ms (0x2710 µs), reads again (state 8) and drives it high. RX low then makes the code 0x5D, a USB cable, RX still high 0xDD, a serial one. 0x5D counts as USB only while the PMIC reports USB power (type 9, else type 10); 0xDD, 0xCC and 0x44 are serial cables with or without power. | el71 | A06F0F34, A06F10F8 | read in the code |
 
 ## Open questions
 
-1. The codes are the emulator's board model. Whether real accessories pull the lines this way,
+1. The codes are the emulator's board model and the stock's table. Whether real accessories pull the lines this way,
    and whether the stock firmware also talks to them over the serial lines (Siemens accessories
    identify themselves on the connector), is unknown.
-2. The stock firmware drives AC_TX itself while probing; FW89 relies on the UART's idle level.
+2. The music cable reads as the mono headset while AC_TX is high (fact 2); FW89 then takes its AC_DCD,
+   which follows AC_TX, for a button. It is high whenever the console is quiet.
+3. The stock firmware drives AC_TX itself for every accessory; FW89 relies on the UART's idle level
+   but for fact 12.
+
+## To test on a phone
+
+1. Play music on a wired headset and press its button: the music must not move to the loudspeaker.
+2. Pull the headset: playback pauses and moves to the loudspeaker.
+3. `fw89 audio lines` with each accessory at hand, the headset's button up and held.

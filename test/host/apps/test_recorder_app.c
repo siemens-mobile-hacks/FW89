@@ -123,6 +123,26 @@ void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
 	(void)text;
 }
 
+static int32_t stored_format;
+fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+	stored_format = def->keys[0].def;
+	return (fw89_settings *)&stored_format;
+}
+void fw89_settings_close(fw89_settings *st) {
+	(void)st;
+}
+int32_t fw89_settings_get_int(fw89_settings *st, uint16_t id) {
+	(void)st;
+	(void)id;
+	return stored_format;
+}
+int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
+	(void)st;
+	(void)id;
+	stored_format = value;
+	return 0;
+}
+
 /* The microphone: silence, 20 ms at each read. */
 static uint64_t mic_us;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
@@ -295,6 +315,44 @@ static void test_delete(void) {
 	CHECK(access(g.target, F_OK) < 0 && rescans == 1);
 }
 
+/* The recordings whose WAVE format is tag: 1 PCM, 0x11 IMA ADPCM. */
+static unsigned with_tag(int tag) {
+	unsigned found = 0;
+	for (unsigned i = 0; i < g.n; i++) {
+		char p[PATH_MAX_LEN];
+		uint8_t h[22] = {0};
+		CHECK(entry_path(&g.e[i], p, sizeof(p)));
+		int fd = open(p, O_RDONLY);
+		CHECK(fd >= 0 && read(fd, h, sizeof(h)) == (ssize_t)sizeof(h));
+		close(fd);
+		found += h[20] == tag;
+	}
+	return found;
+}
+
+static void test_quality(void) {
+	const unsigned pcm_before = with_tag(1);
+	make_recording();
+	CHECK(with_tag(1) == pcm_before + 1 && with_tag(0x11) == 0);
+	uint64_t pcm = room(true);
+	focus = 1;
+	choose(3);
+	CHECK(!strcmp(sheet_title, "recorder.quality"));
+	sheet_chosen(g.list, 1);
+	CHECK(stored_format == WAV_IMA);
+	CHECK(wav_bytes_ms(chosen_format(), pcm) > 3 * wav_bytes_ms(WAV_PCM, pcm));
+	make_recording();
+	CHECK(with_tag(0x11) == 1 && with_tag(1) == pcm_before + 1);
+	/* Also from New recording's options. */
+	focus = 0;
+	choose(1);
+	CHECK(!strcmp(sheet_title, "recorder.quality"));
+	sheet_chosen(g.list, -1);
+	CHECK(stored_format == WAV_IMA);
+	sheet_chosen(g.list, 0);
+	CHECK(stored_format == WAV_PCM);
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -308,6 +366,7 @@ int main(int argc, char **argv) {
 	test_renamed();
 	test_card();
 	test_delete();
+	test_quality();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

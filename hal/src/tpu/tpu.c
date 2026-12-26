@@ -20,6 +20,15 @@
 #define EVENT_WORDS    3u
 #define SRC0_ACK (MOD_SRC_CLRR)
 
+#define TX_REST_TICKS 1083u /* 0.5 ms for the battery to recover after a burst */
+
+/* The transmit burst of the window published last and of the running one: from << 16 | to, in ticks of
+   its frame; 0 none. A window runs from the frame after its publishing, and again until the next. */
+static volatile uint32_t tx_next, tx_now;
+
+static hal_irq_handler_t burst_handler;
+static bool clocked;
+
 static volatile uint32_t late_frame, late_mid, late_commit;
 static volatile uint32_t first_late_mid;
 
@@ -37,6 +46,7 @@ void hal_tpu_late_counts(uint32_t *frame, uint32_t *mid, uint32_t *commit) {
 
 void hal_tpu_init(uint32_t ticks) {
 	late_frame = late_mid = late_commit = first_late_mid = 0;
+	tx_next = tx_now = 0;
 	TPU_CLC = 1u << MOD_CLC_RMC_SHIFT;
 	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_HIGH;
 	TPU_RFCON2 = 0;
@@ -50,6 +60,8 @@ void hal_tpu_init(uint32_t ticks) {
 	TPU_INT(0) = 0;
 	TPU_SRC(1) = MOD_SRC_CLRR;
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	TPU_GP_SRC(0) = MOD_SRC_CLRR | (burst_handler ? MOD_SRC_SRE : 0);
+	clocked = true;
 }
 
 void hal_tpu_strobe_low(void) {
@@ -62,7 +74,51 @@ void hal_tpu_start(void) {
 
 void hal_tpu_stop(void) {
 	TPU_PARAM = 0;
+	tx_next = tx_now = 0;
 	TPU_SRC(0) = MOD_SRC_CLRR;
+}
+
+bool hal_tpu_crash_stop(void) {
+	if ((TPU_CLC & MOD_CLC_DISS) || !(TPU_PARAM & TPU_PARAM_TINI))
+		return false;
+	/* TGER is taken over at the frame's end (gsm-l1.md fact 6), so a burst on the air still ends as
+	   its window says. The events stay as they are: which bank runs isn't known here. */
+	TPU_TGER = HAL_TPU_GROUP(31);
+	TPU_PARAM = TPU_PARAM_TINI;
+	TPU_FADE = 0;
+	return true;
+}
+
+static uint32_t tx_span(const struct hal_tpu_event *events, size_t n, uint32_t groups) {
+	uint32_t from = UINT32_MAX, to = 0;
+	int32_t offset = 0;
+
+	for (size_t i = 0; i < n; i++) {
+		if (events[i].op == HAL_TPU_ADVANCE) {
+			offset += (int16_t)events[i].tick;
+			continue;
+		}
+		if (!(groups & HAL_TPU_GROUP(events[i].group)))
+			continue;
+		uint32_t tick = (uint32_t)((int32_t)events[i].tick + offset) & 0x7FFFu;
+		uint32_t decoder = (events[i].triggers >> 6) & 0x1Fu;
+		if (decoder == HAL_TPU_TXON && tick < from)
+			from = tick;
+		if (decoder == HAL_TPU_TXOFF && tick > to)
+			to = tick;
+	}
+	if (from == UINT32_MAX)
+		return 0;
+	return from << 16 | (to > from ? to : 0x7FFFu);
+}
+
+bool hal_tpu_transmitting(void) {
+	uint32_t span = tx_now;
+
+	if (!span)
+		return false;
+	uint32_t tick = TPU_COUNTER & TPU_COUNTER_VALUE;
+	return tick >= span >> 16 && tick <= (span & 0xFFFFu) + TX_REST_TICKS;
 }
 
 void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size_t n,
@@ -88,6 +144,7 @@ void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size
 	TPU_EAPT = first + n * EVENT_WORDS;
 	TPU_EAPB = first;
 	TPU_TGER = groups;
+	tx_next = tx_span(events, n, groups);
 }
 
 void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsigned int bytes) {
@@ -133,6 +190,7 @@ static void on_frame(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
 	TPU_SRC(0) = TPU_SRC(0) | SRC0_ACK;
+	tx_now = tx_next;
 	if (frame_handler)
 		frame_handler(irq, frame_arg);
 	if (hal_tpu_frame_late(TPU_COUNTER))
@@ -187,6 +245,25 @@ int hal_tpu_mid_irq_attach(hal_irq_handler_t handler, void *arg, unsigned int pr
 	if (ret < 0)
 		return ret;
 	return hal_irq_set_prio(VIC_TPU_INT1_IRQ, priority);
+}
+
+static void on_burst(int irq, void *arg) {
+	TPU_GP_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	burst_handler(irq, arg);
+}
+
+int hal_tpu_burst_irq_attach(hal_irq_handler_t handler) {
+	if (handler == NULL)
+		return -EINVAL;
+	burst_handler = handler;
+	int ret = hal_irq_attach(VIC_TPU_INT_GP0_IRQ, on_burst, NULL);
+
+	if (ret < 0)
+		return ret;
+	if (clocked)
+		TPU_GP_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	hal_irq_enable(VIC_TPU_INT_GP0_IRQ);
+	return 0;
 }
 
 void hal_tpu_mid_irq_tick(uint32_t tick) {

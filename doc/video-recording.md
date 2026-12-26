@@ -15,9 +15,9 @@ Camera → Settings → Video format:
 | | MPEG-4 (MP4), the default | Motion JPEG (AVI) |
 |---|---|---|
 | Picture | MPEG-4 Part 2 Simple Profile, level 3 | baseline JPEG 4:2:0, quality 80 |
-| Sound | AAC-LC, mono, 8 kHz, 16 kbit/s | IMA ADPCM, mono, 8 kHz, 32 kbit/s |
+| Sound | AAC-LC, mono, 16 kHz, 64 kbit/s | IMA ADPCM, mono, 16 kHz, 65 kbit/s |
 | Frame rate | variable: each picture has its own duration | constant 15 fps, with empty chunks that repeat a picture |
-| 6 s, 176 × 144; 320 × 240 | 32 KB; 62 KB | 503 KB; 552 KB |
+| 6 s in the emulator, 176 × 144; 320 × 240 | 87 KB; 105 KB | 299 KB; 200 KB (fewer pictures) |
 | For | small files, players on phones and computers | programs that need every frame to be a picture |
 
 **Sizes** (Settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
@@ -25,6 +25,11 @@ Camera → Settings → Video format:
 
 **Rate:** at most 15 fps (`FW89_RECORD_FPS`), on a fixed schedule of slots. A phone that can't keep
 up records fewer pictures; each carries its capture time, so playback speed is right.
+
+**Sound** is recorded at 16 kHz, the most the microphone's converter gives
+([audiod.md](audiod.md#capture)). At 64 kbit/s the AAC encoder keeps the whole 8 kHz band 16 dB above
+its own noise (10 dB at 32 kbit/s, 7 dB at 24) and takes no more CPU than at the lower rates; at 96
+it takes more.
 
 **Why these codecs.** MPEG-4 Part 2 is the fastest inter-frame codec found for this ARM.
 PacketVideo's H.264 encoder makes 14 to 19 % smaller files but takes 2.6 to 2.9 times as long per
@@ -60,7 +65,7 @@ interrupt marks the newest. Coding works on one buffer while the camera writes t
 interrupt the recorder falls back to single frames. The preview is refreshed every eighth picture,
 because converting it costs about as much as coding a 176 × 144 picture.
 
-**Memory while recording:** the encoder's work memory, a 128 KB fragment buffer, 48 KB of sound (3
+**Memory while recording:** the encoder's work memory, a 128 KB fragment buffer, 96 KB of sound (3
 s) and three camera buffers of 115,200 bytes. AVI takes 35 KB of writer state and a small JPEG
 buffer in place of the MPEG-4 encoder's memory.
 
@@ -76,8 +81,8 @@ writes the last fragment; nothing has to be rewritten.
 reserved at full size, and every 2 s the buffer is written, the new index entries and the header's
 changed fields are rewritten in place and the file is synced. A file cut anywhere plays to within
 about 2 s of the cut (checked with FFmpeg; VLC not checked). After 1,000 MiB the file goes on in a
-new RIFF part; at 4,000 MiB recording ends (`-EFBIG`). There is no old-style `idx1`, so AVI 1.0
-players can't seek.
+new RIFF part; at 4,000 MiB, or 4.6 hours of sound (512 index segments), recording ends
+(`-EFBIG`). There is no old-style `idx1`, so AVI 1.0 players can't seek.
 
 **Where:** `VID_NNNN.mp4` or `.avi` in `Videos` on the card, `/data/Videos` without a card, or the
 folder chosen in Settings → Save location. A chosen folder that is gone falls back to the default
@@ -93,10 +98,13 @@ dialled: the ring starts once the file is complete), and leaving the Camera.
 
 | | File's fps, EL71; E71 | Recorder busy |
 |---|---|---|
-| MP4 176 × 144 | 14.1; 14.7 | 43 % |
-| MP4 320 × 240 | 11.2; 11.7 | 98 % |
-| AVI 176 × 144 | 13.7; 14.3 | 85 % |
-| AVI 320 × 240 | 5.9; 6.2 | 99 % |
+| MP4 176 × 144 | 14.2; 14.2 | 52 % |
+| MP4 320 × 240 | 10.3; 10.5 | 97 % |
+| AVI 176 × 144 | 11.9; 11.9 | 86 % |
+| AVI 320 × 240 | 5.3; 5.2 | 96 % |
+
+Recording the sound at 16 kHz and 64 kbit/s instead of 8 kHz and 16 kbit/s takes 11 % of the frame
+rate from MP4 at 320 × 240, whose coding fills the CPU, and up to 4 % from the others.
 
 **Handset** (the owner's EL71, a version from before continuous capture and the faster read-out),
 time per picture:

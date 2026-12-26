@@ -74,12 +74,13 @@ int fw89_audio_set_eq(int eq);
 int fw89_audio_beep(int beep);
 
 /*
- * The microphone (doc/audiod.md "Capture"): 16-bit mono PCM at FW89_CAPTURE_RATE in blocks of
- * 20 ms, each with the time the phone saw it (CLOCK_MONOTONIC, µs). Capturing stops playback,
- * and nothing plays until it stops. start: -EBUSY in a call or while another capture runs,
- * -ENOTSUP on a phone without a microphone path, -ENOSYS without the audio service. The ring
- * holds buffer_ms of sound; a reader that falls further behind loses the newest blocks (counted
- * by dropped, visible as a jump in the times).
+ * The microphone (doc/audiod.md "Capture"): 16-bit mono PCM at FW89_CAPTURE_RATE_WIDE, the most
+ * the microphone's converter gives, or FW89_CAPTURE_RATE, in blocks of 20 ms, each with the time
+ * the phone saw it (CLOCK_MONOTONIC, µs). Capturing stops playback, and nothing plays until it
+ * stops. start: -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or on a
+ * phone without a microphone path, -ENOSYS without the audio service. The ring holds buffer_ms of
+ * sound; a reader that falls further behind loses the newest blocks (counted by dropped, visible
+ * as a jump in the times).
  *
  * read waits up to timeout_ms (negative: for ever) for the next block, at most cap samples
  * (FW89_CAPTURE_BLOCK_MAX fits any): the samples, 0 after the timeout, -EPIPE once stopped,
@@ -87,7 +88,8 @@ int fw89_audio_beep(int beep);
  * stop ends the capture and frees it; call it after every successful start.
  */
 #define FW89_CAPTURE_RATE      8000
-#define FW89_CAPTURE_BLOCK_MAX 160
+#define FW89_CAPTURE_RATE_WIDE 16000 /* SDK 0.77; -ENOTSUP before */
+#define FW89_CAPTURE_BLOCK_MAX 320
 typedef struct fw89_capture fw89_capture;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out);
 long fw89_audio_capture_read(

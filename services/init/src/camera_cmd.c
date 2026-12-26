@@ -404,7 +404,7 @@ static int bench_cmd(int argc, char *argv[]) {
 	if (!ret && section(argc, argv, "audio"))
 		ret = bench_audio(8000, 16000);
 	if (!ret && section(argc, argv, "audio"))
-		ret = bench_audio(16000, 24000);
+		ret = bench_audio(16000, 64000);
 	free(frame);
 	printf("camera-bench: %s\n", ret ? "FAIL" : "PASS");
 	return ret;

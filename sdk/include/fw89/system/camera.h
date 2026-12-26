@@ -30,7 +30,7 @@ int fw89_camera_dump(unsigned index, int fd);
 
 /*
  * Video recording (D140): MPEG-4 Part 2 pictures cut from the preview's centre and, when the
- * microphone is free, AAC-LC sound (8 kHz mono, 16 kbit/s), in fragmented MP4 written to fd (left
+ * microphone is free, AAC-LC sound (16 kHz mono, 64 kbit/s), in fragmented MP4 written to fd (left
  * open) as it goes: a key frame and a complete fragment every FW89_RECORD_KEY_MS, synced to the
  * card, so a recording cut short plays up to its last fragment. Each picture keeps its own
  * duration (the frame rate follows what the phone manages, up to FW89_RECORD_FPS). One
@@ -40,7 +40,7 @@ int fw89_camera_dump(unsigned index, int fd);
 #define FW89_RECORD_FPS    15
 #define FW89_RECORD_KEY_MS 2000
 #define FW89_RECORD_TEST   1u /* flags: the test pattern */
-/* flags: Motion JPEG pictures and IMA ADPCM sound (8 kHz mono) in AVI at a constant
+/* flags: Motion JPEG pictures and IMA ADPCM sound (16 kHz mono) in AVI at a constant
    FW89_RECORD_FPS, with empty frames between the pictures, the header and index rewritten at
    every FW89_RECORD_KEY_MS (D140). fd must be seekable. */
 #define FW89_RECORD_AVI    2u

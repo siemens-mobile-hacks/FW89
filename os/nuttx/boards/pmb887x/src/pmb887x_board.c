@@ -43,6 +43,7 @@
 #include "fw89_data.h"
 #if defined(CONFIG_FS_SIEFFS) && \
         (!defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL))
+#include "fw89_crash_stop.h"
 #include "fw89_logs.h"
 #endif
 #include "fw89_sgold_storage.h"
@@ -262,7 +263,16 @@ void pmb887x_start_goes_on(void) {
 #endif
 }
 
+/* The drivers it calls are in every image but the SGOLD's RAM and diagnostic ones. */
+#if !defined(CONFIG_PMB887X_SGOLD_DIAG) || \
+        (defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT))
+#define CRASH_STOP 1
+#endif
+
 void board_late_initialize(void) {
+#ifdef CRASH_STOP
+	fw89_crash_stop_initialize();
+#endif
 	fw89_syslog_initialize();
 #if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
 	pmb887x_power_initialize();

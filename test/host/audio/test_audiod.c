@@ -1798,6 +1798,29 @@ static void set_accessory(int v) {
 	__atomic_store_n(&accessory_now, v, __ATOMIC_SEQ_CST);
 }
 
+/* The headset's own lines, whatever accessory() makes of them. */
+static int headset_now = AUDIOD_HEADSET_GONE;
+
+static enum audiod_headset headset(void *ctx) {
+	(void)ctx;
+	return (enum audiod_headset)__atomic_load_n(&headset_now, __ATOMIC_SEQ_CST);
+}
+
+static void set_headset(enum audiod_headset h) {
+	__atomic_store_n(&headset_now, h, __ATOMIC_SEQ_CST);
+}
+
+/* The next AUDIOD_EVT_BUTTON's value within ms, or -1. */
+static int button(struct bus *b, long ms) {
+	for (long until = now_ms() + ms; now_ms() < until;) {
+		struct bus_msg ev;
+
+		if (bus_recv(b, &ev, 20) >= 0 && ev.h.type == AUDIOD_EVT_BUTTON)
+			return (int)((const struct audiod_msg *)ev.data)->u.value;
+	}
+	return -1;
+}
+
 static int call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
         struct audiod_status *st) {
 	return audiod_client_call(b, type, m, len, st, CALL_MS);
@@ -1925,6 +1948,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	steps(cfg.step_db10[1]);
 	cfg.accessory = accessory;
 	cfg.accessory_poll_ms = 50;
+	cfg.headset = headset;
 	CHECK_INT(audiod_start(&cfg), 0);
 }
 
@@ -2071,8 +2095,25 @@ static void test_service(void) {
 	CHECK(bus_call(ui, BUS_EP_AUDIOD, AUDIOD_REQ_FEED, &m, sizeof(m.u.feed), &late, 5000) >= 0);
 	CHECK_INT(late.h.status, -ECANCELED);
 
-	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
+	/* The headset's button changes its code; it plays on. */
+	set_headset(AUDIOD_HEADSET_PRESSED);
 	set_accessory(AUDIOD_OUT_SPEAKER);
+	CHECK_INT(button(ui, 1000), -1); /* low since the headset came: no button */
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_HEADSET);
+	set_headset(AUDIOD_HEADSET_IN);
+	sleep_ms(200);
+	set_headset(AUDIOD_HEADSET_PRESSED);
+	sleep_ms(200);
+	set_headset(AUDIOD_HEADSET_IN);
+	CHECK_INT(button(ui, WAIT_MS), AUDIOD_BUTTON_SHORT);
+	set_headset(AUDIOD_HEADSET_PRESSED);
+	CHECK_INT(button(ui, WAIT_MS), AUDIOD_BUTTON_HOLD);
+	set_headset(AUDIOD_HEADSET_IN);
+	CHECK_INT(button(ui, 300), -1);
+
+	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
+	set_headset(AUDIOD_HEADSET_GONE);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER);
 	uint32_t paused_at = st.position_ms;
@@ -2551,6 +2592,34 @@ static void test_ring_route(void) {
 	fakeout_free(&fo);
 }
 
+/* A microphone's offset goes, its sound stays; 16 kHz blocks are 320 samples. */
+static void test_capture_offset(void) {
+	struct audiod_capture *c = audiod_capture_create(16000, 4);
+	int16_t pcm[320], out[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+	double sum = 0, sq = 0;
+	assert(audiod_capture_block(c) == 320 && !audiod_capture_create(96000, 4));
+	for (unsigned b = 0; b < 100; b++) {
+		for (unsigned i = 0; i < 320; i++)
+			pcm[i] = (int16_t)(-600 + 8000 * sin(2 * PI * 100 * (b * 320 + i) / 16000));
+		audiod_capture_put(c, pcm, 320, 20000u * (b + 1));
+		assert(audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0) == 320);
+		for (unsigned i = 0; b >= 50 && i < 320; i++) {
+			sum += out[i];
+			sq += (double)out[i] * out[i];
+		}
+	}
+	assert(fabs(sum / 16000) < 2);
+	assert(fabs(sqrt(sq / 16000) - 8000 / sqrt(2)) < 60);
+	for (unsigned i = 0; i < 320; i++)
+		pcm[i] = i & 1 ? INT16_MIN : INT16_MAX; /* no wrap-around */
+	audiod_capture_put(c, pcm, 320, 20000u * 101);
+	audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0);
+	for (unsigned i = 0; i < 320; i++)
+		assert(i & 1 ? out[i] < -30000 : out[i] > 30000);
+	audiod_capture_unref(c);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -2642,6 +2711,7 @@ int main(int argc, char **argv) {
 		return check_result("test_audiod ring");
 	}
 	test_capture();
+	test_capture_offset();
 	test_out_rate();
 	test_resampler();
 	test_resampler_mono();

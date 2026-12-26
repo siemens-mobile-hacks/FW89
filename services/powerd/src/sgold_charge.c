@@ -163,7 +163,7 @@ static void *sampler(void *arg) {
 			bool want = A.want;
 			amc_rate(&A.amc, A.period_ms);
 			for (unsigned k = 0; k < n; k++)
-				amc_sample(&A.amc, smp[k].mv, smp[k].pulse,
+				amc_sample(&A.amc, smp[k].mv, smp[k].pulse, smp[k].burst,
 				        smp[k].since_off == UINT32_MAX
 				                ? CHARGE_REST_NONE
 				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
@@ -273,6 +273,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
 	in.cycle = A.amc.last;
+	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);

@@ -601,7 +601,7 @@ static void test_discharge(void) {
 /* With a charger, the stock's 5 s tick (charging.md fact 41's statuses; battery.md facts 40-44). */
 static void charge_tick_for(struct gauge *g, unsigned status, uint32_t ms) {
 	for (uint32_t t = 0; t < ms; t += CHARGE_TICK_MS)
-		gauge_charge_tick(g, status, CHARGE_TICK_MS);
+		gauge_charge_tick(g, status, false, CHARGE_TICK_MS);
 }
 
 static void test_charging_rules(void) {
@@ -617,18 +617,19 @@ static void test_charging_rules(void) {
 	/* Charger in: the plug-in capacity is the capacity, the voltage + 30 mV can't raise it. */
 	add(&g, mid + 50, true, false);
 	CHECK_INT(g.plugin, cap);
-	/* Charging: L rises to 4200 mV, the level stays at the plug-in capacity. */
+	/* Charging, 10 minutes with L at 4200 mV: the level is the plug-in capacity, which rises by 1 a
+	   minute, not by the voltage. */
 	for (int i = 0; i < 300; i++) {
 		add(&g, 4200, true, false);
 		if (i % 5 == 0)
-			gauge_charge_tick(&g, 2, CHARGE_TICK_MS * 2);
+			gauge_charge_tick(&g, 2, false, CHARGE_TICK_MS * 2);
 	}
-	CHECK_INT(g.capacity, cap);
+	CHECK_INT(g.capacity, cap + 10);
 	/* Full after charging: 100, and no measurement while full. */
 	charge_tick_for(&g, 3, 5 * 60000);
 	CHECK_INT(g.capacity, 100);
 	/* Charging again after full (the restart below 4000 mV): 100 again. */
-	gauge_charge_tick(&g, 2, CHARGE_TICK_MS);
+	gauge_charge_tick(&g, 2, false, CHARGE_TICK_MS);
 	CHECK_INT(g.capacity, 100);
 	/* A measurement lowers it: L at 3800 mV after the averages caught up. */
 	for (int i = 0; i < 300; i++)
@@ -661,6 +662,206 @@ static void test_charging_rules(void) {
 	CHECK(g.capacity <= plug);
 }
 
+/* The cut-offs from the drop in transmit bursts (battery.md facts 48-51). */
+static struct power_battery_cutoffs learn(int from, int drop, unsigned int band, unsigned int pcl,
+        int dk) {
+	struct power_battery_cutoffs c = {prof.cutoff_mv, (uint16_t)from};
+	c = cutoff_learn(&prof, c, drop, band, pcl, dk);
+	CHECK(c.loaded >= prof.cutoff_floor_mv && c.loaded <= prof.adapt.loaded_max_mv);
+	CHECK(c.idle >= prof.adapt.idle_min_mv && c.idle <= prof.adapt.idle_max_mv);
+	CHECK(c.idle > c.loaded || c.idle == prof.cutoff_mv);
+	return c;
+}
+
+static void test_cutoffs(void) {
+	const struct power_battery_adapt *a = &prof.adapt;
+	const int def = a->loaded_mv;
+	const struct power_battery_cutoffs board = {prof.cutoff_mv, a->loaded_mv};
+	struct power_battery_cutoffs c;
+
+	/* The start: kept within the limits, else both of the board's. */
+	c = cutoff_start(&prof, (struct power_battery_cutoffs){3597, 3530});
+	CHECK_INT(c.idle, 3597);
+	CHECK_INT(c.loaded, 3530);
+	const struct power_battery_cutoffs bad[] = {{0, 0}, {0xFFFF, 0xFFFF},
+	        {3597, prof.cutoff_floor_mv - 1}, {3597, a->loaded_max_mv + 1}, {a->idle_min_mv - 1, 3400},
+	        {a->idle_max_mv + 1, 3400}};
+	for (unsigned int i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		c = cutoff_start(&prof, bad[i]);
+		CHECK_INT(c.idle, board.idle);
+		CHECK_INT(c.loaded, board.loaded);
+	}
+	c = cutoff_unpack(cutoff_pack((struct power_battery_cutoffs){3597, 3530}));
+	CHECK_INT(c.idle, 3597);
+	CHECK_INT(c.loaded, 3530);
+	CHECK_INT(cutoff_unpack(0).idle, 0);
+
+	/* At the highest level the drop itself; a warm battery needs less above it than a cold one. */
+	int drop = a->drop_low[0] + 40;
+	c = learn(def, drop, 0, 5, 2980);
+	CHECK_INT(c.loaded, 3110 + drop);
+	CHECK_INT(learn(def, drop, 3, 5, 2980).loaded, 3110 + drop);
+	CHECK_INT(learn(def, a->drop_low[1] + 20, 1, 0, 2980).loaded, 3110 + a->drop_low[1] + 20);
+	CHECK(learn(def, drop, 0, 5, 2730).idle > c.idle);
+	CHECK(learn(def, drop, 0, 5, 3130).idle < c.idle);
+	CHECK_INT(learn(def, drop, 0, 5, 2000).idle, learn(def, drop, 0, 5, 2630).idle);
+	/* At a lower one what the highest would drop. */
+	CHECK_INT(learn(def, drop / 2, 0, 9, 2980).loaded, 3110 + drop / 2 * a->drop[0][0] / a->drop[0][4]);
+	/* Too low a level, too small or too big a drop: the present one stays, or sinks to itself. */
+	CHECK_INT(learn(def, 100, 0, 11, 2980).loaded, def);
+	CHECK_INT(learn(def, 14, 0, 5, 2980).loaded, def);
+	CHECK_INT(learn(def, a->drop_max[0], 0, 5, 2980).loaded, def);
+	CHECK_INT(learn(def, -30, 0, 5, 2980).loaded, def);
+	/* A small drop lowers it slowly, down to the board's floor. */
+	c = learn(def, 60, 0, 5, 2980);
+	CHECK_INT(c.loaded, (7 * def + 3110 + 60) / 8);
+	for (int i = 0; i < 100; i++)
+		c = cutoff_learn(&prof, c, 60, 0, 5, 2980);
+	CHECK_INT(c.loaded, prof.cutoff_floor_mv);
+	/* An extrapolation above the limit: the default, as the stock. */
+	CHECK_INT(learn(def, a->drop_max[0] - 1, 0, 10, 2980).loaded, def);
+	/* No band, or a board that doesn't adapt. */
+	CHECK_INT(cutoff_learn(&prof, board, drop, 0xFF, 5, 2980).loaded, def);
+	struct power_battery_profile fixed = prof;
+	fixed.adapt.loaded_mv = 0;
+	CHECK_INT(cutoff_learn(&fixed, board, drop, 0, 5, 2980).idle, board.idle);
+
+	/* The stock's block: the pair of the band it used last. */
+	uint8_t block[0x4C] = {0};
+	block[0x3C] = 0x0D, block[0x3D] = 0x0E, block[0x3E] = 0xCA, block[0x3F] = 0x0D, block[0x4A] = 1;
+	power_battery_cutoffs_parse(block, sizeof(block), &c);
+	CHECK_INT(c.idle, 3597);
+	CHECK_INT(c.loaded, 3530);
+	power_battery_cutoffs_parse(block, sizeof(block) - 1, &c);
+	CHECK_INT(c.idle, 0);
+	block[0x4A] = 4;
+	power_battery_cutoffs_parse(block, sizeof(block), &c);
+	CHECK_INT(c.idle, 0);
+
+	/* The gauge is empty at rest at the adapted one. */
+	struct gauge g;
+	gauge_init(&g, &prof);
+	g.prof.cutoff_mv = 3597;
+	clock_ms = 0;
+	hold(&g, 3595, false, false, 2 * GAUGE_EMPTY_HOLD_MS);
+	CHECK(g.empty);
+}
+
+/* The gauge's state across a restart (battery.md fact 47). */
+static int restart_at(int32_t saved, int first, int then, bool plugged) {
+	struct gauge g;
+	gauge_init(&g, &prof);
+	gauge_restore(&g, saved);
+	clock_ms = 0;
+	add(&g, first, plugged, false);
+	for (int i = 0; i < GAUGE_WINDOW; i++)
+		add(&g, then, plugged, false);
+	return g.capacity;
+}
+
+static void test_restart(void) {
+	struct gauge g;
+	gauge_init(&g, &prof);
+	CHECK_INT(gauge_pack(&g), 0);
+	clock_ms = 0;
+	hold(&g, 3800, false, false, 60000);
+	g.capacity -= 10; /* the level went down under load; the rested voltage says more */
+	int cap = g.capacity, volt = gauge_capacity(&prof, 3800);
+	int32_t s = gauge_pack(&g);
+	CHECK(s > 0);
+	CHECK_INT(restart_at(0, 3800, 3800, false), volt);
+	CHECK_INT(restart_at(s, 3800, 3800, false), cap);
+	/* A bad first reading neither decides nor loses the kept level. */
+	CHECK_INT(restart_at(s, 2729, 3800, false), cap);
+	/* A little lower: the voltage's level, as at any measurement. */
+	int lower = 3800;
+	while (gauge_capacity(&prof, lower) > cap - 5)
+		lower--;
+	CHECK_INT(restart_at(s, lower, lower, false), gauge_capacity(&prof, lower));
+	/* Another battery, or one charged elsewhere: more than 25 points up, the voltage's. */
+	int up = 3800;
+	while (gauge_capacity(&prof, up) <= volt + GAUGE_KEEP_RISE)
+		up++;
+	CHECK_INT(restart_at(s, up - 1, up - 1, false), cap);
+	CHECK_INT(restart_at(s, up, up, false), gauge_capacity(&prof, up));
+	/* Saved with a charger in, its voltage says nothing: kept. */
+	add(&g, 4150, true, false);
+	int plug = g.capacity;
+	CHECK_INT(restart_at(gauge_pack(&g), up, up, false), plug);
+	/* Started with the charger in, L well above the battery's: the level doesn't follow it. */
+	CHECK_INT(restart_at(gauge_pack(&g), 4150, 4150, true), plug);
+	/* Nonsense in the file. */
+	CHECK_INT(restart_at(-1, 3800, 3800, false), volt);
+	CHECK_INT(restart_at(0x7F, 3800, 3800, false), volt);
+	CHECK_INT(restart_at(INT32_MAX, 3800, 3800, false), volt);
+	/* A save at each step of ten, not at each point. */
+	int step = gauge_save_step(&g), steps = 0;
+	for (int c = 100; c >= 0; c--) {
+		g.capacity = c;
+		steps += gauge_save_step(&g) != step;
+		step = gauge_save_step(&g);
+	}
+	CHECK(steps <= 11);
+}
+
+/* The plug-in capacity while charging (battery.md fact 43), and what is left of it at an unplug. */
+static void test_plugin_rise(void) {
+	struct gauge g;
+	struct policy p;
+	struct powerd_battery b = {.charge = POWERD_CHARGE_NONE};
+	uint32_t t = 0;
+	policy_init(&p, &cfg, 0);
+	gauge_init(&g, &prof);
+	/* Nearly empty, an hour of charge, unplugged: neither low nor back at the plug-in value. */
+	policy_sample(&p, &g, &b, 3620, POWER_CHARGER_NONE, false, t);
+	b.charge = POWERD_CHARGE_ACTIVE;
+	for (int i = 0; i < 3600 / 5; i++) {
+		t += CHARGE_TICK_MS;
+		policy_sample(&p, &g, &b, 3950, POWER_CHARGER_CHARGER, false, t);
+		gauge_charge_tick(&g, 2, false, CHARGE_TICK_MS);
+	}
+	CHECK(g.capacity >= 60 && g.capacity <= 67);
+	b.charge = POWERD_CHARGE_NONE;
+	uint32_t act = 0;
+	for (int i = 0; i < 60; i++)
+		act |= policy_sample(&p, &g, &b, 3880, POWER_CHARGER_NONE, false, t += CHARGE_TICK_MS);
+	CHECK_INT(act & POLICY_ACT_ALERT_LOW, 0);
+	CHECK(b.percent > POLICY_LOW_PERCENT);
+	/* What the voltage doesn't bear is measured away. */
+	CHECK(g.capacity <= gauge_capacity(&prof, 3950));
+
+	/* It stops at 80, near the target it is 81, and a higher capacity stays. */
+	gauge_reset(&g);
+	clock_ms = 0;
+	hold(&g, 3900, false, false, 10000);
+	add(&g, 4200, true, false);
+	charge_tick_for(&g, 2, 85 * 60000);
+	CHECK_INT(g.plugin, GAUGE_PLUG_KEEP_CAP);
+	gauge_charge_tick(&g, 2, true, CHARGE_TICK_MS);
+	CHECK_INT(g.plugin, GAUGE_PLUG_NEAR_CAP);
+	g.capacity = 90;
+	gauge_charge_tick(&g, 2, true, CHARGE_TICK_MS);
+	CHECK_INT(g.plugin, 90);
+	/* Neither waiting nor paused raises it, and after a pause it starts at the capacity. */
+	g.capacity = 40;
+	charge_tick_for(&g, 5, 10 * 60000);
+	CHECK_INT(g.plugin, 90);
+	int cap = g.capacity;
+	gauge_charge_tick(&g, 2, false, CHARGE_TICK_MS);
+	CHECK_INT(g.plugin, cap);
+	CHECK_INT(g.capacity, cap);
+
+	/* Where "near" begins and ends. */
+	struct charge c = {.state = POWERD_CHARGE_ACTIVE, .step = {.target = 4200, .e = -61}};
+	CHECK(!charge_near_target(&c));
+	c.step.e = -60;
+	CHECK(charge_near_target(&c));
+	c.step.e = 10;
+	CHECK(!charge_near_target(&c));
+	c.step = (struct charge_step){0}; /* another path */
+	CHECK(!charge_near_target(&c));
+}
+
 /* The EL71 of 2026-11-17: a nearly empty battery plugged in, the readings in pulses at
    4210-4393 mV showed 98 %. With the cycle's L and the stock's rules the level stays at the
    plug-in capacity; after a fault (status 4) the falling readings lower it, and the alerts
@@ -679,13 +880,13 @@ static void test_fault_discharge(void) {
 	for (int i = 0; i < 70; i++, t += 2000) {
 		policy_sample(&p, &g, &b, 4210 + i * 183 / 70, source, true, t);
 		if (i % 5 == 4)
-			gauge_charge_tick(&g, 2, CHARGE_TICK_MS * 2);
+			gauge_charge_tick(&g, 2, false, CHARGE_TICK_MS * 2);
 	}
 	CHECK(b.charging && g.supply == GAUGE_SUPPLIED);
 	/* The plug-in capacity (fact 42: 7, then the measurement at + 30 mV lowers it), never the
 	   in-pulse voltage's 98 %. */
 	CHECK_INT(g.capacity, g.plugin);
-	CHECK(g.plugin <= GAUGE_PLUG_MIN_CAP && gauge_percent(&g) <= plugged + 5);
+	CHECK(g.plugin <= GAUGE_PLUG_MIN_CAP + 2 && gauge_percent(&g) <= plugged + 5);
 
 	b.charge = POWERD_CHARGE_FAULT;
 	policy_sample(&p, &g, &b, 3890, source, true, t);
@@ -696,7 +897,7 @@ static void test_fault_discharge(void) {
 		t += 2000;
 		policy_sample(&p, &g, &b, 3890 - i * 551 / 240, source, true, t);
 		if (i % 5 == 0)
-			gauge_charge_tick(&g, 4, CHARGE_TICK_MS * 2);
+			gauge_charge_tick(&g, 4, false, CHARGE_TICK_MS * 2);
 		b.percent = (uint8_t)gauge_percent(&g);
 		low |= policy_battery(&p, b.percent, gauge_empty(&g), false, t) & POLICY_ACT_ALERT_LOW ||
 		       b.alert == POWERD_ALERT_LOW;
@@ -709,6 +910,43 @@ static void test_fault_discharge(void) {
 	policy_sample(&p, &g, &b, -EIO, source, true, t);
 	CHECK(!b.charging && p.empty_due);
 	CHECK(policy_tick(&p, t + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
+}
+
+/* The battery collapses in transmit bursts (doc/hw/battery.md fact 46): off at once, both limits needed,
+   never with a supply that charges. */
+static void test_collapse(void) {
+	static const struct {
+		int low, high;
+		bool off;
+	} v[] = {{3050, 3509, true}, {2700, 3300, true}, {3051, 3509, false}, {3050, 3510, false},
+	        {3050, 3900, false}};
+	for (unsigned k = 0; k < sizeof(v) / sizeof(v[0]); k++)
+		for (int supplied = 0; supplied < 2; supplied++) {
+			struct gauge g;
+			struct policy p;
+			struct powerd_battery b = {.charge = POWERD_CHARGE_ACTIVE};
+			uint32_t t = 0;
+			policy_init(&p, &cfg, 0);
+			gauge_init(&g, &prof);
+			for (int i = 0; i < 3; i++, t += 5000)
+				policy_sample(&p, &g, &b, v[k].high,
+				        supplied ? POWER_CHARGER_CHARGER : POWER_CHARGER_NONE, true, t);
+			CHECK(!gauge_empty(&g));
+			bool off = v[k].off && !supplied;
+			uint32_t act = policy_collapse(&p, &g, &b, v[k].low, v[k].high);
+			CHECK_INT(!!(act & POLICY_ACT_SHUTDOWN), off);
+			CHECK_INT(!!(act & POLICY_ACT_ALERT_EMPTY), 0);
+			CHECK_INT(gauge_empty(&g), off);
+			CHECK_INT(b.alert == POWERD_ALERT_EMPTY, off);
+			if (!off)
+				continue;
+			CHECK_INT(b.percent, 0);
+			/* Once; the next reading starts no countdown on top. */
+			CHECK_INT(policy_collapse(&p, &g, &b, v[k].low, v[k].high), 0);
+			act = policy_sample(&p, &g, &b, v[k].high, POWER_CHARGER_NONE, true, t + 5000);
+			CHECK_INT(act & (POLICY_ACT_ALERT_EMPTY | POLICY_ACT_ALERT_LOW), 0);
+			CHECK_INT(policy_tick(&p, t + 5000 + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN, 0);
+		}
 }
 
 /* Owner decision S3 (D119): a supply that charges nothing (USB from a PC, a paused charger, a phone
@@ -756,7 +994,7 @@ static int alerts_with_dip(enum power_charger source, uint8_t state, uint8_t rea
 	amc_init(&a, state == POWERD_CHARGE_INHIBITED ? AMC_SLOW_MS : AMC_FAST_MS, 0);
 	for (uint32_t t = 0; t < 180000; t += 5) {
 		int mv = (int)t >= 61000 && (int)t < 61000 + dip_ms ? dip : steady;
-		amc_sample(&a, mv, false, CHARGE_REST_NONE);
+		amc_sample(&a, mv, false, false, CHARGE_REST_NONE);
 		amc_end(&a, t);
 		if (t % 5000)
 			continue;
@@ -819,7 +1057,7 @@ static void test_wait_for_cooling(void) {
 		CHECK_INT(charge_output(&c), 0);
 		b.charge = c.state;
 		b.charge_reason = c.reason;
-		gauge_charge_tick(&g, charge_status(&c), CHARGE_TICK_MS);
+		gauge_charge_tick(&g, charge_status(&c), charge_near_target(&c), CHARGE_TICK_MS);
 		policy_sample(&p, &g, &b, mv, POWER_CHARGER_CHARGER, false, t);
 		CHECK(!b.charging);
 		low |= b.alert == POWERD_ALERT_LOW;
@@ -1236,7 +1474,7 @@ static void test_charge_display(void) {
 	for (unsigned k = 0; k + 1 < sizeof(log) / sizeof(log[0]); k++)
 		for (int t = log[k].up; t < log[k + 1].up; t += 2) {
 			add(&g, log[k].low, true, false);
-			gauge_charge_tick(&g, 2, 2000);
+			gauge_charge_tick(&g, 2, false, 2000);
 			int now = shown_step(&d, &g, POWERD_CHARGE_ACTIVE, log[k].duty, log[k].low);
 			CHECK(now >= shown);
 			CHECK(now <= DISPLAY_MAX_PCT);
@@ -1244,7 +1482,7 @@ static void test_charge_display(void) {
 			if (at10 < 0 && t >= 600)
 				at10 = now;
 		}
-	CHECK_INT(gauge_percent(&g), plugin); /* the stock's gauge: held */
+	CHECK(gauge_percent(&g) > plugin && gauge_percent(&g) <= plugin + 27); /* 1 a minute */
 	CHECK(at10 > plugin + 5 && at10 < 95);
 	CHECK(shown >= 95);
 	printf("charge display: plug-in %d, 10 min %d, 25 min %d (gauge %d)\n", plugin, at10, shown,
@@ -1262,7 +1500,7 @@ static void test_charge_display(void) {
 		CHECK(v <= gauge_shown(gauge_capacity(&prof, gauge_mv(&go))) || v == gauge_percent(&go));
 	}
 	/* "Full": 100, as the gauge. */
-	gauge_charge_tick(&g, 3, CHARGE_TICK_MS);
+	gauge_charge_tick(&g, 3, false, CHARGE_TICK_MS);
 	CHECK_INT(shown_step(&d, &g, POWERD_CHARGE_FULL, 19, 4222), 100);
 	CHECK_INT(gauge_percent(&g), 100);
 	/* An inhibited supply (USB): the gauge, no rise. */
@@ -1395,10 +1633,26 @@ static void test_update_level(void) {
 	}
 }
 
+/* doc/hw/backlight.md fact 14. */
+static void test_light_scale(void) {
+	struct power_light_scale s;
+	const uint8_t dim[20] = {100, 100, 100, 100, 100, 100, 60, 44, 33, 26, 100, 68, 50, 35, 30};
+	uint8_t bad[20] = {5, 0x9C};
+
+	CHECK(power_light_scale_parse(dim, sizeof(dim), &s));
+	CHECK(power_light_percent(s.display, 3700) == 100);
+	CHECK(power_light_percent(s.keypad, 3400) == 100 && power_light_percent(s.keypad, 3500) == 100);
+	CHECK(power_light_percent(s.keypad, 3700) == 80 && power_light_percent(s.keypad, 3900) == 60);
+	CHECK(power_light_percent(s.keypad, 5100) == 26 && power_light_percent(s.keypad, 9000) == 26);
+	CHECK(!power_light_scale_parse(bad, sizeof(bad), &s) && s.display[0] == 100);
+	CHECK(!power_light_scale_parse(dim, 9, &s) && s.keypad[4] == 100);
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
 	CHECK(prof.cutoff_mv > 3000 && prof.cutoff_mv < 3600);
+	test_light_scale();
 	test_lock_screen_off();
 	test_curve();
 	test_shown();
@@ -1414,9 +1668,13 @@ int main(void) {
 	test_discharge();
 	test_alerts();
 	test_charging_rules();
+	test_cutoffs();
+	test_restart();
+	test_plugin_rise();
 	test_fault_discharge();
 	test_charger_adc_failure();
 	test_inhibited_supply();
+	test_collapse();
 	test_dip_with_supply();
 	test_wait_for_cooling();
 	test_update_level();

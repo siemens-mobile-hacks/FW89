@@ -11,6 +11,7 @@
 static enum rtc_state state = RTC_STATE_NONE;
 static bool clock_started;
 static volatile bool guess;
+static bool alarm_start;
 
 static enum rtc_state from_hal(int ret) {
 	switch (ret) {
@@ -38,7 +39,19 @@ int rtc_start(void) {
 	uint32_t seconds;
 	int ret = hal_rtc_read(&seconds);
 	state = from_hal(ret);
-	return ret < 0 ? ret : 0;
+	if (ret < 0)
+		return ret;
+
+	/* FW89 arms none: this one is another firmware's, and its request would stay up. */
+	uint32_t at;
+	alarm_start = hal_rtc_alarm_fired();
+	if (alarm_start || hal_rtc_alarm_get(&at) != 0)
+		hal_rtc_alarm_disable();
+	return 0;
+}
+
+bool rtc_alarm_started(void) {
+	return alarm_start;
 }
 
 bool rtc_clock_started(void) {

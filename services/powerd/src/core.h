@@ -48,6 +48,9 @@
 #define GAUGE_PLUG_MIN_CAP    7
 #define GAUGE_PLUG_MV         30
 #define GAUGE_PLUG_KEEP_CAP   80
+#define GAUGE_PLUG_RISE_MS    60000u /* charging: the plug-in capacity + 1, up to GAUGE_PLUG_KEEP_CAP */
+#define GAUGE_PLUG_RISES      79     /* at most so often in one charge */
+#define GAUGE_PLUG_NEAR_CAP   81     /* near the pulsed path's target */
 
 /* Used capacity in per mille at mv, linear between the curve's points, clamped at its ends. */
 int gauge_used(const struct power_battery_profile *p, int mv);
@@ -90,7 +93,10 @@ struct gauge {
 	uint32_t low_ms, floor_ms;
 	bool plugged;   /* the charger rules apply (supply not GAUGE_BATTERY) */
 	bool seeding;   /* a fresh start's first GAUGE_WINDOW readings: a low first one is replaced */
-	int plugin;     /* the capacity at plug-in (fact 42) */
+	int32_t saved;  /* gauge_restore()'s, for the start's readings */
+	int plugin;     /* the capacity at plug-in, rising while charging (facts 42, 43) */
+	uint32_t rise_ms; /* charging since its last rise */
+	unsigned rises;
 	uint8_t status; /* the last charging status (charge_status), 2 after a plug */
 	uint32_t measure_ms; /* time since the last measurement */
 };
@@ -123,12 +129,44 @@ void gauge_reset(struct gauge *g);
  */
 void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, uint32_t now_ms);
 /*
+ * The state kept across a restart (doc/hw/battery.md fact 47), as one int32_t: gauge_pack() gives it, 0
+ * without a reading. gauge_restore(), before the first reading: that reading then starts the gauge at the
+ * kept capacity, if the voltage's level moved by -GAUGE_KEEP_FALL to GAUGE_KEEP_RISE points since, or a
+ * charger was in when it was saved; the reading can lower it, as any measurement. Else the voltage alone
+ * decides. A gauge_reset() forgets it. gauge_save_step() changes when the level shown passes a step of
+ * ten: the stock's time to save.
+ */
+#define GAUGE_KEEP_FALL 33
+#define GAUGE_KEEP_RISE 25
+int32_t gauge_pack(const struct gauge *g);
+void gauge_restore(struct gauge *g, int32_t packed);
+int gauge_save_step(const struct gauge *g);
+/*
+ * The adaptive cut-offs (src/cutoff.c; doc/hw/battery.md facts 48-51). Two cut-offs within the board's
+ * limits: the loaded one, from the drop that transmit bursts make, and from it and the battery's
+ * temperature the idle one, which the gauge takes as its empty voltage.
+ */
+#define CUTOFF_LEARN_MS   60000u /* the stock's measuring period above capacity 10 */
+#define CUTOFF_BURSTS_MIN 11u    /* fewer say nothing */
+/* c when it is within the profile's limits, else the board's defaults. */
+struct power_battery_cutoffs cutoff_start(
+        const struct power_battery_profile *p, struct power_battery_cutoffs c);
+/* The drop in mV from between the bursts to the lowest of them, sent at power control level pcl in band
+   (0 900, 1 1800, 2 1900, 3 850), at dk (0.1 K). */
+struct power_battery_cutoffs cutoff_learn(const struct power_battery_profile *p,
+        struct power_battery_cutoffs now, int drop, unsigned int band, unsigned int pcl, int dk);
+/* As one int32_t for the next start, and back. */
+int32_t cutoff_pack(struct power_battery_cutoffs c);
+struct power_battery_cutoffs cutoff_unpack(int32_t v);
+/*
  * The stock's 5 s tick with a charger (facts 40, 43), status from charge_status(): full after a
- * lower status sets 100, as does charging after full; charging puts a capacity below
- * GAUGE_PLUG_KEEP_CAP back to the plug-in one; then, except while full, a measurement every
+ * lower status sets 100, as does charging after full; charging after a fault, a pause or full makes the
+ * capacity the plug-in one. Charging raises the plug-in one, by 1 each GAUGE_PLUG_RISE_MS to
+ * GAUGE_PLUG_KEEP_CAP, and with near (charge_near_target()) to GAUGE_PLUG_NEAR_CAP, and puts a capacity
+ * below GAUGE_PLUG_KEEP_CAP to it; then, except while full, a measurement every
  * GAUGE_MEASURE_MS (GAUGE_MEASURE_FAST_MS at GAUGE_FAST_CAP or less) that only lowers it.
  */
-void gauge_charge_tick(struct gauge *g, unsigned status, uint32_t dt_ms);
+void gauge_charge_tick(struct gauge *g, unsigned status, bool near, uint32_t dt_ms);
 /* The estimated unloaded voltage. */
 int gauge_mv(const struct gauge *g);
 int gauge_percent(const struct gauge *g);
@@ -142,6 +180,8 @@ int gauge_percent(const struct gauge *g);
  * restarts: the charger plugged in or out, a faked value.
  */
 bool gauge_empty(const struct gauge *g);
+/* Empty from here on, as after the holds. */
+void gauge_set_empty(struct gauge *g);
 /* A fresh start's first readings: no low alert yet (the level isn't settled). */
 bool gauge_seeding(const struct gauge *g);
 
@@ -163,6 +203,10 @@ bool gauge_diag_due(struct gauge_diag *d, int shown, int volt, uint32_t now_ms);
 /* While the level stays low, "Battery low" again this often (FW89's choice; not a stock fact). */
 #define POLICY_LOW_REPEAT_MS (5u * 60u * 1000u)
 /* After the battery-empty alert powerd switches off by itself if nothing else did. */
+/* The battery collapses under the transmitter (doc/hw/battery.md fact 46): the lowest reading in a burst
+   at or below the one, a reading between bursts below the other. */
+#define POLICY_COLLAPSE_LOW_MV  3050
+#define POLICY_COLLAPSE_HIGH_MV 3510
 #define POLICY_EMPTY_GRACE_MS ((POWERD_EMPTY_COUNTDOWN_S + 5u) * 1000u)
 /* A reading below this is taken as a broken measurement, not as an empty battery. */
 #define POLICY_PLAUSIBLE_MV 2500
@@ -235,6 +279,13 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 /* Pass the current charge state in b->charge. Negative raw means the ADC read failed. */
 uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
         enum power_charger charger, bool loaded, uint32_t now);
+/*
+ * After policy_sample() with a reading taken between bursts: low, the lowest of the bursts' readings
+ * since the last call, and high, that reading. A collapse switches the phone off at once, without the
+ * countdown: the battery wouldn't bear a flash write under a burst. Never with a supply that powers the
+ * phone. b and the gauge then say empty.
+ */
+uint32_t policy_collapse(struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high);
 /* Whether the gauge reads the AMC cycle's L (doc/hw/battery.md fact 40): only while the supply
  * powers the phone. Else a reading of its own each time, as on the battery: a cycle of a supply
  * that gives nothing takes 30 s, and its lowest sample, read again and again, would pass the
@@ -339,12 +390,15 @@ enum charge_form {
 #define AMC_FAST_MS 700u   /* the cycle while charging (fact 69) ... */
 #define AMC_SLOW_MS 30000u /* ... and while stopped or full */
 #define AMC_LAP_MS  (AMC_LAP * CHARGE_OS_TICK_US / 1000u)
+/* No H at or below this (fact 32). */
+#define AMC_HIGH_MIN_MV 2800
 
 /* A cycle's battery samples. */
 struct amc_cycle {
-	int low, high;     /* the lowest and highest sample; -1 none */
+	int low, high;     /* the lowest and highest sample, high with those in bursts; -1 none */
 	int pulse_low;     /* the lowest sample taken in a pulse; -1 none */
-	unsigned n;        /* samples */
+	unsigned n;        /* samples outside transmit bursts; the values above and below are of these */
+	unsigned bursts;   /* samples in a transmit burst: only for amc.peak (fact 78) */
 	unsigned in_pulse; /* of them, taken with PM_CHARGE_UC high */
 	uint32_t rest_min; /* of the others, the shortest time since a pulse ended, ms */
 	uint32_t low_rest; /* the lowest sample's (0 in a pulse); CHARGE_REST_NONE: no pulse before */
@@ -355,10 +409,12 @@ struct amc_cycle {
  * 4-6 and 17-56, each converted at the end of its tick. A fast cycle samples throughout (the
  * stock's ADC mode 2 converts every 5.188 ms, free of the pulses, fact 74; one per tick is FW89's
  * choice, its L up to a millisecond more rested); a slow one only its last lap. The cycle's values
- * replace the last cycle's only when it had a battery sample (fact 73).
+ * replace the last cycle's only when it had a battery sample outside a burst (fact 73).
  */
 struct amc {
 	struct amc_cycle cur, last;
+	int peak;        /* the highest sample of the cycles since the last amc_take_high(), -1 none */
+	int high;        /* amc_take_high()'s last answer, -1 none yet */
 	uint32_t cycles; /* completed cycles */
 	uint32_t start_ms, period_ms;
 };
@@ -371,18 +427,25 @@ bool amc_battery_slot(unsigned slot);
 void amc_mask(uint32_t mask[(AMC_LAP + 31) / 32]);
 /* Whether the ticks at now_ms convert: always in a fast cycle, in the last lap of a slow one. */
 bool amc_sampling(const struct amc *a, uint32_t now_ms);
-void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms);
+/* burst: taken in a transmit burst, which pulls the voltage down. Out of low and pulse_low, as in the
+   stock (facts 54, 78): counted there, the charger would see the battery emptier than it is. */
+void amc_sample(struct amc *a, int mv, bool pulse, bool burst, uint32_t rest_ms);
 /* At now_ms: -1 the cycle runs on; else it ended, 1 with a battery sample, 0 without. */
 int amc_end(struct amc *a, uint32_t now_ms);
+/* A check's H (facts 32, 56): the highest sample of all cycles that ended since the last call. With
+   none, or only one of AMC_HIGH_MIN_MV or less, the last H stays. */
+int amc_take_high(struct amc *a);
 
 /* One check's inputs. */
 struct charge_in {
 	bool temp_ok; /* the board temperature was read for this check */
 	int dk;       /* the board temperature, 0.1 K */
-	bool busy;    /* the stock's layer-1 state 0x10 (fact 43): FW89 has a call (D98) */
+	bool busy;    /* a call: the stock's layer-1 state 0x10 (fact 43) in every state of it (D98) */
+	bool channel; /* a dedicated channel is open, for a call or not: the stock's state 0x10 itself */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */
 	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
-	struct amc_cycle cycle; /* the last cycle with a battery sample; low < 0: none yet */
+	struct amc_cycle cycle; /* the last cycle with a battery sample, its high from amc_take_high();
+	                           low < 0: none yet */
 };
 
 struct charge {
@@ -403,11 +466,11 @@ struct charge {
 	int last_high, last_low; /* the last check's, corrected */
 	int last_dk;             /* the last check's board temperature, -1 none */
 	unsigned int current;    /* the regulator's current I, mA (CHARGE_NO_LIMIT: code 5) */
-	unsigned int ceiling;    /* the regulator's ceiling */
+	unsigned int ceiling;    /* the regulator's ceiling: set at the start, then only lowered */
 	int duty;                /* the pulsed path's duty, 0-100 */
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */
-		unsigned int samples, in_pulse, q;
+		unsigned int samples, in_pulse, bursts, q;
 		uint32_t rest_min; /* CHARGE_REST_NONE: no pulse before any reading */
 		uint32_t low_rest; /* the same for the reading that gave L */
 		int target, e;     /* the pulsed path's; 0 on the others */
@@ -531,6 +594,8 @@ unsigned charge_s66_off_ticks(unsigned pulse_ms, int duty);
 uint32_t charge_off_ms(int duty);
 /* The AMC's period for the state: fast while waiting or charging, else slow (fact 69). */
 uint32_t charge_amc_period(const struct charge *c);
+/* The last check ran the pulsed path with L close to its target (-60 <= e < 10; battery.md fact 43). */
+bool charge_near_target(const struct charge *c);
 /* The stock's battery-process status for the gauge (fact 41): 1 waiting, 2 charging, 3 full,
    4 fault, 5 paused; 0 without a supply. */
 unsigned charge_status(const struct charge *c);

@@ -229,7 +229,7 @@ def last_error(name):
     return (errors or lines or [''])[-1]
 
 
-def monitor(name, line, timeout=10.0):
+def monitor(name, line, timeout=120.0):
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(timeout)
     try:

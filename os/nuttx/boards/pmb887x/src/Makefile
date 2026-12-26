@@ -14,7 +14,9 @@ CFLAGS += -I$(FW89_DIR)/siesexit/include
 
 CSRCS = pmb887x_board.c fw89_syslog.c pmb887x_input.c fw89_apps_area.c fw89_apps_flash.c
 ifneq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
-CSRCS += pmb887x_power.c
+CSRCS += pmb887x_power.c fw89_crash_stop.c
+else ifeq ($(CONFIG_PMB887X_SGOLD_FULL)$(CONFIG_FW89_RAMBOOT),y)
+CSRCS += fw89_crash_stop.c
 endif
 
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
