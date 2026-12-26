@@ -65,7 +65,8 @@ enum Mpeg2ClosedCaptionsFormat {
     CC_FORMAT_A53_PART4,
     CC_FORMAT_SCTE20,
     CC_FORMAT_DVD,
-    CC_FORMAT_DISH
+    CC_FORMAT_DISH,
+    FW89_MPEG2_CLOSED_CAPTIONS_FORMAT_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 typedef struct Mpeg12SliceContext {

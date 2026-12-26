@@ -115,9 +115,12 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   the picture quantizer, refill the ARM bit cache in big-endian order,
   keep diagonal half-pel sums in registers, use signed ARMv5TE IDCT
   multiply-accumulates and reuse the clipping ramp for one-axis adds.
+- 0024-int-option-enums.patch: a last constant that needs an int in every enum an
+  AVOption writes as an int. The phone's ABI makes smaller enums one or two bytes,
+  so setting such an option overwrote the fields next to it.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
-llrintf, llrint, exp2 and hypot.
+llrintf, llrint, exp2 and hypot. option_enums.c (FW89's, MIT) checks patch 0024 at build time.
 
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
 assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB,

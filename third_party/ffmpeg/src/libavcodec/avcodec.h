@@ -2070,6 +2070,7 @@ enum AVSubtitleType {
      * authoritative. pict and text fields may contain approximations.
      */
     SUBTITLE_ASS,
+    FW89_SUBTITLE_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 #define AV_SUBTITLE_FLAG_FORCED 0x00000001

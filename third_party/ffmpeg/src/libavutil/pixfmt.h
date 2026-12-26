@@ -508,7 +508,8 @@ enum AVPixelFormat {
     AV_PIX_FMT_XYZP12LE,       ///< planar XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as little-endian, the 4 lower bits are set to 0
     AV_PIX_FMT_XYZP12BE,       ///< planar XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as big-endian, the 4 lower bits are set to 0
 
-    AV_PIX_FMT_NB         ///< number of pixel formats, DO NOT USE THIS if you want to link with shared libav* because the number of formats might differ between versions
+    AV_PIX_FMT_NB,         ///< number of pixel formats, DO NOT USE THIS if you want to link with shared libav* because the number of formats might differ between versions
+    FW89_PIXEL_FORMAT_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 #if AV_HAVE_BIGENDIAN
@@ -667,7 +668,8 @@ enum AVColorPrimaries {
     /* The following entries are not part of H.273, but custom extensions */
     AVCOL_PRI_EXT_BASE     = 256,
     AVCOL_PRI_V_GAMUT      = AVCOL_PRI_EXT_BASE,
-    AVCOL_PRI_EXT_NB            ///< Not part of ABI
+    AVCOL_PRI_EXT_NB,            ///< Not part of ABI
+    FW89_COLOR_PRIMARIES_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -701,7 +703,8 @@ enum AVColorTransferCharacteristic {
     /* The following entries are not part of H.273, but custom extensions */
     AVCOL_TRC_EXT_BASE     = 256,
     AVCOL_TRC_V_LOG        = AVCOL_TRC_EXT_BASE,
-    AVCOL_TRC_EXT_NB             ///< Not part of ABI
+    AVCOL_TRC_EXT_NB,             ///< Not part of ABI
+    FW89_COLOR_TRANSFER_CHARACTERISTIC_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -728,7 +731,8 @@ enum AVColorSpace {
     AVCOL_SPC_IPT_C2      = 15, ///< SMPTE ST 2128, IPT-C2
     AVCOL_SPC_YCGCO_RE    = 16, ///< YCgCo-R, even addition of bits
     AVCOL_SPC_YCGCO_RO    = 17, ///< YCgCo-R, odd addition of bits
-    AVCOL_SPC_NB                ///< Not part of ABI
+    AVCOL_SPC_NB,                ///< Not part of ABI
+    FW89_COLOR_SPACE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -786,7 +790,8 @@ enum AVColorRange {
      *   F.ex. the range of 1-255 for 8 bits
      */
     AVCOL_RANGE_JPEG        = 2,
-    AVCOL_RANGE_NB               ///< Not part of ABI
+    AVCOL_RANGE_NB,               ///< Not part of ABI
+    FW89_COLOR_RANGE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -812,7 +817,8 @@ enum AVChromaLocation {
     AVCHROMA_LOC_TOP         = 4,
     AVCHROMA_LOC_BOTTOMLEFT  = 5,
     AVCHROMA_LOC_BOTTOM      = 6,
-    AVCHROMA_LOC_NB               ///< Not part of ABI
+    AVCHROMA_LOC_NB,               ///< Not part of ABI
+    FW89_CHROMA_LOCATION_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -822,7 +828,8 @@ enum AVAlphaMode {
     AVALPHA_MODE_UNSPECIFIED   = 0, ///< Unknown alpha handling, or no alpha channel
     AVALPHA_MODE_PREMULTIPLIED = 1, ///< Alpha channel is multiplied into color values
     AVALPHA_MODE_STRAIGHT      = 2, ///< Alpha channel is independent of color values
-    AVALPHA_MODE_NB                 ///< Not part of ABI
+    AVALPHA_MODE_NB,                 ///< Not part of ABI
+    FW89_ALPHA_MODE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 #endif /* AVUTIL_PIXFMT_H */

@@ -1,0 +1,186 @@
+diff --git a/libavcodec/avcodec.h b/libavcodec/avcodec.h
+index bb654ec5a..8f1d6dae6 100644
+--- a/libavcodec/avcodec.h
++++ b/libavcodec/avcodec.h
+@@ -2070,6 +2070,7 @@ enum AVSubtitleType {
+      * authoritative. pict and text fields may contain approximations.
+      */
+     SUBTITLE_ASS,
++    FW89_SUBTITLE_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ #define AV_SUBTITLE_FLAG_FORCED 0x00000001
+diff --git a/libavcodec/defs.h b/libavcodec/defs.h
+index cd5944bf0..8fef18380 100644
+--- a/libavcodec/defs.h
++++ b/libavcodec/defs.h
+@@ -229,6 +229,7 @@ enum AVFieldOrder {
+     AV_FIELD_BB,          ///< Bottom coded first, bottom displayed first
+     AV_FIELD_TB,          ///< Top coded first, bottom displayed first
+     AV_FIELD_BT,          ///< Bottom coded first, top displayed first
++    FW89_FIELD_ORDER_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -244,6 +245,7 @@ enum AVDiscard{
+     AVDISCARD_NONINTRA= 24, ///< discard all non intra frames
+     AVDISCARD_NONKEY  = 32, ///< discard all frames except keyframes
+     AVDISCARD_ALL     = 48, ///< discard all
++    FW89_DISCARD_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ enum AVAudioServiceType {
+@@ -257,6 +259,7 @@ enum AVAudioServiceType {
+     AV_AUDIO_SERVICE_TYPE_VOICE_OVER        = 7,
+     AV_AUDIO_SERVICE_TYPE_KARAOKE           = 8,
+     AV_AUDIO_SERVICE_TYPE_NB                   , ///< Not part of ABI
++    FW89_AUDIO_SERVICE_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+diff --git a/libavcodec/mpeg12dec.c b/libavcodec/mpeg12dec.c
+index e30fa843c..db50a7ec8 100644
+--- a/libavcodec/mpeg12dec.c
++++ b/libavcodec/mpeg12dec.c
+@@ -65,7 +65,8 @@ enum Mpeg2ClosedCaptionsFormat {
+     CC_FORMAT_A53_PART4,
+     CC_FORMAT_SCTE20,
+     CC_FORMAT_DVD,
+-    CC_FORMAT_DISH
++    CC_FORMAT_DISH,
++    FW89_MPEG2_CLOSED_CAPTIONS_FORMAT_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ typedef struct Mpeg12SliceContext {
+diff --git a/libavutil/iamf.h b/libavutil/iamf.h
+index a755e7d68..9aa15db34 100644
+--- a/libavutil/iamf.h
++++ b/libavutil/iamf.h
+@@ -67,6 +67,7 @@ enum AVIAMFAnimationType {
+     AV_IAMF_ANIMATION_TYPE_STEP,
+     AV_IAMF_ANIMATION_TYPE_LINEAR,
+     AV_IAMF_ANIMATION_TYPE_BEZIER,
++    FW89_IAMF_ANIMATION_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -272,6 +273,7 @@ av_iamf_param_definition_get_subblock(const AVIAMFParamDefinition *par, unsigned
+ enum AVIAMFAmbisonicsMode {
+     AV_IAMF_AMBISONICS_MODE_MONO,
+     AV_IAMF_AMBISONICS_MODE_PROJECTION,
++    FW89_IAMF_AMBISONICS_MODE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -347,6 +349,7 @@ typedef struct AVIAMFLayer {
+ enum AVIAMFAudioElementType {
+     AV_IAMF_AUDIO_ELEMENT_TYPE_CHANNEL,
+     AV_IAMF_AUDIO_ELEMENT_TYPE_SCENE,
++    FW89_IAMF_AUDIO_ELEMENT_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -438,6 +441,7 @@ enum AVIAMFHeadphonesMode {
+      * The referenced Audio Element shall be rendered with a binaural renderer.
+      */
+     AV_IAMF_HEADPHONES_MODE_BINAURAL,
++    FW89_IAMF_HEADPHONES_MODE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -506,6 +510,7 @@ enum AVIAMFSubmixLayoutType {
+      * AV_CHANNEL_LAYOUT_BINAURAL to simplify API usage, but it's not mandatory.
+      */
+     AV_IAMF_SUBMIX_LAYOUT_TYPE_BINAURAL = 3,
++    FW89_IAMF_SUBMIX_LAYOUT_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+diff --git a/libavutil/pixfmt.h b/libavutil/pixfmt.h
+index 750e05b64..0606811ab 100644
+--- a/libavutil/pixfmt.h
++++ b/libavutil/pixfmt.h
+@@ -508,7 +508,8 @@ enum AVPixelFormat {
+     AV_PIX_FMT_XYZP12LE,       ///< planar XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as little-endian, the 4 lower bits are set to 0
+     AV_PIX_FMT_XYZP12BE,       ///< planar XYZ 4:4:4, 36 bpp, (msb) 12X, 12Y, 12Z (lsb), the 2-byte value for each X/Y/Z is stored as big-endian, the 4 lower bits are set to 0
+ 
+-    AV_PIX_FMT_NB         ///< number of pixel formats, DO NOT USE THIS if you want to link with shared libav* because the number of formats might differ between versions
++    AV_PIX_FMT_NB,         ///< number of pixel formats, DO NOT USE THIS if you want to link with shared libav* because the number of formats might differ between versions
++    FW89_PIXEL_FORMAT_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ #if AV_HAVE_BIGENDIAN
+@@ -667,7 +668,8 @@ enum AVColorPrimaries {
+     /* The following entries are not part of H.273, but custom extensions */
+     AVCOL_PRI_EXT_BASE     = 256,
+     AVCOL_PRI_V_GAMUT      = AVCOL_PRI_EXT_BASE,
+-    AVCOL_PRI_EXT_NB            ///< Not part of ABI
++    AVCOL_PRI_EXT_NB,            ///< Not part of ABI
++    FW89_COLOR_PRIMARIES_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -701,7 +703,8 @@ enum AVColorTransferCharacteristic {
+     /* The following entries are not part of H.273, but custom extensions */
+     AVCOL_TRC_EXT_BASE     = 256,
+     AVCOL_TRC_V_LOG        = AVCOL_TRC_EXT_BASE,
+-    AVCOL_TRC_EXT_NB             ///< Not part of ABI
++    AVCOL_TRC_EXT_NB,             ///< Not part of ABI
++    FW89_COLOR_TRANSFER_CHARACTERISTIC_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -728,7 +731,8 @@ enum AVColorSpace {
+     AVCOL_SPC_IPT_C2      = 15, ///< SMPTE ST 2128, IPT-C2
+     AVCOL_SPC_YCGCO_RE    = 16, ///< YCgCo-R, even addition of bits
+     AVCOL_SPC_YCGCO_RO    = 17, ///< YCgCo-R, odd addition of bits
+-    AVCOL_SPC_NB                ///< Not part of ABI
++    AVCOL_SPC_NB,                ///< Not part of ABI
++    FW89_COLOR_SPACE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -786,7 +790,8 @@ enum AVColorRange {
+      *   F.ex. the range of 1-255 for 8 bits
+      */
+     AVCOL_RANGE_JPEG        = 2,
+-    AVCOL_RANGE_NB               ///< Not part of ABI
++    AVCOL_RANGE_NB,               ///< Not part of ABI
++    FW89_COLOR_RANGE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -812,7 +817,8 @@ enum AVChromaLocation {
+     AVCHROMA_LOC_TOP         = 4,
+     AVCHROMA_LOC_BOTTOMLEFT  = 5,
+     AVCHROMA_LOC_BOTTOM      = 6,
+-    AVCHROMA_LOC_NB               ///< Not part of ABI
++    AVCHROMA_LOC_NB,               ///< Not part of ABI
++    FW89_CHROMA_LOCATION_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**
+@@ -822,7 +828,8 @@ enum AVAlphaMode {
+     AVALPHA_MODE_UNSPECIFIED   = 0, ///< Unknown alpha handling, or no alpha channel
+     AVALPHA_MODE_PREMULTIPLIED = 1, ///< Alpha channel is multiplied into color values
+     AVALPHA_MODE_STRAIGHT      = 2, ///< Alpha channel is independent of color values
+-    AVALPHA_MODE_NB                 ///< Not part of ABI
++    AVALPHA_MODE_NB,                 ///< Not part of ABI
++    FW89_ALPHA_MODE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ #endif /* AVUTIL_PIXFMT_H */
+diff --git a/libavutil/samplefmt.h b/libavutil/samplefmt.h
+index 8240d18ef..b5d956e16 100644
+--- a/libavutil/samplefmt.h
++++ b/libavutil/samplefmt.h
+@@ -76,7 +76,8 @@ enum AVSampleFormat {
+      */
+     AV_SAMPLE_FMT_DSD,
+ 
+-    AV_SAMPLE_FMT_NB           ///< Number of sample formats. DO NOT USE if linking dynamically
++    AV_SAMPLE_FMT_NB,           ///< Number of sample formats. DO NOT USE if linking dynamically
++    FW89_SAMPLE_FORMAT_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
+ };
+ 
+ /**

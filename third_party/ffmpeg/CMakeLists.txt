@@ -9,7 +9,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/sources.cmake")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	set(_ff_gen gen-arm)
-	set(_ff_sources ${FFMPEG_SOURCES_ARM} nuttx_math.c)
+	set(_ff_sources ${FFMPEG_SOURCES_ARM} nuttx_math.c option_enums.c)
 else()
 	set(_ff_gen gen-host)
 	set(_ff_sources ${FFMPEG_SOURCES_HOST})

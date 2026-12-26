@@ -76,7 +76,8 @@ enum AVSampleFormat {
      */
     AV_SAMPLE_FMT_DSD,
 
-    AV_SAMPLE_FMT_NB           ///< Number of sample formats. DO NOT USE if linking dynamically
+    AV_SAMPLE_FMT_NB,           ///< Number of sample formats. DO NOT USE if linking dynamically
+    FW89_SAMPLE_FORMAT_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**

@@ -229,6 +229,7 @@ enum AVFieldOrder {
     AV_FIELD_BB,          ///< Bottom coded first, bottom displayed first
     AV_FIELD_TB,          ///< Top coded first, bottom displayed first
     AV_FIELD_BT,          ///< Bottom coded first, top displayed first
+    FW89_FIELD_ORDER_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
@@ -244,6 +245,7 @@ enum AVDiscard{
     AVDISCARD_NONINTRA= 24, ///< discard all non intra frames
     AVDISCARD_NONKEY  = 32, ///< discard all frames except keyframes
     AVDISCARD_ALL     = 48, ///< discard all
+    FW89_DISCARD_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 enum AVAudioServiceType {
@@ -257,6 +259,7 @@ enum AVAudioServiceType {
     AV_AUDIO_SERVICE_TYPE_VOICE_OVER        = 7,
     AV_AUDIO_SERVICE_TYPE_KARAOKE           = 8,
     AV_AUDIO_SERVICE_TYPE_NB                   , ///< Not part of ABI
+    FW89_AUDIO_SERVICE_TYPE_INT = 0x7fffffff, ///< FW89: an AVOption writes it as an int
 };
 
 /**
