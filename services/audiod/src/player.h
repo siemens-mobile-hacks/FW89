@@ -72,6 +72,7 @@ struct player_out_ops {
 	 * game, a beep alone). back_max: the most take_back() can return. */
 	size_t (*queued)(void *ctx);
 	uint32_t (*ahead_ms)(void *ctx); /* or NULL: written and not heard yet, a headset's buffer included */
+	bool (*full)(void *ctx); /* or NULL: a write would wait for a headset's radio */
 	size_t (*take_back)(void *ctx, size_t max);
 	void (*live)(void *ctx, bool on);
 	size_t back_max;

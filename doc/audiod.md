@@ -236,6 +236,12 @@ held at 160, since without priority inheritance (not configured) the output thre
 behind the UI, and the output thread raises a chunk still being decoded at 80 as soon as the ring
 falls under its threshold.
 
+A headset that lacks some of its sound (`ahead_ms` below 200) adds twice what it lacks to the threshold,
+from the time it has had all of it once: up to 700 ms for a file. When its radio stands still, it uses up
+what it has, and takes that much from the ring at once when the radio works again. Its encoder then leaves
+the decoder little of the CPU, and a program that writes flash takes the rest. A start keeps the plain
+threshold, so that the UI has its turn as early as ever.
+
 **Overload** (`services/audiod/src/overload.h`). A decoder that was busy for 75 % of 500 ms, has less than
 200 ms in the ring and gained less than 30 ms, twice in a row, can't keep up. The next 500 ms then decode
 below the UI, so that the UI and video aren't starved, and the 500 ms after that above it again. That goes
@@ -245,10 +251,16 @@ on until there is a gain.
   feed's next packet. Below the UI a chunk takes as long as the UI likes: if that counted, a page that
   takes 3.5 s to open would make the decoder look overloaded and keep it below the UI for as long as
   the UI has work.
+- Time below the UI that began with sound to live on ends as soon as less than 120 ms are left, in the
+  ring and in the headset: making room must not be what breaks the sound. Without any sound left it breaks
+  anyway, and the UI gets the whole 500 ms.
 - A chunk that isn't done when its 500 ms below the UI are over is lifted by the output thread.
 - The output thread lifts such a chunk, and one begun at 80 with enough ready, in every round until it is
   done. Once isn't enough: the decoder drops itself after it has let go of the player's lock, and a lift
   that came just before that was lost. It then waited for the UI while the sound ran out.
+- A write to a headset would wait for its radio, and nobody would lift a chunk meanwhile. While the headset's
+  queue is full (`player_out_ops.full`) the output thread therefore stays in its own loop, for 1 s at most
+  and only while the headset has sound left or the decoder has less than its threshold.
 - While it decodes below the UI it holds no lock that the output thread waits for: neither the read-ahead's
   (its slowest read is an atomic) nor the DSP's (no 2× filter while direct output plays).
 - A decoder that gains keeps up, however busy it looks: its time includes the threads above it, and a
@@ -285,9 +297,13 @@ test.
 - **The output's queue:** 32 blocks (232 ms at 44.1 kHz stereo) lie ready for the DSP's interrupt,
   below.
 - **Stalls:** the host test stalls the file reads in real time: 1.2 s gives no underrun, 4 s gives
-  354 ms of silence. While the output's queue holds 25 ms, or a headset 60 ms (`ahead_ms`), a block
+  354 ms of silence. While the output's queue holds 25 ms, or a headset 30 ms (`ahead_ms`), a block
   waits for the decoder: late isn't heard. Below that it waits half a block at most, then the rest is
   silence and is counted.
+- **A headset that has run dry** gets no silence and no single blocks: each would be followed by a gap of
+  its own. Nothing is sent until 200 ms are decoded, or what there is after 500 ms, and the song goes on
+  where it stopped. That is one gap, counted once in `short`. A video's sound is not held back: it goes by
+  the pictures' clock.
 - **Output errors:** a write error pauses playback and closes the output, since a failed PCM write
   can still hold the DSP route and make the next start fail with -EBUSY. A Bluetooth sink that goes
   away does the same, so music never moves from the headset to the loudspeaker by itself. After 50
@@ -352,6 +368,11 @@ the phone delivered all of it; a fault heard all the same lies behind the DSP's 
 means that the queue is still too short for this phone, `ring` near 0 with a high `read` that the card is
 too slow. `dsp: MIDI was late for …` must not appear, nor `dsp: no sound for <ms> ms, …`: the DSP had to be
 restarted, or its player set up again ([dsp-manager.md](dsp-manager.md#hang-recovery)).
+
+To test on a phone, with a Bluetooth headset, over SBC and AAC: play an MP3 while files are copied to the
+phone's memory, and cover the phone or walk out of range for some seconds, several times. Each time the
+music must stop once and go on evenly, without stutter, and the log must not have `audiod: decoder
+overloaded`.
 
 ## Output format, resampling and gapless
 
@@ -751,8 +772,12 @@ interpolation phases.
   - `test_audiod.c`: the rate table, resampler lengths, pitch and latency, EQ response against
     design, volume map, beeps, the cache with read-ahead, and the player offline (play, seek,
     gapless, rate changes, events, how long requests wait for the decoder) and in real time with a fake output (pause and resume, beeps and
-    ducking, 1.2 s and 4 s read stalls). The service over the bus covers settings persistence and
+    ducking, 1.2 s and 4 s read stalls, a headset that runs dry). The service over the bus covers settings persistence and
     accessory changes with pause on unplug, and the headset's button.
+  - `test_audiod busy-ui` (`audiod.busy_ui`): a UI that always has work, alone and with a headset whose
+    radio stands still.
+  - `test_overload.c`: a model of the CPU shared by decoder, encoder, UI and flash writing, also after
+    3 s without the radio.
   - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
     sample-exact seek, the volume curve and an MP3.
   - `audiod_seq OUT.wav COMMAND...` and `test_audiod_seq.py`: queues of MP3, M4A and FLAC tracks

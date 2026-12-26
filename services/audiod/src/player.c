@@ -35,6 +35,10 @@
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
 #define QUEUE_LOW_MS  25     /* below this much in the output's queue a block goes out unfinished */
 #define SENT_LOW_MS   60     /* the same for a headset, where some of it is still to be encoded and sent */
+#define SENT_LAST_MS  30     /* a headset with less than this has run dry before a new block reaches it */
+#define REFILL_MS     200    /* PCM in the ring before a headset that ran dry gets sound again, */
+#define REFILL_MAX_MS 500    /* or what there is after this long */
+#define FULL_WAIT_MS  1000   /* at most, for a headset's radio before a write waits for it */
 #define VOICE_AGAIN_MS 300 /* before a call route that failed is opened once more */
 #define EQ_PAST       40u    /* blocks whose EQ state is kept, more than the output takes back */
 struct jq_entry {
@@ -202,6 +206,11 @@ struct player {
 	bool try_direct; /* the sink is back: the next start may go direct again */
 	bool run_direct;
 	bool run_live; /* started with a short queue (player_out_ops.live) */
+	bool led;      /* a headset has had all it is sent ahead of time */
+	bool refill;   /* a headset has run dry: nothing is sent until there is enough to go on with */
+	uint32_t refill_t0;
+	bool full;     /* a write would wait for the radio, since full_t0 */
+	uint32_t full_t0;
 	unsigned int run_channels; /* the FIFO's, while run_direct */
 	unsigned int sink; /* the wireless sink's rate since playback started on it, 0 */
 	/* It has gone for a moment, as the user asked (player_config.sink_returns). */
@@ -558,6 +567,65 @@ static unsigned int fill_ms(const struct track *t) {
 	return t && t->feed ? FEED_FILL_MS : FILL_MS;
 }
 
+/* The output has a headset that is sent sound ahead of time (lead.h). */
+static bool to_headset(const struct player *p) {
+	return p->running && p->sink && !p->run_live && p->cfg.out->ahead_ms;
+}
+
+static uint32_t sound_ahead(const struct player *p) {
+	return p->running && p->cfg.out->ahead_ms ? p->cfg.out->ahead_ms(p->cfg.out_ctx) : 0;
+}
+
+static uint32_t ring_has(const struct player *p, unsigned int rate) {
+	return (uint32_t)((p->wr - p->rd) * 1000 / rate);
+}
+
+/* A headset has run dry, or will before a block gets there. Single blocks, sent as they are decoded,
+ * would each be followed by a gap of their own, and silence sent meanwhile would delay the song. */
+static void refill_start(struct player *p) {
+	p->refill = true;
+	p->refill_t0 = audiod_now_us();
+	p->st.underruns++;
+	p->lv.shorts++;
+}
+
+/* Whether to go on waiting. */
+static bool refilling(struct player *p, unsigned int rate) {
+	uint32_t ms = (audiod_now_us() - p->refill_t0) / 1000, ring = ring_has(p, rate);
+
+	if (!p->eos && ring < REFILL_MS && (ms < REFILL_MAX_MS || ring < SENT_LAST_MS))
+		return true;
+	p->refill = false;
+	p->st.underrun_ms += ms;
+	p->lv.short_ms += ms;
+	return false;
+}
+
+/* At a start the headset's part is filled from the prefill, and the UI has its turn as early as ever. */
+static bool dec_enough(struct player *p, const struct track *t, unsigned int rate) {
+	uint32_t ahead = sound_ahead(p);
+
+	if (to_headset(p) && ahead >= OVERLOAD_LEAD_MS)
+		p->led = true;
+	return overload_fill(ring_has(p, rate), ahead, fill_ms(t), p->led);
+}
+
+/* Whether to wait for the radio here: it can't take more, and there is something to look after. A write
+ * that waits for it looks after nothing, and a chunk that the decoder has begun below the UI would stay
+ * there while the headset runs dry. */
+static bool radio_full(struct player *p, unsigned int rate) {
+	if (!to_headset(p) || !p->cfg.out->full || !p->cfg.out->full(p->cfg.out_ctx)) {
+		p->full = false;
+		return false;
+	}
+	uint32_t now = audiod_now_us();
+
+	if (!p->full)
+		p->full_t0 = now;
+	p->full = true;
+	return now - p->full_t0 < FULL_WAIT_MS * 1000u && (sound_ahead(p) || !dec_enough(p, p->cur, rate));
+}
+
 /*
  * Above fill_ms() of PCM in the ring the decoder decodes below the UI (doc/audiod.md, "Threads"): a
  * new track's 2 s fill would otherwise hold back the frame that shows it. Only the decoding drops:
@@ -566,23 +634,22 @@ static unsigned int fill_ms(const struct track *t) {
  * decoded when the ring runs low. Called with the lock held.
  */
 static bool dec_fill_start(struct player *p, const struct track *t) {
-	p->dec_fill = p->cfg.priorities && p->wr - p->rd >= (uint64_t)t->out_rate * fill_ms(t) / 1000;
+	p->dec_fill = p->cfg.priorities && dec_enough(p, t, t->out_rate);
 	return p->dec_fill;
 }
 
 /* Called with the lock held, after each chunk. */
 static void dec_overload(struct player *p, uint32_t now, uint32_t busy, unsigned int rate) {
-	uint32_t ahead = p->running && p->cfg.out->ahead_ms ? p->cfg.out->ahead_ms(p->cfg.out_ctx) : 0;
-
-	if (overload_add(&p->overload, now, busy, (uint32_t)((p->wr - p->rd) * 1000 / rate), ahead))
+	if (overload_add(&p->overload, now, busy, ring_has(p, rate), sound_ahead(p)))
 		printf("audiod: decoder %s\n",
 		        p->overload.known ? "overloaded, at times below the UI" : "keeps up again");
 }
 
 static void dec_fill_check(struct player *p, unsigned int rate) {
-	if ((p->dec_fill || p->dec_below) &&
-	        overload_lift(p->dec_fill, p->dec_t0, audiod_now_us(),
-	                p->wr - p->rd < (uint64_t)rate * fill_ms(p->cur) / 1000))
+	if (!p->dec_fill && !p->dec_below)
+		return;
+	if ((p->dec_below && overload_end(&p->overload, ring_has(p, rate) + sound_ahead(p))) ||
+	        overload_lift(p->dec_fill, p->dec_t0, audiod_now_us(), !dec_enough(p, p->cur, rate)))
 		/* Every round until the chunk is done: the decoder drops itself after it has let go of
 		 * the lock, so the first time may come before that. */
 		pthread_setschedprio(p->dec_th, AUDIOD_PRIO_DECODE);
@@ -865,7 +932,8 @@ static void *decode_main(void *arg) {
 		bool filter = !p->run_direct &&
 		        p->wr - p->rd >= (uint64_t)t->out_rate * PREFILL_MS / 1000;
 		bool background = dec_fill_start(p, t);
-		p->dec_below = !background && p->cfg.priorities && p->overload.below;
+		p->dec_below = !background && p->cfg.priorities && p->overload.below &&
+		        !overload_end(&p->overload, ring_has(p, t->out_rate) + sound_ahead(p));
 		p->dec_t0 = t0;
 		bool fill = background || p->dec_below;
 		pthread_mutex_unlock(&p->mu);
@@ -1330,7 +1398,7 @@ static int out_start(struct player *p, unsigned int rate, bool direct, bool live
 	p->run_direct = direct;
 	p->run_live = live;
 	levels_start(p);
-	p->drop = p->resumed = false;
+	p->drop = p->resumed = p->refill = p->led = p->full = false;
 	p->back = p->rd;
 	p->hold = p->cfg.out->take_back && !direct && !live && !sink ? p->cfg.out->back_max / 2 : 0;
 	if (p->hold > p->ring_frames / 2)
@@ -1467,6 +1535,10 @@ static void direct_step(struct player *p) {
 	if (!e || playable(p, e->frames) < e->frames) {
 		if (p->eos && p->rd >= p->eos_at)
 			return;
+		if (!p->eos && to_headset(p) && sound_ahead(p) <= SENT_LAST_MS) {
+			refill_start(p);
+			return;
+		}
 		timed_wait(&p->out_cv, &p->mu, 2);
 		return;
 	}
@@ -1650,7 +1722,7 @@ static bool voice_differs(const struct player *p, const struct player_voice *now
 static bool out_can_wait(const struct player *p, unsigned int rate) {
 	if (p->hold)
 		return p->cfg.out->queued(p->cfg.out_ctx) > (size_t)rate * 2 * QUEUE_LOW_MS / 1000;
-	return p->cfg.out->ahead_ms && p->cfg.out->ahead_ms(p->cfg.out_ctx) > SENT_LOW_MS;
+	return sound_ahead(p) > (to_headset(p) ? SENT_LAST_MS : SENT_LOW_MS);
 }
 
 static void *output_main(void *arg) {
@@ -1954,6 +2026,10 @@ static void *output_main(void *arg) {
 		}
 		report(p, PLAYER_REPORT_MS);
 		dec_fill_check(p, rate);
+		if (play && (radio_full(p, rate) || (p->refill && refilling(p, rate)))) {
+			timed_wait(&p->out_cv, &p->mu, 10);
+			continue;
+		}
 		if (direct) {
 			direct_step(p);
 			continue;
@@ -1973,10 +2049,15 @@ static void *output_main(void *arg) {
 			        (waited < budget || p->cfg.offline || out_can_wait(p, rate))) {
 				timed_wait(&p->out_cv, &p->mu, 2);
 				waited += 2;
+				dec_fill_check(p, rate);
 			}
 			if (p->state != AUDIOD_PLAYING || p->quit || p->drop)
 				continue;
 			got = playable(p, frames);
+			if (got < frames && got == p->wr - p->rd && !p->eos && to_headset(p)) {
+				refill_start(p);
+				continue;
+			}
 			ring_get(p, p->blk, got);
 			level(p, rate);
 			dec_fill_check(p, rate);

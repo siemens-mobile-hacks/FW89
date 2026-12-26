@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -26,6 +27,7 @@
 #include "cache.h"
 #include "call_tone.h"
 #include "fakeout.h"
+#include "lead.h"
 #include "player.h"
 #include "mp4.h"
 #include "settings/settings.h"
@@ -1740,6 +1742,64 @@ int pthread_setschedprio(pthread_t thread, int prio) {
 	return 0;
 }
 
+/* A headset that is sent 250 ms ahead. */
+static struct lead ear;
+static atomic_uint ear_until;
+static atomic_bool ear_stopped;  /* its radio stands still, */
+static atomic_uint ear_room;     /* and that many blocks still find a place */
+static atomic_uint ear_back; /* the decoder's calls when the sound went on after a gap */
+
+static uint64_t mono_ns(void) {
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+
+static uint32_t ear_ahead(void *ctx) {
+	int32_t left = (int32_t)(atomic_load(&ear_until) - (uint32_t)(mono_ns() / 1000000));
+
+	(void)ctx;
+	return left > 0 ? (uint32_t)left : 0;
+}
+
+static int ear_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	lead_start(&ear, mono_ns(), LEAD_NS);
+	return fakeout_ops.start(ctx, rate, output, step);
+}
+
+static int ear_write(void *ctx, const int16_t *s, size_t n) {
+	if (atomic_load(&ear_room))
+		atomic_fetch_sub(&ear_room, 1);
+	else
+		while (atomic_load(&ear_stopped))
+			sleep_ms(1);
+	int err = fakeout_ops.write(ctx, s, n);
+	uint32_t gaps = ear.gaps;
+	uint64_t wait = lead_sent(&ear, mono_ns(), (uint64_t)n * 500000000u / 44100);
+
+	if (ear.gaps != gaps)
+		atomic_store(&ear_back, ctl_decodes());
+	atomic_store(&ear_until, (unsigned int)(lead_until(&ear) / 1000000));
+	if (wait)
+		nanosleep(&(struct timespec){.tv_nsec = (long)wait}, NULL);
+	return err;
+}
+
+static bool ear_full(void *ctx) {
+	(void)ctx;
+	return atomic_load(&ear_stopped) && !atomic_load(&ear_room);
+}
+
+static void ear_ops(struct player_out_ops *ops) {
+	*ops = fakeout_ops;
+	ops->start = ear_start;
+	ops->write = ear_write;
+	ops->ahead_ms = ear_ahead;
+	ops->full = ear_full;
+	ops->preferred_rate = wireless_rate;
+}
+
 static void test_player_busy_ui(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -1766,9 +1826,92 @@ static void test_player_busy_ui(void) {
 	fakeout_free(&fo);
 }
 
+/* While the radio stands still, what the headset will want at once is decoded, busy UI or not. */
+static void test_headset_busy_ui(void) {
+	struct player_out_ops ops;
+	struct fakeout fo;
+	struct events ev = {0};
+	struct player_stats ps;
+	struct player *p;
+
+	ear_ops(&ops);
+	wireless = 44100;
+	make_wav("busy.wav", 8.0, 44100, 2);
+	fakeout_init(&fo, 640, false);
+	pthread_mutex_init(&ev.mu, NULL);
+	const struct player_config pc = {.out = &ops,
+	        .out_ctx = &fo,
+	        .priorities = true,
+	        .event = on_event,
+	        .event_arg = &ev};
+	CHECK_INT(player_create(&pc, &p), 0);
+	busy_ui.held = busy_ui.never = 0;
+	CHECK_INT(player_open(p, 0, wpath("busy.wav"), 0, true), 0);
+	WAIT_UNTIL((player_get_stats(p, &ps), ps.output_frames > 22050));
+	busy_ui.on = true;
+	WAIT_UNTIL((player_get_stats(p, &ps), ps.decoded_frames < ps.output_frames + 44100 * 4 / 10));
+	atomic_store(&ear_room, 2);
+	atomic_store(&ear_stopped, true);
+	WAIT_UNTIL((player_get_stats(p, &ps), ps.decoded_frames > ps.output_frames + 44100 * 6 / 10));
+	CHECK(busy_ui.on && busy_ui.held);
+	CHECK_INT(busy_ui.never, 0);
+	atomic_store(&ear_stopped, false);
+	CHECK_INT(player_wait_idle(p, 60000), 0);
+	busy_ui.on = false;
+	CHECK_INT(busy_ui.never, 0);
+	player_destroy(p);
+	fakeout_free(&fo);
+	wireless = 0;
+}
+
 static uint32_t headset_full(void *ctx) {
 	(void)ctx;
 	return 250;
+}
+
+/* The decoder stands still until the headset has run dry, and is slow after that. Nothing goes out until
+ * there is enough to go on with, and what goes out is the song without silence in it. */
+static void test_headset_dry(void) {
+	struct player_out_ops ops;
+	struct fakeout fo;
+	struct events ev;
+	struct player_stats ps;
+	int16_t *out;
+
+	ear_ops(&ops);
+	wireless = 44100;
+	make_wav("dry.wav", 6.0, 44100, 2);
+	dec_register(&ctl_backend);
+	fakeout_init(&fo, 640, false);
+	player_ops = &ops;
+	struct player *p = make_player(&fo, &ev, false, 1000);
+	player_ops = &fakeout_ops;
+	CHECK_INT(player_open(p, 0, wpath("dry.wav"), 0, true), 0);
+	WAIT_UNTIL((player_get_stats(p, &ps), ps.output_frames > 44100));
+	ctl_hold(true);
+	WAIT_UNTIL(ctl_held());
+	WAIT_UNTIL(!ear_ahead(NULL));
+	sleep_ms(300);
+	atomic_store(&ear_back, 0);
+	ctl.delay_us = 10000;
+	unsigned int from = ctl_decodes();
+	ctl_hold(false);
+	WAIT_UNTIL(atomic_load(&ear_back));
+	/* The chunk that was held, and more until it is 200 ms; a chunk has 46 ms. */
+	CHECK(atomic_load(&ear_back) >= from + 4);
+	ctl.delay_us = 0;
+	CHECK_INT(player_wait_idle(p, 30000), 0);
+	player_get_stats(p, &ps);
+	CHECK(ps.underruns >= 1 && ps.underrun_ms >= 300);
+	size_t n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 264600);
+	if (n >= 264600)
+		same_signal(out, 0, 264600, 44100, 2, "a headset that ran dry");
+	free(out);
+	player_destroy(p);
+	fakeout_free(&fo);
+	dec_unregister(&ctl_backend);
+	wireless = 0;
 }
 
 static void test_player_realtime(void) {
@@ -3262,6 +3405,7 @@ int main(int argc, char **argv) {
 	}
 	if (argc > 2 && !strcmp(argv[2], "busy-ui")) {
 		test_player_busy_ui();
+		test_headset_busy_ui();
 		return check_result("test_audiod busy-ui");
 	}
 	test_capture();
@@ -3287,6 +3431,7 @@ int main(int argc, char **argv) {
 	test_player_midi();
 	test_player_midi_bank();
 	test_player_no_synth();
+	test_headset_dry();
 	test_player_realtime();
 	test_call_tone_causes();
 	test_service();

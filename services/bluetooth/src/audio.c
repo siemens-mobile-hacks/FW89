@@ -14,7 +14,7 @@
 #include <string.h>
 #include <time.h>
 
-enum { SBC = 1, AAC = 2, QUEUE = 8192, VOLUME_STEP = 8, VOLUME_ANSWER_MS = 1000 };
+enum { SBC = 1, AAC = 2, QUEUE = 8192, WRITE_MAX = 1152 /* a granule of MP3 */, VOLUME_STEP = 8, VOLUME_ANSWER_MS = 1000 };
 enum { ACL_PAYLOAD = 339, MEDIA_HEADERS = 17 }; /* L2CAP 4, RTP 12, SBC's frame count 1 */
 enum {
 	SLOWEST = 3, POOL_MIN = 19,
@@ -102,6 +102,14 @@ size_t bt_audio_block_words(void) {
 	size_t words = stream && !stream->aac ? 3 * 128 * 2 : 1024;
 	pthread_mutex_unlock(&mu);
 	return words;
+}
+
+bool bt_audio_full(void) {
+	pthread_mutex_lock(&mu);
+	bool full = stream && stream->playing &&
+	            (stream->pending_bytes || stream->head - stream->tail > QUEUE - WRITE_MAX);
+	pthread_mutex_unlock(&mu);
+	return full;
 }
 
 /* Contiguous PCM words before the end of the ring. */
