@@ -195,8 +195,10 @@ static int load(void) {
 		char bad[128];
 		fw89_fs_app_path("alarm", "list.bad", bad, sizeof(bad));
 		unlink(bad);
-		rename(path, bad);
-		printf("ui: the alarms were damaged, kept as %s\n", bad);
+		if (rename(path, bad) == 0)
+			printf("ui: the alarms were damaged, kept as %s\n", bad);
+		else
+			printf("ui: the alarms were damaged and can't be set aside: %d\n", -errno);
 	}
 	return 0;
 }

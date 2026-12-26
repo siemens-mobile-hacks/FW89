@@ -52,7 +52,7 @@ set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")
 fw89_lib_test(test_settings fw89_settings)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/obex-work")
 fw89_lib_test(test_obex fw89_obex)
-target_link_options(test_obex PRIVATE -Wl,--wrap=rename,--wrap=chmod)
+target_link_options(test_obex PRIVATE -Wl,--wrap=rename,--wrap=chmod,--wrap=fsync)
 # Power cuts at every step (cut.h; FW89_CUT_WRAP from ../CMakeLists.txt).
 foreach(t test_safefile test_settings)
 	target_sources(${t} PRIVATE cut.c)

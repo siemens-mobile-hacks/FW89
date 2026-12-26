@@ -516,7 +516,8 @@ static bool renamed(fw89_screen *s, const char *text, const char **why) {
 		*why = fw89_tr(!text[0] || !strcasecmp(text, ".wav") ? "files.name_empty" : "files.name_bad");
 		return false;
 	}
-	if (snprintf(name, sizeof(name), "%s%s", text, wav ? "" : ".wav") > (int)max) {
+	if (snprintf(name, sizeof(name), "%s%s", text, wav ? "" : ".wav") >= (int)sizeof(name) ||
+	        fw89_name_units(name) > max) {
 		*why = fw89_tr("files.name_long");
 		return false;
 	}

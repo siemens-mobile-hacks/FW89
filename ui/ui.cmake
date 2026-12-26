@@ -220,7 +220,8 @@ function(fw89_t9_generate dir lang)
 	add_custom_command(OUTPUT "${dir}/t9${lang}.inc"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
 		COMMAND "${FW89_UI_PYTHON}" "${t9}/build.py" ${lang} "${dir}/t9${lang}.inc"
-		DEPENDS "${t9}/build.py" "${t9}/${lang}.txt" "${t9}/chat.txt" "${t9}/next.txt" ${forms}
+		DEPENDS "${t9}/build.py" "${t9}/${lang}.txt" "${t9}/chat.txt" "${t9}/next.txt"
+			"${t9}/${lang}.pairs" ${forms}
 		COMMENT "T9 dictionary (${lang})" VERBATIM)
 endfunction()
 

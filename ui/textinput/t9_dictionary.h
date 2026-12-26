@@ -13,6 +13,7 @@ struct t9_dictionary {
 	struct t9_index words, forms;
 	const uint16_t *offsets;
 	const uint8_t *endings;
+	/* "word\0next\0next\0\0"..., an empty word at the end. The words "." "," "*": see t9_next. */
 	const char *phrases;
 	uint16_t alphabet[33]; /* Unicode in keypad order */
 	char digits[34];

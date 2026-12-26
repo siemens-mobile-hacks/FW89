@@ -1364,8 +1364,10 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 }
 
 void ui_shutdown_show(bool restart, int step) {
-	if (L.modal != UI_SYS_SHUTDOWN)
+	if (L.modal != UI_SYS_SHUTDOWN) {
 		ui_app_pause_front();
+		ui_editor_keep_words(ui_front());
+	}
 	ui_sysmodal_show(UI_SYS_SHUTDOWN, step);
 	if (L.restart != restart) {
 		L.restart = restart;
