@@ -142,6 +142,13 @@ curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille],
 cutoff_mv = 3480           #   used falling to 0; the battery is empty at cutoff_mv
 cutoff_floor_mv = 3210     # empty at any load (the stock's lowest loaded cut-off, fact 19)
 start_min_mv = 3200        # a normal start needs more (doc/hw/charging.md fact 23)
+cutoff_loaded_mv = 3400    # optional, these seven together: the cut-offs adapt to the drop in
+cutoff_loaded_max_mv = 3720  # transmit bursts (facts 48-51)
+cutoff_min_mv = 3260
+cutoff_max_mv = 4050
+burst_drop = [[220, 204, 174, 145, 124, 102], ...]  # rows for 900/850, 1800, 1900 MHz
+burst_drop_low = [241, 227, 155]
+burst_drop_max = [460, 328, 340]
 ```
 
 Unknown keys are refused, so typos don't go unnoticed.

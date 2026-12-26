@@ -26,6 +26,8 @@
 #include "eelite.h"
 
 #define CALIBRATION_BLOCK 67u
+#define CUTOFFS_BLOCK     0x13E5u /* of EEFULL */
+#define CUTOFFS_MAX       128u
 #define RESTART_DRAIN_MS  500u
 #define OFF_DRAIN_MS      30u
 /* Longer than one block erase. */
@@ -156,6 +158,22 @@ int power_battery_read(struct power_battery *bat) {
 	bat->mv = power_battery_mv(bat->normal, bat->inverted, &cal);
 	bat->mv_nominal = power_battery_mv_nominal(bat->normal, bat->inverted);
 	return 0;
+}
+
+struct power_battery_cutoffs power_battery_stock_cutoffs(void) {
+	struct power_battery_cutoffs c = {0};
+	uint8_t buf[CUTOFFS_MAX];
+	uint32_t len;
+	uint8_t version;
+
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
+		if (strcmp(r->name, "EEFULL") == 0 &&
+		        eefull_read((const uint8_t *)(uintptr_t)r->start, r->size, CUTOFFS_BLOCK, buf,
+		                sizeof(buf), &len, &version) == 0)
+			power_battery_cutoffs_parse(buf, len, &c);
+	}
+	return c;
 }
 
 unsigned int power_battery_burst_low(int *mv) {

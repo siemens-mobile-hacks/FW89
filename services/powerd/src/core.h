@@ -142,6 +142,23 @@ int32_t gauge_pack(const struct gauge *g);
 void gauge_restore(struct gauge *g, int32_t packed);
 int gauge_save_step(const struct gauge *g);
 /*
+ * The adaptive cut-offs (src/cutoff.c; doc/hw/battery.md facts 48-51). Two cut-offs within the board's
+ * limits: the loaded one, from the drop that transmit bursts make, and from it and the battery's
+ * temperature the idle one, which the gauge takes as its empty voltage.
+ */
+#define CUTOFF_LEARN_MS   60000u /* the stock's measuring period above capacity 10 */
+#define CUTOFF_BURSTS_MIN 11u    /* fewer say nothing */
+/* c when it is within the profile's limits, else the board's defaults. */
+struct power_battery_cutoffs cutoff_start(
+        const struct power_battery_profile *p, struct power_battery_cutoffs c);
+/* The drop in mV from between the bursts to the lowest of them, sent at power control level pcl in band
+   (0 900, 1 1800, 2 1900, 3 850), at dk (0.1 K). */
+struct power_battery_cutoffs cutoff_learn(const struct power_battery_profile *p,
+        struct power_battery_cutoffs now, int drop, unsigned int band, unsigned int pcl, int dk);
+/* As one int32_t for the next start, and back. */
+int32_t cutoff_pack(struct power_battery_cutoffs c);
+struct power_battery_cutoffs cutoff_unpack(int32_t v);
+/*
  * The stock's 5 s tick with a charger (facts 40, 43), status from charge_status(): full after a
  * lower status sets 100, as does charging after full; charging after a fault, a pause or full makes the
  * capacity the plug-in one. Charging raises the plug-in one, by 1 each GAUGE_PLUG_RISE_MS to

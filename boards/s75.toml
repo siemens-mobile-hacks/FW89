@@ -194,6 +194,16 @@ curve = [[3452, 1000], [3548, 986], [3613, 971], [3649, 957], [3662, 943], [3681
 	[3999, 171], [4139, 0]]
 cutoff_mv = 3450
 cutoff_floor_mv = 3190
+# The cut-offs' adapting to the drop in transmit bursts (doc/hw/battery.md facts 48-51): the default
+# loaded one, the limits, and by band (900/850, 1800, 1900) the drop expected at the six highest power
+# levels, the one below which the cut-off sinks slowly, and the one from which a drop isn't believed.
+cutoff_loaded_mv = 3350
+cutoff_loaded_max_mv = 3640
+cutoff_min_mv = 3235
+cutoff_max_mv = 4050
+burst_drop = [[249, 226, 185, 150, 125, 96], [173, 129, 121, 102, 92, 60], [172, 147, 124, 106, 94, 80]]
+burst_drop_low = [220, 160, 160]
+burst_drop_max = [380, 280, 255]
 start_min_mv = 3200
 
 # The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock

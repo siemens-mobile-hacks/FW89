@@ -662,6 +662,91 @@ static void test_charging_rules(void) {
 	CHECK(g.capacity <= plug);
 }
 
+/* The cut-offs from the drop in transmit bursts (battery.md facts 48-51). */
+static struct power_battery_cutoffs learn(int from, int drop, unsigned int band, unsigned int pcl,
+        int dk) {
+	struct power_battery_cutoffs c = {prof.cutoff_mv, (uint16_t)from};
+	c = cutoff_learn(&prof, c, drop, band, pcl, dk);
+	CHECK(c.loaded >= prof.cutoff_floor_mv && c.loaded <= prof.adapt.loaded_max_mv);
+	CHECK(c.idle >= prof.adapt.idle_min_mv && c.idle <= prof.adapt.idle_max_mv);
+	CHECK(c.idle > c.loaded || c.idle == prof.cutoff_mv);
+	return c;
+}
+
+static void test_cutoffs(void) {
+	const struct power_battery_adapt *a = &prof.adapt;
+	const int def = a->loaded_mv;
+	const struct power_battery_cutoffs board = {prof.cutoff_mv, a->loaded_mv};
+	struct power_battery_cutoffs c;
+
+	/* The start: kept within the limits, else both of the board's. */
+	c = cutoff_start(&prof, (struct power_battery_cutoffs){3597, 3530});
+	CHECK_INT(c.idle, 3597);
+	CHECK_INT(c.loaded, 3530);
+	const struct power_battery_cutoffs bad[] = {{0, 0}, {0xFFFF, 0xFFFF},
+	        {3597, prof.cutoff_floor_mv - 1}, {3597, a->loaded_max_mv + 1}, {a->idle_min_mv - 1, 3400},
+	        {a->idle_max_mv + 1, 3400}};
+	for (unsigned int i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		c = cutoff_start(&prof, bad[i]);
+		CHECK_INT(c.idle, board.idle);
+		CHECK_INT(c.loaded, board.loaded);
+	}
+	c = cutoff_unpack(cutoff_pack((struct power_battery_cutoffs){3597, 3530}));
+	CHECK_INT(c.idle, 3597);
+	CHECK_INT(c.loaded, 3530);
+	CHECK_INT(cutoff_unpack(0).idle, 0);
+
+	/* At the highest level the drop itself; a warm battery needs less above it than a cold one. */
+	int drop = a->drop_low[0] + 40;
+	c = learn(def, drop, 0, 5, 2980);
+	CHECK_INT(c.loaded, 3110 + drop);
+	CHECK_INT(learn(def, drop, 3, 5, 2980).loaded, 3110 + drop);
+	CHECK_INT(learn(def, a->drop_low[1] + 20, 1, 0, 2980).loaded, 3110 + a->drop_low[1] + 20);
+	CHECK(learn(def, drop, 0, 5, 2730).idle > c.idle);
+	CHECK(learn(def, drop, 0, 5, 3130).idle < c.idle);
+	CHECK_INT(learn(def, drop, 0, 5, 2000).idle, learn(def, drop, 0, 5, 2630).idle);
+	/* At a lower one what the highest would drop. */
+	CHECK_INT(learn(def, drop / 2, 0, 9, 2980).loaded, 3110 + drop / 2 * a->drop[0][0] / a->drop[0][4]);
+	/* Too low a level, too small or too big a drop: the present one stays, or sinks to itself. */
+	CHECK_INT(learn(def, 100, 0, 11, 2980).loaded, def);
+	CHECK_INT(learn(def, 14, 0, 5, 2980).loaded, def);
+	CHECK_INT(learn(def, a->drop_max[0], 0, 5, 2980).loaded, def);
+	CHECK_INT(learn(def, -30, 0, 5, 2980).loaded, def);
+	/* A small drop lowers it slowly, down to the board's floor. */
+	c = learn(def, 60, 0, 5, 2980);
+	CHECK_INT(c.loaded, (7 * def + 3110 + 60) / 8);
+	for (int i = 0; i < 100; i++)
+		c = cutoff_learn(&prof, c, 60, 0, 5, 2980);
+	CHECK_INT(c.loaded, prof.cutoff_floor_mv);
+	/* An extrapolation above the limit: the default, as the stock. */
+	CHECK_INT(learn(def, a->drop_max[0] - 1, 0, 10, 2980).loaded, def);
+	/* No band, or a board that doesn't adapt. */
+	CHECK_INT(cutoff_learn(&prof, board, drop, 0xFF, 5, 2980).loaded, def);
+	struct power_battery_profile fixed = prof;
+	fixed.adapt.loaded_mv = 0;
+	CHECK_INT(cutoff_learn(&fixed, board, drop, 0, 5, 2980).idle, board.idle);
+
+	/* The stock's block: the pair of the band it used last. */
+	uint8_t block[0x4C] = {0};
+	block[0x3C] = 0x0D, block[0x3D] = 0x0E, block[0x3E] = 0xCA, block[0x3F] = 0x0D, block[0x4A] = 1;
+	power_battery_cutoffs_parse(block, sizeof(block), &c);
+	CHECK_INT(c.idle, 3597);
+	CHECK_INT(c.loaded, 3530);
+	power_battery_cutoffs_parse(block, sizeof(block) - 1, &c);
+	CHECK_INT(c.idle, 0);
+	block[0x4A] = 4;
+	power_battery_cutoffs_parse(block, sizeof(block), &c);
+	CHECK_INT(c.idle, 0);
+
+	/* The gauge is empty at rest at the adapted one. */
+	struct gauge g;
+	gauge_init(&g, &prof);
+	g.prof.cutoff_mv = 3597;
+	clock_ms = 0;
+	hold(&g, 3595, false, false, 2 * GAUGE_EMPTY_HOLD_MS);
+	CHECK(g.empty);
+}
+
 /* The gauge's state across a restart (battery.md fact 47). */
 static int restart_at(int32_t saved, int first, int then, bool plugged) {
 	struct gauge g;
@@ -1567,6 +1652,7 @@ int main(void) {
 	test_discharge();
 	test_alerts();
 	test_charging_rules();
+	test_cutoffs();
 	test_restart();
 	test_plugin_rise();
 	test_fault_discharge();

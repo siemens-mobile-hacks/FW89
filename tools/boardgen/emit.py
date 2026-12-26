@@ -383,6 +383,12 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint16_t battery_cutoff_mv;',
         '\tuint16_t battery_cutoff_floor_mv; /* empty at any load */',
         '\tuint16_t battery_start_min_mv;     /* a normal start needs more */',
+        '\t/* The cut-offs\' adapting to transmit bursts, by band 900/850, 1800, 1900;',
+        '\t * loaded_mv 0: none. */',
+        '\tstruct {',
+        '\t\tuint16_t loaded_mv, loaded_max_mv, idle_min_mv, idle_max_mv;',
+        '\t\tuint16_t drop[3][6], drop_low[3], drop_max[3];',
+        '\t} battery_adapt;',
         '\tconst struct fw89_board_battery_point *battery_curve;',
         '',
         '\t/* Charging as the stock does it (doc/hw/charging.md, D98): enabled once that stock is',
@@ -609,6 +615,16 @@ def _board_tables(image, board, p):
     return lines
 
 
+def _battery_adapt(a):
+    if not a:
+        return '{0}'
+    row = lambda v: '{' + ', '.join(map(str, v)) + '}'
+    limits = (f'{a[k]}' for k in ('loaded_mv', 'loaded_max_mv', 'idle_min_mv', 'idle_max_mv'))
+    rows = ',\n\t\t\t'.join(row(r) for r in a['drop'])
+    return (f'{{{", ".join(limits)},\n\t\t{{{rows}}},\n'
+            f'\t\t{row(a["drop_low"])}, {row(a["drop_max"])}}}')
+
+
 def _descriptor(image, board, p):
     gpio = [0] * GPIO_WORDS
     for pin in board.gpios.values():
@@ -667,6 +683,7 @@ def _descriptor(image, board, p):
         ('battery_cutoff_mv', str(board.battery['cutoff_mv'])),
         ('battery_cutoff_floor_mv', str(board.battery['cutoff_floor_mv'])),
         ('battery_start_min_mv', str(board.battery['start_min_mv'])),
+        ('battery_adapt', _battery_adapt(board.battery['adapt'])),
         ('battery_curve', f'{p}_battery'),
         ('charge_enabled', 'true' if board.charging['enabled'] else 'false'),
         ('charge_single_write', 'true' if board.charging['write'] == 'value' else 'false'),

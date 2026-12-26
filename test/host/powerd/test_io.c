@@ -122,6 +122,15 @@ int main(void) {
 	assert(powerd_io_flush(5000) == 0);
 	expect_log("a\nb\nc\n");
 
+	/* The battery's state, in its own file, goes the same way, a changed one only. */
+	powerd_state_save(1, 77);
+	assert(powerd_io_flush(5000) == 0);
+	assert(saved == 77 && powerd_state_get(1) == 77 && powerd_setting_get(1) == 42);
+	saved = 0;
+	powerd_state_save(1, 77);
+	assert(powerd_io_flush(5000) == 0);
+	assert(saved == 0);
+
 	/* More than the queue holds: the count of what went is written once. */
 	busy = true;
 	for (int i = 0; i < LINES + 3; i++)

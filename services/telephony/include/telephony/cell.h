@@ -88,3 +88,6 @@ struct telephony_cell {
 int telephony_cell(struct telephony_cell *out);
 /* A dedicated channel is open: a call, an SMS, a location update, a USSD request. */
 bool telephony_dedicated(void);
+/* With one open, the serving cell's band (enum telephony_band) and the power control level its bursts
+   take now. */
+bool telephony_transmit_level(uint8_t *band, uint8_t *pcl);

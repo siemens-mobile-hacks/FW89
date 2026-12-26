@@ -19,6 +19,18 @@ bool telephony_dedicated(void) {
 	return telephony_radio_on() && osmo_l23_cell(&l23) == 0 && l23.dm;
 }
 
+bool telephony_transmit_level(uint8_t *band, uint8_t *pcl) {
+	struct l23_cell l23;
+	struct gsm_l1_rx_info rx;
+
+	if (!telephony_radio_on() || osmo_l23_cell(&l23) != 0 || !l23.dm)
+		return false;
+	gsm_l1_rx_info(&rx);
+	*band = l23.band;
+	*pcl = rx.tx_power;
+	return true;
+}
+
 int telephony_cell(struct telephony_cell *out) {
 	struct l23_cell l23;
 	struct gsm_l1_channel cell;

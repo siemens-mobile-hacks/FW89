@@ -82,7 +82,7 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
 1. **Used capacity** in per mille from the board's idle curve, linear between points
    (`[battery] curve` in `boards/<board>.toml`): EL71 fact 15, S75 fact 16.
 2. **Capacity** = 100 − 100 · used(mV) / used(cut-off), clamped to 0–100 (fact 17). Cut-off:
-   EL71 3480 mV, S75 3450 mV, the stock's defaults for the idle curve (fact 19).
+   "The empty voltage" below.
 3. **Shown level** through the stock's three segments (fact 18): capacity 0–50 → 0–60 %,
    50–80 → 60–90 %, 80–100 → 90–100 %.
 4. **Estimate of the unloaded voltage** (`src/gauge.c`, FW89's own; the stock measures the load
@@ -120,7 +120,7 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
 6. **Empty** (D45). Without a charger, either condition below
    triggers the empty alert.
    - for 30 s (`GAUGE_EMPTY_HOLD_MS`): the median reading **without load** at or below the idle
-     cut-off (EL71 3480, S75 3450, S68 3485 mV; fact 19), or the **estimate** (step 4) at or
+     cut-off ("The empty voltage" below), or the **estimate** (step 4) at or
      below it once the held level has come down to 0;
    - for 10 s (`GAUGE_FLOOR_HOLD_MS`): the median reading **at any load** at or below the
      **floor**, the lowest loaded cut-off the stock adapts to (fact 19: EL71 3210, S75 3190;
@@ -236,16 +236,32 @@ capacity 11 → 13 %; S68 3631 mV → capacity 3 → 3 %, low, not empty. The st
 own reading of 3746 mV (fact 23), with its adapted cut-off; the stock S68 shows 2 % at the same
 3631 mV and runs on (fact 27).
 
+**The empty voltage** (`src/cutoff.c`; hw/battery.md facts 48-51) adapts to the phone's battery as the
+stock's does. powerd starts with the pair of cut-offs it learned itself (`/data/fw89var/settings/battery`),
+else the pair the phone's stock firmware learned (EEFULL block 0x13E5, only read), else the board's
+defaults (idle: EL71 3480, S75 3450, S68 3485 mV); a pair outside the board's limits isn't taken. On a
+dedicated channel, once a minute without a charger, it takes the drop from the reading between
+transmit bursts to the lowest in them (at least 11 readings), the power control level and the
+temperature, and works out the loaded cut-off and from it the idle one. The idle one is the gauge's
+cut-off in steps 2 and 6, always within the board's limits (EL71 3260-4050 mV). powerd logs `powerd: empty
+voltage idle=<mV> loaded=<mV> from <FW89|the stock|the board|bursts>` at the start and at a change of 10 mV.
+Unlike the stock: one pair for all bands; the drops expected at the lower levels stay the board's table,
+they aren't learned; the rise from the loaded to the idle cut-off is the EL71's battery type 2 on every
+board, as FW89 doesn't identify the battery; the band is the serving cell's; the loaded cut-off isn't
+compared itself, step 6's floor stays the lowest one.
+
 Not used, and why:
-- the loaded curve and the adapted cut-off (fact 19): they depend on the stock's measurement of the
-  load, which FW89 doesn't have; FW89 learns the load's offset instead (step 4) and uses only the
-  lowest adapted cut-off, as the floor of step 6;
+- the loaded curve and the loaded cut-off under load: they depend on the stock's measurement of the
+  load, which FW89 doesn't have; FW89 learns the load's offset instead (step 4) and uses the
+  lowest loaded cut-off as the floor of step 6;
 - the battery type (the curves per type, fact 14): FW89 uses the curve the stock picked on each
   phone; identifying the type on real phones is an open question in battery.md;
 - the stock's two class averages: FW89 keeps one, of the estimate (step 4), with the limits of
   the stock's class without load, which is what the estimate stands for.
 
 **Open:**
+- To test on a phone: a call of some minutes on battery; the `empty voltage` lines should settle near the
+  pair at the start, when that came from the stock.
 - To confirm on a phone: the screen's real sag (under 20 mV in one EL71 log), and that a minute with
   the screen off is enough rest for the readings to stand for the rested voltage.
 - Whether the floor leaves enough margin for flash writes on an aged cell.

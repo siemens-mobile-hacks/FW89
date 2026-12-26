@@ -41,7 +41,20 @@ struct power_battery_profile {
 	uint16_t cutoff_mv;
 	uint16_t cutoff_floor_mv; /* the stock's lowest loaded cut-off: empty at any load */
 	uint16_t start_min_mv;
+	/* How the cut-offs follow the drop in transmit bursts (facts 48-51): the board's; loaded_mv 0
+	   where they don't. The rows by band: 900/850, 1800, 1900. */
+	struct power_battery_adapt {
+		uint16_t loaded_mv, loaded_max_mv, idle_min_mv, idle_max_mv;
+		uint16_t drop[3][6], drop_low[3], drop_max[3];
+	} adapt;
 };
+/* The two cut-offs, mV; both 0: unknown. */
+struct power_battery_cutoffs {
+	uint16_t idle, loaded;
+};
+/* The ones the phone's stock firmware last adapted, from its EEPROM's EEFULL block 0x13E5 (fact 51):
+   read, never written. Both 0 without a block. */
+struct power_battery_cutoffs power_battery_stock_cutoffs(void);
 void power_battery_profile(struct power_battery_profile *out);
 
 /* The ADC and the calibration. Returns 0 or a negative errno. */
@@ -56,6 +69,9 @@ unsigned int power_battery_burst_low(int *mv);
 /* mV from a reading; pure, for the host tests. cal may be NULL. */
 int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_calibration *cal);
 int power_battery_mv_nominal(uint16_t normal, uint16_t inverted);
+/* Parses EEFULL block 0x13E5's contents (pure). */
+void power_battery_cutoffs_parse(
+        const uint8_t *data, uint32_t len, struct power_battery_cutoffs *out);
 /* Parses EELITE block 67's contents (pure). */
 void power_calibration_parse(
         const uint8_t *data, uint32_t size, uint8_t version, struct power_calibration *cal);

@@ -10,7 +10,8 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
 
   normal: FW89 on the user's fullflash, with the PMIC trace.
     1. The start: "powerd: start mode=normal reason=key", the gauge's percentage for the emulated
-       voltage as boards/<board>.toml's curve gives it (doc/hw/battery.md facts 15-18), the UI's
+       voltage as boards/<board>.toml's curve gives it with the empty voltage powerd says it uses, the
+       one the dump's stock firmware learned (doc/hw/battery.md facts 15-18, 51), the UI's
        "ui: battery N", powerd's status (brightness 5, backlight 30 s, keypad lock never).
     2. Sleep: backlight 5 s and keypad lock 12 s set over the bus; dimmed to level 1 5 s after
        the last key, off 5 s later (LIGHT_PWM1 in the PMIC trace), the DSP asked to idle (its
@@ -227,6 +228,12 @@ def check_start(phone, gauge, failures):
         failures.append('start: no "powerd: battery" line')
         return
     raw = int(field(bat.group(0), 'raw'))
+    empty = re.search(r'powerd: empty voltage idle=(\d+) loaded=(\d+) from ([^\r\n]*)', log)
+    if empty:
+        print(empty[0], flush=True)
+        gauge.cutoff = int(empty[1])
+    else:
+        failures.append('start: no "powerd: empty voltage" line')
     want = gauge.percent(raw)
     got = int(field(bat.group(0), 'percent'))
     print(f'gauge: {raw} mV -> {got} % (expected {want} % from boards/{phone.board}.toml)',

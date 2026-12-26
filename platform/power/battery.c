@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <board.h>
 #include <platform/power.h>
@@ -14,6 +15,12 @@
 #define ADC_REF_MV     1000
 /* The pre-amplifier's nominal gain on M_1, in percent. */
 #define PREAMP_GAIN 44
+
+/* EEFULL block 0x13E5 (fact 51): an idle and a loaded cut-off for each band, and the last band. */
+#define CUTOFFS_LEN   0x4Cu
+#define CUTOFFS_AT    0x38u
+#define CUTOFFS_BAND  0x4Au
+#define CUTOFFS_BANDS 4u
 
 #define ADC_MID          0x800
 #define ADC_OFFSET_LIMIT 30
@@ -92,4 +99,18 @@ void power_battery_profile(struct power_battery_profile *out) {
 	out->cutoff_mv = fw89_board()->battery_cutoff_mv;
 	out->cutoff_floor_mv = fw89_board()->battery_cutoff_floor_mv;
 	out->start_min_mv = fw89_board()->battery_start_min_mv;
+	static_assert(sizeof(out->adapt) == sizeof(fw89_board()->battery_adapt), "battery adapt layout");
+	memcpy(&out->adapt, &fw89_board()->battery_adapt, sizeof(out->adapt));
+}
+
+void power_battery_cutoffs_parse(
+        const uint8_t *data, uint32_t len, struct power_battery_cutoffs *out) {
+	*out = (struct power_battery_cutoffs){0};
+	if (len < CUTOFFS_LEN)
+		return;
+	unsigned int band = u16(data + CUTOFFS_BAND);
+	if (band >= CUTOFFS_BANDS)
+		return;
+	out->idle = u16(data + CUTOFFS_AT + 4u * band);
+	out->loaded = u16(data + CUTOFFS_AT + 4u * band + 2u);
 }

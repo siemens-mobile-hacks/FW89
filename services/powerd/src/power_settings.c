@@ -21,7 +21,8 @@ const struct settings_ns powerd_settings_ns = {
 };
 
 static const struct settings_key battery_keys[] = {
-        SETTINGS_KEY_INT(POWERD_SET_GAUGE, "gauge", 0, 0, INT32_MAX),
+        SETTINGS_KEY_INT(POWERD_STATE_GAUGE, "gauge", 0, 0, INT32_MAX),
+        SETTINGS_KEY_INT(POWERD_STATE_CUTOFFS, "cutoffs", 0, 0, INT32_MAX),
 };
 
 const struct settings_ns powerd_battery_ns = {
@@ -29,7 +30,7 @@ const struct settings_ns powerd_battery_ns = {
         .id = SETTINGS_NS_BATTERY,
         .version = 1,
         .keys = battery_keys,
-        .n_keys = 1,
+        .n_keys = sizeof(battery_keys) / sizeof(battery_keys[0]),
 };
 
 const struct settings_key *powerd_setting_key(int id) {

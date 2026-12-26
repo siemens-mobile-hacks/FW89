@@ -24,6 +24,7 @@
 #define LINES        16
 #define LOG_LINE_MAX 200
 #define KEYS         4 /* enum powerd_setting's ids are 1 .. 3 */
+#define STATE(key)   (KEYS + (key) - 1) /* a powerd_state key among the ids */
 
 /* About 40 settings' saves, or a session's log. */
 #define TIDY_ROOM 65536u
@@ -37,9 +38,8 @@ static struct {
 	char line[LINES][LOG_LINE_MAX];
 	long max[LINES];
 	unsigned head, count, dropped;
-	int32_t value[KEYS];
-	int32_t gauge;
-	unsigned dirty; /* a bit per setting id, bit 0 the gauge's state */
+	int32_t value[KEYS + POWERD_STATES];
+	unsigned dirty; /* a bit per setting id, then per state key */
 	bool busy, started, log_failed, tidy;
 	bool held; /* a USB host holds /data: what is queued waits */
 	struct settings *set;
@@ -94,19 +94,19 @@ static int append(const char *line, long max) {
 	return 0;
 }
 
-static int save_gauge(int32_t value) {
+static int save_state(int key, int32_t value) {
 	struct settings *s = settings_open(&powerd_battery_ns, FW89_VAR_SETTINGS, NULL);
-	int ret = s ? settings_set_int(s, POWERD_SET_GAUGE, value) : -errno;
+	int ret = s ? settings_set_int(s, (uint16_t)key, value) : -errno;
 	if (s)
 		settings_close(s);
 	if (ret < 0 && ret != -EBUSY)
-		printf("powerd: gauge not saved %d\n", ret);
+		printf("powerd: battery state %d not saved %d\n", key, ret);
 	return ret;
 }
 
 static int save(int id, int32_t value) {
-	if (id == 0)
-		return save_gauge(value);
+	if (id >= KEYS)
+		return save_state(id - KEYS + 1, value);
 	if (!W.set)
 		W.set = settings_open(&powerd_settings_ns, FW89_VAR_SETTINGS, W.bus);
 	int ret = W.set ? settings_set_int(W.set, (uint16_t)id, value) : -errno;
@@ -137,7 +137,7 @@ static void *writer(void *arg) {
 		}
 		if (W.dirty) {
 			int id = __builtin_ctz(W.dirty);
-			int32_t value = id ? W.value[id] : W.gauge;
+			int32_t value = W.value[id];
 			W.dirty &= ~(1u << id);
 			pthread_mutex_unlock(&W.lock);
 			int ret = save(id, value);
@@ -202,7 +202,8 @@ void powerd_io_start(struct bus *bus) {
 	if (access(FW89_VAR_SETTINGS "/battery", F_OK) == 0) {
 		struct settings *s = settings_open(&powerd_battery_ns, FW89_VAR_SETTINGS, NULL);
 		if (s) {
-			W.gauge = settings_get_int(s, POWERD_SET_GAUGE);
+			for (int key = 1; key <= POWERD_STATES; key++)
+				W.value[STATE(key)] = settings_get_int(s, (uint16_t)key);
 			settings_close(s);
 		}
 	}
@@ -241,21 +242,21 @@ int powerd_setting_set(int id, int32_t value) {
 	return 0;
 }
 
-int32_t powerd_gauge_saved(void) {
-	return W.gauge;
+int32_t powerd_state_get(int key) {
+	return W.value[STATE(key)];
 }
 
-void powerd_gauge_save(int32_t packed) {
+void powerd_state_save(int key, int32_t value) {
 	pthread_mutex_lock(&W.lock);
-	bool changed = packed != W.gauge;
-	W.gauge = packed;
+	bool changed = value != W.value[STATE(key)];
+	W.value[STATE(key)] = value;
 	if (changed && W.started) {
-		W.dirty |= 1u;
+		W.dirty |= 1u << STATE(key);
 		pthread_cond_signal(&W.work);
 	}
 	pthread_mutex_unlock(&W.lock);
 	if (changed && !W.started)
-		save_gauge(packed);
+		save_state(key, value);
 }
 
 void powerd_charge_log_line(const char *line, long max) {

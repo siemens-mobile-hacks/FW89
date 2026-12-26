@@ -81,6 +81,8 @@ static struct {
 	uint8_t start;
 	enum power_charger charger;
 	int fake_mv;      /* 0: off */
+	struct power_battery_cutoffs cutoffs;
+	uint32_t cutoffs_at; /* the last learned from bursts, 0 none in this session */
 	int save_step;    /* gauge_save_step() at the last save */
 	bool raw_rested;  /* the gauge's last reading was a conversion between transmit bursts */
 	int fake_charger; /* 0: off, else enum power_charger */
@@ -279,10 +281,58 @@ static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	return shown_update(&P.disp, &in, now);
 }
 
-/* The gauge for the next start; a faked battery isn't the phone's. */
+/* The gauge and its cut-offs for the next start; a faked battery isn't the phone's. */
 static void save_gauge(void) {
+	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && P.cutoffs_at)
+		powerd_state_save(POWERD_STATE_CUTOFFS, cutoff_pack(P.cutoffs));
 	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && !gauge_seeding(&P.gauge))
-		powerd_gauge_save(gauge_pack(&P.gauge));
+		powerd_state_save(POWERD_STATE_GAUGE, gauge_pack(&P.gauge));
+}
+
+static bool read_temperature(int *dk);
+
+#define CUTOFF_SAY_MV 10
+
+static void say_cutoffs(const char *from) {
+	say("empty voltage idle=%u loaded=%u from %s", P.cutoffs.idle, P.cutoffs.loaded, from);
+}
+
+static void use_cutoffs(struct power_battery_cutoffs c) {
+	P.cutoffs = c;
+	P.gauge.prof.cutoff_mv = c.idle;
+}
+
+/* FW89's own, else the phone's stock's, else the board's default. */
+static void start_cutoffs(void) {
+	struct power_battery_cutoffs saved = cutoff_unpack(powerd_state_get(POWERD_STATE_CUTOFFS));
+	struct power_battery_cutoffs c = saved.idle ? saved : power_battery_stock_cutoffs();
+
+	use_cutoffs(cutoff_start(&P.gauge.prof, c));
+	bool taken = c.idle && c.idle == P.cutoffs.idle && c.loaded == P.cutoffs.loaded;
+	say_cutoffs(!taken ? "the board" : saved.idle ? "FW89" : "the stock");
+}
+
+/* Once a minute on a channel, from the lowest burst and the reading between the bursts. */
+static void learn_cutoffs(int drop, unsigned int bursts, uint32_t now) {
+#ifdef FW89_TELEPHONY
+	uint8_t band, pcl;
+	int dk;
+
+	if (P.fake_mv || bursts < CUTOFF_BURSTS_MIN || (P.cutoffs_at && now - P.cutoffs_at < CUTOFF_LEARN_MS) ||
+	        !telephony_transmit_level(&band, &pcl) || !read_temperature(&dk))
+		return;
+	P.cutoffs_at = now;
+	struct power_battery_cutoffs was = P.cutoffs;
+	use_cutoffs(cutoff_learn(&P.gauge.prof, was, drop, band, pcl, dk));
+	if (abs(P.cutoffs.idle - was.idle) >= CUTOFF_SAY_MV) {
+		say("bursts drop=%d band=%u pcl=%u temp=%d", drop, band, pcl, dk);
+		say_cutoffs("bursts");
+	}
+#else
+	(void)drop;
+	(void)bursts;
+	(void)now;
+#endif
 }
 
 static void sample(uint32_t now) {
@@ -317,6 +367,8 @@ static void sample(uint32_t now) {
 		if (off)
 			say("battery collapses in transmit bursts: low=%d of %u high=%d", sag, bursts, raw);
 		act |= off;
+		if (P.raw_rested && P.charger == POWER_CHARGER_NONE)
+			learn_cutoffs(raw - sag, bursts, now);
 	}
 	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
 	if (raw >= 0)
@@ -1246,7 +1298,8 @@ int powerd_start(void) {
 #endif
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
-	gauge_restore(&P.gauge, powerd_gauge_saved());
+	start_cutoffs();
+	gauge_restore(&P.gauge, powerd_state_get(POWERD_STATE_GAUGE));
 	shown_init(&P.disp);
 	charge_init(&P.chg);
 	read_cfg(&cfg);

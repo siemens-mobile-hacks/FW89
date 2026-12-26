@@ -7,9 +7,13 @@
 
 extern const struct settings_ns powerd_settings_ns;
 
-/* Not the user's: the gauge's state (core.h, struct gauge_saved) for the next start, in a file of its own
-   so that its saves never rewrite the settings. */
-#define POWERD_SET_GAUGE 1
+/* Not the user's: what powerd learned of the battery, for the next start, in a file of its own so that
+   its saves never rewrite the settings. */
+enum powerd_state {
+	POWERD_STATE_GAUGE = 1, /* core.h, gauge_pack() */
+	POWERD_STATE_CUTOFFS,   /* core.h, cutoff_pack() */
+	POWERD_STATES = POWERD_STATE_CUTOFFS,
+};
 extern const struct settings_ns powerd_battery_ns;
 
 /* The key of an enum powerd_setting, NULL for an unknown id. */

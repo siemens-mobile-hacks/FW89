@@ -7,7 +7,7 @@ if(FW89_SGOLD_FULL)
 	add_library(fw89_powerd STATIC src/sgold_powerd.c src/sgold_charge.c src/sgold_low.c src/io.c src/policy.c src/gauge.c
 		src/charge.c src/amc.c src/display.c src/power_settings.c)
 else()
-	add_library(fw89_powerd STATIC src/powerd.c src/io.c src/gauge.c src/policy.c src/charge.c src/amc.c
+	add_library(fw89_powerd STATIC src/powerd.c src/io.c src/gauge.c src/cutoff.c src/policy.c src/charge.c src/amc.c
 		src/display.c src/power_settings.c)
 	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth fw89_storaged)
 	if(FW89_TELEPHONY)
