@@ -28,6 +28,9 @@ struct hal_board_facts {
 	bool bootcore_version_found;
 };
 
+/* The chip's unique ID, three registers. */
+void hal_board_chip_uid(uint32_t uid[3]);
+
 /* Why a board doesn't match (bits). */
 #define HAL_BOARD_WRONG_CHIP     (1u << 0)
 #define HAL_BOARD_WRONG_FLASH    (1u << 1)

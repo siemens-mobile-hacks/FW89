@@ -306,11 +306,12 @@ struct ui_mtfield {
 void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines);
 void ui_mtfield_draw(
         struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color);
-/* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
+/* The strip under an input: the pending key's letters, or the key hints. */
 lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
-/* What #, held # and held * do is for the key hints alone. */
-void ui_mtstrip_update(lv_obj_t *strip, const struct mt *m, const char *hash, const char *hold_hash,
-        const char *hold_star);
+void ui_mtstrip_letters(lv_obj_t *strip, const struct mt *m);
+/* mode: the one that is on, beside #. brief: without the keys 0 and 1, to leave room for a line
+   above. */
+void ui_mtstrip_hints(lv_obj_t *strip, const struct mt *m, const char *mode, bool brief);
 
 /* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
 enum ui_el_kind {
@@ -419,6 +420,10 @@ int ui_relink_test(void);
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
+/* The slider moved (doc/ui/README.md, "Conventions"): the light, the keypad lock and the sound. */
+/* The wired headset's button, let go or (hold) held down. */
+void ui_appmgr_headset_button(bool hold);
+void ui_appmgr_slider(bool closed);
 /* Key events went elsewhere: the keys held now act only from their next press. */
 void ui_appmgr_keys_lost(void);
 /* Changes with every press of a key, whatever takes it: a held key acts only where its press
@@ -588,6 +593,8 @@ void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
 void ui_editor_free(fw89_screen *s);
+/* Saves the words T9 has learned: s leaves the display (or the phone switches off). */
+void ui_editor_keep_words(fw89_screen *s);
 bool ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
@@ -762,6 +769,8 @@ bool ui_power_restart(void);
 int ui_power_update(void);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
+/* Where the slider is, for the keypad's light; opening it lights the screen. */
+void ui_power_slider(bool closed);
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
 /* After whatever may have started an animation: stops them while the screen is dark. */

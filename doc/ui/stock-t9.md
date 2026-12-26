@@ -105,4 +105,5 @@ last row goes to its last symbol.
   order seen once in the contact's name.
 - Which marks and endings T9 has after `0` beyond those above, and all of them in Russian.
 - Whether *Spell* saves the word: the code sends it to the user dictionary, the phone was not checked.
-- Whether the stock ever offers a next word: FW89's are its own, on keys that are free there (above).
+- Whether the stock ever offers a next word: FW89's are its own, on keys that are free there (above),
+  and so is where it offers them ([README.md](README.md#predictive-text-t9)).

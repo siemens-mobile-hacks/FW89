@@ -82,6 +82,12 @@ static void stop(uint32_t console_baud, unsigned int matches) {
 	hal_pmic_wdt_force_off(true);
 }
 
+void hal_board_chip_uid(uint32_t uid[3]) {
+	uid[0] = SCU_UID0;
+	uid[1] = SCU_UID1;
+	uid[2] = SCU_UID2;
+}
+
 const struct fw89_board *hal_board_detect(uint32_t console_baud) {
 	struct hal_boot_bootcore_raw raw;
 	uint32_t chipid = SCU_CHIPID;

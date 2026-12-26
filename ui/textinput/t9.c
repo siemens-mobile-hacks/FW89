@@ -303,9 +303,21 @@ static bool remember(struct entry *list, const char *prev, const char *word, boo
 	return true;
 }
 
+/* A learned pair keeps its first word in plain letters: q, which no English word has before an
+ * ending, is the apostrophe of "don't". Files stay readable for images before that. */
+static const char *pair_key(const char *prev, char key[T9_BYTES]) {
+	unsigned n = 0;
+	for (; prev[n] && n < T9_BYTES - 1; n++)
+		key[n] = prev[n] == '\'' ? 'q' : prev[n];
+	key[n] = 0;
+	return key;
+}
+
 void t9_learn(const char *prev, const char *word) {
+	char key[T9_BYTES];
 	if (!valid(word) || !load())
 		return;
+	prev = pair_key(prev, key);
 	if (tx_utf8_length(word) >= 2)
 		remember(book->words, "", word, false);
 	if (*prev && valid(prev) && russian(word) == russian(prev))
@@ -397,29 +409,41 @@ static void personal(const struct t9_dictionary *dict, struct t9_choices *out, c
 	}
 	for (unsigned i = 0; i < count; i++) {
 		const char *w = ranked[i]->word;
+		if (prev && !strcmp(w, "i"))
+			w = "I";
 		size_t bytes = prev ? strlen(w) : strlen(digits) * (ru ? 2 : 1);
 		offer(out, w, bytes, !w[bytes]);
 	}
 }
 
-void t9_next(const char *prev, struct t9_choices *out) {
+static void phrase(const struct t9_dictionary *dict, struct t9_choices *out, const char *prev) {
+	const char *p = dict->phrases;
+	while (*p) {
+		bool match = !strcmp(p, prev);
+		p += strlen(p) + 1;
+		while (*p) {
+			size_t bytes = strlen(p);
+			if (match)
+				offer(out, p, bytes, true);
+			p += bytes + 1;
+		}
+		if (match)
+			return;
+		p++;
+	}
+}
+
+void t9_next(const char *prev, bool ru, struct t9_choices *out) {
+	char key[T9_BYTES];
 	out->count = out->exact = 0;
 	load();
-	const struct t9_dictionary *dict = acquire(russian(prev));
+	const struct t9_dictionary *dict = acquire(ru);
 	if (dict) {
-		personal(dict, out, prev, NULL, false);
-		const char *p = dict->phrases;
-		while (*p && out->count < T9_CHOICES) {
-			bool match = !strcmp(p, prev);
-			p += strlen(p) + 1;
-			while (*p) {
-				size_t bytes = strlen(p);
-				if (match)
-					offer(out, p, bytes, true);
-				p += bytes + 1;
-			}
-			p++;
-		}
+		if (valid(pair_key(prev, key)) && russian(key) == ru)
+			personal(dict, out, key, NULL, ru);
+		phrase(dict, out, prev);
+		if (!out->count)
+			phrase(dict, out, "*");
 	}
 	release();
 }

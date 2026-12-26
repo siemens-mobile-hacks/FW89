@@ -85,6 +85,12 @@ void hal_tpu_strobe_low(void);
 void hal_tpu_start(void);
 /* PARAM = 0 and the frame interrupt off: nothing runs. */
 void hal_tpu_stop(void);
+/*
+ * A crash (doc/hw/exit-crashlog.md fact 27): without a new window the TPU would run the last one,
+ * perhaps a transmit one, again every frame. From the next frame on only the closing group runs, and
+ * the fade-out unit is on. False, and nothing written, when the TPU isn't running.
+ */
+bool hal_tpu_crash_stop(void);
 
 /*
  * Writes events into the bank and publishes it for the next frame: the window is events[0..n) and
@@ -93,6 +99,18 @@ void hal_tpu_stop(void);
  */
 void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size_t n,
         uint32_t groups);
+/*
+ * Whether the running window's transmit burst (its enabled TXON..TXOFF events) is on the air now, or
+ * ended less than half a millisecond ago: the battery sags under it. From any context; false while the
+ * TPU is stopped.
+ */
+bool hal_tpu_transmitting(void);
+/*
+ * The strobe a normal burst's transmit window gives 160 us before the power ramps down (decoder 10,
+ * gsm-l1.md fact 18), as GP interrupt 0: the stock reads its ADC there. One handler; it may be attached
+ * before or after hal_tpu_init().
+ */
+int hal_tpu_burst_irq_attach(hal_irq_handler_t handler);
 /*
  * RF control RAM: slot of a bank holds a telegram of 1-3 bytes, MSB first, strobe 0
  * (gsm-l1-rf.md fact 9): a telegram is register address | value << 3 (fact 5).

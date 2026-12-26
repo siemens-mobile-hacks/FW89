@@ -55,9 +55,9 @@ const struct fw89_board_pmic_stock *hal_pmic_stock(void) {
 	return hal_pmic_stock_for(hal_pmic_type_of(pmic_id_value));
 }
 
-int hal_pmic_supply_control_init(uint8_t *before) {
-	*before = 0x7F;
-	return hal_pmic_stock()->supply_control_set ? 0 : -ENOTSUP;
+int hal_pmic_start_values(uint8_t *before) {
+	before[0] = 0x2F;
+	return 0;
 }
 
 int hal_pmic_usb_boot(void) {
@@ -113,6 +113,15 @@ static void test_decode(void) {
 	CHECK_STR(pmic_turnoff_name(pmic_turnoff_decode(0x20)), "undervoltage-reg2a");
 }
 
+#if FW89_IMAGE_HAS_S75
+#define S75_S68_START \
+	"pmic: start values 09:2f>ff 0b:00>12 08:00>00 0c:00>07 0d:00>00 12:00>00 13:00>00 14:00>3a"
+#else
+#define S75_S68_START \
+	"pmic: start values 09:2f>ff 0b:00>12 06:00>0d 07:00>09 08:00>00 0c:00>07 0d:00>00 12:00>00 " \
+	"13:00>00 14:00>3a"
+#endif
+
 static void test_init(void) {
 	pmic_id_value = 0x25;
 	turnoff_ret = 0;
@@ -126,11 +135,10 @@ static void test_init(void) {
 	CHECK_STR(logs[0],
 	        "pmic: id 0x25 (ST model 5 revision 4, type 3), last turn-off 0x4a by-register");
 #if FW89_IMAGE_HAS_EL71
-	/* doc/hw/pmic.md fact 25: the EL71 writes SUPPLY_CONTROL_1 only for types 0 and 1. */
-	CHECK_INT(log_count, 1);
+	/* doc/hw/pmic.md facts 25, 36 */
+	CHECK_STR(logs[1], "pmic: start values 06:2f>0d 0b:00>12 0c:00>07 14:00>3a");
 #else
-	CHECK_INT(log_count, 2);
-	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
+	CHECK_STR(logs[1], S75_S68_START);
 #endif
 }
 
@@ -146,20 +154,20 @@ static void test_unknown(void) {
 #if FW89_IMAGE_HAS_EL71
 	CHECK_INT(log_count, 1);
 #else
-	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
+	CHECK_STR(logs[1], S75_S68_START);
 #endif
 }
 
-/* Facts 16, 25: the EL71's types 0 and 1 get SUPPLY_CONTROL_1 = 0xB7. */
+/* Facts 16, 25: the EL71's types 0 and 1 have their own start values. */
 static void test_el71_type_0(void) {
 	pmic_id_value = 0x84;
 	log_count = 0;
 	CHECK_INT(pmic_init(), 0);
 	CHECK_INT(pmic_boot_info()->type, 0);
 #if FW89_IMAGE_HAS_EL71
-	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xb7 as the stock");
+	CHECK_STR(logs[1], "pmic: start values 07:2f>01 06:00>0d 08:00>00 09:00>b7 14:00>01");
 #else
-	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
+	CHECK_STR(logs[1], S75_S68_START);
 #endif
 }
 

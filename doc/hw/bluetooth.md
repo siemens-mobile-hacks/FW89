@@ -95,11 +95,32 @@ newest version in the flash, as the stock chooses) into `gen/fw89_bt_script.h`, 
 | `0xFF61`, `0xFE0C` | A radio register and the oscillator's settling times |
 
 Left out are the rate (`0xFF36`) and sleep (`0xFF0C`), which FW89 sets itself, and the standard HCI
-settings (class, page timeout, page scan, voice). An error between the locks may leave half a pack
+settings. Of these FW89 sends its own class, 0x120204 (a phone with Networking and Object Transfer:
+it offers file transfer and a PAN; the stock's 0x520204 adds Telephony), and the stock's page
+timeout, 0x3E80 slots or 10 s, twice the controller's own; it leaves page scan and voice alone. An error between the locks may leave half a pack
 in the controller: it is reset and started without the pack. The log has `bluetooth: service pack
 commands=62 refused=0 ms=60 traps=0ff version=4.27 package=34 build=4` (these values from the
 emulator; package 34 build 4 is the script's `P34_4`). The scripts of the EL71v45, E71v45, S75v40,
 S75v47 and S68v52 carry the same pack.
+
+## Factory address
+
+The phone's own Bluetooth address is in the factory block EELITE 218 (6 bytes, version 6, in the order
+it is printed). The stock gives it to the controller at every start, right after the service pack:
+`bluetooth_read_factory_bdaddr` (A061C52C) reads it, A0529AF0 sends it as vendor command `0xFC06`,
+lowest byte first. The address the controller has without that is its own, and no document says that
+the two are the same.
+
+FW89 does the same (`send_address()`, step `factory-address`). It reads the block at run time
+(`platform_bt_address()`; all 00 or all FF counts as none), asks the controller for its address first
+and writes only a different one. The block itself is never written. A controller that refuses the
+command keeps its own address; one that stops answering is started again without it. The log says which
+address is in use, never the address: `bluetooth: factory address, the controller had the same` (or
+`another`), and `address=factory` or `controller` in the ready line. `fw89 bt status` shows it, on the
+debug console only.
+
+A pairing belongs to an address. If the controller's was another one, devices paired with FW89 before
+have to be paired again, and pairings made under the stock fit.
 
 ## Radio clock
 
@@ -188,11 +209,11 @@ PMIC write, transmit stall, framing or overrun) logs `bt: dump` lines with
 the byte counters, USART1 registers, pin registers and OUTPORT. The
 service logs each setup step, any HCI status code or non-H4 bytes, and the
 final error. Every start ends with one line, in the release image's
-`dmesg.log` too: `bluetooth: controller ready board=<b> bdaddr=<addr>
+`dmesg.log` too: `bluetooth: controller ready board=<b> address=<factory|controller>
 hci=<v> rev=<r> lmp=<v> sub=<s> mfr=<m> baud=<rate> sleep=<on|refused|failed>` (HCI Read Local
 Version; `unknown` if the controller refuses it; mfr 13 is Texas Instruments) or `bluetooth:
 start failed board=<b>
-step=<transport|hci-reset|baud|benchmark|read-address|write-name|write-class|inquiry-activity|write-scan|sleep-mode>
+step=<transport|hci-reset|baud|benchmark|service-pack|factory-address|read-buffers|read-address|write-name|write-class|inquiry-activity|page-timeout|write-scan|sleep-mode>
 error=<-errno>`, after the transport's own `bt:` lines (`bt: no CTS …` and
 the `bt: dump` registers). `fw89 bt on|off|status|dump` drives the same
 service from the debug console (debug images only).
@@ -398,3 +419,13 @@ In both cases completion means the last byte entered the FIFO, and the synchrono
 buffer alive until then. RX backpressure masks only RX. While CTS is off the writer waits, up to the
 250 ms of a stuck FIFO. `bt: close` reports `tx_refills` and `tx_dma`; `bt: tx dma works` comes once
 an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.
+
+## To test on a phone
+
+1. **Address:** turn Bluetooth on and look at the log. `the controller had the same` means nothing has
+   changed. With `another`, a computer or headset paired before sees a new device: delete the old
+   pairing on both sides and pair again. The address the other side shows is the one the stock shows.
+2. **Page timeout:** connect to a paired headset that has been on for some minutes without a
+   connection. An attempt with the headset off now takes 10 s to fail, not 5.
+3. **Class:** a computer or Android phone finds the phone as a phone, and sending a file to it is
+   offered as before.

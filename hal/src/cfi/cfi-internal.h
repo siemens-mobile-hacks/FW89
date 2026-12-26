@@ -30,6 +30,10 @@
 HAL_CFI_FN uint16_t cfi_get(uint32_t addr);
 HAL_CFI_FN uint32_t cfi_irq_mask(void);
 HAL_CFI_FN void cfi_irq_restore(uint32_t cpsr);
+/* Whether an interrupt waits for cfi_irq_restore(cpsr); false when cpsr has them masked too. */
+HAL_CFI_FN bool cfi_irq_waiting(uint32_t cpsr);
+/* The STM's microseconds, read without leaving SRAM. */
+HAL_CFI_FN uint32_t cfi_time_us(void);
 /* The chip at addr answered with AMD's command set: hal_cfi_put() checks its cycles from now on
  * with cfi_amd_allowed() instead of the Intel/ST rule. */
 HAL_CFI_FN void cfi_set_amd(uint32_t addr);

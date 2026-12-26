@@ -34,6 +34,11 @@ int32_t powerd_setting_get(int id);
    0, -ENOENT for an unknown id or -ERANGE. */
 int powerd_setting_set(int id, int32_t value);
 
+/* What powerd keeps of the battery (key: enum powerd_state): the value read by powerd_io_start(), 0 none,
+   or the last one given to powerd_state_save(), which queues the write of a changed one. */
+int32_t powerd_state_get(int key);
+void powerd_state_save(int key, int32_t value);
+
 /* Queues one line, without its newline, for POWERD_CHARGE_LOG (rotated at max bytes). A full
    queue drops the line; the next one written says how many went. */
 void powerd_charge_log_line(const char *line, long max);

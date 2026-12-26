@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* platform/accessory's line codes for this board (doc/hw/accessory.md facts 2-4), with AC_TX
+/* platform/accessory's line codes for this board (doc/hw/accessory.md facts 2-4, 8-11), with AC_TX
  * high (a phone's idle UART) and low (the emulator, doc/emu-gaps). */
 #include <stdbool.h>
 #include <stdio.h>
@@ -15,23 +15,59 @@ bool hal_gpio_read(unsigned int pin) {
 	return pin < HAL_GPIO_PINS && pins[pin];
 }
 
+/* The cable's code; what is written to AC_TX moves the lines that follow it. */
+static const char *plugged;
+static uint32_t tx_config = 0x123;
+static unsigned tx_low_ms;
+static void set(const char *code, bool tx);
+
 void hal_gpio_config(unsigned int pin, uint32_t config) {
-	(void)pin;
-	(void)config;
+	if (pin != FW89_GPIO_AC_TX)
+		return;
+	tx_config = config;
+	set(plugged, !(config & HAL_GPIO_OUTPUT) || (config & HAL_GPIO_HIGH));
+}
+
+uint32_t hal_gpio_get_config(unsigned int pin) {
+	return pin == FW89_GPIO_AC_TX ? tx_config : 0;
+}
+
+void hal_msleep(uint32_t ms) {
+	tx_low_ms += pins[FW89_GPIO_AC_TX] ? 0 : ms;
 }
 
 /* rx, cts, rts, dcd: '0', '1' or 'T' (follows AC_TX). */
-static void check(const char *code, bool tx, enum accessory_kind want, const char *what) {
+static void set(const char *code, bool tx) {
 	const unsigned int lines[4] = {
 	        FW89_GPIO_AC_RX, FW89_GPIO_AC_CTS, FW89_GPIO_AC_RTS, FW89_GPIO_AC_DCD};
 
+	plugged = code;
 	pins[FW89_GPIO_AC_TX] = tx;
 	for (int i = 0; i < 4; i++)
 		pins[lines[i]] = code[i] == 'T' ? tx : code[i] == '1';
+}
+
+static void check(const char *code, bool tx, enum accessory_kind want, const char *what) {
+	set(code, tx);
 	enum accessory_kind got = accessory_detect();
 
 	if (got != want) {
 		fprintf(stderr, "%s (%s, TX %d): %d, expected %d\n", what, code, tx, got, want);
+		failures++;
+	}
+}
+
+enum { GONE = ACCESSORY_HEADSET_GONE, IN = ACCESSORY_HEADSET_IN, PRESSED = ACCESSORY_HEADSET_PRESSED };
+
+/* A headset found with `before`, then the lines read `now`. */
+static void check_headset(const char *before, const char *now, bool tx, int want, const char *what) {
+	set(before, true);
+	accessory_detect();
+	set(now, tx);
+	int got = accessory_headset();
+	if (got != want) {
+		fprintf(stderr, "%s (%s, then %s, TX %d): %d, expected %d\n", what, before, now, tx, got,
+		        want);
 		failures++;
 	}
 }
@@ -45,6 +81,27 @@ static void check_uart(const char *code, bool tx, enum accessory_kind kind, bool
 	}
 }
 
+static void check_usb(const char *code, bool tx, enum accessory_usb_path want, const char *what) {
+	set(code, tx);
+	enum accessory_usb_path got = accessory_usb_sample();
+	if (got != want) {
+		fprintf(stderr, "%s (%s, TX %d): USB %d, expected %d\n", what, code, tx, got, want);
+		failures++;
+	}
+}
+
+/* The console gets AC_TX back as it was. */
+static void check_confirm(const char *code, bool want, unsigned low_ms, const char *what) {
+	set(code, true);
+	tx_low_ms = 0;
+	bool got = accessory_usb_confirm();
+	if (got != want || tx_low_ms != low_ms || tx_config != 0x123) {
+		fprintf(stderr, "%s (%s): confirmed %d after %u ms, TX %x\n", what, code, got, tx_low_ms,
+		        (unsigned)tx_config);
+		failures++;
+	}
+}
+
 int main(void) {
 	accessory_init();
 #if FW89_IMAGE_HAS_S75
@@ -52,6 +109,14 @@ int main(void) {
 	check("0111", false, ACCESSORY_NONE, "none");
 	check("T10T", true, ACCESSORY_HEADSET, "stereo headset");
 	check("T0T0", true, ACCESSORY_HEADSET, "mono headset");
+	check("T00T", true, ACCESSORY_HEADSET, "stereo headset, button");
+	check("T0T1", true, ACCESSORY_HEADSET, "mono headset, button");
+	check_headset("T10T", "T00T", true, PRESSED, "stereo headset, button");
+	check_headset("T10T", "T10T", false, IN, "stereo headset, TX low");
+	check_headset("T10T", "0111", true, GONE, "stereo headset pulled");
+	check_headset("T0T1", "T0T0", false, PRESSED, "mono headset, button");
+	check_headset("T0T0", "T0T1", true, IN, "mono headset, button let go");
+	check_headset("T0T0", "0111", true, GONE, "mono headset pulled");
 	check("1000", true, ACCESSORY_OTHER, "data cable");
 	check("010T", true, ACCESSORY_OTHER, "desktop charger");
 	check_uart("0111", true, ACCESSORY_NONE, false, "none");
@@ -72,6 +137,9 @@ int main(void) {
 			failures++;
 		}
 	}
+	check_usb("0000", true, ACCESSORY_USB_CANDIDATE, "USB cable");
+	check_usb("0111", true, ACCESSORY_USB_WAIT, "none");
+	check_confirm("0000", true, 0, "USB cable");
 	/* With TX low the headsets read as the charger and the USB cable. */
 	check("T10T", false, ACCESSORY_OTHER, "stereo headset");
 	check("T0T0", false, ACCESSORY_OTHER, "mono headset");
@@ -82,6 +150,13 @@ int main(void) {
 	check("0T01", false, ACCESSORY_HEADSET, "stereo headset");
 	check("TT01", true, ACCESSORY_HEADSET, "mono headset");
 	check("TT01", false, ACCESSORY_HEADSET, "mono headset");
+	check("0T00", true, ACCESSORY_HEADSET, "stereo headset, button");
+	check("TT00", true, ACCESSORY_HEADSET, "mono headset, button");
+	check_headset("0T01", "0T00", true, PRESSED, "stereo headset, button");
+	check_headset("0T01", "0T00", false, PRESSED, "stereo headset, button, TX low");
+	check_headset("TT01", "1111", true, GONE, "mono headset, half pulled");
+	check_headset("TT01", "0011", true, GONE, "mono headset pulled");
+	check_headset("0T00", "0T01", true, IN, "stereo headset, button let go");
 	check("TT0T", true, ACCESSORY_HEADSET, "music cable");
 	check("TT0T", false, ACCESSORY_OTHER, "music cable (reads as the USB cable)");
 	check("1000", false, ACCESSORY_OTHER, "data cable");
@@ -90,11 +165,21 @@ int main(void) {
 	check_uart("0011", true, ACCESSORY_NONE, false, "none");
 	check_uart("1000", true, ACCESSORY_OTHER, true, "data cable");
 	check_uart("T000", true, ACCESSORY_OTHER, true, "USB cable");
-	if (accessory_usb_sample() != ACCESSORY_USB_DEDICATED) {
-		fprintf(stderr, "EL71 RX must not gate USB on the handshake pins\n");
-		failures++;
-	}
+	check_usb("T000", true, ACCESSORY_USB_CANDIDATE, "USB cable");
+	check_usb("T000", false, ACCESSORY_USB_CANDIDATE, "USB cable");
+	check_usb("1000", true, ACCESSORY_USB_CANDIDATE, "data cable, console idle");
+	check_usb("1000", false, ACCESSORY_USB_WAIT, "data cable, console busy");
+	check_usb("1010", true, ACCESSORY_USB_WAIT, "data cable, RTS high");
+	check_usb("0010", true, ACCESSORY_USB_WAIT, "data cable, RTS high, RX low");
+	check_usb("1011", true, ACCESSORY_USB_WAIT, "boot box");
+	check_usb("0011", true, ACCESSORY_USB_UNKNOWN, "none");
+	check_confirm("T000", true, 10, "USB cable");
+	check_confirm("1000", false, 10, "data cable");
 	check_uart("1011", true, ACCESSORY_OTHER, true, "boot box");
+	check_uart("1001", true, ACCESSORY_OTHER, true, "boot box, RTS low");
+	check_uart("1010", true, ACCESSORY_OTHER, true, "data cable, RTS high");
+	check_uart("0010", true, ACCESSORY_OTHER, true, "data cable, RTS high, RX low");
+	check_uart("0T00", true, ACCESSORY_HEADSET, false, "stereo headset, button");
 	check_uart("000T", true, ACCESSORY_OTHER, false, "TTY");
 	check_uart("1110", true, ACCESSORY_OTHER, false, "ATC device");
 #endif

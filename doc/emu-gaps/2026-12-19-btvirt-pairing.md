@@ -42,7 +42,7 @@ In an isolated Linux VM without another adapter, with a fresh debug EL71 flash: 
 emu.py. On the virtual adapter run `bluetoothctl -a KeyboardDisplay`, then `power on`,
 `default-agent`, `pairable on`, `discoverable on`. In Settings select the PC and read-only file
 sharing, enter a temporary numeric PIN and confirm. In bluetoothctl use `scan bredr`, `scan off`,
-then `pair 00:AA:01:01:00:42` (the address FW89 shows).
+then `pair 00:AA:01:01:00:42` (the address the radio gave the phone).
 
 ## Effect on FW89
 

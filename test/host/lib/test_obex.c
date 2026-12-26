@@ -26,6 +26,8 @@
 
 #include "check.h"
 
+static const uint8_t folder_browsing[16] = {0xF9, 0xEC, 0x7B, 0xC4, 0x95, 0x3C, 0x11, 0xD2,
+                                            0x98, 0x4E, 0x52, 0x54, 0x00, 0xDC, 0x9E, 0x09};
 static const uint8_t flexmem[16] = {0x6B, 0x01, 0xCB, 0x31, 0x41, 0x06, 0x11, 0xD4,
                                     0x9A, 0x77, 0x00, 0x50, 0xDA, 0x3F, 0x47, 0x1F};
 
@@ -47,13 +49,35 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 	return -1;
 }
 
+int __real_chmod(const char *path, mode_t mode);
+static int chmod_ignored;
+
+int __wrap_chmod(const char *path, mode_t mode) {
+	return chmod_ignored ? 0 : __real_chmod(path, mode);
+}
+
 /* NuttX's rename() leaves an existing destination alone. A power cut is the failure of this and every
    later call. */
 int __real_rename(const char *from, const char *to);
 static int renames_left = -1; /* before the cut; -1: none */
 
+/* The card is another volume, and what is written to it can't be stored. */
+static int two_volumes, sync_fails;
+
+int __real_fsync(int fd);
+int __wrap_fsync(int fd) {
+	if (!sync_fails)
+		return __real_fsync(fd);
+	errno = EIO;
+	return -1;
+}
+
 int __wrap_rename(const char *from, const char *to) {
 	struct stat st;
+	if (two_volumes) {
+		errno = EXDEV;
+		return -1;
+	}
 	if (renames_left == 0) {
 		errno = EIO;
 		return -1;
@@ -124,13 +148,17 @@ static uint8_t code(struct obex_server *s) {
 	return rsp[0];
 }
 
-static void connect_flexmem(uint16_t peer) {
+static void connect_to(const uint8_t target[16], uint16_t peer) {
 	begin(OBEX_OP_CONNECT);
 	obex_build_u8(&rb, 0x10);
 	obex_build_u8(&rb, 0);
 	obex_build_u16(&rb, peer);
-	obex_build_hdr(&rb, OBEX_HDR_TARGET, flexmem, 16);
+	obex_build_hdr(&rb, OBEX_HDR_TARGET, target, 16);
 	finish();
+}
+
+static void connect_flexmem(uint16_t peer) {
+	connect_to(flexmem, peer);
 }
 
 static uint8_t setpath(struct obex_server *s, uint8_t flags, const char *name) {
@@ -649,7 +677,16 @@ static void test_server(void) {
 	CHECK_INT(move(&s, "copy", "/Data/Misc/big2.bin", "/Data/big3.bin"), OBEX_RSP_SUCCESS);
 	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/Data/Misc/big2.bin"), OBEX_RSP_FORBIDDEN);
 	CHECK_INT(move(&s, "move", "/Data/Misc/nosuch", "/Data/Misc/nosuch2"), OBEX_RSP_NOT_FOUND);
+	/* To the other volume: the original goes only once the copy is stored. */
+	two_volumes = sync_fails = 1;
+	CHECK(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin") != OBEX_RSP_SUCCESS);
+	snprintf(path, sizeof(path), "%s/big3.bin", data_dir);
+	CHECK(stat(path, &st) == 0 && st.st_size == sizeof(big));
+	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);
+	CHECK(stat(path, &st) != 0);
+	sync_fails = 0;
 	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin"), OBEX_RSP_SUCCESS);
+	two_volumes = 0;
 	CHECK_INT(move(&s, "move", "/Data/Misc/../x", "/Data/y"), OBEX_RSP_NOT_FOUND);
 	CHECK_INT(move(&s, "frob", "/Data/Misc/a.txt", "/Data/y"), OBEX_RSP_NOT_IMPLEMENTED);
 	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);
@@ -685,6 +722,61 @@ static void test_server(void) {
 	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
 	snprintf(path, sizeof(path), "%s/Misc/half.bin", data_dir);
 	CHECK(stat(path, &st) == 0);
+
+	/* The attributes parameter: done, or an error, never a wrong success. */
+	static const struct {
+		const char *perm;
+		uint8_t want;
+		int writable;
+	} attr[] = {{"\"RWD\"\"R\"", OBEX_RSP_SUCCESS, 1}, {"\"RD\"\"\"", OBEX_RSP_SUCCESS, 0},
+	            {"\"RWD\"", OBEX_RSP_SUCCESS, 1}, {"\"WD\"\"R\"", OBEX_RSP_NOT_FOUND, 1},
+	            {"\"RW\"\"R\"", OBEX_RSP_NOT_FOUND, 1}, {"RWD", OBEX_RSP_NOT_FOUND, 1}};
+	for (unsigned i = 0; i < sizeof(attr) / sizeof(attr[0]); i++) {
+		uint8_t tlv[16] = {0x38, (uint8_t)strlen(attr[i].perm)};
+		memcpy(tlv + 2, attr[i].perm, tlv[1]);
+		begin(OBEX_OP_PUT | OBEX_FINAL);
+		name_hdr("half.bin");
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, tlv, 2u + tlv[1]);
+		finish();
+		CHECK_INT(code(&s), attr[i].want);
+		CHECK(stat(path, &st) == 0 && !!(st.st_mode & S_IWUSR) == attr[i].writable);
+	}
+	/* A file system that ignores chmod(), as sieffs. */
+	chmod_ignored = 1;
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("half.bin");
+	obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, "\x38\x04\"RD\"", 6);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+	chmod_ignored = 0;
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("nothing.bin");
+	obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, "\x38\x05\"RWD\"", 7);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+
+	/* Folder browsing: an ABORT, a DISCONNECT and a dropped cable in a PUT leave nothing. */
+	for (int end = 0; end < 3; end++) {
+		connect_to(folder_browsing, 0x4006);
+		CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+		CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+		CHECK_INT(setpath(&s, 2, "Misc"), OBEX_RSP_SUCCESS);
+		begin(OBEX_OP_PUT);
+		name_hdr("cut.bin");
+		obex_build_hdr(&rb, OBEX_HDR_BODY, "part", 4);
+		finish();
+		CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+		snprintf(path, sizeof(path), "%s/Misc/cut.bin", data_dir);
+		CHECK(stat(path, &st) == 0);
+		if (end == 2) {
+			obex_server_reset(&s);
+		} else {
+			begin(end ? OBEX_OP_DISCONNECT : OBEX_OP_ABORT);
+			finish();
+			CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+		}
+		CHECK(stat(path, &st) != 0);
+	}
 
 	/* A small peer: every response fits its 255 bytes. */
 	connect_flexmem(100);
@@ -1743,15 +1835,13 @@ static size_t list_all(struct obex_server *s, uint8_t *out, size_t cap, uint32_t
 }
 
 static void open_session(struct obex_server *s, int browsing) {
-	static const uint8_t fbs[] = {0xf9, 0xec, 0x7b, 0xc4, 0x95, 0x3c, 0x11, 0xd2,
-	                              0x98, 0x4e, 0x52, 0x54, 0,    0xdc, 0x9e, 9};
 	struct obex_server_config cfg = server_cfg(2048);
 	cfg.file_browsing = browsing;
 	obex_server_init(s, &cfg);
 	begin(OBEX_OP_CONNECT);
 	obex_build_u16(&rb, 0x1000);
 	obex_build_u16(&rb, 2048);
-	obex_build_hdr(&rb, OBEX_HDR_TARGET, browsing ? fbs : flexmem, 16);
+	obex_build_hdr(&rb, OBEX_HDR_TARGET, browsing ? folder_browsing : flexmem, 16);
 	finish();
 	CHECK_INT(code(s), OBEX_RSP_SUCCESS);
 	CHECK_INT(setpath(s, 2, "Data"), OBEX_RSP_SUCCESS);

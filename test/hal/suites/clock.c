@@ -10,6 +10,7 @@
 #include <pmb887x.h>
 #include <hal/boot.h>
 #include <hal/clock.h>
+#include <hal/sccu.h>
 #include <hal/os.h>
 #include <hal/stm.h>
 #include <hal/wdt.h>
@@ -213,6 +214,7 @@ static void test_capped(void) {
 	        CGU_CON2_EBU_CLKSEL_PLL | (1u << CGU_CON2_CPU_DIV_SHIFT), CGU_CON2 & CON2_CPU_EBU);
 	tap_eq_u32("208: CGU_OSC as at boot", osc, CGU_OSC);
 	tap_ok((SCU_EBUCLC2 & BIT(0)) != 0, "208: SCU_EBUCLC2 requested");
+	tap_ok((EBU_CON & BIT(26)) == 0, "208: EBU_CON SDCMSEL clear");
 	tap_ok(kept(0x208), "208: SDRAM keeps its contents across the switch");
 	test_level(HAL_CLOCK_6M5, "208 MHz again, 6.5 MHz wait", 208000000u);
 	hal_clock_run(HAL_CLOCK_52M);
@@ -221,7 +223,20 @@ static void test_capped(void) {
 	tap_eq_u32("52 to 208 at once", 208000000, hal_clock_cpu_hz());
 }
 
+/* The CGU's interrupt, raised by software: counted, and its request cleared (clocks.md fact 51). */
+static void test_lock_watch(void) {
+	hal_sccu_lock_watch();
+	tap_eq_u32("PLL lock never lost", 0, hal_sccu_lock_lost());
+	CGU_SRC |= MOD_SRC_SETR;
+	uint32_t t = STM_TIM0;
+	while (STM_TIM0 - t < 1000 && hal_sccu_lock_lost() == 0)
+		;
+	tap_eq_u32("a CGU interrupt counted once", 1, hal_sccu_lock_lost());
+	tap_ok((CGU_SRC & (MOD_SRC_SRR | MOD_SRC_SRE)) == MOD_SRC_SRE, "its request cleared");
+}
+
 HALTEST_SUITE(clock) {
+	tap_ok((EBU_CON & BIT(26)) == 0, "boot: EBU_CON SDCMSEL clear, as the stock at 208 MHz");
 	test_hz();
 	tick_start();
 	test_level(HAL_CLOCK_208M, "208 MHz", 208000000u);
@@ -230,6 +245,7 @@ HALTEST_SUITE(clock) {
 	test_level(HAL_CLOCK_6M5, "6.5 MHz", 208000000u);
 	test_pending();
 	test_capped();
+	test_lock_watch();
 	tick_stop();
 	tap_eq_u32("hal_clock_cpu_hz afterwards", 208000000, hal_clock_cpu_hz());
 }

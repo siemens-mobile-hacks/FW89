@@ -58,6 +58,55 @@ shot-frame progress                 # how far the copy got differs
 shot copied
 @data Кино
 
+# Кино again, onto the folder that is there now: written into, every file of it replaced.
+key soft_left
+key down
+key center                      # Copy
+key left
+key left
+key center                      # Phone
+key soft_left                   # Copy here
+@wait files/copy-to+sheet 60
+shot folder-exists
+key center                      # Write into
+@wait files/copy-to+sheet 60
+shot file-exists
+key 4                           # Replace all
+@wait files/folder+toast 120
+@data Кино
+@no-data Кино (2)
+
+# Replaced: cancelled half way, the old folder is still whole and alone; then to the end.
+key soft_left
+key down
+key center                      # Copy
+key left
+key left
+key center                      # Phone
+key soft_left
+@wait files/copy-to+sheet 60
+@pause 200000
+key 2                           # Replace
+@paused
+key soft_right                  # Cancel
+@wait files/folder+toast 60
+@resume
+@data Кино
+@no-data Кино (2)
+key soft_left
+key down
+key center                      # Copy
+key left
+key left
+key center                      # Phone
+key soft_left
+@wait files/copy-to+sheet 60
+key 2                           # Replace
+@wait files/folder+toast 120
+@data Кино
+@no-data Кино (2)
+@no-data Кино (3)
+
 # Подкасты to the phone, cancelled half way: nothing of it stays.
 key down                        # Подкасты
 key soft_left

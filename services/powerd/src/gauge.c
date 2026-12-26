@@ -64,6 +64,42 @@ void gauge_reset(struct gauge *g) {
 	restart(g);
 	g->capacity = -1;
 	g->plugged = false;
+	g->saved = 0;
+}
+
+static int clamp(int v, int lo, int hi) {
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* Bits 0-6 the capacity, 7-19 mV, 20 a charger was in, 21 valid. */
+#define SAVED_CHARGER (1 << 20)
+#define SAVED_VALID   (1 << 21)
+
+int32_t gauge_pack(const struct gauge *g) {
+	if (g->capacity < 0 || g->n == 0)
+		return 0;
+	return g->capacity | clamp(gauge_mv(g), 0, 0x1FFF) << 7 | (g->plugged ? SAVED_CHARGER : 0) |
+	       SAVED_VALID;
+}
+
+void gauge_restore(struct gauge *g, int32_t packed) {
+	g->saved = packed;
+}
+
+int gauge_save_step(const struct gauge *g) {
+	return g->capacity < 0 ? -1 : (gauge_percent(g) + 9) / 10;
+}
+
+/* now, the level of the voltage at the start, or the saved one if that still fits and is lower
+   (fact 47). */
+static int start_capacity(const struct gauge *g, int now) {
+	int cap = g->saved & 0x7F;
+	if (!(g->saved & SAVED_VALID) || g->saved >= SAVED_VALID << 1 || cap >= now)
+		return now;
+	int fell = gauge_capacity(&g->prof, g->saved >> 7 & 0x1FFF) - now;
+	if (!(g->saved & SAVED_CHARGER) && (fell > GAUGE_KEEP_FALL || fell < -GAUGE_KEEP_RISE))
+		return now;
+	return cap;
 }
 
 /* The median of the last k readings (the newest at at - 1). */
@@ -79,10 +115,6 @@ static int median(const struct gauge *g, unsigned int k) {
 			v[j - 1] = t;
 		}
 	return v[k / 2];
-}
-
-static int clamp(int v, int lo, int hi) {
-	return v < lo ? lo : v > hi ? hi : v;
 }
 
 static void avg_restart(struct gauge *g, int mv) {
@@ -168,10 +200,13 @@ static void check_empty(struct gauge *g, bool loaded, uint32_t now_ms) {
 	bool low = held(rest || est, &g->low, &g->low_ms, now_ms, GAUGE_EMPTY_HOLD_MS);
 	bool floor = held(
 	        g->median <= p->cutoff_floor_mv, &g->floor, &g->floor_ms, now_ms, GAUGE_FLOOR_HOLD_MS);
-	if (low || floor) {
-		g->empty = true;
-		g->capacity = 0; /* fact 20 */
-	}
+	if (low || floor)
+		gauge_set_empty(g);
+}
+
+void gauge_set_empty(struct gauge *g) {
+	g->empty = true;
+	g->capacity = 0; /* fact 20 */
 }
 
 static uint32_t measure_period(const struct gauge *g) {
@@ -224,7 +259,7 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 		if (m > g->ref) {
 			g->ref = m;
 			avg_restart(g, m);
-			int cap = gauge_capacity(&g->prof, m);
+			int cap = start_capacity(g, gauge_capacity(&g->prof, m));
 			if (cap > g->capacity)
 				g->capacity = cap;
 		}
@@ -243,7 +278,7 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 		g->steady = 0;
 		g->measure_ms = 0;
 		if (g->capacity < 0) {
-			g->capacity = gauge_capacity(&g->prof, m);
+			g->capacity = start_capacity(g, gauge_capacity(&g->prof, m));
 			g->seeding = !plugged;
 		}
 		if (plugged && !g->plugged) {
@@ -252,6 +287,7 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 			int meas = gauge_capacity(&g->prof, (before > 0 ? before : m) + GAUGE_PLUG_MV);
 			g->capacity = meas < cap ? meas : cap;
 			g->plugin = g->capacity;
+			g->rise_ms = g->rises = 0;
 			g->status = 2;
 		} else if (!plugged && g->plugged) {
 			g->status = 2; /* charger out (fact 44): the capacity is kept */
@@ -313,7 +349,20 @@ void gauge_add(struct gauge *g, int mv, enum gauge_supply supply, bool loaded, u
 	check_empty(g, loaded, now_ms);
 }
 
-void gauge_charge_tick(struct gauge *g, unsigned status, uint32_t dt_ms) {
+static void plugin_rise(struct gauge *g, bool near, uint32_t dt_ms) {
+	g->rise_ms += dt_ms;
+	if (g->rise_ms >= GAUGE_PLUG_RISE_MS) {
+		g->rise_ms -= GAUGE_PLUG_RISE_MS;
+		if (g->rises < GAUGE_PLUG_RISES && g->plugin < GAUGE_PLUG_KEEP_CAP) {
+			g->rises++;
+			g->plugin++;
+		}
+	}
+	if (near)
+		g->plugin = g->capacity > GAUGE_PLUG_NEAR_CAP ? g->capacity : GAUGE_PLUG_NEAR_CAP;
+}
+
+void gauge_charge_tick(struct gauge *g, unsigned status, bool near, uint32_t dt_ms) {
 	if (!g->plugged || g->capacity < 0 || g->n == 0)
 		return;
 	unsigned prev = g->status;
@@ -321,6 +370,10 @@ void gauge_charge_tick(struct gauge *g, unsigned status, uint32_t dt_ms) {
 		g->capacity = 100;
 	else if (status == 2 && (prev == 4 || prev == 5))
 		avg_restart(g, g->median); /* the averages restart */
+	if (status == 2 && prev >= 3)
+		g->plugin = g->capacity;
+	if (status == 2)
+		plugin_rise(g, near, dt_ms);
 	if (status == 2 && g->capacity < GAUGE_PLUG_KEEP_CAP)
 		g->capacity = g->plugin;
 	g->status = (uint8_t)status;

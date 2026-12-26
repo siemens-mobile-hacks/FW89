@@ -19,6 +19,11 @@ by alphabet, length and grammatical tag, split into stems and ending groups.
 Rebuild with Python, pymorphy3==2.0.6, dawg2-python==0.9.0 and
 pymorphy3-dicts-ru==2.4.417150.4580142 via python3 assets/t9/morph.py.
 next.txt — original 7cmOS conversational word pairs (MIT).
+en.pairs, ru.pairs — counted from the English and Russian sentences of Tatoeba, by its contributors.
+https://tatoeba.org/ (downloaded 2026-12-26 from downloads.tatoeba.org/exports/per_language/)
+CC BY 2.0 FR https://creativecommons.org/licenses/by/2.0/fr/
+Changes: only counts are kept, no sentence: for the most frequent words, the start of a sentence, a
+comma and any other place, the five words that follow most often. Rebuild with assets/t9/pairs.py.
 
 FW89 uses the 7cmOS snapshot dd5e4e3 (MIT for code and chat vocabulary).
 Only the Siemens layout is indexed. Russian letters are packed at build time.

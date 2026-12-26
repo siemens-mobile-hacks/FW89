@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+#
+# The wired headset's button (doc/ui/README.md, "Conventions"): in a call it answers and ends, else
+# it is the play/pause key, also with the keypad locked. Host test (test/host/ui/runner.c,
+# ctest ui.headset.<board>).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-26 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+expect home
+headset short                 # play/pause: there is no music
+expect home+toast
+headset hold                  # next track
+expect home+toast
+status call=incoming number=+79161234567
+expect call+toast
+headset short
+saw answer
+status call=active callms=0
+headset short
+saw hangup
+status call=none
+expect home+toast
+status call=incoming number=+79161234567
+headset hold
+saw answer
+status call=active callms=0
+# A second call waits: answered too.
+status call=waiting number=+79161234568
+headset short
+saw answer
+status call=active callms=0
+headset hold
+saw hangup
+status call=none
+expect home+toast
+# The keypad locked.
+status locked=1
+status call=incoming number=+79161234567
+headset short
+saw answer
+status call=active callms=0
+headset short
+saw hangup
