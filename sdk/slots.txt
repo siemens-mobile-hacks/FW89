@@ -3,7 +3,7 @@
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
 # assign" only. A line changes only when its function outgrew it, and stays when it is gone.
-# checksum 3a6c7df4
+# checksum ccace216
 __aeabi_d2f flash 0x0 256 arm
 __aeabi_d2iz flash 0x100 160 arm
 __aeabi_d2lz flash 0x1a0 128 arm
@@ -220,7 +220,6 @@ fw89_contact_set_aside flash 0x7180 288 thumb
 fw89_copy_text flash 0x72a0 128 thumb
 fw89_device_imei_source flash 0x7320 96 thumb
 fw89_device_info flash 0x7380 256 thumb
-fw89_dial flash 0x7480 256 thumb
 fw89_dialog_show flash 0x7580 192 thumb
 fw89_editor_push flash 0x7640 64 thumb
 fw89_editor_text flash 0x7680 96 thumb
@@ -240,7 +239,6 @@ fw89_el_set_width flash 0x7de0 128 thumb
 fw89_el_text flash 0x7e60 128 thumb
 fw89_empty flash 0x7ee0 96 thumb
 fw89_error flash 0x7f40 64 thumb
-fw89_file_kind flash 0x7f80 192 thumb
 fw89_file_pick flash 0x8040 64 thumb
 fw89_folder_display flash 0x8080 160 thumb
 fw89_folder_pick flash 0x8120 64 thumb
@@ -339,7 +337,6 @@ fw89_prose_push flash 0xb260 64 thumb
 fw89_restart flash 0xb2a0 64 thumb
 fw89_rgb565 flash 0xb2e0 96 thumb
 fw89_ringtone_get flash 0xb340 128 thumb
-fw89_ringtone_name flash 0xb3c0 96 thumb
 fw89_ringtone_pick flash 0xb420 96 thumb
 fw89_ringtone_set flash 0xb480 160 thumb
 fw89_ringtone_stop flash 0xb520 64 thumb
@@ -746,3 +743,34 @@ sqrt flash 0x18758 8 arm
 strftime flash 0x18760 8 arm
 fw89_exit_log flash 0x18780 64 thumb
 fw89_exit_log_read flash 0x187c0 96 thumb
+fastmem_claim flash 0x18820 128 arm
+fastmem_release flash 0x188a0 64 arm
+fw89_alarm_auto_snooze flash 0x188e0 64 thumb
+fw89_alarm_auto_snooze_set flash 0x18920 128 thumb
+fw89_contact_birthday flash 0x189a0 64 thumb
+fw89_contact_born flash 0x189e0 160 thumb
+fw89_dial flash 0x18a80 704 thumb
+fw89_fdn_count flash 0x18d40 64 thumb
+fw89_fdn_get flash 0x18d80 64 thumb
+fw89_fdn_switch flash 0x18dc0 64 thumb
+fw89_fdn_write flash 0x18e00 64 thumb
+fw89_file_kind flash 0x18e40 320 thumb
+fw89_list_follow flash 0x18f80 96 thumb
+fw89_local_time flash 0x18fe0 192 thumb
+fw89_name_push flash 0x190a0 64 thumb
+fw89_network_name flash 0x190e0 64 thumb
+fw89_region_at flash 0x19120 64 thumb
+fw89_region_name flash 0x19160 96 thumb
+fw89_region_offset flash 0x191c0 64 thumb
+fw89_reminders_set flash 0x19200 480 thumb
+fw89_ringtone_name flash 0x193e0 192 thumb
+fw89_sms_flash flash 0x194a0 96 thumb
+fw89_sms_waiting flash 0x19500 64 thumb
+fw89_t9_learn_name flash 0x19540 192 thumb
+fw89_telephony_sim_code flash 0x19600 480 thumb
+fw89_telephony_sim_lock flash 0x197e0 224 thumb
+fw89_text_glyph flash 0x198c0 384 thumb
+fw89_textview_dense flash 0x19a40 64 thumb
+fw89_video_over flash 0x19a80 64 thumb
+java_locale_get flash 0x19ac0 96 thumb
+fw89_contact_save_birthday flash 0x19b20 8 arm

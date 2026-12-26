@@ -435,6 +435,8 @@ def after_crash(a, phone, flash, n, seq, failures, safe=True):
         if not re.search(what, log):
             failures.append(f'crash-{n}.log has no "{what}"')
     dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.log', wanted)
+    if not re.search(wanted, dmesg):  # so many starts fill a file, and the line is in the one before
+        dmesg = phone.output_with('cat /data/fw89var/logs/dmesg.old.log', wanted)
     line = re.search(wanted, dmesg)
     if not line:
         failures.append(f'dmesg.log has no "logs: crash report /data/fw89var/logs/crash-{n}.log '

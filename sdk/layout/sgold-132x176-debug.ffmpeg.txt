@@ -261,11 +261,11 @@
 .rodata - src/libavcodec/aom_film_grain.c.obj .rodata.w 0x11fc 36
 .rodata - src/libavcodec/aom_film_grain.c.obj .rodata.w#2 0x1220 20
 .rodata - src/libavcodec/avcodec.c.obj .rodata.CSWTCH 0x3608 20
-.rodata - src/libavcodec/avcodec.c.obj .rodata.alpha_mode_tab 0x3624 12
+.rodata - src/libavcodec/avcodec.c.obj .rodata.alpha_mode_tab 0x494c8 24
 .rodata - src/libavcodec/avcodec.c.obj .rodata.avcodec_open2.str1 0x3464 20
 .rodata - src/libavcodec/avcodec.c.obj .rodata.avcodec_string 0x3598 12
 .rodata - src/libavcodec/avcodec.c.obj .rodata.avcodec_string.str1 0x3478 288
-.rodata - src/libavcodec/avcodec.c.obj .rodata.color_range_tab 0x3630 12
+.rodata - src/libavcodec/avcodec.c.obj .rodata.color_range_tab 0x494e0 24
 .rodata - src/libavcodec/avcodec.c.obj .rodata.ff_default_get_supported_config 0x35a4 16
 .rodata - src/libavcodec/avcodec.c.obj .rodata.ff_sd_global_map 0x363c 32
 .rodata - src/libavcodec/avcodec.c.obj .rodata.offset_tab 0x361c 8
@@ -310,13 +310,13 @@
 .rodata - src/libavcodec/codec_desc.c.obj .rodata.str1 0x3eb4 4628
 .rodata - src/libavcodec/decode.c.obj .rodata.sd 0x8eb4 28
 .rodata - src/libavcodec/decode.c.obj .rodata.side_data_map.str1 0x8ea4 16
-.rodata - src/libavcodec/dirac.c.obj .rodata.dirac_color_presets 0x8ee8 36
+.rodata - src/libavcodec/dirac.c.obj .rodata.dirac_color_presets 0x49520 64
 .rodata - src/libavcodec/dirac.c.obj .rodata.dirac_frame_rate 0x8f24 20
-.rodata - src/libavcodec/dirac.c.obj .rodata.dirac_pix_fmt 0x8ed0 24
+.rodata - src/libavcodec/dirac.c.obj .rodata.dirac_pix_fmt 0x494f8 40
 .rodata - src/libavcodec/dirac.c.obj .rodata.dirac_preset_aspect_ratios 0x8f38 52
 .rodata - src/libavcodec/dirac.c.obj .rodata.dirac_primaries 0x8f0c 12
 .rodata - src/libavcodec/dirac.c.obj .rodata.dirac_source_parameters_defaults 0x8f6c 528
-.rodata - src/libavcodec/dirac.c.obj .rodata.pixel_range_presets 0x8f18 12
+.rodata - src/libavcodec/dirac.c.obj .rodata.pixel_range_presets 0x49560 36
 .rodata - src/libavcodec/dovi_rpu.c.obj .rodata.ff_dovi_color_default 0x917c 204
 .rodata - src/libavcodec/dovi_rpudec.c.obj .rodata.parse_ext_blocks 0x9248 28
 .rodata - src/libavcodec/exif.c.obj .rodata.CSWTCH 0x9310 8
@@ -349,7 +349,7 @@
 .rodata - src/libavcodec/flac_parser.c.obj .rodata.ff_flac_parser 0xa9a4 48
 .rodata - src/libavcodec/flacdata.c.obj .rodata.ff_flac_blocksize_table 0xa9d4 68
 .rodata - src/libavcodec/flacdata.c.obj .rodata.ff_flac_sample_rate_table 0xaa18 68
-.rodata - src/libavcodec/flacdec.c.obj .rodata.__compound_literal 0xab24 12
+.rodata - src/libavcodec/flacdec.c.obj .rodata.__compound_literal 0x49584 24
 .rodata - src/libavcodec/flacdec.c.obj .rodata.ff_flac_decoder 0xaab4 112
 .rodata - src/libavcodec/flacdec.c.obj .rodata.flac_decode_frame 0xaa68 8
 .rodata - src/libavcodec/flacdec.c.obj .rodata.flac_decode_frame.str1 0xaa5c 12
@@ -740,7 +740,7 @@
 .rodata - src/libavcodec/vp3.c.obj .rodata.predictor_transform 0x25574 268
 .rodata - src/libavcodec/vp3.c.obj .rodata.str1 0x25690 16
 .rodata - src/libavcodec/vp3.c.obj .rodata.superblock_run_length_vlc_lens 0x27a24 40
-.rodata - src/libavcodec/vp3.c.obj .rodata.theora_pix_fmts 0x25780 12
+.rodata - src/libavcodec/vp3.c.obj .rodata.theora_pix_fmts 0x4959c 20
 .rodata - src/libavcodec/vp3.c.obj .rodata.vp31_ac_scale_factor 0x27a90 136
 .rodata - src/libavcodec/vp3.c.obj .rodata.vp31_dc_scale_factor 0x27b18 68
 .rodata - src/libavcodec/vp3.c.obj .rodata.vp31_filter_limit_values 0x27a4c 68
@@ -1380,7 +1380,7 @@
 .text - libavcodec/arm/idctdsp_init_arm.c.obj .text.simple_idct_arm_put 0xe91c 48
 .text - libavcodec/arm/idctdsp_init_arm.c.obj .text.unlikely.ff_idctdsp_init_arm 0xe97c 208
 .text - libavcodec/arm/idctdsp_init_armv5te.c.obj .text.add_block 0xea4c 696
-.text - libavcodec/arm/idctdsp_init_armv5te.c.obj .text.put_block 0xed04 936
+.text - libavcodec/arm/idctdsp_init_armv5te.c.obj .text.put_block 0x162400 1016
 .text - libavcodec/arm/idctdsp_init_armv5te.c.obj .text.unlikely.ff_idctdsp_init_armv5te 0xf0ac 80
 .text - libavcodec/arm/jrevdct_arm.S.obj .text 0xf0fc 936
 .text - libavcodec/arm/me_cmp_init_arm.c.obj .text.unlikely.ff_me_cmp_init_arm 0xf4a4 8
@@ -1713,7 +1713,7 @@
 .text - src/libavcodec/avcodec.c.obj .text.avsubtitle_free 0x115f0 140
 .text - src/libavcodec/avcodec.c.obj .text.ff_default_get_supported_config 0x125e4 568
 .text - src/libavcodec/avcodec.c.obj .text.get_bit_rate 0x11418 160
-.text - src/libavcodec/avcodec.c.obj .text.unlikely.ff_codec_close 0x1167c 412
+.text - src/libavcodec/avcodec.c.obj .text.unlikely.ff_codec_close 0x1627f8 440
 .text - src/libavcodec/bitstream.c.obj .text.ff_copy_bits 0x12904 172
 .text - src/libavcodec/bitstream.c.obj .text.put_bits_no_assert 0x1286c 152
 .text - src/libavcodec/bitstream_filters.c.obj .text.av_bsf_get_by_name 0x129d8 80
@@ -2651,6 +2651,7 @@
 .text - src/libavcodec/msvideo1.c.obj .text.unlikely.msvideo1_decode_init 0xc8484 156
 .text - src/libavcodec/options.c.obj .text.avcodec_alloc_context3 0xc85cc 428
 .text - src/libavcodec/options.c.obj .text.avcodec_free_context 0xc8778 100
+.text - src/libavcodec/options.c.obj .text.avcodec_lend_private 0x1629b0 116
 .text - src/libavcodec/options.c.obj .text.codec_child_class_iterate 0xc856c 44
 .text - src/libavcodec/options.c.obj .text.codec_child_next 0xc8598 52
 .text - src/libavcodec/options.c.obj .text.context_to_name 0xc8520 44

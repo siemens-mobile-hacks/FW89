@@ -25,6 +25,9 @@
 .bss libfw89_javavm.a midp.c.obj .bss.midi_track 0x1794 8
 .bss libfw89_javavm.a midp.c.obj .bss.next 0x1778 12
 .bss libfw89_javavm.a midp.c.obj .bss.suite 0x1c98 44
+.bss libfw89_javavm.a midp.c.obj .bss.suite_dir 0x5bd0 68
+.bss libfw89_javavm.a midp.c.obj .bss.suite_jar 0x5a7c 268
+.bss libfw89_javavm.a midp.c.obj .bss.suite_options 0x5b88 72
 .bss libfw89_javavm.a vm.c.obj .bss.floor_hidden 0x16d0 8
 .bss libfw89_javavm.a vm.c.obj .bss.floor_run 0x16d8 8
 .bss libfw89_javavm.a vm.c.obj .bss.imei 0x1698 20
@@ -270,6 +273,7 @@
 .data - phoneme/lib/ROMImage.o .data._rom_symbols_start 0x28 8
 .data end 0x2b00 0
 .data libfw89_javavm.a midp.c.obj .data.ev_lock 0x2a4 28
+.data libfw89_javavm.a midp.c.obj .data.midp_rule 0x29b4 24
 .data libfw89_javavm.a vm.c.obj .data.floor_lock 0x288 28
 .data libjvm.a Interpreter_arm.o .data 0x2000 2368
 .data libjvm.a OopMaps.o .data._ZL26loopgen_Method_oopmap_data 0x1e54 116
@@ -1057,7 +1061,7 @@
 .rodata - phoneme/lib/ROMImage.o .rodata._rom_text_klass_table_size 0x2840 8
 .rodata - phoneme/lib/ROMImage.o .rodata.romgen_check_oopmaps.str1 0x1648 144
 .rodata - phoneme/lib/ROMImage.o .rodata.str1 0x240c 532
-.rodata end 0x3c540 0
+.rodata end 0x3c980 0
 .rodata libfw89_javavm.a gfx.c.obj .rodata.CSWTCH 0x3a4d0 24
 .rodata libfw89_javavm.a gfx.c.obj .rodata.gfx_png_pass 0x3a4c0 16
 .rodata libfw89_javavm.a gfx_kni.c.obj .rodata.CSWTCH 0x32354 32
@@ -1085,11 +1089,13 @@
 .rodata libfw89_javavm.a midp.c.obj .rodata.Java_fw89_midp_Native_midiPlay.str1 0x2760c 60
 .rodata libfw89_javavm.a midp.c.obj .rodata.Java_fw89_midp_Native_rmsDir.str1 0x275e8 36
 .rodata libfw89_javavm.a midp.c.obj .rodata.NOTE_HZ64 0x27db0 28
-.rodata libfw89_javavm.a midp.c.obj .rodata.midp_set_suite.str1 0x27688 20
+.rodata libfw89_javavm.a midp.c.obj .rodata.midp_set_suite.str1 0x26e30 52
+.rodata libfw89_javavm.a midp.c.obj .rodata.param_file.str1 0x3c960 8
+.rodata libfw89_javavm.a midp.c.obj .rodata.path_reserved.str1 0x3c94c 20
 .rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x2769c 1428
 .rodata libfw89_javavm.a midp.c.obj .rodata.table 0x27c30 384
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_DisplayUsage.str1 0x26da0 8
-.rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_GetSystemProperty.str1 0x26da8 220
+.rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_GetSystemProperty.str1 0x270c8 296
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_HandleOutOfMemory.str1 0x26f44 60
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_HandleUncaughtException.str1 0x26f20 36
 .rodata libfw89_javavm.a vm.c.obj .rodata.body_main.str1 0x26e84 156
@@ -1099,7 +1105,8 @@
 .rodata libfw89_javavm.a vm.c.obj .rodata.jazelle_fatal.str1 0x26d88 24
 .rodata libfw89_javavm.a vm.c.obj .rodata.jvm_fw89_fatal.str1 0x26d6c 28
 .rodata libfw89_javavm.a vm.c.obj .rodata.message 0x27090 56
-.rodata libfw89_javavm.a vm.c.obj .rodata.str1 0x270c8 976
+.rodata libfw89_javavm.a vm.c.obj .rodata.str1 0x3c520 1068
+.rodata libfw89_javavm.a vm.c.obj .rodata.values 0x26da8 136
 .rodata libfw89_javavm.a vm.c.obj .rodata.vm_run.str1 0x26f80 272
 .rodata libfw89_jpeg.a jaricom.c.obj .rodata.jpeg_aritab 0x3b018 476
 .rodata libfw89_jpeg.a jdapimin.c.obj .rodata.jpeg_consume_input 0x3a774 16

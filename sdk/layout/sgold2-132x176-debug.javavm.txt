@@ -25,6 +25,9 @@
 .bss libfw89_javavm.a midp.c.obj .bss.midi_track 0x1834 8
 .bss libfw89_javavm.a midp.c.obj .bss.next 0x1818 12
 .bss libfw89_javavm.a midp.c.obj .bss.suite 0x1d38 44
+.bss libfw89_javavm.a midp.c.obj .bss.suite_dir 0x5c78 68
+.bss libfw89_javavm.a midp.c.obj .bss.suite_jar 0x5b24 268
+.bss libfw89_javavm.a midp.c.obj .bss.suite_options 0x5c30 72
 .bss libfw89_javavm.a vm.c.obj .bss.console_len 0x16d0 8
 .bss libfw89_javavm.a vm.c.obj .bss.console_line 0x16d8 136
 .bss libfw89_javavm.a vm.c.obj .bss.fatal_test 0x1804 8
@@ -275,6 +278,7 @@
 .data - phoneme/lib/ROMImage.o .data._rom_symbols_start 0x28 8
 .data end 0x2b00 0
 .data libfw89_javavm.a midp.c.obj .data.ev_lock 0x2a4 28
+.data libfw89_javavm.a midp.c.obj .data.midp_rule 0x29b4 24
 .data libfw89_javavm.a vm.c.obj .data.floor_lock 0x288 28
 .data libjvm.a Interpreter_arm.o .data 0x2000 2368
 .data libjvm.a OopMaps.o .data._ZL26loopgen_Method_oopmap_data 0x1e54 116
@@ -1062,7 +1066,7 @@
 .rodata - phoneme/lib/ROMImage.o .rodata._rom_text_klass_table_size 0x2840 8
 .rodata - phoneme/lib/ROMImage.o .rodata.romgen_check_oopmaps.str1 0x1648 144
 .rodata - phoneme/lib/ROMImage.o .rodata.str1 0x240c 532
-.rodata end 0x3c800 0
+.rodata end 0x3ccc0 0
 .rodata libfw89_javavm.a gfx.c.obj .rodata.CSWTCH 0x3a764 24
 .rodata libfw89_javavm.a gfx.c.obj .rodata.gfx_png_pass 0x3a754 16
 .rodata libfw89_javavm.a gfx_kni.c.obj .rodata.CSWTCH 0x32564 32
@@ -1093,7 +1097,10 @@
 .rodata libfw89_javavm.a midp.c.obj .rodata.Java_fw89_midp_Native_midiPlay.str1 0x2775c 64
 .rodata libfw89_javavm.a midp.c.obj .rodata.Java_fw89_midp_Native_rmsDir.str1 0x276f8 36
 .rodata libfw89_javavm.a midp.c.obj .rodata.NOTE_HZ64 0x27f04 28
-.rodata libfw89_javavm.a midp.c.obj .rodata.midp_set_suite.str1 0x2779c 24
+.rodata libfw89_javavm.a midp.c.obj .rodata.midp_set_suite.str1 0x27290 60
+.rodata libfw89_javavm.a midp.c.obj .rodata.path_check.str1 0x3cca8 8
+.rodata libfw89_javavm.a midp.c.obj .rodata.path_normal.str1 0x3cc8c 8
+.rodata libfw89_javavm.a midp.c.obj .rodata.path_reserved.str1 0x3cc94 20
 .rodata libfw89_javavm.a midp.c.obj .rodata.str1 0x277b4 1488
 .rodata libfw89_javavm.a midp.c.obj .rodata.table 0x27d84 384
 .rodata libfw89_javavm.a vm.c.obj .rodata.JVMSPI_CheckEvents.str1 0x26f10 40
@@ -1110,7 +1117,9 @@
 .rodata libfw89_javavm.a vm.c.obj .rodata.message 0x27148 56
 .rodata libfw89_javavm.a vm.c.obj .rodata.report.str1 0x26d8c 8
 .rodata libfw89_javavm.a vm.c.obj .rodata.run.str1 0x26f38 160
-.rodata libfw89_javavm.a vm.c.obj .rodata.str1 0x27180 1064
+.rodata libfw89_javavm.a vm.c.obj .rodata.siemens_property.str1 0x27180 136
+.rodata libfw89_javavm.a vm.c.obj .rodata.str1 0x3c7f0 1180
+.rodata libfw89_javavm.a vm.c.obj .rodata.values 0x27208 136
 .rodata libfw89_javavm.a vm.c.obj .rodata.vm_report_line.str1 0x26d64 40
 .rodata libfw89_javavm.a vm.c.obj .rodata.vm_run.str1 0x27014 308
 .rodata libfw89_jpeg.a jaricom.c.obj .rodata.jpeg_aritab 0x3b2c8 476

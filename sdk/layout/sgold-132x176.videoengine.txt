@@ -171,7 +171,7 @@
 .rodata libfw89_video.a engine.c.obj .rodata.CSWTCH 0x554 12
 .rodata libfw89_video.a engine.c.obj .rodata.adts_rates 0x560 56
 .rodata libfw89_video.a engine.c.obj .rodata.engine_main 0x3e0 360
-.rodata libfw89_video.a engine.c.obj .rodata.engine_main.str1 0x208 472
+.rodata libfw89_video.a engine.c.obj .rodata.engine_main.str1 0x11714 524
 .rodata libfw89_video.a engine.c.obj .rodata.feed_kind.str1 0x8 16
 .rodata libfw89_video.a engine.c.obj .rodata.feed_open 0x88 12
 .rodata libfw89_video.a engine.c.obj .rodata.feed_open.str1 0x64 36
