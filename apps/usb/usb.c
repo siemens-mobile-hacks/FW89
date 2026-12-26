@@ -40,7 +40,7 @@ static void detail_text(char *buf, size_t len) {
 static void progress(fw89_screen *s, const char *text, const char *hint) {
 	char buf[32];
 	bool shows_bar = usb.phase == FW89_USB_LISTING || usb.phase == FW89_USB_SAVING;
-	bool square = fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+	bool square = fw89_ui_square();
 	fw89_panel(s, FW89_GAP_M);
 	fw89_el box = fw89_el_box(s, FW89_EL_ROOT, FW89_EL_FILL | FW89_EL_GROW | FW89_EL_CENTER,
 	        square ? FW89_GAP_XS : FW89_GAP_M);

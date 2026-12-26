@@ -250,6 +250,7 @@ version added, for choosing that oldest version.
 | 0.88 | A number may go on with tones after a pause (`5550100p12`): `fw89_dial` sends them once the call is answered, the contacts, the call lists and the speed dial keep them, `fw89_number_push` takes them in a field of `FW89_NUMBER_MAX` characters; `fw89_number_dialled`: the length without them |
 | 0.89 | `fw89_bluetooth_options` with -3: the codec choices a saved headset takes. SBC high is 3, and SBC economy is gone |
 | 0.90 | `FW89_SYS_MENU_3X3` selects three visible menu rows. Screen sizes follow the active panel. Square panels reserve no status bar in apps. |
+| 0.91 | `fw89_ui_square`. The default canvas of `fw89_java_options_get` is 128 x 128 on a screen smaller than 132 x 176 |
 
 ## The function table and the exports
 

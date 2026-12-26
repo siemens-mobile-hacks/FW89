@@ -10,7 +10,8 @@ static struct {
 	struct fw89_java_options opt;
 } g;
 
-/* The sizes of "Game size": the screens of the phones most games were written for. */
+/* The sizes of "Game size", each holding the one before: the screens of the phones most games were
+   written for. The page offers those the screen holds. */
 static const uint16_t sizes[][2] = {{128, 128}, {128, 160}, {132, 176}, {176, 220}};
 
 enum { O_CENTRE, O_SCALE, O_SIZE, O_PLATFORM, O_COUNT };
@@ -24,17 +25,28 @@ static const struct {
         [O_SCALE] = {"j2me.scale", 5,
                 {"j2me.scale_fit", "j2me.scale_smooth", "j2me.scale_integer", "j2me.scale_fill",
                         "j2me.scale_off"}},
-        [O_SIZE] = {"j2me.game_size", sizeof(sizes) / sizeof(sizes[0]), {NULL}},
+        [O_SIZE] = {.title = "j2me.game_size"},
         [O_PLATFORM] = {"j2me.platform", 3,
                 {"j2me.platform_auto", "j2me.platform_fw89", "j2me.platform_siemens"}},
 };
 
-/* The option's choice now; for a size that isn't in the list, count. */
+static unsigned choices(unsigned o) {
+	if (o != O_SIZE)
+		return options[o].count;
+	unsigned n = 0;
+	while (n < sizeof(sizes) / sizeof(sizes[0]) &&
+	        sizes[n][0] <= fw89_ui_size(FW89_SIZE_SCREEN_W) &&
+	        sizes[n][1] <= fw89_ui_size(FW89_SIZE_SCREEN_H))
+		n++;
+	return n;
+}
+
+/* The option's choice now; for a size that isn't in the list, choices(). */
 static unsigned chosen(unsigned o) {
 	unsigned v = o == O_CENTRE ? g.opt.centre : o == O_SCALE ? g.opt.scale : g.opt.platform;
 	if (o != O_SIZE)
 		return v < options[o].count ? v : 0;
-	for (v = 0; v < options[o].count; v++)
+	for (v = 0; v < choices(o); v++)
 		if (g.opt.w == sizes[v][0] && g.opt.h == sizes[v][1])
 			break;
 	return v;
@@ -64,8 +76,7 @@ static void choice_build(fw89_screen *s) {
 	unsigned o = option_of(s), focus = chosen(o);
 	fw89_title(s, fw89_tr(options[o].title));
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
-	fw89_list(s, options[o].count, FW89_ROW_SINGLE, choice_row,
-	        focus < options[o].count ? focus : 0);
+	fw89_list(s, choices(o), FW89_ROW_SINGLE, choice_row, focus < choices(o) ? focus : 0);
 }
 
 static void choice_activate(fw89_screen *s, unsigned row) {

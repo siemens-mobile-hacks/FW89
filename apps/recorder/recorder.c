@@ -399,7 +399,7 @@ static void live_build(fw89_screen *s) {
 	bool on = g.state == RECORDING;
 	g.live = s;
 	fw89_title(s, fw89_tr("recorder.name"));
-	bool square = fw89_ui_size(FW89_SIZE_SCREEN_H) == fw89_ui_size(FW89_SIZE_SCREEN_W);
+	bool square = fw89_ui_square();
 	fw89_el root = fw89_panel(s, square ? FW89_GAP_XS : FW89_GAP_M);
 	fw89_el card = fw89_el_box(s, root,
 	        FW89_EL_CARD | FW89_EL_CENTER | FW89_EL_FILL | (square ? FW89_EL_COMPACT : 0),

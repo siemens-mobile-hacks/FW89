@@ -382,7 +382,8 @@ Each suite has a "Centre on screen" option: Options in the Java list, or
   drawn from the top left. A later full frame of a larger size moves it again, a smaller one never.
   A suite that asks for the size, or whose classes couldn't be read to the end, has the whole
   screen. The console prints `MIDP: game size WxH`.
-- **On:** the canvas is the size chosen (128x128, 128x160, 132x176, the default, or 176x220), and
+- **On:** the canvas is the size chosen (128x128, 128x160, 132x176 or 176x220, those the screen
+  holds; the default is 132x176, on a 130x130 screen 128x128), and
   says so in `getWidth()`, `getHeight()`, `paint`'s clip, `sizeChanged` and a `GameCanvas`' buffer.
   For games that ask for the size and still draw for a smaller phone. A size larger than the screen
   gives the screen. Choosing a size ("Game size" in the app) turns this on.

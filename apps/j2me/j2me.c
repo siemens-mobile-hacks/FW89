@@ -45,12 +45,13 @@ static void output_build(fw89_screen *s) {
 	if (!st->current.path[0]) {
 		/* Opened by itself, or with a file it can't run: text says which. */
 		fw89_title(s, fw89_tr("j2me.name"));
-		fw89_empty(s, FW89_ICON_COFFEE, fw89_tr(st->next_pending ? "j2me.stopping"
-		                                          : st->len         ? "j2me.failed"
-		                                                            : "j2me.no_program"),
+		fw89_empty(s, FW89_ICON_COFFEE,
+		        fw89_tr(st->next_pending ? "j2me.stopping"
+		                : st->len        ? "j2me.failed"
+		                                 : "j2me.no_program"),
 		        st->next_pending ? NULL
 		        : st->len        ? st->text
-		                         : fw89_tr("j2me.where"));
+		                  : fw89_tr(fw89_has_card_slot() ? "j2me.where" : "j2me.where_phone"));
 		fw89_softkeys(s, fw89_tr("apps.name"), FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
