@@ -577,6 +577,14 @@ publishes `BUS_TOPIC_STORAGE` events. The UI must not assume a card.
 | Card detect | EL71 active high and needs card power, so `MMC_VCC_EN` stays on while the slot is empty; S75 active low | active low |
 | Writes | yes | no: `CONFIG_FW89_CARD_READONLY` until the write path has run on a phone ([D109](decisions.md)) |
 
+**Which FAT a card has** is told as PCs and the stock tell it (NuttX patch 0041): a boot record without root
+entries or without a 16-bit FAT size is FAT32, however few its clusters; of the others FAT12 has up to 4084 clusters
+and FAT16 up to 65524. A wrong limit writes entries of the wrong width and loses files. The free count and the next
+free cluster of a FAT32 card's info sector are believed only if all three of its marks are right. A card without
+such a sector is mounted all the same: its free clusters are counted at the first `statfs`, which reads the whole
+FAT, the search for a free one starts at the front, and that sector is never written. A card whose info sector
+can't be read isn't mounted, as in the stock.
+
 The S68 has no slot. A card whose CSD marks it write-protected mounts read-only (NuttX patch 0003).
 Names on `/card` are up to 255 bytes. File times on the card are local time, as the stock and PCs
 write them (NuttX patch 0039; `rtc_local()` and `rtc_utc()` in `platform/rtc.h`); on `/data` they are UTC,
@@ -626,7 +634,8 @@ error check finds nothing) and in the stock firmware, which has to list and play
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
 | `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names, formatting |
-| `test/host/fat/test_cardfat.c`, `run_cardfat_test.py` | a formatted card's layout for every size, a cut at each write, `fsck.vfat`, use by the FAT driver |
+| `test/host/fat/test_cardfat.c`, `run_cardfat_test.py` | a formatted card's layout for every size, a cut at each write; the FAT driver writes into the first and last clusters or fills the card, `fsck.vfat` before and after, 64 MiB and 2 GiB exactly |
+| `test/host/fat/run_limits_test.py` | the same on cards on both sides of 4084 and 65524 clusters, small FAT32 cards, and FAT32 cards with a damaged info sector or none |
 | `test/host/flashmap`, `test/host/sieffs` | identify rules, the border, chip models, the driver's rename and power-cut rules |
 | `test/host/lib/test_safefile.c` | every cut point of a safe update |
 
