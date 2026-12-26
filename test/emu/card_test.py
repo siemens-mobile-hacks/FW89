@@ -21,8 +21,7 @@ then runs, each on a fresh boot:
            expected bytes. The debug command thread's stack high-water mark ("fw89 stack") must
            stay below 3/4 after these commands.
   mmc      the image step with the 128 MiB image as an MMC card (byte addressing): QEMU's eMMC
-           model attached to the MCI's card bus with -device, because --sdcard presents only SD
-           cards (doc/emu-gaps/2026-12-06-no-mmc-card.md); storaged must report "mmc" at
+           model attached to the MCI's card bus with -device; storaged must report "mmc" at
            12 MHz with RCA 1 (doc/hw/mmci.md facts 21-27);
   mmchc    the same with a 4 GiB image: an MMC card in sector mode, its capacity from EXT_CSD.
   stack    the debug build's stack checks (services/init/src/debug_cmd.h): "fw89 stack fill 4096"

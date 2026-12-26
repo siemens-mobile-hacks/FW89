@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # The Camera with the emulator's OV9650 seeing test/emu/camera_input.py's shapes picture
-# (--camera image:shapes, board siemens-el71+ov9650): the viewfinder shows it (the sensor fills
+# (--camera image:shapes): the viewfinder shows it (the sensor fills
 # 5:4 from the 4:3 picture, the preview is the 1280x960 window's 320x240), a photo is saved at the
 # default 1280x1024 to /data/Pictures, Settings' choices survive the reopen, the Photo/Video
 # switch (the joystick) is kept for the next start, the video format becomes Motion JPEG (AVI) and

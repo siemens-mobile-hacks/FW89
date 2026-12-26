@@ -43,7 +43,6 @@ SECONDS = 6
 PREVIEW = 8  # the Camera's: every 8th picture (D140)
 MIN_FPS = {('mp4', 176): 13.5}  # measured 14.7
 RUNS = (('mp4', 0), ('mp4', 1), ('avi', 0), ('avi', 1))
-DEVICE = {'el71': 'siemens-el71+ov9650', 'e71': 'siemens-e71'}
 PSNR_MIN = {'mp4': 26.0, 'avi': 28.0}
 SLOPE_SLACK = 0.5  # clip frames a second
 SPREAD_MAX = 2.5  # clip frames: one of sampling, one sensor frame (1.2) of latency, measured 2.0
@@ -165,7 +164,7 @@ def check_file(path, fmt, w, h, refs):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=sorted(DEVICE))
+    p.add_argument('--board', default='el71', choices=['e71', 'el71'])
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='camera-record-cam')
     a = p.parse_args()
@@ -185,7 +184,7 @@ def main():
     clip = ci.write(work / 'input')['clip']
     log = ROOT / 'build/run' / a.name / 'serial.log'
     feed = start_mic(a.name, a.board, flash, work / 'mic.wav', '--sdcard', card, '--wav',
-                     '--device', DEVICE[a.board], '--camera', f'video:{clip}')
+                     '--camera', f'video:{clip}')
     try:
         if not feed or not uidemo.emu_ok('wait', a.name, '--serial', r'fw89_main: ui -?\d+',
                                          '--timeout', 240):

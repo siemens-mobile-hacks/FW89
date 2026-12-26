@@ -451,7 +451,7 @@ def main():
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam; '
                    'image:bars, image:shapes and video:clip are made by test/emu/camera_input.py')
-    p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71+ov9650")
+    p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71")
     p.add_argument('--icount', help='the CPU clocked by instructions (emu.py --icount), e.g. '
                    'shift=4,sleep=off: about the handset\'s speed on the phone\'s clock')
     shots = p.add_mutually_exclusive_group()

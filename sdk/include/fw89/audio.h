@@ -88,7 +88,7 @@ int fw89_audio_beep(int beep);
  * stop ends the capture and frees it; call it after every successful start.
  */
 #define FW89_CAPTURE_RATE      8000
-#define FW89_CAPTURE_RATE_WIDE 16000 /* SDK 0.76; -ENOTSUP before */
+#define FW89_CAPTURE_RATE_WIDE 16000 /* SDK 0.77; -ENOTSUP before */
 #define FW89_CAPTURE_BLOCK_MAX 320
 typedef struct fw89_capture fw89_capture;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out);
