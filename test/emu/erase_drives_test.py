@@ -27,9 +27,14 @@ sizes (D155), after each restart with /data whole, every file's content and the 
   resize-cut:   the next larger apps area, and a system reset once three blocks have moved;
   resize-apps:  the next larger one, to its end;
   resize-files: one size back.
+Part stock, on a phone as it came, with the stock's volumes:
+  sizes:   Drive sizes says that it needs one FW89 drive, and Erase drives asks its question, twice
+           each, and the phone goes on. --spansion: on AMD flash with every sector protected as at
+           power-up (the owner's S75), where the list of sizes asks each block's protection.
 The instance is always stopped.
 
-  test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize] [--name N] [--no-build]
+  test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize|stock] [--spansion]
+                                [--name N] [--no-build]
 """
 import argparse
 import json
@@ -302,6 +307,22 @@ def resize(phone, label, key, times=1, reset_at=0):
     print(f'{label}: the border is at {phone.border:#x}, every file is there', flush=True)
 
 
+def stock_sizes(phone):
+    # Cancel leaves the row selected.
+    keys = ['center', 'hash', '6', 'up', 'up']
+    for up, question in ((None, rb'resize_none'), ('down', rb'drive_replace')) * 2:
+        start = len(phone.log())
+        for key in keys + ([up] if up else []) + ['center']:
+            press(phone, key)
+        need(phone, rb'ui: storage settings\.' + question, start, f'sizes: no {question.decode()}', 20)
+        press(phone, 'soft_right')
+        need(phone, rb'ui: storage cancelled', start, 'sizes: the screen did not close', 20)
+        keys = ['up'] if up else []
+    if not phone.command('erase-delay 0', rb'erase-delay: 0 ms'):
+        raise Failed('sizes: the phone no longer answers')
+    print('sizes: Drive sizes and Erase drives open with the stock\'s volumes', flush=True)
+
+
 # Installed past the smallest apps area, as by the user: a smaller area must move them.
 ABOVE = ('world_time.elf', 'calculator.elf')
 
@@ -354,7 +375,9 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
-    p.add_argument('--part', choices=['erase', 'resize'], help='only this part (default: both)')
+    p.add_argument('--part', choices=['erase', 'resize', 'stock'],
+                   help='only this part (default: erase and resize)')
+    p.add_argument('--spansion', action='store_true', help='AMD flash, every sector protected (S75)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
     p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
     a = p.parse_args()
@@ -368,7 +391,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = install(a.board, Path(base).resolve(), Path(tmp))
         phone = Phone(name, a.board, Path(a.shots))
-        run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
+        device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
+        run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial'])
         try:
             booted(phone, 0, 'boot')
             need(phone, STOCK, 0, 'stock: the phone\'s FFS did not mount', 5)
@@ -378,12 +402,15 @@ def main():
                 raise Failed('packages: the default packages are not installed')
             print(f'packages: {int(phone.store[0])} modules installed', flush=True)
             print('stock: /data /cache /config are the phone\'s FFS', flush=True)
-            if a.part != 'resize':
+            if a.part == 'stock':
+                stock_sizes(phone)
+            elif a.part != 'resize':
                 cancel(phone)
                 erase(phone, 'erase', ['center'], 'right', 20)
                 cut(phone, full_path(a.board))
-            erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
-            if a.part != 'erase':
+            if a.part != 'stock':
+                erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
+            if a.part not in ('erase', 'stock'):
                 files(phone, 'write', 'resize')
                 resize(phone, 'resize-cut', 'right', reset_at=3)
                 resize(phone, 'resize-apps', 'right')

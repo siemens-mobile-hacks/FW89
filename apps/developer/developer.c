@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <assert.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,6 +7,8 @@
 #include <time.h>
 
 #include <fw89/fw89.h>
+
+#include "dense.h"
 
 static const struct fw89_app_def *entries[1];
 static unsigned count;
@@ -109,43 +112,90 @@ static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
         .build = vibra_build, .activate = vibra_activate, .destroy = vibra_destroy};
 
 #define EXITS_MAX 100
-#define EXIT_TEXT 14336 /* a FW89 crash with its log lines and dump */
+#define EXIT_TEXT 24576 /* a FW89 crash with its threads, log lines and dump */
 
 static uint32_t exit_ids[EXITS_MAX], exit_shown;
 
+static bool wide(void) {
+	return fw89_ui_size(FW89_SIZE_SCREEN_W) >= 240;
+}
+
 /* One turn-off or crash, a FW89 crash with its report. */
 static void exit_build(fw89_screen *s) {
-	char *text = malloc(EXIT_TEXT);
-	int ret = text ? fw89_exit_log_read(exit_shown, NULL, NULL, 0, text, EXIT_TEXT) : -ENOMEM;
+	char *text = malloc(EXIT_TEXT), *shown = malloc(EXIT_TEXT);
+	int ret = text && shown ? fw89_exit_log_read(exit_shown, NULL, NULL, 0, text, EXIT_TEXT)
+	                        : -ENOMEM;
 	fw89_title(s, fw89_tr("developer.exits"));
-	fw89_textview(s, ret < 0 ? fw89_tr("developer.exits_failed") : text);
+	if (ret < 0) {
+		fw89_textview(s, fw89_tr("developer.exits_failed"));
+	} else {
+		dense(text, shown, EXIT_TEXT, wide());
+		fw89_textview_dense(s, shown);
+	}
 	free(text);
+	free(shown);
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
 static const struct fw89_screen_def exit_def = {.id = "developer-exit", .build = exit_build};
 
-static void exits_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	static char name[72], when[24];
-	uint32_t at = 0;
-	struct tm tm;
-	(void)s;
-	int ret = fw89_exit_log_read(exit_ids[i], &at, name, sizeof(name), NULL, 0);
+/* The list: a record a line. On a narrow screen the days are captions, so that what happened still
+   fits beside the time. */
+static uint8_t exit_rows[2 * EXITS_MAX]; /* a record, or EXIT_DAY | the first record of a day */
+static unsigned nexit_rows;
+#define EXIT_DAY 0x80u
+static_assert(EXITS_MAX <= EXIT_DAY, "a record and the flag in a byte");
+
+/* As in the system log, whose stamps are the clock's own time. */
+static void exit_time(char *out, size_t size, uint32_t at, const char *format) {
 	const time_t t = (time_t)at;
-	snprintf(when, sizeof(when), "-");
-	/* As in the system log, whose stamps are the clock's own time. */
-	if (ret >= 0 && at && gmtime_r(&t, &tm))
-		strftime(when, sizeof(when), "%Y-%m-%d %H:%M", &tm);
+	struct tm tm;
+	if (!at || !gmtime_r(&t, &tm) || !strftime(out, size, format, &tm))
+		snprintf(out, size, "–");
+}
+
+static void exits_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	static char line[96];
+	char name[72], when[24];
+	uint32_t at = 0;
+	(void)s;
+	int ret = fw89_exit_log_read(
+	        exit_ids[exit_rows[i] & ~EXIT_DAY], &at, name, sizeof(name), NULL, 0);
+	if (exit_rows[i] & EXIT_DAY) {
+		exit_time(line, sizeof(line), at, "%Y-%m-%d");
+		r->kind = FW89_ROW_SECTION;
+		r->label = line;
+		return;
+	}
+	const uint32_t year = 31556952;
+	const time_t now = time(NULL);
+	exit_time(when, sizeof(when), at,
+	        !wide()                       ? "%H:%M"
+	        : now - (time_t)at < year / 2 ? "%m-%d %H:%M"
+	                                      : "%Y-%m-%d %H:%M");
+	snprintf(line, sizeof(line), "%s %s", when, name);
+	r->kind = FW89_ROW_DENSE;
 	r->icon = ret == 0 ? FW89_ICON_POWER : FW89_ICON_WARNING;
-	r->label = ret < 0 ? fw89_tr("developer.exits_failed") : name;
-	r->sub = when;
+	r->label = ret < 0 ? fw89_tr("developer.exits_failed") : line;
+	r->flags = FW89_ROW_DATA;
 }
 
 static void exits_build(fw89_screen *s) {
 	int n = fw89_exit_log(exit_ids, EXITS_MAX);
+	uint32_t day = UINT32_MAX;
+	nexit_rows = 0;
+	for (int i = 0; i < n; i++) {
+		uint32_t at = 0;
+		if (!wide() && fw89_exit_log_read(exit_ids[i], &at, NULL, 0, NULL, 0) >= 0 &&
+		        at / 86400 != day) {
+			day = at / 86400;
+			exit_rows[nexit_rows++] = (uint8_t)(EXIT_DAY | (unsigned)i);
+		}
+		exit_rows[nexit_rows++] = (uint8_t)i;
+	}
 	fw89_title(s, fw89_tr("developer.exits"));
 	if (n > 0)
-		fw89_list(s, (unsigned)n, FW89_ROW_DOUBLE, exits_row, 0);
+		fw89_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : -1, exits_row, 0);
 	else
 		fw89_textview(s, fw89_tr(n == 0 ? "developer.exits_empty"
 		                      : n == -ENOSYS ? "developer.exits_ram"
@@ -154,7 +204,7 @@ static void exits_build(fw89_screen *s) {
 }
 
 static void exits_activate(fw89_screen *s, unsigned row) {
-	exit_shown = exit_ids[row];
+	exit_shown = exit_ids[exit_rows[row]];
 	fw89_screen_push(fw89_screen_app(s), &exit_def, NULL);
 }
 

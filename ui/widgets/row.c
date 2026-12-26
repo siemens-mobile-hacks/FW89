@@ -16,6 +16,8 @@ int32_t ui_row_height(int kind) {
 			return UI_ROW_MENU;
 		case FW89_ROW_SECTION:
 			return UI_ROW_SECTION;
+		case FW89_ROW_DENSE:
+			return ui_line(UI_T_CAPTION) + 2 * UI_SPACE_XS;
 		default:
 			return UI_ROW_SINGLE;
 	}
@@ -253,8 +255,8 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
 	bool dim = r->flags & FW89_ROW_DIM;
 	bool kv = r->flags & FW89_ROW_KV;
-	bool menu = r->kind == FW89_ROW_MENU;
-	lv_obj_t *row = ui_row(parent, menu ? UI_SPACE_L : UI_SPACE_M);
+	bool menu = r->kind == FW89_ROW_MENU, dense = r->kind == FW89_ROW_DENSE;
+	lv_obj_t *row = ui_row(parent, menu ? UI_SPACE_L : dense ? UI_SPACE_S : UI_SPACE_M);
 	lv_obj_set_size(row, LV_PCT(100), ui_row_height(r->kind));
 	lv_obj_set_style_pad_left(row, UI_PAD, 0);
 	lv_obj_set_style_pad_right(row, sheet ? UI_PAD : UI_PAD + UI_SCROLLBAR, 0);
@@ -298,7 +300,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {
 		lv_obj_t *box = r->flags & FW89_ROW_IMAGE ? image_box(row, r) : row;
-		lv_obj_t *ic = ui_icon(box, r->icon, UI_IS_LIST, UI_C_TEXT2);
+		lv_obj_t *ic = ui_icon(box, r->icon, dense ? UI_IS_INLINE : UI_IS_LIST, UI_C_TEXT2);
 		if (box != row)
 			lv_obj_center(ic);
 		tint(ic, f, r->flags & FW89_ROW_ACCENT ? UI_C_ACCENT_SECONDARY : UI_C_LIST_ICON,
@@ -319,7 +321,9 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		tint(v, f, UI_C_LIST_SECONDARY_FOREGROUND, UI_OPA_SECONDARY, dim);
 		segments(tx, r->level, r->max, f);
 	} else {
-		enum ui_type lt = kv ? UI_T_CAPTION : r->kind == FW89_ROW_MENU ? UI_T_BODY_STRONG : UI_T_BODY;
+		enum ui_type lt = kv || dense                ? UI_T_CAPTION
+		                  : r->kind == FW89_ROW_MENU ? UI_T_BODY_STRONG
+		                                             : UI_T_BODY;
 		/* Leave the switch visible without losing the end of a long translated label. */
 		if (r->tail == FW89_TAIL_TOGGLE && r->label && lt == UI_T_BODY && !sheet &&
 		        r->icon == FW89_ICON_NONE && !r->num) {

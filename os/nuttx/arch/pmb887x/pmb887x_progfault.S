@@ -5,7 +5,8 @@
  * pmb887x_program_fault() (pmb887x_program.c) decides on g_program_fault_stack, not on the
  * faulting thread's stack, which may be the one that overflowed into its guard page. A fault it
  * claims resumes the task in SYS mode at g_program_resume (pc, sp, cpsr, r0): the program's exit
- * path. Any other fault reaches NuttX with every register as it came.
+ * path. Any other fault reaches NuttX with every register as it came, but for a stack pointer NuttX
+ * could not push to: it would fault for ever, so pmb887x_fault_stack() gives it another.
  */
 #include <nuttx/config.h>
 
@@ -26,8 +27,25 @@
 	mov	r2, #\why
 	bl	pmb887x_program_fault
 	cmp	r0, #0
+	bne	1f
+	mrs	r0, spsr
+	and	r0, r0, #PSR_MODE_MASK
+	cmp	r0, #PSR_MODE_SYS
+	bne	2f
+	stmdb	r13, {r13}^
+	nop
+	ldr	r0, [r13, #-4]
+	sub	r13, r13, #8
+	bl	pmb887x_fault_stack
+	str	r0, [r13]
+	ldmia	r13, {r13}^
+	nop
+	add	r13, r13, #8
+2:
 	ldmfd	r13!, {r0-r3, r12, lr}
-	beq	\fallback
+	b	\fallback
+1:
+	ldmfd	r13!, {r0-r3, r12, lr}
 	ldr	r12, =g_program_resume
 	ldmia	r12, {r0-r3}
 	msr	spsr_cxsf, r2

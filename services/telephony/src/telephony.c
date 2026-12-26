@@ -88,6 +88,7 @@
 #include <siegsm/gsm_l1.h>
 #include <platform/dsp.h>
 #include <platform/imei.h>
+#include <platform/version.h>
 #include <platform/paths.h>
 #include <safefile/safefile.h>
 #include <settings/settings.h>
@@ -624,12 +625,13 @@ static int report_start(void) {
 }
 
 /* Key 2, "transmit", was the switch of Developer until 2026-12-21: a kept "off" is ignored. */
-enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY };
+enum { KEY_RADIO = 1, KEY_OLD_TRANSMIT, KEY_RECEIVE_ONLY, KEY_SMS_REFERENCE };
 
 static const struct settings_key keys[] = {
 	SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true),
 	SETTINGS_KEY_BOOL(KEY_OLD_TRANSMIT, "transmit", true),
 	SETTINGS_KEY_BOOL(KEY_RECEIVE_ONLY, "receive_only", false),
+	SETTINGS_KEY_INT(KEY_SMS_REFERENCE, "sms_reference", -1, -1, 255),
 };
 
 static const struct settings_ns telephony_ns = {
@@ -656,6 +658,20 @@ static bool radio_setting(void) {
 	bool on = settings(false) ? settings_get_bool(set, KEY_RADIO) : true;
 	pthread_mutex_unlock(&set_lock);
 	return on;
+}
+
+int telephony_sms_reference(void) {
+	pthread_mutex_lock(&set_lock);
+	int last = settings(false) ? settings_get_int(set, KEY_SMS_REFERENCE) : -1;
+	pthread_mutex_unlock(&set_lock);
+	return last;
+}
+
+int telephony_sms_reference_keep(uint8_t last) {
+	pthread_mutex_lock(&set_lock);
+	int ret = settings(true) ? settings_set_int(set, KEY_SMS_REFERENCE, last) : -errno;
+	pthread_mutex_unlock(&set_lock);
+	return ret;
 }
 
 /* When a layer 1 that did not come up after a DSP restart is tried again (now_ms()), or 0. */
@@ -860,6 +876,7 @@ int telephony_start(void) {
 	if (ret != 0)
 		goto out;
 	telephony_status_user_off(!radio);
+	osmo_l1ctl_inproc_set_software_version(FW89_RELEASE_MAJOR, FW89_RELEASE_MINOR);
 	l1_radio_initial(radio);
 	ret = l1_start();
 	if (ret != 0) {

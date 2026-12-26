@@ -148,6 +148,8 @@ int wav_end(struct wav *w, bool in_place) {
 		if (lseek(w->fd, 0, SEEK_SET) == 0) {
 			int r = put_all(w->fd, h, len, &done);
 			err = err ? err : r;
+		} else if (!err) {
+			err = -errno;
 		}
 	}
 	if (fsync(w->fd) == 0)

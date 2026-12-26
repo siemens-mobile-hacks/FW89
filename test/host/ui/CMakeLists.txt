@@ -58,8 +58,7 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/encode/src/ima.c")
 
 # The picker of targets, which Speed dial and Main menu share.
-set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c" "${FW89_ROOT}/apps/j2me/jars.c"
-	"${FW89_ROOT}/apps/files/fop.c")
+set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser messages
 	terminal market apps music files settings about simmenu cellmon camera usb mainmenu)
@@ -77,6 +76,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings abou
 	speeddial alarm mainmenu j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose documents package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
@@ -106,6 +106,7 @@ foreach(board el71 s75)
 
 	set(name ui_host_${board})
 	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
+		"${FW89_ROOT}/apps/developer/dense.c"
 		"${FW89_ROOT}/apps/usb/usb.c" "${FW89_ROOT}/apps/mainmenu/mainmenu.c" ${ui_pick_srcs}
 		${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
@@ -287,8 +288,39 @@ foreach(board el71 s75)
 		${ui_link})
 	add_test(NAME ui.editor.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/editor.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
-	set_tests_properties(ui.editor.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.next_word.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/next-word.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	set_tests_properties(ui.editor.${board} ui.next_word.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	# Files on two drives of disk_model.c's: copies onto something that is there already.
+	set(dname ui_files_${board})
+	file(GLOB files_srcs "${FW89_ROOT}/apps/files/*.c")
+	add_executable(${dname} runner.c disk_model.c ${FW89_UI_SOURCES} ${sdk_srcs} ${files_srcs}
+		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" "${gen}/ui_tokens.h")
+	add_dependencies(${dname} fw89_build_info_${board})
+	set_target_properties(${dname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${dname} PRIVATE ${dirs})
+	target_compile_definitions(${dname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_DEBUG
+		FOP_STACK_SIZE=262144 DISK_MODEL_DIR="${CMAKE_CURRENT_BINARY_DIR}/disk-${board}")
+	target_compile_options(${dname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
+		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
+		"-Wl,--wrap=write,--wrap=fsync,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
+		"-Wl,--wrap=fw89_fs_space")
+	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.files_onto.${board} COMMAND ${dname} --walk "${FW89_ROOT}/test/ui/files-onto.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-onto-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.files_onto.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	foreach(lang en ru)
+		add_test(NAME ui.texts_${lang}_files_onto.${board} COMMAND ${dname} --texts ${lang}
+			--walk "${FW89_ROOT}/test/ui/files-onto.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-onto-${board}")
+		set_tests_properties(ui.texts_${lang}_files_onto.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${lang}-${board}")
+	endforeach()
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix folder-pick-
@@ -323,6 +355,8 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
 	add_test(NAME ui.ussd.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/ussd.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix ussd-)
+	add_test(NAME ui.simcode.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/simcode.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix simcode-)
 	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -427,7 +461,8 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
 		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report
-		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held)
+		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
+		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.alerts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/alerts.walk"
@@ -498,7 +533,7 @@ foreach(board el71 s75)
 	set(jname ui_apps_${board})
 	file(GLOB apps_srcs "${FW89_ROOT}/apps/apps/*.c")
 	add_executable(${jname} runner.c apps_model.c ${FW89_UI_SOURCES} ${sdk_srcs} ${apps_srcs}
-		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c"
+		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/files/fop.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" "${gen}/ui_tokens.h")
 	add_dependencies(${jname} fw89_build_info_${board})
 	set_target_properties(${jname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -526,7 +561,7 @@ foreach(board el71 s75)
 	set(uname ui_menu_${board})
 	add_executable(${uname} runner.c menu_model.c phone_settings.c bluetooth.c ${FW89_UI_SOURCES}
 		${sdk_srcs} "${FW89_ROOT}/ui/appmgr/bluetooth.c" ${apps_srcs}
-		"${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c"
+		"${FW89_ROOT}/apps/files/fop.c"
 		"${FW89_ROOT}/apps/mainmenu/mainmenu.c" "${FW89_ROOT}/apps/mainmenu/pick.c"
 		"${FW89_ROOT}/apps/speeddial/speeddial.c" "${FW89_ROOT}/apps/alarm/alarm.c"
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
@@ -552,7 +587,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_bluetooth_start,--wrap=fw89_bluetooth_disconnect,--wrap=fw89_bluetooth_ssh_control
 		-Wl,--wrap=fw89_bluetooth_bond,--wrap=fw89_bluetooth_mode,--wrap=fw89_bluetooth_options
 		-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_details
-		-Wl,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=ui_file_launch,--wrap=jars_scan)
+		-Wl,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=ui_file_launch)
 	target_link_libraries(${uname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	set(menu_env "FW89_TEST_BT=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
@@ -611,7 +646,7 @@ foreach(board el71 s75)
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/services/java/src/javad.c"
-		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/jars.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/j2me/j2me.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board})
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -26,6 +26,7 @@
 #include <hal/os.h>
 #include <hal/rtc.h>
 #include <hal/stm.h>
+#include <hal/tcm.h>
 #include <hal/wdt.h>
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 #endif
@@ -103,6 +104,8 @@ const struct pmb887x_map g_pmb887x_map[] = {
         {0x00080000, 0x00018000, PMB887X_RAM_CACHED},
         /* ITCM, as hal/src/boot/head.S places it. */
         {0x01000000, 0x00002000, PMB887X_RAM_CACHED},
+        /* The data TCM, from hal_dtcm_on() on. */
+        {HAL_DTCM_BASE, HAL_DTCM_SIZE, PMB887X_RAM_CACHED},
         /* Peripherals up to the vector page's MiB. */
         {0xF0000000, MIB(255), PMB887X_DEVICE},
 };
@@ -192,6 +195,7 @@ static void rtc_report(void) {
 	syslog(LOG_INFO, "rtc: 32 kHz clock %s, time %s %lu\n",
 	        rtc_clock_started() ? "started" : "running", rtc_state_name(rtc_state()),
 	        (unsigned long)seconds);
+	rtc_last_mark();
 }
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 /* The keypad scanner runs on the RTC's 32 kHz clock, which is off after the RTC loses power

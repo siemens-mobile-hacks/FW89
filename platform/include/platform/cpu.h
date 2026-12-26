@@ -41,6 +41,7 @@ enum cpu_client {
 	CPU_CLIENT_RADIO, /* as SIM: a call's or packet channel's layer 1, through the cap */
 	CPU_CLIENT_VIDEO, /* the video player while it plays: no waits below the cap */
 	CPU_CLIENT_CAMERA, /* CIF writes SDRAM independently of the PL080. */
+	CPU_CLIENT_SERIAL, /* a PC's session on the serial port: no sleep, short waits for its FIFO */
 	CPU_CLIENTS
 };
 
@@ -156,6 +157,7 @@ struct cpu_sleep_stats {
 	uint32_t short_os;    /* refused: the OS's next timer too close */
 	uint32_t short_wdt;   /* refused: the PMIC watchdog's toggle too close */
 	uint32_t short_bt;    /* refused: the Bluetooth controller awake (hal/bluetooth.h) */
+	uint32_t short_uart;  /* refused: the console sending or just received (platform/console.h) */
 	uint32_t limited_os;  /* shortened by the OS's next timer */
 	/* The OS timers' owners (hal/os.h) that refused or shortened sleeps most, with their counts:
 	   what keeps the phone awake. */

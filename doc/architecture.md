@@ -243,10 +243,11 @@ image_into_apps`, EL71 and E71): the apps area then starts at the erase block af
 |---|---|
 | `.text`, `.rodata`, fonts, assets | NOR, XIP, cached |
 | `.ramfunc` (PLL/EBU switch, SDRAM refresh, flash program/erase, crash writer) | SRAM (96 KiB at 0x80000), copied from flash |
-| vector page, L1 page table (16 KiB), boot and exception stacks, crash record, LVGL draw buffers, Helix's work buffer | SRAM |
+| vector page, L1 page table (16 KiB), the L2 tables made at boot (they map the SRAM, the ITCM and the vector page), boot and exception stacks, crash record, LVGL draw buffers, Helix's work buffer | SRAM |
 | nothing: enabled and mapped, but unused | ITCM (8 KiB at 0x01000000) |
+| the open video's decoder data, if it fits (H.263 and its relatives); `platform/fastmem.h` | DTCM (8 KiB at 0x01002000), turned on by its user |
 | `.sdram_text`, flash images only: hot code of the interrupts, `memcpy`, drawing and sound (about 250 KiB, D83) | SDRAM at 0xA8000000, copied from flash at boot |
-| `.data`, `.bss`, the L2 page tables | SDRAM, after `.sdram_text`; about 1 MiB with it |
+| `.data`, `.bss`, the L2 page tables of sections split at run time (`memprot_set()`; RAM and flash only) | SDRAM, after `.sdram_text`; about 1 MiB with it |
 | NuttX heap | the rest of the SDRAM |
 | variables and hot code of running packages (video and Java among them) | allocated from the heap, mapped at 0x9F000000–0x9FFFFFFF ([apps-store.md](apps-store.md#running-an-installed-module)) |
 
@@ -321,8 +322,8 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
    - start NuttX (`nx_start`).
 6. **Interrupts and timers:**
    - The Infineon VIC feeds `arm_decodeirq`.
-   - FIQ has a stack of its own and only logs. NuttX's ARM9 code starts every thread with FIQ
-     masked, so anything on FIQ needs its own design.
+   - FIQ has a stack of its own and one source, the watch over masked interrupts
+     ([hw/interrupts.md](hw/interrupts.md), "FIQ in FW89"). Its handler calls no OS function.
    - GPTU0 raises the tick interrupt, measured against STM at start; NuttX's ticks follow STM,
      the clock source ([hw/timers.md](hw/timers.md) fact 11). USART0 is the console.
 7. **Vectors and SVC:** the SVC handler is NuttX's own; there is no foreign-SWI hook (D17).

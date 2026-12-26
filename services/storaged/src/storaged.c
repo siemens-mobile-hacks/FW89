@@ -69,6 +69,18 @@ static void mount_card(void) {
 	publish(STORAGED_EVT_MOUNTED);
 }
 
+/* Everything its maker wrote into the card: no two have the same. */
+static uint32_t card_id(const struct sd_info *info) {
+	const struct sd_cid *c = &info->cid;
+	const uint32_t parts[] = {c->mid, c->prv, c->psn, c->year, c->month, info->csd.blocks};
+	uint32_t id = 2166136261u;
+	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+		id = (id ^ parts[i]) * 16777619u;
+	for (const char *s = c->pnm; *s; s++)
+		id = (id ^ (uint8_t)*s) * 16777619u;
+	return id;
+}
+
 /* Probes and mounts; g_lock held. forced: commands even with the detect saying empty. */
 static void attach_probe(bool forced) {
 	struct sd_info info;
@@ -91,6 +103,7 @@ static void attach_probe(bool forced) {
 	g_card.mmc = info.mmc;
 	g_card.blocks = info.csd.blocks;
 	g_card.generation = info.generation;
+	g_card.id = card_id(&info);
 	g_card.clock_hz = info.clock_hz;
 	say("card %lu blocks %lu MiB %s clock %lu cid %02X %s %s (cd %s)",
 	        (unsigned long)info.csd.blocks, (unsigned long)(info.csd.blocks / 2048u),

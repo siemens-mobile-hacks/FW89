@@ -2570,21 +2570,34 @@ unsigned appstore_count(const struct appstore *s) {
 	return n;
 }
 
-const struct appstore_module *appstore_at(const struct appstore *s, unsigned index) {
-	const struct appstore_module *pick = NULL, *after = NULL;
-	for (unsigned k = 0; k <= index; k++) {
-		pick = NULL;
-		for (unsigned i = 0; i < s->n; i++) {
-			const struct appstore_module *m = &s->rec[i];
-			if (s->live[i] && (!after || installed_before(after, m)) &&
-			        (!pick || installed_before(m, pick)))
-				pick = m;
-		}
-		if (!pick)
-			return NULL;
-		after = pick;
+/* The live modules by installed_before(). Kept, as a list asks for every index, and worked out
+ * again when the records it was made from differ: then no change of them has to say so. */
+static void sort_order(const struct appstore *s, struct appstore_order *o) {
+	uint32_t sum = 2166136261u;
+	for (unsigned i = 0; i < s->n; i++) {
+		const uint32_t v[] = {s->live[i], s->rec[i].seq, s->rec[i].addr};
+		for (unsigned k = 0; k < 3; k++)
+			sum = (sum ^ v[k]) * 16777619u;
 	}
-	return pick;
+	if (o->records == s->n && o->sum == sum)
+		return;
+	o->n = 0;
+	for (unsigned i = 0; i < s->n; i++) {
+		if (!s->live[i])
+			continue;
+		unsigned at = o->n++;
+		for (; at && installed_before(&s->rec[i], &s->rec[o->at[at - 1]]); at--)
+			o->at[at] = o->at[at - 1];
+		o->at[at] = (uint8_t)i;
+	}
+	o->records = s->n;
+	o->sum = sum;
+}
+
+const struct appstore_module *appstore_at(const struct appstore *s, unsigned index) {
+	struct appstore_order *o = (struct appstore_order *)&s->order;
+	sort_order(s, o);
+	return index < o->n ? &s->rec[o->at[index]] : NULL;
 }
 
 unsigned appstore_running(

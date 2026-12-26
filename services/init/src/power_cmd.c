@@ -9,6 +9,7 @@
  * fw89 dmesg: the system log's RAM ring as text, oldest line first.
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through ui_clock_set().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
+ * fw89 hang WAY: hangs or crashes the phone (platform/logs.h PLATFORM_HANG_TESTS; the report's test).
  * fw89 wdt [reset]: each watchdog client's longest gap between heartbeats (D127); reset clears
  *   them.
  * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
@@ -30,6 +31,7 @@
  *   time: now=<unix> rtc=<unix> state=<...>
  *   time: set <unix> <0|-errno>
  *   wdt-hang: registered <id> timeout=<ms>
+ *   hang: <way> <0|-errno>
  *   wdt: <name> longest <ms> of <timeout ms> ... wdt: done | wdt: reset
  *   power-audit: pmic id=0x<id>
  *   power-audit: reg 0x<reg> <NAME>=0x<value> | reg 0x<reg> <NAME> FAIL <err>
@@ -327,6 +329,13 @@ int wdt_hang_cmd(int argc, char *argv[]) {
 	printf("wdt-hang: registered %d timeout=%lu%s%s\n", id, (unsigned long)ms, idle ? " " : "",
 	        idle ? argv[1] : "");
 	return id < 0 ? id : 0;
+}
+
+int hang_cmd(int argc, char *argv[]) {
+	int ret = argc >= 2 ? platform_hang_test(argv[1]) : -EINVAL;
+
+	printf("hang: %s %d\n", argc >= 2 ? argv[1] : PLATFORM_HANG_TESTS, ret);
+	return ret;
 }
 
 int wdt_cmd(int argc, char *argv[]) {

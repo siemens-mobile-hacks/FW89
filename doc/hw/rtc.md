@@ -70,8 +70,8 @@ step 1's writes, with the same wait, before the keypad, and print
 `rtc: 32 kHz clock started|running`.
 
 Every access runs with IRQs masked (about 70 µs). Apart from these steps only the SCCU sleep touches
-the RTC: it reads CNT and T14 to measure the time across a sleep, and its set-up acknowledges the
-RTC's interrupt request ([../sleep.md](../sleep.md)).
+the RTC: it reads CNT and T14 to measure the time across a sleep, writes the mark before and after
+each (below), and its set-up acknowledges the RTC's interrupt request ([../sleep.md](../sleep.md)).
 `test/host/hal/test_rtc.c` runs steps 1-4 on a register file that survives a restart, as the RTC
 does with the battery in, with power loss and RTCBAD as well; `test/emu/sgold_rtc_test.py` sets
 the date in the S66's Settings, resets the emulator and reads it back (fact 12); with `--ram` it
@@ -80,6 +80,16 @@ does the same from a RAM boot, booting the image over the cable again after the 
 After a reset (step 2, the battery was out) the clock goes on from the time `dmesg.log` was last
 written, if that is later (`clock_restore()` in `fw89_logs.c`): behind by the time the phone was
 off. The state stays "not-set" (`rtc_next_is_guess()`) until the user or the network sets the time.
+
+## The mark
+
+`ALARM` also holds what the phone was doing (`hal_rtc_mark_set()`, `HAL_RTC_MARK` in `hal/rtc.h`;
+[../logs.md](../logs.md#crashes)). FW89 arms no alarm, and to the stock the register then only says that
+the time was set: every value but 0xFFFFADAD does (fact 6). A mark is 0xFE000000 or more, a time after
+2105, so the counter never reaches it. It isn't written while the time was never set or while an alarm
+is armed, and an alarm set later replaces it. `REL` isn't free for this: it is what the counter reloads.
+That `ALARM` keeps its value while the phone is off follows from facts 6 and 9, where the stock relies
+on it for its two markers.
 
 ## Open questions
 

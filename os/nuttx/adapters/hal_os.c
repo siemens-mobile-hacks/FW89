@@ -101,6 +101,24 @@ void hal_msleep(uint32_t ms) {
 		nxsig_usleep((ms % 1000) * 1000);
 }
 
+int hal_os_thread_id(void) {
+	return nxsched_gettid();
+}
+
+/* The images without fw89_crash.c's: a RAM boot's, the NSH ones. */
+__attribute__((weak)) void platform_hang_report(
+        enum platform_hang how, const char *what, int tid, const uint32_t *regs) {
+	UNUSED(how);
+	UNUSED(what);
+	UNUSED(tid);
+	UNUSED(regs);
+}
+
+__attribute__((weak)) int platform_hang_test(const char *way) {
+	UNUSED(way);
+	return -ENOSYS;
+}
+
 uint64_t hal_time_us(void) {
 	return hal_stm_us64();
 }

@@ -67,23 +67,21 @@ int __wrap_ui_file_launch(const char *path, char *why, size_t len) {
 	return strcmp(path, "/app/bin/puzzle") ? -ENOENT : ui_app_launch("model", NULL, false);
 }
 
-int __wrap_jars_scan(const char *dir, bool card, const atomic_bool *stop, struct java_jar **out);
-int __wrap_jars_scan(const char *dir, bool card, const atomic_bool *stop, struct java_jar **out) {
-	(void)dir, (void)card, (void)stop;
-	*out = calloc(1, sizeof(**out));
-	if (access(jar(), F_OK))
-		return 0;
-	snprintf((*out)->path, sizeof((*out)->path), "%s", jar());
-	snprintf((*out)->name, sizeof((*out)->name), "duel");
-	snprintf((*out)->title, sizeof((*out)->title), "Duel");
-	return 1;
-}
-
 static void set_duel(bool on) {
-	if (on)
+	char jad[400];
+	snprintf(jad, sizeof(jad), "%s/duel.jad", root());
+	if (on) {
 		close(open(jar(), O_WRONLY | O_CREAT, 0644));
-	else
+		FILE *f = fopen(jad, "w");
+		if (f) {
+			fputs("MIDlet-Name: Duel\n", f);
+			fclose(f);
+		}
+	} else {
 		unlink(jar());
+		unlink(jad);
+	}
+	jars_check();
 }
 
 static int pages(void) {
@@ -139,6 +137,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	if (!strcmp(what, "reset")) {
 		mkdir(root(), 0755);
 		sdk_port_set_dirs(root(), root());
+		jars_roots(root(), root(), root());
+		jars_dir(root());
 		menu_store_forget();
 		int err = menu_store_reset();
 		for (unsigned i = 1; i <= 9; i++)

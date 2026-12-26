@@ -54,6 +54,32 @@ int hal_rtc_alarm_set(uint32_t seconds);
 int hal_rtc_alarm_get(uint32_t *seconds);
 /* Whether it fired since it was set: at a start, whether it started the phone. */
 bool hal_rtc_alarm_fired(void);
+/*
+ * The mark: what the phone was doing, for the start after a stop that could write nothing. The alarm
+ * register holds it, the one register that outlives a turn-off with nothing in it: as a time it is
+ * after 2105, and to the stock it only says "set", as any value but the marker. There is none while
+ * the time was never set, or beside an armed alarm. Bits 31-24 HAL_RTC_MARK_ID, 23-21 the state, 20-17 the
+ * step of the sleep that didn't end (enum hal_sccu_step, hal/sccu.h), 16-8 the frames asked for, 7-0
+ * the sleep's number.
+ */
+#define HAL_RTC_MARK_ID         0xFEu
+#define HAL_RTC_MARK_STEP_SHIFT 17
+enum hal_rtc_mark {
+	HAL_RTC_MARK_OFF,     /* switching off or restarting as asked */
+	HAL_RTC_MARK_AWAKE,   /* running, no sleep yet */
+	HAL_RTC_MARK_WOKEN,   /* running, after sleep number n */
+	HAL_RTC_MARK_ASLEEP,  /* in it, GSM on */
+	HAL_RTC_MARK_ASLEEP_OFF, /* in it, GSM off */
+	HAL_RTC_MARK_REPORT   /* a crash's or a hang's report was being made */
+};
+#define HAL_RTC_MARK(state, frames, n)                                                             \
+	((uint32_t)HAL_RTC_MARK_ID << 24 | (uint32_t)(state) << 21 | ((uint32_t)(frames) & 0x1FFu) << 8 | \
+	        ((uint32_t)(n) & 0xFFu))
+/* About 70 us with IRQ masked. */
+void hal_rtc_mark_set(uint32_t mark);
+/* 0 without one. */
+uint32_t hal_rtc_mark_get(void);
+
 /* Disables it and clears its requests. The register keeps the old time, which marks the counter's as
    set, as in the stock. 0 or a negative errno. */
 int hal_rtc_alarm_disable(void);

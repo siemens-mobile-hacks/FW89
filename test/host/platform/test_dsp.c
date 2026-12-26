@@ -878,7 +878,11 @@ static void test_pcm_idle(void) {
 	        .rate = 32000, .channels = 2, .output = AUDIO_SPEAKER, .volume = 8};
 	int16_t block[640] = {0};
 
+	/* layer 1's own hold; sound adds another, and its IDLE from the interrupt must wait */
+	CHECK_INT(dsp_power_hold(), 0);
+	CHECK(dsp_l1_alone());
 	CHECK_INT(dsp_pcm_start(&c), 0);
+	CHECK(!dsp_l1_alone());
 	for (int i = 1; i <= 5; i++) {
 		block[0] = i;
 		CHECK_INT(dsp_pcm_write(block, 640), 0);
@@ -910,6 +914,8 @@ static void test_pcm_idle(void) {
 	CHECK_INT(fake.resets, resets);
 	CHECK_INT(dsp_pcm_stop(), 0);
 	CHECK(!fake.routed && !fake.playing);
+	CHECK(dsp_l1_alone());
+	dsp_power_release();
 }
 
 #define MIC_FLAG  0x0040u

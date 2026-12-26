@@ -1,11 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The picker of targets (doc/ui/README.md, "Targets"): what kind, then a list with the search of
- * Contacts. The apps are there at once; the Java programs join them once their folders are read.
+ * Contacts.
  */
-#include <pthread.h>
-#include <sched.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,9 +10,7 @@
 #include <fw89/system/jars.h>
 #include <fw89/system/target_pick.h>
 
-#define QUERY_MAX  16
-#define SCAN_STACK (16 * 1024)
-#define SCAN_POLL  50 /* ms */
+#define QUERY_MAX 16
 
 struct root {
 	struct target_pick def;
@@ -30,7 +25,6 @@ struct item {
 	bool data;
 };
 
-struct scan;
 struct list {
 	struct root *root;
 	bool pages;
@@ -40,7 +34,9 @@ struct list {
 	unsigned nshown;
 	char query[QUERY_MAX + 1];
 	bool top; /* the next build focuses the first item, for a new search */
-	struct scan *scan; /* the Java programs, while they are read */
+	fw89_screen *screen;
+	struct jars jars;
+	int events; /* the subscription to changes of jars */
 };
 
 /* --- Finishing -------------------------------------------------------------------------------- */
@@ -184,11 +180,11 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
-static void scan_drop(struct scan *c);
-
 static void destroy(fw89_screen *s) {
 	struct list *l = fw89_screen_ctx(s);
-	scan_drop(l->scan);
+	if (l->events > 0)
+		fw89_unsubscribe(l->events);
+	jars_put(&l->jars);
 	for (unsigned i = 0; i < l->n; i++)
 		item_free(&l->items[i]);
 	free(l->items);
@@ -204,115 +200,68 @@ static const struct fw89_screen_def list_def = {.id = "targets",
 
 /* --- The Java programs ------------------------------------------------------------------------ */
 
-struct scan {
-	fw89_screen *screen;
-	fw89_timer *poll;
-	bool card;
-	struct java_jar *jars;
-	int n;
-	atomic_bool dropped, ended;
-	atomic_int users; /* the thread and the UI: the last one frees it */
-};
-
-static void scan_unuse(struct scan *c) {
-	if (atomic_fetch_sub(&c->users, 1) != 1)
-		return;
-	free(c->jars);
-	free(c);
+static bool is_java(const struct item *it) {
+	return fw89_target_is(it->id, FW89_TARGET_JAVA) != NULL;
 }
 
-static void *scan_run(void *arg) {
-	struct scan *c = arg;
-	c->n = jars_scan("", c->card, &c->dropped, &c->jars);
-	atomic_store(&c->ended, true);
-	scan_unuse(c);
-	return NULL;
-}
-
-static void scan_drop(struct scan *c) {
-	if (!c)
-		return;
-	fw89_timer_stop(c->poll);
-	atomic_store(&c->dropped, true);
-	scan_unuse(c);
-}
-
-/* Two programs of one title have their files' names instead. */
-static bool title_taken(const struct scan *c, int i) {
-	for (int k = 0; k < c->n; k++)
-		if (k != i && fw89_same_name(c->jars[k].title, c->jars[i].title))
-			return true;
-	return false;
-}
-
-static void scan_add(struct list *l, const struct scan *c) {
-	static char id[FW89_TARGET_ID_MAX], was[FW89_TARGET_ID_MAX];
-	const struct item *it = item_at(l, fw89_list_focus(c->screen));
-	snprintf(was, sizeof(was), "%s", it ? it->id : "");
-	for (int i = 0; i < c->n; i++) {
-		const struct java_jar *j = &c->jars[i];
-		snprintf(id, sizeof(id), FW89_TARGET_JAVA "%s", j->path);
-		add(l, id, title_taken(c, i) ? j->name : j->title, NULL, FW89_ICON_COFFEE, true);
+/* The programs of the list in place of those shown before. Two of one title are told apart by
+   their files' names: sorted, they are neighbours. */
+static void add_java(struct list *l) {
+	static char id[FW89_TARGET_ID_MAX];
+	char name[FW89_JAVA_NAME_MAX + 1];
+	unsigned n = 0;
+	for (unsigned i = 0; i < l->n; i++)
+		if (is_java(&l->items[i]))
+			item_free(&l->items[i]);
+		else
+			l->items[n++] = l->items[i];
+	l->n = n;
+	for (unsigned i = 0; i < l->jars.n; i++) {
+		snprintf(id, sizeof(id), FW89_TARGET_JAVA "%s", jars_path(&l->jars, i));
+		add(l, id, jars_title(&l->jars, i, name), NULL, FW89_ICON_COFFEE, true);
 	}
 	qsort(l->items, l->n, sizeof(*l->items), by_name);
+	bool same = false, any = false;
+	for (unsigned i = 0; i < l->n; i++) {
+		struct item *it = &l->items[i];
+		bool next = i + 1 < l->n && is_java(it) && is_java(it + 1) &&
+		            fw89_same_name(it->name, it[1].name);
+		if (same || next) {
+			const char *file = strrchr(it->id, '/') + 1;
+			char *own = strndup(file, strlen(file) - 4); /* without .jar */
+			if (own) {
+				free(it->name);
+				it->name = own;
+				any = true;
+			}
+		}
+		same = next;
+	}
+	if (any)
+		qsort(l->items, l->n, sizeof(*l->items), by_name);
+}
+
+static void java_changed(const struct fw89_event *ev, void *ctx) {
+	static char was[FW89_TARGET_ID_MAX];
+	struct list *l = ctx;
+	(void)ev;
+	if (!jars_newer(&l->jars) || !jars_get(&l->jars))
+		return;
+	const struct item *it = item_at(l, fw89_list_focus(l->screen));
+	snprintf(was, sizeof(was), "%s", it ? it->id : "");
+	add_java(l);
 	search(l);
 	for (unsigned i = 0; i < l->nshown; i++)
 		if (!strcmp(item_at(l, i)->id, was))
-			fw89_list_set_focus(c->screen, i);
-	fw89_screen_rebuild(c->screen);
+			fw89_list_set_focus(l->screen, i);
+	fw89_screen_rebuild(l->screen);
 }
 
-static void scan_poll(void *arg) {
-	struct scan *c = arg;
-	struct list *l = fw89_screen_ctx(c->screen);
-	if (!atomic_load(&c->ended))
-		return;
-	fw89_timer_stop(c->poll);
-	l->scan = NULL;
-	if (c->n > 0)
-		scan_add(l, c);
-	scan_unuse(c);
-}
-
-/* Below the UI's priority: it never holds up a key. */
-static bool scan_thread(struct scan *c) {
-	struct sched_param p;
-	pthread_attr_t attr;
-	pthread_t thread;
-	int policy;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, SCAN_STACK);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	if (pthread_getschedparam(pthread_self(), &policy, &p) == 0 && policy != SCHED_OTHER) {
-		p.sched_priority = p.sched_priority > 11 ? p.sched_priority - 10 : 1;
-		pthread_attr_setschedpolicy(&attr, policy);
-		pthread_attr_setschedparam(&attr, &p);
-		pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
-	}
-	int err = pthread_create(&thread, &attr, scan_run, c);
-	pthread_attr_destroy(&attr);
-	return !err;
-}
-
-static void scan_start(struct list *l, fw89_screen *s) {
+static bool java_there(void) {
 	static const struct fw89_target java = {.id = FW89_TARGET_APP "j2me"};
 	struct fw89_target_look look;
-	struct fw89_status st;
 	fw89_target_look(&java, &look);
-	struct scan *c = look.missing ? NULL : calloc(1, sizeof(*c));
-	if (!c)
-		return;
-	fw89_status_get(&st);
-	c->screen = s;
-	c->card = st.card == FW89_CARD_MOUNTED;
-	atomic_store(&c->users, 2);
-	c->poll = fw89_timer_start(fw89_screen_app(s), SCAN_POLL, true, scan_poll, c);
-	if (c->poll && scan_thread(c)) {
-		l->scan = c;
-		return;
-	}
-	fw89_timer_stop(c->poll);
-	free(c);
+	return !look.missing;
 }
 
 static void open_list(fw89_screen *s, bool pages) {
@@ -325,10 +274,14 @@ static void open_list(fw89_screen *s, bool pages) {
 		add_pages(l);
 	else
 		add_apps(l);
+	if (!pages && java_there()) {
+		l->events = fw89_subscribe(
+		        fw89_screen_app(s), FW89_EV_MASK(FW89_EV_JAVA), java_changed, l);
+		if (jars_get(&l->jars))
+			add_java(l);
+	}
 	search(l);
-	fw89_screen *list = fw89_screen_push(fw89_screen_app(s), &list_def, l);
-	if (!pages)
-		scan_start(l, list);
+	l->screen = fw89_screen_push(fw89_screen_app(s), &list_def, l);
 }
 
 /* --- The kinds -------------------------------------------------------------------------------- */

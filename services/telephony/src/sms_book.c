@@ -424,6 +424,80 @@ static int store(const struct telephony_sms *msg, const uint8_t *record, uint32_
 	return rc ? rc : (int)i;
 }
 
+/* The sender and the TP-PID after it are octet for octet the same in two SMS-DELIVER. */
+static bool same_origin(const uint8_t *a, const uint8_t *b) {
+	const uint8_t *x = a + 4 + a[3], *y = b + 4 + b[3];
+	return a[2] <= 3 && !(x[0] & 3) && !memcmp(x + 1, y + 1, 3u + (y[1] + 1u) / 2);
+}
+
+static unsigned first_of(unsigned slot) {
+	unsigned i = 0;
+	while (i < SMS_DAT_SLOTS)
+		if (entries[i].next == slot + 1) {
+			slot = i;
+			i = 0;
+		} else {
+			i++;
+		}
+	return slot;
+}
+
+/* The record to overwrite. A part only replaces the same part of its own message; when another
+ * part of that is here already, it takes nobody's place. */
+static int older(const struct sms_dat *dat, const uint8_t *record, const uint32_t *ids,
+        bool *part) {
+	struct item fresh = {0};
+	int found = -ENOENT, sibling = 0;
+	describe(record, &fresh);
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
+		struct item old = {0};
+		if (entries[i].free || !describe(dat->slots[i], &old) || !same_origin(dat->slots[i], record))
+			continue;
+		if (fresh.parts.total > 1 && fresh.parts.total == old.parts.total &&
+		        fresh.parts.ref == old.parts.ref && fresh.parts.wide == old.parts.wide) {
+			*part = fresh.parts.part == old.parts.part;
+			if (*part)
+				return (int)i;
+			sibling = -ENOENT;
+		} else if (found < 0 && ids[i]) {
+			found = (int)i;
+		}
+	}
+	return sibling ? sibling : found;
+}
+
+int sms_book_replace(const struct telephony_sms *msg, const uint8_t *record, uint32_t *ids) {
+	struct sms_dat *dat = malloc(sizeof(*dat));
+	if (!dat)
+		return -ENOMEM;
+	bool part = false;
+	int rc = snapshot(dat, false);
+	int i = rc ? rc : older(dat, record, ids, &part);
+	if (i < 0) {
+		free(dat);
+		return i;
+	}
+	unsigned rest = part ? 0 : entries[i].next;
+	memcpy(dat->slots[i], record, SMS_DAT_RECORD);
+	for (unsigned k = rest; k; k = entries[k - 1].next)
+		sms_dat_clear(dat->slots[k - 1]);
+	rc = commit(dat);
+	if (!rc) {
+		while (rest) {
+			unsigned next = entries[rest - 1].next;
+			entries[rest - 1] = (struct sms_book_entry){.free = true};
+			rest = next;
+		}
+		if (!part)
+			entries[i].next = 0;
+		entries[i].hash = hash(dat->slots[i], SMS_DAT_RECORD);
+		i = (int)first_of((unsigned)i);
+		save_hint((unsigned)i, entries[i].hash, msg->id, msg->time, 0);
+	}
+	free(dat);
+	return rc ? rc : i;
+}
+
 int sms_book_insert(const struct telephony_sms *msg) {
 	return store(msg, NULL, NULL, NULL, 0);
 }

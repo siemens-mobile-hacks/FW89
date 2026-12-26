@@ -34,6 +34,7 @@ enum {
 #ifdef FW89_DEBUG
 	F_BENCH_READ, /* debug images only */
 #endif
+	F_OVER, /* last: a package made before it has the others */
 	F_COUNT
 };
 
@@ -44,6 +45,7 @@ static const char *const names[F_COUNT] = {"video_set_library_ops", "video_ffmpe
 #ifdef FW89_DEBUG
         "video_bench_read",
 #endif
+        "video_over",
 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -97,6 +99,10 @@ static int hold(void) {
 	int ret = 0;
 	if (!users) {
 		ret = ops ? ops->open(ENGINE, names, F_COUNT, fn, &handle) : -ENOPKG;
+		if (ret && ops) {
+			ret = ops->open(ENGINE, names, F_OVER, fn, &handle);
+			fn[F_OVER] = NULL;
+		}
 		if (ret)
 			ret = ret == -EBUSY ? -EAGAIN : ret;
 		else {
@@ -184,6 +190,13 @@ void video_set_vuy(struct video *v, bool on) {
 
 void video_view_size(struct video *v, int *w, int *h) {
 	((void (*)(struct video *, int *, int *))fn[F_VIEW_SIZE])(v, w, h);
+}
+
+int video_over(struct video *v, const uint16_t *mask, int x, int y, int w, int h) {
+	if (!fn[F_OVER])
+		return -ENOSYS;
+	return ((int (*)(struct video *, const uint16_t *, int, int, int, int))fn[F_OVER])(
+	        v, mask, x, y, w, h);
 }
 
 int video_frame_direct(struct video *v, uint32_t *seq,

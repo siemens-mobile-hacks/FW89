@@ -67,6 +67,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/build.c
 	${FW89_UI_DIR}/sdk/clock.c
 	${FW89_UI_DIR}/sdk/sntp.c
+	${FW89_UI_DIR}/appmgr/simcode.c
 	${FW89_UI_DIR}/appmgr/ussd.c
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/packaged.c
@@ -222,7 +223,8 @@ function(fw89_t9_generate dir lang)
 	add_custom_command(OUTPUT "${dir}/t9${lang}.inc"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}"
 		COMMAND "${FW89_UI_PYTHON}" "${t9}/build.py" ${lang} "${dir}/t9${lang}.inc"
-		DEPENDS "${t9}/build.py" "${t9}/${lang}.txt" "${t9}/chat.txt" "${t9}/next.txt" ${forms}
+		DEPENDS "${t9}/build.py" "${t9}/${lang}.txt" "${t9}/chat.txt" "${t9}/next.txt"
+			"${t9}/${lang}.pairs" ${forms}
 		COMMENT "T9 dictionary (${lang})" VERBATIM)
 endfunction()
 

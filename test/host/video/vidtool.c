@@ -115,6 +115,7 @@ static void raw_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) 
 /* Stall presentation once, outside the decoder timing sample. */
 struct frame_stall {
 	unsigned int at, duration;
+	unsigned int every; /* what showing each picture takes besides */
 };
 
 static void log_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) {
@@ -126,6 +127,8 @@ static void log_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) 
 		sleep_ms(s->duration);
 		s->duration = 0;
 	}
+	if (s && s->every)
+		sleep_ms(s->every);
 	for (int i = 0; i < w * h; i++) {
 		unsigned int p = px[i];
 		/* Luma from RGB565, scaled to 0-255. */
@@ -312,7 +315,9 @@ static int cmd_play(int argc, char **argv) {
 		} else if (!strcmp(argv[i], "--stall") && i + 2 < argc) {
 			stall.at = (unsigned int)atoi(argv[++i]);
 			stall.duration = (unsigned int)atoi(argv[++i]);
-		} else if (!strcmp(argv[i], "--delay") && i + 1 < argc)
+		} else if (!strcmp(argv[i], "--show") && i + 1 < argc)
+			stall.every = (unsigned int)atoi(argv[++i]);
+		else if (!strcmp(argv[i], "--delay") && i + 1 < argc)
 			cfg.decode_delay_ms = (unsigned int)atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--seek") && i + 1 < argc)
 			seek = (unsigned int)atoi(argv[++i]);
@@ -654,6 +659,50 @@ static int cmd_asc(const char *hex) {
 	return 0;
 }
 
+static int keep_px(void *ctx, const void *px, int w, int h, bool vuy) {
+	memcpy(ctx, px, (size_t)w * h * 4);
+	return vuy ? 0 : -1;
+}
+
+/* The opening picture sent three times: as it is, with video_over's mask, and as it is again. */
+static int cmd_over(const char *path) {
+	enum { W = 176, H = 144, X = 9, Y = 5, MW = 30, MH = 12 };
+	static uint32_t sent[3][W * H];
+	static uint16_t mask[MW * MH];
+	struct video_config cfg = {.screen_w = W, .screen_h = H};
+	struct video *v;
+	int err = open_video(path, &cfg, &v), w = 0, h = 0, r = 0;
+	if (err)
+		return err;
+	video_set_vuy(v, true);
+	video_set_view(v, W, H, 0, &w, &h);
+	uint32_t seq = 0;
+	for (int64_t end = now_ms() + 30000; r != 1 && now_ms() < end; sleep_ms(5))
+		r = video_frame_direct(v, &seq, keep_px, sent[0]);
+	for (int i = 0; i < MW * MH; i += 3)
+		mask[i] = 0xffff;
+	video_over(v, mask, X, Y, MW, MH);
+	seq = ~seq;
+	int over = video_frame_direct(v, &seq, keep_px, sent[1]);
+	video_over(v, mask, W - MW + 1, Y, MW, MH);
+	seq = ~seq;
+	int beside = video_frame_direct(v, &seq, keep_px, sent[2]);
+	video_over(v, NULL, 0, 0, 0, 0);
+	int again = video_frame_direct(v, &seq, keep_px, sent[2]);
+	int wrong = 0;
+	for (int i = 0; i < W * H; i++) {
+		int x = i % W - X, y = i / W - Y;
+		uint32_t want = sent[0][i];
+		if (x >= 0 && x < MW && y >= 0 && y < MH)
+			want = mask[y * MW + x] ? 0xeb8080 : (want >> 2 & 0x3f3f3f) + 0x0c6060;
+		wrong += sent[1][i] != want;
+	}
+	printf("sent=%d %d %d\nbeside_refused=%d\nwrong=%d\nrestored=%d\n", r, over, again, beside < 0,
+	        wrong, !memcmp(sent[0], sent[2], sizeof(sent[0])));
+	video_close(v);
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (argc >= 3 && !strcmp(argv[1], "info")) {
@@ -674,10 +723,12 @@ int main(int argc, char **argv) {
 		return cmd_play(argc, argv);
 	if (argc >= 3 && !strcmp(argv[1], "mem"))
 		return cmd_mem(argc, argv);
+	if (argc >= 3 && !strcmp(argv[1], "over"))
+		return cmd_over(argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "sps"))
 		return cmd_sps(argv[2]);
 	if (argc >= 3 && !strcmp(argv[1], "asc"))
 		return cmd_asc(argv[2]);
-	fprintf(stderr, "usage: %s info|frames|play|mem|sps|asc FILE ...\n", argv[0]);
+	fprintf(stderr, "usage: %s info|frames|play|mem|over|sps|asc FILE ...\n", argv[0]);
 	return 2;
 }

@@ -1,0 +1,66 @@
+--- a/libavcodec/avcodec.c
++++ b/libavcodec/avcodec.c
+@@ -496,7 +496,11 @@
+     if (avctx->priv_data && avctx->codec && avctx->codec->priv_class)
+         av_opt_free(avctx->priv_data);
+     av_opt_free(avctx);
+-    av_freep(&avctx->priv_data);
++    if (ffcodeccontext(avctx)->priv_data_lent) {
++        avctx->priv_data = NULL;
++        ffcodeccontext(avctx)->priv_data_lent = 0;
++    } else
++        av_freep(&avctx->priv_data);
+     if (av_codec_is_encoder(avctx->codec)) {
+         av_freep(&avctx->extradata);
+         avctx->extradata_size = 0;
+--- a/libavcodec/avcodec.h
++++ b/libavcodec/avcodec.h
+@@ -2148,6 +2148,15 @@
+ void avcodec_free_context(AVCodecContext **avctx);
+ 
+ /**
++ * FW89: keep the codec's private data in mem, zeroed and aligned to 32 bytes, if it fits.
++ * Between avcodec_alloc_context3() and avcodec_open2(); mem stays the caller's and must last
++ * until avcodec_free_context().
++ *
++ * @return the bytes used, or 0 if the data doesn't fit and stays where it is
++ */
++size_t avcodec_lend_private(AVCodecContext *avctx, void *mem, size_t size);
++
++/**
+  * Get the AVClass for AVCodecContext. It can be used in combination with
+  * AV_OPT_SEARCH_FAKE_OBJ for examining options.
+  *
+--- a/libavcodec/avcodec_internal.h
++++ b/libavcodec/avcodec_internal.h
+@@ -37,6 +37,8 @@
+     AVCodecContext pub;
+ 
+     struct AVDictionary *lcevc_params;
++
++    int priv_data_lent; ///< FW89: avcodec_lend_private()
+ } FFCodecContext;
+ 
+ static av_always_inline FFCodecContext *ffcodeccontext(AVCodecContext *avctx)
+--- a/libavcodec/options.c
++++ b/libavcodec/options.c
+@@ -185,6 +185,19 @@
+     av_freep(pavctx);
+ }
+ 
++size_t avcodec_lend_private(AVCodecContext *avctx, void *mem, size_t size)
++{
++    size_t need = avctx->codec ? ffcodec(avctx->codec)->priv_data_size : 0;
++
++    if (!avctx->priv_data || avctx->internal || !need || need > size)
++        return 0;
++    memcpy(mem, avctx->priv_data, need);
++    av_free(avctx->priv_data);
++    avctx->priv_data = mem;
++    ffcodeccontext(avctx)->priv_data_lent = 1;
++    return need;
++}
++
+ const AVClass *avcodec_get_class(void)
+ {
+     return &av_codec_context_class;

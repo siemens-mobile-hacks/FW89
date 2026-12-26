@@ -12,6 +12,7 @@
 #include <hal/charge_tick.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/rtc.h>
 #include <hal/tpu.h>
 #include <hal/wdt.h>
 #include <platform/console.h>
@@ -246,6 +247,7 @@ static _Noreturn void switch_off(bool drain) {
 	display_off();
 	hal_pmic_charge_uc_low(); /* already, by power_charge_end(); here as in the stock */
 
+	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	/* The stock order (doc/hw/pmic.md, "Switching off"): the request, then the watchdog loop. */
 	ret = pmic_power_off();
 	if (ret < 0)
@@ -290,5 +292,6 @@ void power_restart(void) {
 	        "power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, "
 	        "flash async, clocks on the oscillator)");
 	platform_console_drain(RESTART_DRAIN_MS);
+	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	hal_scu_reset();
 }

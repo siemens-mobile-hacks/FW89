@@ -198,6 +198,12 @@ struct appstore_env {
 	struct appstore *outer;
 };
 
+struct appstore_order { /* appstore_at()'s */
+	uint32_t sum;
+	unsigned records, n;
+	uint8_t at[APPSTORE_MAX];
+};
+
 struct appstore {
 	struct appstore_flash f;
 	struct appstore_env e;
@@ -222,6 +228,7 @@ struct appstore {
 	char error[128];
 	char installed[APPSTORE_NAME_MAX + 1]; /* the last appstore_install's module */
 	struct appstore_emit_cache emit;
+	struct appstore_order order;
 };
 
 /* Reads the area: finishes what a power cut interrupted (marks superseded copies dead), works

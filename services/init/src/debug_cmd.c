@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #include <bus/bus.h>
@@ -160,6 +161,7 @@ static void *overflow_thread(void *arg) {
 	uintptr_t bottom = (uintptr_t)arg;
 
 	pthread_setname_np(pthread_self(), "stack-ovf");
+	syslog(LOG_INFO, "hang: mark-overflow\n");
 	stack_touch((uintptr_t)&here - bottom + OVF_PAST);
 	usleep(100 * 1000);
 	printf("fw89: stack overflow not caught\n");
@@ -505,7 +507,8 @@ static int radio_cmd(int argc, char *argv[]) {
    "sleep: os_limit <task, or timer function in hex>=<sleeps it refused or shortened> ..."
    "sleep: l1 drx=<0|1> plan=<0|1> period=<BS_PA_MFRMS of the plan|0> si3_period=<the cell's|0>
     block=<n> page_mode=<0-2> blocks=<n> decoded=<n> crc_bad=<n> lost=<n> bcch=<n> sleeps=<n> frames=<n>
-   timing_moves=<n> timing_moved=<ticks> afc_updates=<n> early1=<n> early2=<n>" */
+   timing_moves=<n> timing_moved=<ticks> afc_updates=<n> early1=<n> early2=<n> rounds=<n>
+   rf_off=<n> rf_off_frames=<n>" */
 static int sleep_cmd(int argc, char *argv[]) {
 	struct cpu_sleep_stats z;
 	struct gsm_l1_sleep_info l1;
@@ -527,12 +530,14 @@ static int sleep_cmd(int argc, char *argv[]) {
 	        z.ref_valid ? "valid" : "-", (unsigned long)z.refs, (unsigned long)z.ref_failed,
 	        z.timer, (unsigned long)z.rtc_syncs);
 	printf("sleep: sleeps=%lu early=%lu abandoned=%lu missed=%lu dma=%lu frames=%lu longest=%lu ms=%llu "
-	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu short_wdt=%lu short_bt=%lu\n",
+	       "stm_lost_ms=%llu short_os=%lu limited_os=%lu short_wdt=%lu short_bt=%lu "
+	       "short_uart=%lu\n",
 	        (unsigned long)z.sleeps, (unsigned long)z.early, (unsigned long)z.abandoned,
 	        (unsigned long)z.missed, (unsigned long)z.dma, (unsigned long)z.frames, (unsigned long)z.longest,
 	        (unsigned long long)(z.slept_us / 1000), (unsigned long long)(z.stm_lost_us / 1000),
 	        (unsigned long)z.short_os, (unsigned long)z.limited_os,
-	        (unsigned long)z.short_wdt, (unsigned long)z.short_bt);
+	        (unsigned long)z.short_wdt, (unsigned long)z.short_bt,
+	        (unsigned long)z.short_uart);
 	printf("sleep: os_limit");
 	for (unsigned int i = 0; i < sizeof(z.os_limit) / sizeof(z.os_limit[0]); i++)
 		if (z.os_limit[i].n)
@@ -542,11 +547,12 @@ static int sleep_cmd(int argc, char *argv[]) {
 	gsm_l1_afc_track(&afc);
 	printf("sleep: l1 drx=%d plan=%d period=%u si3_period=%u block=%u page_mode=%u blocks=%lu "
 	       "decoded=%lu crc_bad=%lu lost=%lu bcch=%lu sleeps=%lu frames=%lu "
-	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu\n",
+	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu rounds=%lu rf_off=%lu rf_off_frames=%lu\n",
 	        l1.drx, l1.plan, l1.period, l1.si3_period, l1.block, l1.page_mode, (unsigned long)l1.blocks,
 	        (unsigned long)l1.decoded, (unsigned long)l1.crc_bad, (unsigned long)l1.lost, (unsigned long)l1.bcch, (unsigned long)l1.sleeps, (unsigned long)l1.frames,
 	        (unsigned long)afc.timing_moves, (long)afc.timing_moved, (unsigned long)afc.updates,
-	        (unsigned long)l1.early[0], (unsigned long)l1.early[1]);
+	        (unsigned long)l1.early[0], (unsigned long)l1.early[1], (unsigned long)l1.rounds,
+	        (unsigned long)l1.rf_off, (unsigned long)l1.rf_off_frames);
 	return 0;
 }
 #endif
@@ -902,6 +908,7 @@ static const struct {
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
+        {"hang", hang_cmd, false},
         {"wdt", wdt_cmd, false},
         {"logs", logs_cmd, false},
         {"dmesg", dmesg_cmd, false},

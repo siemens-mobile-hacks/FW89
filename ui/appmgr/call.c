@@ -261,7 +261,7 @@ static void dial_forget(void) {
 	ui_ussd_close();
 	dial_overflow = false;
 	ui_dial_shown = false;
-	dial_number[0] = '\0';
+	memset(dial_number, 0, sizeof(dial_number));
 }
 
 static void call_done(void) {
@@ -269,8 +269,12 @@ static void call_done(void) {
 	if (ui_call.st.state == FW89_CALL_ENDED)
 		fw89_telephony_call_clear();
 	ui_call_shown = false;
-	/* Not back into the dialler with the number still in it: the idle screen. */
-	dial_forget();
+	/* Not back into the dialler with the number still in it: the idle screen, or what the network
+	   asked during the call. */
+	if (ui_ussd_asked())
+		ui_call_show_ussd();
+	else
+		dial_forget();
 	ui_show_front();
 }
 
@@ -448,10 +452,22 @@ const char *ui_call_refusal(int err) {
 		                                                 "ui.call_not_registered";
 	if (err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN)
 		return "ui.call_no_network";
+	if (err == -EACCES)
+		return "ui.call_fixed";
+	if (err == -EAGAIN)
+		return "ui.call_sim_reading";
 	return "ui.call_failed";
 }
 
 void fw89_dial(const char *number) {
+	if (ui_sim_code(number)) {
+		/* PINs don't stay on the screen, nor go anywhere but the SIM. */
+		if (ui_sim_code_send(number) == 0 && ui_dial_shown) {
+			dial_forget();
+			ui_show_front();
+		}
+		return;
+	}
 	if (ui_status.registration == FW89_REG_RADIO_OFF) {
 		/* No emergency calls either, as in flight mode. */
 		ui_error_show(ui_tr("ui.call_gsm_off"));
@@ -564,6 +580,11 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 			ui_charge_diag_open();
 			return true;
 		}
+		if (k->code == FW89_KC_HASH && ui_sim_code_complete(dial_number)) {
+			dial_typed();
+			dial_now();
+			return true;
+		}
 		dial_typed();
 		return true;
 	}
@@ -624,6 +645,12 @@ void ui_call_open_dialler(const char *digit) {
 	} else {
 		dial_refresh();
 	}
+}
+
+void ui_call_show_ussd(void) {
+	dial_overflow = false;
+	memset(dial_number, 0, sizeof(dial_number));
+	ui_dial_shown = true;
 }
 
 /* END outside a call: the dialler closes with its number. */

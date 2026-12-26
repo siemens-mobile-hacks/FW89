@@ -9,6 +9,7 @@
  *    is within one RGB565 step of the CPU's conversion for every video-level Y, U, V; the counts
  *    of differences are printed for the spike report.
  */
+#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -289,7 +290,30 @@ static void test_rgb555_scaled(int sw, int sh, int width, int height, int turns)
 	vscale_free(&m);
 }
 
+/* The mask is over the picture as it is over RGB565: grays, and a quarter of the picture. */
+static void test_over(void) {
+	enum { N = 64 };
+	uint32_t px[N];
+	uint16_t mask[N], was[N], got[N];
+	for (int i = 0; i < N; i++) {
+		px[i] = (uint32_t)(16 + i * 219 / (N - 1)) << 16 | (uint32_t)(128 + (i % 8 - 4) * 8) << 8 |
+		        (uint32_t)(128 + (i % 5 - 2) * 10);
+		int g = i * 2 % 64;
+		mask[i] = i % 3 ? 0 : (uint16_t)(g >> 1 << 11 | g << 5 | g >> 1);
+	}
+	vscale_vuy_to_rgb565(px, N, was);
+	vscale_vuy_over(px, mask, N);
+	vscale_vuy_to_rgb565(px, N, got);
+	for (int i = 0; i < N; i++) {
+		uint16_t want = mask[i] ? mask[i] : was[i] >> 2 & 0x39e7;
+		int r = (got[i] >> 11) - (want >> 11), g = (got[i] >> 5 & 63) - (want >> 5 & 63);
+		int b = (got[i] & 31) - (want & 31);
+		assert(abs(r) <= 1 && abs(g) <= 2 && abs(b) <= 1);
+	}
+}
+
 int main(void) {
+	test_over();
 	test_rgb555_scaled(320, 240, 240, 320, 1);
 	test_rgb555_scaled(320, 240, 240, 180, 0);
 	test_rgb555_scaled(160, 120, 240, 180, 0);

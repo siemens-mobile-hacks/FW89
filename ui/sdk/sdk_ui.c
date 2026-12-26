@@ -46,6 +46,7 @@
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
 #include <fw89/system/download.h>
+#include <fw89/system/jars.h>
 #include <fw89/timer.h>
 
 #include "clock.h"
@@ -384,7 +385,9 @@ void ui_sdk_status_events(void) {
 		                                   : FW89_PLAY_STOPPED;
 		deliver(&ev);
 	}
+	static char network[sizeof(ui_status.network)], provider[sizeof(ui_status.provider)];
 	if (now.registration != last.registration || now.signal != last.signal ||
+	    strcmp(network, ui_status.network) != 0 || strcmp(provider, ui_status.provider) != 0 ||
 	    strcmp(now.operator, last.operator) != 0 || strcmp(now.msisdn, last.msisdn) != 0) {
 		memset(&ev, 0, sizeof(ev));
 		ev.type = FW89_EV_TELEPHONY;
@@ -392,6 +395,8 @@ void ui_sdk_status_events(void) {
 		ev.u.telephony.signal = now.signal;
 		memcpy(ev.u.telephony.operator, now.operator, sizeof(ev.u.telephony.operator));
 		memcpy(ev.u.telephony.msisdn, now.msisdn, sizeof(ev.u.telephony.msisdn));
+		memcpy(network, ui_status.network, sizeof(network));
+		memcpy(provider, ui_status.provider, sizeof(provider));
 		deliver(&ev);
 	}
 	last = now;
@@ -443,6 +448,8 @@ static bool card_in(const struct bus_msg *m) {
 		clean_downloads(FW89_DIR_CARD);
 	}
 	card_generation = c.generation;
+	if (!UI_SHELL_ONLY)
+		jars_card(ui_card_state == FW89_CARD_MOUNTED, c.id);
 	ui_status.card = ui_card_state == FW89_CARD_MOUNTED;
 	return true;
 }
@@ -985,10 +992,29 @@ static bool telephony_in(const struct bus_msg *m) {
 		ev.u.pin.result = r.result;
 		ev.u.pin.tries = r.tries;
 		deliver(&ev);
-		if (puk)
+		if (puk) {
 			ui_puk_result(r.result, r.tries);
-		else
+			ui_sim_code_puk_result(r.result, r.tries);
+		} else {
 			ui_pin_result(r.result, r.tries);
+		}
+		return true;
+	}
+	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_SIM_CODE) {
+		struct telephony_sim_code_result r;
+		struct fw89_event ev = {.type = FW89_EV_SIM_CODE};
+
+		_Static_assert((int)FW89_SIM_FDN_WRITE == (int)TELEPHONY_SIM_FDN_WRITE &&
+		                       (int)FW89_SIM_UNBLOCK_PIN2 == (int)TELEPHONY_SIM_UNBLOCK_PIN2,
+		               "enum fw89_sim_code mirrors enum telephony_sim_code_op");
+		memcpy(&r, m->data, sizeof(r));
+		if (ui_test.trace)
+			printf("ui: sim code %u result %u (%u tries)\n", r.op, r.result, r.tries);
+		ev.u.sim_code.op = r.op;
+		ev.u.sim_code.result = r.result;
+		ev.u.sim_code.tries = r.tries;
+		deliver(&ev);
+		ui_sim_code_result(r.op, r.result, r.tries);
 		return true;
 	}
 	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_CALL) {
@@ -1020,6 +1046,11 @@ static bool telephony_in(const struct bus_msg *m) {
 	ui_status.limit = st.limit;
 	memcpy(ui_status.operator, st.operator, sizeof(ui_status.operator));
 	memcpy(ui_status.msisdn, st.msisdn, sizeof(ui_status.msisdn));
+	_Static_assert(sizeof(ui_status.network) == FW89_NETWORK_NAME, "names");
+	if (fw89_network_name(ui_status.network, ui_status.provider)) {
+		snprintf(ui_status.network, sizeof(ui_status.network), "%s", st.operator);
+		ui_status.provider[0] = '\0';
+	}
 	return true;
 }
 
@@ -1078,6 +1109,58 @@ static void mailbox_room(bool held) {
 	ui_status_bar_changed();
 }
 
+/* A class 0 message is only shown, a later one in its place. */
+static void flash_message(void) {
+	static uint32_t shown;
+	struct fw89_sms m;
+	if (fw89_sms_flash(&m) || m.id == shown)
+		return;
+	shown = m.id;
+	char name[64], text[sizeof(name) + sizeof(m.text) + 2];
+	bool known = fw89_contact_find(m.number, name, sizeof(name), NULL) > 0;
+	snprintf(text, sizeof(text), "%s\n%s",
+	        known         ? name
+	        : m.number[0] ? m.number
+	                      : ui_tr("ui.call_anonymous"),
+	        m.text);
+	ui_power_lit();
+	ui_notice_replace(ui_tr("messages.flash"), text);
+	ui_ring_message();
+}
+
+/* One notice of what waits in the network's mailboxes, as long as the network says so. */
+static void mailboxes(void) {
+	static const char *const kinds[] = {
+	        "messages.voicemail", "messages.fax", "messages.email", "messages.other_waiting"};
+	static unsigned told;
+	uint8_t count[FW89_SMS_WAITING_KINDS];
+	unsigned now = fw89_sms_waiting(count);
+	bool waits = count[0] || count[1] || count[2] || count[3];
+	if (waits != ui_status.voicemail) {
+		ui_status.voicemail = waits;
+		ui_status_bar_changed();
+	}
+	if (now == told)
+		return;
+	told = now;
+	char text[256] = "";
+	size_t n = 0;
+	for (unsigned i = 0; i < FW89_SMS_WAITING_KINDS; i++) {
+		if (!count[i] || n >= sizeof(text))
+			continue;
+		n += (size_t)snprintf(text + n, sizeof(text) - n, "%s%s", n ? "\n" : "", ui_tr(kinds[i]));
+		if (count[i] != 0xff && n < sizeof(text))
+			n += (size_t)snprintf(text + n, sizeof(text) - n, ": %u", count[i]);
+	}
+	const char *title = ui_tr("messages.waiting");
+	if (!n) {
+		ui_notice_close(title);
+		return;
+	}
+	ui_notice_replace(title, text);
+	ui_ring_message();
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (powerd_in(m))
 		return;
@@ -1095,6 +1178,8 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			deliver(&ev);
 			if (!ev.u.sms.id) {
 				mailbox_room(fw89_sms_held());
+				mailboxes();
+				flash_message();
 				return;
 			}
 			struct fw89_sms newest;
@@ -1113,7 +1198,8 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			}
 			return;
 		}
-		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK) {
+		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK ||
+		    m->h.type == TELEPHONY_EVT_SIM_CODE) {
 			telephony_in(m);
 			return;
 		}
@@ -1156,6 +1242,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 	}
 	if (m->h.type == STORAGED_EVT_USB) {
 		ui_usb_in(m);
+		return;
+	}
+	if (m->h.type == STORAGED_EVT_FILES) {
+		jars_check();
 		return;
 	}
 	if (!card_in(m))
@@ -1796,6 +1886,8 @@ void ui_sdk_start(struct bus *bus) {
 		if (bus_call(bus, BUS_EP_STORAGED, STORAGED_REQ_STATUS, NULL, 0, &reply, 2000) >= 0 &&
 		        reply.h.status == 0)
 			card_in(&reply);
+		if (!UI_SHELL_ONLY)
+			jars_check();
 		if (bus_call(bus, BUS_EP_POWERD, POWERD_REQ_STATUS, NULL, 0, &reply, 2000) >=
 		                (int)sizeof(struct powerd_status) &&
 		        reply.h.status == 0) {

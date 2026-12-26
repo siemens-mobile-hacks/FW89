@@ -1167,8 +1167,7 @@ bool ui_error_shown(void) {
 	return L.err_obj != NULL;
 }
 
-void ui_error_close(void) {
-	int i = error_due();
+static void error_remove(int i) {
 	if (i < 0)
 		return;
 	error_drop();
@@ -1177,6 +1176,14 @@ void ui_error_close(void) {
 	memmove(&L.err[i], &L.err[i + 1], (L.err_n - (unsigned)i) * sizeof(L.err[0]));
 	restack();
 	ui_changed();
+}
+
+void ui_error_close(void) {
+	error_remove(error_due());
+}
+
+void ui_notice_close(const char *title) {
+	error_remove(notice_of(title));
 }
 
 void ui_error_key(const struct fw89_key *k) {
@@ -1353,8 +1360,10 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 }
 
 void ui_shutdown_show(bool restart, int step) {
-	if (L.modal != UI_SYS_SHUTDOWN)
+	if (L.modal != UI_SYS_SHUTDOWN) {
 		ui_app_pause_front();
+		ui_editor_keep_words(ui_front());
+	}
 	ui_sysmodal_show(UI_SYS_SHUTDOWN, step);
 	if (L.restart != restart) {
 		L.restart = restart;

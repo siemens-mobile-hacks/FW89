@@ -111,6 +111,7 @@ enum fw89_row_kind {
 	FW89_ROW_MENU,    /* the main menu: icon tile, label, status line */
 	FW89_ROW_SECTION, /* a caption above a group; never focused */
 	FW89_ROW_SLIDER,  /* label, value and a segment bar */
+	FW89_ROW_DENSE,   /* one line in the caption font, for long technical lists (SDK 0.81) */
 };
 
 enum fw89_row_tail {
@@ -138,7 +139,7 @@ struct fw89_row {
 	uint8_t tail;    /* enum fw89_row_tail */
 	uint8_t flags;   /* FW89_ROW_* */
 	uint16_t icon;   /* leading icon, enum fw89_icon (| FW89_ICON_FILL), or FW89_ICON_NONE */
-	const char *num; /* a leading number ("3"), or NULL; before the icon if there is one (SDK 0.79) */
+	const char *num; /* a leading number ("3"), or NULL; before the icon if there is one (SDK 0.82) */
 	const char *label;
 	const char *sub;   /* secondary line (DOUBLE, MENU), or NULL */
 	const char *value; /* FW89_TAIL_VALUE text, or the SLIDER's value */
@@ -171,6 +172,9 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 void fw89_list_digits(fw89_screen *s, bool on);
 unsigned fw89_list_focus(fw89_screen *s);
 void fw89_list_set_focus(fw89_screen *s, unsigned focus);
+/* For a list of equal rows that changed: the focused one is number row now, and stays where it is
+   on the screen, as far as the list allows (SDK 0.81). */
+void fw89_list_follow(fw89_screen *s, unsigned row);
 /* Makes the rows on screen again (row is called for them), without building the screen: for a
    row whose content arrived later, such as a picture decoded in the background. */
 void fw89_list_refresh(fw89_screen *s);
@@ -184,8 +188,11 @@ void fw89_list_path(fw89_screen *s, const char *path);
 void fw89_textview(fw89_screen *s, const char *text);
 /* The same for a log: a smaller font, and it opens at its end. (SDK 0.65) */
 void fw89_textview_log(fw89_screen *s, const char *text);
-/* Whether the text view's lines wrap. They do after fw89_textview() and fw89_textview_log(); off,
-   Left and Right scroll sideways. In build, after either; or later, keeping the place. (SDK 0.67) */
+/* Long technical text: the log's font, opened at its start. (SDK 0.81) */
+void fw89_textview_dense(fw89_screen *s, const char *text);
+/* Whether the text view's lines wrap. They do after each of these calls; off,
+   Left and Right scroll sideways. In build, after one of them; or later, keeping the place. (SDK
+   0.67) */
 void fw89_textview_wrap(fw89_screen *s, bool on);
 /* An empty state: a large icon, a line and a hint. */
 void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint);

@@ -156,6 +156,7 @@ void ui_screen_build(fw89_screen *s) {
 void ui_screen_unbuild(fw89_screen *s) {
 	if (!s->obj)
 		return;
+	ui_editor_keep_words(s);
 	lv_obj_delete(s->obj);
 	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
 	s->sheet.rows = NULL;
@@ -332,6 +333,13 @@ void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
 		ui_list_redraw(s);
 }
 
+void fw89_list_follow(fw89_screen *s, unsigned row) {
+	if (s->list.kind >= 0)
+		s->list.scroll +=
+		        ((int32_t)row - (int32_t)s->list.focus) * ui_row_height((uint8_t)s->list.kind);
+	fw89_list_set_focus(s, row);
+}
+
 void fw89_list_refresh(fw89_screen *s) {
 	if (s->building || !s->widget)
 		return;
@@ -341,13 +349,18 @@ void fw89_list_refresh(fw89_screen *s) {
 
 void fw89_textview(fw89_screen *s, const char *text) {
 	s->body = UI_BODY_TEXT;
-	s->text_log = s->text_nowrap = false;
+	s->text_small = s->text_log = s->text_nowrap = false;
 	ui_strset(&s->text, text);
 }
 
 void fw89_textview_log(fw89_screen *s, const char *text) {
 	fw89_textview(s, text);
-	s->text_log = true;
+	s->text_small = s->text_log = true;
+}
+
+void fw89_textview_dense(fw89_screen *s, const char *text) {
+	fw89_textview(s, text);
+	s->text_small = true;
 }
 
 void fw89_textview_wrap(fw89_screen *s, bool on) {

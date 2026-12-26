@@ -87,6 +87,11 @@ struct hal_sim_diag {
 	uint32_t con;          /* SIM_CON with reset high */
 };
 void hal_sim_diag(struct hal_sim_diag *out);
+/* The card's clock stopped at a level, and the module with it. Only what the card allows, and 1860
+ * clocks after its last answer at the earliest. No other call but the start, an activation or the
+ * deactivation until it runs again; start returns when the card takes a command. */
+void hal_sim_clock_stop(bool high);
+void hal_sim_clock_start(void);
 /* The card's deactivation, the stock's (doc/hw/sim.md fact 8): reset low, the clock, the I/O
  * line and the supply off, the interface off. */
 void hal_sim_off(void);

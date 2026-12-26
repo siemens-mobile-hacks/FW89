@@ -43,9 +43,13 @@ While a headset is in and is being followed, `accessory_headset()` reads only th
 (facts 9, 10): its unplug line and its button's, and never the whole code. A headset that was last looked at more
 than a second ago is matched against the table again, since another accessory may be in its place.
 
-The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable or boot
-box, which keeps the phone awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (whether
-this can be a USB cable). `accessory_usb_confirm()` then drives AC_TX low for 10 ms to tell a USB
+The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable, boot box or
+an unknown accessory that holds AC_RX high as an idle transmitter does, any of which keeps the phone
+awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (whether
+this can be a USB cable). A character arriving pulls AC_RX low: the EL71's data cable then has no code and a
+boot box reads as nothing plugged in. So a UART peer is gone only after 100 ms without its code, and an
+OBEX session's cable only after two such readings without a character in between.
+`accessory_usb_confirm()` then drives AC_TX low for 10 ms to tell a USB
 cable from a serial one (fact 12); the S75 needs no such question. It is the only time FW89 takes
 AC_TX from the console.
 

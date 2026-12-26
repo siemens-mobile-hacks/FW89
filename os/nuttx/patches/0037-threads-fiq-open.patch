@@ -1,0 +1,23 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+arm: threads start with FIQ open in FW89's flash images.
+
+Why: the watch over masked interrupts is an FIQ (os/nuttx/arch/pmb887x/pmb887x_timer.c). A RAM
+boot keeps it masked: its code and stacks may be paged.
+
+--- a/arch/arm/src/arm/arm_initialstate.c
++++ b/arch/arm/src/arm/arm_initialstate.c
+@@ -138,7 +138,11 @@
+    * supervisor-mode.
+    */
+ 
++#  ifdef CONFIG_FW89_RAMBOOT
+   cpsr                   = PSR_MODE_SYS | PSR_F_BIT;
++#  else
++  cpsr                   = PSR_MODE_SYS;
++#  endif
+ #endif
+ 
+   /* Enable or disable interrupts, based on user configuration */

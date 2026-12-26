@@ -13,7 +13,9 @@ against the stock firmware in the same run. No data cable (--accessory none) in 
      Each: at least SCCU_PCT % of it in the SCCU sleep, at most one abandoned sleep (or one in
      ABANDONED_PER), layer 1 slept once per paging period and decoded every own paging block (at
      least PAGING_PCT % of the periods, none with a bad CRC or lost), layer 1's timing and AFC
-     updates once per period, the PMIC watchdog toggled within the emulator's window (372 ms to
+     updates once per period, the neighbours measured at every other block or more, the receiver's
+     supply (PM_RF2_EN) low for RF_OFF_PCT % of the time on the EL71 and S75 and never low on the
+     S68 (doc/hw/gsm-l1-rf.md fact 56), the PMIC watchdog toggled within the emulator's window (372 ms to
      2954 ms, doc/hw/watchdog.md) all through, no restart, and the time kept: the RTC and the
      system clock moved alike (within TIME_SLACK_S), the STM's stops made up for (hal/stm.h).
   3. key: a key with the screen off ends a sleep and turns the screen on ("powerd: screen on").
@@ -48,21 +50,27 @@ ON_MS = 300000
 SCCU_PCT = 50
 PAGING_PCT = 90
 TIME_SLACK_S = 2
+RF_OFF_PCT = 85
+RF_KEPT_ON = ('s68',)
 # The stock's way out handles a CPU clock that doesn't stop (doc/hw/clocks.md fact 33); about one
 # sleep in 3500 ends so since the OS timers bound the sleeps (cause not traced): one per soak, or
 # one per ABANDONED_PER sleeps, is allowed.
 ABANDONED_PER = 1000
-WDOG_MIN_S, WDOG_MAX_S = 0.372, 2.954
+# The stock's own longest gap is 2.2035 s; what the PMIC takes beyond it isn't known (watchdog.md
+# facts 16, 21).
+WDOG_MIN_S, WDOG_MAX_S = 0.372, 2.21
 FRAME_S = 60 / 13 / 1000
 
 TRACE = re.compile(r'\[\s*([\d.]+)\] \[(\w+)\]\s+(READ|WRITE)\[\d\] ([0-9A-F]{8}): ([0-9A-F]{8})')
 SCCU_TDMINI, SCCU_TDMOUT, SCCU_SCCTRL = 'F4600014', 'F4600018', 'F460002C'
+PM_RF2_EN = 'F43000E8'
 PM_WADOG = 'F4300118'  # DSPOUT1 on the EL71, S75 and S68 (doc/hw/watchdog.md fact 14)
 SLEEP = re.compile(r'sleep: sleeps=(\d+) early=(\d+) abandoned=(\d+) missed=(\d+) dma=(\d+) '
                    r'frames=(\d+) longest=(\d+) ms=(\d+)')
 L1 = re.compile(r'sleep: l1 drx=(\d) plan=(\d) period=(\d+) si3_period=\d+ block=\d+ page_mode=\d '
                 r'blocks=(\d+) decoded=(\d+) crc_bad=(\d+) lost=(\d+) bcch=\d+ sleeps=(\d+) frames=(\d+) '
-                r'timing_moves=(\d+) timing_moved=(-?\d+) afc_updates=(\d+) early1=(\d+) early2=(\d+)')
+                r'timing_moves=(\d+) timing_moved=(-?\d+) afc_updates=(\d+) early1=(\d+) early2=(\d+) '
+                r'rounds=(\d+) rf_off=(\d+) rf_off_frames=(\d+)')
 CPU_MS = re.compile(r'cpu-info: governor=\w+ ms=(\d+)')
 CPU_SCCU = re.compile(r'cpu-info: level=sccu sleeps=\d+ early=\d+ frames=\d+ ms=\d+ pct=(\d+)')
 TIME = re.compile(r'time: now=(\d+) rtc=(\d+)')
@@ -101,7 +109,8 @@ class Console:
                 'period': int(l1[3]), 'blocks': int(l1[4]), 'decoded': int(l1[5]),
                 'crc_bad': int(l1[6]), 'lost': int(l1[7]), 'l1_sleeps': int(l1[8]),
                 'moves': int(l1[10]), 'moved': int(l1[11]), 'afc': int(l1[12]),
-                'early1': int(l1[13]), 'early2': int(l1[14])}
+                'early1': int(l1[13]), 'early2': int(l1[14]),
+                'rounds': int(l1[15]), 'rf_off': int(l1[16]), 'rf_off_frames': int(l1[17])}
 
     def cpu(self):
         text = self.send('fw89 cpu-info', r'cpu-info: request [^\r\n]*\r?\n') or ''
@@ -203,7 +212,7 @@ def stock(a, base, name):
     return out
 
 
-def soak(c, trace, label, ms, st):
+def soak(c, trace, board, label, ms, st):
     """One soak of ms phone time from now; the failures."""
     failures = []
     t0 = c.time()
@@ -240,6 +249,13 @@ def soak(c, trace, label, ms, st):
           f'early1={after["early1"] - before["early1"]} early2={after["early2"] - before["early2"]} '
           f'wdog_toggles={len(gaps)} wdog_min={min(gaps, default=0):.3f}s '
           f'wdog_max={max(gaps, default=0):.3f}s time_drift={drift}s', flush=True)
+    levels = [(t, v >> 9 & 1) for t, mod, rw, r, v in records
+              if mod == 'GPIO' and rw == 'WRITE' and r == PM_RF2_EN]
+    low = sum(b[0] - a[0] for a, b in zip(levels, levels[1:]) if not a[1])
+    off_pct = 100 * low / (levels[-1][0] - levels[0][0]) if len(levels) > 1 else 0
+    rounds = after['rounds'] - before['rounds']
+    print(f'receiver {label}: PM_RF2_EN writes={len(levels)} low={off_pct:.1f}% rounds={rounds} '
+          f'rf_off_frames={after["rf_off_frames"] - before["rf_off_frames"]}', flush=True)
     print(f'residency {label}: fw89 {i["pct"]}% stock {st["pct"]:.1f}%', flush=True)
     if not after['drx'] or not after['plan']:
         failures.append(f'{label}: layer 1 not in DRX')
@@ -257,6 +273,13 @@ def soak(c, trace, label, ms, st):
     missed = after['crc_bad'] - before['crc_bad'] + after['lost'] - before['lost']
     if missed:
         failures.append(f'{label}: {missed} own paging blocks with a bad CRC or no result')
+    if rounds < 0.4 * decoded:
+        failures.append(f'{label}: neighbours measured at {rounds} of {decoded} blocks')
+    if board in RF_KEPT_ON:
+        if after['rf_off'] or any(not on for _, on in levels):
+            failures.append(f'{label}: the receiver was switched off; this phone keeps it on')
+    elif off_pct < RF_OFF_PCT:
+        failures.append(f'{label}: the receiver off for {off_pct:.1f} %, expected {RF_OFF_PCT} %')
     if not gaps or min(gaps) < WDOG_MIN_S or max(gaps) > WDOG_MAX_S:
         failures.append(f'{label}: the PMIC watchdog served outside its window')
     if c.log.read_bytes().count(b'fw89_main: start ') != boots:
@@ -307,14 +330,14 @@ def check(a, base):
         else:
             return failures + ['layer 1 not in DRX within 60 s']
         on_mark = c.log.stat().st_size
-        failures += soak(c, trace, 'on', min(a.soak_ms, ON_MS), st)
+        failures += soak(c, trace, a.board, 'on', min(a.soak_ms, ON_MS), st)
         if b'powerd: screen off' in c.log.read_bytes()[on_mark:]:
             failures.append('on: the screen went off')
         if c.send('fw89 powerd set backlight 5', r'powerd: set [^\r\n]*\r?\n') is None:
             return failures + ['no answer to "powerd set backlight"']
         if not emu_ok('wait', name, '--serial', r'powerd: screen off', '--timeout', 120):
             return failures + ['the screen stays on']
-        failures += soak(c, trace, 'off', a.soak_ms, st)
+        failures += soak(c, trace, a.board, 'off', a.soak_ms, st)
 
         start = c.log.stat().st_size
         emu_ok('key', name, 'up')

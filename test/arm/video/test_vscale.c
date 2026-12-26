@@ -4,7 +4,8 @@
  * rows, aligned (the assembly) and not (the C loop), with widths that leave a tail, and
  * nothing written past the row. Native and 3:2 tests also cover odd chroma widths
  * and unaligned planes in the shared 4:2:0 assembly loop. The native turn
- * covers complete and partial strips, including bottom-up source planes.
+ * covers complete and partial strips, including bottom-up source planes, and the scaled
+ * maps every row and column of the table-driven loop.
  * "bench aligned|unaligned N" scales one 320 x 240 picture to 240 x 180 N times (icount.py).
  * "bench vuy|rgb555 N SW DW" chooses the source and destination widths for 4:3 pictures.
  * "bench vuy|rgb555 N turn" turns 320 x 240 to 240 x 320 (native EL71 full screen). */
@@ -30,12 +31,14 @@ static uint32_t rnd(void) {
 	return s;
 }
 
+static int check_size(int sw, int sh, int cy, int skew, int dw, int dh, bool turn, bool bottom_up);
+
 static int check(int sw, int sh, int cy, int skew, int quarters, bool turn, bool bottom_up) {
 	int dw = sw * quarters / 4, dh = sh * quarters / 4;
-	if (turn) {
-		dw = sh;
-		dh = sw;
-	}
+	return check_size(sw, sh, cy, skew, turn ? sh : dw, turn ? sw : dh, turn, bottom_up);
+}
+
+static int check_size(int sw, int sh, int cy, int skew, int dw, int dh, bool turn, bool bottom_up) {
 	int ys = (sw + 15) & ~15, cs = ys / 2;
 	struct vscale_src s = {g_y + skew, g_u + skew, g_v + skew, ys, cs, sw, sh, 1, cy, false};
 	struct vscale_map m = {0};
@@ -149,6 +152,18 @@ int main(int argc, char **argv) {
 		for (int skew = 0; skew < 4; skew++)
 			for (int flip = 0; flip <= 1; flip++) {
 				fails += check(turned[i][0], turned[i][1], 1, skew, 4, true, flip);
+				n++;
+			}
+	/* Any other scale: enlarged with repeated rows, reduced, squeezed to 16:9 and turned. */
+	static const int scaled[][5] = {{132, 176, 240, 320, 0}, {176, 144, 240, 196, 0},
+	        {160, 120, 320, 240, 0}, {320, 240, 180, 320, 1}, {132, 176, 240, 180, 1},
+	        {320, 180, 180, 320, 1}, {322, 242, 37, 53, 0}, {322, 242, 37, 53, 1},
+	        {16, 16, 7, 9, 0}, {16, 16, 7, 9, 1}, {30, 20, 90, 60, 1}, {176, 144, 175, 144, 0}};
+	for (size_t i = 0; i < sizeof(scaled) / sizeof(scaled[0]); i++)
+		for (int skew = 0; skew < 4; skew++)
+			for (int flip = 0; flip <= 1; flip++) {
+				const int *c = scaled[i];
+				fails += check_size(c[0], c[1], 1, skew, c[2], c[3], c[4], flip);
 				n++;
 			}
 	fails += check_rgb(false);

@@ -24,6 +24,8 @@ void hal_irq_enable(int irq);
 void hal_irq_disable(int irq);
 /* HAL_IRQ_PRIO_MIN..MAX; a higher number is served first. Returns 0 or a negative value. */
 int hal_irq_set_prio(int irq, int prio);
+/* The calling thread's id. */
+int hal_os_thread_id(void);
 /* Masks IRQ (not FIQ) on this core and returns the previous state. */
 hal_irqstate_t hal_irq_save(void);
 void hal_irq_restore(hal_irqstate_t state);

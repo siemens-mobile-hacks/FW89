@@ -833,6 +833,58 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
 
+    def test_mask_over_direct_pictures(self):
+        path = WORK / 'over.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=1',
+                   '-c:v', 'h263p', '-g', '12', '-bf', '0', str(path))
+        r, kv = run('over', path)
+        self.assert_clean(r)
+        self.assertEqual(kv['sent'], '1 1 1', r.stdout)
+        self.assertEqual(kv['beside_refused'], '1')
+        self.assertEqual(kv['wrong'], '0')
+        self.assertEqual(kv['restored'], '1')
+
+    def test_late_h263_stays_in_motion(self):
+        # A fifth over budget: every picture decoded is shown, and the prediction chain goes on
+        # while it is less than 2 s late, with the next key 10 s away or one second.
+        for gop in (25, 250):
+            with self.subTest(gop=gop):
+                path = WORK / f'late-h263-{gop}.mkv'
+                if not path.exists():
+                    ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=6',
+                           '-c:v', 'h263p', '-g', str(gop), '-bf', '0', '-b:v', '380k', str(path))
+                kv, _, frames = self.play(path, '--delay', '48', '--limit', '15000')
+                self.assertEqual(kv['dropped'], '0')
+                self.assertGreater(len(frames), 30)
+                start = frames[0][0]
+                for (_, a, _, _), (t, b, _, _) in zip(frames, frames[1:]):
+                    if b - a > 1000:
+                        self.assertGreater(t - start - a, 1500, (a, b))
+                        break
+
+    def test_late_h263_with_a_slow_conversion(self):
+        # Showing takes over half the time of decoding, so some decoded pictures are dropped, but
+        # not all of those over 250 ms late.
+        path = WORK / 'late-h263-show.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=6',
+                   '-c:v', 'h263p', '-g', '25', '-bf', '0', '-b:v', '380k', str(path))
+        kv, _, frames = self.play(path, '--delay', '90', '--show', '50', '--limit', '15000')
+        self.assertGreater(len(frames), int(kv['decoded']) * 2 // 5)
+
+    def test_small_h263_shows_all_it_decodes(self):
+        # The size of a phone log that lost half its decoded pictures. A stall makes it late, but
+        # decoding and showing fit into the time of a picture.
+        path = WORK / 'small-h263.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=132x176:rate=15:duration=5',
+                   '-c:v', 'h263p', '-g', '15', '-bf', '0', '-b:v', '300k', str(path))
+        kv, _, frames = self.play(path, '--delay', '12', '--show', '12', '--stall', '1100', '240',
+                                  '--limit', '15000')
+        self.assertLessEqual(int(kv['dropped']), 1)
+        self.assertGreater(len(frames), 40)
+
     def test_recover_after_stall(self):
         # Force keys-only playback after the decoder has measured an 800 ms
         # key interval. Twelve keys would outlast the rest of this clip.
@@ -846,7 +898,8 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertLess(int(kv['decoded']), 80)
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
-                self.assertGreater(max(b - a for a, b in zip(shown, shown[1:])), 1000)
+                # It did skip a whole key interval.
+                self.assertGreaterEqual(max(b - a for a, b in zip(shown, shown[1:])), 800)
                 self.assertGreater(sum(ms >= 3500 for ms in shown), 24)
 
     def test_h263_coefficients(self):

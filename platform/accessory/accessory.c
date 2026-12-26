@@ -11,6 +11,7 @@
 #include <board.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
+#include <hal/stm.h>
 #include <platform/accessory.h>
 
 #define IN (HAL_GPIO_MANUAL | HAL_GPIO_ENAQ)
@@ -97,6 +98,25 @@ static bool matches(const struct code *c, uint32_t l) {
 	       level(c->rts, tx) == !!(l & ACCESSORY_RTS) && level(c->dcd, tx) == !!(l & ACCESSORY_DCD);
 }
 
+/* Whether a UART peer's code matches. A code no accessory here has, with AC_RX high, counts too
+   when unknown is set: only a peer's idle transmitter holds the line up. */
+static bool uart_code(uint32_t l, bool unknown) {
+	const bool s75 = fw89_board_is(FW89_PHONE_S75);
+	const struct code *codes = s75 ? codes_s75 : codes_other;
+	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
+	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+	bool known = false;
+
+	for (size_t i = 0; i < n; i++) {
+		if (!matches(&codes[i], l))
+			continue;
+		if (codes[i].uart)
+			return true;
+		known = true;
+	}
+	return unknown && !known && (l & ACCESSORY_RX);
+}
+
 enum accessory_usb_path accessory_usb_sample(void) {
 	uint32_t handshake = ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD, l = accessory_lines();
 
@@ -105,7 +125,7 @@ enum accessory_usb_path accessory_usb_sample(void) {
 		return (l & (handshake | ACCESSORY_RX)) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
 	if (!(l & handshake) && !(l & ACCESSORY_RX) == !(l & ACCESSORY_TX))
 		return ACCESSORY_USB_CANDIDATE;
-	return accessory_uart_peer() ? ACCESSORY_USB_WAIT : ACCESSORY_USB_UNKNOWN;
+	return uart_code(l, false) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_UNKNOWN;
 }
 
 bool accessory_usb_confirm(void) {
@@ -119,17 +139,28 @@ bool accessory_usb_confirm(void) {
 	return follows;
 }
 
-bool accessory_uart_peer(void) {
-	uint32_t l = accessory_lines();
-	const bool s75 = fw89_board_is(FW89_PHONE_S75);
-	const struct code *codes = s75 ? codes_s75 : codes_other;
-	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
-	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+/* A character on AC_RX pulls it low, which reads as another code (the EL71's data cable) or as
+   nothing plugged in (the boot box). */
+#define PEER_GONE_US 100000u
 
-	for (size_t i = 0; i < n; i++)
-		if (codes[i].uart && matches(&codes[i], l))
-			return true;
-	return false;
+bool accessory_uart_peer(void) {
+	static bool peer, missing;
+	static uint32_t missing_us;
+
+	if (uart_code(accessory_lines(), true)) {
+		peer = true;
+		missing = false;
+		return true;
+	}
+	if (!peer)
+		return false;
+	uint32_t now = hal_stm_us();
+	if (!missing) {
+		missing = true;
+		missing_us = now;
+	}
+	peer = now - missing_us < PEER_GONE_US;
+	return peer;
 }
 
 enum accessory_kind accessory_detect(void) {

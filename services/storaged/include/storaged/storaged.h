@@ -52,6 +52,7 @@ struct storaged_card {
 	uint32_t blocks;       /* 512-byte blocks */
 	uint32_t generation;   /* changes with every card inserted */
 	uint32_t clock_hz;
+	uint32_t id; /* of the card itself: the same whenever this one is in */
 	uint8_t mmc; /* an MMC, RS-MMC or MMCmobile card */
 };
 

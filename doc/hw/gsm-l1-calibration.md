@@ -44,7 +44,7 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 |---|---|---|---|---|
 | 40 | **The block.** `dsp_load_start_parameters_and_boot` A09852CA asks for EELITE block 0x41 (65) with `GetEELiteBlockInfo`: version 6 and size 0x18, else outside service mode the stock stops (pickoff 0xB, 0xC or 0xD; in service mode it keeps the default table). Found: `DAT_a8ea30bc` points at the block, or at the default table A0C499D8 (ten zero words, then 250, 250: the amplitudes). Then it boots the DSP. | el71 | Ghidra A09852CA; bytes A0C499D8 | from stock code |
 | 41 | **The words.** `dsp_modu_init(band)` A0A74CAC (command 2, pipe 0) writes, as MODU_INIT's nine parameters: IOFFS, QOFFS = the block's words 2·band + 2 and 2·band + 3 for band 0–2 (GSM 900, DCS 1800, PCS 1900), and for any other band (GSM 850) the words 0 and 1; IAMP, QAMP = words 8, 9; GMSK_FREQ = word 10; DUMMY = 0x15; IQ_SETUP = `dsp_get_iq_setup` A09847F0 (A8EA2F78; 0 at the first MODU_INIT, 1 after the I/Q swaps, as T-EL71-IDLE shows); UNK8 = word 11; and the constant 8. | el71 | Ghidra A0A74CAC, A09847F0 | from stock code; the trace's values match the block |
-| 42 | **When.** Band 0 with the set-up (`dsp_initialize_runtime_0801` A0985180 calls it with 0 after the thirteen DEC_INITs, then RF_ADAPT), and again after the I/Q swaps (`dsp_apply_iq_swaps_and_modu_init` A0984738, with IQ_SETUP 1). On a change of band the hook `rf_apply_band_modulator_settings` A0BADF62 (reached through the pointer at A0BADD94 in the callback A0BADABA) sends the I/Q swap for the band and `dsp_modu_init_for_band` A09847F6: MODU_INIT again when the byte at A8EF444C + 3 (the band, the same order as fact 18) differs from the one sent last (A8EA2F34). The band's I/Q swap 1 and 2 are A8EA2F70 + band and + 2 + band (`dsp_iq_swap_1_for_band` A09847B8, `dsp_iq_swap_2_for_band` A0984786). | el71 | Ghidra A098519E, A0984738, A0BADF62, A09847F6, A09847B8 | from stock code |
+| 42 | **When.** Band 0 with the set-up (`dsp_initialize_runtime_0801` A0985180 calls it with 0 after the thirteen DEC_INITs, then RF_ADAPT), and again after the I/Q swaps (`dsp_apply_iq_swaps_and_modu_init` A0984738, with IQ_SETUP 1). A dedicated channel's activation (A0BADABA) sets the first INT1's callback: on entry from the cell (and a handover's, A0BB05A2) `dsp_modu_init_for_band` A09847F6, at an assignment from another channel `rf_apply_band_modulator_settings` A0BADF62, which sends the band's I/Q swap 1 before it. The way back to the cell calls A09847F6 too (A0B1999C, A0BAE774); no packet channel's schedule does. A09847F6 sends MODU_INIT again when the byte at A8EF444C + 3 (the band, the same order as fact 18) differs from the one sent last (A8EA2F34). The band's I/Q swap 1 and 2 are A8EA2F70 + band and + 2 + band (`dsp_iq_swap_1_for_band` A09847B8, `dsp_iq_swap_2_for_band` A0984786), 1 for every band. | el71 | Ghidra A098519E, A0984738, A0BADF62, A09847F6, A09847B8 | from stock code |
 | 43 | **The blocks in three flashes** (`tools/re/eelite_dump.py`, a port of `eelite.c`; values read, not kept): EL71v45, S75v40lg1 and S68v52 all have EELITE 65 version 6, 24 bytes. EL71v45's three band pairs are equal and are the I/Q offsets of T-EL71-IDLE; the S75's are another, and its UNK8 differs too. So one table can't serve every phone. | el71, s75, s68 | the three flashes | from flash data |
 
 FW89: `third_party/siegsm/platform/gsm-l1/l1_modu_cal.[ch]` holds the block's check
@@ -52,7 +52,9 @@ and the word selection (pure, for `test_l1_modu.c`); `l1_dsp.c` reads the block 
 `l1_find_blocks()` at the layer's start and refuses to start layer 1 without it (−ENOENT,
 −EINVAL; the log says `gsm-l1: EELITE 65 unusable`), as the stock stops. The first two
 MODU_INITs carry band 0's pair; after a search `l1_dsp_rearm_modulator(band)` sends the one of
-the cell's band. Host test `test_l1_modu_<board>`: the word selection on a built block, and with
+the cell's band. `l1_dsp_modulator_band()` follows the dedicated channel's band and the cell's at INT1, behind the
+BB_OFF or IDLE that ended the other, and sends it again when it differs from the last one's; the
+channel starts once the DSP has taken it. Host test `test_l1_modu_<board>`: the word selection on a built block, and with
 `FW89_FULLFLASH_<BOARD>` the phone's own block (version 6, 24 bytes, found by `eelite_find`).
 
 ### MODU_INIT constants by transmitter
@@ -163,6 +165,7 @@ was read from the flash with objdump (Thumb). Layouts and rules only; the values
 | 37 | **The build** (`FUN_a0a76fc8`, from A0984CB6): clears 11 windows × 16 u16 at DAT_A8EF4B04; per slot window 3·slot the rising DAC values and 3·slot + 1 the falling, each APC[modulation × 205 + profile index]; multislot adds window 3k + 2 through blocks 12–14. A0984CB6 keeps each slot's top index (byte 15) at TCM 0x31AF. | el71 | Ghidra | from stock code |
 | 38 | **The model against the traces** (FW89's `l1_txpwr.c` on the flash's own blocks): the stock's ramp RAM equals FW89's ramp for EL71 DCS 512 PCL 5 (set 1, map flag bit 15 only), EL71 GSM 900 ARFCN 30 PCL 5 (set 1, flags 15 and 14 and 12: the channel's correction changes the top; set 0 would give another top value) and S75 DCS 512 PCL 5 (one set), always with **temperature state 0** and on GSM 900 battery state 1 or 2 (the same profile there). State 0 there comes from the stock's reading of 243.0 K in that emulator build; at the emulator's default input a correct reading is about 22 °C, state 1. `tx_power_test.py` therefore sets the input to what the stock reads. | el71, s75 | T-G6-EL71, T-G6-EL71-G30, T-G6-S75 | verified (trace) |
 | 47 | **Power change boundary.** [TS 45.008 §§4.7 and 8.4.1](https://www.etsi.org/deliver/etsi_ts/145000_145099/145008/09.02.00_60/ts_145008v090200p.pdf#page=54) starts the SDCCH/4 report at FN modulo 102 = 37 and SDCCH/8 at 12 regardless of subchannel. TCH/F uses 13 × TN modulo 104. The nominal step is 2 dB per 60 ms. See the [stock preparation frames](gsm-l1.md#sacch-power-and-timing-orders-on-el71) for the per-channel timing in the driver. A new channel takes its ordered level immediately. On the Osmocom test network the EL71 got successive levels 7 through 15 in SACCH, and the uplink headers followed. This verifies the orders and signalling only. | el71 | TS 45.008; serial trace | standard and serial trace |
+| 48 | **Block 28 (0x1C) replaces the sensors.** `tx_power_load_calibration` (A0A76E5C) keeps its address (A8EF4B00) without looking at its version or size. When it is there, byte 1 is the set (fact 35; for the map and the profiles only with two sets, A0A76FE2) and byte 0 other than 0 takes the high nibble of block 7's correction, 0 the low one (fact 32, A0A77446); neither the slider nor RF_ANT_DET is read. None of the flashes seen has the block. FW89 (`l1_txpwr.c`) reads it the same way; with only one set it stays with set 0, and it doesn't transmit when byte 1 is above 1 or the block is shorter than two bytes, where the stock would read past block 7. | el71 | Ghidra, the addresses given | from stock code |
 
 Traces (not kept; rerun with `tools/emu/emu.py start <name> --device siemens-<board> --flash <flash>
 --accessory data-cable --trace-io TPU,RF --trace-time [--gsm-arfcn 30]`): T-G6-EL71 (EL71v45, DCS
@@ -257,14 +260,16 @@ From the EL71 v45's code (Ghidra), in FW89's `l1_level.c`, `l1_camp.c`, `l1_tch.
   been sent, so there it counts only from quality 0x17C up (word 0x8F × 0x7777 >> 16; A0BAE12E). A
   burst below it stays out of the gain's mean too, but still counts towards the fourteen. An
   SDCCH block has one RXLEV for both (A0BAE330).
+- **PWRC.** Where the cell options say PWRC (`l1_set_pwrc_mask` A0BAE11C, mask A8F43588) and the
+  channel's carrier list holds two or more (mask A8F43586, set at the start A0BADA48 and at an
+  assignment A0BADC6C), the bursts on the BCCH carrier stay out of both totals, SDCCH and traffic
+  channel alike: that carrier keeps its full power. The gain, the timing and the frequency still get them
+  (A0BAE12E). FW89 takes PWRC from the SI3 layer 1 reads, and on a channel from its SI6.
 
 FW89 differs from the stock here:
 
 - A hopping channel's second gain uses the correction of the carrier just received, not the hopping
   list's average. The gain is the same within the spread of the channel corrections.
-- With hopping and PWRC the stock leaves the BCCH carrier's bursts out of the measurement (A8F43586,
-  A8F43588). FW89 doesn't read PWRC.
-- The camp's own monitors and RXLEV stay at the fixed gain ([RF fact 22](gsm-l1-rf.md)).
 - The S68 keeps its fixed gains and uncalibrated levels.
 
 ## Packet uplink power

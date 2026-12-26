@@ -146,25 +146,48 @@ static void words(void) {
 	type("<");
 	assert(!w.open && e.cur == 4);
 
-	/* The word before counts only with blanks alone between it and the next. */
+	/* What is before the cursor, from the text alone. */
 	static const struct {
-		const char *keys;
-		bool counts;
-	} parted[] = {{"46631", true}, {"466311", true}, {"4663h51", false}, {"466301", false},
-	        {"01466301", false}};
+		const char *text, *before;
+	} parted[] = {{"", "."}, {"  \n", "."}, {"good ", "good"}, {"good  \n ", "good"},
+	        {"GOOD ", "good"}, {"goodgood ", "goodgood"}, {"\"good ", "good"}, {"-good ", "good"},
+	        {"good. ", "."}, {"good? ", "."}, {"good… ", "."}, {"so: ", "."}, {"good, ", ","},
+	        {"good; ", ","}, {"good5 ", "*"}, {"5good ", "*"}, {"5 ", "*"}, {"good) ", "*"},
+	        {"I'm ", "i'm"}, {"DON’T ", "don't"}, {"'tis ", "tis"}, {"' ", "*"}, {"é ", "*"},
+	        {"Привет ", "привет"}, {"Ёж ", "ёж"}, {"приветgood ", "*"}, {"good", "*"},
+	        {"abcdefghijklmnopqrstuvwxyz ", "*"}};
 	for (unsigned i = 0; i < sizeof(parted) / sizeof(parted[0]); i++) {
-		begin("a ");
-		type(parted[i].keys);
-		assert(!strcmp(t9w_previous(&w, &e, e.cur), "good") == parted[i].counts);
+		char before[T9_BYTES];
+		begin(parted[i].text);
+		t9w_before(&e, e.cur, before);
+		if (strcmp(before, parted[i].before))
+			printf("\"%s\": %s\n", parted[i].text, before);
+		assert(!strcmp(before, parted[i].before));
 	}
-	begin("\"");
-	type("46631");
-	assert(!strcmp(t9w_previous(&w, &e, e.cur), "good"));
-	assert(!*t9w_previous(&w, &e, e.cur - 1));
-	begin("");
-	type("46631");
-	mt_insert(&e, "goodgood ");
-	assert(!*t9w_previous(&w, &e, e.cur));
+
+	/* Without a pair of its own: the dictionary's, or the commonest words. English "I" is one. */
+	assert(!fw89_t9_delete(NULL));
+	t9_next("qzx", false, &c);
+	assert(c.count >= 3);
+	struct t9_choices any = c;
+	t9_next("*", false, &c);
+	assert(c.count == any.count && !strcmp(c.word[0], any.word[0]));
+	t9_next("привет", false, &c);
+	assert(c.count == any.count && !strcmp(c.word[0], any.word[0]));
+	t9_next("i'm", false, &c);
+	assert(c.count && strcmp(c.word[0], any.word[0]));
+	/* Learned after an apostrophe, apart from the same letters without one. */
+	t9_learn("we're", "zebra");
+	t9_learn("qzx", "i");
+	t9_next("we're", false, &c);
+	assert(!strcmp(c.word[0], "zebra"));
+	t9_next("were", false, &c);
+	assert(strcmp(c.word[0], "zebra"));
+	t9_next("qzx", false, &c);
+	assert(!strcmp(c.word[0], "I"));
+	t9_learn(".", "zebra");
+	t9_next(".", false, &c);
+	assert(c.count && strcmp(c.word[0], "zebra"));
 
 	/* The mark that ends a word isn't learned with it. */
 	char learned[T9_BYTES];
@@ -225,14 +248,14 @@ int main(void) {
 	int status;
 	assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && !WEXITSTATUS(status));
 	first("3332627", true, "ёжебрат");
-	t9_next("привет", &c);
+	t9_next("привет", true, &c);
 	assert(c.count && !strcmp(c.word[0], "ёжебрат"));
 	assert(!fw89_t9_delete("Ёжебрат"));
-	t9_next("привет", &c);
+	t9_next("привет", true, &c);
 	assert(c.count && !strcmp(c.word[0], "как"));
-	t9_next("как", &c);
+	t9_next("как", true, &c);
 	assert(c.count && !strcmp(c.word[0], "дела"));
-	t9_next("hello", &c);
+	t9_next("hello", false, &c);
 	assert(c.count >= 2 && !strcmp(c.word[0], "there") && !strcmp(c.word[1], "friend"));
 	assert(!fw89_t9_add("good") && !fw89_t9_add("home"));
 	first("4663", false, "home");
@@ -241,7 +264,7 @@ int main(void) {
 	assert(!fw89_t9_delete(NULL));
 	char word[T9_BYTES];
 	assert(!fw89_t9_word(0, word, sizeof(word)));
-	t9_next("hello", &c);
+	t9_next("hello", false, &c);
 	assert(c.count && !strcmp(c.word[0], "how"));
 
 	assert(!fw89_t9_add("goodbye"));

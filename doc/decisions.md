@@ -1194,18 +1194,16 @@ images with the older header version. `[flash] image_into_apps` lets the EL71's 
 past the fw region. Where `/data` starts is the user's choice ([D154](#d154-the-user-chooses-how-much-flash-applications-get)). See
 [storage.md](storage.md#flash-maps-of-the-newsgold-phones).
 
-## D137. The AFC loop is the stock's, in the search and the idle camp
+## D137. The AFC loop and the downlink timing are the stock's
 
 FW89 runs the stock's frequency loop, with its gains and schedule, in the search, the idle camp, the
-access and the dedicated channels; the packet channel holds the AFC
-([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 36–52). The idle camp also tracks downlink timing
-([hw/gsm-l1.md](hw/gsm-l1.md) fact 26) and measures neighbours in the stock's rounds (fact 30).
+access, and the dedicated, traffic and packet channels ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 36–55).
+The idle camp and the channels also track downlink timing ([hw/gsm-l1.md](hw/gsm-l1.md) facts 26–27), and
+neighbours are measured in the stock's rounds (fact 30).
 
 - **The start value's learning writes EEFULL 5439 +0x34, 16 bytes** (the sample count and four sums), the
   second exception to "EEFULL is never written". The block must be version 1 of 0x5C bytes with every
   other byte as loaded; on any mismatch nothing is written and the failure is logged.
-- Not followed, because the stock's inputs or channel mapping are not identified: state 0x0F with its
-  fast step, the packet state 0x11, and the dedicated and packet timing variant.
 - The emulator models no AFC ([emu-gaps](emu-gaps/2026-12-06-afc-no-effect.md)), so only a phone can
   confirm the loop. Its log lines are in every build for that reason.
 
@@ -1232,8 +1230,11 @@ to it. [camera.md](camera.md)
   cursor at the end of the text, where the stock's do nothing.
 - The dictionaries are packages (`t9en`, `t9ru`) read in place from flash; without one the editor falls
   back to multi-tap. RAM builds without an apps area link the tables; the S66's have none.
-- Only words typed and confirmed in a predictive editor are learned, never existing messages: 128 words
-  and 128 pairs at most, saved when an editor closes, so a power loss while editing loses the latest.
+- The next word follows from the text before the cursor, however that got there; at a sentence's start,
+  in an empty text and after a word without pairs, the language's commonest words are offered.
+- Only words typed and confirmed in a predictive editor are learned, never existing messages, though a
+  pair may begin with a word that was there: 128 words and 128 pairs at most, saved when an editor
+  leaves the screen, so a power loss while editing loses the latest.
 
 See [ui/README.md](ui/README.md#predictive-text-t9).
 
@@ -1502,3 +1503,92 @@ SGOLD2 phone's converter was found to give more. The stock's own apps record 8 k
   there, 8 kHz is still in the driver.
 
 Details: [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md), "Microphone" and "To test on a phone".
+
+## D158. A mark in the RTC says where the phone was when nothing could be written
+
+A hang or a crash leaves a report in EXIT. A phone that stops on the bus or never wakes from deep sleep can
+write nothing, and the PMIC then cuts the power. The RTC's ALARM register is the one free word that is
+expected to outlive that, so it holds what the phone was doing, and the next start puts that into the Exit
+log.
+
+- **An alarm comes first.** While one is armed, or while the clock was never set, there is no mark.
+- **The stock isn't disturbed:** to it, any value but its marker only says that the clock is set.
+- **Not proven on a phone:** that the register survives the cut is known from the stock's code only.
+
+Details: [logs.md](logs.md), [hw/rtc.md](hw/rtc.md) ("The mark").
+
+## D159. The accepted PIN is given to the SIM again after a reset
+
+**Decision (owner, 2026-12-26):** when the SIM has to be reset while the phone runs, the driver sends it the
+PIN the user typed before, without asking. Only to the same card (its ICCID), and only while all three tries
+are left. In every other case the user is asked, and no PIN is ever sent that the user didn't type.
+
+## D160. Copying onto a name that is taken asks first, and nothing is deleted before its copy is stored
+
+**Decision (owner, 2026-12-26: write into, replace or cancel):**
+
+- A folder onto a folder can be written into; then each file that exists in both places is replaced,
+  skipped or kept beside the other, one by one or all.
+- **Replacing** copies beside the old one, swaps the names and only then deletes it, since `rename()` never
+  replaces ([D28](#d28-files-are-replaced-safely-and-nuttx-is-changed-only-by-small-build-time-patches)). If
+  there is no room for both, the user is told before anything is deleted.
+- **Back or the app switcher at the question stops the copy.** What is already copied into a folder stays.
+- A move to the other drive deletes only originals whose copy is stored and that didn't change meanwhile.
+
+Details: [ui/README.md](ui/README.md).
+
+## D161. What the SIM can't tell doesn't block calls; what it told does
+
+As in the stock, a SIM that can't say whether fixed dialling is on counts as one with it off. Once it has
+said so, only numbers that begin with an entry of its list can be reached, by call, message or code, and
+nothing at all until the list is read.
+
+- **FW89's own:** files that couldn't be read are read again a few times. The stock doesn't try again.
+- `**05*` (unblocking) is refused unless the PIN is blocked: each wrong use costs one of ten tries.
+
+Details: [gsm.md](gsm.md).
+
+## D162. Where SMS, USSD and Toolkit leave room, FW89 chooses
+
+- A message that failed for a passing reason is sent up to twice more, marked as a repeat, so that the
+  receiver's network can drop a second copy.
+- The IMEISV's last two digits are FW89's release, not a Siemens version.
+- A new mailbox notice is shown only for news. One tape icon stands for all of the SIM's mailboxes.
+- The SIM's provider isn't shown below the network's name when both are spelled the same.
+- The SIM's poll interval is followed up to 255 s.
+
+Details: [gsm.md](gsm.md).
+
+## D163. The receiver is off between paging blocks only where the stock does it
+
+The EL71 and the S75 switch the receiver's supply (PM_RF2_EN) off between their paging blocks and between
+searches. The E71 and the S68 keep it on, and the S66 wasn't seen switching it, so FW89 keeps it on there
+([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) fact 56). The saved current isn't measured, and a phone has yet to show
+that no page is missed.
+
+Details: [sleep.md](sleep.md).
+
+## D164. A late H.263 picture is shown, and its decoder gets the CPU's data TCM
+
+- Every H.263 picture is needed for the next, so dropping out of the chain means a still picture until a key
+  picture comes, often seconds. The player stays in the chain until it is 2 s late. Late pictures are
+  shown when that costs little, and otherwise at least every 100 ms.
+- The 8 KB of data TCM belong to the video decoder while it plays (`platform/fastmem.h`). They are tested each
+  time they are taken; without them the decoder uses ordinary memory.
+- Which rate the phone reaches is estimated from its logs, not shown: the emulator prices memory differently.
+
+Details: [video.md](video.md).
+
+## D165. The list of Java programs is kept on the phone, and the folders decide
+
+Apps shows Java programs in its first frame. The image keeps their list in the cache folder, one file for
+the phone and one for the card last used, tied to that card's own ID.
+
+- **No folder says when its contents changed,** neither on FAT nor on sieffs. So every `.jar` and `.jad` is
+  compared by path, size and time, at start, when a card comes in, when Apps comes to the front and after
+  every change FW89 makes itself. Only a program that differs is read again.
+- **A time that may be wrong doesn't count:** with the clock not set, or within the seconds the file
+  system rounds to, the program is read again.
+- A damaged file or another card's is never shown.
+
+Details: [java.md](java.md).

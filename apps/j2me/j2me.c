@@ -466,9 +466,27 @@ static const char *const scale_words[] = {"fit", "smooth", "integer", "fill", "o
 static const char *const platform_words[] = {"auto", "fw89", "siemens"};
 #define N_PLATFORMS (sizeof(platform_words) / sizeof(platform_words[0]))
 
-/* The jars Apps lists: how many. */
-static int scan(struct java_jar **jars) {
-	return jars_scan("", false, NULL, jars);
+struct named {
+	const char *name; /* NULL: all of them are printed */
+	struct java_jar jar;
+};
+
+static int look(void *ctx, const char *path, bool folder) {
+	struct named *w = ctx;
+	(void)folder;
+	if (!jar_describe(&w->jar, path, NULL))
+		return 0;
+	if (w->name)
+		return strcmp(w->jar.name, w->name) == 0;
+	printf("j2me: %s %s %s\n", (const char *)w->jar.name,
+	        w->jar.kind == JAR_MIDLET ? "MIDlet" : "CLDC", (const char *)w->jar.main);
+	return 0;
+}
+
+/* Looks through the folders of the phone and the card: 1 once look() found the one it wants. */
+static int look_through(struct named *w) {
+	int ret = jars_walk(FW89_DIR_DATA, false, look, w);
+	return ret == 1 ? ret : jars_walk(FW89_DIR_CARD, false, look, w);
 }
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
@@ -479,12 +497,8 @@ static int scan(struct java_jar **jars) {
 static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	struct state *st = fw89_app_data(app);
 	if (argc == 1 && strcmp(argv[0], "list") == 0) {
-		struct java_jar *jars;
-		int n = scan(&jars);
-		for (int i = 0; i < n; i++)
-			printf("j2me: %s %s %s\n", (const char *)jars[i].name,
-			        jars[i].kind == JAR_MIDLET ? "MIDlet" : "CLDC", (const char *)jars[i].main);
-		free(jars);
+		struct named all = {0};
+		look_through(&all);
 	} else if (argc == 2 && strcmp(argv[0], "open") == 0) {
 		j2me_open(app, argv[1]);
 		printf("j2me: opened %s\n", argv[1]);
@@ -536,14 +550,8 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		printf("j2me: platform %s %s %d\n", argv[1], argv[2], ret);
 		return ret < 0 ? -1 : 0;
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
-		struct java_jar *jars, j;
-		int n = scan(&jars), i = 0;
-		while (i < n && strcmp(jars[i].name, argv[1]) != 0)
-			i++;
-		if (i < n)
-			j = jars[i];
-		free(jars);
-		if (i >= n)
+		struct named one = {.name = argv[1]};
+		if (look_through(&one) != 1)
 			return -ENOENT;
 		struct fw89_java_status js;
 		if (fw89_java_status(&js) == 0 &&
@@ -553,9 +561,9 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 			printf("j2me: FAIL %d\n", -EBUSY);
 			return -1;
 		}
-		int ret = start(st, &j);
+		int ret = start(st, &one.jar);
 		if (ret == 0)
-			printf("j2me: started %s\n", (const char *)j.main);
+			printf("j2me: started %s\n", (const char *)one.jar.main);
 		else
 			printf("j2me: FAIL %d\n", ret);
 		/* The app comes to the front, and the run's screen follows with the run's first event. */
