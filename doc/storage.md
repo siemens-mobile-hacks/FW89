@@ -284,6 +284,7 @@ says once a start that `/data` is read-only, and `statfs` has 1 in `f_fsid.val[1
   writes are.
 - **One handle writes a file at a time,** and at most 25 files are open for writing. Another is
   `EBUSY`. `umount` is refused while files are open.
+- **A file open for writing can't be deleted** (`EBUSY`), as on the stock.
 - **`rename()` never replaces a taken name** (`EEXIST`, `EISDIR`, `ENOTDIR`), on `/data` and on
   `/card`. Files asks for another name. Renaming a file to another case of its own name works.
   NuttX patch 0007 leaves this to the file system.

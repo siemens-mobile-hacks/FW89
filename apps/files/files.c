@@ -133,6 +133,8 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 	switch (err) {
 		case -ENOSPC:
 			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");
+		case -EBUSY:
+			return fw89_tr("files.err_busy");
 		case -EROFS:
 			return fw89_tr(files_drive_readonly(drive) ? "files.read_only" : "files.err_readonly");
 		case -ENAMETOOLONG:
