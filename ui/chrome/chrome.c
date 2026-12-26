@@ -20,6 +20,8 @@ static uint16_t battery_icon(enum ui_color *c) {
 		*c = UI_C_SEMANTIC_SUCCESS;
 		return FW89_ICON_BATTERY_CHARGING | FW89_ICON_FILL;
 	}
+	if (b == FW89_BATTERY_UNKNOWN)
+		return FW89_ICON_NONE;
 	if (b <= 10) {
 		*c = UI_C_STATUSBAR_CRITICAL;
 		return FW89_ICON_BATTERY_WARNING | FW89_ICON_FILL;
@@ -311,6 +313,8 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	uint16_t profile = ui_profile_icon();
 	bool alarm = ui_alarm_set();
 	bool message = ui_status.message || ui_status.message_full;
+	enum ui_color bc;
+	uint16_t bi = battery_icon(&bc);
 	if (message)
 		ui_icon(bar, FW89_ICON_ENVELOPE_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
 		        ui_status.message_full ? UI_C_STATUSBAR_CRITICAL : UI_C_STATUSBAR_FOREGROUND);
@@ -325,15 +329,14 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
 	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
-	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE) + 1);
-	if (!UI_DENSITY_COMPACT) {
+	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE) + (bi != FW89_ICON_NONE));
+	if (!UI_DENSITY_COMPACT && ui_status.battery != FW89_BATTERY_UNKNOWN) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
 		used += text_w(UI_T_CAPTION_STRONG, buf);
 	}
-	enum ui_color bc;
-	uint16_t bi = battery_icon(&bc);
-	ui_icon(bar, bi, UI_IS_STATUS, bc);
+	if (bi != FW89_ICON_NONE)
+		ui_icon(bar, bi, UI_IS_STATUS, bc);
 	if (!label)
 		return;
 	int32_t width = stats_width(bar, used);

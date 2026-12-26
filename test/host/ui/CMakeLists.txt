@@ -224,6 +224,12 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.history.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	add_test(NAME ui.battery_unknown.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/battery-unknown.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-unknown-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.battery_unknown.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.live_rows.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/live-rows.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix live-rows-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -888,23 +894,27 @@ target_link_options(test_erase_eta PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_erase_eta COMMAND test_erase_eta)
 
 # The storage questions of the installed images, with scripted keys and events.
-add_executable(test_storage_question test_storage_question.c "${FW89_ROOT}/ui/port/sgold_format.c"
+foreach(which test_storage_question test_storage_question_sgold)
+add_executable(${which} test_storage_question.c "${FW89_ROOT}/ui/port/sgold_format.c"
 	"${FW89_ROOT}/ui/port/erase_eta.c" "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
-set_target_properties(test_storage_question PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+set_target_properties(${which} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 get_target_property(dirs ui_host_el71 INCLUDE_DIRECTORIES)
-target_include_directories(test_storage_question PRIVATE "${FW89_ROOT}/ui/port" ${dirs})
-target_compile_definitions(test_storage_question PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
+target_include_directories(${which} PRIVATE "${FW89_ROOT}/ui/port" ${dirs})
+target_compile_definitions(${which} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE
 	FW89_ERASE_DRIVES)
-target_compile_options(test_storage_question PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
+target_compile_options(${which} PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
 # LVGL's default font is in the assets, which come before it.
-target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body
+target_link_options(${which} PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body
 	-Wl,--wrap=bus_call,--wrap=bus_send)
-target_link_libraries(test_storage_question PRIVATE ui_host_assets_el71 ui_host_lvgl fw89_bus
+target_link_libraries(${which} PRIVATE ui_host_assets_el71 ui_host_lvgl fw89_bus
 	Threads::Threads)
+endforeach()
+target_compile_definitions(test_storage_question_sgold PRIVATE FW89_SGOLD_FULL)
+add_test(NAME ui.test_storage_question_sgold COMMAND test_storage_question_sgold)
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)
 add_test(NAME ui.test_storage_unopened COMMAND test_storage_question unopened)
 add_test(NAME ui.test_storage_readonly COMMAND test_storage_question readonly)
-set_tests_properties(ui.test_storage_question ui.test_storage_unopened ui.test_storage_readonly PROPERTIES TIMEOUT 30 ENVIRONMENT
+set_tests_properties(ui.test_storage_question ui.test_storage_question_sgold ui.test_storage_unopened ui.test_storage_readonly PROPERTIES TIMEOUT 30 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)

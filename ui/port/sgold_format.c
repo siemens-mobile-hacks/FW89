@@ -257,10 +257,22 @@ static int run_job(void *(*job)(void *), int fd, int wdt, struct progress *p) {
 	return atomic_load(&result);
 }
 
+/* Whether FW89 can read this phone's battery at all. Without that the question asks for a full charge
+ * and the answer is taken, as before an update (D147). */
+static bool reads_battery(void) {
+#ifdef FW89_SGOLD_FULL
+	return powerd_reads_battery();
+#else
+	return true;
+#endif
+}
+
 /* Ask the monitor for a fresh reading. Never race it for the ADC. */
 static bool power_ready(struct bus *bus) {
 	struct bus_msg reply;
 	struct powerd_status status;
+	if (!reads_battery())
+		return true;
 	if (!bus || bus_call(bus, BUS_EP_POWERD, POWERD_REQ_STATUS, NULL, 0, &reply, 2000) !=
 	                    (int)sizeof(status) || reply.h.status != 0)
 		return false;
@@ -432,7 +444,11 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 			border = choose ? split[at].border : 0;
 			choose = false;
 			confirm = true;
-			show(panel, fd, keep ? "settings.resize_confirm" : "settings.drive_confirm", NULL, cancel);
+			if (reads_battery())
+				show(panel, fd, keep ? "settings.resize_confirm" : "settings.drive_confirm", NULL, cancel);
+			else
+				show(panel, fd, keep ? "settings.resize_confirm_charge" : "settings.drive_confirm_charge",
+				        NULL, cancel);
 		} else if (confirm && ev.key == FW89_KC_HASH) {
 			if (!power_ready(bus)) {
 				finished = true;

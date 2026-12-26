@@ -689,12 +689,13 @@ static void charge_pulse(bool on) {
 /* The charging screen's changing parts, in place: a rebuild would restart the pulse. */
 static void charging_update(void) {
 	char buf[24];
-	int level = ui_status.battery > 100 ? 100 : (int)ui_status.battery;
+	bool known = ui_status.battery != FW89_BATTERY_UNKNOWN;
+	int level = !known ? 0 : ui_status.battery > 100 ? 100 : (int)ui_status.battery;
 	ui_clock_text(buf, sizeof(buf));
 	lv_label_set_text(L.chg_clock, buf);
 	lv_obj_set_height(L.chg_fill, L.chg_inner * level / 100);
 	snprintf(buf, sizeof(buf), "%d %%", level);
-	lv_label_set_text(L.chg_pct, buf);
+	lv_label_set_text(L.chg_pct, known ? buf : "");
 	const char *state = level >= 100 ? "ui.charged" : "ui.charging";
 	if (ui_power.charge == POWERD_CHARGE_FAULT)
 		state = "ui.charge_fault";

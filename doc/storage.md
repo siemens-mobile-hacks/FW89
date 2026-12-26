@@ -555,6 +555,10 @@ it. After it, only a full backup brings the stock's files back.
 - **It never erases installed packages.** For a smaller application area the store first closes what
   runs and packs every record below the new border (`sdk_store_evacuate()`). If they don't fit, the
   screen says so, nothing is erased, and the choice comes back.
+- **It needs a charged battery:** a level of 0 % or a failed reading refuses it with *Check the battery*.
+  On a phone whose battery FW89 can't read at all ([hw/sgold-generic.md](hw/sgold-generic.md)) the
+  question asks to charge the phone fully first and then goes on, as an update does
+  ([D147](decisions.md)). Drive sizes does the same.
 - `/data` is always erased, also when it only gets larger.
 - It erases from the top down, the application area's former end last, and moves the border before the
   format. A cut of power at any point leaves every package, and the border where it was or at a

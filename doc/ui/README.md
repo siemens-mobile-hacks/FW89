@@ -1035,7 +1035,8 @@ From left to right:
 - the memory card while one is inserted;
 - on the EL71, the battery percentage;
 - the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
-  charging.
+  charging. On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
+  charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
 namespace) shows what the CPU did over the last second, in the caption font and the secondary
