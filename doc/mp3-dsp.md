@@ -1,13 +1,14 @@
 # MP3 synthesis on the TeakLite DSP
 
-FW89 decodes MP3 in two halves: Helix unpacks the bitstream on the ARM, and the DSP does the rest
-and usually plays the result itself. This describes the job format, direct output (which AAC and
+For a Bluetooth SBC headset FW89 decodes MP3 in two halves: Helix unpacks the bitstream on the ARM,
+and the DSP does the rest and gives the result to its SBC analysis. For the phone's own speaker and
+headset, and for video, the ARM decodes alone since 2026-12-26 ([audiod.md](audiod.md#the-outputs-queue)). This describes the job format, direct output (which AAC and
 FLAC share), the fallbacks, the DSP memory and how to test it.
 
 ## What runs where
 
-On EL71, E71, S75 and S68 the `mp3-dsp` backend is the automatic choice for MPEG-1 and MPEG-2
-layer III (D108). [Helix](../third_party/codec-helix) runs on the ARM for the bitstream: side
+On EL71, E71, S75 and S68 the `mp3-dsp` backend takes MPEG-1 and MPEG-2 layer III, and works as
+`helix-mp3` where the sound doesn't stay on the DSP. [Helix](../third_party/codec-helix) runs on the ARM for the bitstream: side
 information, scale factors and Huffman decoding. Each granule then goes to the DSP as one job.
 The DSP does **dequantization, mid/side stereo, alias reduction, the IMDCT with overlap-add,
 frequency inversion, the 32-point DCT and the polyphase window**, and returns 16-bit PCM.
@@ -97,6 +98,10 @@ holds, whose state it holds, refusals and retries.
   and repeated interruptions of PCM playback are bounded.
 
 ## Direct output
+
+Used with a Bluetooth SBC headset, whose encoder takes the DSP's sound. The phone's own speaker and
+headset use it only with `audio.dsp_decoders = 4` or `2`, for tests: the FIFO holds 25 ms, too little for
+a phone that is busy, and it saved no CPU there (["The output's queue"](audiod.md#the-outputs-queue)).
 
 audiod plays a seekable MP3 at 16, 22.05, 24, 32, 44.1 or 48 kHz without its PCM ever reaching the
 ARM: **no resampling, EQ, volume scaling or block copies there**. The conditions are an EQ that is
@@ -295,6 +300,11 @@ system's own work:
 | readback, flat EQ (`audio.dsp_decoders = 3`) | 9.3 % | 9.3 % |
 | Helix alone (`audio.dsp_decoders = 0`) | 12.8 % | 24.1 % |
 | readback, EQ on the ARM | 14.2 % | 14.1 % |
+
+These were measured without the emulator's memory timing, which makes a transfer to the DSP's shared
+memory as cheap as one to the cache. With it (`PMB887X_MEMORY_TIMING=1`), output and decoder thread
+together took 25 % with direct output, 36 % with readback and 25 % with Helix for a 320 kbit/s MP3, and
+27, 34 and 24 % for AAC: direct output saves nothing on the phone's own outputs.
 
 At 22.05 kHz the ARM paths also resample to 44.1 kHz; direct output doesn't. Direct output with the
 EQ on the DSP was not measured. The DSP was busy for 1.96 s (44.1 kHz) and 0.99 s (22.05 kHz) of

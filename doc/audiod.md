@@ -185,7 +185,7 @@ offset (a high-pass at about 10 Hz).
 | Thread | Priority (SCHED_FIFO) | Stack | Work |
 |---|---:|---:|---|
 | output | 180 | 4 KB | takes blocks from the PCM ring, EQ, beeps and gain, `dsp_pcm_write()` |
-| reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
+| reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead, up to four blocks at once |
 | Bluetooth | 165 (100) | 32 KB | the link's worker (services/bluetooth): sends the sound to a headset, 165 while it does |
 | decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (`dec_open()` and `dec_seek()` need the decoders' stack) |
@@ -206,10 +206,16 @@ held at 160, since without priority inheritance (not configured) the output thre
 behind the UI, and the output thread raises a chunk still being decoded at 80 as soon as the ring
 falls under its threshold.
 
-**Overload.** The detector (75 % busy over 500 ms) keeps an overloaded decoder from starving video.
+**Overload** (`services/audiod/src/overload.h`). When the decoder was busy for 75 % of 500 ms, has less
+than 300 ms ready and gained less than 30 ms, it can't keep up, and the next 500 ms decode below the UI,
+so that the UI and video aren't starved. The 500 ms after that are above it again: below the UI a chunk
+takes as long as the UI likes, and until 2026-12-26 that kept the decoder there for as long as the UI had
+work (7 and 10 s in a phone's log). A decoder that gains keeps up however busy it looks: its time
+includes the threads above it, and a headset's AAC encoder takes half the CPU.
 It leaves out chunks that began as a feed's background fill and the time the reader waited for the
 feed's next packet: preemption and a slow producer aren't decoder load, and counting them would
-force the next urgent chunk below video priority even with an empty ring. Urgent decoding and
+force the next urgent chunk below video priority even with an empty ring. The time the decoder waited
+for the card is left out too. Urgent decoding and
 resampling count in full. The reported decode time is elapsed time, waits included. See
 [video.md](video.md#speed) for the stress test.
 
@@ -218,7 +224,8 @@ resampling count in full. The reported decode time is elapsed time, waits includ
 - **Read-ahead:** 32 blocks of 8 KB (256 KB). A read that continues the previous one is
   sequential; the reader then keeps up to 28 blocks ahead of it. That is 224 KB of compressed data:
   14 s of 128 kbit/s MP3, 5.6 s at 320 kbit/s, about 2 s of 44.1 kHz FLAC and 1.3 s of
-  CD WAV. Read-ahead follows the file being decoded; a next track's probe and first frames go
+  CD WAV. One read takes up to four blocks: the file system is locked for the whole of each transfer,
+  so with single blocks the reader would wait for another program's large one after every 8 KB. Read-ahead follows the file being decoded; a next track's probe and first frames go
   through the cache when it is opened.
 - **PCM ring:** 2 s at 48 kHz (96,000 stereo frames, 384 KB). Marks in the ring carry track
   boundaries and rate changes to the output side, so a gapless change of track switches its play
@@ -231,6 +238,10 @@ resampling count in full. The reported decode time is elapsed time, waits includ
 - **Prefill:** playback starts once 200 ms are buffered. For wireless files, with at least a second
   of ring capacity, it is 500 ms, or the whole of a shorter file: the decoder then reaches its
   background priority before the Bluetooth worker starts sending. Video feeds keep 200 ms.
+- **Card errors:** the card driver tries a failed read three times. The reader then tries a block that
+  the decoder waits for three times more, after 100, 200 and 400 ms, before the song ends with an error.
+- **The output's queue:** 32 blocks (232 ms at 44.1 kHz stereo) lie ready for the DSP's interrupt,
+  below.
 - **Stalls:** the host test stalls the file reads in real time: 1.2 s gives no underrun, 4 s gives
   354 ms of silence. An underrun waits at most half a block for data, then writes silence and counts
   it.
@@ -253,10 +264,47 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   stay. SGOLD has no job queue and a ring of 500 ms (96 KB); its RAM image has a ring of 32 KB and a
   cache of 64 KB.
 
+### The output's queue
+
+The DSP takes a block of 7.26 ms (44.1 kHz stereo) per interrupt and holds about 29 ms itself. What the
+interrupt can hand over must cover every time the output thread can't run: another thread above it
+(input, pager, power), a long section with the scheduler locked, a flash operation. The stock has 232 to
+464 ms ready there ([hw/stock-playback.md](hw/stock-playback.md)).
+
+- **Depth:** 32 blocks for a file, `dsp_pcm_config.depth`; 12 packets of 20 ms on the S65 and S66
+  (`sgold_ima.c`); 8 frames of 20 ms for MIDI. A beep or tone without music, and a video's sound, keep
+  4 blocks, so that they come at once and the pictures' clock stays true.
+- **Start:** the DSP starts with 4 blocks; the rest follows in a burst.
+- **Take back:** a pause, a seek, another song, another volume or EQ and a beep are heard at once: the
+  output takes back the blocks the interrupt hasn't handed over, all but two, and the player puts the
+  ring's cursor back by as much. The ring keeps what was sent last for that
+  (`player_out_ops.back_max`), and the EQ's state is kept per block.
+- **Position:** what is still in the queue doesn't count as played.
+
+The phone's own outputs don't use direct output ([mp3-dsp.md](mp3-dsp.md)): its FIFO on the DSP holds
+25 ms, and each granule needs about ten transfers that the output thread waits for. It cost as much
+CPU as decoding on the ARM (the table under "CPU").
+
+### Playback under load
+
+`test/emu/playback_test.py` plays noise that never repeats, follows the captured sound through the
+reference and fails for silence put in, sound left out or played twice, whatever the phone counts.
+`fw89 cpu-hold MS GAP_MS N` keeps the CPU at priority 205, above audiod, to stand for what a phone
+does and the emulator doesn't.
+
+Every minute (every 10 s when something was wrong) and at the end of a stretch the log has
+
+`audiod: local ms=N played=N <queue|live|direct> gaps=N gap_ms=N short=N low=N ring=N read=N cpu=N%`
+
+`gaps` counts blocks of silence the interrupt had to put in, `short` those the player did because the
+ring was empty, `gap_ms` both together. `low` is the least that lay ready for the interrupt, `ring` the
+least decoded sound, both in ms, and `read` the slowest read of the file. For a Bluetooth headset see
+[hw/bluetooth.md](hw/bluetooth.md). A debug build adds `audiod: threads name=percent …`.
+
 ## Output format, resampling and gapless
 
 On the ring path audiod plays stereo at 32, 44.1 or 48 kHz, at the rate of the source's family.
-(Direct output also plays 16, 22.05 and 24 kHz as they are; the SGOLD phones play 16 kHz mono,
+(Direct output, now only for Bluetooth SBC and tests, also plays 16, 22.05 and 24 kHz as they are; the SGOLD phones play 16 kHz mono,
 "SGOLD's speaker" below.)
 
 | Source | Output |
@@ -346,7 +394,7 @@ below 60 Hz and above 12 kHz.
 
 They run in one of two places:
 
-- **On the DSP** for direct output to the phone's own speaker or headset
+- **On the DSP** for direct output to the phone's own speaker or headset, which only tests use now
   ([mp3-dsp.md](mp3-dsp.md#direct-equalizer)).
 - **On the ARM** for everything else. Coefficients are Q28; samples carry 8 extra bits inside each
   band and saturate. Bands at 0 dB are skipped, so flat costs nothing.
@@ -479,7 +527,7 @@ path.
   frame per 20 ms, with loops, seeking and the leading silence skipped. At a loop the song's
   sounding notes end and a tone over it plays on. `midi_from_tones` converts MMAPI tone sequences.
 - **`platform/dsp/midi.c`** owns the synth: the stock start sequence and output graph, the wave
-  download, a ring of four frames answered on the DSP's request interrupt, the five voices-off
+  download, a ring of eight frames (160 ms) answered on the DSP's request interrupt, the five voices-off
   frames and the stock stop at the end. PCM and MIDI share the DSP's audio path: one refuses to
   start (-EBUSY) while the other runs, and the player stops one before it starts the other. So a
   game's sound replaces the music, and a game's new sound takes the synth from the one playing,

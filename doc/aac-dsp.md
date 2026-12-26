@@ -1,13 +1,14 @@
 # AAC-LC synthesis on the TeakLite DSP
 
-FW89 decodes AAC-LC as it does MP3: Helix unpacks the bitstream on the ARM, and the DSP does the
-rest and usually plays the result itself. This covers what is AAC's own; the worker, direct output
+For a Bluetooth SBC headset FW89 decodes AAC-LC as it does MP3: Helix unpacks the bitstream on the
+ARM, and the DSP does the rest. Everywhere else the ARM decodes alone
+([audiod.md](audiod.md#the-outputs-queue)). This covers what is AAC's own; the worker, direct output
 and the driver are MP3's ([mp3-dsp.md](mp3-dsp.md)).
 
 ## What runs where
 
-On EL71, E71, S75 and S68 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) are the automatic choice
-for AAC-LC, in files and video soundtracks alike (D122). [Helix](../third_party/codec-helix) runs on
+On EL71, E71, S75 and S68 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) take AAC-LC, and work as
+plain Helix where the sound doesn't stay on the DSP. [Helix](../third_party/codec-helix) runs on
 the ARM for the bitstream only: the ICS info, scale factors, TNS and stereo side information, and
 Huffman decoding. Each frame's channel element then goes to the DSP as one job. The DSP does
 **dequantization, mid/side and intensity stereo, TNS, the IMDCT, windowing and the overlap**, and
@@ -21,8 +22,8 @@ on the ARM) and `pvaac` can still be chosen by name ([audiod-decoders.md](audiod
 (gapless trimming) and seeking, as for `helix-aac`.
 [aac_helix_dsp.c](../services/audiod/decoder/src/aac_helix_dsp.c) plugs into Helix's
 `AACSetDsp()` hooks and builds the jobs. The PCM stays on the DSP and plays from there
-([direct output](mp3-dsp.md#direct-output)) or comes back to the ARM. Video soundtracks always take
-the readback path, as for MP3.
+([direct output](mp3-dsp.md#direct-output)) or comes back to the ARM (`audio.dsp_decoders` 2 and 3).
+Video soundtracks never play directly.
 
 ## One job
 

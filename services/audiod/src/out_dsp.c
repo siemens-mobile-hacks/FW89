@@ -6,9 +6,8 @@
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
  * 1, the default: the DSP synthesizes for a Bluetooth headset, the ARM decodes for the phone's own
- * outputs (doc/audiod.md "The output's queue"). 2 forces DSP decoding for file and video
- * comparisons, 3 is that without direct output (doc/mp3-dsp.md), 4 is 1 with direct output to the
- * phone's own outputs too.
+ * outputs (doc/audiod.md "The output's queue"). 2 decodes on the DSP everywhere, for comparisons, 3 is
+ * that without direct output (doc/mp3-dsp.md), 4 is 1 with direct output to the phone's own outputs.
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
 #include <stdatomic.h>

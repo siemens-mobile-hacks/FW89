@@ -88,16 +88,18 @@ the Java VM's task weren't identified.
 
 ## How long the sound survives
 
-| What stands still | Stock | FW89, PCM ring path | FW89, direct output |
+| What stands still | Stock | FW89 before 2026-12-26, PCM ring path | the same, direct output |
 |---|---|---|---|
 | Interrupts off | 1 prepared block plus what the DSP holds: 7 ms + about 29 ms (audio fact 41, measured in mono; the stereo time is inferred) | the same | the same, but each block takes two interrupts (request, then the DSP's answer) |
 | The task that feeds the interrupt | **232 to 464 ms** (rest of the current buffer and the next) | **about 29 ms** (4 blocks of 640 words) | **about 25 ms** (DSP FIFO, 1,088 frames) |
 | The decoder, feeder still running | not separate: worker 2 does both | about 2.18 s | about 2 s of queued granules, at most 384 KiB |
 | The card | 0.7 to 0.93 s of PCM plus the rest of a 16 KiB block | 14 s at 128 kbit/s, 5.6 s at 320, plus the ring | the same |
 
-For FW89's rows the time the DSP holds itself (about 29 ms) comes on top in both paths.
+For FW89's rows the time the DSP holds itself (about 29 ms) comes on top in both paths. Because of the
+second row FW89 now keeps 232 ms ready for the interrupt at 44.1 kHz, and direct output is left to
+Bluetooth ([../audiod.md](../audiod.md#the-outputs-queue)).
 
-## FW89 beside it
+## FW89 beside it, before 2026-12-26
 
 From [../audiod.md](../audiod.md), [../mp3-dsp.md](../mp3-dsp.md), `services/audiod/src` and
 `platform/dsp/pcm.c`.
@@ -120,8 +122,8 @@ From [../audiod.md](../audiod.md), [../mp3-dsp.md](../mp3-dsp.md), `services/aud
 | Seek, pause, headset plug | full stop and start | the same | equal |
 | Change of track | not traced | gapless at the same rate | equal or better |
 
-A short FIFO during direct output counts only in the DSP driver's `underruns`
-(`fw89 dsp-info`). The player's own `underruns` count the PCM ring, and neither is written to the log.
+Since then: PCM for the interrupt 232 ms (rows 1 and 2), the packet channel's gap gone with direct
+output on the phone's own outputs, every gap counted and logged (`audiod: local`).
 
 ## Not established
 
