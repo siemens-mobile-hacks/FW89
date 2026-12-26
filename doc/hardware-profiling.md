@@ -55,6 +55,10 @@ preset asks for a key frame each second, above that every eight frames. The last
 with AAC sound on the same pictures. A group with fewer stages than its last line names is dropped;
 log rotation can split one, so join the files first.
 
+A play whose decoder data is in the CPU's fast memory logs `video: decoder data 6160 bytes in fast
+memory` when it opens. Without that line for an H.263 file the data TCM was missing, taken or failed
+its test, and decoding should take about a quarter longer (from a model of the CPU).
+
 Each stage has its calls, total, an upper bound for the 95th percentile and the maximum, in
 microseconds of elapsed time, preemption included. Pauses, seeking and the audio tail are left out.
 
@@ -116,6 +120,16 @@ lines. The emulator doesn't model this, not with memory timing either.
   gap, late pictures, underruns and A/V drift. Look at the picture too: a higher frame count can
   look worse.
 - An improvement in the emulator counts only when it repeats on the phone.
+
+## To test on a phone
+
+- H.263 at 240 × 320, 25 fps, full screen, played to its end with the technical overlay off and once
+  with it on: about 25 fps both times, sound whole, volume keys answer at once. The log has the
+  `video: decoder data` line and the stages of both plays.
+- The same with 320 × 240 (turned) and 132 × 176 at 25 fps, whose conversion took 88 to 94 ms and
+  43 ms: `vuy` should be under 10 ms.
+- Overlay on, then pause, seek and resume: its text is sharp and the picture under it isn't darkened
+  twice.
 
 ## Open
 
