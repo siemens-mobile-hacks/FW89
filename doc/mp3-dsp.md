@@ -2,7 +2,7 @@
 
 For a Bluetooth SBC headset FW89 decodes MP3 in two halves: Helix unpacks the bitstream on the ARM,
 and the DSP does the rest and gives the result to its SBC analysis. For the phone's own speaker and
-headset, and for video, the ARM decodes alone since 2026-12-26 ([audiod.md](audiod.md#the-outputs-queue)). This describes the job format, direct output (which AAC and
+headset, and for video, the ARM decodes alone ([audiod.md](audiod.md#the-outputs-queue)). This describes the job format, direct output (which AAC and
 FLAC share), the fallbacks, the DSP memory and how to test it.
 
 ## What runs where

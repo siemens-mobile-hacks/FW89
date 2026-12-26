@@ -211,10 +211,15 @@ falls under its threshold.
 the UI and video aren't starved, and the 500 ms after that above it again.
 
 - Only chunks that ran above the UI count as busy, without the time spent waiting for the card or a
-  feed's next packet. Below the UI a chunk takes as long as the UI likes. Until 2026-12-26 that counted:
-  after a page that took 3.5 s to open, the decoder looked overloaded and stayed below the UI for as
-  long as the UI had work (7 and 10 s in a phone's log).
+  feed's next packet. Below the UI a chunk takes as long as the UI likes: if that counted, a page that
+  takes 3.5 s to open would make the decoder look overloaded and keep it below the UI for as long as
+  the UI has work.
 - A chunk that isn't done when its 500 ms below the UI are over is lifted by the output thread.
+- The output thread lifts such a chunk, and one begun at 80 with enough ready, in every round until it is
+  done. Once isn't enough: the decoder drops itself after it has let go of the player's lock, and a lift
+  that came just before that was lost. It then waited for the UI while the sound ran out.
+- While it decodes below the UI it holds no lock that the output thread waits for: neither the read-ahead's
+  (its slowest read is an atomic) nor the DSP's (no 2× filter while direct output plays).
 - A decoder that gains keeps up, however busy it looks: its time includes the threads above it, and a
   headset's AAC encoder takes half the CPU.
 
@@ -303,6 +308,13 @@ Every minute (every 10 s when something was wrong) and at the end of a stretch t
 ring was empty, `gap_ms` both together. `low` is the least that lay ready for the interrupt, `ring` the
 least decoded sound, both in ms, and `read` the slowest read of the file. For a Bluetooth headset see
 [hw/bluetooth.md](hw/bluetooth.md). A debug build adds `audiod: threads name=percent …`.
+
+To test on a phone: 10 minutes of MP3 and of FLAC or WAV from the card, once through the loudspeaker and
+once through a wired headset, with pages opened, the screen going dark and a call or message if a network
+is there. Then a MIDI ring tone while a page opens. In every `audiod: local` line `gaps=0 short=0` means that
+the phone delivered all of it; a fault heard all the same lies behind the DSP's queue. `low` near 0
+means that the queue is still too short for this phone, `ring` near 0 with a high `read` that the card is
+too slow. `dsp: MIDI was late for …` must not appear.
 
 ## Output format, resampling and gapless
 

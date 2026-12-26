@@ -19,7 +19,7 @@ on the S75.
   the user interface.
 - The stock's file read-ahead is small (16 KiB blocks, on demand), smaller than FW89's.
 - So the stock is stable because of the depth it has *at interrupt level*. FW89 is deeper than the
-  stock everywhere else, but at that one place it has 25 to 29 ms where the stock has 232 to 464 ms.
+  stock everywhere else, and has the stock's least depth, 232 ms, at that place.
 
 Times are for 16-bit stereo at 44.1 kHz (176,400 bytes/s) unless a rate is given.
 
@@ -88,42 +88,34 @@ the Java VM's task weren't identified.
 
 ## How long the sound survives
 
-| What stands still | Stock | FW89 before 2026-12-26, PCM ring path | the same, direct output |
+| What stands still | Stock | FW89, PCM ring path | FW89, direct output |
 |---|---|---|---|
 | Interrupts off | 1 prepared block plus what the DSP holds: 7 ms + about 29 ms (audio fact 41, measured in mono; the stereo time is inferred) | the same | the same, but each block takes two interrupts (request, then the DSP's answer) |
-| The task that feeds the interrupt | **232 to 464 ms** (rest of the current buffer and the next) | **about 29 ms** (4 blocks of 640 words) | **about 25 ms** (DSP FIFO, 1,088 frames) |
+| The task that feeds the interrupt | **232 to 464 ms** (rest of the current buffer and the next) | **232 ms** (32 blocks of 640 words) | **about 25 ms** (DSP FIFO, 1,088 frames) |
 | The decoder, feeder still running | not separate: worker 2 does both | about 2.18 s | about 2 s of queued granules, at most 384 KiB |
 | The card | 0.7 to 0.93 s of PCM plus the rest of a 16 KiB block | 14 s at 128 kbit/s, 5.6 s at 320, plus the ring | the same |
 
 For FW89's rows the time the DSP holds itself (about 29 ms) comes on top in both paths. Because of the
-second row FW89 now keeps 232 ms ready for the interrupt at 44.1 kHz, and direct output is left to
-Bluetooth ([../audiod.md](../audiod.md#the-outputs-queue)).
+second row direct output is left to Bluetooth ([../audiod.md](../audiod.md#the-outputs-queue)).
 
-## FW89 beside it, before 2026-12-26
+## FW89 beside it
 
-From [../audiod.md](../audiod.md), [../mp3-dsp.md](../mp3-dsp.md), `services/audiod/src` and
-`platform/dsp/pcm.c`.
+From [../audiod.md](../audiod.md), `services/audiod/src` and `platform/dsp/pcm.c`.
 
 | Point | Stock | FW89 | FW89 is |
 |---|---|---|---|
-| PCM ready for the interrupt | 232–464 ms | 29 ms (`RING` 4), or 25 ms in the DSP's FIFO | **worse, 8 to 19 times** |
-| Work needed for each block | none in a task | direct output: one job each 13 ms, about ten DSP transfers, each waited for by the output thread | **worse** |
+| PCM ready for the interrupt | 232–464 ms | 232 ms (32 blocks) | equal to the stock's least |
+| Work needed for each block | none in a task | none in a task | equal |
 | Decoded or decodable sound behind it | 0.93 s | about 2 s | better |
-| File read-ahead | none for local files; 16 KiB blocks | 224 KiB ahead, 8 KiB requests, own thread | better |
-| Start level | 464 ms | 200 ms decoded, 4 blocks or a nearly full FIFO at the DSP | worse for the first moments only |
-| Empty buffer | flag 8 left clear, goes on at once | a block of silence, goes on at once | equal |
-| Priorities | decoder below the UI, feeder above it | output 180, reader 170, decoder 160 (80 with over 300 ms ready), UI 100; above the output only input and charger 200, pager 210, power 215, watchdog 220 | better on paper; needed, because the buffer is short |
-| Priority inversion | not examined | NuttX's priority inheritance is off, so the output thread can wait on a lock a lower thread holds | possible risk |
+| File read-ahead | none for local files; 16 KiB blocks | 224 KiB ahead, reads of up to 32 KiB, own thread | better |
+| Start level | 464 ms | 200 ms decoded, 4 blocks at the DSP | less for the first moments only |
+| Empty buffer | flag 8 left clear, goes on at once | a block of silence, counted, goes on at once | equal |
+| Priorities | decoder below the UI, feeder above it | output 180, reader 170, decoder 160 (80 with over 300 ms ready), UI 100; above the output only input and charger 200, pager 210, power 215, watchdog 220 | better |
+| Priority inversion | not examined | NuttX's priority inheritance is off, so the output thread can wait on a lock a lower thread holds | bridged by the 232 ms |
 | Interrupt nesting | GSM HISR before sound HISR | handlers don't nest; one handler delays the next | equal within the DSP's 29 ms |
-| CPU | no request for music | 208 MHz by default (a setting can cap it) | better |
 | Flash erase | stepped, other partitions readable | the same, interrupts masked for the command sequence only | equal |
-| Packet channel during music | the player isn't affected by it | direct output leaves for the ring path with a gap of about 31 ms | **worse** |
-| Layer 1 IDLE command | not examined | the route is stopped and opened again | possible gap |
 | Seek, pause, headset plug | full stop and start | the same | equal |
 | Change of track | not traced | gapless at the same rate | equal or better |
-
-Since then: PCM for the interrupt 232 ms (rows 1 and 2), the packet channel's gap gone with direct
-output on the phone's own outputs, every gap counted and logged (`audiod: local`).
 
 ## Not established
 

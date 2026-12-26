@@ -111,9 +111,8 @@ less (*calculated*):
 
 - **Nothing to take from the encoder.** FW89 needs 3.5 times fewer instructions with the DSP, and
   1.4 times fewer without it.
-- **The lead was the main difference** (fact 20). FW89 gave sound to the sender in real time, with no
-  lead, and forgot a delay of more than 100 ms. It now keeps the same 250 ms
-  (`services/audiod/src/lead.h`). Unlike the patch it never skips sound after a stall: it fills the
+- **The lead matters most** (fact 20): without one, every stall of the air is a gap in the headset.
+  FW89 keeps the same 250 ms (`services/audiod/src/lead.h`). Unlike the patch it never skips sound after a stall: it fills the
   lead again. A lead bridges short stalls. It doesn't help when the average speed is too low.
 - **A larger MTU** can save HCI packets at bitpool 35 and 53, not at FW89's default of 47.
 - FW89's sender already has the right place in the priorities: 165 while streaming, above the

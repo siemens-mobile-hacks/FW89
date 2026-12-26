@@ -187,9 +187,10 @@ failed=N afh=N` follows, also after 500 ms without credits: the controller's Get
 best; of what the phone receives), Read RSSI (0: in the receiver's golden range), Role Discovery (0:
 the phone is master), transmit power in dBm, Failed Contact Counter and the channels in use (0: all
 79, no adaptive hopping); -1000 is a refusal. The first audio also asks for the headset's version and
-features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N gaps=N lead=N dsp=N queue=N ahead=N
+features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N gaps=N short=N lead=N dsp=N queue=N ahead=N
 decoder=N ring=N read=N cpu=N%` as often. `played` below `ms` is sound that falls behind. `gaps`
-counts the times the headset must have run dry, and `lead` is the least it was ahead, in ms (of 250).
+counts the times the headset must have run dry, `short` the blocks with silence as nothing was decoded in
+time, and `lead` is the least it was ahead, in ms (of 250).
 `dsp`, `queue`, `ahead` and `decoder` are the output thread's time in the DSP, waiting for room in
 Bluetooth's queue, ahead of time, and waiting for the decoder; with an AAC headset the decoding for
 the encoder is in `decoder`. `ring` is the least decoded sound that was ready and `read` the slowest
@@ -435,3 +436,12 @@ an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.
    connection. An attempt with the headset off now takes 10 s to fail, not 5.
 3. **Class:** a computer or Android phone finds the phone as a phone, and sending a file to it is
    offered as before.
+4. **Music to a headset, SBC, then AAC** (Settings, Bluetooth, the headset, Codec): 10 minutes each, with
+   Settings and Files opened meanwhile, then 5 minutes with the phone at rest. The log's
+   `audiod: bluetooth ms=… gaps=… lead=… cpu=…` tells it: `gaps=0 short=0` and `lead` above 0 in every line means the
+   phone kept up, and a fault that was heard came from the radio. The `bluetooth: audio …` line after it has the
+   time without credits then. `gaps` above 0 with a low `ring` is the decoder, with a full `ring` the
+   output or the encoder. `audiod: threads` has each thread's share.
+5. **A lost link:** when the headset or a computer ends the connection, `the link was up for … ms`
+   says which side opened it and what the other side looked for. The line with `reason 13` before it means
+   the other side ended it.
