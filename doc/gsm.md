@@ -646,6 +646,10 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Lost signalling frames in a call.** On a weak signal, answering, hanging up and a change of channel
   take less time than before. On a good signal `telephony: tch ul facch` in a debug image's log must
   not show the same frame twice 220 ms apart.
+- **Silence in a call.** In a call of a few minutes with pauses, on a network that allows DTX, the other
+  side hears no clicks, cut word beginnings or dead pauses, the call doesn't drop while nobody speaks,
+  and at its end `telephony: tch end` shows `dtx=` above 0. The phone draws less current than while
+  speaking.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
   (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
   the call or update works at the next try.
