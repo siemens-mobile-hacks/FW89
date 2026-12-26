@@ -56,6 +56,14 @@ it when the connection ends.
 | Forgotten | after a failed update that leaves the phone "not updated", and after a reject except causes 12, 14 and 15 | A0E38D94, A0E3902E |
 | Use | cells of an equivalent network are selected and reselected like the network's own | A0E3D072, A0E3D086 |
 
+## Loss of the cell
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| What counts | the phone's own paging block, wherever it is in the paging period | A0DB1600, A0DAA95C |
+| The counter | starts at 90 / BS_PA_MFRMS; 4 down for a bad block, 1 up for a good one, never above the start | A0DAAA90, A0DADB98 |
+| Below 1 | starts again and a cell is selected again | A0DADB98 |
+
 ## Calls
 
 What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).

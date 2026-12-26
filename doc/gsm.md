@@ -194,6 +194,13 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). A complete
   consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
 
+### Loss of the serving cell
+
+A phone that can no longer decode its own paging block selects a cell again: the counter starts at 90
+divided by the paging period, a bad block takes 4 off and a good one gives 1 back, [as in the
+stock](hw/gsm-layer3.md#loss-of-the-cell). With paging every 9 multiframes that is the third lost block
+in a row, about 6 s (`l1ctl-paging-loss.patch`, `osmocom.paging_loss`).
+
 ### Idle cell reselection
 
 It follows the [stock calculation](hw/gsm-l1.md#idle-neighbour-ranking-on-el71): positive C1, signed
