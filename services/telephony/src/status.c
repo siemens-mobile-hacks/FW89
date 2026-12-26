@@ -88,12 +88,21 @@ void telephony_status_user_off(bool off) {
 	telephony_status_wake();
 }
 
-int telephony_status(struct telephony_status *out) {
+/* What telephony_network_name() tells. */
+struct names {
+	char network[TELEPHONY_NETWORK_NAME], provider[TELEPHONY_NETWORK_NAME];
+};
+static pthread_mutex_t names_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct names names_now; /* under the lock */
+
+static int status_read(struct telephony_status *out, struct names *whole) {
+	_Static_assert(sizeof(whole->network) == L23_NAME_MAX, "names");
 	struct l23_status l23;
 	int ret;
 
 	if (down() || user_off) {
 		memset(out, 0, sizeof(*out));
+		memset(whole, 0, sizeof(*whole));
 		out->registration = user_off ? TELEPHONY_RADIO_OFF : TELEPHONY_OFF;
 		return 0;
 	}
@@ -105,12 +114,36 @@ int telephony_status(struct telephony_status *out) {
 	out->signal = l23.signal;
 	memcpy(out->operator, l23.operator, sizeof(out->operator));
 	memcpy(out->msisdn, l23.msisdn, sizeof(out->msisdn));
+	memcpy(whole->network, l23.name, sizeof(whole->network));
+	memcpy(whole->provider, l23.provider, sizeof(whole->provider));
 	out->limit = TELEPHONY_LIMIT_NONE;
 	if (out->registration == TELEPHONY_UNREGISTERED)
 		out->limit = !telephony_transmit_on()             ? TELEPHONY_LIMIT_NO_TRANSMIT :
 		             l23.update == L23_UPDATE_FAILED ? TELEPHONY_LIMIT_FAILED :
 		                                               TELEPHONY_LIMIT_REGISTERING;
 	return 0;
+}
+
+int telephony_status(struct telephony_status *out) {
+	struct names whole;
+
+	return status_read(out, &whole);
+}
+
+int telephony_network_name(char name[TELEPHONY_NETWORK_NAME], char provider[TELEPHONY_NETWORK_NAME]) {
+	pthread_mutex_lock(&names_lock);
+	memcpy(name, names_now.network, sizeof(names_now.network));
+	memcpy(provider, names_now.provider, sizeof(names_now.provider));
+	pthread_mutex_unlock(&names_lock);
+	return 0;
+}
+
+static bool names_changed(const struct names *whole) {
+	pthread_mutex_lock(&names_lock);
+	bool changed = strcmp(names_now.network, whole->network) || strcmp(names_now.provider, whole->provider);
+	names_now = *whole;
+	pthread_mutex_unlock(&names_lock);
+	return changed;
 }
 
 /* The PUK's state for the UI, as far as the card told it. */
@@ -591,11 +624,13 @@ static void sim_lock_request(const struct bus_msg *req) {
 static void radio_request(const struct bus_msg *req, int len) {
 	const struct telephony_radio_req *r = (const struct telephony_radio_req *)req->data;
 	struct telephony_status now;
+	struct names whole;
 	int ret = len >= (int)sizeof(*r) ? telephony_radio_user(r->on != 0) : -EINVAL;
 
 	bus_reply(bus, req, ret, NULL, 0);
 	/* The new state at once, not at the next poll: the UI's menu reads it. */
-	if (ret == 0 && telephony_status(&now) == 0 && (!have_last || memcmp(&now, &last, sizeof(now))))
+	if (ret == 0 && status_read(&now, &whole) == 0 &&
+	    (names_changed(&whole) || !have_last || memcmp(&now, &last, sizeof(now))))
 		publish(&now);
 }
 
@@ -678,6 +713,7 @@ static void *status_thread(void *arg) {
 	osmo_l23_set_loop_hook(telephony_status_wake);
 	for (;;) {
 		struct telephony_status now;
+		struct names whole;
 		struct telephony_call call;
 		struct bus_msg msg;
 		int wait = -1;
@@ -688,8 +724,9 @@ static void *status_thread(void *arg) {
 			telephony_diag_poll();
 		telephony_sms_publish(bus);
 		telephony_ussd_publish(bus);
-		if (telephony_status(&now) == 0) {
-			if (bus && (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
+		if (status_read(&now, &whole) == 0) {
+			bool renamed = names_changed(&whole);
+			if (bus && (renamed || !have_last || memcmp(&now, &last, sizeof(now)) != 0))
 				publish(&now);
 			wait = sim_retry(&now);
 		}

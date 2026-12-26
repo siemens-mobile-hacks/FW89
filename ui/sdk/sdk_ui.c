@@ -382,7 +382,9 @@ void ui_sdk_status_events(void) {
 		                                   : FW89_PLAY_STOPPED;
 		deliver(&ev);
 	}
+	static char network[sizeof(ui_status.network)], provider[sizeof(ui_status.provider)];
 	if (now.registration != last.registration || now.signal != last.signal ||
+	    strcmp(network, ui_status.network) != 0 || strcmp(provider, ui_status.provider) != 0 ||
 	    strcmp(now.operator, last.operator) != 0 || strcmp(now.msisdn, last.msisdn) != 0) {
 		memset(&ev, 0, sizeof(ev));
 		ev.type = FW89_EV_TELEPHONY;
@@ -390,6 +392,8 @@ void ui_sdk_status_events(void) {
 		ev.u.telephony.signal = now.signal;
 		memcpy(ev.u.telephony.operator, now.operator, sizeof(ev.u.telephony.operator));
 		memcpy(ev.u.telephony.msisdn, now.msisdn, sizeof(ev.u.telephony.msisdn));
+		memcpy(network, ui_status.network, sizeof(network));
+		memcpy(provider, ui_status.provider, sizeof(provider));
 		deliver(&ev);
 	}
 	last = now;
@@ -1037,6 +1041,11 @@ static bool telephony_in(const struct bus_msg *m) {
 	ui_status.limit = st.limit;
 	memcpy(ui_status.operator, st.operator, sizeof(ui_status.operator));
 	memcpy(ui_status.msisdn, st.msisdn, sizeof(ui_status.msisdn));
+	_Static_assert(sizeof(ui_status.network) == FW89_NETWORK_NAME, "names");
+	if (fw89_network_name(ui_status.network, ui_status.provider)) {
+		snprintf(ui_status.network, sizeof(ui_status.network), "%s", st.operator);
+		ui_status.provider[0] = '\0';
+	}
 	return true;
 }
 
@@ -1121,6 +1130,11 @@ static void mailboxes(void) {
 	static unsigned told;
 	uint8_t count[FW89_SMS_WAITING_KINDS];
 	unsigned now = fw89_sms_waiting(count);
+	bool waits = count[0] || count[1] || count[2] || count[3];
+	if (waits != ui_status.voicemail) {
+		ui_status.voicemail = waits;
+		ui_status_bar_changed();
+	}
 	if (now == told)
 		return;
 	told = now;

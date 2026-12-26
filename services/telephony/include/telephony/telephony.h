@@ -202,6 +202,11 @@ struct telephony_sim_lock {
 	int8_t fdn; /* 1: fixed dialling is on, only the numbers of the SIM's list pass */
 };
 
+/* fw89_network_name(): the names of the TELEPHONY_EVT_STATUS published last, whole. A change of theirs
+ * publishes the status again. Any thread. */
+#define TELEPHONY_NETWORK_NAME 73
+int telephony_network_name(char name[TELEPHONY_NETWORK_NAME], char provider[TELEPHONY_NETWORK_NAME]);
+
 /* Fixed dialling's list on the SIM and its switch, from any thread: fw89_fdn_count() and the others in
  * fw89/bus.h. The results are TELEPHONY_EVT_SIM_CODE. */
 #define TELEPHONY_FDN_NAME   64

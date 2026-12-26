@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -845,7 +845,8 @@ From left to right:
   no bars); with GSM turned off in the END menu, the
   airplane (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
-  while the phone is registered or roaming). Camped on a cell without a
+  while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
+  begin). Camped on a cell without a
   registration, the idle screen names the state instead, in the secondary colour: *Registering…*
   while the location update goes on, *Limited service* once one failed or was rejected (emergency
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
@@ -857,6 +858,8 @@ From left to right:
 - play or pause while something is queued;
 - an envelope once a message came, until the list in Messages was in front; red while a message waits
   for room in the mailbox;
+- a tape (`voicemail`, fill) while something waits in one of the network's mailboxes, whatever its
+  kind, until the network says that they are empty;
 - an alarm clock while an alarm is on or snoozed;
 - a crossed bell or a vibrating phone for a profile that makes no sound
   ([Sound profiles](#sound-profiles));

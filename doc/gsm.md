@@ -285,9 +285,12 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 5. Osmocom's table of networks, but not for the test networks of MCC 001;
 6. MCC-MNC.
 
-The status bar has 16 bytes for it (`struct telephony_status`): a longer name gives way to the short
-one, or is cut. The stock's second line, the provider's name below the network's when the SIM asks
-for both or abroad, isn't shown, and neither are its fixed national roaming cases.
+The idle screen shows it whole: up to 24 characters, and from 19 on the short name, if the source has
+one. Below it, while registered, is the SIM's service provider (EF-SPN) when the file asks for both
+names or the network isn't the SIM's own; FW89 leaves it out when it is the same text. As in the
+stock, SIMs of 214-04, 262-13 and 262-14 show only their provider on the network that stands for their
+own (214-01, 262-03). `fw89_network_name()` gives apps both; `fw89_status.operator` keeps 16 bytes, in
+which a longer name gives way to the short one or is cut.
 
 ### SIM network lists
 
@@ -739,16 +742,17 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   `telephony: SIM polls every … s`. An operator's update of the SIM over SMS arrives without a message
   on the screen.
 - **The operator's name** on the home screen is the one the stock firmware shows with the same SIM,
-  at home and, if possible, abroad.
+  at home and, if possible, abroad, with the provider's name below it where the stock has it.
 - **USSD with letters:** an operator's menu that asks for a word takes it. A message that the
   network sends by itself (a balance after a call) appears with a sound.
-- **Voicemail notices** of the operator: the notice comes with a new voice message and goes when the
-  mailbox is empty.
+- **Voicemail notices** of the operator: the notice comes with a new voice message, and the tape icon in
+  the status bar stays until the mailbox is empty.
 - **Long and failing messages.** A message of several parts goes out faster than one part after the
   other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.
 - **Fixed dialling.** With it switched on in another phone, the SIM registers after switching on and
   after GSM off and on, a listed number can be called and written to, and another gives *Fixed
-  dialling is on…*. A network's codes such as `*100#` need an entry of their own.
+  dialling is on…*. A network's codes such as `*100#` need an entry of their own. Once a screen for it
+  exists: switch it and change an entry with PIN2, and see that another phone finds the same.
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.

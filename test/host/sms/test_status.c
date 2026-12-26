@@ -194,6 +194,31 @@ static int code_request(uint8_t op, const char *next) {
 	return reply;
 }
 
+/* The whole names: told with the status, and a change of theirs alone publishes it again. */
+static void network_names(void) {
+	char name[TELEPHONY_NETWORK_NAME], provider[TELEPHONY_NETWORK_NAME];
+	struct telephony_status now;
+	struct names whole;
+
+	stack_status.registration = L23_ROAMING;
+	strcpy(stack_status.operator, "Net");
+	strcpy(stack_status.name, "A network's whole name");
+	strcpy(stack_status.provider, "My SIM");
+	assert(!status_read(&now, &whole) && names_changed(&whole) && !strcmp(now.operator, "Net"));
+	assert(!telephony_network_name(name, provider));
+	assert(!strcmp(name, "A network's whole name") && !strcmp(provider, "My SIM"));
+	assert(!status_read(&now, &whole) && !names_changed(&whole));
+	strcpy(stack_status.provider, "");
+	assert(!status_read(&now, &whole) && names_changed(&whole));
+	/* GSM turned off: no names. */
+	telephony_status_user_off(true);
+	assert(!status_read(&now, &whole) && names_changed(&whole));
+	assert(!telephony_network_name(name, provider) && !name[0] && !provider[0]);
+	telephony_status_user_off(false);
+	memset(stack_status.operator, 0, sizeof(stack_status.operator));
+	memset(stack_status.name, 0, sizeof(stack_status.name));
+}
+
 /* Fixed dialling's list and switch, on a card that asks for nothing and could still take PIN2. */
 static void fixed_dialling(void) {
 	char name[TELEPHONY_FDN_NAME], number[TELEPHONY_FDN_NUMBER];
@@ -400,6 +425,7 @@ int main(void) {
 	blocked_sim();
 	sim_codes();
 	fixed_dialling();
+	network_names();
 	network_time();
 	emergency();
 

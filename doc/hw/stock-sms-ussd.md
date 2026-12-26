@@ -100,6 +100,8 @@ The tests run in this order; the first match decides (A0D9F1A4, reached from A0D
 | 1.48 | EEPROM block 5030 byte 0x0E bit 0 holds line 1 too, inverted (0 = on) | A0940A5E, A0940A72 | read |
 | 1.49 | Shown as one entry per kind in the missed-events list | A05DAB5E, A05DA078, A09369C6 | read |
 | 1.50 | The phone clears the voicemail state (6F11, EEPROM, RAM) itself when the user calls the mailbox | A05BD018 | read; "mailbox call" inferred |
+| 1.51 | **An icon in the idle screen's bar** (0x27B, the first after the signal) stays while the missed-events list has an entry of certain types (mask 0x1CCC): all kinds of 1.49 are one of them (type 12), missed calls aren't. It is the same icon for voicemail, fax, e-mail and others | A05C253E, mask at A05C2810; A05DFBBC, A05DF970, A05E0AAE | read |
+| 1.52 | Looking at the list keeps the entries of type 12, so the icon goes only when the network says that nothing waits (or with 1.50) | A05DD4F2 | read |
 
 Not established: what else besides ports 2948/4445 the WAP test accepts (a special header element,
 probably WCMP); how the UI treats vCard and vCalendar messages after they are stored.

@@ -155,6 +155,8 @@ It takes the network and "full" or "short", and the first source that has a name
 | 5.12 | PNN coding: tag 43 full, 45 short; coding bits 4–6 = 0 → packed GSM 7-bit with the spare bit count, else UCS-2 (big endian). At most 24 characters. The "add country initials" bit is stored; no use of it was seen. | A0934D6C | read |
 | 5.13 | PNN and OPL are read record by record after the start, then the idle screen is told to redraw. | A09355EA | read |
 | 5.14 | SPN: up to 16 bytes in the SIM alpha coding (GSM 7-bit, or UCS-2 with 80, 81, 82). 6F14 and 6F18: up to 32 bytes, up to the first FF, as **plain GSM 7-bit only**. | A0935B90, A09497BC; A0935E7E, A08D3122 | read (80/81/82 inferred) |
+| 5.15 | **National roaming:** three home networks are shown by SPN alone on another network, as at home: 214-04 on 214-01, 262-13 on 262-03 and 262-14 on 262-03. Not 262-13 when it has an SPN with bit 0 = 1. Without an SPN the usual order applies. This comes before everything else in the order. | A08D31B8, A08D319E, A093D319, A093C3CC | read |
+| 5.16 | The second line is the SPN in every case of 5.2, also when it is spelled like the network's name. It is shown while registered, and in limited service. | A05C42B8, A08D332C | read |
 
 ## 6. SIM toolkit
 

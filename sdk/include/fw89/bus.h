@@ -222,6 +222,14 @@ struct fw89_sim_lock {
 /* 0, or an error of fw89_telephony_sim_code(). */
 int fw89_telephony_sim_lock(struct fw89_sim_lock *out);
 
+/* The network's name, whole (fw89_status.operator has room for 16 bytes): up to 24 characters, and the
+   short one, if there is one, in place of a full name of more than 18. provider: the name of the SIM's
+   service provider, when it belongs below the network's (the SIM says so, or the network isn't its
+   own); else "". Both "" while there is no network. FW89_EV_TELEPHONY tells a change. Returns 0, or
+   -ENOSYS without a telephony build. (SDK 0.79) */
+#define FW89_NETWORK_NAME 73
+int fw89_network_name(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_NAME]);
+
 /* Fixed dialling's list on the SIM: its places, taken or free, also while it is off (SDK 0.79).
    -EAGAIN: the SIM is still being read. -ENOTSUP: it has no fixed dialling. Or -EBUSY, -ENODEV,
    -ENETDOWN and -ENOSYS as for fw89_telephony_sim_code(). */

@@ -341,6 +341,11 @@ unsigned fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
 	return telephony_sms_waiting(count);
 }
 
+int fw89_network_name(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_NAME]) {
+	_Static_assert(FW89_NETWORK_NAME == TELEPHONY_NETWORK_NAME, "names");
+	return name && provider ? telephony_network_name(name, provider) : -EINVAL;
+}
+
 int fw89_fdn_count(void) {
 	return telephony_fdn_count();
 }
@@ -377,6 +382,12 @@ unsigned fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
 
 int fw89_sms_flash(struct fw89_sms *out) {
 	(void)out;
+	return -ENOSYS;
+}
+
+int fw89_network_name(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_NAME]) {
+	(void)name;
+	(void)provider;
 	return -ENOSYS;
 }
 

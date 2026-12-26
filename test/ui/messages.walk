@@ -195,3 +195,21 @@ key soft_right
 expect messages/messages
 key end
 shot envelope-seen
+
+# The icon stays while something waits in a mailbox, also after its notice. The network's name whole in
+# the status bar, and the SIM's provider below it; not without a registration.
+expect home
+status message=0 operator=Beeline card=0
+sms waiting:1,0,0,0
+expect home+error
+key soft_right
+expect home
+shot voicemail
+status registration=roaming network=Мобильные_Сети_18б provider=Мой_провайдер
+shot provider
+status registration=searching
+shot provider-searching
+status registration=registered operator=Beeline provider=
+sms waiting:0,0,0,0
+expect home
+shot voicemail-gone
