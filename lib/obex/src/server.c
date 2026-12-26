@@ -822,6 +822,8 @@ static int copy_file(const char *src, const char *dst) {
 	uint8_t buf[COPY_CHUNK];
 	int in = open(src, O_RDONLY), out, err = 0;
 	ssize_t n;
+	off_t copied = 0;
+	struct stat st;
 
 	if (in < 0)
 		return errno;
@@ -840,9 +842,13 @@ static int copy_file(const char *src, const char *dst) {
 			}
 			done += w;
 		}
+		copied += n;
 	}
-	if (n < 0)
+	/* A move deletes the original after this: only a whole copy that is stored will do. */
+	if (n < 0 || fstat(in, &st) != 0 || fsync(out) != 0)
 		err = errno;
+	else if (copied != st.st_size)
+		err = EIO;
 out:
 	if (close(out) != 0 && !err)
 		err = errno;

@@ -177,7 +177,7 @@ static void draw_line(fw89_screen *s) {
 	lv_obj_set_height(t->inbox, lines * line);
 	lv_obj_set_hidden(t->strip, t->m.pend < 0);
 	if (t->m.pend >= 0)
-		ui_mtstrip_update(t->strip, &t->m, NULL, NULL, NULL);
+		ui_mtstrip_letters(t->strip, &t->m);
 
 	if (s->header)
 		fw89_title_pill(s, mt_mode_label(&t->m));

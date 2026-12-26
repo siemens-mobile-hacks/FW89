@@ -52,11 +52,80 @@ static bool learned(const char *word) {
 /* next follows prev among the pairs learned: the dictionary has no such pair of its own. */
 static bool paired(const char *prev, const char *next) {
 	struct t9_choices c;
-	t9_next(prev, &c);
+	t9_next(prev, (unsigned char)*prev >= 128, &c);
 	for (unsigned i = 0; i < c.count; i++)
 		if (!strcmp(c.word[i], next))
 			return true;
 	return false;
+}
+
+/* The text beside the first # of the key hints; NULL where there is none. */
+static const char *hash_hint(lv_obj_t *o) {
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+		lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+		if (lv_obj_is_hidden(c))
+			continue;
+		if (lv_obj_check_type(c, &lv_label_class) && !strcmp(lv_label_get_text(c), "#"))
+			return lv_label_get_text(lv_obj_get_child(o, -1));
+		const char *found = hash_hint(c);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+/* The header's pill and the hint of # both say want; with a letter still cycling its letters are
+ * in the hints' place. */
+static int mode_is(const char *want) {
+	fw89_screen *s = ui_front();
+	const char *hint = hash_hint(s->bodyobj);
+	bool hidden = ui_editor_mt(s)->pend >= 0 || ui_editor_mt(s)->phone;
+	if (!strcmp(s->pill, want) && (hint ? !strcmp(hint, want) : hidden))
+		return 0;
+	printf("editor: FAIL pill \"%s\", # \"%s\", not \"%s\"\n", s->pill, hint ? hint : "", want);
+	return -1;
+}
+
+/* The next word offered first, which the strip marks with an arrow; NULL without one. */
+static const char *offered(lv_obj_t *o) {
+	static char word[64];
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+		lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+		if (lv_obj_is_hidden(c))
+			continue;
+		if (lv_obj_check_type(c, &lv_label_class)) {
+			char *arrow;
+			snprintf(word, sizeof(word), "%s", lv_label_get_text(c));
+			if ((arrow = strstr(word, " →"))) {
+				*arrow = 0;
+				return word;
+			}
+		}
+		const char *found = offered(c);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+/* "none", "any", or the word. */
+static int next_is(const char *want) {
+	const char *got = offered(ui_front()->bodyobj);
+	if (!strcmp(want, "none") ? !got : got && (!strcmp(want, "any") || !strcmp(got, want)))
+		return 0;
+	printf("editor: FAIL offers \"%s\", not \"%s\"\n", got ? got : "", want);
+	return -1;
+}
+
+static fw89_screen *field(fw89_app *app, const char *kind, const char *text) {
+	struct fw89_editor_def def = {.title = "Text", .text = text, .max = 100};
+	if (!strcmp(kind, "secret"))
+		return fw89_secret_push(app, &def, NULL);
+	if (!strcmp(kind, "number"))
+		return fw89_number_push(app, &def, NULL);
+	def.fat_name = !strcmp(kind, "name");
+	def.digits = !strcmp(kind, "digits");
+	return fw89_editor_push(app, &def, NULL);
 }
 
 static int command(fw89_app *app, int argc, char *argv[]) {
@@ -74,6 +143,21 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		fw89_sys_set(FW89_SYS_T9, 1);
 		return fw89_prose_push(app, &def, NULL) ? 0 : -1;
 	}
+	if (!strcmp(step, "prose")) { /* with multi-tap until a T9 mode is chosen */
+		struct fw89_editor_def def = {.title = "Text", .text = arg, .max = 100};
+		fw89_sys_set(FW89_SYS_T9, 0);
+		return fw89_prose_push(app, &def, NULL) ? 0 : -1;
+	}
+	if (!strcmp(step, "field"))
+		return field(app, arg, argc > 2 ? argv[2] : "") ? 0 : -1;
+	if (!strcmp(step, "forget")) {
+		(void)fw89_t9_delete(NULL); /* the host may have no place for the file */
+		return 0;
+	}
+	if (!strcmp(step, "next"))
+		return next_is(arg);
+	if (!strcmp(step, "mode"))
+		return mode_is(arg);
 	if (!strcmp(step, "line"))
 		return fw89_screen_push(app, &line, NULL) ? 0 : -1;
 	if (!strcmp(step, "cover"))

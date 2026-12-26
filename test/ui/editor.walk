@@ -71,16 +71,16 @@ ui editor open
 type 4663
 key 5:900
 key 1
-key right
 ui editor text Good5_
+ui editor next to
 ui editor open
 type 4663
 key star
 ui editor symbol .
 key center
 key 1
-key right
 ui editor text Good._
+ui editor next I
 ui editor open
 type 4663
 key 1
@@ -132,3 +132,109 @@ expect editor/line+symbols
 key star
 key 1
 ui editor text p_
+# --- The hint of # is the mode that is on, as the header's pill, after every change
+cfg hold=0
+ui editor prose
+ui editor mode Abc
+key 2
+ui editor mode Abc          # still cycling
+wait 1100
+ui editor mode abc
+key 1
+wait 1100
+ui editor mode abc
+key hash
+ui editor mode Abc
+key hash
+ui editor mode T9abc
+key hash
+ui editor mode T9Abc
+key hash
+ui editor mode 123
+key 5
+ui editor mode 123
+key hash
+ui editor mode abc
+key hash
+ui editor mode Abc
+key 2
+wait 1100
+key hash
+ui editor mode ABC
+key 2
+wait 1100
+ui editor mode ABC
+key hash
+ui editor mode abc
+key 0                       # a stop and a space: a sentence starts by itself
+key 1
+wait 1100
+ui editor mode Abc
+key soft_right
+ui editor mode abc
+key hash:long
+expect editor/editor+sheet
+key 7
+ui editor mode 123
+key star:long               # Options, Input language, Russian, and back
+key 4
+key 3
+ui editor mode 123
+key hash
+ui editor mode абв
+key star:long
+key 4
+key 2
+ui editor mode abc
+# With T9: a word open, its next letter's capital, a blank, the next word offered
+ui editor open
+ui editor mode T9Abc
+key 4
+ui editor mode T9abc
+key hash                    # straight after a capital
+ui editor mode T9ABC
+key 6
+ui editor mode T9ABC
+key hash
+ui editor mode abc
+ui editor open a_
+type 46
+key hash
+ui editor mode T9Abc
+type 63
+ui editor mode T9abc
+key soft_left
+ui editor mode T9abc
+key 1
+wait 1100
+ui editor mode T9abc
+key 0
+key 1
+wait 1100
+ui editor mode T9Abc
+# One-line fields, names, passwords and digits; a phone number has no modes
+ui editor field line
+ui editor mode Abc
+key hash
+ui editor mode 123
+ui editor field line http://
+ui editor mode abc
+ui editor field name
+ui editor mode Abc
+ui editor field secret
+ui editor mode abc
+key 2
+wait 1100
+ui editor mode abc
+key hash
+ui editor mode Abc
+ui editor field digits
+ui editor mode 123
+key hash
+ui editor mode abc
+ui editor field number
+ui editor mode 123
+key 5
+ui editor mode 123
+key hash
+ui editor mode 123

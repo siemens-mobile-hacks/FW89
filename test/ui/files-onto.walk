@@ -1,0 +1,252 @@
+# SPDX-License-Identifier: MIT
+# Copying and moving in Files onto something that has the name already (doc/ui/README.md, "File
+# manager"), on the drives of test/host/ui/disk_model.c (host only: ctest ui.files_onto.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk tree
+# --- A folder: write into it, asked for each file
+ui files option /card/Trips files.copy
+expect files/copy-to
+key left
+key center                      # Phone
+key soft_left                   # Copy here
+until disk settled
+expect files/copy-to+sheet
+shot folder-exists
+key center                      # Write into
+until disk settled
+expect files/copy-to+sheet
+shot file-exists
+key center                      # a.txt: Replace
+until disk settled
+key down
+key center                      # b.txt: Skip
+until disk settled
+key down
+key down
+key center                      # c.txt: Keep both
+until disk settled
+shot kind-exists                # k, a folder on the phone: no Replace
+key down
+key center                      # Keep both
+until disk settled
+await files/folder+toast
+shot written-into
+ui disk has /data/Trips/a.txt new_a
+ui disk has /data/Trips/b.txt old_b
+ui disk has /data/Trips/c.txt old_c
+ui disk has /data/Trips/c_(2).txt new_c
+ui disk has /data/Trips/k_(2) new_k
+ui disk has /data/Trips/k/in.txt old_in
+ui disk has /data/Trips/kept.txt kept
+ui disk has /data/Trips/sub/d.txt new_d
+ui disk has /card/Trips/b.txt new_b
+ui disk none /data/Trips_(2)
+wait 2000
+# --- One answer for all
+ui disk tree
+ui files option /card/Trips files.move
+key left
+key center
+key soft_left                   # Move here
+until disk settled
+key center
+until disk settled
+key 5                           # Skip all
+until disk settled
+await files/folder+toast
+shot moved-skipped
+ui disk has /data/Trips/a.txt old_a
+ui disk has /card/Trips/a.txt new_a
+ui disk has /data/Trips/new.txt new
+ui disk none /card/Trips/new.txt
+ui disk none /card/Trips/sub
+wait 2000
+# --- Stopped at a question: what is brought stays, and it says so
+ui disk tree
+ui files option /card/Trips files.copy
+key left
+key center
+key soft_left
+until disk settled
+key center
+until disk settled
+key center                      # a.txt: Replace
+until disk settled
+key soft_right
+until disk settled
+expect files/folder+dialog
+shot stopped
+ui disk has /data/Trips/a.txt new_a
+ui disk has /data/Trips/b.txt old_b
+key soft_right
+# --- No room in the middle
+ui disk tree
+ui files option /card/Trips files.copy
+key left
+key center
+key soft_left
+until disk settled
+key center
+until disk settled
+ui disk fail write 2
+key 4                           # Replace all
+until disk settled
+expect files/folder+dialog
+shot full
+ui disk has /data/Trips/a.txt new_a
+ui disk has /data/Trips/b.txt old_b
+ui disk none /data/Trips/b_(2).txt
+key soft_right
+# --- Replace: the old folder goes, but only for a whole new one
+ui disk tree
+ui files option /card/Trips files.copy
+key left
+key center
+key soft_left
+until disk settled
+key down
+ui disk fail write 3
+key center                      # Replace
+until disk settled
+expect files/folder+dialog
+shot replace-failed
+ui disk has /data/Trips/a.txt old_a
+ui disk has /data/Trips/kept.txt kept
+ui disk none /data/Trips_(2)
+key soft_right
+ui files option /card/Trips files.copy
+key left
+key center
+key soft_left
+until disk settled
+key 2
+until disk settled
+await files/folder+toast
+ui disk has /data/Trips/a.txt new_a
+ui disk has /data/Trips/k new_k
+ui disk none /data/Trips/kept.txt
+ui disk none /data/Trips_(2)
+ui disk none /data/Trips_(3)
+wait 2000
+# --- The replaced one can't be deleted
+ui disk tree
+ui files option /card/note.txt files.copy
+key left
+key center
+key soft_left
+expect files/copy-to+sheet
+shot one-file-exists
+ui disk fail unlink 1
+key center                      # Replace
+until disk settled
+expect files/folder+dialog
+shot old-left
+ui disk has /data/note.txt new_note
+ui disk has /data/note_(3).txt old_note
+key soft_right
+# --- Room only without the old one: said before anything is deleted
+ui disk tree
+ui disk space phone 10
+ui files option /card/Big files.copy
+key left
+key center
+key soft_left
+until disk settled
+key 2
+expect files/copy-to+dialog
+shot replace-first
+key soft_right
+expect files/copy-to
+ui disk has /data/Big/old.txt old
+key soft_left
+until disk settled
+key 2
+ui disk fail write 1
+key soft_left
+until disk settled
+expect files/folder+dialog
+shot old-gone
+ui disk none /data/Big
+key soft_right
+# And not even then
+ui files option /card/Big files.copy
+key left
+key center
+key soft_left
+until disk settled
+expect files/copy-to+dialog
+shot no-space
+key soft_right
+key soft_right
+# --- Cancel in the sheet: nothing happens
+ui files option /card/Trips files.copy
+key left
+key center
+key soft_left
+until disk settled
+key 3
+expect files/copy-to
+ui disk has /data/Trips/a.txt old_a
+key soft_right
+# --- The originals can't all be deleted
+ui disk tree
+ui files option /card/note.txt files.move
+key left
+key center
+key soft_left
+key 2                           # Keep both
+until disk settled
+await files/folder+toast
+ui disk has /data/note_(2).txt new_note
+ui disk none /card/note.txt
+wait 2000
+ui disk tree
+ui files option /card/Trips files.move
+key left
+key center
+ui disk fail unlink 1
+key soft_left
+until disk settled
+key 1
+until disk settled
+key 6                           # Keep both for all
+until disk settled
+expect files/folder+dialog
+shot move-kept
+ui disk has /card/Trips/a.txt new_a
+ui disk has /data/Trips/a_(2).txt new_a
+key soft_right
+# --- In its own folder: a copy gets a number, a move is refused; a folder not into itself
+ui disk tree
+ui files option /card/note.txt files.copy
+key soft_left
+until disk settled
+await files/folder+toast
+ui disk has /card/note_(2).txt new_note
+wait 2000
+ui files option /card/note.txt files.move
+key soft_left
+expect files/copy-to+toast
+key soft_right
+wait 2000
+# --- A name the card doesn't take
+ui files option /data/What?.txt files.copy
+key left
+key down
+key center                      # Memory card
+key soft_left
+expect files/copy-to+dialog
+shot bad-name
+key soft_right
+key soft_right
+# --- A file and a folder of one name; a folder onto the one it is in
+ui files option /data/Trips/k files.copy
+key left
+key down
+key center
+key down
+key right                       # Big
+key left
+expect files/copy-to
+key soft_right
