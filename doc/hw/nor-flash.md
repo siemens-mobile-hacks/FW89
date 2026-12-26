@@ -120,7 +120,7 @@ in the analysed EL71v45 Ghidra program (`/es89/EL71`).
 `hal/src/cfi/` is `.ramfunc` and built with `-mlong-calls`: `cfi.c` the probe, geometry and the
 Intel/ST command sets, `cfi_amd.c` the AMD command set (fact 36), `cfi_bus.c` the one store,
 `hal_cfi_put()`, which lifts the window's write protection for it. Each command sequence runs with
-IRQ masked; waiting for SR.7 (Intel/ST) or for DQ6 to stop toggling (AMD) runs with IRQ enabled,
+IRQ and FIQ masked; waiting for SR.7 (Intel/ST) or for DQ6 to stop toggling (AMD) runs with IRQ enabled,
 from SRAM, and after 2 ms sleeps between polls. `hal_cfi_program()` splits at write-buffer
 boundaries (fact 12), uses 0x41/0xE9, 0x40/0xE8 or AMD's 0x25/0x29 by command set (facts 8, 33) and
 reads the data back. `platform/flashmap` splits operations at physical erase blocks (fact 14),

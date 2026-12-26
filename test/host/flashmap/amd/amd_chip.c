@@ -19,6 +19,8 @@ unsigned amd_nlog, amd_bad;
 char amd_bad_what[160];
 unsigned amd_word_programs, amd_buffer_programs, amd_erases;
 enum amd_inject amd_inject_next;
+unsigned amd_fault_in;
+bool amd_fault_after, amd_any_cycle;
 
 enum mode {
 	READ,
@@ -275,7 +277,18 @@ static void reset(struct die *d) {
 	d->seq = IDLE;
 }
 
+static void write_cycle(uint32_t addr, uint16_t value);
+
 void amd_chip_write(uint32_t addr, uint16_t value) {
+	bool fault = amd_fault_in && --amd_fault_in == 0;
+
+	if (!fault || amd_fault_after)
+		write_cycle(addr, value);
+	if (fault)
+		longjmp(amd_panic_jmp, 2);
+}
+
+static void write_cycle(uint32_t addr, uint16_t value) {
 	uint32_t off;
 	struct die *d = die_of(addr, &off);
 	unsigned second = (amd_ebu_addrsel[6] & 1) ? 6 : 2;
@@ -298,14 +311,33 @@ void amd_chip_write(uint32_t addr, uint16_t value) {
 		else if (d->seq == AB2 && value == 0xF0)
 			d->op = NONE, reset(d);
 		else
-			bad("%04x at %08x in write-buffer abort", value, addr);
+			amd_any_cycle ? (void)(d->seq = IDLE)
+			              : bad("%04x at %08x in write-buffer abort", value, addr);
 		return;
 	}
 	if (d->op != NONE) {
 		if (value == 0xF0 && (d->dq5 || d->reads_left < 0))
 			d->op = NONE, reset(d);
-		else
+		else if (!amd_any_cycle)
 			bad("%04x at %08x while busy", value, addr);
+		return;
+	}
+	if (amd_any_cycle && ((d->seq == BUF_COUNT && value >= 32) ||
+	                             (d->seq == BUF_LOAD && d->buf_n && off / AMD_PAGE != d->buf_page) ||
+	                             (d->seq == BUF_CONFIRM && value != 0x29))) {
+		d->seq = IDLE;
+		d->op = ABORTED;
+		d->op_bank = off / AMD_BANK_SIZE;
+		d->reads_left = -1;
+		return;
+	}
+	if (amd_any_cycle && d->seq >= DYB_PROGRAM && d->seq != DYB_DATA) {
+		if (value == 0x90)
+			d->seq = DYB_END;
+		else if (d->seq == DYB_END && value == 0)
+			reset(d);
+		else if (value == 0xA0)
+			d->seq = DYB_DATA;
 		return;
 	}
 	switch (d->seq) {
@@ -439,6 +471,7 @@ void amd_chip_write(uint32_t addr, uint16_t value) {
 		default:
 			break;
 	}
-	bad("%04x at %08x (sequence state %d)", value, addr, d->seq);
+	if (!amd_any_cycle)
+		bad("%04x at %08x (sequence state %d)", value, addr, d->seq);
 	d->seq = IDLE;
 }

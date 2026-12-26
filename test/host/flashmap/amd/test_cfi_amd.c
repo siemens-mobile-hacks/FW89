@@ -635,6 +635,70 @@ static void test_crash(bool protected) {
 #endif
 
 #ifndef FW89_RAMBOOT
+/* A fault at any cycle of any of the driver's sequences: the crash writer still writes, and the flash
+ * holds what it held or the whole of what was being written. */
+static void test_crash_in_sequence(void) {
+	enum { PROTECTED, ID, DYB, WORD, BUFFER, SECTOR, OPS };
+	static const char *const names[] = {"query", "id", "dyb", "word", "buffer", "erase"};
+	const uint32_t exit = fw89_board()->exit_start, at = volume("FFS_2")->start;
+	static uint8_t data[64], erased[0x20000];
+	struct hal_cfi_chip c, probed;
+	struct hal_cfi_crash h;
+
+	memset(erased, 0xFF, sizeof(erased));
+	for (unsigned i = 0; i < sizeof(data); i++)
+		data[i] = (uint8_t)(i * 7 + 1);
+	for (volatile int op = 0; op < OPS; op++) {
+		volatile unsigned faults = 0;
+		for (volatile unsigned n = 1; n < 60; n++) {
+			for (volatile int after = 0; after < 2; after++) {
+				amd_init(false);
+				CHECK(flashmap_init() == 0 && !hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &c), "probe");
+				if (op == SECTOR)
+					memset(amd_mem(at), 0x5A, sizeof(erased));
+				amd_any_cycle = false;
+				amd_fault_in = n;
+				amd_fault_after = after;
+				if (!setjmp(amd_panic_jmp)) {
+					switch (op) {
+						case PROTECTED: hal_cfi_lock_state(&c, at); break;
+						case ID: hal_cfi_probe(AMD_BASE + AMD_DIE_SIZE, &probed); break;
+						case DYB: hal_cfi_clear_stock_dyb(&c, at); break;
+						case WORD: hal_cfi_program(&c, at, data, 2); break;
+						case BUFFER: hal_cfi_program(&c, at, data, sizeof(data)); break;
+						default: hal_cfi_erase_start(&c, at); break;
+					}
+					amd_fault_in = 0;
+					continue;
+				}
+				faults++;
+				amd_any_cycle = true;
+				int err = hal_cfi_crash_program(&c, exit, data, 16, true, 1000000, true, &h);
+				CHECK(!err && !memcmp(amd_mem(exit), data, 16), "%s, cycle %u%s: %s at step %u",
+				        names[op], n, after ? " done" : "", hal_cfi_strerror(err), h.step);
+				CHECK(amd_mem(exit + 16)[0] == 0xFF && !amd_bad, "%s, cycle %u: %s", names[op], n,
+				        amd_bad_what);
+				const uint8_t *m = amd_mem(at);
+				const unsigned len = op == WORD ? 2 : sizeof(data);
+				bool same = op == SECTOR ? m[0] == 0x5A && !memcmp(m, m + 1, sizeof(erased) - 1)
+				                         : !memcmp(m, erased, sizeof(erased));
+				bool done = op == SECTOR ? !memcmp(m, erased, sizeof(erased))
+				                         : !memcmp(m, data, len) &&
+				                                   !memcmp(m + len, erased, sizeof(erased) - len);
+				CHECK(same || (done && op >= WORD), "%s, cycle %u%s: a cell changed", names[op], n,
+				        after ? " done" : "");
+				amd_any_cycle = false;
+				CHECK(!hal_cfi_crash_program(&c, exit + 16, data, 16, true, 1000000, true, &h) &&
+				                !h.recovered,
+				        "the next one ordinary");
+			}
+		}
+		CHECK(faults >= 6, "%s: %u faults", names[op], faults);
+	}
+	amd_fault_in = 0;
+	amd_init(false);
+}
+
 /* The driver's own guard follows the border flashmap finds (D154). */
 static void test_border(void) {
 	const uint32_t block = 0x20000, end = fw89_board()->data_start + fw89_board()->data_size;
@@ -735,6 +799,7 @@ int main(void) {
 #ifndef FW89_RAMBOOT
 	test_crash(true);
 	test_crash(false);
+	test_crash_in_sequence();
 #endif
 
 	/* Cold boot maps CS2 for burst reads and CS6 for asynchronous commands. */
