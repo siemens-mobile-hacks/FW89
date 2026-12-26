@@ -30,8 +30,8 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |
-| **P9** Restart | yes | `-ENOTSUP`, not in the END menu | find the stock's restart sequence, prove it in the emulator, then on a phone |
-| Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | no: opening one says so | the updater for the PMB8875: its memory map, 8 MiB, display and card drivers, the flash windows and mixed protection map; and P9 |
+| **P9** Restart | yes | `-ENOTSUP`, not in the END menu | the stock's reset is known in part ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart-boundary)): find out what it does before, then prove it on a phone |
+| Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; ends switched off instead of restarting; emulator only | a restart (P9); an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
 | **P11** Panels and side keys | – | C65 straps 29 and 2F, C72 36, CF75 37 select controllers FW89 doesn't drive; side keys of the CX75, M75 and CF75 (stock codes 14 and 15) do nothing | [hw/sgold-board-facts.md](hw/sgold-board-facts.md) |
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |

@@ -116,6 +116,24 @@ the phone from starting properly, hold **\*** while switching on: that start
 runs at 104 MHz. The saved speed is kept and applies again at the next
 start, so choose another one in Settings during the 104 MHz start.
 
+## Update
+
+An installed FW89 updates itself from `FW89-<rev>_SGOLD.upd89` opened in Files, on layout A and B phones
+([updates.md](updates.md#sgold)); the matching `_S66_Apps.pkg89` follows after the next start. If the
+update is cut off, make the buffers for the new build from the same backup and write
+`private/install`, body first.
+
+An update can write more of the body range than the first install did, and its undo files then miss
+that part. Before a return to stock after an update, take the whole range from the backup and write it
+in place of `1-body`, at From Address 0x00840000, size 0x005C0000:
+
+```sh
+dd if="$stock" of=stock-body_From_0084.bin bs=128K skip=66 count=46
+```
+
+`--verify` and `--recover` compare with one image. After an update give them the new one; they can still
+refuse, because bytes of a longer earlier image stay behind the new one's end.
+
 ## Return to stock
 
 If the three original disks are still intact, the files in
