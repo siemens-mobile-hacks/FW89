@@ -195,11 +195,6 @@ int fw89_media_rescan(void) {
 	return 0;
 }
 
-int fw89_ui_size(int size) {
-	(void)size;
-	return 8;
-}
-
 #include "../../../apps/recorder/recorder.c"
 
 static void key(uint8_t role) {
