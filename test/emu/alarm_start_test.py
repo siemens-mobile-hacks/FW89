@@ -50,7 +50,7 @@ import zones  # noqa: E402
 
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 RTC_ALARM = 0xF470002C
-NEVER = 0xFFFFFFFF
+MARKS = 0xFE000000  # from here on ALARM holds a mark, not a time (doc/hw/rtc.md)
 BATTERY = '/machine/peripheral/BATTERY'
 DAY = 86400
 BERLIN = 4  # lib/zones
@@ -235,7 +235,7 @@ def case_end(phone, alarm):
 def case_snooze(phone, alarm):
     start = start_by_alarm(phone, alarm)
     rings(phone, start)
-    m = re.search(r'rtc=(\d+)', command(phone, 'time', rb'time: now=[^\r\n]*' + NL))
+    m = re.search(r'now=(\d+)', command(phone, 'time', rb'time: now=[^\r\n]*' + NL))
     phone.key('down', 120)
     need(phone, rb'power: off', start, 'snooze: not switched off', 30)
     got = rtc_at_off(phone)
@@ -265,7 +265,7 @@ def case_empty(phone, alarm):
     armed = [v for _, ch, op, reg, v in phone.trace()[-1]
              if ch == 'RTC' and op == 'WRITE' and reg == RTC_ALARM]
     print(f'empty: off, ALARM writes {armed}', flush=True)
-    if armed and armed[-1] != NEVER:
+    if armed and armed[-1] < MARKS:
         raise Failed('empty: an alarm is left armed')
 
 

@@ -1201,6 +1201,16 @@ tier_build() {
 	return "$status"
 }
 
+# A host test that was killed leaves its message queues ("/fw89<name><pid>."), and the system has room
+# for 256 only: without it the tests fail at random.
+drop_dead_queues() {
+	local queue pid
+	for queue in /dev/mqueue/*; do
+		pid=$(basename "$queue" | sed -nE 's/^(fw89[a-z]+|jvstop)([0-9]+)\..*/\2/p')
+		if [ -n "$pid" ] && [ ! -d "/proc/$pid" ]; then rm -f -- "$queue"; fi
+	done
+}
+
 tier_host() {
 	if ! .venv/bin/python -c "import numpy, PIL" 2>/dev/null; then
 		echo ".venv missing or incomplete; run scripts/setup-toolchain.sh"
@@ -1221,6 +1231,7 @@ tier_host() {
 	cmake -S test/host -B build/host >/dev/null || return 1
 	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
 	find build/host -name '*.gcda' -delete
+	drop_dead_queues
 	local status=0
 	ctest --test-dir build/host --output-on-failure -j "$JOBS" || status=1
 	echo "coverage:"
