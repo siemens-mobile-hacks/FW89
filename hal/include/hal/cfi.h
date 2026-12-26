@@ -176,7 +176,9 @@ int hal_cfi_data_open(uint32_t start);
  * 0): the installer's one block at a time (D111). Refused (HAL_CFI_ERR_REFUSED) in a RAM boot,
  * and for a range in the fw region, the data region or EXIT (on the SGOLD: any stock's bootcore
  * or EEPROM, or a stock volume). The updater (os/updater, FW89_UPDATER) opens blocks of the fw
- * region too, and nothing else is writable in it. */
+ * region too, and nothing else is writable in it: on an SGOLD only once hal_cfi_sgold_update()
+ * said which layout the phone has, A or a B, and only in FW89's windows and that layout's apps area. */
+void hal_cfi_sgold_update(bool layout_a);
 HAL_CFI_FN int hal_cfi_apps_open(uint32_t start, uint32_t size);
 /* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
 HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);

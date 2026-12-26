@@ -181,6 +181,60 @@ static void test_checks(void) {
 	assert(check_text(HEAD "File: 0x80000 a.bin\nFile: 0x80000 a.bin\n") == UPD89_ERR_OVERLAP);
 }
 
+/* An SGOLD phone: the firmware's two files with the stock's data between them, and the layout. */
+static void test_layouts(void) {
+	const struct upd89_phone split = {.image = "s66full", .board = "s66full", .layout = "b72",
+	        .fw_start = FW, .fw_size = 0x100000, .gap_start = FW + 1024, .gap_end = FW + 0x80000,
+	        .end = END};
+	static const struct {
+		const char *text;
+		int err;
+	} t[] = {
+	        {"Layout: a b72\nFile: 0x80000 a.bin\nFile: 0x100000 dir/b c.bin\n", 0},
+	        {"Layout: a, b72\nFile: 0x80000 a.bin\nFile: 0x100000 dir/b c.bin\n", 0},
+	        {"File: 0x80000 a.bin\nFile: 0x100000 dir/b c.bin\n", UPD89_ERR_PHONE},
+	        {"Layout: a b7 b728\nFile: 0x80000 a.bin\nFile: 0x100000 dir/b c.bin\n", UPD89_ERR_PHONE},
+	        /* Half a firmware, a short first half, and a file in the gap. */
+	        {"Layout: b72\nFile: 0x80000 a.bin\n", UPD89_ERR_IMAGE},
+	        {"Layout: b72\nFile: 0x100000 dir/b c.bin\n", UPD89_ERR_IMAGE},
+	        {"Layout: b72\nFile: 0x80000 dir/b c.bin\nFile: 0x100000 a.bin\n", UPD89_ERR_IMAGE},
+	        {"Layout: b72\nFile: 0x80400 dir/b c.bin\n", UPD89_ERR_RANGE},
+	        /* The apps area alone. */
+	        {"Layout: b72\nFile: 0x800000 a.bin\n", 0},
+	};
+	struct upd89_phone kept_gap = split;
+	static const uint32_t gap[][2] = {{FW + 1024, 0x80000 - 1024}};
+	struct upd89 u;
+	char text[256];
+
+	kept_gap.kept = gap;
+	kept_gap.nkept = 1;
+	for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		snprintf(text, sizeof(text), HEAD "%s", t[i].text);
+		assert(open_manifest(&u, text) == 0);
+		int r = upd89_check(&u, &kept_gap);
+		if (r != t[i].err) {
+			printf("layout %u: %d\n", i, r);
+			assert(!"a layout");
+		}
+		if (i == 0)
+			assert(upd89_firmware_size(&u, &kept_gap) == 0x80000 + sizeof(other));
+	}
+	assert(upd89_firmware_size(&u, &kept_gap) == 0);
+	/* A phone with one flash map takes no file that names layouts. */
+	assert(check_text(HEAD "Layout: a\nFile: 0x80000 a.bin\n") == UPD89_ERR_PHONE);
+
+	uint8_t h[UPD89_HEADER_BYTES] = {0};
+	memcpy(h + 0x3C, "CJKTFW89", 8);
+	memcpy(h + 0x54, "s66full", 8);
+	h[0x5C] = 0x10;
+	h[0x5E] = 8; /* 0x80010 bytes, the gap included */
+	assert(upd89_check_header(h, 0x80000 + sizeof(other), &kept_gap) == 0);
+	assert(upd89_check_header(h, 0x80008, &kept_gap) == UPD89_ERR_IMAGE);
+	h[0x5C] = 0; /* ends where the second part starts */
+	assert(upd89_check_header(h, 0x80000 + sizeof(other), &kept_gap) == UPD89_ERR_IMAGE);
+}
+
 static void test_header(void) {
 	uint8_t h[UPD89_HEADER_BYTES] = {0};
 	assert(upd89_check_header(h, sizeof(h), &phone) == UPD89_ERR_IMAGE);
@@ -283,6 +337,7 @@ int main(void) {
 	test_checks();
 	test_tally();
 	test_header();
+	test_layouts();
 	test_damage();
 	test_plan();
 	printf("upd89: ok\n");

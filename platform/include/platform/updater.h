@@ -82,7 +82,8 @@ struct updater_request {
 	uint32_t size;  /* of the whole request */
 	uint32_t crc;   /* CRC-32 of all that follows this field */
 	uint32_t phone; /* enum fw89_phone */
-	uint32_t panel_strap;
+	char layout[8]; /* SGOLD: the flash layout found on the phone (struct fw89_sgold_map) */
+	uint32_t panel_strap; /* SGOLD: hal_sgold_display_state() */
 	uint32_t reset_busap;  /* hal_boot_ebu_reset_busap() */
 	uint32_t reset_record; /* hal_reset_record() */
 	uint32_t card_serial; /* the card's CID serial number */
@@ -102,12 +103,15 @@ struct updater_request {
 /* What an update may hold on this phone (upd89/upd89.h). */
 struct updater_phone {
 	char image[9]; /* the board id in the header of its flash image */
+	char layout[8]; /* the flash layout found on it, "" for an image with one only */
 	uint32_t fw_start, fw_size;
+	uint32_t gap_start, gap_end; /* what the image leaves out of it (upd89_phone) */
 	uint32_t end; /* of the apps area */
 	uint32_t kept[8][2]; /* {start, size} */
 	unsigned nkept;
 };
-void updater_phone(struct updater_phone *out);
+/* 0, or -ENOTSUP on a phone FW89 can't update: an SGOLD whose flash or layout it doesn't know. */
+int updater_phone(struct updater_phone *out);
 
 /*
  * Finds the bytes of the update file open as FD on the media, without a file system: up to MAX
@@ -121,7 +125,7 @@ int updater_locate(int fd, struct updater_run *runs, uint32_t max, struct update
  * SIM and charging stopped, the update file located, then interrupts masked for good. REQUEST has
  * CAPACITY bytes, its runs last; where, runs, size and crc are filled in here. Files must be synced
  * and the services stopped before (powerd_update()). Restarts the phone if the file can't be
- * located. Never returns.
+ * located, and switches an SGOLD off. Never returns.
  */
 void updater_run(const void *program, size_t size, struct updater_request *request, size_t capacity,
         int fd) __attribute__((noreturn));

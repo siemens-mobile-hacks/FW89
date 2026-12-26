@@ -1004,6 +1004,26 @@ detect_lr:
 
 static bool panel_off;
 
+/* What the hardware is set to and can't be read back. */
+#define STATE_WIDE   (1u << 0)
+#define STATE_CARD   (1u << 1)
+#define STATE_ON     (1u << 2) /* a small panel's display-on is sent */
+#define STATE_CODE   4
+
+uint32_t hal_sgold_display_state(void) {
+	return (wide_mode ? STATE_WIDE : 0) | (bridge_up ? STATE_CARD : 0) |
+	       (small_on ? STATE_ON : 0) | (uint32_t)hal_sgold_panel()->code << STATE_CODE;
+}
+
+void hal_sgold_display_adopt(uint32_t state) {
+	wide_mode = state & STATE_WIDE;
+	bridge_up = state & STATE_CARD;
+	small_on = state & STATE_ON;
+	set_panel(state >> STATE_CODE);
+	hal_mutex_init(&bridge_mutex);
+	bridge_mutex_ready = true;
+}
+
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {
 	unsigned width = hal_sgold_panel()->width, height = hal_sgold_panel()->height;

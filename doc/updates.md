@@ -1,7 +1,7 @@
 # Firmware updates on the phone
 
-FW89 on the EL71, E71, S75 and S68 installs firmware updates by itself from an `.upd89` file, from an
-installed image and from a RAM boot. Opening one in Files shows its name, version, size and
+FW89 installs firmware updates by itself from an `.upd89` file: on the EL71, E71, S75 and S68 from an
+installed image and from a RAM boot, on the SGOLD phones from an installed image ([SGOLD](#sgold)). Opening one in Files shows its name, version, size and
 description; **Install** ends FW89 and starts the updater, which writes the flash and restarts the
 phone. Installing by cable is in [install.md](install.md).
 
@@ -24,6 +24,7 @@ File: 0x80000 00080000.bin
 | `Name`, `Version` | one line each, required; at most 63 and 31 bytes |
 | `Description` | any number of lines, at most 511 bytes together |
 | `Image` | the image ids (`240x320`, `132x176`) or phones (`el71`) it is for; without it the firmware's header alone decides |
+| `Layout` | the flash layouts of the SGOLD phones it is for, any number of lines or names ([SGOLD](#sgold)). An SGOLD phone refuses a file without its layout, the other phones one that has the key |
 | `File` | the offset from the flash's start, then the member's name; 1 to 16 of them |
 
 The keys' case doesn't matter, unknown keys and lines that start with `#` are skipped, the text is
@@ -111,7 +112,62 @@ stock's volumes stay as they are.
 
 ## SGOLD
 
-Not supported: opening an `.upd89` says so ([sgold-parity.md](sgold-parity.md)).
+One file updates every SGOLD phone: they share the image `sgold-132x176`, and its two parts lie at the
+same offsets on every flash layout. `tools/kit.py` writes it as `FW89-<rev>_SGOLD.upd89`; by hand:
+
+```
+tools/sgold/update.py --image build/sgold-132x176/fw89-sgold-132x176.img --version 0.6.0 -o fw89.upd89
+```
+
+It has two `File` lines, 0x80000 (one sector) and 0x840000 (the body), and names the layouts it is for:
+`a`, `b88`, `b72` and `b56`. The stock's data between the two parts isn't in it. Both parts must be
+there, the first one whole. The packages come in a `.pkg89`, because the apps area differs by layout; an
+`.upd89` that writes it has to name the layout.
+
+**What it may write**, flash offsets:
+
+| Layout | Phones | Firmware | Apps area |
+|---|---|---|---|
+| `a` | S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 | 80000–A0000, 840000–E00000 | 1000000–17E0000 |
+| `b88`, `b72`, `b56` | C75, ME75, CF75, CX75, M75 | the same | A0000–200000, 220000–7E0000 |
+
+Nothing else, whatever the file says: BCORE, EELITE, EEFULL, the stock's EXIT and partition table, its
+volumes, FW89's disk and the crash log are outside. The phone's layout is the one FW89 found in its
+flash at the start, not its name. The updater gets it in the request, takes the ranges from its own copy
+of the board data (`platform/power/updater_runs.c`), and the NOR driver has a list of its own
+(`hal_cfi_sgold_update()`). `flashmap.updater_sgold` compares the two for every sector. A block the
+chip has locked down is found before the first erase, and ends the update.
+
+**Refused, with a message:**
+
+- the SK65, a CF75 with a Spansion flash, any flash FW89 only reads, and a phone FW89 has no board for;
+- a RAM boot. The cable install keeps the stock's bytes for the way back
+  ([s66-flasher.md](s66-flasher.md#return-to-stock)); an update over the stock would not, and a RAM
+  boot doesn't know the battery's level. Install by cable first;
+- below 30 % battery on the S66, S65 and CX70. On the others FW89 can't read the battery
+  ([sgold-parity.md](sgold-parity.md)): the prompt says so and asks to charge it fully first.
+
+**The end is a switch-off,** because no restart is proven on SGOLD (P9): the screen says to switch the
+phone on again, stays for 8 seconds, and the phone goes off, also after a refusal by the updater.
+
+| Memory | Use |
+|---|---|
+| SRAM 0x80000, 80 KiB | page table, program, stack |
+| SDRAM, first 6 MiB | the update file and what is unpacked, as above |
+| SDRAM 0xA8600000, 1 MiB | the request |
+| SDRAM 0xA8700000, 1 MiB | buffers, exception vectors |
+
+The display goes on as FW89 set it up, the CPU at FW89's clock.
+
+**After a cut in the middle,** or when the phone doesn't start, write the new build's
+`private/install` files by cable, body first, then startup ([s66-flasher.md](s66-flasher.md)). For a
+phone without such files write the two parts of the `.upd89` (a zip) at their offsets, 00840000.bin
+first.
+
+**Proven so far:** in the emulator only. S66 and S65 from the stock's `/data` and from FW89's own disk,
+C75 and CX75 from the stock's `/data`. The emulated S66 and S65 have no working card slot, so an update
+from the card was never run on SGOLD. The other phones share the code and the ranges, but no install of
+FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 
 ## Tests
 
@@ -119,3 +175,7 @@ Not supported: opening an `.upd89` says so ([sgold-parity.md](sgold-parity.md)).
 - `tools.test_upd89` (host): the packer, and the updater's link check.
 - `test/emu/update_test.py`: an update from the card, larger than the updater's memory, and from
   `/data`; on the S75's Spansion with every DYB set; from RAM boots over the stock; and refused ones. Not tried on a phone yet.
+- `flashmap.updater_sgold` (host): the ranges of every SGOLD layout, and files in a volume of parts.
+- `test/emu/sgold_update.py` (update_test.py's `s66`, `s65` and `--phone c75`): compares the whole flash
+  byte by byte with what it was when the updater took over, and the blocks the chip saw unlocked with
+  those that changed.

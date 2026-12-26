@@ -59,7 +59,19 @@ See [PMIC stock writes](pmic-stock-writes.md) for user-requested power off.
 The PMB8875 SCU peripheral reset register F4400018 appears as a literal at
 A11315F8, near a peripheral driver. Its individual reset bits do not
 establish how stock software restarts the phone or sustains the PMIC during
-a reboot. There is no verified user restart sequence here. The S66 UI
+a reboot.
+
+Both stocks have a reset through SCU_RST_CON (F4400014). In the S66's the routine at A0838574
+masks interrupts (A0837EB4), clears ENDINIT (A08385B4, through SCU offsets 24 and 28), writes 0 to
+SCU_BOOT_FLAG (F4400078, at A0838594) and its argument to SCU_RST_CON (A0838598), and sets
+ENDINIT again. A1042D20 calls it with 0, from A126F5D0, after calls to A1562044 and A1562030 whose
+purpose isn't known. The routine around them, A126F594, first stores a small record (A126F330,
+A126F3D0); its callers are A1006830 and A1392F6C. The S65's stock has the same writes at
+A0838660 and A0838664, and the bootcore has a reset at A0002F78–A0002F94. The emulator resets on any
+write to SCU_RST_CON with ENDINIT clear, so it can't show whether these writes are enough on a
+phone, with its PMIC and flash.
+
+There is no verified user restart sequence here. The S66 UI
 therefore keeps restart disabled. An emulator monitor reset would bypass
 the firmware and cannot qualify that path.
 

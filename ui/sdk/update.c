@@ -23,12 +23,18 @@
 
 #include "ui/core.h"
 
-#if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL) || defined(FW89_HOST)
-/* The updater is a program for the PMB8876's memory map (doc/sgold-parity.md). */
+#if defined(FW89_SGOLD_SHELL) || defined(FW89_HOST) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
+/* A RAM boot of an SGOLD has no updater: its firmware comes with the cable install, which keeps the
+ * stock's bytes for the way back (doc/updates.md). */
+#ifdef FW89_SGOLD_FULL
+#define WHY "update.needs_install"
+#else
+#define WHY "update.unsupported"
+#endif
 int fw89_update_read(const char *path, struct fw89_update_info *out, const char **why) {
 	(void)path;
 	(void)out;
-	*why = ui_tr("update.unsupported");
+	*why = ui_tr(WHY);
 	return -ENOTSUP;
 }
 
@@ -44,6 +50,22 @@ int fw89_update_install(const char *path, const char **why) {
 #define SPARE_RUNS  64u
 #define HEAD_PACKED 4096u
 #define BAR_H       (UI_SPACE_M)
+#define ERR_UNKNOWN_FLASH 1 /* beside enum upd89_error */
+
+/* The SGOLD phones end an update switched off (doc/sgold-parity.md P9). */
+#ifdef FW89_SGOLD_FULL
+#define NOTE    (powerd_reads_battery() ? "update.switches_off" : "update.switches_off_battery")
+#define DONE    "update.done_off"
+#define REFUSED "update.refused_off"
+#else
+#ifdef FW89_RAMBOOT
+#define NOTE "update.replaces"
+#else
+#define NOTE "update.restarts"
+#endif
+#define DONE    "update.done"
+#define REFUSED "update.refused"
+#endif
 
 extern const uint8_t updater_program[], updater_program_end[];
 
@@ -63,6 +85,8 @@ static const char *reason(int err) {
 			return ui_tr("update.other_phone");
 		case UPD89_ERR_MEMORY:
 			return ui_tr("update.no_memory");
+		case ERR_UNKNOWN_FLASH:
+			return ui_tr("update.unsupported");
 		default:
 			return ui_tr("update.bad_file");
 	}
@@ -108,11 +132,16 @@ static int check(int fd, struct upd89 *u, uint32_t *size) {
 	                                .read = read_fd, .inflate = fw89_inflate, .ctx = &fd, .size = *size});
 	if (ret)
 		return ret;
-	updater_phone(&phone);
+	if (updater_phone(&phone) < 0)
+		return ERR_UNKNOWN_FLASH;
 	const struct upd89_phone p = {.image = phone.image,
-	        .board = platform_board_name(),
+	        /* Phones that differ in their flash layouts go by the layout, not by their names. */
+	        .board = phone.layout[0] ? phone.image : platform_board_name(),
+	        .layout = phone.layout[0] ? phone.layout : NULL,
 	        .fw_start = phone.fw_start,
 	        .fw_size = phone.fw_size,
+	        .gap_start = phone.gap_start,
+	        .gap_end = phone.gap_end,
 	        .end = phone.end,
 	        .kept = (const uint32_t(*)[2])phone.kept,
 	        .nkept = phone.nkept};
@@ -120,7 +149,7 @@ static int check(int fd, struct upd89 *u, uint32_t *size) {
 	const struct upd89_file *fw = upd89_firmware(u, &p);
 	if (!ret && fw)
 		ret = read_head(fd, fw, head);
-	return ret || !fw ? ret : upd89_check_header(head, fw->size, &p);
+	return ret || !fw ? ret : upd89_check_header(head, upd89_firmware_size(u, &p), &p);
 }
 
 /* The file open for reading, and what it holds in *U (to be freed), or -1. */
@@ -151,11 +180,7 @@ int fw89_update_read(const char *path, struct fw89_update_info *out, const char 
 	snprintf(out->version, sizeof(out->version), "%s", u->version);
 	snprintf(out->description, sizeof(out->description), "%s", u->description);
 	out->size = u->total;
-#ifdef FW89_RAMBOOT
-	out->note = ui_tr("update.replaces");
-#else
-	out->note = ui_tr("update.restarts");
-#endif
+	out->note = ui_tr(NOTE);
 	free(u);
 	close(fd);
 	return 0;
@@ -291,8 +316,8 @@ static const char *const messages[UPDATER_PICTURES] = {
         [UPDATER_PICTURE_READING] = "update.reading",
         [UPDATER_PICTURE_WRITING] = "update.writing",
         [UPDATER_PICTURE_CARD] = "update.card",
-        [UPDATER_PICTURE_DONE] = "update.done",
-        [UPDATER_PICTURE_REFUSED] = "update.refused",
+        [UPDATER_PICTURE_DONE] = DONE,
+        [UPDATER_PICTURE_REFUSED] = REFUSED,
         [UPDATER_PICTURE_FAILED] = "update.failed",
 };
 

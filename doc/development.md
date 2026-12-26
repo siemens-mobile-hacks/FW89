@@ -504,8 +504,8 @@ supported phones.
   and its default packages, `FW89-<revision>_S66_Apps.pkg89` and `…_S66_Java.pkg89`, two files because
   the phone holds a file in RAM while it installs it. FFmpeg is in neither: a running S66 lacks the
   1.8 MB in one piece that its install takes, so it comes with the install files only. The S66 gets no
-  Full file, and no `.upd89`,
-  which SGOLD phones can't install ([updates.md](updates.md#sgold)).
+  Full file. `FW89-<revision>_SGOLD.upd89` is the core for every SGOLD phone
+  ([updates.md](updates.md#sgold)).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
 Verify the flash files from their folder with `sha256sum -c SHA256SUMS`. Their names carry the short

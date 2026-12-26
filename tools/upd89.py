@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Makes and lists firmware update files, .upd89 (doc/updates.md).
 
-  upd89.py pack --name NAME --version V [--description TEXT] [--image ID]... -o OUT.upd89 OFFSET=FILE...
+  upd89.py pack --name NAME --version V [--description TEXT] [--image ID]... [--layout L]... -o OUT.upd89 OFFSET=FILE...
   upd89.py list FILE.upd89
 
 OFFSET is where the file goes in the phone's flash, from its start: 0x80000 for the
 FW89_<PHONE>_From_0008.bin a build makes. The image id an update is for is taken from that file's
-header if --image doesn't say it.
+header if --image doesn't say it. An SGOLD's image is packed by tools/sgold/update.py, which names the
+flash layouts it is for.
 """
 import argparse
 import sys
@@ -34,7 +35,7 @@ def image_id(data):
     return data[0x54:0x5C].rstrip(b'\0').decode('ascii')
 
 
-def manifest(name, version, description, images, files):
+def manifest(name, version, description, images, files, layouts=()):
     for key, text in (('name', name), ('version', version)):
         if not text.strip() or '\n' in text:
             raise UpdateError(f'{key}: one line of text, please')
@@ -44,6 +45,7 @@ def manifest(name, version, description, images, files):
     lines = [f'Name: {name}', f'Version: {version}']
     lines += [f'Description: {line}' for line in description.splitlines()]
     lines += [f'Image: {i}' for i in images]
+    lines += [f'Layout: {i}' for i in layouts]
     lines += [f'File: {offset:#x} {member}' for offset, member, _ in files]
     text = '\n'.join(lines) + '\n'
     if len(text.encode()) > MANIFEST_MAX:
@@ -51,13 +53,14 @@ def manifest(name, version, description, images, files):
     return text
 
 
-def pack(out, name, version, description, images, parts):
-    """PARTS: (offset, path) pairs."""
+def pack(out, name, version, description, images, parts, layouts=()):
+    """PARTS: (offset, path or bytes) pairs."""
     files, end = [], 0
     if not parts or len(parts) > FILES_MAX:
         raise UpdateError(f'1 to {FILES_MAX} files')
-    for offset, path in sorted(parts):
-        data = Path(path).read_bytes()
+    for offset, path in sorted(parts, key=lambda p: p[0]):
+        data = path if isinstance(path, bytes) else Path(path).read_bytes()
+        path = f'{offset:#x}' if isinstance(path, bytes) else path
         if not data:
             raise UpdateError(f'{path}: empty')
         if offset % 2:
@@ -71,7 +74,7 @@ def pack(out, name, version, description, images, parts):
         if offset == FW_OFFSET and not images:
             images = [found]
         files.append((offset, f'{offset:08x}.bin', data))
-    text = manifest(name, version, description, images, files)
+    text = manifest(name, version, description, images, files, layouts)
     tmp = Path(f'{out}.part')
     with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for member, data in [(MANIFEST, text.encode())] + [f[1:] for f in files]:
@@ -106,6 +109,8 @@ def main():
     c.add_argument('--version', required=True)
     c.add_argument('--description', default='')
     c.add_argument('--image', action='append', default=[])
+    c.add_argument('--layout', action='append', default=[],
+                   help='an SGOLD flash layout the update is for (doc/storage.md)')
     c.add_argument('-o', '--out', required=True)
     c.add_argument('parts', nargs='+', type=part, metavar='OFFSET=FILE')
     sub.add_parser('list').add_argument('file')
@@ -113,7 +118,8 @@ def main():
     try:
         if a.cmd == 'pack':
             image_files.check_outputs([a.out], [path for _, path in a.parts])
-            print(pack(a.out, a.name, a.version, a.description, a.image, a.parts), end='')
+            print(pack(a.out, a.name, a.version, a.description, a.image, a.parts,
+                       a.layout), end='')
         else:
             show(a.file)
     except (UpdateError, ValueError, OSError, zipfile.BadZipFile, KeyError) as exc:

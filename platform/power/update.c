@@ -6,10 +6,8 @@
 
 #include <board.h>
 #include <hal/board.h>
-#include <hal/dma.h>
 #include <hal/os.h>
 #include <hal/vic.h>
-#include <hal/pmic.h>
 #include <hal/wdt.h>
 #include <platform/camera.h>
 #include <platform/console.h>
@@ -20,7 +18,16 @@
 #include <platform/power.h>
 #include <platform/sd.h>
 #include <platform/updater.h>
+#ifdef FW89_SGOLD_FULL
+#include <hal/cfi.h>
+#include <hal/rtc.h>
+#include <hal/sgold.h>
+#include <platform/rtc.h>
+#else
+#include <hal/dma.h>
+#include <hal/pmic.h>
 #include <siegsm/sim.h>
+#endif
 
 #define FREEZE_MS 5000u
 #define SIM_MS    2000u
@@ -38,7 +45,33 @@ static uint32_t crc32(const void *data, size_t len) {
 	return ~crc;
 }
 
-void updater_phone(struct updater_phone *out) {
+#ifdef FW89_SGOLD_FULL
+static _Noreturn void give_up(void) {
+	power_off();
+}
+
+/* The updater ends with a switch-off: what power_off() leaves in the RTC is set here. The CPU keeps
+ * its clock, the stock's. The bridge stays locked, so that the display and the card's controller are
+ * between two transfers when FW89 ends. */
+static void prepare(struct updater_request *req) {
+	struct updater_phone phone;
+
+	if (hal_cfi_busy() || updater_phone(&phone) < 0) {
+		hal_log(HAL_LOG_ERR, "update: the flash can't be written now, switching off");
+		give_up();
+	}
+	memcpy(req->layout, phone.layout, sizeof(req->layout));
+	rtc_alarm_going_off();
+	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
+	hal_s66_bridge_lock();
+	req->panel_strap = hal_sgold_display_state();
+}
+
+/* Nothing in the SGOLD image uses the DMA controller. */
+static void stop_dma(void) {
+}
+#else
+int updater_phone(struct updater_phone *out) {
 	const struct fw89_board *b = fw89_board();
 
 	memset(out, 0, sizeof(*out));
@@ -54,7 +87,38 @@ void updater_phone(struct updater_phone *out) {
 			out->kept[out->nkept++][1] = r->size;
 		}
 	}
+	return 0;
 }
+
+static _Noreturn void give_up(void) {
+	power_restart();
+}
+
+static void prepare(struct updater_request *req) {
+	struct display_info panel;
+
+	dsp_pcm_shutdown();
+#if defined(FW89_DIRECT_CAMERA)
+	while (camera_close() == 0)
+		;
+#endif
+	int ret = sim_prepare_reset(SIM_MS);
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "update: SIM shutdown failed (%d), switching off", ret);
+		power_off();
+	}
+	/* The user's cap would make an update of minutes longer. */
+	cpu_max_set(CPU_LEVEL_208M);
+	display_get_info(&panel);
+	req->panel_strap = (uint32_t)panel.panel_strap;
+	req->reset_busap = hal_boot_ebu_reset_busap();
+	req->reset_record = hal_reset_record();
+}
+
+static void stop_dma(void) {
+	hal_dma_stop_all();
+}
+#endif
 
 void updater_run(const void *program, size_t size, struct updater_request *req, size_t capacity,
         int fd) {
@@ -68,31 +132,14 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 	uint32_t max = (uint32_t)((capacity - req->runs) / sizeof(*runs));
 	ret = updater_locate(fd, runs, max, &req->where);
 	if (ret < 0) {
-		hal_log(HAL_LOG_ERR, "update: the file can't be located (%d), restarting", ret);
-		power_restart();
+		hal_log(HAL_LOG_ERR, "update: the file can't be located (%d), giving up", ret);
+		give_up();
 	}
 	power_charge_end();
-	dsp_pcm_shutdown();
-#if defined(FW89_DIRECT_CAMERA)
-	while (camera_close() == 0)
-		;
-#endif
-	ret = sim_prepare_reset(SIM_MS);
-	if (ret < 0) {
-		hal_log(HAL_LOG_ERR, "update: SIM shutdown failed (%d), switching off", ret);
-		power_off();
-	}
-	/* The user's cap would make an update of minutes longer. */
-	cpu_max_set(CPU_LEVEL_208M);
+	prepare(req);
 	sd_get_info(&card);
-
-	struct display_info panel;
-	display_get_info(&panel);
 	req->magic = UPDATER_MAGIC;
 	req->phone = fw89_board()->phone;
-	req->panel_strap = (uint32_t)panel.panel_strap;
-	req->reset_busap = hal_boot_ebu_reset_busap();
-	req->reset_record = hal_reset_record();
 	req->card_serial = card.cid.psn;
 	req->size = req->runs + req->where.nruns * sizeof(*runs);
 	const size_t head = offsetof(struct updater_request, crc) + sizeof(req->crc);
@@ -107,7 +154,7 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 	hal_code_sync(program, size);
 	hal_irq_save();
 	hal_vic_init();
-	hal_dma_stop_all();
+	stop_dma();
 	hal_pmic_wdt_serve();
 	((void (*)(const struct updater_request *, uint32_t))(uintptr_t)program)(req, req->size);
 	__builtin_unreachable();
