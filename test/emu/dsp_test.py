@@ -197,14 +197,14 @@ def check_headset(a, out, flash, failures):
     rundir = ROOT / 'build/run' / name
     start(name, flash, a.board, '--accessory', 'headset-stereo')
     try:
-        # No console: dsp_init's last step, the PMIC audio supply (SUPPLY_ENABLE_1), shows it ran.
+        # No console: dsp_init's last step, the PMIC's audio modes (SUPPLY_MODE), shows it ran.
         deadline = emu.PhoneDeadline(name, 90)
         while not deadline.expired():
-            if any(reg == 0x06 for _, reg, _ in pmic_writes(rundir)):
+            if any(reg == 0x0A for _, reg, _ in pmic_writes(rundir)):
                 break
             emu.phone_sleep(name, 1)
         else:
-            failures.append('headset: no PMIC audio supply write (DSP not started?)')
+            failures.append('headset: no PMIC audio mode write (DSP not started?)')
             return
         emu.phone_sleep(name, 2)
         emu_ok('key', name, play_pause_key(a.board) + ':1000')

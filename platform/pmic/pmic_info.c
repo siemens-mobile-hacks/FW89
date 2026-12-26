@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <board.h>
 #include <hal/os.h>
@@ -18,6 +19,25 @@ void pmic_id_decode(uint8_t id, unsigned int *model, unsigned int *revision, boo
 	*model = id & 0x07u;
 	*revision = (id >> 3) & 0x0Fu;
 	*dialog = (id & 0x80u) != 0;
+}
+
+/* The registers as the last firmware or the reset left them, then the stock's values. */
+static void set_start_values(void) {
+	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
+	uint8_t before[HAL_PMIC_START_MAX] = {0};
+	char line[10 * HAL_PMIC_START_MAX + 1] = "";
+
+	if (stock->start_count == 0)
+		return;
+	int ret = hal_pmic_start_values(before);
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "pmic: start values not set: %d", ret);
+		return;
+	}
+	for (unsigned int i = 0, n = 0; i < stock->start_count; i++)
+		n += (unsigned int)snprintf(line + n, sizeof(line) - n, " %02x:%02x>%02x",
+		        stock->start[i][0], before[i], stock->start[i][1]);
+	hal_log(HAL_LOG_INFO, "pmic: start values%s", line);
 }
 
 int pmic_init(void) {
@@ -50,16 +70,10 @@ int pmic_init(void) {
 	        boot.id, dialog ? "Dialog" : "ST", model, revision, boot.type,
 	        boot.known ? "" : " unknown, as the stock", boot.turnoff, why ? why : "unknown");
 
-	uint8_t before = 0;
-	ret = hal_pmic_supply_control_init(&before);
-	if (ret == 0)
-		hal_log(HAL_LOG_INFO, "pmic: SUPPLY_CONTROL_1 0x%02x, now 0x%02x as the stock", before,
-		        hal_pmic_stock()->supply_control);
-	else if (ret != -ENOTSUP)
-		hal_log(HAL_LOG_ERR, "pmic: SUPPLY_CONTROL_1 not set: %d", ret);
 	ret = hal_pmic_usb_boot();
 	if (ret != 0 && ret != -ENOTSUP)
 		hal_log(HAL_LOG_ERR, "pmic: USB supply init failed (%d)", ret);
+	set_start_values();
 	return 0;
 }
 

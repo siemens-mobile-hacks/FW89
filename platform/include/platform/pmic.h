@@ -39,7 +39,7 @@ struct pmic_boot {
 };
 
 /*
- * PMIC access, the start-up record and, as the stock, SUPPLY_CONTROL_1 for the type. Every
+ * PMIC access, the start-up record and, as the stock, its start values for the type. Every
  * identification is accepted, as the stock accepts it (doc/hw/pmic.md fact 35). Returns 0 or the
  * negative errno of a PMIC that doesn't answer.
  */

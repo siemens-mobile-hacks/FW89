@@ -77,7 +77,7 @@ LIGHT_REGS = {'LIGHT_ENABLE': 0x0C, 'LIGHT_PWM1': LIGHT_PWM1, 'LIGHT_CONTROL': 0
 PWM = [0, 8, 16, 28, 40, 64]  # backlight levels 0-5 (platform/display)
 PMIC_POWER, POWEROFF = 0x0E, 0x04
 PMIC_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES = 0x06, 0x0D
-SUPPLIES_AUDIO = 0x1D
+SUPPLIES_SIM = 0x1D
 LONG_MS = 1500
 NL = rb'\r?\n'
 
@@ -614,7 +614,7 @@ def check_charge_mode(phone, failures):
     phone.shot('switched-on')
     emu.phone_sleep(phone.name, 2)  # the trace file is written behind the console
     sup = [v for t, reg, v in phone.pmic_writes() if reg == PMIC_SUPPLY_ENABLE_1]
-    if SUPPLIES_AUDIO not in sup or sup.index(SUPPLIES_AUDIO) < sup.index(SWITCH_OFF_SUPPLIES):
+    if SUPPLIES_SIM not in sup or sup.index(SUPPLIES_SIM) < sup.index(SWITCH_OFF_SUPPLIES):
         failures.append(f'switch on: SUPPLY_ENABLE_1 not 0x1D after 0x0D: {sup}')
 
 

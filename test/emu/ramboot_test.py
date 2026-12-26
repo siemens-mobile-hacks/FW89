@@ -270,9 +270,8 @@ def check_supply_control(rundir, board, serial, failures):
     if control != want:
         failures.append(f'SUPPLY_CONTROL_1 writes {[hex(v) for v in control]}, the stock '
                         f'{[hex(v) for v in want]}')
-    if want and not re.search(r'pmic: SUPPLY_CONTROL_1 0x[0-9a-f]{2}, now 0xff as the stock',
-                              serial):
-        failures.append('no "pmic: SUPPLY_CONTROL_1 ..., now 0xff" line')
+    if not re.search(r'pmic: start values( [0-9a-f]{2}:[0-9a-f]{2}>[0-9a-f]{2})+', serial):
+        failures.append('no "pmic: start values" line')
     off = [v for r, v in writes if r == SUPPLY_ENABLE_1 and not v & VREG1_EN]
     if off:
         failures.append(f'SUPPLY_ENABLE_1 written without VREG1_EN: {[hex(v) for v in off]}')

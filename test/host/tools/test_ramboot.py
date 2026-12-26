@@ -717,6 +717,9 @@ class PmicAllowList(unittest.TestCase):
 
     # doc/hw/pmic.md facts 25, 28, 35, 36: the registers whose stock values depend on the type.
     TYPE_REGS = (0x06, 0x09, 0x0B, 0x14)
+    # Fact 25: what only these identifications' start values add on the EL71 (types 0, 1 and 4).
+    EL71_START = {0x84: {(0x07, 0x01), (0x08, 0x00)}, 0x04: {(0x07, 0x01), (0x08, 0x00)},
+                  0x86: {(r, 0x00) for r in range(0x15, 0x1A)}}
     # One identification per type (fact 16): 0x25 is the owner's S75 (type 3), 0x85 the emulator's.
     IDS = (0x84, 0x04, 0x85, 0x25, 0x86, 0x06, 0x00, 0xFF)
 
@@ -729,7 +732,9 @@ class PmicAllowList(unittest.TestCase):
             for pmic_id in self.IDS:
                 with self.subTest(board=board, id=hex(pmic_id)):
                     pairs = set(self.allowed_pairs(board, pmic_id=pmic_id))
-                    self.assertEqual({p for p in pairs if p[0] not in self.TYPE_REGS}, type2)
+                    start = self.EL71_START.get(pmic_id, set()) if board == 'el71' else set()
+                    self.assertEqual({p for p in pairs if p[0] not in self.TYPE_REGS},
+                                     type2 | start)
                     if board != 'el71' or pmic_id & 0x87 in (0x85, 0x05):
                         self.assertEqual(pairs, set(self.allowed_pairs(board)))
 

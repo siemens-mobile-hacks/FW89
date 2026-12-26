@@ -216,13 +216,13 @@ int hal_pmic_switch_off_supplies(void) {
 	return hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, hal_pmic_stock()->supplies_card_off);
 }
 
-int hal_pmic_supply_control_init(uint8_t *before) {
+int hal_pmic_start_values(uint8_t *before) {
 	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
+	int ret = 0;
 
-	if (!stock->supply_control_set)
-		return -ENOTSUP;
-	int ret = hal_pmic_read(D1094XX_SUPPLY_VOLTAGE_1, before);
-	return ret < 0 ? ret : hal_pmic_write(D1094XX_SUPPLY_VOLTAGE_1, stock->supply_control);
+	for (unsigned int i = 0; i < stock->start_count && ret == 0; i++)
+		ret = hal_pmic_read(stock->start[i][0], &before[i]);
+	return ret < 0 ? ret : hal_pmic_write_seq(stock->start, stock->start_count);
 }
 
 int hal_pmic_rf_supplies_on(void) {

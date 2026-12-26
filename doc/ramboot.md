@@ -375,8 +375,8 @@ refuses anything else with `pmic: refused 0x<reg> = 0x<value> (not a stock write
 list holds only registers FW89 writes, with values the stock writes on the same phone
 ([hw/pmic-stock-writes.md](hw/pmic-stock-writes.md)). Reads are never refused.
 
-- Four registers depend on the PMIC's identification (SUPPLY_ENABLE_1, SUPPLY_CONTROL_1, RF_VOLTAGE,
-  LIGHT_CONTROL): their values come from the stock's code for each type
+- Four registers and the start values depend on the PMIC's identification (SUPPLY_ENABLE_1,
+  SUPPLY_CONTROL_1, RF_VOLTAGE, LIGHT_CONTROL): their values come from the stock's code for each type
   ([hw/pmic.md](hw/pmic.md) facts 24–36, `hal/src/pmic/pmic_type.c`). If the identification can't be
   read, every write is refused.
 - The audio-routing script's writes pass by a flag, only for registers 0x40–0x5C

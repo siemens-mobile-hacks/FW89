@@ -159,11 +159,12 @@ static bool boost_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg
 
 /* doc/hw/pmic.md facts 25, 28, 35, 36. */
 static bool type_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg, uint8_t value) {
+	for (unsigned int i = 0; i < stock->start_count; i++)
+		if (stock->start[i][0] == reg && stock->start[i][1] == value)
+			return true;
 	switch (reg) {
 		case D1094XX_SUPPLY_ENABLE_1:
 			return value == stock->supplies_card_off || value == stock->supplies_card_on;
-		case D1094XX_SUPPLY_VOLTAGE_1:
-			return stock->supply_control_set && value == stock->supply_control;
 		case D1094XX_SUPPLY_VOLTAGE_3:
 			return value == stock->rf_voltage[0] || value == stock->rf_voltage[1];
 		case D1094XX_LIGHT_CONTROL:

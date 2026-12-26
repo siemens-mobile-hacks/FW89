@@ -69,7 +69,9 @@ TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio',
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
-PMIC_STOCK_KEYS = {'types', 'unknown', 'supply_control', 'light', 'rf_voltage', 'supplies_card',
+PMIC_START_MAX = 10
+PMIC_START_NEVER = {0x0E, 0x10}  # POWER, CHARGE_CONTROL
+PMIC_STOCK_KEYS = {'types', 'unknown', 'start', 'light', 'rf_voltage', 'supplies_card',
                    'switch_mux_5_mask'}
 # SCU_CHIPID's CHIPD field by the bsp's CPU type (the bsp's pmb887x_regs.h; boot-handover.md fact 44).
 CHIP_IDS = {'pmb8875': 0x1A00, 'pmb8876': 0x1B00, 'pmb8877': 0x1C00}
@@ -485,7 +487,14 @@ def _pmic_stock(c, overlay):
                 c.fail(f'"{ctx}{key}" must be two values 0-0xFF')
             values[key] = tuple(pair)
         values['switch_mux_5_mask'] = c.int(e, 'switch_mux_5_mask', ctx, 0, 0xFF)
-        values['supply_control'] = c.int(e, 'supply_control', ctx, 0, 0xFF, required=False)
+        start = e.get('start', [])
+        if not isinstance(start, list) or len(start) > PMIC_START_MAX or not all(
+                isinstance(w, list) and len(w) == 2 and all(
+                    isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xFF for v in w)
+                and w[0] not in PMIC_START_NEVER for w in start):
+            c.fail(f'"{ctx}start" must be at most {PMIC_START_MAX} [register, value] pairs 0-0xFF, '
+                   'none of charging or power')
+        values['start'] = [tuple(w) for w in start]
         if e.get('unknown') is True:
             if 'types' in e or unknown is not None:
                 c.fail(f'{ctx[:-1]}: one entry has unknown = true, and no "types"')

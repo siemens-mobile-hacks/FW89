@@ -4,9 +4,10 @@ flashmap.json per board (D84: the descriptors of every board in the image; one i
 start)."""
 
 import json
+import textwrap
 
 from bsp import BoardError
-from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, PANELS,
+from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, PANELS, PMIC_START_MAX,
                      ROLES)
 
 FLASHMAP_FORMAT = 1
@@ -274,8 +275,8 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t light_boost;       /* LIGHT_CONTROL, boost on */',
         '\tuint8_t rf_voltage[2];     /* RF_VOLTAGE with VRF1, then with VRF2, at the radio\'s start */',
         '\tuint8_t switch_mux_5_mask; /* what SWITCH_MUX_5 keeps of a value */',
-        '\tbool supply_control_set;   /* SUPPLY_CONTROL_1 is written at start, with: */',
-        '\tuint8_t supply_control;',
+        '\tuint8_t start_count;       /* registers written at start, in this order */',
+        f'\tuint8_t start[{PMIC_START_MAX}][2];',
         '};',
         '',
         '/* Detection (D84, boards/<board>.toml [detect]): a flash die as the stock\'s ID probe',
@@ -585,12 +586,14 @@ def _board_tables(image, board, p):
               f'{v["first"]}, {v["chunk"]}}},' for v in board.stock_ffs]
     lines += ['};', '', f'static const struct fw89_board_pmic_stock {p}_pmic_stock[] = {{']
     for mask, v in board.pmic_stock:
-        sc = v['supply_control']
+        start = ', '.join(f'{{0x{r:02X}, 0x{x:02X}}}' for r, x in v['start']) or '{0}'
         lines.append(f'\t{{0x{mask:02X}, 0x{v["supplies_card"][0]:02X}, '
                      f'0x{v["supplies_card"][1]:02X}, 0x{v["light"][0]:02X}, '
                      f'0x{v["light"][1]:02X}, {{0x{v["rf_voltage"][0]:02X}, '
                      f'0x{v["rf_voltage"][1]:02X}}}, 0x{v["switch_mux_5_mask"]:02X}, '
-                     f'{"true" if sc is not None else "false"}, 0x{sc or 0:02X}}},')
+                     f'{len(v["start"])},')
+        lines += textwrap.wrap(f'{{{start}}}}},', 90, initial_indent='\t\t',
+                               subsequent_indent='\t\t')
     lines += ['};', '']
     if board.dsp['sha256']:
         lines.append(f'static const uint8_t {p}_dsp_sha256[][32] = {{')

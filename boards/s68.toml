@@ -79,9 +79,12 @@ version = 0x0300           # at file offset 0x1200, followed by "LS"
 # The stock's PMIC writes that depend on the PMIC type, the identification's model and vendor bits
 # (doc/hw/pmic.md fact 16: types 0-4; 0x06 is unknown here). Fact 36: the S75's and S68's start-up
 # image and everything after it are the same for every type, and for an unknown identification.
+# start: [register, value] at start, in order.
 [[pmic.stock]]
 types = [0, 1, 2, 3, 4]
-supply_control = 0xFF      # SUPPLY_CONTROL_1 at start
+start = [[0x09, 0xFF], [0x0B, 0x12], [0x06, 0x0D], [0x07, 0x09], [0x08, 0x00],
+	[0x0C, 0x07], [0x0D, 0x00], [0x12, 0x00], [0x13, 0x00],
+	[0x14, 0x3A]]
 light = [0x3A, 0x3E]       # LIGHT_CONTROL, boost off and on
 rf_voltage = [0x12, 0x1A]  # RF_VOLTAGE with VRF1, then VRF2
 supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
@@ -89,7 +92,9 @@ switch_mux_5_mask = 0xFF
 
 [[pmic.stock]]
 unknown = true
-supply_control = 0xFF
+start = [[0x09, 0xFF], [0x0B, 0x12], [0x06, 0x0D], [0x07, 0x09], [0x08, 0x00],
+	[0x0C, 0x07], [0x0D, 0x00], [0x12, 0x00], [0x13, 0x00],
+	[0x14, 0x3A]]
 light = [0x3A, 0x3E]
 rf_voltage = [0x12, 0x1A]
 supplies_card = [0x0D, 0x1D]

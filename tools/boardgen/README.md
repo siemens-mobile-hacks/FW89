@@ -119,7 +119,8 @@ flash = [                  # die sets [CS0, CS2] ("CS3" may follow): "VVVV:DDDD 
 
 [[pmic.stock]]             # required: the stock's PMIC writes that depend on its type
 types = [0, 1]             #   (doc/hw/pmic.md facts 16, 24-36): the stock types 0-5 it knows,
-supply_control = 0xB7      #   each in one entry; SUPPLY_CONTROL_1 at start (optional: not written)
+                           #   each in one entry
+start = [[0x07, 0x01], [0x06, 0x0D]]  # [register, value] written at start, in order (optional)
 light = [0x01, 0x05]       # LIGHT_CONTROL, boost off and on
 rf_voltage = [0x00, 0x08]  # RF_VOLTAGE with VRF1, then VRF2
 supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on

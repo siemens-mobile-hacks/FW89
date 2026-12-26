@@ -296,9 +296,10 @@ write. The write didn't happen: note it, stop using that feature and report it.
 | Stage | PMIC writes | Expected refusals |
 |---|---|---|
 | chip_id, bare | none, only the PM_WADOG pin | – |
-| Start | interrupt masks, the RF rails (RF_VOLTAGE 0x12, 0x1A; RF_ENABLE 0x01, 0x03); never CHARGE_CONTROL | none |
+| Start | interrupt masks, the type's start values ([hw/pmic.md](hw/pmic.md) fact 5), the RF rails (RF_VOLTAGE 0x12, 0x1A; RF_ENABLE 0x01, 0x03); never CHARGE_CONTROL | none |
 | Backlight | LIGHT_ENABLE, LIGHT_PWM1 up to 0x40, LIGHT_CONTROL | none |
-| Sound | SUPPLY_MODE, SUPPLY_ENABLE_1 0x1D, the audio block at the stock's values | S75 headset route: never traced |
+| SIM | SUPPLY_ENABLE_1 0x1D | none |
+| Sound | SUPPLY_MODE, the audio block at the stock's values | S75 headset route: never traced |
 | Switch-off | SUPPLY_ENABLE_1 0x0D, LIGHT_CONTROL off; EL71 and S68 POWER 0x14 | S75: `0x0e = 0x14` |
 
 ## What the emulator can't show

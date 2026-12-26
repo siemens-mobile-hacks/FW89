@@ -74,15 +74,15 @@ int hal_pmic_power_off(void);
  * switch-off (pmic.md facts 4, 13-14; 0x0D, on the EL71 0x00 for an unknown type, fact 28).
  */
 int hal_pmic_switch_off_supplies(void);
-/* Restart only. Block later SIM rail enables, including from audio init, until reset. */
+/* Restart only. Block later SIM rail enables until reset. */
 int hal_pmic_inhibit_sim(void);
 /*
- * SUPPLY_CONTROL_1 (0x09: VREG1_MODE, the VREG2/VREG3 levels, STEPDOWN_MODE) as the stock writes
- * it at start: 0xFF on the S75 and S68 (doc/hw/pmic.md facts 23, 36), 0xB7 on the EL71 for
- * types 0 and 1 (fact 25). before gets the value read first. Returns -ENOTSUP where the stock
- * doesn't write it (the EL71's other types).
+ * What the stock writes for the PMIC's type right after identifying it (doc/hw/pmic.md facts 25, 36;
+ * the descriptor's start[]): the supplies with the SIM's off, their voltages, the light block with its
+ * boost off. before[i] gets start[i]'s register as it read first. 0 or a negative errno.
  */
-int hal_pmic_supply_control_init(uint8_t *before);
+#define HAL_PMIC_START_MAX (sizeof(((struct fw89_board_pmic_stock *)0)->start) / 2u)
+int hal_pmic_start_values(uint8_t *before);
 /* S75 only, once at boot before SIM, audio and cable detection (doc/hw/usb.md). */
 int hal_pmic_usb_boot(void);
 /*
