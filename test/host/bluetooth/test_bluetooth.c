@@ -64,6 +64,7 @@ static _Atomic unsigned scan_enable;
 static atomic_int elapsed, sleep_modes;
 static atomic_bool refuse_sleep, refuse_sniff, nudge;
 static atomic_int sniffs, unsniffs, failed_inquiries;
+static atomic_int page_scan; /* the last page's repetition mode and clock offset */
 static atomic_int paused; /* encryption, by the peer */
 static atomic_bool resume;
 static atomic_int policies[2]; /* everything allowed; only the role switch */
@@ -402,8 +403,11 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(15, status, sizeof(status));
 		event(20, (uint8_t[]){0, 1, 0, 0, 0, 0}, 6);
 		break;
-	case 0x0409:
-	case 0x0405: {
+	case 0x0405:
+		assert(size == 17 && !data[13]);
+		page_scan = data[12] << 16 | data[15] << 8 | data[14];
+		/* fall through */
+	case 0x0409: {
 		uint8_t complete[] = {0,1,0,10,20,30,40,50,60,1,0};
 		uint8_t failed_page[] = {0x0b,0,0,10,20,30,40,50,60,1,0};
 		memcpy(complete + 3, data + 4, 6);
@@ -528,7 +532,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 			event(1, (uint8_t[]){0x0c}, 1);
 			break;
 		}
-		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 1};
+		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 2, [13] = 0x34, 0x12};
 		if (rounds) {
 			int round = rounds++;
 			if (round >= 3)
@@ -1323,6 +1327,7 @@ static void test_screen_on(void) {
 	mode = MISSED_PAGE;
 	bluetooth_restore();
 	reach(&mode, 0);
+	assert(page_scan == 0x10000); /* not found by a search since */
 	struct fw89_bluetooth_status s = {0};
 	for (int i = 0; i < 100 && s.link != FW89_BT_CONNECTED; i++) {
 		bluetooth_screen_on();
@@ -1785,6 +1790,7 @@ int main(void) {
 	mode = 3;
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -EACCES);
+	assert(page_scan == 0x29234); /* as the search found them, and valid */
 	mode = REFUSED;
 	assert(!fw89_bluetooth_connect(peer, "0123"));
 	assert(wait_link(FW89_BT_LINK_ERROR).link_error == -ECONNREFUSED);

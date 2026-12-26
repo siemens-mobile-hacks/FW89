@@ -369,11 +369,11 @@ struct packet {
 	uint8_t data[255];
 };
 
-struct peer {
-	uint8_t addr[6];
+/* How a found device listens for a page, beside DETECTED. */
+static struct page_scan {
 	uint8_t repetition;
-	uint8_t clock[2];
-};
+	uint8_t clock[2]; /* offset */
+} page_scans[BT_DEVICES];
 
 bool bluetooth_supported(void) {
 	/* Every phone with the BRF6150 (doc/hw/bluetooth.md, "Connections"). */
@@ -1211,7 +1211,7 @@ void bt_name_received(const uint8_t *name, size_t len) {
 	pthread_mutex_unlock(&lock);
 }
 
-static void found(struct peer *peers, const struct packet *p) {
+static void found(const struct packet *p) {
 	/* Standard results have three repetition/reserved bytes. RSSI replaces one. */
 	unsigned stride = p->event == EXTENDED_RESULT ? 254 : 14;
 	if (!p->len || 1u + p->data[0] * stride != p->len)
@@ -1222,9 +1222,10 @@ static void found(struct peer *peers, const struct packet *p) {
 		unsigned j = 0;
 		while (j < device_count && memcmp(detected[j], r, 6))
 			j++;
+		struct page_scan scan = {.repetition = r[6] < 3 ? r[6] : 1};
+		memcpy(scan.clock, r + (p->event == RESULT ? 12 : 11), 2);
 		if (j < seen) {
-			peers[j].repetition = r[6];
-			memcpy(peers[j].clock, r + (p->event == RESULT ? 12 : 11), 2);
+			page_scans[j] = scan;
 		} else if (seen < BT_DEVICES) {
 			/* Keep the current inquiry first, then earlier results in
 			 * recency order. Evict only the oldest when full. */
@@ -1239,12 +1240,11 @@ static void found(struct peer *peers, const struct packet *p) {
 			memmove(devices + n + 1, devices + n, (j - n) * sizeof(*devices));
 			memmove(detected + n + 1, detected + n, (j - n) * sizeof(*detected));
 			memmove(category + n + 1, category + n, j - n);
+			memmove(page_scans + n + 1, page_scans + n, (j - n) * sizeof(*page_scans));
 			const uint8_t *cod = r + (p->event == RESULT ? 9 : 8);
 			category[n] = device_kind(cod);
 			devices[n] = saved_device;
-			memcpy(peers[n].addr, r, 6);
-			peers[n].repetition = r[6];
-			memcpy(peers[n].clock, r + (p->event == RESULT ? 12 : 11), 2);
+			page_scans[n] = scan;
 			address(devices[n].address, r);
 			memcpy(detected[n], r, 6);
 		}
@@ -1264,13 +1264,15 @@ static void found(struct peer *peers, const struct packet *p) {
 	}
 }
 
-static int resolve(const struct peer *peer, uint32_t until) {
+static int resolve(unsigned i, uint32_t until) {
 	uint8_t req[10];
-	memcpy(req, peer->addr, 6);
-	req[6] = peer->repetition;
+	pthread_mutex_lock(&lock);
+	memcpy(req, detected[i], 6);
+	req[6] = page_scans[i].repetition;
 	req[7] = 0;
-	req[8] = peer->clock[0];
-	req[9] = peer->clock[1] | 0x80;
+	req[8] = page_scans[i].clock[0];
+	req[9] = page_scans[i].clock[1] | 0x80;
+	pthread_mutex_unlock(&lock);
 	struct packet p;
 	int rc = command(REMOTE_NAME, req, sizeof(req), &p);
 	if (rc == -EIO)
@@ -1288,14 +1290,14 @@ static int resolve(const struct peer *peer, uint32_t until) {
 		if (p.data[0])
 			return 0;
 		pthread_mutex_lock(&lock);
-		save_name(peer->addr, p.data + 7, p.len - 7);
+		save_name(req, p.data + 7, p.len - 7);
 		pthread_mutex_unlock(&lock);
 		break;
 	}
 	return rc;
 }
 
-static int inquiry(struct peer *peers, unsigned *cursor) {
+static int inquiry(unsigned *cursor) {
 	/* Repeat searches get twice as many 1.28 s inquiry periods. */
 	uint8_t periods = searched ? 16 : 8;
 	searched = true;
@@ -1310,7 +1312,7 @@ static int inquiry(struct peer *peers, unsigned *cursor) {
 		if (rc)
 			break;
 		if (p.event == RESULT || p.event == RESULT_RSSI || p.event == EXTENDED_RESULT)
-			found(peers, &p);
+			found(&p);
 		if (p.event == INQUIRY_DONE) {
 			if (p.len != 1 || p.data[0]) {
 				printf("bluetooth: inquiry ended len %u status 0x%02x\n", p.len, p.data[0]);
@@ -1333,7 +1335,7 @@ static int inquiry(struct peer *peers, unsigned *cursor) {
 					break;
 				if (named)
 					continue;
-				rc = resolve(peers + i, until);
+				rc = resolve(i, until);
 				if (rc)
 					break;
 			}
@@ -1345,10 +1347,9 @@ static int inquiry(struct peer *peers, unsigned *cursor) {
 
 /* A search the controller gave up is tried again after a pause, and costs only the search. */
 static int discover(void) {
-	struct peer peers[BT_DEVICES];
 	unsigned cursor = 0, failed = 0;
 	for (;;) {
-		int rc = inquiry(peers, &cursor);
+		int rc = inquiry(&cursor);
 		if (rc == -EAGAIN) {
 			if (++failed == SEARCH_TRIES)
 				return 0;
@@ -1382,6 +1383,18 @@ static int advertise(bool *gamepad) {
 	memcpy(packet + 4, pad_mode ? gamepad_class : phone_class, 3);
 	*gamepad = pad_mode;
 	return platform_bt_write(packet, sizeof(packet));
+}
+
+/* A device that a search found answers a page sooner with what the search learned. */
+static void set_page_scan(void) {
+	request.repetition = request.clock = 0;
+	pthread_mutex_lock(&lock);
+	for (unsigned i = 0; i < device_count; i++)
+		if (!memcmp(detected[i], request.remote, 6)) {
+			request.repetition = page_scans[i].repetition;
+			request.clock = 0x8000 | page_scans[i].clock[0] | page_scans[i].clock[1] << 8;
+		}
+	pthread_mutex_unlock(&lock);
 }
 
 static bool outgoing(unsigned i) {
@@ -1535,6 +1548,7 @@ static void *worker(void *arg) {
 			if (pending()) {
 				request.established = request.peer_closed = false;
 				request.encrypted = request.served = false;
+				set_page_scan();
 				int result = bt_link_run(&request);
 				if (request.kept_awake && state() == BT_READY) {
 					/* The peer may page again at once, and command() would reject it. The

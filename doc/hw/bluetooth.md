@@ -144,6 +144,10 @@ calibration=<0: read>`.
 
 ## Links
 
+FW89 pages a device with the page scan repetition mode and the clock offset that the last search found, like the
+stock, and one that it hasn't found since Bluetooth was turned on with R1 and no offset. The controller then guesses the
+moment and the channel at which the device listens.
+
 After every connection FW89 writes the link policy of the stock, 0x000F (`0x080D`): role switch, hold,
 sniff and park are allowed, whichever side asks. From a PIN Code Request to the new link key only the role
 switch is (0x0001). A headset can therefore take the link over, and put it into sniff mode while the music

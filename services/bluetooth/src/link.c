@@ -1526,7 +1526,8 @@ int bt_link_run(struct bt_request *req) {
 	uint8_t create[13] = {0};
 	memcpy(create, req->remote, 6);
 	put(create + 6, 0xcc18);
-	create[8] = 1;
+	create[8] = req->clock ? req->repetition : 1;
+	put(create + 10, req->clock);
 	create[12] = 1;
 	int rc;
 	if (req->incoming || req->paged) {

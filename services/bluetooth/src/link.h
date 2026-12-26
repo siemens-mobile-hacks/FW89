@@ -13,6 +13,8 @@ struct bt_request {
 	bool push_only; /* files may only be sent to the phone; mode is BT_BROWSE */
 	bool may_sleep; /* the controller's own sleep is on between links */
 	bool kept_awake; /* and off now, for audio */
+	uint8_t repetition; /* page scan mode; without a clock offset it isn't known */
+	uint16_t clock; /* offset with bit 15 set, 0: not known */
 	unsigned acl_size, acl_packets; /* the controller's buffers, 0: not known */
 	unsigned mode, profiles, preferred, codecs;
 	char path[512];
