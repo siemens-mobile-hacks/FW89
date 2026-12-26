@@ -182,6 +182,35 @@ static void early_stop(const char *main, bool before) {
 	CHECK(state() != JAVA_RUNNING);
 }
 
+/* A MIDlet covered before its thread asks for the library, or while that is being opened (the event
+   waits for it then), is told once it is there. */
+static void early_cover(bool before) {
+	struct java_req suite = {.path = "x.jar"};
+	struct java_shown front = {.shown = 0};
+	CHECK_INT(request(JAVA_REQ_RUN, &suite, sizeof(suite), 2000), 0);
+	if (!before) {
+		sem_post(&may_start);
+		sem_wait(&opening);
+	}
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &front, sizeof(front)), 0);
+	sleep_ms(100); /* javad takes it */
+	if (before) {
+		sem_post(&may_start);
+		sem_wait(&opening);
+	}
+	sem_post(&may_open);
+	for (int i = 0; i < 200 && fronts == 0; i++)
+		sleep_ms(10);
+	CHECK(fronts == 1 && front_last == 0);
+	front.shown = 1;
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &front, sizeof(front)), 0);
+	CHECK_INT(request(JAVA_REQ_STOP, NULL, 0, 5000), 0);
+	CHECK(fronts == 2 && front_last == 1);
+	for (int i = 0; i < 100 && state() == JAVA_RUNNING; i++)
+		sleep_ms(10);
+	fronts = 0;
+}
+
 int main(void) {
 	char prefix[24];
 	struct java_req req = {.path = "x.jar", .main = "Loop"};
@@ -204,25 +233,10 @@ int main(void) {
 	early_stop("Loop", true);
 	CHECK_INT(fronts, 0);
 
-	/* A MIDlet covered while its library opens is told once it is there; the next one isn't. */
-	struct java_req suite = {.path = "x.jar"};
-	struct java_shown front = {.shown = 0};
-	CHECK_INT(request(JAVA_REQ_RUN, &suite, sizeof(suite), 2000), 0);
-	sem_post(&may_start);
-	sem_wait(&opening);
-	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &front, sizeof(front)), 0);
-	sleep_ms(100); /* javad takes it: the library's lock is not held while it opens */
-	sem_post(&may_open);
-	for (int i = 0; i < 200 && fronts == 0; i++)
-		sleep_ms(10);
-	CHECK(fronts == 1 && front_last == 0);
-	front.shown = 1;
-	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_FRONT, &front, sizeof(front)), 0);
-	CHECK_INT(request(JAVA_REQ_STOP, NULL, 0, 5000), 0);
-	CHECK(fronts == 2 && front_last == 1);
-	for (int i = 0; i < 100 && state() == JAVA_RUNNING; i++)
-		sleep_ms(10);
+	early_cover(true);
+	early_cover(false);
 
+	/* The next run isn't told. */
 	CHECK_INT(request(JAVA_REQ_RUN, &req, sizeof(req), 2000), 0);
 	sem_post(&may_start);
 	sem_wait(&opening);
@@ -230,6 +244,7 @@ int main(void) {
 	sleep_ms(100);
 	CHECK_INT(state(), JAVA_RUNNING);
 	CHECK(!stopped && !exiting);
+	CHECK_INT(fronts, 0);
 	CHECK_INT(request(JAVA_REQ_STOP, NULL, 0, 5000), 0);
 	bus_close(b);
 	CHECK_INT(javad_stop(), 0);
