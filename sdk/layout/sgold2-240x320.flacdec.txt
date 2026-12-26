@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+#
+# Where this package's module has its functions, constants and variables (tools/sdk/layout.py,
+# doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
+# "layout.py save" when a branch is merged into main.
+.bss end 0x40 0
+.data end 0xc0 0
+.data libfw89_codec_drflac.a dr_flac_impl.c.obj .data.lpcCoefficientsTable 0x0 84
+.rodata end 0x640 0
+.rodata libfw89_audiod_flacdec.a dec_flac.c.obj .rodata.dec_backend_flac 0x18 52
+.rodata libfw89_audiod_flacdec.a dec_flac.c.obj .rodata.flac_open.str1 0x0 12
+.rodata libfw89_audiod_flacdec.a dec_flac.c.obj .rodata.str1 0xc 12
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata 0x59c 60
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__crc16_table 0x278 536
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__crc8_table 0x490 268
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__decode_flac_frame 0x234 8
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__decode_samples_with_residual 0x1d8 92
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__decode_samples_with_residual__rice__scalar 0x78 352
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__read_next_flac_frame_header 0x4c 20
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__seek_flac_frame 0x70 8
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac__seek_flac_frame.str1 0x60 16
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac_open_with_metadata_private 0x268 16
+.rodata libfw89_codec_drflac.a dr_flac_impl.c.obj .rodata.drflac_read_pcm_frames_s16.part 0x23c 44
+.text end 0x580 0
+.text libfw89_audiod_flacdec.a common.c.obj .text.dec_pread 0x4ec 44
+.text libfw89_audiod_flacdec.a common.c.obj .text.dec_pread_some 0x4e0 12
+.text libfw89_audiod_flacdec.a common.c.obj .text.read_at_least 0x474 108
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.cb_read 0x1d0 152
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.cb_seek 0x0 96
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.cb_tell 0x60 20
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.dec_drflac_frames 0x428 76
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.flac_close 0x74 12
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.flac_decode 0x114 60
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.flac_info 0x150 128
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.flac_open 0x268 448
+.text libfw89_audiod_flacdec.a dec_flac.c.obj .text.flac_seek 0x80 148
