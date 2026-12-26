@@ -219,8 +219,8 @@ the phone is master), transmit power in dBm, Failed Contact Counter and the chan
 79, no adaptive hopping); -1000 is a refusal. The first audio also asks for the headset's version and
 features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N gaps=N short=N lead=N dsp=N queue=N ahead=N
 decoder=N ring=N read=N cpu=N%` as often. `played` below `ms` is sound that falls behind. `gaps`
-counts the times the headset must have run dry, `short` the blocks with silence as nothing was decoded in
-time, and `lead` is the least it was ahead, in ms (of 250).
+counts the times the headset must have run dry, `short` how often nothing was decoded in time and the
+sound was held back until there was enough ([../audiod.md](../audiod.md#buffering)), and `lead` is the least it was ahead, in ms (of 250).
 `dsp`, `queue`, `ahead` and `decoder` are the output thread's time in the DSP, waiting for room in
 Bluetooth's queue, ahead of time, and waiting for the decoder; with an AAC headset the decoding for
 the encoder is in `decoder`. `ring` is the least decoded sound that was ready and `read` the slowest

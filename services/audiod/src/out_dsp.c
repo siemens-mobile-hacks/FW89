@@ -71,6 +71,7 @@ static uint64_t now_ns(void) {
  * is waiting for the decoder. */
 static struct {
 	uint64_t samples, dsp, queue, idle;
+	uint64_t full_at; /* the player waits for room since then, 0: it doesn't */
 	uint32_t underruns;
 	unsigned int rate, quiet, queued;
 	struct cpu_snapshot cpu;
@@ -220,6 +221,17 @@ static uint32_t o_ahead_ms(void *ctx) {
 	return meter.rate ? dsp_pcm_queued() * 500u / meter.rate : 0;
 }
 
+static bool o_full(void *ctx) {
+	(void)ctx;
+	bool full = wireless && bt_audio_full();
+	uint64_t now = now_ns();
+
+	if (meter.full_at)
+		meter.queue += now - meter.full_at;
+	meter.full_at = full ? now : 0;
+	return full;
+}
+
 static size_t o_take_back(void *ctx, size_t max) {
 	(void)ctx;
 	size_t n = wireless ? 0 : dsp_pcm_take_back(max);
@@ -258,6 +270,11 @@ static int bt_granule(const struct dsp_direct_granule *g, unsigned int *cookie, 
 	return n;
 }
 
+static void queue_since(uint64_t start) {
+	meter.queue += now_ns() - start;
+	meter.full_at = 0;
+}
+
 static void pace(size_t n) {
 	uint64_t now = now_ns(), wait = lead_sent(&lead, now, (uint64_t)n * 500000000 / wireless);
 
@@ -274,7 +291,7 @@ static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
 		return -ENOTCONN;
 	uint64_t start = now_ns();
 	int rc = analyzed ? bt_audio_write_bands(s, n) : bt_audio_write(s, n);
-	meter.queue += now_ns() - start;
+	queue_since(start);
 	if (!rc)
 		pace(n);
 	return rc;
@@ -402,7 +419,7 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 			return -ENOTCONN;
 		uint64_t start = now_ns();
 		int rc = bt_audio_write_aac((const uint8_t *)g->job, g->head, wireless_level);
-		meter.queue += now_ns() - start;
+		queue_since(start);
 		if (!rc)
 			pace(2048);
 		return rc;
@@ -821,6 +838,7 @@ static struct player_out_ops dsp_ops = {
         .stop = o_stop,
         .queued = o_queued,
         .ahead_ms = o_ahead_ms,
+        .full = o_full,
         .take_back = o_take_back,
         .live = o_live,
         .back_max = DSP_PCM_DEPTH_MAX * 640u,

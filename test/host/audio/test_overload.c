@@ -59,10 +59,11 @@ static struct run play(unsigned int need, unsigned int above, unsigned int secon
 	return r;
 }
 
-/* The radio stood still, and the headset has run dry. An encoder above the decoder that takes ENCODE %
- * of the CPU fills the headset's LEAD_US again, from the ring; the UI wants all that is left. Returns
- * the ms after which the sound has gaps no more. */
-static unsigned int after_a_stop(unsigned int decode, unsigned int encode) {
+/* The radio stands still for STOP_MS, and the headset runs dry. Then an encoder above the decoder that
+ * takes ENCODE % of the CPU fills the headset's LEAD_US again, from the ring. A program between the
+ * decoder and its place below the UI wants all that is left, as one that writes flash does. Returns the
+ * ms after the stop from which on the sound has gaps no more. */
+static unsigned int after_a_stop(unsigned int decode, unsigned int encode, unsigned int stop_ms) {
 	enum { LEAD_US = 250000, SECONDS = 20, BLOCK_US = 12000 };
 	struct overload o = {0};
 	int ring = FILL_US, lead = 0, dec = 0, enc = 0;
@@ -72,18 +73,23 @@ static unsigned int after_a_stop(unsigned int decode, unsigned int encode) {
 
 	for (uint32_t ms = 1; ms < SECONDS * 1000; ms++) {
 		uint32_t now = ms * 1000;
+		bool stopped = ms <= stop_ms;
 
-		if (!enc && lead < LEAD_US && ring >= BLOCK_US) {
+		if (!stopped && !enc && lead < LEAD_US && ring >= BLOCK_US) {
 			ring -= BLOCK_US;
 			enc = (int)(BLOCK_US * encode / 100);
 		}
+		uint32_t ahead_ms = (uint32_t)lead / 1000, ready_ms = (uint32_t)ring / 1000 + ahead_ms;
+		bool enough = overload_fill((uint32_t)ring / 1000, ahead_ms, FILL_US / 1000, true);
+
 		if (!dec) {
 			dec = (int)(CHUNK_US * decode / 100);
 			t0 = now;
-			fill = ring >= FILL_US;
-			below = began_below = fill || o.below;
+			fill = enough;
+			below = began_below = fill || (o.below && !overload_end(&o, ready_ms));
 		}
-		if (below && ms % 26 == 0 && overload_lift(fill, t0, now, ring < FILL_US))
+		if (below && ms % 12 == 0 &&
+		        ((!fill && overload_end(&o, ready_ms)) || overload_lift(fill, t0, now, !enough)))
 			below = false;
 		if (enc) {
 			if ((enc -= 1000) <= 0) {
@@ -98,7 +104,7 @@ static unsigned int after_a_stop(unsigned int decode, unsigned int encode) {
 		}
 		if ((lead -= 1000) < 0) {
 			lead = 0;
-			last = ms;
+			last = stopped ? 0 : ms - stop_ms;
 		}
 	}
 	return last;
@@ -123,9 +129,16 @@ int main(void) {
 	assert(r.known && r.lines == 1 && r.longest_ui_ms < 1100 && r.gap_ms < 40000);
 
 	/* MP3 behind the AAC encoder while a flash write slows both and a program takes the rest. */
-	unsigned int ms = after_a_stop(20, 62);
+	unsigned int ms = after_a_stop(20, 62, 0);
 	printf("AAC after a stop of the radio: gaps for %u ms\n", ms);
 	assert(ms < 500);
+
+	/* Three seconds of standing still are time to decode what the headset then takes at once. */
+	for (unsigned int decode = 26; decode <= 30; decode += 2) {
+		ms = after_a_stop(decode, 60, 3000);
+		printf("%u %% of the CPU after 3 s without the radio: gaps for %u ms\n", decode + 60, ms);
+		assert(ms < 50);
+	}
 	puts("PASS");
 	return 0;
 }

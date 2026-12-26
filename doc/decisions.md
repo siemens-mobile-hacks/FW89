@@ -1900,3 +1900,13 @@ busy. More would only delay the log line that says why there is no sound. [audio
 `tools/kit.py` refuses to make install files otherwise, and `scripts/check.sh` fails on main. Left to a
 rule alone the step was skipped for a day of merges, and each update then placed what was new afresh. A
 branch's own files need `--unsaved-layout`. [image-layout.md](image-layout.md#recording-the-places)
+
+## D205. A headset that ran dry waits for 200 ms of sound and goes on where it stopped
+
+Sending each block as soon as it is decoded gives a row of short gaps while the CPU is nearly full. One gap
+that is up to 0.5 s longer disturbs less. Silence sent in between, or decoded sound left out to catch up,
+would only make sense if something ran in step with it, as a video does, and that path is not held back.
+What already lies in Bluetooth's queue is still lost when the link stands still ([bluetooth.md](bluetooth.md)).
+
+For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
+moment instead. [audiod.md](audiod.md#buffering)
