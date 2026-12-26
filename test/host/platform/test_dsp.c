@@ -304,13 +304,13 @@ void hal_irq_restore(hal_irqstate_t s) {
 	(void)s;
 }
 void hal_mutex_init(hal_mutex_t *m) {
-	(void)m;
+	m->opaque[0] = 1;
 }
 void hal_mutex_destroy(hal_mutex_t *m) {
 	(void)m;
 }
 void hal_mutex_lock(hal_mutex_t *m) {
-	(void)m;
+	CHECK(m->opaque[0]); /* on the phone the caller would wait for ever */
 }
 static bool codec_busy;
 bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
@@ -1070,6 +1070,7 @@ int main(void) {
 	test_entry_nth();
 	test_bundled();
 	test_personalities();
+	CHECK(info().state == -ENODEV); /* powerd asks before the DSP's start */
 	test_hang();
 	return check_result("dsp");
 }

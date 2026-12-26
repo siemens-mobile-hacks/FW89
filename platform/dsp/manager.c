@@ -774,11 +774,11 @@ int dsp_init(void) {
 
 	if (dsp.initialised)
 		return dsp.state;
-	dsp.initialised = true;
 	for (unsigned int i = 0; i < DSP_PIPES; i++)
 		hal_mutex_init(&dsp.pipe_lock[i]);
 	hal_mutex_init(&dsp.power_lock);
 	hal_mutex_init(&mem_lock);
+	dsp.initialised = true;
 
 	dsp.personality = dsp_personality(fw89_board()->dsp_personality);
 	if (!dsp.personality)
@@ -841,8 +841,9 @@ int dsp_power_down(void) {
 }
 
 /*
- * power_lock held. The stream booted again from its records. Commands that were sent before the hang was marked end first (the pipe locks taken once), and none starts until
- * it is cleared: the thread gates return -EIO, the interrupt's -EBUSY.
+ * power_lock held. The stream booted again from its records. Commands that were sent before the
+ * hang was marked end first (the pipe locks taken once), and none starts until it is cleared: the
+ * thread gates return -EIO, the interrupt's -EBUSY.
  */
 static int recover_locked(void) {
 	enum dsp_restart_reason why = hang.reason;
@@ -934,10 +935,12 @@ void dsp_get_info(struct dsp_info *info) {
 	info->state = dsp.initialised ? dsp.state : -ENODEV;
 	info->powered_down = dsp.powered_down;
 	info->gated = dsp.gated;
-	hal_mutex_lock(&dsp.power_lock);
-	info->held = dsp.holds > 0;
-	info->free_ms = (uint32_t)((hal_time_us() - dsp.free_us) / 1000u);
-	hal_mutex_unlock(&dsp.power_lock);
+	if (dsp.initialised) { /* powerd asks before dsp_init() has made the lock */
+		hal_mutex_lock(&dsp.power_lock);
+		info->held = dsp.holds > 0;
+		info->free_ms = (uint32_t)((hal_time_us() - dsp.free_us) / 1000u);
+		hal_mutex_unlock(&dsp.power_lock);
+	}
 	info->hung = hang.hung;
 	info->hangs = hang.hangs;
 	info->restarts = hang.restarts;
