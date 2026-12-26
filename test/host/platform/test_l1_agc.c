@@ -114,6 +114,44 @@ static void test_layouts(void) {
 	          19);
 }
 
+/* Which of a scan's readings count (gsm-l1.md fact 32), and that a gain gets there from the start-up
+ * state in the two passes that may not count, on an empty channel as on a strong cell. */
+static void test_scan_settled(void) {
+	struct l1_agc_src src[L1_AGC_BLOCKS];
+
+	build();
+	sources(src);
+	CHECK_INT(l1_agc_parse(src, &cal), 0);
+	int16_t ref = cal.monitor_ref;
+
+	CHECK(l1_agc_settled(&cal, (int16_t)(ref + 47), true) && !l1_agc_settled(&cal, (int16_t)(ref + 48), true));
+	CHECK(l1_agc_settled(&cal, (int16_t)(ref - 47), true) && !l1_agc_settled(&cal, (int16_t)(ref - 48), true));
+	CHECK(l1_agc_settled(&cal, (int16_t)(ref + 127), false) && !l1_agc_settled(&cal, (int16_t)(ref + 128), false));
+	CHECK(l1_agc_settled(&cal, (int16_t)(ref - 127), false) && !l1_agc_settled(&cal, (int16_t)(ref - 128), false));
+
+	for (int dbm = 105; dbm >= 45; dbm -= 5) {
+		uint16_t state = L1HW_RF_GAIN(1, 15); /* gsm-l1-rf.md fact 20 */
+		int sum = 0, count = 0;
+
+		for (int pass = 0; pass < 5; pass++) {
+			/* The level that reads as dbm at this gain. */
+			int16_t level = (int16_t)((l1_agc_power_x8(&cal, 0, 0, state, 0) - dbm * 8) / 2);
+
+			if (l1_agc_settled(&cal, level, pass < 2)) {
+				sum += l1_agc_power_x8(&cal, 0, 0, state, level);
+				count++;
+			}
+			state = l1_agc_next(&cal, 0, 0, state, level);
+		}
+		CHECK(count >= 3);
+		CHECK(count && abs(sum / count - dbm * 8) <= 8);
+	}
+	/* The nominal calibration has no reference to compare with. */
+	src[L1_AGC_B285].found = false;
+	CHECK(l1_agc_parse(src, &cal) != 0);
+	CHECK(l1_agc_settled(&cal, 1500, true));
+}
+
 static void test_bad_blocks(void) {
 	struct l1_agc_src src[L1_AGC_BLOCKS];
 
@@ -458,6 +496,7 @@ static void test_fullflash(void) {
 
 int main(void) {
 	test_layouts();
+	test_scan_settled();
 	test_bad_blocks();
 	test_tx_check();
 	test_txpwr();
