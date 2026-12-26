@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-foreach(test test_screen test_audio test_audio_scripts test_video_audio test_playback_report
+foreach(test test_screen test_audio test_audio_scripts test_continuity test_video_audio test_playback_report
 		test_fw_scan test_route_script
 		test_check_includes test_haltest test_ramboot test_s75_usb test_licenses test_phone_view
 		test_sgold_package test_stock_resources test_dsp_bundle test_bt_script test_stock_hwid test_stock_flash
