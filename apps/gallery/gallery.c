@@ -266,10 +266,10 @@ static void build(fw89_screen *s) {
 	/* The name below the pictures takes a caption's line, and a gap where there is room. */
 	bool square = fw89_ui_square();
 	int name = square ? 12 : 20;
+	if (square)
+		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 	if (!g.grid) {
 		int w, h;
-		if (square)
-			fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 		fw89_panel_area(s, &w, &h);
 		g.cell = (w < h - name ? w : h - name) / 3;
 		if (g.cell > 8)
@@ -295,8 +295,6 @@ static void build(fw89_screen *s) {
 	fw89_surface_fill(g.grid, 0, 0, g.grid->w, g.grid->h, fw89_rgb565(FW89_C_BG));
 	for (unsigned i = 0; i < PAGE && g.page + i < g.count; i++)
 		draw((g.grid->w - 3 * g.cell) / 2 + (int)(i % 3) * g.cell, (int)(i / 3) * g.cell, i);
-	if (square)
-		fw89_screen_style(s, FW89_SCREEN_NO_PAD);
 	fw89_el root = fw89_panel(s, square ? FW89_GAP_0 : FW89_GAP_XS);
 	fw89_el_image(s, root, FW89_EL_CENTER, g.grid->px, g.grid->w, g.grid->h, g.grid->stride);
 	fw89_el_text(s, root, FW89_EL_FILL | (square ? FW89_EL_CENTER : 0), FW89_TEXT_CAPTION,
