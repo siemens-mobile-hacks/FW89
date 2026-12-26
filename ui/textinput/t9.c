@@ -27,12 +27,14 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static const struct t9_dictionary *dictionaries[2];
 static void *addresses[2];
 
-/* The v1 alphabet is in keypad order. Its letters encode in at most two
+/* The alphabet is in keypad order. Its letters encode in at most two
  * bytes, and each key's bit field selects one of the letters on that key. */
 static bool valid_dictionary(const struct t9_dictionary *dict, bool ru) {
-	if (!dict || !dict->words.start || !dict->words.bits || !dict->phrases)
+	if (!dict || !dict->words.base || !dict->words.start || !dict->words.bits)
 		return false;
-	if (dict->forms.bits && (!dict->forms.start || !dict->offsets || !dict->endings))
+	if (!dict->pairs.start || !dict->pairs.common || !dict->pairs.bits || !dict->pairs.words)
+		return false;
+	if (dict->forms.bits && (!dict->forms.base || !dict->forms.start || !dict->offsets || !dict->endings))
 		return false;
 	unsigned letters = ru ? 33 : 26, i = 0;
 	for (unsigned key = 0; key < 8; key++) {
@@ -65,7 +67,7 @@ static void russian_words(bool open) {
 }
 
 void t9_start(void) {
-	static const char *const names[] = {"t9en_v1", "t9ru_v1"};
+	static const char *const names[] = {"t9en_v2", "t9ru_v2"};
 	static const struct fw89_store_pin pins[] = {
 	        {.library = "t9en", .names = names, .count = 1, .addrs = addresses, .changed = english},
 	        {.library = "t9ru",
@@ -92,7 +94,7 @@ static void release(void) {
 #include "t9ru.inc"
 
 static const struct t9_dictionary *acquire(bool ru) {
-	return ru ? &t9ru_v1 : &t9en_v1;
+	return ru ? &t9ru_v2 : &t9en_v2;
 }
 
 static void release(void) {
@@ -416,20 +418,121 @@ static void personal(const struct t9_dictionary *dict, struct t9_choices *out, c
 	}
 }
 
-static void phrase(const struct t9_dictionary *dict, struct t9_choices *out, const char *prev) {
-	const char *p = dict->phrases;
-	while (*p) {
-		bool match = !strcmp(p, prev);
-		p += strlen(p) + 1;
-		while (*p) {
-			size_t bytes = strlen(p);
-			if (match)
-				offer(out, p, bytes, true);
-			p += bytes + 1;
+/* Little-endian fields of at most twelve bits. The generator pads the end. */
+static unsigned take(const uint8_t *bits, uint32_t *at, unsigned width) {
+	const uint8_t *p = bits + (*at >> 3);
+	unsigned shift = *at & 7;
+	*at += width;
+	unsigned value = p[0] | (p[1] << 8);
+	if (shift + width > 16)
+		value |= p[2] << 16;
+	return (value >> shift) & ((1u << width) - 1);
+}
+
+#define PAIR_MARKS "'.,*"
+
+struct pair_word {
+	uint32_t at; /* the bits after the word */
+	uint8_t code[T9_LENGTH];
+	unsigned size;
+};
+
+static unsigned letters(const struct t9_dictionary *dict) {
+	return dict->forms.bits ? 33 : 26;
+}
+
+static void read_word(const struct t9_dictionary *dict, struct pair_word *w) {
+	const uint8_t *bits = dict->pairs.bits;
+	unsigned width = dict->forms.bits ? 6 : 5;
+	unsigned n = take(bits, &w->at, 4);
+	for (unsigned left = take(bits, &w->at, 5); left; left--) {
+		unsigned code = take(bits, &w->at, width);
+		if (n < T9_LENGTH)
+			w->code[n++] = code;
+	}
+	w->size = n;
+}
+
+/* The numbers of what may follow the word just read. */
+static unsigned read_next(const struct t9_dictionary *dict, struct pair_word *w, uint16_t next[7]) {
+	const struct t9_pairs *p = &dict->pairs;
+	unsigned count = take(p->bits, &w->at, 3);
+	for (unsigned i = 0; i < count; i++)
+		next[i] = take(p->bits, &w->at, 1) ? take(p->bits, &w->at, 12)
+		                                   : p->common[take(p->bits, &w->at, 6)];
+	return count;
+}
+
+static void offer_word(const struct t9_dictionary *dict, struct t9_choices *out, unsigned number) {
+	if (number >= dict->pairs.words)
+		return;
+	struct pair_word w = {.at = dict->pairs.start[number / T9_BLOCK]};
+	uint16_t next[7];
+	read_word(dict, &w);
+	for (unsigned i = number % T9_BLOCK; i; i--) {
+		read_next(dict, &w, next);
+		read_word(dict, &w);
+	}
+	char text[T9_BYTES];
+	size_t bytes = 0;
+	unsigned small = letters(dict), capital = small + sizeof(PAIR_MARKS) - 1, up = 0;
+	for (unsigned i = 0; i < w.size; i++) {
+		unsigned code = w.code[i];
+		if (code == capital) {
+			up = 32;
+			continue;
 		}
-		if (match)
+		uint32_t cp = code < small ? dict->alphabet[code] - up : (uint8_t)PAIR_MARKS[(code - small) & 3];
+		up = 0;
+		if (sizeof(text) - bytes <= 4)
 			return;
-		p++;
+		bytes += tx_utf8_encode(cp, text + bytes);
+	}
+	text[bytes] = 0;
+	offer(out, text, bytes, true);
+}
+
+static int compare(const struct pair_word *a, const struct pair_word *b) {
+	int order = memcmp(a->code, b->code, a->size < b->size ? a->size : b->size);
+	return order ? order : (int)a->size - (int)b->size;
+}
+
+static void phrase(const struct t9_dictionary *dict, struct t9_choices *out, const char *prev) {
+	struct pair_word want = {0}, w;
+	unsigned small = letters(dict);
+	while (*prev) {
+		uint32_t cp = tx_utf8_next(&prev);
+		const char *mark = cp && cp < 128 ? strchr(PAIR_MARKS, (int)cp) : NULL;
+		unsigned code = 0;
+		while (code < small && dict->alphabet[code] != cp)
+			code++;
+		if ((code == small && !mark) || want.size == T9_LENGTH)
+			return;
+		want.code[want.size++] = mark ? small + (unsigned)(mark - PAIR_MARKS) : code;
+	}
+	unsigned low = 0, high = (dict->pairs.words + T9_BLOCK - 1) / T9_BLOCK;
+	while (high - low > 1) {
+		unsigned middle = (low + high) / 2;
+		w.at = dict->pairs.start[middle];
+		read_word(dict, &w);
+		if (compare(&w, &want) <= 0)
+			low = middle;
+		else
+			high = middle;
+	}
+	w.at = dict->pairs.start[low];
+	for (unsigned i = low * T9_BLOCK; i < dict->pairs.words; i++) {
+		uint16_t next[7];
+		read_word(dict, &w);
+		int order = compare(&w, &want);
+		if (order > 0)
+			return;
+		unsigned count = read_next(dict, &w, next);
+		if (!order) {
+			for (unsigned j = 0; j < count; j++)
+				offer_word(dict, out, next[j]);
+			return;
+		}
 	}
 }
 
@@ -446,17 +549,6 @@ void t9_next(const char *prev, bool ru, struct t9_choices *out) {
 			phrase(dict, out, "*");
 	}
 	release();
-}
-
-/* Little-endian fields of at most ten bits. The generator pads the end. */
-static unsigned take(const uint8_t *bits, uint32_t *at, unsigned width) {
-	const uint8_t *p = bits + (*at >> 3);
-	unsigned shift = *at & 7;
-	*at += width;
-	unsigned value = p[0] | (p[1] << 8);
-	if (shift + width > 16)
-		value |= p[2] << 16;
-	return (value >> shift) & ((1u << width) - 1);
 }
 
 static void candidate(const struct t9_dictionary *dict, struct t9_choices *out, const uint8_t *s,
@@ -504,12 +596,16 @@ static void inflect(const struct t9_dictionary *dict, struct t9_choices *out, ui
 		candidate(dict, out, word, len, false);
 }
 
+static uint32_t bucket_start(const struct t9_index *index, unsigned bucket) {
+	return index->base[bucket / 4] + index->start[bucket];
+}
+
 static void search(const struct t9_dictionary *dict, const char *digits, unsigned len,
         unsigned bucket, bool forms, struct t9_choices *out) {
 	const struct t9_index *index = forms ? &dict->forms : &dict->words;
 	const uint8_t *bits = index->bits;
 	unsigned width = dict->forms.bits ? 6 : 5;
-	uint32_t at = index->start[bucket], end = index->start[bucket + 1];
+	uint32_t at = bucket_start(index, bucket), end = bucket_start(index, bucket + 1);
 	while (at < end && out->exact < T9_CHOICES) {
 		uint8_t word[T9_LENGTH];
 		bool exact = len < 4 && take(bits, &at, 1);
