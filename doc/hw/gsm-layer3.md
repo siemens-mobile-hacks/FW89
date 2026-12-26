@@ -162,6 +162,19 @@ FW89 differs in one point: MM waits 30 s for GMM, not through all five attempts.
 The packet key is separate from the circuit one in EF-Kc. Neither file is written on a card that
 hasn't got both.
 
+### The end of a session
+
+* The phone ends a PDP context with DEACTIVATE PDP CONTEXT REQUEST (A0D94038) and waits 8 s for the
+  answer (T3390). It repeats the request on each expiry, five sends in all (A0D99354). While GMM is not
+  registered normally it waits for that and then repeats. After the fifth expiry the context is freed as
+  if the network had answered.
+* While it waits (A0D96EEC), four things end it: the accept, SM STATUS 81 or 98, and the network's own
+  deactivation request, which is answered. Everything else is ignored, a modification too (A0D983FA).
+
+FW89 does the same (`sm-deactivate.patch`). The interface goes down with the first request. FW89 has no
+command that ends a single session: the phone ends one that it cannot use, and switching packet data off
+detaches.
+
 ## Calls
 
 What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).

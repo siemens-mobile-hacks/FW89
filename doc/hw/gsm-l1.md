@@ -830,7 +830,8 @@ above.
   detach and cause 2 leave the phone attached, the other causes act as in a reject.
 * Detach by the phone: T3321 five times, then the detach is taken as done (A0EF382A); a power-off
   detach waits for nothing (A0D868E6).
-* PDP context: T3380 five times (A0D99164), then the failure is reported; T3390 likewise (A0D99354).
+* PDP context: T3380 five times (A0D99164), then the failure is reported. Its end and its changes are in
+  [gsm-layer3.md](gsm-layer3.md#the-end-of-a-session).
   A deactivation by the network is accepted (A0D996F0), an unexpected message answered with SM STATUS
   (A0D93BFA). The stock activates a context only for an application, never again by itself.
 * A0D3CD80 gives the phone's own transactions the identifiers 0 to 6, and A0E0A7D6 encodes them with
