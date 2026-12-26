@@ -26,6 +26,8 @@ T3126 is message 0x27; the tables of the two states (A10024E8, A1002550) give it
 
 | Subject | What the stock does | Addresses |
 |---|---|---|
+| Special access classes | 11 to 15 count in the home network, 12 to 14 in the home country, none abroad | A0DADD32 |
+| Emergency call | allowed unless bit 10 bars it; then a special class that counts and isn't barred is needed | A0DADD32 |
 | First burst | in one of max(T, 8) slots | A0E3CEB2 |
 | T3126 | T + 2S frames after the last burst, on a combined CCCH 2T + 4S + 24: 0.5 to 2.5 s. T is Tx-integer, S the table 3.1.1.1 of TS 44.018 | A0E3CF10; A100C6C3, A100C6B0, A100C6B5 |
 | No answer until T3126 ends | the request fails and another cell is asked for, for 10 s, whatever its C2 | A0E3C98E, A0E3C920, A0DA9894 |
