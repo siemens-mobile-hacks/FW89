@@ -92,6 +92,7 @@ enum powerd_setting {
 	POWERD_SET_BRIGHTNESS = 1,  /* 1 .. 5 */
 	POWERD_SET_BACKLIGHT_S = 2, /* seconds the backlight stays on */
 	POWERD_SET_AUTOLOCK_S = 3,  /* seconds without keys before the keypad locks, 0 never */
+	POWERD_SET_ERASE_SUSPEND = 4, /* 1: a read of /data suspends an erase in its partition */
 };
 
 /* POWERD_REQ_SET's value for the setting's default (Settings' reset). */

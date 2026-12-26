@@ -27,6 +27,7 @@
 #include <platform/logs.h>
 #include <platform/paths.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <safefile/safefile.h>
 #include <platform/sgold_storage.h>
 #include <powerd/powerd.h>
@@ -1246,6 +1247,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		jars_check();
 		return;
 	}
+	if (m->h.type == STORAGED_REQ_SPACE) {
+		ui_space_in(m);
+		return;
+	}
 	if (!card_in(m))
 		return;
 	ui_status_changed();
@@ -1284,6 +1289,7 @@ enum {
 	SYS_TIME_AUTO,
 	SYS_MESSAGE_NEW,
 	SYS_SLIDER_SOUNDS,
+	SYS_SPACE_LOW,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1313,6 +1319,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
         SETTINGS_KEY_BOOL(SYS_MESSAGE_NEW, "message_new", 0), /* the envelope, over a restart */
         SETTINGS_KEY_BOOL(SYS_SLIDER_SOUNDS, "slider_sounds", 0),
+        SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1353,6 +1360,20 @@ void ui_message_new(bool on) {
 	ui_status_bar_changed();
 	if (!UI_SHELL_ONLY)
 		sys_store(SYS_MESSAGE_NEW, on);
+}
+
+/* In RAM too: the full disk may not take the setting. */
+static int8_t space_low = -1;
+
+bool ui_space_low(void) {
+	if (space_low < 0)
+		space_low = (int8_t)sys_int(SYS_SPACE_LOW);
+	return space_low;
+}
+
+void ui_space_low_set(bool low) {
+	space_low = low;
+	sys_store(SYS_SPACE_LOW, low);
 }
 
 int ui_theme_store(const char *variant) {
@@ -1568,6 +1589,7 @@ int fw89_sys_set(int id, int32_t value) {
 			ret = sys_store(SYS_TIMEZONE, value);
 			if (ret >= 0 && ui_status.tz_min != value) {
 				ui_status.tz_min = (int16_t)value;
+				rtc_set_zone(value);
 				ui_clock_zone_changed();
 				ui_status_changed();
 			}
@@ -1907,6 +1929,7 @@ void ui_sdk_start(struct bus *bus) {
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.message = settings_get_bool(sys, SYS_MESSAGE_NEW);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
+		rtc_set_zone(ui_status.tz_min);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));

@@ -1,0 +1,90 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/sieffs: a write-protected file isn't opened for writing (EACCES), and chmod() sets or clears the
+protection of a file: without any write permission it is protected.
+
+Why: the stock refuses such a file, and FAT does on the card. chmod() said that it had worked and
+changed nothing.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -381,6 +381,9 @@ static int sieffs_errno(FAR struct sieffs_mountpt_s *fs, int ret)
+       case SIEFFS_ERR_RANGE:
+         return -EFBIG;
+ 
++      case SIEFFS_ERR_ACCES:
++        return -EACCES;
++
+       case SIEFFS_ERR_BUSY:
+         return -EBUSY;
+ 
+@@ -2136,8 +2139,8 @@ static int sieffs_vfs_stat(FAR struct inode *mountpt, FAR const char *relpath,
+ /****************************************************************************
+  * Name: sieffs_chstat
+  *
+- * Description: The firmware keeps a modification time; that is all that can
+- * be changed.
++ * Description: The firmware keeps a modification time and whether a file is
++ * write-protected; that is all that can be changed.
+  *
+  ****************************************************************************/
+ 
+@@ -2146,15 +2149,17 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
+ {
+   FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
+   struct tm tm;
++  sieffs_stat_t st;
+   char path[SIEFFS_PATH_MAX];
+   int ret;
+ 
+-  if ((flags & CH_STAT_MTIME) == 0)
++  if ((flags & (CH_STAT_MODE | CH_STAT_MTIME)) == 0)
+     {
+       return OK;
+     }
+ 
+-  if (gmtime_r(&buf->st_mtim.tv_sec, &tm) == NULL)
++  if ((flags & CH_STAT_MTIME) != 0 &&
++      gmtime_r(&buf->st_mtim.tv_sec, &tm) == NULL)
+     {
+       return -EINVAL;
+     }
+@@ -2166,9 +2171,32 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
+       return ret;
+     }
+ 
+-  ret = sieffs_errno(fs, sieffs_set_time(&fs->vol, path,
+-      sieffs_fat_time(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+-                      tm.tm_hour, tm.tm_min, SIEFFS_MIN(tm.tm_sec, 58))));
++  ret = SIEFFS_OK;
++  if ((flags & CH_STAT_MODE) != 0)
++    {
++      ret = sieffs_stat(&fs->vol, path, &st);
++      if (ret == SIEFFS_OK && (st.attributes & SIEFFS_ATTR_DIR) == 0)
++        {
++          uint16_t attr = st.attributes & ~SIEFFS_ATTR_READONLY;
++
++          if ((buf->st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) == 0)
++            {
++              attr |= SIEFFS_ATTR_READONLY;
++            }
++
++          ret = sieffs_set_attr(&fs->vol, path, attr);
++        }
++    }
++
++  if (ret == SIEFFS_OK && (flags & CH_STAT_MTIME) != 0)
++    {
++      ret = sieffs_set_time(&fs->vol, path,
++          sieffs_fat_time(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
++                          tm.tm_hour, tm.tm_min,
++                          SIEFFS_MIN(tm.tm_sec, 58)));
++    }
++
++  ret = sieffs_errno(fs, ret);
+   volume_unlock(fs);
+   return ret;
+ }

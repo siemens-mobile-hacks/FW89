@@ -28,13 +28,17 @@
 #define S66_OCR      0x00FF8000u /* 2.7-3.6 V (doc/hw/sgold-s66-card.md fact 32) */
 #define S66_CMD1_MAX 50u
 #define S66_CMD1_MS  10u
-#define INIT_MS      1000u
-#define BUSY_MS      1000u
+/* The stock's (doc/hw/mmci.md fact 28): to leave the idle state, and to program a write. */
+#define INIT_MS      5000u
+#define BUSY_MS      5000u
+#define STATE_MS     1000u /* in another state than TRAN without programming */
+#define SPIN_MS      5u    /* polls without a pause */
 #define DEBOUNCE_MS  100u
 #define DEBOUNCE_MAX 20u
 #define CD_POLL_MS   500u
 #define ATTEMPTS     3u
 #define OFF_MS       10u
+#define IDLE_MS      100u
 #define LOG_WINDOW_S 10u /* error lines: at most LOG_BURST per window, then a count */
 #define LOG_BURST    8u
 
@@ -44,6 +48,7 @@
 #define STATE_IDENT 2u
 #define STATE_STBY  3u
 #define STATE_TRAN  4u
+#define STATE_PRG   7u
 /* OUT_OF_RANGE, ADDRESS_ERROR, BLOCK_LEN_ERROR, WP_VIOLATION, LOCK_UNLOCK_FAILED, CARD_ECC_FAILED,
  * CC_ERROR, ERROR: errors of the command just answered. */
 #define R1_ERRORS 0xE5380000u
@@ -55,6 +60,7 @@ static hal_sem_t cd_sem;
 static bool initialized;
 static uint8_t *bounce;
 static struct sd_info info;
+static bool refuse_writes;
 static struct sd_stats stats;
 static volatile uint32_t cd_edges;
 /* A host without a detect interrupt (hal_mmci_cd_attach: -ENOSYS) is polled. */
@@ -89,6 +95,61 @@ __attribute__((format(printf, 1, 2))) static void sd_warn(const char *fmt, ...) 
 	va_end(ap);
 }
 
+#ifdef FW89_SGOLD_FULL
+/* The bridge has no clock of the bus to stop. */
+static void bus_init(void) {
+}
+
+static void bus_take(void) {
+	hal_mutex_lock(&lock);
+}
+
+static void bus_give(void) {
+	hal_mutex_unlock(&lock);
+}
+#else
+/* The controller's clocks stop IDLE_MS after the last operation. The stock stops them after each
+ * command (doc/hw/mmci.md fact 1); the delay spares that during a file copy. */
+static hal_timer_t idle_timer;
+static bool bus_in_use, bus_stopped;
+
+static void bus_idle(void *arg) {
+	(void)arg;
+	hal_irqstate_t s = hal_irq_save();
+	if (!bus_in_use && !bus_stopped) {
+		hal_mmci_run(false);
+		bus_stopped = true;
+	}
+	hal_irq_restore(s);
+}
+
+static void bus_init(void) {
+	hal_timer_init(&idle_timer, bus_idle, NULL);
+}
+
+/* The lock, with the controller running. */
+static void bus_take(void) {
+	hal_mutex_lock(&lock);
+	hal_irqstate_t s = hal_irq_save();
+	bus_in_use = true;
+	hal_timer_stop(&idle_timer);
+	bool start = bus_stopped;
+	bus_stopped = false;
+	hal_irq_restore(s);
+	if (start)
+		hal_mmci_run(true);
+}
+
+static void bus_give(void) {
+	hal_irqstate_t s = hal_irq_save();
+	bus_in_use = false;
+	hal_irq_restore(s);
+	if (hal_mmci_powered())
+		hal_timer_start(&idle_timer, IDLE_MS);
+	hal_mutex_unlock(&lock);
+}
+#endif
+
 static void cd_isr(void *arg) {
 	(void)arg;
 	cd_edges++;
@@ -109,6 +170,7 @@ int sd_init(void) {
 			return -ENOMEM;
 		hal_mutex_init(&lock);
 		hal_sem_init(&cd_sem, 0);
+		bus_init();
 	}
 	ret = hal_mmci_cd_attach(cd_isr, NULL);
 	cd_polled = ret == -ENOSYS;
@@ -359,7 +421,7 @@ static int try_fast_clock(void) {
 int sd_probe(void) {
 	if (!initialized)
 		return -ENODEV;
-	hal_mutex_lock(&lock);
+	bus_take();
 	/* On boards whose detect follows the card's power our own power cycle makes edges. */
 	hal_mmci_cd_enable(false);
 	if (hal_mmci_powered()) {
@@ -384,7 +446,7 @@ int sd_probe(void) {
 	if (cd_polled)
 		cd_last = hal_mmci_cd_level();
 	hal_mmci_cd_enable(true);
-	hal_mutex_unlock(&lock);
+	bus_give();
 	return ret;
 }
 
@@ -417,7 +479,8 @@ static int transfer_status(uint32_t r1) {
 	return (r1 & R1_ERRORS) ? -EIO : 0;
 }
 
-/* An error can clear on the first CMD13, before the card is ready for another command. */
+/* An error can clear on the first CMD13, before the card is ready for another command. -EBUSY: the
+ * card is still programming after BUSY_MS and takes no other data command. */
 static int wait_ready(void) {
 	uint64_t start = hal_time_us();
 	unsigned int silent = 0;
@@ -433,8 +496,12 @@ static int wait_ready(void) {
 		silent = ret == -ETIMEDOUT ? silent + 1 : 0;
 		if (silent >= 3)
 			return -ENODEV;
-		if (hal_time_us() - start > BUSY_MS * 1000u)
-			return -ETIMEDOUT;
+		uint64_t us = hal_time_us() - start;
+		bool programming = ret == 0 && R1_STATE(r1) == STATE_PRG;
+		if (us > (programming ? BUSY_MS : STATE_MS) * 1000u)
+			return programming ? -EBUSY : -ETIMEDOUT;
+		if (us > SPIN_MS * 1000u)
+			hal_msleep(1);
 	}
 }
 
@@ -443,22 +510,22 @@ bool sd_alive(void) {
 
 	if (!initialized)
 		return false;
-	hal_mutex_lock(&lock);
+	bus_take();
 	bool alive = info.present && status(&r1) == 0 && R1_STATE(r1) >= 3 && R1_STATE(r1) <= 7;
-	hal_mutex_unlock(&lock);
+	bus_give();
 	return alive;
 }
 
 void sd_release(void) {
 	if (!initialized)
 		return;
-	hal_mutex_lock(&lock);
+	bus_take();
 	hal_mmci_cd_enable(false);
 	info.present = false;
 	if (hal_mmci_powered())
 		hal_mmci_power_off(KEEP_VCC);
 	hal_mmci_cd_enable(true);
-	hal_mutex_unlock(&lock);
+	bus_give();
 }
 
 /* Recover and retry at the stock rate, keeping it until the next probe. */
@@ -517,6 +584,12 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 				hal_sem_post(&cd_sem);
 				return -ENODEV;
 			}
+			if (ready == -EBUSY) {
+				stats.errors++;
+				sd_warn("sd: %s %lu+%u: the card is still busy after %u ms",
+				        write ? "write" : "read", (unsigned long)lba, n, BUSY_MS);
+				return -EIO;
+			}
 			if (ret == 0)
 				ret = ready;
 		}
@@ -549,7 +622,7 @@ static int sd_access(bool write, bool quiet, uint32_t lba, uint8_t *buf, uint32_
 		free(copy);
 		return ret;
 	}
-	hal_mutex_lock(&lock);
+	bus_take();
 	uint64_t start = hal_time_us();
 	int ret = 0;
 	if (!info.present)
@@ -580,7 +653,7 @@ static int sd_access(bool write, bool quiet, uint32_t lba, uint8_t *buf, uint32_
 		stats.write_us += us;
 	else
 		stats.read_us += us;
-	hal_mutex_unlock(&lock);
+	bus_give();
 	return ret;
 }
 
@@ -592,7 +665,13 @@ int sd_read_quiet(uint32_t lba, void *buf, uint32_t count) {
 	return sd_access(false, true, lba, buf, count);
 }
 
+void sd_refuse_writes(void) {
+	refuse_writes = true;
+}
+
 int sd_write(uint32_t lba, const void *buf, uint32_t count) {
+	if (refuse_writes)
+		return -EROFS;
 	return sd_access(true, false, lba, (uint8_t *)(uintptr_t)buf, count);
 }
 
@@ -601,7 +680,7 @@ void sd_usb_clock(bool on) {
 	static uint32_t generation, previous;
 	bool locked = initialized;
 	if (locked)
-		hal_mutex_lock(&lock);
+		bus_take();
 	if (on) {
 		generation = info.generation;
 		previous = info.clock_hz;
@@ -610,7 +689,7 @@ void sd_usb_clock(bool on) {
 	uint32_t hz = !on && generation == info.generation ? previous : info.clock_hz;
 	info.clock_hz = hal_mmci_usb_clock(on, info.present ? hz : 0);
 	if (locked)
-		hal_mutex_unlock(&lock);
+		bus_give();
 }
 #endif
 
@@ -622,6 +701,7 @@ void sd_get_info(struct sd_info *out) {
 	hal_mutex_lock(&lock);
 	*out = info;
 	hal_mutex_unlock(&lock);
+	out->write_protected = out->csd.write_protected || refuse_writes;
 }
 
 void sd_get_stats(struct sd_stats *out) {

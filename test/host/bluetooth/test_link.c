@@ -8,6 +8,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+int rtc_zone(void);
+int rtc_zone(void) {
+	return 0;
+}
+
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands, unsigned *cookie) {
 	(void)pcm, (void)history, (void)bands, (void)cookie;
 	return false;

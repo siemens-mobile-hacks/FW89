@@ -28,3 +28,17 @@ foreach(fat 12 16 32)
 		"${CMAKE_CURRENT_SOURCE_DIR}/run_fat_test.py" "$<TARGET_FILE:test_fat>" ${fat})
 	set_tests_properties(fat.fat${fat} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()
+
+# lib/cardfat: what "Format card" writes.
+add_executable(test_cardfat test_cardfat.c "${FW89_ROOT}/lib/cardfat/src/cardfat.c")
+set_target_properties(test_cardfat PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_cardfat PRIVATE _GNU_SOURCE _FILE_OFFSET_BITS=64)
+target_include_directories(test_cardfat PRIVATE "${FW89_ROOT}/lib/cardfat/include")
+target_compile_options(test_cardfat PRIVATE -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(test_cardfat PRIVATE -fsanitize=address,undefined)
+add_test(NAME fat.cardfat COMMAND test_cardfat)
+add_test(NAME fat.cardfat_images COMMAND "${FW89_PYTHON}"
+	"${CMAKE_CURRENT_SOURCE_DIR}/run_cardfat_test.py" "$<TARGET_FILE:test_cardfat>"
+	"$<TARGET_FILE:test_fat>")
+set_tests_properties(fat.cardfat_images PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)

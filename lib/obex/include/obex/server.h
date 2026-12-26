@@ -34,6 +34,8 @@ struct obex_server_ops {
 	   "PUT", "DELETE", "MKDIR", "SETPATH", "MOVE" or "COPY", path the file system's path, err
 	   the errno (0 when none says why). */
 	void (*failed)(void *ctx, const char *op, const char *path, int err, uint8_t rsp);
+	/* Optional: the minutes local time is ahead of UTC, for the listings' times. */
+	int (*zone)(void);
 };
 
 struct obex_server_config {

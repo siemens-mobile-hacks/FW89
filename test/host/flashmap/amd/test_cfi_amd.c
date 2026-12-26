@@ -66,6 +66,10 @@ void hal_msleep(uint32_t ms) {
 	g_now += ms * 1000;
 }
 
+void hal_sched_hold(bool on) {
+	(void)on;
+}
+
 /* One thread: flashmap's write lock never waits. */
 void hal_mutex_init(hal_mutex_t *m) {
 	(void)m;
@@ -262,7 +266,14 @@ static void test_failures(void) {
 
 	amd_inject_next = AMD_STUCK;
 	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == HAL_CFI_ERR_TIMEOUT, "time-out");
-	CHECK(!amd_busy(s), "reset after the time-out");
+	/* Still busy: nothing may be sent and no data read until it has ended. */
+	CHECK(amd_busy(s) && hal_cfi_busy() && hal_cfi_settle() == HAL_CFI_ERR_BUSY, "busy after it");
+	amd_log_clear();
+	CHECK(hal_cfi_erase(&c, s) == HAL_CFI_ERR_BUSY && hal_cfi_lock_state(&c, s) == HAL_CFI_ERR_BUSY &&
+	                hal_cfi_program(&c, s, buf, sizeof(buf)) == HAL_CFI_ERR_BUSY && !amd_nlog,
+	        "refused while it may run");
+	amd_complete(s);
+	CHECK(hal_cfi_settle() == 0 && !hal_cfi_busy(), "settled once it ended");
 
 	CHECK(hal_cfi_erase(&c, s) == 0 && hal_cfi_program(&c, s, buf, sizeof(buf)) == 0,
 	        "works again");

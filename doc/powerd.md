@@ -397,6 +397,10 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
 | backlight_s | 30 | 5–600 | the UI mockup's default (list 10/15/30/60/120/300 s) |
 | autolock_s | 0 (never) | 0 (never)–3600 | FW89's choice (list never/30 s/1/2/5 min) |
 
+`erase_suspend` (0, 0–1) in the same file isn't in Settings: it lets a read of `/data` suspend an
+erase ([storage.md](storage.md), "Reading while a block is erased"). `fw89 powerd set erase-suspend 1`
+sets it.
+
 - The screen stays dark at start until the UI has drawn its first frame and sends its first
   activity.
 - Every key the UI receives restarts the timers (`POWERD_REQ_ACTIVITY`).
@@ -787,7 +791,7 @@ wakes nothing itself. SGOLD boards have no deep sleep and don't write it.
 
 Debug builds only:
 - `fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off |
-  fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock N | load |
+  fake-temp DK|fail|off | fake-events BITS | set brightness|backlight|autolock|erase-suspend N | load |
   charge-log | vibrate STRENGTH MS` (`services/init/src/power_cmd.c`). A faked voltage restarts the
   gauge; faked values are marked `fake` in the battery line. `fake-temp` replaces the board
   temperature of the charging checks (0.1 K; `fail` a failed reading); `fake-events` hands powerd

@@ -469,6 +469,7 @@ static void test_failed_scan(void) {
 
 /* NuttX's stat refuses a path of CONFIG_PATH_MAX (256) characters. */
 static size_t stat_limit;
+static int stat_zone; /* minutes: file times are read as local time */
 int __real_stat(const char *path, struct stat *st);
 int __wrap_stat(const char *path, struct stat *st);
 int __wrap_stat(const char *path, struct stat *st) {
@@ -476,7 +477,9 @@ int __wrap_stat(const char *path, struct stat *st) {
 		errno = ENAMETOOLONG;
 		return -1;
 	}
-	return __real_stat(path, st);
+	int ret = __real_stat(path, st);
+	st->st_mtime -= stat_zone * 60;
+	return ret;
 }
 
 /* Reads of the file with inode bad_ino fail from bad_from on. */
@@ -803,6 +806,28 @@ static void test_song_read_error(void) {
 	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
 	CHECK(song(md, 0).cover && !(song(md, 0).flags & (MDX_TF_UNREADABLE | MDX_TF_RETRY)));
 	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+	mediad_destroy(md);
+}
+
+/* After a change of the time zone the card's songs have other times, but aren't read again. */
+static int zone(void) {
+	return stat_zone;
+}
+static void test_zone(void) {
+	struct player p = {0};
+	struct mediad *md = open_root(&p, "zone", 100);
+	CHECK(md != NULL);
+	touch(wpath("zone"), "a.mp3");
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
+	md->cfg.local_root = md->roots[0];
+	md->cfg.zone = zone;
+	stat_zone = 180;
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0 && md->stats.reused == 1);
+	stat_zone = -300;
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 0);
+	md->cfg.local_root = NULL;
+	CHECK(scan(md) == MEDIAD_EOK && md->stats.parsed == 1);
+	stat_zone = 0;
 	mediad_destroy(md);
 }
 
@@ -1595,6 +1620,7 @@ int main(int argc, char **argv) {
 	test_bad_songs();
 	test_song_gone();
 	test_song_read_error();
+	test_zone();
 	test_queue_waits();
 	test_save_position();
 	test_queue_window();
