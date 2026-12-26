@@ -157,6 +157,18 @@ target_compile_options(test_crash_stop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -
 target_link_options(test_crash_stop PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_crash_stop COMMAND test_crash_stop)
 
+# The charging tick's samples in transmit bursts: the tick and the TPU driver on the same register file.
+add_executable(test_charge_tick test_charge_tick.c
+	"${FW89_ROOT}/hal/src/tpu/tpu.c" "${FW89_ROOT}/hal/src/pmic/pmic_charge_tick.c")
+set_target_properties(test_charge_tick PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_charge_tick PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_charge_tick PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_charge_tick PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_charge_tick COMMAND test_charge_tick)
+
 add_executable(test_sgold_stop test_sgold_stop.c)
 set_target_properties(test_sgold_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_sgold_stop PRIVATE FW89_REGS_PMB8875)

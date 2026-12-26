@@ -487,12 +487,20 @@ the 44 battery slots, converts the battery at the end of the tick, before it swi
 samples into cycles: 700 ms while waiting or charging, 30 s otherwise (fact 69), a slow cycle
 converting only its last lap. The last cycle's lowest sample is L; H is the highest sample of every
 cycle since the last check (`amc_take_high()`, facts 32, 56), so a peak anywhere in the 5 s counts. A
-cycle without a battery sample keeps the last values (fact 73), as does H at 2800 mV or less. This is the stock's charge-only sampling (ADC mode
-2, fact 74) in every mode. The stock's sampling once per paging block when camped (fact 73) is not
-done: FW89 also samples during transmit bursts, which the stock leaves out of L. The stock's mode 2
+cycle without a battery sample keeps the last values (fact 73), as does H at 2800 mV or less. This is
+the stock's charge-only sampling (ADC mode 2, fact 74) in every mode; the stock's sampling once per
+paging block when camped (fact 73) is not done. The stock's mode 2
 converts every 5.188 ms, free of the pulses (fact 74); FW89 converts one slot a tick, at the tick's
 end, so at duty 95 its L has the off tick's full 4.6 ms of rest where the stock's best off-period
 sample has 0–4.6 ms (median 3.8 ms, simulated over 700 ms cycles); both catch one in every cycle.
+
+**Samples in transmit bursts** (fact 78). A burst pulls the voltage down by its current through the
+battery, so a sample in one shows the battery emptier than it is and would keep the current on longer.
+The TPU driver knows the running window's TXON and TXOFF (`hal_tpu_transmitting()`), and the tick marks
+a conversion that overlaps them or the half millisecond after. A marked sample stays out of L and the
+in-pulse L; H still takes it. A cycle with nothing else counts as one without a battery sample. The tick
+is as long as a GSM frame, so one that meets a burst would meet every one: after a marked sample one
+tick is 2 ms short, which moves the next samples (and once, by 2 ms, the pulse) out of the burst.
 
 **With the radio on, and the in-pulse limit** (D121). While layer 1 runs the check's L is the
 cycle's lowest sample taken in a pulse (when it has one), as the stock's camped L mostly is at a
@@ -620,8 +628,9 @@ would clear the latch.
   `powerd: charge state=<..> reason=<..> path=<..> code=<0-5> current=<mA> duty=<..> high=<mV>
   low=<mV> temp=<board 0.1 K> battery=<0.1 K>`, `powerd: charge timer ticks=<n> deadline=<n>
   q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
-  duty=<before>><after> samples=<n> in-pulse=<n> rest=<ms> low-rest=<ms>` (the last check's
-  step: the cycle's battery samples and those in a pulse; rest is the shortest time from a
+  duty=<before>><after> samples=<n> in-pulse=<n> bursts=<n> rest=<ms> low-rest=<ms>` (the last
+  check's step: the cycle's battery samples outside transmit bursts, those of them in a pulse, and
+  those in bursts; rest is the shortest time from a
   pulse's end to the end of a sampled tick, low-rest the one for L, 0 in a pulse, −1 with no
   pulse before). Each new code also
   gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
@@ -663,8 +672,8 @@ The six changes are kept in RAM (`POWERD_CHARGE_HISTORY`). Each change also goes
 charging log's file (`charge state=… reason=… path=… code=… high= low= temp=`), so a charge can
 be read afterwards with `fw89 powerd charge-log` or from the data drive. A check adds a line too
 when the duty or the state moved or the peak limit acted, else once a minute (D143):
-`check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= rest= low-rest= high=
-low=`.
+`check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= bursts= rest= low-rest=
+high= low=`.
 
 ## First charge on hardware
 

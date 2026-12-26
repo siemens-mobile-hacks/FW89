@@ -756,7 +756,7 @@ static int alerts_with_dip(enum power_charger source, uint8_t state, uint8_t rea
 	amc_init(&a, state == POWERD_CHARGE_INHIBITED ? AMC_SLOW_MS : AMC_FAST_MS, 0);
 	for (uint32_t t = 0; t < 180000; t += 5) {
 		int mv = (int)t >= 61000 && (int)t < 61000 + dip_ms ? dip : steady;
-		amc_sample(&a, mv, false, CHARGE_REST_NONE);
+		amc_sample(&a, mv, false, false, CHARGE_REST_NONE);
 		amc_end(&a, t);
 		if (t % 5000)
 			continue;

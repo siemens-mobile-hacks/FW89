@@ -269,6 +269,7 @@ struct power_tick_sample {
 	uint32_t tick;      /* ticks since the start */
 	int mv;             /* < 0: the conversion failed */
 	bool pulse;         /* PM_CHARGE_UC was high during the tick */
+	bool burst;         /* taken during a transmit burst: lower than the battery is */
 	uint32_t since_off; /* ticks since the pulse ended; UINT32_MAX none */
 };
 

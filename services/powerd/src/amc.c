@@ -40,10 +40,16 @@ bool amc_sampling(const struct amc *a, uint32_t now_ms) {
 	return a->period_ms <= AMC_FAST_MS || now_ms - a->start_ms + AMC_LAP_MS >= a->period_ms;
 }
 
-void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms) {
+void amc_sample(struct amc *a, int mv, bool pulse, bool burst, uint32_t rest_ms) {
 	struct amc_cycle *c = &a->cur;
 	if (mv <= 0)
 		return;
+	if (mv > c->high)
+		c->high = mv;
+	if (burst) {
+		c->bursts++;
+		return;
+	}
 	c->n++;
 	if (pulse) {
 		c->in_pulse++;
@@ -55,8 +61,6 @@ void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms) {
 		c->low = mv;
 		c->low_rest = pulse ? 0 : rest_ms;
 	}
-	if (mv > c->high)
-		c->high = mv;
 }
 
 int amc_end(struct amc *a, uint32_t now_ms) {
@@ -65,11 +69,10 @@ int amc_end(struct amc *a, uint32_t now_ms) {
 	a->start_ms = now_ms;
 	a->cycles++;
 	bool had = a->cur.n > 0;
-	if (had) {
+	if (had)
 		a->last = a->cur;
-		if (a->cur.high > a->peak)
-			a->peak = a->cur.high;
-	}
+	if (a->cur.high > a->peak)
+		a->peak = a->cur.high;
 	clear(&a->cur);
 	return had;
 }

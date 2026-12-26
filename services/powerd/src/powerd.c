@@ -406,9 +406,10 @@ static void charge_say(unsigned what) {
 	say_if(detail, "charge timer ticks=%lu deadline=%lu q=%u busy=%d request=%u ret=%d",
 	        (unsigned long)P.chg.ticks, (unsigned long)P.chg.deadline, P.chg.step.q, P.call_busy,
 	        P.chg.request, P.charge_ret);
-	say_if(detail, "charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u rest=%ld low-rest=%ld",
+	say_if(detail, "charge step q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u "
+	    "bursts=%u rest=%ld low-rest=%ld",
 	        s->q, s->target, s->e, s->duty_before, s->duty_after, s->samples, s->in_pulse,
-	        rest_text(s->rest_min), rest_text(s->low_rest));
+	        s->bursts, rest_text(s->rest_min), rest_text(s->low_rest));
 }
 
 /* A check worth a line: what the regulator saw and did, to the log's file. */
@@ -419,10 +420,10 @@ static void charge_step_log(uint32_t now) {
 		return;
 	const struct charge_step *s = &P.chg.step;
 	charge_log("check state=%s path=%s q=%u target=%d e=%d duty=%d>%d samples=%u in-pulse=%u "
-	           "rest=%ld low-rest=%ld high=%d low=%d%s",
+	           "bursts=%u rest=%ld low-rest=%ld high=%d low=%d%s",
 	        charge_state_name(P.chg.state), charge_path_name(P.chg.path), s->q, s->target, s->e,
-	        s->duty_before, s->duty_after, s->samples, s->in_pulse, rest_text(s->rest_min),
-	        rest_text(s->low_rest), P.chg.last_high, P.chg.last_low,
+	        s->duty_before, s->duty_after, s->samples, s->in_pulse, s->bursts,
+	        rest_text(s->rest_min), rest_text(s->low_rest), P.chg.last_high, P.chg.last_low,
 	        s->pulse_l ? " l=in-pulse" : "");
 }
 
@@ -580,7 +581,7 @@ static void *sampler(void *arg) {
 			bool want = A.want;
 			amc_rate(&A.amc, A.period_ms);
 			for (unsigned k = 0; k < n; k++)
-				amc_sample(&A.amc, smp[k].mv, smp[k].pulse,
+				amc_sample(&A.amc, smp[k].mv, smp[k].pulse, smp[k].burst,
 				        smp[k].since_off == UINT32_MAX
 				                ? CHARGE_REST_NONE
 				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);

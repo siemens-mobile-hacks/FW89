@@ -231,7 +231,7 @@ def check_charge(phone, failures):
 
 
 STEP = rb'powerd: charge step q=(\d+) target=(-?\d+) e=(-?\d+) duty=(-?\d+)>(-?\d+) ' \
-       rb'samples=(\d+) in-pulse=(\d+) rest=(-?\d+) low-rest=(-?\d+)'
+       rb'samples=(\d+) in-pulse=(\d+) bursts=\d+ rest=(-?\d+) low-rest=(-?\d+)'
 
 
 def check_steps(phone, start, failures, what, checks=5):

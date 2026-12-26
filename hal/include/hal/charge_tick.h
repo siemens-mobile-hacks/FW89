@@ -40,6 +40,8 @@ bool hal_charge_crash_stop(void);
  * Battery conversions in the tick's interrupt, before it switches the level, so each one ends
  * the tick it measures. Slot k of a lap of lap ticks converts when bit k of mask is set; the tick
  * counts slots from its start. on false: none. The mask is copied.
+ * The tick is as long as a GSM frame, so a tick that meets a transmit burst would meet every one:
+ * after such a sample one tick is 2 ms short, which moves the next samples out of the burst.
  */
 #define HAL_CHARGE_LAP_MAX 96u
 void hal_charge_tick_sampling(const uint32_t *mask, unsigned int lap, bool on);
@@ -49,6 +51,7 @@ struct hal_charge_sample {
 	uint16_t normal, inverted;
 	int16_t err;        /* 0, or the conversion's errno (-EBUSY: a thread was converting) */
 	bool level;         /* PM_CHARGE_UC was high during the tick */
+	bool burst;         /* a transmit burst overlapped the conversion (hal_tpu_transmitting()) */
 	uint32_t since_off; /* ticks since the last falling edge at the sample; UINT32_MAX none */
 };
 

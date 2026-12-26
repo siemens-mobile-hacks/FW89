@@ -13,6 +13,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/stm.h>
+#include <hal/tpu.h>
 #include <pmb887x.h>
 
 #define TICK_SRC   6
@@ -22,11 +23,16 @@
 #define HZ_MIN     1000000u
 #define HZ_MAX     208000000u
 #define QUEUE      32u /* a power of two */
+#define SLIP_US    2000u /* longer than a burst and the battery's recovery */
 
 static hal_sem_t sem;
 static bool ready, running;
 static uint32_t hz;
 static volatile uint32_t ticks;
+static uint32_t reload;
+
+/* The reload register is read at the overflow, so a change shortens the tick after next. */
+static enum { SLIP_NONE, SLIP_SET, SLIP_RUNS } slip;
 
 static struct {
 	bool on;
@@ -46,18 +52,38 @@ static struct {
 	uint32_t lost;
 } smp;
 
-static void convert(uint32_t t) {
+static bool convert(uint32_t t) {
 	if (smp.head - smp.tail >= QUEUE) {
 		smp.lost++;
-		return;
+		return false;
 	}
 	struct hal_charge_sample *e = &smp.q[smp.head % QUEUE];
 	e->tick = t - 1;
 	e->level = pulse.on && pulse.level;
 	e->since_off = pulse.off_seen && !pulse.level ? t - pulse.off_at : UINT32_MAX;
+	e->burst = hal_tpu_transmitting();
 	e->err = (int16_t)hal_adc_measure_irq(fw89_board()->adc_battery, &e->normal, &e->inverted);
+	e->burst |= hal_tpu_transmitting();
+	bool burst = e->burst;
 	smp.head++;
 	hal_sem_post(&sem);
+	return burst;
+}
+
+static void slip_step(void) {
+	if (slip == SLIP_SET) {
+		GPTU_T2RC0(GPTU1) = reload;
+		slip = SLIP_RUNS;
+	} else if (slip == SLIP_RUNS) {
+		slip = SLIP_NONE;
+	}
+}
+
+static void slip_start(void) {
+	if (slip != SLIP_NONE)
+		return;
+	GPTU_T2RC0(GPTU1) = reload + (uint32_t)((uint64_t)hz * SLIP_US / 1000000u);
+	slip = SLIP_SET;
 }
 
 static void timer_stop(void) {
@@ -99,11 +125,12 @@ static void isr(int irq, void *arg) {
 	(void)arg;
 	GPTU_SRC(GPTU1, TICK_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	uint32_t t = ++ticks;
+	slip_step();
 	if (smp.on && smp.lap) {
 		unsigned int k = smp.slot;
 		smp.slot = k + 1 == smp.lap ? 0 : k + 1;
-		if (smp.mask[k / 32] & (1u << (k % 32)))
-			convert(t);
+		if ((smp.mask[k / 32] & (1u << (k % 32))) && convert(t))
+			slip_start();
 	}
 	if (pulse.on && --pulse.left == 0) {
 		if (pulse.level && pulse.off_ticks) {
@@ -137,7 +164,7 @@ int hal_charge_tick_start(void) {
 			return ret;
 		ready = true;
 	}
-	uint32_t reload =
+	reload =
 	        0u - (uint32_t)(((uint64_t)hz * HAL_CHARGE_TICK_NUM + HAL_CHARGE_TICK_DEN * 500000u) /
 	                        (HAL_CHARGE_TICK_DEN * 1000000u));
 	timer_stop();
@@ -148,6 +175,7 @@ int hal_charge_tick_start(void) {
 	GPTU_SRSEL(GPTU1) = (GPTU_SRSEL(GPTU1) & ~GPTU_SRSEL_SSR6) | GPTU_SRSEL_SSR6_OUV_T2A;
 	GPTU_SRC(GPTU1, TICK_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	ticks = 0;
+	slip = SLIP_NONE;
 	smp.slot = 0;
 	smp.tail = smp.head;
 	running = true;

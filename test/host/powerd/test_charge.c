@@ -146,10 +146,10 @@ static void test_amc(void) {
 	struct amc a;
 	amc_init(&a, AMC_FAST_MS, 1000);
 	CHECK(amc_sampling(&a, 1000));
-	amc_sample(&a, 4300, true, CHARGE_REST_NONE);
-	amc_sample(&a, 4150, false, 4);
-	amc_sample(&a, 4310, true, CHARGE_REST_NONE);
-	amc_sample(&a, -1, false, 4); /* a failed conversion */
+	amc_sample(&a, 4300, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, 4150, false, false, 4);
+	amc_sample(&a, 4310, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, -1, false, false, 4); /* a failed conversion */
 	CHECK_INT(amc_end(&a, 1000 + AMC_FAST_MS - 1), -1);
 	CHECK_INT(amc_end(&a, 1000 + AMC_FAST_MS), 1);
 	CHECK_INT(a.last.low, 4150);
@@ -171,9 +171,9 @@ static void test_amc(void) {
 	/* A new rate starts a new cycle: in-pulse samples from before it don't reach its H (the E71's
 	   full at 21:27:47 kept high=4342 with no current for the first slow cycle). */
 	amc_rate(&a, AMC_FAST_MS);
-	amc_sample(&a, 4342, true, CHARGE_REST_NONE);
+	amc_sample(&a, 4342, true, false, CHARGE_REST_NONE);
 	amc_rate(&a, AMC_SLOW_MS);
-	amc_sample(&a, 4144, false, 30);
+	amc_sample(&a, 4144, false, false, 30);
 	CHECK_INT(amc_end(&a, a.start_ms + AMC_SLOW_MS), 1);
 	CHECK_INT(a.last.high, 4144);
 	CHECK_INT(a.last.low, 4144);
@@ -184,8 +184,8 @@ static void test_amc(void) {
 
 /* One AMC cycle with the given samples. */
 static void run_cycle(struct amc *a, int low, int high) {
-	amc_sample(a, low, false, 4);
-	amc_sample(a, high, true, CHARGE_REST_NONE);
+	amc_sample(a, low, false, false, 4);
+	amc_sample(a, high, true, false, CHARGE_REST_NONE);
 	CHECK_INT(amc_end(a, a->start_ms + a->period_ms), 1);
 }
 
@@ -222,10 +222,50 @@ static void test_high_since_check(void) {
 	run_cycle(&a, 2700, 2801);
 	CHECK_INT(amc_take_high(&a), 2801);
 	/* Samples from before a change of rate don't reach it. */
-	amc_sample(&a, 4342, true, CHARGE_REST_NONE);
+	amc_sample(&a, 4342, true, false, CHARGE_REST_NONE);
 	amc_rate(&a, AMC_SLOW_MS);
 	run_cycle(&a, 4140, 4144);
 	CHECK_INT(amc_take_high(&a), 4144);
+}
+
+/* Samples in transmit bursts (fact 78): not in L nor the in-pulse L, only in H; a cycle of nothing
+   else is one without a battery sample. */
+static void test_burst_samples(void) {
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 0);
+	amc_sample(&a, 4180, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, 3900, true, true, CHARGE_REST_NONE);
+	amc_sample(&a, 4120, false, false, 4);
+	amc_sample(&a, 3800, false, true, 4);
+	CHECK_INT(amc_end(&a, AMC_FAST_MS), 1);
+	CHECK_INT(a.last.low, 4120);
+	CHECK_INT(a.last.pulse_low, 4180);
+	CHECK_INT(a.last.n, 2);
+	CHECK_INT(a.last.in_pulse, 1);
+	CHECK_INT(a.last.bursts, 2);
+	/* Only bursts: the last cycle stays, Q counts it as empty, a peak still counts. */
+	amc_sample(&a, 4260, true, true, CHARGE_REST_NONE);
+	CHECK_INT(amc_end(&a, 2 * AMC_FAST_MS), 0);
+	CHECK_INT(a.last.low, 4120);
+	CHECK_INT(amc_take_high(&a), 4260);
+
+	/* A call at 4210 mV that bursts pull to 4050: the on/off path stops the current. */
+	struct charge c;
+	plugged(&c);
+	struct charge_in i = in(ROOM_DK, false);
+	i.busy = i.radio = true;
+	run_cycle(&a, 3900, 3950);
+	i.cycle = a.last;
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.path, POWERD_PATH_ONOFF);
+	CHECK(c.current > 0);
+	amc_sample(&a, 4210, true, false, CHARGE_REST_NONE);
+	amc_sample(&a, 4050, true, true, CHARGE_REST_NONE);
+	CHECK_INT(amc_end(&a, a.start_ms + a.period_ms), 1);
+	i.cycle = a.last;
+	charge_tick(&c, &i, now += CHARGE_TICK_MS);
+	CHECK_INT(c.current, 0);
 }
 
 /* The E71 tester's log of 2026-12-18 (dmesg.log 21:36:36-21:36:57, GSM on): the duty climbed
@@ -335,7 +375,7 @@ static struct amc_cycle pulse_cycle(int duty, int on, int rest, uint32_t t0) {
 			continue;
 		bool pulse = t % period < CHARGE_PULSE_ON_TICKS;
 		uint32_t since = (t % period) - CHARGE_PULSE_ON_TICKS + 1;
-		amc_sample(&a, pulse ? on : rest, pulse,
+		amc_sample(&a, pulse ? on : rest, pulse, false,
 		        pulse ? CHARGE_REST_NONE : since * CHARGE_OS_TICK_US / 1000u);
 	}
 	amc_end(&a, AMC_FAST_MS);
@@ -982,6 +1022,7 @@ int main(void) {
 	test_off_ticks();
 	test_amc();
 	test_high_since_check();
+	test_burst_samples();
 	test_cycle_duty();
 	test_pulse_readings();
 	test_duty_95_trace();

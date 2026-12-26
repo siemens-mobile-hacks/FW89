@@ -303,6 +303,7 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 	uint8_t was_path = c->path;
 	c->step = (struct charge_step){.samples = in->cycle.n,
 	        .in_pulse = in->cycle.in_pulse,
+	        .bursts = in->cycle.bursts,
 	        .rest_min = in->cycle.rest_min,
 	        .low_rest = in->cycle.low_rest,
 	        .q = in->q,

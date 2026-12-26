@@ -100,6 +100,12 @@ bool hal_tpu_crash_stop(void);
 void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size_t n,
         uint32_t groups);
 /*
+ * Whether the running window's transmit burst (its enabled TXON..TXOFF events) is on the air now, or
+ * ended less than half a millisecond ago: the battery sags under it. From any context; false while the
+ * TPU is stopped.
+ */
+bool hal_tpu_transmitting(void);
+/*
  * RF control RAM: slot of a bank holds a telegram of 1-3 bytes, MSB first, strobe 0
  * (gsm-l1-rf.md fact 9): a telegram is register address | value << 3 (fact 5).
  */

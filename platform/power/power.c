@@ -168,6 +168,7 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 			                      ? -1
 			                      : power_battery_mv(raw[i].normal, raw[i].inverted, &cal),
 			        .pulse = raw[i].level,
+			        .burst = raw[i].burst,
 			        .since_off = raw[i].since_off};
 		}
 		if (got < want)

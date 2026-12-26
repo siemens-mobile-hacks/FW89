@@ -344,9 +344,10 @@ enum charge_form {
 
 /* A cycle's battery samples. */
 struct amc_cycle {
-	int low, high;     /* the lowest and highest sample; -1 none */
+	int low, high;     /* the lowest and highest sample, high with those in bursts; -1 none */
 	int pulse_low;     /* the lowest sample taken in a pulse; -1 none */
-	unsigned n;        /* samples */
+	unsigned n;        /* samples outside transmit bursts; the values above and below are of these */
+	unsigned bursts;   /* samples in a transmit burst: only for amc.peak (fact 78) */
 	unsigned in_pulse; /* of them, taken with PM_CHARGE_UC high */
 	uint32_t rest_min; /* of the others, the shortest time since a pulse ended, ms */
 	uint32_t low_rest; /* the lowest sample's (0 in a pulse); CHARGE_REST_NONE: no pulse before */
@@ -357,7 +358,7 @@ struct amc_cycle {
  * 4-6 and 17-56, each converted at the end of its tick. A fast cycle samples throughout (the
  * stock's ADC mode 2 converts every 5.188 ms, free of the pulses, fact 74; one per tick is FW89's
  * choice, its L up to a millisecond more rested); a slow one only its last lap. The cycle's values
- * replace the last cycle's only when it had a battery sample (fact 73).
+ * replace the last cycle's only when it had a battery sample outside a burst (fact 73).
  */
 struct amc {
 	struct amc_cycle cur, last;
@@ -375,7 +376,9 @@ bool amc_battery_slot(unsigned slot);
 void amc_mask(uint32_t mask[(AMC_LAP + 31) / 32]);
 /* Whether the ticks at now_ms convert: always in a fast cycle, in the last lap of a slow one. */
 bool amc_sampling(const struct amc *a, uint32_t now_ms);
-void amc_sample(struct amc *a, int mv, bool pulse, uint32_t rest_ms);
+/* burst: taken in a transmit burst, which pulls the voltage down. Out of low and pulse_low, as in the
+   stock (facts 54, 78): counted there, the charger would see the battery emptier than it is. */
+void amc_sample(struct amc *a, int mv, bool pulse, bool burst, uint32_t rest_ms);
 /* At now_ms: -1 the cycle runs on; else it ended, 1 with a battery sample, 0 without. */
 int amc_end(struct amc *a, uint32_t now_ms);
 /* A check's H (facts 32, 56): the highest sample of all cycles that ended since the last call. With
@@ -415,7 +418,7 @@ struct charge {
 	int duty;                /* the pulsed path's duty, 0-100 */
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */
-		unsigned int samples, in_pulse, q;
+		unsigned int samples, in_pulse, bursts, q;
 		uint32_t rest_min; /* CHARGE_REST_NONE: no pulse before any reading */
 		uint32_t low_rest; /* the same for the reading that gave L */
 		int target, e;     /* the pulsed path's; 0 on the others */

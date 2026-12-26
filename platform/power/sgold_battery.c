@@ -129,6 +129,7 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 			out[n] = (struct power_tick_sample){.tick = raw[i].tick,
 			        .mv = mv < 2000 || mv > 5000 ? -1 : mv,
 			        .pulse = raw[i].level,
+			        .burst = raw[i].burst,
 			        .since_off = raw[i].since_off};
 		}
 		if (got < want)
