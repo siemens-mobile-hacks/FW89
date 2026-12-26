@@ -3,21 +3,22 @@
 """Checks the updater's ELF (os/updater, doc/updates.md): nothing of it may lie in the flash it
 rewrites, and it is one contiguous image.
 
-  check_updater.py ELF
+  check_updater.py ELF [SDRAM_END]
 """
 import re
 import subprocess
 import sys
 
 SRAM = (0x80000, 0x98000)
-SDRAM = (0xA8F00000, 0xA8FF0000)
+SDRAM_END = 0xA9000000
 SECTION = re.compile(r'^\s*\[\s*\d+\]\s+(\S+)\s+(\S+)\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+'
                      r'\S+\s+(\w*A\w*)\s')
 
 
-def check(text):
+def check(text, end=SDRAM_END):
     """Errors in readelf -SW's output."""
     errors, loaded = [], []
+    sdram = (end - 0x100000, end - 0x10000)
     for line in text.splitlines():
         m = SECTION.match(line)
         if not m:
@@ -25,7 +26,7 @@ def check(text):
         name, kind, start, size = m[1], m[2], int(m[3], 16), int(m[4], 16)
         if not size:
             continue
-        if not any(lo <= start and start + size <= hi for lo, hi in (SRAM, SDRAM)):
+        if not any(lo <= start and start + size <= hi for lo, hi in (SRAM, sdram)):
             errors.append(f'{name} at {start:#x}: outside the updater\'s RAM')
         if kind != 'NOBITS':
             loaded.append(name)
@@ -37,7 +38,7 @@ def check(text):
 def main():
     out = subprocess.run(['arm-none-eabi-readelf', '-SW', sys.argv[1]], check=True,
                          capture_output=True, text=True).stdout
-    errors = check(out)
+    errors = check(out, *(int(a, 0) for a in sys.argv[2:]))
     for e in errors:
         print(f'{sys.argv[1]}: {e}', file=sys.stderr)
     return 1 if errors else 0

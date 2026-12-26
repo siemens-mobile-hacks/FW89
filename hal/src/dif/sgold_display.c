@@ -769,6 +769,26 @@ release_lr:
 
 static bool panel_off;
 
+/* What the hardware is set to and can't be read back. */
+#define STATE_WIDE   (1u << 0)
+#define STATE_CARD   (1u << 1)
+#define STATE_S6B_ON (1u << 2)
+#define STATE_CODE   4
+
+uint32_t hal_sgold_display_state(void) {
+	return (wide_mode ? STATE_WIDE : 0) | (bridge_up ? STATE_CARD : 0) |
+	       (s6b33b2_on ? STATE_S6B_ON : 0) | cx70_code << STATE_CODE;
+}
+
+void hal_sgold_display_adopt(uint32_t state) {
+	wide_mode = state & STATE_WIDE;
+	bridge_up = state & STATE_CARD;
+	s6b33b2_on = state & STATE_S6B_ON;
+	cx70_code = state >> STATE_CODE;
+	hal_mutex_init(&bridge_mutex);
+	bridge_mutex_ready = true;
+}
+
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {
 	unsigned width = fw89_board()->panel_width, height = fw89_board()->panel_height;

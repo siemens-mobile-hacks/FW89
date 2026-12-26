@@ -141,7 +141,7 @@ static HAL_ALWAYS_INLINE uint32_t eeprom_in_block(uint32_t start, uint32_t size)
  * while a die is busy, so they live in SRAM. A RAM boot runs only on layout A boards. */
 #ifdef FW89_RAMBOOT
 #define layout_a true
-#else
+#elif !defined(FW89_UPDATER)
 static bool layout_a;
 #endif
 
@@ -156,8 +156,10 @@ struct sgold_runs {
 		uint32_t start, end;
 	} run[SGOLD_RUNS];
 };
+#ifndef FW89_UPDATER
 /* A layout B stock's volumes, and FW89's own disk on any layout. */
 static struct sgold_runs sgold_volumes, sgold_disk;
+#endif
 
 static HAL_ALWAYS_INLINE void copy_runs(struct sgold_runs *to, const uint32_t (*runs)[2], unsigned n) {
 	to->n = 0;
@@ -175,6 +177,7 @@ static HAL_ALWAYS_INLINE bool in_runs(const struct sgold_runs *r, uint32_t addr,
 	return false;
 }
 
+#ifndef FW89_UPDATER
 HAL_RAMFUNC void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n) {
 	copy_runs(&sgold_volumes, runs, n);
 }
@@ -228,6 +231,7 @@ HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32
 	return in_runs(&sgold_volumes, addr, len);
 }
 #endif
+#endif
 
 #ifndef FW89_RAMBOOT
 static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
@@ -260,6 +264,20 @@ int hal_cfi_data_open(uint32_t start) {
 }
 #endif
 
+#if defined(CFI_S66) && defined(FW89_UPDATER)
+/* All an update may ever write on each layout (doc/hw/sgold-flash.md): FW89's windows and the apps
+ * area. On purpose not taken from the board data, which os/updater checks every place against. */
+static const uint32_t update_a[][2] = {
+        {0xa0080000u, 0xa00a0000u}, {0xa0840000u, 0xa0e00000u}, {0xa1000000u, 0xa17e0000u}};
+static const uint32_t update_b[][2] = {
+        {0xa0080000u, 0xa0200000u}, {0xa0220000u, 0xa07e0000u}, {0xa0840000u, 0xa0e00000u}};
+static struct sgold_runs sgold_update;
+
+void hal_cfi_sgold_update(bool a) {
+	copy_runs(&sgold_update, a ? update_a : update_b, 3);
+}
+#endif
+
 HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 #ifdef FW89_RAMBOOT
 	(void)start;
@@ -267,7 +285,10 @@ HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 	return size ? HAL_CFI_ERR_REFUSED : 0;
 #else
 	if (size) {
-#ifdef CFI_S66
+#if defined(CFI_S66) && defined(FW89_UPDATER)
+		if (!in_runs(&sgold_update, start, size))
+			return HAL_CFI_ERR_REFUSED;
+#elif defined(CFI_S66)
 		if (kept(start, size) || hal_cfi_s66_ffs(start, size))
 			return HAL_CFI_ERR_REFUSED;
 #else
@@ -296,7 +317,9 @@ HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 	if (in_eeprom(addr, len))
 		return true;
-#if defined(CFI_S66) && !defined(FW89_RAMBOOT)
+#ifdef FW89_UPDATER
+	return in_apps(addr, len);
+#elif defined(CFI_S66) && !defined(FW89_RAMBOOT)
 	if (in_apps(addr, len))
 		return true;
 	if (in_exit(addr, len))
@@ -313,8 +336,6 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 			return true;
 	}
 	return false;
-#elif defined(FW89_UPDATER)
-	return in_apps(addr, len);
 #else
 	if (in_apps(addr, len))
 		return true;

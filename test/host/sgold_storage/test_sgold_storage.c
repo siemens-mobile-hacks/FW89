@@ -197,6 +197,10 @@ void hal_cfi_exit_region(const struct hal_cfi_chip *c, uint32_t start, uint32_t 
 static uint32_t cached[4][2];
 static unsigned ncached;
 
+bool hal_sgold_generic(void) {
+	return false;
+}
+
 int memprot_flash_cache(uint32_t addr, size_t size) {
 	CHECK(ncached < 4);
 	cached[ncached][0] = addr;

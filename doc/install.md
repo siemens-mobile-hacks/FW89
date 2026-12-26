@@ -146,7 +146,7 @@ internal file,** and afterwards only the backup's data region brings the stock's
 ## 4. Update
 
 Without a cable: put an `.upd89` file on the card or the phone and open it in Files
-([updates.md](updates.md)). After the restart, open the matching `_Apps.pkg89` the same way: it
+([updates.md](updates.md)). An SGOLD phone switches off at the end: switch it on again. Then open the matching `_Apps.pkg89` the same way: it
 installs the default packages of that build, and leaves the others you installed. Over the cable:
 
 Write the new core and apps files together, or the Full file, the same way. `/data` isn't touched.

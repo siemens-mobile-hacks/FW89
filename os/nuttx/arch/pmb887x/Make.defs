@@ -108,6 +108,9 @@ VPATH += $(FW89_SRC)/siesexit/src
 CHIP_CSRCS += cfi_crash.c exitlog.c exitflash.c siesexit.c
 CFI_OBJS += cfi_crash$(OBJEXT)
 exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
+# The hand-over to the updater (platform/updater.h).
+VPATH += $(FW89_SRC)/hal/src/vic
+CHIP_CSRCS += update.c updater_runs.c vic.c
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif

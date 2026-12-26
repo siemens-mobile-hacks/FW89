@@ -21,7 +21,7 @@ Card updates require --sdcard. The outputs are:
     area, the apps area to its end; full_install()), the two files that update a phone without a
     cable (FW89-<rev>_<PHONES>.upd89, the core, and FW89-<rev>_<PHONES>_Apps.pkg89, every default
     package; phone_update()), and for the S66 the install and undo files of its backup (s66/) and
-    its default packages (no .upd89: the updater doesn't run on SGOLD).
+    its default packages and FW89-<rev>_SGOLD.upd89, the core for every SGOLD phone.
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
 S75 and S68, card boot on the EL71 and S75, the S66 full image; a failure is retried once alone)
@@ -50,6 +50,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
 import image_files  # noqa: E402
 import upd89  # noqa: E402
+from sgold import update as sgold_update  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
 CARD_BOARDS = ('el71', 's75')
 # E71 is flash-only. S66 has a RAM payload but uses its own launcher.
@@ -195,6 +196,12 @@ def build_flash(image, phones, out, logs, env, debug):
             packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_S66_{name}.pkg89',
                           ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),
                           only, without)
+        update = f'FW89-{env["FW89_KIT_REV"]}_SGOLD.upd89'
+        try:
+            sgold_update.pack(stage / update, (ROOT / f'build/{image}/fw89-{image}.img').read_bytes(),
+                              env['FW89_KIT_REV'])
+        except (upd89.UpdateError, ValueError) as exc:
+            raise KitError(f'{update}: {exc}') from exc
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
     # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
