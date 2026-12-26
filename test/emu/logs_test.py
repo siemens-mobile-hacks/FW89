@@ -341,7 +341,7 @@ def crash(phone, failures, what='crash'):
     transmitter, the SIM and the charge gate are switched off before the report (doc/logs.md,
     "Crashes"), it goes to EXIT and the phone stops. Returns its sequence."""
     start = phone.size()
-    phone.send(f'fw89 logs {what}', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
+    phone.send(f'fw89 logs {what}', rf'(?:{WRITTEN}|{NOT_WRITTEN})', 180)
     text = phone.text(start)
     bad = re.search(NOT_WRITTEN, text)
     good = re.search(WRITTEN, text)
@@ -745,7 +745,7 @@ def sg_crash(a, name, flash, failures):
         return None, None
     start = phone.size()
     sg_key(a, phone)
-    phone.wait_after(start, rf'(?:{WRITTEN}|{NOT_WRITTEN})', 60)
+    phone.wait_after(start, rf'(?:{WRITTEN}|{NOT_WRITTEN})', 180)
     gdb.wait(30)
     text = phone.text(start)
     good, bad = re.search(WRITTEN, text), re.search(NOT_WRITTEN, text)

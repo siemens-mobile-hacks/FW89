@@ -185,7 +185,8 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   2. **The newest records stay, unread crashes first,** each with its report and firmware info. Read ones
      get a third of the region and 24 KiB at most; unread ones up to 54 KiB, on the EL71 family 42: at
      least the two newest with the longest report. An older unread one that no longer fits is dropped,
-     and the log says how many.
+     and the log says how many. Older read ones keep their records without the reports, which are in
+     `/data`, as far as there is room.
   3. **A power cut loses nothing.** The records that stay are in `exit.sav` from before the erase until
      they are back and read back right; after a cut the next start writes them back from it. If a crash
      was written after the cut, before that start got there, the region stays and the file becomes
