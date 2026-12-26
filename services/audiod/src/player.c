@@ -1103,8 +1103,13 @@ static void out_take_back(struct player *p) {
 		p->n_blk -= (uint32_t)(n / block);
 		memcpy(p->eq.z, p->eq_past[p->n_blk % EQ_PAST], sizeof(p->eq.z));
 	}
-	if (!drop && gen == p->gen)
+	if (!drop && gen == p->gen) {
+		/* What lies before the reserve may be overwritten already: the reserve shrinks by what
+		 * goes back. */
+		if (p->rd - p->back > p->hold)
+			p->back = p->rd - p->hold;
 		p->rd -= n / 2;
+	}
 }
 
 static void levels_start(struct player *p) {

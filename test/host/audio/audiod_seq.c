@@ -18,6 +18,8 @@
  *   returns=1|0   a wireless output that has gone comes back: the music waits for it
  *   fail=N:ERRNO  the DSP fails from N frames on, inside a FLAC frame too
  *   passthrough=N the output takes a file's own AAC frames up to N bit/s (0: none)
+ *   wait=MS       lets the decoder run
+ *   ring=MS       first of all: the PCM ring's size, 2000
  *   queue=N       before play: the output queues N blocks and gives back what isn't heard yet; no
  *                 direct output
  *   heard=N       lets that output take N frames, waits until its queue is full again behind them
@@ -156,10 +158,13 @@ int main(int argc, char **argv) {
 	pc.offline = true;
 	pc.sink_returns = sink_returns;
 	pc.event = on_event;
+	bool ring = !strncmp(argv[2], "ring=", 5);
+	if (ring)
+		pc.ring_ms = (unsigned int)strtoul(argv[2] + 5, NULL, 0);
 	if (player_create(&pc, &p) != 0)
 		return 1;
 	player_set_volume(p, AUDIOD_VOLUME_MAX);
-	for (int i = 2; i < argc; i++) {
+	for (int i = 2 + ring; i < argc; i++) {
 		char *arg = strchr(argv[i], '=');
 		size_t len = arg ? (size_t)(arg - argv[i]) : strlen(argv[i]);
 		unsigned long n = arg ? strtoul(++arg, NULL, 0) : 0;
@@ -192,6 +197,8 @@ int main(int argc, char **argv) {
 			fakedirect_fail(n, e ? -atoi(e + 1) : 0);
 		} else if (IS("passthrough")) {
 			fakedirect_passthrough((unsigned int)n);
+		} else if (IS("wait")) {
+			sleep_ms((unsigned int)n);
 		} else if (IS("queue")) {
 			fakedirect_unready(0, SIZE_MAX);
 			fo.depth = n * fo.block / 2;

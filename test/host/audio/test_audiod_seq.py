@@ -372,6 +372,13 @@ class Sequences(unittest.TestCase):
                 self.assertLessEqual(len(r.x), soon, r.text)
                 r = play(*head, 'pause', 'stopped', 'play', 'idle')
                 self.assertTrue(np.array_equal(r.x, want), r.text)
+            with self.subTest(fmt=fmt, case='pauses with a full ring'):
+                # What goes back into the ring must not make room for the decoder.
+                song = ('ring=500', 'queue=32', f'open={b}', 'play')
+                pauses = [c for n in range(3)
+                          for c in (f'heard={at + n * 9000}', 'pause', 'stopped', 'wait=100', 'play')]
+                r = play(*song, *pauses, 'idle')
+                self.assertTrue(np.array_equal(r.x, play(*song, 'idle').x), r.text)
             with self.subTest(fmt=fmt, case='seek'):
                 r = play(*head, 'seek=0', 'idle')
                 self.assertLessEqual(len(r.x), soon + len(want), r.text)
