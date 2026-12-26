@@ -593,10 +593,10 @@ class Video:
         return True
 
     def drops(self):
+        self.marks['heavy'] = self.wav_seconds()
         st = self.open('/card/Videos/heavy.mp4')
         if not st:
             return self.fail('drops: heavy.mp4 did not start playing')
-        self.marks['heavy'] = self.wav_seconds()
         deadline = emu.PhoneDeadline(self.name, 30)
         while not deadline.expired():
             emu.phone_sleep(self.name, 1)
@@ -890,6 +890,7 @@ class Video:
             what = 'full screen' if turned else 'view'
             if turned:
                 self.send('video rotate')
+                self.send('video seek 0')
             self.star(True)
             emu.phone_sleep(self.name, 2)
             lines, st = self.overlay_lines(), self.state()
