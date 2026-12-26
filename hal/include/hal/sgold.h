@@ -14,13 +14,6 @@ static inline bool hal_sgold_measures(void) {
 	return fw89_board()->eelite != 0;
 }
 
-/* The SGOLD phones whose stock was compared with the S66's for the charger, the mono route and the
- * key click (doc/hw/sgold-s66-charging.md "CX70"), on the same D1094 and flash layout A. */
-static inline bool hal_sgold_s66_like(void) {
-	return fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65) ||
-	       fw89_board_is(FW89_PHONE_CX70);
-}
-
 /* The panel fitted to this phone, found by hal_sgold_display_init() from the straps the stocks
  * read; before that, the board's usual one. code: the stocks' number of the display type
  * (doc/hw/sgold-small-panels.md). */

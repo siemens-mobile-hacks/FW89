@@ -20,7 +20,7 @@ when it is done.
 
 | Area | Limit |
 |---|---|
-| Battery on the SGOLD phones | the S66, S65 and CX70 warn and switch off at voltages FW89 chose, not tried with a real battery running out; **the other SGOLD phones have no battery reading, no warning and no switch-off** ([sgold-parity.md](sgold-parity.md#battery-protection-on-three-phones-only)) |
+| Battery on the SGOLD phones | they warn and switch off at voltages FW89 chose, not tried with a real battery running out; **a phone FW89 doesn't know has no battery reading, no warning and no switch-off** ([sgold-parity.md](sgold-parity.md#battery-protection)) |
 | Memory card on the SGOLD phones | read-only on the S66 and S65, none on the CX75 and M75 ([sgold-parity.md](sgold-parity.md)) |
 | Data connection | an app can't tell a connection still coming up from no service, so a page asked for too early fails with *No such host* ([browser.md](browser.md#open)) |
 | Clock | sets itself only when the network sends its time, and not every network does (Settings > Date and time > Internet time asks a server); without a set clock no `https://` page loads |

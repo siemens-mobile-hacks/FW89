@@ -333,7 +333,10 @@ def board_h(image, root, *, diagnostic=False):
            '\t * and whether the stock starts it in 16-bit mode; the panel found at start and its size',
            '\t * are hal_sgold_panel() */',
            '\tuint8_t bridge;',
-           '\tbool bridge_wide;'] if diagnostic else []),
+           '\tbool bridge_wide;',
+           '',
+           '\t/* The PMIC\'s way to the loudspeaker (enum fw89_speaker_route) and its gain, as the stock\'s */',
+           '\tuint8_t speaker_route, speaker_gain;'] if diagnostic else []),
         '',
         '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
         '\t * 0x40000 bytes; 0: not known */',
@@ -460,6 +463,8 @@ def r65_descriptor(board, card=False):
         f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
         f'     .bridge = FW89_BRIDGE_{(board.bridge or "none").upper()}, '
         f'.bridge_wide = {str(board.bridge_wide).lower()},',
+        f'     .speaker_route = FW89_SPEAKER_{board.speaker_route.upper()}, '
+        f'.speaker_gain = {board.speaker_gain:#04x},',
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
@@ -484,6 +489,8 @@ def sgold_header(maps, versions):
     return '\n'.join([
         '',
         '/* SGOLD display bridges (doc/hw/sgold-r65-peripherals.md, sgold-sirius.md) */',
+        _enum('fw89_speaker_route', [('FW89_SPEAKER_NONE', 0), ('FW89_SPEAKER_MONO', 1),
+                                     ('FW89_SPEAKER_MIXED', 2), ('FW89_SPEAKER_SIRIUS', 3)]),
         _enum('fw89_bridge', [('FW89_BRIDGE_NONE', 0), ('FW89_BRIDGE_S1D13716', 1),
                               ('FW89_BRIDGE_S1D13732', 2)]),
         '',

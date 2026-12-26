@@ -109,6 +109,7 @@ static const struct fw89_board *sgold_generic(const struct hal_board_facts *f, b
 		generic.phone = FW89_PHONE_SGOLD;
 		generic.has_card = false;
 		generic.eelite = generic.eefull = 0;
+		generic.speaker_route = FW89_SPEAKER_NONE;
 	}
 	generic_info.active = true;
 	generic_info.unstable = unstable;

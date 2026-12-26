@@ -36,10 +36,11 @@ CF75's Spansion part and the SK65's second die.
 | S66 | started from the cable and installed; card detection, power and commands answer, no log shows a card mounted yet | everything FW89 has on SGOLD |
 | CX70 | started; battery readings plausible; charged at 400 mA from a data cable with charging in a test build, never from a wall charger | start, charging, network scan |
 | S65 | – | start, card, charging, sound, MIDI |
-| The others | – | start and screen on each phone's stock (`test/emu/sgold_boards.py`) |
+| The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
 
-Battery and charging are supported on the S66, S65 and CX70 (powerd refuses with `-19` elsewhere),
-sound on the S66 and S65.
+The battery's level, the vibrator and sound work on all of them, charging on the S66, S65 and CX70
+([hardware coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd
+answers `-19`), and there is no sound.
 
 ## Where each part is described
 
@@ -87,10 +88,8 @@ picks the SK65's keyboard through a tag after the payload. The SK65's slider is 
 
 ## Open
 
-1. Battery, charging and sound outside the phones named above. The calibration block and EELITE base
-   of every stock are known ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 15–20), and
-   every stock's charging data is the S65's (`R65_CHARGE`).
-2. Panel variants and side keys ([sgold-parity.md](sgold-parity.md), P11).
-3. The card on the CX75 and M75.
-4. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
+1. Charging outside the S66, S65 and CX70 ([hw/sgold-board-facts.md](hw/sgold-board-facts.md)
+   fact 29).
+2. The card on the CX75 and M75.
+3. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
    (P5).

@@ -8,12 +8,13 @@ reused.
 
 The phones and what works on each are in [sgold-port.md](sgold-port.md).
 
-## Battery protection on three phones only
+## Battery protection
 
-The S66, S65 and CX70 warn of a low battery and switch off when it is empty, at voltages FW89 chose
-([powerd.md](powerd.md#sgold-battery-protection)); a real battery running out has not been tried. **On
-every other SGOLD phone FW89 can't read the battery:** no level, no warning, no switch-off. Charge in
-time there.
+Every SGOLD phone FW89 knows warns of a low battery and switches off when it is empty, at voltages
+FW89 chose ([powerd.md](powerd.md#sgold-battery-protection)); a real battery running out has not been
+tried. **On a phone FW89 doesn't know** ([hw/sgold-generic.md](hw/sgold-generic.md)) it can't read the
+battery: no level, no warning, no switch-off. Charge in time there. Erase drives and Drive sizes then
+ask for a full charge before they go on.
 
 No SGOLD phone has a charge-only start: one that is started by its charger starts normally.
 
@@ -33,13 +34,11 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | **P9** Restart | yes | `-ENOTSUP`, not in the END menu | the stock's reset is known in part ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart-boundary)): find out what it does before, then prove it on a phone |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; ends switched off instead of restarting; emulator only | a restart (P9); an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
-| **P11** Panels and side keys | – | C65 straps 29 and 2F, C72 36, CF75 37 select controllers FW89 doesn't drive; side keys of the CX75, M75 and CF75 (stock codes 14 and 15) do nothing | [hw/sgold-board-facts.md](hw/sgold-board-facts.md) |
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
-| Sound outside the S66 and S65 | – | the DSP needs the 0602 mask; other phones start without sound | |
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
-| Low and empty battery alerts, automatic switch-off | yes | S66, S65 and CX70 only ([above](#battery-protection-on-three-phones-only)) | the other phones' measuring facts |
+| Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | no | |
-| Battery level and charging | yes | S66, S65 and CX70 only | the other phones' measuring and charging facts |
+| Battery charging | yes | S66, S65 and CX70 only; every phone shows its level | the other phones: CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the rest another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29) |
 | Turn-off reason | logged and written to EXIT | not read | |
 | Memory card | read and write | S66 and S65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Card paging | RAM images | no | |
@@ -47,7 +46,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | USB mass storage | installed images | no | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 | Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
-| Default test coverage | EL71, E71, S75, S68 | only with `CHECK_BOARDS="s66 s65"` and the `sgold-*` tests | |
 
 ## Reduced on purpose in the SGOLD RAM image
 
