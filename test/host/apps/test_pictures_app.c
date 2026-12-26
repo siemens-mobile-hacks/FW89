@@ -92,6 +92,11 @@ void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, 
 	(void)percent;
 	(void)bytes;
 }
+int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+	(void)when;
+	*t = (struct fw89_datetime){.year = 1970, .mon = 1, .mday = 1};
+	return 0;
+}
 int fw89_sys_get(int id, int32_t *value) {
 	(void)id;
 	*value = 0;

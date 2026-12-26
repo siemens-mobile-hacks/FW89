@@ -44,7 +44,7 @@ endif()
 # the firmware builds them, and the RTC's state (platform/rtc.h: the runner's).
 add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 fw89_tls_roots(FW89_TLS_ROOTS_C)
-set(ui_link fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
+set(ui_link fw89_zones fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
 	fw89_video fw89_mbedtls fw89_miniz Threads::Threads)
 # The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
 # runner stands in for the panel (display_get_info).
@@ -761,11 +761,11 @@ target_include_directories(test_clock PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT
 target_compile_definitions(test_clock PRIVATE _GNU_SOURCE)
 target_compile_options(test_clock PRIVATE ${UI_WARNINGS} ${UI_SANITIZE})
 target_link_options(test_clock PRIVATE ${UI_SANITIZE})
-target_link_libraries(test_clock PRIVATE Threads::Threads)
+target_link_libraries(test_clock PRIVATE fw89_zones Threads::Threads)
 add_test(NAME ui.test_clock COMMAND test_clock)
 add_executable(test_profile_clock test_profile_clock.c "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
 get_target_property(dirs ui_host_el71 INCLUDE_DIRECTORIES)
-target_include_directories(test_profile_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk"
+target_include_directories(test_profile_clock PRIVATE "${FW89_ROOT}/lib/zones/include" "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk"
 	"${FW89_ROOT}/lib/bus/include" ${dirs})
 target_compile_definitions(test_profile_clock PRIVATE _GNU_SOURCE)
 target_compile_options(test_profile_clock PRIVATE ${UI_WARNINGS} -ffunction-sections -fdata-sections)

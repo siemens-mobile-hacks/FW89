@@ -2277,6 +2277,7 @@ uint32_t ui_appmgr_tick(void) {
 	}
 	ui_now(&h, &m, &wd, &md, &mo, &y);
 	if (h * 60 + m != last_min) {
+		ui_zone_tick();
 		if (last_min >= 0) {
 			ui_status_changed();
 			/* Rows that show the time. */

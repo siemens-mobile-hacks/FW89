@@ -21,6 +21,7 @@
 #include "sntp.h"
 #include "ui/build.h"
 #include "ui/ui.h"
+#include "zone.h"
 
 #define TIME_SERVER   "pool.ntp.org"
 #define SYNC_STACK    (16 * 1024) /* getaddrinfo and the socket calls */
@@ -115,8 +116,20 @@ static int step(const char *who, int64_t utc_ms, const unsigned *unless) {
 	return ret;
 }
 
+static bool zone_told(void) {
+	return network.has_zone && network.zone_min >= -720 && network.zone_min <= 840;
+}
+
+/* When the network told its zone, in minutes: summer time may have begun since. */
+static int64_t told_at(void) {
+	return (network.has_utc ? network.utc
+	                        : (now_ms(CLOCK_REALTIME) - now_ms(CLOCK_MONOTONIC) + network.mono_ms) /
+	                                  1000) /
+	       60;
+}
+
 static void network_apply(void) {
-	int32_t on = 0, zone = 0;
+	int32_t on = 0;
 	if (fw89_sys_get(FW89_SYS_TIME_AUTO, &on) < 0 || !on)
 		return;
 	int64_t utc_ms = network.utc * 1000 + now_ms(CLOCK_MONOTONIC) - network.mono_ms;
@@ -125,13 +138,10 @@ static void network_apply(void) {
 		printf("clock: the network's time %lld refused\n", (long long)network.utc);
 		return;
 	}
-	if (network.has_zone && network.zone_min >= -720 && network.zone_min <= 840 &&
-	        fw89_sys_get(FW89_SYS_TIMEZONE_MIN, &zone) == 0 && zone != network.zone_min) {
-		printf("clock: zone %d by the network\n", network.zone_min);
-		fw89_sys_set(FW89_SYS_TIMEZONE_MIN, network.zone_min);
-	}
 	if (network.has_utc)
 		step("network", utc_ms, NULL);
+	if (zone_told())
+		ui_zone_network(network.zone_min, told_at());
 }
 
 void ui_clock_network(const struct telephony_time *t) {
@@ -141,6 +151,13 @@ void ui_clock_network(const struct telephony_time *t) {
 
 void ui_clock_auto_on(void) {
 	network_apply();
+}
+
+void ui_clock_region_chosen(void) {
+	int32_t region = 0;
+	if (zone_told() && fw89_sys_get(FW89_SYS_TIME_REGION, &region) == 0 &&
+	        !zone_agrees((unsigned)region, network.zone_min, told_at()))
+		fw89_sys_set(FW89_SYS_TIME_AUTO, 0);
 }
 
 static void *sync_thread(void *arg) {

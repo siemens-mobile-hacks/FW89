@@ -46,6 +46,7 @@
 #include "ui_fonts.h"
 #include "ui_strings.h"
 #include "ui_tokens.h"
+#include "ui/zone.h"
 
 /* --- Theme (ui/theme) ----------------------------------------------------------------------- */
 
@@ -189,7 +190,7 @@ struct ui_status {
 	char operator[17];    /* "" when the stack is off */
 	uint8_t limit;        /* enum ui_limit, while FW89_REG_UNREGISTERED */
 	char msisdn[31];      /* the SIM's own number; "" when none or not read yet */
-	int16_t tz_min;       /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
+	struct ui_zone zone;
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
 	bool message;         /* one came since Messages was last in front */
@@ -204,6 +205,15 @@ int ui_status_set(int argc, char *argv[], const char **bad);
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year);
 /* Local time less UTC in minutes, at this UTC minute (minutes since 1970). */
 int ui_zone_offset(int64_t utc_min);
+/* Now, or noon of the test date. */
+int64_t ui_utc_min(void);
+/* A local time (minutes since 1970) in UTC: one that summer time skips is moved on, of one that
+   comes twice it is the first. */
+int64_t ui_zone_utc(int64_t local_min);
+/* Tells everyone when summer time began or ended. */
+void ui_zone_tick(void);
+/* FW89_EV_SETTING for the apps. */
+void ui_setting_event(int id);
 /* Until the wall clock's next minute (the clock shown changes), UI_TICK_NONE for a test's
    fixed clock. */
 uint32_t ui_next_minute_ms(void);

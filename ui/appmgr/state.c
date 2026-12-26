@@ -24,10 +24,16 @@
  *   message=0|1  a message came since Messages was opened
  *   msgfull=0|1  a message waits for room in the mailbox
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include <fw89/settings.h>
+
+#include "../sdk/alarm_time.h"
+#include "../sdk/clock.h"
+#include "../sdk/zone.h"
 #include "ui/core.h"
 
 struct ui_test_cfg ui_test = {.clock_min = -1};
@@ -240,12 +246,33 @@ uint32_t ui_next_minute_ms(void) {
 }
 
 int ui_zone_offset(int64_t utc_min) {
-	(void)utc_min;
-	return ui_status.tz_min;
+	return zone_offset(&ui_status.zone, utc_min);
+}
+
+int64_t ui_zone_utc(int64_t local_min) {
+	return alarm_utc(local_min, ui_zone_offset);
+}
+
+int64_t ui_utc_min(void) {
+	struct tm day = {.tm_year = ui_test.year - 1900,
+	        .tm_mon = ui_test.mon,
+	        .tm_mday = ui_test.mday,
+	        .tm_hour = 12};
+	return (ui_test.year ? timegm(&day) : time(NULL)) / 60;
+}
+
+void ui_zone_tick(void) {
+	if (zone_follow(&ui_status.zone, ui_utc_min())) {
+		printf("clock: zone %d by its region\n", ui_status.zone.min);
+		ui_clock_zone_changed();
+		ui_setting_event(FW89_SYS_TIMEZONE_MIN);
+		ui_status_changed();
+	}
 }
 
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year) {
-	time_t t = time(NULL) + (time_t)ui_status.tz_min * 60;
+	time_t t = time(NULL);
+	t += (time_t)ui_zone_offset(t / 60) * 60;
 	struct tm tm;
 	gmtime_r(&t, &tm);
 	if (ui_test.clock_min >= 0) {

@@ -55,3 +55,11 @@ void fw89_format_date(char *buf, size_t len);
 /* A Unix time in the phone's time zone and clock setting. Short: "14:41" today, "6 Dec" this year,
    else "06.12.2025"; in full: "Sun, 6 Dec 2026, 14:41". "" for 0. (SDK 0.73) */
 void fw89_format_when(char *buf, size_t len, uint32_t when, bool full);
+/* A Unix time in the phone's time zone, with the summer time of that day. (SDK 0.79) */
+int fw89_local_time(uint32_t when, struct fw89_datetime *t);
+/* The regions of FW89_SYS_TIME_REGION, from west to east: the nth's number (n from 0), or 0 after
+   the last; a region's largest city in the interface language, or NULL; its UTC offset in minutes
+   now. (SDK 0.79) */
+unsigned fw89_region_at(unsigned n);
+const char *fw89_region_name(unsigned region);
+int fw89_region_offset(unsigned region);

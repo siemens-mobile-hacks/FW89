@@ -35,6 +35,8 @@ own document.
 
 | What | FW89 | Stock |
 |---|---|---|
+| Summer time rules | Today's, from the IANA database, for 83 regions | Those of 2003 for 86 regions, wrong today in the USA, Russia, Brazil and others ([hw/alarm-stock.md](hw/alarm-stock.md), fact 23) |
+| An alarm in the hour that summer time repeats | Rings the first time | Differs by region (fact 24 there) |
 | An alarm in a phone that is off, with an empty battery | The phone goes off again without a sound | It rings; only the normal start checks the battery (A0548AB4) |
 | A cable that fits no known code, with a PC's power on it | USB starts after 2 s | Nothing happens. A phone with a worn connector would have no USB ([usb.md](usb.md)) |
 | The first USB connection fails | Tried once more | Not tried again, until a phone shows that FW89 doesn't need it either |

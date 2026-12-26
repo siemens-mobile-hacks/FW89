@@ -56,6 +56,11 @@ int fw89_collate(const char *a, const char *b) {
 void fw89_now(struct fw89_datetime *t) {
 	*t = (struct fw89_datetime){.year = 2026, .mon = 12, .mday = 7, .hour = 14, .min = 41};
 }
+int fw89_local_time(uint32_t when, struct fw89_datetime *t) {
+	(void)when;
+	*t = (struct fw89_datetime){.year = 1970, .mon = 1, .mday = 1};
+	return 0;
+}
 int fw89_sys_get(int id, int32_t *value) {
 	(void)id;
 	*value = 0;

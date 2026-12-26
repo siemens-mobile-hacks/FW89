@@ -47,7 +47,7 @@ BOOTED = re.compile(rb'fw89_main: bus OK\r?\n')
 CFG = 'test-cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 theme=dark build=fixed'
 STATUS = 'ui-status batt=76 card=1 play=none charging=0 locked=0'
 
-DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9',
+DEFAULTS = {'language': '0', 'time_region': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9',
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
             'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208', 'ram_widget': '0',
