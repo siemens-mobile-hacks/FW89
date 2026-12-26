@@ -139,22 +139,16 @@ bool usb_device_init(void) {
 	SCU_RST_REQ |= SCU_RST_REQ_USB;
 	SCU_RST_REQ &= ~SCU_RST_REQ_USB;
 	USB_CLC = 1 << MOD_CLC_RMC_SHIFT;
-	if (s75) {
-		/* S75v40 A02243B8–A02243D8, also seen on v52 (doc/hw/usb.md). */
-		hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
-		enable_phy();
-	} else {
-		USB_CONTROL = 0;
-		USB_CFG = USB_CFG_DRIVE_ENABLE;
-		hal_msleep(90);
-	}
-	USB_CONTROL = USB_CONTROL_ENABLE;
 	if (s75)
-		USB_DEVICE_ADDRESS = 0;
+		hal_gpio_config(FW89_GPIO_AC_DCD, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+	enable_phy();
+	USB_CONTROL = USB_CONTROL_ENABLE;
+	USB_DEVICE_ADDRESS = 0;
 	return true;
 }
 
-/* The BSP calls this after preparing EP0. Stock S75 asserts USBHS1 last. */
+/* The BSP calls this after preparing EP0. The stock asserts USBHS1 last, when the serial switch is
+ * already open: D+ must not pull at the serial lines (doc/hw/usb.md, "Connector order"). */
 bool usb_device_attach(void) {
 	if (!tracing) {
 		started = hal_stm_us();
@@ -162,8 +156,6 @@ bool usb_device_attach(void) {
 	}
 	if (hal_pmic_usb(true) < 0)
 		return false;
-	if (!fw89_board_is(FW89_PHONE_S75))
-		enable_phy();
 	/* A PC has seen the pull-up for under 1 ms. A host's reset comes 100 ms later at the earliest. */
 	for (uint32_t t = hal_stm_us(); !tracing && hal_stm_us() - t < 2000;)
 		sample_line();
@@ -236,6 +228,7 @@ static bool retry_attach(void) {
 		return false;
 	USB_CFG = 0;
 	hal_msleep(90);
+	enable_phy();
 	return usb_device_attach();
 }
 

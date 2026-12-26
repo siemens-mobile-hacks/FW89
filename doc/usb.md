@@ -43,10 +43,11 @@ USB and the serial port share the connector's pins through a switch
    such check.
 3. It ends the OBEX/AT session: the reader drops partial input and goes back to the startup baud
    rate.
-4. It releases the console pins, isolates the serial switch, enables the PHY, prepares endpoint zero
-   and only then asks for the pull-up. On the S75 DCD goes low, then high, just before, as the
-   stock's cable driver has it. The other accessory pins stay inputs, because a cable may ground
-   them.
+4. It isolates the serial switch, enables the PHY and the controller, prepares endpoint zero and only
+   then asks for the pull-up, the stock's order on every phone
+   ([hw/usb.md](hw/usb.md#connector-order)). The S75 also releases the console pins before, and DCD
+   goes low, then high, as the stock's cable driver has it. The other accessory pins stay inputs,
+   because a cable may ground them.
 5. It waits for the host to choose a configuration. **Until then the phone keeps its disks**, so a
    charger doesn't take them away.
 
