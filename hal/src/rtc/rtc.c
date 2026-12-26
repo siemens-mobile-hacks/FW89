@@ -270,3 +270,27 @@ int hal_rtc_alarm_disable(void) {
 	hal_irq_restore(irq);
 	return ret;
 }
+
+void hal_rtc_mark_set(uint32_t mark) {
+	hal_irqstate_t irq = hal_irq_save();
+
+	if (status() == STATUS_OK) {
+		if (open_access() == 0 && validate() == 0 && (RTC_ISNC & RTC_ISNC_ALARMIE) == 0)
+			RTC_ALARM = mark;
+		close_access();
+	}
+	hal_irq_restore(irq);
+}
+
+uint32_t hal_rtc_mark_get(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t mark = 0;
+
+	if (status() == STATUS_OK) {
+		if (open_access() == 0)
+			mark = RTC_ALARM;
+		close_access();
+	}
+	hal_irq_restore(irq);
+	return mark >> 24 == HAL_RTC_MARK_ID ? mark : 0;
+}

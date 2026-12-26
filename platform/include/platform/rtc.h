@@ -25,6 +25,8 @@ int rtc_start(void);
 bool rtc_clock_started(void);
 /* Whether rtc_start() found the alarm fired: it switched the phone on. */
 bool rtc_alarm_started(void);
+/* The mark (hal/rtc.h) the run before left, 0 for none; from the first call on it says "awake". */
+uint32_t rtc_last_mark(void);
 enum rtc_state rtc_state(void);
 /* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
 int rtc_read(uint32_t *seconds);

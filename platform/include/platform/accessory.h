@@ -50,9 +50,12 @@ enum accessory_headset_type {
 	ACCESSORY_MUSIC_CABLE,
 };
 enum accessory_headset_type accessory_headset_type(void);
-/* Whether the lines match a code whose accessory talks on the UART: the data cable, the USB
-   cable, the boot box. The SCCU sleep waits while one is plugged in, as the stock's does
-   (doc/hw/clocks.md fact 38; platform/cpu.h). */
+
+/* Whether an accessory that talks on the UART is plugged in: the data cable, the USB cable, the
+   boot box, or an unknown one that holds AC_RX high as an idle transmitter does. The SCCU sleep
+   waits while one is, as the stock's does (doc/hw/clocks.md fact 38; platform/cpu.h). It counts as
+   gone after 100 ms without its code, since characters change the lines. For the idle thread
+   only. */
 bool accessory_uart_peer(void);
 
 /* Sample only before handover, while the UART side of the switch is connected. */

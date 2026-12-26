@@ -23,11 +23,16 @@ bool hal_pmic_wdt_poll(void);
 /*
  * The stock's service (doc/hw/watchdog.md facts 16-17): called every HAL_PMIC_WDT_STOCK_PERIOD_US
  * (FW89's watchdog check), toggles if HAL_PMIC_WDT_MIN_US have passed since the last toggle; the
- * same lease rules as hal_pmic_wdt_poll(). From its first toggle on, hal_pmic_wdt_tick() does
- * nothing: the OS tick serves only until the watchdog check has served once.
+ * same lease rules as hal_pmic_wdt_poll().
  */
 #define HAL_PMIC_WDT_STOCK_PERIOD_US 2200000u
 bool hal_pmic_wdt_serve(void);
+/*
+ * From the OS tick (and, with interrupts masked too long, its FIQ). After the watchdog check has
+ * served once it only steps in when that check is late: the lease outlasts the PMIC's window, and
+ * the phone stays on until the lease says who is to blame. True: the lease has run out, no
+ * hal_pmic_wdt_stop() before it.
+ */
 bool hal_pmic_wdt_tick(void);
 /*
  * The same from SRAM with interrupts masked, calling nothing in flash: for code that runs while
@@ -55,6 +60,11 @@ uint32_t hal_pmic_wdt_sleep_us(void);
  * Returns false if serving has already stopped.
  */
 bool hal_pmic_wdt_lease(uint32_t us);
+/*
+ * The report of a hang or crash is about to be written: serving goes on for at most US more, also
+ * after a stop, once. Every later call does nothing.
+ */
+void hal_pmic_wdt_last_lease(uint32_t us);
 /* Stops serving for good: the PMIC switches the phone off after its maximum time. */
 void hal_pmic_wdt_stop(void);
 /* Whether serving has stopped (stopped by hal_pmic_wdt_stop() or a lease ran out). */

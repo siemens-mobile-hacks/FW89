@@ -192,6 +192,7 @@ static void rtc_report(void) {
 	syslog(LOG_INFO, "rtc: 32 kHz clock %s, time %s %lu\n",
 	        rtc_clock_started() ? "started" : "running", rtc_state_name(rtc_state()),
 	        (unsigned long)seconds);
+	rtc_last_mark();
 }
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 /* The keypad scanner runs on the RTC's 32 kHz clock, which is off after the RTC loses power

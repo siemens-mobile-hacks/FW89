@@ -839,6 +839,7 @@ def finish_ram(board, out, elf, debug):
     payload = out / f'fw89-{board}.bin'
     payload.unlink(missing_ok=True)
     run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
+    run([sys.executable, ROOT / 'tools/check_sleep_code.py', elf])
     run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
          '--out', payload] + (['--debug'] if debug else []))
     # .paged is linked just beyond the 16 MiB SDRAM. Its load bytes precede .bss.
@@ -861,6 +862,17 @@ def sections(elf):
     return result
 
 
+DEBUG_ONLY = {'fw89_hang_test', 'hang_cmd', 'hal_sccu_sleep_stick'}
+
+
+def refuse_debug_code(elf):
+    """A release image must not hold what makes the phone hang or crash for a test."""
+    names = {line.split()[-1] for line in
+             subprocess.run([f'{CROSS}nm', elf], check=True, capture_output=True, text=True).stdout.splitlines()}
+    if found := DEBUG_ONLY & names:
+        raise BuildError(f'{Path(elf).name}: debug code in a release image: {", ".join(sorted(found))}')
+
+
 def finish_image(board, out, gen, elf, img, debug):
     """Checks the size against the fw region, prints the size summary and runs mkimage. An image
     several phones share gets its header from the first one's map: the regions it places are the
@@ -873,6 +885,9 @@ def finish_image(board, out, gen, elf, img, debug):
     if debug:
         cmd.append('--debug')
     img.unlink(missing_ok=True)
+    run([sys.executable, ROOT / 'tools/check_sleep_code.py', elf])
+    if not debug:
+        refuse_debug_code(elf)
     run(cmd)
     size = img.stat().st_size
     if size > fw['size'] and not fmap.get('image_into_apps'):

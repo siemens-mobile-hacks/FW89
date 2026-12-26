@@ -162,20 +162,29 @@ static ssize_t console_write(FAR syslog_channel_t *channel, FAR const char *buf,
 	platform_log_feed(buf, len);
 #endif
 #ifdef CONFIG_PMB887X_CONSOLE_GATE
-	if (platform_console_muted())
+	if (!platform_console_begin())
 		return (ssize_t)len;
-#endif
+
+	ssize_t ret = file_write(&g_console, buf, len);
+	platform_console_end();
+	return ret;
+#else
 	return file_write(&g_console, buf, len);
+#endif
 }
 
 #ifdef FW89_LOGS
 void platform_log_console(const char *text, size_t len) {
-#ifdef CONFIG_PMB887X_CONSOLE_GATE
-	if (platform_console_muted())
+	if (!g_console.f_inode)
 		return;
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+	if (!platform_console_begin())
+		return;
+	file_write(&g_console, text, len);
+	platform_console_end();
+#else
+	file_write(&g_console, text, len);
 #endif
-	if (g_console.f_inode)
-		file_write(&g_console, text, len);
 }
 #endif
 

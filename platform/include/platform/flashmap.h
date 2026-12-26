@@ -129,6 +129,15 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len);
  * unprotected: the driver unlocks each for its operation. After flashmap_init().
  */
 unsigned flashmap_protected(uint32_t addr, uint32_t len);
+/*
+ * The lowest block, at LOWEST or above it, from which on to the data region's end no block is
+ * protected; the region's end if its last one is. Asking an AMD chip takes stores to the sector, and
+ * the apps area is mapped read-only: OPEN maps a block of it for them (0, or it counts as
+ * protected), CLOSE maps it back (platform/memprot.h). The caller keeps programs and erases out
+ * meanwhile (the chip takes no autoselect during one in another bank). After flashmap_init().
+ */
+uint32_t flashmap_unprotected_from(uint32_t lowest, int (*open)(uint32_t block, size_t size),
+        void (*close)(uint32_t block, size_t size));
 /* The volume mounted at MOUNT: 1 when it reclaimed a block because less than ROOM bytes were left
  * before a write would have had to, 0 when none is due, or -errno. Holds the volume meanwhile. */
 int platform_volume_tidy(const char *mount, uint32_t room);

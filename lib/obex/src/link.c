@@ -502,6 +502,22 @@ static void respond(struct obex_link *l, const uint8_t *req, size_t n) {
 	l->tx_tries = 0; /* the next poll starts the acknowledgement's time: the request may have taken long */
 }
 
+/* A request's first byte: the final bit, or a PUT or GET with more to come. A line that was cut or
+   held low reads as 00. */
+static int starts_request(uint8_t c) {
+	return c == OBEX_OP_ABORT || (c & 0x7F) == OBEX_OP_PUT || (c & 0x7F) == OBEX_OP_GET ||
+	       (c >= 0x80 && c <= 0x87);
+}
+
+/* A client opens a session after a pause, and with all of its request at once: what the link holds
+   from before the pause was noise, or a client that left. */
+#define REOPEN_MS 200
+
+static int reopens(const struct obex_link *l, uint8_t c, uint32_t quiet) {
+	return l->got && !l->cfg.server->connected && quiet >= REOPEN_MS &&
+	       (c == OBEX_OP_CONNECT || c == OBEX_OP_DISCONNECT || c == OBEX_OP_ABORT);
+}
+
 static void raw_byte(struct obex_link *l, uint8_t c) {
 	if (l->dropping) {
 		if (++l->got == l->need) {
@@ -513,7 +529,7 @@ static void raw_byte(struct obex_link *l, uint8_t c) {
 		return;
 	}
 	/* Bytes that start no request are skipped: an AT command sent into OBEX mode, a stray echo. */
-	if (l->got == 0 && c != OBEX_OP_ABORT && (c & 0x7F) > 0x07)
+	if (l->got == 0 && !starts_request(c))
 		return;
 	l->rx[l->got++] = c;
 	if (l->got < 3)
@@ -726,6 +742,10 @@ size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t
 			while (l->esc_count) {
 				l->esc_count--;
 				raw_byte(l, '+');
+			}
+			if (reopens(l, c, quiet)) {
+				l->got = l->need = 0;
+				l->dropping = 0;
 			}
 			raw_byte(l, c);
 			break;

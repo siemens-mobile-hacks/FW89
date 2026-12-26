@@ -40,8 +40,10 @@ pmb887x_vector_start:
 pmb887x_vector_end:
 
 /*
- * FIQ is reserved for a future GSM layer 1. Until then pmb887x_fiq_handler() masks the source at
- * the VIC and counts it; the timer tick logs it. FIQ mode has its own stack (pmb887x_fiq_init).
+ * FIQ: the watch over masked interrupts (pmb887x_timer.c; flash images). Any other source is masked
+ * at the VIC by pmb887x_fiq_handler() and counted; the timer tick logs it. FIQ mode has its own
+ * stack (pmb887x_fiq_init). When the handler says the phone hangs, what it interrupted is saved as
+ * NuttX saves it and pmb887x_masked_hang() reports it, on a stack of its own in SYS mode.
  */
 	.global	pmb887x_vectorfiq
 	.type	pmb887x_vectorfiq, %function
@@ -49,5 +51,19 @@ pmb887x_vectorfiq:
 	sub	lr, lr, #4
 	stmfd	sp!, {r0-r3, r12, lr}
 	bl	pmb887x_fiq_handler
-	ldmfd	sp!, {r0-r3, r12, pc}^
+	cmp	r0, #0
+	ldmfdeq	sp!, {r0-r3, r12, pc}^
+	ldmfd	sp!, {r0-r3, r12, lr}
+	ldr	r8, =g_fiq_regs
+	stmia	r8, {r0-r14}^
+	nop
+	mrs	r9, spsr
+	str	lr, [r8, #60]
+	str	r9, [r8, #64]
+	mov	r0, r8
+	ldr	r1, =g_fiq_hang_stack + 1024
+	msr	cpsr_c, #0xDF	/* SYS, IRQ and FIQ masked */
+	mov	sp, r1
+	b	pmb887x_masked_hang
 	.size	pmb887x_vectorfiq, . - pmb887x_vectorfiq
+	.ltorg

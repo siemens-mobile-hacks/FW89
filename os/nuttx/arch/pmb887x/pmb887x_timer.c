@@ -7,6 +7,10 @@
  * GPTU0 is measured against STM, the free-running 1 MHz counter hal_boot_early() starts, and
  * NuttX's ticks follow STM, any number per interrupt (timers.md fact 11): on the owner's EL71 the
  * assumed 26 MHz made time run four times fast (fact 9). STM is also the clock source for delays.
+ * GPTU0 timer T0 is the watch over that interrupt (flash images): started again by every tick, it
+ * overflows WATCH_MS after the last one and raises service request 5, an FIQ, which comes through
+ * masked interrupts and serves the PMIC watchdog under the same lease. When the lease runs out
+ * there, the thread that masked them has its report (platform_hang_report()).
  * The interrupt serves the PMIC watchdog; with CONFIG_FW89_WATCHDOG only while the watchdog
  * thread's lease runs (platform/watchdog.h), and the boot gets a first lease here.
  */
@@ -29,6 +33,7 @@
 #include <hal/os.h>
 #include <hal/stm.h>
 #include <hal/wdt.h>
+#include <platform/logs.h>
 #include <platform/watchdog.h>
 #ifdef CONFIG_PMB887X_SGOLD_DIAG
 #define FW89_REGS_PMB8875
@@ -62,6 +67,67 @@ _Static_assert(CONFIG_USEC_PER_TICK * 2 < HAL_PMIC_WDT_MAX_US - HAL_PMIC_WDT_PER
 
 static uint64_t next_tick_us;
 static uint32_t tick_irqs, ticks, tick_reload;
+
+#ifndef CONFIG_FW89_RAMBOOT
+#define WATCH_SRC 5
+#define WATCH_MS  500u
+#define T0_RUN \
+	(GPTU_T012RUN_T0ARUN | GPTU_T012RUN_T0BRUN | GPTU_T012RUN_T0CRUN | GPTU_T012RUN_T0DRUN)
+_Static_assert(PMB887X_WATCH_IRQ == VIC_GPTU0_SRC5_IRQ, "chip.h");
+
+static uint32_t watch_reload;
+
+static void watch_start(uint32_t hz) {
+	watch_reload = 0u - hz / 1000u * WATCH_MS;
+	/* T0A counts the module clock, B, C and D its carry: 32 bits. D reloads
+	 * itself, each other one with the one above it. */
+	GPTU_T01IRS(GPTU0) = GPTU_T01IRS_T0AINS_BYPASS | GPTU_T01IRS_T0BINS_CONCAT |
+	                     GPTU_T01IRS_T0CINS_CONCAT | GPTU_T01IRS_T0DINS_CONCAT | GPTU_T01IRS_T0AREL |
+	                     GPTU_T01IRS_T0BREL | GPTU_T01IRS_T0CREL;
+	GPTU_T01OTS(GPTU0) = GPTU_T01OTS_SSR00_D;
+	GPTU_T0RDCBA(GPTU0) = watch_reload;
+	GPTU_T0DCBA(GPTU0) = watch_reload;
+	GPTU_SRSEL(GPTU0) |= GPTU_SRSEL_SSR5_SR00;
+	GPTU_SRC(GPTU0, WATCH_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	VIC_CON(PMB887X_WATCH_IRQ) = HAL_IRQ_PRIO_MAX | VIC_CON_FIQ;
+	GPTU_T012RUN(GPTU0) = T0_RUN;
+	/* The start-up thread's: the others start so (NuttX patch 0037). */
+	__asm__ volatile("mrs r3, cpsr\n\tbic r3, r3, #0x40\n\tmsr cpsr_c, r3" : : : "r3", "memory");
+}
+
+bool pmb887x_watch_fired(void) {
+	GPTU_SRC(GPTU0, WATCH_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	return hal_pmic_wdt_tick();
+}
+
+void pmb887x_masked_hang(const uint32_t *regs) {
+	platform_hang_report(PLATFORM_HANG_MASKED, "no tick until the watchdog's lease ran out", -1, regs);
+	for (;;)
+		;
+}
+#else
+#define T0_RUN 0u
+static uint32_t watch_reload;
+
+static void watch_start(uint32_t hz) {
+	UNUSED(hz);
+}
+
+bool pmb887x_watch_fired(void) {
+	return false;
+}
+
+void pmb887x_masked_hang(const uint32_t *regs) {
+	UNUSED(regs);
+	for (;;)
+		;
+}
+#endif
+
+static void watch_again(void) {
+	if (watch_reload)
+		GPTU_T0DCBA(GPTU0) = watch_reload;
+}
 
 #define WAKE_OWNERS 48
 static struct {
@@ -153,11 +219,12 @@ void hal_os_wakeups_reset(void) {
 
 static int tick_isr(int irq, void *context, void *arg) {
 	UNUSED(irq);
-	UNUSED(context);
 	UNUSED(arg);
 
 	GPTU_SRC(GPTU0, TICK_SRC) = MOD_SRC_CLRR | MOD_SRC_SRE;
-	hal_pmic_wdt_tick();
+	watch_again();
+	if (hal_pmic_wdt_tick())
+		platform_hang_report(PLATFORM_HANG_STARVED, "the watchdog's lease ran out", -1, context);
 	pmb887x_fiq_report();
 	tick_irqs++;
 	uint32_t due = tick_due(hal_stm_us64(), &next_tick_us, CONFIG_USEC_PER_TICK);
@@ -249,6 +316,7 @@ void up_timer_initialize(void) {
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
 #ifdef CONFIG_FW89_WATCHDOG
 	hal_pmic_wdt_lease(WATCHDOG_BOOT_LEASE_MS * 1000u);
+	watch_start(hz);
 #endif
 }
 
@@ -292,14 +360,15 @@ void hal_os_sleep_limit(char *out, size_t size) {
 /* The tick paused across the sleep (D86, the owner's choice of 2026-12-12): its interrupt would
    end the sleep early. */
 void hal_os_sleep_enter(void) {
-	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR;
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR; /* and the watch's run bits 0 */
 }
 
 /* Started again with a whole period, and its interrupt raised now: the time jumped by the sleep
    (hal/stm.h), so tick_isr() runs every tick that came due. */
 void hal_os_sleep_exit(void) {
 	GPTU_T2(GPTU0) = tick_reload;
-	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
+	watch_again();
+	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR | (watch_reload ? T0_RUN : 0u);
 	GPTU_SRC(GPTU0, TICK_SRC) = MOD_SRC_SETR | MOD_SRC_SRE;
 }
 

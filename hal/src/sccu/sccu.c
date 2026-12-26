@@ -10,6 +10,7 @@
 #include <pmb887x.h>
 #include <hal/clock.h>
 #include <hal/os.h>
+#include <hal/rtc.h>
 #include <hal/sccu.h>
 #include <hal/stm.h>
 
@@ -49,6 +50,9 @@ _Static_assert(EBU_BASE_N == EBU_BASE && (TPU_BASE_HI_N | TPU_BASE_LO_N) == TPU_
 
 /* The routine's flag: the EL71's D-cache steps (fact 31). */
 #define FLAG_DCACHE 1
+/* hal_sccu_sleep_stick() */
+#define FLAG_STICK 2
+static bool stick;
 
 /* Bits as plain numbers for the asm, checked against the bsp's. */
 #define N_SELFREN   0x1000
@@ -80,6 +84,44 @@ _Static_assert(N_PLLUP == CGU_OSC_PLL_POWER_UP && N_BYPN == CGU_OSC_PLL_BYPASS_N
         "CGU");
 #define S_(x) #x
 #define S(x)  S_(x)
+
+/* Polls the register at base + off until `done` holds for bit: a second at the slowest clock, against
+   7 ms for the oscillator. cnt: a register that is free there. Past it, step 90. */
+#define N_POLLS 0x80000
+#define WAIT(label, base, off, bit, done, cnt, step)                                               \
+	"mov %[" cnt "], #" S(N_POLLS) "\n" label ":\tldr %[t], [%[" base "], #" S(off) "]\n\t"          \
+	"tst %[t], #" S(bit) "\n\t" done " " label "5f\n\t"                                             \
+	"subs %[" cnt "], %[" cnt "], #1\n\t"                                                          \
+	"bne " label "b\n\t"                                                                          \
+	"mov %[end], #" S(step) "\n\t"                                                                \
+	"b 90f\n" label "5:\t"
+#define N_STEP_SDRAM_IN      1
+#define N_STEP_GSM_STOP      2
+#define N_STEP_CPU_CLOCK     3
+#define N_STEP_PLL_LOCK      4
+#define N_STEP_GSM_EARLY     5
+#define N_STEP_CPU_ABANDONED 6
+#define N_STEP_SDRAM_OUT     7
+#define N_STEP_GSM_ABANDONED 8
+_Static_assert(N_STEP_SDRAM_IN == HAL_SCCU_STEP_SDRAM_IN && N_STEP_GSM_STOP == HAL_SCCU_STEP_GSM_STOP &&
+                       N_STEP_CPU_CLOCK == HAL_SCCU_STEP_CPU_CLOCK &&
+                       N_STEP_PLL_LOCK == HAL_SCCU_STEP_PLL_LOCK &&
+                       N_STEP_GSM_EARLY == HAL_SCCU_STEP_GSM_EARLY &&
+                       N_STEP_CPU_ABANDONED == HAL_SCCU_STEP_CPU_ABANDONED &&
+                       N_STEP_SDRAM_OUT == HAL_SCCU_STEP_SDRAM_OUT &&
+                       N_STEP_GSM_ABANDONED == HAL_SCCU_STEP_GSM_ABANDONED,
+        "hal/sccu.h");
+
+/* For step 90: the RTC's mark (hal/rtc.h). */
+#define SCU_RTCIF_OFF 0x64
+#define RTC_CTRL_OFF  0x10
+#define RTC_ALARM_OFF 0x2C
+#define N_CLK_SEL     0x10
+#define N_MARK_ID     0xFE
+#define N_MARK_STEP   17
+_Static_assert(SCU_BASE == 0xF4400000 && RTC_BASE == 0xF4700000 && N_CLK_SEL == RTC_CTRL_CLK_SEL &&
+                       N_MARK_ID == HAL_RTC_MARK_ID && N_MARK_STEP == HAL_RTC_MARK_STEP_SHIFT,
+        "the mark");
 
 #define END_FULL_N      1
 #define END_EARLY_N     2
@@ -207,9 +249,7 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SELFREN) "\n\t"
 	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n"
-	        "3:\tldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
-	        "tst %[t], #" S(N_SELFRENST) "\n\t"
-	        "beq 3b\n\t"
+	        WAIT("3", "u", EBU_SDRMREF0_OFF, N_SELFRENST, "bne", "end", N_STEP_SDRAM_IN)
 	        "bic %[t], %[t], #" S(N_SELFREN) "\n\t"
 	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        /* (c) CGU_CON1 &= ~0x03700003 */
@@ -230,9 +270,7 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[sccu], #" S(SCCU_SLPCTRL_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SLPEN) "\n\t"
 	        "str %[t], [%[sccu], #" S(SCCU_SLPCTRL_OFF) "]\n"
-	        "4:\tldr %[t], [%[sccu], #" S(SCCU_CLKSTA_OFF) "]\n\t"
-	        "tst %[t], #" S(N_GSMCLK) "\n\t"
-	        "bne 4b\n\t"
+	        WAIT("4", "sccu", SCCU_CLKSTA_OFF, N_GSMCLK, "beq", "u", N_STEP_GSM_STOP)
 	        /* (f) fSYS on the oscillator */
 	        "ldr %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
 	        "bic %[t], %[t], #0x30000\n\t"
@@ -268,16 +306,15 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[sccu], #" S(SCCU_SCCTRL_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_UCWUP) "\n\t"
 	        "str %[t], [%[sccu], #" S(SCCU_SCCTRL_OFF) "]\n"
-	        "7:\tldr %[t], [%[sccu], #" S(SCCU_CLKSTA_OFF) "]\n\t"
-	        "tst %[t], #" S(N_CPUCLK) "\n\t"
-	        "beq 7b\n\t"
+	        WAIT("7", "sccu", SCCU_CLKSTA_OFF, N_CPUCLK, "bne", "u", N_STEP_CPU_CLOCK)
+	        "tst %[fl], #" S(FLAG_STICK) "\n\t"
+	        "movne %[end], #" S(N_STEP_PLL_LOCK) "\n\t"
+	        "bne 90f\n\t"
 	        /* the PLL powered, locked, the bypass off, then the saved CGU_OSC */
 	        "ldr %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_PLLUP) "\n\t"
 	        "str %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n"
-	        "8:\tldr %[t], [%[cgu], #" S(CGU_STAT_OFF) "]\n\t"
-	        "tst %[t], #" S(N_LOCK) "\n\t"
-	        "beq 8b\n\t"
+	        WAIT("8", "cgu", CGU_STAT_OFF, N_LOCK, "bne", "u", N_STEP_PLL_LOCK)
 	        "ldr %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_BYPN) "\n\t"
 	        "str %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
@@ -307,9 +344,7 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[sccu], #" S(SCCU_SLPCTRL_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SLPSTP) "\n\t"
 	        "str %[t], [%[sccu], #" S(SCCU_SLPCTRL_OFF) "]\n"
-	        "12:\tldr %[t], [%[sccu], #" S(SCCU_CLKSTA_OFF) "]\n\t"
-	        "tst %[t], #" S(N_GSMCLK) "\n\t"
-	        "beq 12b\n"
+	        WAIT("12", "sccu", SCCU_CLKSTA_OFF, N_GSMCLK, "bne", "u", N_STEP_GSM_EARLY)
 	        /* CGU_CON1 and CON2 back */
 	        "11:\tstr %[con1], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
 	        "str %[con2], [%[cgu], #" S(CGU_CON2_OFF) "]\n\t"
@@ -319,9 +354,7 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[sccu], #" S(SCCU_SCCTRL_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_UCWUP) "\n\t"
 	        "str %[t], [%[sccu], #" S(SCCU_SCCTRL_OFF) "]\n"
-	        "21:\tldr %[t], [%[sccu], #" S(SCCU_CLKSTA_OFF) "]\n\t"
-	        "tst %[t], #" S(N_CPUCLK) "\n\t"
-	        "beq 21b\n\t"
+	        WAIT("21", "sccu", SCCU_CLKSTA_OFF, N_CPUCLK, "bne", "u", N_STEP_CPU_ABANDONED)
 	        "str %[con1], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
 	        "str %[con2], [%[cgu], #" S(CGU_CON2_OFF) "]\n"
 	        /* SDRAM out of self-refresh */
@@ -329,9 +362,7 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SELFREX) "\n\t"
 	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n"
-	        "31:\tldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
-	        "tst %[t], #" S(N_SELFREXST) "\n\t"
-	        "beq 31b\n\t"
+	        WAIT("31", "u", EBU_SDRMREF0_OFF, N_SELFREXST, "bne", "osc", N_STEP_SDRAM_OUT)
 	        "bic %[t], %[t], #" S(N_SELFREX) "\n\t"
 	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        /* EL71: D-cache invalidated and on (A07FD464) */
@@ -354,10 +385,36 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[sccu], #" S(SCCU_SLPCTRL_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SLPSTP) "\n\t"
 	        "str %[t], [%[sccu], #" S(SCCU_SLPCTRL_OFF) "]\n"
-	        "34:\tldr %[t], [%[sccu], #" S(SCCU_CLKSTA_OFF) "]\n\t"
-	        "tst %[t], #" S(N_GSMCLK) "\n\t"
-	        "beq 34b\n"
-	        "33:"
+	        WAIT("34", "sccu", SCCU_CLKSTA_OFF, N_GSMCLK, "bne", "u", N_STEP_GSM_ABANDONED)
+	        "33:\tb 99f\n"
+	        /* a wait that found no end: its step into the RTC's mark, in registers alone, as SDRAM may
+	           be asleep; then nothing serves the PMIC any more */
+	        "90:\tmov %[t], #0xF4000000\n\t"
+	        "orr %[t], %[t], #0x400000\n\t"
+	        "mov %[u], #0xAA\n\t"
+	        "str %[u], [%[t], #" S(SCU_RTCIF_OFF) "]\n\t"
+	        "orr %[t], %[t], #0x300000\n\t"
+	        "ldr %[u], [%[t], #" S(RTC_CTRL_OFF) "]\n\t"
+	        "orr %[u], %[u], #" S(N_CLK_SEL) "\n\t"
+	        "str %[u], [%[t], #" S(RTC_CTRL_OFF) "]\n\t"
+	        "str %[u], [%[t], #" S(RTC_CTRL_OFF) "]\n\t"
+	        "mov %[u], #0x10000\n"
+	        "91:\tsubs %[u], %[u], #1\n\t"
+	        "bne 91b\n\t"
+	        "ldr %[u], [%[t], #" S(RTC_ALARM_OFF) "]\n\t"
+	        "mov %[osc], %[u], lsr #24\n\t"
+	        "cmp %[osc], #" S(N_MARK_ID) "\n\t"
+	        "orreq %[u], %[u], %[end], lsl #" S(N_MARK_STEP) "\n\t"
+	        "streq %[u], [%[t], #" S(RTC_ALARM_OFF) "]\n\t"
+	        "ldr %[u], [%[t], #" S(RTC_CTRL_OFF) "]\n\t"
+	        "bic %[u], %[u], #" S(N_CLK_SEL) "\n\t"
+	        "str %[u], [%[t], #" S(RTC_CTRL_OFF) "]\n\t"
+	        "str %[u], [%[t], #" S(RTC_CTRL_OFF) "]\n\t"
+	        "bic %[t], %[t], #0x300000\n\t"
+	        "mov %[u], #0\n\t"
+	        "str %[u], [%[t], #" S(SCU_RTCIF_OFF) "]\n"
+	        "92:\tb 92b\n"
+	        "99:"
 	        : [t] "=&r"(t), [u] "=&r"(u), [end] "=&r"(end),
 	        [con1] "=&r"(con1), [con2] "=&r"(con2), [osc] "=&r"(osc)
 	        : [n] "r"(frames), [fl] "r"(flags), [sccu] "r"(SCCU_BASE), [cgu] "r"(CGU_BASE)
@@ -398,6 +455,10 @@ static uint32_t tpu_now(bool *wrapped) {
 	return c;
 }
 
+void hal_sccu_sleep_stick(void) {
+	stick = true;
+}
+
 void hal_sccu_sleep(uint32_t frames, struct hal_sccu_sleep *out) {
 	uint32_t psr;
 	struct hal_clock_wait w;
@@ -426,7 +487,7 @@ void hal_sccu_sleep(uint32_t frames, struct hal_sccu_sleep *out) {
 	TPU_SRC(0) |= MOD_SRC_CLRR;
 
 	bool dcache = fw89_board()->phone == FW89_PHONE_EL71 || fw89_board()->phone == FW89_PHONE_E71;
-	uint32_t end = sleep_routine(frames, dcache ? FLAG_DCACHE : 0);
+	uint32_t end = sleep_routine(frames, (dcache ? FLAG_DCACHE : 0) | (stick ? FLAG_STICK : 0));
 
 	bool wrapped;
 	uint32_t s1 = STM_TIM0;

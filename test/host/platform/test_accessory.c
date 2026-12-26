@@ -6,10 +6,16 @@
 
 #include <board.h>
 #include <hal/gpio.h>
+#include <hal/stm.h>
 #include <platform/accessory.h>
 
 static bool pins[HAL_GPIO_PINS];
 static int failures;
+static uint32_t now_us;
+
+uint32_t hal_stm_us(void) {
+	return now_us;
+}
 
 bool hal_gpio_read(unsigned int pin) {
 	return pin < HAL_GPIO_PINS && pins[pin];
@@ -91,9 +97,35 @@ static void check_type(const char *code, int want, unsigned low_ms, const char *
 
 /* The SCCU sleep's cable veto (D86): the UART peers only. */
 static void check_uart(const char *code, bool tx, enum accessory_kind kind, bool want, const char *what) {
+	/* The accessory before it is long gone. */
 	check(code, tx, kind, what);
+	accessory_uart_peer();
+	now_us += 200000;
 	if (accessory_uart_peer() != want) {
 		fprintf(stderr, "%s (%s, TX %d): UART peer %d, expected %d\n", what, code, tx, !want, want);
+		failures++;
+	}
+}
+
+/* A peer stays one while characters arrive (AC_RX low at a reading), and is gone with its cable. */
+static void check_receiving(const char *idle, const char *low, const char *none, const char *what) {
+	bool ok;
+
+	set(idle, true);
+	ok = accessory_uart_peer();
+	for (int i = 0; i < 50; i++) {
+		now_us += 3000000; /* a quiet line in between: the idle thread looks once per wake-up */
+		set(low, true);
+		ok = ok && accessory_uart_peer();
+		now_us += 90;
+		set(idle, true);
+		ok = ok && accessory_uart_peer();
+	}
+	set(none, true);
+	ok = ok && accessory_uart_peer();
+	now_us += 200000;
+	if (!ok || accessory_uart_peer()) {
+		fprintf(stderr, "%s (%s, receiving %s, then %s): UART peer wrong\n", what, idle, low, none);
 		failures++;
 	}
 }
@@ -145,6 +177,9 @@ int main(void) {
 	check_uart("0000", true, ACCESSORY_OTHER, true, "USB cable");
 	check_uart("1111", true, ACCESSORY_OTHER, true, "boot box");
 	check_uart("010T", true, ACCESSORY_OTHER, false, "desktop charger");
+	check_uart("T10T", true, ACCESSORY_HEADSET, false, "stereo headset");
+	check_receiving("1111", "0111", "0111", "boot box");
+	check_receiving("1000", "0000", "0111", "data cable");
 	/* Stock code 77 requires four low inputs, independent of the console TX level. */
 	for (unsigned levels = 0; levels < 32; ++levels) {
 		pins[FW89_GPIO_AC_RX] = levels & ACCESSORY_RX;
@@ -219,6 +254,14 @@ int main(void) {
 	check_uart("0T00", true, ACCESSORY_HEADSET, false, "stereo headset, button");
 	check_uart("000T", true, ACCESSORY_OTHER, false, "TTY");
 	check_uart("1110", true, ACCESSORY_OTHER, false, "ATC device");
+	check_uart("1111", true, ACCESSORY_OTHER, true, "unknown cable, RX driven high");
+	check_uart("0111", true, ACCESSORY_OTHER, false, "unknown accessory, RX low");
+	check_uart("TT01", true, ACCESSORY_HEADSET, false, "mono headset");
+	check_receiving("1000", "0000", "0011", "data cable");
+	check_receiving("1011", "0011", "0011", "boot box");
+	check_receiving("1111", "0111", "0011", "unknown cable");
+	check_usb("1111", true, ACCESSORY_USB_UNKNOWN, "unknown cable");
+	check_confirm("1111", false, 10, "unknown serial cable");
 #endif
 
 	if (failures)
