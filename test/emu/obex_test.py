@@ -190,6 +190,10 @@ def step_at(phone):
     port = Port(phone.run_dir / 'serial.pty')
     try:
         model = phone.a.board.upper()
+        # The start's log is on the same line, and what is cut off by the first command stays in front of its echo.
+        end = time.monotonic() + 60
+        while port.read(2) and time.monotonic() < end:
+            pass
         for line, want in (('AT', b'AT\r\r\nOK\r\n'),
                            ('AT+CGMI', b'AT+CGMI\r\r\nSIEMENS\r\n\r\nOK\r\n'),
                            ('AT+CGMM', b'AT+CGMM\r\r\n' + model.encode() + b'\r\n\r\nOK\r\n'),
