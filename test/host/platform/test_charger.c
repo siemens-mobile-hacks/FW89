@@ -19,6 +19,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <platform/power.h>
+#include <platform/rtc.h>
 #include <peripheral/pmic/D1094XX.h>
 
 #include "../lib/check.h"
@@ -174,6 +175,12 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 
 bool hal_keypad_end_held(void) {
 	return end_held;
+}
+
+static bool alarm_start;
+
+bool rtc_alarm_started(void) {
+	return alarm_start;
 }
 
 static int charge_uc = -1; /* PM_CHARGE_UC: -1 never driven, else the level */
@@ -681,7 +688,9 @@ static void test_start_foreign(void) {
 	reset_pmic();
 	i2c_error = -EPERM;
 	bus_fails(1);
+	alarm_start = true;
 	CHECK_INT(power_charger_init(), -EPERM);
+	CHECK_INT(power_start_reason(), POWER_START_ALARM);
 	CHECK_INT(sem_posts, 0);
 	CHECK(!power_charger_known());
 	log_hook = NULL;

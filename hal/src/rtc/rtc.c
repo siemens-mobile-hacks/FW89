@@ -186,12 +186,86 @@ int hal_rtc_write(uint32_t seconds) {
 	return ret;
 }
 
+/* Stock A057C1E4, inside an open access. */
+static void alarm_off(void) {
+	RTC_ISNC = 0;
+	RTC_ISNRC |= RTC_ISNRC_ALARM;
+	uint32_t ctrl = RTC_CTRL | RTC_CTRL_CLR_RTCINT;
+	RTC_CTRL = ctrl;
+	RTC_CTRL = ctrl;
+	RTC_SRC |= MOD_SRC_CLRR;
+}
+
 int hal_rtc_unset(void) {
 	hal_irqstate_t irq = hal_irq_save();
 	int ret = open_access();
 
-	if (ret == 0)
+	if (ret == 0) {
+		alarm_off();
 		RTC_ALARM = ALARM_NOT_SET;
+	}
+	close_access();
+	hal_irq_restore(irq);
+	return ret;
+}
+
+/* Stock A057C0B4. */
+int hal_rtc_alarm_set(uint32_t seconds) {
+	if (seconds == ALARM_NOT_SET)
+		return -EINVAL;
+	hal_irqstate_t irq = hal_irq_save();
+	int ret = status() == STATUS_OK ? open_access() : -EIO;
+
+	if (ret == 0) {
+		int valid = validate();
+		if (valid != 0) {
+			ret = valid == 1 ? -EAGAIN : -EIO;
+		} else {
+			RTC_ALARM = seconds;
+			RTC_ISNRC |= RTC_ISNRC_ALARM;
+			uint32_t ctrl = RTC_CTRL | RTC_CTRL_CLR_RTCINT | RTC_CTRL_RTCOUTEN;
+			RTC_CTRL = ctrl;
+			RTC_CTRL = ctrl;
+			RTC_ISNC = RTC_ISNC_ALARMIE;
+		}
+	}
+	close_access();
+	hal_irq_restore(irq);
+	return ret;
+}
+
+int hal_rtc_alarm_get(uint32_t *seconds) {
+	hal_irqstate_t irq = hal_irq_save();
+	int ret = status() == STATUS_OK ? open_access() : -EIO;
+
+	if (ret == 0 && validate() == 0 && (RTC_ISNC & RTC_ISNC_ALARMIE) != 0) {
+		*seconds = RTC_ALARM;
+		ret = 1;
+	}
+	close_access();
+	hal_irq_restore(irq);
+	return ret;
+}
+
+/* Stock A057BFF0, whose two answers for "yes" differ only in ALARMIR. */
+bool hal_rtc_alarm_fired(void) {
+	const uint32_t fired = RTC_CTRL_RTCOUTEN | RTC_CTRL_RTCINT;
+	hal_irqstate_t irq = hal_irq_save();
+	enum status st = status();
+
+	SCU_RTCIF = RTCIF_ENABLE;
+	bool ret = st == STATUS_OK && (RTC_CTRL & fired) == fired;
+	SCU_RTCIF = 0;
+	hal_irq_restore(irq);
+	return ret;
+}
+
+int hal_rtc_alarm_disable(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	int ret = open_access();
+
+	if (ret == 0)
+		alarm_off();
 	close_access();
 	hal_irq_restore(irq);
 	return ret;

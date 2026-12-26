@@ -16,6 +16,8 @@
 #define CON        rtc[0x14 / 4]
 #define T14        rtc[0x18 / 4]
 #define CNT        rtc[0x1c / 4]
+#define ISNC       rtc[0x24 / 4]
+#define ISNRC      rtc[0x28 / 4]
 #define ALARM      rtc[0x2c / 4]
 #define OSC        (RTC_CTRL_PU32K | RTC_CTRL_CLK32KEN)
 #define CTRL_CLEAR (RTC_CTRL_CLR_RTCINT | RTC_CTRL_CLR_RTCBAD)
@@ -31,6 +33,9 @@ static void settle(void) {
 		rtcbad = false;
 	if (CTRL & RTC_CTRL_CLR_RTCINT)
 		CTRL &= ~RTC_CTRL_RTCINT;
+	if (ISNRC & RTC_ISNRC_ALARM)
+		ISNC &= ~RTC_ISNC_ALARMIR;
+	ISNRC = 0;
 	CTRL = (CTRL & ~(CTRL_CLEAR | RTC_CTRL_RTCBAD)) | (rtcbad ? RTC_CTRL_RTCBAD : 0);
 	CON = (CON & ~RTC_CON_ACCPOS) | ((CTRL & RTC_CTRL_CLK_SEL) ? RTC_CON_ACCPOS : 0);
 
@@ -95,8 +100,20 @@ void fake_rtc_power_on_reset(void) {
 }
 
 void fake_rtc_switched_off(uint32_t seconds) {
-	if ((CON & RTC_CON_RUN) && (CTRL & OSC) == OSC && !rtcbad)
-		CNT += seconds;
+	settle();
+	if (!(CON & RTC_CON_RUN) || (CTRL & OSC) != OSC || rtcbad)
+		return;
+	if (ALARM - CNT < seconds) {
+		ISNC |= RTC_ISNC_ALARMIR;
+		if (ISNC & RTC_ISNC_ALARMIE)
+			CTRL |= RTC_CTRL_RTCINT;
+	}
+	CNT += seconds;
+}
+
+bool fake_rtc_request(void) {
+	settle();
+	return (CTRL & RTC_CTRL_RTCINT) || (ISNC & RTC_ISNC_ALARMIR);
 }
 
 void fake_rtc_half_second(void) {

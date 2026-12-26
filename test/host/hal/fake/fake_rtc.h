@@ -10,8 +10,11 @@
 
 /* The RTC's domain powered up from nothing: the module's reset values. */
 void fake_rtc_power_on_reset(void);
-/* Phone off with the battery in: the counter runs on if the RTC was left running. */
+/* Phone off with the battery in: the counter runs on if the RTC was left running, and an alarm it passes
+   is requested. */
 void fake_rtc_switched_off(uint32_t seconds);
+/* The alarm's request or the RTC's interrupt is up. */
+bool fake_rtc_request(void);
 /* The supply dropped with the registers kept: RTCBAD set. */
 void fake_rtc_supply_drop(void);
 void fake_rtc_half_second(void);
