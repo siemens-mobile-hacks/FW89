@@ -659,6 +659,15 @@ foreach(board el71 s75)
 		--walk "${FW89_ROOT}/test/ui/reminder.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/reminder-${board}" --data --prefix reminder-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# A full calendar.
+	add_test(NAME ui.calendar_file.${board} COMMAND "${Python3_EXECUTABLE}"
+		"${FW89_ROOT}/test/host/ui/calendar_file.py"
+		"${CMAKE_CURRENT_BINARY_DIR}/calendar-${board}/calendar.events-v2")
+	add_test(NAME ui.calendar.${board} COMMAND ${oname} --walk "${FW89_ROOT}/test/ui/calendar.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/calendar-${board}" --data-kept --prefix calendar-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.calendar_file.${board} PROPERTIES FIXTURES_SETUP ui_calendar_${board})
+	set_tests_properties(ui.calendar.${board} PROPERTIES FIXTURES_REQUIRED ui_calendar_${board})
 	# The phone's files over two restarts.
 	foreach(walk missed missed-after missed-read)
 		string(REPLACE "-" "_" name ${walk})
@@ -675,7 +684,7 @@ foreach(board el71 s75)
 		FIXTURES_SETUP ui_missed_after_${board})
 	set_tests_properties(ui.missed_read.${board} PROPERTIES FIXTURES_REQUIRED ui_missed_after_${board})
 	set_tests_properties(ui.missed.${board} ui.missed_after.${board} ui.missed_read.${board}
-		ui.organizer.${board} ui.reminder.${board} PROPERTIES ENVIRONMENT
+		ui.organizer.${board} ui.reminder.${board} ui.calendar.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# Every app started with too little memory (app_memory.c): the allocations of the apps, the
 	# UI and the SDK go through its own functions.

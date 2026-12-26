@@ -195,14 +195,59 @@ static unsigned on_day(int value) {
 		n += occurs(&events[i], value);
 	return n;
 }
+static bool past(const struct event *e) {
+	return e->repeat == ONCE && e->day < today();
+}
+static void make_room(fw89_screen *s, bool yes);
+static void offer_room(fw89_screen *s) {
+	static char text[128];
+	unsigned n = 0;
+	for (unsigned i = 0; i < count; i++)
+		n += past(&events[i]);
+	if (!n) {
+		fw89_error(tr("cal.full"));
+		return;
+	}
+	snprintf(text, sizeof(text), tr("cal.full_past"), n);
+	struct fw89_dialog dialog = {.icon = FW89_ICON_TRASH,
+	        .tone = FW89_TONE_DANGER,
+	        .title = tr("cal.full"),
+	        .text = text,
+	        .left = tr("files.delete"),
+	        .right = tr("ui.cancel"),
+	        .done = make_room};
+	fw89_dialog_show(s, &dialog);
+}
 static void edit(fw89_screen *s, unsigned i) {
 	if (i >= LIMIT) {
-		fw89_error(tr("cal.full"));
+		offer_room(s);
 		return;
 	}
 	selected = i;
 	draft = i < count ? events[i] : (struct event){.day = day, .minute = -1, .remind = REMIND};
 	fw89_screen_push(fw89_screen_app(s), &form, NULL);
+}
+/* The past events were offered for deletion: then the new one is written. */
+static void make_room(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	unsigned n = 0;
+	for (unsigned i = 0; i < count; i++)
+		if (!past(&events[i])) {
+			struct event e = events[n];
+			events[n++] = events[i];
+			events[i] = e;
+		}
+	int err = fw89_fs_replace(path, events, n * sizeof(*events));
+	if (err) {
+		fw89_error(tr(err == -ENOSPC ? "files.err_phone_full" : "tools.failed"));
+		return;
+	}
+	count = n;
+	if (!remind())
+		fw89_error(tr("cal.no_reminder"));
+	fw89_screen_rebuild(s);
+	edit(s, count);
 }
 /* The reminder's choices; an all-day event has three of them. */
 static const int16_t befores[] = {-1, 0, 5, 15, 60, 1440};

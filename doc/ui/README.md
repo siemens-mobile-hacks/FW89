@@ -533,7 +533,9 @@ events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type d
 YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
 event changes the whole series. Each event has a reminder ([Reminders](#reminders)); a new one's comes
 15 minutes before it. A day also shows the birthdays of Contacts, first; Centre opens the contact.
-There are no locked notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
+There are no locked notes. Calendar and the date calculator cover 1900 through 2200. The
+calendar holds 64 events. When it is full, a new one offers to delete those that are over (events that repeat
+stay), and nothing is deleted without that answer. A damaged calendar
 file opens with the events that can be read; the old file stays beside it as
 `calendar.events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
 `calendar.events-v1`, is read once and stays; its events get the reminder of a new one, from the first
