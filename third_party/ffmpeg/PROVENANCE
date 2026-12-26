@@ -118,6 +118,8 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0024-int-option-enums.patch: a last constant that needs an int in every enum an
   AVOption writes as an int. The phone's ABI makes smaller enums one or two bytes,
   so setting such an option overwrote the fields next to it.
+- 0026-arm-put-fetch.patch: the ARMv5TE IDCT's put reads each destination line
+  once first, so that its stores stay in the ARM926's cache.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot. option_enums.c (FW89's, MIT) checks patch 0024 at build time.
