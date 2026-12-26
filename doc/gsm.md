@@ -659,6 +659,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 ## To test on a phone
 
+- **Voicemail notices** of the operator: the notice comes with a new voice message and goes when the
+  mailbox is empty.
 - **Long and failing messages.** A message of several parts goes out faster than one part after the
   other with a new channel each. Sent from the edge of a cell, a message arrives once, not twice.
 - **Fixed dialling.** With it switched on in another phone, the SIM registers after switching on and

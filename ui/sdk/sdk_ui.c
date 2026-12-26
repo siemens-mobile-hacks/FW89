@@ -1086,6 +1086,53 @@ static void mailbox_room(bool held) {
 	ui_status_bar_changed();
 }
 
+/* A class 0 message is only shown, a later one in its place. */
+static void flash_message(void) {
+	static uint32_t shown;
+	struct fw89_sms m;
+	if (fw89_sms_flash(&m) || m.id == shown)
+		return;
+	shown = m.id;
+	char name[64], text[sizeof(name) + sizeof(m.text) + 2];
+	bool known = fw89_contact_find(m.number, name, sizeof(name), NULL) > 0;
+	snprintf(text, sizeof(text), "%s\n%s",
+	        known         ? name
+	        : m.number[0] ? m.number
+	                      : ui_tr("ui.call_anonymous"),
+	        m.text);
+	ui_power_lit();
+	ui_notice_replace(ui_tr("messages.flash"), text);
+	ui_ring_message();
+}
+
+/* One notice of what waits in the network's mailboxes, as long as the network says so. */
+static void mailboxes(void) {
+	static const char *const kinds[] = {
+	        "messages.voicemail", "messages.fax", "messages.email", "messages.other_waiting"};
+	static unsigned told;
+	uint8_t count[FW89_SMS_WAITING_KINDS];
+	unsigned now = fw89_sms_waiting(count);
+	if (now == told)
+		return;
+	told = now;
+	char text[256] = "";
+	size_t n = 0;
+	for (unsigned i = 0; i < FW89_SMS_WAITING_KINDS; i++) {
+		if (!count[i] || n >= sizeof(text))
+			continue;
+		n += (size_t)snprintf(text + n, sizeof(text) - n, "%s%s", n ? "\n" : "", ui_tr(kinds[i]));
+		if (count[i] != 0xff && n < sizeof(text))
+			n += (size_t)snprintf(text + n, sizeof(text) - n, ": %u", count[i]);
+	}
+	const char *title = ui_tr("messages.waiting");
+	if (!n) {
+		ui_notice_close(title);
+		return;
+	}
+	ui_notice_replace(title, text);
+	ui_ring_message();
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (powerd_in(m))
 		return;
@@ -1103,6 +1150,8 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			deliver(&ev);
 			if (!ev.u.sms.id) {
 				mailbox_room(fw89_sms_held());
+				mailboxes();
+				flash_message();
 				return;
 			}
 			struct fw89_sms newest;

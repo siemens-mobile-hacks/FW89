@@ -691,6 +691,7 @@ void ui_notice_show(const char *title, const char *text);
 /* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
 void ui_notice_replace(const char *title, const char *text);
 bool ui_notice_unread(const char *title);
+void ui_notice_close(const char *title);
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);

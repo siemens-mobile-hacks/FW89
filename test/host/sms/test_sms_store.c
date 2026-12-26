@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <siegsm/l23/osmo_l23_sms.h>
+#include <siegsm/l23/osmo_l23_waiting.h>
 #include <siegsm/l23/osmo_l23_sim.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
@@ -260,6 +261,13 @@ static void packed_sender(void) {
 	assert(!telephony_sms_delete(other));
 }
 static unsigned notifications;
+static l23_waiting_fn waiting_read;
+static uint8_t kept[L23_WAITING_KINDS];
+
+void osmo_l23_waiting_callback(l23_waiting_fn fn) { waiting_read = fn; }
+void osmo_l23_waiting_keep(const uint8_t count[L23_WAITING_KINDS]) {
+	memcpy(kept, count, sizeof(kept));
+}
 
 bool telephony_transmit_on(void) { return tx; }
 void telephony_diag_event(int kind, const char *fmt, ...) {
@@ -454,6 +462,83 @@ static void references(void) {
 	card_reference = -1;
 }
 
+static int short_message(uint8_t pid, uint8_t dcs, uint8_t digit, char letter) {
+	uint8_t pdu[] = {0, 4, 0x91, 0x21, (uint8_t)(0x40 | digit), pid, dcs, 0x62, 0x21, 0x61, 0, 0,
+	                 0, 0, 1, (uint8_t)letter};
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+static int part_message(uint8_t pid, uint8_t ref, uint8_t part, char letter) {
+	uint8_t pdu[] = {0x40, 4, 0x91, 0x21, 0x43, pid, 4, 0x62, 0x21, 0x61, 0, 0, 0, 0,
+	                 7, 5, 0, 3, ref, 2, part, (uint8_t)letter};
+	return receive((const uint8_t[]){0x91, 0x21}, 2, pdu, sizeof(pdu));
+}
+
+static unsigned messages(void) {
+	struct telephony_sms m;
+	unsigned n = 0;
+	while (!telephony_sms_get(n, &m))
+		n++;
+	return n;
+}
+
+/* The replace types take the place of the same sender's last one of the same type. */
+static void replacing(void) {
+	struct telephony_sms m;
+	unsigned before = messages();
+	assert(!short_message(0x41, 0, 3, 'A') && !telephony_sms_get(0, &m));
+	uint32_t old = m.id;
+	assert(!telephony_sms_read(old));
+	assert(!short_message(0x42, 0, 3, 'B') && !short_message(0x41, 0, 5, 'C'));
+	assert(!short_message(0, 0, 3, 'D') && !short_message(0, 0, 3, 'E'));
+	assert(messages() == before + 5);
+	assert(!short_message(0x41, 0, 3, 'F') && messages() == before + 5);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "F") && m.unread && m.id != old);
+	assert(telephony_sms_read(old) == -ENOENT);
+
+	/* A long one replaces it whole, whatever the order of its parts, and is replaced whole. */
+	assert(!part_message(0x41, 9, 2, 'Y') && !part_message(0x41, 9, 1, 'X'));
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "XY") && messages() == before + 5);
+	assert(!part_message(0x41, 9, 2, 'Z')); /* the same part again */
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "XZ") && messages() == before + 5);
+	assert(!part_message(0x41, 10, 1, 'P') && messages() == before + 5);
+	assert(!part_message(0x41, 10, 2, 'Q') && messages() == before + 5);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "PQ"));
+	assert(!short_message(0x41, 0, 3, 'G') && messages() == before + 5);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "G"));
+	for (unsigned i = 0; i < 5; i++)
+		assert(!telephony_sms_get(0, &m) && !telephony_sms_delete(m.id));
+	assert(messages() == before);
+}
+
+static void beside_the_list(void) {
+	struct telephony_sms m;
+	uint8_t count[TELEPHONY_SMS_WAITING_KINDS];
+	unsigned before = messages(), told = held_notices;
+	struct bus *bus = (struct bus *)&m;
+	assert(!telephony_sms_waiting(count) && !count[0]);
+	waiting_read((const uint8_t[]){2, 0, 0, 0});
+	assert(!telephony_sms_waiting(count) && count[0] == 2);
+	telephony_sms_publish(bus);
+	assert(held_notices == told);
+	assert(!short_message(0, 0xc9, 3, ' ') && messages() == before);
+	assert(telephony_sms_waiting(count) == 1 && count[0] == 2 && count[1] == 0xff);
+	assert(!memcmp(kept, count, sizeof(count)));
+	telephony_sms_publish(bus);
+	assert(held_notices == told + 1);
+	assert(!short_message(0, 0xd0, 3, 'V') && messages() == before + 1); /* with a text to keep */
+	assert(telephony_sms_waiting(count) == 2 && !count[0] && count[1] == 0xff);
+	assert(!telephony_sms_get(0, &m) && !telephony_sms_delete(m.id));
+
+	assert(telephony_sms_flash(&m) == -ENOENT);
+	assert(!short_message(0, 0x10, 3, 'H') && !telephony_sms_flash(&m));
+	assert(m.id == 1 && !strcmp(m.text, "H") && !strcmp(m.number, "+1234"));
+	assert(!short_message(0x41, 0xf0, 3, 'I') && !telephony_sms_flash(&m));
+	assert(m.id == 2 && !strcmp(m.text, "I") && messages() == before);
+	telephony_sms_publish(bus);
+	held_notices = told;
+}
+
 static void reports(void) {
 	const uint8_t sca[] = {0x91, 0x21, 0x43};
 	uint8_t pdu[] = {2, 0, 4, 0x91, 0x01, 0x10,
@@ -609,6 +694,8 @@ int main(void) {
 	packed_sender();
 	outgoing_parts();
 	references();
+	replacing();
+	beside_the_list();
 	reports();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);

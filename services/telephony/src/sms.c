@@ -15,12 +15,14 @@
 #include <siegsm/l23/osmo_l23_fdn.h>
 #include <siegsm/l23/osmo_l23_sms.h>
 #include <siegsm/l23/osmo_l23_sim.h>
+#include <siegsm/l23/osmo_l23_waiting.h>
 #include <safefile/safefile.h>
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
 
 #include "sms_book.h"
 #include "sms_internal.h"
+#include "sms_sort.h"
 #include "diag.h"
 #include "status.h"
 
@@ -45,8 +47,12 @@ static bool ready;
 /* The network holds messages back once one was refused for lack of memory, until it hears
  * that there is room again (RP-SMMA, TS 23.040 10.4). */
 static bool refused, room;
-/* One was refused, and nothing was deleted since: the user is told (TELEPHONY_EVT_SMS with id 0). */
-static bool held, held_changed;
+/* TELEPHONY_EVT_SMS with id 0 tells of these: one was refused and nothing was deleted since, what
+ * the network's mailboxes hold, and the last class 0 message. */
+static bool held, beside_changed;
+static uint8_t waiting[TELEPHONY_SMS_WAITING_KINDS];
+static unsigned waiting_told;
+static struct telephony_sms flash;
 
 static uint32_t digest(const struct record *r) {
 	const unsigned char *b = (const unsigned char *)r;
@@ -250,6 +256,54 @@ static int store(struct telephony_sms *msg, const uint8_t *record, bool part) {
 	return sms_book_receive(msg, record, part ? ids + LEGACY : NULL);
 }
 
+static int put(struct telephony_sms *msg, const uint8_t *record, bool part, bool replace) {
+	if (replace && newest < UINT32_MAX) {
+		msg->id = newest + 1;
+		int rc = sms_book_replace(msg, record, ids + LEGACY);
+		if (rc != -ENOENT)
+			return rc;
+	}
+	return store(msg, record, part);
+}
+
+_Static_assert((int)TELEPHONY_SMS_WAITING_KINDS == L23_WAITING_KINDS, "mailbox kinds");
+
+static void waiting_changed(const struct sms_sort *sort) {
+	uint8_t now[TELEPHONY_SMS_WAITING_KINDS];
+	pthread_mutex_lock(&lock);
+	for (unsigned i = 0; i < TELEPHONY_SMS_WAITING_KINDS; i++)
+		if (sort->kinds >> i & 1)
+			waiting[i] = sort->count[i];
+	memcpy(now, waiting, sizeof(now));
+	waiting_told++;
+	beside_changed = true;
+	pthread_mutex_unlock(&lock);
+	osmo_l23_waiting_keep(now);
+}
+
+static void waiting_read(const uint8_t count[L23_WAITING_KINDS]) {
+	pthread_mutex_lock(&lock);
+	memcpy(waiting, count, sizeof(waiting));
+	pthread_mutex_unlock(&lock);
+}
+
+unsigned telephony_sms_waiting(uint8_t count[TELEPHONY_SMS_WAITING_KINDS]) {
+	pthread_mutex_lock(&lock);
+	memcpy(count, waiting, sizeof(waiting));
+	unsigned told = waiting_told;
+	pthread_mutex_unlock(&lock);
+	return told;
+}
+
+int telephony_sms_flash(struct telephony_sms *out) {
+	if (!out)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	*out = flash;
+	pthread_mutex_unlock(&lock);
+	return out->id ? 0 : -ENOENT;
+}
+
 static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size_t bytes) {
 	struct telephony_sms msg;
 	struct sms_parts parts;
@@ -257,12 +311,25 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 	int rc = sms_dat_deliver(record, sca, sca_len, tpdu, bytes, &msg, &parts);
 	if (rc)
 		return rc == SMS_DAT_DROP ? 0 : rc;
+	struct sms_sort sort;
+	sms_sort(tpdu, bytes, &sort);
+	if (sort.kinds)
+		waiting_changed(&sort);
+	if (sort.drop)
+		return 0;
 	pthread_mutex_lock(&lock);
+	if (sort.flash) {
+		msg.id = flash.id + 1;
+		flash = msg;
+		beside_changed = true;
+		pthread_mutex_unlock(&lock);
+		return 0;
+	}
 	rc = init();
 	if (!rc) {
-		rc = store(&msg, record, parts.total > 1);
+		rc = put(&msg, record, parts.total > 1, sort.replace);
 		if (rc == -ESTALE && (rc = reindex()) == 0)
-			rc = store(&msg, record, parts.total > 1);
+			rc = put(&msg, record, parts.total > 1, sort.replace);
 		if (rc >= 0) {
 			ids[LEGACY + rc] = changed[LEGACY + rc] = ++newest;
 			rc = 0;
@@ -271,7 +338,7 @@ static int receive(const uint8_t *sca, size_t sca_len, const uint8_t *tpdu, size
 	if (rc) {
 		refused = true;
 		if (rc == -ENOSPC && !held)
-			held = held_changed = true;
+			held = beside_changed = true;
 		/* The message itself is fine: the network is to try again, not to drop it. */
 		if (rc == -EINVAL || rc == -ENOTSUP || rc == -EILSEQ)
 			rc = -EIO;
@@ -304,6 +371,7 @@ static bool can_submit(void) {
 }
 
 void telephony_sms_start(void) {
+	osmo_l23_waiting_callback(waiting_read);
 	osmo_l23_sms_callbacks(receive, result, can_submit);
 }
 
@@ -329,9 +397,9 @@ void telephony_sms_publish(struct bus *bus) {
 			changed[slot] = 0;
 	}
 	uint32_t none = 0;
-	if (held_changed &&
+	if (beside_changed &&
 	        bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_SMS, &none, sizeof(none)) >= 0)
-		held_changed = false;
+		beside_changed = false;
 	pthread_mutex_unlock(&lock);
 }
 
@@ -477,7 +545,7 @@ int telephony_sms_delete(uint32_t id) {
 	if (!rc && refused && !sms_book_full()) {
 		refused = false;
 		room = true;
-		held_changed |= held;
+		beside_changed |= held;
 		held = false;
 		telephony_status_wake();
 	}

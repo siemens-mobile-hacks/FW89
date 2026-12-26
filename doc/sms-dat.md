@@ -46,7 +46,7 @@ indexing and updates.
 - Older `NN.msg` files stay separate, and can be read, marked read and deleted.
 - The stock's unsent records show as failed. Nothing is resubmitted automatically.
 
-Every well-formed incoming message is stored, because a service centre takes a refusal as final. The
+Every well-formed incoming message is stored, except those that `sms_sort.c` sorts out below, because a service centre takes a refusal as final. The
 slot keeps the TPDU as it came, whatever its TP-PID or coding. Only the display is lossy:
 
 - A UTF-16 surrogate pair becomes one UTF-8 character, also when the sender cut it between two
@@ -57,8 +57,20 @@ slot keeps the TPDU as it came, whatever its TP-PID or coding. Only the display 
   a dot for any other octet.
 - The sender's semi-octets 10–14 show as * # a b c. A withheld sender and an empty text are shown as
   such.
-- "Replace short message" types (TP-PID 41–47 hex) replace nothing. Type 0 (40 hex) is acknowledged
-  and dropped (TS 23.040 9.2.3.9). A malformed TPDU gets RP cause 95.
+A malformed TPDU gets RP cause 95. What a message is for decides over its text, as in the
+[stock](hw/stock-sms-ussd.md) (`sms_sort.c`; test `telephony.sms_sort`):
+
+- **Type 0** (TP-PID 40 hex) is acknowledged and dropped (TS 23.040 9.2.3.9).
+- **Message waiting**, by the coding, the user data header or CPHS's special sender: the state of the
+  four mailboxes (voice, fax, e-mail, other) goes to the SIM's EF-MWIS and CPHS file, if it has them,
+  and to a notice on the screen. The text is stored only when the message asks for it. State read from
+  the SIM at the start makes no notice. `fw89_sms_waiting()` gives it to apps. Line 2 isn't counted.
+- **Class 0** is shown at once, over any screen, and stored nowhere; a later one takes its place.
+  `fw89_sms_flash()` gives apps the last one.
+- **Replace types** (TP-PID 41–47 and 5F hex) take the slot of the message with the same type and the
+  same sender, unread again and with a new id. A long message is replaced whole; its own parts don't
+  replace each other.
+- Messages for application ports, WAP push and SIM data that no card takes are stored as they come.
 
 When a message can't be stored the network gets RP cause 22, "memory capacity exceeded", and holds
 messages back. After the next delete that frees a slot, or any delete from a completely full mailbox,

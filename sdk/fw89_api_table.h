@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 355
+#define FW89_API_COUNT 357
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -370,6 +370,8 @@ struct fw89_api {
 	bool (*fw89_text_glyph)(int style, uint32_t codepoint, struct fw89_glyph *out);
 	int (*fw89_telephony_sim_code)(enum fw89_sim_code op, const char *now, const char *next);
 	int (*fw89_telephony_sim_lock)(struct fw89_sim_lock *out);
+	unsigned (*fw89_sms_waiting)(uint8_t count[FW89_SMS_WAITING_KINDS]);
+	int (*fw89_sms_flash)(struct fw89_sms *out);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -732,4 +734,6 @@ struct fw89_api {
 		fw89_text_glyph, \
 		fw89_telephony_sim_code, \
 		fw89_telephony_sim_lock, \
+		fw89_sms_waiting, \
+		fw89_sms_flash, \
 	}

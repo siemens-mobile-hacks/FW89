@@ -336,9 +336,31 @@ int fw89_sms_delete(uint32_t id) {
 bool fw89_sms_held(void) {
 	return telephony_sms_held();
 }
+
+unsigned fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
+	return telephony_sms_waiting(count);
+}
+
+int fw89_sms_flash(struct fw89_sms *out) {
+	struct telephony_sms m;
+	int rc = out ? telephony_sms_flash(&m) : -EINVAL;
+	if (!rc)
+		copy_sms(out, &m);
+	return rc;
+}
 #else
 bool fw89_sms_held(void) {
 	return false;
+}
+
+unsigned fw89_sms_waiting(uint8_t count[FW89_SMS_WAITING_KINDS]) {
+	memset(count, 0, FW89_SMS_WAITING_KINDS);
+	return 0;
+}
+
+int fw89_sms_flash(struct fw89_sms *out) {
+	(void)out;
+	return -ENOSYS;
 }
 
 int fw89_broadcast_topics(uint16_t *topics, unsigned capacity) {

@@ -149,7 +149,24 @@ wait 500
 expect messages/messages
 sms room
 shot empty-ru
+
+# What waits in the network's mailboxes is one notice, gone when nothing waits any more. A class 0
+# message is shown at once and is in no list.
+sms waiting:3,0,255,0
+expect messages/messages+error
+shot waiting-ru
+sms waiting:0,0,0,0
+expect messages/messages
 cfg lang=en
+sms flash:Your_balance_is_12.50
+expect messages/messages+error
+shot flash
+sms flash:Another
+shot flash-next
+key soft_right
+expect messages/messages
+sms waiting:0,0,0,0
+expect messages/messages
 
 # The envelope goes once the list was in front, not with a message left open.
 key end
