@@ -349,6 +349,7 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
     if path:
         # The link starts long after the emulator: the clock reads nothing until then.
         clock = bt_radio.Clock(name)
+        emu.phone_us = clock.us
         stall, every = map(float, a.air.split(','))
         radio = bt_radio.Radio(tmp / 'air', path, clock, stall, every)
         extra += ['--bt-socket', tmp / 'air']
@@ -366,6 +367,12 @@ def session(a, name, tmp, files, failures, path=None, sock=None):
         if a.output == 'headset' and not ph.plug('headset-stereo'):
             raise RuntimeError('no headset')
         if path:
+            press = ph.key
+
+            def key(role):
+                with clock.monitor:
+                    return press(role)
+            ph.key = key
             sound = bt_radio.Sound(sock)
             sound.clock = clock
             keys = uidemo.Phone(name, a.board)

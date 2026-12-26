@@ -22,10 +22,15 @@ SLOT = 625e-6
 # Bytes of an ACL packet without its header, and the slots of a DH1, DH3 or DH5 with its answer.
 AIR = ((27, 2), (183, 4), (339, 6))
 
+PHONE_US = emu.phone_us
+
 
 class Clock:
-    """The phone's time in seconds, read a few times a second and drawn on between the readings."""
+    """The phone's time in seconds, read a few times a second and drawn on between the readings.
+    The monitor takes one client at a time and doesn't queue them fairly: while this reads, others
+    get the counter from here (us()), and hold `monitor` for anything else."""
     def __init__(self, name):
+        self.monitor = threading.Lock()
         self.name, self.on = name, True
         self.at = (time.monotonic(), 0.0, 0.0)  # host, phone, phone seconds per host second
         self.raw, self.last = None, 0.0
@@ -34,13 +39,17 @@ class Clock:
 
     def work(self):
         while self.on:
-            raw, host = emu.phone_us(self.name), time.monotonic()
+            with self.monitor:
+                raw, host = PHONE_US(self.name), time.monotonic()
             if raw is not None:
                 was, phone, _ = self.at
                 step = ((raw - self.raw) % (1 << 32)) / 1e6 if self.raw is not None else 0.0
                 self.raw = raw
                 self.at = (host, phone + step, min(1.0, step / max(host - was, 1e-3)))
             time.sleep(.04)
+
+    def us(self, name):
+        return self.raw if self.on and name == self.name else PHONE_US(name)
 
     def now(self):
         host, phone, rate = self.at

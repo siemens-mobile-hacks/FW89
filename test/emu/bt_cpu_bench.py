@@ -183,15 +183,16 @@ def bench(args, sock, symbols):
     assert phone.wait(re.compile(rb'ui: shown bt-incoming'), 0, 60)
     keys(phone, *'1234', 'center')
     headset.wait(lambda h: h.playing, 60)
-    row = 0  # the list opens on the choice that holds
     for codec in cases:
         if codec not in CODEC_ROW:
             continue
         links = headset.links
-        keys(phone, 'center', *['down'] * 4, 'center', *['down'] * (CODEC_ROW[codec] - row), 'center')
-        row = CODEC_ROW[codec]
+        keys(phone, 'center', *['down'] * 4, 'center', *['down'] * CODEC_ROW[codec], 'center')
         headset.wait(lambda h: h.links > links and h.playing and h.codec == codec, 60)
-        keys(phone, 'soft_right')
+        # The device's page may have closed when the link came back.
+        while phone.path != 'settings/settings':
+            keys(phone, 'soft_right')
+        keys(phone, 'center', 'down')
         for kind in args.kinds.split(','):
             play(phone, kind, args, symbols, codec)
     headset.stop()
