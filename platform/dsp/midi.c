@@ -23,7 +23,8 @@
 #include "dsp_internal.h"
 #include "stream.h"
 
-#define RING          4u
+/* 160 ms: a stop plays out what is queued, so a longer ring would be heard after a pause. */
+#define RING          8u
 #define FRAME         DSP_MIDI_FRAME_WORDS
 #define LANE_WORDS    64u
 #define LANE_EMPTY    0xB800u
@@ -64,6 +65,7 @@ static struct {
 	hal_sem_t free;
 	hal_sem_t drained;
 	volatile unsigned int off_left; /* voices-off frames still to go out */
+	volatile unsigned int missed; /* requests that found no frame */
 	bool have_bank;
 	int bank_err;
 	unsigned int slow_chunks; /* chunks the DSP took after more than CHUNK_SPIN_US */
@@ -145,6 +147,7 @@ bool dsp_midi_request(void) {
 		if (midi.off_left && --midi.off_left == 0)
 			hal_sem_post(&midi.drained);
 	} else {
+		midi.missed++;
 		for (unsigned int k = 0; k < FRAME / LANE_WORDS; k++)
 			hal_dsp_shared_set(SHARED_FRAME + k * LANE_WORDS, LANE_EMPTY);
 	}
@@ -267,6 +270,7 @@ static int start_locked(enum audio_output output, unsigned int volume, const uin
 	memset((void *)midi.full, 0, sizeof(midi.full));
 	midi.fill = midi.play = 0;
 	midi.off_left = 0;
+	midi.missed = 0;
 	hal_sem_destroy(&midi.free);
 	hal_sem_destroy(&midi.drained);
 	hal_sem_init(&midi.free, RING);
@@ -304,7 +308,7 @@ static int stop_locked(void) {
 		off[78] = 0xA0A0u;
 		off[2 * LANE_WORDS] = LANE_EMPTY;
 		off[3 * LANE_WORDS] = LANE_EMPTY;
-		unsigned int queued = 0;
+		unsigned int queued = 0, missed = midi.missed;
 		hal_irqstate_t state = hal_irq_save();
 
 		for (unsigned int i = 0; i < RING; i++)
@@ -316,6 +320,8 @@ static int stop_locked(void) {
 				break;
 		if (!hal_sem_timedwait(&midi.drained, WRITE_TIMEOUT))
 			hal_log(HAL_LOG_WARN, "dsp: no MIDI requests while stopping");
+		if (missed)
+			hal_log(HAL_LOG_WARN, "dsp: MIDI was late for %u frames of 20 ms", missed);
 	}
 	midi.started = false;
 	hal_dsp_flags_clear(MIDI_FLAG);

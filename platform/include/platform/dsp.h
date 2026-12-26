@@ -322,7 +322,7 @@ struct dsp_midi_bank {
 int dsp_midi_bank(struct dsp_midi_bank *bank);
 /* Configures the synth, downloads the waves and starts with frame as the first 20 ms. */
 int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t *frame);
-/* Queues the next frame, waiting while four are queued. -ETIMEDOUT if the DSP stops asking. */
+/* Queues the next frame, waiting while eight are queued. -ETIMEDOUT if the DSP stops asking. */
 int dsp_midi_write(const uint16_t *frame);
 int dsp_midi_volume(unsigned int step);
 /* Silences every voice (the stock's five voices-off frames) and stops (the stock stop). */

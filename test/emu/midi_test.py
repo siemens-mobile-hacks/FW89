@@ -9,6 +9,8 @@ in /data, a MIDI file made here and test/java/midi.jar. On the debug image:
   - player: "fw89 audio play /data/midi_test.mid" (audiod, the Music player's engine): the
     status has the file's duration, the track plays to its end, and the capture has
     the two notes in order (C6, then E6: a window's dominant pitch within 2 %);
+  - hold: the same with the CPU taken away for 130 ms four times (fw89 cpu-hold): the DSP never
+    asked for a frame that wasn't ready ("dsp: MIDI was late for ...");
   - java: "fw89 j2me run midi" (test/java/midlets/midi): every step's events in order, no
     timeout, and at least 8 s of sound in the capture while it ran.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
@@ -102,6 +104,26 @@ def pitch(x, rate):
     return f[int(spec.argmax())]
 
 
+def to_the_end(ph):
+    end, state = emu.PhoneDeadline(ph.name, 15), 'playing'
+    while not end.expired() and state != 'stopped':
+        time.sleep(0.5)
+        st = ph.cmd('fw89 audio status', r'audio: status [^\r\n]*\r?\n', 15) or ''
+        m = re.search(r'state=(\w+)', st)
+        state = m.group(1) if m else state
+    return state == 'stopped'
+
+
+def check_hold(ph, check):
+    since = len(ph.log())
+    ph.cmd('fw89 audio play /data/midi_test.mid', r'audio: play 0\r?\n')
+    held = ph.cmd('fw89 cpu-hold 130 400 4', r'cpu-hold: [^\r\n]*\r?\n', 30)
+    check(held is not None and to_the_end(ph), 'hold: played to the end')
+    emu.phone_sleep(ph.name, 1)
+    late = re.search(r'dsp: MIDI was late[^\r\n]*', ph.log()[since:])
+    check(late is None, f'hold: {late.group(0) if late else "no frame late with the CPU held for 130 ms"}')
+
+
 def check_player(ph, check):
     since = ph.wav_frames()
     out = ph.cmd('fw89 audio play /data/midi_test.mid', r'audio: play -?\d+\r?\n')
@@ -111,14 +133,7 @@ def check_player(ph, check):
     m = re.search(r'state=(\w+) pos=\d+ dur=(\d+) track=\d+ format=(\d+)', st)
     check(m is not None and m.group(1) == 'playing' and abs(int(m.group(2)) - 2500) <= 50,
           f'player: status {m.groups() if m else st.strip()}')
-    end = emu.PhoneDeadline(ph.name, 15)
-    state = 'playing'
-    while not end.expired() and state != 'stopped':
-        time.sleep(0.5)
-        st = ph.cmd('fw89 audio status', r'audio: status [^\r\n]*\r?\n', 15) or ''
-        m = re.search(r'state=(\w+)', st)
-        state = m.group(1) if m else state
-    check(state == 'stopped', 'player: played to the end')
+    check(to_the_end(ph), 'player: played to the end')
     emu.phone_sleep(ph.name, 1)
     rate, x = ph.capture(since)
     check(level_db(x) > -90, f'player: capture {level_db(x):.1f} dB')
@@ -192,6 +207,7 @@ def main():
         if not ph.wait(r'fw89_main: ui -?\d+', 180):
             sys.exit(f'FAIL {board}: midi: no boot')
         check_player(ph, check)
+        check_hold(ph, check)
         log = ph.log()
         bank = re.search(r'dsp: MIDI bank at (0x[0-9a-f]+) \((\w+)\)[^\r\n]*in \d+ ms', log)
         check(bank is not None and bank.group(2) == 'stock',
