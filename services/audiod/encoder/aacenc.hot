@@ -1,0 +1,2 @@
+# In RAM while the library is open (D131), as the decoders: music for an AAC headset takes it all the time.
+obj:libfw89_codec_voaacenc.a:*

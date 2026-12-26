@@ -45,6 +45,12 @@ struct channel {
 };
 /* The incoming channels: SDP, the service's own (up to three), and a file sent beside it. */
 enum { FILE_SLOT = 4, SLOTS };
+/* A service that the peer looked for or a channel that it asked for, for the log. */
+struct asked {
+	uint16_t what;
+	bool asked, got;
+};
+
 struct link {
 	struct channel channels[SLOTS];
 	uint8_t remote_reply[4][AVRCP_REPLY], remote_size[4];
@@ -67,7 +73,7 @@ struct link {
 	uint16_t handle, cid, mtu;
 	unsigned credits;
 	bool media_packet, audio_busy;
-	uint32_t audio_since, credit_warning;
+	uint32_t audio_since, idle_us, credit_warning; /* idle_us: this thread waited since audio_since */
 	enum sniff sniff;
 	bool traffic, sniff_said;
 	uint32_t traffic_at;
@@ -81,12 +87,42 @@ struct link {
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
+	struct asked sdp_asked[8], psm_asked[4];
+	uint32_t up_at;
 	struct {
 		uint8_t payload[48];
 		uint8_t len;
 	} signals[8];
 	unsigned head, tail;
 };
+
+static void note(struct asked *list, size_t n, uint16_t what, bool got) {
+	for (size_t i = 0; i < n; i++) {
+		if (!list[i].asked)
+			list[i] = (struct asked){what, true, got};
+		if (list[i].what == what) {
+			list[i].got |= got;
+			return;
+		}
+	}
+}
+
+/* The UUIDs that an SDP request looks for, and whether anything was found. */
+static void note_sdp(struct link *l, const uint8_t *p, size_t n, const uint8_t *answer, size_t len) {
+	if (n < 7 || (p[0] != 2 && p[0] != 6) || p[5] != 0x35)
+		return;
+	/* A search answers with a count, a search with attributes with a list, 11 bytes when empty. */
+	bool got = answer[0] == p[0] + 1 && (p[0] == 2 ? answer[5] || answer[6] : len > 11);
+	size_t end = 7u + p[6] < n ? 7u + p[6] : n;
+	for (size_t i = 7; i + 3 <= end;) {
+		size_t size = p[i] == 0x19 ? 2 : p[i] == 0x1a ? 4 : p[i] == 0x1c ? 16 : 0;
+		if (!size || i + 1 + size > end)
+			break;
+		const uint8_t *id = p + i + (size == 2 ? 1 : 3);
+		note(l->sdp_asked, sizeof(l->sdp_asked) / sizeof(struct asked), id[0] << 8 | id[1], got);
+		i += 1 + size;
+	}
+}
 
 static unsigned acl_packets(const struct link *l) {
 	return l->request->acl_packets ? l->request->acl_packets : CREDITS;
@@ -108,6 +144,20 @@ static uint32_t tick(void) {
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (uint32_t)t.tv_sec * 1000u + (uint32_t)t.tv_nsec / 1000000u;
 }
+static void link_summary(const struct link *l) {
+	char text[120];
+	size_t at = 0;
+	for (size_t i = 0; i < sizeof(l->sdp_asked) / sizeof(struct asked) && l->sdp_asked[i].asked; i++)
+		at += snprintf(text + at, sizeof(text) - at, " %04x%c", l->sdp_asked[i].what,
+		               l->sdp_asked[i].got ? '+' : '-');
+	at += snprintf(text + at, sizeof(text) - at, " channels");
+	for (size_t i = 0; i < sizeof(l->psm_asked) / sizeof(struct asked) && l->psm_asked[i].asked; i++)
+		at += snprintf(text + at, sizeof(text) - at, " %02x%c", l->psm_asked[i].what,
+		               l->psm_asked[i].got ? '+' : '-');
+	printf("bluetooth: the link was up for %lu ms, opened by the %s; the peer looked for%s\n",
+	       (unsigned long)(tick() - l->up_at), l->request->incoming || l->request->paged ? "peer" : "phone", text);
+}
+
 static void delay(void) {
 	struct timespec t = {.tv_nsec = 1000000};
 	nanosleep(&t, NULL);
@@ -257,6 +307,7 @@ static int transmit(struct link *l) {
 			stream_started(l);
 			if (!l->audio_busy) {
 				l->audio_since = tick();
+				l->idle_us = 0;
 				l->audio_busy = true;
 			}
 		} else if (l->pad_ready) {
@@ -301,7 +352,7 @@ static int transmit(struct link *l) {
 	 * Streaming audio needs interrupt refills to leave CPU time for decoding. */
 	uint32_t start = micros();
 	int rc = l->rf && !l->channels[FILE_SLOT].remote ? platform_bt_write_polled(frame, n + 5) : platform_bt_write(frame, n + 5);
-	spent(&l->write_us, &l->slowest_write, start);
+	l->idle_us += spent(&l->write_us, &l->slowest_write, start);
 	l->stream_pieces += l->media_packet;
 	if (!rc && l->media_packet && l->sent == l->total) {
 		l->media_packet = false;
@@ -312,11 +363,13 @@ static int transmit(struct link *l) {
 			l->streaming = false;
 			stream_started(l);
 		}
-		/* No FIFO time slicing. With continuous credits even the RX wait
-		 * can return immediately. Let the UI run between packets, and the
-		 * lower-priority decoder refill if the queue never drains. */
-		if (tick() - l->audio_since >= 50) {
-			delay();
+		/* The UI and the decoder run while this thread waits for the UART or for credits. An
+		 * encoder that leaves them too little of that gives way for a moment: one of 10 ms and
+		 * more, which music that is behind can't spare without need. */
+		uint32_t busy = tick() - l->audio_since;
+		if (busy >= 50) {
+			if (l->idle_us / 1000 * 5 < busy)
+				delay();
 			l->audio_busy = false;
 		} else {
 			sched_yield();
@@ -550,7 +603,15 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 		return accept_service(l, id, p, n);
 	if (code == 2 || ((code == 4 || code == 5 || code == 6) &&
 	    (l->request->mode != BT_JOIN || (n >= 2 && get(p) == sdp_cid(l)))))
-		return incoming(l, code, id, p, n);
+	{
+		unsigned before = l->head;
+		int rc = incoming(l, code, id, p, n);
+		/* The answer's result: open or pending. */
+		if (code == 2 && !rc && l->head != before)
+			note(l->psm_asked, sizeof(l->psm_asked) / sizeof(struct asked), get(p),
+			     get(l->signals[before % 8].payload + 8) < 2);
+		return rc;
+	}
 	switch (code) {
 	case 1:
 		return -EPROTONOSUPPORT;
@@ -682,6 +743,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			int len = bt_sdp(p, n, l->sdp, c->mtu, l->request->push_only ? BT_RECEIVE : l->request->mode);
 			if (len < 0)
 				return len;
+			note_sdp(l, p, n, l->sdp, len);
 			l->reply = len;
 			return 0;
 		}
@@ -1001,6 +1063,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		    (l->phase != PAGE && !(l->phase == AUTHORIZE && l->handle == NO_HANDLE)))
 			return -ECONNREFUSED;
 		l->handle = get(p + 1);
+		l->up_at = tick();
 		if (l->phase == AUTHORIZE)
 			return 0;
 		l->phase = AUTHENTICATE;
@@ -1042,6 +1105,7 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 			/* Remote user, low resources or power off. Keep retrying radio timeouts. */
 			if (!l->closing && !p[0] && p[3] >= 0x13 && p[3] <= 0x15)
 				l->request->peer_closed = true;
+			link_summary(l);
 			l->handle = NO_HANDLE;
 			l->active = false;
 			return -ECONNRESET;
@@ -1311,6 +1375,7 @@ static int read_frame(struct link *l) {
 				l->active = false;
 			} else {
 				l->handle = get(frame + 4);
+				l->up_at = tick();
 				uint8_t disc[] = {frame[4], frame[5], 0x13};
 				send_cmd(DISCONNECT, disc, sizeof(disc));
 			}
@@ -1333,9 +1398,10 @@ static void until(unsigned *wait, uint32_t deadline) {
 static unsigned link_wait(const struct link *l) {
 	/* The encoder can hold back a packet although it took samples. */
 	unsigned wait = avdtp_wait();
-	if (wait <= 1)
+	/* Without credits the controller's next event ends the wait. */
+	if (wait <= 1 && l->credits)
 		return 1;
-	if (wait > WAIT_MS)
+	if (wait <= 1 || wait > WAIT_MS)
 		wait = WAIT_MS;
 	if (l->phase != ONLINE)
 		until(&wait, l->deadline);
@@ -1429,8 +1495,12 @@ int bt_link_run(struct bt_request *req) {
 		} while (!rc && l->credits && l->credits < before);
 		if (!rc)
 			rc = save_power(l);
-		if (!rc && !received)
+		if (!rc && !received) {
+			uint32_t start = micros();
+
 			platform_bt_wait(1, link_wait(l));
+			l->idle_us += micros() - start;
+		}
 	}
 	if (rc == -ETIMEDOUT && l->phase == PAGE)
 		puts("bluetooth: the device did not answer");

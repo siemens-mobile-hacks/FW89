@@ -145,7 +145,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | Command | Does |
 |---|---|
 | `board` | `board: <b> image=<image>, <what the detection found>` |
-| `cpu-info`, `cpu max [208\|104\|52]`, `governor [on\|off]`, `wakeups [reset]`, `sleep [on\|off]` | the clocks, load and counters, the clock's cap and its governor, the OS's wake-ups by timer and interrupt, and the SCCU sleep with its counts ([powerd.md](powerd.md), [power-wakeups.md](power-wakeups.md), [hw/clocks.md](hw/clocks.md)) |
+| `cpu-info [reset\|threads]`, `cpu max [208\|104\|52]`, `governor [on\|off]`, `cpu-hold MS [EVERY_MS [COUNT]]`, `wakeups [reset]`, `sleep [on\|off]` | the clocks, load and counters, the clock's cap and its governor, a thread above audiod's that keeps the CPU for a while (to test what a slow driver does), the OS's wake-ups by timer and interrupt, and the SCCU sleep with its counts ([powerd.md](powerd.md), [power-wakeups.md](power-wakeups.md), [hw/clocks.md](hw/clocks.md)) |
 | `powerd status`, `powerd …` | powerd's state, and its test inputs (a vibration, a pretended battery voltage; `fw89 powerd` prints them) ([powerd.md](powerd.md)) |
 | `power-info`, `power audit` | the battery, the temperature and the PMIC's registers ([hw/battery.md](hw/battery.md), [hw/pmic.md](hw/pmic.md)) |
 | `crash-beep` | the PMIC's beep after a crash ([hw/pmic.md](hw/pmic.md)) |

@@ -59,6 +59,9 @@ struct dsp_pcm_stats {
 	uint32_t direct;    /* blocks the DSP filled from its own FIFO (direct output) */
 	uint32_t direct_max_us; /* longest time from a request to the DSP's answer */
 	uint16_t direct_gain;   /* the last gain given to the DSP, Q14 (0x4000: unity) */
+	uint32_t taken;         /* blocks taken back before the DSP asked for them */
+	uint32_t low;           /* fewest blocks queued at a request since dsp_pcm_low_reset(), once the
+	                         * ring was full; UINT32_MAX: none yet */
 };
 
 /* Why the DSP was taken for hung (D123). */
@@ -208,17 +211,28 @@ struct dsp_pcm_config {
 	unsigned int channels;
 	enum audio_output output;
 	unsigned int volume; /* AUDIO_VOLUME_MUTE .. AUDIO_VOLUME_STEPS */
+	/* Blocks queued ahead of the DSP, 4 (also for 0) to DSP_PCM_DEPTH_MAX: 32 blocks are 232 ms of
+	 * 44.1 kHz stereo, a stock buffer (doc/hw/stock-playback.md). Fewer keep the delay short. */
+	unsigned int depth;
 };
+#define DSP_PCM_DEPTH_MAX 32u
 
 /* Configures the DSP and the analogue path; playback starts with the first full block. */
 int dsp_pcm_start(const struct dsp_pcm_config *config);
 /* Samples per block (the DSP's buffer length in 16-bit words). */
 size_t dsp_pcm_block_words(void);
 /*
- * Queues n 16-bit samples (interleaved when stereo), waiting while both buffers are full.
+ * Queues n 16-bit samples (interleaved when stereo), waiting while the ring is full.
  * -ETIMEDOUT if the DSP stops asking for blocks.
  */
 int dsp_pcm_write(const int16_t *samples, size_t n);
+/* Samples written that the DSP hasn't asked for yet. */
+size_t dsp_pcm_queued(void);
+/* Takes back up to max of them, the newest first and in whole blocks, except the two next ones:
+ * a pause, a seek or another volume is then heard at once although the ring is deep. Returns how
+ * many. The writer's own thread calls it. */
+size_t dsp_pcm_take_back(size_t max);
+void dsp_pcm_low_reset(void);
 int dsp_pcm_volume(unsigned int step);
 /*
  * Direct output (doc/mp3-dsp.md "Direct output"): after dsp_pcm_start() and before any write,
@@ -258,6 +272,9 @@ bool dsp_pcm_direct_ready(void);
 int dsp_pcm_bt_start(unsigned channels, uint16_t gain);
 int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands);
 int dsp_pcm_bt_stop(int16_t *bands);
+/* The frames of the granules before the last failure, or so far, that gave no subbands yet. They
+ * are dropped, so that dsp_pcm_bt_stop() has none left. */
+size_t dsp_pcm_bt_left(void);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 /* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while
@@ -314,7 +331,7 @@ struct dsp_midi_bank {
 int dsp_midi_bank(struct dsp_midi_bank *bank);
 /* Configures the synth, downloads the waves and starts with frame as the first 20 ms. */
 int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t *frame);
-/* Queues the next frame, waiting while four are queued. -ETIMEDOUT if the DSP stops asking. */
+/* Queues the next frame, waiting while eight are queued. -ETIMEDOUT if the DSP stops asking. */
 int dsp_midi_write(const uint16_t *frame);
 int dsp_midi_volume(unsigned int step);
 /* Silences every voice (the stock's five voices-off frames) and stops (the stock stop). */

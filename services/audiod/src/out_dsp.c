@@ -5,8 +5,9 @@
  * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89var/fw89-test.cfg or
  * /card/fw89-test.cfg:
  *   audio.dsp_decoders = 0
- * Set it to 2 to force DSP decoding for file and video comparisons, 3 to keep MP3's direct output
- * off (doc/mp3-dsp.md).
+ * 1, the default: the DSP synthesizes MP3 and AAC for a Bluetooth SBC headset, the ARM decodes all else
+ * (doc/audiod.md "The output's queue"). 2 decodes on the DSP everywhere, for comparisons, 3 is
+ * that without direct output (doc/mp3-dsp.md), 4 is 1 with direct output to the phone's own outputs.
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
 #include <stdatomic.h>
@@ -28,6 +29,7 @@
 #include "audiod/flac_dsp.h"
 #include "audiod/mp3_dsp.h"
 #include "audiod/service.h"
+#include "lead.h"
 #include "player.h"
 
 static enum audio_output route(unsigned int output) {
@@ -51,7 +53,13 @@ static void o_local(void *ctx, bool on) {
 
 /* Only the output thread accesses this clock. */
 static unsigned wireless;
-static uint64_t next_sample;
+static struct lead lead;
+static atomic_uint sent_until; /* in ms, for the decoder's thread: what was sent is heard until then */
+
+static bool dsp_jobs;     /* the DSP synthesizes for the ARM too: more CPU than Helix takes */
+static bool wired_direct; /* direct output, 25 ms deep, to the phone's own outputs */
+static bool live;
+static bool moving; /* from the DSP's synthesis to the ARM's, on a wireless sink */
 
 static uint64_t now_ns(void) {
 	struct timespec t;
@@ -59,41 +67,90 @@ static uint64_t now_ns(void) {
 	return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
-/* Where the output thread's time goes while the sound goes to Bluetooth, for a phone's log. What
- * the others leave is waiting for the decoder. */
+/* Where the time goes, for a phone's log. On Bluetooth, what the others leave of the output thread's
+ * is waiting for the decoder. */
 static struct {
-	uint64_t since, samples, dsp, queue, idle;
+	uint64_t samples, dsp, queue, idle;
+	uint32_t underruns;
+	unsigned int rate, quiet, queued;
 	struct cpu_snapshot cpu;
 } meter;
 
-enum { METER_MS = 10000, METER_MIN_MS = 1000 };
+enum { LOW_MS = 100, QUIET_REPORTS = 6 };
 
-static void meter_start(void) {
+static void meter_start(unsigned int rate) {
+	struct dsp_info info;
+
 	memset(&meter, 0, sizeof(meter));
-	meter.since = now_ns();
+	meter.rate = rate;
+	dsp_get_info(&info);
+	meter.underruns = info.pcm.underruns;
+	meter.queued = wireless ? 0 : dsp_pcm_queued();
+	lead.gaps = 0;
+	lead.low_ms = UINT32_MAX;
+	dsp_pcm_low_reset();
 	char none[1];
 	cpu_threads(none, sizeof(none));
 	cpu_stats_snapshot(&meter.cpu);
 }
 
-static void meter_report(unsigned min_ms) {
-	unsigned ms = (unsigned)((now_ns() - meter.since) / 1000000);
-	if (ms < min_ms)
-		return;
+static void put_ms(char *s, size_t size, uint32_t ms) {
+	if (ms == UINT32_MAX)
+		snprintf(s, size, "-");
+	else
+		snprintf(s, size, "%lu", (unsigned long)ms);
+}
+
+/* On the phone's own outputs a minute without a gap or a low queue is one line. */
+static void o_report(void *ctx, const struct player_levels *lv) {
 	struct cpu_snapshot cpu;
 	struct cpu_load load = {0};
+	struct dsp_info info;
+	unsigned int quiet = meter.quiet, ms = (unsigned)lv->ms;
+	uint64_t samples = meter.samples + meter.queued;
+	char ring[12], low[12], threads[160];
+
+	(void)ctx;
 	cpu_stats_snapshot(&cpu);
 	cpu_load(&meter.cpu, &cpu, &load);
-	unsigned dsp = meter.dsp / 1000000, queue = meter.queue / 1000000, idle = meter.idle / 1000000;
-	unsigned known = dsp + queue + idle;
-	printf("audiod: bluetooth ms=%u played=%u dsp=%u queue=%u ahead=%u decoder=%u cpu=%u%%\n", ms,
-	        (unsigned)(meter.samples * 500 / wireless), dsp, queue, idle, ms > known ? ms - known : 0,
-	        load.pct);
-	char threads[160];
+	put_ms(ring, sizeof(ring), lv->ring_ms);
+	if (wireless) {
+		unsigned dsp = meter.dsp / 1000000, queue = meter.queue / 1000000, idle = meter.idle / 1000000;
+		unsigned known = dsp + queue + idle;
+
+		put_ms(low, sizeof(low), lead.low_ms);
+		printf("audiod: bluetooth ms=%u played=%u gaps=%lu short=%lu lead=%s dsp=%u queue=%u ahead=%u "
+		       "decoder=%u ring=%s read=%lu cpu=%u%%\n",
+		        ms, (unsigned)(meter.samples * 500 / meter.rate), (unsigned long)lead.gaps,
+		        (unsigned long)lv->shorts, low, dsp, queue, idle, ms > known ? ms - known : 0, ring,
+		        (unsigned long)lv->read_ms, load.pct);
+	} else {
+		dsp_get_info(&info);
+		uint32_t block_us = (uint32_t)((uint64_t)dsp_pcm_block_words() * 500000 / meter.rate);
+		uint32_t gaps = info.pcm.underruns - meter.underruns;
+
+		samples -= dsp_pcm_queued() < samples ? dsp_pcm_queued() : samples;
+		put_ms(low, sizeof(low), lv->direct || info.pcm.low == UINT32_MAX ?
+		                UINT32_MAX : info.pcm.low * block_us / 1000);
+		bool good = !gaps && !lv->shorts && (lv->direct || info.pcm.low >= LOW_MS * 1000u / block_us);
+
+		if (good && quiet && quiet < QUIET_REPORTS) {
+			meter_start(meter.rate);
+			meter.quiet = quiet + 1;
+			return;
+		}
+		printf("audiod: local ms=%u played=%u %s gaps=%lu gap_ms=%lu short=%lu low=%s ring=%s read=%lu "
+		       "cpu=%u%%\n",
+		        ms, (unsigned)(samples * 500 / meter.rate),
+		        lv->direct ? "direct" : live ? "live" : "queue", (unsigned long)gaps,
+		        (unsigned long)(gaps * block_us / 1000 + lv->short_ms), (unsigned long)lv->shorts, low,
+		        ring, (unsigned long)lv->read_ms, load.pct);
+	}
 	cpu_threads(threads, sizeof(threads));
 	if (*threads)
 		printf("audiod: threads %s\n", threads);
-	meter_start();
+	meter_start(meter.rate);
+	meter.quiet = 1;
 }
 
 /*
@@ -115,6 +172,7 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	        .channels = 2,
 	        .output = route(output),
 	        .volume = step,
+	        .depth = live ? 0 : DSP_PCM_DEPTH_MAX,
 	};
 
 	(void)ctx;
@@ -122,8 +180,10 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	wireless = sink_rate();
 	if (wireless) {
-		next_sample = now_ns();
-		meter_start();
+		lead_again(&lead, now_ns(), live ? 0 : LEAD_NS, moving);
+		atomic_store(&sent_until, (unsigned)(lead_until(&lead) / 1000000));
+		moving = false;
+		meter_start(rate);
 		if (rate == wireless)
 			return 0;
 		wireless = 0;
@@ -135,7 +195,37 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 		err = dsp_pcm_start(&c);
 	if (err)
 		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	else
+		meter_start(rate);
 	return err;
+}
+
+static void o_live(void *ctx, bool on) {
+	(void)ctx;
+	live = on;
+}
+
+static size_t o_queued(void *ctx) {
+	(void)ctx;
+	return wireless ? 0 : dsp_pcm_queued();
+}
+
+static uint32_t o_ahead_ms(void *ctx) {
+	(void)ctx;
+	if (wireless) {
+		int32_t left = (int32_t)(atomic_load(&sent_until) - (uint32_t)(now_ns() / 1000000));
+
+		return left > 0 ? (uint32_t)left : 0;
+	}
+	return meter.rate ? dsp_pcm_queued() * 500u / meter.rate : 0;
+}
+
+static size_t o_take_back(void *ctx, size_t max) {
+	(void)ctx;
+	size_t n = wireless ? 0 : dsp_pcm_take_back(max);
+
+	meter.samples -= n < meter.samples ? n : meter.samples;
+	return n;
 }
 
 static size_t o_block(void *ctx) {
@@ -169,15 +259,14 @@ static int bt_granule(const struct dsp_direct_granule *g, unsigned int *cookie, 
 }
 
 static void pace(size_t n) {
-	next_sample += (uint64_t)n * 500000000 / wireless;
-	uint64_t now = now_ns();
-	if (next_sample > now) {
-		nanosleep(&(struct timespec){.tv_nsec = next_sample - now}, NULL);
+	uint64_t now = now_ns(), wait = lead_sent(&lead, now, (uint64_t)n * 500000000 / wireless);
+
+	atomic_store(&sent_until, (unsigned)(lead_until(&lead) / 1000000));
+	if (wait) {
+		nanosleep(&(struct timespec){.tv_nsec = wait}, NULL);
 		meter.idle += now_ns() - now;
-	} else if (now - next_sample > 100000000)
-		next_sample = now;
+	}
 	meter.samples += n;
-	meter_report(METER_MS);
 }
 
 static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
@@ -193,9 +282,12 @@ static int wireless_write(const int16_t *s, size_t n, bool analyzed) {
 
 static int o_write(void *ctx, const int16_t *s, size_t n) {
 	(void)ctx;
-	if (!wireless)
-		return dsp_pcm_write(s, n);
-	return wireless_write(s, n, false);
+	if (wireless)
+		return wireless_write(s, n, false);
+	int err = dsp_pcm_write(s, n);
+	if (!err)
+		meter.samples += n;
+	return err;
 }
 
 static int o_volume(void *ctx, unsigned int step) {
@@ -244,6 +336,8 @@ static int o_direct_start(void *ctx, unsigned int channels, uint16_t gain) {
 		wireless_gain = gain;
 		return wireless == bt_sbc_rate() ? dsp_pcm_bt_start(channels, gain) : -ENOTSUP;
 	}
+	if (!wired_direct)
+		return -ENOTSUP;
 	return dsp_pcm_direct_start(channels, gain);
 }
 
@@ -321,7 +415,10 @@ static int o_direct_granule(void *ctx, const struct dec_direct_granule *g, unsig
 		int n = bt_granule(&dg, cookie, bands);
 		return n > 0 ? wireless_write(bands, n, true) : n;
 	}
-	return dsp_pcm_direct_granule(&dg, cookie);
+	int err = dsp_pcm_direct_granule(&dg, cookie);
+	if (!err)
+		meter.samples += 2 * g->frames;
+	return err;
 }
 
 static int o_direct_end(void *ctx) {
@@ -337,9 +434,16 @@ static int o_direct_end(void *ctx) {
 	return dsp_pcm_direct_end();
 }
 
+static size_t o_direct_left(void *ctx) {
+	(void)ctx;
+	moving = wireless;
+	return wireless && !raw_aac ? dsp_pcm_bt_left() : 0;
+}
+
 static bool o_direct_ready(void *ctx) {
 	(void)ctx;
-	return sink_aac_limit() || ((!sink_rate() || bt_sbc_rate()) && dsp_pcm_direct_ready());
+	return sink_aac_limit() || ((sink_rate() ? bt_sbc_rate() != 0 : wired_direct) &&
+	                                   dsp_pcm_direct_ready());
 }
 
 static int o_direct_gain(void *ctx, uint16_t gain) {
@@ -352,8 +456,6 @@ static int o_direct_gain(void *ctx, uint16_t gain) {
 
 static int o_stop(void *ctx) {
 	(void)ctx;
-	if (wireless)
-		meter_report(METER_MIN_MS);
 	int err = wireless ? o_direct_end(ctx) : dsp_pcm_stop();
 	wireless = 0;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
@@ -712,11 +814,16 @@ static struct player_out_ops dsp_ops = {
         .preferred_rate = sink_rate,
         .local = o_local,
         .direct_eq = o_direct_eq,
-        .direct_flac = true,
         .digital_gain = digital_gain,
         .write = o_write,
         .volume = o_volume,
         .stop = o_stop,
+        .queued = o_queued,
+        .ahead_ms = o_ahead_ms,
+        .take_back = o_take_back,
+        .live = o_live,
+        .back_max = DSP_PCM_DEPTH_MAX * 640u,
+        .report = o_report,
         .midi_bank = o_midi_bank,
         .midi_start = o_midi_start,
         .midi_write = o_midi_write,
@@ -766,8 +873,22 @@ static long flac_frame(void *ctx, const struct dec_flac_frame *f, int16_t *pcm) 
 	};
 
 	(void)ctx;
+	if (!dsp_jobs)
+		return DEC_ERR_UNSUPPORTED;
 	long n = dsp_flac_decode(&d, pcm);
 	return n >= 0 ? n : DEC_ERR_UNSUPPORTED;
+}
+#endif
+
+#if defined(DEC_HAVE_MP3) && defined(FW89_HELIX)
+static int mp3_granule(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned int *cookie) {
+	return dsp_jobs ? dsp_mp3_granule(job, words, pcm, samples, cookie) : -ENOTSUP;
+}
+#endif
+
+#if defined(DEC_HAVE_AAC) && defined(FW89_HELIX)
+static int aac_frame(uint16_t *job, size_t words, int16_t *pcm, size_t samples, unsigned int *cookie) {
+	return dsp_jobs ? dsp_aac_frame(job, words, pcm, samples, cookie) : -ENOTSUP;
 }
 #endif
 
@@ -803,6 +924,7 @@ static void direct_on(long mode) {
 	dsp_ops.direct_gain = o_direct_gain;
 	dsp_ops.direct_ready = o_direct_ready;
 	dsp_ops.direct_end = o_direct_end;
+	dsp_ops.direct_left = o_direct_left;
 }
 
 static void register_dsp_decoders(void) {
@@ -815,6 +937,10 @@ static void register_dsp_decoders(void) {
 #endif
 	bool enabled = mode != 0;
 	dec_set_force_dsp_codecs(mode == 2);
+	dsp_jobs = mode == 2 || mode == 3;
+	wired_direct = mode == 2 || mode == 4;
+	/* Its jobs cost more than decoding on the ARM (doc/audiod.md, "CPU"). */
+	dsp_ops.direct_flac = wired_direct;
 #ifdef DEC_HAVE_FLAC
 	static const struct dec_flac_dsp_ops flac_ops = {.frame = flac_frame};
 
@@ -828,7 +954,7 @@ static void register_dsp_decoders(void) {
 #endif
 #if defined(DEC_HAVE_MP3) && defined(FW89_HELIX)
 	if (enabled && dsp_mp3_available()) {
-		dec_mp3_dsp_init(dsp_mp3_granule);
+		dec_mp3_dsp_init(mp3_granule);
 		if (dec_register(&dec_backend_mp3_dsp) == DEC_OK) {
 			mp3 = " mp3-dsp";
 			direct_on(mode);
@@ -838,7 +964,7 @@ static void register_dsp_decoders(void) {
 #if defined(DEC_HAVE_AAC) && defined(FW89_HELIX)
 	/* AAC-LC as MP3 (D122); HE-AAC and ADIF stay on PacketVideo (D106). */
 	if (enabled && dsp_aac_available()) {
-		dec_aac_dsp_init(dsp_aac_frame);
+		dec_aac_dsp_init(aac_frame);
 		if (dec_register(&dec_backend_aac_dsp) == DEC_OK &&
 		        dec_register(&dec_backend_m4a_dsp) == DEC_OK) {
 			aac = " aac-dsp m4a-dsp";
@@ -854,6 +980,14 @@ static void register_dsp_decoders(void) {
 #ifdef FW89_DEBUG
 void audiod_bench_mode(bool arm_filter, bool force_codec) {
 	dec_set_force_dsp_codecs(force_codec);
+	dsp_jobs = wired_direct = force_codec;
+	/* The bench put functions of its own in. */
+#if defined(DEC_HAVE_MP3) && defined(FW89_HELIX)
+	dec_mp3_dsp_init(mp3_granule);
+#endif
+#if defined(DEC_HAVE_AAC) && defined(FW89_HELIX)
+	dec_aac_dsp_init(aac_frame);
+#endif
 	dsp_ops.fir = arm_filter ? NULL : dsp_fir_upsample;
 }
 #endif

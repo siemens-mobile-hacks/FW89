@@ -31,6 +31,7 @@
 #include "settings/settings.h"
 #include "srt/srt.h"
 #include "tags/tags.h"
+#include "thread.h"
 
 #define PI 3.14159265358979323846
 
@@ -576,6 +577,77 @@ static void test_cache(void) {
 	CHECK(g.r.read(g.r.ctx, buf, 10) < 0);
 	acache_destroy(c);
 	free(data);
+}
+
+struct restore {
+	const char *path;
+	const uint8_t *data;
+	size_t size;
+	unsigned int ms;
+};
+
+static void *restore_file(void *arg) {
+	struct restore r = *(struct restore *)arg;
+
+	sleep_ms(r.ms);
+	int fd = open(r.path, O_WRONLY);
+	CHECK(write(fd, r.data, r.size) == (ssize_t)r.size);
+	close(fd);
+	return NULL;
+}
+
+/* Another program's large read holds the file system for a while before each read of ours: the
+ * read-ahead takes several blocks at once, so that a WAV file still keeps up, and doesn't come back
+ * for every single block while plenty is there. */
+static void behind_hook(void *arg, unsigned int slot, uint64_t off) {
+	(void)slot;
+	(void)off;
+	(*(unsigned int *)arg)++;
+}
+
+static void test_cache_runs(void) {
+	const size_t size = 1 << 20, bs = 8192;
+	uint8_t *data = malloc(size), *buf = malloc(bs);
+	struct acache *c = acache_create(bs, 32, 0);
+	struct acache_file f;
+	struct acache_stats st;
+	unsigned int reads = 0;
+
+	for (size_t i = 0; i < size; i++)
+		data[i] = (uint8_t)(i * 13 + (i >> 11));
+	int fd = open(wpath("runs.bin"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	CHECK(write(fd, data, size) == (ssize_t)size);
+	close(fd);
+	acache_set_hook(c, behind_hook, &reads);
+	CHECK_INT(acache_open(c, 0, wpath("runs.bin"), &f), 0);
+	acache_set_active(c, 0);
+	WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= 28 * bs));
+	CHECK(reads <= 8);
+	for (size_t at = 0; at < size; at += bs) {
+		uint64_t left = size - at - bs, full = left < 24 * bs ? left : 24 * bs;
+
+		CHECK_INT(f.r.read(f.r.ctx, buf, bs), bs);
+		CHECK(!memcmp(buf, data + at, bs));
+		WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= full));
+		CHECK(st.ahead_bytes >= full);
+	}
+	CHECK(reads <= size / bs / 4 + 6);
+	acache_destroy(c);
+
+	/* A read that fails for a moment is no end of the song. */
+	c = acache_create(bs, 32, 0);
+	CHECK_INT(acache_open(c, 0, wpath("runs.bin"), &f), 0);
+	CHECK_INT(truncate(wpath("runs.bin"), 0), 0);
+	pthread_t back;
+	pthread_create(&back, NULL, restore_file, &(struct restore){wpath("runs.bin"), data, size, 250});
+	CHECK_INT(f.r.read(f.r.ctx, buf, bs), bs);
+	CHECK(!memcmp(buf, data, bs));
+	acache_get_stats(c, &st);
+	CHECK(st.retries >= 1);
+	pthread_join(back, NULL);
+	acache_destroy(c);
+	free(data);
+	free(buf);
 }
 
 /* --- Player ---------------------------------------------------------------------------------- */
@@ -1632,6 +1704,73 @@ static void test_player_seek_back(void) {
 	dec_unregister(&ctl_backend);
 }
 
+/* A UI that always has work: what the decoder starts below it stands still until the output thread
+ * lifts it. The UI comes in 8 ms before the decoder has dropped, when the output may already look. */
+static struct {
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool on;
+	int prio;
+	unsigned int held, never;
+} busy_ui = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, false, 0, 0, 0};
+
+int pthread_setschedprio(pthread_t thread, int prio) {
+	bool drops = busy_ui.on && pthread_equal(thread, pthread_self()) && prio < AUDIOD_PRIO_DECODE;
+
+	if (drops)
+		nanosleep(&(struct timespec){.tv_nsec = 8000000}, NULL);
+	pthread_mutex_lock(&busy_ui.mu);
+	busy_ui.prio = prio;
+	pthread_cond_broadcast(&busy_ui.cv);
+	if (drops) {
+		struct timespec end;
+		int err = 0;
+
+		clock_gettime(CLOCK_REALTIME, &end);
+		end.tv_sec += 10;
+		busy_ui.held++;
+		while (busy_ui.prio == prio && !err)
+			err = pthread_cond_timedwait(&busy_ui.cv, &busy_ui.mu, &end);
+		if (err) {
+			busy_ui.never++;
+			busy_ui.on = false; /* the rest of the song without it */
+		}
+	}
+	pthread_mutex_unlock(&busy_ui.mu);
+	return 0;
+}
+
+static void test_player_busy_ui(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player_config pc = {0};
+	struct player *p;
+
+	make_wav("busy.wav", 3.0, 44100, 2);
+	fakeout_init(&fo, 640, true);
+	memset(&ev, 0, sizeof(ev));
+	pthread_mutex_init(&ev.mu, NULL);
+	pc.out = &fakeout_ops;
+	pc.out_ctx = &fo;
+	pc.priorities = true;
+	pc.event = on_event;
+	pc.event_arg = &ev;
+	CHECK_INT(player_create(&pc, &p), 0);
+	busy_ui.on = true;
+	CHECK_INT(player_open(p, 0, wpath("busy.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 60000), 0);
+	busy_ui.on = false;
+	CHECK(busy_ui.held > 20);
+	CHECK_INT(busy_ui.never, 0);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
+static uint32_t headset_full(void *ctx) {
+	(void)ctx;
+	return 250;
+}
+
 static void test_player_realtime(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -1771,6 +1910,30 @@ static void test_player_realtime(void) {
 	player_get_stats(p, &ps);
 	CHECK(hk.done && ps.underruns > 0 && ps.underrun_ms > 200);
 	printf("4 s stall: %u underruns, %u ms of silence\n", ps.underruns, ps.underrun_ms);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* The same while a headset still has sound: the block comes late, not silent. */
+	struct player_out_ops full = fakeout_ops;
+
+	full.ahead_ms = headset_full;
+	fakeout_init(&fo, 640, true);
+	player_ops = &full;
+	p = make_player(&fo, &ev, false, 0);
+	player_ops = &fakeout_ops;
+	memset(&hk, 0, sizeof(hk));
+	hk.at = 4 * 176400;
+	hk.ms = 4000;
+	player_set_read_hook(p, stall_hook, &hk);
+	CHECK_INT(player_open(p, 0, wpath("long.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 30000), 0);
+	player_get_stats(p, &ps);
+	CHECK(hk.done);
+	CHECK_INT(ps.underruns, 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 352800);
+	same_signal(out, 0, 352800, 44100, 2, "stall, headset");
+	free(out);
 	player_destroy(p);
 	fakeout_free(&fo);
 
@@ -3030,6 +3193,10 @@ int main(int argc, char **argv) {
 		test_sink_returns();
 		return check_result("test_audiod ring");
 	}
+	if (argc > 2 && !strcmp(argv[2], "busy-ui")) {
+		test_player_busy_ui();
+		return check_result("test_audiod busy-ui");
+	}
 	test_capture();
 	test_capture_offset();
 	test_out_rate();
@@ -3040,6 +3207,7 @@ int main(int argc, char **argv) {
 	test_volume();
 	test_beep();
 	test_cache();
+	test_cache_runs();
 	dec_register_arm();
 	test_pcm_feed(1);
 	test_pcm_feed(2);

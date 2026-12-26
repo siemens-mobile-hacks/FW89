@@ -106,6 +106,9 @@ def fixtures(work):
     shutil.rmtree(work, ignore_errors=True)
     gen, flac = work / 'gen', work / 'data/flac'
     flac.mkdir(parents=True)
+    # The DSP decodes and plays directly on the phone's own outputs only when told to.
+    (work / 'data/fw89var').mkdir()
+    (work / 'data/fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
     run(['bash', GEN, gen], stdout=subprocess.DEVNULL)
     for f in sorted(gen.glob('flac_*.flac')):
         shutil.copy(f, flac / f.name)

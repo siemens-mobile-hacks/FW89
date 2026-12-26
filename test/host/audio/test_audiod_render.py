@@ -184,14 +184,17 @@ class Render(unittest.TestCase):
         self.assertTrue(44100 <= n < 44100 + 2 * 1152)
         self.assertAlmostEqual(dinfo['off_ms'], n * 1000 / r, delta=1)
         _, _, ref = render(mp3, *model, '--eq', 'bass', '--seek', str(dinfo['off_ms']))
-        tail = x[n:]
+        ref = ref[n - dinfo['off_ms'] * r // 1000:]
+        tail, settled = x[n:], r // 10
         m = min(len(tail), len(ref)) - 1000
         self.assertGreater(m, r)
-        self.assertTrue(np.array_equal(tail[:m], ref[:m]))
+        # The filters start at the first frame played.
+        self.assertTrue(np.allclose(tail[settled:m], ref[settled:m], rtol=0, atol=2))
         dinfo, _, x = render(mp3, *on, '--beep-at', '44100')
         self.assertEqual(dinfo['off_err'], 0)
         n = dinfo['direct']
         _, _, ref = render(mp3, *model, '--seek', str(dinfo['off_ms']))
+        ref = ref[n - dinfo['off_ms'] * r // 1000:]
         tail, beep = x[n:], int(0.14 * r)
         m = min(len(tail), len(ref)) - 1000
         self.assertFalse(np.array_equal(tail[:beep], ref[:beep]))
@@ -202,11 +205,16 @@ class Render(unittest.TestCase):
         self.assertEqual(dinfo['off_err'], 0)
         n = dinfo['direct']
         self.assertTrue(r // 2 <= n < r // 2 + 2 * 1152)
-        _, _, ref = render(mp3, *model, '--seek', str(dinfo['off_ms']))
-        tail = x[n:]
-        m = min(len(tail), len(ref)) - 1000
-        self.assertGreater(m, r)
-        self.assertTrue(np.array_equal(tail[:m], ref[:m]))
+        # No frame is lost or repeated there, nor what the DSP still held for a headset, whose
+        # subbands it makes from 128 frames at a time.
+        _, _, whole = render(mp3, *model)
+        for fifo in ('0', '128'):
+            for at in range(r // 2, r // 2 + 3 * 576, 576):
+                with self.subTest(fifo=fifo, at=at):
+                    dinfo, _, x = render(mp3, *on, '--fifo', fifo, '--unready', f'{at}:{r}')
+                    self.assertEqual(dinfo['off_err'], 0)
+                    self.assertGreater(dinfo['direct'], at - 1)
+                    self.assertTrue(np.array_equal(x[:2 * r], whole[:2 * r]))
         src = WORK / 'directsrc22.wav'
         write_wav(src, 22050, noise(22050, 2, 1, seed=5))
         mp3 = WORK / 'd22.mp3'

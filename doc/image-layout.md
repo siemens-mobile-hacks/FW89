@@ -52,6 +52,9 @@ between the sections, in an order that changes with every new file. The tool sen
 in each area instead (`.fw89.far.*`), whose entries keep their places too. Calls from Thumb to ARM code
 switch by themselves (`--use-blx`).
 
+A table has room for `FAR_SIZE` / 8 entries (tools/sdk/layout.py; 1536 in `.text`). When it is full the
+build stops; a larger size counts at the next build, and only what lay right behind the table moves.
+
 ## Packages
 
 A module larger than an erase block, or nearly, is linked the same way: FFmpeg, the Java VM, the video
