@@ -52,7 +52,7 @@ static bool learned(const char *word) {
 /* next follows prev among the pairs learned: the dictionary has no such pair of its own. */
 static bool paired(const char *prev, const char *next) {
 	struct t9_choices c;
-	t9_next(prev, &c);
+	t9_next(prev, (unsigned char)*prev >= 128, &c);
 	for (unsigned i = 0; i < c.count; i++)
 		if (!strcmp(c.word[i], next))
 			return true;
@@ -83,6 +83,37 @@ static int mode_is(const char *want) {
 	if (!strcmp(s->pill, want) && (hint ? !strcmp(hint, want) : hidden))
 		return 0;
 	printf("editor: FAIL pill \"%s\", # \"%s\", not \"%s\"\n", s->pill, hint ? hint : "", want);
+	return -1;
+}
+
+/* The next word offered first, which the strip marks with an arrow; NULL without one. */
+static const char *offered(lv_obj_t *o) {
+	static char word[64];
+	for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+		lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+		if (lv_obj_is_hidden(c))
+			continue;
+		if (lv_obj_check_type(c, &lv_label_class)) {
+			char *arrow;
+			snprintf(word, sizeof(word), "%s", lv_label_get_text(c));
+			if ((arrow = strstr(word, " →"))) {
+				*arrow = 0;
+				return word;
+			}
+		}
+		const char *found = offered(c);
+		if (found)
+			return found;
+	}
+	return NULL;
+}
+
+/* "none", "any", or the word. */
+static int next_is(const char *want) {
+	const char *got = offered(ui_front()->bodyobj);
+	if (!strcmp(want, "none") ? !got : got && (!strcmp(want, "any") || !strcmp(got, want)))
+		return 0;
+	printf("editor: FAIL offers \"%s\", not \"%s\"\n", got ? got : "", want);
 	return -1;
 }
 
@@ -119,6 +150,12 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (!strcmp(step, "field"))
 		return field(app, arg, argc > 2 ? argv[2] : "") ? 0 : -1;
+	if (!strcmp(step, "forget")) {
+		(void)fw89_t9_delete(NULL); /* the host may have no place for the file */
+		return 0;
+	}
+	if (!strcmp(step, "next"))
+		return next_is(arg);
 	if (!strcmp(step, "mode"))
 		return mode_is(arg);
 	if (!strcmp(step, "line"))

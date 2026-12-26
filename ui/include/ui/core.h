@@ -592,6 +592,8 @@ void ui_editor_build(fw89_screen *s);
 bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
 void ui_editor_free(fw89_screen *s);
+/* Saves the words T9 has learned: s leaves the display (or the phone switches off). */
+void ui_editor_keep_words(fw89_screen *s);
 bool ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);

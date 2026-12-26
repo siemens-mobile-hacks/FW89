@@ -280,7 +280,9 @@ foreach(board el71 s75)
 		${ui_link})
 	add_test(NAME ui.editor.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/editor.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
-	set_tests_properties(ui.editor.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.next_word.${board} COMMAND ${ename} --walk "${FW89_ROOT}/test/ui/next-word.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
+	set_tests_properties(ui.editor.${board} ui.next_word.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"

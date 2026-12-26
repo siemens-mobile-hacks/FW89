@@ -71,16 +71,16 @@ ui editor open
 type 4663
 key 5:900
 key 1
-key right
 ui editor text Good5_
+ui editor next to
 ui editor open
 type 4663
 key star
 ui editor symbol .
 key center
 key 1
-key right
 ui editor text Good._
+ui editor next I
 ui editor open
 type 4663
 key 1
