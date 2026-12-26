@@ -88,7 +88,8 @@ int flashmap_blank_check(uint32_t off);
  */
 int flashmap_freeze(uint32_t timeout_ms);
 
-/* Serialize one apps-area block with freeze. A refused acquire holds nothing. */
+/* Serialize one apps-area block with freeze. Refused after it, and while an operation that timed out
+ * may still run (hal_cfi_settle()). A refused acquire holds nothing. */
 bool flashmap_apps_hold(bool on);
 
 /*
@@ -174,7 +175,8 @@ const char *flashmap_region_name(uint32_t addr);
  * HAL_CFI_EEPROM_RANGES, each even and inside one block of EEFULL), and unlocks their blocks; flashmap_eeprom_word() and flashmap_eeprom_program() write
  * inside them; flashmap_eeprom_close() locks the blocks and closes the window; then
  * flashmap_eeprom_hold(false). Thread only; HAL_CFI_ERR_* codes. Without a hold hook, or with
- * the flash frozen for a power off, HAL_CFI_ERR_REFUSED.
+ * the flash frozen for a power off, HAL_CFI_ERR_REFUSED; HAL_CFI_ERR_BUSY while an operation that
+ * timed out may still run.
  */
 void flashmap_set_hold(void (*hold)(bool on));
 int flashmap_eeprom_hold(bool on);

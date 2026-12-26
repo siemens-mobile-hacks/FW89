@@ -40,10 +40,11 @@
 #define HAL_CFI_ERR_ERASE    (-6)  /* SR5, or AMD DQ5 in an erase */
 #define HAL_CFI_ERR_SEQUENCE (-7)  /* SR4 and SR5, or AMD DQ1: a sequence the chip refused */
 #define HAL_CFI_ERR_REGION   (-8)  /* SR8/SR9: programming-region violation (0x0200 chips) */
-#define HAL_CFI_ERR_TIMEOUT  (-9)  /* not ready within the CFI maximum time */
+#define HAL_CFI_ERR_TIMEOUT  (-9)  /* not ready within the CFI maximum time (hal_cfi_settle()) */
 #define HAL_CFI_ERR_VERIFY   (-10) /* read back differs after a successful program */
 #define HAL_CFI_ERR_REFUSED  (-11) /* outside hal_cfi_writable(): nothing was sent */
-#define HAL_CFI_ERR_BUSY     (-12) /* the crash writer: another operation didn't end in time */
+#define HAL_CFI_ERR_BUSY     (-12) /* an operation that timed out may still run, or, for the crash
+                                    * writer, another one didn't end in time */
 #define HAL_CFI_ERR_DIRTY    (-13) /* the crash writer: the range isn't blank (or only clears bits) */
 
 /* Status register bits. */
@@ -272,5 +273,13 @@ HAL_CFI_FN const struct hal_cfi_chip *hal_cfi_exit_chip(uint32_t *start, uint32_
 
 /* Number of operations so far during which a partition was out of read-array mode. */
 HAL_CFI_FN uint32_t hal_cfi_busy_count(void);
-/* Non-zero while an operation keeps a partition out of read-array mode. */
+/* Non-zero while an operation keeps a partition out of read-array mode: also after one timed out,
+ * until hal_cfi_settle() finds it ended. */
 HAL_CFI_FN int hal_cfi_busy(void);
+/*
+ * After HAL_CFI_ERR_TIMEOUT the chip may still be working: its reads would give status words, not
+ * data. Every command of this driver is then refused with HAL_CFI_ERR_BUSY until the operation has
+ * ended or the phone restarts. One look: 0 the flash can be used (and reads array data),
+ * HAL_CFI_ERR_BUSY it cannot. Under the lock that serializes the flash's writers.
+ */
+HAL_CFI_FN int hal_cfi_settle(void);

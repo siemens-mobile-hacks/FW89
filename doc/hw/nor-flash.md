@@ -135,6 +135,17 @@ At switch-off and restart, `power.c` calls `flashmap_freeze()` before the PMIC: 
 erase or program under way (at most 5 s) and refuses every later one. The log says
 `power: flash writes stopped (waited N ms)`.
 
+**An operation that outlasts its time limit** (twice the chip's maximum, at least 10 ms for a program
+and 10 s for an erase) may still be running, and its partition then gives status words instead of
+data. The driver leaves the chip as it is and marked busy: every later command, on any chip, is
+refused with `HAL_CFI_ERR_BUSY`, `/data` reads fail with `EBUSY`, and the installer and the EEPROM
+writer get no access, until one look (`hal_cfi_settle()`, at the start of each) finds the operation
+ended. Without that the phone has to restart, which resets the flash. A write buffer that the chip
+never gave always needs the restart: it may still take the next word as a word count. The stock waits
+without a limit and stops the phone at an error (EL71v45 A12F4648, A12F49E8,
+flash_check_status_or_exit A12F4A1C). On the SGOLD the storage takes no writes after any failed
+operation until a restart.
+
 ### Skipping erased blocks
 
 A 256 KiB erase takes about a second (fact 4), so erasing all of the EL71's 157 data blocks takes

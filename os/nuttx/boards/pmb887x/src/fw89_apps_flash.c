@@ -15,6 +15,7 @@
 
 #include <board.h>
 #include <hal/cfi.h>
+#include <hal/os.h>
 #include <platform/apps_area.h>
 #include <platform/flashmap.h>
 #include <platform/memprot.h>
@@ -184,9 +185,17 @@ static int to_errno(int err) {
 			return -EACCES;
 		case HAL_CFI_ERR_TIMEOUT:
 			return -ETIMEDOUT;
+		case HAL_CFI_ERR_BUSY:
+			return -EBUSY;
 		default:
 			return -EIO;
 	}
+}
+
+/* The packages in the block's partition can't run or be read until the chip is ready again. */
+static void wait_settled(void) {
+	for (unsigned ms = 0; ms < 5000 && hal_cfi_settle(); ms += 10)
+		hal_msleep(10);
 }
 
 /* One block's program (SRC) or erase, with the driver's window open for that block only. */
@@ -213,6 +222,8 @@ static int one_block(const struct hal_cfi_chip *c, uint32_t block, uint32_t size
 #endif
 	if (!err)
 		err = src ? hal_cfi_program(c, addr, src, len) : hal_cfi_erase(c, block);
+	if (err == HAL_CFI_ERR_TIMEOUT)
+		wait_settled();
 	int lock = hal_cfi_lock(c, block);
 #if FW89_IMAGE_HAS_S75
 	/* The data is written either way: an unprotected sector is only reported. */

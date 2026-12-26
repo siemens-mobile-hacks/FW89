@@ -227,6 +227,8 @@ HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_stock_sector(
 HAL_RAMFUNC int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector) {
 	if (!cfi_amd_stock_sector(chip, sector))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	write_dyb(sector, DYB_CLEAR);
 	return cfi_amd_protected(sector) ? HAL_CFI_ERR_LOCKED : 0;
 }
@@ -241,6 +243,8 @@ HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_apps_sector(
 HAL_RAMFUNC int hal_cfi_apps_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect) {
 	if (!cfi_amd_apps_sector(chip, sector))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	write_dyb(sector, protect ? DYB_SET : DYB_CLEAR);
 	return cfi_amd_protected(sector) == protect ? 0 : HAL_CFI_ERR_LOCKED;
 }
@@ -255,6 +259,8 @@ HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_exit_sector(
 HAL_RAMFUNC int cfi_exit_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect) {
 	if (!cfi_amd_exit_sector(chip, sector))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	write_dyb(sector, protect ? DYB_SET : DYB_CLEAR);
 	return cfi_amd_protected(sector) == protect ? 0 : HAL_CFI_ERR_LOCKED;
 }
@@ -372,7 +378,7 @@ HAL_RAMFUNC int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uin
 		if (r == 0 && elapsed >= min_busy_us)
 			return 0;
 		if (r && elapsed > timeout_us + min_busy_us)
-			return cfi_amd_fail(sector, addr, HAL_CFI_ERR_TIMEOUT);
+			return HAL_CFI_ERR_TIMEOUT;
 		if (sleep && elapsed > 2000)
 			hal_msleep(1);
 	}

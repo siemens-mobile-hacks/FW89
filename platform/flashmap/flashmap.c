@@ -597,7 +597,7 @@ bool flashmap_apps_hold(bool on) {
 		return false;
 	if (on) {
 		hal_mutex_lock(&g_op_lock);
-		if (!g_frozen)
+		if (!g_frozen && !hal_cfi_settle())
 			return true;
 	}
 	hal_mutex_unlock(&g_op_lock);
@@ -670,10 +670,11 @@ int flashmap_eeprom_hold(bool on) {
 			return HAL_CFI_ERR_REFUSED;
 		g_hold(true);
 		hal_mutex_lock(&g_op_lock);
-		if (g_frozen) {
+		int err = g_frozen ? HAL_CFI_ERR_REFUSED : hal_cfi_settle();
+		if (err) {
 			hal_mutex_unlock(&g_op_lock);
 			g_hold(false);
-			return HAL_CFI_ERR_REFUSED;
+			return err;
 		}
 		return 0;
 	}

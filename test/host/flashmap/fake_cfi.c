@@ -249,6 +249,10 @@ int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t addr) {
 	return 1;
 }
 
+int hal_cfi_settle(void) {
+	return 0;
+}
+
 _Noreturn void hal_panic(const char *fmt, ...) {
 	va_list ap;
 	va_start(ap, fmt);

@@ -91,6 +91,8 @@ static int to_errno(int err) {
 			return -EACCES;
 		case HAL_CFI_ERR_TIMEOUT:
 			return -ETIMEDOUT;
+		case HAL_CFI_ERR_BUSY:
+			return -EBUSY;
 		default:
 			return -EIO;
 	}
@@ -145,7 +147,10 @@ static int copy(struct data_mtd *d, uint32_t off, uint8_t *buf, size_t len) {
 			return err;
 	}
 	take(d);
-	int err = flashmap_read(off, buf, len);
+	/* Under the lock only an operation that timed out can leave the chip busy. */
+	int err = hal_cfi_settle();
+	if (!err)
+		err = flashmap_read(off, buf, len);
 	give(d);
 	return err;
 }

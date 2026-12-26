@@ -62,8 +62,8 @@ HAL_CFI_FN void cfi_amd_erase_start(uint32_t sector);
 /*
  * Waits with IRQ enabled until the operation at addr (an address in its bank) ends and min_busy_us
  * has passed since start: 0, HAL_CFI_ERR_PROGRAM or HAL_CFI_ERR_ERASE (DQ5, erase true),
- * HAL_CFI_ERR_SEQUENCE (write-buffer abort, DQ1) or HAL_CFI_ERR_TIMEOUT; after an error the chip
- * is reset to reading array data.
+ * HAL_CFI_ERR_SEQUENCE (write-buffer abort, DQ1), after which the chip is reset to reading array
+ * data, or HAL_CFI_ERR_TIMEOUT, after which it may still be busy.
  */
 HAL_CFI_FN int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
         uint32_t min_busy_us, bool erase, bool sleep);

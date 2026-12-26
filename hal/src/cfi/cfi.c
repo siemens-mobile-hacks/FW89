@@ -55,6 +55,15 @@ static uint32_t g_min_busy_us;
 static volatile uint32_t g_busy_count;
 static volatile int g_busy;
 
+/* The operation that outlasted its time limit (STUCK_POLL), or a write buffer the chip never gave
+ * (STUCK_RESET: it may still wait for the buffer's word count, so nothing more may be sent). */
+enum { STUCK_NONE, STUCK_POLL, STUCK_RESET };
+static struct {
+	uint8_t state;
+	bool amd, erase;
+	uint32_t sector, addr;
+} g_stuck;
+
 static HAL_ALWAYS_INLINE uint32_t irq_mask(void) {
 	return cfi_irq_mask();
 }
@@ -441,23 +450,48 @@ HAL_RAMFUNC static uint16_t wait_ready(
 	}
 }
 
-/* Ends an operation: clears the status register's errors and returns to read-array mode. */
+/* Ends an operation: clears the status register's errors and returns to read-array mode. One that
+ * timed out may still be in progress: the chip stays marked busy until hal_cfi_settle() sees it
+ * ready. */
 HAL_RAMFUNC static int finish(uint32_t addr, uint16_t sr) {
-#ifdef CFI_S66
-	/* A timed-out Intel operation may still be in progress. Leave busy
-	 * asserted so the S66 MTD quarantines the chip until reset. */
-	if (!(sr & HAL_CFI_SR_READY))
+	if (!(sr & HAL_CFI_SR_READY)) {
+		g_stuck.amd = false;
+		g_stuck.addr = addr;
+		g_stuck.state = STUCK_POLL;
 		return HAL_CFI_ERR_TIMEOUT;
-#endif
-	int err = sr & HAL_CFI_SR_READY ? hal_cfi_decode_status(sr) : HAL_CFI_ERR_TIMEOUT;
+	}
+	int err = hal_cfi_decode_status(sr);
 	uint32_t s = irq_mask();
 
 	if (err)
 		put(addr, CMD_CLEAR_STATUS);
 	put(addr, CMD_READ_ARRAY);
 	irq_restore(s);
+	g_stuck.state = STUCK_NONE;
 	g_busy = 0;
 	return err;
+}
+
+HAL_RAMFUNC int hal_cfi_settle(void) {
+	if (g_stuck.state == STUCK_NONE)
+		return 0;
+	if (g_stuck.state == STUCK_RESET)
+		return HAL_CFI_ERR_BUSY;
+	if (g_stuck.amd) {
+		if (cfi_amd_poll(g_stuck.sector, g_stuck.addr, g_stuck.erase) == 1)
+			return HAL_CFI_ERR_BUSY;
+		g_stuck.state = STUCK_NONE;
+		g_busy = 0;
+		return 0;
+	}
+	uint32_t s = irq_mask();
+	put(g_stuck.addr, CMD_READ_STATUS);
+	uint16_t sr = get(g_stuck.addr);
+	irq_restore(s);
+	if (!(sr & HAL_CFI_SR_READY))
+		return HAL_CFI_ERR_BUSY;
+	finish(g_stuck.addr, sr);
+	return 0;
 }
 
 HAL_RAMFUNC static void busy_begin(void) {
@@ -677,6 +711,8 @@ HAL_RAMFUNC int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t add
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	if (amd(chip))
 		return cfi_amd_protected(start);
 	uint32_t s = irq_mask();
@@ -699,6 +735,8 @@ HAL_RAMFUNC static int lock_command(
 			return HAL_CFI_ERR_REFUSED;
 		start = at & ~1u;
 	}
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	if (amd(chip))
 		return confirm == CMD_CONFIRM && cfi_amd_protected(start) ? HAL_CFI_ERR_LOCKED : 0;
 	busy_begin();
@@ -737,6 +775,14 @@ HAL_RAMFUNC static int amd_finish(const struct hal_cfi_chip *chip, uint32_t sect
 	int err = cfi_amd_wait(sector, addr, hal_stm_us(),
 	        erase ? erase_timeout_us(chip) : program_timeout(chip), g_min_busy_us, erase, erase);
 
+	if (err == HAL_CFI_ERR_TIMEOUT) {
+		g_stuck.amd = true;
+		g_stuck.erase = erase;
+		g_stuck.sector = sector;
+		g_stuck.addr = addr;
+		g_stuck.state = STUCK_POLL;
+		return err;
+	}
 	g_busy = 0;
 	return err;
 }
@@ -749,6 +795,8 @@ HAL_RAMFUNC int hal_cfi_program_word(
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(addr, 2))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	int err;
 	busy_begin();
 	if (amd(chip)) {
@@ -810,13 +858,8 @@ HAL_RAMFUNC static int program_chunk(
 	g_last_sr = sr;
 	g_last_us = 0;
 	if (!(sr & HAL_CFI_SR_READY)) {
-#ifdef CFI_S66
+		g_stuck.state = STUCK_RESET;
 		irq_restore(s);
-#else
-		put(addr, CMD_READ_ARRAY);
-		irq_restore(s);
-		g_busy = 0;
-#endif
 		return HAL_CFI_ERR_TIMEOUT;
 	}
 	put(addr, (uint16_t)(words - 1));
@@ -863,6 +906,8 @@ HAL_RAMFUNC int hal_cfi_program(
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(addr, (uint32_t)len))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	while (len) {
 		uint32_t room = chip->buffer_size - (addr & (chip->buffer_size - 1u));
 		uint32_t n = len < room ? (uint32_t)len : room;
@@ -886,6 +931,8 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	busy_begin();
 	if (amd(chip)) {
 		cfi_amd_erase_start(start);
@@ -950,6 +997,8 @@ HAL_RAMFUNC int hal_cfi_blank_check(const struct hal_cfi_chip *chip, uint32_t ad
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;
+	if (hal_cfi_settle())
+		return HAL_CFI_ERR_BUSY;
 	busy_begin();
 	uint32_t s = irq_mask();
 	put(start, CMD_CLEAR_STATUS);
