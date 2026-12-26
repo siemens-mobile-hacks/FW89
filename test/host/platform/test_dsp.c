@@ -326,9 +326,11 @@ void hal_mutex_unlock(hal_mutex_t *m) {
 	(void)m;
 	if (!fake.restart_after_refusal)
 		return;
+	fake.restart_after_refusal = false; /* dsp_get_info() has a lock of its own */
 	dsp_get_info(&i);
+	fake.restart_after_refusal = !i.hung;
 	if (i.hung) {
-		fake.restart_after_refusal = fake.rejects = false;
+		fake.rejects = false;
 		CHECK_INT(dsp_power_hold(), 0);
 		dsp_power_release();
 	}
