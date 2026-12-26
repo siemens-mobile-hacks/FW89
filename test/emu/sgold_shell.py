@@ -64,8 +64,8 @@ GOLDENS = {
     'me75': '4448d0e0b12111a1c425402355bc69343404024e781e764bdd63963215f6bac3',
     's65': 'd281fd358964934299afd01aaaaa20791405bb8102c7f27fffe4ae552e4d9832',
     's66': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
-    'menu': 'd4fba33a21667665efcd226cead11e8b98868152520b44da381b35edd6f535b2',
-    'bottom': 'dc88ec03b54dc176d07c646e3386f4ebeb78d61baef4f50ed33fc7e814aaf756',
+    'menu': '16b2fee93e4d10b85c46d87a9bcf57eb7c4732fb075a9a4ba6a26e6dc4ad4387',
+    'below': '86bfe2d38dbfa4780f9375c7ab3ba9389459e6d1b50ac8dd6db8892b88bf1bfa',
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
@@ -213,10 +213,10 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
                 if payload:
                     wait(con, 'light: on', con.text().index('light: off'))
                 compare(name, path, 'menu', profile)
-            press('up', 'menu')
-            if step == 0:
-                compare(name, path, 'bottom', profile)
             press('down', 'menu')
+            if step == 0:
+                compare(name, path, 'below', profile)
+            press('up', 'menu')
             # The 3x4 launcher (ccc199be): About is first under * (Other).
             press('kp_multiply', 'menu')
             press('kp_enter', 'about/info')
@@ -225,7 +225,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
             if (step + 1) % 10 == 0:
                 print(f'navigation: {name} {step + 1}/{cycles}', flush=True)
         press('kp_enter', 'menu')
-        press('down', 'menu')
+        press('right', 'menu')  # from Other to Files, which the shell doesn't have
         press('kp_enter', r'menu\+toast')
         wait(con, f'ui: shown menu keys {count}\\b')
         press('f4', 'home')

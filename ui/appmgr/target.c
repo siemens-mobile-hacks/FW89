@@ -72,7 +72,7 @@ static const struct {
 static bool page_here(unsigned i) {
 	if (pages[i].needs != ALWAYS && CABLE_IMAGE)
 		return false;
-	return pages[i].needs != BLUETOOTH || fw89_bluetooth_supported();
+	return pages[i].needs != BLUETOOTH || (!UI_SHELL_ONLY && fw89_bluetooth_supported());
 }
 
 const struct fw89_settings_page *fw89_settings_page_at(unsigned index) {
@@ -144,7 +144,8 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 	memset(out, 0, sizeof(*out));
 	out->icon = FW89_ICON_NONE;
 	if ((s = fw89_target_is(t->id, FW89_TARGET_NUMBER))) {
-		bool known = fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
+		bool known = !UI_SHELL_ONLY &&
+		             fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
 		if (!known)
 			snprintf(out->name, sizeof(out->name), "%s", s);
 		out->icon = known ? FW89_ICON_USER : FW89_ICON_DEVICE_MOBILE;

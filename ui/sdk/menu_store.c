@@ -14,6 +14,12 @@
 #include "menu_store.h"
 #include "target_file.h"
 
+#ifdef FW89_SGOLD_SHELL
+#define NO_FILES 1
+#else
+#define NO_FILES 0
+#endif
+
 static const char *const defaults[FW89_MENU_PLACES] = {
         "app:contacts", "app:developer", "app:browser",
         "app:camera", "app:messages", "app:market",
@@ -62,7 +68,7 @@ static int file(char path[128]) {
 
 static void load(void) {
 	char path[128];
-	if (loaded)
+	if (loaded || NO_FILES)
 		return;
 	loaded = true;
 	unread = 0;
@@ -104,6 +110,8 @@ static int save(const struct place *p) {
 
 int menu_store_set(const struct menu_change *c, unsigned n) {
 	struct place next[FW89_MENU_PLACES] = {0};
+	if (NO_FILES)
+		return -ENOSYS;
 	load();
 	if (unread)
 		return unread;
@@ -139,6 +147,8 @@ int menu_store_set(const struct menu_change *c, unsigned n) {
 
 int menu_store_reset(void) {
 	char path[128];
+	if (NO_FILES)
+		return 0;
 	load();
 	bool any = unread;
 	for (unsigned i = 0; i < FW89_MENU_PLACES; i++)

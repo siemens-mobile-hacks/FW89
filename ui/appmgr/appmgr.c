@@ -1436,7 +1436,8 @@ static bool sim_menu_any(void) {
 static bool other_before(const struct fw89_app_def *a, const struct fw89_app_def *b) {
 	if (!strcmp(a->id, "about") || !strcmp(b->id, "about"))
 		return !strcmp(a->id, "about");
-	int d = fw89_collate(fw89_app_menu_name(a), fw89_app_menu_name(b));
+	const char *na = fw89_app_menu_name(a), *nb = fw89_app_menu_name(b);
+	int d = UI_SHELL_ONLY ? strcmp(na, nb) : fw89_collate(na, nb);
 	return d ? d < 0 : strcmp(a->id, b->id) < 0;
 }
 
