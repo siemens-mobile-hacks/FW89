@@ -105,16 +105,26 @@ void fw89_settings_page_where(const char *id, char *buf, size_t len) {
 
 /* --- Looking one up --------------------------------------------------------------------------- */
 
+/* snprintf's formatting costs more than the copy, and the menu does a dozen each time it opens. */
+static void copy(char *out, size_t len, const char *s) {
+	size_t n = strnlen(s, len - 1);
+	memcpy(out, s, n);
+	out[n] = 0;
+}
+
 const char *fw89_app_menu_name(const struct fw89_app_def *def) {
 	return ui_tr(!strcmp(def->id, "music")   ? "ui.mediaplayer"
 	             : !strcmp(def->id, "files") ? "ui.explorer"
 	                                         : def->name);
 }
 
-/* While packages are written the store answers as if nothing were installed. */
+/* The store's index first: the menu asks for every tile each time it opens. While packages are
+   written the index answers as if nothing were installed, and the file says EBUSY. */
 static bool package_there(const struct fw89_app_def *stub) {
 	char path[64];
 	struct stat st;
+	if (fw89_store_find(stub->id) >= 0)
+		return true;
 	snprintf(path, sizeof(path), "/app/bin/%s.elf", stub->id);
 	return !stat(path, &st) || errno == EBUSY;
 }
@@ -123,7 +133,7 @@ static void look_app(const char *id, struct fw89_target_look *out) {
 	const struct fw89_app_def *def = ui_image_app(id);
 	out->app = id;
 	if (def) {
-		snprintf(out->name, sizeof(out->name), "%s", fw89_app_menu_name(def));
+		copy(out->name, sizeof(out->name), fw89_app_menu_name(def));
 		out->icon = def->icon;
 		out->missing = def->create == ui_package_create && !package_there(def);
 		return;
@@ -274,8 +284,8 @@ bool fw89_menu_get(unsigned place, struct fw89_target *out) {
 		out->id[0] = out->name[0] = 0;
 		return false;
 	}
-	snprintf(out->id, sizeof(out->id), "%s", id);
-	snprintf(out->name, sizeof(out->name), "%s", name);
+	copy(out->id, sizeof(out->id), id);
+	copy(out->name, sizeof(out->name), name);
 	return true;
 }
 
