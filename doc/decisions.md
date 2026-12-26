@@ -1724,3 +1724,12 @@ points by network: such a table ages, and a wrong entry is harder to notice than
 
 As in the stock, a call is answered after 11 s with a wired headset plugged in, and only when the setting is on
 (it is off by default). A Bluetooth headset has its own button for that.
+
+## D179. The radio goes off first, and an empty battery waits less for it
+
+At every switch-off the radio stops before Bluetooth and the files: the transmitter is the battery's heaviest
+load. The network gets the stock's 5 s to answer the detach, but 2 s when the battery is empty, because every
+burst until then may be the one that the battery collapses in, before the files are saved.
+
+The empty voltage follows the middle one of the last three drops in transmit bursts. The stock takes the last
+one, which lets a single wrong reading at the end of a call stay in force.

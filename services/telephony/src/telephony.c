@@ -703,6 +703,7 @@ int telephony_access_keep(const struct telephony_access *a) {
 #define DSP_RETRY_MS 10000u
 static uint64_t dsp_retry_ms;
 static atomic_bool dsp_retry_off; /* the radio was switched by hand: not tried again */
+static atomic_bool switched_off;  /* telephony_radio_off() */
 
 int telephony_radio_user(bool on) {
 	int ret;
@@ -818,6 +819,11 @@ int telephony_radio(bool on) {
 	return l1_radio(on);
 }
 
+int telephony_radio_off(uint32_t detach_ms) {
+	atomic_store(&switched_off, true);
+	return l1_radio_off(detach_ms);
+}
+
 bool telephony_radio_on(void) {
 	return l1_radio_on();
 }
@@ -843,7 +849,8 @@ static void dsp_restarted(void *ctx, enum dsp_restart_event event, enum dsp_rest
 }
 
 static int dsp_retry(void) {
-	if (atomic_exchange(&dsp_retry_off, false) || !dsp_retry_ms || l1_radio_on()) {
+	if (atomic_exchange(&dsp_retry_off, false) || atomic_load(&switched_off) || !dsp_retry_ms ||
+	        l1_radio_on()) {
 		dsp_retry_ms = 0;
 		return -1;
 	}
@@ -868,7 +875,7 @@ int telephony_dsp_poll(void) {
 
 	if (event < 0)
 		return dsp_retry();
-	if (!l1_radio_on()) {
+	if (!l1_radio_on() || atomic_load(&switched_off)) {
 		dsp_event = -1;
 		return dsp_retry();
 	}
@@ -877,7 +884,7 @@ int telephony_dsp_poll(void) {
 	fflush(stdout);
 	atomic_store(&dsp_retry_off, false);
 	int off = l1_radio(false);
-	int on = l1_radio(true);
+	int on = atomic_load(&switched_off) ? -ESHUTDOWN : l1_radio(true);
 
 	/* The restart that the layer's stop or start made is part of this one. */
 	dsp_event = -1;

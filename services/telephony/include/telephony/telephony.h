@@ -16,6 +16,10 @@ bool telephony_call_live(void);
  * "off" and calls refused; or started again, and the stack searches for the network. 0 or a
  * negative errno (-ENOTCONN: layer 1 never started). Not kept: the setting below is the user's. */
 int telephony_radio(bool on);
+/* For a switch-off: off for good, a restart of the DSP doesn't turn it on again. The network gets
+ * at most detach_ms (up to 5000) to answer the detach; returns within detach_ms + 2 s whatever
+ * layer 1 does: 0, or -EIO when it didn't stop. */
+int telephony_radio_off(uint32_t detach_ms);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
 void telephony_radio_timing(void);

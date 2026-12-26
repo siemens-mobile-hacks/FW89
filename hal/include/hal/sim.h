@@ -96,7 +96,8 @@ void hal_sim_clock_start(void);
  * line and the supply off, the interface off. */
 void hal_sim_off(void);
 /* The contacts alone, in the stock's crash order (doc/hw/exit-crashlog.md fact 28): no PMIC access, so
- * the supply stays. False, and nothing written, when the interface is off. */
+ * the supply stays. A module whose clock is stopped gets it back first. False when the interface is off
+ * or its clock doesn't come. */
 bool hal_sim_crash_off(void);
 /* As hal_sim_off(), also inhibit later supply enables and verify the card rail off for restart. */
 int hal_sim_prepare_reset(void);
