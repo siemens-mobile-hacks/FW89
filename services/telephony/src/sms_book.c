@@ -251,6 +251,46 @@ int sms_book_init(uint32_t *ids, uint32_t *newest) {
 	return rc;
 }
 
+bool sms_book_whole(unsigned slot) {
+	return entries[slot].next != 0;
+}
+
+static bool loose_with(const uint8_t *records, const struct item *items, const uint8_t *set,
+        unsigned first, unsigned i) {
+	if (set[first] != first + 1 || !same_set(records, items, first, i))
+		return false;
+	/* The same part twice: the sender used the reference again for another message. */
+	for (unsigned k = first; k < i; k++)
+		if (set[k] == first + 1 && items[k].parts.part == items[i].parts.part)
+			return false;
+	return true;
+}
+
+int sms_book_loose(uint8_t set[SMS_DAT_SLOTS]) {
+	memset(set, 0, SMS_DAT_SLOTS);
+	struct sms_dat *dat = malloc(sizeof(*dat));
+	struct item *items = calloc(SMS_DAT_SLOTS, sizeof(*items));
+	int rc = dat && items ? snapshot(dat, false) : -ENOMEM;
+	if (!rc) {
+		bool joined[SMS_DAT_SLOTS] = {false};
+		for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
+			if (entries[i].next)
+				joined[i] = joined[entries[i].next - 1] = true;
+		for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
+			if (joined[i] || dat->slots[i][2] != 3 || !describe(dat->slots[i], &items[i]) ||
+			        items[i].parts.total < 2)
+				continue;
+			unsigned first = 0;
+			while (first < i && !loose_with(dat->slots[0], items, set, first, i))
+				first++;
+			set[i] = (uint8_t)(first + 1);
+		}
+	}
+	free(items);
+	free(dat);
+	return rc;
+}
+
 static int get_record(unsigned slot, struct telephony_sms *msg, uint8_t *copy, unsigned count) {
 	int fd = open(SMS_DAT_PATH, O_RDONLY);
 	if (fd < 0)

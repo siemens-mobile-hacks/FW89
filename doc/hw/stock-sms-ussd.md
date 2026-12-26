@@ -58,6 +58,8 @@ The tests run in this order; the first match decides (A0D9F1A4, reached from A0D
 | 1.21 | No class, class 3, status reports: preferred storage, then the other one | A0E2FC2E, A0E2FC04 | read |
 | 1.22 | Preferred storage: setting A8EFA453, 1 = SIM first, else phone first. The phone holds 100 | A0E2FBEC, A0E2FBF8, A0D41FB8 | read |
 | 1.23 | AT+CNMI routing can send messages to the PC instead (not stored, except class 2). Off by default | A0D41C36, A0913962, A09144D4 | read; default inferred |
+| 1.53 | A long message is announced once, when no part is missing any more; one that stays incomplete is never announced | A00ACAF6 (`OpSmsDev_StoreFragment`), A00C59E2, A00C52DC | read |
+| 1.54 | The parts of a long class 0 message aren't joined: each is shown for itself, one after the other | A05C171A, A09C4182, A09C4278 | read |
 
 ### Replacing
 

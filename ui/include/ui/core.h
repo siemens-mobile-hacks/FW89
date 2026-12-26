@@ -760,11 +760,12 @@ void ui_app_pause_front(void);
 void ui_notice_show(const char *title, const char *text);
 /* The same, after a call, and in place of the one still unread with this title (a ui_tr() text). */
 void ui_notice_replace(const char *title, const char *text);
-/* The left softkey of the notice with this title: it closes and run() goes on. LABEL is a
-   translation too. */
-void ui_notice_action(const char *title, const char *label, void (*run)(void));
-bool ui_notice_unread(const char *title);
 void ui_notice_close(const char *title);
+/* One the caller keeps until the user closes it, when read() runs, before run(): shown once more
+   with the same read() it takes the new text. After a call. LABEL is the left softkey's, or NULL; it
+   and TITLE are translations. False: no room now. */
+bool ui_notice_keep(const char *title, const char *text, const char *label, void (*run)(void),
+        void (*read)(void));
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);

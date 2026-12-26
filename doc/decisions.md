@@ -1785,3 +1785,38 @@ playing. It makes switching the radio off up to 46 ms longer. [hw/gsm-l1-dsp.md]
 The writer sleeps until the last byte has gone. Returning at once would let the encoder go on meanwhile, but
 other threads use that time already, and it needs a second buffer and errors that arrive later.
 [hw/bluetooth.md](hw/bluetooth.md)
+
+## D191. What wasn't read is kept on /data
+
+Missed calls, alarms and reminders are told again at each start until their notice was closed. They are in one
+small file on `/data`, written on a change only; the stock's marks are in the EEPROM, which FW89 doesn't write.
+There is room for 16 alarms and reminders, and more are only counted. [ui/README.md](ui/README.md#missed)
+
+## D192. After a time without power FW89 looks back three days
+
+Alarms and reminders that were due meanwhile are told as missed, of a repeating one the last time only. Three
+days cover a weekend with an empty battery; a longer list would say little. [ui/README.md](ui/README.md#missed)
+
+## D193. The automatic keypad lock comes under a notice too
+
+As on the stock, a notice or an error on the idle screen doesn't keep the keys unlocked. A ringing call, an alarm
+and an open editor do hold the lock off; it comes once the idle screen is back.
+[powerd.md](powerd.md), [hw/keypad.md](hw/keypad.md)
+
+## D194. A number keeps its pauses, and its tones follow the answer
+
+A pause is `p`, or `w` where the source had a wait; both are 3 s, the stock's pause. The tones go out once the
+called party has answered, and everything but the call goes by the number alone. The stock writes a pause as
+`+`, which other phones don't read, and its vCard import runs the tones into the number.
+[ui/README.md](ui/README.md#pauses-and-tones)
+
+## D195. A long message that stays incomplete is told after a minute
+
+A whole one has one notice, as on the stock, which never tells of an incomplete one. FW89 does, once, 60 s after
+the last part that came: the parts follow each other within some 10 s, and what the network sends again takes
+minutes. [gsm.md](gsm.md#messages)
+
+## D196. A full calendar deletes past events only when asked
+
+A new event in a full calendar offers to delete those that are over; repeating ones stay. Nothing is deleted
+without that answer. [ui/README.md](ui/README.md#organizer-apps)

@@ -1233,17 +1233,22 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 				flash_message();
 				return;
 			}
-			struct fw89_sms newest;
-			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
+			/* The newest are first; before it can be parts of a long one that isn't told yet. */
+			struct fw89_sms msg;
+			unsigned i = 0;
+			int err;
+			while (!(err = fw89_sms_get(i, &msg)) && msg.id > ev.u.sms.id)
+				i++;
+			if (!err && msg.id == ev.u.sms.id && msg.unread) {
 				ui_message_new(true);
 				char name[64], text[160];
-				bool known = fw89_contact_find(newest.number, name, sizeof(name), NULL) > 0 &&
-				             fw89_sms_named(newest.id) == 0;
+				bool known = fw89_contact_find(msg.number, name, sizeof(name), NULL) > 0 &&
+				             fw89_sms_named(msg.id) == 0;
 				/* A sender without a name in the contacts: the number, or the name it sent. */
 				snprintf(text, sizeof(text), "%s\n%s", ui_tr("messages.received"),
-				        known               ? name
-				        : newest.number[0] ? newest.number
-				                           : ui_tr("ui.call_anonymous"));
+				        known           ? name
+				        : msg.number[0] ? msg.number
+				                        : ui_tr("ui.call_anonymous"));
 				ui_toast_show(text, FW89_ICON_ENVELOPE_SIMPLE);
 				ui_ring_message();
 			}

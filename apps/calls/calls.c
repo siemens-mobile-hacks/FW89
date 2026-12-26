@@ -18,6 +18,12 @@ struct calls {
 	struct calls_entry e[CALLS_MAX];
 	char names[CALLS_MAX][49], subs[CALLS_MAX][64], text[160];
 	uint8_t actions[ACTIONS];
+	/* What the options, or the question after them, are about: a call may move the list under them. */
+	struct {
+		enum calls_list list;
+		struct calls_entry e;
+		char name[49];
+	} of;
 };
 
 static const struct {
@@ -28,10 +34,8 @@ static const struct {
         {"received", "calls.received", "calls.none_received"},
 };
 
-static const char *who(const struct calls *c, unsigned i) {
-	return c->names[i][0]      ? c->names[i]
-	       : c->e[i].number[0] ? c->e[i].number
-	                           : fw89_tr("ui.call_anonymous");
+static const char *who(const char *name, const struct calls_entry *e) {
+	return name[0] ? name : e->number[0] ? e->number : fw89_tr("ui.call_anonymous");
 }
 
 static void length_text(char *buf, size_t len, uint32_t s) {
@@ -61,7 +65,7 @@ static void sub_text(struct calls *c, unsigned i) {
 static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct calls *c = fw89_screen_ctx(s);
 
-	r->label = who(c, i);
+	r->label = who(c->names[i], &c->e[i]);
 	r->sub = c->subs[i];
 	r->flags = FW89_ROW_DATA;
 }
@@ -100,22 +104,23 @@ static void show(struct calls *c, enum calls_list list) {
 	fw89_screen_rebuild(c->s);
 }
 
-static void call(fw89_screen *s, unsigned i) {
-	struct calls *c = fw89_screen_ctx(s);
-
-	if (c->e[i].number[0])
-		fw89_dial(c->e[i].number);
+static void dial(const struct calls_entry *e) {
+	if (e->number[0])
+		fw89_dial(e->number);
 	else
 		fw89_error(fw89_tr("calls.withheld"));
 }
 
-static void deleted(fw89_screen *s, bool yes, int i) {
+static void call(fw89_screen *s, unsigned i) {
 	struct calls *c = fw89_screen_ctx(s);
+	dial(&c->e[i]);
+}
 
-	if (!yes)
-		return;
+static void deleted(fw89_screen *s, int i) {
+	struct calls *c = fw89_screen_ctx(s);
 	unsigned focus = fw89_list_focus(s);
-	if (calls_delete(c->list, i))
+
+	if (calls_delete(c->of.list, i))
 		fw89_error(fw89_tr("tools.failed"));
 	memset(&c->e[0], 0, sizeof(c->e[0]));
 	fw89_screen_rebuild(s);
@@ -123,17 +128,29 @@ static void deleted(fw89_screen *s, bool yes, int i) {
 		fw89_list_set_focus(s, focus < (unsigned)c->n ? focus : (unsigned)c->n - 1);
 }
 
+/* Its number called again meanwhile: that call wasn't asked about. */
 static void delete_one(fw89_screen *s, bool yes) {
-	deleted(s, yes, (int)fw89_list_focus(s));
+	struct calls *c = fw89_screen_ctx(s);
+
+	if (!yes)
+		return;
+	int n = calls_read(c->of.list, c->e);
+	for (int i = 0; i < n; i++)
+		if (c->e[i].when == c->of.e.when && !strcmp(c->e[i].number, c->of.e.number)) {
+			deleted(s, i);
+			return;
+		}
+	fw89_screen_rebuild(s);
 }
 
 static void delete_all(fw89_screen *s, bool yes) {
-	deleted(s, yes, -1);
+	if (yes)
+		deleted(s, -1);
 }
 
-static void details(fw89_screen *s, unsigned i) {
+static void details(fw89_screen *s) {
 	struct calls *c = fw89_screen_ctx(s);
-	const struct calls_entry *e = &c->e[i];
+	const struct calls_entry *e = &c->of.e;
 	char length[16];
 	size_t len = sizeof(c->text);
 
@@ -142,16 +159,16 @@ static void details(fw89_screen *s, unsigned i) {
 		length_text(length, sizeof(length), e->seconds);
 		snprintf(c->text + strlen(c->text), len - strlen(c->text), "\n%s: %s",
 		        fw89_tr("calls.length"), length);
-	} else if (c->list == CALLS_DIALLED) {
+	} else if (c->of.list == CALLS_DIALLED) {
 		snprintf(c->text + strlen(c->text), len - strlen(c->text), "\n%s",
 		        fw89_tr("calls.not_connected"));
 	}
 	strncat(c->text, "\n", len - strlen(c->text) - 1);
 	fw89_trn("calls.times", e->times, c->text + strlen(c->text), len - strlen(c->text));
 	struct fw89_dialog d = {.icon = FW89_ICON_CLOCK,
-	        .title = fw89_tr(lists[c->list].title),
-	        .name = who(c, i),
-	        .meta = c->names[i][0] ? e->number : NULL,
+	        .title = fw89_tr(lists[c->of.list].title),
+	        .name = who(c->of.name, e),
+	        .meta = c->of.name[0] ? e->number : NULL,
 	        .text = c->text,
 	        .right = fw89_tr("ui.done")};
 	fw89_dialog_show(s, &d);
@@ -171,7 +188,6 @@ static void ask(fw89_screen *s, const char *title, const char *name,
 
 static void chosen(fw89_screen *s, int index) {
 	struct calls *c = fw89_screen_ctx(s);
-	unsigned i = c->n > 0 ? fw89_list_focus(s) : 0;
 	char arg[8 + FW89_NUMBER_MAX];
 
 	if (index < 0)
@@ -179,22 +195,22 @@ static void chosen(fw89_screen *s, int index) {
 	uint8_t action = c->actions[index];
 	switch (action) {
 	case CALL:
-		call(s, i);
+		dial(&c->of.e);
 		break;
 	case MESSAGE:
 	case ADD:
-		snprintf(arg, sizeof(arg), "%s:%s", action == ADD ? "add" : "to", c->e[i].number);
+		snprintf(arg, sizeof(arg), "%s:%s", action == ADD ? "add" : "to", c->of.e.number);
 		if (fw89_app_start(action == ADD ? "contacts" : "messages", arg))
 			fw89_error(fw89_tr("tools.failed"));
 		break;
 	case DETAILS:
-		details(s, i);
+		details(s);
 		break;
 	case DELETE:
-		ask(s, fw89_tr("calls.delete_ask"), who(c, i), delete_one);
+		ask(s, fw89_tr("calls.delete_ask"), who(c->of.name, &c->of.e), delete_one);
 		break;
 	case DELETE_ALL:
-		ask(s, fw89_tr("calls.delete_all_ask"), fw89_tr(lists[c->list].title), delete_all);
+		ask(s, fw89_tr("calls.delete_all_ask"), fw89_tr(lists[c->of.list].title), delete_all);
 		break;
 	case CONTACTS:
 		fw89_app_start("contacts", NULL);
@@ -207,14 +223,19 @@ static void chosen(fw89_screen *s, int index) {
 static void options(fw89_screen *s) {
 	struct calls *c = fw89_screen_ctx(s);
 	const char *items[ACTIONS];
-	unsigned n = 0, i = c->n > 0 ? fw89_list_focus(s) : 0;
-	const char *title = c->n > 0 ? who(c, i) : fw89_tr("ui.options");
+	unsigned n = 0;
+	const char *title = fw89_tr("ui.options");
 
+	c->of.list = c->list;
 	if (c->n > 0) {
-		if (c->e[i].number[0]) {
+		unsigned i = fw89_list_focus(s);
+		c->of.e = c->e[i];
+		strcpy(c->of.name, c->names[i]);
+		title = who(c->of.name, &c->of.e);
+		if (c->of.e.number[0]) {
 			items[n] = fw89_tr("ui.call"), c->actions[n++] = CALL;
 			items[n] = fw89_tr("contacts.message"), c->actions[n++] = MESSAGE;
-			if (!c->names[i][0])
+			if (!c->of.name[0])
 				items[n] = fw89_tr("contacts.add_number"), c->actions[n++] = ADD;
 		}
 		items[n] = fw89_tr("calls.details"), c->actions[n++] = DETAILS;

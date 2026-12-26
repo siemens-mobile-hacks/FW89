@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+#
+# missed_file.py left "3 more" to be told (ui/sdk/missed.c). A reminder is missed while that notice is
+# up, and then the phone goes off: missed-more-after.walk has both. Host only (ctest
+# ui.missed_more.<board>).
+cfg noanim=1 hold=1 clock=14:05 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+expect home+error
+shot more-start
+cfg clock=14:15
+expect home+alarm
+cfg hold=0
+elapse 45100
+wait 100
+cfg hold=1
+expect home+error
+shot more-behind

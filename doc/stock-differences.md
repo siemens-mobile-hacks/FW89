@@ -38,7 +38,9 @@ Features of the stock that nobody missed so far:
 
 | What | FW89 | Stock |
 |---|---|---|
-| Cell broadcast | 8 topics kept in RAM, no screen | Topics from the SIM and languages (A092E8FC) |
+| A long message whose rest doesn't come | Told a minute after its last part, once | Never told (A00ACAF6) |
+| A long class 0 message | Shown whole | Each part for itself (A05C171A) |
+| Cell broadcast | 8 topics, typed in Messages and kept until the phone is switched off | Topics from the SIM and languages (A092E8FC) |
 | Automatic redial | None | 10 tries for causes that pass, 1 for others (A0AA5AF6, A09C1794) |
 | Sounds in a call: connected, each minute, audible DTMF | None | Settings (A0668A82) |
 | Call transfer, private call in a conference | None | Both (A09BDF64, A09BDDCC) |
