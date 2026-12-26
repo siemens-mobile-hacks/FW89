@@ -287,7 +287,9 @@ says once a start that `/data` is read-only, and `statfs` has 1 in `f_fsid.val[1
 - **A file open for writing can't be deleted** (`EBUSY`), as on the stock.
 - **A write-protected file** (attribute read-only; `stat` shows no write permission) isn't opened for
   writing (`EACCES`), on `/data` and on `/card`. It can be renamed and deleted; Files says first that
-  it is protected. `chmod()` sets and clears the protection on `/data` only.
+  it is protected. `chmod()` sets and clears the protection on `/data` only. A PC sees such a file as
+  read-only over USB, and one it changes anyway is kept beside the PC's
+  ([usb.md](usb.md#the-phone-writes-too)).
 - **`rename()` never replaces a taken name** (`EEXIST`, `EISDIR`, `ENOTDIR`), on `/data` and on
   `/card`. Files asks for another name. Renaming a file to another case of its own name works.
   NuttX patch 0007 leaves this to the file system.
@@ -621,6 +623,11 @@ plans and writes it, `storaged_format()` runs it on a thread of its own:
 To test on a phone: format an MMC card up to 1 GB and an SDHC card in Settings, on battery; write
 photos and music from the phone and over USB; look at the card on a PC (`fsck.vfat -n` or Windows'
 error check finds nothing) and in the stock firmware, which has to list and play the files.
+
+Also: a 64 MB card (FAT16 near its lower limit) and a 2 GB one, formatted in Settings, then written to by the
+phone and checked on a PC (`chkdsk`, `fsck.vfat`); and how long the first look at the free space takes on a
+large FAT32 card without a usable info sector, when the whole FAT is read (the emulator's card is too fast
+to tell).
 
 ## Tests
 

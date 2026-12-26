@@ -561,13 +561,14 @@ const char *usb_snapshot_source(struct usb_snapshot *s, const char *path) {
 	return m ? m->path : path;
 }
 
-bool usb_snapshot_entry(struct usb_snapshot *s, const char *path, uint8_t *is_dir, uint32_t *size) {
+bool usb_snapshot_entry(struct usb_snapshot *s, const char *path, uint8_t *is_dir, uint32_t *size, uint16_t *attributes) {
 	struct usb_record *m = moved_from(s, path), *o = find(s, USB_OWN, path);
 	if (m) {
 		if (sieffs_stat(s->vol, m->path, &s->st))
 			return false;
 		*is_dir = 0;
 		*size = s->st.size;
+		*attributes = s->st.attributes;
 		return true;
 	}
 	if (path[0] == '/' && !strncmp(path + 1, ".fw89-", 6) && ends_in(path, ".o"))
@@ -680,7 +681,23 @@ static int replace(struct usb_snapshot *s, const char *temp, const char *path) {
 	return SIEFFS_OK;
 }
 
-int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path, bool phone_wins) {
+static int protect(struct usb_snapshot *s, const char *path, bool on) {
+	int r = sieffs_stat(s->vol, path, &s->st);
+	bool is = s->st.attributes & SIEFFS_ATTR_READONLY;
+	if (r || is == on || (s->st.attributes & SIEFFS_ATTR_DIR))
+		return r;
+	return sieffs_set_attr(s->vol, path, s->st.attributes ^ SIEFFS_ATTR_READONLY);
+}
+
+/* The phone may have moved the file the PC sees, or have another one there. */
+int usb_snapshot_mark(struct usb_snapshot *s, const char *path, unsigned flags) {
+	struct usb_record *m = moved_from(s, path);
+	if ((m && m->hidden) || (!m && !holds(s, path)))
+		return SIEFFS_OK;
+	return protect(s, m ? m->path : path, flags & USB_PROTECTED);
+}
+
+int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path, bool phone_wins, unsigned flags) {
 	int r, kept = 0;
 	const char *base = strrchr(path, '/');
 	struct usb_record *h = find(s, USB_HANDLE, path), *o = find(s, USB_OWN, path);
@@ -698,6 +715,7 @@ int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path,
 	if (r && r != SIEFFS_ERR_NOENT)
 		return r;
 	bool exists = !r, dir = exists && (s->st.attributes & SIEFFS_ATTR_DIR);
+	bool guarded = exists && !dir && (s->st.attributes & SIEFFS_ATTR_READONLY) && !(flags & USB_UNPROTECTED);
 	if (exists && !dir && phone_wins && (o || h)) {
 		/* The PC goes on seeing its own. */
 		struct usb_record *m;
@@ -724,7 +742,10 @@ int usb_snapshot_put(struct usb_snapshot *s, const char *temp, const char *path,
 		m->hidden = true;
 		return kept;
 	}
-	if (exists && (dir || o || h)) {
+	/* Before it gets the name, so that no cut leaves it without. */
+	if ((guarded || (flags & USB_PROTECTED)) && (r = protect(s, temp, true)))
+		return r;
+	if (exists && (dir || o || h || (guarded && !(flags & USB_PCS_OWN)))) {
 		if ((r = set_aside(s, path, dir)))
 			return r;
 		kept = 1;
