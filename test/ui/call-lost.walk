@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+#
+# A lost radio link and the call lists (doc/ui/README.md, "Call lists"): each party has one entry with
+# its whole time, whether the link comes back or not. Host only (ctest ui.call_lost.<board>).
+svc contacts
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+
+# Two parties: the link is lost and comes back, they change places, it is lost for good.
+status number=5550131 call=incoming
+key send
+saw answer
+status number=5550131 call=active callms=65000
+status number=5550131 call=held
+key 7
+key send
+saw dial 7
+status number=7 call=dialing-held
+status number=7 call=two
+status number=7 call=lost
+expect call
+text @ui.call_lost
+status number=7 call=two
+status number=5550131 call=two
+status number=5550131 call=lost
+status number=5550131 call=ended cause=47
+key end
+saw clear
+status call=none
+expect home
+
+# One entry each, none of them missed.
+key send
+expect calls/calls
+shot dialled
+key left
+expect calls/calls
+shot received
+key left
+text @calls.none_missed
+key end
+expect home
+
+# A second caller whose call goes with the link is a missed one; the first call goes on.
+status number=5550131 call=incoming
+key send
+saw answer
+status number=5550131 call=active callms=65000
+status number=5550132 call=waiting
+status number=5550131 call=lost
+status number=5550131 call=active
+key end
+saw hangup
+status call=none
+expect home+error
+key center
+key send
+expect calls/calls
+key left
+key left
+expect calls/calls
+shot missed

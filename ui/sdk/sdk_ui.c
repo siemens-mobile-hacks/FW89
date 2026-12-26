@@ -739,12 +739,12 @@ static bool key_clicks; /* FW89_SYS_KEY_CLICKS */
 /* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
    the first press of a key only lights the screen, except media keys and END (D27 roles). */
 bool ui_power_key(const struct fw89_key *k) {
-	if (ui_power.swallow) {
-		if (k->code == ui_power.swallow_code) {
-			if (k->type == FW89_KEY_RELEASE)
-				ui_power.swallow = false;
+	if (ui_power.swallow && k->code == ui_power.swallow_code) {
+		/* A new press: the release was lost in a full queue. */
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_RELEASE)
+			ui_power.swallow = false;
+		if (k->type != FW89_KEY_PRESS)
 			return false;
-		}
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return true;
@@ -1254,6 +1254,19 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			telephony_in(m);
 			return;
 		}
+#if !defined(FW89_SGOLD_FULL) && !defined(FW89_SGOLD_SHELL)
+		if (m->h.type == TELEPHONY_EVT_NETWORK) {
+			struct fw89_event ev = {.type = FW89_EV_TELEPHONY};
+
+			ev.u.telephony.registration = ui_status.registration;
+			ev.u.telephony.signal = ui_status.signal;
+			memcpy(ev.u.telephony.operator, ui_status.operator, sizeof(ev.u.telephony.operator));
+			memcpy(ev.u.telephony.msisdn, ui_status.msisdn, sizeof(ev.u.telephony.msisdn));
+			ui_network_event();
+			deliver(&ev);
+			return;
+		}
+#endif
 		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_TIME) {
 			struct telephony_time t;
 			memcpy(&t, m->data, sizeof(t));
@@ -1344,6 +1357,7 @@ enum {
 	SYS_REGION,
 	SYS_REGION_AWAY,
 	SYS_SPACE_LOW,
+	SYS_AUTO_ANSWER,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1376,6 +1390,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_REGION, "time_region", 0, 0, UINT8_MAX),
         SETTINGS_KEY_BOOL(SYS_REGION_AWAY, "time_region_away", 0),
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
+        SETTINGS_KEY_BOOL(SYS_AUTO_ANSWER, "auto_answer", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1593,6 +1608,9 @@ int fw89_sys_get(int id, int32_t *value) {
 				return -ENOSYS;
 			*value = sys_int(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS);
 			return 0;
+		case FW89_SYS_AUTO_ANSWER:
+			*value = sys_int(SYS_AUTO_ANSWER);
+			return 0;
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
 			return 0;
@@ -1708,6 +1726,11 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS, value);
 			break;
+		case FW89_SYS_AUTO_ANSWER:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_AUTO_ANSWER, value);
+			break;
 		case FW89_SYS_LOGGING:
 			if (!is_bool(value))
 				return -ERANGE;
@@ -1792,6 +1815,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
 	        {FW89_SYS_SLIDER_LOCK, sys_keys[SYS_SLIDER_LOCK - 1].def},
 	        {FW89_SYS_SLIDER_SOUNDS, sys_keys[SYS_SLIDER_SOUNDS - 1].def},
+	        {FW89_SYS_AUTO_ANSWER, sys_keys[SYS_AUTO_ANSWER - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
@@ -1954,6 +1978,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_TIME_AUTO] = "time_auto",
 	        [FW89_SYS_SLIDER_SOUNDS] = "slider_sounds",
 	        [FW89_SYS_TIME_REGION] = "time_region",
+	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();

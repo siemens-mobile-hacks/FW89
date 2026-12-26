@@ -88,6 +88,15 @@ saw screen off
 expect home
 key down                      # not Now playing: only lit
 expect home
+# Without that key's release, its next press counts all the same.
+key end:long
+saw screen off
+down 2
+expect home
+key 2
+expect dial
+key end
+expect home
 # Restart and Switch off from the menu, without a question (hold=1: the phone stays on the screen).
 key end
 key 2

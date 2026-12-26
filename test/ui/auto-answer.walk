@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Settings > SIM and network > Answer automatically: a wired headset answers after 11 s of ringing.
+# "saw" fails on anything else that was sent.
+cfg noanim=1 clock=10:08 lang=en theme=dark
+status locked=0 registration=registered signal=4
+headset in
+# Off by default
+status number=8916 call=incoming
+wait 15000
+status call=none
+autoanswer 1
+# In time, and only once
+status number=8916 call=incoming
+wait 10500
+expect call
+wait 1000
+saw answer
+status call=active
+wait 15000
+status call=none
+# Plugged in while it rings
+headset out
+status number=8916 call=incoming
+wait 5000
+headset in
+wait 6500
+saw answer
+status call=none
+# Pulled out, or none
+status number=8916 call=incoming
+wait 5000
+headset out
+wait 15000
+status call=none
+# The caller gave up; the next call has its own 11 s
+headset in
+status number=8916 call=incoming
+wait 8000
+status call=none
+status number=8917 call=incoming
+wait 8000
+key soft_right
+saw reject
+wait 8000
+status call=none
+expect home+error  # the notice of the two missed calls

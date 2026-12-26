@@ -46,7 +46,6 @@ status call=held callms=65000
 px partial
 expect call
 shot held
-key 3
 key soft_left
 saw retrieve
 status call=active callms=120000
@@ -193,7 +192,7 @@ saw hangup
 status call=none
 expect home
 # The radio link is lost: the time runs on, only End works, and the call goes on as it was.
-status call=active number=8916 callms=65000
+status number=8916 call=active callms=65000
 expect call
 status call=lost
 px partial

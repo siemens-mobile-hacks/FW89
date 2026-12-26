@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: MIT
+#
+# The call lists (doc/ui/README.md, "Call lists"): what each kind of call leaves in them, the green
+# key, the notice of a missed call, and the options. Host only (ctest ui.call_list.<board>; shots
+# goldens/<board>/call-list-NAME.png).
+svc contacts
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+
+# Nothing yet.
+key send
+expect calls/calls
+text @calls.none_dialled
+shot empty
+key send
+expect calls/calls
+key soft_left
+expect calls/calls+sheet
+shot options-empty
+key center                    # Missed
+text @calls.none_missed
+key left
+text @calls.none_dialled
+key soft_left
+key up
+key center
+expect contacts/contacts
+key end
+expect home
+
+# Dialled and answered; dialled and busy.
+type 5550100
+key send
+saw dial 5550100
+expect call
+status number=5550100 call=dialing
+status number=5550100 call=alerting
+status number=5550100 call=active callms=65000
+status call=ended
+key end
+saw clear
+status call=none
+expect home
+cfg clock=11:20
+type 5550199
+key send
+saw dial 5550199
+status number=5550199 call=dialing
+status call=ended cause=17
+key end
+saw clear
+status call=none
+expect home
+
+# Green twice: the last number again.
+key send
+expect calls/calls
+shot dialled
+key send
+saw dial 5550199
+expect call
+status call=ended cause=17
+key end
+saw clear
+status call=none
+expect calls/calls
+key down
+key center                    # The one before it
+saw dial 5550100
+status call=ended cause=17
+key end
+saw clear
+status call=none
+expect calls/calls
+# It is the first now, and the green key repeats it.
+key send
+saw dial 5550100
+# The stack never took it up: it was dialled all the same.
+wait 11000
+saw hangup
+key center
+expect calls/calls
+key soft_left
+expect calls/calls+sheet
+shot options
+key down
+key down
+key down
+key center                    # Details
+expect calls/calls+dialog
+shot details
+key soft_right
+key end
+expect home
+
+# Missed: twice the same number, once a withheld one. The notice leads to the list.
+cfg clock=12:00
+status number=+79161234567 call=incoming
+status call=ended
+saw clear
+status call=none
+status number= call=incoming
+status call=none
+status number=+79161234567 call=incoming
+status call=ended
+saw clear
+status call=none
+expect home+error
+shot missed-notice
+key soft_left                 # Show
+expect calls/calls
+shot missed
+key down
+key center
+expect calls/calls+error
+text @calls.withheld
+key soft_right
+key up
+
+# From a missed call: a message, and a new contact.
+key soft_left
+key down
+key center
+expect messages/compose
+key soft_right
+expect calls/calls
+key soft_left
+key down
+key down
+key center
+expect contacts/contact-add
+shot add
+key down
+key end
+expect home
+
+# Answered; rejected; a waiting call that gave up while another ran, and one that was taken.
+status number=5550123 call=incoming
+key center
+saw answer
+status number=5550123 call=active callms=5000
+key end
+saw hangup
+status call=none
+status number=5550124 call=incoming
+key end
+saw reject
+status call=none
+status number=5550123 call=active
+status number=5550125 call=waiting
+status number=5550123 call=active
+status number=5550126 call=waiting
+key center
+saw answer
+status number=5550126 call=two
+status number=5550123 call=two
+status number=5550123 call=active
+key end
+saw hangup
+status call=none
+expect home+error
+key center
+key send
+key left
+expect calls/calls
+shot received
+key left
+shot missed-more
+
+# One entry goes, then the whole list; the other lists stay.
+key soft_left
+key up
+key up
+key up
+key up
+key up
+key center                    # Delete
+expect calls/calls+dialog
+shot delete
+key soft_right
+expect calls/calls
+key soft_left
+key up
+key up
+key up
+key up
+key up
+key center
+key soft_left
+expect calls/calls
+shot deleted
+key soft_left
+key up
+key up
+key center                    # Delete all
+expect calls/calls+dialog
+key soft_left
+text @calls.none_missed
+key right
+expect calls/calls
+shot received-kept
+cfg lang=ru
+shot received-ru
+key left
+shot missed-ru
+key end
+expect home
