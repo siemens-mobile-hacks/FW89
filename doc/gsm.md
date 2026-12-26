@@ -171,7 +171,8 @@ default on, and a settings reset leaves it alone. `fw89 radio off|on` does the s
 the choice.
 
 - **Off** asks layer23 for a logical SIM removal and runs layer 1 for up to five seconds so that MM
-  can send the IMSI detach, then idles the DSP, lowers PM_RF2_EN and releases the CPU requests. The
+  can send the IMSI detach, then idles the DSP, lowers PM_RF2_EN and releases the CPU requests. On a
+  cell without IMSI attachment MM only ends the connection, if there is one (`osmocom.mm`). The
   service reports `TELEPHONY_RADIO_OFF` and refuses calls and PIN requests. A user shutdown detaches
   the same way; a missing network can't hold it up.
 - **On** restarts layer 1 and resumes the subscriber. With GSM off at boot layer 1 never starts.
@@ -215,9 +216,10 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   Tx-integer (T3126). Then it takes another suitable cell if it knows one, as the
   [stock](hw/gsm-layer3.md#access-to-a-cell), and doesn't come back for 15 s. Without one it stays.
   A location update is repeated after 4 s on the cell it is on then.
-- **Assignment.** Fixed and hopping SDCCH, TCH/F and PDCH, with timed frequency changes. Common
-  channels stay on the BCCH carrier. `test_hopping` checks the hopping sequence against libosmocore.
-  No live hopping cell has been available.
+- **Assignment.** Fixed and hopping SDCCH, TCH/F and PDCH, with timed frequency changes. The commands
+  for an assignment and a handover may give the carriers as a mobile allocation, a frequency list, its
+  short form or a channel sequence. Common channels stay on the BCCH carrier. `test_hopping` checks the
+  hopping sequence against libosmocore. No live hopping cell has been available.
 - **A channel change that fails** is reported on the old channel with
   [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). A command's cipher setting
   takes effect with the new channel. Host test: `osmocom.rr`.
@@ -703,6 +705,7 @@ still use the reserve up; a small request then fails as without it. Tests:
   of each kind in full, then at most one every ten minutes with `(<n> more held back)`.
 - `telephony: fbsb 512 fn=1093 result=0 try=0 start=2506 tick=0 counter=10 late=1 count=0 reads=1
   pos=-1 sch=0000,0000 outcome=0` (debug): `result` 0 found, 1 not found, 2 bad SCH, 3 timeout.
+  `reads` counts the frames until the SCH's result was there, 4 at most.
   `result=3 try=1 start=0 counter=0 reads=0` on every try is a dead search, not a lost cell. Search
   lines come at most once a minute and sum up.
 - `telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13 blocks=63 …
