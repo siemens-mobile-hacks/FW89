@@ -133,18 +133,23 @@ class HardwareKit(unittest.TestCase):
                     self.assertFalse(left.exists())
                     left.touch()
                 if 'collect' in cmd:
-                    self.assertEqual(cmd[-1], str(packages / 'clock.elf'))
+                    collected.append([Path(p).name for p in cmd[cmd.index('--title') + 2:]])
                     Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
                 return 0
 
             packages = root / 'build/sgold-132x176/packages'
             packages.mkdir(parents=True)
-            (packages / 'packages.txt').write_text('clock.elf\n')
-            (packages / 'clock.elf').touch()
+            names = ['clock.elf', 'ffmpeg.pkg89', 'j2me.pkg89']
+            (packages / 'packages.txt').write_text('\n'.join(names) + '\n')
+            for name in names:
+                (packages / name).touch()
+            collected = []
             with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
                 files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
             self.assertFalse(left.exists())
-            self.assertEqual(list(files), ['flasher/sgold-132x176/FW89-1234567_S66_Apps.pkg89'])
+            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89-1234567_S66_{n}.pkg89'
+                                           for n in ('Apps', 'Java')])
+            self.assertEqual(collected, [['clock.elf'], ['j2me.pkg89']])
 
     def test_report(self):
         """BUILD.txt after --flasher-only names the new files and keeps what it said on the rest."""

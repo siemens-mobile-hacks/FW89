@@ -189,8 +189,11 @@ def build_flash(image, phones, out, logs, env, debug):
                '--apps', str(apps)]
         if run(cmd, log.with_name(f'install-{image}.log'), env):
             raise KitError(f'{image}: install files failed, see {log.with_name(f"install-{image}.log")}')
-        packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_S66_Apps.pkg89', ROOT / f'build/{image}/packages',
-                      env, log.with_name(f'update-{image}.log'))
+        # A running S66 has memory for Java only in a file of its own, and never for FFmpeg.
+        for name, only, without in (('Apps', (), ('j2me', 'ffmpeg')), ('Java', ('j2me',), ())):
+            packages_file(stage / f'FW89-{env["FW89_KIT_REV"]}_S66_{name}.pkg89',
+                          ROOT / f'build/{image}/packages', env, log.with_name(f'update-{image}.log'),
+                          only, without)
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}
     # The image embeds each phone's stock resources (tools/embedded_audio.py, from kit.env's
     # FW89_FULLFLASH_<B>), so it is the core install: written at the fw region, below the apps area.
@@ -242,12 +245,14 @@ def phone_update(stage, stem, img, start, packages, env, log):
     return update, apps
 
 
-def packages_file(out, packages, env, log):
-    """Every default package of the folder PACKAGES in the one .pkg89 OUT."""
+def packages_file(out, packages, env, log, only=(), without=()):
+    """Every default package of the folder PACKAGES in the one .pkg89 OUT: those named ONLY, if any,
+    and none named WITHOUT."""
     try:
         files = image_files.default_packages(packages)
     except ValueError as exc:
         raise KitError(f'{out.name}: {exc}') from exc
+    files = [f for f in files if Path(f).stem not in without and (not only or Path(f).stem in only)]
     if run([sys.executable, 'tools/sdk/fw89pkg.py', 'collect', '-o', str(out), '--name', 'fw89-apps',
             '--version', '1.0', '--title', 'FW89 apps', *map(str, files)], log, env):
         raise KitError(f'{out.name} failed, see {log}')
