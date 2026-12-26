@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT
+# The editor on a square panel (doc/ui/README.md, "Multi-tap editor"): everything below the field
+# stays above the softkeys. Host only (ctest ui.square_editor.s75; shots goldens/square/editor-NAME.png).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0
+ui editor forget
+ui editor learn 0
+ui editor open
+shot empty
+ui editor open
+type 4663
+shot word                    # the candidates and the short legend
+key soft_left
+shot word-second
+key 1
+shot next-word
+key right
+key hash:long
+shot modes
+key soft_right
+ui editor open
+key hash:long
+key 1
+key 2
+shot letters                 # key 2's in two rows
+key 0
+shot marks
+key right
+shot legend
+key star
+shot symbols
+key down
+key down
+key down
+key down
+shot symbols-end
+key soft_right
+key star:long
+shot options
+key soft_right
+ui editor open The_quick_brown_fox_jumps_over_the_lazy_dog_and_goes_on_to_the_end_of_the_line_
+shot long
+key up
+key up
+key up
+shot long-up
+cfg lang=ru theme=light
+ui editor open
+type 4663
+shot word-ru
+key right
+key hash:long
+key 1
+key 3
+shot letters-ru
+key right
+shot legend-ru
