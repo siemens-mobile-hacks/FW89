@@ -97,13 +97,14 @@ bool vscale_map(struct vscale_map *m, const struct vscale_src *s, int dw, int dh
 	if (!tabs_ready)
 		make_tabs();
 	vscale_free(m);
-	int32_t *t = malloc(sizeof(int32_t) * 2 * ((size_t)dw + (size_t)dh));
+	int32_t *t = malloc(sizeof(int32_t) * 2 * (2 * (size_t)dw + (size_t)dh));
 	if (!t)
 		return false;
 	m->along_y = t;
 	m->along_c = t + dw;
 	m->row_y = t + 2 * dw;
 	m->row_c = t + 2 * dw + dh;
+	m->along = t + 2 * dw + 2 * dh;
 	m->sw = s->w;
 	m->sh = s->h;
 	m->cx = s->cx;
@@ -138,6 +139,10 @@ bool vscale_map(struct vscale_map *m, const struct vscale_src *s, int dw, int dh
 			m->row_y[y] = sx;
 			m->row_c[y] = sx >> s->cx;
 		}
+	}
+	for (int x = 0; x < dw; x++) {
+		m->along[2 * x] = m->along_y[x];
+		m->along[2 * x + 1] = m->along_c[x];
 	}
 	return true;
 }
@@ -308,8 +313,8 @@ static inline uint32_t rgb565(int l, const uint16_t *r, const uint16_t *g, const
 	return r[l] | g[l] | b[l];
 }
 
-static inline void turn_columns(const struct vscale_src *restrict s, void *restrict dst,
-        int stride, bool vuy, int x0, int count) {
+static inline void turn_columns(
+        const struct vscale_src *restrict s, uint16_t *restrict dst, int stride, int x0, int count) {
 	const struct ctab *c = &tabs[s->full_range ? 1 : 0];
 	for (int y = 0; y < s->w; y += 2) {
 		int col = s->w - 2 - y;
@@ -322,61 +327,36 @@ static inline void turn_columns(const struct vscale_src *restrict s, void *restr
 			const uint8_t *b = a + s->y_stride;
 			int ci = base + i * s->c_stride;
 			unsigned u = s->u[ci], v = s->v[ci];
+			const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
+			const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
+			const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
+			uint16_t *o = dst + row + x;
 			/* The right column becomes the top row after the turn. */
-			if (vuy) {
-				uint32_t uv = u << 8 | v;
-				uint32_t *o = (uint32_t *)dst + row + x;
-				o[0] = a[1] << 16 | uv;
-				o[1] = b[1] << 16 | uv;
-				o[stride] = a[0] << 16 | uv;
-				o[stride + 1] = b[0] << 16 | uv;
-			} else {
-				const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
-				const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
-				const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
-				uint16_t *o = (uint16_t *)dst + row + x;
-				*(pair *)(void *)o = rgb565(c->y[a[1]], red, green, blue) |
-				                       rgb565(c->y[b[1]], red, green, blue) << 16;
-				*(pair *)(void *)(o + stride) = rgb565(c->y[a[0]], red, green, blue) |
-				                                rgb565(c->y[b[0]], red, green, blue) << 16;
-			}
+			*(pair *)(void *)o = rgb565(c->y[a[1]], red, green, blue) |
+			                       rgb565(c->y[b[1]], red, green, blue) << 16;
+			*(pair *)(void *)(o + stride) = rgb565(c->y[a[0]], red, green, blue) |
+			                                rgb565(c->y[b[0]], red, green, blue) << 16;
 		}
 	}
 }
 
-#if FW89_VSCALE_ARM
-void vscale_turn_420_armv5te(uint32_t *dst, int stride, const uint8_t *y, const uint8_t *u,
-        const uint8_t *v, int ys, int cs, int pairs);
-#endif
-
-static inline void turn_strip(
-        const struct vscale_src *restrict s, void *restrict dst, int stride, bool vuy) {
+static inline void turn_strip(const struct vscale_src *restrict s, uint16_t *restrict dst, int stride) {
 	int x = 0;
-#if FW89_VSCALE_ARM
-	if (vuy) {
-		for (; x + 16 <= s->h; x += 16) {
-			int c = x / 2 * s->c_stride + s->w / 2 - 1;
-			vscale_turn_420_armv5te((uint32_t *)dst + x, stride,
-			        s->y + x * s->y_stride + s->w - 2, s->u + c, s->v + c,
-			        s->y_stride, s->c_stride, s->w / 2);
-		}
-	}
-#endif
 	for (; x + 16 <= s->h; x += 16)
-		turn_columns(s, dst, stride, vuy, x, 8);
+		turn_columns(s, dst, stride, x, 8);
 	if (x < s->h)
-		turn_columns(s, dst, stride, vuy, x, (s->h - x) / 2);
+		turn_columns(s, dst, stride, x, (s->h - x) / 2);
 }
 
 /* At exactly 2x the centred nearest-neighbour map repeats each pixel twice
- * on two consecutive rows. Pack or convert it once, then fill that square. */
+ * on two consecutive rows. Convert it once, then fill that square. */
 static bool double_size(const struct vscale_map *m) {
 	return m->dw == 2 * (m->turns ? m->sh : m->sw) &&
 	       m->dh == 2 * (m->turns ? m->sw : m->sh);
 }
 
 static inline void double_pixels(const struct vscale_map *m, const struct vscale_src *s,
-        void *restrict dst, int stride, bool vuy) {
+        uint16_t *restrict dst, int stride) {
 	const struct ctab *c = &tabs[m->full_range ? 1 : 0];
 	for (int y = 0; y < m->dh; y += 2) {
 		const uint8_t *py = s->y + m->row_y[y];
@@ -385,20 +365,14 @@ static inline void double_pixels(const struct vscale_map *m, const struct vscale
 		for (int x = 0; x < m->dw; x += 2) {
 			int ci = m->along_c[x];
 			unsigned l = py[m->along_y[x]], u = pu[ci], v = pv[ci];
-			if (vuy) {
-				uint32_t word = l << 16 | u << 8 | v;
-				uint32_t *o = (uint32_t *)dst + row + x;
-				o[0] = o[1] = o[stride] = o[stride + 1] = word;
-			} else {
-				int ly = c->y[l] + CLAMP_OFF;
-				uint32_t pixel = clamp_r[ly + c->vr[v]] |
-				                 clamp_g[ly - c->ug[u] - c->vg[v]] |
-				                 clamp_b[ly + c->ub[u]];
-				uint16_t *o = (uint16_t *)dst + row + x;
-				uint32_t both = pixel | (pixel << 16);
-				*(pair *)(void *)o = both;
-				*(pair *)(void *)(o + stride) = both;
-			}
+			int ly = c->y[l] + CLAMP_OFF;
+			uint32_t pixel = clamp_r[ly + c->vr[v]] |
+			                 clamp_g[ly - c->ug[u] - c->vg[v]] |
+			                 clamp_b[ly + c->ub[u]];
+			uint16_t *o = dst + row + x;
+			uint32_t both = pixel | (pixel << 16);
+			*(pair *)(void *)o = both;
+			*(pair *)(void *)(o + stride) = both;
 		}
 	}
 }
@@ -415,57 +389,31 @@ static bool native_420(const struct vscale_map *m) {
 	       m->dh == m->sh && !((m->sw | m->sh) & 1);
 }
 
-#if FW89_VSCALE_ARM
-void vscale_vuy_420_armv5te(uint32_t *dst, int stride, const uint8_t *a, const uint8_t *b,
-        const uint8_t *u, const uint8_t *v, int pairs, int step);
-#endif
-
 /* One chroma pair per 2 x 2 source square. At native size write its
  * four pixels directly. For 3:2 repeat the right column and bottom row. */
-static inline void square_420(const struct vscale_src *restrict s,
-        void *restrict dst, int stride, bool vuy, int step) {
+static inline void square_420(
+        const struct vscale_src *restrict s, uint16_t *restrict dst, int stride, int step) {
 	const struct ctab *c = &tabs[s->full_range ? 1 : 0];
 	for (int y = 0; y < s->h / 2; y++) {
 		const uint8_t *a = s->y + 2 * y * s->y_stride;
 		const uint8_t *b = a + s->y_stride;
 		const uint8_t *pu = s->u + y * s->c_stride;
 		const uint8_t *pv = s->v + y * s->c_stride;
-#if FW89_VSCALE_ARM
-		if (vuy && s->w >= 2) {
-			vscale_vuy_420_armv5te((uint32_t *)dst + (size_t)y * stride * step,
-			        stride, a, b, pu, pv, s->w / 2, step);
-			continue;
-		}
-#endif
 		for (int i = 0; i < s->w / 2; i++) {
 			size_t j = step * ((size_t)y * stride + i);
 			unsigned u = pu[i], v = pv[i];
-			if (vuy) {
-				uint32_t uv = u << 8 | v;
-				uint32_t *o = (uint32_t *)dst + j;
-				o[0] = a[2 * i] << 16 | uv;
-				o[1] = a[2 * i + 1] << 16 | uv;
-				o[stride] = b[2 * i] << 16 | uv;
-				o[stride + 1] = b[2 * i + 1] << 16 | uv;
-				if (step == 3) {
-					o[2] = o[1];
-					o[2 * stride] = o[stride];
-					o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] = o[stride + 1];
-				}
-			} else {
-				const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
-				const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
-				const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
-				uint16_t *o = (uint16_t *)dst + j;
-				o[0] = rgb565(c->y[a[2 * i]], red, green, blue);
-				o[1] = rgb565(c->y[a[2 * i + 1]], red, green, blue);
-				o[stride] = rgb565(c->y[b[2 * i]], red, green, blue);
-				o[stride + 1] = rgb565(c->y[b[2 * i + 1]], red, green, blue);
-				if (step == 3) {
-					o[2] = o[1];
-					o[2 * stride] = o[stride];
-					o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] = o[stride + 1];
-				}
+			const uint16_t *red = clamp_r + CLAMP_OFF + c->vr[v];
+			const uint16_t *green = clamp_g + CLAMP_OFF - c->ug[u] - c->vg[v];
+			const uint16_t *blue = clamp_b + CLAMP_OFF + c->ub[u];
+			uint16_t *o = dst + j;
+			o[0] = rgb565(c->y[a[2 * i]], red, green, blue);
+			o[1] = rgb565(c->y[a[2 * i + 1]], red, green, blue);
+			o[stride] = rgb565(c->y[b[2 * i]], red, green, blue);
+			o[stride + 1] = rgb565(c->y[b[2 * i + 1]], red, green, blue);
+			if (step == 3) {
+				o[2] = o[1];
+				o[2 * stride] = o[stride];
+				o[stride + 2] = o[2 * stride + 1] = o[2 * stride + 2] = o[stride + 1];
 			}
 		}
 	}
@@ -488,20 +436,20 @@ static bool expand_pairs(const struct vscale_map *m) {
 
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
 	if (three_halves(m)) {
-		square_420(s, dst, stride, false, 3);
+		square_420(s, dst, stride, 3);
 		return;
 	}
 	if (native_420(m)) {
-		square_420(s, dst, stride, false, 2);
+		square_420(s, dst, stride, 2);
 		return;
 	}
 	if (!(stride & 1) && !((uintptr_t)dst & 3)) {
 		if (turn_420(m)) {
-			turn_strip(s, dst, stride, false);
+			turn_strip(s, dst, stride);
 			return;
 		}
 		if (double_size(m)) {
-			double_pixels(m, s, dst, stride, false);
+			double_pixels(m, s, dst, stride);
 			return;
 		}
 	}
@@ -600,79 +548,102 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 	}
 }
 
+#if FW89_VSCALE_ARM
+void vscale_vuy_row_armv5te(
+        uint32_t *dst, const uint8_t *y, const uint8_t *u, const uint8_t *v, int n);
+void vscale_vuy_map_armv5te(uint32_t *dst, uint32_t *again, const int32_t *along,
+        const uint8_t *y, const uint8_t *u, const uint8_t *v, int eights);
+#endif
+
+/* The source's own width, each chroma sample under two pixels. */
+static bool native_rows(const struct vscale_map *m) {
+	return !m->turns && m->cx == 1 && m->dw == m->sw && m->dh == m->sh && !(m->sw & 1);
+}
+
+static void vuy_native(
+        const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
+	for (int y = 0; y < m->dh; y++) {
+		const uint8_t *py = s->y + m->row_y[y];
+		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
+		uint32_t *o = dst + (size_t)y * stride;
+#if FW89_VSCALE_ARM
+		vscale_vuy_row_armv5te(o, py, pu, pv, m->dw);
+#else
+		for (int x = 0; x < m->dw; x += 2) {
+			uint32_t uv = (uint32_t)pu[x / 2] << 8 | pv[x / 2];
+			o[x] = (uint32_t)py[x] << 16 | uv;
+			o[x + 1] = (uint32_t)py[x + 1] << 16 | uv;
+		}
+#endif
+	}
+}
+
+/* Any map: every pixel's place from the tables. A row that repeats is written with the one it
+ * repeats, never read back. A turned picture goes in strips of sixteen columns: a whole row of
+ * it would read a line of the cache for each pixel, and lose them all before the next row. */
+static void vuy_by_map(
+        const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
+	int strip = m->turns ? 16 : m->dw;
+	for (int x0 = 0; x0 < m->dw; x0 += strip) {
+		int n = m->dw - x0 < strip ? m->dw - x0 : strip;
+		const int32_t *along = m->along + 2 * x0;
+		for (int y = 0; y < m->dh; y++) {
+			const uint8_t *py = s->y + m->row_y[y];
+			const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
+			uint32_t *o = dst + (size_t)y * stride + x0;
+			bool twice = y + 1 < m->dh && m->row_y[y + 1] == m->row_y[y] &&
+			             m->row_c[y + 1] == m->row_c[y];
+			uint32_t *again = twice ? o + stride : o;
+			int x = 0;
+#if FW89_VSCALE_ARM
+			x = n & ~7;
+			if (x)
+				vscale_vuy_map_armv5te(o, twice ? again : NULL, along, py, pu, pv, x / 8);
+#endif
+			for (; x < n; x++) {
+				int c = along[2 * x + 1];
+				o[x] = again[x] = (uint32_t)py[along[2 * x]] << 16 | (uint32_t)pu[c] << 8 | pv[c];
+			}
+			y += twice;
+		}
+	}
+}
+
 void vscale_run_vuy(
         const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
-	if (three_halves(m)) {
-		square_420(s, dst, stride, true, 3);
+	if (native_rows(m)) {
+		vuy_native(m, s, dst, stride);
 		return;
 	}
-	if (native_420(m)) {
-		square_420(s, dst, stride, true, 2);
-		return;
-	}
-	if (turn_420(m)) {
-		turn_strip(s, dst, stride, true);
-		return;
-	}
-	if (double_size(m)) {
-		double_pixels(m, s, dst, stride, true);
+	if (!reduce_four_to_three(m)) {
+		vuy_by_map(m, s, dst, stride);
 		return;
 	}
 	for (int y = 0; y < m->dh; y++) {
 		const uint8_t *py = s->y + m->row_y[y];
 		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
-		const int32_t *ay = m->along_y, *ac = m->along_c;
 		uint32_t *o = dst + (size_t)y * stride;
 		if (y && m->row_y[y] == m->row_y[y - 1] && m->row_c[y] == m->row_c[y - 1]) {
 			memcpy(o, o - stride, (size_t)m->dw * sizeof(*o));
 			continue;
 		}
-
-		/* Native-width 4:2:0 and 4:2:2 share chroma across each pair. */
-		int x = 0;
-		if (reduce_four_to_three(m)) {
-			/* 320 -> 240 (and any 4:3 reduction). Centred sampling picks luma
-			   0, 2, 3 and chroma 0, 1, 1 from every four source pixels. */
-			int i = 0;
+		/* 320 -> 240 (and any 4:3 reduction). Centred sampling picks luma
+		   0, 2, 3 and chroma 0, 1, 1 from every four source pixels. */
+		int x = 0, i = 0;
 #if FW89_VSCALE_ARM
-			if (!(((uintptr_t)py | (uintptr_t)pu | (uintptr_t)pv) & 3)) {
-				int n = m->dw / 6;
-				vscale_vuy_43_armv5te(o, py, pu, pv, n);
-				x = 6 * n;
-				i = 8 * n;
-			}
-#endif
-			for (; x < m->dw; x += 3, i += 4) {
-				uint32_t uv0 = (uint32_t)pu[i / 2] << 8 | pv[i / 2];
-				uint32_t uv1 = (uint32_t)pu[i / 2 + 1] << 8 | pv[i / 2 + 1];
-				o[x] = (uint32_t)py[i] << 16 | uv0;
-				o[x + 1] = (uint32_t)py[i + 2] << 16 | uv1;
-				o[x + 2] = (uint32_t)py[i + 3] << 16 | uv1;
-			}
-		} else if (expand_pairs(m)) {
-			/* Each source pixel occurs once or twice. Read one chroma
-			 * pair and both lumas, then repeat where the map says to. */
-			for (int i = 0; i < m->sw; i += 2) {
-				uint32_t uv = (uint32_t)pu[i / 2] << 8 | pv[i / 2];
-				uint32_t w0 = (uint32_t)py[i] << 16 | uv;
-				uint32_t w1 = (uint32_t)py[i + 1] << 16 | uv;
-				o[x++] = w0;
-				if (ay[x] == i)
-					o[x++] = w0;
-				o[x++] = w1;
-				if (x < m->dw && ay[x] == i + 1)
-					o[x++] = w1;
-			}
-		} else if (!m->turns && m->dw == m->sw && m->cx == 1) {
-			for (; x + 1 < m->dw; x += 2) {
-				uint32_t uv = (uint32_t)pu[x / 2] << 8 | pv[x / 2];
-				o[x] = (uint32_t)py[x] << 16 | uv;
-				o[x + 1] = (uint32_t)py[x + 1] << 16 | uv;
-			}
+		if (!(((uintptr_t)py | (uintptr_t)pu | (uintptr_t)pv) & 3)) {
+			int n = m->dw / 6;
+			vscale_vuy_43_armv5te(o, py, pu, pv, n);
+			x = 6 * n;
+			i = 8 * n;
 		}
-		for (; x < m->dw; x++) {
-			int c = ac[x];
-			o[x] = (uint32_t)py[ay[x]] << 16 | (uint32_t)pu[c] << 8 | pv[c];
+#endif
+		for (; x < m->dw; x += 3, i += 4) {
+			uint32_t uv0 = (uint32_t)pu[i / 2] << 8 | pv[i / 2];
+			uint32_t uv1 = (uint32_t)pu[i / 2 + 1] << 8 | pv[i / 2 + 1];
+			o[x] = (uint32_t)py[i] << 16 | uv0;
+			o[x + 1] = (uint32_t)py[i + 2] << 16 | uv1;
+			o[x + 2] = (uint32_t)py[i + 3] << 16 | uv1;
 		}
 	}
 }

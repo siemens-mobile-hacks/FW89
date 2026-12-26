@@ -172,6 +172,10 @@ key frame. With keys 5 to 10 s apart that is a long hold; a key every 1 to 2 s a
   view with its pixel aspect, by nearest neighbour from pixel centres, BT.601 to RGB565. It has fast
   paths for the native size, 3:2, 2×, a 4:3 reduction, a quarter turn at native size and RGB555.
   Gray pictures go through it as 4:2:0 with one neutral chroma line.
+- **To VUY words**, for the EL71's direct output: one loop for the native size and one for every
+  other scale and turn, which takes each column's place from a table. Both store eight words at a
+  time, because the output isn't in the cache and a single store costs the SDRAM almost as much as
+  eight. Turned pictures go in strips of 16 columns, so that the source rows stay in the cache.
 - **Full screen** (`#`) turns a landscape picture a quarter counter-clockwise, as the stock player
   does ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)), and a square one too, which the
   stock doesn't; portrait pictures stay upright. The time and progress bar appear only while

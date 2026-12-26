@@ -26,6 +26,7 @@ struct vscale_map {
 	   turns 1: source row per destination column, source column per destination row. */
 	int32_t *along_y, *along_c; /* per destination column: luma and chroma offsets */
 	int32_t *row_y, *row_c;     /* per destination row */
+	int32_t *along;             /* along_y and along_c of each column in turn */
 };
 
 /* Fits sw x sh (aspect sar_num:sar_den, 0 for square pixels) into box_w x box_h with the
