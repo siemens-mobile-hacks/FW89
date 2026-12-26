@@ -3,6 +3,7 @@
  * The alarms (fw89/alarm.h; doc/ui/README.md, "Alarm"): their file, when they are due, the one that
  * rings, and the RTC's alarm, which starts the phone for the next one. A phone that this alarm or
  * the charger started is in a reduced mode (ui_power.alarm_mode, charge_mode): it only rings.
+ * The reminders (reminder.c) have the same clock, RTC alarm and dialog, and come after the alarms.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -19,6 +20,7 @@
 
 #include "alarm_time.h"
 #include "clock.h"
+#include "reminder.h"
 #include "stock_clock.h"
 #include "ui/core.h"
 #include "ui/port.h"
@@ -429,13 +431,40 @@ static void arm(void);
 static void reduced_over(void) {
 	if (!reduced() || over)
 		return;
-	over = true;
 	enum ui_sysmodal m = ui_sysmodal_get();
+	if (ui_reminder_waits()) {
+		if (m == UI_SYS_ALARM_ASK)
+			base_screen();
+		return; /* its turn now */
+	}
+	over = true;
 	if (m == UI_SYS_ALARM_ASK)
 		base_screen();
 	/* Now: the switch-off that follows leaves this thread no other tick. */
 	arm();
 	ui_power_alarm(false);
+}
+
+int64_t ui_alarm_now(void) {
+	return utc_now();
+}
+
+bool ui_alarm_reduced(void) {
+	return reduced();
+}
+
+void ui_alarm_show(void) {
+	over = false;
+	if (reduced())
+		ui_power_alarm(true);
+	ui_sysmodal_show(UI_SYS_ALARM, 0);
+}
+
+void ui_alarm_close(void) {
+	ui_ring_alarm(false);
+	if (ui_sysmodal_get() == UI_SYS_ALARM)
+		base_screen();
+	reduced_over();
 }
 
 static void snooze_one(struct pending *p) {
@@ -525,11 +554,9 @@ static bool ring(void) {
 		return true;
 	}
 	ringing = true;
-	over = false;
-	if (reduced())
-		ui_power_alarm(true);
 	ring_end = ui_ms() + RING_MS;
-	ui_sysmodal_show(UI_SYS_ALARM, 0);
+	ui_reminder_hide(false);
+	ui_alarm_show();
 	ui_ring_alarm(true);
 	return true;
 }
@@ -537,6 +564,8 @@ static bool ring(void) {
 void ui_alarm_interrupted(void) {
 	if (ringing)
 		snooze();
+	else
+		ui_reminder_hide(true);
 }
 
 static uint8_t repeats(void) {
@@ -578,6 +607,10 @@ static void snooze_key(void) {
 void ui_alarm_key(const struct fw89_key *k) {
 	static uint8_t held; /* a side or media key that was pressed while it rang */
 	bool press = k->type == FW89_KEY_PRESS, longer = k->type == FW89_KEY_LONG;
+	if (ui_reminder_shown()) {
+		ui_reminder_key(k);
+		return;
+	}
 	if (ui_sysmodal_get() == UI_SYS_ALARM_ASK) {
 		ask_key(k);
 		return;
@@ -666,6 +699,7 @@ static void take(int64_t at) {
 		}
 		add_pending(a, repeats(), t);
 	}
+	ui_reminder_take(checked, at);
 	checked = at;
 	if (once) {
 		f = d;
@@ -685,6 +719,12 @@ static void arm(void) {
 	for (unsigned i = 0; i < pending_n; i++)
 		if (!pending[i].ringing && (next < 0 || pending[i].utc < next))
 			next = pending[i].utc;
+	const int64_t reminders[] = {ui_reminder_first(checked), ui_reminder_snoozed()};
+	for (unsigned i = 0; i < 2; i++) {
+		int64_t at = i || reminders[i] < 0 ? reminders[i] : reminders[i] * 60;
+		if (at >= 0 && (next < 0 || at < next))
+			next = at;
+	}
 	if (next == armed || test_clock())
 		return;
 	armed = next;
@@ -749,13 +789,16 @@ static uint32_t tick(void) {
 		if (left)
 			return ui_tick_min(left, minute);
 		reduced_over();
-	} else if (ui_power.alarm_mode) {
+	} else if (ui_power.alarm_mode && !ui_reminder_shown()) {
 		reduced_over(); /* nothing was due */
 	}
 	uint32_t next = UI_TICK_NONE;
 	for (unsigned i = 0; i < pending_n; i++)
 		next = ui_tick_min(next, wait_ms(&pending[i]));
 	int64_t first = alarm_first(f.alarms, f.count, checked, ui_zone_offset);
+	int64_t reminder = ui_reminder_first(checked);
+	if (reminder >= 0 && (first < 0 || reminder < first))
+		first = reminder;
 	if (first >= 0 && minute != UI_TICK_NONE)
 		next = ui_tick_min(next, first - at > 10 ? CHECK_MS :
 		                                 minute + (uint32_t)(first > at ? first - at - 1 : 0) * 60000u);
@@ -764,7 +807,12 @@ static uint32_t tick(void) {
 
 uint32_t ui_alarm_tick(void) {
 	uint32_t next = tick();
-	if (checked >= 0)
+	if (checked >= 0) {
+		enum ui_sysmodal m = ui_sysmodal_get();
+		bool off = m == UI_SYS_SHUTDOWN || m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_ALARM_ASK ||
+		           (m == UI_SYS_BOOT && !ui_power.alarm_mode);
+		next = ui_tick_min(next, ui_reminder_tick(!ringing && !off, in_call()));
 		arm();
+	}
 	return next;
 }

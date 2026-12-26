@@ -33,6 +33,7 @@ int main(void) {
 	assert(occurs(&e, e.day + 14) && !occurs(&e, e.day + 13));
 	e.repeat = DAILY;
 	assert(occurs(&e, e.day + 1) && !occurs(&e, e.day - 1));
+	assert(pim_date(1970, 1, 1) == 25567);
 	e.repeat = ONCE;
 	assert(occurs(&e, e.day) && !occurs(&e, e.day + 1));
 	return 0;

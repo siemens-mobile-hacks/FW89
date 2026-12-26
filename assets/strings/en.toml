@@ -1536,6 +1536,17 @@ weekly = "Weekly"
 monthly = "Monthly"
 yearly = "Yearly"
 repeat = "Repeat"
+remind = "Reminder"
+remind_off = "Off"
+remind_start = "At the start"
+remind_5 = "5 min before"
+remind_15 = "15 min before"
+remind_60 = "1 h before"
+remind_day = "1 day before"
+remind_that = "That day, 9:00"
+remind_before = "Day before, 9:00"
+no_reminder = "The event is saved, but its reminder isn't."
+birthday = "Birthday"
 
 [history]
 name = "Battery history"
@@ -1756,6 +1767,15 @@ auto_snooze = "Repeat unanswered"
 switch_on = "Switch on the phone?"
 yes = "Yes"
 no = "No"
+
+[reminder]
+missed = "Missed reminder"
+birthday = "Birthday"
+again = "Again in"
+hour = "1 h"
+hours12 = "12 h"
+day = "1 day"
+close = "Close"
 
 [contacts]
 name = "Contacts"

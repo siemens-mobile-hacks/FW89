@@ -896,6 +896,7 @@ Debug builds only:
   backlight timing out on the charging screen, the pulse stopping and a key lighting it), switching
   on (the boot screen until mediad has started) and the charger taken out. Screenshots in
   `tmp/powerd-shots/`.
+- `test/emu/reminder_test.py` (`reminder`): the same for an appointment's reminder.
 - `test/emu/alarm_start_test.py` (`alarm-start`): the RTC's alarm armed at every switch-off, and starts
   by it that ring, ask, switch on, snooze, go off unanswered or stay silent on an empty battery.
 - `test/emu/power_test.py`: the boot screen from right after powerd until the start is done; the

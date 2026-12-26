@@ -1539,6 +1539,17 @@ weekly = "Еженедельно"
 monthly = "Ежемесячно"
 yearly = "Ежегодно"
 repeat = "Повтор"
+remind = "Напоминание"
+remind_off = "Нет"
+remind_start = "В момент начала"
+remind_5 = "За 5 мин"
+remind_15 = "За 15 мин"
+remind_60 = "За 1 ч"
+remind_day = "За 1 день"
+remind_that = "В этот день, 9:00"
+remind_before = "Накануне, 9:00"
+no_reminder = "Событие сохранено, но напоминание — нет."
+birthday = "День рождения"
 
 [history]
 name = "История заряда"
@@ -1759,6 +1770,15 @@ auto_snooze = "Повтор без ответа"
 switch_on = "Включить телефон?"
 yes = "Да"
 no = "Нет"
+
+[reminder]
+missed = "Пропущенное напоминание"
+birthday = "День рождения"
+again = "Повтор через"
+hour = "1 ч"
+hours12 = "12 ч"
+day = "1 день"
+close = "Закрыть"
 
 [contacts]
 name = "Контакты"

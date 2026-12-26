@@ -332,6 +332,7 @@ emu_tests() {
 	# An alarm in a phone that is off: the RTC's alarm at each switch-off, starts by it (doc/powerd.md)
 	emu_test alarm-start 'el71 s75' '^(off|start|no|yes|end|snooze|alone|empty|summer|stock|FAIL|PASS)' \
 		test/emu/alarm_start_test.py --no-build
+	emu_test reminder 'el71 s75' '^(off|start|close|snooze|on|FAIL|PASS)' test/emu/reminder_test.py --no-build
 	emu_test alarm 'el71 s75' '^(FAIL|PASS)' test/emu/uidemo.py --no-build --keys-only --walk test/emu/alarm.walk
 	# The Camera with the emulated OV9650 seeing test/emu/camera_input.py's shapes: the viewfinder
 	# and the saved photos' screens against goldens, Settings, the Photo/Video switch

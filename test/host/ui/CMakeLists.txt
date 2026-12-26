@@ -62,7 +62,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer browser 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages speeddial contacts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
@@ -555,6 +555,7 @@ foreach(board el71 s75)
 	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/organizer/countdown.c" "${FW89_ROOT}/apps/organizer/world_time.c"
 		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/calendar.c"
+		"${FW89_ROOT}/apps/contacts/contacts.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board} ui_zones)
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -568,7 +569,11 @@ foreach(board el71 s75)
 		--walk "${FW89_ROOT}/test/ui/organizer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/organizer-${board}" --data --prefix organizer-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.organizer.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.reminder.${board} COMMAND ${oname}
+		--walk "${FW89_ROOT}/test/ui/reminder.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/reminder-${board}" --data --prefix reminder-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.organizer.${board} ui.reminder.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	# Every app started with too little memory (app_memory.c): the allocations of the apps, the
 	# UI and the SDK go through its own functions.
@@ -680,6 +685,12 @@ target_include_directories(test_alarm_time PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89
 target_compile_options(test_alarm_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
 target_link_options(test_alarm_time PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_alarm_time COMMAND test_alarm_time)
+add_executable(test_reminder_time test_reminder_time.c)
+set_target_properties(test_reminder_time PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_reminder_time PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_reminder_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_reminder_time PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_reminder_time COMMAND test_reminder_time)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

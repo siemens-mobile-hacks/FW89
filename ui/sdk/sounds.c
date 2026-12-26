@@ -366,6 +366,12 @@ void ui_ring_alarm(bool on) {
 	ui_power_ringing(true);
 }
 
+void ui_ring_reminder(void) {
+	struct fw89_profile p = heard();
+	start(R_ALARM, FW89_RINGTONE_ALARM, p.ring, p.rising, p.vibrate, -1);
+	ui_power_ringing(true);
+}
+
 void ui_ring_alarm_in_call(void) {
 	vibrate(400);
 	ui_power_lit();

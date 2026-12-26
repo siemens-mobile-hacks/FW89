@@ -4,7 +4,7 @@
  * The store is the SDK's (fw89/contacts.h), and so is the list, which other apps show too.
  *
  * fw89_app_start("contacts", ARG): the path of a .vcf file asks whether to import it, and
- * "add:NUMBER" keeps a number, in a new contact or one of those there.
+ * "add:NUMBER" keeps a number, in a new contact or one of those there, and "show:ID" shows one.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -908,6 +908,10 @@ static void open_arg(fw89_app *app, const char *arg) {
 		if (!strncmp(arg, "add:", 4))
 			snprintf(st->next, sizeof(st->next), "%s", arg + 4);
 		fw89_toast(fw89_tr("speeddial.finish"), FW89_ICON_INFO);
+	} else if (!strncmp(arg, "show:", 5)) {
+		uint32_t id = (uint32_t)strtoul(arg + 5, NULL, 10);
+		if (!fw89_contact_get(id, &st->shown) && !fw89_contact_birthday(id, &st->shown_birthday))
+			show(st);
 	} else if (!strncmp(arg, "add:", 4)) {
 		snprintf(st->number, sizeof(st->number), "%s", arg + 4);
 		if (st->add)

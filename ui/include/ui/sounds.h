@@ -39,3 +39,14 @@ void ui_alarm_interrupted(void);
 /* Some alarm will ring (the status bar). */
 bool ui_alarm_set(void);
 uint32_t ui_alarm_tick(void);
+
+/* UI_SYS_ALARM shows the reminder of an appointment or a birthday, not an alarm (ui/sdk/reminder.c). */
+bool ui_reminder_shown(void);
+struct ui_reminder_card {
+	const char *title;
+	char when[80], again[24]; /* again: the time the snooze is set to */
+};
+void ui_reminder_card(struct ui_reminder_card *out);
+void ui_reminder_key(const struct fw89_key *k);
+/* As a call does by the profile, with the alarm's tone, until ui_ring_alarm(false). */
+void ui_ring_reminder(void);

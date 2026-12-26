@@ -444,12 +444,15 @@ packages. The SIM menu stays separate.
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
 Notes holds 128 local UTF-8 files of up to 1023 bytes each. Calendar holds 64
-events with titles up to 96 UTF-8 bytes, which the title's editor counts. Use YYYYMMDD for dates and HHMM for
-times. Events may be all-day, timed or recurring. Editing or deleting a repeating
-event changes the whole series. There are no background event alerts or locked
-notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
+events with titles up to 96 UTF-8 bytes, which the title's editor counts. Type dates as DDMMYYYY or
+YYYYMMDD and times as HHMM. Events may be all-day, timed or recurring. Editing or deleting a repeating
+event changes the whole series. Each event has a reminder ([Reminders](#reminders)); a new one's comes
+15 minutes before it. A day also shows the birthdays of Contacts, first; Centre opens the contact.
+There are no locked notes. Calendar and the date calculator cover 1900 through 2200. A damaged calendar
 file opens with the events that can be read; the old file stays beside it as
-`calendar.events-v1.damaged1` (to `9`), and a dialog says so.
+`calendar.events-v2.damaged1` (to `9`), and a dialog says so. The file of an FW89 without reminders,
+`calendar.events-v1`, is read once and stays; its events get the reminder of a new one, from the first
+time Calendar opens.
 
 In Notes, event titles and message bodies, press **Send** to open editing tools.
 A held `*` opens them too. Choose Select text and move with the arrows, or choose Select all. Copy and Cut
@@ -1205,6 +1208,35 @@ The alarms are in one checked file (`alarm.list`), replaced as a whole. A damage
 `alarm.list.bad`, and the list starts empty. Stopping a repeating alarm in the minute it was due
 stores that minute there, so a phone restarted within it doesn't ring again; one that was still
 ringing at the restart does.
+
+### Reminders
+
+An appointment's reminder and a contact's birthday come up over whatever is on the screen, with the
+keypad locked too, as on the stock ([hw/stock-organizer.md](../hw/stock-organizer.md)). The dialog has
+the title, the appointment's day and time (or *Birthday* with the date of birth) and the time of a snooze.
+
+- **When:** Calendar offers off, at the start, 5 or 15 minutes, 1 hour and 1 day before; for an all-day
+  event 9:00 of that day or of the day before. A birthday has its own time, 9:00 at first.
+- **Sound:** the alarm's tone, but with the volume and vibration of the current profile: nothing sounds
+  in *Silent* or with the ringtones off.
+- **Keys:** *Snooze* (or Centre) for the time shown, *Close* (or END). Left and Right choose among
+  5 min, 15 min, 1 h, 12 h and 1 day; a birthday starts at 1 day. Any other key only ends the sound.
+- **Nobody answers** for 45 s: it closes and is told as a missed reminder.
+- **During a call** it is a short vibration with a notice, and it comes again 5 minutes later. A call
+  that comes while it shows does the same.
+- **Several at once** come one after the other; an alarm comes first, and the reminder after it.
+- **A phone that is off** starts for a reminder as it does for an alarm ([Alarm](#alarm)), snoozed ones
+  included, only to show it. Answered or not, it goes off again without the question whether to switch
+  on; one that nobody answered is told at the next normal start.
+
+`ui/sdk/reminder.c` does this, beside the alarms and with their clock and RTC alarm. Calendar hands its
+appointments over with `fw89_reminders_set` (`calendar.reminders`); the birthdays are looked up in the
+contacts. `calendar.reminded` holds what is snoozed or waits. Neither names nor titles go into the log.
+Tests: `test/ui/reminder.walk`, `test/host/ui/test_reminder_time.c`, `test_alarm_restart.c`,
+`test/emu/reminder_test.py`.
+
+To test on a phone: an appointment a few minutes ahead with the phone switched off, once closed and once
+snoozed; and one while the phone sleeps with its screen off.
 
 ### Messages
 

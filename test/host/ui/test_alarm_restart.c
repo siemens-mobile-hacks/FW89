@@ -17,6 +17,19 @@ time_t test_time(time_t *t);
 /* 2026-12-08, a Tuesday, 07:00 UTC. */
 #define SEVEN INT64_C(1796713200)
 
+/* The reminders share the alarms' clock, dialog and RTC alarm; their names clash. */
+#define f            reminder_f
+#define loaded       reminder_loaded
+#define load         reminder_load
+#define save         reminder_save
+#define unanswered   reminder_unanswered
+#include "reminder.c"
+#undef f
+#undef loaded
+#undef load
+#undef save
+#undef unanswered
+
 struct ui_power ui_power;
 struct ui_test_cfg ui_test = {.clock_min = -1};
 struct ui_call ui_call;
@@ -45,6 +58,10 @@ bool stock_alarm_read(const char *path, struct stock_alarm *out) {
 int64_t ui_port_alarm_started(void) { return rtc_started; }
 
 int fw89_fs_app_path(const char *app, const char *name, char *path, size_t len) {
+	if (!strcmp(app, "calendar")) {
+		snprintf(path, len, "%s.%s", PATH, name);
+		return 0;
+	}
 	assert(!strcmp(app, "alarm"));
 	snprintf(path, len, "%s%s", PATH, strcmp(name, "list") ? ".bad" : "");
 	return 0;
@@ -78,6 +95,25 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 void ui_sysmodal_close(void) { modal = UI_SYS_NONE; }
 void ui_status_changed(void) {}
 void ui_ring_alarm(bool on) { (void)on; }
+void ui_ring_reminder(void) {}
+void ui_ring_alarm_in_call(void) {}
+static struct fw89_birthday born = {.remind = -1};
+uint32_t fw89_contact_generation(void) { return 0; }
+int sdk_birthdays(void (*each)(uint32_t id, const struct fw89_birthday *b, void *ctx), void *ctx) {
+	if (born.month && born.remind >= 0)
+		each(5, &born, ctx);
+	return 0;
+}
+int fw89_contact_get(uint32_t id, struct fw89_contact *c) {
+	assert(id == 5);
+	strcpy(c->name, "Ann");
+	return 0;
+}
+int fw89_contact_birthday(uint32_t id, struct fw89_birthday *b) {
+	assert(id == 5);
+	*b = born;
+	return 0;
+}
 void ui_notice_show(const char *title, const char *text) {
 	(void)title;
 	snprintf(notice, sizeof(notice), "%s", text);
@@ -112,6 +148,9 @@ static void phone_starts_as(enum mode mode, int64_t alarm) {
 	armed = -2;
 	moved_s = moves_s = 0;
 	pending_n = 0;
+	memset(&reminder_f, 0, sizeof(reminder_f));
+	reminder_f.version = 1;
+	reminder_loaded = shown = next.known = false;
 	rtc_started = alarm;
 	ui_power = (struct ui_power){.alarm_mode = mode == ALARM, .charge_mode = mode == CHARGE,
 	        .starting = mode != NORMAL};
@@ -382,6 +421,112 @@ static void check_alarm_mode(void) {
 	assert(modal == UI_SYS_CHARGING && overs == 1);
 }
 
+static const char *reminded(void) {
+	static struct ui_reminder_card card;
+	ui_reminder_card(&card);
+	return ui_reminder_shown() && modal == UI_SYS_ALARM ? card.title : "";
+}
+
+static void check_reminders(void) {
+	const int32_t day = (int32_t)(SEVEN / 86400);
+	struct fw89_reminder r[2] = {
+	        {.day = day, .minute = 435, .before = 15, .text = "Dentist"}, /* 7:00, with the alarm */
+	        {.day = day, .minute = 480, .before = 0, .repeat = FW89_REMINDER_DAILY, .text = "Pill"}};
+	stock = NULL;
+	now_s = SEVEN - 60;
+	alarm_at(420, 0);
+	assert(!fw89_reminders_set(r, 2));
+	unsigned before = writes;
+	assert(!fw89_reminders_set(r, 2) && writes == before);
+	r[1].minute = 1440;
+	assert(fw89_reminders_set(r, 2) == -EINVAL);
+	pass(1);
+	assert(rtc == SEVEN);
+
+	/* The alarm first, then the appointment; the RTC has the next one already. */
+	pass(59);
+	assert(modal == UI_SYS_ALARM && !ui_reminder_shown() && rtc == SEVEN + 3600);
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(!strcmp(reminded(), "Dentist"));
+	/* Up is a longer time; a snooze outlives a restart, and the phone starts for it. */
+	key(FW89_ROLE_UP, FW89_KEY_PRESS);
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_NONE && rtc == now_s + 900);
+	int64_t at = rtc;
+	phone_starts();
+	assert(!rings && rtc == at);
+	now_s = at + 20;
+	phone_starts_as(ALARM, at);
+	assert(!strcmp(reminded(), "Dentist") && !overs);
+	/* Closed in a phone that is off: off again without a question. */
+	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_BOOT && overs == 1 && !switched_on && rtc_at_off == SEVEN + 3600);
+	phone_starts();
+	assert(!rings);
+
+	/* Nobody is there: told when the phone is on, and once. */
+	now_s = SEVEN + 3600 + 5;
+	phone_starts_as(ALARM, SEVEN + 3600);
+	assert(!strcmp(reminded(), "Pill"));
+	pass(44);
+	assert(!overs);
+	pass(1);
+	assert(overs == 1 && !notices && rtc == SEVEN + 3600 + 86400);
+	now_s += 600;
+	phone_starts();
+	assert(!rings && notices == 1 && !strcmp(notice, "Pill"));
+	phone_starts();
+	assert(!rings && !notices);
+
+	/* An alarm that comes while one shows takes its place, and gives it back. */
+	now_s = SEVEN + 3600 + 86400 - 420;
+	pass(1);
+	assert(!fw89_alarms_set(&(struct fw89_alarm){.minute = 480, .on = true, .label = "Up"}, 1));
+	r[1].minute = 474;
+	assert(!fw89_reminders_set(r, 2));
+	pass(60 + 30);
+	assert(!strcmp(reminded(), "Pill"));
+	key(FW89_ROLE_CENTER, FW89_KEY_PRESS); /* for five minutes */
+	pass(300);
+	assert(!strcmp(reminded(), "Pill"));
+	key(FW89_ROLE_VOLUME_UP, FW89_KEY_PRESS); /* only silence */
+	assert(!strcmp(reminded(), "Pill"));
+	pass(30);
+	assert(modal == UI_SYS_ALARM && !ui_reminder_shown());
+	key(FW89_ROLE_END, FW89_KEY_PRESS);
+	assert(!strcmp(reminded(), "Pill") && !notices);
+	pass(45);
+	assert(notices == 1 && modal == UI_SYS_NONE);
+	unlink(PATH ".reminders");
+
+	/* A birthday, every year. */
+	born = (struct fw89_birthday){.month = 12, .day = 24, .remind = 540};
+	next.known = false;
+	unlink(PATH);
+	phone_starts();
+	int64_t eve = (int64_t)reminder_days(2026, 12, 24) * 86400 + 9 * 3600;
+	assert(rtc == eve);
+	now_s = eve - 30;
+	pass(30);
+	assert(!strcmp(reminded(), "Ann"));
+	key(FW89_ROLE_SOFT_LEFT, FW89_KEY_PRESS); /* a day, as on the stock */
+	assert(rtc == now_s + 86400);
+	pass(1);
+	now_s = rtc;
+	ms += 86400000;
+	pass(1);
+	assert(!strcmp(reminded(), "Ann"));
+	/* A call takes its place; five minutes later it is back. */
+	ui_alarm_interrupted();
+	assert(modal == UI_SYS_NONE && !ui_reminder_shown());
+	pass(301);
+	assert(!strcmp(reminded(), "Ann"));
+	key(FW89_ROLE_SOFT_RIGHT, FW89_KEY_PRESS);
+	assert(modal == UI_SYS_NONE && rtc == (int64_t)reminder_days(2027, 12, 24) * 86400 + 9 * 3600);
+	born = (struct fw89_birthday){.remind = -1};
+	unlink(PATH ".reminded");
+}
+
 static void check_stock(void) {
 	static const struct stock_alarm seven = {
 	        .alarm = {.minute = 420, .days = 0x7F, .on = true}, .snooze = 5, .auto_snooze = true};
@@ -406,6 +551,7 @@ static void check_stock(void) {
 }
 
 int main(void) {
+	check_reminders();
 	check_stock();
 	check_files();
 	check_arming();
