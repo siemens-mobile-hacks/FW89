@@ -36,7 +36,10 @@ FAR_SIZE = {'.text': 0x3000, '.sdram_text': 0x1000}
 FAR_AT = 0x200000  # in the middle of the largest .text a Thumb call crosses from both ends
 PAGE = 0x1000
 SLOTS = {'.text': '_fw89_slots_flash', '.sdram_text': '_fw89_slots_sdram'}
-SLOTS_SPARE = 0x1000  # for new slots; places the slots grow over are given up
+# Room for new slots, and for the SDRAM areas with others behind them: when one is full, what is there
+# gives way once, all variables for example, and with them nearly every erase block.
+SLOTS_SPARE = {'.text': 0x8000, '.sdram_text': 0x1000}
+GROWTH = {'.sdram_text': 0x8000, '.data': 0x2000}
 
 HEADER = '''\
 # SPDX-License-Identifier: MIT
@@ -317,9 +320,12 @@ class Area:
         """The area's size, spare room included."""
         used = self.free[-1][0]
         if self.first:
-            spare = {'.text': 0x8000, '.boot': 0}.get(self.name, used // 25 + 64)
+            spare = {'.text': 0x8000, '.boot': 0}.get(self.name, max(used // 25 + 64,
+                                                                     GROWTH.get(self.name, 0)))
             return up(base + used + spare, self.block) - base
-        return max(self.end, up(base + used, self.block) - base)
+        if used <= self.end:
+            return self.end
+        return up(base + used + GROWTH.get(self.name, 0), self.block) - base
 
 
 def changes():
@@ -413,13 +419,17 @@ def place(sections, areas, unique, aligns, starts, slots, old, block, days):
         taken = []
         if area in FAR_SIZE:
             used = starts[area] - base
+            slots_room = old.get(f'{area} slots', (0, 0))[1]
+            if used > slots_room:
+                slots_room = up(used + SLOTS_SPARE[area], PAGE)
+            places[f'{area} slots'] = (0, slots_room)
             far = old.get(f'{area} far calls')
-            if not far or far[0] < used:
-                far = (max(up(used + SLOTS_SPARE, PAGE),
+            if not far or far[0] < slots_room:
+                far = (max(slots_room,
                            up(min(FAR_AT, size // 2), PAGE) if area == '.text' else 0), FAR_SIZE[area])
             far = (far[0], max(far[1], FAR_SIZE[area]))  # what a larger one lies over moves away
             places[f'{area} far calls'] = far
-            taken = [(0, used if old else used + SLOTS_SPARE), (far[0], sum(far))]
+            taken = [(0, slots_room), (far[0], sum(far))]
         a = Area(area, old, {'.text': block, '.boot': 32, '.data': 256}.get(area, PAGE),
                  taken)
         new, kept = [], []

@@ -94,7 +94,7 @@ class Layout(unittest.TestCase):
         self.file = self.tmp / 'layout.txt'
         self.count = 0
 
-    def link(self, hidden=0, string='one', new=False, filler=40, slotted=(), ok=True):
+    def link(self, hidden=0, string='one', new=False, filler=40, slotted=(), sdram=0, values=0, ok=True):
         """Links the image as an update of the last recorded one; {symbol: address}."""
         self.count += 1
         d = self.tmp / f'{self.count}'
@@ -112,11 +112,17 @@ class Layout(unittest.TestCase):
             f'int filler{i}(int x) {{ {grow(20)} return x + {i}; }}\n' for i in range(filler))
         main = MAIN % {'refs': f'int filler0(int); {"int later(int);" if new else ""}'
                        'int (*const keep[])(int) = {' +
-                       ', '.join([*(f'filler{i}' for i in range(filler)), *(['later'] * new)]) + '};\n'}
+                       ', '.join([*(f'filler{i}' for i in range(filler)), *(['later'] * new)]) + '};\n' +
+                       ('int slow(int); int (*const keep_slow)(int) = slow;\n' if sdram else '') +
+                       ('extern int table[]; int *const keep_table = table;\n' if values else '')}
+        for name, used in (('keep_slow', sdram), ('keep_table', values)):
+            if used:
+                main = main.replace('if (one(1)', f'if (!*(void *const volatile *)&{name}) return 7;\n\tif (one(1)')
         main = '\n'.join(f'int filler{i}(int);' for i in range(filler)) + main.replace(
             'if (one(1)', 'if (!keep[*(volatile int *)&count - 100]) return 6;\n\tif (one(1)')
         objects = [compile_('boot', 'int booted(int x) { return x + 1002; }'),
-                   compile_('fast', FAST, '-marm'),
+                   compile_('fast', FAST + (f'int slow(int x) {{ {grow(sdram)} return x; }}\n' if sdram else '') +
+                            (f'int table[{values}] = {{1}};\n' if values else ''), '-marm'),
                    compile_('one', ONE % {'hidden': grow(hidden), 'string': string}),
                    compile_('two', two),
                    compile_('standins', '\n'.join(f'void {n}(void) {{}}' for n in slots.STANDINS))]
@@ -199,6 +205,14 @@ class Layout(unittest.TestCase):
         self.assertEqual(len(self.flash) % 0x1000, 0)
         self.assertEqual(self.flash[0x1000:0x1100], flash[0x1000:0x1100])
 
+    def test_growing_code_and_data_in_sdram_moves_no_other_variable(self):
+        first = self.link()
+        self.link(sdram=60)
+        second = self.link(sdram=60, values=700)
+        fixed = ('count', 'calls', 'fast', 'plain_fast', 'one', 'two')
+        self.assertEqual({n: second[n] for n in fixed}, {n: first[n] for n in fixed})
+
+    @mock.patch.dict(layout.SLOTS_SPARE, {'.text': 0x1000})
     def test_new_slots_move_only_what_was_in_their_way(self):
         first = self.link(filler=80)
         fixed = [n for n in first if not n.startswith('fw89_slot_') and n not in slots.STANDINS]
