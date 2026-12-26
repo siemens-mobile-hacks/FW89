@@ -264,7 +264,6 @@ FW89 differs from the stock here:
   list's average. The gain is the same within the spread of the channel corrections.
 - With hopping and PWRC the stock leaves the BCCH carrier's bursts out of the measurement (A8F43586,
   A8F43588). FW89 doesn't read PWRC.
-- The camp's own monitors and RXLEV stay at the fixed gain ([RF fact 22](gsm-l1-rf.md)).
 - The S68 keeps its fixed gains and uncalibrated levels.
 
 ## Packet uplink power

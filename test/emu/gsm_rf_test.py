@@ -324,6 +324,12 @@ def near(r2, reference):
 	return any(r2 >> 6 == v >> 6 and abs((r2 & 63) - (v & 63)) <= 1 for v in reference)
 
 
+def between(r2, reference):
+	"""The reference's front-end range and a step within its steps, one of rounding on either side."""
+	steps = [v & 63 for v in reference if v >> 6 == r2 >> 6]
+	return bool(steps) and min(steps) - 1 <= r2 & 63 <= max(steps) + 1
+
+
 def check_gains(stock, fw):
 	errors = []
 	common, fw_common = by_channel(stock.gains), by_channel(fw.gains)
@@ -331,19 +337,16 @@ def check_gains(stock, fw):
 	missing = (common.keys() | channel.keys()) ^ (fw_common.keys() | fw_channel.keys())
 	missing |= channel.keys() ^ fw_channel.keys()
 	errors.extend(f"missing RX window R1={r1:x}" for r1 in sorted(missing))
-	# Camped, FW89 keeps the search's gain and its monitors a fixed one (gsm-l1-rf.md fact 22).
+	# The gain follows the level as the stock's does. Camped (gsm-l1-rf.md fact 54) the emulator's
+	# bursts and monitors differ by 7.5 dB, and the order of the windows decides which moved it last.
 	for r1, got in fw_common.items():
-		ref = common.get(r1, [])
-		if ref == got:
-			continue
-		print(f"DIFF R1={r1:x} R2 stock={ref} FW89={got} (camp gain, gsm-l1-rf.md fact 22)")
-		if r1 >> 19 == 3:  # HD15515x mode 3 is the monitor; the dedicated channel's start before its blocks
-			ok = all(v == 0x2d or near(v, channel.get(r1, [])) for v in got)
-		else:
-			ok = got == [fw.before.get(r1)] and ((r1, got[0]) in stock.acquisition or got[0] in ref)
-		if not ok:
-			errors.append(f"unexplained gain R1={r1:x} R2={got}")
-	# On the dedicated channel the gain follows the level as the stock's does (fact 53).
+		carrier = r1 & 0x7ffff
+		ref = [v for c in (common, channel) for k, vs in c.items() if k & 0x7ffff == carrier for v in vs]
+		if common.get(r1) != got:
+			print(f"DIFF R1={r1:x} R2 stock={common.get(r1)} FW89={got} (camped)")
+		if not all(between(v, ref) for v in got):
+			errors.append(f"camped gain R1={r1:x} R2={got}, stock {ref}")
+	# On the dedicated channel both move it together (fact 53).
 	for r1, got in fw_channel.items():
 		ref = channel.get(r1, [])
 		if ref != got:
