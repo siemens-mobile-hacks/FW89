@@ -26,6 +26,8 @@
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
 #define BEEP_REQ_TONE 0x40000000u /* beep_req holds a tone (beeps' ids are below 0x10000) */
 #define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
+#define SINK_WAIT_MS  20000 /* for a wireless sink that comes back: paging and setup took 2 s */
+#define SINK_POLL_MS  50
 #define FEED_FILL_MS  600  /* the video thread can be decoding a picture before it feeds us */
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
@@ -59,6 +61,7 @@ struct track {
 	struct audiod_resampler rs;
 	unsigned int out_rate;
 	bool direct; /* the decoder sends granules to the job queue (doc/mp3-dsp.md) */
+	bool raw;    /* they are the file's own AAC frames, for a sink that decodes them */
 	bool mono;   /* the decoder mixes to mono for a mono output (dec_set_mono()) */
 	uint32_t id;
 	char path[AUDIOD_PATH_MAX];
@@ -69,7 +72,7 @@ struct play_info {
 	uint32_t id;
 	uint8_t format, channels;
 	uint32_t sample_rate, bitrate, duration_ms, out_rate;
-	bool direct;
+	bool direct, raw;
 };
 
 /* A change in the ring at frame `at`: a new track, or the same one after a seek. */
@@ -171,9 +174,13 @@ struct player {
 	uint64_t jq_rd, jq_wr, jq_put;
 	uint64_t jq_end; /* the decoder may write below it: jq_rd + jq_bytes at its start */
 	bool no_direct;
+	bool try_direct; /* the sink is back: the next start may go direct again */
 	bool run_direct;
 	unsigned int run_channels; /* the FIFO's, while run_direct */
 	unsigned int sink; /* the wireless sink's rate since playback started on it, 0 */
+	/* It has gone for a moment, as the user asked (player_config.sink_returns). */
+	enum { SINK_KEPT, SINK_AWAITED, SINK_AWAITED_PAUSED } sink_gone;
+	uint32_t sink_gone_us;
 	unsigned int direct_cookie;
 
 	/* MIDI (doc/audiod.md "MIDI"): the DSP synth plays the current track instead of the ring.
@@ -436,6 +443,28 @@ static bool direct_wanted(const struct player *p) {
 	       (!p->cfg.out->direct_ready || p->cfg.out->direct_ready(p->cfg.out_ctx));
 }
 
+static unsigned sink_aac_limit(const struct player *p) {
+	return p->cfg.out->aac_limit ? p->cfg.out->aac_limit() : 0;
+}
+
+/* RATE: what the output requires, 0: any. Lock held. */
+static bool direct_possible(const struct player *p, const struct track *t, unsigned rate) {
+	return !t->feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
+	       (!rate || rate == t->info.sample_rate) && direct_wanted(p) &&
+	       (t->info.format != TAGS_FMT_FLAC || p->cfg.out->direct_flac);
+}
+
+static void set_direct(struct player *p, struct track *t) {
+	unsigned limit = sink_aac_limit(p);
+
+	if ((limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
+	             dec_set_direct(t->dec, jq_sink, p)) != DEC_OK)
+		return;
+	t->direct = true;
+	t->raw = limit != 0;
+	t->out_rate = t->info.sample_rate;
+}
+
 static void add_mark(struct player *p, const struct mark *m) {
 	if (p->n_marks == MARKS) {
 		/* Can't happen with a 2 s ring unless tracks are milliseconds long; keep the newest. */
@@ -590,6 +619,7 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 	pi->duration_ms = t->info.duration_ms;
 	pi->out_rate = t->out_rate;
 	pi->direct = t->direct;
+	pi->raw = t->raw;
 }
 
 /* A mono output gets one channel, mixed by the decoder (t->mono) or before the resampler. */
@@ -648,16 +678,10 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	unsigned rate = required_rate(p);
 	t->out_rate = rate ? rate : audiod_out_rate(t->info.sample_rate);
 	pthread_mutex_lock(&p->mu);
-	bool direct = !feed && p->jq && t->info.seekable && native_rate(t->info.sample_rate) &&
-	        (!rate || rate == t->info.sample_rate) && direct_wanted(p) &&
-	        (t->info.format != TAGS_FMT_FLAC || p->cfg.out->direct_flac);
+	bool direct = direct_possible(p, t, rate);
 	pthread_mutex_unlock(&p->mu);
-	unsigned limit = direct && p->cfg.out->aac_limit ? p->cfg.out->aac_limit() : 0;
-	if (direct && (limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
-	                        dec_set_direct(t->dec, jq_sink, p)) == DEC_OK) {
-		t->direct = true;
-		t->out_rate = t->info.sample_rate;
-	}
+	if (direct)
+		set_direct(p, t);
 	t->mono = p->cfg.out->mono && !t->direct && dec_set_mono(t->dec, t->out_rate) == DEC_OK;
 	err = init_resampler(p, t);
 	if (err) {
@@ -851,17 +875,20 @@ static void *decode_main(void *arg) {
 
 /* --- Output thread --------------------------------------------------------------------------- */
 
-/* Sets the current track up for the ARM path at the rate the output takes now. Lock held, the
- * decoder idle. */
-static int arm_path(struct player *p, struct track *t) {
+/* Sets the current track up for the output as it is now, or for its ARM path. The caller seeks.
+ * Lock held, the decoder idle. */
+static int output_path(struct player *p, struct track *t, bool arm) {
 	if (t->direct)
 		dec_set_direct(t->dec, NULL, NULL);
-	t->direct = false;
+	t->direct = t->raw = false;
 	audiod_resampler_free(&t->rs);
 	t->out_rate = output_rate(p, t->info.sample_rate);
+	if (!arm && direct_possible(p, t, required_rate(p)))
+		set_direct(p, t);
 
 	p->pi.out_rate = t->out_rate;
-	p->pi.direct = false;
+	p->pi.direct = t->direct;
+	p->pi.raw = t->raw;
 	return init_resampler(p, t);
 }
 
@@ -891,7 +918,7 @@ static bool leave_direct(struct player *p, bool error) {
 	if (!t || !t->direct || t->id != p->pi.id)
 		return false;
 	uint32_t ms = position_ms(p);
-	int err = arm_path(p, t);
+	int err = output_path(p, t, true);
 
 	/* At its end the track stays stopped there; the next play seeks to its start. */
 	if (!err && !p->at_end)
@@ -910,6 +937,21 @@ static bool rate_changed(struct player *p) {
 	if (!rate)
 		rate = p->pi.direct ? p->pi.out_rate : audiod_out_rate(p->pi.sample_rate);
 	return rate != p->pi.out_rate;
+}
+
+/* The track's granules are AAC frames for a sink that decodes them and the output isn't one, or the
+ * other way round: it was opened before the sink connected, went away or took another codec. */
+static bool path_changed(const struct player *p) {
+	return p->pi.direct && p->pi.raw != (sink_aac_limit(p) != 0);
+}
+
+/* The track went on through the ARM when its sink went away, and the new one may take it direct. */
+static bool direct_again(struct player *p) {
+	bool again = p->try_direct && !p->pi.direct && p->cur && p->cur->id == p->pi.id &&
+	             direct_possible(p, p->cur, required_rate(p));
+
+	p->try_direct = false;
+	return again;
 }
 
 static struct track *detach_next(struct player *p);
@@ -969,8 +1011,8 @@ static void direct_failed(struct player *p, int err, bool passthrough) {
 }
 
 /*
- * Before the output starts: the current track goes on at the rate the output takes now, by a seek
- * to its position. A stream that can't seek loses what the ring held. A next track that the
+ * Before the output starts: the current track goes on as the output takes it now, by a seek to its
+ * position. A stream that can't seek loses what the ring held. A next track that the
  * decoder is in already starts over; it gets its own rate when it plays. Returns false when
  * nothing could be done. Lock held, may drop it.
  */
@@ -990,7 +1032,8 @@ static bool match_rate(struct player *p) {
 
 	if (!seekable)
 		ms += (uint32_t)((p->wr - p->rd) * 1000 / p->pi.out_rate);
-	int err = arm_path(p, t);
+	p->try_direct = false;
+	int err = output_path(p, t, !seekable);
 
 	if (!err && seekable) {
 		err = seek_locked(p, ms);
@@ -1031,6 +1074,48 @@ static void output_failed(struct player *p, int err) {
 	out_stop(p);
 }
 
+/* The wireless sink that played has gone: playback waits for it when it comes back, else it pauses.
+ * Lock held, may drop it. */
+static void sink_failed(struct player *p, int err) {
+	if (p->state != AUDIOD_PLAYING || !p->cfg.sink_returns || !p->cfg.sink_returns(false)) {
+		output_failed(p, err);
+		return;
+	}
+	p->sink = 0;
+	p->sink_gone = SINK_AWAITED;
+	p->sink_gone_us = audiod_now_us();
+	out_stop(p);
+}
+
+/* Whether playback still waits for the sink; pauses it when that stays away. Lock held, may drop
+ * it. */
+static bool sink_awaited(struct player *p) {
+	uint32_t us = audiod_now_us() - p->sink_gone_us;
+
+	if (p->cfg.out->preferred_rate()) {
+		printf("audiod: the headset is back after %u ms\n", (unsigned int)(us / 1000));
+		p->try_direct = true;
+	} else if (us < SINK_WAIT_MS * 1000u && p->cfg.sink_returns(false)) {
+		p->sink_gone = SINK_AWAITED;
+		return true;
+	} else if (p->sink_gone == SINK_AWAITED) {
+		output_failed(p, -ENOTCONN);
+	}
+	p->sink_gone = SINK_KEPT;
+	return false;
+}
+
+/* A wireless sink connected while the track plays on the phone's own output, which must start again
+ * to move there. The second half of an AAC frame goes out with its first. */
+static bool sink_came(struct player *p) {
+	if (p->sink || !p->cfg.out->preferred_rate || !p->cfg.out->preferred_rate())
+		return false;
+	if (!p->run_direct)
+		return true;
+	struct jq_entry *next = jq_peek(p);
+	return next && !next->again;
+}
+
 /* The wireless sink that playback started on has gone: a restart would open the loudspeaker. */
 static bool sink_lost(const struct player *p) {
 	return p->sink && p->cfg.out->preferred_rate() != p->sink;
@@ -1064,6 +1149,8 @@ static int out_start(struct player *p, unsigned int rate, bool direct) {
 	}
 	p->vol_dirty = false;
 	unsigned int sink = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
+	if (sink && p->cfg.sink_returns)
+		p->cfg.sink_returns(true);
 	pthread_mutex_unlock(&p->mu);
 	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
 	if (!err && direct) {
@@ -1230,7 +1317,7 @@ static void direct_step(struct player *p) {
 		p->rd += sent;
 		p->st.direct_frames += sent;
 		if (err == -ENOTCONN || sink_lost(p))
-			output_failed(p, err);
+			sink_failed(p, err);
 		else
 			direct_failed(p, err, g.codec == DEC_DIRECT_RAW_AAC);
 		return;
@@ -1477,19 +1564,33 @@ static void *output_main(void *arg) {
 			end_of_track(p);
 			play = false;
 		}
+		bool awaited = play && p->sink_gone != SINK_KEPT && sink_awaited(p);
+
+		if (awaited || p->state != AUDIOD_PLAYING)
+			play = false;
+		if (!awaited && p->sink_gone == SINK_AWAITED)
+			p->sink_gone = SINK_AWAITED_PAUSED;
 		if (!play && !beep) {
 			p->sink = 0;
 			bool dropped = out_stop(p);
 
 			pthread_cond_broadcast(&p->busy_cv);
 			dropped |= deliver(p);
-			if (!dropped && !p->quit && p->beep_req < 0)
+			if (dropped || p->quit || p->beep_req >= 0)
+				continue;
+			if (awaited)
+				timed_wait(&p->out_cv, &p->mu, SINK_POLL_MS);
+			else
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
 		if (play && sink_lost(p)) {
-			output_failed(p, -ENOTCONN);
+			sink_failed(p, -ENOTCONN);
 			deliver(p);
+			continue;
+		}
+		if (play && p->running && (path_changed(p) || sink_came(p))) {
+			out_stop(p);
 			continue;
 		}
 		unsigned int rate = play ? p->pi.out_rate : p->running ? p->run_rate : p->beep.rate;
@@ -1522,7 +1623,7 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (play && (!p->running || p->run_rate != rate || p->run_output != p->output) &&
-		        rate_changed(p) && match_rate(p))
+		        (rate_changed(p) || path_changed(p) || direct_again(p)) && match_rate(p))
 			continue;
 		if (play && !p->running && !p->eos) {
 			unsigned prefill = PREFILL_MS;
@@ -1636,7 +1737,9 @@ static void *output_main(void *arg) {
 		p->st.output_us += t1 - t0;
 		p->st.blocks++;
 		p->st.output_frames += frames;
-		if (err)
+		if (err == -ENOTCONN && play)
+			sink_failed(p, err);
+		else if (err)
 			output_failed(p, err);
 		deliver(p);
 	}

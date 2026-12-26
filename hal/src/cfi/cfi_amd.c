@@ -6,8 +6,8 @@
  * hal_cfi_put(), and every cycle of a program or erase lands in the sector it works on: the unlock
  * cycles at the sector's start + 0xAAA and + 0x554 (the chip decodes only their low address
  * bits). The only protection changes are to one sector's volatile DYB on the S75: cleared for the
- * stock FFS at mount, and cleared and set again around a write to the apps area
- * (doc/hw/s75-flash-boot.md).
+ * stock FFS at mount, and cleared and set again around a write to the apps area or to EXIT, the
+ * crash log (doc/hw/s75-flash-boot.md).
  *
  * No function here stores a halfword (tools/ramboot/check_flash_writes.py): a flash cycle is a
  * halfword store, and the only one is hal_cfi_put()'s.
@@ -244,6 +244,21 @@ HAL_RAMFUNC int hal_cfi_apps_dyb(const struct hal_cfi_chip *chip, uint32_t secto
 	write_dyb(sector, protect ? DYB_SET : DYB_CLEAR);
 	return cfi_amd_protected(sector) == protect ? 0 : HAL_CFI_ERR_LOCKED;
 }
+
+#ifndef FW89_UPDATER
+HAL_RAMFUNC __attribute__((noinline)) bool cfi_amd_exit_sector(
+        const struct hal_cfi_chip *chip, uint32_t sector) {
+	uint32_t size = s75_sector(chip, sector);
+	return size && cfi_exit_opened(sector, size);
+}
+
+HAL_RAMFUNC int cfi_exit_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect) {
+	if (!cfi_amd_exit_sector(chip, sector))
+		return HAL_CFI_ERR_REFUSED;
+	write_dyb(sector, protect ? DYB_SET : DYB_CLEAR);
+	return cfi_amd_protected(sector) == protect ? 0 : HAL_CFI_ERR_LOCKED;
+}
+#endif
 #endif
 #endif
 

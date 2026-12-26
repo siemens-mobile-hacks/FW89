@@ -155,8 +155,8 @@ HAL_CFI_FN int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
 
 /* Installed SGOLD images only: FW89's own disk's runs ({start, end} addresses, D116) once the
- * storage found the disk or confirmed Erase drives; NULL, 0 to close them. Writable except
- * where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
+ * storage found the disk or confirmed Erase drives; NULL, 0 to close them. While they are open the
+ * stock's volumes are not writable. Writable except where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
  * boot ignores it (the disk's sectors hold the running stock firmware). */
 HAL_CFI_FN void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n);
 /* Whether the storage found layout A's volumes (the S66's map), writable from then on. */
@@ -164,6 +164,10 @@ HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);
 /* The stock volume runs ({start, end} addresses) of the map a layout B stock keeps them in:
  * writable too, except where a layout B stock keeps its bootcore, EEPROM or table. */
 HAL_CFI_FN void hal_cfi_sgold_volumes(const uint32_t (*runs)[2], unsigned n);
+/* Flash images but the SGOLD's: the data region is [start, the board's end of it) and writable from
+ * now on; 0 closes it, as it is at start. Only platform/flashmap calls it, once it has found the
+ * phone's border (D154). HAL_CFI_ERR_REFUSED outside the board's apps_min to apps_max. */
+int hal_cfi_data_open(uint32_t start);
 /* Opens [start, start + size) of the apps area to programs and erases until it is closed (size
  * 0): the installer's one block at a time (D111). Refused (HAL_CFI_ERR_REFUSED) in a RAM boot,
  * and for a range in the fw region, the data region or EXIT (on the SGOLD: any stock's bootcore
@@ -209,7 +213,7 @@ HAL_CFI_FN void hal_cfi_set_min_busy(uint32_t us);
  * The crash writer's flash side (doc/decisions.md D101; flash images only, never a RAM boot):
  * programs or erases inside the board's EXIT region (fw89_board()->exit_start and
  * exit_size, doc/hw/exit-crashlog.md) and refuses any other address itself, whatever
- * hal_cfi_writable() says. Intel/ST chips only.
+ * hal_cfi_writable() says. Intel/ST chips, and the S75's Spansion dies (hal_cfi_exit_known()).
  *
  * Each call runs entirely from SRAM: IRQ and FIQ masked, the D-cache cleaned and the MMU and
  * D-cache off, no call into flash, the PMIC watchdog served under its lease
@@ -218,14 +222,15 @@ HAL_CFI_FN void hal_cfi_set_min_busy(uint32_t us);
  * operation of the /data writer the panic interrupted is waited out; false (a thread at run
  * time): an operation of the NOR driver in progress is refused with HAL_CFI_ERR_BUSY (its thread
  * polls the status, which this would end), so the caller tries again later. It unlocks only the
- * EXIT block it works on and locks it again, and leaves every partition in read-array mode.
+ * EXIT block it works on and locks it again (Spansion: its DYB, if it was set), and leaves every
+ * partition in read-array mode.
  *
  * hal_cfi_crash_ready: only the waiting, so that EXIT can be read.
  * hal_cfi_crash_program: [addr, addr + len) in one erase block. words false: the range must be
  * blank; addr is aligned to the write buffer and every buffer is programmed whole in one buffered
  * program, src's tail padded with 0xFF (on the EL71 a buffer is a 1 KiB program region, fact 16).
  * words true: single-word programs of the words that change, which may only clear bits. Then the
- * range is read back and compared with src.
+ * range is read back and compared with src. Spansion: words only.
  *
  * hal_cfi_exit_erase is not one of them: it erases the board's EXIT blocks through the ordinary
  * driver (hal_cfi_erase(), IRQs on, the thread sleeps), for a thread at run time only. EXIT shares
@@ -248,6 +253,7 @@ struct hal_cfi_crash {
 	uint32_t op_us;   /* the whole call */
 	uint32_t toggles; /* PMIC watchdog toggles meanwhile */
 };
+HAL_CFI_FN bool hal_cfi_exit_known(const struct hal_cfi_chip *chip);
 HAL_CFI_FN int hal_cfi_crash_ready(
         const struct hal_cfi_chip *chip, uint32_t busy_us, bool panic, struct hal_cfi_crash *out);
 HAL_CFI_FN int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t addr,

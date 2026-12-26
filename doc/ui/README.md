@@ -107,7 +107,10 @@ in the tokens (the scaled CJK caption face is generated from it).
 - **Text that may not fit:** fixed interface text must fit (the fit check enforces it). Names
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
   focused (28 px/s, 1.2 s pause at each end; LVGL `LV_LABEL_LONG_SCROLL`-style). Tag values are
-  shown as stored, never translated.
+  shown as stored, never translated. A text that scrolls is drawn once into a strip as long as it
+  is (`ui/theme/marquee.c`, up to 24 KiB from the system heap while it scrolls), and each step
+  shows another part of the strip. LVGL draws it letter by letter when the strip can't hold it: an
+  emoji, a letter without a glyph, a longer text or no memory.
 - **Text pages** (`fw89_textview()`): Up/Down scroll three lines, 3/9 a page up/down; Left/Right
   scroll sideways where the page doesn't wrap its lines.
 - **Overlays** (system-modal layer of the app manager): dialogs are centred (Up and Down scroll a
@@ -229,9 +232,12 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so. Last, Vibration: pulses of 0.5 s at strength 30, 60 and 100
+is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
-refused pulse shows its error number. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
+refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
+first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes));
+a record opens with its code, time, firmware and, for a crash, the registers and, from FW89, the
+report: its part records joined, the last log lines and the dump. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 
@@ -770,7 +776,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 |---|---|---|
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
-| `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, the SSH server's access, the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
+| `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, with a playing headset's codec, sample rate and bitrate in a row of its own under *Disconnect*; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
@@ -786,7 +792,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
-| `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
+| `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
@@ -1112,7 +1118,7 @@ ringing at the restart does.
   failure stops the sequence. Earlier parts may already have arrived. An interrupted send is never
   retried on restart.
 - The notice of a new message names the contact, else the number or the name the sender gave. The
-  envelope in the status bar stays until the list was in front.
+  envelope in the status bar stays until the list was in front, over a restart too.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
   message and sends it again after a delete ([../gsm.md](../gsm.md#messages)).
@@ -1155,7 +1161,8 @@ ringing at the restart does.
 - **Focus:** a full-width accent bar with `onAccent` text and icons. Secondary text on it is 78 %
   opaque.
 - **Wallpaper:** the idle screen's is a dark gradient with a coral glow and faint rings in the
-  bottom left corner. In the firmware it is an image, not drawn. A picture of the user's (JPEG or
+  bottom left corner. In the firmware it is an image, not drawn: packed in the
+  flash, and unpacked into RAM while it is used. A picture of the user's (JPEG or
   PNG, `fw89_wallpaper_set`) replaces it: mediad's decoders fit it to the screen, cropping the
   middle, once, and the result is kept as RGB565 in `/data/fw89var/settings/wallpaper`.
 - **Covers:** songs without art get a neutral placeholder with a note icon.

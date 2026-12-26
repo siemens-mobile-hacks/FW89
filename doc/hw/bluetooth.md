@@ -57,7 +57,7 @@ like the stock's clock-manager clients (inference): the driver's first open take
 W2182's bypass then no longer clears the bit. The driver holds reset low for 10 ms, selects 115200 baud 8N1 with hardware
 RTS/CTS and releases reset. After 80 ms it waits for active CTS, with a
 250 ms deadline measured from release (90 ms on a physical EL71, 72.5 ms in the emulator). The
-controller defaults to plain H4 with sleep disabled. FW89 sends the baud command without a vendor patch. Closing disables RX interrupts, holds
+controller defaults to plain H4 with sleep disabled. The [service pack](#service-pack) follows the baud change. Closing disables RX interrupts, holds
 reset low, stops USART1 and restores all four pins. Startup failures after
 pin reconfiguration follow that same cleanup path.
 
@@ -70,8 +70,56 @@ failure. A stuck transmit FIFO fails after 250 ms without progress, and fails th
 The tests `hal.test_bluetooth_uart_sgold2-240x320` and
 `hal.test_bluetooth_uart_sgold2-132x176` exercise the transport on simulated
 registers, on every board of each image. Bluetooth works on a physical EL71 and S75; the E71 and S68
-are unverified on hardware. FW89 doesn't send the stock's vendor initialisation and has no Bluetooth
-voice routing. [Controller sleep](#controller-sleep) has only been tested in the emulator.
+are unverified on hardware. FW89 has no Bluetooth voice routing. [Controller sleep](#controller-sleep) has only been tested in the emulator.
+
+## Service pack
+
+The BRF6150 starts from its mask ROM (4.27 on the S75, HCI subversion `0x0E1B`). At every start the
+stock sends it TI's service pack, a radio calibration and its settings from a BTSB script
+([bluetooth-stock.md](bluetooth-stock.md#btsb-and-bluetooth-address)). FW89 sent none of it until
+2026-12-25.
+
+The build takes the script from the phone's fullflash (`tools/bt_script.py`, as the DSP stream; the
+newest version in the flash, as the stock chooses) into `gen/fw89_bt_script.h`, private data in
+`build/` only. `send_script()` sends its vendor commands after the rate change:
+
+| Command | What it does |
+|---|---|
+| `0xFE37`, `0xFE38` | Lock and unlock. The lock names ROM 4.27; a controller of another version refuses it and goes without |
+| `0xFE42` | Packet sizes for a slot budget |
+| `0xFF05` × 46, `0xFF83` | The service pack (9430 bytes; 44 blocks in script 005) and its start |
+| `0xFF89`, `0xFF90` | Radio calibration values, and the calibration's steps run |
+| `0xFF03`, `0xFE40` | "Disable BT2.0", chip mode |
+| `0xFE08`, `0xFE2F` | Voice codec and voice links |
+| `0xFF56` | No Hold mode by the controller itself |
+| `0xFF61`, `0xFE0C` | A radio register and the oscillator's settling times |
+
+Left out are the rate (`0xFF36`) and sleep (`0xFF0C`), which FW89 sets itself, and the standard HCI
+settings (class, page timeout, page scan, voice). An error between the locks may leave half a pack
+in the controller: it is reset and started without the pack. The log has `bluetooth: service pack
+commands=62 refused=0 ms=60 traps=0ff version=4.27 package=34 build=4` (these values from the
+emulator; package 34 build 4 is the script's `P34_4`). The scripts of the EL71v45, E71v45, S75v40,
+S75v47 and S68v52 carry the same pack.
+
+## Radio clock
+
+The 26 MHz crystal of the phone also clocks the controller's radio, which has to be within 20 ppm.
+The baseband's AFC output tunes the crystal. By the phones' own curve (EELITE 306) and crystal model
+([gsm-l1-rf.md](gsm-l1-rf.md) facts 27–29) at 22 to 40 °C:
+
+| AFC output | S75v47 | S75v40 | EL71v45 |
+|---|---|---|---|
+| calibrated value | 0 | 0 | 0 |
+| `0x4800` | +2 to −3 ppm | 0 to −6 ppm | −3 to −9 ppm |
+| `0` (0 V) | −50 to −55 ppm | −51 to −57 ppm | −52 to −58 ppm |
+
+The stock drives the output with the calibrated value from about 1.8 s after its start on, whatever
+the radio does. FW89 did so only while layer 1 ran: with GSM switched off from the start the output
+stayed off. What voltage the crystal then sees is not measured. On the owner's S75 every complete
+loss of headset sound came with GSM off (2026-12-24/25), with a full receive level and a link quality
+down to 0. Since then powerd drives the output while GSM is off (`services/powerd/src/crystal.c`), at
+its start and with each battery sample, and logs `powerd: crystal afc=<value> temperature=<C>
+calibration=<0: read>`.
 
 ## Controller sleep
 
@@ -102,10 +150,27 @@ The stock uses TI's HCILL for this and FW89 does the same:
 An open link waits the same way (`link_wait()`): for the controller, a request, a packet on the PAN's
 TAP, audio or a deadline, and at most 1 s. After 5 s without ACL traffic FW89 asks for sniff mode:
 Write Link Policy `0x080D` (sniff only), then Sniff Mode `0x0803`, 400 to 800 slots (250 to 500 ms),
-attempt 4, timeout 1. Traffic ends it with `0x0804`. A gamepad link never asks. The bsp's
+attempt 4, timeout 1. Traffic ends it with `0x0804`. A gamepad or audio link never asks. The bsp's
 `unit/bt/policy.c` enters and leaves sniff mode on a real EL71, with 80 to 160 slots. The first Mode
 Change or refusal of a link logs `bluetooth: sniff status=<hci> interval=<slots>`. A refusal is final
 for that link and doesn't end it.
+
+An audio link sends `0xFF0C` with `00 00` (sleep off) with its first media packet and `01 01` again
+after 5 s without traffic or at the end of the link, so that the controller isn't woken for each
+packet. The phone doesn't enter deep sleep meanwhile. `00 00` is accepted by the emulator; no stock
+use of it is known, and a phone logs `controller sleep change refused` if it isn't. Every 10 s
+of audio and the end of a stretch log `bluetooth: audio packets=N in <pieces>, buffers=N ms=N writing=N ms slowest=N us
+longest without credits=N us all=N ms awake=<0|1>`: a long write is a slow controller wake-up, a long
+wait without credits (`all`: the sum) a slow radio. `bluetooth: radio quality=N rssi=N role=N power=N
+failed=N afh=N` follows, also after 500 ms without credits: the controller's Get Link Quality (255 is
+best; of what the phone receives), Read RSSI (0: in the receiver's golden range), Role Discovery (0:
+the phone is master), transmit power in dBm, Failed Contact Counter and the channels in use (0: all
+79, no adaptive hopping); -1000 is a refusal. The first audio also asks for the headset's version and
+features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
+decoder=N cpu=N%` as often: `played` below `ms` is sound that falls behind, and the others are the
+output thread's time in the DSP, waiting for room in Bluetooth's queue, ahead of time, and waiting
+for the decoder. A debug build adds `audiod: threads name=percent …`, the busiest threads of that time
+(NuttX patch 0030).
 
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an
 open link without sniff mode. The emulator's controller sleeps on any quiet link, and btvirt refuses
@@ -161,9 +226,11 @@ without CLK32, so an emulator run can't show the fault.
 For seekable MP3 and AAC-LC with flat EQ and matching SBC output rate,
 audiod sends synthesis jobs to the DSP. The worker drains its FIFO in
 groups of 128 or 256 sample pairs into D:D6DB. It applies digital gain,
-duplicates mono and pads the final partial frame. IRQ 3 wakes the writer
-without setting the speaker's flag 8. Command 57 reads those samples
-in place. Only the resulting subbands return to the ARM. The queue
+duplicates mono and pads the final partial frame. Before it answers the
+request it runs the SBC analysis over them
+([block.asm](../../dsp/sbc/block.asm)), so IRQ 3 wakes the writer once for one
+or two SBC frames, without setting the speaker's flag 8. Only the
+subbands return to the ARM. The queue
 holds either complete subband frames or PCM and drains before changing
 representation. The Bluetooth worker packs the bands and handles RTP
 timestamps and controller credits. A lost DSP epoch invalidates the
@@ -177,14 +244,25 @@ including PCM and AAC output. Regenerate the checked-in header with
 `python3 dsp/bluetooth/gen.py` with `@sie-js/audioscript-tool` 0.0.2 on
 PATH. Add `--check` to compare it. Firmware builds need no npm packages.
 
-The eight-band SBC analysis filter runs on the DSP when available. Four
+The worker calls the analysis through the equalizer's hook (P:1E64, with
+the number of parameter sets in shared 0x564). Its parameters are fixed:
+the first frame's scratch and subbands are the staging words from D:D380,
+the second frame is transformed over the first one's used samples at
+D:D6DB. It runs from the idle loop with interrupts on, so unlike a command
+it may take its time (about 23,300 instructions for two frames). The ARM
+holds the codec lock and the staging words for the request and clears
+0x564 after it, because FIR, equalizer and the PCM path's program use the
+same words. The history starts at zero with each stream.
+
+PCM (other sample rates, equalizer, beeps) is analyzed with command 57
+when the DSP is available. Four
 eight-block jobs take alternate words of interleaved PCM and produce
 256 contiguous subband values. The right channel reuses the left
 channel's scratch after its history has been saved. The Teakra test
 checks both the overlapping staging layout and interleaved input at the
-MP3/AAC job address. The PCM fallback stages input from the ARM queue.
+MP3/AAC job address.
 Each channel saves its last 72 samples in DSP memory at D:F4A0 or
-D:F4E8. On the PCM path a consecutive frame uploads 256 new words instead of 400.
+D:F4E8. A consecutive frame uploads 256 new words instead of 400.
 The ARM keeps a matching history for recovery. A new stream, DSP reset,
 FIR load, XRAM epoch change or ARM frame forces a full upload.
 Command 57 and its coefficients are shared with the FIR resampler under
@@ -195,14 +273,14 @@ filter state from the history. The Teakra test compares subbands and
 complete frames across those transitions. The disconnect log counts
 frames by processor.
 
-The `dsp.sbc_teakra` test also runs synthesis and SBC analysis together
-on one DSP instance. It compares each subband and every encoded byte
-against a separate ARM reference. Twelve stereo MP3 granules produce
-54 SBC frames. The extra 64 sample pairs from each odd granule go to
-the idle speaker FIFO at D:7140 before the next job replaces D:6820.
-Twelve stereo AAC jobs from the fixture produce 96 frames. The test
-uses unity gain, no trims and no radio preemption. It returns subbands
-for packing on ARM. It does not measure handset CPU use.
+The `dsp.sbc_teakra` test also runs synthesis, FIFO, block requests and
+SBC analysis together on one DSP instance. It compares each subband and
+every encoded byte against a separate ARM reference. Twelve stereo MP3
+granules produce 54 SBC frames, twelve stereo AAC jobs from the fixture
+96. The test uses unity gain, no trims and no radio preemption. The block
+analysis alone also runs on full-scale samples, one and two frames a
+call. `platform.test_dsp` counts the ARM's requests and checks a missing
+answer, a traffic channel and the change to the PCM path and back.
 
 For an emulator regression, add `--expect-direct mp3` or
 `--expect-direct aac` to the headphones-sbc music-card test. This
@@ -212,9 +290,9 @@ disconnects. Emulation cannot establish these on the handset.
 
 ### Limits of the DSP program space
 
-- AAC synthesis ends at P:1E61 (exclusive), SBC occupies P:1E64–1EAF
-  and the synthesis worker starts at P:1EB1. The gaps leave four
-  words in total. Moving joint stereo, allocation, quantization, bit
+- AAC synthesis ends at P:1E61 (exclusive), the larger SBC program
+  occupies P:1E64–1EAF and the synthesis worker P:1EB1–1FBF. The gaps leave
+  four words in total. Moving joint stereo, allocation, quantization, bit
   packing and CRC there requires a new program layout or an overlay
   switch at audio rate. The current route keeps them on ARM.
 - The FLAC overlay extends to P:1E2E (exclusive). Its output starts at
@@ -241,8 +319,13 @@ against the limit for 1024 samples. PCM transcoding stays at 128 kbit/s or
 the lower configured bitrate. MPEG-2 is never passed through.
 
 The controller sends SetAbsoluteVolume on the encrypted AVRCP channel.
+A headset that accepts the registration for volume changes leaves the volume
+to the source and may stay silent until it gets a level, so the player's level
+follows its first (INTERIM) answer on every kind of track. The log shows the
+reported level, the one set and the answer.
 It requires a matching transaction label, accepted response, Bluetooth SIG
-company ID, PDU and exact level before releasing compressed data. Missing,
+company ID, PDU and a level within 8 of the one asked (headsets round to their
+own steps) before releasing compressed data. Missing,
 rejected and mismatched replies fall back to PCM. The volume script applies
 digital attenuation when the sink has no confirmed level. A confirmed
 level continues to control volume when EQ or a new file needs PCM.
@@ -264,14 +347,6 @@ the analysis filter's work unchanged.
 RFCOMM file transfers use polling for ACL writes: over three encrypted 256 KiB EL71 emulator
 transfers at 921600 baud the median upload was 62.4 KiB/s with polling and 59.4 with interrupt
 refills (guest time).
-
-For other H4 writes longer than the eight-byte FIFO, the writer fills the FIFO
-then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain.
-Completion means the last byte entered the FIFO. The synchronous writer
-keeps the buffer alive until then. RX backpressure masks only RX. If a
-refill stalls for 60 ms, the writer disarms TX under the IRQ lock and
-polls from the first byte still owed for the rest of this session.
-`bt: close` reports `tx_refills` and `bt: tx irq` marks a fallback.
 
 After the vendor command completes, FW89 changes the divider with the FIFO
 empty and verifies communication by reading the controller address. If normal
@@ -306,3 +381,20 @@ These are guest-clock intervals from receiving the first complete OBEX
 request to preparing the last response, excluding the first inbound and
 last outbound transmission. They vary with the scheduling of the host peer.
 The test compares the entire downloaded file with the upload.
+
+## UART transmit by DMA
+
+H4 writes of 64 bytes or more go by DMA, with one interrupt a frame: audio, the longer vendor
+commands and everything else but the polled file transfers. [dma.md](dma.md#usart1s-transmitter)
+has the set-up, what happens when a transfer stops half-way, and the request line it shares with the
+card. It has only run in the emulator.
+
+For shorter writes, and while DMA is off or the card has the line, the writer fills the eight-byte
+FIFO, then sleeps. USART1 TX IRQ 26 refills it when two or fewer bytes remain. If no byte goes for
+60 ms although CTS is on, the writer disarms TX under the IRQ lock and polls from the first byte
+still owed for the rest of this session.
+
+In both cases completion means the last byte entered the FIFO, and the synchronous writer keeps the
+buffer alive until then. RX backpressure masks only RX. While CTS is off the writer waits, up to the
+250 ms of a stuck FIFO. `bt: close` reports `tx_refills` and `tx_dma`; `bt: tx dma works` comes once
+an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.

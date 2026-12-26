@@ -51,6 +51,16 @@ void sdk_java_event(uint16_t type);
    and all, as the switcher's close does; its code goes at the UI's next tick. UI thread. */
 void sdk_ui_close_module(const char *name);
 
+/* Takes packages in memory that nothing runs of out of it, for Java or a video, until enough()
+   says so or none is left, and tells the user. Package KEEP stays; may be NULL. UI thread. */
+void sdk_store_make_room(const char *keep, bool (*enough)(void *ctx), void *ctx);
+
+/* Erase drives with a smaller apps area (D154): starts the store job that closes what is installed
+   and runs, and packs everything installed below LIMIT. 0: follow it with fw89_store_job_get() and
+   fw89_store_job_end(), which says -ENOSPC when it doesn't fit (nothing is lost then); 1: nothing
+   to do; or a negative errno. UI thread. */
+int sdk_store_evacuate(uint32_t limit);
+
 /* Drop a pending store dialog before its screen or app code goes away. */
 void sdk_store_screen_closed(fw89_screen *s);
 
@@ -63,6 +73,8 @@ struct bus *sdk_port_bus(void);
 void sdk_port_set_dirs(const char *settings_dir, const char *apps_dir);
 const char *sdk_port_settings_dir(void);
 const char *sdk_port_apps_dir(void);
+/* The commit this image was built from, and the day in *DATE (ui/sdk/build.c). */
+const char *sdk_port_build(const char **date);
 
 /* mediad announced a new library: the index is opened again before its next use (media.c). */
 void sdk_media_library_changed(void);
@@ -94,6 +106,7 @@ unsigned sdk_audio_volume_step(int delta);
 /* The calls' own level, 1 to SDK_CALL_VOLUME_MAX: the new one. */
 #define SDK_CALL_VOLUME_MAX 5
 unsigned sdk_audio_call_volume_step(int delta);
+int sdk_audio_call_volume_reset(void);
 /* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
 struct audiod_msg;
 int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);

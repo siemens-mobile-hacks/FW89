@@ -23,6 +23,10 @@ void cpu_wakeups_reset(void) {
 	hal_os_wakeups_reset();
 }
 
+void cpu_threads(char *out, size_t size) {
+	hal_os_threads(out, size);
+}
+
 uint32_t cpu_irq_count(unsigned int irq) {
 	return hal_os_irq_count(irq);
 }

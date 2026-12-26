@@ -38,7 +38,7 @@ services) appends it to the file:
 
 | When | |
 |---|---|
-| 4 KiB wait, or the oldest waiting line is 30 s old | normal running |
+| 4 KiB wait, or the oldest waiting line is 30 s old, and the last key was 3 s ago (or 12 KiB wait) | normal running |
 | 12 KiB wait | while a video plays (`platform_log_quiet()`): programming the flash took 3–4 % of the ARM in the emulator |
 | `platform_log_flush()` | switch-off, restart, before and after `/data` goes to a PC, `fw89 logs flush` |
 | `platform_log_last_words()` | the watchdog is about to give up: the thread rises above every hung thread (219) and saves the ring at once |
@@ -46,7 +46,7 @@ services) appends it to the file:
 It opens, appends and closes each time, so it never holds a file across an unmount. Lines from
 before the mount wait in the ring. If it overflows, the oldest are lost and the file says
 `[logs: N bytes lost]`. A write refused because a PC holds `/data` is kept and tried again. Without
-a mounted `/data`, the log goes to `/card/fw89var/logs` until there is one.
+a mounted `/data`, or while `/data` takes no writes, the log goes to `/card/fw89var/logs`.
 
 **Wear.** A start writes about 14 KiB (S75 debug). Idle in the emulator writes about 0.2 KiB a
 minute, at most two appends a minute, or about 0.3 MB a day: about one block erase a day, spread
@@ -69,7 +69,18 @@ LED) over the PMIC's locked I2C, and a panic can't do that.
 | An assertion in an ordinary thread (`assert`, `DEBUGASSERT`, `hal_panic`) | `crash-<n>.log` within a second: NuttX ends only that task (all of `fw89_main`), and `logs` lives on | the watchdog switches it off |
 | A hang | none; the log's last lines, saved by `platform_log_last_words()`, name the client that missed its heartbeat | the watchdog switches it off |
 | The CPU stops altogether | nothing; up to 30 s of log are lost | the PMIC watchdog switches it off |
+| The battery contact opens, or its voltage collapses | nothing; up to 30 s of log are lost | at once |
 | A panic in a RAM boot | none: it is kept in SRAM and lost with the power; read the console | the PMIC watchdog |
+
+Whatever ended a run, the next start says so. The `logs` thread reads the end of `dmesg.log` before
+it writes the first line of its own, and a run that didn't end with powerd's `powerd: sync` gets
+
+```
+logs: the last run ended without a switch-off, its last line is from up=<s> and up to 30 s after it are lost
+```
+
+next to the `pmic:` line with the PMIC's reason. A run that died before its first line reached the
+file leaves nothing to find.
 
 A report holds the time, task, `file:line` and message, the registers, up to 128 stack words, the 2
 KiB of log before it and up to 6 KiB of NuttX's dump. It is collected in `.sram_noinit` with a magic
@@ -89,10 +100,15 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   installed later keeps the log. Short of room, only the exit record is written, not the report.
 - **The panic-time writer never erases.** It uses no malloc and no lock, runs its program steps from
   SRAM with interrupts masked, and refuses any address outside the region. EEFULL, which shares the
-  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s.
+  S75's last bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
+  (2 s on a Spansion flash, whose erase takes one).
+- **A Spansion S75:** the writer clears the volatile protection bit of the 32 KiB sector around each
+  write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
+  start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unchecked FW89 record to `crash-<n>.log` and
   marks it checked. On SGOLD2 it also adds a turn-off record with the PMIC's reason, and compacts
-  the region when it is nearly full. A compaction's erase holds `/data`'s MTD lock, because the
+  the region when it is nearly full. Its newest 24 KiB stay: the last two crashes with their reports,
+  which the stock's own compaction would drop as already read. A compaction's erase holds `/data`'s MTD lock, because the
   region shares a read-while-write partition with the end of `/data`.
 - A RAM-boot image contains none of this code (`tools/ramboot/check_flash_writes.py`).
 
@@ -119,9 +135,12 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
    the PMIC watchdog: a crash, a hang, or a CPU that stopped.
 2. Look for `logs: crash report`: a crash. Read that file.
 3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
-4. If the log just ends, the CPU stopped, or the hang was on a build without
-   `platform_log_last_words()`. The end of the log is up to 30 s before the end of the session.
-5. For a phone that can't start, read EXIT from a flash dump:
+4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, or the
+   battery's contact opened. The end of the log is up to 30 s before the end of the session.
+5. Developer → Exit log shows the records on the phone, the newest 100: FW89's and the stock's. A
+   turn-off's record is written at the start after it and has that start's time. RAM boots don't
+   have the page's data.
+6. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
    (`a` for the EL71, E71 and S68, `c` for the S75).
 
@@ -149,6 +168,6 @@ DSP's clock is gated instead), and a clock at 1970 or 00:00 after the battery wa
 
 ## Tests
 
-`test/emu/logs_test.py` (crash, stop, reports after a power cycle), `test/emu/logging_test.py` (the
-switch), `test/host` `test_logring` and `test_exitlog`, and siesexit's own `make test` (a power cut
-at every program and erase).
+`test/emu/logs_test.py` (crash, stop, reports after a power cycle; `--spansion`: the S75 with a
+Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
+`test_exitlog`, `flashmap.cfi_amd_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).

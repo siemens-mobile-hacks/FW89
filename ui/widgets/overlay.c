@@ -13,6 +13,8 @@
 #include "ui/emoji_font.h"
 #endif
 
+#include "sdk_port.h"
+
 #define EMOJI_COLS 7
 #define SYM_MAX    64
 
@@ -140,8 +142,11 @@ static void build_dialog(fw89_screen *s, lv_obj_t *area) {
 	lv_obj_t *c = ui_dialog_card(area, d->icon, tone_color(d->tone), d->title);
 	if (d->name)
 		clamped(c, UI_T_BODY, UI_C_DIALOG_FOREGROUND, d->name, 2);
-	if (d->meta)
-		meta(c, d->meta, NULL);
+	if (d->meta) {
+		lv_obj_t *l = lv_obj_get_child(meta(c, d->meta, NULL), 0);
+		lv_obj_set_flex_grow(l, 1);
+		ui_label_data(l, false);
+	}
 	if (d->text)
 		dialog_fit(&s->dialog, area, c,
 		        wrapped(c, UI_T_BODY, UI_C_DIALOG_SECONDARY_FOREGROUND, d->text));
@@ -399,7 +404,8 @@ void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, c
 		case UI_OV_PROGRESS:
 			*l = NULL;
 			*icon = FW89_ICON_NONE;
-			*r = ui_tr("ui.cancel");
+			/* A store job goes on without its dialog. */
+			*r = ui_tr(s->progress.cancelled == sdk_store_screen_closed ? "ui.hide" : "ui.cancel");
 			break;
 		default:
 			break;

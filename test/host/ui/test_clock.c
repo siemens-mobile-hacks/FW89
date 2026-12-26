@@ -20,6 +20,7 @@ time_t test_time(time_t *t);
 #undef clock_settime
 #undef clock_gettime
 #undef time
+const char ui_build_date[] = "2026-12-06";
 #undef NDEBUG
 #include <assert.h>
 #include <string.h>
@@ -189,7 +190,7 @@ static void check_decode(void) {
 	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
 	r[0] = 0x24;
 	r[1] = 0;
-	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EAGAIN);
+	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBUSY);
 	r[1] = 16;
 	assert(sntp_decode(r, 48, cookie, SECOND, &utc) == -EBADMSG);
 	r[1] = 1;

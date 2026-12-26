@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Boot the installed S75 image with stock volumes and every Spansion sector protected, then
-uninstall and install a package: each sector of the apps area is unprotected only around its own
-write."""
+uninstall and install a package: each sector of the apps area and of EXIT, the crash log, is
+unprotected only around its own write, and the kept regions are never written."""
 import argparse
 import json
 import os
@@ -16,13 +16,50 @@ from ramboot_test import DYB_WRITE, s75_dyb_sectors
 from uidemo import EMU, ROOT, emu_ok, run
 
 
-def walk(node):
-    if isinstance(node, dict):
-        yield node
-        node = node.values()
-    if isinstance(node, (list, type({}.values()))):
-        for child in node:
-            yield from walk(child)
+WRITE = re.compile(r'(?:program word [0-9A-F]+ to|write to buffer at page|erase sector) ([0-9A-F]{8})')
+
+
+def check_trace(lines, fm, expected):
+    """The flash's own account of its protection bits and writes: the writes to the apps area and
+    to EXIT."""
+    base = fm['flash']['base']
+    regions = {r['name']: range(r['start'] - base, r['start'] - base + r['size'])
+               for r in fm['flash']['region']}
+    kept = [regions[r['name']] for r in fm['flash']['region'] if r['kind'] == 'kept']
+    apps = next(regions[r['name']] for r in fm['flash']['region'] if r['kind'] == 'apps')
+    guarded = {'apps': (apps, 0x20000), 'EXIT': (regions['EXIT'], 0x8000)}
+    actual, writes, opened = [], dict.fromkeys(guarded, 0), None
+    for line in lines:
+        if '[FLASH' not in line:
+            continue
+        m = DYB_WRITE.search(line.rstrip())
+        if m:
+            sector, clear = int(m[3], 16), m[4] == 'unprotected'
+            area = next((n for n, (r, size) in guarded.items() if sector in r[::size]), None)
+            if area:
+                if opened != (None if clear else sector):
+                    sys.exit(f'FAIL: {line.strip()} with {opened} open')
+                opened = sector if clear else None
+                writes[area] += clear
+            elif clear and opened is None:
+                actual.append(sector)
+            else:
+                sys.exit(f'FAIL: {line.strip()}')
+        elif re.search(r'PPB|lock register|DYB [0-9A-F]{8}|invalid DYB| ignored', line):
+            sys.exit(f'FAIL: {line.strip()}')
+        elif m := WRITE.search(line):
+            at = int(m[1], 16)
+            if any(at in r for r in kept):
+                sys.exit(f'FAIL: {line.strip()} in a kept region')
+            for r, size in guarded.values():
+                if at in r and at // size * size != opened:
+                    sys.exit(f'FAIL: {line.strip()} with {opened} open')
+    if set(actual) != expected or len(actual) != len(expected):
+        sys.exit(f'FAIL: {len(actual)} DYB clears, unexpected {set(actual) - expected}, '
+                 f'missing {expected - set(actual)}')
+    if opened is not None or not all(writes.values()):
+        sys.exit(f'FAIL: writes {writes}, {opened} left unprotected')
+    return actual, writes
 
 
 def main():
@@ -44,9 +81,6 @@ def main():
     data[0x80000:0x80000 + len(image)] = image
     flash.write_bytes(data)
     data_image.install_default_packages('s75', flash, out / 'gen/flashmap.json')
-    apps = next(p for p in walk(fm) if p.get('kind') == 'apps')
-    app_sectors = range(apps['start'] - fm['flash']['base'],
-                        apps['start'] - fm['flash']['base'] + apps['size'], 0x20000)
     run(EMU + ['start', a.name, '--device', 'siemens-s75+spansion-dyb', '--flash', flash,
                '--serial', '--trace', 'FLASH*'])
     try:
@@ -76,32 +110,11 @@ def main():
         count = sum(start <= addr < start + size for addr in expected)
         if f'data: {name} cleared and verified {count} DYBs' not in text:
             sys.exit(f'FAIL: {name} expected {count} verified sectors')
-    actual, app_writes, opened = [], 0, None
     with log.with_name('trace.log').open(errors='replace') as trace:
-        for line in trace:
-            if '[FLASH' not in line:
-                continue
-            m = DYB_WRITE.search(line.rstrip())
-            if m:
-                sector, clear = int(m[3], 16), m[4] == 'unprotected'
-                if sector in app_sectors:
-                    if opened != (None if clear else sector):
-                        sys.exit(f'FAIL: {line.strip()} with {opened} open')
-                    opened = sector if clear else None
-                    app_writes += clear
-                elif clear and opened is None:
-                    actual.append(sector)
-                else:
-                    sys.exit(f'FAIL: {line.strip()}')
-            elif re.search(r'PPB|lock register|DYB [0-9A-F]{8}|invalid DYB| ignored', line):
-                sys.exit(f'FAIL: {line.strip()}')
-    if set(actual) != expected or len(actual) != len(expected):
-        sys.exit(f'FAIL: {len(actual)} DYB clears, unexpected {set(actual) - expected}, '
-                 f'missing {expected - set(actual)}')
-    if opened is not None or not app_writes:
-        sys.exit(f'FAIL: {app_writes} apps area writes, {opened} left unprotected')
+        actual, writes = check_trace(trace, fm, expected)
     print(f'PASS: {len(actual)} stock sectors, writable mounts, dmesg.log read back, a package '
-          f'reinstalled in {app_writes} writes, each sector protected again')
+          f'reinstalled in {writes["apps"]} writes, {writes["EXIT"]} to the crash log, each sector '
+          f'protected again')
 
 
 if __name__ == '__main__':

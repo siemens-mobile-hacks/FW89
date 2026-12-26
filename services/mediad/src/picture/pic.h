@@ -22,12 +22,24 @@ struct pic_src {
 	const struct pic_opts *o;
 	unsigned shown; /* the last progress passed on, per mille */
 	bool by_bytes;  /* progress follows the position (decoders without rows of their own) */
-	uint8_t buf[2048];
+	uint8_t *buf;   /* head, or big once a second piece is read */
+	uint8_t *big;
+	bool want_ahead;         /* set by a decoder that reads its file through once */
+	struct pic_ahead *ahead; /* the thread reading the next piece */
+	uint8_t head[2048];      /* enough for a probe */
 };
 
+/* The most the card's driver reads with one command: 31 sectors. */
+#define PSRC_CHUNK (31u * 512u)
+
 void psrc_init(struct pic_src *s, int fd, uint64_t base, uint64_t size, const struct pic_opts *o);
+/* Before the file is closed: ends the thread reading ahead. */
+void psrc_free(struct pic_src *s);
 /* Up to n bytes; fewer only at the end of the range or on failure (failed, cancelled set). */
 size_t psrc_read(struct pic_src *s, void *dst, size_t n);
+/* The next bytes in place, at most max of them, in *p until the next call that reads or seeks; 0 at
+   the end or on failure. */
+size_t psrc_take(struct pic_src *s, const uint8_t **p, size_t max);
 /* A byte, or -1 at the end. */
 int psrc_byte(struct pic_src *s);
 bool psrc_skip(struct pic_src *s, uint64_t n);
@@ -50,19 +62,21 @@ struct pic_sink {
 	uint32_t sw, sh, tw, th; /* sw, sh: the part's */
 	uint32_t x0, y0, src_y;  /* the part's corner; the next row passed in */
 	uint16_t *out;
-	uint32_t *acc;  /* tw * 3 sums of the target row being made */
-	uint16_t *xmap; /* source column -> target column */
-	uint16_t *cx;   /* source columns per target column */
-	uint32_t y;     /* the next source row */
-	uint32_t rows;  /* source rows in acc */
-	uint32_t oy;    /* the target row in acc */
+	uint32_t *acc; /* tw * 3 sums of the target row being made */
+	uint16_t *cx;  /* source columns per target column */
+	uint32_t y;    /* the next source row */
+	uint32_t rows; /* source rows in acc */
+	uint32_t oy;   /* the target row in acc */
 	uint8_t bg[3];
+	bool flip; /* the rows come from the bottom up */
 };
 
 int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_rect *crop,
         uint32_t tw, uint32_t th, uint32_t bg, uint16_t *out);
 /* The next source row: sw pixels of RGB (bpp 3) or RGBA (bpp 4, blended over bg). */
 void psink_row(struct pic_sink *k, const uint8_t *px, unsigned bpp);
+/* After psink_init: the rows of the sh high picture come from the bottom up. */
+void psink_flip(struct pic_sink *k, uint32_t sh);
 void psink_free(struct pic_sink *k);
 /* Every source row is in. */
 static inline bool psink_done(const struct pic_sink *k) {
@@ -102,6 +116,8 @@ int pic_png(struct pic_job *j);
 int pic_webp(struct pic_job *j);
 int pic_wbmp(struct pic_job *j);
 int pic_ico(struct pic_job *j);
+/* Uncompressed BMP, TGA and PNM by the row; -ENOTSUP for a kind it leaves to pic_stb. */
+int pic_raw(struct pic_job *j);
 /* stb_image: BMP, TGA, PNM. */
 int pic_stb(struct pic_job *j);
 /* GIF (gif.c), frame by frame. */

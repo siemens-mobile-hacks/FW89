@@ -95,10 +95,9 @@ void ui_screen_build(fw89_screen *s) {
 	s->obj = ui_box(ui_root());
 	lv_obj_set_size(s->obj, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(s->obj, UI_C_BG, LV_OPA_COVER);
-	if (s->wall) {
-		lv_obj_t *wall = lv_image_create(s->obj);
-		lv_image_set_src(wall, ui_wallpaper());
-	}
+	const lv_image_dsc_t *wallpaper = s->wall ? ui_wallpaper() : NULL;
+	if (wallpaper)
+		lv_image_set_src(lv_image_create(s->obj), wallpaper);
 	s->status = has_status(s) ? ui_statusbar_create(s->obj, !s->noclock) : NULL;
 	if (s->status && !ui_theme_plain()) {
 		/* The wallpaper shows through it. */

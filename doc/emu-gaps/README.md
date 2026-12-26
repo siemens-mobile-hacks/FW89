@@ -10,8 +10,8 @@ problem, with a reproducer.
 - A report is deleted once the emulator in use has the fix. Check that in its source or with the
   reproducer.
 
-The emulator in use is `/workspace/pmb887x-emu-latest` at 631b8405c5 (qemu ea7781bb72, hwdb 30775c5,
-bsp 8c28842). The chip's modules are in `qemu/hw/ifx/<module>/`, the DMA controller and MCI in
+The emulator in use is `/workspace/pmb887x-emu-latest` at 4338c1f979 (qemu 0a9c588e71, hwdb 3bac400,
+bsp b41b65b). The chip's modules are in `qemu/hw/ifx/<module>/`, the DMA controller and MCI in
 `qemu/hw/amba/`, the memory timing in `qemu/hw/ifx/soc/pmb887x/timings/`, the boards in
 `hwdb/board/`. A status "seen in the source" means that the code or board file at that version still
 has the gap; "not rerun" means that nobody has checked it there.
@@ -121,6 +121,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |
+| [dsp-icount-crash](2026-12-25-dsp-icount-crash.md) | el71 | With `--icount` the emulator exits when the DSP raises an interrupt |
 
 ### Memory card
 

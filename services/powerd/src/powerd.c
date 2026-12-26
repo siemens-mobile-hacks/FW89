@@ -35,6 +35,9 @@
 #include <telephony/telephony.h>
 
 #include "core.h"
+#ifdef FW89_TELEPHONY
+#include "crystal.h"
+#endif
 #include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
@@ -50,6 +53,7 @@
 #define CHARGER_WAIT_MS  3600000u /* the charger events' forwarder, between empty waits */
 #define START_CONFIRM_MS 400u   /* between the readings of a low start */
 #define WDT_TIMEOUT_MS   10000u
+#define MUSIC_SAVE_MS    8000  /* mediad's queue at switch-off; OFF_LIMIT_MS bounds all of it */
 #define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
@@ -273,10 +277,15 @@ static void sample(uint32_t now) {
 	int raw = 0;
 
 	P.next_sample = now + SAMPLE_MS;
-#ifdef CPU_SCCU_SLEEP
 	struct power_temperature t;
-	cpu_sleep_temperature(power_temperature_read(&t) == 0 ? t.dk : 0);
+	int dk = power_temperature_read(&t) == 0 ? t.dk : 0;
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_temperature(dk);
 #endif
+#ifdef FW89_TELEPHONY
+	crystal_tune(dk);
+#endif
+	(void)dk;
 	if (gauge_reading(&raw) < 0)
 		raw = -1;
 	struct powerd_battery b = P.bat;
@@ -1346,6 +1355,8 @@ static void wind_down(const char *reason, bool restart) {
 	off_limit_extend();
 	say("sync");
 	/* At powerd's priority on purpose: the phone is going off, nothing must hold up the sync. */
+	if (P.bus && powerd_music_save(P.bus, MUSIC_SAVE_MS) < 0)
+		say("music queue not saved yet, going on");
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
 	watchdog_beat(P.wdt);

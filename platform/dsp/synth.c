@@ -17,6 +17,7 @@
 #include "dsp_fir_code.h"
 #include "dsp_internal.h"
 #include "dsp_mp3_code.h"
+#include "dsp_sbc_code.h"
 #include "dsp_profile.h"
 
 #define SHARED      0x380u
@@ -471,6 +472,14 @@ int dsp_synth_direct_poke(void) {
 	}
 	hal_mutex_unlock(&dsp_codec_lock);
 	return ret;
+}
+
+int dsp_synth_direct_poke_held(void) {
+	/* The word read goes where block.asm leaves the staging words alone. */
+	const uint16_t params[] = {
+	        FW89_DSP_MP3_CORE_PENDING, FW89_DSP_SBC_BLOCK_SPARE - HAL_DSP_SHARED_DSP, 1};
+
+	return command(DSP_CMD_READ_DSP, params, 0, NULL, 1);
 }
 
 /* Each enabled band has separate left/right histories and a common set of taps. */

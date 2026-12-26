@@ -2,22 +2,26 @@
 /*
  * The icon packs in use (fw89/system/icon_packs.h, doc/ui/icon-packs.md) and drawing from them. An
  * installed pack is its .7cicons file, as it came, in ICONS_DIR under its id; the image's own are
- * the same files in ICONS_ROM_DIR. The packs of a group are the chosen one and those it falls back
- * on; their pictures are decoded when first drawn and kept while an object shows them, and after
- * that until others need the room.
+ * the same files in ICONS_ROM_DIR: on /rom in a RAM boot, else the icons package's
+ * (FW89_ICONS_PACKAGE), which can't be read while the store writes and may be missing. The packs of
+ * a group are the chosen one and those it falls back on; their pictures are decoded when first drawn
+ * and kept while an object shows them, and after that until others need the room.
  */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/system/store.h>
 #include <safefile/safefile.h>
 
 #define UI_ICON_NAMES
 #include "ui/core.h"
 #include "ui/icon_pack.h"
+#include "ui/port.h"
 #include "ui/theme_store.h"
 
 #ifndef ICONS_DIR /* the host tests' own */
@@ -57,6 +61,7 @@ static struct {
 static struct image *images;
 static size_t idle_bytes;
 static uint32_t use_count;
+static bool missed; /* a picture of the packs in use couldn't be read */
 
 struct listed {
 	char id[FW89_ICON_PACK_ID_MAX];
@@ -250,6 +255,7 @@ static struct image *hold(const struct ui_pack *p, const struct ui_pack_item *it
 	size_t bytes = ui_pack_bytes(p, it);
 	im = calloc(1, sizeof(*im) + bytes);
 	if (!im || ui_pack_pixels(p, it, im->px)) {
+		missed = true;
 		free(im);
 		return NULL;
 	}
@@ -313,9 +319,72 @@ const char *fw89_icon_pack_selected(enum fw89_icon_group group) {
 	return G[group].id;
 }
 
+#ifdef FW89_ICONS_PACKAGE
+/* The settings' choices: at the start the package isn't there yet, and it may come later. */
+static char wanted[FW89_ICON_GROUPS][FW89_ICON_PACK_ID_MAX];
+
+static void load_wanted(enum fw89_icon_group group) {
+	const char *id = wanted[group];
+	snprintf(G[group].id, sizeof(G[group].id), "%s", load(group, id) ? "" : id);
+}
+
+void ui_icons_load(enum fw89_icon_group group, const char *id) {
+	snprintf(wanted[group], sizeof(wanted[group]), "%s", id);
+}
+
+/* Whether a pack in use is no longer the file it was read from. */
+static bool replaced(const struct ui_pack *p) {
+	struct ui_pack *now;
+	bool same = !open_pack(p->info.id, &now) && now->n == p->n && !strcmp(now->path, p->path);
+	for (unsigned i = 0; same && i < p->n; i++)
+		same = now->items[i].offset == p->items[i].offset && now->items[i].crc == p->items[i].crc;
+	ui_pack_close(now);
+	return !same;
+}
+
+static atomic_bool opened;
+
+/* On the thread that writes to the store, which is held. */
+static void package_changed(bool open) {
+	if (!open)
+		return;
+	atomic_store(&opened, true);
+	ui_port_wake();
+}
+
+void ui_icons_start(void) {
+	static const char *const names[] = {"fw89_icons"};
+	static void *addrs[1];
+	static const struct fw89_store_pin pin = {.library = "icons", .names = names, .count = 1,
+	        .addrs = addrs, .changed = package_changed};
+	fw89_store_pin(&pin);
+	atomic_store(&opened, false);
+	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++)
+		load_wanted((enum fw89_icon_group)g);
+}
+
+void ui_icons_follow(void) {
+	if (!atomic_exchange(&opened, false))
+		return;
+	bool again = missed;
+	missed = false;
+	listed = false;
+	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
+		again |= wanted[g][0] && !G[g].n;
+		for (unsigned i = 0; i < G[g].n && !again; i++)
+			again = replaced(G[g].packs[i]);
+	}
+	if (!again)
+		return;
+	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++)
+		load_wanted((enum fw89_icon_group)g);
+	ui_rebuild_all();
+}
+#else
 void ui_icons_load(enum fw89_icon_group group, const char *id) {
 	snprintf(G[group].id, sizeof(G[group].id), "%s", load(group, id) ? "" : id);
 }
+#endif
 
 int fw89_icon_pack_select(enum fw89_icon_group group, const char *id) {
 	char chosen[FW89_ICON_PACK_ID_MAX];
@@ -326,6 +395,10 @@ int fw89_icon_pack_select(enum fw89_icon_group group, const char *id) {
 		load(group, G[group].id);
 	else
 		strcpy(G[group].id, chosen);
+#ifdef FW89_ICONS_PACKAGE
+	if (!ret)
+		strcpy(wanted[group], chosen);
+#endif
 	if (!ret)
 		ret = ui_icons_store(group, chosen);
 	ui_rebuild_all();
@@ -335,6 +408,9 @@ int fw89_icon_pack_select(enum fw89_icon_group group, const char *id) {
 int fw89_icon_pack_reset(void) {
 	int first = 0;
 	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
+#ifdef FW89_ICONS_PACKAGE
+		wanted[g][0] = '\0';
+#endif
 		/* The setting may name a pack that didn't load at the start. */
 		int ret = G[g].id[0] ? fw89_icon_pack_select((enum fw89_icon_group)g, "")
 		                     : ui_icons_store((enum fw89_icon_group)g, "");

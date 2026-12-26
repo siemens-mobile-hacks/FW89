@@ -190,13 +190,16 @@ class _Checker:
 
 def _check_flash(c, doc, chips):
     flash_table = c.table(doc, 'flash', '')
-    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'image_into_apps', 'region'},
+    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'apps_min', 'apps_max',
+                         'image_into_apps', 'region'},
            'flash.')
     flash = {
         'base': c.int(flash_table, 'base', 'flash.'),
         'size': c.int(flash_table, 'size', 'flash.', 1),
         'block': c.int(flash_table, 'block', 'flash.', 0x1000),
         'map_version': c.int(flash_table, 'map_version', 'flash.', 1, 0xFFFF),
+        'apps_min': c.int(flash_table, 'apps_min', 'flash.'),
+        'apps_max': c.int(flash_table, 'apps_max', 'flash.'),
         'image_into_apps': flash_table.get('image_into_apps', False),
     }
     if not isinstance(flash['image_into_apps'], bool):
@@ -273,6 +276,17 @@ def _check_flash(c, doc, chips):
     if flash['image_into_apps'] and not any(r.kind == 'apps' and r.start == fw.start + fw.size
                                             for r in regions):
         c.fail('image_into_apps needs an apps region right after the fw region')
+    data = next(r for r in regions if r.kind == 'data')
+    low, high = flash['apps_min'], flash['apps_max']
+    if (low - flash['base']) % flash['block'] or (high - flash['base']) % flash['block']:
+        c.fail('apps_min and apps_max must be erase block addresses')
+    if not fw.start + fw.size < low <= data.start <= high < data.start + data.size:
+        c.fail(f'apps_min {_hex(low)} and apps_max {_hex(high)} must lie around the start of the '
+               f'data region, {_hex(data.start)}')
+    if any(r.kind != 'apps' and fw.start + fw.size <= r.start < data.start for r in regions):
+        c.fail('only apps regions may lie between the fw and the data region')
+    if high - fw.start > BL_REACH:
+        c.fail(f'apps_max {_hex(high)} is out of BL reach of the fw region (32 MiB)')
     return flash, regions
 
 
@@ -348,8 +362,8 @@ def _end_key(c, peripherals, resolve):
             'level': int(end.get('props', {}).get('level', 0))}
 
 
-def _adc_input(port):
-    m = re.fullmatch(r'ADC:M(\d+)', port) if isinstance(port, str) else None
+def _adc_input(pin):
+    m = re.fullmatch(r'M_(\d+)', pin) if isinstance(pin, str) else None
     return int(m.group(1)) if m else None
 
 
@@ -359,16 +373,16 @@ def _adc(c, cfg, overlay):
     peripherals = cfg.get('peripheral', {})
     found = {}
     for name, entry in peripherals.items():
-        port = entry.get('port') or {}
+        pins = entry.get('pins') or {}
         props = entry.get('props', {})
         kind = entry.get('type')
-        if kind == 'voltage-divider' and _adc_input(port.get('OUT')) is not None:
-            source = peripherals.get(str(port.get('IN', '')).split(':')[0], {})
+        if kind == 'voltage-divider' and _adc_input(pins.get('OUT')) is not None:
+            source = peripherals.get(str(pins.get('IN', '')).split(':')[0], {})
             value = source['props'].get('voltage', 0) if source.get('type') == 'battery' else 0
-            channel = (_adc_input(port['OUT']), 'resistor_divider', props.get('top', 0),
+            channel = (_adc_input(pins['OUT']), 'resistor_divider', props.get('top', 0),
                        props.get('bottom', 0), value)
-        elif kind == 'resistor' and set(port) == {'A'} and _adc_input(port['A']) is not None:
-            channel = (_adc_input(port['A']), 'resistor', 0, 0, props.get('value', 0))
+        elif kind == 'resistor' and set(pins) == {'A'} and _adc_input(pins['A']) is not None:
+            channel = (_adc_input(pins['A']), 'resistor', 0, 0, props.get('value', 0))
         else:
             continue
         if channel[0] in found:
@@ -641,9 +655,9 @@ def load(name, boards_dir, data_dir):
     except BoardError as error:
         c.fail(f'bsp = "{bsp_name}": {error}')
     peripherals = cfg.get('peripheral', {})
-    cpu = cfg.get('board', {}).get('cpu', {}).get('type')
+    cpu = cfg.get('soc', {}).get('type')
     if not isinstance(cpu, str):
-        c.fail(f'bsp board {bsp_name} has no board.cpu.type')
+        c.fail(f'bsp board {bsp_name} has no soc.type')
     cpu_pins = bsp.cpu_gpios(data_dir, cpu)
     gpios = _gpio_names(c, cfg, cpu_pins)
 
@@ -670,10 +684,10 @@ def load(name, boards_dir, data_dir):
                         flash['base'] + flash['size'] - 1, required=False),
         'sha256': dsp_table.get('stream_sha256', []),
     }
-    rom = cfg.get('dsp', {}).get('rom_version')
+    rom = bsp.dsp_rom_version(data_dir, cfg, cpu)
     if dsp['mask'] != rom:
-        c.fail(f'dsp.mask {dsp["mask"]:#06x} isn\'t the bsp board\'s DSP rom_version '
-               f'{rom:#06x}' if isinstance(rom, int) else 'the bsp board has no dsp.rom_version')
+        c.fail(f'dsp.mask {dsp["mask"]:#06x} isn\'t the bsp board\'s DSP ROM version '
+               f'{rom:#06x}' if isinstance(rom, int) else 'the bsp board has no DSP ROM version')
     if not isinstance(dsp['sha256'], list) or not all(
             isinstance(h, str) and re.fullmatch(r'[0-9a-f]{64}', h) for h in dsp['sha256']):
         c.fail('"dsp.stream_sha256" must be a list of lower-case SHA-256 hex strings')
@@ -686,27 +700,26 @@ def load(name, boards_dir, data_dir):
     if not lcd:
         c.fail(f'bsp board {bsp_name} has no LCD0')
     panel_table = c.table(overlay, 'panel', '')
-    c.only(panel_table, {'driver', 'backlight', 'width', 'height', 'rotation'}, 'panel.')
+    c.only(panel_table, {'driver', 'other_drivers', 'backlight', 'width', 'height', 'rotation'}, 'panel.')
     driver = c.str(panel_table, 'driver', 'panel.')
     if driver not in PANELS:
         c.fail(f'panel.driver "{driver}" is unknown (drivers: {", ".join(PANELS)})')
-    if driver != lcd.get('type'):
+    others = panel_table.get('other_drivers', [])
+    if not isinstance(others, list) or not all(o in PANELS for o in others):
+        c.fail(f'"panel.other_drivers" must be a list of drivers ({", ".join(PANELS)})')
+    if lcd.get('type') not in (driver, *others):
         c.fail(f'panel.driver "{driver}" isn\'t the bsp board\'s LCD0 type "{lcd.get("type")}"')
     backlight = c.str(panel_table, 'backlight', 'panel.')
     if backlight not in BACKLIGHTS:
         c.fail(f'panel.backlight "{backlight}" is unknown (drivers: {", ".join(BACKLIGHTS)})')
     panel = {'driver': driver, 'id': PANELS[driver], 'backlight': backlight}
-    for key, hi in (('width', 1024), ('height', 1024), ('rotation', 270)):
-        mine = c.int(panel_table, key, 'panel.', 0, hi, required=False)
-        theirs = lcd.get('props', {}).get(key)
-        if mine is not None and theirs is not None and mine != theirs:
-            c.fail(f'panel.{key} = {mine} but the bsp\'s LCD0 has {theirs}')
-        value = mine if mine is not None else theirs
-        if value is None:
-            if key != 'rotation':
-                c.fail(f'panel.{key} is needed: the bsp\'s LCD0 doesn\'t give it')
-            value = 0
-        panel[key] = value
+    for key in ('width', 'height'):
+        panel[key] = c.int(panel_table, key, 'panel.', 0, 1024)
+    mine = c.int(panel_table, 'rotation', 'panel.', 0, 270, required=False)
+    theirs = lcd.get('props', {}).get('rotation')
+    if mine is not None and theirs is not None and mine != theirs:
+        c.fail(f'panel.rotation = {mine} but the bsp\'s LCD0 has {theirs}')
+    panel['rotation'] = mine if mine is not None else theirs or 0
     if panel['rotation'] % 90:
         c.fail(f'panel rotation {panel["rotation"]} isn\'t a multiple of 90')
 

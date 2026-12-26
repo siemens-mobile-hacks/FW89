@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 351
+#define FW89_API_COUNT 353
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -365,6 +365,8 @@ struct fw89_api {
 	fw89_screen *(*fw89_number_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 	int (*fw89_editor_text)(fw89_screen *s, char *buf, size_t len);
 	int (*fw89_alarm_ring)(const char *label);
+	int (*fw89_exit_log)(uint32_t *ids, unsigned max);
+	int (*fw89_exit_log_read)(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text, size_t text_size);
 	bool (*fw89_text_glyph)(int style, uint32_t codepoint, struct fw89_glyph *out);
 };
 
@@ -723,5 +725,7 @@ struct fw89_api {
 		fw89_number_push, \
 		fw89_editor_text, \
 		fw89_alarm_ring, \
+		fw89_exit_log, \
+		fw89_exit_log_read, \
 		fw89_text_glyph, \
 	}

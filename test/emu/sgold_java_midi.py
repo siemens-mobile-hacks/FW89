@@ -81,8 +81,8 @@ def main():
             wait(con, 'input: END released')
             emu.phone_sleep(a.name, 3)
             require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
-            # Launcher → Java (7 in its grid) → the one jar.
-            for key in ['kp_enter', '7', 'kp_enter']:
+            # Launcher → Apps (7) → the one MIDlet, after Alarm to Disk usage.
+            for key in ['kp_enter', '7', *['down'] * 8, 'kp_enter']:
                 mark = len(con.text())
                 monitor(a.name, f'sendkey {key} 100')
                 wait(con, r'sgold: \w+ release', mark)

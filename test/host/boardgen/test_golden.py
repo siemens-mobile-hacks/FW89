@@ -38,7 +38,7 @@ EXPECTED = {
              'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408,
              'card': ('1', '1')},
     's75': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x20000,
-            'panel': ('ssd1286', 132, 176, 0), 'hardware_id': 400, 'card': ('0', '0')},
+            'panel': ('ssd1286', 132, 176, 0), 'bsp_panel': 'pcf8882', 'hardware_id': 400, 'card': ('0', '0')},
     's68': {'app_switcher': 'CAMERA', 'slider': [], 'block': 0x40000,
             'panel': ('l2f50333t', 132, 176, 180), 'hardware_id': 404, 'card': None},
 }
@@ -94,8 +94,8 @@ def bsp_lines(bsp_name):
                     end['level'] = m.group(1) == 'true'
             elif section.startswith('peripheral.'):
                 part = parts.setdefault(section[11:], {})
-                if m := re.fullmatch(r'port\s*=\s*\{(.*)\}', line):
-                    part['port'] = dict(re.findall(r'([\w-]+)\s*=\s*"([^"]+)"', m.group(1)))
+                if m := re.fullmatch(r'pins\s*=\s*\{(.*)\}', line):
+                    part['pins'] = dict(re.findall(r'([\w-]+)\s*=\s*"([^"]+)"', m.group(1)))
                 elif m := re.fullmatch(r'props\s*=\s*\{(.*)\}', line):
                     part.update(re.findall(r'([\w-]+)\s*=\s*"?([\w-]+)"?', m.group(1)))
                 elif m := re.fullmatch(r'type\s*=\s*"([\w-]+)"', line):
@@ -103,13 +103,13 @@ def bsp_lines(bsp_name):
     # The ADC channels: a voltage-divider from the battery or a resistor to ground on an input.
     analog = {}
     for part in parts.values():
-        port = part.get('port', {})
-        if part.get('type') == 'voltage-divider' and port.get('OUT', '').startswith('ADC:M'):
-            source = parts[port['IN'].split(':')[0]]
-            analog[int(port['OUT'][5:])] = {'type': 'resistor_divider', 'r1': part['top'],
+        pins = part.get('pins', {})
+        if part.get('type') == 'voltage-divider' and pins.get('OUT', '').startswith('M_'):
+            source = parts[pins['IN'].split(':')[0]]
+            analog[int(pins['OUT'][2:])] = {'type': 'resistor_divider', 'r1': part['top'],
                                             'r2': part['bottom'], 'value': source['voltage']}
-        elif part.get('type') == 'resistor' and list(port) == ['A'] and port['A'].startswith('ADC:M'):
-            analog[int(port['A'][5:])] = {'type': 'resistor', 'value': part['value']}
+        elif part.get('type') == 'resistor' and list(pins) == ['A'] and pins['A'].startswith('M_'):
+            analog[int(pins['A'][2:])] = {'type': 'resistor', 'value': part['value']}
     return keys, lines, analog, end
 
 
@@ -238,7 +238,8 @@ class Golden(unittest.TestCase):
             _, _, header = bsp_gpios(bsp_name)
             d = self.dumps[board]
             driver = EXPECTED[board]['panel'][0]
-            self.assertIn(f'BOARD_LCD0_TYPE_{driver.upper()}', header)
+            bsp_panel = EXPECTED[board].get('bsp_panel', driver)
+            self.assertIn(f'BOARD_LCD0_TYPE_{bsp_panel.upper()}', header)
             self.assertEqual(d['panel'], [overlay.PANELS[driver], *EXPECTED[board]['panel'][1:]])
             self.assertEqual(d['card'], int('BOARD_SD_SLOT_TYPE_SD_SLOT' in header and
                                             EXPECTED[board]['card'] is not None))

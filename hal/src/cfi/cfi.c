@@ -64,7 +64,7 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 }
 
 #if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
-/* The board's data region, out of its descriptor in the flash (hal_cfi_probe()): this check runs
+/* The phone's data region (hal_cfi_data_open()), closed until then; in SRAM, as this check runs
  * while a die is busy. */
 static uint32_t data_start, data_size;
 #endif
@@ -78,6 +78,17 @@ HAL_RAMFUNC void cfi_exit_open(uint32_t start, uint32_t size) {
 	g_exit_start = start;
 	g_exit_size = size;
 }
+
+static HAL_ALWAYS_INLINE bool in_exit(uint32_t addr, uint32_t len) {
+	return g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
+	       addr - g_exit_start <= g_exit_size - len;
+}
+
+#if FW89_IMAGE_HAS_S75 && !defined(FW89_UPDATER) && !defined(CFI_S66)
+HAL_RAMFUNC bool cfi_exit_opened(uint32_t addr, uint32_t len) {
+	return in_exit(addr, len);
+}
+#endif
 #endif
 
 #ifndef FW89_RAMBOOT
@@ -196,12 +207,13 @@ HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
 HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
 	if (!len || kept(addr, len))
 		return false;
+	/* Once there is FW89's disk nothing else is: the apps area may take the end of the stock's (D154). */
+	if (sgold_disk.n)
+		return (layout_a || sgold_volumes.n) && in_runs(&sgold_disk, addr, len);
 	if (layout_a && (within(addr, len, 0xa0260000u, 0xa0800000u) ||
 	                 within(addr, len, 0xa1800000u, 0xa2000000u)))
 		return true;
-	/* The disk only once the storage found the phone's layout. */
-	return in_runs(&sgold_volumes, addr, len) ||
-	       ((layout_a || sgold_volumes.n) && in_runs(&sgold_disk, addr, len));
+	return in_runs(&sgold_volumes, addr, len);
 }
 #endif
 
@@ -216,6 +228,24 @@ HAL_RAMFUNC bool cfi_apps_opened(uint32_t addr, uint32_t len) {
 	return in_apps(addr, len);
 }
 #endif
+#endif
+
+#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
+int hal_cfi_data_open(uint32_t start) {
+	const struct fw89_board *b = fw89_board();
+	const uint32_t end = b->data_start + b->data_size;
+
+	if (!start) {
+		data_start = data_size = 0;
+		return 0;
+	}
+	if (start < b->apps_min || start > b->apps_max || (start - FW89_FLASH_BASE) % b->flash_block)
+		return HAL_CFI_ERR_REFUSED;
+	data_size = 0;
+	data_start = start;
+	data_size = end - start;
+	return 0;
+}
 #endif
 
 HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
@@ -235,7 +265,12 @@ HAL_RAMFUNC int hal_cfi_apps_open(uint32_t start, uint32_t size) {
 #else
 		const uint32_t first = FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE;
 #endif
-		if (end < start || start < first || end > data_start ||
+#ifdef FW89_UPDATER
+		const uint32_t top = fw89_board()->apps_min;
+#else
+		const uint32_t top = data_start;
+#endif
+		if (end < start || start < first || end > top ||
 		        (start < exit + fw89_board()->exit_size && end > exit))
 			return HAL_CFI_ERR_REFUSED;
 #endif
@@ -252,8 +287,7 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #if defined(CFI_S66) && !defined(FW89_RAMBOOT)
 	if (in_apps(addr, len))
 		return true;
-	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
-	        addr - g_exit_start <= g_exit_size - len)
+	if (in_exit(addr, len))
 		return true;
 	return hal_cfi_s66_ffs(addr, len);
 #elif defined(CFI_S66)
@@ -272,8 +306,7 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #else
 	if (in_apps(addr, len))
 		return true;
-	if (g_exit_size && addr >= g_exit_start && len <= g_exit_size &&
-	        addr - g_exit_start <= g_exit_size - len)
+	if (in_exit(addr, len))
 		return true;
 	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
 #endif
@@ -580,10 +613,6 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	if (query & 0xFFFF)
 		return HAL_CFI_ERR_PARAM;
-#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
-	data_start = fw89_board()->data_start;
-	data_size = fw89_board()->data_size;
-#endif
 	for (size_t i = 0; i < sizeof(*chip); i++)
 		((uint8_t *)chip)[i] = 0;
 

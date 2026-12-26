@@ -124,17 +124,28 @@ def load_board(data_dir, name):
     return merged, [p for p, _ in chain]
 
 
-def cpu_gpios(data_dir, cpu):
-    """GPIO numbers by CPU pin name, from the `.gpio` lines of soc/pmb887x/<cpu>.cfg."""
+def _cpu_lines(data_dir, cpu, keyword):
+    """The fields of the KEYWORD lines of soc/pmb887x/<cpu>.cfg."""
     path = Path(data_dir) / 'soc' / 'pmb887x' / f'{cpu}.cfg'
     if not path.is_file():
         raise BoardError(f'no CPU description for "{cpu}" ({path})')
-    gpios = {}
-    for line in path.read_text(encoding='utf-8').splitlines():
-        if line.startswith('.gpio'):
-            fields = re.split(r'\t+', line)
-            gpios[fields[1]] = int(fields[2], 0)
-    return gpios
+    lines = (re.split(r'\t+', line) for line in path.read_text(encoding='utf-8').splitlines())
+    return [fields for fields in lines if fields[0] == keyword]
+
+
+def cpu_gpios(data_dir, cpu):
+    """GPIO numbers by CPU pin name, from the `.gpio` lines of soc/pmb887x/<cpu>.cfg."""
+    return {fields[1]: int(fields[2], 0) for fields in _cpu_lines(data_dir, cpu, '.gpio')}
+
+
+def dsp_rom_version(data_dir, board, cpu):
+    """The board's DSP mask ROM version: its [soc.DSP] rom-version, else the CPU's; None without
+    either."""
+    own = board.get('soc', {}).get('DSP', {}).get('props', {}).get('rom-version')
+    if own is not None:
+        return own
+    lines = _cpu_lines(data_dir, cpu, '.dsp_rom_version')
+    return int(lines[0][1], 0) if lines else None
 
 
 def flash_ids(chip):

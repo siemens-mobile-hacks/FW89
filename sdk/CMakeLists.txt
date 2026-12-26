@@ -11,7 +11,8 @@ if(FW89_SGOLD_SHELL)
 	# store take their variants without one.
 	set_source_files_properties(src/program.c src/store.c PROPERTIES COMPILE_OPTIONS "-U__NuttX__")
 	target_include_directories(fw89_sdk_impl PRIVATE "${FW89_ROOT}/services/audiod/include"
-		"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/platform/include")
+		"${FW89_ROOT}/services/telephony/include" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/lib/safefile/include")
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk fw89_miniz fw89_bus fw89_audiod)
 	return()
 endif()
@@ -39,10 +40,15 @@ add_custom_target(fw89_sdk_api_check DEPENDS "${stamp}")
 # libc and POSIX and the SDK's) and sdk.json with the compiler flags.
 set(exports_c "${CMAKE_CURRENT_BINARY_DIR}/exports.c")
 set(sdk_out "${FW89_OUT}/sdk")
+set(slots_arg)
+if(FW89_SLOTS)
+	set(slots_arg --slots)
+endif()
 add_custom_command(OUTPUT "${exports_c}" "${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
 	COMMAND "${CMAKE_COMMAND}" -E make_directory "${sdk_out}"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --exports-c "${exports_c}"
 		--exports-txt "${sdk_out}/exports.txt" --firmware-txt "${sdk_out}/exports-firmware.txt"
+		${slots_arg}
 	DEPENDS "${FW89_ROOT}/tools/sdk/gen_api_table.py" "${FW89_ROOT}/sdk/exports-libc.txt"
 		"${FW89_ROOT}/sdk/exports-firmware.txt" ${headers}
 	COMMENT "SDK export table" VERBATIM)
@@ -154,34 +160,59 @@ endfunction()
 
 # Finishes package NAME from its module ELF (VERSION): the module itself, or the .pkg89 with its
 # licence texts. Sets OUT to that file and adds its name to the image's default packages
-# (FW89_PACKAGE_FILES, OUT/packages/packages.txt).
+# (FW89_PACKAGE_FILES, OUT/packages/packages.txt). The files of the global property
+# FW89_PACKAGE_RES_<name> go into it too: /app/share/<name> on the phone.
 function(fw89_package_finish name elf version out)
 	set(dir "${FW89_OUT}/packages")
 	get_property(extra GLOBAL PROPERTY FW89_PACKAGE_EXTRA_${name})
-	if(NOT name IN_LIST FW89_PACKAGE_NOTICES AND NOT extra)
+	get_property(files GLOBAL PROPERTY FW89_PACKAGE_RES_${name})
+	if(NOT name IN_LIST FW89_PACKAGE_NOTICES AND NOT extra AND NOT files)
 		get_filename_component(file "${elf}" NAME)
 		set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${file}")
 		set(${out} "${elf}" PARENT_SCOPE)
 		return()
 	endif()
 	set(res)
+	set(lic_args)
+	if(FW89_SGOLD_FULL)
+		set(lic_args --sgold)
+	endif()
 	set(lic "${dir}/obj/${name}/LICENSES.txt")
 	if(name IN_LIST FW89_PACKAGE_NOTICES)
 		set(res --res "LICENSES.txt=${lic}")
 	endif()
+	foreach(f IN LISTS files)
+		get_filename_component(base "${f}" NAME)
+		list(APPEND res --res "${base}=${f}")
+	endforeach()
 	add_custom_command(OUTPUT "${dir}/${name}.pkg89"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
-		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name}
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name} ${lic_args}
 			--out "${lic}"
 		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf" "${dir}/${name}.so"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" pkg -o "${dir}/${name}.pkg89"
 			--name ${name} --version ${version} ${res} "${elf}" ${extra}
-		DEPENDS "${elf}" ${extra} "${FW89_ROOT}/tools/licenses/licenses.toml"
+		DEPENDS "${elf}" ${extra} ${files} "${FW89_ROOT}/tools/licenses/licenses.toml"
 			"${FW89_ROOT}/tools/licenses/gen_licenses.py" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 		COMMENT "Package ${name}.pkg89" VERBATIM)
 	set_property(GLOBAL APPEND PROPERTY FW89_PACKAGE_FILES "${name}.pkg89")
 	set(${out} "${dir}/${name}.pkg89" PARENT_SCOPE)
 endfunction()
+# A package's module over an erase block keeps its functions where they are from one version to the
+# next, as the image does: the store then writes only the blocks that differ (doc/image-layout.md).
+function(fw89_module_layout module args_out dep_out)
+	set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.${module}.txt")
+	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+		set(file "${FW89_ROOT}/sdk/layout/${FW89_BOARD}-debug.${module}.txt")
+	endif()
+	set(${args_out} --layout "${file}" --layout-out "${FW89_OUT}/packages/layout/${module}.txt" PARENT_SCOPE)
+	set(dep "${FW89_ROOT}/tools/sdk/layout.py")
+	if(EXISTS "${file}")
+		list(APPEND dep "${file}")
+	endif()
+	set(${dep_out} ${dep} PARENT_SCOPE)
+endfunction()
+
 function(fw89_app_package name)
 	cmake_parse_arguments(P "HIDDEN" "" "LIBS" ${ARGN})
 	set(hidden)
@@ -234,12 +265,17 @@ function(fw89_app_package name)
 	foreach(lib IN LISTS used)
 		list(APPEND uses --uses ${lib})
 	endforeach()
+	set(places)
+	set(places_dep)
+	if(name STREQUAL "documents")
+		fw89_module_layout(${name} places places_dep)
+	endif()
 	add_custom_command(OUTPUT "${elf}"
-		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk"
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" elf --sdk "${FW89_OUT}/sdk" ${places}
 			--name ${name} --version 1.0 --kind ui --entry fw89_app_${name} --firmware ${title} ${hidden} ${uses}
 			-o "${elf}" ${objs} ${lib_objs}
 		COMMAND_EXPAND_LISTS
-		DEPENDS ${objs} ${P_LIBS} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
+		DEPENDS ${objs} ${P_LIBS} ${places_dep} "${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
 			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ${name}.elf" VERBATIM)
 	fw89_package_finish(${name} "${elf}" 1.0 final)
@@ -257,6 +293,7 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.so")
 	fw89_package_title(ffmpeg title "FFmpeg video decoders")
+	fw89_module_layout(ffmpeg places places_dep)
 	# About 60 KiB of SDRAM while the library is open on SGOLD2. See doc/video.md.
 	set(ffmpeg_hot)
 	set(ffmpeg_hot_args)
@@ -268,10 +305,10 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} ${ffmpeg_hot_args} -o "${elf}"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} ${ffmpeg_hot_args} ${places} -o "${elf}"
 			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
 		COMMAND_EXPAND_LISTS
-		DEPENDS fw89_ffmpeg ${ffmpeg_hot} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
+		DEPENDS fw89_ffmpeg ${ffmpeg_hot} ${places_dep} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ffmpeg.so" VERBATIM)
@@ -294,17 +331,18 @@ if(FW89_VIDEO_ENGINE_PACKAGE)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
 	fw89_package_title(videoengine title "Video engine")
+	fw89_module_layout(videoengine places places_dep)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/video"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror ${engine_defs}
 			-c "${FW89_ROOT}/services/video/src/package.c" -o "${dir}/obj/video/package.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/video/videoengine.hot" --uses ffmpeg
+			--hot "${FW89_ROOT}/services/video/videoengine.hot" --uses ffmpeg ${places}
 			-o "${elf}" "${dir}/obj/video/package.o"
 			"$<TARGET_FILE:fw89_video>" "$<TARGET_FILE:fw89_video_names>"
 			"$<TARGET_FILE:fw89_codec_tremor>" "$<TARGET_FILE:fw89_codec_opus>"
 			"$<TARGET_FILE:fw89_tags>"
-		DEPENDS fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus fw89_tags
+		DEPENDS ${places_dep} fw89_video fw89_video_names fw89_codec_tremor fw89_codec_opus fw89_tags
 			"${FW89_ROOT}/services/video/src/package.c" "${FW89_ROOT}/services/video/videoengine.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
@@ -331,16 +369,17 @@ if(TARGET fw89_javavm)
 		target_compile_options(${lib} PRIVATE -marm)
 	endforeach()
 	fw89_package_title(javavm title "Java virtual machine")
+	fw89_module_layout(javavm places places_dep)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/j2me"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
 			-c "${FW89_ROOT}/services/java/src/package.c" -o "${dir}/obj/j2me/package.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/java/javavm.hot"
+			--hot "${FW89_ROOT}/services/java/javavm.hot" ${places}
 			-o "${elf}" "${dir}/obj/j2me/package.o"
 			"$<TARGET_FILE:fw89_javavm>" ${phoneme} "$<TARGET_FILE:fw89_lodepng>"
 			"$<TARGET_FILE:fw89_miniz>" "$<TARGET_FILE:fw89_jpeg>" "$<TARGET_FILE:fw89_mbedtls>"
-		DEPENDS fw89_javavm fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls ${phoneme}
+		DEPENDS ${places_dep} fw89_javavm fw89_lodepng fw89_miniz fw89_jpeg fw89_mbedtls ${phoneme}
 			"${FW89_ROOT}/services/java/src/package.c" "${FW89_ROOT}/services/java/javavm.hot"
 			"${sdk_out}/include.stamp"
 			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
@@ -350,34 +389,60 @@ if(TARGET fw89_javavm)
 	add_custom_target(fw89_javavm_elf DEPENDS "${elf}")
 	add_dependencies(fw89_javavm_elf fw89_sdk_dir)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_j2me "${elf}")
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_RES_j2me "${FW89_ROOT}/build/midp20/midp20.jar")
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_USES_j2me javavm)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_TARGET_j2me fw89_javavm_elf)
 endif()
 
-# Ogg Vorbis and AMR-WB as the "codecs" library package (FW89_DEC_LIBRARY, D131).
+# The "codecs" package (D131), whose libraries the image opens for a stream: Ogg Vorbis and AMR-WB,
+# and with FW89_CODEC_LIBRARIES dr_flac, PacketVideo's AAC and MP3 decoders and the AAC encoder.
 if(TARGET fw89_audiod_codecs)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/obj/codecs/codecs.so")
-	foreach(lib fw89_codec_tremor fw89_codec_amrwb)
-		target_compile_options(${lib} PRIVATE -marm)
-	endforeach()
-	fw89_package_title(codecs title "Ogg Vorbis and AMR-WB codecs")
-	add_custom_command(OUTPUT "${elf}"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
-		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
-			-c "${FW89_ROOT}/services/audiod/decoder/src/package.c" -o "${dir}/obj/codecs/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/audiod/decoder/codecs.hot" -o "${elf}" "${dir}/obj/codecs/package.o"
-			"$<TARGET_FILE:fw89_audiod_codecs>" "$<TARGET_FILE:fw89_codec_tremor>"
-			"$<TARGET_FILE:fw89_codec_amrwb>"
-		DEPENDS fw89_audiod_codecs fw89_codec_tremor fw89_codec_amrwb
-			"${FW89_ROOT}/services/audiod/decoder/src/package.c"
-			"${FW89_ROOT}/services/audiod/decoder/codecs.hot" "${sdk_out}/include.stamp"
-			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
-			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
-			"${FW89_ROOT}/sdk/elf/module.ld"
-		COMMENT "Package codecs: codecs.so" VERBATIM)
-	fw89_package_finish(codecs "${elf}" 1.0 final)
+	set(codec_elfs)
+	# NAME, its package.c and .hot (or none), its TITLE, and its archives.
+	function(fw89_codec_library name src hot title_text)
+		set(elf "${dir}/obj/codecs/${name}.so")
+		set(archives)
+		foreach(lib IN LISTS ARGN)
+			target_compile_options(${lib} PRIVATE -marm)
+			list(APPEND archives "$<TARGET_FILE:${lib}>")
+		endforeach()
+		set(hot_args)
+		if(hot)
+			set(hot_args --hot "${hot}")
+		endif()
+		fw89_package_title(${name} title "${title_text}")
+		fw89_module_layout(${name} places places_dep)
+		add_custom_command(OUTPUT "${elf}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
+			COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
+				-c "${src}" -o "${dir}/obj/codecs/${name}.o"
+			COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
+				${hot_args} ${places} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
+			DEPENDS ${ARGN} "${src}" ${hot} ${places_dep} "${sdk_out}/include.stamp"
+				"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
+				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+				"${FW89_ROOT}/sdk/elf/module.ld"
+			COMMENT "Package codecs: ${name}.so" VERBATIM)
+		set(codec_elfs ${codec_elfs} "${elf}" PARENT_SCOPE)
+	endfunction()
+	set(dec "${FW89_ROOT}/services/audiod/decoder")
+	fw89_codec_library(codecs "${dec}/src/package.c" "${dec}/codecs.hot" "Ogg Vorbis and AMR-WB codecs"
+		fw89_audiod_codecs fw89_codec_tremor fw89_codec_amrwb)
+	if(FW89_CODEC_LIBRARIES)
+		fw89_codec_library(flacdec "${dec}/src/package_flacdec.c" "${dec}/flacdec.hot" "FLAC decoder"
+			fw89_audiod_flacdec fw89_codec_drflac)
+		fw89_codec_library(aacdec "${dec}/src/package_aacdec.c" "${dec}/aacdec.hot" "HE-AAC decoder"
+			fw89_audiod_aacdec fw89_codec_pvaac)
+		fw89_codec_library(mp3dec "${dec}/src/package_mp3dec.c" "${dec}/mp3dec.hot" "MPEG-2.5 decoder"
+			fw89_audiod_mp3dec fw89_codec_pvmp3)
+		fw89_codec_library(aacenc "${FW89_ROOT}/services/audiod/encoder/src/package.c" "" "AAC encoder"
+			fw89_aacenc_lib fw89_codec_voaacenc)
+	endif()
+	list(POP_FRONT codec_elfs elf)
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
+	# The version of services/audiod/decoder/src/package.c too: the phone keeps that one.
+	fw89_package_finish(codecs "${elf}" 1.1 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_codecs)
@@ -413,6 +478,9 @@ add_library(fw89_sdk_impl STATIC
 	${FW89_TLS_ROOTS_C}
 )
 add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
+if(FW89_SLOTS)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SLOTS)
+endif()
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
@@ -435,10 +503,14 @@ else()
 endif()
 target_compile_definitions(fw89_sdk_impl PRIVATE _POSIX_C_SOURCE=200809L)
 if(TARGET fw89_bluetooth)
-	target_link_libraries(fw89_sdk_impl PRIVATE fw89_bluetooth)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_bluetooth fw89_audiod_headset)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_BLUETOOTH)
 endif()
 
+if(FW89_CODEC_LIBRARIES)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_CODEC_LIBRARIES)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_aacenc)
+endif()
 target_sources(fw89_sdk_impl PRIVATE src/camera.c)
 target_link_libraries(fw89_sdk_impl PRIVATE fw89_encode)
 if(FW89_DIRECT_CAMERA)

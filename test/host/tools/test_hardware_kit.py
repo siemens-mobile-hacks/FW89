@@ -63,7 +63,8 @@ class HardwareKit(unittest.TestCase):
             board = root / 'build/e71-debug/gen'
             board.mkdir(parents=True)
             (board / 'flashmap.json').write_text(
-                '{"flash":{"base":0,"block":262144,"region":[{"kind":"fw","start":524288,"size":7864320},'
+                '{"flash":{"base":0,"block":262144,"apps_min":16777216,'
+                '"region":[{"kind":"fw","start":524288,"size":7864320},'
                 '{"kind":"apps","start":8388608,"size":8388608},{"kind":"apps","start":16777216,"size":8388608}]}}')
             ready = threading.Event()
 
@@ -131,11 +132,24 @@ class HardwareKit(unittest.TestCase):
                 if str(left) in cmd:
                     self.assertFalse(left.exists())
                     left.touch()
+                if 'collect' in cmd:
+                    collected.append([Path(p).name for p in cmd[cmd.index('--title') + 2:]])
+                    Path(cmd[cmd.index('-o') + 1]).write_bytes(b'all apps')
                 return 0
 
-            with patch.multiple(kit, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
-                kit.build_flash('sgold-132x176', ['s66'], root, root, {}, None)
+            packages = root / 'build/sgold-132x176/packages'
+            packages.mkdir(parents=True)
+            names = ['clock.elf', 'ffmpeg.pkg89', 'j2me.pkg89']
+            (packages / 'packages.txt').write_text('\n'.join(names) + '\n')
+            for name in names:
+                (packages / name).touch()
+            collected = []
+            with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root):
+                files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
             self.assertFalse(left.exists())
+            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89-1234567_S66_{n}.pkg89'
+                                           for n in ('Apps', 'Java')])
+            self.assertEqual(collected, [['clock.elf'], ['j2me.pkg89']])
 
     def test_report(self):
         """BUILD.txt after --flasher-only names the new files and keeps what it said on the rest."""

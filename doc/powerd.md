@@ -310,7 +310,8 @@ charge-only mode with one. A reading below 2500 mV is taken as a broken measurem
 2. For powerd's own reasons, 1 s for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
-5. The queued settings and charging log written, then the system log, then `sync()`.
+5. mediad's queue and place (the UI has asked for them already, before the battery history: on a full
+   `/data` there isn't time for them after it), the queued settings and the charging log written, then the system log, then `sync()`.
 6. `power_off()`: flash writes stopped (at most 5 s for a running operation), PCM stop, DSP down,
    supplies off, backlight off, panel sleep, PM_CHARGE_UC low, PMIC POWEROFF
    ([hw/pmic.md](hw/pmic.md#switching-off)).
@@ -371,6 +372,9 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/fw89var/settings/power`
   activity.
 - Every key the UI receives restarts the timers (`POWERD_REQ_ACTIVITY`).
 - After `backlight_s` without keys the backlight dims to level 1; 5 s later it goes off.
+- While the backlight is off the UI draws nothing and its animations stand still (`set_dark()` in
+  `ui/sdk/sdk_ui.c`): a title that scrolls on the player's screen would keep the CPU awake for
+  nobody. The key or event that lights the screen has all of it drawn anew.
 - With the backlight off, the first press of a key only lights the screen: the UI drops the press,
   its repeats and its release. Volume, play/pause and END act at once.
 - After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad,

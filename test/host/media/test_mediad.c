@@ -878,6 +878,7 @@ static void test_save_position(void) {
 	CHECK(mediad_queue_remove(md, 1) == MEDIAD_EOK && mediad_save_state(md) == MEDIAD_EOK);
 	CHECK(stat(list, &b) == 0 && a.st_ino != b.st_ino);
 	close(fd);
+	CHECK(md_writer_wait(&md->state_writer));
 	unlink(list);
 	CHECK(mediad_save_state(md) == MEDIAD_EOK && stat(list, &b) == 0);
 	mediad_destroy(md);
@@ -942,7 +943,8 @@ static void test_queue(size_t *resident) {
 	mkdir(wpath("cache"), 0755);
 	mkdir(wpath("lists"), 0755);
 	static const char *const stale[] = {
-	        "cache/queue.m3u8", "cache/queue.state", "cache/thumbs.pack", "lists/Saved.m3u8"};
+	        "cache/queue.m3u8", "cache/queue.state", "cache/queue.state2",
+	        "cache/thumbs.pack", "lists/Saved.m3u8"};
 	for (size_t i = 0; i < sizeof(stale) / sizeof(stale[0]); i++)
 		unlink(wpath("%s", stale[i]));
 	CHECK(build(wpath("cache/library.idx"), N_TRACKS, 0, 1, &peak, NULL) == 0);
@@ -1362,7 +1364,9 @@ static int queue_state(struct mediad *md) {
 }
 
 static int cut_save_state(void *ctx) {
-	return mediad_save_state(ctx) == MEDIAD_EOK ? 0 : 1;
+	struct mediad *md = ctx;
+	int ret = mediad_save_state(md);
+	return md_writer_wait(&md->state_writer) && ret == MEDIAD_EOK ? 0 : 1;
 }
 
 static int index_state(struct mediad *md) {
@@ -1407,12 +1411,12 @@ static void test_cuts(void) {
 	CHECK(mediad_queue_set(md, MDX_V_ALBUM_TRACKS, album, 0) == MEDIAD_EOK);
 	cut_len[0] = md->qlen;
 	CHECK(mediad_save_state(md) == MEDIAD_EOK);
+	md_writer_wait(&md->state_writer); /* the cases fork */
 	mediad_set_shuffle(md, true);
 	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 3) == MEDIAD_EOK);
 	cut_len[1] = md->qlen;
 	CHECK(cut_len[1] != cut_len[0]);
 	c.files[0] = "queue.m3u8";
-	c.files[1] = "queue.state";
 	c.fn = cut_save_state;
 	c.ctx = md;
 	c.state = queue_state;
@@ -1473,16 +1477,92 @@ static void test_mixed_queue(void) {
 		uint32_t old = p.played;
 		mediad_player_event(md, MEDIAD_PE_POSITION, 61234);
 		CHECK(mediad_save_state(md) == MEDIAD_EOK);
-		struct snap state = slurp(wpath("mixed-cache/queue.state"));
+		md_writer_wait(&md->state_writer);
+		struct snap state = slurp(md->state_writer.path[!md->state_writer.at]);
 		CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, start[i][1]) == MEDIAD_EOK);
 		mediad_destroy(md);
 		put_back(wpath("mixed-cache/queue.state"), &state);
+		unlink(wpath("mixed-cache/queue.state2"));
 		free(state.data);
 		md = open_root(&p, "mixed", 10);
 		mediad_now(md, &now);
 		CHECK(now.len == 10 && now.pos == start[i][2]);
 		CHECK((now.track == old) == (i == 1));
 		CHECK(now.position_ms == (i ? 61234u : 0u));
+		mediad_destroy(md);
+	}
+}
+
+/* The state's two files: a save cut or failing anywhere leaves the state before it or the new one. */
+static void test_state_cuts(void) {
+	static const enum cut_mode modes[] = {CUT_STOP, CUT_HALF, CUT_FAIL};
+	struct player p = {0};
+	struct mediad_now now;
+	size_t peak;
+	unsigned older = 0, newer = 0;
+	int ret;
+	struct mediad *md = open_root(&p, "state", 10);
+	CHECK(md != NULL);
+	mediad_destroy(md);
+	CHECK(build(wpath("state-cache/library.idx"), 20, 0, 1, &peak, NULL) == 0);
+	md = open_root(&p, "state", 10);
+	CHECK(md && mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 3) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_POSITION, 1000);
+	mediad_destroy(md);
+	uint32_t before = 1000;
+	for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+		for (unsigned n = 1;; n++) {
+			/* Shorter and longer than the file it goes into. */
+			uint32_t then = before + 1000;
+			md = open_root(&p, "state", 10);
+			mediad_player_event(md, MEDIAD_PE_POSITION, then);
+			enum cut_result r = cut_run(n, modes[m], cut_save_state, md, &ret);
+			CHECK(r != CUT_ERROR);
+			md->qlen = 0; /* no save at destroy */
+			mediad_destroy(md);
+			md = open_root(&p, "state", 10);
+			mediad_now(md, &now);
+			CHECK(now.len == 10 && now.pos == 3);
+			CHECK(now.position_ms == before || now.position_ms == then);
+			if (r == CUT_NOT_REACHED)
+				CHECK(ret == 0 && now.position_ms == then);
+			older += now.position_ms == before;
+			newer += now.position_ms == then;
+			before = now.position_ms;
+			md->qlen = 0;
+			mediad_destroy(md);
+			if (r == CUT_NOT_REACHED)
+				break;
+		}
+	}
+	CHECK(older > 2 && newer > 2);
+}
+
+/* The state of a firmware that had one file and no sum: read, and followed by both. */
+static void test_state_v1(void) {
+	struct player p = {0};
+	struct mediad_now now;
+	struct mediad *md = open_root(&p, "state", 10);
+	const char *at = wpath("state-cache/queue.state");
+	CHECK(md && mediad_save_state(md) == MEDIAD_EOK && md_writer_wait(&md->state_writer));
+	struct snap s = slurp(md->state_writer.path[!md->state_writer.at]);
+	CHECK(s.data && s.n > 16);
+	if (!s.data)
+		return;
+	uint32_t want = md->position_ms;
+	md->qlen = 0;
+	mediad_destroy(md);
+	uint32_t one = 1;
+	memcpy(s.data + 4, &one, sizeof(one));
+	s.n -= 8;
+	put_back(at, &s);
+	free(s.data);
+	unlink(wpath("state-cache/queue.state2"));
+	for (int i = 0; i < 3; i++) {
+		md = open_root(&p, "state", 10);
+		mediad_now(md, &now);
+		CHECK(now.len == 10 && now.pos == 3 && now.position_ms == want);
+		mediad_player_event(md, MEDIAD_PE_POSITION, want = 7000u + (uint32_t)i);
 		mediad_destroy(md);
 	}
 }
@@ -1519,6 +1599,8 @@ int main(int argc, char **argv) {
 	test_save_position();
 	test_queue_window();
 	test_saved_names();
+	test_state_cuts();
+	test_state_v1();
 	test_mixed_queue();
 	test_queue(&resident);
 	test_paths();

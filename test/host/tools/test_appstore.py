@@ -33,7 +33,7 @@ CORE = ['core_add', 'core_mul', 'core_take_app', 'core_value', 'memcpy', 'printf
         'snprintf', 'strlen', 'gone_in_v2']
 HAVE_TOOLS = shutil.which('arm-none-eabi-gcc') and shutil.which('qemu-arm')
 # storerun.elf under qemu-arm. Its store arena (the area's flash, the windows) is at a fixed place
-# below the code, so records it wrote run under another build of it (test_legacy_records).
+# below the code.
 ARM_FLAGS = ['-mcpu=arm926ej-s', '-marm', '-O1', '-g', '-std=c17', '-Wall', '-Wextra', '-Werror',
              '--specs=rdimon.specs', '-Wl,-Ttext-segment=0x200000',
              '-Wl,--section-start=.store_arena=0x100000']
@@ -188,12 +188,16 @@ class AppStore(unittest.TestCase):
         return elf
 
     def store(self, image, *args, host=False, cut=None, core=1, relink=False, readonly=None,
-              head=None, late=False, blank=True):
-        opts = ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
+              head=None, late=False, blank=True, fixed=False, app_abi=None, known=None,
+              area=None, flashed_to=None):
+        opts = (['--known', known] if known else []) + ['--core-id', str(core)] + (['--cut', str(cut)] if cut is not None else []) + (
             ['--relink'] if relink else []) + (
             ['--readonly', str(readonly)] if readonly is not None else []) + (
             ['--head', hex(head)] if head is not None else []) + (
-            ['--late'] if late else []) + ([] if blank else ['--no-blank'])
+            ['--area', hex(area)] if area is not None else []) + (
+            ['--flashed-to', hex(flashed_to)] if flashed_to is not None else []) + (
+            ['--late'] if late else []) + (['--fixed'] if fixed else []) + (
+            ['--app-abi', str(app_abi)] if app_abi is not None else []) + ([] if blank else ['--no-blank'])
         cmd = ([self.host] if host else ['qemu-arm', '-cpu', 'arm926', self.arm]) + opts + [image]
         script = Path(str(image) + '.cmds')
         script.write_text(' '.join(str(a) for a in args) + '\n')
@@ -224,9 +228,11 @@ class AppStore(unittest.TestCase):
         img = self.image('reuse')
         resource = self.tmp / 'replace.txt'
         resource.write_text('replace me')
-        replace = ['res', 'bundle', f'file={resource}', ',']
+        other = self.tmp / 'replace-other.txt'
+        other.write_text('replace it')
+        replace = ['res', 'bundle', f'file={resource}', ',', 'res', 'bundle', f'file={other}', ',']
         for _ in range(4):
-            out = self.ok(img, *(replace * 50), 'list', host=True)
+            out = self.ok(img, *(replace * 25), 'list', host=True)
             self.assertEqual(modules(out), [('bundle', '1', 'ready')])
         self.assertEqual(modules(self.ok(img, 'list', host=True)), [('bundle', '1', 'ready')])
 
@@ -397,6 +403,59 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'run', 'relocs', core=1, relink=True)
         self.assertIn('value 42', out)
 
+    def test_core_update_with_fixed_exports(self):
+        """Only what calls a function that moved is linked again."""
+        img = self.image('fixed')
+        takes = self.build('takes', 'takes.c')
+        self.ok(img, 'install', self.relocs(), ',', 'install', takes, ',', 'install', self.lib(),
+                ',', 'install', self.user(), fixed=True)
+        before = img.read_bytes()
+        # The same places in the new core: nothing is written.
+        out = self.ok(img, 'list', fixed=True, relink=True)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        self.assertIn('writes 0\n', out)
+        self.assertEqual(img.read_bytes(), before)
+        # core_value and core_add moved: relocs alone calls them.
+        out = self.ok(img, 'list', core=2, fixed=True)
+        self.assertEqual({n for n, _, s in modules(out) if s == 'stale'}, {'relocs'})
+        out = self.ok(img, 'list', ',', 'run', 'relocs', ',', 'run', 'takes', ',', 'run', 'user', core=2, fixed=True, relink=True)
+        self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+        self.assertIn('value 43', out)
+        self.assertIn('exit 7', out)
+        self.assertIn('lib 42 1', out)
+        out = self.ok(img, 'list', core=2, fixed=True, relink=True)
+        self.assertIn('writes 0\n', out)
+
+    def test_update_of_a_record_with_a_core_hash(self):
+        """Records of the cores that hashed their exports are linked again once."""
+        img = self.image('hash')
+        self.ok(img, 'install', self.build('hot', 'hot.c'), core=0x1234567)
+        self.assertEqual(modules(self.ok(img, 'list', fixed=True)), [('hotprog', '1.0', 'stale')])
+        self.ok(img, 'list', fixed=True, relink=True)
+        out = self.ok(img, 'list', fixed=True, relink=True)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready')])
+        self.assertIn('writes 0\n', out)
+
+    def test_structure_changed_at_a_fixed_address(self):
+        """Nothing moved, but a function takes a newer structure: found without a relink."""
+        img = self.image('struct')
+        self.ok(img, 'install', self.build('takes', 'takes.c'), ',', 'install',
+                self.build('hot', 'hot.c'), fixed=True)
+        out = self.ok(img, 'list', fixed=True, app_abi=9)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready'), ('takes', '1.0', 'stale')])
+        out = self.ok(img, 'list', fixed=True, app_abi=9, relink=True)
+        self.assertEqual(modules(out), [('hotprog', '1.0', 'ready'),
+                                        ('takes', '1.0', 'needs rebuild core_take_app')])
+        # A core that takes it again.
+        out = self.ok(img, 'list', ',', 'run', 'takes', fixed=True, relink=True)
+        self.assertIn('exit 7', out)
+
+    def test_import_gone_with_fixed_exports(self):
+        img = self.image('gone-fixed')
+        self.ok(img, 'install', self.build('gone', 'gone.c'), host=True, fixed=True)
+        out = self.ok(img, 'list', host=True, core=2, fixed=True, relink=True)
+        self.assertEqual(modules(out), [('gone', '1.0', 'needs rebuild gone_in_v2')])
+
     def test_import_gone_needs_rebuild(self):
         img = self.image('gone')
         self.ok(img, 'install', self.build('gone', 'gone.c'), ',', 'install', self.lib(),
@@ -488,10 +547,10 @@ class AppStore(unittest.TestCase):
         self.assertIn('uninstall 0: mylib uninstalled', out)
         self.assertEqual(modules(self.ok(img, 'list', core=2, readonly=0, host=True)), [])
 
-    def test_compaction_skips_waiting(self):
+    def test_compaction_moves_waiting(self):
         img = self.image('waiting-compact')
-        # The first two-block window contains only a waiting app. Block 2
-        # can instead move to block 3, leaving blocks 1 and 2 free together.
+        # The first two-block window contains only a waiting app: it moves as it is, and is linked
+        # when its library comes.
         user = self.build('padded-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=60000'],
                           opts=['--lib', self.lib()])
         args = ['install', user, ',']
@@ -503,7 +562,129 @@ class AppStore(unittest.TestCase):
                       'uninstall', 'pad5', ',', 'install', big, ',', 'list', ',', 'run', 'pad2')
         self.assertIn('install 0: pair 1.0 installed', out)
         self.assertIn(('user', '1.0', 'waiting mylib'), modules(out))
+        self.assertNotRegex(out, r'module user .* at 00000 ')
         self.assertIn('pad2 p 3 0', out)
+        out = self.ok(img, 'uninstall', 'pad2', ',', 'install', self.lib(), ',', 'list')
+        self.assertIn(('user', '1.0', 'ready'), modules(out))
+
+    def test_compaction_tries_other_windows(self):
+        """The window with the least in it may hold a module that fits nowhere else."""
+        img = self.image('other-window')
+
+        def pad(name, size):
+            return self.build(name, 'pad.c', defines=[f'-DNAME="{name}"', f'-DPAD={size}'])
+        waiting = self.build('tight-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=100'],
+                             opts=['--lib', self.lib()])
+        args = []
+        for i in range(3):
+            args += ['install', pad(f'tight{i}', 40000), ',']
+        args += ['install', pad('hole', 40000), ',', 'install', waiting, ',',
+                 'install', pad('broad', 73000), ',', 'uninstall', 'hole', ',', 'list']
+        out = self.ok(img, *args)
+        self.assertEqual(len(modules(out)), 5, out)
+        out = self.ok(img, 'install', pad('both', 109000), ',', 'list', ',', 'run', 'tight0',
+                      ',', 'run', 'broad', ',', 'run', 'both')
+        self.assertIn('install 0: both 1.0 installed', out)
+        for name in ('tight0', 'broad', 'both'):
+            self.assertIn(f'{name} {name[0]} 3 0', out)
+
+    def test_replacing_frees_old_copies(self):
+        """Packages installed again may give up their old copies at once, when there's no room."""
+        full = self.image('replacing')
+        lib = self.lib()
+        first = ['install', lib, ',']
+        for i in range(5):
+            first += ['install', self.build(f'full{i}', 'pad.c',
+                                            defines=[f'-DNAME="full{i}"', '-DPAD=56000']), ',']
+        self.ok(full, *first, 'list')
+        big = [self.build(f'full{i}-new', 'pad.c', defines=[f'-DNAME="full{i}"', '-DPAD=100000'])
+               for i in (0, 1)]
+        kept = [('full2', '1.0', 'ready'), ('full3', '1.0', 'ready'), ('full4', '1.0', 'ready'),
+                ('mylib', '1.5', 'ready')]
+        alone = self.image('replacing-alone')
+        shutil.copy(full, alone)
+        out = self.ok_or_not(alone, 'install', big[0], ',', 'list')
+        self.assertIn("install -28: full0 doesn't fit", out)
+        self.assertIn(('full0', '1.0', 'ready'), modules(out))
+        out = self.ok(full, 'replacing', 'full0', 'full1', ',', 'install', big[0], ',', 'list', ',',
+                      'run', 'full0')
+        self.assertIn('install 0: full0 1.0 installed', out)
+        self.assertEqual(modules(out), [('full0', '1.0', 'ready')] + kept)
+        self.assertIn('full0 f 3 0', out)
+        # Never for one that can't fit even so.
+        huge = self.build('full2-huge', 'pad.c', defines=['-DNAME="full2"', '-DPAD=400000'])
+        out = self.ok_or_not(full, 'replacing', 'full2', ',', 'install', huge, ',', 'list')
+        self.assertIn('install -28', out)
+        self.assertIn(('full2', '1.0', 'ready'), modules(out))
+
+    def test_unchanged_writes_nothing(self):
+        """What is installed already, the same to the byte, stays where it is."""
+        img = self.image('unchanged')
+        motd = self.tmp / 'same.txt'
+        motd.write_text('the same')
+        mods = [self.relocs(), self.build('hot', 'hot.c'), self.lib(), self.user(),
+                self.build('takes', 'takes.c')]
+        again = [w for m in mods for w in ('install', m, ',')] + ['res', 'user', f'same.txt={motd}']
+        self.ok(img, *again)
+
+        def unchanged(**kw):
+            before = img.read_bytes()
+            out = self.ok(img, *again, ',', 'list', **kw)
+            self.assertIn('writes 0\n', out)
+            self.assertIn('install 0: relocs 1.0 installed', out)
+            self.assertIn("res 0: user's files installed", out)
+            self.assertEqual({s for _, _, s in modules(out)}, {'ready'})
+            self.assertEqual(img.read_bytes(), before)
+        unchanged()
+        # Copies that a relink and a compaction wrote are the same as installed ones.
+        self.ok(img, 'list', core=2, relink=True)
+        unchanged(core=2)
+        self.ok(img, 'install', self.build('pad', 'pad.c', defines=['-DNAME="pad"', '-DPAD=56000']),
+                ',', 'uninstall', 'relocs', ',', 'compact', core=2)
+        self.ok(img, 'install', mods[0], core=2)
+        unchanged(core=2)
+        # Another core, library, bundle or content is a change.
+        self.assertNotIn('writes 0\n', self.ok(img, 'install', mods[0], core=1))
+        self.assertNotIn('writes 0\n', self.ok(img, 'install', mods[4], 'other', core=1))
+        motd.write_text('the sane')
+        self.assertNotIn('writes 0\n', self.ok(img, 'res', 'user', f'same.txt={motd}', core=1))
+        base = [self.build(f'chain-{v}', 'chain.c', defines=['-DLIB="base"', f'-DVER="{v}"',
+                                                             '-DFN=base_fn']) for v in ('1.1', '1.2')]
+        top = self.build('chain-top', 'chain.c', defines=[
+            '-DLIB="top"', '-DVER="1.0"', '-DFN=top_fn', '-DNEEDS="base"', '-DNEEDS_FN=base_fn'],
+            opts=['--lib', base[0]])
+        out = self.ok(img, 'install', base[0], ',', 'install', top, ',', 'install', base[1], ',',
+                      'install', top, ',', 'list')
+        self.assertIn(('base', '1.2', 'ready'), modules(out))
+        self.assertIn(('top', '1.0', 'ready'), modules(out))
+        self.assertIn('writes 0\n', self.ok(img, 'install', base[1], ',', 'install', top))
+
+    def test_damaged_copy_is_written_again(self):
+        img = self.image('unchanged-damaged')
+        self.ok(img, 'install', self.relocs())
+        data = bytearray(img.read_bytes())
+        at = data.index(b'thumb ')
+        data[at] &= 0x70
+        img.write_bytes(data)
+        out = self.ok(img, 'install', self.relocs(), ',', 'run', 'relocs')
+        self.assertNotIn('writes 0\n', out)
+        self.assertIn('thumb 1101 1102', out)
+
+    def test_replacing_spares_unchanged_modules(self):
+        """A package's module that stayed isn't given up for the room of its next one."""
+        img = self.image('replacing-kept')
+        pads = [self.build(f'full{i}', 'pad.c', defines=[f'-DNAME="full{i}"', '-DPAD=56000'])
+                for i in range(5)]
+        first = ['install', pads[0], 'both', ',', 'install', pads[1], 'both', ',']
+        self.ok(img, *first, *[w for p in pads[2:] for w in ('install', p, ',')], 'list')
+        big = self.build('full1-new', 'pad.c', defines=['-DNAME="full1"', '-DPAD=100000'])
+        out = self.ok(img, 'replacing', 'both', ',', 'install', pads[0], 'both', ',', 'install',
+                      big, 'both', ',', 'list', ',', 'run', 'full0', ',', 'run', 'full1')
+        self.assertEqual([n for n, _, _ in modules(out)], [f'full{i}' for i in range(5)])
+        self.assertIn('full0 f 3 0', out)
+
+    def ok_or_not(self, image, *args):
+        return self.store(image, *args).stdout
 
     def test_bundle_rules_and_files(self):
         img = self.image('bundle')
@@ -927,152 +1108,6 @@ class AppStore(unittest.TestCase):
             self.assertEqual((self.tmp / f).read_bytes(), (self.tmp / 'm0-hot.elf').read_bytes(), f)
         self.same_module(self.relocs().read_bytes(), (self.tmp / 'm2.elf').read_bytes())
 
-    # The last commit whose store writes FW89APP2 records (relocations as struct srel lists).
-    LEGACY = 'df9ad6fd'
-    LEGACY_FILES = ('test/arm/appstore/storerun.c', 'lib/appstore/src/appstore.c',
-                    'lib/appstore/src/emit.c', 'lib/appstore/src/record.h',
-                    'lib/appstore/include/appstore/appstore.h', 'lib/elfload/src/elfload.c',
-                    'lib/elfload/include/elfload/elfload.h')
-
-    def legacy(self):
-        """LEGACY's storerun (qemu-arm, its arena where the current one has it, and the host
-        build), or a skip without git or the commit."""
-        cls = type(self)
-        if not hasattr(cls, 'old'):
-            cls.old = None
-            src = self.tmp / 'legacy'
-            for f in self.LEGACY_FILES:
-                p = run('git', '-C', ROOT, 'show', f'{self.LEGACY}:{f}', check=False)
-                if p.returncode:
-                    break
-                (src / f).parent.mkdir(parents=True, exist_ok=True)
-                (src / f).write_text(p.stdout)
-            else:
-                srcs = [src / f for f in self.LEGACY_FILES if f.endswith('.c')]
-                incs = [f'-I{src / "lib/appstore/include"}', f'-I{src / "lib/elfload/include"}']
-                run('arm-none-eabi-gcc', *ARM_FLAGS, *incs, '-o', self.tmp / 'old.elf', *srcs)
-                run(os.environ.get('CC', 'cc'), '-std=c17', '-D_POSIX_C_SOURCE=200809L',
-                    '-DSTORERUN_HOST', '-O1', *incs, '-o', self.tmp / 'old-host', *srcs)
-                cls.old = (self.tmp / 'old.elf', self.tmp / 'old-host')
-        if not cls.old:
-            self.skipTest(f'needs git and commit {self.LEGACY}')
-        return cls.old
-
-    def old_store(self, image, *args, host=False):
-        arm, native = self.legacy()
-        cmd = [native] if host else ['qemu-arm', '-cpu', 'arm926', arm]
-        script = Path(str(image) + '.cmds')
-        script.write_text(' '.join(str(a) for a in args) + '\n')
-        p = run(*cmd, '--core-id', '1', image, f'@{script}', check=False)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        return p.stdout
-
-    def test_legacy_records(self):
-        """Records of the earlier format (FW89APP2, 20 bytes a relocation): stale, their .elf
-        refused until relinked; a relink or a move writes them in the current format, and they
-        then run, emit and take as little room as fresh installs."""
-        textlib = self.build('textlib', 'textlib.c')
-        app1 = self.build('app1', 'bundled.c', defines=['-DNAME="app1"'], opts=['--lib', textlib])
-        hot = self.build('hot', 'hot.c')
-        motd = self.tmp / 'legacy-motd.txt'
-        motd.write_text('hello from the bundle\n')
-        installs = ['install', self.relocs(), ',', 'install', hot, ',', 'install', self.lib(), ',',
-                    'install', self.user(), ',', 'install', textlib, 'app1', ',', 'install', app1,
-                    'app1', ',', 'res', 'app1', f'motd.txt={motd}', ',']
-        img = self.image('legacy')
-        out = self.old_store(img, *installs, 'run', 'relocs', 'first', ',', 'list')
-        self.assertIn('value 42', out)
-        was = {line.split()[1]: int(line.split(' size ')[1]) for line in out.splitlines()
-               if line.startswith('module ') and ' kind 4 ' not in line}
-        out = self.ok(img, 'list', ',', 'emit', 'relocs', self.tmp / 'l0.elf', ',', 'emit',
-                      'textlib', self.tmp / 'l0-textlib.elf')
-        # A record without relocations (textlib, the bundle's files) has nothing to convert.
-        self.assertEqual(modules(out), [
-            ('app1', '1', 'ready'), ('app1', '1.0', 'stale'), ('hotprog', '1.0', 'stale'),
-            ('mylib', '1.5', 'stale'), ('relocs', '1.0', 'stale'), ('textlib', '1.0', 'ready'),
-            ('user', '1.0', 'stale')], out)
-        self.assertIn('emit -11: relocs', out)
-        self.assertIn('emit 0: textlib', out)
-        self.same_module(textlib.read_bytes(), (self.tmp / 'l0-textlib.elf').read_bytes())
-        out = self.ok(img, 'list', ',', 'run', 'relocs', 'first', ',', 'run', 'hotprog', 'a', 'b',
-                      ',', 'run', 'user', ',', 'run', 'app1', ',', 'emit', 'relocs',
-                      self.tmp / 'l1.elf', ',', 'emit', 'app1', self.tmp / 'l1-app1.pkg89',
-                      relink=True)
-        self.assertEqual({s for _, _, s in modules(out)}, {'ready'}, out)
-        self.assertIn('value 42\nbss 1 data 5\nthumb 1101 1102\nt2a 105\nrel32 1041 pc24 42 '
-                      'tail 58\nargs 2 first\nexit 3', out)
-        self.assertIn('hot 62 calls 2\nexit 0', out)
-        self.assertIn('lib 42 1', out)
-        self.assertIn('app1 42', out)
-        now = {line.split()[1]: int(line.split(' size ')[1]) for line in out.splitlines()
-               if line.startswith('module ') and ' kind 4 ' not in line}
-        self.assertEqual(now.keys(), was.keys())
-        self.assertTrue(all(now[n] <= was[n] for n in now), (was, now))
-        # As fresh installs of the same files give them back.
-        fresh = self.image('legacy-fresh')
-        out = self.ok(fresh, *installs, 'list', ',', 'emit', 'relocs', self.tmp / 'l2.elf', ',',
-                      'emit', 'app1', self.tmp / 'l2-app1.pkg89')
-        self.assertEqual(now, {line.split()[1]: int(line.split(' size ')[1])
-                               for line in out.splitlines()
-                               if line.startswith('module ') and ' kind 4 ' not in line})
-        self.assertEqual((self.tmp / 'l1.elf').read_bytes(), (self.tmp / 'l2.elf').read_bytes())
-        self.assertEqual((self.tmp / 'l1-app1.pkg89').read_bytes(),
-                         (self.tmp / 'l2-app1.pkg89').read_bytes())
-        self.same_module(self.relocs().read_bytes(), (self.tmp / 'l1.elf').read_bytes())
-
-        # A program that is mostly pointers: its old record is far longer than the new one. It is
-        # still there at the mounts after its conversion.
-        table = self.build('table', 'table.c')
-        img = self.image('legacy-table')
-        self.old_store(img, 'install', table)
-        self.ok(img, 'list', relink=True)
-        out = self.ok(img, 'list', ',', 'run', 'table')
-        self.assertEqual(modules(out), [('table', '1.0', 'ready')])
-        self.assertIn('table 1024\nexit 0', out)
-
-        # A move converts the record it moves (host: the earlier store's records at the same
-        # places): relocs between pads, then a big install compacts it away.
-        pads = {i: self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
-                for i in (0, 2, 3, 4, 5)}
-        base = self.image('legacy-move')
-        args = ['install', pads[0], ',', 'install', self.relocs(), ',']
-        for i in (2, 3, 4, 5):
-            args += ['install', pads[i], ',']
-        self.old_store(base, *args, 'list', host=True)
-        big = self.build('big', 'pad.c', defines=['-DNAME="big"', '-DPAD=150000'])
-        work = self.tmp / 'legacy-move-work.img'
-        shutil.copyfile(base, work)
-        out = self.ok(work, 'uninstall', 'pad0', ',', 'uninstall', 'pad2', ',', 'uninstall', 'pad4',
-                      ',', 'install', big, ',', 'list', ',', 'emit', 'relocs',
-                      self.tmp / 'l3.elf', host=True)
-        self.assertIn('install 0: big 1.0 installed', out)
-        # Moved, it is current (what wasn't moved stays stale until a relink).
-        self.assertIn(('relocs', '1.0', 'ready'), modules(out))
-        self.assertIn('emit 0: relocs elf', out)
-        self.assertEqual((self.tmp / 'l3.elf').read_bytes(), (self.tmp / 'l2.elf').read_bytes())
-
-        # A power cut at each write of the conversion: the old records or the new ones, and the
-        # relink done again ends with all of them current.
-        conv = self.image('legacy-cut')
-        self.old_store(conv, *installs[:-4], 'list', host=True)
-        work = self.tmp / 'legacy-cut-work.img'
-        shutil.copyfile(conv, work)
-        p = self.store(work, 'list', host=True, relink=True)
-        self.assertEqual(p.returncode, 0, p.stdout)
-        after = modules(p.stdout)
-        total = int(p.stdout.split('writes ')[-1])
-        self.assertGreater(total, 0)
-        for cut in range(total):
-            shutil.copyfile(conv, work)
-            p = self.store(work, 'list', host=True, relink=True, cut=cut)
-            self.assertEqual(p.returncode, 77, f'cut {cut}: {p.stdout}{p.stderr}')
-            p = self.store(work, 'list', host=True)
-            self.assertEqual(p.returncode, 0, f'cut {cut}: {p.stdout}{p.stderr}')
-            self.assertEqual([(n, v) for n, v, _ in modules(p.stdout)],
-                             [(n, v) for n, v, _ in after], f'cut {cut}')
-            p = self.store(work, 'list', host=True, relink=True)
-            self.assertEqual(modules(p.stdout), after, f'cut {cut} redo')
-
     @staticmethod
     def regions(elf):
         """The bytes of the three regions as lib/elfload lays them out, before relocation, and
@@ -1150,7 +1185,8 @@ class AppStore(unittest.TestCase):
         self.assertEqual(a.undefined(), b.undefined())
 
     def test_power_cut_at_every_write(self):
-        """Each operation cut at each of its writes: mounts, old or new, and then succeeds."""
+        """Each operation cut at each of its writes: mounts, old or new, and then succeeds, also
+        when a start sums only the records the last one didn't find whole."""
         base = self.image('cut-base')
         textlib = self.build('textlib', 'textlib.c')
         lib = self.lib()
@@ -1166,7 +1202,8 @@ class AppStore(unittest.TestCase):
             ('compaction', ['uninstall', 'pad0', ',', 'uninstall', 'pad2', ',', 'install', big]),
             ('relink', ['list']),
         ]
-        work = self.tmp / 'cut.img'
+        work, listed, known = (self.tmp / n for n in ('cut.img', 'cut-base.known', 'cut.known'))
+        self.ok(base, 'list', host=True, known=listed)
         for what, args in ops:
             kw = {'core': 2, 'relink': True} if what == 'relink' else {}
             shutil.copyfile(base, work)
@@ -1178,9 +1215,10 @@ class AppStore(unittest.TestCase):
             self.assertGreater(total, 0, what)
             for cut in range(total):
                 shutil.copyfile(base, work)
-                p = self.store(work, *args, host=True, cut=cut, **kw)
+                shutil.copyfile(listed, known)
+                p = self.store(work, *args, host=True, cut=cut, known=known, **kw)
                 self.assertEqual(p.returncode, 77, f'{what} cut {cut}: {p.stdout}{p.stderr}')
-                p = self.store(work, 'list', host=True)
+                p = self.store(work, 'list', host=True, known=known)
                 self.assertEqual(p.returncode, 0, f'{what} cut {cut}: {p.stdout}{p.stderr}')
                 now = modules(p.stdout)
                 # Every module is the old one or the new one (one operation may take several).
@@ -1194,6 +1232,252 @@ class AppStore(unittest.TestCase):
                 redo = [m for m in modules(p.stdout)]
                 self.assertEqual([(n, v) for n, v, _ in redo], [(n, v) for n, v, _ in after],
                                  f'{what} cut {cut}: {redo} != {after}')
+
+    def places(self, out):
+        return {line.split()[1]: int(line.split(' at ')[1].split()[0], 16)
+                for line in out.splitlines() if line.startswith('module ')}
+
+    def evacuation(self, name, host=False):
+        """A store whose second span holds what must move, its first one with room in pieces only."""
+        img = self.image(name)
+        pads = [self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in range(4)]
+        pair = self.build('pair', 'pad.c', defines=['-DNAME="pair"', '-DPAD=109000'])
+        self.ok(img, 'install', pads[0], ',', 'install', pads[1], ',', 'install', pads[2], ',',
+                'install', pads[3], ',', 'install', pair, ',', 'uninstall', 'pad0', ',',
+                'uninstall', 'pad2', host=host)
+        return img
+
+    def test_evacuate(self):
+        """Everything goes below the end of a shorter area, whatever has to make way for it."""
+        img = self.evacuation('evacuate')
+        out = self.ok(img, 'list', ',', 'evacuate', 0x40000, ',', 'list', ',', 'run', 'pad1', ',',
+                      'run', 'pad3', ',', 'run', 'pair')
+        self.assertIn('evacuate 0', out)
+        names = ['pad1', 'pad3', 'pair']
+        for n in names:
+            self.assertIn(f'{n} p 3 0', out)
+        out = self.ok(img, 'list', ',', 'run', 'pair', area=0x40000)
+        self.assertEqual([m[0] for m in modules(out)], names)
+        self.assertIn('pair p 3 0', out)
+        # Again: nothing to do.
+        out = self.ok(img, 'evacuate', 0x40000, host=True)
+        self.assertIn('evacuate 0 fits', out)
+        self.assertTrue(out.endswith('writes 0\n'), out)
+
+    def test_evacuate_relinks_users(self):
+        """A library that moves takes its users along, below the limit too; what waits for a
+        library moves as it is."""
+        img = self.image('evacuate-users')
+        lib = self.build('padded-lib', 'lib.c', defines=['-DPAD=56000'])
+        user = self.build('padded-lib-user', 'user.c', defines=['-DUSER_NEEDS="1.2"', '-DPAD=20000'],
+                          opts=['--lib', lib])
+        other = self.build('textlib', 'textlib.c')
+        out = self.ok(img, 'install', lib, ',', 'install', user, ',', 'install', other, ',', 'list',
+                      readonly=0)
+        self.assertTrue(all(a >= 0x40000 for a in self.places(out).values()), out)
+        out = self.ok(img, 'evacuate', 0x40000, ',', 'list', ',', 'run', 'user')
+        self.assertIn('evacuate 0 fits 1', out)
+        self.assertIn('lib 42 1', out)
+        out = self.ok(img, 'list', ',', 'run', 'user', area=0x40000)
+        self.assertEqual({m[2] for m in modules(out)}, {'ready'}, out)
+        self.assertEqual(len(modules(out)), 3)
+        self.assertIn('lib 42 1', out)
+        waiting = self.image('evacuate-waiting')
+        self.ok(waiting, 'install', user, readonly=0)
+        out = self.ok(waiting, 'evacuate', 0x40000, ',', 'install', lib, ',', 'run', 'user')
+        self.assertIn('lib 42 1', out)
+
+    def test_evacuate_without_room(self):
+        """Too much for the shorter area: an error, and everything still there and running."""
+        img = self.image('evacuate-full')
+        args = []
+        for i in range(5):
+            args += ['install', self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"',
+                                                                        '-DPAD=56000']), ',']
+        before = modules(self.ok(img, *args, 'list'))
+        out = self.ok(img, 'evacuate', 0x40000, ',', 'list', ',', 'run', 'pad4')
+        self.assertIn('evacuate -28 fits 0: no room for pad', out)
+        self.assertEqual(modules(out), before)
+        self.assertIn('pad4 p 3 0', out)
+        self.assertEqual(modules(self.ok(img, 'list')), before)
+        out = self.ok(img, 'open', 'pad0', ',', 'evacuate', 0x50000)
+        self.assertIn('evacuate -16', out)
+
+    def test_evacuate_cut(self):
+        """Cut at each write: every package is there at the next start, and doing it again works."""
+        base = self.evacuation('evacuate-cut', host=True)
+        work = self.tmp / 'evacuate-work.img'
+        want = [m[:2] for m in modules(self.ok(base, 'list', host=True))]
+        shutil.copyfile(base, work)
+        total = int(self.ok(work, 'evacuate', 0x40000, host=True).split('writes ')[-1])
+        self.assertGreater(total, 0)
+        for late in (False, True):
+            for cut in range(total):
+                shutil.copyfile(base, work)
+                p = self.store(work, 'evacuate', 0x40000, host=True, cut=cut, late=late)
+                self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+                out = self.ok(work, 'list', ',', 'evacuate', 0x40000, host=True)
+                self.assertEqual([m[:2] for m in modules(out)], want, f'cut {cut}: {out}')
+                self.assertIn('evacuate 0', out, f'cut {cut}')
+                out = self.ok(work, 'list', host=True, area=0x40000)
+                self.assertEqual([m[:2] for m in modules(out)], want, f'cut {cut}: {out}')
+
+    def flashed(self, name, new, old):
+        """OLD's phone after a PC wrote NEW's first 256 KiB."""
+        img = self.image(name)
+        a, b = new.read_bytes(), old.read_bytes()
+        img.write_bytes(a[:0x40000] + b[0x40000:])
+        return img
+
+    def test_stamp(self):
+        """Packages a PC flashed win over the copies an older one left above the file, whatever
+        their numbers; so does what the phone installs after that."""
+        pad = [self.build(f'stamp{v}', 'pad.c', defines=['-DNAME="stamped"', f'-DPAD={v}'])
+               for v in (5000, 9000)]
+        extra = self.build('pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=56000'])
+        old = self.image('stamp-old')
+        self.ok(old, 'stamp', 1, ',', *(['install', extra, ',', 'uninstall', 'pad1', ','] * 5),
+                'install', pad[0], ',', 'install', extra, readonly=0)
+        new = self.image('stamp-new')
+        self.ok(new, 'stamp', 2, ',', 'install', pad[1])
+        out = self.ok(self.flashed('stamp-plain', new, old), 'list', host=True)
+        self.assertGreaterEqual(self.places(out)['stamped'], 0x40000, 'without a stamp the old one wins')
+        img = self.flashed('stamp', new, old)
+        out = self.ok(img, 'list', ',', 'run', 'stamped', ',', 'run', 'pad1', flashed_to=0x40000)
+        self.assertLess(self.places(out)['stamped'], 0x40000, out)
+        self.assertEqual([m[0] for m in modules(out)], ['pad1', 'stamped'])
+        self.assertIn('pad1 p 3 0', out)
+        # The phone's own update of it, with the present stamp, is the newest again.
+        out = self.ok(img, 'install', pad[0], ',', 'list', flashed_to=0x40000)
+        first = self.places(out)['stamped']
+        self.assertEqual(self.places(self.ok(img, 'list', flashed_to=0x40000))['stamped'], first)
+        self.assertEqual(modules(self.ok(img, 'list', flashed_to=0x40000)), modules(out))
+
+    def test_stamp_provider(self):
+        """An app left above the file whose library's number another file used for another copy of
+        it: linked again, not run against the wrong addresses."""
+        pad = self.build('pad1', 'pad.c', defines=['-DNAME="pad1"', '-DPAD=56000'])
+        old = self.image('provider-old')
+        self.ok(old, 'stamp', 1, ',', 'install', self.lib())
+        self.ok(old, 'install', self.user(), readonly=0, flashed_to=0x40000)
+        new = self.image('provider-new')
+        shifted = self.build('shifted-lib', 'lib.c', defines=['-DPAD=30000'])
+        self.ok(new, 'stamp', 2, ',', 'install', shifted, ',', 'install', pad)
+        img = self.flashed('provider', new, old)
+        out = self.ok(img, 'list', flashed_to=0x40000)
+        self.assertIn(('user', '1.0', 'stale'), modules(out))
+        out = self.ok(img, 'list', ',', 'run', 'user', flashed_to=0x40000, relink=True)
+        self.assertIn('lib 42 1', out)
+
+    def test_known_records(self):
+        """A start sums only the records the last one didn't list; an erase removes the list first,
+        so that a removed record that a cut erase brings back, damaged, is found out."""
+        img, known = self.image('known'), self.tmp / 'known.list'
+        pads = [self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])
+                for i in range(6)]
+        new = self.build('new', 'pad.c', defines=['-DNAME="new"', '-DPAD=56000'])
+
+        def summed(out):
+            return int(re.search(r'summed (\d+)', out)[1])
+
+        def install(elves):
+            return [w for p in elves for w in ('install', p, ',')]
+        self.ok(img, *install(pads[:4]), 'list', host=True)
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 4)
+        self.assertEqual(summed(self.ok(img, *install(pads[4:]), 'list', host=True, known=known)), 0)
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 0)
+        # The list of a store with other records in those places.
+        words = bytearray(known.read_bytes())
+        words[8] ^= 1
+        known.write_bytes(words)
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 1)
+        self.ok(img, 'uninstall', 'pad2', host=True, known=known)
+        self.assertTrue(known.exists())
+        p = self.store(img, 'install', new, host=True, cut=0, known=known)
+        self.assertEqual(p.returncode, 77, p.stdout + p.stderr)
+        self.assertFalse(known.exists())
+        self.assertEqual(summed(self.ok(img, 'list', host=True, known=known)), 5)
+
+    def big(self, version, mark, pad=190000):
+        return self.build(f'big-{version}', 'big.c',
+                          defines=[f'-DVER="{version}"', f'-DMARK={mark}', f'-DPAD={pad}'])
+
+    def in_place_base(self, name, host=False):
+        """A big library, its user and small packages in the blocks at its ends."""
+        img = self.image(name)
+        small = [self.build(f'small{i}', 'pad.c', defines=[f'-DNAME="small{i}"', '-DPAD=9000'])
+                 for i in range(3)]
+        caller = self.build('caller', 'big.c', defines=['-DCALLER'],
+                            opts=['--lib', self.big('1.0', 1)])
+        self.ok(img, 'install', small[0], ',', 'install', self.big('1.0', 1), ',', 'install',
+                small[1], ',', 'install', caller, ',', 'install', small[2], host=host)
+        return img, caller
+
+    def test_big_module_is_updated_in_place(self):
+        img, caller = self.in_place_base('in-place')
+
+        def at(name):
+            return re.search(rf'^module {name} .* seq (\d+) at (\w+) size (\d+)',
+                             self.ok(img, 'list'), re.M).groups()
+        place, user = at('big')[1:], at('caller')
+        out = self.ok(img, 'install', self.big('1.1', 2), ',', 'list', ',', 'run', 'caller')
+        self.assertIn(('big', '1.1', 'ready'), modules(out))
+        self.assertIn('mark 200 201', out)
+        self.assertIn('erased 2 of 2', out)
+        self.assertEqual(at('big')[1:], place)
+        self.assertEqual(at('caller'), user)
+        self.assertIn('writes 0\n', self.ok(img, 'install', self.big('1.1', 2), ',', 'install',
+                                            caller))
+        for i in range(3):
+            self.assertIn(f'small{i}', self.ok(img, 'run', f'small{i}'))
+        # A smaller one leaves the record its pages; it still counts as installed.
+        self.ok(img, 'install', self.big('1.2', 3, 186000), ',', 'run', 'caller')
+        self.assertIn('writes 0\n', self.ok(img, 'install', self.big('1.2', 3, 186000)))
+        # Nothing is written over a module in use.
+        out = self.store(img, 'open', 'caller', ',', 'install', self.big('1.1', 2)).stdout
+        self.assertIn('close it first', out)
+        self.assertIn('writes 0\n', out)
+
+    def test_power_cut_in_an_update_in_place(self):
+        """The other modules stay whatever happens, and the library installs again."""
+        base, _ = self.in_place_base('in-place-cut', host=True)
+        work, known = self.tmp / 'in-place-work.img', self.tmp / 'in-place.known'
+        new, others = self.big('1.1', 2), {'small0', 'small1', 'small2', 'caller'}
+        shutil.copyfile(base, work)
+        total = int(self.ok(work, 'install', new, host=True).split('writes ')[-1])
+        self.assertGreater(total, 0)
+        lost = 0
+        for late in (False, True):
+            for cut in range(total):
+                shutil.copyfile(base, work)
+                known.unlink(missing_ok=True)
+                self.ok(work, 'list', host=True, known=known)
+                p = self.store(work, 'install', new, host=True, cut=cut, late=late,
+                               known=known)
+                self.assertEqual(p.returncode, 77, f'cut {cut}: {p.stdout}{p.stderr}')
+                now = modules(self.ok(work, 'list', host=True, known=known))
+                self.assertLessEqual(others, {n for n, _, _ in now}, f'cut {cut}: {now}')
+                big = [m for m in now if m[0] == 'big']
+                self.assertIn(big, ([], [('big', '1.0', 'ready')], [('big', '1.1', 'ready')]))
+                lost += not big
+                now = modules(self.ok(work, 'install', new, ',', 'list', host=True))
+                self.assertEqual({(n, s) for n, _, s in now},
+                                 {(n, 'ready') for n in others | {'big'}}, f'cut {cut}')
+                self.assertIn(('big', '1.1', 'ready'), now)
+        self.assertGreater(lost, 0)
+
+    def test_files_are_updated_in_place(self):
+        img, a, b = self.image('files-in-place'), self.tmp / 'a.bin', self.tmp / 'b.bin'
+        a.write_bytes(bytes(i * 7 & 255 for i in range(150000)))
+        b.write_bytes(b'b' * 40000)
+        files = ['res', 'files', f'a.bin={a}', f'b.bin={b}']
+        self.ok(img, *files)
+        b.write_bytes(b'b' * 39999 + b'c')
+        out = self.ok(img, *files, ',', 'list')
+        self.assertIn(' at 00000 ', out)
+        self.assertLess(int(out.split('writes ')[-1]), 40)
+        self.assertIn('writes 0\n', self.ok(img, *files))
 
     def test_erase_cut(self):
         """After a power cut in an erase, late or not, with and without the chip's blank check: no

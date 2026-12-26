@@ -143,12 +143,40 @@ static void test_crc(void) {
 	CHECK(logring_crc32(0, "123456789", 9) == 0xCBF43926u);
 }
 
+#define DAY "2026-12-15 12:00:00 "
+
+static enum logtail tail(const char *s, uint32_t *up) {
+	*up = 0;
+	return logtail_read(s, strlen(s), up);
+}
+
+/* How the run before this one ended, from the end of its log. */
+static void test_tail(void) {
+	uint32_t up;
+
+	CHECK(tail("", &up) == LOGTAIL_NONE);
+	CHECK(tail("half a line\nand one without a stamp\n", &up) == LOGTAIL_NONE);
+	CHECK(tail("up=1.0 x\n" DAY "up=1512.380 audiod: playing\n", &up) == LOGTAIL_CUT);
+	CHECK(up == 1512380);
+	CHECK(tail(DAY "up=9.000 powerd: sync\n" DAY "up=9.120 powerd: stack 7000 of 16384\n", &up) ==
+	        LOGTAIL_OFF);
+	/* The next run, cut within its first lines: at the uptime 0 and later. */
+	CHECK(tail(DAY "up=9.000 powerd: sync\n" DAY "up=0.000 FW89 1\n" DAY "up=20.500 x\n", &up) ==
+	        LOGTAIL_CUT);
+	CHECK(up == 20500);
+	/* Another program's line that only holds the words, and a stamp or a line cut short. */
+	CHECK(tail(DAY "up=9.000 x powerd: sync\n", &up) == LOGTAIL_CUT);
+	CHECK(tail(DAY "up=9.0", &up) == LOGTAIL_NONE);
+	CHECK(tail(DAY "up=9.000 powerd: syn", &up) == LOGTAIL_CUT);
+}
+
 int main(void) {
 	test_stamp();
 	test_lines();
 	test_loss();
 	test_out_space();
 	test_crc();
+	test_tail();
 	if (failures)
 		fprintf(stderr, "%d failures\n", failures);
 	return failures ? 1 : 0;

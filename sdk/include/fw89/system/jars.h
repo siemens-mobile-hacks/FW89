@@ -15,13 +15,14 @@
 #include <fw89/java.h>
 
 #define JARS_MAX 128
+#define JAR_TITLE_MAX 96
 
 enum jar_kind { JAR_MIDLET, JAR_CLDC };
 
 struct java_jar {
 	char path[FW89_JAVA_PATH_MAX + 1];
 	char name[FW89_JAVA_NAME_MAX + 1]; /* the file's, without ".jar": its options' and data's */
-	char title[48];                    /* MIDlet-Name of the .jad, or name */
+	char title[JAR_TITLE_MAX];         /* MIDlet-Name of the .jad, or name */
 	char main[FW89_JAVA_MAIN_MAX + 1];
 	uint8_t kind;
 	bool folder; /* in a folder of its own inside one of the Java folders */

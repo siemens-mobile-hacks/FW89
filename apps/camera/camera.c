@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -46,6 +47,7 @@ enum notice {
 	NOTICE_PHOTO_FULL,
 	NOTICE_BATTERY,
 	NOTICE_CARD_REMOVED,
+	NOTICE_CARD_NONE, /* the same, before anything was safe */
 	NOTICE_CALL,
 	NOTICE_FAILED,
 	NOTICE_DEFAULT, /* the save location is missing: saved to the default */
@@ -61,6 +63,7 @@ static const char *const notices[] = {[NOTICE_FULL] = "camera.stop_full",
         [NOTICE_PHOTO_FULL] = "camera.photo_full",
         [NOTICE_BATTERY] = "camera.stop_battery",
         [NOTICE_CARD_REMOVED] = "camera.stop_card",
+        [NOTICE_CARD_NONE] = "camera.card_none",
         [NOTICE_CALL] = "camera.stop_call",
         [NOTICE_FAILED] = "camera.failed_record",
         [NOTICE_DEFAULT] = "camera.location_missing"};
@@ -88,6 +91,8 @@ struct viewfinder {
 	enum state state, shown;
 	uint32_t rec_s, shown_s;
 	char path[PHOTO_PATH_SIZE], shown_path[PHOTO_PATH_SIZE];
+	char leftover[PHOTO_PATH_SIZE]; /* empty, on a card that is out: deleted once it is back */
+	bool card_in;
 	uint16_t preview[W * H];
 };
 
@@ -110,6 +115,16 @@ static const char *folder(const struct camera_prefs *p, bool card, const char *n
 static bool space_low(const char *dir) {
 	struct statvfs st;
 	return !statvfs(dir, &st) && (uint64_t)st.f_bavail * st.f_frsize < MIN_FREE;
+}
+
+static bool card_lost(const char *dir, int err) {
+	return photo_on_card(dir) && (err == -EIO || err == -ENODEV || err == -ENOENT);
+}
+
+static void leave(struct viewfinder *v, const char *path) {
+	pthread_mutex_lock(&v->lock);
+	strcpy(v->leftover, path);
+	pthread_mutex_unlock(&v->lock);
 }
 
 /* A recording from start to stop: the worker's loop while it runs. Returns the notice. */
@@ -154,9 +169,8 @@ static enum notice record(
 		if (err) {
 			notice = err == -ECANCELED ? NOTICE_NONE
 			         : err == -ENOSPC  ? NOTICE_FULL
-			         : card && (err == -EIO || err == -ENODEV || err == -ENOENT)
-			                 ? NOTICE_CARD_REMOVED
-			                 : NOTICE_FAILED;
+			         : card_lost(dir, err) ? NOTICE_CARD_REMOVED
+			                               : NOTICE_FAILED;
 			break;
 		}
 		int sound = fw89_camera_record_sound();
@@ -187,6 +201,13 @@ static enum notice record(
 	uint32_t pictures;
 	fw89_camera_record_progress(NULL, NULL, &pictures);
 	int stop = fw89_camera_record_stop();
+	if (stop == -ENODATA) {
+		pictures = 0;
+		if (card && notice == NOTICE_CARD_REMOVED) {
+			notice = NOTICE_CARD_NONE;
+			leave(v, path);
+		}
+	}
 	err = photo_finish(fd, path, pictures ? 0 : -ENODATA);
 	if (!pictures)
 		err = 0;
@@ -269,6 +290,8 @@ static void *capture(void *arg) {
 				                               fd));
 				if (err)
 					printf("camera: saving failed %d\n", err);
+				if (fd >= 0 && card_lost(dir, err))
+					leave(v, path);
 				pthread_mutex_lock(&v->lock);
 				stop = v->stop;
 				pthread_mutex_unlock(&v->lock);
@@ -284,9 +307,10 @@ static void *capture(void *arg) {
 			v->fresh = true;
 			if (shoot) {
 				v->state = err ? SAVE_FAILED : SAVED;
-				v->notice = err == -ENOSPC    ? NOTICE_PHOTO_FULL
-				            : !err && fallback ? NOTICE_DEFAULT
-				                               : NOTICE_NONE;
+				v->notice = err == -ENOSPC         ? NOTICE_PHOTO_FULL
+				            : card_lost(dir, err)  ? NOTICE_CARD_NONE
+				            : !err && fallback     ? NOTICE_DEFAULT
+				                                   : NOTICE_NONE;
 				if (!err)
 					strcpy(v->path, path);
 			} else if (v->state == OPENING) {
@@ -324,6 +348,20 @@ static void watch(struct viewfinder *v) {
 		v->halt = n;
 }
 
+/* Under the lock. */
+static void clean_card(struct viewfinder *v) {
+	struct fw89_status status;
+	struct stat st;
+	fw89_status_get(&status);
+	bool in = status.card == FW89_CARD_MOUNTED;
+	if (in && !v->card_in && v->leftover[0]) {
+		if (stat(v->leftover, &st) == 0 && st.st_size == 0)
+			unlink(v->leftover);
+		v->leftover[0] = '\0';
+	}
+	v->card_in = in;
+}
+
 static void update(void *ctx) {
 	struct viewfinder *v = ctx;
 	pthread_mutex_lock(&v->lock);
@@ -334,6 +372,7 @@ static void update(void *ctx) {
 	}
 	if (v->state == RECORDING)
 		watch(v);
+	clean_card(v);
 	bool changed = v->shown != v->state || strcmp(v->path, v->shown_path) ||
 	               v->shown_s != v->rec_s || v->shown_notice != v->notice ||
 	               v->shown_video != v->video || v->shown_mute != v->mute;

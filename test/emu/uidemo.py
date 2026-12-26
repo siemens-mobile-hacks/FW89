@@ -83,6 +83,12 @@ def transmits(data):
     return None if last is None else last.group(1) == b'on'
 
 
+def emulator_died(name):
+    """The emulator's own fatal error, if it ended with one."""
+    m = re.search(r'^qemu: fatal: .*$', (ROOT / 'build/run' / name / 'emu.log').read_text(errors='replace'), re.M)
+    return f': the emulator ended with "{m[0]}"' if m else ''
+
+
 def wait_registered(name, timeout=90):
     """Every image registers on the emulator's cell (D66), and the status bar's signal meter is
     dim until it has: a screenshot is taken once the boot's stack ("telephony: start", the last
@@ -413,7 +419,7 @@ def check(a, base):
         # line, NAV_UP and SEND (doc/hw/keypad.md fact 6): start once it is up.
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
-            return ['no "input: END released"']
+            return ['no "input: END released"' + emulator_died(name)]
         if not boot_screen_gone(name):
             return ['the boot screen stayed up, or "Battery low" came up']
         for path in a.walk:

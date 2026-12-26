@@ -1,0 +1,141 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: readdir() gives the last entry of a full directory, and a name that opens the file.
+
+Why: a directory whose entries fill its clusters to the last one has no free entry behind it, and
+the entry read last was dropped as the end was found: a copy of the folder left that file out. A
+long name over NAME_MAX bytes of UTF-8 (128 Cyrillic letters) was cut, and nothing opened under the
+cut name; such a file is listed by its short name.
+Removing or renaming a file by its short name takes its long name's entries along; they were left, and
+its folder couldn't be removed.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3188,13 +3188,16 @@ static int fat_readdir(FAR struct inode *mountpt,
+ 
+       if (fat_nextdirentry(fs, &fdir->dir) != OK)
+         {
+-          ret = -ENOENT;
+-          goto errout_with_lock;
++          /* FW89: the last entry of a directory without a free one behind
++           * it: this one counts, and the next read finds the end.
++           */
++
++          fdir->dir.fd_currsector = 0;
+         }
+     }
+ 
+   nxmutex_unlock(&fs->fs_lock);
+-  return OK;
++  return found ? OK : -ENOENT;
+ 
+ errout_with_lock:
+   nxmutex_unlock(&fs->fs_lock);
+diff --git a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -1227,6 +1227,10 @@ static int fat_findsfnentry(FAR struct fat_mountpt_s *fs,
+   FAR uint8_t *direntry;
+ #ifdef CONFIG_FAT_LFN
+   off_t startsector;
++  struct fat_dirseq_s lfn;
++  uint8_t lfnleft = 0;
++  uint8_t checksum = 0;
++  bool haslfn = false;
+ #endif
+   int ret;
+ 
+@@ -1286,10 +1290,49 @@ static int fat_findsfnentry(FAR struct fat_mountpt_s *fs,
+           dirinfo->fd_seq.ds_lfnsector   = dirinfo->fd_seq.ds_sector;
+           dirinfo->fd_seq.ds_lfnoffset   = dirinfo->fd_seq.ds_offset;
+           dirinfo->fd_seq.ds_lfncluster  = dirinfo->fd_seq.ds_cluster;
++
++          /* FW89: or where the file's long name begins, for removing the
++           * file or renaming it.
++           */
++
++          if (haslfn && lfnleft == 0 && fat_lfnchecksum(direntry) == checksum)
++            {
++              dirinfo->fd_seq.ds_lfnsector  = lfn.ds_lfnsector;
++              dirinfo->fd_seq.ds_lfnoffset  = lfn.ds_lfnoffset;
++              dirinfo->fd_seq.ds_lfncluster = lfn.ds_lfncluster;
++            }
+ #endif
+           return OK;
+         }
+ 
++#ifdef CONFIG_FAT_LFN
++      /* FW89: follow the long name entries before the next short one. */
++
++      if (direntry[DIR_NAME] == DIR0_EMPTY ||
++          LDIR_GETATTRIBUTES(direntry) != LDDIR_LFNATTR)
++        {
++          haslfn = false;
++        }
++      else if ((LDIR_GETSEQ(direntry) & LDIR0_LAST) != 0)
++        {
++          haslfn            = true;
++          checksum          = LDIR_GETCHECKSUM(direntry);
++          lfnleft           = (LDIR_GETSEQ(direntry) & LDIR0_SEQ_MASK) - 1;
++          lfn.ds_lfnsector  = fs->fs_currentsector;
++          lfn.ds_lfnoffset  = diroffset;
++          lfn.ds_lfncluster = dirinfo->dir.fd_currcluster;
++        }
++      else if (LDIR_GETSEQ(direntry) != lfnleft ||
++               LDIR_GETCHECKSUM(direntry) != checksum)
++        {
++          haslfn = false;
++        }
++      else
++        {
++          lfnleft--;
++        }
++#endif
++
+       /* No... get the next directory index and try again */
+ 
+       if (fat_nextdirentry(fs, &dirinfo->dir) != OK)
+@@ -2203,6 +2246,10 @@ static inline int fat_getlfname(FAR struct fat_mountpt_s *fs,
+   uint8_t  rawseq;
+   uint8_t  offset;
+   uint8_t  checksum;
++#  ifdef CONFIG_FAT_LFN_UTF8
++  uint8_t  last;
++  bool     toolong = false;
++#  endif
+   int      nsrc;
+   int      ret;
+   int      i;
+@@ -2273,8 +2320,10 @@ static inline int fat_getlfname(FAR struct fat_mountpt_s *fs,
+ 
+       for (i = nsrc - 1; i >= 0; i--)
+         {
++          last   = offset;
+           offset = fat_ucstoutf8((FAR uint8_t *)entry->d_name,
+                       offset, lfname[i]);
++          toolong |= offset == last;
+         }
+ #  else
+       /* Get the string offset associated with the "last" entry. */
+@@ -2379,6 +2428,18 @@ static inline int fat_getlfname(FAR struct fat_mountpt_s *fs,
+             {
+               /* Yes.. return success! */
+ 
++#  ifdef CONFIG_FAT_LFN_UTF8
++              /* FW89: a name cut to NAME_MAX bytes opens nothing.  The
++               * file's short name does.
++               */
++
++              if (toolong)
++                {
++                  return fat_getsfname(direntry, entry->d_name,
++                                       NAME_MAX + 1);
++                }
++#  endif
++
+               return OK;
+             }
+ 

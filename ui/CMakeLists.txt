@@ -122,6 +122,31 @@ if(FW89_CJK_PACKAGE)
 	add_dependencies(fw89_packages fw89_package_cjkfont)
 endif()
 
+# The icon packs as the icons package's files; its library only tells the UI when they are there.
+if(FW89_ICONS_PACKAGE)
+	target_compile_definitions(fw89_ui PRIVATE FW89_ICONS_PACKAGE ICONS_ROM_DIR="/app/share/icons")
+	set(dir "${FW89_OUT}/packages")
+	set(elf "${dir}/obj/icons/icons.so")
+	set(pkg "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/fw89pkg.py")
+	fw89_package_title(icons title "Icon packs")
+	fw89_icon_packs(icon_packs "${dir}/obj/icons" ${FW89_BOARD})
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_RES_icons ${icon_packs})
+	add_custom_command(OUTPUT "${elf}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/icons"
+		COMMAND ${pkg} cc --sdk "${FW89_OUT}/sdk" -Wall -Werror
+			-c "${CMAKE_CURRENT_SOURCE_DIR}/theme/icons_package.c" -o "${dir}/obj/icons/package.o"
+		COMMAND ${pkg} elf --sdk "${FW89_OUT}/sdk" --firmware ${title} -o "${elf}"
+			"${dir}/obj/icons/package.o"
+		DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/theme/icons_package.c" "${FW89_OUT}/sdk/include.stamp"
+			"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt"
+			"${FW89_ROOT}/tools/sdk/fw89pkg.py" "${FW89_ROOT}/sdk/elf/module.ld"
+		COMMENT "Package icons: icons.so" VERBATIM)
+	fw89_package_finish(icons "${elf}" 1.0 final)
+	add_custom_target(fw89_package_icons DEPENDS "${final}")
+	add_dependencies(fw89_package_icons fw89_sdk_dir)
+	add_dependencies(fw89_packages fw89_package_icons)
+endif()
+
 # Data-only libraries, independently removable. RAM boot links the same tables directly.
 if(FW89_T9_PACKAGES)
 	target_compile_definitions(fw89_ui PRIVATE FW89_T9_PACKAGES)

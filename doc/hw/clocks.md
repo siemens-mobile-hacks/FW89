@@ -89,9 +89,8 @@ Values are identical on both phones.
 14. STM_CLC = 0x001A1A14 (STM 1 MHz).
 
 **For FW89**, steps 1–7 and 9–10 are the minimum to reach 104 MHz.
-- Step 2 uses the [USB example's PLL](usb.md) on SGOLD2. NDIV 7 and MDIV 1
-  give 26 MHz × 8 / 2 = 104 MHz. Setting them here avoids changing the
-  active CPU and memory clock source during cable insertion.
+- Step 2 keeps the stock's PLL ratio, NDIV 3 and MDIV 0. The [USB example](usb.md) has NDIV 7 and
+  MDIV 1, which give the same 104 MHz.
 - Step 8: keep CLK48M as the USB driver needs it.
 - Step 11: the stock disables the DMA clock here. FW89 uses DMA for the display, so it leaves the
   clock on (CGU_CON3 bit 28 clear).
@@ -100,10 +99,10 @@ Values are identical on both phones.
 **FW89 at 208 MHz (D65), `hal_boot_clock_208()`:** after the EBU sequence, on every SGOLD2 phone:
 SDRAM self-refresh entry, CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's
 handshake), self-refresh exit, CGU_OSC |= PHASE2 power-up and bypass-off, CGU_CON1.AHB_CLKSEL =
-PHASE2. After the switch CGU_OSC = 0x01070505, CON1 = 0x00420002, CON2 = 0x00002020, CPU = AHB = 208
+PHASE2. After the switch CGU_OSC = 0x00030505, CON1 = 0x00420002, CON2 = 0x00002020, CPU = AHB = 208
 MHz, EBU 104 MHz, fSYS = FPI1 = AHB_PER = 52 MHz.
 
-**FW89, `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the PLL change above, from SRAM,
+**FW89, `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the values above, from SRAM,
 followed directly by the EBU sequence ([ebu-sdram.md](ebu-sdram.md)). Without step 8, CLK48M stays
 on its handover source (the oscillator, CGU_CON2 = 0x00002070 at the end); without step 11 the DMA
 clock stays on (CGU_CON3 = 0x00000302). STM_CLC (step 14) is written earlier, before the PMIC
@@ -233,8 +232,7 @@ on the console). `hal_clock_run()` (hal/src/boot/clock.c), IRQ and FIQ masked:
   (fact 23), step for step, from SRAM: AHB_CLKSEL = PLL, the SCU_EBUCLC2 handshake released,
   CON2 = (CON2 & ~0x1370) | 0x70 (the EBU on the AHB, 104 MHz), PHASE2 powered down
   (CGU_OSC &= ~0x404), then fact 26's two SCU_EBUCLC1 handshakes. CON1 = 0x00220002, the stock S75's
-  value (fact 6), and CGU_OSC = 0x01070101: FW89's PLL ratio, NDIV 7 and MDIV 1, gives the same 104
-  MHz as the stock's 0x00030101. CON2 = 0x20002073: the S75's 0x2000E073 except CLK48M, which FW89
+  value (fact 6), and CGU_OSC = 0x00030101 as the stock's. CON2 = 0x20002073: the S75's 0x2000E073 except CLK48M, which FW89
   keeps for USB (Sequence, step 8).
 - **52 MHz** is the EL71's own 52 MHz state (fact 25) on that: the AHB stays at 104 MHz and
   CGU_CON2.CPU_DIV_EN with CPU_DIV 1 halves the CPU (CON2 = 0x20003173). The stock enters it

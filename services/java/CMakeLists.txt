@@ -8,6 +8,9 @@ add_library(fw89_java_core STATIC src/output.c src/frame.c src/runpath.c)
 target_link_libraries(fw89_java_core PUBLIC fw89_bus PRIVATE fw89_platform)
 target_include_directories(fw89_java_core PUBLIC include)
 target_compile_definitions(fw89_java_core PRIVATE _POSIX_C_SOURCE=200809L)
+if(FW89_JAVA_PACKAGE)
+	target_compile_definitions(fw89_java_core PUBLIC FW89_JAVA_PACKAGE=1)
+endif()
 # A MIDlet's frame is copied here at every flush (doc/java.md "Speed", D88).
 set_source_files_properties(src/frame.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 

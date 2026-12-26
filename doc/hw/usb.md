@@ -15,7 +15,7 @@ example](https://github.com/siemens-mobile-hacks/pmb887x-dev/blob/6d3f8668b68924
 The example and its USB library sources match FW89's BSP at 8c288420.
 
 * `usb_clk48m_enable` selects PLL (7, 1), phase 4 (4, 2) and CLK48M DIV1.
-  FW89 sets the PLL at [boot](clocks.md) while running from SRAM.
+  FW89 keeps the stock's ratio (3, 0) from [boot](clocks.md): the same 104 MHz.
   During USB, phase 4 is 104 MHz × 12 / 26 = 48 MHz (CGU_CON0 0x2220080B)
   except on the S75, where stock takes 96 MHz divided by two.
   The [card clock](mmci.md) and camera CLKOUT2 share that phase.

@@ -184,30 +184,36 @@ struct file {
 	size_t n;
 };
 
+/* The newer of the state's two files, by the number before the sum at its end. */
 static struct file saved(void) {
-	struct file s = {0};
-	char path[300];
-	snprintf(path, sizeof(path), "%s/queue.state", cache);
-	/* lib/safefile removes the old file just before it renames the new one. */
-	FILE *f = NULL;
-	for (int i = 0; i < 60 && !(f = fopen(path, "rb")); i++)
-		sleep_ms(5);
-	CHECK(f != NULL);
-	if (f) {
-		s.n = fread(s.data, 1, sizeof(s.data), f);
+	struct file s[2] = {0};
+	uint32_t seq[2] = {0};
+	for (int i = 0; i < 2; i++) {
+		char path[300];
+		snprintf(path, sizeof(path), "%s/queue.state%s", cache, i ? "2" : "");
+		FILE *f = fopen(path, "rb");
+		if (!f)
+			continue;
+		s[i].n = fread(s[i].data, 1, sizeof(s[i].data), f);
 		fclose(f);
+		if (s[i].n > 8)
+			memcpy(&seq[i], s[i].data + s[i].n - 8, 4);
 	}
-	return s;
+	return s[seq[1] > seq[0]];
 }
 
+/* Waits for it up to 3 s: the write has a thread of its own. */
 static bool saved_song(unsigned i) {
-	struct file s = saved();
 	char name[20];
 	snprintf(name, sizeof(name), "s%02u.mp3", i);
 	size_t k = strlen(name);
-	for (size_t at = 0; at + k <= s.n; at++)
-		if (!memcmp(s.data + at, name, k))
-			return true;
+	for (int t = 0; t < 60; t++) {
+		struct file s = saved();
+		for (size_t at = 0; at + k <= s.n; at++)
+			if (!memcmp(s.data + at, name, k))
+				return true;
+		sleep_ms(50);
+	}
 	return false;
 }
 
@@ -244,8 +250,6 @@ static void test_saves(void) {
 	sleep_ms(300);
 	state_event(AUDIOD_PLAYING, now_open(), 1000);
 	sleep_ms(SAVE_EVERY_MS);
-	for (int i = 0; i < 60 && !saved_song(1); i++)
-		sleep_ms(50);
 	CHECK(saved_song(1));
 	/* Again while the same song plays, though not at every report. */
 	struct file a = saved();
@@ -261,6 +265,39 @@ static void test_saves(void) {
 		a = b;
 	}
 	CHECK(changes >= 1 && changes <= 2 + (unsigned)(time(NULL) - from) * 1000 / SAVE_EVERY_MS);
+}
+
+/* Switching off: the answer comes once the place is written. */
+static void test_stop_for_off(void) {
+	play_from(3);
+	state_event(AUDIOD_PLAYING, now_open(), 4000);
+	struct file before = saved();
+	struct mediad_msg off = {.u.item.flag = MEDIAD_STOP_OFF};
+	CHECK(call(MEDIAD_REQ_STOP, off).status == MEDIAD_EOK);
+	struct file after = saved();
+	CHECK(memcmp(&before, &after, sizeof(after)) != 0);
+	bool there = false;
+	for (size_t at = 0; at + 7 <= after.n; at++)
+		there |= !memcmp(after.data + at, "s03.mp3", 7);
+	CHECK(there);
+}
+
+/* Song after song: nothing is written until the keys rest. */
+static void test_saves_when_quiet(void) {
+	play_from(0);
+	sleep_ms(SAVE_EVERY_MS + SAVE_QUIET_MS);
+	struct file a = saved();
+	unsigned changes = 0;
+	for (int i = 0; i < 12; i++) {
+		ask(i & 1 ? MEDIAD_REQ_PREV : MEDIAD_REQ_NEXT);
+		sleep_ms(SAVE_QUIET_MS / 4);
+		struct file b = saved();
+		changes += memcmp(&a, &b, sizeof(a)) != 0;
+		a = b;
+	}
+	CHECK(changes == 0);
+	ask(MEDIAD_REQ_NEXT);
+	CHECK(saved_song(1));
 }
 
 static void test_stopped_elsewhere(void) {
@@ -290,6 +327,24 @@ static void test_stopped_elsewhere(void) {
 	sleep_ms(300);
 	n = ask(MEDIAD_REQ_NOW);
 	CHECK(n.u.now.state == MEDIAD_STOPPED && n.u.now.pos == 1 && n.u.now.position_ms == 7000);
+}
+
+static _Atomic bool ui_works;
+
+static bool ui_busy(void) {
+	return ui_works;
+}
+
+/* A scan lets the UI read its folder first; requests are answered meanwhile. */
+static void test_scan_waits(void) {
+	ui_works = true;
+	ask(MEDIAD_REQ_RESCAN);
+	sleep_ms(500);
+	CHECK(ask(MEDIAD_REQ_STATUS).u.status.scanning);
+	ui_works = false;
+	for (int i = 0; i < 60 && ask(MEDIAD_REQ_STATUS).u.status.scanning; i++)
+		sleep_ms(50);
+	CHECK(!ask(MEDIAD_REQ_STATUS).u.status.scanning);
 }
 
 static bool card_in_use(void) {
@@ -516,6 +571,17 @@ static void test_card_pulled(void) {
 	CHECK(stands(CARD, 50000));
 	CHECK(plays_on(CARD, 50000));
 
+	/* Another card at once, without them: the queue waits for its own. */
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0 && mkdir(MEDIAD_ROOT_CARD, 0755) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(CARD));
+	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
+	CHECK(rmdir(MEDIAD_ROOT_CARD) == 0 && rename(away, MEDIAD_ROOT_CARD) == 0);
+	storage_event(STORAGED_EVT_MOUNTED, STORAGED_MOUNTED);
+	CHECK(tracks(SONGS));
+	CHECK(stands(CARD, 50000));
+
 	/* Not if something else was played meanwhile. */
 	CHECK(rename(MEDIAD_ROOT_CARD, away) == 0);
 	storage_event(STORAGED_EVT_REMOVED, STORAGED_NONE);
@@ -550,7 +616,7 @@ int main(int argc, char **argv) {
 	}
 	rmdir(MEDIAD_ROOT_CARD "-away");
 	mkdir(MEDIAD_ROOT_CARD, 0755);
-	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state"};
+	static const char *const old[] = {"library.idx", "queue.m3u8", "queue.state", "queue.state2"};
 	for (size_t i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
 		snprintf(path, sizeof(path), "%s/%s", cache, old[i]);
 		unlink(path);
@@ -571,13 +637,16 @@ int main(int argc, char **argv) {
 		return 1;
 	pthread_create(&thread, NULL, audiod_main, NULL);
 	struct mediad_daemon_config cfg = {.roots = {MEDIAD_ROOT_CARD, root}, .cache_dir = cache, .playlist_dir = root,
-	        .settings_dir = cache, .card_in_use = card_in_use};
+	        .settings_dir = cache, .card_in_use = card_in_use, .ui_busy = ui_busy};
 	CHECK(mediad_start(&cfg) == 0);
 	for (int i = 0; i < 60 && ask(MEDIAD_REQ_STATUS).u.status.tracks != SONGS; i++)
 		sleep_ms(50);
 	if (!failures) {
 		test_two_nexts();
 		test_saves();
+		test_saves_when_quiet();
+		test_stop_for_off();
+		test_scan_waits();
 		test_stopped_elsewhere();
 		test_card_leaves();
 		test_preload_leaves();

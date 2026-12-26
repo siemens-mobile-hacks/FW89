@@ -17,9 +17,9 @@
 #include <telephony/telephony.h>
 
 #include "clock.h"
-#include "fw89_build.h"
 #include "sdk_port.h"
 #include "sntp.h"
+#include "ui/build.h"
 #include "ui/ui.h"
 
 #define TIME_SERVER   "pool.ntp.org"
@@ -88,7 +88,7 @@ int ui_clock_set(const struct timespec *utc) {
 /* The start of the day FW89 was built on: no right clock is before it. */
 static int64_t built(void) {
 	int y = 0, m = 0, d = 0;
-	if (sscanf(FW89_BUILD_DATE, "%d-%d-%d", &y, &m, &d) != 3)
+	if (sscanf(ui_build_date, "%d-%d-%d", &y, &m, &d) != 3)
 		return 0;
 	struct tm tm = {.tm_year = y - 1900, .tm_mon = m - 1, .tm_mday = d};
 	return timegm(&tm);

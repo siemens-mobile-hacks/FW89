@@ -298,6 +298,9 @@ struct jpeg_decomp_master {
    * different from the output data precision.
    */
   int jpeg_data_precision;
+
+  /* FW89: keep subsampled chroma at the output's scale (fw89_jpeg_plain_chroma). */
+  boolean plain_chroma;
 };
 
 /* Input control module */

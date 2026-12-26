@@ -12,6 +12,8 @@ destroyApp() compute without end), boots it and checks:
     it is back there, and the next MIDlet would get the heap the first got ("fw89 free"
     midlet-heap: a block another service allocated during a run must not shrink it);
   - then hello.jar runs and the screen is test/emu/<board>/goldens/java-hello.png exactly;
+  - Uninstall in Apps while such a MIDlet runs: Cancel, while the phone waits for its end, keeps
+    the program; without Cancel its files go;
   - a run that does not take its stop (the debug images' file /data/fw89var/java/hang: its stop comes
     late) is reported stuck, and Java shows why instead of a MIDlet's screen; once it has
     ended, hello.jar runs and the screen is the golden again.
@@ -126,6 +128,9 @@ def main():
         (data / 'Java').mkdir()
         for f in ('hello.jar', 'hello.jad', 'spin.jar', 'spin.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, data / 'Java' / f)
+        # Under a name that Apps lists last.
+        shutil.copyfile(ROOT / 'test/java/spin.jar', data / 'Java/zz.jar')
+        (data / 'Java/zz.jad').write_text('MIDlet-Name: zz\nMIDlet-1: zz, , SpinMIDlet\n')
         flash = out / 'flash.bin'
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash]).returncode != 0:
@@ -179,6 +184,27 @@ def main():
             check(ok, 'java-kill: hello starts after the kills')
             golden('after-kills')
             send('fw89 java stop', r'java: stop \d+ ms', 10)
+
+            for cancel in (True, False):
+                start = mark()
+                ok = send('fw89 j2me run zz', 'SpinMIDlet: spinning', 30)
+                send('fw89 app-open apps', 'app-open: OK', 10)
+                phone_sleep(name, 3)
+                # The second time the list still has its focus.
+                for k in (['up'] if cancel else []) + ['soft_left', 'up', 'center']:
+                    emu('key', name, keys[k])
+                    phone_sleep(name, 0.7)
+                ok = ok and send('fw89 ui-state', r'ui-state: apps/apps\+dialog', 5)
+                emu('key', name, keys['soft_left'])
+                if cancel:
+                    emu('key', name, keys['soft_right'])
+                ok = ok and wait(r'javad: /data/Java/zz\.jar MIDlet +failed', start, 30)
+                phone_sleep(name, 2)
+                at = mark()
+                ok = send('fw89 fs ls /data/Java', 'fs: ls done', 10) and ok
+                there = any('zz.jar' in line for line in since(at))
+                check(ok and there == cancel, 'java-kill: Uninstall of a running program, '
+                      + ('cancelled: it stays' if cancel else 'not cancelled: it goes'))
 
             # A stop the VM does not take in time: stuck, and Java says so.
             send('fw89 fs write /data/fw89var/java/hang 1 0', r'fs: write .* ok', 10)

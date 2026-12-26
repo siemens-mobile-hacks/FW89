@@ -61,6 +61,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/sounds.c
 	${FW89_UI_DIR}/sdk/alarm.c
 	${FW89_UI_DIR}/sdk/ringtone_pick.c
+	${FW89_UI_DIR}/sdk/build.c
 	${FW89_UI_DIR}/sdk/clock.c
 	${FW89_UI_DIR}/sdk/sntp.c
 	${FW89_UI_DIR}/appmgr/ussd.c
@@ -78,6 +79,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/theme/icon_pack.c
 	${FW89_UI_DIR}/theme/icons.c
 	${FW89_UI_DIR}/theme/json.c
+	${FW89_UI_DIR}/theme/marquee.c
 	${FW89_UI_DIR}/theme/scheme.c
 	${FW89_UI_DIR}/theme/schemes.c
 	${FW89_UI_DIR}/theme/store.c
@@ -243,7 +245,46 @@ endmacro()
 function(fw89_ui_lvgl target)
 	file(GLOB_RECURSE srcs CONFIGURE_DEPENDS "${FW89_UI_ROOT}/third_party/lvgl/src/*.c")
 	list(SORT srcs)
+	# LVGL changes not yet upstream: port/patches/*.patch, each file they name as a patched copy in
+	# the build tree. Drop a patch once the pin contains it.
+	set(copy "${CMAKE_BINARY_DIR}/lvgl-patched")
+	file(GLOB patches CONFIGURE_DEPENDS "${FW89_UI_DIR}/port/patches/*.patch")
+	list(SORT patches)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${patches})
+	file(REMOVE_RECURSE "${copy}.new")
+	set(patched)
+	foreach(p IN LISTS patches)
+		file(STRINGS "${p}" names REGEX "^--- a/")
+		foreach(n IN LISTS names)
+			string(SUBSTRING "${n}" 6 -1 n)
+			if(NOT n IN_LIST patched)
+				list(APPEND patched "${n}")
+				set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+					"${FW89_UI_ROOT}/third_party/lvgl/${n}")
+				get_filename_component(dir "${copy}.new/${n}" DIRECTORY)
+				file(COPY "${FW89_UI_ROOT}/third_party/lvgl/${n}" DESTINATION "${dir}")
+			endif()
+		endforeach()
+		execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=GIT_DIR --unset=GIT_WORK_TREE
+				--unset=GIT_INDEX_FILE GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}
+				git apply "${p}"
+			WORKING_DIRECTORY "${copy}.new" RESULT_VARIABLE rc ERROR_VARIABLE err)
+		if(NOT rc EQUAL 0)
+			message(FATAL_ERROR "${p} does not apply to third_party/lvgl: rebase it\n${err}")
+		endif()
+	endforeach()
+	foreach(n IN LISTS patched)
+		get_filename_component(dir "${copy}/${n}" DIRECTORY)
+		file(MAKE_DIRECTORY "${dir}")
+		file(COPY_FILE "${copy}.new/${n}" "${copy}/${n}" ONLY_IF_DIFFERENT)
+		list(TRANSFORM srcs REPLACE "^.*/third_party/lvgl/${n}$" "${copy}/${n}")
+	endforeach()
 	add_library(${target} STATIC ${srcs} "${FW89_UI_DIR}/port/text_ap.c")
+	foreach(n IN LISTS patched)
+		get_filename_component(dir "${FW89_UI_ROOT}/third_party/lvgl/${n}" DIRECTORY)
+		set_source_files_properties("${copy}/${n}" TARGET_DIRECTORY ${target}
+			PROPERTIES INCLUDE_DIRECTORIES "${dir}")
+	endforeach()
 	# ui/port/text_ap.c calls these only for text the shaping could change.
 	set_source_files_properties("${FW89_UI_ROOT}/third_party/lvgl/src/misc/lv_text_ap.c"
 		TARGET_DIRECTORY ${target} PROPERTIES COMPILE_DEFINITIONS

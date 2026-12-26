@@ -49,6 +49,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools'))
+import fw89  # noqa: E402
 from emu import BATTERY_MV  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -395,6 +397,20 @@ def check_poweroff(phone, since, failures):
                         'POWEROFF write')
 
 
+def saved_log(phone):
+    """/data's dmesg.log of the stopped phone. Read through sieffs, which keeps a short append in
+    pieces of 16 bytes."""
+    m = re.search(rb'data: /data sieffs, (\d+) blocks of (\d+) KiB at (0x[0-9a-f]+)', phone.log())
+    out = ROOT / 'build/run' / phone.name / 'dmesg.log'
+    out.unlink(missing_ok=True)
+    subprocess.run([fw89.build_mksieffs(), ROOT / 'build/run' / phone.name / 'flash.bin',
+                    str(int(m[3], 16) - 0xA0000000), str(int(m[2]) * 1024), m[1].decode(),
+                    fw89.DATA_LAYOUT[phone.board].upper(), 'FFS_0', '2048', 'get',
+                    '/fw89var/logs/dmesg.log', out],
+                   env={**os.environ, 'SIEFFSIMG_RO': '1'}, check=True)
+    return out.read_text(errors='replace')
+
+
 def check_hang(phone, failures):
     """The trace's time is the guest's: RTC reads by "fw89 time" mark it."""
     if not phone.command('time', rb'time: now=[^\r\n]*\r?\n'):
@@ -520,7 +536,7 @@ def main():
         check_hang(phone, failures)
         # dmesg.log names the hung client: the next start's log is all a phone's owner has.
         emu_ok('stop', name)
-        if b'wdt: wdt-hang missed its heartbeat' in (ROOT / 'build/run' / name / 'flash.bin').read_bytes():
+        if 'wdt: wdt-hang missed its heartbeat' in saved_log(phone):
             print('hang: the reason is in dmesg.log', flush=True)
         else:
             failures.append('hang: the reason did not reach dmesg.log before the switch-off')

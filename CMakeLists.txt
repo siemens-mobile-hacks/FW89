@@ -38,6 +38,10 @@ include_directories(SYSTEM "${NUTTX_EXPORT}/include")
 add_compile_options(-nostdinc "SHELL:-isystem ${gcc_include}")
 add_compile_definitions(__NuttX__)
 
+# __FILE__ in the Osmocom logs and asserts: no folders of the machine that builds.
+add_compile_options("-fmacro-prefix-map=${FW89_ROOT}/=" "-fmacro-prefix-map=${CMAKE_BINARY_DIR}/="
+	"-fmacro-prefix-map=${FW89_ROOT}/build/osmocom-src/=")
+
 set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
 set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")
 
@@ -220,9 +224,21 @@ if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_CJK_PACKAGE ON)
 	set(FW89_T9_PACKAGES ON)
 endif()
-# Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder).
+# The icon packs as the "icons" package's files (ui/theme/icons.c); a RAM boot has them on /rom.
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_ICONS_PACKAGE ON)
+endif()
+# Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder), and on
+# SGOLD2 the other codecs the image can do without: SGOLD's packages have only 6 MiB (D114).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
+	if(NOT FW89_SGOLD_FULL)
+		set(FW89_CODEC_LIBRARIES ON)
+	endif()
+endif()
+# What installed packages link to stays at fixed addresses (tools/sdk/slots.py).
+if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
+	set(FW89_SLOTS ON)
 endif()
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
@@ -281,7 +297,7 @@ list(APPEND FW89_ARM_CODE fw89_ffmpeg)
 list(APPEND FW89_ARM_CODE fw89_jpeg)
 
 # ARM tinfl cuts game PNG startup time even with Thumb code elsewhere.
-list(APPEND FW89_ARM_CODE fw89_miniz)
+list(APPEND FW89_ARM_CODE fw89_miniz fw89_picture)
 
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
@@ -327,8 +343,28 @@ endforeach()
 file(GLOB nuttx_libs CONFIGURE_DEPENDS "${NUTTX_EXPORT}/libs/*.a")
 list(SORT nuttx_libs)
 list(JOIN nuttx_libs "\" \"" nuttx_libs_quoted)
+# Images with an apps area keep what packages link to at fixed addresses (sdk/slots.txt).
+set(slots_link)
+set(slots_deps)
+if(FW89_SLOTS)
+	# Everything else keeps its place too, from one version to the next (doc/image-layout.md).
+	set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}.txt")
+	if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+		set(layout "${FW89_ROOT}/sdk/layout/${FW89_BOARD}-debug.txt")
+	endif()
+	set(erase_block 0x20000)
+	if(FW89_BOARD STREQUAL "sgold2-240x320")
+		set(erase_block 0x40000)
+	endif()
+	set(slots_deps "${FW89_ROOT}/tools/sdk/slots.py" "${FW89_ROOT}/tools/sdk/layout.py" "${FW89_ROOT}/sdk/slots.txt"
+		"${FW89_OUT}/sdk/exports.txt" "${FW89_OUT}/sdk/exports-firmware.txt")
+	if(EXISTS "${layout}")
+		list(APPEND slots_deps "${layout}")
+	endif()
+	set(slots_link "\"${FW89_PYTHON}\" \"${FW89_ROOT}/tools/sdk/slots.py\" link --layout \"${layout}\" --block ${erase_block} --out \"${FW89_OUT}/sdk/slots\" --ldscript \"${FW89_LDSCRIPT}\" --names \"${FW89_OUT}/sdk/exports.txt\" \"${FW89_OUT}/sdk/exports-firmware.txt\" --")
+endif()
 set(CMAKE_C_LINK_EXECUTABLE
-	"<CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")
+	"${slots_link} <CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")
 
 set(image fw89-${FW89_BOARD})
 add_executable(fw89_image)
@@ -345,7 +381,7 @@ set_target_properties(fw89_image PROPERTIES
 	OUTPUT_NAME ${image}
 	SUFFIX .elf
 	RUNTIME_OUTPUT_DIRECTORY "${FW89_OUT}"
-	LINK_DEPENDS "${FW89_LDSCRIPT};${NUTTX_HEAD_OBJ};${nuttx_libs}")
+	LINK_DEPENDS "${FW89_LDSCRIPT};${NUTTX_HEAD_OBJ};${nuttx_libs};${slots_deps}")
 target_link_options(fw89_image PRIVATE
 	-nostdlib -nostartfiles
 	-T${FW89_LDSCRIPT}

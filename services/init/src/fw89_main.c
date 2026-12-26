@@ -39,6 +39,7 @@
 
 #include <bus/bus.h>
 #include <ui/ui.h>
+#include <ui/port.h>
 #include <platform/board.h>
 #include <platform/dsp.h>
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
@@ -54,6 +55,7 @@
 #include "audiod/service.h"
 #include "mediad/daemon.h"
 #ifndef FW89_SGOLD_FULL
+#include <audiod/headset.h>
 #include <bluetooth/service.h>
 #include <bluetooth/audio.h>
 #include <audiod/audiod.h>
@@ -134,6 +136,9 @@ static void start_audiod(void) {
 #ifdef FW89_TELEPHONY
 	cfg.call_active = telephony_call_active;
 #endif
+#ifndef FW89_SGOLD_FULL
+	cfg.sink_returns = audiod_headset_returns;
+#endif
 	if (!err)
 		err = audiod_start(&cfg);
 	printf("fw89_main: audiod %d\n", err);
@@ -149,6 +154,10 @@ static bool card_away(void) {
 	return card.state == STORAGED_USB;
 }
 
+static bool ui_busy(void) {
+	return ui_port_busy(100);
+}
+
 static void start_mediad(void) {
 	struct mediad_daemon_config cfg = {
 	        .roots = {
@@ -159,6 +168,7 @@ static void start_mediad(void) {
 	        .priority = MEDIAD_PRIORITY,
 	        .card_away = card_away,
 	        .card_in_use = storaged_card_in_use,
+	        .ui_busy = ui_busy,
 	};
 	ui_cover_sizes(cfg.thumb_sizes, &cfg.thumb_bg);
 	printf("fw89_main: mediad %d\n", mediad_start(&cfg));
@@ -176,7 +186,7 @@ static struct bus *media_bus(void) {
 
 static int media_volume(unsigned level) {
 	struct bus *bus = media_bus();
-	struct audiod_msg m = {.u.volume = {.level = (int)level}};
+	struct audiod_msg m = {.u.volume = {.level = (int)level, .remote = 1}};
 	return bus ? bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume)) : -1;
 }
 
@@ -188,7 +198,7 @@ static int media_button(enum bt_media_key key) {
 	case BT_NEXT: case BT_PREVIOUS:
 		return bus_send(bus, BUS_EP_MEDIAD, key == BT_NEXT ? MEDIAD_REQ_NEXT : MEDIAD_REQ_PREV, NULL, 0);
 	case BT_VOLUME_UP: case BT_VOLUME_DOWN: {
-		struct audiod_msg m = {.u.volume = {.level = -1, .delta = key == BT_VOLUME_UP ? 1 : -1}};
+		struct audiod_msg m = {.u.volume = {.level = -1, .delta = key == BT_VOLUME_UP ? 1 : -1, .remote = 1}};
 		return bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume));
 	}
 	default:
@@ -261,11 +271,13 @@ int fw89_main(int argc, char *argv[]) {
 	}
 #endif
 #ifdef FW89_JAVA
+#ifndef FW89_JAVA_PACKAGE
 	struct stat midp;
 	if (stat(JAVA_MIDP_JAR, &midp) == 0)
 		printf("fw89_main: midp %lu KiB in " JAVA_MIDP_DIR "\n", (unsigned long)(midp.st_size >> 10));
 	else
 		printf("fw89_main: midp FAIL %d\n", -errno);
+#endif
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif

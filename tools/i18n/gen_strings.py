@@ -69,6 +69,25 @@ def c_str(s):
     return out + '"'
 
 
+def pool(name, strings):
+    """({key: a C expression for its string}, the C arrays of the strings): one array for each table of
+    the catalog, so that a new string moves only that table's others in the flash
+    (doc/image-layout.md)."""
+    tables = {}
+    for k in sorted(strings):
+        tables.setdefault(k.partition('.')[0], []).append(k)
+    where, out = {}, []
+    for table, keys in tables.items():
+        array, at = f'{name}_{table}', 0
+        out.append(f'static const char {array}[] =')
+        for k in keys:
+            where[k] = f'{array} + {at}'
+            at += len(strings[k].encode()) + 1
+            out.append(f'\t{c_str(strings[k])} "\\0"')
+        out[-1] = out[-1][:-len(' "\\0"')] + ';'
+    return where, out
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--strings', type=Path, default=ROOT / 'assets/strings')
@@ -118,14 +137,18 @@ def main():
          'const char *const ui_lang_codes[UI_LANG_COUNT] = {' +
          ', '.join(c_str(x) for x in codes) + '};',
          'const char *const ui_lang_names[UI_LANG_COUNT] = {' +
-         ', '.join(c_str(langs[x][0]) for x in codes) + '};', '',
-         'const char *const ui_str_keys[UI_STR_COUNT] = {']
-    c += [f'\t{c_str(k)},' for k in allkeys]
+         ', '.join(c_str(langs[x][0]) for x in codes) + '};', '']
+    pools = {'key': pool('key', {k: k for k in allkeys})}
+    pools.update({code: pool(code, langs[code][1]) for code in codes})
+    for _, arrays in pools.values():
+        c += [*arrays, '']
+    c += ['const char *const ui_str_keys[UI_STR_COUNT] = {']
+    c += [f'\t{pools["key"][0][k]},' for k in allkeys]
     c += ['};', '', 'const char *const ui_str_values[UI_LANG_COUNT][UI_STR_COUNT] = {']
     for code in codes:
-        d = langs[code][1]
+        d = pools[code][0]
         c.append(f'\t{{ /* {code} */')
-        c += [f'\t\t{c_str(d[k]) if k in d else "NULL"},' for k in allkeys]
+        c += [f'\t\t{d.get(k, "NULL")},' for k in allkeys]
         c.append('\t},')
     c += ['};', '']
     a.out.mkdir(parents=True, exist_ok=True)

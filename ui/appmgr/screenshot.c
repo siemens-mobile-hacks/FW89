@@ -28,6 +28,7 @@ static struct shot *pending;
 static atomic_int result;
 enum {
 	IDLE,
+	FULL,
 	WRITING,
 	SAVED,
 	SAVED_DEFAULT,
@@ -66,39 +67,47 @@ void screenshot_prepare(lv_obj_t *screen) {
 	        (unsigned)m % 100);
 }
 
-static bool save(const struct shot *s) {
+/* 0 or a negative errno. */
+static int save(const struct shot *s) {
 	if (mkdir(s->folder, 0777) && errno != EEXIST)
-		return false;
+		return -errno;
 	char tmp[320], path[320];
 	for (unsigned i = 0; i < 1000; i++) {
 		snprintf(path, sizeof(path), "%s/Shot-%s-%03u.png", s->folder, s->stamp, i);
 		if (!access(path, F_OK))
 			continue;
 		if (errno != ENOENT)
-			return false;
+			return -errno;
 		snprintf(tmp, sizeof(tmp), "%s/.Shot-%s-%03u.part", s->folder, s->stamp, i);
 		int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0666);
 		if (fd < 0) {
 			if (errno == EEXIST)
 				continue;
-			return false;
+			return -errno;
 		}
+		errno = 0;
 		bool ok = !pic_write_png(fd, s->pixels, UI_SCREEN_W, UI_SCREEN_H) && !fsync(fd);
-		if (close(fd) || !ok || rename(tmp, path)) {
+		int err = ok ? 0 : errno ? -errno : -EIO;
+		if (close(fd) && !err)
+			err = -errno;
+		if (!err && rename(tmp, path))
+			err = -errno;
+		if (err) {
 			unlink(tmp);
-			return false;
+			return err;
 		}
 		printf("ui: screenshot %s\n", path);
-		return true;
+		return 0;
 	}
-	return false;
+	return -EEXIST;
 }
 
 static void *writer(void *arg) {
 	struct shot *s = arg;
-	bool ok = save(s), fallback = s->fallback;
+	int err = save(s);
+	bool fallback = s->fallback;
 	free(arg);
-	atomic_store(&result, !ok ? FAILED : fallback ? SAVED_DEFAULT : SAVED);
+	atomic_store(&result, err == -ENOSPC ? FULL : err ? FAILED : fallback ? SAVED_DEFAULT : SAVED);
 	return NULL;
 }
 
@@ -132,6 +141,8 @@ bool screenshot_tick(void) {
 		atomic_store(&result, IDLE);
 		if (r == FAILED)
 			ui_error_show(ui_tr("shot.failed"));
+		else if (r == FULL)
+			ui_error_show(ui_tr("shot.full"));
 		else
 			ui_toast_show(ui_tr(r == SAVED ? "shot.saved" : "shot.saved_default"), FW89_ICON_CHECK);
 	}

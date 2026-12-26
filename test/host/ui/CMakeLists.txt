@@ -386,7 +386,12 @@ foreach(board el71 s75)
 	add_test(NAME ui.sound.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/sound.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/sound-${board}" --data --prefix sound-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.alarm.${board} ui.alarm_states.${board} ui.sound.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.headset_volume.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/headset_volume.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/headset-volume-${board}" --data --prefix headset-volume-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.alarm.${board} ui.alarm_states.${board} ui.sound.${board}
+		ui.headset_volume.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
 		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
@@ -562,7 +567,7 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound live-rows alarm alarm_states errors shell idle themes icons developer)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer)
 			set(texts ui_settings_${board})
 			if(walk MATCHES "^(errors|shell|idle|developer)$")
 				set(texts ui_host_${board})
@@ -602,6 +607,18 @@ add_test(NAME ui.noblend.s75 COMMAND ui_noblend_s75)
 set_tests_properties(ui.noblend.s75 PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+foreach(board el71 s75)
+	add_executable(test_marquee_strip_${board} test_marquee_strip.c "${FW89_ROOT}/ui/theme/marquee.c")
+	set_target_properties(test_marquee_strip_${board} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_marquee_strip_${board} PRIVATE "${FW89_ROOT}/ui/include")
+	target_compile_options(test_marquee_strip_${board} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(test_marquee_strip_${board} PRIVATE ${UI_SANITIZE} -Wl,--wrap=lv_draw_image)
+	target_link_libraries(test_marquee_strip_${board} PRIVATE ui_host_assets_${board} ui_host_lvgl)
+	add_test(NAME ui.marquee_strip.${board} COMMAND test_marquee_strip_${board})
+	set_tests_properties(ui.marquee_strip.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+endforeach()
+
 # The colour schemes' reader and resolution against the Python model (tools/ui/theme_model.py).
 add_executable(scheme_dump scheme_dump.c "${FW89_ROOT}/ui/theme/json.c" "${FW89_ROOT}/ui/theme/scheme.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71/ui_tokens.h")
@@ -636,6 +653,14 @@ target_link_options(test_text_ap PRIVATE ${UI_SANITIZE})
 target_link_libraries(test_text_ap PRIVATE ui_host_lvgl)
 add_test(NAME ui.test_text_ap COMMAND test_text_ap)
 
+add_executable(test_long_word test_long_word.c)
+set_target_properties(test_long_word PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_long_word PRIVATE "${FW89_ROOT}/third_party/lvgl/src")
+target_compile_options(test_long_word PRIVATE -g -O1 -w ${UI_SANITIZE})
+target_link_options(test_long_word PRIVATE ${UI_SANITIZE})
+target_link_libraries(test_long_word PRIVATE ui_host_lvgl)
+add_test(NAME ui.test_long_word COMMAND test_long_word)
+
 add_executable(test_erase_eta test_erase_eta.c "${FW89_ROOT}/ui/port/erase_eta.c")
 set_target_properties(test_erase_eta PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_erase_eta PRIVATE "${FW89_ROOT}/ui/port")
@@ -653,12 +678,14 @@ target_compile_definitions(test_storage_question PRIVATE _POSIX_C_SOURCE=200809L
 	FW89_ERASE_DRIVES)
 target_compile_options(test_storage_question PRIVATE -g -O1 -UNDEBUG ${UI_WARNINGS} ${UI_SANITIZE})
 # LVGL's default font is in the assets, which come before it.
-target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body)
+target_link_options(test_storage_question PRIVATE ${UI_SANITIZE} -Wl,-u,ui_font_body
+	-Wl,--wrap=bus_call,--wrap=bus_send)
 target_link_libraries(test_storage_question PRIVATE ui_host_assets_el71 ui_host_lvgl fw89_bus
 	Threads::Threads)
 add_test(NAME ui.test_storage_question COMMAND test_storage_question)
 add_test(NAME ui.test_storage_unopened COMMAND test_storage_question unopened)
-set_tests_properties(ui.test_storage_question ui.test_storage_unopened PROPERTIES TIMEOUT 30 ENVIRONMENT
+add_test(NAME ui.test_storage_readonly COMMAND test_storage_question readonly)
+set_tests_properties(ui.test_storage_question ui.test_storage_unopened ui.test_storage_readonly PROPERTIES TIMEOUT 30 ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=0")
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
@@ -720,9 +747,8 @@ add_test(NAME ui.icon_pack COMMAND "${FW89_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}
 	$<TARGET_FILE:icon_pack_dump> "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-el71"
 	"${CMAKE_CURRENT_BINARY_DIR}/icon-rom-s75")
 
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test-clock/fw89_build.h" "#define FW89_BUILD_DATE \"2026-12-06\"\n")
 add_executable(test_clock test_clock.c "${FW89_ROOT}/ui/sdk/sntp.c")
-target_include_directories(test_clock PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/test-clock" "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/ui/include"
+target_include_directories(test_clock PRIVATE "${FW89_ROOT}/ui/sdk" "${FW89_ROOT}/ui/include"
 	"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/lib/bus/include"
 	"${FW89_ROOT}/services/telephony/include")
 target_compile_definitions(test_clock PRIVATE _GNU_SOURCE)

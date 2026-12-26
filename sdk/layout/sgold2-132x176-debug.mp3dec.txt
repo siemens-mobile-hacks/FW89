@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT
+#
+# Where this package's module has its functions, constants and variables (tools/sdk/layout.py,
+# doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
+# "layout.py save" when a branch is merged into main.
+.bss end 0x40 0
+.data end 0x40 0
+.rodata end 0x3280 0
+.rodata libfw89_audiod_mp3dec.a pvmp3.c.obj .rodata.dec_pvmp3 0x0 20
+.rodata libfw89_codec_pvmp3.a pvmp3_alias_reduction.cpp.obj .rodata._ZL7c_alias 0x150 36
+.rodata libfw89_codec_pvmp3.a pvmp3_alias_reduction.cpp.obj .rodata._ZL8c_signal 0x174 36
+.rodata libfw89_codec_pvmp3.a pvmp3_dequantize_sample.cpp.obj .rodata._ZL14pow_2_1_fourth 0x1c0 20
+.rodata libfw89_codec_pvmp3.a pvmp3_dequantize_sample.cpp.obj .rodata._ZL15two_cubic_roots 0x1a0 32
+.rodata libfw89_codec_pvmp3.a pvmp3_dequantize_sample.cpp.obj .rodata._ZL6pretab 0x1d4 92
+.rodata libfw89_codec_pvmp3.a pvmp3_equalizer.cpp.obj .rodata._ZL12equalizerTbl 0x2cfc 1068
+.rodata libfw89_codec_pvmp3.a pvmp3_framedecoder.cpp.obj .rodata._ZZL11parseHeadermPjPmS0_S0_S0_E10kBitrateV1 0x104 60
+.rodata libfw89_codec_pvmp3.a pvmp3_framedecoder.cpp.obj .rodata._ZZL11parseHeadermPjPmS0_S0_S0_E10kBitrateV2 0xc8 60
+.rodata libfw89_codec_pvmp3.a pvmp3_framedecoder.cpp.obj .rodata._ZZL11parseHeadermPjPmS0_S0_S0_E10kBitrateV2_0 0x14 60
+.rodata libfw89_codec_pvmp3.a pvmp3_framedecoder.cpp.obj .rodata._ZZL11parseHeadermPjPmS0_S0_S0_E12kBitrateV1L2 0x8c 60
+.rodata libfw89_codec_pvmp3.a pvmp3_framedecoder.cpp.obj .rodata._ZZL11parseHeadermPjPmS0_S0_S0_E12kBitrateV1L3 0x50 60
+.rodata libfw89_codec_pvmp3.a pvmp3_framedecoder.cpp.obj .rodata._ZZL11parseHeadermPjPmS0_S0_S0_E15kSamplingRateV1 0x140 16
+.rodata libfw89_codec_pvmp3.a pvmp3_get_scale_factors.cpp.obj .rodata._ZL13long_sfbtable 0x230 20
+.rodata libfw89_codec_pvmp3.a pvmp3_get_scale_factors.cpp.obj .rodata._ZL4slen 0x244 136
+.rodata libfw89_codec_pvmp3.a pvmp3_getbits.cpp.obj .rodata.getNbits 0x198 8
+.rodata libfw89_codec_pvmp3.a pvmp3_imdct_synth.cpp.obj .rodata._ZL10normal_win 0x2af8 152
+.rodata libfw89_codec_pvmp3.a pvmp3_imdct_synth.cpp.obj .rodata._ZL8stop_win 0x29c8 152
+.rodata libfw89_codec_pvmp3.a pvmp3_imdct_synth.cpp.obj .rodata._ZL9short_win 0x2994 52
+.rodata libfw89_codec_pvmp3.a pvmp3_imdct_synth.cpp.obj .rodata._ZL9start_win 0x2a60 152
+.rodata libfw89_codec_pvmp3.a pvmp3_imdct_synth.cpp.obj .rodata.pvmp3_imdct_synth 0x2988 12
+.rodata libfw89_codec_pvmp3.a pvmp3_mdct_6.cpp.obj .rodata._ZL24cosTerms_1_ov_cos_phi_N6 0x2ce0 28
+.rodata libfw89_codec_pvmp3.a pvmp3_mpeg2_get_scale_data.cpp.obj .rodata._ZL15nr_of_sfb_block 0x2bb4 300
+.rodata libfw89_codec_pvmp3.a pvmp3_mpeg2_stereo_proc.cpp.obj .rodata._ZL26is_pos_pow_eitgh_root_of_2 0x2cc 36
+.rodata libfw89_codec_pvmp3.a pvmp3_stereo_proc.cpp.obj .rodata._ZL15is_ratio_factor 0x2b90 36
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_1 0x1fd0 20
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_10 0x1cbc 200
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_11 0x1bc8 244
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_12 0x1ab0 280
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_13 0x16b0 1024
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_15 0x1340 880
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_16 0xf78 968
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_2 0x1fac 36
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_24 0xb94 996
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_3 0x1f88 36
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_32 0xb4c 72
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_5 0x1f50 56
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_6 0x1f18 56
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_7 0x1e80 152
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_8 0x1df4 140
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.huffTable_9 0x1d84 112
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.inv_sfreq 0x2930 20
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.mp3_bitrate 0x28d0 96
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.mp3_s_freq 0x2944 68
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.mp3_sfBandIndex 0x2618 696
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.mp3_shortwindBandWidths 0x2430 488
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.power_one_third 0x2f0 2140
+.rodata libfw89_codec_pvmp3.a pvmp3_tables.cpp.obj .rodata.pqmfSynthWin 0x1fe4 1100
+.text end 0x40 0

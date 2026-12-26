@@ -123,8 +123,6 @@ static uint32_t emitted(const struct appstore *s, const struct view *v, uint32_t
 
 int appstore_elf_open(const struct appstore *s, const struct appstore_module *m,
         struct appstore_elf *e) {
-	if (!m->current)
-		return -EAGAIN;
 	if (m->kind != APPSTORE_CONSOLE && m->kind != APPSTORE_UI && m->kind != APPSTORE_LIBRARY)
 		return -EINVAL;
 	const struct hdr *h = hdr(s, m->addr);
@@ -589,10 +587,10 @@ static const struct appstore_module *head_of(const struct appstore *s, const cha
 	return first;
 }
 
-/* Whether live record I is its package's first (the lowest sequence number of the bundle). */
+/* Whether live record I is its package's first (installed before the others of the bundle). */
 static bool package_first(const struct appstore *s, unsigned i) {
 	for (unsigned j = 0; j < s->n; j++)
-		if (s->live[j] && s->rec[j].seq < s->rec[i].seq &&
+		if (s->live[j] && installed_before(&s->rec[j], &s->rec[i]) &&
 		        !strcmp(s->rec[j].bundle, s->rec[i].bundle))
 			return false;
 	return true;
@@ -607,7 +605,7 @@ const char *appstore_package_at(const struct appstore *s, unsigned index) {
 			continue;
 		unsigned before = 0;
 		for (unsigned j = 0; j < s->n; j++)
-			before += first[j] && s->rec[j].seq < s->rec[i].seq;
+			before += first[j] && installed_before(&s->rec[j], &s->rec[i]);
 		if (before == index)
 			return s->rec[i].bundle;
 	}

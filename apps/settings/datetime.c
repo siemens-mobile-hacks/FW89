@@ -343,7 +343,10 @@ static void sync_start(fw89_screen *s) {
 	}
 }
 
+static fw89_screen *datetime_open;
+
 static void datetime_build(fw89_screen *s) {
+	datetime_open = s;
 	sync_watch(s);
 	fw89_title(s, fw89_tr("settings.date_time"));
 	fw89_list(s, T_COUNT, -1, datetime_row, 0);
@@ -352,6 +355,7 @@ static void datetime_build(fw89_screen *s) {
 
 static void datetime_destroy(fw89_screen *s) {
 	(void)s;
+	datetime_open = NULL;
 	fw89_timer_stop(sync_timer);
 	sync_timer = NULL;
 }
@@ -368,6 +372,12 @@ static bool datetime_key(fw89_screen *s, const struct fw89_key *k) {
 		st_set(FW89_SYS_TIME_AUTO, 0);
 	fw89_list_set_focus(s, T_ZONE);
 	return true;
+}
+
+/* A setting changed elsewhere: the network sets the time zone. */
+void datetime_changed(void) {
+	if (datetime_open)
+		fw89_list_refresh(datetime_open);
 }
 
 static void datetime_activate(fw89_screen *s, unsigned row) {

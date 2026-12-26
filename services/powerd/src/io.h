@@ -47,4 +47,7 @@ void powerd_io_tidy(bool on);
    or -ETIMEDOUT. */
 int powerd_io_flush(unsigned int timeout_ms);
 
+/* Has mediad stop and write its queue, before a sync and a switch-off: 0 or a negative error. */
+int powerd_music_save(struct bus *bus, unsigned int timeout_ms);
+
 #endif

@@ -379,7 +379,7 @@ static int probe_pnm(struct pic_src *s, struct pic_info *info, char kind) {
 /* --- ICO and CUR: the largest entry, then a PNG's IHDR or a DIB's header ---------------------- */
 
 static int probe_ico(struct pic_src *s, struct pic_info *info, struct pic_extra *ex) {
-	uint8_t h[6], e[16], best[16];
+	uint8_t h[6], e[16], best[16] = {0};
 	uint32_t best_px = 0;
 	if (psrc_read(s, h, 6) != 6)
 		return -EBADMSG;
@@ -483,6 +483,7 @@ int pic_probe(const char *path, struct pic_info *info) {
 		ret = pic_probe_src(s, path, info, &ex);
 	}
 	close(fd);
+	psrc_free(s);
 	free(s);
 	return ret;
 }

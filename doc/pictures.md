@@ -29,7 +29,8 @@ stays in memory.
 | JPEG | libjpeg-turbo 3.2.1, decoder only | IJG | 87 KB, ARM code at `-O2` | baseline, extended, progressive; Huffman and arithmetic; any sampling; greyscale, YCbCr, RGB, CMYK; Exif orientation. Not 12-bit, lossless or hierarchical |
 | PNG | FW89's own on miniz's tinfl | MIT | 3.0 KB + 8.2 KB shared with Java | every colour type and depth, tRNS; rows streamed; Adam7 whole |
 | GIF | FW89's own (`gif.c`) | MIT | 3.6 KB | transparency, disposal 1 to 3, local palettes, interlacing, animation |
-| BMP, TGA, PNM (P5, P6) | stb_image 2.34 | MIT or public domain | 8.2 KB | decoded whole |
+| BMP (8, 24 bits), TGA (24, 32 bits), PPM, uncompressed | FW89's own (`raw.c`) | MIT | 2 KB | rows streamed, bottom-up ones too |
+| other BMP, TGA, PNM (P5, P6) | stb_image 2.34 | MIT or public domain | 8.2 KB | decoded whole |
 | WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy, lossless, alpha; not animated |
 | WBMP, ICO, CUR | FW89's own | MIT | 0.4 KB | an ICO's largest entry, PNG or BMP |
 
@@ -42,6 +43,28 @@ stays in memory.
 - **SimpleWebP** is the smallest usable decoder. If it shows more bugs, libwebp's decoder costs 28
   KB more and is the better fuzzed one.
 - LVGL's decoders aren't used: they decode whole pictures, and `services/` may not include LVGL.
+
+## What makes them fast
+
+The ARM926's data cache takes in lines on reads only. A write that misses it costs about 20 cycles,
+be it a byte or a word, so a decoder that writes bytes to fresh memory waits most of the time.
+
+- **PNG** inflates 4 KB at a time into its window, whose lines are read first so that the writes hit
+  the cache (`TINFL_FLAG_WINDOW_32K`, an FW89 change to miniz), and uses each piece up at once. Rows
+  of 8-bit RGB and RGBA go into the scaler without a conversion. Most of the data goes through
+  `tinfl_fast()`, FW89's loop in miniz that keeps its state in registers.
+- **JPEG** below full scale decodes subsampled colour at the copy's scale and doubles it
+  (`fw89_jpeg_plain_chroma`), instead of at twice that scale: the colours have half the copy's
+  resolution, seen only as one-pixel fringes at sharp edges. A 1:1 view and crops keep all of it.
+- **WebP** lossy leaves out the loop filter and uses each colour sample as it is for a copy at most
+  half as large: the scaler's mean takes both differences away.
+- **The scaler** sums a row's pixels in registers and divides by a reciprocal.
+- **Reads** are 31 sectors, one command to the card, straight into a buffer the decoder reads from.
+  libjpeg's fast Huffman loop needs 512 bytes a block at hand and rarely ran on 4 KB pieces.
+- **Read-ahead:** for files of more than 31 KB left to read, a thread just above the decoder's
+  priority reads the next piece meanwhile (`want_ahead`; not for animations, which keep their file
+  open).
+- The decoders run from NOR: copying them to SDRAM (D83) made no difference that could be measured.
 
 ## Limits and errors
 
@@ -83,8 +106,9 @@ So a phone refuses a WebP of a few megapixels with "Not enough memory" instead o
 ## The viewer
 
 - **Nothing slow runs on the UI thread.** Probing and the folder's list run on threads, decoding at
-  priority 95, below the UI (100) and powerd (215). The progress dialog appears after 300 ms, only
-  when nothing is on the screen, and redraws at most every 250 ms. Keep decoding below the UI, so
+  priority 95, below the UI (100) and powerd (215). The progress dialog appears only for slow
+  decodes, after 1 s with nothing on the screen, and redraws at most every 500 ms: drawing it takes
+  some 100 ms from the decode. The folder's list is read below the decode (94). Keep decoding below the UI, so
   that keys stay quick.
 - **Neighbours** are decoded while idle, with up to four fitted copies of together 640 KB kept, so
   stepping shows them at once.
@@ -98,7 +122,21 @@ So a phone refuses a WebP of a few megapixels with "Not enough memory" instead o
 
 ## Speed
 
-Emulator with memory timing; not measured on a phone:
+From opening to the screen, the EL71 debug image in the emulator with memory timing, a card with
+32 KB clusters; not measured on a phone. "Before" is the reader with 2 KB reads and byte-wise rows:
+
+| Picture | Before | Now |
+|---|---:|---:|
+| JPEG 1280 × 1024, 93 KB | 0.63 s | 0.43 s |
+| JPEG 2048 × 1536, 270 KB | 0.98 s | 0.50 s |
+| PNG RGB photo 1024 × 768, 1 MB | 4.17 s | 1.55 s |
+| PNG RGBA 800 × 600 | 4.05 s | 1.48 s |
+| PNG screenshot 720 × 1280 | 2.90 s | 0.91 s |
+| GIF 800 × 600 | 2.13 s | 1.0 s |
+| BMP 1024 × 768, 24 bits | 4.35 s | 1.96 s |
+| WebP lossy 1024 × 768 | 4.07 s | 1.72 s |
+
+Older figures, both boards:
 
 | Picture | EL71 | S75 |
 |---|---:|---:|

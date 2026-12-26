@@ -16,6 +16,10 @@ block = 0x20000            # 128 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 4: one apps area, its second range went to /data (D114)
                            # 5: no stock or crashlog region, apps A0800000-A0FFFFFF (D136)
+# The end of the apps area may lie anywhere from apps_min to apps_max, where the user puts it
+# (Erase drives, D154); the regions below give the usual place. PC files end at apps_min.
+apps_min = 0xA1000000
+apps_max = 0xA1E00000      # below the parameter blocks at A1FE0000
 
 [[flash.region]]
 name = "BCORE"
@@ -139,9 +143,10 @@ boost = "led2"
 interlock = "w2182_flash"  # VBOOST also feeds the flash LED, switched by the W2182's GPIO3
 
 [panel]
-driver = "ssd1286"         # the bsp's LCD0
+driver = "ssd1286"         # for an unknown panel strap, as in the stock (doc/hw/s75-s68-panels.md)
+other_drivers = ["lr38826", "pcf8882"]  # fitted too, chosen by the strap; the bsp's LCD0 is the latter
 backlight = "pmic"
-width = 132                # the bsp's LCD0 doesn't give the size
+width = 132
 height = 176
 
 [adc]

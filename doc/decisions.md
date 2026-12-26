@@ -340,8 +340,8 @@ These limits hold for every image and every hardware test:
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
 - **Protection bits:** on the S75's Spansion dies FW89 may clear a sector's volatile DYB, for the
-  stock's volumes at mount and for an apps sector, or a sector an update writes (D147), only around
-  each write to it (then set again).
+  stock's volumes at mount and for an apps sector, a sector of the crash log (EXIT, D101) or a
+  sector an update writes (D147), only around each write to it (then set again).
   PPBs, lock registers, the password and the OTP are never written.
 - **A step whose worst case is worse than "take the battery out and the phone is as before"** is
   done only when the owner asks for it knowing the risk. The FFS, the card and transmitting are
@@ -566,8 +566,9 @@ the stock firmware checks at boot. See [storage.md](storage.md#sieffs-the-phones
 
 An installed image mounts the stock's three volumes in place, or FW89's one volume over the whole
 data region. An entirely erased region is formatted; any other content that isn't recognised is
-neither mounted nor written. Files that are part of the image (the MIDP classes, the icon packs) are
-a ROMFS on `/rom`, read from the image's own bytes, so nothing is copied to `/data` at start. See
+neither mounted nor written. FW89's own files (the MIDP classes, the icon packs) are read where they are
+in the flash, so nothing is copied to `/data` at start: from their packages (D153), or in a RAM boot,
+which has none, from a ROMFS on `/rom` in the image. See
 [storage.md](storage.md#file-systems).
 
 ## D69. The S68 is a board of its own, in the S75's image
@@ -1132,11 +1133,14 @@ from the phone's own current fullflash.
 ## D131. Everything the phone doesn't need to boot, call and recover is a package
 
 The core holds drivers, services, telephony, messages, the UI shell, Settings, Files, the terminal,
-the store and the decoders for ringtones. Other apps, FFmpeg, the Java VM, further codecs and large
-fonts are packages in the apps area, which keeps the core inside its flash region and lets each part
+the store and the decoders for MP3, AAC-LC, AMR-NB and WAV. Other apps, FFmpeg, the Java VM, further
+codecs and large fonts are packages in the apps area, which keeps the core inside its flash region and lets each part
 be updated or removed. The image keeps a stub of each packaged app, so the menu works the same and
 says "Not installed" when it is missing. RAM boots have no apps area and keep these parts built in.
-See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
+Codecs that few files need are libraries of the `codecs` package, so their code is in RAM only while
+one plays; the owner accepted that the phones' HE-AAC ringtones are silent without the package and
+while the store writes (2026-12-25). SGOLD keeps them in the image, because its packages have only
+6 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
 
 ## D132. The stock EEPROM through the sieeeprom library
 
@@ -1166,8 +1170,7 @@ fullflash at build time, not part of the EEPROM format ([hw/imei.md](hw/imei.md)
 Kept relocations are ULEB128 streams grouped by import and target, with the addend left in the code
 (record magic `FW89APP3`): FFmpeg's take 11 KiB instead of 409 KiB. From them the store rebuilds an
 installable `.elf` or `.pkg89` as it is read, so any installed package can be copied to another
-phone. Older records still mount and are converted at their next relink. See
-[apps-store.md](apps-store.md#relocation-streams).
+phone. See [apps-store.md](apps-store.md#relocation-streams).
 
 ## D134. A format skips a block only when its erase is known to have completed
 
@@ -1184,8 +1187,7 @@ The NewSGold maps have no regions for stock data or the crash log: the image car
 (D124) and the crash writer uses EXIT (D101). A phone with an older map is reflashed with the core
 and the apps file together, or with the kit's `_Full_` file; `/data` isn't moved. Tools refuse
 images with the older header version. `[flash] image_into_apps` lets the EL71's and E71's image run
-past the fw region; once that goes, A1000000–A17FFFFF is to become part of `/data`, as on the S75
-and S68. See
+past the fw region. Where `/data` starts is the user's choice ([D154](#d154-the-user-chooses-how-much-flash-applications-get)). See
 [storage.md](storage.md#flash-maps-of-the-newsgold-phones).
 
 ## D137. The AFC loop is the stock's, in the search and the idle camp
@@ -1347,13 +1349,13 @@ Details: [ui/themes.md](ui/themes.md).
 FW89 reads 7cmOS's `.7cicons` files as they are, like its colour schemes (D148). Its own icons stay
 fonts: they follow the text colour and need no memory, and an icon a pack lacks is always there.
 
-- **Four free sets are in the image** (Fluent Emoji, Lucide, Pixelarticons, Tango), so that there is a
-  choice without a file. They are `.7cicons` files in `/rom`: the same reader and lists as installed
-  ones, no copy in `/data` that a reset or an update must look after, and nothing to delete. A package
-  in the apps area could be removed and would need installing.
+- **Four free sets come with FW89** (Fluent Emoji, Lucide, Pixelarticons, Tango), so that there is a
+  choice without a file. They are `.7cicons` files in the default package `icons`: the same reader and lists
+  as installed ones, and no copy in `/data` that a reset or an update must look after. Without the package
+  the icons are FW89's.
 - **They are chosen by licence first:** public domain, MIT, ISC, Apache-2.0, BSD or CC BY, checked in the
   set's own licence file at the vendored version. No brands' logos and nothing of a phone maker.
-- **They hold only their screen's sizes,** which costs an image about 0.35 MB instead of 0.65 MB.
+- **They hold only their screen's sizes,** which costs about 0.35 MB instead of 0.65 MB.
 - 7cmOS's built-in packs aren't in FW89. A file that falls back on one gets FW89's icons.
 - No trial before keeping, unlike a colour scheme: icons don't make the screen unreadable.
 - `struct fw89_row` has a field for the app a row stands for, so the pictures are the firmware's and an
@@ -1386,3 +1388,100 @@ it is the screen of the program that runs.
   be looked at and uninstalled.
 
 Details: [ui/README.md](ui/README.md#apps), [java.md](java.md#the-programs-on-the-phone).
+
+## D152. What packages link to keeps its address
+
+**Decision (owner, 2026-12-25):** the functions the core exports have fixed slots in every image, so a
+firmware update leaves the installed packages as they are instead of relinking them all, which takes
+time and wears the flash.
+
+- **Slots with room to spare, not a jump table:** the calls stay direct. A function that outgrows its
+  slot gets a larger one when the change is merged, and the packages that call it are relinked. Until
+  then a jump in the old one leads to it.
+- **Sized slots in one place, not equal ones over the whole flash:** half of the functions are under 50
+  bytes, and starts at a fixed step of a power of two would share a few cache sets.
+- **Names and relocations stay in the records.** They let the store move a package, give it back as a
+  file and relink it when a slot does change, for about 2 % of a package's size.
+- **The store compares each import's address,** not a hash of all of them: a new export or a moved one
+  concerns only the packages that call it.
+
+Details: [apps-store.md](apps-store.md#fixed-slots).
+
+## D153. An update rewrites little of the flash
+
+**Decision (owner, 2026-12-25):** everything in an image keeps its address from one version to the next, so
+that an update writes only the erase blocks with changes. A linker alone moves nearly everything with
+every change: an update of the S75 wrote its whole 5.6 MB.
+
+- **The places are in the repository** (`sdk/layout/`), not taken from an earlier build: a build needs
+  nothing but the sources, and two machines make the same image.
+- **They are recorded when a branch is merged,** from builds of every image. Branches place what is new by
+  themselves, without an error or a manual step, and so don't conflict in these files.
+- **What outgrows its place moves to a new one,** without a jump at the old: its callers change, but the
+  call stays direct. Room to spare makes that rare, and new places share erase blocks. The images are
+  7–9 % larger for it, and take about 90 KB more RAM.
+- **Data that grows is in packages:** Java's classes in `j2me`, the icon packs in `icons`, 1 MB that the
+  core no longer carries and an update of the core doesn't touch.
+- **A package that is installed already isn't written again:** the store compares, module by module
+  ([apps-store.md](apps-store.md#installing-updating-uninstalling)).
+- **A large package is updated in place,** only the blocks that differ, and its modules have fixed places
+  too. A power cut in such an update leaves that package uninstalled, to install again; everything else
+  stays. A journal could prevent that, for more writes and more code; the store made the same choice for
+  a full area before.
+- **What changes often is together** in a new layout, by the git history of its source.
+- **The commit and the date are in the first block,** which changes anyway.
+- **The linker still does the linking.** A tool prepares its inputs and its script and checks the result.
+
+Details: [image-layout.md](image-layout.md).
+
+## D154. The user chooses how much flash applications get
+
+**Decision (owner, 2026-12-25):** Settings → Storage → Erase drives offers the sizes of the application
+area and of the drive that fit the phone, on the NewSGold and SGOLD phones alike.
+
+- **Erase drives erases `/data`,** also when only the application area grows. Changing the sizes without
+  that is [D155](#d155-the-sizes-can-change-without-losing-a-file).
+- **Installed packages stay.** If they don't fit the size, the phone says so and changes nothing.
+- **With the stock's volumes the application area gets what they leave unused,** without a question: no
+  file is touched.
+- **The border isn't stored.** It follows from the volumes' labels and, without any, from what is
+  installed, so no setting can disagree with the flash. An erase goes from the top down for the same
+  reason: a cut of power leaves the labels that show the old border until last.
+- **The guard of the NOR driver opens for the border found,** not for the largest drive. It is closed
+  until the storage has checked the border against the board's limits and the chip's partitions.
+- **PC files cover only the smallest application area,** the same for every phone, so that flashing one
+  never writes into a drive. Records above it stay; a stamp in every record tells which copy of a
+  package belongs to the file that was flashed last.
+- **The steps are the chip's partitions,** 8 MiB on the EL71, E71 and S68 and 2 MiB on the S75 and SGOLD:
+  a border inside one would stop code while `/data` is written.
+
+Details: [storage.md](storage.md#the-border-between-the-apps-area-and-data),
+[apps-store.md](apps-store.md#the-apps-area).
+
+## D155. The sizes can change without losing a file
+
+**Decision (owner, 2026-12-25):** Settings → Storage → Drive sizes moves the border of
+[D154](#d154-the-user-chooses-how-much-flash-applications-get) and keeps files and packages.
+
+- **Only for FW89's own disk.** The stock's three volumes stay where the stock looks for them; a phone
+  that has them needs Erase drives once.
+- **Blocks are moved, not files.** That needs no room for a copy of the files, and nothing new in
+  sieffs: the copy uses the states of its reclaim, which every mount can finish.
+- **No setting and no journal** say how far it got. A mark in one block of a partition decides whose it
+  is, so that a cut of power finds the old border or the new one and never half a partition.
+- **What doesn't fit is refused before anything moves,** files as well as packages.
+- The screen still asks for a backup: a flash chip that fails during the move is not a cut of power.
+
+Details: [storage.md](storage.md#moving-it-without-losing-files).
+
+## D156. The stock's behaviour is the default, and exceptions are listed
+
+**Decision (owner, 2026-12-26):** where FW89 and the stock firmware differ without a reason, FW89 changes to
+the stock's behaviour. A comparison of all of FW89 with EL71v45 was the occasion.
+
+- **What stays different is written down** in [stock-differences.md](stock-differences.md), or in the
+  decision or the document that explains it, so that nobody "repairs" it later.
+- **FW89 may be safer or do more than the stock.** That is a reason; "it was written that way" is none.
+- **The radio follows the stock closely,** because it can't be tried on a live 2G network.
+
+Details: [stock-differences.md](stock-differences.md).

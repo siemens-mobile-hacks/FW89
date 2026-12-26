@@ -1,0 +1,65 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0034-sieffs-read-only.patch.
+/data gives up part of its flash without losing a file (D155): its blocks' deleted records are
+reclaimed first, until enough blocks are empty.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -790,6 +790,56 @@
+   return ret;
+ }
+ 
++/* Reclaims at most BLOCKS blocks with deleted records of the volume mounted
++ * at PATH: how many it did, or a negated errno. *LIVE is what its records
++ * take up, in bytes.
++ */
++
++int platform_volume_pack(FAR const char *path, uint32_t blocks,
++                         FAR uint32_t *live)
++{
++  struct inode_search_s desc;
++  FAR struct sieffs_mountpt_s *fs;
++  int ret;
++
++  SETUP_SEARCH(&desc, path, false);
++  ret = inode_find(&desc);
++  if (ret >= 0)
++    {
++      ret = -ENODEV;
++      if (INODE_IS_MOUNTPT(desc.node) &&
++          desc.node->u.i_mops == &g_sieffs_operations)
++        {
++          fs = desc.node->i_private;
++          ret = sieffs_access(fs);
++          if (ret >= 0)
++            {
++              uint32_t dead = 0;
++
++              for (uint32_t i = 0; i < fs->flash.nblocks; i++)
++                {
++                  dead += fs->vol.blocks[i].dead_bytes != 0;
++                }
++
++              ret = blocks == 0 ? 0 :
++                    sieffs_gc(&fs->vol, dead > blocks ? dead - blocks : 0);
++              *live = fs->vol.total_bytes;
++              if (ret < 0)
++                {
++                  ret = sieffs_errno(fs, ret);
++                }
++
++              volume_unlock(fs);
++            }
++        }
++
++      inode_release(desc.node);
++    }
++
++  RELEASE_SEARCH(&desc);
++  return ret;
++}
++
+ /****************************************************************************
+  * Name: sieffs_vfs_open
+  ****************************************************************************/

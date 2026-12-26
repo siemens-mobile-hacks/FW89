@@ -56,5 +56,6 @@ int fw89_camera_record_frame(uint8_t *bgr);
 int fw89_camera_record_sound(void);
 /* The recording's length so far and the bytes written. */
 void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *pictures);
-/* Writes the rest and ends the recording; the file is complete when it returns 0. */
+/* Writes the rest and ends the recording; the file is complete when it returns 0. -ENODATA: the
+   card went before any of it was safe, and nothing is left. */
 int fw89_camera_record_stop(void);

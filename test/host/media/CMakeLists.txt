@@ -21,7 +21,7 @@ target_compile_options(fw89_miniz PRIVATE -g -O1 ${FW89_SANITIZE})
 function(fw89_media_tool name)
 	add_executable(${name} ${ARGN})
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L)
+	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${FW89_MEDIA_WARNINGS} ${FW89_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_SANITIZE})
 	target_link_libraries(${name} PRIVATE fw89_tags)
@@ -52,7 +52,7 @@ fw89_media_tool(test_daemon test_daemon.c "${FW89_ROOT}/services/mediad/src/daem
 target_link_libraries(test_daemon PRIVATE fw89_mediad fw89_audiod fw89_safefile fw89_settings)
 target_include_directories(test_daemon PRIVATE "${FW89_ROOT}/services/storaged/include"
 	"${FW89_ROOT}/platform/include")
-target_compile_definitions(test_daemon PRIVATE DEPTH=8 SAVE_EVERY_MS=1000 STACK_SIZE=65536
+target_compile_definitions(test_daemon PRIVATE DEPTH=8 SAVE_EVERY_MS=1000 SAVE_QUIET_MS=700 STACK_SIZE=65536
 	MEDIAD_ROOT_CARD="${CMAKE_CURRENT_BINARY_DIR}/daemon-card")
 # The service's clock is the test's, which can stop it and move it on.
 set_source_files_properties("${FW89_ROOT}/services/mediad/src/daemon.c" PROPERTIES

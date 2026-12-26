@@ -66,6 +66,8 @@ target_link_libraries(test_threads PRIVATE Threads::Threads)
 add_test(NAME sdk.test_threads COMMAND test_threads)
 
 add_test(NAME sdk.api_table_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --check)
+# The slots of the exports were not changed by hand (sdk/slots.txt).
+add_test(NAME sdk.slots_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/slots.py" check)
 add_test(NAME sdk.api_table_self_test
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/sdk/gen_api_table.py" --self-test)
 

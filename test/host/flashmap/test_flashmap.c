@@ -11,6 +11,7 @@
 
 #include <board.h>
 #include <hal/cfi.h>
+#include <platform/disk_release.h>
 #include <platform/flashmap.h>
 
 #include "fake_cfi.h"
@@ -104,42 +105,144 @@ static void header(uint8_t *h, const char *name) {
 	h[12] = 0xf0;
 }
 
-#if !FW89_IMAGE_HAS_EL71
-/* An FW89 disk from flash map 3 on a map 4 phone: FFS_0 from 8 MiB on, the old apps area before
- * it. flashmap_grown_head() takes it; anything of a volume in the head, or a tail that isn't
- * FFS_0, it leaves alone. After the head is erased the disk is FW89's single layout. */
-static void test_grown(void) {
-	const struct flashmap_data *d = flashmap_data();
-	const uint32_t head = 8u << 20;
-	uint8_t *data = fake_flash + (d->start - FW89_FLASH_BASE);
-	uint32_t hdr = FW89_IMAGE_HAS_S75 ? 0 : d->block - 32;
-	memset(data, 0xff, d->size);
-	CHECK(!flashmap_grown_head(head), "erased: nothing to grow");
-	for (uint32_t off = head; off < d->size; off += d->block)
-		header(data + off + hdr, "FFS_0");
-	/* A head block whose header is blank but not its body is on its way: sieffs erases it. */
-	memset(data + 0x4000, 0x12, 0x100);
-	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "a head block with a blank header");
-	memset(data + head - d->block + hdr, 0x34, 16);
-	CHECK(flashmap_identify() == FLASHMAP_UNKNOWN, "the old disk with code before it");
-	CHECK(flashmap_grown_head(head), "the old disk grows");
-	CHECK(!flashmap_grown_head(head + d->block), "only from where it started");
-	header(data + d->block + hdr, "FFS_1");
-	CHECK(!flashmap_grown_head(head), "a volume's label in the head");
-	memset(data + d->block + hdr, 0xff, 16);
-	header(data + head + d->block + hdr, "FFS_1");
-	CHECK(!flashmap_grown_head(head), "a tail that isn't all FFS_0");
-	header(data + head + d->block + hdr, "FFS_0");
-	data[head + 2 * d->block + hdr + 12] = 0xfc;
-	CHECK(flashmap_grown_head(head), "a block of the tail on its way");
-	for (uint32_t off = 0; off < head; off += d->block)
-		if (!flashmap_block_erased(off))
-			memset(data + off, 0xff, d->block);
-	CHECK(flashmap_block_erased(head - d->block), "the head erased");
-	CHECK(flashmap_identify() == FLASHMAP_SINGLE, "then FW89's disk, the head on its way");
-	memset(data, 0xff, d->size);
-}
+#if FW89_IMAGE_HAS_S75
+static const uint32_t borders[] = {0xA1000000u, 0xA1200000u, 0xA1400000u, 0xA1600000u, 0xA1800000u,
+        0xA1A00000u, 0xA1C00000u, 0xA1E00000u};
+#define STOCK_BORDER 0xA1C00000u
+#elif FW89_IMAGE_HAS_S68
+static const uint32_t borders[] = {0xA1000000u, 0xA1800000u, 0xA2000000u};
+#define STOCK_BORDER 0xA1800000u
+#else
+static const uint32_t borders[] = {0xA1000000u, 0xA1800000u, 0xA2000000u};
+#define STOCK_BORDER 0xA2000000u
 #endif
+#define BORDERS (sizeof(borders) / sizeof(borders[0]))
+
+static uint8_t *flash_at(uint32_t addr) {
+	return fake_flash + (addr - FW89_FLASH_BASE);
+}
+
+static uint8_t *header_at(uint32_t block) {
+	return flash_at(block) + (FW89_IMAGE_HAS_S75 ? 0 : fw89_board()->flash_block - 32);
+}
+
+static uint32_t region_end(void) {
+	return fw89_board()->data_start + fw89_board()->data_size;
+}
+
+static void put_disk(uint32_t border, const char *label) {
+	for (uint32_t a = border; a < region_end(); a += fw89_board()->flash_block)
+		header(header_at(a), label);
+}
+
+/* A start of the phone: the border found, writes open from it on and not one word below. */
+static void check_border(uint32_t want, enum flashmap_layout layout, const char *what) {
+	CHECK(flashmap_init() == 0, "%s: init", what);
+	const struct flashmap_data *d = flashmap_data();
+	CHECK(d->start == want && d->start + d->size == region_end() && d->blocks == d->size / d->block,
+	        "%s: border %08x, expected %08x", what, d->start, want);
+	CHECK(flashmap_identify() == layout, "%s: layout %d", what, flashmap_identify());
+	CHECK(hal_cfi_writable(want, 2) && !hal_cfi_writable(want - 2, 2) && !hal_cfi_writable(want - 2, 4),
+	        "%s: the guard opens at the border", what);
+	CHECK(!hal_cfi_writable(region_end(), 2), "%s: the guard ends with the region", what);
+}
+
+/* D155: a partition with one released block isn't the disk's, whichever block it is and whatever the
+ * others' labels say. */
+static void test_released(void) {
+	const uint32_t block = fw89_board()->flash_block;
+	char what[80];
+
+	for (unsigned i = 0; i + 1 < BORDERS; i++)
+		for (uint32_t a = borders[i]; a < borders[i + 1]; a += block) {
+			fake_init();
+			put_disk(borders[i], "FFS_0");
+			snprintf(what, sizeof(what), "%08x marked", a);
+			memcpy(flash_at(a) + DISK_RELEASE_OFFSET, DISK_RELEASE_MARK, 16);
+			check_border(borders[i], FLASHMAP_SINGLE, "a mark's text in a block in use");
+			memset(header_at(a) + 12, 0, 4);
+			check_border(borders[i + 1], FLASHMAP_SINGLE, what);
+			/* A state cleared for the mark, and no mark yet. */
+			memset(flash_at(a) + DISK_RELEASE_OFFSET, 0xff, 16);
+			check_border(borders[i], FLASHMAP_SINGLE, "a state cleared");
+		}
+	fake_init();
+	CHECK(flashmap_init() == 0, "init again");
+}
+
+static void test_borders(void) {
+	const struct fw89_board *b = fw89_board();
+	const uint32_t block = b->flash_block;
+	uint32_t found[16];
+	char what[80];
+
+	fake_init();
+	CHECK(!hal_cfi_writable(b->data_start, 2), "closed before the border is known");
+	check_border(b->data_start, FLASHMAP_ERASED, "a blank region");
+	unsigned n = flashmap_borders(found, 16);
+	CHECK(n == BORDERS && !memcmp(found, borders, sizeof(borders)), "%u borders", n);
+
+	for (unsigned i = 0; i < BORDERS; i++) {
+		const uint32_t at = borders[i], usual = at < b->data_start ? b->data_start : at;
+		fake_init();
+		memset(flash_at(b->apps_min), 0x5A, at - b->apps_min);
+		put_disk(at, "FFS_0");
+		snprintf(what, sizeof(what), "a disk from %08x", at);
+		check_border(at, FLASHMAP_SINGLE, what);
+		put_disk(at, "FFS");
+		check_border(at, FLASHMAP_LEGACY_FFS, what);
+		put_disk(at, "FFS_0");
+		/* One block being reclaimed, blank or half erased, the first one too. */
+		header_at(at)[12] = 0xc0;
+		check_border(at, FLASHMAP_SINGLE, what);
+		memset(header_at(at), 0xff, 16);
+		check_border(at, FLASHMAP_SINGLE, what);
+		/* An erase cut after it had only cleared the cells. */
+		memset(flash_at(at), 0, block);
+		check_border(at, FLASHMAP_SINGLE, what);
+		memset(flash_at(at), 0x5A, block);
+		check_border(at, FLASHMAP_UNKNOWN, what);
+		/* Erase drives cut at every block: it erases from the top down. */
+		memset(flash_at(at), 0xff, block);
+		put_disk(at, "FFS_0");
+		for (uint32_t a = region_end() - block; a > at; a -= block) {
+			memset(flash_at(a), 0xff, block);
+			CHECK(flashmap_init() == 0 && flashmap_data()->start == at, "%s: cut at %08x: %08x",
+			        what, a, flashmap_data()->start);
+		}
+		/* The last block too: packages beyond the usual place keep the border above them. */
+		memset(flash_at(at), 0xff, block);
+		snprintf(what, sizeof(what), "erased from %08x", at);
+		check_border(usual, FLASHMAP_ERASED, what);
+
+		CHECK(flashmap_move_border(at) == 0 && flashmap_data()->start == at &&
+		              hal_cfi_writable(at, 2) && !hal_cfi_writable(at - 2, 2),
+		        "moved to %08x", at);
+		CHECK(flashmap_move_border(at + block) == HAL_CFI_ERR_PARAM, "not inside a partition");
+	}
+	CHECK(flashmap_move_border(b->apps_min - 0x800000u) == HAL_CFI_ERR_PARAM, "not below the least");
+	CHECK(flashmap_move_border(b->apps_max + 0x800000u) == HAL_CFI_ERR_PARAM, "not above the most");
+
+	/* The stock's volumes: the apps area takes the unused flash below them. */
+	fake_init();
+	uint32_t lowest = UINT32_MAX;
+	for (unsigned i = 0; i < 3; i++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[i];
+		lowest = v->start < lowest ? v->start : lowest;
+		for (uint32_t a = v->start; a < v->start + v->size; a += block)
+			header(header_at(a), v->name);
+	}
+	memset(flash_at(b->apps_min), 0x5A, lowest - b->apps_min);
+	check_border(STOCK_BORDER, FLASHMAP_STOCK, "stock volumes");
+	/* The lowest volume without a label: never apps area. */
+	for (unsigned i = 0; i < 3; i++)
+		for (uint32_t a = b->stock_ffs[i].start; b->stock_ffs[i].start == lowest &&
+		        a < lowest + b->stock_ffs[i].size; a += block)
+			memset(header_at(a), 0, 16);
+	check_border(STOCK_BORDER, FLASHMAP_UNKNOWN, "damaged stock volumes");
+	fake_init();
+	CHECK(flashmap_init() == 0, "init again");
+}
 
 static void test_layout(void) {
 	const struct flashmap_data *d = flashmap_data();
@@ -422,6 +525,7 @@ int main(void) {
 	fake_cs0_parts = 0;
 	fake_init();
 	CHECK(flashmap_init() == HAL_CFI_ERR_PARAM, "data beside the code on a die without partitions");
+	CHECK(!hal_cfi_writable(fw89_board()->data_start, 2), "then nothing is writable");
 	fake_cs0_parts = 1;
 	fake_init();
 	CHECK(flashmap_init() == 0, "flashmap_init");
@@ -431,9 +535,8 @@ int main(void) {
 	test_geometry();
 	test_refusals();
 	test_layout();
-#if !FW89_IMAGE_HAS_EL71
-	test_grown();
-#endif
+	test_borders();
+	test_released();
 	test_erase_program();
 	test_blank_check();
 	test_eeprom();

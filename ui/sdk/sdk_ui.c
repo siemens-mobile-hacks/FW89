@@ -47,9 +47,9 @@
 #include <fw89/timer.h>
 
 #include "clock.h"
-#include "fw89_build.h"
 #include "sdk_port.h"
 #include "history.h"
+#include "ui/build.h"
 #include "ui/core.h"
 #include "ui/sounds.h"
 #include "ui/ui.h"
@@ -619,6 +619,28 @@ static int powerd_call(uint16_t type, struct powerd_req *req) {
 	return 0;
 }
 
+/* While the screen is dark nothing is drawn and nothing moves; lit, all of it is drawn anew. The
+   boot screen is drawn before powerd lights it: until the first event the UI draws. */
+static bool undrawn;
+
+static void set_dark(bool dark) {
+	ui_power.dark = dark;
+	if (dark == undrawn)
+		return;
+	undrawn = dark;
+	lv_display_enable_invalidation(lv_display_get_default(), !dark);
+	if (dark)
+		return;
+	lv_obj_invalidate(lv_screen_active());
+	if (lv_anim_count_running())
+		lv_timer_resume(lv_anim_get_timer());
+}
+
+void ui_power_rest(void) {
+	if (undrawn)
+		lv_timer_pause(lv_anim_get_timer());
+}
+
 static bool powerd_in(const struct bus_msg *m) {
 	if (m->h.kind != BUS_K_EVENT)
 		return false;
@@ -630,7 +652,7 @@ static bool powerd_in(const struct bus_msg *m) {
 			return true;
 		}
 		case POWERD_EVT_SCREEN:
-			ui_power.dark = m->data[0] == POWERD_SCREEN_OFF;
+			set_dark(m->data[0] == POWERD_SCREEN_OFF);
 			if (ui_power.dark)
 				ui_power_menu_close();
 			return true;
@@ -676,7 +698,7 @@ bool ui_power_key(const struct fw89_key *k) {
 	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	               k->role == FW89_ROLE_PLAY_PAUSE || k->role == FW89_ROLE_END;
 	bool dark = ui_power.dark;
-	ui_power.dark = false;
+	set_dark(false);
 	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
 	if (!dark || through) {
 		if (key_clicks)
@@ -768,9 +790,20 @@ int ui_power_charge_diag(struct powerd_charge_diag *d, struct powerd_charge_hist
 	return ret;
 }
 
+/* Before the battery history: on a full /data each takes seconds, and powerd, which asks again,
+   doesn't wait long enough for both. */
+#define MUSIC_SAVE_MS 5000
+static void music_save(void) {
+	struct mediad_msg stop = {.type = MEDIAD_REQ_STOP, .u.item.flag = MEDIAD_STOP_OFF};
+	struct bus_msg reply;
+	(void)bus_call(sdk_port_bus(), BUS_EP_MEDIAD, MEDIAD_REQ_STOP, &stop, sizeof(stop), &reply,
+	        MUSIC_SAVE_MS);
+}
+
 bool ui_power_off(void) {
 	if (!sdk_port_bus())
 		return false;
+	music_save();
 	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_POWEROFF, NULL, 0) >= 0;
 }
@@ -778,6 +811,7 @@ bool ui_power_off(void) {
 bool ui_power_restart(void) {
 	if (!sdk_port_bus())
 		return false;
+	music_save();
 	history_checkpoint(true);
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_RESTART, NULL, 0) >= 0;
 }
@@ -790,7 +824,7 @@ void ui_power_screen_off(uint32_t delay_ms) {
 
 bool ui_power_lit(void) {
 	struct powerd_req req = {0};
-	ui_power.dark = false;
+	set_dark(false);
 	if (!sdk_port_bus())
 		return false;
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req)) >= 0;
@@ -867,6 +901,12 @@ static bool playback_in(const struct bus_msg *m) {
 				ui_status_changed();
 			break;
 		}
+		case AUDIOD_EVT_VOLUME:
+			sdk_audio_volume_heard(sdk_audio_volume_from(a->u.value));
+			/* As the phone's own volume keys, which a call, an alarm or a dialog takes. */
+			if (!ui_power.dark && !ui_status.locked && !ui_call_live() && ui_sysmodal_get() == UI_SYS_NONE)
+				ui_hud_show(sdk_audio_volume_from(a->u.value), FW89_VOLUME_MAX);
+			return true;
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;
@@ -1048,8 +1088,7 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			}
 			struct fw89_sms newest;
 			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread) {
-				ui_status.message = true;
-				ui_status_bar_changed();
+				ui_message_new(true);
 				char name[64], text[160];
 				bool known = fw89_contact_find(newest.number, name, sizeof(name), NULL) > 0 &&
 				             fw89_sms_named(newest.id) == 0;
@@ -1144,6 +1183,7 @@ enum {
 	SYS_ICONS, /* one for each enum fw89_icon_group */
 	SYS_ICONS_LAST = SYS_ICONS + FW89_ICON_GROUPS - 1,
 	SYS_TIME_AUTO,
+	SYS_MESSAGE_NEW,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1171,6 +1211,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_SYSTEM, "icons_system", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_STR(SYS_ICONS + FW89_ICONS_STATUS, "icons_status", "", FW89_ICON_PACK_ID_MAX),
         SETTINGS_KEY_BOOL(SYS_TIME_AUTO, "time_auto", 1),
+        SETTINGS_KEY_BOOL(SYS_MESSAGE_NEW, "message_new", 0), /* the envelope, over a restart */
 };
 
 static const struct settings_ns sys_ns = {
@@ -1202,6 +1243,15 @@ static int sys_store(uint16_t key, int32_t value) {
 		return -errno;
 	return sys_keys[key - 1].type == SETTINGS_BOOL ? settings_set_bool(sys, key, value)
 	                                               : settings_set_int(sys, key, value);
+}
+
+void ui_message_new(bool on) {
+	if (ui_status.message == on)
+		return;
+	ui_status.message = on;
+	ui_status_bar_changed();
+	if (!UI_SHELL_ONLY)
+		sys_store(SYS_MESSAGE_NEW, on);
 }
 
 int ui_theme_store(const char *variant) {
@@ -1550,6 +1600,9 @@ int fw89_sys_reset(void) {
 	int icons = fw89_icon_pack_reset();
 	if (icons < 0 && !first)
 		first = icons;
+	int call = sdk_audio_call_volume_reset();
+	if (call < 0 && !first)
+		first = call;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }
@@ -1611,6 +1664,17 @@ size_t fw89_system_log(char *buf, size_t cap) {
 	return t.len;
 }
 
+int fw89_exit_log(uint32_t *ids, unsigned max) {
+	return ids ? platform_exit_newest(ids, max) : -EINVAL;
+}
+
+int fw89_exit_log_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	if ((name && !name_size) || (text && !text_size))
+		return -EINVAL;
+	return platform_exit_read(id, time, name, name_size, text, text_size);
+}
+
 unsigned fw89_interrupted_drives(void) {
 	const char *points[FW89_STORAGE_CUT_MAX];
 	return fw89_storage_cut(points, FW89_STORAGE_CUT_MAX);
@@ -1627,9 +1691,9 @@ void fw89_device_info(struct fw89_device *out) {
 	out->slider = dev.slider;
 	snprintf(out->version, sizeof(out->version), "%s", UI_FW_VERSION + strlen("FW89 "));
 	snprintf(out->commit, sizeof(out->commit), "%s",
-	        ui_test.build_fixed ? "0000000" : FW89_BUILD_COMMIT);
+	        ui_test.build_fixed ? "0000000" : ui_build_commit);
 	snprintf(out->built, sizeof(out->built), "%s",
-	        ui_test.build_fixed ? "2026-12-06" : FW89_BUILD_DATE);
+	        ui_test.build_fixed ? "2026-12-06" : ui_build_date);
 	platform_imei_from(out->imei, NULL);
 }
 
@@ -1734,6 +1798,7 @@ void ui_sdk_start(struct bus *bus) {
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
+		ui_status.message = settings_get_bool(sys, SYS_MESSAGE_NEW);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);

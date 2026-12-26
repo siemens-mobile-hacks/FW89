@@ -29,16 +29,18 @@ _Static_assert(SHARED >= 0x380 && SHARED + TAPS * PHASES <= 0x560, "load table")
 _Static_assert(OUT == SHARED && SHARED + TAPS + GROUP <= 0x560, "codec staging");
 
 static struct {
-	bool loaded, failed;
+	bool failed;
 	uint32_t epoch;
 	unsigned phases;
 	int16_t table[TAPS * PHASES];
 	struct dsp_fir_stats stats;
 } fir;
 
-/* FIR and SBC share command 57, its trampoline and the coefficient RAM.
- * The codec lock serializes both loaders and all users of the staging area. */
-static bool sbc_loaded, sbc_failed;
+/* FIR and both SBC programs share P:1E64..1EB0 with the equalizer, the coefficient RAM and, but for
+ * the block program, command 57. The codec lock serializes the loaders and all users of the
+ * staging area. */
+static enum { PROGRAM_NONE, PROGRAM_FIR, PROGRAM_SBC, PROGRAM_BLOCK } program;
+static bool sbc_failed;
 static uint32_t sbc_epoch;
 static unsigned sbc_serial, sbc_owner;
 static struct dsp_sbc_stats sbc_stats;
@@ -54,16 +56,26 @@ _Static_assert(FW89_DSP_SBC_OFFSET == FW89_DSP_FIR_COEFF &&
                FW89_DSP_SBC_OFFSET + 160 == FW89_DSP_SBC_HISTORY &&
                FW89_DSP_SBC_HISTORY + 144 <= 0xf580, "SBC coefficients and filter tails");
 
+#define EQ_COUNT (FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP)
+_Static_assert(FW89_DSP_SBC_BLOCK_CODE == FW89_DSP_MP3_CORE_EQ_CODE &&
+               FW89_DSP_SBC_BLOCK_BLOCK_END <= FW89_DSP_MP3_CORE_WORKER, "block program");
+_Static_assert(FW89_DSP_SBC_BLOCK_PCMBUF == HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER &&
+               FW89_DSP_SBC_BLOCK_FIRST == FW89_DSP_SBC_SHARED &&
+               FW89_DSP_SBC_BLOCK_SPARE >= FW89_DSP_SBC_BLOCK_FIRST + 328 &&
+               FW89_DSP_SBC_BLOCK_SPARE < FW89_DSP_SBC_BLOCK_Y &&
+               FW89_DSP_SBC_BLOCK_Y + 8 <= HAL_DSP_SHARED_DSP + 0x560, "block staging");
+_Static_assert(FW89_DSP_SBC_BLOCK_LEFT < 0xf580, "block coefficients, history and parameters");
+
 /* The local PCM worker calls the EQ asynchronously, outside the codec lock. */
 static bool eq_active(void) {
 	uint16_t count = 0;
 	if (dsp_pcm_direct_active())
-		hal_dsp_shared_read(FW89_DSP_MP3_CORE_EQ_COUNT - HAL_DSP_SHARED_DSP, &count, 1);
+		hal_dsp_shared_read(EQ_COUNT, &count, 1);
 	return count != 0;
 }
 
 void dsp_filter_invalidate(void) {
-	fir.loaded = sbc_loaded = false;
+	program = PROGRAM_NONE;
 	sbc_owner = 0;
 	fir.phases = 0;
 }
@@ -79,15 +91,15 @@ static bool available(uint32_t epoch) {
 }
 
 static int prepare(const int16_t *taps, unsigned phases, uint32_t epoch) {
-	if (!fir.loaded) {
-		sbc_loaded = false;
+	if (program != PROGRAM_FIR) {
+		program = PROGRAM_NONE;
 		for (unsigned i = 0; i < FW89_DSP_FIR_RECORDS; i++) {
 			const struct fw89_dsp_record *r = &fw89_dsp_fir_records[i];
 			int ret = dsp_write_prog(r->address, r->data, r->words);
 			if (ret < 0)
 				return ret;
 		}
-		fir.loaded = true;
+		program = PROGRAM_FIR;
 	}
 	size_t words = TAPS * phases;
 	if (epoch == fir.epoch && phases == fir.phases &&
@@ -182,14 +194,10 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 	return done;
 }
 
-static int prepare_sbc(uint32_t epoch) {
-	if (sbc_loaded && sbc_epoch == epoch)
-		return 0;
-	fir.loaded = sbc_loaded = false;
-	sbc_owner = 0;
-	fir.phases = 0;
-	for (unsigned i = 0; i < FW89_DSP_SBC_RECORDS; i++) {
-		const struct fw89_dsp_record *r = &fw89_dsp_sbc_records[i];
+/* id's records in place of the program that is there. The history in the DSP is gone then. */
+static int load_sbc(unsigned id, const struct fw89_dsp_record *r, unsigned count, uint32_t epoch) {
+	dsp_filter_invalidate();
+	for (; count; count--, r++) {
 		int ret;
 		if (!r->kind) {
 			ret = dsp_write_prog(r->address, r->data, r->words);
@@ -205,11 +213,34 @@ static int prepare_sbc(uint32_t epoch) {
 			return ret;
 	}
 	sbc_epoch = epoch;
-	sbc_loaded = true;
+	program = id;
 	return 0;
 }
 
-static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
+static unsigned next_serial(void) {
+	if (!++sbc_serial)
+		++sbc_serial;
+	return sbc_serial;
+}
+
+/* disable: no analysis until the DSP restarts, after an error of a command or a load. */
+static void sbc_result(int ret, unsigned frames, uint64_t start, bool disable) {
+	if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
+		sbc_failed = disable;
+		sbc_stats.errors++;
+		hal_log(HAL_LOG_WARN, "dsp: SBC %s %d", disable ? "disabled after error" : "error", ret);
+	}
+	if (ret)
+		sbc_stats.fallback += frames;
+	else
+		sbc_stats.frames += frames;
+	uint32_t elapsed = hal_time_us() - start;
+	sbc_stats.elapsed_us += elapsed;
+	if (elapsed > sbc_stats.max_us)
+		sbc_stats.max_us = elapsed;
+}
+
+bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
                      int16_t *bands, unsigned *cookie) {
 	unsigned previous = *cookie;
 	*cookie = 0;
@@ -218,9 +249,7 @@ static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
 	uint64_t start = hal_time_us();
 	/* This is the controller thread. Waiting for synthesis here also
 	 * blocks UART receive, credit processing and headset controls. */
-	if (!pcm)
-		hal_mutex_lock(&dsp_codec_lock);
-	else if (!hal_mutex_timedlock(&dsp_codec_lock, 0)) {
+	if (!hal_mutex_timedlock(&dsp_codec_lock, 0)) {
 		hal_irqstate_t irq = hal_irq_save();
 		sbc_busy++;
 		hal_irq_restore(irq);
@@ -232,16 +261,16 @@ static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
 	int ret = claimed || sbc_failed || eq_active() ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
 		dsp_codecs_sync();
-		ret = prepare_sbc(epoch);
+		if (program != PROGRAM_SBC || sbc_epoch != epoch)
+			ret = load_sbc(PROGRAM_SBC, fw89_dsp_sbc_records, FW89_DSP_SBC_RECORDS, epoch);
 		if (!ret && (!available(epoch) || !dsp_staging_enter()))
 			ret = -ENOTSUP;
 		if (!ret) {
 			const uint16_t base = FW89_DSP_SBC_SHARED;
 			const uint16_t tail = FW89_DSP_SBC_HISTORY;
+			const uint16_t src = FW89_DSP_SBC_INPUT;
 			bool resume = previous && previous == sbc_owner;
 			sbc_owner = 0;
-			const uint16_t src = pcm ? FW89_DSP_SBC_INPUT :
-			        HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER + offset;
 			/* The left channel finishes before the right overwrites its
 			 * saved tail. The right input is consumed ahead of each store:
 			 * destination base+200, source base+217 with stride two. */
@@ -250,8 +279,7 @@ static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
 			        src + 128, base + 136, base + 128, tail, base + 64,
 			        src + 1, base + 200, resume ? tail + 72 : base + 128, base + 128, base + 128,
 			        src + 129, base + 264, base + 256, tail + 72, base + 192};
-			if (pcm)
-				hal_dsp_shared_write(src - HAL_DSP_SHARED_DSP, (const uint16_t *)pcm, 256);
+			hal_dsp_shared_write(src - HAL_DSP_SHARED_DSP, (const uint16_t *)pcm, 256);
 			if (resume) {
 				ret = dsp_codec_group(DSP_CMD_FIR, params, 5, 4);
 			} else {
@@ -271,36 +299,60 @@ static bool analyze(unsigned offset, const int16_t *pcm, const int16_t *history,
 			if (!ret && resume)
 				sbc_stats.reused++;
 		}
-		if (ret < 0 && ret != -ENOTSUP && ret != -EBUSY) {
-			sbc_failed = true;
-			sbc_stats.errors++;
-			hal_log(HAL_LOG_WARN, "dsp: SBC disabled after error %d", ret);
-		}
 		dsp_power_release();
 	}
-	if (ret)
-		sbc_stats.fallback++;
-	else {
-		sbc_stats.frames++;
-		if (!++sbc_serial)
-			++sbc_serial;
-		*cookie = sbc_owner = sbc_serial;
-	}
-	uint32_t elapsed = hal_time_us() - start;
-	sbc_stats.elapsed_us += elapsed;
-	if (elapsed > sbc_stats.max_us)
-		sbc_stats.max_us = elapsed;
+	if (!ret)
+		*cookie = sbc_owner = next_serial();
+	sbc_result(ret, 1, start, true);
 	hal_mutex_unlock(&dsp_codec_lock);
 	return !ret;
 }
 
-bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
-                     int16_t *bands, unsigned *cookie) {
-	return analyze(0, pcm, history, bands, cookie);
-}
-
-bool dsp_sbc_resident(unsigned offset, int16_t *bands, unsigned *cookie) {
-	return (offset == 0 || offset == 256) && analyze(offset, NULL, NULL, bands, cookie);
+int dsp_sbc_block(unsigned frames, int (*request)(void *), void *arg, int16_t *bands,
+        unsigned *cookie) {
+	unsigned previous = *cookie;
+	*cookie = 0;
+	if (!dsp_codecs_ready() || !frames || frames > 2)
+		return -ENOTSUP;
+	uint64_t start = hal_time_us();
+	hal_mutex_lock(&dsp_codec_lock);
+	dsp_codecs_sync();
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+	bool asked = false;
+	int ret = claimed || sbc_failed || eq_active() ? -ENOTSUP : dsp_power_hold();
+	if (!ret) {
+		dsp_codecs_sync();
+		bool resume = program == PROGRAM_BLOCK && sbc_epoch == epoch && previous &&
+		              previous == sbc_owner;
+		if (!resume)
+			ret = load_sbc(PROGRAM_BLOCK, fw89_dsp_sbc_block_records,
+			        FW89_DSP_SBC_BLOCK_RECORDS, epoch);
+		sbc_owner = 0;
+		if (!ret && (!available(epoch) || !dsp_staging_enter()))
+			ret = -ENOTSUP;
+		if (!ret) {
+			hal_dsp_shared_set(EQ_COUNT, (uint16_t)(4 * frames));
+			asked = true;
+			ret = request(arg);
+			hal_dsp_shared_set(EQ_COUNT, 0);
+			if (!ret)
+				hal_dsp_shared_read(SHARED, (uint16_t *)bands, 256);
+			if (!ret && frames == 2)
+				hal_dsp_shared_read(DSP_PCM_BUFFER, (uint16_t *)bands + 256, 256);
+			dsp_staging_leave();
+			if (!available(epoch))
+				ret = -ENOTSUP;
+			if (!ret && resume)
+				sbc_stats.reused += frames;
+		}
+		dsp_power_release();
+	}
+	if (!ret)
+		*cookie = sbc_owner = next_serial();
+	sbc_result(ret, frames, start, !asked);
+	hal_mutex_unlock(&dsp_codec_lock);
+	return ret;
 }
 
 void dsp_sbc_get_stats(struct dsp_sbc_stats *out) {

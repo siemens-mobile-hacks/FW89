@@ -184,6 +184,8 @@ int elfload_parse(struct elfload *m, const void *elf, size_t len) {
 			        s.size > ELFLOAD_REGION_MAX - m->offset[i])
 				return fail(m, -ENOEXEC, "section %u overflows its region", i);
 			m->size[r] = m->offset[i] + s.size;
+			if (r == ELFLOAD_DATA && s.type != SHT_NOBITS)
+				m->data_stored = m->size[r];
 			if (a > m->align[r])
 				m->align[r] = a;
 		}
@@ -549,9 +551,11 @@ static int relocate(struct state *st, unsigned target, uint32_t off, unsigned ty
 }
 
 int elfload_link(struct elfload *m, const struct elfload_link *l) {
-	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++)
-		if (m->size[r])
-			memset(l->dst[r], 0, m->size[r]);
+	for (unsigned r = 0; r < ELFLOAD_REGIONS; r++) {
+		uint32_t n = r == ELFLOAD_DATA && l->no_bss ? m->data_stored : m->size[r];
+		if (n)
+			memset(l->dst[r], 0, n);
+	}
 	for (unsigned i = 0; i < m->shnum; i++) {
 		struct shdr s = section(m, i);
 		if (m->region[i] != NOT_PLACED && s.type != SHT_NOBITS)

@@ -87,7 +87,8 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
    levels are read, and a slider event carries them if they changed.
 5. 100 ms after `input_init` the input thread reads PORT0–2 once (fact 20) and keeps the keys held
    then for the whole boot (`input_held_at_start`). Scans queued before that wait, with their times,
-   so a held \* is never reported: it stays out of the key set until released
+   so a held \* is never reported. END let go before the controller ran raises no scan: this read
+   sees it up. A held \* stays out of the key set until released
    (`input: * held at start, ignored until released`, then `input: * released`). The UI starts that
    boot at 104 MHz when \* was held (`cpu: * held at power-on, 104 MHz this boot`), without changing
    the saved Processor choice. Nothing waits for the read.

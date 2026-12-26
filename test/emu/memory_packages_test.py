@@ -154,7 +154,7 @@ def main():
             ctl('start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                 '--rw', '--sdcard', card, *(['--wait-serial'] if a.ram else []))
             if a.ram:
-                ram_boot(name, build / f'fw89-{a.board}.bin', SPEED['fw89'], UI_UP[a.board], 240,
+                ram_boot(name, build / f'fw89-{a.board}.bin', SPEED['fw89'], UI_UP, 240,
                          failures)
             else:
                 check(wait('input: END released', 0, 150), 'boots')

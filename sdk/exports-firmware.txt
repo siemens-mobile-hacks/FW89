@@ -2,8 +2,8 @@
 #
 # Firmware-internal names exported only to FW89's own packages (D131): the modules built with the
 # image (fw89pkg.py elf --firmware, manifest "firmware=1"), which the store links against these as
-# well as the SDK's exports. They are no API: they change with any image, and every module that
-# uses them is relinked then. A module of anyone else is not linked against them.
+# well as the SDK's exports. They are no API: they may change with any image, though each keeps its
+# address (sdk/slots.txt). A module of anyone else is not linked against them.
 
 # The video engine (videoengine, the video package): its sound through audiod, audiod's decoders,
 # the CPU governor and the display path's statistics.

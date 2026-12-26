@@ -3,6 +3,7 @@
  * FW89's board: the memory map the chip's MMU code builds (doc/architecture.md section 4,
  * "Memory map at run time"), from boardgen's board.h, and NuttX's late board init.
  */
+#include <stdbool.h>
 #include <nuttx/config.h>
 
 #include <assert.h>
@@ -33,8 +34,10 @@
 #include <platform/rtc.h>
 #endif
 #include <platform/display.h>
+#include <platform/watchdog.h>
 
 #include "chip.h"
+
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
@@ -51,8 +54,13 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
         "NuttX's RAM is the board's SDRAM");
 
 #define MIB(n)        ((uint32_t)(n) << 20)
-/* The lowest data region of the image's boards: above it, flash may be written. */
+/* The lowest place /data may start on the image's boards (D154): above it, flash may be written.
+ * The storage makes what is the apps area's on this phone a code bank (fw89_data.c). */
+#ifdef CONFIG_FW89_RAMBOOT
 #define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
+#else
+#define DATA_SECTIONS FW89_FLASH_APPS_MIN
+#endif
 
 const struct pmb887x_map g_pmb887x_map[] = {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
@@ -243,6 +251,17 @@ static void display_join(void) {
 		syslog(LOG_ERR, "display: early start %d, again with the UI\n", display_ret);
 }
 
+#ifdef CONFIG_FW89_WATCHDOG
+static volatile bool g_started;
+#endif
+
+void pmb887x_start_goes_on(void) {
+#ifdef CONFIG_FW89_WATCHDOG
+	if (!g_started)
+		hal_pmic_wdt_lease(WATCHDOG_BOOT_LEASE_MS * 1000u);
+#endif
+}
+
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
 #if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
@@ -292,5 +311,11 @@ void board_late_initialize(void) {
 #endif
 #ifdef CONFIG_FS_FAT
 	fw89_card_initialize();
+#endif
+#if !defined(CONFIG_PMB887X_SGOLD_DIAG) || defined(CONFIG_PMB887X_SGOLD_FULL)
+#ifdef CONFIG_FW89_WATCHDOG
+	g_started = true;
+#endif
+	pmb887x_watchdog_start();
 #endif
 }

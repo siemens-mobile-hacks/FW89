@@ -30,6 +30,18 @@ const struct settings_key *powerd_setting_key(int id) {
 	return id == 1 ? &key : NULL;
 }
 
+int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len,
+        struct bus_msg *reply, int timeout_ms) {
+	(void)b;
+	(void)dst;
+	(void)type;
+	(void)data;
+	(void)len;
+	(void)reply;
+	(void)timeout_ms;
+	return -ENOENT;
+}
+
 struct settings *settings_open(const struct settings_ns *ns, const char *dir, struct bus *bus) {
 	(void)ns;
 	(void)dir;

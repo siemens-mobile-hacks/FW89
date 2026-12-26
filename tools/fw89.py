@@ -41,7 +41,8 @@ gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run
 The EL71 and E71 share sgold2-240x320 in the same way. Every fw89 image and RAM payload carries
 the DSP startup stream of FW89_AUDIO_<PHONE> or FW89_FULLFLASH_<PHONE>, checked against the
 board's hashes (tools/dsp_bundle.py, D12), and the phone's other stock data (temperature
-table, audio script, MIDI bank, SRT tones; tools/embedded_audio.py): FW89 never reads them from
+table, audio script, MIDI bank, SRT tones: tools/embedded_audio.py; Bluetooth start commands:
+tools/bt_script.py): FW89 never reads them from
 the phone's flash (D124). A fullflash without accepted data, or no fullflash for one of the
 image's phones, fails the build, naming FW89_FULLFLASH_<PHONE>. nsh, bare
 and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
@@ -566,12 +567,13 @@ def unpack_export(tree, logfile):
     return export
 
 
-def preprocess_ldscript(export, dest):
-    """The export carries the board's linker script unprocessed (it includes nuttx/config.h)."""
+def preprocess_ldscript(export, dest, slots=None):
+    """The export carries the board's linker script unprocessed (it includes nuttx/config.h).
+    SLOTS: where the fixed slots start in .text (tools/sdk/slots.py), None for an image without."""
     src = export / 'scripts/ld.script'
     tmp = dest.with_suffix('.new')
-    run([f'{CROSS}gcc', '-E', '-P', '-x', 'c', '-nostdinc', f'-I{export / "include"}', src, '-o',
-         tmp])
+    run([f'{CROSS}gcc', '-E', '-P', '-x', 'c', '-nostdinc', f'-I{export / "include"}',
+         *([f'-DFW89_SLOTS={slots:#x}'] if slots else []), src, '-o', tmp])
     if dest.exists() and filecmp.cmp(tmp, dest, shallow=False):
         tmp.unlink()
     else:
@@ -603,7 +605,9 @@ def build_export(out, board, cfg, gen, fresh, jobs, logfile, incremental):
     head = tree / 'head.o'
     if not head.exists() or not filecmp.cmp(nuttx / 'arch/arm/src/head.o', head, shallow=False):
         shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
-    ldscript = preprocess_ldscript(export, tree / 'ld.script')
+    # Images with an apps area; the S66's boot code in .text is smaller.
+    slots = None if RAM or board == 's66' else 0x4000 if board == 'sgold-132x176' else 0x10000
+    ldscript = preprocess_ldscript(export, tree / 'ld.script', slots)
 
     if incremental:
         stamp.write_text(json.dumps({'inputs': key, 'outputs': export_files(tree)}) + '\n')
@@ -678,6 +682,14 @@ def build_fw89(board, debug, fresh, jobs):
             dsp_bundle.generate(phones_of(board), gen, log, required=True)
         except (OSError, ValueError) as exc:
             raise BuildError(f'{board} DSP stream: {exc}') from exc
+        if __package__:
+            from . import bt_script
+        else:
+            import bt_script
+        try:
+            bt_script.generate(phones_of(board), gen, log)
+        except (OSError, ValueError) as exc:
+            raise BuildError(f'{board} Bluetooth start commands: {exc}') from exc
         try:
             camera = runpy.run_path(str(Path(__file__).parent / 're' / 'stock_camera.py'))
             camera['generate'](phones_of(board), gen, log)
@@ -1163,7 +1175,7 @@ def sgold_apps(image, packages):
     elf = image.with_suffix('.elf')
     version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                         (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
-    core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
+    core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     data = bytearray(b'\xff' * size)
     if packages:
         print(appstore.install(data, start, [(start, usable, block, False)], core,
@@ -1202,7 +1214,7 @@ def write_apps_image(flashmap, img, pattern, flash, packages=(), shift=0):
             raise BuildError(f'{elf}: the core ELF is needed to install packages')
         version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
                             (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
-        core, _ = appstore.core_description(elf, f'{version[1]}.{version[2]}')
+        core = appstore.core_description(elf, f'{version[1]}.{version[2]}')
     runs = apps_image.apps_runs(spans)
     if len(runs) > 1 and '{n}' not in pattern:
         raise BuildError(f'{pattern}: the apps area is {len(runs)} files, name them with {{n}}')

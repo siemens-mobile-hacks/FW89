@@ -290,7 +290,7 @@ jpeg_calc_output_dimensions(j_decompress_ptr cinfo)
     for (ci = 0, compptr = cinfo->comp_info; ci < cinfo->num_components;
          ci++, compptr++) {
       int ssize = cinfo->_min_DCT_scaled_size;
-      while (ssize < DCTSIZE &&
+      while (!cinfo->master->plain_chroma && ssize < DCTSIZE &&
              ((cinfo->max_h_samp_factor * cinfo->_min_DCT_scaled_size) %
               (compptr->h_samp_factor * ssize * 2) == 0) &&
              ((cinfo->max_v_samp_factor * cinfo->_min_DCT_scaled_size) %

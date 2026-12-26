@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Assemble the eight-band analysis kernel and pack the bundled libsbc tables."""
+"""Assemble the eight-band analysis programs and pack the bundled libsbc tables."""
 
 import math
 import re
@@ -34,6 +34,18 @@ def taps():
     return offsets + weights + [0] * 5 + matrix
 
 
+def sets(names):
+    """Parameters of block.asm. The first frame's subbands and scratch are staging words. The
+    second is transformed over the first one's samples, which are used up by then."""
+    history, out = names['HISTORY'], []
+    for frame, base in enumerate((names['FIRST'], names['PCMBUF'])):
+        for channel in range(2):
+            src = names['PCMBUF'] + 256 * frame + channel
+            at, tail = base + 128 * channel, history + 72 * channel
+            out += [src, at + 72, tail, at, at, src + 128, at + 136, at + 128, tail, at + 64]
+    return out
+
+
 def main():
     sys.path.insert(0, str(ROOT / 'dsp/tools'))
     import dspasm
@@ -45,12 +57,22 @@ def main():
     args = parser.parse_args()
     try:
         records, names, _ = dspasm.assemble(Path(__file__).with_name('analysis.asm'))
+        block, at, _ = dspasm.assemble(Path(__file__).with_name('block.asm'))
     except dspasm.AsmError as error:
         print(error, file=sys.stderr)
         return 77 if args.check and 'not found' in str(error) else 1
-    records.append(dspstream.Record(1, names['OFFSET'], [v & 65535 for v in taps()]))
+    tables = [v & 65535 for v in taps()]
+    records.append(dspstream.Record(1, names['OFFSET'], tables))
+    assert at['HISTORY'] == names['HISTORY'] == names['OFFSET'] + len(tables)
+    block.append(dspstream.Record(1, names['OFFSET'], tables + [0] * 144 + sets(at)))
+    assert at['SETS'] == at['HISTORY'] + 144 and at['LEFT'] == block[1].end
+    # mac reads its r1 operand below the YRAM only (doc/hw/dsp-memory-map.md fact 22). Teakra has
+    # one data memory, so its tests don't notice.
+    assert names['Y'] < 0xec00 and at['Y'] < 0xec00 <= at['WINDOW']
     symbols = {k: names[k] for k in ('CODE', 'analysis_end', 'SHARED', 'OFFSET', 'Y', 'HISTORY', 'INPUT')}
     text = dspstream.header('fw89_dsp_sbc', records, symbols)
+    symbols = {k: at[k] for k in ('CODE', 'block_end', 'FIRST', 'PCMBUF', 'SPARE', 'Y', 'LEFT')}
+    text += dspstream.header('fw89_dsp_sbc_block', block, symbols).split('#endif\n', 1)[1]
     target = ROOT / 'platform/dsp/dsp_sbc_code.h'
     if args.check:
         if target.read_text() != text:

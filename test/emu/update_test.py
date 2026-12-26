@@ -150,7 +150,7 @@ class Test:
         self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', base, '--rw',
                  '--serial', '--wait-serial', *args)
         os.environ.setdefault('FW89_RAM_LOADER', str(ROOT / 'third_party/bsp/boot.sh'))
-        ram_boot(self.name, payload, SPEED['fw89'], UI_UP[self.board], 240, self.failures)
+        ram_boot(self.name, payload, SPEED['fw89'], UI_UP, 240, self.failures)
         if self.failures:
             raise Failed('the RAM boot')
 

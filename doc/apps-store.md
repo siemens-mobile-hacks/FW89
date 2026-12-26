@@ -34,18 +34,22 @@ firmware into the app, which is all an FW89 app is.
 
 ## The apps area
 
-| Phones | Range | Size |
-|---|---|---|
-| EL71, E71 | A0800000–A17FFFFF | 16 MiB |
-| S75, S68 | A0800000–A0FFFFFF | 8 MiB |
-| SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000 | 7.875 MiB |
-| SGOLD layouts B (C75, CX75, SK65, …) | A0000–200000 and 220000–7E0000 | 7.25 MiB |
+| Phones | Starts at | Smallest | Largest |
+|---|---|---|---|
+| EL71, E71, S68 | A0800000 | 8 MiB | 24 MiB |
+| S75 | A0800000 | 8 MiB | 22 MiB |
+| SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
+| SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
+
+- It ends where `/data` starts. The user chooses that in Settings → Storage → Erase drives, and with
+  the stock's volumes it has all they leave unused
+  ([storage.md](storage.md#the-border-between-the-apps-area-and-data)).
 
 - The area lies within ARM `BL` reach (32 MiB) of the core, so installed code calls the core
   directly. boardgen and fw89img refuse a map that breaks this.
 - If the image runs past the fw region, the area starts at the erase block after its end.
-- On SGOLD the area is known only once the storage has found the phone's layout
-  ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
+- The area is known only once the storage has found where `/data` starts, and on SGOLD the phone's
+  layout ([storage.md](storage.md#flash-maps-of-the-sgold-phones)).
 - A RAM boot has no apps area: its core isn't the one the packages are linked to. Its packages run from
   memory ([Without installing](#without-installing)).
 
@@ -62,13 +66,15 @@ each piece (`apps: piece <start>-<end> writable|flasher only`):
 | something another writer changes: `/data`, a stock volume | left out |
 
 EL71, E71 and S68: writable while the image fits the fw region. With the image's tail in partition
-1, the EL71 and E71 can still write A1000000–A17FFFFF. S75: all writable with a release image. A
+1, the EL71 and E71 can still write from A1000000 on; sizes that would leave them nothing to write
+aren't offered. S75: all writable with a release image. A
 debug image that reaches into partition 4 makes that partition flasher only.
 
 Layout A (S66): A1000000–A15FFFFF is writable, and the PC tools place packages only there. The piece from A1600000 shares its partition with the
 crash log sector. It is left out while the crash log is armed, and flasher only when it isn't
 ([hw/sgold-flash.md](hw/sgold-flash.md)). Layouts B: the BCORE, stock-table and crash log partitions
-overlap the area, so only 400000–600000 is writable.
+overlap the area, so only 400000–600000 is writable. The part from 1800000 (A) or E00000 (B) is all
+writable.
 
 ### Writing safely
 
@@ -81,8 +87,8 @@ overlap the area, so only 400000–600000 is writable.
 - On a Spansion S75 the sector's volatile protection bit (DYB) is cleared around the write and set
   again after it. The non-volatile bits are never touched
   ([hw/s75-flash-boot.md](hw/s75-flash-boot.md)).
-- The area is mapped cached and read-only, like the core. On SGOLD, `memprot_flash_cache()` does
-  this once the layout is known.
+- The area is mapped cached and read-only, like the core. `memprot_flash_cache()` does this for the
+  part above the smallest area once the border is known, and on SGOLD for all of it.
 - Nothing installed runs during a write, because a write may move any record.
 
 ## The record format
@@ -103,8 +109,18 @@ the header's region**: the chip refuses the second program and every uninstall f
 - **Writing:** header and body are programmed once, one call per 4 KiB page, read back and checked
   by CRC, then the commit word is written. A record without it is garbage that the next install
   erases.
-- **The newest wins:** among committed records of one name, the highest sequence number is live. A
-  power cut at any write leaves the old module or the new one.
+- **The apps file's records win:** a PC writes only the smallest area, so records above it stay, with
+  higher sequence numbers than the file's. Each record therefore has a stamp in its header. The PC tool
+  makes the file's from its core and packages; the phone takes over the one of the newest record below
+  the file's end for whatever it writes. Of two records with one name, the one with that stamp is live.
+  A phone's own packages above the file so stay installed when a new one is flashed. Records of
+  versions without stamps have 0.
+- **The newest wins:** among committed records of one name and stamp, the highest sequence number is
+  live. A power cut at any write leaves the old module or the new one. Two exceptions: a module
+  [updated in place](#updating-in-place); and when packages are
+  installed again and a new one finds no free run of pages, the old copies of all packages still to
+  come are removed at once (`appstore_replacing()`), except modules just found unchanged. A power cut
+  then leaves them to install again.
 - **Removing:** the dead word is written. A record in a flasher-only piece can't be written, so a
   tombstone record (kind 5) in a writable piece hides it.
 - **Nothing is on a disk.** The store's whole state is these records. Pages that hold anything else
@@ -122,13 +138,20 @@ the header's region**: the chip refuses the second program and every uninstall f
   blocks that flasher89, the updater or the PC tool filled have live records, and the empty ones are
   checked or erased. On the S75, S65 and S66 the first use of an empty block after a start costs an
   erase. No space is lost: a block in doubt has no live record, so it can always be erased.
+- **A start sums only what it doesn't know.** The list `/data/fw89var/settings/packages` names the
+  records found whole: address, sequence number and body CRC. A start of the same build takes them as
+  they are and sums the others; the header's CRC is checked always. The list is written 20 s after a
+  start that summed something and after each of the store's jobs, and is deleted before the first
+  erase, so a power cut at any point leaves either a true list or none. Another build sums everything,
+  since it may have come with an apps area over the cable. An apps area flashed over the cable without
+  the firmware, and cut short, isn't noticed. The log says `store: N records summed`.
 - **Compaction** runs when an install doesn't fit otherwise: live records move out of the run of
   blocks with the least live data, which is then erased.
+- **Packing for a smaller area** (`appstore_evacuate()`): the largest record above the new end goes
+  first, if need be into blocks whose smaller records make way for it. What is installed is the same at
+  every step.
 
 Kinds: 1 console program, 2 UI app, 3 library, 4 a package's `share/` files, 5 tombstone.
-
-A record with the older magic `FW89APP2` (20 bytes per relocation) still mounts. If it has
-relocations it counts as stale, and its relink writes it in the current format.
 
 ### Relocation streams
 
@@ -180,13 +203,16 @@ A move or relink changes each kept word in a copy of the record and writes the c
   version. Calls are direct, with no table lookup at run time.
 - **Shared structures carry versions.** A module is refused if it was built with a structure version
   the firmware doesn't accept for a function it calls.
-- **The core id** is an FNV hash of the core's export names and addresses. A record keeps the core
-  id and each provider's sequence number that it was linked against. If one differs, the record is
-  stale.
-- **After a new image,** the store relinks every stale record at the first start, as a job
+- **What makes a record stale:** at each start the store looks up every core function a module
+  imports and compares its address with the one in the record's veneer, and the structure versions
+  with the manifest's. A record is stale if one differs or a function is gone, or if a library it uses
+  has another sequence number than the one it was linked against. The header's core id is the constant
+  `APPSTORE_CORE`; records linked by cores that kept a hash of their exports there are relinked once.
+- **A new image seldom needs a relink:** the exports keep their addresses ([Fixed slots](#fixed-slots)).
+  When something did move, the store relinks the stale records at the first start, as a job
   ("Updating apps 3/8" with a bar). The phone stays usable, but no package opens until it is done.
   Relinking 17 records takes about 15 s in the emulator with the EL71's flash times (3.8 MiB
-  programmed). Practically every export moves between two builds, so no module can be skipped.
+  programmed).
 
 | State | Meaning |
 |---|---|
@@ -199,9 +225,43 @@ Install order is free, circular dependencies are refused, and the last install o
 
 **Firmware-only names.** `sdk/exports-firmware.txt` lists core functions that only FW89's own
 packages may import (`fw89pkg.py elf --firmware`, manifest `firmware=1`). They are internal and
-change with the core. **Known risk:** a firmware package from another build is relinked by name
-against the new core, and an internal structure that changed between the two builds isn't noticed.
+change with the core. **Known risk:** a firmware package from another build runs against the new core
+if its names are there, and an internal structure that changed between the two builds isn't noticed.
 Always flash the core with the packages of the same build.
+
+### Fixed slots
+
+`sdk/slots.txt` gives every function packages link to (the exports, and the stand-ins of
+`sdk/src/program.c` and `threads.c`) a slot: a place, a size and an instruction set that stay the same
+in every image. `tools/sdk/slots.py link` runs the image's link command and fills the slots:
+
+- **A function that fits its slot lives in it.** Packages call it directly.
+- **Any other has a jump in its slot** (`ldr pc, [pc, #-4]`): one that outgrew the slot or changed its
+  instruction set, until the next merge gives it a larger one; one over 512 bytes, one the boot code needs at the image's start, and the compiler's
+  helpers that share a section. Calls inside the core don't use the jump.
+- **The slot of a function that is gone** returns `-ENOSYS`. The store doesn't let a package get that
+  far: the name isn't exported, so the package needs a rebuild.
+- After the link the tool checks every address in the ELF and deletes it if one is wrong.
+
+| Slots | Start |
+|---|---|
+| flash, SGOLD2 images | 0x10000 in the image (A0090000) |
+| flash, SGOLD images | 0x4000 in `.text` (A0844000) |
+| functions that run from SDRAM | the start of `.sdram_text` (A8000000) |
+
+A new slot has half the function's size to spare, at least 32 bytes, for the largest of the builds it
+was measured in, and starts on a cache line. RAM boots and the S66 shell have no apps area and no slots.
+
+**After adding an export** there is nothing to do: the build gives it a provisional slot after the others.
+`scripts/save-layout.sh` records it when the branch is merged ([image-layout.md](image-layout.md#recording-the-places)),
+and gives functions that outgrew their slot a larger one. The packages that call those are relinked at
+the next update. The file has a checksum, so a slot changed by hand stops the build.
+`slots.py report FILE` lists the functions that outgrew their slots. `assign --relayout` lays all of
+them out anew, which is allowed: every package on a phone is then relinked once, as names and
+relocations stay in the records.
+
+**What a fixed address doesn't cover:** a function whose parameters or behaviour change needs a new
+name; a public structure needs a new version.
 
 ## Running an installed module
 
@@ -217,9 +277,10 @@ Always flash the core with the packages of the same build.
 | Package | Opened by | While |
 |---|---|---|
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
-| codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`services/audiod/decoder/src/dec_library.c`) | a stream of that format plays |
+| codecs (Ogg Vorbis, AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
+| aacenc | `services/audiod/encoder/src/library.c` | the camera records MP4 sound; Bluetooth encodes AAC, and 0.5 s longer |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
-| cjkfont, emoji, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
+| cjkfont, emoji, icons, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
 
 While the CJK font is closed for a write, or isn't installed, its characters draw as boxes and the
 UI keeps answering keys (`ui/theme/cjk_font.c`).
@@ -276,6 +337,31 @@ Files and Settings say beforehand what will be closed; the terminal prints it af
 job runs, the store's other calls answer at once as if nothing were installed, so no thread waits
 for the flash. A power cut leaves an uncommitted record, which the next mount skips.
 
+**What hasn't changed isn't written.** The check links the module for the place and variables of its
+installed copy. If the record that gives is the installed one to the byte, apart from its sequence
+number, the install ends there and the copy stays, also one that a move or a relink wrote. The same
+goes for a package's `share/` files. So a file of all default packages writes only those that differ
+from the installed ones, and installing a damaged module's package again repairs it. A module whose
+library was installed again stays as it is when everything it takes from the library is still at the same
+address (`library_stayed()`), else it is written once: it holds those addresses.
+
+### Updating in place
+
+A new version of a large module is written over the installed one if it fits in the record's pages and
+that writes less than a new record would, a library's users included (`update_in_place()`). The same goes
+for a package's files. Only the erase blocks that differ are written; the header's always is.
+
+- The large packages keep their functions at the same places inside
+  ([image-layout.md](image-layout.md#packages)), so few blocks differ. A module over 64 KiB has 1 KiB of
+  room before its code for its tables to grow.
+- The record keeps its address, its variables' and its size, so a library's users stay as they are.
+- Small modules in the blocks to be erased move away first. If one can't (it is in use, a library with
+  users, a tombstone), the update takes a new place as before.
+- **Order:** the old copy's dead word, the blocks from the last to the first, the check, the commit word.
+  **A power cut in between leaves this one module uninstalled,** and what needs it waiting, until its
+  package is installed again. No other module is touched: no block with another live record is erased.
+- A waiting module moves as it is, so it can't be in the way of the library it waits for.
+
 **A damaged `.pkg89`** is refused ("the package is damaged: javavm.so"): each member's CRC-32 is summed
 while it is read or unpacked. An install to the flash reads every member before it writes anything, so
 nothing of the package is installed. A package that runs from memory is read a member at a time, for
@@ -296,7 +382,7 @@ Uninstall rules:
   list and `uninstall -a NAME`, which does it. A library that another package uses stays when its own
   package's app is uninstalled, with its package's files.
 
-Settings → Storage → Erase drives keeps installed packages
+Settings → Storage → Erase drives keeps installed packages, also with a smaller area
 ([storage.md](storage.md#erase-drives)).
 
 ## Without installing
@@ -347,14 +433,14 @@ section, no debug sections, and a `.pkg89` stored without compression.
 The core keeps everything the phone needs to boot, make calls and recover with an empty apps area:
 drivers and services, telephony, messages, contacts (the call screen and the dialler use them) and alarms, the UI shell, Settings, Files, the
 terminal and logs, the store, SSH, JPEG and PNG, and the decoders for ringtones and alerts (MP3,
-AAC, FLAC, AMR-NB, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
+AAC-LC, AMR-NB, WAV, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` in `CMakeLists.txt`,
 `default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
 made, and so what `flash` and the kit take):
 
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
   notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
   disk_usage.
-- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru.
+- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
 boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
@@ -393,11 +479,11 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | cjkfont | 344 KiB | calendar, converter, countdown, gallery | 12 KiB each |
 | videoengine | 256 KiB | date_calc, notes, stopwatch | 8 KiB each |
 | t9en | 208 KiB | | |
-| codecs | 156 KiB | | |
+| codecs | 156 KiB | aacdec | 152 KiB |
+| aacenc | 84 KiB | flacdec, mp3dec | 60 and 48 KiB |
 
-The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 33
-records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S75 and S68 they take
-4,728 KiB and leave 3,464 of 8,192 KiB: the camera and CJK font packages are smaller there.
+With Java's classes, the icon packs and the other `share/` records, all 40 take 6,192 KiB on the S75 and
+S68 and leave 2,000 of 8,192 KiB; on the EL71 6,408 KiB, leaving 9,976 of 16,384.
 
 ## Writing the area from the PC
 
@@ -408,7 +494,9 @@ records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
   also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
   install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
-- Flashing the apps file replaces the whole area.
+- The apps file is as large as the smallest area. Flashing it replaces what is in that part and leaves
+  the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
+  is used.
 
 ## Limits
 
@@ -427,12 +515,12 @@ records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S
 
 | Test | What it covers |
 |---|---|
-| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
+| `test/host/tools/test_appstore.py` | the store under qemu-arm and ASan: install, waiting, relink, compaction, bundles, tombstones, unchanged modules, updates in place, conversion of old records, reading back; power cut at every write, no program into a block whose erase was cut; refuses any program the EL71's chip would refuse |
 | `test/host/sdk/test_pkgzip.c` | the zip reader: one flipped bit in a stored or deflated member, from memory and from a file |
 | `test/host/tools/test_elfload.py`, `test_apps_image.py` | the linker with sound and damaged files; the PC's apps image |
 | `test/emu/packages_test.py`, `programs_test.py` | install from the terminal and Files, run, uninstall; programs from RAM |
 | `test/emu/reemit_test.py` | every default package copied out of `/app` and compared |
-| `test/emu/ffmpeg_package_test.py`, `cjk_font_test.py`, `erase_drives_test.py` | a large library; the font during a write; packages survive Erase drives |
+| `test/emu/ffmpeg_package_test.py`, `cjk_font_test.py`, `erase_drives_test.py` | a large library; the font during a write; packages survive Erase drives with every size |
 
 Debug console: `fw89 app-start-bench [ROUNDS]` times each app from request to first frame (on a
 phone without a console, put the number in `/card/fw89/app-start-bench.txt`; results in
@@ -445,8 +533,6 @@ against a shifted core, to test the relink.
 
 - The start of Java takes about 30 ms longer (114 ms against 83) since records keep
   relocation streams. The cause isn't known.
-- A relink could become rare with a table of fixed export addresses in the image, at the cost of one
-  jump per call into the core. Not done.
 - Evicting hot code when memory runs short isn't implemented.
 - **An internet store** doesn't exist. If it is built: the S66 and S65 have no network link; a file
   from the internet runs with full rights, so an index signed with a key kept off the server is

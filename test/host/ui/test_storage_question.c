@@ -5,6 +5,7 @@
  * looks at it, so keys and events come in a fixed order.
  */
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 
 #include <audiod/service.h>
 #include <mediad/daemon.h>
+#include <powerd/powerd.h>
 #include <platform/input.h>
 #include <platform/sgold_storage.h>
 #include <platform/watchdog.h>
@@ -26,13 +28,13 @@ struct ui_power ui_power;
 bool ui_call_shown;
 static enum ui_sysmodal modal;
 static int keys[2], cut = 1, formatted, off;
-static bool failed;
+static bool failed, readonly;
 static char shown[1024]; /* the last label with more than a few words */
 static int lang;
 
 /* --- The test's steps ------------------------------------------------------------------------ */
 
-enum { DARK = 1000, CALL, LOW };
+enum { DARK = 1000, CALL, LOW, HASH };
 static const int *steps;
 
 void ui_port_bus_in(bool services) {
@@ -51,6 +53,10 @@ void ui_port_bus_in(bool services) {
 		modal = UI_SYS_LOW_BATTERY;
 	} else {
 		struct input_event ev = {.type = INPUT_PRESS, .role = (uint8_t)step, .key = (uint8_t)step};
+		if (step == HASH) {
+			ev.role = FW89_ROLE_NONE;
+			ev.key = FW89_KC_HASH;
+		}
 		assert(write(keys[1], &ev, sizeof(ev)) == sizeof(ev));
 		ev.type = INPUT_RELEASE;
 		assert(write(keys[1], &ev, sizeof(ev)) == sizeof(ev));
@@ -75,6 +81,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 
 bool fw89_storage_failed(void) {
 	return failed;
+}
+
+bool fw89_storage_readonly(void) {
+	return readonly;
 }
 
 int fw89_storage_format_cut(const char *point) {
@@ -149,9 +159,69 @@ void fw89_screen_rebuild(fw89_screen *s) {
 	(void)s;
 }
 
-int fw89_storage_reset(void) {
-	assert(!"nothing here erases the drives");
-	return -1;
+void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+	snprintf(buf, len, "%u MB", (unsigned)(bytes >> 20));
+}
+
+static uint32_t erased = 1, packed_to;
+static bool own_disk = true;
+static int fits_from; /* the first size the installed apps fit in */
+
+unsigned fw89_storage_splits(struct fw89_storage_split *out, unsigned max) {
+	assert(max >= 3);
+	for (unsigned i = 0; i < 3; i++)
+		out[i] = (struct fw89_storage_split){.border = 0x100 + i, .apps = (8 + 8 * i) << 20,
+		        .disk = (48 - 8 * i) << 20, 
+		        .current = i == 1 && own_disk, .preset = i == 1};
+	return 3;
+}
+
+int sdk_store_evacuate(uint32_t limit) {
+	packed_to = limit;
+	return 0;
+}
+
+int fw89_store_job_get(char *name, size_t nlen, unsigned *percent, const char **step) {
+	(void)name, (void)nlen, (void)percent, (void)step;
+	return 0;
+}
+
+int fw89_store_job_end(int *ret, char *why, size_t len) {
+	(void)why, (void)len;
+	*ret = packed_to < 0x100u + (uint32_t)fits_from ? -ENOSPC : 0;
+	return 0;
+}
+
+/* powerd, for the erase: a charged battery. */
+int __wrap_bus_call(struct bus *bus, enum bus_endpoint to, uint16_t type, const void *data, size_t len,
+        struct bus_msg *reply, int timeout_ms) {
+	(void)bus, (void)to, (void)type, (void)data, (void)len, (void)timeout_ms;
+	struct powerd_status st = {.battery.percent = 80};
+	*reply = (struct bus_msg){0};
+	memcpy(reply->data, &st, sizeof(st));
+	return sizeof(st);
+}
+
+int __wrap_bus_send(struct bus *bus, enum bus_endpoint to, uint16_t type, const void *data, size_t len) {
+	(void)bus, (void)to, (void)type, (void)data, (void)len;
+	return 0;
+}
+
+static uint32_t resized;
+static int room_from; /* the last size the files fit in */
+
+int fw89_storage_pack(uint32_t border) {
+	return border > 0x100u + (uint32_t)room_from ? -ENOSPC : 0;
+}
+
+int fw89_storage_resize(uint32_t border) {
+	resized = border;
+	return 0;
+}
+
+int fw89_storage_reset(uint32_t border) {
+	erased = border;
+	return 0;
 }
 
 void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_phase *phase) {
@@ -160,6 +230,10 @@ void fw89_storage_progress(unsigned *done, unsigned *total, enum fw89_storage_ph
 }
 
 void sdk_media_close_index(void) {
+}
+
+/* Not the PC's: on a busy one it takes minutes. */
+void sync(void) {
 }
 
 void mediad_stop(void) {
@@ -191,7 +265,6 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
 }
 
 int main(int argc, char **argv) {
-	(void)argv;
 	static uint16_t buf[64 * 64];
 	assert(pipe(keys) == 0 && fcntl(keys[0], F_SETFL, O_NONBLOCK) == 0);
 	lv_init();
@@ -200,14 +273,16 @@ int main(int argc, char **argv) {
 	lv_display_set_flush_cb(d, flush);
 	lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
 
-	/* /data did not open: said once at start, again after a call, and nothing is formatted. */
+	/* /data did not open, or takes no writes: said once at start, again after a call, and nothing is formatted. */
 	if (argc > 1) {
-		failed = true;
+		bool unopened = !strcmp(argv[1], "unopened");
+		failed = unopened;
+		readonly = !unopened;
 		cut = 0;
 		ask((const int[]){CALL, 0});
 		ui_call_shown = false;
 		ask((const int[]){DARK, FW89_ROLE_CENTER, FW89_ROLE_CENTER, 0});
-		assert(!strcmp(shown, ui_tr("settings.drive_unopened")));
+		assert(!strcmp(shown, ui_tr(unopened ? "settings.drive_unopened" : "settings.drive_readonly")));
 		assert(!formatted && !ui_cut_due());
 		return 0;
 	}
@@ -239,9 +314,49 @@ int main(int argc, char **argv) {
 	ui_format_prompt();
 	ui_call_shown = false;
 	modal = UI_SYS_NONE;
-	steps = (const int[]){DARK, FW89_ROLE_SOFT_LEFT, FW89_ROLE_SOFT_LEFT, CALL, 0};
+	steps = (const int[]){DARK, FW89_ROLE_SOFT_LEFT, FW89_ROLE_SOFT_LEFT, FW89_ROLE_SOFT_LEFT, CALL, 0};
 	ui_format_run(keys[0], 0, NULL);
 	assert(!*steps && !ui_format_pending() && !off);
+
+	/* The sizes: from the present one on, no further than the last, and back to them when what is
+	 * installed doesn't fit; the keys queued before # answer nothing. */
+	struct bus *bus = (struct bus *)keys;
+	ui_format_prompt();
+	ui_call_shown = false;
+	fits_from = 2;
+	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_RIGHT,
+	        FW89_ROLE_UP, FW89_ROLE_UP, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 1 && packed_to == 0x102 && erased == 0x102);
+	erased = 1;
+	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_END, 0};
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 1 && packed_to == 0x100 && erased == 1 && !ui_format_pending());
+
+	/* Drive sizes: the present size is no answer, the files that don't fit bring the choice back,
+	 * and what grows on the other side has the apps packed instead. */
+	erased = 1;
+	packed_to = 0;
+	room_from = 1;
+	ui_resize_prompt();
+	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_LEFT,
+	        FW89_ROLE_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	fits_from = 0;
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 2 && resized == 0x100 && packed_to == 0x100 && erased == 1);
+	room_from = 2;
+	ui_resize_prompt();
+	steps = (const int[]){FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	packed_to = 0;
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 3 && resized == 0x102 && !packed_to && erased == 1);
+	/* Not with the stock's volumes. */
+	own_disk = false;
+	resized = 0;
+	ui_resize_prompt();
+	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 3 && !resized && erased == 1 && !ui_format_pending());
 
 	/* Yes, on a lit screen. */
 	ui_cut_prompt();

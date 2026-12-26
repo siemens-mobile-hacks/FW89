@@ -12,7 +12,8 @@
  * library calls, IRQ and FIQ masked, the MMU and the D-cache off (everything is mapped one to one)
  * and the PMIC watchdog served by hal_pmic_wdt_poll_sram(): at a panic nothing else is certain.
  * Every store goes through hal_cfi_put(), which accepts EXIT only while cfi_exit_open() is set,
- * and only after this file's own check of the address.
+ * and only after this file's own check of the address. On the S75's Spansion dies the sector's
+ * volatile DYB takes the place of the block lock.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -35,6 +36,13 @@
 #define CMD_BUFFER_EXT   0xE8
 #define CMD_BUFFER_PERF  0xE9
 #define CMD_READ_ARRAY   0xFF
+#define CMD_RESET_AMD    0xF0
+
+#if FW89_IMAGE_HAS_S75 && !defined(CFI_S66)
+#define CRASH_AMD 1
+#else
+#define CRASH_AMD 0
+#endif
 
 #define PSR_IF          0xC0u
 #define SCTLR_MMU_DCACHE 0x5u
@@ -95,7 +103,10 @@ static inline __attribute__((always_inline)) bool in_log(
  * store between the clean and the switch would stay dirty in the cache and be lost.
  */
 static HAL_RAMFUNC void enter(struct session *s) {
-	uint32_t cpsr, sctlr, tmp;
+	uint32_t cpsr = 0, sctlr = 0;
+
+#ifdef __arm__
+	uint32_t tmp;
 
 	__asm__ volatile("mrs %0, cpsr\n"
 	                 "orr %2, %0, #0xC0\n"
@@ -112,6 +123,7 @@ static HAL_RAMFUNC void enter(struct session *s) {
 	                 : "=&r"(cpsr), "=&r"(sctlr), "=&r"(tmp)
 	                 : "I"(SCTLR_MMU_DCACHE)
 	                 : "cc", "memory");
+#endif
 	s->cpsr = cpsr;
 	s->sctlr = sctlr;
 	cfi_exit_open(s->start, s->size);
@@ -119,9 +131,10 @@ static HAL_RAMFUNC void enter(struct session *s) {
 
 /* Back as before: the D-cache was off meanwhile, so it starts empty. */
 static HAL_RAMFUNC int leave(struct session *s, int err) {
+	cfi_exit_open(0, 0);
+#ifdef __arm__
 	uint32_t zero = 0;
 
-	cfi_exit_open(0, 0);
 	__asm__ volatile("mcr p15, 0, %0, c7, c6, 0\n"
 	                 "mcr p15, 0, %1, c1, c0, 0\n"
 	                 "nop\n"
@@ -129,8 +142,11 @@ static HAL_RAMFUNC int leave(struct session *s, int err) {
 	                 :
 	                 : "r"(zero), "r"(s->sctlr)
 	                 : "memory");
+#endif
 	s->out->op_us = now_us() - s->t0;
+#ifdef __arm__
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(s->cpsr) : "memory");
+#endif
 	return err;
 }
 
@@ -172,15 +188,28 @@ static HAL_RAMFUNC int finish(struct session *s, uint8_t step, uint32_t addr, ui
 	return err ? fail(s, step, addr, err) : 0;
 }
 
+static inline __attribute__((always_inline)) bool amd(const struct hal_cfi_chip *c) {
+	return CRASH_AMD && c->cmdset == HAL_CFI_CMDSET_AMD;
+}
+
+HAL_RAMFUNC bool hal_cfi_exit_known(const struct hal_cfi_chip *c) {
+	if (!c)
+		return false;
+	if (c->cmdset == HAL_CFI_CMDSET_INTEL_EXT || c->cmdset == HAL_CFI_CMDSET_INTEL_PERF)
+		return true;
+	return amd(c) && fw89_board_is(FW89_PHONE_S75) && c->vendor == 1 && c->device == 0x227E &&
+	       c->device2 == 0x2230;
+}
+
 /*
- * The checks before anything reaches the bus: an Intel/ST chip that holds EXIT, the range inside
+ * The checks before anything reaches the bus: a known chip that holds EXIT, the range inside
  * one EXIT block, and no command sequence of the driver left half-way.
  */
 static HAL_RAMFUNC int check(struct session *s, uint32_t addr, uint32_t len, uint32_t *block,
         uint32_t *block_size) {
 	const struct hal_cfi_chip *c = s->chip;
 
-	if (!c || (c->cmdset != HAL_CFI_CMDSET_INTEL_EXT && c->cmdset != HAL_CFI_CMDSET_INTEL_PERF))
+	if (!hal_cfi_exit_known(c))
 		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_NOCHIP);
 	if (!s->size || s->start < c->base || s->size > c->size || s->start - c->base > c->size - s->size)
 		return fail(s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_NOCHIP);
@@ -194,6 +223,78 @@ static HAL_RAMFUNC int check(struct session *s, uint32_t addr, uint32_t len, uin
 	return 0;
 }
 
+#if CRASH_AMD
+/* wait_idle() of an AMD die. Array data doesn't toggle, and a failed operation is reset by the look.
+ * No bank gets a reset before the last one is ready. */
+static HAL_RAMFUNC int amd_wait_idle(struct session *s, uint32_t busy_us, uint32_t t0) {
+	const struct hal_cfi_chip *c = s->chip;
+	/* A sector erase alone takes a second. */
+	uint32_t most = 2000u * c->erase_ms;
+
+	if (most < busy_us)
+		most = busy_us;
+	for (unsigned reset = 0; reset < 2; reset++) {
+		for (uint32_t i = 0; i < c->part[0].count; i++) {
+			uint32_t bank = c->base + c->part[0].offset + i * c->part[0].size;
+			if (reset) {
+				hal_cfi_put(bank, CMD_RESET_AMD);
+				continue;
+			}
+			while (cfi_amd_poll(bank, bank, true) == 1) {
+				if (now_us() - t0 > most) {
+					s->out->wait_us = now_us() - t0;
+					return fail(s, HAL_CFI_CRASH_WAIT, bank, HAL_CFI_ERR_BUSY);
+				}
+				serve(s);
+			}
+		}
+	}
+	s->out->wait_us = now_us() - t0;
+	return 0;
+}
+
+static HAL_RAMFUNC int amd_program_words(
+        struct session *s, uint32_t sector, uint32_t addr, const uint8_t *src, uint32_t len) {
+	uint32_t most = 2 * s->chip->word_max_us;
+
+	if (most < MIN_PROGRAM_US)
+		most = MIN_PROGRAM_US;
+	for (uint32_t off = 0; off < len; off += 2) {
+		uint16_t v = (uint16_t)(src[off] | src[off + 1] << 8);
+		if (cfi_get(addr + off) == v)
+			continue;
+		cfi_amd_program_word_start(sector, addr + off, v);
+		uint32_t t0 = now_us();
+		int r;
+		while ((r = cfi_amd_poll(sector, addr + off, false)) == 1) {
+			if (now_us() - t0 > most) {
+				hal_cfi_put(sector, CMD_RESET_AMD);
+				r = HAL_CFI_ERR_TIMEOUT;
+				break;
+			}
+			serve(s);
+		}
+		if (r)
+			return fail(s, HAL_CFI_CRASH_PROGRAM, addr + off, r);
+	}
+	return 0;
+}
+
+/* The sector's DYB as it was before, whatever the program did. */
+static HAL_RAMFUNC int amd_program(
+        struct session *s, uint32_t sector, uint32_t addr, const uint8_t *src, uint32_t len) {
+	bool protected = cfi_amd_protected(sector);
+	int err = protected ? cfi_exit_dyb(s->chip, sector, false) : 0;
+
+	if (err)
+		fail(s, HAL_CFI_CRASH_UNLOCK, sector, err);
+	else
+		err = amd_program_words(s, sector, addr, src, len);
+	int lerr = protected ? cfi_exit_dyb(s->chip, sector, true) : 0;
+	return !err && lerr ? fail(s, HAL_CFI_CRASH_LOCK, sector, lerr) : err;
+}
+#endif
+
 /*
  * Waits until no partition of the chip is busy, then puts each into read-array mode. Outside a
  * panic an operation of the NOR driver still running (its thread polls the status) is refused
@@ -205,6 +306,10 @@ static HAL_RAMFUNC int wait_idle(struct session *s, uint32_t busy_us) {
 
 	if (!s->panic && hal_cfi_busy())
 		return fail(s, HAL_CFI_CRASH_WAIT, c->base, HAL_CFI_ERR_BUSY);
+#if CRASH_AMD
+	if (amd(c))
+		return amd_wait_idle(s, busy_us, t0);
+#endif
 
 	for (unsigned r = 0; r < c->nparts && r < HAL_CFI_MAX_REGIONS; r++) {
 		for (uint32_t i = 0; i < c->part[r].count; i++) {
@@ -338,6 +443,8 @@ HAL_RAMFUNC int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t 
 
 	session_init(&s, chip, out, panic);
 	int err = check(&s, addr, len, &block, &block_size);
+	if (!err && !words && amd(chip))
+		err = fail(&s, HAL_CFI_CRASH_CHECK, addr, HAL_CFI_ERR_PARAM);
 	if (!err && !words) {
 		uint32_t buf = chip->buffer_size;
 		span = (len + buf - 1) & ~(buf - 1);
@@ -354,6 +461,14 @@ HAL_RAMFUNC int hal_cfi_crash_program(const struct hal_cfi_chip *chip, uint32_t 
 	err = wait_idle(&s, busy_us);
 	if (!err)
 		err = programmable(&s, addr, p, len, span, words);
+#if CRASH_AMD
+	if (!err && amd(chip)) {
+		err = amd_program(&s, block, addr, p, len);
+		if (!err)
+			err = verify(&s, addr, p, len);
+		return leave(&s, err);
+	}
+#endif
 	if (!err)
 		err = lock_command(&s, block, CMD_CONFIRM);
 	if (!err) {
@@ -378,7 +493,7 @@ int hal_cfi_exit_erase(const struct hal_cfi_chip *chip) {
 	int err = 0;
 
 	region(&start, &len);
-	if (!len)
+	if (!len || !hal_cfi_exit_known(chip))
 		return HAL_CFI_ERR_REFUSED;
 	cfi_exit_open(start, len);
 	for (uint32_t a = start; !err && a - start < len; a = block + size) {
@@ -387,9 +502,18 @@ int hal_cfi_exit_erase(const struct hal_cfi_chip *chip) {
 			break;
 		}
 		err = hal_cfi_unlock(chip, block);
+#if CRASH_AMD
+		bool reprotect = err == HAL_CFI_ERR_LOCKED && amd(chip);
+		if (reprotect)
+			err = cfi_exit_dyb(chip, block, false);
+#endif
 		if (!err)
 			err = hal_cfi_erase(chip, block);
 		int lerr = hal_cfi_lock(chip, block);
+#if CRASH_AMD
+		if (reprotect)
+			lerr = cfi_exit_dyb(chip, block, true);
+#endif
 		if (!err)
 			err = lerr;
 	}

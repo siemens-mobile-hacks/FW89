@@ -413,8 +413,8 @@ void memprot_unmap(uint32_t va, size_t size) {
 	__asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(0) : "memory");
 }
 
-/* Flash memprot_flash_cache() made cached at run time (the SGOLD's apps area, once the storage
- * knows the layout): a code bank from then on. */
+/* Flash memprot_flash_cache() made cached at run time (the apps area, once the storage knows where
+ * it lies): a code bank from then on. */
 #define CACHED_FLASH 4
 static struct {
 	uint32_t start, end;
@@ -474,7 +474,7 @@ static void merge_same(uint32_t va) {
 	g_l2dyn_used &= ~(1u << idx);
 }
 
-/* Flash mapped uncached (the SGOLD's data banks, where its apps area lies): already writable. */
+/* Flash mapped uncached (the data banks, where an apps area may lie): already writable. */
 static bool in_uncached_flash(uint32_t va, uint32_t size) {
 	for (size_t i = 0; i < g_pmb887x_nmap; i++) {
 		const struct pmb887x_map *m = &g_pmb887x_map[i];
@@ -531,6 +531,44 @@ void memprot_flash_close(uint32_t addr, size_t size) {
 	flash_pages(addr, size, false);
 }
 
+/* Pages of flash in a data bank: cached and read-only, or uncached and writable again. Whole MiB
+ * change their section, so that only the range's two ends may need a page table. */
+static int recache(uint32_t addr, uint32_t size, bool cached) {
+	irqstate_t flags = up_irq_save();
+	unsigned need = 0, free = 0;
+	for (uint32_t va = addr; va < addr + size; va = (va | (SECTION_SIZE - 1)) + 1)
+		need += (g_l1[va >> 20] & PMD_TYPE_MASK) == PMD_TYPE_SECT &&
+		        ((va & (SECTION_SIZE - 1)) || addr + size - va < SECTION_SIZE);
+	for (unsigned i = 0; i < L2_DYN; i++)
+		free += !(g_l2dyn_used & (1u << i));
+	if (need > free) {
+		up_irq_restore(flags);
+		return -ENOMEM;
+	}
+	dacr(DACR_MANAGER);
+	for (uint32_t va = addr; va < addr + size;) {
+		uint32_t *l1 = &g_l1[va >> 20];
+		if (!(va & (SECTION_SIZE - 1)) && addr + size - va >= SECTION_SIZE &&
+		        (*l1 & PMD_TYPE_MASK) == PMD_TYPE_SECT) {
+			*l1 = va | section_flags(cached ? PMB887X_ROM_CACHED : PMB887X_RAM_UNCACHED);
+			clean_line(l1);
+			va += SECTION_SIZE;
+			continue;
+		}
+		uint32_t *pte = &split(va)[(va >> 12) & 0xFF];
+		*pte = va | page_flags(cached ? PMB887X_ROM_CACHED : PMB887X_RAM_UNCACHED);
+		clean_line(pte);
+		va += PAGE_SIZE;
+		if (!(va & (SECTION_SIZE - 1)) || va == addr + size)
+			merge_same(va - PAGE_SIZE);
+	}
+	drain_and_flush_tlb();
+	dacr(DACR_CLIENT);
+	up_irq_restore(flags);
+	invalidate_lines(addr, size);
+	return 0;
+}
+
 int memprot_flash_cache(uint32_t addr, size_t size) {
 	if (!size || ((addr | size) & (PAGE_SIZE - 1)) || addr + size < addr)
 		return -EINVAL;
@@ -542,32 +580,28 @@ int memprot_flash_cache(uint32_t addr, size_t size) {
 		slot++;
 	if (slot == CACHED_FLASH)
 		return -ENOMEM;
-	irqstate_t flags = up_irq_save();
-	unsigned need = 0, free = 0;
-	for (uint32_t mib = addr >> 20; mib <= (addr + size - 1) >> 20; mib++)
-		need += (g_l1[mib] & PMD_TYPE_MASK) == PMD_TYPE_SECT;
-	for (unsigned i = 0; i < L2_DYN; i++)
-		free += !(g_l2dyn_used & (1u << i));
-	if (need > free) {
-		up_irq_restore(flags);
-		return -ENOMEM;
-	}
-	dacr(DACR_MANAGER);
-	for (uint32_t off = 0; off < size; off += PAGE_SIZE) {
-		uint32_t *l2 = split(addr + off);
-		uint32_t *pte = &l2[((addr + off) >> 12) & 0xFF];
-		*pte = (*pte & PTE_SMALL_TEX_MASK) | PTE_TYPE_SMALL | PTE_CACHEABLE | PTE_BUFFERABLE |
-		       PTE_SMALL_AP_UNO_SRO;
-		clean_line(pte);
-	}
-	for (uint32_t mib = addr >> 20; mib <= (addr + size - 1) >> 20; mib++)
-		merge_same(mib << 20);
+	int ret = recache(addr, size, true);
+	if (ret)
+		return ret;
 	g_cached_flash[slot].start = addr;
 	g_cached_flash[slot].end = addr + size;
-	drain_and_flush_tlb();
-	dacr(DACR_CLIENT);
-	up_irq_restore(flags);
-	invalidate_lines(addr, size);
+	return 0;
+}
+
+int memprot_flash_uncache(uint32_t addr, size_t size) {
+	if (!size || ((addr | size) & (PAGE_SIZE - 1)) || !in_cached_flash(addr, size))
+		return -EINVAL;
+	unsigned slot = 0;
+	while (addr < g_cached_flash[slot].start || addr >= g_cached_flash[slot].end)
+		slot++;
+	if (addr + size != g_cached_flash[slot].end)
+		return -EINVAL;
+	int ret = recache(addr, size, false);
+	if (ret)
+		return ret;
+	g_cached_flash[slot].end = addr;
+	if (addr == g_cached_flash[slot].start)
+		g_cached_flash[slot].start = g_cached_flash[slot].end = 0;
 	return 0;
 }
 

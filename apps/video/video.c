@@ -1461,6 +1461,16 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 	return -1;
 }
 
+/* The play/pause key, on any of its screens (ui/appmgr/appmgr.c asks here first). */
+static bool video_key(fw89_app *app, const struct fw89_key *k) {
+	struct player *p = player_of(app);
+	if (k->role != FW89_ROLE_PLAY_PAUSE || !(p->fv || can_retry(p)))
+		return false;
+	if (k->type == FW89_KEY_PRESS)
+		play_pause(p);
+	return true;
+}
+
 const struct fw89_app_def fw89_app_video = {.id = "video",
         .name = "video.name",
         .status = "video.status",
@@ -1469,6 +1479,7 @@ const struct fw89_app_def fw89_app_video = {.id = "video",
         .resume = video_resume,
         .pause = video_pause_app,
         .destroy = video_destroy,
+        .key = video_key,
         .open = video_open_arg,
         .menu_hidden = true,
         .command = video_command};

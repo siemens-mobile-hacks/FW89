@@ -209,6 +209,13 @@ class Overlay(Base):
              (r'^start = 0xA1000000\nsize = 0x800000', 'start = 0xA1000000\nsize = 0x1800000'),
              (r'^start = 0xA1800000\nsize = 0x2740000', 'start = 0xA2800000\nsize = 0x1740000')),
             ('unknown kind "ffs"', 'el71', (r'^kind = "data"', 'kind = "ffs"')),
+            ('apps_min and apps_max must be erase block addresses', 'el71',
+             (r'^apps_max = 0xA2000000', 'apps_max = 0xA2020000')),
+            ('must lie around the start of the data region', 'el71',
+             (r'^apps_max = 0xA2000000', 'apps_max = 0xA1000000')),
+            ('must lie around the start of the data region', 's75',
+             (r'^apps_min = 0xA1000000', 'apps_min = 0xA0800000')),
+            ('"flash.apps_min" must be an integer', 's75', (r'^apps_min = 0xA1000000\n', '')),
             ('the fw region must start at A0080000', 'el71',
              (r'^start = 0xA0040000\nsize = 0x40000', 'start = 0xA0040000\nsize = 0x80000'),
              (r'^start = 0xA0080000\nsize = 0x780000', 'start = 0xA00C0000\nsize = 0x740000')),
@@ -244,12 +251,16 @@ class Overlay(Base):
                      (r'^driver = "jbt6k71"', 'driver = "ssd1286"'))
         self.refused('panel.driver "st7735" is unknown', 'el71',
                      (r'^driver = "jbt6k71"', 'driver = "st7735"'))
-        self.refused('panel.width = 176 but the bsp\'s LCD0 has 240', 'el71',
-                     (r'^backlight = "pmic"', 'backlight = "pmic"\nwidth = 176'))
-        self.refused('panel.width is needed', 's75', (r'^width = 132.*\n', ''))
+        self.refused('panel.driver "ssd1286" isn\'t the bsp board\'s LCD0 type "pcf8882"', 's75',
+                     (r'^other_drivers = .*\n', ''))
+        self.refused('"panel.other_drivers" must be a list of drivers', 's75',
+                     (r'^other_drivers = .*', 'other_drivers = ["st7735"]'))
+        self.refused('panel.rotation = 90 but the bsp\'s LCD0 has 180', 'el71',
+                     (r'^backlight = "pmic"', 'backlight = "pmic"\nrotation = 90'))
+        self.refused('"panel.width" must be an integer', 's75', (r'^width = 132.*\n', ''))
         self.refused('panel.backlight "pwm" is unknown', 'el71',
                      (r'^backlight = "pmic"', 'backlight = "pwm"'))
-        self.refused('dsp.mask 0x0800 isn\'t the bsp board\'s DSP rom_version 0x0801', 'el71',
+        self.refused('dsp.mask 0x0800 isn\'t the bsp board\'s DSP ROM version 0x0801', 'el71',
                      (r'^mask = 0x0801', 'mask = 0x0800'))
         self.refused('adc.battery: M_2 is a resistor, not a resistor_divider', 'el71',
                      (r'^battery = "M_1"', 'battery = "M_2"'))
@@ -362,7 +373,7 @@ class BspReader(Base):
 
     def test_extends_chain(self):
         data = self.write_bsp({
-            'include/base.toml': '[board]\ncpu.type = "pmb8876"\n[x]\na = 1\nb = 1\n',
+            'include/base.toml': '[board]\nplatform = "siemens"\n[x]\na = 1\nb = 1\n',
             'mid.toml': '[board]\nextends = "include/base.toml"\n[x]\nb = 2\n',
             'top.toml': '[board]\nextends = "mid.toml"\nmodel = "T"\n[x]\nc = 3\n',
         })
@@ -373,7 +384,7 @@ class BspReader(Base):
     def test_mixins(self):
         # Each file's mixins merge after its base and before the file itself (BoardMetadata.pm).
         data = self.write_bsp({
-            'include/base.toml': '[board]\ncpu.type = "pmb8876"\n[x]\na = 1\nb = 1\n',
+            'include/base.toml': '[board]\nplatform = "siemens"\n[x]\na = 1\nb = 1\n',
             'include/mixins/m.toml': '[x]\nb = 2\nc = 2\n',
             'top.toml': '[board]\nextends = "include/base.toml"\nmixins = ["include/mixins/m.toml"]\n'
                         '[x]\nc = 3\n',

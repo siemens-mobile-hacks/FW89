@@ -63,6 +63,7 @@
 #include <platform/logring.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
+#include <platform/rtc.h>
 #if LOGS_EXIT
 #include <board.h>
 #include <hal/cfi.h>
@@ -87,11 +88,13 @@
 #define BATCH_BYTES  4096u
 #define BATCH_MS     30000u
 #define POLL_MS      1000u
+#define KEYS_MS      3000u /* no write so soon after a key: on a full /data it holds up the UI for seconds */
 #define CRASH_KEEP   4u
 #define CRASH_BEFORE 2048u /* ring bytes before the panic */
 #define CRASH_DUMP   6144u /* and from it: NuttX's dump */
 #define CRASH_STACK  128u  /* words from sp */
 #define CRASH_TRIES  3u
+#define TAIL_BYTES   2048 /* of the last run's log: from its "powerd: sync" on, and more */
 #define CRASH_SETTLE 500u  /* ms for the dump of a thread that asserted */
 #define UNLOGGED_MAX 4
 #define LAST_WORDS_PRIO 219 /* above powerd, below the watchdog */
@@ -126,14 +129,19 @@ static volatile uint32_t g_pos;           /* the writer's position in the ring *
 static volatile uint32_t g_pending_since; /* uptime ms of the oldest line not yet written */
 static volatile bool g_last_words;        /* platform_log_last_words(): no waiting for a batch */
 static pid_t g_writer;
+static volatile uint32_t g_key_ms;        /* uptime of the last key, 0: none yet */
 static volatile int g_quiet;              /* platform_log_quiet() holds */
 static volatile pid_t g_unlogged[UNLOGGED_MAX];
 static mutex_t g_lock = NXMUTEX_INITIALIZER;
+#if LOGS_EXIT
+static mutex_t g_exit_lock = NXMUTEX_INITIALIZER; /* the start's work on EXIT, which can erase it, and its readers */
+#endif
 /* Posted by the feed when the writer has something new to decide: the first line pending (its
    batch deadline starts), a batch's worth, or a held ring nearly full; when a hold ends; and by
    an assertion in a thread, for its report. */
 static sem_t g_wake = SEM_INITIALIZER(0);
 static bool g_started, g_dir_ok, g_failed_said;
+static bool g_tail_read;          /* last_run() has looked */
 static bool g_switch_read;        /* OFF_FILE looked for, /data being mounted */
 static volatile bool g_off;       /* platform_log_set() */
 static volatile bool g_crash_feed; /* off, but a crash's dump goes through the ring */
@@ -207,6 +215,8 @@ int platform_log_dir(void) {
 		return -errno;
 	if (sf.f_type != DATA_FS_MAGIC)
 		return -ENODEV;
+	if (sf.f_fsid.val[1])
+		return -EROFS;
 	if (stat(PLATFORM_LOG_DIR, &st) == 0)
 		return S_ISDIR(st.st_mode) ? 0 : -ENOTDIR;
 	if ((mkdir(FW89_VAR, 0777) < 0 && errno != EEXIST) ||
@@ -254,6 +264,27 @@ static int card_log_dir(void) {
 	return 0;
 }
 
+/* Once a start, before its first line is written: says so when the log of the run before ends
+   without a switch-off. A crash that can't reach EXIT, the watchdog and a lost battery leave
+   nothing else. */
+static void last_run(const char *path) {
+	int fd = open(path, O_RDONLY);
+	uint32_t up_ms;
+
+	if (fd < 0)
+		return;
+	if (lseek(fd, -TAIL_BYTES, SEEK_END) < 0)
+		lseek(fd, 0, SEEK_SET);
+	ssize_t n = read(fd, g_text, sizeof(g_text));
+	close(fd);
+	if (n > 0 && logtail_read(g_text, (size_t)n, &up_ms) == LOGTAIL_CUT)
+		syslog(LOG_WARNING,
+		        "logs: the last run ended without a switch-off, its last line is from up=%lu.%03lu "
+		        "and up to %lu s after it are lost\n",
+		        (unsigned long)(up_ms / 1000), (unsigned long)(up_ms % 1000),
+		        (unsigned long)(BATCH_MS / 1000));
+}
+
 /* dmesg.log on /data, or on the card while /data is not a mounted sieffs (D113's amendment):
    asked at every append, so the log goes back to /data as soon as it mounts. */
 static int open_dmesg(void) {
@@ -271,14 +302,18 @@ static int open_dmesg(void) {
 	int target = ret < 0 ? TO_CARD : TO_DATA;
 	if (target != g_target) {
 		if (target == TO_CARD)
-			syslog(LOG_WARNING, "logs: /data is not mounted: dmesg.log goes to " FW89_CARD_LOGS
-			        " until it is\n");
+			syslog(LOG_WARNING, "logs: /data is %s: dmesg.log goes to " FW89_CARD_LOGS "\n",
+			        ret == -EROFS ? "read-only" : "not mounted");
 		else if (g_target == TO_CARD)
 			syslog(LOG_INFO, "logs: /data mounted: dmesg.log back in " PLATFORM_LOG_DIR
 			        " (the lines before are in " FW89_CARD_LOGS ")\n");
 		g_target = target;
 	}
 	snprintf(path, sizeof(path), "%s" DMESG_NAME, dir);
+	if (target == TO_DATA && !g_tail_read) {
+		g_tail_read = true;
+		last_run(path);
+	}
 	if (stat(path, &st) == 0 && st.st_size >= DMESG_MAX) {
 		snprintf(old, sizeof(old), "%s" DMESG_OLD, dir);
 		unlink(old);
@@ -298,7 +333,10 @@ static void drop_pending(void) {
 static void read_switch(void) {
 	struct stat st;
 
-	if (g_switch_read || platform_log_dir() < 0)
+	if (g_switch_read)
+		return;
+	int dir = platform_log_dir();
+	if (dir < 0 && dir != -EROFS)
 		return;
 	g_switch_read = true;
 	if (stat(OFF_FILE, &st) == 0)
@@ -492,7 +530,9 @@ static uint32_t header32(unsigned off) {
 static void exit_info(const char *info[SIESEXIT_INFO_STRINGS]) {
 	static char version[24], git[24], built[24];
 	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-	static const char date[] = __DATE__, time[] = __TIME__;
+	/* In the image's first block with ui/sdk/build.c's. */
+	static const char date[] __attribute__((section(".fw89.build"))) = __DATE__;
+	static const char time[] __attribute__((section(".fw89.build"))) = __TIME__;
 	uint32_t v = header32(0x48), flags = _fw89_header[0x50];
 	int month = 0;
 
@@ -798,7 +838,7 @@ static void exit_boot(void) {
 	uint32_t up_ms, rt_s;
 	const char *info[SIESEXIT_INFO_STRINGS];
 	struct exitlog_boot b;
-	uint8_t *buf = malloc(SIESEXIT_COMPACT_BUF);
+	uint8_t *buf = malloc(EXITLOG_BUF);
 
 	stamps(&up_ms, &rt_s);
 #if LOGS_SGOLD
@@ -813,7 +853,7 @@ static void exit_boot(void) {
 	turnoff.counter = up_ms;
 	exit_info(info);
 	ret = buf ? exitlog_boot_finish(&x.f, &s, info, turnoff_read ? &turnoff : NULL,
-	                    sizeof(struct crash_record), buf, SIESEXIT_COMPACT_BUF, &b)
+	                    sizeof(struct crash_record), buf, EXITLOG_BUF, &b)
 	          : -ENOMEM;
 	free(buf);
 	if (ret == -ENOMEM) {
@@ -828,6 +868,84 @@ static void exit_boot(void) {
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
 	        b.compacted == 1 ? "compacted" : b.compacted == 0 ? "not compacted" : "compaction failed",
 	        (unsigned long)b.free);
+}
+
+int platform_exit_newest(uint32_t *ids, unsigned max) {
+	struct exitflash x;
+
+	nxmutex_lock(&g_exit_lock);
+	int ret = exitflash_open(&x, false) < 0 ? -ENODEV : exitlog_newest(&x.f, ids, max);
+	nxmutex_unlock(&g_exit_lock);
+	return ret == SIESEXIT_ERR_IO ? -EIO : ret;
+}
+
+static size_t raw_text(const uint8_t *raw, uint32_t n, char *text, size_t size) {
+	struct logfmt f;
+	size_t at = 0;
+
+	logfmt_resync(&f);
+	for (size_t off = 0; off < n && size - at > LOGFMT_STAMP_MAX + 1;) {
+		size_t used;
+		at += logfmt_run(&f, raw + off, n - off, text + at, size - at - 1, &used);
+		if (!used)
+			break;
+		off += used;
+	}
+	text[at] = 0;
+	return at;
+}
+
+/* A FW89 crash's report, which its part records after the exit record hold: where, the lines
+   before and NuttX's dump, as in crash-<n>.log. */
+static void report_text(siesexit_flash *f, uint16_t seq, char *text, size_t size) {
+	struct crash_record *c = malloc(sizeof(*c));
+	struct siesexit_scan s;
+	uint32_t len = 0;
+	int ret = !c ? SIESEXIT_ERR_NOSPC : siesexit_scan(f, &s);
+
+	if (ret == 0)
+		ret = siesexit_read_payload(f, &s, EXITLOG_KIND, seq, c, sizeof(*c), &len);
+	if (ret == 0 && (len != sizeof(*c) || !crash_valid(c)))
+		ret = SIESEXIT_ERR_CRC;
+	if (ret < 0) {
+		snprintf(text, size, "\n%s\n", exit_why(ret));
+	} else {
+		int n = snprintf(text, size, "\ntask: %.*s\nwhere: %.*s\n\nlast lines:\n",
+		        (int)sizeof(c->task), c->task, (int)sizeof(c->where), c->where);
+		size_t at = (size_t)n < size ? (size_t)n : size - 1;
+		at += raw_text(c->before, c->before_len, text + at, size - at);
+		n = snprintf(text + at, size - at, "\ndump:\n");
+		at += (size_t)n < size - at ? (size_t)n : size - at - 1;
+		raw_text(c->dump, c->dump_len, text + at, size - at);
+	}
+	free(c);
+}
+
+int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	struct exitflash x;
+	struct siesexit_exit e;
+	uint16_t seq;
+	int ret = -ENODEV;
+
+	nxmutex_lock(&g_exit_lock);
+	if (exitflash_open(&x, false) == 0) {
+		int n = siesexit_read_exit(&x.f, id, &e, &seq);
+		ret = n < 0 ? -EIO : e.type != SIESEXIT_TYPE_TURNOFF;
+		if (n == 0 && time)
+			*time = e.time;
+		if (n == 0 && name)
+			exitlog_name(&e, name, name_size);
+		if (n == 0 && text) {
+			n = exitlog_text(&x.f, id, text, text_size);
+			if (n < 0)
+				ret = -EIO;
+			else if (ret == 1)
+				report_text(&x.f, seq, text + n, text_size - (size_t)n);
+		}
+	}
+	nxmutex_unlock(&g_exit_lock);
+	return ret;
 }
 
 #endif
@@ -869,6 +987,16 @@ static bool crash_settling(void) {
 	       uptime_ms() - g_crash.up_ms < CRASH_SETTLE && nxsched_get_tcb(g_crash.pid);
 }
 
+void fw89_logs_key(void) {
+	g_key_ms = uptime_ms() | 1u;
+}
+
+/* How long until KEYS_MS after the last key. */
+static uint32_t keys_rest(uint32_t now) {
+	uint32_t key = g_key_ms, since = now - (key & ~1u);
+	return key && since < KEYS_MS ? KEYS_MS - since : 0;
+}
+
 static int writer(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -878,10 +1006,13 @@ static int writer(int argc, char *argv[]) {
 		nxmutex_lock(&g_lock);
 		read_switch();
 #if LOGS_EXIT
-		if (!flash_done && (g_dir_ok || platform_log_dir() == 0)) {
-			g_dir_ok = true;
+		int dir = flash_done || g_dir_ok ? 0 : platform_log_dir();
+		if (!flash_done && (dir == 0 || dir == -EROFS)) {
+			g_dir_ok = dir == 0;
 			flash_done = true;
+			nxmutex_lock(&g_exit_lock);
 			exit_boot();
+			nxmutex_unlock(&g_exit_lock);
 		}
 #else
 		(void)flash_done;
@@ -892,7 +1023,8 @@ static int writer(int argc, char *argv[]) {
 		uint32_t now = uptime_ms();
 		uint32_t pending = g_ring.head - g_pos;
 		/* Held: write only before the ring would overwrite unwritten lines. */
-		bool due = g_quiet > 0 ? pending >= RING_SIZE - BATCH_BYTES
+		uint32_t keys = keys_rest(now);
+		bool due = g_quiet > 0 || keys ? pending >= RING_SIZE - BATCH_BYTES
 		                       : pending >= BATCH_BYTES || now - g_pending_since >= BATCH_MS;
 		due |= g_last_words;
 		int ret = 0;
@@ -918,7 +1050,7 @@ static int writer(int argc, char *argv[]) {
 			wait = BATCH_MS;
 		else if (pending && g_quiet <= 0) {
 			uint32_t age = uptime_ms() - g_pending_since;
-			wait = age >= BATCH_MS ? POLL_MS : BATCH_MS - age;
+			wait = keys ? keys : age >= BATCH_MS ? POLL_MS : BATCH_MS - age;
 		}
 		if (wait == UINT32_MAX)
 			nxsem_wait_uninterruptible(&g_wake);
@@ -942,8 +1074,26 @@ void platform_log_last_words(void) {
 	nxsem_post(&g_wake);
 }
 
+#ifdef CONFIG_RTC
+/* After the battery was out the clock goes on from the log's last write. It still counts as never
+ * set (rtc_state()). */
+static void clock_restore(void) {
+	struct stat st;
+
+	if (rtc_state() != RTC_STATE_RESET || stat(PLATFORM_LOG_DIR DMESG_NAME, &st) < 0 ||
+	        st.st_mtime <= time(NULL))
+		return;
+	rtc_next_is_guess();
+	clock_settime(CLOCK_REALTIME, &(struct timespec){.tv_sec = st.st_mtime});
+	syslog(LOG_WARNING, "rtc: the time was lost, on from the log's last write\n");
+}
+#endif
+
 void fw89_logs_initialize(void) {
 	logfmt_resync(&g_fmt);
+#ifdef CONFIG_RTC
+	clock_restore();
+#endif
 	panic_notifier_chain_register(&g_panic_nb);
 	int ret = kthread_create("logs", 60, 8192, writer, NULL);
 	if (ret < 0) {

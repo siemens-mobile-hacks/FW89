@@ -42,7 +42,10 @@ FW89's files (MIT), in fw89/:
   points of the parts left out, which end a decode with JERR_BAD_PRECISION or JERR_NOT_COMPILED.
 - fw89_jpeg.cmake: the library (fw89_jpeg), included by services/mediad and services/java.
 
-Local changes to upstream's files: none.
+Local changes to upstream's files, each marked "FW89:" (doc/pictures.md, "What makes them fast"):
+- jpegint.h, jdmaster.c: master->plain_chroma, set by fw89_jpeg_plain_chroma().
+- jdcoefct.c: decompress_onepass clears only the DC coefficients at 1/8 scale.
+- jdhuff.c: decode_mcu_fast skips unneeded AC coefficients in one step.
 
 Build: ARM code at -O2 on the phone (smaller than Thumb-1 for this code, 97 KB of objects at
 -O2 against 127 KB as Thumb at -Os, before the linker drops what is unused), NO_GETENV.

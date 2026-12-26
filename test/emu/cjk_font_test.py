@@ -138,7 +138,7 @@ def main():
                 time.sleep(0.5)
             check(during is not None and font is not None and during[1] != font[1] and
                   during[3] == font[3], f'write: boxes during the install ({during})')
-            check(bool(wait(r'documents installed', start, 120)), 'write: the install ends')
+            check(bool(wait(r'terminal\| documents installed', start, 120)), 'write: the install ends')
             check(bool(wait(r'ui: CJK font open', start, 10)), 'write: the package opens again')
             after = state()
             check(after == font, f'write: the font is back ({after})')

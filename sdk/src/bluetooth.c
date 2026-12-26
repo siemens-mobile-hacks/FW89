@@ -4,6 +4,7 @@
 #include <string.h>
 
 #ifdef FW89_SDK_BLUETOOTH
+#include <audiod/headset.h>
 #include <bluetooth/service.h>
 
 _Static_assert((int)FW89_BT_HEADPHONES == (int)BT_HEADPHONES, "Bluetooth profiles");
@@ -98,6 +99,7 @@ int fw89_bluetooth_connect(const char *address, const char *pin) {
 
 int fw89_bluetooth_disconnect(void) {
 #ifdef FW89_SDK_BLUETOOTH
+	audiod_headset_asked(NULL, 0);
 	return bluetooth_disconnect();
 #else
 	return -ENOTSUP;
@@ -225,6 +227,8 @@ void fw89_bluetooth_details(struct fw89_bluetooth_details *out) {
 
 int fw89_bluetooth_start(const char *address, unsigned mode, const char *path, unsigned session) {
 #ifdef FW89_SDK_BLUETOOTH
+	/* The music waits for a headset that is connected again for another codec. */
+	audiod_headset_asked(address, mode == FW89_BT_HEADPHONES ? session : 0);
 	return bluetooth_start(address, mode, path, session);
 #else
 	(void)address;

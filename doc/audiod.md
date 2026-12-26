@@ -57,6 +57,7 @@ Events on `BUS_TOPIC_PLAYBACK`:
 | `AUDIOD_EVT_TRACK` | 0x0441 | a track starts playing, with its format and rates |
 | `AUDIOD_EVT_ERROR` | 0x0442 | error code, stage, source and track number |
 | `AUDIOD_EVT_END` | 0x0443 | end of a track |
+| `AUDIOD_EVT_VOLUME` | 0x0444 | the level a Bluetooth headset's own keys set (`remote` in `AUDIOD_REQ_VOLUME`); the UI shows it as it does for the phone's keys |
 
 **Errors.** The UI gets every error as an event, but only a file opened for current playback shows
 the file warning. A failed preload leaves the current song playing, and mediad can retry the next
@@ -76,10 +77,8 @@ The debug line `audio: error ... source=... where=... track=...` omits filenames
 | 4 | in-memory MIDI | read |
 | 5 | audio output | |
 
-**Settings** (namespace `audio`): volume, the calls' volume (0: the phone's default), EQ preset, custom gains, pause on unplug, and the path and
-position of the current track. The position is saved every 30 s while playing, and on open,
-pause, stop and a pause on unplug. audiod doesn't reopen the track at boot: the player app reads
-`resume_path` and `resume_ms` back and opens it paused at that position if it wants to.
+**Settings** (namespace `audio`): volume, the calls' volume (0: the phone's default), EQ preset, custom gains and pause on unplug. The
+place in the current track is mediad's, with its queue ([doc/mediad.md](mediad.md)).
 
 **Console:** `fw89 audio` (services/init/src/audio_cmd.c) drives all of it: `status`,
 `stats [reset]`, `play|open|next PATH [MS]`, `resume` (play), `pause`, `stop`, `seek MS`, `vol N`,
@@ -180,6 +179,7 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
 |---|---:|---:|---|
 | output | 180 | 4 KB | takes blocks from the PCM ring, EQ, beeps and gain, `dsp_pcm_write()` |
 | reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
+| Bluetooth | 165 (100) | 32 KB | the link's worker (services/bluetooth): sends the sound to a headset, 165 while it does |
 | decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (`dec_open()` and `dec_seek()` need the decoders' stack) |
 | UI | 100 | | |
@@ -231,10 +231,15 @@ resampling count in full. The reported decode time is elapsed time, waits includ
   can still hold the DSP route and make the next start fail with -EBUSY. A Bluetooth sink that goes
   away does the same, so music never moves from the headset to the loudspeaker by itself. After 50
   rounds of the output loop that play nothing, each round waits 2 ms: an error that repeats can't
-  take the CPU from the UI. When the Bluetooth queue
-  times out, its unencoded samples are discarded before another track can start; the system log
-  gives the queued and submitted stereo frames, and reports a wait of 500 ms for the controller to
-  return ACL credits.
+  take the CPU from the UI. When the Bluetooth queue times out, its unencoded samples are discarded
+  before another track can start; the system log gives the queued and submitted stereo frames, and
+  reports a wait of 500 ms for the controller to return ACL credits.
+- **A sink that comes back:** another codec needs a new connection. When the user asked for that
+  (`fw89_bluetooth_start()` in place of the session that plays, `audiod/headset.h`), the music stays
+  in the playing state with the output closed until the same headset is connected again, at most 20 s,
+  and goes on where it was (`audiod: the headset is back after … ms`). Play, Pause and another track
+  work meanwhile and don't open the loudspeaker. It pauses as above as soon as the Bluetooth service
+  gives up or the user ends the link. A headset that comes back by itself starts nothing.
 - **Memory:** about 1.2 MB of heap on SGOLD2 while playing: ring 384 KB, direct output's job queue
   384 KB, cache 256 KB, decoder up to 136 KB (AAC), stacks 44 KB, block buffers 32 KB and the
   resampler. The ring, the job queue, the cache and the stacks are allocated when audiod starts and

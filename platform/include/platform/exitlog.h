@@ -12,8 +12,8 @@
  * report doesn't fit; nothing when the region is damaged. Always at least SIESEXIT_BOOT_RESERVE
  * stays free, so the stock never compacts or erases the region because of FW89.
  * At the next start: every unchecked report is copied, then marked checked (F8 -> F0, as the
- * stock's ChkExit); the region is compacted (the stock's rule) when less than the reserve and one
- * whole crash is free; FW89's firmware info and a turn-off record with the PMIC's reason follow.
+ * stock's ChkExit); when less than the reserve and one whole crash is free, the region is compacted
+ * to its newest EXITLOG_KEEP bytes, read or not; FW89's firmware info and a turn-off record with the PMIC's reason follow.
  */
 #pragma once
 
@@ -25,6 +25,8 @@
 
 #define EXITLOG_KIND    0x89u
 #define EXITLOG_RESERVE SIESEXIT_BOOT_RESERVE
+#define EXITLOG_KEEP    0x6000u /* two crashes with their reports and the turn-offs around them */
+#define EXITLOG_BUF     SIESEXIT_COMPACT_SIZE(EXITLOG_KEEP)
 
 /* FW89's firmware info: version, git id, build time, project "FW89", board (the stock's order:
  * build id, type, time, project, hardware id). */
@@ -80,11 +82,22 @@ struct exitlog_boot {
 	int turnoff;     /* 0 written, 1 none given, or the error */
 	uint16_t turnoff_seq;
 };
-/* At start, last: compaction if needed (buf: SIESEXIT_COMPACT_BUF bytes), the firmware info,
+/* At start, last: compaction if needed (buf: EXITLOG_BUF bytes), the firmware info,
  * the turn-off record (turnoff NULL: none). report_len: the size of one report. */
 int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
         uint32_t report_len, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out);
+
+/* --- Reading it (Developer > Restarts and crashes) -------------------------------------------- */
+
+/* The offsets of the newest max exit records, newest first: their count, or SIESEXIT_ERR_IO. What
+ * is before a damaged place still counts. */
+int exitlog_newest(siesexit_flash *f, uint32_t *offs, unsigned max);
+/* A record in a few words: the turn-off's reason, or a crash's file and text. */
+void exitlog_name(const struct siesexit_exit *e, char *buf, size_t size);
+/* All of the record at off, one value a line, with the firmware that wrote it: the length (cut to
+ * size - 1), or a negative SIESEXIT_ERR_*. */
+int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size);
 
 /* --- The flash (exitflash.c; flash images only) ----------------------------------------------- */
 

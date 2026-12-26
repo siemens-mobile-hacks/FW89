@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* FW89's EXIT log policy (platform/exitlog.h, doc/decisions.md D101). No allocation: the crash
  * path runs in a panic. */
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include <platform/exitlog.h>
 
@@ -174,9 +176,12 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
         const char *const info[SIESEXIT_INFO_STRINGS], const struct siesexit_exit *turnoff,
         uint32_t report_len, uint8_t *buf, uint32_t buf_size, struct exitlog_boot *out) {
 	memset(out, 0, sizeof(*out));
-	if (s->free < EXITLOG_RESERVE + exitlog_crash_space(report_len) + SIESEXIT_HEAD +
-	                      SIESEXIT_EXIT_LEN) {
-		int ret = siesexit_compact(f, s, buf, buf_size);
+	const uint32_t want = EXITLOG_RESERVE + exitlog_crash_space(report_len) + SIESEXIT_HEAD +
+	                      SIESEXIT_EXIT_LEN;
+	if (s->free < want) {
+		uint32_t room = s->capacity > want ? s->capacity - want : 0;
+		int ret = siesexit_compact_crashes(f, s, EXITLOG_KIND,
+		        room < EXITLOG_KEEP ? room : EXITLOG_KEEP, buf, buf_size);
 		out->compacted = ret == 0 ? 1 : ret == SIESEXIT_ERR_NOTNEEDED ? 0 : ret;
 		if (ret < 0 && ret != SIESEXIT_ERR_NOTNEEDED) {
 			/* Whatever is left: a failed write-back leaves only interrupted records. */
@@ -190,4 +195,131 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
 		out->turnoff = siesexit_write_exit(f, s, turnoff, EXITLOG_RESERVE, &out->turnoff_seq);
 	out->free = s->free;
 	return out->info < 0 ? out->info : out->turnoff < 0 ? out->turnoff : 0;
+}
+
+/* Whether a record's body was written whole. */
+static bool whole(const struct siesexit_rec *r) {
+	return r->status != SIESEXIT_ST_START && r->status != SIESEXIT_ST_BODY;
+}
+
+int exitlog_newest(siesexit_flash *f, uint32_t *offs, unsigned max) {
+	struct siesexit_walk w;
+	struct siesexit_rec r;
+	unsigned n = 0;
+	int ret;
+
+	siesexit_walk_init(&w, siesexit_capacity(f));
+	while ((ret = siesexit_walk_next(f, &w, &r)) > 0) {
+		if (r.kind != SIESEXIT_KIND_EXIT || r.len != SIESEXIT_EXIT_LEN || !whole(&r) || !max)
+			continue;
+		if (n < max)
+			n++;
+		memmove(offs + 1, offs, (n - 1) * sizeof(*offs));
+		offs[0] = r.off;
+	}
+	return ret == SIESEXIT_ERR_IO ? ret : (int)n;
+}
+
+/* A record's text field, which may lack its NUL and, in the stock's, hold anything. */
+static const char *field(const char *text, size_t size, char out[33]) {
+	size_t n = 0;
+
+	for (; n < size && n < 32 && text[n]; n++)
+		out[n] = text[n] >= ' ' && text[n] <= '~' ? text[n] : '?';
+	out[n] = 0;
+	return out;
+}
+
+void exitlog_name(const struct siesexit_exit *e, char *buf, size_t size) {
+	char text[33], file[33];
+
+	field(e->text, sizeof(e->text), text);
+	field(e->file, sizeof(e->file), file);
+	if (e->type == SIESEXIT_TYPE_TURNOFF)
+		snprintf(buf, size, "%s", text[0] ? text : exitlog_turnoff_text((uint8_t)e->code));
+	else
+		snprintf(buf, size, "%s%s%s", file, file[0] && text[0] ? ": " : "", text);
+}
+
+struct text {
+	char *buf;
+	size_t size, len;
+};
+
+__attribute__((format(printf, 2, 3))) static void add(struct text *t, const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	int n = vsnprintf(t->buf + t->len, t->size - t->len, fmt, ap);
+	va_end(ap);
+	if (n > 0)
+		t->len += (size_t)n < t->size - t->len ? (size_t)n : t->size - t->len - 1;
+}
+
+/* The firmware info in force at off: the last one before it. */
+static void add_firmware(siesexit_flash *f, uint32_t off, struct text *t) {
+	struct siesexit_walk w;
+	struct siesexit_rec r;
+	uint32_t at = 0;
+	uint8_t len = 0, body[SIESEXIT_INFO_MAX];
+	const char *str[SIESEXIT_INFO_STRINGS];
+
+	siesexit_walk_init(&w, siesexit_capacity(f));
+	while (siesexit_walk_next(f, &w, &r) > 0 && r.off < off)
+		if (r.kind == SIESEXIT_KIND_INFO && whole(&r)) {
+			at = r.off;
+			len = r.len;
+		}
+	if (!len || siesexit_read(f, at + SIESEXIT_HEAD, body, len) < 0)
+		return;
+	siesexit_info_decode(body, len, str);
+	add(t, "firmware:");
+	for (int i = 0; i < SIESEXIT_INFO_STRINGS; i++) {
+		char out[33];
+		if (field(str[i], strlen(str[i]), out)[0])
+			add(t, " %s", out);
+	}
+	add(t, "\n");
+}
+
+int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size) {
+	struct text t = {buf, size, 0};
+	struct siesexit_exit e;
+	char text[33], file[33];
+	uint16_t seq;
+
+	if (!size)
+		return SIESEXIT_ERR_PARAM;
+	int ret = siesexit_read_exit(f, off, &e, &seq);
+	if (ret < 0)
+		return ret;
+	const bool turnoff = e.type == SIESEXIT_TYPE_TURNOFF;
+	const time_t when = (time_t)e.time;
+	struct tm tm;
+	buf[0] = 0;
+	add(&t, "%s\n", field(e.text, sizeof(e.text), text));
+	if (field(e.file, sizeof(e.file), file)[0])
+		add(&t, "%s\n", file);
+	add(&t, "\nrecord: %u\n", seq);
+	add(&t, "kind: %s\n", turnoff ? "turn-off, written at the next start"
+	                      : e.type == SIESEXIT_TYPE_EXIT ? "exit"
+	                      : e.type == SIESEXIT_TYPE_SEXIT ? "exit within an exit"
+	                      : e.type == SIESEXIT_TYPE_RESTART ? "restart"
+	                      : e.type == SIESEXIT_TYPE_CPU ? "processor fault" : "unknown");
+	add(&t, "code: 0x%04x\n", e.code);
+	if (e.time && gmtime_r(&when, &tm))
+		add(&t, "time: %04d-%02d-%02d %02d:%02d:%02d\n", tm.tm_year + 1900, tm.tm_mon + 1,
+		        tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+	else
+		add(&t, "time: -\n");
+	add(&t, "counter: %lu\n", (unsigned long)e.counter);
+	add_firmware(f, off, &t);
+	if (!turnoff) {
+		add(&t, "address: %08lx\ncpsr: %08lx\ntask id: %u\n", (unsigned long)e.address,
+		        (unsigned long)e.cpsr, e.cep_id);
+		for (int i = 0; i < 16; i += 2)
+			add(&t, "r%-2d %08lx %08lx\n", i, (unsigned long)e.regs[i],
+			        (unsigned long)e.regs[i + 1]);
+	}
+	return (int)t.len;
 }

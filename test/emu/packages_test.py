@@ -10,8 +10,11 @@ First, with the SDK's examples in /data/pkg (--rw, so what the phone writes stay
     runs shout from the PATH (also as shout.elf), which reads /app/share/shout/motd.txt; installs hot.elf and runs
     its hot function from the hot window; installs the documents app, built from apps/documents
     with the SDK as an outside developer would, opens it, closes it and uninstalls it;
-  - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect),
+  - the terminal installs all.pkg89, a collection of shout, hot and spin (fw89pkg.py collect), twice
+    (the second time writes nothing),
     as those three packages;
+  - a new version of a 1.2 MB library is written over the installed one, two erase blocks of it, and
+    the program that uses it isn't written (test/arm/appstore/modules/big.c);
   - /app/bin lists the programs (shout.elf, hot.elf), /app/lib textutil.so, /app/packages a
     .pkg89 per package (shout.pkg89 with textutil in it, hot.pkg89);
   - Files installs counter.elf (Install, then the dialog's left key), Files shows it in /app/bin
@@ -230,6 +233,11 @@ def main():
                                    for i in range(8000 * 60)))
         if run(['oggenc', '-Q', '-q', '0', tone, '-o', data / 'music/tone.ogg']).returncode:
             sys.exit(f'FAIL {board}: packages: oggenc failed')
+        # What the image decodes itself (AAC-LC) and what it leaves to the codecs package.
+        for f in ('lc.m4a', 'lc.aac', 'v25.mp3', 'tone.flac'):
+            if run(['ffmpeg', '-v', 'error', '-t', '2', '-i', tone,
+                    *(['-ar', '44100', '-b:a', '64k'] if f.startswith('lc') else []), data / f]).returncode:
+                sys.exit(f'FAIL {board}: packages: ffmpeg does not make {f}')
         tone.unlink()
         # hot with 1.5 MiB of incompressible data: its write takes seconds on the chip's times,
         # so the power cut can fall inside it.
@@ -243,6 +251,22 @@ def main():
         if run([PY, 'tools/sdk/fw89pkg.py', 'collect', '-o', pkgs['all.pkg89'], '--name', 'all',
                 '--version', '1.0', pkgs['shout.pkg89'], pkgs['hot.elf'], pkgs['spin.elf']]).returncode:
             sys.exit(f'FAIL {board}: packages: all.pkg89 does not build')
+        # Not in /data/pkg, whose files the screenshots count.
+        (data / 'big').mkdir()
+        big = ROOT / 'test/arm/appstore/modules/big.c'
+        for what, defs, opts in (
+                ('big-1.0', ['-DVER="1.0"', '-DMARK=1', '-DPAD=1200000'], []),
+                ('big-1.1', ['-DVER="1.1"', '-DMARK=2', '-DPAD=1200000'], []),
+                ('caller', ['-DCALLER'], ['--lib', data / 'big-1.0.elf'])):
+            if run([PY, 'tools/sdk/fw89pkg.py', 'cc', '--sdk', sdk, *defs, '-c', big, '-o',
+                    data / f'{what}.o']).returncode or \
+                    run([PY, 'tools/sdk/fw89pkg.py', 'elf', '--sdk', sdk, *opts, '-o',
+                         data / f'{what}.elf', data / f'{what}.o']).returncode or \
+                    run([PY, 'tools/sdk/fw89pkg.py', 'pkg', '--name', what.split('-')[0], '--version',
+                         '1.0', '-o', data / f'big/{what}.pkg89', data / f'{what}.elf']).returncode:
+                sys.exit(f'FAIL {board}: packages: {what} does not build')
+        for f in data.glob('big-*.*'):
+            f.unlink()
         (data / 'pkg').mkdir()
         for n, f in pkgs.items():
             shutil.copyfile(f, data / 'pkg' / n)
@@ -301,6 +325,21 @@ def main():
             check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
                   all(wait(rf'store: package {n} \(0\)', start, 1) for n in ('shout', 'hot', 'spin')),
                   'a .pkg89 of packages installs each of them')
+            start = mark()
+            check(term('install /data/pkg/all.pkg89', r'terminal\| all installed', 60) and
+                  not wait(r'store: step (room|write)', start, 1), 'and again, unchanged, writes nothing')
+            check(term('install /data/big/big-1.0.pkg89', r'terminal\| big installed', 60) and
+                  term('install /data/big/caller.pkg89', r'terminal\| caller installed', 60) and
+                  term('caller', r'terminal\| mark 100 101'), 'a library of 1.2 MB and its user')
+            start = mark()
+            check(term('install /data/big/big-1.1.pkg89', r'terminal\| big installed', 60) and
+                  wait(r'store: step write \d+ ms, 2 erases', start, 1) and
+                  not any(re.search(r'store: step \w+ \d+ ms, \d+ erases, (\d{4,}|[6-9]\d\d) KiB', x)
+                          for x in since(start)),
+                  'its new version is written over it, two erase blocks')
+            check(term('caller', r'terminal\| mark 200 201'), 'its user calls the new one')
+            check(term('uninstall caller', r'terminal\| caller uninstalled') and
+                  term('uninstall big', r'terminal\| big uninstalled'), 'and both uninstall')
             names = ls('/app/packages')
             check({'shout.pkg89', 'hot.pkg89', 'spin.pkg89'} <= names and 'all.pkg89' not in names,
                   f'and they are packages of their own ({names})')
@@ -388,8 +427,28 @@ def main():
             # Music playing in the background (no app open) holds the codecs package: a write
             # stops it where it is (owner 2026-12-19: "just stop the music"), the install goes
             # ahead, and the queue resumes from there.
+            def decoded(f, *backend):
+                start = mark()
+                send(f'fw89 decode /data/{f} {" ".join(backend)}', r'decode: (backend=|error)', 30)
+                pcm = by = None
+                for x in since(start):
+                    if m := re.search(r'PCM (\d+ [0-9a-f]{64})', x):
+                        pcm = m[1]
+                    if m := re.search(r'decode: backend=(\S+)', x):
+                        by = m[1]
+                return pcm, by
+
+            lc = decoded('lc.m4a')
+            check(lc[0] and lc[1] == 'm4a-dsp', f'AAC-LC plays without the codecs package ({lc[1]})')
+            rare = (('v25.mp3',), ('tone.flac', '--backend', 'dr_flac'), ('lc.aac', '--backend', 'pvaac'))
+            for f in rare:
+                check(decoded(*f) == (None, None), f'{" ".join(f)}: refused without it')
             check(term('install /data/pkg/codecs.pkg89', r'terminal\| codecs installed', 60),
                   'the terminal installs codecs.pkg89')
+            check(decoded('lc.m4a') == lc, 'AAC-LC decodes to the same samples with it')
+            for f in rare:
+                pcm, by = decoded(*f)
+                check(pcm is not None, f'{" ".join(f)}: decoded with it ({by})')
 
             def media_now():
                 start = mark()
@@ -543,15 +602,31 @@ def main():
         begin = 0
         try:
             boot(flash, 'kit packages')
+            check(wait(r'store: \d+ modules, .*mounted in \d+ ms \(flash \d+ ms, 0 erases, 0 KiB '
+                       r'programmed\)', begin, 30),
+                  'packages linked to this core\'s fixed slots start without a relink')
+            check(wait(r'store: [1-9]\d* records summed', begin, 1),
+                  'the first start sums every record')
+            check(wait(r'store: [1-9]\d* records listed', begin, 60), 'and lists them')
+            clean(begin, 'kit packages')
+        finally:
+            stop('kit')
+        listed = out / 'flash-listed.bin'
+        shutil.copyfile(run_dir / 'flash.bin', listed)
+        begin = 0
+        try:
+            boot(listed, 'kit packages again')
+            check(wait(r'store: 0 records summed', begin, 30), 'the next start sums none')
+            check(term('shout ok', r'terminal\| KO'), 'the listed shout runs')
             check(term('uninstall counter', r'terminal\| counter uninstalled'),
                   'the terminal uninstalls a package the kit put in (a tombstone)')
             check(term('uninstall shout', r'terminal\| shout uninstalled'),
                   'and shout, with its bundle')
             check(not term('packages', r'terminal\| (counter|shout|textutil) ', 5),
                   'none of them is left')
-            clean(begin, 'kit packages')
+            clean(begin, 'kit packages again')
         finally:
-            stop('kit')
+            stop('kit-again')
     finally:
         shutil.rmtree(data, ignore_errors=True)
 

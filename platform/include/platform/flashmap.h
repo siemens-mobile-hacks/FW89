@@ -3,8 +3,7 @@
  * The flash map at run time (doc/architecture.md section 4): the board's regions from boardgen's
  * tables, and the only way to write the NOR. It hands out the data region and nothing else:
  * every program and erase is checked against the map, and an address outside the data region
- * (fw, apps, spare or a kept region) is a bug that panics. The apps region
- * (D43) is reserved for installed apps: v1 leaves it erased and never writes it.
+ * (fw, apps, spare or a kept region) is a bug that panics.
  *
  * Offsets are relative to the start of the data region. A data block is the board's erase block
  * (fw89_board()->flash_block); where the chip has smaller parameter blocks inside one data block
@@ -24,8 +23,18 @@ struct flashmap_data {
 	uint32_t buffer; /* the smallest chip write buffer in the region, bytes */
 };
 
-/* Probes the chips under the data region and checks their geometry. 0 or a HAL_CFI_ERR_*. */
+/*
+ * Probes the chips under the data region, finds where this phone's data region starts (D154: the
+ * user may have moved the border between the apps area and /data), checks the geometry and opens
+ * the NOR driver's guard for that region only. Until then, or when it fails, nothing of the
+ * region can be written. 0 or a HAL_CFI_ERR_*.
+ */
 int flashmap_init(void);
+/* The places the border may be moved to on this chip, ascending: how many, at most MAX. */
+unsigned flashmap_borders(uint32_t *out, unsigned max);
+/* Moves the border to START, one of flashmap_borders(). Destructive for what then lies on the other
+ * side: only for fw89_storage_reset() and fw89_storage_resize(). */
+int flashmap_move_border(uint32_t start);
 /* The data region for reading only, without a probe: for a chip FW89 can't drive (a command
  * set other than Intel's, as AMD's 0002). No chip is known, so every program and erase fails. */
 int flashmap_init_readonly(void);
@@ -46,14 +55,6 @@ enum flashmap_layout {
 	FLASHMAP_ERASED
 };
 enum flashmap_layout flashmap_identify(void);
-/*
- * Whether the data region is FW89's own disk that a flash map change grew at the front (D114: the
- * S75's and S68's second apps range, HEAD bytes, went to /data): every block from HEAD on is FFS_0
- * or on its way to it, one of them outside the stock FFS_0 volume, and no block of the head
- * carries a volume's label. The head's blocks that aren't erased are then erased, and the next
- * mount formats them into the disk (sieffs formats blocks on their way).
- */
-bool flashmap_grown_head(uint32_t head);
 /* Whether the data block at OFF is all erased. */
 bool flashmap_block_erased(uint32_t off);
 /* Why the last flashmap_identify() found no stock volumes: the first block that broke the rule
@@ -131,6 +132,9 @@ unsigned flashmap_protected(uint32_t addr, uint32_t len);
 /* The volume mounted at MOUNT: 1 when it reclaimed a block because less than ROOM bytes were left
  * before a write would have had to, 0 when none is due, or -errno. Holds the volume meanwhile. */
 int platform_volume_tidy(const char *mount, uint32_t room);
+/* Reclaims at most BLOCKS blocks with deleted records of the volume mounted at MOUNT, whether room
+ * is short or not: how many it did, or -errno. *LIVE: the bytes its records take up. */
+int platform_volume_pack(const char *mount, uint32_t blocks, uint32_t *live);
 /*
  * Where the bytes of the file open for reading as FD lie in the data region, in file order: up to
  * MAX pieces {offset in the region, bytes}, and *COUNT how many it has. Its last *TAIL_LEN bytes,

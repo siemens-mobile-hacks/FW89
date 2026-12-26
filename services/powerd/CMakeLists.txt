@@ -12,10 +12,15 @@ else()
 	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth fw89_storaged)
 	if(FW89_TELEPHONY)
 		target_compile_definitions(fw89_powerd PRIVATE FW89_TELEPHONY)
+		target_sources(fw89_powerd PRIVATE src/crystal.c)
+		target_include_directories(fw89_powerd PRIVATE
+			"${FW89_ROOT}/third_party/siegsm/platform/gsm-l1")
+		target_link_libraries(fw89_powerd PRIVATE siegsm_l1)
 	endif()
 endif()
 target_sources(fw89_powerd PRIVATE src/off_limit.c src/vibration.c)
 target_include_directories(fw89_powerd PUBLIC include PRIVATE src
-	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/telephony/include")
+	"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
+	"${FW89_ROOT}/services/telephony/include")
 target_link_libraries(fw89_powerd PUBLIC fw89_bus fw89_platform fw89_settings)
 target_compile_definitions(fw89_powerd PRIVATE _POSIX_C_SOURCE=200809L)

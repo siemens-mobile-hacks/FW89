@@ -1,24 +1,35 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Settings > Storage > Erase drives on an installed SGOLD2 phone, in the emulator.
+"""Settings > Storage > Erase drives and Drive sizes on an installed SGOLD2 phone, in the emulator.
 
 Installs the debug image (for fw89 erase-delay) on a copy of the user's fullflash at the firmware
 offset, keeping the stock FFS. Boots it with the serial console and checks (every wait and pause in
 the phone's time, its STM read through the monitor, so that a loaded host doesn't hurry the keys):
   stock:   /data /cache /config are the phone's FFS;
-  cancel:  Erase drives, Next, then OK again (not #) erases nothing; Off-softkey cancels;
-  erase:   Next, # erases ("data: erased, one empty volume"), "ui: storage format 0"; with each
+  cancel:  Erase drives, Next, Next at the sizes, then OK again (not #) erases nothing; Off-softkey
+           cancels;
+  erase:   with the largest apps area (D154), # erases ("data: erased, one empty volume"),
+           "ui: storage format 0"; with each
            block slowed (fw89 erase-delay) and a 5 s backlight, the progress reaches N of N with a
            time left on the way, the screen stays lit (no "powerd: screen dim|off" while held) and
            the "storage: erase timing" line follows;
   single:  after a system reset /data is one FW89 volume ("data: /data sieffs");
-  again:   Erase drives on that volume works too, and /data is one volume after a reset;
+  cut:     a system reset in the middle of an erase to the smallest apps area: the border is found
+           where it was, or higher, and the packages are all there;
+  again:   Erase drives after that works too, with the smallest apps area, and /data is one volume
+           after a reset;
   packages: the image's default packages, preinstalled in the apps area, are all still there
            after each erase and restart (D131, owner 2026-12-18: Erase drives keeps installed
-           packages): the store mounts with the same modules and free space.
+           packages): the store mounts with the same modules, its size changed by what the border
+           moved.
+Part resize, on its own phone: Erase drives with the smallest apps area, 8 MB of files, then Drive
+sizes (D155), after each restart with /data whole, every file's content and the packages checked:
+  resize-cut:   the next larger apps area, and a system reset once three blocks have moved;
+  resize-apps:  the next larger one, to its end;
+  resize-files: one size back.
 The instance is always stopped.
 
-  test/emu/erase_drives_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize] [--name N] [--no-build]
 """
 import argparse
 import json
@@ -39,7 +50,7 @@ import emu  # noqa: E402
 HOLD = 120
 PROMPT = rb'ui: storage settings\.drive_'
 STOCK = rb'data: /data /cache /config the phone\'s FFS'
-SINGLE = rb'data: /data sieffs, \d+ blocks'
+SINGLE = rb'data: /data sieffs, (\d+) blocks of (\d+) KiB'
 BOOTED = rb'fw89_main: bus OK'
 # Slow enough that the erase outlasts the backlight (5 s, then 5 s dim) on every board.
 DELAY_MS = 120
@@ -47,6 +58,8 @@ PROGRESS = rb'ui: storage progress (\w+) (\d+)/(\d+) left=(-?\d+)'
 TIMING = (rb'storage: erase timing blocks=(\d+) erased=(\d+) kib=\d+ erase_ms=\d+ avg_ms=\d+ '
           rb'min_ms=\d+ max_ms=\d+ format_ms=\d+ check_ms=\d+ delay_ms=\d+ result=(-?\d+)')
 STORE = rb'store: (\d+) modules, (\d+) of (\d+) KiB free'
+BORDER = rb'data: apps area up to 0x([0-9a-f]{8}), cached 0'
+SIZES = rb'ui: storage settings\.drive_sizes apps=(\d+) disk=(\d+)'
 CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed|data: erase FAIL')
 
 
@@ -102,14 +115,47 @@ def open_erase(phone, keys):
     start = len(phone.log())
     for key in keys:
         press(phone, key)
-    need(phone, PROMPT + rb'replace', start, 'Erase drives did not show its question', 20)
+    need(phone, PROMPT + rb'(replace|damaged)', start, 'Erase drives did not show its question', 20)
     return start
+
+
+def choose(phone, start, key, times=1):
+    """Next, KEY up to TIMES times or until the sizes no longer change, then Next: the chosen
+    /data's KiB."""
+    press(phone, 'center')
+    last = need(phone, SIZES, start, 'Next did not show the sizes', 20)
+    for _ in range(times):
+        press(phone, key)
+        new = list(re.compile(SIZES).finditer(phone.log(), start))[-1]
+        if new.start() == last.start():
+            break
+        last = new
+    phone.shot('sizes')
+    print(f'sizes: {int(last[1]) >> 10} MiB for apps, {int(last[2]) >> 10} MiB for /data', flush=True)
+    press(phone, 'center')
+    need(phone, PROMPT + rb'confirm', last.end(), 'Next did not ask for #', 20)
+    return int(last[2])
+
+
+def border_at(phone, start, label):
+    return int(need(phone, BORDER, start, f'{label}: no border line', 5)[1], 16)
+
+
+def check_store(phone, at, label):
+    """The packages of before, in an area that grew or shrank as the border moved."""
+    border = border_at(phone, at, label)
+    store = need(phone, STORE, at, f'{label}: no store mount line after the restart', 60)
+    modules, total = int(phone.store[0]), int(phone.store[2])
+    if int(store[1]) != modules or int(store[3]) - total != (border - phone.border) // 1024:
+        raise Failed(f'{label}: the apps area is not as expected: {phone.store} up to {phone.border:#x} '
+                     f'before, {store.groups()} up to {border:#x} after')
+    phone.store, phone.border = store.groups(), border
+    print(f'{label}: packages: the store still has {modules} modules, {int(store[3])} KiB', flush=True)
 
 
 def cancel(phone):
     start = open_erase(phone, full_path(phone.board))
-    press(phone, 'center')
-    need(phone, PROMPT + rb'confirm', start, 'Next did not ask for #', 20)
+    choose(phone, start, 'right')
     press(phone, 'center')
     press(phone, 'soft_right')
     need(phone, rb'ui: storage cancelled', start, 'Cancel did not close the screen', 20)
@@ -153,19 +199,37 @@ def check_progress(phone, label, start):
           f'{timing.group(0).decode()}', flush=True)
 
 
-def erase(phone, label, keys):
+def cut(phone, keys):
+    before = phone.border
+    if not phone.command(f'erase-delay {DELAY_MS}', rb'erase-delay: \d+ ms'):
+        raise Failed('cut: fw89 erase-delay did not answer')
+    start = open_erase(phone, keys)
+    choose(phone, start, 'left', 20)
+    press(phone, 'kp_divide')
+    need(phone, rb'ui: storage progress erase [3-9]\d/\d+', start, 'cut: no erase to cut', 300)
+    at = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    booted(phone, at, 'cut')
+    check_store(phone, at, 'cut')
+    if phone.border < before:
+        raise Failed(f'cut: the border went from {before:#x} down to {phone.border:#x}')
+    print(f'cut: at {phone.border:#x} after a reset during the erase', flush=True)
+
+
+def erase(phone, label, keys, key, times=1):
     if not phone.command(f'erase-delay {DELAY_MS}', rb'erase-delay: \d+ ms'):
         raise Failed(f'{label}: fw89 erase-delay did not answer')
     if not phone.command('powerd set backlight 5', rb'powerd: set 0'):
         raise Failed(f'{label}: powerd did not take a 5 s backlight')
     start = open_erase(phone, keys)
-    press(phone, 'center')
-    need(phone, PROMPT + rb'confirm', start, f'{label}: Next did not ask for #', 20)
+    kib = choose(phone, start, key, times)
     press(phone, 'kp_divide')
     need(phone, PROMPT + rb'wait', start, f'{label}: # did not start the erase', 20)
     need(phone, rb'ui: storage progress erase \d+/\d+ left=\d+', start,
          f'{label}: no time left during the erase', 120)
     phone.shot(f'{label}-progress')
+    if key == 'left' and not re.search(rb'store: packed below [0-9a-f]{8} in \d+ ms: 0', phone.log()[start:]):
+        raise Failed(f'{label}: the packages were not moved below the new border')
     m = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: the erase never ended', 900)
     if m.group(1) != b'0':
         raise Failed(f'{label}: the erase returned {m.group(1).decode()}')
@@ -178,14 +242,82 @@ def erase(phone, label, keys):
     at = len(phone.log())
     emu_ok('mon', phone.name, 'system_reset')
     booted(phone, at, label)
-    need(phone, SINGLE, at, f'{label}: /data is not one FW89 volume after the restart', 5)
-    store = need(phone, STORE, at, f'{label}: no store mount line after the restart', 60)
-    if store.groups() != phone.store:
-        raise Failed(f'{label}: the apps area changed: {phone.store} before, {store.groups()} after')
-    print(f'{label}: packages: the store still has {int(store[1])} modules', flush=True)
+    m = need(phone, SINGLE, at, f'{label}: /data is not one FW89 volume after the restart', 5)
+    if int(m[1]) * int(m[2]) != kib:
+        raise Failed(f'{label}: /data has {int(m[1]) * int(m[2])} KiB, not the {kib} chosen')
+    check_store(phone, at, label)
     if re.search(STOCK, phone.log()[at:]):
         raise Failed(f'{label}: the stock FFS still mounts')
     print(f'{label}: erased, /data one FW89 volume after a restart', flush=True)
+
+
+# D155: enough for the first blocks of an empty volume, which are the ones that go, to be used.
+FILES = [(f'/data/resize/f{i}', 700000 + 1237 * i, 11 + i) for i in range(12)]
+
+
+def files(phone, what, label):
+    # On a screen gone dark meanwhile the next key would only light it.
+    if not phone.command('powerd set backlight 600', rb'powerd: set 0'):
+        raise Failed(f'{label}: powerd did not take a 600 s backlight')
+    for path, size, seed in FILES:
+        if not phone.command(f'fs {what} {path} {size} {seed}', rb'fs: %s %s (?:\d+ )?ok' %
+                             (what.encode(), path.encode()), 90):
+            raise Failed(f'{label}: fs {what} {path}')
+    print(f'{label}: {len(FILES)} files: {what} ok', flush=True)
+
+
+def resize(phone, label, key, times=1, reset_at=0):
+    """Settings > Storage > Drive sizes, the row above Erase drives. With RESET_AT, a reset once that
+    many blocks were moved."""
+    start = len(phone.log())
+    for k in ['center', 'hash', '6', 'up', 'up', 'center']:
+        press(phone, k)
+    last = need(phone, SIZES, start, f'{label}: Drive sizes did not show the sizes', 20)
+    for _ in range(times):
+        press(phone, key)
+        last = need(phone, SIZES, last.end(), f'{label}: the size did not change', 10)
+    press(phone, 'center')
+    need(phone, PROMPT.replace(b'drive_', b'resize_') + rb'confirm', start, f'{label}: no confirmation', 20)
+    press(phone, 'kp_divide')
+    if reset_at:
+        need(phone, rb'ui: storage progress move [%d-9]/\d+' % reset_at, start,
+             f'{label}: no block moved', 300)
+    else:
+        done = need(phone, rb'ui: storage format (-?\d+)', start, f'{label}: it never ended', 900)
+        if done[1] != b'0':
+            raise Failed(f'{label}: the resize returned {done[1].decode()}')
+        need(phone, rb'data: resized from 0x[0-9a-f]+ to 0x[0-9a-f]+, \d+ blocks: 0', start,
+             f'{label}: no "data: resized" line', 5)
+        phone.shot(f'{label}-done')
+    at = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    booted(phone, at, label)
+    m = need(phone, SINGLE, at, f'{label}: /data is not one FW89 volume after the restart', 5)
+    if re.search(rb'READ ONLY|damaged', phone.log()[at:]):
+        raise Failed(f'{label}: /data is damaged')
+    if not reset_at and int(m[1]) * int(m[2]) != int(last[2]):
+        raise Failed(f'{label}: /data has {int(m[1]) * int(m[2])} KiB, not the {int(last[2])} chosen')
+    check_store(phone, at, label)
+    files(phone, 'check', label)
+    print(f'{label}: the border is at {phone.border:#x}, every file is there', flush=True)
+
+
+# Installed past the smallest apps area, as by the user: a smaller area must move them.
+ABOVE = ('world_time.elf', 'calculator.elf')
+
+
+def put_above(flash, folder, elf, start, size, block):
+    """ABOVE's packages of FOLDER, linked to core ELF, at CPU address START of the flash image."""
+    sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / 'tools/appstore')]
+    import appstore
+    version = re.search(r'FW89_API_VERSION_MAJOR (\d+).*?FW89_API_VERSION_MINOR (\d+)',
+                        (ROOT / 'sdk/include/fw89/version.h').read_text(), re.S)
+    data = bytearray(b'\xff' * size)
+    appstore.install(data, start, [(start, size, block, False)],
+                     appstore.core_description(elf, f'{version[1]}.{version[2]}'),
+                     [folder / 'packages' / name for name in ABOVE])
+    at = start - 0xA0000000
+    flash[at:at + size] = data
 
 
 def install(board, base, out):
@@ -204,12 +336,14 @@ def install(board, base, out):
     flash[stock.ENTRY:stock.ENTRY + len(data)] = data
     # The apps area with the default packages, as the flasher writes it.
     import fw89
-    packages = fw89.default_packages(board, True)
+    packages = [p for p in fw89.default_packages(board, True) if Path(p).name not in ABOVE]
     files = fw89.write_apps_image(m, folder / f'fw89-{board}.img', str(out / 'apps{n}.bin'),
                                   bytes(flash), packages)
     for start, apps, _ in files:
         at = start - m['flash']['base']
         flash[at:at + len(apps)] = apps
+    put_above(flash, fw89.out_dir(fw89.image_for(board), True), folder / f'fw89-{board}.elf',
+              m['flash']['apps_min'], 0x200000, m['flash']['block'])
     path = out / 'flash.bin'
     path.write_bytes(flash)
     return path
@@ -217,9 +351,10 @@ def install(board, base, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
+    p.add_argument('--part', choices=['erase', 'resize'], help='only this part (default: both)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
     p.add_argument('--shots', default=str(ROOT / 'tmp/erase-drives-shots'), help='screenshots')
     a = p.parse_args()
@@ -238,13 +373,21 @@ def main():
             booted(phone, 0, 'boot')
             need(phone, STOCK, 0, 'stock: the phone\'s FFS did not mount', 5)
             phone.store = need(phone, STORE, 0, 'packages: no store mount line', 60).groups()
+            phone.border = border_at(phone, 0, 'stock')
             if int(phone.store[0]) == 0:
                 raise Failed('packages: the default packages are not installed')
             print(f'packages: {int(phone.store[0])} modules installed', flush=True)
             print('stock: /data /cache /config are the phone\'s FFS', flush=True)
-            cancel(phone)
-            erase(phone, 'erase', ['center'])
-            erase(phone, 'again', full_path(a.board))
+            if a.part != 'resize':
+                cancel(phone)
+                erase(phone, 'erase', ['center'], 'right', 20)
+                cut(phone, full_path(a.board))
+            erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
+            if a.part != 'erase':
+                files(phone, 'write', 'resize')
+                resize(phone, 'resize-cut', 'right', reset_at=3)
+                resize(phone, 'resize-apps', 'right')
+                resize(phone, 'resize-files', 'left')
         except Failed as e:
             failures.append(str(e))
             phone.shot('failed')

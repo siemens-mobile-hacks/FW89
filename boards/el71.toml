@@ -15,6 +15,10 @@ size = 0x4000000           # 64 MiB, one ST M58PR512LE
 block = 0x40000            # 256 KiB erase blocks
 map_version = 5            # 2: the apps region (D43); 3: fw shrinks to 7.5 MiB, apps below it (D111);
                            # 5: no stock or crashlog region, one apps run A0800000-A17FFFFF (D136)
+# The end of the apps area may lie anywhere from apps_min to apps_max, where the user puts it
+# (Erase drives, D154); the regions below give the usual place. PC files end at apps_min.
+apps_min = 0xA1000000
+apps_max = 0xA2000000      # below the stock FFS_2 at A2040000
 # The image may run past the fw region; the apps area then starts at the erase block after the
 # image's end (D111).
 image_into_apps = true
@@ -151,8 +155,10 @@ boost = "led2"             # LED2 = EXTBOOST_EN of the LM2733 (stock selector by
 rest_low = ["LED_FL_EN", "LED_FL_TRIG", "LIGHT_PWM3"]
 
 [panel]
-driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
+driver = "jbt6k71"         # the bsp's LCD0, mounted rotated by 180 degrees
 backlight = "pmic"
+width = 240
+height = 320
 
 [adc]
 battery = "M_1"            # 330k/220k divider (doc/hw/board-el71.md fact 23)

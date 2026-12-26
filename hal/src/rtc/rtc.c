@@ -185,3 +185,14 @@ int hal_rtc_write(uint32_t seconds) {
 	hal_irq_restore(irq);
 	return ret;
 }
+
+int hal_rtc_unset(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	int ret = open_access();
+
+	if (ret == 0)
+		RTC_ALARM = ALARM_NOT_SET;
+	close_access();
+	hal_irq_restore(irq);
+	return ret;
+}

@@ -49,6 +49,7 @@
  *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   svc sound              svc telephony, and one for audiod: "saw" also gets "ring TONE level L
  *                        loops N", "ring off" and the ringing's vibration.
+ *   headset volume 0..20  audiod's event for a headset's own volume keys
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
@@ -191,6 +192,34 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	return (int)sizeof(text) - 1;
 }
 
+/* The exit log (platform/logs.h): a crash between two turn-offs, for the Developer walk. */
+int platform_exit_newest(uint32_t *ids, unsigned max) {
+	unsigned n = max < 3 ? max : 3;
+	for (unsigned i = 0; i < n; i++)
+		ids[i] = 3 - i;
+	return (int)n;
+}
+
+int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
+        size_t text_size) {
+	const bool crash = id == 2;
+	const char *what = crash ? "Data_Abort!: Address: 0xA0001234"
+	                   : id == 3 ? "Shutdown_By_Register" : "No_Reason_Stored";
+	if (time)
+		*time = id == 1 ? 0 : 1798209300 + id * 60;
+	if (name)
+		snprintf(name, name_size, "%s", what);
+	if (text)
+		snprintf(text, text_size,
+		        crash ? "Address: 0xA0001234\nData_Abort!\n\nrecord: 2\nkind: processor fault\n"
+		                "code: 0x0205\ntime: 2026-12-25 14:37:00\naddress: a0001234\n"
+		                "r0  00000000 a80040cc\nr2  00000008 00000000\n"
+		              : "%s\nTurnOff!\n\nrecord: 3\nkind: turn-off, written at the next start\n"
+		                "code: 0x0006\ntime: 2026-12-25 14:38:00\n",
+		        what);
+	return crash;
+}
+
 static bool log_on = true;
 
 bool platform_log_enabled(void) {
@@ -210,6 +239,10 @@ unsigned fw89_storage_cut(const char *points[], unsigned max) {
 }
 
 bool fw89_storage_failed(void) {
+	return false;
+}
+
+bool fw89_storage_readonly(void) {
 	return false;
 }
 
@@ -1016,6 +1049,12 @@ int main(int argc, char *argv[]) {
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "sound")) {
 			if (sound_start() < 0)
 				fail(walk, lineno, "no stand-ins");
+			continue;
+		}
+		if (!strcmp(av[0], "headset") && ac == 3 && !strcmp(av[1], "volume")) {
+			struct bus_msg m = {.h = {.sender = BUS_EP_AUDIOD, .kind = BUS_K_EVENT, .type = AUDIOD_EVT_VOLUME}};
+			memcpy(m.data, &(uint32_t){(uint32_t)atoi(av[2])}, sizeof(uint32_t));
+			ui_sdk_bus_in(&m);
 			continue;
 		}
 		if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "speed")) {

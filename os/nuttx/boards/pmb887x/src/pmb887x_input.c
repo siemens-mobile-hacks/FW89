@@ -35,6 +35,9 @@
 #include <platform/logs.h>
 
 #include "board_init.h"
+#ifdef CONFIG_FS_SIEFFS
+#include "fw89_logs.h"
+#endif
 
 #define READERS      4
 #define QUEUE        32
@@ -183,6 +186,9 @@ static const struct file_operations g_keys_fops = {
 };
 
 static void deliver(const struct input_event *ev) {
+#ifdef CONFIG_FS_SIEFFS
+	fw89_logs_key();
+#endif
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 	/* Synchronize the release-only test interface without recording typed digits. */
 	static const char line[] = "sgold: key release\n";

@@ -47,6 +47,7 @@ foreach(name cfi_amd cfi_amd_installed)
 	add_test(NAME flashmap.${name} COMMAND test_${name})
 endforeach()
 target_compile_definitions(test_cfi_amd PRIVATE FW89_RAMBOOT)
+target_sources(test_cfi_amd_installed PRIVATE "${FW89_ROOT}/hal/src/cfi/cfi_crash.c")
 
 # S66 uses fixed Intel NOR bounds rather than board-generated data regions.
 add_executable(test_cfi_s66 test_cfi_s66.c "${gen}/board.h"

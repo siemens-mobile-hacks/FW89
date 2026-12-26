@@ -36,13 +36,13 @@ tools/upd89.py pack --name FW89 --version 0.6.0 --description "What is new." -o 
 
 `lib/upd89` reads the file and refuses it unless every `File`
 
-- lies whole in the `fw` and apps regions (0x80000 to where `/data` starts), clear of BCORE, EELITE,
+- lies whole in the `fw` and apps regions (0x80000 to the lowest place `/data` can start, `apps_min`), clear of BCORE, EELITE,
   EEFULL and EXIT, at an even offset, and over no other file;
 - belongs to an update that has the start of the firmware, if it writes into the `fw` region at all.
   What is written at 0x80000 must be a FW89 image with this phone's image id in its header.
 
-An update of the core alone is enough: the store relinks the installed packages for the new core on
-its next start ([apps-store.md](apps-store.md)). Their new versions come in a `.pkg89`:
+An update of the core alone is enough: installed packages keep working as they are, and the store
+relinks those that call something that moved ([apps-store.md](apps-store.md#fixed-slots)). Their new versions come in a `.pkg89`:
 `tools/kit.py` writes one with every default package beside the `.upd89`. A block that a file covers in part keeps the rest of
 its contents.
 

@@ -78,11 +78,11 @@ def one_run(a, flash, name, device, label, failures):
         if not line or not re.fullmatch(rf'{TEST_IMEI} \(otp {src}\)', line):
             failures.append(f'{label}: the boot read "{line}", expected {TEST_IMEI}')
         if label == 'spansion':
-            # /rom is read from the flash after the banner: the die is back in read-array mode.
-            if not phone.wait(re.compile(rb'rom: /rom romfs'), m.end() if m else 0, 60):
-                failures.append(f'{label}: no "rom: /rom romfs" after the OTP read')
+            # The apps area is read from the flash after the banner: the die is back in read-array mode.
+            if not phone.wait(re.compile(rb'store: \d+ modules'), m.end() if m else 0, 60):
+                failures.append(f'{label}: no "store: N modules" after the OTP read')
             else:
-                print(f'{label}: rom read from the flash after the OTP read', flush=True)
+                print(f'{label}: the apps area read from the flash after the OTP read', flush=True)
             return
         if not phone.wait(BOOTED, 0, 90):
             failures.append(f'{label}: no "fw89_main: bus OK"')

@@ -85,6 +85,8 @@ bool ui_theme_plain(void);
 int ui_theme_show(const char *variant);
 void ui_theme_load(const char *variant);
 int ui_theme_store(const char *variant);
+/* The envelope in the status bar, kept over a restart (ui/sdk/sdk_ui.c). */
+void ui_message_new(bool on);
 lv_color_t ui_color(enum ui_color c);
 lv_opa_t ui_color_opa(enum ui_color c);
 const lv_font_t *ui_font(enum ui_type t);
@@ -125,6 +127,10 @@ void ui_app_icon_stop(lv_obj_t *obj);
    choice (ui/sdk/sdk_ui.c). */
 void ui_icons_load(enum fw89_icon_group group, const char *id);
 int ui_icons_store(enum fw89_icon_group group, const char *id);
+/* The icons package (FW89_ICONS_PACKAGE): start once the store is mounted, before the first screen,
+   then follow in each round of the UI's loop. */
+void ui_icons_start(void);
+void ui_icons_follow(void);
 void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
 /* The background of a part of the screen, if it isn't the screen's. */
@@ -424,6 +430,8 @@ void ui_history_tick(void);
 fw89_screen *ui_front(void);
 #ifdef FW89_ERASE_DRIVES
 void ui_format_prompt(void);
+/* Settings > Storage > Drive sizes: the same screen, and the files stay (D155). */
+void ui_resize_prompt(void);
 /* D125: Settings > Storage asks again about the drives whose format was cut. */
 void ui_cut_prompt(void);
 #endif
@@ -508,7 +516,8 @@ struct bus_msg;
 void ui_usb_in(const struct bus_msg *m);
 uint32_t ui_usb_tick(void);
 
-/* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
+/* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's;
+   NULL when there is no memory for it. */
 #define UI_WALLPAPER_FILE FW89_VAR_SETTINGS "/wallpaper"
 const lv_image_dsc_t *ui_wallpaper(void);
 bool ui_wallpaper_custom(void);
@@ -754,6 +763,8 @@ int ui_power_update(void);
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
+/* After whatever may have started an animation: stops them while the screen is dark. */
+void ui_power_rest(void);
 /* powerd's events, handled by the app manager and the system layer. */
 void ui_autolock(void);
 void ui_power_menu_close(void);

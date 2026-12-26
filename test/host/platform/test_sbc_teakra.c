@@ -6,6 +6,7 @@
 #include <audiod/aac_synth.h>
 #include "dsp_mp3_code.h"
 #include "dsp_aac_code.h"
+#include "dsp_sbc_code.h"
 #include <stdlib.h>
 #include <teakra/teakra_c.h>
 
@@ -31,7 +32,7 @@ static void boot(TeakraContext *t, const uint16_t *program) {
 static int command(TeakraContext *t, unsigned op) {
 	Teakra_DataWrite(t, DONE, op, true);
 	int step = op == 2 ? 1000 : 10;
-	for (int i = step; i <= (op == 2 ? 5000000 : 20000); i += step) {
+	for (int i = step; i <= (op == 2 ? 5000000 : op == 4 ? 100000 : 20000); i += step) {
 		Teakra_Run(t, step);
 		if (!Teakra_DataRead(t, DONE, true))
 			return i;
@@ -47,8 +48,6 @@ static int run(TeakraContext *t, int16_t input[2][200], int16_t out[2][128],
 		                     second + c, base + 136, base + 128, tail, base + 64};
 		for (unsigned i = 0; i < 10; i++)
 			Teakra_DataWrite(t, 0x340 + c * 10 + i, params[i], true);
-		if (!input)
-			continue;
 		for (unsigned i = 0; i < HISTORY; i++)
 			Teakra_DataWrite(t, tail + i, input[c][i], true);
 		for (unsigned i = 0; i < SAMPLES; i++) {
@@ -58,7 +57,7 @@ static int run(TeakraContext *t, int16_t input[2][200], int16_t out[2][128],
 	}
 	int steps = command(t, 1);
 	for (unsigned c = 0; c < 2; c++) {
-		for (unsigned i = 0; input && i < HISTORY; i++)
+		for (unsigned i = 0; i < HISTORY; i++)
 			if ((int16_t)Teakra_DataRead(t, 0xf4a0 + HISTORY * c + i, true) != input[c][SAMPLES + i])
 				return -1;
 		for (unsigned i = 0; i < SAMPLES; i++)
@@ -78,6 +77,64 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 	if (use_dsp)
 		memcpy(out, bands, sizeof(bands));
 	return use_dsp;
+}
+
+static void load_records(TeakraContext *t, const struct fw89_dsp_record *r, unsigned count) {
+	for (; count; count--, r++)
+		for (unsigned i = 0; i < r->words; i++) {
+			if (r->kind)
+				Teakra_DataWrite(t, r->address + i, r->data[i], true);
+			else
+				Teakra_ProgramWrite(t, r->address + i, r->data[i]);
+		}
+}
+
+static void read_block(TeakraContext *t, unsigned frame, int16_t out[2][SAMPLES]) {
+	unsigned at = frame ? FW89_DSP_SBC_BLOCK_PCMBUF : FW89_DSP_SBC_BLOCK_FIRST;
+	for (unsigned i = 0; i < 2 * SAMPLES; i++)
+		out[i / SAMPLES][i % SAMPLES] = (int16_t)Teakra_DataRead(t, at + i, true);
+}
+
+/* block.asm on full-scale and random samples, one or two frames a call, its history kept. */
+static int compare_block(TeakraContext *t, const uint16_t *program) {
+	const struct sbc_frame f = {.freq = SBC_FREQ_44K1, .mode = SBC_MODE_STEREO, .nblocks = 16,
+	        .nsubbands = 8, .bitpool = 47, .bam = SBC_BAM_LOUDNESS};
+	struct sbc_estate filters[2] = {0};
+	unsigned seed = 321;
+	int max_steps = 0;
+	boot(t, program);
+	load_records(t, fw89_dsp_sbc_block_records, FW89_DSP_SBC_BLOCK_RECORDS);
+	for (unsigned call = 0; call < 96; call++) {
+		unsigned frames = call % 5 == 3 ? 1 : 2;
+		int16_t want[2][2][SAMPLES], got[2][SAMPLES];
+		for (unsigned n = 0; n < frames; n++) {
+			int16_t pcm[2 * SAMPLES];
+			for (unsigned i = 0; i < 2 * SAMPLES; i++) {
+				seed = 1664525u * seed + 1013904223u;
+				/* The window's signs give the largest sums. */
+				bool sign = (i / 2 / 8 + (i & 1)) & 1;
+				pcm[i] = call < 4 ? (sign ? INT16_MIN : INT16_MAX) : call < 6 ? INT16_MIN :
+				        call < 8 ? INT16_MAX : call < 12 ? (seed >> 31 ? INT16_MIN : INT16_MAX) :
+				        (int16_t)(seed >> 16);
+				Teakra_DataWrite(t, FW89_DSP_SBC_BLOCK_PCMBUF + 2 * SAMPLES * n + i, pcm[i], true);
+			}
+			for (unsigned c = 0; c < 2; c++)
+				analyze(filters + c, &f, pcm + c, 2, want[n][c]);
+		}
+		Teakra_DataWrite(t, DONE + 1, 4 * frames, true);
+		int steps = command(t, 4);
+		if (steps > max_steps)
+			max_steps = steps;
+		for (unsigned n = 0; n < frames; n++) {
+			read_block(t, n, got);
+			if (steps < 0 || memcmp(got, want[n], sizeof(got))) {
+				fprintf(stderr, "block call %u frame %u differs or timed out\n", call, n);
+				return 1;
+			}
+		}
+	}
+	printf("PASS block analysis, up to %d steps for two stereo frames\n", max_steps);
+	return 0;
 }
 
 static int compare(TeakraContext *t, const uint16_t *program) {
@@ -149,18 +206,8 @@ static int compare(TeakraContext *t, const uint16_t *program) {
 	return 0;
 }
 
-static void load_records(TeakraContext *t, const struct fw89_dsp_record *r, unsigned count) {
-	for (; count; count--, r++)
-		for (unsigned i = 0; i < r->words; i++) {
-			if (r->kind)
-				Teakra_DataWrite(t, r->address + i, r->data[i], true);
-			else
-				Teakra_ProgramWrite(t, r->address + i, r->data[i]);
-		}
-}
-
-/* Real synthesis and analysis in a single DSP instance. Only the reference
- * encoder consumes host PCM. Neither JOB nor the saved tail is read back. */
+/* Synthesis, FIFO, block request and analysis in a single DSP instance, as headset playback runs
+ * them. Only the reference encoder consumes host PCM. */
 static int chain(TeakraContext *t, const uint16_t *program, FILE *aac) {
 	static struct mp3_synth mp3_model;
 	static struct aac_synth aac_model;
@@ -182,8 +229,14 @@ static int chain(TeakraContext *t, const uint16_t *program, FILE *aac) {
 		load_records(t, fw89_dsp_mp3_tables_records, FW89_DSP_MP3_TABLES_RECORDS);
 		mp3_synth_reset(&mp3_model);
 	}
-	for (unsigned i = 0; i < 144; i++)
-		Teakra_DataWrite(t, 0xf4a0 + i, 0, true);
+	load_records(t, fw89_dsp_sbc_block_records, FW89_DSP_SBC_BLOCK_RECORDS);
+	const uint16_t fifo[] = {0, 0, 2, 0x4000};
+	for (unsigned i = 0; i < 4; i++)
+		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_WR + i, fifo[i], true);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_GAIN, 0x4000, true);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_REQ, 0, true);
+	Teakra_DataWrite(t, FW89_DSP_MP3_CORE_ACK, 0, true);
+	uint16_t request = 0;
 	unsigned carry = 0, frames = 0, seed = 37;
 	bool signal[2] = {false};
 	struct sbc_estate filters[2] = {0};
@@ -219,17 +272,26 @@ static int chain(TeakraContext *t, const uint16_t *program, FILE *aac) {
 		const uint16_t base = FW89_DSP_MP3_CORE_JOB;
 		for (unsigned i = 0; i < words; i++)
 			Teakra_DataWrite(t, base + i, job[i], true);
+		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_FROM, 0, true);
+		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_FROM + 1,
+		        2 * (aac ? AAC_SYNTH_SAMPLES : MP3_SYNTH_SAMPLES), true);
 		Teakra_DataWrite(t, FW89_DSP_MP3_CORE_PENDING, FW89_DSP_MP3_CORE_MAGIC, true);
 		if (command(t, 2) < 0 || Teakra_DataRead(t, FW89_DSP_MP3_CORE_PENDING, true))
 			return 1;
 		unsigned pairs = carry + (aac ? AAC_SYNTH_SAMPLES : MP3_SYNTH_SAMPLES);
 		for (unsigned i = 0; i + SAMPLES <= pairs; i += SAMPLES) {
-			uint16_t first = i < carry ? FW89_DSP_MP3_CORE_FIFO_B : base + 2 * (i - carry);
-			uint16_t second = base + 2 * (i + 64 - carry);
+			unsigned slot = i / SAMPLES % 2;
 			uint8_t want[256], actual[256];
 			unsigned bytes = sbc_get_frame_size(&f);
-			if (run(t, NULL, bands, first, second) < 0)
-				return 1;
+			if (!slot) {
+				unsigned n = i + 2 * SAMPLES <= pairs ? 2 : 1;
+				Teakra_DataWrite(t, FW89_DSP_MP3_CORE_EQ_COUNT, 4 * n, true);
+				Teakra_DataWrite(t, FW89_DSP_MP3_CORE_TAKE, 2 * SAMPLES * n, true);
+				Teakra_DataWrite(t, FW89_DSP_MP3_CORE_REQ, ++request, true);
+				if (command(t, 2) < 0 || Teakra_DataRead(t, FW89_DSP_MP3_CORE_ACK, true) != request)
+					return 1;
+			}
+			read_block(t, slot, bands);
 			for (unsigned c = 0; c < 2; c++) {
 				int16_t expected[SAMPLES];
 				analyze(filters + c, &f, pcm + 2 * i + c, 2, expected);
@@ -250,11 +312,7 @@ static int chain(TeakraContext *t, const uint16_t *program, FILE *aac) {
 			frames++;
 		}
 		carry = pairs % SAMPLES;
-		if (carry) {
-			if (command(t, 3) < 0)
-				return 1;
-			memmove(pcm, pcm + 2 * (pairs - carry), 2 * carry * sizeof(*pcm));
-		}
+		memmove(pcm, pcm + 2 * (pairs - carry), 2 * carry * sizeof(*pcm));
 	}
 	if (!signal[0] || !signal[1] || carry || frames != (aac ? 96u : 54u)) {
 		fprintf(stderr, "Missing channel or incomplete SBC output\n");
@@ -340,7 +398,9 @@ int main(int argc, char **argv) {
 	TeakraContext *t = Teakra_Create();
 	if (check_eq(t))
 		return 1;
-	int rc = compare(t, program);
+	int rc = compare_block(t, program);
+	if (!rc)
+		rc = compare(t, program);
 	if (!rc)
 		rc = chain(t, program, NULL);
 	FILE *jobs = fopen(AAC_FIXTURE, "rb");

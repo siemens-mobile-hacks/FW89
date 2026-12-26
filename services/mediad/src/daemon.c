@@ -42,6 +42,14 @@
 #include "tags/tags.h"
 
 #define CALL_MS          3000
+/* The queue isn't saved until this long after the last request: on a full volume it takes seconds,
+ * and the UI waits for the answer to its next one. */
+#ifndef SAVE_QUIET_MS
+#define SAVE_QUIET_MS 2000
+#endif
+/* The UI reads a folder of thousands of files on its own thread. A scan in turns with it, over the
+ * driver's one sector buffer, made that ten times as long, up to the watchdog's switch-off. */
+#define HELD_MS 20
 #ifndef SAVE_EVERY_MS /* the host test's is shorter */
 #define SAVE_EVERY_MS 60000
 #endif
@@ -111,7 +119,9 @@ struct daemon {
 	bool scanning;
 	int scan_result; /* of the last scan: 0 or a MEDIAD_E* */
 	bool dirty;      /* the queue changed since it was saved */
+	int save_err;    /* the last save's: an error is logged once */
 	uint32_t save_ms;
+	uint32_t asked_ms; /* the last request */
 
 	bool defer; /* a request is being handled: player calls wait for the reply */
 	unsigned int n_ops;
@@ -310,9 +320,23 @@ static void find_place(struct daemon *d) {
 /* --- audiod's events ----------------------------------------------------------------------- */
 
 static void save(struct daemon *d) {
-	mediad_save_state(d->md);
+	int err = mediad_save_state(d->md);
+	if (err != d->save_err && err)
+		printf("mediad: queue not saved %d\n", err);
+	d->save_err = err;
 	d->dirty = false;
 	d->save_ms = now_ms();
+}
+
+/* How long until a changed queue is to be saved, 0 if it is due. */
+static int32_t save_in(const struct daemon *d) {
+	uint32_t now = now_ms();
+	int32_t left = (int32_t)(d->asked_ms + SAVE_QUIET_MS - now);
+	if (d->astate == AUDIOD_PLAYING) {
+		int32_t every = (int32_t)(d->save_ms + SAVE_EVERY_MS - now);
+		left = every > left ? every : left;
+	}
+	return left > 0 ? left : 0;
 }
 
 /* audiod has the queue's track no more: the queue keeps it and the last position reported. */
@@ -362,13 +386,13 @@ static void on_state(struct daemon *d, const struct audiod_status *st) {
 			break;
 		case AUDIOD_PAUSED:
 			mediad_player_event(d->md, MEDIAD_PE_PAUSED, st->position_ms);
-			save(d);
+			d->dirty = true;
 			break;
 		default:
 			/* The end of the track is handled by its END event. */
 			if (!d->at_end) {
 				mediad_player_event(d->md, MEDIAD_PE_STOPPED, st->position_ms);
-				save(d);
+				save(d); /* the phone may be switching off */
 			}
 			break;
 	}
@@ -470,6 +494,10 @@ static void scan_step(struct daemon *d) {
 		return;
 	d->scanning = false;
 	d->scan_result = r;
+	struct mediad_scan_stats st;
+	mediad_scan_stats(d->md, &st);
+	printf("mediad: scan %d in %u ms, %u files, %u read\n", r, (unsigned)st.elapsed_ms,
+	        (unsigned)st.files, (unsigned)st.parsed);
 	if (r == MEDIAD_EOK && d->set && settings_get_int(d->set, KEY_INDEX_LEGACY) != d->scan_legacy)
 		settings_set_int(d->set, KEY_INDEX_LEGACY, d->scan_legacy);
 	if (d->rescan)
@@ -496,7 +524,9 @@ static int16_t stop_here(struct daemon *d) {
 	if (!d->atrack)
 		return MEDIAD_EOK;
 	struct audiod_status st;
-	uint32_t pos = 0;
+	struct mediad_now now;
+	mediad_now(d->md, &now);
+	uint32_t pos = now.position_ms; /* the last one told, when audiod was stopped already */
 	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) == 0 &&
 	        st.track == d->atrack)
 		pos = st.position_ms;
@@ -543,6 +573,12 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
 		reply.status = stop_here(d);
+		if (req.u.item.flag == MEDIAD_STOP_OFF) {
+			if (d->dirty)
+				save(d);
+			if (d->save_err || !mediad_saved(d->md))
+				reply.status = MEDIAD_EIO;
+		}
 	} else if (req.type == MEDIAD_REQ_LEGACY) {
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
@@ -557,6 +593,7 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	}
 	if (m->h.kind != BUS_K_SEND)
 		bus_reply(d->bus, m, reply.status, &reply, sizeof(reply));
+	d->asked_ms = now_ms();
 	if (mutates(req.type))
 		d->dirty = true;
 	for (unsigned int i = 0; i < d->n_ops; i++) {
@@ -627,6 +664,9 @@ static void storage_in(struct daemon *d, const struct bus_msg *m) {
 			d->card_away = false;
 			/* A scan that runs now has seen the card's folder empty, or part of it. */
 			scan_end(d);
+			/* This may be another card, whose scan takes the songs out of the queue. */
+			if (d->card_gone && m->h.type != STORAGED_EVT_REMOVED)
+				mediad_queue_hold(d->md, MEDIAD_ROOT_CARD);
 			d->card_gone = m->h.type == STORAGED_EVT_REMOVED;
 			if (d->card_gone)
 				card_pulled(d);
@@ -703,6 +743,9 @@ static int setup(struct daemon *d) {
 
 static void *daemon_main(void *arg) {
 	struct daemon *d = arg;
+#ifdef __NuttX__
+	pthread_setname_np(pthread_self(), "mediad");
+#endif
 	int err = setup(d);
 	pthread_mutex_lock(&d->mu);
 	d->start_err = err;
@@ -711,12 +754,13 @@ static void *daemon_main(void *arg) {
 	pthread_mutex_unlock(&d->mu);
 	if (err)
 		return NULL;
-	d->save_ms = now_ms();
+	d->save_ms = d->asked_ms = now_ms();
 	while (!d->quit) {
 		struct bus_msg m;
 		/* Messages wake it (mediad_stop() too); the timeouts are its own: a scan's next step,
 		   the preload, and the position's save, every SAVE_EVERY_MS while playing. */
-		int wait = d->scanning ? 0 : BUS_FOREVER;
+		bool held = d->scanning && d->cfg.ui_busy && d->cfg.ui_busy();
+		int wait = held ? HELD_MS : d->scanning ? 0 : BUS_FOREVER;
 		if (d->preload_set) {
 			int32_t left = (int32_t)(d->preload_ms - now_ms());
 			wait = left <= 0 ? 0 : wait == BUS_FOREVER || left < wait ? left : wait;
@@ -727,16 +771,13 @@ static void *daemon_main(void *arg) {
 			wait = wait == BUS_FOREVER || left < wait ? left : wait;
 		}
 		if (d->dirty) {
-			int32_t left = d->astate != AUDIOD_PLAYING
-			                       ? 0
-			                       : (int32_t)(d->save_ms + SAVE_EVERY_MS - now_ms());
-			left = left < 0 ? 0 : left;
+			int32_t left = save_in(d);
 			wait = wait == BUS_FOREVER || left < wait ? left : wait;
 		}
 		int n = bus_recv(d->bus, &m, wait);
 		if (n >= 0)
 			handle(d, &m);
-		else if (d->scanning)
+		else if (d->scanning && !held)
 			scan_step(d);
 		preload_due(d);
 		if (d->card_gone && (int32_t)(now_ms() - d->gone_ms) >= 0) {
@@ -744,7 +785,7 @@ static void *daemon_main(void *arg) {
 			mediad_queue_hold(d->md, MEDIAD_ROOT_CARD);
 			scan_start(d);
 		}
-		if (d->dirty && (d->astate != AUDIOD_PLAYING || now_ms() - d->save_ms >= SAVE_EVERY_MS))
+		if (d->dirty && !save_in(d))
 			save(d);
 	}
 	return NULL;

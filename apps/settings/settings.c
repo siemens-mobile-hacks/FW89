@@ -47,7 +47,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_RAM_WIDGET] = 0,
         [FW89_SYS_TIME_AUTO] = 1,
 };
-static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
+static int setting; /* inside st_set: the id whose FW89_EV_SETTING needs no reading back */
 
 static void load(int id) {
 	int32_t v;
@@ -60,9 +60,9 @@ int32_t st_get(int id) {
 }
 
 int st_set(int id, int32_t value) {
-	setting = true;
+	setting = id;
 	int ret = fw89_sys_set(id, value);
-	setting = false;
+	setting = 0;
 	if (!ret)
 		vals[id] = value;
 	else {
@@ -79,8 +79,11 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	(void)ctx;
 	if (ev->type == FW89_EV_CARD && storage)
 		fw89_list_refresh(storage);
-	if (ev->type == FW89_EV_SETTING && !setting && ev->u.setting.id < SYS_COUNT)
+	if (ev->type == FW89_EV_SETTING && ev->u.setting.id != setting &&
+	        ev->u.setting.id < SYS_COUNT) {
 		load(ev->u.setting.id);
+		datetime_changed();
+	}
 }
 
 /* --- Text ----------------------------------------------------------------------------------- */
@@ -668,6 +671,7 @@ enum {
 	M_RESCAN,
 	M_SHOTS,
 #ifdef FW89_ERASE_DRIVES
+	M_SIZES,
 	M_ERASE,
 	/* Only while a drive's format was cut (D125). */
 	M_FORMAT_CUT,
@@ -691,6 +695,12 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[2][40];
 #ifdef FW89_ERASE_DRIVES
+	if (i == M_SIZES) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_ARROWS_LEFT_RIGHT;
+		r->label = fw89_tr("settings.drive_resize");
+		return;
+	}
 	if (i == M_ERASE) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
@@ -781,6 +791,10 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 		return;
 	}
 #ifdef FW89_ERASE_DRIVES
+	if (row == M_SIZES) {
+		fw89_app_start("storage-sizes", NULL);
+		return;
+	}
 	if (row == M_ERASE) {
 		fw89_app_start("storage-setup", NULL);
 		return;

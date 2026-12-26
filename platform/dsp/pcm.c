@@ -601,6 +601,17 @@ static int bt_start_locked(unsigned channels, uint16_t gain) {
 	return 0;
 }
 
+static int bt_request(void *take) {
+	/* dsp_sbc_block() may have restarted the DSP. */
+	if (!bt_valid())
+		return -ENOTSUP;
+	hal_irqstate_t st = hal_irq_save();
+	direct_issue(*(unsigned *)take);
+	hal_irq_restore(st);
+	int ret = dsp_synth_direct_poke_held();
+	return ret < 0 ? ret : direct_wait();
+}
+
 static int bt_drain(int16_t *bands, bool finish) {
 	unsigned frame = 128 * pcm.direct_ch;
 	int words = 0;
@@ -609,17 +620,11 @@ static int bt_drain(int16_t *bands, bool finish) {
 			return -ENOTSUP;
 		unsigned take = pcm.level >= 2 * frame ? 2 * frame :
 		                pcm.level >= frame ? frame : pcm.level;
-		hal_irqstate_t st = hal_irq_save();
-		direct_issue(take);
-		hal_irq_restore(st);
-		int ret = dsp_synth_direct_poke();
-		if (ret < 0 || (ret = direct_wait()) < 0)
+		unsigned frames = take > frame ? 2 : 1;
+		int ret = dsp_sbc_block(frames, bt_request, &take, bands + words, &pcm.sbc_cookie);
+		if (ret < 0)
 			return ret;
-		for (unsigned i = 0; i < take; i += frame) {
-			if (!bt_valid() || !dsp_sbc_resident(i ? 256 : 0, bands + words, &pcm.sbc_cookie))
-				return -ENOTSUP;
-			words += 256;
-		}
+		words += 256 * frames;
 	}
 	return words;
 }

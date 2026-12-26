@@ -35,6 +35,7 @@
 #define LOOP_MS    500u /* the charger's events */
 #define IO_FLUSH_MS 6000u /* as powerd.c */
 #define SHUTDOWN_UI_MS 1000u /* as powerd.c */
+#define MUSIC_SAVE_MS 8000 /* as powerd.c */
 #define STOP_TIMEOUT 1000 /* audiod's stop */
 
 static struct powerd_status status = {
@@ -123,6 +124,8 @@ static void switch_off(void) {
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
+	if (powerd_music_save(bus, MUSIC_SAVE_MS) < 0)
+		printf("powerd: music queue not saved yet, going on\n");
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();

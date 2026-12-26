@@ -503,7 +503,8 @@ def run(a, flash, card):
             assert files.get('usbtest.txt') == 15, (path, files)
         # Well before the log writer's own next try, 30 s after one that found /data held.
         log = saved_log(phone)
-        assert 'usb: host configured' in log and 'usb: detached' in log, log[-600:]
+        # The telephony stack's lines can land inside "usb: host configured".
+        assert 'usb: configured ms=' in log and 'usb: detached' in log, log[-600:]
         # A second cable insertion must start a new session. Unplug while
         # the FAT changes are still buffered, without a SCSI cache flush.
         pos = len(phone.serial())

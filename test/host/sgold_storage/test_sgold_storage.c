@@ -122,7 +122,8 @@ void hal_cfi_sgold_layout_a(bool found) {
 }
 
 bool hal_cfi_writable(uint32_t addr, uint32_t len) {
-	for (unsigned s = 0; s < 2; s++)
+	/* FW89's disk alone once there is one, as in hal/src/cfi/cfi.c. */
+	for (unsigned s = open_count[1] ? 1 : 0; s < 2; s++)
 		for (unsigned i = 0; i < open_count[s]; i++)
 			if (addr >= open_runs[s][i][0] && addr < open_runs[s][i][1] &&
 			    len <= open_runs[s][i][1] - addr)
@@ -186,9 +187,37 @@ void hal_cfi_exit_region(const struct hal_cfi_chip *c, uint32_t start, uint32_t 
 	(void)c, (void)start, (void)size;
 }
 
+/* Flash that is the apps area's: code, no disk's block. */
+static uint32_t cached[4][2];
+static unsigned ncached;
+
 int memprot_flash_cache(uint32_t addr, size_t size) {
-	(void)addr, (void)size;
+	CHECK(ncached < 4);
+	cached[ncached][0] = addr;
+	cached[ncached++][1] = addr + size;
 	return 0;
+}
+
+int memprot_flash_uncache(uint32_t addr, size_t size) {
+	for (unsigned i = 0; i < ncached; i++)
+		if (addr >= cached[i][0] && addr + size == cached[i][1]) {
+			cached[i][1] = addr;
+			return 0;
+		}
+	CHECK(!"uncached what was not cached");
+	return -EINVAL;
+}
+
+/* fw89_apps_area.c's, without an image. */
+unsigned apps_area_spans(struct apps_span *out, unsigned max) {
+	const struct fw89_sgold_map *map = fw89_sgold_stock_map();
+	uint32_t start, end = fw89_sgold_apps_more(&start);
+	unsigned n = 0;
+	for (; map && n < map->apps_runs && n < max; n++)
+		out[n] = (struct apps_span){map->apps[n].start, map->apps[n].end - map->apps[n].start, SECTOR};
+	if (end > start && n < max)
+		out[n++] = (struct apps_span){start, end - start, SECTOR};
+	return n;
 }
 
 uint64_t hal_time_us(void) {
@@ -204,6 +233,9 @@ const struct hal_board_facts *hal_board_facts(void) {
 uint32_t storage_progress_ms(void) {
 	return 0;
 }
+void pmb887x_start_goes_on(void) {
+}
+
 void storage_progress_begin(unsigned total, unsigned block_kib) {
 	(void)total, (void)block_kib;
 }
@@ -357,7 +389,20 @@ int nx_umount2(const char *target, unsigned int flags) {
 	return 0;
 }
 
+int platform_volume_pack(const char *mount, uint32_t blocks, uint32_t *live) {
+	struct drive *d = at(mount);
+	uint32_t dead = 0;
+	CHECK(d);
+	for (uint32_t i = 0; i < d->flash.nblocks; i++)
+		dead += d->vol.blocks[i].dead_bytes != 0;
+	int ret = blocks ? sieffs_gc(&d->vol, dead > blocks ? dead - blocks : 0) : 0;
+	*live = d->vol.total_bytes;
+	return ret < 0 ? -EIO : ret;
+}
+
 /* --- The phone's flash ------------------------------------------------------------------------ */
+
+#define FILE_MAX 0x20000u
 
 static uint8_t *pristine; /* the flash each case starts from */
 
@@ -367,7 +412,7 @@ static void fill(uint8_t *p, size_t n, unsigned seed) {
 }
 
 static bool file_is(struct drive *d, const char *path, size_t n, unsigned seed) {
-	static uint8_t piece[4096], got[8192], want[8192];
+	static uint8_t piece[4096], got[FILE_MAX], want[FILE_MAX];
 	static sieffs_file_t f;
 	if (sieffs_open(&d->vol, path, SIEFFS_O_RDONLY, piece, &f))
 		return false;
@@ -378,7 +423,7 @@ static bool file_is(struct drive *d, const char *path, size_t n, unsigned seed) 
 }
 
 static int put_file(struct drive *d, const char *path, size_t n, unsigned seed) {
-	static uint8_t piece[4096], data[8192];
+	static uint8_t piece[4096], data[FILE_MAX];
 	static sieffs_file_t f;
 	fill(data, n, seed);
 	int ret = sieffs_open(&d->vol, path, SIEFFS_O_WRONLY | SIEFFS_O_CREAT | SIEFFS_O_TRUNC, piece, &f);
@@ -793,7 +838,7 @@ static void gate(void) {
 		fail_at = 0;
 		check_refused(FW89_STORAGE_IO);
 		CHECK(shared->ops == 1);
-		CHECK(fw89_storage_reset() < 0 && shared->ops == 1);
+		CHECK(fw89_storage_reset(0) < 0 && shared->ops == 1);
 	});
 	CHECK(untouched());
 
@@ -816,13 +861,13 @@ static void own_disk_blocks(void) {
 	make_phone("a");
 	snprintf(what, sizeof(what), "erase drives");
 	START({
-		CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset() == 0);
+		CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(0) == 0);
 	});
 	uint32_t spare = 0, needed = 0;
 	static struct drive d;
 	memset(&d, 0, sizeof(d));
 	/* The setup's drive takes the pool's sectors. */
-	use_disk(map);
+	use_disk(map, shared_run(map)->start);
 	pool.mtd = (struct mtd_dev_s){.read = stock_read, .bread = stock_blocks, .ioctl = stock_ioctl,
 	        .erase = stock_erase, .bwrite = stock_write};
 	pooled = mounts_ready = true;
@@ -860,7 +905,235 @@ static void own_disk_blocks(void) {
 	CHECK(untouched());
 }
 
-int main(void) {
+/* The border between the apps area and FW89's disk (D154). Below it, INSTALLED stands for the last
+ * thing of the apps area: it stays, and no start may take its sector for the disk. */
+#define INSTALLED 0x5eed0001u
+
+static void install_below(uint32_t at) {
+	fill(nor(at - SECTOR), SECTOR, 9);
+	put32(at - SECTOR, INSTALLED);
+}
+
+static void check_border(uint32_t want, enum fw89_storage_state state_now) {
+	CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == state_now);
+	const struct fw89_sgold_run *run = shared_run(stock_map);
+	uint32_t start, end = fw89_sgold_apps_more(&start);
+	if (end != want)
+		printf("border %08x, not %08x\n", (unsigned)end, (unsigned)want);
+	CHECK(end == want && start == run->start);
+	/* All of the apps area's part is code, and none of it the disk's. */
+	CHECK(want == start || (cached[ncached - 1][0] == start && cached[ncached - 1][1] == want));
+	for (unsigned i = 0; pooled && i < pool.count; i++)
+		CHECK(sector(&pool, i) < start || sector(&pool, i) >= want);
+	for (uint32_t a = start; a < want; a += SECTOR)
+		CHECK(!hal_cfi_writable(a, SECTOR));
+	struct fw89_storage_split s[FW89_STORAGE_SPLITS];
+	unsigned n = fw89_storage_splits(s, FW89_STORAGE_SPLITS), current = 0, preset = 0;
+	CHECK(n > 1 && s[0].border == start && s[n - 1].border == border_max(stock_map));
+	for (unsigned i = 0; i < n; i++) {
+		CHECK(s[i].apps + s[i].disk == s[0].apps + s[0].disk);
+		CHECK(!i || (s[i].apps == s[i - 1].apps + PARTITION && s[i].border == s[i - 1].border + PARTITION));
+		CHECK(!s[i].current || (pooled && s[i].border == want && s[i].disk == pool.count * SECTOR));
+		current += s[i].current;
+		preset += s[i].preset;
+	}
+	CHECK(current == pooled && preset == 1);
+}
+
+/* Erase drives from the border WAS (0: a stock phone) to TO, and a cut at operations spread over
+ * all of it. What is installed ends at the lower one: the store packed it. */
+static void erase_to(const char *map_name, uint32_t was, uint32_t to) {
+	uint32_t low = 0;
+	make_phone(map_name);
+	if (was)
+		START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(was) == 0));
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		CHECK(fw89_storage_reset(border + SECTOR) == -EINVAL && fw89_storage_reset(1) == -EINVAL);
+		CHECK(fw89_storage_reset(border_max(stock_map) + PARTITION) == -EINVAL);
+		shared->ops = border;
+	});
+	low = (uint32_t)shared->ops;
+	CHECK(!was || low == was);
+	if (to < low)
+		low = to;
+	const struct fw89_sgold_map *map = map_named(map_name);
+	bool apps = low > shared_run(map)->start;
+	if (apps)
+		install_below(low);
+	for (uint32_t a = low; was && a < was; a += SECTOR)
+		memset(nor(a), 0, SECTOR); /* the store leaves its dead records there */
+	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	snprintf(what, sizeof(what), "%s: border %08x to %08x", map_name, (unsigned)was, (unsigned)to);
+	shared->ops = 0;
+	START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(to) == 0));
+	long ops = shared->ops;
+	START({
+		check_border(to, FW89_STORAGE_POOLED);
+		CHECK(!put_file(at("/data"), "/KEEP", KEEP_SIZE, 0));
+	});
+	START(check_border(to, FW89_STORAGE_POOLED); CHECK(file_is(at("/data"), "/KEEP", KEEP_SIZE, 0)));
+	CHECK(!apps || !memcmp(nor(low - SECTOR), pristine + (low - SECTOR - NOR_BASE), SECTOR));
+
+	unsigned cuts = 0;
+	for (long n = 0; n < ops; n += ops / 24 ? ops / 24 : 1, cuts++) {
+		back_to_pristine();
+		cut_kind = (enum cut)(cuts % CUT_KINDS);
+		snprintf(what, sizeof(what), "%s: border %08x to %08x, cut %d at %ld of %ld", map_name,
+		         (unsigned)was, (unsigned)to, cut_kind, n, ops);
+		cut_at = n;
+		START(CHECK(fw89_sgold_storage() == 0); fw89_storage_reset(to));
+		cut_at = -1;
+		START({
+			fw89_sgold_storage();
+			CHECK(stock_map && border >= low && fw89_storage_state() != FW89_STORAGE_IO);
+			CHECK(fw89_storage_state() != FW89_STORAGE_RAM && fw89_storage_reset(to) == 0);
+		});
+		START(check_border(to, FW89_STORAGE_POOLED));
+		CHECK(!apps || !memcmp(nor(low - SECTOR), pristine + (low - SECTOR - NOR_BASE), SECTOR));
+	}
+}
+
+/* With the stock's volumes the apps area has what is free below them, and nothing is written. */
+static void stock_border(const char *map_name, uint32_t want) {
+	make_phone(map_name);
+	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	snprintf(what, sizeof(what), "%s: stock border", map_name);
+	START(check_border(want, FW89_STORAGE_STOCK));
+	CHECK(untouched());
+}
+
+static void borders(void) {
+	stock_border("a", 0xa1800000);
+	stock_border("b88", 0xa1200000);
+	stock_border("b72", 0xa1400000);
+	stock_border("b56", 0xa1600000);
+	erase_to("a", 0, 0xa1c00000);
+	erase_to("a", 0xa1800000, 0xa1e00000);
+	erase_to("a", 0xa1e00000, 0xa1a00000);
+	erase_to("b88", 0, 0xa1800000);
+	erase_to("b88", 0, 0xa0e00000);
+	erase_to("b72", 0xa1600000, 0xa1000000);
+}
+
+/* --- D155: another size without losing a file ---------------------------------------------- */
+
+#define FILES 100
+#define FILE_SIZE(i) (60000u + 700u * (i))
+
+/* Enough files for a full first part of the disk, some of them deleted again. */
+static void fill_disk(struct drive *d) {
+	char name[16];
+	CHECK(!sieffs_mkdir(&d->vol, "/DIR"));
+	for (unsigned i = 0; i < FILES; i++) {
+		snprintf(name, sizeof(name), "/DIR/F%u", i);
+		CHECK(!put_file(d, name, FILE_SIZE(i), (uint8_t)i));
+	}
+	for (unsigned i = 1; i < FILES; i += 3) {
+		snprintf(name, sizeof(name), "/DIR/F%u", i);
+		CHECK(!sieffs_unlink(&d->vol, name));
+	}
+}
+
+static void check_files(struct drive *d) {
+	char name[16];
+	CHECK(!d->vol.readonly);
+	for (unsigned i = 0; i < FILES; i++) {
+		snprintf(name, sizeof(name), "/DIR/F%u", i);
+		CHECK(file_is(d, name, FILE_SIZE(i), (uint8_t)i) == (i % 3 != 1));
+	}
+}
+
+static void change_size(const char *map_name, uint32_t was, uint32_t to) {
+	make_phone(map_name);
+	START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(was) == 0));
+	START(CHECK(fw89_sgold_storage() == 0); fill_disk(at("/data")));
+	uint32_t low = was < to ? was : to;
+	bool apps = low > shared_run(map_named(map_name))->start;
+	if (apps)
+		install_below(low);
+	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	snprintf(what, sizeof(what), "%s: resize %08x to %08x", map_name, (unsigned)was, (unsigned)to);
+	shared->ops = 0;
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		CHECK(fw89_storage_resize(was) == -EINVAL && fw89_storage_resize(to + SECTOR) == -EINVAL);
+		shared->ops = 0;
+		CHECK(fw89_storage_pack(to) == 0 && fw89_storage_resize(to) == 0);
+	});
+	long ops = shared->ops;
+	START(check_border(to, FW89_STORAGE_POOLED); check_files(at("/data")));
+	START(CHECK(fw89_sgold_storage() == 0 && !put_file(at("/data"), "/NEW", KEEP_SIZE, 3)));
+	printf("%s: %ld operations\n", what, ops);
+
+	unsigned cuts = 0;
+	for (long n = 0; n < ops; n += ops / 60 ? ops / 60 : 1, cuts++) {
+		back_to_pristine();
+		cut_kind = (enum cut)(cuts % CUT_KINDS);
+		snprintf(what, sizeof(what), "%s: resize %08x to %08x, cut %d at %ld of %ld", map_name,
+		         (unsigned)was, (unsigned)to, cut_kind, n, ops);
+		START({
+			CHECK(fw89_sgold_storage() == 0);
+			shared->ops = 0;
+			cut_at = n;
+			fw89_storage_pack(to);
+			fw89_storage_resize(to);
+		});
+		cut_at = -1;
+		/* Every file is there, whatever the border, and what is installed stays. */
+		START({
+			CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_POOLED);
+			CHECK(border >= low && border <= (was > to ? was : to));
+			check_files(at("/data"));
+			uint32_t start = shared_run(stock_map)->start;
+			for (uint32_t a = start; a < border; a += SECTOR)
+				CHECK(!partition_released(a) || !disk_tag(a));
+		});
+		CHECK(!apps || !memcmp(nor(low - SECTOR), pristine + (low - SECTOR - NOR_BASE), SECTOR));
+		/* And the same choice again ends it. */
+		START({
+			CHECK(fw89_sgold_storage() == 0);
+			if (border != to)
+				CHECK(fw89_storage_pack(to) == 0 && fw89_storage_resize(to) == 0);
+		});
+		START(check_border(to, FW89_STORAGE_POOLED); check_files(at("/data")));
+	}
+}
+
+/* A disk too full for the size: refused, and nothing is lost. */
+static void too_full(void) {
+	make_phone("a");
+	snprintf(what, sizeof(what), "too full");
+	START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(0xa1800000) == 0));
+	START({
+		char name[16];
+		CHECK(fw89_sgold_storage() == 0);
+		fill_disk(at("/data"));
+		for (unsigned i = 0; i < 200; i++) {
+			snprintf(name, sizeof(name), "/G%u", i);
+			if (put_file(at("/data"), name, 60000, 1))
+				break;
+		}
+	});
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		CHECK(fw89_storage_pack(0xa1e00000) == -ENOSPC);
+		CHECK(fw89_storage_resize(0xa1e00000) == -ENOSPC);
+		CHECK(fw89_storage_state() == FW89_STORAGE_POOLED);
+		check_files(at("/data"));
+	});
+	START(check_border(0xa1800000, FW89_STORAGE_POOLED); check_files(at("/data")));
+}
+
+static void sizes(void) {
+	change_size("a", 0xa1800000, 0xa1a00000);
+	change_size("a", 0xa1e00000, 0xa1a00000);
+	change_size("b88", 0xa0e00000, 0xa1200000);
+	change_size("b72", 0xa1400000, 0xa1200000);
+	too_full();
+}
+
+int main(int argc, char **argv) {
 	void *flash = mmap((void *)(uintptr_t)NOR_BASE, NOR_SIZE, PROT_READ | PROT_WRITE,
 	                   MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (flash != (void *)(uintptr_t)NOR_BASE) {
@@ -871,6 +1144,16 @@ int main(void) {
 	pristine = malloc(NOR_SIZE);
 	assert(shared != MAP_FAILED && pristine);
 	setlogmask(LOG_UPTO(LOG_EMERG));
+	if (argc > 1 && !strcmp(argv[1], "borders")) {
+		borders();
+		puts("PASS");
+		return 0;
+	}
+	if (argc > 1 && !strcmp(argv[1], "resize")) {
+		sizes();
+		puts("PASS");
+		return 0;
+	}
 	cut_updates();
 	untagged_blocks("a");
 	untagged_blocks("b88");

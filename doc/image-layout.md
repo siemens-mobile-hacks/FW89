@@ -1,0 +1,104 @@
+# Where an image has everything
+
+An update writes only the erase blocks that differ from what is in the flash. So that few differ, every
+function, constant, string and variable keeps its address from one version to the next. The linker alone
+would pack them in order, and one longer function would move all that follow and every call to them.
+
+## How it works
+
+`tools/sdk/slots.py link` runs the image's link; for everything but the packages' slots
+([apps-store.md](apps-store.md#fixed-slots)) it calls `tools/sdk/layout.py`:
+
+1. It copies the link's inputs and gives every section a name of its own. Strings are taken out of the
+   linker's shared pool, where a new one would move others: about 65 KB.
+2. A trial link shows which sections the image needs, and how large they are.
+3. Each section gets its place: the one `sdk/layout/<image>.txt` has for it if it still fits, else a new
+   one. New places come first from the free room at the end of the code, so that additions share erase
+   blocks, then from the room of what is gone.
+4. The final link puts everything there. The tool compares every address with the plan and deletes the
+   ELF if one is wrong.
+
+It takes about 4 s. The build needs no earlier build, only the file in the repository.
+
+**Without a file,** an image is laid out anew: code in flash and in SDRAM is sorted by how often its source
+changed in the last 60 days, what changes most at the end, next to the free room, so that changes and additions
+share erase blocks. `sdk/layout-order.txt` has the number of days for each source; `tools/sdk/layout.py
+order` writes it from the git history. It is read only then, and needs to be written again only before an
+image is laid out anew.
+
+**Texts** are one array for each table of a catalogue (`tools/i18n/gen_strings.py`), so a new text moves
+those of its table alone.
+
+| Area | What | Free room |
+|---|---|---|
+| `.boot` | the boot code and the helpers it shares with everything (division, `memset`) | up to the slots, or the second service header. It starts at a multiple of 2 KiB, not right after the build's texts, whose length changes |
+| `.text` | code in flash, constants, strings | up to the end of its erase block, at least 32 KiB in a new layout |
+| `.sdram_text`, `.data`, `.bss` | code that runs from SDRAM, variables | about 4 % |
+
+- **Room to grow:** a section has 1/24 of its size to spare (at least 4 bytes; 1/64 above 4 KiB).
+- **What outgrows its room moves,** alone, to a new place; its callers are linked to that. There is no
+  jump at the old one.
+- **More than the free room:** the area grows by a block. What follows `.text` in the flash (the copies
+  of `.sdram_text` and `.data`, about 300 KB) then moves once.
+- **Names in the file** are the library, the object and the section, without the numbers GCC gives to
+  static variables. A file that goes to another library keeps its places.
+- **What changes with every build** (commit, date) is in the image's first block (`ui/include/ui/build.h`),
+  and `__FILE__` has no folder of the machine that builds.
+
+### Far calls
+
+A Thumb call reaches 4 MiB, and none reaches from flash to SDRAM. The linker would put detours
+between the sections, in an order that changes with every new file. The tool sends such calls through a table
+in each area instead (`.fw89.far.*`), whose entries keep their places too. Calls from Thumb to ARM code
+switch by themselves (`--use-blx`).
+
+## Packages
+
+A module larger than an erase block, or nearly, is linked the same way: FFmpeg, the Java VM, the video
+engine, Documents and the codecs (`fw89_module_layout()` in `sdk/CMakeLists.txt`). `fw89pkg.py elf --layout
+FILE` takes the places from FILE, `--layout-out FILE` writes them. The files are
+`sdk/layout/<image>.<module>.txt`. Code, constants and variables each have about 2 % of free room at their
+end, so the module's parts stay where they are too. It makes these modules 4–6 % larger.
+
+The store then writes a new version over the installed one, only the blocks that differ
+([apps-store.md](apps-store.md#updating-in-place)).
+
+## Recording the places
+
+`scripts/save-layout.sh` builds every image, gives new exports and those that outgrew their slot a slot in
+`sdk/slots.txt`, and writes `sdk/layout/`, for the images and the large packages. It runs on main after a merge, and what it changes is
+committed. Branches don't touch these files: their builds place what is new by themselves, in the build
+folder (`OUT/sdk/slots/layout.txt`).
+
+An image built from a branch is a valid update, but the next one from main may have the branch's
+additions elsewhere.
+
+**To lay out an image anew** (after a large removal, or to close gaps) run `tools/sdk/layout.py order`, delete
+the image's file and run the script.
+The next update then rewrites the whole image.
+
+## Measuring
+
+```sh
+tools/sdk/layout.py diff OLD.img NEW.img [--block 0x40000]
+```
+
+Release images of 2026-12-25. Without fixed places every update writes every block.
+
+| Changed | S75, 128 KiB blocks | EL71's 256 KiB blocks |
+|---|---|---|
+| a few fixes, 57 lines in 7 files | 5 of 36 | 5 of 18 |
+| 20 commits, 1895 lines in 67 files | 19 of 36 | 12 of 18 |
+
+The same 20 commits change 2 of the Java VM's 8 blocks on the S75, 2 of Documents' 3, and none of
+FFmpeg's 14. The EL71's column is the S75's image compared in larger blocks. Sorting by how often sources
+change saves 2 and 3 blocks of the larger update and none of the smaller.
+
+## When the link fails
+
+- **"cannot move location counter backwards" in `layout-boot.ld`:** the boot code no longer ends before the
+  slots or the second service header. Make it smaller.
+- **The same elsewhere:** the linker added a detour the tool didn't foresee. `OUT/sdk/slots/work/final`
+  keeps the link's files; its map names the detour (`*_veneer`, `*_from_thumb`).
+- **"a call from … to a label … is out of reach":** an assembly file calls a local label in another section.
+  Make the label global.

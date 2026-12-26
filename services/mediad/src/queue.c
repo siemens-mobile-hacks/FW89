@@ -9,7 +9,7 @@
 #include "service.h"
 
 #define STATE_MAGIC   0x5144454Du /* "MEDQ" */
-#define STATE_VERSION 1
+#define STATE_VERSION 2
 /* The last line of the queue file: a .tmp without it was cut short (D28). */
 #define QUEUE_END "#FW89-QUEUE-END\n"
 
@@ -18,7 +18,12 @@ struct state_file {
 	uint32_t qlen, cur, position_ms;
 	uint8_t shuffle, repeat, reserved[2];
 	char current[MDX_PATH_MAX];
-	/* then qlen uint32_t: the play order */
+	/* then qlen uint32_t: the play order; and since version 2 struct state_end */
+};
+
+struct state_end {
+	uint32_t seq; /* the higher of the two files' is the newer state */
+	uint32_t sum; /* state_sum() of everything before it */
 };
 
 static uint32_t rnd(struct mediad *md) {
@@ -395,8 +400,9 @@ void mediad_queue_hold(struct mediad *md, const char *root) {
 }
 
 /*
- * Persistence: the queue as M3U8 in base order, and a state file, each replaced through
- * lib/safefile. mediad_create() recovers them (md_queue_file_ok, md_state_file_ok).
+ * Persistence: the queue as M3U8 in base order, replaced through lib/safefile, and a state in two
+ * files written in turn (writer.h). mediad_create() recovers
+ * them (md_queue_file_ok, md_state_file_ok).
  */
 
 static void put(struct safefile *f, const char *s) {
@@ -463,13 +469,82 @@ bool md_queue_file_ok(const char *path) {
 	       !memcmp(tail, QUEUE_END, sizeof(tail));
 }
 
-bool md_state_file_ok(const char *path) {
-	uint32_t head[3];
-	off_t size;
+/* FNV-1a. */
+static uint32_t state_sum(const void *data, size_t n) {
+	const uint8_t *p = data;
+	uint32_t h = 2166136261u;
+	while (n--)
+		h = (h ^ *p++) * 16777619u;
+	return h;
+}
 
-	return read_at(path, head, sizeof(head), 0, &size) == (ssize_t)sizeof(head) &&
-	       head[0] == STATE_MAGIC && head[1] == STATE_VERSION &&
-	       (uint64_t)size == sizeof(struct state_file) + (uint64_t)head[2] * sizeof(uint32_t);
+/* A whole state file in *OUT, for md_free(), or NULL there. Version 1, before there were two, has no
+ * end: *seq 0. MEDIAD_ENOMEM, or MEDIAD_EOK. */
+static int state_read(const char *path, struct state_file **out, uint32_t *seq) {
+	struct state_file *st = md_calloc(1, sizeof(*st));
+	struct state_end e = {0};
+	off_t size = 0;
+
+	*out = NULL;
+	*seq = 0;
+	if (!st)
+		return MEDIAD_ENOMEM;
+	bool ok = read_at(path, st, sizeof(*st), 0, &size) == (ssize_t)sizeof(*st) &&
+	          st->magic == STATE_MAGIC && st->version >= 1 && st->version <= STATE_VERSION;
+	size_t n = (size_t)size, end = st->version > 1 ? sizeof(e) : 0;
+	ok = ok && n == sizeof(*st) + (uint64_t)st->qlen * sizeof(uint32_t) + end;
+	md_free(st);
+	if (!ok)
+		return MEDIAD_EOK;
+	st = md_calloc(1, n);
+	if (!st)
+		return MEDIAD_ENOMEM;
+	ok = read_at(path, st, n, 0, &size) == (ssize_t)n;
+	if (ok && end) {
+		memcpy(&e, (uint8_t *)st + n - sizeof(e), sizeof(e));
+		ok = e.sum == state_sum(st, n - sizeof(e.sum));
+	}
+	if (!ok) {
+		md_free(st);
+		return MEDIAD_EOK;
+	}
+	*seq = e.seq;
+	st->current[sizeof(st->current) - 1] = '\0';
+	*out = st;
+	return MEDIAD_EOK;
+}
+
+/* The newer whole state in *OUT, for md_free(), or NULL. The next one goes into the other file. */
+static int state_load(struct mediad *md, struct state_file **out) {
+	uint32_t seq[2];
+	struct state_file *st[2];
+
+	*out = NULL;
+	md_writer_wait(&md->state_writer);
+	int err = state_read(md->state_writer.path[0], &st[0], &seq[0]);
+	int err2 = state_read(md->state_writer.path[1], &st[1], &seq[1]);
+	if (err || err2) {
+		md_free(st[0]);
+		md_free(st[1]);
+		return err ? err : err2;
+	}
+	int newer = !st[0] || (st[1] && (int32_t)(seq[1] - seq[0]) > 0);
+	if (st[newer]) {
+		md_free(st[!newer]);
+		md->state_writer.at = !newer;
+		md->state_seq = seq[newer];
+		*out = st[newer];
+	}
+	return MEDIAD_EOK;
+}
+
+bool md_state_file_ok(const char *path) {
+	uint32_t seq;
+	struct state_file *st;
+	state_read(path, &st, &seq);
+	bool ok = st != NULL;
+	md_free(st);
+	return ok;
 }
 
 int mediad_queue_save(struct mediad *md, const char *name) {
@@ -485,19 +560,22 @@ int mediad_queue_save(struct mediad *md, const char *name) {
 }
 
 int mediad_save_state(struct mediad *md) {
+	size_t n = sizeof(struct state_file) + md->qlen * sizeof(uint32_t) + sizeof(struct state_end);
+	struct state_end end;
 	struct state_file *st;
-	struct safefile f;
 	int r;
 
 	if (md->queue_unread || md->queue_held)
 		return MEDIAD_EOK;
-	/* The position alone is saved while a song plays: the list isn't written again for it. */
-	if (!md->queue_saved || access(md->queue_path, F_OK) < 0) {
+	/* The position alone is saved while a song plays: the list isn't written again for it. Looking
+	 * for the file would wait for a write that runs. */
+	if (!md->queue_saved ||
+	        (!md_writer_busy(&md->state_writer) && access(md->queue_path, F_OK) < 0)) {
 		if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
 			return r;
 		md->queue_saved = true;
 	}
-	st = md_calloc(1, sizeof(*st));
+	st = md_calloc(1, n);
 	if (!st)
 		return MEDIAD_ENOMEM;
 	st->magic = STATE_MAGIC;
@@ -509,23 +587,25 @@ int mediad_save_state(struct mediad *md) {
 	st->repeat = md->repeat;
 	if (current_track(md) != MDX_NONE)
 		mdx_track_path(&md->idx, current_track(md), st->current, sizeof(st->current));
-	if (safefile_begin(&f, md->state_path) < 0) {
-		md_free(st);
-		return MEDIAD_EIO;
-	}
-	safefile_write(&f, st, sizeof(*st));
-	safefile_write(&f, md->order, md->qlen * sizeof(uint32_t));
-	md_free(st);
-	return safefile_commit(&f) == 0 ? MEDIAD_EOK : MEDIAD_EIO;
+	if (md->qlen)
+		memcpy(st + 1, md->order, md->qlen * sizeof(uint32_t));
+	end.seq = ++md->state_seq;
+	memcpy((uint8_t *)st + n - sizeof(end), &end.seq, sizeof(end.seq));
+	end.sum = state_sum(st, n - sizeof(end.sum));
+	memcpy((uint8_t *)st + n - sizeof(end.sum), &end.sum, sizeof(end.sum));
+	md_writer_put(&md->state_writer, st, n);
+	return MEDIAD_EOK;
+}
+
+bool mediad_saved(struct mediad *md) {
+	return md_writer_wait(&md->state_writer);
 }
 
 bool md_queue_back(struct mediad *md) {
-	struct state_file *st = md_calloc(1, sizeof(*st));
-	off_t size;
+	struct state_file *st;
 	uint32_t id;
-	bool back = st && read_at(md->state_path, st, sizeof(*st), 0, &size) == (ssize_t)sizeof(*st) &&
-	            memchr(st->current, '\0', sizeof(st->current)) &&
-	            mdx_find_path(&md->idx, st->current, &id) == MDX_OK;
+	state_load(md, &st);
+	bool back = st && mdx_find_path(&md->idx, st->current, &id) == MDX_OK;
 	md_free(st);
 	return back;
 }
@@ -544,38 +624,31 @@ static int load_cb(void *ctx, const char *path) {
 
 int md_queue_load(struct mediad *md) {
 	struct state_file *st;
-	int fd;
-	bool have_state = false;
+	int err = state_load(md, &st);
+	bool have_state = st != NULL;
 
 	md->qlen = 0;
 	md->cur = MDX_NONE;
 	md->queue_held = false;
 	md->queue_unread = access(md->queue_path, F_OK) == 0;
-	if (!md->queue_unread || !mdx_is_open(&md->idx))
-		return MEDIAD_EOK;
-	int n = md_playlist_read(md->queue_path, TAGS_LEGACY_LATIN1, load_cb, md);
-	if (n == 0) {
-		md->queue_unread = false;
+	if (!md->queue_unread || !mdx_is_open(&md->idx)) {
+		md_free(st);
 		return MEDIAD_EOK;
 	}
-	st = n > 0 ? md_calloc(1, sizeof(*st)) : NULL;
-	if (!st) {
+	int n = md_playlist_read(md->queue_path, TAGS_LEGACY_LATIN1, load_cb, md);
+	if (n <= 0 || err) {
 		md->qlen = 0; /* without an order */
-		return n < 0 ? MEDIAD_EIO : MEDIAD_ENOMEM;
+		md->queue_unread = n != 0;
+		md_free(st);
+		return n < 0 ? MEDIAD_EIO : n ? err : MEDIAD_EOK;
 	}
 	md->queue_unread = false;
-	fd = open(md->state_path, O_RDONLY);
-	if (fd >= 0) {
-		have_state = read(fd, st, sizeof(*st)) == (ssize_t)sizeof(*st) &&
-		             st->magic == STATE_MAGIC && st->version == STATE_VERSION;
-		st->current[sizeof(st->current) - 1] = '\0';
-	}
 	md->shuffle = have_state && st->shuffle;
 	md->repeat = have_state && st->repeat <= MEDIAD_REPEAT_ALL ? st->repeat : MEDIAD_REPEAT_OFF;
 	md->position_ms = have_state ? st->position_ms : 0;
-	bool order_ok = have_state && st->qlen == md->qlen && st->cur < md->qlen &&
-	                read(fd, md->order, md->qlen * sizeof(uint32_t)) ==
-	                        (ssize_t)(md->qlen * sizeof(uint32_t));
+	bool order_ok = have_state && st->qlen == md->qlen && st->cur < md->qlen;
+	if (order_ok)
+		memcpy(md->order, st + 1, md->qlen * sizeof(uint32_t));
 	if (order_ok) {
 		/* A permutation of 0..qlen-1, or it isn't used. */
 		uint8_t *seen = md_calloc(md->qlen, 1);
@@ -606,8 +679,6 @@ int md_queue_load(struct mediad *md) {
 		md->shuffle = false;
 		make_order(md, at);
 	}
-	if (fd >= 0)
-		close(fd);
 	md_free(st);
 	md->state = MEDIAD_STOPPED;
 	return MEDIAD_EOK;

@@ -564,8 +564,9 @@ void fw89_el_set_value(fw89_screen *s, fw89_el el, unsigned value) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_BAR || e->value == value)
 		return;
+	int32_t shown = bar_pct(e);
 	e->value = value;
-	if (e->fill) {
+	if (e->fill && bar_pct(e) != shown) {
 		lv_obj_set_width(e->fill, LV_PCT(bar_pct(e)));
 		ui_changed();
 	}

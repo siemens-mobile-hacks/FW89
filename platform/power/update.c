@@ -46,7 +46,7 @@ void updater_phone(struct updater_phone *out) {
 	        FW89_BOARD_PANEL_HEIGHT);
 	out->fw_start = FW89_FLASH_FW_START;
 	out->fw_size = FW89_FLASH_FW_SIZE;
-	out->end = b->data_start;
+	out->end = b->apps_min;
 	for (unsigned i = 0; i < b->region_count && out->nkept < 8; i++) {
 		const struct fw89_board_region *r = &b->regions[i];
 		if (strcmp(r->name, "fw") && strncmp(r->name, "apps", 4)) {

@@ -89,6 +89,8 @@ struct mediad *mediad_create(const struct mediad_config *cfg) {
 	snprintf(md->pack_path, sizeof(md->pack_path), "%s/thumbs.pack", md->cache_dir);
 	snprintf(md->queue_path, sizeof(md->queue_path), "%s/queue.m3u8", md->cache_dir);
 	snprintf(md->state_path, sizeof(md->state_path), "%s/queue.state", md->cache_dir);
+	snprintf(md->state_path2, sizeof(md->state_path2), "%s/queue.state2", md->cache_dir);
+	md_writer_init(&md->state_writer, md->state_path, md->state_path2);
 	memcpy(md->tc.sizes, cfg->thumb_sizes, sizeof(md->tc.sizes));
 	md->tc.bg = cfg->thumb_bg;
 	md->tc.png_max_pixels = cfg->thumb_png_max_pixels;
@@ -120,6 +122,7 @@ void mediad_destroy(struct mediad *md) {
 	md_scan_abort(md);
 	if (md->qlen)
 		mediad_save_state(md);
+	md_writer_wait(&md->state_writer);
 	mdx_close(&md->idx);
 	mdt_close(&md->thumbs);
 	md_free(md->items);
@@ -293,7 +296,10 @@ void mediad_handle(struct mediad *md, const struct mediad_msg *req, struct media
 			break;
 		case MEDIAD_REQ_PLAY:
 			mediad_now(md, &now);
-			r = now.track == MDX_NONE ? MEDIAD_ERANGE : mediad_resume(md);
+			/* The scan may bring the held queue's songs back: not another queue meanwhile. */
+			r = now.track != MDX_NONE        ? mediad_resume(md)
+			    : md->queue_held && md->scan ? MEDIAD_EBUSY
+			                                 : MEDIAD_ERANGE;
 			break;
 		case MEDIAD_REQ_QUEUE_SAVE: {
 			char name[MEDIAD_NAME_MAX];

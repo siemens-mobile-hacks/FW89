@@ -16,6 +16,8 @@
 #   package  in that package (or each of a list of packages) instead of the image when the image
 #            packages them all (--packaged): each carries the text (gen_licenses.py --package),
 #            About lists it once installed
+#   image    true: in the image too, whatever is packaged
+#   sgold_image  true: in SGOLD images instead of the package
 #   notice   false: not listed, its licence asks for no notice in a binary; why says which terms
 #
 # [exempt] names the vendored directories that need no licence file here, with the reason;
@@ -194,12 +196,17 @@ files = ["third_party/codec-helix/src/libhelix-mp3/LICENSE.txt", "third_party/co
 
 [[component]]
 row = "PacketVideo MP3 decoder (AOSP `mp3dec`)"
+package = "codecs"
+image = true # mp3-dsp has its window table
+sgold_image = true
 name = "PacketVideo MP3"
 license = "Apache-2.0"
 files = ["third_party/codecs/pvmp3/LICENSE"]
 
 [[component]]
 row = "PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`)"
+package = "codecs"
+sgold_image = true
 name = "PacketVideo AAC"
 license = "Apache-2.0"
 files = ["third_party/codecs/pvaac/LICENSE"]
@@ -246,6 +253,8 @@ files = ["third_party/codecs/speexdsp/LICENSE"]
 
 [[component]]
 row = "vo-aacenc (VisualOn AAC encoder)"
+package = "codecs"
+sgold_image = true
 name = "vo-aacenc"
 license = "Apache-2.0"
 files = ["third_party/codecs/vo-aacenc/LICENSE", "third_party/codecs/vo-aacenc/NOTICE"]
@@ -268,24 +277,28 @@ when = "regular"
 
 [[component]]
 row = "Tango Icon Theme 0.8.90"
+package = "icons"
 name = "Tango icons"
 license = "Public domain"
 files = ["assets/icons/packs/tango/LICENSE"]
 
 [[component]]
 row = "Fluent Emoji (flat)"
+package = "icons"
 name = "Fluent Emoji"
 license = "MIT"
 files = ["assets/icons/packs/fluent-emoji/LICENSE"]
 
 [[component]]
 row = "Lucide 1.96.0 (`lucide-static`)"
+package = "icons"
 name = "Lucide"
 license = "ISC, MIT"
 files = ["assets/icons/packs/lucide/LICENSE"]
 
 [[component]]
 row = "Pixelarticons 2.4.2"
+package = "icons"
 name = "Pixelarticons"
 license = "MIT"
 files = ["assets/icons/packs/pixelarticons/LICENSE"]

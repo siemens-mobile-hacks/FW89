@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The apps area (D111): the flash spans where installed packages run in place. The board code
- * knows them: on the NewSGold, the board file's apps regions (the first starting at the image's
- * end when the image runs past the fw region, EL71/E71); on the SGOLD, the free stock space of
- * the phone's layout. A RAM boot has none (its core is not the one packages are linked to): there they only run from memory.
+ * knows them: on the NewSGold, what lies between the image's end and /data, whose start
+ * the user chooses (D154); on the SGOLD, the free stock space of the phone's layout, and what
+ * FW89's own disk leaves of its last run. A RAM boot has none (its core is not the one packages are linked to): there they only run from memory.
  */
 #pragma once
 
@@ -21,6 +21,8 @@ struct apps_span {
 
 /* Fills out[] with the spans in address order and returns how many (0: no apps area). */
 unsigned apps_area_spans(struct apps_span *out, unsigned max);
+/* The end of what a PC's apps file covers: the smallest area's. */
+uint32_t apps_area_flashed_end(void);
 
 /*
  * The spans cut at the flash's read-while-write partitions, for the store. A piece whose

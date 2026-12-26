@@ -33,6 +33,7 @@ struct files_entry {
 	bool unknown; /* and couldn't be */
 	uint64_t size;
 	int32_t items; /* folders: the entries in it, -1 until counted */
+	bool more;     /* and others, not counted */
 };
 
 /* A folder screen's context. */
@@ -63,6 +64,7 @@ typedef void (*files_scanned)(fw89_screen *, const char *, const struct fop_scan
 
 struct files_op {
 	files_scanned scanned;
+	const char *cant; /* and the title of its error */
 	fop *op;
 	int kind;
 	fw89_screen *screen; /* showing the progress dialog */

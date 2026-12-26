@@ -136,6 +136,8 @@ void mediad_now(struct mediad *md, struct mediad_now *now);
 uint32_t mediad_upcoming(struct mediad *md);
 int mediad_queue_save(struct mediad *md, const char *name);
 int mediad_save_state(struct mediad *md);
+/* mediad_save_state() leaves the write to a thread: until it is done. false: it failed. */
+bool mediad_saved(struct mediad *md);
 /* Resumes playback where the saved state left it. */
 int mediad_resume(struct mediad *md);
 /* The queue stands at pos, stopped, and mediad_resume() starts at position_ms. */

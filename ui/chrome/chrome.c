@@ -293,7 +293,9 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	lv_obj_t *label = (ui_status.cpu || ui_status.ram)
 	                          ? ui_label(bar, UI_T_CAPTION, UI_C_STATUSBAR_FOREGROUND_MUTED, "")
 	                          : NULL;
-	if (ui_status.registration != FW89_REG_OFF)
+	if (ui_status.registration == FW89_REG_RADIO_OFF)
+		used += ui_icon_art_px(UI_IS_STATUS);
+	else if (ui_status.registration != FW89_REG_OFF)
 		used += 4 * ((px - 3) / 4) + 3;
 	if (bt_icon) {
 		bluetooth_symbol(bar, px);
@@ -374,7 +376,7 @@ lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const
 	lv_obj_set_hidden(cnt, true);
 	if (counter)
 		*counter = cnt;
-	if (pill) {
+	if (pill && *pill) {
 		lv_obj_t *p = ui_label(hd, UI_T_CAPTION_STRONG, UI_C_HEADER_BADGE_FOREGROUND, pill);
 		ui_set_bg(p, UI_C_HEADER_BADGE_BACKGROUND, LV_OPA_COVER);
 		lv_obj_set_style_radius(p, UI_RADIUS_S, 0);

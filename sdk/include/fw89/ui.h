@@ -217,7 +217,7 @@ enum fw89_text_style {
 	FW89_TEXT_MONO,
 };
 
-/* One built-in glyph (SDK 0.74). The pixels live in firmware, packed across rows,
+/* One built-in glyph (SDK 0.76). The pixels live in firmware, packed across rows,
    high bits first, 1 or 4 bits each, 0 transparent to all ones opaque. Place the top left at (pen + x,
    baseline + y), then move the pen by advance pixels. Ascent is the baseline
    offset from the line top. No kerning or optional font packages. */

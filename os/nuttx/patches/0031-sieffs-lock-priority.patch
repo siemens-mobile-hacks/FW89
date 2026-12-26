@@ -1,0 +1,519 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0028-sieffs-record-index.patch.
+Who holds a volume while a thread of higher priority waits runs at that one's priority. A write of
+the log's or the music queue's thread, reclaiming a block of a full volume, held up the UI for as
+long as decoders and scans kept it from the CPU.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -72,6 +72,7 @@
+ #include "inode/inode.h"
+ #include <nuttx/sched.h>
+ #include <nuttx/mtd/mtd.h>
++#include <nuttx/irq.h>
+ #include <nuttx/mutex.h>
+ 
+ #include "sieffs/include/sieffs.h"
+@@ -132,6 +133,8 @@ struct sieffs_dir_s
+ struct sieffs_mountpt_s
+ {
+   mutex_t               lock;
++  pid_t                 raised;    /* the holder a waiting thread raised, or 0 */
++  int                   own;       /* its own priority */
+   FAR struct inode     *drv;
+   FAR struct mtd_dev_s *mtd;
+   struct mtd_geometry_s geo;
+@@ -156,6 +159,68 @@ struct sieffs_mountpt_s
+   char                  name[9];
+ };
+ 
++/****************************************************************************
++ * Private Functions
++ ****************************************************************************/
++
++/* The volume's lock.  A write of a background thread can hold it for
++ * seconds, to reclaim a block: while a thread of higher priority waits, it
++ * runs at that one's (the kernel is built without priority inheritance).
++ */
++
++static int volume_lock(FAR struct sieffs_mountpt_s *fs)
++{
++  struct sched_param holder;
++  struct sched_param mine;
++  irqstate_t flags;
++  pid_t pid;
++  int ret = nxmutex_trylock(&fs->lock);
++
++  if (ret != -EAGAIN)
++    {
++      return ret;
++    }
++
++  flags = enter_critical_section();
++  pid   = nxmutex_get_holder(&fs->lock);
++  if (pid > 0 && nxsched_get_param(pid, &holder) == OK &&
++      nxsched_get_param(0, &mine) == OK &&
++      holder.sched_priority < mine.sched_priority)
++    {
++      if (fs->raised != pid)
++        {
++          fs->raised = pid;
++          fs->own    = holder.sched_priority;
++        }
++
++      nxsched_set_param(pid, &mine);
++    }
++
++  leave_critical_section(flags);
++  return nxmutex_lock(&fs->lock);
++}
++
++static void volume_unlock(FAR struct sieffs_mountpt_s *fs)
++{
++  struct sched_param param;
++  irqstate_t flags = enter_critical_section();
++  bool raised = fs->raised != 0 && fs->raised == nxsched_gettid();
++
++  if (raised)
++    {
++      param.sched_priority = fs->own;
++      fs->raised = 0;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  if (raised)
++    {
++      nxsched_set_param(0, &param);
++    }
++
++  leave_critical_section(flags);
++}
++
+ /****************************************************************************
+  * Private Function Prototypes
+  ****************************************************************************/
+@@ -327,7 +392,7 @@ static int sieffs_lock_nointr(FAR struct sieffs_mountpt_s *fs)
+ 
+   do
+     {
+-      ret = nxmutex_lock(&fs->lock);
++      ret = volume_lock(fs);
+     }
+   while (ret == -EINTR);
+ 
+@@ -522,7 +587,7 @@ static int usb_volume_lock(FAR const char *path, FAR struct inode **node,
+           desc.node->u.i_mops == &g_sieffs_operations)
+         {
+           *fs = desc.node->i_private;
+-          ret = nxmutex_lock(&(*fs)->lock);
++          ret = volume_lock(*fs);
+         }
+ 
+       if (ret < 0)
+@@ -571,14 +636,14 @@ int usb_volume_claim(FAR const char *path, bool claim)
+     {
+       while (usb_snapshot_end(&fs->usb))
+         {
+-          nxmutex_unlock(&fs->lock);
++          volume_unlock(fs);
+           sieffs_lock_nointr(fs);
+         }
+ 
+       fs->usb_owner = 0;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   inode_release(node);
+   return ret;
+ #endif
+@@ -652,7 +717,7 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
+       ret = ret > 0 ? ret : sieffs_errno(fs, ret);
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   inode_release(node);
+   return ret;
+ }
+@@ -662,10 +727,10 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
+ 
+ static int sieffs_access(FAR struct sieffs_mountpt_s *fs)
+ {
+-  int ret = nxmutex_lock(&fs->lock);
++  int ret = volume_lock(fs);
+   if (ret >= 0 && fs->usb_owner && fs->usb_owner != nxsched_gettid())
+     {
+-      nxmutex_unlock(&fs->lock);
++      volume_unlock(fs);
+       return -EBUSY;
+     }
+ 
+@@ -701,7 +766,7 @@ int platform_volume_tidy(FAR const char *path, uint32_t room)
+                   ret = sieffs_errno(fs, ret);
+                 }
+ 
+-              nxmutex_unlock(&fs->lock);
++              volume_unlock(fs);
+             }
+         }
+ 
+@@ -764,7 +829,7 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
+     }
+ 
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       fs_heap_free(sf->piece);
+@@ -804,7 +869,7 @@ static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
+       fs_heap_free(sf);
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }
+ 
+@@ -842,7 +907,7 @@ static int sieffs_vfs_close(FAR struct file *filep)
+       fs->opened--;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   if (last)
+     {
+       fs_heap_free(sf->piece);
+@@ -864,7 +929,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   ssize_t ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -872,7 +937,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+ 
+   if (sf->piece == NULL && usb_owned(fs) && sf->epoch != fs->usb.epoch)
+     {
+-      nxmutex_unlock(&fs->lock);
++      volume_unlock(fs);
+       return -ESTALE;
+     }
+ 
+@@ -883,7 +948,7 @@ static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
+       filep->f_pos = sf->file.pos;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret > 0 ? ret : sieffs_errno(fs, ret);
+ }
+ 
+@@ -925,7 +990,7 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
+     }
+ 
+   fs  = filep->f_inode->i_private;
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       file_put(filep);
+@@ -973,7 +1038,7 @@ int platform_volume_extents(int fd, FAR uint32_t (*piece)[2], uint32_t max,
+     }
+ 
+   ret = ret < 0 ? sieffs_errno(fs, ret) : *count > max ? -E2BIG : OK;
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   file_put(filep);
+   return ret;
+ }
+@@ -990,7 +1055,7 @@ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   ssize_t ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1015,7 +1080,7 @@ static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
+       filep->f_pos = sf->file.pos;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret > 0 ? ret : sieffs_errno(fs, ret);
+ }
+ 
+@@ -1030,7 +1095,7 @@ static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1043,7 +1108,7 @@ static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
+       filep->f_pos = sf->file.pos;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret >= 0 ? ret : sieffs_errno(fs, ret);
+ }
+ 
+@@ -1064,7 +1129,7 @@ static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
+       return -EINVAL;
+     }
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1079,7 +1144,7 @@ static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
+     }
+ 
+   ret = sieffs_errno(fs, ret);
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }
+ 
+@@ -1099,7 +1164,7 @@ static int sieffs_vfs_sync(FAR struct file *filep)
+   FAR struct sieffs_file_s *sf = filep->f_priv;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1107,7 +1172,7 @@ static int sieffs_vfs_sync(FAR struct file *filep)
+ 
+   ret = sieffs_errno(fs, sieffs_flush(&sf->file));
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }
+ 
+@@ -1125,7 +1190,7 @@ static int sieffs_vfs_dup(FAR const struct file *oldp, FAR struct file *newp)
+   FAR struct sieffs_file_s *sf = oldp->f_priv;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1133,7 +1198,7 @@ static int sieffs_vfs_dup(FAR const struct file *oldp, FAR struct file *newp)
+ 
+   sf->refs++;
+   newp->f_priv = sf;
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return OK;
+ }
+ 
+@@ -1148,7 +1213,7 @@ static int sieffs_vfs_fstat(FAR const struct file *filep, FAR struct stat *buf)
+   sieffs_hdr_t hdr;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1166,7 +1231,7 @@ static int sieffs_vfs_fstat(FAR const struct file *filep, FAR struct stat *buf)
+ 
+   sieffs_fill_stat(buf, sf->file.size, hdr.time, sf->file.attributes,
+                    fs->vol.chunk_size, fs->vol.readonly);
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return OK;
+ }
+ 
+@@ -1188,7 +1253,7 @@ static int sieffs_vfs_opendir(FAR struct inode *mountpt, FAR const char *relpath
+     }
+ 
+   sieffs_path(sd->path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       fs_heap_free(sd);
+@@ -1201,7 +1266,7 @@ static int sieffs_vfs_opendir(FAR struct inode *mountpt, FAR const char *relpath
+       fs->opened++;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   if (ret < 0)
+     {
+       fs_heap_free(sd);
+@@ -1226,7 +1291,7 @@ static int sieffs_vfs_closedir(FAR struct inode *mountpt,
+     {
+       sieffs_closedir(&sd->dir);
+       fs->opened--;
+-      nxmutex_unlock(&fs->lock);
++      volume_unlock(fs);
+     }
+ 
+   fs_heap_free(sd);
+@@ -1246,7 +1311,7 @@ static int sieffs_vfs_readdir(FAR struct inode *mountpt,
+   sieffs_dirent_t de;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1259,7 +1324,7 @@ static int sieffs_vfs_readdir(FAR struct inode *mountpt,
+   while (ret > 0 && usb_shared(fs) && sd->path[1] == '\0' &&
+          usb_snapshot_hidden(de.name));
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   if (ret < 0)
+     {
+       return sieffs_errno(fs, ret);
+@@ -1306,7 +1371,7 @@ int usb_volume_entry(int fd, FAR struct dirent *entry, FAR uint32_t *size)
+       sd->base.fd_root->u.i_mops == &g_sieffs_operations)
+     {
+       fs  = sd->base.fd_root->i_private;
+-      ret = nxmutex_lock(&fs->lock);
++      ret = volume_lock(fs);
+     }
+ 
+   if (ret < 0)
+@@ -1349,7 +1414,7 @@ int usb_volume_entry(int fd, FAR struct dirent *entry, FAR uint32_t *size)
+       ret = sieffs_errno(fs, ret);
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   file_put(filep);
+   return ret;
+ }
+@@ -1370,7 +1435,7 @@ static int sieffs_vfs_rewinddir(FAR struct inode *mountpt,
+   sieffs_dir_t again;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1383,7 +1448,7 @@ static int sieffs_vfs_rewinddir(FAR struct inode *mountpt,
+       sd->dir = again;
+     }
+ 
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }
+ 
+@@ -1754,7 +1819,7 @@ static int sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
+     }
+ 
+   opened = fs->opened + (fs->usb_owner != 0);
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   if (opened > 0)
+     {
+       return opened;
+@@ -1786,7 +1851,7 @@ static int sieffs_vfs_statfs(FAR struct inode *mountpt, FAR struct statfs *buf)
+   int formatted;
+   int ret;
+ 
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1802,7 +1867,7 @@ static int sieffs_vfs_statfs(FAR struct inode *mountpt, FAR struct statfs *buf)
+                      (fs->cfg.id_limit ? fs->cfg.id_limit : ID_MAX + 1) - FIRST_ID);
+   used = SIEFFS_MIN(fs->vol.nrecords + 2, limit);
+   freeb = SIEFFS_MIN(freeb, (limit - used) / 2 * fs->vol.chunk_size);
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+ 
+   memset(buf, 0, sizeof(*buf));
+   buf->f_type    = SIEFFS_MAGIC;
+@@ -1839,7 +1904,7 @@ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
+   int ret;
+ 
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1848,7 +1913,7 @@ static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
+   sieffs_clock(fs);
+   ret = usb_shared(fs) ? shared(&fs->usb, path) : op(&fs->vol, path);
+   ret = sieffs_errno(fs, ret);
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }
+ 
+@@ -1886,7 +1951,7 @@ static int sieffs_vfs_rename(FAR struct inode *mountpt,
+ 
+   sieffs_path(old, oldrelpath);
+   sieffs_path(new, newrelpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1896,7 +1961,7 @@ static int sieffs_vfs_rename(FAR struct inode *mountpt,
+   ret = usb_shared(fs) ? usb_snapshot_rename(&fs->usb, old, new) :
+         sieffs_rename(&fs->vol, old, new);
+   ret = sieffs_errno(fs, ret);
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }
+ 
+@@ -1913,14 +1978,14 @@ static int sieffs_vfs_stat(FAR struct inode *mountpt, FAR const char *relpath,
+   int ret;
+ 
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
+   ret = sieffs_errno(fs, sieffs_stat(&fs->vol, path, &st));
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   if (ret == OK)
+     {
+       sieffs_fill_stat(buf, st.size, st.time, st.attributes,
+@@ -1957,7 +2022,7 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
+     }
+ 
+   sieffs_path(path, relpath);
+-  ret = nxmutex_lock(&fs->lock);
++  ret = volume_lock(fs);
+   if (ret < 0)
+     {
+       return ret;
+@@ -1966,6 +2031,6 @@ static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
+   ret = sieffs_errno(fs, sieffs_set_time(&fs->vol, path,
+       sieffs_fat_time(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                       tm.tm_hour, tm.tm_min, SIEFFS_MIN(tm.tm_sec, 58))));
+-  nxmutex_unlock(&fs->lock);
++  volume_unlock(fs);
+   return ret;
+ }

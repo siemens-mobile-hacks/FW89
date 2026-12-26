@@ -172,6 +172,13 @@ unsigned sdk_audio_call_volume_step(int delta) {
 	return call_volume;
 }
 
+int sdk_audio_call_volume_reset(void) {
+	struct audiod_msg m = {.u.volume = {.call = 1}};
+	call_volume = 0;
+	int err = sdk_audio_call(AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL);
+	return err == -ENOSYS ? 0 : err;
+}
+
 unsigned fw89_audio_volume(void) {
 	if (!volume_known) {
 		struct fw89_playback p;

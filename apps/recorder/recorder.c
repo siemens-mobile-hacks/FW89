@@ -57,6 +57,7 @@ static struct {
 	enum state state;
 	bool on_card;
 	char path[PATH_MAX_LEN];
+	char leftover[PATH_MAX_LEN]; /* its card went before anything was safe: deleted once it is back */
 	struct wav wav;
 	fw89_capture *mic;
 	pthread_t thread;
@@ -262,6 +263,8 @@ static int save(int err) {
 	int r = wav_end(&g.wav, g.on_card);
 	if (!g.wav.bytes)
 		unlink(g.path);
+	else if (g.on_card && !g.wav.synced && (err || why || r))
+		strcpy(g.leftover, g.path);
 	g.state = IDLE;
 	return err ? err : why ? why : r;
 }
@@ -601,6 +604,12 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	if (in == g.mounted)
 		return;
 	g.mounted = in;
+	struct stat st;
+	if (in && g.leftover[0]) {
+		if (stat(g.leftover, &st) == 0 && st.st_size == 0)
+			unlink(g.leftover);
+		g.leftover[0] = '\0';
+	}
 	if (!in && g.state != IDLE && g.on_card)
 		finish(NULL, -ENODEV);
 	else

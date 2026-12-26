@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include <fw89/program.h>
 
@@ -75,6 +76,7 @@ static int load(struct files_folder *d) {
 		e->unknown = false;
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
 		e->items = -1;
+		e->more = false;
 		d->n++;
 	}
 	if (errno)
@@ -85,15 +87,33 @@ static int load(struct files_folder *d) {
 	return 0;
 }
 
-static int32_t count_items(const char *dir) {
+/* Counting is on the UI thread, for each folder shown. */
+#define COUNT_MAX 500
+#define COUNT_MS  400
+
+static long long now_ms(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
+}
+
+/* The items in DIR; *more if there are others that were not counted. */
+static int32_t count_items(const char *dir, bool *more) {
+	long long end = now_ms() + COUNT_MS;
 	DIR *d = opendir(dir);
 	int32_t n = 0;
 	if (!d)
 		return 0;
 	struct dirent *de;
-	while ((de = readdir(d)))
-		if (strcmp(de->d_name, ".") && strcmp(de->d_name, ".."))
-			n++;
+	while ((de = readdir(d))) {
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+			continue;
+		if (n == COUNT_MAX || (n && n % 50 == 0 && now_ms() > end)) {
+			*more = true;
+			break;
+		}
+		n++;
+	}
 	closedir(d);
 	return n;
 }
@@ -199,9 +219,15 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		if (e->items < 0) {
 			char p[FOP_PATH_MAX];
 			int n = snprintf(p, sizeof(p), "%s/%s", d->path, e->name);
-			e->items = n < (int)sizeof(p) ? count_items(p) : 0;
+			e->items = n < (int)sizeof(p) ? count_items(p, &e->more) : 0;
 		}
-		r->sub = fw89_trn("files.items", e->items, sub, sizeof(sub));
+		if (e->more) {
+			char many[16];
+			snprintf(many, sizeof(many), "%d", (int)e->items);
+			r->sub = files_subst(sub, sizeof(sub), "files.items_over", "n", many);
+		} else {
+			r->sub = fw89_trn("files.items", e->items, sub, sizeof(sub));
+		}
 	} else {
 		r->sub = files_entry_size(d, e, sub, sizeof(sub));
 	}

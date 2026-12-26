@@ -21,8 +21,7 @@ enum {
 	KEY_EQ = 2,
 	KEY_EQ_CUSTOM = 3,
 	KEY_PAUSE_ON_UNPLUG = 4,
-	KEY_RESUME_PATH = 5,
-	KEY_RESUME_MS = 6,
+	/* 5 and 6 were the place in the last track, which mediad keeps. */
 	KEY_CALL_VOLUME = 7, /* 0: the phone's default */
 };
 
@@ -34,8 +33,6 @@ static const struct settings_key audio_keys[] = {
         SETTINGS_KEY_BLOB(
                 KEY_EQ_CUSTOM, "eq_custom", eq_custom_default, AUDIOD_EQ_BANDS, AUDIOD_EQ_BANDS),
         SETTINGS_KEY_BOOL(KEY_PAUSE_ON_UNPLUG, "pause_on_unplug", AUDIOD_PAUSE_ON_UNPLUG_DEFAULT),
-        SETTINGS_KEY_STR(KEY_RESUME_PATH, "resume_path", "", SETTINGS_VALUE_MAX),
-        SETTINGS_KEY_INT(KEY_RESUME_MS, "resume_ms", 0, 0, INT32_MAX),
         SETTINGS_KEY_INT(KEY_CALL_VOLUME, "call_volume", 0, 0, AUDIOD_CALL_VOLUME_MAX),
 };
 
@@ -96,8 +93,7 @@ struct service {
 	bool in_call;
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
 	uint32_t acc_changes;
-	uint32_t last_state_ms, last_save_ms, last_poll_ms;
-	uint32_t saved_ms;
+	uint32_t last_state_ms, last_poll_ms;
 };
 
 static struct service *svc;
@@ -126,23 +122,6 @@ static void set_int(struct service *s, uint16_t key, int32_t v) {
 		settings_set_int(s->set, key, v);
 }
 
-static void save_position(struct service *s, bool force) {
-	struct audiod_status st;
-	char path[AUDIOD_PATH_MAX];
-
-	player_status(s->pl, &st);
-	player_path(s->pl, path, sizeof(path));
-	if (!path[0] || strlen(path) >= SETTINGS_VALUE_MAX)
-		return;
-	if (!force && st.position_ms == s->saved_ms)
-		return;
-	if (!s->set)
-		return;
-	settings_set_str(s->set, KEY_RESUME_PATH, path);
-	settings_set_int(s->set, KEY_RESUME_MS, (int32_t)st.position_ms);
-	s->saved_ms = st.position_ms;
-}
-
 static void poll_accessory(struct service *s) {
 	int out = s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
 	struct audiod_status st;
@@ -157,10 +136,8 @@ static void poll_accessory(struct service *s) {
 	player_status(s->pl, &st);
 	if (s->acc_now == AUDIOD_OUT_HEADSET && out != AUDIOD_OUT_HEADSET && s->pause_on_unplug) {
 		s->ring.paused = false;
-		if (st.state == AUDIOD_PLAYING) {
+		if (st.state == AUDIOD_PLAYING)
 			player_pause(s->pl);
-			save_position(s, true);
-		}
 	}
 	s->acc_now = out;
 	bool speaker = s->ring.on && s->ring.flags & AUDIOD_RING_SPEAKER;
@@ -251,7 +228,6 @@ static int ring_start(struct service *s, const struct audiod_msg *m, const char 
 	player_status(s->pl, &st);
 	if (st.state == AUDIOD_PLAYING) {
 		player_pause(s->pl);
-		save_position(s, false);
 		r->paused = true;
 		r->wireless = wireless(s);
 	}
@@ -448,12 +424,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			if (!owns_path(p, req))
 				return -ECANCELED;
 			p->len = 0;
-			if (slot == 0)
-				save_position(s, false);
 			uint32_t arg = slot ? m->u.open.after_track : m->u.open.start_ms;
 			err = player_open(s->pl, slot, p->path, arg, m->u.open.play);
 			if (!err && slot == 0) {
-				save_position(s, true);
 				player_status(s->pl, reply);
 				*with_status = true;
 			}
@@ -480,11 +453,8 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 		case AUDIOD_REQ_PLAY:
 			return player_play(s->pl);
 		case AUDIOD_REQ_PAUSE:
-			err = player_pause(s->pl);
-			save_position(s, false);
-			return err;
+			return player_pause(s->pl);
 		case AUDIOD_REQ_STOP:
-			save_position(s, false);
 			return player_stop(s->pl);
 		case AUDIOD_REQ_SEEK:
 			return player_seek(s->pl, m->u.value);
@@ -500,19 +470,25 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
 					                                         : level;
 				}
-				err = player_set_call_volume(s->pl, (unsigned int)level);
+				err = player_set_call_volume(s->pl, level                ? (unsigned int)level
+				                                    : s->cfg.call_volume ? s->cfg.call_volume
+				                                                         : 3);
 				if (!err)
 					set_int(s, KEY_CALL_VOLUME, level);
 				return err;
 			}
+			player_status(s->pl, &st);
+			/* A headset also reports the level it was given, as it connects. */
+			bool told = m->u.volume.remote && level != st.volume;
 			if (level < 0) {
-				player_status(s->pl, &st);
 				level = st.volume + m->u.volume.delta;
 				level = level < 0 ? 0 : level > AUDIOD_VOLUME_MAX ? AUDIOD_VOLUME_MAX : level;
 			}
 			err = player_set_volume(s->pl, (unsigned int)level);
 			if (!err)
 				set_int(s, KEY_VOLUME, level);
+			if (!err && told)
+				on_event(s, AUDIOD_EVT_VOLUME, &(struct audiod_msg){.u.value = (uint32_t)level}, sizeof(m->u.value));
 			return err;
 		}
 		case AUDIOD_REQ_EQ: {
@@ -568,7 +544,6 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 			struct audiod_capture *c = audiod_claim_capture(m->u.capture.capture);
 			if (!c)
 				return -ECANCELED;
-			save_position(s, false);
 			player_stop(s->pl);
 			err = player_capture(s->pl, c);
 			audiod_capture_unref(c);
@@ -613,6 +588,7 @@ static void *service_main(void *arg) {
 	        s->bus);
 	pc.out = s->cfg.out;
 	pc.out_ctx = s->cfg.out_ctx;
+	pc.sink_returns = s->cfg.sink_returns;
 	memcpy(pc.step_db10, s->cfg.step_db10, sizeof(pc.step_db10));
 	pc.ring_ms = s->cfg.ring_ms;
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
@@ -663,11 +639,10 @@ out:
 		return NULL;
 
 	unsigned int poll = s->cfg.accessory_poll_ms ? s->cfg.accessory_poll_ms : 250;
-	unsigned int save = s->cfg.save_ms ? s->cfg.save_ms : 30000;
 
 	/* A call starting or ending comes with telephony's events: the loop looks at the call then. */
 	bus_subscribe(s->bus, BUS_TOPIC_TELEPHONY);
-	s->last_state_ms = s->last_save_ms = s->last_poll_ms = now_ms();
+	s->last_state_ms = s->last_poll_ms = now_ms();
 	while (!s->quit) {
 		struct bus_msg msg;
 		struct audiod_status now;
@@ -687,7 +662,6 @@ out:
 			if (connected) {
 				ring_halt(s);
 				s->ring.paused = false;
-				save_position(s, false);
 				player_stop(s->pl);
 				memset(s->pending, 0, sizeof(s->pending));
 			}
@@ -721,12 +695,7 @@ out:
 			m.u.state = st;
 			bus_publish(s->bus, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_STATE, &m, sizeof(m.u.state));
 		}
-		if (st.state == AUDIOD_PLAYING && t - s->last_save_ms >= save) {
-			s->last_save_ms = t;
-			save_position(s, false);
-		}
 	}
-	save_position(s, false);
 	return NULL;
 }
 

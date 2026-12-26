@@ -6,13 +6,14 @@
 
 #include <board.h>
 #include <platform/apps_area.h>
+#include <platform/flashmap.h>
 
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 #include "fw89_sgold_storage.h"
 #endif
 
 #if !defined(CONFIG_FW89_RAMBOOT) && \
-        (defined(CONFIG_PMB887X_SGOLD_FULL) || defined(FW89_FLASH_APPS_SPANS))
+        (defined(CONFIG_PMB887X_SGOLD_FULL) || defined(FW89_FLASH_APPS_MIN))
 #define HAVE_APPS_AREA
 #endif
 
@@ -48,26 +49,29 @@ unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 		if (start < map->apps[i].end)
 			n = add(out, n, max, start, map->apps[i].end, SGOLD_SECTOR);
 	}
-	return n;
+	uint32_t start, end = fw89_sgold_apps_more(&start);
+	return add(out, n, max, start, end, SGOLD_SECTOR);
+}
+
+uint32_t apps_area_flashed_end(void) {
+	const struct fw89_sgold_map *map = fw89_sgold_stock_map();
+	return map && map->apps_runs ? map->apps[map->apps_runs - 1].end : 0;
 }
 
 #elif defined(HAVE_APPS_AREA)
-/* The board file's apps regions; with FW89_FLASH_APPS_AFTER_IMAGE the first one starts at the
- * erase block after the image, which may run into it (EL71/E71). */
+/* From the end of the fw region, or of an image that runs past it (EL71/E71), to /data, wherever
+ * that starts on this phone (D154): known once the storage found it. */
 unsigned apps_area_spans(struct apps_span *out, unsigned max) {
-	static const uint32_t spans[FW89_FLASH_APPS_COUNT][2] = FW89_FLASH_APPS_SPANS;
 	const uint32_t block = fw89_board()->flash_block;
-	unsigned n = 0;
+	uint32_t start = FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE;
 
-	for (unsigned i = 0; i < FW89_FLASH_APPS_COUNT; i++) {
-		uint32_t start = spans[i][0], end = spans[i][0] + spans[i][1];
-#ifdef FW89_FLASH_APPS_AFTER_IMAGE
-		if (start == FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE && image_end(block) > start)
-			start = image_end(block);
-#endif
-		n = add(out, n, max, start, end, block);
-	}
-	return n;
+	if (image_end(block) > start)
+		start = image_end(block);
+	return add(out, 0, max, start, flashmap_data()->start, block);
+}
+
+uint32_t apps_area_flashed_end(void) {
+	return FW89_FLASH_APPS_MIN;
 }
 
 #else
@@ -75,6 +79,10 @@ unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 unsigned apps_area_spans(struct apps_span *out, unsigned max) {
 	(void)out;
 	(void)max;
+	return 0;
+}
+
+uint32_t apps_area_flashed_end(void) {
 	return 0;
 }
 #endif

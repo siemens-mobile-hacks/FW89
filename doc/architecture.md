@@ -146,7 +146,8 @@ FW89/
 ### Image layout
 
 FW89 is linked at **0xA0080000** on the SGOLD2 phones, the stock firmware's slot, and runs in place
-(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md).
+(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md). Everything keeps its
+address from one version to the next ([image-layout.md](image-layout.md)).
 The header carries both entry forms seen in stock firmware: the EL71 jumps through the pointer at
 0x38, while the S75's stock pointer leads to a trampoline at 0x00.
 
@@ -166,7 +167,9 @@ The [E71](hw/board-e71.md) uses this same map.
 
 One ST M58PR512LE with eight read-while-write partitions of 8 MiB
 ([hw/nor-flash.md](hw/nor-flash.md) facts 1, 6; verified in the emulator). fw is partition 0, the
-apps area partitions 1 and 2 in one run, and the data region starts at partition 3.
+apps area partitions 1 and 2 in one run, and the data region starts at partition 3. The user can move
+that border, here and on the S75 and S68
+([storage.md](storage.md#the-border-between-the-apps-area-and-data)); the tables show the default.
 
 | Region | Range | Use |
 |---|---|---|
@@ -192,7 +195,7 @@ the emulator).
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; FW89 leaves it erased |
 | fw | A0080000–A07FFFFF | FW89's image, partitions 0–3 (7.5 MiB) |
 | apps | A0800000–A0FFFFFF | apps_low: the apps area; partitions 4–7 are writable at run time with a release image |
-| data | A1000000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write, and leave the first 8 MiB unused |
+| data | A1000000–A3F9FFFF | `/data`: the phone's own file system, sieffs: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). The stock FFS volumes in it are mounted in place, read-write; the apps area takes what lies below them |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | EXIT | A3FE0000–A3FFFFFF | crash and turn-off log in the stock's format (contiguous), shared with the stock (D101, siesexit) |
 
@@ -208,7 +211,7 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A07FFFFF | FW89's image, partition 0 (7.5 MiB) |
 | apps | A0800000–A0FFFFFF | apps_low: the apps area, partition 1; writable at run time while the image fits partition 0 |
-| data | A1000000–A3F3FFFF | `/data`: sieffs, as on the EL71; the stock layout leaves the first 8 MiB unused |
+| data | A1000000–A3F3FFFF | `/data`: sieffs, as on the EL71; the apps area takes what lies below the stock's volumes |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log in the stock's format (A halves), shared with the stock (D101, siesexit) |
 
@@ -388,7 +391,7 @@ Which volumes are mounted, how files are written and what is repaired is in
   with long names at `/card`, mounted and unmounted by storaged. The card is found by probing it at
   boot and on every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot, such as
   the S68, keep media in `/data`, and the UI must not assume a card.
-- `/rom` is the image's own read-only files (ROMFS, `fw89_rom.c`), `/app` the installed packages'.
+- `/app` is the installed packages' read-only files, `/rom` a RAM boot's own (ROMFS, `fw89_rom.c`).
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).

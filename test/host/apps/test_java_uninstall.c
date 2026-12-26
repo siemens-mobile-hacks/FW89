@@ -94,10 +94,13 @@ static void test_names(void) {
 	CHECK(!strcmp(j.name, "x") && !strcmp(j.title, "A name") && !strcmp(j.main, "Prog"));
 	CHECK(j.kind == JAR_CLDC);
 	/* Longer than a title: cut between two letters. */
-	put("Java/x.jad", "MIDlet-Name: Очень длинное название одной старой игры\n");
+	put("Java/x.jad", "MIDlet-Name: Очень длинное название одной старой игры, часть вторая\n");
 	CHECK(jar_describe(&j, at("Java/x.jar"), NULL));
 	CHECK(!strncmp(j.title, "Очень длинное", 25) && jar_utf8(j.title, 100) == (int)strlen(j.title));
-	CHECK(strlen(j.title) >= 46 && j.kind == JAR_MIDLET);
+	CHECK(strlen(j.title) >= JAR_TITLE_MAX - 3 && !strcmp(j.title + strlen(j.title) - 3, "…"));
+	CHECK(j.kind == JAR_MIDLET);
+	put("Java/x.jad", "MIDlet-Name: Очень длинное название одной старой игры\n");
+	CHECK(jar_describe(&j, at("Java/x.jar"), NULL) && !strstr(j.title, "…"));
 	/* Windows-1251 is not shown as it is. */
 	put("Java/x.jad", "MIDlet-Name: \xC8\xE3\xF0\xE0\n");
 	CHECK(jar_describe(&j, at("Java/x.jar"), NULL) && !strcmp(j.title, "x"));

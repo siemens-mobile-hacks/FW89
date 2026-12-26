@@ -10,6 +10,7 @@
 
 static enum rtc_state state = RTC_STATE_NONE;
 static bool clock_started;
+static volatile bool guess;
 
 static enum rtc_state from_hal(int ret) {
 	switch (ret) {
@@ -70,8 +71,13 @@ int rtc_write(uint32_t seconds) {
 
 	int ret = hal_rtc_write(seconds);
 	if (ret == 0)
-		state = RTC_STATE_OK;
+		state = guess && hal_rtc_unset() == 0 ? RTC_STATE_NOT_SET : RTC_STATE_OK;
+	guess = false;
 	return ret;
+}
+
+void rtc_next_is_guess(void) {
+	guess = true;
 }
 
 const char *rtc_state_name(enum rtc_state s) {

@@ -32,9 +32,8 @@ both `--flashmap` and `--board`, the board names must match. Errors print
   phone's own backup: the backup is checked like the base (step 1), and the two boards must
   place the image's regions alike. Nothing is copied from it: the image carries every phone's
   stock data ([D124](../../doc/decisions.md)).
-- `--install-out FILE` writes the image's regions, fw and the apps area, which are one run
-  (EL71/E71 0xA0080000-0xA17FFFFF, S75/S68 0xA0080000-0xA0FFFFFF, flash offset
-  0x80000), as one file to write at fw's start: the image, then erased bytes, so the apps area
+- `--install-out FILE` writes the image's regions, fw and the smallest apps area (up to `apps_min`,
+  D154), which are one run (0xA0080000-0xA0FFFFFF, flash offset 0x80000), as one file to write at fw's start: the image, then erased bytes, so the apps area
   is a fresh store. A map whose fw and apps regions don't touch has no install file. The kit's
   install is the image and the apps-area file instead (`tools/apps_image.py`, D111), or the two
   in one `_Full_` file. It leaves the data region and the kept regions alone. With `--also` the

@@ -246,9 +246,13 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0024-fat-write-position.patch` | `fs/fat`: the gap of a write behind the end is zeroed from the end of the file; cluster arithmetic that stays within the 32-bit `off_t` near 2 GB; a file of 2 GB or more opens for writing only to be replaced (`EFBIG`) | the last cluster was zeroed when it was full; the end of a file just under 2 GB came from the wrong cluster, and a write to a larger file cut it down |
 | `0025-fat-directories.patch` | `fs/fat`: a new short name is compared with the whole directory's, and its number is behind the last `~`; an emptied directory without a free entry behind the last can be removed; `..` of a new folder on FAT12/16 | equal short names, which a PC takes for a damaged card; `A~B picture 2.jpeg` beside `A~B picture 1.jpeg` and some `rmdir`s failed with `ENOSPC`; a wrong `..` in one folder of a FAT16 card |
 | `0026-fat-card-full.patch` | `fs/fat`: a write that finds no free cluster fails with `ENOSPC` | it was `EIO`, which the camera takes for a removed card |
-| `0027-fat-unmount-waiters.patch` | `fs/fat`: an unmount wakes the threads that wait for the volume's lock, which fail with `ENODEV`; the volume's memory (its sector buffer and about 500 bytes) stays until the next unmount | they were never woken: pulling the card while two threads read it left one asleep for good, and the watchdog switched the phone off if the UI waited for it |
+| `0027-fat-unmount-waiters.patch` | `fs/fat`: an unmount wakes the threads that wait for the volume's lock, which fail with `ENODEV`; the volume's memory (its sector buffer and about 1.7 KB) stays until the next unmount | they were never woken: pulling the card while two threads read it left one asleep for good, and the watchdog switched the phone off if the UI waited for it |
 | `0028-sieffs-record-index.patch` | the record index is sized by the volume; the mount's retry with a larger one works; `statfs()` counts the index's room | a third to half of `/data` could not be filled while it showed free space, and a drive with more records than the index did not open |
-| `0029-fat-listing-lookup.patch` | `fs/fat`: a look-up of the name `readdir()` gave last goes straight to its entry | `stat()` of each file of a listing searched the folder from its start: 240 files took 14,900 sector reads instead of 540, and the number grew with the square of the files (Disk usage) |
+| `0029-fat-listing-lookup.patch` | `fs/fat`: a look-up of the name `readdir()` gave last goes straight to its entry, for the four folders listed last | `stat()` of each file of a listing searched the folder from its start: 240 files took 14,900 sector reads instead of 540, and the number grew with the square of the files (Disk usage; Files beside the music scan) |
+| `0030-fat-listing-last-entry.patch` | `fs/fat`: `readdir()` gives the last entry of a folder without a free one behind it; a long name over 255 bytes of UTF-8 is listed by its short name, and removing or renaming by the short name takes the long one's entries along | a folder of 62 short names in a cluster of 2 KB listed 61 of them, and a copy left the last out; no file with 128 or more Cyrillic letters could be opened, copied or deleted |
+| `0031-sieffs-lock-priority.patch` | `fs/sieffs`: who holds a volume while a thread of higher priority waits runs at that one's priority | the log's or the music's writer, reclaiming a block of a full volume, held up the UI for as long as decoders and scans kept it from the CPU |
+| `0032-sieffs-write-by-piece.patch` | `fs/sieffs`: a write gives the volume free after each piece of the file; a seek to a place takes no lock | one 4 KB write on a full `/data` reclaimed blocks for 20 s, with the UI waiting for a read: its watchdog switched the phone off |
+| `0033-thread-run-time.patch` | debug builds report each context switch to the architecture (`up_thread_ran()`) | the CPU load sampled at the tick misses threads that wake at a tick and are done before the next |
 
 `test/host/fat` builds the driver with these patches and runs it on FAT12, FAT16 and FAT32 images,
 which `fsck.vfat` (dosfstools) then checks. Without dosfstools the test is skipped.
@@ -395,8 +399,8 @@ javad ([java.md](java.md)), which makes the image GPL-2.0 as a whole.
   build: another phoneME commit, other patches, board, NuttX export headers or Java port sources.
 - `tools/java/build_midp.py` compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`, class
   files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which every image
-  shares, one image at a time (`build/midp20.lock`). The image carries the jar on `/rom`
-  (`tools/romfs.py`); `build_midp.py --check` fails when the jar is not what the sources build.
+  shares, one image at a time (`build/midp20.lock`). It is a file of the `j2me` package, in a RAM boot
+  of `/rom` (`tools/romfs.py`); `build_midp.py --check` fails when the jar is not what the sources build.
 - `tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares).
 
 `flash --data-dir DIR` takes jars from `DIR/java/`: a `.jar` with a `.jad` naming `Main-Class` is a
@@ -489,8 +493,12 @@ supported phones.
   address, then the apps file, so one write at 0x80000 reflashes a phone from any older flash map.
   For an update without a cable it writes the core as `FW89-<revision>_<PHONES>.upd89` and every
   default package as one `FW89-<revision>_<PHONES>_Apps.pkg89`.
-  The S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`); it gets
-  no apps, Full or update file.
+  The S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`)
+  and its default packages, `FW89-<revision>_S66_Apps.pkg89` and `…_S66_Java.pkg89`, two files because
+  the phone holds a file in RAM while it installs it. FFmpeg is in neither: a running S66 lacks the
+  1.8 MB in one piece that its install takes, so it comes with the install files only. The S66 gets no
+  Full file, and no `.upd89`,
+  which SGOLD phones can't install ([updates.md](updates.md#sgold)).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
 
 Verify the flash files from their folder with `sha256sum -c SHA256SUMS`. Their names carry the short

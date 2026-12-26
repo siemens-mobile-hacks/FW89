@@ -28,10 +28,10 @@
 #endif
 #include "ui/core.h"
 #include "ui/sounds.h"
+#include "ui/build.h"
 #include "ui/t9.h"
 #include "ui/port.h"
 #include "screenshot.h"
-#include "fw89_build.h"
 #include "module.h"
 #include "sdk_port.h"
 #include <platform/board.h>
@@ -354,12 +354,20 @@ static void unload_closed(void) {
 
 static uint32_t g_load_ms; /* the last load_package's time, for the start-time benchmark */
 
+/* Error KEY about A, by its name. */
+static void app_error(const struct fw89_app *a, const char *key) {
+	const char *t = ui_tr(key), *at = strstr(t, "{name}");
+	char text[256];
+	snprintf(text, sizeof(text), "%.*s%s%s", at ? (int)(at - t) : 0, t,
+	        at ? ui_tr(a->def->name) : "", at ? at + 6 : t);
+	ui_error_show(text);
+}
+
 /* Not installed (D131, owner 2026-12-18: no package copies on the card): says so. The internet
    store will offer it (doc/apps-store.md); a file the user opens in Files, or `install FILE` in
    the terminal, installs or runs one meanwhile. */
 static int package_missing(struct fw89_app *a) {
-	(void)a;
-	ui_error_show(ui_tr(RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed"));
+	app_error(a, RAM_IMAGE ? "ui.not_in_ram" : "ui.not_installed");
 	return -ENOENT;
 }
 
@@ -381,7 +389,10 @@ static int load_package(struct fw89_app *a) {
 	uint32_t t0 = ui_ms();
 	struct module *m = module_load(path, FW89_MODULE_UI, why, sizeof(why), &err);
 	if (!m) {
-		ui_error_show(why);
+		if (err == -ENOMEM)
+			app_error(a, "store.no_memory");
+		else
+			ui_error_show(why);
 		return err;
 	}
 	const struct fw89_app_def *def = (const struct fw89_app_def *)module_entry(m);
@@ -542,7 +553,7 @@ bool ui_core_new_front(void) {
 /* The END menu (the idle screen's only sheet) opens on its first row every time: it doesn't stay
    open, with its cursor, under what covers the idle screen or while the display is off. */
 void ui_power_menu_close(void) {
-	if (home_s->ov == UI_OV_SHEET)
+	if (home_s && home_s->ov == UI_OV_SHEET) /* none while the storage is set up at the start */
 		ui_screen_overlay_close(home_s);
 }
 
@@ -728,6 +739,10 @@ int fw89_app_start(const char *id, const char *arg) {
 		ui_format_prompt();
 		return 0;
 	}
+	if (fg && !strcmp(fg->def->id, "settings") && !strcmp(id, "storage-sizes")) {
+		ui_resize_prompt();
+		return 0;
+	}
 	if (fg && !strcmp(fg->def->id, "settings") && !strcmp(id, "storage-format")) {
 		ui_cut_prompt();
 		return 0;
@@ -900,7 +915,7 @@ void ui_home_playback(void) {
 	char buf[16];
 	uint32_t at = open ? pl->position_ms : ui_media_now()->position_ms;
 	mmss(buf, sizeof(buf), at);
-	lv_label_set_text(home_w.pos, buf);
+	ui_label_update(home_w.pos, buf);
 	uint32_t d = open && pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
 	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)at * 100 / d) : 0));
 	ui_icon_set(home_w.btn,
@@ -926,11 +941,11 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		snprintf(buf, sizeof(buf), "Siemens %s", device.model);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
 		ui_label(c, UI_T_TITLE, UI_C_TEXT, "FW89");
-		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, FW89_BUILD_COMMIT);
+		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, ui_build_commit);
 		if (S66_RAM_UI) {
 			char amount[40];
 			ui_free_text(amount, sizeof(amount), ui_heap_free());
-			snprintf(buf, sizeof(buf), "RAM %s", amount);
+			snprintf(buf, sizeof(buf), "RAM: %s", amount);
 			ui_label(c, UI_T_CAPTION, UI_C_TEXT2, buf);
 		}
 		return;
@@ -995,9 +1010,11 @@ static void music_background(void) {
 /* Play or pause; toast: outside the Music app a toast confirms it. */
 static void media_toggle(bool toast) {
 	bool was = ui_status.playing > 0;
-	if (fw89_media_play_pause() < 0) {
-		if (toast)
-			ui_toast_show(ui_tr("ui.no_music"), FW89_ICON_MUSIC_NOTES);
+	int err = fw89_media_play_pause();
+	if (err < 0) {
+		if (toast || err == -EBUSY)
+			ui_toast_show(ui_tr(err == -EBUSY ? "music.scanning" : "ui.no_music"),
+			        FW89_ICON_MUSIC_NOTES);
 		return;
 	}
 	if (!was)
@@ -1166,7 +1183,7 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->app = a->def->id;
 	r->label = ui_tr(a->def->name);
 	if (UI_SHELL_ONLY)
-		r->sub = a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
+		r->sub = a->def->create ? ui_build_commit : ui_tr("ui.unavailable");
 }
 
 bool ui_static_launcher(const fw89_screen *s) {
@@ -1840,6 +1857,10 @@ static void dispatch(const struct fw89_key *k) {
 	}
 	if (k->role == FW89_ROLE_PLAY_PAUSE) {
 		if (k->type == FW89_KEY_PRESS && !ui_call_live()) {
+			/* A video in front is what plays, not the queue. */
+			struct fw89_app *v = app_by_id("video");
+			if (v && fg == v && !sw_open && v->def->key && v->def->key(v, k))
+				return;
 			struct fw89_app *m = app_by_id("music");
 			media_toggle(!(m && fg == m && !sw_open));
 		}
@@ -2213,8 +2234,7 @@ uint32_t ui_appmgr_tick(void) {
 	/* Seen once the list is in front, not a message or a draft left open. */
 	if (ui_status.message && built && built->app && !strcmp(built->app->def->id, "messages") &&
 	        !strcmp(built->def->id, "messages")) {
-		ui_status.message = false;
-		ui_status_bar_changed();
+		ui_message_new(false);
 	}
 #ifdef FW89_UI_BLUETOOTH
 	next = ui_tick_min(next, ui_bt_tick());
@@ -2267,6 +2287,9 @@ void ui_appmgr_init(void) {
 #ifdef FW89_CJK_PACKAGE
 	ui_cjk_start();
 	ui_emoji_start();
+#endif
+#ifdef FW89_ICONS_PACKAGE
+	ui_icons_start();
 #endif
 #ifdef FW89_T9_PACKAGES
 	t9_start();

@@ -1,0 +1,83 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1, applied after 0033-thread-run-time.patch.
+A volume the driver stops writing to says so, at the mount with the reason and while in use, and
+statfs tells it (f_fsid.val[1]). A phone's damaged /data showed only as settings that weren't kept
+and a system log that ended days ago.
+
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+--- a/fs/sieffs/sieffs_vfs.c
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -154,6 +154,7 @@ struct sieffs_mountpt_s
+   pid_t                 usb_owner;
+   struct usb_snapshot   usb;       /* what the owner sees */
+   unsigned int          opened;    /* files and directories open */
++  bool                  readonly;  /* said that the driver writes no more */
+   bool                  nospc;     /* the MTD refused with ENOSPC: no room for a
+                                     * change */
+   char                  name[9];
+@@ -205,9 +206,18 @@ static int volume_lock(FAR struct sieffs_mountpt_s *fs)
+ static bool volume_unlock(FAR struct sieffs_mountpt_s *fs)
+ {
+   struct sched_param param;
+-  irqstate_t flags = enter_critical_section();
+-  bool raised = fs->raised != 0 && fs->raised == nxsched_gettid();
++  irqstate_t flags;
++  bool raised;
++
++  if (fs->vol.readonly && !fs->readonly)
++    {
++      fs->readonly = true;
++      syslog(LOG_ERR, "sieffs: %s went READ ONLY while in use, %u read errors, block %d\n",
++             fs->cfg.name, (unsigned)fs->vol.read_errors, (int16_t)fs->vol.resume);
++    }
+ 
++  flags = enter_critical_section();
++  raised = fs->raised != 0 && fs->raised == nxsched_gettid();
+   if (raised)
+     {
+       param.sched_priority = fs->own;
+@@ -1838,6 +1848,17 @@ static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
+       syslog(LOG_INFO, "sieffs: %s object check, %u %s\n", fs->cfg.name,
+              (unsigned)fs->vol.mended,
+              fs->vol.readonly ? "found (read only)" : "mended");
++      if (fs->vol.readonly && !fs->cfg.readonly && sieffs_formatted(&fs->vol))
++        {
++          /* Which of the driver's reasons: a read the flash failed, an operation of the stock
++           * firmware left in its journal, a reclaim that doesn't finish, else the objects. */
++
++          syslog(LOG_ERR, "sieffs: %s READ ONLY: %u read errors, journal %s, block %d\n",
++                 fs->cfg.name, (unsigned)fs->vol.read_errors,
++                 fs->vol.cfg.readonly ? "pending" : "clear", (int16_t)fs->vol.resume);
++        }
++
++      fs->readonly = fs->vol.readonly;
+       /* A fullflash SGOLD boot needs all its writable mounts whole, as the driver found or
+        * repaired them; one never formatted holds nothing (D125). */
+       if (fs->cfg.sgold_write && !fs->cfg.readonly &&
+@@ -1910,6 +1931,7 @@ static int sieffs_vfs_statfs(FAR struct inode *mountpt, FAR struct statfs *buf)
+   uint32_t limit;
+   uint32_t used;
+   int formatted;
++  bool readonly;
+   int ret;
+ 
+   ret = volume_lock(fs);
+@@ -1920,6 +1942,7 @@ static int sieffs_vfs_statfs(FAR struct inode *mountpt, FAR struct statfs *buf)
+ 
+   sieffs_statvfs(&fs->vol, &total, &freeb);
+   formatted = sieffs_formatted(&fs->vol);
++  readonly  = fs->vol.readonly;
+ 
+   /* Small files can use up the index or the ids before the flash: a piece
+    * takes two of each, and one piece is left for the directory. */
+@@ -1943,6 +1966,10 @@ static int sieffs_vfs_statfs(FAR struct inode *mountpt, FAR struct statfs *buf)
+    * "format" (FW89's D125 asks the user first). */
+ 
+   buf->f_fsid.val[0] = formatted ? 0 : 1;
++
++  /* f_fsid.val[1] is 1 when the volume takes no writes. */
++
++  buf->f_fsid.val[1] = readonly ? 1 : 0;
+   return OK;
+ }
+ 

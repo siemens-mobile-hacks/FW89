@@ -74,13 +74,24 @@ test('image_into_apps (D111): the EL71 image may run into apps_low, whose span t
 	assert.equal(imageRoom(s75), 7.5 * MiB);
 	const spans = (board: typeof el71, length: number) => appsSpans(board, length).map((r) => [r.start, r.size]);
 	assert.deepEqual(spans(s75, 7 * MiB), [[0xA0800000, 8 * MiB]]);
-	assert.deepEqual(spans(el71, 7 * MiB), [[0xA0800000, 8 * MiB], [0xA1000000, 8 * MiB]]);
-	assert.deepEqual(spans(el71, 8 * MiB + 1), [[0xA08C0000, 0xA1000000 - 0xA08C0000], [0xA1000000, 8 * MiB]]);
-	assert.deepEqual(spans(el71, 15.5 * MiB), [[0xA1000000, 8 * MiB]]);
+	// PC files end at apps_min on every phone, as /data may start there (D154).
+	assert.deepEqual(spans(el71, 7 * MiB), [[0xA0800000, 8 * MiB]]);
+	assert.deepEqual(spans(el71, 8 * MiB + 1), [[0xA08C0000, 0xA1000000 - 0xA08C0000]]);
+	assert.deepEqual(spans(el71, 15.5 * MiB), []);
 	const no = readFileSync(join(REPO_ROOT, 'boards', 'el71.toml'), 'utf8').replace('name = "apps_low"\nkind = "apps"', 'name = "apps_low"\nkind = "spare"');
 	assert.throws(() => testBoard(no), /image_into_apps needs an apps region right after the fw region/);
 	const bad = readFileSync(join(REPO_ROOT, 'boards', 'el71.toml'), 'utf8').replace('image_into_apps = true', 'image_into_apps = 1');
 	assert.throws(() => testBoard(bad), /"image_into_apps" must be true or false/);
+});
+
+test('apps_min and apps_max lie around the start of the data region (D154)', () => {
+	assert.deepEqual([loadBoard('s75').flash.appsMin, loadBoard('s75').flash.appsMax], [0xA1000000, 0xA1E00000]);
+	const bad = (from: string, to: string) => testBoard(boardToml().replace(from, to));
+	assert.throws(() => bad('apps_min = 0xA0120000', 'apps_min = 0xA0128000'), /must be erase block addresses/);
+	assert.throws(() => bad('apps_min = 0xA0120000', 'apps_min = 0xA0170000'), /must lie around the start/);
+	assert.throws(() => bad('apps_max = 0xA0180000', 'apps_max = 0xA0150000'), /must lie around the start/);
+	assert.throws(() => bad('apps_max = 0xA0180000', 'apps_max = 0xA01E0000'), /must lie around the start/);
+	assert.throws(() => bad('apps_max = 0xA0180000\n', ''), /"apps_max" must be an integer/);
 });
 
 test('an unknown board is refused', () => {

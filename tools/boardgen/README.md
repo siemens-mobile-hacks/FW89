@@ -75,9 +75,10 @@ hardware_id = 408          # optional: the value the start checks
 personality = "el71-0801"  # the DSP command sequence for the stream (doc/hw/dsp-audio-el71.md)
 
 [panel]
-driver = "jbt6k71"         # one of PANELS in overlay.py; must be the bsp's LCD0 type
+driver = "jbt6k71"         # one of PANELS in overlay.py; the bsp's LCD0 type, unless other_drivers has it
+other_drivers = ["pcf8882"]  # optional: the panels fitted too, which the start tells apart (S75)
 backlight = "pmic"
-width = 240                # optional when the bsp's LCD0 gives them; must agree if both do
+width = 240
 height = 320
 rotation = 180             # optional, default the bsp's or 0
 
@@ -154,15 +155,20 @@ lists at most 10, which fw89img checks);
 `[flash] image_into_apps = true` lets the image run past fw into the apps region right after it,
 whose apps area then starts after the image's end, D111):
 
+- `[flash] apps_min` and `apps_max` are the lowest and the highest place `/data` may start on a phone
+  (D154): erase block addresses around the data region's `start`, which is the default. `apps_max` keeps
+  the apps area within 32 MiB of fw. PC files and the updater end at `apps_min`.
 - `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block (256
   KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB parameter blocks
   fall inside the data region);
-- `dsp.mask` is the bsp's `[dsp] rom_version`; accepted hashes need a stream address;
+- `dsp.mask` is the bsp's DSP ROM version (the board's `[soc.DSP] rom-version`, else the CPU's
+  `.dsp_rom_version`); accepted hashes need a stream address;
 - `[audio]` (optional): accepted script hashes need a script address and one length in
   `script_words` each; they go into the board's descriptor (`audio_script_addr`,
   `audio_script_hashes`, `audio_script_sha256`, `audio_script_words`), so a shared image picks the
   script of the phone it starts on;
-- the panel driver is the bsp's LCD0 type, the size is known, the rotation a multiple of 90;
+- the bsp's LCD0 type is the panel driver or one of the other drivers, the rotation agrees with the
+  bsp's and is a multiple of 90;
 - every required key role is set, names a key the board has, and no key has two roles;
 - every bsp key has a FW89 key code, uses matrix lines the board has, and the digits, `*` and `#`
   exist; the END key's line resolves (through the PMIC's `ON_OFF_OUT`);
@@ -180,7 +186,7 @@ whose apps area then starts after the image's end, D111):
 
 | File | Contents |
 |---|---|
-| `board.h` | the image's compile-time facts: `FW89_IMAGE_ID` (the image's name, or the board's for an image of one board), `FW89_IMAGE_BOARDS`, `FW89_IMAGE_HAS_<PHONE>`; `FW89_BOARD_*` for the CPU, RAM size, panel size, backlight, PMIC type and I2C address; `FW89_FLASH_*` for the base, size and the fw region, the apps regions as `FW89_FLASH_APPS_COUNT` and `FW89_FLASH_APPS_SPANS` (`{start, size}` pairs in address order) with `FW89_FLASH_APPS_AFTER_IMAGE` when `image_into_apps`, and `FW89_FLASH_DATA_MIN_START`; `FW89_GPIO_<name>` for every bsp GPIO name of any of its boards that is the same pin on all that have it; `enum fw89_phone`, `enum fw89_panel`, `enum fw89_key` and `enum fw89_role`; `struct fw89_board`, the descriptor, with `fw89_boards[]`, `fw89_board()`, `fw89_board_set()`, `fw89_board_is(phone)` and `fw89_board_has_gpio(pin)` |
+| `board.h` | the image's compile-time facts: `FW89_IMAGE_ID` (the image's name, or the board's for an image of one board), `FW89_IMAGE_BOARDS`, `FW89_IMAGE_HAS_<PHONE>`; `FW89_BOARD_*` for the CPU, RAM size, panel size, backlight, PMIC type and I2C address; `FW89_FLASH_*` for the base, size and the fw region, the apps regions as `FW89_FLASH_APPS_COUNT` and `FW89_FLASH_APPS_SPANS` (`{start, size}` pairs in address order) with `FW89_FLASH_APPS_AFTER_IMAGE` when `image_into_apps`, and `FW89_FLASH_DATA_MIN_START` and `FW89_FLASH_APPS_MIN`; `FW89_GPIO_<name>` for every bsp GPIO name of any of its boards that is the same pin on all that have it; `enum fw89_phone`, `enum fw89_panel`, `enum fw89_key` and `enum fw89_role`; `struct fw89_board`, the descriptor, with `fw89_boards[]`, `fw89_board()`, `fw89_board_set()`, `fw89_board_is(phone)` and `fw89_board_has_gpio(pin)` |
 | `board.c` | per board its tables (keys and matrix lines, ADC, slider, battery curve, flash regions, stock FFS volumes, detection die sets, the stock's PMIC values per type) and its descriptor in `fw89_boards[]`: name, bsp, phone, chip, hardware ID, bootcore, panel and rotation, card and its detect, light, EXIT log layout, PMIC revision, DSP ROM, personality and accepted stream hashes, audio script, key roles, END key, flash block and map version, data region; the pointer `fw89_board()` returns, in SRAM that survives the start (`.sram_noinit`) on the phone, set by the detection |
 | `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` image options (image name, panel size, whether any board has a card), declared by FW89's NuttX board Kconfig |
 | `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files, and `"image"` (the image's id) when the board shares its image. `fw89img --flashmap FILE` reads it. An image of several boards has one `flashmap-<board>.json` each |
@@ -188,7 +194,7 @@ whose apps area then starts after the image's end, D111):
 **Key codes** are the same on every board: `KEY_NAMES` in `overlay.py`, numbered from 1, with
 `FW89_KEY_NONE` = 0. They become part of the SDK, so new names are only ever appended.
 
-**ADC values:** the channels come from the bsp's analog parts whose port is an ADC input
+**ADC values:** the channels come from the bsp's analog parts whose pin is an ADC input
 (`"ADC:M<n>"`): a `voltage-divider` (input -[r1]- ADC -[r2]- GND, its input the `battery` part's
 voltage) or a `resistor` to ground. `value` is the bsp's emulated input: the resistance in ohms for
 a resistor channel, the input voltage in mV for a divider. Firmware must not treat it as a

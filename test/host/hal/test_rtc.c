@@ -100,6 +100,22 @@ static void test_stopped_counter(void) {
 	CHECK_INT(now(), HAL_RTC_DEFAULT_TIME);
 }
 
+static void test_guess(void) {
+	fake_rtc_power_on_reset();
+	start();
+	rtc_next_is_guess();
+	CHECK_INT(rtc_write(SET_TIME), 0);
+	CHECK_INT(rtc_state(), RTC_STATE_NOT_SET);
+	CHECK(fake_rtc_closed() && fake_rtc_counting());
+	fake_rtc_switched_off(OFF_FOR);
+	start();
+	CHECK_INT(rtc_state(), RTC_STATE_NOT_SET);
+	CHECK_INT(now(), SET_TIME + OFF_FOR);
+	CHECK_INT(rtc_write(SET_TIME), 0);
+	CHECK_INT(rtc_state(), RTC_STATE_OK);
+	CHECK_INT(fake_rtc_alarm(), 0xffffad00);
+}
+
 static void test_snapshot(void) {
 	uint64_t us;
 
@@ -121,6 +137,7 @@ static void test_snapshot(void) {
 
 int main(void) {
 	test_snapshot();
+	test_guess();
 	test_time_survives();
 	test_never_set();
 	test_rtcbad();

@@ -2,12 +2,12 @@
 foreach(test test_screen test_audio test_audio_scripts test_video_audio test_playback_report
 		test_fw_scan test_route_script
 		test_check_includes test_haltest test_ramboot test_s75_usb test_licenses test_phone_view
-		test_sgold_package test_stock_resources test_dsp_bundle test_stock_hwid test_stock_flash
+		test_sgold_package test_stock_resources test_dsp_bundle test_bt_script test_stock_hwid test_stock_flash
 		test_emu_variants test_stock_light test_stock_poweroff test_stock_bootsvc test_stock_volumes
 		test_vibra test_stock_card test_stock_keypad test_stock_battery test_stock_charging test_stock_display
 		test_hardware_kit test_incremental test_sgold_mmc_trace test_elfload test_appstore
 		test_apps_image test_worktree_prune test_imei_cipher test_check_sh test_upd89
-		test_image_files test_ff_find test_setup_gsmnet)
+		test_image_files test_ff_find test_setup_gsmnet test_slots test_layout)
 	add_test(NAME tools.${test}
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

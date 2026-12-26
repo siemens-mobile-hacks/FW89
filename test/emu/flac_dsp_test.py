@@ -67,8 +67,11 @@ FLAC_INFO = re.compile(r'dsp-info: flac available=(\d) frames=(\d+) refused=(\d+
 
 
 def run(cmd, **kw):
-    print('+', ' '.join(str(c) for c in cmd), flush=True)
-    return subprocess.run([str(c) for c in cmd], cwd=ROOT, check=True, **kw)
+    # Relative paths: newlib's semihosting takes 255 bytes of arguments, few in a worktree.
+    cmd = [str(c.relative_to(ROOT) if isinstance(c, Path) and c.is_relative_to(ROOT) else c)
+           for c in cmd]
+    print('+', ' '.join(cmd), flush=True)
+    return subprocess.run(cmd, cwd=ROOT, check=True, **kw)
 
 
 def emu(*args, capture=False):
