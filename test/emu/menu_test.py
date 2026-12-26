@@ -45,6 +45,11 @@ class Run(files_test.Run):
         return True
 
     def action(self, where, op, arg):
+        if op == 'torch':
+            pattern = re.compile(rb'ui: torch ' + re.escape(arg.encode()) + rb' 0\r?\n')
+            if not self.phone.wait(pattern, self.key_mark, 10):
+                return self.fail(where, f'flashlight did not switch {arg}')
+            return True
         if op == 'times':
             return self.times(where, arg)
         if op == 'restart':

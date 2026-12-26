@@ -310,6 +310,14 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
   the name it had; opening it says what is wrong. It works again when the app or the card is back,
   and can be changed or removed. While packages are written they count as present.
 
+### Flashlight
+
+On EL71 and S75, choose **Other → Flashlight** to toggle the steady light.
+To assign it to a menu tile or a speed dial key, choose **App → Flashlight** in
+the picker. Both use `app:flashlight`. Assigning it leaves the light unchanged.
+Launching it toggles the light without opening a screen. The same battery checks
+apply as for [the END menu](../powerd.md). Like other apps, it leaves Other while pinned.
+
 ### Speed dial
 
 Hold a digit from 1 to 9 on the idle screen: a number is called through the normal dialler, an app

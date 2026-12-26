@@ -25,6 +25,14 @@ shot empty-place
 key star
 expect menu
 shot other
+key 3
+expect menu+toast
+shot flashlight-on
+wait 3000
+key 3
+expect menu+toast
+shot flashlight-off
+wait 3000
 key 1
 expect about/about
 key soft_right
@@ -238,14 +246,14 @@ expect home+toast
 wait 3000
 key center
 key star
-key 3
+key 4
 expect speeddial/speed
 shot speed
 ui model puzzle off
 key end
 key center
 key star
-key 3
+key 4
 expect speeddial/speed
 shot speed-missing
 key 5

@@ -42,7 +42,7 @@
 #include <platform/paths.h>
 
 /* The built-in apps and the apps from files running at the same time. */
-#define APP_MAX 36
+#define APP_MAX 37
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -271,7 +271,14 @@ void ui_app_pause_front(void) {
 
 static int load_package(struct fw89_app *a);
 
+/* A launchable action with no screen or running instance. */
+static const struct fw89_app_def flashlight = {
+        .id = "flashlight", .name = "ui.flashlight", .icon = FW89_ICON_LIGHTNING};
+static int torch_switch(void);
+
 static int open_app(struct fw89_app *a, struct fw89_app *ret) {
+	if (a->def == &flashlight)
+		return torch_switch();
 	if (UI_SHELL_ONLY && !a->def->create) {
 		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
 		return -ENOSYS;
@@ -1167,11 +1174,11 @@ static bool power_has(int row) {
 	       (row == POWER_TORCH && display_torch_available());
 }
 
-static void torch_switch(void) {
+static int torch_switch(void) {
 	bool enable = !display_torch_on();
 	if (enable && !ui_status.charging && ui_status.battery <= 10) {
 		ui_error_show(ui_tr("ui.torch_low"));
-		return;
+		return -EPERM;
 	}
 	int ret = display_torch_set(enable);
 	if (ui_test.trace)
@@ -1180,6 +1187,7 @@ static void torch_switch(void) {
 		ui_error_show(ui_tr("ui.torch_failed"));
 	else
 		ui_toast_show(ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_NONE);
+	return ret;
 }
 
 static void power_chosen(fw89_screen *s, int index) {
@@ -2649,6 +2657,8 @@ void ui_appmgr_init(void) {
 		}
 		apps[napps++].def = fw89_app_table[i];
 	}
+	if (napps < APP_MAX && app_by_id("mainmenu") && display_torch_available())
+		apps[napps++].def = &flashlight;
 	nbuiltin = napps;
 	/* The apps area. After a new image the installed modules are relinked before any of them
 	   runs, as a job whose progress shows over the home screen (D131). */

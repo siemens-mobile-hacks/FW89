@@ -126,3 +126,42 @@ key 5:long
 expect speeddial/target
 key soft_right
 expect home
+
+# The same action on a held digit and an empty tile, kept across a restart.
+key 8:long
+expect speeddial/target
+key 2
+expect speeddial/targets
+sleep 3
+key 3
+key 5
+key 2
+key 7
+key 4
+key center
+@wait home+toast 10
+sleep 3
+key center
+key 9
+key center
+expect mainmenu/target
+key 1
+expect mainmenu/targets
+sleep 3
+key 3
+key 5
+key 2
+key 7
+key 4
+key center
+expect menu
+key end
+@restart
+key 8:long
+@torch on
+expect home+toast
+sleep 3
+key center
+key 9
+@torch off
+expect menu+toast
