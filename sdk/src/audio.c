@@ -231,8 +231,10 @@ void sdk_audio_click(void) {
 _Static_assert(FW89_CAPTURE_BLOCK_MAX == AUDIOD_CAPTURE_BLOCK_MAX, "capture block");
 
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
-	if (!out || rate != FW89_CAPTURE_RATE)
-		return rate == FW89_CAPTURE_RATE ? -EINVAL : -ENOTSUP;
+	if (rate != FW89_CAPTURE_RATE && rate != FW89_CAPTURE_RATE_WIDE)
+		return -ENOTSUP;
+	if (!out)
+		return -EINVAL;
 	unsigned blocks = (buffer_ms + 19) / 20;
 	struct audiod_capture *c = audiod_capture_create(rate, blocks < 2 ? 2 : blocks);
 	if (!c)

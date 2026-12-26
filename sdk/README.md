@@ -236,6 +236,7 @@ version added, for choosing that oldest version.
 | 0.74 | `kbps` in `struct fw89_bluetooth_details` (version 3; packages with versions 1 and 2 still link): the bitrate of the connected headset's sound |
 | 0.75 | `fw89_exit_log`, `fw89_exit_log_read`: the phone's turn-offs and crashes |
 | 0.76 | `fw89_text_glyph` returns the built-in caption and body glyphs and metrics for drawing on worker-owned surfaces. |
+| 0.77 | `FW89_CAPTURE_RATE_WIDE`: the microphone at 16 kHz |
 | 0.78 | `FW89_SYS_SLIDER_SOUNDS`: a tone when the slider opens or closes |
 
 ## The function table and the exports

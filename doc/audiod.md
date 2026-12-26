@@ -135,23 +135,24 @@ routing and output are the same.
 
 ## Capture
 
-The microphone, for any client (the Camera's recordings, D140): 16-bit mono PCM at 8 kHz in
-blocks of 20 ms (160 samples), each with the time the phone saw it (`CLOCK_MONOTONIC`, µs). The
-stock's sound recorder path supplies it: the routing script's request with Format AMR and Action
-Record, then the mask ROM's voice memo recorder (VM_CMD), whose 20 ms uplink block the output
-thread reads from the DSP on COM flag 0x4000 (`platform/dsp/mic.c`,
-[hw/dsp-audio-el71.md](hw/dsp-audio-el71.md) facts 56-58). The recorder's work memory overlaps
-FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
+The microphone, for any client (Voice recorder, the Camera's recordings, D140): 16-bit mono PCM at
+**16 kHz**, the most the phones' converters give, or 8 kHz, in blocks of 20 ms (320 or 160 samples),
+each with the time the phone saw it (`CLOCK_MONOTONIC`, µs). The routing script's sound recorder
+request opens the microphone's path and the mask ROM's PCM recorder (VM_CMD) delivers 1280 samples
+at a time, 80 or 160 ms, by interrupt (`platform/dsp/mic.c`,
+[hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#microphone) facts 58-65). Nothing filters the band or
+gates quiet sound; the stock's graph limits loud sound. The ring takes out the converter's constant
+offset (a high-pass at about 10 Hz).
 
 - **Ring.** The client creates the `struct audiod_capture` with room for as many blocks as it
   wants buffered (the SDK: `buffer_ms`), and reads blocks from it, blocking or not. A reader
   that falls behind loses the newest blocks: they are counted (`audiod_capture_dropped()`) and
   show as a jump in the times, so a recorder fills the gap with silence and stays in sync.
-- **Times.** Each block is read some time after it is ready, never before: by a poll's 10 ms tick or
-  two, more when the output thread is held up. The ring therefore times a block by its place in the
+- **Times.** The driver knows when the interrupt came, so each 20 ms block has the time of its last
+  sample, however late the output thread reads it. The ring still smooths them: it times a block by its place in the
   stream (the samples put so far, dropped ones too) on a clock set by the least lag of the last
-  eight blocks' read times (160 ms). Late reads leave no step in the times; only a lost block is a
-  gap. A dropped block leaves exactly its length; a block the DSP overwrote before it was read shows
+  eight blocks' times (160 ms). Late reads leave no step in the times; only a lost block is a
+  gap. A dropped block leaves exactly its length; samples the DSP or the driver lost show
   as a step once the blocks read before the loss have left the window; a microphone whose samples
   come slower than the timer's time shows as steps too (the emulator under host load,
   [emu-gaps/2026-12-19-mic-clock-under-load.md](emu-gaps/2026-12-19-mic-clock-under-load.md)).
@@ -162,16 +163,22 @@ FW89's DSP decoders' XRAM, so the capture claims it (`dsp_xram_claim()`).
   `audiod_client_call()` sends a one-use id in place of the capture's address, as for a feed: a
   request that is handled after its client timed out answers -ECANCELED and leaves the playback
   alone, and a timeout after audiod took the capture ends it, which switches the microphone off.
-- **Threads.** The output thread runs the capture (it owns the DSP's start and stop): it polls
-  the flag every 4 ms, which the 10 ms tick makes every 10-20 ms; one READ_DSP of a block takes
-  under 0.1 ms in the emulator.
+- **Threads.** The INT_TOMCU3 handler copies a block (58 µs at most in the emulator) into the
+  driver's ring of three, 240 ms at 16 kHz; it must clear the flag within one 10 ms frame. The
+  output thread runs the capture (it owns the DSP's start and stop) and moves the blocks on.
+- **At its ends.** Up to 80 ms (160 ms at 8 kHz) that the DSP is still collecting are lost when a
+  capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
   not the S66, whose output has no capture (-ENOTSUP).
-- **Test.** `fw89 mic SECONDS` and `test/emu/mic_test.py` (check.sh `mic`): a 1 kHz tone, 500 of 500
-  blocks in 10 s with no step over 30 ms, and a play request refused meanwhile; then
-  `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped blocks as a gap.
-  Host: `test_capture` and `test_capture_timeout` in `test/host/audio/test_audiod.c`.
+- **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
+  statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
+  `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
+  step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
+  8 kHz; then `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
+  blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in
+  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`. What needs a phone:
+  [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#to-test-on-a-phone).
 
 ## Threads
 

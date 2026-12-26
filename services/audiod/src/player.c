@@ -1379,7 +1379,7 @@ static void capture_block(struct player *p) {
 	struct audiod_capture *c = p->cap_on;
 
 	pthread_mutex_unlock(&p->mu);
-	int n = p->cfg.out->capture_read(p->cfg.out_ctx, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t_us, 100);
+	int n = p->cfg.out->capture_read(p->cfg.out_ctx, pcm, audiod_capture_block(c), &t_us, 100);
 	if (n > 0)
 		audiod_capture_put(c, pcm, (size_t)n, t_us);
 	pthread_mutex_lock(&p->mu);

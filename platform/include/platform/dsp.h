@@ -264,21 +264,26 @@ bool dsp_pcm_running(void);
 unsigned int dsp_pcm_step(void);
 
 /*
- * The microphone (platform/dsp/mic.c): 8 kHz mono PCM in blocks of 20 ms from the stock's voice
- * memo recorder (doc/hw/dsp-audio-el71.md facts 56-58). One user at a time (-EBUSY); the routing
- * script's record request, so not during a call (-EBUSY). dsp_mic_read() waits up to timeout_ms
- * for the next block: DSP_MIC_BLOCK samples (the count is returned) and the time (hal_time_us)
- * the block was seen; -EIO after a DSP restart (D123), -ECANCELED once stopped. A block the
- * reader is more than 20 ms late for is lost.
+ * The microphone (platform/dsp/mic.c): mono PCM from the stock's PCM recorder at the converter's
+ * own rate (doc/hw/dsp-audio-el71.md, "Microphone"). One user at a time (-EBUSY); the routing
+ * script's record request, so not during a call (-EBUSY). The DSP hands over 1280 samples at a
+ * time, 80 ms at 16 kHz. dsp_mic_read() waits up to timeout_ms for the next ones: up to cap
+ * samples of one such block (the count is returned) and how long ago the last of them was
+ * recorded; -EIO after a DSP restart (D123).
  */
-#define DSP_MIC_RATE  8000u
-#define DSP_MIC_BLOCK 160u
-struct dsp_mic_stats {
-	uint32_t starts, blocks, timeouts;
-	uint32_t max_read_us; /* longest READ_DSP of a block */
+#define DSP_MIC_NARROW 8000u
+#define DSP_MIC_WIDE   16000u
+struct dsp_mic_stats { /* of the current or last recording */
+	uint32_t starts, rate;
+	uint32_t blocks;                   /* that the DSP handed over */
+	uint32_t late;                     /* of them, those that came a lost frame too late */
+	uint32_t lost;                     /* of them, those the reader left no room for */
+	uint32_t timeouts;                 /* reads without a block */
+	uint32_t min_step_us, max_step_us; /* between two blocks */
+	uint32_t max_copy_us;              /* the longest copy, in the interrupt */
 };
-int dsp_mic_start(void);
-int dsp_mic_read(int16_t *pcm, uint64_t *t_us, unsigned int timeout_ms);
+int dsp_mic_start(unsigned int rate);
+int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms);
 int dsp_mic_stop(void);
 void dsp_mic_get_stats(struct dsp_mic_stats *out);
 

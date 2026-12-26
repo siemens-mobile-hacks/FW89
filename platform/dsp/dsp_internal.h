@@ -50,6 +50,8 @@ int dsp_audio_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, s
 
 /* midi.c: the request interrupt is the synth's while MIDI plays (true: handled). */
 bool dsp_midi_request(void);
+/* mic.c: INT_TOMCU3 is the PCM recorder's while the microphone runs (true: handled). */
+bool dsp_mic_request(void);
 int dsp_midi_init(void);
 /* Stops MIDI for good (switch-off, with dsp_pcm_shutdown()). */
 int dsp_midi_shutdown(void);

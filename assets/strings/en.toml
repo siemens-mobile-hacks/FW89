@@ -1719,6 +1719,9 @@ no_space = "Not enough free space to record."
 no_mic = "Recording is not possible on this phone."
 busy = "The microphone is in use."
 start_failed = "The recording could not start."
+quality = "Sound quality"
+best = "Best"
+small = "Small files"
 
 [market]
 name = "App store"

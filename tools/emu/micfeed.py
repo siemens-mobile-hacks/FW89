@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Feeds the emulator's microphone (emu.py --mic FILE).
 
-  micfeed.py FILE [--rate HZ] [--freq HZ] [--level DBFS] [--seconds S]
+  micfeed.py FILE [--rate HZ] [--freq HZ ...] [--level DBFS] [--seconds S]
 
-Creates FILE as a mono 16-bit PCM WAV and appends a sine tone to it at a little more than real
-time, for S seconds (default: until interrupted). The emulator reads only what is appended after
-the phone starts capturing (the wav backend starts at the end of the file), so the feed runs for
-the whole recording. The header's sizes stay zero: the emulator skips to the end anyway.
+Creates FILE as a mono 16-bit PCM WAV and appends a sine tone, or the sum of several, to it at a
+little more than real time, for S seconds (default: until interrupted). The emulator reads only
+what is appended after the phone starts capturing (the wav backend starts at the end of the file),
+so the feed runs for the whole recording. The header's sizes stay zero: the emulator skips to the end anyway.
 """
 import argparse
 import math
@@ -25,13 +25,14 @@ def header(rate):
         b'data' + struct.pack('<I', 0)
 
 
-def tone(rate, freq, level, start, n):
+def tone(rate, freqs, level, start, n):
     amp = 32767 * 10 ** (level / 20)
-    return b''.join(struct.pack('<h', int(amp * math.sin(2 * math.pi * freq * (start + i) / rate)))
+    return b''.join(struct.pack('<h', int(amp * sum(math.sin(2 * math.pi * f * (start + i) / rate)
+                                                    for f in freqs)))
                     for i in range(n))
 
 
-def feed(path, rate=16000, freq=1000.0, level=-12.0, seconds=None):
+def feed(path, rate=16000, freqs=(1000.0,), level=-12.0, seconds=None):
     path = Path(path)
     path.write_bytes(header(rate))
     n = int(rate * CHUNK_S)
@@ -44,7 +45,7 @@ def feed(path, rate=16000, freq=1000.0, level=-12.0, seconds=None):
             if ahead > 0.5:
                 time.sleep(CHUNK_S)
                 continue
-            f.write(tone(rate, freq, level, done, n))
+            f.write(tone(rate, freqs, level, done, n))
             done += n
 
 
@@ -52,8 +53,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('file')
     p.add_argument('--rate', type=int, default=16000)
-    p.add_argument('--freq', type=float, default=1000.0)
-    p.add_argument('--level', type=float, default=-12.0, help='dBFS (default -12)')
+    p.add_argument('--freq', type=float, nargs='+', default=[1000.0])
+    p.add_argument('--level', type=float, default=-12.0, help='dBFS of each tone (default -12)')
     p.add_argument('--seconds', type=float)
     a = p.parse_args()
     try:

@@ -6,6 +6,23 @@ status batt=100 charging=0
 ui app-open recorder
 expect recorder/recordings
 shot empty
+key soft_left                   # New recording's options: the sound quality and back
+expect recorder/recordings+sheet
+key down
+key center
+expect recorder/recordings+sheet
+shot quality
+key down
+key center                      # Small files: four times the time
+expect recorder/recordings
+shot small
+key soft_left
+key down
+key center
+expect recorder/recordings+sheet
+key up
+key center
+expect recorder/recordings
 key center
 expect recorder/recording
 sleep 6
