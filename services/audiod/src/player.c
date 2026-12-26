@@ -62,6 +62,7 @@ struct track {
 	unsigned int out_rate;
 	bool direct; /* the decoder sends granules to the job queue (doc/mp3-dsp.md) */
 	bool raw;    /* they are the file's own AAC frames, for a sink that decodes them */
+	unsigned refused; /* the AAC sink's limit that kept it from going direct, 0 */
 	bool mono;   /* the decoder mixes to mono for a mono output (dec_set_mono()) */
 	uint32_t id;
 	char path[AUDIOD_PATH_MAX];
@@ -73,6 +74,7 @@ struct play_info {
 	uint8_t format, channels;
 	uint32_t sample_rate, bitrate, duration_ms, out_rate;
 	bool direct, raw;
+	unsigned refused; /* the AAC sink's limit that kept the track from going direct, 0 */
 };
 
 /* A change in the ring at frame `at`: a new track, or the same one after a seek. */
@@ -456,10 +458,16 @@ static bool direct_possible(const struct player *p, const struct track *t, unsig
 
 static void set_direct(struct player *p, struct track *t) {
 	unsigned limit = sink_aac_limit(p);
+	int err = limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
+	                  dec_set_direct(t->dec, jq_sink, p);
 
-	if ((limit ? dec_set_passthrough(t->dec, jq_sink, p, limit) :
-	             dec_set_direct(t->dec, jq_sink, p)) != DEC_OK)
+	if (err != DEC_OK) {
+		t->refused = limit;
+		if (limit)
+			printf("audiod: track %lu encoded again for the AAC sink: format %u, %lu bit/s, limit %u: %d\n",
+			        (unsigned long)t->id, t->info.format, (unsigned long)t->info.bitrate, limit, err);
 		return;
+	}
 	t->direct = true;
 	t->raw = limit != 0;
 	t->out_rate = t->info.sample_rate;
@@ -620,6 +628,7 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 	pi->out_rate = t->out_rate;
 	pi->direct = t->direct;
 	pi->raw = t->raw;
+	pi->refused = t->refused;
 }
 
 /* A mono output gets one channel, mixed by the decoder (t->mono) or before the resampler. */
@@ -881,6 +890,7 @@ static int output_path(struct player *p, struct track *t, bool arm) {
 	if (t->direct)
 		dec_set_direct(t->dec, NULL, NULL);
 	t->direct = t->raw = false;
+	t->refused = 0;
 	audiod_resampler_free(&t->rs);
 	t->out_rate = output_rate(p, t->info.sample_rate);
 	if (!arm && direct_possible(p, t, required_rate(p)))
@@ -889,6 +899,7 @@ static int output_path(struct player *p, struct track *t, bool arm) {
 	p->pi.out_rate = t->out_rate;
 	p->pi.direct = t->direct;
 	p->pi.raw = t->raw;
+	p->pi.refused = t->refused;
 	return init_resampler(p, t);
 }
 
@@ -918,8 +929,10 @@ static bool leave_direct(struct player *p, bool error) {
 	if (!t || !t->direct || t->id != p->pi.id)
 		return false;
 	uint32_t ms = position_ms(p);
+	unsigned refused = t->raw ? sink_aac_limit(p) : 0;
 	int err = output_path(p, t, true);
 
+	t->refused = p->pi.refused = refused;
 	/* At its end the track stays stopped there; the next play seeks to its start. */
 	if (!err && !p->at_end)
 		err = seek_locked(p, ms);
@@ -940,9 +953,18 @@ static bool rate_changed(struct player *p) {
 }
 
 /* The track's granules are AAC frames for a sink that decodes them and the output isn't one, or the
- * other way round: it was opened before the sink connected, went away or took another codec. */
+ * other way round: it was opened before the sink connected, went away or took another codec. Or an
+ * AAC sink couldn't take the track, and that sink is gone. */
 static bool path_changed(const struct player *p) {
-	return p->pi.direct && p->pi.raw != (sink_aac_limit(p) != 0);
+	unsigned limit = sink_aac_limit(p);
+
+	if (p->pi.direct)
+		return p->pi.raw != (limit != 0);
+	/* The decoder can be in the next track already (match_rate() takes it back). */
+	const struct track *t = p->cur && p->cur->id == p->pi.id ? p->cur : p->previous;
+
+	return p->pi.refused && p->pi.refused != limit && t && t->id == p->pi.id &&
+	       direct_possible(p, t, required_rate(p));
 }
 
 /* The track went on through the ARM when its sink went away, and the new one may take it direct. */
@@ -1590,6 +1612,7 @@ static void *output_main(void *arg) {
 			continue;
 		}
 		if (play && p->running && (path_changed(p) || sink_came(p))) {
+			p->try_direct = true;
 			out_stop(p);
 			continue;
 		}
