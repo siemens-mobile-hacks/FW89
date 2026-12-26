@@ -478,6 +478,8 @@ in the emulator only. [audiod-decoders.md](audiod-decoders.md#flac-on-the-dsp)
   packages of the SGOLD2 phones and uninstalled like any other. FW89 has no browser of its own beside it.
 - Its engine has code under the LGPL, so it is never linked into an image: it is a package with its
   notices and the place of its source, and anyone can build a changed one and install it.
+- The owner accepts shipping its polygon clipper, which derives from GPC 2.31 (free for non-commercial
+  use only; `tools/licenses/agave/NOTICE`).
 - FW89's build makes it, so that the package always fits the image's SDK; one build serves both SGOLD2
   images. The host tests and lint need neither it nor a network.
 - The app store has an HTTP client of its own (`apps/market`): NuttX-Apps' `webclient` is not an allowed
