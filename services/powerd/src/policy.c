@@ -167,8 +167,33 @@ uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery 
 	return act;
 }
 
-uint32_t policy_collapse(struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high) {
-	if (b->charging || p->shutdown_sent || low > POLICY_COLLAPSE_LOW_MV ||
+void policy_rested(struct policy *p, int mv, uint32_t now) {
+	if (p->rested_n && now - p->rested_at < POLICY_RESTED_MS) {
+		uint16_t *last = &p->rested[(p->rested_n - 1u) % POLICY_RESTED];
+		if (mv > *last)
+			*last = (uint16_t)mv;
+		return;
+	}
+	p->rested[p->rested_n++ % POLICY_RESTED] = (uint16_t)mv;
+	p->rested_at = now;
+}
+
+void policy_rested_forget(struct policy *p) {
+	p->rested_n = 0;
+}
+
+int policy_rested_high(const struct policy *p) {
+	int high = -1;
+
+	for (unsigned int i = 0; p->rested_n >= POLICY_RESTED && i < POLICY_RESTED; i++)
+		if (p->rested[i] > high)
+			high = p->rested[i];
+	return high;
+}
+
+uint32_t policy_collapse(
+        struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high) {
+	if (b->charging || p->shutdown_sent || low > POLICY_COLLAPSE_LOW_MV || high < 0 ||
 	        high >= POLICY_COLLAPSE_HIGH_MV)
 		return 0;
 	gauge_set_empty(g);

@@ -127,8 +127,10 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
      S68 3180, [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_floor_mv` in the board file.
 
    - at once, without the countdown: a **collapse in transmit bursts** (fact 46): the lowest reading
-     taken in a burst since the last check at or below 3050 mV, and the ordinary reading, one between
-     bursts, below 3510 mV. The bursts' readings come from the strobe in layer 1's transmit window
+     taken in a burst since the last check at or below 3050 mV, and the highest of the last six ordinary
+     readings, those between bursts, below 3510 mV. The six are the stock's cycle of 30 s: without them
+     (after the start, after charging) there is no collapse, and readings less than 4 s apart count as
+     one, the higher. The bursts' readings come from the strobe in layer 1's transmit window
      (`hal/adc_burst.h`), one in 12 bursts; without any the test isn't made. powerd logs `powerd:
      battery collapses in transmit bursts: low=… of <n> high=…` and switches off as "battery-empty".
 
@@ -240,9 +242,12 @@ adapted cut-off; the stock S68 shows 2 % at the same 3631 mV and runs on (fact 2
 stock's does. powerd starts with the pair of cut-offs it learned itself (`/data/fw89var/settings/battery`),
 else the pair the phone's stock firmware learned (EEFULL block 0x13E5, only read), else the board's
 defaults (idle: EL71 3480, S75 3450, S68 3485 mV); a pair outside the board's limits isn't taken. On a
-dedicated channel, once a minute without a charger, it takes the drop from the reading between
-transmit bursts to the lowest in them (at least 11 readings), the power control level and the
-temperature, and works out the loaded cut-off and from it the idle one. The idle one is the gauge's
+dedicated channel without a charger each sample gives a drop, from the reading between transmit bursts to the
+lowest in them (at least 11 readings), and its power control level. From the third drop of the session on
+every sample, in a call or not and with a charger too, works out the loaded cut-off from the last drops and
+from it and the present temperature the idle one, so the empty voltage rises when the phone cools after a
+call. Of the last three drops and of the last three temperatures the middle one counts: one wrong reading
+changes nothing, also when it is a call's last. The idle one is the gauge's
 cut-off in steps 2 and 6, always within the board's limits (EL71 3260-4050 mV). powerd logs `powerd: empty
 voltage idle=<mV> loaded=<mV> from <FW89|the stock|the board|bursts>` at the start and at a change of 10 mV.
 Unlike the stock: one pair for all bands; the drops expected at the lower levels stay the board's table,

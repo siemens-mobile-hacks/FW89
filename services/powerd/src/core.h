@@ -146,15 +146,35 @@ int gauge_save_step(const struct gauge *g);
  * limits: the loaded one, from the drop that transmit bursts make, and from it and the battery's
  * temperature the idle one, which the gauge takes as its empty voltage.
  */
-#define CUTOFF_LEARN_MS   60000u /* the stock's measuring period above capacity 10 */
-#define CUTOFF_BURSTS_MIN 11u    /* fewer say nothing */
+#define CUTOFF_BURSTS_MIN 11u /* fewer say nothing */
 /* c when it is within the profile's limits, else the board's defaults. */
 struct power_battery_cutoffs cutoff_start(
         const struct power_battery_profile *p, struct power_battery_cutoffs c);
-/* The drop in mV from between the bursts to the lowest of them, sent at power control level pcl in band
-   (0 900, 1 1800, 2 1900, 3 850), at dk (0.1 K). */
+/* The drop in mV from between the bursts to the lowest of them, sent at power control level pcl in
+   band (0 900, 1 1800, 2 1900, 3 850). */
+struct cutoff_drop {
+	int mv;
+	uint8_t band, pcl;
+};
+/* One step, at dk (0.1 K). */
 struct power_battery_cutoffs cutoff_learn(const struct power_battery_profile *p,
-        struct power_battery_cutoffs now, int drop, unsigned int band, unsigned int pcl, int dk);
+        struct power_battery_cutoffs now, const struct cutoff_drop *drop, int dk);
+/*
+ * The session's last drops and temperatures. The middle one of three counts, so that one wrong
+ * reading moves nothing, also when it is the last of a call: the stock goes on with the last drop,
+ * and so does cutoff_follow().
+ */
+#define CUTOFF_LAST 3u
+struct cutoff_follow {
+	struct cutoff_drop drop[CUTOFF_LAST];
+	int dk[CUTOFF_LAST];
+	unsigned int drops, temps;
+};
+void cutoff_drop_add(struct cutoff_follow *f, struct cutoff_drop drop);
+/* The stock's step at every tick of 5 s (fact 48), in a call or not: true when c took one, false
+   before the session's first CUTOFF_LAST drops. used, if not NULL: the drop it took. */
+bool cutoff_follow(struct cutoff_follow *f, const struct power_battery_profile *p,
+        struct power_battery_cutoffs *c, int dk, struct cutoff_drop *used);
 /* As one int32_t for the next start, and back. */
 int32_t cutoff_pack(struct power_battery_cutoffs c);
 struct power_battery_cutoffs cutoff_unpack(int32_t v);
@@ -202,11 +222,15 @@ bool gauge_diag_due(struct gauge_diag *d, int shown, int volt, uint32_t now_ms);
 #define POLICY_LOW_PERCENT 10
 /* While the level stays low, "Battery low" again this often (FW89's choice; not a stock fact). */
 #define POLICY_LOW_REPEAT_MS (5u * 60u * 1000u)
-/* After the battery-empty alert powerd switches off by itself if nothing else did. */
-/* The battery collapses under the transmitter (doc/hw/battery.md fact 46): the lowest reading in a burst
-   at or below the one, a reading between bursts below the other. */
+/* The battery collapses under the transmitter (doc/hw/battery.md fact 46): the lowest reading in a
+   burst at or below the one, the highest between bursts below the other. That is of the last
+   POLICY_RESTED readings, the stock's cycle of 30 s; closer than POLICY_RESTED_MS they count as
+   one. */
 #define POLICY_COLLAPSE_LOW_MV  3050
 #define POLICY_COLLAPSE_HIGH_MV 3510
+#define POLICY_RESTED           6u
+#define POLICY_RESTED_MS        4000u
+/* After the battery-empty alert powerd switches off by itself if nothing else did. */
 #define POLICY_EMPTY_GRACE_MS ((POWERD_EMPTY_COUNTDOWN_S + 5u) * 1000u)
 /* A reading below this is taken as a broken measurement, not as an empty battery. */
 #define POLICY_PLAUSIBLE_MV 2500
@@ -239,6 +263,9 @@ struct policy {
 	uint8_t bl_tries; /* failed backlight writes since the screen state changed */
 	bool bl_retry;    /* set the backlight again at bl_retry_at */
 	uint32_t bl_retry_at;
+	uint16_t rested[POLICY_RESTED]; /* the readings between bursts, the newest at rested_n - 1 */
+	unsigned int rested_n;
+	uint32_t rested_at;
 };
 
 /*
@@ -279,13 +306,19 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 /* Pass the current charge state in b->charge. Negative raw means the ADC read failed. */
 uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
         enum power_charger charger, bool loaded, uint32_t now);
+/* A reading taken between bursts, or with none sent. A charging supply forgets them all. */
+void policy_rested(struct policy *p, int mv, uint32_t now);
+void policy_rested_forget(struct policy *p);
+/* The highest of the last POLICY_RESTED, -1 with fewer. */
+int policy_rested_high(const struct policy *p);
 /*
- * After policy_sample() with a reading taken between bursts: low, the lowest of the bursts' readings
- * since the last call, and high, that reading. A collapse switches the phone off at once, without the
- * countdown: the battery wouldn't bear a flash write under a burst. Never with a supply that powers the
- * phone. b and the gauge then say empty.
+ * After policy_sample() with a reading taken between bursts: low, the lowest of the bursts'
+ * readings since the last call, and high, policy_rested_high(). A collapse switches the phone off
+ * at once, without the countdown: the battery wouldn't bear a flash write under a burst. Never with
+ * a supply that powers the phone. b and the gauge then say empty.
  */
-uint32_t policy_collapse(struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high);
+uint32_t policy_collapse(
+        struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high);
 /* Whether the gauge reads the AMC cycle's L (doc/hw/battery.md fact 40): only while the supply
  * powers the phone. Else a reading of its own each time, as on the battery: a cycle of a supply
  * that gives nothing takes 30 s, and its lowest sample, read again and again, would pass the
