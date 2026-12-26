@@ -677,6 +677,24 @@ static int command(struct appstore *s, int argc, char **argv) {
 	return 0;
 }
 
+/* --known FILE: the records the last run left whole, as sdk/src/store.c keeps them. */
+static const char *known_file;
+static uint32_t known_rec[APPSTORE_MAX][3];
+static size_t nknown;
+
+static bool known(void *ctx, uint32_t addr, uint32_t seq, uint32_t crc) {
+	(void)ctx;
+	for (size_t i = 0; i < nknown; i++)
+		if (known_rec[i][0] == addr)
+			return known_rec[i][1] == seq && known_rec[i][2] == crc;
+	return false;
+}
+
+static void erasing(void *ctx) {
+	(void)ctx;
+	remove(known_file);
+}
+
 int main(int argc, char **argv) {
 	int i = 1;
 	bool relink = false, has_blank = true, fixed = false;
@@ -695,6 +713,8 @@ int main(int argc, char **argv) {
 			late = true;
 		else if (!strcmp(argv[i], "--no-blank"))
 			has_blank = false;
+		else if (!strcmp(argv[i], "--known") && i + 1 < argc)
+			known_file = argv[++i];
 		else if (!strcmp(argv[i], "--relink"))
 			relink = true;
 		else if (!strcmp(argv[i], "--readonly") && i + 1 < argc)
@@ -762,10 +782,18 @@ int main(int argc, char **argv) {
 	        .map_hot = map_hot,
 	        .unmap = unmap,
 	        .progress = progress,
-	        .step = on_step};
+	        .step = on_step,
+	        .known = known_file ? known : NULL,
+	        .erasing = known_file ? erasing : NULL};
+	if (known_file && (f = fopen(known_file, "rb")) != NULL) {
+		nknown = fread(known_rec, sizeof(known_rec[0]), APPSTORE_MAX, f);
+		fclose(f);
+	}
 	static struct appstore s;
 	int ret = appstore_mount(&s, &fl, &env, relink);
 	printf("mount %d%s%s\n", ret, ret ? " " : "", ret ? s.error : "");
+	if (known_file)
+		printf("summed %u\n", s.summed);
 	int status = ret ? 1 : 0;
 	while (!ret && i < argc) {
 		int start = i;
@@ -774,6 +802,12 @@ int main(int argc, char **argv) {
 		if (command(&s, i - start, argv + start) < 0)
 			status = 1;
 		i++;
+	}
+	const struct appstore_module *m;
+	if (known_file && !ret && (f = fopen(known_file, "wb")) != NULL) {
+		for (unsigned k = 0; (m = appstore_at(&s, k)) != NULL; k++)
+			fwrite((uint32_t[]){m->addr, m->seq, m->body_crc}, 12, 1, f);
+		fclose(f);
 	}
 	save();
 	printf("writes %ld\n", writes);

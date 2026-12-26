@@ -125,6 +125,13 @@ the header's region**: the chip refuses the second program and every uninstall f
   blocks that flasher89, the updater or the PC tool filled have live records, and the empty ones are
   checked or erased. On the S75, S65 and S66 the first use of an empty block after a start costs an
   erase. No space is lost: a block in doubt has no live record, so it can always be erased.
+- **A start sums only what it doesn't know.** The list `/data/fw89var/settings/packages` names the
+  records found whole: address, sequence number and body CRC. A start of the same build takes them as
+  they are and sums the others; the header's CRC is checked always. The list is written 20 s after a
+  start that summed something and after each of the store's jobs, and is deleted before the first
+  erase, so a power cut at any point leaves either a true list or none. Another build sums everything,
+  since it may have come with an apps area over the cable. An apps area flashed over the cable without
+  the firmware, and cut short, isn't noticed. The log says `store: N records summed`.
 - **Compaction** runs when an install doesn't fit otherwise: live records move out of the run of
   blocks with the least live data, which is then erased.
 
@@ -254,7 +261,8 @@ name; a public structure needs a new version.
 | Package | Opened by | While |
 |---|---|---|
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
-| codecs (Ogg Vorbis, AMR-WB) | audiod's proxy decoders (`services/audiod/decoder/src/dec_library.c`) | a stream of that format plays |
+| codecs (Ogg Vorbis, AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
+| aacenc | `services/audiod/encoder/src/library.c` | the camera records MP4 sound; Bluetooth encodes AAC, and 0.5 s longer |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
 | cjkfont, emoji, icons, t9en, t9ru | `fw89_store_pin` | always when installed, except during a store write |
 
@@ -398,7 +406,7 @@ made, and so what `flash` and the kit take):
 - **Apps:** music, browser, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
   notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
   disk_usage.
-- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs, cjkfont, t9en, t9ru, icons (the icon packs as its files).
+- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
 boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM.
@@ -437,11 +445,11 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | cjkfont | 344 KiB | calendar, converter, countdown, gallery | 12 KiB each |
 | videoengine | 256 KiB | date_calc, notes, stopwatch | 8 KiB each |
 | t9en | 208 KiB | | |
-| codecs | 156 KiB | | |
+| codecs | 156 KiB | aacdec | 152 KiB |
+| aacenc | 84 KiB | flacdec, mp3dec | 60 and 48 KiB |
 
-The seven `share/` records (codecs, documents, ffmpeg, j2me, t9en, t9ru, video) add 128 KiB. All 33
-records take 4,896 KiB and leave 11,488 of 16,384 KiB free on the EL71. On the S75 and S68 they take
-4,728 KiB and leave 3,464 of 8,192 KiB: the camera and CJK font packages are smaller there.
+With Java's classes, the icon packs and the other `share/` records, all 40 take 6,192 KiB on the S75 and
+S68 and leave 2,000 of 8,192 KiB; on the EL71 6,408 KiB, leaving 9,976 of 16,384.
 
 ## Writing the area from the PC
 

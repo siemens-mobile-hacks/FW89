@@ -228,9 +228,13 @@ endif()
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_ICONS_PACKAGE ON)
 endif()
-# Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder).
+# Ogg Vorbis and AMR-WB in the "codecs" library package (D131; services/audiod/decoder), and on
+# SGOLD2 the other codecs the image can do without: SGOLD's packages have only 6 MiB (D114).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 	set(FW89_DEC_LIBRARY ON)
+	if(NOT FW89_SGOLD_FULL)
+		set(FW89_CODEC_LIBRARIES ON)
+	endif()
 endif()
 # What installed packages link to stays at fixed addresses (tools/sdk/slots.py).
 if(NOT FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)

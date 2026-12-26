@@ -149,7 +149,9 @@ routes.
 - **Audio codec** in the device menu: Automatic takes AAC when the current track is stereo AAC-LC
   with a flat EQ that fits the endpoint's rate and bitrate, otherwise SBC. SBC Economy, SBC and SBC
   High aim at bitpool 35, 47 and 53. A change reconnects a live headset and is saved per bond; music
-  that played on it goes on there by itself. A rejected codec falls back to the other one.
+  that played on it goes on there by itself. A rejected codec falls back to the other one, and AAC
+  falls back to SBC without the encoder, which is in the `codecs` package
+  ([audiod-decoders.md](audiod-decoders.md)).
 - **Codec and bitrate in use:** the device's page shows them under *Disconnect* with the sample rate
   (`SBC · 295 kbit/s · 44.1 kHz`), and follows them: SBC's bitrate falls on a slow link, AAC that is
   passed on has the file's.

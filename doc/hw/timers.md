@@ -17,6 +17,10 @@ quarter of what 26 MHz gives, although the emulator and the stock's own GPTU1 co
 bits. STM itself is right on hardware (fact 10), and so are hal_udelay(), hal_time_us() and the PMIC
 watchdog, which all count STM.
 
+**Out of reset the STM counts 26 MHz undivided** (STM_CLC = 0x00010100, RMC 1), until `hal_stm_init()`
+sets the divisor. It then subtracts what the count is ahead, 25/26 of it, so that `hal_time_us()` is the
+time since the reset. After a RAM boot the divisor is set already and nothing is subtracted.
+
 ## Facts
 
 | # | Fact | Phones | Source | Confidence |

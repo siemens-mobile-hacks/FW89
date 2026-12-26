@@ -172,6 +172,10 @@ function(fw89_package_finish name elf version out)
 		return()
 	endif()
 	set(res)
+	set(lic_args)
+	if(FW89_SGOLD_FULL)
+		set(lic_args --sgold)
+	endif()
 	set(lic "${dir}/obj/${name}/LICENSES.txt")
 	if(name IN_LIST FW89_PACKAGE_NOTICES)
 		set(res --res "LICENSES.txt=${lic}")
@@ -182,7 +186,7 @@ function(fw89_package_finish name elf version out)
 	endforeach()
 	add_custom_command(OUTPUT "${dir}/${name}.pkg89"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/${name}"
-		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name}
+		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/licenses/gen_licenses.py" --package ${name} ${lic_args}
 			--out "${lic}"
 		COMMAND "${CMAKE_COMMAND}" -E rm -f "${dir}/${name}.elf" "${dir}/${name}.so"
 		COMMAND ${FW89_PYTHON} "${FW89_ROOT}/tools/sdk/fw89pkg.py" pkg -o "${dir}/${name}.pkg89"
@@ -366,30 +370,53 @@ if(TARGET fw89_javavm)
 	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_TARGET_j2me fw89_javavm_elf)
 endif()
 
-# Ogg Vorbis and AMR-WB as the "codecs" library package (FW89_DEC_LIBRARY, D131).
+# The "codecs" package (D131), whose libraries the image opens for a stream: Ogg Vorbis and AMR-WB,
+# and with FW89_CODEC_LIBRARIES dr_flac, PacketVideo's AAC and MP3 decoders and the AAC encoder.
 if(TARGET fw89_audiod_codecs)
 	set(dir "${FW89_OUT}/packages")
-	set(elf "${dir}/obj/codecs/codecs.so")
-	foreach(lib fw89_codec_tremor fw89_codec_amrwb)
-		target_compile_options(${lib} PRIVATE -marm)
-	endforeach()
-	fw89_package_title(codecs title "Ogg Vorbis and AMR-WB codecs")
-	add_custom_command(OUTPUT "${elf}"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
-		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
-			-c "${FW89_ROOT}/services/audiod/decoder/src/package.c" -o "${dir}/obj/codecs/package.o"
-		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
-			--hot "${FW89_ROOT}/services/audiod/decoder/codecs.hot" -o "${elf}" "${dir}/obj/codecs/package.o"
-			"$<TARGET_FILE:fw89_audiod_codecs>" "$<TARGET_FILE:fw89_codec_tremor>"
-			"$<TARGET_FILE:fw89_codec_amrwb>"
-		DEPENDS fw89_audiod_codecs fw89_codec_tremor fw89_codec_amrwb
-			"${FW89_ROOT}/services/audiod/decoder/src/package.c"
-			"${FW89_ROOT}/services/audiod/decoder/codecs.hot" "${sdk_out}/include.stamp"
-			"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
-			"${FW89_ROOT}/tools/sdk/fw89pkg.py"
-			"${FW89_ROOT}/sdk/elf/module.ld"
-		COMMENT "Package codecs: codecs.so" VERBATIM)
-	fw89_package_finish(codecs "${elf}" 1.0 final)
+	set(codec_elfs)
+	# NAME, its package.c and .hot (or none), its TITLE, and its archives.
+	function(fw89_codec_library name src hot title_text)
+		set(elf "${dir}/obj/codecs/${name}.so")
+		set(archives)
+		foreach(lib IN LISTS ARGN)
+			target_compile_options(${lib} PRIVATE -marm)
+			list(APPEND archives "$<TARGET_FILE:${lib}>")
+		endforeach()
+		set(hot_args)
+		if(hot)
+			set(hot_args --hot "${hot}")
+		endif()
+		fw89_package_title(${name} title "${title_text}")
+		add_custom_command(OUTPUT "${elf}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/codecs"
+			COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
+				-c "${src}" -o "${dir}/obj/codecs/${name}.o"
+			COMMAND ${fw89pkg} elf --sdk "${sdk_out}" --firmware ${title}
+				${hot_args} -o "${elf}" "${dir}/obj/codecs/${name}.o" ${archives}
+			DEPENDS ${ARGN} "${src}" ${hot} "${sdk_out}/include.stamp"
+				"${sdk_out}/exports.txt" "${sdk_out}/exports-firmware.txt"
+				"${FW89_ROOT}/tools/sdk/fw89pkg.py"
+				"${FW89_ROOT}/sdk/elf/module.ld"
+			COMMENT "Package codecs: ${name}.so" VERBATIM)
+		set(codec_elfs ${codec_elfs} "${elf}" PARENT_SCOPE)
+	endfunction()
+	set(dec "${FW89_ROOT}/services/audiod/decoder")
+	fw89_codec_library(codecs "${dec}/src/package.c" "${dec}/codecs.hot" "Ogg Vorbis and AMR-WB codecs"
+		fw89_audiod_codecs fw89_codec_tremor fw89_codec_amrwb)
+	if(FW89_CODEC_LIBRARIES)
+		fw89_codec_library(flacdec "${dec}/src/package_flacdec.c" "${dec}/flacdec.hot" "FLAC decoder"
+			fw89_audiod_flacdec fw89_codec_drflac)
+		fw89_codec_library(aacdec "${dec}/src/package_aacdec.c" "${dec}/aacdec.hot" "HE-AAC decoder"
+			fw89_audiod_aacdec fw89_codec_pvaac)
+		fw89_codec_library(mp3dec "${dec}/src/package_mp3dec.c" "${dec}/mp3dec.hot" "MPEG-2.5 decoder"
+			fw89_audiod_mp3dec fw89_codec_pvmp3)
+		fw89_codec_library(aacenc "${FW89_ROOT}/services/audiod/encoder/src/package.c" "" "AAC encoder"
+			fw89_aacenc_lib fw89_codec_voaacenc)
+	endif()
+	list(POP_FRONT codec_elfs elf)
+	set_property(GLOBAL PROPERTY FW89_PACKAGE_EXTRA_codecs ${codec_elfs})
+	fw89_package_finish(codecs "${elf}" 1.1 final)
 	add_custom_target(fw89_package_codecs DEPENDS "${final}")
 	add_dependencies(fw89_package_codecs fw89_sdk_dir)
 	add_dependencies(fw89_packages fw89_package_codecs)
@@ -454,6 +481,10 @@ if(TARGET fw89_bluetooth)
 	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_BLUETOOTH)
 endif()
 
+if(FW89_CODEC_LIBRARIES)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_CODEC_LIBRARIES)
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_aacenc)
+endif()
 target_sources(fw89_sdk_impl PRIVATE src/camera.c)
 target_link_libraries(fw89_sdk_impl PRIVATE fw89_encode)
 if(FW89_DIRECT_CAMERA)

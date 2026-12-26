@@ -1133,11 +1133,14 @@ from the phone's own current fullflash.
 ## D131. Everything the phone doesn't need to boot, call and recover is a package
 
 The core holds drivers, services, telephony, messages, the UI shell, Settings, Files, the terminal,
-the store and the decoders for ringtones. Other apps, FFmpeg, the Java VM, further codecs and large
-fonts are packages in the apps area, which keeps the core inside its flash region and lets each part
+the store and the decoders for MP3, AAC-LC, AMR-NB and WAV. Other apps, FFmpeg, the Java VM, further
+codecs and large fonts are packages in the apps area, which keeps the core inside its flash region and lets each part
 be updated or removed. The image keeps a stub of each packaged app, so the menu works the same and
 says "Not installed" when it is missing. RAM boots have no apps area and keep these parts built in.
-See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
+Codecs that few files need are libraries of the `codecs` package, so their code is in RAM only while
+one plays; the owner accepted that the phones' HE-AAC ringtones are silent without the package and
+while the store writes (2026-12-25). SGOLD keeps them in the image, because its packages have only
+6 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
 
 ## D132. The stock EEPROM through the sieeeprom library
 

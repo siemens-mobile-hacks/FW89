@@ -10,7 +10,7 @@
 #include <string.h>
 
 #include "audiod/flac_dsp.h"
-#include "dr_flac.h"
+#include "arm_codecs.h"
 #include "internal.h"
 
 /* A verbatim 4608-sample frame of a 16-bit stereo side channel is 19,008 bytes after a header
@@ -31,6 +31,7 @@ struct flacdsp {
 	uint64_t first; /* offset of the first frame */
 	uint64_t end;
 	bool feed, packet_end;
+	dec_drflac *arm; /* held once a frame needed it */
 	uint8_t streaminfo[34];
 	uint32_t rate;
 	uint8_t ch, bps;
@@ -319,12 +320,8 @@ static long arm_frame(struct flacdsp *s, const uint8_t *frame, uint32_t len, uin
 	memcpy(buf, "fLaC\x80\x00\x00\x22", 8);
 	memcpy(buf + 8, s->streaminfo, 34);
 	memcpy(buf + 42, frame, len);
-	drflac *f = drflac_open_memory(buf, n, NULL);
-	got = DEC_ERR_CORRUPT;
-	if (f) {
-		got = (long)drflac_read_pcm_frames_s16(f, block, s->pcm_buf);
-		drflac_close(f);
-	}
+	got = s->arm || dec_drflac_open(&s->arm) == DEC_OK ? s->arm(buf, n, block, s->pcm_buf)
+	                                                    : DEC_ERR_CORRUPT;
 	free(buf);
 	return got;
 }
@@ -467,7 +464,8 @@ static long fd_seek(void *state, uint32_t ms) {
 }
 
 static void fd_close(void *state) {
-	(void)state;
+	if (((struct flacdsp *)state)->arm)
+		dec_drflac_close();
 }
 
 const struct dec_backend dec_backend_flac_dsp = {

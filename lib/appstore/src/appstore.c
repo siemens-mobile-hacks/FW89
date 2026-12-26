@@ -132,6 +132,8 @@ static int erase(struct appstore *s, uint32_t addr) {
 	if (readonly_at(s, addr))
 		return -EROFS;
 	s->writes++;
+	if (s->e.erasing)
+		s->e.erasing(s->e.ctx);
 	set_whole(s, addr, false);
 	int ret = s->f.erase(s->f.ctx, addr);
 	set_whole(s, addr, !ret);
@@ -245,6 +247,7 @@ static void fill(struct appstore *s, struct appstore_module *m, uint32_t addr) {
 	m->kind = (uint8_t)h->kind;
 	m->buried = (uint8_t)h->buried;
 	m->relocs = h->relocs_len;
+	m->body_crc = h->body_crc;
 	const char *str = (const char *)at(s, addr + h->strings_off);
 	m->name = str;
 	m->version = str + bounded_len(str, h->strings_len) + 1;
@@ -439,6 +442,13 @@ static void compute_states(struct appstore *s) {
 
 /* --- Mount ------------------------------------------------------------------------------------ */
 
+static bool body_ok(struct appstore *s, uint32_t addr, const struct hdr *h) {
+	if (s->e.known && s->e.known(s->e.ctx, addr, h->seq, h->body_crc))
+		return true;
+	s->summed++;
+	return crc32(0, at(s, addr + META_OFF), h->used - META_OFF) == h->body_crc;
+}
+
 static int scan(struct appstore *s) {
 	s->n = 0;
 	s->next_seq = 1;
@@ -456,7 +466,7 @@ static int scan(struct appstore *s) {
 			/* Only live records own all their pages. A block under a retired record
 			 * may already contain another module. space_init checks erased pages directly. */
 			if (!committed(s, a) || dead(s, a) || !sane(h) || !strings_ok(s, a) ||
-			        crc32(0, at(s, a + META_OFF), h->used - META_OFF) != h->body_crc) {
+			        !body_ok(s, a, h)) {
 				a += APPSTORE_PAGE;
 				continue;
 			}

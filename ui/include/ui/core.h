@@ -514,7 +514,8 @@ struct bus_msg;
 void ui_usb_in(const struct bus_msg *m);
 uint32_t ui_usb_tick(void);
 
-/* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
+/* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's;
+   NULL when there is no memory for it. */
 #define UI_WALLPAPER_FILE FW89_VAR_SETTINGS "/wallpaper"
 const lv_image_dsc_t *ui_wallpaper(void);
 bool ui_wallpaper_custom(void);

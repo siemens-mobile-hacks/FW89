@@ -14,9 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "arm_codecs.h"
 #include "internal.h"
 #include "audiod/mp3_dsp.h"
-#include "pvmp3decoder_api.h"
 
 #define MP3_IN_BUF        4096
 #define MP3_MAX_FRAME     2881 /* MPEG-2.5 layer III at 160 kbit/s and 8 kHz, with padding */
@@ -37,6 +37,7 @@ struct mp3 {
 	unsigned mono_rate; /* mono for an output of this rate (mp3_mono()), or 0 */
 #endif
 	void *mem;
+	const struct dec_pvmp3 *pv; /* held */
 	tPVMP3DecoderExternal ext;
 	struct dec_in in;
 	uint64_t first;  /* offset of the first audio frame */
@@ -208,13 +209,18 @@ static int mp3_open(void *state, const struct dec_reader *rd, const struct dec_p
 	} else
 #endif
 	{
-		s->mem = malloc(pvmp3_decoderMemRequirements());
-		if (!s->mem)
+		int r = dec_pvmp3_open(&s->pv);
+		if (r != DEC_OK)
+			return r;
+		s->mem = malloc(s->pv->memory());
+		if (!s->mem) {
+			dec_pvmp3_close();
 			return DEC_ERR_NOMEM;
+		}
 		memset(&s->ext, 0, sizeof(s->ext));
 		s->ext.equalizerType = flat;
 		s->ext.crcEnabled = 0;
-		pvmp3_InitDecoder(&s->ext, s->mem);
+		s->pv->init(&s->ext, s->mem);
 	}
 	dec_seekidx_init(&s->idx, 38);
 	s->pcm.buf = s->pcm_buf;
@@ -298,7 +304,7 @@ static long next_frame(struct mp3 *s) {
 		s->ext.inputBufferUsedLength = 0;
 		s->ext.pOutputBuffer = s->pcm_buf;
 		s->ext.outputFrameSize = (int32)(sizeof(s->pcm_buf) / sizeof(s->pcm_buf[0]));
-		ERROR_CODE e = pvmp3_framedecoder(&s->ext, s->mem);
+		ERROR_CODE e = s->pv->frame(&s->ext, s->mem);
 		channels = s->ext.num_channels;
 		ok = e == NO_DECODING_ERROR && s->ext.outputFrameSize > 0;
 	}
@@ -440,7 +446,7 @@ static long mp3_seek(void *state, uint32_t ms) {
 			mp3_dsp_attach(s->dsp, s->mem);
 	} else
 #endif
-		pvmp3_resetDecoder(s->mem);
+		s->pv->reset(s->mem);
 	s->pcm.len = s->pcm.pos = 0;
 	s->pcm.skip = skip;
 	uint64_t pos = (uint64_t)target * s->spf + (sample % s->spf);
@@ -458,6 +464,7 @@ static void mp3_close(void *state) {
 	}
 #endif
 	free(((struct mp3 *)state)->mem);
+	dec_pvmp3_close();
 }
 
 #ifdef FW89_HELIX

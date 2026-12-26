@@ -102,6 +102,7 @@ struct appstore_module {
 	bool core_moved; /* the core has a function it calls elsewhere, no longer, or with a structure
 	                  * it wasn't built for */
 	uint32_t relocs; /* bytes of its record that list the relocations */
+	uint32_t body_crc; /* its record's */
 };
 
 /* What the store needs from the firmware it links against. */
@@ -169,6 +170,12 @@ struct appstore_env {
 	void (*progress)(void *ctx, const struct appstore_work *w);
 	/* At the start of each of an install's steps (enum appstore_step). May be NULL. */
 	void (*step)(void *ctx, int step);
+	/* appstore_mount: whether the record at ADDR was found whole before (appstore_module's addr, seq
+	 * and body_crc of a mounted store) and nothing was erased since: its body isn't summed again. A
+	 * power cut in an erase can bring a removed record back, damaged. May be NULL: all are summed. */
+	bool (*known)(void *ctx, uint32_t addr, uint32_t seq, uint32_t body_crc);
+	/* Before each erase: what KNOWN goes by is no longer true. May be NULL. */
+	void (*erasing)(void *ctx);
 	/* appstore_relink: before each module it links again, DONE of TOTAL (the stale ones at its
 	 * start), and DONE == TOTAL at its end. May be NULL. */
 	void (*relinking)(void *ctx, unsigned done, unsigned total);
@@ -192,6 +199,7 @@ struct appstore {
 	uint8_t tomb[APPSTORE_MAX]; /* rec[i] is a tombstone still hiding a read-only copy */
 	uint32_t next_seq;
 	uint32_t writes; /* program and erase calls made, for the tests */
+	unsigned summed; /* records whose body the mount summed */
 	uint8_t whole[APPSTORE_MAX_BLOCKS / 8]; /* by block_index: its last erase completed */
 	struct appstore_work work; /* env.progress: the caller zeroes it before a call */
 	bool moved;                /* a module moved to make room: its users are stale */

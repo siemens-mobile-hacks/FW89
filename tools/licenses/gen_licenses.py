@@ -221,17 +221,19 @@ IMAGE_LICENSE_SHORT = 'MIT; this image: GPL-2.0'
 
 
 def components(manifest, density, telephony, osmocom, members, java=False, helix=False,
-               packaged=(), package=None):
+               packaged=(), package=None, sgold=False):
     """The image's components, without those in PACKAGED packages; or PACKAGE's alone."""
     for c in manifest['component']:
         if c.get('notice', True) is False:
             continue
         homes = c.get('package', [])
         homes = [homes] if isinstance(homes, str) else homes
+        if sgold and c.get('sgold_image'):
+            homes = []
         if package is not None:
             if package not in homes:
                 continue
-        elif homes and all(h in packaged for h in homes):
+        elif homes and not c.get('image') and all(h in packaged for h in homes):
             continue
         # A package that is built holds its components, whatever the image has.
         when = c.get('when', 'always') if package is None else 'always'
@@ -446,6 +448,7 @@ def main(argv=None):
     p.add_argument('--telephony', action='store_true')
     p.add_argument('--java', action='store_true')
     p.add_argument('--helix', action='store_true')
+    p.add_argument('--sgold', action='store_true', help='an SGOLD image, or its package')
     p.add_argument('--osmocom', type=Path, default=ROOT / 'build/osmocom-src')
     p.add_argument('--plain', action='store_true',
                    help='also fw89_licenses_plain.c, the texts unpacked (for the host test)')
@@ -462,7 +465,8 @@ def main(argv=None):
             if not a.out:
                 p.error('--package needs --out FILE')
             texts = [f'{name} ({lic})\n\n{text}' for name, lic, text in components(
-                manifest, 'regular', False, a.osmocom, {}, package=a.package)]
+                manifest, 'regular', False, a.osmocom, {}, package=a.package,
+                sgold=a.sgold)]
             if not texts:
                 raise Error(f'package {a.package}: no licence text (licenses.toml)')
             write_if_changed(a.out, '\n\n'.join(texts) + '\n')
@@ -472,7 +476,7 @@ def main(argv=None):
         members = lib_members(a.nuttx_libs)
         packaged = {x for x in a.packaged.split(',') if x}
         write(a.out, list(components(manifest, a.density, a.telephony, a.osmocom, members, a.java,
-                                     a.helix, packaged)), a.plain)
+                                     a.helix, packaged, sgold=a.sgold)), a.plain)
     except Error as e:
         print(f'gen_licenses: {e}', file=sys.stderr)
         return 1

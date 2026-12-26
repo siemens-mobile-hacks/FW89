@@ -36,11 +36,13 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
 
 | Format | EL71, E71 | S75, S68 | Then, in order |
 |---|---|---|---|
-| MP3 | `mp3-dsp` ([mp3-dsp.md](mp3-dsp.md)) | the same | `helix-mp3`, `pvmp3` (MPEG-2.5, which Helix can't sync to) |
-| AAC-LC (ADTS, MP4) | `aac-dsp`, `m4a-dsp` ([aac-dsp.md](aac-dsp.md)) | the same | `helix-aac`, `helix-m4a`, `pvaac` |
-| HE-AAC, ADIF | `pvaac` | the same | |
-| FLAC | `flac-dsp` ("FLAC on the DSP") | `dr_flac` | `dr_flac` (over 16 bits or 2 channels) |
-| AMR-NB, AMR-WB, Vorbis, WAV | software | software | |
+| MP3 | `mp3-dsp` ([mp3-dsp.md](mp3-dsp.md)) | the same | `helix-mp3`, `pvmp3`* (MPEG-2.5, which Helix can't sync to) |
+| AAC-LC (ADTS, MP4) | `aac-dsp`, `m4a-dsp` ([aac-dsp.md](aac-dsp.md)) | the same | `helix-aac`, `helix-m4a`, `pvaac`* |
+| HE-AAC, ADIF | `pvaac`* | the same | |
+| FLAC | `flac-dsp` ("FLAC on the DSP") | `dr_flac`* | `dr_flac`* (over 16 bits or 2 channels) |
+| AMR-NB, AMR-WB*, Vorbis*, WAV | software | software | |
+
+\* In the codecs package (below).
 
 SGOLD phones have no DSP backends: Helix first, then PacketVideo. The SGOLD RAM image has no Helix,
 and host builds use PacketVideo.
@@ -59,12 +61,30 @@ Why Helix before PacketVideo (D106): it leaves more ARM time on the EL71, clearl
 Vorbis and IMA ADPCM aren't worth a DSP backend: Vorbis needs 32 × 32-bit products (four TeakLite
 MACs each) and is rare, and IMA ADPCM already costs only about 5 MHz of the ARM.
 
-**The codecs package** (D131). In flash images Vorbis and AMR-WB are in the `codecs` library
-package, not in the image. `dec_library.c` registers stand-ins under the real backends' names; each
-stream opens the library from the apps store and forwards to its backend, and the last stream's
-close closes it, so that the store can write while neither plays. Without the package, or while the
-store writes, they decline the stream (`DEC_ERR_UNSUPPORTED`). RAM boots and the SGOLD shell image
-link both; the 8 MiB S66 RAM image has no Vorbis and no FLAC.
+**The codecs package** (D131). In flash images these codecs are libraries of the `codecs` package,
+not in the image. Each is opened by itself, so a FLAC file doesn't load the AAC decoder:
+
+| Library | Codec | Images |
+|---|---|---|
+| `codecs` | Ogg Vorbis, AMR-WB | SGOLD2, SGOLD |
+| `flacdec` | dr_flac | SGOLD2 |
+| `aacdec` | PV aacdec | SGOLD2 |
+| `mp3dec` | pvmp3 | SGOLD2 |
+| `aacenc` | the AAC encoder (`services/audiod/encoder/src/library.c`): camera sound, Bluetooth | SGOLD2 |
+
+The SGOLD images link the last four, because their packages have only 6 MiB.
+
+- `dec_library.c` registers stand-ins for Vorbis, AMR-WB and dr_flac under the real backends' names;
+  each stream opens the library from the apps store and forwards to its backend. The PV decoders are
+  called through `arm_codecs.h`. The last stream's close closes the library: its hot code (`*.hot`)
+  leaves the RAM, and the store can write.
+- **Without the package, or while the store writes,** they decline the stream
+  (`DEC_ERR_UNSUPPORTED`). AAC-LC still plays: Helix takes the rate and the channels from the header.
+  An HE-AAC stream whose header doesn't say so then plays without its upper half. Ringtones in
+  HE-AAC, as the phones' own are, are silent (owner, 2026-12-25).
+- AAC-LC holds `aacdec` only while it opens, for a look at what the stream really carries.
+- RAM boots and the SGOLD shell image link all of them; the 8 MiB S66 RAM image has no Vorbis and no
+  FLAC.
 
 ## Formats and containers
 

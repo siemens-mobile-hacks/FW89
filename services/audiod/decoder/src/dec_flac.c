@@ -2,6 +2,7 @@
 /* Native FLAC through dr_flac. */
 #include <string.h>
 
+#include "arm_codecs.h"
 #include "dr_flac.h"
 #include "internal.h"
 
@@ -143,3 +144,12 @@ const struct dec_backend dec_backend_flac = {
         .seek = flac_seek,
         .close = flac_close,
 };
+
+long dec_drflac_frames(const uint8_t *buf, size_t n, uint32_t block, int16_t *pcm) {
+	drflac *f = drflac_open_memory(buf, n, NULL);
+	if (!f)
+		return DEC_ERR_CORRUPT;
+	long got = (long)drflac_read_pcm_frames_s16(f, block, pcm);
+	drflac_close(f);
+	return got;
+}
