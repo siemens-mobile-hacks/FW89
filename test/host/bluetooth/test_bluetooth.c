@@ -909,6 +909,28 @@ static int question(unsigned type, unsigned pdu, unsigned what, uint8_t *out) {
 	return avrcp_command(p, pdu == 0x31 ? 18 : pdu == 0x30 ? 13 : 14, out);
 }
 
+/* Every attribute that the sink asked for comes back, in its order. */
+static void test_attributes(void) {
+	uint8_t p[22 + 4 * 9] = {0x70, 0x11, 0x0e, 1, 0x48, 0, 0, 0x19, 0x58, 0x20, 0, 0, 9 + 4 * 9, [21] = 9};
+	uint8_t out[AVRCP_REPLY];
+
+	p[21] = 3;
+	p[25] = 2;
+	p[29] = 0x7f; /* there is none */
+	p[33] = 7;
+	assert(avrcp_command(p, 34, out) == 13 + 1 + 2 * 8);
+	assert(out[3] == 12 && out[9] == 0x20 && out[12] == 17 && out[13] == 2);
+	assert(!memcmp(out + 14, (uint8_t[]){0,0,0,2,0,106,0,0, 0,0,0,7,0,106,0,0}, 16));
+	/* More than there are, a cut packet, and none named: all of them. */
+	p[21] = 9;
+	for (unsigned i = 0; i < 9; i++)
+		p[25 + 4 * i] = 1 + i % 7;
+	assert(avrcp_command(p, sizeof(p), out) == AVRCP_REPLY && out[13] == 7);
+	assert(avrcp_command(p, 28, out) == 13 + 1 + 8);
+	p[21] = 0;
+	assert(avrcp_command(p, 22, out) == AVRCP_REPLY && out[13] == 7 && out[14 + 6 * 8 + 3] == 7);
+}
+
 /* A headset that muted itself asks how the player stands and waits for a change. */
 static void test_player_status(void) {
 	const uint8_t config[] = {0,3,4,8,1,0,7,6,0,0,0x22,0x15,2,53};
@@ -920,7 +942,8 @@ static void test_player_status(void) {
 	assert(question(1, 0x10, 7, out) == 14 && out[3] == 10);
 	assert(question(3, 0x31, 9, out) == 14 && out[3] == 10);
 	assert(question(3, 0x31, 2, out) == 22 && out[3] == 15);
-	assert(question(1, 0x20, 0, out) == 22 && out[3] == 12);
+	assert(question(1, 0x20, 0, out) == 13 + 57 && out[3] == 12);
+	test_attributes();
 	assert(question(0, 0x50, 0, out) == 8 + 3 && out[3] == 8);
 	assert(question(3, 0x31, 1, out) == 15 && out[3] == 15 && out[14] == 2);
 	assert(!avrcp_poll(out));

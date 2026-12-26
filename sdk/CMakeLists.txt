@@ -436,7 +436,8 @@ if(TARGET fw89_audiod_codecs)
 			fw89_audiod_aacdec fw89_codec_pvaac)
 		fw89_codec_library(mp3dec "${dec}/src/package_mp3dec.c" "${dec}/mp3dec.hot" "MPEG-2.5 decoder"
 			fw89_audiod_mp3dec fw89_codec_pvmp3)
-		fw89_codec_library(aacenc "${FW89_ROOT}/services/audiod/encoder/src/package.c" "" "AAC encoder"
+		set(enc "${FW89_ROOT}/services/audiod/encoder")
+		fw89_codec_library(aacenc "${enc}/src/package.c" "${enc}/aacenc.hot" "AAC encoder"
 			fw89_aacenc_lib fw89_codec_voaacenc)
 	endif()
 	list(POP_FRONT codec_elfs elf)

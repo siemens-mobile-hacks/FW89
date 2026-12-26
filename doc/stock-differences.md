@@ -29,6 +29,7 @@ own document.
 |---|---|---|---|
 | Asking the SIM every 27 s whether it is still there | Notices a dead card when it next needs it, then tries again after 5 s and every 60 s | A STATUS command every 27 s; one wrong answer means "removed" (A0CCABE6, A0CCADB2) | The card can't be taken out without the battery. Each question costs a little power, and a card that misses one answer would lose the network for nothing ([hw/sim.md](hw/sim.md), "Lost answer bytes") |
 | Codes for call forwarding, barring, waiting and number hiding | Sent as USSD, as typed. Networks that don't take them that way refuse them | Turned into the supplementary service operations (A092FDC6, A09B66C0) | Much code for codes that few people type. Codes that carry a PIN or PUK are never sent |
+| Lights on a nearly empty battery | As bright as set | Without a supply and less than 20 mV above the cut-off, lights above level 20 go down to 20 (A01A9E1C, A01AB0F4, A0520ED8) | It saves a little load in the last minutes; the empty alert follows soon after |
 | Attributes that a PC sets over OBEX (read-only, hidden, system) | Refused with an error | Stored | FW89's file systems keep only write protection, and saying "done" would be false ([obex.md](obex.md)) |
 
 ## Left out by the owner

@@ -34,6 +34,7 @@ struct acache_stats {
 	uint32_t hits, misses; /* blocks found / waited for by the decoder */
 	uint32_t reads;        /* blocks read from storage */
 	uint32_t max_wait_ms;  /* the decoder's longest wait for a block */
+	uint32_t retries;      /* blocks the decoder waits for that were read again after an error */
 	uint32_t ahead_bytes;  /* read ahead of the active file's position, now */
 	int32_t error;         /* last read error (negative errno) */
 };
@@ -52,5 +53,9 @@ void acache_close(struct acache *c, unsigned int slot);
 /* The slot whose sequential position the reader fills ahead of. */
 void acache_set_active(struct acache *c, unsigned int slot);
 void acache_get_stats(struct acache *c, struct acache_stats *s);
+/* How long the decoder has waited for blocks, all together. */
+uint32_t acache_waited_ms(struct acache *c);
+/* The longest read of a block since the last call, in ms. */
+uint32_t acache_slowest_ms(struct acache *c);
 
 #endif

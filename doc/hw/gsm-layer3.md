@@ -14,6 +14,9 @@ air: there is no 2G network to test on.
 | Element absent | the present setting goes to the new channel | A0DAE296 |
 | Applying it | when the new channel starts, before its first command | A0BADF1A, A0BAF0FA |
 
+FW89 changes the dedicated channel by a timer that runs from the last block received, in steps of 10 ms: up to a
+few frames after the starting time, never before it. The stock compares frame numbers (A0A71B70, A0B1EB42).
+
 "Carried out" includes a command for *no ciphering*: A0E3ADEE sets the flag for both, A0E3AD90 clears
 it when the connection ends.
 
@@ -254,6 +257,63 @@ the early one, and then the suspension (A0E10B8A):
 
 FW89 does the same (`mobile-packet-suspend.patch`, `rlcmac-leave-channel.patch`,
 `port/inproc/l23_gprs_area.c`).
+
+### Messages that change or end a transfer
+
+A0D8C628 takes the PACCH's control blocks during a transfer. TFI and USF belong to other phones as soon as the
+network has given them away, so none of these is left out:
+
+| Message | What the stock does | Addresses |
+|---|---|---|
+| PACKET UPLINK or DOWNLINK ASSIGNMENT, PACKET TIMESLOT RECONFIGURE | decoded as a whole, checked, and given to layer 1 with its start | A0E0E622, A0D90FDC, A0D90EE4, A0D910F8, A0D8DBCE, A0E0E23C |
+| an uplink assignment without timeslots | the running uplink TBF keeps its timeslots and USFs | A0E0E622 |
+| a TFI left out | a running TBF keeps its own. Without a running one, the downlink TBF of a downlink assignment ends, otherwise both end | A0D8DBCE |
+| no timeslot | a downlink assignment is ignored; a reconfigure ends both TBFs | A0E0E622 |
+| carriers it can't work out, or of several bands | both TBFs end | A0E0E622 |
+| carriers other than those of a TBF that goes on in the other direction | ignored | A0D8DBCE |
+| CONTROL_ACK of a downlink assignment | 1: a new TBF. 0: the running one goes on, with its window, also after its last block: the network has missed the final acknowledgement (TS 44.060, 11.2.7) | A0E0F394, A0E1EB7E |
+| PACKET TBF RELEASE | the named directions end. An uplink TBF released normally ends after the LLC frame that is being sent | A0E0EE74, A0E0EA90 |
+| PACKET PDCH RELEASE | the timeslots that aren't named are taken away; a TBF without one ends | A0E0EEFE |
+| PACKET ACCESS REJECT | only for an uplink TBF that is asked for: the request ends, and the next waits for the message's time | A0E0F0CC, A0D8DA9C |
+
+The carriers come in four codings (A0E11AE2, A0D3ADE0): an ARFCN; the number of a list, 14 for the one of SYSTEM
+INFORMATION 13 (its change mark must fit), 15 for the last assignment's, IMMEDIATE ASSIGNMENT included; a choice
+from the cell's channels, as a bit map or as the indexes left out (A0D3ACB4); the channels themselves
+(A0D3AF9C). MAIO must be below their number.
+
+ARFCN 0 has two places. In the cell's channels, which a bit map or an index counts, it is the last one (TS 44.018,
+10.5.2.21; TS 44.060, 12.10a; A0D3AD10). In the hopping list made from them it is the first, because MAI 0 is the
+lowest ARFCN (TS 45.002, 6.2.3). The stock moves it there for every coding:
+
+| Assignment | Addresses |
+|---|---|
+| ASSIGNMENT and HANDOVER COMMAND, mobile allocation | A0DAE3C8, A0DB140C |
+| the same, frequency list or channel sequence: ascending as it is | A0DAE436, A0DAE488, A0DB11B4 |
+| IMMEDIATE ASSIGNMENT | A0D3AE58 |
+| the CBCH | A0D450EE |
+| packet, from the cell's channels | A0D3ADE0, A0D3ACB4, A0D3AD4A |
+| packet, the channels themselves: ascending as they are | A0D3AF9C |
+
+Layer 1 takes the list as it is, cyclic with FN + MAIO (A0B1A062) or by the hopping table (A0B1A1FC); A0B1A392
+stores it. FW89's lists have the same order (`mobile-hopping-order.patch`, `modem-gprs-in-mobile.patch`,
+`port/inproc/l23_packet_carriers.c`).
+
+When a window of 64 blocks is full, or the last block has gone out, 5 s without an acknowledgement (T3182,
+A0E1F220) end the TBFs of both directions (A0EFED7A). There the stock also counts N3102: PAN_MAX at the start (A0E1EBEE),
+PAN_INC more for each acknowledgement that moves the window (A0E1EC20), PAN_DEC less at each end of T3182
+(A0E1FF46). It is off without the three values or with PAN_INC or PAN_DEC at 0 (A0E132C6, A0E1DE94). At 0 the end is reported with cause 8 instead of 7 (A0EFED32, A0EFECDC). GRR notes it
+(A0D8C954, A0E0EA90, flag A8F256F0), and after the release it selects another cell as after a lost one (A0D8C2F4,
+A0E0B8F0, A0E0B86C), if flag A8F2380F allows it. That flag is probably RANDOM_ACCESS_RETRY; not proven, and FW89 has no such condition. TS 44.060,
+9.3.3.2 and 9.4.2 say the same, and TS 45.008, 10.1.3.1 puts it above the network's own cell control.
+
+A downlink TBF taken up again after its last block starts T3190 (5 s). The stock leaves T3192 running with it; TS
+44.060, table 13.1 stops it.
+
+FW89 does the same, but stops T3192 (`rlcmac-assignment-in-transfer.patch`, `rlcmac-finished-downlink.patch`,
+`rlcmac-timeslot-reconfigure.patch`, `rlcmac-network-release.patch`, `rlcmac-access-reject.patch`,
+`rlcmac-window-stall.patch`, `rlcmac-n3102.patch`, `port/inproc/l23_packet_carriers.c`), with one timeslot: an assignment that needs two ends the
+TBF it is for, a running uplink one's with the downlink TBF. A change mark is compared with the SYSTEM
+INFORMATION 13 last read.
 
 ## Calls
 

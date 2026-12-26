@@ -187,6 +187,7 @@ add_executable(test_crash_stop fake/test_crash_stop.c "${FW89_ROOT}/hal/src/cras
 	"${FW89_ROOT}/hal/src/tpu/tpu.c" "${FW89_ROOT}/hal/src/sim/sim.c"
 	"${FW89_ROOT}/hal/src/pmic/pmic_charge_tick.c" "${FW89_ROOT}/hal/src/pmic/pmic_charger.c")
 set_target_properties(test_crash_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_crash_stop PRIVATE _GNU_SOURCE)
 target_include_directories(test_crash_stop PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
 	"${CMAKE_CURRENT_SOURCE_DIR}/fake" "${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include"
 	"${FW89_ROOT}/third_party/bsp/lib/gen")

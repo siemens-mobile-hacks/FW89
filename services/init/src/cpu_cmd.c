@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 cpu-info [reset]: the CPU clock governor's counts since boot or the last reset (D70).
+ * fw89 cpu-info [reset|threads]: the CPU clock governor's counts since boot or the last reset (D70).
  * fw89 governor on|off: the governor's runtime switch, for the owner's battery A/B test.
  * fw89 cpu max [208|104|52]: the running clock's cap (D65), until the next start; Settings >
  * Processor keeps one. Without a value, prints it.
@@ -19,11 +19,19 @@
  *   cpu-info: request audio=<level|-> l1=... java=... sim=...   (each client's floor for the
  *             waits; sim's lifts the running clock too)
  *   cpu-info: reset
+ *   cpu-info: threads <name>=<percent> ...   (`cpu-info threads`: the busiest since the last call or
+ *             audiod's last report)
  *   governor: <on|off>
+ *   cpu-hold: <n> x <n> ms at <priority>   (`cpu-hold MS [EVERY_MS [COUNT]]`, when it is over: a
+ *             thread above audiod's keeps the CPU that long, as a slow driver would)
  *   cpu: max=<208|104|52> cpu_mhz=<n> ahb_mhz=<n>
  */
+#include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 #include <platform/cpu.h>
 
@@ -45,6 +53,12 @@ int cpu_info_cmd(int argc, char *argv[]) {
 	if (argc == 2 && strcmp(argv[1], "reset") == 0) {
 		cpu_stats_reset();
 		printf("cpu-info: reset\n");
+		return 0;
+	}
+	if (argc == 2 && strcmp(argv[1], "threads") == 0) {
+		char threads[160];
+		cpu_threads(threads, sizeof(threads));
+		printf("cpu-info: threads %s\n", threads);
 		return 0;
 	}
 	cpu_stats(&s);
@@ -126,6 +140,54 @@ int governor_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	printf("governor: %s\n", cpu_governor_on() ? "on" : "off");
+	return 0;
+}
+
+#define HOLD_PRIORITY 205 /* above audiod, input and the charger, below the pager and power */
+
+static struct {
+	unsigned int ms, every, count;
+} hold;
+
+static void *hold_main(void *arg) {
+	(void)arg;
+	for (unsigned int i = 0; i < hold.count; i++) {
+		struct timespec a, b;
+
+		clock_gettime(CLOCK_MONOTONIC, &a);
+		do
+			clock_gettime(CLOCK_MONOTONIC, &b);
+		while ((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000 < (long)hold.ms);
+		usleep((hold.every - hold.ms) * 1000);
+	}
+	return NULL;
+}
+
+int cpu_hold_cmd(int argc, char *argv[]) {
+	hold.ms = argc > 1 ? (unsigned int)atoi(argv[1]) : 0;
+	hold.every = argc > 2 ? (unsigned int)atoi(argv[2]) : 1000;
+	hold.count = argc > 3 ? (unsigned int)atoi(argv[3]) : 1;
+	if (!hold.ms || hold.ms >= hold.every || hold.ms > 1000) {
+		printf("cpu-hold: usage cpu-hold MS [EVERY_MS [COUNT]]\n");
+		return -1;
+	}
+	struct sched_param prio = {.sched_priority = HOLD_PRIORITY};
+	pthread_attr_t attr;
+	pthread_t thread;
+
+	pthread_attr_init(&attr);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedparam(&attr, &prio);
+	int err = pthread_create(&thread, &attr, hold_main, NULL);
+
+	pthread_attr_destroy(&attr);
+	if (err) {
+		printf("cpu-hold: FAIL %d\n", err);
+		return -1;
+	}
+	pthread_join(thread, NULL);
+	printf("cpu-hold: %u x %u ms at %d\n", hold.count, hold.ms, HOLD_PRIORITY);
 	return 0;
 }
 

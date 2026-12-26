@@ -709,9 +709,9 @@ stock's configuration aren't written: their meaning is unknown and the probe ran
 ## D83. Flash images run hot code from SDRAM; every build checks for stack overflows
 
 A flash image copies the code that profiling shows hot (video, sound, Java, interrupt entry,
-`memcpy`) to SDRAM at start, about 250 KiB. It is a list of archive members in the linker script,
-`.sdram_text`, not annotations in the sources. Loading it only while it is needed would save that RAM
-and is wanted later.
+`memcpy`) to SDRAM at start, about 250 KiB; D186 adds what the sound code calls. It is a list of
+archive members in the linker script, `.sdram_text`, not annotations in the sources. Loading it only
+while it is needed would save that RAM and is wanted later.
 
 Every build checks each thread's stack at a context switch (64 bytes in release, 256 in debug) and
 stops the phone on an overflow. An MMU guard page per stack was rejected: it needs 4 KiB pages over
@@ -935,11 +935,9 @@ simulator.** See [powerd.md](powerd.md) and
 Only the bitstream and Huffman decoding stay on the ARM (Helix); one job per granule does the rest
 with interrupts enabled. Short commands for the same work cost more ARM time than they saved. It is
 automatic on the EL71, E71, S75 and S68. The hook is written only over the expected stock words.
-- **Direct output** keeps the PCM of a local track on the DSP, with audiod's digital gain and the EQ
+- **For a Bluetooth SBC headset only:** the phone's own outputs and video decode on the ARM (D182).
+- **Direct output** keeps the PCM of a track on the DSP, with audiod's digital gain and the EQ
   applied there. Beeps, errors and GSM claims move the track to the ARM path at the same position.
-- When a packet channel starts during direct output there is a gap of about 31 ms. This is accepted
-  as a known limitation.
-- Video soundtracks use the DSP too, with the PCM read back, although that saves no ARM time.
 - cx75_helix_decoder showed the approach but has no licence: nothing of it may be copied.
 
 [mp3-dsp.md](mp3-dsp.md)
@@ -1058,9 +1056,10 @@ alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.m
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
 `aac-dsp` (ADTS) and `m4a-dsp` (MP4) send one job per frame and channel element. They share MP3's
-worker, driver, direct output, GSM behaviour and fallbacks (D108), and are automatic on the same
-phones. The DSP's PCM is bit-exact with the C model but not with Helix: a bounded error (within 6
-LSB, 78.5–79.0 dB against FFmpeg) was chosen because the DSP has no room for wider tables.
+worker, driver, direct output, GSM behaviour and fallbacks (D108), and are used on the same phones and
+for the same outputs (D182). The DSP's PCM is bit-exact with the C model but not with Helix: a bounded
+error (within 6 LSB, 78.5–79.0 dB against FFmpeg) was chosen because the DSP has no room for wider
+tables.
 [aac-dsp.md](aac-dsp.md)
 
 ## D123. A DSP that stops answering is reset and booted again
@@ -1724,3 +1723,65 @@ points by network: such a table ages, and a wrong entry is harder to notice than
 
 As in the stock, a call is answered after 11 s with a wired headset plugged in, and only when the setting is on
 (it is off by default). A Bluetooth headset has its own button for that.
+
+## D179. The radio goes off first, and an empty battery waits less for it
+
+At every switch-off the radio stops before Bluetooth and the files: the transmitter is the battery's heaviest
+load. The network gets the stock's 5 s to answer the detach, but 2 s when the battery is empty, because every
+burst until then may be the one that the battery collapses in, before the files are saved.
+
+The empty voltage follows the middle one of the last three drops in transmit bursts. The stock takes the last
+one, which lets a single wrong reading at the end of a call stay in force.
+
+## D182. The phone's own outputs decode on the ARM, with a queue of 232 ms
+
+Direct output holds 25 ms on the DSP, so any thread above the output thread that ran longer was heard as a gap,
+and each granule's ten transfers cost as much CPU as Helix. The ARM decodes instead and keeps 32 blocks ready
+for the DSP's interrupt, as much as the stock's least. What the interrupt hasn't handed over is taken back for a
+pause, a seek, another volume or a beep, so these are still heard at once. Video, games and single tones keep a
+short queue. [audiod.md](audiod.md#the-outputs-queue)
+
+## D183. FLAC for an SBC headset is decoded on the ARM
+
+The DSP's FLAC jobs took more CPU (94–96 %) than decoding and filtering on the ARM (72–77 %).
+[audiod.md](audiod.md#cpu)
+
+## D184. A headset gets music 250 ms ahead, a video's sound not
+
+The headset's own buffer then covers a stall of the radio or of the phone. A video's pictures follow the sound's
+clock and would come late. [hw/bluetooth.md](hw/bluetooth.md)
+
+## D185. A decoder gives way to the UI only when it gains nothing
+
+It counts as overloaded after two windows of half a second in which it was busy, had little sound ready and
+gained none; then every second window decodes below the UI. One busy window isn't enough: catching up after a
+stall looks the same, and giving way then made the gap longer. [audiod.md](audiod.md)
+
+## D186. What the sound code calls runs from SDRAM too
+
+Semaphores, mutexes, the scheduler's switch, the DSP and Bluetooth drivers and Helix, about 170 KiB. With only
+the player in RAM, the jumps between flash and SDRAM were 13 to 16 % of all time over SBC (D83).
+[image-layout.md](image-layout.md)
+
+## D187. Layer 1's IDLE is left out while a player is on
+
+As in the stock. IDLE wakes a DSP that nothing holds; sent to a running player it could end the PCM requests
+for good. [hw/dsp-boot.md](hw/dsp-boot.md) fact 31
+
+## D188. A DSP that refuses everything has crashed, and a silent player is set up again
+
+A crashed DSP clears the command flags without acting, so commands look refused, not unanswered as D123 expects.
+After a refusal the driver sends a command that a live DSP always acknowledges. A DSP that answers but has asked
+for no block for a second gets its player set up again, once until sound has run again.
+[dsp-manager.md](dsp-manager.md#hang-recovery)
+
+## D189. Layer 1 runs five more frames after BB_OFF
+
+The DSP ends the channel in its frame interrupts. Stopping them at once left it in a state that broke the music
+playing. It makes switching the radio off up to 46 ms longer. [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md)
+
+## D190. A Bluetooth write waits for its DMA transfer
+
+The writer sleeps until the last byte has gone. Returning at once would let the encoder go on meanwhile, but
+other threads use that time already, and it needs a second buffer and errors that arrive later.
+[hw/bluetooth.md](hw/bluetooth.md)

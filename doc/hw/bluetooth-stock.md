@@ -163,6 +163,20 @@ emulator has no PMB8761 controller model for verifying the BlueMoon handshake
 or its service baud. S65 and S66 stock boot traces confirmed OUTPORT low and
 no USART1 HCI traffic during those runs.
 
+### Links and the order of data
+
+EL71v45, read in Ghidra; none of it traced.
+
+| Fact | Source | Confidence |
+|---|---|---|
+| Create Connection asks for packet types 0xCC18 (DM1 to DH5, no EDR). Clock offset and page scan mode come from the remembered device, and the role switch follows a policy. | `HCI_BuildCreateConnectionCommand` A08C4D28 | high |
+| ACL packets go to the UART one at a time: the end of one starts the next. | `HCI_ScheduleAclTx` A08C3D2E, `HCI_AclTxDone` A08C3E02 | high |
+| It can change a link's packet types (command 0x040F) from its event handler. When it does wasn't traced. | builder A08C4A9E, called from `HCI_HandleEvent_91e73e` | medium |
+| Link policy: only the role switch while a voice link is up, nothing during pairing. | `HCI_BuildWriteLinkPolicySettingsCommand` A08C50DC and its callers | medium |
+| The UART runs at 921,600 baud, its FIFO filled by interrupts, not DMA. | "H4, flow control and HCILL" above | high |
+
+FW89 asks for the same packet types, sends one packet at a time too and runs at 1,625,000 baud with DMA.
+
 ## Host profiles and service discovery
 
 The stock provides public SDP over L2CAP PSM `0x0001`. Stock EL71, E71, S68

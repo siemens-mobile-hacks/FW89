@@ -307,6 +307,16 @@ target_compile_options(test_cpu PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_cpu PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_cpu COMMAND test_cpu)
+add_executable(test_cpu_start test_cpu_start.c "${FW89_ROOT}/platform/cpu/cpu.c"
+	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
+set_target_properties(test_cpu_start PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_cpu_start PRIVATE _GNU_SOURCE CPU_SCCU_SLEEP)
+target_include_directories(test_cpu_start PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/cpu" "${FW89_ROOT}/hal/include")
+target_compile_options(test_cpu_start PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_cpu_start PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_cpu_start COMMAND test_cpu_start)
 
 # platform/imei's decoding of the OTP bytes (doc/hw/imei.md): no board dependency, built once.
 add_executable(test_imei test_imei.c "${FW89_ROOT}/platform/imei/imei_decode.c")

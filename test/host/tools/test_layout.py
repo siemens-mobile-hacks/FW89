@@ -222,6 +222,19 @@ class Layout(unittest.TestCase):
         second = self.link(new=True, filler=60)
         self.assertEqual({n: second[n] for n in far}, {n: first[n] for n in far})
 
+    def test_a_larger_table_moves_only_what_was_behind_it(self):
+        with mock.patch.dict(layout.FAR_SIZE, {'.text': 8}):
+            self.link(filler=350, ok=False)
+            self.assertIn('2 far calls, room for 1', self.err.getvalue())
+        with mock.patch.dict(layout.FAR_SIZE, {'.text': 16}):
+            first = self.link(filler=350)
+        with mock.patch.dict(layout.FAR_SIZE, {'.text': 0x400}):
+            second = self.link(filler=350)
+        table = first['__far_text__fast'] & ~0xF
+        moved = [n for n in first if first[n] != second[n]]
+        self.assertTrue(moved)
+        self.assertEqual([n for n in moved if not table <= first[n] < table + 0x400], [])
+
     def test_a_static_function_out_of_reach(self):
         with mock.patch.dict(layout.REACH, {layout.THM_CALL: 0x5000}):
             syms = self.link(filler=350)

@@ -1,13 +1,15 @@
 # MP3 synthesis on the TeakLite DSP
 
-FW89 decodes MP3 in two halves: Helix unpacks the bitstream on the ARM, and the DSP does the rest
-and usually plays the result itself. This describes the job format, direct output (which AAC and
-FLAC share), the fallbacks, the DSP memory and how to test it.
+For a Bluetooth SBC headset FW89 decodes MP3 in two halves: Helix unpacks the bitstream on the ARM,
+and the DSP does the rest and gives the result to its SBC analysis. For the phone's own speaker and
+headset, and for video, the ARM decodes alone (D182, [audiod.md](audiod.md#the-outputs-queue)). This
+describes the job format, direct output (which AAC and FLAC share), the fallbacks, the DSP memory and
+how to test it.
 
 ## What runs where
 
-On EL71, E71, S75 and S68 the `mp3-dsp` backend is the automatic choice for MPEG-1 and MPEG-2
-layer III (D108). [Helix](../third_party/codec-helix) runs on the ARM for the bitstream: side
+On EL71, E71, S75 and S68 the `mp3-dsp` backend takes MPEG-1 and MPEG-2 layer III, and works as
+`helix-mp3` where the sound doesn't stay on the DSP. [Helix](../third_party/codec-helix) runs on the ARM for the bitstream: side
 information, scale factors and Huffman decoding. Each granule then goes to the DSP as one job.
 The DSP does **dequantization, mid/side stereo, alias reduction, the IMDCT with overlap-add,
 frequency inversion, the 32-point DCT and the polyphase window**, and returns 16-bit PCM.
@@ -26,9 +28,8 @@ plugs into Helix's `MP3SetDsp()` hooks and builds the jobs. Then the PCM takes o
 
 - [Direct output](#direct-output): it stays on the DSP and plays from there.
 - Readback: it comes back to the ARM, so audiod's resampling, EQ and beeps work as for every other
-  format. Video soundtracks (audiod feeds) always take this path. In the emulator it saves them no
-  ARM time (video_bench's Xvid AVI with MP3: 7,620 ms, against 7,420–7,610 ms with Helix alone); the
-  choice is to be reviewed with handset measurements.
+  format. Only test modes 2 and 3 use it. In the emulator it saved video no ARM time (video_bench's
+  Xvid AVI with MP3: 7,620 ms, against 7,420–7,610 ms with Helix alone).
 
 ## Why jobs and not commands
 
@@ -98,6 +99,10 @@ holds, whose state it holds, refusals and retries.
 
 ## Direct output
 
+Used with a Bluetooth SBC headset, whose encoder takes the DSP's sound. The phone's own speaker and
+headset use it only with `audio.dsp_decoders = 4` or `2`, for tests: the FIFO holds 25 ms, too little for
+a phone that is busy, and it saved no CPU there (["The output's queue"](audiod.md#the-outputs-queue)).
+
 audiod plays a seekable MP3 at 16, 22.05, 24, 32, 44.1 or 48 kHz without its PCM ever reaching the
 ARM: **no resampling, EQ, volume scaling or block copies there**. The conditions are an EQ that is
 flat or that the DSP can run ([below](#direct-equalizer)), no beep pending and a DSP free for jobs.
@@ -126,7 +131,8 @@ flat or that the DSP can run ([below](#direct-equalizer)), no beep pending and a
   frames without copying them, and its output thread hands them to the DSP in order.
 - **Leaving it.** An unsupported EQ, a beep (not the key click, which is the PMIC's), a busy DSP
   (below) or a DSP error moves the playing track to the ARM path: a seek to the current position
-  in the other mode. Tracks opened later go direct again if the conditions hold; after an error,
+  in the other mode, to the frame. The up to 127 frames the DSP holds for a headset's next SBC frame
+  are taken back and played by the ARM (`dsp_pcm_bt_left()`). Tracks opened later go direct again if the conditions hold; after an error,
   only once a track is opened by hand. During the last seconds of a track the decoder is already
   on the next one. A busy DSP or an error then takes it back to the track that plays, and the next
   one starts over; an EQ waits for the next track, and a beep is dropped. If the track can't go on,
@@ -153,8 +159,11 @@ plays out, and the block request that empties it takes its last words and the re
 the ARM's first block. The gap is only the seek's decoding beyond what the FIFO holds (1088 stereo
 frames, 25 ms at 44.1 kHz).
 
-**Known limitation:** a gap of about 31 ms when a packet channel starts during direct output (10 ms
-in the emulator's 32 kHz pipeline test). It fails the audiod test's correlation check when a PDCH
+Over Bluetooth the output starts again after the seek. The headset has up to 250 ms of sound
+([audiod.md](audiod.md)) and plays on meanwhile; if that isn't enough, the log's `gaps=` counts it.
+
+**Known limitation** of direct output on the phone's own outputs, which is off by default (mode 4): a
+gap of about 31 ms when a packet channel starts (10 ms in the emulator's 32 kHz pipeline test). It fails the audiod test's correlation check when a PDCH
 falls there. Two fixes are possible and not done: an early notice from layer 1 that a packet channel
 is about to start, so that the ARM decoder runs before the switch; or running the jobs still queued
 through the C model during the handover.
@@ -295,6 +304,11 @@ system's own work:
 | readback, flat EQ (`audio.dsp_decoders = 3`) | 9.3 % | 9.3 % |
 | Helix alone (`audio.dsp_decoders = 0`) | 12.8 % | 24.1 % |
 | readback, EQ on the ARM | 14.2 % | 14.1 % |
+
+These were measured without the emulator's memory timing, which makes a transfer to the DSP's shared
+memory as cheap as one to the cache. With it (`PMB887X_MEMORY_TIMING=1`), output and decoder thread
+together took 25 % with direct output, 36 % with readback and 25 % with Helix for a 320 kbit/s MP3, and
+27, 34 and 24 % for AAC: direct output saves nothing on the phone's own outputs.
 
 At 22.05 kHz the ARM paths also resample to 44.1 kHz; direct output doesn't. Direct output with the
 EQ on the DSP was not measured. The DSP was busy for 1.96 s (44.1 kHz) and 0.99 s (22.05 kHz) of

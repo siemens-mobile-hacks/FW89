@@ -4,9 +4,11 @@
  * and 42-50): mono or stereo (interleaved, left first), 640 words per block at every rate; one
  * shared buffer at D:D6DB that the DSP asks to be refilled with an interrupt, answered
  * by writing a whole block and setting flag 8. A ring of ARM-side buffers sits in front of it, so
- * the writer fills while the interrupt hands blocks over. The player starts once the shared
- * buffer and the ring are full, because the DSP asks for several blocks about 1 ms apart right
- * after the start. Missing blocks are answered with silence, because the DSP would replay the
+ * the writer fills while the interrupt hands blocks over; it is as deep as the stream asks for
+ * (doc/hw/stock-playback.md: the stock's interrupt has 232 to 464 ms), and what the interrupt
+ * hasn't handed over can be taken back. The player starts once the shared buffer and START_BLOCKS
+ * of the ring are full, because the DSP asks for several blocks about 1 ms apart right after the
+ * start. Missing blocks are answered with silence, because the DSP would replay the
  * old buffer otherwise. The DSP's graph and the PMIC's path come from the stock script's requests
  * (routing.c, D85); the player adds only its buffer commands.
  *
@@ -23,6 +25,7 @@
 
 #include <hal/dsp.h>
 #include <hal/os.h>
+#include <hal/stm.h>
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 
@@ -30,8 +33,12 @@
 #include "dsp_mp3_code.h"
 
 #define BLOCK_MAX     640u
-#define RING          4u
+#define RING          DSP_PCM_DEPTH_MAX
+#define START_BLOCKS  4u
+#define KEEP_BLOCKS   2u    /* never taken back: the interrupt may be about to need them */
 #define WRITE_TIMEOUT 1000u /* ms without a block request before the writer gives up */
+#define CHECK_TIMEOUT 100u  /* ms without one before the writer asks whether the DSP still runs */
+#define PROGRESS      64u   /* blocks that make a set-up a success: the next one is worth a try */
 #define TAIL_BLOCKS   6u    /* mono silence blocks after the last one: the DSP holds about 4 */
 #define PCMA_FLAGS    0x0400u
 #define DIRECT_REQ    (FW89_DSP_MP3_CORE_REQ - HAL_DSP_SHARED_DSP)
@@ -64,6 +71,8 @@ static struct {
 	volatile bool draining;
 	struct dsp_pcm_config config;
 	size_t len;
+	unsigned int depth; /* blocks of the ring in use */
+	bool filled;        /* the ring has been full: stats.low counts from there */
 	int16_t buf[RING][BLOCK_MAX];
 	volatile bool full[RING];
 	unsigned int fill, fill_pos, play;
@@ -78,6 +87,7 @@ static struct {
 	bool direct;
 	unsigned int direct_ch;
 	unsigned int need;            /* FIFO words per block */
+	unsigned int unsent;          /* a headset's: FIFO words of the granules before */
 	volatile unsigned int level;  /* FIFO words, after the last finished job and answer */
 	volatile unsigned int asked;  /* words the request being answered takes, + 1; 0: none */
 	volatile bool inflight;       /* a job runs: a short request waits for it */
@@ -89,18 +99,34 @@ static struct {
 	 * ho_rem, after the FIFO's last ho_rem words (ho_tail: that block is being asked for). */
 	volatile bool handover, ho_tail;
 	unsigned int ho_rem;
-	bool reopen; /* resuming the route after layer 1 IDLE failed */
 	uint32_t restarts; /* dsp_restart_count() when the player was set up */
+	volatile uint32_t request_us; /* the last block request */
+	uint32_t relaunched_at; /* stats.blocks at the last set-up under way */
 } pcm;
 
 /* The graph needs setting up again (D123). */
 static bool lost(void) {
-	return pcm.running && (pcm.reopen || pcm.restarts != dsp_restart_count());
+	return pcm.running && pcm.restarts != dsp_restart_count();
 }
 
 static void direct_request(void);
 
+/* Blocks the interrupt hasn't handed over. */
+static unsigned int queued(void) {
+	unsigned int n = 0;
+
+	while (n < RING && pcm.full[(pcm.play + n) % RING])
+		n++;
+	return n;
+}
+
 static void ring_request(void) {
+	if (pcm.filled && !pcm.draining) {
+		unsigned int n = queued();
+
+		if (n < pcm.stats.low)
+			pcm.stats.low = n;
+	}
 	if (pcm.full[pcm.play]) {
 		hal_dsp_shared_write(DSP_PCM_BUFFER, (const uint16_t *)pcm.buf[pcm.play], pcm.len);
 		pcm.full[pcm.play] = false;
@@ -126,6 +152,7 @@ static void block_request(int irq, void *arg) {
 	if (dsp_midi_request())
 		return;
 	pcm.stats.requests++;
+	pcm.request_us = hal_stm_us();
 	if (!pcm.started || pcm.restarts != dsp_restart_count())
 		return;
 	/* As the stock player: while the DSP hasn't taken the last block, the request is left. */
@@ -233,9 +260,10 @@ int dsp_pcm_init(void) {
 		hal_mutex_init(&pcm.lock);
 		pcm.lock_ready = true;
 	}
-	hal_sem_init(&pcm.free, RING);
+	hal_sem_init(&pcm.free, START_BLOCKS);
 	hal_sem_init(&pcm.tail, 0);
 	hal_sem_init(&pcm.answered, 0);
+	pcm.stats.low = UINT32_MAX;
 	int ret = hal_dsp_irq_attach(DSP_DIRECT_IRQ_LINE, direct_answered, NULL);
 	if (ret < 0)
 		return ret;
@@ -247,6 +275,10 @@ void dsp_pcm_stats(struct dsp_pcm_stats *stats) {
 
 	memcpy(stats, (const void *)&pcm.stats, sizeof(*stats));
 	hal_irq_restore(state);
+}
+
+void dsp_pcm_low_reset(void) {
+	pcm.stats.low = UINT32_MAX;
 }
 
 bool dsp_pcm_running(void) {
@@ -301,6 +333,7 @@ static void ring_reset(void) {
 	pcm.started = false;
 	pcm.primed = false;
 	pcm.draining = false;
+	pcm.filled = false;
 	memset((void *)pcm.full, 0, sizeof(pcm.full));
 	pcm.fill = pcm.play = 0;
 	pcm.fill_pos = 0;
@@ -310,30 +343,60 @@ static void ring_reset(void) {
 	pcm.handover = pcm.ho_tail = false;
 	pcm.level = pcm.asked = 0;
 	pcm.inflight = pcm.deferred = false;
-	pcm.reopen = false;
 	pcm.restarts = dsp_restart_count();
 	hal_sem_destroy(&pcm.free);
 	hal_sem_destroy(&pcm.tail);
-	hal_sem_init(&pcm.free, RING);
+	hal_sem_init(&pcm.free, pcm.depth);
 	hal_sem_init(&pcm.tail, 0);
 }
 
 /*
  * After a restart the player starts over as at its start: the route opened again (the DSP's graph
  * went with it), the ring empty, so the writer's next blocks prime and start it. Direct output's
- * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md).
+ * FIFO went too: -EIO, and audiod goes on through the ring (doc/mp3-dsp.md). The same for a DSP
+ * that runs but has stopped asking for blocks.
  */
 static int relaunch_locked(void) {
-	bool restarted = pcm.restarts != dsp_restart_count();
+	bool restarted = lost();
 
 	if (pcm.direct)
 		return -EIO;
+	if (pcm.started) {
+		uint32_t us = hal_stm_us() - pcm.request_us;
+		uint32_t block_us = pcm.len / pcm.config.channels * 1000000u / pcm.config.rate;
+
+		hal_log(HAL_LOG_WARN, "dsp: no sound for %lu ms, %s", (unsigned long)(us / 1000),
+		        restarted ? "the DSP was restarted" : "the DSP runs");
+		pcm.stats.underruns += us / block_us;
+	}
+	if (restarted)
+		audio_route_close(AUDIO_ROUTE_PCM);
+	else
+		stop_sequence();
 	ring_reset();
-	audio_route_close(AUDIO_ROUTE_PCM);
+	pcm.relaunched_at = pcm.stats.blocks;
 	int ret = configure();
-	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again after %s (%d)",
-	        restarted ? "the DSP's restart" : "a failed route resume", ret);
+	hal_log(HAL_LOG_WARN, "dsp: PCM player set up again (%d)", ret);
 	return ret;
+}
+
+/* Without a block request a hung DSP is restarted (D123), and a player that has stopped set up again. */
+static int wait_slot(void) {
+	for (unsigned int ms = 0; !hal_sem_timedwait(&pcm.free, CHECK_TIMEOUT);) {
+		ms += CHECK_TIMEOUT;
+		if (pcm.started && !lost() && dsp_check() < 0)
+			return -ETIMEDOUT;
+		if (!lost()) {
+			if (ms < WRITE_TIMEOUT)
+				continue;
+			if (!pcm.started || pcm.stats.blocks - pcm.relaunched_at < PROGRESS)
+				return -ETIMEDOUT;
+		}
+		if (relaunch_locked() < 0)
+			return -ETIMEDOUT;
+	}
+	pcm.have_slot = true;
+	return 0;
 }
 
 static int start_locked(const struct dsp_pcm_config *config) {
@@ -354,8 +417,11 @@ static int start_locked(const struct dsp_pcm_config *config) {
 
 	pcm.config = *config;
 	pcm.len = BLOCK_MAX;
+	pcm.depth = config->depth < START_BLOCKS ? START_BLOCKS :
+	            config->depth > RING ? RING : config->depth;
 	pcm.tail_target = TAIL_BLOCKS * config->channels;
 	ring_reset();
+	pcm.relaunched_at = pcm.stats.blocks - PROGRESS;
 	pcm.running = true;
 	if ((ret = configure()) < 0) {
 		/* A direct PCM request during a handset call was refused before opening.
@@ -376,6 +442,7 @@ static int start_player(void) {
 	        (uint16_t)pcm.len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, (uint16_t)pcm.len, PCMA_FLAGS};
 
 	pcm.started = true;
+	pcm.request_us = hal_stm_us();
 	int ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, start, 4);
 	if (ret < 0)
 		pcm.started = false;
@@ -399,7 +466,11 @@ static int commit(void) {
 		return 0;
 	}
 	pcm.full[i] = true;
-	if (!pcm.started && pcm.fill == pcm.play)
+	unsigned int n = queued();
+
+	if (n + 1 >= pcm.depth)
+		pcm.filled = true;
+	if (!pcm.started && n >= START_BLOCKS)
 		return start_player();
 	return 0;
 }
@@ -413,15 +484,8 @@ static int write_locked(const int16_t *samples, size_t n) {
 		return ret;
 	audio_route_poll();
 	while (n) {
-		if (!pcm.have_slot) {
-			if (!hal_sem_timedwait(&pcm.free, WRITE_TIMEOUT)) {
-				/* A second without a block request: a hung DSP is restarted (D123). */
-				if (!pcm.started || dsp_check() < 0 || !lost() || relaunch_locked() < 0)
-					return -ETIMEDOUT;
-				continue;
-			}
-			pcm.have_slot = true;
-		}
+		if (!pcm.have_slot && (ret = wait_slot()) < 0)
+			return ret;
 		size_t k = pcm.len - pcm.fill_pos;
 
 		if (k > n)
@@ -434,6 +498,30 @@ static int write_locked(const int16_t *samples, size_t n) {
 			return ret;
 	}
 	return 0;
+}
+
+/* What direct output left in the DSP's FIFO comes first and isn't the ring's. */
+static size_t take_back_locked(size_t max) {
+	size_t got = 0;
+
+	if (!pcm.running || !pcm.started || pcm.direct || pcm.handover || lost())
+		return 0;
+	if (pcm.fill_pos > max)
+		return 0;
+	got = pcm.fill_pos;
+	pcm.fill_pos = 0;
+	hal_irqstate_t st = hal_irq_save();
+	for (unsigned int n = queued(); n > KEEP_BLOCKS && got + pcm.len <= max; n--) {
+		pcm.fill = (pcm.fill + RING - 1) % RING;
+		pcm.full[pcm.fill] = false;
+		pcm.stats.taken++;
+		got += pcm.len;
+		hal_sem_post(&pcm.free);
+	}
+	if (got)
+		pcm.filled = false;
+	hal_irq_restore(st);
+	return got;
 }
 
 static int volume_locked(unsigned int step) {
@@ -599,7 +687,7 @@ static int bt_start_locked(unsigned channels, uint16_t gain) {
 		dsp_power_release();
 		return ret;
 	}
-	pcm.level = pcm.asked = pcm.sbc_cookie = 0;
+	pcm.level = pcm.unsent = pcm.asked = pcm.sbc_cookie = 0;
 	pcm.wireless = true;
 	return 0;
 }
@@ -640,6 +728,7 @@ static int bt_granule_locked(const struct dsp_direct_granule *g, unsigned *cooki
 	if (!bt_valid())
 		return -ENOTSUP;
 	unsigned count = g->frames * pcm.direct_ch;
+	pcm.unsent = pcm.level;
 	if (!g->job && !count)
 		return 0;
 	int ret = g->flac ? dsp_synth_flac_append(g->head * pcm.direct_ch, count) :
@@ -648,7 +737,10 @@ static int bt_granule_locked(const struct dsp_direct_granule *g, unsigned *cooki
 	if (ret < 0)
 		return ret;
 	pcm.level += count;
-	return bt_drain(bands, false);
+	int words = bt_drain(bands, false);
+	if (words >= 0)
+		pcm.unsent = pcm.level;
+	return words;
 }
 
 static int bt_stop_locked(int16_t *bands) {
@@ -718,42 +810,38 @@ static int not_initialized(void) {
 	} while (0)
 
 /*
- * During layer 1 recovery, IDLE (doc/hw/gsm-l1-dsp.md facts 2-3) can leave the
- * running graph no longer taking flag 8. Even closing and reopening it afterwards
- * doesn't restore requests. Take the route down first, keeping the ring or direct
- * FIFO and the shared block. Only the thread commands come here, never a frame IRQ.
+ * IDLE only wakes a DSP that nothing holds: the stock leaves it out while a player is on
+ * (doc/hw/dsp-boot.md fact 31). Sent to a running graph, it can end the PCM requests for good,
+ * and closing the route around it loses what the DSP has taken. After a restart there is no graph,
+ * and the lock keeps the player from setting it up meanwhile.
  */
 int dsp_l1_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
 	if (pipe != DSP_PIPE_RESERVED || id != DSP_CMD_IDLE || !pcm.lock_ready)
 		return dsp_command(pipe, id, params, n);
 
 	hal_mutex_lock(&pcm.lock);
-	bool routed = pcm.running && !lost();
-	bool playing = pcm.started;
-
-	if (routed) {
-		pcm.started = false;
-		stop_sequence();
-	}
-	int ret = dsp_command(pipe, id, params, n);
-
-	if (routed && !lost()) {
-		int rc = configure();
-
-		if (!rc && !lost()) {
-			/* An outstanding direct fill sets the flag itself when it finishes. */
-			if (pcm.primed && !pcm.asked)
-				hal_dsp_flags_set(DSP_PCM_FLAG);
-			if (playing)
-				rc = start_player();
-		}
-		if (rc < 0) {
-			pcm.reopen = true;
-			hal_log(HAL_LOG_WARN, "dsp: PCM resume after layer 1 IDLE failed (%d)", rc);
-		}
-	}
+	bool gone = (pcm.running || pcm.wireless) && pcm.restarts != dsp_restart_count();
+	bool held = !dsp_l1_alone() && !gone;
+	int ret = held ? 0 : dsp_command(pipe, id, params, n);
 	hal_mutex_unlock(&pcm.lock);
 	return ret;
+}
+
+size_t dsp_pcm_queued(void) {
+	hal_irqstate_t st = hal_irq_save();
+	size_t n = pcm.running && !pcm.direct ? queued() * pcm.len : 0;
+
+	hal_irq_restore(st);
+	return n;
+}
+
+size_t dsp_pcm_take_back(size_t max) {
+	if (!pcm.lock_ready)
+		return 0;
+	hal_mutex_lock(&pcm.lock);
+	size_t n = take_back_locked(max);
+	hal_mutex_unlock(&pcm.lock);
+	return n;
 }
 
 int dsp_pcm_start(const struct dsp_pcm_config *config) {
@@ -803,6 +891,17 @@ int dsp_pcm_bt_start(unsigned channels, uint16_t gain) {
 
 int dsp_pcm_bt_granule(const struct dsp_direct_granule *g, unsigned *cookie, int16_t *bands) {
 	LOCKED(bt_granule_locked(g, cookie, bands));
+}
+
+size_t dsp_pcm_bt_left(void) {
+	if (!pcm.lock_ready)
+		return 0;
+	hal_mutex_lock(&pcm.lock);
+	size_t frames = pcm.wireless ? pcm.unsent / pcm.direct_ch : 0;
+
+	pcm.unsent = pcm.level = 0;
+	hal_mutex_unlock(&pcm.lock);
+	return frames;
 }
 
 int dsp_pcm_bt_stop(int16_t *bands) {

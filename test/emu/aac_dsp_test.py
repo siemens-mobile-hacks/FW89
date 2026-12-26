@@ -229,7 +229,9 @@ def check_gprs(ph, streams):
 def check(a, base):
     work = ROOT / 'build' / (a.board + '-debug') / ('aac-dsp-gprs' if a.gprs else 'aac-dsp-test')
     data = work / 'data'
-    data.mkdir(parents=True, exist_ok=True)
+    (data / 'fw89var').mkdir(parents=True, exist_ok=True)
+    # The DSP decodes and plays directly on the phone's own outputs only when told to.
+    (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 2\n')
     seconds = 20 if a.gprs or a.eq else 3
     streams = fixtures(data, seconds)
     flash = work / 'test.bin'

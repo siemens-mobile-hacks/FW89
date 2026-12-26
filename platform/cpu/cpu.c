@@ -37,6 +37,9 @@ static void ready(void) {
 #ifdef CPU_SGOLD_DIVIDER
 		cpu_policy_set_max(&g_policy, CPU_LEVEL_104M);
 #endif
+#ifdef CPU_SCCU_SLEEP
+		hal_sccu_lock_watch();
+#endif
 		g_ready = true;
 	}
 }

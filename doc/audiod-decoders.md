@@ -48,9 +48,10 @@ SGOLD phones have no DSP backends: Helix first, then PacketVideo. The SGOLD RAM 
 and host builds use PacketVideo.
 
 - `audio.dsp_decoders` in a debug build's `/data/fw89var/fw89-test.cfg` or `/card/fw89-test.cfg`
-  changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default, 2 flac-dsp for
-  FLAC video soundtracks too (for comparisons: it costs more ARM time than FFmpeg there), 3 no
-  direct output. The boot log says `audiod: dsp decoders <names>` or `none`.
+  changes the choice: 0 no DSP decoders (and no FIR interpolation), 1 the default (the ARM decodes for
+  the phone's own outputs, the DSP plays MP3 and AAC directly into a Bluetooth SBC headset's encoder), 2 the DSP
+  decoders everywhere, FLAC video soundtracks too (for comparisons), 3 as 2 without direct output,
+  4 direct output on the phone's own outputs too. The boot log says `audiod: dsp decoders <names>` or `none`.
 - `fw89 play FILE --backend NAME` and `fw89 decode FILE --backend NAME` choose a backend by name.
 - The mask ROM has an AMR-NB decoder (command 25). FW89 doesn't use it: `.amr` is decoded by
   opencore-amr.
@@ -319,7 +320,8 @@ more time in the DSP path than 128; 32 kHz stereo still decodes about 8× faster
   time, and the DSP appends the decoded groups to the PCM FIFO of
   [direct output](mp3-dsp.md#direct-output), also after a seek into a frame. The input window then
   ends before D:2400. Local output and matching-rate Bluetooth SBC take this path. `fw89 dsp-info`
-  counts the direct frames.
+  counts the direct frames. The phone's own outputs take it only with
+  `audio.dsp_decoders` 2 or 4; otherwise dr_flac decodes there.
 - *Readback* otherwise: the PCM comes back to the ARM and goes through audiod's pipeline.
 
 **Limits and fallbacks:**
