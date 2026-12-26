@@ -231,6 +231,17 @@ static void apply(uint32_t act, uint32_t now);
 static void power_use(uint32_t now);
 #endif
 
+static void backlight(bool fresh, uint32_t now);
+
+/* As the stock, the light follows the battery's voltage where the phone's EEPROM says so. */
+static void scale_light(void) {
+	const struct power_light_scale *s = power_light_scale();
+	if (display_backlight_scale(power_light_percent(s->display, P.bat.mv),
+	            power_light_percent(s->keypad, P.bat.mv)) &&
+	        P.pol.screen != POWERD_SCREEN_OFF)
+		backlight(true, now_ms());
+}
+
 static void publish_battery(bool changed) {
 	static struct powerd_battery logged;
 	/* The charging's state alone is charge_report()'s to log. */
@@ -244,6 +255,8 @@ static void publish_battery(bool changed) {
 		        P.bat.mv, P.bat.raw_mv, P.bat.offset_mv, P.bat.loaded, P.bat.capacity,
 		        P.bat.percent, power_charger_name(P.bat.charger), policy_alert_name(P.bat.alert),
 		        P.bat.fake ? " fake" : "");
+	if (changed)
+		scale_light();
 	publish(POWERD_EVT_BATTERY, &P.bat, sizeof(P.bat));
 	P.last_publish = now_ms();
 }

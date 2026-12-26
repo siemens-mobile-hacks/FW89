@@ -1633,10 +1633,26 @@ static void test_update_level(void) {
 	}
 }
 
+/* doc/hw/backlight.md fact 13. */
+static void test_light_scale(void) {
+	struct power_light_scale s;
+	const uint8_t dim[20] = {100, 100, 100, 100, 100, 100, 60, 44, 33, 26, 100, 68, 50, 35, 30};
+	uint8_t bad[20] = {5, 0x9C};
+
+	CHECK(power_light_scale_parse(dim, sizeof(dim), &s));
+	CHECK(power_light_percent(s.display, 3700) == 100);
+	CHECK(power_light_percent(s.keypad, 3400) == 100 && power_light_percent(s.keypad, 3500) == 100);
+	CHECK(power_light_percent(s.keypad, 3700) == 80 && power_light_percent(s.keypad, 3900) == 60);
+	CHECK(power_light_percent(s.keypad, 5100) == 26 && power_light_percent(s.keypad, 9000) == 26);
+	CHECK(!power_light_scale_parse(bad, sizeof(bad), &s) && s.display[0] == 100);
+	CHECK(!power_light_scale_parse(dim, 9, &s) && s.keypad[4] == 100);
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
 	CHECK(prof.cutoff_mv > 3000 && prof.cutoff_mv < 3600);
+	test_light_scale();
 	test_lock_screen_off();
 	test_curve();
 	test_shown();

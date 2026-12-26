@@ -55,6 +55,21 @@ struct power_battery_cutoffs {
 /* The ones the phone's stock firmware last adapted, from its EEPROM's EEFULL block 0x13E5 (fact 51):
    read, never written. Both 0 without a block. */
 struct power_battery_cutoffs power_battery_stock_cutoffs(void);
+
+/*
+ * The backlight's share of its level by battery voltage, from EELITE block 0x8D (doc/hw/backlight.md
+ * fact 13): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
+ */
+#define POWER_LIGHT_STEPS 5u
+struct power_light_scale {
+	uint8_t display[POWER_LIGHT_STEPS], keypad[POWER_LIGHT_STEPS];
+};
+/* False, and 100 % everywhere, for a block that is short or has a value above 100. Pure. */
+bool power_light_scale_parse(const uint8_t *data, uint32_t size, struct power_light_scale *scale);
+/* Linear between the steps. Pure. */
+unsigned int power_light_percent(const uint8_t steps[POWER_LIGHT_STEPS], int mv);
+/* This phone's, read by power_init(). */
+const struct power_light_scale *power_light_scale(void);
 void power_battery_profile(struct power_battery_profile *out);
 
 /* The ADC and the calibration. Returns 0 or a negative errno. */

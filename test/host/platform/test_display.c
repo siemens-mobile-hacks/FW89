@@ -23,7 +23,7 @@ static uint32_t pixel = 0x1234abcdu, copy;
 static bool check_copy, fail_blit;
 static unsigned blits;
 static bool cd_high, fail_io;
-static unsigned light, prefill, cleared, events;
+static unsigned keys_light, light, prefill, cleared, events;
 static uint16_t trace[256];
 
 void hal_dif_pixel_cd_high(bool high) { cd_high = high; }
@@ -162,7 +162,7 @@ static int strap = 7;
 int hal_dif_panel_strap(void) { return strap; }
 int hal_dif_vd_loopback(void) { return 0; }
 void hal_dif_panel_reset(bool active) { (void)active; }
-int hal_light_display(unsigned int pwm) { light = pwm; return 0; }
+int hal_light_levels(unsigned int display, unsigned int keypad) { light = display; keys_light = keypad; return 0; }
 int hal_light_init(void) { return 0; }
 int hal_light_boost_off(void) { return 0; }
 int blit_init(void) { return 0; }
@@ -248,6 +248,12 @@ static int s75_panel(const char *name) {
 	                  sharp ? sizeof(start_lr) : sizeof(start_pcf)), 0);
 	CHECK_INT(display_backlight_set(5), 0);
 	CHECK_INT(light, 64);
+	CHECK(!display_backlight_scale(100, 100));
+	CHECK(display_backlight_scale(50, 1));
+	CHECK_INT(display_backlight_set(5), 0);
+	CHECK(light == 32 && keys_light == 1); /* a lit light stays lit */
+	CHECK(display_backlight_scale(100, 100));
+	CHECK_INT(display_backlight_set(5), 0);
 	events = 0;
 	CHECK_INT(display_sleep(true), 0);
 	CHECK_INT(trace[0], sharp ? 0xef : 0x128);

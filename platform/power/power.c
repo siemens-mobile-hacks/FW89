@@ -26,6 +26,7 @@
 #include "eelite.h"
 
 #define CALIBRATION_BLOCK 67u
+#define LIGHT_BLOCK       0x8Du
 #define CUTOFFS_BLOCK     0x13E5u /* of EEFULL */
 #define CUTOFFS_MAX       128u
 #define RESTART_DRAIN_MS  500u
@@ -35,6 +36,7 @@
 
 static struct power_calibration cal;
 static struct power_temperature_cal temp_cal;
+static struct power_light_scale light = {{100, 100, 100, 100, 100}, {100, 100, 100, 100, 100}};
 static bool initialized;
 static hal_mutex_t ntc_lock;
 static bool ntc_searched;
@@ -53,6 +55,10 @@ static void load_calibration(void) {
 			power_calibration_parse(b.data, b.size, b.version, &cal);
 			power_temperature_cal_parse(b.data, b.size, b.version, &temp_cal);
 		}
+#ifndef FW89_RAMBOOT /* whose PMIC writes are the stock's traced levels only (D38) */
+		if (eelite_find((const uint8_t *)(uintptr_t)r->start, r->size, LIGHT_BLOCK, &b) == 0)
+			power_light_scale_parse(b.data, b.size, &light);
+#endif
 		if (cal.found)
 			hal_log(HAL_LOG_INFO, "power: battery calibration v%u gain %u offset %u", cal.version,
 			        cal.gain, cal.offset);
@@ -158,6 +164,10 @@ int power_battery_read(struct power_battery *bat) {
 	bat->mv = power_battery_mv(bat->normal, bat->inverted, &cal);
 	bat->mv_nominal = power_battery_mv_nominal(bat->normal, bat->inverted);
 	return 0;
+}
+
+const struct power_light_scale *power_light_scale(void) {
+	return &light;
 }
 
 struct power_battery_cutoffs power_battery_stock_cutoffs(void) {
