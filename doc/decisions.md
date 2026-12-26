@@ -1733,6 +1733,30 @@ burst until then may be the one that the battery collapses in, before the files 
 The empty voltage follows the middle one of the last three drops in transmit bursts. The stock takes the last
 one, which lets a single wrong reading at the end of a call stay in force.
 
+## D180. After every start EXIT has room for a whole crash report, whatever /data does
+
+A phone with a full, read-only or broken `/data` crashes most, and a lost crash report is worse than a
+small risk to old ones. So a start rewrites a damaged or full EXIT, in this order of importance:
+
+- The longest report fits afterwards, always.
+- The newest records stay, unread crashes before read ones.
+- A power cut loses nothing: the records are in `exit.sav` from before the erase until they are back.
+
+Without that file the rewrite goes from RAM once the longest report no longer fits, where a cut in those
+seconds loses the records. Rejected: erasing nothing while `/data` takes no file, as a full region then
+takes no new crash. [logs.md](logs.md#where-a-panic-writes)
+
+## D181. A PC sees the write protection of /data's files, and one it writes to anyway is kept
+
+- The mark is FAT's read-only one. A PC can ignore it, so the phone keeps both files as when both sides
+  changed one: the PC's has the name, the phone's becomes `name (phone).ext`, both are protected.
+- Taking the mark off or putting it on at the PC does so on the phone. A mark that is missing from a file
+  made anew says nothing, as few programs carry it over.
+- Deleting a protected file on the PC deletes it: Windows and `rm` ask first.
+- What the PC wrote itself since it connected isn't kept a second time.
+
+[usb.md](usb.md#the-phone-writes-too)
+
 ## D182. The phone's own outputs decode on the ARM, with a queue of 232 ms
 
 Direct output holds 25 ms on the DSP, so any thread above the output thread that ran longer was heard as a gap,

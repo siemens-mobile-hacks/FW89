@@ -26,6 +26,22 @@ def tool(name):
     return shutil.which(name, path=os.environ.get('PATH', '') + ':/usr/sbin:/sbin')
 
 
+def fsck(image, bits=None):
+    """True if fsck.vfat prints its version and its summary and nothing between them."""
+    r = subprocess.run([tool('fsck.vfat'), '-n', str(image)], capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    if r.returncode or len(r.stdout.strip().splitlines()) != 2:
+        print('\n'.join(out.splitlines()[:20]))
+        return False
+    if bits:
+        out = subprocess.run([tool('fsck.vfat'), '-n', '-v', str(image)], capture_output=True,
+                             text=True).stdout
+        if f' {bits} bit entries' not in out:
+            print(out)
+            return False
+    return True
+
+
 def run_case(test, fat, case, image):
     size, cluster = BIG if case in BIG_CASES else FORMATS[fat]
     with open(image, 'wb') as f:
@@ -34,12 +50,7 @@ def run_case(test, fat, case, image):
                    stdout=subprocess.DEVNULL)
     start = time.monotonic()
     r = subprocess.run([test, str(image), case], timeout=300)
-    ok = r.returncode == 0
-    fsck = subprocess.run([tool('fsck.vfat'), '-n', str(image)], capture_output=True, text=True)
-    # Its version and its summary, and nothing between them.
-    if fsck.returncode or len(fsck.stdout.strip().splitlines()) != 2:
-        print('\n'.join((fsck.stdout + fsck.stderr).splitlines()[:20]))
-        ok = False
+    ok = fsck(image) and r.returncode == 0
     print(f'{"ok" if ok else "FAIL"} FAT{fat} {case} ({time.monotonic() - start:.1f} s)', flush=True)
     return ok
 

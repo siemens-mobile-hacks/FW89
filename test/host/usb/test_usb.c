@@ -118,8 +118,9 @@ static void forget_folders(void) {
 	}
 }
 
-int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size) {
+int usb_volume_entry(int fd, struct dirent *entry, uint32_t *size, bool *is_protected) {
 	struct stat st;
+	*is_protected = false;
 	unsigned i = 0;
 	while (i < 40 && (!folders[i].dir || folders[i].fd != fd))
 		i++;
@@ -152,7 +153,8 @@ static int refused(int r) {
 }
 
 /* Without the phone's part, which test_usb_both.c has. */
-int usb_volume_apply(const char *mount, enum usb_change change, const char *from, const char *name) {
+int usb_volume_apply(const char *mount, enum usb_change change, unsigned flags, const char *from, const char *name) {
+	assert(!(flags & (USB_PROTECTED | USB_UNPROTECTED)));
 	char path[300];
 	assert(owned && !strcmp(mount, "data"));
 	snprintf(path, sizeof(path), "%s", name);

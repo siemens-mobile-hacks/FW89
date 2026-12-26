@@ -18,6 +18,8 @@
 void volume_mount(bool fresh);
 void volume_cut(unsigned operations);
 bool volume_after_cut(void);
+void volume_protect(const char *name, bool on);
+bool volume_protected(const char *name);
 
 struct content {
 	uint8_t *bytes; /* NULL: no such file */
@@ -729,6 +731,148 @@ static void cuts(void) {
 	assert(at > 20 && old > 5 && old < at - 5);
 }
 
+static void mark(const char *name, bool on) {
+	assert(f_chmod(name, on ? AM_RDO : 0, AM_RDO) == FR_OK);
+}
+
+static bool marked(const char *name) {
+	FILINFO i;
+	assert(f_stat(name, &i) == FR_OK);
+	return i.fattrib & AM_RDO;
+}
+
+/* A PC's program that doesn't look at the mark: in place, or a new file in the old one's place. */
+static void ignore_mark(const char *name, const char *text, bool anew) {
+	bool was = marked(name);
+	mark(name, false);
+	assert(!anew || f_unlink(name) == FR_OK);
+	write_pc(name, text);
+	if (!anew)
+		mark(name, was);
+}
+
+static void is_protected(const char *name, const char *text, bool on) {
+	is(name, text);
+	assert(volume_protected(name) == on);
+}
+
+/* Write-protected files on both sides. */
+static void protected_files(void) {
+	static const char *const names[] = {"in place", "anew", "cleared", "edited", "moved", "gone", "fw89var/own"};
+	char path[64];
+	volume_mount(true);
+	parents();
+	for (unsigned i = 0; i < 7; i++) {
+		snprintf(path, sizeof(path), "/data/%s.txt", names[i]);
+		write_phone(path, "old");
+		volume_protect(path, true);
+	}
+	write_phone("/data/plain.txt", "old");
+	write_phone("/data/set.txt", "old");
+	write_phone("/data/later.txt", "old");
+	open_disk();
+	for (unsigned i = 0; i < 7; i++) {
+		snprintf(path, sizeof(path), "%s.txt", names[i]);
+		assert(marked(path));
+	}
+	assert(!marked("plain.txt"));
+
+	/* The phone protects one the PC has seen without the mark. */
+	volume_protect("/data/later.txt", true);
+	write_pc("later.txt", "new");
+	ignore_mark("in place.txt", "new", false);
+	ignore_mark("anew.txt", "new", true);
+	ignore_mark("fw89var/own.txt", "new", true);
+	/* The PC's user takes the protection off or puts it on. */
+	mark("cleared.txt", false);
+	mark("edited.txt", false);
+	write_pc("edited.txt", "new");
+	mark("set.txt", true);
+	write_pc("fresh.txt", "new");
+	mark("fresh.txt", true);
+	assert(f_rename("moved.txt", "there.txt") == FR_OK);
+	mark("gone.txt", false);
+	assert(f_unlink("gone.txt") == FR_OK);
+	write_pc("plain.txt", "new");
+
+	unsigned conflicts = usb_work.conflicts;
+	do_save();
+	for (unsigned again = 0; again < 2; again++) {
+		const char *now = again ? "newer" : "new";
+		is_protected("/data/in place.txt", now, true);
+		is_protected("/data/in place (phone).txt", "old", true);
+		is_protected("/data/anew.txt", now, true);
+		is_protected("/data/anew (phone).txt", "old", true);
+		is_protected("/data/later.txt", now, true);
+		is_protected("/data/later (phone).txt", "old", true);
+		is_protected("/data/fw89var/own.txt", "new", true);
+		is_protected("/data/fw89var/own (phone).txt", "old", true);
+		assert(usb_work.conflicts == conflicts + 4);
+		is_protected("/data/cleared.txt", "old", false);
+		is_protected("/data/edited.txt", "new", false);
+		is_protected("/data/set.txt", "old", true);
+		is_protected("/data/fresh.txt", "new", true);
+		is_protected("/data/there.txt", "old", true);
+		is("/data/moved.txt", NULL);
+		is("/data/gone.txt", NULL);
+		is_protected("/data/plain.txt", "new", false);
+		/* What the PC wrote itself since it connected isn't kept again. */
+		if (!again) {
+			ignore_mark("in place.txt", "newer", false);
+			ignore_mark("anew.txt", "newer", true);
+			write_pc("later.txt", "newer");
+			do_save();
+		}
+		is("/data/anew (phone 2).txt", NULL);
+	}
+	disconnect();
+
+	open_disk();
+	assert(marked("in place.txt") && marked("anew.txt") && marked("anew (phone).txt") && marked("later.txt"));
+	assert(!marked("cleared.txt") && !marked("edited.txt") && marked("set.txt") && marked("there.txt"));
+	ignore_mark("anew.txt", "newest", true);
+	do_save();
+	is_protected("/data/anew.txt", "newest", true);
+	is_protected("/data/anew (phone 2).txt", "newer", true);
+	/* The phone deletes one or renames it as the PC changes only its mark. */
+	phone = true;
+	assert(!unlink("/data/set.txt") && !rename("/data/there.txt", "/data/away.txt"));
+	phone = false;
+	mark("set.txt", false);
+	mark("there.txt", false);
+	do_save();
+	is("/data/set.txt", NULL);
+	is_protected("/data/away.txt", "old", false);
+	disconnect();
+	volume_mount(false);
+
+	/* The power goes in the save: the protected contents are there, under one of the names. */
+	unsigned at = 1;
+	for (bool reached = true; reached; at++) {
+		volume_mount(true);
+		write_phone("/data/a.txt", "old");
+		volume_protect("/data/a.txt", true);
+		open_disk();
+		ignore_mark("a.txt", "new", true);
+		dirty();
+		volume_cut(at);
+		assert(disk.sync(disk.ctx));
+		disk.release(disk.ctx);
+		reached = volume_after_cut();
+		open_disk();
+		disconnect();
+		no_leftovers(0);
+		struct content a = load("/data/a.txt"), b = load("/data/a (phone).txt");
+		const char *old = b.bytes ? "/data/a (phone).txt" : "/data/a.txt";
+		is_protected(old, "old", true);
+		if (a.bytes && b.bytes)
+			is_protected("/data/a.txt", "new", true);
+		free(a.bytes);
+		free(b.bytes);
+	}
+	assert(at > 10);
+}
+
 /* Backups nothing is known about, as older versions left them. */
 static void old_backups(void) {
 	volume_mount(true);
@@ -760,6 +904,7 @@ int main(int argc, char *argv[]) {
 	unfinished();
 	other_kind();
 	cuts();
+	protected_files();
 	old_backups();
 	volume_mount(true);
 	fuzz = true;

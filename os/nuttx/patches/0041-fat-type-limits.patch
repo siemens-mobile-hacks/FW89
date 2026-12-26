@@ -1,0 +1,247 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: which FAT a card has is told as PCs and the stock tell it. A boot record without root
+entries or without a 16-bit FAT size is FAT32, whatever its clusters; of the others FAT12 has up to
+4084 clusters and FAT16 up to 65524. A FAT32 card without a usable info sector is mounted without
+it: its free clusters are counted, and that sector is never written. The count takes in the last
+two clusters.
+
+Why: the limits were 4080 and 65520. A FAT12 card with 4081 to 4084 clusters, which a card of 64 MiB
+formatted by the phone has, was written with 16-bit entries, into the second FAT and the root
+directory; a FAT32 card with up to 65520 clusters too, after it had shown no files; a FAT16 card
+with 65521 to 65524 clusters wasn't mounted, nor one with a damaged info sector.
+
+diff --git a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -365,27 +365,19 @@
+  * between FAT12, 16, and 32.
+  */
+ 
+-/* FAT12: For M$, the calculation is ((1 << 12) - 19).  But we will follow
+- * the Linux tradition of allowing slightly more clusters for FAT12.
++/* Microsoft's limits, which PCs, the formatters and the phones' firmware
++ * use: with others a card between them is written with entries of the wrong
++ * width.
+  */
+ 
+-#define FAT_MAXCLUST12 ((1 << 12) - 16)
+-
+-/* FAT16: For M$, the calculation is ((1 << 16) - 19). (The uint32_t cast is
+- * needed for architectures where int is only 16 bits).
+- */
+-
+-#define FAT_MINCLUST16 (FAT_MAXCLUST12 + 1)
+-#define FAT_MAXCLUST16 (((uint32_t)1 << 16) - 16)
++#define FAT_MAXCLUST12 4084
++#define FAT_MAXCLUST16 65524
+ 
+ /* FAT32: M$ reserves the MS 4 bits of a FAT32 FAT entry so only 18 bits are
+  * available.  For M$, the calculation is ((1 << 28) - 19). (The uint32_t
+- * cast is needed for architectures where int is only 16 bits).  M$ also
+- * claims that the minimum size is 65,527.
++ * cast is needed for architectures where int is only 16 bits).
+  */
+ 
+-#define FAT_MINCLUST32  65524
+-/* #define FAT_MINCLUST32  (FAT_MAXCLUST16 + 1) */
+ #define FAT_MAXCLUST32  (((uint32_t)1 << 28) - 16)
+ 
+ /* Access to data in raw sector data */
+@@ -900,7 +892,7 @@
+   off_t    fs_fatbase;             /* Logical block of start of filesystem (past resd sectors) */
+   off_t    fs_rootbase;            /* MBR: Cluster no. of 1st cluster of root dir */
+   off_t    fs_database;            /* Logical block of start data sectors */
+-  off_t    fs_fsinfo;              /* MBR: Sector number of FSINFO sector */
++  off_t    fs_fsinfo;              /* MBR: Sector number of FSINFO sector, 0: none usable */
+   off_t    fs_currentsector;       /* The sector number buffered in fs_buffer */
+   uint32_t fs_nclusters;           /* Maximum number of data clusters */
+   uint32_t fs_nfatsects;           /* MBR: Count of sectors occupied by one fat */
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -52,16 +52,26 @@
+  * Name: fat_checkfsinfo
+  *
+  * Description:
+- *   Read the FAT32 FSINFO sector
++ *   Read the FAT32 FSINFO sector.  A volume without a usable one is mounted
++ *   without it: its free clusters are counted, and the sector, which may be
++ *   anything, is never written.
+  *
+  ****************************************************************************/
+ 
+ static int fat_checkfsinfo(struct fat_mountpt_s *fs)
+ {
+-  /* Make sure that the fsinfo sector is in the cache */
++  int ret;
+ 
+-  if (fat_fscacheread(fs, fs->fs_fsinfo) == OK)
++  if (fs->fs_fsinfo != 0)
+     {
++      /* Make sure that the fsinfo sector is in the cache */
++
++      ret = fat_fscacheread(fs, fs->fs_fsinfo);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
+       /* Verify that this is, indeed, an FSINFO sector */
+ 
+       if (FSI_GETLEADSIG(fs->fs_buffer) == 0x41615252  &&
+@@ -72,9 +82,14 @@
+           fs->fs_fsinextfree  = FSI_GETNXTFREE(fs->fs_buffer);
+           return OK;
+         }
++
++      fwarn("WARNING: no FSINFO in sector %" PRIdOFF "\n", fs->fs_fsinfo);
+     }
+ 
+-  return -ENODEV;
++  fs->fs_fsinfo       = 0;
++  fs->fs_fsifreecount = 0xffffffff;
++  fs->fs_fsinextfree  = 0;
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -97,7 +112,8 @@
+   uint32_t ndatasectors;
+   uint32_t ntotalfatsects;
+   uint16_t rootdirsectors = 0;
+-  bool     notfat32 = false;
++  uint16_t fsinfo;
++  bool     fat32;
+ 
+   /* Verify the MBR signature at offset 510 in the sector (true even
+    * if the sector size is greater than 512.  All FAT file systems have
+@@ -118,34 +134,24 @@
+       return -EINVAL;
+     }
+ 
+-  /* Verify the FAT32 file system type. The determination of the file
+-   * system type is based on the number of clusters on the volume:  FAT12
+-   * volume has <= FAT_MAXCLUST12 (4084) clusters, a FAT16 volume has <=
+-   * FAT_MAXCLUST16 (Microsoft says < 65,525) clusters, and any larger
+-   * is FAT32.
+-   *
+-   * Get the number of 32-bit directory entries in root directory (zero
+-   * for FAT32).
++  /* The determination of the file system type:  A FAT32 volume has neither
++   * root directory entries nor a 16-bit FAT size, however few its clusters.
++   * Any other is FAT12 with <= FAT_MAXCLUST12 (4084) clusters or FAT16 with
++   * <= FAT_MAXCLUST16 (65524).
+    */
+ 
+   fs->fs_rootentcnt = FBR_GETROOTENTCNT(fs->fs_buffer);
+-  if (fs->fs_rootentcnt != 0)
+-    {
+-      notfat32       = true; /* Must be zero for FAT32 */
+-      rootdirsectors = (32 * fs->fs_rootentcnt  + fs->fs_hwsectorsize - 1) /
+-                       fs->fs_hwsectorsize;
+-    }
+-
+-  /* Determine the number of sectors in a FAT. */
+-
+-  fs->fs_nfatsects = FBR_GETFATSZ16(fs->fs_buffer); /* Should be zero */
+-  if (fs->fs_nfatsects)
++  fs->fs_nfatsects  = FBR_GETFATSZ16(fs->fs_buffer);
++  fat32             = fs->fs_rootentcnt == 0 || fs->fs_nfatsects == 0;
++  if (fat32)
+     {
+-      notfat32 = true; /* Must be zero for FAT32 */
++      fs->fs_rootentcnt = 0;
++      fs->fs_nfatsects  = FBR_GETFATSZ32(fs->fs_buffer);
+     }
+   else
+     {
+-      fs->fs_nfatsects = FBR_GETFATSZ32(fs->fs_buffer);
++      rootdirsectors = (32 * fs->fs_rootentcnt  + fs->fs_hwsectorsize - 1) /
++                       fs->fs_hwsectorsize;
+     }
+ 
+   if (!fs->fs_nfatsects || fs->fs_nfatsects >= fs->fs_hwnsectors)
+@@ -159,12 +165,8 @@
+ 
+   /* Get the total number of sectors on the volume. */
+ 
+-  fs->fs_fattotsec = FBR_GETTOTSEC16(fs->fs_buffer); /* Should be zero */
+-  if (fs->fs_fattotsec)
+-    {
+-      notfat32 = true; /* Must be zero for FAT32 */
+-    }
+-  else
++  fs->fs_fattotsec = FBR_GETTOTSEC16(fs->fs_buffer);
++  if (!fs->fs_fattotsec)
+     {
+       fs->fs_fattotsec = FBR_GETTOTSEC32(fs->fs_buffer);
+     }
+@@ -225,25 +227,30 @@
+ 
+   /* Finally, the test: */
+ 
+-  if (fs->fs_nclusters <= FAT_MAXCLUST12)
++  fs->fs_fsinfo = 0;
++  if (fat32)
+     {
+-      fs->fs_fsinfo = 0;
+-      fs->fs_type   = FSTYPE_FAT12;
++      /* 0 and 0xffff say that there is no FSINFO sector */
++
++      fsinfo = FBR_GETFSINFO(fs->fs_buffer);
++      if (fsinfo != 0 && fsinfo < fs->fs_fatresvdseccount)
++        {
++          fs->fs_fsinfo = fs->fs_fatbase + fsinfo;
++        }
++
++      fs->fs_type = FSTYPE_FAT32;
+     }
+-  else if (fs->fs_nclusters <= FAT_MAXCLUST16)
++  else if (fs->fs_nclusters <= FAT_MAXCLUST12)
+     {
+-      fs->fs_fsinfo = 0;
+-      fs->fs_type   = FSTYPE_FAT16;
++      fs->fs_type = FSTYPE_FAT12;
+     }
+-  else if (!notfat32)
++  else if (fs->fs_nclusters <= FAT_MAXCLUST16)
+     {
+-      fs->fs_fsinfo = fs->fs_fatbase + FBR_GETFSINFO(fs->fs_buffer);
+-      fs->fs_type   = FSTYPE_FAT32;
++      fs->fs_type = FSTYPE_FAT16;
+     }
+   else
+     {
+-      fwarn("WARNING: notfat32: %d fs_nclusters: %" PRId32 "\n",
+-            notfat32, fs->fs_nclusters);
++      fwarn("WARNING: fs_nclusters: %" PRId32 "\n", fs->fs_nclusters);
+ 
+       return -EINVAL;
+     }
+@@ -2081,7 +2088,8 @@
+        * needs to be re-written.
+        */
+ 
+-      if (fs->fs_type == FSTYPE_FAT32 && fs->fs_fsidirty)
++      if (fs->fs_type == FSTYPE_FAT32 && fs->fs_fsidirty &&
++          fs->fs_fsinfo != 0)
+         {
+           /* Create an image of the FSINFO sector in the fs_buffer */
+ 
+@@ -2150,9 +2158,11 @@
+       fatsector    = fs->fs_fatbase;
+       offset       = fs->fs_hwsectorsize;
+ 
+-      /* Examine each cluster in the fat */
++      /* Examine each cluster in the fat, behind its two reserved entries,
++       * which are not zero
++       */
+ 
+-      for (cluster = fs->fs_nclusters; cluster > 0; cluster--)
++      for (cluster = fs->fs_nclusters + 2; cluster > 0; cluster--)
+         {
+           /* If we are starting a new sector, then read the new sector in
+            * fs_buffer

@@ -25,6 +25,6 @@ target_compile_options(test_usb_both PRIVATE -g -O1 -UNDEBUG -fsanitize=address,
 	-fno-sanitize-recover=all)
 target_link_options(test_usb_both PRIVATE -fsanitize=address,undefined)
 target_compile_definitions(test_usb_both PRIVATE RAM_SECTORS=256)
-target_compile_options(test_usb_both PRIVATE -include "${storage}/usb_fat.h")
+target_compile_options(test_usb_both PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/usb_fat_chmod.h")
 add_test(NAME usb.both COMMAND test_usb_both)
 set_tests_properties(usb.both PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")

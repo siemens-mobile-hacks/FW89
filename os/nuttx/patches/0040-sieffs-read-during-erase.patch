@@ -135,7 +135,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +      if (outer != NULL && nxmutex_is_hold(&outer->mutex) &&
 +          outer->wanted > param.sched_priority)
 +        {
-+          if (outer->raised == 0)
++          if (outer->raised == 0 || outer->own > param.sched_priority)
 +            {
 +              outer->raised = nxsched_gettid();
 +              outer->own    = param.sched_priority;

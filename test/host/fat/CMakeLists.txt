@@ -28,6 +28,9 @@ foreach(fat 12 16 32)
 		"${CMAKE_CURRENT_SOURCE_DIR}/run_fat_test.py" "$<TARGET_FILE:test_fat>" ${fat})
 	set_tests_properties(fat.fat${fat} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 endforeach()
+add_test(NAME fat.limits COMMAND "${FW89_PYTHON}"
+	"${CMAKE_CURRENT_SOURCE_DIR}/run_limits_test.py" "$<TARGET_FILE:test_fat>")
+set_tests_properties(fat.limits PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 
 # lib/cardfat: what "Format card" writes.
 add_executable(test_cardfat test_cardfat.c "${FW89_ROOT}/lib/cardfat/src/cardfat.c")

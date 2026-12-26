@@ -70,6 +70,9 @@ struct entry {
 	bool directory, changed, kept;
 	bool bad;    /* its size and its clusters don't agree */
 	bool absent; /* the volume has no such file or folder (any more) */
+	bool marked; /* read-only for the PC: write-protected */
+	bool pcs;    /* the PC wrote it since it connected */
+	uint32_t alias; /* of its short name, which a file the PC makes anew in its place doesn't get */
 	char path[];
 };
 
@@ -718,12 +721,12 @@ static uint8_t *next_entry(struct folder *f) {
 	return cached(sector)->bytes + n % 16 * 32;
 }
 
-static bool short_entry(struct folder *f, const char name[11], bool dir, uint32_t cluster, uint32_t size) {
+static bool short_entry(struct folder *f, const char name[11], uint8_t attributes, uint32_t cluster, uint32_t size) {
 	uint8_t *p = next_entry(f);
 	if (!p)
 		return false;
 	memcpy(p, name, 11);
-	p[11] = dir ? AM_DIR : AM_ARC;
+	p[11] = attributes;
 	put16(p + 24, (FF_NORTC_YEAR - 1980) << 9 | FF_NORTC_MON << 5 | FF_NORTC_MDAY);
 	put16(p + 26, cluster);
 	put16(p + 28, size);
@@ -762,8 +765,8 @@ static bool is_short_name(const char *name) {
 	return name[0] == '~' && strlen(name) == 8 && strspn(name + 1, "0123456789ABCDEFabcdef") == 7;
 }
 
-static bool named_entry(struct folder *f, const uint16_t *name, unsigned length, bool dir,
-                        uint32_t cluster, uint32_t size) {
+static bool named_entry(struct folder *f, const uint16_t *name, unsigned length, struct entry *e,
+                        uint32_t cluster) {
 	static const uint8_t places[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
 	char alias[12];
 	snprintf(alias, sizeof(alias), "~%07X   ", f->names++ & 0xfffffff);
@@ -783,7 +786,12 @@ static bool named_entry(struct folder *f, const uint16_t *name, unsigned length,
 			put16(p + places[i], at < length ? name[at] : at == length ? 0 : 0xffff);
 		}
 	}
-	return short_entry(f, alias, dir, cluster, size);
+	uint8_t attributes = e->directory ? AM_DIR : e->marked ? AM_ARC | AM_RDO : AM_ARC;
+	if (!short_entry(f, alias, attributes, cluster, e->size))
+		return false;
+	alias[8] = 0;
+	e->alias = path_hash(alias);
+	return true;
 }
 
 static bool export_tree(struct folder *folder, unsigned depth) {
@@ -804,7 +812,8 @@ static bool export_tree(struct folder *folder, unsigned depth) {
 			break;
 		}
 		uint32_t size;
-		int got = usb_volume_entry(dirfd(dir), de, &size);
+		bool is_protected;
+		int got = usb_volume_entry(dirfd(dir), de, &size, &is_protected);
 		if (got <= 0) {
 			ok = !got || (depth && got == -ENOENT);
 			break;
@@ -832,21 +841,23 @@ static bool export_tree(struct folder *folder, unsigned depth) {
 			size = 0;
 		struct entry *e = add(&active->files, isdir, size);
 		ok = e != NULL;
+		if (ok)
+			e->marked = is_protected && !isdir;
 		usb_work.files += !isdir;
 		usb_work.listed += size;
 		if (isdir) {
 			struct folder child = {0};
 			ok = ok && grow(&child) &&
-			     named_entry(folder, name, length, true, child.first, 0) &&
-			     short_entry(&child, ".          ", true, child.first, 0) &&
-			     short_entry(&child, "..         ", true, folder->first, 0) &&
+			     named_entry(folder, name, length, e, child.first) &&
+			     short_entry(&child, ".          ", AM_DIR, child.first, 0) &&
+			     short_entry(&child, "..         ", AM_DIR, folder->first, 0) &&
 			     export_tree(&child, depth + 1);
 		} else {
 			uint32_t bytes = fs.csize * SECTOR;
 			if (ok && size)
 				ok = allocate(size / bytes + !!(size % bytes), &cluster) &&
 				     extent(e, cluster, (size + SECTOR - 1) / SECTOR, 0);
-			ok = ok && named_entry(folder, name, length, false, cluster, size);
+			ok = ok && named_entry(folder, name, length, e, cluster);
 		}
 		if (!ok)
 			break;
@@ -1025,6 +1036,10 @@ static bool scan(struct tree *tree, uint8_t *used, unsigned depth, bool *whole) 
 			continue;
 		}
 		struct entry *e = add(tree, isdir, info.fsize);
+		if (e) {
+			e->marked = !isdir && (info.fattrib & AM_RDO);
+			e->alias = path_hash(info.altname[0] ? info.altname : info.fname);
+		}
 		ok = e && map_chain(e, cluster, used) && (!isdir || scan(tree, used, depth + 1, whole));
 		path[end] = 0;
 	}
@@ -1158,6 +1173,17 @@ static void forget(struct tree *tree, struct entry *e) {
 	free_entries(&one);
 }
 
+/* The volume goes on having OLD, or nothing. */
+static void keep(struct entry *e, const struct entry *old) {
+	e->kept = true;
+	if (old) {
+		e->size = old->size;
+		e->marked = old->marked;
+		e->pcs = old->pcs;
+	} else
+		e->absent = true;
+}
+
 /* The sectors that saving a changed file has to write, as far as that is known beforehand. */
 static uint32_t sectors_to_write(const struct entry *e) {
 	const struct extent *r = e->runs;
@@ -1231,10 +1257,9 @@ static bool prepare(struct tree *tree, const struct location *locations, unsigne
 		*whole = false;
 		if (active->failed || has_others(e, old))
 			return false;
-		if (old) {
-			e->size = old->size;
-			e->kept = true;
-		} else
+		if (old)
+			keep(e, old);
+		else
 			forget(tree, e);
 	}
 	return true;
@@ -1253,7 +1278,7 @@ static bool rename_cases(struct tree *tree) {
 			return false;
 		memcpy(path, old->path, end);
 		strcpy(path + end, name);
-		if (usb_volume_apply(active->root, USB_RECASE, old->path, path) < 0)
+		if (usb_volume_apply(active->root, USB_RECASE, 0, old->path, path) < 0)
 			return false;
 	}
 	return true;
@@ -1277,11 +1302,7 @@ static bool refused(struct entry *e, int error, bool *whole) {
 	*whole = false;
 	if (has_others(e, old))
 		return false;
-	e->kept = true;
-	if (old)
-		e->size = old->size;
-	else
-		e->absent = true;
+	keep(e, old);
 	return true;
 }
 
@@ -1299,6 +1320,12 @@ static bool replaced(const struct tree *tree, const struct entry *old) {
 	return false;
 }
 
+/* A mark missing from a file made anew says nothing: few programs carry it over. */
+static unsigned protection(const struct entry *e, const struct entry *old) {
+	bool taken_off = old && old->marked && !e->marked && old->alias == e->alias;
+	return (e->marked ? USB_PROTECTED : 0) | (taken_off ? USB_UNPROTECTED : 0) | (old && old->pcs ? USB_PCS_OWN : 0);
+}
+
 /* The phone may have changed any of these files since. */
 static bool install(struct tree *tree, bool *whole) {
 	close_reader();
@@ -1308,31 +1335,46 @@ static bool install(struct tree *tree, bool *whole) {
 	for (struct entry *e = active->files.first; e; e = e->next) {
 		if (e->absent || !replaced(tree, e))
 			continue;
-		usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, NULL, e->path);
+		usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, 0, NULL, e->path);
 		e->absent = true;
 		step(FILE_WORK);
 	}
 	for (struct entry *e = tree->first; e; e = e->next) {
 		if (!e->directory || previous(e))
 			continue;
-		int ret = usb_volume_apply(active->root, USB_MAKE_DIR, NULL, e->path);
+		int ret = usb_volume_apply(active->root, USB_MAKE_DIR, 0, NULL, e->path);
 		if (ret >= 0)
 			usb_work.conflicts += ret;
 		else if (!refused(e, ret, whole))
 			return false;
 	}
 	for (struct entry *e = tree->first; e; e = e->next) {
-		if (!e->segment)
+		struct entry *old = previous(e);
+		if (!e->segment) {
+			if (e->directory || e->kept || !old)
+				continue;
+			e->pcs = old->pcs;
+			if (e->marked == old->marked)
+				continue;
+			int ret = usb_volume_apply(active->root, USB_MARK, protection(e, old), NULL, e->path);
+			if (ret < 0) {
+				printf("usb: cannot protect %s: %d\n", e->path, -ret);
+				*whole = false;
+				e->marked = old->marked;
+			}
 			continue;
+		}
 		char temp[40];
 		temporary(temp, e->segment, 't');
-		int ret = usb_volume_apply(active->root, phones_own(e->path) ? USB_PUT_PHONE_WINS : USB_PUT, temp, e->path);
+		int ret = usb_volume_apply(active->root, phones_own(e->path) ? USB_PUT_PHONE_WINS : USB_PUT, protection(e, old),
+		                           temp, e->path);
 		if (ret < 0) {
 			if (!refused(e, ret, whole))
 				return false;
 			continue;
 		}
 		usb_work.conflicts += ret;
+		e->pcs = true;
 		e->segment->gone = true;
 		step(FILE_WORK);
 	}
@@ -1340,7 +1382,7 @@ static bool install(struct tree *tree, bool *whole) {
 	for (struct entry *e = active->files.first; e; e = e->next) {
 		if (e->absent || lookup(tree, e->path))
 			continue;
-		int ret = usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, NULL, e->path);
+		int ret = usb_volume_apply(active->root, e->directory ? USB_REMOVE_DIR : USB_REMOVE, 0, NULL, e->path);
 		if (ret < 0) {
 			printf("usb: cannot delete %s: %d\n", e->path, -ret);
 			*whole = false;

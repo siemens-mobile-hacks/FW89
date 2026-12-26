@@ -31,7 +31,7 @@
 
 jmp_buf amd_panic_jmp;
 char amd_panic_msg[256];
-static uint32_t g_now;
+static uint32_t g_now, g_tick = 7;
 static int failures;
 
 #define CHECK(cond, ...)                                \
@@ -55,7 +55,7 @@ uint32_t hal_stm_us(void) {
 		g_held_off_at = 0;
 		g_busy_reads = 0;
 	}
-	return g_now += 7;
+	return g_now += g_tick;
 }
 
 uint64_t hal_time_us(void) {
@@ -319,6 +319,43 @@ static void test_read_while_write(void) {
 	while ((r = hal_cfi_poll(&c, s)) == 1)
 		;
 	CHECK(r == 0, "poll %d", r);
+}
+
+static uint32_t now(void) {
+	return g_now;
+}
+
+/* The first look at the status comes 4 us after a buffer program and an erase, as the stock's. */
+static void test_first_look(void) {
+	const struct fw89_board_stock_ffs *v = volume("FFS_0");
+	struct hal_cfi_chip c;
+	uint32_t s = v->start + 0x20000;
+	uint8_t buf[128];
+
+	memset(buf, 0x5A, sizeof(buf));
+	CHECK(hal_cfi_probe(s & ~0xFFFFu, &c) == 0, "probe");
+	amd_clock_us = now;
+	g_tick = 1;
+	amd_early = 0;
+	int err = hal_cfi_erase(&c, s);
+	CHECK(err == 0 && !amd_early, "erase: %s, %u early looks", hal_cfi_strerror(err), amd_early);
+	amd_complete(s);
+	amd_early = 0;
+	err = hal_cfi_erase_start(&c, s);
+	int r = hal_cfi_poll(&c, s);
+	CHECK(err == 0 && r == 1 && !amd_early, "started erase: poll %d, %u early looks", r, amd_early);
+	while ((r = hal_cfi_poll(&c, s)) == 1)
+		;
+	CHECK(r == 0, "poll %d", r);
+	amd_complete(s);
+	amd_early = 0;
+	err = hal_cfi_program(&c, s, buf, sizeof(buf));
+	CHECK(err == 0 && !amd_early, "program: %s, %u early looks", hal_cfi_strerror(err), amd_early);
+	amd_complete(s);
+	CHECK(!memcmp(amd_mem(s), buf, sizeof(buf)), "programmed");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+	amd_clock_us = NULL;
+	g_tick = 7;
 }
 
 /* One cycle through the real hal_cfi_put: true if it panicked. */
@@ -805,6 +842,7 @@ int main(void) {
 	test_protected();
 	test_failures();
 	test_read_while_write();
+	test_first_look();
 	test_guard();
 	test_all_protected();
 #ifndef FW89_RAMBOOT

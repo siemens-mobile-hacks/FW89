@@ -23,17 +23,16 @@
 #define DTYPE_UNKNOWN   DT_UNKNOWN
 
 #include <sched.h>
-typedef int mutex_t;
+typedef int mutex_t; /* the thread that holds it, or 0 */
 #define nxmutex_init(m)    (*(m) = 0)
 #define nxmutex_destroy(m) ((void)(m))
 int nxmutex_lock(mutex_t *m);
 int nxmutex_trylock(mutex_t *m);
-/* One thread: nobody ever waits. */
-#define nxmutex_is_hold(m)      (*(m) != 0)
-#define nxmutex_get_holder(m)   (*(m) ? 1 : -1)
-#define nxsched_get_param(p, s) ((void)(p), (s)->sched_priority = 1, OK)
-#define nxsched_set_param(p, s) ((void)(p), (void)(s))
-#define nxsched_usleep(us)      ((void)(us))
+#define nxmutex_is_hold(m)    (*(m) == nxsched_gettid())
+#define nxmutex_get_holder(m) (*(m) ? *(m) : -1)
+int nxsched_get_param(pid_t pid, struct sched_param *p);
+int nxsched_set_param(pid_t pid, const struct sched_param *p);
+#define nxsched_usleep(us) ((void)(us))
 typedef int irqstate_t;
 #define enter_critical_section()  0
 #define leave_critical_section(f) ((void)(f))
