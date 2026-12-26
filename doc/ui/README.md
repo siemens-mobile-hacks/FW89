@@ -1442,6 +1442,8 @@ snoozed; and one while the phone sleeps with its screen off.
 - Without room for a message that comes, the notice *SMS storage full* asks to delete some, once until
   a message is deleted, with the message tone; the envelope is red meanwhile. The network keeps the
   message and sends it again after a delete ([../gsm.md](../gsm.md#messages)).
+- A message that couldn't be saved for another reason gives the notice *SMS not saved*, with the message
+  tone, once until a message is saved again: the network repeats it many times.
 - For a complete saved text, Options → Copy to SIM asks for confirmation.
   The original stays on the phone. A multipart text needs a free record
   for each part. An interrupted copy can leave some parts on the SIM.

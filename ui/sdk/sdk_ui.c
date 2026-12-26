@@ -1254,6 +1254,11 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			}
 			return;
 		}
+		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_SMS_LOST) {
+			ui_notice_replace(ui_tr("messages.lost"), ui_tr("messages.lost_hint"));
+			ui_ring_message();
+			return;
+		}
 		if (m->h.type == TELEPHONY_EVT_PIN || m->h.type == TELEPHONY_EVT_PUK ||
 		    m->h.type == TELEPHONY_EVT_SIM_CODE) {
 			telephony_in(m);

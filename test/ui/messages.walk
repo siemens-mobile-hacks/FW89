@@ -150,6 +150,13 @@ expect messages/messages
 sms room
 shot empty-ru
 
+# One couldn't be saved for another reason.
+sms lost
+expect messages/messages+error
+shot lost-ru
+key soft_right
+expect messages/messages
+
 # What waits in the network's mailboxes is one notice, gone when nothing waits any more. A class 0
 # message is shown at once and is in no list.
 sms waiting:3,0,255,0

@@ -83,6 +83,7 @@ The tests run in this order; the first match decides (A0D9F1A4, reached from A0D
 | 1.34 | Space is free again and the bit was 0: RP-SMMA is sent and the bit is set | A0F00A42 | read |
 | 1.35 | The code that would answer FCS D3 with RP 22 is switched off by a flash constant | A0D9F5B4, A0D9F806, A0FF3684 | read |
 | 1.36 | Faulty RP messages are answered with RP-ERROR 81, 95, 96, 97 or 98 | A0E30704 | read |
+| 1.37 | A DELIVER is refused only when it ends inside a mandatory element. An address is cut at 20 digits (11 bytes) and a text at what is there | A0DA5566, A0E3580A, A0E358B0 | read |
 
 ### Message waiting
 
@@ -142,12 +143,13 @@ The argument is the DCS and at most 160 bytes of text (A0E29A74, read).
 | 2.16 | Errors 71 and 72 from the UI go out in FACILITY | A0DA268A | read |
 | 2.17 | Shown with sound event 0x10 and the light on, until dismissed. A running call does not refuse USSD | A05C1314 | read |
 | 2.18 | No time limit while the user reads a notify or types an answer | A0FF3B84–A0FF3C5C | read |
-| 2.19 | After any answer the phone waits 60 s for the network to release or go on | A0D42AC0 | read |
+| 2.19 | After any answer, and after the phone's own request, it waits 60 s for the network to answer, release or go on | A0D42AC0, A0DA227A | read |
 | 2.20 | During those 60 s a further request or notify by FACILITY in the same transaction is accepted | A0DA153A | read |
 | 2.21 | 60 s over: RELEASE COMPLETE without cause, the UI is told (0x211A) | A0DA1A32 | read |
 | 2.22 | FACILITY while a notify or request is still open: release with cause 98 | A0DA2594 | read |
 | 2.23 | The network releases while the user types: "USSD connection terminated. Reply not possible." | A066E98C, A066EBD2 | read |
 | 2.24 | Abort by the user: RELEASE COMPLETE without a component | A0DA1858 | read |
+| 2.25 | The phone's own request (operation 0x3B) is refused by a release with cause 29, or by reject 81/1: the text is unpacked and sent once more as operation 0x13 with an IA5String, and the 60 s start again. A second refusal is final | A0DA1898, A0E314E8, A0E3130E, A0E3167E | read |
 
 ### Answer text (also used for the phone's own requests)
 

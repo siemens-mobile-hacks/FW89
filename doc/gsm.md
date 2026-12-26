@@ -297,11 +297,17 @@ The values are [the stock's](hw/gsm-layer3.md). Host tests: `osmocom.mm`, `osmoc
 
 - **Failed location updates.** Three retries after 15 s each, then one search for all networks. After
   that the phone tries again on another cell or when T3212 ends. A call or SMS of the user also
-  starts a new attempt, but is itself refused; the stock keeps it waiting for the result.
+  starts a new attempt and waits for its result: it goes on after a success and ends with cause 21
+  otherwise. What is asked for during an update, or while a channel is set up or released, waits too.
 - **Refused areas.** Reject causes 12, 13 and 15 bar the area. 13 and 15 keep the TMSI, area and key.
 - **Without a cell** the phone rests 20 s between two searches of all bands. The stock's setting for
   60 s doesn't exist here.
-- **Refused areas are forgotten** every 12 hours, all at once.
+- **Refused areas are forgotten** every 12 hours, all at once, those for packet data as well.
+- **Known channels.** A start looks first on the channels where the last four networks were found, then on
+  all bands. They are kept in `/data/fw89var/telephony/1.ba`, written when the phone or GSM is switched off
+  and only if they changed: once or twice a day, never while the phone just runs. After a pulled battery
+  the older list serves. The stock saves its list at the same time. Host tests: `telephony.channels`,
+  `osmocom.network_search`; emulator test `network-choice`.
 - **A better network** is searched for after 2 minutes, then at the SIM's interval: the home network in
   its country, elsewhere the ones that the SIM's lists prefer there.
 - **Order.** Last network, its equivalents, home network, the SIM's lists, others. Cells of equivalent
@@ -399,6 +405,11 @@ ask for a second MM connection during speech.
   holds a second block for SAPI 3 behind a queued report; a newer report replaces an unsent one.
 - **Caller ID, DTMF, hold and resume** go through MNCC.
 - **Data and fax calls** are refused with cause 88, incompatible destination; the phone does not ring.
+- **END** frees the phone at once: DISCONNECT goes out, and the call is over for the user. The next number,
+  an emergency number too, sends RELEASE for the old call and uses the same channel. Without one the
+  timers below close the channel. What the network still says about the old call isn't taken for the
+  new one. The same holds for a call that was refused.
+- **A changed call.** The network's MODIFY is answered with MODIFY REJECT, cause 58, and the call goes on.
 - **No answer from the network.** The call ends 30 s after CALL PROCEEDING without ringing, unless the
   network says that it plays its own tones or an announcement. The call screen ends at the first
   timer; DISCONNECT, RELEASE and its one repeat go on without it. Timers:
@@ -641,8 +652,10 @@ the UI in [ui/README.md](ui/README.md#messages).
 - The validity period is the SIM's (EF-SMSP), or the longest; the saved copy has the same one. The
   message reference goes on from the SIM's EF-SMSS, or without one from the setting `sms_reference`.
 - The IMEISV has FW89's own version, major and minor, as its two digits (`platform/version.h`).
-- An incoming text is stored before it is acknowledged; a full store answers "memory capacity
-  exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. The first
+- An incoming text is stored before it is acknowledged; a full mailbox answers "memory capacity
+  exceeded", which `telephony_sms_held` and `TELEPHONY_EVT_SMS` with the id 0 tell the UI. Any other
+  failure, a full `/data` too, answers cause 111 and the network sends the text again.
+  `TELEPHONY_EVT_SMS_LOST` tells the UI once, and not again before a message was saved. The first
   delete that makes room is reported to the network (RP-SMMA, `osmo_l23_sms_memory_available`) as soon
   as there is service, and the network then sends what it held back. An alphanumeric sender is a display name and can't be replied to.
 - A long message is told (`TELEPHONY_EVT_SMS`) once, when its last part is here, as on the stock. Of one whose
@@ -659,8 +672,10 @@ the UI in [ui/README.md](ui/README.md#messages).
 
 ## USSD
 
-The phone's own requests go out as the user typed them, with a limit of 30 s for the answer. What the
-network starts is answered in `port/inproc/l23_ussd.c`, as the [stock](hw/stock-sms-ussd.md) does
+The phone's own requests go out as the user typed them, with a limit of 60 s for the answer. A network
+that knows only the USSD of phase 1 (it releases with cause 29 or rejects the operation as unknown) gets
+the same code once more in that form, in a new transaction and with another 60 s. What the network
+starts is answered in `port/inproc/l23_ussd.c`, as the [stock](hw/stock-sms-ussd.md) does
 (host tests `osmocom.ussd`, `telephony.ussd`, `ui.ussd`):
 
 - A **notification** is confirmed at once and shown. A **request** waits for the user without a
@@ -682,9 +697,9 @@ work for seconds (host tests `platform.test_stk`, `osmocom.sms_rp`, `telephony.t
 
 - **Profile:** a phase 2+ card gets TERMINAL PROFILE once after each start, also after a reset that
   [repaired a lost answer](hw/sim.md). It names only what is done: the menu, texts, polls and messages
-  for the card. No call control.
+  for the card, and REFRESH. No call control.
 - **Commands:** 91 xx after any command leads to FETCH. SET UP MENU, DISPLAY TEXT, MORE TIME, POLL
-  INTERVAL and POLLING OFF are done, any other is refused, and each gets one TERMINAL RESPONSE. After 32
+  INTERVAL, POLLING OFF and REFRESH are done, any other is refused, and each gets one TERMINAL RESPONSE. After 32
   in a row the rest waits for the card's next answer. The menu is kept for the SIM menu app. A text
   outside the menu is shown like a class 0 message, from "SIM", and answered at once.
 - **Polls:** STATUS goes out only while a card asks for it, every 5 to 255 s as it asks. The stock polls
@@ -693,7 +708,11 @@ work for seconds (host tests `platform.test_stk`, `osmocom.sms_rp`, `telephony.t
   goes to the card in an ENVELOPE and is neither stored nor shown. The network's answer waits for the
   card's: RP-ACK or RP-ERROR, with its data in an SMS-DELIVER-REPORT. Without the service it is an
   ordinary message.
-- REFRESH isn't done: files that the card changes by itself count from the next start of the card on.
+- **REFRESH** tells that the card's files changed, by an operator's update for example. For the kinds 0 to 3
+  the phone leaves the network, reads the whole card again and registers, a few seconds without service. The card
+  isn't reset, so nobody is asked for a PIN and no try is used. It waits for a card that is still being
+  read. During a call it is refused (20 02), as in the stock. A reset (kind 4) is
+  [not done](stock-differences.md).
 
 ## Cell broadcast
 
@@ -882,7 +901,14 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   SIM is of interest too.
 - **SIM Toolkit:** the SIM's menu opens as before. With a card that asks for it, the log says
   `telephony: SIM polls every … s`. An operator's update of the SIM over SMS arrives without a message
-  on the screen.
+  on the screen. If the card then asks for it (REFRESH), the phone is without service for a few seconds and
+  registers again, without asking for the PIN.
+- **END and the next call.** A second number dialled right after END connects, also when the first network
+  answer was still missing.
+- **USSD on an old network:** a code that the network knows gets its answer, if need be after a second or two
+  more.
+- **The first search after switching on** at the same place takes seconds. The log of the switch-off before
+  has `telephony: channel list saved 0`, unless the list was the same.
 - **The operator's name** on the home screen is the one the stock firmware shows with the same SIM,
   at home and, if possible, abroad, with the provider's name below it where the stock has it.
 - **Tones after a pause.** A contact with `p` and an extension reaches it: a call centre's menu takes the digits

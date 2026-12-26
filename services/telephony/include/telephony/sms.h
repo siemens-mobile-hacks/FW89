@@ -7,7 +7,8 @@
 /* TELEPHONY_EVT_SMS on BUS_TOPIC_TELEPHONY carries the changed uint32_t id.
  * Read the current list on open and on notifications. Newest first. The id 0 tells that
  * something beside the list changed: telephony_sms_held(), telephony_sms_waiting() or
- * telephony_sms_flash(). */
+ * telephony_sms_flash(). TELEPHONY_EVT_SMS_LOST: a message that came couldn't be saved, though the
+ * mailbox isn't full. Told once, until another is saved. */
 /* A message was refused for lack of room, and nothing was deleted since. */
 bool telephony_sms_held(void);
 

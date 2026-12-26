@@ -1844,3 +1844,31 @@ minutes. [gsm.md](gsm.md#messages)
 
 A new event in a full calendar offers to delete those that are over; repeating ones stay. Nothing is deleted
 without that answer. [ui/README.md](ui/README.md#organizer-apps)
+
+## D197. END frees the phone before the network has released the call
+
+A call is over for the user with the DISCONNECT, as in the stock, and the next number goes out on the same
+channel. Waiting for the network's RELEASE took up to 90 s with one that doesn't answer, and kept an
+emergency number waiting too. What still comes for the old call is told apart by its reference.
+[gsm.md](gsm.md#calls-and-ciphering)
+
+## D198. The networks' channels are written only when GSM or the phone goes off
+
+They shorten the next start's search, but change with almost every cell. So they stay in RAM until the radio is
+off, and are written only if they differ from the file: once or twice a day at most, and never on the radio's
+thread. A pulled battery costs one longer search. Four networks are kept, the stock keeps one.
+[gsm.md](gsm.md#registering-and-choosing-a-network)
+
+## D199. The SIM's REFRESH reads the whole card again, without a reset
+
+For kinds 0 to 3 the phone leaves the network, reads all files and registers. Reading only the files that
+the card names would need a second way through every file, for an event that comes a few times in a
+card's life. A reset (kind 4) is refused: it needs the PIN again, and no PIN try may be used that the user
+didn't type. [gsm.md](gsm.md#sim-toolkit)
+
+## D200. Only a full mailbox is "memory capacity exceeded"
+
+That cause makes the network hold back every message until the phone reports room, which only a delete
+does. Any other failure is a passing one (111): the network sends the message again, and the user is told
+once, not at each repeat. A message is refused for its form only if it is cut off inside a mandatory element.
+[sms-dat.md](sms-dat.md)

@@ -1535,6 +1535,9 @@ static void wind_down(const char *reason, bool restart) {
 	if (P.bus && powerd_music_save(P.bus, MUSIC_SAVE_MS) < 0)
 		say("music queue not saved yet, going on");
 	save_gauge();
+#ifdef FW89_TELEPHONY
+	telephony_channels_keep();
+#endif
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		say("charge log and settings not all written");
 	watchdog_beat(P.wdt);

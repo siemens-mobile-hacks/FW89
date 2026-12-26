@@ -20,7 +20,7 @@
 
 static l23_sms_receive_fn receive;
 static l23_sms_result_fn result;
-static unsigned submitted, room_notices, held_notices;
+static unsigned submitted, room_notices, held_notices, lost_notices;
 static bool tx, radio;
 static struct siegsm_sms_data last;
 
@@ -222,6 +222,9 @@ static void outside(void) {
 	assert(!deliver_text("alone", 3));
 	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "alone"));
 	assert(telephony_sms_get(1, &m) == -ENOENT && !telephony_sms_delete(m.id));
+	telephony_sms_publish((struct bus *)&m); /* the open lists read it again */
+	assert(held_notices == 1);
+	held_notices = 0;
 }
 
 static void packed_sender(void) {
@@ -291,7 +294,13 @@ int telephony_status(struct telephony_status *s) {
 }
 
 int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *data, size_t len) {
-	assert(b && topic == BUS_TOPIC_TELEPHONY && type == TELEPHONY_EVT_SMS && data && len == 4);
+	assert(b && topic == BUS_TOPIC_TELEPHONY);
+	if (type == TELEPHONY_EVT_SMS_LOST) {
+		assert(!data && !len);
+		lost_notices++;
+		return 0;
+	}
+	assert(type == TELEPHONY_EVT_SMS && data && len == 4);
 	notifications++;
 	held_notices += !*(const uint32_t *)data;
 	if (*(const uint32_t *)data) {
@@ -407,7 +416,7 @@ static void first(void) {
 	        0x62, 0x21, 0x61, 0x21, 0x30, 0x40, 0,
 	        0x62, 0x21, 0x61, 0x21, 0x30, 0x50, 0, 0,
 	        7, 0, 4, 2, 0xab, 0xcd}; /* TP-PI, PID, DCS, UDL, two bytes */
-	assert(receive(sca, sizeof(sca), report, sizeof(report) - 1) == -EINVAL);
+	assert(receive(sca, sizeof(sca), report, 20) == -EINVAL);
 	assert(!receive(sca, sizeof(sca), report, sizeof(report)));
 	assert(rename(SMS_DAT_PATH, SMS_DAT_PATH ".tmp") == 0);
 }
@@ -677,6 +686,106 @@ static void beside_the_list(void) {
 	held_notices = told;
 }
 
+/* Another program (Files, a PC over USB) changes the file: a slot emptied, one filled. */
+static void rewrite(unsigned empty, unsigned fill, const char *text) {
+	struct telephony_sms msg = {.state = TELEPHONY_SMS_INBOX, .time = 5, .number = "77"};
+	static struct sms_dat dat;
+	FILE *f = fopen(SMS_DAT_PATH, "rb+");
+	assert(f && fread(&dat, sizeof(dat), 1, f) == 1);
+	if (empty < SMS_DAT_SLOTS)
+		sms_dat_clear(dat.slots[empty]);
+	strcpy(msg.text, text);
+	assert(!sms_dat_encode(dat.slots[fill], &msg));
+	rewind(f);
+	assert(fwrite(&dat, sizeof(dat), 1, f) == 1 && !fclose(f));
+}
+
+/* What the user does with a message works on, and the lists are told to read it again. */
+static void changed_outside(void) {
+	struct telephony_sms m;
+	unsigned before = messages(), told = held_notices;
+	struct bus *bus = (struct bus *)&m;
+	uint32_t id, ticket;
+
+	assert(!before);
+	assert(!deliver_text("one", 1) && !deliver_text("two", 2) && !deliver_text("three", 3));
+	telephony_sms_publish(bus);
+	assert(!telephony_sms_get(0, &m) && !strcmp(m.text, "three") && m.unread);
+	rewrite(SMS_DAT_SLOTS, 50, "out");
+	assert(!telephony_sms_read(m.id) && messages() == 4);
+	telephony_sms_publish(bus);
+	assert(held_notices == told + 1);
+
+	assert(!telephony_sms_get(0, &m));
+	while (strcmp(m.text, "two"))
+		assert(!telephony_sms_delete(m.id) && !telephony_sms_get(0, &m));
+	id = m.id;
+	rewrite(SMS_DAT_SLOTS, 51, "more");
+	assert(!telephony_sms_delete(id));
+	for (unsigned i = 0; i < messages(); i++)
+		assert(!telephony_sms_get(i, &m) && strcmp(m.text, "two"));
+
+	/* The message itself is gone: nothing else is deleted in its place. */
+	assert(!deliver_text("mine", 4) && !telephony_sms_get(0, &m) && !strcmp(m.text, "mine"));
+	id = m.id;
+	unsigned at = 0;
+	static struct sms_dat dat;
+	FILE *f = fopen(SMS_DAT_PATH, "rb");
+	assert(f && fread(&dat, sizeof(dat), 1, f) == 1 && !fclose(f));
+	struct sms_parts parts;
+	while (sms_dat_decode(dat.slots[at], &m, &parts) || strcmp(m.text, "mine"))
+		at++;
+	rewrite(at, at, "other");
+	unsigned count = messages();
+	assert(telephony_sms_delete(id) == -ENOENT && messages() == count);
+
+	/* The list, a copy to the SIM and a new message. */
+	rewrite(SMS_DAT_SLOTS, 53, "listed");
+	rewrite(at, 54, "listed too");
+	assert(messages() == count + 1);
+	assert(!deliver_text("card", 9) && !telephony_sms_get(0, &m) && !strcmp(m.text, "card"));
+	id = m.id;
+	rewrite(SMS_DAT_SLOTS, 55, "again");
+	assert(!telephony_sms_sim_copy(id, &ticket));
+	tx = radio = true;
+	assert(!telephony_sms_send("+1001", "test", &id));
+	rewrite(SMS_DAT_SLOTS, 56, "while it is sent");
+	result(id, 0);
+	assert(!telephony_sms_get(0, &m));
+	bool sent = false;
+	for (unsigned i = 0; !telephony_sms_get(i, &m); i++)
+		sent |= !strcmp(m.text, "test") && m.state == TELEPHONY_SMS_SENT;
+	assert(sent);
+	rewrite(SMS_DAT_SLOTS, 57, "before a send");
+	assert(!telephony_sms_send("+1001", "last", &id));
+	result(id, 0);
+	assert(!telephony_sms_get(0, &m) && m.id == id && m.state == TELEPHONY_SMS_SENT);
+	while (!telephony_sms_get(0, &m))
+		assert(!telephony_sms_delete(m.id));
+	telephony_sms_publish(bus);
+	held_notices = told;
+}
+
+/* A passing error: told once, the network isn't told of room, and the next message gets through. */
+static void unsaved(void) {
+	struct telephony_sms m;
+	struct bus *bus = (struct bus *)&m;
+
+	assert(!deliver_text("kept", 1));
+	assert(!chmod(SMS_FOLDER, 0500));
+	assert(deliver_text("lost", 2) < 0 && deliver_text("lost", 2) != -ENOSPC);
+	telephony_sms_publish(bus);
+	telephony_sms_publish(bus);
+	assert(lost_notices == 1 && !telephony_sms_held());
+	assert(!chmod(SMS_FOLDER, 0700));
+	assert(!deliver_text("next", 3) && !telephony_sms_get(0, &m) && !strcmp(m.text, "next"));
+	unsigned room_before = room_notices;
+	while (!telephony_sms_get(0, &m))
+		assert(!telephony_sms_delete(m.id));
+	telephony_sms_publish(bus);
+	assert(room_notices == room_before && lost_notices == 1);
+}
+
 static void reports(void) {
 	const uint8_t sca[] = {0x91, 0x21, 0x43};
 	uint8_t pdu[] = {2, 0, 4, 0x91, 0x01, 0x10,
@@ -703,9 +812,6 @@ static void reports(void) {
 	}
 	for (unsigned n = 0; n < sizeof(pdu) - 1; n++)
 		assert(receive(sca, sizeof(sca), pdu, n) < 0);
-	pdu[21] = 4;
-	assert(receive(sca, sizeof(sca), pdu, sizeof(pdu)) == -EINVAL);
-	pdu[21] = 0;
 	const uint8_t statuses[] = {0, 0x21, 0x40, 0x60, 1, 2};
 	const uint8_t states[] = {TELEPHONY_SMS_DELIVERED, TELEPHONY_SMS_REPORT_PENDING,
 	        TELEPHONY_SMS_REPORT_FAILED, TELEPHONY_SMS_REPORT_FAILED,
@@ -838,6 +944,9 @@ int main(void) {
 	replacing();
 	beside_the_list();
 	reports();
+	changed_outside();
+	if (geteuid()) /* root writes everywhere */
+		unsaved();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);
 	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)

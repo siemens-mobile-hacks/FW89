@@ -60,7 +60,9 @@ TP-PID or coding. Only the display is lossy:
 - The sender's semi-octets 10–14 show as * # a b c. A withheld sender and an empty text are shown as
   such.
 
-A malformed TPDU gets RP cause 95. What a message is for decides over its text, as in the
+Only a TPDU that ends inside a mandatory element is refused, with RP cause 111. Everything else is stored as
+far as it goes, as in the stock: a text shorter than its length says, an address of more than 20 digits, a
+damaged user data header, a status report that ends after its mandatory part. What a message is for decides over its text, as in the
 [stock](hw/stock-sms-ussd.md) (`sms_sort.c`; test `telephony.sms_sort`):
 
 - **Type 0** (TP-PID 40 hex) is acknowledged and dropped (TS 23.040 9.2.3.9).
@@ -75,8 +77,9 @@ A malformed TPDU gets RP cause 95. What a message is for decides over its text, 
   replace each other.
 - Messages for application ports, WAP push and SIM data that no card takes are stored as they come.
 
-When a message can't be stored the network gets RP cause 22, "memory capacity exceeded", and holds
-messages back. After the next delete that frees a slot, or any delete from a completely full mailbox,
+When all slots are taken the network gets RP cause 22, "memory capacity exceeded", and holds
+messages back. When a message can't be written for another reason, such as a full `/data`, it gets cause
+111 and sends the message again; the user is told once until a message is saved again. After the next delete that frees a slot, or any delete from a completely full mailbox,
 FW89 sends RP-SMMA once the phone is registered; a failed one is repeated once, 30 s later (TS
 24.011's TRAM).
 

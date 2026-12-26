@@ -96,6 +96,7 @@
 #include <telephony/network.h>
 
 #include <siegsm/l1.h>
+#include "channels.h"
 #include "config.h"
 #include "diag.h"
 #include "network.h"
@@ -107,7 +108,8 @@ int osmo_both_main(int argc, char **argv);
 #define CONFIG FW89_VAR_TELEPHONY "/" APP ".cfg"
 /* Where the configuration goes when /data is read-only (an S75 whose flash FW89 can't write). */
 #define CONFIG_TMP "/tmp/" APP ".cfg"
-static const char *config_path = CONFIG;
+static const char config_kept[] = CONFIG;
+static const char *config_path = config_kept;
 #define STACK_SIZE 16384
 /* Above the UI (100) and the apps: the stack answers a block's request within ten frames (46 ms),
  * and a page's rendering or a TLS handshake in an app must not take that time from it (traced:
@@ -705,6 +707,11 @@ static uint64_t dsp_retry_ms;
 static atomic_bool dsp_retry_off; /* the radio was switched by hand: not tried again */
 static atomic_bool switched_off;  /* telephony_radio_off() */
 
+void telephony_channels_keep(void) {
+	if (config_path == config_kept)
+		(void)telephony_channels_save(TELEPHONY_CHANNELS);
+}
+
 int telephony_radio_user(bool on) {
 	int ret;
 
@@ -718,6 +725,8 @@ int telephony_radio_user(bool on) {
 	atomic_store(&dsp_retry_off, true);
 	telephony_status_user_off(!on);
 	ret = l1_radio_set(on);
+	if (!on)
+		telephony_channels_keep();
 	/* Off holds even without a layer: it is down already. */
 	return on && ret != 0 ? -ENETDOWN : 0;
 }
@@ -933,6 +942,7 @@ int telephony_start(void) {
 		telephony_status_start(true);
 		goto out;
 	}
+	telephony_channels_recover(TELEPHONY_CHANNELS);
 	telephony_network_start(config_path);
 	stack_pid = getpid();
 	osmo_port_set_exit_hook(app_exited);

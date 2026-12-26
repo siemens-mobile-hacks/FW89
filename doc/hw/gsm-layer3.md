@@ -83,6 +83,8 @@ values are in the table A1000888.
 | Reject causes 13 and 15 | the area goes to the roaming list and another one is looked for. TMSI, area and key are kept, only the update status changes | A0DA73E4, A0DA7356, A0CE9594 |
 | Reject causes 11 and 12 | TMSI, area and key are deleted too | A0DA73E4, A0CE9594 |
 | Switch-off | the IMSI detach gets up to **5 s** | A0DA6E00 |
+| A request for a connection meanwhile | stays in MM's queue while an update runs or a channel is set up or released, and is taken up in the next state that has a use for it. After given-up attempts it starts an update itself and waits for the result | A0E38140, A0E38228, A0E3771E, A0E38268, state tables from A10010EC |
+| A request while the network still has to release the channel | refused, once RR has released it | A0E37BDE, A0E38344 |
 | T3212 | runs in steps of 6 minutes | A0DA65C8 |
 | First start of T3212 | a random number of steps from 1 to the cell's value | A0DA6666 |
 | Another value in a new cell | the rest modulo the new value; the whole value when that is 0 | A0D442E4 |
@@ -94,6 +96,7 @@ values are in the table A1000888.
 | Bands searched | GSM 850, 900, 1800 and 1900, limited to those that the phone's band mask allows | A0FED0BC, A0CE5584, A0E3B938 |
 | Search without a result | a pause of **20 s**, or **60 s** with the power-save search setting, before the next one | A0DA769C, A0D444AE, A0D4435C, A0D443AA |
 | Lists of refused areas | both cleared every **43200 s** (12 h), counted from the start or the SIM's removal | A0D4345A, A0D434B0 |
+| Known channels | the channel list of the present network is written to EEPROM block 0x13A2 (0x98 bytes) at radio off, and the next start looks there first | A0E3A59C, A0E3B014, A0E3B0C8 |
 | Search for a better network | automatic selection only; first after **120 s**, then every *n* × 6 minutes with *n* from the SIM. Above 80 *n* becomes 10; 0 means never | A0DA7C6A, A0CE934C, A0E398E6 |
 | What is better | in the home country the home network; elsewhere an entry of the user's or operator's list for the same country before the present network's, unless forbidden | A0DA7B04 |
 | Same country | the same MCC, or both in the North American range | A0CE4E72 |
@@ -322,6 +325,9 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | Subject | What the stock does | Addresses |
 |---|---|---|
 | T310 | **30 s** from CALL PROCEEDING to ALERTING, not started when the last progress description is 1, 2 or 64 (the network's own tones); PROGRESS stops it | A0EFFEAC, A0E2A4C8, A0F002F6, A0F0058A |
+| END by the user | the call is over for the user with the DISCONNECT; the next SETUP doesn't wait for the network's RELEASE | A0E2B0E0, A0E06966, A0EF2CD8, A0D9D9C4 |
+| A refused offer | its entry is freed with the RELEASE COMPLETE that refuses it | A0CE6802, A0D36452, A0E2D260 |
+| MODIFY from the network | handed to the call process; the call stays active and nothing is sent. The builder of a MODIFY REJECT has no caller | A0E2A7DE, A0E2CDF4 |
 | No answer to SETUP | RELEASE COMPLETE with cause **102** | A0E2B1E4 |
 | No answer to DISCONNECT | RELEASE, with the stored cause or **102** | A0E2AA7E |
 | No answer to RELEASE | repeated once after **30 s** (T308); after another 30 s the call is dropped | A0E2AA7E |
