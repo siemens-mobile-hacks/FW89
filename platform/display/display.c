@@ -257,6 +257,12 @@ static void idle_apply(void) {
 		hal_log(HAL_LOG_WARN, "display: panel %s: %d", st.idle_wanted ? "idle" : "wake", ret);
 }
 
+static bool wait_transfer(void) {
+	for (unsigned int ms = 0; ms < IDLE_WAIT_MS && hal_dif_busy(); ms++)
+		hal_msleep(1);
+	return !hal_dif_busy();
+}
+
 /*
  * Lit or dark. The commands wait for a transfer that runs, and a flush waits for them, so nothing
  * drawn meanwhile is lost. If the bus stays busy, the next flush changes the mode. False: the mode
@@ -268,9 +274,7 @@ static bool set_idle(bool idle) {
 	hal_mutex_lock(&st.panel_lock);
 	st.idle_wanted = idle;
 	if (st.idle != idle) {
-		for (unsigned int ms = 0; ms < IDLE_WAIT_MS && hal_dif_busy(); ms++)
-			hal_msleep(1);
-		if (!hal_dif_busy())
+		if (wait_transfer())
 			idle_apply();
 	}
 	bool done = st.idle == idle;
@@ -317,7 +321,7 @@ static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt 
 	if (!st.ready)
 		return -ENODEV;
 	hal_mutex_lock(&st.panel_lock);
-	int ret = flush_locked(x1, y1, x2, y2, px, fmt, done, arg);
+	int ret = st.off ? -ENODEV : flush_locked(x1, y1, x2, y2, px, fmt, done, arg);
 	hal_mutex_unlock(&st.panel_lock);
 	return ret;
 }
@@ -407,8 +411,14 @@ int display_sleep(bool sleep) {
 int display_off(void) {
 	if (!st.ready || st.off)
 		return -ENODEV;
+	/* The power goes next, whatever holds the lock or the bus. */
+	bool locked = hal_mutex_timedlock(&st.panel_lock, IDLE_WAIT_MS);
 	st.off = true;
-	return PANEL->off ? PANEL->off() : PANEL->sleep(true);
+	wait_transfer();
+	int ret = PANEL->off ? PANEL->off() : PANEL->sleep(true);
+	if (locked)
+		hal_mutex_unlock(&st.panel_lock);
+	return ret;
 }
 
 static unsigned int scaled(unsigned int pwm, unsigned int cut) {
