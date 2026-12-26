@@ -290,6 +290,8 @@ says once a start that `/data` is read-only, and `statfs` has 1 in `f_fsid.val[1
   NuttX patch 0007 leaves this to the file system.
 - **`statfs` counts 1 KiB blocks** and estimates the file data that still fits, after the driver's
   reserves. Metadata, fragmentation and index limits can reduce what one write fits.
+  On the stock's volumes the reserves include 3/4 of the stock's own (about 300 KiB on the EL71's
+  FFS_0): the stock stops, or logs an error, with less.
   `sieffs_obex_space` gives the stock's own calculation.
 - **A full `/data` can always delete.** Every other write leaves room for the directory record a
   delete writes, or is refused with `ENOSPC`. On a fragmented full volume, writes are therefore
