@@ -269,15 +269,16 @@ been seen.
 On the packet channel layer 1 measures the serving cell and the neighbours in turn, one carrier a frame, as
 [the stock does](hw/gsm-l1.md#another-cell-during-a-packet-transfer-on-el71), and reports the means every
 52-multiframe. The comparison runs about once a second, only with neighbours whose system information was
-read in idle. After 5 s of a better cell (CELL_RESELECT_HYSTERESIS counts for every cell while the packet
+read in idle. The idle frames of the channel read the neighbours' BSICs, as in a call: a neighbour with
+another BSIC than in idle, or not found in three searches, is no candidate, and a changed one is read again
+after the transfer. After 5 s of a better cell (CELL_RESELECT_HYSTERESIS counts for every cell while the packet
 service is READY), or of the serving cell's C1 below zero, the phone leaves the channel and selects the
 cell. The packets waiting go on there after the cell or routing area update. A network that moves its phones
 itself (NETWORK_CONTROL_ORDER 2) is left only after 10 s of C1 below zero. The new cell's system information
 is read before the phone camps on it, so a wrong neighbour costs an interruption and nothing else.
 
-Not done: the neighbours' BSICs aren't checked during the transfer, and there are no PACKET CELL CHANGE
-NOTIFICATION, PACKET CELL CHANGE ORDER or packet measurement reports. Host tests: `osmocom.network_search`,
-`platform.test_l1_tx_orders`.
+Not done: PACKET CELL CHANGE NOTIFICATION, PACKET CELL CHANGE ORDER and packet measurement reports. Host
+tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
 
 ### The timing advance during a transfer
 
@@ -706,7 +707,8 @@ still use the reserve up; a small request then fails as without it. Tests:
   lines come at most once a minute and sum up.
 - `telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13 blocks=63 …
   tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`, and `pdch end …` at the
-  release: lost blocks and late or refused transmissions.
+  release: lost blocks and late or refused transmissions, and last `neighbours=<searches that read a
+  BSIC>/<all>`.
 - `telephony: tch tn <n> tsc <n> tch_mode <n>` at an assignment, `telephony: tch end
   facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>
   neighbours=<searches that read a BSIC>/<all>` at the release,
@@ -848,6 +850,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **A transfer on the move.** A download of ten minutes in a car or train goes on after a pause of some
   seconds at each change of cell. The log has `Leaving ARFCN … during a packet transfer: better cell` (cell
   selection messages on), and not back and forth between two cells within 15 s.
+- **Neighbours during a transfer.** In a town, `telephony: pdch end` after a download of a minute has
+  `neighbours=` with the first number above 0. `lost=` stays as low against `read=`, and the download as fast,
+  as where no other cell is in reach.
 - **Timing advance from the PTCCH.** Only on a network that uses it: the log has `telephony: gprs ta index`
   with a number, and at the transfer's end `ptcch=A/B` counts the advances received and the bursts sent, about
   equal and one for every 2 s.

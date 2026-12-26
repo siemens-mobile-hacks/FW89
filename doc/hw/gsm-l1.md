@@ -768,6 +768,8 @@ own bursts are left.
   looks for the FCCH each time, so that a cell takes up to 13 idle frames, 1.6 s, and all six 9.4 s.
 - After an SCH that couldn't be read the rest of the 11 windows is used before the cell counts as
   not found.
+- A search that can't have an idle frame (a change of frequency or of the channel is under way) starts
+  its 11 windows again.
 - Requests of the upper layers wait during the long frame, one frame at most.
 - On an SDCCH nothing is searched: those connections are short, and the BSICs read in idle mode are
   used there.
@@ -928,8 +930,24 @@ A0B1CEA4: up to five lists, the first with the serving carrier alone). The resul
 192) goes into a sum and a count for each carrier (A0B1CC00), so blocks sent or received don't interrupt the
 measurements.
 
-**Identity.** The idle frames of the 26-multiframe also search a neighbour's FCCH and SCH (A0BAF70C,
-A0B160F8). What they don't need is the [interference](#the-packet-channels-quality-reports-on-el71)'s.
+**Identity.** Frame 25 of each 26-multiframe searches a neighbour's FCCH and SCH the way
+[a call](#neighbours-during-a-call-on-el71) does:
+
+* A0BAF70C calls the same A0B160F8 as the call's A0BADF32, with the timeslot of the packet assignment. The
+  steps, the lengths of the two frames, the DSP's words and the limits are therefore the call's. A search
+  that goes on over a change of the timeslot moves its window by 1250 ticks a timeslot (A0B15CB6).
+* The packet channel's prepare schedule (A0C814B8, period 104, run by A0B1A998) has A0BAF70C at its positions
+  22, 48, 74 and 100, three frames before the idle frame. The position after each of them is the only one of a
+  block without the monitor (A0B1DC5E): the frame before the idle one, which is cut, keeps the receive and the
+  transmit alone, whether a search runs or not. At 10, 36, 62 and 88 A0BAF732 has frame 12, for the PTCCH or
+  the interference, never for a search.
+* A0B160F8 returns 1 when the frame is the search's. Only at 0, also while it waits for the SCH, does A0BAF70C
+  give frame 25 to the [interference](#the-packet-channels-quality-reports-on-el71).
+
+**FW89** searches the packet channel's frame 25 with the code of a call and the same choices. The interference
+has frame 12 and the one frame 25 in which a search waits for the SCH. No search runs while the channel starts, ends
+or changes; one that a new channel cuts off starts again there. The block before a search is read at the
+middle of the long frame if it wasn't decoded at its start, in time for the uplink request with its USF.
 
 **Choice.** A0E0D5D4 runs every 216 frames, about a second (timer message 0x35):
 
