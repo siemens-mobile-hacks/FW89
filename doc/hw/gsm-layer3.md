@@ -41,3 +41,4 @@ it when the connection ends.
 | Search for a better network | automatic selection only; first after **120 s**, then every *n* × 6 minutes with *n* from the SIM. Above 80 *n* becomes 10; 0 means never | A0DA7C6A, A0CE934C, A0E398E6 |
 | What is better | in the home country the home network; elsewhere an entry of the user's or operator's list for the same country before the present network's, unless forbidden | A0DA7B04 |
 | Same country | the same MCC, or both in the North American range | plmn_is_same_country |
+| No last network | the candidates start with the home network | A0CE8856 |
