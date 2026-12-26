@@ -8,9 +8,11 @@
 
 #include <board.h>
 #include <hal/adc.h>
+#include <hal/adc_burst.h>
 #include <hal/charge_tick.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/tpu.h>
 #include <hal/wdt.h>
 #include <platform/console.h>
 #include <platform/display.h>
@@ -67,6 +69,9 @@ int power_init(void) {
 	if (ret < 0)
 		return ret;
 	load_calibration();
+	ret = hal_adc_burst_start(fw89_board()->adc_battery);
+	if (ret < 0)
+		return ret;
 	hal_mutex_init(&ntc_lock);
 	initialized = true;
 	return 0;
@@ -142,13 +147,23 @@ int power_battery_read(struct power_battery *bat) {
 	if (!initialized)
 		return -EINVAL;
 
+	bool burst = hal_tpu_transmitting();
 	int ret = hal_adc_measure(fw89_board()->adc_battery, &bat->normal, &bat->inverted);
 	if (ret < 0)
 		return ret;
+	bat->burst = burst || hal_tpu_transmitting();
 	bat->calibrated = cal.found;
 	bat->mv = power_battery_mv(bat->normal, bat->inverted, &cal);
 	bat->mv_nominal = power_battery_mv_nominal(bat->normal, bat->inverted);
 	return 0;
+}
+
+unsigned int power_battery_burst_low(int *mv) {
+	uint16_t normal, inverted;
+	unsigned int n = initialized ? hal_adc_burst_take(&normal, &inverted) : 0;
+	if (n)
+		*mv = power_battery_mv(normal, inverted, &cal);
+	return n;
 }
 
 unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,

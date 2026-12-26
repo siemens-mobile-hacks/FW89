@@ -26,6 +26,9 @@
    its frame; 0 none. A window runs from the frame after its publishing, and again until the next. */
 static volatile uint32_t tx_next, tx_now;
 
+static hal_irq_handler_t burst_handler;
+static bool clocked;
+
 static volatile uint32_t late_frame, late_mid, late_commit;
 static volatile uint32_t first_late_mid;
 
@@ -57,6 +60,8 @@ void hal_tpu_init(uint32_t ticks) {
 	TPU_INT(0) = 0;
 	TPU_SRC(1) = MOD_SRC_CLRR;
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	TPU_GP_SRC(0) = MOD_SRC_CLRR | (burst_handler ? MOD_SRC_SRE : 0);
+	clocked = true;
 }
 
 void hal_tpu_strobe_low(void) {
@@ -240,6 +245,25 @@ int hal_tpu_mid_irq_attach(hal_irq_handler_t handler, void *arg, unsigned int pr
 	if (ret < 0)
 		return ret;
 	return hal_irq_set_prio(VIC_TPU_INT1_IRQ, priority);
+}
+
+static void on_burst(int irq, void *arg) {
+	TPU_GP_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	burst_handler(irq, arg);
+}
+
+int hal_tpu_burst_irq_attach(hal_irq_handler_t handler) {
+	if (handler == NULL)
+		return -EINVAL;
+	burst_handler = handler;
+	int ret = hal_irq_attach(VIC_TPU_INT_GP0_IRQ, on_burst, NULL);
+
+	if (ret < 0)
+		return ret;
+	if (clocked)
+		TPU_GP_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	hal_irq_enable(VIC_TPU_INT_GP0_IRQ);
+	return 0;
 }
 
 void hal_tpu_mid_irq_tick(uint32_t tick) {

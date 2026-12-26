@@ -80,6 +80,7 @@ static struct {
 	uint8_t start;
 	enum power_charger charger;
 	int fake_mv;      /* 0: off */
+	bool raw_rested;  /* the gauge's last reading was a conversion between transmit bursts */
 	int fake_charger; /* 0: off, else enum power_charger */
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
@@ -206,8 +207,10 @@ static int read_mv(int *raw) {
 		return 0;
 	}
 	int ret = power_battery_read(&b);
-	if (ret == 0)
+	if (ret == 0) {
 		*raw = b.mv;
+		P.raw_rested = !b.burst;
+	}
 	/* The session's first readings with their ADC codes: a bad one after a reset (the owner's
 	   3600 mV after a watchdog switch-off) can then be told from a conversion fault. */
 	if (P.start_reads < GAUGE_WINDOW) {
@@ -244,6 +247,7 @@ static void publish_battery(bool changed) {
 /* While a charger powers the phone the gauge reads the AMC cycle's L, as the stock's GetAkku(0, 6)
    (battery.md fact 40); before the first cycle, and else, a reading of its own. */
 static int gauge_reading(int *raw) {
+	P.raw_rested = false;
 	if (policy_reads_cycle(P.charger, P.chg.state, P.chg.reason)) {
 		pthread_mutex_lock(&A.lock);
 		bool have = A.have;
@@ -293,6 +297,15 @@ static void sample(uint32_t now) {
 	b.charge = P.chg.state;
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
+	int sag = 0;
+	/* A reading taken in a burst can't say how the battery is between them: the next one will. */
+	if (P.raw_rested || b.charging) {
+		unsigned int bursts = power_battery_burst_low(&sag);
+		uint32_t off = bursts && P.raw_rested ? policy_collapse(&P.pol, &P.gauge, &b, sag, raw) : 0;
+		if (off)
+			say("battery collapses in transmit bursts: low=%d of %u high=%d", sag, bursts, raw);
+		act |= off;
+	}
 	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
 	if (raw >= 0)
 		b.percent = (uint8_t)shown_percent(&b, now);

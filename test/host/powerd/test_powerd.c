@@ -711,6 +711,43 @@ static void test_fault_discharge(void) {
 	CHECK(policy_tick(&p, t + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN);
 }
 
+/* The battery collapses in transmit bursts (doc/hw/battery.md fact 46): off at once, both limits needed,
+   never with a supply that charges. */
+static void test_collapse(void) {
+	static const struct {
+		int low, high;
+		bool off;
+	} v[] = {{3050, 3509, true}, {2700, 3300, true}, {3051, 3509, false}, {3050, 3510, false},
+	        {3050, 3900, false}};
+	for (unsigned k = 0; k < sizeof(v) / sizeof(v[0]); k++)
+		for (int supplied = 0; supplied < 2; supplied++) {
+			struct gauge g;
+			struct policy p;
+			struct powerd_battery b = {.charge = POWERD_CHARGE_ACTIVE};
+			uint32_t t = 0;
+			policy_init(&p, &cfg, 0);
+			gauge_init(&g, &prof);
+			for (int i = 0; i < 3; i++, t += 5000)
+				policy_sample(&p, &g, &b, v[k].high,
+				        supplied ? POWER_CHARGER_CHARGER : POWER_CHARGER_NONE, true, t);
+			CHECK(!gauge_empty(&g));
+			bool off = v[k].off && !supplied;
+			uint32_t act = policy_collapse(&p, &g, &b, v[k].low, v[k].high);
+			CHECK_INT(!!(act & POLICY_ACT_SHUTDOWN), off);
+			CHECK_INT(!!(act & POLICY_ACT_ALERT_EMPTY), 0);
+			CHECK_INT(gauge_empty(&g), off);
+			CHECK_INT(b.alert == POWERD_ALERT_EMPTY, off);
+			if (!off)
+				continue;
+			CHECK_INT(b.percent, 0);
+			/* Once; the next reading starts no countdown on top. */
+			CHECK_INT(policy_collapse(&p, &g, &b, v[k].low, v[k].high), 0);
+			act = policy_sample(&p, &g, &b, v[k].high, POWER_CHARGER_NONE, true, t + 5000);
+			CHECK_INT(act & (POLICY_ACT_ALERT_EMPTY | POLICY_ACT_ALERT_LOW), 0);
+			CHECK_INT(policy_tick(&p, t + 5000 + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN, 0);
+		}
+}
+
 /* Owner decision S3 (D119): a supply that charges nothing (USB from a PC, a paused charger, a phone
    whose stock charging isn't decoded) keeps the empty alert and the switch-off. */
 static void test_inhibited_supply(void) {
@@ -1417,6 +1454,7 @@ int main(void) {
 	test_fault_discharge();
 	test_charger_adc_failure();
 	test_inhibited_supply();
+	test_collapse();
 	test_dip_with_supply();
 	test_wait_for_cooling();
 	test_update_level();

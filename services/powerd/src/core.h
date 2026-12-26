@@ -142,6 +142,8 @@ int gauge_percent(const struct gauge *g);
  * restarts: the charger plugged in or out, a faked value.
  */
 bool gauge_empty(const struct gauge *g);
+/* Empty from here on, as after the holds. */
+void gauge_set_empty(struct gauge *g);
 /* A fresh start's first readings: no low alert yet (the level isn't settled). */
 bool gauge_seeding(const struct gauge *g);
 
@@ -163,6 +165,10 @@ bool gauge_diag_due(struct gauge_diag *d, int shown, int volt, uint32_t now_ms);
 /* While the level stays low, "Battery low" again this often (FW89's choice; not a stock fact). */
 #define POLICY_LOW_REPEAT_MS (5u * 60u * 1000u)
 /* After the battery-empty alert powerd switches off by itself if nothing else did. */
+/* The battery collapses under the transmitter (doc/hw/battery.md fact 46): the lowest reading in a burst
+   at or below the one, a reading between bursts below the other. */
+#define POLICY_COLLAPSE_LOW_MV  3050
+#define POLICY_COLLAPSE_HIGH_MV 3510
 #define POLICY_EMPTY_GRACE_MS ((POWERD_EMPTY_COUNTDOWN_S + 5u) * 1000u)
 /* A reading below this is taken as a broken measurement, not as an empty battery. */
 #define POLICY_PLAUSIBLE_MV 2500
@@ -235,6 +241,13 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 /* Pass the current charge state in b->charge. Negative raw means the ADC read failed. */
 uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
         enum power_charger charger, bool loaded, uint32_t now);
+/*
+ * After policy_sample() with a reading taken between bursts: low, the lowest of the bursts' readings
+ * since the last call, and high, that reading. A collapse switches the phone off at once, without the
+ * countdown: the battery wouldn't bear a flash write under a burst. Never with a supply that powers the
+ * phone. b and the gauge then say empty.
+ */
+uint32_t policy_collapse(struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high);
 /* Whether the gauge reads the AMC cycle's L (doc/hw/battery.md fact 40): only while the supply
  * powers the phone. Else a reading of its own each time, as on the battery: a cycle of a supply
  * that gives nothing takes 30 s, and its lowest sample, read again and again, would pass the

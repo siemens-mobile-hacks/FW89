@@ -168,10 +168,13 @@ static void check_empty(struct gauge *g, bool loaded, uint32_t now_ms) {
 	bool low = held(rest || est, &g->low, &g->low_ms, now_ms, GAUGE_EMPTY_HOLD_MS);
 	bool floor = held(
 	        g->median <= p->cutoff_floor_mv, &g->floor, &g->floor_ms, now_ms, GAUGE_FLOOR_HOLD_MS);
-	if (low || floor) {
-		g->empty = true;
-		g->capacity = 0; /* fact 20 */
-	}
+	if (low || floor)
+		gauge_set_empty(g);
+}
+
+void gauge_set_empty(struct gauge *g) {
+	g->empty = true;
+	g->capacity = 0; /* fact 20 */
 }
 
 static uint32_t measure_period(const struct gauge *g) {

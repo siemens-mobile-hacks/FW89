@@ -106,6 +106,12 @@ void hal_tpu_publish(unsigned int bank, const struct hal_tpu_event *events, size
  */
 bool hal_tpu_transmitting(void);
 /*
+ * The strobe a normal burst's transmit window gives 160 us before the power ramps down (decoder 10,
+ * gsm-l1.md fact 18), as GP interrupt 0: the stock reads its ADC there. One handler; it may be attached
+ * before or after hal_tpu_init().
+ */
+int hal_tpu_burst_irq_attach(hal_irq_handler_t handler);
+/*
  * RF control RAM: slot of a bank holds a telegram of 1-3 bytes, MSB first, strobe 0
  * (gsm-l1-rf.md fact 9): a telegram is register address | value << 3 (fact 5).
  */

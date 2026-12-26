@@ -9,6 +9,7 @@
 
 #include <board.h>
 #include <hal/adc.h>
+#include <hal/adc_burst.h>
 #include <hal/charge_tick.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
@@ -42,13 +43,15 @@ uint32_t hal_stm_us(void) {
 	return ++us;
 }
 
-static hal_irq_handler_t tick_isr, frame_isr;
+static hal_irq_handler_t tick_isr, frame_isr, burst_isr;
 int hal_irq_attach(int irq, hal_irq_handler_t h, void *a) {
 	(void)a;
 	if (irq == VIC_GPTU1_SRC6_IRQ)
 		tick_isr = h;
 	if (irq == VIC_TPU_INT0_IRQ)
 		frame_isr = h;
+	if (irq == VIC_TPU_INT_GP0_IRQ)
+		burst_isr = h;
 	return 0;
 }
 int hal_irq_set_prio(int irq, int p) {
@@ -98,9 +101,13 @@ const struct fw89_board *fw89_board(void) {
 	return &b;
 }
 /* A conversion takes 200 ticks of the TPU. */
+static uint16_t code = 0x900;
+static unsigned conversions;
 int hal_adc_measure_irq(unsigned int ch, uint16_t *n, uint16_t *i) {
 	CHECK_INT(ch, 1);
-	*n = *i = 0x900;
+	*n = code;
+	*i = 0x1000 - code;
+	conversions++;
 	TPU_COUNTER += 200;
 	return 0;
 }
@@ -129,6 +136,45 @@ static bool sample(uint32_t counter, uint32_t *rc) {
 	CHECK_INT(hal_charge_tick_samples(&s, 1, NULL), 1);
 	*rc = GPTU_T2RC0(GPTU1);
 	return s.burst;
+}
+
+static void strobes(unsigned n, uint32_t counter) {
+	while (n--) {
+		TPU_COUNTER = counter;
+		burst_isr(0, NULL);
+	}
+}
+
+/* hal/adc_burst.h: every 12th burst converts, the lowest is kept until it is taken. */
+static void bursts(void) {
+	uint16_t n = 1, i = 2;
+	CHECK_INT(hal_adc_burst_start(1), 0);
+	CHECK(TPU_GP_SRC(0) & MOD_SRC_SRE);
+	CHECK_INT(hal_adc_burst_take(&n, &i), 0);
+	CHECK(n == 1 && i == 2);
+	hal_tpu_init(HAL_TPU_FRAME_TICKS);
+	CHECK(TPU_GP_SRC(0) & MOD_SRC_SRE);
+	conversions = 0;
+	strobes(1, 0x13F2); /* no transmit window runs */
+	CHECK_INT(conversions, 0);
+	publish(1, HAL_TPU_GROUP(1));
+	frame_isr(0, NULL);
+	code = 0x980;
+	strobes(HAL_ADC_BURST_EVERY, 0x13F2);
+	code = 0x940;
+	strobes(HAL_ADC_BURST_EVERY, 0x13F2);
+	code = 0x9A0;
+	strobes(HAL_ADC_BURST_EVERY, 0x13F2);
+	CHECK_INT(conversions, 3);
+	/* Served after the burst and its recovery: nothing, and the next strobe converts. */
+	strobes(1, 0x15A6 + 2000);
+	CHECK_INT(conversions, 3);
+	strobes(1, 0x13F2);
+	CHECK_INT(conversions, 4);
+	CHECK_INT(hal_adc_burst_take(&n, &i), 4);
+	CHECK_INT(n, 0x940);
+	CHECK_INT(i, 0x1000 - 0x940);
+	CHECK_INT(hal_adc_burst_take(&n, &i), 0);
 }
 
 int main(void) {
@@ -180,5 +226,6 @@ int main(void) {
 	frame_isr(0, NULL);
 	hal_tpu_stop();
 	CHECK(!sample(0x1200, &rc));
+	bursts();
 	return check_result("test_charge_tick");
 }

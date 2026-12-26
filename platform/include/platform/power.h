@@ -23,6 +23,7 @@ struct power_battery {
 	uint16_t normal; /* the two raw conversions of M_1 */
 	uint16_t inverted;
 	bool calibrated;
+	bool burst;      /* taken in a transmit burst: lower than the battery is between them */
 };
 
 /*
@@ -48,6 +49,9 @@ int power_init(void);
 void power_calibration_get(struct power_calibration *cal);
 /* One battery reading. Returns 0 or a negative errno. */
 int power_battery_read(struct power_battery *bat);
+/* The readings taken in transmit bursts since the last call (hal/adc_burst.h): their number, and the
+   lowest, mV. SGOLD2 only. */
+unsigned int power_battery_burst_low(int *mv);
 
 /* mV from a reading; pure, for the host tests. cal may be NULL. */
 int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_calibration *cal);

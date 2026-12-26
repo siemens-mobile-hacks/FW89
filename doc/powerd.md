@@ -126,7 +126,13 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
      **floor**, the lowest loaded cut-off the stock adapts to (fact 19: EL71 3210, S75 3190;
      S68 3180, [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_floor_mv` in the board file.
 
-   Above the floor, the loaded reading alone cannot trigger shutdown. The stock firmware
+   - at once, without the countdown: a **collapse in transmit bursts** (fact 46): the lowest reading
+     taken in a burst since the last check at or below 3050 mV, and the ordinary reading, one between
+     bursts, below 3510 mV. The bursts' readings come from the strobe in layer 1's transmit window
+     (`hal/adc_burst.h`), one in 12 bursts; without any the test isn't made. powerd logs `powerd:
+     battery collapses in transmit bursts: low=… of <n> high=…` and switches off as "battery-empty".
+
+   Above the floor, one reading under any other load cannot trigger shutdown. The stock firmware
    normally compares its loaded cut-off (EL71 3400 mV) with a slowly changing average
    (facts 37–38). FW89 uses a five-reading median and requires a sustained drop. Each timer
    resets as soon as its condition clears. The floor applies even when the gauge still shows

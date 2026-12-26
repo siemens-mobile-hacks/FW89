@@ -167,6 +167,19 @@ uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery 
 	return act;
 }
 
+uint32_t policy_collapse(struct policy *p, struct gauge *g, struct powerd_battery *b, int low, int high) {
+	if (b->charging || p->shutdown_sent || low > POLICY_COLLAPSE_LOW_MV ||
+	        high >= POLICY_COLLAPSE_HIGH_MV)
+		return 0;
+	gauge_set_empty(g);
+	p->empty_due = false;
+	p->low_shown = true;
+	p->shutdown_sent = true;
+	p->alert = b->alert = POWERD_ALERT_EMPTY;
+	b->capacity = b->percent = 0;
+	return POLICY_ACT_LEVEL | POLICY_ACT_SHUTDOWN;
+}
+
 bool policy_reads_cycle(enum power_charger charger, uint8_t state, uint8_t reason) {
 	return charger != POWER_CHARGER_NONE && charge_supplies(state, reason);
 }
