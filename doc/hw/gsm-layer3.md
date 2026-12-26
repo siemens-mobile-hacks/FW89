@@ -299,13 +299,16 @@ stores it. FW89's lists have the same order (`mobile-hopping-order.patch`, `mode
 `port/inproc/l23_packet_carriers.c`).
 
 When a window of 64 blocks is full, or the last block has gone out, 5 s without an acknowledgement (T3182,
-A0E1F220) end the TBFs of both directions (A0EFED7A). There the stock also counts N3102: PAN_MAX at the start,
+A0E1F220) end the TBFs of both directions (A0EFED7A). There the stock also counts N3102: PAN_MAX at the start (A0E1EBEE),
 PAN_INC more for each acknowledgement that moves the window (A0E1EC20), PAN_DEC less at each end of T3182
-(A0E1FF46). At 0 the end is reported with cause 8 instead of 7 (A0EFED32, A0EFECDC).
+(A0E1FF46). It is off without the three values or with PAN_INC or PAN_DEC at 0 (A0E132C6, A0E1DE94). At 0 the end is reported with cause 8 instead of 7 (A0EFED32, A0EFECDC). GRR notes it
+(A0D8C954, A0E0EA90, flag A8F256F0), and after the release it selects another cell as after a lost one (A0D8C2F4,
+A0E0B8F0, A0E0B86C), if flag A8F2380F allows it. That flag is probably RANDOM_ACCESS_RETRY; not proven, and FW89 has no such condition. TS 44.060,
+9.3.3.2 and 9.4.2 say the same, and TS 45.008, 10.1.3.1 puts it above the network's own cell control.
 
 FW89 does the same (`rlcmac-assignment-in-transfer.patch`, `rlcmac-timeslot-reconfigure.patch`,
 `rlcmac-network-release.patch`, `rlcmac-access-reject.patch`, `rlcmac-window-stall.patch`,
-`port/inproc/l23_packet_carriers.c`), without N3102 and with one timeslot: an assignment that needs two ends the
+`rlcmac-n3102.patch`, `port/inproc/l23_packet_carriers.c`), with one timeslot: an assignment that needs two ends the
 TBF it is for, a running uplink one's with the downlink TBF. A change mark is compared with the SYSTEM
 INFORMATION 13 last read.
 

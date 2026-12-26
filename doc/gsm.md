@@ -282,8 +282,7 @@ itself (NETWORK_CONTROL_ORDER 2) is left only after 10 s of C1 below zero. The n
 is read before the phone camps on it, so a wrong neighbour costs an interruption and nothing else.
 
 Not done: PACKET CELL CHANGE NOTIFICATION, PACKET CELL CHANGE ORDER, PACKET MEASUREMENT ORDER and packet
-measurement reports, and N3102, which makes the stock leave a cell that stops acknowledging. Host
-tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
+measurement reports. Host tests: `osmocom.network_search`, `platform.test_l1_tx_orders`, `platform.test_l1_neighbour_packet`.
 
 ### The timing advance during a transfer
 
@@ -569,7 +568,10 @@ up only while the context is active.
 - **The network ends a transfer** with PACKET TBF RELEASE or PACKET PDCH RELEASE. The phone stops at once, apart
   from the acknowledgement asked for; packets that wait ask for a new TBF. A normal release lets the packet that
   is being sent go out. After a PACKET ACCESS REJECT the next request waits for the time in the message; another
-  cell ends the wait. An uplink TBF whose window of 64 blocks stays unacknowledged ends after 5 s.
+  cell ends the wait. An uplink TBF whose window of 64 blocks stays unacknowledged ends after 5 s. A cell where
+  this keeps happening is left for another suitable one, as [N3102](hw/gsm-layer3.md#messages-that-change-or-end-a-transfer)
+  counts it from the cell's PAN values (`rlcmac-n3102.patch`; `osmocom.packet_order_n3102_*`,
+  `osmocom.circuit_access`).
 - **Uplink data.** The allocated USF goes to the DSP before the first record
   ([facts](hw/gsm-l1-dsp.md#pdch-assignment-and-usf-changes-on-el71)). A staged record is kept until
   the DSP selects it and dropped when the allocation goes; control replies survive.
