@@ -51,6 +51,10 @@ EXPANDER_KEYS = {
     'QWERTY_ALT': 'alt', 'QWERTY_BLUE': 'ctrl', 'QWERTY_COMMA': 'comma', 'QWERTY_DOT': 'dot',
     'QWERTY_MINUS': 'minus', 'QWERTY_QUESTION': 'slash',
 }
+# FW89's key name -> the emulator's key. The CX75's, M75's and CF75's side keys have the stock's names
+# in FW89 and the bsp's in the emulator (tools/boardgen/r65_stock.py R65_SIDE_KEYS).
+SGOLD_KEYS = {**QEMU_KEYS, **EXPANDER_KEYS, 'PLAY_PAUSE': QEMU_KEYS['VOLUME_DOWN'],
+              'CAMERA': QEMU_KEYS['VOLUME_UP']}
 
 # Reviewed SGOLD RGB captures, excluding the variable memory and version labels.
 GOLDENS = {
@@ -124,7 +128,7 @@ def wait(con, pattern, offset=0, timeout=20):
 def check_input(name, con, profile, total, artifacts):
     keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
-    bindings = {**QEMU_KEYS, **EXPANDER_KEYS}
+    bindings = SGOLD_KEYS
     if profile in SK65:
         start = len(con.text())
         monitor(name, 'qom-set /machine/peripheral/SLIDER open false')

@@ -17,7 +17,7 @@ and in that one start:
   - every key of the board's table arrives, press and release, side keys and the SK65's keyboard too
     (`fw89 key-log`);
   - three brightness levels reach the PMIC's light outputs;
-  - the battery's voltage is the emulator's, where FW89 can measure it on that phone;
+  - the battery's voltage is the emulator's; the vibrator runs and stops;
   - an app opens and the End key closes it;
   - a beep is heard in the recorded sound, where FW89 has a driver for the phone's DSP;
   - the switch-off ends the emulator, and until then the watchdog was served in its window.
@@ -42,10 +42,10 @@ import numpy as np
 import data_image
 from key_log import QEMU_KEYS, board_keys, emu_key_names, wait_release
 from nuttx_nsh import Console, EMU, FW89IMG, ROOT, WINDOW_S, wadog_intervals
-from sgold_shell import EXPANDER_KEYS, FAULT, SIRIUS, require, run, wait
+from sgold_shell import FAULT, SGOLD_KEYS, SIRIUS, require, run, wait
 
-sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/emu')]
-from boardgen import boardgen  # noqa: E402
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/boardgen'), str(ROOT / 'tools/emu')]
+import boardgen  # noqa: E402
 from tools.sgold import full  # noqa: E402
 import audio  # noqa: E402
 import emu  # noqa: E402
@@ -58,6 +58,7 @@ STATUS = 'ui-status batt=76 card=0 play=none charging=0 locked=0'
 APP, APP_SCREEN = 'about', r'about/\S+'
 KEY_MS = 100
 SECTOR = 0x20000
+VIBRA = 0x47  # doc/hw/vibra.md
 LIGHT = 0x12  # LIGHT_PWM1, the display's (doc/hw/display.md, doc/hw/backlight.md)
 LEVELS = (1, 3, 5)
 PMIC = re.compile(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
@@ -109,7 +110,7 @@ class Smoke:
         require(banner and banner[1] == self.board, f'detected as {banner and banner[0]}')
         failed = re.findall(r'^fw89_main: (\w+ -\d+)', log, re.M)
         require(not failed, f'services: {failed}')
-        data = re.search(r'(?:^sgold: /data (mounted|read-only)|/data[^\n]*?(mounted|formatted))', log, re.M)
+        data = re.search(r'(?:^sgold: /data (mounted|read-only)|^data: /data sieffs, (\d+ blocks))', log, re.M)
         require(data, 'no /data')
         cached = re.findall(r'apps [^\n]* cached (-?\d+)', log)
         require(not self.sgold or cached or data[1] == 'read-only', 'no apps area')
@@ -145,7 +146,7 @@ class Smoke:
     def keypad(self, out):
         keys = board_keys(out, self.board)
         if self.sgold:
-            names = {k: {**QEMU_KEYS, **EXPANDER_KEYS}.get(k) for k in keys}
+            names = {k: SGOLD_KEYS.get(k) for k in keys}
         else:
             theirs = emu_key_names(self.board)
             names = {k: QEMU_KEYS.get(theirs.get(k, k)) for k in keys}
@@ -168,34 +169,43 @@ class Smoke:
             wait(self.con, 'keyboard position 1')
         self.say('keys', f'all {len(keys)} arrived')
 
+    def written(self, register, at, enough):
+        """The values written to a PMIC register since the trace was AT bytes long."""
+        deadline = emu.PhoneDeadline(self.name, 10)
+        while True:  # the emulator writes its trace in blocks
+            with (self.dir / 'trace.log').open('rb') as f:
+                f.seek(at)
+                writes = [int(v, 16) for r, v in PMIC.findall(f.read().decode(errors='replace'))
+                          if int(r, 16) == register]
+            if enough(writes) or deadline.expired():
+                return writes
+            time.sleep(0.2)
+
     def light(self):
         trace = self.dir / 'trace.log'
         got = []
         for level in LEVELS:
             at = trace.stat().st_size
             self.send(f'fw89 powerd set brightness {level}', r'powerd: set 0')
-            deadline = emu.PhoneDeadline(self.name, 10)
-            while True:  # the emulator writes its trace in blocks
-                with trace.open('rb') as f:
-                    f.seek(at)
-                    writes = [int(v, 16) for r, v in PMIC.findall(f.read().decode(errors='replace'))
-                              if int(r, 16) == LIGHT]
-                if writes or deadline.expired():
-                    break
-                time.sleep(0.2)
+            writes = self.written(LIGHT, at, bool)
             got.append(writes[-1] if writes else None)
         require(None not in got and 0 < got[0] < got[1] < got[2], f'brightness {LEVELS}: PWM {got}')
         self.say('light', f'levels {LEVELS} on the PMIC: {" ".join(f"{v:02X}" for v in got)}')
 
     def battery(self):
         text = self.send('fw89 powerd status', r'powerd: status [^\n]*\n')[0]
-        mv, percent = int(re.search(r' mv=(-?\d+)', text)[1]), int(re.search(r' percent=(-?\d+)', text)[1])
-        if mv <= 0 or percent < 0:
-            require('no battery calibration' in self.con.text(), f'battery: {text}')
-            self.say('battery', 'not measured on this phone')
-            return
+        read = re.search(r' mv=(-?\d+).* percent=(-?\d+)', text)
+        require(read, f'no battery reading: {text}')
+        mv, percent = int(read[1]), int(read[2])
         require(abs(mv - emu.BATTERY_MV) < 150, f'battery {mv} mV, the emulator has {emu.BATTERY_MV}')
         self.say('battery', f'{mv} mV, {percent} %')
+
+    def vibrator(self):
+        at = (self.dir / 'trace.log').stat().st_size
+        self.send('fw89 powerd vibrate 100 200', r'powerd: vibrate 0')
+        writes = self.written(VIBRA, at, lambda w: any(w) and w[-1] == 0)
+        require(any(writes) and writes[-1] == 0, f'vibrator: {writes}')
+        self.say('vibrator', f'{max(writes):02X}, then off')
 
     def sound(self):
         if 'fw89_main: dsp 0' not in self.con.text():
@@ -288,6 +298,7 @@ def main():
             smoke.keypad(out)
             smoke.light()
             smoke.battery()
+            smoke.vibrator()
             smoke.sound()
             smoke.switch_off()
         finally:
