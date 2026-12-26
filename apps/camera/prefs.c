@@ -38,6 +38,10 @@ static const char *const video_format_names[] = {"camera.mp4", "camera.avi"};
 /* Every 1 << i pictures. */
 static const char *const video_preview_names[] = {
         "camera.every", "camera.every_2", "camera.every_4", "camera.every_8"};
+static const char *const format_short[] = {"camera.jpeg", "camera.bmp_short"};
+static const char *const video_format_short[] = {"camera.mp4_short", "camera.avi_short"};
+static const char *const video_preview_short[] = {"camera.every_short", "camera.every_2_short",
+        "camera.every_4_short", "camera.every_8_short"};
 
 #define ROWS 7
 
@@ -205,9 +209,12 @@ static void prefs_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	r->kind = FW89_ROW_SINGLE;
 	r->tail = FW89_TAIL_VALUE;
-	r->value = choice_name(k, get(screen.st, k), value[i], sizeof(value[i]));
-	if (k == KEY_VIDEO_FORMAT) /* the full name doesn't fit beside the label */
-		r->value = fw89_tr(get(screen.st, k) ? "camera.avi_short" : "camera.mp4_short");
+	unsigned v = get(screen.st, k);
+	/* These full names don't fit beside the label. */
+	r->value = k == KEY_FORMAT          ? fw89_tr(format_short[v])
+	           : k == KEY_VIDEO_FORMAT  ? fw89_tr(video_format_short[v])
+	           : k == KEY_VIDEO_PREVIEW ? fw89_tr(video_preview_short[v])
+	                                    : choice_name(k, v, value[i], sizeof(value[i]));
 }
 
 static void prefs_build(fw89_screen *s) {
