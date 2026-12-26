@@ -746,6 +746,9 @@ void fw89_dial(const char *number) {
 	}
 	int err = fw89_telephony_dial(number);
 	if (err != 0) {
+		/* To be called again once there is a network; no fixed dialling's refusal, as on the stock. */
+		if (err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN || err == -EAGAIN)
+			calls_add(CALLS_DIALLED, number, unix_now(), 0);
 		ui_error_show(ui_tr(ui_call_refusal(err)));
 		return;
 	}

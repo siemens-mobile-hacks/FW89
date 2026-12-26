@@ -276,3 +276,33 @@ expect calls/calls
 shot kept-new
 key end
 expect home
+
+# Refused at once for a reason that passes: it is in the dialled list all the same, to be called
+# again. A number that fixed dialling refuses isn't.
+cfg clock=14:00
+svc telephony refuse ENETUNREACH
+type 5550140
+key send
+saw dial 5550140
+expect dial+error
+key soft_right
+key end
+svc telephony refuse EACCES
+type 5550141
+key send
+saw dial 5550141
+expect dial+error
+key soft_right
+key end
+svc telephony refuse 0
+key send
+expect calls/calls
+shot refused
+key send
+saw dial 5550140
+status call=ended cause=17
+key end
+saw clear
+status call=none
+key end
+expect home

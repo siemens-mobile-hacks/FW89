@@ -196,6 +196,10 @@ of 38 entries (`A099E482`).
   event list has only marked calls (`UDIAL_AppList_MCall_CheckElement`, `A05D9E50`) and counts them
   (`IdleUI_CountUnhandledEntries`, `A066ED08`), so the mark means that the user hasn't seen the call
   (inferred from this use). FW89 keeps this in `/data` instead ([../ui/README.md](../ui/README.md#missed)).
+- A dial isn't checked for a registration before it gets its call entry
+  (`MSMAL_TNH_ProcessDialRequest`, `A09C0436`), and the record is written when the entry ends
+  (`CallRecords_StoreFinishedCall`, `A08FEEF4`): a call without a network is most likely among the dialled
+  ones (inferred). One that fixed dialling refuses ends before the entry starts and leaves no record.
 - The green key on the idle screen opens the lists (`CruiList_Open`, `A0802200`, from the idle screen's key
   handler `A0672002`, case 5). Their options menu has eight rows (`A0A8CCC8`).
 

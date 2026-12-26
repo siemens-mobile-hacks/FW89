@@ -344,8 +344,9 @@ new entry.
 
 A list holds 20 numbers. A number that calls again moves to the top instead of taking a second row.
 Each list is a checked file of its own in `/data/fw89var/apps/calls.N` (`ui/sdk/call_log.c`),
-replaced once when a call ends, so a missed call is there after a restart too. A call to a number of
-the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
+replaced once when a call ends, so a missed call is there after a restart too. A number that couldn't be called
+for lack of a network, or because the SIM was still being read, is a dialled one too, to call it again; one that
+fixed dialling refused isn't. A call to a number of the SIM's fixed dialling, an emergency call and one that the SIM menu makes are listed like others; a
 USSD code is not a call. Numbers never go into a log.
 
 ### Contacts
