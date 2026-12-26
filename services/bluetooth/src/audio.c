@@ -208,12 +208,35 @@ static int metadata(uint8_t *out, unsigned label, unsigned type, unsigned pdu, c
 	return 13 + n;
 }
 
+/* Each attribute that the sink asked for, without a value: one that gets another answer than it asked
+ * for may ask again, or give up. */
+static int attributes(const uint8_t *p, size_t n, uint8_t *out) {
+	uint8_t list[1 + 7 * 8] = {0};
+	unsigned count = n > 21 ? p[21] : 0;
+
+	for (unsigned i = 0; i < (count ? count : 7u) && list[0] < 7; i++) {
+		const uint8_t *id = p + 22 + 4 * i;
+		uint8_t which = i + 1;
+
+		if (count) {
+			if (22 + 4 * (i + 1) > n)
+				break;
+			if (id[0] || id[1] || id[2] || !id[3] || id[3] > 7)
+				continue;
+			which = id[3];
+		}
+		uint8_t *entry = list + 1 + 8 * list[0]++;
+		entry[3] = which;
+		entry[5] = 106; /* UTF-8 */
+	}
+	return metadata(out, p[0] & 0xf0, STABLE, ATTRIBUTES, list, 1 + 8 * list[0]);
+}
+
 /* What AVRCP 1.3 asks of a player: capabilities, play status and its changes. The track's names and
  * times are not known here. */
 static int player_command(const uint8_t *p, size_t n, uint8_t *out) {
 	static const uint8_t company[] = {2, 1, 0, 0x19, 0x58};
 	static const uint8_t events[] = {3, 2, STATUS_CHANGED, TRACK_CHANGED};
-	static const uint8_t no_title[] = {1, 0, 0, 0, 1, 0, 106, 0, 0};
 	static const uint8_t invalid[] = {1};
 	unsigned label = p[0] & 0xf0, pdu = p[9], what = n > 13 ? p[13] : 0;
 	if (asked_said < 16) {
@@ -228,7 +251,7 @@ static int player_command(const uint8_t *p, size_t n, uint8_t *out) {
 		return metadata(out, label, REJECTED, pdu, invalid, 1);
 	}
 	if (pdu == ATTRIBUTES && p[3] == INQUIRE)
-		return metadata(out, label, STABLE, pdu, no_title, sizeof(no_title));
+		return attributes(p, n, out);
 	pthread_mutex_lock(&mu);
 	unsigned status = play_status();
 	if (pdu == REGISTER && p[3] == NOTIFY && what == STATUS_CHANGED) {

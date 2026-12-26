@@ -28,7 +28,7 @@ int avdtp_response(struct avdtp_client *client, const uint8_t *p, size_t n, uint
 /* Of the stream that plays; leaves them alone without one. kbps: what goes out now, 0 unknown. */
 void avdtp_format(unsigned *rate, bool *aac, unsigned *kbps);
 
-enum { AVRCP_REPLY = 24 };
+enum { AVRCP_REPLY = 70 }; /* seven attributes without a value (attributes()) */
 /* What the phone has to say to the sink, up to AVRCP_REPLY bytes. */
 int avrcp_poll(uint8_t *out);
 void avrcp_closed(void);
