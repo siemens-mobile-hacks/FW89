@@ -129,10 +129,14 @@ stock's EXIT: [sgold-flash.md](sgold-flash.md#crash-log).
 - A kind the stock doesn't know (7–255) is skipped by every stock walk, never makes the scan erase
   or stop, and is dropped at the stock's next compaction (it still counts toward the 10 KiB kept,
   so fewer stock records survive). FW89's own compaction keeps 24 KiB and in it the checked exit
-  records and their reports. Kinds 4–6 carry blob semantics (limit, blob copy): not usable.
+  records and their reports, and leaves out a kind 4–6 record cut before its blob's size was written,
+  which the stock would copy unchecked. Kinds 4–6 carry blob semantics (limit, blob copy): not usable.
 - Never write a second kind-1 record, never a status byte outside {FE, FC, F8, F0, E0, C0, 80, 00},
   never leave non-0xFF bytes after the last record, and leave at least 0xFDC bytes free: a stock
   firmware that crashes with less than 0xA1C free erases the block (fact 19).
+- A start of the stock leaves a damaged block as it is, and its next crash erases it. FW89's start
+  rewrites it from the records in front of the damage, which are in a file first
+  ([logs.md](../logs.md#where-a-panic-writes)).
 - Never program body bytes before the header: status FF with other bytes written is corrupt, and a
   stock crash then erases the block (facts 15, 19).
 
