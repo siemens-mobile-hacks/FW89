@@ -117,8 +117,10 @@ public final class MediaTest {
 		com.nokia.mid.sound.Sound tone = new com.nokia.mid.sound.Sound(440, 100);
 		tone.setSoundListener(l);
 		int before = Native.tones;
+		long began = System.currentTimeMillis();
 		tone.play(1);
-		long took = loop(d, 2000, stops, 3);
+		loop(d, 2000, stops, 3);
+		long took = System.currentTimeMillis() - began;
 		check("chained tones come one after the other", took >= 300 && Native.tones == before + 4, took + " ms, " +
 		        (Native.tones - before) + " tones");
 		again[0] = false;
