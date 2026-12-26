@@ -60,7 +60,8 @@
 #define RESTART_MARK    FW89_VAR "/.restart"
 #define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
-#define DSP_RETRY_MS    5000u /* screen off: the next try to idle a DSP that is awake */
+#define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
+#define DSP_FREE_MS     4000u /* the DSP stays ready for the next sound (doc/hw/dsp-boot.md fact 13) */
 #define TEST_CFG        FW89_VAR "/powerd-test.cfg"
 #define CHARGE_LOG_MAX  65536L
 #define CHARGE_LOG_MS   60000u
@@ -97,6 +98,7 @@ static struct {
 	bool dsp_busy_said; /* "dsp busy" once per screen-off, not at every retry */
 	uint32_t dsp_next;
 	bool dsp_armed;  /* something changed since the last try to idle the DSP */
+	bool dsp_now;    /* the screen went off: without waiting DSP_FREE_MS */
 	int chg_fd[2];   /* charger events, from the forwarder thread (charger_forward()) */
 	uint32_t next_sample, last_publish;
 	int wdt;
@@ -709,21 +711,31 @@ static void power_use(uint32_t now) {
 /* --- Screen, DSP, alerts -------------------------------------------------------------------- */
 
 /*
- * With the screen off and audiod not playing, idles the DSP: at the screen's off, then again
- * DSP_RETRY_MS after a try at the earliest, and only after something changed (dsp_armed): the DSP
- * is woken by a client, and each client's change wakes powerd (the bus).
+ * Idles the DSP DSP_FREE_MS after its last user, as the stock, and at once when the screen goes off.
+ * With the screen off it is tried again DSP_RETRY_MS after a try at the earliest, and only after
+ * something changed (dsp_armed): each user's change wakes powerd (the bus).
  */
 static void dsp_idle(uint32_t now) {
+	const bool dark = P.pol.screen == POWERD_SCREEN_OFF;
 	struct dsp_info info;
 
-	if (P.playing || P.pol.screen != POWERD_SCREEN_OFF || !P.dsp_armed ||
-	        (int32_t)(now - P.dsp_next) < 0)
+	if (P.playing)
+		P.dsp_now = false;
+	if (P.playing || !P.dsp_armed || (int32_t)(now - P.dsp_next) < 0)
 		return;
-	P.dsp_next = now + DSP_RETRY_MS;
-	P.dsp_armed = false;
 	dsp_get_info(&info);
-	if (info.state < 0 || info.powered_down)
-		return; /* not booted (charge-only mode, a refused stream), or idle already */
+	P.dsp_next = now + DSP_RETRY_MS;
+	if (info.state < 0 || info.powered_down) { /* not booted (charge-only mode, a refused stream) */
+		P.dsp_armed = false;
+		return;
+	}
+	if (!dark && info.held)
+		return;
+	if (!info.held && info.free_ms < DSP_FREE_MS && !P.dsp_now) {
+		P.dsp_next = now + DSP_FREE_MS - info.free_ms;
+		return;
+	}
+	P.dsp_armed = P.dsp_now = false;
 	int ret = dsp_power_down();
 	if (ret == -EBUSY && P.dsp_busy_said)
 		return;
@@ -751,6 +763,7 @@ static void apply(uint32_t act, uint32_t now) {
 		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !P.playing);
 		if (s.state == POWERD_SCREEN_OFF) {
 			P.dsp_next = now;
+			P.dsp_now = true;
 			P.dsp_busy_said = false;
 			dsp_idle(now);
 		}
@@ -1113,7 +1126,7 @@ static void *thread(void *arg) {
 		wait = sooner(wait, charger_settle_wait_ms(&P.settle, now));
 		if (P.chg.present || charger_now() != POWER_CHARGER_NONE || !P.bus || !forward)
 			wait = sooner(wait, LOOP_MS);
-		if (P.dsp_armed && !P.playing && P.pol.screen == POWERD_SCREEN_OFF)
+		if (P.dsp_armed && !P.playing)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
 		wait = sooner(wait, vibration_wait());
