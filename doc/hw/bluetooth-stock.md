@@ -254,7 +254,8 @@ is at EL71 `A0B53CD8`.
   S120 and S85 development images also carry those markers. For comparison,
   the S75v47 A2DP Source and AVRCP Target templates are at `A0C0748C`
   and `A0C075A0`. EL71's corresponding templates at `A0C502BC` and
-  `A0C503D0` remained dormant in live SDP. The S75's W2182 and its audio paths are described
+  `A0C503D0` remained dormant in live SDP. The EL71 has a separate template for the AVRCP controller (class
+  `110E`) at `A0C50340`; all three name version 1.0 for profile and transport. The S75's W2182 and its audio paths are described
   in [W2182](w2182.md). The stock A2DP encoder-to-host data handoff and the
   exact hardware mix path need a streaming trace. S75 discovery and SDP test used
   **Bluetooth sett. → Visib. to others → Always visible**. [Bluetooth SIG A2DP](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/a2dp_v1-4-1_1752513648/A2DP_v1.4.1/out/en/index-en.html).

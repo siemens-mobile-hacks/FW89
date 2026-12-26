@@ -1655,6 +1655,29 @@ static void inbox_test(void) {
 			languages += !memcmp(out + at, english, sizeof(english));
 		assert(records && languages == records && (int)end + 1 == n);
 	}
+	/* Remote control: a target with the player's keys and a controller for the headset's volume, each
+	 * AVRCP 1.4 over AVCTP 1.3. */
+	static const uint8_t classes[] = {0x0c, 0x0e, 0x0f}, records_of[] = {1, 2, 1};
+	static const uint8_t avctp[] = {0x35, 6, 0x19, 0, 0x17, 9, 1, 3}, avrcp[] = {0x35, 6, 0x19, 0x11, 0x0e, 9, 1, 4};
+	for (int i = 0; i < 3; i++) {
+		uint8_t remote[] = {6, 0, 1, 0, 15, 0x35, 3, 0x19, 0x11, classes[i], 2, 0x7f, 0x35, 5, 0x0a, 0, 0, 0xff, 0xff, 0};
+		int n = bt_sdp(remote, sizeof(remote), out, 640, BT_AUDIO);
+		unsigned found = 0, versions = 0, profiles = 0;
+		for (int at = 10; at < n - 1; at += 2 + out[at + 1])
+			found++;
+		for (int at = 10; at < n - 8; at++) {
+			versions += !memcmp(out + at, avctp, sizeof(avctp));
+			profiles += !memcmp(out + at, avrcp, sizeof(avrcp));
+		}
+		assert(found == records_of[i] && versions == found && profiles == found);
+		/* The features follow the last record's name: category 1 for a target, 2 for a controller. */
+		assert(!memcmp(out + n - 7, (uint8_t[]){9, 3, 0x11, 9, 0, i ? 2 : 1}, 6));
+		remote[0] = 2;
+		remote[4] = 8;
+		remote[12] = 0;
+		n = bt_sdp(remote, 13, out, 640, BT_AUDIO);
+		assert(out[0] == 3 && out[6] == records_of[i] && out[12] == (i ? i == 1 ? 6 : 8 : 6));
+	}
 	uint8_t channel[] = {6, 0, 1, 0, 13, 0x35, 3, 0x19, 0x11, 5, 2, 0x7f, 0x35, 3, 9, 0, 4, 0};
 	assert(bt_sdp(channel, sizeof(channel), out, 640, BT_RECEIVE) > 0);
 	assert(bt_sdp_push_channel(out + 7, out[5] << 8 | out[6]) == INBOX_CHANNEL);

@@ -1793,3 +1793,9 @@ Controllers switch encryption off for a role switch, which a headset may ask for
 link policy allows it as the stock does. Ending the link at once would lose such a headset. The stock waits 3 s and goes on
 sending in clear. FW89 waits as long but holds back everything, because music, files and network
 traffic must never be on the air unencrypted (D142). See [hw/bluetooth.md](hw/bluetooth.md#links).
+
+## D???. The remote control has two service records, AVRCP 1.4 over AVCTP 1.3
+
+FW89 needs 1.4 to set the headset's absolute volume, and the specification pairs it with AVCTP 1.3. Target
+and controller are separate roles with a record each, as in the stock, whose records say 1.0.
+[bluetooth.md](bluetooth.md)
