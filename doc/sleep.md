@@ -137,11 +137,12 @@ the frames slept plus that frame. The one-time set-up is the stock's per phone (
   from the block it reads (fact 47): `gsm_l1_slept()` counts the skipped frames towards the timing
   tracker's and the AFC loop's updates. Without it every own paging block fails after about 840
   sleeps.
-- **The radio between two blocks,** the sleep or not, as the stock's (gsm-l1-dsp.md fact 67,
+- **The radio between two blocks,** the sleep or not, as the stock's (gsm-l1-dsp.md facts 67 and 69,
   gsm-l1-rf.md fact 56): with the block read, the receiver's supply goes off (PM_RF2_EN, EL71 and S75)
-  and the DSP gets BB_OFF, then IDLE. The neighbours are measured at every other wake-up, at each one
-  while the serving cell's level varies. The supply comes back three frames before the next block, the
-  transceiver is set up in the next one, and a request that comes in between waits for that.
+  and the DSP gets BB_OFF, then IDLE, the latter not while sound plays. The neighbours are measured at
+  every other wake-up, at each one while the serving cell's level varies. The supply comes back three
+  frames before the next block, the transceiver is set up in the next one, and a request that comes in
+  between waits for that.
 - **Paging and BCCH blocks end early,** as the stock's: after the first and the second burst layer 1
   asks the DSP whether it has decoded the block, and leaves the other bursts to the air
   (gsm-l1-dsp.md fact 61).

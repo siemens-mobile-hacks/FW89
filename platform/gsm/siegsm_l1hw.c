@@ -319,6 +319,10 @@ void l1hw_dsp_power_release(void) {
 	dsp_power_release();
 }
 
+bool l1hw_dsp_idle_ok(void) {
+	return dsp_l1_alone();
+}
+
 void l1hw_dsp_xram_claim(void) {
 	dsp_xram_claim();
 }

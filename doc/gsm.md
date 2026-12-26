@@ -201,8 +201,9 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   `osmocom.cs_leave_idle`). Without this the Immediate Assignment is discarded and the request ends
   with cause 47.
 - **Measurement reports.** FULL and SUB quality use speech, FACCH and SACCH errors; up to six
-  permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). A complete
-  consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
+  permitted neighbours with known BSIC are ranked ([DSP facts 55–58](hw/gsm-l1-dsp.md)). Layer 1 adds
+  DTX-USED when it left out bursts of silence, which it does where the cell's options allow it
+  ([DSP fact 68](hw/gsm-l1-dsp.md)). A complete consistent SI5 allocation replaces the idle neighbour list during a dedicated channel.
 
 ### Loss of the serving cell
 
@@ -523,7 +524,8 @@ still use the reserve up; a small request then fails as without it. Tests:
   tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`, and `pdch end …` at the
   release: lost blocks and late or refused transmissions.
 - `telephony: tch tn <n> tsc <n> tch_mode <n>` at an assignment, `telephony: tch end
-  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>` at the release,
+  facch=<sent>/<received> sacch=<sent>/<received> bad=<n> ta=<n> fn=<n> dtx=<silent bursts left out>`
+  at the release,
   `audiod: handset call on 0` / `off 0`.
 
 ## How the checks are run
