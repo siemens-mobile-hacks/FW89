@@ -634,6 +634,9 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Signal level in standby.** The signal bars and the level in `telephony: state` follow the distance to the
   cell, near a mast as well as at its edge, and agree with the stock firmware's field test display in the
   same place within a few dB.
+- **Frequency and timing in a long call or transfer.** After ten minutes of one, better on the move,
+  the sound is as at the start, and in the log's `telephony: l1 afc track traffic` (or `packet`, `now`)
+  lines `word=` stays within a few tens of Hz and `timing=` within ±4; `frame_moves=` may grow.
 - **Pause between searches.** With a SIM and no GSM network in reach, `No cell, search again in 20 s`
   appears once per search in the log (cell selection messages on), and the battery lasts longer than
   before.

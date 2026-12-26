@@ -647,6 +647,82 @@ static void test_timing(void) {
 	CHECK_INT(t.updates, 2);
 }
 
+/* A deterministic noise of +-n. */
+static int noise(int n) {
+	static uint32_t seed = 1;
+
+	seed = seed * 1103515245u + 12345u;
+	return (int)((seed >> 16) % (2u * (unsigned)n + 1u)) - n;
+}
+
+/* n bursts of a channel at an offset from the air; the ticks moved. */
+static int channel_bursts(struct l1_timing_channel *c, int n, int *toa, int spread, uint16_t quality) {
+	int moved = 0;
+
+	for (int i = 0; i < n; i++) {
+		l1_timing_channel_sample(c, quality, (int16_t)(*toa + noise(spread)));
+		int move = l1_timing_channel_check(c);
+
+		CHECK(move == 0 || move == 2 || move == -2);
+		*toa -= move;
+		moved += move;
+	}
+	return moved;
+}
+
+/* A channel's timing tracking (gsm-l1.md fact 27). */
+static void test_channel_timing(void) {
+	static const struct { uint8_t step; int bursts; } STEP[] = {
+		{L1_TIMING_STEP_TRAFFIC, 312}, {L1_TIMING_STEP_DEDICATED, 35},
+		{L1_TIMING_STEP_ACCESS, 20}, {L1_TIMING_STEP_PACKET, 312},
+	};
+	struct l1_timing_channel c;
+	int toa;
+
+	/* An offset either way moves the frame by two at each check, down to where the mean is
+	 * under 4, and no further. */
+	for (size_t i = 0; i < sizeof(STEP) / sizeof(STEP[0]); i++) {
+		for (int sign = -1; sign <= 1; sign += 2) {
+			l1_timing_channel_start(&c, STEP[i].step);
+			toa = 9 * sign;
+			CHECK_INT(channel_bursts(&c, STEP[i].bursts - 1, &toa, 0, 0x200), 0);
+			CHECK_INT(channel_bursts(&c, 1, &toa, 0, 0x200), 2 * sign);
+			CHECK_INT(channel_bursts(&c, 2 * STEP[i].bursts, &toa, 0, 0x200), 4 * sign);
+			CHECK_INT(toa, 3 * sign);
+			CHECK_INT(channel_bursts(&c, 20 * STEP[i].bursts, &toa, 0, 0x200), 0);
+		}
+	}
+
+	/* Noise of up to 30 ticks round a right frame start hardly moves it, and nothing swings:
+	 * thirty minutes of a call. */
+	l1_timing_channel_start(&c, L1_TIMING_STEP_TRAFFIC);
+	toa = 0;
+	for (int i = 0; i < 1200; i++) {
+		channel_bursts(&c, 312, &toa, 30, 0x200);
+		CHECK(toa >= -6 && toa <= 6);
+	}
+
+	/* A phone going away at 200 km/h, a tick (138 m) in 2.5 s: the frame follows. */
+	toa = 0;
+	for (int i = 0; i < 400; i++) {
+		toa++;
+		channel_bursts(&c, 520, &toa, 10, 0x200);
+		CHECK(toa <= 8);
+	}
+
+	/* Bad bursts say nothing. */
+	l1_timing_channel_start(&c, L1_TIMING_STEP_TRAFFIC);
+	toa = 500;
+	CHECK_INT(channel_bursts(&c, 2000, &toa, 100, 0x140), 0);
+	CHECK_INT(c.last, 0);
+
+	/* A very large sum is looked at right away. */
+	l1_timing_channel_start(&c, L1_TIMING_STEP_TRAFFIC);
+	toa = 9000;
+	CHECK_INT(channel_bursts(&c, 2, &toa, 0, 0x200), 0);
+	CHECK_INT(channel_bursts(&c, 1, &toa, 0, 0x200), 2);
+}
+
 static void test_track_arith(void) {
 	static const uint16_t DIV[4] = {2176, 4416, 4672, 2048};
 	struct l1_afc_track t = {0};
@@ -818,14 +894,6 @@ static void test_track_converge(void) {
 		printf("test_l1_afc: track %d Hz on band %u: %d search updates, correction %ld for %ld\n",
 		       CASES[c].word, CASES[c].band, tries, (long)t.f, (long)f_true);
 	}
-}
-
-/* A deterministic noise of +-n. */
-static int noise(int n) {
-	static uint32_t seed = 1;
-
-	seed = seed * 1103515245u + 12345u;
-	return (int)((seed >> 16) % (2u * (unsigned)n + 1u)) - n;
 }
 
 /*
@@ -1146,6 +1214,7 @@ int main(void) {
 	test_track_traffic();
 	test_track_packet();
 	test_timing();
+	test_channel_timing();
 	test_start();
 	test_learn();
 	test_predict();
