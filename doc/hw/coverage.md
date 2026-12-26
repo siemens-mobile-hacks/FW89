@@ -59,7 +59,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | Speaker (facts 25-33) | yes; all but the S66, S65 and CX70 play quietly, their loudest gain is unknown | yes (mixed route), quietly | yes, quietly | yes (Sirius route), quietly | yes, quietly |
 | Earpiece, microphone, headset | no: Recorder says that the phone can't record | no | no | no | no |
 | Memory card (facts 1-6) | S66, S65, SP65: part, read-only; the others: – | – | – | no: behind the S1D13732 | – |
-| Camera, behind the bridge ([camera-stock.md](camera-stock.md)) | no; the sensors are known for the S66 and S65, and by mobile type from the S66's stock for the others | no | no | no | unknown: its stock names camera drivers, as every SGOLD stock does |
+| Camera, behind the bridge ([camera-stock.md](camera-stock.md)) | no: the bridge's camera side has no driver (Camera says that it can't start). S66, S65: OV9640 family or SEMCO AU70. The others from the S66 stock's lists by mobile type, not checked in their own stocks: C65, C6V (type 7) Hitachi HAM49002H0 or Agilent ADCM1700; types 0-5, 11 and 12 one of three VGA modules | no | no | no | unknown: its stock names camera drivers, as every SGOLD stock does |
 | Bluetooth, PMB8761 ([bluetooth-stock.md](bluetooth-stock.md)) | S66, S65, SP65: no; the others: – | – | – | no | no |
 | Infrared ([irda.md](irda.md)) | no | no | no | no | no |
 | USB mass storage | no | no | no | no | no |
