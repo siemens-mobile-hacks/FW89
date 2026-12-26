@@ -40,6 +40,12 @@ _Static_assert(HWWAKEUP == 0x00010700 && HWWAKEUP_S75 == 0x00011700, "fact 34's 
 #define SCCU_CLKSTA_OFF    0x40
 #define SCCU_WAKE_SRC_OFF  0xA0
 #define TPU_SRC0_OFF       0xF8
+#define EBU_SDRMREF0_OFF   0x40
+/* Bases built in the scratch register, so that the block's operands fit the register file. */
+#define EBU_BASE_N    0xF0000000
+#define TPU_BASE_HI_N 0xF6000000
+#define TPU_BASE_LO_N 0x00400000
+_Static_assert(EBU_BASE_N == EBU_BASE && (TPU_BASE_HI_N | TPU_BASE_LO_N) == TPU_BASE, "bases");
 
 /* The routine's flag: the EL71's D-cache steps (fact 31). */
 #define FLAG_DCACHE 1
@@ -78,10 +84,6 @@ _Static_assert(N_PLLUP == CGU_OSC_PLL_POWER_UP && N_BYPN == CGU_OSC_PLL_BYPASS_N
 #define END_FULL_N      1
 #define END_EARLY_N     2
 #define END_ABANDONED_N 3
-
-/* CGU_CON1, CGU_CON2 and CGU_OSC as the routine found them: SRAM, which it may touch while SDRAM
-   self-refreshes. */
-static uint32_t HAL_SRAM_NOINIT saved[3];
 
 static void wake_irq(int irq, void *arg) {
 	(void)irq;
@@ -145,10 +147,12 @@ enum hal_sccu_ref hal_sccu_ref_state(void) {
 
 /*
  * Facts 31-33 in one asm block, from SRAM: between the self-refresh entry and exit nothing reads or
- * writes SDRAM or the flash. Returns the end (END_*) and leaves TDMOUT for the caller.
+ * writes SDRAM or the flash. CGU_CON1, CGU_CON2 and CGU_OSC as found stay in registers, as in the
+ * stock's routine: no data memory at all is used while the clocks are down. Returns the end (END_*)
+ * and leaves TDMOUT for the caller.
  */
 HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
-	uint32_t t, u, end;
+	uint32_t t, u, end, con1, con2, osc;
 
 	__asm__ volatile(
 	        /* EL71: D-cache cleaned, off, cleaned again (A07FD48C, A07FD524). */
@@ -166,24 +170,23 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "mcr p15, 0, %[t], c7, c10, 4\n\t"
 	        "nop\n\tnop\n\tnop\n\t"
 	        /* (b) SDRAM into self-refresh */
-	        "ldr %[t], [%[ref]]\n\t"
+	        "mov %[u], #" S(EBU_BASE_N) "\n\t"
+	        "ldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SELFREN) "\n\t"
-	        "str %[t], [%[ref]]\n"
-	        "3:\tldr %[t], [%[ref]]\n\t"
+	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n"
+	        "3:\tldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        "tst %[t], #" S(N_SELFRENST) "\n\t"
 	        "beq 3b\n\t"
 	        "bic %[t], %[t], #" S(N_SELFREN) "\n\t"
-	        "str %[t], [%[ref]]\n\t"
+	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        /* (c) CGU_CON1 &= ~0x03700003 */
-	        "ldr %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
-	        "str %[t], [%[sv], #0]\n\t"
-	        "bic %[t], %[t], #0x03700000\n\t"
+	        "ldr %[con1], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
+	        "bic %[t], %[con1], #0x03700000\n\t"
 	        "bic %[t], %[t], #3\n\t"
 	        "str %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
 	        /* (d) CGU_CON2 = (CON2 & ~0x300) | 0x30001377 */
-	        "ldr %[t], [%[cgu], #" S(CGU_CON2_OFF) "]\n\t"
-	        "str %[t], [%[sv], #4]\n\t"
-	        "bic %[t], %[t], #0x300\n\t"
+	        "ldr %[con2], [%[cgu], #" S(CGU_CON2_OFF) "]\n\t"
+	        "bic %[t], %[con2], #0x300\n\t"
 	        "orr %[t], %[t], #0x30000000\n\t"
 	        "orr %[t], %[t], #0x1300\n\t"
 	        "orr %[t], %[t], #0x77\n\t"
@@ -220,9 +223,8 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "bne 5b\n\t"
 	        "b 20f\n"
 	        /* (i) the PLL and the phase outputs off, bypassed */
-	        "6:\tldr %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
-	        "str %[t], [%[sv], #8]\n\t"
-	        "bic %[t], %[t], #0x1F00\n\t"
+	        "6:\tldr %[osc], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
+	        "bic %[t], %[osc], #0x1F00\n\t"
 	        "bic %[t], %[t], #0x1F\n\t"
 	        "str %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
 	        /* (j) drained, wait for interrupt */
@@ -246,11 +248,9 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "ldr %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_BYPN) "\n\t"
 	        "str %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
-	        "ldr %[t], [%[sv], #8]\n\t"
-	        "str %[t], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
+	        "str %[osc], [%[cgu], #" S(CGU_OSC_OFF) "]\n\t"
 	        /* CGU_CON1 |= the saved fSYS bits */
-	        "ldr %[u], [%[sv], #0]\n\t"
-	        "and %[u], %[u], #0x30000\n\t"
+	        "and %[u], %[con1], #0x30000\n\t"
 	        "ldr %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
 	        "orr %[t], %[t], %[u]\n\t"
 	        "str %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
@@ -265,7 +265,9 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "mcr p15, 0, %[t], c7, c10, 4\n\t"
 	        "mcr p15, 0, %[t], c7, c0, 4\n"
 	        /* no frame interrupt: woken early, SLPSTP and wait for the GSM clock */
-	        "9:\tldr %[t], [%[tpu], #" S(TPU_SRC0_OFF) "]\n\t"
+	        "9:\tmov %[u], #" S(TPU_BASE_HI_N) "\n\t"
+	        "orr %[u], %[u], #" S(TPU_BASE_LO_N) "\n\t"
+	        "ldr %[t], [%[u], #" S(TPU_SRC0_OFF) "]\n\t"
 	        "tst %[t], #" S(N_SRR) "\n\t"
 	        "bne 11f\n\t"
 	        "mov %[end], #" S(END_EARLY_N) "\n\t"
@@ -276,10 +278,8 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "tst %[t], #" S(N_GSMCLK) "\n\t"
 	        "beq 12b\n"
 	        /* CGU_CON1 and CON2 back */
-	        "11:\tldr %[t], [%[sv], #0]\n\t"
-	        "str %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
-	        "ldr %[t], [%[sv], #4]\n\t"
-	        "str %[t], [%[cgu], #" S(CGU_CON2_OFF) "]\n\t"
+	        "11:\tstr %[con1], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
+	        "str %[con2], [%[cgu], #" S(CGU_CON2_OFF) "]\n\t"
 	        "b 30f\n"
 	        /* abandoned: UCWUP, wait for the CPU clock, CON1 and CON2 back */
 	        "20:\tmov %[end], #" S(END_ABANDONED_N) "\n\t"
@@ -289,19 +289,18 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "21:\tldr %[t], [%[sccu], #" S(SCCU_CLKSTA_OFF) "]\n\t"
 	        "tst %[t], #" S(N_CPUCLK) "\n\t"
 	        "beq 21b\n\t"
-	        "ldr %[t], [%[sv], #0]\n\t"
-	        "str %[t], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
-	        "ldr %[t], [%[sv], #4]\n\t"
-	        "str %[t], [%[cgu], #" S(CGU_CON2_OFF) "]\n"
+	        "str %[con1], [%[cgu], #" S(CGU_CON1_OFF) "]\n\t"
+	        "str %[con2], [%[cgu], #" S(CGU_CON2_OFF) "]\n"
 	        /* SDRAM out of self-refresh */
-	        "30:\tldr %[t], [%[ref]]\n\t"
+	        "30:\tmov %[u], #" S(EBU_BASE_N) "\n\t"
+	        "ldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        "orr %[t], %[t], #" S(N_SELFREX) "\n\t"
-	        "str %[t], [%[ref]]\n"
-	        "31:\tldr %[t], [%[ref]]\n\t"
+	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n"
+	        "31:\tldr %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        "tst %[t], #" S(N_SELFREXST) "\n\t"
 	        "beq 31b\n\t"
 	        "bic %[t], %[t], #" S(N_SELFREX) "\n\t"
-	        "str %[t], [%[ref]]\n\t"
+	        "str %[t], [%[u], #" S(EBU_SDRMREF0_OFF) "]\n\t"
 	        /* EL71: D-cache invalidated and on (A07FD464) */
 	        "tst %[fl], #" S(FLAG_DCACHE) "\n\t"
 	        "beq 32f\n\t"
@@ -326,9 +325,9 @@ HAL_RAMFUNC static uint32_t sleep_routine(uint32_t frames, uint32_t flags) {
 	        "tst %[t], #" S(N_GSMCLK) "\n\t"
 	        "beq 34b\n"
 	        "33:"
-	        : [t] "=&r"(t), [u] "=&r"(u), [end] "=&r"(end)
-	        : [n] "r"(frames), [fl] "r"(flags), [sccu] "r"(SCCU_BASE), [cgu] "r"(CGU_BASE),
-	        [ref] "r"(&EBU_SDRMREF(0)), [tpu] "r"(TPU_BASE), [sv] "r"(saved)
+	        : [t] "=&r"(t), [u] "=&r"(u), [end] "=&r"(end),
+	        [con1] "=&r"(con1), [con2] "=&r"(con2), [osc] "=&r"(osc)
+	        : [n] "r"(frames), [fl] "r"(flags), [sccu] "r"(SCCU_BASE), [cgu] "r"(CGU_BASE)
 	        : "cc", "memory");
 	(void)t;
 	(void)u;
