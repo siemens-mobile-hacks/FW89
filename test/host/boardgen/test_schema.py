@@ -74,7 +74,10 @@ class S66Shell(Base):
         self.assertEqual(table.count('.panel = FW89_PANEL_S6B33B2'), 1)
         self.assertEqual(table.count('.eefull = 0xa0220000'), 10)
         self.assertEqual(table.count('.eefull = 0xa1fc0000'), 6)
-        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 8)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
+        # The CX75, M75 and CF75 have the stock's camera and play keys there (R65_SIDE_KEYS).
+        self.assertEqual(table.count('[FW89_ROLE_CAMERA]'), 3)
+        self.assertEqual(table.count('[FW89_ROLE_PLAY_PAUSE]'), 3)
         self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 16)
         for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65', 'c65',
                      'c72', 'cf75', 'sl65', 'sp65', 'c6v'):
