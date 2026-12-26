@@ -272,6 +272,9 @@ ask for a second MM connection during speech.
   measurement period (104 frames, 480 ms) to RR, with RR's one-second timer as the fallback. SACCH
   holds a second block for SAPI 3 behind a queued report; a newer report replaces an unsent one.
 - **Caller ID, DTMF, hold and resume** go through MNCC.
+- **No answer from the network.** The call ends 30 s after CALL PROCEEDING without ringing, unless the
+  network says that it plays its own tones or an announcement. Timers:
+  [the stock's](hw/gsm-layer3.md#calls).
 
 ### Call waiting
 

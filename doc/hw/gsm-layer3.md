@@ -46,3 +46,11 @@ it when the connection ends.
 | Equivalent networks | taken from LOCATION UPDATING ACCEPT or a GPRS accept, at most five, without forbidden ones; an accept without a list clears them | A0CC9824, A0E38EEA |
 | Forgotten | after a failed update that leaves the phone "not updated", and after a reject except causes 12, 14 and 15 | A0E38D94, A0E3902E |
 | Use | cells of an equivalent network are selected and reselected like the network's own | A0E3D072, A0E3D086 |
+
+## Calls
+
+What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect-with-an-announcement).
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| T310 | **30 s** from CALL PROCEEDING to ALERTING, not started when the last progress description is 1, 2 or 64 (the network's own tones); PROGRESS stops it | A0EFFEAC, A0E2A4C8, A0F002F6, A0F0058A |
