@@ -20,6 +20,7 @@
 
 *******************************************************************************/
 
+#include <string.h>
 #include "typedef.h"
 #include "basic_op.h"
 #include "oper_32b.h"
@@ -51,8 +52,8 @@ static Word16 advancePsychLong(PSY_DATA* psyData,
                                PSY_CONFIGURATION_LONG *hPsyConfLong,
                                PSY_OUT_CHANNEL* psyOutChannel,
                                Word32 *pScratchTns,
-                               const TNS_DATA *tnsData2,
-                               const Word16 ch);
+                               TNS_DATA *tnsData2,
+                               const Word16 ch, int same);
 
 static Word16 advancePsychLongMS (PSY_DATA  psyData[MAX_CHANNELS],
                                   const PSY_CONFIGURATION_LONG *hPsyConfLong);
@@ -62,8 +63,8 @@ static Word16 advancePsychShort(PSY_DATA* psyData,
                                 const PSY_CONFIGURATION_SHORT *hPsyConfShort,
                                 PSY_OUT_CHANNEL* psyOutChannel,
                                 Word32 *pScratchTns,
-                                const TNS_DATA *tnsData2,
-                                const Word16 ch);
+                                TNS_DATA *tnsData2,
+                                const Word16 ch, int same);
 
 static Word16 advancePsychShortMS (PSY_DATA  psyData[MAX_CHANNELS],
                                    const PSY_CONFIGURATION_SHORT *hPsyConfShort);
@@ -280,9 +281,26 @@ Word16 psyMain(Word16                   nChannels,
                      &psyData[1].blockSwitchingControl,
                      channels);
 
+  /* FW89: mono PCM duplicated by audiod needs only one MDCT. The check
+     includes the old delay lines, so stereo transitions stay exact. */
+  int same = channels == 2 && nChannels == 2 &&
+      psyData[0].blockSwitchingControl.windowSequence == psyData[1].blockSwitchingControl.windowSequence;
+  for (int i = 0; same && i < FRAME_LEN_LONG; i++)
+    same = timeSignal[2*i] == timeSignal[2*i+1];
+  if (same)
+    same = !memcmp(psyData[0].mdctDelayBuffer, psyData[1].mdctDelayBuffer,
+                   BLOCK_SWITCHING_OFFSET * sizeof(Word16));
+
   /* transform
      and get maxScale (max mdctScaling) for all channels */
   for(ch=0; ch<channels; ch++) {
+    if (ch == 1 && same) {
+      memcpy(psyData[1].mdctDelayBuffer, psyData[0].mdctDelayBuffer,
+             BLOCK_SWITCHING_OFFSET * sizeof(Word16));
+      memcpy(psyData[1].mdctSpectrum, psyData[0].mdctSpectrum, FRAME_LEN_LONG * sizeof(Word32));
+      mdctScalingArray[1] = mdctScalingArray[0];
+      continue;
+    }
     Transform_Real(psyData[ch].mdctDelayBuffer,
                    timeSignal+elemInfo->ChannelIndex[ch],
                    nChannels,
@@ -316,7 +334,7 @@ Word16 psyMain(Word16                   nChannels,
                        &psyOutChannel[ch],
                        pScratchTns,
                        &tnsData[1 - ch],
-                       ch);
+                       ch, same);
 
       /* determine maxSfb */
       for (sfb=hPsyConfLong->sfbCnt-1; sfb>=0; sfb--) {
@@ -341,7 +359,7 @@ Word16 psyMain(Word16                   nChannels,
                         &psyOutChannel[ch],
                         pScratchTns,
                         &tnsData[1 - ch],
-                        ch);
+                        ch, same);
 
       /* Calc bandwise energies for mid and side channel
          Do it only if 2 channels exist */
@@ -476,8 +494,8 @@ static Word16 advancePsychLong(PSY_DATA* psyData,
                                PSY_CONFIGURATION_LONG *hPsyConfLong,
                                PSY_OUT_CHANNEL* psyOutChannel,
                                Word32 *pScratchTns,
-                               const TNS_DATA* tnsData2,
-                               const Word16 ch)
+                               TNS_DATA* tnsData2,
+                               const Word16 ch, int same)
 {
   Word32 i;
   Word32 normEnergyShift = (psyData->mdctScale + 1) << 1; /* in reference code, mdct spectrum must be multipied with 2, so +1 */
@@ -500,14 +518,19 @@ static Word16 advancePsychLong(PSY_DATA* psyData,
   /*
     TNS detect
   */
-  TnsDetect(tnsData,
-            hPsyConfLong->tnsConf,
-            pScratchTns,
-            (const Word16*)hPsyConfLong->sfbOffset,
-            psyData->mdctSpectrum,
-            0,
-            psyData->blockSwitchingControl.windowSequence,
-            psyData->sfbEnergy.sfbLong);
+  /* FW89: save the detector result before the encoder quantizes it. */
+  if (!same || ch == 0) {
+    TnsDetect(tnsData,
+              hPsyConfLong->tnsConf,
+              pScratchTns,
+              (const Word16*)hPsyConfLong->sfbOffset,
+              psyData->mdctSpectrum,
+              0,
+              psyData->blockSwitchingControl.windowSequence,
+              psyData->sfbEnergy.sfbLong);
+    if (same)
+      tnsData2->dataRaw.tnsLong.subBlockInfo = tnsData->dataRaw.tnsLong.subBlockInfo;
+  }
 
   /*  TnsSync */
   if (ch == 1) {
@@ -655,8 +678,8 @@ static Word16 advancePsychShort(PSY_DATA* psyData,
                                 const PSY_CONFIGURATION_SHORT *hPsyConfShort,
                                 PSY_OUT_CHANNEL* psyOutChannel,
                                 Word32 *pScratchTns,
-                                const TNS_DATA *tnsData2,
-                                const Word16 ch)
+                                TNS_DATA *tnsData2,
+                                const Word16 ch, int same)
 {
   Word32 w;
   Word32 normEnergyShift = (psyData->mdctScale + 1) << 1; /* in reference code, mdct spectrum must be multipied with 2, so +1 */
@@ -683,14 +706,19 @@ static Word16 advancePsychShort(PSY_DATA* psyData,
     /*
        TNS
     */
-    TnsDetect(tnsData,
-              hPsyConfShort->tnsConf,
-              pScratchTns,
-              (const Word16*)hPsyConfShort->sfbOffset,
-              psyData->mdctSpectrum+wOffset,
-              w,
-              psyData->blockSwitchingControl.windowSequence,
-              psyData->sfbEnergy.sfbShort[w]);
+    /* FW89: save the detector result before the encoder quantizes it. */
+    if (!same || ch == 0) {
+      TnsDetect(tnsData,
+                hPsyConfShort->tnsConf,
+                pScratchTns,
+                (const Word16*)hPsyConfShort->sfbOffset,
+                psyData->mdctSpectrum+wOffset,
+                w,
+                psyData->blockSwitchingControl.windowSequence,
+                psyData->sfbEnergy.sfbShort[w]);
+      if (same)
+        tnsData2->dataRaw.tnsShort.subBlockInfo[w] = tnsData->dataRaw.tnsShort.subBlockInfo[w];
+    }
 
     /*  TnsSync */
     if (ch == 1) {

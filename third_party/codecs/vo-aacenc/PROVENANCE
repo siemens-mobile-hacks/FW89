@@ -8,7 +8,8 @@ Imported:  COPYING (as LICENSE), NOTICE, README, ChangeLog, common/include/, com
            aacenc/basic_op/, aacenc/inc/, aacenc/src/ with asm/ARMV5E/
 Left out:  aacenc/src/asm/ARMV7/ (NEON), the aac-enc example and its WAV reader, autotools
            files, common/Android.mk and Config.mk.
-Changes:   none.
+Changes:   aacenc/src/tns.c optionally calls the FW89 DSP for autocorrelation.
+           psy_main.c shares MDCT and psychoacoustic analysis for matching channels and history.
 
 Build:     third_party/codecs/CMakeLists.txt (fw89_codec_voaacenc), upstream's Makefile.am file
            list; on ARM with ARMV5E ARM_INASM ARMV5_INASM and the ARMv5E assembly.

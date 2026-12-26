@@ -627,6 +627,11 @@ emu_tests() {
 			emu_test "playback-$mode" el71 '^(mp3|air|FAIL|playback)' \
 				test/emu/playback_test.py --no-build --output "$mode" --kinds mp3 --loads keys,hold --seconds 40
 		fi
+		if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-filters-$mode "* ]]; then
+			emu_test "playback-filters-$mode" el71 '^(amr|awb|wav|  DSP|air|FAIL|playback)' \
+				test/emu/playback_test.py --no-build --output "$mode" --kinds amr,awb,wav \
+				--loads quiet --seconds 10 --check-filters --air 0,5
+		fi
 	done
 	# Standing still for 3 s while flash is written: whole again within 1.5 s.
 	if [[ -n "${BTVIRT:-}" || " $TESTS " == *" playback-stop "* ]]; then
@@ -910,7 +915,7 @@ declare -A NEEDED_BY=(
 	[sgold-full-debug]='sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
 	[debug]='! uart-probe sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
-	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
+	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs'
 )
 

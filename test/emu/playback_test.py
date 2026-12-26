@@ -3,7 +3,7 @@
 """Music plays without a break while the phone is busy (doc/audiod.md, "Playback under load").
 
   test/emu/playback_test.py [--board el71] [--output speaker|headset|sbc|aac]
-                            [--kinds mp3,aac,flac,wav]
+                            [--kinds mp3,aac,flac,wav,amr,awb]
                             [--loads quiet,keys,...] [--seconds 40] [--gsm off|on] [--no-build]
                             [--no-memory-timing] [--allow N] [--keep-wav] [--air STALL_MS,EVERY_S]
                             [--controls N]
@@ -72,6 +72,8 @@ KINDS = {
     'aac-48': ('m4a', 48000, ['-c:a', 'aac', '-b:a', '128k']),
     'flac': ('flac', 44100, ['-c:a', 'flac', '-sample_fmt', 's16']),
     'flac-48': ('flac', 48000, ['-c:a', 'flac', '-sample_fmt', 's16']),
+    'amr': ('amr', 8000, ['enc-nb', '7']),
+    'awb': ('awb', 16000, ['enc-wb', '8']),
     'wav': ('wav', 44100, ['-c:a', 'pcm_s16le']),
     # A cover of about 1 MB before the sound, as downloaded songs have.
     'mp3-art': ('mp3', 44100, ['-i', 'COVER', '-map', '0:a', '-map', '1:v', '-c:a', 'libmp3lame', '-b:a',
@@ -175,8 +177,14 @@ def fixtures(board, kinds, seconds, tmp):
         audio.write_wav(src, rate, continuity.noise(seconds, rate, BANDS.get(board, (300, 6000)), seed, 0.2))
         cover = tmp / 'card/photo0.jpg'
         options = [cover if o == 'COVER' else o for o in options]
-        for cmd in ([src, *options, out], [out, '-c:a', 'pcm_s16le', ref]):
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', *cmd], check=True)
+        ffmpeg = ['ffmpeg', '-v', 'error', '-y', '-i']
+        if kind in ('amr', 'awb'):
+            raw = tmp / f'{kind}.raw'
+            subprocess.run([*ffmpeg, src, '-ac', '1', '-f', 's16le', raw], check=True)
+            subprocess.run([ROOT / 'build/host/audio/amrtool', *options, '0', raw, out], check=True)
+        else:
+            subprocess.run([*ffmpeg, src, *options, out], check=True)
+        subprocess.run([*ffmpeg, out, '-c:a', 'pcm_s16le', ref], check=True)
         made[kind] = (f'/card/{out.name}', ref)
     return made
 
@@ -218,9 +226,16 @@ def wireless(sound, name, rate, tmp, kind, load, keep):
     return *audio.read_wav(out), bad, lambda s: sound.air.excuses(heard.when(s))
 
 
+def filters(ph):
+    line = ph.cmd('fw89 dsp-info', r'dsp-info: filters [^\r\n]*' + NL, 15)
+    sbc = ph.cmd('fw89 dsp-info', r'dsp-info: sbc frames=\d+ ', 15)
+    return {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', (line or '') + ' ' + (sbc or ''))}
+
+
 def scenario(ph, kind, load, fixture, a, wav, sound=None):
     """The breaks heard, or None if the song did not play."""
     path, ref = fixture
+    before = filters(ph) if a.check_filters else {}
     ph.cmd('fw89 audio stats reset', r'audio: stats -?\d+', 15)
     log = (ph.dir / 'serial.log').stat().st_size
     if sound:
@@ -253,6 +268,14 @@ def scenario(ph, kind, load, fixture, a, wav, sound=None):
         part = x[max(0, start - 44) // 4:]
         if a.keep_wav:
             audio.write_wav(wav.with_name(f'{kind}-{load}.wav'), rate, part)
+    if a.check_filters:
+        after = filters(ph)
+        delta = {k: after[k] - before[k] for k in before.keys() & after.keys()}
+        print(f'  DSP: {delta}')
+        for key in ({'amr': 'pitch_nb', 'awb': 'pitch_wb'}.get(kind),
+                    {'aac': 'aac_corr', 'sbc': 'frames'}.get(a.output)):
+            if key and delta.get(key, 0) <= 0:
+                bad.append(f'no DSP {key}')
     report = continuity.follow(part, rate, r, ref_rate)
     print(f'{kind} {load} ({work.steps} steps): {report}')
     print(f'  phone: {text.strip()}')
@@ -448,6 +471,7 @@ def main():
     ap.add_argument('--allow', type=int, default=0)
     ap.add_argument('--no-build', action='store_true')
     ap.add_argument('--no-memory-timing', action='store_true')
+    ap.add_argument('--check-filters', action='store_true', help='require DSP AMR and Bluetooth filters')
     ap.add_argument('--keep-wav', action='store_true')
     ap.add_argument('--cfg', default='', help='lines of fw89-test.cfg, separated by ";"')
     ap.add_argument('--controls', type=int, default=0, metavar='N')

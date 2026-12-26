@@ -183,7 +183,9 @@ theme is generated (`tools/ui/gen_theme.py`), so that a rework of the look stays
 Code goes at P:1A5E–1FBF and command IDs come from 53–66, which both stock streams route to the mask
 ROM's reject handler. PCM plays through the stock path at 32, 44.1 or 48 kHz, the three I2S clock
 profiles; other rates are resampled first, except direct output (D108), which also plays 16–24 kHz.
-AMR-NB is decoded on the ARM (opencore-amr); the mask ROM's AMR decoder isn't used.
+OpenCORE decodes AMR-NB and AMR-WB with pitch prediction on the DSP when available. The mask
+ROM's AMR decoder is unused. The same overlay assists AAC encoding with TNS autocorrelation.
+[audiod-decoders.md](audiod-decoders.md)
 [hw/dsp-memory-map.md](hw/dsp-memory-map.md)
 
 ## D23. FW89's DSP code is loaded after the stock stream's BRANCH

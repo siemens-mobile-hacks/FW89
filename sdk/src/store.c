@@ -122,6 +122,7 @@ static const char *reason(int err) {
 #include "appstore/appstore.h"
 #ifdef FW89_CODEC_LIBRARIES
 #include "audiod/aacenc.h"
+#include <platform/codec_filter.h>
 #endif
 #include "audiod/decoder.h"
 #include "bus/bus.h"
@@ -1336,6 +1337,18 @@ static int core_library_open(int by, const char *name, const char *const *names,
 			addrs[i] = (void *)(uintptr_t)addr;
 	}
 	if (!ret) {
+#ifdef FW89_CODEC_LIBRARIES
+		/* Older packages have no hooks. Bind before publishing the first handle. */
+		if (by == HOLD_AUDIO && m->opened == 1) {
+			uint32_t addr;
+			if (!strcmp(name, "codecs") &&
+			        !appstore_export(store_of(m), m, "codec_set_pitch", &addr))
+				((void (*)(amr_pitch_fn *))(uintptr_t)addr)(dsp_amr_pitch);
+			if (!strcmp(name, "aacenc") &&
+			        !appstore_export(store_of(m), m, "codec_set_corr", &addr))
+				((void (*)(aac_corr_fn *))(uintptr_t)addr)(dsp_aac_correlate);
+		}
+#endif
 		*handle = m;
 		if (m->opened == 1)
 			syslog(LOG_INFO, "store: library %s opened at %08lx, code %lu bytes, in RAM %08lx %lu bytes\n",
