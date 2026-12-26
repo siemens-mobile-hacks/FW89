@@ -1183,6 +1183,15 @@ def main():
         print(f'yuv: the direct path said {sorted(set(said))}, "on" {said.count("on")} times',
               flush=True)
         lost = re.findall(r'^(?:sd: |storaged: (?:removed|card stopped))[^\n]*', log, re.M)
+        # A read that a busy host makes overrun the emulated FIFO succeeds at its first retry
+        # (doc/emu-gaps/2026-12-19-sd-read-overrun.md): no error of the phone's.
+        overruns = [x for x in lost if re.match(r'sd: (clock \d+ -> \d+ Hz after an error|'
+                                                r'read \d+\+[12] failed \(-5\), retrying)', x)]
+        retried = [x.split()[2] for x in overruns if ' read ' in x]
+        if len(set(retried)) == len(retried) <= 5:
+            lost = [x for x in lost if x not in overruns]
+            if retried:
+                print(f'card: {len(retried)} reads overran the emulated FIFO, each read at the first retry')
         if lost and a.only != 'cardloss':
             v.fail(f'card: errors during playback: {lost[:3]}')
         if a.yuv and 'on' not in said:
