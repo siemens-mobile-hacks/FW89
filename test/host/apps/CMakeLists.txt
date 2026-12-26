@@ -155,6 +155,15 @@ target_link_options(test_java_uninstall PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unli
 target_link_libraries(test_java_uninstall PRIVATE Threads::Threads)
 add_test(NAME apps.java_uninstall COMMAND test_java_uninstall "${CMAKE_CURRENT_BINARY_DIR}/java-uninstall")
 
+# The drives of Files (apps/files/drives.c, included).
+add_executable(test_files_drives test_files_drives.c)
+set_target_properties(test_files_drives PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_files_drives PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_files_drives PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_files_drives PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_files_drives PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.files_drives COMMAND test_files_drives)
+
 # A crash's text made dense for the screen (apps/developer/dense.c).
 add_executable(test_dense test_dense.c "${FW89_ROOT}/apps/developer/dense.c")
 set_target_properties(test_dense PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

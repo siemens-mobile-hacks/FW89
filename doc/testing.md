@@ -495,6 +495,9 @@ commands or licences. It compares the title without the count at its right, the 
 body's background colour and how full the body is (half to twice the golden's). `untitled`: the
 screen has no title bar, as the terminal. Use `shot` for everything else.
 
+A `NAME.mask.png` beside an emulator golden hides the pixels it doesn't leave black from `shot`: one
+value that changes with FW89, as the size of the installed packages in Files' drives.
+
 - **Host** (`ui.<walk>.<board>` in ctest): `test/host/ui/runner.c` renders off-screen
   with a simulated clock and compares with `test/host/ui/goldens/<board>/<prefix>NAME.png`.
   Rewrite the goldens with ctest's own command line (`ctest -V -R ui.shell` shows it) plus
