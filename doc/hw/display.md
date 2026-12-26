@@ -232,7 +232,9 @@ FW89's bring-up (`platform/display/display.c`, `display_init`):
 
 A frame or a partial area: window and address counter, the GRAM command, then the pixels by DMA
 in packets (facts 9–13). A flush the UI hasn't seen finish within 100 ms is stopped, the DIF set
-up again and the whole screen redrawn (fact 74). A dark screen: fact 88. Sleep and wake-up: facts
+up again and the whole screen redrawn (fact 74). A dark screen: fact 88; the light
+and the panel's mode change under one lock, and if the bus is too busy to wake the panel for 100 ms,
+powerd sets the light again. Sleep and wake-up: facts
 71, 72 on the EL71; switching off: fact 71 (`display_off()`), the other panels their `sleep(true)`.
 
 ## Open questions

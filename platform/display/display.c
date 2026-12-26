@@ -38,7 +38,8 @@ static struct {
 	const char *detected;
 	unsigned int backlight;
 	hal_mutex_t light_lock;
-	/* Held while commands go to the panel: a flush starts, or its power mode changes. */
+	/* Held while commands go to the panel: a flush starts, or its power mode changes. Taken after
+	 * light_lock, never before. */
 	hal_mutex_t panel_lock;
 	bool idle, idle_wanted;
 	bool restarting;
@@ -170,6 +171,7 @@ int display_init(void) {
 	if (st.ready)
 		return 0;
 	hal_sem_init(&st.sem, 0);
+	hal_mutex_init(&st.light_lock);
 	hal_mutex_init(&st.panel_lock);
 	if ((ret = hal_dif_init()) < 0 || (ret = hal_light_init()) < 0 || (ret = detect()) < 0)
 		return ret;
@@ -187,8 +189,6 @@ int display_init(void) {
 		return ret;
 	if (blit_init() < 0)
 		hal_log(HAL_LOG_WARN, "display: no DMA channel for blits");
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_init(&st.light_lock);
 	st.ready = true;
 	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
 	return 0;
@@ -202,6 +202,7 @@ int display_adopt(int strap) {
 	if (ret < 0)
 		return ret;
 	hal_sem_init(&st.sem, 0);
+	hal_mutex_init(&st.light_lock);
 	hal_mutex_init(&st.panel_lock);
 	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71)) {
 		if (el71_panel_from_strap((unsigned int)strap, fw89_board_is(FW89_PHONE_EL71)).type ==
@@ -257,11 +258,12 @@ static void idle_apply(void) {
 
 /*
  * Lit or dark. The commands wait for a transfer that runs, and a flush waits for them, so nothing
- * drawn meanwhile is lost. If the bus stays busy, the next flush changes the mode.
+ * drawn meanwhile is lost. If the bus stays busy, the next flush changes the mode. False: the mode
+ * isn't changed yet.
  */
-static void set_idle(bool idle) {
+static bool set_idle(bool idle) {
 	if (!PANEL->idle || st.off)
-		return;
+		return true;
 	hal_mutex_lock(&st.panel_lock);
 	st.idle_wanted = idle;
 	if (st.idle != idle) {
@@ -270,7 +272,9 @@ static void set_idle(bool idle) {
 		if (!hal_dif_busy())
 			idle_apply();
 	}
+	bool done = st.idle == idle;
 	hal_mutex_unlock(&st.panel_lock);
+	return done;
 }
 
 enum fmt { FMT_RGB565, FMT_ARGB, FMT_VUY };
@@ -406,20 +410,23 @@ int display_off(void) {
 	return PANEL->off ? PANEL->off() : PANEL->sleep(true);
 }
 
+/* light_lock over all of it, so that the panel's mode is always the last light's. */
 static int set_light(unsigned int level, unsigned int pwm) {
 	if (!st.ready)
 		return -ENODEV;
-	if (level)
-		set_idle(false);
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_lock(&st.light_lock);
-	int ret = st.restarting && level ? -EBUSY : hal_light_display(pwm);
-	if (ret == 0)
-		st.backlight = level;
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_unlock(&st.light_lock);
-	if (ret == 0 && !level)
-		set_idle(true);
+	hal_mutex_lock(&st.light_lock);
+	int ret = -EBUSY;
+	if (!st.restarting || !level) {
+		if (level)
+			set_idle(false);
+		ret = hal_light_display(pwm);
+		if (ret == 0)
+			st.backlight = level;
+		/* Lit with the panel not awake: the caller tries again, as nothing may be drawn. */
+		if (!set_idle(!st.backlight) && st.backlight && ret == 0)
+			ret = -EAGAIN;
+	}
+	hal_mutex_unlock(&st.light_lock);
 	return ret;
 }
 
@@ -434,11 +441,9 @@ int display_backlight_dim(unsigned int pwm) {
 int display_keypad_light(bool lit) {
 	if (!st.ready)
 		return -ENODEV;
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_lock(&st.light_lock);
+	hal_mutex_lock(&st.light_lock);
 	int ret = hal_light_keypad(lit);
-	if (fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71))
-		hal_mutex_unlock(&st.light_lock);
+	hal_mutex_unlock(&st.light_lock);
 	return ret;
 }
 

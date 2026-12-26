@@ -129,10 +129,12 @@ static int window(unsigned int x, unsigned int y, unsigned int end_x, unsigned i
 }
 
 static unsigned idles, wakes;
+static bool panel_idle, may_be_lit;
 
 static int idle(bool in) {
-	CHECK(!hal_dif_busy()); /* never into a transfer */
-	CHECK_INT(light, 0);    /* behind a dark screen only */
+	CHECK(!hal_dif_busy());                 /* never into a transfer */
+	CHECK(!light || (!in && may_be_lit)); /* behind a dark screen */
+	panel_idle = in;
 	if (in)
 		idles++;
 	else
@@ -176,7 +178,12 @@ static int strap = 7;
 int hal_dif_panel_strap(void) { return strap; }
 int hal_dif_vd_loopback(void) { return 0; }
 void hal_dif_panel_reset(bool active) { (void)active; }
-int hal_light_display(unsigned int pwm) { light = pwm; return 0; }
+static int light_error;
+int hal_light_display(unsigned int pwm) {
+	if (!light_error)
+		light = pwm;
+	return light_error;
+}
 int hal_light_keypad(bool follow) { (void)follow; return 0; }
 int hal_light_init(void) { return 0; }
 int hal_light_boost_off(void) { return 0; }
@@ -194,8 +201,24 @@ int blit_copy16(uint16_t *dst, int dst_stride, const uint16_t *src, int src_stri
 	return 0;
 }
 void hal_mutex_init(hal_mutex_t *m) { (void)m; }
-void hal_mutex_lock(hal_mutex_t *m) { (void)m; }
-void hal_mutex_unlock(hal_mutex_t *m) { (void)m; }
+
+/* Another thread sets the light as soon as no lock is held any more. */
+static int locks, other_level = -1;
+
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+	locks++;
+}
+
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
+	if (--locks == 0 && other_level >= 0) {
+		unsigned int level = (unsigned int)other_level;
+
+		other_level = -1;
+		CHECK_INT(display_backlight_set(level), 0);
+	}
+}
 void hal_log(enum hal_log_level l, const char *fmt, ...) { (void)l; (void)fmt; }
 void hal_msleep(uint32_t ms) {
 	(void)ms;
@@ -349,16 +372,46 @@ int main(int argc, char **argv) {
 	CHECK_INT(idles, 1);
 	CHECK_INT(display_backlight_set(5), 0);
 	CHECK_INT(wakes, 1);
+	/* Two threads: the panel's mode is always the last light's. */
+	other_level = 5;
+	CHECK_INT(display_backlight_set(0), 0);
+	CHECK(light && !panel_idle);
+	other_level = 0;
+	CHECK_INT(display_backlight_set(5), 0);
+	CHECK(!light && panel_idle);
+	wakes = 1;
 	/* The bus stays busy: lit all the same, and the next flush wakes the panel first. */
 	CHECK_INT(display_backlight_set(0), 0);
 	CHECK_INT(display_flush_async(0, 0, 1, 0, (const uint16_t *)&pixel, ignore_done, NULL), 0);
-	CHECK_INT(display_backlight_set(5), 0);
+	CHECK_INT(display_backlight_set(5), -EAGAIN);
 	CHECK_INT(light, 64);
+	CHECK_INT(display_backlight_get(), 5);
 	CHECK_INT(wakes, 1);
 	complete(0);
-	light = 0;
+	may_be_lit = true;
 	CHECK_INT(flush(0), 0);
 	CHECK_INT(wakes, 2);
+	/* Nothing is drawn: the caller's next try wakes it. */
+	may_be_lit = false;
+	CHECK_INT(display_backlight_set(0), 0);
+	CHECK_INT(display_flush_async(0, 0, 1, 0, (const uint16_t *)&pixel, ignore_done, NULL), 0);
+	CHECK_INT(display_backlight_set(5), -EAGAIN);
+	complete(0);
+	CHECK(panel_idle);
+	may_be_lit = true;
+	CHECK_INT(display_backlight_set(5), 0);
+	CHECK(!panel_idle);
+	wakes = 2;
+	/* A light that fails leaves the panel as the light is. */
+	may_be_lit = false;
+	CHECK_INT(display_backlight_set(0), 0);
+	light_error = -EIO;
+	CHECK_INT(display_backlight_set(5), -EIO);
+	CHECK(panel_idle);
+	light_error = 0;
+	CHECK_INT(display_backlight_set(5), 0);
+	CHECK(!panel_idle);
+	wakes = 2;
 	CHECK_INT(display_backlight_dim(8), 0);
 	CHECK_INT(wakes, 2);
 	return check_result("display");

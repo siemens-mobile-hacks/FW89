@@ -96,6 +96,7 @@ int display_off(void);
 #else
 #define DISPLAY_BACKLIGHT_DEFAULT 5
 #endif
+/* -EAGAIN: lit, but the panel is still in its reduced mode as the bus was busy; set it again. */
 int display_backlight_set(unsigned int level);
 /* Fade within level 1. The logical level stays at 1 until screen off. */
 int display_backlight_dim(unsigned int pwm);
