@@ -833,6 +833,36 @@ RXQUAL and SIGN_VAR anew.
   less one; the mean over the blocks since the last report in steps of 0.25 dB², at most 63. Without a new
   block the last value stays. Entering the packet channel starts over (A0A7113C, A0B1B5AC); a value never
   measured is sent as 63.
+* **I_LEVEL** (A0E111F2, A0E11D34) is present for a timeslot measured: 0 for interference stronger than C,
+  else half the difference in dB, plus 1, at most 15.
+
+**The interference** is the level of the channel's own carrier in the two frames of a 26-multiframe that
+carry no block:
+
+* Frame 12 (A0B1BDC6, only without a PTCCH assigned, A0BAF732) and frame 25 (when the search for neighbour
+  cells leaves it, A0BAF70C). A0B1BF04 takes up to four timeslots in a row from the lowest of the
+  transfer's, none past 7.
+* The window (event lists A0CBA324 and A0CB9F28, TGER groups 0, 6, 10, 31) has no receive. Group 10 holds
+  four monitors at 0x003C + 1250 k on the channel's TPU frame: channel telegram at the base, gain telegram
+  at +0xAE, RXON +0x182, MONON +0x21A, clear with R4 +0x42C, RXOFF +0x42E, all from one pair of telegram
+  slots. Group 6 holds the neighbour monitor of the frame at 0x2134.
+* Word 191 is set to 0 at the start of the frame before (A0B2072E, list 0xFF) and to 8 at the start of the
+  frame after (A0B20740): the monitor of the frame before fills word 192, the four words 193–196, the
+  neighbour's word 197. In all other frames the index is none of the eight, and the one monitor's result
+  goes to word 192 ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 14).
+* A0B1BF8A waits for both frames and takes the stronger level of each timeslot; the mean of the timeslots
+  moves the measurement's own gain. A frame on the BCCH carrier doesn't count.
+* A0B1BE1C averages them: the plain mean of the first 2^(N/2) samples, then a running mean with the weight
+  2^(−N/2). N is the cell's N_AVG_I (A0B1C494); a new value starts over (A0A710AA).
+* A0D8FFF4 hands a record on to the next transfer on the same carriers while it is younger than
+  26 · 2^(N/2) frames (A0D903C2).
+* A0A705B2 measures in idle too, but only on a list of channels that nothing in the image sends
+  (A0B1FC40 and A0B1FC70 have no caller).
+
+FW89 does the same with the TPU windows of the channel's one timeslot. It always runs the four monitors and
+leaves out those past timeslot 7, runs no neighbour monitor beside them, and takes the results at the second
+interrupt after the window's: word 191 one interrupt earlier tells whether the DSP had already counted the
+four.
 
 ### GPRS attach and PDP retries on EL71
 
