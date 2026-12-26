@@ -38,7 +38,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / 'test/emu'), str(ROOT / 'tools/emu'), str(ROOT / 'tools')]
 import emu  # noqa: E402
 import upd89  # noqa: E402
-from fw89 import build_mksieffs  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
 from ramboot_test import DYB_WRITE, SPEED, UI_UP, boot as ram_boot  # noqa: E402
 
@@ -180,6 +179,9 @@ class Test:
             self.shot('dialog-end')
         start = self.mark()
         self.emu('key', self.name, self.left)
+        emu.phone_sleep(self.name, 1)
+        if 'powerd: screen on' in self.text(start):  # the key only lit it
+            self.emu('key', self.name, self.left)
         self.wait(r'updater: \w+, \d+ files', start, 60, 'the updater starts')
         return start
 
@@ -293,6 +295,8 @@ class Test:
         """A copy of BASE with UPDATE in the stock's own /data."""
         flash = self.out / 'stock.bin'
         shutil.copyfile(base, flash)
+        # Not at the top: fw89.py's `boardgen` is the module, sgold_update.py's the package.
+        from fw89 import build_mksieffs
         board = tomllib.loads((ROOT / f'boards/{self.board}.toml').read_text())
         v, block = board['stock_ffs'][0], board['flash']['block']
         os.environ['SIEFFSIMG_ID_LIMIT'] = str(v['ids'])
