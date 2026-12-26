@@ -833,6 +833,18 @@ class Engine(unittest.TestCase):
                 shown = [ms for _, ms, _, _ in frames]
                 self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
 
+    def test_mask_over_direct_pictures(self):
+        path = WORK / 'over.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=1',
+                   '-c:v', 'h263p', '-g', '12', '-bf', '0', str(path))
+        r, kv = run('over', path)
+        self.assert_clean(r)
+        self.assertEqual(kv['sent'], '1 1 1', r.stdout)
+        self.assertEqual(kv['beside_refused'], '1')
+        self.assertEqual(kv['wrong'], '0')
+        self.assertEqual(kv['restored'], '1')
+
     def test_late_h263_stays_in_motion(self):
         # A fifth over budget: every picture decoded is shown, and the prediction chain goes on
         # while it is less than 2 s late, with the next key 10 s away or one second.
