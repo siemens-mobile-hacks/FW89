@@ -297,8 +297,7 @@ $E stop emu-el71
   file of its own in the run directory. `--serial`, `--wav`, `--mic WAV`, `--sdcard`, `--camera`,
   `--bt-socket`, `--battery MV`, `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a
   time), `--trace`, `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace
-  goes to `trace.log`. `--icount shift=3,sleep=off` clocks the CPU by instructions (8 ns each),
-  for speeds that don't depend on the host. `PMB887X_MEMORY_TIMING=1` in the environment turns on
+  goes to `trace.log`. `PMB887X_MEMORY_TIMING=1` in the environment turns on
   the memory cost model. Arguments after `--` go to QEMU, for example
   `-- -rtc base=2025-01-01T12:00:00` for a fixed clock (the phone adds its own time-zone setting).
 - **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
@@ -517,9 +516,7 @@ screen has no title bar, as the terminal. Use `shot` for everything else.
   comparison until the picture matches (with `--update-goldens`: three equal screenshots in a row).
 - **Latency:** `max-latency KEY MS` fails when the last key's queued + total time exceeds MS on the
   phone's clock (and prints `latency KEY …`; [debug-console.md](debug-console.md#key-to-screen-latency)).
-  `uidemo.py --icount shift=4,sleep=off` clocks the CPU by instructions, slower than the handset for
-  the camera's work (the 176 × 144 MP4 encode 8x the plain emulator's, the handset's about 1.7x), so
-  a thread that starves the UI on the handset starves it there too:
+  `uidemo.py --memory-timing` turns the memory cost model on, the closest to the handset's speed:
   `test/emu/camera-latency.walk` (check.sh `camera-latency`).
 
 The host tests `ui.texts_<lang>_<walk>.<board>` run walks of the shell, Settings and the alarm in each

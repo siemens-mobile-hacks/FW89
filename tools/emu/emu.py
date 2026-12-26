@@ -576,7 +576,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None,
+        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, imei=None, esn=None,
         bt_socket=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None, usb_ip=None, usb_serial=None):
     d = rundir(name)
     flash = Path(flash).resolve()
@@ -639,8 +639,6 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
             args += [opt, val]
     if trace_time:
         args.append('--trace-time')
-    if icount:
-        args += ['--qemu-icount', icount]
     if os.environ.get('PMB887X_MEMORY_TIMING') == '1':
         args.append('--memory-timing')
     args += list(gsm) + list(sim)
@@ -913,8 +911,6 @@ def add_start_options(p):
     p.add_argument('--sim-storage', metavar='FILE', help='SIM state, kept in place between runs')
     p.add_argument('--battery', metavar='MV', type=int, default=BATTERY_MV,
                    help=f'the battery voltage (default {BATTERY_MV}; 0: the emulator board\'s own)')
-    p.add_argument('--icount', metavar='OPTS',
-                   help='the CPU clocked by instructions, e.g. shift=3,sleep=off (8 ns each)')
 
 
 def start_kwargs(a, qemu):
@@ -923,7 +919,7 @@ def start_kwargs(a, qemu):
         trace_log=a.trace_log, trace_time=a.trace_time,
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
-        qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
+        qemu=qemu, wait_serial=a.wait_serial, imei=a.siemens_imei,
         esn=a.siemens_esn, bt_socket=a.bt_socket, battery=a.battery, otp1=a.otp1, mic=a.mic, camera=a.camera)
 
 
