@@ -774,7 +774,7 @@ static int not_initialized(void) {
 	} while (0)
 
 /*
- * IDLE only wakes a DSP that isn't held: the stock leaves it out while a player is on
+ * IDLE only wakes a DSP that nothing holds: the stock leaves it out while a player is on
  * (doc/hw/dsp-boot.md fact 31). Sent to a running graph, it can end the PCM requests for good,
  * and closing the route around it loses what the DSP has taken. After a restart there is no graph,
  * and the lock keeps the player from setting it up meanwhile.
@@ -783,12 +783,9 @@ int dsp_l1_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size
 	if (pipe != DSP_PIPE_RESERVED || id != DSP_CMD_IDLE || !pcm.lock_ready)
 		return dsp_command(pipe, id, params, n);
 
-	struct audio_route_info route;
-
 	hal_mutex_lock(&pcm.lock);
-	audio_route_info(&route);
 	bool gone = (pcm.running || pcm.wireless) && pcm.restarts != dsp_restart_count();
-	bool held = (route.users || pcm.wireless) && !gone;
+	bool held = !dsp_l1_alone() && !gone;
 	int ret = held ? 0 : dsp_command(pipe, id, params, n);
 	hal_mutex_unlock(&pcm.lock);
 	return ret;
