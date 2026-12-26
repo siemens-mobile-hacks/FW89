@@ -374,6 +374,47 @@ static void test_stepped(void) {
 	CHECK_INT(c.last_low, 3520);
 }
 
+/* The ceiling is the start's (fact 37): a charge begun cold or hot keeps 400 mA when the board comes
+   into 20-40 C, on every path. FW89 lowers it when the board gets cold or hot, for good. */
+static void test_ceiling(void) {
+	static const int start_dk[] = {COLD_DK, HOT_DK};
+	for (unsigned form = CHARGE_FORM_EL71; form <= CHARGE_FORM_S66; form++) {
+		for (unsigned k = 0; k < 2; k++) {
+			struct charge c;
+			charge_init_form(&c, (uint8_t)form, 100);
+			CHECK(charge_present(&c, POWER_CHARGER_CHARGER, true));
+			tick(&c, 3500, start_dk[k]);
+			CHECK_INT(c.path, POWERD_PATH_STEPPED);
+			tick(&c, 3700, ROOM_DK);
+			CHECK_INT(c.path, POWERD_PATH_PULSED);
+			CHECK_INT(c.ceiling, CHARGE_WALL_MA);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			tick_in(&c, 3700, in(ROOM_DK, true));
+			CHECK_INT(c.path, POWERD_PATH_ONOFF);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			/* A pause keeps it, too. */
+			if (form == CHARGE_FORM_EL71) {
+				tick(&c, 3700, 3250);
+				CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+				tick(&c, 3700, ROOM_DK);
+				tick(&c, 3700, ROOM_DK);
+				CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+				CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			}
+			/* A new charge at room temperature has no limit again. */
+			charge_present(&c, POWER_CHARGER_NONE, true);
+			charge_present(&c, POWER_CHARGER_CHARGER, true);
+			tick(&c, 3500, ROOM_DK);
+			CHECK_INT(power_charge_code(charge_output(&c)), 5);
+			tick(&c, 3500, COLD_DK);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+			tick(&c, 3500, ROOM_DK);
+			CHECK_INT(c.path, POWERD_PATH_PULSED);
+			CHECK_INT(power_charge_code(charge_output(&c)), 4);
+		}
+	}
+}
+
 static void test_onoff(void) {
 	struct charge c;
 	plugged(&c);
@@ -899,6 +940,7 @@ int main(void) {
 	test_duty_95_trace();
 	test_pulsed_target();
 	test_stepped();
+	test_ceiling();
 	test_onoff();
 	test_already_full();
 	test_temperature();

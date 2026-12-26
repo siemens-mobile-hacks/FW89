@@ -403,7 +403,7 @@ struct charge {
 	int last_high, last_low; /* the last check's, corrected */
 	int last_dk;             /* the last check's board temperature, -1 none */
 	unsigned int current;    /* the regulator's current I, mA (CHARGE_NO_LIMIT: code 5) */
-	unsigned int ceiling;    /* the regulator's ceiling */
+	unsigned int ceiling;    /* the regulator's ceiling: set at the start, then only lowered */
 	int duty;                /* the pulsed path's duty, 0-100 */
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */

@@ -110,9 +110,16 @@ static uint8_t choose_path(const struct charge_in *in) {
 	return in->busy ? POWERD_PATH_ONOFF : POWERD_PATH_PULSED;
 }
 
+static unsigned path_ceiling(uint8_t path) {
+	return path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
+}
+
+/* The stock sets the ceiling only at the start (fact 37). FW89 also lowers it when the path turns
+   stepped, and nothing raises it before the next start: a charge begun cold or hot stays at 400 mA. */
 static void enter_path(struct charge *c, uint8_t path) {
 	c->path = path;
-	c->ceiling = path == POWERD_PATH_STEPPED ? CHARGE_WALL_MA : CHARGE_NO_LIMIT;
+	if (path_ceiling(path) < c->ceiling)
+		c->ceiling = path_ceiling(path);
 	if (c->current > c->ceiling)
 		c->current = c->ceiling;
 }
@@ -123,7 +130,8 @@ static void start(struct charge *c, const struct charge_in *in, int high, int lo
 	c->ticks = 0;
 	c->deadline = CHARGE_DEADLINE_TICKS;
 	c->current = 0;
-	enter_path(c, choose_path(in));
+	c->path = choose_path(in);
+	c->ceiling = path_ceiling(c->path);
 	if (c->form == CHARGE_FORM_S66) {
 		/* Full current and half the duty unless H is at the pulsed path's limit already, then
 		   at once the first step (A0AA6BAC). */

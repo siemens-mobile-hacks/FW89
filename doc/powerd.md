@@ -535,6 +535,12 @@ the stock's own:
 | pulsed | not busy | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
 | on/off | busy | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
 
+**The ceiling** is the path's at the start (fact 37). Later a change of path only lowers it: a charge
+begun with the board below 20 or above 40 °C stays at 400 mA to its end, as the stock's, and one whose
+board gets cold or hot later drops to 400 mA for good, which the stock doesn't do. A pause keeps it; a
+new start (a replug, or the restart after "full") sets it again. At 400 mA a large battery can reach
+the 3 h deadline, which stops the charge.
+
 As the stock's (fact 52), "complete" is tested after the check's step, and the start duty 20
 is the full threshold: a step that doesn't raise it ends the charge.
 
@@ -776,7 +782,8 @@ Debug builds only:
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89
   restart`; the level must fall, never rise, and end within 10 points of the next start's.
 - `test/host/powerd/test_charge.c`: the stock's state machine:
-  - the three paths: their steps, ceilings, the pulse timing and full;
+  - the three paths: their steps, ceilings (the start's, only lowered later: `test_ceiling`), the
+    pulse timing and full;
   - the start, the restart, the temperature window with its hysteresis and start margin, and
     system OK;
   - FW89's stricter faults: stale readings, the guard in every state, refused writes; and
