@@ -165,17 +165,21 @@ no USART1 HCI traffic during those runs.
 
 ### Links and the order of data
 
-EL71v45, read in Ghidra; none of it traced.
+EL71v45, read in Ghidra. Only the policy value 0x000F was also seen in an emulator trace.
 
 | Fact | Source | Confidence |
 |---|---|---|
-| Create Connection asks for packet types 0xCC18 (DM1 to DH5, no EDR). Clock offset and page scan mode come from the remembered device, and the role switch follows a policy. | `HCI_BuildCreateConnectionCommand` A08C4D28 | high |
+| Create Connection asks for packet types 0xCC18 (DM1 to DH5, no EDR). For a device in the search's cache it sends the page scan repetition mode, the page scan mode and the clock offset that the search found, the offset with bit 15 set (valid); for any other device R1, 0 and 0. The role manager decides whether a role switch is allowed. | `HCI_BuildCreateConnectionCommand` A08C4D28; cache entry +0x51, +0x53, +0x4F | high |
 | ACL packets go to the UART one at a time: the end of one starts the next. | `HCI_ScheduleAclTx` A08C3D2E, `HCI_AclTxDone` A08C3E02 | high |
 | It can change a link's packet types (command 0x040F) from its event handler. When it does wasn't traced. | builder A08C4A9E, called from `HCI_HandleEvent_91e73e` | medium |
-| Link policy: only the role switch while a voice link is up, nothing during pairing. | `HCI_BuildWriteLinkPolicySettingsCommand` A08C50DC and its callers | medium |
+| Write Link Policy follows every ACL Connection Complete: 0x000F, which allows the role switch, hold, sniff and park, less the modes that the peer's features (read next) lack. | `HCI_HandleEvent_91e73e` A091E73E, `HCI_SendWriteLinkPolicyReq` A08C5184, `BT_FilterLowPowerModesByFeatures` | high |
+| The three low-power bits are off, the role switch stays allowed, from a PIN Code Request to the Link Key Notification or a failed authentication, and while a voice link is up. | the same handler, events 0x16, 0x18, 6; `HCI_BuildWriteLinkPolicySettingsCommand` A08C50DC | high |
+| A Mode Change (event 0x14) goes to the power manager, which leaves the low-power mode when there is something to send. ACL sending goes on when the mode is active again. A Role Change (event 0x12) only stores the role. | A091E73E, `HCI_ScheduleAclTx` A08C3D2E | medium |
+| An Encryption Change to "off" that the phone didn't ask for starts a timer of 3000 ms if a service in use needs encryption. "On" stops it. When it ends, L2CAP and RFCOMM are told of a violation and close the services. An event with an error status starts no timer. Data goes on being sent meanwhile. | `SEC_ProcessEvent` A08CF4EC, timer A08D0384, `BTMD_ReportEncryptionViolation` A08CE8E8 | high |
 | The UART runs at 921,600 baud, its FIFO filled by interrupts, not DMA. | "H4, flow control and HCILL" above | high |
 
 FW89 asks for the same packet types, sends one packet at a time too and runs at 1,625,000 baud with DMA.
+Its link policy, wait for encryption and page parameters are the stock's, except that it sends nothing while a link isn't encrypted ([bluetooth.md](bluetooth.md#links)).
 
 ## Host profiles and service discovery
 

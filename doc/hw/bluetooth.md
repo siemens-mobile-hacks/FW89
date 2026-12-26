@@ -142,6 +142,25 @@ down to 0. Since then powerd drives the output while GSM is off (`services/power
 its start and with each battery sample, and logs `powerd: crystal afc=<value> temperature=<C>
 calibration=<0: read>`.
 
+## Links
+
+After every connection FW89 writes the link policy of the stock, 0x000F (`0x080D`): role switch, hold,
+sniff and park are allowed, whichever side asks. From a PIN Code Request to the new link key only the role
+switch is (0x0001). A headset can therefore take the link over, and put it into sniff mode while the music
+pauses. When there is something to send, FW89 ends sniff mode with `0x0804` (park with `0x0806`, hold ends
+by itself) and tries again after 1 s if that is refused. These commands wait until the controller has
+answered the last one.
+
+On a link with a headset the log has:
+
+| Line | Meaning |
+|---|---|
+| `bluetooth: link mode=<n> status=<hci> interval=<slots>` | Mode Change: 0 active, 1 hold, 2 sniff, 3 park. A status other than 0 is a refusal. |
+| `bluetooth: role status=<hci> phone=<central\|peripheral>` | Role Change, on every link. At most 32 lines of a link with the ones above. |
+| `bluetooth: link policy refused, status=<hci>` | The controller didn't take the policy. The link goes on. |
+| `bluetooth: refused <channel\|AVDTP command\|AVRCP command> <hex>, reason=<n>, phase=<n>` | What the headset asked for in vain: the PSM with L2CAP's result, the AVDTP signal with its error, the AVRCP command (or key) with AVRCP's answer (8 not implemented, 10 rejected). At most 16 of a link. |
+| `bluetooth: disconnect status=… reason=… local=… phase=… credits=… mode=…` | The end. `local=0` with reason 13 (hexadecimal) is the headset's own wish, 08 a lost radio link. |
+
 ## Controller sleep
 
 The phone's deep sleep (D86) stops USART1, so the controller must not send while the phone sleeps.
@@ -169,11 +188,11 @@ The stock uses TI's HCILL for this and FW89 does the same:
    reconnect or listener deadline. A 50 ms poll would keep the phone out of deep sleep.
 
 An open link waits the same way (`link_wait()`): for the controller, a request, a packet on the PAN's
-TAP, audio or a deadline, and at most 1 s. After 5 s without ACL traffic FW89 asks for sniff mode:
-Write Link Policy `0x080D` (sniff only), then Sniff Mode `0x0803`, 400 to 800 slots (250 to 500 ms),
-attempt 4, timeout 1. Traffic ends it with `0x0804`. A gamepad or audio link never asks. The bsp's
+TAP, audio or a deadline, and at most 1 s. After 5 s without ACL traffic FW89 asks for sniff mode
+(`0x0803`), 400 to 800 slots (250 to 500 ms), attempt 4, timeout 1. Traffic ends it. On a gamepad or
+audio link FW89 never asks. The bsp's
 `unit/bt/policy.c` enters and leaves sniff mode on a real EL71, with 80 to 160 slots. The first Mode
-Change or refusal of a link logs `bluetooth: sniff status=<hci> interval=<slots>`. A refusal is final
+Change or refusal of a link without audio logs `bluetooth: sniff status=<hci> interval=<slots>`. A refusal is final
 for that link and doesn't end it.
 
 An audio link sends `0xFF0C` with `00 00` (sleep off) with its first media packet and `01 01` again
@@ -443,5 +462,8 @@ an open, and `bt: tx irq` and `bt: tx dma stopped` mark a fallback.
    time without credits then. `gaps` above 0 with a low `ring` is the decoder, with a full `ring` the
    output or the encoder. `audiod: threads` has each thread's share.
 5. **A lost link:** when the headset or a computer ends the connection, `the link was up for … ms`
-   says which side opened it and what the other side looked for. The line with `reason 13` before it means
-   the other side ended it.
+   says which side opened it and what the other side looked for. `reason=13` in the line before it means
+   the other side ended it, `08` that the radio lost it. With a headset the lines above it that belong
+   to it are `link mode=`, `role status=`, `refused …` and `headset … the stream` ([Links](#links)): the
+   last of them before the end is the first suspect. Play for some minutes, pause for some minutes,
+   play again, and switch the headset off and on once.

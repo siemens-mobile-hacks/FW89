@@ -18,7 +18,9 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history, int16_t *bands,
 	return false;
 }
 static uint8_t last[16];
+static unsigned written;
 int platform_bt_write(const uint8_t *data, size_t size) {
+	written++;
 	memcpy(last, data, size < sizeof(last) ? size : sizeof(last));
 	return 0;
 }
@@ -131,6 +133,7 @@ static struct link *online(unsigned mode) {
 	l->request = &request;
 	l->handle = 1;
 	l->phase = ONLINE;
+	command_waits = false;
 	return l;
 }
 
@@ -232,9 +235,123 @@ static void test_summary(void) {
 	free(l);
 }
 
+/* The controller takes the last command. */
+static void taken(struct link *l) {
+	uint8_t p[] = {0, 1, last[1], last[2]};
+	assert(!event(l, 15, p, sizeof(p)));
+}
+
+static void changed(struct link *l, uint8_t status, unsigned mode) {
+	uint8_t p[] = {status, 1, 0, mode, 0x20, 3};
+	assert(!event(l, 20, p, sizeof(p)));
+}
+
+static bool wrote(struct link *l, unsigned op) {
+	unsigned before = written;
+	assert(!save_power(l));
+	return written == before + 1 && last[0] == 1 && get(last + 1) == op;
+}
+
+static bool wrote_policy(struct link *l, unsigned policy) {
+	return wrote(l, 0x80d) && last[3] == 4 && get(last + 4) == 1 && get(last + 6) == policy;
+}
+
+static bool quiet(struct link *l) {
+	unsigned before = written;
+	assert(!save_power(l));
+	return written == before;
+}
+
+/* As the stock: everything allowed after each connection, only the role switch while a PIN is typed. */
+static void test_policy(void) {
+	struct link *l = paging(false);
+	request.bonded = request.encrypted = false;
+	request.pin[0] = 0;
+	assert(quiet(l) && !completed(l, 0, request.remote, 1) && last[1] == 0x11 && last[2] == 4);
+	assert(quiet(l)); /* the controller hasn't answered the last command */
+	taken(l);
+	assert(wrote_policy(l, 0x0f));
+	taken(l);
+	assert(quiet(l) && !event(l, 22, request.remote, 6) && l->phase == AUTHORIZE);
+	assert(wrote_policy(l, 1));
+	taken(l);
+	strcpy(request.pin, "1234");
+	assert(!authorize(l) && last[1] == 0x0d && last[2] == 4);
+	taken(l);
+	assert(quiet(l));
+	uint8_t key[23] = {0};
+	memcpy(key, request.remote, 6);
+	assert(!event(l, 24, key, sizeof(key)));
+	taken(l);
+	assert(wrote_policy(l, 0x0f));
+	/* A controller that refuses isn't asked again and the link stays. */
+	assert(!event(l, 14, (uint8_t[]){1, 0x0d, 0x08, 0x11, 1, 0}, 6) && quiet(l));
+	free(l);
+
+	/* A PIN Code Request before Connection Complete. */
+	l = paging(false);
+	request.bonded = request.encrypted = false;
+	request.pin[0] = 0;
+	assert(!event(l, 22, request.remote, 6) && quiet(l));
+	assert(!completed(l, 0, request.remote, 1) && wrote_policy(l, 1));
+	free(l);
+}
+
+/* A headset puts the link into sniff mode while the music pauses. */
+static void test_music_sniff(void) {
+	struct link *l = online(BT_HEADPHONES);
+	assert(wrote_policy(l, 0x0f));
+	taken(l);
+	changed(l, 0, 2);
+	assert(quiet(l));
+	assert(!signal_send(l, 8, 1, last, 4));
+	flush(l);
+	assert(wrote(l, 0x804) && get(last + 4) == 1);
+	taken(l);
+	assert(quiet(l));
+	changed(l, 0, 0);
+	assert(quiet(l) && l->sniff == SNIFF_OFF);
+	/* An idle music link leaves sniff mode to the headset. */
+	l->traffic_at -= 2 * SNIFF_AFTER_MS;
+	assert(quiet(l));
+
+	/* The peer refuses to leave it, or the controller does: once more after a moment. */
+	for (int i = 0; i < 2; i++) {
+		changed(l, 0, 2);
+		assert(!signal_send(l, 8, 1, last, 4));
+		flush(l);
+		assert(wrote(l, 0x804));
+		if (i) {
+			assert(!event(l, 15, (uint8_t[]){0x1f, 1, 4, 8}, 4));
+		} else {
+			taken(l);
+			changed(l, 0x23, 2);
+		}
+		assert(quiet(l));
+		usleep(1010000);
+		assert(wrote(l, 0x804));
+		taken(l);
+		changed(l, 0, 0);
+	}
+
+	/* Park has its own command, hold ends by itself. */
+	changed(l, 0, 3);
+	traffic(l);
+	assert(wrote(l, 0x806));
+	taken(l);
+	changed(l, 0, 0);
+	changed(l, 0, 1);
+	traffic(l);
+	assert(quiet(l));
+	assert(!event(l, 18, (uint8_t[]){0, 1, 2, 3, 4, 5, 6, 1}, 8));
+	free(l);
+}
+
 int main(void) {
 	test_completions();
 	test_summary();
+	test_policy();
+	test_music_sniff();
 	assert(!system("rm -r -f link-card link-phone"));
 	assert(!mkdir("link-card", 0755) && !mkdir("link-phone", 0755));
 

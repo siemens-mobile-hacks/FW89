@@ -22,7 +22,7 @@ enum {
 	ACL_SIZE = 339, CREDITS = 6, NO_HANDLE = 0xffff, STREAM_PRIO = 165,
 	CREATE = 0x405, DISCONNECT = 0x406, CANCEL = 0x408, ACCEPT = 0x409, REJECT = 0x40a,
 	KEY_REPLY = 0x40b, KEY_NEG = 0x40c, PIN = 0x40d, PIN_NEG = 0x40e, AUTH = 0x411, ENCRYPT = 0x413,
-	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, LINK_POLICY = 0x80d,
+	REMOTE_NAME = 0x419, SNIFF = 0x803, EXIT_SNIFF = 0x804, EXIT_PARK = 0x806, LINK_POLICY = 0x80d,
 	SLEEP_MODE = 0xff0c, LINK_QUALITY = 0x1403, RSSI = 0x1405, ROLE = 0x809,
 	TX_POWER = 0xc2d, FAILED_CONTACTS = 0x1401, AFH_MAP = 0x1406, RADIO = 6,
 	REMOTE_FEATURES = 0x41b, REMOTE_VERSION = 0x41d,
@@ -36,6 +36,11 @@ static int protocol_error(int line) {
 	return -EPROTO;
 }
 
+/* Write Link Policy: role switch, hold, sniff and park as in the stock. While a PIN is typed only the
+ * role switch. */
+enum { POLICY_ALL = 0x0f, POLICY_PAIRING = 1 };
+enum mode { ACTIVE, HOLD, SNIFFING, PARKED };
+/* The link's low-power mode, whichever side asked for it. */
 enum sniff { SNIFF_OFF, SNIFF_ASKED, SNIFF_ON, SNIFF_LEAVING, SNIFF_REFUSED };
 enum phase { PAGE, AUTHENTICATE, SECURE, CHANNEL, CONFIG, NETWORK, ONLINE, AUTHORIZE };
 struct channel {
@@ -75,15 +80,16 @@ struct link {
 	bool media_packet, audio_busy;
 	uint32_t audio_since, idle_us, credit_warning; /* idle_us: this thread waited since audio_since */
 	enum sniff sniff;
-	bool traffic, sniff_said;
-	uint32_t traffic_at;
+	uint8_t mode, policy; /* policy: the last one sent, 0 for none */
+	bool traffic, sniff_said, pairing;
+	uint32_t traffic_at, leave_at;
 	bool streaming, sleep_asked, sleep_refused;
 	int priority; /* the thread's without audio */
 	uint32_t stream_at, starved_at, starved_us, write_us;
 	unsigned stream_packets, stream_pieces, slowest_write, longest_starved;
 	bool ask_radio;
 	int radio[RADIO];
-	unsigned peer_asked, events_said;
+	unsigned peer_asked, events_said, modes_said, refusals_said;
 	bool rx_ready, tx_ready, pan, active, closing;
 	uint8_t rx[MTU + 4], tx[MTU + 4];
 	size_t got, needed, sent, total;
@@ -174,11 +180,21 @@ static void erase_pin(void *p, size_t size) {
 		*v++ = 0;
 }
 
+/* The controller may take one command at a time. Those that can wait do so until it has answered. */
+static bool command_waits;
+static uint32_t command_at;
+
+static bool command_pending(void) {
+	return command_waits && tick() - command_at < WAIT_MS;
+}
+
 static int send_cmd(unsigned op, const uint8_t *data, size_t n) {
 	uint8_t packet[27] = {1, op & 255, op >> 8, n};
 	if (n > sizeof(packet) - 4)
 		return -EINVAL;
 	memcpy(packet + 4, data, n);
+	command_waits = true;
+	command_at = tick();
 	int rc = platform_bt_write(packet, n + 4);
 	erase_pin(packet, sizeof(packet));
 	return rc;
@@ -597,6 +613,12 @@ static int accept_service(struct link *l, unsigned id, const uint8_t *p, size_t 
 	return signal_send(l, 4, 10 + i, cfg, sizeof(cfg));
 }
 
+/* What a headset asked for in vain, for the log. */
+static void refused(struct link *l, const char *what, unsigned which, unsigned reason) {
+	if (audio_link(l) && l->refusals_said++ < 16)
+		printf("bluetooth: refused %s %02x, reason=%u, phase=%u\n", what, which, reason, (unsigned)l->phase);
+}
+
 static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p, size_t n) {
 	uint8_t r[12] = {0};
 	if ((l->request->mode == BT_HEADPHONES || l->request->mode == BT_PROFILES || l->request->mode == BT_PUSH) && code == 3)
@@ -607,9 +629,12 @@ static int signal_one(struct link *l, uint8_t code, uint8_t id, const uint8_t *p
 		unsigned before = l->head;
 		int rc = incoming(l, code, id, p, n);
 		/* The answer's result: open or pending. */
-		if (code == 2 && !rc && l->head != before)
-			note(l->psm_asked, sizeof(l->psm_asked) / sizeof(struct asked), get(p),
-			     get(l->signals[before % 8].payload + 8) < 2);
+		if (code == 2 && !rc && l->head != before) {
+			unsigned result = get(l->signals[before % 8].payload + 8);
+			note(l->psm_asked, sizeof(l->psm_asked) / sizeof(struct asked), get(p), result < 2);
+			if (result > 1)
+				refused(l, "channel", get(p), result);
+		}
 		return rc;
 	}
 	switch (code) {
@@ -686,6 +711,9 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 			unsigned slot = l->remote_head % 4;
 			int len = avrcp_command(p, n, l->remote_reply[slot]);
 			if (len) {
+				const uint8_t *said = l->remote_reply[slot];
+				if (len > 7 && (said[3] == 8 || said[3] == 10))
+					refused(l, "AVRCP command", said[len > 9 ? 9 : 6], said[3]);
 				l->remote_size[slot] = len;
 				l->remote_head++;
 			}
@@ -773,6 +801,7 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				return protocol_error(__LINE__);
 			if (l->phase != ONLINE && !(negotiating && query)) {
 				l->control_size = avdtp_refuse(p, l->control_reply);
+				refused(l, "AVDTP command", p[1], 0);
 				return 0;
 			}
 			int len = avdtp_command(p, n, l->control_reply, l->channels[2].tx && l->channels[2].rx);
@@ -780,6 +809,8 @@ static int channel_data(struct link *l, uint16_t cid, const uint8_t *p, size_t n
 				return len;
 			if (p[1] == 3 && len == 2)
 				l->client.remote = p[3];
+			if (len > 1 && (l->control_reply[0] & 3) != 2)
+				refused(l, "AVDTP command", p[1], l->control_reply[len - 1]);
 			l->control_size = len;
 			return 0;
 		}
@@ -979,19 +1010,31 @@ static void log_event(struct link *l, uint8_t code, const uint8_t *p, size_t n) 
 		printf("bluetooth: event %02x%s\n", code, hex);
 }
 
-/* An idle link goes into sniff mode, so that the controller can sleep between the intervals. Any
- * traffic ends it. */
+/* Keeps the link policy, puts an idle link into sniff mode, so that the controller can sleep between
+ * the intervals, and ends a low-power mode, the peer's too, when there is traffic. */
 static int save_power(struct link *l) {
-	uint8_t p[4];
+	uint8_t p[10];
+	if (l->handle == NO_HANDLE || command_pending())
+		return 0;
 	put(p, l->handle);
-	if (l->sniff == SNIFF_ON && l->traffic) {
+	uint8_t policy = l->pairing ? POLICY_PAIRING : POLICY_ALL;
+	if (l->policy != policy) {
+		l->policy = policy;
+		put(p + 2, policy);
+		return send_cmd(LINK_POLICY, p, 4);
+	}
+	/* Hold ends by itself. */
+	if (l->sniff == SNIFF_ON && l->traffic && l->mode != HOLD && (int32_t)(tick() - l->leave_at) >= 0) {
 		l->sniff = SNIFF_LEAVING;
-		return send_cmd(EXIT_SNIFF, p, 2);
+		return send_cmd(l->mode == PARKED ? EXIT_PARK : EXIT_SNIFF, p, 2);
 	}
 	if (l->sniff == SNIFF_OFF && may_sniff(l) && tick() - l->traffic_at >= SNIFF_AFTER_MS) {
 		l->sniff = SNIFF_ASKED;
-		put(p + 2, 4); /* sniff mode allowed */
-		return send_cmd(LINK_POLICY, p, 4);
+		put(p + 2, 800); /* 500 ms at most, 250 ms at least */
+		put(p + 4, 400);
+		put(p + 6, 4);
+		put(p + 8, 1);
+		return send_cmd(SNIFF, p, sizeof(p));
 	}
 	if (l->ask_radio) {
 		l->ask_radio = false;
@@ -1002,38 +1045,52 @@ static int save_power(struct link *l) {
 	return audio_link(l) ? keep_awake(l) : 0;
 }
 
-static void sniff_result(struct link *l, uint8_t status, unsigned interval) {
-	if (status)
+/* Every change on a music link, for the reason why a headset ends it. Otherwise one of a link. */
+static void mode_said(struct link *l, uint8_t status, unsigned mode, unsigned interval) {
+	if (audio_link(l)) {
+		if (l->modes_said++ < 32)
+			printf("bluetooth: link mode=%u status=%02x interval=%u\n", mode, status, interval);
+	} else if (!l->sniff_said && (status || mode)) {
+		l->sniff_said = true;
+		printf("bluetooth: sniff status=%02x interval=%u\n", status, interval);
+	}
+}
+
+/* A low-power mode that wasn't entered or left. Leaving is tried again. */
+static void mode_refused(struct link *l, uint8_t status) {
+	if (l->sniff == SNIFF_LEAVING) {
+		l->sniff = SNIFF_ON;
+		l->leave_at = tick() + 1000;
+	} else if (l->sniff == SNIFF_ASKED) {
 		l->sniff = SNIFF_REFUSED;
-	if (l->sniff_said)
-		return;
-	l->sniff_said = true;
-	printf("bluetooth: sniff status=%02x interval=%u\n", status, interval);
+	}
+	mode_said(l, status, l->mode, 0);
+}
+
+static void mode_changed(struct link *l, unsigned mode, unsigned interval) {
+	l->mode = mode;
+	l->leave_at = tick();
+	if (mode == ACTIVE) {
+		l->sniff = SNIFF_OFF;
+		if (!l->streaming)
+			l->traffic_at = tick();
+	} else {
+		l->sniff = SNIFF_ON;
+		l->traffic = false;
+	}
+	mode_said(l, 0, mode, interval);
 }
 
 /* The answer to one of save_power()'s commands. Only a link's comfort: it never ends the link. */
-static int sniff_answer(struct link *l, unsigned op, uint8_t status) {
-	if (op == EXIT_SNIFF) {
-		if (status) {
-			l->sniff = SNIFF_OFF;
-			l->traffic_at = tick();
-		}
-	} else if (status) {
-		sniff_result(l, status, 0);
-	} else if (op == LINK_POLICY) {
-		uint8_t p[10];
-		put(p, l->handle);
-		put(p + 2, 800); /* 500 ms at most, 250 ms at least */
-		put(p + 4, 400);
-		put(p + 6, 4);
-		put(p + 8, 1);
-		return send_cmd(SNIFF, p, sizeof(p));
-	}
-	return 0;
+static void sniff_answer(struct link *l, unsigned op, uint8_t status) {
+	if (status && op == LINK_POLICY)
+		printf("bluetooth: link policy refused, status=%02x\n", status);
+	else if (status)
+		mode_refused(l, status);
 }
 
 static bool sniff_command(unsigned op) {
-	return op == SNIFF || op == EXIT_SNIFF || op == LINK_POLICY;
+	return op == SNIFF || op == EXIT_SNIFF || op == EXIT_PARK || op == LINK_POLICY;
 }
 
 static int accept_page(const uint8_t *remote) {
@@ -1047,6 +1104,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 	int rc = 0;
 	struct bt_request *req = l->request;
 	uint8_t r[23] = {0};
+	if ((code == 14 && n && p[0]) || (code == 15 && n > 1 && p[1]))
+		command_waits = false;
 	if (l->phase == AUTHORIZE && (code == 6 || code == 8 || code == 24))
 		return -EACCES;
 	switch (code) {
@@ -1100,8 +1159,8 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		return send_cmd(REJECT, r, 7);
 	case 5:
 		if (n == 4 && get(p + 1) == l->handle) {
-			printf("bluetooth: disconnect status=%02x reason=%02x local=%u phase=%u credits=%u\n",
-			       p[0], p[3], (unsigned)l->closing, (unsigned)l->phase, (unsigned)l->credits);
+			printf("bluetooth: disconnect status=%02x reason=%02x local=%u phase=%u credits=%u mode=%u\n",
+			       p[0], p[3], (unsigned)l->closing, (unsigned)l->phase, (unsigned)l->credits, l->mode);
 			/* Remote user, low resources or power off. Keep retrying radio timeouts. */
 			if (!l->closing && !p[0] && p[3] >= 0x13 && p[3] <= 0x15)
 				l->request->peer_closed = true;
@@ -1177,8 +1236,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		if (n >= 4 && radio_answer(l, get(p + 1), p[3], p + 6, n > 6 ? n - 6 : 0, &rc))
 			return rc;
-		if (n >= 4 && sniff_command(get(p + 1)))
-			return sniff_answer(l, get(p + 1), p[3]);
+		if (n >= 4 && sniff_command(get(p + 1))) {
+			sniff_answer(l, get(p + 1), p[3]);
+			break;
+		}
 		if (n >= 4 && get(p + 1) == REMOTE_NAME) {
 			l->naming = false;
 			break;
@@ -1197,8 +1258,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		if (n >= 4 && p[0] && radio_answer(l, get(p + 2), p[0], NULL, 0, &rc))
 			return rc;
-		if (n >= 4 && sniff_command(get(p + 2)))
-			return sniff_answer(l, get(p + 2), p[0]);
+		if (n >= 4 && sniff_command(get(p + 2))) {
+			sniff_answer(l, get(p + 2), p[0]);
+			break;
+		}
 		if (n >= 4 && get(p + 2) == REMOTE_NAME) {
 			if (p[0])
 				l->naming = false;
@@ -1231,20 +1294,21 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 	case 20: /* Mode Change, also when the peer asked for it */
 		if (n != 6 || get(p + 1) != l->handle)
 			break;
-		if (!p[0] && p[3] == 0) {
-			l->sniff = SNIFF_OFF;
-			l->traffic_at = tick();
-			break;
-		}
-		l->sniff = SNIFF_ON;
-		l->traffic = false;
-		sniff_result(l, p[0], get(p + 4));
+		if (p[0])
+			mode_refused(l, p[0]);
+		else
+			mode_changed(l, p[3], get(p + 4));
+		break;
+	case 18: /* Role Change: a headset can take the link over or leave it to the phone */
+		if (n == 8 && l->modes_said++ < 32)
+			printf("bluetooth: role status=%02x phone=%s\n", p[0], p[7] ? "peripheral" : "central");
 		break;
 	case 24: /* Link Key Notification */
 		if (n != 23 || memcmp(p, req->remote, 6))
 			return -EACCES;
 		memcpy(req->key, p + 6, 16);
 		req->bonded = true;
+		l->pairing = false;
 		/* Authentication Complete answers a local AUTH command. On a
 		 * peer-initiated exchange, request encryption once we have the key. */
 		if (l->phase == AUTHENTICATE && l->deferred_auth)
@@ -1289,8 +1353,10 @@ static int event(struct link *l, uint8_t code, const uint8_t *p, size_t n) {
 		}
 		/* Looking up a saved key is part of connecting. Only a PIN
 		 * request for a new bond starts a pairing exchange. */
-		if (!req->bonded)
+		if (!req->bonded) {
+			l->pairing = true;
 			bt_link_update(BT_PAIRING, NULL);
+		}
 		if (!req->bonded && !req->pin[0]) {
 			/* Ask only when the controller needs a PIN. Keep the pending
 			 * channel and the selected service while the user types. */
@@ -1427,6 +1493,7 @@ int bt_link_run(struct bt_request *req) {
 	l->credits = acl_packets(l);
 	l->deadline = tick() + 15000;
 	l->traffic_at = tick();
+	command_waits = false;
 	uint8_t create[13] = {0};
 	memcpy(create, req->remote, 6);
 	put(create + 6, 0xcc18);

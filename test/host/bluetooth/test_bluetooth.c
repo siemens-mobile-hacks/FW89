@@ -64,6 +64,7 @@ static _Atomic unsigned scan_enable;
 static atomic_int elapsed, sleep_modes;
 static atomic_bool refuse_sleep, refuse_sniff, nudge;
 static atomic_int sniffs, unsniffs, failed_inquiries;
+static atomic_int policies[2]; /* everything allowed; only the role switch */
 /* 1: an ACL frame without a link, 2: bytes that start no frame, 3: the frame before the next
    command's reply. */
 static atomic_int stray;
@@ -381,7 +382,8 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		event(14, done, 4);
 		break;
 	case 0x080d:
-		assert(size == 8 && !memcmp(data + 4, (uint8_t[]){1, 0, 4, 0}, 4));
+		assert(size == 8 && data[4] == 1 && !data[5] && (data[6] == 15 || data[6] == 1) && !data[7]);
+		policies[data[6] == 1]++;
 		event(14, done, 6);
 		break;
 	case 0x0803:
@@ -431,6 +433,7 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	}
 	case 0x0411:
+		event(15, status, sizeof(status));
 		event(23, (uint8_t[]){10,20,30,40,50,60}, 6);
 		break;
 	case 0x040e:
@@ -1284,6 +1287,7 @@ static void reach(atomic_int *count, int value) {
 
 /* On an idle link, with the service on and connected to its saved network. */
 static void test_idle_link(void) {
+	assert(policies[0]);
 	sniffs = unsniffs = 0;
 	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
 	longest_wait = 0;
