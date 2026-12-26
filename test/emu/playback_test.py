@@ -320,7 +320,8 @@ def controls(ph, a, refs, wav, seconds):
         for i in range(a.controls + 1):
             state = now(ph)
             song, want = state[0] if state else 0, None
-            what = 'start' if not i or not state or state[1] == 'stopped' else rng.choice(['pause', 'seek', 'next', 'prev', 'end', 'plug'])
+            over = not state or state[1] == 'stopped' or (song + 1 == len(refs) and state[2] > seconds - 9)
+            what = 'start' if not i or over else rng.choice(['pause', 'seek', 'next', 'prev', 'end', 'plug'])
             if what == 'pause':
                 ph.audio('pause')
                 emu.phone_sleep(ph.name, rng.choice((0.05, 0.5, 6)))
