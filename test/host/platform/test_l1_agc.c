@@ -195,6 +195,7 @@ static void tx_sources(struct l1_agc_src src[L1_TX_BLOCKS]) {
 	src[6] = (struct l1_agc_src){chan, sizeof(chan), 'K', true};
 	src[7] = (struct l1_agc_src){thresh, sizeof(thresh), 'K', true};
 	src[8] = (struct l1_agc_src){amloop, sizeof(amloop), 1, true};
+	src[9] = (struct l1_agc_src){0}; /* block 28: absent in every flash seen */
 }
 
 static void test_tx_check(void) {
@@ -344,6 +345,35 @@ static void test_txpwr(void) {
 	c = (struct l1_txpwr_cond){1, 0, 0, false, l1_txpwr_channel(L1HW_RF_DCS1800, 512)};
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
 	CHECK_INT(r.profile, 3);
+
+	/* block 28 (fact 48): its set and nibble, whatever the sensors say */
+	static uint8_t fixed[2] = {0, 1};
+
+	src[9] = (struct l1_agc_src){fixed, sizeof(fixed), 0, true};
+	c.set = 0;
+	c.ant_det = true;
+	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
+	CHECK_INT(r.profile, 3);
+	put16(pcl2 + 0x200 + 2 * (32 + 5), 0x1000u | 2);
+	chan2[0x798 + 175] = 0x3B; /* set 1, DCS 512: low nibble -3, high +3 */
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
+	CHECK_INT(r.up[15], 0x100 + 17 - 3);
+	fixed[0] = 1;
+	c.ant_det = false;
+	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), 0);
+	CHECK_INT(r.up[15], 0x100 + 17 + 3);
+	fixed[1] = 2; /* no such set */
+	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
+	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
+	src[9].size = 1;
+	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 28);
+	src[9].found = false;
+	c.set = 1;
+	put16(pcl2 + 0x200 + 2 * (32 + 5), 3);
+	CHECK_INT(l1_txpwr_parse(src, &tc, &bad), 0);
 
 	c.channel = l1_txpwr_channel(L1HW_RF_DCS1800, 511);
 	CHECK_INT(l1_txpwr_ramp(&tc, L1HW_RF_DCS1800, 5, &c, &r), -EINVAL);
