@@ -1,21 +1,26 @@
 /* SPDX-License-Identifier: MIT */
+#include <hal/os.h>
 #include <hal/tcm.h>
 #include <platform/fastmem.h>
-#include <stdatomic.h>
+#include <stdbool.h>
 
-static atomic_flag taken = ATOMIC_FLAG_INIT;
+static volatile bool taken;
 
 void *fastmem_claim(size_t *size) {
-	if (atomic_flag_test_and_set(&taken))
+	hal_irqstate_t state = hal_irq_save();
+	bool busy = taken;
+	taken = true;
+	hal_irq_restore(state);
+	if (busy)
 		return NULL;
 	void *mem = hal_dtcm_on();
 	if (!mem)
-		atomic_flag_clear(&taken);
+		taken = false;
 	*size = HAL_DTCM_SIZE;
 	return mem;
 }
 
 void fastmem_release(void *mem) {
 	if (mem)
-		atomic_flag_clear(&taken);
+		taken = false;
 }
