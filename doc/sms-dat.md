@@ -46,8 +46,9 @@ indexing and updates.
 - Older `NN.msg` files stay separate, and can be read, marked read and deleted.
 - The stock's unsent records show as failed. Nothing is resubmitted automatically.
 
-Every well-formed incoming message is stored, except those that `sms_sort.c` sorts out below, because a service centre takes a refusal as final. The
-slot keeps the TPDU as it came, whatever its TP-PID or coding. Only the display is lossy:
+Every well-formed incoming message is stored, except those that `sms_sort.c` sorts out (below),
+because a service centre takes a refusal as final. The slot keeps the TPDU as it came, whatever its
+TP-PID or coding. Only the display is lossy:
 
 - A UTF-16 surrogate pair becomes one UTF-8 character, also when the sender cut it between two
   parts; an unpaired one shows as U+FFFD. The fonts have no emoji: LVGL draws a box.
@@ -57,6 +58,7 @@ slot keeps the TPDU as it came, whatever its TP-PID or coding. Only the display 
   a dot for any other octet.
 - The sender's semi-octets 10–14 show as * # a b c. A withheld sender and an empty text are shown as
   such.
+
 A malformed TPDU gets RP cause 95. What a message is for decides over its text, as in the
 [stock](hw/stock-sms-ussd.md) (`sms_sort.c`; test `telephony.sms_sort`):
 

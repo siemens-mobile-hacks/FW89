@@ -323,11 +323,16 @@ accepted only when the first call is active or held; a third gets busy. Answerin
 and waits for its confirmation; a rejected hold or a withdrawn offer cancels the answer. Swap holds
 the active leg before retrieving the other. When one leg ends, the other and its caller ID stay.
 
+A HOLD or RETRIEVE that gets no answer for 10 s is given up: the calls stay as the network last
+confirmed them, and the next request goes out. A swap has one limit for both of its steps. Key tones
+without an answer for 10 s drop the keys that wait. The limits are the
+[stock's](hw/stock-sms-ussd.md); the user sees nothing of them.
+
 ### Joining calls
 
 With one active and one held call, `fw89_telephony_join()` sends BuildMPTY over the active call's
-FACILITY and checks the call reference and invoke ID of the answer. An error, a reject or 30 seconds
-without an answer (FW89's own limit) leaves the calls separate. End clears both legs.
+FACILITY and checks the call reference and invoke ID of the answer. An error, a reject or 7 seconds
+without an answer leaves the calls separate. End clears both legs.
 
 ### The network's announcement
 
