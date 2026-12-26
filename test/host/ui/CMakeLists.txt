@@ -686,6 +686,33 @@ foreach(board el71 s75)
 	set_tests_properties(ui.missed.${board} ui.missed_after.${board} ui.missed_read.${board}
 		ui.organizer.${board} ui.reminder.${board} ui.calendar.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	# Items missed while the notice that counts the rest is up, with a restart in between.
+	set(dir "${CMAKE_CURRENT_BINARY_DIR}/missed-more-${board}")
+	add_test(NAME ui.missed_more_file.${board} COMMAND "${Python3_EXECUTABLE}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/missed_file.py" "${dir}/missed.unseen")
+	foreach(walk missed-more-set missed-more missed-more-after missed-read)
+		string(REPLACE "-" "_" name ${walk})
+		if(walk STREQUAL "missed-read")
+			set(name missed_more_read)
+		endif()
+		set(data --data-kept)
+		if(walk STREQUAL "missed-more-set")
+			set(data --data)
+		endif()
+		add_test(NAME ui.${name}.${board} COMMAND ${oname} --walk "${FW89_ROOT}/test/ui/${walk}.walk"
+			--out "${dir}" ${data} --prefix missed-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+		set_tests_properties(ui.${name}.${board} PROPERTIES FIXTURES_SETUP ui_${name}_${board} ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	endforeach()
+	set_tests_properties(ui.missed_more_file.${board} PROPERTIES
+		FIXTURES_REQUIRED ui_missed_more_set_${board} FIXTURES_SETUP ui_missed_more_file_${board})
+	set_tests_properties(ui.missed_more.${board} PROPERTIES
+		FIXTURES_REQUIRED ui_missed_more_file_${board})
+	set_tests_properties(ui.missed_more_after.${board} PROPERTIES
+		FIXTURES_REQUIRED ui_missed_more_${board})
+	set_tests_properties(ui.missed_more_read.${board} PROPERTIES
+		FIXTURES_REQUIRED ui_missed_more_after_${board})
 	# Every app started with too little memory (app_memory.c): the allocations of the apps, the
 	# UI and the SDK go through its own functions.
 	set(mname ui_app_memory_${board})

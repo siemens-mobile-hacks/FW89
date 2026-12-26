@@ -32,6 +32,7 @@ struct missed_file {
 static struct missed_file *f; /* NULL while nothing waits */
 static bool loaded, unsaved;
 static bool call_shown, item_shown;
+static uint32_t more_shown; /* the item's notice only counts so many; 0: it is of the first item */
 
 static uint32_t check(const struct missed_file *d) {
 	const uint8_t *p = (const uint8_t *)d;
@@ -130,10 +131,10 @@ static void calls_read(void) {
 
 static void item_read(void) {
 	item_shown = false;
-	if (f && f->count)
+	if (f && more_shown)
+		f->more -= more_shown;
+	else if (f && f->count)
 		memmove(&f->items[0], &f->items[1], --f->count * sizeof(f->items[0]));
-	else if (f)
-		f->more = 0;
 	unsaved = true;
 	ui_missed_save();
 	show();
@@ -173,7 +174,8 @@ static void show_item(void) {
 	static const char *const titles[MISSED_KINDS] = {
 	        "alarm.missed", "reminder.missed", "reminder.birthday"};
 	char when[64], text[FW89_REMINDER_TEXT + sizeof(when) + 4];
-	if (!f->count) {
+	more_shown = f->count ? 0 : f->more;
+	if (more_shown) {
 		fw89_trn("reminder.more", (long)f->more, text, sizeof(text));
 		item_shown = ui_notice_keep(ui_tr("reminder.missed"), text, NULL, NULL, item_read);
 		return;
