@@ -17,7 +17,7 @@ Related: [SMS storage](sms-dat.md), [cell monitor](gsm-cell-monitor.md),
 schedule), [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md), [hw/gsm-l1-rf.md](hw/gsm-l1-rf.md),
 [hw/gsm-l1-rf-bright6pla.md](hw/gsm-l1-rf-bright6pla.md) (E71),
 [hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md), [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md),
-[hw/gsm-call.md](hw/gsm-call.md), [hw/sim.md](hw/sim.md), [hw/imei.md](hw/imei.md).
+[hw/gsm-call.md](hw/gsm-call.md), [hw/gsm-layer3.md](hw/gsm-layer3.md), [hw/sim.md](hw/sim.md), [hw/imei.md](hw/imei.md).
 
 Unless a statement says otherwise, "tested" means in pmb887x-emu. Emulator runs can't establish RF
 levels, speech quality or the behaviour of a real network.
@@ -179,6 +179,11 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 - **Assignment.** Fixed and hopping SDCCH, TCH/F and PDCH, with timed frequency changes. Common
   channels stay on the BCCH carrier. `test_hopping` checks the hopping sequence against libosmocore.
   No live hopping cell has been available.
+- **A channel change that fails** is reported on the old channel with
+  [the stock's causes](hw/gsm-layer3.md#changing-the-dedicated-channel). Host test: `osmocom.rr`.
+- **No handover.** Every HANDOVER COMMAND is answered with HANDOVER FAILURE (cause 8) and the call stays
+  on its channel, because layer 1 can't synchronise to the new cell from a dedicated channel
+  (`SIEGSM_HANDOVER` in `mobile-refuse-handover.patch`).
 - **SDCCH release** sends BB_OFF once before the common channel is read; a TCH release uses IDLE.
 - **Leaving idle.** When RR leaves idle during a neighbour search, the pending neighbour is cleared
   and either sync result returns to the serving cell (`mobile-leave-idle-neighbour.patch`,
