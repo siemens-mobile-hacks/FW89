@@ -187,10 +187,16 @@ failed=N afh=N` follows, also after 500 ms without credits: the controller's Get
 best; of what the phone receives), Read RSSI (0: in the receiver's golden range), Role Discovery (0:
 the phone is master), transmit power in dBm, Failed Contact Counter and the channels in use (0: all
 79, no adaptive hopping); -1000 is a refusal. The first audio also asks for the headset's version and
-features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N dsp=N queue=N ahead=N
-decoder=N cpu=N%` as often: `played` below `ms` is sound that falls behind, and the others are the
-output thread's time in the DSP, waiting for room in Bluetooth's queue, ahead of time, and waiting
-for the decoder. A debug build adds `audiod: threads name=percent …`, the busiest threads of that time
+features, which come as `bluetooth: event 0c` and `0b`. So does every event FW89 has no use for (at most 32 of a link). audiod logs `audiod: bluetooth ms=N played=N gaps=N lead=N dsp=N queue=N ahead=N
+decoder=N ring=N read=N cpu=N%` as often. `played` below `ms` is sound that falls behind. `gaps`
+counts the times the headset must have run dry, and `lead` is the least it was ahead, in ms (of 250).
+`dsp`, `queue`, `ahead` and `decoder` are the output thread's time in the DSP, waiting for room in
+Bluetooth's queue, ahead of time, and waiting for the decoder; with an AAC headset the decoding for
+the encoder is in `decoder`. `ring` is the least decoded sound that was ready and `read` the slowest
+read of the file, in ms. The end of every link logs `bluetooth: the link was up for N ms, opened by the
+<peer|phone>; the peer looked for 110b- 1106+ channels 01+ 19-`: the services it asked for over SDP
+(four hexadecimal digits, `0100` for all of L2CAP) and the L2CAP channels it tried to open, `+` if FW89
+had them. A debug build adds `audiod: threads name=percent …`, the busiest threads of that time
 (NuttX patch 0030).
 
 Not known: whether the real controller sleeps between sniff intervals, and whether it sleeps on an

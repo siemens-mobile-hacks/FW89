@@ -165,14 +165,20 @@ routes.
   lost or disconnected in Settings, and the music stays paused when it comes back. The next Play uses
   the output there is then, the phone's own without a headset.
 - SBC packets carry up to three frames, bounded by the media MTU and the PCM queued. The worker
-  yields after each media packet, and sleeps briefly when the queue stays busy for 50 ms, so that the
-  decoder gets time.
+  yields after each media packet. It sleeps for a tick (10 to 20 ms) only when the queue stayed busy
+  for 50 ms and it waited for the UART or the controller for less than a fifth of that; otherwise the
+  decoder had its time already. Without free controller buffers it waits for the controller's event.
+- **Ahead of the headset**: sound goes out as fast as the link takes it until 250 ms more has been sent
+  than played, then in real time (`services/audiod/src/lead.h`). The headset's own buffer then covers a
+  stall of the radio or the phone. After a longer stall the lead fills again. A video's sound has no
+  lead, since its pictures go by the sound's clock. A pause is heard that much later over Bluetooth.
 - **A slow link**: SBC goes to 4, then 5, then 6 frames a packet at a lower bitpool (from 47: 33, 25,
   20), which needs 25 to 50 % less time on the air, when for 500 ms the queue stayed long, less than
   the time's music went out and the controller had no free buffer for at least half of it. After 15 s
   without that the next higher rate gets a try, later each time it fails soon. The log has
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
   for the time of a full queue drops that sound; the player pauses only after ten in a row.
+- **AVRCP**: every track attribute a headset asks for is answered, with an empty value.
 - **AVRCP**: target and controller, with the play status and its changes for the headset (AVRCP 1.3's
   questions are logged as `bluetooth: headset asks <PDU>`; the track's name and times are left empty); Play, Pause, Stop, Next, Previous and volume. Next and Previous
   use the Music queue. No browsing, no track metadata.
