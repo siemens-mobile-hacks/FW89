@@ -1,20 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The Java programs on the phone and the card, for FW89's own apps (doc/java.md, "The programs on
- * the phone"): Apps lists, describes and uninstalls them, Java runs them. jars.c (apps/j2me) is
- * built into both; the java_* calls at the end are the image's (sdk/src/java.c),
- * which no package can use.
+ * the phone"): Apps lists, describes and uninstalls them, Java runs them. jar_* and jars_walk()
+ * (sdk/src/jar.c) are built into the image and into the j2me package; the list (sdk/src/jars.c) and
+ * the java_* calls (sdk/src/java.c) are the image's, which no package can use.
  */
 #pragma once
 
-#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include <fw89/java.h>
 
-#define JARS_MAX 128
+#define JARS_MAX      512 /* on the phone, and as many on the card */
 #define JAR_TITLE_MAX 96
 
 enum jar_kind { JAR_MIDLET, JAR_CLDC };
@@ -26,21 +25,63 @@ struct java_jar {
 	char main[FW89_JAVA_MAIN_MAX + 1];
 	uint8_t kind;
 	bool folder; /* in a folder of its own inside one of the Java folders */
+	bool unread; /* its .jad is there but couldn't be read */
+	uint32_t stamp; /* another one for other files at the same path */
 };
 
 /* The .jad's path of a jar: the same name beside it. */
 void jar_jad(const char *path, char *jad, size_t len);
-/* Describes the jar at path by its .jad: at jad, or beside it (NULL). False when Java can't run a
-   file of that name or path. */
+/* Whether Java can run a file of that path and name. */
+bool jar_runs(const char *path);
+/* Describes the jar at path by its .jad: at jad, or beside it (NULL). False unless
+   jar_runs(). */
 bool jar_describe(struct java_jar *j, const char *path, const char *jad);
-/*
- * The jars of the Java folders, or of dir and its folders when it isn't "", unsorted: how many, in
- * *out (free it), at most JARS_MAX, or a negative errno. card: the card is in; its Java folder is
- * made when it has none. Reads every .jad: for a thread. Stops early, with -ECANCELED, once *stop.
- */
-int jars_scan(const char *dir, bool card, const atomic_bool *stop, struct java_jar **out);
+/* Calls found(ctx, path, folder) for every .jar in the Java folders of the volume at root, or in
+   root and its folders when whole; anything but 0 it returns ends the walk. That, 0, or a negative
+   errno when a folder can't be read (one that isn't there is empty). */
+typedef int (*jar_found)(void *ctx, const char *path, bool folder);
+int jars_walk(const char *root, bool whole, jar_found found, void *ctx);
 /* The bytes of s that are whole UTF-8 characters and fit max; -1 when it isn't UTF-8. */
 int jar_utf8(const char *s, size_t max);
+
+/*
+ * The list of them. It is in a file for the phone and one for the card (FW89_VAR_CACHE), so it is
+ * complete as soon as someone asks. A thread compares it with the folders: at the start, when a
+ * card comes, when files changed (<path/changed.h>, jars_changed()) and when Apps opens. It reads
+ * the .jad of a new or changed jar only, and announces another list with FW89_EV_JAVA.
+ */
+struct jars_part;
+struct jars {
+	const struct jars_part *part[2]; /* the phone's and the card's */
+	unsigned n;
+	uint32_t generation;
+};
+/* The list as it is now, in place of the one in *l, which starts as {0}. False, *l as it was, while
+   the phone's or the card's was never read: then it is on its way. Any thread. */
+bool jars_get(struct jars *l);
+void jars_put(struct jars *l);
+/* Whether jars_get() has another list than *l. */
+bool jars_newer(const struct jars *l);
+/* Program i, by path (the phone's first): all of it, or only its path, title or file name. */
+void jars_at(const struct jars *l, unsigned i, struct java_jar *out);
+const char *jars_path(const struct jars *l, unsigned i);
+const char *jars_title(const struct jars *l, unsigned i, char name[FW89_JAVA_NAME_MAX + 1]);
+/* Has the thread compare the list with the folders. Any thread. */
+void jars_check(void);
+/* The same as Apps opens: a card without programs also gets the folder for them. */
+void jars_open(void);
+/* The same if path is in or above a Java folder. */
+void jars_changed(const char *path);
+/* The jar at path was deleted: it leaves the list at once. */
+void jars_gone(const char *path);
+/* The card came (its storaged id) or went. */
+void jars_card(bool in, uint32_t id);
+/* For tests: waits until the thread is done, false after ms; the volumes and the files' folder
+   instead of /data, /card and FW89_VAR_CACHE; the jars from dir and its folders instead ("" for the
+   usual ones). */
+bool jars_wait(unsigned ms);
+void jars_roots(const char *phone, const char *card, const char *cache);
+void jars_dir(const char *dir);
 
 /* Path i of what FW89 keeps for the jar at path: its record stores' folders and its options,
    which may not exist. 0, or -ENOENT past the last. */

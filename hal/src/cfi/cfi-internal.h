@@ -64,6 +64,9 @@ HAL_CFI_FN bool cfi_exit_opened(uint32_t addr, uint32_t len);
 /* cfi.c, flash images: [addr, addr + len) lies in the block hal_cfi_apps_open() has open. */
 HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
 
+/* cfi.c: the block of an erase that is suspended or was told to suspend, or 0. */
+HAL_CFI_FN uint32_t cfi_suspended(void);
+
 /* cfi_amd.c */
 /* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle
  * belongs to; window keeps the two chip selects' sequences apart. */
@@ -80,8 +83,8 @@ HAL_CFI_FN void cfi_amd_erase_start(uint32_t sector);
 /*
  * Waits with IRQ enabled until the operation at addr (an address in its bank) ends and min_busy_us
  * has passed since start: 0, HAL_CFI_ERR_PROGRAM or HAL_CFI_ERR_ERASE (DQ5, erase true),
- * HAL_CFI_ERR_SEQUENCE (write-buffer abort, DQ1) or HAL_CFI_ERR_TIMEOUT; after an error the chip
- * is reset to reading array data.
+ * HAL_CFI_ERR_SEQUENCE (write-buffer abort, DQ1), after which the chip is reset to reading array
+ * data, or HAL_CFI_ERR_TIMEOUT, after which it may still be busy.
  */
 HAL_CFI_FN int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
         uint32_t min_busy_us, bool erase, bool sleep);

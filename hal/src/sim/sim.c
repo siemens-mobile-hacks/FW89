@@ -43,6 +43,9 @@
 /* The stock's 13.8 ms (three 4.615 ms ticks), rounded up: a longer reset does no harm. */
 #define RESET_LOW_MS 14u
 #define OFF_STEP_US 10u
+/* doc/hw/stock-sim.md facts 3.4 and 3.6: 1860 and 744 card clocks at least (GSM 11.11 5.6). */
+#define CLOCK_LEVEL_US 900u
+#define CLOCK_START_US 255u
 
 static volatile unsigned int parity_errors, line_overruns, ring_overruns;
 static volatile uint8_t rx[RX_SIZE];
@@ -390,7 +393,25 @@ uint32_t hal_sim_ris(void) {
 	return SIM_RIS;
 }
 
+void hal_sim_clock_stop(bool high) {
+	if (high)
+		SIM_CON |= SIM_CON_CLKHIGH;
+	else
+		SIM_CON &= ~SIM_CON_CLKHIGH;
+	hal_udelay(CLOCK_LEVEL_US);
+	SIM_CON &= ~SIM_CON_SIMON;
+	SIM_CLC = (4u << MOD_CLC_RMC_SHIFT) | MOD_CLC_DISR;
+}
+
+void hal_sim_clock_start(void) {
+	SIM_CLC = 4u << MOD_CLC_RMC_SHIFT;
+	SIM_CON |= SIM_CON_SIMON;
+	hal_udelay(CLOCK_START_US);
+	flush();
+}
+
 static int deactivate(void) {
+	SIM_CLC = 4u << MOD_CLC_RMC_SHIFT; /* off while the clock is stopped */
 	SIM_CON &= ~SIM_CON_UARTON;
 	SIM_CON &= ~SIM_CON_SIMRST;
 	hal_udelay(OFF_STEP_US);

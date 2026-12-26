@@ -62,6 +62,7 @@
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
  *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work
  *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
+ *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
  *   heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
@@ -110,6 +111,7 @@ void lodepng_free(void *ptr);
 #include "powerd/powerd.h"
 #include "ui/core.h"
 #include <fw89/ussd.h>
+#include <telephony/ussd.h>
 #include <fw89/ui.h>
 #include <fw89/system/speed.h>
 #include "ui/port.h"
@@ -120,6 +122,10 @@ void lodepng_free(void *ptr);
 static enum rtc_state rtc = RTC_STATE_OK;
 enum rtc_state rtc_state(void) {
 	return rtc;
+}
+
+void rtc_set_zone(int minutes) {
+	(void)minutes;
 }
 
 static uint32_t now_ms;
@@ -194,32 +200,78 @@ int platform_log_text(void (*emit)(const char *text, size_t n, void *ctx), void 
 	return (int)sizeof(text) - 1;
 }
 
-/* The exit log (platform/logs.h): a crash between two turn-offs, for the Developer walk. */
+/* The exit log (platform/logs.h) for the Developer walk: turn-offs and crashes, newest first, texts
+   as platform/logs and NuttX's dump write them. */
+static const struct {
+	uint32_t time;
+	bool crash;
+	const char *name;
+} exits[] = {
+        {1798209480, false, "Switch-off"},
+        {1798209420, true, "Data Abort A0001234"},
+        {1798205000, false, "Watchdog max"},
+        {1798200000, true, "fw89_main: mm/umm_heap.c:142 panic"},
+        {1798140000, false, "Switch-off"},
+        {1798120000, false, "VBATT low"},
+        {1798060000, false, "Switch-off"},
+        {1798020000, false, "Switch-off"},
+        {1797960000, true, "Undefined Instruction 00000004"},
+        {1797940000, false, "Watchdog max"},
+        {1797900000, false, "Switch-off"},
+        {1766700000, false, "REG 2a low"},
+        {0, false, "No reason"},
+        {0, false, "Undefined"},
+};
+#define N_EXITS (sizeof(exits) / sizeof(exits[0]))
+
 int platform_exit_newest(uint32_t *ids, unsigned max) {
-	unsigned n = max < 3 ? max : 3;
+	unsigned n = max < N_EXITS ? max : N_EXITS;
 	for (unsigned i = 0; i < n; i++)
-		ids[i] = 3 - i;
+		ids[i] = 100 + i;
 	return (int)n;
 }
 
 int platform_exit_read(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text,
         size_t text_size) {
-	const bool crash = id == 2;
-	const char *what = crash ? "Data_Abort!: Address: 0xA0001234"
-	                   : id == 3 ? "Shutdown_By_Register" : "No_Reason_Stored";
+#define AT "2026-12-25 14:37:00 up=93.210 "
+	static const char crash[] =
+	        "Data_Abort! Address: 0xA0001234\n#41 CPU fault 0x0205 counter 93210\n"
+	        "2026-12-25 14:37:00\nFW89 0.1.0 0123abcd-debug 2026-12-24 FW89 EL71\n"
+	        "addr=a0001234 id=52 cpsr=6000001f\n"
+	        "r0  00000000 a80040cc\nr2  00000008 30000000\nr4  a83c220a 00000000\n"
+	        "r6  00000002 00000000\nr8  00000000 a8019118\nr10 a05272ec 00000001\n"
+	        "r12 00000224 a83c2158\nr14 a00e3308 a0001234\n\ntask: fw89_main\n"
+	        "where: arm/arm_dataabort.c:169 panic\n\nlast lines:\n"
+	        "2026-12-25 14:36:52 up=85.020 storaged: mounted /card\n"
+	        "2026-12-25 14:36:55 up=88.410 mediad: scan 1 in 2370 ms, 214 files, 3 read\n"
+	        "2026-12-25 14:36:59 up=92.900 ui: started browser\n" AT
+	        "arm_dataabort: Data abort. PC: a0001234 FAR: 30000000 FSR: 00000005\n\ndump:\n" AT
+	        "dump_assert_info: Assertion failed panic: at file: arm/arm_dataabort.c:169 task: "
+	        "fw89_main\n" AT
+	        "up_dump_register: R0: 00000000 R1: a80040cc R2: 00000008  R3: 30000000\n" AT
+	        "up_dump_register: CPSR: 6000001f\n" AT "dump_stackinfo: User Stack:\n" AT
+	        "dump_stackinfo:   base: 0xa83ba3b0\n" AT "dump_stackinfo:   size: 00032744\n" AT
+	        "dump_stackinfo:     sp: 0xa83c2158\n" AT
+	        "stack_dump: 0xa83c2158: 0000001c a83c2174 0000001c a83c2174 00000002 a05b750f "
+	        "a83c2200 a83c2205\n" AT "stack_dump: 0xa83c2178: deadbeef deadbeef deadbeef deadbeef "
+	                                 "deadbeef deadbeef deadbeef deadbeef\n" AT
+	        "stack_dump: 0xa83c2198: deadbeef deadbeef deadbeef deadbeef 00000000 00000000 "
+	        "00000000 00000000\n" AT
+	        "dump_task:       8     8 100 FIFO     Task    -   Waiting Semaphore  0000000000000000 "
+	        "0xa81838a0      8144      4588    56.3%      0.0%   fw89_main\n";
+#undef AT
+	const unsigned i = id - 100;
 	if (time)
-		*time = id == 1 ? 0 : 1798209300 + id * 60;
+		*time = exits[i].time;
 	if (name)
-		snprintf(name, name_size, "%s", what);
+		snprintf(name, name_size, "%s", exits[i].name);
 	if (text)
-		snprintf(text, text_size,
-		        crash ? "Address: 0xA0001234\nData_Abort!\n\nrecord: 2\nkind: processor fault\n"
-		                "code: 0x0205\ntime: 2026-12-25 14:37:00\naddress: a0001234\n"
-		                "r0  00000000 a80040cc\nr2  00000008 00000000\n"
-		              : "%s\nTurnOff!\n\nrecord: 3\nkind: turn-off, written at the next start\n"
-		                "code: 0x0006\ntime: 2026-12-25 14:38:00\n",
-		        what);
-	return crash;
+		snprintf(text, text_size, "%s",
+		        exits[i].crash ? crash
+		                       : "TurnOff! Shutdown_By_Register\n#42 turn-off 0x0006 counter 1840\n"
+		                         "2026-12-25 14:38:00 (next start)\n"
+		                         "FW89 0.1.0 0123abcd-debug 2026-12-24 FW89 EL71\n");
+	return exits[i].crash;
 }
 
 static bool log_on = true;
@@ -272,13 +324,15 @@ static int failures;
 static struct bus *tel_bus, *powerd_bus, *storaged_bus, *audiod_bus;
 static bool sounds; /* "svc sound": what rings is told to "saw" too */
 static struct storaged_usb_status usb;
+static struct storaged_format card_format;
+static int card_format_refused;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
 static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The host SDK has no USSD service. Only the call walkthrough binary wraps it. */
-static uint32_t ussd_id;
+static uint32_t ussd_id, ussd_own;
 static struct fw89_ussd ussd;
 
 static int ussd_request(const char *op, const char *text) {
@@ -295,7 +349,7 @@ static int ussd_request(const char *op, const char *text) {
 int __wrap_fw89_ussd_send(const char *code, uint32_t *id) {
 	int ret = ussd_request("ussd ", code);
 	if (!ret)
-		*id = ++ussd_id;
+		*id = ussd_id = ++ussd_own;
 	return ret;
 }
 
@@ -361,6 +415,16 @@ static void telephony_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "unblock %s %s", u.puk, u.pin);
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == TELEPHONY_REQ_SIM_CODE) {
+			struct telephony_sim_code c;
+
+			memcpy(&c, m.data, sizeof(c));
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "simcode %u %s %s", c.op, c.now, c.next);
+			int reply = tel_reply;
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, reply, NULL, 0);
 		} else {
 			bus_reply(tel_bus, &m, -ENOSYS, NULL, 0);
 		}
@@ -437,6 +501,13 @@ static void storaged_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "usb %s",
 				        m.data[0] == STORAGED_USB_SYNC ? "sync" : "disconnect");
 			bus_reply(storaged_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == STORAGED_REQ_FORMAT) {
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "format card");
+			bus_reply(storaged_bus, &m, card_format_refused, NULL, 0);
+			card_format.busy = !card_format_refused;
+		} else if (m.h.type == STORAGED_REQ_FORMAT_AT) {
+			bus_reply(storaged_bus, &m, 0, &card_format, sizeof(card_format));
 		} else {
 			bus_reply(storaged_bus, &m, -ENOSYS, NULL, 0);
 		}
@@ -1142,7 +1213,7 @@ int main(int argc, char *argv[]) {
 			for (const char *p = av[1]; *p; p++) {
 				char k[2] = {*p, 0};
 				uint8_t role, code;
-				if (parse_key(k, &role, &code))
+				if (parse_key(*p == '*' ? "star" : k, &role, &code))
 					press(role, code, SHORT_MS);
 			}
 		} else if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "telephony")) {
@@ -1154,7 +1225,8 @@ int main(int argc, char *argv[]) {
 				const char *name;
 				int err;
 			} errs[] = {{"0", 0}, {"ENETDOWN", ENETDOWN}, {"ENETUNREACH", ENETUNREACH},
-			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM}};
+			            {"ENOTCONN", ENOTCONN}, {"EPERM", EPERM},
+			            {"EACCES", EACCES}, {"EAGAIN", EAGAIN}};
 			unsigned i = 0;
 
 			while (i < sizeof(errs) / sizeof(errs[0]) && strcmp(av[3], errs[i].name))
@@ -1189,10 +1261,16 @@ int main(int argc, char *argv[]) {
 			}
 			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
 			                          .type = TELEPHONY_EVT_USSD}};
+			/* "network", "network-ask": a session of the network's. */
+			static uint32_t network_id = TELEPHONY_USSD_NETWORK;
+			if (!strncmp(av[1], "network", 7))
+				ussd_id = ++network_id;
 			uint32_t id = ussd_id - (!strcmp(av[1], "stale") ? 1 : 0);
 			if (id == ussd_id) {
-				ussd.status = !strcmp(av[1], "timeout") ? -ETIMEDOUT : 0;
-				ussd.more = !strcmp(av[1], "prompt");
+				ussd.status = !strcmp(av[1], "timeout") ? -ETIMEDOUT :
+				              !strcmp(av[1], "gone")    ? -ECONNABORTED :
+				                                          0;
+				ussd.more = !strcmp(av[1], "prompt") || !strcmp(av[1], "network-ask");
 				snprintf(ussd.text, sizeof(ussd.text), "%s", av[2]);
 			}
 			memcpy(m.data, &id, sizeof(id));
@@ -1227,6 +1305,27 @@ int main(int argc, char *argv[]) {
 				ui_sdk_bus_in(&m);
 				advance(100);
 			}
+		} else if (!strcmp(av[0], "space") && ac >= 2) {
+			/* "space KIB [ro]": storaged's answer about /data */
+			struct bus_msg m = {.h = {.sender = BUS_EP_STORAGED, .kind = BUS_K_REPLY,
+			                          .type = STORAGED_REQ_SPACE}};
+			struct storaged_space room = {.free_kib = (uint32_t)strtoul(av[1], NULL, 10),
+			                              .read_only = ac > 2};
+			memcpy(m.data, &room, sizeof(room));
+			ui_sdk_bus_in(&m);
+			advance(300);
+		} else if (!strcmp(av[0], "format") && ac == 3) {
+			/* "format refuse ERRNO", "format at PERCENT", "format done ERRNO" */
+			int n = atoi(av[2]);
+			pthread_mutex_lock(&tel_lock);
+			if (!strcmp(av[1], "refuse"))
+				card_format_refused = -n;
+			else if (!strcmp(av[1], "at"))
+				card_format.percent = (uint8_t)n;
+			else
+				card_format = (struct storaged_format){.error = (int16_t)-n};
+			pthread_mutex_unlock(&tel_lock);
+			advance(700);
 		} else if (!strcmp(av[0], "usb") && ac >= 2) {
 			if (!usb_event(ac, av))
 				fail(walk, lineno, "unknown USB state");
@@ -1242,6 +1341,20 @@ int main(int argc, char *argv[]) {
 				r.result++;
 			if (r.result == 5)
 				fail(walk, lineno, "unknown PIN result");
+			memcpy(m.data, &r, sizeof(r));
+			ui_sdk_bus_in(&m);
+			advance(100);
+		} else if (!strcmp(av[0], "simcode") && ac == 4) {
+			static const char *const results[] = {"ok", "wrong", "blocked", "error"};
+			struct bus_msg m = {.h = {.sender = BUS_EP_TELEPHONY, .kind = BUS_K_EVENT,
+			                          .type = TELEPHONY_EVT_SIM_CODE}};
+			struct telephony_sim_code_result r = {.op = (uint8_t)strtoul(av[1], NULL, 10),
+			        .tries = (uint8_t)strtoul(av[3], NULL, 10)};
+
+			while (r.result < 4 && strcmp(av[2], results[r.result]))
+				r.result++;
+			if (r.result == 4)
+				fail(walk, lineno, "unknown SIM code result");
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);

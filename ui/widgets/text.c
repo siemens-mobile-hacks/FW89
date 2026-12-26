@@ -69,13 +69,15 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	lv_obj_t *area = w->area = ui_box(s->bodyobj);
 	lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s));
 	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
-	w->font = s->text_log ? UI_T_SMALL : UI_T_CAPTION;
+	w->font = s->text_small ? UI_T_SMALL : UI_T_CAPTION;
 	w->text = ui_col(area, -OVERHANG);
 	/* Unwrapped parts are as wide as their longest line. */
 	lv_obj_set_flex_align(w->text, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_size(w->text, s->text_nowrap ? LV_SIZE_CONTENT : UI_SCREEN_W, LV_SIZE_CONTENT);
 	lv_obj_set_style_pad_left(w->text, UI_PAD, 0);
-	lv_obj_set_style_pad_right(w->text, UI_PAD + UI_SCROLLBAR + 2, 0);
+	/* fw89_textview_dense(): four 32-bit words and a label fit the 240 px screens. */
+	const bool dense = s->text_small && !s->text_log;
+	lv_obj_set_style_pad_right(w->text, (dense ? UI_SPACE_XS : UI_PAD + 2) + UI_SCROLLBAR, 0);
 	lv_obj_set_style_pad_top(w->text, UI_SPACE_S, 0);
 	lv_obj_set_style_pad_bottom(w->text, UI_SPACE_S - OVERHANG, 0);
 	add_parts(w->text, w->font, text ? text : "", s->text_nowrap);

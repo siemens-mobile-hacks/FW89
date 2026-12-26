@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 353
+#define FW89_API_COUNT 365
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -368,6 +368,18 @@ struct fw89_api {
 	int (*fw89_exit_log)(uint32_t *ids, unsigned max);
 	int (*fw89_exit_log_read)(uint32_t id, uint32_t *time, char *name, size_t name_size, char *text, size_t text_size);
 	bool (*fw89_text_glyph)(int style, uint32_t codepoint, struct fw89_glyph *out);
+	int (*fw89_telephony_sim_code)(enum fw89_sim_code op, const char *now, const char *next);
+	int (*fw89_telephony_sim_lock)(struct fw89_sim_lock *out);
+	unsigned (*fw89_sms_waiting)(uint8_t count[FW89_SMS_WAITING_KINDS]);
+	int (*fw89_sms_flash)(struct fw89_sms *out);
+	int (*fw89_fdn_count)(void);
+	int (*fw89_fdn_get)(unsigned place, char name[FW89_FDN_NAME], char number[FW89_FDN_NUMBER]);
+	int (*fw89_fdn_switch)(bool on, const char *pin2);
+	int (*fw89_fdn_write)(unsigned place, const char *name, const char *number, const char *pin2);
+	int (*fw89_network_name)(char name[FW89_NETWORK_NAME], char provider[FW89_NETWORK_NAME]);
+	int (*fw89_video_over)(fw89_video *v, const uint16_t *mask, int x, int y, int w, int h);
+	void (*fw89_textview_dense)(fw89_screen *s, const char *text);
+	void (*fw89_list_follow)(fw89_screen *s, unsigned row);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -728,4 +740,16 @@ struct fw89_api {
 		fw89_exit_log, \
 		fw89_exit_log_read, \
 		fw89_text_glyph, \
+		fw89_telephony_sim_code, \
+		fw89_telephony_sim_lock, \
+		fw89_sms_waiting, \
+		fw89_sms_flash, \
+		fw89_fdn_count, \
+		fw89_fdn_get, \
+		fw89_fdn_switch, \
+		fw89_fdn_write, \
+		fw89_network_name, \
+		fw89_video_over, \
+		fw89_textview_dense, \
+		fw89_list_follow, \
 	}

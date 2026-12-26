@@ -282,10 +282,10 @@ void ui_statusbar_update(lv_obj_t *bar) {
 
 		left = ui_label(bar, UI_T_CAPTION, UI_C_STATUSBAR_FOREGROUND_MUTED, text);
 		used += text_w(UI_T_CAPTION, text);
-	} else if (ui_status.registration != FW89_REG_OFF && ui_status.operator[0]) {
+	} else if (ui_status.registration != FW89_REG_OFF && ui_status.network[0]) {
 		/* The idle screen: the network's name where the clock is elsewhere. */
-		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, ui_status.operator);
-		used += text_w(UI_T_CAPTION_STRONG, ui_status.operator);
+		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, ui_status.network);
+		used += text_w(UI_T_CAPTION_STRONG, ui_status.network);
 	} else {
 		left = ui_box(bar);
 	}
@@ -306,6 +306,8 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	if (ui_status.playing >= 0)
 		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
+	if (ui_status.voicemail)
+		ui_icon(bar, FW89_ICON_VOICEMAIL | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	uint16_t profile = ui_profile_icon();
 	bool alarm = ui_alarm_set();
 	bool message = ui_status.message || ui_status.message_full;
@@ -323,7 +325,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
 	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
-	         message + alarm + (profile != FW89_ICON_NONE) + 1);
+	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE) + 1);
 	if (!UI_DENSITY_COMPACT) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);

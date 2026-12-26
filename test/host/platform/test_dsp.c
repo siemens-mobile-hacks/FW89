@@ -886,7 +886,11 @@ static void test_pcm_idle(void) {
 
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
 	CHECK_INT(fake.idles, idles + 1);
+	/* layer 1's own hold; sound adds another, and its IDLE from the interrupt must wait */
+	CHECK_INT(dsp_power_hold(), 0);
+	CHECK(dsp_l1_alone());
 	CHECK_INT(dsp_pcm_start(&c), 0);
+	CHECK(!dsp_l1_alone());
 	for (int i = 1; i <= 5; i++) {
 		block[0] = (int16_t)i;
 		CHECK_INT(dsp_pcm_write(block, 640), 0);
@@ -899,6 +903,8 @@ static void test_pcm_idle(void) {
 	CHECK_INT(shared[DSP_PCM_BUFFER], 1);
 	CHECK_INT(dsp_pcm_stop(), 0);
 	CHECK(!fake.routed && !fake.playing);
+	CHECK(dsp_l1_alone());
+	dsp_power_release();
 	fake.reject_idle = true;
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), -EIO);
 	fake.reject_idle = false;

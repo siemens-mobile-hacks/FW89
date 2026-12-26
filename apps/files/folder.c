@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The drives and folder screens (doc/ui/README.md, "files", "folder", "folder-empty", "no-card").
- */
+/* The folder screens (doc/ui/README.md, "folder", "folder-empty", "no-card"). */
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
@@ -130,77 +129,6 @@ void files_refresh(struct files *f) {
 void files_card_changed(struct files *f) {
 	files_refresh(f);
 }
-
-/* --- Drives --------------------------------------------------------------------------------- */
-
-/* The drives as the list shows them, from its last build. */
-static int shown[DRIVE_COUNT];
-static unsigned nshown;
-
-static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
-	(void)s;
-	static char sub[48];
-	uint64_t avail, total;
-	struct fw89_status st;
-	int drive = shown[i];
-	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
-	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
-	          : drive == DRIVE_APPS   ? FW89_ICON_SQUARES_FOUR
-	                                  : FW89_ICON_DEVICE_MOBILE;
-	r->label = files_drive_name(drive);
-	if (files_drive_readonly(drive)) {
-		r->sub = fw89_tr("files.read_only");
-		return;
-	}
-	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE) {
-		r->sub = fw89_tr("files.temporary");
-		return;
-	}
-	if (files_space(drive, &avail, &total, NULL)) {
-		files_free_text(sub, sizeof(sub), avail);
-		r->sub = sub;
-		r->usage = (int16_t)((total - avail) * 1000 / total);
-		return;
-	}
-	fw89_status_get(&st);
-	if (drive == DRIVE_CARD) {
-		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.not_inserted");
-		r->flags |= FW89_ROW_DIM;
-	}
-}
-
-static void drives_build(fw89_screen *s) {
-	files_front(s);
-	fw89_title(s, fw89_tr("files.name"));
-	nshown = files_drives(shown);
-	fw89_list(s, nshown, FW89_ROW_DOUBLE, drives_row, 0);
-	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
-}
-
-static void drives_activate(fw89_screen *s, unsigned row) {
-	struct fw89_status st;
-	if (row >= nshown)
-		return;
-	int drive = shown[row];
-	if (files_drive_ready(drive)) {
-		files_push_folder(fw89_screen_app(s), files_drive_root(drive));
-		return;
-	}
-	if (drive != DRIVE_CARD) {
-		fw89_screen_rebuild(s);
-		return;
-	}
-	fw89_status_get(&st);
-	if (st.card == FW89_CARD_FAILED)
-		fw89_error(fw89_tr("files.card_failed"));
-	else
-		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
-}
-
-const struct fw89_screen_def files_drives_def = {.id = "drives",
-        .build = drives_build,
-        .activate = drives_activate,
-        .destroy = files_screen_gone};
 
 /* --- Folders -------------------------------------------------------------------------------- */
 

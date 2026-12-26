@@ -60,161 +60,113 @@ vscale_vuy_43_armv5te:
 	pop	{r4-r11, pc}
 	.size	vscale_vuy_43_armv5te, . - vscale_vuy_43_armv5te
 
-/* Two 4:2:0 input rows at native size or 3:2 enlargement. The latter
- * repeats the second column and second row. Byte loads work with cropped
- * planes and avoid reading past either row. The destination is word aligned.
- * r0 = dst, r1 = stride in words, r2/r3 = first/second luma row.
- * Stack arguments are U, V, number of chroma samples, output step (2 or 3).
- */
-/* Two chroma pairs, four pixels at a time on each output row. */
-	.macro	vuy_group
-	ldrb	r7, [r4], #2
-	ldrb	r8, [r5], #2
-	ldrb	r9, [r4, #-1]
-	ldrb	r10, [r5, #-1]
-	orr	r7, r8, r7, lsl #8
-	ldrb	r11, [r2, #2]
-	orr	r8, r10, r9, lsl #8
-	ldrb	r9, [r2], #4
-	ldrb	r10, [r2, #-3]
-	ldrb	ip, [r2, #-1]
-	orr	r9, r7, r9, lsl #16
-	orr	r10, r7, r10, lsl #16
-	orr	r11, r8, r11, lsl #16
-	orr	ip, r8, ip, lsl #16
-	stmia	r0!, {r9-ip}
-	ldrb	r9, [r3], #4
-	ldrb	r10, [r3, #-3]
-	ldrb	r11, [r3, #-2]
-	ldrb	ip, [r3, #-1]
-	orr	r9, r7, r9, lsl #16
-	orr	r10, r7, r10, lsl #16
-	orr	r11, r8, r11, lsl #16
-	orr	ip, r8, ip, lsl #16
-	stmia	r1!, {r9-ip}
+/* One output row at native width of a 4:2:0 or 4:2:2 picture: a cache line of words, eight
+ * pixels, a store. The destination isn't in the cache, so every store is a transfer on the
+ * SDRAM, and a line costs hardly more than a word. Byte loads work with cropped planes and
+ * avoid reading past the row.
+ * r0 = dst, r1/r2/r3 = Y/U/V, stack: pixels, even. */
+	.macro	vuy_pair a b
+	ldrb	\b, [r3], #1
+	ldrb	\a, [r2], #1
+	ldrb	r12, [r1], #2
+	orr	\b, \b, \a, lsl #8
+	ldrb	lr, [r1, #-1]
+	orr	\a, \b, r12, lsl #16
+	orr	\b, \b, lr, lsl #16
 	.endm
 
-	.macro	vuy_rows step
-1:
-	ldrb	r8, [r4], #1
-	ldrb	r11, [r5], #1
-	ldrb	r9, [r2], #2
-	ldrb	r10, [r2, #-1]
-	orr	r8, r11, r8, lsl #8
-	ldrb	ip, [r3], #2
-	ldrb	lr, [r3, #-1]
-	orr	r9, r8, r9, lsl #16
-	orr	r10, r8, r10, lsl #16
-	.if	\step == 3
-	mov	r11, r10
-	stmia	r0!, {r9-r11}
-	.else
-	stmia	r0!, {r9-r10}
-	.endif
-	orr	r9, r8, ip, lsl #16
-	orr	r10, r8, lr, lsl #16
-	.if	\step == 3
-	mov	r11, r10
-	stmia	r1!, {r9-r11}
-	stmia	r7!, {r9-r11}
-	.else
-	stmia	r1!, {r9-r10}
-	.endif
-	subs	r6, r6, #1
-	bne	1b
-	pop	{r4-r11, pc}
-	.endm
-
-	.align	2
-	.global	vscale_vuy_420_armv5te
-	.type	vscale_vuy_420_armv5te, %function
-vscale_vuy_420_armv5te:
+	.align	5
+	.global	vscale_vuy_row_armv5te
+	.type	vscale_vuy_row_armv5te, %function
+vscale_vuy_row_armv5te:
 	push	{r4-r11, lr}
-	add	ip, sp, #36
-	ldmia	ip, {r4-r7}
-	cmp	r7, #3
-	add	r7, r0, r1, lsl #3
-	add	r1, r0, r1, lsl #2
-	beq	2f
-	@ Enter the unrolled loop at the first full four-pixel group.
-	@ A 180-pixel row uses eleven full iterations and one more group.
-	@ Only a final two pixels need the scalar loop.
-	and	lr, r6, #1
-	bics	r6, r6, #1
-	beq	6f
-	ands	r7, r6, #7
-	beq	4f
-	rsb	r8, r7, #8
-	add	r6, r6, r8
-	cmp	r7, #4
-	blo	7f
-	beq	5f
-	b	8f
-4:
-	vuy_group
-8:
-	vuy_group
-5:
-	vuy_group
-7:
-	vuy_group
-	subs	r6, r6, #8
-	bne	4b
-6:
-	movs	r6, lr
-	popeq	{r4-r11, pc}
-	vuy_rows 2
+	ldr	r4, [sp, #36]
+	subs	r4, r4, #8
+	push	{r4}
+	blo	2f
+1:
+	vuy_pair r4, r5
+	vuy_pair r6, r7
+	vuy_pair r8, r9
+	ldrb	r11, [r3], #1
+	ldrb	r10, [r2], #1
+	ldrb	r12, [r1], #2
+	orr	r11, r11, r10, lsl #8
+	ldrb	lr, [r1, #-1]
+	orr	r10, r11, r12, lsl #16
+	ldr	r12, [sp]
+	orr	r11, r11, lr, lsl #16
+	subs	r12, r12, #8
+	str	r12, [sp]
+	stmia	r0!, {r4-r11}
+	bhs	1b
 2:
-	vuy_rows 3
-	.size	vscale_vuy_420_armv5te, . - vscale_vuy_420_armv5te
+	pop	{r4}
+	adds	r4, r4, #8
+	popeq	{r4-r11, pc}
+3:
+	vuy_pair r6, r7
+	subs	r4, r4, #2
+	stmia	r0!, {r6-r7}
+	bhi	3b
+	pop	{r4-r11, pc}
+	.size	vscale_vuy_row_armv5te, . - vscale_vuy_row_armv5te
 
-/* Native quarter-turn of 16 source rows. Each column pair of the source becomes two
- * consecutive output rows. Read a strip from right to left, using byte
- * loads for cropped planes and for either sign of the input strides.
- * r0 = dst, r1 = output stride in words, r2/r3 = Y/U at the rightmost pair.
- * Stack arguments are V, luma and chroma strides, number of column pairs. */
-	.align	2
-	.global	vscale_turn_420_armv5te
-	.type	vscale_turn_420_armv5te, %function
-vscale_turn_420_armv5te:
+/* Eight pixels by their table: the word of each from its luma and chroma offsets, two words a
+ * pixel, and as in the row above a cache line a store. The first four wait on the stack.
+ * r0 = dst, r1 = the row that repeats it or 0, r2 = table, r3 = Y.
+ * Stack arguments are U, V and the number of eight pixels. */
+	.macro	vuy_mapped
+	ldmia	r2!, {r7-r10}
+	ldrb	r11, [r4, r8]
+	ldrb	r7, [r3, r7]
+	ldrb	r8, [r5, r8]
+	ldrb	r12, [r4, r10]
+	ldrb	r9, [r3, r9]
+	ldrb	lr, [r5, r10]
+	orr	r7, r8, r7, lsl #16
+	orr	r7, r7, r11, lsl #8
+	orr	r8, lr, r9, lsl #16
+	orr	r8, r8, r12, lsl #8
+	ldmia	r2!, {r9-r12}
+	ldrb	lr, [r4, r10]
+	ldrb	r9, [r3, r9]
+	ldrb	r10, [r5, r10]
+	ldrb	r11, [r3, r11]
+	orr	r9, lr, r9, lsl #8		@ y2 u2
+	ldrb	lr, [r4, r12]
+	ldrb	r12, [r5, r12]
+	orr	r9, r10, r9, lsl #8
+	orr	r11, lr, r11, lsl #8		@ y3 u3
+	orr	r10, r12, r11, lsl #8
+	.endm
+
+	.align	5
+	.global	vscale_vuy_map_armv5te
+	.type	vscale_vuy_map_armv5te, %function
+vscale_vuy_map_armv5te:
 	push	{r4-r11, lr}
 	add	ip, sp, #36
-	ldmia	ip, {r4-r7}
-	add	ip, r0, r1, lsl #2
-	lsl	r1, r1, #3
-	sub	r1, r1, #64
-	push	{r1}
-	mov	r1, ip
+	ldmia	ip, {r4-r6}
+	sub	sp, sp, #32
+	add	ip, sp, #16
+	stmia	ip, {r3-r6}
 1:
-	.rept	8
-	ldrb	r8, [r3], r6
-	ldrb	r9, [r4], r6
-	ldrb	r10, [r2, #1]
-	ldrb	r11, [r2], r5
-	orr	r8, r9, r8, lsl #8
-	ldrb	ip, [r2, #1]
-	ldrb	lr, [r2], r5
-	orr	r9, r8, r10, lsl #16
-	orr	r11, r8, r11, lsl #16
-	orr	r10, r8, ip, lsl #16
-	orr	ip, r8, lr, lsl #16
-	stmia	r0!, {r9-r10}
-	stmia	r1!, {r11-ip}
-	.endr
-	ldr	ip, [sp]
-	sub	r2, r2, r5, lsl #4
-	sub	r3, r3, r6, lsl #3
-	sub	r4, r4, r6, lsl #3
-	sub	r2, r2, #2
-	sub	r3, r3, #1
-	sub	r4, r4, #1
-	add	r0, r0, ip
-	add	r1, r1, ip
-	subs	r7, r7, #1
+	vuy_mapped
+	stmia	sp, {r7-r10}
+	vuy_mapped
+	ldmia	sp, {r3-r6}
+	cmp	r1, #0
+	add	ip, sp, #16
+	stmia	r0!, {r3-r10}
+	stmiane	r1!, {r3-r10}
+	ldmia	ip, {r3-r6}
+	subs	r6, r6, #1
+	str	r6, [sp, #28]
 	bne	1b
-	add	sp, sp, #4
+	add	sp, sp, #32
 	pop	{r4-r11, pc}
-	.size	vscale_turn_420_armv5te, . - vscale_turn_420_armv5te
+	.size	vscale_vuy_map_armv5te, . - vscale_vuy_map_armv5te
 
 	@ One native RGB555 row, width a positive multiple of 24 pixels.
 	@ Two pixels per register. Discard both flag bits and duplicate

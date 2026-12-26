@@ -22,6 +22,11 @@
 #include "mediad/index.h"
 #include "storaged/storaged.h"
 
+int rtc_zone(void);
+int rtc_zone(void) {
+	return 0;
+}
+
 #define SONGS 8
 #define CARD  5 /* the first one on the card, as those after it */
 

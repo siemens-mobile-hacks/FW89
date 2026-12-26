@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: MIT
+# The dialler's codes for the SIM's PINs (doc/ui/README.md, "Calls"): they go to the SIM once, or
+# nowhere. "saw" fails on anything else that was sent, a call or USSD included.
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 lang=en theme=dark
+status locked=0 registration=registered signal=4
+# Complete: its last # sends it, and the digits leave the screen.
+key star
+type *04*1234*5678*5678
+expect dial
+key hash
+saw simcode 0 1234 5678
+expect home+toast
+simcode 0 ok 0
+text @ui.simcode_pin_done
+# Nobody asked: an app's own answer isn't told here.
+simcode 0 wrong 2
+expect home+toast
+key star
+type *042*2222*333333*333333
+key hash
+saw simcode 1 2222 333333
+simcode 1 wrong 1
+expect home+error+toast
+shot pin2-wrong
+key center
+key star
+type *042*2222*3333*3333
+key hash
+saw simcode 1 2222 3333
+simcode 1 blocked 0
+expect home+error+toast
+shot pin2-blocked
+key center
+key star
+type *052*87654321*4444*4444
+key hash
+saw simcode 2 87654321 4444
+simcode 2 wrong 9
+expect home+error+toast
+key center
+key star
+type *05*12345678*5678*5678
+key hash
+saw unblock 12345678 5678
+puk wrong 9
+expect home+error+toast
+key center
+# The two new ones differ: nothing goes out, and the code can be corrected.
+key star
+type *04*1234*5678*5679
+key hash
+expect dial+error
+shot differ
+key center
+key end
+# Wrong in form: an error, not USSD, not a call.
+key star
+type *04*1234*5678
+key hash
+key send
+expect dial+error
+shot form
+key center
+key end
+key star
+type *04*123*5678*5678
+key hash
+key send
+expect dial+error
+key center
+key end
+key star
+type *04*1234*5678*5678
+key send
+expect dial+error
+key center
+key end
+key star
+type *052*1234567*5678*5678
+key hash
+key send
+expect dial+error
+key center
+key end
+key star
+type *051*1234
+key hash
+key send
+expect dial+error
+shot unknown
+key center
+key end
+key star
+type *04
+key send
+expect dial+error
+key center
+key end
+# The SIM would refuse it.
+svc telephony refuse EPERM
+key star
+type *04*1234*5678*5678
+key hash
+saw simcode 0 1234 5678
+expect dial+error
+shot off
+key center
+key end
+svc telephony refuse 0
+# Everything else starting with * is still USSD.
+key star
+type 100
+key hash
+key send
+saw ussd *100#
+key end
+saw cancel
+cfg lang=ru
+key star
+type *04*1234*5678
+key hash
+key send
+expect dial+error
+shot form-ru
+key center
+key end
+key star
+type *052*87654321*4444*4444
+key hash
+saw simcode 2 87654321 4444
+simcode 2 blocked 0
+expect home+error+toast
+shot puk2-blocked-ru
+key center
+expect home

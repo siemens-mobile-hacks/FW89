@@ -38,6 +38,11 @@ and waits instead of overwriting it. When the direct path isn't possible the app
 picture the next `fw89_video_frame` copies it even if nothing new came, so the app never holds an
 older picture than the panel.
 
+**Text over a picture** (`fw89_video_over`): the engine blends a mask of grays into the lent VUY
+picture before the transfer and puts the covered pixels back after it. The video player's technical
+overlay goes this way while playing. Through LVGL each picture would need an RGB565 conversion, a
+copy and a redraw, more than 60 ms for a full screen on the EL71.
+
 **VUY words.** The matrix holds BT.601 video levels only, so full-range pictures stay RGB565. The
 panel stays in 16-bit mode, so no panel command changes and a pixel costs the bus the same as
 RGB565. The end of every transfer clears the matrix (`CSREG.GRACMD`) and restores the identity map;

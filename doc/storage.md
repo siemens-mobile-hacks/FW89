@@ -284,12 +284,22 @@ says once a start that `/data` is read-only, and `statfs` has 1 in `f_fsid.val[1
   writes are.
 - **One handle writes a file at a time,** and at most 25 files are open for writing. Another is
   `EBUSY`. `umount` is refused while files are open.
+- **A file open for writing can't be deleted** (`EBUSY`), as on the stock.
+- **A write-protected file** (attribute read-only; `stat` shows no write permission) isn't opened for
+  writing (`EACCES`), on `/data` and on `/card`. It can be renamed and deleted; Files says first that
+  it is protected. `chmod()` sets and clears the protection on `/data` only.
 - **`rename()` never replaces a taken name** (`EEXIST`, `EISDIR`, `ENOTDIR`), on `/data` and on
   `/card`. Files asks for another name. Renaming a file to another case of its own name works.
   NuttX patch 0007 leaves this to the file system.
 - **`statfs` counts 1 KiB blocks** and estimates the file data that still fits, after the driver's
   reserves. Metadata, fragmentation and index limits can reduce what one write fits.
+  On the stock's volumes the reserves include 3/4 of the stock's own (about 300 KiB on the EL71's
+  FFS_0): the stock stops, or logs an error, with less.
   `sieffs_obex_space` gives the stock's own calculation.
+- **Low space:** while the screen is lit, the UI asks storaged once a minute for the room on `/data`
+  (`ui/sdk/space.c`). Under 256 KiB, an erase block of the EL71, it shows one notice, because writes
+  then wait for reclaims and soon fail. The next one comes only after there were 512 KiB free again,
+  also over a restart (setting `space_low`). A read-only `/data` isn't reported.
 - **A full `/data` can always delete.** Every other write leaves room for the directory record a
   delete writes, or is refused with `ENOSPC`. On a fragmented full volume, writes are therefore
   refused a little earlier. A volume that an older driver filled may still refuse a delete until
@@ -307,8 +317,9 @@ The driver keeps the conditions the stock firmware checks at boot:
   second of two records with one id, and a cut format or reclaim is finished. The mount line says
   how many repairs it made.
 - The driver uses the stock's operation journal for renames and moves. A writable mount completes a
-  rename or move the journal still holds, and undoes an uncommitted one of the kind the firmware
-  undoes. With any other stock operation in progress the volume stays read-only and isn't
+  rename or move the journal still holds, undoes an uncommitted write, and finishes the stock's
+  other operations when the files on the volume prove what was left to do. An operation they
+  contradict, or a write whose data was complete, leaves the volume read-only, and it isn't
   formatted. All other cut operations are repaired from the tree.
 - On SGOLD a writable mount repairs what one interrupted operation explains. After a cut in a
   truncation the old file comes back. At most one unlabelled block per volume is formatted, and only
@@ -365,8 +376,9 @@ while the screen is off and nothing plays (`services/powerd/src/io.c`, log line 
 blocks reclaimed ahead`). A buffer program is about 2 ms on the EL71 and an erase about 1 s by the
 chip's tables. A write into a nearly full stock volume costs far more than its size.
 
-Wear levelling: as in the stock, the least-erased block is reclaimed first. sieffs adds static
-levelling: after a reclaim, when a block's erase counter lags the highest by more than 64
+Wear levelling: a reclaim takes the block with the most dead bytes (the stock, on its own accord, the
+one with dead bytes and the fewest valid ones), and the lower erase counter breaks a tie. Both level
+statically too, the stock at a difference of 16 erases. sieffs: after a reclaim, when a block's erase counter lags the highest by more than 64
 (`wear_spread`), its records move so that the block is used again.
 
 ### Reading without the lock
@@ -374,7 +386,7 @@ levelling: after a reclaim, when a block's erase counter lags the highest by mor
 Every program and erase of the data region (and EXIT's erase, through `fw89_data_hold()`) runs under
 one lock, and a counter is odd while anything holds it. A read copies from the uncached data banks
 without the lock if the counter is even before the copy and the same after it, and no NOR operation
-is in progress; otherwise it reads under the lock. A mount makes about 200,000 reads on the S66, and
+is in progress; otherwise it reads beside an erase, as below, or under the lock. A mount makes about 200,000 reads on the S66, and
 a mutex on ARMv5 is software atomics, so the lock would dominate the mount.
 
 | | Counter, lock | Mount time, without against with the lock (emulator, memory timing on) |
@@ -384,6 +396,91 @@ a mutex on ARMv5 is software atomics, so the lock would dominate the mount.
 
 The crash writer masks interrupts for each operation and leaves every partition in read-array mode,
 so it needs no count.
+
+### Reading while a block is erased
+
+An erase takes about a second by the chips' tables, and every other operation a few milliseconds at
+most. So only an erase lets readers in. A reader has two things in its way: the file system, whose
+tables a write is changing, and the chip, whose busy partition returns status instead of data.
+
+**The file system.** A reclaim is two halves (`sieffs_gc_begin()`, `sieffs_gc_end()`). The first
+moves the block's records to other blocks and marks its header (state 0). The erase follows, done by
+the caller, and the second half writes the new header. Between the halves nothing in the volume's
+tables leads to the block, no other operation is under way and the driver's buffers are free, so
+every reading call works as always. A changing call is refused (`SIEFFS_ERR_BUSY`), and the caller
+keeps it out with a lock of its own.
+
+The NuttX glue (`fs/sieffs/sieffs_vfs.c`) does this before each changing call: while the next record
+would need a reclaim, it reclaims in halves and lets the volume go for the erase; readers still wait
+while the first half moves records. A reclaim that is only found necessary inside a call, such as
+one that replaces a large file in a single write, still erases inside it, with the volume held.
+
+**The chip.** `flashmap_erase()` publishes the block it erases and polls it. A read of `/data` then
+goes one of three ways (`flashmap_read_beside_erase()`):
+
+| The bytes are in | The read |
+|---|---|
+| another partition, or the other die | copies at once: read-while-write |
+| the partition being erased, erase suspend on | suspends the erase (`0xB0`), copies, and leaves it suspended for the reads that follow |
+| the partition being erased, erase suspend off or not supported | waits for the end of the erase |
+
+The thread that erases resumes it (`0xD0`): 1 ms after the last read, or after 8 ms in any case. It
+then runs for at least 4 ms before the next read may suspend it, so an erase always ends, in at most
+three times its own length. AMD chips (the S75's Spansion) aren't suspended.
+
+What counts is where every byte a call needs is, not only the file's. Opening a file reads the
+records of its directory, which every change in the directory writes anew somewhere else.
+
+**Locks,** in this order; none is taken while holding a later one:
+
+| Lock | Held by | For |
+|---|---|---|
+| the volume's change lock (`change`) | every call that can write | the whole call, erases included |
+| the volume lock (`lock`) | every call | the call, but not an erase between the halves |
+| the MTD's lock (`fw89_data.c`) | programs, erases, `fw89_data_hold()`, reads that have to wait | each operation |
+| the flash lock (`flashmap.c`) | programs and erases of `/data` and of the apps area | each operation |
+
+The erase's state itself has no lock: a reader and the erasing thread change it with preemption off,
+and each change counts up. A reader copies at most 2 KiB at a time and then looks at the count: if it
+changed, the erase went on or ended under the copy, which is made again, and after four tries the read
+waits like one that can't go beside. A read that waits for the MTD's lock looks again every 10 ms.
+
+**What can go wrong:**
+
+- *Power fails in the erase, suspended or not.* The flash holds what a cut reclaim always left: the
+  records are in their new places and the block's state is 0, so the next mount formats it. Readers
+  write nothing.
+- *The chip doesn't confirm a suspend within 10 ms.* The read waits for the end of the erase like one
+  without suspend, and suspend stays off until the next start (`data: erase suspend failed`). If the
+  chip suspends late, the thread that erases sees that in the status register and resumes it.
+- *The erase itself exceeds its limit.* Only the time it ran counts, not the time it was suspended.
+  Then the rule for every timed-out operation holds: no command and no read of the flash until the
+  chip is known to be ready.
+- *A crash during a suspended erase.* The crash writer resumes it and waits for its end, as for one
+  that runs, before it touches the flash.
+- *A change is under way (an update of a file, an installation).* It waits at the change lock for
+  the erase to end, as before. Readers see the volume as it was between two changes.
+- *Code.* `/data` never shares a partition with code that runs in place, and the functions that
+  suspend, copy and resume the erase run from SRAM or from the partitions of the code.
+
+**The switch.** Erase suspend is off unless powerd's setting `erase_suspend` is 1, because no phone
+has proven it. `fw89 powerd set erase-suspend 1` on a debug image turns it on at once and for later
+starts, those of a release image too, and `0` turns it off. Reads of other partitions don't depend on
+it.
+
+To test on a phone (EL71 or an S75 with Intel chips): fill `/data` to about 90 % with music, play a
+song from it, and delete and copy files over USB for some minutes, first with the switch off and then
+on. The log has a line for each erase that was suspended (`data: block N erased in … ms, suspended …
+times`). With the switch on the music must not stop, the copied files must read back the same, and no
+`data:` error may appear. Then pull the battery a few times during a copy: the next start must mount
+`/data` read-write. `data: erase suspend failed` means the chip doesn't do it FW89's way: turn it off.
+
+`flashmap.cfi_intel` runs a writer and two readers against a model of the EL71's chip, switched at
+any point and in the middle of copies, and the faults above; `sieffs.binding.erase.*` reads the volume
+during each erase of a full drive; `nor-data` reads a file in the emulator while another partition is
+erased. The emulated chip erases at once, so no suspend is tested there.
+
+On the S66, `fw89_sgold_storage.c` has a lock of its own, and a read there waits for the erase.
 
 ## Updating a file safely
 
@@ -481,8 +578,39 @@ publishes `BUS_TOPIC_STORAGE` events. The UI must not assume a card.
 | Writes | yes | no: `CONFIG_FW89_CARD_READONLY` until the write path has run on a phone ([D109](decisions.md)) |
 
 The S68 has no slot. A card whose CSD marks it write-protected mounts read-only (NuttX patch 0003).
-Names on `/card` are up to 255 bytes. Bus speed, DMA and the identification sequence are in
+Names on `/card` are up to 255 bytes. File times on the card are local time, as the stock and PCs
+write them (NuttX patch 0039, `rtc_zone()`); on `/data` they are UTC, as on the stock. `stat` gives
+UTC on both. After a change of the time zone the card's files have another `st_mtime`: what keeps one
+to find a changed file adds the zone (mediad does, so it doesn't read every song again). Bus speed, DMA and the identification sequence are in
 [hw/mmci.md](hw/mmci.md#sequence).
+
+### Formatting a card
+
+Settings → Storage → Format card asks, then gives the card one partition with a new file system. The
+stock does the same with a partition table, two cleared FATs and the type by size. `lib/cardfat`
+plans and writes it, `storaged_format()` runs it on a thread of its own:
+
+| Card | FAT | Cluster | Cluster 2 starts on a multiple of |
+|---|---|---|---|
+| up to 64 MiB | FAT12 | 8 or 16 KiB | 8 or 16 KiB |
+| up to 1 GiB | FAT16 | 16 KiB | 32 or 64 KiB |
+| up to 2 GiB | FAT16 | 32 KiB | 64 KiB |
+| up to 4 GiB | FAT32 | 16 KiB | 4 MiB |
+| up to 64 GiB | FAT32 | 32 KiB | 4 MiB |
+| over 64 GiB | FAT32 | 64 KiB | 16 MiB |
+
+- **Refused:** without a card, on a write-protected one, while a PC has the USB drive, while paged
+  code is read from the card. On SGOLD the row is missing, as cards are read-only there. What still
+  has a file open gets the `STORAGED_EVT_LEAVING` event and 3 s to close it, as for USB; after that
+  the format is refused and the card stays as it was.
+- **Order:** the partition table is cleared first and written last. After a power cut or a pulled
+  card in between, the card has no file system rather than half of one, and it can be formatted again.
+- A cable plugged in during a format shows the PC an empty slot until the format is done.
+- Folders aren't made in advance: each app makes its own when it first saves to the card.
+
+To test on a phone: format an MMC card up to 1 GB and an SDHC card in Settings, on battery; write
+photos and music from the phone and over USB; look at the card on a PC (`fsck.vfat -n` or Windows'
+error check finds nothing) and in the stock firmware, which has to list and play the files.
 
 ## Tests
 
@@ -495,7 +623,8 @@ Names on `/card` are up to 255 bytes. Bus speed, DMA and the identification sequ
 | `test/host/sgold_storage` | cuts of power at many points of Erase drives and of Drive sizes, on layouts A and B; a disk too full for the size; blocks moved within the rule of the EL71's chip for programs |
 | `test/emu/cut_format_test.py` | a cut format: the question, Not now, Settings, Format (EL71, S75, S66) |
 | `test/emu/sgold_noffs.py` | an SGOLD stock whose layout doesn't match: RAM file systems |
-| `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names |
+| `test/emu/card_test.py` | the card: none, directory, image, hot plug, long names, formatting |
+| `test/host/fat/test_cardfat.c`, `run_cardfat_test.py` | a formatted card's layout for every size, a cut at each write, `fsck.vfat`, use by the FAT driver |
 | `test/host/flashmap`, `test/host/sieffs` | identify rules, the border, chip models, the driver's rename and power-cut rules |
 | `test/host/lib/test_safefile.c` | every cut point of a safe update |
 

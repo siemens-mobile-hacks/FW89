@@ -87,7 +87,7 @@ struct mdx_track {
 	uint32_t album;  /* album id */
 	uint32_t genre;  /* genre id */
 	uint32_t size;   /* bytes */
-	uint32_t mtime;  /* seconds since the epoch */
+	uint32_t mtime;  /* seconds since the epoch, on local_root in local time */
 	uint32_t duration_ms;
 	uint32_t cover; /* thumbnail key (thumbs.h), 0 for none */
 	uint16_t year;

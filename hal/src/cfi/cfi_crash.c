@@ -320,6 +320,15 @@ static HAL_RAMFUNC int wait_idle(struct session *s, uint32_t busy_us) {
 			hal_cfi_put(p, CMD_READ_STATUS);
 			uint32_t spent = now_us() - t0;
 			uint16_t sr = wait_ready(s, p, busy_us > spent ? busy_us - spent : 0);
+			/* A suspended erase would keep the chip from any other: it goes on, to its end. */
+			uint32_t block = cfi_suspended();
+			if ((sr & HAL_CFI_SR_READY) && (sr & HAL_CFI_SR_ERASE_SUSPEND) && block >= p &&
+			        block - p < c->part[r].size) {
+				hal_cfi_put(block, CMD_CONFIRM);
+				hal_cfi_put(p, CMD_READ_STATUS);
+				spent = now_us() - t0;
+				sr = wait_ready(s, p, busy_us > spent ? busy_us - spent : 0);
+			}
 			if (!(sr & HAL_CFI_SR_READY)) {
 				s->out->wait_us = now_us() - t0;
 				return fail(s, HAL_CFI_CRASH_WAIT, p, HAL_CFI_ERR_BUSY);

@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: MIT */
+/* The drives screen (doc/ui/README.md, "files"). */
+#include <stdio.h>
+#include <string.h>
+
+#include <fw89/system/store.h>
+
+#include "files.h"
+
+/* The drives as the list shows them, from its last build. */
+static int shown[DRIVE_COUNT];
+static unsigned nshown;
+
+/* What the installed packages take of the apps area, which only the store writes. False without an
+   area (packages in memory, in a RAM boot) and while an install runs. */
+static bool apps_used(char *sub, size_t len, int16_t *usage) {
+	char used[32], size[32], part[64];
+	uint32_t avail, total;
+	fw89_store_space(&avail, &total);
+	if (!total || avail > total)
+		return false;
+	fw89_format_size(used, sizeof(used), total - avail);
+	fw89_format_size(size, sizeof(size), total);
+	/* "6.2 of 20.0 MB": one unit is enough. */
+	char *unit = strrchr(used, ' ');
+	const char *same = strrchr(size, ' ');
+	if (unit && same && !strcmp(unit, same))
+		*unit = 0;
+	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+	files_subst(part, sizeof(part), narrow ? "files.used_of_short" : "files.used_of", "used", used);
+	const char *at = strstr(part, "{total}");
+	if (at)
+		snprintf(sub, len, "%.*s%s%s", (int)(at - part), part, size, at + strlen("{total}"));
+	else
+		snprintf(sub, len, "%s", part);
+	*usage = (int16_t)((uint64_t)(total - avail) * 1000 / total);
+	return true;
+}
+
+static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char sub[64];
+	uint64_t avail, total;
+	struct fw89_status st;
+	int drive = shown[i];
+	r->icon = drive == DRIVE_CARD     ? FW89_ICON_SIM_CARD
+	          : drive == DRIVE_CONFIG ? FW89_ICON_GEAR_SIX
+	          : drive == DRIVE_APPS   ? FW89_ICON_SQUARES_FOUR
+	                                  : FW89_ICON_DEVICE_MOBILE;
+	r->label = files_drive_name(drive);
+	if (drive == DRIVE_APPS && apps_used(sub, sizeof(sub), &r->usage)) {
+		r->sub = sub;
+		return;
+	}
+	if (files_drive_readonly(drive)) {
+		r->sub = fw89_tr("files.read_only");
+		return;
+	}
+	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE) {
+		r->sub = fw89_tr("files.temporary");
+		return;
+	}
+	if (files_space(drive, &avail, &total, NULL)) {
+		files_free_text(sub, sizeof(sub), avail);
+		r->sub = sub;
+		r->usage = (int16_t)((total - avail) * 1000 / total);
+		return;
+	}
+	fw89_status_get(&st);
+	if (drive == DRIVE_CARD) {
+		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.not_inserted");
+		r->flags |= FW89_ROW_DIM;
+	}
+}
+
+static void drives_build(fw89_screen *s) {
+	files_front(s);
+	fw89_title(s, fw89_tr("files.name"));
+	nshown = files_drives(shown);
+	fw89_list(s, nshown, FW89_ROW_DOUBLE, drives_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void drives_activate(fw89_screen *s, unsigned row) {
+	struct fw89_status st;
+	if (row >= nshown)
+		return;
+	int drive = shown[row];
+	if (files_drive_ready(drive)) {
+		files_push_folder(fw89_screen_app(s), files_drive_root(drive));
+		return;
+	}
+	if (drive != DRIVE_CARD) {
+		fw89_screen_rebuild(s);
+		return;
+	}
+	fw89_status_get(&st);
+	if (st.card == FW89_CARD_FAILED)
+		fw89_error(fw89_tr("files.card_failed"));
+	else
+		fw89_toast(fw89_tr("files.insert_card"), FW89_ICON_SIM_CARD);
+}
+
+const struct fw89_screen_def files_drives_def = {.id = "drives",
+        .build = drives_build,
+        .activate = drives_activate,
+        .destroy = files_screen_gone};

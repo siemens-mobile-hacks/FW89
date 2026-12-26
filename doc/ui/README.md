@@ -114,8 +114,8 @@ in the tokens (the scaled CJK caption face is generated from it).
   is (`ui/theme/marquee.c`, up to 24 KiB from the system heap while it scrolls), and each step
   shows another part of the strip. LVGL draws it letter by letter when the strip can't hold it: an
   emoji, a letter without a glyph, a longer text or no memory.
-- **Text pages** (`fw89_textview()`): Up/Down scroll three lines, 3/9 a page up/down; Left/Right
-  scroll sideways where the page doesn't wrap its lines.
+- **Text pages** (`fw89_textview()`; `fw89_textview_dense()` in the log font): Up/Down scroll three
+  lines, 3/9 a page up/down; Left/Right scroll sideways where the page doesn't wrap its lines.
 - **Overlays** (system-modal layer of the app manager): dialogs are centred (Up and Down scroll a
   text too long for the screen), options menus are
   bottom sheets, toasts and the volume overlay sit above the softkey bar. A dialog's actions are
@@ -215,7 +215,7 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
@@ -238,9 +238,15 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
 and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
 refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
-first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes));
-a record opens with its code, time, firmware and, for a crash, the registers and, from FW89, the
-report: its part records joined, the last log lines and the dump. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
+first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
+a record a line (`FW89_ROW_DENSE`: 11 rows on the 240 × 320 screens): the time and a few words,
+with the power icon for a turn-off and the warning icon for a crash. On the 132 × 176 screens the
+days are captions above their records, so a row has only the time of day. A record opens as a dense
+page in the log font (`fw89_textview_dense()`): its text, number, code, time and firmware, for a
+crash the registers, and from FW89 the report: its part records joined, the last log lines and the
+dump. `apps/developer/dense.c` makes the report fit: no empty lines, the seconds up instead of each
+line's stamp, registers and the stack four words a line (two on the narrow screens), and `*` for
+stack lines equal to the one above. Goldens `developer-*` (`test/ui/developer.walk`). Other lists
 remaining launchable apps, Terminal first, including About and the SIM menu when available. File viewers open from
 Files.
 
@@ -516,12 +522,12 @@ opens the file on the UI thread: about 280 ms for 300 files.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs and archives in [Documents](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
-| `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
+| `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
 | `symbols` | Symbol table over the editor, laid out as the stock's (nine columns, on the S75 and S68 eight) | Joystick, centre/left softkey inserts, Back or `*` closes. In a prose editor, with an emoji library installed (SDK `emoji.h`), `#` turns to a page of emoji |
 | `file-info` | Name, the package's friendly name for an `.elf`, a `.pkg89` or a folder of `/app/share`, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
@@ -711,7 +717,7 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 
 | Id | Screen | Keys |
 |---|---|---|
-| `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Full screen keeps portrait clips upright and shows landscape clips turned a quarter counter-clockwise (its top at the screen's left, as the stock player) and alone; the band along the bottom of the picture shows only while scrubbing and for 2 s after a seek, scrub, play or pause. A sound the player can't decode: the toast *No sound: MP2* (the codec), and the picture plays. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call pauses it. Leaving the app saves the position and closes the decoder to make room for other apps. Returning reopens the clip paused at the nearest available seek point; a video chosen in Files opens alone, not after it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `#` (released before it is held): full screen on/off. `*`: the technical overlay on/off (four lines at the picture's top left: frames shown a second against the file's rate and the drops, coded and drawn size, the picture's codec, profile, level and bit rate, the sound's; [../video.md](../video.md)). `5`: Info. Left softkey: Options. Right softkey, END held: back to Files |
+| `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Full screen keeps portrait clips upright and shows landscape clips turned a quarter counter-clockwise (its top at the screen's left, as the stock player) and alone; the band along the bottom of the picture shows only while scrubbing and for 2 s after a seek, scrub, play or pause. A sound the player can't decode: the toast *No sound: MP2* (the codec), and the picture plays. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call pauses it. Leaving the app saves the position and closes the decoder to make room for other apps. Returning reopens the clip paused at the nearest available seek point; a video chosen in Files opens alone, not after it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `#` (released before it is held): full screen on/off. `*`: the technical overlay on/off (at the picture's top left the file's name, a long one with its middle left out and its extension kept, and four lines: frames shown a second against the file's rate and the drops, coded and drawn size, the picture's codec, profile, level and bit rate, the sound's; [../video.md](../video.md)). `5`: Info. Left softkey: Options. Right softkey, END held: back to Files |
 | `video+sheet` | Rotate, Info, Smoother video / Full detail, Compact view / Fit to screen (also `0`), Start full screen / Start with bars, and on S75 Direct LCD (test) / Normal display | as options sheets |
 | `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), picture profile (*High, level 4.1*; *Advanced Simple, level 5*; where known), pixel format (*yuv420p*), shown size (*240 × 180*, as drawn now), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound profile (*LC*, *HE-AAC*, *HE-AACv2*; AAC), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
 
@@ -794,7 +800,7 @@ every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/
 
 | Id | Screen | Keys |
 |---|---|---|
-| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The apps show at once, the Java programs as soon as a thread has read the folders. The list follows the card, installs and removals, and the focus stays on its entry | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
+| `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The first frame has all of them; only while the Java folders were never read (the first start, another card) it says "Reading…" instead. The list follows the card, installs and removals, and the focus stays on its entry and its place on the screen (`fw89_list_follow()`) | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
 | `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
 | `package` | An FW89 package's ID, version, kind, state, package, sizes and what it needs | Left softkey: Uninstall |
 | `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |
@@ -842,7 +848,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" and "Sounds" (a tone at each end, at the key tones' level, off by default) for the slider | centre chooses |
-| `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Erase drives or Finish format |
+| `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on SGOLD2 phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on both drives, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
@@ -890,7 +896,8 @@ From left to right:
   no bars); with GSM turned off in the END menu, the
   airplane (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
-  while the phone is registered or roaming). Camped on a cell without a
+  while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
+  begin). Camped on a cell without a
   registration, the idle screen names the state instead, in the secondary colour: *Registering…*
   while the location update goes on, *Limited service* once one failed or was rejected (emergency
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
@@ -902,6 +909,8 @@ From left to right:
 - play or pause while something is queued;
 - an envelope once a message came, until the list in Messages was in front; red while a message waits
   for room in the mailbox;
+- a tape (`voicemail`, fill) while something waits in one of the network's mailboxes, whatever its
+  kind, until the network says that they are empty;
 - an alarm clock while an alarm is on or snoozed;
 - a crossed bell or a vibrating phone for a profile that makes no sound
   ([Sound profiles](#sound-profiles));
@@ -1039,12 +1048,34 @@ Two screens, both system screens without a header, so the number gets the whole 
   network.* (the stock says *Netw. blocked* on a forbidden network). Emergency numbers still go out
   on a camp without a registration. With GSM turned off in the END menu the dialler refuses it
   itself, with *GSM is off.* and the airplane; emergency numbers too (a phone in flight mode makes
-  no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler with
+  no calls). With fixed dialling on (the SIM decides) a number that isn't on the SIM's list gives
+  *Fixed dialling is on: the SIM allows only the numbers of its own list.*, a USSD code and an SMS
+  likewise. A call the stack took but hasn't reported within 10 s goes back to the dialler with
   *The call could not be made.*; until then END ends it at once.
 - **USSD:** Send, Centre or the left softkey submits a code such as `*100#` to the network.
-  Up and Down scroll the response. When a reply is requested, type up to 32 digits, `*` or
-  `#` and press Send. Clear removes a character, Back returns to the prompt, and Cancel or
-  END ends the request. Done or Centre dismisses a completed response.
+  Up and Down scroll the response. When the network asks for a reply, a digit or *Reply* opens the
+  editor (Latin letters after `#`; up to 182 characters of the GSM alphabet); Send, Centre or Done
+  sends, Back returns to the question, Cancel or END ends the request. Done or Centre dismisses a
+  completed response. A session that the network opens (*Network message*) comes to the front over
+  any app with the message sound. During a call its text is a notice, and a question waits for the
+  end of the call. When the network ends the session first, the screen says that a reply is no
+  longer possible.
+- **The SIM's codes** (TS 22.030 6.6.2) are the phone's and hold a PIN, so whatever begins with
+  `**04` or `**05`, right or wrong in form, is neither sent to the network nor dialled, from an app
+  or a contact either:
+
+  | Typed | What it does |
+  |---|---|
+  | `**04*PIN*new PIN*new PIN#` | changes the PIN |
+  | `**042*PIN2*new PIN2*new PIN2#` | changes PIN2 |
+  | `**05*PUK*new PIN*new PIN#` | unblocks the PIN, only while it is blocked |
+  | `**052*PUK2*new PIN2*new PIN2#` | unblocks PIN2 |
+
+  A complete code goes to the SIM once, at its last `#` or with Call; the dialler closes, *Checking…*
+  shows, then *PIN changed* or an error with the tries left. A code that is incomplete, has a wrong
+  length or two different new PINs costs no try: an error says how to type it, and the number stays.
+  The PIN's last try spent here opens the PUK dialog (`test/ui/simcode.walk`,
+  `test/emu/sim_code_test.py`).
 - **`*#06#`** (the GSM code for the IMEI) opens About as soon as its last `#` is typed, without
   Call, in every build (no network needed); the dialler closes and drops the code, so Back from
   About leads to the idle screen and the next digit starts a new number

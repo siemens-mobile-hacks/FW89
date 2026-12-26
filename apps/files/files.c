@@ -7,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 
 #include "files.h"
@@ -133,6 +134,10 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 	switch (err) {
 		case -ENOSPC:
 			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");
+		case -EACCES:
+			return fw89_tr("files.err_protected");
+		case -EBUSY:
+			return fw89_tr("files.err_busy");
 		case -EROFS:
 			return fw89_tr(files_drive_readonly(drive) ? "files.read_only" : "files.err_readonly");
 		case -ENAMETOOLONG:
@@ -242,6 +247,7 @@ static void rescan(void *ctx) {
 }
 
 void files_media_changed(struct files *f, const char *path) {
+	jars_changed(path);
 	if (!fw89_path_within(path, FW89_DIR_CARD) && !fw89_path_within(path, "/data/music") &&
 	        !fw89_path_within("/data/music", path) && !fw89_path_within(path, "/data/Sounds") &&
 	        !fw89_path_within("/data/Sounds", path))

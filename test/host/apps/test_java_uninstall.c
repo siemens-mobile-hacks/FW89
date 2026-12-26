@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The Java programs' files (apps/j2me/jars.c, apps/apps/uninstall.c): what is found and how it is
+/* The Java programs' files (sdk/src/jar.c, apps/apps/uninstall.c): what is found and how it is
    called, and what an uninstall deletes, leaves alone and reports. Run in an empty folder. */
 #include <errno.h>
 #include <stdbool.h>
@@ -64,16 +64,30 @@ static void put(const char *file, const char *text) {
 		exit(2);
 }
 
-/* The jar as the scan finds it. */
+struct find {
+	const char *path; /* NULL: they are counted */
+	int n;
+	struct java_jar jar;
+};
+
+static int look(void *ctx, const char *path, bool folder) {
+	struct find *f = ctx;
+	struct java_jar j;
+	CHECK(jar_describe(&j, path, NULL));
+	j.folder = folder;
+	CHECK(folder == !strcmp(j.name, "b") || strcmp(j.name, "a"));
+	f->n++;
+	if (!f->path || strcmp(path, f->path))
+		return 0;
+	f->jar = j;
+	return 1;
+}
+
+/* The jar as the walk finds it. */
 static struct java_jar found(const char *file) {
-	struct java_jar *jars, j = {0};
-	int n = jars_scan(at("Java"), false, NULL, &jars);
-	for (int i = 0; i < n; i++)
-		if (!strcmp(jars[i].path, at(file)))
-			j = jars[i];
-	free(jars);
-	CHECK(j.path[0]);
-	return j;
+	struct find f = {.path = at(file)};
+	CHECK(jars_walk(at("Java"), true, look, &f) == 1);
+	return f.jar;
 }
 
 static void game(const char *folder) {
@@ -110,22 +124,23 @@ static void test_names(void) {
 	CHECK(!jar_describe(&j, "/a/a-name-of-more-than-thirty-nine-bytes.jar", NULL));
 }
 
-static void test_scan(void) {
-	struct java_jar *jars;
-	atomic_bool stop = true;
+static void test_walk(void) {
+	struct find f = {0};
 	fop_remove_tree(at("Java"));
 	put("Java/a.jar", "");
 	put("Java/In/b.JAR", "");
 	put("Java/In/deeper/c.jar", "");
 	put("Java/In/readme.txt", "");
-	int n = jars_scan(at("Java"), false, NULL, &jars);
-	CHECK(n == 2);
-	for (int i = 0; i < n; i++)
-		CHECK(jars[i].folder == !strcmp(jars[i].name, "b"));
-	free(jars);
-	CHECK(jars_scan(at("Java"), false, &stop, &jars) == -ECANCELED && !jars);
-	CHECK(jars_scan(at("none"), false, NULL, &jars) == 0);
-	free(jars);
+	CHECK(jars_walk(at("Java"), true, look, &f) == 0 && f.n == 2);
+	CHECK(found("Java/In/b.JAR").folder && !found("Java/a.jar").folder);
+	CHECK(jars_walk(at("none"), true, look, &f) == 0 && f.n == 2);
+	/* The volume's Java folders, in any case. */
+	f.n = 0;
+	put("gAMES/a.jar", "");
+	put("Other/a.jar", "");
+	CHECK(jars_walk(root, false, look, &f) == 0 && f.n == 3);
+	fop_remove_tree(at("gAMES"));
+	fop_remove_tree(at("Other"));
 }
 
 static void test_delete(void) {
@@ -190,7 +205,7 @@ int main(int argc, char **argv) {
 	fop_remove_tree(root);
 	mkdir(root, 0755);
 	test_names();
-	test_scan();
+	test_walk();
 	test_delete();
 	test_failures();
 	return check_result("test_java_uninstall");

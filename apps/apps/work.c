@@ -16,6 +16,9 @@ struct work {
 	atomic_int users; /* the thread and the UI: the last one frees it */
 };
 
+static atomic_uint running; /* threads */
+static unsigned undone;     /* pieces of work whose done() is still to come; the UI's */
+
 static void unuse(struct work *w) {
 	if (atomic_fetch_sub(&w->users, 1) != 1)
 		return;
@@ -28,6 +31,7 @@ static void *run(void *arg) {
 	w->def->run(w->arg, &w->dropped);
 	atomic_store(&w->ended, true);
 	unuse(w);
+	atomic_fetch_sub(&running, 1);
 	return NULL;
 }
 
@@ -36,6 +40,7 @@ static void poll_end(void *ctx) {
 	if (!atomic_load(&w->ended))
 		return;
 	fw89_timer_stop(w->poll);
+	undone--;
 	w->def->done(w->arg);
 	unuse(w);
 }
@@ -66,13 +71,16 @@ struct work *work_start(fw89_app *app, const struct work_def *def, void *arg) {
 	pthread_attr_t attr;
 	work_attr(&attr, STACK_SIZE);
 	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	atomic_fetch_add(&running, 1);
 	int err = w->poll ? pthread_create(&thread, &attr, run, w) : -1;
 	pthread_attr_destroy(&attr);
 	if (err) {
+		atomic_fetch_sub(&running, 1);
 		fw89_timer_stop(w->poll);
 		free(w);
 		return NULL;
 	}
+	undone++;
 	return w;
 }
 
@@ -80,17 +88,13 @@ void work_drop(struct work *w) {
 	if (!w)
 		return;
 	fw89_timer_stop(w->poll);
+	undone--;
 	atomic_store(&w->dropped, true);
 	unuse(w);
 }
 
-bool work_wait(struct work *w, unsigned ms) {
-	for (unsigned t = 0; w && !atomic_load(&w->ended); t += 10) {
-		if (t >= ms)
-			return false;
+bool work_rest(unsigned ms) {
+	for (unsigned t = 0; atomic_load(&running) && t < ms; t += 10)
 		usleep(10 * 1000);
-	}
-	if (w)
-		poll_end(w);
-	return true;
+	return !undone;
 }

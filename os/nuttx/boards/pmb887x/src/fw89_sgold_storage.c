@@ -1223,7 +1223,7 @@ bool flashmap_apps_hold(bool on) {
 	if (on) {
 		if (bus_take() < 0)
 			return false;
-		if (!frozen)
+		if (!frozen && !hal_cfi_settle())
 			return true;
 	}
 	bus_give();

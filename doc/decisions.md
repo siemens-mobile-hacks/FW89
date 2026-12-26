@@ -444,8 +444,8 @@ settings and the time are kept.
 
 Files shows drives instead of paths, and hides the system folders. Copying, moving and deleting run on
 their own thread with Cancel; a failed or cancelled copy leaves nothing behind, and a move whose source
-can't be deleted keeps the copy and says so. "Same name" ignores case and accents. FAT dates are stored
-as UTC. See [ui/README.md](ui/README.md#file-manager).
+can't be deleted keeps the copy and says so. "Same name" ignores case and accents. Times on
+the card are local, as on a PC, and those on `/data` UTC. See [ui/README.md](ui/README.md#file-manager).
 
 ## D52. Boot, shutdown and charging screens belong to the UI's system layer
 
@@ -1194,18 +1194,16 @@ images with the older header version. `[flash] image_into_apps` lets the EL71's 
 past the fw region. Where `/data` starts is the user's choice ([D154](#d154-the-user-chooses-how-much-flash-applications-get)). See
 [storage.md](storage.md#flash-maps-of-the-newsgold-phones).
 
-## D137. The AFC loop is the stock's, in the search and the idle camp
+## D137. The AFC loop and the downlink timing are the stock's
 
 FW89 runs the stock's frequency loop, with its gains and schedule, in the search, the idle camp, the
-access and the dedicated channels; the packet channel holds the AFC
-([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 36–52). The idle camp also tracks downlink timing
-([hw/gsm-l1.md](hw/gsm-l1.md) fact 26) and measures neighbours in the stock's rounds (fact 30).
+access, and the dedicated, traffic and packet channels ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 36–55).
+The idle camp and the channels also track downlink timing ([hw/gsm-l1.md](hw/gsm-l1.md) facts 26–27), and
+neighbours are measured in the stock's rounds (fact 30).
 
 - **The start value's learning writes EEFULL 5439 +0x34, 16 bytes** (the sample count and four sums), the
   second exception to "EEFULL is never written". The block must be version 1 of 0x5C bytes with every
   other byte as loaded; on any mismatch nothing is written and the failure is logged.
-- Not followed, because the stock's inputs or channel mapping are not identified: state 0x0F with its
-  fast step, the packet state 0x11, and the dedicated and packet timing variant.
 - The emulator models no AFC ([emu-gaps](emu-gaps/2026-12-06-afc-no-effect.md)), so only a phone can
   confirm the loop. Its log lines are in every build for that reason.
 
@@ -1538,3 +1536,85 @@ are left. In every other case the user is asked, and no PIN is ever sent that th
 - A move to the other drive deletes only originals whose copy is stored and that didn't change meanwhile.
 
 Details: [ui/README.md](ui/README.md).
+
+## D161. What the SIM can't tell doesn't block calls; what it told does
+
+As in the stock, a SIM that can't say whether fixed dialling is on counts as one with it off. Once it has
+said so, only numbers that begin with an entry of its list can be reached, by call, message or code, and
+nothing at all until the list is read.
+
+- **FW89's own:** files that couldn't be read are read again a few times. The stock doesn't try again.
+- `**05*` (unblocking) is refused unless the PIN is blocked: each wrong use costs one of ten tries.
+
+Details: [gsm.md](gsm.md).
+
+## D162. Where SMS, USSD and Toolkit leave room, FW89 chooses
+
+- A message that failed for a passing reason is sent up to twice more, marked as a repeat, so that the
+  receiver's network can drop a second copy.
+- The IMEISV's last two digits are FW89's release, not a Siemens version.
+- A new mailbox notice is shown only for news. One tape icon stands for all of the SIM's mailboxes.
+- The SIM's provider isn't shown below the network's name when both are spelled the same.
+- The SIM's poll interval is followed up to 255 s.
+
+Details: [gsm.md](gsm.md).
+
+## D163. The receiver is off between paging blocks only where the stock does it
+
+The EL71 and the S75 switch the receiver's supply (PM_RF2_EN) off between their paging blocks and between
+searches. The E71 and the S68 keep it on, and the S66 wasn't seen switching it, so FW89 keeps it on there
+([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) fact 56). The saved current isn't measured, and a phone has yet to show
+that no page is missed.
+
+Details: [sleep.md](sleep.md).
+
+## D164. A late H.263 picture is shown, and its decoder gets the CPU's data TCM
+
+- Every H.263 picture is needed for the next, so dropping out of the chain means a still picture until a key
+  picture comes, often seconds. The player stays in the chain until it is 2 s late. Late pictures are
+  shown when that costs little, and otherwise at least every 100 ms.
+- The 8 KB of data TCM belong to the video decoder while it plays (`platform/fastmem.h`). They are tested each
+  time they are taken; without them the decoder uses ordinary memory.
+- Which rate the phone reaches is estimated from its logs, not shown: the emulator prices memory differently.
+
+Details: [video.md](video.md).
+
+## D165. The list of Java programs is kept on the phone, and the folders decide
+
+Apps shows Java programs in its first frame. The image keeps their list in the cache folder, one file for
+the phone and one for the card last used, tied to that card's own ID.
+
+- **No folder says when its contents changed,** neither on FAT nor on sieffs. So every `.jar` and `.jad` is
+  compared by path, size and time, at start, when a card comes in, when Apps comes to the front and after
+  every change FW89 makes itself. Only a program that differs is read again.
+- **A time that may be wrong doesn't count:** with the clock not set, or within the seconds the file
+  system rounds to, the program is read again.
+- A damaged file or another card's is never shown.
+
+Details: [java.md](java.md).
+
+## D166. The phone's drives stay ones the stock can read, also after a cut or a full disk
+
+- **A stock operation that a cut interrupted is finished at the mount** when the file tree proves what is
+  missing. Otherwise the drive stays read-only, and nothing is written.
+- **Three quarters of the stock's own reserve stay free** on `/data`: with less, the stock stops at its next
+  start. A drive that small isn't one of its own and has no such limit.
+- **After a time-out no command goes to the flash chip** until it says it is ready: it may still be at work,
+  and then status words would be read as data.
+- **Erase suspend is a switch, off by default** (`erase_suspend`): the stock's trace shows suspended programs
+  but no suspended erase, and no phone has tried it. Reads from other partitions go on beside an erase
+  without it.
+- Write-protected files are refused for writing, and deleted only after a dialog that says so.
+- Below 256 KiB of room a notice appears, once until there are 512 KiB again.
+
+Details: [storage.md](storage.md).
+
+## D167. Settings formats the memory card, and its clock stops between accesses
+
+- The layout is the SD Association's for the card's size. The partition table is cleared first and written
+  last, so a cut leaves an empty card and never half a file system. Not on the S65 and S66, whose cards are
+  read-only.
+- The stock stops the card's clock after each command; FW89 100 ms after the last one, which spares a file
+  copy thousands of switches.
+
+Details: [storage.md](storage.md).

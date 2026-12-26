@@ -178,8 +178,14 @@ int hal_cfi_erase(const struct hal_cfi_chip *c, uint32_t addr) {
 	return 0;
 }
 
+/* An operation that timed out may still be running (hal_cfi_settle()). */
+static bool stuck;
 int hal_cfi_busy(void) {
-	return 0;
+	return stuck;
+}
+
+int hal_cfi_settle(void) {
+	return stuck ? HAL_CFI_ERR_BUSY : 0;
 }
 
 /* The rest of the port: nothing the storage of these tests depends on. */
@@ -841,6 +847,17 @@ static void gate(void) {
 		CHECK(fw89_storage_reset(0) < 0 && shared->ops == 1);
 	});
 	CHECK(untouched());
+
+	back_to_pristine();
+	snprintf(what, sizeof(what), "an operation timed out");
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		shared->ops = 0;
+		CHECK(flashmap_apps_hold(true) && flashmap_apps_hold(false));
+		stuck = true;
+		CHECK(stock_change(&volumes[1], 0, SECTOR, NULL) < 0 && !shared->ops);
+		CHECK(!flashmap_apps_hold(true));
+	});
 
 	/* L17: a freeze that timed out holds too. */
 	back_to_pristine();

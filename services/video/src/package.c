@@ -21,6 +21,7 @@ FW89_EXPORT(video_get_stats);
 FW89_EXPORT(video_set_vuy);
 FW89_EXPORT(video_view_size);
 FW89_EXPORT(video_frame_direct);
+FW89_EXPORT(video_over);
 #ifdef FW89_DEBUG
 FW89_EXPORT(video_bench_read);
 #endif

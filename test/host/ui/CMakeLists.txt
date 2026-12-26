@@ -101,6 +101,7 @@ foreach(board el71 s75)
 
 	set(name ui_host_${board})
 	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
+		"${FW89_ROOT}/apps/developer/dense.c"
 		"${FW89_ROOT}/apps/usb/usb.c" ${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -212,6 +213,12 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.card_format.${board} COMMAND ${sname}
+		--walk "${FW89_ROOT}/test/ui/card-format.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix card-format-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.card_format.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	add_test(NAME ui.headset.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/headset.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
@@ -348,6 +355,8 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix battery-)
 	add_test(NAME ui.ussd.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/ussd.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix ussd-)
+	add_test(NAME ui.simcode.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/simcode.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix simcode-)
 	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -452,7 +461,8 @@ foreach(board el71 s75)
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
 		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report
-		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held)
+		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
+		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
 	add_test(NAME ui.alerts.${board} COMMAND ${cname} --walk "${FW89_ROOT}/test/ui/alerts.walk"
@@ -523,7 +533,7 @@ foreach(board el71 s75)
 	set(jname ui_apps_${board})
 	file(GLOB apps_srcs "${FW89_ROOT}/apps/apps/*.c")
 	add_executable(${jname} runner.c apps_model.c ${FW89_UI_SOURCES} ${sdk_srcs} ${apps_srcs}
-		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/jars.c" "${FW89_ROOT}/apps/files/fop.c"
+		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/files/fop.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" "${gen}/ui_tokens.h")
 	add_dependencies(${jname} fw89_build_info_${board})
 	set_target_properties(${jname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -590,7 +600,7 @@ foreach(board el71 s75)
 	set(oname ui_j2me_output_${board})
 	add_executable(${oname} runner.c java_model.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/services/java/src/javad.c"
-		"${FW89_ROOT}/apps/j2me/j2me.c" "${FW89_ROOT}/apps/j2me/jars.c" ${ui_srcs_extra}
+		"${FW89_ROOT}/apps/j2me/j2me.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board})
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

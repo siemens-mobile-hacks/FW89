@@ -23,7 +23,7 @@
 #define WRITER_STACK 12288 /* sieffs writes: 7.7 KB seen on a phone (powerd.c) */
 #define LINES        16
 #define LOG_LINE_MAX 200
-#define KEYS         4 /* enum powerd_setting's ids are 1 .. 3 */
+#define KEYS         5 /* enum powerd_setting's ids are 1 .. 4 */
 #define STATE(key)   (KEYS + (key) - 1) /* a powerd_state key among the ids */
 
 /* About 40 settings' saves, or a session's log. */

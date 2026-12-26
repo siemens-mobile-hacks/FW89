@@ -223,6 +223,10 @@ int fw89_video_frame_rgb_direct(
 	return frame_direct(w, s, el, x, y, seq, SDK_VIDEO_RGB);
 }
 
+int fw89_video_over(fw89_video *w, const uint16_t *mask, int x, int y, int width, int h) {
+	return video_over(w->v, mask, x, y, width, h);
+}
+
 void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
 	struct video_stats st;
 

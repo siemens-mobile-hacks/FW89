@@ -19,6 +19,8 @@ cpu_request
 dec_backend_for
 dec_backend_named
 dec_force_dsp_codecs
+fastmem_claim
+fastmem_release
 gfx_now
 gfx_proto_on
 gfx_stat_add

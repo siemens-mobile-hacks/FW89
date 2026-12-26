@@ -51,7 +51,7 @@
 	X(*libfw89_codec_drflac.a:*) X(*libfw89_codec_opus.a:*) \
 	X(*libjvm.a:Interpreter_arm.o) X(*libjvm.a:HotRoutines1.o) X(*libfw89_javad.a:*) \
 	X(*libarch.a:dsp.o) X(*libarch.a:arm_vectors.o) X(*libarch.a:pmb887x_irq.o) \
-	X(*libsched.a:sem_wait.o) X(*libc.a:sem_wait.o) X(*libc.a:lib_bsdmemcpy.o) \
+	X(*libsched.a:sem_wait.o) X(*libc.a:sem_wait.o) X(*libarch.a:pmb887x_memcpy.o) \
 	X(*libc.a:lib_memmove.o) X(*libgcc.a:_arm_addsubdf3.o) X(*libgcc.a:_arm_muldivdf3.o) \
 	X(*libsched.a:sem_post.o) X(*libsched.a:sem_tickwait.o) X(*libsched.a:sem_trywait.o) \
 	X(*libsched.a:irq_dispatch.o) X(*libsched.a:clock_systime_ticks.o) \
@@ -193,7 +193,7 @@ SECTIONS
 		*libarch.a:usart.o(.text .text.* .rodata .rodata.*)
 		*libarch.a:stm.o(.text .text.* .rodata .rodata.*)
 		*libarch.a:hal_os.o(.text .text.* .rodata .rodata.*)
-		*libc.a:lib_memset.o(.text .text.*)
+		*libarch.a:pmb887x_memset.o(.text .text.*)
 		*libgcc.a:_udivsi3.o(.text .text.*)
 		*libgcc.a:_dvmd_tls.o(.text .text.*)
 		*libgcc.a:_clzsi2.o(.text .text.*)

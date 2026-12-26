@@ -15,13 +15,13 @@ int fw89_store_pin(const struct fw89_store_pin *pin) {
 	bool ru = !strcmp(pin->library, "t9ru");
 	assert(ru || !strcmp(pin->library, "t9en"));
 	assert(!pins[ru] && pin->count == 1);
-	assert(!strcmp(pin->names[0], ru ? "t9ru_v1" : "t9en_v1"));
+	assert(!strcmp(pin->names[0], ru ? "t9ru_v2" : "t9en_v2"));
 	pins[ru] = pin;
 	return 0;
 }
 
 static void install(bool ru) {
-	*pins[ru]->addrs = (void *)(ru ? &t9ru_v1 : &t9en_v1);
+	*pins[ru]->addrs = (void *)(ru ? &t9ru_v2 : &t9en_v2);
 	pins[ru]->changed(true);
 }
 
@@ -43,12 +43,12 @@ int main(void) {
 	assert(!fw89_t9_delete(NULL));
 	assert(!fw89_t9_add("home"));
 	check(false, false);
-	struct t9_dictionary damaged = t9en_v1;
+	struct t9_dictionary damaged = t9en_v2;
 	*pins[0]->addrs = &damaged;
 	damaged.width[2] = 32;
 	pins[0]->changed(true);
 	check(false, false);
-	damaged = t9en_v1;
+	damaged = t9en_v2;
 	damaged.alphabet[0] = 0xffff;
 	pins[0]->changed(true);
 	check(false, false);

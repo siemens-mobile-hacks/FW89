@@ -71,8 +71,13 @@ static int use(const char *package) {
 				ret = -ENOSYS;
 			else if (strlen(package) >= sizeof(current))
 				ret = -EINVAL;
-			else
+			else {
 				ret = ops->open(package, names, COUNT, (void **)&from_package, &handle);
+				if (ret) {
+					ret = ops->open(package, names, COUNT - 1, (void **)&from_package, &handle);
+					from_package.avcodec_lend_private = NULL;
+				}
+			}
 			if (!ret) {
 				strcpy(current, package);
 				g_ff = &from_package;

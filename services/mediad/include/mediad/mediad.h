@@ -70,6 +70,10 @@ enum mediad_player_event {
 
 struct mediad_config {
 	const char *roots[MEDIAD_MAX_ROOTS]; /* "/card", "/data/music"; NULL-terminated */
+	/* The root on a file system that keeps local time, and how many minutes that is ahead of UTC:
+	 * its files stay the same ones after a change of the time zone. NULL for none. */
+	const char *local_root;
+	int (*zone)(void);
 	const char *cache_dir;               /* library.idx, thumbs.pack, queue.m3u8, queue.state */
 	const char *playlist_dir;            /* where the queue is saved as a playlist */
 	uint16_t thumb_sizes[MDT_SIZES];     /* tokens.json cover: thumb, widget, player */

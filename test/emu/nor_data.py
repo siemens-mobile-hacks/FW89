@@ -12,7 +12,8 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              tools/fw89.py writes, as a format does: after 100 files of 64 bytes, and after one
              1 MiB file (each on a fresh copy), printed as "overhead: ..." lines;
   rww        "fw89 rww": /data writes with every program and erase held busy longer than a
-             tick while the tick runs from the fw partitions; no tick may be lost;
+             tick while the tick runs from the fw partitions; no tick may be lost. Then "fw89 rww
+             beside": a file is read all the time while blocks of another partition are erased;
   powercut   --runs times: "fw89 fs stress" rewrites 8 files round-robin and, after each, saves
              the version in a lib/settings namespace (all through lib/safefile: a .tmp renamed
              over the file), the VM is stopped at a random moment (QEMU "stop"; the emulator,
@@ -237,6 +238,12 @@ class Board:
         print(line, flush=True)
         if not line.endswith('OK'):
             raise Failure(line)
+        # With and without erase suspend; the emulated chip has erased by then and only holds its
+        # partition busy, so a real suspend is the host test's (flashmap.cfi_intel).
+        for on in (0, 1):
+            self.cmd(f'powerd set erase-suspend {on}', r'powerd: set 0')
+            out = self.cmd('rww beside', r'rww: beside .*(OK|FAIL)', timeout=300)
+            print(re.search(r'rww: beside .*', out).group(0), flush=True)
         return self.stop()
 
     def powercut(self, flash):
