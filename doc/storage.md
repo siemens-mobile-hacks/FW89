@@ -372,8 +372,9 @@ while the screen is off and nothing plays (`services/powerd/src/io.c`, log line 
 blocks reclaimed ahead`). A buffer program is about 2 ms on the EL71 and an erase about 1 s by the
 chip's tables. A write into a nearly full stock volume costs far more than its size.
 
-Wear levelling: as in the stock, the least-erased block is reclaimed first. sieffs adds static
-levelling: after a reclaim, when a block's erase counter lags the highest by more than 64
+Wear levelling: a reclaim takes the block with the most dead bytes (the stock, on its own accord, the
+one with dead bytes and the fewest valid ones), and the lower erase counter breaks a tie. Both level
+statically too, the stock at a difference of 16 erases. sieffs: after a reclaim, when a block's erase counter lags the highest by more than 64
 (`wear_spread`), its records move so that the block is used again.
 
 ### Reading without the lock
