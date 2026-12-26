@@ -59,7 +59,7 @@ struct ui_editor {
 	uint8_t held;     /* the role of a held Left, Right or Clear, and its repeats since */
 	unsigned repeats;
 	uint8_t options[OPTION_COUNT];
-	lv_obj_t *field, *meta_l, *meta_r, *below;
+	lv_obj_t *field, *meta_l, *meta_r, *choices, *below;
 };
 
 static struct ui_editor *ed_of(fw89_screen *s) {
@@ -131,33 +131,30 @@ static void mode(const struct ui_editor *e, const struct mt *m, char *buf, size_
 	snprintf(buf, size, "%s%s", t9 ? "T9" : "", mt_mode_label(m));
 }
 
-static void legend(struct ui_editor *e) {
-	char next[16];
-	struct mt m = e->m;
-	mt_next_mode(&m, available(e));
-	mode(e, &m, next, sizeof(next));
-	ui_mtstrip_update(e->below, &e->m, next, ui_tr("edit.modes"), ui_tr("ui.options"));
-}
-
+/* The hints stay under a T9 word and a next word: they tell the mode. */
 static void strip(struct ui_editor *e) {
 	struct prediction *t = prediction(e);
 	bool next = t && t->next;
-	if (!next && (e->m.pend >= 0 || !word_open(e) || !t->w.c.count)) {
-		legend(e);
+	bool choices = next || (e->m.pend < 0 && word_open(e) && t->w.c.count);
+	char now[16];
+	mode(e, &e->m, now, sizeof(now));
+	if (choices || e->m.pend < 0)
+		ui_mtstrip_hints(e->below, &e->m, now, choices);
+	else
+		ui_mtstrip_letters(e->below, &e->m);
+	lv_obj_set_hidden(e->choices, !choices);
+	if (!choices)
 		return;
-	}
 	const struct t9_choices *c = &t->w.c;
 	unsigned choice = next ? t->suggestion : t->w.choice;
-	lv_obj_clean(e->below);
-	lv_obj_set_flex_flow(e->below, LV_FLEX_FLOW_ROW);
-	lv_obj_set_style_pad_column(e->below, UI_SPACE_S, 0);
+	lv_obj_clean(e->choices);
 	char label[64];
 	if (choice < c->count)
 		snprintf(label, sizeof(label), "%s%u/%u", next && c->count > 1 ? "↓ " : "", choice + 1,
 		        c->count);
 	else
 		snprintf(label, sizeof(label), "–/%u", c->count);
-	ui_label(e->below, UI_T_CAPTION, UI_C_TEXT2, label);
+	ui_label(e->choices, UI_T_CAPTION, UI_C_TEXT2, label);
 	lv_point_t size;
 	lv_text_get_size(&size, label, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 	int room = UI_SCREEN_W - 2 * UI_PAD - size.x - UI_SPACE_S;
@@ -172,7 +169,7 @@ static void strip(struct ui_editor *e) {
 		if (i && size.x > room)
 			break;
 		lv_obj_t *word =
-		        ui_label(e->below, UI_T_CAPTION, i ? UI_C_TEXT2 : UI_C_ACCENT_SECONDARY, label);
+		        ui_label(e->choices, UI_T_CAPTION, i ? UI_C_TEXT2 : UI_C_ACCENT_SECONDARY, label);
 		if (size.x > room)
 			lv_obj_set_width(word, room);
 		room -= size.x + UI_SPACE_S;
@@ -281,6 +278,8 @@ void ui_editor_build(fw89_screen *s) {
 	e->meta_l = ui_label(meta, UI_T_CAPTION, UI_C_TEXT3, "");
 	e->meta_r = ui_label(meta, UI_T_CAPTION, UI_C_TEXT3, "");
 
+	e->choices = ui_mtstrip_create(col);
+	lv_obj_set_style_pad_column(e->choices, UI_SPACE_S, 0);
 	e->below = ui_mtstrip_create(col);
 	redraw(s);
 }

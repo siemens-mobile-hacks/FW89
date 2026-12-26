@@ -2,7 +2,7 @@
 /*
  * Drawing a multi-tap input (doc/ui/README.md, "Multi-tap editor"): the field that shows a
  * struct mt (ui/textinput/multitap.c) with its pending letter and a blinking cursor, and the
- * strip under an input: the key's letters while one is being chosen, the key hints otherwise.
+ * strip under an input: the key's letters while one is being chosen, or the key hints.
  * The editor (ui/widgets/editor.c) and the terminal (ui/widgets/terminal.c) share it.
  */
 #include <stdio.h>
@@ -161,69 +161,69 @@ lv_obj_t *ui_mtstrip_create(lv_obj_t *parent) {
    is one row or two even ones on both screens. */
 #define CELL_MIN ((UI_TYPE_BODY_SIZE * 19 + 10) / 20)
 
-void ui_mtstrip_update(lv_obj_t *below, const struct mt *m, const char *hash, const char *hold_hash,
-        const char *hold_star) {
+void ui_mtstrip_letters(lv_obj_t *below, const struct mt *m) {
 	lv_obj_clean(below);
-	if (m->pend >= 0) {
-		lv_obj_set_flex_flow(below, LV_FLEX_FLOW_COLUMN);
-		lv_obj_set_style_pad_row(below, 1, 0);
-		lv_obj_set_style_pad_column(below, 1, 0);
-		const char *set = mt_letters(m, m->pend);
-		unsigned n = (unsigned)tx_utf8_length(set);
-		unsigned rows = n * (CELL_MIN + 3) > (unsigned)(UI_SCREEN_W - 2 * UI_PAD) ? 2 : 1;
-		unsigned per = (n + rows - 1) / rows;
-		lv_obj_t *row = NULL;
-		unsigned i = 0;
-		for (const char *p = set; *p; i++) {
-			if (!row || lv_obj_get_child_count(row) >= per) {
-				row = ui_row(below, 1);
-				lv_obj_set_width(row, LV_PCT(100));
-				lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
-			}
-			uint32_t c = tx_utf8_next(&p);
-			bool f = i == m->idx;
-			char ch[5] = {0};
-			lv_obj_t *cell = ui_box(row);
-			lv_obj_set_size(cell, LV_SIZE_CONTENT, UI_TYPE_BODY_LINE + 2);
-			lv_obj_set_style_min_width(cell, CELL_MIN, 0);
-			lv_obj_set_style_pad_hor(cell, 1, 0);
-			lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
-			ui_set_bg(cell, f ? UI_C_KEYBOARD_SELECTION_BACKGROUND : UI_C_KEYBOARD_BACKGROUND,
-			        LV_OPA_COVER);
-			enum ui_color tc = f ? UI_C_KEYBOARD_SELECTION_FOREGROUND : UI_C_KEYBOARD_FOREGROUND;
-			if (c == '\n') {
-				if (!m->multiline) {
-					lv_obj_delete(cell);
-					continue;
-				}
-				c = 0xB6;
-			}
-			if (c == ' ') {
-				lv_obj_set_width(cell, CELL_MIN);
-				lv_obj_t *sp = ui_box(cell);
-				int32_t w = (UI_TYPE_BODY_SIZE * 55 + 50) / 100,
-				        h = (UI_TYPE_BODY_SIZE * 3 + 5) / 10;
-				lv_obj_set_size(sp, w, h);
-				lv_obj_align(sp, LV_ALIGN_CENTER, 0, (UI_TYPE_BODY_SIZE * 35 + 50) / 100 / 2);
-				lv_obj_set_style_border_width(sp, 1, 0);
-				lv_obj_set_style_border_side(
-				        sp, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
-				lv_obj_set_style_border_color(sp, ui_color(tc), 0);
+	lv_obj_set_flex_flow(below, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(below, 1, 0);
+	lv_obj_set_style_pad_column(below, 1, 0);
+	const char *set = mt_letters(m, m->pend);
+	unsigned n = (unsigned)tx_utf8_length(set);
+	unsigned rows = n * (CELL_MIN + 3) > (unsigned)(UI_SCREEN_W - 2 * UI_PAD) ? 2 : 1;
+	unsigned per = (n + rows - 1) / rows;
+	lv_obj_t *row = NULL;
+	unsigned i = 0;
+	for (const char *p = set; *p; i++) {
+		if (!row || lv_obj_get_child_count(row) >= per) {
+			row = ui_row(below, 1);
+			lv_obj_set_width(row, LV_PCT(100));
+			lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+		}
+		uint32_t c = tx_utf8_next(&p);
+		bool f = i == m->idx;
+		char ch[5] = {0};
+		lv_obj_t *cell = ui_box(row);
+		lv_obj_set_size(cell, LV_SIZE_CONTENT, UI_TYPE_BODY_LINE + 2);
+		lv_obj_set_style_min_width(cell, CELL_MIN, 0);
+		lv_obj_set_style_pad_hor(cell, 1, 0);
+		lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
+		ui_set_bg(cell, f ? UI_C_KEYBOARD_SELECTION_BACKGROUND : UI_C_KEYBOARD_BACKGROUND,
+		        LV_OPA_COVER);
+		enum ui_color tc = f ? UI_C_KEYBOARD_SELECTION_FOREGROUND : UI_C_KEYBOARD_FOREGROUND;
+		if (c == '\n') {
+			if (!m->multiline) {
+				lv_obj_delete(cell);
 				continue;
 			}
-			tx_utf8_encode(m->up ? mt_upper(c) : c, ch);
-			lv_obj_t *l = ui_label(cell, f ? UI_T_BODY_STRONG : UI_T_BODY, tc, ch);
-			lv_obj_center(l);
+			c = 0xB6;
 		}
-		return;
+		if (c == ' ') {
+			lv_obj_set_width(cell, CELL_MIN);
+			lv_obj_t *sp = ui_box(cell);
+			int32_t w = (UI_TYPE_BODY_SIZE * 55 + 50) / 100,
+			        h = (UI_TYPE_BODY_SIZE * 3 + 5) / 10;
+			lv_obj_set_size(sp, w, h);
+			lv_obj_align(sp, LV_ALIGN_CENTER, 0, (UI_TYPE_BODY_SIZE * 35 + 50) / 100 / 2);
+			lv_obj_set_style_border_width(sp, 1, 0);
+			lv_obj_set_style_border_side(
+			        sp, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
+			lv_obj_set_style_border_color(sp, ui_color(tc), 0);
+			continue;
+		}
+		tx_utf8_encode(m->up ? mt_upper(c) : c, ch);
+		lv_obj_t *l = ui_label(cell, f ? UI_T_BODY_STRONG : UI_T_BODY, tc, ch);
+		lv_obj_center(l);
 	}
-	/* Key hints: two columns; an underlined key is held. */
-	const char *texts[] = {
-	        hash, ui_tr("ui.symbols"), hold_hash, hold_star, ".,!?", ui_tr("ui.space"), "+"};
+}
+
+/* Two columns; an underlined key is held. */
+void ui_mtstrip_hints(lv_obj_t *below, const struct mt *m, const char *mode, bool brief) {
+	lv_obj_clean(below);
+	const char *texts[] = {mode, ui_tr("ui.symbols"), ui_tr("edit.modes"), ui_tr("ui.options"),
+	        ".,!?", ui_tr("ui.space"), "+"};
 	static const char *const caps[] = {"#", "*", "#", "*", "0", "1", "0"};
 	/* 0 and 1 have marks and the space only among letters; a phone number has no letters, and
 	 * "+" only as its first character. */
-	const bool letters = m->mode != MT_DIGITS;
+	const bool letters = m->mode != MT_DIGITS && !brief;
 	const bool plus = m->phone && (!m->text[0] || !strcmp(m->text, "0"));
 	const bool shown[] = {
 	        !m->phone, true, !m->phone, !m->phone, letters, letters, plus};
