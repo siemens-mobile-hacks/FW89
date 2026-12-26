@@ -189,8 +189,9 @@ void usb_stop(void) {
 	hal_gpio_config(FW89_GPIO_SERIAL_EN, saved_pin);
 }
 
-bool usb_start(unsigned units) {
-	static const struct usb_identity identity = {.manufacturer = "FW89", .product = "FW89 Storage"};
+bool usb_start(unsigned units, const char *serial) {
+	static struct usb_identity identity = {.manufacturer = "FW89", .product = "FW89 Storage"};
+	identity.serial = serial;
 	/* Ensure the external pull-up is off for the BSP's disconnect interval. */
 	if (hal_pmic_usb(false) < 0)
 		return false;

@@ -228,7 +228,8 @@ static void session(unsigned id) {
 		}
 	}
 	host.count = n;
-	if (!n || !usb_start(n)) {
+	static char serial[PLATFORM_USB_SERIAL_SIZE];
+	if (!n || !usb_start(n, platform_usb_serial(serial) ? serial : NULL)) {
 		printf("usb: start failed (%u disks)\n", n);
 		return;
 	}

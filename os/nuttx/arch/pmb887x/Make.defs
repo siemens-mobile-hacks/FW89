@@ -189,7 +189,7 @@ gfx_proto_$(GFX_PROTO_MASK).stamp:
 	$(Q) touch $@
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c
-CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c device_ecc.c
+CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c device_ecc.c identity.c
 CHIP_CSRCS += manager.c dsp_profile.c pcm.c mic.c midi.c flac.c synth.c fir.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += routing.c route_script.c srt.c
 CHIP_CSRCS += power.c battery.c temperature.c vibra.c vibra_curve.c eelite.c sieeeprom.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c

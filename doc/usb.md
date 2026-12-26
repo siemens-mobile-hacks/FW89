@@ -55,6 +55,12 @@ keeps the pull-up on until the cable goes, as its stock does. A configured sessi
 resets. It ends when the cable is pulled, or 1 s after the PC has ejected every disk or dropped the
 configuration (Linux's *Safely remove*).
 
+**Serial number.** The PC sees 12 hexadecimal digits that are the same at every connection and
+differ between phones, so it knows two phones apart and the same one on another port
+(`platform_usb_serial()`): the start of a SHA-256 over the phone's Bluetooth address and the chip's
+unique ID. Neither these nor the IMEI, which isn't in it, can be got back from it. A phone without a
+factory address has no serial number.
+
 During the session the worker vetoes the SCCU sleep ([D86](decisions.md)). The USB clock is phase 4
 of the PLL, shared with the card and the camera: phones other than the S75 switch it to 48 MHz under
 the card lock, which limits the card to 12 MHz; the S75 keeps 96 MHz divided by two. Only the USB
