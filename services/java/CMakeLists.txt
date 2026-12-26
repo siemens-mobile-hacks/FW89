@@ -35,7 +35,7 @@ if(FW89_JAVA)
 	target_link_libraries(${vm} PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng
 		fw89_miniz fw89_jpeg fw89_midi fw89_tags fw89_mbedtls fw89_safefile)
 	target_include_directories(${vm} PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
-	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/sdk/include")
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(${vm} PRIVATE _POSIX_C_SOURCE=200809L)
 	# currentTimeMillis and the VM scheduler both use this time conversion.
 	# ARM has a long multiply for constant division that Thumb-1 lacks.

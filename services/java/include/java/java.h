@@ -181,6 +181,13 @@ bool java_run_path_take(char *out, size_t len);
 /* The path of the jar that runs: javad sets it, "" once the run has ended. False when none runs
    or it does not fit len. */
 void java_run_jar_set(const char *path);
+/* The phone's language and clock, which the next MIDlets are told (siemens_property.h): the SDK sets
+   them with each run. */
+struct java_locale {
+	bool russian, h12;
+};
+void java_locale_set(struct java_locale l);
+struct java_locale java_locale_get(void);
 bool java_run_jar_get(char *out, size_t len);
 /* True when output arrived since the last read; the reader clears it. */
 bool java_output_pending(void);

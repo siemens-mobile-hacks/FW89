@@ -33,7 +33,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <fw89/settings.h>
 #include <fw89_vm_build.h>
 #include <jvm.h>
 #include <jvmspi.h>
@@ -437,11 +436,9 @@ char *JVMSPI_GetSystemProperty(const char *name) {
 	}
 	if (strncasecmp(name, "com.siemens.", 12) != 0)
 		return NULL;
-	int32_t russian = 0, h24 = 1;
-	(void)fw89_sys_get(FW89_SYS_LANGUAGE, &russian);
-	(void)fw89_sys_get(FW89_SYS_CLOCK_24H, &h24);
+	const struct java_locale locale = java_locale_get();
 	const struct siemens_phone phone = {.imei = java_imei(), .version = java_stock_version(stock_model()),
-	        .language = russian ? "ru" : "en", .h24 = h24};
+	        .language = locale.russian ? "ru" : "en", .h24 = !locale.h12};
 	return (char *)siemens_property(name, &phone);
 }
 
