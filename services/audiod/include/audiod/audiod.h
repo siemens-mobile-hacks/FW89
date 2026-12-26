@@ -88,7 +88,8 @@ enum audiod_beep {
 	AUDIOD_BEEP_CONFIRM = 1,
 	AUDIOD_BEEP_ERROR = 2,
 	AUDIOD_BEEP_WARNING = 3,
-	AUDIOD_BEEPS = 4,
+	AUDIOD_BEEP_CALL_LOST = 4,
+	AUDIOD_BEEPS = 5,
 };
 
 /* The built-in ringtones (struct audiod_msg.ring.tone). */

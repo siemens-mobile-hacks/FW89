@@ -267,6 +267,8 @@ enum telephony_call_state {
 	TELEPHONY_CALL_TWO,          /* active call with another party held */
 	TELEPHONY_CALL_JOINING,      /* waiting for a BuildMPTY result */
 	TELEPHONY_CALL_CONFERENCE,   /* network confirmed both legs joined */
+	TELEPHONY_CALL_LOST, /* the radio link failed; ACTIVE, HELD, TWO or CONFERENCE again once it is
+	                      * re-established, else ENDED */
 };
 
 struct telephony_call {

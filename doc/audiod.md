@@ -371,6 +371,7 @@ ducked by 12 dB with 5 ms ramps.
 | confirm | 880 Hz 60 ms, then 1320 Hz 80 ms |
 | error | 440 Hz 120 ms twice, 60 ms apart |
 | warning | 660 Hz 150 ms |
+| call lost (its radio link failed) | 425 Hz 200 ms three times, 200 ms apart (TS 22.001) |
 
 `AUDIOD_REQ_BEEP`'s value is the beep in bits 0-7 and a level in bits 8-15: 1-15
 (`AUDIOD_BEEP_LEVELS`) lowers the -12 dBFS peak by 2.5 dB per step below 15; 0 is the loudest.

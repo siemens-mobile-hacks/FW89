@@ -122,3 +122,29 @@ What ends a call with an announcement is in [gsm-call.md](gsm-call.md#disconnect
 | EMERGENCY SETUP | has the bearer capability of a speech call. The emergency category is sent only when the USIM's list gives one; a GSM SIM's has none | A0D34554 |
 | Offered data or fax call | each parameter of the bearer is checked before the call is confirmed; the stock carries data, FW89 does not | A0D35688 |
 | Speech versions | full-rate AMR, half-rate AMR, EFR, half rate, in this order, with half rate preferred. A list in EELITE block 68 can change it; it is empty in the dump | A0D33A36, A0D33AAA, A0D33902 |
+
+## Call re-establishment
+
+When the radio link of a call is lost, the phone looks for a cell and asks it to go on with the call (TS 24.008, 4.5.1.6; TS 45.008, 6.7.2). A connection that the network released is not re-established.
+
+| Subject | What the stock does | Addresses |
+|---|---|---|
+| Trigger | the radio link counter below 1 (message 23h to RR: 1 down for a bad SACCH block, 2 up for a good one), or a lost signalling link (message 3Ch). RR tells MM (message 5, cause 305h) and releases the link locally | A0DADBF4, A0E3BE92 |
+| MM | suspends every active connection and tells its owner; state 17, "wait for re-establishment" | A0E3788E, A0E3671C, A0F024D2 |
+| Calls kept | only those in the states active and modify. A call in any other state ends; when none is left, so does the attempt | A0E2B45A, A0FFE4E8, A0E2A89A, A0E2AEF6 |
+| Time to find a cell | **18 s** (3900 frames) | A0DA87C6, timer A8F38860 |
+| Cells tried | the serving cell and the cells of its neighbour list, at most **6**, with a permitted NCC | A0DAA21E, A0DB0138, A0DA870C, A0DA9822 |
+| None found | cause 309h to MM: the calls are released, and the ordinary cell selection goes on | A0DAA1C6, A0E37F30 |
+| Found | CM RE-ESTABLISHMENT REQUEST with key sequence, classmark 2, identity and, with a TMSI, the stored location area | A0E37F6E |
+| Channel request | the re-establishment causes, by the rate of the lost channel and the cell's NECI | A0E3CDB0 |
+| Answer | awaited for **15 s** (T3230). CM SERVICE ACCEPT or ciphering resumes all calls. CM SERVICE REJECT, the time's end or a failed access releases them; after the time's end the network gets another **10 s** to release the channel | A0E37E2C, A0E36C30, A0E3679C, A0E36E5C, A0E3716C, A0E37E1C |
+| Requests meanwhile | another call, hold, retrieve and modify are refused. Ending the last call ends the attempt at once | A0E2B68C, A0E2B6D6, A0E2B0E0, A0E2B6FE |
+| What the user gets | on the loss the "call dropped" tone, 425 Hz, three times 200 ms on and 200 ms off, and a message to the call application (6007h); on success a tone of 860 Hz, three notes of 230 ms, and another message (6008h) | A09BD94C, A09BD9F2, table A0219270, tones A02166F4 and A02167C0 |
+
+The stock decodes the cell's "call re-establishment allowed" bit (A0E33BAA), but no use of it in the choice was found. TS 45.008 forbids the attempt on a cell that doesn't allow it, and FW89 follows that.
+
+FW89 does the same (`mobile-reestablish-*.patch`) except that
+
+- END while the phone searches ends all calls. The stock keeps a second one and sends the first one's DISCONNECT later.
+- the carriers are ordered by one new power measurement, not by the averages of the last 5 s.
+- the first tone comes from the loudspeaker or the headset, as the profile's volume allows, and there is no second one: the speech path is open again by then.

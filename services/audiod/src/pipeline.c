@@ -487,6 +487,9 @@ static const struct audiod_beep_part beep_key[] = {{1000, 25}};
 static const struct audiod_beep_part beep_confirm[] = {{880, 60}, {1320, 80}};
 static const struct audiod_beep_part beep_error[] = {{440, 120}, {0, 60}, {440, 120}};
 static const struct audiod_beep_part beep_warning[] = {{660, 150}};
+/* The call dropped tone of TS 22.001, annex F */
+static const struct audiod_beep_part beep_call_lost[] = {{425, 200}, {0, 200}, {425, 200}, {0, 200},
+        {425, 200}};
 
 /* The ringtones end in a rest, so that the output runs on until the next round. */
 static const struct audiod_beep_part ring_classic[] = {{1047, 60}, {1319, 60}, {1047, 60},
@@ -512,6 +515,7 @@ static const struct {
         PARTS(beep_confirm),
         PARTS(beep_error),
         PARTS(beep_warning),
+        PARTS(beep_call_lost),
         [AUDIOD_BEEP_RING(AUDIOD_RING_CLASSIC)] = PARTS(ring_classic),
         [AUDIOD_BEEP_RING(AUDIOD_RING_RISE)] = PARTS(ring_rise),
         [AUDIOD_BEEP_RING(AUDIOD_RING_WALTZ)] = PARTS(ring_waltz),

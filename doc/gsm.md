@@ -226,7 +226,8 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
   the channel there with access bursts. Synchronised, non-synchronised and pre-synchronised handovers
   are carried out, a pseudo-synchronised one is refused. If the cell isn't found, nobody answers the
   access (T3124) or the link isn't resumed, the phone goes back to the old channel without another
-  search and reports HANDOVER FAILURE there. A hang-up or a lost link on the way ends the connection.
+  search and reports HANDOVER FAILURE there. A hang-up on the way ends the connection. If the old channel
+  is gone too, [the radio link is lost](#a-lost-radio-link).
   After the call the phone chooses its cell among the last one's neighbours and that cell itself.
   Host tests: `platform.test_l1_handover` (every burst against the frames of two simulated cells),
   `osmocom.rr`, `osmocom.handover_link` (with the real LAPDm).
@@ -386,6 +387,28 @@ after the phone's own DISCONNECT the call is released at once. All of this is
 [the stock's](hw/gsm-call.md#disconnect-with-an-announcement). A call with a second caller waiting is
 released at once as well, so that the second one rings. Answering a caller who comes during the
 announcement releases the old call.
+
+### A lost radio link
+
+A call whose radio link fails is taken up again as [the stock](hw/gsm-layer3.md#call-re-establishment)
+does it. The link has failed when the radio link counter of the SACCH is at its end, when layer 2 gives
+up, or when a failed assignment or handover finds its old channel gone as well.
+
+- The phone looks for a cell for up to 18 s: the last one and its neighbours, the strongest first, six
+  at most, of the same network and with call re-establishment allowed. There it sends CM
+  RE-ESTABLISHMENT REQUEST and waits up to 15 s for the answer.
+- When the network accepts, the calls go on as they were, held ones too. They end with cause 47 when
+  there is no such cell, when the network refuses or doesn't answer, or when the channel request fails.
+  The phone then looks for service as after any loss of the cell.
+- Only connected calls wait. One that is being dialled, offered or ended is over, and so are SMS and
+  supplementary services on the connection. A connection that the network released isn't taken up again.
+- Meanwhile the state is `TELEPHONY_CALL_LOST` (`FW89_CALL_LOST`): the sound path is closed, the UI
+  sounds the "call dropped" tone and vibrates, keypad tones, hold and joining are refused, and END ends
+  every call. A log has `telephony: call lost its radio link`, then `telephony: call re-established` or
+  the call's end.
+
+Host tests: `osmocom.reestablish` (MM, CC, the call list and the port with the network's messages, through
+every way out), `osmocom.rr`, `osmocom.network_search` (the choice of the cell).
 
 ### Emergency dialling
 
@@ -728,8 +751,8 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 
 **Needs a compatible network or hardware**
 
-- Hopping, assignment off the BCCH carrier, handover (only simulated cells have been used), reselection
-  with two signals.
+- Hopping, assignment off the BCCH carrier, handover, call re-establishment (only simulated cells and
+  network messages have been used), reselection with two signals.
 - A5/3 and GEA, each with traffic in both directions; AMR, which
   [the stock loses too](emu-gaps/2026-12-06-amr-call-radio-link-timeout.md) in the emulator.
 - The AFC loop, calibrated RXLEV while camped, RF output during power orders, non-zero timing
@@ -768,6 +791,11 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - **Handover.** A call from a moving car or train goes on from cell to cell with no more than a short gap.
   The log has `telephony: handover event 0` (cell found), and `1` where a cell wasn't found and the call
   stayed on the old one. No call ends or falls silent at such a line.
+- **A lost radio link.** In a call, take the phone where it loses the network for a few seconds (a lift, a
+  cellar) and back. After some seconds of silence it sounds three short tones and shows
+  *Reconnecting…*; back in coverage within about 15 s the call goes on, with sound both ways, if the
+  network supports it. Otherwise it ends within half a minute, and the phone registers again and can
+  call. End works at every moment. The log has the two lines of [A lost radio link](#a-lost-radio-link).
 - **Neighbours during a call.** In a town, where several cells are in reach, `telephony: tch end` after a
   call of a minute shows `neighbours=` with the first number above 0. The sound has no click or gap every
   120 ms, compared with the same place and call in the stock firmware, and `bad=` stays as low as before.

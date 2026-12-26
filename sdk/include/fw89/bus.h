@@ -99,6 +99,8 @@ enum fw89_call_state {
 	FW89_CALL_TWO,          /* active call with another party held */
 	FW89_CALL_JOINING,      /* waiting for a BuildMPTY result */
 	FW89_CALL_CONFERENCE,   /* network confirmed both legs joined */
+	FW89_CALL_LOST, /* connected, but without a radio link: the phone looks for a cell to go on in,
+	                   for up to half a minute (SDK 0.80) */
 };
 
 #define FW89_STRUCT_V_CALL 1

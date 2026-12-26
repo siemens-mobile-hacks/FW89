@@ -185,6 +185,28 @@ key end
 saw hangup
 status call=none
 expect home
+# The radio link is lost: the time runs on, only End works, and the call goes on as it was.
+status call=active number=8916 callms=65000
+expect call
+status call=lost
+px partial
+expect call
+shot lost
+cfg lang=ru
+shot lost-ru
+cfg lang=en
+key 2
+key soft_left
+key send
+status call=active
+key 2
+saw dtmf 2
+status call=two
+status call=lost
+key end
+saw hangup
+status call=none
+expect home
 # Centre asks the network to join both parties. End clears the conference.
 status call=two number=1002
 key center
