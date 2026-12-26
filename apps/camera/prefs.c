@@ -13,6 +13,7 @@ enum key {
 	KEY_VIDEO, /* the viewfinder's mode, not a row */
 	KEY_VIDEO_FORMAT,
 	KEY_LOCATION,
+	KEY_VIDEO_PREVIEW,
 };
 
 /* The still sizes fw89_camera_size() lists. Default: the stock's largest still (its own default
@@ -26,6 +27,7 @@ static const struct fw89_setting keys[] = {
         {KEY_VIDEO, FW89_SETTING_INT, "video", 0, 1, 0, NULL},
         {KEY_VIDEO_FORMAT, FW89_SETTING_INT, "video_format", 0, 1, 0, NULL},
         {KEY_LOCATION, FW89_SETTING_STR, "location", 0, CAMERA_LOCATION_SIZE, 0, ""},
+        {KEY_VIDEO_PREVIEW, FW89_SETTING_INT, "video_preview", 0, 3, 1, NULL},
 };
 static const struct fw89_settings_def def = {"camera", 1, keys, sizeof(keys) / sizeof(keys[0])};
 
@@ -33,8 +35,11 @@ static const unsigned qualities[] = {60, 80, 92};
 static const char *const quality_names[] = {"camera.low", "camera.normal", "camera.high"};
 static const char *const format_names[] = {"camera.jpeg", "camera.bmp"};
 static const char *const video_format_names[] = {"camera.mp4", "camera.avi"};
+/* Every 1 << i pictures. */
+static const char *const video_preview_names[] = {
+        "camera.every", "camera.every_2", "camera.every_4", "camera.every_8"};
 
-#define ROWS 6
+#define ROWS 7
 
 struct prefs_screen {
 	fw89_settings *st;
@@ -62,6 +67,7 @@ void camera_prefs_get(fw89_settings *st, struct camera_prefs *p) {
 	p->format = get(st, KEY_FORMAT);
 	p->video_size = get(st, KEY_VIDEO_SIZE);
 	p->video_format = get(st, KEY_VIDEO_FORMAT);
+	p->video_preview = 1u << get(st, KEY_VIDEO_PREVIEW);
 	p->video = get(st, KEY_VIDEO) != 0;
 	p->location[0] = '\0';
 	if (st)
@@ -84,7 +90,10 @@ static const char *size_name(unsigned i, char *buf, size_t len) {
 }
 
 static unsigned choices(enum key k) {
-	return k == KEY_SIZE ? CAMERA_SIZE_ROWS : k == KEY_QUALITY ? 3 : 2;
+	return k == KEY_SIZE           ? CAMERA_SIZE_ROWS
+	       : k == KEY_VIDEO_PREVIEW ? 4
+	       : k == KEY_QUALITY       ? 3
+	                                : 2;
 }
 
 static const char *choice_name(enum key k, unsigned i, char *buf, size_t len) {
@@ -98,6 +107,8 @@ static const char *choice_name(enum key k, unsigned i, char *buf, size_t len) {
 	}
 	if (k == KEY_VIDEO_FORMAT)
 		return fw89_tr(video_format_names[i]);
+	if (k == KEY_VIDEO_PREVIEW)
+		return fw89_tr(video_preview_names[i]);
 	return fw89_tr(k == KEY_QUALITY ? quality_names[i] : format_names[i]);
 }
 
@@ -106,6 +117,7 @@ static const char *const titles[] = {[KEY_SIZE] = "camera.resolution",
         [KEY_FORMAT] = "camera.format",
         [KEY_VIDEO_SIZE] = "camera.video_size",
         [KEY_VIDEO_FORMAT] = "camera.video_format",
+        [KEY_VIDEO_PREVIEW] = "camera.video_preview",
         [KEY_LOCATION] = "camera.location"};
 
 /* --- Save location -------------------------------------------------------------------------- */
@@ -239,6 +251,7 @@ void camera_prefs_push(
 	if (!fw89_camera_video_size(0, &w, &h)) {
 		screen.rows[screen.count++] = KEY_VIDEO_SIZE;
 		screen.rows[screen.count++] = KEY_VIDEO_FORMAT;
+		screen.rows[screen.count++] = KEY_VIDEO_PREVIEW;
 	}
 	screen.rows[screen.count++] = KEY_LOCATION;
 	fw89_screen_push(app, &prefs_def, NULL);

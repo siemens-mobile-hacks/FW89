@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Speex quality-4 interpolation for 2..6 integral phases. */
+/* Filter overlay for interpolation, SBC, AMR pitch and AAC autocorrelation. */
 #include <errno.h>
 #include <string.h>
 
@@ -7,6 +7,7 @@
 #include <hal/os.h>
 #include <platform/dsp.h>
 
+#include "dsp_codec_code.h"
 #include "dsp_fir_code.h"
 #include "dsp_mp3_code.h"
 #include "dsp_sbc_code.h"
@@ -36,13 +37,14 @@ static struct {
 	struct dsp_fir_stats stats;
 } fir;
 
-/* FIR and both SBC programs share P:1E64..1EB0 with the equalizer, the coefficient RAM and, but for
+/* The filters share P:1E64..1EB0 with the equalizer, the coefficient RAM and, but for
  * the block program, command 57. The codec lock serializes the loaders and all users of the
  * staging area. */
-static enum { PROGRAM_NONE, PROGRAM_FIR, PROGRAM_SBC, PROGRAM_BLOCK } program;
-static bool sbc_failed;
-static uint32_t sbc_epoch;
+static enum { PROGRAM_NONE, PROGRAM_FIR, PROGRAM_CODEC, PROGRAM_SBC, PROGRAM_BLOCK } program;
+static bool sbc_failed, codec_failed;
+static uint32_t filter_epoch;
 static unsigned sbc_serial, sbc_owner;
+static bool sbc_mono;
 static struct dsp_sbc_stats sbc_stats;
 static uint32_t sbc_busy;
 
@@ -82,7 +84,7 @@ void dsp_filter_invalidate(void) {
 
 void dsp_fir_reset(void) {
 	dsp_filter_invalidate();
-	sbc_failed = fir.failed = false;
+	codec_failed = sbc_failed = fir.failed = false;
 }
 
 static bool available(uint32_t epoch) {
@@ -195,7 +197,7 @@ unsigned dsp_fir_upsample(const int16_t *taps, unsigned phases, const int16_t *i
 }
 
 /* id's records in place of the program that is there. The history in the DSP is gone then. */
-static int load_sbc(unsigned id, const struct fw89_dsp_record *r, unsigned count, uint32_t epoch) {
+static int load_filter(unsigned id, const struct fw89_dsp_record *r, unsigned count, uint32_t epoch) {
 	dsp_filter_invalidate();
 	for (; count; count--, r++) {
 		int ret;
@@ -212,9 +214,124 @@ static int load_sbc(unsigned id, const struct fw89_dsp_record *r, unsigned count
 		if (ret < 0)
 			return ret;
 	}
-	sbc_epoch = epoch;
+	filter_epoch = epoch;
 	program = id;
 	return 0;
+}
+
+_Static_assert(FW89_DSP_CODEC_CODE >= 0x1e64 && FW89_DSP_CODEC_CODEC_END <= 0x1eb1 &&
+               FW89_DSP_CODEC_SHARED == FW89_DSP_FIR_SHARED &&
+               FW89_DSP_CODEC_COEFF == FW89_DSP_FIR_COEFF, "pitch and correlation overlay");
+
+static bool filters_disabled;
+
+void dsp_codec_filters_enable(bool enabled) {
+	if (!dsp_codecs_ready())
+		return;
+	hal_mutex_lock(&dsp_codec_lock);
+	filters_disabled = !enabled;
+	hal_mutex_unlock(&dsp_codec_lock);
+}
+
+/* Loading the overlay invalidates SBC history. Keep the staging claim until
+ * the whole result is ready, including all TNS lags. */
+static bool codec_begin(uint32_t *epoch) {
+	/* AAC runs on the controller thread, which must keep servicing the UART. */
+	if (!dsp_codecs_ready() || !hal_mutex_timedlock(&dsp_codec_lock, 0))
+		return false;
+	dsp_codecs_sync();
+	bool claimed;
+	*epoch = dsp_xram_epoch(&claimed);
+	if (!filters_disabled && !claimed && !codec_failed && !eq_active() && !dsp_power_hold()) {
+		dsp_codecs_sync();
+		int ret = program == PROGRAM_CODEC ? 0 :
+		        load_filter(PROGRAM_CODEC, fw89_dsp_codec_records, FW89_DSP_CODEC_RECORDS, *epoch);
+		if (!ret && available(*epoch) && dsp_staging_enter())
+			return true;
+		if (ret && ret != -ENOTSUP && ret != -EBUSY)
+			codec_failed = true;
+		dsp_power_release();
+	}
+	hal_mutex_unlock(&dsp_codec_lock);
+	return false;
+}
+
+static void codec_end(int ret) {
+	dsp_staging_leave();
+	if (ret && ret != -ENOTSUP && ret != -EBUSY) {
+		codec_failed = true;
+		hal_log(HAL_LOG_WARN, "dsp: pitch/correlation disabled after error %d", ret);
+	}
+	dsp_power_release();
+	hal_mutex_unlock(&dsp_codec_lock);
+}
+
+bool dsp_amr_pitch(const int16_t *coeff, unsigned taps, int16_t *exc, unsigned history,
+        unsigned samples) {
+	uint32_t epoch;
+	if ((taps != 20 && taps != 32) || history < taps || history > 272 ||
+	        !samples || samples > 65 || !codec_begin(&epoch))
+		return false;
+	/* Append to the history in place so short lags see the new excitation. */
+	unsigned start = FW89_DSP_CODEC_SHARED + taps;
+	uint16_t params[] = {taps, start + history, samples - 1, start};
+	hal_dsp_shared_write(SHARED, (const uint16_t *)coeff, taps);
+	hal_dsp_shared_write(SHARED + taps, (const uint16_t *)(exc - history), history);
+	int ret = dsp_codec_group(DSP_CMD_FIR, params, 4, 1);
+	bool ok = !ret && available(epoch);
+	if (ok) {
+		hal_dsp_shared_read(SHARED + taps + history, (uint16_t *)exc, samples);
+		if (taps == 20)
+			fir.stats.pitch_nb++;
+		else
+			fir.stats.pitch_wb++;
+	}
+	codec_end(ret);
+	return ok;
+}
+
+bool dsp_aac_correlate(const int16_t *in, int32_t *out, unsigned samples, unsigned lags,
+        unsigned first) {
+	enum { CHUNK = 384, RESULT = 416, MAX_LAGS = 16 };
+	_Static_assert(SHARED + RESULT + 2 * MAX_LAGS <= 0x560, "TNS staging");
+	uint32_t epoch;
+	if (first >= lags || lags > MAX_LAGS || samples < lags || samples > 1024 ||
+	        !codec_begin(&epoch))
+		return false;
+	uint32_t sums[MAX_LAGS] = {0};
+	int ret = 0;
+	for (unsigned at = 0; at < samples - first; at += CHUNK) {
+		unsigned left = samples - at;
+		unsigned count = (left < lags ? left : lags) - first;
+		unsigned words = left < CHUNK + lags - 1 ? left : CHUNK + lags - 1;
+		uint16_t params[MAX_LAGS * 4], result[MAX_LAGS * 2];
+		for (unsigned i = 0; i < count; i++) {
+			unsigned lag = first + i;
+			params[4 * i] = 0;
+			params[4 * i + 1] = FW89_DSP_CODEC_SHARED + lag;
+			params[4 * i + 2] = (left - lag < CHUNK ? left - lag : CHUNK) - 1;
+			params[4 * i + 3] = FW89_DSP_CODEC_SHARED + RESULT + 2 * i;
+		}
+		hal_dsp_shared_write(SHARED, (const uint16_t *)(in + at), words);
+		ret = dsp_codec_group(DSP_CMD_FIR, params, 4, count);
+		if (ret || !available(epoch)) {
+			if (!ret)
+				ret = -ENOTSUP;
+			break;
+		}
+		hal_dsp_shared_read(SHARED + RESULT, result, 2 * count);
+		for (unsigned i = 0; i < count; i++)
+			sums[i] += result[2 * i] | ((uint32_t)result[2 * i + 1] << 16);
+	}
+	if (!ret)
+		fir.stats.aac_corr++;
+	codec_end(ret);
+	if (ret)
+		return false;
+	if (!first && sums[0] > INT32_MAX)
+		sums[0] = INT32_MAX;
+	memcpy(out + first, sums, (lags - first) * sizeof(*out));
+	return true;
 }
 
 static unsigned next_serial(void) {
@@ -240,6 +357,13 @@ static void sbc_result(int ret, unsigned frames, uint64_t start, bool disable) {
 		sbc_stats.max_us = elapsed;
 }
 
+static bool identical_channels(const int16_t *pcm, unsigned frames) {
+	for (unsigned i = 0; i < frames; i++)
+		if (pcm[2 * i] != pcm[2 * i + 1])
+			return false;
+	return true;
+}
+
 bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
                      int16_t *bands, unsigned *cookie) {
 	unsigned previous = *cookie;
@@ -261,15 +385,21 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 	int ret = claimed || sbc_failed || eq_active() ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
 		dsp_codecs_sync();
-		if (program != PROGRAM_SBC || sbc_epoch != epoch)
-			ret = load_sbc(PROGRAM_SBC, fw89_dsp_sbc_records, FW89_DSP_SBC_RECORDS, epoch);
+		if (program != PROGRAM_SBC || filter_epoch != epoch)
+			ret = load_filter(PROGRAM_SBC, fw89_dsp_sbc_records, FW89_DSP_SBC_RECORDS, epoch);
 		if (!ret && (!available(epoch) || !dsp_staging_enter()))
 			ret = -ENOTSUP;
 		if (!ret) {
 			const uint16_t base = FW89_DSP_SBC_SHARED;
 			const uint16_t tail = FW89_DSP_SBC_HISTORY;
 			const uint16_t src = FW89_DSP_SBC_INPUT;
-			bool resume = previous && previous == sbc_owner;
+			/* A mono frame needs one analysis only when its complete history
+			 * also matches. Reseed both channels on return to stereo. */
+			bool mono = identical_channels(pcm, 128) &&
+			        (!history || identical_channels(history, 72));
+			unsigned channels = mono ? 1 : 2;
+			bool resume = previous && previous == sbc_owner && (!sbc_mono || mono);
+			sbc_mono = mono;
 			sbc_owner = 0;
 			/* The left channel finishes before the right overwrites its
 			 * saved tail. The right input is consumed ahead of each store:
@@ -281,9 +411,9 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 			        src + 129, base + 264, base + 256, tail + 72, base + 192};
 			hal_dsp_shared_write(src - HAL_DSP_SHARED_DSP, (const uint16_t *)pcm, 256);
 			if (resume) {
-				ret = dsp_codec_group(DSP_CMD_FIR, params, 5, 4);
+				ret = dsp_codec_group(DSP_CMD_FIR, params, 5, 2 * channels);
 			} else {
-				for (unsigned c = 0; c < 2 && !ret; c++) {
+				for (unsigned c = 0; c < channels && !ret; c++) {
 					uint16_t seed[72];
 					for (unsigned i = 0; i < 72; i++)
 						seed[i] = history ? history[2 * i + c] : 0;
@@ -291,8 +421,11 @@ bool dsp_sbc_analyze(const int16_t *pcm, const int16_t *history,
 					ret = dsp_codec_group(DSP_CMD_FIR, params + 10 * c, 5, 2);
 				}
 			}
-			if (!ret)
-				hal_dsp_shared_read(SHARED, (uint16_t *)bands, 256);
+			if (!ret) {
+				hal_dsp_shared_read(SHARED, (uint16_t *)bands, 128 * channels);
+				if (mono)
+					memcpy(bands + 128, bands, 128 * sizeof(*bands));
+			}
 			dsp_staging_leave();
 			if (!available(epoch))
 				ret = -ENOTSUP;
@@ -323,10 +456,10 @@ int dsp_sbc_block(unsigned frames, int (*request)(void *), void *arg, int16_t *b
 	int ret = claimed || sbc_failed || eq_active() ? -ENOTSUP : dsp_power_hold();
 	if (!ret) {
 		dsp_codecs_sync();
-		bool resume = program == PROGRAM_BLOCK && sbc_epoch == epoch && previous &&
+		bool resume = program == PROGRAM_BLOCK && filter_epoch == epoch && previous &&
 		              previous == sbc_owner;
 		if (!resume)
-			ret = load_sbc(PROGRAM_BLOCK, fw89_dsp_sbc_block_records,
+			ret = load_filter(PROGRAM_BLOCK, fw89_dsp_sbc_block_records,
 			        FW89_DSP_SBC_BLOCK_RECORDS, epoch);
 		sbc_owner = 0;
 		if (!ret && (!available(epoch) || !dsp_staging_enter()))

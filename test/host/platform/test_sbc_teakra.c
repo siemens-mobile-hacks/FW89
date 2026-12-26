@@ -7,6 +7,7 @@
 #include "dsp_mp3_code.h"
 #include "dsp_aac_code.h"
 #include "dsp_sbc_code.h"
+#include "dsp_codec_code.h"
 #include <stdlib.h>
 #include <teakra/teakra_c.h>
 
@@ -380,6 +381,62 @@ static int check_eq(TeakraContext *t) {
 	return 0;
 }
 
+static int check_filter(TeakraContext *t, const uint16_t *program) {
+	boot(t, program);
+	load_records(t, fw89_dsp_codec_records, FW89_DSP_CODEC_RECORDS);
+	unsigned seed = 123;
+	for (unsigned trial = 0; trial < 64; trial++) {
+		unsigned taps = trial % 2 ? 32 : 20, shift = taps == 32 ? 14 : 15;
+		unsigned history = taps + 8 + trial * 3, n = taps == 32 ? 65 : 40;
+		int16_t data[384], coeff[32];
+		for (unsigned i = 0; i < taps; i++) {
+			coeff[i] = (int16_t)rand_r(&seed) / 4;
+			Teakra_DataWrite(t, OUTPUT + i, coeff[i], true);
+		}
+		for (unsigned i = 0; i < history; i++) {
+			data[i] = (int16_t)rand_r(&seed);
+			Teakra_DataWrite(t, OUTPUT + taps + i, data[i], true);
+		}
+		uint16_t params[] = {taps, OUTPUT + taps + history, n - 1, OUTPUT + taps};
+		for (unsigned i = 0; i < 4; i++)
+			Teakra_DataWrite(t, 0x340 + i, params[i], true);
+		if (command(t, 5) < 0)
+			return 1;
+		for (unsigned i = 0; i < n; i++) {
+			int64_t sum = 1 << (shift - 1);
+			for (unsigned j = 0; j < taps; j++)
+				sum += data[i + j] * coeff[j];
+			data[history + i] = (int16_t)(sum >> shift);
+			int16_t got = Teakra_DataRead(t, OUTPUT + taps + history + i, true);
+			if (got != data[history + i]) {
+				fprintf(stderr, "pitch %u sample %u got %d want %d\n",
+				        trial, i, got, data[history + i]);
+				return 1;
+			}
+		}
+		unsigned lag = trial % 13;
+		int32_t sum = 0;
+		for (unsigned i = 0; i < 384; i++) {
+			data[i] = (int16_t)rand_r(&seed);
+			Teakra_DataWrite(t, OUTPUT + i, data[i], true);
+			if (i >= lag)
+				sum += (data[i] * data[i - lag]) >> 9;
+		}
+		uint16_t corr[] = {0, OUTPUT + lag, 383 - lag, OUTPUT + 416};
+		for (unsigned i = 0; i < 4; i++)
+			Teakra_DataWrite(t, 0x340 + i, corr[i], true);
+		if (command(t, 5) < 0)
+			return 1;
+		uint32_t got = Teakra_DataRead(t, OUTPUT + 416, true) |
+		        (uint32_t)Teakra_DataRead(t, OUTPUT + 417, true) << 16;
+		if (got != (uint32_t)sum) {
+			fprintf(stderr, "TNS lag %u got %d want %d\n", lag, (int32_t)got, sum);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	uint16_t program[1024];
 	FILE *file = argc == 2 ? fopen(argv[1], "rb") : NULL;
@@ -396,7 +453,7 @@ int main(int argc, char **argv) {
 	if (pos != words)
 		return 2;
 	TeakraContext *t = Teakra_Create();
-	if (check_eq(t))
+	if (check_filter(t, program) || check_eq(t))
 		return 1;
 	int rc = compare_block(t, program);
 	if (!rc)

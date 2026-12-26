@@ -711,10 +711,11 @@ static void build_charging(lv_obj_t *o) {
 	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
 	L.chg_clock = centred(o, UI_T_CAPTION, CHG_TEXT3, "", UI_SPACE_S);
 
-	int32_t bw = UI_ICON_HERO * 9 / 10, bh = UI_ICON_HERO * 16 / 10, cap = UI_SPACE_S;
+	int32_t bw = UI_ICON_HERO * 9 / 10, bh = UI_ICON_HERO * (UI_SQUARE ? 14 : 16) / 10,
+	        cap = UI_SPACE_S;
 	int32_t head = ui_line(UI_T_HEADLINE), line = ui_line(UI_T_CAPTION);
 	int32_t total = cap + bh + UI_SPACE_S + head + UI_SPACE_S + line;
-	int32_t top = (UI_SCREEN_H - total) / 2 + UI_SPACE_S / 2;
+	int32_t top = (UI_SCREEN_H - total) / 2 + (UI_SQUARE ? 0 : UI_SPACE_S / 2);
 	lv_obj_t *nub = ui_box(o);
 	lv_obj_set_size(nub, bw - 2 * (bw * 3 / 10), cap);
 	lv_obj_set_pos(nub, (UI_SCREEN_W - bw) / 2 + bw * 3 / 10, top);
@@ -863,6 +864,8 @@ static void build_charge_diag(lv_obj_t *o) {
 	(void)t;
 	int32_t top = UI_SPACE_S + ui_line(UI_T_BODY) + UI_SPACE_S;
 	int32_t h = UI_SCREEN_H - top - ui_line(UI_T_CAPTION) - 2 * UI_SPACE_S;
+	if (UI_SQUARE)
+		h -= h % ui_line(UI_T_CAPTION);
 	L.diag_box = ui_box(o);
 	lv_obj_set_pos(L.diag_box, UI_PAD, top);
 	lv_obj_set_size(L.diag_box, UI_SCREEN_W - 2 * UI_PAD - UI_SPACE_XS, h);
@@ -1098,6 +1101,11 @@ static void error_drop(void) {
 static void build_error(const char *title, const char *text, const char *left) {
 	L.err_built = text;
 	L.err_left = left;
+	/* On the square screen the toast ("Checking…") would lie on the answer's text. */
+	if (UI_SQUARE && L.toast_shown) {
+		L.toast_shown = false;
+		drop(&L.toast_obj);
+	}
 	L.err_obj = ui_box(lv_layer_top());
 	lv_obj_set_size(L.err_obj, UI_SCREEN_W, UI_SCREEN_H);
 	lv_obj_t *area = ui_overlay_area(L.err_obj, true, LV_FLEX_ALIGN_CENTER);
@@ -1114,9 +1122,12 @@ static void build_error(const char *title, const char *text, const char *left) {
 	ui_label_wrap(t, 0);
 	lv_obj_update_layout(L.err_obj);
 	/* A text too long for the screen scrolls. */
-	int32_t over = lv_obj_get_height(c) + 2 * UI_PAD - lv_obj_get_height(area);
+	int32_t over = lv_obj_get_height(c) + 2 * (UI_SQUARE ? UI_SPACE_XS : UI_PAD) -
+	               lv_obj_get_height(area);
 	if (over > 0) {
 		int32_t h = lv_obj_get_height(L.err_box) - over;
+		if (UI_SQUARE)
+			h -= h % UI_TYPE_BODY_LINE;
 		lv_obj_set_height(L.err_box, h);
 		lv_obj_t *bar = ui_box(row);
 		lv_obj_set_size(bar, UI_SCROLLBAR, h);

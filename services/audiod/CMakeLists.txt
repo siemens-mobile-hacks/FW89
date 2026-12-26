@@ -34,6 +34,7 @@ target_compile_definitions(fw89_audiod PRIVATE _POSIX_C_SOURCE=200809L FW89_AUDI
 target_compile_options(fw89_audiod PRIVATE ${FW89_AUDIOD_FLAGS})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 	target_compile_options(fw89_audiod PRIVATE -marm)
+	set_source_files_properties(src/pipeline.c src/player.c PROPERTIES COMPILE_OPTIONS -O2)
 endif()
 
 if(NOT FW89_AUDIOD_HOST)

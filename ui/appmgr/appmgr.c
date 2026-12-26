@@ -1063,7 +1063,11 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 		ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
 	}
 
-	lv_obj_set_flex_grow(ui_box(c), 1);
+	lv_obj_t *gap = ui_box(c);
+	/* Its default width is more than the column's on the square screen, which moves the rows. */
+	if (UI_SQUARE)
+		lv_obj_set_width(gap, 0);
+	lv_obj_set_flex_grow(gap, 1);
 	home_widget(c);
 }
 
@@ -1339,7 +1343,9 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 	fw89_sys_get(FW89_SYS_MENU_3X3, &small);
 	grid_rows = small ? 3 : 4;
 	grid_first = grid_start(selected);
-	int w = UI_SCREEN_W / 3, h = ui_body_height(s) / (int)grid_rows;
+	/* Three rows of four are the square screen's usual menu: its bar tells of the fourth. */
+	bool bar = UI_SQUARE && grid_rows == 3;
+	int w = (UI_SCREEN_W - (bar ? UI_SCROLLBAR : 0)) / 3, h = ui_body_height(s) / (int)grid_rows;
 	bool tight = h < UI_ICON_MENU_ART + 4;
 	for (unsigned i = grid_first; i < grid_first + grid_rows * 3; i++) {
 		struct fw89_target t;
@@ -1362,6 +1368,17 @@ static void grid_body(fw89_screen *s, lv_obj_t *body) {
 		tiles[i] = tile;
 		dimmed[i] = any && look.missing;
 		tile_focus(i, selected == i);
+	}
+	if (bar) {
+		int32_t full = ui_body_height(s);
+		lv_obj_t *track = ui_box(body);
+		lv_obj_set_size(track, UI_SCROLLBAR, full);
+		lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 0);
+		ui_set_bg(track, UI_C_SCROLLBAR_TRACK, LV_OPA_COVER);
+		lv_obj_t *thumb = ui_box(track);
+		lv_obj_set_size(thumb, UI_SCROLLBAR, full * 3 / 4);
+		lv_obj_set_y(thumb, grid_first ? full / 4 : 0);
+		ui_set_bg(thumb, UI_C_SCROLLBAR_THUMB, LV_OPA_COVER);
 	}
 	grid_parent = body;
 }
