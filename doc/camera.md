@@ -80,9 +80,8 @@ size, save location, and whether the viewfinder takes photos or videos.
   keys, against what the modelled sensor saw.
 - `test/emu/camera.walk` (viewfinder and photos), `camera-latency.walk` (at most 400 ms a key),
   `camera-bridge.walk` (S75). Host tests: `test/host/encode`, `test/host/hal/camera`.
-- The emulator models only the OV9650, without exposure, gain or night mode; the EL71 needs the
-  device `siemens-el71+ov9650`. Gaps: [no MT9M111](emu-gaps/2026-12-20-no-mt9m111.md), [no EL71
-  sensor by default](emu-gaps/2026-12-20-el71-no-camera-sensor.md), [no
+- The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. It also models
+  the MT9M111, which no board uses and no test covers. Gaps: [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
   stop](emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md).
 

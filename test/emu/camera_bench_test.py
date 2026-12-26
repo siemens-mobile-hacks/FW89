@@ -4,7 +4,7 @@
 (MPEG-4 Part 2 and H.264 at 320x240 and 176x144) and AAC-LC sound, with the emulator's memory
 timing. Prints the bench's lines and the frame rates they leave room for, in the emulator and
 on the handset (the owner, 2026-12-19: the real ARM is 3 to 4 times slower). The cif section
-times the camera's video path through the emulated OV9650 (siemens-el71+ov9650, seeing
+times the camera's video path through the emulated OV9650 (seeing
 test/emu/camera_input.py's colour bars): its frame rate and each stage's cost."""
 import argparse
 import os
@@ -41,7 +41,7 @@ def main():
         extra = ()
         if 'cif' in a.sections.split():
             bars = ci.write(work / 'input')['bars']
-            extra = ('--device', 'siemens-el71+ov9650', '--camera', f'image:{bars}')
+            extra = ('--camera', f'image:{bars}')
         if not v.start(a.name, 'el71', flash, card, extra=extra):
             raise ValueError('boot or card mount failed')
         if not v.uidemo.emu_ok('serial', a.name, '--send', f'fw89 camera-bench {a.sections}\r',
