@@ -447,7 +447,9 @@ up only while the context is active.
 - <a id="packet-access-retry"></a>**An access that fails.** An access is Max retrans + 1 channel
   requests, spaced by the cell's Tx-integer, then T3146 (TS 44.018 §3.5.2.1.2). Without an answer the
   next one starts after 13 s, as the stock pauses ([facts](hw/gsm-l1.md#failed-packet-access-on-el71));
-  after an IMMEDIATE ASSIGNMENT REJECT after its wait indication. Another cell ends the pause. Pages
+  after an IMMEDIATE ASSIGNMENT REJECT after its wait indication. The second access in a row without an
+  answer makes the phone leave for another suitable cell, if it knows one (`mobile-deaf-packet-cell.patch`,
+  `osmocom.network_search`); if not, the pause follows again. Another cell ends the pause. Pages
   and downlink assignments are heard between the requests and in the pause, and no request goes out
   in a circuit connection. A block that is never acknowledged gets four accesses (TS 44.060 §7.1.4).
   `rlcmac-access-retry.patch`; `osmocom.grr`, `osmocom.packet_retry_*`.
@@ -718,8 +720,6 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - An uplink silence of 20–25 s with packets queued after a TBF release was seen on the test network.
   The missing retry of an unanswered access explains it; a run there with
   [the retry](#packet-access-retry) is outstanding.
-- The stock probably leaves for another cell after two packet accesses in a row without an answer.
-  FW89 stays and tries again after each pause.
 - A transfer cut by a cell change ends by its timers.
 - Routing area updates, combined procedures and the retries were only tested against a scripted network.
 - Bad FACCH blocks occur now and then on A5/0 and A5/1, FR and EFR. Calls survive them, but the
@@ -809,4 +809,5 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
   does not ask for the IMSI (`IDENTITY REQ`). The same SIM then works in another phone.
 - **A cell that doesn't answer.** At the edge of a cell `No answer from ARFCN <n>, choose another cell`
   (cell selection messages on) is followed by a `telephony: serving arfcn` with another number, and
-  the call or update works at the next try.
+  the call or update works at the next try. The same line follows two packet accesses without an answer
+  (`Packet access failed`, 13 s apart), and data then goes on in the other cell.

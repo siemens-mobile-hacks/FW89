@@ -793,8 +793,9 @@ reported. It does not time TBF release or subsequent random access.
 A0DADD42 starts an access and A0DADE6E follows each CHANNEL REQUEST sent: Max retrans + 1 of them,
 then a timer of T + 2S slots (A0E3CF10). When it expires, A0E3C920 hands packet causes to A0E0FFC6.
 The first failure starts the timer at A8F25AD0 for 13 s (the literal 0x0D at A0E100FC, in frames as
-× 1300 / 6); the second in a row, counted by A0D91B28, sends 0xD0000015 to 0x4068 instead. That is
-probably a request for a cell reselection: reselection code sends the same message (A0E0D6B6).
+× 1300 / 6); the second in a row, counted by A0D91B28, sends 0xD0000015 with argument 1 to 0x4068
+instead. A failed circuit access sends the very same message (A0E3C920), and it starts the same cell
+reselection (A0DA9894): up to 10 s, any suitable cell, whatever its C2. No timer runs then.
 A0D8BD5C clears the count when a transfer returns to the CCCH. An IMMEDIATE ASSIGNMENT REJECT
 starts the same timer with its wait indication in seconds (A0E1005A). While the timer runs,
 A0E0FF42 refuses a packet request.
