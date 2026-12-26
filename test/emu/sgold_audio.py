@@ -4,8 +4,10 @@
 
 On the flash image it also checks the CPU governor: the stock's 26 MHz idle divider, 52 MHz waits
 while it plays and a log line for each change, each new running clock timed by the STM; --cap
-plays at another cap chosen in Settings (208: the AHB on phase shifter 2). --board s65 installs on a
-copy of an S65 fullflash ($FW89_FULLFLASH_S65 or --base) on the emulator's S65."""
+plays at another cap chosen in Settings (208: the AHB on phase shifter 2). --phone installs on a copy
+of another phone's fullflash of flash layout a ($FW89_FULLFLASH_<PHONE> or --base), on that phone's
+emulator device. --unknown plays on a phone no board knows, whose loudspeaker FW89
+can't drive: the UI must say so."""
 import argparse
 import os
 from pathlib import Path
@@ -23,8 +25,14 @@ from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, monitor, requir
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+import r65_stock  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
+
+
+# The phones whose stock volumes lie as with_files() writes them.
+LAYOUT_A = ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v', 'c72', 'sl65')
 
 
 def tones(tmp, base, low_rate=False):
@@ -87,10 +95,12 @@ def spectrum(wav):
     raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', wav, '-ar', '8000',
                                    '-ac', '1', '-f', 's16le', '-'])
     samples = np.frombuffer(raw, dtype='<i2')
+    # The gain differs by phone: a window counts from 3.5 % of the loudest sample.
+    quiet = .035 * np.max(np.abs(samples.astype(float)))
     bins = []
     for pos in range(0, len(samples) - 3999, 4000):
         segment = samples[pos:pos + 4000]
-        if np.max(np.abs(segment.astype(float))) < 100:
+        if np.max(np.abs(segment.astype(float))) < quiet:
             continue
         power = np.abs(np.fft.rfft(segment * np.hanning(len(segment)))) ** 2
         peak = int(np.argmax(power))
@@ -112,11 +122,12 @@ def intervals(changes):
     return [float(end) - float(start) for (start, _), (end, _) in zip(changes[::2], changes[1::2])]
 
 
-def verify_audio(path):
+def verify_audio(path, board):
+    gain = f'{r65_stock.R65_SPEAKER[board][1]:02X}'
     changes = amplifier(path / 'trace.log')
     durations = intervals(changes)
     require(1 <= len(durations) <= len(TONES) and
-            [v for _, v in changes] == ['83', 'B9'] * len(durations),
+            [v for _, v in changes] == [gain, 'B9'] * len(durations),
             f'unexpected amplifier switches {changes}')
     print('audio speaker intervals', [round(d, 3) for d in durations])
     # Library queues can keep the speaker enabled across gapless transitions.
@@ -203,7 +214,35 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
                 '208 MHz phase not selected')
     if not ram:
         verify_governor(con.text(), trace, cap)
-    verify_audio(path)
+    verify_audio(path, board)
+
+
+def unknown(name, tmp, base, image):
+    """A song on a phone no board knows: nothing reaches the amplifier, and the UI says why."""
+    base = bytearray(base)
+    base[0x210:0x218] = b'X66'.ljust(8, b'\0')
+    flash = tmp / 'guest.bin'
+    package('generic', bytes(base), image, flash)
+    default_apps(flash)
+    con = Console(name)
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none', '--trace-io', 'PMIC')
+    try:
+        wait(con, 'fw89_main: ui 0')
+        require('board: detected-generic' in con.text(), 'the phone was recognised')
+        emu.phone_sleep(name, 3)
+        for key in ('kp_enter', '0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter'):
+            before = len(con.text())
+            monitor(name, f'sendkey {key} 100')
+            wait(con, r'sgold: \w+ release', before)
+            emu.phone_sleep(name, .4)
+        wait(con, 'ui: no known loudspeaker on this phone')
+        run(*EMU, 'shot', name, con.log.parent / 'unknown.png')
+    finally:
+        run(*EMU, 'stop', name)
+    writes = re.findall(r'WRITE\[1\] (5[0B]|42): ([0-9A-F]{2})', (con.log.parent / 'trace.log').read_text(errors='replace'))
+    require(not writes, f'the amplifier was switched: {writes}')
+    print('PASS a phone without a known loudspeaker: the player says so')
 
 
 def measured_line(log, run, cap, by):
@@ -239,7 +278,10 @@ def verify_governor(log, trace, cap):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True)
-    parser.add_argument('--board', choices=['s66', 's65', 'cx70'], required=True)
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--phone', default='s66',
+                        choices=LAYOUT_A)
+    parser.add_argument('--unknown', action='store_true')
     parser.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
@@ -253,12 +295,22 @@ def main():
         parser.error('--boost requires --ram')
     if args.cap != 104 and args.ram:
         parser.error('--cap is for the flash image')
+    args.board = args.phone
     if args.board != 's66' and args.ram:
         parser.error('--ram is for the S66')
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))
-    control = (args.base or Path(os.environ[f'FW89_FULLFLASH_{args.board.upper()}'])).read_bytes()
+    base = args.base or os.environ.get(f'FW89_FULLFLASH_{args.board.upper()}')
+    if not base:
+        print(f'skipped: FW89_FULLFLASH_{args.board.upper()} not set')
+        sys.exit(77)
+    control = Path(base).read_bytes()
+    if args.unknown:
+        image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+        with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
+            unknown(args.name, Path(directory), tones(Path(directory), control), image)
+        return
     ram = ROOT / 'build/sgold-132x176-ram/fw89-s66.bin' if args.ram else None
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     # The bank, route and stream are the image's or payload's own: erased in the control, they

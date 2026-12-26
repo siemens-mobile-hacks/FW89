@@ -35,6 +35,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; ends switched off instead of restarting; emulator only | a restart (P9); an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
 | **P12** Accessory lines | yes | none: no headset detection or output, and no return to 115200 baud when a cable is changed. After 3 s of a wrong rate, or with `+++`, the port comes back ([obex.md](obex.md#speed)) | read the PMB8875's accessory line |
+| Loudness | the stock's volume steps | 83 on the S66, S65 and CX70; the others play 12 dB or more below that, at a gain their stock was seen to use | the stocks' loudest steps ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 30) |
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
 | Charge-only start | yes | no | |

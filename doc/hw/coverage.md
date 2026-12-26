@@ -56,8 +56,8 @@ layout at start. **A** is the ten phones of flash layout a.
 | Battery level, temperature (facts 15-20, 27-28) | yes | yes; the ME75's stock has another level curve | yes | yes | yes |
 | Charging (fact 29) | S66, S65, CX70: yes; C72: no, another charge pin; the others: no, same code as the S66 but never tried | no: another charge pin | no: another charge pin | no: another charge pin | no: same code as the S66, never tried |
 | Vibrator | yes | yes | yes | yes | yes |
-| Speaker (facts 25-33) | yes | yes (mixed route) | yes | yes (Sirius route) | yes |
-| Earpiece, microphone, headset | no | no | no | no | no |
+| Speaker (facts 25-33) | yes; all but the S66, S65 and CX70 play quietly, their loudest gain is unknown | yes (mixed route), quietly | yes, quietly | yes (Sirius route), quietly | yes, quietly |
+| Earpiece, microphone, headset | no: Recorder says that the phone can't record | no | no | no | no |
 | Memory card (facts 1-6) | S66, S65, SP65: part, read-only; the others: – | – | – | no: behind the S1D13732 | – |
 | Camera, behind the bridge ([camera-stock.md](camera-stock.md)) | no; the sensors are known for the S66 and S65, and by mobile type from the S66's stock for the others | no | no | no | unknown: its stock names camera drivers, as every SGOLD stock does |
 | Bluetooth, PMB8761 ([bluetooth-stock.md](bluetooth-stock.md)) | S66, S65, SP65: no; the others: – | – | – | no | no |
@@ -70,7 +70,7 @@ layout at start. **A** is the ten phones of flash layout a.
 
 What stays missing is on the list of [../sgold-parity.md](../sgold-parity.md). A phone none of the
 sixteen boards matches starts on a generic board ([sgold-generic.md](sgold-generic.md)): screen, keys and
-light, but no battery reading, no charging and no sound.
+light, but no battery reading, no charging and no sound; the UI says so when a song is played.
 
 ## Phones without an FW89 image
 

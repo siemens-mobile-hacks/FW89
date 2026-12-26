@@ -93,8 +93,12 @@ SP65 and C6V dumps (on `siemens-s65` and `siemens-c65`) and the M75 alternate im
 | 32 | **Sirius route,** CX75 and M75: 4D = 00 first and 5B = 7A; the rest as fact 30. Gain 90 on the CX75; the M75 dump's melody is muted (50 = B9), so its gain is unknown and FW89 uses the CX75's. The PMIC identifies itself with 94 (fact 19). | cx75, m75 | `stock_speaker.py` | verified (emulator) |
 | 33 | **Pins and key click:** GPIO 31-34 (I2S) change from 8500, 8100, 8500, 8500 to 2410, 2001, 2410, 2410 with the route on every stock seen in facts 30-32, as FW89 does. A key press on the idle screen writes 44 = 62, 46 = 67, 42 = 08 on every stock except the M75's, whose dump clicks no key. | as facts 30-32 | GPIO and PMIC traces | verified (emulator) |
 
-FW89 takes the route and gain from the board data (`R65_SPEAKER`): the S66, S65 and CX70 keep gain 83,
-the S66 stock's for tones. The M65 and SP65 take their relatives' values (CX65, S65): neither stock
+**Register 50 attenuates:** in the emulator the same song is 4 times (12 dB) quieter at 8B than at 83, and
+0.6 times that at 8C. The melody's gain follows the ringer volume its dump was left with, so it is
+one of the stock's steps, not the phone's limit; the loudest step of each stock isn't known.
+
+FW89 takes the route and gain from the board data (`R65_SPEAKER`): the S66, S65 and CX70 play at 83, the S66
+stock's in its media player, the others at their stock's melody gain and so more quietly. The M65 and SP65 take their relatives' values (CX65, S65): neither stock
 runs far enough (fact 23).
 
 Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
@@ -108,6 +112,6 @@ Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 - Whether the S1D13732 of the CX75 and M75 answers the identity check of fact 3 and has the
   S1D13716's card controller (fact 5): the stocks expect it to.
 - How the SGOLD stocks identify the PMIC, if at all (fact 19).
-- The M75's loudspeaker gain (fact 32), and whether any SGOLD board has an amplifier outside the PMIC.
+- Each stock's loudest loudspeaker gain (fact 30; the M75's gain at all, fact 32), and whether any SGOLD board has an amplifier outside the PMIC.
 - The pin behind charge resource 40 on the C72, C75, ME75, CF75, CX75 and M75 (fact 29).
 - Light on the M65 and SP65 (fact 23).

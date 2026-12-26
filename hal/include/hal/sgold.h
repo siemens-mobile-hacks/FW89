@@ -102,10 +102,12 @@ int hal_sgold_pmic_sim(bool on, int16_t *enable, int16_t *voltage);
  * and SUPPLY_ENABLE_3 = 21, 23 (on) or 20 (off). 0, -ENODEV elsewhere or -EIO. */
 int hal_sgold_pmic_rf(bool on, bool hd155155);
 
-/* S66 D1094xx mono path only, doc/hw/pmic-stock-writes.md. The DAC runs in the 16 kHz family
+/* Whether this phone's way to the loudspeaker is known (R65_SPEAKER; not on one no board knows). */
+bool hal_sgold_has_speaker(void);
+/* That way, as the board's stock switches it (doc/hw/sgold-board-facts.md facts 30-33). The DAC runs in the 16 kHz family
  * (PCM), or the 32 kHz one with khz32 (the DSP synth, doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 bool hal_s66_speaker(bool on);
 bool hal_s66_speaker_rate(bool on, bool khz32);
-/* The stock's key click on the PMIC's click generator (S66, S65, CX70); false elsewhere or on a bus
+/* The stock's key click on the PMIC's click generator; false without a known speaker or on a bus
  * error. */
 bool hal_sgold_key_click(void);

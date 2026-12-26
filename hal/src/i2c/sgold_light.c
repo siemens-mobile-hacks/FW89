@@ -572,8 +572,12 @@ static void audio_pins(bool on) {
 	}
 }
 
+bool hal_sgold_has_speaker(void) {
+	return fw89_board()->speaker_route != FW89_SPEAKER_NONE;
+}
+
 bool hal_s66_speaker_rate(bool on, bool khz32) {
-	if (fw89_board()->speaker_route == FW89_SPEAKER_NONE)
+	if (!hal_sgold_has_speaker())
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
@@ -611,7 +615,7 @@ bool hal_s66_speaker(bool on) {
  * TONE_CONTROL, then MONO_CONTROL with KEY_CLICK_EN over its route, left set as the stocks leave
  * it. */
 bool hal_sgold_key_click(void) {
-	if (fw89_board()->speaker_route == FW89_SPEAKER_NONE)
+	if (!hal_sgold_has_speaker())
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT

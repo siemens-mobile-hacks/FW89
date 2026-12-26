@@ -997,6 +997,11 @@ static bool playback_in(const struct bus_msg *m) {
 				           (a->u.error.error == -ENOENT || a->u.error.error == -EIO ||
 				                   a->u.error.error == -ENODEV);
 				ui_toast_show(ui_tr(out ? "ui.no_card" : "ui.cant_play"), FW89_ICON_WARNING);
+			} else if (a->u.error.source == AUDIOD_ERROR_OUTPUT && a->u.error.error == -ENODEV &&
+			           play_now.state == AUDIOD_PLAYING) {
+				/* A song or a video's sound, not a key tone. */
+				printf("ui: no known loudspeaker on this phone\n");
+				ui_toast_show(ui_tr("ui.no_speaker"), FW89_ICON_WARNING);
 			}
 			break;
 		default:

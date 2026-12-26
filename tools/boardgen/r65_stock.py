@@ -65,10 +65,11 @@ R65_CHARGE = {board: {'row': _ROW[:15] + [_PULSE_MS.get(board, 102)] + _ROW[16:]
 # path are unverified on them, so their supply stays "unsupported".
 R65_CHARGE_ENABLED = ('s66', 's65', 'cx70')
 
-# The PMIC route each stock takes to the loudspeaker for its start melody, with the melody's amplifier
-# gain (register 50; tools/re/stock_speaker.py, doc/hw/sgold-board-facts.md facts 30-32). The S66's,
-# S65's and CX70's gain is the one FW89 was tried with on the S66 (its stock's tones). The M75 dump's
-# melody is muted: the CX75's. SP65, M65 and C6V: no melody seen, their nearest relative's.
+# The PMIC route each stock takes to the loudspeaker, and a gain it was seen to use there (register 50, an
+# attenuation: a higher code is quieter; tools/re/stock_speaker.py, doc/hw/sgold-board-facts.md facts
+# 30-32). S66, S65 and CX70: the S66 stock's in its media player. The others: their start melody's, at
+# the ringer volume the dump was left with, so not their loudest. The M75 dump's melody is muted: the
+# CX75's. SP65, M65 and C6V play no melody: their nearest relative's.
 R65_SPEAKER = {
     **{b: ('mono', 0x83) for b in ('s66', 's65', 'cx70')},
     **{b: ('mono', 0x8B) for b in ('sp65', 'cx65', 'm65', 'c65', 'c6v', 'c72')},
