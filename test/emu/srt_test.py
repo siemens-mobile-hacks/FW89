@@ -8,7 +8,8 @@ gain's rise in ten steps of 100 ms, facts 14 and 15) and at its end.
 
 The DSP's generator, on the board's recorded sound: the same tone on the loudspeaker, then a call's
 own tones (`fw89 audio call-state`, services/audiod/src/call_tone.c) after a call. In one, where the
-emulator has no speech to mix them with, the blocks the DSP gets.
+emulator has no speech to mix them with, the blocks the DSP gets. Last, the first tone after the
+DSP's sleep.
 
   test/emu/srt_test.py --board el71 [--base FULLFLASH] [--name N] [--no-build]
 """
@@ -182,6 +183,34 @@ def generator(phone, rundir, failures):
     record('its end', ['call-state 6 0', 'call off', 'call-state 0'], 2)
 
 
+def after_sleep(phone, rundir, failures):
+    """The first sound after powerd has stopped the DSP (doc/powerd.md) starts whole and without a
+    click: tone 1's first note against its second."""
+    log = phone.size()
+    if err := phone.console(['radio', 'off']):
+        failures.append(f'after the sleep: {err}')
+    if not phone.wait(re.compile(rb'powerd: dsp gated 0\r?\n'), log, 60):
+        failures.append('after the sleep: the DSP was not stopped')
+        return
+    rate, x = audio.read_wav(rundir / 'audio.wav')
+    begin = len(x)
+    if err := phone.console(['audio', 'srt', '1', '1']):
+        failures.append(f'after the sleep: {err}')
+    emu.phone_sleep(phone.name, 2)
+    phone.console(['audio', 'srt', 'stop'])
+    time.sleep(0.5)
+    rate, x = audio.read_wav(rundir / 'audio.wav')
+    x = audio.mono(x)[begin:]
+    segs = audio.active_segments(x, rate, threshold_db=-60, window_ms=5)[:2]
+    notes = [((e - s) * 1000, float(abs(x[int(s * rate):int(e * rate)]).max())) for s, e in segs]
+    print('srt: after the sleep: ' + ' '.join(f'{ms:.0f} ms peak {p:.4f}' for ms, p in notes),
+          flush=True)
+    if len(notes) != 2 or any(abs(ms - 600) > 30 for ms, _ in notes):
+        failures.append(f'after the sleep: notes {notes}, not 600 ms each')
+    elif notes[0][1] > notes[1][1] * 1.05:
+        failures.append('after the sleep: the first note starts with a click')
+
+
 def check(a, base):
     failures = []
     out = ROOT / 'build' / f'{a.board}-debug'
@@ -207,6 +236,7 @@ def check(a, base):
             print(f'note: {err}', flush=True)
         ringer(phone, rundir, failures)
         generator(phone, rundir, failures)
+        after_sleep(phone, rundir, failures)
     finally:
         emu_ok('stop', name)
     return failures
