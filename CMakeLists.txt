@@ -100,7 +100,7 @@ function(fw89_add_layer dir layer)
 endfunction()
 set(FW89_ROOT_THIRD_PARTY "${FW89_ROOT}/third_party")
 
-if(FW89_BOARD MATCHES "^sgold2-")
+if(FW89_BOARD MATCHES "^sgold2-" OR (FW89_BOARD STREQUAL "sgold-132x176" AND NOT FW89_RAMBOOT))
 	add_library(fw89_usb STATIC hal/src/usb/usb.c)
 	target_include_directories(fw89_usb PRIVATE hal/include hal/regs "${FW89_OUT}/gen"
 		third_party/bsp third_party/bsp/lib/gen platform/include)
@@ -118,6 +118,12 @@ endfunction()
 if(FW89_BOARD STREQUAL "sgold-132x176")
 	add_compile_definitions(FW89_SGOLD_FULL=1)
 	set(FW89_SGOLD_FULL ON)
+endif()
+
+# Bluetooth, decided at run time by the board's data; the 8 MiB cable image has no room for it.
+if(NOT FW89_BOARD STREQUAL "s66" AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
+	set(FW89_BLUETOOTH ON)
+	add_compile_definitions(FW89_BLUETOOTH=1)
 endif()
 
 if(FW89_BOARD STREQUAL "s66")
@@ -195,7 +201,7 @@ if(NOT FW89_SGOLD_SHELL)
 endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
 	# RAM-boot payloads have no apps area: only Java and Agave, the biggest, are left out, and their
-	# packages run from the card. The S66 shell has neither. The SGOLD phones have no network yet.
+	# packages run from the card. The S66 shell has neither, the 8 MiB SGOLD RAM boot no network.
 	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED j2me)
 	elseif(NOT FW89_SGOLD_SHELL)
@@ -203,8 +209,12 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	else()
 		set(FW89_PACKAGED)
 	endif()
-	if(NOT FW89_SGOLD_FULL AND NOT FW89_SGOLD_SHELL)
+	if(NOT FW89_SGOLD_SHELL AND NOT (FW89_SGOLD_FULL AND FW89_RAMBOOT))
 		list(APPEND FW89_PACKAGED agave)
+	endif()
+	# Built but not preinstalled: the S66's 8 MiB apps area has no room for it beside the others.
+	if(FW89_SGOLD_FULL)
+		set(FW89_PACKAGES_ON_REQUEST agave)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)
@@ -326,12 +336,12 @@ fw89_add_layer_dirs("apps/*" apps)
 get_property(found GLOBAL PROPERTY FW89_APPS)
 if(FW89_SGOLD_FULL)
 	# Installed and cable S66 builds have no telephony service.
-	list(REMOVE_ITEM found calls messages simmenu usb)
+	list(REMOVE_ITEM found calls messages simmenu)
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too
 	# little memory for a MIDlet's heap (doc/java.md, "MIDlet heap on the S66").
-	list(REMOVE_ITEM found j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
+	list(REMOVE_ITEM found usb j2me terminal video calculator calendar notes converter date_calc stopwatch countdown alarm gallery world_time recorder disk_usage)
 endif()
 if(NOT TARGET fw89_bluetooth)
 	list(REMOVE_ITEM found btreceive)

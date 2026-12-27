@@ -261,8 +261,8 @@ static bool stable_memory_clock(void) {
 	return (SCU_EBUCLC2 & 0x11) == 0x11 &&
 	       (CGU_CON2 & CGU_CON2_EBU_CLKSEL) == CGU_CON2_EBU_CLKSEL_PLL &&
 	       !(EBU_CON & (EBU_CON_SDCMSEL | EBU_CON_BUSCLK)) &&
-	       EBU_ADDRSEL(1) == 0xA8000041 && EBU_BUSCON(1) == 0x30700200 &&
-	       s66_loader_timing(EBU_SDRMCON(0)) && EBU_SDRMOD(0) == 0x33 &&
+	       s66_ram_window(EBU_ADDRSEL(1)) && EBU_BUSCON(1) == 0x30700200 &&
+	       s66_loader_timing(EBU_SDRMCON(0), EBU_ADDRSEL(1)) && EBU_SDRMOD(0) == 0x33 &&
 	       (EBU_SDRMREF(0) & EBU_SDRMREF_REFRESHC) == 6 &&
 	       EBU_ADDRSEL(4) == 0xA0000011 && EBU_BUSCON(4) == 0x80520637;
 }
@@ -304,7 +304,7 @@ static bool phase2(bool on) {
 
 bool hal_s66_set_cpu_mhz(unsigned mhz) {
 	uint32_t mask = CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN;
-	/* The bridge's 32 kHz clock (hal_s66_bridge_clk32) may be on, as in the stock (2100E122). */
+	/* The bridge's 32 kHz clock (hal_clk32_request) may be on, as in the stock (2100E122). */
 	uint32_t ignore = mask | CGU_CON2_CLK32K_EN;
 	uint32_t old = CGU_CON2;
 	bool fast = CGU_CON1 == 0x00420002;
@@ -829,7 +829,7 @@ uint32_t hal_clock_level_hz(enum hal_clock_level level) {
  * (hal_sgold_start) changes controllers and mode and would destroy the payload.
  * Preserve the BSP layout and use its live-SDRAM handshake. See sgold-startup.md. */
 static HAL_ALWAYS_INLINE bool s66_ram_layout(uint32_t expected) {
-	return EBU_ADDRSEL(1) == 0xA8000041 && EBU_BUSCON(1) == 0x30700200 &&
+	return s66_ram_window(EBU_ADDRSEL(1)) && EBU_BUSCON(1) == 0x30700200 &&
 	       EBU_SDRMCON(0) == expected && EBU_SDRMOD(0) == 0x33 &&
 	       (EBU_SDRMREF(0) & EBU_SDRMREF_REFRESHC) == 6 &&
 	       !(EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY);
@@ -854,13 +854,11 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	uint32_t cpu_hz = hal_clock_cpu_hz(), ebu = EBU_CON;
 	hal_usart0_puts("S66 board=");
 	hal_usart0_puts(board->name);
-	bool ok = report_reg(" hwid", board->hardware_id,
-	        (board->phone == FW89_PHONE_S66 && board->hardware_id == 333) ||
-	                (board->phone == FW89_PHONE_S65 && board->hardware_id == 323) ||
-	                (board->phone == FW89_PHONE_SL65 && board->hardware_id == 324));
-	ok &= report_reg(" ram", board->ram_size, board->ram_size == (8u << 20));
+	/* The hardware ID is 0 on a board that is told by its straps and model name. */
+	bool ok = report_reg(" hwid", board->hardware_id, !hal_sgold_generic());
+	ok &= report_reg(" ram", board->ram_size, board->ram_size == (8u << 20) || board->ram_size == (16u << 20));
 	ok &= report_reg(" cpu_hz", cpu_hz, cpu_hz == 26000000);
-	ok &= report_reg("\r\nS66 chip", chip, (chip & 0xFFFF) == 0x1A05);
+	ok &= report_reg("\r\nS66 chip", chip, (chip & SCU_CHIPID_CHIPD) == board->chip);
 	ok &= report_reg(" osc", osc, !(osc & CGU_OSC_PLL_BYPASS_N));
 	ok &= report_reg(" con1", con1, con1 == 0);
 	ok &= report_reg(" con2", con2, con2 == 0);
@@ -873,10 +871,11 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	/* The handset reads 68 (arbitration fields, apparently the reset value), the emulator 0.
 	 * Only the bus clock divider and SDRAM clock select matter for the switch. */
 	switch_ok &= report_reg(" ebu", ebu, !(ebu & (EBU_CON_SDCMSEL | EBU_CON_BUSCLK)));
-	ok &= report_reg("\r\nS66 cs1", cs1, cs1 == 0xA8000041);
+	ok &= report_reg("\r\nS66 cs1", cs1,
+	        cs1 == (board->ram_size > FW89_BOARD_RAM_SIZE ? S66_RAM_WINDOW_16M : S66_RAM_WINDOW_8M));
 	ok &= report_reg(" bus1", bus1, bus1 == 0x30700200);
 	ok &= report_reg(" cs5", cs5, !(cs5 & 1));
-	ok &= report_reg("\r\nS66 timing", timing, s66_loader_timing(timing));
+	ok &= report_reg("\r\nS66 timing", timing, s66_loader_timing(timing, cs1));
 	ok &= report_reg(" mode", mode, mode == 0x33);
 	ok &= report_reg(" ref", ref, (ref & EBU_SDRMREF_REFRESHC) == 6);
 	ok &= report_reg(" stat", stat, !(stat & EBU_SDRSTAT_SDRM_BUSY));

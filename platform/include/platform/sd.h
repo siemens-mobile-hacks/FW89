@@ -108,8 +108,6 @@ int sd_probe(void);
 bool sd_take_lost(void);
 /* Tests: the next n transfer commands and CMD13s time out without reaching the card. */
 void sd_inject_silence(unsigned int n);
-/* sd_probe with commands sent even when the detect says the slot is empty (hal_mmci_ignore_cd). */
-int sd_probe_forced(void);
 
 /* True if the card probed last still answers (CMD13 in a data-transfer state). */
 bool sd_alive(void);
@@ -130,9 +128,6 @@ void sd_get_stats(struct sd_stats *stats);
 
 /* MMC_CD's level, for logs only (true = high). */
 bool sd_cd_level(void);
-
-/* hal_mmci_pins (storaged's S65/S66 card watch); 0 on a board without a card. */
-unsigned int sd_pins(uint16_t *regs, uint16_t *values, unsigned int max);
 
 /*
  * Waits up to timeout_ms (< 0: forever) for a card detect edge, then until the line has been

@@ -9,7 +9,8 @@
 
 /* Card controller registers in the bridge. */
 enum {
-	S1D_ID = 0x0000,
+	S1D_IRQ_ENABLE = 0x0A02,
+	S1D_IRQ_CLEAR = 0x0A04,
 	S1D_CARD_CTRL = 0x6000,
 	S1D_CARD_POWER = 0x6002,
 	S1D_CARD_PINS = 0x6004,
@@ -28,6 +29,17 @@ enum {
 	S1D_RESP = 0x6120, /* sixteen registers; a short response is the last six */
 };
 
+/* STATUS & 3F of an idle controller without an error (fact 18). */
+#define S1D_IDLE 0x20u
+
+/* CARD_IRQ events (facts 14, 41). */
+enum {
+	S1D_EVENT_SENT = 0x04,
+	S1D_EVENT_READ = 0x08,
+	S1D_EVENT_BUSY = 0x10,
+	S1D_EVENT_RESPONSE = 0x20,
+};
+
 /* START bits (facts 21-22). */
 enum {
 	S1D_START_RESET = 0x01,
@@ -44,12 +56,11 @@ enum {
 uint16_t s1d_start_code(unsigned int index);
 /* MODE bits 2-1 for a command: long response, multiple blocks (fact 22). */
 uint16_t s1d_mode_bits(unsigned int index);
-/* CLOCK bits 7-4 for a bus clock in kHz (fact 30). */
-uint16_t s1d_clock_field(uint32_t khz);
+/* CLOCK bits 7-4 for a bus clock from the bridge's system clock, both in kHz (fact 30). */
+uint16_t s1d_clock_field(uint32_t system_khz, uint32_t khz);
 /* Response registers' low bytes to hal/mmci.h words (fact 25). */
 void s1d_unpack(const uint8_t *bytes, bool long_response, uint32_t resp[4]);
-/* Whether a command's response came: the response event (6008 bit 5), its absence once 6008
-   has shown one since power-on, else the bytes: 3F for an R3, the index for a short response,
-   anything but zeros for a long one. */
-bool s1d_response_seen(unsigned int index, enum hal_mmci_resp type, uint16_t events,
-        const uint8_t *bytes, bool events_reported);
+/* Whether the bytes can be the answer to this command: 3F first for an R3, the index for another
+ * short response (fact 25). The stock's checks of the response catch a missing one the same way
+ * (fact 23). */
+bool s1d_response_matches(unsigned int index, enum hal_mmci_resp type, const uint8_t *bytes);

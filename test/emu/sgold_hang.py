@@ -59,7 +59,7 @@ class Phone:
         return re.search(answer, self.con.text()[at:])
 
     def status(self):
-        m = self.ask('audio status', r'audio: status state=(\w+) pos=(\d+)')
+        m = self.ask('audio status', r'audio: status state=(\w+) pos=(\d+) ')
         return m[1], int(m[2])
 
     def play(self, path, reached):

@@ -46,6 +46,9 @@ bool hal_sgold_display_off(void);
  * sleeps. False: a DIF timeout, or a panel without one. */
 bool hal_sgold_display_can_reduce(void);
 bool hal_sgold_display_reduced(bool on);
+/* The registers this phone's stock sends its panel again every few seconds, under the bridge's lock
+ * like a frame. -ENOTSUP: it sends this panel none; -EAGAIN: not in the panel's present mode. */
+int hal_sgold_display_refresh(void);
 /* The display and the bridge as they are set up, for a program that takes them over running: the
  * updater (os/updater) gives it to hal_sgold_display_adopt() instead of the init. Read it with the
  * bridge locked. */
@@ -79,7 +82,8 @@ void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel);
 size_t hal_sgold_generic_text(char *buf, size_t size);
 
 /*
- * The S66's S1D13716 bridge, shared by the panel and the card controller
+ * The S66 family's S1D13716 and the CX75's and M75's S1D13732, shared by the panel and the card
+ * controller
  * (doc/hw/sgold-s66-card.md facts 1-10). The display takes the lock around each whole panel
  * update. The card driver works in sessions: begin takes the lock and puts the bridge in the
  * state the stock has between frames, end restores the display's state and releases it.
@@ -94,12 +98,18 @@ bool hal_s66_bridge_yield(uint32_t ms);
 void hal_s66_bridge_end(void);
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
+/* n >= 1 bytes through one register, such as the card's FIFO. Reading needs a bridge whose register
+ * 0000 has bits 1-0 at 2 or more. */
+bool hal_s66_bridge_write_bytes(uint16_t addr, const uint8_t *bytes, unsigned int n);
+bool hal_s66_bridge_read_bytes(uint16_t addr, uint8_t *bytes, unsigned int n);
 /*
- * The PMB's 32 kHz output, the bridge's CLKI and the reference of its PLL
- * (doc/hw/sgold-s66-card.md facts 38-41): GPIO61 as ALT1 and CGU_CON2.CLK32K_EN. Stays on once
- * set. *con2 and *pin get CGU_CON2 and GPIO61's configuration afterwards.
+ * The bridge's clock and PLL as the stock starts and stops them for its card controller, inside a
+ * session. Only registers 0000-0018 answer while it is asleep. False: no such bridge, or it didn't
+ * answer.
  */
-void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin);
+bool hal_bridge_wake(void);
+void hal_bridge_sleep(void);
+bool hal_bridge_awake(void);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
 #endif
@@ -122,10 +132,17 @@ bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read);
 bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value);
 
 /* The D1094's charger registers through the S66's polled transfer (hal/src/pmic/sgold_pmic.c,
- * doc/hw/sgold-s66-charging.md): read 0x00-0x04 and 0x10; write IRQ_MASK_1 = 0x0A, IRQ_MASK_2 =
+ * doc/hw/sgold-s66-charging.md): read 0x00-0x04, 0x07 and 0x10; write IRQ_MASK_1 = 0x0A, IRQ_MASK_2 =
  * 0x40 and CHARGE_CONTROL with bits 0, 1, 2, 4, 5 and 7 only (never bit 3). False for anything else or a failed
  * transfer. */
 bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read);
+
+/* The Bluetooth controller's reset on the phones that have one: register 0x58, 0x06 lets it run, 0x02
+ * holds it (doc/hw/bluetooth-stock.md, "BlueMoon start"). 0, -ENODEV elsewhere or -EIO. */
+int hal_sgold_pmic_bluetooth(bool run);
+/* At the start of the phone, as the stocks: the BlueMoon's wake-up line low, whatever ran before left
+ * there. The PMIC's start image has it in reset already. */
+void hal_sgold_bluetooth_hold(void);
 
 /* The SIM card's supply on the CX70, its stock's two whole values: SUPPLY_VOLTAGE_2 = 0E, then
  * SUPPLY_ENABLE_1 = 1F (on) or 0F (off). Refused when the registers don't hold the stock's other

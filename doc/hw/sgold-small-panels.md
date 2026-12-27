@@ -219,7 +219,7 @@ emulator).
 | R1 | The type table's eighth driver function (+0x24) sets a display mode: 0 normal, 1 reduced, 2 reduced with few colours. | S66v34 table, `lcd_ls020_set_colour_mode` A12874C4; job 11 from `display_post_mode_change` A0AAB2D0 | from stock code |
 | R2 | A module of the idle display counts who asks for the modes 1 and 2 and hears two events: 0x101 the light is off, 0x100 it isn't. The main screen asks for mode 1 while it has the focus. With the light off and someone asking, it starts a timer of 1964 (6500 ticks of 4.615 ms, 30.0 s); its end sets the mode. The light's return, or the last one who asked leaving, deletes the timer and sets mode 0 at once. | S66 handler A11567B2, apply A11566EC, `MainScreen_OnGuiEvent` A0B227D6 (events 4 and 6), timer A11567D6 | from stock code + traces R5 |
 | R3 | The C65's, C6V's and SL65's module has no timer: the mode is set as the light goes off. All the others have the S66's timer, the CX75 and M75 too. | C65 A16F6BDE, C6V A087A8B6, SL65 A16510C6 against 13 others; the tool's `ticks` | from stock code |
-| R4 | Mode 1 and mode 0 have words of their own only on the panels of the table below. The others (26, 28, 29, 2F, 37, 39, 3C, 3D and the Sirius phones' 30, 31, 32) get no other register values in mode 1. In mode 0 they, and 36, get the refresh the stock also sends every few seconds: the register list of the start. | the tool's `panels` for 16 stocks (one result for each code); CX75 A0B167A4, A0B17C3C, A0B16F28 | from stock code |
+| R4 | Mode 1 and mode 0 have words of their own only on the panels of the table below. The others get no register values in mode 1 (26, 28, 29, 2F, 3C, 3D and the Sirius phones' 30, 31, 32). In mode 0, 29 gets the periodic list, 26 A900 CD00, 30 EF00 7E0C 8200 7E0D, 3D and 31 most of the register list of the start; 28, 2F, 3C and 32 nothing. | the tool's `panels` for 16 stocks (one result for each code); CX75 A0B167A4, A0B17C3C, A0B16F28 | from stock code |
 | R5 | In the emulator, idle, with a SIM and a cell: S66, CX65 and SK65 (2C) mode 1 at 30.06 s after the light's switch; SL65 (2A) at 0.06 s; C65 (28), C75 and ME75 (3D) nothing. At a key the light's switch comes 0.7-0.8 ms after the keypad's interrupt, mode 0's first word 0.8-0.9 ms. | traces of S66v34, CX65v50, SK65v50, SL65v53, C65v56, C75v24, ME75v22 | trace |
 | R6 | Mode 2 belongs to the clock that the S66 and SK65 show as their screensaver: 35 to 57 s after the light, mode 0 and the clock; the SK65 went into mode 2 30 s later. FW89 has no such screensaver and doesn't use mode 2. | traces of S66v34 and SK65v50 | trace |
 | R7 | The picture stays, and the stock sends frames in mode 1 as before. | SK65v50 trace, a frame every 2.3 s for 27 s | trace |
@@ -230,32 +230,58 @@ emulator).
 | 2D | 02 = 0400, 0B = 0003, 07 = 0037, 14 = AF00 | the same with 0B = 0000 |
 | 2A | 26 00 | 13, 38, 26 01 |
 | 36 | 39 | 25 (contrast), 11, 20, 38, 13, 36 00, 3A 05, B4 03 08 0B 0E, B5 03 08 0B 0E, BA 07 0D, 11, 29 |
+| 37 | 95 | D1, 94, 1 tick, 20 0F, 82 00, CA 00 27 00, A9, FB 01, 81 (contrast) 05, A7, BC 02 01 00, BB 02, F1 C0 00 00, F7 28 0E 05, F2 0C 16, AF, A7 |
+| 39 | 20 01, 20 00, 22 03, 26 00, 50, 2D with 1 tick between each two | 2C, then the start's list from 02 01 to 55 00, 51 |
 
-FW89 does the same (`hal_sgold_display_reduced()`, powerd's `panel_rest.h`, the wait in
+The words of 37 and 39 for mode 0 are their periodic list, which the mode function calls (C75
+A0909BB0, A0907F48). FW89 does the same (`hal_sgold_display_reduced()`, powerd's `panel_rest.h`, the wait in
 `R65_PANEL_REST_TICKS`): the UI tells powerd when the idle screen is in front with nothing over it.
 Deliberate differences: a panel without a mode 1 gets nothing in mode 0 either, as FW89 never changed
-it, and FW89 has no periodic refresh; powerd looks every 0.5 s, so mode 1 comes up to that much later.
+it; powerd looks every 0.5 s, so mode 1 comes up to that much later.
 `test/emu/sgold_panel_rest.py` checks the words, the wait and the order on the S66, SL65, C72 (with
-the strap for code 36) and C65.
+the strap for code 36) and CF75 (code 39).
 
-Not proven on a phone: every panel, 2D in the emulator either. `powerd: panel reduced 0` and `panel full
+Not proven on a phone: every panel, 2D and 37 in the emulator either. `powerd: panel reduced 0` and `panel full
 0` in the log say that the words went out; a tester sees whether the dark screen still shows its
 picture and looks normal once the light is on.
 
 ## The periodic register list
 
-The stocks send some panels their registers again and again, whether the light is on or off. FW89 doesn't.
+The stocks send some panels their registers again and again, whether the light is on or off.
 
 | # | Fact | Source | Confidence |
 |---|---|---|---|
 | P1 | A timer of the display driver posts the job and starts itself again. Before that it asks layer 1 to move its end to the next paging block, so the phone wakes once for both. The S66 posts nothing while the byte at A8515654 isn't 0. | S66 `display_on_refresh_timer` A0AAB460, `l1_align_delay_to_next_rx_block` | from stock code |
-| P2 | The time: 650 ticks of 4.615 ms (3.0 s) on the S66, CX65, CX70, M65, C65, C6V, SL65, SK65, 866 (4.0 s) on the S65 and SP65, 1083 (5.0 s) on the C72, C75, CF75, ME75. | the literal at S66 A0AAB498; S65 A12A6DDC, SP65 A12A1328, CX65 A126FC84, CX70 A11AA674, M65 A1270544, C65 A11968D0, C6V A134977C, SL65 A127B524, SK65 A09DDCE0, C72 A11A35C8, C75 A088A1C4, CF75 A08931F4, ME75 A0889734 | from stock code |
+| P2 | The time: 650 ticks of 4.615 ms (3.0 s) on the S66, CX65, CX70, M65, C65, C6V, SL65, SK65, 866 (4.0 s) on the S65 and SP65, 1083 (5.0 s) on the C72, C75, CF75, ME75, CX75, M75. | the tool's `refresh_ticks`; the literal at S66 A0AAB498; S65 A12A6DDC, SP65 A12A1328, CX65 A126FC84, CX70 A11AA674, M65 A1270544, C65 A11968D0, C6V A134977C, SL65 A127B524, SK65 A09DDCE0, C72 A11A35C8, C75 A088A1C4, CF75 A08931F4, ME75 A0889734; CX75 `display_on_refresh_timer` A0AC67E0, M75 A0AC5E8C | from stock code |
 | P3 | Camped in the emulator: C65 every 3.295 s, C75 every 5.18 s, from 10.3 s after the start on, also in the dark. | traces of C65v56, C75v24, 90 s | trace |
-| P4 | Code 28 gets its whole register list without window and pixels: 8000 0682 0101 0082 8100 0117 0000 0000 009D 0E03, then on the C65 5600 (C72 4A00) 041A 0500 512E 0000 00A0, then 0003 070B 0F13 171B 1F23 272B 2F33 373B 303F C000 0307 0B0F 1317 1B1F 2327 2B2F 3337 3B50 3FE0 0003 070B 0F13 171B 1F23 272B 2F33 373B 703F. | C65 trace; C72 fact 14 | trace |
-| P5 | Code 3D gets 21 00 00 44 83 00 45 AF 00 22. | C75 trace | trace |
-| P6 | Codes 2C and 2A get nothing. | traces of CX65v50, SL65v53, 90 s | trace |
-| P7 | For the codes 26, 29, 2F, 36, 37, 39 and 3C the words are those of mode 0 (fact R4, the tool's `panels`); not seen in a trace. | the tool on 16 stocks | from stock code |
-| P8 | The CX75 and M75 have a timer of the same form with 650 ticks (CX75 A0A8C878, M75 A0A8BA34), and the S66 a second one (A12E6D68). What these do is not read. | code | open |
+| P4 | The job calls the second function of the panel's record in the type table (+0x0C; on the CX75 and M75 +0x0C of 60 bytes, tables A0CF8858, A0CF6B14). What it sends is in the table below, one result for each code in all the stocks. | S66 `display_task_run_state` A0AAA010 job 9; CX75 A0AC51E0; the tool's `refresh` for a dump of each of the 16 phones | from stock code |
+| P5 | Seen in traces: code 28 on the C65 (contrast word 5600) and C72 (4A00), code 3D on the C75. | traces of C65v56, C72v22, C75v24 | trace |
+| P6 | The reduced mode (R1) stops it for 2A and 2D; 36, 37 and 39 then get another list. The SL65's trace shows no list for 2A: it reduces the panel as the light goes off. The others get the same list in both modes. | the tool's `refresh`: from the panel's start on, in mode 0 and after mode 1; SL65 A129BA64, state byte A8789FEF | from stock code + trace |
+| P7 | Nothing is sent to 2C, 26 and 30 (the function returns at once) or 3C (its select only goes low and high). | S66 A1286C28, A13A6AC0, C75 A0906654, CX75 A0B161C4; trace of CX65v50 | from stock code + trace |
+| P8 | Code 32 is reset and started again, with a white picture written into its memory, and then gets 26 04, 3A 05, 2A 00 84 and, as if it were a parameter, 2B, 00 B0. A CX75 or M75 with this panel would show white every 5 s until its next frame. | CX75 A0B16BB0, which calls A0B16A78 | from stock code |
+| P9 | The 650-tick timers of the same form (CX75 A0A8C878, M75 A0A8BA34, S66 A12E6D68) are the camera viewfinder's; only the camera's task starts them. | `bridge_cam_viewfinder_timer` | from stock code |
+
+| Code | List (values in hexadecimal; "c" is the contrast) |
+|---|---|
+| 28 | 8000 0682 0101 0082 8100 0117 0000 0000 009D 0E03 c 041A 0500 512E 0000 00A0, then the start's three curves (0003 to 703F) |
+| 29 | the start's words with 5500 before 5100 |
+| 2A | 10, B0 CA 00 0D 98 82 0B 00 80, B1 as at the start, 3A 05, 11, 1 tick, 29 |
+| 2D | 00=0001 04=0000 0C=0001 03=000C 0E=2D1F 0D=0414 01=0215 0F=0000 11=0000 06=0000 05=0030 15=0000 16=8300 17=AF00 20=0000 30=0000 31=0400 32=0207 33=0700 34=0005 35=0703 36=0707 37=0007 3A=1200 3B=0009 |
+| 2F | the start's list to 2D, then 11, 29, 38, 13 |
+| 36, 37, 39 | mode 0's words above; in mode 1 the 36 gets 39, the 37 the same list with 95 instead of 94, the 39 the same with 2D instead of 2C |
+| 3D | 21 0000, 44 8300, 45 AF00, 22 |
+| 31 | 00=0001 10=1F92 11=0014 twice, 28=0006 02=0000 12=040B 03=6830 01=31AF 07=0033 44=8300 45=AF00 2C=3000 2D=310F |
+
+FW89 sends the same (`hal_sgold_display_refresh()`, `R65_PANEL_REFRESH_TICKS`), from powerd's loop and
+between two frames: the bridge's lock waits for a frame's DMA. `tools/re/stock_panel_rest.py --check`
+compares the lists and periods with the dumps, `tools.test_sgold_panel_lists` the driver with the lists,
+`test/emu/sgold_panel_rest.py` the words and the period on the C65, SL65, C72 (code 36), C75, CF75 and
+CX75. Deliberate differences: powerd's own wake-ups stand for the alignment with the paging block, so
+the list comes up to 0.5 s late; code 32 gets only 26 04 and 3A 05, since the stock's restart would
+blank the picture.
+
+Not proven on a phone: every panel. `powerd: panel registers 0` in the log says that the first list
+went out; another number is its error.
 
 ## Other SGOLD stocks
 
@@ -272,9 +298,8 @@ Which of them a phone can select is in "Selection".
 ## Open questions
 
 - Which controllers codes 26, 29, 2D, 2F, 36 and 37 are.
-- What the periodic register list is for; the C75 has it too. It would repair registers that a static
-  discharge has changed, which is a guess.
-- Whether the CX75 and M75 send their panel such a list (fact P8).
+- What the periodic register list is for. It would repair registers that a static discharge has
+  changed, which is a guess.
 - Whether the S6B33B2's DC-DC steps (26 01/09/0B/0F) need waits on hardware; the stock sends
   them back to back.
 - The C6V has no board of its own in the emulator; it ran on the C65's (`emu.py` device `siemens-c6v`).

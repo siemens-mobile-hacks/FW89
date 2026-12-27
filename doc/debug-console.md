@@ -34,7 +34,7 @@ Debug builds read commands from the serial console after `fw89_main: bus OK`, on
 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines. The table is in
 `services/init/src/debug_cmd.c`, the UI's commands in `ui/appmgr/core.c`, and an app can have one of
 its own (`struct fw89_app_def.command`); `fw89 help` lists them all. The SGOLD debug image has no
-`bt`, `tone`, `dsp-*`, `w2182-*`, `power*`, `restart`, `rww` or `flash-refuse`. Release images have
+`tone`, `dsp-*`, `w2182-*`, `power*` or `restart`. Release images have
 no console: obexd only serves AT and OBEX there.
 
 **Shell.** Every other line goes to NuttX's shell, NSH: `ls /data`, `cat

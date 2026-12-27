@@ -76,6 +76,7 @@ def script_of(words):
 
 
 def c_events(words, sequence):
+    cross.TMP.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cross.TMP) as folder:
         path = Path(folder) / 'script.bin'
         path.write_bytes(struct.pack(f'<{len(words)}H', *words))
@@ -158,5 +159,4 @@ def call_header(folder):
 
 
 if __name__ == '__main__':
-    cross.TMP.mkdir(parents=True, exist_ok=True)
     unittest.main()

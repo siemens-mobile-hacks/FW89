@@ -6,10 +6,11 @@
 if(FW89_SGOLD_FULL)
 	add_library(fw89_powerd STATIC src/sgold_powerd.c src/sgold_charge.c src/sgold_low.c src/sgold_gauge.c src/io.c src/policy.c src/gauge.c
 		src/charge.c src/amc.c src/display.c src/power_settings.c)
+	target_link_libraries(fw89_powerd PRIVATE fw89_storaged)
 else()
 	add_library(fw89_powerd STATIC src/powerd.c src/io.c src/gauge.c src/cutoff.c src/policy.c src/charge.c src/amc.c
 		src/display.c src/power_settings.c)
-	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth fw89_storaged)
+	target_link_libraries(fw89_powerd PRIVATE fw89_storaged)
 	if(FW89_TELEPHONY)
 		target_compile_definitions(fw89_powerd PRIVATE FW89_TELEPHONY)
 		target_sources(fw89_powerd PRIVATE src/crystal.c)
@@ -17,6 +18,9 @@ else()
 			"${FW89_ROOT}/third_party/siegsm/platform/gsm-l1")
 		target_link_libraries(fw89_powerd PRIVATE siegsm_l1)
 	endif()
+endif()
+if(FW89_BLUETOOTH)
+	target_link_libraries(fw89_powerd PRIVATE fw89_bluetooth)
 endif()
 target_sources(fw89_powerd PRIVATE src/power_use.c src/off_limit.c src/vibration.c src/patterns.c src/fakes.c)
 target_include_directories(fw89_powerd PUBLIC include PRIVATE src "${FW89_OUT}/gen"

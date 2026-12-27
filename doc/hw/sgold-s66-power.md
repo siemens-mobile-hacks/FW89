@@ -154,8 +154,8 @@ What differs, on purpose:
   last cycle's mean.
 - **The supplies stay as at a normal start** in charge-only mode. No write of its own by an SGOLD stock
   is known there, so FW89 makes none; the DSP isn't started.
-- **A restart** counts as the END key, by its mark in /data. The SK65 and a Spansion CF75 have none, so
-  there the reset status decides.
+- **A restart** counts as the END key, by its mark in /data. Where /data can't be written there is none, and
+  the reset status decides.
 
 **Not proven on any SGOLD phone:** all of it. The restart into charge-only mode rests on
 [the restart](#restart), and what the reset status is after a start by the charger isn't known.

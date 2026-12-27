@@ -26,8 +26,16 @@ PMB8876 ([D92](decisions.md)).
 The image uses the detected panel's visible width and height for LVGL and the SDK
 ([small panels](hw/sgold-small-panels.md)). The 130×130 phones use the compact fonts and icons,
 a [three-row main menu](ui/README.md#main-menu) by default and a status bar on the idle screen.
-Every stock's own volumes are used where its partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
-CF75's Spansion part and the SK65's second die.
+Every stock's own volumes are used where its partition table keeps them, and written: also on the
+CF75's Spansion part and the SK65's second die ([hw/sgold-flash.md](hw/sgold-flash.md)), where no write
+has run on a phone yet.
+
+The S66, S65, SP65, CX75, M75 and SK65 have Bluetooth ([bluetooth.md](bluetooth.md)): file transfer,
+the network to and from a PC or phone, SSH, the app store, and the time from a server. The other ten
+have no controller, so Settings, Files, the app store and the browser leave all of it out.
+
+Music plays to a Bluetooth headset in stereo, decoded and encoded by the ARM ([bluetooth.md](bluetooth.md)).
+Every one of the 16 phones has a USB device and lends its disk, and the card, to a PC ([usb.md](usb.md)).
 
 ## Tested
 
@@ -53,6 +61,7 @@ coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read
 | Battery, charging | [hw/sgold-s66-power.md](hw/sgold-s66-power.md), [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md) |
 | Sound | [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), [audiod.md](audiod.md) |
 | Card | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
+| Bluetooth | [hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones), [bluetooth.md](bluetooth.md) |
 
 ## Working in the emulator
 
@@ -95,5 +104,3 @@ the emulator has it with `--device siemens-sl65+slider`, without its interrupts
 
 1. A first charge from a wall charger on any SGOLD phone
    ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)).
-2. The card on the CX75 and M75.
-3. Writing the CF75's Spansion flash and the SK65's second die.

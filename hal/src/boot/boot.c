@@ -122,6 +122,9 @@ uint32_t hal_boot_early(void) {
 			hal_usart0_flush();
 		}
 #endif
+#ifdef FW89_SGOLD_ONLY
+		hal_sgold_second_die(hal_board_facts());
+#endif
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else
 		hal_sgold_start(hal_board_facts());

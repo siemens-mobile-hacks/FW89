@@ -168,6 +168,7 @@ props = {{ accessory = "data-cable", unplugged = "none" }}
 accessories = {{
 	none = {{ AC_RX = 0, AC_CTS = 1, AC_RTS = 1, AC_DCD = 1 }},
 	data-cable = {{ AC_RX = 1, AC_CTS = 0, AC_RTS = 0, AC_DCD = 0 }},
+	usb-cable = {{ "PMIC:VBUS" = 1, AC_RX = 0, AC_CTS = 0, AC_RTS = 0, AC_DCD = 0 }},
 	headset-mono = {{ AC_RX = "AC_TX", AC_CTS = 0, AC_RTS = "AC_TX", AC_DCD = 1 }},
 	headset-stereo = {{ AC_RX = "AC_TX", AC_CTS = 1, AC_RTS = 0, AC_DCD = "AC_TX" }},
 }}

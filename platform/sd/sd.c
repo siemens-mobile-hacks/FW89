@@ -36,6 +36,7 @@
 #define DEBOUNCE_MS  100u
 #define DEBOUNCE_MAX 20u
 #define CD_POLL_MS   500u
+#define SLEEP_MS     4998u /* the SGOLD stocks' 1083 ticks without an access (sgold-s66-card.md fact 61) */
 #define ATTEMPTS     3u
 #define OFF_MS       10u
 #define IDLE_MS      100u
@@ -52,6 +53,8 @@
 /* OUT_OF_RANGE, ADDRESS_ERROR, BLOCK_LEN_ERROR, WP_VIOLATION, LOCK_UNLOCK_FAILED, CARD_ECC_FAILED,
  * CC_ERROR, ERROR: errors of the command just answered. */
 #define R1_ERRORS 0xE5380000u
+/* An MMC-only slot takes the stock's test: any of the top 16 bits (sgold-s66-card.md fact 56). */
+#define R1_ERRORS_MMC 0xFFFF0000u
 
 #define KEEP_VCC (fw89_board()->has_card && fw89_board()->card_cd_needs_power)
 
@@ -65,7 +68,6 @@ static struct sd_stats stats;
 static volatile uint32_t cd_edges;
 /* A host without a detect interrupt (hal_mmci_cd_attach: -ENOSYS) is polled. */
 static bool cd_polled;
-static bool cd_last;
 /* The card stopped answering during a transfer: an event for sd_wait_event (sd_take_lost). */
 static volatile bool lost;
 /* sd_inject_silence: commands of a transfer or CMD13 that time out without reaching the card. */
@@ -95,10 +97,21 @@ __attribute__((format(printf, 1, 2))) static void sd_warn(const char *fmt, ...) 
 	va_end(ap);
 }
 
+static uint32_t r1_errors(void) {
+	return fw89_board()->card_mmc_only ? R1_ERRORS_MMC : R1_ERRORS;
+}
+
 #ifdef FW89_SGOLD_FULL
+/*
+ * The bridge's card controller has no clock to stop between operations. After SLEEP_MS without an
+ * access the card's power goes and the bridge sleeps, as in the stock; the next access starts both
+ * again and identifies the card anew (wake_card).
+ */
+static uint64_t last_use_us;
+static bool changed; /* the detect changed: the card that slept is not trusted */
+
 static volatile bool bus_in_use;
 
-/* The bridge has no clock of the bus to stop. */
 static void bus_init(void) {
 }
 
@@ -108,7 +121,15 @@ static void bus_take(void) {
 }
 
 static void bus_give(void) {
+	last_use_us = hal_time_us();
 	bus_in_use = false;
+	hal_mutex_unlock(&lock);
+}
+
+static void sleep_when_idle(void) {
+	hal_mutex_lock(&lock);
+	if (hal_mmci_powered() && hal_time_us() - last_use_us >= SLEEP_MS * 1000u)
+		hal_mmci_power_off(false);
 	hal_mutex_unlock(&lock);
 }
 
@@ -116,6 +137,9 @@ bool sd_busy(void) {
 	return bus_in_use;
 }
 #else
+static void sleep_when_idle(void) {
+}
+
 /* The controller's clocks stop IDLE_MS after the last operation. The stock stops them after each
  * command (doc/hw/mmci.md fact 1); the delay spares that during a file copy. */
 static hal_timer_t idle_timer;
@@ -184,7 +208,6 @@ int sd_init(void) {
 	cd_polled = ret == -ENOSYS;
 	if (ret < 0 && !cd_polled)
 		return ret;
-	cd_last = hal_mmci_cd_level();
 	hal_mmci_cd_enable(true);
 	initialized = true;
 	return 0;
@@ -215,7 +238,7 @@ static int mmc_sector_blocks(void) {
 		return -EMEDIUMTYPE;
 	uint32_t r1 = 0;
 	int ret = hal_mmci_read(8, 0, bounce, 1, &r1);
-	if (ret == 0 && (r1 & R1_ERRORS))
+	if (ret == 0 && (r1 & r1_errors()))
 		ret = -EIO;
 	if (ret < 0)
 		return ret;
@@ -260,7 +283,7 @@ static int identify_mmc(void) {
 	mmc_parse_cid(raw, &info.cid);
 	if ((ret = hal_mmci_cmd(3, MMC_RCA << 16, HAL_MMCI_RESP_SHORT, r)) < 0)
 		return ret;
-	if ((r[0] & R1_ERRORS) || R1_STATE(r[0]) != STATE_IDENT)
+	if ((r[0] & r1_errors()) || R1_STATE(r[0]) != STATE_IDENT)
 		return -EIO;
 	info.rca = MMC_RCA;
 	if ((ret = hal_mmci_cmd(9, (uint32_t)info.rca << 16, HAL_MMCI_RESP_LONG, raw)) < 0)
@@ -281,7 +304,7 @@ static int r1_in(unsigned int index, uint32_t arg, unsigned int state) {
 
 	if (ret < 0)
 		return ret;
-	return (r[0] & R1_ERRORS) || R1_STATE(r[0]) != state ? -EIO : 0;
+	return (r[0] & r1_errors()) || R1_STATE(r[0]) != state ? -EIO : 0;
 }
 
 /*
@@ -290,11 +313,12 @@ static int r1_in(unsigned int index, uint32_t arg, unsigned int state) {
  * in standby, CMD7, CMD16. No CMD8 and no CMD55: an MMC card doesn't answer them. Not in the
  * stock: FW89 pauses between the CMD1 tries (D109), and a card that
  * reports sector mode in its OCR gets the sector-mode bit in the following CMD1s and block
- * addressing, its capacity from EXT_CSD. -ENODEV: CMD1 was never answered.
+ * addressing, its capacity from EXT_CSD. sector: that bit from the first CMD1 on. -ENODEV: CMD1 was
+ * never answered.
  */
-static int identify_stock_mmc(void) {
+static int identify_stock_mmc(bool sector) {
 	uint32_t r[4], raw[4];
-	uint32_t arg = S66_OCR;
+	uint32_t arg = S66_OCR | (sector ? OCR_HCS : 0);
 	unsigned int tries = 0;
 	int ret;
 
@@ -328,8 +352,8 @@ static int identify_stock_mmc(void) {
 		return ret;
 	if ((ret = mmc_parse_csd(raw, &info.csd)) < 0)
 		return ret;
-	uint32_t hz = info.csd.tran_speed ? info.csd.tran_speed : ID_HZ;
-	info.clock_hz = hal_mmci_set_clock(hz < DIVIDED_HZ ? hz : DIVIDED_HZ);
+	/* The card's own rate: the bridge's divider takes its nearest one (fact 30). */
+	info.clock_hz = hal_mmci_set_clock(info.csd.tran_speed ? info.csd.tran_speed : ID_HZ);
 	if ((ret = r1_in(13, MMC_RCA << 16, STATE_STBY)) < 0)
 		return ret;
 	if ((ret = r1_in(7, MMC_RCA << 16, STATE_STBY)) < 0)
@@ -394,16 +418,26 @@ static int identify_sd(bool with_mmc) {
 }
 
 /*
- * An MMC-only slot (the S66 and S65) runs the stock's MMC sequence; only when CMD1 is never
- * answered, an SD card (in an adapter) is tried. The SD fallback isn't in the stock
- * (doc/hw/sgold-s66-card.md, FW89 driver).
+ * An MMC-only slot runs the stock's MMC sequence. Not in the stock (doc/hw/sgold-s66-card.md, FW89
+ * driver): a card over 2 GB may fall silent at a CMD1 without the sector-mode bit until its power goes
+ * (JESD84), so one that never answers is started again with the bit; after that an SD card (in an
+ * adapter) is tried. sector: the card is known to need the bit.
  */
-static int identify(void) {
+static int identify(bool sector) {
 	memset(&info, 0, sizeof(info));
 	hal_mmci_set_clock(ID_HZ);
 	if (!fw89_board()->card_mmc_only)
 		return identify_sd(true);
-	int ret = identify_stock_mmc();
+	int ret = identify_stock_mmc(sector);
+	if (ret != -ENODEV || !hal_mmci_powered() || hal_mmci_cd_level())
+		return ret;
+	if (!sector) {
+		hal_log(HAL_LOG_INFO, "sd: no answer to CMD1, again for a card over 2 GB");
+		hal_mmci_power_off(false);
+		hal_msleep(OFF_MS);
+		hal_mmci_power_on();
+		ret = identify_stock_mmc(true);
+	}
 	if (ret != -ENODEV)
 		return ret;
 	hal_log(HAL_LOG_INFO, "sd: no answer to CMD1, trying SD");
@@ -430,6 +464,9 @@ int sd_probe(void) {
 	if (!initialized)
 		return -ENODEV;
 	bus_take();
+#ifdef FW89_SGOLD_FULL
+	changed = false;
+#endif
 	/* On boards whose detect follows the card's power our own power cycle makes edges. */
 	hal_mmci_cd_enable(false);
 	if (hal_mmci_powered()) {
@@ -438,7 +475,7 @@ int sd_probe(void) {
 	}
 	hal_mmci_power_on();
 	uint32_t generation = info.generation;
-	int ret = identify();
+	int ret = identify(false);
 	if (ret == 0 && !info.mmc && info.csd.tran_speed >= HAL_MMCI_MCLK_HZ)
 		ret = try_fast_clock();
 	stats.probes++;
@@ -450,20 +487,49 @@ int sd_probe(void) {
 		info.generation = generation;
 		hal_mmci_power_off(KEEP_VCC);
 	}
-	/* A polled level may be readable only once the host is up: this probe answered it. */
-	if (cd_polled)
-		cd_last = hal_mmci_cd_level();
 	hal_mmci_cd_enable(true);
 	bus_give();
 	return ret;
 }
 
-int sd_probe_forced(void) {
-	hal_mmci_ignore_cd(true);
-	int ret = sd_probe();
-	hal_mmci_ignore_cd(false);
-	return ret;
+#ifdef FW89_SGOLD_FULL
+static void card_lost(void) {
+	info.present = false;
+	stats.errors++;
+	lost = true;
+	hal_sem_post(&cd_sem);
 }
+
+/* The lock is held. Starts a card that sleep_when_idle put to sleep; -ENODEV when another card, or
+ * none, is in the slot now: what the file system knows of the old one no longer holds. */
+static int wake_card(void) {
+	struct sd_info was = info;
+
+	if (hal_mmci_powered())
+		return 0;
+	int ret = changed || hal_mmci_cd_poll() ? -ENODEV : 0;
+	if (ret == 0) {
+		hal_mmci_power_on();
+		ret = identify(was.mmc && was.high_capacity);
+	}
+	if (ret == 0 && (info.mmc != was.mmc || info.csd.blocks != was.csd.blocks ||
+	                        memcmp(&info.cid, &was.cid, sizeof(info.cid)) != 0))
+		ret = -ENODEV;
+	info.generation = was.generation;
+	if (ret < 0) {
+		hal_log(HAL_LOG_WARN, "sd: the card is gone or another one after a sleep (%d)", ret);
+		hal_mmci_power_off(false);
+		card_lost();
+		return -ENODEV;
+	}
+	info.present = true;
+	return 0;
+}
+#else
+static int wake_card(void) {
+	return 0;
+}
+#endif
 
 static int status(uint32_t *r1) {
 	uint32_t r[4];
@@ -484,7 +550,16 @@ static int status(uint32_t *r1) {
 static int transfer_status(uint32_t r1) {
 	if (r1 & R1_OUT_OF_RANGE)
 		return -ERANGE;
-	return (r1 & R1_ERRORS) ? -EIO : 0;
+	return (r1 & r1_errors()) ? -EIO : 0;
+}
+
+/* What the SGOLD stocks do after any failed transfer, before FW89 stops the card and tries again. */
+static int stock_gives_up(int ret) {
+#ifdef FW89_BOARD_CPU_PMB8875
+	if (ret < 0)
+		hal_mmci_give_up();
+#endif
+	return ret;
 }
 
 /* An error can clear on the first CMD13, before the card is ready for another command. -EBUSY: the
@@ -496,7 +571,7 @@ static int wait_ready(void) {
 	int error = 0;
 
 	for (;;) {
-		int ret = status(&r1);
+		int ret = stock_gives_up(status(&r1));
 		if (ret == 0 && !error)
 			error = transfer_status(r1);
 		if (ret == 0 && (r1 & R1_READY) && R1_STATE(r1) == STATE_TRAN)
@@ -519,7 +594,12 @@ bool sd_alive(void) {
 	if (!initialized)
 		return false;
 	bus_take();
-	bool alive = info.present && status(&r1) == 0 && R1_STATE(r1) >= 3 && R1_STATE(r1) <= 7;
+	bool alive = info.present && wake_card() == 0 && status(&r1) == 0 && R1_STATE(r1) >= 3 &&
+	             R1_STATE(r1) <= 7;
+#ifdef FW89_SGOLD_FULL
+	if (alive)
+		changed = false;
+#endif
 	bus_give();
 	return alive;
 }
@@ -536,9 +616,10 @@ void sd_release(void) {
 	bus_give();
 }
 
-/* Recover and retry at the stock rate, keeping it until the next probe. */
+/* Recover and retry at the stock rate, keeping it until the next probe. The SGOLD bridge runs at the
+ * stock's rate already, and its divider has nothing between that and 1 MHz. */
 static void recover_clock(void) {
-	if (info.clock_hz > DIVIDED_HZ) {
+	if (!fw89_board()->card_mmc_only && info.clock_hz > DIVIDED_HZ) {
 		uint32_t was = info.clock_hz;
 		info.clock_hz = hal_mmci_set_clock(DIVIDED_HZ);
 		sd_warn("sd: clock %lu -> %lu Hz after an error", (unsigned long)was,
@@ -563,7 +644,14 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 				        (unsigned long)mmci.failed_status, (unsigned long)mmci.failed_left);
 			}
 		}
-		if (silence) {
+		/* The SGOLD stocks look at the card's state before every transfer and after every read
+		 * (sgold-s66-card.md fact 56). */
+		ret = 0;
+		if (fw89_board()->card_mmc_only && attempt == 0)
+			ret = wait_ready();
+		if (ret < 0) {
+			/* taken as a failed transfer below */
+		} else if (silence) {
 			silence--;
 			ret = -ETIMEDOUT;
 		} else if (write) {
@@ -573,7 +661,7 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 		}
 		if (ret == 0)
 			ret = transfer_status(r1);
-		if (ret < 0)
+		if (stock_gives_up(ret) < 0)
 			recover_clock();
 		if (n > 1 || ret < 0) {
 			int stop = hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
@@ -581,9 +669,9 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 			if (stop == 0 && !write && n > 1 && n == info.csd.blocks - lba)
 				r[0] &= ~R1_OUT_OF_RANGE;
 			if (ret == 0)
-				ret = stop < 0 ? stop : transfer_status(r[0]);
+				ret = stock_gives_up(stop < 0 ? stop : transfer_status(r[0]));
 		}
-		if (write || ret < 0) {
+		if (write || ret < 0 || fw89_board()->card_mmc_only) {
 			int ready = wait_ready();
 			if (ready == -ENODEV) {
 				/* Every later access fails at once: storaged hears of it (sd_take_lost). */
@@ -604,7 +692,7 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 				return -EIO;
 			}
 			if (ret == 0)
-				ret = ready;
+				ret = stock_gives_up(ready);
 		}
 		if (ret < 0)
 			recover_clock();
@@ -638,7 +726,7 @@ static int sd_access(bool write, bool quiet, uint32_t lba, uint8_t *buf, uint32_
 	bus_take();
 	uint64_t start = hal_time_us();
 	int ret = 0;
-	if (!info.present)
+	if (!info.present || wake_card() < 0)
 		ret = -ENODEV;
 	else if (lba >= info.csd.blocks || count > info.csd.blocks - lba)
 		ret = -ERANGE;
@@ -688,7 +776,12 @@ int sd_write(uint32_t lba, const void *buf, uint32_t count) {
 	return sd_access(true, false, lba, (uint8_t *)(uintptr_t)buf, count);
 }
 
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_SGOLD_FULL
+/* The bridge's card controller doesn't run from the clock USB takes. */
+void sd_usb_clock(bool on) {
+	(void)on;
+}
+#else
 void sd_usb_clock(bool on) {
 	static uint32_t generation, previous;
 	bool locked = initialized;
@@ -732,10 +825,6 @@ bool sd_cd_level(void) {
 	return fw89_board()->has_card && hal_mmci_cd_level();
 }
 
-unsigned int sd_pins(uint16_t *regs, uint16_t *values, unsigned int max) {
-	return fw89_board()->has_card ? hal_mmci_pins(regs, values, max) : 0;
-}
-
 void sd_inject_silence(unsigned int commands) {
 	silence = commands;
 }
@@ -746,7 +835,7 @@ bool sd_take_lost(void) {
 	return was;
 }
 
-/* A change of level that holds for DEBOUNCE_MS counts as an edge; a lost card is an event. */
+/* A host without a detect interrupt; a lost card is an event. */
 static bool poll_event(int timeout_ms) {
 	uint64_t start = hal_time_us();
 
@@ -754,14 +843,17 @@ static bool poll_event(int timeout_ms) {
 		if (lost)
 			return true;
 		hal_msleep(CD_POLL_MS);
-		bool level = hal_mmci_cd_level();
-		if (level != cd_last) {
+		sleep_when_idle();
+		hal_mutex_lock(&lock);
+		bool edge = hal_mmci_cd_poll();
+#ifdef FW89_SGOLD_FULL
+		changed |= edge;
+#endif
+		hal_mutex_unlock(&lock);
+		if (edge) {
+			cd_edges++;
 			hal_msleep(DEBOUNCE_MS);
-			if (hal_mmci_cd_level() == level) {
-				cd_last = level;
-				cd_edges++;
-				return true;
-			}
+			return true;
 		}
 		if (timeout_ms >= 0 && hal_time_us() - start >= (uint64_t)timeout_ms * 1000u)
 			return false;

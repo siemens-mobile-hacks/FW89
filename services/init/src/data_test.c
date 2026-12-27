@@ -554,14 +554,25 @@ static void *beside_pack(void *arg) {
 	return NULL;
 }
 
+static const char kept[] = FW89_VAR_TEST "/kept.bin", more[] = FW89_VAR_TEST "/more.bin",
+                  gone[] = FW89_VAR_TEST "/gone.bin";
+
+static int beside_failed(void) {
+	int ret = fail("rww");
+	unlink(kept);
+	unlink(more);
+	unlink(gone);
+	return ret;
+}
+
 /*
  * "rww beside [HOLD_MS]": an open file is read over and over while two blocks with deleted records,
- * 9 MiB further on and so in another partition, are reclaimed with their erases held HOLD_MS (2000)
- * long. Its reads go on meanwhile, and right. Opening it each time could wait: that reads the
- * directory's record, which was written last, beside the blocks.
+ * 9 MiB further on (3 where there is no room: SGOLD's partitions have 2) and so in another partition,
+ * are reclaimed with their erases held HOLD_MS (2000) long. Its reads go on meanwhile, and right.
+ * Opening it each time could wait: that reads the directory's record, which was written last, beside
+ * the blocks.
  */
 static int beside_cmd(uint32_t hold_ms) {
-	static const char kept[] = FW89_VAR_TEST "/kept.bin", more[] = FW89_VAR_TEST "/more.bin";
 	enum { SIZE = 8192 };
 	unsigned reads = 0, longest = 0;
 	pthread_t thread;
@@ -572,13 +583,19 @@ static int beside_cmd(uint32_t hold_ms) {
 	safefile_mkdirs(FW89_VAR_TEST);
 	/* So that the blocks with deleted records are those of the file that is gone. */
 	platform_volume_pack("/data", UINT32_MAX, &live);
-	if (write_file(kept, NULL, 0, SIZE, 1) < 0 || write_file(more, NULL, 0, 9u << 20, 2) < 0 ||
-	        write_file(FW89_VAR_TEST "/gone.bin", NULL, 0, 1u << 20, 3) < 0 ||
-	        unlink(FW89_VAR_TEST "/gone.bin") < 0)
-		return fail("rww");
+	struct statfs room;
+	if (statfs("/data", &room) < 0)
+		return beside_failed();
+	unsigned far = (uint64_t)room.f_bavail * room.f_bsize >= 12u << 20 ? 9u << 20 : 3u << 20;
+	if (write_file(kept, NULL, 0, SIZE, 1) < 0 || write_file(more, NULL, 0, far, 2) < 0 ||
+	        write_file(gone, NULL, 0, 1u << 20, 3) < 0 || unlink(gone) < 0)
+		return beside_failed();
 	int fd = open(kept, O_RDONLY);
-	if (fd < 0 || platform_volume_extents(fd, kept_at, 8, &pieces, tail, sizeof(tail), &tail_len) < 0)
-		return fail("rww");
+	if (fd < 0 || platform_volume_extents(fd, kept_at, 8, &pieces, tail, sizeof(tail), &tail_len) < 0) {
+		if (fd >= 0)
+			close(fd);
+		return beside_failed();
+	}
 	beside.done = false;
 	flashmap_reset_stats();
 	flashmap_set_min_erase(hold_ms * 1000u);
@@ -604,7 +621,7 @@ static int beside_cmd(uint32_t hold_ms) {
 	bool ok = started && !bad && beside.packed > 0 && reads >= 20u * beside.packed;
 	printf("rww: beside %d erases of %lu ms at 0x%08lx-0x%08lx, the file at 0x%08lx: %u reads, "
 	       "longest %u us, %s %s\n", beside.packed, (unsigned long)hold_ms, (unsigned long)where.lo,
-	        (unsigned long)where.hi, (unsigned long)(flashmap_data()->start + kept_at[0][0]), reads,
+	        (unsigned long)where.hi, (unsigned long)flashmap_data_address(kept_at[0][0]), reads,
 	        longest, bad ? "wrong" : "right", ok ? "OK" : "FAIL");
 	return ok ? 0 : -1;
 }

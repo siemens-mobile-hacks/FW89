@@ -14,7 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_BLUETOOTH
 #include <bluetooth/audio.h>
 #endif
 #include <platform/dsp.h>
@@ -53,10 +53,10 @@ static const char *state_name(unsigned int s) {
 }
 
 static unsigned bluetooth_rate(void) {
-#ifdef FW89_SGOLD_FULL
-	return 0;
-#else
+#ifdef FW89_BLUETOOTH
 	return bt_audio_rate();
+#else
+	return 0;
 #endif
 }
 

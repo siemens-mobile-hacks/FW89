@@ -4,12 +4,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Pinned BSP loaders/preloader/src/sdram.c, 8 MiB only. AWIDTH is measured
- * on the device. PAGEM must equal AWIDTH and BANKM must be 23 - 2 - 19.
+/* CS1 as the loader sets it up for the SDRAM it measured. */
+#define S66_RAM_WINDOW_8M  0xA8000041u
+#define S66_RAM_WINDOW_16M 0xA8000031u
+
+static inline __attribute__((always_inline)) bool s66_ram_window(uint32_t addrsel) {
+	return addrsel == S66_RAM_WINDOW_8M || addrsel == S66_RAM_WINDOW_16M;
+}
+
+/* Pinned BSP loaders/preloader/src/sdram.c, 8 or 16 MiB. AWIDTH is measured
+ * on the device. PAGEM must equal AWIDTH, and BANKM the window's address bits - 2 - 19.
  * The guarded clock transition never writes the mode or timing registers. */
-static inline bool s66_loader_timing(uint32_t timing) {
-	uint32_t width = (timing >> 12) & 3;
-	return timing == (0x0007CFFFu | (2u << 22) | (width << 12) | (width << 19));
+static inline bool s66_loader_timing(uint32_t timing, uint32_t addrsel) {
+	uint32_t width = (timing >> 12) & 3, bankm = addrsel == S66_RAM_WINDOW_16M ? 3 : 2;
+	return timing == (0x0007CFFFu | (bankm << 22) | (width << 12) | (width << 19));
 }
 
 /* Flash boot: the stock's size probe and its two SDRAM types (doc/hw/sgold-startup.md, step 5). */

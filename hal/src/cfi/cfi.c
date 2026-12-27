@@ -96,7 +96,7 @@ static HAL_ALWAYS_INLINE bool in_exit(uint32_t addr, uint32_t len) {
 	       addr - g_exit_start <= g_exit_size - len;
 }
 
-#if FW89_IMAGE_HAS_S75 && !defined(FW89_UPDATER) && !defined(CFI_S66)
+#if HAL_CFI_DYB && !defined(FW89_UPDATER)
 HAL_RAMFUNC bool cfi_exit_opened(uint32_t addr, uint32_t len) {
 	return in_exit(addr, len);
 }
@@ -138,10 +138,8 @@ static HAL_ALWAYS_INLINE uint32_t eeprom_in_block(uint32_t start, uint32_t size)
 
 #ifdef CFI_S66
 /* SGOLD bounds (doc/hw/sgold-flash.md, D116), copied from the storage's map: no flash may be read
- * while a die is busy, so they live in SRAM. A RAM boot runs only on layout A boards. */
-#ifdef FW89_RAMBOOT
-#define layout_a true
-#elif !defined(FW89_UPDATER)
+ * while a die is busy, so they live in SRAM. */
+#ifndef FW89_UPDATER
 static bool layout_a;
 #endif
 
@@ -212,11 +210,7 @@ static HAL_ALWAYS_INLINE bool kept(uint32_t addr, uint32_t len) {
 }
 
 HAL_RAMFUNC void hal_cfi_sgold_layout_a(bool found) {
-#ifdef FW89_RAMBOOT
-	(void)found;
-#else
 	layout_a = found;
-#endif
 }
 
 HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
@@ -239,7 +233,7 @@ static HAL_ALWAYS_INLINE bool in_apps(uint32_t addr, uint32_t len) {
 	       addr - g_apps_start <= g_apps_size - len;
 }
 
-#if FW89_IMAGE_HAS_S75
+#if HAL_CFI_DYB
 HAL_RAMFUNC bool cfi_apps_opened(uint32_t addr, uint32_t len) {
 	return in_apps(addr, len);
 }
@@ -261,6 +255,26 @@ int hal_cfi_data_open(uint32_t start) {
 	data_start = start;
 	data_size = end - start;
 	return 0;
+}
+#endif
+
+#ifdef CFI_S66
+bool hal_cfi_sgold_die(const struct hal_cfi_chip *c) {
+	static const struct {
+		uint32_t base;
+		uint16_t vendor, device, device2, cmdset;
+	} dies[] = {
+	        {0xa0000000u, 0x0089, 0x880D, 0, HAL_CFI_CMDSET_INTEL_EXT},
+	        {0xa0000000u, 0x0001, 0x227E, 0x2230, HAL_CFI_CMDSET_AMD},
+	        {0xa2000000u, 0x0089, 0x881C, 0, HAL_CFI_CMDSET_INTEL_EXT},
+	};
+
+	for (unsigned i = 0; i < sizeof(dies) / sizeof(dies[0]); i++)
+		if (c->base == dies[i].base && c->size == 0x2000000u && c->vendor == dies[i].vendor &&
+		        c->device == dies[i].device && c->device2 == dies[i].device2 &&
+		        c->cmdset == dies[i].cmdset)
+			return true;
+	return false;
 }
 #endif
 

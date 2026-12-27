@@ -53,6 +53,10 @@ int memprot_flash_cache(uint32_t addr, size_t size);
 /* Back again, for the end of such a range that becomes a disk's: nothing may run there. */
 int memprot_flash_uncache(uint32_t addr, size_t size);
 
+/* [addr, addr + size) of the code banks becomes a data bank, uncached and writable, for good: the
+ * stock's volumes, which an SGOLD RAM boot finds at run time. 0, -EINVAL, -ENOMEM. */
+int memprot_flash_data(uint32_t addr, size_t size);
+
 /* Whether ADDR is in a page memprot_set made MEMPROT_NONE (for the abort handler). */
 int memprot_is_guard(const void *addr);
 

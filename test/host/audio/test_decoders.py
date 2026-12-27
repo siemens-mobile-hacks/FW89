@@ -447,6 +447,11 @@ class Behaviour(unittest.TestCase):
                     self.assertLess(energy_db(high, mono.astype(np.float64)), -60)
                 _, seek = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", "-R", 16000, "-p", 5000, "-s", 0)
                 self.assertTrue(np.array_equal(seek[5000:], mono))
+                # A headset instead of the speaker: 5000 mono samples are 2500 stereo frames here.
+                if info["channels"] == 2:
+                    back, full = HOST.run(FX / name, "-M", 0, "-b", "helix-mp3", "-R", 16000, "-p", 5000, "-S", 0)
+                    self.assertEqual(back["channels"], 2)
+                    self.assertTrue(np.array_equal(full[2500:], stereo))
         r = subprocess.run([PCMDEC, "-R", "16000", "-b", "pvmp3", str(FX / "mp3_cbr128_44k_st.mp3")],
                            capture_output=True)
         self.assertEqual(r.returncode, 1)

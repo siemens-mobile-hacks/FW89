@@ -305,7 +305,7 @@ static bool wait_for_usb(unsigned id) {
 	enum { SAMPLE_MS = 10, SILENT_MS = 200, SESSION_MS = 1000, UNKNOWN_MS = 2000, GONE_POLLS = 3 };
 	const struct timespec poll = {.tv_nsec = 100000000L};
 	const struct timespec sample = {.tv_nsec = SAMPLE_MS * 1000000L};
-	unsigned reads = obexd_serial_reads(), stable = 0, gone = 0;
+	unsigned reads = obexd_serial_reads(), stable = 0, gone = 0, waited = 0;
 	enum accessory_usb_path last = ACCESSORY_USB_WAIT;
 	bool serial = false; /* asked once for each cable: the question disturbs the line */
 	while (connected(id) && !wish()) {
@@ -319,6 +319,8 @@ static bool wait_for_usb(unsigned id) {
 			reads = now;
 			last = path;
 			stable = 0;
+			if (path == ACCESSORY_USB_WAIT && ++waited == UNKNOWN_MS / 100)
+				printf("usb: a PC's power, lines=%02x: no USB cable\n", (unsigned)accessory_lines());
 		} else if (path == ACCESSORY_USB_UNKNOWN) {
 			/* No known cable, but a PC's power. */
 			if (++stable > UNKNOWN_MS / SAMPLE_MS)
@@ -350,7 +352,9 @@ static void try_usb(unsigned id) {
 	cpu_sleep_veto(CPU_SLEEP_VETO_USB, true);
 #endif
 	sd_usb_clock(true);
+	accessory_usb_session(true);
 	session(id);
+	accessory_usb_session(false);
 	sd_usb_clock(false);
 #ifdef CPU_SCCU_SLEEP
 	cpu_sleep_veto(CPU_SLEEP_VETO_USB, false);

@@ -15,22 +15,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  
  /****************************************************************************
   * Pre-processor Definitions
-@@ -87,6 +89,14 @@
- 
- #define SIEFFS_MTDIOC_BLANKCHECK _MTDIOC(0x0080)
- 
-+/* SGOLD phones have no USB. */
-+
-+#ifdef CONFIG_PMB887X_SGOLD_FULL
-+#  define USB_SNAPSHOT(f) NULL
-+#else
-+#  define USB_SNAPSHOT(f) f
-+#endif
-+
- #define SIEFFS_MIN(a, b) ((a) < (b) ? (a) : (b))
- 
- /* The largest program this file makes for the MTD: a record of the largest
-@@ -108,6 +118,8 @@
+@@ -108,6 +110,8 @@
    sieffs_file_t         file;      /* the driver's */
    FAR uint8_t          *piece;     /* where a piece is composed, for writing */
    int                   refs;      /* descriptions sharing this open file */
@@ -39,7 +24,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  };
  
  struct sieffs_dir_s
-@@ -137,6 +149,7 @@
+@@ -137,6 +141,7 @@
    uint32_t              nblocks;   /* how many, 0: all the MTD's */
    unsigned int          writers;
    pid_t                 usb_owner;
@@ -47,7 +32,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    unsigned int          opened;    /* files and directories open */
    bool                  nospc;     /* the MTD refused with ENOSPC: no room for a
                                      * change */
-@@ -491,57 +504,162 @@
+@@ -491,57 +496,148 @@
      sieffs_time(time);
  }
  
@@ -118,9 +103,6 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +
 +int usb_volume_claim(FAR const char *path, bool claim)
 +{
-+#ifdef CONFIG_PMB887X_SGOLD_FULL
-+  return -ENODEV;
-+#else
 +  FAR struct sieffs_mountpt_s *fs;
 +  FAR struct inode *node;
 +  pid_t self = nxsched_gettid();
@@ -158,30 +140,20 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +  nxmutex_unlock(&fs->lock);
 +  inode_release(node);
 +  return ret;
-+#endif
 +}
 +
 +/* Whether the caller's changes have to leave the owner's view as it is. */
 +
 +static bool usb_shared(FAR struct sieffs_mountpt_s *fs)
 +{
-+#ifdef CONFIG_PMB887X_SGOLD_FULL
-+  return false;
-+#else
 +  return fs->usb_owner && fs->usb_owner != nxsched_gettid();
-+#endif
 +}
 +
 +static bool usb_owned(FAR struct sieffs_mountpt_s *fs)
 +{
-+#ifdef CONFIG_PMB887X_SGOLD_FULL
-+  return false;
-+#else
 +  return fs->usb_owner == nxsched_gettid();
-+#endif
 +}
 +
-+#ifndef CONFIG_PMB887X_SGOLD_FULL
 +int usb_volume_apply(FAR const char *mount, enum usb_change change,
 +                     FAR const char *from, FAR const char *path)
 +{
@@ -233,14 +205,13 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +  inode_release(node);
 +  return ret;
 +}
-+#endif
 +
 +/* For housekeeping, which would only slow the USB transfers down. */
 +
  static int sieffs_access(FAR struct sieffs_mountpt_s *fs)
  {
    int ret = nxmutex_lock(&fs->lock);
-@@ -646,7 +764,7 @@
+@@ -646,7 +742,7 @@
      }
  
    sieffs_path(path, relpath);
@@ -249,7 +220,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        fs_heap_free(sf->piece);
-@@ -655,7 +773,20 @@
+@@ -655,7 +751,20 @@
      }
  
    sieffs_clock(fs);
@@ -271,21 +242,19 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret == OK)
      {
        fs->opened++;
-@@ -700,6 +831,13 @@
+@@ -700,6 +809,11 @@
    if (last)
      {
        ret = sieffs_errno(fs, sieffs_close(&sf->file));
-+#ifndef CONFIG_PMB887X_SGOLD_FULL
 +      if (sf->usb != NULL)
 +        {
 +          usb_snapshot_close(&fs->usb, sf->usb);
 +        }
-+#endif
 +
        fs->writers -= sf->piece != NULL;
        fs->opened--;
      }
-@@ -726,12 +864,18 @@
+@@ -726,12 +840,18 @@
    FAR struct sieffs_file_s *sf = filep->f_priv;
    ssize_t ret;
  
@@ -305,7 +274,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    sf->file.pos = filep->f_pos;
    ret = sieffs_read(&sf->file, buffer, buflen);
    if (ret > 0)
-@@ -768,7 +912,13 @@
+@@ -768,7 +888,13 @@
      }
  
    sf->file.pos = filep->f_pos;
@@ -320,7 +289,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret > 0)
      {
        filep->f_pos = sf->file.pos;
-@@ -789,7 +939,7 @@
+@@ -789,7 +915,7 @@
    FAR struct sieffs_file_s *sf = filep->f_priv;
    int ret;
  
@@ -329,7 +298,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -830,7 +980,14 @@
+@@ -830,7 +956,14 @@
      }
  
    sieffs_clock(fs);
@@ -345,7 +314,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    nxmutex_unlock(&fs->lock);
    return ret;
  }
-@@ -940,7 +1097,7 @@
+@@ -940,7 +1073,7 @@
      }
  
    sieffs_path(sd->path, relpath);
@@ -354,7 +323,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        fs_heap_free(sd);
-@@ -998,13 +1155,19 @@
+@@ -998,13 +1131,19 @@
    sieffs_dirent_t de;
    int ret;
  
@@ -376,7 +345,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    nxmutex_unlock(&fs->lock);
    if (ret < 0)
      {
-@@ -1021,8 +1184,8 @@
+@@ -1021,8 +1160,8 @@
    return OK;
  }
  
@@ -387,7 +356,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
   * again for each. A path is found by the hash its entry holds, so only an
   * entry with another hash than its name's can be one no path leads to:
   * its type is DTYPE_UNKNOWN. Returns 1, 0 at the end, or a negated errno.
-@@ -1052,7 +1215,7 @@
+@@ -1052,7 +1191,7 @@
        sd->base.fd_root->u.i_mops == &g_sieffs_operations)
      {
        fs  = sd->base.fd_root->i_private;
@@ -396,7 +365,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
      }
  
    if (ret < 0)
-@@ -1061,7 +1224,18 @@
+@@ -1061,7 +1200,18 @@
        return ret;
      }
  
@@ -416,7 +385,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret > 0)
      {
        strlcpy(entry->d_name, de.name, sizeof(entry->d_name));
-@@ -1105,7 +1279,7 @@
+@@ -1105,7 +1255,7 @@
    sieffs_dir_t again;
    int ret;
  
@@ -425,7 +394,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    if (ret < 0)
      {
        return ret;
-@@ -1552,39 +1726,45 @@
+@@ -1552,39 +1702,45 @@
  
  static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
                           CODE int (*op)(FAR sieffs_volume_t *,
@@ -458,7 +427,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  {
 -  return sieffs_nameop(mountpt, relpath, sieffs_unlink);
 +  return sieffs_nameop(mountpt, relpath, sieffs_unlink,
-+                       USB_SNAPSHOT(usb_snapshot_unlink));
++                       usb_snapshot_unlink);
  }
  
  static int sieffs_vfs_mkdir(FAR struct inode *mountpt, FAR const char *relpath,
@@ -466,18 +435,18 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
  {
 -  return sieffs_nameop(mountpt, relpath, sieffs_mkdir);
 +  return sieffs_nameop(mountpt, relpath, sieffs_mkdir,
-+                       USB_SNAPSHOT(usb_snapshot_mkdir));
++                       usb_snapshot_mkdir);
  }
  
  static int sieffs_vfs_rmdir(FAR struct inode *mountpt, FAR const char *relpath)
  {
 -  return sieffs_nameop(mountpt, relpath, sieffs_rmdir);
 +  return sieffs_nameop(mountpt, relpath, sieffs_rmdir,
-+                       USB_SNAPSHOT(usb_snapshot_rmdir));
++                       usb_snapshot_rmdir);
  }
  
  /****************************************************************************
-@@ -1602,14 +1782,16 @@
+@@ -1602,14 +1758,16 @@
  
    sieffs_path(old, oldrelpath);
    sieffs_path(new, newrelpath);
@@ -496,7 +465,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
    nxmutex_unlock(&fs->lock);
    return ret;
  }
-@@ -1671,7 +1853,7 @@
+@@ -1671,7 +1829,7 @@
      }
  
    sieffs_path(path, relpath);

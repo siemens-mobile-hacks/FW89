@@ -1,4 +1,4 @@
-# EL71, E71, S75 and S68 Bluetooth UART
+# Bluetooth UART
 
 FW89's UART driver for the Bluetooth controller, its sleep protocol, and the DSP path that feeds
 wireless audio. User-visible behaviour and tests are in [../bluetooth.md](../bluetooth.md).
@@ -6,8 +6,9 @@ wireless audio. User-visible behaviour and tests are in [../bluetooth.md](../blu
 The driver in `hal/src/usart/bt_uart.c` serves the EL71, the E71, the S75 and
 the S68, which have the same BRF6150 wiring
 ([board-e71.md](board-e71.md) facts 6-9, [board-s75.md](board-s75.md) facts
-40-41, [board-s68.md](board-s68.md) fact 57). Other boards get `-ENODEV`. It is
-built into both SGOLD2 images (`FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75`). One service thread owns the port
+40-41, [board-s68.md](board-s68.md) fact 57), and the SGOLD phones with a BlueMoon
+([below](#the-sgold-phones)). Boards without a controller (`bluetooth` in the board table,
+`FW89_BT_NONE`) get `-ENODEV`. One service thread owns the port
 from `platform_bt_open()` through `platform_bt_close()`. H4 framing and
 the initial HCI Reset command belong to that thread.
 
@@ -46,7 +47,42 @@ FW89 starts plain H4 at 115200 on both boards and then requests 1625000. It work
 the S68 is unverified. The local names are `FW89 S75` and `FW89 S68`. The stock's activation writes
 OUTPORT `0x06` on these phones too; an idle trace shows only `0x02`.
 
+## The SGOLD phones
+
+The S66, S65, SP65, CX75, M75 and SK65 have Infineon's PMB8761 BlueMoon on USART1, the other PMB8875
+phones no controller: there Settings has no Bluetooth row and nothing below runs. The board table says
+which (`tools/boardgen/r65_stock.py`, `R65_BLUEMOON`).
+
+- `bt_uart.c` has its own `setup()`, `teardown()`, `hold_controller()` and `release_controller()` for it:
+  the stocks' register writes in their order. Everything else (rings, interrupts, faults) is shared. There
+  is no HCILL, no CTS wait and no DMA; TXD is the pad USART1_TXD (GPIO 17).
+- `services/bluetooth/src/bluemoon.c` gives the chip the phone's own configuration, five tries in all, and
+  sends the stock's tuning after the first HCI Reset. The record is EELITE 218, read by
+  `platform_bt_bluemoon()`; it holds the phone's address and is never logged. The rate is the record's
+  (460800 on every dump at hand), so Settings doesn't offer another.
+- The start of every phone holds the chip in reset (58=02 in the PMIC's start image,
+  [sgold-board-facts.md](sgold-board-facts.md) fact 42) and its wake-up line low
+  (`hal_sgold_bluetooth_hold()`), as the stocks do, whether Bluetooth is used or not.
+- From there on the service is the same as on the SGOLD2 phones.
+
+What each stock does, how FW89 was compared with it and the differences on purpose are in
+[BlueMoon transport](bluetooth-stock.md#bluemoon-transport). It has run only against the controller that
+`tools/emu/bluemoon_peer.py` plays ([emu-gaps](../emu-gaps/2026-12-26-bluemoon-controller.md)).
+
+**To test on a phone** (each of the six; no earlier step is needed for the next):
+
+1. Settings → Bluetooth → on. The log has `bluetooth: bluemoon version=0x… baud=460800 configured`, then
+   `controller ready`. A failure says `bluemoon step=… error=…`; `bt: dump` lines follow with the registers.
+2. Search from a computer: `FW89 <model>` is there. Pair, browse Data, send a file of 1 MB both ways.
+3. Off and on again ten times, and switch the phone off with Bluetooth on: the next start works.
+4. With Bluetooth off overnight the battery lasts as long as before (the chip is held in reset).
+
+Not proven on any phone: how the real chip answers. Not proven at all: the eleven tuning commands, sent
+only to a chip of LMP subversion 750, and `FC26`; both come from the stock's code (`A1076BE4`).
+
 ## Operation and limits
+
+This is the BRF6150's side.
 
 Before the reset pulse the driver routes GPIO 61 (DSPIN0) to the CGU's
 CLK32 output (ALT1) and sets `CGU_CON2.CLK32K_EN`, as stock does. Both stay

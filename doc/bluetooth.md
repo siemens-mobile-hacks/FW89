@@ -1,7 +1,9 @@
-# Bluetooth on the EL71, E71, S75 and S68
+# Bluetooth
 
 What Bluetooth does in FW89 for the user, how to use it from a PC or an Android phone, and how to
-test it in the emulator. All four boards have a BRF6150 on USART1.
+test it in the emulator. The EL71, E71, S75 and S68 have a BRF6150 on USART1; of the SGOLD phones the
+S66, S65, SP65, CX75, M75 and SK65 have Infineon's BlueMoon there. Everything above the controller is
+the same on all ten. The other SGOLD phones have no Bluetooth, and FW89 shows none of it on them.
 
 The UART driver, controller sleep and the DSP audio path are in [hw/bluetooth.md](hw/bluetooth.md);
 the stock firmware's controller set-up, power management and SDP records in
@@ -9,7 +11,7 @@ the stock firmware's controller set-up, power management and SDP records in
 
 **Test status on phones.** EL71: the controller and PAN with an Android phone work. S75: file
 transfer, Gamepad, PAN in both directions and PC audio were exercised with a PC. Headphone playback
-needs a retest. E71 and S68 are untested. Everything else below was tested in the emulator only.
+needs a retest. E71, S68 and the six SGOLD phones are untested. Everything else below was tested in the emulator only.
 
 Each start logs `bluetooth: controller ready …` or `bluetooth: start failed … step=… error=…` in
 `dmesg.log`.
@@ -186,6 +188,18 @@ routes.
   `bluetooth: SBC bitpool N, step N, queued N, sent N and waited N of N ms`. A link that stands still
   for the time of a full queue drops that sound; the player pauses only after ten in a row. The AAC
   encoder stays loaded meanwhile, and the sound is whole again about a second after the link is back.
+- **On the SGOLD phones** the ARM decodes, resamples and encodes at 104 MHz. With the emulator's memory
+  timing on the S66, in % of the CPU:
+
+  | File and link | Decoder | Bluetooth | All | |
+  |---|---:|---:|---:|---|
+  | MP3 44.1 kHz, SBC 44.1 kHz | 32 | 28 | 80–84 | no gap in 45 s |
+  | WAV 44.1 kHz, SBC 48 kHz | 28 | 30 | 76–80 | no gap in 60 s |
+  | MP3 44.1 kHz, encoded to AAC | 35 | 46 | 100 | no gap in 45 s, but a key took up to 3.4 s |
+  | MP3 48 kHz, SBC 44.1 kHz | 55 | 25 | 100 | breaks off: 93 % of real time |
+
+  So leave the codec on Automatic or SBC there; Automatic takes AAC only for tracks whose own frames can
+  be sent.
 - **AVRCP** 1.4 over AVCTP 1.3, with a service record for each role: target for Play, Pause, Stop, Next, Previous
   and volume, controller for the headset's absolute volume. Next and Previous use the Music queue. The
   headset gets the play status and its changes (AVRCP 1.3's questions are logged as `bluetooth: headset asks
@@ -357,6 +371,8 @@ and radio:
 | `--audio sbc`, `--audio aac` | The PC starts: RTP sequence, timestamps, decoded tone, reconnect |
 | `--audio headphones-sbc`, `--audio headphones-aac` | The phone starts: SBC, or SBC refused and AAC |
 
+`--memory-timing` makes the memory as slow as the phone's.
+
 More options for the audio cases:
 
 - `--sustained` plays a minute, `--play-seconds N` longer. The receiver decodes with FFmpeg and the
@@ -388,5 +404,6 @@ sender (`--flash IMAGE` for another image). `scripts/check.sh` has rows `bluetoo
   time, or 85 % at the full clock. A 48 kHz link for such a file would go the direct way; it needs
   the stream to be set up again between tracks.
 - Bluetooth voice (HFP and the PCM path) isn't implemented.
-- SGOLD phones have a BlueMoon controller, which FW89 doesn't drive.
+- The BlueMoon has not run on a phone with FW89
+  ([hw/bluetooth.md](hw/bluetooth.md#the-sgold-phones) says what its log must show).
 - A complete graphical KDE session (Dolphin) and AAC with PipeWire are untested.

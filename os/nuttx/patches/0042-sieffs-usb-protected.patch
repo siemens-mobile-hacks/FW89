@@ -12,8 +12,8 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 --- a/fs/sieffs/sieffs_vfs.c
 +++ b/fs/sieffs/sieffs_vfs.c
 @@ -828,7 +828,8 @@
+ }
  
- #ifndef CONFIG_PMB887X_SGOLD_FULL
  int usb_volume_apply(FAR const char *mount, enum usb_change change,
 -                     FAR const char *from, FAR const char *path)
 +                     unsigned flags, FAR const char *from,
