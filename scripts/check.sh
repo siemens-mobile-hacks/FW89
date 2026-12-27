@@ -707,6 +707,13 @@ emu_tests() {
 				--loads quiet --seconds 10 --check-filters --air 0,5
 		fi
 	done
+	# A tone while the GPRS attach takes the DSP and the song goes on through the ARM: no click, no
+	# sample lost or played twice.
+	if bt_opted playback-handover; then
+		emu_test playback-handover 'el71 s75' '^(mp3|aac|air|FAIL|playback)' \
+			test/emu/playback_test.py --no-build --output sbc --kinds mp3,aac --handover --gsm on \
+			--seconds 30 --air 0,0
+	fi
 	# Standing still for 3 s while flash is written: whole again within 1.5 s.
 	if bt_opted playback-stop; then
 		emu_test playback-stop el71 '^(mp3|air|FAIL|playback)' \

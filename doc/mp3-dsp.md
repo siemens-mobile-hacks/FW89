@@ -138,7 +138,9 @@ flat or that the DSP can run ([below](#direct-equalizer)), no beep pending and a
 - **Leaving it.** An unsupported EQ, a beep (not the key click, which is the PMIC's), a busy DSP
   (below) or a DSP error moves the playing track to the ARM path: a seek to the current position
   in the other mode, to the frame. The up to 127 frames the DSP holds for a headset's next SBC frame
-  are taken back and played by the ARM (`dsp_pcm_bt_left()`). Tracks opened later go direct again if the conditions hold; after an error,
+  are taken back and played by the ARM (`dsp_pcm_bt_left()`). Its SBC analysis starts from the 72
+  frames before them ([hw/bluetooth.md](hw/bluetooth.md#dsp-path-for-headset-playback)). Tracks
+  opened later go direct again if the conditions hold; after an error,
   only once a track is opened by hand. During the last seconds of a track the decoder is already
   on the next one. A busy DSP or an error then takes it back to the track that plays, and the next
   one starts over; an EQ waits for the next track, and a beep is dropped. If the track can't go on,
@@ -167,6 +169,8 @@ frames, 25 ms at 44.1 kHz).
 
 Over Bluetooth the output starts again after the seek. The headset has up to 250 ms of sound
 ([audiod.md](audiod.md)) and plays on meanwhile; if that isn't enough, the log's `gaps=` counts it.
+`playback_test.py --output sbc --handover --gsm on` follows a tone through a GPRS attach: the headset
+gets every sample once, at one level.
 
 **Known limitation** of direct output on the phone's own outputs, which is off by default (mode 4): a
 gap of about 31 ms when a packet channel starts (10 ms in the emulator's 32 kHz pipeline test). It fails the audiod test's correlation check when a PDCH

@@ -807,7 +807,8 @@ interpolation phases.
 | 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
 
 - **Emulator, under load** (`test/emu/playback_test.py`, "Playback under load"): check.sh's `playback`,
-  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac` and `playback-stop`.
+  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac`, `playback-stop` and
+  `playback-handover`.
 - **Emulator, CPU** (`test/emu/bt_cpu_bench.py`): the threads' share for each codec, wired, over SBC
   and AAC, and with `--profile` the functions.
 
