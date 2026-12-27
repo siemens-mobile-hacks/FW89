@@ -800,13 +800,14 @@ def check_sgold(a, base, name):
                      r'info written'):
             if not phone.wait_after(0, what, 30):
                 failures.append(f'first start: no "{what}"')
-        # A reset leaves the PMIC and its register alone: the same turn-off isn't recorded again.
+        # The monitor's reset is a power-on for the PMIC too: no reason left, nothing to record. A real
+        # restart is sgold_restart.py's.
         from sgold_shell import monitor
         start = phone.size()
         monitor(name, 'system_reset')
-        if not phone.wait_after(start, r'logs: EXIT 0 crashes copied, turn-off \S+ not '
-                                r'recorded after a restart \(\S+\), firmware info unchanged', 120):
-            failures.append('reset: no turn-off "not recorded after a restart"')
+        if not phone.wait_after(start, r'logs: EXIT 0 crashes copied, turn-off No_Reason_Stored not '
+                                r'recorded \(\S+\), firmware info unchanged', 120):
+            failures.append('reset: the turn-off is not "not recorded"')
         phone.wait_after(start, READY, 120)
         emu_ok('wait', name, '--seconds', 4)
         first = Exit(a.board, sg_cycle(a, name, 0))
