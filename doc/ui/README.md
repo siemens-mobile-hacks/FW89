@@ -1061,8 +1061,10 @@ From left to right:
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - on the EL71, the battery percentage;
-- the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
-  charging. On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
+- the battery, drawn on the pixel grid (`ui/chrome/chrome.c`): filled in proportion to the charge, a step
+  per pixel of its inside (13 on the EL71, 9 on 132 × 176), empty only at 0 % and full only from 95 %. Red at
+  20 % and below; green with a bolt beside it while charging, the level still shown. An icon pack that has
+  battery icons shows its own instead, which know five levels (10, 25, 50, 80 %). On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
   charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"

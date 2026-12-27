@@ -706,24 +706,36 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size) {
 		a->status = status;
 }
 
+static struct ui_image *icon_picture(unsigned icon, bool status, unsigned max) {
+	struct ui_image *im = NULL;
+	char key[64];
+	icon &= ~(unsigned)FW89_ICON_FILL;
+	if (icon >= sizeof(icon_names) / sizeof(icon_names[0]))
+		return NULL;
+	if (status) {
+		snprintf(key, sizeof(key), "status.%s", icon_names[icon]);
+		im = find(FW89_ICONS_STATUS, key, "", max);
+	}
+	if (!im) {
+		snprintf(key, sizeof(key), "system.%s", icon_names[icon]);
+		im = find(FW89_ICONS_SYSTEM, key, "", max);
+	}
+	return im;
+}
+
+bool ui_icon_in_pack(unsigned icon, enum ui_icon_size size) {
+	struct ui_image *im = icon_picture(
+	        icon, size == UI_IS_STATUS && G[FW89_ICONS_STATUS].c.n, (unsigned)ui_icon_art_px(size));
+	ui_image_release(im);
+	return im != NULL;
+}
+
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon) {
 	struct art *a = art_of(label);
 	if (!a)
 		return false;
 	struct ui_image *old = a->im;
-	a->im = NULL;
-	icon &= ~(unsigned)FW89_ICON_FILL;
-	if (icon < sizeof(icon_names) / sizeof(icon_names[0])) {
-		char key[64];
-		if (a->status) {
-			snprintf(key, sizeof(key), "status.%s", icon_names[icon]);
-			a->im = find(FW89_ICONS_STATUS, key, "", a->max);
-		}
-		if (!a->im) {
-			snprintf(key, sizeof(key), "system.%s", icon_names[icon]);
-			a->im = find(FW89_ICONS_SYSTEM, key, "", a->max);
-		}
-	}
+	a->im = icon_picture(icon, a->status, a->max);
 	if (a->im && a->im->dsc.header.w > lv_obj_get_style_width(label, 0))
 		lv_obj_set_size(label, a->im->dsc.header.w, a->im->dsc.header.w);
 	if (a->im != old)

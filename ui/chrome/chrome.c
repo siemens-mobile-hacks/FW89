@@ -13,6 +13,54 @@
 #include "ui/core.h"
 #include "ui/sounds.h"
 
+/* The battery (doc/ui/README.md, "Status bar"): a pack's picture for the level, or FW89's own drawn on the
+ * pixel grid, filled in proportion to the charge, with a bolt beside it while it charges. */
+
+#define BATTERY_LOW_PCT 20 /* in the critical colour up to here */
+
+enum {
+	BATTERY_W = UI_DENSITY_COMPACT ? 13 : 17,
+	BATTERY_H = UI_DENSITY_COMPACT ? 8 : 10,
+	BATTERY_NUB_W = UI_DENSITY_COMPACT ? 1 : 2,
+	BATTERY_NUB_H = 4,
+	BATTERY_FILL_W = BATTERY_W - 4, /* a line around it and a gap: a step per pixel */
+	BOLT_W = UI_DENSITY_COMPACT ? 4 : 5,
+	BOLT_H = 8,
+	BOLT_GAP = 1
+};
+static const uint8_t bolt[BOLT_H] = { /* its rows, the leftmost pixel in bit BOLT_W - 1 */
+#if UI_DENSITY_COMPACT
+        0x1, 0x2, 0x6, 0xE, 0x7, 0x6, 0x4, 0x8
+#else
+        0x01, 0x03, 0x06, 0x0F, 0x1E, 0x0C, 0x18, 0x10
+#endif
+};
+
+static enum ui_color battery_color(void) {
+	return ui_status.charging                      ? UI_C_SEMANTIC_SUCCESS
+	       : ui_status.battery <= BATTERY_LOW_PCT ? UI_C_STATUSBAR_CRITICAL
+	                                               : UI_C_STATUSBAR_FOREGROUND;
+}
+
+/* The icon packs' names for the level. */
+static uint16_t battery_icon(void) {
+	uint8_t b = ui_status.battery;
+	return ui_status.charging ? FW89_ICON_BATTERY_CHARGING
+	       : b <= 10          ? FW89_ICON_BATTERY_WARNING
+	       : b <= 25          ? FW89_ICON_BATTERY_LOW
+	       : b <= 50          ? FW89_ICON_BATTERY_MEDIUM
+	       : b <= 80          ? FW89_ICON_BATTERY_HIGH
+	                          : FW89_ICON_BATTERY_FULL;
+}
+
+/* The columns that are filled: none only at 0 %, all of them only from 95 %. */
+static int32_t battery_fill(unsigned pct) {
+	int32_t w = (int32_t)(pct * BATTERY_FILL_W + 50) / 100;
+	if (!w && pct)
+		return 1;
+	return w >= BATTERY_FILL_W && pct < 95 ? BATTERY_FILL_W - 1 : LV_MIN(w, BATTERY_FILL_W);
+}
+
 static void pixels(lv_event_t *e, const lv_draw_rect_dsc_t *d, int32_t x, int32_t y, int32_t w, int32_t h) {
 	lv_area_t a;
 	if (w <= 0 || h <= 0)
@@ -37,26 +85,48 @@ static void pixel_paint(lv_event_t *e, lv_draw_rect_dsc_t *d) {
 	d->bg_color = lv_obj_get_style_text_color(lv_event_get_current_target_obj(e), 0);
 }
 
-static uint16_t battery_icon(enum ui_color *c) {
-	uint8_t b = ui_status.battery;
-	*c = UI_C_STATUSBAR_FOREGROUND;
-	if (ui_status.charging) {
-		*c = UI_C_SEMANTIC_SUCCESS;
-		return FW89_ICON_BATTERY_CHARGING | FW89_ICON_FILL;
+static void battery_draw(lv_event_t *e) {
+	lv_draw_rect_dsc_t d;
+	const unsigned state = (unsigned)(uintptr_t)lv_event_get_user_data(e);
+	const bool charging = state & 0x100;
+	const unsigned pct = state & 0xFF;
+	int32_t x = 0;
+	pixel_paint(e, &d);
+	if (charging) {
+		for (int32_t row = 0; row < BOLT_H; row++)
+			for (int32_t col = 0; col < BOLT_W; col++)
+				if (bolt[row] >> (BOLT_W - 1 - col) & 1)
+					pixels(e, &d, col, (BATTERY_H - BOLT_H) / 2 + row, 1, 1);
+		x = BOLT_W + BOLT_GAP;
 	}
-	if (b == FW89_BATTERY_UNKNOWN)
-		return FW89_ICON_NONE;
-	if (b <= 10) {
-		*c = UI_C_STATUSBAR_CRITICAL;
-		return FW89_ICON_BATTERY_WARNING | FW89_ICON_FILL;
+	outline(e, &d, x, 0, BATTERY_W, BATTERY_H);
+	pixels(e, &d, x + BATTERY_W, (BATTERY_H - BATTERY_NUB_H) / 2, BATTERY_NUB_W, BATTERY_NUB_H);
+	if (pct != FW89_BATTERY_UNKNOWN)
+		pixels(e, &d, x + 2, 2, battery_fill(pct), BATTERY_H - 4);
+}
+
+static bool battery_shown(void) {
+	return ui_status.charging || ui_status.battery != FW89_BATTERY_UNKNOWN;
+}
+
+static int32_t battery_width(void) {
+	return ui_icon_in_pack(battery_icon(), UI_IS_STATUS)
+	               ? ui_icon_art_px(UI_IS_STATUS)
+	               : BATTERY_W + BATTERY_NUB_W + (ui_status.charging ? BOLT_W + BOLT_GAP : 0);
+}
+
+static void battery(lv_obj_t *bar) {
+	if (ui_icon_in_pack(battery_icon(), UI_IS_STATUS)) {
+		ui_icon(bar, battery_icon() | FW89_ICON_FILL, UI_IS_STATUS,
+		        ui_status.charging || ui_status.battery <= 10 ? battery_color()
+		                                                       : UI_C_STATUSBAR_FOREGROUND);
+		return;
 	}
-	if (b <= 25)
-		return FW89_ICON_BATTERY_LOW | FW89_ICON_FILL;
-	if (b <= 50)
-		return FW89_ICON_BATTERY_MEDIUM | FW89_ICON_FILL;
-	if (b <= 80)
-		return FW89_ICON_BATTERY_HIGH | FW89_ICON_FILL;
-	return FW89_ICON_BATTERY_FULL | FW89_ICON_FILL;
+	lv_obj_t *o = ui_box(bar);
+	lv_obj_set_size(o, battery_width(), BATTERY_H);
+	ui_set_text_color(o, battery_color(), LV_OPA_COVER);
+	lv_obj_add_event_cb(o, battery_draw, LV_EVENT_DRAW_MAIN,
+	        (void *)(uintptr_t)(ui_status.battery | (ui_status.charging ? 0x100u : 0)));
 }
 
 void ui_clock_text(char *buf, size_t len) {
@@ -364,8 +434,6 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	uint16_t profile = ui_profile_icon();
 	bool alarm = ui_alarm_set();
 	bool message = ui_status.message || ui_status.message_full;
-	enum ui_color bc;
-	uint16_t bi = battery_icon(&bc);
 	if (message)
 		ui_icon(bar, FW89_ICON_ENVELOPE_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS,
 		        ui_status.message_full ? UI_C_STATUSBAR_CRITICAL : UI_C_STATUSBAR_FOREGROUND);
@@ -380,14 +448,16 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 	used += ui_icon_art_px(UI_IS_STATUS) *
 	        ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + ui_status.usb +
-	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE) + (bi != FW89_ICON_NONE));
+	         ui_status.voicemail + message + alarm + (profile != FW89_ICON_NONE));
+	if (battery_shown())
+		used += battery_width();
 	if (!UI_DENSITY_COMPACT && ui_status.battery != FW89_BATTERY_UNKNOWN) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_STATUSBAR_FOREGROUND, buf);
 		used += text_w(UI_T_CAPTION_STRONG, buf);
 	}
-	if (bi != FW89_ICON_NONE)
-		ui_icon(bar, bi, UI_IS_STATUS, bc);
+	if (battery_shown())
+		battery(bar);
 	if (!label)
 		return;
 	int32_t width = stats_width(bar, used);
