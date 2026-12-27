@@ -109,7 +109,7 @@ class Phone:
     def reached(self, data, what):
         """A loader without the phone's key gets in."""
         self.flash.write_bytes(data)
-        text = bootsvc_test.keyless_boot(self.name, self.flash, self.board)
+        text = bootsvc_test.answered_boot(self.name, self.flash, self.board)
         require(text is not None and 'Preloader ready' in text and bootsvc_test.CUT in text,
                 f'{what}: the keyless loader got no answer: {text and text[-200:]}')
 
