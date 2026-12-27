@@ -399,6 +399,29 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_PULSE_BASE_MS  10000u  /* ... then off for (this / duty - 100) ms in whole ticks */
 #define CHARGE_PULSE_ROW_MS   100     /* the row's pulse length, P+0x40 (fact 55) */
 #define CHARGE_OS_TICK_US     4615    /* the stock's OS tick, 60/13 ms, as the stock rounds it */
+/*
+ * The steady path (D206, doc/powerd.md "The steady path"; the EL71 form): the end of every charge,
+ * where the stock stays on its pulses of the PMIC's own current, whose peak reaches the in-pulse
+ * limit long before the battery is full. A programmed current without pulses, by the stock's rule
+ * for a USB supply (fact 37's stepped path with class 2's 400 and 100 mA): code 4, above
+ * CHARGE_OFF_MV one step less, off from code 2.
+ */
+#define CHARGE_STEADY_MA       400
+#define CHARGE_STEADY_STEP_MA  100
+#define CHARGE_STEADY_LOW_MA   200  /* code 2, 150 mA: the last step, and the probe's first */
+#define CHARGE_STEADY_START_MV 3900 /* a start with the battery at or above this has no pulses */
+/* The probe, once a plug-in: L at no current, at code 2 and at code 4, a check each. If the PMIC
+   limits the current, the second step raises L by 250/400 of the whole lift, by next to nothing if
+   it doesn't. */
+#define CHARGE_PROBE_MIN_MV 100 /* a smaller lift: a weak charger or none, nothing to limit */
+#define CHARGE_PROBE_PART   4   /* limited: the second step gives at least 1/4 of the lift */
+/* An end that isn't worth starting again after (no round a minute): the battery at rest below
+   CHARGE_RESTART_MV within CHARGE_FUTILE_FULL_TICKS checks after a charge shorter than
+   CHARGE_FUTILE_TICKS, or with the current found unlimited. The next start waits until it has
+   fallen by CHARGE_FUTILE_DROP_MV more. */
+#define CHARGE_FUTILE_TICKS      60u
+#define CHARGE_FUTILE_FULL_TICKS 12u
+#define CHARGE_FUTILE_DROP_MV    80
 /* FW89's own: how old a temperature may be (D98). */
 #define CHARGE_TEMP_MAX_AGE_MS (2u * CHARGE_TICK_MS)
 
@@ -514,6 +537,15 @@ struct charge {
 	unsigned int ceiling;    /* the regulator's ceiling: set at the start, then only lowered */
 	int duty;                /* the pulsed path's duty, 0-100 */
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
+	unsigned int full_ticks; /* checks since the charge ended */
+	int restart;             /* full: charge again below this instead of CHARGE_RESTART_MV; 0 */
+	struct charge_probe {    /* the steady path's, kept to the next plug-in */
+		uint8_t stage;       /* what the coming check measures: 1 no current, 2 code 2, 3 code 4,
+		                        4 code 2 again; 0 nothing */
+		bool limited;        /* the PMIC keeps to the programmed current */
+		bool unlimited;      /* it doesn't: no steady path before the next plug-in */
+		int rest, low, top;  /* L at each */
+	} probe;
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */
 		unsigned int samples, in_pulse, bursts, q;
 		uint32_t rest_min; /* CHARGE_REST_NONE: no pulse before any reading */
@@ -537,6 +569,8 @@ struct charge {
  * the estimate stands still at the resting voltage's level.
  */
 #define DISPLAY_LIFT_MV        200 /* L over the resting voltage while charging (E71 log) */
+/* The same on the steady path: what the probe measured, for the current that flows; else 200. */
+int charge_lift_mv(const struct charge *c);
 #define DISPLAY_TAPER_PCT      90
 #define DISPLAY_MAX_PCT        99
 #define DISPLAY_RATE_M_PER_MIN 2000 /* 0.001 % a minute at duty 100: 2 %/min, 1.2 C */
@@ -639,6 +673,8 @@ struct charge_report {
 	uint32_t since;
 	unsigned seen, seen_peaks; /* a bit per state and per peak kind logged this period */
 	uint8_t state, reason;     /* the last logged or passed over */
+	uint8_t path;              /* the last seen ... */
+	unsigned current;          /* ... and its current */
 	int ret;
 	unsigned checks, changes, peaks; /* this period's */
 	int high, low;                   /* its highest H and lowest L, -1 none */
@@ -648,6 +684,7 @@ enum {
 	CHARGE_REPORT_DETAIL = 1u << 1, /* with the timer's and the step's: something is wrong */
 	CHARGE_REPORT_PEAK = 1u << 2,
 	CHARGE_REPORT_SUM = 1u << 3, /* the period's line, then charge_report_next() */
+	CHARGE_REPORT_STEP = 1u << 4, /* with the state's: the steady path's current changed */
 };
 /* After every check (CHECK) and every change: what to log, as a bit mask. RET is
    power_charge_request()'s last answer. */

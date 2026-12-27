@@ -628,8 +628,8 @@ for the stock's own:
 | State | Entered | Current | Left |
 |---|---|---|---|
 | none | no supply | 0 | a supply → wait (a wall charger on a supported phone) or inhibited "unsupported" |
-| wait | a charger; full and H < 4000 mV; reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
-| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | tested in this order: the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited; complete → full |
+| wait | a charger; full and H < 4000 mV (or the lower level of "The steady path"); reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
+| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20; L ≥ 3900 → the steady path | the regulator's | tested in this order: the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited; complete → full |
 | full | above | 0 | H < 4000 → wait |
 | inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature, no battery sample since the supply came, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
 | fault | L > 4250 for more than 10 checks; the timeout; a refused or failed write | 0 | only the supply taken out |
@@ -641,6 +641,35 @@ for the stock's own:
 | stepped | the board correction isn't 0 (below 20 or above 40 °C) | 450 mA (code 4) | L < 4100: I + 450, at most the ceiling; L > 4200: I − 450, or 0 when I ≤ 900 | I = 0 |
 | pulsed | else | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
 | on/off | busy, or channel with L < 4100 | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
+| steady (FW89's own, SGOLD2) | another path complete or H > 4280; a start with L ≥ 3900 | 400 mA (code 4) | L > 4200 or H > 4280: I − 100, or 0 when I ≤ 200, and that is the new ceiling; L < 4100: I + 100 | I = 0 |
+
+**The steady path** (D206; `regulate_steady()`). The end of a charge on the EL71, E71, S75 and S68.
+The PMIC's own current lifts the voltage in a pulse by 320 to 480 mV over the resting one at any duty
+([hw/charging.md](hw/charging.md) fact 81), so pulses meet the in-pulse limit at 3.7 to 3.95 V at
+rest. When another path is complete or H passes 4280 mV, the charge goes on with a programmed current
+and PM_CHARGE_UC high throughout: I = 400, 300, 200 mA, which are codes 4, 3 and 2 (400, 300, 150 mA),
+one step down at each check above 4200 mV, off from the last. The numbers are the stock's USB rule
+(facts 30 and 37: 100 mA steps, 4100 and 4200 mV); only the ceiling never rises again, because code 2 is
+50 mA below its step and the current would go to and fro. A charge that starts with the battery at 3900
+mV or more takes this path at once. It lasts to the end of the charge, in a call and on a cold or hot
+board too: it is below the current of every other path and has no pulses. Everything around the
+regulator stays: the temperature window, the deadline and its stretch in a call, the overvoltage guard,
+lost readings, a refused request, and what drives PM_CHARGE_UC low.
+
+- **The probe**, at the first steady stretch of a plug-in, a check each: L with no current, at code 2,
+  at code 4. If the PMIC keeps to the program, the second step gives 250 of 400 parts of the whole lift;
+  if it ignores it, nothing. Under a quarter, and with a lift of 100 mV or more (less is a weak charger),
+  code 2 is measured once more on the way back. Under a quarter again: `powerd: charge steady current
+  NOT limited, ended rest=<mV> code2=<mV> code4=<mV>`, the charge ends, and until the next plug-in the
+  pulses end a charge as before D206. Else `charge steady current limited …`, once a plug-in.
+- **No round a minute:** if H is below 4000 mV within a minute of the end, after a charge of less than 5
+  minutes or with the current not limited, the next start waits until H has fallen 80 mV more (`powerd:
+  charge starts again below <mV>`). After a real end the restart is the stock's, 4000 mV.
+- **Expected** (a model of two batteries, `test_charge.c`): from 13 % the pulses end after 33 min on the
+  S75's battery (3 min on an EL71's), full after about 90 (110) min at 4.14 (4.12) V at rest, H at most
+  4.28 V once and 4.2 V after; three charges in 12 hours with the phone taking 30 mA.
+- The path doesn't depend on the tick's speed (fact 82): it has no pulses, and L, H and the 5 s come from
+  the readings and the system clock.
 
 **The ceiling** is the path's at the start (fact 37). Later a change of path only lowers it: a charge
 begun with the board below 20 or above 40 °C stays at 400 mA to its end, as the stock's, and one whose
@@ -729,15 +758,15 @@ would clear the latch.
   q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
   duty=<before>><after> samples=<n> in-pulse=<n> bursts=<n> rest=<ms> low-rest=<ms>` (the last
   check's step: the cycle's battery samples outside transmit bursts, those of them in a pulse, and
-  those in bursts; rest is the shortest time from a
-  pulse's end to the end of a sampled tick, low-rest the one for L, 0 in a pulse, −1 with no
-  pulse before). Each new code also
-  gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
+  those in bursts; rest is the shortest time from the current's end to the end of a sampled tick,
+  low-rest the one for L, 0 in a pulse or under a steady current, −1 with no current before). Each new
+  code also gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
 - **System log** (`dmesg.log`, D143, `charge_report()`): a full battery's cycle (full, wait, active)
   comes round about once a minute and would fill it. In ten minutes each normal state and each kind
   of peak gets one line, and the ten minutes end with `powerd: charge <s> s: state=<..> checks=<n>
   changes=<n> peaks=<n> high=<highest> low=<lowest> duty=<..> temp=<..> ticks=<n> q=<..>`. A fault,
   a pause and another answer from platform/power are logged at every change, with all three lines.
+  Each step of the steady path's current gets the state's line, about eight in a charge.
   `powerd: battery` comes when the level, the charger or an alert changes.
 - **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`, the state for the user
   ("Full, or only ended"); the log lines above have the state machine's.
@@ -773,7 +802,9 @@ charging log's file (`charge state=… reason=… path=… code=… high= low= t
 be read afterwards with `fw89 powerd charge-log` or from the data drive. A check adds a line too
 when the duty or the state moved or the peak limit acted, else once a minute (D143):
 `check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= bursts= rest= low-rest=
-high= low=`.
+high= low=`. The steady path's steps are `steady code= current= high= low=`; the probe's result, the
+end's verdict and a delayed restart are there as in the system log. A whole charge takes about 50 KiB
+of the log's 128.
 
 ## First charge on hardware
 
@@ -781,7 +812,8 @@ high= low=`.
 reference. See the [open overvoltage issue](hw/charging-overvoltage.md)
 for the evidence needed before resuming.
 
-With a wall charger and no current meter, the comparison is with the stock.
+For the steady path (D206) see "To test on a phone" below. With a wall charger and no current meter, the
+comparison is with the stock.
 1. **Stay with the phone for the whole charge.** Unplug at once if the phone or the battery
    gets warm to the touch, or anything below looks wrong.
 2. Plug in with the phone off (charge-only mode). Press the centre key for the diagnostics.
@@ -803,6 +835,24 @@ With a wall charger and no current meter, the comparison is with the stock.
    stock firmware and once with FW89.
 6. Afterwards, read the history from the diagnostics or `/data/fw89var/logs/powerd-charge.log`
    and send it with the times.
+
+### To test on a phone: the steady path
+
+One charge from a nearly empty battery, someone beside the phone until it is full. On the diagnostics
+(`*#2427#`):
+
+1. Path "pulsed" first. When "highest" comes to about 4280 mV, or at once if the battery is above 3900
+   mV: path "steady", code 0, then 2, then 4, 5 s each.
+2. **Code 4 must stay.** H drops to about 130 mV above the resting voltage (180 on an old EL71 battery),
+   4.0 to 4.1 V. If the state goes to "full" within the half minute, the PMIC ignores the program: the log
+   says "NOT limited". Send the log; the battery stays partly charged and nothing is broken.
+3. Then code 4 for half an hour to an hour, code 3 and code 2 near 4200 mV, "full" after 1.5 to 2 hours in
+   all. Within a minute "Charged" and 100 %.
+4. Leave it plugged in for the night once: a new charge only every few hours, "Charged" throughout.
+
+**Unplug at once** if the phone or the battery gets warm to the touch, if "highest" stays above 4300 mV for
+more than two refreshes, if the screen goes dark by itself with the phone off, or after 3 hours without
+"full". Send `powerd-charge.log`, `powerd-charge.old.log` and `dmesg.log` of the day.
 
 ## Charging log
 
@@ -909,7 +959,10 @@ Debug builds only:
   - fact 15's codes and fact 48's CHARGE_CONTROL bits;
   - the supply's settle time (fact 76, `test_charger_settle`) and a logged check whose peak
     limit doesn't bind;
-  - the S66 form; the in-pulse L and limit; the level shown while charging.
+  - the S66 form; the in-pulse L and limit; the level shown while charging;
+  - the steady path (`test_steady_*`): the owner's readings of 2026-12-26, the steps, the probe with an
+    ignored program, a weak charger and an odd reading, every guard at every step, and whole charges on
+    two modelled batteries, warm, cold, hot, with calls, overnight and with the program ignored.
 - `test/emu/gauge_start.py` (EL71 or E71, in `scripts/check.sh` as `gauge-start`): a start at 2900
   mV set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
   out within milliseconds (not reported), a charger held (reported), then a start at 2900 mV

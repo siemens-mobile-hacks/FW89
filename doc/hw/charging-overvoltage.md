@@ -61,10 +61,11 @@ Both incidents ran in normal mode, where the stock regulates on an in-pulse L an
 In charge-only mode the stock's L is a rested one, so on this battery the stock would hold duty
 95 with H near 4.5 V there too.
 
-FW89 takes L from the stock's 700 ms cycle and H from every cycle since the last check, with an in-pulse L while the radio is on and a
-limit on H that the EL71's stock doesn't have (D121): above 4250 mV in a pulse the duty no longer
-rises, above 4280 it falls. It still samples densely when camped, where the stock converts once per
-paging block.
+FW89 takes L from the stock's 700 ms cycle and H from every cycle since the last check, with an
+in-pulse L while the radio is on and a limit on H that the EL71's stock doesn't have (D121): above
+4250 mV in a pulse the duty no longer rises, above 4280 it falls, and on the SGOLD2 phones a steady
+400 mA takes over there (D206). It still samples densely when camped, where the stock converts once
+per paging block.
 
 ## S68 lost power during charging
 

@@ -33,6 +33,7 @@ endforeach()
 
 add_executable(test_charge test_charge.c "${FW89_ROOT}/services/powerd/src/charge.c"
 	"${FW89_ROOT}/services/powerd/src/amc.c"
+	"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/gauge.c"
 	"${FW89_ROOT}/platform/power/charger_eval.c")
 set_target_properties(test_charge PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_charge PRIVATE "${FW89_ROOT}/platform/include"

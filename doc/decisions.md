@@ -1064,8 +1064,8 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
-above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20. This came from an E71
-the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20; on the SGOLD2 phones the
+pulses end at 4280 and D206 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
 charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
 While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
 near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
@@ -1074,7 +1074,7 @@ alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.m
 
 An end of the charge isn't taken as full until the battery says so at rest. The in-pulse limit (and,
 on a battery with a high resistance, the stock's regulator itself) ends a charge at 60 to 80 %, and
-the charge then starts again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
+the charge then started again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
 with the battery at 3.92 to 3.96 V. Now the first reading at rest decides: from 4100 mV it is full,
 below it the screen says "Charging" at the resting voltage's level through all the rounds, and the
 gauge gets that level instead of 100. The stock shows 100 there. Only the display and the gauge use
@@ -1951,3 +1951,24 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
+
+## D206. SGOLD2 phones end a charge with a steady current, not with pulses
+
+**Decision (owner, 2026-12-26).** The stock pulses the PMIC's own current to the end. The pulses' peak
+stands 320 to 480 mV above the battery's resting voltage whatever the duty, so FW89's in-pulse limit
+(D121) ended charges at 60 to 80 %, and without the limit the peak would reach 4.5 to 4.7 V, where EL71s
+have switched off. So when H passes 4280 mV, the regulator says full, or a charge starts at 3900 mV or
+more, FW89 programs 400 mA without pulses and above 4200 mV goes to 300, 150 and 0: the stock's own rule
+for a USB supply. The current is never above the pulses' own, which the stock uses in the same state;
+its average is, when the stock's regulator has thinned its pulses out (full at duty 20).
+
+Nobody has measured that the PMIC keeps to a programmed current on a wall charger, so each plug-in tests
+it: L with no current, at 150 and at 400 mA. If the second step adds next to nothing, twice, the charge
+ends and the steady path stays off until the next plug-in. The test compares two currents of the same
+charger, not the steady lift with the pulses': a weak charger gives the same current in both and would
+fail that.
+
+An end that leaves the battery below the restart level at once isn't restarted at 4000 mV but 80 mV
+further down, so no fault can bring the round a minute back. In a model of two batteries the charge ends
+at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones keep their regulator. See
+[powerd.md](powerd.md), "The steady path".

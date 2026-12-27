@@ -299,7 +299,8 @@ static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	        .ended = charge_end_rounds(&P.end),
 	        .rest_pct = curve_percent(P.end.rest_mv),
 	        .gauge_pct = b->percent,
-	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - DISPLAY_LIFT_MV) : -1,
+	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - charge_lift_mv(&P.chg))
+	                                    : -1,
 	        .volt_pct = curve_percent(b->mv)};
 	return shown_update(&P.disp, &in, now);
 }
@@ -590,6 +591,9 @@ static void charge_apply(bool changed, bool check) {
 	unsigned what = charge_report(&P.report, &P.chg, P.charge_ret, check, now);
 	if (changed || check)
 		charge_say(what);
+	if (what & CHARGE_REPORT_STEP)
+		charge_log("steady code=%u current=%u high=%d low=%d", P.charge_code, P.chg.current,
+		        P.chg.last_high, P.chg.last_low);
 	if (check && P.chg.step.peak)
 		say_if(what & CHARGE_REPORT_PEAK, "charge peak limit=%s high=%d duty %d>%d",
 		        charge_peak_name(P.chg.step.peak), P.chg.last_high, P.chg.step.duty_before,
@@ -625,6 +629,29 @@ static bool channel_open(void) {
 #endif
 }
 
+/* What a check found out about the charge's end, once each. */
+static void charge_end_say(const struct charge *was, bool ended) {
+	const struct charge *c = &P.chg;
+	const struct charge_probe *p = &c->probe;
+	char line[96];
+	if (p->limited != was->probe.limited || p->unlimited != was->probe.unlimited) {
+		snprintf(line, sizeof(line), "steady current %s rest=%d code2=%d code4=%d",
+		        p->unlimited ? "NOT limited, ended" : "limited", p->rest, p->low, p->top);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (ended) {
+		snprintf(line, sizeof(line), "ended %s rest=%d", P.end.full ? "full" : "early",
+		        P.end.rest_mv);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (c->restart && !was->restart) {
+		say("charge starts again below %d", c->restart);
+		charge_log("starts again below %d", c->restart);
+	}
+}
+
 /* Every CHARGE_TICK_MS while a supply is in: a fresh temperature, then the check. */
 static void charge_check(uint32_t now) {
 	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
@@ -642,11 +669,9 @@ static void charge_check(uint32_t now) {
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
 	in.temp_ok = read_temperature(&in.dk);
+	struct charge was = P.chg;
 	bool changed = charge_tick(&P.chg, &in, now);
-	if (charge_end_tick(&P.end, &P.chg, &in.cycle)) {
-		say("charge ended %s rest=%d", P.end.full ? "full" : "early", P.end.rest_mv);
-		charge_log("ended %s rest=%d", P.end.full ? "full" : "early", P.end.rest_mv);
-	}
+	charge_end_say(&was, charge_end_tick(&P.end, &P.chg, &in.cycle));
 	charge_apply(changed, true);
 	charge_step_log(now);
 	if (P.chg.step.peak) {

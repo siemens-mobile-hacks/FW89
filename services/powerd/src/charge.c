@@ -273,6 +273,82 @@ static bool regulate(struct charge *c, const struct charge_in *in, int high, int
 	}
 }
 
+/* From a check without current: the pulses' voltage goes, and the probe has its first reading.
+   False where the steady path isn't allowed. */
+static bool steady_start(struct charge *c) {
+	if (c->form != CHARGE_FORM_EL71 || c->probe.unlimited)
+		return false;
+	c->path = POWERD_PATH_STEADY;
+	c->ceiling = CHARGE_STEADY_MA;
+	c->current = 0;
+	c->duty = 0;
+	return true;
+}
+
+/* One check of the probe (core.h). True while the next one still belongs to it. */
+static bool steady_probe(struct charge *c, int low) {
+	struct charge_probe *p = &c->probe;
+	switch (p->stage) {
+		case 1:
+			c->current = CHARGE_STEADY_LOW_MA;
+			if (!p->limited)
+				p->rest = low;
+			p->stage = p->limited ? 0 : 2; /* once a plug-in */
+			return true;
+		case 2:
+			p->low = low;
+			if (low > CHARGE_OFF_MV) /* the end already: nothing to judge */
+				return false;
+			c->current = CHARGE_STEADY_MA;
+			p->stage = 3;
+			return true;
+		case 3:
+			p->top = low;
+			break;
+		case 4:
+			p->low = low;
+			break;
+		default:
+			return false;
+	}
+	int lift = p->top - p->rest;
+	p->limited = lift < CHARGE_PROBE_MIN_MV || (p->top - p->low) * CHARGE_PROBE_PART >= lift;
+	if (!p->limited && p->stage == 3) {
+		/* Once more on the way back: the phone's own load may have changed in between. */
+		c->current = CHARGE_STEADY_LOW_MA;
+		p->stage = 4;
+		return true;
+	}
+	p->unlimited = !p->limited;
+	p->stage = 0;
+	return false;
+}
+
+/* Runs to the charge's end, in a call and on a cold or hot board too: its current is below every
+   other path's, and it has no pulses. True when complete. */
+static bool regulate_steady(struct charge *c, int high, int low) {
+	if (c->current == 0) /* the first check, or the one after a pause */
+		c->probe.stage = 1;
+	if (steady_probe(c, low))
+		return false;
+	if (c->probe.unlimited)
+		c->current = 0;
+	else if (low > CHARGE_OFF_MV || high > CHARGE_PEAK_MV)
+		/* Never up again: code 2 is 50 mA below its step, enough to go to and fro. */
+		c->ceiling = c->current =
+		        c->current <= CHARGE_STEADY_LOW_MA ? 0 : c->current - CHARGE_STEADY_STEP_MA;
+	else if (low < CHARGE_ON_MV && c->current < c->ceiling)
+		c->current += CHARGE_STEADY_STEP_MA;
+	return c->current == 0;
+}
+
+int charge_lift_mv(const struct charge *c) {
+	const struct charge_probe *p = &c->probe;
+	if (c->path != POWERD_PATH_STEADY || !p->limited || p->top <= p->rest)
+		return DISPLAY_LIFT_MV;
+	return (p->top - p->rest) * (int)c->current / CHARGE_STEADY_MA;
+}
+
 /* The S66 ends the charge at a pause: its state 9 goes on to 6 and 1, which starts again only
    below the restart voltage (A11C1D78). */
 static bool pause(struct charge *c, uint8_t reason) {
@@ -290,6 +366,7 @@ static bool pause(struct charge *c, uint8_t reason) {
 static bool full(struct charge *c) {
 	stop(c);
 	c->path = POWERD_PATH_NONE;
+	c->full_ticks = 0;
 	return set(c, POWERD_CHARGE_FULL, POWERD_CHARGE_OK);
 }
 
@@ -366,6 +443,9 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 			if (in->dk - CHARGE_TB_OFFSET_DK + CHARGE_START_DK >= CHARGE_TB_MAX_DK)
 				return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_TEMPERATURE);
 			start(c, in, high, low);
+			c->restart = 0;
+			if (low >= CHARGE_STEADY_START_MV)
+				steady_start(c);
 			c->step.duty_after = c->duty;
 			set(c, POWERD_CHARGE_ACTIVE, POWERD_CHARGE_OK);
 			return true;
@@ -373,7 +453,10 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 			c->ticks++;
 			if (in->busy)
 				c->deadline++;
-			bool complete = regulate(c, in, high, low);
+			bool was_steady = c->path == POWERD_PATH_STEADY;
+			bool complete = was_steady ? regulate_steady(c, high, low) : regulate(c, in, high, low);
+			if (!was_steady && (complete || high > CHARGE_PEAK_MV) && steady_start(c))
+				complete = false;
 			c->step.duty_after = c->duty;
 			if (c->ticks >= c->deadline) {
 				if (high > CHARGE_FULL_MV)
@@ -387,7 +470,12 @@ bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now) {
 			return c->current != was_current || c->path != was_path;
 		}
 		case POWERD_CHARGE_FULL:
-			if (high < CHARGE_RESTART_MV)
+			c->full_ticks++;
+			if (c->form == CHARGE_FORM_EL71 && !c->restart && high < CHARGE_RESTART_MV &&
+			        c->full_ticks <= CHARGE_FUTILE_FULL_TICKS &&
+			        (c->ticks < CHARGE_FUTILE_TICKS || c->probe.unlimited))
+				c->restart = high - CHARGE_FUTILE_DROP_MV;
+			if (high < (c->restart ? c->restart : CHARGE_RESTART_MV))
 				return set(c, POWERD_CHARGE_WAIT, POWERD_CHARGE_OK);
 			return false;
 		default:
@@ -491,7 +579,7 @@ const char *charge_reason_name(unsigned int reason) {
 }
 
 const char *charge_path_name(unsigned int path) {
-	static const char *const names[] = {"none", "stepped", "pulsed", "on-off"};
+	static const char *const names[] = {"none", "stepped", "pulsed", "on-off", "steady"};
 	return path < sizeof(names) / sizeof(names[0]) ? names[path] : "?";
 }
 
@@ -546,14 +634,18 @@ unsigned charge_report(struct charge_report *r, const struct charge *c, int ret,
 	if (!r->on || c->state == POWERD_CHARGE_NONE)
 		charge_report_next(r, now);
 	r->on = true;
+	if (c->path == POWERD_PATH_STEADY && (r->path != c->path || r->current != c->current))
+		what = CHARGE_REPORT_STATE | CHARGE_REPORT_STEP;
+	r->path = c->path;
+	r->current = c->current;
 	r->state = c->state;
 	r->reason = c->reason;
 	r->ret = ret;
 	r->changes += changed;
 	if ((changed && !charge_normal(c)) || answer)
-		what = CHARGE_REPORT_STATE;
+		what |= CHARGE_REPORT_STATE;
 	else if (changed && !(r->seen & state))
-		what = CHARGE_REPORT_STATE;
+		what |= CHARGE_REPORT_STATE;
 	if (what && (ret < 0 || (c->reason != POWERD_CHARGE_OK && c->state != POWERD_CHARGE_NONE)))
 		what |= CHARGE_REPORT_DETAIL;
 	if (what && charge_normal(c))
