@@ -29,6 +29,7 @@ import numpy as np
 from sgold_shell import default_apps, Console, EMU, ROOT, monitor, require, run, wait
 from sgold_audio import amplifier, with_files
 from midi_test import JAVA_SOUND_S
+import r65_stock
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio as resources  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
@@ -98,7 +99,8 @@ def main():
         require('javad: MIDI refused' not in log, 'javad refused MIDI')
         require(re.search(r'javad: MIDI played, \d+ bytes', log), 'no "javad: MIDI played"')
         switches = amplifier(path / 'trace.log')
-        require(switches and switches[0][1] == '83', f'speaker amplifier not on: {switches}')
+        steps = [f'{g:02X}' for g in r65_stock.R65_SPEAKER[a.board][1]]
+        require(switches and switches[0][1] in steps, f'speaker amplifier not on: {switches}')
         seconds = sounding_seconds(path / 'audio.wav')
         require(seconds >= JAVA_SOUND_S, f'{seconds:.1f} s of sound (want {JAVA_SOUND_S} s)')
         require(resources.embedded(image), 'the image has no S66 resources')

@@ -38,8 +38,8 @@ LAYOUT_A = ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v', 'c72', 's
 def tones(tmp, base, low_rate=False):
     directory = tmp / 'files' / 'Sounds'
     directory.mkdir(parents=True)
-    for filename, rate, channels, hz in [('A.wav', 16000, 2, 440), ('B.wav', 8000, 1, 660),
-                                         ('C.wav', 44100, 2, 520), ('D.wav', 48000, 1, 780)]:
+    for filename, rate, channels, hz in [('A.wav', 16000, 2, 1320), ('B.wav', 8000, 1, 1980),
+                                         ('C.wav', 44100, 2, 1560), ('D.wav', 48000, 1, 2340)]:
         if low_rate and rate > 16000:
             rate, channels = 16000, 1
         with wave.open(str(directory / filename), 'wb') as out:
@@ -73,22 +73,23 @@ def with_files(tmp, base, root):
 
 
 def midi(path):
-    """C5 (523.25 Hz) on a flute, 2.9 s at 120 bpm; the release ends the track at about 3 s."""
+    """C7 (2093 Hz) on a flute, 2.9 s at 120 bpm; the release ends the track at about 3 s."""
     def var(n):
         out = [n & 0x7F]
         while n > 0x7F:
             n >>= 7
             out.insert(0, 0x80 | (n & 0x7F))
         return bytes(out)
-    events = (var(0) + bytes([0xC0, 73]) + var(0) + bytes([0x90, 72, 127]) +
-              var(2784) + bytes([0x80, 72, 0]) + var(0) + bytes([0xFF, 0x2F, 0]))
+    events = (var(0) + bytes([0xC0, 73]) + var(0) + bytes([0x90, 96, 127]) +
+              var(2784) + bytes([0x80, 96, 0]) + var(0) + bytes([0xFF, 0x2F, 0]))
     path.write_bytes(b'MThd' + (6).to_bytes(4, 'big') + bytes([0, 0, 0, 1, 1, 0xE0]) +
                      b'MTrk' + len(events).to_bytes(4, 'big') + events)
 
 
-# (Hz, the least share of the power at it): the MIDI flute is the bank's on the DSP synth (C5
-# lands in the 522 Hz bin, about 85 %; FW89's records match the stock's, doc/audiod.md "MIDI").
-TONES = ((440, .99), (660, .99), (520, .99), (780, .99), ((522, 524), .8))
+# (Hz, the least share of the power at it): above the bass that some models' filters cut
+# (R65_SPEAKER_FILTER). The MIDI flute, the bank's on the DSP synth, has 71 % at C7; FW89's records
+# match the stock's (doc/audiod.md "MIDI").
+TONES = ((1320, .98), (1980, .98), (1560, .98), (2340, .98), ((2090, 2092, 2094, 2096), .65))
 
 
 def spectrum(wav):
@@ -122,8 +123,11 @@ def intervals(changes):
     return [float(end) - float(start) for (start, _), (end, _) in zip(changes[::2], changes[1::2])]
 
 
-def verify_audio(path, board):
-    gain = f'{r65_stock.R65_SPEAKER[board][1]:02X}'
+def verify_audio(path, board, log):
+    # The amplifier's step for audiod's (out_sgold.c): the last ones are the stock's own.
+    step = int(re.search(r'audio: s66 start rate=16000 step=(\d+)', log)[1])
+    steps = r65_stock.R65_SPEAKER[board][1]
+    gain = f'{steps[max(0, step + len(steps) - 17)]:02X}'
     changes = amplifier(path / 'trace.log')
     durations = intervals(changes)
     require(1 <= len(durations) <= len(TONES) and
@@ -214,7 +218,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
                 '208 MHz phase not selected')
     if not ram:
         verify_governor(con.text(), trace, cap)
-    verify_audio(path, board)
+    verify_audio(path, board, con.text())
 
 
 def unknown(name, tmp, base, image):

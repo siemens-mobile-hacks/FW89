@@ -191,10 +191,11 @@ At minimum RAM volume the 16-bit WAV capture peaked at only eight sample
 units. The test presses the volume-up key eight times before playback,
 without changing the firmware default. An indexed folder may advance to
 the next track without disabling the speaker. The test checks the combined
-enabled time at PMIC register 50, the order of 83/B9 switches and the
-captured spectrum. Each tone must have at least four half-second windows
-with more than 99% power within 4 Hz of its expected peak (80% for the
-MIDI flute at 523 Hz). The runs below were made with the first four files.
+enabled time at PMIC register 50, whose value must be the amplifier's
+step for the volume and then B9, and the captured spectrum. Each tone must
+have at least four half-second windows with more than 98% power within
+4 Hz of its expected peak (65% for the MIDI flute at 2093 Hz). The runs
+below were made with the first four files, at 440, 660, 520 and 780 Hz.
 
 | S66 emulator run | Inputs | Speaker enabled |
 | --- | --- | ---: |

@@ -12,8 +12,8 @@ route   the audio registers written from MONO_CONTROL's last 00 to its 02 (doc/h
         and the amplifier gain (50) after it; None when the stock plays no melody (S66) or a muted one
         (gain B9)
 click   the registers of a key press
---check fails on another route than R65_SPEAKER's, on another click than FW89's, and on another gain,
-except on the phones whose FW89 gain isn't the melody's (S66, S65, CX70).
+--check fails on another route than R65_SPEAKER's, on another click than FW89's, and on a gain that is
+none of its volume steps (stock_volume.py reads those from the stock's script).
 """
 import argparse
 import json
@@ -37,7 +37,6 @@ ROUTES = {
     'sirius': '4D=00 5B=7A 5C=72 5A=03 59=30 52=72 4F=03 42=02',
 }
 CLICK = '44=62 46=67 42=08'
-OWN_GAIN = ('s66', 's65', 'cx70')
 MUTE = 0x80
 
 
@@ -93,13 +92,13 @@ def run(path, phone):
 
 
 def check(phone, got):
-    route, gain = r65_stock.R65_SPEAKER[phone]
+    route, steps = r65_stock.R65_SPEAKER[phone]
     problems = []
     # 59 is the DAC's rate: 30 for the melody, 00 for the 8 kHz tone the C6V plays instead.
     if got['route'] and got['route'].replace('59=00', '59=30') != ROUTES[route]:
         problems.append(f'route {got["route"]}, R65_SPEAKER {route}: {ROUTES[route]}')
-    if got['gain'] and phone not in OWN_GAIN and got['gain'] != gain:
-        problems.append(f'gain {got["gain"]:02X}, R65_SPEAKER {gain:02X}')
+    if got['gain'] and got['gain'] not in steps:
+        problems.append(f'gain {got["gain"]:02X}, R65_SPEAKER {bytes(steps).hex(" ").upper()}')
     if got['click'] and got['click'] != CLICK:
         problems.append(f'click {got["click"]}, FW89 {CLICK}')
     if not got['route'] and not got['click']:

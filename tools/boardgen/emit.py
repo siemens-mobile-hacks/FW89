@@ -338,8 +338,15 @@ def board_h(image, root, *, diagnostic=False):
            '\tuint8_t bridge;',
            '\tbool bridge_wide;',
            '',
-           '\t/* The PMIC\'s way to the loudspeaker (enum fw89_speaker_route) and its gain, as the stock\'s */',
-           '\tuint8_t speaker_route, speaker_gain;'] if diagnostic else []),
+           '\t/* The PMIC\'s way to the loudspeaker (enum fw89_speaker_route) and register 50 at each of the',
+           '\t * stock\'s volume steps, the loudest last */',
+           '\tuint8_t speaker_route, speaker_steps;',
+           '\tconst uint8_t *speaker_gain;',
+           '\t/* The DSP\'s part: command 28\'s level, the limiters in the chain, and FW89\'s filter for this',
+           '\t * phone at 16 and 32 kHz (NULL: the S66\'s) */',
+           '\tuint8_t speaker_limiters;',
+           '\tuint16_t speaker_level;',
+           '\tconst uint16_t (*speaker_filter)[10];'] if diagnostic else []),
         '',
         '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
         '\t * 0x40000 bytes; 0: not known */',
@@ -467,7 +474,9 @@ def r65_descriptor(board, card=False):
         f'     .bridge = FW89_BRIDGE_{(board.bridge or "none").upper()}, '
         f'.bridge_wide = {str(board.bridge_wide).lower()},',
         f'     .speaker_route = FW89_SPEAKER_{board.speaker_route.upper()}, '
-        f'.speaker_gain = {board.speaker_gain:#04x},',
+        f'.speaker_steps = {len(board.speaker_steps)}, .speaker_gain = {n}_speaker_gain,',
+        f'     .speaker_level = {board.speaker_level:#06x}, .speaker_limiters = {board.speaker_limiters},',
+        *([f'     .speaker_filter = {n}_speaker_filter,'] if board.speaker_filter[0] else []),
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
@@ -574,6 +583,15 @@ def keypad_tables(board, p):
               for name, out, in_ in board.keys]
     lines += ['};', '']
     return lines
+
+
+def speaker_tables(board, p):
+    """An SGOLD board's loudspeaker: register 50 by volume step and FW89's filter, if it has one."""
+    lines = [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
+    if board.speaker_filter[0]:
+        lines += [f'static const uint16_t {p}_speaker_filter[2][10] = {{',
+                  *(f'\t{{{", ".join(f"{w:#06x}" for w in words)}}},' for words in board.speaker_filter), '};']
+    return lines + ['']
 
 
 def _board_tables(image, board, p):

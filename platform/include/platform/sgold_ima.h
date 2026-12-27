@@ -6,6 +6,11 @@
 
 /* False on a phone whose loudspeaker's wiring no board describes: nothing can be heard there. */
 bool sgold_audio_has_speaker(void);
+/* The loudspeaker's volume steps, the stock's: the amplifier's code at each, 1.5 dB of attenuation a
+ * code, the loudest last. Their number, 0 without a speaker. */
+unsigned int sgold_audio_steps(const uint8_t **gain);
+/* Takes step 0 (the quietest) to the last, for the next start or what plays. 0 or -EIO. */
+int sgold_audio_step(unsigned int step);
 
 /* After successful dsp_init(). One owner supplies complete
  * 16 kHz mono packets of 20 ms. Writes block when the queue is full.
@@ -25,8 +30,8 @@ struct sgold_ima_stats {
 };
 void sgold_ima_stats(struct sgold_ima_stats *out);
 
-/* The DSP synth's output gain (Q15, 32768 = the stock's level), audiod's volume on the S66
- * speaker, which has no steps. */
+/* The DSP synth's output gain (Q15, 32768 = the stock's level): what audiod's volume leaves between
+ * and below the speaker's steps. */
 int sgold_midi_gain(uint16_t gain_q15);
 /* The stock's key click on the PMIC, over whatever plays; no DSP. */
 int sgold_key_click(void);

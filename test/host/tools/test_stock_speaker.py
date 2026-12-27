@@ -24,7 +24,8 @@ def classify(*groups):
 
 class StockSpeakerTest(unittest.TestCase):
     def test_every_board(self):
-        for board, (route, gain) in stock_speaker.r65_stock.R65_SPEAKER.items():
+        for board, (route, steps) in stock_speaker.r65_stock.R65_SPEAKER.items():
+            gain = steps[1]
             got = classify((3, CLEAR), (3.01, stock_speaker.ROUTES[route]), (3.2, f'50={gain:02X}'),
                            (9, f'44=62 46=67 42=08 44=62 47=10'))
             self.assertEqual((got['route'], got['gain']), (stock_speaker.ROUTES[route], gain), board)
@@ -36,7 +37,6 @@ class StockSpeakerTest(unittest.TestCase):
         self.assertTrue(any('route' in p for p in stock_speaker.check('c65', mixed)))
         loud = classify((3, CLEAR), (3.01, stock_speaker.ROUTES['mono'] + ' 50=99'))
         self.assertTrue(any('gain' in p for p in stock_speaker.check('c65', loud)))
-        self.assertEqual(stock_speaker.check('s65', loud), [])  # FW89 keeps the S66's gain there
         click = classify((9, '44=63 46=67 42=08'))
         self.assertTrue(any('click' in p for p in stock_speaker.check('c65', click)))
 

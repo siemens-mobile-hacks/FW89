@@ -107,6 +107,12 @@ bool hal_sgold_has_speaker(void);
 /* That way, as the board's stock switches it (doc/hw/sgold-board-facts.md facts 30-33). The DAC runs in the 16 kHz family
  * (PCM), or the 32 kHz one with khz32 (the DSP synth, doc/hw/sgold-s66-dsp.md "Stock MIDI"). */
 bool hal_s66_speaker(bool on);
+/* The stock's volume steps there (fact 34): register 50's code at each, 1.5 dB of attenuation a code,
+ * the loudest last. Their number; 0 without a known speaker. */
+unsigned int hal_sgold_speaker_steps(const uint8_t **gain);
+/* Takes one of them, 0 the quietest, for the next start and at once while the speaker is on; past the
+ * last is the last. False on a bus error. */
+bool hal_sgold_speaker_step(unsigned int step);
 bool hal_s66_speaker_rate(bool on, bool khz32);
 /* The stock's key click on the PMIC's click generator; false without a known speaker or on a bus
  * error. */
