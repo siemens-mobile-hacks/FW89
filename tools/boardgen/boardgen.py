@@ -154,12 +154,6 @@ R65_BSP_BRIDGE = dict.fromkeys(('s66', 's65', 'sp65'), 's1d13732')
 # default wiring (the bsp's include/siemens-sgl-r65.toml keypad, S1D13716 in 8-bit mode, LR38826).
 SGOLD_GENERIC_TEMPLATE = 'cx65'
 SGOLD_ANY_TYPE = 0xFF
-# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller
-# (doc/hw/sgold-s66-card.md; tools/re/stock_card.py's R65_CARD_SLOT, doc/hw/sgold-board-facts.md
-# facts 1-6). The CX75's and M75's stocks drive it through the S1D13732, which FW89's card driver
-# doesn't know.
-R65_CARD = tuple(b for b in R65_CARD_SLOT if R65_DISPLAY[b][0] == 's1d13716')
-
 # The stock sector maps (flash offsets, end excluded, in the stock's block order) of the FFS volumes
 # and the kept regions, from tools/re/stock_volumes.py over every dump (doc/hw/sgold-ffs.md): FW89
 # mounts a phone's volumes where its stock keeps them, and keeps BCORE, EELITE and EEFULL.
@@ -346,10 +340,13 @@ def r65_files(out, *, shell, full=False):
         '        {.cs = {{.size_log2 = 25, .any_id = 1}}}};',
         'const uint8_t fw89_sgold_types[] = {' + ', '.join(
             hex(SGOLD_ANY_TYPE if b.mobile_type is None else b.mobile_type) for b in boards) + '};',
-        'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
     ]
     for b in boards:
-        tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD)
+        if full and b.name in R65_CARD_SLOT:
+            tables += emit.r65_card_bridge(b.name)
+    tables += ['const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {']
+    for b in boards:
+        tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD_SLOT)
     tables += ['};', '']
     maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
     tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS,

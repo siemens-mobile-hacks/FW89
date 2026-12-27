@@ -7,6 +7,7 @@
 #include <string.h>
 #include <board.h>
 #include <pmb887x.h>
+#include <hal/clk32.h>
 #include <hal/dif.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
@@ -475,12 +476,9 @@ static bool sirius_lr_init(void) {
 	        {0xef, 0}, {0x7f, 1}, {0, 13}, {0xef, 0xb0}, {0x60, 0x60}, {0xef, 0}, {0xe1, 0x83},
 	        {0x7f, 1}, {0, 13}, {0x7e, 0x0d}, {0x7f, 1}, {0xef, 0}, {0x1b, 4}, {0xfe, 0xfe},
 	        {0xfe, 0xfe}, {0, 1}};
-	uint16_t transfer;
 	GPIO_PIN(PANEL_RESET) = HIGH;
 	delay_us(TICKS(2));
-	/* The panel takes registers with its command line high: the bridge's transfer polarity. */
-	bool ok = bridge_read(0x3c, &transfer) && bridge_register(0x3c, transfer | 0x80) &&
-	          lr_pairs(pairs, sizeof(pairs) / sizeof(pairs[0]));
+	bool ok = lr_pairs(pairs, sizeof(pairs) / sizeof(pairs[0]));
 	GPIO_PIN(LCD_CS) = HIGH;
 	return ok;
 }
@@ -494,13 +492,34 @@ static bool sirius_lr_window(unsigned x, unsigned y, unsigned w, unsigned h) {
 	return lr_pairs(pairs, sizeof(pairs) / sizeof(pairs[0]));
 }
 
-static bool sirius_init(void) {
-	GPIO_PIN(LCD_CS) = 0x300;
-	if (!bridge_register(4, 0xc0) || !bridge_register(0x14, 0x1211) ||
-	        !bridge_register(0xc, 0x1027) || !bridge_register(0xe, 0x2840) ||
+/* The bridge's clock runs only while its panel is found; the panel is then driven in bypass with
+ * the clock off, as in the stock (doc/hw/sgold-sirius.md). */
+static bool sirius_clock_on(uint16_t *mode) {
+	hal_clk32_request();
+	if (!bridge_register(0xc, 0x1027) || !bridge_register(0xe, 0x2840) ||
 	        !bridge_register(0x10, 0x103) || !bridge_register(0x18, 0) ||
-	        !bridge_register(0x12, 0) || !bridge_register(0x14, 0) ||
-	        !bridge_register(0x60, 0xc0))
+	        !bridge_register(0x12, 0))
+		return false;
+	delay_us(TICKS(25));
+	return bridge_register(0x14, 0) && bridge_read(0x202, mode) && bridge_register(0x202, 0) &&
+	       bridge_register(0x60, 0xc0);
+}
+
+/* lr: the panel takes registers with its command line high, the bridge's transfer polarity. */
+static bool sirius_clock_off(uint16_t mode, bool lr) {
+	uint16_t transfer;
+	bool ok = bridge_read(0x3c, &transfer) &&
+	          bridge_register(0x3c, (uint16_t)(transfer | (lr ? 0x80 : 0))) &&
+	          bridge_register(0x60, 0) && bridge_register(0x202, mode) &&
+	          bridge_register(0x14, 0x1211) && bridge_register(0x12, 0x101);
+	hal_clk32_release();
+	return ok;
+}
+
+static bool sirius_init(void) {
+	uint16_t mode;
+	GPIO_PIN(LCD_CS) = 0x300;
+	if (!bridge_register(4, 0xc0) || !bridge_register(0x14, 0x1211) || !sirius_clock_on(&mode))
 		return false;
 	/* The panel strap answers one of the three states of the bridge's display pins. */
 	static const uint8_t pins[][2] = {{0xc0, 0x31}, {0xe0, 0x30}, {0xc1, 0x32}};
@@ -517,7 +536,7 @@ static bool sirius_init(void) {
 	hal_log(HAL_LOG_INFO, "sgold: panel strap %02x: code %02X", found < 3 ? pins[found][0] : 0,
 	        hal_sgold_panel()->code);
 	GPIO_PIN(LCD_CS) = HIGH;
-	if (!bridge_register(0x60, 0))
+	if (!sirius_clock_off(mode, is(0x30)))
 		return false;
 	delay_us(140000);
 	return pcf8882() ? pcf8882_init() : is(0x30) ? sirius_lr_init() : true;
@@ -856,17 +875,6 @@ static void probe_bridge(bool wide) {
 	        fw89_board()->bridge_wide ? "16-bit" : "8-bit", fw89_board()->panel_name);
 }
 
-void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
-	GPIO_PIN(GPIO_DSPIN0) = HAL_GPIO_OUT_ALT(1);
-	hal_irqstate_t state = hal_irq_save();
-	CGU_CON2 |= CGU_CON2_CLK32K_EN;
-	hal_irq_restore(state);
-	if (con2)
-		*con2 = CGU_CON2;
-	if (pin)
-		*pin = GPIO_PIN(GPIO_DSPIN0);
-}
-
 static hal_mutex_t bridge_mutex;
 static atomic_bool bridge_mutex_ready;
 static bool bridge_up;
@@ -906,7 +914,7 @@ static bool bring_up(bool *card) {
 		GPIO_PIN(INPUT) = 2;
 		/* The stock starts CLKI while the bridge is in reset (card doc fact 40). */
 		if (wide && fw89_board()->has_card)
-			hal_s66_bridge_clk32(NULL, NULL);
+			hal_clk32_request();
 	}
 	GPIO_PIN(CLOCK) = SERIAL;
 	GPIO_PIN(LCD_CS) = HIGH;
@@ -936,14 +944,18 @@ static bool bring_up(bool *card) {
 	}
 	delay_us(260);
 	GPIO_PIN(BRIDGE_RESET) = HIGH;
+	if (!direct && wide && fw89_board()->has_card)
+		hal_clk32_release();
 	GPIO_PIN(PANEL_CS) = HIGH;
 	GPIO_PIN(BRIDGE_CS) = HIGH;
 	if (hal_sgold_generic()) {
 		probe_bridge(wide);
 		wide = fw89_board()->bridge_wide;
 	}
-	if (sirius())
+	if (sirius()) {
+		*card = fw89_board()->has_card;
 		return sirius_init();
+	}
 	if (wide) {
 		if (!bridge_word(false, 0) || !bridge_word(true, 0x14) || !bridge_word(true, 0x1600))
 			return false;
@@ -1154,9 +1166,17 @@ void hal_s66_bridge_unlock(void) {
 		hal_mutex_unlock(&bridge_mutex);
 }
 
-/* Between frames the stock has 0014 bit 12 clear and DISP_CS_18 high (facts 9-10); FW89's
- * display keeps 0014 at 1600 and doesn't drive DISP_CS_18, so a session switches both. */
+/* The stock ends the panel's bypass (0014 bit 12) for the bridge's registers and sets it for every
+ * frame (facts 8-10). FW89's display keeps it set, so a session switches it, with the S66 family's
+ * GPIO55, DISP_CS_18 and the DIF's rate as the stock has them then. */
 static bool session_active;
+
+static bool bypass(bool on) {
+	uint16_t config;
+
+	return bridge_read(0x14, &config) &&
+	       bridge_register(0x14, (uint16_t)(on ? config | 0x1000 : config & ~0x1000));
+}
 
 static bool session_start(void) {
 	if (!bridge_up)
@@ -1167,8 +1187,12 @@ static bool session_start(void) {
 	GPIO_PIN(LCD_CS) = HIGH;
 	session_disp_cs = GPIO_PIN(DISP_CS_18);
 	GPIO_PIN(DISP_CS_18) = HIGH;
+	if (!sirius())
+		GPIO_PIN(PANEL_CS) = HIGH;
+	if (fw89_board()->card_bridge->dif_br != 1)
+		dif_mode(true, fw89_board()->card_bridge->dif_br);
 	session_active = true;
-	return bridge_register(0x14, 0x0600);
+	return bypass(false);
 }
 
 bool hal_s66_bridge_begin(void) {
@@ -1195,10 +1219,14 @@ void hal_s66_bridge_end(void) {
 		return;
 	}
 	session_active = false;
-	bridge_register(0x14, 0x1600);
+	bypass(true);
+	if (!sirius())
+		GPIO_PIN(PANEL_CS) = LOW;
 	GPIO_PIN(DISP_CS_18) = session_disp_cs;
 	if (session_narrow)
 		serial_mode(false);
+	else if (fw89_board()->card_bridge->dif_br != 1)
+		serial_mode(true);
 	else if (is(0x26))
 		code26_mode();
 	hal_mutex_unlock(&bridge_mutex);
@@ -1210,4 +1238,35 @@ bool hal_s66_bridge_read(uint16_t addr, uint16_t *value) {
 
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
 	return bridge_register(addr, value);
+}
+
+/* The stock's CPU bursts through a register that takes byte after byte (A096FE68, A096FCB0,
+ * doc/hw/sgold-s66-card.md fact 4): one header, the select low until the end. */
+bool hal_s66_bridge_write_bytes(uint16_t addr, const uint8_t *bytes, unsigned int n) {
+	GPIO_PIN(RS) = LOW;
+	GPIO_PIN(BRIDGE_CS) = LOW;
+	bool ok = send_word(0);
+	GPIO_PIN(RS) = HIGH;
+	ok = ok && send_word(addr);
+	for (unsigned int i = 0; ok && i < n; i++)
+		ok = send_word(bytes[i]);
+	GPIO_PIN(BRIDGE_CS) = HIGH;
+	return ok;
+}
+
+/* The stock reads like this only a chip whose revision, 0000 bits 1-0, is 2 or more. */
+bool hal_s66_bridge_read_bytes(uint16_t addr, uint8_t *bytes, unsigned int n) {
+	GPIO_PIN(RS) = LOW;
+	GPIO_PIN(BRIDGE_CS) = LOW;
+	bool ok = send_word(0x4000);
+	GPIO_PIN(RS) = HIGH;
+	ok = ok && send_word(addr) && send_word(0);
+	for (unsigned int i = 0; ok && i < n; i++) {
+		if (i + 1 == n)
+			GPIO_PIN(RS) = LOW;
+		ok = send_word(i + 1 == n ? 0x8000 : 0);
+		bytes[i] = (uint8_t)DIF_RB;
+	}
+	GPIO_PIN(BRIDGE_CS) = HIGH;
+	return ok;
 }

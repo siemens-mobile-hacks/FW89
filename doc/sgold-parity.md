@@ -40,7 +40,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Charge-only start | yes | no | |
 | Battery charging | yes | S66, S65 and CX70 only; every phone shows its level | the other phones: CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the rest another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29) |
 | Turn-off reason | logged and written to EXIT | not read | |
-| Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Web browser | Agave, preinstalled ([browser.md](browser.md)) | on the phones with Bluetooth, to be installed from its file | room in the apps area |
 | Card paging | RAM images | no | |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |

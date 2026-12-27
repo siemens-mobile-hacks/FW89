@@ -9,7 +9,7 @@ import textwrap
 from bsp import BoardError
 from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
                      ROLES)
-from r65_stock import R65_BLUEMOON
+from r65_stock import R65_BLUEMOON, R65_CARD_BRIDGE
 
 FLASHMAP_FORMAT = 1
 KP_PIN_NONE = 0xFF
@@ -258,6 +258,19 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint32_t size;',
         '};',
         '',
+        '/* How the stock wakes the display bridge for the memory card, by register',
+        ' * (doc/hw/sgold-s66-card.md facts 6-8 and 49). Waits in the stock\'s ticks: with the PLL',
+        ' * starting, and once it runs. */',
+        'struct fw89_card_bridge {',
+        '\tuint16_t clock_khz;    /* the system clock the card\'s clock is divided from */',
+        '\tuint16_t pll;          /* 000E */',
+        '\tuint16_t first_config; /* 0014 at the first wake, 0: only bit 0 is cleared */',
+        '\tuint16_t reg_0100, reg_0110;',
+        '\tbool bit_0180;         /* 0180 bit 11 */',
+        '\tuint8_t dif_br;',
+        '\tuint8_t first_ticks[2], wake_ticks[2];',
+        '};',
+        '',
         '/* The stock firmware\'s FFS volumes: what a RAM boot mounts, and the only flash it writes */',
         'struct fw89_board_stock_ffs {',
         '\tconst char *name;  /* in the blocks\' headers */',
@@ -395,6 +408,8 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* A slot that takes MMC only, identified with the stock\'s MMC sequence',
         '\t * (doc/hw/sgold-s66-card.md fact 32): the S66 */',
         '\tbool card_mmc_only;',
+        '\t/* The display bridge that carries the card; NULL: the MMCI does */',
+        '\tconst struct fw89_card_bridge *card_bridge;',
         '',
         '\tuint8_t bluetooth; /* enum fw89_bt */',
         '',
@@ -491,8 +506,8 @@ def r65_descriptor(board, card=False):
         *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
             f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
             f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
-        *(['     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,']
-          if card else []),
+        *([f'     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,',
+           f'     .card_bridge = &{n}_card_bridge,'] if card else []),
         *(['     .bluetooth = FW89_BT_BLUEMOON,'] if n in R65_BLUEMOON else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
            f'.charge_pulse_ms = {board.charge_pulse_ms},'] if board.charge_pulse_ms else []),
@@ -501,6 +516,16 @@ def r65_descriptor(board, card=False):
           for role, key in roles.items() if key in present),
         '    }},',
     ]
+
+
+def r65_card_bridge(n):
+    """Board n's struct fw89_card_bridge."""
+    khz, pll, config, r100, r110, bit, br, first, wake = R65_CARD_BRIDGE[n]
+    return [f'static const struct fw89_card_bridge {n}_card_bridge = {{',
+            f'\t.clock_khz = {khz}, .pll = {pll:#06x}, .first_config = {config:#06x},',
+            f'\t.reg_0100 = {r100:#06x}, .reg_0110 = {r110:#06x}, .bit_0180 = {str(bit).lower()},',
+            f'\t.dif_br = {br}, .first_ticks = {{{first[0]}, {first[1]}}}, '
+            f'.wake_ticks = {{{wake[0]}, {wake[1]}}},', '};']
 
 
 def sgold_header(maps, versions):

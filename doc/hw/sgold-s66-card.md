@@ -14,10 +14,10 @@ Sources:
 * the card routines of all seven run in a CPU emulator (unicorn) against a simulated controller and
   MMC card, every register access logged (called "the run" below). It proves what the stock writes
   and decides, not how the real controller answers;
-* boots of S66 v34, S65 v58, CX75 v25 and M75 v12 in pmb887x-emu with the DIF and GPIOs traced. Its
-  bridge reads 706B in 0000, keeps what is written and reports no card; it has no card behind the
-  bridge ([gap](../emu-gaps/2026-12-13-s66-mmc.md)), so read-modify-write values in a trace are the
-  model's;
+* boots of S66 v34, S65 v58, CX75 v25 and M75 v12 in pmb887x-emu with the DIF and GPIOs traced, also
+  in a private build of it whose bridge has the card controller of facts 11-28 with a card behind it.
+  The released one has none ([gap](../emu-gaps/2026-12-13-s66-mmc.md)): it reads 706B in 0000 and keeps
+  what is written, so read-modify-write values in a trace are the model's;
 * the S65 schematic in the reference set (R65 board, sheets 10 and 35);
 * Epson's public [S1D13719 Hardware Functional Specification, Rev.
   1.6](https://global-origin.epson.com/products_and_drivers/semicon/pdf/id003185.pdf), a sibling chip
@@ -92,7 +92,7 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
    0 set, 0012=0101, then `A12E6C04` (0014 |= 1000, GPIO55 low), CLK32K released, the DIF released.
 9. Around each panel frame the stock sets 0014 bit 12 and clears it again
    afterwards (trace: 1000 written before the pixel burst, 0000 after,
-   about 29 ms apart). FW89's display writes 0014=1600 once and keeps it.
+   about 29 ms apart). FW89's display keeps it set and a card session clears it.
 10. GPIO58 (DISP_CS_18) is made an output, high, at 0.65 s, before any
     bridge access. It goes low only during pixel bursts. FW89's display
     doesn't drive it.
@@ -522,6 +522,17 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
     last access (`A12F8B50`) the bridge goes to sleep (fact 8), which switches the card off. The S66
     trace shows it, 3.51 s to 8.50 s. The next access wakes the bridge and runs the whole init again.
     The first mount comes about 3 s after the start.
+62. **Panel or card, never both.** A card operation is refused while the panel has the bridge in bypass:
+    on the CX75 v25 a request in another bridge state than 2 (awake) is a fatal error (A0AC2784), the
+    interrupt handler `A0ABDB80` takes an event outside state 2 for the detect only, and `A0A8B544` and
+    `A0A8B4A8`, which start and end the bypass around a frame, change between the states 2 and 3 only.
+63. **The interrupt pin** (fact 52) is GPIO5 with configuration 00000003: input ALT2, no pull, CAPCOM1
+    CC0. It is KP_IN5 in the bsp, and no SGOLD keypad with a card slot uses that line.
+64. **The first start on the CX75 and M75** (CX75 v25 A0A8C458, A0A8C520, A0A8C614): CLK32K on;
+    0004=00C0, 0014=1211, 000C=1027, 000E=2840, 0010=0103, 0018=0, 0012=0; 25 ticks; 0014 and 0202
+    kept and set to 0; the panel is identified through 0060 and the transfer polarity set in 003C; then
+    0060=0, 0202 and 0014 as they were, 0012=0101, CLK32K off. The panel is driven in bypass with the
+    bridge's clock off from then on.
 
 ## Seen on the owner's S66
 
@@ -547,99 +558,68 @@ the registers traced from the stock, whatever the name.
 
 ## FW89 driver
 
-`hal/src/mmci/s1d13716_mmc.c` implements [hal/mmci.h](../../hal/include/hal/mmci.h) for the SGOLD
-full build, whose boards with this slot are the S66, S65 and SP65 (boardgen's `R65_CARD`, facts
-47-51); the bootcore's model string tells them apart. It has the values of the S66 and S65 only (fact
-49), so the CX75 and M75 don't use it. It's built with platform/sd and the vfat card
-(`configs/common/card.defconfig`). The board gets `.has_card` from boardgen and storaged mounts
-/card. Differences from the stock:
+| Part | File |
+|---|---|
+| The card controller, [hal/mmci.h](../../hal/include/hal/mmci.h) | `hal/src/mmci/s1d13716_mmc.c` |
+| The bridge's wake and sleep (facts 6-8, 49) | `hal/src/dif/sgold_bridge.c` |
+| Register access, sessions, the display's start (facts 1, 2, 64) | `hal/src/dif/sgold_display.c` |
+| Identification, transfers, retries, idle sleep | `platform/sd/sd.c`, shared with SGOLD2 |
+| What differs by phone (fact 49) | `struct fw89_card_bridge` from `R65_CARD_BRIDGE`, `tools/boardgen/r65_stock.py` |
 
-* Release builds have no debug console (`sgold-full-debug` has one), so storaged of every SGOLD
-  full build watches the card for 60 s after the boot probe: once a second "storaged: pins <s>" with
-  6002, 6004, 6008, 6102, 6106 and the detect level (6008 bit 8 is
-  acknowledged after each line, so a set bit 8 is a detect change in the
-  last second), and while no card is mounted a forced probe at 20, 40
-  and 60 s ("storaged: probe again, detect ignored"), which sends the
-  commands whatever the detect says. An insertion at any time is a
-  detect edge (6004 bit 0 polled every 500 ms) and probes again as usual.
-* "controller up" reads MMC_CD 10 ms after 6002=00FE (fact 43's
-  capacitor). After power-on and before the init clocks, not in the
-  stock: 6002=00EA for 10 ms pulls SDCMD down against its 10 k pull-up
-  to MMC_VCC and logs whether SDCMD still reads high ("MMC_VCC up"), then
-  00E2 again.
-* As in the stock (fact 16), no command goes out while MMC_CD is high:
-  the first after each power-on logs "no card (detect high, 6004=…):
-  CMDn and the rest not sent" and the others fail at once without a
-  line. Only the forced probes above send them. The controller writes
-  6002=00FE (the stock's card-off value) before it reads the detect
-  level for "controller up". Power-on logs 6002, 6004, 6008, 6102 and
-  6106 with the card off, right after 6002=00E2, and 30 ticks later.
-* Polled, not interrupt driven. The stock's live checks are applied after
-  6104 reads 0 (facts 23, 26, 27). Each command acknowledges and enables
-  the events as the live path does (600C=0070, 600A |= 0070) and reads
-  6008 when 6104 is 0; afterwards 600C=01FF. The bridge interrupt isn't enabled
-  (0A02 bit 7 stays as it is) because FW89 has no handler for it. Card
-  detect is polled every 500 ms through 6004 bit 0, with a 100 ms debounce
-  (platform/sd, when `hal_mmci_cd_attach` returns -ENOSYS).
-* CLKI: the display turns CLK32K on (GPIO61 ALT1, CGU_CON2 bit 24) while the
-  bridge is in reset on the S65 and S66, as the stock does (fact 40), and
-  the card init turns it on again (no change if it is) before its first
-  bridge access, as the wake does (fact 39). It stays on. The CPU governor's
-  CGU_CON2 check (`hal_s66_set_cpu_mhz`) ignores that bit.
-* The controller comes up at the first card power-on, after the display has
-  brought the bridge up. It reads register 0000 before writing anything and
-  stops if 0000 & FC isn't 68. It then follows facts 6 and 11 from 0180 on,
-  without the memory test and with the card power moved to
-  `hal_mmci_power_on`. The PLL starts with 0014 bit 0 set and the bridge
-  held for 25 ticks, the stock's longer wait (fact 6) and over fact 41's
-  100 ms. The bridge must not go back to the display during that wait, which
-  would clear power save at once. The other calls of fact 6 are pin and
-  DIF set-up that the display and the session already do.
-* Self-test: at every power-on, before the card's power, 600A is written
-  0070 and then 0100 (the stock's values; no bridge interrupt reaches the
-  PMB) and read back after each. "writes stick" or "writes DROPPED" goes to
-  the log.
-* FIFO bytes use the single-access framing (facts 1, 2). That's the n = 1
-  case of `A096FE68` and the stock's own read routine `A096FE34`.
-* Bridge sessions (`hal/sgold.h`): the display takes the same lock around
-  each panel update. A card session sets 0014=0600 and GPIO58 high, as the
-  stock has them between frames (facts 9, 10). At the end it restores
-  0014=1600 and GPIO58's previous configuration. The DIF goes to 16-bit mode
-  for the session if the panel path left it in 8-bit mode. Waits longer than
-  1 ms hand the bridge back to the display between polls. Every wait is
-  bounded: 2.3 s for a reset, 1 s otherwise.
-* The board is MMC-only (`card_mmc_only` from boardgen), so platform/sd
-  identifies as the stock does first (fact 32): CMD0 twice, CMD1 with
-  00FF8000 until ready, at most 50 tries, CMD2, CMD3 with RCA 1 (state 2),
-  CMD9 and the CSD's clock, CMD13 (state 3), CMD7 (state 3), CMD16 with
-  200 (state 4) ([D109](../decisions.md)). Not in the stock:
-  * 10 ms between CMD1 tries where the stock goes on at once, so the card
-    gets at least 0.5 s;
-  * an MMC whose OCR reports sector mode (bits 30–29 = 10) gets bit 30 in
-    the following CMD1s, block addressing, and its capacity from EXT_CSD
-    (CMD8 as a one-block read, start code 68);
-  * when CMD1 is never answered, SD identification follows: CMD0, CMD8,
-    CMD55/ACMD41 (an SD card in an adapter), with SDHC found by CCS.
-  Identification runs at the stock's 390 kHz (field E); data runs at
-  platform/sd's 12 MHz MMC limit, which is field 3 like the stock's 20 MHz.
-* A response error (6106 bits 0–3) is reported as -ETIMEDOUT (fact 24),
-  except bit 1 (response CRC) on an R3 (CMD1, ACMD41), as the stock's
-  CMD1 state does (fact 46).
-  A response counts as missing when 6008 has no response event (bit 5)
-  once it has shown one since power-on; before that, when an R3 doesn't
-  start with 3F, a short response doesn't start with its index, or a long
-  response is all zeros.
-* SGOLD images are built with `CONFIG_FW89_CARD_READONLY`: /dev/mmcsd0
-  refuses writes, so /card is mounted read-only ([D109](../decisions.md)). The write path follows
-  fact 27 and passes the host test, but hasn't run on a phone.
+FW89 writes what the stock writes, in its order, with its waits. `tools/re/stock_card_run.py` runs each
+stock's own code and keeps its accesses in `test/host/platform/sgold_card.seq`; the host test
+`platform.test_sd_s66` holds FW89's accesses against that file for each phone: first and later wake,
+sleep, init, reads and writes of one and three blocks, and six failures (no data, a CRC error in a read
+and in a write, a block that never ends, no answer to CMD13, no card).
 
-Every step logs a "s66 card:" line: CGU_CON2 and GPIO61 after CLK32K, the bridge identity, 0002,
-0004, 0006, 0180, 0300 and 030C, 0000–0018 before and after the PLL start, the card block before
-it's enabled, every register write of the set-up, power-on and power-off with the value read back
-after it ("REG <- VALUE, reads X"), the end of every wait with its time, the self-test, the
-controller and detect level, power with the read-back above, each command with the raw 6104, 6106,
-6008 and 6004 and the response, the clock fields and the first read. storaged then logs the size and
-the mount.
+| Phone | Stocks run | FW89 the same | With a card in the emulator | Not proven |
+|---|---|---|---|---|
+| S66 | v34 | yes | stock and FW89 | writing on a phone |
+| S65 | v58 | yes | stock and FW89 | reading and writing on a phone |
+| SP65 | the GTI dump | yes | neither: its stock doesn't start there | the same |
+| CX75 | v13, v25 | yes | stock and FW89 | the same; how the slot is wired |
+| M75 | v12, v25 | yes | stock and FW89 | the same; how the slot is wired |
+
+What a phone's log has to show is under [To test on a phone](#to-test-on-a-phone).
+
+Differences from the stock, all deliberate:
+
+* **Polling.** The stock's interrupt handler and job are one loop here: it reads 6008 until all events the
+  step waits for are there, then acknowledges as the handler does. FW89 enables no interrupt at the
+  PMB8875.
+* **The CPU feeds the FIFO**, with the bursts the stock has for that (fact 4's `A096FE68` and `A096FCB0`);
+  the stock takes the DMA controller where the bridge's memory test passes. A bridge whose revision
+  (0000 bits 1-0) is below 2 is read byte by byte, as by the stock (`A096FE34`).
+* **The panel waits** for one operation of up to 8 blocks and gets the bridge between operations. During
+  the wake it may draw in the two waits of 30 and 50 ticks, in which the stock draws nothing.
+* **The last block of a write is checked** (6106 & 29), which the stock leaves out (fact 55).
+* **A failed transfer is repeated**, up to three times in all, after CMD12 and with CMD13 until the card
+  is ready, for up to 5 s. The stock gives up at the first failure and polls 50 or 200 times.
+* **The R1 of CMD24 and of CMD12** after a write counts; the stock ignores both.
+* **CMD1** is repeated every 10 ms (the stock at once), and a card that never answers it is started again
+  with sector mode offered (over 2 GB), then tried as an SD card in an adapter. The stock knows only
+  MMC up to 2 GB.
+* **After a sleep** (fact 61, 5 s without an access) the card is identified again and must be the same:
+  same CID, same size, and no detect change while the bridge slept. Otherwise it counts as removed, so
+  what FW89 knows of an old card's FAT never reaches another card, or the same one after a PC wrote it.
+* **The detect** is asked every 500 ms: 6008 bit 8 and 6004 bit 0 while the bridge is awake, GPIO5's level
+  while it sleeps. FW89 sees with every command whether GPIO5 follows the events. If it doesn't in the
+  first three commands, or calls three times without a change, the log says so, the bridge stays awake
+  with the card's power off, and 6004 is asked.
+* **A time-out** covers one operation, the stock's a transfer with its CMD13s and CMD12 (fact 58).
+
+`CONFIG_FW89_CARD_READONLY` makes /card read-only; it is off in every image.
+
+### To test on a phone
+
+Put in a card with nothing on it that is needed, copy a few files to it in Files, switch off, take the
+card out and look at it in a PC. The phone's log then has:
+
+* `card: on: 0000=… pll … line …`: every register of the start (the values that are right are in
+  [Seen on the owner's S66](#seen-on-the-owners-s66));
+* `card: the bridge's interrupt line works`, or that it doesn't;
+* `card: CMDn … -> 0 6008=… 6106=…` for the identification, then `storaged: card … mounted /card`;
+* a line for every failed operation with 6008 and 6106, and for the first write that went through.
 
 ## Not known
 
@@ -649,16 +629,14 @@ the mount.
 * No S66 schematic is in the reference set; the S65's is the only source
   for the slot wiring.
 * Whether a card works all the way: the last log with a card stops at its
-  CMD1 answer. No log yet shows a card identified, read and mounted.
+  CMD1 answer. No log yet shows a card identified, read, written or mounted.
+* What 6106 reads after the last block of a write on the real chip (fact 55): if it isn't idle there,
+  FW89 repeats a write that was good and in the end reports an error; the log line shows the value.
 * What the 6002 bits (fact 43 is an inference) and 0180 do (neither is
   in the S1D13719), and how far
   the S1D13716 differs from the S1D13719 elsewhere (0110, 0114 and 0100
   are camera registers there, 0A00–0A04 the interrupt registers).
-* Whether the S1D13716 needs the software reset of fact 41 when its
-  hardware reset ran without CLKI: FW89 starts CLKI before the reset,
-  as the stock does, so this only matters if the display init is changed.
 * Which pin feeds the bridge's second interrupt input, SCU EXTI1 (fact 52).
-* What 6106 bits 3 and 0 read after the last block of a write: the stock never looks (fact 55).
 * How the real controller answers in the error cases of fact 57: the run's controller is simulated.
 * Whether the CX75 and M75 slots are wired as the S65's (fact 13). Their stocks use the same detect bit
   and polarity, power sequence and bus width; no schematic was read for them.

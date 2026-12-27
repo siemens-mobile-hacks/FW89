@@ -58,7 +58,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | Vibrator | yes | yes | yes | yes | yes |
 | Speaker (facts 25-37) | yes, as loud as the stock | yes (mixed route), as loud as the stock | yes, as loud as the stock | yes (Sirius route), as loud as the stock | yes, as loud as the stock |
 | Earpiece, microphone, headset | no: Recorder says that the phone can't record | no | no | no | no |
-| Memory card (facts 1-6) | S66, S65, SP65: part, read-only; the others: – | – | – | no: behind the S1D13732 | – |
+| Memory card (facts 1-6) | S66, S65, SP65: yes, writing never on a phone; the others: – | – | – | yes, never on a phone | – |
 | Camera, behind the bridge ([camera-stock.md](camera-stock.md)) | no: the bridge's camera side has no driver (Camera says that it can't start). S66, S65: OV9640 family or SEMCO AU70. The others from the S66 stock's lists by mobile type, not checked in their own stocks: C65, C6V (type 7) Hitachi HAM49002H0 or Agilent ADCM1700; types 0-5, 11 and 12 one of three VGA modules | no | no | no | unknown: its stock names camera drivers, as every SGOLD stock does |
 | Bluetooth, PMB8761 ([bluetooth-stock.md](bluetooth-stock.md)) | S66, S65, SP65: yes, never on a phone; the others: – | – | – | CX75, M75: yes, never on a phone | yes, never on a phone |
 | Infrared ([irda.md](irda.md)) | no | no | no | no | no |

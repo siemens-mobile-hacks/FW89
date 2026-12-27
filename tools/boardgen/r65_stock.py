@@ -7,6 +7,16 @@ import math
 # The boards whose stock runs the card driver of the display bridge's card controller (registers
 # 6000-613E, the bridge identity check 0000 & FC == 68): tools/re/stock_card.py, facts 1-6.
 R65_CARD_SLOT = ('s66', 's65', 'sp65', 'cx75', 'm75')
+# How each stock wakes that bridge for the card (doc/hw/sgold-s66-card.md facts 6-8 and 49;
+# tools/re/stock_card_run.py --check): the system clock in kHz, 000E (its PLL), 0014 at the first
+# wake (0: only bit 0 is cleared), 0100, 0110, 0180 bit 11, the DIF's BR, and the waits in ticks
+# after 0012=0 and after 0014 bit 0 is cleared, at the first wake and at later ones.
+_S66_BRIDGE = (52000, 0x2840, 0x0600, 0x0001, 0x0409, True, 1, (11, 0), (25, 21))
+_SIRIUS_BRIDGE = (60000, 0x1E48, 0, 0x0009, 0x0409, True, 0, (32, 21), (32, 21))
+R65_CARD_BRIDGE = {
+    's66': _S66_BRIDGE, 's65': _S66_BRIDGE, 'cx75': _SIRIUS_BRIDGE, 'm75': _SIRIUS_BRIDGE,
+    'sp65': (52000, 0x2840, 0x0600, 0x0001, 0x0000, False, 1, (11, 0), (25, 21)),
+}
 
 # The boards with a Bluetooth controller, the PMB8761 BlueMoon: only their stocks have its start
 # (S66 v34 A12F8044) and its 60-byte configuration, EELITE 218 version 4 (doc/hw/bluetooth-stock.md).

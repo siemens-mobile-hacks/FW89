@@ -56,7 +56,7 @@ ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 # Read-only probe, console and S66 peripherals. No storage or governor.
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
 CHIP_CSRCS_S66 = platform_board.c display_sgold.c ssd1286.c input.c input_core.c names.c
-HAL_CSRCS += sgold_display.c sgold_light.c
+HAL_CSRCS += sgold_display.c sgold_bridge.c clk32.c sgold_light.c
 HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
@@ -135,7 +135,7 @@ HAL_CSRCS += w2182_camera.c camera_port.c siecamera_cif.c siecamera_sensor.c sie
 CHIP_CSRCS += platform_camera.c
 # Every pixel of the viewfinder and of the pictures goes through these.
 siecamera_frame$(OBJEXT) platform_camera$(OBJEXT) w2182_camera$(OBJEXT): CFLAGS += -marm -O2
-HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
+HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c clk32.c bt_uart.c
 CHIP_CSRCS += platform_bt.c
 ifeq ($(CONFIG_NET_TUN),y)
 CHIP_CSRCS += pan_net.c

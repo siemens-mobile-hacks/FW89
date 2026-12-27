@@ -160,19 +160,6 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
-	# platform/sd on the S66 host (hal/src/mmci/s1d13716_mmc.c) and a fake S1D13716 with a card.
-	set(name test_sd_s66_${board})
-	add_executable(${name} test_sd_s66.c "${FW89_ROOT}/platform/sd/sd.c"
-		"${FW89_ROOT}/platform/sd/sd_regs.c" "${FW89_ROOT}/hal/src/mmci/s1d13716_mmc.c")
-	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/src/mmci")
-	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
-		${FW89_PLATFORM_SANITIZE})
-	target_compile_definitions(${name} PRIVATE FW89_SGOLD_FULL)
-	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
-	add_test(NAME platform.${name} COMMAND ${name})
-
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)
 	add_executable(${name} test_power.c ${EELITE_SRCS}
@@ -277,6 +264,28 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 	fw89_host_board_sources("${gen}" "${before}")
 endforeach()
+
+# platform/sd on the display bridge's card host (hal/src/mmci/s1d13716_mmc.c, hal/src/dif/sgold_bridge.c)
+# and a fake bridge with a card, for each phone with a slot.
+set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold-132x176")
+execute_process(COMMAND "${FW89_PYTHON}" -c
+	"import sys, pathlib; sys.path.insert(0, '${FW89_ROOT}/tools/boardgen'); import boardgen; boardgen.r65_files(pathlib.Path('${sgold_gen}'), shell=True, full=True)"
+	COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+add_executable(test_sd_s66 test_sd_s66.c "${FW89_ROOT}/platform/sd/sd.c"
+	"${FW89_ROOT}/platform/sd/sd_regs.c" "${FW89_ROOT}/hal/src/mmci/s1d13716_mmc.c"
+	"${FW89_ROOT}/hal/src/dif/sgold_bridge.c" "${sgold_gen}/board.c")
+set_target_properties(test_sd_s66 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sd_s66 PRIVATE "${sgold_gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/src/mmci")
+target_compile_options(test_sd_s66 PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_compile_definitions(test_sd_s66 PRIVATE FW89_SGOLD_FULL
+	SEQUENCES="${CMAKE_CURRENT_SOURCE_DIR}/sgold_card.seq")
+target_link_options(test_sd_s66 PRIVATE ${FW89_PLATFORM_SANITIZE})
+foreach(board s66 s65 sp65 cx75 m75)
+	add_test(NAME platform.test_sd_s66_${board} COMMAND test_sd_s66 ${board})
+endforeach()
+add_test(NAME platform.test_sd_s66_dead_line COMMAND test_sd_s66 s66 dead-line)
 
 # platform/sd's register decoding has no board dependency: built once.
 add_executable(test_sd test_sd.c "${FW89_ROOT}/platform/sd/sd_regs.c")

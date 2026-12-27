@@ -236,7 +236,7 @@ add_test(NAME hal.test_sgold_flash COMMAND test_sgold_flash)
 foreach(image sgold2-240x320 sgold2-132x176)
 	set(bt_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-${image}")
 	set(name test_bluetooth_uart_${image})
-	add_executable(${name} fake/test_bluetooth.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
+	add_executable(${name} fake/test_bluetooth.c "${FW89_ROOT}/hal/src/usart/bt_uart.c" "${FW89_ROOT}/hal/src/gpio/clk32.c"
 		"${FW89_ROOT}/platform/board/platform_bt.c" "${bt_gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${bt_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
@@ -253,7 +253,7 @@ set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold-132x176")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import sys, pathlib; sys.path.insert(0, '${FW89_ROOT}/tools/boardgen'); import boardgen; boardgen.r65_files(pathlib.Path('${sgold_gen}'), shell=True, full=True)"
 	COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
-add_executable(test_bluetooth_sgold fake/test_bluetooth_sgold.c "${FW89_ROOT}/hal/src/usart/bt_uart.c")
+add_executable(test_bluetooth_sgold fake/test_bluetooth_sgold.c "${FW89_ROOT}/hal/src/usart/bt_uart.c" "${FW89_ROOT}/hal/src/gpio/clk32.c")
 set_target_properties(test_bluetooth_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_bluetooth_sgold PRIVATE "${sgold_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
@@ -264,7 +264,7 @@ target_link_options(test_bluetooth_sgold PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_bluetooth_sgold COMMAND test_bluetooth_sgold)
 
 # Its DMA transmitter and the request line it shares with the card, on a model of the line.
-add_executable(test_bluetooth_dma fake/test_bluetooth_dma.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
+add_executable(test_bluetooth_dma fake/test_bluetooth_dma.c "${FW89_ROOT}/hal/src/usart/bt_uart.c" "${FW89_ROOT}/hal/src/gpio/clk32.c"
 	"${FW89_ROOT}/hal/src/dma/dma.c"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176/board.c")
 set_target_properties(test_bluetooth_dma PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

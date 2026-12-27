@@ -14,7 +14,12 @@
 
 #define HAL_MMCI_BLOCK 512u
 /* Blocks per data transfer: one DMA descriptor (4095 words at most) and a 16-bit DATALENGTH. */
+#ifdef FW89_SGOLD_FULL
+/* The panel waits while the display bridge works on one command (doc/hw/sgold-s66-card.md). */
+#define HAL_MMCI_MAX_BLOCKS 8u
+#else
 #define HAL_MMCI_MAX_BLOCKS 31u
+#endif
 
 /* Maximum MCLK. USB halves phase 4 while it owns CLK48M (doc/hw/usb.md). */
 #define HAL_MMCI_MCLK_HZ 24000000u
@@ -75,16 +80,10 @@ int hal_mmci_write(
 bool hal_mmci_cd_level(void);
 
 /*
- * While on, commands go out even when the detect says the slot is empty (S65/S66: forced
- * probes, doc/hw/sgold-s66-card.md). No effect where the driver doesn't check the detect.
+ * For a host without a detect interrupt (hal_mmci_cd_attach: -ENOSYS): whether the card was taken or
+ * put in since the last call. Works with the card powered or not.
  */
-void hal_mmci_ignore_cd(bool on);
-
-/*
- * The controller's raw pin and status registers for the debug log: up to max addresses and
- * values, the count returned. 0 where there are none to show or the controller isn't up.
- */
-unsigned int hal_mmci_pins(uint16_t *regs, uint16_t *values, unsigned int max);
+bool hal_mmci_cd_poll(void);
 
 typedef void (*hal_mmci_cd_handler_t)(void *arg);
 

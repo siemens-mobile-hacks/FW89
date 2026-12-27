@@ -95,6 +95,5 @@ picks the SK65's keyboard through a tag after the payload. The SK65's slider is 
 
 1. Charging outside the S66, S65 and CX70 ([hw/sgold-board-facts.md](hw/sgold-board-facts.md)
    fact 29).
-2. The card on the CX75 and M75.
-3. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
+2. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
    (P5).

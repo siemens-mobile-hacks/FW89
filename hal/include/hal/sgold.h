@@ -52,7 +52,8 @@ void hal_sgold_generic_bridge(uint8_t bridge, bool wide, uint8_t panel);
 size_t hal_sgold_generic_text(char *buf, size_t size);
 
 /*
- * The S66's S1D13716 bridge, shared by the panel and the card controller
+ * The S66 family's S1D13716 and the CX75's and M75's S1D13732, shared by the panel and the card
+ * controller
  * (doc/hw/sgold-s66-card.md facts 1-10). The display takes the lock around each whole panel
  * update. The card driver works in sessions: begin takes the lock and puts the bridge in the
  * state the stock has between frames, end restores the display's state and releases it.
@@ -67,12 +68,18 @@ bool hal_s66_bridge_yield(uint32_t ms);
 void hal_s66_bridge_end(void);
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value);
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value);
+/* n >= 1 bytes through one register, such as the card's FIFO. Reading needs a bridge whose register
+ * 0000 has bits 1-0 at 2 or more. */
+bool hal_s66_bridge_write_bytes(uint16_t addr, const uint8_t *bytes, unsigned int n);
+bool hal_s66_bridge_read_bytes(uint16_t addr, uint8_t *bytes, unsigned int n);
 /*
- * The PMB's 32 kHz output, the bridge's CLKI and the reference of its PLL
- * (doc/hw/sgold-s66-card.md facts 38-41): GPIO61 as ALT1 and CGU_CON2.CLK32K_EN. Stays on once
- * set. *con2 and *pin get CGU_CON2 and GPIO61's configuration afterwards.
+ * The bridge's clock and PLL as the stock starts and stops them for its card controller, inside a
+ * session. Only registers 0000-0018 answer while it is asleep. False: no such bridge, or it didn't
+ * answer.
  */
-void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin);
+bool hal_bridge_wake(void);
+void hal_bridge_sleep(void);
+bool hal_bridge_awake(void);
 #ifdef FW89_S66_RAM_LIGHT
 bool hal_s66_light_armed(void);
 #endif

@@ -458,7 +458,6 @@ and 8 MiB of SDRAM.
 - The stock's volumes are written on the S66 and S65 only. Elsewhere they are read-only
   (`sgold: RAM boot, stock volumes read-only on this phone`).
 - A phone that already has FW89's own disk gets no mounts, and Erase drives is refused.
-- The card is read-only, as on installed SGOLD images.
 
 ## Emulator tests
 

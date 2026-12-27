@@ -696,9 +696,7 @@ enum {
 	M_CARD,
 	M_RESCAN,
 	M_SHOTS,
-#ifndef FW89_SGOLD_FULL /* its cards are read-only (doc/storage.md, "Memory card") */
 	M_CARD_FORMAT,
-#endif
 #ifdef FW89_ERASE_DRIVES
 	M_SIZES,
 	M_ERASE,
@@ -709,10 +707,8 @@ enum {
 };
 
 static bool storage_has(unsigned item) {
-#ifndef FW89_SGOLD_FULL
 	if (item == M_CARD_FORMAT)
 		return fw89_has_card_slot();
-#endif
 #ifdef FW89_ERASE_DRIVES
 	if (item == M_FORMAT_CUT)
 		return fw89_interrupted_drives();
@@ -759,14 +755,12 @@ static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		return;
 	}
 #endif
-#ifndef FW89_SGOLD_FULL
 	if (i == M_CARD_FORMAT) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_WARNING;
 		r->label = fw89_tr("settings.card_format");
 		return;
 	}
-#endif
 	if (i == M_RESCAN) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_MUSIC_NOTES;
@@ -836,7 +830,6 @@ static void shots_pick(fw89_app *app) {
 	fw89_folder_pick(app, &def, NULL);
 }
 
-#ifndef FW89_SGOLD_FULL
 #define FORMAT_ASK_MS 300
 
 static fw89_timer *format_timer; /* while the card is formatted */
@@ -907,16 +900,13 @@ static void card_format(fw89_screen *s) {
 	        .done = format_answer};
 	fw89_dialog_show(s, &d);
 }
-#endif
 
 static void storage_activate(fw89_screen *s, unsigned row) {
 	row = storage_item(row);
-#ifndef FW89_SGOLD_FULL
 	if (row == M_CARD_FORMAT) {
 		card_format(s);
 		return;
 	}
-#endif
 	if (row == M_SHOTS) {
 		shots_pick(fw89_screen_app(s));
 		return;
@@ -1213,9 +1203,7 @@ static void settings_resume(fw89_app *app) {
 }
 
 static int settings_create(fw89_app *app) {
-#ifndef FW89_SGOLD_FULL
 	format_timer = NULL;
-#endif
 	load_all();
 	fw89_subscribe(app,
 	        FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_TELEPHONY) |

@@ -584,12 +584,13 @@ it. After it, only a full backup brings the stock's files back.
 answering, mounts it at `/card` and
 publishes `BUS_TOPIC_STORAGE` events. The UI must not assume a card.
 
-| | EL71, E71, S75 | S66, S65, SP65 |
+| | EL71, E71, S75 | S66, S65, SP65, CX75, M75 |
 |---|---|---|
-| Controller | PL180 with DMA ([hw/mmci.md](hw/mmci.md)) | S1D13716 bridge ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)) |
+| Controller | PL180 with DMA ([hw/mmci.md](hw/mmci.md)) | the display bridge ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)) |
 | Cards | SD, SDHC, MMC, RS-MMC, MMCmobile | MMC sequence first, then SD; byte and sector addressing |
 | Card detect | EL71 active high and needs card power, so `MMC_VCC_EN` stays on while the slot is empty; S75 active low | active low |
-| Writes | yes | no: `CONFIG_FW89_CARD_READONLY` until the write path has run on a phone ([D109](decisions.md)) |
+| Writes | yes | yes; not yet seen on a phone ([hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver)) |
+| Power | the clock stops between transfers | card and bridge sleep 5 s after the last access; another card, or one changed meanwhile, counts as removed |
 
 **Which FAT a card has** is told as PCs and the stock tell it (NuttX patch 0041): a boot record without root
 entries or without a 16-bit FAT size is FAT32, however few its clusters; of the others FAT12 has up to 4084 clusters
@@ -624,7 +625,7 @@ plans and writes it, `storaged_format()` runs it on a thread of its own:
 | over 64 GiB | FAT32 | 64 KiB | 16 MiB |
 
 - **Refused:** without a card, on a write-protected one, while a PC has the USB drive, while paged
-  code is read from the card. On SGOLD the row is missing, as cards are read-only there. What still
+  code is read from the card. What still
   has a file open gets the `STORAGED_EVT_LEAVING` event and 3 s to close it, as for USB; after that
   the format is refused and the card stays as it was.
 - **Order:** the partition table is cleared first and written last. After a power cut or a pulled

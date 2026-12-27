@@ -592,7 +592,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
         rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, imei=None, esn=None,
         bt_socket=None, bt_serial=None, battery=BATTERY_MV, otp1=None, mic=None, camera=None, usb_ip=None,
-        usb_serial=None):
+        usb_serial=None, sdcard_type=None):
     d = rundir(name)
     flash = Path(flash).resolve()
     if not flash.is_file() or flash.is_relative_to(d.resolve()):
@@ -670,6 +670,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
             note_source(sd)
             sd = d / 'sdcard.img'
         args += ['--sdcard', str(sd)]
+        if sdcard_type:
+            args += ['--sdcard-type', sdcard_type]
     if wait_serial and not serial:
         raise EmuError('--wait-serial needs --serial')
     if serial:
@@ -907,6 +909,8 @@ def add_start_options(p):
                    help="what the camera sees (dark without it): the EL71 and the "
                         "E71 and S75")
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
+    p.add_argument('--sdcard-type', metavar='TYPE',
+                   help='sd (default) or mmc, the kind by the size; or sdsc, sdhc, mmc3, mmc4')
     p.add_argument('--bt-socket', metavar='PATH|HOST:PORT',
                    help='Bluetooth H4 server, e.g. the private bt-server-bredr from bt_peer.py')
     p.add_argument('--bt-serial', metavar='PATH',
@@ -936,7 +940,7 @@ def add_start_options(p):
 
 
 def start_kwargs(a, qemu):
-    return dict(rw=a.rw, serial=a.serial, wav=a.wav, sdcard=a.sdcard, accessory=a.accessory,
+    return dict(rw=a.rw, serial=a.serial, wav=a.wav, sdcard=a.sdcard, sdcard_type=a.sdcard_type, accessory=a.accessory,
         startup=a.startup, gdb=a.gdb, trace=a.trace, trace_io=a.trace_io,
         trace_log=a.trace_log, trace_time=a.trace_time,
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
