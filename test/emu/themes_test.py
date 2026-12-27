@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Colour schemes (doc/ui/themes.md) and icon packs (doc/ui/icon-packs.md) in the emulator: a file
+"""TrueType fonts (--fonts), colour schemes (doc/ui/themes.md) and icon packs (doc/ui/icon-packs.md) in the emulator: a file
 opened from a card in Files, installed, in use after a restart and gone after `fw89 sys reset`; with
 --icons also packs of the image, chosen in Settings.
 
 test/emu/themes.walk, or icons.walk with --icons, runs against
 test/emu/<board>/goldens/themes-*.png or icons-*.png.
 
-  test/emu/themes_test.py --board el71|s75 [--icons] [--base FLASH] [--name N] [--no-build]
+  test/emu/themes_test.py --board el71|s75 [--icons|--fonts] [--base FLASH] [--name N] [--no-build]
                           [--update-goldens]
 """
 import argparse
@@ -68,9 +68,27 @@ class IconsRun(Run):
     WALK = Path(__file__).resolve().parent / 'icons.walk'
 
 
+class FontsRun(Run):
+    WALK = Path(__file__).resolve().parent / 'fonts.walk'
+
+    def action(self, where, op, arg):
+        if op != 'installed':
+            return super().action(where, op, arg)
+        # The timer can finish without a key release to trigger another screen trace.
+        deadline = uidemo.emu.PhoneDeadline(self.name, 45)
+        while not deadline.expired():
+            state = self.cmd('ui-state', r'ui-state: \S+ keys \d+\n', 10) or ''
+            if 'ui-state: files/folder+toast ' in state:
+                self.phone.path = 'files/folder+toast'
+                return True
+            uidemo.emu.phone_sleep(self.name, 0.2)
+        return self.fail(where, 'font installation did not return to Files')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--fonts', action='store_true', help='TrueType font import')
     p.add_argument('--icons', action='store_true', help='icon packs, not colour schemes')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: themes-<board>, '
@@ -79,7 +97,7 @@ def main():
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
     a = p.parse_args()
-    kind = 'icons' if a.icons else 'themes'
+    kind = 'fonts' if a.fonts else 'icons' if a.icons else 'themes'
     name = a.name or f'{kind}-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
@@ -96,11 +114,13 @@ def main():
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
                 '--base', Path(base).resolve(), '--data-dir', data, '--out', flash])
     card = work / 'card.img'
-    if a.icons:
+    if a.fonts:
+        make_card(card, 'Fonts', [ROOT / 'assets/fonts/sans-regular.ttf'])
+    elif a.icons:
         make_card(card, 'Icons', ICONS)
     else:
         make_card(card, 'Themes', [SCHEME])
-    run = (IconsRun if a.icons else Run)(a, name, {})
+    run = (FontsRun if a.fonts else IconsRun if a.icons else Run)(a, name, {})
     try:
         if not files_test.start(name, a.board, flash, card):
             run.failures.append('no "fw89_main: ui" at boot')

@@ -6,6 +6,7 @@
 #include <pmb887x.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
+#include <hal/pmic.h>
 #include <hal/vibra.h>
 #include <hal/stm.h>
 
@@ -45,6 +46,8 @@ static bool finish(bool ok) {
 
 /* S66 PMIC, doc/hw/pmic-stock-writes.md. RTB access advances the
  * transfer. Clearing IRQD alone is not the receive handshake. */
+static bool quiet; /* a panic: the log may be held */
+
 static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 	static int said = -1; /* the register whose failure was logged: once until it works again */
 	const char *phase = "register";
@@ -94,7 +97,7 @@ static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 fail:
 	status = I2C_SYSCON;
 	finish(false);
-	if (said != reg)
+	if (said != reg && !quiet)
 		hal_log(HAL_LOG_WARN, "S66 PMIC reg=%02x %s failed, SYSCON=%08x", reg, phase,
 		        (unsigned)status);
 	said = reg;
@@ -191,6 +194,13 @@ static void start_image(void) {
 static hal_mutex_t bus_lock;
 static bool ready, started;
 
+static void bus_on(void) {
+	GPIO_PIN(28) = 0x1011;
+	GPIO_PIN(29) = 0x1011;
+	I2C_CLC = 0x100;
+	I2C_BUSCON = 0xa0007e11;
+}
+
 static void acquire(void) {
 	hal_irqstate_t state = hal_irq_save();
 	if (!ready) {
@@ -199,10 +209,7 @@ static void acquire(void) {
 	}
 	hal_irq_restore(state);
 	hal_mutex_lock(&bus_lock);
-	GPIO_PIN(28) = 0x1011;
-	GPIO_PIN(29) = 0x1011;
-	I2C_CLC = 0x100;
-	I2C_BUSCON = 0xa0007e11;
+	bus_on();
 	if (!started) {
 		started = true;
 		start_image();
@@ -240,6 +247,17 @@ bool hal_vibra_write(uint8_t code) {
 	bool ok = s66_transfer(0x47, &code, false);
 	release();
 	return ok;
+}
+
+void hal_vibra_panic_off(void) {
+	uint8_t zero = 0;
+	GPIO_PIN(28) = 0x1011;
+	GPIO_PIN(29) = 0x1011;
+	I2C_CLC = 0x100;
+	I2C_BUSCON = 0xa0007e11;
+	/* The first try may end a transfer that the crash cut off. */
+	if (!s66_transfer(0x47, &zero, false))
+		(void)s66_transfer(0x47, &zero, false);
 }
 
 bool hal_vibra_init(void) {
@@ -358,7 +376,13 @@ static bool s66_set(bool on) {
 #endif
 
 #ifndef FW89_S66_RAM_LIGHT
-static bool lit;
+static bool lit, keypad_off;
+static uint8_t keypad_level;
+
+static bool write_sinks(uint8_t pwm) {
+	keypad_level = pwm;
+	return light_write(PWM1, pwm) && light_write(PWM2, keypad_off ? 0 : pwm);
+}
 
 static void log_readback(void) {
 	uint8_t supply, pwm1, pwm2, control;
@@ -378,13 +402,12 @@ bool hal_sgold_light_pwm(unsigned pwm) {
 #else
 	bool ok;
 	if (pwm && lit) {
-		ok = light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+		ok = write_sinks((uint8_t)pwm);
 	} else {
 		ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
 		if (ok && pwm) {
 			/* The stock's order: the master once, the step-up, then both sinks. */
-			ok = light_write(CONTROL, master) && boost(true) &&
-			     light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+			ok = light_write(CONTROL, master) && boost(true) && write_sinks((uint8_t)pwm);
 		} else if (ok) {
 			/* Off as the stock's fade ends: the sinks, then the step-up. */
 			ok = light_write(PWM1, 0) && light_write(PWM2, 0);
@@ -400,18 +423,31 @@ bool hal_sgold_light_pwm(unsigned pwm) {
 	return ok;
 }
 
+bool hal_sgold_light_keypad(bool follow) {
+	bool ok = true;
+#ifdef FW89_S66_RAM_LIGHT
+	(void)follow;
+#else
+	acquire();
+	if (keypad_off == follow) {
+		keypad_off = !follow;
+		if (lit)
+			lit = ok = light_write(PWM2, follow ? keypad_level : 0);
+	}
+	release();
+#endif
+	return ok;
+}
+
 bool hal_sgold_light(bool on) {
 	return hal_sgold_light_pwm(on ? fw89_board()->light_level : 0);
 }
 
-/* The stocks' switch-off on the boards whose stock was traced doing it (board power_off,
- * doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
+/* The stocks' switch-off, the same routine in all of them
+ * (doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
  * transfer, finished as the S66 stock's polled write does. The ID is read with the S66 receive
  * handshake; the generic read fails there. */
 bool hal_sgold_power_off(void) {
-	if (!fw89_board()->power_off)
-		return false;
-
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
 	/* Serialize the final light restore and POWER write with idle/wake.
@@ -801,6 +837,40 @@ bool hal_sgold_key_click(void) {
 		mono_control |= 0x08;
 	release();
 	return ok;
+}
+
+/* The sound of the stocks' fatal exit (doc/hw/pmic.md fact 45): one click of the longest duration. In
+ * a panic whoever has the bus is stopped for good, perhaps within a transfer. */
+int hal_pmic_crash_beep(bool panic) {
+#ifdef FW89_RAMBOOT
+	(void)panic;
+	return -EPERM;
+#else
+	const uint8_t click[][2] = {
+	        {0x44, 0x24},
+	        {0x46, 0x5f},
+	        {0x42, panic ? 0x08 : mono_control | 0x08}, /* over what plays */
+	};
+
+	if (!hal_sgold_has_speaker())
+		return -ENODEV;
+	if (!panic) {
+		acquire();
+	} else if (!started) {
+		return -EAGAIN;
+	} else {
+		quiet = true;
+		bus_on();
+		(void)finish(false);
+		I2C_SYSCON = I2C_SYSCON_MOD_MASTER;
+	}
+	bool ok = true;
+	for (unsigned i = 0; ok && i < sizeof(click) / sizeof(click[0]); i++)
+		ok = persist(click[i][0], click[i][1]);
+	if (!panic)
+		release();
+	return ok ? 0 : -EIO;
+#endif
 }
 
 /* No SGOLD phone has the flashlight. */

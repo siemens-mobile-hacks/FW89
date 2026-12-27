@@ -134,6 +134,8 @@ struct player_out_ops {
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
+	/* Start wireless PCM only. Never fall back to a local output if the link went away. */
+	int (*wireless_start)(void *ctx, unsigned rate);
 	/* With on, the output is the phone's own although a wireless sink is connected. Called while
 	 * nothing plays. */
 	void (*local)(void *ctx, bool on);

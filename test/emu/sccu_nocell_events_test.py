@@ -16,7 +16,9 @@ a rest, and has to be served; afterwards the phone sleeps again in a rest:
   sound      a tone that starts in a rest and plays on through a search into the next rest: whole, without a
              gap, and no sleep under it
 Over the whole run no sleep with the receiver's supply on (EL71, S75), and the PMIC watchdog served
-within its window. The time is the trace's: the phone's STM stands still in a sleep.
+within its window. Every time is the phone's, from the trace: its STM stands still in a sleep, and on a loaded
+host an answer comes long after what it answers. "fw89 time" before a command reads the RTC, which stamps
+the command in the trace; the clock set and the next alarm armed, as soon as one rings, are the RTC's writes.
 
   test/emu/sccu_nocell_events_test.py --board el71|e71|s75|s68 [--name N] [--no-build] [--only EVENT ...]
 """
@@ -28,7 +30,6 @@ import struct
 import sys
 import tempfile
 import threading
-import time
 import wave
 from pathlib import Path
 
@@ -36,8 +37,8 @@ import numpy as np
 
 import alarm_start_test as alarms
 from bt_sleep_test import page
-from power_test import Phone
-from sccu_nocell_test import CYCLE_S, pauses, until
+from power_test import RTC_CNT, Phone
+from sccu_nocell_test import CYCLE_S, PAUSE_S, SEARCH_S, STUCK_S, pauses, until
 from sccu_off_test import sleeping
 from sccu_sleep_test import (Console, EMU, FW89, PM_RF2_EN, RF_KEPT_ON, ROOT, WDOG_MAX_S, WDOG_MIN_S, emu,
                              emu_ok, run, trace_lines, trace_now, wadog_gaps)
@@ -52,6 +53,9 @@ BLOCK_S = 0.025
 HEARD = 0.002  # of the tone's own frequency: the S75 begins 20 dB down
 AT_ONCE_S = 3
 SEARCH_LEAST_S = 4
+AHEAD_S, ALARMS = 5, 5
+ON_TIME_S = 0.5  # the RTC is written just after the clock
+RTC_CNT, RTC_ALARM = f'{RTC_CNT:08X}', f'{alarms.RTC_ALARM:08X}'
 CONNECTOR = 'qom-set /machine/peripheral/IO_CONNECTOR accessory '
 CHARGER = 'qom-set /machine/peripheral/PMIC charger '
 NL = r'\r?\n'
@@ -67,6 +71,7 @@ class Rest:
         self.name, self.board, self.bt = name, board, bt
         self.trace = self.c.log.parent / 'trace.log'
         self.phone = Phone(name, board)
+        self.known, self.read = [], 0
 
     def log(self, start=0):
         return self.c.log.read_bytes()[start:]
@@ -74,8 +79,27 @@ class Rest:
     def size(self):
         return self.c.log.stat().st_size
 
-    def records(self, start=0):
-        return trace_lines(self.trace, start)[0]
+    def records(self):
+        new, self.read = trace_lines(self.trace, self.read)
+        self.known += new
+        return self.known
+
+    def stamp(self, since, module, rw, addr=None, value=None):
+        """When the phone first did that after SINCE."""
+        def now():
+            return next((t for t, *what in self.records() if t > since and what[:2] == [module, rw] and
+                         addr in (None, what[2]) and value in (None, what[3])), None)
+
+        t = until(self.trace, 30, now, step=0.2)
+        if t is None:
+            raise Failed(f'no {rw} of {module} {addr or ""}')
+        return t
+
+    def start(self, line, answer):
+        """Sends the command; when the phone began with it."""
+        since = trace_now(self.trace)
+        self.send(rf'fw89 time\r{line}', answer)
+        return self.stamp(since, 'RTC', 'READ', RTC_CNT)
 
     def wait(self, pattern, start, what, seconds=30):
         if not until(self.trace, seconds, lambda: re.search(pattern.encode(), self.log(start)), step=0.2):
@@ -88,25 +112,30 @@ class Rest:
         return text
 
     def asleep(self, what, seconds=3 * CYCLE_S):
-        """Asleep, 2 to 12 s into a rest, where the receiver's supply tells when that began."""
+        """Asleep, 2 to 20 s into a rest, where the receiver's supply tells when that began."""
         def now():
-            records, at = self.records(), trace_now(self.trace)
+            records = self.records()
+            at = records[-1][0]
             if self.board in RF_KEPT_ON:
-                rests = pauses(records, False)
-                return rests and at - rests[-1][1] < 1.5 and sleeping(self.name)
+                return self.slept(at) and sleeping(self.name)
             on = self.receiver(records)
-            return on and 2 < at - on[-1][1] < 12 and sleeping(self.name)
+            return on and 2 < at - on[-1][1] < 20 and sleeping(self.name)
 
         if not until(self.trace, seconds, now, step=1):
             raise Failed(f'{what}: no sleep in a rest')
+
+    def slept(self, at):
+        """The phone was in a rest at that time: its last sleep had only just ended."""
+        ends = [s[1] for _, _, rest in pauses(self.records(), False) for s in rest if s[0] < at]
+        return bool(ends) and at - ends[-1] < SEARCH_S
 
     def backlight(self, seconds):
         if 'powerd: set 0' not in self.send(f'fw89 powerd set backlight {seconds}', r'powerd: set -?\d+' + NL):
             raise Failed('the backlight was not set')
 
-    def light(self, seconds=30):
-        """On for so long after a key; dark, the first key only lights it."""
-        self.backlight(seconds)
+    def light(self):
+        """On until dark(); dark, the first key only lights it."""
+        self.backlight(600)
         states = re.findall(rb'powerd: screen (on|off)', self.log())
         if states[-1:] == [b'off']:
             start = self.size()
@@ -183,22 +212,27 @@ def sim(r):
 def call(r):
     for number in ('1000', '112'):
         r.asleep(f'call to {number}')
-        since = trace_now(r.trace)
-        r.send(f'fw89 call dial {number}', 'fw89: call dial -101' + NL)
+        began = r.start(f'fw89 call dial {number}', 'fw89: call dial -101' + NL)
         until(r.trace, 6, lambda: False)
-        if r.board not in RF_KEPT_ON and any(on > since for on, _ in r.receiver(r.records())):
+        if r.board in RF_KEPT_ON:
+            continue
+        on = r.receiver(r.records())
+        after = next((n for n, w in enumerate(on) if w[0] > began), None)
+        if after and on[after][0] - on[after - 1][1] < PAUSE_S[0]:
             raise Failed(f'the refused call to {number} started a search')
 
 
 def network(r):
     r.asleep('network')
     r.light()
+    start = r.size()
     r.send('fw89 app-open settings page:phone/network', 'app-open: OK')
-    time.sleep(1)
+    r.wait('ui: shown settings/network keys', start, 'the page did not open')
     since, start = trace_now(r.trace), r.size()
     emu_ok('key', r.name, '2:180')
+    pressed = r.stamp(since, 'KEYPAD', 'READ')
     r.wait('automatic, searching', start, 'no search for networks')
-    r.searches_at_once(since, 'the choice of a network')
+    r.searches_at_once(pressed, 'the choice of a network')
     r.wait('automatic, none found', start, 'the search for networks did not end', 120)
     r.phone.key('soft_right', 120)
     r.dark()
@@ -209,27 +243,25 @@ def radio(r):
     r.send('fw89 radio off', 'radio: off 0')
     if not until(r.trace, 20, lambda: sleeping(r.name), step=1):
         raise Failed('radio: no sleep with GSM off')
-    since = trace_now(r.trace)
-    r.send('fw89 radio on', 'radio: on 0')
-    r.searches_at_once(since, 'GSM on', 8)
+    r.searches_at_once(r.start('fw89 radio on', 'radio: on 0'), 'GSM on', 8)
 
 
 def clock(r):
     r.asleep('clock')
-    since, now = trace_now(r.trace), r.c.time()
+    now = r.c.time()
     if not now:
         raise Failed('clock: no time')
-    r.send(f'fw89 time set {now[0] - 3600}', r'time: set \d+ 0' + NL)
-    r.searches_at_once(since, 'the clock set back', CYCLE_S)
+    began = r.start(f'fw89 time set {now[0] - 3600}', r'time: set \d+ 0' + NL)
+    r.searches_at_once(began, 'the clock set back', CYCLE_S)
 
 
 def bluetooth(r):
     r.send('fw89 bt on', r'bt: OK[^\r\n]*' + NL, 40)
     addr, result = phone_address(r.bt), []
     r.asleep('bluetooth')
-    caller = threading.Thread(target=page, args=(r.bt, addr, result))
+    caller = threading.Thread(target=page, args=(r.bt, addr, result, STUCK_S))
     caller.start()
-    caller.join(60)
+    caller.join()
     if result != [0]:
         raise Failed(f'the connection: {result}')
     r.asleep('bluetooth: after the link')
@@ -238,9 +270,8 @@ def bluetooth(r):
 
 def sound(r):
     r.asleep('sound')
-    mark, start = r.size(), trace_now(r.trace)
-    r.send('fw89 audio play /data/tone.wav', 'audio: play 0')
-    began = trace_now(r.trace)
+    mark = r.size()
+    began = r.start('fw89 audio play /data/tone.wav', 'audio: play 0')
     text = ''
 
     def over():
@@ -256,7 +287,7 @@ def sound(r):
     if slept:
         raise Failed(f'{len(slept)} sleeps under the tone')
     if r.board not in RF_KEPT_ON:
-        whole = [w for w in r.receiver(records) if start < w[0] and w[1] < end]
+        whole = [w for w in r.receiver(records) if began < w[0] and w[1] < end]
         if not whole:
             raise Failed('no whole search under the tone')
     if b'dsp: hung' in r.log(mark) or b'restarted after hang' in r.log(mark):
@@ -284,19 +315,25 @@ def heard(name):
 
 
 def alarm(r):
-    r.light(60)
+    r.light()
     due = alarms.set_alarm(r.phone)
     r.backlight(5)
-    alarms.set_time(r.phone, due - 100)
-    # Asleep once more shortly before it is due.
-    if not until(r.trace, 95, lambda: (r.c.time() or (0,))[0] >= due - 25, step=2):
-        raise Failed('the clock does not reach the alarm')
-    start = r.size()
-    r.wait(r'ui: shown \S*\+alarm keys', start, 'the alarm did not ring', 40)
-    now = r.c.time()
-    if not now or not 0 <= now[0] - due <= 3:
-        raise Failed(f'the alarm rang at {now}, due {due}')
-    r.phone.key('soft_right', 120)
+    for _ in range(ALARMS):
+        r.asleep('alarm')
+        since, start = trace_now(r.trace), r.size()
+        alarms.set_time(r.phone, due - AHEAD_S)
+        r.wait(r'ui: shown \S*\+alarm keys', start, 'the alarm did not ring', AHEAD_S + 40)
+        clock_set = r.stamp(since, 'RTC', 'WRITE', RTC_CNT, due - AHEAD_S)
+        rang = r.stamp(clock_set, 'RTC', 'WRITE', RTC_ALARM, due + alarms.DAY)
+        late, slept = rang - clock_set - AHEAD_S, r.slept(rang)
+        print(f'alarm: rang {late:+.2f} s from its time, {"asleep" if slept else "awake"} before', flush=True)
+        r.phone.key('soft_right', 120)
+        if abs(late) > ON_TIME_S:
+            raise Failed(f'the alarm rang {late:+.2f} s from its time')
+        if slept:
+            return
+        due += alarms.DAY  # a search ran: once more with the next day's
+    raise Failed(f'{ALARMS} alarms and none out of a sleep')
 
 
 # The sound last: fw89 audio keeps the bus endpoint that fw89 powerd needs too.
@@ -320,7 +357,7 @@ def check(a):
         with peer(Path(tmp) / 'net') as (path, _):
             run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                        '--accessory', 'none', '--gsm', 'off', '--bt-socket', path, '--wav',
-                       '--trace-io', 'SCCU,GPIO', '--trace-time'])
+                       '--trace-io', 'SCCU,GPIO,RTC,KEYPAD', '--trace-time'])
             r = Rest(name, a.board, path)
             failures = []
             try:

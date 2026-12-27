@@ -56,6 +56,7 @@ endif()
 set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/appmgr.c
 	${FW89_UI_DIR}/appmgr/call.c
+	${FW89_UI_DIR}/appmgr/lock.c
 	${FW89_UI_DIR}/sdk/call_log.c
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/appmgr/target.c
@@ -70,6 +71,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/stock_clock.c
 	${FW89_UI_DIR}/sdk/file_zone.c
 	${FW89_UI_DIR}/sdk/ringtone_pick.c
+	${FW89_UI_DIR}/sdk/vibration_pick.c
 	${FW89_UI_DIR}/sdk/build.c
 	${FW89_UI_DIR}/sdk/clock.c
 	${FW89_UI_DIR}/sdk/card.c
@@ -98,6 +100,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/theme/schemes.c
 	${FW89_UI_DIR}/theme/store.c
 	${FW89_UI_DIR}/theme/theme.c
+	${FW89_UI_DIR}/theme/fonts.c
 	${FW89_UI_DIR}/widgets/editor.c
 	${FW89_UI_DIR}/widgets/list.c
 	${FW89_UI_DIR}/widgets/mtline.c
@@ -336,3 +339,14 @@ function(fw89_ui_apps_table file)
 	string(APPEND text "\nconst struct fw89_app_def *const fw89_app_table[] = {\n${entries}\tNULL,\n};\nUI_APP_TABLE_FITS;\n")
 	file(CONFIGURE OUTPUT "${file}" CONTENT "${text}" @ONLY)
 endfunction()
+
+if(NOT TARGET fw89_freetype)
+	set(ft "${FW89_UI_ROOT}/third_party/freetype")
+	add_library(fw89_freetype STATIC
+		${ft}/src/base/ftbase.c ${ft}/src/base/ftinit.c ${ft}/src/base/ftsystem.c
+		${ft}/src/base/ftdebug.c ${ft}/src/base/ftsynth.c ${ft}/src/base/ftbitmap.c
+		${ft}/src/sfnt/sfnt.c ${ft}/src/truetype/truetype.c ${ft}/src/smooth/smooth.c)
+	target_compile_definitions(fw89_freetype PRIVATE FT2_BUILD_LIBRARY)
+	target_include_directories(fw89_freetype SYSTEM PUBLIC "${ft}/include")
+	target_compile_options(fw89_freetype PRIVATE -w -Os -ffunction-sections -fdata-sections)
+endif()

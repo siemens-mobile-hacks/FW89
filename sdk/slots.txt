@@ -3,7 +3,7 @@
 # The fixed places of the functions packages link to (tools/sdk/slots.py, doc/apps-store.md
 # "Fixed slots"): name, area, offset in the area, size, instruction set. Written by "slots.py
 # assign" only. A line changes only when its function outgrew it, and stays when it is gone.
-# checksum 906f3242
+# checksum 64eca635
 __aeabi_d2f flash 0x0 256 arm
 __aeabi_d2iz flash 0x100 160 arm
 __aeabi_d2lz flash 0x1a0 128 arm
@@ -782,3 +782,5 @@ fw89_camera_view flash 0x19e40 64 thumb
 fw89_camera_zoom flash 0x19e80 96 thumb
 fw89_el_place flash 0x19ee0 96 thumb
 fw89_camera_record_view flash 0x19f40 8 arm
+fw89_vibration_name flash 0x19f60 64 thumb
+fw89_vibration_pick flash 0x19fa0 128 thumb

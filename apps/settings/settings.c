@@ -43,7 +43,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_AUTOLOCK_S] = 0,
         [FW89_SYS_LEGACY_CP1251] = 0,
         [FW89_SYS_KEY_CLICKS] = 0,
-        [FW89_SYS_SLIDER_LOCK] = 1,
+        [FW89_SYS_SLIDER_LOCK] = FW89_SLIDER_LOCK_IDLE,
         [FW89_SYS_CPU_WIDGET] = 0,
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
@@ -190,6 +190,8 @@ enum {
 	S_PROFILE,
 	S_RINGTONE,
 	S_MESSAGE_TONE,
+	S_VIBRATION,
+	S_MESSAGE_VIBRATION,
 	S_MEDIA,
 	S_TONES,
 	S_CLICKS,
@@ -227,6 +229,14 @@ static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->label = fw89_tr(i == S_RINGTONE ? "sound.tone_call" : "sound.tone_message");
 			r->sub = name[i - S_RINGTONE];
 			r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case S_VIBRATION:
+		case S_MESSAGE_VIBRATION:
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_VIBRATE;
+			r->label = fw89_tr(i == S_VIBRATION ? "sound.vibration_call" : "sound.vibration_message");
+			r->sub = fw89_vibration_name((int)i - S_VIBRATION);
 			r->tail = FW89_TAIL_NEXT;
 			break;
 		case S_MEDIA:
@@ -273,6 +283,9 @@ static void sound_activate(fw89_screen *s, unsigned row) {
 		return;
 	} else if (row == S_RINGTONE || row == S_MESSAGE_TONE) {
 		fw89_ringtone_pick(fw89_screen_app(s), (int)row - S_RINGTONE);
+		return;
+	} else if (row == S_VIBRATION || row == S_MESSAGE_VIBRATION) {
+		fw89_vibration_pick(fw89_screen_app(s), (int)row - S_VIBRATION);
 		return;
 	} else if (row == S_CLICKS)
 		st_set(FW89_SYS_KEY_CLICKS, !st_get(FW89_SYS_KEY_CLICKS));
@@ -336,6 +349,7 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
+	D_FONTS,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -384,6 +398,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_SQUARES_FOUR;
 		r->label = fw89_tr("icons.title");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_FONTS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("fonts.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -443,6 +464,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
+	else if (row == D_FONTS)
+		fonts_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
@@ -662,10 +685,12 @@ static const struct fw89_screen_def language_def = {
 
 static const int16_t autolocks[] = {0, 30, 60, 120, 300};
 #define N_AUTOLOCKS (sizeof(autolocks) / sizeof(autolocks[0]))
-/* Rows: a section, the times; with a slider, a section and its toggles. */
-#define K_SLIDER_SECTION (1 + N_AUTOLOCKS)
-#define K_SLIDER_LOCK    (2 + N_AUTOLOCKS)
-#define K_SLIDER_SOUNDS  (3 + N_AUTOLOCKS)
+/* Rows: a section, the times; with a slider, a section, what closing it does, a section, its
+ * sounds. */
+#define K_CLOSING        (1 + N_AUTOLOCKS)
+#define K_SLIDER_LOCK    (2 + N_AUTOLOCKS) /* the first enum fw89_slider_lock */
+#define K_SLIDER_SECTION (K_SLIDER_LOCK + FW89_SLIDER_LOCK_ALWAYS + 1)
+#define K_SLIDER_SOUNDS  (K_SLIDER_SECTION + 1)
 
 static bool has_slider(void) {
 	struct fw89_device d;
@@ -685,11 +710,22 @@ static const char *autolock_text(char *buf, size_t len, int32_t s, const char *k
 static void keypad_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char label[N_AUTOLOCKS][32];
-	if (i == 0 || i == K_SLIDER_SECTION) {
+	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+	const char *const closing[] = {
+	        [FW89_SLIDER_LOCK_NEVER] = "settings.closing_nothing",
+	        [FW89_SLIDER_LOCK_IDLE] =
+	                narrow ? "settings.closing_idle_short" : "settings.closing_idle",
+	        [FW89_SLIDER_LOCK_ALWAYS] =
+	                narrow ? "settings.closing_always_short" : "settings.closing_always",
+	};
+	if (i == 0 || i == K_CLOSING || i == K_SLIDER_SECTION) {
 		r->kind = FW89_ROW_SECTION;
-		r->label = fw89_tr(i ? "settings.slider" : "settings.lock_auto");
-	} else if (i == K_SLIDER_LOCK) {
-		toggle(r, "settings.lock_on_close", st_get(FW89_SYS_SLIDER_LOCK));
+		r->label = fw89_tr(!i               ? "settings.lock_auto"
+		                   : i == K_CLOSING ? "settings.closing_slider"
+		                                    : "settings.slider");
+	} else if (i >= K_SLIDER_LOCK && i < K_SLIDER_SECTION) {
+		radio(r, fw89_tr(closing[i - K_SLIDER_LOCK]),
+		        st_get(FW89_SYS_SLIDER_LOCK) == (int32_t)(i - K_SLIDER_LOCK));
 	} else if (i == K_SLIDER_SOUNDS) {
 		toggle(r, "settings.slider_sounds", st_get(FW89_SYS_SLIDER_SOUNDS));
 	} else {
@@ -704,13 +740,13 @@ static void keypad_build(fw89_screen *s) {
 		if (autolocks[i] == st_get(FW89_SYS_AUTOLOCK_S))
 			focus = 1 + i;
 	fw89_title(s, fw89_tr("settings.keypad_lock"));
-	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_SLIDER_SECTION, -1, keypad_row, focus);
+	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_CLOSING, -1, keypad_row, focus);
 	back_softkeys(s, true);
 }
 
 static void keypad_activate(fw89_screen *s, unsigned row) {
-	if (row == K_SLIDER_LOCK)
-		st_set(FW89_SYS_SLIDER_LOCK, !st_get(FW89_SYS_SLIDER_LOCK));
+	if (row >= K_SLIDER_LOCK && row < K_SLIDER_SECTION)
+		st_set(FW89_SYS_SLIDER_LOCK, (int32_t)(row - K_SLIDER_LOCK));
 	else if (row == K_SLIDER_SOUNDS)
 		st_set(FW89_SYS_SLIDER_SOUNDS, !st_get(FW89_SYS_SLIDER_SOUNDS));
 	else if (row >= 1 && row <= N_AUTOLOCKS)
@@ -1359,6 +1395,7 @@ static const struct {
         {"display/backlight", push_backlight},
         {"display/theme", themes_push},
         {"display/icons", icon_packs_push},
+        {"display/fonts", fonts_push},
         {"display/icons/apps", push_app_icons},
         {"display/icons/system", push_system_icons},
         {"display/icons/status", push_status_icons},
@@ -1396,6 +1433,8 @@ static void settings_open(fw89_app *app, const char *arg) {
 		open_page(app, arg + 5);
 	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
+	else if (!strncmp(arg, "font:", 5))
+		fonts_import(app, arg + 5);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);
 	else

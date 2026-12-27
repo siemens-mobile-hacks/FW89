@@ -20,6 +20,10 @@ R65_BATTERY = {board: {'block': 67, 'size': 20, 'eelite': base, 'pmic_i2c': 0x31
 # play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
 R65_SIDE_KEYS = {board: {(3, 10): 'PLAY_PAUSE', (4, 10): 'CAMERA'} for board in ('cx75', 'm75', 'cf75')}
 
+# The slider's switches by their hwdb names, low when closed, low when open; the stock doesn't
+# debounce them (doc/hw/sl65-slider.md facts 1-3, 8).
+R65_SLIDER = {'sl65': ('HALL_1', 'HALL_2')}
+
 # The EEFULL partition (two 0x20000 blocks) of each stock, with the panel's contrast (block 5007):
 # tools/re/stock_display.py, doc/hw/sgold-small-panels.md "Contrast".
 R65_EEFULL = {board: 0xA0220000 if base == 0xA0FE0000 else 0xA1FC0000
@@ -34,14 +38,6 @@ _LEVEL = {'m65': None, 'sp65': None, 'm75': 0x01}
 _MASTER = {'m65': None, 'sp65': None, 'cx75': 0x38, 'm75': 0x38}
 R65_LIGHT = {board: {'boost': 'vboost', 'master': _MASTER.get(board, 0x20),
                      'level': _LEVEL.get(board, 0x40)} for board in R65_BATTERY}
-
-# The boards whose stock, End held at its idle screen in the emulator (tools/re/stock_poweroff.py),
-# ends with POWER = 14 as its last PMIC write and the emulated D1094 switching off
-# (doc/hw/pmic-stock-writes.md, "SGOLD user-requested switch-off"). FW89 sends its switch-off
-# request only on these; elsewhere it lets the PMIC's watchdog expire. Not traced: M65 (the clean
-# dump stays in the bootcore), SP65 and C6V (no device of their own), SK65 (End is on the keyboard
-# expander), ME75 (End had no effect).
-R65_POWEROFF = ('s66', 's65', 'cx65', 'cx70', 'c65', 'c72', 'sl65', 'c75', 'cf75', 'cx75', 'm75')
 
 # The stocks' charging data (tools/re/stock_charging.py, doc/hw/sgold-s66-charging.md): the battery
 # row (two identical rows of 0x60 bytes; +0x3C the pulse length, 100 ms on the S66 and C6V, 102 ms on

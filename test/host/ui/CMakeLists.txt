@@ -44,7 +44,7 @@ endif()
 # the firmware builds them, and the RTC's state (platform/rtc.h: the runner's).
 add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 fw89_tls_roots(FW89_TLS_ROOTS_C)
-set(ui_link fw89_zones fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
+set(ui_link fw89_freetype fw89_zones fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
 	fw89_video fw89_mbedtls fw89_miniz Threads::Threads)
 # The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
 # runner stands in for the panel (display_get_info).
@@ -173,7 +173,7 @@ foreach(board el71 s75)
 	add_executable(${sname} runner.c softkey_apps.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
-		"${FW89_ROOT}/apps/settings/icon_packs.c"
+		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/settings/phone.c" "${FW89_ROOT}/apps/settings/network.c" phone_model.c
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
@@ -181,6 +181,15 @@ foreach(board el71 s75)
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
+	set(font_test test_fonts_${board})
+	add_executable(${font_test} test_fonts.c "${FW89_ROOT}/ui/theme/fonts.c"
+		"${FW89_ROOT}/ui/theme/theme.c")
+	target_include_directories(${font_test} PRIVATE ${dirs})
+	target_compile_definitions(${font_test} PRIVATE FONT_DIR="${CMAKE_CURRENT_BINARY_DIR}/fonts-${board}")
+	target_compile_options(${font_test} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE} -ffunction-sections)
+	target_link_options(${font_test} PRIVATE ${UI_SANITIZE} -Wl,--gc-sections)
+	target_link_libraries(${font_test} PRIVATE ui_host_assets_${board} ui_host_lvgl ${ui_link})
+	add_test(NAME ui.fonts.${board} COMMAND ${font_test} "${FW89_ROOT}/assets/fonts/sans-regular.ttf")
 	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
 	set(icon_rom "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-${board}")
@@ -261,10 +270,11 @@ foreach(board el71 s75)
 	add_test(NAME ui.headset.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/headset.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
-	if(board STREQUAL "el71")
-		add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-)
-	endif()
+	add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.slider.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.settings_full.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/settings-full.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-full-${board}" --prefix settings-
@@ -557,6 +567,12 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 			list(APPEND square_tests ui.square_${walk}.s75)
 		endforeach()
+		# The SL65 (130x130).
+		add_test(NAME ui.square_slider.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-slider" --prefix slider-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square_slider.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 		set_tests_properties(${square_tests} PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
@@ -653,7 +669,7 @@ foreach(board el71 s75)
 		${ui_shortcuts_srcs} "${FW89_ROOT}/apps/alarm/alarm.c"
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
-		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/phone.c"
+		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c" "${FW89_ROOT}/apps/settings/phone.c"
 		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c"
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
@@ -909,6 +925,13 @@ target_include_directories(test_reminder_time PRIVATE "${FW89_ROOT}/ui/sdk" "${F
 target_compile_options(test_reminder_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
 target_link_options(test_reminder_time PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_reminder_time COMMAND test_reminder_time)
+
+add_executable(test_lock test_lock.c "${FW89_ROOT}/ui/appmgr/lock.c")
+set_target_properties(test_lock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_lock PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_lock PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_lock PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_lock COMMAND test_lock)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

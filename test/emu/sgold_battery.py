@@ -10,9 +10,7 @@ first reading at its default 3800 mV.
   2. 3630 mV: "alert low" once.
   3. 3100 mV: "alert empty" (the floor, at any load); a charger in time cancels the switch-off.
   4. Unplugged at 3300 mV: empty again once the screen has been dark for 30 s, then the phone
-     switches itself off: PMIC POWER = 14, or, where the board's stock was never traced doing that
-     (tools/boardgen/r65_stock.py R65_POWEROFF), the PMIC's watchdog: there the test checks only
-     the log's "power: off".
+     switches itself off: PMIC POWER = 14.
 """
 import argparse
 import os
@@ -29,7 +27,7 @@ from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import emu  # noqa: E402
-from r65_stock import R65_CHARGE_ENABLED, R65_POWEROFF  # noqa: E402
+from r65_stock import R65_CHARGE_ENABLED  # noqa: E402
 
 PHONES = R65_CHARGE_ENABLED
 CHARGER = '/machine/peripheral/PMIC'
@@ -73,15 +71,11 @@ def exercise(name, flash, phone):
         monitor(name, f'qom-set {CHARGER} charger false')
         print('empty in the dark at', wait(con, EMPTY, start, timeout=150).group(1), 'mV', flush=True)
         # The power goes before the console's last lines are out, so the PMIC's trace decides.
-        if phone in R65_POWEROFF:
-            deadline = time.monotonic() + 240
-            trace = con.log.parent / 'trace.log'
-            while not OFF.search(trace.read_text(errors='replace')):
-                require(time.monotonic() < deadline, 'no POWER = 14 in the PMIC trace')
-                time.sleep(.3)
-        else:
-            wait(con, r'power: off\s', start, timeout=40)
-            print('switched off by the watchdog only', flush=True)
+        deadline = time.monotonic() + 240
+        trace = con.log.parent / 'trace.log'
+        while not OFF.search(trace.read_text(errors='replace')):
+            require(time.monotonic() < deadline, 'no POWER = 14 in the PMIC trace')
+            time.sleep(.3)
         require(not re.search(FAULT, con.text()), 'guest fault')
         print(f'PASS {phone.upper()} battery: low, empty, cancelled by the charger, switched off')
     finally:

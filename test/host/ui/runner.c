@@ -36,7 +36,7 @@
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
- *                        and "vibrate STRENGTH MS" (POWERD_REQ_VIBRATE)
+ *                        and "vibrate STRENGTH MS" or "vibrate pattern N MS" (POWERD_REQ_VIBRATE)
  *                        and ignores the rest
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
@@ -49,7 +49,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
- *   slider open|closed   the slider reaches that position
+ *   slider open|between|closed   the slider reaches that position
  *   headset short|hold   the wired headset's button
  *   headset in|out       a wired headset is plugged in, or not ("svc telephony", and an audiod
  *                        that says only this)
@@ -59,12 +59,11 @@
  *   sms lost             a text message couldn't be saved
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
- *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work; or one
- *                        arrives with a part behind it that isn't told
- *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
- *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
- *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)
- *   heap KIB             free heap for the status bar (default 1536 KiB)
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work; or
+ * one arrives with a part behind it that isn't told puk ok|wrong|blocked|error|asked TRIES
+ * telephony's TELEPHONY_EVT_PUK simcode OP ok|wrong|blocked|error TRIES          telephony's
+ * TELEPHONY_EVT_SIM_CODE phone …              Settings > SIM and network
+ * (test/host/ui/phone_model.c) heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
@@ -522,12 +521,19 @@ static void powerd_serve(void) {
 			memcpy(&req, m.data, sizeof(req));
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
-				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %d %d",
-				        (int)req.id, (int)req.value);
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %s%d %d",
+				        req.id & POWERD_VIBRATE_PATTERN ? "pattern " : "",
+				        (int)req.id & ~(POWERD_VIBRATE_PATTERN | POWERD_VIBRATE_NOTE), (int)req.value);
 			pthread_mutex_unlock(&tel_lock);
 			req.value = req.value ? 78 : 0;
 			if (asked)
 				bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
+			continue;
+		}
+		if (m.h.type == POWERD_REQ_PATTERNS && asked) {
+			struct powerd_req req = {.id = POWERD_PATTERN_STANDARD, .value = 0xFC};
+
+			bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
 			continue;
 		}
 		if (asked)
@@ -1491,8 +1497,12 @@ int main(int argc, char *argv[]) {
 			ui_sdk_bus_in(&m);
 			advance(100);
 		} else if (!strcmp(av[0], "slider") && ac == 2 &&
-		           (!strcmp(av[1], "open") || !strcmp(av[1], "closed"))) {
-			ui_appmgr_slider(av[1][0] == 'c');
+		           (!strcmp(av[1], "open") || !strcmp(av[1], "between") ||
+		                   !strcmp(av[1], "closed"))) {
+			ui_appmgr_slider(av[1][0] == 'o'   ? UI_SLIDER_OPEN
+			                 : av[1][0] == 'c' ? UI_SLIDER_CLOSED
+			                                   : UI_SLIDER_BETWEEN,
+			        false);
 			advance(100);
 		} else if (!strcmp(av[0], "minute") && ac == 2) {
 			int h = 0, min = 0;

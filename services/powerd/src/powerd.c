@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <audiod/audiod.h>
+#include <platform/board.h>
 #include <platform/accessory.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
@@ -1190,6 +1191,13 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = 0;
 			}
 			break;
+		case POWERD_REQ_PATTERNS: {
+			int ring;
+			req.value = (int32_t)vibration_offered(platform_board_name(), &ring);
+			req.id = ring;
+			ret = 0;
+			break;
+		}
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
 			break;
@@ -1422,7 +1430,7 @@ int powerd_start(void) {
 	if (ret < 0)
 		say("display failed %d", ret);
 	accessory_init();
-	int vibra = vibration_start();
+	int vibra = vibration_start(platform_board_name());
 	if (vibra)
 		say("no vibration thread: %d", vibra);
 	P.bus = bus_open(BUS_EP_POWERD, 0);
@@ -1632,10 +1640,6 @@ void powerd_shutdown(const char *reason) {
 		say("charge-only request failed %d", ret);
 	}
 	off_limit_last();
-#ifdef FW89_DEBUG
-	if (strcmp(reason, "request") == 0)
-		power_off_with_console_drain();
-#endif
 	power_off();
 }
 

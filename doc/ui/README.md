@@ -92,23 +92,15 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
   | App switcher | DIRECT LINE | MUSIC key | BROWSER | side CAMERA key |
   | Play/pause | front play/pause key [2,6] | PLAY_PAUSE | PLAY_PAUSE | PTT |
   | Music | side push-to-talk key [2,10] | – | MUSIC | – |
-- **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
-  play/pause and the wired headset's button (short: play/pause, hold: next track; in a call either
-  answers or ends it, and answers a second one that waits). Outside the player a toast confirms
-  play/pause. The music key opens Now playing in the Music app and goes back on the second press. The
-  camera key opens Camera. **Send** opens the dialler on the idle
-  screen and answers an incoming call ([Calls](#calls)).
-- **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
-  when set, it locks only on the idle screen, under a notice too, never in an app, a call, an alarm
-  or a dialog with a question, but then once the idle screen is back without a key). While locked,
-  any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
-  fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
-  unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
-  leaves apps, their dialogs, playback and calls running, and the screen goes dark after 3 s, or at
-  once if the keypad was locked already. A call or a ringing alarm stays in front and rings on.
-  A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
-  place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
-  and a call take theirs locked too.
+- **Media keys work on every screen:** volume (with an overlay) and play/pause. Outside the player a
+  toast confirms play/pause. The music key opens Now playing in the Music app and goes back on the
+  second press. The camera key opens Camera. While the keypad is locked they are stopped like every
+  other key ([Keypad lock](#keypad-lock)). The wired headset's button (short: play/pause, hold: next
+  track; in a call either answers or ends it, and answers a second one that waits) and a Bluetooth
+  remote's keys aren't the keypad's: they work with the keypad locked too. **Send** opens the dialler
+  on the idle screen and answers an incoming call ([Calls](#calls)).
+- **Keypad lock:** hold `#` on the idle screen, or the automatic lock, or closing the slider; see
+  [Keypad lock](#keypad-lock).
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
   position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
   that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
@@ -144,6 +136,53 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
     that can't play in the background, digits or letters over a limit, T9 without a match, a page
     number out of range, a picture that can't be sharpened or shows its preview, a message that
     can't be marked as read.
+
+## Keypad lock
+
+**Locking.** Hold `#` on the idle screen. The automatic lock comes after the set time (off by default);
+it locks only on the idle screen, under a notice too, never in an app, a call, an alarm or a dialog with a
+question, but then once the idle screen is back without a key. On the EL71 and the SL65 closing the slider
+locks as *Settings, Keypad lock, When closing the slider* says:
+
+| Setting | Closing the slider |
+|---|---|
+| Do nothing | changes nothing: the screen, its light and the app stay. An unlocked keypad stays unlocked, a locked one locked |
+| Lock on the idle screen (default; on small screens *Lock if idle*) | locks if the user has nothing open, else as *Do nothing* |
+| Always lock | locks from any screen and goes to the idle screen. Apps, their dialogs, playback, the Voice recorder and a call go on; filming ends and the video is kept, as whenever Camera leaves the screen |
+
+At each setting the keypad's light goes off and stays off until the slider opens. When closing locks, the
+screen goes dark after 3 s, or at once if the keypad was locked already; not during a call. The SK65 has no
+such setting: turning its keyboard in always locks, and `#` stays in reach.
+
+The idle screen counts as such when no app, menu, switcher, dialler, file offer or options sheet (the END
+menu too) is in front. What comes by itself doesn't count, only what is behind it does: a call, a ringing
+alarm, a battery warning, the SIM's PIN, an error, a toast. Nor do apps in the background, whether they
+play or record. A call and a ringing alarm stay in front and go on.
+
+**While locked** every key of the phone is stopped, the media keys too, and shows how to unlock. In the
+dark the first press only lights the screen; END also acts. These pass:
+
+| Key | When |
+|---|---|
+| every key | an alarm rings, or the call screen is in front: it is answered, ended, and its volume set |
+| the volume keys | a call rings or goes on |
+| END, held | on the idle screen: the screen off, the lock stays |
+
+All keys pass one check before they can do anything (`lock_key()` in `ui/appmgr/appmgr.c`; the rules
+are in `ui/appmgr/lock.c`).
+
+**Unlocking,** as the stock ([hw/keypad.md](../hw/keypad.md) facts 21, 22, 24):
+
+- Holding `#`. The card says "Hold # to unlock"; its bar fills while `#` is down.
+- Opening the slider, whatever locked the keypad. It lights the screen. Half-way it only lights it.
+- With the slider closed, over the `#` key, the card says "Press END or open the slider" for 4 s. A short
+  END asks "Press OK to unlock" for 3 s, with *OK* on the left softkey, which unlocks. The centre key and
+  the right softkey close the question.
+
+When the slider moves the card changes to the way that works there. A call or an alarm that comes takes it
+away. A dialog that waits for an answer (an
+error, the SIM PIN, a battery warning) shows the padlock in place of its softkeys while the keypad is
+locked and takes its keys once it is unlocked.
 
 ## Running apps and the switcher
 
@@ -273,7 +312,7 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
 is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100,
-one of 3 s, short ones of 20, 50 and 100 ms, and a MIDlet's of 100 and 500 ms
+one of 3 s, short ones of 20, 50 and 100 ms, a MIDlet's of 100 and 500 ms, and the stock's own test
 ([../powerd.md](../powerd.md#vibration)). A row played shows the motor's drive of 84; leaving the page
 stops the motor, and a refused pulse shows its error number. Exit log lists the phone's crashes and
 faulty turn-offs, newest first, the stock's own included, ordinary turn-offs not
@@ -1108,7 +1147,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
+| `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
+| `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1120,7 +1161,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `time-zone` | *Without summer time*, then 83 cities from west to east with their offsets now; the focus is on the one in use, else on the first with the present offset | centre chooses |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
-| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" and "Sounds" (a tone at each end, at the key tones' level, off by default) for the slider | centre chooses |
+| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 and SL65: *When closing the slider*: Do nothing, Lock on the idle screen, Always lock ([Keypad lock](#keypad-lock)); the slider's "Sounds" (a tone at each end, at the key tones' level, off by default) | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on SGOLD2 phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
 | `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 6 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
@@ -1148,7 +1189,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Right softkey or centre: OK |
 | `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
-| `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
+| `keypad-locked` | Keypad-lock overlay with the unlock hint; under a closed slider END and then the question ([Keypad lock](#keypad-lock)) | Hold `#`: unlock; left softkey answers the question |
 
 - `boot` is on from the moment powerd has brought the display up until the services have started
   (at least 1.5 s), also after switching on from `charging`.
@@ -1482,7 +1523,13 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
-- **A call** rings and vibrates (0.5 s of every 1.9 s) until it is answered or gone, with the screen lit,
+- **Vibration patterns** are the stock's own: one for calls and one for SMS in *Settings → Sound*, one for
+  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75 and S68 have
+  six; an SGOLD phone has the one its stock rings with, and others only if they are no harder on the motor
+  ([hw/vibra.md](../hw/vibra.md#choosing-in-fw89)). The pattern under the focus plays once, 0.3 s after the
+  focus stops, and once more when it is chosen. Leaving the list, moving on and a call end it. With a charger
+  or a cable in nothing vibrates, as on the stock, and the list says so.
+- **A call** rings and vibrates in its pattern until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once, and two short tones sound in the call every 4 s while it waits.
 - **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
@@ -1490,8 +1537,9 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **An alarm or a reminder in a call** vibrates once, sounds one short tone in a connected call, as on the stock
   ([hw/alarm-stock.md](../hw/alarm-stock.md) fact 15), and comes back later. It is as loud as a second caller's
   tone.
-- **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
-  ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
+- **A message** rings once, for at most 10 s if its tone is a longer file, and vibrates in its pattern for
+  5 s (SGOLD: 2.3 s), as on the stock; any key
+  ends both and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.
 - **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
   its screen or app is left.
@@ -1505,7 +1553,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
 off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
 has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
-vibration and *Start quietly*, for all alarms.
+vibration, its pattern and *Start quietly*, for all alarms.
 
 The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
 locked:
@@ -1731,6 +1779,29 @@ Phosphor ships plain SVGs in six weights of the same shapes, so lines and fills 
 with a 2 px stroke at 24 px (Tabler, Lucide) become grey and fuzzy hairlines at these sizes.
 Phosphor has no SD-card icon: the `sim-card` shape (a card with a cut corner) stands for the memory
 card.
+
+## Installing TrueType fonts
+
+Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Review the sample and press **Install**. The phone converts the font once. You can then
+delete the original or remove the card. Under **Fonts**, choose **System font** to set
+normal and bold text together. **Bold font** overrides the strong styles and **Clock font**
+sets the large digits independently. **Restore defaults** keeps the installed fonts.
+Removing an active font switches its roles to the built-in faces.
+
+The phone accepts up to eight distinct filenames and Unicode TrueType outlines up to
+4 MiB per input file. FreeType draws the default face without bytecode hinting. A regular
+face gets synthetic weight for bold text. Conversion covers printable ASCII, Latin-1
+supplement, Latin Extended-A, Cyrillic U+0400–04FF and clock symbols. Missing or oversized
+glyphs use the original fallback chain. Logs, fixed-width cells and the SDK's
+`fw89_text_glyph` keep the built-in faces. Custom fonts preserve line heights. Wider faces
+may wrap or truncate earlier.
+
+`ui/theme/fonts.c` stores packed glyphs under `/data/fw89var/settings/fonts` at 4 bits per
+pixel on regular screens and 1 bit on compact screens. Each distinct selected file stays in
+RAM once, up to 384 KiB or 128 KiB respectively. The UI checks the format, checksum and
+glyph bounds when loading a selection and uses the built-in font if it cannot load the file.
+Files contain bitmap data and metrics only. The converter runs in cancellable batches.
 
 ## Fonts on the S75: pixel fonts
 

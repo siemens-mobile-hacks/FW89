@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <audiod/audiod.h>
+#include <platform/board.h>
 #include <platform/display.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -227,6 +228,22 @@ static int set_setting(int id, int32_t value, uint32_t now) {
 	return 0;
 }
 
+/* As powerd.c's: the stock's keypad light under the slider (doc/hw/sl65-slider.md fact 15). */
+static void slider(bool closed, uint32_t now) {
+	struct platform_board_device dev;
+	platform_board_device(&dev);
+	if (!dev.slider)
+		return;
+	printf("powerd: slider %s\n", closed ? "closed" : "open");
+	int ret = display_keypad_light(!closed);
+	if (ret < 0) {
+		printf("powerd: keypad light error %d\n", ret);
+		backlight(true, now);
+	}
+	if (!closed)
+		apply(policy_activity(&pol, now), now);
+}
+
 static void request(struct bus_msg *msg, int len, uint32_t now) {
 	bool answer = msg->h.kind == BUS_K_REQUEST || msg->h.kind == BUS_K_CALL;
 	struct powerd_req req = {0};
@@ -282,11 +299,21 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				ret = 0;
 			}
 			break;
+		case POWERD_REQ_PATTERNS: {
+			int ring;
+			req.value = (int32_t)vibration_offered(platform_board_name(), &ring);
+			req.id = ring;
+			ret = 0;
+			break;
+		}
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&pol, now), now);
 			break;
 		case POWERD_REQ_SCREEN_OFF:
 			apply(policy_screen_off_in(&pol, req.value > 0 ? (uint32_t)req.value : 0, now), now);
+			break;
+		case POWERD_REQ_SLIDER:
+			slider(req.value != 0, now);
 			break;
 		case POWERD_REQ_INHIBIT:
 			apply(policy_inhibit(&pol, req.value != 0, now), now);
@@ -375,7 +402,7 @@ int powerd_start(void) {
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
-	int vibra = vibration_start();
+	int vibra = vibration_start(platform_board_name());
 	if (vibra)
 		printf("powerd: no vibration thread: %d\n", vibra);
 	bus = bus_open(BUS_EP_POWERD, 0);

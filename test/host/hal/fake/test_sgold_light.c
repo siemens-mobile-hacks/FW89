@@ -3,6 +3,7 @@
  * whose transfers can fail: neither may leave the other's supply bit in register 07 wrong. */
 #define FW89_REGS_PMB8875
 #include <assert.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,7 @@
 #include <board.h>
 #include <pmb887x.h>
 #include <hal/os.h>
+#include <hal/pmic.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
 #include <hal/vibra.h>
@@ -114,7 +116,7 @@ static void light(bool on) {
 int main(void) {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	phone = (struct fw89_board){.light_boost = FW89_LIGHT_BOOST_VBOOST, .light_level = 0x40, .mic_gain = 3,
-	        .speaker_route = FW89_SPEAKER_MONO, .power_off = true};
+	        .speaker_route = FW89_SPEAKER_MONO};
 	reg[0] = 0xfc; /* type 0, revision 15: MICBIAS_EN is in 07 */
 
 	/* The phone went down in a recording with the light on. */
@@ -169,6 +171,27 @@ int main(void) {
 	assert(hal_sgold_microphone(true, false) && reg[0x4d] == 0x40 && reg[7] == 0x0d);
 	refuse[0x4d] = 1;
 	assert(hal_sgold_microphone(false, false) && !reg[0x4d]);
+
+#ifndef FW89_S66_RAM_LIGHT
+	/* A closed slider: PWM2 off by itself, off too for a light that comes on, and back at the
+	 * level. */
+	light(true);
+	assert(reg[0x13] == 0x40);
+	assert(hal_sgold_light_keypad(false) && !reg[0x13] && reg[0x12] == 0x40);
+	light(false);
+	light(true);
+	assert(!reg[0x13]);
+	assert(hal_sgold_light_pwm(0x20) && !reg[0x13] && reg[0x12] == 0x20);
+	assert(hal_sgold_light_keypad(true) && reg[0x13] == 0x20);
+	light(false);
+	assert(hal_sgold_light_keypad(false) && hal_sgold_light_keypad(true) && !reg[0x13]);
+#endif
+
+	/* The stocks' crash click, whoever holds the bus, and after refusals. */
+	refuse[0x46] = 2;
+	assert(hal_pmic_crash_beep(true) == 0 && reg[0x44] == 0x24 && reg[0x46] == 0x5f && reg[0x42] == 0x08);
+	refuse[0x46] = -1;
+	assert(hal_pmic_crash_beep(true) == -EIO);
 	puts("PASS");
 	return 0;
 }

@@ -5,6 +5,7 @@
  * events to apps, the status and the phone's settings. The calls that don't touch the UI are in
  * sdk/src.
  */
+#include <fw89/system/fonts.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -65,7 +66,7 @@ uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
 struct ui_power ui_power;
 
-static bool has_slider(void) {
+bool ui_has_slider(void) {
 	struct platform_board_device dev;
 
 	platform_board_device(&dev);
@@ -657,7 +658,7 @@ static void powerd_send(uint16_t type, int32_t id, int32_t value) {
 		bus_send(sdk_port_bus(), BUS_EP_POWERD, type, &req, sizeof(req));
 }
 
-static int powerd_call(uint16_t type, struct powerd_req *req) {
+int sdk_powerd_call(uint16_t type, struct powerd_req *req) {
 	struct bus_msg reply;
 	if (!sdk_port_bus())
 		return -ENOSYS;
@@ -742,7 +743,8 @@ static bool powerd_in(const struct bus_msg *m) {
 static bool key_clicks; /* FW89_SYS_KEY_CLICKS */
 
 /* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
-   the first press of a key only lights the screen, except media keys and END (D27 roles). */
+   the first press of a key only lights the screen, except END and the media keys that the keypad
+   lock lets through (D27 roles). */
 bool ui_power_key(const struct fw89_key *k) {
 	if (ui_power.swallow && k->code == ui_power.swallow_code) {
 		/* A new press: the release was lost in a full queue. */
@@ -754,7 +756,8 @@ bool ui_power_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
-	               k->role == FW89_ROLE_PLAY_PAUSE || k->role == FW89_ROLE_END;
+	               k->role == FW89_ROLE_PLAY_PAUSE;
+	through = k->role == FW89_ROLE_END || (through && ui_appmgr_lock_passes(k));
 	bool dark = ui_power.dark;
 	set_dark(false);
 	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
@@ -804,13 +807,17 @@ _Static_assert(FW89_VIBRATE_JAVA == POWERD_VIBRATE_JAVA, "the flag goes to power
 
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
 	unsigned level = strength & ~(unsigned)FW89_VIBRATE_JAVA;
+	if (strength == FW89_VIBRATE_TEST)
+		level = 100;
 	if (!app || level > 100 || ms > INT32_MAX)
 		return -EINVAL;
 	bool cancel = !level || !ms;
 	if (cancel && ui_power.vibrator != app)
 		return 0;
 	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
-	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
+	if (strength == FW89_VIBRATE_TEST)
+		req.id = POWERD_VIBRATE_PATTERN | POWERD_PATTERN_TEST;
+	int ret = sdk_powerd_call(POWERD_REQ_VIBRATE, &req);
 	if (ret)
 		return ret;
 	ui_power.vibrator = cancel ? NULL : app;
@@ -819,7 +826,7 @@ int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
 
 int ui_power_update(void) {
 	struct powerd_req req = {0};
-	return powerd_call(POWERD_REQ_UPDATE, &req);
+	return sdk_powerd_call(POWERD_REQ_UPDATE, &req);
 }
 
 void fw89_restart(void) {
@@ -1394,7 +1401,9 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_TIMEZONE, "timezone_min", 0, -720, 840),
         SETTINGS_KEY_INT(SYS_KEY_TONES, "key_tones", KEY_TONES_DEFAULT, 0, FW89_VOLUME_MAX),
         SETTINGS_KEY_BOOL(SYS_KEY_CLICKS, "key_clicks", 0),
-        SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
+        /* An older version's record is a bool: it doesn't fit, and the default holds. */
+        SETTINGS_KEY_INT(SYS_SLIDER_LOCK, "slider_lock", FW89_SLIDER_LOCK_IDLE,
+                FW89_SLIDER_LOCK_NEVER, FW89_SLIDER_LOCK_ALWAYS),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
 #if defined(FW89_SGOLD_FULL)
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 208),
@@ -1633,7 +1642,7 @@ int fw89_sys_get(int id, int32_t *value) {
 			return 0;
 		case FW89_SYS_SLIDER_LOCK:
 		case FW89_SYS_SLIDER_SOUNDS:
-			if (!has_slider())
+			if (!ui_has_slider())
 				return -ENOSYS;
 			*value = sys_int(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS);
 			return 0;
@@ -1677,7 +1686,7 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_BACKLIGHT_S:
 		case FW89_SYS_AUTOLOCK_S: {
 			struct powerd_req req = {.id = sys_power_id(id)};
-			int ret = powerd_call(POWERD_REQ_GET, &req);
+			int ret = sdk_powerd_call(POWERD_REQ_GET, &req);
 			if (ret == 0)
 				*value = req.value;
 			return ret;
@@ -1757,9 +1766,11 @@ int fw89_sys_set(int id, int32_t value) {
 			break;
 		case FW89_SYS_SLIDER_LOCK:
 		case FW89_SYS_SLIDER_SOUNDS:
-			if (!has_slider())
+			if (!ui_has_slider())
 				return -ENOSYS;
-			if (!is_bool(value))
+			if (id == FW89_SYS_SLIDER_LOCK
+			                ? value < FW89_SLIDER_LOCK_NEVER || value > FW89_SLIDER_LOCK_ALWAYS
+			                : !is_bool(value))
 				return -ERANGE;
 			ret = sys_store(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS, value);
 			break;
@@ -1829,7 +1840,7 @@ int fw89_sys_set(int id, int32_t value) {
 		case FW89_SYS_BACKLIGHT_S:
 		case FW89_SYS_AUTOLOCK_S: {
 			struct powerd_req req = {.id = sys_power_id(id), .value = value};
-			ret = powerd_call(POWERD_REQ_SET, &req);
+			ret = sdk_powerd_call(POWERD_REQ_SET, &req);
 			break;
 		}
 		default:
@@ -1903,6 +1914,8 @@ int fw89_sys_reset(void) {
 	int call = sdk_audio_call_volume_reset();
 	if (call < 0 && !first)
 		first = call;
+	if (fw89_font_reset() < 0 && !first)
+		first = -EIO;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }

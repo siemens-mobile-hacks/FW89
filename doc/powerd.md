@@ -401,11 +401,12 @@ passes, it logs "files not saved in 12000 ms, going on" and does step 6 (or the 
 written keeps its old version (`lib/safefile`). The SGOLD's powerd has one 12 s limit for its steps,
 and so has the UI where it switches off without powerd (the S66's RAM image).
 
-On SGOLD the limit ends where `power_off()` or `power_restart()` begins. Their last steps, light, panel
-and the PMIC's request, wait for the PMIC's bus and the display bridge without a limit, and a busy
-thread can keep the one that holds them from running (there is no priority inheritance). So the
-PMIC's watchdog is served once more before them and then no longer: if they hang, the PMIC switches the
-phone off about 3 s later.
+The limit ends where `power_off()` or `power_restart()` begins. Their steps after the flash is stopped
+(charge gate, sound, light, panel, the PMIC's request) wait for locks without a limit, and a busy thread
+can keep the one that holds them from running (there is no priority inheritance). So the PMIC's watchdog
+is served once more before them and then no longer (`platform/power/going_off.c`, on every phone): if they
+hang, the PMIC switches the phone off about 3 s later. Before that the console's queue is sent, at most
+178 ms of it ([hw/pmic.md](hw/pmic.md#switching-off), step 1), so a tester's log has the last lines.
 
 The UI saves the battery history on a thread of its own and waits 2 s at most for it before it asks
 powerd.
@@ -479,7 +480,7 @@ sets it.
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
   (published, the DSP gated as above), the keypad lock's timer goes on, and the next key lights it
   as above.
-- `POWERD_REQ_SLIDER` (EL71) says where the slider is, from the UI at its start and on each move.
+- `POWERD_REQ_SLIDER` (EL71, SL65) says where the slider is, from the UI at its start and on each move.
   Closed, the keypad's light stays off at every level ([hw/backlight.md](hw/backlight.md) fact 12);
   opening it counts as a key, so the screen lights. The UI adds the keypad lock
   ([ui/README.md](ui/README.md#conventions)).
@@ -1138,7 +1139,9 @@ phone was doing while the level fell. They cannot isolate component current.
 Send `POWERD_REQ_VIBRATE` with a `struct powerd_req`. The `id` is strength 0–100 and
 `value` is the duration in milliseconds. Zero in either field cancels the sender's pulse.
 Siemens Java also uses −1 for continuous operation until cancellation or VM exit. With
-`POWERD_VIBRATE_JAVA` in `id`, as Java sends it, the request follows
+`POWERD_VIBRATE_PATTERN` and a number in `id` the stock's pattern plays for that time, or once with
+`POWERD_VIBRATE_ONCE`; `POWERD_REQ_PATTERNS` tells which the phone offers. With `POWERD_VIBRATE_JAVA`,
+as Java sends it, the request follows
 [the stock's rules for a MIDlet](hw/vibra.md#the-same-midlet-on-both): short pulses, whole steps of
 60 ms, nothing under 60 ms or with a cable or a charger in. The reply's `value` is the motor's drive,
 0–84.
@@ -1146,6 +1149,10 @@ Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70; `FW89_VIBRATE_
 result: 0.94). Closing the owning app
 cancels its pulse. MIDP returns false on a refused request. Samsung strengths 1–5 select
 20–100 in steps of 20 and Nokia's 0–100 argument maps to strength.
+
+**No request drives the motor harder than the stock does:** longer pulses are cut, and the motor
+rests after each, whoever asks ([the limit](hw/vibra.md#the-limit)). A second thread, `vibguard`, switches
+it off if the first one hangs, and a crash does so at once.
 
 The single active request is separate from any profile preference. There is no automatic
 key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md). A thread of

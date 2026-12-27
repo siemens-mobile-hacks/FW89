@@ -20,7 +20,13 @@
  *                      Zero in either field cancels this sender's pulse. With
  *                      POWERD_VIBRATE_JAVA in .id it follows the stock's rules for a MIDlet
  *                      (doc/hw/vibra.md, "The same MIDlet on both"). The reply's .value is the
- *                      motor's drive, 0..84.
+ *                      motor's drive, 0..84. A plain pulse is cut into the stock's plainest
+ *                      rhythm (doc/hw/vibra.md, "The limit"). With POWERD_VIBRATE_PATTERN .id is
+ *                      an enum powerd_pattern, repeated for .value ms; asked again by the same
+ *                      sender while it plays, it goes on without a break. Other requests get
+ *                      -EBUSY until it is over.
+ *   POWERD_REQ_PATTERNS  reply .id the pattern this phone's stock rings with, .value the ones it
+ *                        offers, bit N for number N
  *   POWERD_REQ_STATUS    reply struct powerd_status
  *   POWERD_REQ_POWEROFF  the clean switch-off (one-way is fine; it doesn't return)
  *   POWERD_REQ_ACTIVITY  a key was pressed: restarts the timers, lights the screen (the
@@ -38,7 +44,7 @@
  *                        screen); the next key lights it, the keypad lock's timer goes on.
  *                        .value > 0: that many ms from now, unless activity comes first
  *   POWERD_REQ_SLIDER    .value 1: the slider is closed, the keypad's light stays off; 0: it isn't,
- *                        and as POWERD_REQ_ACTIVITY
+ *                        and as POWERD_REQ_ACTIVITY (the EL71 and the SL65)
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
  *   POWERD_REQ_UPDATE    writes the update powerd_update_set() has: reply 0, -EAGAIN if the battery
  *                        is too low, or -EINVAL; after 0 the restart's steps, then the updater
@@ -109,7 +115,25 @@ enum powerd_setting {
 
 /* POWERD_REQ_SET's value for the setting's default (Settings' reset). */
 #define POWERD_VALUE_DEFAULT INT32_MIN
-#define POWERD_VIBRATE_JAVA  0x100
+#define POWERD_VIBRATE_JAVA    0x100
+#define POWERD_VIBRATE_PATTERN 0x200
+#define POWERD_VIBRATE_NOTE    0x400 /* an alert's: not with a charger or a cable in */
+#define POWERD_VIBRATE_ONCE    (-2) /* .value with a pattern: play it once */
+
+/* The stock's vibration patterns. An image has those its build found in the fullflash. */
+enum powerd_pattern {
+	POWERD_PATTERN_STANDARD = 2, /* EL71, E71, S75, S68: the stock's own numbers */
+	POWERD_PATTERN_CHOPPER = 3,
+	POWERD_PATTERN_UFO = 4,
+	POWERD_PATTERN_SHOCK = 5,
+	POWERD_PATTERN_MOSQUITO = 6,
+	POWERD_PATTERN_TRAIN = 7,
+	POWERD_PATTERN_PULSE = 8, /* SGOLD: the tunes its stocks ring with (doc/hw/vibra.md) */
+	POWERD_PATTERN_SWELL = 9,
+	POWERD_PATTERN_QUICK = 10,
+	POWERD_PATTERN_END,
+	POWERD_PATTERN_TEST = 31, /* the stock's own test: 1 s on, 1 s off; SGOLD: as it rings */
+};
 
 enum powerd_fake {
 	POWERD_FAKE_MV = 1,

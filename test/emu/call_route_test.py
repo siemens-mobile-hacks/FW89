@@ -117,6 +117,8 @@ def main():
                                  '180'], cwd=ROOT).returncode != 0:
             sys.exit(f'FAIL {board}: call-route: no boot')
         time.sleep(3)
+        # Or a headset takes the console's lines (doc/hw/accessory.md fact 14).
+        serial(name, 'fw89 audio keep-uart', r'audio: keep-uart\r?\n')
         level = int(re.search(r'call_volume=(\d)', serial(
             name, 'fw89 audio status', r'call_volume=\d+\r?\n') or 'call_volume=3').group(1))
         call = Call(Oracle(base), level)

@@ -180,6 +180,10 @@ int display_backlight_dim(unsigned pwm) {
 	return 0;
 }
 
+int display_keypad_light(bool lit) {
+	return hal_sgold_light_keypad(lit) ? 0 : -EIO;
+}
+
 unsigned display_backlight_get(void) {
 	return brightness;
 }

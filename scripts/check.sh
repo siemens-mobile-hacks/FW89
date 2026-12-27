@@ -397,9 +397,11 @@ emu_tests() {
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	emu_test crash-now 'el71 s75' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
+	# A wired headset takes AC_TX and AC_RX from the console's UART and gives them back
+	emu_test headset-uart 'el71 s75' '^(headset|console|FAIL|PASS)' test/emu/headset_uart_test.py --no-build
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
-	emu_test --parts 'hang panic flash sleep' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
-	emu_test --parts 'hang panic flash sleep' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
+	emu_test --parts 'hang panic flash sleep off' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
+	emu_test --parts 'hang panic flash sleep off' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
@@ -734,7 +736,7 @@ emu_tests() {
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
-	emu_test slider 'el71' '^(files|before|close|dark|open|dim|FAIL|PASS)' \
+	emu_test slider 'el71' '^(idle|keys|dark|hash|always|never|FAIL|PASS)' \
 		test/emu/slider_test.py --no-build
 	# Charging (doc/powerd.md, D98): CHARGE_CONTROL and GPIO 44 per path against the stocks'
 	# documented writes on every phone, a pause, a fault, USB refused, the diagnostics view
@@ -764,6 +766,9 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
+	if bt_opted bluetooth-midi; then
+		emu_test bluetooth-midi el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio headphones-sbc --midi
+	fi
 	# The same for a headset whose radio stands still for 150 ms every 5 s.
 	for mode in sbc aac; do
 		if bt_opted "playback-$mode"; then
@@ -827,6 +832,7 @@ emu_tests() {
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
+	emu_test fonts 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --fonts --no-build
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click
 	# generator (44 = 62, 46 = 67, 42 with bit 3), in the PMIC trace
 	emu_test key-click 'el71 s75' '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build
@@ -1470,7 +1476,7 @@ tier_host() {
 		return 1
 	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
-	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
+	cmake --build build/host --parallel "$(nproc)" >/dev/null || cmake --build build/host || return 1
 	find build/host -name '*.gcda' -delete
 	drop_dead_queues
 	local status=0

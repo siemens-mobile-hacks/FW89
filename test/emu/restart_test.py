@@ -144,6 +144,10 @@ def check_sequence(board, before, failures):
         gap = t_reset - edges[-1] if edges else None
         print(f'sequence: PM_WADOG low, last edge {gap:.3f} s before the reset' if gap else
               'sequence: PM_WADOG low', flush=True)
+    # The last steps run unserved (power_last_steps()): within the stock's longest gap.
+    longest = max((b - a for a, b in zip(edges[-4:], edges[-3:])), default=0)
+    if longest > 2.2:
+        failures.append(f'PM_WADOG left alone for {longest:.3f} s before the reset')
     # The hand-over writes PM_WADOG only when the pin is high or its last edge is 450 ms old
     # (fact 28), so the writes since the last PM_WADOG write can include flash writes made before
     # the restart began (the S75's CS2 write protection, lifted per word). The restart's own steps

@@ -56,7 +56,9 @@ static int watchdog_thread(int argc, char *argv[]) {
 			next = now; /* a stall: no burst of checks to catch up */
 		clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
 	}
-	platform_log_last_words();
+	/* A switch-off as asked has flushed the log, and the flash takes no more writes. */
+	if (!watchdog_shut_down())
+		platform_log_last_words();
 	return 0;
 }
 #endif
