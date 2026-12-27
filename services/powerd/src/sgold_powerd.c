@@ -28,8 +28,10 @@
 
 #include "core.h"
 #include "fakes.h"
+#include "light.h"
 #include "vibration.h"
 #include "io.h"
+#include "panel_rest.h"
 #include "power_settings.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
@@ -55,6 +57,8 @@ static struct sgold_low low_state;
 static int wdt = -1;
 static struct fakes fakes;
 static bool resample; /* a faked value: a reading now */
+static struct panel_rest rest;
+static bool main_screen; /* POWERD_REQ_MAIN */
 /* status.mode, for the threads in powerd_wait_*() */
 static pthread_mutex_t mode_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t mode_cv = PTHREAD_COND_INITIALIZER;
@@ -87,13 +91,13 @@ static int sample(struct powerd_battery *out, uint32_t now) {
 	bool low = !fakes.mv && sgold_charge_low(&mv);
 	*out = (struct powerd_battery){.mv = (uint16_t)mv, .raw_mv = (uint16_t)bat.mv, .fake = fakes_on(&fakes)};
 	sgold_charge_status(out);
-	int volt = s66_percent(mv);
+	int volt = sgold_percent(mv);
 	if (!out->charging || plug_pct < 0)
-		plug_pct = out->charging ? s66_percent(mv - DISPLAY_LIFT_MV) : volt;
+		plug_pct = out->charging ? sgold_percent(mv - DISPLAY_LIFT_MV) : volt;
 	int gauge = out->charging ? plug_pct : volt;
 	struct display_in in = {.supplied = out->charging,
 	        .gauge_pct = gauge,
-	        .l_pct = low ? s66_percent(mv - DISPLAY_LIFT_MV) : -1,
+	        .l_pct = low ? sgold_percent(mv - DISPLAY_LIFT_MV) : -1,
 	        .volt_pct = volt};
 	sgold_charge_display(&in);
 	out->capacity = (uint8_t)gauge;
@@ -119,6 +123,15 @@ static void backlight(bool fresh, uint32_t now) {
 	if (policy_backlight_result(&pol, ret, fresh, now))
 		printf("powerd: backlight level=%u error %d%s\n", level, ret,
 		        pol.bl_retry ? ", again" : "");
+}
+
+static void rest_panel(uint32_t now) {
+	bool dark = main_screen && pol.screen == POWERD_SCREEN_OFF;
+	if (!panel_rest_step(&rest, dark, display_reduced_after_ms(), now))
+		return;
+	int ret = display_reduced(rest.reduced);
+	if (ret != -ENOTSUP)
+		printf("powerd: panel %s %d\n", rest.reduced ? "reduced" : "full", ret);
 }
 
 /* A switch-off of powerd's own, or a restart: the UI shows it. */
@@ -254,6 +267,7 @@ static void apply(uint32_t act, uint32_t now) {
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);
 	}
+	rest_panel(now); /* the light first, as the stocks */
 	if (act & POLICY_ACT_AUTOLOCK) {
 		printf("powerd: autolock\n");
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_AUTOLOCK, NULL, 0);
@@ -387,6 +401,10 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 		case POWERD_REQ_SCREEN_OFF:
 			apply(policy_screen_off_in(&pol, req.value > 0 ? (uint32_t)req.value : 0, now), now);
 			break;
+		case POWERD_REQ_MAIN:
+			main_screen = req.value != 0;
+			rest_panel(now);
+			break;
 		case POWERD_REQ_SLIDER:
 			slider(req.value != 0, now);
 			break;
@@ -468,6 +486,8 @@ static void *monitor(void *arg) {
 				        sizeof(status.battery));
 				published = now;
 			}
+			if (ret == 0 && light_follows(status.battery.mv) && pol.screen != POWERD_SCREEN_OFF)
+				backlight(true, now);
 			apply(act, now);
 		}
 		apply(policy_tick(&pol, now), now);
@@ -536,6 +556,7 @@ static int start(bool setup) {
 		reason = POWER_START_CHARGER;
 #endif
 	if (battery) {
+		sgold_gauge_use(power_level_mv());
 		int r = sgold_charge_init(&fakes);
 		if (r < 0)
 			printf("powerd: charging failed to start %d\n", r);
@@ -563,9 +584,10 @@ static int start(bool setup) {
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
 	policy_init(&pol, &cfg, now_ms());
-	if (battery)
+	if (battery) {
+		light_follows(status.battery.mv);
 		printf("powerd: S66 battery mv=%u percent=%u\n", status.battery.mv, status.battery.percent);
-	else
+	} else
 		printf("powerd: no battery reading on this board, screen policy only\n");
 	wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	int mode = setup ? POWERD_MODE_NORMAL : start_mode(status.start, offline);

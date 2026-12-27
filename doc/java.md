@@ -668,8 +668,8 @@ is written again is expensive for it.
 
 The ARM926EJ-S can run bytecode in hardware (Jazelle DBX), and the stock's VM does
 ([hw/stock-java.md](hw/stock-java.md) facts 1-6). FW89 has a back end for it, **off by default**
-until it has been run on a phone ([D82](decisions.md)). It is never used on the SGOLD phones. The
-emulator has no Jazelle ([emu-gaps](emu-gaps/2026-12-11-no-jazelle.md)).
+until it has been run on a phone ([D82](decisions.md)). It is never used on the SGOLD phones, whose
+stocks run Java in software too (fact 19). The emulator has no Jazelle ([emu-gaps](emu-gaps/2026-12-11-no-jazelle.md)).
 
 **Confirmed on the owner's S75** (facts 15 and 16): the probe's bytecodes ran in hardware, the
 configuration was asked for once and kept, local 0 is loaded from memory, and longs are low word

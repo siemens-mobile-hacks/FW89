@@ -43,6 +43,7 @@ static uint64_t last_request;
 static uint32_t restarts; /* dsp_restart_count() at the start */
 static uint32_t asked, revived_at; /* the DSP's requests, ever and at the last revive() */
 static bool revived;
+static bool held; /* the DSP, from the output's set-up to its idle configuration */
 
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
@@ -61,7 +62,8 @@ static bool flag_clears(unsigned int pipe) {
 }
 
 int sgold_transfer_now(unsigned int pipe, const uint16_t *words, size_t nwords) {
-	const unsigned int base = pipe == CONFIG ? 0x21 : 0x3d, number = pipe == CONFIG ? 1 : 2;
+	const unsigned int base = pipe == CONFIG ? 0x21 : pipe == SGOLD_PIPE_CONTROL ? 0x05 : 0x3d;
+	const unsigned int number = pipe >> 1;
 
 	/* As the stock, a command waits for the one before it (doc/hw/sgold-s66-dsp.md "Restarting the DSP"). */
 	if (!flag_clears(pipe)) {
@@ -242,14 +244,23 @@ int sgold_audio_irq(bool on) {
 	return 0;
 }
 
+static void let_go(void) {
+	if (held)
+		dsp_power_release();
+	held = false;
+}
+
 static int start(void) {
 	if (dsp_midi_running())
 		return -EBUSY;
-	CHECK(dsp_init()); /* a DSP that hung meanwhile */
-	CHECK(sgold_audio_irq(false));
-	int ret = sgold_audio_setup(false);
+	CHECK(dsp_power_hold()); /* restarts one that hung meanwhile */
+	held = true;
+	int ret = sgold_audio_irq(false);
+	if (ret == 0)
+		ret = sgold_audio_setup(false);
 	if (ret < 0 || !hal_s66_speaker(true)) {
 		idle();
+		let_go();
 		return ret < 0 ? ret : -EIO;
 	}
 	if (!revived) {
@@ -266,6 +277,7 @@ static int start(void) {
 		clock_mode(OUTPUT, false);
 		idle();
 		hal_s66_speaker(false);
+		let_go();
 		return ret;
 	}
 	running = true;
@@ -302,6 +314,7 @@ int sgold_ima_stop(void) {
 	int ret = clock_mode(OUTPUT, false);
 	int reset = idle();
 	bool muted = hal_s66_speaker(false);
+	let_go();
 	if (ret < 0)
 		return ret;
 	if (reset < 0)
@@ -347,6 +360,7 @@ static bool revive(uint32_t silent_ms) {
 		idle();
 	}
 	hal_s66_speaker(false);
+	let_go();
 	return true;
 }
 

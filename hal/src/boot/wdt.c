@@ -73,6 +73,20 @@ uint32_t hal_reset_status(void) {
 	return SCU_RST_SR;
 }
 
+/* Lost with the power, kept through the reset. The stock's own place is FW89's page table. */
+#define RESTARTED 0x52535431u
+static volatile uint32_t restart_mark[2] HAL_SRAM_NOINIT;
+
+bool hal_was_restarted(void) {
+	static bool known, was;
+	if (!known) {
+		was = restart_mark[0] == RESTARTED && restart_mark[1] == ~RESTARTED;
+		restart_mark[0] = 0;
+		known = true;
+	}
+	return was;
+}
+
 /* The restart (hal/wdt.h hal_scu_reset). A RAM boot on SGOLD switches off instead. */
 #if defined(__arm__) && (!defined(FW89_SGOLD_ONLY) || !defined(FW89_RAMBOOT))
 #ifdef FW89_SGOLD_ONLY
@@ -209,6 +223,8 @@ void hal_scu_reset(void) {
 	for (unsigned n = 0; n < RESET_VIC_SOURCES; n++)
 		VIC_CON(n) = 0;
 	wadog_hand_over();
+	restart_mark[0] = RESTARTED;
+	restart_mark[1] = ~RESTARTED;
 	reset_from_sram(busap, last_record);
 }
 #endif

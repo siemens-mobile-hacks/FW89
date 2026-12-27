@@ -203,7 +203,8 @@ void dsp_debug_mic_mute(bool on);
 int dsp_park(void);
 /*
  * Keeps the DSP awake across several commands or a session: each hold pairs with a release, and
- * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init().
+ * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init(). On
+ * SGOLD the hold boots the DSP too, and the last release stops it at once.
  */
 int dsp_power_hold(void);
 void dsp_power_release(void);

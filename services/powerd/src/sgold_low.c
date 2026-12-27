@@ -44,7 +44,7 @@ void sgold_low_add(struct sgold_low *l, int mv, bool loaded, bool supplied, uint
 	if (l->n < SGOLD_LOW_WINDOW && ++l->n < SGOLD_LOW_WINDOW)
 		return;
 	l->median = median(l->win);
-	int pct = s66_percent(l->median);
+	int pct = sgold_percent(l->median);
 	if (pct <= POLICY_LOW_PERCENT)
 		l->low = true;
 	else if (pct >= SGOLD_LOW_CLEAR_PCT)

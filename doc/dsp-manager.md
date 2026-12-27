@@ -54,6 +54,9 @@ stock does (boot fact 46); a DSP that doesn't stop within 1 ms has its clock cut
 clock-on. It returns -EBUSY while PCM plays, a command runs or a hold is taken. powerd calls it 4 s
 after the last hold ended ([powerd.md](powerd.md)).
 
+On SGOLD the last `dsp_power_release()` stops the DSP itself, at once as its stock does, and `dsp_power_hold()`
+boots or wakes it ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "The DSP's clock").
+
 ## PCM output
 
 `pcm.c` drives the stock player: 640 words per block, a ring of four blocks in front of the shared
@@ -121,7 +124,8 @@ never take this lock: after a paging block they send IDLE only when layer 1 has 
 
 **On SGOLD** (`platform/dsp/sgold_dsp.c`):
 
-- A command is unanswered after 20 ms and FW89 has none that the DSP refuses, so three in a row are the only sign.
+- A command is unanswered after 20 ms and FW89 has none that the DSP refuses, so three in a row are a sign, as is an IDLE
+  that isn't taken when the last user is done.
 - The lines at the hang are `dsp: hung (timeouts): …` and `dsp: at the hang sound= midi= microphone=<frames>
   com=<COM flags>`. The next command that starts something, or `dsp_check()`, restarts the DSP, and the
   boot counts as done when it answers READ_DSP within 500 ms of its stream's end.

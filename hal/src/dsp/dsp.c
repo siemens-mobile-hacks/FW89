@@ -122,11 +122,24 @@ void hal_dsp_i2s_park(void) {
 		hal_gpio_config(park[i].pin, park[i].config);
 }
 
-bool hal_dsp_active(void) {
-	return (CGU_STAT & CGU_STAT_DSP_CLK) != 0;
+#else
+
+/* Two writes in the stock's order both ways (doc/hw/sgold-s66-dsp.md "The DSP's clock"). */
+void hal_dsp_clock(bool on) {
+	hal_irqstate_t state = hal_irq_save();
+
+	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_MS_CLKSEL) |
+	           (on ? CGU_CON2_MS_CLKSEL_PLL : CGU_CON2_MS_CLKSEL_DISABLE_01);
+	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_DSP_CLKSEL) |
+	           (on ? CGU_CON2_DSP_CLKSEL_PLL : CGU_CON2_DSP_CLKSEL_DISABLE);
+	hal_irq_restore(state);
 }
 
 #endif
+
+bool hal_dsp_active(void) {
+	return (CGU_STAT & CGU_STAT_DSP_CLK) != 0;
+}
 
 #if defined(FW89_BOARD_CPU_PMB8875) && defined(FW89_S66_RAM)
 /* doc/hw/sgold-s66-dsp.md. Keep both system buses on the oscillator

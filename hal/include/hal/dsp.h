@@ -59,7 +59,8 @@ void hal_dsp_i2s_pins(void);
  */
 void hal_dsp_i2s_park(void);
 
-/* Clock gating between jobs (dsp-boot.md fact 13): on = PHASE1, off = DSP_CLKSEL disabled. */
+/* Clock gating between jobs (dsp-boot.md fact 13): on = PHASE1, on SGOLD the PLL,
+ * off = DSP_CLKSEL disabled. */
 void hal_dsp_clock(bool on);
 /* The DSP core is running (not idle in a wait for an interrupt). */
 bool hal_dsp_active(void);

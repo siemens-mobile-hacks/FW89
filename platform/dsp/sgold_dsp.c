@@ -24,10 +24,12 @@
 #define S66_RECORD_WORDS 256
 #define PING_WORD 0x3a
 #define READY_TIMEOUT_US 500000u /* after its stream */
+#define STOP_TIMEOUT_US  1000u   /* the emulator's DSP takes 200 us */
 
 static struct {
 	hal_mutex_t lock;
-	bool lock_ready, booted;
+	bool lock_ready, booted, stopped;
+	unsigned int holds;
 	int state;
 } dsp;
 
@@ -93,22 +95,27 @@ static int ping(void) {
 	        (const uint16_t[]){DSP_CMD_READ_DSP, HAL_DSP_SHARED_DSP, PING_WORD, 1}, 4);
 }
 
+/* Boots it and waits until the loaded code answers: a command that came before stays in the pipe. */
+static int boot_and_ping(bool again) {
+	int ret = boot(again);
+	const uint64_t loaded = hal_time_us();
+
+	if (ret < 0)
+		return ret;
+	do {
+		hal_dsp_flags_clear(SGOLD_PIPE_CONFIG);
+		ret = ping();
+	} while (ret < 0 && hal_time_us() - loaded < READY_TIMEOUT_US);
+	return ret;
+}
+
 /* dsp.lock held. What was set up on the DSP is gone; its users see dsp_restart_count(). */
 static int recover(void) {
 	const uint64_t start = hal_time_us();
 
 	hal_dsp_irq_enable(1, false);
 	hal_dsp_irq_enable(3, false);
-	int ret = boot(true);
-	if (ret == 0) {
-		const uint64_t loaded = hal_time_us();
-
-		/* One that came before the loaded code listens stays in the pipe. */
-		do {
-			hal_dsp_flags_clear(SGOLD_PIPE_CONFIG);
-			ret = ping();
-		} while (ret < 0 && hal_time_us() - loaded < READY_TIMEOUT_US);
-	}
+	const int ret = boot_and_ping(true);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "dsp: restart after hang (%s) failed (%d): the DSP stays off",
 		        dsp_restart_reason_name(dsp_hang.reason), ret);
@@ -118,8 +125,29 @@ static int recover(void) {
 	return 0;
 }
 
-/* Boots the DSP once, and again when it has hung since. */
-int dsp_init(void) {
+/* dsp.lock held, nobody holds the DSP: the stock's stop (doc/hw/sgold-s66-dsp.md "The DSP's clock"). */
+static void stop(void) {
+	static bool said;
+	const uint64_t start = hal_time_us();
+	int err = -EIO;
+
+	if (!dsp_hang.hung) {
+		err = sgold_transfer_now(SGOLD_PIPE_CONTROL, (const uint16_t[]){DSP_CMD_IDLE}, 1);
+		if (err == -ETIMEDOUT)
+			dsp_hang_mark(DSP_RESTART_IDLE, 0, DSP_CMD_IDLE, "IDLE");
+		while (!err && hal_dsp_active() && hal_time_us() - start < STOP_TIMEOUT_US)
+			;
+	}
+	const bool ran = hal_dsp_active();
+	hal_dsp_clock(false);
+	if (err || ran || !said)
+		hal_log(err || ran ? HAL_LOG_WARN : HAL_LOG_INFO, "dsp: clock off after %lu us, IDLE %d%s",
+		        (unsigned long)(hal_time_us() - start), err, ran ? ", cut while it ran" : "");
+	said = true;
+}
+
+/* Boots the DSP once, wakes it, and boots it again when it has hung since. */
+static int get_ready(bool hold) {
 	bool restarted = false;
 	hal_irqstate_t s = hal_irq_save();
 
@@ -129,26 +157,61 @@ int dsp_init(void) {
 	}
 	hal_irq_restore(s);
 	hal_mutex_lock(&dsp.lock);
+	const bool hung = dsp_hang.hung && dsp.state == 0;
+	if (dsp.stopped && (hold || hung)) {
+		hal_dsp_clock(true);
+		dsp.stopped = false;
+	}
 	if (!dsp.booted) {
 		dsp.booted = true;
-		dsp.state = boot(false);
+		dsp.state = boot_and_ping(false);
 		dsp_hang.armed = dsp.state == 0;
-	} else if (dsp_hang.hung && dsp.state == 0) {
+	} else if (hung) {
 		restarted = true;
 		dsp.state = recover();
 	}
 	const int ret = dsp.state;
+	dsp.holds += hold && ret == 0;
+	if (dsp.holds == 0 && !dsp.stopped) {
+		if (ret == 0)
+			stop();
+		else
+			hal_dsp_clock(false);
+		dsp.stopped = true;
+	}
 	hal_mutex_unlock(&dsp.lock);
 	if (restarted)
 		dsp_hang_notify(ret == 0 ? DSP_EVENT_RESTARTED : DSP_EVENT_DEAD, dsp_hang.reason);
 	return ret;
 }
 
-int dsp_check(void) {
-	int ret = -ETIMEDOUT;
+int dsp_init(void) {
+	return get_ready(false);
+}
 
+int dsp_power_hold(void) {
+	return get_ready(true);
+}
+
+/* As the stock, which stops the DSP after the last command of its last user, without a delay. */
+void dsp_power_release(void) {
+	hal_mutex_lock(&dsp.lock);
+	if (--dsp.holds == 0) {
+		stop();
+		dsp.stopped = true;
+	}
+	hal_mutex_unlock(&dsp.lock);
+}
+
+int dsp_check(void) {
+	int ret = dsp_power_hold();
+
+	if (ret < 0)
+		return ret;
+	ret = -ETIMEDOUT;
 	for (unsigned int i = 0; i < DSP_HANG_TIMEOUTS && ret == -ETIMEDOUT && !dsp_hang.hung; i++)
 		ret = ping();
+	dsp_power_release();
 	return dsp_hang.hung ? dsp_init() : ret;
 }
 
@@ -178,7 +241,12 @@ int dsp_debug_hang(void) {
 	for (size_t i = 0; i < sizeof(idle) / sizeof(idle[0]); i++)
 		if (stream.size == idle[i].size)
 			at = idle[i].at;
+	int ret = dsp_power_hold();
+	if (ret < 0)
+		return ret;
 	hal_dsp_shared_write(PING_WORD, loop, 2);
-	return sgold_transfer(SGOLD_PIPE_CONFIG, (const uint16_t[]){DSP_CMD_WRITE_PROG, PING_WORD, at, 2}, 4);
+	ret = sgold_transfer(SGOLD_PIPE_CONFIG, (const uint16_t[]){DSP_CMD_WRITE_PROG, PING_WORD, at, 2}, 4);
+	dsp_power_release();
+	return ret;
 }
 #endif

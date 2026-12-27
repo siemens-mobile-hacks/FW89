@@ -15,6 +15,7 @@
 #include "adopt.h"
 #endif
 #include "backlight_pwm.h"
+#include "light_scale.h"
 #include "panel.h"
 
 #define CLEAR_LINES      16
@@ -37,7 +38,7 @@ static struct {
 	uint32_t id;
 	const char *detected;
 	unsigned int backlight;
-	unsigned int light_cut, key_cut; /* percent off (display_backlight_scale) */
+	struct light_scale scale;
 	hal_mutex_t light_lock;
 	/* Held while commands go to the panel: a flush starts, or its power mode changes. Taken after
 	 * light_lock, never before. */
@@ -433,11 +434,6 @@ int display_off(void) {
 	return ret;
 }
 
-static unsigned int scaled(unsigned int pwm, unsigned int cut) {
-	unsigned int out = pwm * (100 - cut) / 100;
-	return pwm && !out ? 1 : out;
-}
-
 /* light_lock over all of it, so that the panel's mode is always the last light's. */
 static int set_light(unsigned int level, unsigned int pwm) {
 	if (!st.ready)
@@ -447,7 +443,8 @@ static int set_light(unsigned int level, unsigned int pwm) {
 	if (!st.restarting || !level) {
 		if (level)
 			set_idle(false);
-		ret = hal_light_levels(scaled(pwm, st.light_cut), scaled(pwm, st.key_cut));
+		ret = hal_light_levels(
+		        light_scaled(pwm, st.scale.display_cut), light_scaled(pwm, st.scale.keypad_cut));
 		if (ret == 0)
 			st.backlight = level;
 		/* Lit with the panel not awake: the caller tries again, as nothing may be drawn. */
@@ -463,11 +460,7 @@ int display_backlight_set(unsigned int level) {
 }
 
 bool display_backlight_scale(unsigned int display, unsigned int keypad) {
-	unsigned int light_cut = 100 - display, key_cut = 100 - keypad;
-	bool changed = light_cut != st.light_cut || key_cut != st.key_cut;
-	st.light_cut = light_cut;
-	st.key_cut = key_cut;
-	return changed;
+	return light_scale_set(&st.scale, display, keypad);
 }
 
 int display_backlight_dim(unsigned int pwm) {

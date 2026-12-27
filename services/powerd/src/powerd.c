@@ -42,6 +42,7 @@
 #include "crystal.h"
 #endif
 #include "fakes.h"
+#include "light.h"
 #include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
@@ -237,12 +238,8 @@ static void power_use(uint32_t now);
 
 static void backlight(bool fresh, uint32_t now);
 
-/* As the stock, the light follows the battery's voltage where the phone's EEPROM says so. */
 static void scale_light(void) {
-	const struct power_light_scale *s = power_light_scale();
-	if (display_backlight_scale(power_light_percent(s->display, P.bat.mv),
-	            power_light_percent(s->keypad, P.bat.mv)) &&
-	        P.pol.screen != POWERD_SCREEN_OFF)
+	if (light_follows(P.bat.mv) && P.pol.screen != POWERD_SCREEN_OFF)
 		backlight(true, now_ms());
 }
 
