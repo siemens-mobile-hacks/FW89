@@ -2271,13 +2271,17 @@ static bool alarm_shown(void) {
 	return ui_sysmodal_get() == UI_SYS_ALARM || ui_sysmodal_get() == UI_SYS_ALARM_ASK;
 }
 
+/* Answered or ended with the keypad locked too. */
+static bool call_in_front(void) {
+	return ui_call_takes_keys() && ui_sysmodal_under_call();
+}
+
 static enum ui_lock_act lock_act(const struct fw89_key *k) {
 	struct ui_lock_at at = {
 	        .closed = slider_closed(),
 	        .asking = ui_lock_card() == UI_LOCK_CARD_ASK,
 	        .alarm = alarm_shown(),
-	        /* Answered or ended with the keypad locked too. */
-	        .call_screen = ui_call_takes_keys() && ui_sysmodal_under_call(),
+	        .call_screen = call_in_front(),
 	        .call = ui_call_live() || ui_ring_on(),
 	};
 	return ui_status.locked ? ui_lock_key(&at, k) : UI_LOCK_PASS;
@@ -2721,6 +2725,9 @@ static void java_front(void) {
 }
 
 uint32_t ui_appmgr_tick(void) {
+	/* A call or an alarm that comes takes the keys: how to unlock would be wrong over it. */
+	if (ui_lock_card() && (alarm_shown() || call_in_front()))
+		ui_lock_card_close();
 	int h, m, wd, md, mo, y;
 	uint32_t next = !UI_SHELL_ONLY && screenshot_tick() ? 100 : UI_TICK_NONE;
 	unload_closed();

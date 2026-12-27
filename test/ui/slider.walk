@@ -156,6 +156,17 @@ status call=none
 expect home
 key 5
 expect home+lockclosed
+status call=incoming number=8916
+expect call
+key soft_left                 # answers, unlocks nothing
+saw answer
+status call=active callms=0
+key soft_right
+saw hangup
+status call=none
+expect home
+key soft_left
+expect home+lockclosed
 slider open
 
 # --- The setting.

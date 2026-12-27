@@ -179,7 +179,8 @@ are in `ui/appmgr/lock.c`).
   END asks "Press OK to unlock" for 3 s, with *OK* on the left softkey, which unlocks. The centre key and
   the right softkey close the question.
 
-When the slider moves the card changes to the way that works there. A dialog that waits for an answer (an
+When the slider moves the card changes to the way that works there. A call or an alarm that comes takes it
+away. A dialog that waits for an answer (an
 error, the SIM PIN, a battery warning) shows the padlock in place of its softkeys while the keypad is
 locked and takes its keys once it is unlocked.
 
