@@ -21,3 +21,7 @@ void hal_ringin_release(void);
  * RINGIN routing and gain are the caller's (hal_pmic_script_write).
  */
 void hal_ringin_note(unsigned int hz);
+
+/* The crash melody needs finer steps than the SRT player. Held, 1000 to 3000 Hz. */
+void hal_ringin_precise_note(unsigned int hz);
+bool hal_ringin_held(void);
