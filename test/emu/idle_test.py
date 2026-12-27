@@ -93,8 +93,9 @@ def lock_check(walker, ph, failures):
 
     def media():
         st = ph.status()
-        ans = ph.cmd('fw89 sys', r'sys:[^\r\n]* volume=(\d+)', 15)
-        return st and st['state'], ans and ans.group(1)
+        ans = ph.cmd('fw89 sys', r'sys:[^\r\n]* volume=\d+[^\r\n]*' + at.NL, 15)
+        volume = re.search(r' volume=(\d+)', ans or '')
+        return st and st['state'], volume and volume.group(1)
 
     if not key('hash:long', 'home+toast'):
         return

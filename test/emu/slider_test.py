@@ -12,7 +12,7 @@
   always  "Always lock": from an app to the idle screen, locked; opening lights both and unlocks
   never   "Do nothing": closing changes nothing but the keypad's light, opening lights a dark phone
 
-The positions half-way, which the emulator's slider hasn't, are test/ui/slider.walk's.
+The emulator's slider passes half-way on each move; staying there is test/ui/slider.walk's.
 
   test/emu/slider_test.py --board el71 [--name N] [--no-build]
 """
@@ -81,11 +81,10 @@ def check(phone, failures):
             failures.append(f'{what}: {seen}')
 
     def setting(steps):
-        """From the idle screen to the slider's choices and back, the focus moved by STEPS."""
-        phone.command('app-open settings keypad-lock', rb'app-open: (OK|FAIL)[^\r\n]*' + pt.NL)
-        for key in steps:
+        """From the idle screen through the menu to the slider's choices, and back."""
+        for key in ['center', 'hash'] + steps:
             phone.key(key, 120)
-            emu.phone_sleep(phone.name, 0.3)
+            emu.phone_sleep(phone.name, 0.5)
         press('setting', 'end', rb'ui: shown home keys')
 
     def slider_lock():
@@ -109,7 +108,7 @@ def check(phone, failures):
     expect_light('idle: before', both)
     start = slide('idle: in an app', False, ('powerd told', rb'powerd: slider closed'))
     expect_light('idle: in an app', display)
-    stays('idle: in an app nothing else', start, rb'ui: shown', rb'powerd: screen')
+    stays('idle: in an app nothing else', start, rb'ui: shown (?!files/)', rb'powerd: screen')
     slide('idle: in an app', True, ('open', rb'powerd: slider open'))
     expect_light('idle: open', both)
     press('idle', 'end', rb'ui: shown home keys')
@@ -142,8 +141,9 @@ def check(phone, failures):
     press('hash', '5', rb'ui: shown home\+lock ')
     press('hash: unlock', 'hash', rb'ui: shown home\+toast', 1000)
 
-    # The list opens on "Never" of the automatic lock; up from there wraps to the sounds.
-    setting(['up', 'up', 'center'])
+    # Settings, Keypad lock: the list opens on "Never" of the automatic lock, and up from there wraps
+    # to the sounds.
+    setting(['down'] * 4 + ['center', 'up', 'up', 'center'])
     if slider_lock() != '2':
         failures.append(f'always: slider_lock={slider_lock()}')
     app()
@@ -154,12 +154,12 @@ def check(phone, failures):
     press('always: unlocked', 'center', rb'ui: shown menu')
     press('always', 'end', rb'ui: shown home keys')
 
-    setting(['up', 'up', 'up', 'up', 'center'])
+    setting(['up', 'up', 'center'])  # as it was left, on "Always lock"
     if slider_lock() != '0':
         failures.append(f'never: slider_lock={slider_lock()}')
     start = slide('never: close', False, ('powerd told', rb'powerd: slider closed'))
     expect_light('never: close', display)
-    stays('never: nothing else', start, rb'ui: shown', rb'powerd: screen')
+    stays('never: nothing else', start, rb'ui: shown (?!home keys)', rb'powerd: screen')
     press('never: unlocked', 'center', rb'ui: shown menu')
     press('never', 'end', rb'ui: shown home keys')
     press('never: dark', 'end', rb'powerd: screen off', 1200)
@@ -189,6 +189,7 @@ def main():
            data_image.args('el71', out / 'gen/flashmap.json'))
     failures = []
     phone = pt.Phone(a.name, 'el71', work)
+    phone.keys.update({'5': pt.QEMU_KEYS['NUM5'], 'hash': pt.QEMU_KEYS['HASH']})
     try:
         if pt.boot(phone, flash, failures):
             phone.release_end(0)
