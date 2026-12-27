@@ -1023,7 +1023,8 @@ def check_data(name, failures):
 
 
 def check_display(name, board, rundir, serial, failures):
-    golden = ROOT / 'test/emu' / board / 'goldens/display-test.png'
+    from uidemo import emu_golden
+    golden = emu_golden(board, 'display-test.png')
     if expect(name, 'fw89 display-test', r'display-test: (patterns drawn|FAIL[^\r\n]*)\r?\n',
               failures):
         shot(name, rundir, 'windows', golden, failures)
@@ -1587,7 +1588,7 @@ def check_flash_changes(base, copy, payload_kind, ffs, before, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 's68', 'c81'))
     p.add_argument('--payload', choices=('bare', 'fw89'), action='append',
                    help='repeatable (default: both)')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
