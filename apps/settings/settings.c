@@ -1051,7 +1051,7 @@ static const struct {
 #ifndef FW89_SGOLD_FULL
         [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
 #endif
-        [R_BLUETOOTH] = {FW89_ICON_DEVICE_MOBILE, "settings.bluetooth", NULL},
+        [R_BLUETOOTH] = {FW89_ICON_BLUETOOTH, "settings.bluetooth", NULL},
 };
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)

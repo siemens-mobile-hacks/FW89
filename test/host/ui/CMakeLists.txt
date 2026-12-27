@@ -611,7 +611,13 @@ foreach(board el71 s75)
 	add_test(NAME ui.menu.${board} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/menu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix menu-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.menu_rows.${board} COMMAND ${uname} --redraw
+		--walk "${FW89_ROOT}/test/ui/menu-rows.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix menu-rows-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.menu.${board} PROPERTIES ENVIRONMENT "${menu_env}")
+	set_tests_properties(ui.menu_rows.${board} PROPERTIES ENVIRONMENT
+		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/menu-rows-${board}")
 	foreach(lang en ru)
 		add_test(NAME ui.texts_${lang}_menu.${board} COMMAND ${uname} --texts ${lang}
 			--walk "${FW89_ROOT}/test/ui/menu.walk"
@@ -744,13 +750,13 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list phone)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list contacts messages phone)
 			set(texts ui_settings_${board})
 			if(walk MATCHES "^(errors|shell|idle|developer)$")
 				set(texts ui_host_${board})
 			elseif(walk MATCHES "^alarm")
 				set(texts ui_pictures_${board})
-			elseif(walk STREQUAL "call-list")
+			elseif(walk MATCHES "^(call-list|contacts|messages)$")
 				set(texts ui_contacts_${board})
 			endif()
 			add_test(NAME ui.texts_${lang}_${walk}.${board} COMMAND ${texts} --texts ${lang}

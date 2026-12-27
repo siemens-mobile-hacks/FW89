@@ -79,7 +79,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
     opens the END menu (`power-menu`). In the switcher it does nothing.
   - Long press: back one screen, like the right softkey (Cancel in dialogs, close in options
     sheets; in the editor back without saving). In the switcher it closes the switcher. In a call
-    it goes to the idle screen behind the call.
+    the call stays in front, with the idle screen behind it for when the call ends.
   - Long press on the idle screen, locked or not: the screen off, as the backlight timeout does;
     the keypad lock stays as it was. Elsewhere while the keypad is locked it does nothing. When the
     phone is off, a long press switches it on.
@@ -378,7 +378,7 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
+| `contacts` | The names, sorted as the library sorts. A pill shows the digits searched for, and only the last ones when they would push out the title | 0–9 search: a digit stands for the Latin and Russian letters of its key at the start of any word of the name; three digits or more are found in the numbers too. Right softkey *Clear* takes a digit back, then *Back*. Centre opens the contact, Send calls its first number. *Options*: New contact, Import .vcf, Export to the card |
 | `contact` | Its numbers with their type, e-mail, birthday with its reminder, and note | Centre on a number: *Call*, *Send message*; on the e-mail or note: the whole text; on the birthday: the editor. Send calls the focused number. *Options*: Edit, Delete (asked first) |
 | `contact-edit` | Name, up to three numbers, e-mail, birthday and its reminder, note | Centre edits a field; on a number: Edit, Type (Mobile, Home, Work, Other), Remove. *Save*; *Back* asks before it drops changes. A contact needs a name |
 | `contact-add` | A number from the dialler or a message: *New contact* or *Add to a contact* | |
@@ -997,7 +997,7 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
-| `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
+| `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Right softkey or centre: OK |
 | `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
 
@@ -1181,7 +1181,7 @@ Nor does it repeat a PIN whose result it doesn't know.
   (or *The tries left are unknown.*). When the card took the PUK all the same, **Enter PIN** follows,
   for the new PIN.
 - No try left: **SIM blocked**, *No PUK try is left. This SIM can't be used any more: ask the operator
-  for a new one.*, and only Cancel remains.
+  for a new one.*, and only OK remains.
 - Leaving the dialog forgets what was typed.
 
 ### Calls
