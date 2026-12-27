@@ -10,7 +10,8 @@
          seconds. Reject a PMIC switch-off request, rapid shutdown loop or second reset.
          The S75 check ends at takeover. --sdcard keeps the card attached across reset.
          Watchdog activity alone cannot prove that the SD hook or the UI ran.
-  flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start").
+  flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start") and doesn't
+         record the turn-off before the restart a second time (watchdog.md fact 35).
 
 Both modes wait for an active virtual SIM and check the SIM deactivation and rail
 readback before the reset. The PMIC model restores its reset defaults on SCU reset,
@@ -323,6 +324,12 @@ def flash(a, base, failures):
         at = need(phone, METHOD, start, 'the method line did not reach the console whole', 30).end()
         need(phone, rb'fw89_main: start ', at, 'FW89 did not start again', 180)
         print('flash: FW89 started again', flush=True)
+        # The emulator's PMIC forgets the reason in the reset; the text tells that FW89 knows of the restart.
+        turnoff = [need(phone, rb'logs: EXIT [^\r\n]*turn-off ([^\r\n]*?) \(-?\d+\), firmware', since,
+                        'no EXIT line', 60).group(1).decode() for since in (0, at)]
+        print(f'flash: turn-off: {turnoff[0]}; after the restart: {turnoff[1]}', flush=True)
+        if [t.endswith('not recorded after a restart') for t in turnoff] != [False, True]:
+            failures.append(f'turn-off reason before and after the restart: {turnoff}')
         before, _ = split_at_reset(phone)
         check_sequence(a.board, before, failures)
     finally:

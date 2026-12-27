@@ -185,7 +185,8 @@ int power_charge_only(void);
  * The caller syncs files first. Never returns.
  */
 void power_restart(void) __attribute__((noreturn));
-/* SGOLD: whether this start followed a reset like power_restart()'s; *status is SCU_RST_SR. */
+/* Whether this start followed a reset like power_restart()'s, with the PMIC on all along; *status is
+ * SCU_RST_SR. On SGOLD2 only FW89's own restart counts, not the updater's. */
 bool power_was_reset(uint32_t *status);
 
 /*
