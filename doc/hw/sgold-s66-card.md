@@ -608,6 +608,8 @@ Differences from the stock, all deliberate:
   of the data or receive state it can be left in, polls CMD13 until the card is ready, for up to 5 s
   (the stock 50 or 200 times, after a good write only), and starts the transfer again. FW89 doesn't add
   a reset of its own before CMD12: the stock launches its next command the same way.
+  In an emulator with a card model that loses blocks, reads and writes alike come through on the second
+  try, on the S66 and the CX75, and the files compare whole.
 * **The R1 of CMD24 and of CMD12** after a write counts; the stock ignores both.
 * **CMD1** is repeated every 10 ms (the stock at once), and a card that never answers it is started again
   with sector mode offered (over 2 GB), then tried as an SD card in an adapter. The stock knows only
