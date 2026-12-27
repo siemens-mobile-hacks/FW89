@@ -211,6 +211,14 @@ static struct {
 	bool armed;
 	uint8_t label, told;
 } watcher;
+/* And for the song. */
+static struct {
+	bool armed;
+	uint8_t label;
+	unsigned told;
+} song_watcher;
+static const struct bt_songs *songs;
+static size_t room = AVRCP_REPLY;
 static unsigned asked_said; /* the sink's questions in the log, for one link */
 
 /* A sink that muted itself (speech, taken off) goes by this to come back. */
@@ -221,37 +229,77 @@ static unsigned play_status(void) {
 
 static int metadata(uint8_t *out, unsigned label, unsigned type, unsigned pdu, const uint8_t *params,
         size_t n) {
-	memcpy(out, (uint8_t[]){label | 2, 0x11, 0x0e, type, 0x48, 0, 0, 0x19, 0x58, pdu, 0, 0, n}, 13);
-	memcpy(out + 13, params, n);
+	memcpy(out, (uint8_t[]){label | 2, 0x11, 0x0e, type, 0x48, 0, 0, 0x19, 0x58, pdu, 0, n >> 8, n}, 13);
+	memmove(out + 13, params, n);
 	return 13 + n;
 }
 
-/* Each attribute that the sink asked for, without a value: one that gets another answer than it asked
- * for may ask again, or give up. */
+void bt_song_handler(const struct bt_songs *s) {
+	songs = s;
+}
+
+void avrcp_room(size_t mtu) {
+	room = mtu < AVRCP_REPLY ? mtu : AVRCP_REPLY;
+}
+
+/* No more than n bytes of text, whole characters. */
+static size_t cut(const char *text, size_t n) {
+	size_t len = strlen(text);
+	if (len <= n)
+		return len;
+	while (n && ((uint8_t)text[n] & 0xC0) == 0x80)
+		n--;
+	return n;
+}
+
+/* Each attribute that the sink asked for, one that isn't known without a value: a sink that gets
+ * another answer than it asked for may ask again, or give up. All in one packet: some don't put
+ * parts together. */
 static int attributes(const uint8_t *p, size_t n, uint8_t *out) {
-	uint8_t list[1 + 7 * 8] = {0};
-	unsigned count = n > 21 ? p[21] : 0;
+	enum { TEXT_MAX = 80 };
+	unsigned count = n > 21 ? p[21] : 0, asked = 0;
+	uint8_t ids[7];
+	struct bt_song song, none = {.title = "", .artist = "", .album = "", .genre = ""};
+	char place[12] = "", total[12] = "", length[12] = "";
 
-	for (unsigned i = 0; i < (count ? count : 7u) && list[0] < 7; i++) {
+	for (unsigned i = 0; i < (count ? count : 7u) && asked < 7; i++) {
 		const uint8_t *id = p + 22 + 4 * i;
-		uint8_t which = i + 1;
-
 		if (count) {
 			if (22 + 4 * (i + 1) > n)
 				break;
 			if (id[0] || id[1] || id[2] || !id[3] || id[3] > 7)
 				continue;
-			which = id[3];
 		}
-		uint8_t *entry = list + 1 + 8 * list[0]++;
-		entry[3] = which;
-		entry[5] = 106; /* UTF-8 */
+		ids[asked++] = count ? id[3] : i + 1;
 	}
-	return metadata(out, p[0] & 0xf0, STABLE, ATTRIBUTES, list, 1 + 8 * list[0]);
+	if (!songs || !songs->now(&song)) {
+		song = none;
+	} else {
+		if (song.place) {
+			snprintf(place, sizeof(place), "%u", (unsigned)song.place);
+			snprintf(total, sizeof(total), "%u", (unsigned)song.songs);
+		}
+		if (song.duration_ms)
+			snprintf(length, sizeof(length), "%u", (unsigned)song.duration_ms);
+	}
+	const char *const text[] = {
+	        song.title, song.artist, song.album, place, total, song.genre, length};
+	uint8_t *list = out + 13, *to = list;
+	size_t left = 13 + 1 + 8 * asked;
+	left = room > left ? room - left : 0;
+	*to++ = asked;
+	for (unsigned i = 0; i < asked; i++) {
+		const char *t = text[ids[i] - 1];
+		size_t len = cut(t, left < TEXT_MAX ? left : TEXT_MAX);
+		memcpy(to, (uint8_t[]){0, 0, 0, ids[i], 0, 106 /* UTF-8 */, 0, len}, 8);
+		memcpy(to + 8, t, len);
+		to += 8 + len;
+		left -= len;
+	}
+	return metadata(out, p[0] & 0xf0, STABLE, ATTRIBUTES, list, to - list);
 }
 
-/* What AVRCP 1.3 asks of a player: capabilities, play status and its changes. The track's names and
- * times are not known here. */
+/* What AVRCP 1.3 asks of a player: capabilities, the song, the play status and their changes. */
 static int player_command(const uint8_t *p, size_t n, uint8_t *out) {
 	static const uint8_t company[] = {2, 1, 0, 0x19, 0x58};
 	static const uint8_t events[] = {3, 2, STATUS_CHANGED, TRACK_CHANGED};
@@ -276,6 +324,11 @@ static int player_command(const uint8_t *p, size_t n, uint8_t *out) {
 		watcher.armed = true;
 		watcher.label = label;
 		watcher.told = status;
+	}
+	if (pdu == REGISTER && p[3] == NOTIFY && what == TRACK_CHANGED) {
+		song_watcher.armed = true;
+		song_watcher.label = label;
+		song_watcher.told = songs ? songs->count() : 0;
 	}
 	pthread_mutex_unlock(&mu);
 	if (pdu == PLAY_STATUS && p[3] == INQUIRE) {
@@ -304,7 +357,15 @@ int avrcp_poll(uint8_t *out) {
 	struct stream *s = stream;
 	unsigned status = play_status();
 	int n = 0;
-	if (watcher.armed && status != watcher.told) {
+	bool changed = false;
+	if (song_watcher.armed && songs && songs->count() != song_watcher.told) {
+		song_watcher.told = songs->count();
+		changed = songs->now(&(struct bt_song){0});
+	}
+	if (changed) {
+		song_watcher.armed = false;
+		n = metadata(out, song_watcher.label, CHANGED, REGISTER, (uint8_t[9]){TRACK_CHANGED}, 9);
+	} else if (watcher.armed && status != watcher.told) {
 		watcher.armed = false;
 		n = metadata(out, watcher.label, CHANGED, REGISTER, (uint8_t[]){STATUS_CHANGED, status}, 2);
 	} else if (s && s->playing && s->volume_state == VOL_SEND) {
@@ -331,7 +392,7 @@ int avrcp_poll(uint8_t *out) {
 
 void avrcp_closed(void) {
 	pthread_mutex_lock(&mu);
-	watcher.armed = false;
+	watcher.armed = song_watcher.armed = false;
 	asked_said = 0;
 	if (stream) {
 		stream->volume_state = VOL_UNKNOWN;

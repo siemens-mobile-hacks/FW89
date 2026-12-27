@@ -20,6 +20,20 @@ void bt_media_handler(int (*send)(enum bt_media_key));
 /* Remote volume changes in the player's 0..20 range, on the same thread. */
 void bt_volume_handler(int (*send)(unsigned level));
 
+/* What plays, for a sink that shows it. */
+struct bt_song {
+	const char *title, *artist, *album, *genre; /* UTF-8, "" where unknown */
+	uint32_t duration_ms;                       /* 0: unknown */
+	uint32_t place, songs;                      /* from 1, in the queue; 0: unknown */
+};
+struct bt_songs {
+	unsigned (*count)(void); /* changes with the song and with what is known of it */
+	/* false: nothing plays, or nothing is known yet. The strings stay until the next call. */
+	bool (*now)(struct bt_song *out);
+};
+/* Asked on the radio thread. */
+void bt_song_handler(const struct bt_songs *songs);
+
 /* Received stereo PCM on the radio thread. Zero rate ends the feed. */
 void bt_speaker_handler(int (*write)(unsigned rate, const int16_t *pcm, size_t frames));
 

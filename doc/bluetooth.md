@@ -227,7 +227,9 @@ routes.
 - **AVRCP** 1.4 over AVCTP 1.3, with a service record for each role: target for Play, Pause, Stop, Next, Previous
   and volume, controller for the headset's absolute volume. Next and Previous use the Music queue. The
   headset gets the play status and its changes (AVRCP 1.3's questions are logged as `bluetooth: headset asks
-  <PDU>`). Every track attribute is answered with an empty value. No browsing.
+  <PDU>`). A display gets the title, artist, album, genre, length and place in the queue of the
+  song that plays, whatever queue it is in (`bt_song_handler`, from mediad), each text cut to 80 bytes and all
+  of them to one packet, and hears of a new song. No browsing.
 
 ## A faster or slower controller link
 

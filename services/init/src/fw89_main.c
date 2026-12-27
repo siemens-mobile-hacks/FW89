@@ -55,6 +55,7 @@
 
 #include "audiod/service.h"
 #include "mediad/daemon.h"
+#include "mediad/folder.h"
 #ifdef FW89_BLUETOOTH
 #include <audiod/headset.h>
 #include <audiod/feed.h>
@@ -242,6 +243,24 @@ static int media_volume(unsigned level) {
 	return bus ? bus_send(bus, BUS_EP_AUDIOD, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume)) : -1;
 }
 
+static unsigned media_song_count(void) {
+	return mediad_song_count();
+}
+
+static bool media_song(struct bt_song *out) {
+	static struct mediad_song song; /* off the radio thread's stack */
+	struct mediad_place place;
+	if (!mediad_song_now(&song, &place))
+		return false;
+	bool placed = place.pos != MDX_NONE;
+	*out = (struct bt_song){.title = song.title, .artist = song.artist, .album = song.album,
+	        .genre = song.genre, .duration_ms = song.duration_ms, .place = placed ? place.pos + 1 : 0,
+	        .songs = placed ? place.len : 0};
+	return true;
+}
+
+static const struct bt_songs media_songs = {media_song_count, media_song};
+
 static int media_button(enum bt_media_key key) {
 	struct bus *bus = media_bus();
 	if (!bus)
@@ -285,6 +304,7 @@ static void start_rest(void) {
 #ifdef FW89_BLUETOOTH
 	bt_media_handler(media_button);
 	bt_volume_handler(media_volume);
+	bt_song_handler(&media_songs);
 	bt_speaker_handler(speaker_write);
 	bluetooth_restore();
 #endif
