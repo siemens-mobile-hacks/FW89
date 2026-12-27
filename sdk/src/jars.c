@@ -27,6 +27,7 @@
 #include <fw89/system/jars.h>
 
 #include "bus/bus.h"
+#include "jar_icons.h"
 #include "sdk_port.h"
 
 #define MAGIC      0x53524A46u /* "FJRS" */
@@ -174,6 +175,7 @@ static bool complete(const char *path, void *ctx) {
 
 /* The parts that are there from their files, before anyone needs them. */
 static void load(void) {
+	jar_icons_load();
 	pthread_mutex_lock(&g.file);
 	for (unsigned which = 0; which < PARTS; which++) {
 		char path[160];
@@ -268,22 +270,22 @@ static struct rec *put_rec(struct reading *r) {
 	return e;
 }
 
-static int found(void *ctx, const char *path, bool folder) {
-	struct reading *r = ctx;
+static uint32_t stamp_of(const struct rec *e) {
+	const uint32_t of[] = {e->size, e->mtime, e->jad_size, e->jad_mtime};
+	uint32_t s = 2166136261u;
+	for (unsigned k = 0; k < 4; k++)
+		s = (s ^ of[k]) * 16777619u;
+	return s;
+}
+
+/* What the walk notes of the jar and its .jad: 0, or -errno (-ENOENT without the jar). */
+static int note_files(const char *path, struct rec *e) {
 	struct stat st;
 	char jad[FW89_JAVA_PATH_MAX + 1];
-	if (atomic_load(r->turn) != r->as_of)
-		return -ECANCELED;
-	if (r->n == JARS_MAX || !jar_runs(path))
-		return 0;
 	if (stat(path, &st) != 0)
-		return errno == ENOENT ? 0 : -errno;
-	struct rec *e = put_rec(r);
-	if (!e)
-		return -ENOMEM;
+		return -errno;
 	e->size = (uint32_t)st.st_size;
 	e->mtime = (uint32_t)st.st_mtime;
-	e->folder = folder;
 	jar_jad(path, jad, sizeof(jad));
 	if (stat(jad, &st) == 0) {
 		e->jad_size = (uint32_t)st.st_size;
@@ -291,6 +293,24 @@ static int found(void *ctx, const char *path, bool folder) {
 	} else if (errno != ENOENT) {
 		return -errno;
 	}
+	return 0;
+}
+
+static int found(void *ctx, const char *path, bool folder) {
+	struct reading *r = ctx;
+	struct rec files = {.folder = folder};
+	if (atomic_load(r->turn) != r->as_of)
+		return -ECANCELED;
+	if (r->n == JARS_MAX || !jar_runs(path))
+		return 0;
+	int err = note_files(path, &files);
+	if (err)
+		return err == -ENOENT ? 0 : err;
+	struct rec *e = put_rec(r);
+	if (!e)
+		return -ENOMEM;
+	files.text = e->text;
+	*e = files;
 	return put_text(r, path);
 }
 
@@ -386,6 +406,10 @@ static bool same_list(const struct jars_part *a, const struct jars_part *b) {
 	                          a->h.bytes - sizeof(struct head) - a->h.n * sizeof(struct rec));
 }
 
+static const char *path_of(const void *part, unsigned i) {
+	return text_of(part, i);
+}
+
 /* The place Java names for games, on a card without any (the phone's is javad's). */
 static void make_folder(const char *root) {
 	char path[FW89_JAVA_PATH_MAX + sizeof(FW89_JAVA_FOLDER) + 2];
@@ -429,6 +453,8 @@ static bool check(unsigned which, bool folder) {
 	free(r.text);
 	if (folder && which == CARD && p && !p->h.n)
 		make_folder(root);
+	if (p && !whole && atomic_load(r.turn) == r.as_of)
+		jar_icons_prune(which == CARD ? JAR_ICONS_CARD(card) : 0, path_of, p, p->h.n);
 	pthread_mutex_lock(&g.lock);
 	bool changed = false;
 	if (atomic_load(r.turn) != r.as_of) {
@@ -500,25 +526,29 @@ static void *run(void *arg) {
 	}
 }
 
-void jars_check(void) {
+bool jars_thread(void *(*fn)(void *)) {
 	pthread_t thread;
 	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+#ifdef __NuttX__
+	const struct sched_param low = {.sched_priority = PRIORITY};
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &low);
+#endif
+	bool started = pthread_create(&thread, &attr, fn, NULL) == 0;
+	pthread_attr_destroy(&attr);
+	return started;
+}
+
+void jars_check(void) {
 	path_on_changed(jars_changed);
 	pthread_mutex_lock(&g.lock);
 	g.again = true;
-	if (!g.busy) {
-		pthread_attr_init(&attr);
-		pthread_attr_setstacksize(&attr, STACK_SIZE);
-		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-#ifdef __NuttX__
-		const struct sched_param low = {.sched_priority = PRIORITY};
-		pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
-		pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
-		pthread_attr_setschedparam(&attr, &low);
-#endif
-		g.busy = pthread_create(&thread, &attr, run, NULL) == 0;
-		pthread_attr_destroy(&attr);
-	}
+	if (!g.busy)
+		g.busy = jars_thread(run);
 	pthread_mutex_unlock(&g.lock);
 }
 
@@ -603,10 +633,30 @@ void jars_at(const struct jars *l, unsigned i, struct java_jar *out) {
 	snprintf(out->main, sizeof(out->main), "%s", s + strlen(s) + 1);
 	out->kind = e->kind;
 	out->folder = e->folder;
-	const uint32_t of[] = {e->size, e->mtime, e->jad_size, e->jad_mtime};
-	out->stamp = 2166136261u;
-	for (unsigned k = 0; k < 4; k++)
-		out->stamp = (out->stamp ^ of[k]) * 16777619u;
+	out->stamp = stamp_of(e);
+}
+
+static bool just_written(uint32_t mtime, time_t now) {
+	return (time_t)mtime >= now - TIME_STEP && (time_t)mtime <= now + TIME_STEP;
+}
+
+bool jar_stamp(const char *path, uint32_t *stamp, bool *lately) {
+	struct rec e = {0};
+	if (note_files(path, &e))
+		return false;
+	*stamp = stamp_of(&e);
+	if (lately) {
+		time_t now = time(NULL);
+		*lately = just_written(e.mtime, now) || just_written(e.jad_mtime, now);
+	}
+	return true;
+}
+
+uint32_t jars_drive(const char *path) {
+	pthread_mutex_lock(&g.lock);
+	uint32_t card = path_is_within(path, g.root[CARD]) ? JAR_ICONS_CARD(g.card_id) : 0;
+	pthread_mutex_unlock(&g.lock);
+	return card;
 }
 
 void jars_changed(const char *path) {
@@ -693,6 +743,7 @@ void jars_roots(const char *phone, const char *card, const char *cache) {
 	snprintf(g.cache, sizeof(g.cache), "%s", cache);
 	forget();
 	pthread_mutex_unlock(&g.lock);
+	jar_icons_dir(cache);
 }
 
 void jars_dir(const char *dir) {

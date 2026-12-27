@@ -319,8 +319,10 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
   (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
   programs of one title have their files' names. They have the Java icon, not their own.
 - **A Java program's own icon** is on its place in the main menu, its speed dial key and in
-  Settings, Main menu. A thread reads it from the jar when one of them is first shown, and until
-  then the Java icon is there (`ui/theme/java_icons.c`). A jar without an icon keeps that one.
+  Settings, Main menu (`ui/theme/java_icons.c`), from the first frame if it is one of the
+  [kept icons](../java.md#the-icons-are-kept). Else a thread reads it from the jar, and until then the
+  Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
+  their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
   settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.

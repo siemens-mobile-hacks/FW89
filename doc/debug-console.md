@@ -203,12 +203,13 @@ first, and the phone's writes stay in that copy until the instance starts again.
 ## FW89's own files on the phone
 
 Everything FW89 writes for itself is under `/data/fw89var` (`FW89_VAR` in
-`platform/include/platform/paths.h`, `FW89_DIR_VAR` in the SDK's `fw89/fs.h`): `logs/`,
-`settings/` (lib/settings' namespaces, the wallpaper, the PAN bond, the SSH files), `apps/` (the
-SDK's per-app files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches
-`nojit`, `jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/mediad/` (the library index,
-thumbnails, the play queue), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug
-switches `fw89-test.cfg` and `powerd-test.cfg`, `.offline-charge` and `.restart`. Nothing of FW89's is
+`platform/include/platform/paths.h`, `FW89_DIR_VAR` in the SDK's `fw89/fs.h`): `logs/`, `settings/`
+(lib/settings' namespaces, the wallpaper, the PAN bond, the SSH files), `apps/` (the SDK's per-app
+files, `files.pause`), `java/` (record stores `rms/`, suite `options/`, the switches `nojit`,
+`jazelle`, `nojazelle`, `trace`, `fatal`, `hang`), `cache/` (`mediad/`: the library index,
+thumbnails, the play queue; `java.idx`, `java-card.idx`, `java-icons.bin`: the Java programs and
+their icons), `telephony/`, `sms/`, `test/` (the `fw89 fs` stress files), the debug switches
+`fw89-test.cfg` and `powerd-test.cfg`, `.offline-charge` and `.restart`. Nothing of FW89's is
 written elsewhere on `/data` nor on `/cache` or `/config`. Files shows the folder like any other.
 To set a debug switch before `flash`, put it under `fw89var/` in the data directory
 (`data/fw89var/fw89-test.cfg`). `scripts/lint.py` (rule `fw89var-path`) refuses the root spelled

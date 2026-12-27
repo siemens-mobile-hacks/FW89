@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
 import gen  # noqa: E402
+import settings_test  # noqa: E402
 import uidemo  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import emu  # noqa: E402
@@ -183,6 +184,17 @@ class Run:
     def fail(self, where, text):
         self.failures.append(f'{where}: {text}')
         return False
+
+    def restart(self):
+        mark = self.phone.size()
+        uidemo.emu_ok('mon', self.name, 'system_reset')
+        if not self.phone.wait(settings_test.BOOTED, mark, 120):
+            return self.fail('restart', 'the phone did not start')
+        if b'input: END held at start' in self.phone.log.read_bytes()[mark:] and not self.phone.wait(
+                re.compile(rb'input: END released'), mark, 60):
+            return self.fail('restart', 'END stays held')
+        self.phone.releases = 0  # the phone counts its keys from its start
+        return uidemo.boot_screen_gone(self.name) or self.fail('restart', 'the boot screen stays')
 
     def library(self, songs, timeout=180):
         deadline = emu.PhoneDeadline(self.name, timeout)
