@@ -364,27 +364,40 @@ static int copy_frame(uint32_t base, unsigned w, unsigned h, uint8_t *frame, vol
 	return *abort ? -ECANCELED : 0;
 }
 
-static int view_frame(uint8_t *frame, volatile bool *abort) {
-	static unsigned overwritten;
-	unsigned bank;
+static int next_view(const volatile bool *abort, unsigned *bank) {
 	int ret = -ETIMEDOUT;
 	for (unsigned i = 0; i < 2 && ret == -ETIMEDOUT; i++) {
 		if (!viewing)
 			w2182_view_start(bus);
 		viewing = true;
-		ret = w2182_view_wait(bus, abort, &bank);
+		ret = w2182_view_wait(bus, abort, bank);
 		if (ret == -ETIMEDOUT) {
 			hal_log(HAL_LOG_ERR, "camera: W2182 no viewfinder frame, %lx %lx",
 			        (unsigned long)rd(0x1350), (unsigned long)rd(0x139c));
 			view_stop();
 		}
 	}
-	if (!ret)
-		ret = copy_frame(W2182_VIEW_BANK(bank), 320, 240, frame, abort);
-	/* Two frames took less than the copy: its lower part may be from the later one. */
-	if (!ret && w2182_view_overwritten(bus, bank) && !(overwritten++ % 64))
-		hal_log(HAL_LOG_WARN, "camera: W2182 viewfinder faster than the read-out, %u", overwritten);
 	return ret;
+}
+
+/* Never a mix of two frames: when the chip has caught up with the copy the next frame is taken, and
+ * after a second time one that it can't write over, for which the viewfinder starts again. */
+static int view_frame(uint8_t *frame, volatile bool *abort) {
+	static unsigned caught_up;
+	unsigned bank;
+	for (unsigned i = 0; i < 2; i++) {
+		int ret = next_view(abort, &bank);
+		if (!ret)
+			ret = copy_frame(W2182_VIEW_BANK(bank), 320, 240, frame, abort);
+		if (ret || !w2182_view_overwritten(bus, bank))
+			return ret;
+		if (!(caught_up++ % 64))
+			hal_log(HAL_LOG_WARN, "camera: W2182 viewfinder faster than the read-out, %u",
+			        caught_up);
+	}
+	int ret = w2182_view_hold(bus, &bank);
+	viewing = false;
+	return ret ? ret : copy_frame(W2182_VIEW_BANK(bank), 320, 240, frame, abort);
 }
 
 /* The OV9650's frames, in rows: 640x480 and full size. */

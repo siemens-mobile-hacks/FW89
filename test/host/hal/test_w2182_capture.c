@@ -248,8 +248,19 @@ static void test_view(void) {
 	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
 	CHECK_INT(bank, 1);
 	CHECK_INT(*memory(W2182_VIEW_BANK(1) + 319 + 239 * 320), (3 + 17 + 319 + 239) & 255);
-	sleep_ms(2 * FRAME_US / 1000 + 10);
+	/* The chip writes the bank again from the end of the next frame on. */
+	sleep_ms(FRAME_US / 1000 - 10);
+	CHECK(!w2182_view_overwritten(&io, bank));
+	sleep_ms(20);
 	CHECK(w2182_view_overwritten(&io, bank));
+	/* It is stopped with the last whole frame in memory. */
+	CHECK_INT(w2182_view_wait(&io, &go, &bank), 0);
+	uint8_t last = shade;
+	CHECK_INT(w2182_view_hold(&io, &bank), 0);
+	sleep_ms(3 * FRAME_US / 1000);
+	CHECK_INT(shade, last);
+	CHECK(!(*reg(0x820) & 1));
+	w2182_view_start(&io);
 	CHECK_INT(w2182_view_wait(&io, &stop, &bank), -ECANCELED);
 	no_frames = true;
 	CHECK_INT(w2182_view_wait(&io, &go, &bank), -ETIMEDOUT);

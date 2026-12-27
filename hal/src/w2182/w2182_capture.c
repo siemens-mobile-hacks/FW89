@@ -197,7 +197,7 @@ static void acknowledge(const struct w2182_io *io) {
 	wr(io, 0x139c, 0x71f);
 }
 
-int w2182_capture_stop(const struct w2182_io *io) {
+static int stop(const struct w2182_io *io, uint32_t *status) {
 	int ret = -ETIMEDOUT;
 	wr(io, 0x820, 0);
 	for (unsigned int i = 0; i < STOP_POLLS; i++) {
@@ -207,9 +207,22 @@ int w2182_capture_stop(const struct w2182_io *io) {
 		}
 		io->sleep_ms(STOP_POLL_MS);
 	}
+	*status = w2182_read(io, 0x139c);
 	acknowledge(io);
 	wr(io, 0xc28, 0);
 	wr(io, 0xc10, w2182_read(io, 0xc10) & ~6u);
+	return ret;
+}
+
+int w2182_capture_stop(const struct w2182_io *io) {
+	uint32_t status;
+	return stop(io, &status);
+}
+
+int w2182_view_hold(const struct w2182_io *io, unsigned int *bank) {
+	uint32_t status;
+	int ret = stop(io, &status);
+	*bank = W2182_LAST_BANK(status) & 1;
 	return ret;
 }
 
@@ -321,8 +334,12 @@ int w2182_view_wait(const struct w2182_io *io, const volatile bool *abort, unsig
 		uint32_t status = w2182_read(io, 0x139c);
 		if (status & W2182_BANK_ANY) {
 			*bank = W2182_LAST_BANK(status) & 1;
+			/* The bits stay for w2182_view_overwritten: clearing them here could lose a frame's
+			 * end. With both banks finished the older one is being written, but the newer one's
+			 * time is unknown. */
+			if (!w2182_view_overwritten(io, *bank))
+				return 0;
 			wr(io, 0x139c, DONE_BITS);
-			return 0;
 		}
 		if (*abort)
 			return -ECANCELED;
@@ -333,7 +350,7 @@ int w2182_view_wait(const struct w2182_io *io, const volatile bool *abort, unsig
 }
 
 bool w2182_view_overwritten(const struct w2182_io *io, unsigned int bank) {
-	return w2182_read(io, 0x139c) & W2182_BANK_DONE(bank);
+	return w2182_read(io, 0x139c) & W2182_BANK_DONE(bank ^ 1);
 }
 
 /*

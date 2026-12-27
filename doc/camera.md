@@ -152,6 +152,8 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
   because a single store to a picture costs more than four words at once
   ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)). The JPEG and BMP encoders
   write the file in pieces of 8 KB that start on a sector, which go straight to the card.
+- On the S75 a frame that the bridge began to write over during the copy is dropped for the next one.
+  If that one is caught too, the bridge is stopped for a frame, so no picture mixes two.
 - Viewfinder and recording use the sensors' faster read-out; stills go back to the stock's timing
   and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
@@ -188,8 +190,8 @@ display's chip.
   state of the screen at the three sizes, goldens `camera-*`. No phone with a 130 × 130 panel has a
   working camera, so that size is checked only there.
 - Host tests: `test/host/encode`, `test/host/hal/camera`, `test/host/hal/test_w2182_capture.c` (the
-  bridge's sequences and the check of a still, on a model as strict as the chip), `test/host/apps/test_camera_app.c` (the
-  app's states).
+  bridge's sequences and the check of a still, on a model as strict as the chip),
+  `test/host/apps/test_camera_app.c` (the app's states).
 - The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. The S75 uses
   the MT9M111 model behind the W2182. Gaps: [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
@@ -219,7 +221,8 @@ Log the serial output or copy the log from the card afterwards; every line below
    - only the JPEG at 1280 × 1024: `W2182 JPEG: N bytes in N ms, input 303 output … (0)` and `W2182
      JPEG read-out N ms, whole`. `damaged` or an error there: FW89 took the photo a second time and
      encoded it itself.
-   - otherwise `W2182 read-out N ms`, and always `picture WxH: capture N ms, use N ms (0)`: where the time goes.
+   - otherwise `W2182 read-out N ms`, and always `picture WxH: capture N ms, use N ms (0)`: where the
+     time goes.
 3. One photo in the dark with the flash On, one in daylight: about as bright as the viewfinder was.
 4. Leave the Camera, open it again and take another JPEG. On leaving, `viewfinder N pictures/s`.
 

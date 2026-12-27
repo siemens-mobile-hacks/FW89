@@ -74,10 +74,13 @@ int w2182_capture_stop(const struct w2182_io *io);
 void w2182_view_start(const struct w2182_io *io);
 void w2182_still_start(const struct w2182_io *io, unsigned int w, unsigned int h);
 #define W2182_VIEW_BANK(n) (W2182_SDRAM_BASE + (n) * 320u * 240u * 3u / 2u)
-/* Waits for the next whole viewfinder frame: -ECANCELED by abort, -ETIMEDOUT. */
+/* Waits for the next whole viewfinder frame: -ECANCELED by abort, -ETIMEDOUT. The bank is safe to
+ * read until the chip has finished the other one. */
 int w2182_view_wait(const struct w2182_io *io, const volatile bool *abort, unsigned int *bank);
-/* True when the chip has written over bank again since w2182_view_wait returned it. */
+/* True when the chip has begun to write over bank since w2182_view_wait returned it. */
 bool w2182_view_overwritten(const struct w2182_io *io, unsigned int bank);
+/* Ends the viewfinder after a w2182_view_wait and gives the last whole frame, which then stays. */
+int w2182_view_hold(const struct w2182_io *io, unsigned int *bank);
 /*
  * Waits for the still. 0 only when the chip reported the frame and every mark is covered;
  * -ETIMEDOUT, -EIO, or -ECANCELED by abort.

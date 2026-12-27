@@ -69,7 +69,8 @@ VIP writes the sensor's lines into banks of 16 lines in SRAM, the JPEG block rea
 - Output: 1354 bits 1:0 the banks minus one, addresses from 1358 + 12*i, 1388/138C/1390/1394 as above.
 - Status 1350 (line banks), 13E8 (scaler input), 139C (output), cleared by writing ones: bit 0
   interrupt, bits 4:1 bank finished, bits 6:5 the last one, bit 8 idle, bit 9 any bank finished,
-  bits 15:11 a count of finished banks. The stock writes 71F to each.
+  bits 15:11 a count of finished banks. The stock writes 71F to each. With two banks the chip begins
+  to write over a finished one as soon as the other is finished.
 
 | | Viewfinder (640 x 480, halved) | Full size |
 |---|---|---|
