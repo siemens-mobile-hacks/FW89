@@ -26,6 +26,7 @@
   tick.jar       TickMIDlet: its own timing thread, minimized and back    test/java/midlets/tick
   bench.jar      BenchMIDlet: CPU and graphics timings (doc/java.md "Speed") test/java/midlets/bench
   stock.jar      StockMIDlet: what the phones' own MIDlets rely on        test/java/midlets/stock
+  vibra.jar      VibraMIDlet: every vibration call a game may use          test/java/midlets/vibra
   m3g.jar        M3gMIDlet: M3G (JSR-184) frames, checks and speed         test/java/midlets/m3g
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
   icon-jad.jar   HelloMIDlet with a 16x16 icon named by MIDlet-Icon in the .jad only
@@ -129,6 +130,9 @@ PROGRAMS = (
     # What the phones' preinstalled MIDlets rely on (doc/java.md, "The phones' own MIDlets").
     ('stock', 'midlets/stock', 'StockMIDlet', {'MIDlet-Name': 'FW89 Stock',
         'MIDlet-1': 'FW89 Stock, , StockMIDlet'}),
+    # The vibrator, for the stock firmware too (doc/hw/vibra.md, "The same MIDlet on both").
+    ('vibra', 'midlets/vibra', 'VibraMIDlet', {'MIDlet-Name': 'FW89 Vibra',
+        'MIDlet-1': 'FW89 Vibra, , VibraMIDlet'}),
     # M3G (doc/java.md "M3G"): scene.m3g is made by tools/java/m3g_scene.py.
     ('m3g', 'midlets/m3g', 'M3gMIDlet', {'MIDlet-Name': 'FW89 M3G',
         'MIDlet-1': 'FW89 M3G, , M3gMIDlet'},

@@ -245,8 +245,12 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			if (len != (int)sizeof(req))
 				ret = -EINVAL;
 			else
-				ret = vibration_request(msg->h.sender, req.id, req.value,
-				        battery);
+				ret = vibration_request(msg->h.sender, req.id, req.value, battery,
+				        power_charger() != POWER_CHARGER_NONE);
+			if (ret >= 0) {
+				req.value = ret;
+				ret = 0;
+			}
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&pol, now), now);
@@ -270,7 +274,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			break;
 	}
 	if (answer)
-		bus_reply(bus, msg, ret, NULL, 0);
+		bus_reply(bus, msg, ret, &req, sizeof(req));
 }
 
 static void *monitor(void *arg) {
@@ -312,9 +316,6 @@ static void *monitor(void *arg) {
 		timer = sgold_charge_wait_ms(now);
 		if (timer < wait)
 			wait = timer;
-		timer = vibration_wait();
-		if (timer < wait)
-			wait = timer;
 		struct bus_msg msg;
 		int len = bus_recv(bus, &msg, (int)wait);
 		if (len >= (int)sizeof(struct audiod_status) && msg.h.kind == BUS_K_EVENT &&
@@ -341,7 +342,9 @@ int powerd_start(void) {
 	}
 	if (ret < 0 && ret != -ENODEV)
 		return ret;
-	vibration_init();
+	int vibra = vibration_start();
+	if (vibra)
+		printf("powerd: no vibration thread: %d\n", vibra);
 	bus = bus_open(BUS_EP_POWERD, 0);
 	if (!bus)
 		return -errno;

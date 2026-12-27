@@ -70,13 +70,17 @@ target_link_options(test_powerd_io PRIVATE ${FW89_POWERD_SANITIZE})
 target_link_libraries(test_powerd_io PRIVATE pthread)
 add_test(NAME powerd.test_powerd_io COMMAND test_powerd_io)
 
-add_executable(test_vibration test_vibration.c "${FW89_ROOT}/services/powerd/src/vibration.c"
-	"${FW89_ROOT}/platform/power/vibra_curve.c")
-target_include_directories(test_vibration PRIVATE "${FW89_ROOT}/services/powerd/src"
-	"${FW89_ROOT}/platform/include")
-target_compile_options(test_vibration PRIVATE -Wall -Wextra -Werror -UNDEBUG ${FW89_POWERD_SANITIZE})
-target_link_options(test_vibration PRIVATE -Wl,--wrap=clock_gettime ${FW89_POWERD_SANITIZE})
-add_test(NAME powerd.test_vibration COMMAND test_vibration)
+foreach(name test_vibration test_vibration_sgold)
+	add_executable(${name} test_vibration.c "${FW89_ROOT}/services/powerd/src/vibration.c"
+		"${FW89_ROOT}/platform/power/vibra_curve.c")
+	target_include_directories(${name} PRIVATE "${FW89_ROOT}/services/powerd/src"
+		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/lib/bus/include")
+	target_compile_options(${name} PRIVATE -Wall -Wextra -Werror -UNDEBUG ${FW89_POWERD_SANITIZE})
+	target_link_options(${name} PRIVATE -Wl,--wrap=clock_gettime ${FW89_POWERD_SANITIZE})
+	add_test(NAME powerd.${name} COMMAND ${name})
+endforeach()
+target_compile_definitions(test_vibration_sgold PRIVATE FW89_SGOLD_FULL)
 
 add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_low.c"
 	"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/services/powerd/src/gauge.c"

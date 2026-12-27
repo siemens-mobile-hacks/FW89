@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <audiod/audiod.h>
+#include <platform/accessory.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/flashmap.h>
@@ -1121,7 +1122,12 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = -EINVAL;
 			else
 				ret = vibration_request(m->h.sender, req.id, req.value,
-				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY);
+				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY,
+				        charging() || accessory_vibra_locked());
+			if (ret >= 0) {
+				req.value = ret;
+				ret = 0;
+			}
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
@@ -1266,7 +1272,6 @@ static void *thread(void *arg) {
 		if (P.dsp_armed && !P.playing)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
-		wait = sooner(wait, vibration_wait());
 		struct pollfd pfd[2] = {{.fd = P.bus ? bus_fd(P.bus) : -1, .events = POLLIN},
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
@@ -1279,7 +1284,6 @@ static void *thread(void *arg) {
 		        n > 0 && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN; n--) {
 			if (len >= 0)
 				message(&m, len, now);
-			vibration_wait();
 			P.dsp_armed = true;
 		}
 
@@ -1356,7 +1360,10 @@ int powerd_start(void) {
 	P.wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	if (ret < 0)
 		say("display failed %d", ret);
-	vibration_init();
+	accessory_init();
+	int vibra = vibration_start();
+	if (vibra)
+		say("no vibration thread: %d", vibra);
 	P.bus = bus_open(BUS_EP_POWERD, 0);
 	if (!P.bus)
 		say("bus open failed %d", -errno);

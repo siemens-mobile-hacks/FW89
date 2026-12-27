@@ -746,7 +746,7 @@ void Java_fw89_midp_Native_wake(void) {
 /* --- The phone's other devices (doc/java-siemens-api.md) ------------------------------------ */
 
 static bool vibrate(int ms, int strength) {
-	struct powerd_req req = {.id = strength, .value = ms};
+	struct powerd_req req = {.id = strength | POWERD_VIBRATE_JAVA, .value = ms};
 	struct bus_msg reply;
 	int n = bus_call(javad_bus(), BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req),
 	        &reply, 1000);

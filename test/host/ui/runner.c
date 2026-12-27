@@ -523,7 +523,10 @@ static void powerd_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %d %d",
 				        (int)req.id, (int)req.value);
 			pthread_mutex_unlock(&tel_lock);
-			status = 0;
+			req.value = req.value ? 78 : 0;
+			if (asked)
+				bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
+			continue;
 		}
 		if (asked)
 			bus_reply(powerd_bus, &m, status, NULL, 0);
