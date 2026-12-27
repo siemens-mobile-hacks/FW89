@@ -371,7 +371,7 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
 - `hal/keypad` sets the matrix up from the board tables. The controller scans and debounces,
   and interrupts on changes; there is no hardware repeat ([hw/keypad.md](hw/keypad.md)).
 - END arrives through the PMIC on KP_IN0. The EL71 slider is two GPIOs on SCU external
-  interrupts (`hal/gpio`).
+  interrupts (`hal/gpio`); one of the SL65's two is a CAPCOM1 channel ([hw/sl65-slider.md](hw/sl65-slider.md)).
 - `platform/input` delivers press, release, repeat (after 500 ms, then every 150 ms), long-press
   (700 ms) and slider events with timestamps. The repeat and long-press timing is software. On
   NuttX they come from `/dev/keys`, which keeps a queue per open file.

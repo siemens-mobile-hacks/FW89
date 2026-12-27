@@ -96,6 +96,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [restart-hides-pmic-window](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU reset resets the PMIC's watchdog too |
 | [s66-i2c-generic-read](2026-12-13-s66-i2c-generic-read.md) | s66 | An I²C read the real PMIC bus rejects works |
 | [keypad-without-32k](2026-12-17-keypad-without-32k.md) | s66, probably all | The keypad scans without the 32 kHz clock |
+| [sl65-slider](2026-12-27-sl65-slider.md) | sl65 | No slider sensor, and its pins raise no interrupt |
 | [el71-slider-open-holds-gpio39](2026-12-21-el71-slider-open-holds-gpio39.md) | el71 | The slider sensor holds GPIO 39 low; `haltest`'s EXTI1 test fails |
 | [cx75-side-key-exit](2026-12-17-cx75-side-key-exit.md) | cx75 | Holding a side key at idle ends the emulator (maybe the stock) |
 

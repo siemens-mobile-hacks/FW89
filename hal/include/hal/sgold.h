@@ -40,6 +40,8 @@ bool hal_sgold_light(bool on);
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
 #define HAL_SGOLD_LIGHT_PWM_MAX 0x50u
 bool hal_sgold_light_pwm(unsigned pwm);
+/* The keypad's sink off while follow is false, whatever the light's level; else at that level. */
+bool hal_sgold_light_keypad(bool follow);
 
 /* A phone that matched no board and runs on a copy of the nearest one (doc/hw/sgold-generic.md):
  * whether this one does, the SDRAM size the boot probe found for it, and a line for the start-up

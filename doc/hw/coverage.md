@@ -23,7 +23,7 @@ How far each driver has been tried on a physical phone is in [driver-status.md](
 | Display light ([backlight.md](backlight.md)) | yes | yes | yes | yes |
 | Keypad light | yes | yes | yes | yes |
 | Keys, side keys ([keypad.md](keypad.md)) | yes | yes | yes | yes |
-| Slider | yes | – | – | – |
+| Slider | yes, and on the SL65 ([sl65-slider.md](sl65-slider.md)) | – | – | – |
 | Flash dies ([flash-chips.md](flash-chips.md)) | yes | yes | yes | yes |
 | PMIC types ([pmic.md](pmic.md)) | yes | yes | yes | yes |
 | Battery level, temperature ([battery.md](battery.md)) | yes | yes | yes | yes |
