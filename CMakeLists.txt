@@ -41,6 +41,18 @@ add_compile_definitions(__NuttX__)
 # __FILE__ in the Osmocom logs and asserts: no folders of the machine that builds.
 add_compile_options("-fmacro-prefix-map=${FW89_ROOT}/=" "-fmacro-prefix-map=${CMAKE_BINARY_DIR}/="
 	"-fmacro-prefix-map=${FW89_ROOT}/build/osmocom-src/=")
+# ccache passes the compiler the paths relative to this directory (tools/fw89.py, compiler_launcher):
+# the same names for them. The last option that matches counts.
+file(RELATIVE_PATH image "${FW89_ROOT}/build" "${FW89_OUT}")
+file(RELATIVE_PATH from_out "${CMAKE_BINARY_DIR}" "${FW89_OUT}")
+file(RELATIVE_PATH from_build "${CMAKE_BINARY_DIR}" "${FW89_ROOT}/build")
+file(RELATIVE_PATH from_root "${CMAKE_BINARY_DIR}" "${FW89_ROOT}")
+foreach(var image from_out from_build from_root)
+	string(REGEX REPLACE "/+$" "" ${var} "${${var}}")
+endforeach()
+add_compile_options("-fmacro-prefix-map=${from_out}/=build/${image}/" "-fmacro-prefix-map=${from_build}/=build/"
+	"-fmacro-prefix-map=${from_build}/osmocom-src/=" "-fmacro-prefix-map=${from_root}/="
+	"-fdebug-prefix-map=${FW89_ROOT}=.")
 
 set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
 set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1 -DSIEGSM_DEBUG=1")

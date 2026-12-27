@@ -549,8 +549,6 @@ def main():
     env['FW89_KIT_REV'] = rev
     if a.unsaved_layout:
         env['FW89_UNSAVED_LAYOUT'] = '1'
-    if quick:
-        env['FW89_INCREMENTAL'] = '1'
     out = ROOT / 'build/kit'
     logs = out / 'logs'
     shutil.rmtree(logs, ignore_errors=True)

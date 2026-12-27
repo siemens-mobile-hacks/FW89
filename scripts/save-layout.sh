@@ -12,14 +12,9 @@ python=.venv/bin/python
 images=(sgold2-240x320 sgold2-132x176 sgold-132x176)
 builds=()
 for image in "${images[@]}"; do builds+=("build/$image" "build/$image-debug"); done
-jobs=$(($(nproc) / ${SAVE_BUILDS:-2}))
 
 build_all() {
-	mkdir -p build
-	printf '%s\n' "${images[@]/%/ }" "${images[@]/%/ --debug}" | FW89_INCREMENTAL=1 \
-		xargs -P "${SAVE_BUILDS:-2}" -I{} bash -c \
-		'set -- {}; log=build/save-layout-$1${2:-}.log
-		'"$python"' tools/fw89.py build --board "$@" -j '"$jobs"' > "$log" 2>&1 || { echo "FAIL $*: $log"; exit 1; }'
+	"$python" tools/fw89.py build release debug --parallel "${SAVE_BUILDS:-2}"
 }
 
 build_all

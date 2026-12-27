@@ -1414,66 +1414,20 @@ tier_lint() {
 	return "$status"
 }
 
-# queue_images BOARD TIER: the images of the build tier for BOARD: the bare-metal image
-# (os/bare/build.sh), NuttX's NSH image for bring-up, FW89's image in release and debug
-# (tools/fw89.py build; every feature in both, D66) and the RAM-boot payloads (bare and debug,
-# --ram), those CHECK_TESTS needs (NEEDED_BY). Logs: build/check-TIER-BOARD-WHAT.log.
+# queue_images BOARD TIER: BOARD's images in the build tier, from the one list of them
+# (tools/targets.py), those CHECK_TESTS needs (NEEDED_BY). What is up to date isn't built again
+# (tools/build_stamp.py). Logs: build/check-TIER-BOARD-WHAT.log.
 IMAGES=(ram-debug bare nsh release debug ram-bare)
+TARGETS=
 queue_images() {
-	local board=$1 tier=$2 what
-	if sgold_board "$board" && [ "$board" != s66 ]; then
-		# The same image on all of them: built once, by the S66's job when it runs too, else by the
-		# first one's.
-		local first
-		for first in ${EMU_BOARDS:-$BOARDS}; do sgold_board "$first" && break; done
-		[ "$first" = "$board" ] && [[ " ${EMU_BOARDS:-$BOARDS} " != *" s66 "* ]] || return
-		needed sgold-full && queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
-			python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
-		needed sgold-full-debug && queue_job "$tier $board full-debug" \
-			"build/check-$tier-$board-full-debug.log" \
-			python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
-		needed sgold-full-ram && queue_job "$tier $board full-ram" \
-			"build/check-$tier-$board-full-ram.log" \
-			python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
-		return
-	fi
-	if [ "$board" = s66 ]; then
-		if needed sgold-full; then
-			queue_job "$tier $board full" "build/check-$tier-$board-full.log" \
-				python3 tools/fw89.py build --board sgold-132x176 -j "$BUILD_J"
-		fi
-		if needed sgold-full-debug; then
-			queue_job "$tier $board full-debug" "build/check-$tier-$board-full-debug.log" \
-				python3 tools/fw89.py build --board sgold-132x176 --debug -j "$BUILD_J"
-		fi
-		if needed sgold-full-ram; then
-			queue_job "$tier $board full-ram" "build/check-$tier-$board-full-ram.log" \
-				python3 tools/fw89.py build --board sgold-132x176 --ram -j "$BUILD_J"
-		fi
-		if needed sgold-shell; then
-			queue_job "$tier $board shell" "build/check-$tier-$board-shell.log" \
-				python3 tools/fw89.py build --board s66 -j "$BUILD_J"
-			queue_job "$tier $board shell-ram" "build/check-$tier-$board-shell-ram.log" \
-				python3 tools/fw89.py build --board s66 --ram -j "$BUILD_J"
-		fi
-		needed sgold-bare && queue_job "$tier $board bare" "build/check-$tier-$board-bare.log" \
-			os/bare/build.sh 132x176-bare
-		needed sgold-nsh && queue_job "$tier $board nsh" "build/check-$tier-$board-nsh.log" \
-			python3 tools/fw89.py build --board s66 --config nsh --ram -j "$BUILD_J"
-		return
-	fi
-	for what in "${IMAGES[@]}"; do
-		needed "$what" || continue
-		set -- python3 tools/fw89.py build --board "$board" -j "$BUILD_J"
-		case $what in
-			bare) set -- os/bare/build.sh "$board" ;;
-			nsh) set -- "$@" --config nsh ;;
-			debug) set -- "$@" --debug ;;
-			ram-bare) set -- python3 tools/fw89.py build --board "$board" --config bare --ram ;;
-			ram-debug) set -- "$@" --ram --debug ;;
-		esac
-		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" "$@"
-	done
+	local board=$1 tier=$2 phone what need args
+	[ -n "$TARGETS" ] || TARGETS=$(python3 tools/targets.py ${EMU_BOARDS:-$BOARDS}) || return 1
+	while IFS=$'\t' read -r phone what need args; do
+		[ "$phone" = "$board" ] && needed "$need" || continue
+		# shellcheck disable=SC2086 # the words of one command
+		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" \
+			python3 tools/fw89.py build $args -j "$BUILD_J"
+	done <<<"$TARGETS"
 }
 
 # On main the places in the images just built must be in sdk/layout (D204); a branch leaves that to
