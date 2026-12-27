@@ -62,6 +62,8 @@ def main():
                   flash, '--serial', '--rw', '--sim', 'none', '--battery', '4150'), end='')
         # The start's own jobs over: they write to /data as well.
         emu('serial', name, '--expect', r'jars: /data', '--timeout', '150')
+        # The SK65 loses a command sent while END is still held from the start.
+        emu('serial', name, '--expect', 'input: END released', '--timeout', '60')
         log = ROOT / 'build/run' / name / 'serial.log'
         for command, answer, timeout in COMMANDS:
             at = len(log.read_text(errors='replace')) if log.exists() else 0

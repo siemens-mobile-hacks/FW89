@@ -815,13 +815,21 @@ def check_sgold(a, base, name):
             failures.append('reset: the turn-off is not "not recorded"')
         phone.wait_after(start, READY, 120)
         emu_ok('wait', name, '--seconds', 4)
+        text = phone.text(0)
         first = Exit(a.board, sg_cycle(a, name, 0))
         stock_safe(first, 'first start', failures)
-        # What the stock had stays, its unread records marked checked.
+        # What the stock had stays, its unread records marked checked. A log without room for a whole
+        # crash report is rewritten first, with the stock's newest exits.
         n = len(stock.records)
+        exits, before = ([r[4] for r in e.records if r[2] == 3] for e in (first, stock))
+        compacted = re.search(r'logs: EXIT .*, compacted,', text)
         was, now = ([(*r[:3], 0xF0 if r[2] == 3 else r[3], r[4]) for r in e.records[:n]]
                     for e in (stock, first))
-        if was != now or [r[2] for r in first.records[n:]] != [2, 3]:
+        if compacted:
+            print(f'logs: first start: compacted, {len(exits) - 1} of the stock\'s exits kept', flush=True)
+            if stock.free > 0x9000 or len(exits) < 20 or exits[:-1] != before[1 - len(exits):]:
+                failures.append(f'first start: compacted at 0x{stock.free:x} free, {len(exits)} exits')
+        elif was != now or [r[2] for r in first.records[n:]] != [2, 3]:
             failures.append(f'first start: {len(first.records)} records on {n} of the stock\'s, the new '
                             f'kinds {[r[2] for r in first.records[n:]]}')
         elif first.records[-1][4][4:6] != b'\3\1' or first.exits()[-1][2:4] != (1, 9) or \

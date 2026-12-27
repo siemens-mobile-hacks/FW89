@@ -111,11 +111,11 @@ def booted(phone, start, label):
 
 
 
-def full_path(board):
+def full_path():
     """Storage's last row: Up from the first, as the list wraps (ui/widgets/list.c), whatever rows
     come before it (a card slot or not, D69; Screenshots, 97aac2fd). Erase drives is the last row
     unless a cut format adds Finish format after it (apps/settings/settings.c, storage_rows)."""
-    return ['center', 'hash', '5' if board == 's66' else '6', 'up', 'center']
+    return ['center', 'hash', '6', 'up', 'center']
 
 
 def open_erase(phone, keys):
@@ -164,7 +164,7 @@ def check_store(phone, at, label):
 
 
 def cancel(phone):
-    start = open_erase(phone, full_path(phone.board))
+    start = open_erase(phone, full_path())
     choose(phone, start, 'right')
     press(phone, 'center')
     press(phone, 'soft_right')
@@ -422,9 +422,9 @@ def main():
             elif a.part != 'resize':
                 cancel(phone)
                 erase(phone, 'erase', ['center'], 'right', 20)
-                cut(phone, full_path(a.board))
+                cut(phone, full_path())
             if a.part != 'stock':
-                erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(a.board), 'left', 20)
+                erase(phone, 'resize-erase' if a.part == 'resize' else 'again', full_path(), 'left', 20)
             if a.part not in ('erase', 'stock'):
                 smallest = phone.border
                 files(phone, 'write', 'resize')
