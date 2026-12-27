@@ -30,7 +30,7 @@ powerd writes no PMIC register itself:
 | `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
 | `src/power_settings.c` | The keys and ranges of the three settings. |
-| `src/vibration.c` | The vibration request. |
+| `src/vibration.c` | The vibration requests and the thread that switches the motor. |
 | `src/sgold_powerd.c`, `src/sgold_charge.c`, `src/sgold_low.c` | The SGOLD boards' powerd, its charging, and its low and empty tests (pure). |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
@@ -995,13 +995,19 @@ phone was doing while the level fell. They cannot isolate component current.
 
 Send `POWERD_REQ_VIBRATE` with a `struct powerd_req`. The `id` is strength 0–100 and
 `value` is the duration in milliseconds. Zero in either field cancels the sender's pulse.
-Siemens Java also uses −1 for continuous operation until cancellation or VM exit.
-Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70). Closing the owning app
+Siemens Java also uses −1 for continuous operation until cancellation or VM exit. With
+`POWERD_VIBRATE_JAVA` in `id`, as Java sends it, the request follows
+[the stock's rules for a MIDlet](hw/vibra.md#the-same-midlet-on-both): short pulses, whole steps of
+60 ms, nothing under 60 ms or with a cable or a charger in. The reply's `value` is the motor's drive,
+0–84.
+Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70; `FW89_VIBRATE_JAVA` and the drive as its
+result: 0.94). Closing the owning app
 cancels its pulse. MIDP returns false on a refused request. Samsung strengths 1–5 select
 20–100 in steps of 20 and Nokia's 0–100 argument maps to strength.
 
 The single active request is separate from any profile preference. There is no automatic
-key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md).
+key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md). A thread of
+its own, `vibra`, starts and stops the motor on the system tick, so powerd's work can't lengthen a pulse.
 The debug console command `fw89 powerd vibrate 100 400` requests a 400 ms pulse.
 `fw89 powerd vibrate 0 0` cancels a console pulse. See `test/emu/vibration_test.py` for
 the register and timing checks.

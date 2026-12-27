@@ -272,10 +272,12 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
-and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
-refused pulse shows its error number. Exit log lists the phone's crashes and faulty turn-offs, newest
-first, the stock's own included, ordinary turn-offs not (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
+is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100,
+one of 3 s, short ones of 20, 50 and 100 ms, and a MIDlet's of 100 and 500 ms
+([../powerd.md](../powerd.md#vibration)). A row played shows the motor's drive of 84; leaving the page
+stops the motor, and a refused pulse shows its error number. Exit log lists the phone's crashes and
+faulty turn-offs, newest first, the stock's own included, ordinary turn-offs not
+(`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
 a record a line (`FW89_ROW_DENSE`: 11 rows on the 240 × 320 screens): the time and a few words,
 with the power icon for a turn-off and the warning icon for a crash. On the 132 × 176 screens the
 days are captions above their records, so a row has only the time of day. A record opens as a dense
