@@ -86,6 +86,8 @@ CHIP_CSRCS += logring.c
 CHIP_ASRCS += jazelle_handlers.S
 CHIP_CSRCS += jazelle_vm.c jazelle_switch.c
 CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_scale.c sgold_midi.c mic.c sgold_mic.c stream.c sha256.c sgold_power.c
+# What is plugged into the connector (doc/hw/sgold-accessory.md).
+CHIP_CSRCS += accessory_sgold.c capcom_edge.c
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)

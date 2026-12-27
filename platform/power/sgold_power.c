@@ -38,21 +38,28 @@ static void dark(void) {
 		hal_log(HAL_LOG_WARN, "power: display off %d", ret);
 }
 
+/* The last steps wait for the PMIC's bus and the display bridge without a limit, and whoever holds them
+ * may never run again (no priority inheritance). From here on nothing serves the PMIC's watchdog: if
+ * they hang, it switches the phone off about 3 s later (WDT_TIME). */
+static void last_steps(void) {
+	hal_pmic_wdt_serve();
+	watchdog_shutdown();
+}
+
 void power_off(void) {
 #ifndef FW89_RAMBOOT
 	power_charge_end();
 #endif
 	stop_flash_writes();
 	hal_log(HAL_LOG_INFO, "power: off");
-	dark();
 	rtc_alarm_going_off();
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
+	last_steps();
+	dark();
 	if (hal_sgold_power_off())
 		hal_log(HAL_LOG_INFO, "power: power-off requested");
 	else
 		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed");
-	/* If the PMIC ignores POWER, let its watchdog expire (WDT_TIME 3 s). */
-	watchdog_shutdown();
 	for (;;)
 		hal_msleep(1000);
 }
@@ -76,6 +83,7 @@ void power_restart(void) {
 		power_off();
 	}
 	hal_log(HAL_LOG_INFO, "power: restart: SIM %s", sim ? "supply off" : "inactive");
+	last_steps();
 	dark();
 	hal_log(HAL_LOG_INFO,
 	        "power: restart: SCU reset as the stock's (PM_WADOG low >= 600 ms, caches and MMU off, "
