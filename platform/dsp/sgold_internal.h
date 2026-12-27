@@ -70,5 +70,6 @@ void sgold_mic_widen(uint16_t *words);
 
 /* The stop's IDLE, in layer 1's pipe: -EBUSY when layer 1 needs the DSP again (sgold_l1.c). */
 int sgold_l1_idle(void);
+extern bool sgold_l1_idled; /* IDLE was the last command in its pipe */
 /* Nobody but a resting layer 1 holds the DSP. */
 bool sgold_dsp_unused(void);

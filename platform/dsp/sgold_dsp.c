@@ -118,6 +118,7 @@ static int recover(void) {
 
 	hal_dsp_irq_enable(1, false);
 	hal_dsp_irq_enable(3, false);
+	sgold_l1_idled = false;
 	const int ret = boot_and_ping(true);
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "dsp: restart after hang (%s) failed (%d): the DSP stays off",
@@ -196,7 +197,8 @@ void dsp_l1_rest(bool rest) {
 	dsp.resting = dsp.holds != 0;
 	if (dsp.stopped || dsp_hang.hung || !sgold_dsp_unused() || dsp_irq_pending(DSP_PIPE_RESERVED))
 		return;
-	if (!hal_dsp_active()) {
+	/* A DSP that just booted rests by itself, but the stocks stop none without IDLE. */
+	if (!hal_dsp_active() && sgold_l1_idled) {
 		dsp.idle_frames = 0;
 		(void)clock_off();
 	} else if (++dsp.idle_frames == 2) { /* a sound ended meanwhile: nobody has sent it */

@@ -25,9 +25,11 @@ static volatile bool thread;      /* a thread's command is in the slot */
 static volatile bool sent;        /* the interrupt's is in it, its answer not seen yet */
 static volatile uint16_t sent_id; /* the interrupt's last */
 static volatile uint32_t sent_at;
+bool sgold_l1_idled;
 
 /* Interrupts off. */
 static void submit(uint16_t id, const uint16_t *params, size_t n) {
+	sgold_l1_idled = id == DSP_CMD_IDLE;
 	hal_dsp_shared_set(PIPE, id);
 	if (n)
 		hal_dsp_shared_write(PIPE + 1u, params, n);

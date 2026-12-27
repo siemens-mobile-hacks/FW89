@@ -404,6 +404,16 @@ static void test_layer1(void) {
 	dsp_l1_rest(true);
 	assert(dsp.gated && dsp.stops == ++stops);
 
+	/* Its clock off without IDLE, as just after a boot: IDLE comes first all the same. */
+	assert(dsp_l1_command(pipe, 13, NULL, 0) == 0);
+	dsp.idle = true;
+	const unsigned int commands = dsp.commands;
+	dsp_l1_rest(true);
+	assert(!dsp.gated && dsp.commands == commands);
+	dsp_l1_rest(true);
+	dsp_l1_rest(true);
+	assert(dsp.gated && dsp.commands == commands + 1 && dsp.stops == ++stops);
+
 	/* A sound between and over the blocks; the end that finds layer 1 resting stops the DSP. */
 	assert(play(20) == 0 && !dsp.gated && !dsp_l1_alone());
 	dsp_l1_rest(true);
