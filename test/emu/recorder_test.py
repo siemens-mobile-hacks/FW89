@@ -5,7 +5,8 @@ test/emu/<board>/goldens/recorder-*.png. On the EL71 tools/emu/micfeed.py feeds 
 1 kHz tone, which the recordings on the card must hold (ffmpeg decodes them); the emulated S75 has
 no microphone and records silence (doc/emu-gaps/2026-12-06-microphone-input-silent.md). It records,
 pauses, goes on behind the idle screen, plays, renames and deletes, and keeps the file when a call
-comes, the card is pulled or the power goes. The "@" lines are test/emu/files_test.py's, and:
+comes, the card is pulled or the power goes. In a second start the phone is switched off while it records:
+the recording must be on the card up to that moment. The "@" lines are test/emu/files_test.py's, and:
   @shot NAME            a shot without the parts in TIMES
   @recorded PATH A B    PATH is there and lasts A to B seconds (its size says so)
   @no-data-in DIR       DIR holds no file
@@ -108,19 +109,35 @@ class Run(files_test.Run):
         return super().action(where, op, arg)
 
 
-def check_card(img, work, tone):
-    """Every recording on the card decodes on the host, and holds the tone."""
+def switched_off(run):
+    """Switches off with END's menu 8 s into a recording: it is closed before the last sync."""
+    run.action('switch-off', 'open', '')
+    start = run.phone.size()
+    run.phone.key('center')
+    files_test.emu.phone_sleep(run.name, 8)
+    for key in ('end', 'end', 'center'):
+        if err := run.phone.key(key):
+            return run.fail('switch-off', err)
+    if not run.phone.wait(re.compile(rb'power: off'), start, 60):
+        return run.fail('switch-off', 'no "power: off"')
+    log = run.phone.log.read_bytes()[start:].split(b'powerd: sync')[0].decode(errors='replace')
+    ended = re.search(r'audiod: recording ended at the switch-off, closed after \d+ ms', log)
+    print(f'recorder_test: {ended[0] if ended else "the recording went on"}')
+    return ended or run.fail('switch-off', 'the recording was not closed before the sync')
+
+
+def check_card(img, work, tone, want, least):
+    """The card has WANT recordings; each decodes on the host, lasts LEAST seconds and holds the tone."""
     failures = []
     files_test.card_files(img, work / 'after')
     found = sorted((work / 'after/Recordings').glob('*.wav'))
-    if len(found) != 3:
-        failures.append(f'the card has {[f.name for f in found]}, want the call\'s, the pulled '
-                        "card's and the power cut's")
+    if len(found) != len(want):
+        failures.append(f'the card has {[f.name for f in found]}, want {", ".join(want)}')
     for f in found:
         r = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(f), '-f', 's16le', '-'],
                            capture_output=True)
         pcm = np.frombuffer(r.stdout, '<i2').astype(float)
-        if len(pcm) < RATE * 2.5:
+        if len(pcm) < RATE * least:
             failures.append(f'{f.name}: {len(pcm)} samples decoded: {r.stderr.decode()[-200:]}')
             continue
         x = pcm[RATE:RATE + 16384] * np.hanning(16384)
@@ -161,19 +178,31 @@ def main():
                                      '--rate', str(RATE), '--freq', '1000', '--level', '-12'],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             extra = ['--mic', mic]
-        if not (uidemo.emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', flash,
-                              '--serial', '--sdcard', card, *extra)
-                and uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+',
-                                  '--timeout', 240) and uidemo.boot_screen_gone(name)):
-            run.failures.append('boot failed')
-        else:
+
+        def start():
+            return (uidemo.emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', flash,
+                                  '--serial', '--sdcard', card, *extra)
+                    and uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240)
+                    and uidemo.boot_screen_gone(name)) or run.fail('start', 'boot failed')
+
+        if start():
             run.walk()
+        uidemo.emu_ok('stop', name)
+        if not run.failures:
+            run.failures += check_card(run.rundir / 'sdcard.img', work, a.board == 'el71',
+                                       ("the call's", "the pulled card's", "the power cut's"), 2.5)
+        if not run.failures:
+            run = Run(a, name, {})  # the keys count from the start
+            run.phone.path = 'home'
+        if not run.failures and start():
+            switched_off(run)
+            uidemo.emu_ok('stop', name)
+            run.failures += check_card(run.rundir / 'sdcard.img', work, a.board == 'el71',
+                                       ("the switch-off's",), 7.5)
     finally:
         uidemo.emu_ok('stop', name)
         if feed:
             feed.kill()
-    if not run.failures:
-        run.failures += check_card(run.rundir / 'sdcard.img', work, a.board == 'el71')
     (run.rundir / 'sdcard.img').unlink(missing_ok=True)
     shutil.rmtree(work, ignore_errors=True)
     for f in run.failures:

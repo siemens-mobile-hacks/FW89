@@ -578,6 +578,16 @@ int main(int argc, char **argv) {
 	sound_error = 0;
 	clean();
 
+	/* A switch-off ends the sound, and the recording is saved then. */
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	sound_error = -ESHUTDOWN;
+	run_idle();
+	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
+	sound_error = 0;
+	clean();
+
 	/* The card pulled out during a recording still ends it. */
 	status.card = FW89_CARD_MOUNTED;
 	pictures = 0;

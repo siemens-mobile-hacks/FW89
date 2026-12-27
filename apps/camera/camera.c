@@ -194,8 +194,9 @@ static enum notice record(struct viewfinder *v, bool card, const struct camera_p
 			break;
 		}
 		int sound = fw89_camera_record_sound();
-		if (sound == -EINTR) {
-			notice = NOTICE_CALL;
+		if (sound == -EINTR || sound == -ESHUTDOWN) {
+			/* At a switch-off the screen says so. */
+			notice = sound == -EINTR ? NOTICE_CALL : NOTICE_NONE;
 			break;
 		}
 		uint32_t ms;

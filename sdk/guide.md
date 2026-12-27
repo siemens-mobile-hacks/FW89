@@ -128,7 +128,8 @@ if (fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 2000, &mic) == 0) { /* 2 s 
 	while ((n = fw89_audio_capture_read(mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t_us, 500)) >= 0)
 		if (n > 0)
 			consume(pcm, (size_t)n, t_us); /* n samples ending at t_us */
-	/* n: -EPIPE once stopped, -EINTR when a call took the microphone */
+	/* n: -EPIPE once stopped, -EINTR when a call took the microphone, -ESHUTDOWN at a switch-off:
+	   the phone waits a moment for the file, until stop */
 	fw89_audio_capture_stop(mic); /* always, after a successful start */
 }
 ```

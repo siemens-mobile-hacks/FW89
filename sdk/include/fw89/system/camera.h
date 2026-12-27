@@ -70,7 +70,7 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags);
    the error that ends the recording (-ENOSPC: the card is full, -ECANCELED: aborted); stop then. */
 int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height);
 /* 0 while sound is recorded, -ENODEV without it (no microphone or it was busy), -EINTR once a
-   call took it, another negative errno when the microphone failed. */
+   call took it, -ESHUTDOWN when the phone is being switched off, another negative errno when the microphone failed. */
 int fw89_camera_record_sound(void);
 /* The recording's length so far and the bytes written. */
 void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *pictures);

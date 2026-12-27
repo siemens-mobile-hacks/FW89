@@ -56,7 +56,7 @@
 #define START_CONFIRM_MS 400u   /* between the readings of a low start */
 #define WDT_TIMEOUT_MS   10000u
 #define MUSIC_SAVE_MS    8000  /* mediad's queue at switch-off; OFF_LIMIT_MS bounds all of it */
-#define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
+#define STOP_TIMEOUT     2500 /* audiod's stop at switch-off, a recording's last write in it */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define RESTART_MARK    FW89_VAR "/.restart"
@@ -1522,7 +1522,8 @@ static void wind_down(const char *reason, bool restart) {
 	if (P.bus && strcmp(reason, "request") != 0 && shown < SHUTDOWN_UI_MS)
 		usleep((SHUTDOWN_UI_MS - shown) * 1000u);
 	if (P.bus) {
-		struct audiod_msg stop = {0};
+		/* Before the sync: a recording is saved first. */
+		struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 		struct bus_msg reply;
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}
