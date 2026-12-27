@@ -83,10 +83,10 @@ SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down'] * 4 + ['center', 'down', 'center']  # Always lock, the sounds on
-SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
+SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center',
-                   'down', 'center', 'down', 'center',  # T9 on, learning off
+SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down',
+                   'center', 'down', 'center', 'down', 'center',  # T9 on, learning off
                    'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 
 
@@ -111,7 +111,7 @@ def check_values(phone, want, failures, label, slider):
     got = sys_values(phone, failures, label)
     if got is None:
         return
-    want = dict(want)
+    want = dict(want, switcher_list=str(int(phone.board != 'el71')))
     if not slider:
         want['slider_lock'] = want['slider_sounds'] = '-'
     for k, v in want.items():

@@ -3,7 +3,7 @@
 """Restart in the emulator, on one board (doc/hw/watchdog.md facts 24-34, D20).
 
   ram:   the RAM-boot debug payload loaded over the cable (FW89_RAM_LOADER). Restart
-         from the idle screen's END menu (EL71, S68; the S75's RAM boot has no display, so
+         from the idle screen's Phone menu (EL71, S68; the S75's RAM boot has no display, so
          `fw89 restart` there). Afterwards the stock firmware starts from the flash: the boot ROM
          runs again (SCU_BOOT_FLAG = 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00).
          On EL71 and S68, require the stock to keep servicing the watchdog for six guest

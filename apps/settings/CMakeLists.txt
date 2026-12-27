@@ -5,4 +5,5 @@ set(phone phone.c network.c)
 if(FW89_SGOLD_FULL)
 	set(phone) # no GSM
 endif()
-fw89_app(settings settings.c profiles.c datetime.c themes.c icon_packs.c fonts.c bluetooth.c ${phone})
+fw89_app(settings settings.c keys.c profiles.c datetime.c themes.c icon_packs.c fonts.c bluetooth.c
+	${phone})

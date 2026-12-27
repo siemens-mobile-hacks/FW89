@@ -40,7 +40,7 @@ saw ring off resume
 expect home+error             # a missed call
 key soft_right
 expect home
-# Meeting from the END menu.
+# Meeting from the Phone menu.
 key end
 expect home+sheet
 shot menu

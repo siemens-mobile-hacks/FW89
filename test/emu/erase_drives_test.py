@@ -113,11 +113,11 @@ def full_path(board):
     """Storage's last row: Up from the first, as the list wraps (ui/widgets/list.c), whatever rows
     come before it (a card slot or not, D69; Screenshots, 97aac2fd). Erase drives is the last row
     unless a cut format adds Finish format after it (apps/settings/settings.c, storage_rows)."""
-    return ['center', 'hash', '7', 'up', 'center']
+    return ['center', 'hash', '8', 'up', 'center']
 
 
 def open_erase(phone, keys):
-    """full_path(): Home > Menu > Settings (the last item) > 7 Storage > the last row, Erase drives.
+    """full_path(): Home > Menu > Settings (the last item) > 8 Storage > the last row, Erase drives.
     Settings comes back where it was left (D20): after a cancel, Erase drives is still selected."""
     start = len(phone.log())
     for key in keys:
@@ -278,7 +278,7 @@ def resize(phone, label, key, times=1, reset_at=0):
     """Settings > Storage > Drive sizes, the row above Erase drives. With RESET_AT, a reset once that
     many blocks were moved."""
     start = len(phone.log())
-    for k in ['center', 'hash', '7', 'up', 'up', 'center']:
+    for k in ['center', 'hash', '8', 'up', 'up', 'center']:
         press(phone, k)
     last = need(phone, SIZES, start, f'{label}: Drive sizes did not show the sizes', 20)
     for _ in range(times):
@@ -312,7 +312,7 @@ def resize(phone, label, key, times=1, reset_at=0):
 
 def stock_sizes(phone):
     # Cancel leaves the row selected.
-    keys = ['center', 'hash', '7', 'up', 'up']
+    keys = ['center', 'hash', '8', 'up', 'up']
     for up, question in ((None, rb'resize_none'), ('down', rb'drive_replace')) * 2:
         start = len(phone.log())
         for key in keys + ([up] if up else []) + ['center']:

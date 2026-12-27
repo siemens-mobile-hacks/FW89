@@ -6,7 +6,7 @@
   idle    "Lock on the idle screen", the default: in an app closing puts out only the keypad's light
           (LIGHT_PWM2); on the idle screen it locks, and the screen goes dark 3 s later
   keys    closed, locked and dark: a key lights the display alone, the next one says how to unlock;
-          END asks, the centre key says no, the left softkey unlocks
+          END asks, the centre key says no, the left softkey unlocks; held, END does nothing
   dark    END asks at once from the dark, and opening the slider unlocks
   hash    locked with the slider open, a held # unlocks
   always  "Always lock": from an app to the idle screen, locked; opening lights both and unlocks
@@ -96,6 +96,14 @@ def check(phone, failures):
         phone.command('app-open files', rb'app-open: (OK|FAIL)[^\r\n]*' + pt.NL)
         expect('files open', rb'ui: shown files/', start)
 
+    def darken(what):
+        start = len(phone.log())
+        phone.command('powerd set backlight 5', rb'powerd: set -?\d+' + pt.NL)
+        expect(what, rb'powerd: screen off', start, 60)
+
+    def lit_for_long():
+        phone.command('powerd set backlight 30', rb'powerd: set -?\d+' + pt.NL)
+
     both, display, none = (PWM, PWM), (PWM, 0), (0, 0)
     locked, dark = ('locked', rb'ui: shown home\+toast'), ('dark', rb'powerd: screen off')
     lit = ('lit', rb'powerd: screen on')
@@ -123,9 +131,13 @@ def check(phone, failures):
     press('keys', 'end', rb'ui: shown home\+lockask')
     phone.shot('slider-ask')
     press('keys: no', 'center', rb'ui: shown home keys')
-    press('keys: held', 'end', rb'powerd: screen off', 1200)
+    start = len(phone.log())
+    phone.key('end', 1200)
+    stays('keys: held END', start, rb'ui: shown (?!home keys)', rb'powerd: (screen|switch) off')
+    darken('keys: dark again')
 
     press('dark', 'end', rb'ui: shown home\+lockask')
+    lit_for_long()
     expect_light('dark', display)
     press('dark', 'soft_left', rb'ui: shown home\+toast')
     press('dark: unlocked', 'center', rb'ui: shown menu')
@@ -162,7 +174,7 @@ def check(phone, failures):
     stays('never: nothing else', start, rb'ui: shown (?!home keys)', rb'powerd: screen')
     press('never: unlocked', 'center', rb'ui: shown menu')
     press('never', 'end', rb'ui: shown home keys')
-    press('never: dark', 'end', rb'powerd: screen off', 1200)
+    darken('never: dark')
     slide('never: open', True, lit)
     expect_light('never: open', both)
 

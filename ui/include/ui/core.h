@@ -457,12 +457,13 @@ struct fw89_app {
 	lv_image_dsc_t thumb_dsc;
 };
 
-/* The places for the image's own apps, the flashlight included, and for apps from files running
+/* The places for the image's own apps, the flashlight and the Phone menu included, and for apps from files running
    at the same time. */
 enum { UI_APPS_BUILTIN = 40, UI_APPS_FILES = 8 };
-/* The static app table (generated from apps/ at build time). Its NULL has the flashlight's place. */
+/* The static app table (generated from apps/ at build time). Its NULL has the flashlight's place, and the
+   Phone menu needs one more. */
 #define UI_APP_TABLE_FITS \
-	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN, \
+	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN - 1, \
 	        "raise UI_APPS_BUILTIN")
 extern const struct fw89_app_def *const fw89_app_table[];
 /* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
@@ -688,6 +689,8 @@ bool ui_row_refocus(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,
         int32_t x, int32_t y);
 int32_t ui_row_height(int kind);
+/* The row's own: a KEY has two or three lines, a NOTE as many as its text. */
+int32_t ui_row_height_of(const struct fw89_row *r);
 
 void ui_list_build(fw89_screen *s);
 bool ui_list_key(fw89_screen *s, const struct fw89_key *k);

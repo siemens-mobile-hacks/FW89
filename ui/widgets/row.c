@@ -18,9 +18,22 @@ int32_t ui_row_height(int kind) {
 			return UI_ROW_SECTION;
 		case FW89_ROW_DENSE:
 			return ui_line(UI_T_CAPTION) + 2 * UI_SPACE_XS;
+		case FW89_ROW_KEY:
+			return ui_line(UI_T_BODY) + 2 * ui_line(UI_T_CAPTION) + UI_SPACE_M / 2;
 		default:
 			return UI_ROW_SINGLE;
 	}
+}
+
+int32_t ui_row_height_of(const struct fw89_row *r) {
+	if (r->kind == FW89_ROW_KEY && !r->sub)
+		return UI_ROW_DOUBLE;
+	if (r->kind != FW89_ROW_NOTE)
+		return ui_row_height(r->kind);
+	lv_point_t size;
+	lv_text_get_size(&size, r->label ? r->label : "", ui_font(UI_T_CAPTION), 0, 0,
+	        UI_SCREEN_W - 2 * UI_PAD, LV_TEXT_FLAG_NONE);
+	return size.y + UI_SPACE_M + UI_SPACE_XS;
 }
 
 /*
@@ -232,6 +245,20 @@ static void row_image(lv_obj_t *row, const struct fw89_row *r) {
 	lv_obj_center(img);
 }
 
+/* A line of a FW89_ROW_KEY: what a press or a hold of the key does. */
+static void key_line(lv_obj_t *parent, uint16_t icon, const char *text, bool f, bool dim,
+        bool is_data) {
+	lv_obj_t *line = ui_row(parent, UI_SPACE_XS + 1);
+	lv_obj_set_width(line, LV_PCT(100));
+	lv_obj_t *ic = ui_icon(line, icon, UI_IS_STATUS, UI_C_TEXT2);
+	tint(ic, f, UI_C_LIST_SECONDARY_FOREGROUND, LV_OPA_COVER, false);
+	lv_obj_t *l = ui_label(line, UI_T_CAPTION, UI_C_TEXT2, text);
+	lv_obj_set_flex_grow(l, 1);
+	tint(l, f, UI_C_LIST_SECONDARY_FOREGROUND, UI_OPA_SECONDARY, dim);
+	if (is_data)
+		data(l, f, true);
+}
+
 static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet);
 
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
@@ -239,7 +266,7 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 	recording_on = true;
 	lv_obj_t *row = make_row(parent, r, f, sheet);
 	recording_on = false;
-	if (r->kind == FW89_ROW_SECTION || nrecorded > PAINTS)
+	if (r->kind == FW89_ROW_SECTION || r->kind == FW89_ROW_NOTE || nrecorded > PAINTS)
 		return row;
 	struct paints *ps = lv_malloc(sizeof(*ps) + nrecorded * sizeof(ps->p[0]));
 	if (!ps)
@@ -257,7 +284,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 	bool kv = r->flags & FW89_ROW_KV;
 	bool menu = r->kind == FW89_ROW_MENU, dense = r->kind == FW89_ROW_DENSE;
 	lv_obj_t *row = ui_row(parent, menu ? UI_SPACE_L : dense ? UI_SPACE_S : UI_SPACE_M);
-	lv_obj_set_size(row, LV_PCT(100), ui_row_height(r->kind));
+	lv_obj_set_size(row, LV_PCT(100), ui_row_height_of(r));
 	int pad = UI_PAD - (UI_MAX_W - UI_SCREEN_W) / 2;
 	lv_obj_set_style_pad_left(row, pad, 0);
 	lv_obj_set_style_pad_right(row, sheet ? pad : pad + UI_SCROLLBAR, 0);
@@ -269,6 +296,16 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		lv_obj_set_style_pad_bottom(row, 1, 0);
 		lv_obj_t *l = ui_label(row, UI_T_CAPTION_STRONG, UI_C_TEXT2, r->label);
 		lv_obj_set_flex_grow(l, 1);
+		return row;
+	}
+
+	if (r->kind == FW89_ROW_NOTE) {
+		lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+		lv_obj_set_style_pad_bottom(row, UI_SPACE_XS, 0);
+		lv_obj_set_style_pad_right(row, pad, 0);
+		lv_obj_t *l = ui_label(row, UI_T_CAPTION, UI_C_TEXT2, r->label);
+		lv_obj_set_width(l, UI_SCREEN_W - 2 * UI_PAD);
+		ui_label_wrap(l, 0);
 		return row;
 	}
 
@@ -326,8 +363,9 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		                  : r->kind == FW89_ROW_MENU ? UI_T_BODY_STRONG
 		                                             : UI_T_BODY;
 		/* Leave the switch visible without losing the end of a long translated label. */
-		if (r->tail == FW89_TAIL_TOGGLE && r->label && lt == UI_T_BODY && !sheet &&
-		        r->icon == FW89_ICON_NONE && !r->num) {
+		bool fits = r->tail == FW89_TAIL_TOGGLE || r->tail == FW89_TAIL_RADIO;
+		if (fits && r->label && lt == UI_T_BODY && !sheet && r->icon == FW89_ICON_NONE &&
+		        !r->num) {
 			int32_t room = UI_SCREEN_W - 2 * pad - UI_SCROLLBAR - UI_SPACE_M - UI_ICON_LIST;
 			lv_point_t size;
 			lv_text_get_size(&size, r->label, ui_font(lt), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
@@ -347,12 +385,18 @@ static lv_obj_t *make_row(lv_obj_t *parent, const struct fw89_row *r, bool f, bo
 		        kv ? UI_OPA_SECONDARY : LV_OPA_COVER, dim);
 		if (r->flags & FW89_ROW_DATA)
 			data(l, f, true);
-		if (r->sub) {
+		if (r->kind == FW89_ROW_KEY) {
+			if (r->sub)
+				key_line(tx, FW89_ICON_KEY_PRESS, r->sub, f, dim || r->flags & FW89_ROW_DIM2,
+				        r->flags & FW89_ROW_DATA2);
+			key_line(tx, FW89_ICON_KEY_HOLD, r->value, f, dim || r->flags & FW89_ROW_DIM3,
+			        r->flags & FW89_ROW_DATA2);
+		} else if (r->sub) {
 			lv_obj_t *s = ui_label(tx, kv ? UI_T_BODY : UI_T_CAPTION, UI_C_TEXT2, r->sub);
 			lv_obj_set_width(s, LV_PCT(100));
 			enum ui_color c = kv ? UI_C_LIST_FOREGROUND : UI_C_LIST_SECONDARY_FOREGROUND;
 			tint_to(s, f, c, menu ? UI_C_MENU_SELECTION_FOREGROUND : on_focus(c),
-			        kv ? LV_OPA_COVER : UI_OPA_SECONDARY, dim);
+			        kv ? LV_OPA_COVER : UI_OPA_SECONDARY, dim || r->flags & FW89_ROW_DIM2);
 			if (r->flags & FW89_ROW_DATA2)
 				data(s, f, kv);
 		}

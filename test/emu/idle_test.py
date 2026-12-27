@@ -12,10 +12,11 @@ One instance, in this order:
      the idle screen with END held (the screen ids come from the UI's "ui: shown" lines), the
      switcher, a song started in Music on the idle widget and in the menu, a user wallpaper;
      goldens test/emu/<board>/goldens/idle-apps-*.png.
-  3. Keypad lock, an event-log check: after holding #, every key, the media keys too, other than
-     END held and # held reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N
+  3. Keypad lock, an event-log check: after holding #, every key, the media keys and END too,
+     reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N
      blocked") with the lock card in front, while a song plays and while none does, also held and
      from a dark screen, and the volume and the playback stay; holding # unlocks, and they act.
+     END held does nothing.
   4. Up leaves the track and playback state unchanged while stopped, playing and paused.
      Right advances to the next song.
   5. Wallpaper: a JPEG is fitted (colours of the picture's two halves where nothing covers it);
@@ -113,22 +114,24 @@ def lock_check(walker, ph, failures):
     emu.phone_sleep(ph.name, 1)
     if media() != before or None in before:
         failures.append(f'lock: the keys changed (playback, volume) {before} to {media()}')
+    ph.cmd('fw89 test-cfg hold=0', r'test-cfg: OK', 15)  # which keeps the screen lit
     for name in ('volume_up', 'play_pause'):
+        key('hash:long', 'home+toast')
         start = walker.size()
-        key('end:long', 'home')
+        key('hash:long', 'home+toast')  # locked again: dark after 3 s
         if not walker.wait(re.compile(rb'powerd: screen off'), start, 10):
             failures.append(f'lock: {name}: no dark screen before it')
             continue
-        key(name, 'home')  # only lights it
+        walker.key(name)  # only lights it
         key(name, 'home+lock')
+    ph.cmd('fw89 test-cfg hold=1', r'test-cfg: OK', 15)
     if media() != before:
         failures.append(f'lock: in the dark the keys changed {before} to {media()}')
     start = walker.size()
-    key('end:long', 'home')  # locked: the screen off, the lock kept (D20)
-    if not walker.wait(re.compile(rb'powerd: screen off'), start, 10):
-        failures.append('lock: held END did not turn the screen off')
-    else:
-        key('soft_left', 'home')  # only lights it
+    err = walker.key('end:long')
+    emu.phone_sleep(ph.name, 2)
+    if err or re.search(rb'powerd: (screen|switch) off', log_since(walker, start)):
+        failures.append(f'lock: held END: {err or "not ignored"}')
     key('soft_left', 'home+lock')
     key('hash:long', 'home+toast')
     key('volume_down', 'home+hud')

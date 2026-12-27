@@ -5,3 +5,5 @@ SHA-256:   313332be6190b724da24107addd781799b48bf76b13963f24501112ffe1baadd
 Taken:     2026-12-06, 2026-12-23, 2026-12-24 and 2026-12-26, files assets/bold/<name>-bold.svg and assets/fill/<name>-fill.svg
            for the names listed in ICONS.
 Changes:   none. tools/ui/mockup_assets.py --phosphor <unpacked package> repeats the copy.
+FW89's:    key-press and key-hold (a finger on a key, with an arrow or a clock) are not Phosphor's:
+           drawn for FW89, MIT, for Settings, Keys. The bold and the fill weight are the same.

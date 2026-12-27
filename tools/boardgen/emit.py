@@ -7,8 +7,9 @@ import json
 import textwrap
 
 from bsp import BoardError
-from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
+from overlay import (ADC_TYPES, CHIP_IDS, KEY_LABELS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
                      ROLES)
+from r65_stock import R65_SIDE_KEYS
 
 FLASHMAP_FORMAT = 1
 KP_PIN_NONE = 0xFF
@@ -380,6 +381,10 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* Keys: the role\'s key (enum fw89_key; FW89_KEY_NONE where there is none), the',
         '\t * matrix, END (the bsp\'s END_KEY, its CPU pin and key-switch level), the slider */',
         '\tuint8_t role[FW89_ROLE_COUNT];',
+        '\t/* What Settings calls a role\'s key: the string keys.key.<name> (NULL: no such key), and',
+        '\t * the roles whose key does nothing until the user gives it an action (1 << role) */',
+        '\tconst char *key_name[FW89_ROLE_COUNT];',
+        '\tuint32_t key_unset;',
         '\tuint8_t kp_outs, kp_ins, key_count;',
         '\tconst uint8_t *kp_out;',
         '\tconst uint8_t *kp_in;',
@@ -476,6 +481,15 @@ def r65_descriptor(board, card=False):
              'VOLUME_DOWN': 'VOLUME_DOWN', 'CAMERA': 'CAMERA', 'PLAY_PAUSE': 'PLAY_PAUSE'}
     roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
     present = {k for k, _, _ in board.keys} | {'END_CALL'}
+    # The CX75, M75 and CF75 have the volume keys where their stock's codes say play and camera
+    # (R65_SIDE_KEYS); the SL65's Voice memo key, by its side, has no other phone's role.
+    if n in R65_SIDE_KEYS:
+        roles.update(VOLUME_UP=R65_SIDE_KEYS[n][4, 10], VOLUME_DOWN=R65_SIDE_KEYS[n][3, 10])
+        del roles['CAMERA'], roles['PLAY_PAUSE']
+    labels = {r.upper(): name for r, name in KEY_LABELS.items()}
+    if n == 'sl65':
+        roles['MUSIC'], labels['MUSIC'] = 'PTT', 'voice_memo'
+    unset = '1u << FW89_ROLE_MUSIC' if n == 'sl65' else '0'
     return [
         f'    {{.name = "{n}", .model = "{board.model}", .phone = FW89_PHONE_{n.upper()},',
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
@@ -511,7 +525,10 @@ def r65_descriptor(board, card=False):
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),
-        '    }},',
+        '    }, .key_name = {',
+        *(f'        [FW89_ROLE_{role}] = "{labels[role]}",'
+          for role, key in roles.items() if key in present and role in labels),
+        f'    }}, .key_unset = {unset}}},',
     ]
 
 
@@ -732,6 +749,7 @@ def _descriptor(image, board, p):
         ('audio_script_words', f'{p}_audio_words' if board.audio['sha256'] else 'NULL'),
         ('gpio', _gpio_words(board)),
         ('role', roles),
+        ('key_name', [f'"{board.key_names[r]}"' if board.key_names.get(r) else 'NULL' for r in ROLES]),
         ('kp_outs', f'sizeof({p}_kp_out)'),
         ('kp_ins', f'sizeof({p}_kp_in)'),
         ('key_count', f'sizeof({p}_keys) / sizeof({p}_keys[0])'),

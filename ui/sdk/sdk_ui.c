@@ -44,6 +44,7 @@
 #include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
+#include <fw89/system/keys.h>
 #include <fw89/system/speed.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
@@ -56,6 +57,7 @@
 #include "history.h"
 #include "ui/build.h"
 #include "ui/core.h"
+#include "ui/keys.h"
 #include "stock_clock.h"
 #include "file_zone.h"
 #include "zone.h"
@@ -743,8 +745,8 @@ static bool powerd_in(const struct bus_msg *m) {
 static bool key_clicks; /* FW89_SYS_KEY_CLICKS */
 
 /* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
-   the first press of a key only lights the screen, except END and the media keys that the keypad
-   lock lets through (D27 roles). */
+   the first press of a key only lights the screen, except END's and one that plays or sets the
+   volume, if the keypad lock lets it through. */
 bool ui_power_key(const struct fw89_key *k) {
 	if (ui_power.swallow && k->code == ui_power.swallow_code) {
 		/* A new press: the release was lost in a full queue. */
@@ -755,9 +757,9 @@ bool ui_power_key(const struct fw89_key *k) {
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return true;
-	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
-	               k->role == FW89_ROLE_PLAY_PAUSE;
-	through = k->role == FW89_ROLE_END || (through && ui_appmgr_lock_passes(k));
+	bool volume = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN;
+	bool media = (volume && ui_call_live()) || ui_act_media(ui_keys_act(k->role, false, NULL));
+	bool through = k->role == FW89_ROLE_END || (media && ui_appmgr_lock_passes(k));
 	bool dark = ui_power.dark;
 	set_dark(false);
 	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
@@ -1391,6 +1393,7 @@ enum {
 	SYS_AUTO_ANSWER,
 	SYS_MENU_3X3,
 	SYS_BATTERY_PERCENT,
+	SYS_SWITCHER_LIST,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1429,6 +1432,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_MENU_3X3, "menu_3x3", -1, -1, 1), /* -1 follows the panel */
         SETTINGS_KEY_INT(SYS_BATTERY_PERCENT, "battery_percent", FW89_PERCENT_INSIDE, FW89_PERCENT_OFF,
                 FW89_PERCENT_INSIDE),
+        SETTINGS_KEY_INT(SYS_SWITCHER_LIST, "switcher_list", -1, -1, 1), /* the same */
 };
 
 static const struct settings_ns sys_ns = {
@@ -1654,6 +1658,11 @@ int fw89_sys_get(int id, int32_t *value) {
 			if (*value < 0)
 				*value = UI_SQUARE;
 			return 0;
+		case FW89_SYS_SWITCHER_LIST:
+			*value = sys_int(SYS_SWITCHER_LIST);
+			if (*value < 0)
+				*value = UI_DENSITY_COMPACT;
+			return 0;
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
 			return 0;
@@ -1796,6 +1805,11 @@ int fw89_sys_set(int id, int32_t value) {
 			ui_status.battery_percent = (uint8_t)value;
 			ui_status_changed();
 			break;
+		case FW89_SYS_SWITCHER_LIST:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_SWITCHER_LIST, value == UI_DENSITY_COMPACT ? -1 : value);
+			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
@@ -1878,6 +1892,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_AUTO_ANSWER, sys_keys[SYS_AUTO_ANSWER - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_MENU_3X3, UI_SQUARE},
+	        {FW89_SYS_SWITCHER_LIST, UI_DENSITY_COMPACT},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
 	        {FW89_SYS_BATTERY_PERCENT, sys_keys[SYS_BATTERY_PERCENT - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
@@ -1898,7 +1913,7 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
-	const int places[] = {fw89_places_reset(), speed_reset()};
+	const int places[] = {fw89_places_reset(), speed_reset(), fw89_keys_reset()};
 	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
 		if (places[i] < 0 && !first)
 			first = places[i];
@@ -2045,6 +2060,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
 	        [FW89_SYS_MENU_3X3] = "menu_3x3",
 	        [FW89_SYS_BATTERY_PERCENT] = "battery_percent",
+	        [FW89_SYS_SWITCHER_LIST] = "switcher_list",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
