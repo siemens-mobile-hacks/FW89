@@ -2000,3 +2000,15 @@ network to register on. The stock doesn't lengthen the pause with time either, s
 into coverage finds it within a pause and a search. Its 10 s belong to a "fast search" setting of the
 user's, which is off as delivered and which FW89 doesn't have: it would cost a third of the sleep to find a
 cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#without-a-cell)
+
+## D210. The S75's camera chip makes the full-size JPEGs, and a photo that fails its check twice is an error
+
+As on the stock: reading a 1280 × 1024 picture out of the chip and encoding it here takes seconds. BMP,
+smaller sizes and zoomed photos are still read out. Each photo is checked to be new and whole and is taken
+once more if not. After that the user is told, because a wrong picture saved without a word is worse than
+none. [camera.md](camera.md)
+
+## D211. The idle screen's softkeys are targets like the menu's places
+
+They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
+the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
