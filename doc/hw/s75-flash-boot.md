@@ -31,6 +31,9 @@ Ghidra S75v47, rSIEMENS_S75_v47_clean.bin (hex byte offsets, halfword writes):
   write to the apps area or the crash log (EXIT) it clears the one sector and sets it again (00). It leaves
   persistent protection, lock registers, EEPROM and boot sectors alone.
 
+The C81's stock has the same routines ([board-c81.md](board-c81.md) fact 37), and FW89 treats a C81 with
+these dies as the S75.
+
 ## Stock identification
 
 Ghidra S75v47, rSIEMENS_S75_v47_clean.bin, ARM little endian. A13A70C0 checks QRY

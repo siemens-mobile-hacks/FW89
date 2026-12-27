@@ -13,17 +13,19 @@ it wrote: BCORE, EELITE and everything outside EEFULL as before, in EEFULL only 
 the old copy's state word changed, and 5436 reading M (tools/eeprom.py). Last, a second boot on
 that flash must start the radio at r7=M: the move persisted across a power cycle.
 
-S75 (SG layout, D132 amended 2026-12-19) and EL71 (NSG): once camped, `fw89 telephony afc learn`
+S75 (SG layout, D132 amended 2026-12-19), EL71 and C81 (NSG): once camped, `fw89 telephony afc learn`
 has the AFC learning take a sample at its next idle update and write it into EEFULL 5439 +0x34 as
 every sample is written; expects `telephony: l1 afc learn saved eefull 5439 +0x34 count=N`. In the
 flash: BCORE, EELITE and the rest as before; in EEFULL only 5439's new data (its version byte and
 0x5C bytes), its new 16-byte entry and the old entry's state word changed, bits only cleared, the
-new entry valid and the old one obsolete (on the EL71: one record and one state word, as the
+new entry valid and the old one obsolete (on the EL71 and C81: one record and one state word, as the
 E71's); 5439 differs from before only in the 16 bytes at +0x34, its count byte N. A second boot on
-that flash must load count N (the camp line's `learn=S/N/F`).
+that flash must load count N (the camp line's `learn=S/N/F`). Last the stock firmware, on a copy of
+the fullflash with that EEFULL: once it runs, its RAM holds 5439 as FW89 wrote it, it has written
+records of its own to EEFULL, and 5439 in the flash is still FW89's.
 
 FW89_FULLFLASH_E71=... CHECK_BOARDS=e71 CHECK_TESTS=eefull scripts/check.sh emu
-FW89_FULLFLASH_S75=... CHECK_BOARDS="s75 el71" CHECK_TESTS=eefull scripts/check.sh emu
+FW89_FULLFLASH_S75=... CHECK_BOARDS="s75 el71 c81" CHECK_TESTS=eefull scripts/check.sh emu
 """
 
 import argparse
@@ -41,6 +43,8 @@ from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools'))
 import eeprom  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 
 START = re.compile(rb'telephony: l1 subrange start r7=(\d+) next=\d+ range=(\d+)-(\d+)')
 SAVED = re.compile(rb'telephony: l1 subrange saved eefull 5436 \+0x12 = (\d+)')
@@ -49,6 +53,8 @@ CAMP = re.compile(rb'telephony: l1 afc track camp state=0d [^\r\n]* learn=\d+/(\
 LEARN_SAVED = re.compile(rb'telephony: l1 afc learn saved eefull 5439 \+0x34 count=(\d+) fits=\d+')
 LEARN_FAILED = re.compile(rb'telephony: l1 afc learn save failed -?\d+')
 LEARN_AT, LEARN_LEN, LEARN_SIZE = 0x34, 16, 0x5C
+# The SDRAM, and how long the stock runs: past its search and its first EEPROM records.
+RAM_AT, RAM_SIZE, STOCK_S = 0xA8000000, 0x1000000, 60
 SG_ENTRY = 16
 
 
@@ -162,7 +168,7 @@ def wait_camp(p):
 
 
 def check_flash_nsg(before, after, regs):
-    """The EL71's NSG write: one record and one state word (check_flash), 5439 changed only in
+    """The EL71's and C81's NSG write: one record and one state word (check_flash), 5439 changed only in
     the 16 bytes written; returns the 5439 data written."""
     check_flash(before, after, regs)
     at, size = regs['EEFULL']
@@ -171,6 +177,34 @@ def check_flash_nsg(before, after, regs):
     if not diff or diff[0] < LEARN_AT or diff[-1] >= LEARN_AT + LEARN_LEN:
         raise ValueError('5439 changed outside +0x34..+0x43 (or not at all)')
     return new
+
+
+def stock_takes(a, written, new, region, run_dir, tmp):
+    """The stock started on the fullflash with FW89's EEFULL loads 5439 as FW89 wrote it and goes on
+    writing its own records."""
+    at, size = region
+    flash = Path(tmp) / 'stock.bin'
+    data = bytearray(a.base.resolve().read_bytes())
+    data[at:at + size] = written[at:at + size]
+    flash.write_bytes(data)
+    name = f'{a.name}-stock'
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--rw'])
+    try:
+        emu.phone_sleep(name, STOCK_S)
+        dump = Path(tmp) / 'ram.bin'
+        emu.monitor(name, f'pmemsave 0x{RAM_AT:x} 0x{RAM_SIZE:x} "{dump}"')
+        loaded = dump.read_bytes().count(new)
+    finally:
+        emu_ok('stop', name)
+    after = (run_dir.with_name(name) / 'flash.bin').read_bytes()[at:at + size]
+    shutil.rmtree(run_dir.with_name(name), ignore_errors=True)
+    if not loaded:
+        raise ValueError("the stock's RAM doesn't hold 5439 as FW89 wrote it")
+    if after == written[at:at + size]:
+        raise ValueError('the stock wrote no record of its own to EEFULL')
+    if learning(after)[0] != new:
+        raise ValueError("the stock changed FW89's 5439")
+    print(f"{a.board}: the stock started on it, loaded FW89's 5439 and wrote its own records after it")
 
 
 def main_learn(a):
@@ -225,13 +259,14 @@ def main_learn(a):
             print(f'{b}: second start loads count {count} from EEFULL 5439')
         finally:
             emu_ok('stop', a.name)
+        stock_takes(a, written.read_bytes(), now, regs['EEFULL'], run_dir, tmp)
     shutil.rmtree(run_dir, ignore_errors=True)
     print('PASS eefull')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', default='e71', choices=['e71', 'el71', 's75'])
+    parser.add_argument('--board', default='e71', choices=['e71', 'el71', 's75', 'c81'])
     parser.add_argument('--name', default=None)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--base', type=Path)

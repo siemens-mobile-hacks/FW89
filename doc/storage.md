@@ -16,7 +16,7 @@ differs in a RAM boot in [ramboot.md](ramboot.md).
   otherwise. Only the owner allows an exception. There are two, both in EEFULL and saved the stock's
   way at run time ([hw/eefull-write.md](hw/eefull-write.md)): the E71's AFC sub-range, block 5436
   +0x12 (D130), and the AFC learning's sums, block 5439 +0x34, 16 bytes (D137), in the NSG layout
-  (EL71, E71, S68) and the S75's SG layout (D132), never on the S66.
+  (EL71, E71, S68, C81) and the S75's SG layout (D132), never on the S66.
 - **A write must not stall code.** Programming or erasing a block makes its whole read-while-write
   partition return status instead of data. The regions are laid out so that `/data` never shares a
   partition with code FW89 runs in place.

@@ -160,7 +160,7 @@ Nothing needs typing; the log alone tells.
    only a real cell can show: the uplink window matches the stock's tick for tick (gsm-l1.md
    fact 28).
 5. The learning (facts 49–50), camped for 20 minutes or more (the hold-off after the location
-   update's SDCCH alone is about 16) on an EL71, E71, S68 or S75, in a place with neighbour cells
+   update's SDCCH alone is about 16) on an EL71, E71, S68, C81 or S75, in a place with neighbour cells
    (the idle rounds of gsm-l1.md fact 30): `level_var=`
    in the `l1 afc track` lines falls toward 200 when the serving level is steady (it must be 312
    or less for a sample) and `learn_cond=` reaches `7fd` once the phone has warmed or cooled by

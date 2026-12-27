@@ -172,7 +172,7 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   EXIT's bank, is never touched. If the panic interrupted a flash operation, it waits up to 1 s
   (2 s on a Spansion flash, whose erase takes one). A crash inside one of the flash driver's command
   sequences is no obstacle: the writer first ends the sequence without changing a cell.
-- **A Spansion S75 or CF75:** the writer clears the volatile protection bit of the sector around each
+- **A Spansion S75, C81 or CF75:** the writer clears the volatile protection bit of the sector around each
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it
@@ -304,6 +304,6 @@ erase and along the write-back, then again in the next start or with a crash bef
 must still be there with its report.
 
 `test/emu/crash_now_test.py` (Developer → Crash now, the sound, the exit log after it),
-`test/emu/logs_test.py` (crash, stop, reports after a power cycle, a full and a damaged region, a full one without `/data`; `--spansion`: the S75 with a
+`test/emu/logs_test.py` (crash, stop, reports after a power cycle, a full and a damaged region, a full one without `/data`; `--spansion`: the S75 and C81 with a
 Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
-`test_exitlog`, `flashmap.cfi_amd_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).
+`test_exitlog`, `flashmap.cfi_amd_installed` and `flashmap.cfi_amd_c81_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).

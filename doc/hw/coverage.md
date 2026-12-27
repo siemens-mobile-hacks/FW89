@@ -24,7 +24,7 @@ How far each driver has been tried on a physical phone is in [driver-status.md](
 | Keypad light | yes | yes | yes | yes | yes |
 | Keys, side keys ([keypad.md](keypad.md)) | yes | yes | yes | yes | yes |
 | Slider | yes, and on the SL65 ([sl65-slider.md](sl65-slider.md)) | – | – | – | – |
-| Flash dies ([flash-chips.md](flash-chips.md)) | yes | yes | yes | yes | yes; protected Spansion sectors stay read-only |
+| Flash dies ([flash-chips.md](flash-chips.md)) | yes | yes | yes | yes | yes |
 | PMIC types ([pmic.md](pmic.md)) | yes | yes | yes | yes | yes |
 | Battery level, temperature ([battery.md](battery.md)) | yes | yes | yes | yes | yes |
 | Charging ([charging.md](charging.md)) | part: [overvoltage](charging-overvoltage.md) open | part, as the EL71 | yes | part, as the EL71 | yes, the S75's; never on a phone |

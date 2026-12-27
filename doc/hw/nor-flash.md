@@ -17,7 +17,8 @@ dies the stocks accept in [flash-chips.md](flash-chips.md).
   0x0002, AMD's), 32 MiB each: 4 × 32 KiB, 254 × 128 KiB and 4 × 32 KiB sectors, a 64-byte write
   buffer, sixteen banks of 2 MiB (facts 27–31). FW89 drives them with the stock's own sequences
   (facts 33, 36). At stock mount it may clear the volatile DYB of a protected FFS sector, and
-  around a write to the apps area that of its sector, which it sets again
+  around a write to the apps area or the crash log that of its sector, which it sets again; the C81's
+  stock drives the same dies the same way ([board-c81.md](board-c81.md) fact 37), and so does FW89 there
   ([Ghidra evidence](s75-flash-boot.md)).
 - **Read while write:** programming a block turns every read of its partition into a status read
   until the operation ends. FW89's code, the apps area and `/data` lie in different partitions, so

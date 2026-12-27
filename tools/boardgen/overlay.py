@@ -164,7 +164,6 @@ class Board:
     wake_external: bool = False
     usb_div2: bool = False
     radio_s75: bool = False
-    afc_save: bool = True
 
 
 def _hex(value):
@@ -578,13 +577,10 @@ def _radio(c, overlay):
     table = c.table(overlay, 'radio', '', required=False)
     if table is None:
         return {}
-    c.only(table, {'tx', 'afc_save'}, 'radio.')
+    c.only(table, {'tx'}, 'radio.')
     if c.str(table, 'tx', 'radio.') not in RADIO_TX:
         c.fail(f'"radio.tx" must be one of {", ".join(RADIO_TX)}')
-    save = table.get('afc_save', True)
-    if not isinstance(save, bool):
-        c.fail('"radio.afc_save" must be true or false')
-    return {'radio_s75': True, 'afc_save': save}
+    return {'radio_s75': True}
 
 
 def _exit(c, overlay, regions):

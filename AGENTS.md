@@ -57,7 +57,7 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
   ([doc/hw/eefull-write.md](doc/hw/eefull-write.md)):
   - the E71's AFC sub-range, EEFULL 5436 +0x12 ([D130](doc/decisions.md));
   - the AFC learning's sums, EEFULL 5439 +0x34, 16 bytes ([D137](doc/decisions.md)), in the NSG
-    layout (EL71, E71, S68) and the S75's SG layout ([D132](doc/decisions.md)), never on the S66.
+    layout (EL71, E71, S68, C81) and the S75's SG layout ([D132](doc/decisions.md)), never on the S66.
 - **The rest of the flash is FW89's,** laid out by the board overlays. The stock partition layout
   is not followed ([D8](doc/decisions.md)).
 - Real hardware is touched only by the owner or with the owner present. Every task is done and

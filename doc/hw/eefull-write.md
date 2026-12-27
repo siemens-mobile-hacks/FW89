@@ -14,11 +14,11 @@ of BCORE, EELITE or EEFULL is ever written:
   last wrote before the write and read back after it. [D137](../decisions.md).
 
 The first is saved on the E71 only (its Bright 6PLA). The second is saved in the NSG
-layout (EL71, E71, S68) and in the S75's SG layout ([D132](../decisions.md), facts 14–19). The S75
+layout (EL71, E71, S68, C81) and in the S75's SG layout ([D132](../decisions.md), facts 14–19). The S75
 has 5439 but no 5436. The S66 (SGOLD, the same SG layout) has neither block as FW89 knows it: FW89
 writes nothing there (fact 19).
 
-EEFULL on the NSG phones (EL71, E71, S68) is two independent 256 KiB partitions. A block is never
+EEFULL on the NSG phones (EL71, E71, S68, C81) is two independent 256 KiB partitions. A block is never
 changed in place: the stock appends a **new copy** of the whole block below the partition's last
 record and marks the old copy obsolete, in an order that leaves a valid copy at every step (fact 4).
 FW89 does the same through the sieeeprom library (`third_party/sieeeprom`;
