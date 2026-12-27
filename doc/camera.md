@@ -1,7 +1,7 @@
 # Camera
 
-How FW89 takes photos: the driver, the still sizes and formats, the Camera app and how to check a
-phone. Video is in [video-recording.md](video-recording.md); what the stock firmware and the
+How FW89 takes photos: the driver, the still sizes and formats, zoom, exposure and flash, the Camera
+app and how to check a phone. Video is in [video-recording.md](video-recording.md); what the stock firmware and the
 hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing in
 [hw/camera-sensors.md](hw/camera-sensors.md).
 
@@ -22,8 +22,8 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
   phone. Without them the camera is unavailable.
 - **`platform/camera`** holds the session, shared by the app and the debug commands under a mutex.
 - **`services/encode`** has the JPEG, BMP and video encoders.
-- **SDK** (`fw89/system/camera.h`): preview, still, abort, raw dump and recording, for FW89's own
-  Camera package only. One worker thread drives a session; `fw89_camera_abort` may come from any
+- **SDK** (`fw89/system/camera.h`): viewfinder, zoom, exposure, flash, still, abort, raw dump and
+  recording, for FW89's own Camera package only. One worker thread drives a session; `fw89_camera_abort` may come from any
   thread.
 
 The CIF writes 4:2:0 in its own row-pair layout ([hw/camera-stock.md](hw/camera-stock.md), "What the
@@ -34,7 +34,7 @@ to send Cr first, from the stock's tables; that needs one dump from a phone to c
 
 The [W2182](hw/s75-camera.md) shares its host pins with the panel. The camera takes the
 display lock, waits for the pending transfer and switches out of bypass. A separate CLK32
-request keeps the camera running between transfers. The flash LED stays off.
+request keeps the camera running between transfers.
 
 The sensor port probes OV9650 then MT9M111. Three 16-line SRAM banks feed the scaler.
 For preview it halves VGA to 320 × 240. Larger pictures use the full sensor, cropping 32
@@ -65,7 +65,64 @@ Files are `IMG_NNNN.jpg` or `.bmp` in `Pictures` on the card, `/data/Pictures` w
 folder from Settings → Save location; a missing folder falls back to the default with a note.
 Settings live in the namespace `app-camera`: resolution, quality, file format, video format, video
 size, video preview (every, every 2nd, 4th or 8th picture while recording; default: every 2nd), save
-location, and whether the viewfinder takes photos or videos.
+location, exposure, flash, and whether the viewfinder takes photos or videos.
+
+## Zoom, exposure and flash
+
+**Zoom** has seven steps, 1×, 1.1×, 1.3×, 1.6×, 2×, 2.7× and 4×: the picture is a smaller part of the
+sensor about its centre, 1280 to 320 pixels wide. A zoomed still is taken from the full frame and
+scaled linearly in software; up to 1× a 1280 × 1024, 2× a 640 × 480 and 4× a 320 × 240 still loses
+nothing. On the EL71 and E71 the viewfinder zooms by the CIF's crop, on the S75 in software. Zoom
+starts at 1× every time the Camera opens.
+
+**Exposure** has the stock's seven levels, +3 to −3, from its own tables
+([hw/camera-stock.md](hw/camera-stock.md#brightness)). It holds for photos and videos and is kept.
+Each session's sensor start-up goes back to 0, so the app sets it again.
+
+**Flash** is the steady LED of the flashlight ([hw/torch-control.md](hw/torch-control.md)): on, 400 ms of
+frames for the exposure control to settle, the picture, off before the encoding. The high-current
+flash, whose trigger is GPIO 112 on the EL71 and the W2182's GPIO 17 and 18 on the S75, is never
+used. *On* fires every time; *Auto* only when the last viewfinder frame's mean luma is below 40 of
+255, which the exposure control lets happen only once it has run out of light. The LED stays off at a
+battery of 10 % or less while not charging, as the flashlight does, and stays on when the flashlight
+was on already. Phones without the LED driver (E71) show nothing of it. There is no flash for video.
+
+**The viewfinder shows what the picture will take**, in its shape: the same field as the still or
+the video at that size and zoom. One exception: on the S75 its frame is 4:3, so at 1280 × 1024
+and 1× it lacks the outer 6 % that the photo has.
+
+## The screen
+
+The picture is as large as the space between the status bar and the softkeys allows in its own
+shape (`camera_layout` in `apps/camera/view.c`):
+
+| Picture | 240 × 320 | 132 × 176 | 130 × 130 |
+|---|---|---|---|
+| 1280 × 1024 | 240 × 192 | 132 × 105 | 130 × 104, under the switch |
+| 640 × 480, 320 × 240 | 240 × 180 | 132 × 99 | 130 × 97 |
+| Wallpaper | 205 × 274, under the switch | 109 × 146, under the switch | 85 × 114, under the switch |
+| Video 176 × 144 | 240 × 196 | 132 × 108 | 130 × 106, under the switch |
+
+- **The switch** *Photo* / *Video* is above the picture, or see-through over its top where there is
+  no room for both. While recording the time takes its place.
+- **The values** and their keys are in a strip below the picture: zoom, exposure, and for photos the
+  flash. One that isn't the usual (1×, 0, Auto) is in the accent colour. Where the strip has no room
+  the zoom is over the picture's lower left corner, and the exposure, if it isn't 0, or else the
+  flash over the right one.
+- **Messages** (*Saving…*, why a recording ended, a full card) are over the picture's lower edge
+  until the next key. A saved file's path is a toast.
+
+| Key | Does |
+|---|---|
+| Left, Right | photo or video |
+| Up, Down | zoom |
+| 2, 8 | exposure up, down |
+| * | flash: Auto, On, Off |
+| Centre, camera key | takes the photo, starts and stops a recording |
+| Left softkey | *Photo settings* or *Video settings*, by the switch |
+
+Both settings end in *Help*, which lists these keys. While recording only the centre, the camera key
+and *Stop* do anything.
 
 ## The app
 
@@ -89,10 +146,18 @@ location, and whether the viewfinder takes photos or videos.
 
 ## Tests
 
-- `test/emu/camera_photo_test.py` (EL71, E71): every size, quality and format through the app's
-  keys, against what the modelled sensor saw. On S75 the same test takes one picture per size.
+- `test/emu/camera_photo_test.py` (EL71, E71): every size, quality and format and a zoomed photo at
+  each size through the app's keys, against what the modelled sensor saw. On S75 the same test takes
+  one picture per size and one zoomed.
+- `test/emu/camera_flash_test.py` (EL71, S75): the flash modes in the light and in the dark, with the
+  LED's switch and the high-current trigger in the emulator's trace.
 - `test/emu/camera.walk` (viewfinder and photos), `camera-latency.walk` (at most 400 ms a key),
-  `camera-bridge.walk` (S75). Host tests: `test/host/encode`, `test/host/hal/camera`.
+  `camera-bridge.walk` (S75).
+- `test/ui/camera.walk` on the host with a camera of its own (`test/host/ui/camera_model.c`): every
+  state of the screen at the three sizes, goldens `camera-*`. No phone with a 130 × 130 panel has a
+  working camera, so that size is checked only there.
+- Host tests: `test/host/encode`, `test/host/hal/camera`, `test/host/apps/test_camera_app.c` (the
+  app's states).
 - The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. The S75 uses
   the MT9M111 model behind the W2182. Gaps: [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
@@ -122,8 +187,14 @@ need handset confirmation. See [hardware bring-up](hardware-bringup.md) for flas
 4. Take a picture at each size, and one BMP at 1280 × 1024. The log shows `camera: picture WxH:
    capture N ms, use N ms (0)`; "use" is encoding and writing, and the number in brackets an error.
    Open them on a computer.
-5. Leave and reopen the Camera. Leaving must be prompt; GPIO 113 (the sensor's supply) must drop.
+5. Step through the exposure with 2 and 8 against a steady scene: seven levels, each visibly brighter
+   than the one below, at 0 as before.
+6. Take a photo with the flash On, one in the dark on Auto and one in daylight on Auto. The LED lights
+   for about half a second before the first two only, and the log shows `camera: flash used, off 0`.
+   A photo in the dark must not be blown out: the settling time is a guess until then.
+7. Leave and reopen the Camera. Leaving must be prompt; GPIO 113 (the sensor's supply) must drop.
    Keep any drain or frame time-out from the log.
 
 **Still open on hardware:** the MT9M111's frame period with the faster read-out and its behaviour in
-the dark, the OV9655 at all, and the recovery from a CIF that doesn't stop.
+the dark, the OV9655 at all, the recovery from a CIF that doesn't stop, what the exposure levels look
+like, and when Auto should fire.

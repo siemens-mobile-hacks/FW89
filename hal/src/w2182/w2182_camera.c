@@ -82,7 +82,7 @@ static int program(struct siecamera *c, unsigned first, unsigned end) {
 	if (pos > all->size)
 		return -EINVAL;
 	struct siecamera_script part = {
-	        all->id, all->data + begin, pos - begin, all->tables + first, end - first};
+	        all->id, all->data + begin, pos - begin, all->tables + first, end - first, NULL, 0};
 	c->script = &part;
 	int ret = sensor_program(c);
 	c->script = all;
@@ -211,6 +211,7 @@ int hal_camera_bridge_open(struct siecamera *c) {
 	if (!ret) {
 		power(true, c->sensor->id == 10);
 		ret = program(c, 0, c->script->table_count - 1);
+		c->exposure = 0;
 		wr(0x83c, 0xa310);
 	}
 	if (ret)
@@ -218,6 +219,14 @@ int hal_camera_bridge_open(struct siecamera *c) {
 	else
 		hal_w2182_bypass(true);
 	hal_log(HAL_LOG_INFO, "camera: W2182 open %d", ret);
+	return ret;
+}
+
+int hal_camera_bridge_exposure(struct siecamera *c, int level) {
+	int ret = hal_w2182_bypass(false);
+	if (!ret)
+		ret = siecamera_exposure(c, level);
+	hal_w2182_bypass(true);
 	return ret;
 }
 
@@ -343,7 +352,10 @@ int hal_camera_bridge_capture(struct siecamera *c, const struct siecamera_geomet
 			ret = copy_frame(g->width, g->height, frame, abort);
 	}
 	if (!preview) {
+		/* The startup tables set the brightness too. */
 		int restore = program(c, 0, count - 1);
+		if (!restore && c->exposure)
+			restore = siecamera_exposure(c, c->exposure);
 		if (!ret)
 			ret = restore;
 	}

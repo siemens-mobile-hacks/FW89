@@ -93,15 +93,19 @@ lv_font_get_glyph_dsc_fmt_txt
 
 # The direct-CIF camera (fw89/system/camera.h).
 fw89_camera_open
-fw89_camera_frame
 fw89_camera_close
 fw89_camera_size
-fw89_camera_still
+fw89_camera_aim
+fw89_camera_zoom
+fw89_camera_view
+fw89_camera_exposure
+fw89_camera_has_flash
+fw89_camera_shoot
 fw89_camera_abort
 fw89_camera_dump
 fw89_camera_video_size
 fw89_camera_record_start
-fw89_camera_record_frame
+fw89_camera_record_view
 fw89_camera_record_sound
 fw89_camera_record_progress
 fw89_camera_record_stop

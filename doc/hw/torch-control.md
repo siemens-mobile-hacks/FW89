@@ -37,5 +37,6 @@ With the torch lit, display timeout zeros both PWM sinks but leaves LIGHT_CONTRO
 bit 2 set. The stock emulator traces show the same order on both phones. See
 [backlight.md](backlight.md) and [D46](../decisions.md#d46-s75-verifies-the-flash-led-switch-before-enabling-the-shared-boost).
 
+The Camera uses the steady lamp as its flash ([../camera.md](../camera.md#zoom-exposure-and-flash)).
 The S75's camera is on the same chip but doesn't write 0x41C, so it works with the torch lit
 (`test/emu/camera-bridge.walk`).

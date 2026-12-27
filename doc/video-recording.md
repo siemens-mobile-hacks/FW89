@@ -10,7 +10,7 @@ worker thread. It takes pictures from the camera session and sound from audiod's
 
 ## Formats
 
-Camera → Settings → Video format:
+Camera → Video settings → Video format:
 
 | | MPEG-4 (MP4), the default | Motion JPEG (AVI) |
 |---|---|---|
@@ -20,8 +20,10 @@ Camera → Settings → Video format:
 | 6 s in the emulator, 176 × 144; 320 × 240 | 87 KB; 105 KB | 299 KB; 200 KB (fewer pictures) |
 | For | small files, players on phones and computers | programs that need every frame to be a picture |
 
-**Sizes** (Settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
-320 × 240. The small size is its centre 293 × 240, scaled 3/5 by nearest neighbour.
+**Sizes** (Video settings → Video size): 176 × 144 (default) or 320 × 240. The camera always delivers
+320 × 240. The small size is its centre 293 × 240, scaled 3/5 by nearest neighbour. Zoom and exposure
+([camera.md](camera.md#zoom-exposure-and-flash)) are as the viewfinder has them when the recording
+starts, and don't change during it.
 
 **Rate:** at most 15 fps (`FW89_RECORD_FPS`), on a fixed schedule of slots. A phone that can't keep
 up records fewer pictures; each carries its capture time, so playback speed is right.
@@ -63,9 +65,8 @@ comparison.
 The camera interface runs continuously into three DMA buffers (`siecamera_stream_*`), and its frame
 interrupt marks the newest. Coding works on one buffer while the camera writes the next. Without the
 interrupt the recorder falls back to single frames. The Camera shows every picture, every 2nd (the
-default), 4th or 8th while it records, as Settings → Video preview says. Converting one costs about as
-much as coding a 176 × 144 picture, so on a slow phone fewer previews give the video more pictures a
-second.
+default), 4th or 8th while it records, as Video settings → Video preview says. Drawing one takes time
+from the coding, so on a slow phone fewer previews give the video more pictures a second.
 
 **Memory while recording:** the encoder's work memory, a 128 KB fragment buffer, 96 KB of sound (3
 s) and three camera buffers of 115,200 bytes. AVI takes 35 KB of writer state and a small JPEG
@@ -87,7 +88,7 @@ new RIFF part; at 4,000 MiB, or 4.6 hours of sound (512 index segments), recordi
 (`-EFBIG`). There is no old-style `idx1`, so AVI 1.0 players can't seek.
 
 **Where:** `VID_NNNN.mp4` or `.avi` in `Videos` on the card, `/data/Videos` without a card, or the
-folder chosen in Settings → Save location. A chosen folder that is gone falls back to the default
+folder chosen in the settings, Save location. A chosen folder that is gone falls back to the default
 and the screen says so. A recording without a single picture is deleted.
 
 **What ends a recording**, each time with a complete file and the reason on the screen: less than 1

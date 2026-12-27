@@ -74,6 +74,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings abou
 	speeddial alarm mainmenu j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c" camera camera_model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose documents package carries the archive readers (D131).
@@ -315,6 +316,46 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
 	set_tests_properties(ui.editor.${board} ui.next_word.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	# The Camera on camera_model.c's camera.
+	set(cam ui_camera_${board})
+	file(GLOB camera_srcs "${FW89_ROOT}/apps/camera/*.c")
+	add_executable(${cam} runner.c camera_model.c ${camera_srcs} ${ui_pick_srcs} ${FW89_UI_SOURCES}
+		${sdk_srcs} ${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c"
+		"${gen}/ui_tokens.h")
+	add_dependencies(${cam} fw89_build_info_${board})
+	set_target_properties(${cam} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${cam} PRIVATE ${dirs})
+	target_compile_definitions(${cam} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${cam} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${cam} PRIVATE ${UI_SANITIZE}
+		-Wl,--wrap=fw89_camera_open,--wrap=fw89_camera_close,--wrap=fw89_camera_abort
+		-Wl,--wrap=fw89_camera_size,--wrap=fw89_camera_video_size,--wrap=fw89_camera_zoom
+		-Wl,--wrap=fw89_camera_aim,--wrap=fw89_camera_exposure,--wrap=fw89_camera_has_flash
+		-Wl,--wrap=fw89_camera_view,--wrap=fw89_camera_shoot,--wrap=fw89_camera_record_start
+		-Wl,--wrap=fw89_camera_record_view,--wrap=fw89_camera_record_sound
+		-Wl,--wrap=fw89_camera_record_progress,--wrap=fw89_camera_record_stop
+		-Wl,--wrap=photo_create,--wrap=photo_finish,--wrap=pthread_create)
+	target_link_libraries(${cam} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.camera.${board} COMMAND ${cam} --walk "${FW89_ROOT}/test/ui/camera.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/camera-${board}" --data --prefix camera-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.camera.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	foreach(lang en ru)
+		add_test(NAME ui.texts_${lang}_camera.${board} COMMAND ${cam} --texts ${lang}
+			--walk "${FW89_ROOT}/test/ui/camera.walk" --data
+			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-camera-${board}")
+		set_tests_properties(ui.texts_${lang}_camera.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0")
+	endforeach()
+	if(board STREQUAL "s75")
+		add_test(NAME ui.square_camera.s75 COMMAND ${cam} --walk "${FW89_ROOT}/test/ui/camera.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/camera-square" --data --prefix camera-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square_camera.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
+	endif()
 	# Files on two drives of disk_model.c's: copies onto something that is there already.
 	set(dname ui_files_${board})
 	file(GLOB files_srcs "${FW89_ROOT}/apps/files/*.c")

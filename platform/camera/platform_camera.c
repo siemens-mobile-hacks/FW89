@@ -7,9 +7,7 @@
 #include <platform/camera.h>
 #include <platform/cpu.h>
 #include <board.h>
-#if FW89_IMAGE_HAS_S75
 #include <platform/display.h>
-#endif
 #include <hal/camera.h>
 #include <hal/os.h>
 
@@ -19,6 +17,23 @@ const struct camera_size camera_sizes[CAMERA_SIZES] = {
         {640, 480, 1, true, 0, 0},
         {320, 240, 2, false, 0, 0},
         {240, 320, 1, true, 200, 80},
+};
+
+const uint16_t camera_zooms[CAMERA_ZOOMS] = {1280, 1120, 960, 800, 640, 480, 320};
+
+/* The widest viewfinder frame, 320x256 for the sensor's own 5:4. */
+#define VIEW_BYTES (CAMERA_WIDTH * 256u * 3 / 2)
+/* The least the CIF is asked for: a smaller output comes in its format 4 (siecamera_geometry). */
+#define CROP_MIN 192u
+/* A mean luma the sensors' exposure control stays well above, at its darkest setting too, until it
+   runs out of light. */
+#define DARK_LUMA 40u
+/* From the light coming on to the capture: the exposure control follows it. */
+#define FLASH_SETTLE_US 400000u
+
+/* A centred part of the sensor. */
+struct field {
+	unsigned w, h;
 };
 
 static hal_mutex_t lock;
@@ -31,6 +46,13 @@ static struct siecamera *camera;
    single frames between preview and the first of them). */
 static uint8_t *preview, *preview_more[2];
 static struct siecamera_stream stream;
+static struct siecamera_geometry pending; /* of siecamera's pending single frame */
+static struct {
+	struct field field;
+	struct siecamera_mode mode;
+} aim;
+static unsigned zoom_step;
+static unsigned seen_luma; /* the last viewfinder frame's mean */
 static struct camera_video_stats stats;
 
 static void enter(void) {
@@ -41,6 +63,75 @@ static void enter(void) {
 	}
 	hal_irq_restore(irq);
 	hal_mutex_lock(&lock);
+}
+
+static bool bridge(void) {
+#if FW89_IMAGE_HAS_S75
+	return fw89_board_is(FW89_PHONE_S75);
+#else
+	return false;
+#endif
+}
+
+/* The CIF crop around f and what it writes: out_w x out_h, or the crop itself with out_w 0. */
+static struct siecamera_mode mode_for(const struct field *f, unsigned out_w, unsigned out_h) {
+	unsigned w = (f->w + 31) & ~31u;
+	if (w < CROP_MIN)
+		w = CROP_MIN;
+	/* The CIF's first row is even: a multiple of 4 rows is centred. */
+	unsigned h = ((out_w ? w * out_h / out_w : w * f->h / f->w) + 3) & ~3u;
+	return (struct siecamera_mode){(uint16_t)(out_w ? out_w : w), (uint16_t)(out_w ? out_h : h),
+	        (uint16_t)((1280 - w) / 2), (uint16_t)((1024 - h) / 2), (uint16_t)w, (uint16_t)h};
+}
+
+static struct field zoomed(const struct field *whole, unsigned zoom) {
+	return (struct field){
+	        whole->w * camera_zooms[zoom] / 1280, whole->h * camera_zooms[zoom] / 1280};
+}
+
+/* The viewfinder on f's part at a zoom step, in the frame shape nearest to it. */
+static void aim_at(const struct field *f, unsigned zoom) {
+	aim.field = zoomed(f, zoom);
+	zoom_step = zoom;
+	if (bridge())
+		aim.mode = siecamera_modes[2];
+	else if (f->h > f->w)
+		aim.mode = mode_for(&aim.field, 192, 256);
+	else if (f->h > 960)
+		aim.mode = mode_for(&aim.field, 320, 256);
+	else
+		aim.mode = mode_for(&(struct field){camera_zooms[zoom], 0}, 320, 240);
+}
+
+/* A still's part of the sensor: the wallpaper's is the middle of the halved frame. */
+static struct field still_field(unsigned size) {
+	const struct camera_size *s = &camera_sizes[size];
+	if (s->half)
+		return (struct field){2u * s->width, 2u * s->height};
+	return (struct field){siecamera_modes[s->mode].crop_w, siecamera_modes[s->mode].crop_h};
+}
+
+/* A video's: the 1280x960 at 4:3, else its whole height. */
+static struct field video_field(unsigned width, unsigned height) {
+	unsigned w = (960 * width / height + 2) & ~3u;
+	return (struct field){w < 1280 ? w : 1280, 960};
+}
+
+/* f in a frame of g; what the frame lacks of its height goes from the sides too. */
+static struct siecamera_area area_in(const struct field *f, const struct siecamera_geometry *g,
+        uint8_t *frame, unsigned width, unsigned height) {
+	unsigned w = f->w, h = f->h;
+	if (h > g->crop_h) {
+		w = w * g->crop_h / h;
+		h = g->crop_h;
+	}
+	if (w > g->crop_w)
+		w = g->crop_w;
+	w = (w * g->width + g->crop_w / 2) / g->crop_w;
+	h = (h * g->height + g->crop_h / 2) / g->crop_h;
+	return (struct siecamera_area){{frame, g->width, g->height, camera->sensor->cr_first},
+	        (uint16_t)((g->width - w) / 2), (uint16_t)((g->height - h) / 2), (uint16_t)w,
+	        (uint16_t)h, (uint16_t)width, (uint16_t)height};
 }
 
 static int session_up(void) {
@@ -64,6 +155,8 @@ static int session_up(void) {
 	}
 	if (!ret) {
 		aborted = false;
+		seen_luma = 255;
+		aim_at(&(struct field){1280, 1024}, 0);
 		cpu_request(CPU_CLIENT_CAMERA, CPU_LEVEL_52M);
 	}
 	return ret;
@@ -116,8 +209,8 @@ void camera_abort(void) {
 	aborted = true;
 }
 
-static void mode_geometry(unsigned mode, struct siecamera_geometry *g) {
-	siecamera_geometry(&siecamera_modes[mode], camera->sensor->width, camera->sensor->height, g);
+static void geometry(const struct siecamera_mode *mode, struct siecamera_geometry *g) {
+	siecamera_geometry(mode, camera->sensor->width, camera->sensor->height, g);
 }
 
 /* Captures into a DMA buffer of its own (freed by release), or preview's. */
@@ -192,6 +285,21 @@ static void read_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *
 	siecamera_image_pair(&r->im, p, y0, y1, cb, cr, r->work);
 }
 
+struct zoomer {
+	struct siecamera_area area;
+	void *work;
+};
+
+static void zoom_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t *cb, uint8_t *cr) {
+	struct zoomer *z = ctx;
+	siecamera_zoom_pair(&z->area, p, y0, y1, cb, cr, z->work);
+}
+
+static int zoomer_init(struct zoomer *z) {
+	z->work = malloc(siecamera_zoom_work(&z->area));
+	return z->work ? siecamera_zoom_init(&z->area, z->work) : -ENOMEM;
+}
+
 /* A video picture's pairs, timed: the preview whole, its 4:3 centre, or another shape
    (176x144, 11:9) as the preview's whole height at that shape, scaled (siecamera_scale), so it
    shows what the preview shows less the sides. */
@@ -216,14 +324,29 @@ static void frame_pair(void *ctx, unsigned p, uint8_t *y0, uint8_t *y1, uint8_t 
 	siecamera_frame_pair(ctx, p, y0, y1, cb, cr);
 }
 
-void camera_bgr(camera_pair_fn pair, void *ctx, uint8_t *bgr) {
-	uint8_t y0[CAMERA_WIDTH], y1[CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
-	for (unsigned p = 0; p < CAMERA_HEIGHT / 2; p++) {
-		pair(ctx, p, y0, y1, cb, cr);
-		uint8_t *out = bgr + (CAMERA_HEIGHT - 1 - 2 * p) * CAMERA_WIDTH * 3;
-		siecamera_bgr_row(y0, cb, cr, CAMERA_WIDTH, out);
-		siecamera_bgr_row(y1, cb, cr, CAMERA_WIDTH, out - CAMERA_WIDTH * 3);
+void camera_rgb(camera_pair_fn pair, void *ctx, uint16_t *rgb, unsigned width, unsigned height) {
+	uint8_t y[2][CAMERA_WIDTH], cb[CAMERA_WIDTH / 2], cr[CAMERA_WIDTH / 2];
+	for (unsigned r = 0; r < height; r++) {
+		unsigned row = (2 * r + 1) * CAMERA_HEIGHT / (2 * height);
+		pair(ctx, row / 2, y[0], y[1], cb, cr);
+		for (unsigned c = 0; c < width; c++) {
+			unsigned x = (2 * c + 1) * CAMERA_WIDTH / (2 * width);
+			*rgb++ = siecamera_rgb565(y[row & 1][x], cb[x / 2], cr[x / 2]);
+		}
 	}
+}
+
+/* The part of the frame the aim (or a video's field) is on, for the screen. */
+static int show(const struct siecamera_area *a, uint16_t *rgb) {
+	struct siecamera_view *v = malloc(sizeof(*v));
+	int ret = v ? siecamera_view_init(v, a) : -ENOMEM;
+	uint32_t sum = 0;
+	for (unsigned y = 0; !ret && y < a->height; y++)
+		sum += siecamera_view_row(v, y, rgb + y * a->width);
+	if (!ret)
+		seen_luma = sum / (a->width * a->height);
+	free(v);
+	return ret;
 }
 
 /* The next preview frame and when the CIF ended it: from the stream, or the single frame the CIF
@@ -242,7 +365,8 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 	if (changed < 0)
 		hal_log(HAL_LOG_WARN, "camera: video timing failed %d", changed);
 	bool mixed = changed > 0;
-	if (!camera->stream && preview_more[1]) {
+	bool moved = camera->stream && !siecamera_same_geometry(&stream.g, g);
+	if ((moved || !camera->stream) && preview_more[1]) {
 		uint8_t *const bufs[SIECAMERA_STREAM_BUFFERS] = {preview, preview_more[0], preview_more[1]};
 		int ret = siecamera_stream_start(camera, &stream, g, bufs);
 		if (ret && ret != -ENOTSUP)
@@ -257,7 +381,11 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 			siecamera_stream_stop(camera);
 		return ret;
 	}
-	int ret;
+	int ret = 0;
+	if (camera->pending && !siecamera_same_geometry(&pending, g))
+		ret = siecamera_capture_cancel(camera);
+	if (ret)
+		return ret;
 	if (camera->pending) {
 		*frame = camera->pending;
 		ret = siecamera_capture_wait(camera, &aborted);
@@ -268,66 +396,69 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 		ret = capture(g, frame, mixed);
 	}
 	*ended = hal_time_us();
-	if (!ret && preview_more[0])
+	if (!ret && preview_more[0]) {
+		pending = *g;
 		siecamera_capture_start(camera, g, *frame == preview ? preview_more[0] : preview);
+	}
 	return ret;
 }
 
-/* The preview frame, then the part fn takes (if any), then the BGR preview (if bgr). */
-static int preview_frame(
-        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
-	enter();
-	int ret = -EINVAL;
-	if (users) {
-		struct siecamera_geometry g;
-		mode_geometry(2, &g);
-		size_t size = siecamera_frame_bytes(&g);
-		if (!preview)
-			preview = hal_dma_alloc(size);
-#if FW89_IMAGE_HAS_S75
-		if (!fw89_board_is(FW89_PHONE_S75))
-#endif
-			for (unsigned i = 0; preview && i < 2; i++)
-				if (!preview_more[i])
-					preview_more[i] = hal_dma_alloc(size);
-		uint8_t *frame = NULL;
-		uint64_t start = hal_time_us(), ended = 0;
-		ret = preview ? preview_capture(&g, &frame, &ended) : -ENOMEM;
-		uint64_t captured = hal_time_us();
-		stats = (struct camera_video_stats){(uint32_t)(captured - start), 0, 0,
-		        (uint32_t)(captured - ended), camera->stream ? stream.shortest_us : 0,
-		        camera->frame_us};
-		if (!ret && fn) {
-			struct siecamera_frame f = {frame, g.width, g.height, camera->sensor->cr_first};
-			struct timed t = {frame_pair, &f, 0};
-			struct reader r = {{f, false, (uint16_t)((g.width - width) / 2 & ~1u),
-			                           (uint16_t)((g.height - height) / 2 & ~1u), (uint16_t)width,
-			                           (uint16_t)height},
-			        NULL};
-			struct siecamera_scale *s = NULL;
-			if (width * g.height != height * g.width) {
-				s = malloc(sizeof(*s));
-				ret = !s ? -ENOMEM : siecamera_scale_init(s, &f, width, height);
-				t = (struct timed){scale_pair, s, 0};
-			} else if (width != g.width) {
-				r.work = malloc(SIECAMERA_IMAGE_WORK(g.width));
-				ret = r.work ? 0 : -ENOMEM;
-				t = (struct timed){read_pair, &r, 0};
-			}
-			if (!ret)
-				ret = fn(ctx, width, height, timed_pair, &t);
-			stats.convert_us = (uint32_t)t.us;
-			free(s);
-			free(r.work);
-		}
-		if (!ret && bgr) {
-			uint64_t at = hal_time_us();
-			struct siecamera_frame f = {frame, g.width, g.height, camera->sensor->cr_first};
-			camera_bgr(frame_pair, &f, bgr);
-			stats.preview_us = (uint32_t)(hal_time_us() - at);
-		}
+static int preview_buffers(void) {
+	if (!preview)
+		preview = hal_dma_alloc(VIEW_BYTES);
+	for (unsigned i = 0; preview && !bridge() && i < 2; i++)
+		if (!preview_more[i])
+			preview_more[i] = hal_dma_alloc(VIEW_BYTES);
+	return preview ? 0 : -ENOMEM;
+}
+
+/* The frame of g lent to fn as a video of width x height showing f. */
+static int lend_video(const struct siecamera_geometry *g, const struct field *f, uint8_t *frame,
+        unsigned width, unsigned height, camera_picture_fn fn, void *ctx) {
+	struct siecamera_frame whole = {frame, g->width, g->height, camera->sensor->cr_first};
+	struct timed t = {frame_pair, &whole, 0};
+	struct zoomer z = {area_in(f, g, frame, width, height), NULL};
+	struct siecamera_scale *s = NULL;
+	int ret = 0;
+	if (g->crop_w != camera_zooms[zoom_step]) {
+		/* The S75's sensor frame is always the whole one. */
+		ret = zoomer_init(&z);
+		t = (struct timed){zoom_pair, &z, 0};
+	} else if (width != g->width || height != g->height) {
+		s = malloc(sizeof(*s));
+		ret = s ? siecamera_scale_init(s, &whole, width, height) : -ENOMEM;
+		t = (struct timed){scale_pair, s, 0};
 	}
-	hal_mutex_unlock(&lock);
+	if (!ret)
+		ret = fn(ctx, width, height, timed_pair, &t);
+	stats.convert_us = (uint32_t)t.us;
+	free(s);
+	free(z.work);
+	return ret;
+}
+
+/* The aim's next frame: to fn (if any) as a video, then to the screen (if it has pixels). */
+static int preview_frame(unsigned width, unsigned height, camera_picture_fn fn, void *ctx,
+        const struct camera_screen *screen) {
+	struct siecamera_geometry g;
+	geometry(&aim.mode, &g);
+	uint8_t *frame = NULL;
+	uint64_t start = hal_time_us(), ended = 0;
+	int ret = preview_buffers();
+	if (!ret)
+		ret = preview_capture(&g, &frame, &ended);
+	uint64_t captured = hal_time_us();
+	stats = (struct camera_video_stats){(uint32_t)(captured - start), 0, 0,
+	        (uint32_t)(captured - ended), camera->stream ? stream.shortest_us : 0,
+	        camera->frame_us};
+	if (!ret && fn)
+		ret = lend_video(&g, &aim.field, frame, width, height, fn, ctx);
+	if (!ret && screen && screen->rgb) {
+		uint64_t at = hal_time_us();
+		struct siecamera_area a = area_in(&aim.field, &g, frame, screen->width, screen->height);
+		ret = show(&a, screen->rgb);
+		stats.preview_us = (uint32_t)(hal_time_us() - at);
+	}
 	return ret;
 }
 
@@ -341,39 +472,160 @@ void camera_video_stats(struct camera_video_stats *out) {
 	hal_mutex_unlock(&lock);
 }
 
-int camera_frame(uint8_t *bgr) {
-	return bgr ? preview_frame(0, 0, NULL, NULL, bgr) : -EINVAL;
+static bool screen_fits(unsigned width, unsigned height) {
+	return width && height && width <= CAMERA_WIDTH && height <= CAMERA_WIDTH;
 }
 
-int camera_video_frame(
-        unsigned width, unsigned height, camera_picture_fn fn, void *ctx, uint8_t *bgr) {
-	if (!fn || !width || !height || width > CAMERA_WIDTH || height > CAMERA_HEIGHT || width % 2 ||
-	        height % 2)
+int camera_view(uint16_t *rgb, unsigned width, unsigned height) {
+	if (!rgb || !screen_fits(width, height))
 		return -EINVAL;
-	return preview_frame(width, height, fn, ctx, bgr);
+	enter();
+	struct camera_screen screen = {rgb, width, height};
+	int ret = users ? preview_frame(0, 0, NULL, NULL, &screen) : -EINVAL;
+	hal_mutex_unlock(&lock);
+	return ret;
 }
 
-int camera_picture(unsigned size, camera_picture_fn fn, void *ctx) {
-	if (size >= CAMERA_SIZES || !fn)
+static int set_aim(const struct field *f, unsigned zoom) {
+	enter();
+	int ret = users ? 0 : -EINVAL;
+	if (!ret)
+		aim_at(f, zoom);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int camera_aim(unsigned size, unsigned zoom) {
+	if (size >= CAMERA_SIZES || zoom >= CAMERA_ZOOMS)
+		return -EINVAL;
+	struct field f = still_field(size);
+	return set_aim(&f, zoom);
+}
+
+static bool video_fits(unsigned width, unsigned height) {
+	return width && height && width <= CAMERA_WIDTH && height <= CAMERA_HEIGHT && width % 2 == 0 &&
+	       height % 2 == 0;
+}
+
+int camera_aim_video(unsigned width, unsigned height, unsigned zoom) {
+	if (!video_fits(width, height) || zoom >= CAMERA_ZOOMS)
+		return -EINVAL;
+	struct field f = video_field(width, height);
+	return set_aim(&f, zoom);
+}
+
+int camera_video_frame(unsigned width, unsigned height, camera_picture_fn fn, void *ctx,
+        const struct camera_screen *screen) {
+	if (!fn || !video_fits(width, height) ||
+	        (screen && screen->rgb && !screen_fits(screen->width, screen->height)))
+		return -EINVAL;
+	enter();
+	int ret = -EINVAL;
+	if (users) {
+		struct field f = video_field(width, height);
+		aim_at(&f, zoom_step);
+		ret = preview_frame(width, height, fn, ctx, screen);
+	}
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int camera_exposure(int level) {
+	enter();
+	int ret = -EINVAL;
+	if (users && !bridge()) {
+		ret = siecamera_exposure(camera, level);
+#if FW89_IMAGE_HAS_S75
+	} else if (users) {
+		ret = display_bus_acquire();
+		if (!ret) {
+			ret = hal_camera_bridge_exposure(camera, level);
+			display_bus_release();
+		}
+#endif
+	}
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+/* --- Stills ---------------------------------------------------------------------------------- */
+
+bool camera_has_flash(void) {
+	return display_torch_available();
+}
+
+/* The light on for a picture, the exposure settled on it. False when it stays as it was. */
+static bool light_up(enum camera_flash flash) {
+	bool fire = flash == CAMERA_FLASH_ON || (flash == CAMERA_FLASH_AUTO && seen_luma < DARK_LUMA);
+	if (!fire || !display_torch_available() || display_torch_on())
+		return false;
+	int ret = display_torch_set(true);
+	if (ret) {
+		hal_log(HAL_LOG_WARN, "camera: no flash %d", ret);
+		return false;
+	}
+	uint64_t start = hal_time_us(), ended;
+	struct siecamera_geometry g;
+	geometry(&aim.mode, &g);
+	ret = preview_buffers();
+	while (!ret && hal_time_us() - start < FLASH_SETTLE_US) {
+		uint8_t *frame = NULL;
+		ret = preview_capture(&g, &frame, &ended);
+	}
+	return true;
+}
+
+static void light_out(void) {
+	int ret = display_torch_set(false);
+	/* Busy while the panel takes a picture. */
+	for (unsigned i = 0; ret && i < 20; i++) {
+		hal_msleep(10);
+		ret = display_torch_set(false);
+	}
+	hal_log(ret ? HAL_LOG_ERR : HAL_LOG_INFO, "camera: flash used, off %d", ret);
+}
+
+int camera_picture(
+        unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx) {
+	if (size >= CAMERA_SIZES || zoom >= CAMERA_ZOOMS || !fn)
 		return -EINVAL;
 	const struct camera_size *s = &camera_sizes[size];
 	enter();
 	int ret = -EINVAL;
 	if (users) {
+		struct field whole = still_field(size), f = zoomed(&whole, zoom);
+		/* Zoomed: the CIF scales down to its own size (320x240) or gives the part unscaled. */
+		bool scale = zoom && (s->mode != 2 || bridge());
+		struct siecamera_mode mode = siecamera_modes[scale && s->mode == 2 ? 1 : s->mode];
+		if (zoom && !bridge())
+			mode = scale ? mode_for(&f, 0, 0) : mode_for(&f, s->width, s->height);
 		struct siecamera_geometry g;
-		mode_geometry(s->mode, &g);
+		geometry(&mode, &g);
 		uint8_t *frame = NULL;
+		bool lit = light_up(flash);
 		uint64_t start = hal_time_us();
 		ret = still_timing();
 		if (ret >= 0)
 			ret = capture(&g, &frame, ret);
 		uint64_t captured = hal_time_us();
+		if (lit)
+			light_out();
 		if (!ret) {
 			struct reader r = {{{frame, g.width, g.height, camera->sensor->cr_first}, s->half, s->x,
 			                           s->y, s->width, s->height},
-			        malloc(SIECAMERA_IMAGE_WORK(g.width))};
-			ret = r.work ? fn(ctx, s->width, s->height, read_pair, &r) : -ENOMEM;
+			        NULL};
+			struct zoomer z = {area_in(&f, &g, frame, s->width, s->height), NULL};
+			if (scale) {
+				ret = zoomer_init(&z);
+			} else {
+				r.work = malloc(SIECAMERA_IMAGE_WORK(g.width));
+				ret = r.work ? 0 : -ENOMEM;
+			}
+			if (!ret)
+				ret = scale ? fn(ctx, s->width, s->height, zoom_pair, &z)
+				            : fn(ctx, s->width, s->height, read_pair, &r);
 			free(r.work);
+			free(z.work);
 			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",
 			        s->width, s->height, (unsigned long)((captured - start) / 1000),
 			        (unsigned long)((hal_time_us() - captured) / 1000), ret);
@@ -398,7 +650,7 @@ int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
 	int ret = own ? session_up() : 0;
 	if (!ret) {
 		struct siecamera_geometry g;
-		mode_geometry(mode, &g);
+		geometry(&siecamera_modes[mode], &g);
 		uint8_t *frame = NULL;
 		ret = still_timing();
 		if (ret >= 0)

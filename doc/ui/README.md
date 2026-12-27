@@ -288,14 +288,16 @@ open from Files.
 The walks of the menu, Other, the picker and speed dial are `test/ui/menu.walk` (goldens `menu-*`)
 and `test/emu/menu.walk`.
 
-Camera → Settings (left softkey): Resolution, Quality, File format, Video size and Video format
-(MPEG-4 (MP4), the default, or Motion JPEG (AVI)) where video is available, and Save
+The Camera's viewfinder, keys and layouts are in [../camera.md](../camera.md#the-screen). Its left
+softkey opens *Photo settings* (Resolution, Quality, File format, Exposure, Flash where the phone has
+one, Save location, Help) or *Video settings* (Video size, Video format: MPEG-4 (MP4), the default, or
+Motion JPEG (AVI), Video preview, Exposure, Save location, Help), by what the viewfinder takes. Save
 location: *Default* (Pictures and Videos on the card while it is in, else on the phone) or a
 folder chosen in the [folder picker](#folder-picker), which can make one. Photos and videos go to
 the same folder. A chosen folder that is missing: the default, and *Folder missing* after the
 photo or the recording.
 
-On the S75, Camera opens from key 4 or the camera key and shows a 128 × 96 viewfinder.
+On the S75, Camera opens from key 4 or the camera key.
 The S68 has no camera and leaves this position empty. On the S75, EL71 and E71 a JPEG photo
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.

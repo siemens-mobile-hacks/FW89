@@ -453,7 +453,8 @@ def main():
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--camera', help='what the camera sees: image:PNG, video:FILE or webcam; '
-                   'image:bars, image:shapes and video:clip are made by test/emu/camera_input.py')
+                   'image:bars, image:shapes, image:spot and video:clip are made by '
+                   'test/emu/camera_input.py')
     p.add_argument('--device', help="emulator board (default siemens-BOARD), e.g. siemens-el71")
     p.add_argument('--memory-timing', action='store_true',
                    help='with the emulator\'s memory cost model: the closest to the handset\'s speed')

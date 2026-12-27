@@ -12,10 +12,14 @@ import uidemo
 WRITE = re.compile(r'\[(PMIC|GPIO|GPU)\]\s+WRITE\[\d\] ([0-9A-F]+): ([0-9A-F]+)')
 
 
+# (module, address, bits): the steady LED's switch, and the high-current flash's trigger.
+SWITCH = {'el71': ('GPIO', 0xf430011c, 0x200), 's75': ('GPU', 0x41c, 8)}
+TRIGGER = {'el71': ('GPIO', 0xf43001e0, 0x200), 's75': ('GPU', 0x420, 6)}
+
+
 def check_trace(path, board):
     """PWM1 and PWM2 both go dark, then wake, while VBOOST stays up."""
-    switch = ('GPIO', 0xf430011c, 0x200) if board == 'el71' else ('GPU', 0x41c, 8)
-    trigger = ('GPIO', 0xf43001e0, 0x200) if board == 'el71' else ('GPU', 0x420, 6)
+    switch, trigger = SWITCH[board], TRIGGER[board]
     pmic = {}
     lit = dark = woke = False
     transitions = []

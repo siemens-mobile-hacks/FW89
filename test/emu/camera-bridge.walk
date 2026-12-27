@@ -43,7 +43,14 @@ sleep 4
 key center
 log camera: recording \S+/VID_\d+\.mp4 ended \(0, notice 0\)\s
 exists /data/Videos VID_0001\.mp4
+key soft_left
+expect camera/settings
+shot video-settings
+key soft_right
 key left
+key up
+key up
+shot-settled viewfinder-zoom
 key soft_left
 expect camera/settings
 shot reopened
@@ -51,8 +58,6 @@ key down
 key down
 key down
 key down
-key down
-shot video-settings
 key down
 key center
 expect camera/folder-pick

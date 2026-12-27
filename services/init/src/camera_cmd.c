@@ -268,21 +268,25 @@ static int pull_pairs(void *ctx, unsigned w, unsigned h, camera_pair_fn pair, vo
 /* The camera's video path, as a recording takes it: a picture at each size straight after the
    last, with and without the preview, timed by stage (camera_video_stats). The frame rate is the
    sensor's when the wait is not zero. */
-#define CIF_FRAMES 24
+#define CIF_FRAMES    24
+#define SCREEN_WIDTH  240
+#define SCREEN_HEIGHT 196
 static int bench_cif(void) {
 	int ret = camera_open();
 	if (ret) {
 		printf("camera-bench: cif: no camera (%d)\n", ret);
 		return ret;
 	}
-	uint8_t *bgr = malloc(CAMERA_BGR_BYTES), *row = malloc(3 * 320);
+	uint16_t *rgb = malloc(SCREEN_WIDTH * SCREEN_HEIGHT * sizeof(*rgb));
+	uint8_t *row = malloc(3 * 320);
 	static const unsigned sizes[][2] = {{320, 240}, {176, 144}};
-	for (unsigned z = 0; bgr && row && !ret && z < 4; z++) {
+	for (unsigned z = 0; rgb && row && !ret && z < 4; z++) {
 		unsigned w = sizes[z / 2][0], h = sizes[z / 2][1];
 		uint64_t capture = 0, convert = 0, preview = 0, start = 0;
 		for (unsigned i = 0; !ret && i <= CIF_FRAMES; i++) {
 			/* The first frame starts the stream and is not counted. */
-			ret = camera_video_frame(w, h, pull_pairs, row, z % 2 ? bgr : NULL);
+			struct camera_screen screen = {z % 2 ? rgb : NULL, SCREEN_WIDTH, SCREEN_WIDTH * h / w};
+			ret = camera_video_frame(w, h, pull_pairs, row, &screen);
 			struct camera_video_stats st;
 			camera_video_stats(&st);
 			if (!i) {
@@ -306,7 +310,7 @@ static int bench_cif(void) {
 			        (unsigned long)(preview / CIF_FRAMES / 1000),
 			        (unsigned long)(preview / CIF_FRAMES / 100 % 10));
 	}
-	if (!bgr || !row)
+	if (!rgb || !row)
 		ret = -ENOMEM;
 	struct camera_video_stats st;
 	camera_video_stats(&st);
@@ -318,7 +322,7 @@ static int bench_cif(void) {
 		        (unsigned long)(10000000ull / st.sensor_us % 10),
 		        (unsigned long)(st.sensor_expected_us / 1000),
 		        (unsigned long)(st.sensor_expected_us / 100 % 10));
-	free(bgr);
+	free(rgb);
 	free(row);
 	camera_close();
 	return ret;
@@ -412,7 +416,7 @@ static int bench_cmd(int argc, char *argv[]) {
 
 /* "fw89 camera-record SECONDS [SIZE] [test|camera] [PREVIEW] [mp4|avi]": a recording to
    /card/Videos/VID_NNNN.mp4 or .avi (or /data/Videos) through the Camera's pipeline, from the
-   camera or the test pattern, with the BGR preview every PREVIEW-th picture (0, the default:
+   camera or the test pattern, with the viewfinder every PREVIEW-th picture (0, the default:
    none); avi: Motion JPEG and IMA ADPCM (FW89_RECORD_AVI). */
 static int record_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 5;
@@ -420,8 +424,8 @@ static int record_cmd(int argc, char *argv[]) {
 	bool test = argc > 3 && !strcmp(argv[3], "test");
 	unsigned every = argc > 4 ? (unsigned)strtoul(argv[4], NULL, 0) : 0;
 	bool avi = argc > 5 && !strcmp(argv[5], "avi");
-	uint8_t *bgr = every ? malloc(FW89_CAMERA_BYTES) : NULL;
-	if (every && !bgr) {
+	uint16_t *rgb = every ? malloc(SCREEN_WIDTH * SCREEN_HEIGHT * sizeof(*rgb)) : NULL;
+	if (every && !rgb) {
 		printf("camera-record: FAIL no memory\n");
 		return -ENOMEM;
 	}
@@ -440,7 +444,7 @@ static int record_cmd(int argc, char *argv[]) {
 			fd = -errno;
 	}
 	if (fd < 0) {
-		free(bgr);
+		free(rgb);
 		printf("camera-record: FAIL %d creating a file\n", fd);
 		return fd;
 	}
@@ -449,8 +453,9 @@ static int record_cmd(int argc, char *argv[]) {
 	int ret = test || camera ? fw89_camera_record_start(size, fd, flags) : -ENODEV;
 	uint64_t start = now_us();
 	for (unsigned frame = 0; !ret && now_us() - start < seconds * 1000000ull; frame++)
-		ret = fw89_camera_record_frame(every && frame % every == 0 ? bgr : NULL);
-	free(bgr);
+		ret = fw89_camera_record_view(
+		        every && frame % every == 0 ? rgb : NULL, SCREEN_WIDTH, SCREEN_HEIGHT);
+	free(rgb);
 	int sound = fw89_camera_record_sound();
 	uint32_t ms = 0, pictures = 0;
 	uint64_t bytes = 0;

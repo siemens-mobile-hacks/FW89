@@ -56,7 +56,19 @@ def s75_descriptors(sensor, data):
         off = data.find(first, off + 1)
 
 
+# The brightness tables (doc/hw/camera-stock.md, "Brightness"): seven descriptors, the brightest
+# first; the same values on every phone.
+EXPOSURE_FIRST = {8: 2, 9: 2, 10: 3}
+EXPOSURE_LEVELS = 7
+EXPOSURE_HASHES = {
+    8: '4d5d4a26443c5784e496a4c02094b39edb06a5895ff09380c39e8941ea667fb3',
+    9: '6ffdca296efa7060caa66ea932177b40ee4130c6dd43bb11324fd476fd34a074',
+    10: 'bf5c1f6bf06b3fa49196ae80dbc3b3c8852bb2db5f168b2e34391aaba1e82ee9',
+}
+
+
 def extract(phone, data):
+    """{sensor: (startup script, brightness script)}, count-prefixed tables."""
     def read(address, length):
         off = address - 0xa0000000
         if off < 0 or off + length > len(data):
@@ -69,16 +81,22 @@ def extract(phone, data):
     result = {}
     for sensor, (fixed, digest) in sensors.items():
         for base in (fixed,) if fixed else s75_descriptors(sensor, data):
-            script = bytearray()
-            try:
-                for index in tables_for(phone, sensor):
+            def tables(indices):
+                script = bytearray()
+                for index in indices:
                     pointer, count = struct.unpack('<IB', read(base + index * 8, 5))
                     script.append(count)
                     script.extend(read(pointer, count * (4 if sensor == 10 else 2)))
+                return script
+            first = EXPOSURE_FIRST[sensor]
+            try:
+                script = tables(tables_for(phone, sensor))
+                exposure = tables(range(first, first + EXPOSURE_LEVELS))
             except ValueError:
                 continue
-            if hashlib.sha256(script).hexdigest() == digest:
-                result[sensor] = script
+            if (hashlib.sha256(script).hexdigest() == digest and
+                    hashlib.sha256(exposure).hexdigest() == EXPOSURE_HASHES[sensor]):
+                result[sensor] = script, exposure
                 break
         else:
             raise ValueError(f'{phone}: unverified camera tables for sensor {sensor}')
@@ -101,17 +119,19 @@ def generate(phones, gen, log=print):
             log(f'WARNING: {exc}, camera disabled on {phone}')
             continue
         entries = []
-        for sensor, script in scripts.items():
+        for sensor, (script, exposure) in scripts.items():
             name = f'{phone}_sensor_{sensor}'
             tables = tables_for(phone, sensor)
-            lines.append(f'static const uint8_t {name}[] = {{')
-            for i in range(0, len(script), 20):
-                lines.append('    ' + ','.join(map(str, script[i:i+20])) + ',')
-            lines.append('};')
+            for array, values in (name, script), (name + '_exposure', exposure):
+                lines.append(f'static const uint8_t {array}[] = {{')
+                for i in range(0, len(values), 20):
+                    lines.append('    ' + ','.join(map(str, values[i:i+20])) + ',')
+                lines.append('};')
             lines.append(f'static const uint8_t {name}_tables[] = {{{", ".join(map(str, tables))}}};')
-            entries.append(f'    {{{sensor}, {name}, sizeof({name}), {name}_tables, {len(tables)}}},')
+            entries.append(f'    {{{sensor}, {name}, sizeof({name}), {name}_tables, {len(tables)}, '
+                           f'{name}_exposure, sizeof({name}_exposure)}},')
         lines += [f'static const struct siecamera_script {phone}_scripts[] = {{',
-                  *entries, '    {0, NULL, 0, NULL, 0}', '};', f'#define CAMERA_{key} {phone}_scripts']
+                  *entries, '    {0}', '};', f'#define CAMERA_{key} {phone}_scripts']
     target = gen / 'fw89_camera.h'
     text = '\n'.join(lines) + '\n'
     if not target.exists() or target.read_text() != text:

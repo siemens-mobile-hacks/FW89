@@ -17,4 +17,5 @@ int hal_camera_bridge_open(struct siecamera *camera);
 void hal_camera_bridge_close(void);
 int hal_camera_bridge_capture(struct siecamera *camera, const struct siecamera_geometry *g,
         uint8_t *frame, volatile bool *abort);
+int hal_camera_bridge_exposure(struct siecamera *camera, int level);
 int hal_camera_bridge_i2c(void *ctx, uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t n);
