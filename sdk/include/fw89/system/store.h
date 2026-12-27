@@ -134,8 +134,8 @@ int fw89_store_uninstall(const char *name, char *why, size_t len);
  * it: how many modules, their packages whole, and in LIST their apps' names, "A, B, C". 0 for
  * anything else. FW89_STORE_JOB_UNINSTALL_USERS uninstalls them with it. UI thread. */
 unsigned fw89_store_users(const char *name, char *list, size_t len);
-/* The text of the question before an uninstall of NAME: those users, what is closed first, what goes
- * along. Returns fw89_store_users'. */
+/* The text of the question before an uninstall of NAME: those users and what is closed first.
+ * Returns fw89_store_users'. */
 unsigned fw89_store_uninstall_text(const char *name, char *text, size_t len);
 
 /*
