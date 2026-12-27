@@ -57,6 +57,29 @@ shot readme-hex
 key soft_right
 expect files/folder
 key down
+key center                      # stream.txt: save and undo beyond the old 64 KiB limit
+@state stream.txt text UTF-8 detected text
+key soft_left
+key up
+key up
+key up
+key up
+key center
+@wait viewer/editor 60
+key 2
+key soft_left
+@wait viewer/viewer 60
+@edit saved
+key soft_left
+key up
+key up
+key up
+key center
+@wait viewer/viewer 60
+@edit restored
+key soft_right
+expect files/folder
+key down
 key down
 key center
 expect pdfviewer/pdfviewer

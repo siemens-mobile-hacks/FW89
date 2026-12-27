@@ -36,6 +36,7 @@ import uidemo  # noqa: E402
 WALK = Path(__file__).resolve().parent / 'viewer.walk'
 CARD_MIB = 128  # FAT32 with 1 KiB clusters needs 65525 of them
 BIG_LINES = 60000
+EDIT_FILE = b'abc\r\n' * 20000
 STATE = r'viewer: [^\n]*\n'
 
 
@@ -61,6 +62,7 @@ def make_card(out):
         for name, data in make.FILES.items():
             (top / name).write_bytes(data())
         (top / 'big.log').write_bytes(big_log())
+        (top / 'stream.txt').write_bytes(EDIT_FILE)
         (top / 'welcome.pdf').write_bytes(documents.pdf(graphics=True))
         with zipfile.ZipFile(top / 'work.zip', 'w', zipfile.ZIP_DEFLATED) as z:
             z.writestr('docs/notes.txt', b'Hello from FW89')
@@ -79,6 +81,14 @@ class Run(files_test.Run):
                 if f'{op}: busy' not in out:
                     return arg in out or self.fail(where, f'{out!r} lacks {arg!r}')
             return self.fail(where, 'document still loading')
+        if op == 'edit':
+            data = EDIT_FILE
+            if arg == 'saved':
+                # The first 192 lines occupy 768 bytes in the editor with LF line endings.
+                data = data[:960] + b'a' + data[960:]
+            got = self.cmd('card sum /card/Text/stream.txt', r'card: (sum|FAIL)[^\n]*\n') or ''
+            want = f'card: sum {len(data)} {zlib.crc32(data):08X} us '
+            return want in got or self.fail(where, f'stream.txt: {got}, want {want}')
         if op == 'phone-copy':
             data = b'Hello from FW89'
             got = self.tree('/data/documents/work.zip.out1')

@@ -7,7 +7,7 @@ foreach(test test_screen test_audio test_audio_scripts test_continuity test_bt_a
 		test_vibra test_vibra_patterns test_stock_card test_stock_keypad test_stock_battery test_stock_charging test_charge_compare
 		test_stock_restart test_restart_compare test_stock_accessory
 		test_stock_display test_stock_dsp_stream test_stock_measure test_stock_microphone test_stock_panel test_stock_panel_rest test_sgold_panel_lists test_stock_speaker test_stock_volume
-		test_hardware_kit test_incremental test_sgold_mmc_trace test_elfload test_appstore test_sgold_routes
+		test_hardware_kit test_docker_kit test_incremental test_sgold_mmc_trace test_elfload test_appstore test_sgold_routes
 		test_apps_image test_worktree_prune test_imei_cipher test_check_sh test_upd89
 		test_image_files test_ff_find test_setup_gsmnet test_slots test_layout)
 	add_test(NAME tools.${test}
