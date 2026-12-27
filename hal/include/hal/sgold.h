@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/dif.h>
 
 /* The battery, the board temperature and the vibrator work as on the S66 on every SGOLD phone with a
  * board (doc/hw/sgold-board-facts.md, facts 27-29). A phone without one has no known EELITE. */
@@ -25,8 +26,19 @@ const struct hal_sgold_panel *hal_sgold_panel(void);
 /* The phone's contrast setting (EEFULL 5007), before the init; 7F otherwise. */
 void hal_sgold_display_contrast(uint8_t value);
 bool hal_sgold_display_init(void);
+/* Lets the DMA controller send the pixels from then on: the interrupts must work. */
+bool hal_sgold_display_dma(void);
+/* An area with the bridge locked; stride 0 repeats one row. */
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
+/* The same without a gap between the rows. Returns when the transfer has started: pixels stay
+ * untouched and done comes, from the interrupt, when the panel has them. The lock may be given back
+ * before that, it then waits for the end. Pixels outside the SDRAM go before the return, with done.
+ * An error returned: done isn't called. */
+int hal_sgold_display_write_async(unsigned x, unsigned y, unsigned w, unsigned h,
+        const uint16_t *pixels, hal_dif_done_fn done, void *arg);
+/* Stops a transfer that doesn't end, without done; false: there was none. */
+bool hal_sgold_display_cancel(void);
 /* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
  * afterwards. False on other panels or a DIF timeout. */
 bool hal_sgold_display_off(void);

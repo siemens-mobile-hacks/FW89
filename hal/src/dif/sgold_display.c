@@ -12,6 +12,7 @@
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
+#include "sgold_pixels.h"
 
 enum {
 	AAC_CS = 20,
@@ -48,57 +49,14 @@ static void delay_us(unsigned us) {
 		;
 }
 
-/* The stock waits for BSY after every TB write. Most 16-bit transfers
- * at BR=1 finish in a short poll. Keep the STM timeout for a stuck DIF
- * without reading the timer or saving registers on every pixel. */
-static __attribute__((noinline)) bool wait_idle(void) {
-	uint32_t start = hal_stm_us();
-	for (;;) {
-		bool late = hal_stm_us() - start >= 2000;
-		if (!(DIF_CON & DIF_CON_BSY))
-			return true;
-		if (late)
-			return false;
-	}
-}
-
+/* The stock waits for BSY after every TB write. Most 16-bit transfers at BR=1 finish in a short poll,
+ * without the timer that catches a stuck DIF. */
 static inline __attribute__((always_inline)) bool send_word(uint16_t word) {
 	DIF_TB = word;
 	for (unsigned i = 0; i < 20; i++)
 		if (!(DIF_CON & DIF_CON_BSY))
 			return true;
-	return wait_idle();
-}
-
-static __attribute__((noinline)) bool wait_fifo(void) {
-	uint32_t start = hal_stm_us();
-	for (;;) {
-		bool late = hal_stm_us() - start >= 2000;
-		if (!(DIF_FSTAT & DIF_FSTAT_TXFFL))
-			return true;
-		if (late)
-			return false;
-	}
-}
-
-/* Pixels through the TX FIFO the stock's DMA feeds (TXFCON 0101, doc/hw/sgold-s66-peripherals.md
- * "S66 pixel DMA"): each word is queued while the one before it shifts out, so the wire doesn't
- * idle between words while the CPU polls BSY; at 26 MHz that idling doubled a frame's time. */
-static inline __attribute__((always_inline)) bool fifo_empty(void) {
-	for (unsigned i = 0; i < 32; i++)
-		if (!(DIF_FSTAT & DIF_FSTAT_TXFFL))
-			return true;
-	return wait_fifo();
-}
-
-static bool send_pixels(const uint16_t *pixels, unsigned stride, unsigned w, unsigned h) {
-	for (unsigned row = 0; row < h; row++, pixels += stride)
-		for (unsigned col = 0; col < w; col++) {
-			if (!fifo_empty())
-				return false;
-			DIF_TB = pixels[col];
-		}
-	return ((DIF_FSTAT & DIF_FSTAT_TXFFL) == 0 || wait_fifo()) && wait_idle();
+	return sgold_dif_idle();
 }
 
 static bool bridge_word(bool data, uint16_t word) {
@@ -183,6 +141,10 @@ static void lcd_select(bool on) {
 		GPIO_PIN(DISP_CS_18) = on ? LOW : HIGH;
 }
 
+static void deselect(void) {
+	lcd_select(false);
+}
+
 static bool command(uint16_t word) {
 	lcd_select(false);
 	delay_us(1);
@@ -204,7 +166,7 @@ static bool wide_mode;
 static void serial_mode(bool wide) {
 	wide_mode = wide;
 	DIF_CON = 0x4000;
-	DIF_BR = 1;
+	DIF_BR = sirius() ? 0 : 1; /* doc/hw/sgold-sirius.md */
 	DIF_CON = wide ? 0xf4030 : 0x74030;
 	DIF_CON = wide ? 0xfc030 : 0x7c030;
 }
@@ -363,31 +325,30 @@ static bool code2d_init(void) {
 	return code2d_steps(steps, sizeof(steps) / sizeof(steps[0]));
 }
 
-static bool code26_2d_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
-        unsigned stride) {
-	bool ok;
-	if (is(0x26)) {
-		ok = code26_window(x, y, w, h);
-		lcd_select(true);
-		ok = ok && CODE26(CMD | 0x5c);
-		GPIO_PIN(RS) = HIGH;
-		ok = ok && send_pixels(pixels, stride, w, h);
-		lcd_select(false);
-		return ok;
-	}
-	ok = code2d_reg(0x16, (uint16_t)((x + w - 1) << 8 | x)) &&
-	     code2d_reg(0x17, (uint16_t)((y + h - 1) << 8 | y)) &&
-	     code2d_reg(0x21, (uint16_t)(y << 8 | x));
+static void code2d_close(void) {
+	lcd_select(false);
+	serial_mode(false);
+}
+
+static sgold_pixels_close_fn code26_open(unsigned x, unsigned y, unsigned w, unsigned h) {
+	bool ok = code26_window(x, y, w, h);
+	lcd_select(true);
+	ok = ok && CODE26(CMD | 0x5c);
+	GPIO_PIN(RS) = HIGH;
+	return ok ? deselect : NULL;
+}
+
+static sgold_pixels_close_fn code2d_open(unsigned x, unsigned y, unsigned w, unsigned h) {
+	bool ok = code2d_reg(0x16, (uint16_t)((x + w - 1) << 8 | x)) &&
+	          code2d_reg(0x17, (uint16_t)((y + h - 1) << 8 | y)) &&
+	          code2d_reg(0x21, (uint16_t)(y << 8 | x));
 	lcd_select(true);
 	ok = ok && send_word(0x74) && send_word(0) && send_word(0x22);
 	lcd_select(false);
 	lcd_select(true);
 	ok = ok && send_word(0x76);
 	serial_mode(true);
-	ok = ok && send_pixels(pixels, stride, w, h);
-	lcd_select(false);
-	serial_mode(false);
-	return ok;
+	return ok ? code2d_close : NULL;
 }
 
 static bool code26_2d_off(void) {
@@ -523,33 +484,38 @@ static bool sirius_init(void) {
 	return pcf8882() ? pcf8882_init() : is(0x30) ? sirius_lr_init() : true;
 }
 
-static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, unsigned h) {
-	if (!bridge_word(false, 0xd000))
-		return false;
-	GPIO_PIN(RS) = HIGH;
-	GPIO_PIN(BRIDGE_CS) = LOW;
-	bool ok = true;
-	for (unsigned y = 0; y < h && ok; y++)
-		for (unsigned x = 0; x < w && ok; x++)
-			ok = send_word(pixels[y * stride + x]);
+static void sirius_close(void) {
 	GPIO_PIN(BRIDGE_CS) = HIGH;
 	GPIO_PIN(LCD_CS) = HIGH;
-	return ok;
 }
 
-static bool pcf8882_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
-        unsigned stride) {
+static sgold_pixels_close_fn sirius_open(void) {
+	if (!bridge_word(false, 0xd000))
+		return NULL;
+	GPIO_PIN(RS) = HIGH;
+	GPIO_PIN(BRIDGE_CS) = LOW;
+	return sirius_close;
+}
+
+static void byte_panel_close(void) {
+	serial_mode(false);
+	GPIO_PIN(LCD_CS) = HIGH;
+}
+
+/* The panels with byte commands and an SSD1286's or PCF8882's select, after their RAM write command. */
+static sgold_pixels_close_fn byte_panel_open(void) {
+	if (sirius())
+		return sirius_open();
+	GPIO_PIN(RS) = HIGH;
+	serial_mode(true);
+	return byte_panel_close;
+}
+
+static sgold_pixels_close_fn pcf8882_open(unsigned x, unsigned y, unsigned w, unsigned h) {
 	bool ok = panel_byte(false, 0x2a) && panel_byte(true, x) && panel_byte(true, x + w - 1) &&
 	          panel_byte(false, 0x2b) && panel_byte(true, y) && panel_byte(true, y + h - 1) &&
 	          panel_byte(false, 0x2c);
-	if (!ok || sirius())
-		return ok && sirius_pixels(pixels, stride, w, h);
-	GPIO_PIN(RS) = HIGH;
-	serial_mode(true);
-	ok = send_pixels(pixels, stride, w, h);
-	GPIO_PIN(LCD_CS) = HIGH;
-	serial_mode(false);
-	return ok;
+	return ok ? byte_panel_open() : NULL;
 }
 
 /* The small panels' DIF modes: the bridge set-up's at BR=1, the panel's at its own rate. */
@@ -806,28 +772,46 @@ static bool small_window(const struct small_panel *p, unsigned x, unsigned y, un
 	       (!p->ram || small_command(p, p->ram, NULL, 0));
 }
 
-static bool small_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
-        unsigned stride) {
+static void small_close(void) {
+	lcd_select(false);
+	dif_mode(false, small_panel()->br);
+}
+
+static sgold_pixels_close_fn small_open(unsigned x, unsigned y, unsigned w, unsigned h) {
 	const struct small_panel *p = small_panel();
-	if (!(p ? small_window(p, x, y, w, h) : lh15kah2_window(x, y, w, h)))
-		return false;
-	if (p)
-		dif_mode(true, p->br);
-	GPIO_PIN(RS) = p ? HIGH : LOW;
-	bool ok = true;
-	for (unsigned row = 0; row < h && ok; row++)
-		for (unsigned col = 0; col < w && ok; col++)
-			ok = send_word(pixels[row * stride + col]);
-	if (ok && is(0x37) && !small_on) {
+	if (!p) {
+		if (!lh15kah2_window(x, y, w, h))
+			return NULL;
+		lcd_select(false);
+		GPIO_PIN(RS) = LOW;
+		lcd_select(true);
+		return deselect;
+	}
+	lcd_select(true);
+	if (!small_window(p, x, y, w, h))
+		return NULL;
+	GPIO_PIN(RS) = HIGH;
+	dif_mode(true, p->br);
+	return small_close;
+}
+
+static bool small_waits_for_frame(void) {
+	return !small_on && (is(0x37) || is(0x39));
+}
+
+/* The first frame of those: the display goes on behind it, code 37's in the pixels' mode. */
+static void small_first_close(void) {
+	const struct small_panel *p = small_panel();
+	if (is(0x37)) {
 		static const uint16_t on[] = {0xaf, 0xa7};
 		GPIO_PIN(RS) = LOW;
-		small_on = ok = small_words(on, 2);
+		small_on = small_words(on, 2);
 	}
-	if (p)
-		dif_mode(false, p->br);
-	if (ok && is(0x39) && !small_on)
-		small_on = ok = small_command(p, 0x51, NULL, 0);
-	return ok;
+	small_close();
+	if (is(0x39)) {
+		small_on = small_command(p, 0x51, NULL, 0);
+		lcd_select(false);
+	}
 }
 
 /* A phone that matched no board (hal_sgold_generic()): the S1D13732 answers its product code, the
@@ -848,8 +832,7 @@ static void probe_bridge(bool wide) {
 		else
 			hal_sgold_generic_bridge(FW89_BRIDGE_S1D13716, true, FW89_PANEL_LR38826);
 	}
-	if (!fw89_board()->bridge_wide)
-		serial_mode(false);
+	serial_mode(fw89_board()->bridge_wide);
 	set_panel(board_code());
 	hal_log(HAL_LOG_INFO, "generic: display %s, %s %s (assumed panel)",
 	        sirius() ? "S1D13732" : fw89_board()->bridge == FW89_BRIDGE_NONE ? "direct" : "S1D13716",
@@ -874,6 +857,7 @@ static uint32_t session_disp_cs;
 static bool session_narrow;
 
 static bool bring_up(bool *card);
+static bool panel_off;
 
 bool hal_sgold_display_init(void) {
 	if (!bridge_mutex_ready) {
@@ -1002,8 +986,6 @@ detect_lr:
 	return command(0xef90) && command(0);
 }
 
-static bool panel_off;
-
 /* What the hardware is set to and can't be read back. */
 #define STATE_WIDE   (1u << 0)
 #define STATE_CARD   (1u << 1)
@@ -1024,25 +1006,70 @@ void hal_sgold_display_adopt(uint32_t state) {
 	bridge_mutex_ready = true;
 }
 
+static sgold_pixels_close_fn lr38826_open(unsigned x, unsigned y, unsigned w, unsigned h) {
+	if (!window(x, y, w, h))
+		return NULL;
+	lcd_select(false);
+	GPIO_PIN(RS) = LOW;
+	lcd_select(true);
+	return deselect;
+}
+
+static sgold_pixels_close_fn panel_open(unsigned x, unsigned y, unsigned w, unsigned h) {
+	if (is(0x28) || small_panel())
+		return small_open(x, y, w, h);
+	if (is(0x26))
+		return code26_open(x, y, w, h);
+	if (is(0x2d))
+		return code2d_open(x, y, w, h);
+	if (pcf8882())
+		return pcf8882_open(x, y, w, h);
+	if (is(0x30))
+		return sirius_lr_window(x, y, w, h) ? sirius_open() : NULL;
+	return lr38826_open(x, y, w, h);
+}
+
+bool hal_sgold_display_dma(void) {
+	return sgold_pixels_init();
+}
+
+bool hal_sgold_display_cancel(void) {
+	return sgold_pixels_cancel();
+}
+
+static bool inside(unsigned x, unsigned y, unsigned w, unsigned h) {
+	unsigned width = hal_sgold_panel()->width, height = hal_sgold_panel()->height;
+	return x < width && y < height && w && w <= width - x && h && h <= height - y;
+}
+
+int hal_sgold_display_write_async(unsigned x, unsigned y, unsigned w, unsigned h,
+        const uint16_t *pixels, hal_dif_done_fn done, void *arg) {
+	if (panel_off || !pixels || !inside(x, y, w, h))
+		return -EINVAL;
+	bool first = small_waits_for_frame();
+	sgold_pixels_close_fn close = panel_open(x, y, w, h);
+	if (!close)
+		return -ETIMEDOUT;
+	if (!first)
+		return sgold_pixels_send(pixels, (size_t)w * h, close, done, arg);
+	int ret = sgold_pixels_send(pixels, (size_t)w * h, small_first_close, NULL, NULL);
+	if (ret == 0 && done)
+		done(0, arg);
+	return ret;
+}
+
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {
-	unsigned width = hal_sgold_panel()->width, height = hal_sgold_panel()->height;
-	if (panel_off || !pixels || x >= width || y >= height || !w || w > width - x || !h ||
-	        h > height - y || stride < w)
+	if (stride == w)
+		return hal_sgold_display_write_async(x, y, w, h, pixels, NULL, NULL) == 0;
+	if (panel_off || !pixels || !inside(x, y, w, h) || (stride && stride < w))
 		return false;
-	if (is(0x28) || small_panel())
-		return small_write(x, y, w, h, pixels, stride);
-	if (is(0x26) || is(0x2d))
-		return code26_2d_write(x, y, w, h, pixels, stride);
-	if (pcf8882())
-		return pcf8882_write(x, y, w, h, pixels, stride);
-	if (is(0x30))
-		return sirius_lr_window(x, y, w, h) && sirius_pixels(pixels, stride, w, h);
-	if (!window(x, y, w, h))
+	bool first = small_waits_for_frame();
+	sgold_pixels_close_fn close = panel_open(x, y, w, h);
+	if (!close)
 		return false;
-	GPIO_PIN(RS) = LOW;
-	bool ok = send_pixels(pixels, stride, w, h);
-	lcd_select(false);
+	bool ok = sgold_pixels_rows(pixels, stride, w, h);
+	(first ? small_first_close : close)();
 	return ok;
 }
 
@@ -1055,7 +1082,7 @@ bool hal_sgold_display_off(void) {
 		return false;
 	static const uint16_t black[WIDTH];
 	if (!is(0x2c)) {
-		bool done = code26_2d_write(0, 0, WIDTH, HEIGHT, black, 0) && code26_2d_off();
+		bool done = hal_sgold_display_write(0, 0, WIDTH, HEIGHT, black, 0) && code26_2d_off();
 		GPIO_PIN(PANEL_RESET) = LOW;
 		panel_off = true;
 		return done;
@@ -1068,9 +1095,7 @@ bool hal_sgold_display_off(void) {
 	        {0xe202, 60}, {0xefb0, 0}, {0xbc02, 0}, {0xef00, 0}, {0x7f01, 18}, {0xe200, 18},
 	        {0x8000, 0}, {0xe204, 18}, {0xe200, 18}, {0xe100, 18}, {0xefb0, 0}, {0xbc00, 0},
 	        {0xef00, 0}, {0x7f01, 60}};
-	bool ok = window(0, 0, WIDTH, HEIGHT);
-	GPIO_PIN(RS) = LOW;
-	ok = ok && send_pixels(black, 0, WIDTH, HEIGHT);
+	bool ok = hal_sgold_display_write(0, 0, WIDTH, HEIGHT, black, 0);
 	serial_mode(true);
 	GPIO_PIN(RS) = HIGH;
 	for (unsigned i = 0; i < sizeof(off) / sizeof(off[0]) && ok; i++) {
@@ -1121,32 +1146,14 @@ int hal_dif_write_data(const uint8_t *bytes, size_t n) {
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
 	if (!px || !n)
 		return -EINVAL;
-	if (sirius()) {
-		if (!sirius_pixels(px, n, n, 1))
-			return -ETIMEDOUT;
-		if (done)
-			done(0, arg);
-		return 0;
-	}
-	GPIO_PIN(RS) = HIGH;
-	serial_mode(true);
-	int status = 0;
-	for (size_t i = 0; i < n; i++) {
-		if (!send_word(px[i])) {
-			status = -ETIMEDOUT;
-			break;
-		}
-	}
-	GPIO_PIN(LCD_CS) = HIGH;
-	serial_mode(false);
-	if (status == 0 && done)
-		done(status, arg);
-	return status;
+	sgold_pixels_close_fn close = byte_panel_open();
+	return close ? sgold_pixels_send(px, n, close, done, arg) : -ETIMEDOUT;
 }
 
 void hal_s66_bridge_lock(void) {
 	if (bridge_mutex_ready)
 		hal_mutex_lock(&bridge_mutex);
+	sgold_pixels_wait();
 }
 
 void hal_s66_bridge_unlock(void) {
@@ -1174,7 +1181,7 @@ static bool session_start(void) {
 bool hal_s66_bridge_begin(void) {
 	if (!bridge_mutex_ready)
 		return false;
-	hal_mutex_lock(&bridge_mutex);
+	hal_s66_bridge_lock();
 	if (session_start())
 		return true;
 	hal_s66_bridge_end();
@@ -1185,7 +1192,7 @@ bool hal_s66_bridge_yield(uint32_t ms) {
 	hal_s66_bridge_end();
 	if (ms)
 		hal_msleep(ms);
-	hal_mutex_lock(&bridge_mutex);
+	hal_s66_bridge_lock();
 	return session_start();
 }
 

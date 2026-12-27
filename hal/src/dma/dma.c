@@ -5,6 +5,10 @@
  * last item raises the terminal-count interrupt. Both sides on AHB master 1, bursts of 4, as the
  * bsp's validated memory-to-memory tests use them.
  */
+#include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
 #include <errno.h>
 #include <stdint.h>
 
@@ -12,9 +16,15 @@
 #include <hal/os.h>
 #include <pmb887x.h>
 
-#define DMA_CH          2
+/* The stocks' channels for it. */
+#ifdef FW89_REGS_PMB8875
+#define DMA_CH  7
+#define DMA_IRQ VIC_DMAC_CH7_IRQ
+#else
+#define DMA_CH  2
+#define DMA_IRQ VIC_DMAC_CH2_IRQ
+#endif
 #define DMA_CHANNELS    8u
-#define DMA_IRQ         VIC_DMAC_CH2_IRQ
 #define DONE_TIMEOUT_MS 1000u
 #define MAX_ITEMS       4095u
 
@@ -75,9 +85,43 @@ void hal_dma_stop_all(void) {
 		DMAC_CH_CONFIG(ch) = 0;
 }
 
+/* A halted channel still sends what it has read (doc/hw/dma.md fact 6): 16 bytes, 20 us at the
+ * slowest panel's rate. A channel that keeps them longer isn't served any more. */
+#define HALT_POLLS 20000u
+
+uint32_t hal_dma_halt(void) {
+	uint32_t halted = 0;
+	for (unsigned ch = 0; ch < DMA_CHANNELS; ch++) {
+		if (!(DMAC_CH_CONFIG(ch) & DMAC_CH_CONFIG_ENABLE))
+			continue;
+		DMAC_CH_CONFIG(ch) |= DMAC_CH_CONFIG_HALT;
+		halted |= BIT(ch);
+	}
+	for (unsigned ch = 0; ch < DMA_CHANNELS; ch++)
+		for (unsigned n = 0; halted & BIT(ch) && DMAC_CH_CONFIG(ch) & DMAC_CH_CONFIG_ACTIVE; n++)
+			if (n == HALT_POLLS) {
+				DMAC_CH_CONFIG(ch) &= ~DMAC_CH_CONFIG_ENABLE;
+				halted &= ~BIT(ch);
+			}
+	return halted;
+}
+
+void hal_dma_resume(uint32_t halted) {
+	for (unsigned ch = 0; ch < DMA_CHANNELS; ch++)
+		if (halted & BIT(ch))
+			DMAC_CH_CONFIG(ch) &= ~DMAC_CH_CONFIG_HALT;
+}
+
 int hal_dma_init(void) {
 	if (initialized)
 		return 0;
+#ifdef FW89_REGS_PMB8875
+	/* As every SGOLD stock before its first use (doc/hw/sgold-s66-peripherals.md D3). */
+	hal_irqstate_t flags = hal_irq_save();
+	SCU_RST_REQ |= SCU_RST_REQ_DMA1;
+	SCU_RST_REQ &= ~SCU_RST_REQ_DMA1;
+	hal_irq_restore(flags);
+#endif
 	DMAC_CONFIG |= DMAC_CONFIG_ENABLE;
 	DMAC_CH_CONFIG(DMA_CH) = 0;
 	DMAC_TC_CLEAR = BIT(DMA_CH);
@@ -202,6 +246,7 @@ bool hal_dma_busy(void) {
 	return xfer.busy;
 }
 
+#ifndef FW89_REGS_PMB8875
 _Static_assert(MCI_DMA_RX_REQUEST == USART1_DMA_TX_REQUEST, "one line for both");
 
 /* Longer than USART1's driver keeps a frame that doesn't move (hal/src/usart/bt_uart.c). */
@@ -250,3 +295,4 @@ void hal_dma_usart1_tx_give(void) {
 	if (line.card)
 		hal_sem_post(&line.freed);
 }
+#endif

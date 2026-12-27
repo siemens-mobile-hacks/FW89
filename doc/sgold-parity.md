@@ -25,7 +25,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The END menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
-| **P4** Fast `memset` | yes | off in every SGOLD image (`Make.defs`) | measure on the S66; no reason is recorded |
 | Java on Jazelle | yes | software interpreter | |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
 | **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
@@ -62,8 +61,7 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | AAC encoder in the `codecs` package (recorded videos, Bluetooth) | yes | not built | with the camera and the microphone |
-| Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | |
-| Large copies and fills by the DMA controller (`ui/port/blend.c`) | from 2048 pixels on | the CPU copies; no SGOLD image uses the DMA controller | |
+| Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | the packages' saved layout has no room for it: it goes in together with a new one |
 
 **Power and accessories**
 

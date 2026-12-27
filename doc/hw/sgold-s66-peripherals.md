@@ -64,7 +64,7 @@ All times are guest times. Physical throughput remains unmeasured.
 
 ### First full frame
 
-1. A1130954 enables the controller at F3000030 with 1 during startup.
+1. A1130954 enables the controller at F3000030 with 1 during startup (reset first, D3 below).
    Channel 0 is separately active with peripheral F1300050. Channel 1
    carries the display traffic. The BSP assigns it VIC interrupt 37.
 2. After the panel commands, A100A308 drives GPIO25 (RS), GPIO26
@@ -122,7 +122,69 @@ Its 990 words fit 15 rows of 132 pixels. The preceding cursor commands
 were 0600 and 0702. There is no evidence here for odd pixel counts,
 unaligned source addresses or a programmable source stride.
 
-These observations cover the S66 only. The serial wire time applies to DMA too.
+### All 16 phones
+
+Every stock sends its frames this way. `tools/re/stock_frame.py` records each transfer with the
+accesses around it; 28 to 32 s of each stock in the emulator, no SIM. The M65's (v58) and SP65's stop
+in the emulator before their first display access; for them the code below was read instead.
+
+| # | Fact | Source |
+|---|---|---|
+| D1 | One sequence on every phone: TXFCON 0101, channel 1's source, F1B00020, next, control 14281FF0, configuration C900, DIF_DMAE 1, DIF_ISR 1, configuration C901. Nothing else is written to the DIF or the controller until the terminal count is cleared. | recordings of 14 stocks, 194 to 510 frames each |
+| D2 | The controller's set-up, the split into descriptors, the start and the acknowledgement are the same code in all 16 (table below), and so is the client table (S66 A0A63D60, 22 entries of eight bytes). | byte comparison, branches and literal loads masked |
+| D3 | **Before its first use the stock resets the controller:** SCU_RST_REQ (F4400018) bit 11 (DMA1) set, then cleared. The first channel allocated sets DMAC_CONFIG bit 0. | S66 A1130774, A1130780; A1130954 |
+| D4 | **Any pixel count and address goes by DMA.** Under 256 bytes: one descriptor with 16-bit source items. Otherwise a source that isn't a multiple of 4 starts with a descriptor of 16-bit items up to one, 32-bit descriptors of at most 4080 items follow, and one of 16-bit items ends an odd rest. | S66 A1130A68, A1546DE8, A1130E34 |
+| D5 | The terminal count's handler writes the channel's bit to DMAC_TC_CLEAR and the display's callback deselects the panel. Nothing reads DIF_CON or DIF_FSTAT in between. | S66 A15EF220; recordings |
+| D6 | **While a channel runs the idle wait divides the CPU by 2, not 4:** CGU_CON2 bits 12 and 9-8 are 1100, not 1300. The count of running channels is the word at 00088000. | S66 A14B78B0; CX75 A0093B64; the same pair of values in the other 14 |
+| D7 | An aborted channel has its enable bit cleared, then its halt bit; the DIF's part is DIF_DMAE = 0. | S66 A12BF45C, A0B30FB4 |
+
+| Phone | Set-up | Split | Start | Acknowledge | Idle values | Frame |
+|---|---|---|---|---|---|---|
+| S66 v34 | A1130764 | A1130E34 | A1131620 | A15EF220 | A14B78C8 | 28.59 ms |
+| S65 | A125BFAC | A125C67C | A125CE68 | A12B3518 | A12AE0BC | 28.59 ms |
+| SP65 | A1254F5C | A125562C | A1255E18 | A12ADA54 | A12A85FC | read only |
+| CX65 | A1239264 | A1239934 | A123A120 | A1278990 | A1273538 | 28.59 ms |
+| CX70 | A1167D30 | A1168400 | A1168BEC | A11AD8B4 | A125D13C | 28.59 ms |
+| M65 v58 | A1239B14 | A123A1E4 | A123A9D0 | A1279260 | A1273E04 | read only |
+| C65 v56 | A1156AA8 | A1157178 | A1157964 | A119F5EC | A119A190 | 41.60 ms |
+| C6V | A1002D00 | A10033D0 | A1003BBC | A135245C | A134D030 | 41.60 ms |
+| C72 | A116053C | A1160C0C | A11613FC | A11A6DFC | A009394C | 41.60 ms |
+| SL65 | A124210C | A12427DC | A1242FC8 | A1284230 | A127EDD8 | 31.20 ms |
+| C75 | A07E2E8C | A07E355C | A07E3D4C | A08932D0 | A009394C | 28.59 ms |
+| ME75 | A07E2B64 | A07E3234 | A07E3A24 | A0892840 | A0093950 | 28.59 ms |
+| CF75 | A07EA3B8 | A07EAA88 | A07EB278 | A0898340 | A0093950 | 37.81 ms |
+| CX75 v25 | A0A92328 | A0A929F8 | A0A931E8 | A0AD3684 | A0093B80 | 14.30 ms |
+| M75 | A0A914E4 | A0A91BB4 | A0A923A4 | A0AD2D30 | A0093B80 | 14.30 ms |
+| SK65 | A0977BE4 | A09782B4 | A0978AA0 | A09E69EC | A09E1594 | 28.59 ms |
+
+The accesses around a transfer that differ, in the order the stock makes them:
+
+| Phones | Before | After |
+|---|---|---|
+| S66 S65 CX65 CX70 SK65, C65 C6V C72 | GPIO26 and GPIO58 high, RS low, both low | GPIO26 and GPIO58 high |
+| SL65, CF75 | RS high, DIF_CON 4000, 4030, F4030, FC030 | GPIO26 and GPIO58 high, DIF_CON 4030, 74030, 7C030 |
+| C75 ME75 | RS high, DIF_CON as above | DIF_CON 4030, 74030, 7C030, then GPIO26 and GPIO58 high |
+| CX75 M75 | bridge word D000, RS high | RS low with the next bridge word |
+
+### FW89
+
+`hal/src/dif/sgold_display.c` starts the same sequence for every area the UI, a video or a game draws,
+and the thread that drew it sleeps or goes on meanwhile. `hal/src/dma/dma.c` resets and enables the
+controller (D3) and `hal_clock_wait()` keeps to D6. The differences from the stock:
+
+- The interrupt waits until the DIF's FIFO is empty and BSY is clear before it deselects the panel,
+  2 ms at most: the terminal count means that the last word is in the FIFO, not on the wire.
+- The idle wait looks at the controller's enable bits, not at a count: a wait that begins between a
+  channel's last item and its interrupt divides by 4 already.
+- The descriptors are in cached SDRAM, cleaned before the start; the stock's are in internal RAM.
+- Pixels outside the SDRAM (pictures in the flash) and areas narrower than their picture go by the CPU
+  through the same FIFO. A flash being programmed answers a DMA read with its status.
+- A transfer that hasn't ended after 100 ms is stopped as in D7, with the controller's and the DIF's
+  registers in the log (`display: DMA timeout`), and the UI draws the whole screen again. The stock
+  waits forever.
+- Around the change to or from 208 MHz, which reprograms the SDRAM's controller and which no stock has,
+  running channels are halted, and the change waits until none holds data.
+- The updater sends its pixels by the CPU.
 
 ## Switch-off
 

@@ -327,6 +327,12 @@ emu_tests() {
 			emu_test sgold-hang-c6v s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone c6v
 			emu_test sgold-hang-cx75 s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone cx75
 		fi
+		# The frames by DMA, one phone for each panel path (doc/hw/sgold-s66-peripherals.md)
+		for phone in s66 c65 sl65 c75 cx75; do
+			if opted sgold-frames-$phone; then
+				emu_test sgold-frames-$phone s66 '^(skipped|frames|PASS|FAIL)' test/emu/sgold_frames.py --no-build --phone $phone
+			fi
+		done
 		if opted sgold-console; then
 			emu_test sgold-console s66 '^(console|PASS|FAIL)' test/emu/sgold_console.py --no-build
 		fi
