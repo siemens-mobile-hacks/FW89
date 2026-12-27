@@ -2,6 +2,8 @@
 package java.io;
 
 public class ByteArrayOutputStream extends OutputStream {
+	protected byte[] buf;
+	protected int count;
 	public ByteArrayOutputStream() {}
 	public ByteArrayOutputStream(int size) {}
 	public void write(int b) {}
