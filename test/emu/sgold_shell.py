@@ -151,6 +151,19 @@ def wait(con, pattern, offset=0, timeout=20):
         time.sleep(0.025)
 
 
+def command(con, line, answer, timeout=30):
+    """The match of answer after "fw89 LINE" on con's console. Sent again if the console never showed it:
+    the accessory detection after a start or a charger's change takes the console's pins."""
+    start = len(con.text())
+    for last in (False, False, True):
+        run(*EMU, 'serial', con.name, '--send', f'\\rfw89 {line}\\r')
+        deadline = PhoneDeadline(con.name, 5)
+        while not (heard := f'fw89 {line}' in con.text()[start:]) and not deadline.expired():
+            time.sleep(.05)
+        if heard or last:
+            return wait(con, answer, start, timeout)
+
+
 def check_input(name, con, profile, total, artifacts):
     keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')

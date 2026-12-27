@@ -23,7 +23,7 @@ import time
 
 from sgold_charge import BATTERY, CHARGER, PHONES
 from sgold_flash import DEVICES
-from sgold_shell import Console, EMU, FAULT, ROOT, default_apps, monitor, phone_menu_key, require, run, wait
+from sgold_shell import command, Console, EMU, FAULT, ROOT, default_apps, monitor, phone_menu_key, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package, stock_map  # noqa: E402
@@ -54,15 +54,7 @@ class Run:
         return self.con.text()[start:]
 
     def command(self, line, answer, timeout=30):
-        start = len(self.text())
-        for last in (False, False, True):
-            run(*EMU, 'serial', self.name, '--send', f'\\rfw89 {line}\\r')
-            # The accessory detection after a start or a charger's change takes the console's pins.
-            deadline = emu.PhoneDeadline(self.name, 5)
-            while not (heard := f'fw89 {line}' in self.text(start)) and not deadline.expired():
-                time.sleep(.05)
-            if heard or last:
-                return wait(self.con, answer, start, timeout).group(0)
+        return command(self.con, line, answer, timeout).group(0)
 
     def key(self, key, shown=None, ms=100):
         start = len(self.text())
