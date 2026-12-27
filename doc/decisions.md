@@ -2072,3 +2072,9 @@ can't be tried without a phone. [camera.md](camera.md#sgold)
 holds HEVC, Theora, VP6 and AC-3, links to exactly one build of `ffmpeg`, and is opened only for a file that
 needs it. EL71, E71, S75 and S68 have both preinstalled; SGOLD phones get the second as a file beside the
 install files. The apps area needs the room more than most owners need those formats.
+
+## D216. The phone as a Bluetooth speaker: its own volume wins on connecting, and the last player gets the keys
+
+When a sender connects, the phone keeps its level and tells it to the sender, which would otherwise push
+the one it remembers; after that either side sets both. The play, next and previous keys go to whichever
+player sounded last: the sender from its first sound on, Music once a song is opened there.
