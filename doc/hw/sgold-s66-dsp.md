@@ -284,9 +284,29 @@ and frame code of the CX75 v25 decompile to the same.
   three times, where the stock restarts the phone.
 - No frame for 2 s ends the recording with an error, what was recorded stays; the stock waits for ever.
 - A filter of FW89's own on the C65, C72, C6V, SL65 and SK65, within 1 dB of the stock's.
+- The DSP runs the S66's patch stream on every phone (below).
 
 A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=…` (read back) and
 `microphone: N frames, … late, … lost` in the log.
+
+## The streams of the other stocks
+
+Each SGOLD stock loads one patch stream, found by its form (`tools/dsp_bundle.py`) and compared record by
+record. The first record is P:0000, 100 words, and all branch to 0020.
+
+| Bytes | SHA-256 | Stocks and place |
+|---|---|---|
+| 8000 | 693f539c6bd9… | C65 v56 A130BFCC, CX65 v50 A13B2552, CX70 v56 A13240DC, M65 v58 A13B2A1E, S65 v58 A13E9C50, SK65 v50 A0B58F30, SL65 v53 A13BA75E, SP65 A13E2A58 |
+| 8202 | 6f83d473ee65… | C72 v22 A1326650, C75 v24 A0C55030, CF75 v23 A0C5EF58, CX75 v25 A0D07080, M75 v25 A0D0533C, ME75 v22 A0C53600 |
+| 8118 | d4fcf754dfc9… | CX75 v13 |
+| 9192 | 63b53f6e21d9… | S66 v34 A11A8886, the one FW89 loads on every phone |
+| 9192 | fcda3e6aa12b… | C6V A1400F68 |
+
+They hook the ROM through the same table at P:0FE0. With the code's own addresses taken out, these
+hooks still differ: 584E and 58DB (the 8202 and 8118 streams), 5875 and 5877, the AMR coder and decoder (the
+same two), 5895, the interrupt entry, 58D3, the radio and interrupt service (the S66's and C6V's against the
+others), 58D4, the codec clock's sync (C6V). The 8202 stream has data at D:3A1D–3A1F that the others don't.
+What the differences do hasn't been read; recording, playback and call speech run through them.
 
 ## Stock MIDI
 
