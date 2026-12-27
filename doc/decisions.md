@@ -343,8 +343,8 @@ These limits hold for every image and every hardware test:
   update the user installs ends the RAM boot and writes more (D147).
 - **A RAM boot writes the PMIC only with values the stock writes for that PMIC identification,** and
   never charges. Every identification is accepted; values that differ by type come from one table.
-- **Protection bits:** on the S75's Spansion dies FW89 may clear a sector's volatile DYB, for the
-  stock's volumes at mount and for an apps sector, a sector of the crash log (EXIT, D101) or a
+- **Protection bits:** on the Spansion dies of the S75 and the CF75 FW89 may clear a sector's volatile
+  DYB, for the stock's volumes and FW89's disk at mount and for an apps sector, a sector of the crash log (EXIT, D101) or a
   sector an update writes (D147), only around each write to it (then set again).
   PPBs, lock registers, the password and the OTP are never written.
 - **A step whose worst case is worse than "take the battery out and the phone is as before"** is
