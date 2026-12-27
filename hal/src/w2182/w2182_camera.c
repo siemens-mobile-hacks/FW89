@@ -148,6 +148,16 @@ static int calibrate(void) {
 	return -ERANGE;
 }
 
+/* How the chip answers reads: the stock sets this once, before the clocks (doc/hw/w2182.md fact 20). */
+static int host_interface(void) {
+	static const enum hal_w2182_stage stages[] = {HAL_W2182_STAGE_CLK28, HAL_W2182_STAGE_CLK18,
+	        HAL_W2182_STAGE_CLK24, HAL_W2182_STAGE_IDX5};
+	int ret = 0;
+	for (unsigned i = 0; i < sizeof(stages) / sizeof(*stages) && !ret; i++)
+		ret = hal_w2182_stage(stages[i]);
+	return ret;
+}
+
 static int clocks(void) {
 	wr(0x8c, 0x08040040);
 	wr(0xb4, 0x5100016d);
@@ -186,15 +196,15 @@ static void check_memory(const char *when, bool write) {
 }
 
 static void log_registers(void) {
-	static const uint16_t regs[] = {0x84, 0x88, 0x8c, 0x98, 0x9c, 0x180, 0x18c, 0x190, 0x194, 0x198,
-	        0x19c, 0x1a0, 0x1b8, 0x1c4, 0x1cc, 0x1f4};
+	static const uint16_t regs[] = {0x18, 0x24, 0x28, 0x84, 0x88, 0x8c, 0x98, 0x9c, 0x180, 0x18c,
+	        0x190, 0x194, 0x198, 0x19c, 0x1a0, 0x1b8, 0x1c4, 0x1cc, 0x1f4};
 	hal_log(HAL_LOG_INFO, "camera: W2182 PLL %lx, counts %u and %u", (unsigned long)trim_result.pll,
 	        trim_result.high, trim_result.low);
 	/* A log line holds about 150 characters. */
 	for (unsigned i = 0; i < sizeof(regs) / sizeof(*regs); i += 8) {
 		char line[8 * 13 + 1];
 		size_t n = 0;
-		for (unsigned k = i; k < i + 8; k++)
+		for (unsigned k = i; k < i + 8 && k < sizeof(regs) / sizeof(*regs); k++)
 			n += (size_t)snprintf(
 			        line + n, sizeof(line) - n, " %x=%lx", regs[k], (unsigned long)rd(regs[k]));
 		hal_log(HAL_LOG_INFO, "camera: W2182%s", line);
@@ -260,7 +270,9 @@ int hal_camera_bridge_open(struct siecamera *c) {
 		hal_clk32_release();
 		return ret;
 	}
-	ret = clocks();
+	ret = host_interface();
+	if (!ret)
+		ret = clocks();
 	log_registers();
 	if (!ret) {
 		check_memory("at start", true);
