@@ -372,7 +372,7 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
    empty battery 2 s: each burst until then may be the one the battery collapses in, before anything is
    saved. In a call the detach goes out on the open channel and is answered well within that. If layer 1
    doesn't stop, powerd goes on after 2 s more. A restart does the same: the
-   reset comes with every window closed and the radio's supplies off, as in the stock
+   reset comes with every window closed, as in the stock
    ([hw/watchdog.md](hw/watchdog.md) fact 35).
 2. For powerd's own reasons, 1 s since step 1's event for the UI's shutdown screen.
 3. audiod stopped.
