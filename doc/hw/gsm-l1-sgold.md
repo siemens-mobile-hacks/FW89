@@ -453,6 +453,19 @@ emulator but has not been compared. The other phones' stocks have the same radio
 code as one of these ([above](#the-phones-stocks)); FW89 has not been compared with them in a trace.
 
 
+**A call.** `test/emu/sgold_gsmnet_rf.py` does the same on the Osmocom network of two cells: registration,
+a call to 1001, 40 s of talk in which the network turns the power down, the end, idle. On top of the above it
+compares the frames in which the phone sends, the ramp of each power level, and the supplies, clocks and pins
+of the radio from the start over the call to idle. S66v34 and S65v58 (HD155155), CX70v56 (PMB6270) and C75v24
+(HD155165BP): no difference without a reason in the tool's list, no burst in the idle frame of the call's
+multiframe in either firmware, no transmit window outside the channel's frames. The network needs a host that
+keeps up: on a loaded one the traced emulator falls behind the base station's clock, which then ends the cell
+("No more clock from transceiver", [../emu-gaps/2026-12-16-gsm-trx-clock-skew.md](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md)),
+and a run is repeated until one gets through.
+
+**Not compared**, on any phone: a handover, half rate, hopping, a timing advance other than 0. The emulator's
+transceiver is a model: what a real one sends has not been measured.
+
 The windows a run doesn't show are checked by `platform.test_l1_sgold_radio` against the stocks' ticks:
 the neighbour monitors and the packet channel's interference measurement. The packet channel's own
 program in the stock (S66v34 trace) is a call's with room for several slots:

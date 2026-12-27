@@ -130,23 +130,25 @@ def check_clock(trace, hung):
     then the two selectors; on again in the same order before the next command."""
     ops = [(m[1], int(m[2], 16), int(m[3], 16)) for m in map(ACCESS.search, trace.read_text(
         errors='replace').splitlines()) if m]
-    state, booted, stops, cuts, wakes, last = (2, 2), False, 0, 0, 0, []
+    state, booted, stops, cuts, wakes, last = (2, 2), False, 0, 0, 0, None
+    word = idle = False  # the pipe has IDLE; it was the last command sent
     order = {(2, 2): (1, 2), (1, 2): (1, 7), (1, 7): (2, 7), (2, 7): (2, 2)}
     for op in ops:
         kind, reg, value = op
         if reg != CGU_CON2:
             booted |= op[:2] == ('WRITE', COM_SET)
             require(state == (2, 2) or op[:2] != ('WRITE', COM_SET), 'a command to a stopped DSP')
-            last = [*last[-400:], op]
+            word = op == ('WRITE', PIPE0, 14) or (word and op[:2] != ('WRITE', PIPE0))
+            if op[:2] == ('WRITE', COM_SET):
+                idle, word = word and op[2] == 1, False
+            last = op
             continue
         new = (value >> 28, value & 7)
         if kind == 'READ' or new == state or not booted:
             continue
         require(new == order[state], f'DSP clock {state} -> {new}')
         if new == (1, 2):
-            idle = [i for i, o in enumerate(last) if o == ('WRITE', PIPE0, 14)]
-            tail = last[idle[-1]:] if idle else []
-            clean = ('WRITE', COM_SET, 1) in tail and tail[-1][:2] == ('READ', CGU_STAT) and not tail[-1][2] & 0x200
+            clean = idle and last[:2] == ('READ', CGU_STAT) and not last[2] & 0x200
             stops += clean
             cuts += not clean
         wakes += new == (2, 2)
@@ -214,6 +216,8 @@ def main():
                 phone.ended()
                 restarts += 1
 
+                # A layer 1 that searches finds the hang by its own commands.
+                phone.ask('radio off', r'radio: off 0')
                 at = phone.hang()
                 phone.play('/data/Sounds/W.wav', 1000)
                 phone.recovered(at, 'idle', 'IDLE')
