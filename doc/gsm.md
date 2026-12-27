@@ -787,6 +787,8 @@ still use the reserve up; a small request then fails as without it. Tests:
 - `telephony: fbsb 512 fn=1093 result=0 try=0 start=2506 tick=0 counter=10 late=1 count=0 reads=1
   pos=-1 sch=0000,0000 outcome=0` (debug): `result` 0 found, 1 not found, 2 bad SCH, 3 timeout.
   `reads` counts the frames until the SCH's result was there, 4 at most.
+  `late=1`: the SCH was let go, because the frame before it would have been too short; the next try has
+  it ([gsm-l1.md](hw/gsm-l1.md) fact 34).
   `result=3 try=1 start=0 counter=0 reads=0` on every try is a dead search, not a lost cell. Search
   lines come at most once a minute and sum up.
 - `telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13 blocks=63 …
