@@ -2038,11 +2038,15 @@ static bool names_package(const char *arg, const char *name) {
 }
 
 /* A .pkg89's manifest (its first member, stored: fw89pkg.py pkg): its "title" lines. The package
- * starts at offset AT of the file. *APP: whether it has a program or an app. */
-static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t len) {
+ * starts at offset AT of the file. *APP: whether it has a program or an app; *INSTALLED (if not NULL): its
+ * "size" line, or 0. */
+static bool pkg_title_at(
+        int fd, uint32_t start, bool *app, uint32_t *installed, char *out, size_t len) {
 	static char buf[1024];
 	ssize_t n = zip_file_at(fd, start, buf, sizeof(buf) - 1);
 	*app = false;
+	if (installed)
+		*installed = 0;
 	if (n < 30 || rd32((uint8_t *)buf) != 0x04034b50 || rd16((uint8_t *)buf + 8) != 0)
 		return false;
 	uint32_t size = rd32((uint8_t *)buf + 18), nl = rd16((uint8_t *)buf + 26),
@@ -2058,8 +2062,11 @@ static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t le
 		if (mf[i] == '\n' || mf[i] == '\r')
 			mf[i] = 0;
 	mf[size] = 0;
-	for (uint32_t i = 0; i < size; i += (uint32_t)strlen(mf + i) + 1)
+	for (uint32_t i = 0; i < size; i += (uint32_t)strlen(mf + i) + 1) {
 		*app |= !strncmp(mf + i, "elf=", 4) && ends_with(mf + i, ".elf");
+		if (installed && !strncmp(mf + i, "size=", 5))
+			*installed = (uint32_t)strtoul(mf + i + 5, NULL, 10);
+	}
 	const char *t = manifest_title(mf, size + 1);
 	if (t)
 		snprintf(out, len, "%s", t);
@@ -2068,14 +2075,14 @@ static bool pkg_title_at(int fd, uint32_t start, bool *app, char *out, size_t le
 
 static bool pkg_file_title(int fd, char *out, size_t len) {
 	bool app;
-	return pkg_title_at(fd, 0, &app, out, len);
+	return pkg_title_at(fd, 0, &app, NULL, out, len);
 }
 
 /* Whether the package at offset START has an app or a program; its title in OUT, if any. */
 static bool pkg_file_info(int fd, uint32_t start, char *out, size_t len) {
 	bool app;
 	out[0] = 0;
-	pkg_title_at(fd, start, &app, out, len);
+	pkg_title_at(fd, start, &app, NULL, out, len);
 	return app;
 }
 
@@ -2112,6 +2119,36 @@ static bool elf_file_title(int fd, char *out, size_t len) {
 		return t != NULL;
 	}
 	return false;
+}
+
+/* About what a module's file takes in the apps area (fw89pkg.py installed_size). */
+static uint32_t elf_file_size(int fd) {
+	uint8_t eh[52], sh[40];
+	if (zip_file_at(fd, 0, eh, sizeof(eh)) != sizeof(eh) || memcmp(eh, "\177ELF\1\1", 6))
+		return 0;
+	uint32_t shoff = rd32(eh + 32), shnum = rd16(eh + 48), size = 0;
+	for (uint32_t i = 1; i < shnum; i++) {
+		if (zip_file_at(fd, shoff + i * sizeof(sh), sh, sizeof(sh)) != sizeof(sh))
+			return 0;
+		if (rd32(sh + 8) & 2 /* SHF_ALLOC */ && rd32(sh + 4) != 8 /* SHT_NOBITS */)
+			size += rd32(sh + 20);
+	}
+	return ((size + APPSTORE_PAGE - 1) & ~(APPSTORE_PAGE - 1)) + APPSTORE_PAGE;
+}
+
+uint32_t fw89_store_needs(const char *path) {
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return 0;
+	uint32_t size;
+	char title[2];
+	bool app;
+	if (ends_with(path, ".pkg89"))
+		pkg_title_at(fd, 0, &app, &size, title, sizeof(title));
+	else
+		size = elf_file_size(fd);
+	close(fd);
+	return size;
 }
 
 int fw89_store_title(const char *what, char *out, size_t len) {
@@ -3358,6 +3395,11 @@ bool fw89_store_has(const char *name) {
 int fw89_store_find(const char *name) {
 	(void)name;
 	return -ENOENT;
+}
+
+uint32_t fw89_store_needs(const char *path) {
+	(void)path;
+	return 0;
 }
 
 int fw89_store_title(const char *what, char *out, size_t len) {

@@ -311,6 +311,12 @@ tables read-only. There is one address space: a module can still write any RAM.
 
 ## Installing, updating, uninstalling
 
+Files asks before it installs and shows the size, then the free space. The size is about what the package
+takes in the apps area, not its file's size: `fw89pkg.py` adds up what its modules load and writes it into
+the package manifest (`size=`, bytes; within about 1 % for the large packages), as the phone does when it
+packs an installed one. For a single `.elf` the phone reads it from the section headers
+(`fw89_store_needs()`). A package without the line shows the free space only.
+
 Files installs an `.elf`, `.so` or `.pkg89` on request, the terminal has `install`, `uninstall` and
 `packages`, and Settings → Apps lists everything with its sizes, state and dependencies. There is no
 signing and no permission question: install only packages you trust. Nothing installs from the card

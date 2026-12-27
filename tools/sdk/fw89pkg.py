@@ -64,6 +64,7 @@ KINDS = ('console', 'ui', 'library')
 RELOCS = {'NONE', 'ABS32', 'TARGET1', 'REL32', 'PC24', 'CALL', 'JUMP24', 'THM_CALL', 'V4BX'}
 STACK_MIN, STACK_MAX, STACK_DEFAULT = 4096, 1 << 20, 16384
 PACKAGE_FORMAT = '1'
+STORE_PAGE = 4096  # lib/appstore APPSTORE_PAGE
 MEMBER_MAX = 95  # bytes of a member's name (sdk/src/store.c PKG_MEMBER_MAX)
 TITLE_MAX = 95  # bytes of UTF-8
 PACKAGE_MAX = 8 << 20  # sdk/src/store.c PKG_MAX
@@ -473,6 +474,16 @@ def package_manifest(data):
     return out
 
 
+def installed_size(data, is_module):
+    """What a member takes in the apps area, about: its record's head, then what it loads."""
+    if is_module:
+        data_size = sum(s.size for s in elf32.Elf(data).sections
+                        if s.alloc and s.type != elf32.SHT_NOBITS)
+    else:
+        data_size = len(data)
+    return (1 + -(-data_size // STORE_PAGE)) * STORE_PAGE
+
+
 def retitle(data, titles):
     """The module DATA with TITLES in place of its own title records."""
     recs = [(k, v) for k, v in manifest_of(elf32.Elf(data)) if k != 'title']
@@ -509,9 +520,12 @@ def build_pkg(args, quiet=False):
     elif main:
         titles = titles_of(main[0])
     lines += [f'{k}={v}' for k, v in titles] + sdk_limits(args.sdk_min, args.sdk_max)
+    size_at = len(lines)
+    size = 0
     members = []
     for man, data in modules:
         member = man['name'] + extension(man)
+        size += installed_size(data, True)
         lines.append(f'elf={member}')
         members.append((member, data))
     for spec in args.res:
@@ -526,6 +540,10 @@ def build_pkg(args, quiet=False):
             raise Error(f'--res "{name}": the name is over {MEMBER_MAX - 6} bytes, which the phone refuses')
     if not members:
         raise Error('a package holds at least one module')
+    if args.res:
+        files = b''.join(data for name, data in members if name.startswith('share/'))
+        size += installed_size(files, False)
+    lines.insert(size_at, f'size={size}')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('manifest', '\n'.join(lines) + '\n', zipfile.ZIP_STORED)
@@ -545,7 +563,7 @@ def build_collection(args):
     lines = [f'fw89-package={PACKAGE_FORMAT}', f'name={args.name}', f'version={args.version}']
     lines += [f'{k}={v}' for k, v in title_records(args.title, 'package')]
     lines += sdk_limits(args.sdk_min, args.sdk_max)
-    members, libraries = {}, []
+    members, libraries, sizes = {}, [], []
     with tempfile.TemporaryDirectory() as t:
         for path in args.files:
             data = Path(path).read_bytes()
@@ -564,10 +582,13 @@ def build_collection(args):
             if man['name'] in members:
                 raise Error(f'two packages named {man["name"]}')
             members[man['name']] = data
+            sizes.append(int(man.get('size', 0)))
             if kinds == {'library'}:
                 libraries.append(man['name'])
     # Libraries first: an app's then links at once instead of waiting for them.
     members = dict(sorted(members.items(), key=lambda m: (m[0] not in libraries, m[0])))
+    if all(sizes):
+        lines.append(f'size={sum(sizes)}')
     lines += [f'pkg={name}.pkg89' for name in members]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:
@@ -597,6 +618,8 @@ def show_package(data, indent):
         for key in ('sdk-min', 'sdk-max'):
             if key in man:
                 print(f'{indent}  {key}: {man[key]}')
+        if 'size' in man:
+            print(f'{indent}  installed: about {int(man["size"]) // 1024} KiB')
         for member in man['elf']:
             print(f'{indent}  {member}:')
             show(elf32.Elf(z.read(member)), indent + '    ')

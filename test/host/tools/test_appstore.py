@@ -881,7 +881,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.testzip(), None)
             self.assertEqual(z.namelist(), ['manifest', 'hotprog.elf'])
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=hotprog\n'
-                             'version=1.0\nelf=hotprog.elf\n')
+                             'version=1.0\nsize=12288\nelf=hotprog.elf\n')
             self.assertEqual(z.read('hotprog.elf'), (self.tmp / 'e-hot.elf').read_bytes())
         for orig, again in ((self.relocs(), 'e-relocs.elf'), (hot, 'e-hot.elf'),
                             (textlib, 'e-textlib.elf')):
@@ -891,7 +891,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.namelist(), ['manifest', 'textlib.so', 'app1.elf',
                                             'share/motd.txt'])
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=app1\nversion=1.0'
-                             '\nelf=textlib.so\nelf=app1.elf\nres=motd.txt\n')
+                             '\nsize=24576\nelf=textlib.so\nelf=app1.elf\nres=motd.txt\n')
             self.assertEqual(z.read('share/motd.txt'), motd.read_bytes())
             self.same_module(app1.read_bytes(), z.read('app1.elf'))
             self.same_module(textlib.read_bytes(), z.read('textlib.so'))
@@ -994,7 +994,7 @@ class AppStore(unittest.TestCase):
             self.assertEqual(z.namelist(), ['manifest', *(f'{n}.pkg89' for n in names)])
             self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=all\nversion=1\n'
-                             'title=All of it\n' + ''.join(f'pkg={n}.pkg89\n' for n in names))
+                             f'title=All of it\nsize={8192 * len(names)}\n' + ''.join(f'pkg={n}.pkg89\n' for n in names))
             self.assertEqual(z.read('relocs.pkg89'), app.read_bytes())
         self.assertIn('package textlib 1.0', self.fw89pkg('info', out).stdout)
         sys.path.insert(0, str(ROOT / 'tools/appstore'))
@@ -1014,7 +1014,7 @@ class AppStore(unittest.TestCase):
                      '--sdk-max', '0.100', self.relocs())
         with zipfile.ZipFile(out) as z:
             self.assertEqual(z.read('manifest').decode(),
-                             head + 'sdk-min=0.71\nsdk-max=0.100\nelf=relocs.elf\n')
+                             head + 'sdk-min=0.71\nsdk-max=0.100\nsize=8192\nelf=relocs.elf\n')
         self.assertIn('sdk-max: 0.100', self.fw89pkg('info', out).stdout)
         self.fw89pkg('collect', '-o', both, '--name', 'all', '--version', '1', '--sdk-max', '0.89',
                      out)
@@ -1060,17 +1060,17 @@ class AppStore(unittest.TestCase):
         self.fw89pkg('pkg', '-o', pkg, '--name', 'titled', '--version', '1.0', textlib, app)
         with zipfile.ZipFile(pkg) as z:
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\nelf=textlib.so\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nsize=16384\nelf=textlib.so\nelf=titled.elf\n')
         mpkg = self.tmp / 'macro.pkg89'
         self.fw89pkg('pkg', '-o', mpkg, '--name', 'macro', '--version', '1.0', macro)
         with zipfile.ZipFile(mpkg) as z:
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=macro\n'
-                             'version=1.0\ntitle=Macro tool\nelf=macro.elf\n')
+                             'version=1.0\ntitle=Macro tool\nsize=8192\nelf=macro.elf\n')
         renamed = self.tmp / 'renamed.pkg89'
         self.fw89pkg('pkg', '-o', renamed, '--name', 'titled', '--version', '1.0',
                      '--title', 'Renamed', textlib, app)
         with zipfile.ZipFile(renamed) as z:
-            self.assertIn('\ntitle=Renamed\nelf=', z.read('manifest').decode())
+            self.assertIn('\ntitle=Renamed\nsize=', z.read('manifest').decode())
             (self.tmp / 'renamed-app.elf').write_bytes(z.read('titled.elf'))
         info = self.fw89pkg('info', self.tmp / 'renamed-app.elf').stdout
         self.assertIn('title: Renamed\n', info)
@@ -1091,9 +1091,9 @@ class AppStore(unittest.TestCase):
         with zipfile.ZipFile(self.tmp / 'e-titled.pkg89') as z:
             self.assertEqual(z.testzip(), None)
             self.assertEqual(z.read('manifest').decode(), 'fw89-package=1\nname=titled\n'
-                             'version=1.0\ntitle=Bundled app\nelf=textlib.so\nelf=titled.elf\n')
+                             'version=1.0\ntitle=Bundled app\nsize=16384\nelf=textlib.so\nelf=titled.elf\n')
         with zipfile.ZipFile(self.tmp / 'e-macro.pkg89') as z:
-            self.assertIn('\ntitle=Macro tool\nelf=macro.elf\n', z.read('manifest').decode())
+            self.assertRegex(z.read('manifest').decode(), r'\ntitle=Macro tool\nsize=\d+\nelf=macro.elf\n')
 
     def test_reemit_after_move_and_relink(self):
         """A module's .elf is the same after compaction moved its record and after a new core

@@ -994,13 +994,16 @@ static void package_chosen(fw89_screen *s, bool left) {
 
 void files_ask_install_package(fw89_screen *s, const char *path) {
 	struct files *f = files_of(s);
-	char meta[80], free_s[24], text[400], title[96];
-	uint32_t free_bytes, total;
+	char meta[80], needs_s[24], free_s[24], text[400], title[96];
+	uint32_t needs = fw89_store_needs(path), free_bytes, total;
 	if (path != f->dialog_path)
 		snprintf(f->dialog_path, sizeof(f->dialog_path), "%s", path);
 	fw89_store_space(&free_bytes, &total);
 	fw89_format_size(free_s, sizeof(free_s), free_bytes);
-	snprintf(meta, sizeof(meta), "%s %s", free_s, fw89_tr("files.apps_free"));
+	fw89_format_size(needs_s, sizeof(needs_s), needs);
+	const char *dot = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200 ? "·" : " · ";
+	snprintf(meta, sizeof(meta), "%s%s%s %s", needs ? needs_s : "", needs ? dot : "", free_s,
+	        fw89_tr("files.apps_free"));
 	struct fw89_dialog d = {.icon = FW89_ICON_SQUARES_FOUR,
 	        .tone = FW89_TONE_ACCENT,
 	        .title = fw89_tr("files.install_package_title"),

@@ -202,6 +202,8 @@ def check(a, base, name, ways):
                     logs.emu_ok('wait', name, '--seconds', 1)
                 viewer(phone, text, failures)
             if way:
+                # The report holds the log's end only: the SIM's start-up would push the mark out.
+                phone.wait_after(0, r'Done reading SIM card', 30)
                 # platform_hang_test() logs "mark-<way>" after this: only the report can have it.
                 phone.send('fw89 logs flush', r'logs: flush')
                 hang(phone, way, failures)

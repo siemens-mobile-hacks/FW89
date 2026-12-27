@@ -640,8 +640,13 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 	const struct appstore_module *res = res_of(s, p), *head = main_module(s, p);
 	const char *title = head ? appstore_title(head->manifest, head->manifest_len) : NULL;
 	unsigned titles = title ? 1 : 0;
-	uint32_t o = 0;
-	for (unsigned i = 0; i < 3 + titles + p->nmod + p->nfile; i++) {
+	uint32_t o = 0, size = res ? res->size : 0;
+	for (unsigned k = 0; k < p->nmod; k++) {
+		const struct appstore_module *m = appstore_find(s, p->mod[k]);
+		size += m ? m->size : 0;
+	}
+	unsigned lists = 3 + titles + 1;
+	for (unsigned i = 0; i < lists + p->nmod + p->nfile; i++) {
 		char line[APPSTORE_NAME_MAX + 128];
 		int n;
 		if (i == 0)
@@ -652,13 +657,14 @@ static uint32_t manifest_walk(const struct appstore *s, const struct appstore_pk
 			n = snprintf(line, sizeof(line), "version=%s\n", p->version);
 		else if (i < 3 + titles)
 			n = snprintf(line, sizeof(line), "title=%s\n", title);
-		else if (i < 3 + titles + p->nmod)
-			n = snprintf(line, sizeof(line), "elf=%s%s\n", p->mod[i - 3 - titles],
-			        p->ext[i - 3 - titles]);
+		else if (i < lists)
+			n = snprintf(line, sizeof(line), "size=%lu\n", (unsigned long)size);
+		else if (i < lists + p->nmod)
+			n = snprintf(line, sizeof(line), "elf=%s%s\n", p->mod[i - lists], p->ext[i - lists]);
 		else {
 			const uint8_t *bytes;
 			uint32_t l;
-			const char *name = appstore_resource_at(s, res, i - 3 - titles - p->nmod, &bytes, &l);
+			const char *name = appstore_resource_at(s, res, i - lists - p->nmod, &bytes, &l);
 			n = snprintf(line, sizeof(line), "res=%s\n", name ? name : "");
 		}
 		if (n < 0 || (size_t)n >= sizeof(line))

@@ -70,6 +70,9 @@ int fw89_store_item(int index, struct fw89_store_item *out);
  * module as fw89_store_uninstall names it, of an installed file under /app, or of a module's file or a
  * .pkg89 elsewhere (read from the file). 0, or -ENOENT for none: show the name then. */
 int fw89_store_title(const char *what, char *out, size_t len);
+/* About how much of the apps area the module or .pkg89 at PATH takes once installed, or 0: its
+ * package doesn't say. */
+uint32_t fw89_store_needs(const char *path);
 /* The index of NAME (a program, app or library), or -ENOENT. */
 int fw89_store_find(const char *name);
 /* NAME is installed. Without the ordered walk of fw89_store_find, so a screen can ask for every tile.
