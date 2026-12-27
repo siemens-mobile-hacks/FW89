@@ -189,6 +189,17 @@ int dsp_stream_walk(const struct dsp_stream *s, int (*fn)(const struct dsp_recor
 	return 0;
 }
 
+/* The headset's requests (test_sgold_headset.c). */
+static bool headset;
+uint16_t sgold_route_level[5] = {0x28, 0x4000, 0, 15, 4};
+int sgold_headset_play(bool on, bool midi) {
+	(void)midi;
+	headset = on;
+	return 0;
+}
+int sgold_headset_step(unsigned int step) { return step < 99 ? 0 : -EIO; }
+void sgold_headset_rings(bool rings) { (void)rings; }
+
 static void on_restart(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
 	(void)ctx;
 	assert(why == DSP_RESTART_TIMEOUTS);
@@ -224,6 +235,19 @@ static void test_player(void) {
 	sgold_ima_stats(&st);
 	assert(st.requests > 40 && st.empty >= 4 && st.empty < 50);
 	assert(sgold_ima_stop() == 0 && !dsp.playing && !dsp.speaker);
+}
+
+/* The same on the headset: its route is opened again, and the loudspeaker stays off. */
+static void test_headset(void) {
+	const unsigned int resets = dsp.resets;
+
+	sgold_audio_output(AUDIO_HEADSET, false);
+	assert(play(50) == 0 && headset && !dsp.speaker);
+	assert(dsp_debug_hang() == 0 || dsp.hung);
+	assert(play(30) == 0 && dsp.resets == resets + 1 && headset && !dsp.speaker);
+	assert(sgold_ima_stop() == 0 && !headset);
+	sgold_audio_output(AUDIO_SPEAKER, false);
+	assert(play(20) == 0 && dsp.speaker && !headset && sgold_ima_stop() == 0);
 }
 
 /* It answers, but has stopped asking. */
@@ -316,6 +340,7 @@ int main(void) {
 	test_start();
 	test_midi();
 	test_single();
+	test_headset();
 	test_dead();
 	puts("PASS");
 	return 0;

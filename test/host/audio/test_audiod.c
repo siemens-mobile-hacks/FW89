@@ -2363,11 +2363,18 @@ static void sink_local(void *ctx, bool on) {
 	__atomic_store_n(&sink_off, on, __ATOMIC_SEQ_CST);
 }
 
+static int ringing, started_ringing;
+static void sink_ringing(void *ctx, bool on) {
+	(void)ctx;
+	__atomic_store_n(&ringing, on, __ATOMIC_SEQ_CST);
+}
+
 static bool sink_returns(bool started) {
 	return !started && __atomic_load_n(&sink_back, __ATOMIC_SEQ_CST);
 }
 
 static int sink_start(void *ctx, unsigned rate, unsigned output, unsigned step) {
+	__atomic_store_n(&started_ringing, __atomic_load_n(&ringing, __ATOMIC_SEQ_CST), __ATOMIC_SEQ_CST);
 	__atomic_store_n(&sink_playing, sink_preferred() != 0, __ATOMIC_SEQ_CST);
 	return fakeout_ops.start(ctx, rate, output, step);
 }
@@ -2381,6 +2388,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	ops.start = sink_start;
 	ops.preferred_rate = sink_preferred;
 	ops.local = sink_local;
+	ops.ringing = sink_ringing;
 	ops.voice = voice_route;
 	ops.capture_start = mic_start;
 	ops.capture_read = mic_read;
@@ -3345,8 +3353,11 @@ static void test_ring_route(void) {
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, 0, CALL_MS), 0);
 	WAIT_UNTIL(fo.starts > starts && fo.running);
 	CHECK(__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	CHECK(__atomic_load_n(&started_ringing, __ATOMIC_SEQ_CST));
+	starts = fo.starts;
 	ring_off(ui, AUDIOD_RING_RESUME);
-	WAIT_UNTIL(fo.running);
+	WAIT_UNTIL(fo.starts > starts && fo.running);
+	CHECK(!__atomic_load_n(&started_ringing, __ATOMIC_SEQ_CST));
 	/* It goes while the alarm rings. */
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, alarm, CALL_MS), 0);
 	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);

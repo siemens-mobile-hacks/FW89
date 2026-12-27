@@ -4,13 +4,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <platform/audio_route.h>
+
 /* False on a phone whose loudspeaker's wiring no board describes: nothing can be heard there. */
 bool sgold_audio_has_speaker(void);
 /* The loudspeaker's volume steps, the stock's: the amplifier's code at each, 1.5 dB of attenuation a
  * code, the loudest last. Their number, 0 without a speaker. */
 unsigned int sgold_audio_steps(const uint8_t **gain);
-/* Takes step 0 (the quietest) to the last, for the next start or what plays. 0 or -EIO. */
+/* Takes step 0 (the quietest) to the last of the output's, for the next start or what plays. 0 or -EIO. */
 int sgold_audio_step(unsigned int step);
+
+/* The same of the wired headset, by the phone's stock routing script; 0 without one. */
+unsigned int sgold_headset_steps(const uint8_t **gain);
+/* Where the next start plays (AUDIO_SPEAKER, AUDIO_HEADSET), and whether it rings: the headset's sound then
+ * fades in, as the stocks protect the ear. */
+void sgold_audio_output(enum audio_output output, bool rings);
 
 /* After successful dsp_init(). One owner supplies complete
  * 16 kHz mono packets of 20 ms. Writes block when the queue is full.

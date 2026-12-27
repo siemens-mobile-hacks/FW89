@@ -101,6 +101,7 @@ static inline unsigned int audio_call_step(unsigned int level) {
 struct audio_tone {
 	int16_t param[2];
 	uint16_t rate; /* Hz */
+	uint8_t volume; /* percent */
 	bool in_call;
 };
 int audio_route_tone_open(enum audio_output output, unsigned int step, struct audio_tone *tone);
@@ -125,6 +126,9 @@ int audio_route_srt_gain_get(uint8_t *gain);
 int audio_route_srt_mono_get(uint8_t *mono);
 int audio_route_srt_gain_set(uint8_t gain);
 int audio_route_srt_mono_set(uint8_t mono);
+/* The ringer's gain at a volume step, mute for a step out of range. -ENOTSUP without a ringer: only the DSP
+ * plays tones on SGOLD. */
+int audio_route_srt_level(unsigned int step, uint8_t *gain);
 /* A ringer note in Hz, or silence for 0. */
 int audio_route_srt_ringer(unsigned int note);
 

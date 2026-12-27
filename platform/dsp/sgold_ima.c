@@ -239,15 +239,38 @@ int sgold_audio_irq(bool on) {
 	return 0;
 }
 
+static enum audio_output output;
+
+void sgold_audio_output(enum audio_output to, bool rings) {
+	output = to;
+	sgold_headset_rings(rings);
+}
+
+int sgold_output_open(bool midi) {
+	if (output == AUDIO_HEADSET)
+		return sgold_headset_play(true, midi);
+	CHECK(sgold_audio_setup(midi));
+	return hal_s66_speaker_rate(true, midi) ? 0 : -EIO;
+}
+
+int sgold_output_close(void) {
+	if (output == AUDIO_HEADSET)
+		return sgold_headset_play(false, false);
+	const int ret = idle();
+	const bool muted = hal_s66_speaker(false);
+
+	return ret < 0 ? ret : muted ? 0 : -EIO;
+}
+
 static int start(void) {
 	if (dsp_midi_running())
 		return -EBUSY;
 	CHECK(dsp_init()); /* a DSP that hung meanwhile */
 	CHECK(sgold_audio_irq(false));
-	int ret = sgold_audio_setup(false);
-	if (ret < 0 || !hal_s66_speaker(true)) {
-		idle();
-		return ret < 0 ? ret : -EIO;
+	int ret = sgold_output_open(false);
+	if (ret < 0) {
+		sgold_output_close();
+		return ret;
 	}
 	if (!revived) {
 		stats = (struct sgold_ima_stats){.low = UINT_MAX};
@@ -261,8 +284,7 @@ static int start(void) {
 	ret = clock_mode(OUTPUT, true);
 	if (ret < 0) {
 		clock_mode(OUTPUT, false);
-		idle();
-		hal_s66_speaker(false);
+		sgold_output_close();
 		return ret;
 	}
 	running = true;
@@ -297,14 +319,11 @@ int sgold_ima_stop(void) {
 	bool timeout = count || playing;
 	count = 0;
 	int ret = clock_mode(OUTPUT, false);
-	int reset = idle();
-	bool muted = hal_s66_speaker(false);
+	int closed = sgold_output_close();
 	if (ret < 0)
 		return ret;
-	if (reset < 0)
-		return reset;
-	if (!muted)
-		return -EIO;
+	if (closed < 0)
+		return closed;
 	return timeout ? -ETIMEDOUT : 0;
 }
 
@@ -339,11 +358,9 @@ static bool revive(uint32_t silent_ms) {
 	revived = true;
 	stats.requests += silent_ms / 20;
 	stats.empty += silent_ms / 20;
-	if (!restarted) {
+	if (!restarted)
 		clock_mode(OUTPUT, false);
-		idle();
-	}
-	hal_s66_speaker(false);
+	sgold_output_close();
 	return true;
 }
 
@@ -401,6 +418,11 @@ unsigned int sgold_audio_steps(const uint8_t **gain) {
 }
 
 int sgold_audio_step(unsigned int step) {
+	if (output == AUDIO_HEADSET) {
+		const int ret = sgold_headset_step(step);
+		sgold_midi_regain();
+		return ret;
+	}
 	return hal_sgold_speaker_step(step) ? 0 : -EIO;
 }
 

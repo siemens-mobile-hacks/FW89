@@ -85,10 +85,10 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
-	/* Optional: the synth's level for an output without volume steps (the S66 speaker), the
+	/* Optional: the synth's level for outputs with few volume steps (SGOLD's), the
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
-	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
+	int (*midi_gain)(void *ctx, unsigned int output, unsigned int step, uint16_t gain_q15);
 	/* An exclusive, connected call, or what changed about it; level 0 ends it. A route that fails
 	 * to open (-errno) is tried once more. */
 	int (*voice)(void *ctx, const struct player_voice *v);
@@ -140,6 +140,9 @@ struct player_out_ops {
 	/* With on, the output is the phone's own although a wireless sink is connected. Called while
 	 * nothing plays. */
 	void (*local)(void *ctx, bool on);
+	/* Optional: what starts from now on rings, a ringtone or an alarm, or no longer does. Called while
+	 * nothing plays. */
+	void (*ringing)(void *ctx, bool on);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };

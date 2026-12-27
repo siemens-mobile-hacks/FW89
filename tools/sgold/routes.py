@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The routes a call's sound takes on the SGOLD phones, from their stocks' audio routing scripts
-(doc/hw/audio-scripts.md "SGOLD").
+"""The routes of a call, of the wired headset and of tones on the SGOLD phones, from their stocks' audio routing
+scripts (doc/hw/audio-scripts.md "SGOLD").
 
     routes.py FULLFLASH...    what a build would take from these
 
 A build reads each phone's script from a fullflash of that phone, FW89_FULLFLASH_<PHONE> or any dump
-under the directories of FW89_SGOLD_DUMPS, and keeps the branches that a call's requests run
-(REQUESTS). platform/dsp/sgold_call.c interprets them. A phone without a dump gets the script of
+under the directories of FW89_SGOLD_DUMPS, and keeps the branches that the requests of
+sequences() run. platform/dsp/sgold_call.c interprets them. A phone without a dump gets the script of
 the closest phone that has one (LIKE); the build warns and the phone's log says so. The header is
 private data: it lives in build/ only."""
 import json
@@ -36,6 +36,16 @@ CALL = dict(DL_Dest=1, UL_Source=1, AudioMode=1)
 # the four volumes. Step 0 is silence, which no stock offers.
 REQUESTS = [dict(CALL, MMiOpt=opt, MicMute=mic, VolSpeech=volume)
             for opt in (0, 2) for mic in (0, 1) for volume in (1, 2, 3, 4)]
+# The headset (doc/hw/sgold-board-facts.md, "The headset"), mono and stereo: a song at 16 kHz and the synth
+# at 32, without and with the fade-in of a sound that rings (ASP), and its microphone.
+PLAYS = [dict(DL_Dest=3, WiredAcc=kind, AudioMode=3, DL_PCM0_S=3, MicMute=1, SMPCM0=rate, ASP=asp)
+         for kind in (7, 8) for rate in (3, 6) for asp in (0, 1)]
+RECORDS = [dict(UL_Source=2, WiredAcc=kind, AudioMode=5, VoiceMemo=1, MicMute=1, ASP=1) for kind in (7, 8)]
+# A tone without a call (doc/hw/srt.md fact G2), at the ear, on the loudspeaker and on either headset.
+TONES = [dict(AudioMode=4, MicMute=1, ASP=1, **place)
+         for place in (dict(DL_Dest=1, MMiOpt=0), dict(DL_Dest=1, MMiOpt=2),
+                       dict(DL_Dest=3, WiredAcc=7), dict(DL_Dest=3, WiredAcc=8))]
+HEADSET_GAIN = 0x53
 
 
 def selectors(request):
@@ -52,9 +62,38 @@ def run(script, sequence, sim=None):
     return out
 
 
-def sequences():
+def at_step(request, step):
+    """The player's volume; the stock's builder gives the call's the same, as far as it goes."""
+    return dict(request, VolPlayer=step, VolSpeech=min(step, 4))
+
+
+def steps(script):
+    """The volume steps the script has for the headset, 1 the quietest."""
+    count = 0
+    while count < 14:
+        try:
+            events = run(script, [('on', at_step(PLAYS[0], count + 1))])[0]
+        except scripts.ScriptError:
+            break
+        if not any(e[:2] == ('pmic', HEADSET_GAIN) and e[2] != 0xB9 for e in events):
+            break
+        count += 1
+    return range(1, count + 1)
+
+
+def sequences(script):
     for request in REQUESTS:
         yield [('on', request), *(('vol', dict(request, VolSpeech=v)) for v in (1, 2, 3, 4)), ('off', request)]
+    every = steps(script)
+    for request in PLAYS:
+        for step in every:
+            yield [('on', at_step(request, step)), *(('vol', at_step(request, v)) for v in every),
+                   ('off', at_step(request, step))]
+    for request in RECORDS:
+        yield [('on', request), ('off', request)]
+    for request in TONES:
+        for step in (1, 2, 3, 4):
+            yield [('on', at_step(request, step)), ('off', at_step(request, step))]
 
 
 class _Recorder(scripts.Sim):
@@ -91,10 +130,10 @@ def _template_words(script, cmd):
 
 
 def reduce(script):
-    """The script's words with nothing but what REQUESTS need, every other branch left out."""
+    """The script's words with nothing but what sequences() needs, every other branch left out."""
     sim = _Recorder(script, [])
     sim.used = {}
-    for sequence in sequences():
+    for sequence in sequences(script):
         run(script, sequence, sim)
     first = min(script.w(at) for at in script.entries.values())
     head = min(first, 0x17 if 'vol' in script.entries else 0x16)
@@ -127,7 +166,7 @@ def reduce(script):
         words[at] = moved[script.w(at)]
     small = scripts.Script(words, script.offset, len(words), selectors=script.selectors,
                            entries=script.entries, scaling=script.scaling, type=script.type)
-    for sequence in sequences():
+    for sequence in sequences(script):
         if run(small, sequence) != run(script, sequence):
             raise ValueError('the reduced script does not do the same')
     return words
@@ -194,8 +233,8 @@ def warning(source):
     others = [f'{phone.upper()} (from the {whose.upper()})' for phone, whose in source.items() if phone != whose]
     if not others:
         return None
-    return ('WARNING: a call\'s sound on these phones follows another phone\'s stock: ' + ', '.join(others) +
-            '. Set FW89_FULLFLASH_<PHONE> to a stock backup of each, or FW89_SGOLD_DUMPS to a directory with '
+    return ('WARNING: the sound of calls, tones and the headset on these phones follows another phone\'s stock: '
+            + ', '.join(others) + '. Set FW89_FULLFLASH_<PHONE> to a stock backup of each, or FW89_SGOLD_DUMPS to a directory with '
             'them (doc/hw/audio-scripts.md)')
 
 

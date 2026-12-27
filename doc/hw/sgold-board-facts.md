@@ -160,12 +160,26 @@ From each phone's own routing script by `tools/re/stock_headset.py`; the selecto
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 44 | **The route.** Melodies, songs and MIDI go to the headset by the loudspeaker's request with DL_Dest Wire instead of Speaker, and WiredAcc HsetSt or HsetMono. The reset is the same. The DSP's chain has no filter 612F and record 6015 carries 2000 instead of 1000; the limiters stay. PMIC, after the reset, at 16 kHz: 5B 72, 5C 72, 5A 03, 59 30, 52 72, 55 03, 43 22, then the gain in **53**. Others: C75 and ME75 52 10, 55 61, 56 01, 43 02; CF75 43 02; CX75 and M75 5B 7A, 43 00 then 02, and 52 **70** for a stereo headset, 52 72 and 43 20 then 02 for a mono one. Everywhere else both headsets have one route | all 16 | `stock_headset.py`; recordings below | from stock data; verified (emulator) per the table |
+| 44 | **The route.** Melodies, songs and MIDI go to the headset by the loudspeaker's request with DL_Dest Wire instead of Speaker, and WiredAcc HsetSt or HsetMono. The reset is the same. The DSP's chain has no filter 612F and record 6015 carries 2000 instead of 1000; the limiters stay. Command 2A sends 0 (MicMute MuteOff) like the loudspeaker's. PMIC, after the reset, at 16 kHz: 5B 72, 5C 72, 5A 03, 59 30, 52 72, 55 03, 43 22, then the gain in **53**. Others: C75 and ME75 52 10, 55 61, 56 01, 43 02; CF75 43 02; CX75 and M75 5B 7A, 43 00 then 02, and 52 **70** for a stereo headset, 52 72 and 43 20 then 02 for a mono one. Everywhere else both headsets have one route. All DSP commands are the script's too: 24 to 26 on pipe 1, then the player's own start, 25 on pipe 2 with word 3 = 3 | all 16 | `stock_headset.py`; recordings below, and `sgold_call_trace.py --headset` for the DSP on the S66, C65 and CX75 | from stock data; verified (emulator) per the table |
 | 45 | **Volume steps**, register 53, by VolPlayer, both headsets: **A2 9E 9A 96** on 14 phones, **B0 to 96 in steps of 2** (14 steps) on the CX75 and M75; step 0 is B9 (mute). Command 28 gives the level 4000 on every phone, the C6V included. So the loudest is 96 everywhere | all 16 | `stock_headset.py` | from stock data; the recorded steps verified (emulator) |
 | 46 | **What goes there.** The start melody at step 2 (the CX75's at 8, the M75's at 5), tones at 8 kHz and MIDI at 32 kHz. **A key's click stays on the loudspeaker** (44, 46, 42) | per the table | recordings | verified (emulator) |
+| 46a | **The fade-in for the ear** (selector ASP ON) adds records 39 and 3B to the DSP's chain and nothing in the PMIC. The caller asks for it, word +14 of its request. The S66's start melody has it, the C65's and CX75's don't. The CX75 also has a timer that puts it on for application sounds started right after a call (`AuMa_StartASPAfterVC` A02D6020, `AuMa_SetAspForHandle` A02D6100) and off again (`AuMa_ReconfigureHandlesForAsp` A02D6180). **Not clear from the stocks read so far:** whether each phone's ringtone asks for it | s66, c65, cx75 | s66 v34 `audio_routing_selectors_build` A0BC8B34; cx75 v25; recordings | verified (emulator) for the start melodies; the callers from stock code |
 | 47 | **The headset's microphone** is UL_Source ExtMic, the request builder's device 7. Against the phone's own (fact 38): 49 44, 4A 00, 4C 0C then CC, nothing in 48; the DSP's chain has another filter 0108 and a gain 0015 of 2000, and no gate. The gains are the same on all 16; 5B and commands 2C and 25 follow the phone as in fact 38 | all 16 | `audio_routing_selectors_build` s66 v34 A0BC8B34; `stock_headset.py` | from stock code and data |
 | 48 | **Both at once** (DL_Dest Spk+Wr, the builder's device 8): 50 and 53 are set, both with their own step's gain | all 16 | A0BC8B34; the scripts | from stock data |
 | 49 | **The CX75 and M75 decode MP3 and AAC in another chip**, an Epson "SACC" with a firmware the stock loads (`sddsacc_*`, `phddsacc_*`). Its sound reaches the PMIC at up to 48 kHz (DL_PCM0_S MP3-AAC, 59 70 and 80) without the DSP. No other stock has a route above 32 kHz, and what the DSP plays from a file is 16 kHz mono at most | cx75, m75 | cx75 v25 `phddsacc_cmd_start_mp3` A0A8A328, `sddsacc_mp3_start` A08DC284; the scripts | from stock code and data |
+
+**FW89** runs the phone's own script for all of it (`platform/dsp/sgold_headset.c`): a song at 16 kHz mono, the
+synth at 32 kHz, a volume change and the microphone are the script's requests, and the trace of each is
+compared with the script by `test/emu/sgold_headset.py`. What it decides itself:
+
+- **What rings fades in** (fact 46a): ringtones, alarms and message tones have ASP on, on every phone,
+  because they come unasked; music has it off.
+- **Volume:** the last of audiod's 15 steps are the script's own; below its quietest the rest is digital, as on
+  the loudspeaker.
+- **The recorder at 16 kHz** has the script's route with the converter and its line at 16 kHz (59 bits 0 and 1,
+  words 5 and 7 of command 25) and record 0108 made for that rate. The DSP's words end at 1, so the
+  S66's is 1.3 dB quieter than at 8 kHz.
+- **The CF75** plays on a stereo headset too, which its stock refuses.
 
 Recorded: the stock started in the emulator with the headset plugged in; each time it switched sound to the
 headset, all its PMIC writes, reset included, were those of one request of its script (`stock_headset.py --run`).

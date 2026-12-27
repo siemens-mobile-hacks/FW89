@@ -67,6 +67,7 @@ static struct {
 	volatile unsigned int off_left; /* voices-off frames still to go out */
 	volatile unsigned int missed; /* requests that found no frame */
 	uint16_t gain;
+	enum audio_output output;
 	uint32_t restarts; /* dsp_restart_count() at the start */
 	int bank_err; /* 1: not looked for yet */
 	struct dsp_midi_bank bank;
@@ -201,9 +202,12 @@ static int download(void) {
 }
 
 static int gain_locked(void) {
-	uint32_t level = (uint32_t)midi.gain * fw89_board()->speaker_level;
+	uint16_t w[5] = {0x28, fw89_board()->speaker_level, 0, 5, 5};
 
-	return sgold_transfer(SGOLD_PIPE_CONFIG, (const uint16_t[]){0x28, (uint16_t)((level + 16384) >> 15), 0, 5, 5}, 5);
+	if (midi.output == AUDIO_HEADSET)
+		memcpy(w, sgold_route_level, sizeof(w));
+	w[1] = (uint16_t)(((uint32_t)midi.gain * w[1] + 16384) >> 15);
+	return sgold_transfer(SGOLD_PIPE_CONFIG, w, 5);
 }
 
 /* Back to idle after a failed start or at the stop: the PCM player's stop. */
@@ -212,10 +216,9 @@ static int close_output(void) {
 	midi.started = false;
 	hal_dsp_flags_clear(MIDI_FLAG);
 	int ret = sgold_audio_clock(SGOLD_PIPE_OUTPUT, false, true);
-	int idle = sgold_audio_idle();
-	bool muted = hal_s66_speaker(false);
+	int closed = sgold_output_close();
 
-	return ret < 0 ? ret : idle < 0 ? idle : muted ? 0 : -EIO;
+	return ret < 0 ? ret : closed;
 }
 
 static int start_locked(const uint16_t *frame) {
@@ -237,9 +240,7 @@ static int start_locked(const uint16_t *frame) {
 		return ret;
 	midi.running = true;
 	midi.restarts = dsp_restart_count();
-	ret = sgold_audio_setup(true);
-	if (ret == 0 && !hal_s66_speaker_rate(true, true))
-		ret = -EIO;
+	ret = sgold_output_open(true);
 	if (ret == 0)
 		ret = sgold_audio_irq(true);
 	if (ret == 0)
@@ -318,9 +319,8 @@ int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t
 	int ret;
 
 	(void)volume;
-	if (output != AUDIO_SPEAKER)
-		return -ENOTSUP;
 	midi_init();
+	midi.output = output;
 	if ((ret = dsp_midi_bank(&bank)) < 0)
 		return ret;
 	LOCKED(start_locked(frame));
@@ -330,7 +330,7 @@ int dsp_midi_write(const uint16_t *frame) {
 	LOCKED(!midi.running || !midi.started ? -EINVAL : queue_frame(frame));
 }
 
-/* The speaker route has no volume steps: audiod's level comes as a gain. */
+/* The output's steps are sgold_audio_step()'s; the rest of audiod's level comes as a gain. */
 int dsp_midi_volume(unsigned int step) {
 	(void)step;
 	return 0;
@@ -339,6 +339,14 @@ int dsp_midi_volume(unsigned int step) {
 int sgold_midi_gain(uint16_t gain_q15) {
 	LOCKED((midi.gain = gain_q15,
 	        midi.running && midi.started ? gain_locked() : 0));
+}
+
+void sgold_midi_regain(void) {
+	midi_init();
+	hal_mutex_lock(&midi.lock);
+	if (midi.running && midi.started && midi.gain != GAIN_UNITY)
+		gain_locked();
+	hal_mutex_unlock(&midi.lock);
 }
 
 int dsp_midi_stop(void) {

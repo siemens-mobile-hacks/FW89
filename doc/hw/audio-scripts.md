@@ -296,8 +296,8 @@ and SL65 v53, each on the Osmocom network; loudspeaker on the S66; levels, mute 
 CF75 and ME75; levels on the SK65. The stocks of the C6V, C72, CX70, M65, M75 and SP65 haven't been traced in a
 call: for them the script itself, read from their dumps, is the proof.
 
-**FW89.** `tools/sgold/routes.py` takes from the user's own dumps, at build time, the branches that a call uses
-of each phone's script, 889 to 1060 words a phone; nothing of them is in the repository.
+**FW89.** `tools/sgold/routes.py` takes from the user's own dumps, at build time, the branches that a call and the
+headset use of each phone's script, 1394 to 1739 words a phone; nothing of them is in the repository.
 `platform/audio/route_script.c` runs them (`platform/dsp/sgold_call.c`). Every request of every phone gives the
 same commands in C as in `audio_scripts.py` (`test/host/tools/test_sgold_routes.py`). A phone whose dump the
 build doesn't have gets the script of the nearest phone (`LIKE` in `routes.py`), the build warns, and the log says
@@ -308,7 +308,12 @@ build doesn't have gets the script of the nearest phone (`LIKE` in `routes.py`),
 - A recording ends when the call connects, before the route opens. Its stop sets the converter back
   from 16 kHz (59 = 00), and all 16 scripts write 59 = 00 and the I2S line's words 1010 (8 kHz) in a call's "on".
   The route switches the microphone itself and doesn't use `hal_sgold_microphone()`.
-- The headset isn't supported on SGOLD (its detection is [sgold-parity.md](../sgold-parity.md)'s).
+- With a headset in, a call is on the earpiece.
+
+**The headset.** `platform/dsp/sgold_headset.c` makes the script's requests for a song, the synth, a volume
+change and the headset's microphone; the facts and what FW89 decides itself are in
+[sgold-board-facts.md](sgold-board-facts.md#the-headset). `sgold_call_trace.py --headset` finds them in a trace,
+the stocks' start melodies (S66 v34, C65 v56, CX75 v25) and FW89's sound alike.
 
 ### Oracle
 

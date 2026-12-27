@@ -41,7 +41,7 @@
 
 static uint16_t ring[PCM_BLOCKS * PCM_WORDS];
 static uint64_t times[PCM_BLOCKS];
-static bool attached, hooked;
+static bool attached, hooked, headset;
 static uint16_t stock_hook;
 static uint16_t taken; /* of the DSP's count of frames */
 static unsigned int place;
@@ -115,6 +115,15 @@ static void widen(uint16_t words[5]) {
 	words[2] = (uint16_t)((int64_t)n[2] * 32768 / top);
 	words[3] = (uint16_t)((int64_t)d[2] * 32768 / d[0]);
 	words[4] = (uint16_t)((int64_t)n[0] * 32768 / top);
+}
+
+void sgold_mic_widen(uint16_t *words) {
+	if (words[0] == 0x2b && (words[2] & 0xff) == 0x08) {
+		widen(words + 3);
+		widen(words + 8);
+	} else if (words[0] == 0x25 && words[1] == 0x0c) {
+		words[5] = words[7] = 0x1020;
+	}
 }
 
 /* A record's header has its number in the chain in bits 8-12. */
@@ -259,12 +268,14 @@ int mic_port_route(unsigned int rate, enum audio_output input) {
 	const struct fw89_board *b = fw89_board();
 	const bool wide = rate == DSP_MIC_WIDE;
 
-	(void)input;
+	headset = input == AUDIO_HEADSET;
 	if (!attached) {
 		CHECK(hal_dsp_irq_attach(3, request, NULL));
 		attached = true;
 	}
 	hal_dsp_irq_enable(3, true);
+	if (headset)
+		return sgold_headset_record(true, wide);
 	CHECK(sgold_audio_reset());
 	CHECK(sgold_audio_scale());
 	CHECK(SEND(CONFIG, 0x2b, 1, 1));
@@ -294,10 +305,11 @@ void mic_port_stop(bool command) {
 	if (command)
 		SEND(OUTPUT, 0x19, 0);
 	unhook();
-	int ret = sgold_audio_reset();
+	int ret = headset ? sgold_headset_record(false, false) : sgold_audio_reset();
 	hal_dsp_irq_enable(3, false);
 	hal_dsp_flags_clear(READY);
-	hal_sgold_microphone(false, false);
+	if (!headset)
+		hal_sgold_microphone(false, false);
 	struct dsp_mic_stats st;
 	dsp_mic_get_stats(&st);
 	hal_log(HAL_LOG_INFO, "microphone: %s %u Hz, %u frames, %u late, %u lost, %u..%u us apart, off %d",

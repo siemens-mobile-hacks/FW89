@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A call's sound on the SGOLD phones: the requests of the phone's own stock routing script
- * (doc/hw/audio-scripts.md "SGOLD", "A call"), which the build takes from its fullflash
- * (tools/sgold/routes.py). An answered call, the loudspeaker and the microphone's switch are each
+ * The SGOLD phone's own stock routing script (doc/hw/audio-scripts.md "SGOLD"), which the build takes
+ * from its fullflash (tools/sgold/routes.py): its requests for the headset (sgold_headset.c) and a
+ * call's sound. An answered call, the loudspeaker and the microphone's switch are each
  * one "on" with other selectors, another volume is the script's volume request, the end "off".
  */
 #include <errno.h>
@@ -45,8 +45,15 @@ static const struct route *find(const char *phone) {
 	return NULL;
 }
 
+uint16_t sgold_route_level[5], sgold_route_generator[2];
+static bool wide; /* sgold_route_request()'s */
+static hal_mutex_t lock; /* a tone's thread sends its notes into a call's route */
+static struct audio_call now;
+
 static int op_pmic(void *ctx, uint8_t reg, uint8_t value) {
 	(void)ctx;
+	if (wide && reg == 0x59)
+		value |= 0x03;
 	return hal_sgold_route_write(reg, value) ? 0 : -EIO;
 }
 
@@ -55,7 +62,8 @@ static int op_supply(void *ctx, bool on) {
 	return hal_sgold_route_supply(on) ? 0 : -EIO;
 }
 
-#define DSET_SCAL 41
+#define DSET_LEVEL 40
+#define DSET_SCAL  41
 
 static int op_dsp(void *ctx, unsigned int pipe, uint16_t id, const uint16_t *words, size_t n) {
 	uint16_t w[RS_DSP_MAX + 1] = {id};
@@ -64,6 +72,10 @@ static int op_dsp(void *ctx, unsigned int pipe, uint16_t id, const uint16_t *wor
 	if (id == DSET_SCAL)
 		return sgold_audio_scale();
 	memcpy(w + 1, words, n * sizeof(*words));
+	if (id == DSET_LEVEL)
+		memcpy(sgold_route_level, w, sizeof(sgold_route_level));
+	if (wide)
+		sgold_mic_widen(w);
 	return sgold_transfer(1u << pipe, w, n + 1);
 }
 
@@ -83,6 +95,14 @@ static int op_ext(void *ctx, unsigned int op, unsigned int value) {
 
 static void op_note(void *ctx, const char *what, unsigned int a, unsigned int b) {
 	(void)ctx;
+	if (!strcmp(what, "store21")) {
+		sgold_route_generator[0] = (uint16_t)a;
+		sgold_route_generator[1] = (uint16_t)b;
+		return;
+	}
+	/* The recorder's words, 7FFF and five zeros on all phones: sgold_mic.c's start has them. */
+	if (!strcmp(what, "store23") && a == 0x7fff && !b)
+		return;
 	hal_log(HAL_LOG_WARN, "audio: routing script: %s %x %x", what, a, b);
 }
 
@@ -101,16 +121,50 @@ static int init(void) {
 		return 0;
 	const struct route *r = find(phone);
 	if (!r || rs_script_check(fw89_routes + r->at, r->words) < 0) {
-		hal_log(HAL_LOG_ERR, "audio: no routing script for the %s: calls have no sound", phone);
+		hal_log(HAL_LOG_ERR, "audio: no routing script for the %s: no sound in calls and the headset", phone);
 		return r ? -EBADMSG : -ENOENT;
 	}
 	const bool own = strncmp(r->phone, r->from, sizeof(r->from)) == 0;
 	hal_log(own ? HAL_LOG_INFO : HAL_LOG_WARN,
-	        "audio: calls by the routing script of %s%.6s's stock, %u words",
+	        "audio: calls and headset by the routing script of %s%.6s's stock, %u words",
 	        own ? "this phone's, the " : "ANOTHER phone, not this one's: the ", r->from, r->words);
 	rs_init(&rs, fw89_routes + r->at, r->words, &ops, NULL, none);
+	hal_mutex_init(&lock);
 	script = r;
 	return 0;
+}
+
+int sgold_route_request(unsigned int entry, uint8_t *sel, bool wide_mic, const char *what) {
+	int ret = init();
+
+	if (ret < 0)
+		return ret;
+	hal_mutex_lock(&lock);
+	wide = wide_mic;
+	/* The players and the recorder write registers of their own between two requests. */
+	ret = hal_sgold_route_begin(rs.shadow) ? rs_request(&rs, entry, sel, RS_ASP_GIVEN) : -EIO;
+	if (entry == RS_OFF)
+		hal_sgold_route_end();
+	hal_mutex_unlock(&lock);
+	hal_sgold_route_log(what, ret);
+	return ret;
+}
+
+int sgold_route_command(const uint16_t *words, size_t n) {
+	hal_mutex_lock(&lock);
+	const int ret = sgold_transfer(SGOLD_PIPE_CONFIG, words, n);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+bool sgold_call_on(void) {
+	return now.level != 0;
+}
+
+int sgold_route_simulate(uint8_t *sel, const struct rs_ops *with, void *ctx) {
+	const int ret = init();
+
+	return ret < 0 ? ret : rs_simulate(&rs, RS_ON, sel, RS_ASP_GIVEN, with, ctx);
 }
 
 static int request(unsigned int entry, const struct audio_call *c) {
@@ -123,27 +177,22 @@ static int request(unsigned int entry, const struct audio_call *c) {
 	        [RS_SG_VOL_SPEECH - 1] = (uint8_t)c->level,
 	};
 	char what[64];
-	/* The players and the recorder write registers of their own between two calls. */
-	int ret = hal_sgold_route_begin(rs.shadow) ? rs_request(&rs, entry, sel, RS_ASP_GIVEN) : -EIO;
 
-	if (entry == RS_OFF)
-		hal_sgold_route_end();
 	snprintf(what, sizeof(what), "audio: call %s, %s, level %u%s",
 	        entry == RS_ON    ? "route"
 	        : entry == RS_OFF ? "over"
 	                          : "volume",
 	        c->output == AUDIO_SPEAKER ? "loudspeaker" : "earpiece", c->level,
 	        c->muted ? ", muted" : "");
-	hal_sgold_route_log(what, ret);
-	return ret;
+	return sgold_route_request(entry, sel, false, what);
 }
 
 unsigned int audio_route_call_default(void) {
 	return 3; /* the stocks start at 4 (S65, S66) or 2 (SK65, CX75) */
 }
 
+/* Only audiod's output thread calls this. */
 int audio_route_call(const struct audio_call *call) {
-	static struct audio_call now; /* only audiod's output thread calls this */
 	struct audio_call next = *call;
 	int ret;
 
@@ -151,12 +200,11 @@ int audio_route_call(const struct audio_call *call) {
 		next.level = AUDIO_CALL_LEVELS_SGOLD;
 	if (!now.level && !next.level)
 		return 0;
-	if (next.level && next.output == AUDIO_HEADSET)
-		return -ENOTSUP;
+	/* No headset in calls yet: better on the earpiece than nowhere. */
+	if (next.output == AUDIO_HEADSET)
+		next.output = AUDIO_EARPIECE;
 	if (next.level && (sgold_ima_running() || dsp_midi_running()))
 		return -EBUSY;
-	if ((ret = init()) < 0)
-		return ret;
 	if (!next.level) {
 		ret = request(RS_OFF, &now);
 		now.level = 0;
