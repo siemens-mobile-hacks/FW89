@@ -74,7 +74,8 @@ def check(a, flash, out):
     press(phone, '7', rb'developer/developer\+dialog')
     before, start = len(PMIC_WRITE.findall(trace(phone))), phone.size()
     phone.key('soft_left')
-    need(phone.wait(re.compile(rb'developer: crash now'), start, 30), 'no crash asked for')
+    # By the address it writes to: the app's own last line can still be in the console's queue.
+    need(phone.wait(re.compile(rb'Data abort\. PC: \w+ FAR: 30000000'), start, 30), 'no crash asked for')
     m = need(phone.wait(re.compile(rf'(?:{WRITTEN}|{NOT_WRITTEN})'.encode()), start, 60),
              'no line about the report')
     print('crash-now:', m.group(0).decode(errors='replace'), flush=True)
