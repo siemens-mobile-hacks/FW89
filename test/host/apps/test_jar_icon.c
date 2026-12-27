@@ -32,6 +32,16 @@ void fw89_picture_close(struct fw89_picture *p) {
 	(void)p;
 }
 
+int jar_icons_get(const char *path, uint32_t stamp, unsigned box, uint16_t **px, uint16_t *w,
+        uint16_t *h) {
+	(void)path, (void)stamp, (void)box, (void)px, (void)w, (void)h;
+	return -ENOENT;
+}
+
+int jar_icons_read(const char *path, unsigned box, uint16_t **px, uint16_t *w, uint16_t *h) {
+	return jar_icon(path, NULL, box, px, w, h);
+}
+
 void fw89_list_refresh(fw89_screen *s) {
 	(void)s;
 }
@@ -76,7 +86,7 @@ static int icon_of(uint16_t method, uint32_t csize) {
 	if (fd < 0 || write(fd, jar, sizeof(jar)) != (ssize_t)sizeof(jar))
 		return 1;
 	close(fd);
-	int err = jar_icon(path, NULL, 36, 0, &px, &w, &h);
+	int err = jar_icon(path, NULL, 36, &px, &w, &h);
 	unlink(path);
 	return err;
 }
@@ -128,8 +138,8 @@ static void test_held_read(void) {
 
 int main(void) {
 	test_held_read();
-	CHECK(icon_of(8, 5000) < 0); /* the data ends early */
-	CHECK(icon_of(0, 5000) < 0);
+	CHECK(icon_of(8, 5000) == -ENOENT); /* the data ends early */
+	CHECK(icon_of(0, 5000) == -ENOENT);
 	CHECK(icon_of(8, 4) < 0); /* it does not inflate */
 	return check_result("test_jar_icon");
 }

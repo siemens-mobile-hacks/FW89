@@ -11,6 +11,7 @@
 #include <hal/rtc.h>
 #include <hal/sccu.h>
 #include <platform/exitlog.h>
+#include <platform/pmic.h>
 
 /* The stock's turn-off texts by reason (doc/hw/exit-crashlog.md fact 7, pmic.md fact 6). */
 static const char *const g_turnoff[] = {
@@ -74,6 +75,35 @@ void exitlog_turnoff(struct siesexit_exit *e, uint8_t reason, uint32_t time) {
 void exitlog_turnoff_mark(struct siesexit_exit *e, uint32_t mark) {
 	if (mark)
 		snprintf((char *)e->context, sizeof(e->context), MARK_FIELD "%08lx", (unsigned long)mark);
+}
+
+/* The mark in a turn-off's record, 0 without one. */
+static uint32_t turnoff_mark(const struct siesexit_exit *e) {
+	char hex[9] = "";
+
+	if (memcmp(e->context, MARK_FIELD, sizeof(MARK_FIELD) - 1))
+		return 0;
+	memcpy(hex, e->context + sizeof(MARK_FIELD) - 1, 8);
+	return (uint32_t)strtoul(hex, NULL, 16);
+}
+
+bool exitlog_turnoff_fault(const struct siesexit_exit *e) {
+	const uint32_t mark = turnoff_mark(e);
+
+	switch (e->code) {
+		case PMIC_TURNOFF_UNDERVOLTAGE_REG3:
+		case PMIC_TURNOFF_UNDERVOLTAGE_REG2A:
+		case PMIC_TURNOFF_UNDERVOLTAGE_REG1:
+		case PMIC_TURNOFF_WATCHDOG_MIN:
+		case PMIC_TURNOFF_WATCHDOG_MAX:
+		case PMIC_TURNOFF_OVERVOLTAGE_VBATT:
+			return true;
+		case PMIC_TURNOFF_NO_REASON:
+		case PMIC_TURNOFF_UNDERVOLTAGE_VBATT:
+			return false;
+		default:
+			return mark >> 24 == HAL_RTC_MARK_ID && (mark >> 21 & 7u) != HAL_RTC_MARK_OFF;
+	}
 }
 
 const char *exitlog_mark_text(uint32_t mark, char *buf, size_t size) {
@@ -525,12 +555,19 @@ int exitlog_boot_finish(siesexit_flash *f, struct siesexit_scan *s,
 int exitlog_newest(siesexit_flash *f, uint32_t *offs, unsigned max) {
 	struct siesexit_walk w;
 	struct siesexit_rec r;
+	struct siesexit_exit e;
+	uint16_t seq;
 	unsigned n = 0;
 	int ret;
 
 	siesexit_walk_init(&w, siesexit_capacity(f));
 	while ((ret = siesexit_walk_next(f, &w, &r)) > 0) {
 		if (r.kind != SIESEXIT_KIND_EXIT || r.len != SIESEXIT_EXIT_LEN || !whole(&r) || !max)
+			continue;
+		ret = siesexit_read_exit(f, r.off, &e, &seq);
+		if (ret == SIESEXIT_ERR_IO)
+			return ret;
+		if (ret == 0 && e.type == SIESEXIT_TYPE_TURNOFF && !exitlog_turnoff_fault(&e))
 			continue;
 		if (n < max)
 			n++;
@@ -668,10 +705,9 @@ int exitlog_text(siesexit_flash *f, uint32_t off, char *buf, size_t size) {
 	/* A turn-off is recorded once the phone is on again. */
 	add(&t, "%s\n", turnoff ? " (next start)" : "");
 	add_firmware(f, off, &t);
-	if (turnoff && !memcmp(e.context, MARK_FIELD, sizeof(MARK_FIELD) - 1)) {
-		char hex[9] = "", words[EXITLOG_MARK_TEXT];
-		memcpy(hex, e.context + sizeof(MARK_FIELD) - 1, 8);
-		add(&t, "before it: %s\n", exitlog_mark_text((uint32_t)strtoul(hex, NULL, 16), words, sizeof(words)));
+	if (turnoff && turnoff_mark(&e)) {
+		char words[EXITLOG_MARK_TEXT];
+		add(&t, "before it: %s\n", exitlog_mark_text(turnoff_mark(&e), words, sizeof(words)));
 	}
 	if (!turnoff) {
 		add(&t, "addr=%08lx id=%u cpsr=%08lx\n", (unsigned long)e.address, e.cep_id,

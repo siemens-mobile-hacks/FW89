@@ -892,7 +892,9 @@ static const struct {
 #if defined(FW89_DEBUG) && defined(FW89_DIRECT_CAMERA)
         {"camera-dump", camera_cmd, false},
         {"camera-bench", camera_cmd, false},
-        {"camera-record", camera_cmd, false},
+#endif
+#if defined(FW89_DEBUG) && defined(FW89_HAS_CAMERA)
+        {"camera-record", camera_record_cmd, false},
 #endif
         {"ffbench", ff_bench_cmd, false},
         {"audio", audio_cmd, false},

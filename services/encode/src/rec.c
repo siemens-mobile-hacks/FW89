@@ -20,7 +20,7 @@ struct enc_rec {
 	size_t pending_len;
 	bool pending_key;
 	uint64_t pending_ticks;
-	bool started;
+	bool started, cut;
 	uint64_t t0, last_key;
 	uint32_t sequence;
 	int64_t fed; /* samples a channel given to the sound's frames, from the codec's start */
@@ -156,6 +156,10 @@ static int write_pending(struct enc_rec *r, uint64_t end_ticks) {
 	return ret;
 }
 
+void enc_rec_cut(struct enc_rec *r) {
+	r->cut = true;
+}
+
 int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_us) {
 	if (im->width != r->c.width || im->height != r->c.height)
 		return -EINVAL;
@@ -184,7 +188,7 @@ int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_
 		vs.key = key;
 	} else
 		for (;;) {
-			n = enc_m4v_vop(r->m4v, im, (uint32_t)((t_us - r->t0) / 1000u), key, qp,
+			n = enc_m4v_vop(r->m4v, im, (uint32_t)((t_us - r->t0) / 1000u), key || r->cut, qp,
 			        r->vop[slot], r->vop_cap, &vs);
 			if (n != -ENOSPC || qp == 31)
 				break;
@@ -193,7 +197,10 @@ int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_
 		}
 	if (n < 0)
 		return (int)n;
-	key = vs.key; /* a VOP coded again after -ENOSPC is an I-VOP */
+	/* A VOP coded again after -ENOSPC is an I-VOP. A cut's stays inside its fragment: a series of
+	   zoom steps would write and sync one for each. */
+	key = vs.key && (key || !r->cut);
+	r->cut = false;
 	uint64_t now = ticks(r, t_us);
 	int ret = write_pending(r, now);
 	if (ret)

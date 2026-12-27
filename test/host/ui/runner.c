@@ -27,6 +27,7 @@
  *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
+ *   inbox ...            (host) what a Bluetooth device sends (inbox.c)
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui pictures open FILE")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
@@ -354,6 +355,7 @@ static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
+__attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
 
 void runner_note(const char *text) {
 	pthread_mutex_lock(&tel_lock);
@@ -1434,6 +1436,10 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "inbox") && ac >= 2 && inbox_command) {
+			if (!inbox_command(ac, av))
+				fail(walk, lineno, "unknown inbox line");
+			advance(300);
 		} else if (!strcmp(av[0], "phone") && phone_command) {
 			if (!phone_command(ac, av)) {
 				fail(walk, lineno, "unknown phone line");

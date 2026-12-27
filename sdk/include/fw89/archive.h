@@ -17,5 +17,7 @@ typedef bool (*fw89_archive_cancel)(void *ctx);
 int fw89_archive_read(const char *path, const char *dest, int index, fw89_archive_visit visit,
         fw89_archive_cancel cancel, void *ctx);
 
-/* Create path.zip from one file or directory tree. Fails if path.zip exists. */
+/* Create path.zip from one file or directory tree. Fails if path.zip exists. Several entries of
+ * one directory go into the archive that the first line of path names, the directory (with its
+ * "/") on the second line and an entry on each one after it (SDK 0.93). */
 int fw89_archive_zip(const char *path, fw89_archive_cancel cancel, void *ctx);

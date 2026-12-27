@@ -48,6 +48,57 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
 | Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
 
+**Sound**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Microphone | 16 kHz; a headset's | 8 kHz, the most the 0602 records (AMR); the phone's own only | the headset's with its route |
+| Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
+| SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
+| DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
+| Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
+
+**Camera and video**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| AAC encoder in the `codecs` package (recorded videos, Bluetooth) | yes | not built | with the camera and the microphone |
+| Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | |
+| Large copies and fills by the DMA controller (`ui/port/blend.c`) | from 2048 pixels on | the CPU copies; no SGOLD image uses the DMA controller | |
+
+**Power and accessories**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | release images | no | |
+| Panel in standby while the screen is off | yes | the light goes off, the panel stays on | the stock's commands for each panel |
+| Start by an alarm: only the alarm, the rest after a yes | yes | a normal start that rings | |
+| Light dimmed at a low battery (`display_backlight_scale`) | the stock's percentages | no | |
+| Flashlight | EL71, S75 | none (`display_torch_available()`) | does a phone's stock light one |
+| `fw89 power-info`, `power`, `crash-beep`, `restart`, `audio lines` | yes | no | |
+
+**Bluetooth and storage**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Settings → Storage → Format memory card | yes | no | the card's write path |
+| Shell in the release image (NSH, for SSH) | yes | debug image only | with P3 |
+| `fw89 bt`, `flash-refuse`, `rww` | yes | no | |
+
+**Telephony**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Settings → Phone, Developer (release), the cell monitor | yes | no | layer 1 |
+| Apps store, network time | yes | no: nothing to reach a network with | GPRS or Bluetooth PAN |
+| Call tones: ringing, busy, waiting, failed | yes | no | layer 1; the tone generator is under *Sound* |
+
+**Tests**
+
+| Item | SGOLD2 | SGOLD | To do |
+|---|---|---|---|
+| Emulator tests of the apps: Files, player, video, Java, organizer, T9, menu, themes | EL71, S75 | `sgold-full` opens every app; Files and Java's MIDI have a test | the same scripts take `s66` where they don't depend on the console |
+
 ## Reduced on purpose in the SGOLD RAM image
 
 The RAM image must fit code and data into 8 MiB. It leaves out Java

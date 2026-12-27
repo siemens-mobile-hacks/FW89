@@ -235,7 +235,7 @@ def exercise(name, flash, ram=None):
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: powerd 0',
-                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
+                       'sgold: DSP mask 0602 accepted 20 records, branch 0020, stream 63b53f6e', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
         # The test's explicit 3900 mV through this phone's EELITE calibration, above the low

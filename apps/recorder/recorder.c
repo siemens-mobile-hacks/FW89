@@ -60,6 +60,7 @@ static struct {
 	struct entry *e;
 	unsigned n, cap;
 	bool mounted;
+	bool amr; /* the phone's DSP records AMR frames, which then are the only format */
 	char target[PATH_MAX_LEN]; /* of the options, the delete question and the rename editor */
 	bool target_card;
 
@@ -97,6 +98,8 @@ static void stamp(char *buf, size_t len, uint64_t ms) {
 
 /* The format of the next recording. */
 static enum wav_format chosen_format(void) {
+	if (g.amr)
+		return WAV_AMR;
 	return g.st && fw89_settings_get_int(g.st, KEY_FORMAT) == WAV_IMA ? WAV_IMA : WAV_PCM;
 }
 
@@ -128,11 +131,16 @@ static void clear(void) {
 	g.n = g.cap = 0;
 }
 
+static bool recording(const char *name) {
+	const char *ext = fw89_path_ext(name);
+	return !strcasecmp(ext, "wav") || !strcasecmp(ext, "amr");
+}
+
 static void collect(bool card) {
 	DIR *d = opendir(folder(card));
 	struct dirent *e;
 	while (d && (e = readdir(d))) {
-		if (e->d_name[0] == '.' || strcasecmp(fw89_path_ext(e->d_name), "wav"))
+		if (e->d_name[0] == '.' || !recording(e->d_name))
 			continue;
 		if (g.n == g.cap) {
 			unsigned cap = g.cap ? g.cap * 2 : 16;
@@ -151,7 +159,7 @@ static void collect(bool card) {
 		closedir(d);
 }
 
-/* Names begin with the date, so the last name is the newest recording. Without ".wav", or
+/* Names begin with the date, so the last name is the newest recording. Without the extension, or
    "14.41 (2).wav" would come before "14.41.wav". */
 static int newest(const void *a, const void *b) {
 	const struct entry *x = a, *y = b;
@@ -212,14 +220,18 @@ static void *record(void *arg) {
 		if (n < 0)
 			err = (int)n;
 		else if (n > 0)
-			err = wav_put(&g.wav, pcm, (unsigned)n, t);
+			err = g.wav.format == WAV_AMR ? wav_put_amr(&g.wav, pcm, t)
+			                              : wav_put(&g.wav, pcm, (unsigned)n, t);
 		else if (stop)
 			break;
-		if (!err && g.wav.bytes - g.wav.synced >= (uint64_t)wav_bytes_s(g.wav.format) *
+		if (!err && g.wav.bytes + g.wav.used - g.wav.synced >= (uint64_t)wav_bytes_s(g.wav.format) *
 		                                                  (g.wav.synced ? SYNC_S : SYNC_FIRST_S))
 			err = wav_sync(&g.wav);
 		atomic_store(&g.ms, wav_ms(&g.wav));
 	}
+	/* At a switch-off the reply to audiod's end of the microphone is the file being safe. */
+	if (err == -ESHUTDOWN)
+		wav_sync(&g.wav);
 	g.result = err;
 	atomic_store(&g.done, true);
 	return NULL;
@@ -229,7 +241,8 @@ static void on_tick(void *ctx);
 
 /* Starts the microphone and the thread on the open file. */
 static int run(void) {
-	int err = fw89_audio_capture_start(WAV_RATE, BUFFER_MS, &g.mic);
+	int err = fw89_audio_capture_start(
+	        g.wav.format == WAV_AMR ? FW89_CAPTURE_AMR : WAV_RATE, BUFFER_MS, &g.mic);
 	if (err)
 		return err;
 	wav_pause(&g.wav);
@@ -281,7 +294,8 @@ static int save(int err) {
 	else if (g.on_card && !g.wav.synced && (err || why || r))
 		strcpy(g.leftover, g.path);
 	g.state = IDLE;
-	return err ? err : why ? why : r;
+	err = err ? err : why ? why : r;
+	return err || g.wav.bytes ? err : -ENODATA;
 }
 
 /* Back to the list, saying what ended the recording: err, or the text why if not NULL. */
@@ -293,6 +307,8 @@ static void finish(const char *why, int err) {
 	reload(g.path);
 	if (why)
 		fw89_error(why);
+	else if (err == -ESHUTDOWN) /* the screen says so */
+		return;
 	else if (err == -EINTR) /* a dialog would cover the call */
 		fw89_toast(fw89_tr("recorder.call"), FW89_ICON_MICROPHONE_STAGE);
 	else if (err == -ENOSPC)
@@ -331,7 +347,7 @@ static void start_error(int err) {
 }
 
 /* A new file named by the clock in the drive's folder: its descriptor, or a negative errno. */
-static int new_file(void) {
+static int new_file(enum wav_format format) {
 	struct fw89_datetime t;
 	if (mkdir(folder(g.on_card), 0777) != 0 && errno != EEXIST)
 		return -errno;
@@ -340,8 +356,8 @@ static int new_file(void) {
 		char more[8] = "";
 		if (i > 1)
 			snprintf(more, sizeof(more), " (%d)", i);
-		snprintf(g.path, sizeof(g.path), "%s/%04d-%02d-%02d %02d.%02d%s.wav", folder(g.on_card),
-		        t.year, t.mon, t.mday, t.hour, t.min, more);
+		snprintf(g.path, sizeof(g.path), "%s/%04d-%02d-%02d %02d.%02d%s.%s", folder(g.on_card),
+		        t.year, t.mon, t.mday, t.hour, t.min, more, format == WAV_AMR ? "amr" : "wav");
 		int fd = open(g.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
 		if (fd >= 0 || errno != EEXIST)
 			return fd >= 0 ? fd : -errno;
@@ -357,7 +373,7 @@ static void start(void) {
 	g.on_card = card_in();
 	const enum wav_format format = chosen_format();
 	uint64_t limit = room(g.on_card);
-	int fd = limit < (uint64_t)LEAST_S * wav_bytes_s(format) ? -ENOSPC : new_file();
+	int fd = limit < (uint64_t)LEAST_S * wav_bytes_s(format) ? -ENOSPC : new_file(format);
 	if (fd < 0) {
 		start_error(fd);
 		return;
@@ -513,13 +529,14 @@ static void activate(fw89_screen *s, unsigned i) {
 static bool renamed(fw89_screen *s, const char *text, const char **why) {
 	(void)s;
 	char name[256], to[PATH_MAX_LEN];
-	bool wav = !strcasecmp(fw89_path_ext(text), "wav");
+	const char *ext = g.target + strlen(g.target) - 4;
+	bool same = !strcasecmp(fw89_path_ext(text), ext + 1);
 	size_t max = g.target_card ? 255 : FW89_NAME_MAX_DATA;
 	if (text[0] == '.' || !text[0]) {
-		*why = fw89_tr(!text[0] || !strcasecmp(text, ".wav") ? "files.name_empty" : "files.name_bad");
+		*why = fw89_tr(!text[0] || !strcasecmp(text, ext) ? "files.name_empty" : "files.name_bad");
 		return false;
 	}
-	if (snprintf(name, sizeof(name), "%s%s", text, wav ? "" : ".wav") >= (int)sizeof(name) ||
+	if (snprintf(name, sizeof(name), "%s%s", text, same ? "" : ext) >= (int)sizeof(name) ||
 	        fw89_name_units(name) > max) {
 		*why = fw89_tr("files.name_long");
 		return false;
@@ -616,9 +633,9 @@ static bool list_key(fw89_screen *s, const struct fw89_key *k) {
 	        fw89_tr("files.delete"), fw89_tr("recorder.quality")};
 	struct entry *e = focused();
 	if (e && entry_path(e, g.target, sizeof(g.target)))
-		fw89_sheet(s, fw89_tr("ui.options"), items, 4, 0, option);
+		fw89_sheet(s, fw89_tr("ui.options"), items, g.amr ? 3 : 4, 0, option);
 	else if (!e)
-		fw89_sheet(s, fw89_tr("ui.options"), none, 2, 0, new_chosen);
+		fw89_sheet(s, fw89_tr("ui.options"), none, g.amr ? 1 : 2, 0, new_chosen);
 	return true;
 }
 
@@ -656,6 +673,7 @@ static int create(fw89_app *app) {
 	memset(&g, 0, sizeof(g));
 	g.app = app;
 	g.mounted = card_in();
+	g.amr = !fw89_audio_capture_start(FW89_CAPTURE_AMR, 0, NULL);
 	g.st = fw89_settings_open(&settings); /* NULL: the default */
 	g.list = fw89_screen_push(app, &list_def, NULL);
 	if (!g.list) {

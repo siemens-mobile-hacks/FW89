@@ -1088,18 +1088,35 @@ static void home_build(fw89_screen *s) {
 	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
 }
 
+static int start_background(struct fw89_app *a) {
+	if (a->running)
+		return 0;
+	int err = a->def->create == ui_package_create ? load_package(a) : 0;
+	if (err < 0)
+		return err;
+	a->running = true;
+	a->used = ++use_seq;
+	err = a->def->create(a);
+	if (err >= 0 && a->top)
+		return 0;
+	close_app(a);
+	return err < 0 ? err : -EINVAL;
+}
+
 /* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
    apps"), so that it shows in the switcher. */
 static void music_background(void) {
 	struct fw89_app *a = app_by_id("music");
-	if (!a || a->running)
-		return;
-	if (a->def->create == ui_package_create && load_package(a) < 0)
-		return;
-	a->running = true;
-	a->used = ++use_seq;
-	if (a->def->create(a) < 0 || !a->top)
-		close_app(a);
+	if (a)
+		(void)start_background(a);
+}
+
+int ui_app_background(const char *id) {
+	struct fw89_app *a = app_by_id(id);
+	int err = a ? start_background(a) : -ENOENT;
+	/* What is in front stays the switcher's first card. */
+	(fg ? fg : &idle_card)->used = ++use_seq;
+	return err;
 }
 
 /* Play or pause; toast: outside the Music app a toast confirms it. */

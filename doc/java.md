@@ -879,6 +879,16 @@ share them, wherever they are. `java_data_path()` names those files; uninstallin
 (`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
 stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
 
+**Installing** from Files is `apps/files/jarinst.c`, a job on the thread of the file operations
+(`fop_start_work`), with the questions in `install.c`. `jar_suite()` reads the name, vendor and
+version, and refuses a jar whose entries don't lie in the file or that has no `MIDlet-1` (nor a
+`Main-Class` in its `.jad`). `jars_walk()` finds the installed program of the same name and vendor;
+the manifest is read only of jars whose `.jad` doesn't name another program. The new files are
+written as `<name>.jar.new` and `<name>.jad.new`, which no list shows, and synced; then the old ones
+are renamed to `<name> (2)`, the new ones get their names, the `.jar` last, and the old ones are
+deleted. An error undoes the renames. After a power cut between them the next installation gives the
+old program its name back first.
+
 Each row leads with the suite's own icon (`sdk/src/jar_icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`
 is dropped, and a name without an exact match is looked up ignoring case. The picture is decoded in
@@ -886,11 +896,47 @@ memory (up to 256 KiB, any format of `fw89/picture.h`) to the one-line row's pic
 the S75 and 30 on the EL71; one of up to half that size is grown by whole pixels. A jar without a
 usable icon shows a cup.
 
-Only the rows on screen ask for their icon. A thread below the UI's priority decodes them, newest
-request first. The 96 shown last stay in RAM while the app runs, each until its jar or `.jad`
-changes. There is no cache on flash (`apps/apps/icon.c`): a game-sized
-jar takes about 20 ms, so writing one would cost more than it saves. `fw89 apps icons` prints each
-jar's time, and `fw89 apps wait` waits for the list and its icons.
+Only the rows on screen ask for their icon (`apps/apps/icon.c`). One that is kept (below) is in the
+first frame. A thread below the UI's priority decodes the others, newest request first, and they
+replace the cup when they are done. The 96 shown last stay in RAM while the app runs, each until its
+jar or `.jad` changes. `fw89 apps icons` prints each jar's time, about 20 ms for a game-sized one, and
+`fw89 apps wait` waits for the list and its icons.
+
+### The icons are kept
+
+Decoding is quick, but a cup that turns into the icon is seen each time. The decoded icons are
+therefore in one file, `/data/fw89var/cache/java-icons.bin` (`sdk/src/jar_icons.c`), for Apps and for
+the main menu, Speed dial and Settings (`ui/theme/java_icons.c`).
+
+- **An icon belongs to** the jar's path, its stamp (size and time of the jar and its `.jad`, which may
+  name the icon) and the side of the square it was made for. Another stamp is another icon: a new or
+  changed jar shows the cup first. A jar without a usable icon is kept as such, so that it isn't tried
+  each time. A passing error (no memory, a read error, the card pulled) isn't kept, nor what was
+  decoded within 4 s of the jar's or `.jad`'s time, as they could change again with the same stamp.
+- **The pixels** are RGB565 with 8 bits of alpha, 3 bytes each. Apps blends them over the row's
+  colour, so another theme needs no decoding.
+- **The file** has the pictures, a record of 24 bytes for each, the one shown last first, and a tail
+  with the version and a checksum of the records; each picture has a checksum of its own. Sizes are
+  checked before use. Nothing of a file that is damaged, cut or of another version is used: it is
+  made again from the icons shown from then on.
+- **Reading:** the records are read once at the start, with the list. The pictures are read when a row
+  or tile first needs them, on the UI thread, one `pread()` each. With 32 programs and eight icons of
+  30 px on screen, the first frame of Apps takes about 15 ms longer than with cups on the EL71 (263
+  instead of 248 ms), and 4 ms longer on the S75 (seven of 18 px; emulator, with memory timing).
+- **Writing:** once for all icons that come within 2 s of each other, by a thread at the list's
+  priority, through `lib/safefile`. Nothing is written when nothing changed. With under 512 KiB left
+  on `/data`, on a read-only drive or while a PC has the phone as a drive, nothing is written and the
+  icons are decoded again when they are next shown.
+- **At most 96 icons;** the one shown longest ago makes room. What was shown is only written along
+  with a new icon. After each check of the folders, the icons of programs that aren't in the list go.
+  Those of a card belong to its identity, so they stay while it is out or another one is in.
+- **Memory:** 40 bytes per icon, at most 3.8 KB, whether Apps is open or not. Pictures are in this
+  cache's memory only from their decoding to their writing. The writer holds a stack of 16 KB and a
+  buffer of 12 KB until it is done.
+
+The debug image prints "apps: 8 icons read from their jars", "ui: 1 Java icons read" and, after a
+write, "jars: icons kept: 9, 24512 bytes, 60 ms (0)": how many, the file's size, the time and the
+error.
 
 Starting a jar while another runs asks "Stop the program?". Choosing the running jar brings its
 screen back. The switcher shows the running suite's `MIDlet-Name`.
@@ -902,14 +948,18 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
 | ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
+| ctest `apps.jarinst` | installing: folders and file names, replacing, jars that can't be installed, several, and every call that changes the disk failing, alone and with all after it |
+| ctest `ui.files_install.*` | Install in Files: the place, the questions, replacing a running program, errors, several |
 | ctest `apps.jars` | the list: there at once after a start, every kind of change, damaged files, cards that change or go, folders that can't be read |
+| ctest `apps.jar_icons` | the kept icons: there after a start without a jar being read, one write for many, changed jars and `.jad`s, every byte of the table damaged, cut files, an old version, no room, a read-only drive, the oldest of 97 going, uninstalled programs, cards |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
+| `test/emu/files_install_test.py` | Install in Files on the phone: onto the card, a new version with the saved data kept, the card pulled during the copy, several onto the phone |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
-| `test/emu/java_icons_test.py` | the list's icons against goldens |
-| `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening |
+| `test/emu/java_icons_test.py` | the kept icons in Apps and the main menu: no jar is read at the second opening or after a restart, a replaced jar, deleted programs; the list's icons against goldens |
+| `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening, also the first after a restart |
 | `java_bench.py`, `java_m3g.py`, `java_math.py`, `midi_test.py` | "Speed", "M3G", "Doubles", "Sound" |
 
 ## Open items
