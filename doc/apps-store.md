@@ -37,7 +37,7 @@ firmware into the app, which is all an FW89 app is.
 
 | Phones | Starts at | Default, and the smallest offered | Largest |
 |---|---|---|---|
-| EL71, E71, S68 | A0800000 | 16 MiB | 24 MiB |
+| EL71, E71, S68, C81 | A0800000 | 16 MiB | 24 MiB |
 | S75 | A0800000 | 16 MiB | 22 MiB |
 | SGOLD layout A (S66, S65, …) | flash offset 1000000–17E0000, then from 1800000 | 7.875 MiB | 13.875 MiB |
 | SGOLD layouts B (C75, CX75, …) | A0000–200000 and 220000–7E0000, then from E00000 | 7.25 MiB | 17.25 MiB |
@@ -70,7 +70,7 @@ each piece (`apps: piece <start>-<end> writable|flasher only`):
 | something FW89 reads while it runs: the core, the image's tail, EELITE | "flasher only": the store runs records there but never writes them |
 | something another writer changes: `/data`, a stock volume | left out |
 
-EL71, E71 and S68: writable while the image fits the fw region. With the image's tail in partition
+EL71, E71, S68 and C81: writable while the image fits the fw region. With the image's tail in partition
 1, the EL71 and E71 can still write from A1000000 on; sizes that would leave them nothing to write
 aren't offered. S75: all writable with a release image. A
 debug image that reaches into partition 4 makes that partition flasher only.

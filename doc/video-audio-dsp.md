@@ -4,7 +4,7 @@ How the TeakLite DSP takes over part of the ARM's resampling when a video or mus
 below the output's: when it runs, the DSP code, what it saves and how to test it. This is separate
 from the stock PCM graph that drives the speaker and headset.
 
-audiod resamples with SpeexDSP. On the EL71, E71, S75 and S68 it offers SpeexDSP's 64-tap filter to
+audiod resamples with SpeexDSP. On the EL71, E71, S75, S68 and C81 it offers SpeexDSP's 64-tap filter to
 the DSP, for videos' feeds and for MP3, AAC and M4A files. At 22.05 kHz stereo that is 5.64 million
 multiply-accumulates a second. MP3 and AAC-LC decoding on the DSP are other jobs
 ([mp3-dsp.md](mp3-dsp.md), [aac-dsp.md](aac-dsp.md)).

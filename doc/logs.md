@@ -155,7 +155,7 @@ is set).
 
 | Phones | Place |
 |---|---|
-| EL71, E71, S68, S75 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
+| EL71, E71, S68, S75, C81 | the stock's own EXIT region, in the stock's format ([hw/exit-crashlog.md](hw/exit-crashlog.md)) |
 | SGOLD phones | a crash log sector of FW89's, not the stock's EXIT ([hw/sgold-flash.md](hw/sgold-flash.md#crash-log)) |
 
 The format is read and written by **siesexit** (`third_party/siesexit`), the policy is in
@@ -242,7 +242,7 @@ sound without a crash. RAM boots skip it.
    start's time. RAM boots don't have the page's data.
 6. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
-   (`a` for the EL71, E71 and S68, `c` for the S75).
+   (`a` for the EL71, E71, S68 and C81, `c` for the S75).
 
 Lines that look bad and aren't: `sim: no ATR` without a SIM, and a clock at 1970 or 00:00 after the
 battery was out.

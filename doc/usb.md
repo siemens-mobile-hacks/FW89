@@ -11,7 +11,7 @@ USB runs on installed images only. RAM boots don't start the worker.
 |---|---|
 | S75 | works on the owner's phone (build 00c272d3) |
 | E71 | works on one phone (hwid 413, build b65c2d6a) |
-| EL71, S68 | emulator only |
+| EL71, S68, C81 | emulator only |
 | the SGOLD phones | emulator only (S66), the stocks' own order on all 16 ([hw/usb.md](hw/usb.md#sgold-phones)) |
 
 ## Code
@@ -43,7 +43,7 @@ USB and the serial port share the connector's pins through a switch
    and a powered serial adapter keeps the serial port.
    - **S75 and the SGOLD phones:** RX, CTS, RTS and DCD all low, the stocks' code 77. After 2 s of other
      levels the log has them (`usb: a PC's power, lines=…: no USB cable`), and the wait goes on.
-   - **EL71, E71 and S68:** CTS, RTS and DCD low and RX following TX, the stock's code 0x5D. A serial
+   - **EL71, E71, S68 and C81:** CTS, RTS and DCD low and RX following TX, the stock's code 0x5D. A serial
      cable reads the same while TX is high, so once the line is quiet the worker holds TX low for
      10 ms, as the stock does ([hw/accessory.md](hw/accessory.md) fact 12). RX low is a USB cable. RX
      high is a serial one: it keeps the port, sees one break, and isn't asked again until it is
@@ -60,7 +60,7 @@ USB and the serial port share the connector's pins through a switch
 5. It waits for the host to choose a configuration. **Until then the phone keeps its disks**, so a
    charger doesn't take them away.
 
-If the bus stays silent at address zero for 3 s, the EL71, E71 and S68 try once more. The S75 and the
+If the bus stays silent at address zero for 3 s, the EL71, E71, S68 and C81 try once more. The S75 and the
 SGOLD phones keep the pull-up on until the cable goes, as their stocks do. A configured session survives host
 resets. It ends when the cable is pulled, or 1 s after the PC has ejected every disk or dropped the
 configuration (Linux's *Safely remove*).

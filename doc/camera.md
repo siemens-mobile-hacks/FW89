@@ -8,7 +8,7 @@ hardware do is in [hw/camera-stock.md](hw/camera-stock.md), the sensors' timing 
 | Phone | Camera |
 |---|---|
 | EL71, E71 | works through the SGOLD2's camera interface (CIF) |
-| S75 | W2182 VIP and scaler, with the stock's sensor tables |
+| S75, C81 | W2182 VIP and scaler, with the stock's sensor tables |
 | S66, S65, CX75, M75 | behind the S1D13732, with the stock's sensor tables; JPEG by the bridge |
 | CX65, CX70, M65, SL65, C65, C6V, C72, C75, ME75, CF75 | behind the S1D13716, the same way |
 | S68, SP65, SK65 | have no camera; the app is hidden |
@@ -32,7 +32,7 @@ The CIF writes 4:2:0 in its own row-pair layout ([hw/camera-stock.md](hw/camera-
 CIF writes"), read as full-range BT.601. The MT9M111 and OV9650 send Cb first. The OV9655 is set up
 to send Cr first, from the stock's tables; that needs one dump from a phone to confirm.
 
-## S75
+## S75 and C81
 
 The [W2182](hw/s75-camera.md) shares its host pins with the panel. The camera takes the
 display lock, waits for the pending transfer and switches out of bypass. A separate CLK32
@@ -139,7 +139,7 @@ Each session's sensor start-up goes back to 0, so the app sets it again.
 
 **Flash** is the steady LED of the flashlight ([hw/torch-control.md](hw/torch-control.md)): on, 400 ms of
 frames for the exposure control to settle, the picture, off before the encoding. The high-current
-flash, whose trigger is GPIO 112 on the EL71 and the W2182's GPIO 17 and 18 on the S75, is never
+flash, whose trigger is GPIO 112 on the EL71 and the W2182's GPIO 17 and 18 on the S75 and C81, is never
 used. *On* fires every time; *Auto* only when the last viewfinder frame's mean luma is below 40 of
 255, which the exposure control lets happen only once it has run out of light. The LED stays off at a
 battery of 10 % or less while not charging, as the flashlight does, and stays on when the flashlight

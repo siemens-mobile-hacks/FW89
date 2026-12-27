@@ -123,6 +123,16 @@ same emulated cell. The S68's column shows that the comparison does tell phones 
 | 34 | **Camera:** OV9650 or AU70 behind the W2182. The bridge's functions and both sensors' register tables are the S75's ([s75-camera.md](s75-camera.md)) in every version. | c81 | `stock_camera.py`'s hashes on v00, v33, v37, v51, C81F v40 | verified (dumps) |
 | 35 | **SIM:** the S75's functions. | c81 | function comparison | from stock code |
 
+## FW89's writes against the stock's
+
+A start to idle, keys and a dialled digit, FW89 and v51 on the emulated C81, FW89 and v52 on the
+emulated S75, with every write to PMIC, GPIO, SCU, CGU, SCCU and EBU traced:
+
+- FW89 writes the same values to the same registers on the C81 and the S75.
+- Of FW89's values that a phone's own stock didn't write in that run, three are the C81's alone:
+  CGU_CON3 = 0x202, a clock state the S75's stock goes through, and 0x8100 on GPIO 66 and 69, where the
+  stock writes 0x8300. Both pins are inputs, so the data bit has no effect.
+
 ## Not proven on a C81
 
 No C81 has run FW89. These come from another phone or from the stock's code alone:

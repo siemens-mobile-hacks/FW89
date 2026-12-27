@@ -34,7 +34,7 @@ qemu-arm and in the firmware. The API is `include/audiod/decoder.h`.
 
 **Which decoder plays what:**
 
-| Format | EL71, E71 | S75, S68 | Then, in order |
+| Format | EL71, E71 | S75, S68, C81 | Then, in order |
 |---|---|---|---|
 | MP3 | `mp3-dsp` ([mp3-dsp.md](mp3-dsp.md)) | the same | `helix-mp3`, `pvmp3`* (MPEG-2.5, which Helix can't sync to) |
 | AAC-LC (ADTS, MP4) | `aac-dsp`, `m4a-dsp` ([aac-dsp.md](aac-dsp.md)) | the same | `helix-aac`, `helix-m4a`, `pvaac`* |
@@ -304,7 +304,7 @@ dr_flac).
 ## FLAC on the DSP
 
 `flac-dsp` (`src/dec_flac_dsp.c`) decodes FLAC on the TeakLite, bit-exact with dr_flac. It runs on
-the EL71 and E71. The S75 and S68 keep dr_flac: the frame window and predictor history need XRAM
+the EL71 and E71. The S75, S68 and C81 keep dr_flac: the frame window and predictor history need XRAM
 whose availability during modem activity is unverified there.
 
 **What runs where.** The backend, on the ARM:

@@ -210,7 +210,7 @@ and its measurements: [display-path.md](display-path.md).
 | Phone | Default |
 |---|---|
 | EL71, E71 | Video-level pictures as VUY words, converted to RGB565 by the display interface's colour matrix, in debug and release images. MJPEG, Microsoft Video 1 and other full-range pictures go directly as RGB565 |
-| S75, S68 | RGB565 through LVGL. Compact view sends an uncovered RGB565 picture directly |
+| S75, S68, C81 | RGB565 through LVGL. Compact view sends an uncovered RGB565 picture directly |
 
 - **Direct LCD (test)** on the S75 turns the colour matrix on until the player closes; **Normal
   display** turns it off. It hasn't been checked on an S75's panel.

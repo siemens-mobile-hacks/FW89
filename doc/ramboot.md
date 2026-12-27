@@ -290,7 +290,7 @@ And, as in an installed image, two fields of EEFULL, which layer 1 saves the way
 
 | EEFULL block | Field | Phones |
 |---|---|---|
-| 5439 | the AFC learning's sums, 16 bytes at +0x34 | EL71, E71, S68, S75 |
+| 5439 | the AFC learning's sums, 16 bytes at +0x34 | EL71, E71, S68, S75 (not the C81) |
 | 5436 | the RF chip's sub-range, 2 bytes at +0x12 | E71 |
 
 Each save appends a new copy of the block and marks the old one obsolete. EEFULL is never erased,

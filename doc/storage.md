@@ -101,8 +101,13 @@ warning. The apps area then starts at the erase block after the image's end.
 | EEFULL | A3F40000–A3FBFFFF | kept |
 | EXIT | A3FC0000–A3FFFFFF | crash and turn-off log |
 
-On the S75 and S68 a release image over 7.5 MiB fails the build. Debug images may run into the apps
+On the S75, S68 and C81 a release image over 7.5 MiB fails the build. Debug images may run into the apps
 area (`boardgen.py --image-into-apps`).
+
+### C81
+
+The S68's regions on the S75's two 32 MiB Intel dies: partitions of 2 MiB, two 128 KiB erase blocks to
+each 256 KiB block of `/data` ([hw/board-c81.md](hw/board-c81.md) facts 1–4).
 
 ### The border between the apps area and /data
 
@@ -113,6 +118,7 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
 |---|---|---|---|---|
 | EL71, E71 | A1000000 | A1800000 | A2000000 | 8 MiB |
 | S68 | A1000000 | A1800000 | A2000000 | 8 MiB; 2 MiB with two Intel dies |
+| C81 | A1000000 | A1800000 | A2000000 | 2 MiB |
 | S75 | A1000000 | A1800000 | A1E00000 | 2 MiB |
 
 - A border is the start of a read-while-write partition, so code in the apps area runs while `/data`
@@ -121,7 +127,7 @@ range, `[flash] apps_min` and `apps_max`, and the default, the data region's sta
   holds:
   1. With all of the stock's volumes there, it is the highest one that isn't above the lowest volume.
      The apps area so has what the stock leaves unused: up to A1C00000 on the S75, A1800000 on the
-     S68 (A1C00000 with two Intel dies) and A2000000 on the EL71 and E71.
+     S68 (A1C00000 with two Intel dies) and A2000000 on the EL71, E71 and C81.
   2. Otherwise it is the highest one that isn't above the lowest block with a volume's label.
   3. Without any label (an erase that a cut of power stopped, a blank phone) it is the first one, from
      the default up, above which everything reads erased. What is installed is then never taken.
@@ -252,7 +258,7 @@ block mounts read-only, so nothing overwrites what is left.
 ## sieffs: the phones' own file system
 
 `third_party/sieffs` is a C library without operating-system dependencies that reads and writes the
-Siemens FFS in the stock's layouts (ELKA on the EL71, E71 and S68; SGOLD2 on the S75; SGOLD on the
+Siemens FFS in the stock's layouts (ELKA on the EL71, E71, S68 and C81; SGOLD2 on the S75; SGOLD on the
 SGOLD phones) and in the stock's order of flash operations. Its facts are in
 `third_party/sieffs/doc/stock-ffs.md`, its differences from the firmware in
 `third_party/sieffs/doc/differences.md`. NuttX's binding is patch `0005-sieffs.patch`.
@@ -267,7 +273,7 @@ block.
 
 | Option | Value |
 |---|---|
-| `ids=` | ids the volume's index holds in the phone's drive table: EL71 and E71 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
+| `ids=` | ids the volume's index holds in the phone's drive table: EL71, E71 and C81 `0xC400`, `0x3000`, `0x2000`; S75 and S68 `0xFFFA`, `0xC00`, `0x1800` (FFS_0, FFS_1, FFS_2). The stock firmware stops at boot on a record past it |
 | `chunk=` | piece size; 2048 by default, 1024 for SGOLD volumes (2048 for the SK65's `FFS`). The phones' `FFS_2` has 4096-byte pieces. A volume with larger pieces than `chunk=` doesn't mount (`sieffs: <name> has larger pieces than chunk=<n>`) |
 | `records=` | records per erase block the index has room for. Without it, what the volume holds when it is full of whole pieces: two for each `chunk=`, or for each 2048 bytes if pieces are larger |
 | `first=` | the block the scan starts at: 32 for the S75's stock FFS_0, as in the phone's block table |
@@ -363,7 +369,7 @@ of the index's slots may be used, their number is a power of two, and a slot is 
 
 | Drive | Records of a full drive of large files | Index | Room for |
 |---|---|---|---|
-| EL71, E71, S68: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
+| EL71, E71, S68, C81: 157 blocks of 256 KiB | 38,100 | 65,536 slots, 512 KiB | 49,152 records |
 | S75: 317 blocks of 128 KiB | 39,800 | 512 KiB | 49,152 |
 | S66: 139 or 144 blocks of 128 KiB, 1 KiB pieces | about 36,000 | 512 KiB | 49,152 |
 

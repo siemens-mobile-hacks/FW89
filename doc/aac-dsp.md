@@ -7,7 +7,7 @@ and the driver are MP3's ([mp3-dsp.md](mp3-dsp.md)).
 
 ## What runs where
 
-On EL71, E71, S75 and S68 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) take AAC-LC, and work as
+On EL71, E71, S75, S68 and C81 the `aac-dsp` backend (ADTS) and `m4a-dsp` (MP4) take AAC-LC, and work as
 plain Helix where the sound doesn't stay on the DSP. [Helix](../third_party/codec-helix) runs on
 the ARM for the bitstream only: the ICS info, scale factors, TNS and stereo side information, and
 Huffman decoding. Each frame's channel element then goes to the DSP as one job. The DSP does

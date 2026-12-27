@@ -8,7 +8,7 @@ how to test it.
 
 ## What runs where
 
-On EL71, E71, S75 and S68 the `mp3-dsp` backend takes MPEG-1 and MPEG-2 layer III, and works as
+On EL71, E71, S75, S68 and C81 the `mp3-dsp` backend takes MPEG-1 and MPEG-2 layer III, and works as
 `helix-mp3` where the sound doesn't stay on the DSP. [Helix](../third_party/codec-helix) runs on the ARM for the bitstream: side
 information, scale factors and Huffman decoding. Each granule then goes to the DSP as one job.
 The DSP does **dequantization, mid/side stereo, alias reduction, the IMDCT with overlap-add,
