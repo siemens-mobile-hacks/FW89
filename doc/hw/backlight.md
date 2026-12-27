@@ -37,6 +37,9 @@ Traces: `emu.py start --device siemens-<phone> --flash <copy> --sim none --trace
 | 13 | **The boost settles before it is loaded.** `light_boost_power_up` A0519314 sleeps 2 ticks (5–9 ms) between switching the boost on and LIGHT_ENABLE = 05. With hardware ID 0x2D (E71) `light_set_level` A051956C sleeps 2 more ticks before the first level. | el71, e71 | Ghidra EL71 A0519314, A051956C | from stock code |
 | 14 | **The level can follow the battery's voltage** (`Illumination_GetBatteryCompensatedLevel` A04BD538). EELITE block 0x8D (`Illumination_LoadEepromScaling` A04BDBF8, 20 bytes) has five percentages for each light group: bytes 0–4 the display, 5–9 the keypad, 10–14 the third light; for 3500, 3900, 4300, 4700 and 5100 mV (A0808FFC), linear between them, the end values outside, at most 100. A group with a value other than 100 has it applied to every level set (level · percent / 100) and again when the voltage has moved a 10 mV step. In the dumps at hand (171 different) every group of the EL71, E71, S75 and S68 is 100 %; the CX65 and CX70 scale only the third light, an M65 the keypad and the third light. | el71 | the functions; `tools/re/eelite_dump.py` over the dumps | from stock code; verified (fullflash bytes) |
 
+The torch is a third user of VBOOST on the EL71, S75, SL75 and M81: the stock keeps the boost running
+for it when the backlight goes off ([flashlight.md](flashlight.md) facts 8, 9, 14).
+
 ## What FW89 does
 
 | Board | `[light] boost` | Sequence |

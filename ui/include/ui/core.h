@@ -95,6 +95,8 @@ int ui_theme_store(const char *variant);
 void ui_message_new(bool on);
 lv_color_t ui_color(enum ui_color c);
 lv_opa_t ui_color_opa(enum ui_color c);
+const lv_font_t *ui_builtin_font(enum ui_type t);
+void ui_fonts_start(void);
 const lv_font_t *ui_font(enum ui_type t);
 int32_t ui_line(enum ui_type t);
 const lv_font_t *ui_icon_font(enum ui_icon_size size);
@@ -123,6 +125,8 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
 /* The most pixels an icon takes: a pack's can be larger than the status bar's own. */
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
+/* Whether ui_icon() would draw a pack's picture for it. */
+bool ui_icon_in_pack(unsigned icon, enum ui_icon_size size);
 /* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the
    caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
    program's target id: its own icon, once it is read. A single-colour picture has the object's text
@@ -218,6 +222,7 @@ struct ui_status {
 	struct ui_zone zone;
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
+	uint8_t battery_percent; /* enum fw89_battery_percent (fw89/settings.h) */
 	bool message;         /* one came since Messages was last in front */
 	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
 };

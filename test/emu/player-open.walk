@@ -10,7 +10,7 @@ expect home
 key center
 key 0
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center                      # the card: .open, Music
 key center                      # .open: outside the library
 key down

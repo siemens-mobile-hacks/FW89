@@ -117,8 +117,9 @@ unsigned int hal_sgold_speaker_steps(const uint8_t **gain);
 bool hal_sgold_speaker_step(unsigned int step);
 bool hal_s66_speaker_rate(bool on, bool khz32);
 /* The recorder's way from the microphone in the PMIC, its supply included, as the stock's routing script
- * switches it (doc/hw/sgold-board-facts.md fact 38). Nothing may play meanwhile. */
-bool hal_sgold_microphone(bool on);
+ * switches it (doc/hw/sgold-board-facts.md fact 38). wide: the converter at 16 kHz, where every stock has
+ * it at 8. Nothing may play meanwhile. */
+bool hal_sgold_microphone(bool on, bool wide);
 /* The stock's key click on the PMIC's click generator; false without a known speaker or on a bus
  * error. */
 bool hal_sgold_key_click(void);

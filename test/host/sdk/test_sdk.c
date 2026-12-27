@@ -155,6 +155,15 @@ static void test_files(void) {
 	/* D113: the apps see the firmware's own root. */
 	CHECK_STR(FW89_DIR_VAR, FW89_VAR);
 	CHECK_STR(FW89_DIR_APPS, FW89_VAR_APPS);
+	/* One order of the drives for the apps and the firmware. */
+	CHECK_INT(FW89_DRIVE_PHONE, 0);
+	CHECK_INT(FW89_DRIVE_PHONE, PLATFORM_DRIVE_DATA);
+	CHECK_INT(FW89_DRIVE_CACHE, PLATFORM_DRIVE_CACHE);
+	CHECK_INT(FW89_DRIVE_CONFIG, PLATFORM_DRIVE_CONFIG);
+	CHECK_INT(FW89_DRIVE_APPS, PLATFORM_DRIVE_APPS);
+	CHECK_INT(FW89_DRIVE_CARD, PLATFORM_DRIVE_CARD);
+	CHECK_INT(FW89_DRIVE_CARD, FW89_DRIVES - 1);
+	CHECK_INT(FW89_DRIVES, PLATFORM_DRIVES);
 	CHECK_INT(fw89_fs_app_path("music", "queue.m3u8", path, sizeof(path)), 0);
 	snprintf(buf, sizeof(buf), "%s", path + strlen(apps_dir));
 	CHECK_STR(buf, "/music.queue.m3u8");
@@ -289,13 +298,12 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x005F);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 95);
+	CHECK_INT(fw89_api_version(), 0x0060);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 96);
 	fw89_capture *cap = NULL;
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 1000, &cap), -ENOSYS);
 	CHECK_INT(fw89_audio_capture_start(44100, 1000, &cap), -ENOTSUP);
-	CHECK_INT(fw89_audio_capture_start(FW89_CAPTURE_AMR, 0, NULL), -ENOSYS);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */

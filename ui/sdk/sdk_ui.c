@@ -5,6 +5,7 @@
  * events to apps, the status and the phone's settings. The calls that don't touch the UI are in
  * sdk/src.
  */
+#include <fw89/system/fonts.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1385,6 +1386,7 @@ enum {
 	SYS_SPACE_LOW,
 	SYS_AUTO_ANSWER,
 	SYS_MENU_3X3,
+	SYS_BATTERY_PERCENT,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1421,6 +1423,8 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
         SETTINGS_KEY_BOOL(SYS_AUTO_ANSWER, "auto_answer", 0),
         SETTINGS_KEY_INT(SYS_MENU_3X3, "menu_3x3", -1, -1, 1), /* -1 follows the panel */
+        SETTINGS_KEY_INT(SYS_BATTERY_PERCENT, "battery_percent", FW89_PERCENT_INSIDE, FW89_PERCENT_OFF,
+                FW89_PERCENT_INSIDE),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1649,6 +1653,9 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
 			return 0;
+		case FW89_SYS_BATTERY_PERCENT:
+			*value = ui_status.battery_percent;
+			return 0;
 		case FW89_SYS_CPU_WIDGET:
 			*value = ui_status.cpu;
 			return 0;
@@ -1778,6 +1785,13 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(SYS_MENU_3X3, value == UI_SQUARE ? -1 : value);
 			break;
+		case FW89_SYS_BATTERY_PERCENT:
+			if (value < FW89_PERCENT_OFF || value > FW89_PERCENT_INSIDE)
+				return -ERANGE;
+			ret = sys_store(SYS_BATTERY_PERCENT, value);
+			ui_status.battery_percent = (uint8_t)value;
+			ui_status_changed();
+			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
@@ -1861,6 +1875,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_MENU_3X3, UI_SQUARE},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
+	        {FW89_SYS_BATTERY_PERCENT, sys_keys[SYS_BATTERY_PERCENT - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
 	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
 	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
@@ -1895,6 +1910,8 @@ int fw89_sys_reset(void) {
 	int call = sdk_audio_call_volume_reset();
 	if (call < 0 && !first)
 		first = call;
+	if (fw89_font_reset() < 0 && !first)
+		first = -EIO;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }
@@ -2023,6 +2040,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_TIME_REGION] = "time_region",
 	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
 	        [FW89_SYS_MENU_3X3] = "menu_3x3",
+	        [FW89_SYS_BATTERY_PERCENT] = "battery_percent",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -2121,6 +2139,7 @@ void ui_sdk_start(struct bus *bus) {
 		zone_follow(&ui_status.zone, time(NULL) / 60);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
+		ui_status.battery_percent = (uint8_t)settings_get_int(sys, SYS_BATTERY_PERCENT);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
 		char variant[UI_THEME_VARIANT_MAX];
 		if (settings_get_str(sys, SYS_THEME, variant, sizeof(variant)))

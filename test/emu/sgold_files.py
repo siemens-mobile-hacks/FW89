@@ -30,9 +30,9 @@ import emu  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'drives': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
+    'drives': '7c41117a953ce968b4d050fe8b55ed7a18daf78b530f10244720c41fd049ff56',
     'config': '4efbd9821fe1ee53d4f4ac57bfded27359101c692b518127ec2cc5f78143a1f2',
-    'drives-config': '240c6348528dba1c38091595cd9c6ce3f5107201bd6fa5afbdf89c9de913e61a',
+    'drives-config': '712e2f2604f32ccafbf1e02c430d0155f97288356ada4c6515f6aa11fff9dd0b',
 }
 MOUNTS = re.compile(r'sgold: (/\S+) mounted')
 
@@ -50,8 +50,9 @@ def exercise(name, flash, record):
             subprocess.run([*EMU, 'shot', name, out], check=True, stdout=subprocess.DEVNULL)
             with Image.open(out) as im:
                 require(im.size == (132, 176), 'wrong panel dimensions')
-                # The drive lists from below Phone, whose free space changes with the logs written.
-                region = im.convert('RGB').crop((0, 16 if label == 'config' else 64, 132, 176))
+                # The drive lists from below Phone, whose free space changes with the logs written, to
+                # the name of Apps, whose used space changes with the packages.
+                region = im.convert('RGB').crop((0, 16, 132, 176) if label == 'config' else (0, 64, 132, 142))
             digest = hashlib.sha256(region.tobytes()).hexdigest()
             if digest == SCREENS[label]:
                 return
@@ -78,7 +79,7 @@ def exercise(name, flash, record):
         emu.phone_sleep(name, 2)
         press('f2')  # Files
         screen('drives')
-        press('down', 3)
+        press('down', 2)
         press('kp_enter')
         screen('config')
         press('f2')

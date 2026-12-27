@@ -1090,7 +1090,7 @@ static int alerts_with_dip(enum power_charger source, uint8_t state, uint8_t rea
 		amc_end(&a, t);
 		if (t % 5000)
 			continue;
-		bool cycle = policy_reads_cycle(source, state, reason) && a.cycles;
+		bool cycle = policy_reads_cycle(source, state, reason) && a.last.n;
 		policy_sample(&p, &g, &b, cycle ? a.last.low : mv, source, false, t);
 		if (b.alert > worst)
 			worst = b.alert;

@@ -728,12 +728,13 @@ static bool micbias(uint8_t id, bool on, uint8_t *shown) {
 /* PP_AMPLIFIER_1: a path is switched off by its bit 3 alone, its source stays. */
 static uint8_t pp1;
 
-static bool mic_path(uint8_t id, bool on, uint8_t *bias, int *failed_reg) {
+static bool mic_path(uint8_t id, bool on, bool wide, uint8_t *bias, int *failed_reg) {
 	static const uint8_t reset[][2] = {{0x50, 0xb9}, {0x53, 0xb9}, {0x42, 0}, {0x43, 0}, {0x4b, 0},
 	        {0x52, 0}, {0x48, 0xf7}, {0x48, 0x7f}, {0x4c, 0}, {0x4c, 0}, {0x4a, 0}, {0x4e, 0},
 	        {0x56, 0}, {0x49, 0}, {0x4d, 0}, {0x57, 0}, {0x4f, 0}, {0x55, 0}};
 	const uint8_t i2s = fw89_board()->speaker_route == FW89_SPEAKER_SIRIUS ? 0x7a : 0x72;
-	const uint8_t route[][2] = {{0x5b, i2s}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0}, {0x4b, 0x50},
+	const uint8_t route[][2] = {{0x5b, i2s}, {0x5c, 0x72}, {0x5a, 3},
+	        {0x59, wide ? 0x03 : 0x00}, {0x4b, 0x50},
 	        {0x49, 0x22}, {0x48, 0x0c}, {0x48, 0xc0}, {0x4a, fw89_board()->mic_gain}};
 	bool ok = true;
 
@@ -764,9 +765,9 @@ static bool mic_path(uint8_t id, bool on, uint8_t *bias, int *failed_reg) {
 	return ok && (!on || micbias(id, true, bias));
 }
 
-bool hal_sgold_microphone(bool on) {
+bool hal_sgold_microphone(bool on, bool wide) {
 	static uint8_t id; /* the one it was switched on with: switching off needs no answer */
-	uint8_t bias = 0, r48 = 0, r4a = 0, r4b = 0;
+	uint8_t bias = 0, r48 = 0, r4a = 0, r4b = 0, r59 = 0;
 	int failed_reg = -1, unused = -1;
 
 	acquire();
@@ -786,18 +787,18 @@ bool hal_sgold_microphone(bool on) {
 	if (ok) {
 		if (on)
 			audio_pins(true);
-		ok = mic_path(id, on, &bias, &failed_reg);
+		ok = mic_path(id, on, wide, &bias, &failed_reg);
 	}
 	bool read_back = s66_transfer(0x48, &r48, true) && s66_transfer(0x4a, &r4a, true) &&
-	                 s66_transfer(0x4b, &r4b, true);
+	                 s66_transfer(0x4b, &r4b, true) && s66_transfer(0x59, &r59, true);
 	if (on && !ok)
-		mic_path(id, false, &bias, &unused);
+		mic_path(id, false, false, &bias, &unused);
 	if (!on || !ok)
 		audio_pins(false);
 	release();
 	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN,
-	        "microphone %s ok=%d id=%02x failed_reg=%d bias=%02x 48=%02x 4a=%02x 4b=%02x readback=%d",
-	        on ? "on" : "off", ok, id, failed_reg, bias, r48, r4a, r4b, read_back);
+	        "microphone %s ok=%d id=%02x failed_reg=%d bias=%02x 48=%02x 4a=%02x 4b=%02x 59=%02x readback=%d",
+	        on ? "on" : "off", ok, id, failed_reg, bias, r48, r4a, r4b, r59, read_back);
 	return ok;
 }
 

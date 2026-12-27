@@ -94,6 +94,7 @@ Step-by-step, where order matters.
 | [display.md](display.md) | the DIF, pixel DMA, the panels and their sequences |
 | [w2182.md](w2182.md), [s75-s68-panels.md](s75-s68-panels.md) | the S75's multimedia chip; the panel variants |
 | [backlight.md](backlight.md) | how each phone lights its display and keypad |
+| [flashlight.md](flashlight.md) | the flash LED as a torch: which phones, how the stock switches it, what FW89 needs |
 | [keypad.md](keypad.md), [el71-key-latency.md](el71-key-latency.md) | keypad, END, slider, key codes; key-to-screen time |
 | [vibra.md](vibra.md) | the vibration motor |
 | [torch-control.md](torch-control.md) | stock flashlight switches and shared boost |
