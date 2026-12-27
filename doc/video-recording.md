@@ -50,7 +50,9 @@ comparison.
   (`platform/fastmem.h`) unless a video player has it; `record: encoder data in fast memory` in the
   log says so. In a model of the phone's CPU
   ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)) a 320 × 240 picture then takes
-  about 40 ms to code, 50 without the fast memory. The emulator shows no difference.
+  about 40 ms to code, 50 without the fast memory and 61 with PacketVideo's own way of storing the
+  picture. The emulator models neither the cache nor the fast memory and shows the opposite, about
+  10 % fewer pictures; a phone's log has to decide.
 - When a picture doesn't fit its buffer it is coded again at a higher quantiser, as a key frame,
   because the encoder's reference may hold the failed picture. A JPEG that doesn't fit is coded
   again at half the quality, down to 10.
@@ -105,10 +107,10 @@ dialled: the ring starts once the file is complete), and leaving the Camera.
 
 | | File's fps, EL71; E71 | Recorder busy |
 |---|---|---|
-| MP4 176 × 144 | 14.2; 14.2 | 52 % |
-| MP4 320 × 240 | 10.3; 10.5 | 97 % |
-| AVI 176 × 144 | 11.9; 11.9 | 86 % |
-| AVI 320 × 240 | 5.3; 5.2 | 96 % |
+| MP4 176 × 144 | 14.2; 14.2 | 69 % |
+| MP4 320 × 240 | 6.4; 6.2 | 98 % |
+| AVI 176 × 144 | 12.8; 12.6 | 55 % |
+| AVI 320 × 240 | 11.3; 11.6 | 94 % |
 
 Recording the sound at 16 kHz and 64 kbit/s instead of 8 kHz and 16 kbit/s takes 11 % of the frame
 rate from MP4 at 320 × 240, whose coding fills the CPU, and up to 4 % from the others.
@@ -126,8 +128,8 @@ slower:
 
 | | 176 × 144 | 320 × 240 |
 |---|---|---|
-| MP4 | 8.9 to 11.9 fps | 2.9 to 3.9 fps |
-| AVI | 4.3 to 5.7 fps | 1.5 to 2.1 fps |
+| MP4 | 5.2 to 7.6 fps | 1.5 to 2.1 fps |
+| AVI | 5.5 to 7.6 fps | 2.5 to 3.7 fps |
 
 ## Tests and console commands
 
