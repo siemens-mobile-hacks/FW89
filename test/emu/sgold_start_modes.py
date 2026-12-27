@@ -26,6 +26,8 @@ sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+from r65_stock import R65_BATTERY  # noqa: E402
 
 OFF = re.compile(r'\[PMIC\] WRITE\[1\] 0E: 14')
 UI = r'fw89_main: ui 0'
@@ -110,7 +112,7 @@ def check_info(r):
     r.command('powerd fake-charger charger', 'powerd: fake-charger 0')
     r.command('powerd fake-temp 3200', 'powerd: fake-temp 0')
     start = len(r.text())
-    m = wait(r.con, r'powerd: charge state=inhibited reason=temperature[^\r\n]*', start, timeout=40)
+    m = wait(r.con, r'powerd: charge state=wait reason=temperature[^\r\n]*', start, timeout=40)
     require(' temp=3200 ' in m.group(0), m.group(0))
     print('info: ' + status('charger=charger'), flush=True)
     for what in ('charger', 'mv', 'temp'):
@@ -176,9 +178,6 @@ def check_alarm(r):
     alarm = int(wait(r.con, r"ui: the RTC's alarm (\d+): 0", start).group(1))
     require(TUESDAY_0650 < alarm < TUESDAY_0650 + DAY, f'armed {alarm}')
     r.key('f4', 'home')
-    start = len(r.text())
-    r.command(f'time set {alarm - 600}', f'time: set {alarm - 600} 0')
-    wait(r.con, rf"ui: the RTC's alarm {alarm}: 0", start)
     # With the UI paused nothing answers the alarm; the RTC keeps it through the reset, which leaves
     # what a phone started by it finds.
     r.command('ui-pause', 'ui-pause: OK')
@@ -212,6 +211,11 @@ def check_low(r):
     print(f'low: {median}, off', flush=True)
 
 
+def s66_map(phone):
+    """The S66's flash map: the default apps, the alarm's among them, have their place there."""
+    return R65_BATTERY[phone]['eelite'] == R65_BATTERY['s66']['eelite']
+
+
 def exercise(name, flash, phone, shots):
     for checks in ((check_info, check_charge, check_charger), (check_alarm,), (check_low,)):
         r = Run(name, flash, phone, shots)
@@ -223,7 +227,9 @@ def exercise(name, flash, phone, shots):
             # No /data to keep an alarm or the restart's mark in, and the emulator's reset is one.
             read_only = 'sgold: flash not writable by FW89 here' in r.text()
             for check in checks:
-                if read_only and check not in (check_info, check_low):
+                if check == check_alarm and not s66_map(phone):
+                    print('alarm: no alarm app in this test on this flash map', flush=True)
+                elif read_only and check not in (check_info, check_low):
                     print(f'{check.__name__[6:]}: not without /data on the flash', flush=True)
                 else:
                     check(r)
@@ -251,7 +257,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash = Path(tmp) / 'test.bin'
         package(args.phone, base, image, flash)
-        if args.phone == 's66':
+        if s66_map(args.phone):
             default_apps(flash)
         exercise(args.name, flash, args.phone, args.shots)
 

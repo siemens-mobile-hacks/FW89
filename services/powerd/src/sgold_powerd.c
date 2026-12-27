@@ -131,8 +131,9 @@ static void announce(const char *reason, bool restart) {
 	watchdog_beat(wdt);
 }
 
-/* The steps of a switch-off or a restart, up to what ends FW89. */
-static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart) {
+/* The steps of a switch-off or a restart, up to what ends FW89. mark: a file for the next start, or
+   NULL; 0 or a negative errno if it couldn't be left. */
+static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *mark) {
 	off_limit_start(OFF_LIMIT_MS, last);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
@@ -149,17 +150,16 @@ static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();
-	if (restart) {
-		int ret = powerd_leave_mark(POWERD_RESTART_MARK);
-		if (ret < 0)
-			printf("powerd: restart mark failed %d\n", ret);
-	}
+	int ret = mark ? powerd_leave_mark(mark) : 0;
+	if (ret < 0)
+		printf("powerd: restart mark failed %d\n", ret);
 	sync();
 	off_limit_last();
+	return ret;
 }
 
 static void switch_off(void) {
-	wind_down(power_off, false);
+	wind_down(power_off, NULL);
 	power_off();
 }
 
@@ -172,19 +172,11 @@ static _Noreturn void switch_off_requested(void) {
 	/* No /data to leave the mark in: the start after the restart couldn't tell. */
 	charge = charge && fw89_storage_state() != FW89_STORAGE_RAM;
 #endif
-	wind_down(power_off, false);
-	if (charge) {
-		int ret = powerd_leave_mark(POWERD_OFFLINE_MARK);
-		if (ret == 0) {
-			printf("powerd: supply in, restart into charge-only mode\n");
-			fflush(stdout);
-			sync();
-			off_limit_last();
-			power_restart();
-		}
-		printf("powerd: charge-only request failed %d\n", ret);
-	}
-	power_off();
+	if (wind_down(power_off, charge ? POWERD_OFFLINE_MARK : NULL) < 0 || !charge)
+		power_off();
+	printf("powerd: supply in, restart into charge-only mode\n");
+	fflush(stdout);
+	power_restart();
 }
 
 static void set_mode(uint8_t mode) {
@@ -224,13 +216,13 @@ bool powerd_reads_battery(void) {
 #ifndef FW89_RAMBOOT
 static void run_update(void) {
 	announce("update", true);
-	wind_down(power_restart, true);
+	wind_down(power_restart, POWERD_RESTART_MARK);
 	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
 }
 
 static _Noreturn void restart(void) {
 	announce("request", true);
-	wind_down(power_restart, true);
+	wind_down(power_restart, POWERD_RESTART_MARK);
 	power_restart();
 }
 
@@ -359,7 +351,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				ret = vibration_request(msg->h.sender, req.id, req.value,
 				        battery && status.mode != POWERD_MODE_CHARGE &&
 				                status.battery.alert != POWERD_ALERT_EMPTY,
-				        power_charger() != POWER_CHARGER_NONE);
+				        fakes_charger(&fakes) != POWER_CHARGER_NONE);
 			if (ret >= 0) {
 				req.value = ret;
 				ret = 0;
