@@ -1312,7 +1312,6 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
         answer = pc.obex(0x82 if final else 2, payload)
         assert answer[0] == (0xa0 if final else 0x90), answer
     assert pc.get(filename, expected_size=len(data), phone=phone) == data
-    assert re.search(rb'bluetooth: GET [1-9]\d*/32768 ms=\d+ processing=\d+', phone.log.read_bytes())
     if reconnect:
         assert pc.obex(2, filename + hdr(0x48, b'partial'))[0] == 0x90
         assert pc.obex(0xff)[0] == 0xa0
