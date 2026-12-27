@@ -148,7 +148,35 @@ static void check_layout_b(void) {
 	assert(hal_cfi_apps_open(0, 0) == 0);
 }
 
+#ifdef FW89_RAMBOOT
+/* Over the cable: nothing before the storage has found the phone's layout, then its stock's volumes
+ * alone, on either layout; no disk of FW89's, no apps area. */
+static void check_ram_boot(void) {
+	static const uint32_t runs[][2] = {{BASE, BASE + 0x80000}, {BASE + 0x1400000, BASE + 0x2000000}};
+	for (uint32_t off = 0; off < 0x4000000; off += BLOCK)
+		assert(!hal_cfi_writable(BASE + off, BLOCK));
+	hal_cfi_sgold_volumes(runs, 2);
+	for (uint32_t off = 0; off < 0x4000000; off += BLOCK)
+		assert(hal_cfi_writable(BASE + off, BLOCK) ==
+		        ((off >= 0x40000 && off < 0x80000) || (off >= 0x1400000 && off < 0x1fc0000)));
+	hal_cfi_sgold_volumes(NULL, 0);
+	hal_cfi_sgold_layout_a(true);
+	hal_cfi_sgold_disk(disk_a, 5);
+	for (uint32_t off = 0; off < 0x4000000; off += BLOCK)
+		assert(hal_cfi_writable(BASE + off, BLOCK) ==
+		        ((off >= 0x260000 && off < 0x800000) || (off >= 0x1800000 && off < 0x2000000)));
+	assert(hal_cfi_apps_open(BASE + 0x1000000, BLOCK) == HAL_CFI_ERR_REFUSED);
+	hal_cfi_sgold_layout_a(false);
+	assert(!hal_cfi_writable(BASE + 0x260000, BLOCK));
+}
+#endif
+
 int main(void) {
+#ifdef FW89_RAMBOOT
+	check_ram_boot();
+	puts("PASS SGOLD NOR guard of a RAM boot");
+	return 0;
+#endif
 	const struct hal_cfi_chip chip = {
 	        .base = BASE, .size = 0x2000000, .cmdset = HAL_CFI_CMDSET_INTEL_EXT,
 	        .buffer_size = 64, .nregions = 2, .region = {{0, 255, BLOCK}, {0x1fe0000, 4, 0x8000}}

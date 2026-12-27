@@ -62,12 +62,17 @@ class Phone:
     def __init__(self, name, kind):
         self.name, self.kind, self.con = name, kind, Console(name)
         self.trace = self.con.log.parent / 'trace.log'
+        self.ahead = float('-inf')
 
     def now(self):
-        """The trace's time."""
+        """The phone's 1 MHz counter in seconds. The trace's file lags behind the phone; the reading that
+        lags the least gives how far the trace's time is ahead of the counter."""
         with self.trace.open('rb') as f:
             f.seek(max(0, self.trace.stat().st_size - 4096))
-            return float(re.findall(rb'\[\s*([\d.]+)\] \[', f.read())[-1])
+            last = float(re.findall(rb'\[\s*([\d.]+)\] \[', f.read())[-1])
+        now = emu.phone_us(self.name) / 1e6
+        self.ahead = max(self.ahead, last - now)
+        return now
 
     def ask(self, line, pattern):
         at = len(self.con.text())
@@ -80,7 +85,8 @@ class Phone:
         while folders:
             folder, at = folders.pop(0), len(self.con.text())
             emu.serial_send(self.name, f'ls -l "{folder}"\r'.encode())
-            emu.phone_sleep(self.name, 3)
+            emu.phone_sleep(self.name, 1)
+            self.ask('audio status', r'audio: status \d')  # the list is out before the next command runs
             for mode, size, name in re.findall(r'^ ([-d])\S+\s+(\d+) \S+ \S+ ([ -~]+)', self.con.text()[at:], re.M):
                 if mode == 'd':
                     folders.append(f'{folder}/{name.strip().rstrip("/")}')
@@ -97,6 +103,7 @@ class Phone:
     def accessory(self, what, seconds=2):
         monitor(self.name, f'qom-set /machine/peripheral/IO_CONNECTOR accessory {what}')
         emu.phone_sleep(self.name, seconds)
+        self.now()
 
     def with_headset(self, line, pattern, keys=()):
         """Starts LINE on the cable, has the headset in for a while and returns the trace's span."""
@@ -171,7 +178,7 @@ def exercise(name, flash, phone, device, kind, image, made):
         run(*EMU, 'stop', name)
         print('\n'.join(re.findall(r'^(?:audio|audiod|accessory|s66 mic|mic): [^\r\n]*', p.con.text(), re.M)))
     for what, span, first, steps in spans:
-        check(what, script, p.trace, span, first, steps, kind)
+        check(what, script, p.trace, [t + p.ahead for t in span], first, steps, kind)
     print(f'PASS {phone.upper()}: {kind} headset')
 
 

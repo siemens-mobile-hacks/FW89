@@ -43,9 +43,10 @@ are PCs in that order. All numbers in register descriptions are hexadecimal.
   pin high throughout gave a black display on both profiles, with FPLINE
   transitions and no LCD0 data writes.
 * In both stock EBU traces, SRAM PC 00087020 writes A8000031 to
-  ADDRSEL1 at F0000088, enabling the 16 MiB CS1 window. The diagnostic
-  RAM loader starts with A8000041. After matching a Sirius descriptor
-  the SRAM routine expands the same base to A8000031 before the MMU.
+  ADDRSEL1 at F0000088, enabling the 16 MiB CS1 window. The RAM loader
+  measures the memory and leaves A8000031 too, with BANKM 3 in SDRMCON.
+  After matching a Sirius descriptor the SRAM routine writes the same
+  window before the MMU.
   Static data stays within the first 8 MiB. Map the second 8 MiB and
   extend the flat heap to A9000000 only on a matching 16 MiB board.
 

@@ -44,7 +44,8 @@ hal=(boot/wdt.c board/board_match.c stm/stm.c usart/usart.c vic/vic.c)
 cfi=(-mlong-calls)
 platform=(sd/sd.c sd/sd_regs.c)
 if [ "$chip" = sgold ]; then
-	hal+=(boot/{ebu.c,flash_id.S,flash_otp.S} dif/{sgold_display,sgold_pixels}.c dma/dma.c i2c/sgold_light.c mmci/s1d13716_mmc.c)
+	hal+=(boot/{ebu.c,flash_id.S,flash_otp.S} dif/{sgold_display,sgold_bridge,sgold_pixels}.c dma/dma.c \
+	      gpio/{gpio,clk32}.c i2c/sgold_light.c mmci/s1d13716_mmc.c)
 	cfi+=(-DCFI_S66)
 	platform+=(display/{display_sgold,ssd1286}.c power/updater_runs.c)
 else

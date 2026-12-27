@@ -3,7 +3,8 @@
 """The panel's reduced mode on an SGOLD phone while the light is off (doc/hw/sgold-small-panels.md):
 the stock's words (tools/re/stock_panel_rest.py WORDS) once the light has been off for the phone's
 time on the idle screen, none in the menu, and the stock's words back at the key that lights the
-screen, after the light's switch. The debug image on a disposable copy of the phone's stock
+screen, after the light's switch. And the registers the stock sends again and again ("The periodic
+register list"; REFRESH there): its list at its period, in both modes. The debug image on a disposable copy of the phone's stock
 (FW89_FULLFLASH_<PHONE>), the DIF and the PMIC traced.
 
 Serial lines (check.sh): "panel <case> ..." for each, then PASS or FAIL.
@@ -21,24 +22,29 @@ from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, 
 
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu'), str(ROOT / 'tools/re'), str(ROOT / 'tools/boardgen')]
 import emu  # noqa: E402
-from r65_stock import R65_PANEL_REST_TICKS  # noqa: E402
+from r65_stock import R65_PANEL_REFRESH_TICKS, R65_PANEL_REST_TICKS  # noqa: E402
+import stock_panel  # noqa: E402
 import stock_panel_rest as stock  # noqa: E402
+from sgold_panels import sirius  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
-# case: (phone, straps, the panel's code or None for one that stays as it is)
+# case: (phone, straps or tools/re/stock_panel.py write_board()'s arguments, the panel's code)
 CASES = {'s66': ('s66', {}, 0x2C), 'sl65': ('sl65', {}, 0x2A), 'c72': ('c72', {'DISPLAY_RESET': 0}, 0x36),
-         'c65': ('c65', {}, None)}
-CONTRAST = {0x36: 1}  # the word of mode 0 that is the phone's setting
+         'c65': ('c65', {}, 0x28), 'c75': ('c75', {}, 0x3D), 'cf75': ('cf75', {}, 0x39),
+         'cx75': ('cx75', sirius('FPDAT6', 'ssd1286'), 0x31)}
+# The word of a list that is the phone's contrast.
+CONTRAST = {0x36: 1, 0x28: 10, 0x39: stock.WORDS[0x39][1].index(0x2A) + 1}
 LATE = 1.5  # powerd's loop
+LOOP = .7  # its longest sleep with a battery, and what it does in between
 
 
 class Phone:
     def __init__(self, name, case, flash, work):
         self.name, self.phone, straps, self.code = name, *CASES[case]
+        self.reduces = self.code in stock.WORDS
         board = work / f'{case}.toml'
-        base = os.path.relpath(emu.emulator_boards() / f'siemens-{self.phone}.toml', work)
-        board.write_text(f'[board]\nextends = "{base}"\n\n[gpio.inputs]\n' +
-                         ''.join(f'{k} = {v}\n' for k, v in straps.items()))
+        options = straps if 'device' in straps else {'device': f'siemens-{self.phone}', 'straps': straps}
+        stock_panel.write_board(board, **options)
         self.con = Console(name)
         run(*EMU, 'start', name, '--device', str(board), '--flash', flash, '--rw', '--serial', '--sim',
             'none', '--battery', '4000', '--trace-io', 'DIF,PMIC', '--trace-time')
@@ -62,7 +68,9 @@ class Phone:
         with open(self.con.log.parent / 'trace.log', 'rb') as f:
             for line in f:
                 if m := stock.WORD.match(line):
-                    words.append((float(m[1]), int(m[2], 16)))
+                    word = int(m[2], 16)
+                    # behind the S1D13732 a byte is inside a command to the bridge
+                    words.append((float(m[1]), word >> 4 & 0xFF if self.code == 0x31 else word))
                 elif (m := stock.LIGHT.match(line)) and m[2] == b'07':
                     light.append((float(m[1]), int(m[3], 16)))
         return words, light
@@ -83,6 +91,7 @@ def exercise(name, case, base, image, work):
     code = CASES[case][2]
     package(CASES[case][0], base.read_bytes(), image, flash)
     wait_s = R65_PANEL_REST_TICKS[CASES[case][0]] * 0.004615
+    period_s = R65_PANEL_REFRESH_TICKS[CASES[case][0]] * 0.004615
     try:
         phone = Phone(name, case, flash, work)
         con = phone.con
@@ -94,24 +103,25 @@ def exercise(name, case, base, image, work):
         phone.key('kp_enter', r'ui: shown \S+ keys \d+')
         phone.dark(start)
         emu.phone_sleep(name, wait_s + 2 * LATE)
-        require('powerd: panel' not in con.text(), 'reduced in the menu')
+        require('powerd: panel reduced' not in con.text(), 'reduced in the menu')
         phone.key('f4', r'powerd: screen on')
         phone.key('f4', r'ui: shown home keys \d+')
         start = len(con.text())
         phone.dark(start)
-        if code is None:
+        if not phone.reduces:
             emu.phone_sleep(name, wait_s + 2 * LATE)
-            require('powerd: panel' not in con.text(), 'a panel without the mode reduced')
+            require('powerd: panel reduced' not in con.text(), 'a panel without the mode reduced')
             result = 'stays as it is'
         else:
             wait(con, r'powerd: panel reduced 0', start, 180)
-            emu.phone_sleep(name, 1)
+            emu.phone_sleep(name, 1 + 2 * period_s)
             phone.key('f4', r'powerd: panel full 0')
             emu.phone_sleep(name, 1)
         require(not re.search(FAULT, con.text()), 'fault')
         run(*EMU, 'stop', name)  # the whole trace is written
-        if code is not None:
+        if phone.reduces:
             result = compare(phone, code, wait_s)
+        result += ', ' + refreshes(phone, code, period_s)
     finally:
         subprocess.run([*EMU, 'stop', name], cwd=ROOT, stdout=subprocess.DEVNULL)
         flash.unlink(missing_ok=True)
@@ -122,15 +132,38 @@ def compare(phone, code, wait_s):
     words, light = phone.events()
     reduced, full = stock.WORDS[code]
     down, up = sent(words, reduced), sent(words, full, CONTRAST.get(code))
-    require(len(down) == 1, f'reduced {len(down)} times: {down}')
+    # The 36's word for the mode is its periodic list there too.
+    require(len(down) == 1 or down and stock.REFRESH[code][1] == reduced, f'reduced {len(down)} times: {down}')
     up = [t for t in up if t > down[0]]
-    require(len(up) == 1, f'full {len(up)} times: {up}')
+    require(up, 'not full again')
     off = max(t for t, v in light if not v & stock.VBOOST_EN and t < down[0])
     on = min(t for t, v in light if v & stock.VBOOST_EN and t > down[0])
     require(wait_s - .01 <= down[0] - off <= wait_s + LATE,
             f'reduced {down[0] - off:.2f} s after the light, the stock {wait_s:.2f}')
     require(0 < up[0] - on < .1, f'full {(up[0] - on) * 1000:.1f} ms after the light')
     return f'reduced {down[0] - off:.2f} s after the light went off, full {(up[0] - on) * 1000:.1f} ms after it'
+
+
+def refreshes(phone, code, period_s):
+    """The stock's list at its period: in the reduced mode the list of that mode, or none."""
+    words, _ = phone.events()
+    lists = stock.REFRESH.get(code)
+    if not lists:
+        return 'no periodic list'
+    # A panel's start can have the same words: powerd's first list is a period later.
+    normal = [t for t in sent(words, lists[0], CONTRAST.get(code)) if t > period_s]
+    down = sent(words, stock.WORDS[code][0])[0] if phone.reduces else float('inf')
+    before = [t for t in normal if t < down]
+    require(len(before) >= 3, f'the list only {len(before)} times')
+    gaps = [b - a for a, b in zip(before, before[1:])]
+    require(min(gaps) >= period_s - .05 and max(gaps) <= period_s + LOOP,
+            f'the list every {min(gaps):.2f} to {max(gaps):.2f} s, the stock {period_s:.2f}')
+    if phone.reduces:
+        dark = [t for t in normal if down < t < down + 2 * period_s]
+        require(not dark, 'the normal list in the reduced mode')
+        if len(lists[1]) > 1:
+            require(sent(words, lists[1], CONTRAST.get(code)), 'no list in the reduced mode')
+    return f'its list {len(before)} times, every {min(gaps):.2f} to {max(gaps):.2f} s ({period_s:.2f})'
 
 
 def main():
@@ -158,7 +191,7 @@ def main():
         for line in pool.map(one, cases):
             print(line, flush=True)
     require(not failures, f'{len(failures)} of {len(cases)}: {" ".join(failures)}')
-    print(f'PASS {len(cases)} panels reduced in the dark as by their stocks')
+    print(f'PASS {len(cases)} panels as by their stocks, in the dark and in the light')
 
 
 if __name__ == '__main__':

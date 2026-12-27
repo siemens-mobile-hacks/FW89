@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* The SGOLD phones' mono speaker and wired headset via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
- * Siemens bank (doc/audiod.md "MIDI"). */
+/* The SGOLD phones' mono speaker and wired headset via the stock 0602 DSP transport, a wireless sink
+ * (wireless.h), and MIDI on the DSP's synth with the Siemens bank (doc/audiod.md "MIDI"). */
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -13,6 +13,9 @@
 
 #include <audiod/pipeline.h>
 #include <audiod/service.h>
+#ifdef FW89_BLUETOOTH
+#include <bluetooth/audio.h>
+#endif
 #include <platform/accessory.h>
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
@@ -23,6 +26,7 @@
 #include "player.h"
 #include "report.h"
 #include "tones.h"
+#include "wireless.h"
 
 struct encoder {
 	int predictor;
@@ -126,6 +130,10 @@ static void report(void *ctx, const struct player_levels *lv) {
 	unsigned int quiet = meter.quiet;
 
 	(void)ctx;
+	if (wireless_on()) {
+		wireless_report(lv);
+		return;
+	}
 	sgold_ima_stats(&now);
 	cpu_stats_snapshot(&cpu);
 	cpu_load(&meter.cpu, &cpu, &load);
@@ -153,6 +161,11 @@ static void set_live(void *ctx, bool on) {
 }
 
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	int sink = wireless_start(rate, live);
+	if (sink > 0)
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	if (sink)
+		return sink < 0 ? sink : 0;
 	if (rate != 16000 || output > AUDIOD_OUT_HEADSET)
 		return -ENOTSUP;
 	if (!present(output))
@@ -182,13 +195,15 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 
 static size_t block(void *ctx) {
 	(void)ctx;
-	return 640;
+	return wireless_on() ? wireless_block() : 640;
 }
 
 static int volume(void *ctx, unsigned int step) {
 	struct encoder *e = ctx;
 
 	e->step = step;
+	if (wireless_on())
+		return 0;
 	printf("audio: s66 volume step=%u\n", step);
 	return set_step(e->output, step);
 }
@@ -203,6 +218,8 @@ static int downmix(const struct encoder *e, const int16_t *samples) {
 static int write_block(void *ctx, const int16_t *samples, size_t n) {
 	struct encoder *e = ctx;
 	static int16_t mono[324];
+	if (wireless_on())
+		return wireless_write(samples, n);
 	if (n != block(ctx))
 		return -EINVAL;
 	past[written++ % PAST] = *e;
@@ -249,11 +266,13 @@ static int write_block(void *ctx, const int16_t *samples, size_t n) {
 }
 
 static size_t queued(void *ctx) {
-	return sgold_ima_queued() * block(ctx);
+	return wireless_on() ? 0 : sgold_ima_queued() * block(ctx);
 }
 
 static size_t take_back(void *ctx, size_t max) {
 	struct encoder *e = ctx;
+	if (wireless_on())
+		return 0;
 	unsigned int n = sgold_ima_take_back(max / block(ctx) < PAST ? max / block(ctx) : PAST), step = e->step;
 
 	if (!n)
@@ -264,8 +283,58 @@ static size_t take_back(void *ctx, size_t max) {
 	return n * block(ctx);
 }
 
+#ifdef FW89_BLUETOOTH
+static uint32_t ahead_ms(void *ctx) {
+	return wireless_on() ? wireless_ahead_ms() : queued(ctx) * 500u / 16000;
+}
+
+static bool full(void *ctx) {
+	(void)ctx;
+	return wireless_full();
+}
+
+/* The only direct output here: a track's AAC frames as they are, to a sink that takes AAC. */
+static int direct_start(void *ctx, unsigned int channels, uint16_t gain) {
+	(void)ctx, (void)channels, (void)gain;
+	return wireless_aac_start() ? 0 : -ENOTSUP;
+}
+
+static int direct_granule(void *ctx, const struct dec_direct_granule *g, unsigned int *cookie,
+        unsigned int *sent) {
+	(void)ctx, (void)cookie, (void)sent;
+	return wireless_write_aac(g);
+}
+
+static int direct_gain(void *ctx, uint16_t gain) {
+	(void)ctx, (void)gain;
+	return 0;
+}
+
+static bool direct_ready(void *ctx) {
+	(void)ctx;
+	return wireless_aac_limit() != 0;
+}
+
+static int direct_end(void *ctx) {
+	(void)ctx;
+	wireless_aac_end();
+	return 0;
+}
+
+static size_t direct_left(void *ctx) {
+	(void)ctx;
+	wireless_goes_on();
+	return 0;
+}
+#endif /* FW89_BLUETOOTH */
+
 static int stop(void *ctx) {
 	(void)ctx;
+	if (wireless_on()) {
+		wireless_stop();
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+		return 0;
+	}
 	int err = sgold_ima_stop();
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	struct sgold_ima_stats st;
@@ -548,6 +617,7 @@ static int capture_stop(void *ctx) {
 }
 
 static const struct player_out_ops ops = {
+        .short_filter = true,
         .start = start,
         .block = block,
         .write = write_block,
@@ -562,6 +632,23 @@ static const struct player_out_ops ops = {
         .stock_tone = tones_stock,
         .report = report,
         .stop = stop,
+#ifdef FW89_BLUETOOTH
+        .ahead_ms = ahead_ms,
+        .full = full,
+        .wireless_start = wireless_start_only,
+        .local = wireless_local,
+        .preferred_rate = wireless_rate,
+        .digital_gain = wireless_gain,
+        .aac_source = bt_aac_source,
+        .aac_limit = wireless_aac_limit,
+        .direct_start = direct_start,
+        .direct_granule = direct_granule,
+        .direct_gain = direct_gain,
+        .direct_ready = direct_ready,
+        .direct_end = direct_end,
+        .direct_left = direct_left,
+        .history = wireless_history,
+#endif
         .midi_bank = midi_bank,
         .midi_start = midi_start,
         .midi_write = midi_write,

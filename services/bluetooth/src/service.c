@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* One worker owns H4 from reset through power-down. UI calls only touch the snapshot. */
+#include "bluemoon.h"
 #include "link.h"
 #include "inbox.h"
 #include "audio.h"
@@ -73,6 +74,7 @@ static struct {
 	unsigned head, tail;
 } pad;
 enum { DEFAULT_BAUD = 1625000, SAFE_BAUD = 921600, RESET_BAUD = 115200 };
+enum { BLUEMOON_TRIES = 5, BLUEMOON_RESTARTS = 3 };
 enum { IDLE_WAIT_MS = 60000 };
 enum { MAX_MISSES = 6 }; /* an absent peer is paged every 21 minutes, and when the screen lights up */
 enum { SEARCH_TRIES = 3, SEARCH_RETRY_MS = 1500 };
@@ -381,10 +383,7 @@ static struct page_scan {
 } page_scans[BT_DEVICES];
 
 bool bluetooth_supported(void) {
-	/* Every phone with the BRF6150 (doc/hw/bluetooth.md, "Connections"). */
-	const char *board = platform_board_name();
-	return strcmp(board, "el71") == 0 || strcmp(board, "e71") == 0 ||
-	       strcmp(board, "s75") == 0 || strcmp(board, "s68") == 0;
+	return platform_bt_present();
 }
 
 /* A speculative page is not evidence that a saved peer is nearby.
@@ -860,7 +859,7 @@ static void version(char *out, size_t size) {
 	         v[6] | v[7] << 8, v[4] | v[5] << 8);
 }
 
-/* The board's name in capitals: the local name is "FW89 <EL71|E71|S75|S68>". */
+/* The board's name in capitals: the local name is "FW89 <EL71|E71|S75|...>". */
 static const char *local_name(const char *board) {
 	static char name[8];
 	for (size_t i = 0; i < sizeof(name) - 1 && board[i]; i++)
@@ -1057,8 +1056,18 @@ static int read_buffers(void) {
 	return 0;
 }
 
+/* The SGOLD phones' controller, once it has its configuration; version 0: it hasn't, or the phone
+ * has the BRF6150. */
+static struct bluemoon bluemoon;
+static struct platform_bluemoon bluemoon_config;
+
+static bool stopping(void) {
+	return state() == BT_STOPPING;
+}
+
 static int setup(unsigned baud, bool probe) {
 	struct packet p;
+	const bool moon = bluemoon.version != 0;
 	static uint8_t name[248];
 	uint8_t inquiry_scan;
 	const char *step = "hci-reset";
@@ -1073,7 +1082,12 @@ static int setup(unsigned baud, bool probe) {
 	pthread_mutex_unlock(&lock);
 	int rc = command(RESET, NULL, 0, &p);
 	printf("bluetooth: hci reset %d\n", rc);
-	if (!rc && baud != RESET_BAUD) {
+	if (!rc && moon) {
+		step = "bluemoon";
+		rc = bluemoon_tune(bluemoon_config.radio[8], stopping);
+		source = "factory";
+	}
+	if (!rc && baud != RESET_BAUD && !moon) {
 		step = "baud";
 		rc = switch_baud(baud);
 	}
@@ -1081,11 +1095,11 @@ static int setup(unsigned baud, bool probe) {
 		step = "benchmark";
 		rc = benchmark(baud);
 	}
-	if (!rc) {
+	if (!rc && !moon) {
 		step = "service-pack";
 		rc = send_script();
 	}
-	if (!rc) {
+	if (!rc && !moon) {
 		step = "factory-address";
 		rc = send_address(&source);
 	}
@@ -1138,13 +1152,13 @@ static int setup(unsigned baud, bool probe) {
 		rc = command(WRITE_SCAN, &inquiry_scan, 1, &p);
 	}
 	const char *sleep = "-";
-	if (!rc) {
+	request.may_sleep = request.kept_awake = false;
+	if (!rc && !moon) {
 		/* The stock's own setting: sleep and deep sleep on. Without it the phone can't sleep
 		 * either (doc/hw/bluetooth.md, "Controller sleep"), but Bluetooth works. */
 		const uint8_t on[] = {1, 1};
 		int err = command(SLEEP_MODE, on, sizeof(on), &p);
 		request.may_sleep = !err;
-		request.kept_awake = false;
 		sleep = !err ? "on" : err == -EIO ? "refused" : "failed";
 		if (err != -EIO && err != -ETIMEDOUT) {
 			step = "sleep-mode";
@@ -1480,7 +1494,33 @@ static int open_transport(unsigned baud, bool verify) {
 	return setup(baud, verify);
 }
 
+/* The BlueMoon has one rate, the one in its configuration. Its stock tries five times too. */
+static int start_bluemoon(void) {
+	int rc = -EIO;
+	for (unsigned i = 0; i < BLUEMOON_TRIES && rc && state() != BT_STOPPING; i++) {
+		rc = platform_bt_open();
+		if (rc) {
+			printf("bluetooth: start failed board=%s step=transport error=%d\n", platform_board_name(), rc);
+			return rc;
+		}
+		rc = bluemoon_start(&bluemoon_config, stopping, &bluemoon);
+		if (!rc)
+			rc = setup(bluemoon.baud, false);
+		if (rc)
+			platform_bt_close();
+	}
+	return rc;
+}
+
 static int start_transport(unsigned trial) {
+	bluemoon.version = 0;
+	int moon = platform_bt_bluemoon(&bluemoon_config);
+	if (!moon)
+		return start_bluemoon();
+	if (moon != -ENODEV) {
+		printf("bluetooth: no usable bluemoon configuration in the EEPROM (%d)\n", moon);
+		return moon;
+	}
 	if (trial) {
 		int rc = open_transport(trial, true);
 		if (!rc || state() == BT_STOPPING)
@@ -1515,6 +1555,7 @@ static void *worker(void *arg) {
 #endif
 	printf("bluetooth: power on\n");
 	bool gamepad = false;
+	unsigned restarts = 0; /* a BlueMoon has no lower rate to fall back to */
 	int rc = benchmark_baud ? open_transport(benchmark_baud, true) : start_transport(0);
 	while (!rc) {
 		pthread_mutex_lock(&lock);
@@ -1700,8 +1741,10 @@ static void *worker(void *arg) {
 		if ((rc == -EIO || rc == -EPROTO) && !benchmark_baud) {
 			pthread_mutex_lock(&lock);
 			unsigned retry = 0;
-			if ((snapshot.state == BT_READY || snapshot.state == BT_SCANNING) && active_baud > RESET_BAUD) {
-				retry = active_baud > DEFAULT_BAUD ? DEFAULT_BAUD :
+			const bool moon = bluemoon.version != 0;
+			if ((snapshot.state == BT_READY || snapshot.state == BT_SCANNING) &&
+			    (moon ? restarts++ < BLUEMOON_RESTARTS : active_baud > RESET_BAUD)) {
+				retry = moon ? bluemoon.baud : active_baud > DEFAULT_BAUD ? DEFAULT_BAUD :
 				        active_baud > SAFE_BAUD ? SAFE_BAUD : RESET_BAUD;
 				snapshot.state = BT_STARTING;
 				active_baud = 0;
@@ -1712,7 +1755,7 @@ static void *worker(void *arg) {
 				printf("bluetooth: reset after error %d, retry at %u\n", rc, retry);
 				platform_bt_close();
 				gamepad = false;
-				rc = open_transport(retry, false);
+				rc = moon ? start_transport(0) : open_transport(retry, false);
 				continue;
 			}
 		}
@@ -1870,6 +1913,8 @@ int bluetooth_speed(unsigned baud) {
 	int rc = 0;
 	if (!baud)
 		rc = snapshot.state == BT_READY || snapshot.state == BT_SCANNING ? active_baud : 0;
+	else if (bluemoon.version)
+		rc = -ENOTSUP;
 	else if (!idle() || probing || benchmark_baud || next_service.pending)
 		rc = -EBUSY;
 	else if (baud != active_baud) {

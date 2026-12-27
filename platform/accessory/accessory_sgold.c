@@ -58,6 +58,7 @@ enum state {
 	READ_LOW,
 	OTHER, /* no headset: until every line is high again */
 	HEADSET,
+	USB, /* the USB controller has the lines */
 };
 
 static volatile uint8_t state;
@@ -148,9 +149,13 @@ static void headset_in(const struct headset *h) {
 	watch(1u << h->out, HAL_EXTI_RISING);
 }
 
-static void headset_gone(void) {
+static void lines_in(void) {
 	for (unsigned int i = 0; i < NLINES; i++)
 		hal_gpio_config(line[i].pin, LINE_IN);
+}
+
+static void headset_gone(void) {
+	lines_in();
 	empty();
 }
 
@@ -244,13 +249,13 @@ static void report(void) {
 	const struct headset *h = found;
 	const uint8_t s = state, c = code;
 
-	if ((s == last_state && c == last_code) || (s != EMPTY && s != OTHER && s != HEADSET) ||
+	if ((s == last_state && c == last_code) || (s != EMPTY && s != OTHER && s != HEADSET && s != USB) ||
 	        (s == EMPTY && last_state == OFF))
 		return;
 	last_state = s;
 	last_code = c;
 	hal_log(HAL_LOG_INFO, "accessory: %s, code %02x, lines %02x",
-	        s == EMPTY ? "none" : s == HEADSET && h ? names[h->type] : "other",
+	        s == EMPTY ? "none" : s == HEADSET && h ? names[h->type] : s == USB ? "USB" : "other",
 	        c, (unsigned)accessory_lines());
 }
 
@@ -258,11 +263,19 @@ enum accessory_kind accessory_detect(void) {
 	report();
 	if (state == HEADSET)
 		return ACCESSORY_HEADSET;
-	return reading() ? ACCESSORY_OTHER : ACCESSORY_NONE;
+	return state == USB || reading() ? ACCESSORY_OTHER : ACCESSORY_NONE;
+}
+
+/* Any accessory that is no headset, a charger too, and one that is still being told apart. AC_RX high
+ * alone is a boot box, which no line of the detection shows. */
+bool accessory_uart_peer(void) {
+	const uint8_t s = state;
+
+	return s != HEADSET && (s != EMPTY || hal_gpio_read(FW89_GPIO_AC_RX));
 }
 
 bool accessory_vibra_locked(void) {
-	return state == OTHER;
+	return state == OTHER || state == USB;
 }
 
 enum accessory_headset_type accessory_headset_type(void) {
@@ -277,4 +290,34 @@ enum accessory_headset accessory_headset(void) {
 	if (!h || hal_gpio_read(line[h->out].pin))
 		return ACCESSORY_HEADSET_GONE;
 	return hal_gpio_read(line[h->button].pin) ? ACCESSORY_HEADSET_IN : ACCESSORY_HEADSET_PRESSED;
+}
+
+/* The stocks' code 77: every line low while AC_TX is high (CX75v25 A0BA6064, S66v34 A0C8A0CC). They
+ * decide by it alone, as the S75's does. While the detector has AC_TX it can be low, and a stereo
+ * headset whose button is held then reads the same. */
+enum accessory_usb_path accessory_usb_sample(void) {
+	return taken || reading() != LINES ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
+}
+
+bool accessory_usb_confirm(void) {
+	return true;
+}
+
+/* hal/src/usb/usb.c takes the five pins as it finds them and gives them back so. */
+void accessory_usb_session(bool on) {
+	if (state == OFF)
+		return;
+	hal_irqstate_t s = hal_irq_save();
+	if (on) {
+		hal_timer_stop(&timer);
+		watch(0, HAL_EXTI_OFF);
+		lines_in();
+		give_back();
+		found = NULL;
+		code = 0;
+		state = USB;
+	} else {
+		empty();
+	}
+	hal_irq_restore(s);
 }

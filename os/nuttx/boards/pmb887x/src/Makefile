@@ -20,7 +20,9 @@ CSRCS += fw89_crash_stop.c
 endif
 
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CSRCS += fw89_sgold_storage.c fw89_storage_progress.c fw89_disk_resize.c fw89_storage_cut.c pmb887x_power.c fw89_logs.c fw89_crash.c
+CSRCS += fw89_sgold_storage.c fw89_storage_progress.c fw89_disk_resize.c fw89_storage_cut.c pmb887x_power.c fw89_logs.c fw89_crash.c \
+	fw89_usb_snapshot.c
+CFLAGS += -I$(TOPDIR)/fs/sieffs/sieffs/include -I$(TOPDIR)/fs/sieffs/sieffs/src
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CSRCS += fw89_update.c
 endif

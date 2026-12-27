@@ -56,7 +56,7 @@ ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 # Read-only probe, console and S66 peripherals. No storage or governor.
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
 CHIP_CSRCS_S66 = platform_board.c display_sgold.c drawing.c ssd1286.c input.c input_core.c names.c
-HAL_CSRCS += sgold_display.c sgold_pixels.c dma.c sgold_light.c
+HAL_CSRCS += sgold_display.c sgold_bridge.c clk32.c sgold_pixels.c dma.c sgold_light.c
 HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
@@ -74,7 +74,7 @@ ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c fastmem.c tcm.c
 # The governor (platform/cpu.h) on the stock S65/S66's CPU divider; RAM images keep their own.
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
-CHIP_CSRCS += cpu.c
+CHIP_CSRCS += cpu.c sccu.c sccu_sgold.c
 endif
 CHIP_CSRCS += shell.c
 CHIP_CSRCS += pmb887x_rtc.c rtc_time.c stock_zone.c
@@ -110,7 +110,7 @@ CHIP_CSRCS += pmic_info_sgold.c turnoff.c audit.c
 CHIP_CSRCS += crash.c sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif
 # RAM boot writes the three stock FFS volumes too, never the pool (fw89_sgold_storage.c).
-CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
+CHIP_CSRCS += flash_ops.c cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 # The crash writer (platform/exitlog.h, D101, D117) into the crash log sector the storage arms
 # (doc/hw/sgold-flash.md): flash images only, never a RAM boot.
@@ -122,6 +122,8 @@ exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
 CHIP_CSRCS += update.c updater_runs.c vic.c start_piece.c
+# Bluetooth on the phones that have it (doc/hw/bluetooth-stock.md, "BlueMoon start").
+CHIP_CSRCS += bt_uart.c platform_bt.c identity.c pan_net.c ssh.c
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif
@@ -143,7 +145,7 @@ HAL_CSRCS += w2182_camera.c w2182_capture.c camera_port.c siecamera_cif.c siecam
 CHIP_CSRCS += platform_camera.c
 # Every pixel of the viewfinder and of the pictures goes through these.
 siecamera_frame$(OBJEXT) platform_camera$(OBJEXT) w2182_camera$(OBJEXT): CFLAGS += -marm -O2
-HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c bt_uart.c
+HAL_CSRCS += w2182.c i2c.c light.c gpio.c keypad.c clk32.c bt_uart.c
 CHIP_CSRCS += platform_bt.c
 ifeq ($(CONFIG_NET_TUN),y)
 CHIP_CSRCS += pan_net.c
@@ -175,7 +177,7 @@ CHIP_CSRCS += imgcheck.c imgcheck_core.c
 endif
 # The boot's read-only flash commands: the ID probe and the IMEI's OTP read (every image).
 CHIP_ASRCS += flash_id.S flash_otp.S
-CHIP_CSRCS += flashmap.c
+CHIP_CSRCS += flashmap.c flash_ops.c
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 # The crash writer into the stock's EXIT log (platform/exitlog.h, siesexit; D101): flash images

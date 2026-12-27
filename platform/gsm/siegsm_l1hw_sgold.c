@@ -10,12 +10,13 @@
 #include <board.h>
 #include <hal/rf.h>
 #include <hal/tpu.h>
+#include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <siegsm/port/l1hw.h>
 
 /* ---- TPU, RF ---- */
 
-/* The phone has no deep sleep to tell layer 1 about. */
+/* Without a client the phone doesn't sleep while layer 1 runs (cpu_sleep_radio()). */
 void l1hw_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
 	(void)frames;
 	(void)slept;
@@ -28,11 +29,16 @@ void l1hw_tpu_init(uint32_t ticks) {
 }
 
 int l1hw_rf_board_init(void) {
-	return hal_rf_board_init();
+	cpu_sleep_radio(true);
+	int ret = hal_rf_board_init();
+	if (ret < 0)
+		cpu_sleep_radio(false);
+	return ret;
 }
 
 void l1hw_rf_board_stop(void) {
 	hal_rf_board_stop();
+	cpu_sleep_radio(false);
 }
 
 bool l1hw_rf_board_power(bool on) {

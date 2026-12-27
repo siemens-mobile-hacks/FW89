@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 """update_test.py's cases for the SGOLD phones (doc/updates.md "SGOLD"): the debug image over a copy
 of the phone's stock, the update made by tools/sgold/update.py, and the stock's restart at the end
-(tools/re/stock_restart.py's steps), after which the phone starts from the flash as it was left. The emulated S1D13716 has no card controller (doc/emu-gaps/2026-12-13-s66-mmc.md), so
-the files lie in the phone.
+(tools/re/stock_restart.py's steps), after which the phone starts from the flash as it was left.
 
+  --case card      on an MMC card; skipped where the emulated bridge has no card controller
+                   (doc/emu-gaps/2026-12-13-s66-mmc.md)
   --case data      in the stock's FFS, FW89's /data beside a stock
   --case disk      on FW89's own disk (D116), with a file for the apps area too, together larger
                    than the updater's memory
@@ -27,22 +28,27 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/re')]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/re'), str(ROOT / 'test/fixtures/card')]
 import emu  # noqa: E402
+import gen  # noqa: E402
 import stock_restart  # noqa: E402
 import upd89  # noqa: E402
 from boardgen import boardgen  # noqa: E402
-from sgold import contract, full, layout_plan, universal, update  # noqa: E402
+from sgold import contract, full, universal, update  # noqa: E402
 
 stock_volumes = full.stock_volumes
 
 SECTOR = 0x20000
 LARGE = 6 << 20  # with the firmware more than CACHE_BYTES of os/updater/mem.h
 BATTERY = 4150  # mV: the emulator's own is below the level an update needs
+# With every sector of the Spansion part protected at the start.
+DEVICES = {'cf75': 'siemens-cf75+spansion-dyb'}
+# What the stock v23 sets at every start, as FW89's does (doc/hw/sgold-flash.md); lost at power-off.
+CF75_CONFIG = '1FC0'
 OTHER_APPS = 0x500000, 0x1020000  # in the apps area of layouts B, and of A
 
 
-def regions(smap, layout):
+def regions(smap, layout, size):
     """[(name, start, end)] an update may write on LAYOUT, and of all the rest (offsets)."""
     allowed = [('startup', full.START, full.BOOT_END), ('the body', full.BODY, full.LIMIT),
                *(('the apps area', *r) for r in boardgen.SGOLD_APPS[layout])]
@@ -53,7 +59,7 @@ def regions(smap, layout):
         if at < start:
             kept.append((f'everything in {at:x}-{start:x}', at, start))
         at = end
-    kept.append((f'everything from {at:x}', at, layout_plan.SIZE))
+    kept.append((f'everything from {at:x}', at, size))
     return allowed, kept
 
 
@@ -67,8 +73,9 @@ def sgold_test(base_class, failed, old, new):
             self.left, self.right, self.down = 'f1', 'f2', 'down'
             self.image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
 
-        def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096):
-            """Changed as another build is: a string, more bytes at the end, a new header."""
+        def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096, small=False):
+            """Changed as another build is: a string, more bytes at the end, a new header. SMALL: mostly
+            zeros, so that many of them fit on the disk."""
             at = full.BODY - full.START
             body = bytearray(self.image[at:-contract.TAIL])
             if body.count(old) != 1:
@@ -76,6 +83,8 @@ def sgold_test(base_class, failed, old, new):
             text = body.index(old)
             body[text:text + len(new)] = new
             body += random.Random(89).randbytes(extra)
+            if small:
+                body[0x10000:] = bytes(len(body) - 0x10000)
             if name:
                 body[0x54:0x5C] = name.ljust(8, b'\0')
             return self.image[:at] + contract.seal(body, needs)
@@ -98,15 +107,25 @@ def sgold_test(base_class, failed, old, new):
             env = {k: v for k, v in os.environ.items() if not k.startswith('SIEFFSIMG_')}
             env.update(SIEFFSIMG_MAP=str(blocks), SIEFFSIMG_SGOLD_OUT=str(out))
             subprocess.run([sieffsimg(), flash, '0', str(SECTOR), str(len(offsets)), 'SGOLD', name,
-                            '1024', 'format', 'tree', tree], check=True, env=env,
+                            str(boardgen.SGOLD_CHUNKS.get(self.layout, {}).get(name, 1024)), 'format', 'tree', tree], check=True, env=env,
                            stdout=subprocess.DEVNULL)
             os.replace(out, flash)
 
-        def boot(self, flash, line, what):
-            self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
+        def card(self, folder):
+            """An MMC card's image with the files of FOLDER in its root."""
+            img = self.out / 'card.img'
+            subprocess.run([sys.executable, ROOT / 'test/fixtures/card/gen.py', 'image', img, '--mib', '128'],
+                           check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(['mcopy', '-i', gen.part_spec(img), *sorted(folder.iterdir()), '::'], check=True)
+            return ['--sdcard', img, '--sdcard-type', 'mmc']
+
+        def boot(self, flash, line, what, card=()):
+            self.emu('start', self.name, '--device', DEVICES.get(self.board, f'siemens-{self.board}'), '--flash', flash,
                      '--serial', '--rw', '--sim', 'none', '--battery', BATTERY,
-                     '--trace', 'FLASH*', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU', '--trace-time')
+                     '--trace', 'FLASH*', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU', '--trace-time', *card)
             self.started(0, line, what)
+            if card:
+                self.wait(r'storaged: mounted /card', 0, 60, f'{what}: its card')
 
         def started(self, start, line, what):
             self.wait(rf'fw89_main: {line} board', start, 120, what)
@@ -126,7 +145,7 @@ def sgold_test(base_class, failed, old, new):
         def copy_flash(self, name):
             path = self.out / f'{name}.bin'
             path.unlink(missing_ok=True)
-            emu.monitor(self.name, f'pmemsave 0xA0000000 {layout_plan.SIZE:#x} "{path}"')
+            emu.monitor(self.name, f'pmemsave 0xA0000000 {self.size:#x} "{path}"')
             return path.read_bytes()
 
         def restart(self, start, line):
@@ -148,11 +167,11 @@ def sgold_test(base_class, failed, old, new):
                          'the next start')
             return after
 
-        def files(self, parts):
+        def files(self):
             """The refused files: (name, what)."""
-            low, body = update.parts(self.new_image())
-            for name, data in (('other', self.new_image(b'99x99')),
-                               ('newer', self.new_image(needs=contract.START_NUMBER + 1)),
+            parts = low, body = update.parts(self.new_image(small=True))
+            for name, data in (('other', self.new_image(b'99x99', small=True)),
+                               ('newer', self.new_image(needs=contract.START_NUMBER + 1, small=True)),
                                ('bare', self.image[:body[0] - low[0]] + b'\xff' * 0x10000)):
                 self.pack(self.data / f'{name}.upd89', [low, (body[0], data[body[0] - low[0]:])])
             self.pack(self.data / 'none.upd89', parts, [])
@@ -177,15 +196,24 @@ def sgold_test(base_class, failed, old, new):
 
         def blocks_opened(self, before, after):
             """The blocks unlocked since the updater's probe, from the flash model's trace: those
-            whose contents differ now, once each, so none was erased and written back either."""
+            whose contents differ now, once each, so none was erased and written back either. On a
+            Spansion part each is protected again before the next."""
             trace = (self.run_dir / 'trace.log').read_text(errors='replace')
             reset = next(m for m in stock_restart.WRITE.finditer(trace)
                          if int(m[3], 16) == stock_restart.RST_CON)
             trace = trace[:reset.start()]
-            last = trace.rfind('cmd read cfi (98)')
-            opened = [int(a, 16) % layout_plan.SIZE
-                      for a in re.findall(r'unlock block ([0-9A-F]{8})', trace[last:])]
-            changed = [b for b in range(0, layout_plan.SIZE, SECTOR)
+            amd = self.board in DEVICES
+            last = trace.rfind('CFI query mode' if amd else 'cmd read cfi (98)')
+            opened = [int(a, 16) % self.size
+                      for a in re.findall(r'(?:unlock block|DYB) ([0-9A-F]{8})(?!: protected)', trace[last:])]
+            closed = [int(a, 16) % self.size for a in re.findall(r'DYB ([0-9A-F]{8}): protected', trace[last:])]
+            if amd:
+                self.check(closed == opened, f'protected again {[hex(b) for b in closed]}')
+                other = re.search(r'[^\n]*(PPB|lock register|password)[^\n]*', trace)
+                self.check(not other, f'only DYBs are written{": " + other[0] if other else ""}')
+                config = set(re.findall(r'configuration register: ([0-9A-F]+)', trace))
+                self.check(config == {CF75_CONFIG}, f'configuration register {config}, the stock\'s')
+            changed = [b for b in range(0, self.size, SECTOR)
                        if before[b:b + SECTOR] != after[b:b + SECTOR]]
             self.check(last >= 0 and opened == changed,
                        f'opened {[hex(b) for b in opened]}, changed {[hex(b) for b in changed]}')
@@ -213,8 +241,8 @@ def sgold_test(base_class, failed, old, new):
                 pass
             flash = self.out / 'cut.bin'
             flash.write_bytes(cut)
-            self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
-                     '--serial', '--sim', 'none', '--battery', BATTERY)
+            self.emu('start', self.name, '--device', DEVICES.get(self.board, f'siemens-{self.board}'),
+                     '--flash', flash, '--serial', '--sim', 'none', '--battery', BATTERY)
             pid = int((self.run_dir / 'pid').read_text())
             end = emu.PhoneDeadline(self.name, 20)
             while Path(f'/proc/{pid}').exists() and not end.expired():
@@ -231,7 +259,7 @@ def sgold_test(base_class, failed, old, new):
             want = bytearray(before)
             for offset, data in parts:
                 want[offset:offset + len(data)] = data
-            allowed, kept = regions(boardgen.SGOLD_MAPS[self.layout], self.layout)
+            allowed, kept = regions(boardgen.SGOLD_MAPS[self.layout], self.layout, len(before))
             for name, start, end in kept:
                 self.check(after[start:end] == before[start:end], f'{name} untouched')
             for name, start, end in allowed:
@@ -243,6 +271,7 @@ def sgold_test(base_class, failed, old, new):
             shutil.rmtree(self.data, ignore_errors=True)
             self.data.mkdir()
             stock = Path(os.environ[f'FW89_FULLFLASH_{self.board.upper()}']).read_bytes()
+            self.size = len(stock)
             smap = boardgen.SGOLD_MAPS
             self.layout = stock_volumes.map_name(self.board, full.stock_map(stock))
             print(f'{self.board}: layout {self.layout}')
@@ -255,21 +284,22 @@ def sgold_test(base_class, failed, old, new):
             self.pack(self.data / 'new.upd89', parts, [self.layout] if self.case == 'disk' else None)
             refused = ()
             if self.case == 'refused':
-                refused = self.files(parts)
+                refused = self.files()
                 self.damage(self.data / 'new.upd89', full.BODY)
             flash = self.out / 'flash.bin'
             flash.unlink(missing_ok=True)
             full.package(self.board, stock, self.image, flash)
             if self.case == 'disk':
                 self.volume(flash, 'FW89', boardgen.SGOLD_DISK[self.layout], self.data)
-            else:
+            elif self.case != 'card':
                 self.volume(flash, 'FFS', smap[self.layout]['FFS'], self.data)
-            self.boot(flash, 'start', 'the first start')
+            card = self.card(self.data) if self.case == 'card' else ()
+            self.boot(flash, 'start', 'the first start', card)
             pool = 'sgold: FW89 disk' in self.text()
             self.check(pool == (self.case == 'disk'), f'/data is {"the disk" if pool else "the FFS"}')
             for name, what in refused:
                 self.refuse(name, what)
-            start = self.install('/data/new.upd89')
+            start = self.install('/card/new.upd89' if card else '/data/new.upd89')
             if self.case == 'cut':
                 self.repair(self.cut(start), image)
                 return
@@ -280,7 +310,7 @@ def sgold_test(base_class, failed, old, new):
                 self.shot('refused')
                 parts, line = [], 'start'
             else:
-                self.written(start, 4 if self.case == 'data' else 60, parts)
+                self.written(start, 60 if self.case == 'disk' else 4, parts)
                 line = 'START'
             after = self.restart(start, line)
             self.compare(before, after, parts)

@@ -25,6 +25,9 @@
 #include <hal/boot.h>
 #include <hal/os.h>
 #include <hal/rtc.h>
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#include <hal/sgold.h>
+#endif
 #include <hal/stm.h>
 #include <hal/tcm.h>
 #include <hal/wdt.h>
@@ -79,14 +82,9 @@ const struct pmb887x_map g_pmb887x_map[] = {
         /* EELITE of layout A is in here: the storage makes it read-only (protect_eelite()). */
         {0xa0e00000, MIB(18), PMB887X_RAM_UNCACHED},
 #elif defined(CONFIG_PMB887X_SGOLD_FULL)
-        /* S66 RAM boot: the stock firmware stays read-only, so a stray store faults. Only the
-         * stock FFS volumes are writable (hal_cfi_s66_ffs()), uncached for CFI status reads. */
-        {0xa0000000, MIB(2), PMB887X_ROM_CACHED},
-        {0xa0200000, 0x60000, PMB887X_ROM_CACHED},
-        {0xa0260000, 0xa0000, PMB887X_RAM_UNCACHED},
-        {0xa0300000, MIB(5), PMB887X_RAM_UNCACHED},
-        {0xa0800000, MIB(16), PMB887X_ROM_CACHED},
-        {0xa1800000, MIB(8), PMB887X_RAM_UNCACHED},
+        /* RAM boot: the stock firmware stays read-only, so a stray store faults. The storage opens
+         * the stock's volumes once it knows where this phone has them (memprot_flash_data()). */
+        {0xa0000000, MIB(32), PMB887X_ROM_CACHED},
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else
@@ -157,8 +155,6 @@ void board_init_rngseed(void) {
 #endif
 
 #if defined(CONFIG_PMB887X_SGOLD_DIAG) && defined(CONFIG_SYSTEM_NSH)
-#include <hal/sgold.h>
-
 static void s66_pattern(void) {
 	static uint16_t frame[176][132];
 	static const uint16_t bars[] = {0xf800, 0x07e0, 0x001f, 0xffe0, 0xf81f, 0x07ff};
@@ -291,6 +287,9 @@ void board_late_initialize(void) {
 	rtc_report();
 #elif defined(CONFIG_PMB887X_SGOLD_DIAG)
 	sgold_rtc_32k();
+#endif
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
+	hal_sgold_bluetooth_hold();
 #endif
 	pmb887x_input_initialize();
 #ifdef CONFIG_FS_ROMFS

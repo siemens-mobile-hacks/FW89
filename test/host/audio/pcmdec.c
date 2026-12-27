@@ -18,6 +18,7 @@
  *   -L N      with -M or -A: the model loses the stream's state before every Nth job, as
  *             when another stream uses the DSP
  *   -R RATE   mono PCM for an output of RATE (dec_set_mono()); an error if the backend can't
+ *   -S MS     in order with -p and -s: the stream's channels again, then a seek to MS
  *   -X        with -M or -A: direct output (dec_set_direct()); the model plays the granules
  *   -J FILE   with -A: write each job to FILE (its word count, then its words), for
  *             test_aac_teakra
@@ -201,7 +202,7 @@ int main(int argc, char **argv) {
 
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
-		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMAJLR", a[1]) && i + 1 < argc) {
+		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsSbDMAJLR", a[1]) && i + 1 < argc) {
 			const char *v = argv[++i];
 			if (a[1] == 'o')
 				outpath = v;
@@ -257,7 +258,7 @@ int main(int argc, char **argv) {
 	}
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
 		fprintf(stderr,
-		        "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
+		        "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS | -S MS]... [-q] [-b NAME] "
 		        "[-D N] [-M N [-X]] [-A N [-J FILE]] [-L N] [-R RATE] FILE\n");
 		return 2;
 	}
@@ -361,7 +362,12 @@ int main(int argc, char **argv) {
 		for (int i = 0; i < nops && !err; i++) {
 			if (ops[i].kind == 'p')
 				decoded += play(d, info.channels, ops[i].arg, chunk, out, &err);
-			else
+			else if (ops[i].kind == 'S' && dec_set_mono(d, 0) == DEC_OK) {
+				struct dec_info again;
+				dec_get_info(d, &again);
+				info.channels = again.channels;
+				seeks[nseeks++] = dec_seek(d, (uint32_t)ops[i].arg);
+			} else
 				seeks[nseeks++] = dec_seek(d, (uint32_t)(ops[i].arg < 0 ? 0 : ops[i].arg));
 		}
 		if (rest && !err)

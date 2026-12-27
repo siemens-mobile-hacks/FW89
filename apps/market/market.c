@@ -603,9 +603,13 @@ static int create(fw89_app *app) {
 	m->app = app;
 	m->front = true;
 	fw89_device_info(&m->device);
+#ifdef FW89_SGOLD_FULL
+	m->platform = "sgold-132x176";
+#else
 	m->platform = !strcmp(m->device.model, "E71") || !strcmp(m->device.model, "EL71")
 	                      ? "sgold2-240x320"
 	                      : "sgold2-132x176";
+#endif
 	fw89_app_set_data(app, m);
 	m->home = fw89_screen_push(app, &home, NULL);
 	if (!m->home) {

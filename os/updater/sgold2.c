@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* EL71, E71, S75, S68: the board's regions, the S75's DYBs, a restart. */
+/* EL71, E71, S75, S68: the board's regions, a restart. */
 #include <string.h>
 
 #include <board.h>
@@ -45,31 +45,9 @@ bool phone_chip(const struct hal_cfi_chip *c) {
 	return true;
 }
 
-int phone_unprotect(const struct hal_cfi_chip *c, uint32_t block, int err, bool *done) {
-	*done = false;
+void phone_writing(void) {
 	/* From here on the phone doesn't return to a stock firmware. */
 	updater_reset_record = 0;
-#if FW89_IMAGE_HAS_S75
-	if (err == HAL_CFI_ERR_LOCKED && c->cmdset == HAL_CFI_CMDSET_AMD) {
-		err = hal_cfi_apps_dyb(c, block, false);
-		*done = !err;
-	}
-#else
-	(void)c;
-	(void)block;
-#endif
-	return err;
-}
-
-void phone_protect(const struct hal_cfi_chip *c, uint32_t block, bool done) {
-#if FW89_IMAGE_HAS_S75
-	if (done && hal_cfi_apps_dyb(c, block, true))
-		hal_log(HAL_LOG_INFO, "updater: %08x left unprotected", (unsigned)block);
-#else
-	(void)c;
-	(void)block;
-	(void)done;
-#endif
 }
 
 _Noreturn void phone_leave(void) {

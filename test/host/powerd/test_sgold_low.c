@@ -38,6 +38,19 @@ static void run(int mv, bool loaded, bool supplied, unsigned int seconds) {
 }
 
 /* The panel's reduced mode: after the phone's time in the dark on the idle screen, back at once. */
+static void panel_refresh(void) {
+	struct panel_refresh last = {0};
+	assert(!panel_refresh_due(&last, 2999, 100) && !panel_refresh_due(&last, 2999, 3000));
+	assert(panel_refresh_due(&last, 2999, 3099) && !panel_refresh_due(&last, 2999, 6097));
+	assert(panel_refresh_due(&last, 2999, 6098));
+	last = (struct panel_refresh){0};
+	/* across the clock's wrap */
+	assert(!panel_refresh_due(&last, 2999, UINT32_MAX - 1000) && !panel_refresh_due(&last, 2999, 1000));
+	assert(panel_refresh_due(&last, 2999, 2000));
+	last = (struct panel_refresh){0};
+	assert(!panel_refresh_due(&last, 0, 1) && !panel_refresh_due(&last, 0, 100000));
+}
+
 static void panel_rest(void) {
 	struct panel_rest r = {0};
 	const uint32_t t = UINT32_MAX - 10000u; /* across the clock's wrap */
@@ -113,5 +126,6 @@ int main(void) {
 	assert(empties == 1);
 
 	panel_rest();
+	panel_refresh();
 	return 0;
 }

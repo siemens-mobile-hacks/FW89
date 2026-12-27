@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * When the SGOLD stocks reduce the panel: the light is off and the main screen in front for that
+ * When the SGOLD stocks send the panel's registers again (panel_refresh_due()), and when they reduce
+ * the panel: the light is off and the main screen in front for that
  * phone's time. Either ending puts it back at once (doc/hw/sgold-small-panels.md "The panel's
  * reduced mode").
  */
@@ -28,4 +29,18 @@ static inline bool panel_rest_step(
 		r->reduced = now_ms - r->since >= wait_ms;
 	}
 	return r->reduced != was;
+}
+
+struct panel_refresh {
+	bool running;
+	uint32_t last;
+};
+
+/* True every period_ms, from one period after the first call on; 0: never. */
+static inline bool panel_refresh_due(struct panel_refresh *r, uint32_t period_ms, uint32_t now_ms) {
+	if (r->running && (period_ms == 0 || now_ms - r->last < period_ms))
+		return false;
+	bool due = r->running;
+	*r = (struct panel_refresh){.running = true, .last = now_ms};
+	return due;
 }

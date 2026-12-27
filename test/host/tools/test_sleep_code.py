@@ -57,6 +57,12 @@ class SleepCode(unittest.TestCase):
         self.assertEqual(len(check_sleep_code.check_places(good.replace('00084000 b g_l1\n', ''))), 1)
         self.assertEqual(check_sleep_code.check_places('a0000000 T main\n'), [])
 
+    def test_copied(self):
+        self.assertEqual(len(check_sleep_code.check_places('a0000000 T sgold_sleep_routine\n')), 2)
+        inside = '   100:\tb\t104 <r+0x4>\n   104:\tbx\tlr\n'
+        self.assertEqual(check_sleep_code.check_branches(inside), [])
+        self.assertEqual(len(check_sleep_code.check_branches(inside.replace('b\t104 <r+0x4>', 'blne\t2000 <memcpy>'))), 1)
+
     def test_nothing_checked(self):
         self.assertEqual(len(check_sleep_code.check('')), 1)
 

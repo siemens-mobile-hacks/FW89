@@ -54,7 +54,7 @@
 
 #include "audiod/service.h"
 #include "mediad/daemon.h"
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_BLUETOOTH
 #include <audiod/headset.h>
 #include <bluetooth/service.h>
 #include <bluetooth/audio.h>
@@ -147,7 +147,7 @@ static void start_audiod(void) {
 #endif
 	cfg.call_live = telephony_call_live;
 #endif
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_BLUETOOTH
 	cfg.sink_returns = audiod_headset_returns;
 #endif
 	if (!err)
@@ -186,7 +186,7 @@ static void start_mediad(void) {
 	fflush(stdout);
 }
 
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_BLUETOOTH
 /* AVRCP runs on the H4 thread. Queue controls without waiting for the player. */
 static struct bus *media_bus(void) {
 	static struct bus *bus;
@@ -238,7 +238,7 @@ static void start_sound(void) {
 
 static void start_rest(void) {
 	start_mediad();
-#ifndef FW89_SGOLD_FULL
+#ifdef FW89_BLUETOOTH
 	bt_media_handler(media_button);
 	bt_volume_handler(media_volume);
 	bluetooth_restore();
@@ -337,7 +337,7 @@ int fw89_main(int argc, char *argv[]) {
 		telephony_start();
 #endif
 	}
-#if !defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#ifndef FW89_RAMBOOT
 	storaged_usb_start();
 #endif
 	int obex = obexd_init(platform_board_name());

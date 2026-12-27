@@ -34,7 +34,7 @@ Debug builds read commands from the serial console after `fw89_main: bus OK`, on
 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines. The table is in
 `services/init/src/debug_cmd.c`, the UI's commands in `ui/appmgr/core.c`, and an app can have one of
 its own (`struct fw89_app_def.command`); `fw89 help` lists them all. The SGOLD debug image has no
-`bt`, `tone`, `dsp-*`, `w2182-*`, `power*`, `restart`, `rww` or `flash-refuse`. Release images have
+`tone`, `dsp-*`, `w2182-*`, `power*` or `restart`. Release images have
 no console: obexd only serves AT and OBEX there.
 
 **Shell.** Every other line goes to NuttX's shell, NSH: `ls /data`, `cat
@@ -147,7 +147,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `board` | `board: <b> image=<image>, <what the detection found>` |
 | `cpu-info [reset\|threads]`, `cpu max [208\|104\|52\|26]` (26 on SGOLD only), `governor [on\|off]`, `cpu-hold MS [EVERY_MS [COUNT]]`, `wakeups [reset]`, `sleep [on\|off]` | the clocks, load and counters, the clock's cap and its governor, a thread above audiod's that keeps the CPU for a while (to test what a slow driver does), the OS's wake-ups by timer and interrupt, and the SCCU sleep with its counts ([powerd.md](powerd.md), [power-wakeups.md](power-wakeups.md), [hw/clocks.md](hw/clocks.md)) |
 | `powerd status`, `powerd …` | powerd's state, and its test inputs (a vibration, a pretended battery voltage; `fw89 powerd` prints them) ([powerd.md](powerd.md)) |
-| `power-info`, `power audit` | the battery, the temperature and the PMIC's registers ([hw/battery.md](hw/battery.md), [hw/pmic.md](hw/pmic.md)) |
+| `power-info`, `power audit` | the battery, the temperature, what the SGOLD phones slept ([sleep.md](sleep.md#the-sgold-phones)) and the PMIC's registers ([hw/battery.md](hw/battery.md), [hw/pmic.md](hw/pmic.md)) |
 | `crash-beep` | preview the crash melody ([hw/pmic.md](hw/pmic.md)) |
 | `hang <way>` | hangs or crashes the phone, for the report: `loop` (a watched thread at the UI's priority), `block` (one that waits for a lock for ever), `starve` (one above the watchdog's thread), `masked` (interrupts), `abort` (a data abort), `assert` (a failed assertion), `nested` (a fault in the report), `badsp` (a stack pointer that points nowhere), `irq` (in an interrupt), `busy` (while `/data` is written), `flash` (inside a flash command sequence), `noexit` (a hang whose report finds no place in EXIT, then a data abort), `sleep` (the next deep sleep doesn't end; no report, only the mark); [logs.md](logs.md#crashes) |
 | `wdt`, `wdt-hang` | the watchdog's state, and a hang that must end in a reset ([hw/watchdog.md](hw/watchdog.md)) |

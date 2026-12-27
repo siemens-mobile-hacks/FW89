@@ -13,6 +13,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <audiod/audiod.h>
+#ifdef FW89_BLUETOOTH
+#include <bluetooth/service.h>
+#endif
 #include <platform/board.h>
 #include <platform/accessory.h>
 #include <platform/display.h>
@@ -24,6 +27,7 @@
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <storaged/storaged.h>
 #include <telephony/telephony.h>
 
 #include "core.h"
@@ -33,9 +37,11 @@
 #include "io.h"
 #include "panel_rest.h"
 #include "power_settings.h"
+#include "power_use.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
 #include "sgold_low.h"
+#include "sleep_hangs.h"
 
 #define SAMPLE_MS  2000u
 #define WDT_TIMEOUT_MS 10000u /* as powerd.c: the loop wakes at least every SAMPLE_MS */
@@ -46,6 +52,7 @@
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
 #define START_CONFIRM_MS 400u /* as powerd.c */
 #define STOP_TIMEOUT 2500 /* audiod's stop, a recording's last write in it */
+#define USB_SAVE_MS 180000 /* as powerd.c */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -75,6 +82,44 @@ static int read_battery(struct power_battery *bat) {
 	*bat = (struct power_battery){.mv = fakes.mv};
 	return 0;
 }
+
+#ifdef CPU_SCCU_SLEEP
+static void say(const char *line) {
+	printf("powerd: %s\n", line);
+	fflush(stdout);
+}
+
+/* Before the first sleep. */
+static void sleep_history(void) {
+	const uint32_t build = platform_build_id();
+	const int32_t kept = sleep_hangs_next(powerd_state_get(POWERD_STATE_SLEEP), build, cpu_sleep_hung());
+	const unsigned int n = sleep_hangs_count(kept, build);
+
+	powerd_state_save(POWERD_STATE_SLEEP, kept);
+	if (n < SLEEP_HANGS_MAX)
+		return;
+	cpu_sleep_forbid();
+	printf("powerd: no deep sleep with this build: it hung in %u runs\n", n);
+}
+
+/* The first temperature lets the phone sleep without a network (platform/cpu.h). */
+static void sleep_follows(uint32_t now) {
+	struct power_temperature t;
+
+	cpu_sleep_temperature(power_temperature_read(&t) == 0 ? t.dk : 0);
+	power_use(&(struct power_use_now){.dark = pol.screen == POWERD_SCREEN_OFF,
+	                  .supplied = status.battery.charger != POWER_CHARGER_NONE,
+	                  .percent = status.battery.percent},
+	        now, say);
+}
+#else
+static void sleep_history(void) {
+}
+
+static void sleep_follows(uint32_t now) {
+	(void)now;
+}
+#endif
 
 static struct charge_display disp;
 static int plug_pct = -1; /* the level when the supply came, held while it charges */
@@ -134,6 +179,17 @@ static void rest_panel(uint32_t now) {
 		printf("powerd: panel %s %d\n", rest.reduced ? "reduced" : "full", ret);
 }
 
+/* On the loop's own wake-ups: up to LOOP_MS late. */
+static void refresh_panel(uint32_t now) {
+	static struct panel_refresh refresh;
+	static int logged = 1;
+	if (!panel_refresh_due(&refresh, display_refresh_ms(), now))
+		return;
+	int ret = display_refresh();
+	if (ret != -EAGAIN && ret != logged)
+		printf("powerd: panel registers %d\n", logged = ret);
+}
+
 /* A switch-off of powerd's own, or a restart: the UI shows it. */
 static void announce(const char *reason, bool restart) {
 	struct powerd_shutdown s = {.restart = restart};
@@ -168,11 +224,24 @@ static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *m
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
 	radio_off();
+#ifdef FW89_BLUETOOTH
+	bluetooth_shutdown();
+	watchdog_beat(wdt);
+#endif
 	/* Before the sync: a recording is saved first. */
 	struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 	struct bus_msg reply;
 	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	watchdog_beat(wdt);
+#ifndef FW89_RAMBOOT
+	/* What a PC wrote can still be in RAM. */
+	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
+		usleep(100000);
+		watchdog_beat(wdt);
+		off_limit_extend();
+	}
+	off_limit_extend();
+#endif
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
@@ -261,8 +330,7 @@ static _Noreturn void restart(void) {
 }
 
 /* Whether FW89 restarted itself. For a tester's log: whether that came as the reset, or ended
- * switched off. Where /data can't be written (the SK65, a Spansion CF75) there is no mark, and only the
- * status tells. */
+ * switched off. Where /data can't be written there is no mark, and only the status tells. */
 static bool restarted(bool offline) {
 	uint32_t reg;
 	bool reset = power_was_reset(&reg), mark = unlink(POWERD_RESTART_MARK) == 0;
@@ -283,6 +351,10 @@ static void apply(uint32_t act, uint32_t now) {
 		printf("powerd: screen %s level=%u\n", policy_screen_name(s.state), s.level);
 		status.screen = s;
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SCREEN, &s, sizeof(s));
+#ifdef FW89_BLUETOOTH
+		if (s.state == POWERD_SCREEN_ON)
+			bluetooth_screen_on();
+#endif
 		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !playing);
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);
@@ -509,8 +581,10 @@ static void *monitor(void *arg) {
 			if (ret == 0 && light_follows(status.battery.mv) && pol.screen != POWERD_SCREEN_OFF)
 				backlight(true, now);
 			apply(act, now);
+			sleep_follows(now);
 		}
 		apply(policy_tick(&pol, now), now);
+		refresh_panel(now);
 		uint32_t wait = battery ? SAMPLE_MS - (now - last) : SAMPLE_MS;
 		uint32_t timer = policy_wait_ms(&pol, now);
 		if (timer < wait)
@@ -601,6 +675,7 @@ static int start(bool setup) {
 #endif
 	status.start = (uint8_t)policy_start_reason(reason, offline, restart);
 	powerd_io_start(bus);
+	sleep_history();
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
 	policy_init(&pol, &cfg, now_ms());

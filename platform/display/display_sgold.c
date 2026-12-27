@@ -157,6 +157,19 @@ unsigned int display_reduced_after_ms(void) {
 	return fw89_board()->panel_rest_ms;
 }
 
+int display_refresh(void) {
+	if (!initialized)
+		return -ENODEV;
+	hal_s66_bridge_lock();
+	int ret = hal_sgold_display_refresh();
+	hal_s66_bridge_unlock();
+	return ret;
+}
+
+unsigned int display_refresh_ms(void) {
+	return fw89_board()->panel_refresh_ms;
+}
+
 int display_off(void) {
 	if (!initialized)
 		return -ENODEV;

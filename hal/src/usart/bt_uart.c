@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* EL71, E71, S75 and S68 TI BRF6150, doc/hw/bluetooth.md. USART0 remains the console. */
+/*
+ * The Bluetooth controller on USART1, doc/hw/bluetooth.md: TI's BRF6150 on the EL71, E71, S75 and S68,
+ * Infineon's BlueMoon on the SGOLD phones that have one. USART0 remains the console.
+ */
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -7,6 +10,9 @@
 #include <string.h>
 
 #include <board.h>
+#ifdef FW89_BOARD_CPU_PMB8875
+#define FW89_REGS_PMB8875
+#endif
 #include <hal/bluetooth.h>
 #include <hal/boot.h>
 #include <hal/clk32.h>
@@ -14,32 +20,42 @@
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/sgold.h>
 #include <hal/stm.h>
 #include <pmb887x.h>
 #include <peripheral/pmic/D1094XX.h>
 
-static unsigned clk32_users;
-
-/* CGU_CON2 is shared with the running clock's switches (hal_clock_run()). */
-void hal_clk32_request(void) {
-	hal_gpio_config(GPIO_DSPIN0, HAL_GPIO_OUT_ALT(1));
-	hal_irqstate_t state = hal_irq_save();
-	clk32_users++;
-	CGU_CON2 |= CGU_CON2_CLK32K_EN;
-	hal_irq_restore(state);
-}
-
-void hal_clk32_release(void) {
-	hal_irqstate_t state = hal_irq_save();
-	if (clk32_users > 0 && --clk32_users == 0)
-		CGU_CON2 &= ~CGU_CON2_CLK32K_EN;
-	hal_irq_restore(state);
-}
-
-#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75
+#ifdef FW89_BOARD_CPU_PMB8875
+#define BT_SGOLD 1
+#define BT_HCILL 0
+#else
+#define BT_HCILL 1
+#endif
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S75 || BT_SGOLD
+#if BT_SGOLD
+#define PIN_RX     GPIO_USART1_RXD
+#define PIN_TX     GPIO_USART1_TXD
+#define TX_ALT     GPIO_OS_ALT0
+#define PIN_RTS    GPIO_USART1_RTS
+#define PIN_CTS    GPIO_USART1_CTS
+/* No SGOLD image has the DMA controller's driver: the interrupt sends everything. */
+#define hal_dma_usart1_tx_take()      false
+#define hal_dma_usart1_tx_give()      ((void)0)
+#define hal_dma_reachable(data, size) false
+#define PIN_WAKEUP GPIO_PIN41 /* I2S3_WA, to the BlueMoon; high wakes it */
+#define PIN_IRDA   GPIO_RF_STR1 /* the infrared module on the same wires; high switches it off */
+#define TX_TRIGGER 1u
+#else
+/* The ordinary TXD pin is LIGHT_PWM3. BT_TX is IRDA_TX ALT2. */
+#define PIN_RX     FW89_GPIO_BT_RX
+#define PIN_TX     FW89_GPIO_BT_TX
+#define TX_ALT     GPIO_OS_ALT2
+#define PIN_RTS    FW89_GPIO_BT_RTS
+#define PIN_CTS    FW89_GPIO_BT_CTS
+#define TX_TRIGGER 2u /* a TX interrupt or DMA request comes at this level or below */
+#endif
 #define BT_BAUD       115200u
 #define FIFO_SIZE     8u
-#define TX_TRIGGER    2u /* a TX interrupt or DMA request comes at this level or below */
 #define RX_SIZE       1024u
 #define RESET_LOW     0x02u
 #define RESET_HIGH    (RESET_LOW | D1094XX_OUTPORT_CONTROL_LEVEL)
@@ -50,8 +66,6 @@ void hal_clk32_release(void) {
 #define DMA_MIN       64u /* shorter frames aren't worth the set-up */
 #define DMA_PREFETCH  16u /* the channel's own FIFO */
 
-static const uint8_t pins[] = {FW89_GPIO_BT_RX, FW89_GPIO_BT_TX, FW89_GPIO_BT_RTS, FW89_GPIO_BT_CTS};
-static uint32_t saved[sizeof(pins)];
 static bool active, clk32_held;
 static uint8_t rx[RX_SIZE];
 static unsigned head, tail;
@@ -87,9 +101,21 @@ static bool pin_armed, pin_woke;
 static uint32_t peer_since, pin_received, baud_now;
 static uint32_t peer_sleeps, peer_wakes, host_wakes, host_retries;
 
+static int controller_run(bool run) {
+#if BT_SGOLD
+	return hal_sgold_pmic_bluetooth(run);
+#else
+	return hal_pmic_write(D1094XX_OUTPORT_CONTROL, run ? RESET_HIGH : RESET_LOW);
+#endif
+}
+
 static void outport(char out[16]) {
-	uint8_t v;
+	uint8_t v = 0;
+#if BT_SGOLD
+	int rc = -ENOTSUP;
+#else
 	int rc = hal_pmic_read(D1094XX_OUTPORT_CONTROL, &v);
+#endif
 	if (rc < 0)
 		snprintf(out, 16, "err%d", rc);
 	else
@@ -116,10 +142,10 @@ void hal_bt_dump(const char *why) {
 	hal_log(HAL_LOG_ERR, "bt: cgu_con2=%08lx clk32 gpio%u=%08lx", (unsigned long)CGU_CON2,
 	        GPIO_DSPIN0, (unsigned long)GPIO_PIN(GPIO_DSPIN0));
 	hal_log(HAL_LOG_ERR, "bt: gpio rx%u=%08lx tx%u=%08lx rts%u=%08lx cts%u=%08lx",
-	        FW89_GPIO_BT_RX, (unsigned long)GPIO_PIN(FW89_GPIO_BT_RX),
-	        FW89_GPIO_BT_TX, (unsigned long)GPIO_PIN(FW89_GPIO_BT_TX),
-	        FW89_GPIO_BT_RTS, (unsigned long)GPIO_PIN(FW89_GPIO_BT_RTS),
-	        FW89_GPIO_BT_CTS, (unsigned long)GPIO_PIN(FW89_GPIO_BT_CTS));
+	        PIN_RX, (unsigned long)GPIO_PIN(PIN_RX),
+	        PIN_TX, (unsigned long)GPIO_PIN(PIN_TX),
+	        PIN_RTS, (unsigned long)GPIO_PIN(PIN_RTS),
+	        PIN_CTS, (unsigned long)GPIO_PIN(PIN_CTS));
 }
 
 static unsigned tx_level(void) {
@@ -166,14 +192,14 @@ static bool handshake(uint8_t b) {
 		h4.left--;
 		return false;
 	}
-	if (b == SLEEP_IND || b == WAKE_IND) {
+	if (BT_HCILL && (b == SLEEP_IND || b == WAKE_IND)) {
 		if (b == WAKE_IND)
 			peer_wakes++;
 		reply_due = b + 1;
 		send_reply();
 		return true;
 	}
-	if (b == SLEEP_ACK || b == WAKE_ACK) {
+	if (BT_HCILL && (b == SLEEP_ACK || b == WAKE_ACK)) {
 		if (b == WAKE_ACK && peer == WAKING) {
 			peer = AWAKE;
 			hal_sem_post(&peer_awake);
@@ -306,7 +332,7 @@ void hal_bt_kick(void) {
 }
 
 static void rx_pin(uint32_t input) {
-	GPIO_PIN(FW89_GPIO_BT_RX) = input | GPIO_PS_ALT | GPIO_DIR_IN;
+	GPIO_PIN(PIN_RX) = input | GPIO_PS_ALT | GPIO_DIR_IN;
 }
 
 /* The only byte a sleeping controller starts with is WAKE_IND. Its first edge raised this and the
@@ -355,42 +381,115 @@ void hal_bt_sleep_exit(void) {
 	pin_armed = false;
 }
 
-static void divider(uint32_t rate, uint32_t baud) {
-	uint32_t div = rate / baud;
-	uint32_t fdv = (uint32_t)(((uint64_t)baud * div * 512 + rate / 2) / rate);
-	USART_BG(USART1) = div - 1;
-	USART_FDV(USART1) = fdv & 511u;
+#if BT_SGOLD
+/* The stocks' own settings at 26 MHz (S66 v34 A847C36C, doc/hw/bluetooth-stock.md). */
+#define USART1_HZ 26000000u
+static const struct {
+	uint32_t baud;
+	uint16_t bg, fdv;
+} rates[] = {{115200, 9, 0x16b}, {230400, 4, 0x16b}, {460800, 2, 0x1b3}};
+
+static bool set_rate(uint32_t baud) {
+	for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); i++)
+		if (rates[i].baud == baud) {
+			USART_BG(USART1) = rates[i].bg;
+			USART_FDV(USART1) = rates[i].fdv;
+			return true;
+		}
+	return false;
 }
+
+static bool clock_fits(void) {
+	return hal_clock_fpi1_hz() == 2 * USART1_HZ;
+}
+#else
+static bool clock_fits(void) {
+	return hal_clock_fpi1_hz() / 16 >= BT_BAUD;
+}
+
+static bool set_rate(uint32_t baud) {
+	uint32_t rate = hal_clock_fpi1_hz() / 16;
+	if (baud < BT_BAUD || baud > rate)
+		return false;
+	uint32_t con = USART_CON(USART1);
+	uint32_t div = rate / baud;
+	USART_CON(USART1) = con & ~USART_CON_CON_R;
+	USART_BG(USART1) = div - 1;
+	USART_FDV(USART1) = (uint32_t)(((uint64_t)baud * div * 512 + rate / 2) / rate) & 511u;
+	USART_CON(USART1) = con;
+	return true;
+}
+#endif
 
 int hal_bt_set_baud(uint32_t baud) {
 	if (!active)
 		return -ENODEV;
-	uint32_t rate = hal_clock_fpi1_hz() / 16;
-	if (baud < BT_BAUD || baud > rate)
-		return -ERANGE;
 	hal_irqstate_t flags = hal_irq_save();
-	uint32_t con = USART_CON(USART1);
 	int rc = fault;
 	if (!rc && (head != tail || (USART_FSTAT(USART1) & (USART_FSTAT_RXFFL | USART_FSTAT_TXFFL))))
 		rc = -EBUSY;
-	if (!rc) {
-		USART_CON(USART1) = con & ~USART_CON_CON_R;
-		divider(rate, baud);
+	if (!rc && !set_rate(baud))
+		rc = -ERANGE;
+	if (!rc)
 		baud_now = baud;
-		USART_CON(USART1) = con;
-	}
 	hal_irq_restore(flags);
 	return rc;
 }
 
-static void setup(uint32_t rate) {
+#if BT_SGOLD
+static void flush_fifos(void) {
+	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU | (1u << USART_RXFCON_RXFITL_SHIFT);
+	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
+	                       (TX_TRIGGER << USART_TXFCON_TXFITL_SHIFT);
+}
 
+/* Every write and its place as the stocks of all six phones, doc/hw/bluetooth-stock.md, "BlueMoon
+ * start"; tools/re/stock_bluetooth.py compares them. CON alone has the overrun check in addition. */
+static void setup(void) {
+	USART_CLC(USART1) = 2u << MOD_CLC_RMC_SHIFT;
+	GPIO_PIN(PIN_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH;
+	GPIO_PIN(PIN_TX) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH;
+	GPIO_PIN(PIN_CTS) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH;
+	GPIO_PIN(PIN_RTS) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH;
+	GPIO_PIN(PIN_IRDA) = GPIO_OS_ALT0 | GPIO_PS_MANUAL | GPIO_DATA_HIGH | GPIO_DIR_OUT | GPIO_PDPU_PULLDOWN;
+	USART_IMSC(USART1) = 0;
+	USART_WHBCON(USART1) = USART_WHBCON_SETREN;
+	USART_CON(USART1) = USART_CON_M_ASYNC_8BIT | USART_CON_STP_ONE | USART_CON_FDE | USART_CON_OEN |
+	                    USART_CON_CON_R;
+	USART_ICR(USART1) = UINT32_MAX;
+	flush_fifos();
+	set_rate(BT_BAUD);
+	USART_FCCON(USART1) = (6u << USART_FCCON_RTS_TRIGGER_SHIFT) | USART_FCCON_RTS | USART_FCCON_CTSEN |
+	                      USART_FCCON_RTSEN;
+	GPIO_PIN(PIN_WAKEUP) = GPIO_PS_MANUAL | GPIO_DIR_OUT;
+}
+
+static void teardown(void) {
+	hal_clk32_release();
+	clk32_held = false;
+	USART_IMSC(USART1) = 0;
+	USART_CON(USART1) = 0;
+	USART_WHBCON(USART1) = USART_WHBCON_CLRREN | USART_WHBCON_CLRPE | USART_WHBCON_CLRFE | USART_WHBCON_CLROE;
+	USART_FCCON(USART1) = 0;
+	flush_fifos();
+	USART_ICR(USART1) = UINT32_MAX;
+	GPIO_PIN(PIN_IRDA) = GPIO_PS_MANUAL | GPIO_DATA_HIGH | GPIO_DIR_OUT;
+	USART_CLC(USART1) = 0;
+	if (controller_run(false) < 0)
+		hal_log(HAL_LOG_ERR, "bt: controller reset failed");
+	GPIO_PIN(PIN_WAKEUP) = GPIO_PS_MANUAL | GPIO_DIR_OUT;
+}
+#else
+static const uint8_t pins[] = {PIN_RX, PIN_TX, PIN_RTS, PIN_CTS};
+static uint32_t saved[sizeof(pins)];
+
+static void setup(void) {
 	USART_CLC(USART1) = 1u << MOD_CLC_RMC_SHIFT;
 	USART_IMSC(USART1) = 0;
 	USART_CON(USART1) = 0;
 	USART_WHBABCON(USART1) = USART_WHBABCON_CLRABEN;
 	USART_ABCON(USART1) = 0;
-	divider(rate, BT_BAUD);
+	set_rate(BT_BAUD);
 	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU |
 	                       (1u << USART_RXFCON_RXFITL_SHIFT);
 	USART_TXFCON(USART1) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU |
@@ -398,15 +497,26 @@ static void setup(uint32_t rate) {
 	USART_FCCON(USART1) = USART_FCCON_CTSEN | USART_FCCON_RTSEN |
 	                      (3u << USART_FCCON_RTS_TRIGGER_SHIFT);
 	rx_pin(GPIO_IS_ALT0);
-	GPIO_PIN(FW89_GPIO_BT_CTS) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
-	GPIO_PIN(FW89_GPIO_BT_RTS) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
-	/* The ordinary TXD pin is LIGHT_PWM3. BT_TX is IRDA_TX ALT2. */
-	GPIO_PIN(FW89_GPIO_BT_TX) = GPIO_OS_ALT2 | GPIO_PS_ALT | GPIO_DIR_IN;
+	GPIO_PIN(PIN_CTS) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	GPIO_PIN(PIN_RTS) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	GPIO_PIN(PIN_TX) = TX_ALT | GPIO_PS_ALT | GPIO_DIR_IN;
 	USART_CON(USART1) = USART_CON_M_ASYNC_8BIT | USART_CON_STP_ONE | USART_CON_REN |
 	                    USART_CON_FDE | USART_CON_FEN | USART_CON_OEN | USART_CON_CON_R;
 	USART_WHBCON(USART1) = USART_WHBCON_SETREN | USART_WHBCON_CLROE | USART_WHBCON_CLRFE;
 	USART_ICR(USART1) = 0xff;
 }
+
+static void teardown(void) {
+	USART_IMSC(USART1) = 0;
+	if (controller_run(false) < 0)
+		hal_log(HAL_LOG_ERR, "bt: controller reset failed");
+	USART_FCCON(USART1) = 0;
+	USART_CON(USART1) = 0;
+	USART_CLC(USART1) = 0;
+	for (unsigned i = 0; i < sizeof(pins); i++)
+		GPIO_PIN(pins[i]) = saved[i];
+}
+#endif
 
 void hal_bt_close(void) {
 	if (!active)
@@ -421,23 +531,23 @@ void hal_bt_close(void) {
 	active = false;
 	pin_armed = false;
 	hal_irq_restore(flags);
-	hal_exti_detach(WAKE_LINE);
+	if (BT_HCILL)
+		hal_exti_detach(WAKE_LINE);
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	hal_irq_disable(VIC_USART1_TX_IRQ);
 	hal_irq_disable(DMA_IRQ);
-	USART_IMSC(USART1) = 0;
-	if (hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW) < 0)
-		hal_log(HAL_LOG_ERR, "bt: controller reset failed");
-	USART_FCCON(USART1) = 0;
-	USART_CON(USART1) = 0;
-	USART_CLC(USART1) = 0;
-	for (unsigned i = 0; i < sizeof(pins); i++)
-		GPIO_PIN(pins[i]) = saved[i];
+	teardown();
 	hal_sem_destroy(&wake);
 	hal_sem_destroy(&tx_done);
 	hal_sem_destroy(&peer_awake);
 }
 
+#if BT_SGOLD
+static void dma_open(void) {
+	(void)dma_irq;
+	dma_ok = false;
+}
+#else
 /* The set-up of the bsp's unit/usart/usart.c, run on real phones: byte-wide single transfers on
  * AHB1. TransferSize then counts the bytes USART1 has taken (doc/hw/dma.md). */
 static void dma_open(void) {
@@ -455,13 +565,79 @@ static void dma_open(void) {
 	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);
 	hal_irq_enable(DMA_IRQ);
 }
+#endif
+
+#if BT_SGOLD
+/* The stock holds the reset for three of its ticks of 4.615 ms: 11 ms were measured. */
+#define RESET_MS 14u
+
+static int hold_controller(void) {
+	setup();
+	int ret = controller_run(false);
+	if (ret < 0) {
+		teardown();
+		return ret;
+	}
+	hal_msleep(RESET_MS);
+	return 0;
+}
+
+/* The BlueMoon greets by itself, and the service waits for that as the stock does: no wait for CTS. */
+static int release_controller(void) {
+	int ret = controller_run(true);
+	if (ret < 0)
+		return ret;
+	/* What the open line of a controller in reset gave; the stock skips it byte by byte. */
+	uint32_t noise = (USART_FSTAT(USART1) & USART_FSTAT_RXFFL) >> USART_FSTAT_RXFFL_SHIFT;
+	USART_RXFCON(USART1) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU | (1u << USART_RXFCON_RXFITL_SHIFT);
+	USART_WHBCON(USART1) = USART_WHBCON_CLROE;
+	hal_log(HAL_LOG_INFO, "bt: reset released, noise=%lu fcstat=%08lx clk32=%08lx wake=%08lx",
+	        (unsigned long)noise, (unsigned long)USART_FCSTAT(USART1),
+	        (unsigned long)GPIO_PIN(GPIO_DSPIN0), (unsigned long)GPIO_PIN(PIN_WAKEUP));
+	return 0;
+}
+#else
+static int hold_controller(void) {
+	int ret = controller_run(false);
+	if (ret < 0)
+		return ret;
+	hal_msleep(10);
+	for (unsigned i = 0; i < sizeof(pins); i++)
+		saved[i] = GPIO_PIN(pins[i]);
+	hal_log(HAL_LOG_INFO, "bt: pins before rx=%08lx tx=%08lx rts=%08lx cts=%08lx",
+	        (unsigned long)saved[0], (unsigned long)saved[1], (unsigned long)saved[2],
+	        (unsigned long)saved[3]);
+	setup();
+	return 0;
+}
+
+static int release_controller(void) {
+	uint32_t cts_low = USART_FCSTAT(USART1);
+	int ret = controller_run(true);
+	if (ret < 0)
+		return ret;
+	uint32_t start = hal_stm_us();
+	hal_msleep(80);
+	while (!(USART_FCSTAT(USART1) & USART_FCSTAT_CTS)) {
+		if (hal_stm_us() - start >= STALL_US) {
+			hal_log(HAL_LOG_ERR, "bt: no CTS %lu us after reset release (fcstat in reset %08lx)",
+			        (unsigned long)(hal_stm_us() - start), (unsigned long)cts_low);
+			return -ETIMEDOUT;
+		}
+		hal_msleep(1);
+	}
+	char pmic[16];
+	outport(pmic);
+	hal_log(HAL_LOG_INFO, "bt: CTS after %lu us (fcstat in reset %08lx) fstat=%08lx outport=%s",
+	        (unsigned long)(hal_stm_us() - start), (unsigned long)cts_low,
+	        (unsigned long)USART_FSTAT(USART1), pmic);
+	return 0;
+}
+#endif
 
 int hal_bt_open(void) {
-	/* The BRF6150 is wired the same way on all four (doc/hw/bluetooth.md, "Connections"). */
-	bool has = fw89_board_is(FW89_PHONE_EL71) || fw89_board_is(FW89_PHONE_E71) ||
-	           fw89_board_is(FW89_PHONE_S75) || fw89_board_is(FW89_PHONE_S68);
-	if (!has) {
-		hal_log(HAL_LOG_ERR, "bt: open refused, board has no BRF6150");
+	if (fw89_board()->bluetooth == FW89_BT_NONE) {
+		hal_log(HAL_LOG_ERR, "bt: open refused, the board has no controller");
 		return -ENODEV;
 	}
 	if (active)
@@ -471,7 +647,7 @@ int hal_bt_open(void) {
 	uint32_t fpi1 = hal_clock_fpi1_hz(), rate = fpi1 / 16;
 	hal_log(HAL_LOG_INFO, "bt: open fpi1=%lu rate=%lu div=%lu outport=%s",
 	        (unsigned long)fpi1, (unsigned long)rate, (unsigned long)(rate / BT_BAUD), pmic);
-	if (rate < BT_BAUD)
+	if (!clock_fits())
 		return -ERANGE;
 	int ret = hal_irq_attach(VIC_USART1_RX_IRQ, receive_irq, NULL);
 	if (ret < 0) {
@@ -481,29 +657,22 @@ int hal_bt_open(void) {
 	hal_irq_disable(VIC_USART1_RX_IRQ);
 	hal_irq_disable(VIC_USART1_TX_IRQ);
 	tx_irq_ok = hal_irq_attach(VIC_USART1_TX_IRQ, transmit_irq, NULL) == 0;
-	ret = hal_exti_attach(WAKE_LINE, HAL_EXTI_FALLING, HAL_IRQ_PRIO_DEFAULT, wake_irq, NULL);
+	ret = BT_HCILL ? hal_exti_attach(WAKE_LINE, HAL_EXTI_FALLING, HAL_IRQ_PRIO_DEFAULT, wake_irq, NULL) : 0;
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "bt: wake line attach %d", ret);
 		return ret;
 	}
-	/* The BRF6150's slow clock. Stock enables it just before the reset pulse
-	 * and never turns it off (doc/hw/bluetooth.md). */
+	/* The controller's slow clock. The SGOLD2 stocks enable it just before the reset pulse
+	 * and never turn it off (doc/hw/bluetooth.md); teardown() does on SGOLD, as its stocks do. */
 	if (!clk32_held) {
 		hal_clk32_request();
 		clk32_held = true;
 	}
-	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_LOW);
+	ret = hold_controller();
 	if (ret < 0) {
 		hal_log(HAL_LOG_ERR, "bt: pmic outport 0x%02x write %d", RESET_LOW, ret);
 		return ret;
 	}
-	hal_msleep(10);
-	for (unsigned i = 0; i < sizeof(pins); i++)
-		saved[i] = GPIO_PIN(pins[i]);
-	hal_log(HAL_LOG_INFO, "bt: pins before rx=%08lx tx=%08lx rts=%08lx cts=%08lx",
-	        (unsigned long)saved[0], (unsigned long)saved[1], (unsigned long)saved[2],
-	        (unsigned long)saved[3]);
-	setup(rate);
 	head = tail = 0;
 	fault = 0;
 	fault_con = received = sent = refills = dma_frames = 0;
@@ -520,30 +689,13 @@ int hal_bt_open(void) {
 	tx_left = 0;
 	wanted = 0;
 	active = true;
-	uint32_t cts_low = USART_FCSTAT(USART1);
-	ret = hal_pmic_write(D1094XX_OUTPORT_CONTROL, RESET_HIGH);
+	ret = release_controller();
 	if (ret < 0) {
-		hal_log(HAL_LOG_ERR, "bt: pmic outport 0x%02x write %d", RESET_HIGH, ret);
-		hal_bt_dump("reset-release");
+		hal_log(HAL_LOG_ERR, "bt: controller start %d", ret);
+		hal_bt_dump("start");
 		hal_bt_close();
 		return ret;
 	}
-	uint32_t start = hal_stm_us();
-	hal_msleep(80);
-	while (!(USART_FCSTAT(USART1) & USART_FCSTAT_CTS)) {
-		if (hal_stm_us() - start >= STALL_US) {
-			hal_log(HAL_LOG_ERR, "bt: no CTS %lu us after reset release (fcstat in reset %08lx)",
-			        (unsigned long)(hal_stm_us() - start), (unsigned long)cts_low);
-			hal_bt_dump("cts");
-			hal_bt_close();
-			return -ETIMEDOUT;
-		}
-		hal_msleep(1);
-	}
-	outport(pmic);
-	hal_log(HAL_LOG_INFO, "bt: CTS after %lu us (fcstat in reset %08lx) fstat=%08lx outport=%s",
-	        (unsigned long)(hal_stm_us() - start), (unsigned long)cts_low,
-	        (unsigned long)USART_FSTAT(USART1), pmic);
 	USART_IMSC(USART1) = USART_IMSC_RX;
 	hal_irq_enable(VIC_USART1_RX_IRQ);
 	if (tx_irq_ok)

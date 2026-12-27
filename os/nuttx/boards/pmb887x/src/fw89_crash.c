@@ -31,6 +31,7 @@
 #include <nuttx/syslog/syslog.h>
 
 #include <hal/rtc.h>
+#include <hal/sccu.h>
 #include <hal/vibra.h>
 #include <hal/wdt.h>
 #include <platform/logs.h>
@@ -382,6 +383,10 @@ static uint32_t header32(unsigned off) {
 	return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+uint32_t platform_build_id(void) {
+	return header32(0x4C);
+}
+
 void fw89_crash_info(const char *info[]) {
 	static char version[24], git[24], built[24];
 	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
@@ -393,7 +398,7 @@ void fw89_crash_info(const char *info[]) {
 
 	snprintf(version, sizeof(version), "FW89 %lu.%lu.%lu", (unsigned long)(v >> 24),
 	        (unsigned long)((v >> 16) & 0xFF), (unsigned long)(v & 0xFFFF));
-	snprintf(git, sizeof(git), "%08lx%s%s", (unsigned long)header32(0x4C),
+	snprintf(git, sizeof(git), "%08lx%s%s", (unsigned long)platform_build_id(),
 	        flags & 1 ? "-dirty" : "", flags & 2 ? "-debug" : "");
 	for (int i = 0; i < 12; i++)
 		if (!strncmp(date, months + 3 * i, 3))
@@ -723,10 +728,20 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 }
 #endif
 
-#if CRASH_EXIT && defined(CONFIG_DEBUG_FEATURES) && !defined(CONFIG_PMB887X_SGOLD_FULL)
+#if CRASH_EXIT && defined(CONFIG_DEBUG_FEATURES)
+#ifndef CONFIG_PMB887X_SGOLD_FULL
 int platform_hang_test(const char *way) {
 	return fw89_hang_test(way);
 }
+#elif !defined(CONFIG_FW89_RAMBOOT)
+/* Of fw89_hang_test.c's ways only the one that touches no charge gate, lock or flash. */
+int platform_hang_test(const char *way) {
+	if (strcmp(way, "sleep"))
+		return -ENOSYS;
+	hal_sccu_sleep_stick();
+	return 0;
+}
+#endif
 #endif
 
 static struct notifier_block g_panic_nb = {.notifier_call = panic_cb};

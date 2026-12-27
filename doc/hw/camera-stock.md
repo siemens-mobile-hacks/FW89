@@ -1,13 +1,16 @@
 # Stock camera hardware on EL71, S75 and S66
 
 How the stock firmware drives the cameras of the EL71, S75 and S66: wiring, probes, capture, encoding and
-the addresses this was read from. FW89's own camera is in [../camera.md](../camera.md).
+the addresses this was read from. FW89's own camera is in [../camera.md](../camera.md). The SGOLD phones have documents of their own, which
+replace the S66's part here where they differ: [sgold-camera-sensors.md](sgold-camera-sensors.md),
+[sgold-camera-s1d13732.md](sgold-camera-s1d13732.md#corrections-to-camera-stockmd),
+[sgold-camera-s1d13716.md](sgold-camera-s1d13716.md).
 
 | Handset | Sensor bus and power | Pixel route | Still capture | Flash |
 |---|---|---|---|---|
 | EL71 HWID 0x28 | PMB8876 camera I²C, GPIO113 enables 2.9 V, CLKOUT2 supplies MCLK | Sensor 8-bit parallel → PMB8876 CIF → SDRAM | CIF capture buffers, host-side image processing | GPIO63 enable, GPIO112 trigger |
 | S75 | W2182 I²C, PMB8876 GPIO113 enables 2.9 V, W2182 supplies MCLK | Sensor 8-bit parallel → W2182 VIP → W2182 image pipeline/display or host transfer | W2182 video-capture and JPEG engine paths | W2182 GPIO3 enable, GPIO17 trigger, GPIO18 external trigger |
-| S66 | S1D13716 I²C, S65-family schematic shows CAM_SENSOR_PD and separate camera rails | Sensor 8-bit parallel → Epson S1D13716 → panel directly for preview, serial DIF for host transfer | Bridge JPEG encoder and FIFO | Stock S66 flash hardware unverified |
+| S66 | S1D13732 I²C, S65-family schematic shows CAM_SENSOR_PD and separate camera rails | Sensor 8-bit parallel → Epson S1D13732 → panel directly for preview, serial DIF for host transfer | Bridge JPEG encoder and FIFO | Stock S66 flash hardware unverified |
 
 All three use a sensor-control bus and separate pixel, sync and master-clock signals. Power, clock, register transport, buffer ownership, and flash routing are model-specific. The EL71 and S75 both contain PMB8876 CIF code. On the S75 schematic, pins that would carry the PMB8876 CIF camera inputs instead form part of the W2182 host bus. The sensor itself connects to the W2182.
 

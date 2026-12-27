@@ -16,7 +16,9 @@ limits and its tests are in its `README.md`.
   apps that start `agave` say that it isn't installed when it is gone. An image started from RAM has no
   apps area, and too little memory to run Agave from its file as it runs other packages: linking takes
   the unpacked 3.4 MB and the 2.3 MB of the result at once. Files then says that memory is short.
-- **Not on the SGOLD phones:** GPRS has carried no traffic there yet ([sgold-parity.md](sgold-parity.md)).
+- **On the SGOLD phones with Bluetooth** it is built (`packages/agave.pkg89`) but not preinstalled: it
+  takes 2.4 MB, and the S66's apps area is full without it. Uninstall Java or another large package
+  first. With 8 MiB of memory only light pages show as graphics. Over GPRS it has not run on these phones yet.
 - **Build:** `tools/fw89.py build` runs Agave's own `Makefile` through `tools/agave/build.py`, in a copy
   under `build/agave/`. One build serves both SGOLD2 images, and nothing is built again while Agave,
   the SDK's exports and the compiler are the same. The engine's sources, 124 MB, are downloaded once

@@ -464,7 +464,8 @@ made, and so what `flash` and the kit take):
 
 - **Apps:** music, agave, j2me, pictures, video, viewer, pdfviewer, archives, camera,
   calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
-  recorder, disk_usage. The SGOLD phones have no agave: GPRS has carried no traffic there yet.
+  recorder, disk_usage. On SGOLD agave is built but not preinstalled: with it the S66's
+  apps area has no room for Java's files and a dictionary.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM

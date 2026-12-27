@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * platform/sd on the S66 host (hal/src/mmci/s1d13716_mmc.c) on a fake S1D13716 card controller
- * with an RS-MMC behind it. The fake answers in register terms from doc/hw/sgold-s66-card.md
- * (start codes, status, response and FIFO registers). The checks cover the stock's order of
- * the controller init and of a command's registers, the clock fields, bounded waits without a
- * card or a controller, the polled card detect, and reads and writes through the FIFO. The board
- * is made MMC-only like the S66, so identification is the stock's MMC sequence.
+ * platform/sd on the display bridge's card host (hal/src/mmci/s1d13716_mmc.c, hal/src/dif/sgold_bridge.c)
+ * and a fake bridge with an RS-MMC, for the phone named on the command line. The fake answers in
+ * register terms from doc/hw/sgold-s66-card.md: start codes, status, events, response and FIFO
+ * registers, the interrupt line, and card registers that are dead without the bridge's clock.
+ *
+ * test_sequences holds FW89's accesses against the phone's stock's, sgold_card.seq
+ * (tools/re/stock_card_run.py). The others cover what FW89 adds and every way a transfer can fail.
  *
  * The owner's S66 showed 6106 reading 00 after CMD0 and after a CMD8 the card didn't answer, so
  * the fake also runs as that hardware: 6106 stays 00 after commands and a missing response shows
@@ -18,6 +19,8 @@
 #include <string.h>
 
 #include <board.h>
+#include <hal/clk32.h>
+#include <hal/gpio.h>
 #include <hal/mmci.h>
 #include <hal/os.h>
 #include <hal/sgold.h>
@@ -28,7 +31,7 @@
 
 #define BLOCKS   131072u /* 64 MiB */
 #define LOG_MAX  65536u
-#define BUSY_POLLS 3u
+#define BUSY_US  3000u
 
 /* hal/os.h: one thread; virtual time moves with every look at the clock and every sleep. */
 static uint64_t now_us;
@@ -37,8 +40,11 @@ uint64_t hal_time_us(void) {
 	return now_us += 50;
 }
 
+static void log_sleep(uint32_t ms);
+
 void hal_msleep(uint32_t ms) {
 	now_us += (uint64_t)ms * 1000u;
+	log_sleep(ms);
 }
 
 void hal_udelay(uint32_t us) {
@@ -88,18 +94,15 @@ bool hal_dma_reachable(const void *addr, size_t len) {
 }
 
 static bool quiet;
-static unsigned int dropped_logs; /* the driver's self-test found the card block dead */
-static unsigned int cd_high_logs; /* the driver's no-card line */
+static unsigned int dead_line_logs; /* the driver found the interrupt line useless */
 
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	char line[256];
 
 	(void)level;
 	vsnprintf(line, sizeof(line), fmt, ap);
-	if (strstr(line, "writes DROPPED"))
-		dropped_logs++;
-	if (strstr(line, "no card (detect high"))
-		cd_high_logs++;
+	if (strstr(line, "interrupt line with an event") || strstr(line, "calls without a change"))
+		dead_line_logs++;
 	if (!quiet)
 		fprintf(stderr, "%s\n", line);
 }
@@ -119,22 +122,43 @@ static struct {
 	unsigned int sessions, outside;
 	uint16_t reg[0x10000];
 	struct {
-		uint16_t addr, value;
+		enum { WRITE, READ, SLEEP } kind;
+		uint16_t addr, value; /* SLEEP: ticks in value */
 	} log[LOG_MAX];
 	unsigned int n_log;
 	uint8_t fifo[512];
 	unsigned int fifo_pos, fifo_len;
-	unsigned int busy_polls;
+	uint32_t busy_us;    /* a block's programming time */
+	uint64_t busy_until; /* its end */
 	bool dead; /* every command fails */
 	bool hw_status; /* 6106 reads 00 after a command, answered or not */
 	bool no_events; /* 6008 reads 0 */
 	unsigned int clock_fields[16];
 	unsigned int sent[64];     /* commands launched, by index */
 	unsigned int armed;        /* command launches preceded by 600C=70 and 600A bits 70 */
-	unsigned int clk32_at;     /* 1 + writes logged when CLK32K was requested first; 0: never */
+	int clk32;                 /* users of the 32 kHz clock */
+	bool line_dead;            /* GPIO5 stays low */
+	bool line_stuck;           /* GPIO5 stays high */
+	bool hang, mute;           /* a block that never ends, no data */
+	unsigned int rcrc_block, wcrc_block; /* 1 + blocks to go to one with a bad CRC; 0: none */
+	int remove_after;          /* the card leaves when this many more blocks are through; -1: never */
+	unsigned int touched_asleep; /* accesses above 0018 without the PLL */
 	bool unclocked;            /* the card block without CLKI: its writes dropped, reads 0 */
 	unsigned int pll_released; /* sessions ended in power save (0014 bit 0), the PLL starting */
 } br;
+
+static void log_access(int kind, uint16_t addr, uint16_t value) {
+	if (br.n_log < LOG_MAX) {
+		br.log[br.n_log].kind = kind;
+		br.log[br.n_log].addr = addr;
+		br.log[br.n_log++].value = value;
+	}
+}
+
+static void log_sleep(uint32_t ms) {
+	if (ms * 1000u / 4615u >= 11)
+		log_access(SLEEP, 0, (uint16_t)(ms * 1000u / 4615u));
+}
 
 /* The card: an RS-MMC in byte mode unless kind says otherwise. */
 enum { IDLE, READY, IDENT, STBY, TRAN, DATA, RCV };
@@ -142,6 +166,7 @@ enum kind { MMC, MMC_SECTOR, SDSC, SDHC };
 static struct {
 	enum kind kind;
 	bool present, app, ext_csd;
+	bool silent; /* over 2 GB and not offered sector mode: no answer until its power goes */
 	unsigned int state, busy, multi_lba, write_left;
 	uint32_t rca;
 	struct {
@@ -149,7 +174,9 @@ static struct {
 		uint8_t data[512];
 	} store[64];
 	unsigned int n_store, cmd1_count, bad_frames;
-} card;
+	unsigned int cmd1_busy; /* CMD1 tries before the card is ready */
+	uint8_t cid;
+} card = {.cmd1_busy = 4, .cid = 0x15};
 
 static void pattern(uint32_t lba, uint8_t out[512]) {
 	for (unsigned int i = 0; i < 512; i++)
@@ -272,7 +299,7 @@ static int sd_command(unsigned int index, uint32_t arg) {
 static bool card_command(unsigned int index, uint32_t arg) {
 	uint8_t r[16] = {0};
 
-	if (!card.present || br.dead)
+	if (!card.present || br.dead || card.silent)
 		return false;
 	if (is_sd()) {
 		int done = sd_command(index, arg);
@@ -282,7 +309,7 @@ static bool card_command(unsigned int index, uint32_t arg) {
 	switch (index) {
 		case 0:
 			card.state = IDLE;
-			card.busy = 4;
+			card.busy = card.cmd1_busy;
 			card.app = false;
 			return true;
 		case 1:
@@ -290,13 +317,15 @@ static bool card_command(unsigned int index, uint32_t arg) {
 				return false;
 			card.cmd1_count++;
 			uint32_t access = card.kind == MMC_SECTOR ? 1u << 30 : 0;
-			if (arg && card.busy) {
+			if (arg && card.busy && (!access || (arg & access))) {
 				card.busy--;
 				short_response(0x3F, 0x00FF8000u | access);
 			} else if (arg) {
 				/* A sector-mode card is ready only for a host that sets the sector-mode bit. */
-				if (access && !(arg & (1u << 30)))
+				if (access && !(arg & (1u << 30))) {
+					card.silent = true;
 					return false;
+				}
 				card.state = READY;
 				short_response(0x3F, 0x80FF8000u | access);
 			} else {
@@ -306,7 +335,7 @@ static bool card_command(unsigned int index, uint32_t arg) {
 		case 2:
 			if (card.state != READY)
 				return false;
-			set_bits128(r, 120, 8, 0x15);
+			set_bits128(r, 120, 8, card.cid);
 			set_bits128(r, 0, 1, 1);
 			put_response(r, 16);
 			card.state = IDENT;
@@ -376,11 +405,37 @@ static bool card_command(unsigned int index, uint32_t arg) {
 	}
 }
 
+/* A card put in or taken out: the detect's event, which the bridge takes also while it sleeps. */
+static void slot(bool present) {
+	if (card.present != present && (br.reg[0x600A] & 0x100))
+		br.reg[0x6008] |= 0x100;
+	card.present = present;
+	card.state = IDLE;
+}
+
+static void block_through(void) {
+	if (br.remove_after >= 0 && br.remove_after-- == 0)
+		slot(false);
+}
+
 static void next_block(void) {
+	if (br.mute || !card.present)
+		return;
 	card_block(card.multi_lba++, br.fifo);
 	br.fifo_pos = 0;
 	br.fifo_len = 512;
-	br.reg[S1D_STATUS] = 0x30;
+	br.reg[S1D_STATUS] = br.rcrc_block == 1 ? 0x18 : 0x10;
+	br.reg[0x6008] |= S1D_EVENT_READ;
+	br.rcrc_block -= br.rcrc_block > 0;
+	block_through();
+}
+
+static void settle(void) {
+	if (br.busy_until && now_us >= br.busy_until) {
+		br.busy_until = 0;
+		br.reg[S1D_START] = 0;
+		br.reg[0x6008] |= S1D_EVENT_BUSY;
+	}
 }
 
 /* START written: the controller runs it at once. */
@@ -403,13 +458,21 @@ static void start(uint16_t v) {
 	if (v == (S1D_START_BUSY | S1D_START_WRITE)) {
 		if (br.fifo_len != 512)
 			card.bad_frames++;
-		card_put(card.multi_lba++, br.fifo);
+		if (br.hang || !card.present)
+			return;
+		bool bad = br.wcrc_block == 1;
+		br.wcrc_block -= br.wcrc_block > 0;
+		if (!bad)
+			card_put(card.multi_lba, br.fifo);
+		card.multi_lba++;
 		if (!--card.write_left)
 			card.state = TRAN;
 		br.fifo_len = 0;
-		br.reg[S1D_STATUS] = 0x20;
+		br.reg[S1D_STATUS] = bad ? 0x28 : 0x20;
+		br.reg[0x6008] |= S1D_EVENT_SENT;
 		br.reg[S1D_START] = S1D_START_BUSY;
-		br.busy_polls = BUSY_POLLS;
+		br.busy_until = now_us + br.busy_us;
+		block_through();
 		return;
 	}
 	unsigned int index = br.reg[S1D_INDEX] & 63;
@@ -433,6 +496,7 @@ static void start(uint16_t v) {
 	   field is all ones, always sets the response CRC error (bit 1). */
 	if (!card_command(index, arg)) {
 		br.reg[S1D_STATUS] = br.hw_status ? 0 : 0x24;
+		br.reg[0x6008] |= br.hw_status ? 0 : v & 0x20;
 		return;
 	}
 	br.reg[0x6008] |= v & 0x30;
@@ -446,7 +510,8 @@ static void start(uint16_t v) {
 		br.fifo[215] = (uint8_t)(BLOCKS >> 24);
 		br.fifo_pos = 0;
 		br.fifo_len = 512;
-		br.reg[S1D_STATUS] = 0x30;
+		br.reg[S1D_STATUS] = 0x10;
+		br.reg[0x6008] |= S1D_EVENT_READ;
 	} else if (index == 17 || index == 18) {
 		next_block();
 	}
@@ -466,14 +531,14 @@ bool hal_s66_bridge_begin(void) {
 		br.outside++;
 	br.in_session = true;
 	br.sessions++;
+	br.reg[0x0014] &= (uint16_t)~0x1000;
 	return true;
 }
 
 void hal_s66_bridge_end(void) {
 	if (!br.in_session)
 		br.outside++;
-	if (br.reg[0x0014] & 1)
-		br.pll_released++;
+	br.reg[0x0014] |= 0x1000;
 	br.in_session = false;
 }
 
@@ -484,41 +549,63 @@ bool hal_s66_bridge_yield(uint32_t ms) {
 	return hal_s66_bridge_begin();
 }
 
-void hal_s66_bridge_clk32(uint32_t *con2, uint32_t *pin) {
-	br.clk32_at = br.clk32_at ? br.clk32_at : br.n_log + 1;
-	if (con2)
-		*con2 = 0x2100E122u;
-	if (pin)
-		*pin = 0x20u;
+void hal_clk32_request(void) {
+	br.clk32++;
+}
+
+void hal_clk32_release(void) {
+	br.clk32--;
+}
+
+void hal_gpio_config(unsigned int pin, uint32_t config) {
+	CHECK_INT(pin, 5);
+	CHECK_INT(config, HAL_GPIO_MANUAL);
+}
+
+/* GPIO5, the bridge's interrupt line. */
+bool hal_gpio_read(unsigned int pin) {
+	CHECK_INT(pin, 5);
+	settle();
+	return br.line_stuck ||
+	       (!br.line_dead && (br.reg[0x0A02] & 0x80) && (br.reg[0x6008] & br.reg[0x600A]));
+}
+
+static bool clocked(void) {
+	return br.clk32 > 0 && !(br.reg[0x0012] & 1) && !(br.reg[0x0014] & 1);
 }
 
 bool hal_s66_bridge_read(uint16_t addr, uint16_t *value) {
 	if (!br.in_session)
 		br.outside++;
+	if (addr >= 0x6000 && !clocked())
+		br.touched_asleep++;
+	settle();
 	if (br.unclocked && addr >= 0x6000) {
 		*value = 0;
 	} else if (addr == S1D_CARD_PINS) {
 		/* 6002 bit 0 set (its reset value FF) read MMC_CD low on the owner's S66 (fact 43). */
-		*value = (br.reg[0x6002] & 1) || card.present ? 0 : 1;
+		*value = (uint16_t)(((br.reg[0x6002] & 1) || card.present ? 0 : 1) |
+		                    (br.busy_until ? 0 : 0x10));
 	} else if (addr == 0x6008) {
 		*value = br.no_events ? 0 : br.reg[addr];
 	} else if (addr == S1D_FIFO) {
 		*value = br.fifo_pos < br.fifo_len ? br.fifo[br.fifo_pos++] : 0;
-	} else if (addr == S1D_START && br.busy_polls) {
-		*value = br.reg[addr];
-		if (!--br.busy_polls)
-			br.reg[S1D_START] = 0;
+		if (br.fifo_pos == br.fifo_len)
+			br.reg[S1D_STATUS] = 0x20;
 	} else {
 		*value = br.reg[addr];
 	}
+	if (addr == S1D_FIFO || addr == S1D_CARD_PINS || addr == S1D_STATUS || addr >= S1D_RESP)
+		log_access(READ, addr, 0);
 	return true;
 }
 
 bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
 	if (!br.in_session)
 		br.outside++;
-	if (br.n_log < LOG_MAX)
-		br.log[br.n_log].addr = addr, br.log[br.n_log++].value = value;
+	if (addr >= 0x6000 && !clocked())
+		br.touched_asleep++;
+	log_access(WRITE, addr, value);
 	if (br.unclocked && addr >= 0x6000)
 		return true;
 	if (addr == S1D_FIFO) {
@@ -526,6 +613,8 @@ bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
 			br.fifo[br.fifo_len++] = (uint8_t)value;
 		return true;
 	}
+	if (addr == S1D_CARD_POWER && value == 0x00FE)
+		card.silent = false;
 	if (addr == 0x600C)
 		br.reg[0x6008] &= (uint16_t)~value;
 	br.reg[addr] = value;
@@ -534,19 +623,32 @@ bool hal_s66_bridge_write(uint16_t addr, uint16_t value) {
 	return true;
 }
 
+bool hal_s66_bridge_write_bytes(uint16_t addr, const uint8_t *bytes, unsigned int n) {
+	bool ok = true;
+
+	for (unsigned int i = 0; i < n; i++)
+		ok &= hal_s66_bridge_write(addr, bytes[i]);
+	return ok;
+}
+
+bool hal_s66_bridge_read_bytes(uint16_t addr, uint8_t *bytes, unsigned int n) {
+	bool ok = true;
+	uint16_t v = 0;
+
+	CHECK((br.reg[0x0000] & 3) >= 2);
+	for (unsigned int i = 0; i < n; i++) {
+		ok &= hal_s66_bridge_read(addr, &v);
+		bytes[i] = (uint8_t)v;
+	}
+	return ok;
+}
+
 /* Index of the first logged write of (addr, value) at or after from; -1 if none. */
 static int find(unsigned int from, uint16_t addr, uint16_t value) {
 	for (unsigned int i = from; i < br.n_log; i++)
-		if (br.log[i].addr == addr && br.log[i].value == value)
+		if (br.log[i].kind == WRITE && br.log[i].addr == addr && br.log[i].value == value)
 			return (int)i;
 	return -1;
-}
-
-static bool wrote(uint16_t addr) {
-	for (unsigned int i = 0; i < br.n_log; i++)
-		if (br.log[i].addr == addr)
-			return true;
-	return false;
 }
 
 static void test_helpers(void) {
@@ -567,17 +669,17 @@ static void test_helpers(void) {
 	CHECK_INT(s1d_mode_bits(25), 2);
 	CHECK_INT(s1d_mode_bits(17), 0);
 	/* q = 52000 / kHz: <5, 5-62, 63-130, 131, 132-255, 256 on. */
-	CHECK_INT(s1d_clock_field(20000), 0x30);
-	CHECK_INT(s1d_clock_field(10401), 0x30);
-	CHECK_INT(s1d_clock_field(10400), 0x50);
-	CHECK_INT(s1d_clock_field(839), 0x50);
-	CHECK_INT(s1d_clock_field(825), 0x90);
-	CHECK_INT(s1d_clock_field(400), 0x90);
-	CHECK_INT(s1d_clock_field(396), 0xA0);
-	CHECK_INT(s1d_clock_field(390), 0xE0);
-	CHECK_INT(s1d_clock_field(204), 0xE0);
-	CHECK_INT(s1d_clock_field(203), 0xF0);
-	CHECK_INT(s1d_clock_field(0), 0xF0);
+	CHECK_INT(s1d_clock_field(52000, 20000), 0x30);
+	CHECK_INT(s1d_clock_field(52000, 10401), 0x30);
+	CHECK_INT(s1d_clock_field(52000, 10400), 0x50);
+	CHECK_INT(s1d_clock_field(52000, 839), 0x50);
+	CHECK_INT(s1d_clock_field(52000, 825), 0x90);
+	CHECK_INT(s1d_clock_field(52000, 400), 0x90);
+	CHECK_INT(s1d_clock_field(52000, 396), 0xA0);
+	CHECK_INT(s1d_clock_field(52000, 390), 0xE0);
+	CHECK_INT(s1d_clock_field(52000, 204), 0xE0);
+	CHECK_INT(s1d_clock_field(52000, 203), 0xF0);
+	CHECK_INT(s1d_clock_field(52000, 0), 0xF0);
 
 	uint32_t r[4];
 	static const uint8_t r1b[6] = {0x0D, 0x00, 0x00, 0x09, 0x00, 0x33};
@@ -591,84 +693,213 @@ static void test_helpers(void) {
 	CHECK_INT(r[3], 0x1C1D1E1F);
 }
 
+/* The bridge as the display leaves it. */
+static void bridge_reset(void) {
+	hal_mmci_power_off(false);
+	CHECK(!hal_bridge_awake());
+	memset(&br, 0, sizeof(br));
+	br.up = true;
+	br.remove_after = -1;
+	br.reg[0x0000] = 0x706B;
+	br.reg[0x0012] = 1;
+	br.reg[0x0014] = fw89_board()->card_bridge->first_config ? 0x1600 : 0x1211;
+	br.reg[0x6002] = 0x00FF;
+	br.reg[S1D_CLOCK] = 0x31;
+	br.reg[S1D_MODE] = 0x41;
+	br.reg[S1D_STATUS] = 0x20;
+	br.busy_us = BUSY_US;
+}
+
+static void healthy(void) {
+	CHECK_INT(br.outside, 0);
+	CHECK_INT(br.touched_asleep, 0);
+	CHECK(!br.in_session);
+	CHECK_INT(card.bad_frames, 0);
+	CHECK_INT(br.clk32, hal_bridge_awake());
+}
+
 /* The display hasn't brought the bridge up: no card, no register touched. */
 static void test_no_bridge(void) {
+	br.up = false;
 	CHECK_INT(sd_probe(), -ENODEV);
 	CHECK_INT(br.n_log, 0);
 	CHECK(sd_cd_level());
 }
 
-/* Register 0000 isn't the S1D13716's: nothing written, no card. */
+/* Another chip: the stock's identity check fails, nothing but 0180 bit 11 is written. */
 static void test_wrong_identity(void) {
-	br.up = true;
-	br.reg[S1D_ID] = 0x0000;
+	bridge_reset();
+	br.reg[0x0000] = 0x0000;
 	CHECK_INT(sd_probe(), -ENODEV);
-	CHECK_INT(br.n_log, 0);
+	CHECK_INT(br.n_log, 1);
+	CHECK_INT(br.log[0].addr, 0x0180);
+	CHECK_INT(br.clk32, 0);
 }
 
 static void test_no_card(void) {
-	br.reg[S1D_ID] = 0x006B;
-	br.reg[0x0014] = 0x1600;
-	br.reg[0x6002] = 0x00FF;
+	bridge_reset();
 	card.present = false;
 	uint64_t t0 = now_us;
 	CHECK_INT(sd_probe(), -ENODEV);
 	CHECK(now_us - t0 < 2000000u);
-	/* CLKI before the first bridge write (facts 39-40), then the wake from 0180 on. */
-	CHECK_INT(br.clk32_at, 1);
-	int i = find(0, 0x0180, 0x0800);
-	CHECK(i == 0);
-	static const uint16_t order[][2] = {{0x0014, 0x0600}, {0x000C, 0x1027}, {0x000E, 0x2840},
-	        {0x0010, 0x0103}, {0x0018, 0}, {0x0014, 0x0601}, {0x0012, 0}, {0x0014, 0x0600},
-	        {0x030C, 0}, {0x030C, 2}, {0x0300, 3}, {0x0110, 0}, {0x0114, 1}, {0x0100, 1},
-	        {0x0110, 0x0409}, {0x6000, 1}, {0x6000, 9}, {0x6104, 1}, {0x600C, 0xFFFF},
-	        {0x600A, 0x0100}, {0x6100, 0}, {0x6002, 0x00FE}, {0x600A, 0x0070}, {0x600A, 0x0100},
-	        {0x6002, 0x00E2}, {0x6104, 1}, {0x6104, 2}, {0x6104, 0x80}, {0x6002, 0x00FE}};
-	for (unsigned int k = 0; k < sizeof(order) / sizeof(order[0]); k++) {
-		int j = find((unsigned int)i, order[k][0], order[k][1]);
-		if (j < 0)
-			fprintf(stderr, "write %04x=%04x missing\n", order[k][0], order[k][1]);
-		CHECK(j >= i);
-		i = j < 0 ? i : j;
-	}
-	/* As in the stock, MMC_CD high stops every command (fact 16), said once per power-on. */
+	/* As in the stock, MMC_CD high stops every command (fact 16) and the bridge sleeps again. */
 	CHECK(find(0, S1D_START, 0x40) < 0);
-	CHECK_INT(cd_high_logs, 1);
-	/* A forced probe sends them anyway and finds nothing. */
-	CHECK_INT(sd_probe_forced(), -ENODEV);
-	CHECK(find(0, S1D_START, 0x40) >= 0);
-	CHECK_INT(cd_high_logs, 2);
-	/* fw89 card pins: the raw registers, then the detect change acknowledged. */
-	uint16_t regs[8], values[8];
-	CHECK_INT(hal_mmci_pins(regs, values, 8), 5);
-	CHECK_INT(regs[1], S1D_CARD_PINS);
-	CHECK_INT(values[1] & 1, 1);
-	CHECK(find(0, 0x600C, 0x0100) >= 0);
-	/* The MMC_VCC probe pulls SDCMD down and restores 00E2 (fact 43). */
-	CHECK(find(0, 0x6002, 0x00EA) >= 0);
-	CHECK(!wrote(0x0A02));
-	CHECK(br.clock_fields[0xE] >= 1);
-	/* The PLL starts with the bridge held in power save (fact 41). */
-	CHECK_INT(br.pll_released, 0);
-	CHECK_INT(dropped_logs, 0);
+	CHECK(!hal_bridge_awake());
+	healthy();
 }
 
-/* The owner's first logs: a card block without its clock drops writes and reads 0. The self-test
- * says so at every power-on; nothing hangs. */
+/* The owner's first logs: a card block without its clock drops writes and reads 0. Nothing hangs. */
 static void test_unclocked(void) {
+	bridge_reset();
 	br.unclocked = true;
 	card.present = true;
 	uint64_t t0 = now_us;
 	CHECK_INT(sd_probe(), -ENODEV);
 	CHECK(now_us - t0 < 5000000u);
-	CHECK_INT(dropped_logs, 1);
 	CHECK(!br.in_session);
 	br.unclocked = false;
 	card.present = false;
-	dropped_logs = 0;
-	/* The detect level read as "card in" while the block was dead: resynchronised. */
 	CHECK_INT(sd_probe(), -ENODEV);
-	CHECK_INT(dropped_logs, 0);
+}
+
+/* --- Against the stock ----------------------------------------------------------------------- */
+
+static const char *phone;
+
+/*
+ * Holds the log from 'from' on against the section "[phone what]" of sgold_card.seq: writes, sleeps
+ * of 11 ticks and more and FIFO blocks must be the same; reads the stock decides by must be there, and
+ * FW89 may read more. Afterwards FW89 may go on only with rest set, its own recovery.
+ */
+static void same_as_stock(const char *what, unsigned int from, bool rest) {
+	FILE *f = fopen(SEQUENCES, "r");
+	char line[80], section[40], want[24], got[24] = "";
+	unsigned int i = from, enable = 2;
+	bool in = false, seen = false, ok = true;
+
+	snprintf(section, sizeof(section), "[%s %s]", phone, what);
+	CHECK(f != NULL);
+	for (;;) {
+		bool more = f && fgets(line, sizeof(line), f);
+		if (more && line[0] == '[') {
+			in = strncmp(line, section, strlen(section)) == 0;
+			seen |= in;
+			continue;
+		}
+		if (more && (!in || line[0] == '\n' || line[0] == '#'))
+			continue;
+		snprintf(want, sizeof(want), "%.*s", more ? (int)strcspn(line, "\n") : 0, line);
+		if (!more && rest)
+			break;
+		for (;; i++) {
+			got[0] = 0;
+			if (i >= br.n_log)
+				break;
+			uint16_t a = br.log[i].addr, v = br.log[i].value;
+			if (br.log[i].kind == SLEEP) {
+				snprintf(got, sizeof(got), "T %u", v);
+			} else if (a == S1D_FIFO) {
+				snprintf(got, sizeof(got), "F");
+			} else if (br.log[i].kind == READ) {
+				if (a >= S1D_RESP)
+					continue;
+				snprintf(got, sizeof(got), "R %04X", a);
+				if (strcmp(got, want) != 0)
+					continue;
+			} else {
+				if (a == 0x0A02 && v == enable)
+					continue;
+				enable = a == 0x0A02 ? v : enable;
+				snprintf(got, sizeof(got), "W %04X %04X", a, v);
+			}
+			break;
+		}
+		if (strcmp(got, want) != 0) {
+			fprintf(stderr, "%s %s: FW89 %s, the stock %s, at access %u\n", phone, what,
+			        got[0] ? got : "ends", want[0] ? want : "ends", i - from);
+			ok = false;
+			break;
+		}
+		if (!more)
+			break;
+		i += want[0] == 'F' ? HAL_MMCI_BLOCK : 1;
+	}
+	if (f)
+		fclose(f);
+	CHECK(seen);
+	CHECK(ok);
+}
+
+static void transfer_as_stock(const char *what, bool write, unsigned int blocks, bool fails) {
+	static uint8_t buf[3 * 512];
+
+	br.reg[0x0A02] = 0x80;
+	br.n_log = 0;
+	int ret = write ? sd_write(0x1000, buf, blocks) : sd_read(0x1000, buf, blocks);
+	CHECK_INT(ret < 0, fails);
+	same_as_stock(what, 0, true);
+}
+
+static void test_sequences(void) {
+	bridge_reset();
+	card.present = true;
+	card.cmd1_busy = 2;
+	br.busy_us = 0;
+	hal_mmci_power_off(false);
+	/* The first wake after the reset differs from the later ones; the tests before had it. */
+	CHECK_INT(sd_probe(), 0);
+	same_as_stock("wake2", 0, true);
+	/* The init comes with the first access, after the wake's last wait. */
+	unsigned int i = 0;
+	for (unsigned int k = 0; k < br.n_log; k++)
+		if (br.log[k].kind == SLEEP && br.log[k].value == 50)
+			i = k + 1;
+	CHECK(i > 0);
+	same_as_stock("init", i, true);
+
+	transfer_as_stock("read1", false, 1, false);
+	transfer_as_stock("read3", false, 3, false);
+	transfer_as_stock("write1", true, 1, false);
+	transfer_as_stock("write3", true, 3, false);
+	br.n_log = 0;
+	hal_mmci_power_off(false);
+	same_as_stock("sleep", 0, false);
+
+	/* After a failure the stock ends the operation, looks for the card and gives up; FW89 then stops
+	 * the card and tries again. */
+	CHECK_INT(sd_probe(), 0);
+	br.mute = true;
+	transfer_as_stock("read-mute", false, 1, true);
+	br.mute = false;
+	CHECK_INT(sd_probe(), 0);
+	br.hang = true;
+	transfer_as_stock("write-hang", true, 1, true);
+	br.hang = false;
+	CHECK_INT(sd_probe(), 0);
+	br.wcrc_block = 1;
+	transfer_as_stock("write-crc", true, 3, false);
+	CHECK_INT(sd_probe(), 0);
+	br.rcrc_block = 2;
+	transfer_as_stock("read-crc", false, 3, false);
+	br.dead = true;
+	transfer_as_stock("silent", true, 1, true);
+	br.dead = false;
+	CHECK_INT(sd_probe(), 0);
+	card.present = false;
+	transfer_as_stock("removed", true, 1, true);
+	card.cmd1_busy = 4;
+	br.busy_us = BUSY_US;
+	healthy();
+}
+
+/* --- FW89's own ------------------------------------------------------------------------------- */
+
+/* storaged's wait: a change of the slot or a card lost in a transfer. */
+static bool slot_event(int timeout_ms) {
+	bool event = sd_wait_event(timeout_ms);
+
+	sd_take_lost();
+	return event;
 }
 
 static void test_insert_and_read(void) {
@@ -676,31 +907,22 @@ static void test_insert_and_read(void) {
 	uint8_t want[512];
 	struct sd_info info;
 
-	CHECK(!sd_wait_event(1000));
-	card.present = true;
-	CHECK(sd_wait_event(2000));
-	br.n_log = 0;
+	bridge_reset();
+	card.present = false;
+	CHECK_INT(sd_probe(), -ENODEV);
+	slot_event(500);
+	CHECK(!slot_event(1000));
+	slot(true);
+	CHECK(slot_event(2000));
 	CHECK_INT(sd_probe(), 0);
 	sd_get_info(&info);
 	CHECK(info.present && info.mmc && !info.high_capacity);
 	CHECK_INT(info.rca, 1);
 	CHECK_INT(info.csd.blocks, BLOCKS);
-	CHECK_INT(info.clock_hz, 12000000);
-	CHECK_INT(card.bad_frames, 0);
-	CHECK(card.cmd1_count >= 5);
+	/* 20 MHz cards take the divider's fastest setting (fact 30). */
+	CHECK_INT(info.clock_hz, fw89_board()->card_bridge->clock_khz * 250u);
 	CHECK_INT(br.clock_fields[3], 1);
-	/* CMD9's registers in the stock's order: mode, argument, index, start (fact 19). */
-	int i = find(0, S1D_INDEX, 9);
-	CHECK(i >= 6);
-	if (i >= 6) {
-		CHECK_INT(br.log[i - 5].addr, S1D_MODE);
-		CHECK_INT(br.log[i - 4].addr, S1D_ARG);
-		CHECK_INT(br.log[i - 4].value, 0);
-		CHECK_INT(br.log[i - 3].value, 1);
-		CHECK_INT(br.log[i - 1].addr, S1D_ARG + 6);
-		CHECK_INT(br.log[i + 1].addr, S1D_START);
-		CHECK_INT(br.log[i + 1].value, 0x60);
-	}
+	CHECK(card.cmd1_count >= 5);
 
 	CHECK_INT(sd_read(7, buf, 1), 0);
 	pattern(7, want);
@@ -710,9 +932,7 @@ static void test_insert_and_read(void) {
 		pattern(100 + b, want);
 		CHECK(memcmp(buf + 512 * b, want, 512) == 0);
 	}
-	CHECK_INT(card.bad_frames, 0);
-	CHECK_INT(br.outside, 0);
-	CHECK(!br.in_session);
+	healthy();
 	free(buf);
 }
 
@@ -739,14 +959,176 @@ static void test_write(void) {
 	free(back);
 }
 
+/* Every block of a write that reported success is on the card, whatever went wrong on the way. */
+static void check_written(uint32_t lba, const uint8_t *buf, unsigned int blocks) {
+	uint8_t back[512];
+
+	for (unsigned int b = 0; b < blocks; b++) {
+		card_block(lba + b, back);
+		CHECK(memcmp(back, buf + 512 * b, 512) == 0);
+	}
+}
+
+/* A CRC error in any block, the last too, which the stock doesn't look at: written again. */
+static void test_write_errors(void) {
+	static uint8_t buf[8 * 512];
+
+	for (unsigned int n = 1; n <= 8; n++) {
+		for (unsigned int bad = 0; bad < n; bad++) {
+			for (unsigned int i = 0; i < sizeof(buf); i++)
+				buf[i] = (uint8_t)(i * 13 + n * 8 + bad);
+			card.n_store = 0;
+			br.wcrc_block = bad + 1;
+			CHECK_INT(sd_write(400, buf, n), 0);
+			check_written(400, buf, n);
+		}
+	}
+	/* A block that never ends: the write fails, within the tries' time-outs. */
+	uint64_t t0 = now_us;
+	br.hang = true;
+	CHECK(sd_write(500, buf, 2) < 0);
+	CHECK(now_us - t0 < 20000000u);
+	br.hang = false;
+	CHECK_INT(sd_probe(), 0);
+	healthy();
+}
+
+/* The card leaves after any block of a write or a read: an error, never a success, and the loss is
+ * an event for storaged. */
+static void test_remove_in_transfer(void) {
+	static uint8_t buf[8 * 512];
+
+	for (unsigned int write = 0; write < 2; write++) {
+		for (int after = 0; after < 7; after++) {
+			slot(true);
+			CHECK_INT(sd_probe(), 0);
+			card.n_store = 0;
+			br.remove_after = after;
+			CHECK((write ? sd_write(600, buf, 8) : sd_read(600, buf, 8)) < 0);
+			CHECK_INT(card.n_store, write ? after + 1 : 0);
+			CHECK(slot_event(2000));
+			CHECK(!sd_alive());
+			CHECK(sd_write(600, buf, 1) < 0);
+			CHECK_INT(card.n_store, write ? after + 1 : 0);
+			br.remove_after = -1;
+		}
+	}
+	slot(true);
+	CHECK_INT(sd_probe(), 0);
+	healthy();
+}
+
 static void test_remove(void) {
 	uint8_t buf[512];
 
-	card.present = false;
-	CHECK(sd_wait_event(2000));
+	slot(false);
+	CHECK(slot_event(2000));
 	CHECK(!sd_alive());
 	CHECK(sd_read(0, buf, 1) < 0);
 	sd_release();
+	healthy();
+}
+
+/* Unused for 5 s the bridge sleeps; the next access starts the card again, and only the same card. */
+static void test_sleep(void) {
+	uint8_t buf[512], want[512];
+	struct sd_info before, after;
+
+	bridge_reset();
+	slot(true);
+	slot_event(500);
+	CHECK_INT(sd_probe(), 0);
+	sd_get_info(&before);
+	CHECK(!slot_event(3000));
+	CHECK(hal_bridge_awake());
+	CHECK(!slot_event(4000));
+	CHECK(!hal_bridge_awake());
+	healthy();
+	CHECK_INT(sd_read(5, buf, 1), 0);
+	pattern(5, want);
+	CHECK(memcmp(buf, want, 512) == 0);
+	sd_get_info(&after);
+	CHECK_INT(after.generation, before.generation);
+	CHECK(!slot_event(1000));
+
+	/* Taken out asleep: the interrupt line tells, and nothing is sent to an empty slot. */
+	CHECK(!slot_event(6000));
+	slot(false);
+	CHECK(slot_event(2000));
+	CHECK(!sd_alive());
+	CHECK(sd_write(5, buf, 1) < 0);
+	CHECK_INT(sd_probe(), -ENODEV);
+	slot(true);
+	CHECK(slot_event(2000));
+	CHECK_INT(sd_probe(), 0);
+
+	/* Out and in again within the sleep: maybe changed in a computer, so not written to. */
+	CHECK(!slot_event(6000));
+	slot(false);
+	slot(true);
+	card.n_store = 0;
+	CHECK(sd_write(5, buf, 1) < 0);
+	CHECK_INT(card.n_store, 0);
+	CHECK(slot_event(2000));
+	CHECK_INT(sd_probe(), 0);
+
+	/* Another card although the line said nothing. */
+	CHECK(!slot_event(6000));
+	card.cid = 0x33;
+	CHECK(sd_write(5, buf, 1) < 0);
+	CHECK_INT(card.n_store, 0);
+	card.cid = 0x15;
+	CHECK_INT(sd_probe(), 0);
+	healthy();
+}
+
+/* The bridge stays awake and the detect is polled. */
+static void check_polled(void) {
+	uint8_t buf[512];
+
+	CHECK(!slot_event(7000));
+	CHECK(hal_bridge_awake());
+	CHECK(!hal_mmci_powered());
+	CHECK_INT(sd_read(5, buf, 1), 0);
+	CHECK(!slot_event(7000));
+	slot(false);
+	CHECK(slot_event(2000));
+	CHECK(!sd_alive());
+	CHECK_INT(sd_probe(), -ENODEV);
+	slot(true);
+	CHECK(slot_event(2000));
+	CHECK_INT(sd_probe(), 0);
+	healthy();
+}
+
+/* A phone whose interrupt line does nothing: found with the first commands. */
+static void test_dead_line(void) {
+	bridge_reset();
+	br.line_dead = true;
+	slot(true);
+	dead_line_logs = 0;
+	CHECK_INT(sd_probe(), 0);
+	CHECK_INT(dead_line_logs, 1);
+	check_polled();
+}
+
+/* One that calls a sleeping bridge without a change: not believed for ever. */
+static void test_stuck_line(void) {
+	unsigned int calls = 0;
+
+	bridge_reset();
+	slot(true);
+	slot_event(500);
+	CHECK_INT(sd_probe(), 0);
+	dead_line_logs = 0;
+	br.line_stuck = true;
+	while (calls < 10 && slot_event(7000)) {
+		calls++;
+		CHECK_INT(sd_probe(), 0);
+	}
+	CHECK(calls >= 2 && calls <= 4);
+	CHECK_INT(dead_line_logs, 1);
+	check_polled();
 }
 
 /* A card that is in but never answers: bounded, then no card. */
@@ -761,13 +1143,12 @@ static void test_dead_card(void) {
 	CHECK_INT(br.outside, 0);
 }
 
-static void probe_as_owner_phone(bool no_events) {
+static void probe_as_owner_phone(void) {
 	struct sd_info info;
 
 	card.present = true;
 	card.state = IDLE;
 	br.hw_status = true;
-	br.no_events = no_events;
 	memset(br.sent, 0, sizeof(br.sent));
 	br.armed = 0;
 	CHECK_INT(sd_probe(), 0);
@@ -789,7 +1170,6 @@ static void probe_as_owner_phone(bool no_events) {
 	pattern(9, want);
 	CHECK(memcmp(buf, want, 512) == 0);
 	br.hw_status = false;
-	br.no_events = false;
 }
 
 /*
@@ -817,8 +1197,7 @@ static void test_owner_log(void) {
 	br.hw_status = false;
 	br.no_events = false;
 
-	probe_as_owner_phone(false);
-	probe_as_owner_phone(true);
+	probe_as_owner_phone();
 
 	/* The generic SD-first probe on the same hardware: CMD8 and CMD55 time out, MMC follows. */
 	static struct fw89_board generic;
@@ -853,8 +1232,8 @@ static void probe_kind(enum kind kind, bool hw, const char *type, bool sd_path) 
 	CHECK(info.present);
 	CHECK(strcmp(sd_type_name(&info), type) == 0);
 	CHECK_INT(info.csd.blocks, BLOCKS);
-	/* The stock's MMC sequence always comes first; SD only after CMD1 went unanswered. */
-	CHECK_INT(br.sent[0], sd_path ? 3 : 2);
+	/* The stock's MMC sequence always comes first, then again for sector mode, SD last. */
+	CHECK_INT(br.sent[0], sd_path ? 5 : kind == MMC_SECTOR ? 4 : 2);
 	CHECK(br.sent[1] >= 1);
 	CHECK_INT(br.sent[41] > 0, sd_path);
 	CHECK_INT(br.sent[2], 1);
@@ -884,26 +1263,34 @@ static void test_card_kinds(void) {
 	}
 }
 
-int main(void) {
-	static struct fw89_board s66;
-
-	s66 = *fw89_board();
-	s66.has_card = true;
-	s66.card_mmc_only = true;
-	fw89_board_set(&s66);
+int main(int argc, char **argv) {
+	phone = argc > 1 ? argv[1] : "s66";
+	for (unsigned int i = 0; i < FW89_IMAGE_BOARDS; i++)
+		if (strcmp(fw89_boards[i].name, phone) == 0)
+			fw89_board_set(&fw89_boards[i]);
+	CHECK(fw89_board() && fw89_board()->card_bridge);
 	test_helpers();
 	CHECK_INT(sd_init(), 0);
 	quiet = true;
+	if (argc > 2) {
+		test_dead_line();
+		return check_result("sd_s66 dead line");
+	}
 	test_no_bridge();
 	test_wrong_identity();
+	br.n_log = 0;
 	test_no_card();
+	same_as_stock("wake1", 0, true);
 	test_unclocked();
-	quiet = false;
+	test_sequences();
 	test_insert_and_read();
-	quiet = true;
 	test_write();
+	test_write_errors();
+	test_remove_in_transfer();
 	test_owner_log();
 	test_card_kinds();
+	test_sleep();
+	test_stuck_line();
 	test_remove();
 	test_dead_card();
 	return check_result("sd_s66");

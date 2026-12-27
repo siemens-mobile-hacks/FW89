@@ -131,18 +131,20 @@ Start (its first part is another one in each build) is still taken, to go back t
 | Layout | Phones | Firmware | Apps area |
 |---|---|---|---|
 | `a` | S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 | 80000–A0000, 840000–E00000 | 1000000–17E0000 |
-| `b88`, `b72`, `b56` | C75, ME75, CF75, CX75, M75 | the same | A0000–200000, 220000–7E0000 |
+| `b88`, `b72`, `b56`, `sk65` | C75, ME75, CF75, CX75, M75, SK65 | the same | A0000–200000, 220000–7E0000 |
 
 Nothing else, whatever the file says: BCORE, EELITE, EEFULL, the stock's EXIT and partition table, its
 volumes, FW89's disk and the crash log are outside. The phone's layout is the one FW89 found in its
 flash at the start, not its name. The updater gets it in the request, takes the ranges from its own copy
 of the board data (`platform/power/updater_runs.c`), and the NOR driver has a list of its own
 (`hal_cfi_sgold_update()`). `flashmap.updater_sgold` compares the two for every sector. A block the
-chip has locked down is found before the first erase, and ends the update.
+chip has locked down is found before the first erase, and ends the update. On the CF75's Spansion flash
+the updater opens each sector by its volatile DYB and protects it again, as on the S75. The SK65's
+second die is outside: it holds only a volume.
 
 **Refused, with a message:**
 
-- the SK65, a CF75 with a Spansion flash, any flash FW89 only reads, and a phone FW89 has no board for;
+- a flash FW89 only reads, and a phone FW89 has no board for;
 - a RAM boot. The cable install keeps the stock's bytes for the way back
   ([s66-flasher.md](s66-flasher.md#return-to-stock)); an update over the stock would not, and a RAM
   boot doesn't know the battery's level. Install by cable first;
@@ -155,10 +157,10 @@ switch the phone on if it stays off, and stays for 8 seconds.
 
 | Memory | Use |
 |---|---|
-| SRAM 0x80000, 80 KiB | page table, program, stack |
+| SRAM 0x80000 | program, stack: the page table is in SDRAM, the drivers need its room |
 | SDRAM, first 6 MiB | the update file and what is unpacked, as above |
 | SDRAM 0xA8600000, 1 MiB | the request |
-| SDRAM 0xA8700000, 1 MiB | buffers, exception vectors |
+| SDRAM 0xA8700000, 1 MiB | buffers, exception vectors, page table |
 
 The display goes on as FW89 set it up, the CPU at FW89's clock.
 
@@ -170,9 +172,11 @@ first one of an FW89 from before it, has a moment in which a cut leaves the phon
 first sector, about a second. Then a loader needs the phone's own key.
 
 **Proven so far:** in the emulator only. S66 and S65 from the stock's `/data` and from FW89's own disk,
-C75 and CX75 from the stock's `/data`; an FW89 from before the Start to one with it (S66), and an update cut in the
-middle and repaired with the firmware file (S66, C75). The emulated S66 and S65 have no working card slot, so an update
-from the card was never run on SGOLD. The other phones share the code and the ranges, but no install of
+C75, CX75, CF75 (Spansion flash) and SK65 from the stock's `/data`, the last two from FW89's disk too; an FW89
+from before the Start to one with it (S66), and an update cut in the middle and repaired with the firmware
+file (S66, C75). From a memory card the S66 and CX75, in an emulator with a model of their bridges' card
+controller; the usual one has none ([gap](emu-gaps/2026-12-13-s66-mmc.md)), so the test is skipped there.
+The other phones share the code and the ranges, but no install of
 FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 
 ## Tests
@@ -182,6 +186,7 @@ FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 - `test/emu/update_test.py`: an update from the card, larger than the updater's memory, and from
   `/data`; on the S75's Spansion with every DYB set; from RAM boots over the stock; and refused ones. Not tried on a phone yet.
 - `flashmap.updater_sgold` (host): the ranges of every SGOLD layout, and files in a volume of parts.
-- `test/emu/sgold_update.py` (update_test.py's `s66`, `s65` and `--phone c75`): compares the whole flash
+- `test/emu/sgold_update.py` (update_test.py's `s66`, `s65` and `--phone c75`, `cx75`, `cf75`, `sk65`): compares the whole flash
   byte by byte with what it was when the updater took over, and the blocks the chip saw unlocked with
-  those that changed: never the Start. `--case cut` kills the phone in the middle of the body.
+  those that changed: never the Start. The CF75 starts with every DYB set and may see no PPB, lock register or
+  password command. `--case cut` kills the phone in the middle of the body.

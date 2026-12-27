@@ -143,7 +143,9 @@ def check_s66_ram_light(trace, wake=False, master=0x20, level=0x40):
     require(cycles >= 1 and tail == (len(on) if wake else 0), 'missing idle transition')
     require(writes == (on + off) * cycles + (on if wake else []), f'wrong PMIC writes {writes}')
     levels = re.findall(r'\[PMIC\] +READ\[1\] 07: (\w+)', trace)
-    require(levels == ['09', '09', '09', '0D', '0D', '09'] * cycles + (['09', '09', '09', '0D'] if wake else []),
+    # Each write of the supply reads it first: USB has a bit of its own there.
+    require(levels == ['09', '09', '09', '0D', '0D', '09'] * cycles +
+            (['09', '09', '09', '0D'] if wake else []),
             f'wrong supply readbacks {levels}')
 
 

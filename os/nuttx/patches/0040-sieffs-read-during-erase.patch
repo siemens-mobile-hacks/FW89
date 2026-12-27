@@ -303,7 +303,7 @@ diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 +  sieffs_change_end(fs);
    inode_release(node);
    return ret;
- #endif
+ }
 @@ -733,7 +874,7 @@ int usb_volume_apply(FAR const char *mount, enum usb_change change,
        ret = ret > 0 ? ret : sieffs_errno(fs, ret);
      }

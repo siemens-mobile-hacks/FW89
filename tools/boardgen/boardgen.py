@@ -26,7 +26,7 @@ from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, fl
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_AUDIO_SCALE, R65_BATTERY, R65_CARD_SLOT, R65_CHARGE,  # noqa: E402
                        R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_DUMMY_BY_DRIVER, R65_EEFULL, R65_HD155165, R65_MICROPHONE,
-                       R65_PANEL_REST_TICKS, R65_SIDE_KEYS, R65_SIMB_ON, R65_SLIDER, R65_SPEAKER,
+                       R65_PANEL_REFRESH_TICKS, R65_PANEL_REST_TICKS, R65_SIDE_KEYS, R65_SIMB_ON, R65_SLIDER, R65_SPEAKER,
                        R65_SPEAKER_DSP, R65_VRF3_PIN, level_mv,
                        microphone_filter, speaker_filter)
 
@@ -156,12 +156,6 @@ R65_BSP_BRIDGE = dict.fromkeys(('s66', 's65', 'sp65'), 's1d13732')
 # default wiring (the bsp's include/siemens-sgl-r65.toml keypad, S1D13716 in 8-bit mode, LR38826).
 SGOLD_GENERIC_TEMPLATE = 'cx65'
 SGOLD_ANY_TYPE = 0xFF
-# The R65 boards whose stock drives an RS-MMC slot through the S1D13716's card controller
-# (doc/hw/sgold-s66-card.md; tools/re/stock_card.py's R65_CARD_SLOT, doc/hw/sgold-board-facts.md
-# facts 1-6). The CX75's and M75's stocks drive it through the S1D13732, which FW89's card driver
-# doesn't know.
-R65_CARD = tuple(b for b in R65_CARD_SLOT if R65_DISPLAY[b][0] == 's1d13716')
-
 # The stock sector maps (flash offsets, end excluded, in the stock's block order) of the FFS volumes
 # and the kept regions, from tools/re/stock_volumes.py over every dump (doc/hw/sgold-ffs.md): FW89
 # mounts a phone's volumes where its stock keeps them, and keeps BCORE, EELITE and EEFULL.
@@ -225,6 +219,11 @@ def sgold_board_of_model(model):
     return next((n for n in R65 if sgold_model(n) == model), None)
 
 
+# The order of the stock's deep-sleep routine (doc/hw/sgold-sleep.md, tools/re/stock_sgold_sleep.py).
+R65_SLEEP_ORDER = {**dict.fromkeys(('s66', 'sp65', 'cx65', 'c6v', 'sl65', 'sk65'), 'a'),
+                   **dict.fromkeys(('s65', 'cx70', 'c65', 'm65'), 'b'),
+                   **dict.fromkeys(('c72', 'c75', 'cf75', 'cx75', 'm75', 'me75'), 'c')}
+
 # Every SGOLD stock switches VBOOST with the PMIC's own step-up (doc/hw/backlight.md fact 3);
 # the start-up PWM level FW89 uses, at or below each stock's (fact 5).
 R65_LIGHT_LEVEL = {'m75': 0x20}
@@ -270,9 +269,12 @@ def r65_board(name):
                         bridge=bridge, bridge_wide=wide,
                         pmic={'type': periph['PMIC']['type'], **periph['PMIC']['props']},
                         maps=R65_MAPS[name])
+    # The connector's switch to USB: the stocks' resource behind GPIO 53 (doc/hw/usb.md, "SGOLD phones").
+    b.gpios['SERIAL_EN'] = pins['T_OUT10']
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
+    b.sleep_order = R65_SLEEP_ORDER[name]
     named = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()}
     b.slider = [named[n] for n in R65_SLIDER.get(name, ())]
     b.speaker_route, b.speaker_steps = R65_SPEAKER[name]
@@ -286,6 +288,7 @@ def r65_board(name):
     b.dsp = {'sha256': [R65_DSP_STREAM[name]]}
     b.level_mv = level_mv(name)
     b.panel_rest_ms = R65_PANEL_REST_TICKS[name] * 4615 // 1000
+    b.panel_refresh_ms = R65_PANEL_REFRESH_TICKS[name] * 4615 // 1000
     b.eelite, b.eefull = R65_BATTERY[name]['eelite'], R65_EEFULL[name]
     b.rf_hd155165 = name in R65_HD155165
     b.rf_dummy_by_driver = name in R65_DUMMY_BY_DRIVER
@@ -363,10 +366,13 @@ def r65_files(out, *, shell, full=False):
         '        {.cs = {{.size_log2 = 25, .any_id = 1}}}};',
         'const uint8_t fw89_sgold_types[] = {' + ', '.join(
             hex(SGOLD_ANY_TYPE if b.mobile_type is None else b.mobile_type) for b in boards) + '};',
-        'const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {',
     ]
     for b in boards:
-        tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD)
+        if full and b.name in R65_CARD_SLOT:
+            tables += emit.r65_card_bridge(b.name)
+    tables += ['const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS] = {']
+    for b in boards:
+        tables += emit.r65_descriptor(b, card=full and b.name in R65_CARD_SLOT)
     tables += ['};', '']
     maps = [m for m in SGOLD_MAPS if any(m in b.maps for b in boards)]
     tables += emit.sgold_maps({m: SGOLD_MAPS[m] for m in maps}, 0xA0000000, SGOLD_CHUNKS, SGOLD_APPS,

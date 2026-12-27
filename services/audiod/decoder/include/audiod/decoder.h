@@ -174,8 +174,9 @@ void dec_get_info(const struct dec *d, struct dec_info *out);
 const char *dec_backend_name(const struct dec *d);
 void dec_set_urgent(struct dec *d, bool low);
 /* The output is mono at out_rate: dec_decode() then delivers mono, still at the stream's rate, and
- * may leave out what out_rate can't carry. dec_get_info() keeps the stream's channels. Before the
- * first dec_decode(). DEC_ERR_UNSUPPORTED if the backend can't: the caller mixes. */
+ * may leave out what out_rate can't carry; 0: the stream's channels again. dec_get_info() keeps those.
+ * Before the first dec_decode(), or before a dec_seek(). DEC_ERR_UNSUPPORTED if the backend can't: the
+ * caller mixes. */
 int dec_set_mono(struct dec *d, unsigned out_rate);
 /* Sends d's granules to sink instead of decoding them to PCM (NULL: PCM again). Meanwhile
  * dec_decode() returns whole frames and leaves pcm alone; the sink gets those frames' granules
