@@ -1461,7 +1461,7 @@ tier_host() {
 		return 1
 	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
-	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
+	cmake --build build/host --parallel "$(nproc)" >/dev/null || cmake --build build/host || return 1
 	find build/host -name '*.gcda' -delete
 	drop_dead_queues
 	local status=0
