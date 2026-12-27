@@ -167,4 +167,5 @@ Step-by-step, where order matters.
 | [sgold-s66-power.md](sgold-s66-power.md), [sgold-s66-charging.md](sgold-s66-charging.md) | battery, restart, charging |
 | [sgold-s66-dsp.md](sgold-s66-dsp.md), [sgold-s66-card.md](sgold-s66-card.md) | the DSP; the memory card's controller |
 | [sgold-sk65.md](sgold-sk65.md) | the SK65 |
+| [sl65-slider.md](sl65-slider.md) | the SL65's slider |
 | [sgold-stock.md](sgold-stock.md), [sgold-ui-speed.md](sgold-ui-speed.md) | the stocks in the emulator; UI speed |

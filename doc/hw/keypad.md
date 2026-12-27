@@ -20,7 +20,7 @@ The stock firmware turns key positions into its own key codes through a table ch
 
 The EL71's slider reaches two GPIOs. Each GPIO's alternate input function is an SCU external
 interrupt, and the stock firmware takes both edges and debounces them in software. The other SGOLD2
-phones FW89 supports have no slider.
+phones FW89 supports have no slider. The SL65's, an SGOLD phone, is in [sl65-slider.md](sl65-slider.md).
 
 Code: `hal/src/keypad/keypad.c`, `hal/src/gpio/gpio.c`, `platform/input/`,
 `os/nuttx/boards/pmb887x/src/pmb887x_input.c` (`/dev/keys`), `services/init/src/key_log.c`
@@ -72,6 +72,10 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 | 21 | **Stock slider positions.** After the debounce, state 1 of fact 15 (pin 99 high, pin 39 low) goes out as pseudo-key 0x18, **open**; state 2 (pin 99 low, pin 39 high) as 0x16, **closed**; state 3 (both high, between the ends) as 0x17; both low is recorded as an error and sends nothing. The light's handler takes 0x17 and 0x18 as open: display and keypad are lit, locked or not. On 0x16 the keypad's light goes out and stays blocked until the slider opens, and the display's goes out too if the keys are locked already | el71 | Ghidra /EL71 `slider_process_debounced_event` A04B84E8, `slider_get_transition` A04B8110, `keypad_report_accessory_step` A04B892C, `Kbd_UpdateLightOnKeyEvent` A08DD0D6 (pointer at A8DF3500) | from stock code |
 | 22 | **What the stock's UI does.** Closing: to the idle screen, and with the slide lock set and the keys unlocked, the "locked" pop-up and the lock; with another application in front it asks "Continue?" first. Fully open (0x18) always unlocks, whatever locked the keys, and the idle screen comes 100 ms later. Half-way (0x17) leaves the lock on, lights the phone and plays the slider's sound 0x1B, the only one that these positions trigger | el71 | Ghidra /EL71 `IdleUI_HandleSliderEvent` A0671CBA, `SliderUI_HandleClose` A0671C12, `KbdUnlock` A08DD386 | from stock code |
 | 23 | **The automatic key lock.** Its timer's function locks without a look at what is shown over the idle screen, notices of missed calls included. One state of the idle screen holds it off (its +0x134 is 1; in it the screen isn't drawn either; what sets it wasn't found). The timer runs on the idle screen only, isn't started in a direct call, and is started anew when the idle screen loses the front. A call that comes in unlocks, and the lock is put back after it | el71 | Ghidra /EL71 `Screensaver_AutoKeyLockTimerProc` A05C52F6, `Screensaver_RestartAutoLockTimer` A05C5348, `MainScreen_OnGuiEvent` A05C47D6, `IdleGui_OnRedraw` A06708E2, `CSM_cc_call_onMessage` A05BD6C4 | from stock code |
+| 24 | **How the stock's keys unlock.** The slider switch type is 1 on the EL71 (`Kbd_GetOpenCloseSwitchType`, set in `Kbd_DetectOpenCloseSwitch`); `IsSliderClosed` gives 1 closed, 0 open, 2 half-way. Closed and locked, any key, short or held, the centre one included, shows "Keypad locked / Press [END] or open slider to release" for 4 s. END then asks "Press 'OK' to release" for 3 s, with OK on the left softkey, which unlocks and lights the display. The centre key and the right softkey close the question and leave the keypad locked; opening the slider unlocks from inside it too. Open and half-way the hint names a held `#`. A held `#` unlocks in every position, but closed the slider covers it | el71 | Ghidra /EL71 `Kbd_DetectOpenCloseSwitch` A08DCBCA, `IsSliderClosed` A08DD892, `KeyLock_ShowUnlockPopup` A066BB5C (descriptors A0853460 closed, A08534B4 else), `KeyLock_ShowUnlockHintPopup` A066BC22 (A0853508), `KeyLock_UnlockPopupOnKey` A066BB9C; stock run with each key | from stock code, verified (emulator) |
+| 25 | **In the dark.** The first key on the closed, dark, locked phone shows the hint at once, without the light; the first END shows the question at once and lights the display, not the keypad | el71 | stock run | verified (emulator) |
+| 26 | **The side keys while locked.** Volume up, the camera key and the two music keys show the hint like any other key. A key assignment passes the lock only if its own flag says so (`FAK_GetFlagStatus`, flag 2). `IsUnlocked` says yes while any call exists, so during a call and while one rings every key works, volume included | el71 | Ghidra /EL71 `IdleUI_KeyHook` A066F064, `IsUnlocked` A08DD0BC; stock run with each key | from stock code, verified (emulator) |
+| 27 | **Calls and the slider.** Opening it while a call rings answers; half-way silences the ring. Closing it in a call hangs up and locks, unless the sound goes to an accessory: then the call goes on. On the closed, unlocked phone a short END on the idle screen locks again. FW89 does none of these ([../stock-differences.md](../stock-differences.md)) | el71 | Ghidra /EL71 `CallUI_IncomingCall_OnKey` A0667BB2, `CSM_cc_call_onMessage` A05BD6C4, `IdleUI_HandleLongKey` A0671EB8 | from stock code; the END key verified (emulator) |
 
 ## FW89's driver
 
@@ -86,12 +90,12 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
    once; there is no event for that first release. It also adds a long event 700 ms after each press
    (`doc/ui/tokens.json` motion.longPressMs). Repeats come 500 ms after the press and then every 150
    ms, for every key but END.
-4. A slider edge disables both lines. 97 ms later (fact 15) both lines are re-enabled, then the
-   levels are read, and a slider event carries them if they changed. `input_slider_closed()` takes
-   levels 2 (fact 21) as closed and everything else as open: a phone between the ends is lit, as
-   by the stock, and unlocked, unlike by the stock (fact 22). The levels of a real EL71 at its ends
-   aren't logged yet (`fw89 key-log` prints them), so the UI can't tell half-way from open. What the UI and powerd do with it:
-   [ui/README.md](../ui/README.md#conventions), [powerd.md](../powerd.md).
+4. The slider's debounce time is board data: 97 ms on the EL71 (fact 15), none on the SL65
+   ([sl65-slider.md](sl65-slider.md) fact 8). An edge disables both lines. Once the time is over they
+   are re-enabled, then the levels are read, and a slider event carries them if they changed.
+   `input_slider_position()` takes levels 1 as open, 2 as closed and 3 as between the ends (fact 21);
+   0, which the stock drops as an error, changes nothing. What the UI and powerd do with the position:
+   [ui/README.md](../ui/README.md#keypad-lock), [powerd.md](../powerd.md).
 5. 100 ms after `input_init` the input thread reads PORT0–2 once (fact 20) and keeps the keys held
    then for the whole boot (`input_held_at_start`). Scans queued before that wait, with their times,
    so a held \* is never reported. END let go before the controller ran raises no scan: this read
@@ -122,8 +126,13 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 
 ## To test on a phone
 
-- **EL71 slider:** with "Lock on close" set, close the phone with an app open: "Keypad locked", the idle
-  screen, dark after 3 s, no light under the slider. Open it: lit, keypad included, unlocked, the app
-  still in the switcher. If closing does nothing, send `fw89 key-log` with the slider opened and closed:
-  the levels must be 1 (open) and 2 (closed).
-- The same during a song and a call: both go on.
+- **EL71 slider:** `fw89 key-log` with the slider opened and closed: the levels must be 1 (open), 2
+  (closed) and, held half-way, 3.
+- With "Always lock" set, close the phone with an app open: "Keypad locked", the idle screen, dark after
+  3 s, no light under the slider. A key lights the screen, the next shows "Press END or open the
+  slider". END, then the left softkey: unlocked, still closed.
+- Open it: lit, keypad included, unlocked, the app still in the switcher.
+- The same during a song and a call: both go on. In the call the side keys set its volume and END
+  ends it, with the slider closed.
+- Closed and locked during a song: the volume and play/pause keys only show the hint; a headset's
+  button and a Bluetooth headset's keys work.
