@@ -304,6 +304,10 @@ file has only the first digits of the ICCID and the IMSI. `fw89 sim info` (or `f
 prints the page without either, since what an app prints goes into the system log. While GSM is
 off the page says that its values are from before.
 
+Crash now, behind a question, writes to an unmapped address: a real CPU fault, for trying the exit log,
+the crash sound and the switch-off on a phone, release images included
+([../logs.md](../logs.md#crashes)).
+
 Goldens of all these pages `developer-*` (`test/ui/developer.walk`). File viewers
 open from Files.
 

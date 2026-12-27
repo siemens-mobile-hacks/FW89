@@ -228,8 +228,36 @@ static void exits_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def exits_def = {
         .id = "developer-exits", .build = exits_build, .activate = exits_activate};
 
+/* A function of its own, so that the report names it. Nothing is mapped at the address. */
+__attribute__((noinline)) static void crash_test(void) {
+	printf("developer: crash now\n");
+	*(volatile uint32_t *)0x30000000u = 0xDEAD;
+}
+
+static void crash_done(fw89_screen *s, bool left) {
+	(void)s;
+	if (left)
+		crash_test();
+}
+
+static void ask_crash(fw89_screen *s) {
+	const struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
+	        .tone = FW89_TONE_WARN,
+	        .title = fw89_tr("developer.crash_ask"),
+	        .text = fw89_tr("developer.crash_text"),
+	        .left = fw89_tr("developer.crash_do"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = crash_done};
+	fw89_dialog_show(s, &d);
+}
+
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (i == count + 5) {
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("developer.crash");
+		return;
+	}
 	if (i == count + 4) {
 		r->icon = FW89_ICON_SIM_CARD;
 		r->label = fw89_tr("developer.sim");
@@ -266,13 +294,15 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count + 5, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count + 6, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
-	if (row == count + 4)
+	if (row == count + 5)
+		ask_crash(s);
+	else if (row == count + 4)
 		fw89_screen_push(fw89_screen_app(s), &sim_screen, NULL);
 	else if (row == count + 3)
 		fw89_screen_push(fw89_screen_app(s), &exits_def, NULL);

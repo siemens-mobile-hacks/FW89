@@ -382,6 +382,7 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test crash-now 'el71 s75' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
 	emu_test --parts 'hang panic flash sleep' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
