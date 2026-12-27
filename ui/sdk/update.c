@@ -148,7 +148,18 @@ static int check(int fd, struct upd89 *u, uint32_t *size) {
 	const struct upd89_file *fw = upd89_firmware(u, &p);
 	if (!ret && fw)
 		ret = read_head(fd, fw, head);
+#ifdef FW89_SGOLD_FULL
+	if (ret || !fw)
+		return ret;
+	uint8_t body[UPD89_HEADER_BYTES];
+	const struct upd89_file *rest = upd89_body(u, &p); /* there: upd89_check() */
+	ret = upd89_check_header(head, upd89_firmware_size(u, &p), &p);
+	if (!ret)
+		ret = read_head(fd, rest, body);
+	return ret ? ret : upd89_check_body(head, body, rest->size, &p);
+#else
 	return ret || !fw ? ret : upd89_check_header(head, upd89_firmware_size(u, &p), &p);
+#endif
 }
 
 /* The file open for reading, and what it holds in *U (to be freed), or -1. */

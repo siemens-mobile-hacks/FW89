@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.94
+# FW89 SDK v0.95
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -254,6 +254,7 @@ version added, for choosing that oldest version.
 | 0.92 | `FW89_FILE_EXTENSION`: the types of files a UI app opens |
 | 0.93 | `fw89_el_place` puts a panel element at a place of its own in its box, over what was added before it; `FW89_EL_GLASS`: a see-through box for that; `FW89_SIZE_ICON_SMALL` |
 | 0.94 | `FW89_CAPTURE_AMR`: `fw89_audio_capture_start` gives the microphone's AMR frames on phones whose DSP records those; `fw89_app_vibrate` returns the motor's drive; `FW89_VIBRATE_JAVA`: as the stock vibrates for a MIDlet |
+| 0.95 | `<fw89/system/sim.h>`: `fw89_sim_info`, `fw89_sim_read`; `FW89_TEXT_HEADING`: headings in dense text |
 
 ## The function table and the exports
 

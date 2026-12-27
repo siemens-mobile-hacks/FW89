@@ -21,6 +21,7 @@
 #include "core.h"
 #include "io.h"
 #include "sgold_charge.h"
+#include "sgold_gauge.h"
 
 #define SAMPLER_STACK  4096
 #define CHARGE_LOG_MAX 65536L
@@ -31,6 +32,7 @@ static struct {
 	enum power_charger charger;
 	struct charger_settle settle;
 	struct charge chg;
+	struct charge_end end;
 	uint32_t next_charge;
 	struct charge_report report;
 	int charge_ret;
@@ -269,6 +271,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 		publish = true;
 		sampler_want(c != POWER_CHARGER_NONE);
 		charge_log("charger %s", power_charger_name(c));
+		S.end = (struct charge_end){0};
 		if (charge_present(&S.chg, c, S.supported)) {
 			S.next_charge = now + CHARGE_TICK_MS;
 			output_apply();
@@ -292,8 +295,13 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	in.temp_ok = power_temperature_read(&t) == 0;
 	if (in.temp_ok)
 		in.dk = t.dk;
-	uint8_t state = S.chg.state, reason = S.chg.reason;
+	uint8_t state = charge_end_state(&S.end, &S.chg), reason = S.chg.reason;
 	charge_tick(&S.chg, &in, now);
+	if (charge_end_tick(&S.end, &S.chg, &in.cycle)) {
+		printf("powerd: charge ended %s rest=%d\n", S.end.full ? "full" : "early", S.end.rest_mv);
+		charge_log("ended %s rest=%d", S.end.full ? "full" : "early", S.end.rest_mv);
+		publish = true;
+	}
 	output_apply();
 	if (S.chg.step.peak) {
 		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(S.chg.step.peak),
@@ -302,7 +310,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	charge_say(in.cycle.low >= 0 ? in.cycle.low : mv, true);
 	S.hist_state = S.chg.state;
 	S.hist_reason = S.chg.reason;
-	return publish || state != S.chg.state || reason != S.chg.reason;
+	return publish || state != charge_end_state(&S.end, &S.chg) || reason != S.chg.reason;
 }
 
 uint32_t sgold_charge_wait_ms(uint32_t now) {
@@ -326,14 +334,16 @@ bool sgold_charge_low(int *mv) {
 }
 
 void sgold_charge_display(struct display_in *in) {
-	in->state = S.chg.state;
+	in->state = charge_end_state(&S.end, &S.chg);
 	in->path = S.chg.path;
 	in->duty = S.chg.duty;
+	in->ended = charge_end_rounds(&S.end);
+	in->rest_pct = S.end.rest_mv ? s66_percent(S.end.rest_mv) : -1;
 }
 
 void sgold_charge_status(struct powerd_battery *b) {
 	b->charger = (uint8_t)S.charger;
-	b->charge = S.chg.state;
+	b->charge = charge_end_state(&S.end, &S.chg);
 	b->charge_reason = S.chg.reason;
 	/* Owner decision S3: a supply that charges nothing shows it (policy_sample). */
 	b->charging = S.charger != POWER_CHARGER_NONE && charge_supplies(S.chg.state, S.chg.reason);

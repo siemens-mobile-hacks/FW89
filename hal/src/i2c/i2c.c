@@ -313,8 +313,12 @@ int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t 
 	if (hold && !ret) {
 		I2C_ENDDCTRL = I2C_ENDDCTRL_SETEND;
 		uint64_t start = hal_time_us();
-		while ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE) {
-			if (late(start)) {
+		for (;;) {
+			bool past = late(start);
+
+			if ((I2C_BUSSTAT & I2C_BUSSTAT_BS) == I2C_BUSSTAT_BS_FREE)
+				break;
+			if (past) {
 				ret = finish(-ETIMEDOUT);
 				break;
 			}

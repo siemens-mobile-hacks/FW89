@@ -124,13 +124,18 @@ def main():
                 raise SystemExit('FAIL brightness during vibration')
             emu.phone_sleep(phone.name, 2.2)
             pulse(0, 0)
-            writes = trace_until(phone, lambda w: len(pulses(w)) >= begin + 2)
+            writes = trace_until(phone, lambda w: len(pulses(w)) >= begin + 4)
             both = pulses(writes)[begin:]
-            if len(both) != 2:
+            if len(both) != 4:  # the replaced one, then 500 ms of every second for 2.2 s
                 raise SystemExit(f'FAIL vibration replacement: {both}')
-            (first, some, a), (second, long, b) = both
+            (first, some, a), (second, _, b), *_ = both
+            last = both[-1][0] + both[-1][1]
+            long = last - second
             check(0 < a <= b <= 84 and abs(first + some - second) < LATE and 2.1 < long < 9,
                   f'replaced at once, cancelled after {long:.2f} s, not at the first one\'s end')
+            runs = [n for _, n, _ in both]
+            check(max(runs) < 0.5 + LATE and sum(runs[1:]) < 0.65 * long + LATE,
+                  f'pauses in a long one: {[round(n, 2) for n in runs]} s on')
             check(any(second <= t < second + long and reg == LIGHT_PWM1 for t, reg, _ in writes),
                   'the backlight set meanwhile')
 

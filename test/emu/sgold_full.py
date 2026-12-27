@@ -19,7 +19,7 @@ from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, WINDOW_S, monit
 import stock_light  # noqa: E402  (on the path through sgold_shell)
 
 sys.path.insert(0, str(ROOT))
-from tools.sgold import audio  # noqa: E402
+from tools.sgold import audio, contract  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
 from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
@@ -37,7 +37,7 @@ SCREENS = {
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': '57764912f0db399cb9c414e075530ebed9e1d8bc4d15052e36f4c83da342ca87',
     'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
-    'picture': 'b2ce74e148ea1a499cce6bcc507cc8dd2f06dde0efbff084d4a7b45bc1cea732',
+    'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
     'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
     'archive': 'a659f0916b4e1e38c7010edd1161107368696a7fd4f9ac9f4c2944b6e4d0cbfa',
@@ -422,9 +422,8 @@ def reject_bad_stream(name, base, image, tmp):
     start = edited.index(audio.MARKER) + len(audio.MARKER)
     _, lo, hi, _ = audio.PARTS[0]
     edited[start + hi - lo + 7] ^= 1
-    edited[0x64:0x84] = bytes(32)
-    edited[0x64:0x84] = hashlib.sha256(edited).digest()
-    image = bytes(edited)
+    body = contract.BODY - contract.START
+    image = bytes(edited[:body]) + contract.seal(edited[body:-contract.TAIL])
     flash = tmp / 'unsupported.bin'
     package('s66', base, image, flash)
     con = Console(name)

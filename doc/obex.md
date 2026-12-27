@@ -113,7 +113,7 @@ faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/u
 | `AT^SQWE=0` from mode 2 (after start or a cable change) | autobauding again | 115200 |
 | `AT^SQWE=0` from mode 0 (after `+++`) | keeps the speed | same |
 | `+++` out of OBEX | autobauding, `^SQWE: 0` | 115200, `^SQWE: 0` |
-| The cable out and in | autobauding, `^SQWE: 2` | 115200, `^SQWE: 2` (SGOLD2 images; the SGOLD images read no accessory lines yet, [sgold-parity.md](sgold-parity.md) P12) |
+| The cable out and in | autobauding, `^SQWE: 2` | 115200, `^SQWE: 2` |
 | A restart | autobauding: the speed isn't kept | 115200 |
 | Input that makes no sense at the new speed | stays at that speed, deaf, until the cable is replugged or the phone restarts | 115200 within 3 s, `+IPR: 0` |
 | BFB speed frame `C0 <decimal> <check>`, in BFB mode | none: `AT^SBFB=1` is BFC mode on the stock | a code within 1 % of a listed speed (node-sie-serial sends 230000 and 460000): `CC` and the request repeated, then that speed; else `CF` |

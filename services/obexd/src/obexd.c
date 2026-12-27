@@ -251,14 +251,8 @@ static void pick_speeds(void) {
 	}
 }
 
-/* Two readings in a row without a cable end the session (D128). The
-   SGOLD images read no accessory lines yet (sgold-parity.md P12); there the link's own rule, input
-   that makes no sense at the speed, is the way back. */
+/* Two readings in a row without a cable end the session (D128). */
 static int check_cable(uint32_t now) {
-#ifdef FW89_SGOLD_FULL
-	(void)now;
-	return -1;
-#else
 	if (g.link.speed == g.link.cfg.baud && g.link.mode == OBEX_LINK_AT) {
 		session_cable(&g.session, false);
 		return -1;
@@ -271,19 +265,9 @@ static int check_cable(uint32_t now) {
 		}
 	}
 	return (int)(CABLE_POLL_MS - (now - g.cable_ms));
-#endif
 }
 
-/* The cable's lines, which the SGOLD phones' images don't have, and the count of deep sleeps, which
- * RAM images don't have either. */
-static uint32_t cable_lines(void) {
-#ifdef FW89_SGOLD_FULL
-	return 0;
-#else
-	return accessory_lines();
-#endif
-}
-
+/* The count of deep sleeps, which RAM images and the SGOLD phones' don't have. */
 static uint32_t sleeps(void) {
 	struct cpu_sleep_stats z = {0};
 #ifdef CPU_SCCU_SLEEP
@@ -301,7 +285,7 @@ static void log_session(uint32_t now) {
 	syslog(LOG_INFO,
 	        "obex: port free after %lu ms, lines=%02x/%02x rx=%lu tx=%lu overrun=%lu framing=%lu "
 	        "sleeps=%lu\n",
-	        (unsigned long)(now - g.begin.ms), (unsigned)g.begin.lines, (unsigned)cable_lines(),
+	        (unsigned long)(now - g.begin.ms), (unsigned)g.begin.lines, (unsigned)accessory_lines(),
 	        (unsigned long)(c.rx - g.begin.port.rx), (unsigned long)(c.tx - g.begin.port.tx),
 	        (unsigned long)(c.overrun - g.begin.port.overrun),
 	        (unsigned long)(c.framing - g.begin.port.framing),
@@ -326,7 +310,7 @@ static void apply(uint32_t now) {
 		platform_console_flush();
 		g.begun = true;
 		g.begin.ms = now;
-		g.begin.lines = cable_lines();
+		g.begin.lines = accessory_lines();
 		g.begin.sleeps = sleeps();
 		platform_console_stats(&g.begin.port);
 	}

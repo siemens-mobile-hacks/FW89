@@ -38,6 +38,7 @@ line here; one about the hardware gets it in [hw/README.md](hw/README.md).
 | [updates.md](updates.md) | updates the phone installs by itself: the `.upd89` file and the updater |
 | [s66-installation.md](s66-installation.md) | what an installation changes on the S66 |
 | [sgold-install.md](sgold-install.md) | installing on any SGOLD phone with the web flasher |
+| [sgold-start.md](sgold-start.md) | the SGOLD phones' Start piece, the same in every build, and the header of the firmware it starts |
 | [s66-flasher.md](s66-flasher.md) | the S66: install and undo files made from its own backup |
 | [hardware-bringup.md](hardware-bringup.md) | the hardware test checklist |
 | [ramboot.md](ramboot.md) | running FW89 from RAM: building, loading, what it may write |

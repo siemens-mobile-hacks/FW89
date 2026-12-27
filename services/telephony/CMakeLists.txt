@@ -9,7 +9,7 @@ endif()
 
 add_library(fw89_telephony STATIC src/telephony.c src/status.c src/cell.c src/sms.c
 	src/sms_book.c src/sms_dat.c src/sms_sort.c src/ussd.c src/menu.c src/toolkit.c src/broadcast.c src/diag.c src/config.c
-	src/network.c src/channels.c)
+	src/network.c src/channels.c src/sim_info.c)
 target_include_directories(fw89_telephony PUBLIC include)
 # The headers alone, for the SDK (services must not pull the stack's objects in).
 add_library(fw89_telephony_if INTERFACE)

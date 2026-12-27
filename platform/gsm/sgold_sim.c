@@ -4,15 +4,18 @@
  * it asks for a PIN and how many messages it keeps (3GPP TS 51.011). Reads only: no PIN is sent
  * and nothing is written. The serial number is logged masked.
  */
+#include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <board.h>
 #include <platform/sgold_sim.h>
 #include <siegsm/sim.h>
+#include <siegsm/sim_info.h>
 
 #define MF       0x3F00u
 #define DF_GSM   0x7F20u
@@ -31,6 +34,10 @@ struct sim_file {
 /* Written by the reading thread before state, read by the UI after it. */
 static char shown[24];
 static volatile int state = -1;
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER; /* of the two */
+static bool busy;
+static volatile bool looking;
+static bool look_all;
 
 int sgold_sim_name(char *buf, size_t len) {
 	int now = state;
@@ -92,8 +99,7 @@ static int used_records(const struct sim_file *f, bool status) {
 	return used;
 }
 
-static void *report(void *arg) {
-	(void)arg;
+static void report(void) {
 	struct sim_atr atr;
 	struct sim_file f;
 	uint8_t data[17 + 2]; /* and the status word */
@@ -101,7 +107,7 @@ static void *report(void *arg) {
 
 	if (sim_start(&atr) < 0) { /* card.c has logged why */
 		state = 0;
-		return NULL;
+		return;
 	}
 	if (select_file(MF, &f) && select_file(EF_ICCID, &f) && read_binary(data, 10) == 10) {
 		for (unsigned i = 0; i < 10; i++) {
@@ -132,20 +138,102 @@ static void *report(void *arg) {
 		        f.record ? f.size / f.record : 0);
 	}
 	fflush(stdout);
+}
+
+/* Those of DF_GSM from the PIN on need it. */
+static void look(void) {
+	static const struct {
+		uint16_t dir, file;
+		uint8_t len;
+		bool pin;
+		uint8_t item;
+	} files[] = {{MF, EF_ICCID, 10, false, SIM_ITEM_ICCID}, {DF_GSM, 0x6F05, 8, false, SIM_ITEM_LANGUAGES}, {DF_GSM, 0x6FAE, 1, false, SIM_ITEM_PHASE},
+	        {DF_GSM, 0x6FAD, 4, false, SIM_ITEM_ADMIN}, {DF_GSM, EF_SPN, 17, false, SIM_ITEM_OPERATOR}, {DF_GSM, 0x6F38, 16, true, SIM_ITEM_SERVICES},
+	        {DF_GSM, 0x6F07, 9, true, SIM_ITEM_IMSI}, {DF_GSM, 0x6F7E, 11, true, SIM_ITEM_LOCATION}, {DF_GSM, 0x6F30, 96, true, SIM_ITEM_PREFERRED},
+	        {DF_GSM, 0x6F7B, 12, true, SIM_ITEM_FORBIDDEN}, {DF_GSM, 0x6F31, 1, true, SIM_ITEM_SEARCH}};
+	static const uint16_t lists[SIM_LISTS] = {[SIM_LIST_CONTACTS] = EF_ADN, [SIM_LIST_SMS] = EF_SMS,
+	        [SIM_LIST_FIXED] = 0x6F3B, [SIM_LIST_OWN] = 0x6F40, [SIM_LIST_SERVICE] = 0x6F49,
+	        [SIM_LIST_DIALLED] = 0x6F44};
+	struct sim_atr atr;
+	struct sim_file f, dir;
+	struct sim_info *known = calloc(1, sizeof(*known));
+	uint8_t data[96 + 2];
+
+	if (known && !look_all)
+		sim_info(known);
+	if (known && sim_start(&atr) == 0 && select_file(MF, &f) && select_file(DF_GSM, &dir)) {
+		for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+			if (!known->have[files[i].item] && (dir.chv1_off || !files[i].pin) && select_file(MF, &f) &&
+			        (files[i].dir == MF || select_file(files[i].dir, &f)) &&
+			        select_file(files[i].file, &f))
+				read_binary(data, f.size < files[i].len ? f.size : files[i].len);
+		if (dir.chv1_off && select_file(MF, &f) && select_file(DF_TELE, &f))
+			for (unsigned i = 0; i < SIM_LISTS; i++)
+				if ((!known->lists[i].places || known->lists[i].read < known->lists[i].places) &&
+				        select_file(lists[i], &f))
+					used_records(&f, i == SIM_LIST_SMS);
+	}
+	free(known);
+}
+
+static void done(void) {
+	pthread_mutex_lock(&mutex);
+	looking = busy = false;
+	pthread_mutex_unlock(&mutex);
+}
+
+static void *reader(void *arg) {
+	(void)arg;
+	if (looking)
+		look();
+	else
+		report();
+	done();
 	return NULL;
 }
 
-void sgold_sim_start(void) {
+static int run(bool again) {
 	pthread_attr_t attr;
 	struct sched_param prio = {.sched_priority = 80}; /* below the UI */
 	pthread_t thread;
 
-	if (!fw89_board_is(FW89_PHONE_CX70))
-		return;
+	pthread_mutex_lock(&mutex);
+	const bool idle = !busy;
+	if (idle) {
+		busy = true;
+		looking = again;
+	}
+	pthread_mutex_unlock(&mutex);
+	if (!idle)
+		return -EBUSY;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 4096);
 	pthread_attr_setschedparam(&attr, &prio);
-	if (pthread_create(&thread, &attr, report, NULL) == 0)
+	int ret = pthread_create(&thread, &attr, reader, NULL);
+	if (ret == 0)
 		pthread_detach(thread);
+	else
+		done();
 	pthread_attr_destroy(&attr);
+	return -ret;
+}
+
+bool sgold_sim_used(void) {
+	return fw89_board_is(FW89_PHONE_CX70);
+}
+
+void sgold_sim_start(void) {
+	if (sgold_sim_used())
+		run(false);
+}
+
+int sgold_sim_look(bool all) {
+	if (!sgold_sim_used())
+		return -ENODEV;
+	look_all = all;
+	return run(true);
+}
+
+bool sgold_sim_reading(void) {
+	return looking;
 }

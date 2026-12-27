@@ -11,10 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 're'))
 import stock_volumes  # noqa: E402
 
 if __package__:
+    from .contract import START_NUMBER
     from .flasher import bootcore_hook
     from .full import BODY, BOOT_END, START, stock_map, validate_image, write_new
     from .layout_plan import APPS, CRASHLOG, SECTOR
 else:
+    from contract import START_NUMBER
     from flasher import bootcore_hook
     from full import BODY, BOOT_END, START, stock_map, validate_image, write_new
     from layout_plan import APPS, CRASHLOG, SECTOR
@@ -26,18 +28,18 @@ APPS_PHONES = 'S66-S65-SP65-CX65-CX70-M65-C65-C6V-C72-SL65'
 
 
 def files(image, stem, apps=None):
-    """{name: (flash offset, bytes)} in the order to write them. The body comes before the startup
-    block, so that a cut in between leaves the old start. APPS: layout A's apps area."""
+    """{name: (flash offset, bytes)} in the order of a first install: the Start comes last, so that a
+    cut before it leaves the stock's start. It is the same in every build, so its name has its own
+    number and not STEM. APPS: layout A's apps area."""
     validate_image(image)
     if apps is not None and len(apps) != APPS[1] - APPS[0]:
         raise ValueError(f'the apps file is not {APPS[1] - APPS[0]:#x} bytes')
     body = image[BODY - START:]
-    parts = [('body', BODY, body + b'\xff' * (-len(body) % SECTOR))]
+    parts = [(f'{stem}_Firmware', BODY, body + b'\xff' * (-len(body) % SECTOR))]
     if apps is not None:
-        parts.append(('apps-only-' + APPS_PHONES, APPS[0], apps + b'\xff' * (APPS_END - APPS[1])))
-    parts.append(('start', START, image[:BOOT_END - START]))
-    return {f'{stem}_{n}-{part}_From_{at >> 16:04X}.bin': (at, data)
-            for n, (part, at, data) in enumerate(parts, 1)}
+        parts.append((f'{stem}_Apps-only_{APPS_PHONES}', APPS[0], apps + b'\xff' * (APPS_END - APPS[1])))
+    parts.append((f'FW89_SGOLD_Start-{START_NUMBER}', START, image[:BOOT_END - START]))
+    return {f'{name}_From_{at >> 16:04X}.bin': (at, data) for name, at, data in parts}
 
 
 def check(base):
@@ -60,7 +62,7 @@ def main():
     parser.add_argument('--image', type=Path, help='FW89 sgold-132x176 .img')
     parser.add_argument('--apps', type=Path, help="layout A's apps file (fw89.py flash --apps-out)")
     parser.add_argument('--out', type=Path, help='folder for the files')
-    parser.add_argument('--stem', default='FW89_SGOLD', help='what their names start with')
+    parser.add_argument('--stem', default='FW89_SGOLD', help='what the names of the firmware and the apps start with')
     parser.add_argument('--check', type=Path, nargs='+', metavar='BACKUP', default=[],
                         help='say whether the files can go on the phone of each full backup')
     args = parser.parse_args()

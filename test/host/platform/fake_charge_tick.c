@@ -27,6 +27,10 @@ static struct {
 } smp;
 
 static void level(bool high) {
+	if (pulse.level && !high) {
+		off_at = ticks;
+		off_seen = true;
+	}
 	pulse.level = high;
 	if (high)
 		hal_pmic_charge_uc_high();
@@ -36,7 +40,7 @@ static void level(bool high) {
 
 void fake_charge_tick(unsigned int n) {
 	while (running && n--) {
-		uint32_t t = ++ticks;
+		++ticks;
 		if (smp.on && smp.lap) {
 			unsigned int k = smp.slot;
 			smp.slot = k + 1 == smp.lap ? 0 : k + 1;
@@ -46,7 +50,7 @@ void fake_charge_tick(unsigned int n) {
 		if (charge_pulse_tick(&pulse)) {
 			level(pulse.level);
 			if (!pulse.level) {
-				off_at = t;
+				off_at = ticks;
 				off_seen = true;
 			}
 		}

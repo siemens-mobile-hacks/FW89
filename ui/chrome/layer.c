@@ -775,7 +775,7 @@ static const char *const diag_states[] = {"none", "wait", "active", "full", "FAU
 static const char *const diag_reasons[] = {"ok", "PMIC overvoltage", "overvoltage", "short",
         "unexpected charging", "timeout", "temperature", "no temperature", "no voltage",
         "unsupported", "refused"};
-static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off"};
+static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off", "steady"};
 
 static void diag_dk(char *buf, size_t len, int dk) {
 	if (dk < 0)

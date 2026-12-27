@@ -146,7 +146,8 @@ FW89/
 ### Image layout
 
 FW89 is linked at **0xA0080000** on the SGOLD2 phones, the stock firmware's slot, and runs in place
-(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md). Everything keeps its
+(XIP) from NOR. On the SGOLD phones that slot holds only the [Start](sgold-start.md), the same in every build; FW89 is linked
+at 0xA0840000 with the same header there, its entry at 0xA0840100. Everything keeps its
 address from one version to the next ([image-layout.md](image-layout.md)).
 The header carries both entry forms seen in stock firmware: the EL71 jumps through the pointer at
 0x38, while the S75's stock pointer leads to a trampoline at 0x00.
@@ -158,7 +159,8 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
 | 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version). Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
-| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF (D95); a second copy at 0xFE00 in SGOLD2 images |
+| 0xE0, 0xFC | SGOLD: what the Start asks of the body ([sgold-start.md](sgold-start.md#the-bodys-header)) |
+| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF (D95); a second copy at 0xFE00 in SGOLD2 images. Not in the SGOLD body: the Start has it |
 | 0x110 | `head.S` entry, ARM state (RAM-boot images: 0x100) |
 
 ### EL71 flash map
