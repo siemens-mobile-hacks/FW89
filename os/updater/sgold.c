@@ -13,12 +13,6 @@
 
 #include "phone.h"
 
-/* The only die FW89 writes on these phones (fw89_sgold_storage.c, stock_geometry()). */
-#define DIE_BASE   0xA0000000u
-#define DIE_SIZE   0x02000000u
-#define DIE_VENDOR 0x0089u
-#define DIE_DEVICE 0x880Du
-
 static uint32_t runs[UPDATER_SGOLD_RUNS][2];
 static unsigned nruns;
 
@@ -43,21 +37,10 @@ bool phone_writable(uint32_t addr, uint32_t size) {
 }
 
 bool phone_chip(const struct hal_cfi_chip *c) {
-	return c->base == DIE_BASE && c->size == DIE_SIZE && c->vendor == DIE_VENDOR &&
-	       c->device == DIE_DEVICE && c->cmdset == HAL_CFI_CMDSET_INTEL_EXT;
+	return hal_cfi_sgold_die(c);
 }
 
-int phone_unprotect(const struct hal_cfi_chip *c, uint32_t block, int err, bool *done) {
-	(void)c;
-	(void)block;
-	*done = false;
-	return err;
-}
-
-void phone_protect(const struct hal_cfi_chip *c, uint32_t block, bool done) {
-	(void)c;
-	(void)block;
-	(void)done;
+void phone_writing(void) {
 }
 
 /* As platform/power/sgold_power.c's power_off(), whose alarm and RTC mark FW89 has set already. */

@@ -75,7 +75,7 @@ class Sgold(unittest.TestCase):
             out = Path(tmp) / 'u.upd89'
             text = update.pack(out, image, '1')
             self.assertEqual(text, 'Name: FW89\nVersion: 1\nImage: s66full\nLayout: a\nLayout: b88\n'
-                                   'Layout: b72\nLayout: b56\nFile: 0x80000 00080000.bin\n'
+                                   'Layout: b72\nLayout: b56\nLayout: sk65\nFile: 0x80000 00080000.bin\n'
                                    'File: 0x840000 00840000.bin\n')
             with zipfile.ZipFile(out) as z:
                 self.assertEqual(z.read('00080000.bin'), image[:0x20000])

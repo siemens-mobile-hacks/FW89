@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <board.h>
 #include <hal/cfi.h>
 
 #ifdef __arm__
@@ -59,7 +60,10 @@ HAL_CFI_FN unsigned cfi_recover_dyb(uint32_t *sector, uint16_t *value);
 /* cfi.c, flash images: lets hal_cfi_writable() accept the EXIT region [start, start + size)
  * (cfi_crash.c only, IRQ and FIQ masked); size 0 closes it again. */
 HAL_CFI_FN void cfi_exit_open(uint32_t start, uint32_t size);
-/* cfi.c, S75 flash images: [addr, addr + len) lies in the EXIT region cfi_exit_open() has open. */
+/* cfi.c, SGOLD: [addr, addr + len) lies in the stock's volumes or in FW89's disk, as the storage has
+ * opened them (doc/hw/sgold-flash.md). */
+HAL_CFI_FN bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len);
+/* cfi.c, flash images: [addr, addr + len) lies in the EXIT region cfi_exit_open() has open. */
 HAL_CFI_FN bool cfi_exit_opened(uint32_t addr, uint32_t len);
 /* cfi.c, flash images: [addr, addr + len) lies in the block hal_cfi_apps_open() has open. */
 HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
@@ -68,6 +72,15 @@ HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
 HAL_CFI_FN uint32_t cfi_suspended(void);
 
 /* cfi_amd.c */
+/* A Spansion part whose volatile DYBs FW89 writes: the S75's, and on SGOLD the CF75's. */
+static HAL_ALWAYS_INLINE bool cfi_amd_known(const struct hal_cfi_chip *c) {
+#ifndef CFI_S66
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return false;
+#endif
+	return c->cmdset == HAL_CFI_CMDSET_AMD && c->vendor == 1 && c->device == 0x227E &&
+	       c->device2 == 0x2230;
+}
 /* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle
  * belongs to; window keeps the two chip selects' sequences apart. */
 HAL_CFI_FN bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value);
@@ -88,7 +101,7 @@ HAL_CFI_FN void cfi_amd_erase_start(uint32_t sector);
  */
 HAL_CFI_FN int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
         uint32_t min_busy_us, bool erase, bool sleep);
-/* S75 flash images: clears or sets the volatile DYB of an EXIT sector, while cfi_exit_open() has
+/* Flash images: clears or sets the volatile DYB of an EXIT sector, while cfi_exit_open() has
  * the region open. */
 HAL_CFI_FN int cfi_exit_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect);
 /* One look: 1 while the operation at addr runs, else what cfi_amd_wait() returns. */

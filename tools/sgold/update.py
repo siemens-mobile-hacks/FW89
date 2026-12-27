@@ -5,7 +5,7 @@
   update.py --image fw89-sgold-132x176.img --version V [--name FW89] [--description TEXT] -o OUT.upd89
 
 The image's two windows lie at the same offsets on every flash layout and hold the same bytes, so
-the file names every layout FW89 can write and has no part of any layout's apps area; the packages
+the file names every layout and has no part of any layout's apps area; the packages
 come in a .pkg89. The gap between the windows, which holds the stock's data, is not in the file.
 """
 import argparse
@@ -19,8 +19,8 @@ from sgold import full  # noqa: E402
 
 
 def layouts():
-    """Every flash layout but the SK65's, whose second die FW89 has no driver for."""
-    return [name for name in full.stock_volumes._boardgen().SGOLD_MAPS if name != 'sk65']
+    """Every flash layout."""
+    return list(full.stock_volumes._boardgen().SGOLD_MAPS)
 
 
 def parts(image):

@@ -71,6 +71,8 @@ struct flashmap_verdict {
 };
 const struct flashmap_verdict *flashmap_identify_verdict(void);
 
+/* The flash address of the byte at OFF of the data region; on SGOLD of the disk /data is on. */
+uint32_t flashmap_data_address(uint32_t off);
 int flashmap_read(uint32_t off, void *buf, size_t len);
 /* off and len even; the range lies in one data block. */
 int flashmap_program(uint32_t off, const void *src, size_t len);

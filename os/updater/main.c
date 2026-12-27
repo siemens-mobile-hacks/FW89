@@ -458,12 +458,21 @@ static bool write_block(const struct hal_cfi_chip *c, uint32_t start, uint32_t s
 		err = hal_cfi_apps_open(start, size);
 		if (!err)
 			err = hal_cfi_unlock(c, start);
-		bool protect;
-		err = phone_unprotect(c, start, err, &protect);
+		phone_writing();
+		bool protect = false;
+#if HAL_CFI_DYB
+		if (err == HAL_CFI_ERR_LOCKED && c->cmdset == HAL_CFI_CMDSET_AMD) {
+			err = hal_cfi_apps_dyb(c, start, false);
+			protect = !err;
+		}
+#endif
 		if (!err)
 			err = program(c, start, size, need == BLOCK_ERASE);
 		hal_cfi_lock(c, start);
-		phone_protect(c, start, protect);
+#if HAL_CFI_DYB
+		if (protect && hal_cfi_apps_dyb(c, start, true))
+			say("%08x left unprotected", (unsigned)start);
+#endif
 		hal_cfi_apps_open(0, 0);
 		if (!err) {
 			say("%08x %s", (unsigned)start, need == BLOCK_ERASE ? "erased, written" : "written");

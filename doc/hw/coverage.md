@@ -50,7 +50,7 @@ layout at start. **A** is the ten phones of flash layout a.
 | Second, outer display | – | – | no | – | – |
 | Display and keypad light ([sgold-board-facts.md](sgold-board-facts.md) facts 21-24) | yes; the M65's and SP65's stocks don't reach their light in the emulator | yes | yes | yes | yes |
 | Keys, side keys (facts 7-14) | yes | yes | yes | yes | yes, with the keyboard ([sgold-sk65.md](sgold-sk65.md)) |
-| Flash ([sgold-flash.md](sgold-flash.md)) | yes | yes | part: read-only on a Spansion die | yes | part: the second die is read-only |
+| Flash ([sgold-flash.md](sgold-flash.md)) | yes | yes | yes, Intel and Spansion | yes | yes, both dies |
 | RAM | 8 MiB | 8 MiB | 8 MiB | 16 MiB | 16 MiB |
 | PMIC (facts 18-19) | yes | yes | yes | yes | yes |
 | Battery level, temperature (facts 15-20, 27-28) | yes | yes; the ME75's stock has another level curve | yes | yes | yes |

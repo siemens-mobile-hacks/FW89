@@ -107,7 +107,7 @@ EMU_FLASH_PIDS = {(0x0001, 0x227E): '0x227E, pid2 = 0x2230, pid3 = 0x2200'}
 
 def flash_part(vid, pid):
     v, p = int(vid, 16), int(pid, 16)
-    return f'vid = 0x{v:04X}, pid = {EMU_FLASH_PIDS.get((v, p), f"0x{p:04X}")}'
+    return f'vid = 0x{v:04X}, pid = {EMU_FLASH_PIDS.get((v, p), f"0x{p:04X}, pid2 = 0, pid3 = 0")}'
 
 
 def emulator_boards():

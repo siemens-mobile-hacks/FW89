@@ -100,7 +100,7 @@ VPATH += $(FW89_SRC)/platform/gsm
 CHIP_CSRCS += crash.c sgold_pmic.c pmic_charger.c pmic_charge_tick.c charger.c charger_eval.c temperature.c
 endif
 # RAM boot writes the three stock FFS volumes too, never the pool (fw89_sgold_storage.c).
-CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
+CHIP_CSRCS += flash_ops.c cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 # The crash writer (platform/exitlog.h, D101, D117) into the crash log sector the storage arms
 # (doc/hw/sgold-flash.md): flash images only, never a RAM boot.
@@ -167,7 +167,7 @@ CHIP_CSRCS += imgcheck.c imgcheck_core.c
 endif
 # The boot's read-only flash commands: the ID probe and the IMEI's OTP read (every image).
 CHIP_ASRCS += flash_id.S flash_otp.S
-CHIP_CSRCS += flashmap.c
+CHIP_CSRCS += flashmap.c flash_ops.c
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 # The crash writer into the stock's EXIT log (platform/exitlog.h, siesexit; D101): flash images

@@ -352,7 +352,7 @@ def check_guard(funcs, addresses):
     return errors
 
 
-def check_amd(funcs, addresses, *, s66=False):
+def check_amd(funcs, addresses, stock=STOCK_FFS):
     """The AMD command set: hal_cfi_put checks each cycle with cfi_amd_allowed before its store,
     which asks hal_cfi_writable; no cfi_amd_* function stores a halfword, and those that send
     commands call hal_cfi_put."""
@@ -366,26 +366,22 @@ def check_amd(funcs, addresses, *, s66=False):
         errors.append(f'{GUARD[0]}: stores before it calls {AMD_GUARD}')
     if not references(funcs.get(AMD_GUARD, []), (GUARD[1], addresses.get(GUARD[1], -1))):
         errors.append(f'{AMD_GUARD}: does not call {GUARD[1]}')
-    if s66:
-        errors += [f'S66 must not include {n}' for n in (DYB_CLEAR, APPS_DYB, EXIT_DYB)
-                   if n in funcs]
-    else:
-        senders = [(DYB_CLEAR, DYB_SCOPE, STOCK_FFS)]
-        if APPS_DYB in funcs:
-            senders.append((APPS_DYB, APPS_DYB_SCOPE, APPS_OPENED))
-        calls = [(AMD_GUARD, DYB_GUARD)]
-        for sender, scope, region in senders:
-            calls += [(sender, scope), (scope, region), (scope, GUARD[1]),
-                      (sender, GUARD[0]), (sender, 'cfi_amd_protected')]
-        for caller, target in calls:
-            if not references(funcs.get(caller, []), (target, addresses.get(target, -1))):
-                errors.append(f'{caller}: does not call {target}')
-        for sender, scope, _ in senders:
-            lines = funcs.get(sender, [])
-            checks = references(lines, (scope, addresses.get(scope, -1)))
-            writes = references(lines, (GUARD[0], addresses.get(GUARD[0], -1)))
-            if checks and writes and checks[0] > writes[0]:
-                errors.append(f'{sender}: sends commands before {scope}')
+    senders = [(DYB_CLEAR, DYB_SCOPE, stock)]
+    if APPS_DYB in funcs:
+        senders.append((APPS_DYB, APPS_DYB_SCOPE, APPS_OPENED))
+    calls = [(AMD_GUARD, DYB_GUARD)]
+    for sender, scope, region in senders:
+        calls += [(sender, scope), (scope, region), (scope, GUARD[1]),
+                  (sender, GUARD[0]), (sender, 'cfi_amd_protected')]
+    for caller, target in calls:
+        if not references(funcs.get(caller, []), (target, addresses.get(target, -1))):
+            errors.append(f'{caller}: does not call {target}')
+    for sender, scope, _ in senders:
+        lines = funcs.get(sender, [])
+        checks = references(lines, (scope, addresses.get(scope, -1)))
+        writes = references(lines, (GUARD[0], addresses.get(GUARD[0], -1)))
+        if checks and writes and checks[0] > writes[0]:
+            errors.append(f'{sender}: sends commands before {scope}')
     for name in sorted(n for n in funcs
                        if n.startswith(AMD_PREFIX) or n in (DYB_CLEAR, APPS_DYB)):
         lines = funcs[name]
@@ -468,7 +464,7 @@ def check(elf, *, sgold_flash=False, s66_full=False, s66_ram=False):
                                                  'cfi_amd_protected', '_sramfunc', '_eramfunc'))
         errors += check_guard(funcs, {k: addresses.get(k, -1) for k in GUARD})
         if AMD_GUARD in names:
-            errors += check_amd(funcs, addresses, s66=s66_full or s66_ram)
+            errors += check_amd(funcs, addresses, bounds)
         if not references(funcs.get(GUARD[1], []), (bounds, addresses.get(bounds, -1))):
             errors.append(f'{GUARD[1]}: does not ask {bounds}() for the stock FFS volumes')
         if s66_ram:

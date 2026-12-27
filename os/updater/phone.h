@@ -16,9 +16,8 @@ uint32_t phone_end(void);
 bool phone_writable(uint32_t addr, uint32_t size);
 /* Whether the chip is one FW89 writes on this phone. */
 bool phone_chip(const struct hal_cfi_chip *c);
-/* After hal_cfi_unlock(), and after hal_cfi_lock() with what the first returned in *DONE. */
-int phone_unprotect(const struct hal_cfi_chip *c, uint32_t block, int err, bool *done);
-void phone_protect(const struct hal_cfi_chip *c, uint32_t block, bool done);
+/* Before each block's write. */
+void phone_writing(void);
 /* The last write is made, or refused: the phone restarts, or switches off. */
 _Noreturn void phone_leave(void);
 

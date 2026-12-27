@@ -16,6 +16,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 
 file(GLOB sieffs CONFIGURE_DEPENDS "${FW89_ROOT}/third_party/sieffs/src/*.c")
 add_executable(test_sgold_storage test_sgold_storage.c "${gen}/board.c"
+	"${FW89_ROOT}/platform/flashmap/flash_ops.c"
 	"${FW89_ROOT}/os/nuttx/boards/pmb887x/src/fw89_disk_resize.c" ${sieffs})
 set_target_properties(test_sgold_storage PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_sgold_storage PRIVATE _GNU_SOURCE)
@@ -31,6 +32,8 @@ target_link_libraries(test_sgold_storage PRIVATE Threads::Threads)
 add_test(NAME sgold_storage.power_cuts COMMAND test_sgold_storage)
 add_test(NAME sgold_storage.borders COMMAND test_sgold_storage borders)
 add_test(NAME sgold_storage.resize COMMAND test_sgold_storage resize)
+add_test(NAME sgold_storage.sk65 COMMAND test_sgold_storage sk65)
+add_test(NAME sgold_storage.cf75 COMMAND test_sgold_storage cf75)
 
 add_executable(test_disk_resize test_disk_resize.c
 	"${FW89_ROOT}/os/nuttx/boards/pmb887x/src/fw89_disk_resize.c")

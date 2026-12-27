@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The stock volumes of an SGOLD phone after a cut of power: os/.../fw89_sgold_storage.c as it is
- * built for the installed image, with the sieffs driver, on 32 MiB of NOR in RAM at the phone's
- * addresses. Every start is a process of its own that a cut ends in the middle of a flash
+ * built for the installed image, with the sieffs driver, on the phone's NOR in RAM at its
+ * addresses: an Intel die, the SK65's two or the CF75's Spansion one. Every start is a process of its own that a cut ends in the middle of a flash
  * operation; the flash is shared memory and stays.
  *
  * The NOR model checks what the storage must never do: a program or an erase outside the blocks the
@@ -19,7 +19,7 @@
 #include <sieffs.h>
 
 #define NOR_BASE 0xa0000000u
-#define NOR_SIZE 0x2000000u
+#define DIE_SIZE 0x2000000u
 #define CHECK(x)                                                                    \
 	do {                                                                            \
 		if (!(x)) {                                                                 \
@@ -44,7 +44,11 @@ static long cut_at = -1; /* the operation the power fails in */
 static enum cut cut_kind;
 static long fail_at = -1; /* the operation the chip refuses, and every one after it */
 static uint16_t device_id = 0x880d;
-static uint8_t unlocked[NOR_SIZE / 0x8000];
+static uint32_t nor_size = DIE_SIZE;
+static uint16_t device_id2 = 0x881c; /* the second die, with a nor_size of two */
+static bool spansion;                /* every sector's volatile protection set at the start */
+static uint32_t ppb;                 /* a sector its PPB protects */
+static uint8_t unlocked[2 * DIE_SIZE / 0x8000];
 static uint32_t open_runs[2][16][2];
 static unsigned open_count[2];
 
@@ -57,24 +61,36 @@ static bool power_fails(void) {
 }
 
 int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *c) {
-	(void)query;
-	*c = (struct hal_cfi_chip){.base = NOR_BASE, .size = NOR_SIZE, .vendor = 0x89,
-	        .device = device_id, .cmdset = HAL_CFI_CMDSET_INTEL_EXT};
+	CHECK(query >= NOR_BASE && query < NOR_BASE + nor_size);
+	bool second = query >= NOR_BASE + DIE_SIZE;
+	*c = (struct hal_cfi_chip){.base = second ? NOR_BASE + DIE_SIZE : NOR_BASE, .size = DIE_SIZE,
+	        .vendor = 0x89, .device = second ? device_id2 : device_id,
+	        .cmdset = HAL_CFI_CMDSET_INTEL_EXT};
+	if (spansion) {
+		c->vendor = 1;
+		c->device = 0x227e;
+		c->device2 = 0x2230;
+		c->cmdset = HAL_CFI_CMDSET_AMD;
+	}
 	return 0;
 }
 
+bool hal_cfi_sgold_die(const struct hal_cfi_chip *c) {
+	return c->device == (c->base == NOR_BASE ? spansion ? 0x227e : 0x880d : 0x881c);
+}
+
 int hal_cfi_block(const struct hal_cfi_chip *c, uint32_t addr, uint32_t *start, uint32_t *size) {
-	(void)c;
-	if (addr < NOR_BASE || addr >= NOR_BASE + NOR_SIZE)
+	if (c ? addr < c->base || addr - c->base >= c->size : addr < NOR_BASE || addr >= NOR_BASE + nor_size)
 		return HAL_CFI_ERR_PARAM;
-	*size = addr >= NOR_BASE + NOR_SIZE - SECTOR ? 0x8000 : SECTOR;
+	bool small = (addr >= NOR_BASE + DIE_SIZE - SECTOR && addr < NOR_BASE + DIE_SIZE + SECTOR) ||
+	             (spansion && addr < NOR_BASE + SECTOR);
+	*size = small ? 0x8000 : SECTOR;
 	*start = addr & ~(*size - 1);
 	return 0;
 }
 
 int hal_cfi_partition(const struct hal_cfi_chip *c, uint32_t addr, uint32_t *start, uint32_t *size) {
-	(void)c;
-	*size = 0x200000;
+	*size = c->base == NOR_BASE ? 0x200000 : DIE_SIZE;
 	*start = addr & ~(*size - 1);
 	return 0;
 }
@@ -92,13 +108,23 @@ int hal_cfi_lock_state(const struct hal_cfi_chip *c, uint32_t addr) {
 
 int hal_cfi_unlock(const struct hal_cfi_chip *c, uint32_t addr) {
 	CHECK(hal_cfi_writable(addr, 2));
-	*lock_of(addr) = 1;
-	return hal_cfi_lock_state(c, addr);
+	if (!spansion)
+		*lock_of(addr) = 1;
+	return hal_cfi_lock_state(c, addr) ? HAL_CFI_ERR_LOCKED : 0;
+}
+
+int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *c, uint32_t addr) {
+	uint32_t start, size;
+	CHECK(spansion && !hal_cfi_block(c, addr, &start, &size) && start == addr);
+	CHECK(hal_cfi_writable(start, size));
+	*lock_of(addr) = addr != ppb;
+	return addr != ppb ? 0 : HAL_CFI_ERR_LOCKED;
 }
 
 int hal_cfi_lock(const struct hal_cfi_chip *c, uint32_t addr) {
 	(void)c;
-	*lock_of(addr) = 0;
+	if (!spansion)
+		*lock_of(addr) = 0;
 	return 0;
 }
 
@@ -133,7 +159,9 @@ bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 
 int hal_cfi_program(const struct hal_cfi_chip *c, uint32_t addr, const void *src, size_t len) {
 	const uint8_t *from = src;
-	CHECK(hal_cfi_writable(addr, (uint32_t)len) && !hal_cfi_lock_state(c, addr));
+	if (!hal_cfi_writable(addr, (uint32_t)len))
+		return HAL_CFI_ERR_REFUSED;
+	CHECK( !hal_cfi_lock_state(c, addr));
 	if (fail_at >= 0 && shared->ops >= fail_at) {
 		shared->ops++;
 		return HAL_CFI_ERR_PROGRAM;
@@ -156,7 +184,7 @@ int hal_cfi_program(const struct hal_cfi_chip *c, uint32_t addr, const void *src
 	return 0;
 }
 
-int hal_cfi_erase(const struct hal_cfi_chip *c, uint32_t addr) {
+int hal_cfi_erase_start(const struct hal_cfi_chip *c, uint32_t addr) {
 	uint32_t start = 0, size = 0;
 	CHECK(!hal_cfi_block(c, addr, &start, &size));
 	CHECK(hal_cfi_writable(start, size) && !hal_cfi_lock_state(c, addr));
@@ -176,6 +204,42 @@ int hal_cfi_erase(const struct hal_cfi_chip *c, uint32_t addr) {
 	}
 	memset(nor(start), 0xff, size);
 	return 0;
+}
+
+/* Called while an erase runs, as another thread. */
+static void (*erasing)(uint32_t block);
+
+int hal_cfi_poll(const struct hal_cfi_chip *c, uint32_t addr) {
+	(void)c;
+	if (erasing)
+		erasing(addr);
+	return 0;
+}
+
+int hal_cfi_suspend(const struct hal_cfi_chip *c, uint32_t addr) {
+	(void)c, (void)addr;
+	CHECK(!"suspend is off");
+	return 0;
+}
+
+int hal_cfi_resume(const struct hal_cfi_chip *c, uint32_t addr) {
+	return hal_cfi_suspend(c, addr);
+}
+
+void hal_cfi_set_min_busy(uint32_t us) {
+	(void)us;
+}
+
+uint32_t hal_stm_us(void) {
+	return 0;
+}
+
+void hal_msleep(uint32_t ms) {
+	(void)ms;
+}
+
+void hal_sched_hold(bool on) {
+	(void)on;
 }
 
 /* An operation that timed out may still be running (hal_cfi_settle()). */
@@ -243,6 +307,7 @@ uint64_t hal_time_us(void) {
 const struct hal_board_facts *hal_board_facts(void) {
 	static struct hal_board_facts f;
 	f.die[0].size_log2 = 25;
+	f.die[1].size_log2 = nor_size > DIE_SIZE ? 25 : 0;
 	return &f;
 }
 
@@ -348,6 +413,8 @@ static int driver_mount(struct drive *d, const char *options) {
 	const char *p = strstr(options, "name=");
 	CHECK(p && sscanf(p, "name=%8[^,]", name) == 1);
 	cfg.name = name;
+	if ((p = strstr(options, "chunk=")))
+		cfg.chunk_size = (uint32_t)atoi(p + 6);
 	cfg.readonly = strstr(options, ",ro,") != NULL;
 	cfg.trust_blank = strstr(options, "trustblank") != NULL;
 	cfg.index.keys = d->keys;
@@ -518,7 +585,7 @@ static struct drive *raw_drive(const struct fw89_sgold_volume *vol, const char *
 	raw.mtd = (struct mtd_dev_s){.erase = raw_erase, .bwrite = raw_write, .read = stock_read,
 	        .bread = stock_blocks, .ioctl = stock_ioctl};
 	d.mtd = &raw.mtd;
-	snprintf(options, sizeof(options), "layout=sgold,name=%s%s", name, raw_blank ? ",format" : "");
+	snprintf(options, sizeof(options), "layout=sgold,chunk=%u,name=%s%s", vol->chunk, name, raw_blank ? ",format" : "");
 	CHECK(!driver_mount(&d, options) && !d.vol.readonly);
 	return &d;
 }
@@ -529,7 +596,7 @@ static struct drive *raw_drive(const struct fw89_sgold_volume *vol, const char *
 /* Everything of the phone but its volumes holds a pattern; each volume holds files. */
 static void make_phone(const char *map_name) {
 	const struct fw89_sgold_map *map = map_named(map_name);
-	fill(nor(NOR_BASE), NOR_SIZE, 3);
+	fill(nor(NOR_BASE), nor_size, 3);
 	make_table(map, strcmp(map_name, "a") ? 0xa021c000 : 0xa083a000);
 	raw_blank = true;
 	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++) {
@@ -542,22 +609,22 @@ static void make_phone(const char *map_name) {
 		sieffs_unmount(&d->vol);
 	}
 	raw_blank = false;
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 }
 
 static void back_to_pristine(void) {
-	memcpy(nor(NOR_BASE), pristine, NOR_SIZE);
+	memcpy(nor(NOR_BASE), pristine, nor_size);
 	shared->ops = 0;
 }
 
 /* Whether the flash is as pristine outside [start, end). */
 static bool same_but(uint32_t start, uint32_t end) {
 	return !memcmp(nor(NOR_BASE), pristine, start - NOR_BASE) &&
-	       !memcmp(nor(end), pristine + (end - NOR_BASE), NOR_BASE + NOR_SIZE - end);
+	       !memcmp(nor(end), pristine + (end - NOR_BASE), NOR_BASE + nor_size - end);
 }
 
 static bool untouched(void) {
-	return !memcmp(nor(NOR_BASE), pristine, NOR_SIZE);
+	return !memcmp(nor(NOR_BASE), pristine, nor_size);
 }
 
 /* The body in a process of its own, a start of the phone: a cut ends it, a failed check fails the
@@ -602,7 +669,7 @@ static void check_repaired(unsigned seed) {
 static void cut_updates(void) {
 	const struct fw89_sgold_volume *b = &map_named("a")->volume[1];
 	const uint32_t start = b->run[0].start, end = b->run[0].end;
-	uint8_t *aged = malloc(NOR_SIZE);
+	uint8_t *aged = malloc(nor_size);
 	long total, erases = 0;
 	unsigned seed = 0;
 
@@ -617,7 +684,7 @@ static void cut_updates(void) {
 	struct drive *d = raw_drive(b, "FFS_B");
 	for (seed = 100;; seed++) {
 		CHECK(seed < 400);
-		memcpy(aged, nor(NOR_BASE), NOR_SIZE);
+		memcpy(aged, nor(NOR_BASE), nor_size);
 		unsigned counts = 0;
 		for (unsigned i = 0; i < 4; i++)
 			counts += d->block[i].erase_count;
@@ -628,7 +695,7 @@ static void cut_updates(void) {
 		if (erases)
 			break;
 	}
-	memcpy(pristine, aged, NOR_SIZE);
+	memcpy(pristine, aged, nor_size);
 	free(aged);
 	back_to_pristine();
 	START({
@@ -719,18 +786,18 @@ static void check_refused(enum fw89_storage_state want) {
 static void untagged_blocks(const char *map_name) {
 	const struct fw89_sgold_map *map = map_named(map_name);
 	make_phone(map_name);
-	uint8_t *phone = malloc(NOR_SIZE);
-	memcpy(phone, pristine, NOR_SIZE);
+	uint8_t *phone = malloc(nor_size);
+	memcpy(phone, pristine, nor_size);
 
 	for (unsigned v = 0; v < FW89_SGOLD_MAP_VOLUMES; v++) {
 		uint32_t spare = block_of(&map->volume[v], false), needed = block_of(&map->volume[v], true);
 		for (enum left left = ERASED; left <= OTHER_VOLUME; left++) {
 			snprintf(what, sizeof(what), "map %s %s, block %08x left %d", map_name,
 			         map->volume[v].name, (unsigned)spare, left);
-			memcpy(pristine, phone, NOR_SIZE);
+			memcpy(pristine, phone, nor_size);
 			back_to_pristine();
 			leave(spare, left);
-			memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+			memcpy(pristine, nor(NOR_BASE), nor_size);
 			if (left == OTHER_VOLUME) {
 				START(check_refused(FW89_STORAGE_DAMAGED));
 				CHECK(untouched());
@@ -746,23 +813,23 @@ static void untagged_blocks(const char *map_name) {
 
 			snprintf(what, sizeof(what), "map %s %s, needed block %08x left %d", map_name,
 			         map->volume[v].name, (unsigned)needed, left);
-			memcpy(pristine, phone, NOR_SIZE);
+			memcpy(pristine, phone, nor_size);
 			back_to_pristine();
 			leave(needed, left);
-			memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+			memcpy(pristine, nor(NOR_BASE), nor_size);
 			START(check_refused(FW89_STORAGE_DAMAGED));
 			CHECK(untouched());
 		}
 		snprintf(what, sizeof(what), "map %s %s, two blocks", map_name, map->volume[v].name);
-		memcpy(pristine, phone, NOR_SIZE);
+		memcpy(pristine, phone, nor_size);
 		back_to_pristine();
 		leave(spare, ERASED);
 		leave(needed, ERASED);
-		memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+		memcpy(pristine, nor(NOR_BASE), nor_size);
 		START(check_refused(FW89_STORAGE_DAMAGED));
 		CHECK(untouched());
 	}
-	memcpy(pristine, phone, NOR_SIZE);
+	memcpy(pristine, phone, nor_size);
 	free(phone);
 }
 
@@ -774,7 +841,7 @@ static void nested_maps(void) {
 	make_phone("b88");
 	leave(block, FOREIGN);
 	make_table(b72, 0xa021c000);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 	snprintf(what, sizeof(what), "table b72, blocks b88 but one");
 	START({
 		fw89_sgold_storage();
@@ -784,7 +851,7 @@ static void nested_maps(void) {
 	CHECK(!memcmp(nor(b88->volume[0].run[2].start), pristine + (b88->volume[0].run[2].start - NOR_BASE),
 	              b88->volume[0].run[2].end - b88->volume[0].run[2].start));
 	memset(nor(0xa021c000), 0, 0x2000);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 	snprintf(what, sizeof(what), "no table, blocks b88 but one");
 	START(check_refused(FW89_STORAGE_RAM));
 	CHECK(untouched());
@@ -823,7 +890,7 @@ static void gate(void) {
 	make_phone("a");
 	spare_b = block_of(&map_named("a")->volume[1], false);
 	leave(spare_b, ERASED);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 
 	snprintf(what, sizeof(what), "gate");
 	START({
@@ -882,6 +949,42 @@ static void gate(void) {
 	});
 }
 
+static unsigned beside_reads;
+
+/* The volumes while one of them erases: what is in another partition is read, and right. */
+static void read_volumes(uint32_t block) {
+	static uint8_t got[SECTOR];
+	for (unsigned v = 0; v < STOCK_COUNT; v++)
+		for (unsigned i = 0; i < volumes[v].count; i++) {
+			uint32_t at = (uint32_t)sector(&volumes[v], i);
+			if (at >> 21 == block >> 21)
+				continue;
+			CHECK(stock_read(&volumes[v].mtd, i * SECTOR + 5, SECTOR - 9, got) == SECTOR - 9);
+			CHECK(!memcmp(got, nor(at + 5), SECTOR - 9));
+			beside_reads++;
+		}
+}
+
+static void reads_beside_erase(void) {
+	struct flashmap_refusal r[32];
+	make_phone("a");
+	snprintf(what, sizeof(what), "reads beside an erase");
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		erasing = read_volumes;
+		CHECK(!stock_change(&volumes[1], 0, SECTOR, NULL) && beside_reads > 60);
+	});
+	make_phone("a");
+	snprintf(what, sizeof(what), "refusals");
+	START({
+		CHECK(fw89_sgold_storage() == 0);
+		unsigned n = flashmap_refusals(r, 32);
+		CHECK(n > 10 && n < 32);
+		for (unsigned i = 0; i < n; i++)
+			CHECK(r[i].err == FLASHMAP_ERR_REFUSED);
+	});
+}
+
 /* FW89's own disk with one untagged block. */
 static void own_disk_blocks(void) {
 	const struct fw89_sgold_map *map = map_named("a");
@@ -900,6 +1003,8 @@ static void own_disk_blocks(void) {
 	pooled = mounts_ready = true;
 	hal_cfi_sgold_layout_a(true);
 	hal_cfi_sgold_disk((const uint32_t (*)[2])disk_runs, disk_nruns);
+	CHECK(!hal_cfi_probe(NOR_BASE, &chips[0]));
+	chip_count = 1;
 	d.mtd = &pool.mtd;
 	CHECK(!driver_mount(&d, "layout=sgold,name=FW89,format,trustblank"));
 	CHECK(!put_file(&d, "/KEEP", KEEP_SIZE, 0));
@@ -912,9 +1017,10 @@ static void own_disk_blocks(void) {
 			spare = addr;
 	}
 	pooled = mounts_ready = false;
+	chip_count = 0;
 	unsigned count = pool.count;
 	CHECK(spare && needed);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 
 	snprintf(what, sizeof(what), "disk, block %08x", (unsigned)spare);
 	leave(spare, ERASED);
@@ -927,7 +1033,7 @@ static void own_disk_blocks(void) {
 	snprintf(what, sizeof(what), "disk, needed block %08x", (unsigned)needed);
 	back_to_pristine();
 	leave(needed, ERASED);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 	START(check_refused(FW89_STORAGE_DAMAGED));
 	CHECK(untouched());
 }
@@ -991,7 +1097,7 @@ static void erase_to(const char *map_name, uint32_t was, uint32_t to) {
 		install_below(low);
 	for (uint32_t a = low; was && a < was; a += SECTOR)
 		memset(nor(a), 0, SECTOR); /* the store leaves its dead records there */
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 	snprintf(what, sizeof(what), "%s: border %08x to %08x", map_name, (unsigned)was, (unsigned)to);
 	shared->ops = 0;
 	START(CHECK(fw89_sgold_storage() == 0 && fw89_storage_reset(to) == 0));
@@ -1025,7 +1131,7 @@ static void erase_to(const char *map_name, uint32_t was, uint32_t to) {
 /* With the stock's volumes the apps area has what is free below them, and nothing is written. */
 static void stock_border(const char *map_name, uint32_t want) {
 	make_phone(map_name);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 	snprintf(what, sizeof(what), "%s: stock border", map_name);
 	START(check_border(want, FW89_STORAGE_STOCK));
 	CHECK(untouched());
@@ -1052,7 +1158,8 @@ static void borders(void) {
 /* Enough files for a full first part of the disk, some of them deleted again. */
 static void fill_disk(struct drive *d) {
 	char name[16];
-	CHECK(!sieffs_mkdir(&d->vol, "/DIR"));
+	int ret = sieffs_mkdir(&d->vol, "/DIR");
+	CHECK(!ret || ret == SIEFFS_ERR_EXIST);
 	for (unsigned i = 0; i < FILES; i++) {
 		snprintf(name, sizeof(name), "/DIR/F%u", i);
 		CHECK(!put_file(d, name, FILE_SIZE(i), (uint8_t)i));
@@ -1080,7 +1187,7 @@ static void change_size(const char *map_name, uint32_t was, uint32_t to) {
 	bool apps = low > shared_run(map_named(map_name))->start;
 	if (apps)
 		install_below(low);
-	memcpy(pristine, nor(NOR_BASE), NOR_SIZE);
+	memcpy(pristine, nor(NOR_BASE), nor_size);
 	snprintf(what, sizeof(what), "%s: resize %08x to %08x", map_name, (unsigned)was, (unsigned)to);
 	shared->ops = 0;
 	START({
@@ -1161,19 +1268,85 @@ static void sizes(void) {
 	too_full();
 }
 
+/* Flash FW89 can't write, for WHY: the stock's volumes are there to be read. */
+static void check_read_only(const char *why) {
+	back_to_pristine();
+	snprintf(what, sizeof(what), "%s", why);
+	START({
+		if (*why == 's')
+			device_id2 = 0x1234;
+		else
+			ppb = map_named("b88")->volume[2].run[0].start;
+		CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_STOCK);
+		CHECK(at("/data")->vol.readonly && file_is(at("/data"), "/KEEP", KEEP_SIZE, 0));
+		for (unsigned v = 0; v < STOCK_COUNT; v++)
+			CHECK(stock_change(&volumes[v], 0, SECTOR, NULL) < 0);
+		CHECK(!fw89_sgold_update_map() && fw89_storage_reset(0xa1800000) < 0);
+	});
+	CHECK(untouched() && !shared->ops);
+}
+
+/* The SK65: FFS on both dies. */
+static void two_dies(void) {
+	const struct fw89_sgold_map *map = map_named("sk65");
+	nor_size = 2 * DIE_SIZE;
+	make_phone("sk65");
+	check_read_only("second die unknown");
+	back_to_pristine();
+	snprintf(what, sizeof(what), "a full FFS over both dies");
+	START({
+		CHECK(fw89_sgold_storage() == 0 && fw89_storage_state() == FW89_STORAGE_STOCK);
+		CHECK(fw89_sgold_stock_map() == map && fw89_sgold_update_map() == map);
+		fill_disk(at("/data"));
+		for (unsigned i = 0; i < 160; i++) {
+			char name[16];
+			snprintf(name, sizeof(name), "/G%u", i);
+			CHECK(!put_file(at("/data"), name, FILE_MAX, 1));
+		}
+	});
+	const uint32_t die1 = NOR_BASE + DIE_SIZE;
+	CHECK(memcmp(nor(die1 + SECTOR), pristine + DIE_SIZE + SECTOR, DIE_SIZE - SECTOR));
+	CHECK(!memcmp(nor(die1), pristine + DIE_SIZE, SECTOR));
+	START(CHECK(fw89_sgold_storage() == 0); check_files(at("/data")));
+	stock_border("sk65", 0xa1600000);
+	erase_to("sk65", 0, 0xa1800000);
+	erase_to("sk65", 0xa1800000, 0xa1200000);
+	change_size("sk65", 0xa1400000, 0xa1200000);
+	CHECK(!memcmp(nor(die1), pristine + DIE_SIZE, SECTOR));
+}
+
+/* The CF75 with a Spansion part that starts with every sector protected. */
+static void spansion_die(void) {
+	spansion = true;
+	make_phone("b88");
+	check_read_only("a sector's PPB");
+	untagged_blocks("b88");
+	stock_border("b88", 0xa1200000);
+	erase_to("b88", 0, 0xa1800000);
+	change_size("b88", 0xa0e00000, 0xa1200000);
+}
+
 int main(int argc, char **argv) {
-	void *flash = mmap((void *)(uintptr_t)NOR_BASE, NOR_SIZE, PROT_READ | PROT_WRITE,
+	void *flash = mmap((void *)(uintptr_t)NOR_BASE, 2 * DIE_SIZE, PROT_READ | PROT_WRITE,
 	                   MAP_SHARED | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (flash != (void *)(uintptr_t)NOR_BASE) {
 		perror("mmap");
 		return 1;
 	}
 	shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-	pristine = malloc(NOR_SIZE);
+	pristine = malloc(2 * DIE_SIZE);
 	assert(shared != MAP_FAILED && pristine);
 	setlogmask(LOG_UPTO(LOG_EMERG));
 	if (argc > 1 && !strcmp(argv[1], "borders")) {
 		borders();
+		puts("PASS");
+		return 0;
+	}
+	if (argc > 1 && (!strcmp(argv[1], "sk65") || !strcmp(argv[1], "cf75"))) {
+		if (argv[1][0] == 's')
+			two_dies();
+		else
+			spansion_die();
 		puts("PASS");
 		return 0;
 	}
@@ -1187,6 +1360,7 @@ int main(int argc, char **argv) {
 	untagged_blocks("b88");
 	nested_maps();
 	gate();
+	reads_beside_erase();
 	own_disk_blocks();
 	puts("PASS");
 	return 0;

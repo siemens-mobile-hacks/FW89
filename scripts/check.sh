@@ -162,9 +162,9 @@ emu_tests() {
 	# One start of each phone, its main functions checked; the default level is this test alone.
 	emu_test phone-smoke "$MAIN_BOARDS $SGOLD_BOARDS" '^(smoke|skipped|PASS|FAIL)' \
 		test/emu/phone_smoke.py --no-build
-	# The same with FW89's own disk, one phone of each flash layout FW89 can write.
+	# The same with FW89's own disk, one phone of each flash layout and part.
 	if opted sgold-disk; then
-		emu_test sgold-disk 's66 c75 cx75' '^(smoke|skipped|PASS|FAIL)' \
+		emu_test sgold-disk 's66 c75 cx75 cf75 sk65' '^(smoke|skipped|PASS|FAIL)' \
 			test/emu/phone_smoke.py --no-build --own-disk
 	fi
 	# Every panel the stocks find by their straps gets the words its stock sends it.
@@ -183,16 +183,25 @@ emu_tests() {
 		emu_test sgold-s65-card-ram s65 '^(PASS|FAIL)' test/emu/sgold_s65_card.py --no-build
 	fi
 	# An update file on an SGOLD phone (test/emu/sgold_update.py; the bases in FW89_FULLFLASH_<PHONE>):
-	# S66 and S65 have flash layout A, C75 and CX75 layouts B.
+	# S66 and S65 have flash layout A, the others layouts B; the CF75 has a Spansion flash with every
+	# sector protected at the start, the SK65 two dies.
 	if opted 'sgold-update-*'; then
 		emu_test sgold-update-data 's66 s65' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case data
 		emu_test sgold-update-disk 's66 s65' '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case disk
 		emu_test sgold-update-refused 's66 s65' '^(ok|FAIL|PASS)' \
 			test/emu/update_test.py --no-build --case refused
+		emu_test sgold-update-card s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case card
+		emu_test sgold-update-card-cx75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case card --phone cx75
 		emu_test sgold-update-c75 s66 '^(ok|FAIL|PASS|skipped)' \
 			test/emu/update_test.py --no-build --case data --phone c75
 		emu_test sgold-update-cx75 s66 '^(ok|FAIL|PASS|skipped)' \
 			test/emu/update_test.py --no-build --case data --phone cx75
+		emu_test sgold-update-cf75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case data --phone cf75
+		emu_test sgold-update-sk65 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case data --phone sk65
 		emu_test sgold-update-disk-c75 s66 '^(ok|FAIL|PASS|skipped)' \
 			test/emu/update_test.py --no-build --case disk --phone c75
 		emu_test sgold-update-refused-c75 s66 '^(ok|FAIL|PASS|skipped)' \
@@ -1012,8 +1021,8 @@ changed_sources() {
 # is made.
 declare -A NEEDED_BY=(
 	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-storage sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-full-debug]='phone-smoke sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-pan sgold-card sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-pan sgold-card sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[sgold-full-debug]='phone-smoke sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-pan sgold-card sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-card sgold-update-card-cx75 sgold-update-c75 sgold-update-cx75 sgold-update-cf75 sgold-update-sk65 sgold-update-refused-c75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! uart-probe sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-pan sgold-card sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-card sgold-update-card-cx75 sgold-update-c75 sgold-update-cx75 sgold-update-cf75 sgold-update-sk65 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
 	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover'

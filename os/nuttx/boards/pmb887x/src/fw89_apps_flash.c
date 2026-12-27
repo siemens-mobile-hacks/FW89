@@ -208,13 +208,13 @@ static int one_block(const struct hal_cfi_chip *c, uint32_t block, uint32_t size
 		hold(false);
 		return err;
 	}
-#if FW89_IMAGE_HAS_S75
+#if HAL_CFI_DYB
 	bool reprotect = false;
 #endif
 	err = hal_cfi_apps_open(block, size);
 	if (!err)
 		err = hal_cfi_unlock(c, block);
-#if FW89_IMAGE_HAS_S75
+#if HAL_CFI_DYB
 	if (err == HAL_CFI_ERR_LOCKED && c->cmdset == HAL_CFI_CMDSET_AMD) {
 		err = hal_cfi_apps_dyb(c, block, false);
 		reprotect = !err;
@@ -225,7 +225,7 @@ static int one_block(const struct hal_cfi_chip *c, uint32_t block, uint32_t size
 	if (err == HAL_CFI_ERR_TIMEOUT)
 		wait_settled();
 	int lock = hal_cfi_lock(c, block);
-#if FW89_IMAGE_HAS_S75
+#if HAL_CFI_DYB
 	/* The data is written either way: an unprotected sector is only reported. */
 	if (reprotect && hal_cfi_apps_dyb(c, block, true))
 		syslog(LOG_WARNING, "apps: %08lx left unprotected\n", (unsigned long)block);

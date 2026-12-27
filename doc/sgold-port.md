@@ -26,8 +26,9 @@ PMB8876 ([D92](decisions.md)).
 The image uses the detected panel's visible width and height for LVGL and the SDK
 ([small panels](hw/sgold-small-panels.md)). The 130×130 phones use the compact fonts and icons,
 a [three-row main menu](ui/README.md#main-menu) by default and a status bar on the idle screen.
-Every stock's own volumes are used where its partition table keeps them. They are read-only where FW89's flash driver doesn't write the die: the
-CF75's Spansion part and the SK65's second die.
+Every stock's own volumes are used where its partition table keeps them, and written: also on the
+CF75's Spansion part and the SK65's second die ([hw/sgold-flash.md](hw/sgold-flash.md)), where no write
+has run on a phone yet.
 
 The S66, S65, SP65, CX75, M75 and SK65 have Bluetooth ([bluetooth.md](bluetooth.md)): file transfer,
 the network to and from a PC or phone, SSH, the app store, and the time from a server. The other ten
@@ -95,5 +96,4 @@ picks the SK65's keyboard through a tag after the payload. The SK65's slider is 
 
 1. Charging outside the S66, S65 and CX70 ([hw/sgold-board-facts.md](hw/sgold-board-facts.md)
    fact 29).
-2. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
-   (P5).
+2. Install files for layouts B (P5).

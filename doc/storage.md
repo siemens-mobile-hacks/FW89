@@ -194,9 +194,11 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 - A0FE0000 is EELITE on layout A and a sector of the apps area or the disk on layouts B, so the page
   tables map it writable at start and the storage makes it read-only unless it finds a layout B. The
   NOR driver's guard refuses the kept regions of the phone's layout by itself.
-- FW89 writes an SGOLD phone's flash only if it is one die, 0089:880D, 32 MiB at A0000000. On any
-  other flash the stock's volumes mount read-only, FW89's own disk isn't mounted and Erase drives
-  isn't possible (`ENOTSUP`). The SK65's two dies are such a flash.
+- FW89 writes an SGOLD phone's flash if its dies are known (`hal_cfi_sgold_die()`): 0089:880D or
+  0001:227E:2230 at A0000000 and, on the SK65, 0089:881C at A2000000. On any other flash the stock's
+  volumes mount read-only, FW89's own disk isn't mounted and Erase drives isn't possible (`ENOTSUP`).
+  A cut Erase drives on the SK65 can leave the smaller map b56 whole on the first die: the stock's
+  table decides then, not the largest map whose blocks are labelled.
 - **The border** ([D154](decisions.md)) lies in the disk's last run on the first die, in steps of 2 MiB.
   What is below it in the run is apps area, and the disk is smaller by as much. `find_border()` finds
   it at every start: below the run's lowest sector with FW89's label; without one, below the stock's
@@ -489,7 +491,8 @@ any point and in the middle of copies, and the faults above; `sieffs.binding.era
 during each erase of a full drive; `nor-data` reads a file in the emulator while another partition is
 erased. The emulated chip erases at once, so no suspend is tested there.
 
-On the S66, `fw89_sgold_storage.c` has a lock of its own, and a read there waits for the erase.
+The SGOLD phones share this code (`platform/flashmap/flash_ops.c`): a read of another partition, or on
+the SK65 of the other die, goes beside the erase, and otherwise waits for `bus_lock`.
 
 ## Updating a file safely
 

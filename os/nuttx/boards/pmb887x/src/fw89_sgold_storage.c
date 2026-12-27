@@ -34,6 +34,7 @@
  * order (table_agrees()). Mounted and written through the map's fixed addresses; the table's
  * pointers are only compared, bounds-checked. */
 #define SECTOR 0x20000u
+#define PARTITION 0x200000u
 #define UNIT 16u
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <hal/cfi.h>
@@ -42,6 +43,7 @@
 #include <platform/apps_area.h>
 #include <platform/disk_release.h>
 #include <platform/sgold_storage.h>
+#include <platform/flash_ops.h>
 #include <platform/flashmap.h>
 #include <platform/memprot.h>
 #include <time.h>
@@ -87,7 +89,6 @@ static enum fw89_storage_state state = FW89_STORAGE_IO;
 static bool pooled, own_disk;
 /* The border (D154): the disk's last run on the first die starts there on this phone, and what is
  * left of the run below it is apps area. */
-#define PARTITION 0x200000u
 static uint32_t border;
 static pid_t formatting;
 static mutex_t reset_lock = NXMUTEX_INITIALIZER;
@@ -298,8 +299,9 @@ static const struct fw89_sgold_map *find_map(void) {
 }
 
 #ifdef STOCK_WRITE
-static struct hal_cfi_chip chip;
-static bool chip_probed;
+/* The SK65 has a second die, with the stock's FFS alone on it. */
+static struct hal_cfi_chip chips[2];
+static unsigned chip_count;
 /* Writes to every volume, once all are mounted. */
 static bool mounts_ready;
 /* Before that, only what sieffs repairs in its mount (third_party/sieffs/doc/sgold.md): the
@@ -328,6 +330,24 @@ static void bus_give(void) {
  * bus_lock, when the wait for it timed out. */
 static volatile bool frozen;
 
+static const struct hal_cfi_chip *chip_at(uint32_t addr) {
+	for (unsigned i = 0; i < chip_count; i++)
+		if (addr >= chips[i].base && addr - chips[i].base < chips[i].size)
+			return &chips[i];
+	return NULL;
+}
+
+/* A protected sector of a Spansion part is unprotected here, at the mount, as by the stocks (its
+ * volatile DYB, doc/hw/sgold-flash.md "CF75: Spansion"); one that a PPB protects stays so. */
+static bool unlockable(const struct hal_cfi_chip *c, uint32_t addr) {
+	int lock = hal_cfi_lock_state(c, addr);
+	if (lock > 0 && c->cmdset == HAL_CFI_CMDSET_AMD)
+		return hal_cfi_clear_stock_dyb(c, addr) == 0;
+	/* An ordinary block lock can be lifted for the operation.
+	 * A locked-down block could fail late in a destructive reset. */
+	return lock >= 0 && !(lock & 2);
+}
+
 /* The top logical sector spans four 32 KiB erase blocks. */
 static bool valid_blocks(const struct stock *s) {
 	for (unsigned j = 0; j < s->count; j++) {
@@ -335,16 +355,14 @@ static bool valid_blocks(const struct stock *s) {
 		uint32_t end = addr + SECTOR;
 		while (addr < end) {
 			uint32_t base, len, bank, size;
-			if (hal_cfi_block(&chip, addr, &base, &len) || base != addr ||
+			const struct hal_cfi_chip *c = chip_at(addr);
+			/* The second die is one partition, without code. */
+			const uint32_t partition = c && c->base != FW89_FLASH_BASE ? c->size : PARTITION;
+			if (!c || hal_cfi_block(c, addr, &base, &len) || base != addr ||
 			    !len || len > end - addr || !hal_cfi_writable(addr, len) ||
-			    hal_cfi_partition(&chip, addr, &bank, &size) ||
-			    size != 0x200000 || bank != (addr & ~0x1fffffu) ||
-			    (bank >= 0xa0800000 && bank < 0xa0e00000))
-				return false;
-			/* An ordinary block lock can be lifted for the operation.
-			 * A locked-down block could fail late in a destructive reset. */
-			int lock = hal_cfi_lock_state(&chip, addr);
-			if (lock < 0 || (lock & 2))
+			    hal_cfi_partition(c, addr, &bank, &size) ||
+			    size != partition || bank != (addr & ~(partition - 1)) ||
+			    (bank >= 0xa0800000 && bank < 0xa0e00000) || !unlockable(c, addr))
 				return false;
 			addr += len;
 		}
@@ -430,14 +448,24 @@ uint32_t fw89_sgold_apps_more(uint32_t *start) {
 	return stock_map ? border : 0;
 }
 
-/* An Intel die FW89's driver writes, with the stock's block geometry. */
+/* The dies FW89's driver writes, with the stock's block geometry. The first is asked outside FW89's
+ * partitions, the second at its base, as by the stock. */
 static bool stock_geometry(void) {
-	if (hal_cfi_probe(volumes[0].vol->run[0].start, &chip))
-		return false;
-	chip_probed = true;
-	if (chip.base != 0xa0000000 || chip.size != 0x2000000 || chip.vendor != 0x89 ||
-	    chip.device != 0x880d || chip.cmdset != HAL_CFI_CMDSET_INTEL_EXT)
-		return false;
+	const uint32_t end = flash_end();
+	uint32_t at = volumes[0].vol->run[0].start;
+	do {
+		struct hal_cfi_chip *c = &chips[chip_count];
+		int err = hal_cfi_probe(at, c);
+		if (err || c->base != FW89_FLASH_BASE + chip_count * 0x2000000u || !hal_cfi_sgold_die(c)) {
+			syslog(LOG_WARNING, "sgold: chip at %08" PRIx32 " %d, %04x:%04x:%04x\n", at, err,
+			        c->vendor, c->device, c->device2);
+			chip_count = 0;
+			return false;
+		}
+		syslog(LOG_INFO, "sgold: chip at %08" PRIx32 " %04x:%04x:%04x\n", c->base, c->vendor,
+		        c->device, c->device2);
+		at = c->base + c->size;
+	} while (++chip_count < 2 && at < end);
 	for (size_t i = 0; i < STOCK_COUNT; i++)
 		if (!valid_blocks(&volumes[i]))
 			return false;
@@ -478,7 +506,8 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 		}
 		uint32_t addr = sector(s, off / SECTOR) + off % SECTOR;
 		uint32_t base, size;
-		if (hal_cfi_block(&chip, addr, &base, &size)) {
+		const struct hal_cfi_chip *c = chip_at(addr);
+		if (!c || hal_cfi_block(c, addr, &base, &size)) {
 			ret = -EIO;
 			break;
 		}
@@ -489,13 +518,16 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 			ret = -EINVAL;
 			break;
 		}
-		int err = hal_cfi_unlock(&chip, base);
-		if (!err && hal_cfi_lock_state(&chip, base) != 0)
+		int err = hal_cfi_unlock(c, base);
+		if (!err && hal_cfi_lock_state(c, base) != 0)
 			err = HAL_CFI_ERR_LOCKED;
+		uint64_t t0 = hal_time_us();
 		if (!err)
-			err = src ? hal_cfi_program(&chip, addr, src, n) : hal_cfi_erase(&chip, addr);
-		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(&chip, base);
-		if (!lock && hal_cfi_lock_state(&chip, base) != 1)
+			err = src ? hal_cfi_program(c, addr, src, n) : flash_erase_block(c, base, size);
+		flash_count(addr, n, t0);
+		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(c, base);
+		/* A Spansion sector has no block lock: it stays as the mount left it. */
+		if (!lock && hal_cfi_lock_state(c, base) != (c->cmdset != HAL_CFI_CMDSET_AMD))
 			lock = HAL_CFI_ERR_VERIFY;
 		if (!err && !lock && !src && !blank(base, size))
 			err = HAL_CFI_ERR_VERIFY;
@@ -577,6 +609,26 @@ static void copy_out(const struct stock *s, off_t off, size_t len, uint8_t *buf)
 	}
 }
 
+#ifdef STOCK_WRITE
+/* How long a read waits before it looks again whether it can go beside an erase, as fw89_data.c. */
+#define LOOK_MS 10
+
+static bool read_beside(const struct stock *s, off_t off, size_t len, uint8_t *buf) {
+	while (len) {
+		size_t within = off % SECTOR;
+		size_t take = SECTOR - within;
+		if (take > len)
+			take = len;
+		if (!flash_read_beside(sector(s, off / SECTOR) + within, buf, take))
+			return false;
+		len -= take;
+		off += take;
+		buf += take;
+	}
+	return true;
+}
+#endif
+
 static ssize_t stock_read(struct mtd_dev_s *dev, off_t off, size_t len, uint8_t *buf) {
 	const struct stock *s = (const struct stock *)dev;
 	size_t size = s->count * SECTOR;
@@ -592,9 +644,16 @@ static ssize_t stock_read(struct mtd_dev_s *dev, off_t off, size_t len, uint8_t 
 		if (bus_seq == seq)
 			return len;
 	}
-	int ret = bus_take();
+	/* While the holder erases a block, any other partition can be read. */
+	int ret;
+	do {
+		if (read_beside(s, off, len, buf))
+			return len;
+		ret = nxmutex_timedlock(&bus_lock, LOOK_MS);
+	} while (ret == -ETIMEDOUT);
 	if (ret < 0)
 		return ret;
+	bus_seq++;
 	if (hal_cfi_busy()) {
 		bus_give();
 		return -EIO;
@@ -1001,15 +1060,16 @@ static bool table_uses(uint32_t addr, uint32_t len) {
 static void crashlog_arm(const struct fw89_sgold_map *map) {
 	uint32_t at = strcmp(map->name, "a") ? CRASHLOG_B : CRASHLOG_A;
 	uint32_t base, len, bank, size;
+	const struct hal_cfi_chip *chip = &chips[0];
 	const char *why = NULL;
 
 	hal_cfi_exit_region(NULL, 0, 0);
 	if (table_uses(at, SECTOR))
 		why = "the stock's table has the sector";
-	else if (hal_cfi_block(&chip, at, &base, &len) || base != at || len != SECTOR ||
-	         hal_cfi_partition(&chip, at, &bank, &size) || in_fw89_window(bank, size))
+	else if (hal_cfi_block(chip, at, &base, &len) || base != at || len != SECTOR ||
+	         hal_cfi_partition(chip, at, &bank, &size) || in_fw89_window(bank, size))
 		why = "the sector is not one block outside FW89's partitions";
-	else if (hal_cfi_lock_state(&chip, at) < 0 || (hal_cfi_lock_state(&chip, at) & 2))
+	else if (hal_cfi_lock_state(chip, at) < 0 || (hal_cfi_lock_state(chip, at) & 2))
 		why = "the sector is locked down";
 	/* Stock bytes there (code or patches of the stock OS) stay until an install erases them,
 	   so that an undo can put them back (tools/sgold/flasher.py). */
@@ -1019,7 +1079,7 @@ static void crashlog_arm(const struct fw89_sgold_map *map) {
 		syslog(LOG_WARNING, "sgold: no crash log at %08" PRIx32 ": %s\n", at, why);
 		return;
 	}
-	hal_cfi_exit_region(&chip, at, SECTOR);
+	hal_cfi_exit_region(chip, at, SECTOR);
 	syslog(LOG_INFO, "sgold: crash log at %08" PRIx32 "\n", at);
 }
 
@@ -1120,9 +1180,12 @@ static const struct fw89_sgold_map *disk_map(void) {
 static int stock_mount(void) {
 	const struct fw89_sgold_map *map = find_map();
 #ifdef STOCK_WRITE
-	bool by_table = !map;
-	if (!map)
-		map = disk_map();
+	/* An Erase drives cut on the SK65's second die leaves the smaller map b56 whole on the first:
+	 * the stock's table then lists more than the names show. */
+	const struct fw89_sgold_map *listed = map && table_lists(map, false) ? NULL : disk_map();
+	bool by_table = !map || (listed && map_blocks(listed) > map_blocks(map));
+	if (by_table)
+		map = listed;
 #endif
 	if (!map) {
 		syslog(LOG_WARNING, "sgold: no stock volume map matches, no stock mounts\n");
@@ -1226,7 +1289,7 @@ static int stock_mount(void) {
 
 const struct hal_cfi_chip *fw89_sgold_chip(void) {
 #ifdef STOCK_WRITE
-	return chip_probed ? &chip : NULL;
+	return chip_count ? &chips[0] : NULL;
 #else
 	return NULL;
 #endif
@@ -1263,6 +1326,39 @@ const struct fw89_sgold_map *fw89_sgold_update_map(void) {
 	return NULL;
 #endif
 }
+
+#ifdef STOCK_WRITE
+uint32_t flashmap_data_address(uint32_t off) {
+	return sector(pooled ? &pool : &volumes[0], off / SECTOR) + off % SECTOR;
+}
+
+/* The parts no layout's volumes or disk have, and around both ends of each run that is open. */
+unsigned flashmap_refusals(struct flashmap_refusal *out, unsigned max) {
+	static const uint32_t kept[] = {0xa0000000, 0xa0080000, 0xa0840000};
+	static const uint32_t kept_a[] = {0xa0220000, 0xa0240000, 0xa0820000, 0xa0fe0000};
+	static const uint32_t kept_b[] = {0xa0020000, 0xa0200000, 0xa1fc0000, 0xa1fe0000};
+	const bool a = stock_map && !strcmp(stock_map->name, "a");
+	const struct stock *drives = pooled ? &pool : volumes;
+	unsigned n = 0;
+	for (unsigned i = 0; i < 3; i++)
+		n = flash_refusal(chip_at(kept[i]), out, n, max, kept[i], 2);
+	for (unsigned i = 0; i < 4; i++) {
+		uint32_t at = a ? kept_a[i] : kept_b[i];
+		n = flash_refusal(chip_at(at), out, n, max, at, 2);
+	}
+	for (unsigned d = 0; stock_map && d < (pooled ? 1 : STOCK_COUNT); d++)
+		for (unsigned i = 0; i < drives[d].count; i++) {
+			uint32_t at = sector(&drives[d], i);
+			bool first = !i || sector(&drives[d], i - 1) + SECTOR != at;
+			bool last = i + 1 == drives[d].count || sector(&drives[d], i + 1) != at + SECTOR;
+			if (first)
+				n = flash_refusal(chip_at(at - 2), out, n, max, at - 2, 4);
+			if (last && chip_at(at + SECTOR) == chip_at(at))
+				n = flash_refusal(chip_at(at + SECTOR - 2), out, n, max, at + SECTOR - 2, 4);
+		}
+	return n;
+}
+#endif
 
 unsigned fw89_sgold_data_parts(uint32_t (*parts)[2], unsigned max) {
 	unsigned n = 0;

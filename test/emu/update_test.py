@@ -14,7 +14,7 @@ padding. Files opens it, the dialog's left key installs it, and FW89 starts agai
                    (the S68 has no card slot: there it is in the stock's /data from the start)
   --case refused   an update whose contents don't match their CRC: nothing is written, and the
                    phone starts as before; and files Files refuses with a message
-  s66, s65         sgold_update.py's cases: data, disk (FW89's own disk) and refused
+  s66, s65         sgold_update.py's cases: card, data, disk (FW89's own disk) and refused
 
 Each checks the flash file afterwards: the update is there, only blocks that differed were written,
 and the kept regions and everything else outside /data and EXIT are untouched. Screenshots of the
@@ -347,16 +347,19 @@ def main():
                    choices=('card', 'data', 'disk', 'dyb', 'ram-card', 'ram-data', 'refused'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true', help='use the existing images')
-    p.add_argument('--phone', help='an SGOLD phone in place of the S66: c75, cx75')
+    p.add_argument('--phone', help='an SGOLD phone in place of the S66: c75, cx75, cf75, sk65')
     a = p.parse_args()
     sgold = a.board in SGOLD
     if a.phone:
         a.board = a.phone
-    if (sgold and a.case not in ('data', 'disk', 'refused')) or (
+    if (sgold and a.case not in ('card', 'data', 'disk', 'refused')) or (
             not sgold and a.case == 'disk'):
         p.error(f'no case {a.case} for {a.board}')
     if sgold and not os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}'):
         print(f'skipped: FW89_FULLFLASH_{a.board.upper()} not set')
+        return 77
+    if sgold and a.case == 'card' and not emu.sd_slot(f'siemens-{a.board}'):
+        print(f'skipped: the emulator has no card slot on the {a.board} (doc/emu-gaps/2026-12-13-s66-mmc.md)')
         return 77
     if not a.no_build:
         for ram in ([], ['--ram'])[:2 if a.case.startswith('ram') else 1]:

@@ -302,6 +302,17 @@ trace, from code only:** suspend, resume, lock, every error path.
 also give CS2 burst timings, though the 881C is asynchronous. No caller was found, and neither trace
 shows it.
 
+**FW89** writes the second die with the driver of the first (`hal/src/cfi`, its table in `cfi.c`) and
+finds it by its IDs at its base, as the stock does. FW89 differs on purpose:
+
+- each block is unlocked for one operation and locked again after it; the stock leaves its volumes unlocked;
+- 50 comes before E8, and SR.7 is polled after it;
+- SR.5 is checked, so an erase that fails with it alone is an error, and every wait has a limit;
+- an error is reported and the drive stays up, where the stock stops the phone;
+- an erase is suspended for a read only with the setting `erase_suspend`.
+
+Not proven on an SK65: any write to its second die, and the time an erase takes there.
+
 ## CF75: Spansion
 
 The CF75 has an Intel 0089:880D or a Spansion S29WS256N (0001:227E:2230, 32 MiB) on CS0, and one image
@@ -400,3 +411,19 @@ v00 accepts the SK65's combinations, not the 00EC parts.
 
 **Unclear:** which part a given CF75 has, except from its ID; why v22 changed the configuration register;
 and whether real CF75 parts power up with their DYBs set (the ordering option, nor-flash.md fact 32).
+
+**FW89** uses the S75's Spansion code (`hal/src/cfi/cfi_amd.c`). At a volume's mount it clears the DYBs
+of the volume's sectors, as the stock does at step 4. The apps area and the crash log are opened only
+around each write and protected again after it. The configuration register is set at the start to the
+1FC0 of v22 and v23 (`hal/src/boot/sgold_flash.h`), also over an older stock that uses 17C0; it is lost at
+power-off, as the DYBs are. FW89 differs on purpose:
+
+- the lock register and the PPB lock bit (step 2) are left alone: nothing permanent is ever written,
+  and no PPB command is sent;
+- the unlock cycles go to the sector's start + AAA and + 554, where the stock clears the address' low 14 bits;
+- only DQ6, DQ5 and DQ1 decide the status, not DQ7 and DQ2, and every wait has a limit;
+- an error is reported and the drive stays up, where the stock stops the phone;
+- an erase is never suspended: a read in its bank waits.
+
+Not proven on a CF75 with this part: any write, and the DYBs' state at power-up. Both states work in the
+emulator.
