@@ -100,8 +100,11 @@ def check_keys(con, name):
 
 def without_start_image(trace):
     """The trace after the PMIC's start image (doc/hw/sgold-board-facts.md fact 42), which has to come
-    first. sgold_full.py's trace has no writes to 40-5C."""
+    first, after the chip's identity and turn-off reason are read. sgold_full.py's trace has no writes
+    to 40-5C."""
     lines = [line for line in trace.splitlines() if '[PMIC]' in line]
+    if len(lines) > 1 and 'READ[1] 00: ' in lines[0] and 'READ[1] 05: ' in lines[1]:
+        lines = lines[2:]
     require(len(lines) > 1 and 'READ[1] 07: 09' in lines[0] and 'WRITE[1] 07: 09' in lines[1],
             f'no PMIC start image: {lines[:2]}')
     at = 2
