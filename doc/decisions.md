@@ -1182,7 +1182,7 @@ says "Not installed" when it is missing. RAM boots have no apps area and keep th
 Codecs that few files need are libraries of the `codecs` package, so their code is in RAM only while
 one plays; the owner accepted that the phones' HE-AAC ringtones are silent without the package and
 while the store writes (2026-12-25). SGOLD keeps them in the image, because its packages have only
-6 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
+8 MiB. See [apps-store.md](apps-store.md#what-the-image-ships-as-packages).
 
 ## D132. The stock EEPROM through the sieeeprom library
 
