@@ -10,8 +10,9 @@ games, their speed, and how to build and test them. The user's side is
 - A CLDC program's output goes to the screen while it runs (new output is announced at most every
   300 ms, `JAVA_OUTPUT_MS`) and to the console; the screen follows its end. A MIDlet draws on the
   phone's display and gets its keys. At most one frame's event waits for the UI, however fast a game
-  draws, so that the keys keep their turn (`java_frame_announce()`). The UI shows one every 30 ms at
-  most, the newest (`JAVA_FRAME_MS`): the game waits while a frame goes to the panel, up to 15 ms.
+  draws, so that the keys keep their turn (`java_frame_announce()`). The UI takes the latest frame
+  every 30 ms at most. Compact screens allow a 20 ms interval after a gap of at least 30 ms.
+  [Java display](java-display.md) describes the hold while the frame goes to the panel.
 
 Related documents: [java-display.md](java-display.md) (from a MIDlet's pixels to the panel),
 [java-siemens-api.md](java-siemens-api.md), [java-vendor-api.md](java-vendor-api.md) (Nokia,
@@ -598,6 +599,9 @@ that code, and a change to a native changes the twin with it ([D78](decisions.md
   the UI may be reading. Both are up to date when a flush returns, since the game can go on drawing.
 - A full `Canvas` repaint copies only the bounds of what was drawn. Handing out the raw screen array
   turns this off for that display, because a game can then write anywhere at any time.
+- The unscaled frame copy uses eight words per iteration. On the S75 with memory timing,
+  Rayman 3 takes about 1.2 ms per write with eight, 2.4 with four, 1.6 with twelve and 1.8 with
+  sixteen. The wider copies save instructions but cost more with memory timing.
 - An opaque `GameCanvas` flush inside a stable window writes both copies directly
   (`java_frame_game`). It copies each row twice in turn: alternating between the destinations every
   four pixels took 20 % longer. `game_pixels` must stay out of line: inlined, GCC splits its block
@@ -622,7 +626,7 @@ underflow handling.
 |---|---|
 | Hand-written ARM copies and blits, eight-word vectors, `memcpy` per block | equal or slower than the four-word form; `memcpy` calls in the loop are several times slower |
 | Testing several pixels at once for opacity in the alpha blit | `image-alpha` 90 to 130 ms |
-| Comparing rows to find what changed before a frame copy | costs more than it saves |
+| Comparing rows on every full-width frame copy | costs more than it saves. Only check for a duplicate during a hold |
 | A VM tick of 10, 20 or 50 ms instead of 30 | no gain in games, more timer wake-ups |
 | Smaller Huffman tables, a reversed-byte table, skipping Adler | mixed results within 10 ms |
 | phoneME's product build (`FW89_PHONEME_BUILD=product`) | no speed; 251 KiB smaller, but loses the trace and the VM's error messages |
