@@ -31,6 +31,7 @@
 #include "audiod/service.h"
 #include "lead.h"
 #include "player.h"
+#include "report.h"
 
 static enum audio_output route(unsigned int output) {
 	return output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
@@ -95,13 +96,6 @@ static void meter_start(unsigned int rate) {
 	cpu_stats_snapshot(&meter.cpu);
 }
 
-static void put_ms(char *s, size_t size, uint32_t ms) {
-	if (ms == UINT32_MAX)
-		snprintf(s, size, "-");
-	else
-		snprintf(s, size, "%lu", (unsigned long)ms);
-}
-
 /* On the phone's own outputs a minute without a gap or a low queue is one line. */
 static void o_report(void *ctx, const struct player_levels *lv) {
 	struct cpu_snapshot cpu;
@@ -109,17 +103,17 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 	struct dsp_info info;
 	unsigned int quiet = meter.quiet, ms = (unsigned)lv->ms;
 	uint64_t samples = meter.samples + meter.queued;
-	char ring[12], low[12], threads[160];
+	char ring[12], low[12];
 
 	(void)ctx;
 	cpu_stats_snapshot(&cpu);
 	cpu_load(&meter.cpu, &cpu, &load);
-	put_ms(ring, sizeof(ring), lv->ring_ms);
 	if (wireless) {
 		unsigned dsp = meter.dsp / 1000000, queue = meter.queue / 1000000, idle = meter.idle / 1000000;
 		unsigned known = dsp + queue + idle;
 
-		put_ms(low, sizeof(low), lead.low_ms);
+		report_ms(ring, sizeof(ring), lv->ring_ms);
+		report_ms(low, sizeof(low), lead.low_ms);
 		printf("audiod: bluetooth ms=%u played=%u gaps=%lu short=%lu lead=%s dsp=%u queue=%u ahead=%u "
 		       "decoder=%u ring=%s read=%lu cpu=%u%%\n",
 		        ms, (unsigned)(meter.samples * 500 / meter.rate), (unsigned long)lead.gaps,
@@ -131,8 +125,6 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 		uint32_t gaps = info.pcm.underruns - meter.underruns;
 
 		samples -= dsp_pcm_queued() < samples ? dsp_pcm_queued() : samples;
-		put_ms(low, sizeof(low), lv->direct || info.pcm.low == UINT32_MAX ?
-		                UINT32_MAX : info.pcm.low * block_us / 1000);
 		bool good = !gaps && !lv->shorts && (lv->direct || info.pcm.low >= LOW_MS * 1000u / block_us);
 
 		if (good && quiet && quiet < QUIET_REPORTS) {
@@ -140,16 +132,15 @@ static void o_report(void *ctx, const struct player_levels *lv) {
 			meter.quiet = quiet + 1;
 			return;
 		}
-		printf("audiod: local ms=%u played=%u %s gaps=%lu gap_ms=%lu short=%lu low=%s ring=%s read=%lu "
-		       "cpu=%u%%\n",
-		        ms, (unsigned)(samples * 500 / meter.rate),
-		        lv->direct ? "direct" : live ? "live" : "queue", (unsigned long)gaps,
-		        (unsigned long)(gaps * block_us / 1000 + lv->short_ms), (unsigned long)lv->shorts, low,
-		        ring, (unsigned long)lv->read_ms, load.pct);
+		report_local(lv, &(struct local_report){
+		        .path = lv->direct ? "direct" : live ? "live" : "queue",
+		        .played_ms = (uint32_t)(samples * 500 / meter.rate), .gaps = gaps,
+		        .gap_ms = gaps * block_us / 1000,
+		        .low_ms = lv->direct || info.pcm.low == UINT32_MAX ? UINT32_MAX
+		                                                          : info.pcm.low * block_us / 1000,
+		        .cpu = load.pct});
 	}
-	cpu_threads(threads, sizeof(threads));
-	if (*threads)
-		printf("audiod: threads %s\n", threads);
+	report_threads();
 	meter_start(meter.rate);
 	meter.quiet = 1;
 }

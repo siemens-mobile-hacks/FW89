@@ -55,8 +55,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 |---|---|---|---|
 | Microphone: Voice recorder, sound of videos, calls | 16 kHz, 8 kHz | none (`-ENOTSUP`): the Voice recorder is in the menu but can't record | find the 0602's recorder in the stocks |
 | Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
-| Short queue for games' and videos' sound (`live`) | 4 blocks, 29 ms | the queue is always 12 packets, 240 ms | |
-| `audiod: local …` line: gaps, queue and decoder load | every minute | only a line at each stop | |
 | SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
 | DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |

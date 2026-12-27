@@ -339,7 +339,8 @@ interrupt can hand over must cover every time the output thread can't run: anoth
 
 - **Depth:** 32 blocks for a file, `dsp_pcm_config.depth`; 12 packets of 20 ms on the S65 and S66
   (`sgold_ima.c`); 8 frames of 20 ms for MIDI. A beep or tone without music, and a video's sound, keep
-  4 blocks, so that they come at once and the pictures' clock stays true.
+  4 blocks (4 packets on the S65 and S66, 80 ms), so that they come at once and the pictures' clock
+  stays true.
 - **Start:** the DSP starts with 4 blocks; the rest follows in a burst.
 - **Take back:** a pause, a seek, another song, another volume or EQ and a beep are heard at once: the
   output takes back the blocks the interrupt hasn't handed over, all but two, and the player puts the

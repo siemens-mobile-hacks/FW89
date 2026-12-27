@@ -3,6 +3,7 @@
  * to the same words, so nothing is heard of it. */
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,7 @@
 #include <platform/sgold_ima.h>
 
 #include "player.h"
+#include "report.h"
 
 #define BLOCKS 60u
 
@@ -32,7 +34,18 @@ unsigned int sgold_ima_take_back(unsigned int max) {
 	return n;
 }
 int sgold_ima_stop(void) { return 0; }
-void sgold_ima_stats(struct sgold_ima_stats *out) { *out = (struct sgold_ima_stats){0}; }
+static struct sgold_ima_stats dsp = {.low = UINT_MAX};
+void sgold_ima_stats(struct sgold_ima_stats *out) { *out = dsp; }
+void sgold_ima_low_reset(void) { dsp.low = UINT_MAX; }
+static unsigned int depth;
+void sgold_ima_depth(unsigned int n) { depth = n; }
+void cpu_threads(char *out, size_t size) { (void)size; *out = 0; }
+void cpu_stats_snapshot(struct cpu_snapshot *out) { memset(out, 0, sizeof(*out)); }
+bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct cpu_load *l) { (void)a, (void)b, (void)l; return true; }
+static struct local_report line_of;
+static unsigned int lines;
+void report_local(const struct player_levels *lv, const struct local_report *r) { (void)lv; line_of = *r; lines++; }
+void report_threads(void) {}
 static unsigned int midi_q15;
 int sgold_midi_gain(uint16_t q15) { midi_q15 = q15; return 0; }
 int sgold_key_click(void) { return 0; }
@@ -80,6 +93,34 @@ static void test_volume(const struct audiod_config *cfg) {
 	assert(!out->midi_start(cfg->out_ctx, AUDIOD_OUT_SPEAKER, 9, NULL) && amplifier == 0);
 }
 
+/* A video's sound waits in a short queue; each report covers the time since the one before, and good
+ * ones are gathered to one a minute. */
+static void test_report(const struct audiod_config *cfg) {
+	const struct player_out_ops *out = cfg->out;
+	struct player_levels lv = {.ms = 10000};
+
+	out->live(cfg->out_ctx, true);
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS) && depth == SGOLD_IMA_LIVE);
+	out->live(cfg->out_ctx, false);
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS) && depth == SGOLD_IMA_DEPTH);
+
+	dsp = (struct sgold_ima_stats){.requests = 500, .empty = 3, .low = 2};
+	out->report(cfg->out_ctx, &lv);
+	assert(lines == 1 && !strcmp(line_of.path, "queue") && line_of.gaps == 3 && line_of.gap_ms == 60);
+	assert(line_of.played_ms == 497 * 20 && line_of.low_ms == 40);
+	for (unsigned int i = 1; i <= 6; i++) {
+		dsp.requests += 500;
+		dsp.low = 11;
+		out->report(cfg->out_ctx, &lv);
+		assert(lines == (i < 6 ? 1 : 2));
+	}
+	assert(!line_of.gaps && line_of.played_ms == 10000 && line_of.low_ms == 220);
+	dsp.requests += 500; /* never full since the last line */
+	dsp.empty++;
+	out->report(cfg->out_ctx, &lv);
+	assert(lines == 3 && line_of.gaps == 1 && line_of.low_ms == UINT32_MAX);
+}
+
 int main(void) {
 	struct audiod_config cfg;
 	static int16_t pcm[BLOCKS][640];
@@ -88,6 +129,7 @@ int main(void) {
 	assert(!audiod_platform_config(&cfg));
 	const struct player_out_ops *out = cfg.out;
 	test_volume(&cfg);
+	test_report(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =

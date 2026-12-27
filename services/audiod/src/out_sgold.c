@@ -14,6 +14,7 @@
 
 #include "../decoder/src/ima_tables.h"
 #include "player.h"
+#include "report.h"
 
 struct encoder {
 	int predictor;
@@ -31,6 +32,15 @@ static struct encoder past[PAST];
 static unsigned int written;
 static unsigned int write_errors;
 static int peak; /* of the samples sent, for the log */
+
+static bool live;
+static struct {
+	struct sgold_ima_stats at;
+	struct cpu_snapshot cpu;
+	unsigned int quiet;
+} meter;
+
+enum { PACKET_MS = 20, LOW_MS = 100, QUIET_REPORTS = 6 };
 
 /* audiod's last `steps` steps are the speaker's own, which the stock uses. Below the quietest of them
  * the rest is digital, down to step 2, SPAN below the loudest. */
@@ -82,6 +92,49 @@ static int dsp_ready(void) {
 #endif
 }
 
+static void meter_start(void) {
+	char none[1];
+
+	sgold_ima_low_reset();
+	sgold_ima_stats(&meter.at);
+	cpu_threads(none, sizeof(none));
+	cpu_stats_snapshot(&meter.cpu);
+}
+
+/* As out_dsp.c's: a minute without a gap or a low queue is one line. */
+static void report(void *ctx, const struct player_levels *lv) {
+	struct sgold_ima_stats now;
+	struct cpu_snapshot cpu;
+	struct cpu_load load = {0};
+	unsigned int quiet = meter.quiet;
+
+	(void)ctx;
+	sgold_ima_stats(&now);
+	cpu_stats_snapshot(&cpu);
+	cpu_load(&meter.cpu, &cpu, &load);
+	uint32_t gaps = now.empty - meter.at.empty;
+	uint32_t played = now.requests - meter.at.requests - gaps;
+	uint32_t low_ms = now.low > SGOLD_IMA_DEPTH ? UINT32_MAX : now.low * PACKET_MS;
+
+	if (!gaps && !lv->shorts && low_ms >= LOW_MS && quiet && quiet < QUIET_REPORTS) {
+		meter_start();
+		meter.quiet = quiet + 1;
+		return;
+	}
+	report_local(lv, &(struct local_report){
+	        .path = live ? "live" : "queue", .played_ms = played * PACKET_MS, .gaps = gaps,
+	        .gap_ms = gaps * PACKET_MS, .low_ms = low_ms, .cpu = load.pct});
+	report_threads();
+	meter_start();
+	meter.quiet = 1;
+}
+
+/* A video's or a game's sound, or a beep alone: 80 ms in the queue instead of 240. */
+static void set_live(void *ctx, bool on) {
+	(void)ctx;
+	live = on;
+}
+
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
 		return -ENOTSUP;
@@ -96,6 +149,10 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	e->saved = 4;
 	write_errors = 0;
 	peak = 0;
+	sgold_ima_depth(live ? SGOLD_IMA_LIVE : SGOLD_IMA_DEPTH);
+	meter_start();
+	meter.at = (struct sgold_ima_stats){0};
+	meter.quiet = 0;
 	set_step(step);
 	/* The stock idles at 52 MHz, not 26, while it plays (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
@@ -192,8 +249,8 @@ static int stop(void *ctx) {
 	struct sgold_ima_stats st;
 	sgold_ima_stats(&st);
 	/* The last buffer of a stop is always empty. */
-	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, lowest queue %u, longest wait %u us, peak %d\n",
-	        err, write_errors, st.requests, st.empty, st.low, st.longest_us, peak);
+	printf("audio: s66 stop %d, %u write errors, %u buffers, %u empty, longest wait %u us, peak %d\n",
+	        err, write_errors, st.requests, st.empty, st.longest_us, peak);
 	return err;
 }
 
@@ -260,6 +317,8 @@ static const struct player_out_ops ops = {
         .queued = queued,
         .take_back = take_back,
         .back_max = SGOLD_IMA_DEPTH * 640,
+        .live = set_live,
+        .report = report,
         .stop = stop,
         .midi_bank = midi_bank,
         .midi_start = midi_start,

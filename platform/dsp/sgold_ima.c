@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* S66 mask 0602. See doc/hw/sgold-s66-dsp.md for mailbox and route evidence. */
 #include <errno.h>
+#include <limits.h>
 #include <string.h>
 
 #include <board.h>
@@ -21,12 +22,13 @@
 #define OUTPUT SGOLD_PIPE_OUTPUT
 
 #define QUEUE_SIZE SGOLD_IMA_DEPTH
-#define START 4u /* packets before the DSP is started */
+#define START SGOLD_IMA_LIVE /* packets before the DSP is started */
 #define KEEP  1u /* never taken back: the DSP may be about to ask for it */
 static uint16_t packets[QUEUE_SIZE][96];
 static unsigned int head;
 static volatile unsigned int count;
 static volatile bool playing;
+static unsigned int depth = QUEUE_SIZE;
 static bool running;
 static bool attached;
 static bool filled;
@@ -206,7 +208,7 @@ static int start(void) {
 		idle();
 		return ret < 0 ? ret : -EIO;
 	}
-	stats = (struct sgold_ima_stats){.low = QUEUE_SIZE};
+	stats = (struct sgold_ima_stats){.low = UINT_MAX};
 	filled = false;
 	last_request = 0;
 	refill();
@@ -259,6 +261,14 @@ void sgold_ima_stats(struct sgold_ima_stats *out) {
 	*out = stats;
 }
 
+void sgold_ima_low_reset(void) {
+	stats.low = UINT_MAX;
+}
+
+void sgold_ima_depth(unsigned int packets_max) {
+	depth = packets_max;
+}
+
 int sgold_ima_write(const uint16_t packet[96]) {
 	if (!running) {
 		/* The first DSP request arrives after only 3 ms. A resampler can
@@ -269,7 +279,7 @@ int sgold_ima_write(const uint16_t packet[96]) {
 		return count == START ? begin() : 0;
 	}
 	uint64_t began = hal_time_us();
-	while (count == QUEUE_SIZE) {
+	while (count >= depth) {
 		if (hal_time_us() - began >= 80000)
 			return -ETIMEDOUT;
 		hal_msleep(2);
@@ -281,7 +291,7 @@ int sgold_ima_write(const uint16_t packet[96]) {
 	hal_irq_restore(state);
 	memcpy(packets[tail], packet, sizeof(packets[tail]));
 	state = hal_irq_save();
-	filled |= ++count == QUEUE_SIZE;
+	filled |= ++count == depth;
 	hal_irq_restore(state);
 	return 0;
 }
