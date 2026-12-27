@@ -21,7 +21,7 @@ import stock_light  # noqa: E402  (on the path through sgold_shell)
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio, contract  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
-from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
+from tools.sgold.layout_plan import EXIT, MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
@@ -32,7 +32,7 @@ SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
     'menu': 'e6685de271c4f9b16d354888be52acfc0ca5dbf7e2cae2cb561e08073657270b',
     'music': '6d2c7ea1e9338be54a1ce40d8a3c976edb029258e7418110fc70d099c8ade2a9',
-    'files': 'c560ef64c87ad338ddb0759ea21ec7b1cefcc37208298079c5d852c18de5aee5',
+    'files': 'cf9ab2d3374d4a043ad557f11ab867bd41e33cba6a72d5fd48bde36aff85cb1a',
     'apps': '9b589c7f31d04c561ea0bb3222254b0144ff61ae09595d62935dc19d534e0240',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
     'settings': '6019ae6e80a9dc7ac414fd2513eb2cbff8ed5df0ad0cf06ea34c36a7657e00a3',
@@ -63,6 +63,12 @@ KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 
 RECORD = False
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110),
            'files': (0, 64, 132, 176), 'end-menu': (0, 100, 132, 176)}
+
+
+def but_exit(flash):
+    """The flash without the stock's EXIT, where every start may add records (D101)."""
+    start, end = EXIT
+    return flash[:start] + flash[end:]
 
 
 def check_ram_clock(log, trace):
