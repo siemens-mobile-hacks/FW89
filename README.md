@@ -22,6 +22,8 @@ phones. Read [doc/install.md](doc/install.md) before trying it on one, and keep 
 flash. Charging in particular has an
 [open issue](doc/hw/charging-overvoltage.md).
 
+To build install files with Docker, see [the Docker kit command](doc/development.md#docker-kit-builds).
+
 ## Build it and try it in the emulator
 
 1. Set up the tools and the submodules: [doc/development.md](doc/development.md#setup).
