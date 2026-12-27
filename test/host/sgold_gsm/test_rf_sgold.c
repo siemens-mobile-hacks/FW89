@@ -10,6 +10,7 @@
 #include <hal/os.h>
 #include <hal/rf.h>
 #include <hal/sgold.h>
+#include <hal/tpu.h>
 
 #include "check.h"
 
@@ -17,6 +18,7 @@ static struct fw89_board board;
 static uint32_t pins[HAL_GPIO_PINS];
 static bool strap, supply_on, supply_hitachi;
 static int supply_error;
+static int strobe;
 
 const struct fw89_board *fw89_board(void) {
 	return &board;
@@ -29,6 +31,9 @@ bool hal_gpio_read(unsigned int pin) {
 }
 void hal_gpio_write(unsigned int pin, bool high) {
 	pins[pin] = (pins[pin] & ~HAL_GPIO_HIGH) | (high ? HAL_GPIO_HIGH : 0);
+}
+void hal_tpu_strobe(bool high) {
+	strobe = high ? 1 : -1;
 }
 void hal_msleep(uint32_t ms) {
 	(void)ms;
@@ -53,8 +58,18 @@ static void detect(bool pmb, bool hd155165, enum hal_rf_chip expected) {
 	CHECK_INT(pins[48], HAL_GPIO_MANUAL);
 }
 
+/* The stocks write the level again with every RF initialisation. */
+static void check_strobe(int level) {
+	struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS];
+
+	strobe = 0;
+	(void)hal_rf_init_telegrams(slots);
+	CHECK_INT(strobe, level);
+}
+
 static void test_pmb6270(void) {
 	detect(true, true, HAL_RF_PMB6270);
+	check_strobe(-1);
 	CHECK_INT(hal_rf_transmit(HAL_RF_DCS1800, 512), 0x6E46E0);
 	CHECK_INT(hal_rf_second(HAL_RF_DCS1800, 512, true), 0x35C1C2);
 	CHECK_INT(hal_rf_transmit(HAL_RF_GSM900, 50), 0xB13B10);
@@ -86,6 +101,7 @@ static void test_hitachi(void) {
 		CHECK_INT(hal_rf_end(), 0x04);
 		CHECK_INT(hal_rf_end_bytes(), 1);
 		CHECK_INT(hal_rf_init_telegrams(slots), bp ? 10 : 8);
+		check_strobe(1);
 		CHECK_INT(hal_rf_receive(HAL_RF_GSM850, 128, HAL_RF_MODE_RX), 0x0C3E89);
 		CHECK_INT(hal_rf_transmit(HAL_RF_GSM850, 128), 0x046A49);
 		CHECK_INT(hal_rf_receive(HAL_RF_GSM850, 205, HAL_RF_MODE_RX), bp ? 0x0C51C9 : 0x2C51C9);

@@ -72,7 +72,10 @@ with the telegrams a fixed time ahead of it:
 | HD155165BP | 0C (one byte), 000005, 00500D, 000006, FC4C4E, 0110D6, 00001E, 000108, 000108, then 0007 (two bytes) at B54 |
 | PMB6270 | 000406, 000208, 040ECA, 00211C, 84010E, 77801E, 13B130, 0048B2, 0008C4, 0048B2, set in events that clear |
 
-The strobe is high for the Hitachi chips (RFCON1 = 1) and low for the PMB6270 (0).
+The strobe is high for the Hitachi chips (RFCON1 = 1) and low for the PMB6270 (0). The stocks write that
+register again in the frame of the first RF initialisation after every rest, deep sleep or not (S66v34 A137B814
+in 250 of 250, S65v58 16 of 16, CX70v56 23 of 23, C75v24 255 of 255); an initialisation in a frame with the
+DSP's group on has none. FW89 writes it with every RF initialisation.
 
 ### Channel telegrams
 
@@ -472,11 +475,13 @@ transceiver, the DSP and the ramp RAM, from two emulator traces.
 
 `test/emu/sgold_rf_test.py` starts the stock and FW89 on the emulator's built-in cell and compares, with
 `tools/re/sgold_l1_trace.py`, what they write until both are registered and back in idle: the radio
-set-up, every window program (search, scan, receive, serving monitor, access burst, normal burst), every
+set-up, the strobe's level, every window program (search, scan, receive, serving monitor, access burst, normal burst), every
 telegram, the power ramps, the DSP's set-up commands in their order, all later commands, the timing unit's
 registers and the AFC's start value. Telegrams of all channels of a scan are in it. It also compares how long
 the DSP's clock runs in the last 10 s, camped, and counts commands sent while it stands
 ([sgold-s66-dsp.md](sgold-s66-dsp.md#the-dsps-clock)); neither firmware may have one.
+Both run without an accessory, so both sleep between their paging blocks, and the share of the last 10 s in
+deep sleep is compared too ([../sleep.md](../sleep.md#the-sgold-phones)).
 
 | Phone | Stock | Transceiver in the emulator | Compared with its own stock in a trace |
 |---|---|---|---|

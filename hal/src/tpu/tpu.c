@@ -64,8 +64,9 @@ void hal_tpu_init(uint32_t ticks) {
 	clocked = true;
 }
 
-void hal_tpu_strobe_low(void) {
-	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_LOW;
+void hal_tpu_strobe(bool high) {
+	if (clocked)
+		TPU_RFCON1 = high ? TPU_RFCON1_STBSEL_ACTIVE_HIGH : TPU_RFCON1_STBSEL_ACTIVE_LOW;
 }
 
 void hal_tpu_start(void) {

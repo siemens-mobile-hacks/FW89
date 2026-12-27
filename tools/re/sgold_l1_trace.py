@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """What a firmware's layer 1 writes to an SGOLD phone's radio, read from an emulator trace
-(`emu.py start ... --trace-io DSP,TPU,AFC,PMIC,GPIO --trace-time`), and two firmwares compared
+(`emu.py start ... --trace-io DSP,TPU,AFC,PMIC,GPIO,CGU,SCCU --trace-time`), and two firmwares compared
 (doc/hw/gsm-l1-sgold.md, "FW89 against the stocks").
 
   tools/re/sgold_l1_trace.py TRACE            the radio's programs, telegrams, ramps and commands
@@ -45,7 +45,7 @@ PINS = {43: 'TXONPA', 45: 'GSM switch', 46: 'DCS switch', 48: 'antenna', 50: 'RF
 GPIO, HIGH = 0xF4300020, 0x200
 REST = 20  # frames: a shorter pause of the supply belongs to a change of state
 CHANNELS = {8: 'signalling', 9: 'a call', 11: 'packet'}  # the commands that tell whose bursts follow
-CGU_CON2 = 0xF45000AC
+CGU_CON2, SCCU_SCCTRL = 0xF45000AC, 0xF460002C
 CAMPED = 10.0  # the last seconds of a trace: both rest between their paging blocks
 CLOCK = 0x20  # from here to 2F, and 1C: the frame's length and place, which move with the cell's timing
 
@@ -62,14 +62,17 @@ class Radio:
         self.supplies = []                               # the PMIC's values and the second supply up to the first init
         self.pins = {}                                   # the other pins then
         self.rests = collections.Counter()               # (frames since the last window, until the next init)
+        self.strobes = collections.Counter()             # first RF initialisations after a rest: RFCON1 written before, or not
         self.bursts = collections.defaultdict(list)      # channel -> frame of each uplink burst
         self.clock = []                                  # (time, the DSP's clock on), with CGU in the trace
+        self.sleeps = []                                 # (time, asleep), with SCCU in the trace
         self.stopped = 0                                 # commands to a DSP without its clock
         self.unread = 0                                  # reads from it
         self.end = 0.0
         self._channel = 'signalling'
         self._now = self._window = self._published = 0.0
         self._frame = 0                                  # counted by the programs, a lost interrupt by the time
+        self._strobe = False
         self._on = False                                 # the second supply
         self._off = None                                 # when the second supply went off, the last window's end
         self._ram = [0] * 2048
@@ -77,16 +80,15 @@ class Radio:
         self._first = True
         self._burst = None                               # the ramps of the uplink program in front
 
-
-    def awake(self):
-        """Percent of the last CAMPED seconds with the DSP's clock on; None without a trace of it."""
-        if not self.clock:
+    def share(self, states):
+        """Percent of the last CAMPED seconds in which STATES, (time, on), were on; None without any."""
+        if not states:
             return None
-        since, awake = self.end - CAMPED, 0.0
-        for (at, on), (then, _) in zip(self.clock, [*self.clock[1:], (self.end, False)]):
+        since, on_for = self.end - CAMPED, 0.0
+        for (at, on), (then, _) in zip(states, [*states[1:], (self.end, False)]):
             if on:
-                awake += max(0.0, then - max(at, since))
-        return 100 * awake / CAMPED
+                on_for += max(0.0, then - max(at, since))
+        return 100 * on_for / CAMPED
 
     def kind(self, title):
         """What this radio has under a section's title."""
@@ -185,11 +187,16 @@ def read(path):
                 elif at == 0x3C:
                     top = value
                 elif at == 0x44:
-                    publish(radio, windows(ram, bottom, top, value))
+                    publish(radio, windows(ram, bottom, top, value), value)
+                elif at == 0x10:
+                    radio._strobe = True
+                    radio.registers['TPU+10'] = value
                 elif at not in (0x1C, 0xF8, 0xFC, 0xE4, 0xE8, 0xEC, 0xF0, 0xF4) and not CLOCK <= at < 0x30:
                     radio.registers[f'TPU+{at:02X}'] = value
             elif unit == 'CGU' and address == CGU_CON2:
                 radio.clock.append((radio._now, value >> 28 & 3 == 2 and value & 7 == 2))
+            elif unit == 'SCCU' and address == SCCU_SCCTRL:
+                radio.sleeps.append((radio._now, value & 3 == 1))
             elif unit == 'PMIC' and address in (0x08, 0x0B):
                 if 'init' not in radio.programs:
                     radio.supplies.append(f'PMIC {address:02X} = {value:02X}')
@@ -276,7 +283,7 @@ def pattern(frames):
     return out
 
 
-def publish(radio, groups):
+def publish(radio, groups, enables):
     in_time(radio, groups)
     if radio._burst:
         radio.ramps[tuple(tuple(radio._ram[RAMPS + RAMP_RUN * r:RAMPS + RAMP_RUN * (r + 1)])
@@ -295,6 +302,8 @@ def publish(radio, groups):
         kind = next((k for strobe, k in KINDS if strobe in names), None)
         if not kind:
             kind = 'init' if sum(e[3] is not None for e in events) > 3 else 'other'
+        if kind == 'init' and not enables >> 15 & 1:  # the first after a rest
+            radio.strobes['set before' if radio._strobe else 'not set'] += 1
         if kind == 'FCCH' and 'FCCH' not in radio.programs:
             radio.registers['AFC start'] = radio.afc[-1] if radio.afc else 0
         if kind == 'monitor':
@@ -304,6 +313,7 @@ def publish(radio, groups):
             radio._burst = [e[4] - RAMP_TRIGGER & 7 for e in events if e[4] >= RAMP_TRIGGER]
         text = program(events, kind.split()[0], radio)
         radio.programs.setdefault(kind, collections.Counter())[text] += 1
+    radio._strobe = False
 
 
 def name(number):
@@ -345,6 +355,7 @@ def sections(a, b):
         yield diff(f'bursts, {channel}', pattern(a.bursts[channel]), pattern(b.bursts[channel]))
     yield diff('registers', [f'{k} = {v:X}' for k, v in a.registers.items()],
                [f'{k} = {v:X}' for k, v in b.registers.items()])
+    yield diff("the strobe's level at the first RF initialisation", a.strobes, b.strobes)
     yield diff('set-up commands', [f'{i}: {name(n)} {parameters(p)}' for i, (n, p) in enumerate(a.setup)],
                [f'{i}: {name(n)} {parameters(p)}' for i, (n, p) in enumerate(b.setup)])
     for kind in list(a.programs) + [k for k in b.programs if k not in a.programs]:
@@ -438,7 +449,7 @@ def report(stock, ours):
                 print(f'  {"stock" if first else "FW89"} only: {text[:700]}')
         for reason, n in reasons.items():
             print(f'  {n} expected: {reason}')
-    awake = stock.awake(), ours.awake()
+    awake = stock.share(stock.clock), ours.share(ours.clock)
     if None not in awake:
         print(f"DSP's clock on in the last {CAMPED:.0f} s: the stock {awake[0]:.1f} %, FW89 {awake[1]:.1f} %; "
               f'commands to a stopped one: {stock.stopped}, {ours.stopped}; reads from it: {stock.unread}, {ours.unread}')
@@ -447,6 +458,11 @@ def report(stock, ours):
         unexplained += ours.stopped + (ours.unread > stock.unread) + (awake[1] > awake[0] + 3)
     else:
         print("DSP's clock: not compared, no CGU in the trace")
+    asleep = stock.share(stock.sleeps), ours.share(ours.sleeps)
+    if asleep[0]:
+        print(f'deep sleep in the last {CAMPED:.0f} s: the stock {asleep[0]:.1f} %, FW89 {asleep[1] or 0:.1f} %')
+        # FW89's half-second timers cut its sleeps short (doc/sleep.md, "The SGOLD phones").
+        unexplained += (asleep[1] or 0) < asleep[0] - 35
     print(f'{unexplained} differences without a reason')
     return unexplained
 

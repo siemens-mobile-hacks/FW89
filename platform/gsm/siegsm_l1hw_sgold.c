@@ -16,16 +16,9 @@
 
 /* ---- TPU, RF ---- */
 
-/* Without a client the phone doesn't sleep while layer 1 runs (cpu_sleep_radio()). */
-void l1hw_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
-	(void)frames;
-	(void)slept;
-}
-
 void l1hw_tpu_init(uint32_t ticks) {
 	hal_tpu_init(ticks);
-	if (hal_rf_chip() == HAL_RF_PMB6270)
-		hal_tpu_strobe_low();
+	hal_tpu_strobe(hal_rf_chip() != HAL_RF_PMB6270);
 }
 
 int l1hw_rf_board_init(void) {

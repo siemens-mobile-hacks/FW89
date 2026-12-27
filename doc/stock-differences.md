@@ -37,6 +37,7 @@ own document.
 
 | What | FW89 | Stock | Why not |
 |---|---|---|---|
+| Start of a call's idle frame on the E71, S75 and S68, for a neighbour's search | 1948 ticks early, the EL71's value | 1944: 0x4458 − 0x15B0 − 10000 (the table's word at E71v45 A0CA3232, S75v40 A0CCB0FA, S68v52 A0DD1FCA; the EL71v45's is 15AC at A0CAFCC6) | Four ticks are half a bit, and the search window is a frame and 160 bits long. Not tried on a phone |
 | Asking the SIM every 27 s whether it is still there | Notices a dead card when it next needs it, then tries again after 5 s and every 60 s | A STATUS command every 27 s; one wrong answer means "removed" (A0CCABE6, A0CCADB2) | The card can't be taken out without the battery. Each question costs a little power, and a card that misses one answer would lose the network for nothing ([hw/sim.md](hw/sim.md), "Lost answer bytes") |
 | "Room again" for the network after a full mailbox | Remembered in RAM. After a restart in between only a delete from a full mailbox reports it | Kept on the SIM (EF-SMSS) and reported at the next start (A0E2F144, A0F00A42) | Held messages may only come later. The network also tries by itself |
 | Class 2 messages ("for the SIM") | Go to the phone's mailbox like all others | Stored on the SIM only, and refused when it is full (A0E2F490, A0E2F1AC) | The mailbox has more room than 20 slots, and *Copy to SIM* puts a message on the card |

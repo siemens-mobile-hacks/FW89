@@ -144,6 +144,22 @@ def wait(con, pattern, offset=0, timeout=20):
         time.sleep(0.025)
 
 
+def trace_now(con):
+    """The phone's time: the last record of its trace (--trace-time)."""
+    with open(con.log.parent / 'trace.log', 'rb') as f:
+        f.seek(max(0, os.fstat(f.fileno()).st_size - 4096))
+        times = re.findall(rb'^\[\s*([\d.]+)\] \[', f.read(), re.M)
+    return float(times[-1]) if times else 0.0
+
+
+def trace_rest(con, seconds):
+    """emu.phone_sleep() counts the CPU's time, which a sleeping phone hardly spends."""
+    end, stop = trace_now(con) + seconds, time.monotonic() + 60 + 20 * seconds
+    while trace_now(con) < end:
+        require(time.monotonic() < stop, f'the phone\'s time stands still at {trace_now(con):.2f} s')
+        time.sleep(.2)
+
+
 def check_input(name, con, profile, total, artifacts):
     keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')

@@ -56,7 +56,7 @@ Started by its charger alone, a phone FW89 knows only charges
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | installed images | by each phone's own steps, without a network ([sleep.md](sleep.md#the-sgold-phones)); not with Bluetooth on; emulator only | a phone of each order: `power-info`'s sleep lines, or the log's `use` lines; between paging blocks once layer 1 runs; the Bluetooth controller's low-power mode |
+| Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | installed images | by each phone's own steps, between paging blocks and with the radio off ([sleep.md](sleep.md#the-sgold-phones)); not with Bluetooth on; emulator only | a phone of each order: `power-info`'s sleep lines, or the log's `use` lines; the Bluetooth controller's low-power mode |
 | The panel's low-power mode while the screen is off | EL71, E71 | the stock's reduced mode on the idle screen, on the panels that have one ([hw/sgold-small-panels.md](hw/sgold-small-panels.md#the-panels-reduced-mode)); emulator only | a phone: the dark screen's picture, and the picture once the light is on |
 | Start by an alarm: only the alarm, the rest after a yes | yes | yes, except where FW89 can't write `/data` (SK65, a Spansion CF75): no alarm can be kept there; emulator only | a phone |
 | Light that follows the battery's voltage (`display_backlight_scale`) | the stock's percentages | the stock's; emulator only | an M65: the keypad's light at a full battery |

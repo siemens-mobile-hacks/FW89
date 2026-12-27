@@ -35,7 +35,7 @@ import numpy as np
 
 from sgold_audio import with_files
 from sgold_charge import CHARGER
-from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, wait
+from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, trace_now, trace_rest, wait
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu')]
 import emu  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
@@ -71,7 +71,7 @@ class Phone:
         self.ask('powerd set backlight 5', r'powerd: set 0')
 
     def radio_off(self):
-        """Layer 1 gives no frames on the SGOLD phones: they stay awake while it runs."""
+        """The cases are the sleep's own: test/emu/sgold_rf_test.py has it between paging blocks."""
         self.ask('radio off', r'radio: off 0')
 
     def ask(self, line, answer, timeout=30):
@@ -114,18 +114,10 @@ class Phone:
         return [s for s in sleeps if s[1] and s[2]], con1, edges, last
 
     def now(self):
-        """The phone's time: the trace's last record."""
-        with open(self.con.log.parent / 'trace.log', 'rb') as f:
-            f.seek(max(0, os.fstat(f.fileno()).st_size - 4096))
-            times = re.findall(rb'^\[\s*([\d.]+)\] \[', f.read(), re.M)
-        return float(times[-1]) if times else 0.0
+        return trace_now(self.con)
 
     def rest(self, seconds):
-        """emu.phone_sleep() counts the CPU's time, which a sleeping phone hardly spends."""
-        end, stop = self.now() + seconds, time.monotonic() + 60 + 20 * seconds
-        while self.now() < end:
-            require(time.monotonic() < stop, f'the phone\'s time stands still at {self.now():.2f} s')
-            time.sleep(.2)
+        trace_rest(self.con, seconds)
 
     def lit(self, since):
         """The spans in which the keypad's sink had a current."""

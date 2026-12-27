@@ -18,14 +18,13 @@ from pathlib import Path
 import sys
 import tempfile
 
-from sgold_shell import Console, EMU, ROOT, require, run, wait
+from sgold_shell import Console, EMU, ROOT, require, run, trace_rest, wait
 
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu'), str(ROOT / 'tools/re')]
 from tools.sgold.full import package  # noqa: E402
-import emu  # noqa: E402
 import sgold_l1_trace  # noqa: E402
 
-TRACE = ('--trace-io', 'DSP,TPU,AFC,PMIC,GPIO,CGU', '--trace-time')
+TRACE = ('--trace-io', 'DSP,TPU,AFC,PMIC,GPIO,CGU,SCCU', '--trace-time')
 STOCK_S = 70  # guest seconds: camped, registered and back in idle
 READY_S = 70  # FW89 reads every block until its READY timer (44 s) has run out, then rests between its own
 
@@ -33,7 +32,8 @@ READY_S = 70  # FW89 reads every block until its READY timer (44 s) has run out,
 def traced(name, phone, flash, gsm, until):
     """The radio trace of one start, read and deleted."""
     con = Console(name)
-    run(*EMU, 'start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial', *TRACE, *gsm)
+    run(*EMU, 'start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial', '--accessory', 'none',
+        *TRACE, *gsm)
     try:
         until(con)
     finally:
@@ -64,7 +64,7 @@ def main():
         wait(con, r'telephony: registered \d+-\d+ ', timeout=120)
         print('registered', flush=True)
         wait(con, r'telephony: gprs uplink tbf', timeout=60)
-        emu.phone_sleep(args.name, READY_S)
+        trace_rest(con, READY_S)
         require('telephony: registered' in con.text(), 'no longer registered')
 
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
@@ -73,7 +73,7 @@ def main():
         package(args.phone, Path(stock).read_bytes(), image, flash)
         ours = traced(args.name, args.phone, flash, gsm, online)
     name = args.name + '-stock'
-    theirs = traced(name, args.phone, stock, gsm, lambda _: emu.phone_sleep(name, STOCK_S))
+    theirs = traced(name, args.phone, stock, gsm, lambda con: trace_rest(con, STOCK_S))
     for radio, who in (theirs, 'the stock'), (ours, 'FW89'):
         require(any(kind.startswith('uplink') for kind in radio.programs), f'{who} sent nothing')
     unexplained = sgold_l1_trace.report(theirs, ours)

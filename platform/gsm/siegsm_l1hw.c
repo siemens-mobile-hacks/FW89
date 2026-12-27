@@ -13,6 +13,7 @@
 #include <hal/dsp.h>
 #include <hal/rf.h>
 #include <hal/tpu.h>
+#include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/power.h>
 #include <siegsm/port/l1hw.h>
@@ -56,6 +57,15 @@ _Static_assert(sizeof(struct l1hw_rf_init_telegram) == sizeof(struct hal_rf_init
 _Static_assert(SAME(L1HW_AFC_START, HAL_AFC_START), "AFC start");
 
 /* ---- TPU ---- */
+
+void l1hw_sleep_client(uint32_t (*frames)(void), void (*slept)(uint32_t frames)) {
+#ifdef CPU_SCCU_SLEEP
+	cpu_sleep_client(frames, slept);
+#else
+	(void)frames;
+	(void)slept;
+#endif
+}
 
 void l1hw_tpu_start(void) {
 	hal_tpu_start();

@@ -12,6 +12,7 @@
 #include <hal/os.h>
 #include <hal/rf.h>
 #include <hal/sgold.h>
+#include <hal/tpu.h>
 
 #include "rf_internal.h"
 
@@ -159,6 +160,8 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 	const struct init *t = PMB ? PMB6270 : chip == HAL_RF_HD155165 ? HD155165 : HD155155;
 	unsigned int n = chip == HAL_RF_HD155155 ? 8 : 10;
 
+	/* As the stocks, with every RF initialisation: also after each deep sleep. */
+	hal_tpu_strobe(!PMB);
 	for (unsigned int i = 0; i < n; i++)
 		slots[i] =
 		        (struct hal_rf_init_telegram){t[i].telegram, t[i].bytes, t[i].gap, t[i].telegram};

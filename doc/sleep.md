@@ -261,8 +261,10 @@ accessory that is still being told apart. A headset doesn't.
 whether FW89 stopped sleeping. The release image has no such command: there the power summary has the same
 counts.
 
-For sleep between paging blocks layer 1 gives its frames through `cpu_sleep_client()`, as on the SGOLD2. The
-DSP's clock has to be off by then: the `dsp` reason refuses the sleep otherwise.
+Between paging blocks layer 1 gives its frames through `cpu_sleep_client()`, as on the SGOLD2. The DSP's clock
+is off by then ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)): the `dsp` reason refuses the sleep
+otherwise. After the sleep the frames up to the block are the stocks', and one more: two frames after the
+frame interrupt that ends the sleep the stocks give the DSP the block's command, FW89 three, on the SGOLD2 too.
 
 ### Counters
 
@@ -309,8 +311,20 @@ battery reading), as the stock's own timers would. In 30-minute runs (3825 pagin
 own paging block decoded on all three phones. With the sleep off the watchdog's toggles are
 0.58–2.18 s apart.
 
-The SGOLD phones, no cable, screen off. The stocks are camped on the emulator's cell, FW89 has no radio, so
-the shares don't compare the same work:
+The SGOLD phones, no cable, screen off, camped on the emulator's built-in cell and attached to GPRS, from 75 s
+after the start on:
+
+| | S66 | C75 |
+|---|---|---|
+| stock: asleep, median frames, over | 89.8 %, 95, 45 s | 89.7 %, 95, 45 s |
+| FW89: the same | 71.0 %, 36, 75 s | 78.9 %, 48, 75 s |
+
+FW89's sleeps are shorter because powerd's and the UI's half-second loops cut into them, and each such wake-up
+costs about eight frames. The stocks sleep from 12 s after the start on, FW89 only once the network's READY
+timer has run out (44 s after the last packet): until then the shared stack reads every paging block, on the
+SGOLD2 too. A message whose page came during such a sleep arrived (S66, Osmocom network).
+
+With the radio off, the stocks camped, so the shares don't compare the same work:
 
 | | S66 (order A) | S65 (B) | C75 (C) | C75, other RF strap (C2) |
 |---|---|---|---|---|

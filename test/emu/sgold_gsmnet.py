@@ -51,7 +51,7 @@ def phone_on_network(a, *net_options, prepare=lambda flash: None, started=lambda
             require(gsmnet_call.net('subscriber', gsmnet_call.IMSI).returncode == 0, 'no subscriber')
             con = Console(a.name)
             run(*EMU, 'start', a.name, '--device', f'siemens-{a.phone}{device}', '--flash', flash, '--rw',
-                '--serial', '--gsm', 'trxmux', '--sim-imsi', gsmnet_call.IMSI, *emu_options)
+                '--serial', '--accessory', 'none', '--gsm', 'trxmux', '--sim-imsi', gsmnet_call.IMSI, *emu_options)
             running = True
             wait(con, r'telephony: registered 001-01 signal [1-9]', timeout=400)
             yield con

@@ -5,7 +5,7 @@
   test/emu/sgold_gsmnet_sms.py --board s66 [--phone c75] --name N [--no-build]
 
 The phone sends its own number a GSM-7 and a Cyrillic text and must get each back by paging, then one
-from a sender with a name. Every text must be in the phone's store with its state, and the network must
+from a sender with a name, which finds the phone asleep. Every text must be in the phone's store with its state, and the network must
 have acknowledged each in both directions. Its ports are fixed: alone, with gsmnet stopped."""
 from types import SimpleNamespace
 import sys
@@ -40,6 +40,8 @@ def main():
             gsmnet_sms.verify(me, me, text, 0)     # the one that came back, the newest
             gsmnet_sms.verify(me, me, text, 2, 1)  # the one sent
             gsmnet_sms.acknowledged(after, me.number, me.number, 1)
+        # The page of the last one finds the phone in its sleep between paging blocks.
+        wait(con, r'sleep: first deep sleep', 0, 300)
         gsmnet_sms.named_exchange(me, 'Привет')
         require('PANIC' not in con.text() and 'up_assert' not in con.text(), 'a crash in the log')
     print(f'PASS {a.phone}: messages in both directions on the Osmocom network')

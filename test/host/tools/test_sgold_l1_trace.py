@@ -61,6 +61,18 @@ class Trace(unittest.TestCase):
         self.assertEqual(report(trace(.01, read=.005))[0], 0)
         self.assertEqual(report(trace(.01, read=.1))[0], 1)
 
+    def test_strobe_left_alone(self):
+        stock, ours = trace(.01), trace(.01)
+        stock.strobes['set before'] = ours.strobes['not set'] = 3
+        self.assertEqual(report(ours, stock)[0], 2)
+
+    def test_asleep(self):
+        stock, ours = trace(.01), trace(.01)
+        stock.sleeps = [(0.0, True)]
+        self.assertEqual(report(ours, stock)[0], 1)
+        ours.sleeps = [(0.0, True)]
+        self.assertEqual(report(ours, stock)[0], 0)
+
     def test_another_command(self):
         n, out = report(trace(.01, first=0x0202))
         self.assertGreater(n, 0, out)
