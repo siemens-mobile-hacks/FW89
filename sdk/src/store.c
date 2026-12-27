@@ -1510,14 +1510,16 @@ static bool module_hidden(const struct appstore_module *m) {
 	return m->kind == FW89_MODULE_UI && appstore_manifest(m, "hidden", 0);
 }
 
-/* A library that the firmware itself opens: a pinned one, or one of the codecs package, which audiod
- * opens by name (services/audiod: decoder/src/dec_library.c, encoder/src/library.c). */
+/* A library that the firmware itself opens: a pinned one, or one opened by name, from the codecs
+ * package by audiod (services/audiod: decoder/src/dec_library.c, encoder/src/library.c) and
+ * "ffmpeg-extra" for some videos (services/video/src/ff.c). */
 static bool module_system(const struct appstore_module *m) {
-	static const char *const audio[] = {"codecs", "flacdec", "aacdec", "mp3dec", "aacenc"};
+	static const char *const by_name[] = {
+	        "codecs", "flacdec", "aacdec", "mp3dec", "aacenc", "ffmpeg-extra"};
 	if (m->kind != FW89_MODULE_LIBRARY)
 		return false;
-	for (unsigned i = 0; i < sizeof(audio) / sizeof(audio[0]); i++)
-		if (!strcmp(m->name, audio[i]))
+	for (unsigned i = 0; i < sizeof(by_name) / sizeof(by_name[0]); i++)
+		if (!strcmp(m->name, by_name[i]))
 			return true;
 	for (unsigned i = 0; i < g_npins; i++)
 		if (!strcmp(m->name, g_pins[i].p->library))
@@ -2494,8 +2496,18 @@ static int load(struct source *src, const struct zip *z, const uint8_t *elf, siz
 	return !in->to ? -ENOMEM : z ? load_package(src, z, in) : load_module(src, elf, elen, in);
 }
 
-/* Drops up to MAX packages in memory that nothing runs of, but not KEEP: how many. NAME, if any,
- * gets one's title. */
+/* Whether a module of package BUNDLE in memory links to a library of package OTHER there. */
+static bool links_to(const char *bundle, const char *other) {
+	const struct appstore_module *users[8];
+	unsigned n = other ? appstore_users(g_ram, other, true, users, 8) : 0;
+	for (unsigned i = 0; i < n && i < 8; i++)
+		if (!strcmp(users[i]->bundle, bundle))
+			return true;
+	return false;
+}
+
+/* Drops up to MAX packages in memory that nothing runs of, but not KEEP and what adds to its
+ * libraries: how many. NAME, if any, gets one's title. */
 static unsigned drop_idle(const char *keep, unsigned max, char *name, size_t len) {
 	unsigned dropped = 0;
 	for (unsigned i = 0; i < APPSTORE_MAX && dropped < max; i++) {
@@ -2503,7 +2515,7 @@ static unsigned drop_idle(const char *keep, unsigned max, char *name, size_t len
 		if (i >= g_ram->n || !g_ram->live[i])
 			continue;
 		snprintf(bundle, sizeof(bundle), "%s", g_ram->rec[i].bundle);
-		if (keep && !strcmp(bundle, keep))
+		if (keep && (!strcmp(bundle, keep) || links_to(bundle, keep)))
 			continue;
 		const char *title = package_title(bundle);
 		char shown[96];

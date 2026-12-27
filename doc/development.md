@@ -556,8 +556,9 @@ supported phones.
   the apps file for layout A, `FW89_SGOLD_Start-1_From_0008.bin`, which is the same in every build,
   and the default packages, `FW89-<revision>_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, two files so
   that Java can be left out. `…_SGOLD_CJK_font.so` is the Chinese, Japanese and Korean font, for which the 8 MiB apps area
-  has no room beside all the default packages. FFmpeg is in neither: a running S66 lacks the
-  1.8 MB in one piece that its install takes, so it comes with the install files only. There is no
+  has no room beside all the default packages. `…_SGOLD_Extra_video_codecs.pkg89` is FFmpeg's second package
+  ([video.md](video.md#two-packages)), which a running S66 can install. FFmpeg itself is in neither: a running S66 lacks the
+  1.4 MB in one piece that its install takes, so it comes with the install files only. There is no
   Full file. `FW89-<revision>_SGOLD.upd89` is the core for every SGOLD phone
   ([updates.md](updates.md#sgold)).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).

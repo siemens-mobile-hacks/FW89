@@ -282,6 +282,7 @@ name; a public structure needs a new version.
 | Package | Opened by | While |
 |---|---|---|
 | videoengine, ffmpeg | `services/video/src/shim.c`, `ff.c` | a video is open; without them `video_open` returns `-ENOPKG`, with a package for another image `-ENOEXEC`; Video names each cause |
+| ffmpeg-extra | `services/video/src/ff.c` | the same, if the video needs it ([video.md](video.md#two-packages)) |
 | codecs (Ogg Vorbis, AMR-WB), flacdec, aacdec, mp3dec | audiod's decoders (`services/audiod/decoder/src/dec_library.c`) | a stream that needs it plays ([audiod-decoders.md](audiod-decoders.md)) |
 | aacenc | `services/audiod/encoder/src/library.c` | the camera records MP4 sound; Bluetooth encodes AAC, and 0.5 s longer |
 | javavm | `services/java/src/vm_library.c` | a MIDlet runs; it stays open after a VM fault |
@@ -470,7 +471,7 @@ made, and so what `flash` and the kit take):
   calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
   recorder, disk_usage. On SGOLD agave is built but not preinstalled: with it the S66's
   apps area has no room for Java's files and a dictionary.
-- **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
+- **Libraries:** ffmpeg, ffmpeg-extra (not preinstalled on SGOLD), videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
 boots leave out Java and FFmpeg, which would take 2.5 MB of the SDRAM, and Agave, which is never code
@@ -505,7 +506,7 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | Module | Record | Module | Record |
 |---|---|---|---|
 | agave | 2276 KiB | disk_usage, music, pictures, video | 28 KiB each |
-| ffmpeg | 1768 KiB | camera, j2me, recorder, world_time | 20 KiB each |
+| ffmpeg | 1428 KiB | camera, j2me, recorder, world_time | 20 KiB each |
 | javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
 | t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
 | archives | 368 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
@@ -513,10 +514,11 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | videoengine | 264 KiB | aacdec | 152 KiB |
 | t9en | 224 KiB | aacenc | 92 KiB |
 | pdfviewer | 36 KiB | flacdec, mp3dec | 60 and 48 KiB |
+| ffmpeg-extra | 400 KiB | | |
 
-With Java's classes, the icon packs and the other `share/` records, all 41 take 8,784 KiB on the S75 and
-S68 and leave 7,600 of 16,384 KiB; on the EL71 9,000 KiB, leaving 7,384. The S66 has the least
-room: its 35 take 6,016 KiB of the 6,144 the PC tools may fill (debug image: 6,024). Its build fails
+With Java's classes, the icon packs and the other `share/` records, all 42 take about 8,860 KiB on the S75 and
+S68 and leave 7,520 of 16,384 KiB; on the EL71 9,080 KiB, leaving 7,300. The S66 has the least
+room: its 35 take about 5,680 KiB of the 6,144 the PC tools may fill. Its build fails
 when they don't fit.
 
 ## Writing the area from the PC

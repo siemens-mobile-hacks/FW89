@@ -481,6 +481,32 @@ class AppStore(unittest.TestCase):
         out = self.ok(img, 'relink', ',', 'install', base('1.2', 'base_fn'), ',', 'list', host=True)
         self.assertEqual(modules(out), [('base', '1.2', 'ready'), ('mid', '1.0', 'ready')])
 
+    def test_add_on(self):
+        """A library with functions for one build of another (ffmpeg-extra), in every order."""
+        def base(build):
+            return self.build(f'addon-base-{build}', 'chain.c',
+                              defines=['-DLIB="base"', '-DVER="1.0"', f'-DFN=build_{build}'])
+
+        def extra(build):
+            return self.build(f'addon-{build}', 'chain.c',
+                              defines=['-DLIB="mid"', '-DVER="1.0"', '-DFN=mid_fn', '-DNEEDS="base"',
+                                       f'-DNEEDS_FN=build_{build}'], opts=['--lib', base(build)])
+        img = self.image('addon')
+        out = self.ok(img, 'install', extra('a'), ',', 'list', host=True)
+        self.assertEqual(modules(out), [('mid', '1.0', 'waiting base')])
+        out = self.ok(img, 'install', base('a'), ',', 'list', host=True)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('mid', '1.0', 'ready')])
+        out = self.ok(img, 'install', extra('b'), ',', 'list', host=True)
+        self.assertIn('made for another version of base, which has no build_b', out)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('mid', '1.0', 'ready')])
+        out = self.ok(img, 'install', base('b'), ',', 'relink', ',', 'list', host=True)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready'),
+                                        ('mid', '1.0', 'needs rebuild build_a')])
+        out = self.ok(img, 'install', extra('b'), ',', 'list', host=True)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready'), ('mid', '1.0', 'ready')])
+        out = self.ok(img, 'uninstall', 'mid', ',', 'list', host=True)
+        self.assertEqual(modules(out), [('base', '1.0', 'ready')])
+
     def test_compaction_moves(self):
         img = self.image('compact')
         pads = [self.build(f'pad{i}', 'pad.c', defines=[f'-DNAME="pad{i}"', '-DPAD=56000'])

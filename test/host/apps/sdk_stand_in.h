@@ -140,8 +140,9 @@ void fw89_error(const char *text) {
 	snprintf(last_error, sizeof(last_error), "%s", text);
 }
 
+static __attribute__((unused)) char last_toast[64];
 void fw89_toast(const char *text, uint16_t icon) {
-	(void)text;
+	snprintf(last_toast, sizeof(last_toast), "%s", text);
 	(void)icon;
 }
 

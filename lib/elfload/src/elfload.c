@@ -315,9 +315,10 @@ static int resolve_imports(struct state *st) {
 		next = provider + strlen(provider) + 1;
 		struct elfload_symbol s = {0};
 		int ret = l->resolve(l->ctx, name, provider, &s);
+		if (ret == -ENOENT && strcmp(provider, "core"))
+			return fail(m, ret, "made for another version of %s, which has no %s", provider, name);
 		if (ret == -ENOENT)
-			return fail(m, strcmp(provider, "core") ? ret : -ENOSYS, "%s does not export %s",
-			        provider, name);
+			return fail(m, -ENOSYS, "core does not export %s", name);
 		if (ret < 0)
 			return fail(m, ret, "%s: cannot resolve %s", provider, name);
 		for (unsigned b = 0; b < 64 && s.structs >> b; b++) {

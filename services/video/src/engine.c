@@ -201,6 +201,9 @@ struct video {
 	AVFormatContext *ic;
 	AVIOContext *pb;
 	int vs, as;
+	/* The "ffmpeg-extra" package: asked for, why it isn't open, and that as video_sound_error(). */
+	bool extra_tried;
+	int extra_err, sound_err;
 	AVCodecContext *vc, *ac;
 	AVPacket *pkt;
 	AVFrame *frame, *last;
@@ -733,13 +736,22 @@ static enum akind feed_kind(const AVCodecParameters *par) {
 	}
 }
 
-static bool sound_playable(const AVCodecParameters *par) {
-	return feed_kind(par) != A_NONE || vpcm_supported(par->codec_id);
+/* The codecs of the "ffmpeg-extra" package (third_party/ffmpeg/package/extra.c). */
+static bool extra_codec(enum AVCodecID id) {
+	return id == AV_CODEC_ID_HEVC || id == AV_CODEC_ID_THEORA || id == AV_CODEC_ID_VP3 ||
+	       id == AV_CODEC_ID_VP6 || id == AV_CODEC_ID_VP6F || id == AV_CODEC_ID_VP6A ||
+	       id == AV_CODEC_ID_AC3;
+}
+
+/* EXTRA: with that package, whether it is open or not; so in the next two functions too. */
+static bool sound_playable(const AVCodecParameters *par, bool extra) {
+	return feed_kind(par) != A_NONE || vpcm_supported(par->codec_id) ||
+	       (extra && extra_codec(par->codec_id));
 }
 
 /* The sound track: one that plays rather than one that doesn't, stereo or mono rather than
    more channels (mixed down otherwise), the container's default, the first. -1 for none. */
-static int pick_audio(struct video *v) {
+static int pick_audio(struct video *v, bool extra) {
 	int best = -1, best_score = -1;
 
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
@@ -747,7 +759,7 @@ static int pick_audio(struct video *v) {
 		const AVCodecParameters *par = st->codecpar;
 		if (par->codec_type != AVMEDIA_TYPE_AUDIO)
 			continue;
-		int score = (sound_playable(par) ? 8 : 0) + (par->ch_layout.nb_channels <= 2 ? 4 : 0) +
+		int score = (sound_playable(par, extra) ? 8 : 0) + (par->ch_layout.nb_channels <= 2 ? 4 : 0) +
 		            (st->disposition & AV_DISPOSITION_DEFAULT ? 2 : 0) +
 		            (par->sample_rate > 0 ? 1 : 0);
 		if (score > best_score) {
@@ -772,7 +784,7 @@ static bool deep(const AVCodecParameters *par) {
 	       par->extradata[0] == 1 && (par->extradata[17] & 7) != 0;
 }
 
-static int pick_video(struct video *v) {
+static int pick_video(struct video *v, bool extra) {
 	int best = -EINVAL, best_score = -1;
 
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
@@ -781,7 +793,8 @@ static int pick_video(struct video *v) {
 		if (par->codec_type != AVMEDIA_TYPE_VIDEO ||
 		        (st->disposition & AV_DISPOSITION_ATTACHED_PIC))
 			continue;
-		if (!avcodec_find_decoder(par->codec_id) || deep(par) ||
+		if (!(avcodec_find_decoder(par->codec_id) || (extra && extra_codec(par->codec_id))) ||
+		        deep(par) ||
 		        (par->codec_id == AV_CODEC_ID_MSVIDEO1 && par->bits_per_coded_sample == 8)) {
 			if (best_score < 0)
 				best = -ENOTSUP;
@@ -2650,10 +2663,18 @@ static void info_from_streams(struct video *v, const char *path) {
 	}
 }
 
-static int open_streams(struct video *v, const char *path) {
-	const AVCodec *vcodec = NULL;
-	int r;
+static void close_input(struct video *v) {
+	if (v->ic)
+		avformat_close_input(&v->ic);
+	if (v->pb) {
+		av_freep(&v->pb->buffer);
+		avio_context_free(&v->pb);
+	}
+}
 
+/* Opens the file and, when only its packets say what it holds (FLV, TS), probes them (*PROBED). */
+static int open_input(struct video *v, const char *path, bool *probed) {
+	v->io_pos = 0;
 	v->ic = avformat_alloc_context();
 	uint8_t *iobuf = av_malloc(IO_BUF);
 	if (!v->ic || !iobuf) {
@@ -2672,19 +2693,43 @@ static int open_streams(struct video *v, const char *path) {
 	v->ic->probesize = 512 * 1024;
 	v->ic->max_analyze_duration = AV_TIME_BASE / 2;
 	v->ic->fps_probe_size = 0;
-	r = avformat_open_input(&v->ic, path, NULL, NULL);
+	int r = avformat_open_input(&v->ic, path, NULL, NULL);
 	if (r < 0)
 		return r == AVERROR(ENOMEM) ? -ENOMEM : -EINVAL;
-	/* FLV makes its streams from the first packets. */
-	bool probed = false;
-	if ((v->ic->ctx_flags & AVFMTCTX_NOHEADER) || !v->ic->nb_streams) {
-		if (avformat_find_stream_info(v->ic, NULL) < 0)
-			return -EINVAL;
-		probed = true;
+	*probed = (v->ic->ctx_flags & AVFMTCTX_NOHEADER) || !v->ic->nb_streams;
+	return *probed && avformat_find_stream_info(v->ic, NULL) < 0 ? -EINVAL : 0;
+}
+
+/* Opens the "ffmpeg-extra" package if the picture or the sound to play is in one of its codecs;
+   v->extra_err says why it didn't open. True when it has just opened. */
+static bool open_extra(struct video *v) {
+	if (v->extra_tried)
+		return false;
+	int vs = pick_video(v, true), as = pick_audio(v, true);
+	if (vs < 0 || (avcodec_find_decoder(v->ic->streams[vs]->codecpar->codec_id) &&
+	                      (as < 0 || !extra_codec(v->ic->streams[as]->codecpar->codec_id) ||
+	                              sound_playable(v->ic->streams[as]->codecpar, false))))
+		return false;
+	v->extra_tried = true;
+	v->extra_err = ff_hold_extra();
+	return !v->extra_err;
+}
+
+static int open_streams(struct video *v, const char *path) {
+	const AVCodec *vcodec = NULL;
+	bool probed;
+	int r = open_input(v, path, &probed);
+
+	/* The probe needs the decoders and parsers itself. */
+	if (!r && open_extra(v) && probed) {
+		close_input(v);
+		r = open_input(v, path, &probed);
 	}
-	v->vs = pick_video(v);
+	if (r)
+		return r;
+	v->vs = pick_video(v, false);
 	if (v->vs < 0)
-		return v->vs;
+		return v->extra_err && pick_video(v, true) >= 0 ? v->extra_err : v->vs;
 	AVCodecParameters *vp = v->ic->streams[v->vs]->codecpar;
 	bool incomplete = vp->width <= 0 || vp->height <= 0;
 	/* MOV leaves H.263 dimensions to the decoder. S75 camera clips put a second of
@@ -2705,7 +2750,11 @@ static int open_streams(struct video *v, const char *path) {
 	vcodec = avcodec_find_decoder(vp->codec_id);
 	if (!vcodec)
 		return -ENOTSUP;
-	v->as = pick_audio(v);
+	open_extra(v); /* for a sound that only the second probe named */
+	v->as = pick_audio(v, false);
+	if (v->as >= 0 && (v->extra_err == -ELIBACC || v->extra_err == -ELIBBAD) &&
+	        extra_codec(v->ic->streams[v->as]->codecpar->codec_id))
+		v->sound_err = v->extra_err;
 	v->join.on = !strcmp(v->ic->iformat->name, "mpegts") || !strcmp(v->ic->iformat->name, "mpeg");
 	v->start_us = v->ic->start_time != AV_NOPTS_VALUE ? v->ic->start_time : 0;
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++)
@@ -2745,7 +2794,7 @@ static int open_streams(struct video *v, const char *path) {
 	/* Without audiod (the host's UI tests) the picture plays alone, but the sound is still
 	   one the engine would play. */
 	v->info.sound = v->cfg.bus ? !v->a.failed
-	                           : v->as >= 0 && sound_playable(v->ic->streams[v->as]->codecpar);
+	                           : v->as >= 0 && sound_playable(v->ic->streams[v->as]->codecpar, false);
 
 	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(vp->format);
 	struct vmem_stream es = {.id = vp->codec_id,
@@ -2832,12 +2881,7 @@ static void release(struct video *v) {
 	fastmem_release(v->fast);
 	v->fast = NULL;
 	vpcm_close(v->a.dec);
-	if (v->ic)
-		avformat_close_input(&v->ic);
-	if (v->pb) {
-		av_freep(&v->pb->buffer);
-		avio_context_free(&v->pb);
-	}
+	close_input(v);
 	free(v->over.kept);
 	av_packet_free(&v->pkt);
 	av_frame_free(&v->frame);
@@ -2958,6 +3002,13 @@ void video_get_info(struct video *v, struct video_info *out) {
 	pthread_mutex_lock(&v->mu);
 	*out = v->info;
 	pthread_mutex_unlock(&v->mu);
+}
+
+int video_sound_error(struct video *v) {
+	pthread_mutex_lock(&v->mu);
+	int err = v->sound_err;
+	pthread_mutex_unlock(&v->mu);
+	return err;
 }
 
 void video_set_view(struct video *v, int box_w, int box_h, int turns, int *w, int *h) {

@@ -141,7 +141,7 @@ class HardwareKit(unittest.TestCase):
             packages.mkdir(parents=True)
             names = ['clock.elf', 'ffmpeg.pkg89', 'j2me.pkg89']
             (packages / 'packages.txt').write_text('\n'.join(names) + '\n')
-            for name in [*names, 'cjkfont.so']:
+            for name in [*names, 'cjkfont.so', 'ffmpeg-extra.pkg89']:
                 (packages / name).touch()
             image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
             image.write_bytes(b'image')
@@ -165,6 +165,7 @@ class HardwareKit(unittest.TestCase):
             self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
                                            for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
                                                      '-1234567_SGOLD_CJK_font.so',
+                                                     '-1234567_SGOLD_Extra_video_codecs.pkg89',
                                                      '-1234567_SGOLD_Firmware_From_0084.bin',
                                                      '-1234567_SGOLD_Java.pkg89',
                                                      '_SGOLD_Start-1_From_0008.bin')])

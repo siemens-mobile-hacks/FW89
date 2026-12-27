@@ -292,7 +292,9 @@ function(fw89_app_package name)
 	add_dependencies(fw89_packages fw89_package_${name})
 endfunction()
 
-# FFmpeg as the "ffmpeg" library package (FW89_VIDEO_FFMPEG_PACKAGE, D111): a default package.
+# FFmpeg as the "ffmpeg" library package (FW89_VIDEO_FFMPEG_PACKAGE, D111): a default package. Its
+# HEVC, Theora, VP6 and AC-3 decoders are the "ffmpeg-extra" one, linked to this very build of the
+# first (doc/video.md, "Two packages").
 if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	set(dir "${FW89_OUT}/packages")
 	set(elf "${dir}/obj/ffmpeg/ffmpeg.so")
@@ -308,18 +310,41 @@ if(FW89_VIDEO_FFMPEG_PACKAGE AND TARGET fw89_ffmpeg)
 	add_custom_command(OUTPUT "${elf}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg"
 		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
+			-include "${FW89_FFMPEG_BUILD_H}"
 			-c "${FW89_ROOT}/third_party/ffmpeg/package/package.c" -o "${dir}/obj/ffmpeg/package.o"
 		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} ${ffmpeg_hot_args} ${places} -o "${elf}"
 			"${dir}/obj/ffmpeg/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg>"
 		COMMAND_EXPAND_LISTS
-		DEPENDS fw89_ffmpeg ${ffmpeg_hot} ${places_dep} "${FW89_ROOT}/third_party/ffmpeg/package/package.c"
+		DEPENDS fw89_ffmpeg "${FW89_FFMPEG_BUILD_H}" ${ffmpeg_hot} ${places_dep}
+			"${FW89_ROOT}/third_party/ffmpeg/package/package.c" "${FW89_ROOT}/third_party/ffmpeg/package/exports_extra.h"
 			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
 			"${FW89_ROOT}/sdk/elf/module.ld"
 		COMMENT "Package ffmpeg.so" VERBATIM)
 	fw89_package_finish(ffmpeg "${elf}" 9.1 final)
 	add_custom_target(fw89_package_ffmpeg DEPENDS "${final}")
-	add_dependencies(fw89_package_ffmpeg fw89_sdk_dir)
+	add_dependencies(fw89_package_ffmpeg fw89_sdk_dir fw89_ffmpeg_build)
 	add_dependencies(fw89_packages fw89_package_ffmpeg)
+
+	set(base "${elf}")
+	set(elf "${dir}/obj/ffmpeg-extra/ffmpeg-extra.so")
+	fw89_package_title(ffmpeg-extra title "Extra video codecs")
+	fw89_module_layout(ffmpeg-extra places places_dep)
+	add_custom_command(OUTPUT "${elf}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${dir}/obj/ffmpeg-extra"
+		COMMAND ${fw89pkg} cc --sdk "${sdk_out}" -Wall -Werror
+			-c "${FW89_ROOT}/third_party/ffmpeg/package/package_extra.c" -o "${dir}/obj/ffmpeg-extra/package.o"
+		COMMAND ${fw89pkg} elf --sdk "${sdk_out}" ${title} --lib "${base}" ${places} -o "${elf}"
+			"${dir}/obj/ffmpeg-extra/package.o" "$<TARGET_OBJECTS:fw89_ffmpeg_extra>"
+		COMMAND_EXPAND_LISTS
+		DEPENDS fw89_ffmpeg_extra "${base}" ${places_dep}
+			"${FW89_ROOT}/third_party/ffmpeg/package/package_extra.c" "${FW89_ROOT}/third_party/ffmpeg/package/extra.h"
+			"${sdk_out}/include.stamp" "${sdk_out}/exports.txt" "${FW89_ROOT}/tools/sdk/fw89pkg.py"
+			"${FW89_ROOT}/sdk/elf/module.ld"
+		COMMENT "Package ffmpeg-extra.so" VERBATIM)
+	fw89_package_finish(ffmpeg-extra "${elf}" 9.1 final)
+	add_custom_target(fw89_package_ffmpeg-extra DEPENDS "${final}")
+	add_dependencies(fw89_package_ffmpeg-extra fw89_package_ffmpeg)
+	add_dependencies(fw89_packages fw89_package_ffmpeg-extra)
 endif()
 
 # The video engine as the video package's "videoengine" library (FW89_VIDEO_ENGINE_PACKAGE, D131),

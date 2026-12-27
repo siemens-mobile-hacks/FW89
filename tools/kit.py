@@ -204,6 +204,8 @@ def build_flash(image, phones, out, logs, env, debug):
         # Not preinstalled: the 8 MiB apps area has no room beside the others.
         shutil.copyfile(ROOT / f'build/{image}/packages/cjkfont.so',
                         stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_CJK_font.so')
+        shutil.copyfile(ROOT / f'build/{image}/packages/ffmpeg-extra.pkg89',
+                        stage / f'FW89-{env["FW89_KIT_REV"]}_SGOLD_Extra_video_codecs.pkg89')
         update = f'FW89-{env["FW89_KIT_REV"]}_SGOLD.upd89'
         try:
             sgold_update.pack(stage / update, img, env['FW89_KIT_REV'])

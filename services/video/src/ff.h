@@ -65,6 +65,10 @@ extern const struct ff_api *g_ff;
 /* An open video holds the table: video_ffmpeg_use() is refused meanwhile. Without one
    (FFmpeg not built in) the errors of video_library_ops.open for the "ffmpeg" package. */
 int ff_hold(void);
+/* Adds the decoders of the "ffmpeg-extra" package until the last ff_release(): 0, -ELIBACC (not
+   installed), -ELIBBAD (not made for the FFmpeg in use), -EAGAIN (the store is writing) or -ENOMEM.
+   Between ff_hold() and ff_release(). */
+int ff_hold_extra(void);
 void ff_release(void);
 
 #ifndef FF_TABLE

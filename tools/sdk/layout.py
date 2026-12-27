@@ -4,6 +4,8 @@ next image keeps, so that an update rewrites only the erase blocks with changes 
 tools/sdk/slots.py calls link().
 
   layout.py save BUILD...   record the places of these build folders in sdk/layout/ (on main only)
+  layout.py close MODULE    close the gaps that code removed from a large package left in its files
+                            in sdk/layout/, after a build of every image without that code
   layout.py order           write how often each source changed to sdk/layout-order.txt
   layout.py diff OLD NEW [--block N]   the erase blocks an update from image OLD to NEW writes
 """
@@ -36,6 +38,7 @@ REACH = {THM_CALL: 0x3FFF00, PC24: 0x1FFFF00, CALL: 0x1FFFF00, JUMP24: 0x1FFFF00
 FAR_SIZE = {'.text': 0x3000, '.sdram_text': 0x1000}
 FAR_AT = 0x200000  # in the middle of the largest .text a Thumb call crosses from both ends
 PAGE = 0x1000
+CACHE_WAY = 0x2000  # 8 KiB, the larger of the ARM926's 4-way caches: 32 KiB
 SLOTS = {'.text': '_fw89_slots_flash', '.sdram_text': '_fw89_slots_sdram'}
 # Room for new slots, and for the SDRAM areas with others behind them: when one is full, what is there
 # gives way once, all variables for example, and with them nearly every erase block.
@@ -799,6 +802,39 @@ def check(a):
     return status
 
 
+def close_gaps(old, kept):
+    """OLD, a module's places, for the KEPT keys only. What follows a gap moves up by whole cache
+    ways: then the same code and data share cache lines as before, and the speed stays."""
+    places = {}
+    for area in MODULE_AREAS:
+        shift = at = 0
+        for key, (offset, size) in sorted(((k, v) for k, v in old.items() if k in kept and
+                                           k.startswith(f'{area} ') and k != f'{area} end'),
+                                          key=lambda e: e[1]):
+            shift += max(offset - at, 0) // CACHE_WAY * CACHE_WAY
+            places[key] = (offset - shift, size)
+            at = max(at, offset + size)
+        if at:
+            # The next area starts there, so this too stays at the same place of a way.
+            end = old[f'{area} end'][0]
+            places[f'{area} end'] = (end - shift - (end - at) // CACHE_WAY * CACHE_WAY, 0)
+    return places
+
+
+def close(a):
+    for target in sorted(LAYOUTS.glob(f'*.{a.module}.txt')):
+        made = ROOT / 'build' / target.name.split('.')[0] / f'packages/layout/{a.module}.txt'
+        if not made.exists():
+            raise Error(f'{made.relative_to(ROOT)}: build every image first')
+        old = parse(target.read_text())
+        places = close_gaps(old, parse(made.read_text()))
+        print(f'{target.name}: ' + ', '.join(
+            f'{area} {old[key][0] >> 10} to {places[key][0] >> 10} KiB'
+            for area in MODULE_AREAS if (key := f'{area} end') in places))
+        target.write_text(MODULE_HEADER + render(places)[len(HEADER):])
+    return 0
+
+
 def record(target, content):
     parse(content)
     if target.exists() and target.read_text() == content:
@@ -856,6 +892,9 @@ def main():
     sp = sub.add_parser('check')
     sp.add_argument('builds', type=Path, nargs='+')
     sp.set_defaults(run=check)
+    sp = sub.add_parser('close')
+    sp.add_argument('module')
+    sp.set_defaults(run=close)
     sp = sub.add_parser('order')
     sp.set_defaults(run=order)
     sp = sub.add_parser('diff')

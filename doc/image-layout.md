@@ -87,6 +87,11 @@ stop: the script needs it to save anything.
 the image's file and run the script.
 The next update then rewrites the whole image.
 
+**After removing much code from a large package,** its module stays as large as it was. Build every image
+(`tools/fw89.py build release debug`), run `tools/sdk/layout.py close MODULE`, for example `ffmpeg`, and then
+the script. It moves what follows each gap by whole 8 KiB, the size of a cache way, so that the same
+functions share cache lines as before. FFmpeg laid out anew decodes H.264 2 to 3 % slower in the emulator.
+
 ## Measuring
 
 ```sh

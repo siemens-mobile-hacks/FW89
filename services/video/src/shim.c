@@ -34,7 +34,9 @@ enum {
 #ifdef FW89_DEBUG
 	F_BENCH_READ, /* debug images only */
 #endif
-	F_OVER, /* last: a package made before it has the others */
+	/* A package made before one of these has all that come before it. */
+	F_OVER,
+	F_SOUND_ERROR,
 	F_COUNT
 };
 
@@ -45,7 +47,7 @@ static const char *const names[F_COUNT] = {"video_set_library_ops", "video_ffmpe
 #ifdef FW89_DEBUG
         "video_bench_read",
 #endif
-        "video_over",
+        "video_over", "video_sound_error",
 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -98,10 +100,11 @@ static int hold(void) {
 	pthread_mutex_lock(&lock);
 	int ret = 0;
 	if (!users) {
-		ret = ops ? ops->open(ENGINE, names, F_COUNT, fn, &handle) : -ENOPKG;
-		if (ret && ops) {
-			ret = ops->open(ENGINE, names, F_OVER, fn, &handle);
-			fn[F_OVER] = NULL;
+		ret = -ENOPKG;
+		for (unsigned n = F_COUNT; ret && ops && n >= F_OVER; n--) {
+			ret = ops->open(ENGINE, names, n, fn, &handle);
+			for (unsigned i = n; i < F_COUNT; i++)
+				fn[i] = NULL;
 		}
 		if (ret)
 			ret = ret == -EBUSY ? -EAGAIN : ret;
@@ -197,6 +200,10 @@ int video_over(struct video *v, const uint16_t *mask, int x, int y, int w, int h
 		return -ENOSYS;
 	return ((int (*)(struct video *, const uint16_t *, int, int, int, int))fn[F_OVER])(
 	        v, mask, x, y, w, h);
+}
+
+int video_sound_error(struct video *v) {
+	return fn[F_SOUND_ERROR] ? ((int (*)(struct video *))fn[F_SOUND_ERROR])(v) : 0;
 }
 
 int video_frame_direct(struct video *v, uint32_t *seq,
