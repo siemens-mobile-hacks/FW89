@@ -207,7 +207,9 @@ every 5 s with the duty rising by 5.
   reading and then every 5 s, and takes it off at once. From a positive offset it takes two thirds,
   what the stock's cycle settles at (fact 19); a negative one it takes off whole, where the stock's
   two thirds leave the battery up to 30 mV lower than it is and so charge it that much higher. FW89
-  never reads the battery lower than the stock does, nor than it is. The limits are the stock's ±30.
+  never reads the battery lower than the settled stock does, nor, within the stock's limit of ±30, lower
+  than it is. Beyond -30 both read it low; the log then has a warning, and that phone mustn't charge
+  until it is understood.
   A failed conversion keeps the last offset; before a first one there is no reading and no charging.
   The board temperature gets its own pair's whole offset (at most 0.4 K from the stock's up to 60 °C);
 - with no new sampling cycle for two checks (10 s) charging pauses; the stock's cycle and its battery
