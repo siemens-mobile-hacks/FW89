@@ -8,6 +8,7 @@
 #include <hal/board.h>
 #include <hal/dma.h>
 #include <hal/os.h>
+#include <hal/rtc.h>
 #include <hal/tpu.h>
 #include <hal/vic.h>
 #include <hal/wdt.h>
@@ -22,7 +23,6 @@
 #include <platform/updater.h>
 #ifdef FW89_SGOLD_FULL
 #include <hal/cfi.h>
-#include <hal/rtc.h>
 #include <hal/sgold.h>
 #else
 #include <hal/pmic.h>
@@ -101,6 +101,7 @@ static void prepare(struct updater_request *req) {
 	while (camera_close() == 0)
 		;
 	stop_sim();
+	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	/* The user's cap would make an update of minutes longer. */
 	cpu_max_set(CPU_LEVEL_208M);
 	display_get_info(&panel);

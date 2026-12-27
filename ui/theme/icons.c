@@ -402,9 +402,30 @@ void ui_icons_start(void) {
 		load_wanted((enum fw89_icon_group)g);
 }
 
+static void look_again(lv_timer_t *t) {
+	(void)t;
+	atomic_store(&opened, true);
+	ui_port_wake();
+}
+
+/* The store tells of the change before it is left, and /app gives nothing until then. */
+static bool store_busy(void) {
+	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
+		char path[PATH_LEN];
+		rom_path(path, wanted[g]);
+		if (wanted[g][0] && access(path, R_OK) && errno == EBUSY)
+			return true;
+	}
+	return false;
+}
+
 void ui_icons_follow(void) {
 	if (!atomic_exchange(&opened, false))
 		return;
+	if (store_busy()) {
+		lv_timer_set_repeat_count(lv_timer_create(look_again, 50, NULL), 1);
+		return;
+	}
 	bool again = missed;
 	missed = false;
 	relist();
