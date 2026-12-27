@@ -96,7 +96,7 @@ window spent waiting to write to the frame.
 |---|---:|---:|---:|---:|
 | Tower Bloxx | 25.0 | 33.4 | 35% | 32% |
 | Zuma | 25.2 | 33.3 | 34% | 14% |
-| Collapse! | 25.3 | 33.3 | 36% | 2% |
+| Collapse! | 25.3 | 33.3 | 36% | 1.4% |
 | Air Strike 1944 | 25.4 | 33.4 | 35% | 47% |
 
 Across 79 titles the median per-game change in direct sends is +0.8%. Among the 26 titles

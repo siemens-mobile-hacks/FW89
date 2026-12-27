@@ -3,7 +3,7 @@
     "id": 0,
     "title": "Prince of Persia Classic",
     "sha256": "b5d2fc60d174b06bb9767d1f12152c8c03951834fbdb853e7d24f5bf7f1c493f",
-    "setup": "w11 s a w9 s f w2 s f w2 s f w3 s f:250 w4 s f:250 w4 s b w3 s r w4 s f:250 w4 s",
+    "setup": "w22 s a:200 w10 s f w3 s f w3 s f w3 s f:250 w5 s f:250 w5 s b w3 s r:300 w5 s r:300 w4 s r:300 w4 s f:250 w4 s",
     "play": "6:1000 w1 s 2 6:700 w1 s 5 6:1100 w1 s 4:800 6:800 s",
     "status": "verified",
     "evidence": "Normal mode starts in the dungeon with the health, coins and countdown HUD. Numeric movement moves the Prince across the room and the jump input sends him up the left wall before he continues right."
