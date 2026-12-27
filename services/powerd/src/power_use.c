@@ -47,8 +47,8 @@ static void refused(const struct cpu_sleep_stats *a, const struct cpu_sleep_stat
 		if (z->short_busy[i] != a->short_busy[i])
 			add(who, sizeof(who), cpu_sleep_busy_name((enum cpu_sleep_busy)i),
 			        z->short_busy[i] - a->short_busy[i]);
-	snprintf(line, sizeof(line), "use busy%s late=%lu abandoned=%lu stop=%u", who[0] ? who : " -",
-	        (unsigned long)z->late, (unsigned long)z->abandoned, z->stop);
+	snprintf(line, sizeof(line), "use busy%s order=%s late=%lu abandoned=%lu stop=%u",
+	        who[0] ? who : " -", cpu_sleep_order(), (unsigned long)z->late, (unsigned long)z->abandoned, z->stop);
 	say(line);
 #endif
 }

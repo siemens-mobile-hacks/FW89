@@ -141,6 +141,7 @@ enum cpu_sleep_stop {
 	CPU_SLEEP_STOP_LATE,    /* a wake-up took too long */
 	CPU_SLEEP_STOP_HUNG,    /* the last run ended in a sleep */
 	CPU_SLEEP_STOP_ROUTINE, /* the routine isn't in its place */
+	CPU_SLEEP_STOP_HANGS,   /* cpu_sleep_forbid(): it hung in more than one run */
 };
 /* What keeps the SGOLD awake, bits: whatever the sleep would take the clock from (the stock's, doc/hw/
    sgold-sleep.md fact 4), then what FW89 adds. */
@@ -155,6 +156,13 @@ enum cpu_sleep_busy {
 	CPU_SLEEP_BUSY_COUNT
 };
 const char *cpu_sleep_busy_name(enum cpu_sleep_busy busy);
+#ifdef FW89_SGOLD_FULL
+/* Whether the last run ended in a sleep that the PMIC's watchdog cut off; not one whose battery was taken
+   out meanwhile. */
+bool cpu_sleep_hung(void);
+/* No deep sleep in this run. Before the first cpu_sleep_temperature(). */
+void cpu_sleep_forbid(void);
+#endif
 /* hal_sccu_routine() */
 const char *cpu_sleep_order(void);
 

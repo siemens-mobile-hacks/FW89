@@ -86,7 +86,7 @@ static const char *charger_name(enum pmic_charger c) {
 /* What the phone's deep sleep did since the start: one line that settles whether it works on a phone. */
 static void sleep_info(void) {
 #ifdef CPU_SCCU_SLEEP
-	static const char *const stops[] = {"no", "woke late", "last run hung", "no routine"};
+	static const char *const stops[] = {"no", "woke late", "last run hung", "no routine", "hung again"};
 	struct cpu_sleep_stats s;
 	struct timespec up;
 

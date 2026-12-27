@@ -8,7 +8,6 @@
  * before it waits (CGU_CON1 = 01110001), so nothing but the TCM can be read there. So it is one block
  * of position-independent code, which hal_sccu_init() copies.
  */
-#include <board.h>
 #define FW89_REGS_PMB8875
 #include "sccu_sgold.h"
 

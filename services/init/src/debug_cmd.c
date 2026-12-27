@@ -499,7 +499,27 @@ static int radio_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
+#endif
+
 #ifdef CPU_SCCU_SLEEP
+#ifdef FW89_TELEPHONY
+static void sleep_l1(void) {
+	struct gsm_l1_sleep_info l1;
+	struct gsm_l1_afc_track_info afc;
+
+	gsm_l1_sleep_info(&l1);
+	gsm_l1_afc_track(&afc);
+	printf("sleep: l1 drx=%d plan=%d period=%u si3_period=%u block=%u page_mode=%u blocks=%lu "
+	       "decoded=%lu crc_bad=%lu lost=%lu bcch=%lu sleeps=%lu frames=%lu "
+	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu rounds=%lu rf_off=%lu rf_off_frames=%lu\n",
+	        l1.drx, l1.plan, l1.period, l1.si3_period, l1.block, l1.page_mode, (unsigned long)l1.blocks,
+	        (unsigned long)l1.decoded, (unsigned long)l1.crc_bad, (unsigned long)l1.lost, (unsigned long)l1.bcch, (unsigned long)l1.sleeps, (unsigned long)l1.frames,
+	        (unsigned long)afc.timing_moves, (long)afc.timing_moved, (unsigned long)afc.updates,
+	        (unsigned long)l1.early[0], (unsigned long)l1.early[1], (unsigned long)l1.rounds,
+	        (unsigned long)l1.rf_off, (unsigned long)l1.rf_off_frames);
+}
+#endif
+
 /* sleep [on|off]: the SCCU sleep (D86, platform/cpu.h; on at boot) allowed or not, until the
    next start, and its counts since boot or the last cpu-info reset:
    "sleep: <on|off> veto=<user,cable,usb|-> client=<0|1> ref=<valid|-> refs=<n> ref_failed=<n> timer=<0|1> rtc_syncs=<n>"
@@ -512,8 +532,6 @@ static int radio_cmd(int argc, char *argv[]) {
    rf_off=<n> rf_off_frames=<n>" */
 static int sleep_cmd(int argc, char *argv[]) {
 	struct cpu_sleep_stats z;
-	struct gsm_l1_sleep_info l1;
-	struct gsm_l1_afc_track_info afc;
 
 	if (argc == 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0))
 		cpu_sleep_veto(CPU_SLEEP_VETO_USER, strcmp(argv[1], "off") == 0);
@@ -544,20 +562,14 @@ static int sleep_cmd(int argc, char *argv[]) {
 		if (z.os_limit[i].n)
 			printf(" %s=%lu", z.os_limit[i].who, (unsigned long)z.os_limit[i].n);
 	printf("\n");
-	gsm_l1_sleep_info(&l1);
-	gsm_l1_afc_track(&afc);
-	printf("sleep: l1 drx=%d plan=%d period=%u si3_period=%u block=%u page_mode=%u blocks=%lu "
-	       "decoded=%lu crc_bad=%lu lost=%lu bcch=%lu sleeps=%lu frames=%lu "
-	       "timing_moves=%lu timing_moved=%ld afc_updates=%lu early1=%lu early2=%lu rounds=%lu rf_off=%lu rf_off_frames=%lu\n",
-	        l1.drx, l1.plan, l1.period, l1.si3_period, l1.block, l1.page_mode, (unsigned long)l1.blocks,
-	        (unsigned long)l1.decoded, (unsigned long)l1.crc_bad, (unsigned long)l1.lost, (unsigned long)l1.bcch, (unsigned long)l1.sleeps, (unsigned long)l1.frames,
-	        (unsigned long)afc.timing_moves, (long)afc.timing_moved, (unsigned long)afc.updates,
-	        (unsigned long)l1.early[0], (unsigned long)l1.early[1], (unsigned long)l1.rounds,
-	        (unsigned long)l1.rf_off, (unsigned long)l1.rf_off_frames);
+#ifdef FW89_TELEPHONY
+	sleep_l1();
+#endif
 	return 0;
 }
 #endif
 
+#ifdef FW89_TELEPHONY
 /* telephony report [SECONDS|off]: services/telephony's report now ("telephony: heap ..." to
    "telephony: l1ctl ..."), or every SECONDS from now on, or no more:
    "telephony: report every <seconds> <0|-errno>", "telephony: report off <0|-errno>".
@@ -956,15 +968,15 @@ static const struct {
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
 #endif
+#ifdef CPU_SCCU_SLEEP
+        {"sleep", sleep_cmd, false},
+#endif
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
         {"sms", sms_cmd, false},
         {"cbch", cbch_cmd, false},
         {"radio", radio_cmd, false},
-#ifdef CPU_SCCU_SLEEP
-        {"sleep", sleep_cmd, false},
-#endif
         {"sim", sim_cmd, false},
         {"telephony", telephony_cmd, false},
 #endif

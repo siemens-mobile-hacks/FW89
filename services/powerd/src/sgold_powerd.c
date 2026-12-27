@@ -37,6 +37,7 @@
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
 #include "sgold_low.h"
+#include "sleep_hangs.h"
 
 #define SAMPLE_MS  2000u
 #define WDT_TIMEOUT_MS 10000u /* as powerd.c: the loop wakes at least every SAMPLE_MS */
@@ -83,6 +84,19 @@ static void say(const char *line) {
 	fflush(stdout);
 }
 
+/* Before the first sleep. */
+static void sleep_history(void) {
+	const uint32_t build = platform_build_id();
+	const int32_t kept = sleep_hangs_next(powerd_state_get(POWERD_STATE_SLEEP), build, cpu_sleep_hung());
+	const unsigned int n = sleep_hangs_count(kept, build);
+
+	powerd_state_save(POWERD_STATE_SLEEP, kept);
+	if (n < SLEEP_HANGS_MAX)
+		return;
+	cpu_sleep_forbid();
+	printf("powerd: no deep sleep with this build: it hung in %u runs\n", n);
+}
+
 /* The first temperature lets the phone sleep without a network (platform/cpu.h). */
 static void sleep_follows(uint32_t now) {
 	struct power_temperature t;
@@ -94,6 +108,9 @@ static void sleep_follows(uint32_t now) {
 	        now, say);
 }
 #else
+static void sleep_history(void) {
+}
+
 static void sleep_follows(uint32_t now) {
 	(void)now;
 }
@@ -605,6 +622,7 @@ static int start(bool setup) {
 #endif
 	status.start = (uint8_t)policy_start_reason(reason, offline, restart);
 	powerd_io_start(bus);
+	sleep_history();
 	struct policy_cfg cfg;
 	read_cfg(&cfg);
 	policy_init(&pol, &cfg, now_ms());

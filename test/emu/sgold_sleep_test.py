@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""An SGOLD phone's deep sleep in the emulator (doc/sleep.md "The SGOLD phones", doc/hw/sgold-sleep.md):
+the debug image on disposable copies of three phones' stocks (FW89_FULLFLASH_<PHONE>), one of each order,
+without a network, the SCCU, the CGU and the GPIOs traced.
+
+  1. The linked routine takes the stocks' steps (tools/re/stock_sgold_sleep.py --elf).
+  2. idle: no accessory, the light off. The log names the phone's routine at the first sleep; over WINDOW s
+     at least ASLEEP_PCT % of the time asleep, none given up and none late, only the second routine writes
+     CGU_CON1 = 01110001, the PMIC's watchdog served inside the stock's limit, the RTC and the system
+     clock alike.
+  3. key: a key lights the screen, and no sleep starts while the keypad is lit.
+  4. sound (the S66): no sleep while a WAV plays.
+  5. cable: none with a data cable.
+  6. stuck (the S66): a sleep whose PLL never locks is reset there; the next start names the step and
+     doesn't sleep any more.
+
+  test/emu/sgold_sleep_test.py --board s66 [--only CASE,...] [--name N] [--no-build]
+
+Serial lines (check.sh): "sleep <case> ..." for each, then PASS or FAIL.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+
+import numpy as np
+
+from sgold_audio import with_files
+from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, wait
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu')]
+import emu  # noqa: E402
+from tools.sgold.full import package  # noqa: E402
+
+IMAGE = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176'
+# case: (phone, the pin of the straps' bit 5, the routine)
+CASES = {'s66': ('s66', None, 'A'), 's65': ('s65', 0, 'B'), 'c75': ('c75', 0, 'C'), 'c75-rf': ('c75', 1, 'C2')}
+WINDOW, ASLEEP_PCT = 60, 60
+WADOG_MAX_S = 2.21
+CLOCK_SLACK_S = 2
+ITCM = 0x01000000
+SECOND = 0x01110001
+LINE = re.compile(rb'\[\s*([\d.]+)\] \[\w+\]\s+(READ|WRITE)\[\d\] (F46000(?:14|18|2C)|F45000A8|F4300118): ([0-9A-F]{8})')
+KEYPAD = re.compile(rb'\[\s*([\d.]+)\] \[PMIC\] WRITE\[\d+\] 13: ([0-9A-F]{2})')  # its sink's PWM
+INFO = re.compile(r'power-info: sleep order=(\S+) sleeps=(\d+) early=(\d+) frames=(\d+) longest=(\d+) slept=(\d+) ms of '
+                  r'(\d+) failed=(\d+) late=(\d+) worst=(\d+) us stopped=([^\r\n]*)')
+
+
+class Phone:
+    def __init__(self, name, case, flash, work, *extra):
+        self.name, (phone, rf, self.order) = name, CASES[case]
+        board = work / f'{name}.toml'
+        base = os.path.relpath(emu.emulator_boards() / f'siemens-{phone}.toml', work)
+        pins = '' if rf is None else f'\n[gpio.inputs]\nHW_DET_RF_TYPE = {rf}\n'
+        board.write_text(f'[board]\nextends = "{base}"\n{pins}')
+        self.con = Console(name)
+        run(*EMU, 'start', name, '--device', str(board), '--flash', flash, '--rw', '--serial', '--sim', 'none',
+            '--battery', '4000', *extra)
+
+    def ready(self, start=0):
+        wait(self.con, r'fw89_main: ui 0', start, 240)
+        self.ask('powerd set backlight 5', r'powerd: set 0')
+
+    def ask(self, line, answer, timeout=30):
+        start = len(self.con.text())
+        run(*EMU, 'serial', self.name, '--send', f'fw89 {line}\\r')
+        wait(self.con, answer, start, timeout)
+        return re.search(answer, self.con.text()[start:])
+
+    def info(self):
+        m = self.ask('power-info', INFO.pattern)
+        return {'order': m[1], 'stopped': m[11],
+                **{k: int(m[i]) for k, i in (('sleeps', 2), ('early', 3), ('failed', 8), ('late', 9), ('worst', 10))}}
+
+    def clocks(self):
+        m = self.ask('time', r'time: now=(\d+) rtc=(\d+)')
+        return int(m[1]), int(m[2])
+
+    def trace(self, since=0.0):
+        """([(asked, asleep at, awake at, slept)], CGU_CON1's values, PM_WADOG's edges), and the last time."""
+        sleeps, con1, edges, level, last = [], set(), [], None, 0.0
+        with open(self.con.log.parent / 'trace.log', 'rb') as f:
+            for m in filter(None, map(LINE.match, f)):
+                last, write, reg, value = float(m[1]), m[2] == b'WRITE', m[3], int(m[4], 16)
+                if last < since:
+                    continue
+                if reg == b'F4300118' and write:
+                    if level is not None and value >> 9 & 1 != level:
+                        edges.append(last)
+                    level = value >> 9 & 1
+                elif reg == b'F45000A8' and write:
+                    con1.add(value)
+                elif reg == b'F4600014' and write:
+                    sleeps.append([value + 1, None, None, None])
+                elif sleeps and reg == b'F460002C' and write:
+                    for bit, i in (1, 1), (2, 2):
+                        if value & bit and sleeps[-1][i] is None:
+                            sleeps[-1][i] = last
+                elif sleeps and reg == b'F4600018' and not write and sleeps[-1][2]:
+                    sleeps[-1][3] = (value & 0x3FFF) + 1
+        return [s for s in sleeps if s[1] and s[2]], con1, edges, last
+
+    def now(self):
+        """The phone's time: the trace's last record."""
+        with open(self.con.log.parent / 'trace.log', 'rb') as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 4096))
+            times = re.findall(rb'^\[\s*([\d.]+)\] \[', f.read(), re.M)
+        return float(times[-1]) if times else 0.0
+
+    def rest(self, seconds):
+        """emu.phone_sleep() counts the CPU's time, which a sleeping phone hardly spends."""
+        end, stop = self.now() + seconds, time.monotonic() + 60 + 20 * seconds
+        while self.now() < end:
+            require(time.monotonic() < stop, f'the phone\'s time stands still at {self.now():.2f} s')
+            time.sleep(.2)
+
+    def lit(self, since):
+        """The spans in which the keypad's sink had a current."""
+        with open(self.con.log.parent / 'trace.log', 'rb') as f:
+            levels = [(float(m[1]), int(m[2], 16)) for m in filter(None, map(KEYPAD.match, f))]
+        return [(a, b) for (a, level), (b, _) in zip(levels, levels[1:]) if level and a >= since]
+
+    def stop(self):
+        subprocess.run([*EMU, 'stop', self.name], cwd=ROOT, stdout=subprocess.DEVNULL)
+
+
+def fixture(work, base):
+    music = work / 'root/M'
+    music.mkdir(parents=True)
+    x = np.arange(16000 * 12) * (2 * np.pi * 1320 / 16000)
+    with wave.open(str(music / 'W.wav'), 'wb') as out:
+        out.setparams((1, 2, 16000, 0, 'NONE', ''))
+        out.writeframes((12000 * np.sin(x)).astype('<i2').tobytes())
+    return with_files(work, base, music.parent)
+
+
+def idle(phone):
+    con = phone.con
+    wait(con, rf'sleep: first deep sleep, order {phone.order},', 0, 120)
+    *_, since = phone.trace()
+    before = phone.clocks()
+    phone.rest(WINDOW)
+    after = phone.clocks()
+    sleeps, con1, edges, last = phone.trace(since)
+    done = phone.info()
+    share = 100 * sum(s[2] - s[1] for s in sleeps) / (last - since)
+    gap = max(b - a for a, b in zip(edges, edges[1:]))
+    drift = (after[0] - before[0]) - (after[1] - before[1])
+    print(f'sleep {phone.name}: order {done["order"]}, {share:.1f} % asleep, {len(sleeps)} sleeps of '
+          f'{min(s[0] for s in sleeps)} to {max(s[0] for s in sleeps)} frames, awake {done["worst"]} us at most, '
+          f'watchdog {gap:.2f} s, clocks {drift} s apart', flush=True)
+    require(done['order'] == phone.order and done['stopped'] == 'no', f'{done}')
+    require(share >= ASLEEP_PCT, f'asleep for {share:.1f} %')
+    require(not done['failed'] and not done['late'], f'{done}')
+    require((SECOND in con1) == phone.order.endswith('2'), f'CGU_CON1 {[hex(v) for v in sorted(con1)]}')
+    require(gap <= WADOG_MAX_S, f'the watchdog waited {gap:.3f} s')
+    require(abs(drift) <= CLOCK_SLACK_S, f'the clocks are {drift} s apart')
+
+
+def key(phone):
+    start, asleep = len(phone.con.text()), phone.trace()[3]
+    monitor(phone.name, 'sendkey f4 100')
+    wait(phone.con, r'powerd: screen on', start, 10)
+    wait(phone.con, r'powerd: screen off', start, 60)
+    phone.rest(5)
+    sleeps, spans = [s[1] for s in phone.trace(asleep)[0]], phone.lit(asleep)
+    during = [f'{t:.3f}' for t in sleeps if any(a < t < b for a, b in spans)]
+    require(sum(b - a for a, b in spans) > 4, f'the keypad lit for {spans}')
+    require(not during, f'sleeps with the keypad lit: {during} in {spans}')
+    require(any(t > spans[-1][1] for t in sleeps), 'no sleep after the light')
+
+
+def sound(phone):
+    require(phone.ask('audio play /data/M/W.wav', r'audio: play (-?\d+)')[1] == '0', 'the WAV does not play')
+    phone.rest(3)
+    since = phone.trace()[3]
+    phone.rest(5)
+    sleeps, _, _, now = phone.trace(since)
+    require(now - since > 4 and not sleeps, f'{len(sleeps)} sleeps while a WAV plays')
+    phone.rest(15)
+    require(phone.trace(now + 8)[0], 'no sleep after the sound')
+
+
+def run_case(name, case, flash, work):
+    phone = Phone(name, case, flash, work, '--accessory', 'none', '--trace-io', 'SCCU,CGU,GPIO,PMIC', '--trace-time')
+    try:
+        phone.ready()
+        idle(phone)
+        key(phone)
+        if case == 's66':
+            sound(phone)
+        require(not re.search(FAULT, phone.con.text()), 'fault')
+    finally:
+        phone.stop()
+    return f'order {phone.order}, awake with the keypad lit' + (' and with sound' if case == 's66' else '')
+
+
+def cable(name, case, flash, work):
+    phone = Phone(name, case, flash, work, '--trace-io', 'SCCU,GPIO', '--trace-time')
+    try:
+        phone.ready()
+        wait(phone.con, r'powerd: screen off', 0, 60)
+        phone.rest(30)
+        done = phone.info()
+        require(not done['sleeps'] and not done['early'], f'{done}')
+    finally:
+        phone.stop()
+    return 'no sleep with a data cable'
+
+
+def stuck_pc():
+    """Where a stuck routine stands: the branch to itself, in the ITCM's copy."""
+    text = subprocess.run(['arm-none-eabi-objdump', '-d', '--disassemble=sgold_sleep_routine', f'{IMAGE}.elf'],
+                          check=True, capture_output=True, text=True).stdout
+    at = [int(a, 16) for a in re.findall(r'^\s*([0-9a-f]+):\s+eafffffe', text, re.M)]
+    first = int(re.search(r'^([0-9a-f]+) <sgold_sleep_routine>:', text, re.M)[1], 16)
+    require(len(at) == 1, 'the routine has no single end')
+    return f'{ITCM + at[0] - first:08x}'
+
+
+def stuck(name, case, flash, work):
+    """The emulator's RTC keeps its registers over a reset only, so the stuck phone is reset before its
+    PMIC switches it off (test/emu/hang_test.py)."""
+    pc = stuck_pc()
+    for _ in range(4):
+        phone = Phone(name, case, flash, work, '--accessory', 'none', '--trace-io', 'GPIO', '--trace-time')
+        try:
+            phone.ready()
+            require(phone.ask('hang sleep', r'hang: sleep (-?\d+)')[1] == '0', 'the image has no hang test')
+            start, limit = len(phone.con.text()), emu.PhoneDeadline(name, 90)
+            caught = False
+            try:
+                while not caught and not limit.expired():
+                    emu.monitor(name, 'stop')
+                    at = re.search(r'R15=([0-9a-f]{8})', emu.monitor(name, 'info registers') or '')
+                    caught = bool(at) and at[1] == pc
+                    if caught:
+                        emu.monitor(name, 'system_reset')
+                    emu.monitor(name, 'cont')
+                    time.sleep(.2)  # the phone's clock runs only between two looks
+            except (OSError, emu.EmuError):
+                pass  # its PMIC was faster
+            if not caught:
+                continue
+            m = wait(phone.con, r'logs: the phone went off in deep sleep[^\r\n]*', start, 120)
+            require('the PLL did not lock' in m[0], m[0])
+            wait(phone.con, r'sleep: order A, no deep sleep until the next start: the last one did not end', start, 120)
+            phone.rest(20)
+            done = phone.info()
+            require(not done['sleeps'] and done['stopped'] == 'last run hung', f'{done}')
+            return 'the step in the next log, no sleep in that run'
+        finally:
+            phone.stop()
+    raise ValueError('the phone did not stop in its sleep, or was off before the reset')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--name', default='sgold-sleep-test')
+    parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--only', help='comma-separated cases')
+    args = parser.parse_args()
+    if not args.no_build:
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
+    run(sys.executable, 'tools/re/stock_sgold_sleep.py', '--elf', f'{IMAGE}.elf')
+    ways = {**{c: (run_case, c) for c in CASES}, 'cable': (cable, 's66'), 'stuck': (stuck, 's66')}
+    dumps = {w: fullflash(CASES[case][0]) for w, (_, case) in ways.items()
+             if not args.only or w in args.only.split(',')}
+    todo = [w for w, dump in dumps.items() if dump]
+    if not todo:
+        sys.exit(77)
+    failures = []
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp, ThreadPoolExecutor() as pool:
+        def one(way):
+            how, case = ways[way]
+            name, work = f'{args.name}-{way}', Path(tmp, way)
+            work.mkdir()
+            try:
+                base = dumps[way].read_bytes()
+                if way == 's66':
+                    base = fixture(work, base)
+                flash = work / 'flash.bin'
+                package(CASES[case][0], base, Path(f'{IMAGE}.img').read_bytes(), flash)
+                return f'sleep {way}: {how(name, case, flash, work)}'
+            except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+                failures.append(way)
+                return f'sleep {way}: FAILED {exc}'
+        for line in pool.map(one, todo):
+            print(line, flush=True)
+    require(not failures, f'{len(failures)} of {len(todo)}: {" ".join(failures)}')
+    print(f'PASS {len(todo)} cases')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'FAIL {exc}')

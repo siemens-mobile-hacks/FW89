@@ -206,8 +206,11 @@ static void judge(const struct hal_sccu_sleep *r, uint32_t frames, uint32_t numb
 	        late ? ", no more until the next start" : "");
 }
 
-/* The last run ended in a sleep, and the PMIC's watchdog ended it: not a battery taken out meanwhile. */
-static bool hung_before(void) {
+void cpu_sleep_forbid(void) {
+	g_sleep.stats.stop = CPU_SLEEP_STOP_HANGS;
+}
+
+bool cpu_sleep_hung(void) {
 	const uint32_t mark = rtc_last_mark(), was = mark >> 21 & 7u;
 	const struct pmic_boot *b = pmic_boot_info();
 
@@ -222,7 +225,7 @@ static bool hung_before(void) {
 
 static bool sleep_set_up(void) {
 #ifdef SLEEP_GUARD
-	if (hung_before())
+	if (cpu_sleep_hung())
 		g_sleep.stats.stop = CPU_SLEEP_STOP_HUNG;
 	else if (!hal_sccu_init())
 		g_sleep.stats.stop = CPU_SLEEP_STOP_ROUTINE;

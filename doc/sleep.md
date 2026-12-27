@@ -15,7 +15,8 @@ between paging blocks. The hardware and the stock's sequences are in
 | SCCU sleep | oscillator and PLL off, CPU and GSM timer stopped | as above, and the next event is more than 8 TDMA frames away |
 
 The SGOLD boards have the CPU divider only (26, 52, 104 MHz, and 208 MHz as an option,
-[hw/sgold-s66-clocks.md](hw/sgold-s66-clocks.md)) and no SCCU sleep.
+[hw/sgold-s66-clocks.md](hw/sgold-s66-clocks.md)) and a deep sleep of their own way in and out,
+[below](#the-sgold-phones).
 
 ## The running clock and its cap
 
@@ -94,7 +95,7 @@ their worst times, the requests, the cap and the real clocks from the CGU regist
 
 ## The SCCU sleep
 
-The stock's deepest idle state (facts 27–50), on the SGOLD2 phones, on at boot. `fw89 sleep off`
+The stock's deepest idle state (facts 27–50), on at boot. This part describes the SGOLD2 phones. `fw89 sleep off`
 turns it off until the next start. A phone that turns off by itself with the screen off (the PMIC
 watchdog) would be a sign to do that.
 
@@ -222,6 +223,47 @@ frame interrupt (facts 29, 33). RF set-up reserves the TPU before it initialises
   fed from the tick interrupt), which counts a sleep as idle time.
 - The E71 is built like the EL71 (D-cache steps, HWWAKEUP), but its stock was not traced.
 
+### The SGOLD phones
+
+The same code decides and keeps the time (`platform/cpu/cpu.c`); the way in and out is the phone's own
+([hw/sgold-sleep.md](hw/sgold-sleep.md), its facts are "sleep fact N" here), in
+`hal/src/sccu/sccu_sgold.c`. The board data names the order of the stock's steps, A, B or C; on B and C
+the RF strap selects a second variant, as in the stocks. The routine is copied to the ITCM before the first
+sleep and runs there: the second variant stops the bus.
+
+FW89 sleeps from 16 frames on, as the stocks. It stays awake while one of these holds, counted by name in
+`fw89 power-info` (`awake for`) and in the power summary:
+
+| Name | Reason | From |
+|---|---|---|
+| `dsp` | the DSP's clock is on: sound, a recording, layer 1 | sleep fact 4, read from CGU_CON2 |
+| `charge` | GPTU1 runs: the charging tick | sleep fact 4 |
+| `208mhz` | the bus runs on the PLL's second output | sleep fact 4 |
+| `flash`, `card` | an operation of the flash or the card runs | FW89 |
+| `motor`, `keys` | the motor turns, the keypad is lit | FW89 |
+
+A cable, a charger, USB, the console, Bluetooth and a running radio keep it awake as on the SGOLD2, and an
+accessory that is still being told apart. A headset doesn't.
+
+**No phone has run this yet**, so FW89 watches it:
+
+- The first sleep of each start is logged with the routine: `sleep: first deep sleep, order C2, …`.
+- An abandoned sleep gets a line, `sleep: … went wrong: the CPU's clock did not stop`. The next one is tried.
+- A wake-up that kept the CPU busy for more than 30 ms, or a sleep longer than asked, gets
+  `… it woke late …, no more until the next start`, and there is none until then.
+- A routine that waits for a clock for a second stops there and leaves its step in the RTC's mark, and the
+  PMIC switches the phone off. The start after it logs the step ([logs.md](logs.md)) and
+  `sleep: … no deep sleep until the next start: the last one did not end`. The start after that tries once
+  more. After the second such run powerd forbids the sleep for as long as this build is installed
+  (`powerd: no deep sleep with this build: it hung in 2 runs`), kept where `/data` can be written.
+
+`fw89 power-info` has the sleeps, the frames, the failed and the late ones, the longest time awake in one and
+whether FW89 stopped sleeping. The release image has no such command: there the power summary has the same
+counts.
+
+For sleep between paging blocks layer 1 gives its frames through `cpu_sleep_client()`, as on the SGOLD2. The
+DSP's clock has to be off by then: the `dsp` reason refuses the sleep otherwise.
+
 ### Counters
 
 `fw89 sleep` prints: on or off, the vetoes, `client` (layer 1 gives frames), `timer` (the TPU runs
@@ -244,6 +286,8 @@ powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 | `test/emu/sccu_sleep_test.py` (`sccu-sleep`; `--soak-ms` for longer runs) | the stock's sleeps traced, then FW89's camped, screen on and off |
 | `test/emu/sccu_off_test.py` | GSM off: sleeps, watchdog gaps, time, key and charger wake, then GSM again through DRX |
 | `test/emu/sccu_nocell_test.py` (`sccu-nocell`; `--sim none|pin`) | GSM on, no cell: the pauses' length and the share asleep, no sleep with the receiver on, watchdog gaps, time, key wake; then a cell in reach is found by the next search |
+| `test/emu/sgold_sleep_test.py` (`sgold-sleep`) | the S66, S65 and C75, and the C75 with the other RF strap, without a network: the routine's steps, the share asleep, watchdog gaps, time, key wake; none with the keypad lit, a sound or a cable; a sleep that hangs is the last one |
+| `platform.test_cpu_sgold_*` (host) | every reason to stay awake; what stops the sleeping |
 | `test/emu/sccu_nocell_events_test.py` (`sccu-nocell-events`) | the same rest ended by the charger, USB, SIM traffic, a call without a cell, a manual search, GSM off and on, the clock set back, a Bluetooth link, a tone, the alarm (within 0.5 s of its time, by the RTC's own writes): each served at once, then asleep again; the tone without a gap through a search |
 
 `sccu_sleep_test.py`, no data cable, stock 120 s, FW89 300 s with the screen on and 600 s off:

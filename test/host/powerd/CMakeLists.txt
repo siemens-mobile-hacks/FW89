@@ -111,6 +111,12 @@ target_compile_options(test_off_limit PRIVATE -g -O1 -Wall -Wextra -Werror ${FW8
 target_link_options(test_off_limit PRIVATE ${FW89_POWERD_SANITIZE})
 target_link_libraries(test_off_limit PRIVATE pthread)
 add_test(NAME powerd.test_off_limit COMMAND test_off_limit)
+add_executable(test_sleep_hangs test_sleep_hangs.c)
+set_target_properties(test_sleep_hangs PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sleep_hangs PRIVATE "${FW89_ROOT}/services/powerd/src")
+target_compile_options(test_sleep_hangs PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_POWERD_SANITIZE})
+target_link_options(test_sleep_hangs PRIVATE ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_sleep_hangs COMMAND test_sleep_hangs)
 
 # powerd.c itself on a clock of the test's. The parts it never reaches are left out by the linker. Without
 # ASan: the switch-off and its limit take turns with swapcontext().
