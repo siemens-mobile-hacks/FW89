@@ -15,11 +15,12 @@
 #define JAVA_STEP_MS   60 /* a MIDlet's length counts in whole steps of this */
 
 struct rhythm {
-	uint16_t on, off; /* ms; off 0: without a pause */
+	uint16_t on, off; /* ms */
 	bool restarts;    /* a new request begins with a pulse; else it goes on in the old one's beat */
 };
 
-static const struct rhythm steady = {.on = 1, .restarts = true};
+/* The motor never runs longer without a pause: the stock's own effect does the same (doc/hw/vibra.md). */
+static const struct rhythm steady = {.on = 500, .off = 500, .restarts = true};
 /* The stock's, at the nearest ticks: 9.2 on and 9.2 off (SGOLD2), 244.6 on and 64.6 off (SGOLD). */
 #ifdef FW89_SGOLD_FULL
 static const struct rhythm java = {.on = 240, .off = 60, .restarts = true};
@@ -64,7 +65,7 @@ static uint64_t step(uint64_t now) {
 		const struct rhythm *r = run.rhythm;
 		uint32_t period = r->on + r->off, at = (uint32_t)((now - run.beat) % period);
 		if (drive(at < r->on ? run.code : 0))
-			return r->off ? sooner(run.end, now + (at < r->on ? r->on : period) - at) : run.end;
+			return sooner(run.end, now + (at < r->on ? r->on : period) - at);
 		syslog(LOG_WARNING, "vibra: the motor's write failed\n");
 	}
 	run.rhythm = NULL;

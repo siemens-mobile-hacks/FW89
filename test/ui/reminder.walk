@@ -51,7 +51,7 @@ expect home
 cfg clock=14:15
 expect home+alarm
 saw ring 5 level 15 loops -1 speaker
-saw vibrate 100 1000
+saw vibrate 100 500
 shot shown
 # A key ends the sound; left and right choose the time.
 key up
@@ -70,7 +70,7 @@ expect home
 cfg clock=14:20
 expect home+alarm
 saw ring 5 level 15 loops -1 speaker
-saw vibrate 100 1000
+saw vibrate 100 500
 # Nobody answers: it is told as missed.
 cfg hold=0
 elapse 45100
