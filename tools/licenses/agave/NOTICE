@@ -14,7 +14,7 @@ The LGPL-licensed parts are used under version 2.1. You may change them and link
 and take it apart to debug such changes. Nothing on the phone prevents installing the result.
 
 Complete corresponding source, with the scripts that build and link it:
-- https://github.com/siemens-mobile-hacks/fw89-agave at commit adfe965: the app, its changes to the
+- https://github.com/siemens-mobile-hacks/fw89-agave at commit 9385b52: the app, its changes to the
   engine and the build scripts.
 - https://github.com/onecoolx/agave at commit d118acdc14e219e99d3ec948596a326b38584da0: the engine,
   which the build scripts download.
