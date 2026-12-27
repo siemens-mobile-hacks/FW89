@@ -14,7 +14,7 @@ else()
 		target_compile_definitions(fw89_powerd PRIVATE FW89_TELEPHONY)
 		target_sources(fw89_powerd PRIVATE src/crystal.c)
 		target_include_directories(fw89_powerd PRIVATE
-			"${FW89_ROOT}/third_party/siegsm/platform/gsm-l1")
+			"${FW89_ROOT}/third_party/siegsm/platform/gsm-l1/sgold2")
 		target_link_libraries(fw89_powerd PRIVATE siegsm_l1)
 	endif()
 endif()

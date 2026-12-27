@@ -213,17 +213,21 @@ CHIP_CSRCS += imei.c imei_decode.c
 # The system log's ring (platform/logring.h, D101).
 CHIP_CSRCS += logring.c
 
-# GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
+endif
+
+# GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change. The
+# files of the chip's directory have the same names in both.
 ifeq ($(CONFIG_FW89_GSM_L1),y)
-VPATH += $(FW89_SRC)/siegsm/platform/gsm-l1
+FW89_L1_DIR := $(FW89_SRC)/siegsm/platform/gsm-l1
+FW89_L1_CHIP := $(FW89_L1_DIR)/$(if $(filter y,$(CONFIG_PMB887X_SGOLD_FULL)),sgold,sgold2)
+VPATH += $(FW89_L1_DIR) $(FW89_L1_CHIP)
 # Match siegsm/test/emu/gsm-l1/run.py, including newly added drivers.
-FW89_L1_SRCS := $(notdir $(wildcard $(FW89_SRC)/siegsm/platform/gsm-l1/*.c))
+FW89_L1_SRCS := $(notdir $(wildcard $(FW89_L1_DIR)/*.c $(FW89_L1_CHIP)/*.c))
 ifeq ($(filter gsm_l1.c,$(FW89_L1_SRCS)),)
 $(error Missing staged GSM Layer 1 sources)
 endif
 CHIP_CSRCS += $(FW89_L1_SRCS)
-endif
-
+$(FW89_L1_SRCS:.c=$(OBJEXT)): CFLAGS += -I$(FW89_L1_DIR) -I$(FW89_L1_CHIP)
 endif
 
 # The EELITE reader runs in the bootcore's service hook, before libc is reachable (bootsvc.c).

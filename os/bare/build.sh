@@ -110,7 +110,7 @@ gsm=third_party/siegsm
 hal_inc=(-Ihal/include -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$gen")
 test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/include" -Iplatform/gsm
-	-Iplatform/power -Iplatform/dsp -Itest/hal)
+	-Iplatform/power -Iplatform/dsp -Itest/hal -I"$gsm/platform/gsm-l1" -I"$gsm/platform/gsm-l1/sgold2")
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/flash_id.S hal/src/boot/flash_otp.S

@@ -200,10 +200,12 @@ foreach(board el71 s75)
 	set(name test_temperature_${board})
 	add_executable(${name} test_temperature.c "${FW89_ROOT}/platform/power/temperature.c"
 		${EELITE_SRCS} "${FW89_ROOT}/platform/dsp/sha256.c"
-		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c" "${gen}/board.c")
+		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
+		"${SIEGSM}/platform/gsm-l1/l1_agc_bands.c" "${SIEGSM}/platform/gsm-l1/sgold2/l1_txpwr_cal.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -230,13 +232,14 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_afc_${board})
-	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
-		"${SIEGSM}/platform/gsm-l1/l1_afc_track.c" "${SIEGSM}/platform/gsm-l1/l1_afc_learn.c"
+	add_executable(${name} test_l1_afc.c "${SIEGSM}/platform/gsm-l1/sgold2/l1_afc_cal.c"
+		"${SIEGSM}/platform/gsm-l1/sgold2/l1_afc_track.c" "${SIEGSM}/platform/gsm-l1/sgold2/l1_afc_learn.c"
 		"${SIEGSM}/platform/gsm-l1/l1_timing.c"
 		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	if(board STREQUAL "el71")
@@ -255,6 +258,7 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
 		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
@@ -263,12 +267,14 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_agc_${board})
-	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
+	add_executable(${name} test_l1_agc.c "${SIEGSM}/platform/gsm-l1/sgold2/l1_agc_cal.c"
 		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
+		"${SIEGSM}/platform/gsm-l1/l1_agc_bands.c" "${SIEGSM}/platform/gsm-l1/sgold2/l1_txpwr_cal.c"
 		${EELITE_SRCS} "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/platform/gsm-l1/sgold2"
 		"${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
