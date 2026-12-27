@@ -286,7 +286,7 @@ powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 | `test/emu/sccu_sleep_test.py` (`sccu-sleep`; `--soak-ms` for longer runs) | the stock's sleeps traced, then FW89's camped, screen on and off |
 | `test/emu/sccu_off_test.py` | GSM off: sleeps, watchdog gaps, time, key and charger wake, then GSM again through DRX |
 | `test/emu/sccu_nocell_test.py` (`sccu-nocell`; `--sim none|pin`) | GSM on, no cell: the pauses' length and the share asleep, no sleep with the receiver on, watchdog gaps, time, key wake; then a cell in reach is found by the next search |
-| `test/emu/sgold_sleep_test.py` (`sgold-sleep`) | the S66, S65 and C75, and the C75 with the other RF strap, without a network: the routine's steps, the share asleep, watchdog gaps, time, key wake; none with the keypad lit, a sound or a cable; a sleep that hangs is the last one |
+| `test/emu/sgold_sleep_test.py` (`sgold-sleep`) | the S66, S65 and C75, and the C75 with the other RF strap, without a network: the routine's steps, the share asleep, watchdog gaps, time, key and charger wake; none with the keypad lit, a charger, a sound or a cable; a sleep that hangs is the last one |
 | `platform.test_cpu_sgold_*` (host) | every reason to stay awake; what stops the sleeping |
 | `test/emu/sccu_nocell_events_test.py` (`sccu-nocell-events`) | the same rest ended by the charger, USB, SIM traffic, a call without a cell, a manual search, GSM off and on, the clock set back, a Bluetooth link, a tone, the alarm (within 0.5 s of its time, by the RTC's own writes): each served at once, then asleep again; the tone without a gap through a search |
 

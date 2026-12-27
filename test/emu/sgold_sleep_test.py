@@ -10,9 +10,10 @@ without a network, the SCCU, the CGU and the GPIOs traced.
      CGU_CON1 = 01110001, the PMIC's watchdog served inside the stock's limit, the RTC and the system
      clock alike.
   3. key: a key lights the screen, and no sleep starts while the keypad is lit.
-  4. sound (the S66): no sleep while a WAV plays.
-  5. cable: none with a data cable.
-  6. stuck (the S66): a sleep whose PLL never locks is reset there; the next start names the step and
+  4. charger: seen at once by a sleeping phone, no sleep while it is in.
+  5. sound (the S66): no sleep while a WAV plays.
+  6. cable: none with a data cable.
+  7. stuck (the S66): a sleep whose PLL never locks is reset there; the next start names the step and
      doesn't sleep any more.
 
   test/emu/sgold_sleep_test.py --board s66 [--only CASE,...] [--name N] [--no-build]
@@ -33,6 +34,7 @@ import wave
 import numpy as np
 
 from sgold_audio import with_files
+from sgold_charge import CHARGER
 from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, wait
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu')]
 import emu  # noqa: E402
@@ -49,7 +51,7 @@ SECOND = 0x01110001
 LINE = re.compile(rb'\[\s*([\d.]+)\] \[\w+\]\s+(READ|WRITE)\[\d\] (F46000(?:14|18|2C)|F45000A8|F4300118): ([0-9A-F]{8})')
 KEYPAD = re.compile(rb'\[\s*([\d.]+)\] \[PMIC\] WRITE\[\d+\] 13: ([0-9A-F]{2})')  # its sink's PWM
 INFO = re.compile(r'power-info: sleep order=(\S+) sleeps=(\d+) early=(\d+) frames=(\d+) longest=(\d+) slept=(\d+) ms of '
-                  r'(\d+) failed=(\d+) late=(\d+) worst=(\d+) us stopped=([^\r\n]*)')
+                  r'(\d+) failed=(\d+) late=(\d+) worst=(\d+) us stopped=([^\r\n]*)\r?\n')
 
 
 class Phone:
@@ -79,7 +81,7 @@ class Phone:
                 **{k: int(m[i]) for k, i in (('sleeps', 2), ('early', 3), ('failed', 8), ('late', 9), ('worst', 10))}}
 
     def clocks(self):
-        m = self.ask('time', r'time: now=(\d+) rtc=(\d+)')
+        m = self.ask('time', r'time: now=(\d+) rtc=(\d+) state')
         return int(m[1]), int(m[2])
 
     def trace(self, since=0.0):
@@ -176,8 +178,27 @@ def key(phone):
     require(any(t > spans[-1][1] for t in sleeps), 'no sleep after the light')
 
 
+def charger(phone):
+    """Plugged in while the phone sleeps: seen at once, and no sleep until it is out again."""
+    start, at = len(phone.con.text()), phone.now()
+    monitor(phone.name, f'qom-set {CHARGER} charger true')
+    wait(phone.con, r'charger: charger, events', start, 20)
+    seen = phone.now() - at
+    phone.rest(2)
+    since = phone.now()
+    phone.rest(8)
+    sleeps = phone.trace(since)[0]
+    monitor(phone.name, f'qom-set {CHARGER} charger false')
+    require(seen < 2, f'the charger seen after {seen:.1f} s')
+    require(not sleeps, f'{len(sleeps)} sleeps with a charger in')
+    wait(phone.con, r'charger: none, events', start, 20)
+    out = phone.now()
+    phone.rest(8)
+    require(phone.trace(out)[0], 'no sleep after the charger')
+
+
 def sound(phone):
-    require(phone.ask('audio play /data/M/W.wav', r'audio: play (-?\d+)')[1] == '0', 'the WAV does not play')
+    require(phone.ask('audio play /data/M/W.wav', r'audio: play (-?\d+)\r?\n')[1] == '0', 'the WAV does not play')
     phone.rest(3)
     since = phone.trace()[3]
     phone.rest(5)
@@ -193,12 +214,13 @@ def run_case(name, case, flash, work):
         phone.ready()
         idle(phone)
         key(phone)
+        charger(phone)
         if case == 's66':
             sound(phone)
         require(not re.search(FAULT, phone.con.text()), 'fault')
     finally:
         phone.stop()
-    return f'order {phone.order}, awake with the keypad lit' + (' and with sound' if case == 's66' else '')
+    return f'order {phone.order}, awake with the keypad lit, with a charger' + (' and with sound' if case == 's66' else '')
 
 
 def cable(name, case, flash, work):
@@ -232,7 +254,7 @@ def stuck(name, case, flash, work):
         phone = Phone(name, case, flash, work, '--accessory', 'none', '--trace-io', 'GPIO', '--trace-time')
         try:
             phone.ready()
-            require(phone.ask('hang sleep', r'hang: sleep (-?\d+)')[1] == '0', 'the image has no hang test')
+            require(phone.ask('hang sleep', r'hang: sleep (-?\d+)\r?\n')[1] == '0', 'the image has no hang test')
             start, limit = len(phone.con.text()), emu.PhoneDeadline(name, 90)
             caught = False
             try:
