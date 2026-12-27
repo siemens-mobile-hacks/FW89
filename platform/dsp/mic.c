@@ -41,37 +41,44 @@ static void enter(void) {
 	hal_mutex_lock(&mic.lock);
 }
 
-bool dsp_mic_request(void) {
-	if (!mic.armed)
-		return false;
-	if (!(hal_dsp_flags() & mic_port.flag))
-		return true;
-	const uint64_t now = hal_time_us();
+static void take(const struct mic_block *b) {
+	const uint64_t start = hal_time_us();
+	const uint64_t now = start - b->younger * (uint64_t)(mic_port->samples * 1000u / (mic.rate / 1000u));
 	const uint32_t step = mic.last_us ? (uint32_t)(now - mic.last_us) : 0;
 
-	if (mic.wr - mic.rd < mic_port.blocks) {
-		const unsigned int at = mic.wr % mic_port.blocks;
+	mic.stats.lost += b->lost;
+	if (mic.wr - mic.rd < mic_port->blocks) {
+		const unsigned int at = mic.wr % mic_port->blocks;
 
-		hal_dsp_shared_read(mic_port.buffer, mic_port.ring + at * mic_port.words, mic_port.words);
-		mic_port.time[at] = now;
+		hal_dsp_shared_read(b->at, mic_port->ring + at * mic_port->words, mic_port->words);
+		mic_port->time[at] = now;
 		mic.wr = mic.wr + 1;
 		hal_sem_post(&mic.ready);
 	} else {
 		mic.stats.lost++;
 	}
-	hal_dsp_flags_clear(mic_port.flag);
-	const uint32_t took = (uint32_t)(hal_time_us() - now);
+	mic_port_taken();
+	const uint32_t took = (uint32_t)(hal_time_us() - start);
 
 	mic.stats.blocks++;
 	if (took > mic.stats.max_copy_us)
 		mic.stats.max_copy_us = took;
-	if (step > mic_port.samples * 1000u / (mic.rate / 1000u) + mic_port.late_us)
+	if (step > mic_port->samples * 1000u / (mic.rate / 1000u) + mic_port->late_us)
 		mic.stats.late++;
 	if (step && (!mic.stats.min_step_us || step < mic.stats.min_step_us))
 		mic.stats.min_step_us = step;
 	if (step > mic.stats.max_step_us)
 		mic.stats.max_step_us = step;
 	mic.last_us = now;
+}
+
+bool dsp_mic_request(void) {
+	struct mic_block b;
+
+	if (!mic.armed)
+		return false;
+	while (mic_port_block(&b))
+		take(&b);
 	return true;
 }
 
@@ -84,23 +91,21 @@ static void teardown(bool command) {
 }
 
 int dsp_mic_start(unsigned int rate, enum audio_output input) {
-	if (!mic_port_rate(rate))
-		return -ENOTSUP;
 	enter();
-	int ret = mic.running ? -EBUSY : mic_port_hold();
+	int ret = mic.running ? -EBUSY : !mic_port_rate(rate) ? -ENOTSUP : mic_port_hold();
 	if (ret == 0) {
 		const uint32_t starts = mic.stats.starts;
 
 		mic.running = true;
 		mic.restarts = dsp_restart_count();
-		mic.rate = rate;
+		mic.rate = mic_port->rate ? mic_port->rate : rate;
 		mic.wr = mic.rd = mic.pos = 0;
 		mic.last_us = 0;
 		memset((void *)&mic.stats, 0, sizeof(mic.stats));
 		mic.stats.starts = starts;
-		mic.stats.rate = rate;
+		mic.stats.rate = mic.rate;
 		hal_sem_init(&mic.ready, 0);
-		hal_dsp_flags_clear(mic_port.flag);
+		hal_dsp_flags_clear(mic_port->flag);
 		ret = mic_port_route(rate, input);
 		if (ret == 0) {
 			mic.armed = true;
@@ -126,15 +131,15 @@ int mic_read(uint16_t *words, size_t cap, uint32_t *age_us, unsigned int timeout
 			break;
 		}
 		if (mic.rd != mic.wr) {
-			const unsigned int at = mic.rd % mic_port.blocks;
-			const size_t left = mic_port.words - mic.pos, n = cap < left ? cap : left;
+			const unsigned int at = mic.rd % mic_port->blocks;
+			const size_t left = mic_port->words - mic.pos, n = cap < left ? cap : left;
 
-			memcpy(words, mic_port.ring + at * mic_port.words + mic.pos, n * sizeof(*words));
+			memcpy(words, mic_port->ring + at * mic_port->words + mic.pos, n * sizeof(*words));
 			mic.pos += (unsigned int)n;
 			if (age_us)
-				*age_us = (uint32_t)(hal_time_us() - mic_port.time[at]) +
-				          (mic_port.words - mic.pos) * 1000u / (mic.rate / 1000u);
-			if (mic.pos == mic_port.words) {
+				*age_us = (uint32_t)(hal_time_us() - mic_port->time[at]) +
+				          (mic_port->words - mic.pos) * 1000u / (mic.rate / 1000u);
+			if (mic.pos == mic_port->words) {
 				mic.pos = 0;
 				mic.rd = mic.rd + 1;
 			}
@@ -152,6 +157,10 @@ int mic_read(uint16_t *words, size_t cap, uint32_t *age_us, unsigned int timeout
 	}
 	hal_mutex_unlock(&mic.lock);
 	return ret;
+}
+
+int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms) {
+	return mic_read((uint16_t *)pcm, cap, age_us, timeout_ms);
 }
 
 int dsp_mic_stop(void) {

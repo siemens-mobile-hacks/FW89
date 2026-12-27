@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.96
+# FW89 SDK v0.97
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -253,9 +253,10 @@ version added, for choosing that oldest version.
 | 0.91 | `fw89_ui_square`. The default canvas of `fw89_java_options_get` is 128 x 128 on a screen smaller than 132 x 176 |
 | 0.92 | `FW89_FILE_EXTENSION`: the types of files a UI app opens |
 | 0.93 | `fw89_el_place` puts a panel element at a place of its own in its box, over what was added before it; `FW89_EL_GLASS`: a see-through box for that; `FW89_SIZE_ICON_SMALL` |
-| 0.94 | `FW89_CAPTURE_AMR`: `fw89_audio_capture_start` gives the microphone's AMR frames on phones whose DSP records those; `fw89_app_vibrate` returns the motor's drive; `FW89_VIBRATE_JAVA`: as the stock vibrates for a MIDlet |
+| 0.94 | `fw89_app_vibrate` returns the motor's drive; `FW89_VIBRATE_JAVA`: as the stock vibrates for a MIDlet |
 | 0.95 | `<fw89/system/sim.h>`: `fw89_sim_info`, `fw89_sim_read`; `FW89_TEXT_HEADING`: headings in dense text |
-| 0.96 | `FW89_ROW_KEY`, `FW89_ROW_NOTE`, `FW89_ROW_DIM2`, `FW89_ROW_DIM3`; `FW89_ICON_KEY_PRESS`, `FW89_ICON_KEY_HOLD`; `FW89_SYS_SWITCHER_LIST`; `<fw89/system/keys.h>`: what the phone's keys do |
+| 0.96 | `FW89_SYS_BATTERY_PERCENT`, `enum fw89_battery_percent`: the battery's percentage beside its icon in the status bar, in it, or not at all |
+| 0.97 | `FW89_ROW_KEY`, `FW89_ROW_NOTE`, `FW89_ROW_DIM2`, `FW89_ROW_DIM3`; `FW89_ICON_KEY_PRESS`, `FW89_ICON_KEY_HOLD`; `FW89_SYS_SWITCHER_LIST`; `<fw89/system/keys.h>`: what the phone's keys do |
 
 ## The function table and the exports
 

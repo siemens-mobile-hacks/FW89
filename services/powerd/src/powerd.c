@@ -56,7 +56,7 @@
 #define START_CONFIRM_MS 400u   /* between the readings of a low start */
 #define WDT_TIMEOUT_MS   10000u
 #define MUSIC_SAVE_MS    8000  /* mediad's queue at switch-off; OFF_LIMIT_MS bounds all of it */
-#define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
+#define STOP_TIMEOUT     2500 /* audiod's stop at switch-off, a recording's last write in it */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define USB_SAVE_MS     180000
@@ -132,12 +132,12 @@ static struct {
 	bool want;          /* a charger is in */
 	uint32_t period_ms; /* the cycle asked for */
 	struct amc amc;
+	struct amc_health health;
 	bool have;     /* amc.last holds a cycle with a battery sample since the charger came */
-	unsigned q;    /* the sampling's health (charging.md fact 42) */
 	int start_ret; /* power_tick_start()'s last result */
 } A = {.lock = PTHREAD_MUTEX_INITIALIZER,
         .cv = PTHREAD_COND_INITIALIZER,
-        .q = CHARGE_Q_MAX,
+        .health = {.q = CHARGE_Q_MAX, .period_ms = AMC_FAST_MS},
         .period_ms = AMC_FAST_MS};
 
 /* log false: the serial console only (platform_log_console). */
@@ -682,7 +682,8 @@ static void charge_check(uint32_t now) {
 	        .channel = channel_open(),
 	        .radio = telephony_radio_on()};
 	pthread_mutex_lock(&A.lock);
-	in.q = A.q;
+	in.q = amc_health(&A.health, A.period_ms, now);
+	in.cycles = A.health.cycles;
 	in.cycle = A.amc.last;
 	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)
@@ -719,6 +720,15 @@ static void charge_events_in(uint32_t events) {
 	        P.chg.last_low);
 }
 
+/* The end of each pass of the sampler, under A.lock. */
+static void sampler_passed(uint32_t now) {
+	amc_health(&A.health, A.period_ms, now);
+	if (amc_end(&A.amc, now) > 0) {
+		amc_health_cycle(&A.health, now);
+		A.have = true;
+	}
+}
+
 /* The sampler thread (D107; core.h, "The AMC cycle"): the tick's interrupt converts, this thread
    sorts the samples into cycles. */
 static void *sampler(void *arg) {
@@ -731,6 +741,7 @@ static void *sampler(void *arg) {
 		while (!A.want)
 			pthread_cond_wait(&A.cv, &A.lock);
 		amc_init(&A.amc, A.period_ms, now_ms());
+		amc_health_init(&A.health, A.period_ms, now_ms());
 		A.have = false;
 		pthread_mutex_unlock(&A.lock);
 		int ret = power_tick_start();
@@ -757,12 +768,7 @@ static void *sampler(void *arg) {
 				        smp[k].since_off == UINT32_MAX
 				                ? CHARGE_REST_NONE
 				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
-			int end = amc_end(&A.amc, now);
-			if (end >= 0) {
-				A.q = charge_q(A.q, end > 0);
-				if (end > 0)
-					A.have = true;
-			}
+			sampler_passed(now);
 			bool sampling = want && amc_sampling(&A.amc, now);
 			pthread_mutex_unlock(&A.lock);
 			if (sampling != on) {
@@ -780,9 +786,11 @@ static void *sampler(void *arg) {
 
 static void sampler_want(bool want) {
 	pthread_mutex_lock(&A.lock);
+	if (want && !A.want) { /* the last charger's readings don't count, whatever the thread does */
+		amc_health_init(&A.health, A.period_ms, now_ms());
+		A.have = false;
+	}
 	A.want = want;
-	if (want)
-		A.q = CHARGE_Q_MAX;
 	pthread_cond_broadcast(&A.cv);
 	pthread_mutex_unlock(&A.lock);
 }
@@ -1096,7 +1104,7 @@ static void charge_diag(struct powerd_charge_diag *d) {
 	        .path = P.chg.path,
 	        .code = (uint8_t)P.charge_code,
 	        .duty = (uint8_t)(P.chg.duty < 0 ? 0 : P.chg.duty),
-	        .q = (uint8_t)A.q,
+	        .q = A.health.q,
 	        .busy = P.call_busy,
 	        .fault = P.last_fault,
 	        .high = clamp16(P.chg.last_high),
@@ -1572,7 +1580,8 @@ static void wind_down(const char *reason, bool restart) {
 	if (P.bus && strcmp(reason, "request") != 0 && shown < SHUTDOWN_UI_MS)
 		usleep((SHUTDOWN_UI_MS - shown) * 1000u);
 	if (P.bus) {
-		struct audiod_msg stop = {0};
+		/* Before the sync: a recording is saved first. */
+		struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 		struct bus_msg reply;
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}

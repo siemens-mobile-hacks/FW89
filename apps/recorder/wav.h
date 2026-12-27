@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * A recording's file: a WAV at the microphone's 16 kHz, PCM as it was recorded, 32 KB a second, or
- * IMA ADPCM, about 8 KB; or the DSP's AMR frames in an .amr file, 1.6 KB, on a phone that has them.
- * No header has a length that must be right, so a file cut by a lost battery or a pulled card plays
- * up to its last sync. SDK and POSIX only (test/host/apps/test_recorder_wav.c).
+ * A recording's file, a WAV at the microphone's 16 kHz: PCM as it was recorded, 32 KB a second,
+ * or IMA ADPCM, about 8 KB. Its header says from the start that the sound goes on to the end of
+ * the file, so a file cut by a lost battery or a pulled card plays up to its last sync. SDK and
+ * POSIX only (test/host/apps/test_recorder_wav.c).
  */
 #pragma once
 
@@ -16,8 +16,7 @@
 
 enum wav_format {
 	WAV_PCM,
-	WAV_IMA,
-	WAV_AMR
+	WAV_IMA
 };
 
 struct wav {
@@ -41,8 +40,6 @@ unsigned wav_bytes_s(enum wav_format format);
 int wav_begin(struct wav *w, int fd, enum wav_format format, uint64_t limit);
 /* n samples that the microphone heard at t_us; lost ones before them become silence. */
 int wav_put(struct wav *w, const int16_t *pcm, unsigned n, uint64_t t_us);
-/* The same for an AMR frame (FW89_CAPTURE_AMR); all of a file have the same size. */
-int wav_put_amr(struct wav *w, const int16_t frame[FW89_CAPTURE_AMR_WORDS], uint64_t t_us);
 /* The next samples follow the last ones, whatever their time. */
 void wav_pause(struct wav *w);
 /* Writes out whole blocks and syncs, so that the file keeps them. */
@@ -55,6 +52,5 @@ uint32_t wav_ms(const struct wav *w);
 uint64_t wav_bytes_ms(enum wav_format format, uint64_t bytes);
 uint64_t wav_ms_bytes(enum wav_format format, uint64_t ms);
 
-/* The length of any WAV file with one byte rate, or .amr file with one frame size. -EINVAL for
-   something else. */
+/* The length of any WAV file with one byte rate. -EINVAL for something else. */
 int wav_length(const char *path, uint32_t *ms);

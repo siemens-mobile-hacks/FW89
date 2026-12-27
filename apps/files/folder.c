@@ -23,17 +23,35 @@ static void free_list(struct files_entry *e, unsigned n) {
 
 static void free_entries(struct files_folder *d) {
 	free_list(d->e, d->n);
+	free(d->packages);
+	d->packages = NULL;
 	d->e = NULL;
 	d->n = 0;
 	d->marked = 0;
 	d->selecting = false;
 }
 
+static const char *label(const struct files_entry *e) {
+	return e->package ? e->package->title : e->name;
+}
+
 static int by_name(const void *pa, const void *pb) {
 	const struct files_entry *a = pa, *b = pb;
 	if (a->dir != b->dir)
 		return a->dir ? -1 : 1;
-	return fw89_collate(a->name, b->name);
+	return fw89_collate(label(a), label(b));
+}
+
+static void find_packages(struct files_folder *d) {
+	free(d->packages);
+	const int n = fw89_store_packages(&d->packages);
+	for (unsigned i = 0; i < d->n; i++)
+		for (int k = 0; k < n; k++)
+			if (!strcmp(d->e[i].name, d->packages[k].target)) {
+				d->e[i].package = &d->packages[k];
+				d->e[i].size = d->packages[k].size;
+				d->e[i].sized = true;
+			}
 }
 
 /*
@@ -94,12 +112,15 @@ static int load(struct files_folder *d) {
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
 		e->items = -1;
 		e->more = false;
+		e->package = NULL;
 		e->marked = false;
 		d->n++;
 	}
 	if (errno)
 		printf("files: reading %s failed %d\n", d->path, -errno);
 	closedir(dir);
+	if (!strcmp(d->path, FILES_PACKAGES))
+		find_packages(d);
 	if (d->n > 1)
 		qsort(d->e, d->n, sizeof(d->e[0]), by_name);
 	if (was) {
@@ -164,8 +185,23 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = &d->e[i];
 	r->icon = e->marked ? FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL : files_icon(e->name, e->dir);
-	r->label = e->name;
+	r->label = label(e);
 	r->flags = FW89_ROW_DATA | (e->dir || e->marked ? FW89_ROW_ACCENT : 0);
+	if (e->package) {
+		const struct fw89_store_package *p = e->package;
+		char size[24];
+		if (!e->marked) {
+			if (p->icon != FW89_ICON_NONE)
+				r->icon = p->icon;
+			else if (!p->app[0])
+				r->icon = FW89_ICON_CARDS;
+			r->app = p->app[0] ? p->app : NULL;
+		}
+		snprintf(sub, sizeof(sub), "%s%s%s", p->version, p->version[0] ? " · " : "",
+		        files_entry_size(d, e, size, sizeof(size)));
+		r->sub = sub;
+		return;
+	}
 	if (e->dir) {
 		if (e->items < 0) {
 			char p[FOP_PATH_MAX];
@@ -203,7 +239,7 @@ const char *files_entry_size(
 
 static const char *folder_title(struct files_folder *d) {
 	int drive = files_drive_of(d->path);
-	if (!strcmp(d->path, files_drive_root(drive)))
+	if (!strcmp(d->path, files_drive_root(drive)) || !strcmp(d->path, FILES_PACKAGES))
 		return files_drive_name(drive);
 	return fw89_path_name(d->path);
 }
@@ -306,6 +342,19 @@ bool files_own_app(const char *file) {
 	return false;
 }
 
+static void open_installed(fw89_screen *s, const char *path) {
+	struct fw89_store_package p;
+	char name[48];
+	snprintf(name, sizeof(name), "%.*s", (int)strcspn(fw89_path_name(path), "."), fw89_path_name(path));
+	if (!fw89_store_package(name, &p) && p.app[0]) {
+		char program[64];
+		snprintf(program, sizeof(program), "/app/bin/%s.elf", p.app);
+		files_open_file(s, program);
+	} else {
+		files_push_info(s, path);
+	}
+}
+
 void files_open_file(fw89_screen *s, const char *p) {
 	const char *name = fw89_path_name(p);
 	if ((files_is_program(name) || files_is_library(name) || !strncmp(p, "/app/bin/", 9)) && fw89_module_kind(p) > 0) {
@@ -325,13 +374,17 @@ void files_open_file(fw89_screen *s, const char *p) {
 			fw89_toast(fw89_tr("files.library"), FW89_ICON_INFO);
 		}
 	} else if (!strcasecmp(fw89_path_ext(name), "pkg89")) {
-		/* One in /app/packages is installed already: its details, to copy it from there. */
+		/* One in /app/packages is installed: its app or program, or the details of a library. */
 		if (fw89_path_within(p, "/app"))
-			files_push_info(s, p);
+			open_installed(s, p);
 		else
 			files_open_package(s, p);
 	} else if (!strcasecmp(fw89_path_ext(name), "upd89")) {
 		files_ask_update(s, p);
+	} else if (!strcasecmp(fw89_path_ext(name), "ttf")) {
+		char arg[FOP_PATH_MAX + 6];
+		snprintf(arg, sizeof(arg), "font:%s", p);
+		fw89_app_start("settings", arg);
 	} else if (!strcasecmp(fw89_path_ext(name), "7cscheme") ||
 	           !strcasecmp(fw89_path_ext(name), "7cicons")) {
 		/* Settings asks to install the colour scheme or the icon pack. */

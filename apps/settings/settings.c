@@ -48,6 +48,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
         [FW89_SYS_TIME_AUTO] = 1,
+        [FW89_SYS_BATTERY_PERCENT] = FW89_PERCENT_INSIDE,
 };
 static int setting; /* inside st_set: the id whose FW89_EV_SETTING needs no reading back */
 
@@ -335,9 +336,11 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
+	D_FONTS,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+	D_PERCENT,
 	D_GRID,
 	D_SWITCHER,
 	D_COUNT
@@ -353,7 +356,14 @@ enum {
 
 #define BRIGHTNESS_MAX 5
 
-static const struct fw89_screen_def backlight_def, switcher_def;
+static const struct fw89_screen_def backlight_def, percent_def, switcher_def;
+
+static const char *const percents[] = {
+        [FW89_PERCENT_OFF] = "settings.percent_off",
+        [FW89_PERCENT_BESIDE] = "settings.percent_beside",
+        [FW89_PERCENT_INSIDE] = "settings.percent_inside",
+};
+#define N_PERCENTS (sizeof(percents) / sizeof(percents[0]))
 
 static const char *switcher_look(bool list) {
 	return fw89_tr(list ? "settings.look_list" : "settings.look_cards");
@@ -383,6 +393,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
+	if (i == D_FONTS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("fonts.title");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
 	if (i == D_WALLPAPER) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
@@ -403,6 +420,14 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	}
 	if (i == D_RAM) {
 		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
+		return;
+	}
+	if (i == D_PERCENT) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_BATTERY_FULL;
+		r->label = fw89_tr("settings.percent");
+		r->sub = fw89_tr(percents[st_get(FW89_SYS_BATTERY_PERCENT)]);
+		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
 	if (i == D_CPU) {
@@ -433,12 +458,16 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
+	else if (row == D_PERCENT)
+		fw89_screen_push(fw89_screen_app(s), &percent_def, NULL);
 	else if (row == D_SWITCHER)
 		fw89_screen_push(fw89_screen_app(s), &switcher_def, NULL);
 	else if (row == D_THEME)
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
+	else if (row == D_FONTS)
+		fonts_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
@@ -502,6 +531,28 @@ static void backlight_activate(fw89_screen *s, unsigned row) {
 
 static const struct fw89_screen_def backlight_def = {
         .id = "backlight", .build = backlight_build, .activate = backlight_activate};
+
+static void percent_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	radio(r, fw89_tr(percents[i]), st_get(FW89_SYS_BATTERY_PERCENT) == (int32_t)i);
+}
+
+static void percent_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.percent"));
+	fw89_list(s, N_PERCENTS, FW89_ROW_SINGLE, percent_row, (unsigned)st_get(FW89_SYS_BATTERY_PERCENT));
+	back_softkeys(s, true);
+}
+
+static void percent_activate(fw89_screen *s, unsigned row) {
+	if (st_set(FW89_SYS_BATTERY_PERCENT, (int32_t)row)) {
+		fw89_screen_rebuild(s);
+		return;
+	}
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def percent_def = {
+        .id = "battery-percent", .build = percent_build, .activate = percent_activate};
 
 /* --- Language ------------------------------------------------------------------------------- */
 
@@ -1167,15 +1218,17 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
 			break;
-		case R_APPS:
+		case R_APPS: {
+			int packages = fw89_store_packages(NULL);
 			if (fw89_store_available()) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("settings.apps_installed"));
-			} else if (fw89_store_count() > 0) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
+				snprintf(b, n, "%d %s", packages > 0 ? packages : 0, fw89_tr("settings.apps_installed"));
+			} else if (packages > 0) {
+				snprintf(b, n, "%d %s", packages, fw89_tr("apps.in_memory"));
 			} else {
 				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
 			break;
+		}
 		default: {
 			struct fw89_device dev;
 			fw89_device_info(&dev);
@@ -1361,6 +1414,7 @@ static const struct {
         {"display/switcher", push_switcher},
         {"display/theme", themes_push},
         {"display/icons", icon_packs_push},
+        {"display/fonts", fonts_push},
         {"display/icons/apps", push_app_icons},
         {"display/icons/system", push_system_icons},
         {"display/icons/status", push_status_icons},
@@ -1399,6 +1453,8 @@ static void settings_open(fw89_app *app, const char *arg) {
 		open_page(app, arg + 5);
 	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
+	else if (!strncmp(arg, "font:", 5))
+		fonts_import(app, arg + 5);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);
 	else

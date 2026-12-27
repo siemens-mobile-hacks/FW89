@@ -29,6 +29,7 @@ struct fw89_store_item {
 	int kind, state;
 	uint16_t icon; /* an app's, from its struct fw89_app_def, or FW89_ICON_NONE */
 	bool hidden;   /* not in the Apps menu (FW89_HIDDEN) */
+	bool system;   /* a library that the firmware itself opens (codecs, fonts, T9, icon packs) */
 	uint32_t size;      /* in the apps area */
 	uint32_t code_size; /* code and read-only data */
 	uint32_t hot_size;  /* hot code, in RAM while open */
@@ -82,6 +83,42 @@ bool fw89_store_has(const char *name);
 bool fw89_store_handler(const char *ext, char *name, size_t len);
 /* Requirement K of item INDEX: 1 with the provider and its minimum version, 0 past the last. */
 int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min, size_t mlen);
+/* The K-th library that item INDEX links to or opens while it runs: 1, or 0 past the last ("core" is
+ * among them). */
+int fw89_store_library(int index, unsigned k, char *name, size_t len);
+
+/*
+ * What a user sees as one thing (sdk/src/store_packages.c), of the items above: a package with its
+ * programs, libraries and files. A library that another package uses too is one of its own while its
+ * package has an app or a program, since it stays when that is uninstalled.
+ */
+#define FW89_STORE_PARTS 16
+struct fw89_store_package {
+	char name[32];   /* the package's, or such a library's */
+	char target[40]; /* for fw89_store_uninstall and its job: "NAME.pkg89", "NAME.so" */
+	char title[64];  /* the friendly name, or NAME */
+	char version[16];
+	char app[32];    /* the app or program that opening it runs, "" for libraries */
+	char users[96];  /* the titles of the packages that use its libraries, "A, B" */
+	char missing[32];
+	int kind, state; /* of that app or program, else FW89_MODULE_LIBRARY or FW89_STORE_FILES; the first
+	                  * state of its parts that isn't READY */
+	uint16_t icon;
+	uint32_t size; /* in the apps area, all its parts */
+	bool system, open, memory, flasher_only; /* of any of its parts */
+	uint8_t parts, part[FW89_STORE_PARTS];   /* the items' numbers; more than those aren't listed */
+};
+/* All of them, those with an app or a program first, then by title, in *OUT (free it; NULL to count
+ * them only): how many, 0 while a job runs, or -ENOMEM. */
+int fw89_store_packages(struct fw89_store_package **out);
+/* The one of this name, else the one that has a module of it: 0, -ENOENT or -ENOMEM. */
+int fw89_store_package(const char *name, struct fw89_store_package *out);
+/* An uninstall's line WHY with TITLE for the name of TARGET in front: "Java uninstalled", not "j2me ...".
+ * In OUT, which it returns. */
+const char *fw89_store_titled(const char *title, const char *target, const char *why, char *out, size_t len);
+/* Nothing needs it: no app or program, no other package and not the firmware. */
+bool fw89_store_unused(const struct fw89_store_package *p);
+
 /* Bytes free and in all of the apps area. */
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total);
 

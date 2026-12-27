@@ -504,7 +504,6 @@ struct amc {
 	struct amc_cycle cur, last;
 	int peak;        /* the highest sample of the cycles since the last amc_take_high(), -1 none */
 	int high;        /* amc_take_high()'s last answer, -1 none yet */
-	uint32_t cycles; /* completed cycles */
 	uint32_t start_ms, period_ms;
 };
 
@@ -525,6 +524,25 @@ int amc_end(struct amc *a, uint32_t now_ms);
    none, or only one of AMC_HIGH_MIN_MV or less, the last H stays. */
 int amc_take_high(struct amc *a);
 
+/*
+ * The sampling's health Q (charging.md facts 42, 83): +1 per cycle with a battery sample, up to
+ * CHARGE_Q_MAX; without one, -1 per AMC_MISSES fast cycles or per slow one. Below CHARGE_Q_MIN,
+ * about 118 s after the last sample, charging pauses. It falls by the time, not by the sampler's
+ * cycles, so that a sampler that stopped is seen too.
+ */
+#define AMC_MISSES 8u
+struct amc_health {
+	uint32_t cycles; /* those with a battery sample */
+	uint32_t period_ms;
+	uint32_t heard_ms; /* the last sample's cycle end, or the last missed one counted since */
+	uint8_t q, pace;   /* pace: missed cycles until the one that lowers q */
+};
+void amc_health_init(struct amc_health *h, uint32_t period_ms, uint32_t now_ms);
+/* Q at now_ms, with the missed cycles until then counted. */
+unsigned amc_health(struct amc_health *h, uint32_t period_ms, uint32_t now_ms);
+/* A cycle with a battery sample ended. */
+void amc_health_cycle(struct amc_health *h, uint32_t now_ms);
+
 /* One check's inputs. */
 struct charge_in {
 	bool temp_ok; /* the board temperature was read for this check */
@@ -532,8 +550,8 @@ struct charge_in {
 	bool busy;    /* a call: the stock's layer-1 state 0x10 (fact 43) in every state of it (D98) */
 	bool channel; /* a dedicated channel is open, for a call or not: the stock's state 0x10 itself */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */
-	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
-	uint32_t cycles; /* amc.cycles, to see that the sampler still runs; the SGOLD forms only */
+	unsigned q; /* the battery sampling's health, 0-100 (fact 42; amc_health) */
+	uint32_t cycles; /* amc_health.cycles: the same as at the last check, no new reading */
 	struct amc_cycle cycle; /* the last cycle with a battery sample, its high from amc_take_high();
 	                           low < 0: none yet */
 };
@@ -555,6 +573,7 @@ struct charge {
 	                            until L above CHARGE_OFF_MV; S65: H below CHARGE_OFF_MV */
 	uint8_t stale;           /* SGOLD: checks since the last new AMC cycle, up to CHARGE_STALE_CHECKS */
 	uint32_t cycles;         /* the last check's charge_in.cycles */
+	bool unread;             /* the charge came to its end without a new reading */
 	uint8_t state;           /* enum powerd_charge_state */
 	uint8_t reason;          /* enum powerd_charge_reason */
 	uint8_t resume;          /* the state INHIBITED returns to */
@@ -695,8 +714,6 @@ void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms);
  * INHIBITED, reason UNSUPPORTED. True on a change.
  */
 bool charge_present(struct charge *c, int charger, bool allowed);
-/* The sampling's health: +1 per cycle with a battery sample, -1 per cycle without, in 0-100. */
-unsigned charge_q(unsigned q, bool ok);
 /* Stops charging until the supply is taken out (FAULT, reason). True on a change. */
 bool charge_fault(struct charge *c, uint8_t reason);
 /* Whether the check is due before its time: the probe's current is on and the last cycle's L has

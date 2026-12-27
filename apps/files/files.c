@@ -28,10 +28,16 @@ void files_screen_gone(fw89_screen *s) {
 
 /* --- Drives and paths ----------------------------------------------------------------------- */
 
-static const char *const roots[DRIVE_COUNT] = {
-        FW89_DIR_DATA, FW89_DIR_CARD, FW89_DIR_CACHE, FW89_DIR_CONFIG, "/app"};
-static const char *const names[DRIVE_COUNT] = {
-        "files.phone", "files.card", "files.cache", "files.config", "files.apps"};
+static const char *const roots[DRIVE_COUNT] = {[DRIVE_PHONE] = FW89_DIR_DATA,
+        [DRIVE_CACHE] = FW89_DIR_CACHE,
+        [DRIVE_CONFIG] = FW89_DIR_CONFIG,
+        [DRIVE_APPS] = "/app",
+        [DRIVE_CARD] = FW89_DIR_CARD};
+static const char *const names[DRIVE_COUNT] = {[DRIVE_PHONE] = "files.phone",
+        [DRIVE_CACHE] = "files.cache",
+        [DRIVE_CONFIG] = "files.config",
+        [DRIVE_APPS] = "files.apps",
+        [DRIVE_CARD] = "files.card"};
 
 int files_drive_of(const char *path) {
 	for (int d = 0; d < DRIVE_COUNT; d++)
@@ -75,11 +81,8 @@ bool files_drive_readonly(int drive) {
 
 unsigned files_drives(int out[DRIVE_COUNT]) {
 	unsigned n = 0;
-	out[n++] = DRIVE_PHONE;
-	if (fw89_has_card_slot())
-		out[n++] = DRIVE_CARD;
-	for (int d = DRIVE_CACHE; d < DRIVE_COUNT; d++)
-		if (files_drive_ready(d))
+	for (int d = 0; d < DRIVE_COUNT; d++)
+		if (d == DRIVE_CARD ? fw89_has_card_slot() : files_drive_ready(d))
 			out[n++] = d;
 	return n;
 }
@@ -220,6 +223,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_SQUARES_FOUR;
 	if (!strcasecmp(fw89_path_ext(name), "upd89"))
 		return FW89_ICON_DEVICE_MOBILE;
+	if (!strcasecmp(fw89_path_ext(name), "ttf"))
+		return FW89_ICON_FILE_TEXT;
 	if (!strcasecmp(fw89_path_ext(name), "7cscheme") || !strcasecmp(fw89_path_ext(name), "7cicons"))
 		return FW89_ICON_IMAGES;
 	if (kind == FW89_FILE_DOCUMENT)

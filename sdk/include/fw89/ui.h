@@ -119,8 +119,8 @@ enum fw89_row_kind {
 	FW89_ROW_SLIDER,  /* label, value and a segment bar */
 	FW89_ROW_DENSE,   /* one line in the caption font, for long technical lists (SDK 0.81) */
 	FW89_ROW_KEY,     /* a key: label, then what a press (sub, or NULL: no such line) and a hold
-	                     (value) do, each after its glyph; kinds -1 only (SDK 0.96) */
-	FW89_ROW_NOTE,    /* a caption (label) as tall as its text; never focused; kinds -1 only (SDK 0.96) */
+	                     (value) do, each after its glyph; kinds -1 only (SDK 0.97) */
+	FW89_ROW_NOTE,    /* a caption (label) as tall as its text; never focused; kinds -1 only (SDK 0.97) */
 };
 
 enum fw89_row_tail {
@@ -139,8 +139,8 @@ enum fw89_row_tail {
 #define FW89_ROW_ACCENT 0x10 /* the leading icon in the accent colour (folders) */
 #define FW89_ROW_IMAGE  0x20 /* the leading icon centred in a picture's square (row.image), so
                                 rows with and without one line up */
-#define FW89_ROW_DIM2   0x40 /* the secondary line greyed out (SDK 0.96) */
-#define FW89_ROW_DIM3   0x80 /* the KEY's hold line greyed out (SDK 0.96) */
+#define FW89_ROW_DIM2   0x40 /* the secondary line greyed out (SDK 0.97) */
+#define FW89_ROW_DIM3   0x80 /* the KEY's hold line greyed out (SDK 0.97) */
 
 /* The firmware's own, cleared for each row: version 2 only added a field. */
 #define FW89_STRUCT_MIN_ROW 1

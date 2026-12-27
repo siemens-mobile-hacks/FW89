@@ -47,10 +47,10 @@ def residency(c, label):
     return info['pct']
 
 
-def page(path, addr, result):
+def page(path, addr, result, timeout=20):
     try:
         with controller(path) as sock:
-            sock.settimeout(20)
+            sock.settimeout(timeout)
             command(sock, 0x0405, addr + bytes.fromhex('18cc 01 00 0000 01'))
             while True:
                 code, data = event(sock)

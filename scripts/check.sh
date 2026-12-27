@@ -382,6 +382,7 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test crash-now 'el71 s75' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
 	emu_test --parts 'hang panic flash sleep' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
@@ -752,6 +753,9 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
+	if bt_opted bluetooth-midi; then
+		emu_test bluetooth-midi el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio headphones-sbc --midi
+	fi
 	# The same for a headset whose radio stands still for 150 ms every 5 s.
 	for mode in sbc aac; do
 		if bt_opted "playback-$mode"; then
@@ -815,6 +819,7 @@ emu_tests() {
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
+	emu_test fonts 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --fonts --no-build
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click
 	# generator (44 = 62, 46 = 67, 42 with bit 3), in the PMIC trace
 	emu_test key-click 'el71 s75' '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build
@@ -1458,7 +1463,7 @@ tier_host() {
 		return 1
 	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
-	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
+	cmake --build build/host --parallel "$(nproc)" >/dev/null || cmake --build build/host || return 1
 	find build/host -name '*.gcda' -delete
 	drop_dead_queues
 	local status=0

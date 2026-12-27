@@ -18,6 +18,7 @@ key down
 key down
 key down
 key down
+key down
 key down                     # CPU in status bar, off by default
 shot display-off
 key center                   # on: the first second has no value yet
@@ -83,6 +84,7 @@ key up
 key up
 key center
 expect settings/display
+key down
 key down
 key down
 key down

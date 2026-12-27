@@ -10,7 +10,7 @@
 #include <fw89/system/jars.h>
 #include <fw89/system/store.h>
 
-#define DETAIL_ROWS 12
+#define DETAIL_ROWS 28 /* a package's parts and needs too */
 
 /* The rows of an information screen. */
 struct detail {
@@ -28,7 +28,7 @@ typedef void (*gone_fn)(fw89_screen *s);
 /* packages.c */
 void package_show(fw89_app *app, const char *name);
 void package_uninstall(fw89_screen *s, const char *name, gone_fn gone);
-const char *package_state(const struct fw89_store_item *it, char *buf, size_t len);
+const char *package_state(int state, const char *missing, char *buf, size_t len);
 
 /* java.c */
 void java_show(fw89_app *app, const struct java_jar *jar);

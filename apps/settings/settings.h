@@ -81,3 +81,6 @@ const char *access_summary(void);
 
 /* Adds a line to buf, "NAME: text" with the string key's name; nothing for an empty text. */
 void st_line(char *buf, size_t len, const char *key, const char *text);
+
+void fonts_push(fw89_app *app);
+void fonts_import(fw89_app *app, const char *path);

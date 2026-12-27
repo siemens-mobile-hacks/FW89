@@ -2,7 +2,7 @@
 /* The scheduler: a file's events into 5 ms slots, four slots per frame (doc/hw/dsp-midi.md fact 7). */
 #include <string.h>
 
-#include "midi/midi.h"
+#include "pcm.h"
 
 static uint64_t slot_us(const struct midi_player *p, int64_t slot) {
 	return p->lead_us + (slot <= p->origin ? 0 : (uint64_t)(slot - p->origin) * MIDI_SLOT_US);
@@ -83,7 +83,8 @@ static void tone_step(struct midi_player *p) {
 	p->tone_end = p->slot + (slots ? slots : 1);
 }
 
-bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) {
+static bool next_frame(struct midi_player *p, uint16_t *frame, struct midi_pcm *pcm,
+        unsigned rate, int16_t *out) {
 	bool any = false;
 
 	for (unsigned int k = 0; k < MIDI_LANES; k++) {
@@ -100,9 +101,15 @@ bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) 
 			midi_synth_event(&p->synth, &p->ev);
 			p->have_ev = false;
 		}
-		midi_synth_lane(&p->synth, &frame[k * MIDI_LANE_WORDS]);
-		if (frame[k * MIDI_LANE_WORDS] != midi_lane_empty(&p->synth.bank))
+		midi_synth_lane(&p->synth, frame);
+		if (frame[0] != midi_lane_empty(&p->synth.bank))
 			any = true;
+		if (pcm) {
+			/* At 44.1 kHz the slots alternate between 220 and 221 samples. */
+			unsigned first = k * rate / 200, end = (k + 1) * rate / 200;
+			midi_pcm_slot(&p->synth, pcm, rate, out + 2 * first, end - first);
+		} else
+			frame += MIDI_LANE_WORDS;
 		p->slot++;
 		if (at_end(p) && p->loops != 1) {
 			if (p->loops > 1)
@@ -112,6 +119,16 @@ bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) 
 		}
 	}
 	return any || !at_end(p);
+}
+
+bool midi_player_frame(struct midi_player *p, uint16_t frame[MIDI_FRAME_WORDS]) {
+	return next_frame(p, frame, NULL, 0, NULL);
+}
+
+bool midi_player_pcm(struct midi_player *p, struct midi_pcm *pcm, unsigned rate, int16_t *out) {
+	uint16_t lane[MIDI_LANE_WORDS];
+
+	return next_frame(p, lane, pcm, rate, out);
 }
 
 void midi_player_seek(struct midi_player *p, uint32_t ms) {

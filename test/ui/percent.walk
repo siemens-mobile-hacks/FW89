@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: MIT
+#
+# The battery's percentage in the status bar (doc/ui/README.md, "Status bar"; Settings > Display >
+# Battery %): in the icon, beside it and off, at the levels where the digits and the fill's edge
+# meet, in a full bar, and the empty triangle while the phone searches. Run by ctest ui.percent.<board>
+# with the settings runner; shots are compared with goldens/<board>/percent-NAME.png.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=100 card=0 play=none charging=0 locked=0 h24=1 registration=registered signal=3 operator=FW89
+key center
+expect menu
+key hash
+expect settings/settings
+key down
+key center
+expect settings/display
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down                     # Battery %: in the icon, the default
+shot row
+key center
+expect settings/battery-percent
+shot in-100
+status batt=0 registration=searching signal=0
+shot in-0-searching
+status batt=8 registration=unregistered
+shot in-8-limited
+status batt=17 registration=registered signal=4
+shot in-17
+status batt=28
+shot in-28
+status batt=43
+shot in-43
+status batt=64 charging=1
+shot in-64-charging
+status batt=100
+cfg theme=light
+shot in-100-charging-light
+status batt=56 charging=0 registration=searching signal=0
+shot in-56-searching-light
+cfg theme=dark
+status batt=100 charging=1 registration=registered signal=4 play=playing locked=1 h24=0
+shot in-full                 # play and the lock, a 12-hour clock, charging
+status card=1 voicemail=1 message=1
+shot in-fullest              # on 132 x 176 without the bolt: nothing is cut
+status usb=1 charging=0
+shot in-six                  # and without PM
+status usb=0 charging=1 locked=0
+key up
+key center
+status locked=1
+shot beside-fullest          # no room beside the icon on 132 x 176: it goes into it
+status card=0 voicemail=0 message=0 play=none locked=0 charging=0 batt=43 h24=1
+shot beside-43
+status batt=unknown
+shot beside-unknown
+status batt=43
+key up
+key center
+shot off-43
+cfg lang=ru
+shot off-ru
+key down
+key down
+key center
+key soft_right
+expect settings/display
+shot row-ru
+cfg lang=en
+key soft_right
+key soft_right
+key end
+expect home
+status registration=registered network=A_network_with_quite_a_long_name batt=77
+shot home                    # the name gives way
+status registration=searching signal=0
+shot home-searching

@@ -87,7 +87,8 @@ static void drives_activate(fw89_screen *s, unsigned row) {
 		return;
 	int drive = shown[row];
 	if (files_drive_ready(drive)) {
-		files_push_folder(fw89_screen_app(s), files_drive_root(drive));
+		files_push_folder(
+		        fw89_screen_app(s), drive == DRIVE_APPS ? FILES_PACKAGES : files_drive_root(drive));
 		return;
 	}
 	if (drive != DRIVE_CARD) {
