@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
 	unsigned qp = opt(oc, ov, "qp", m4v ? 8 : 30);
 	if (m4v) {
 		work = malloc(enc_m4v_work(w, h));
-		if (enc_m4v_init(work, w, h))
+		if (enc_m4v_init(work, NULL, 0, w, h))
 			return 1;
 		enc_m4v_tune(work, (int)opt(oc, ov, "range", 16), (int)opt(oc, ov, "hpel", 1));
 		size_t n = enc_m4v_config(work, buf);

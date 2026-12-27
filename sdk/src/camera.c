@@ -8,6 +8,7 @@
 #include <fw89/settings.h>
 #include <fw89/system/camera.h>
 #include <platform/camera.h>
+#include <platform/fastmem.h>
 #ifdef FW89_HAS_CAMERA
 #include <stdio.h>
 #include <string.h>
@@ -236,6 +237,7 @@ static struct {
 	int fd, error, sound;
 	unsigned size;
 	void *work;
+	void *fast; /* the MPEG-4 encoder's (platform/fastmem.h), NULL: none */
 	struct enc_rec *r;
 	fw89_capture *mic;
 	struct aacenc *aac;
@@ -355,6 +357,7 @@ static void record_free(void) {
 		fw89_audio_capture_stop(rec.mic);
 	aacenc_close(rec.aac);
 	free(rec.work);
+	fastmem_release(rec.fast);
 	memset(&rec, 0, sizeof(rec));
 }
 
@@ -411,11 +414,15 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 		c.aac = aac_frame;
 		c.aac_ctx = rec.aac;
 	}
+	if (!rec.avi)
+		c.fast = rec.fast = fastmem_claim(&c.fast_size);
 	int ret = enc_rec_begin(&rec.r, &c, rec.work, work_size, FRAGMENT);
 	if (ret) {
 		record_free();
 		return ret;
 	}
+	if (rec.fast)
+		printf("record: encoder data in fast memory\n");
 	rec.on = true;
 	return 0;
 }

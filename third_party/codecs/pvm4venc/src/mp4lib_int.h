@@ -371,6 +371,8 @@ typedef struct tagVideoEncData
     RunLevelBlock RLB[6];       /* Run and Level of coefficients! */
     Short   dataBlock[128];     /* DCT block data before and after quant/dequant*/
 
+    ULong   recMB[6 * 16];      /* FW89: the macroblock's reconstruction (fastcodemb.cpp, storeMB) */
+
     UChar   bitmaprow[8];       /* Need to keep it for ACDCPrediction, 8 bytes for alignment, need only 6 */
     UChar   bitmapcol[6][8];
     UInt    bitmapzz[6][2]; /* for zigzag bitmap */

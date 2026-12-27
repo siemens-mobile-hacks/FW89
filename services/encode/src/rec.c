@@ -118,7 +118,7 @@ int enc_rec_begin(struct enc_rec **out, const struct enc_rec_config *c, void *wo
 		*out = r;
 		return 0;
 	}
-	int ret = enc_m4v_init(r->m4v, c->width, c->height);
+	int ret = enc_m4v_init(r->m4v, c->fast, c->fast_size, c->width, c->height);
 	if (ret)
 		return ret;
 	uint8_t config[ENC_M4V_CONFIG_MAX];

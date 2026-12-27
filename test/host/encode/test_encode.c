@@ -67,11 +67,16 @@ static struct pic picture(const struct siecamera_image *im) {
 struct sink {
 	FILE *f;
 	int fail;
+	size_t at;
+	bool ended;
 };
 
 static int sink(void *ctx, const void *data, size_t n) {
 	struct sink *s = ctx;
-	assert(n && n <= 1024);
+	/* encode.h's promise to the card: on a sector and a cache line, only the last piece short. */
+	assert(n && !s->ended && s->at % ENC_SECTOR == 0 && (uintptr_t)data % ENC_ALIGN == 0);
+	s->ended = n % ENC_SECTOR || n < ENC_PIECE;
+	s->at += n;
 	if (s->fail)
 		return s->fail;
 	return fwrite(data, 1, n, s->f) == n ? 0 : -EIO;
@@ -188,14 +193,14 @@ static void test_jpeg(const char *dir) {
 		void *work = malloc(enc_jpeg_work(&pic.p));
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s.jpg", dir, sizes[i].name);
-		struct sink s = {fopen(path, "wb"), 0};
+		struct sink s = {.f = fopen(path, "wb")};
 		assert(s.f);
 		assert(!enc_jpeg(&pic.p, sizes[i].quality, sink, &s, work));
 		fclose(s.f);
 		snprintf(path, sizeof(path), "%s/%s.ppm", dir, sizes[i].name);
 		write_reference(path, &im);
 		if (!i) {
-			s.fail = -ENOSPC;
+			s = (struct sink){.fail = -ENOSPC};
 			assert(enc_jpeg(&pic.p, 90, sink, &s, work) == -ENOSPC);
 		}
 		free(work);
@@ -236,12 +241,12 @@ static void test_bmp(const char *dir) {
 		pic.p.ctx = &pic;
 		size_t work_size = enc_bmp_work(&pic.p);
 		if (i == 0)
-			assert(work_size == 3 * 1280 + 2 * 3 * 1280);
+			assert(work_size > 3 * 1280 + ENC_PIECE && work_size < 16 * 1024);
 		void *work = malloc(work_size);
 		struct mem m = {malloc(enc_bmp_size(&pic.p)), 0, enc_bmp_size(&pic.p), 0};
 		assert(!enc_bmp(&pic.p, mem_write, &m, work));
 		const uint8_t *f = m.data;
-		assert(m.len == 54 + (size_t)stride * h && m.writes == 1 + h / 2);
+		assert(m.len == 54 + (size_t)stride * h && m.writes <= m.len / ENC_PIECE + 1);
 		assert(f[0] == 'B' && f[1] == 'M' && get32(f + 2) == m.len && get32(f + 10) == 54);
 		assert(get32(f + 14) == 40 && get32(f + 18) == w && get32(f + 22) == h);
 		assert(f[26] == 1 && f[27] == 0 && f[28] == 24 && f[29] == 0 && get32(f + 30) == 0);
@@ -281,7 +286,7 @@ static void test_bmp(const char *dir) {
 		snprintf(path, sizeof(path), "%s/%s-bmp.ppm", dir, sizes[i].name);
 		write_reference(path, &im);
 		if (!i) {
-			struct sink s = {NULL, -ENOSPC};
+			struct sink s = {.fail = -ENOSPC};
 			assert(enc_bmp(&pic.p, sink, &s, work) == -ENOSPC);
 			pic.p.width = 101;
 			assert(enc_bmp(&pic.p, sink, &s, work) == -EINVAL);
@@ -299,12 +304,12 @@ static void test_m4v_sizes(void) {
 	        {16, 16}, {128, 96}, {176, 144}, {320, 240}, {352, 288}, {1024, 64}};
 	for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
 		void *work = malloc(enc_m4v_work(sizes[i][0], sizes[i][1]));
-		assert(work && !enc_m4v_init(work, sizes[i][0], sizes[i][1]));
+		assert(work && !enc_m4v_init(work, NULL, 0, sizes[i][0], sizes[i][1]));
 		free(work);
 	}
 	void *work = malloc(enc_m4v_work(176, 144));
-	assert(work && enc_m4v_init(work, 176, 140) == -EINVAL);
-	assert(enc_m4v_init(work, 368, 288) == -EINVAL); /* more than CIF's 396 macroblocks */
+	assert(work && enc_m4v_init(work, NULL, 0, 176, 140) == -EINVAL);
+	assert(enc_m4v_init(work, NULL, 0, 368, 288) == -EINVAL); /* more than CIF's 396 macroblocks */
 	free(work);
 }
 

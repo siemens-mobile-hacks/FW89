@@ -28,6 +28,7 @@ struct state {
 	unsigned w, h, gap_ms;
 	uint8_t *frame; /* the picture being coded, planar 4:2:0; the reference for enc_m4v_reference */
 	uint8_t *heap, *heap_end;
+	uint8_t *fast, *fast_end;
 	uint32_t last_ms;
 	bool started, force_key;
 };
@@ -50,6 +51,13 @@ void enc_m4v_pv_free(void *p);
 
 void *enc_m4v_pv_malloc(size_t n) {
 	struct state *s = heap_owner;
+	/* What every macroblock works in: its samples, prediction, coefficients and reconstruction. */
+	if (s && (n == sizeof(VideoEncData) || n == sizeof(MacroBlock)) &&
+	        align8(n) <= (size_t)(s->fast_end - s->fast)) {
+		void *p = s->fast;
+		s->fast += align8(n);
+		return p;
+	}
 	if (!s || n > (size_t)(s->heap_end - s->heap) || align8(n) > (size_t)(s->heap_end - s->heap))
 		return NULL;
 	void *p = s->heap;
@@ -84,7 +92,7 @@ size_t enc_m4v_work(unsigned width, unsigned height) {
 	       pv_heap(width, height);
 }
 
-int enc_m4v_init(void *work, unsigned width, unsigned height) {
+int enc_m4v_init(void *work, void *fast, size_t fast_size, unsigned width, unsigned height) {
 	if (!width || !height || width % 16 || height % 16 || (width / 16) * (height / 16) > MAX_MBS)
 		return -EINVAL;
 	struct state *s = get(work);
@@ -94,6 +102,8 @@ int enc_m4v_init(void *work, unsigned width, unsigned height) {
 	s->frame = (uint8_t *)s + align8(sizeof(*s));
 	s->heap = s->frame + align8((size_t)width * height * 3 / 2);
 	s->heap_end = s->heap + pv_heap(width, height);
+	s->fast = fast;
+	s->fast_end = s->fast + (fast ? fast_size : 0);
 	unsigned mbs = (width / 16) * (height / 16);
 	unsigned rate = LEVEL_MBS / mbs > MAX_RATE ? MAX_RATE : LEVEL_MBS / mbs;
 	s->gap_ms = 1000 / rate + 1;

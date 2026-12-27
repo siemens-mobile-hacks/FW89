@@ -26,6 +26,7 @@
 #include <encode/encode.h>
 #include <siecamera.h>
 #include <platform/camera.h>
+#include <platform/fastmem.h>
 #include <platform/paths.h>
 #include <fw89/system/camera.h>
 
@@ -184,8 +185,10 @@ static int bench_video(uint8_t *frame, enum codec codec, unsigned w, unsigned h,
 	size_t work_size = codec == M4V ? enc_m4v_work(w, h) : enc_h264_work(w, h), cap = 64 * 1024;
 	void *work = malloc(work_size);
 	uint8_t *out = malloc(cap), *pair_work = malloc(SIECAMERA_IMAGE_WORK(fw));
+	size_t fast_size = 0;
+	void *fast = codec == M4V ? fastmem_claim(&fast_size) : NULL;
 	int ret = !work || !out || !pair_work ? -ENOMEM
-	          : codec == M4V              ? enc_m4v_init(work, w, h)
+	          : codec == M4V              ? enc_m4v_init(work, fast, fast_size, w, h)
 	                                      : enc_h264_init(work, w, h);
 	uint64_t key_us = 0, p_us = 0, p_worst = 0;
 	unsigned long key_bytes = 0, p_bytes = 0;
@@ -217,6 +220,7 @@ static int bench_video(uint8_t *frame, enum codec codec, unsigned w, unsigned h,
 		        w, h, names[codec], pan ? "pan" : "object", (unsigned long)(key_us / 1000),
 		        key_bytes, (unsigned long)(p_us / 1000 / (frames - 1)),
 		        (unsigned long)(p_worst / 1000), p_bytes / (frames - 1), (unsigned long)work_size);
+	fastmem_release(fast);
 	free(work);
 	free(out);
 	free(pair_work);
@@ -367,26 +371,19 @@ static int bench_cmd(int argc, char *argv[]) {
 		struct reader r;
 		reader_init(
 		        &r, frame, g.width, g.height, s->half, s->x, s->y, s->width, s->height, pair_work);
-		const struct siecamera_image im = r.im;
 		size_t work_size = enc_jpeg_work(&r.p), bytes = 0;
 		void *work = malloc(work_size);
 		uint64_t start = now_us();
 		ret = work && pair_work ? enc_jpeg_exif(&r.p, 80, &exif, count, &bytes, work) : -ENOMEM;
 		uint64_t jpeg = now_us() - start;
 		free(work);
-		free(pair_work);
-		/* BMP: the same strip conversion, rows to BGR. */
-		uint8_t *rows = malloc(3u * s->width + SIECAMERA_IMAGE_WORK(g.width) + 6u * s->width);
+		work = malloc(enc_bmp_work(&r.p));
 		start = now_us();
-		for (unsigned p = 0; rows && p < s->height / 2u; p++) {
-			uint8_t *y0 = rows, *y1 = y0 + s->width, *cb = y1 + s->width, *cr = cb + s->width / 2;
-			uint8_t *scratch = cr + s->width / 2, *bgr = scratch + SIECAMERA_IMAGE_WORK(g.width);
-			siecamera_image_pair(&im, p, y0, y1, cb, cr, scratch);
-			siecamera_bgr_row(y0, cb, cr, s->width, bgr);
-			siecamera_bgr_row(y1, cb, cr, s->width, bgr + 3 * s->width);
-		}
+		if (!ret)
+			ret = work ? enc_bmp(&r.p, count, &(size_t){0}, work) : -ENOMEM;
 		uint64_t bmp = now_us() - start;
-		free(rows);
+		free(work);
+		free(pair_work);
 		printf("camera-bench: %ux%u from %ux%u: JPEG q80 %lu ms %lu bytes (work %lu), BMP %lu ms, "
 		       "frame %lu bytes\n",
 		        s->width, s->height, g.width, g.height, (unsigned long)(jpeg / 1000),

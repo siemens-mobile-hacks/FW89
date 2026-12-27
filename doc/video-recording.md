@@ -43,10 +43,14 @@ comparison.
 ## Encoding
 
 - **MPEG-4** (`services/encode/src/m4v.c`) drives PacketVideo's encoder
-  (`third_party/codecs/pvm4venc`, Apache-2.0, unchanged): a constant quantiser (8 at 176 × 144, 6 at
+  (`third_party/codecs/pvm4venc`, Apache-2.0): a constant quantiser (8 at 176 × 144, 6 at
   320 × 240), half-pel search, AC prediction, one motion vector a macroblock, no resync markers, no
   scene detection, no frame skipping. It needs 216 or 496 KB of work memory, all taken when it
-  starts.
+  starts. What every macroblock works in (7.6 KB) goes to the CPU's fast memory
+  (`platform/fastmem.h`) unless a video player has it; `record: encoder data in fast memory` in the
+  log says so. In a model of the phone's CPU
+  ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)) a 320 × 240 picture then takes
+  about 40 ms to code, 50 without the fast memory. The emulator shows no difference.
 - When a picture doesn't fit its buffer it is coded again at a higher quantiser, as a key frame,
   because the encoder's reference may hold the failed picture. A JPEG that doesn't fit is coded
   again at half the quality, down to 10.

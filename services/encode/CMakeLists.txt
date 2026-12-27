@@ -28,6 +28,8 @@ target_link_libraries(fw89_encode PRIVATE fw89_codec_pvm4venc)
 set_source_files_properties(src/m4v.c PROPERTIES INCLUDE_DIRECTORIES
 	"${_root}/third_party/codecs/pvm4venc/src")
 target_link_libraries(fw89_codec_pvm4venc INTERFACE fw89_encode)
+# For speed, as the codecs, in debug images too.
+target_compile_options(fw89_encode PRIVATE ${FW89_CODEC_FLAGS})
 set_target_properties(fw89_encode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 # minih264e (CC0, third_party/minih264) is compiled inside h264.c.
 target_include_directories(fw89_encode PRIVATE "${FW89_ROOT}/third_party/minih264")

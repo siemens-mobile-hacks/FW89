@@ -21,6 +21,26 @@
 #include "dct.h"
 #include "m4venc_oscl.h"
 
+/* FW89: the ARM926 takes a line into its cache on a read only, and a word stored to memory that
+   isn't there costs more than four in one stm. So a macroblock is reconstructed in recMB,
+   luma 16 bytes a row, then Cb and Cr 8 bytes a row, and stored from there. */
+static inline void storeMB(const ULong *made, Vop *vop, Int offset, Int offsetc)
+{
+    struct row16 { ULong w[4]; };
+    struct row8 { ULong w[2]; };
+    Int lx = vop->pitch;
+    UChar *rec = vop->yChan + offset;
+    for (Int i = 0; i < 16; i++, rec += lx, made += 4)
+        *(struct row16*)rec = *(const struct row16*)made;
+    lx >>= 1;
+    for (Int c = 0; c < 2; c++)
+    {
+        rec = (c ? vop->vChan : vop->uChan) + offsetc;
+        for (Int i = 0; i < 8; i++, rec += lx, made += 2)
+            *(struct row8*)rec = *(const struct row8*)made;
+    }
+}
+
 /* ======================================================================== */
 /*  Function : CodeMB_H263( )                                               */
 /*  Date     : 8/15/2001                                                    */
@@ -77,6 +97,7 @@ PV_STATUS CodeMB_H263(VideoEncData *video, approxDCT *function, Int QP, Int ncoe
     Int lx = currVop->pitch;
     Int width = currVop->width;
     UChar *rec, *input, *pred;
+    ULong *made = video->recMB; /* FW89: storeMB */
     Int offset = QP >> 5;  /* QP is combined offset and QP */
     Int offsetc = (offset >> 2) + (ind_x << 2); /* offset for chrom */
     /*****************************/
@@ -126,7 +147,6 @@ PV_STATUS CodeMB_H263(VideoEncData *video, approxDCT *function, Int QP, Int ncoe
         DctTh1 = (Int)(16 * QP);  //9*QP;
     }
 
-    rec = currVop->yChan + offset;
     input = inputFrame->yChan + offset;
     if (lx != width) input -= (ind_y << 9);  /* non-padded offset */
 
@@ -143,22 +163,18 @@ PV_STATUS CodeMB_H263(VideoEncData *video, approxDCT *function, Int QP, Int ncoe
             sad = video->mot[mbnum][k+1].sad;
             if (k&1)
             {
-                rec += 8;
                 input += 8;
             }
             else if (k == 2)
             {
                 dctMode = ((width << 3) - 8);
                 input += dctMode;
-                dctMode = ((lx << 3) - 8);
-                rec += dctMode;
             }
         }
         else
         {
             if (k == 4)
             {
-                rec = currVop->uChan + offsetc;
                 input = inputFrame->uChan + offsetc;
                 if (lx != width) input -= (ind_y << 7);
                 lx >>= 1;
@@ -179,7 +195,6 @@ PV_STATUS CodeMB_H263(VideoEncData *video, approxDCT *function, Int QP, Int ncoe
             }
             else
             {
-                rec = currVop->vChan + offsetc;
                 input = inputFrame->vChan + offsetc;
                 if (lx != width) input -= (ind_y << 7);
                 if (intra)
@@ -233,7 +248,9 @@ PV_STATUS CodeMB_H263(VideoEncData *video, approxDCT *function, Int QP, Int ncoe
             CBP |= (*BlockQuantDequantH263)(dataBlock, output, &QuantParam,
                                             bitmapcol, bitmaprow + k, bitmapzz, dctMode, k, dc_scaler, shortHeader);
         }
-        BlockIDCTMotionComp(dataBlock, bitmapcol, bitmaprow[k], dctMode, rec, pred, (lx << 1) | intra);
+        /* FW89: into made, not the picture */
+        rec = (UChar*)made + (k < 4 ? ((k & 1) << 3) + ((k >> 1) << 7) : k << 6);
+        BlockIDCTMotionComp(dataBlock, bitmapcol, bitmaprow[k], dctMode, rec, pred, ((k < 4 ? 16 : 8) << 1) | intra);
         output += 64;
         if (!(k&1))
         {
@@ -244,6 +261,8 @@ PV_STATUS CodeMB_H263(VideoEncData *video, approxDCT *function, Int QP, Int ncoe
             pred += 120;
         }
     }
+
+    storeMB(made, currVop, offset, offsetc);
 
     video->headerInfo.CBP[mbnum] = CBP; /*  5/18/2001 */
     return PV_SUCCESS;
