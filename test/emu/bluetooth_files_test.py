@@ -237,6 +237,17 @@ class PC(Nap):
         while not self.encrypted and not self.pin_request:
             self.pump()
         sdp = self.channel(1, 64)
+        if audio == 'speaker':
+            self.send(sdp, bytes.fromhex('060001000f 350319110b ffff 35050a0000ffff 00'))
+            assert bytes.fromhex('190019090102') in self.recv(64)
+            self.av = self.channel(25, 65)
+            self.send(self.av, bytes.fromhex('0001'))
+            assert self.recv(65) == bytes.fromhex('02010408')
+            self.send(self.av, bytes.fromhex('100c04'))
+            assert self.recv(65) == bytes.fromhex('120c0100070600003fff0235')
+            self.send(self.av, bytes.fromhex('2003040c01000706000022150235'))
+            assert self.recv(65) == bytes.fromhex('2203')
+            return
         if audio:
             self.send(sdp, bytes.fromhex('060001000f 350319110a ffff 35050a0000ffff 00'))
             assert bytes.fromhex('190019090102') in self.recv(64)
@@ -849,6 +860,76 @@ def incoming_pair(phone, keys, pc, address, connect):
     print('PASS switch from pairing to read-only files without another PIN')
 
 
+def play_to_phone(phone, pc):
+    def serial(cmd, expect):
+        assert emu_ok('serial', phone.name, '--send', 'fw89 ' + cmd + '\r',
+                      '--expect', expect, '--timeout', 12), cmd
+
+    def signal(cmd):
+        pc.send(pc.av, bytes.fromhex(cmd))
+        assert pc.recv(65) == bytes([int(cmd[:2], 16) | 2, int(cmd[2:4], 16)])
+
+    signal('000604')
+    media = pc.channel(25, 66)
+    serial('audio keep-uart', 'audio: keep-uart')
+    serial('audio vol 16', 'audio: vol 0')
+    seq = 0
+    wired = 'music-set' if phone.board == 's75' else 'music-cable'
+    for plug, hz in [(None, 750), ('headset-stereo', 1000), (wired, 1250)]:
+        if plug:
+            assert emu_ok('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
+                          'accessory', plug)
+            emu.phone_sleep(phone.name, .7)
+            emu_ok('serial', phone.name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
+        raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                                       f'sine=frequency={hz}:sample_rate=44100:duration=2',
+                                       '-ac', '2', '-b:a', '300k', '-f', 'sbc', '-'])
+        size = 12 + 2 * raw[2]
+        assert raw[:2] == b'\x9c\xb9' and 2 <= raw[2] <= 53 and len(raw) % size == 0
+        signal('100704')
+        route = 'headset' if plug else 'speaker'
+        # Query playback mid-stream without interrupting the sender.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            clock = emu.PhoneClock(phone.name)
+            for i in range(0, len(raw) // size - 4, 5):
+                # Pace five-frame packets by the phone's STM. Drain HCI completion events.
+                while (delay := i * 128 / 44100 - clock.elapsed()) > 0:
+                    time.sleep(delay)
+                while select.select([pc.sock], [], [], 0)[0]:
+                    assert pc.pump() is None
+                hdr = struct.pack('>BBHIIB', 0x80, 96, seq, seq * 640, 1, 5)
+                pc.send(media, hdr + raw[i * size:(i + 5) * size])
+                seq += 1
+                if i == 300:
+                    status = pool.submit(serial, 'audio status', 'audio: status state=playing .*output=' + route)
+            status.result()
+        signal('200904')
+        emu.phone_sleep(phone.name, .8)
+        serial('audio status', 'audio: status state=stopped')
+        print('PASS speaker route', plug or 'loudspeaker', hz)
+        if plug == 'headset-stereo':
+            assert emu_ok('mon', phone.name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
+                          'accessory', 'none')
+            emu.phone_sleep(phone.name, .7)
+    signal('300804')
+    pc.drop_link()
+
+
+def check_speaker_wav(name):
+    import numpy as np
+    from audio import read_wav
+    rate, pcm = read_wav(ROOT / 'build/run' / name / 'audio.wav')
+    # At least 1.5 seconds at each pitch, ignoring route changes and UI clicks.
+    window = rate // 10
+    chunks = pcm[:len(pcm) // window * window].reshape(-1, window, pcm.shape[1])
+    spectrum = np.abs(np.fft.rfft(chunks, axis=1)).max(axis=2)
+    peak = spectrum.argmax(axis=1) * rate / window
+    for hz in (750, 1000, 1250):
+        count = np.count_nonzero((np.abs(peak - hz) < 15) & (spectrum.max(axis=1) > .01))
+        assert count >= 15, (hz, count)
+        print('PASS speaker WAV', hz, 'Hz', count * 100, 'ms')
+
+
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
              music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, midi=False,
              data=None):
@@ -948,6 +1029,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             # Hold the discovery reply. The menu and Connect must remain usable.
             pc.accept_channel(1, 65)
             assert pc.encrypted and pc.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
+        elif audio == 'speaker':
+            pc.profiles(bytes.fromhex('350a 3508 090001 350319110a'))
         elif mode != 6:
             pc.profiles(bytes.fromhex('3500'))
         if not gamepad:
@@ -958,7 +1041,9 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert emu_ok('shot', phone.name, phone.log.parent / 'services.png')
             keys('down', 'center')
             assert emu_ok('shot', phone.name, phone.log.parent / 'modes.png')
-            index = 2 if network == 'reverse' else 1 if network else 4 if gamepad else 5 if audio else 0
+            index = 2 if network == 'reverse' else 1 if network else 4 if gamepad else 0
+            if audio and audio != 'speaker':
+                index = 5
             keys(*(['down'] * index), 'center')
             if mode == 1:
                 assert emu_ok('shot', phone.name, phone.log.parent / 'permissions.png')
@@ -989,6 +1074,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             pc.headphones(audio == 'headphones-aac')
         else:
             pc.connect(address, network, reconnect, gamepad, audio)
+            if audio == 'speaker':
+                return play_to_phone(phone, pc)
         assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         emu.phone_sleep(phone.name, 1)
         assert emu_ok('shot', phone.name, phone.log.parent / 'active.png')
@@ -1325,7 +1412,7 @@ def main():
     parser.add_argument('--name', default='bt-next-files')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--network', choices=['local', 'reverse'])
-    parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
+    parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac', 'speaker'])
     parser.add_argument('--midi', action='store_true', help='play the 440 Hz tone from a MIDI file')
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--music-card', type=Path, help='headphones: card image with one music file at root')
@@ -1389,7 +1476,7 @@ def main():
             (data / 'tone.mid').write_bytes(bytes.fromhex(
                 '4d546864 00000006 0000 0001 0030 4d54726b 00000010 '
                 '00 c0 49 00 90 45 64 f800 80 45 00 00 ff 2f 00'))
-        elif args.audio and not args.music_card:
+        elif args.audio and args.audio != 'speaker' and not args.music_card:
             # Keep audio playing through the headset controls and codec switch after capture.
             extra = 30 if args.sustained or args.audio.startswith('headphones') else 3
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
@@ -1411,6 +1498,8 @@ def main():
                 command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
             device = 'siemens-' + args.board
             card = ['--sdcard', args.music_card.resolve()] if args.music_card else []
+            if args.audio == 'speaker':
+                card.append('--wav')
             if args.incoming == 'inbox':
                 empty = Path(tmp) / 'card'
                 empty.mkdir()
@@ -1441,6 +1530,8 @@ def main():
                 raise
             finally:
                 emu_ok('stop', args.name)
+            if args.audio == 'speaker':
+                check_speaker_wav(args.name)
 
 
 if __name__ == '__main__':

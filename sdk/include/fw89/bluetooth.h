@@ -60,7 +60,7 @@ int fw89_bluetooth_connect(const char *address, const char *pin);
 /* Authorize a device for five minutes, or initiate an outgoing headset connection. */
 enum fw89_bt_share {
 	FW89_BT_BROWSE = 1, FW89_BT_WRITE, FW89_BT_LOCAL, FW89_BT_REVERSE, FW89_BT_GAMEPAD, FW89_BT_AUDIO,
-	FW89_BT_HEADPHONES
+	FW89_BT_HEADPHONES, FW89_BT_SPEAKER = 12
 };
 int fw89_bluetooth_share(const char *address, const char *pin, unsigned mode);
 int fw89_bluetooth_disconnect(void);
@@ -79,7 +79,7 @@ int fw89_bluetooth_gamepad(int x, int y, unsigned buttons);
  * capacity is the total buffer size in bytes. */
 unsigned fw89_bluetooth_bonds(char *out, unsigned capacity);
 
-/* Additional reported capabilities outside the eight selectable profiles. */
+/* Additional reported capabilities outside the selectable profiles. */
 #define FW89_BT_HAS_PUSH (1u << 8)
 #define FW89_BT_NO_PUSH (1u << 9)
 
@@ -131,7 +131,7 @@ int fw89_bluetooth_local(char name[64], const char *set, int visible);
  * choices it takes, as a mask of 1 << choice (SDK 0.89). */
 int fw89_bluetooth_options(const char *address, int codec);
 
-/* -1 reads the selected mode. A mode from JOIN through HEADPHONES saves
+/* -1 reads the selected mode. A selectable mode (including SPEAKER) saves
  * it without connecting. Returns the mode, PAIR_ONLY if unset, or -errno. */
 int fw89_bluetooth_mode(const char *address, int mode);
 

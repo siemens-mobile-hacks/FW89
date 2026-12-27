@@ -844,13 +844,6 @@ static bool pend_reserve(struct video *v, size_t more) {
 	return true;
 }
 
-static void put_le32(uint8_t *p, uint32_t x) {
-	p[0] = (uint8_t)x;
-	p[1] = (uint8_t)(x >> 8);
-	p[2] = (uint8_t)(x >> 16);
-	p[3] = (uint8_t)(x >> 24);
-}
-
 /* Headers for feeds that need them. */
 static size_t audio_preamble(struct video *v, uint8_t h[44]) {
 	if (v->a.kind == A_AMR) {
@@ -871,25 +864,7 @@ static size_t audio_preamble(struct video *v, uint8_t h[44]) {
 	}
 	if (v->a.kind != A_PCM)
 		return 0;
-	uint32_t rate = v->a.rate;
-	uint16_t ch = v->a.ch;
-
-	memcpy(h, "RIFF", 4);
-	put_le32(h + 4, 0xFFFFFFF0u);
-	memcpy(h + 8, "WAVEfmt ", 8);
-	put_le32(h + 16, 16);
-	h[20] = 1;
-	h[21] = 0;
-	h[22] = (uint8_t)ch;
-	h[23] = 0;
-	put_le32(h + 24, rate);
-	put_le32(h + 28, rate * ch * 2);
-	h[32] = (uint8_t)(ch * 2);
-	h[33] = 0;
-	h[34] = 16;
-	h[35] = 0;
-	memcpy(h + 36, "data", 4);
-	put_le32(h + 40, 0xFFFFFFD0u);
+	audiod_feed_pcm_header(h, v->a.rate, v->a.ch);
 	return 44;
 }
 

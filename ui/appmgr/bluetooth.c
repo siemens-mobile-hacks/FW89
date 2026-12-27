@@ -17,12 +17,12 @@ static char completed[18], completed_name[64];
 
 static const char *const modes[] = {
 	"ui.bt_receive", "settings.bt_allow_read", "settings.bt_allow_write", "settings.bt_local_name",
-	"settings.bt_reverse_name", "settings.bt_pad", "settings.bt_audio_name"
+	"settings.bt_reverse_name", "settings.bt_pad", "settings.bt_audio_name", "settings.bt_speaker_name"
 };
 
 /* The bluetooth_answer mode of entry I of modes[]. */
 static unsigned allowed(unsigned i) {
-	return i ? BT_BROWSE + i - 1 : BT_RECEIVE;
+	return i == BT_AUDIO + 1 ? BT_SPEAKER : i ? BT_BROWSE + i - 1 : BT_RECEIVE;
 }
 
 static void build(fw89_screen *s) {

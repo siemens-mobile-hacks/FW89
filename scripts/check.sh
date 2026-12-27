@@ -858,6 +858,9 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
+	if bt_opted bluetooth-speaker; then
+		emu_test bluetooth-speaker 'el71 s75' '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio speaker
+	fi
 	if bt_opted bluetooth-midi; then
 		emu_test bluetooth-midi el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio headphones-sbc --midi
 	fi

@@ -1790,6 +1790,12 @@ static void inbox_test(void) {
 			languages += !memcmp(out + at, english, sizeof(english));
 		assert(records && languages == records && (int)end + 1 == n);
 	}
+	ask[9] = 0x0b;
+	assert(bt_sdp(ask, sizeof(ask), out, 640, BT_SPEAKER) > 60);
+	assert(bt_sdp(ask, sizeof(ask), out, 640, BT_AUDIO) == 11);
+	ask[9] = 0x0a;
+	assert(bt_sdp(ask, sizeof(ask), out, 640, BT_SPEAKER) == 11);
+	ask[9] = 5;
 	/* Remote control: a target with the player's keys and a controller for the headset's volume, each
 	 * AVRCP 1.4 over AVCTP 1.3. */
 	static const uint8_t classes[] = {0x0c, 0x0e, 0x0f}, records_of[] = {1, 2, 1};
@@ -1919,6 +1925,8 @@ int main(void) {
 	                  0x19,0x11,0x0b, 0x19,0x11,0x15};
 	assert(bt_sdp_profiles(attributes, sizeof(attributes)) == (1 | (1 << BT_HEADPHONES) | (1 << BT_AUDIO) |
 	                                               (1 << BT_LOCAL) | (1 << BT_REVERSE)));
+	attributes[15] = 0x0a;
+	assert(bt_sdp_profiles(attributes, sizeof(attributes)) & (1 << BT_SPEAKER));
 	for (unsigned i = 0; i < sizeof(attributes); i++)
 		assert(bt_sdp_profiles(attributes, i) == -EPROTO);
 	assert(!bt_sdp_profiles((uint8_t[]){0x36,0,0}, 3));
@@ -2302,6 +2310,11 @@ int main(void) {
 	assert(!fw89_bluetooth_disconnect());
 	wait_link(FW89_BT_DISCONNECTED);
 	/* Outgoing reconnect preferences don't block the host's selected mode. */
+	assert(fw89_bluetooth_mode(peer, FW89_BT_SPEAKER) == BT_SPEAKER);
+	bluetooth_shutdown();
+	bluetooth_restore();
+	wait_for(FW89_BT_READY);
+	assert(fw89_bluetooth_mode(peer, -1) == BT_SPEAKER);
 	assert(fw89_bluetooth_mode(peer, BT_WRITE) == BT_WRITE);
 	wait_link(FW89_BT_DISCONNECTED);
 	assert(!fw89_bluetooth_preferences(peer, 0, NULL, NULL, NULL, NULL, 0));

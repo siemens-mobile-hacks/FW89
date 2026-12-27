@@ -19,7 +19,7 @@ struct bt_device {
 };
 
 enum bt_profile {
-	BT_JOIN, BT_BROWSE, BT_WRITE, BT_LOCAL, BT_REVERSE, BT_GAMEPAD, BT_AUDIO, BT_HEADPHONES
+	BT_JOIN, BT_BROWSE, BT_WRITE, BT_LOCAL, BT_REVERSE, BT_GAMEPAD, BT_AUDIO, BT_HEADPHONES, BT_SPEAKER = 12
 };
 
 enum bt_ssh_action {
@@ -88,7 +88,7 @@ unsigned bluetooth_bonds(char *out, unsigned capacity);
 /* Answers an incoming connection: it may send files this once, nothing else. */
 #define BT_RECEIVE 11
 
-/* Additional reported capabilities outside the eight selectable profiles. */
+/* Additional reported capabilities outside the selectable profiles. */
 #define BT_HAS_PUSH (1u << 8)
 #define BT_NO_PUSH (1u << 9)
 

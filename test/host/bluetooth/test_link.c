@@ -4,6 +4,8 @@
 
 #include "inbox.h"
 #include <assert.h>
+#include <sbc.h>
+#include <bluetooth/audio.h>
 #include <obex/packet.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -399,7 +401,107 @@ static void test_encryption_pause(void) {
 	free(l);
 }
 
+static unsigned samples, ends, output_rate = 44100;
+static int output_error;
+
+static int play(unsigned rate, const int16_t *pcm, size_t frames) {
+	if (!rate) {
+		assert(!pcm && !frames);
+		ends++;
+		return 0;
+	}
+	assert(rate == output_rate && frames == 128);
+	if (output_error)
+		return output_error;
+	for (unsigned i = 0; i < frames; i++)
+		samples += pcm[2 * i] != pcm[2 * i + 1];
+	return 0;
+}
+
+static void test_speaker(void) {
+	struct link *l = online(BT_SPEAKER);
+	bt_speaker_handler(play);
+	open_channel(l, 0x19, 0x50, 1);
+	uint8_t out[20], cfg[] = {0x10, 3, 4, 12, 1, 0, 7, 6, 0, 0, 0x22, 0x15, 2, 53};
+	assert(speaker_command((uint8_t[]){0, 1}, 2, out, false) == 4 && out[3] == 8);
+	cfg[10] = 0x32; /* ambiguous sampling rate */
+	assert(speaker_command(cfg, sizeof(cfg), out, false) == 4 && out[0] == 0x13);
+	cfg[10] = 0x22;
+	assert(!channel_data(l, CID + 1, cfg, sizeof(cfg)) && l->control_size == 2);
+	flush(l);
+	assert(!channel_data(l, CID + 1, (uint8_t[]){0x20, 6, 4}, 3));
+	flush(l);
+	assert(speaker_open() && speaker_rate() == 44100 && !bt_audio_rate());
+	uint8_t start[] = {0x30, 7, 4};
+	assert(speaker_command(start, 3, out, false) == 4);
+	open_channel(l, 0x19, 0x51, 2);
+	assert(!channel_data(l, CID + 1, start, 3) && request.served && l->streaming);
+	flush(l);
+
+	int16_t pcm[256];
+	for (unsigned i = 0; i < 128; i++) {
+		pcm[2 * i] = (i % 16) * 1000;
+		pcm[2 * i + 1] = 0;
+	}
+	struct sbc_frame f = {.freq = SBC_FREQ_44K1, .mode = SBC_MODE_STEREO,
+	                      .nblocks = 16, .nsubbands = 8, .bitpool = 47};
+	sbc_t encoder;
+	sbc_reset(&encoder);
+	uint8_t packet[512] = {0x80, 96, [12] = 2};
+	unsigned size = sbc_get_frame_size(&f), len = 13 + 2 * size;
+	for (unsigned i = 0; i < 2; i++)
+		assert(!sbc_encode(&encoder, pcm, 2, pcm + 1, 2, &f, packet + 13 + i * size, size));
+	for (unsigned n = 0; n < len; n++)
+		assert(!channel_data(l, CID + 2, packet, n));
+	packet[12] |= 0x80;
+	assert(!channel_data(l, CID + 2, packet, len));
+	packet[12] = 2;
+	packet[16] ^= 1; /* CRC */
+	assert(!channel_data(l, CID + 2, packet, len));
+	packet[16] ^= 1;
+	assert(!samples);
+	assert(!channel_data(l, CID + 2, packet, len) && samples > 128);
+	unsigned before = samples;
+	assert(!channel_data(l, CID + 1, (uint8_t[]){0x40, 9, 4}, 3));
+	flush(l);
+	assert(!channel_data(l, CID + 2, packet, len) && samples == before && ends == 1 && !l->streaming);
+	assert(!channel_data(l, CID + 1, start, 3));
+	flush(l);
+	assert(!channel_data(l, CID + 2, packet, len) && samples > before);
+	/* The sender pauses and reconfigures the same transport for joint stereo. */
+	assert(!channel_data(l, CID + 1, (uint8_t[]){0x50, 9, 4}, 3));
+	flush(l);
+	uint8_t change[] = {0x60, 5, 4, 7, 6, 0, 0, 0x11, 0x15, 2, 53};
+	assert(!channel_data(l, CID + 1, change, sizeof(change)) && l->control_size == 2);
+	flush(l);
+	output_rate = 48000;
+	assert(!channel_data(l, CID + 1, start, 3) && speaker_rate() == output_rate);
+	flush(l);
+	before = samples;
+	assert(!channel_data(l, CID + 2, packet, len) && samples == before);
+	f.freq = SBC_FREQ_48K;
+	f.mode = SBC_MODE_JOINT_STEREO;
+	size = sbc_get_frame_size(&f);
+	sbc_reset(&encoder);
+	packet[12] = 1;
+	assert(!sbc_encode(&encoder, pcm, 2, pcm + 1, 2, &f, packet + 13, size));
+	assert(!channel_data(l, CID + 2, packet, 13 + size) && samples > before);
+	l->traffic_at = tick() - SNIFF_AFTER_MS;
+	assert(!keep_awake(l) && !l->streaming && ends == 3);
+	assert(!channel_data(l, CID + 2, packet, 13 + size) && l->streaming);
+	output_error = -EPIPE;
+	assert(!channel_data(l, CID + 2, packet, 13 + size) && !l->streaming && ends == 4);
+	output_error = 0;
+	assert(!channel_data(l, CID + 2, packet, 13 + size) && !l->streaming);
+	assert(!channel_data(l, CID + 1, start, 3));
+	flush(l);
+	close_channel(l, 0x51, 2);
+	assert(!speaker_open() && !speaker_rate() && ends == 5);
+	free(l);
+}
+
 int main(void) {
+	test_speaker();
 	test_completions();
 	test_encryption_pause();
 	test_summary();

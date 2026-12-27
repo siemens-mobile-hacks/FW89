@@ -200,7 +200,8 @@ the hashes being the detected board's (its descriptor), so one image serves the 
   is the stock's, the order between PMIC and DSP can differ by a few hundred microseconds. No trace
   shows a dependency on it, which isn't proof.
 - ExtLSMic: no client, the request goes on at once, as on the stock without a car kit or Mobile
-  Music Set (facts 52, 56–59; FW89 supports neither accessory). The bit 2 vote: CAPCOM1 CC5 on
+  Music Set (facts 52, 56–59; FW89 routes stereo to the S75 set without a separate
+  amplifier client, [accessory.md](accessory.md#s75-mobile-music-set-ims-700)). The bit 2 vote: CAPCOM1 CC5 on
   PM_RINGIN started at its rest period and stopped again (`hal/ringin.h`, facts 51, 63).
 - The gain per step that audiod's dB curve uses comes from an e14 request run without side
   effects (the last write to 50 or 53).
