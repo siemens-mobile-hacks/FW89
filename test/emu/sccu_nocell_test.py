@@ -17,7 +17,7 @@ nothing. The right code back is the cell in reach.
   3. cell: the next search finds it, and the phone sleeps between its paging blocks.
 The time is the trace's: the phone's STM stands still in a sleep.
 
-  test/emu/sccu_nocell_test.py --board el71|e71|s75|s68 [--sim virtual|none|pin] [--name N]
+  test/emu/sccu_nocell_test.py --board el71|e71|s75|s68|c81 [--sim virtual|none|pin] [--name N]
       [--no-build]
 """
 import argparse
@@ -249,7 +249,7 @@ def check(a):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     parser.add_argument('--sim', default='virtual', choices=list(SIM),
                         help='a SIM, none, or one that waits for its PIN')
     parser.add_argument('--name')

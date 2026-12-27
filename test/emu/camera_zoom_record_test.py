@@ -72,7 +72,7 @@ def sensor_windows(board):
     out = []
     for n in range(ci.CLIP_FRAMES):
         window = ci.sensor_yuv(ci.sensor(ci.mosaic_frame(n)))[32:992].astype(np.float32)
-        out.append(ci.box(window, 320, 240) if board == 's75' else window)
+        out.append(ci.box(window, 320, 240) if board in ('s75', 'c81') else window)
     return out
 
 
@@ -144,7 +144,7 @@ def check_file(path, matcher, board):
         raise ValueError(f'{path.name}: clip frames {np.ptp(off):.2f} off the pictures\' times')
     length, hz = sound(path)
     # The emulated S75 has no microphone (doc/emu-gaps/2026-12-06-microphone-input-silent.md).
-    if (board != 's75' and abs(hz - 1000) > 30) or \
+    if (board not in ('s75', 'c81') and abs(hz - 1000) > 30) or \
             not -SOUND_SLACK < length - times[-1] < SOUND_SLACK + longest(path, times):
         raise ValueError(f'{path.name}: {length:.2f} s of sound at {hz:.0f} Hz, pictures to '
                          f'{times[-1]:.2f} s')
@@ -203,7 +203,7 @@ KEYS = [
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', default='el71', choices=['el71', 'e71', 's75'])
+    p.add_argument('--board', default='el71', choices=['el71', 'e71', 's75', 'c81', 'c81'])
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--name', default='camera-zoom-record')
     a = p.parse_args()

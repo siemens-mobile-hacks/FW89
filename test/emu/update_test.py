@@ -20,7 +20,7 @@ Each checks the flash file afterwards: the update is there, only blocks that dif
 and the kept regions and everything else outside /data and EXIT are untouched. Screenshots of the
 dialog and of the updater's screen are left in build/check/update-<board>-<case>/.
 
-  test/emu/update_test.py --board el71|e71|s75|s68|s66|s65 --case CASE [--name NAME] [--no-build]
+  test/emu/update_test.py --board el71|e71|s75|s68|c81|s66|s65 --case CASE [--name NAME] [--no-build]
 """
 import argparse
 import os
@@ -342,7 +342,7 @@ class Test:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68', *SGOLD))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 'c81', 's68', 'c81', *SGOLD))
     p.add_argument('--case', required=True,
                    choices=('card', 'cut', 'data', 'disk', 'dyb', 'ram-card', 'ram-data', 'refused'))
     p.add_argument('--name')

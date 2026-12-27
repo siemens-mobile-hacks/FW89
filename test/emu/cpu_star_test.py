@@ -8,7 +8,7 @@ On a copy of the board's fullflash with FW89 installed, three boots of the same 
      104 MHz this boot", then the cap at 104 MHz; the held * is no key press until released;
   3. no key: the saved 208 MHz again.
 
-  test/emu/cpu_star_test.py --board s66|s65|el71|s75|s68 --name N [--base FULLFLASH] [--no-build]
+  test/emu/cpu_star_test.py --board s66|s65|el71|s75|s68|c81 --name N [--base FULLFLASH] [--no-build]
 """
 import argparse
 import os
@@ -59,7 +59,7 @@ def boot(name, board, flash, star=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--board', choices=[*SGOLD, 'el71', 's75', 's68'], required=True)
+    p.add_argument('--board', choices=[*SGOLD, 'el71', 's75', 's68', 'c81'], required=True)
     p.add_argument('--name', required=True)
     p.add_argument('--base', type=Path, help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--no-build', action='store_true')

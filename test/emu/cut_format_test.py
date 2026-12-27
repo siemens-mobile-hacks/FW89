@@ -200,7 +200,7 @@ def second_start(name, board, log):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's66'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's66'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: cut-format-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

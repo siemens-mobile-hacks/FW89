@@ -270,8 +270,8 @@ def shot_settled(name, out, golden, update, timeout=20):
 
 
 def host_golden(board, path, name):
-    """The host tests' golden of the same step, or None. The S68 has the S75's screen."""
-    golden = ROOT / 'test/host/ui/goldens' / {'s68': 's75'}.get(board, board) / name
+    """The host tests' golden of the same step, or None. The S68 and C81 have the S75's screen."""
+    golden = ROOT / 'test/host/ui/goldens' / {'s68': 's75', 'c81': 's75'}.get(board, board) / name
     return golden if path.parent.name == 'ui' and golden.exists() else None
 
 
@@ -452,7 +452,7 @@ def check(a, base, trace_io=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--walk', action='append', type=lambda s: Path(s).resolve(),
                    help='walk file, may be repeated (default: test/ui/shell.walk)')

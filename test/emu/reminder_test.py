@@ -104,7 +104,7 @@ CASES = [case_off, case_close, case_snooze, case_on]
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name (default: reminder-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

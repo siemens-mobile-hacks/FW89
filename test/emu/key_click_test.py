@@ -7,7 +7,7 @@ AMPLIFIER_GAIN_2 (0x44) = 0x62, TONE_CONTROL (0x46) = 0x67 and MONO_CONTROL (0x4
 over its routing. With key clicks off nothing is written. The writes are read from the emulator's
 PMIC trace; the sound itself is not judged.
 
-  test/emu/key_click_test.py --board e71|el71|s68|s75 [--base FULLFLASH] [--name N] [--no-build]
+  test/emu/key_click_test.py --board e71|el71|s68|s75|c81 [--base FULLFLASH] [--name N] [--no-build]
 """
 import argparse
 import os
@@ -114,7 +114,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['e71', 'el71', 's68', 's75'])
+    p.add_argument('--board', required=True, choices=['e71', 'el71', 's68', 's75', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: key-click-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

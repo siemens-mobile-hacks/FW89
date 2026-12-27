@@ -14,7 +14,7 @@ screen's sag is set with it: the rested voltage less 10 mV while the screen is l
 Pass: the level shown ("powerd: battery ... percent=") falls during the session and never rises,
 and the last one is within 10 points of the next start's.
 
-  test/emu/gauge_follow_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/gauge_follow_test.py --board el71|s75|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -163,7 +163,7 @@ def check(phone, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name (default: gauge-follow-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

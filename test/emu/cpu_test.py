@@ -14,7 +14,7 @@ FW89's debug flash with the sample music, booted with the serial console:
      request is gone; audiod counts no underrun.
 Time is the phone's (cpu-info's ms), not the host's. The instance is always stopped.
 
-  test/emu/cpu_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/cpu_test.py --board el71|s75|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -186,7 +186,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: cpu-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

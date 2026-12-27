@@ -276,7 +276,7 @@ def walk(phone, path, addr):
 def main():
     global UPDATE
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', choices=['el71', 's75', 's66'], default='el71')
+    parser.add_argument('--board', choices=['el71', 's75', 'c81', 's66'], default='el71')
     parser.add_argument('--name', default='bluetooth-el71')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--flash', type=Path, help='prebuilt debug emulator flash')

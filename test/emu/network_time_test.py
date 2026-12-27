@@ -102,7 +102,7 @@ def exercise(phone):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True, choices=['el71', 's75'])
+    parser.add_argument('--board', required=True, choices=['el71', 's75', 'c81'])
     parser.add_argument('--name', default='network-time')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--flash', type=Path)

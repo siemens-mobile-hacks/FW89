@@ -45,7 +45,7 @@ the UI thread; every watchdog client's timeout cut to 1 ms), and the crash log s
 each written at the panic and copied and checked at the next start, a watchdog stop, the
 compaction.
 
-  test/emu/logs_test.py --board el71|e71|s75|s68|s66|s65 [--name N] [--no-build] [--spansion]
+  test/emu/logs_test.py --board el71|e71|s75|s68|c81|s66|s65 [--name N] [--no-build] [--spansion]
 """
 import argparse
 import json
@@ -898,7 +898,7 @@ def check_sgold(a, base, name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68', *SGOLD])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81', *SGOLD])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: logs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

@@ -47,7 +47,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
 Screenshots go to tmp/powerd-shots/<board>-*.png (not goldens: the emulator draws the frame
 buffer whatever the backlight). Instances are stopped at the end.
 
-  test/emu/powerd_test.py --board el71|e71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
+  test/emu/powerd_test.py --board el71|e71|s75|s68|c81 [--name PREFIX] [--no-build] [--shots DIR]
 """
 import argparse
 import os
@@ -743,7 +743,7 @@ def check_charger_removed(phone, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: powerd-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

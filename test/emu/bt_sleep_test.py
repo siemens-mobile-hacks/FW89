@@ -11,7 +11,7 @@ GSM off, no accessory, the screen dark:
   4. again: idle after the link ended, the phone sleeps as in 2.
 The instance is always stopped.
 
-  test/emu/bt_sleep_test.py --board el71|e71|s75|s68 [--name N] [--no-build] [--measure-only]
+  test/emu/bt_sleep_test.py --board el71|e71|s75|s68|c81 [--name N] [--no-build] [--measure-only]
                             [--only-off | --only-on]
 """
 import argparse

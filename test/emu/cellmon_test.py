@@ -161,7 +161,7 @@ def run(board, inst, no_build):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-	parser.add_argument("--board", action="append", choices=["el71", "s75", "s68"])
+	parser.add_argument("--board", action="append", choices=["el71", "s75", "s68", "c81"])
 	parser.add_argument("--name", default="cellmon")
 	parser.add_argument("--no-build", action="store_true")
 	args, _ = parser.parse_known_args()

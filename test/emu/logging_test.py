@@ -12,7 +12,7 @@ The debug flash image with the UI's trace, the serial console on; times are the 
   on:     switched on again, new lines do.
 The instance is stopped and its run folder kept only on failure.
 
-  test/emu/logging_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/logging_test.py --board el71|s75|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -182,7 +182,7 @@ class Test:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: logging-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

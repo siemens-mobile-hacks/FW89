@@ -30,7 +30,7 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
   - "display-test: done" and no "FAIL" line.
 The instance is always stopped. Screenshots: build/run/<name>/display-test-{windows,full}.png.
 
-  test/emu/display_test.py --board el71|s75|s68 [--name N] [--no-build] [--update-goldens]
+  test/emu/display_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--update-goldens]
 """
 import argparse
 import os
@@ -320,11 +320,11 @@ def check(a, base):
     else:
         print(f'panel: {m.group(1)} {m.group(2)} id {m.group(3)} {m.group(4)} '
               f'detected {m.group(5)}', flush=True)
-        if a.board == 's75':
+        if a.board in ('s75', 'c81'):
             if m.group(4) != 'unread':
-                failures.append(f'S75 panel id read ({m.group(4)}); the stock never reads it')
+                failures.append(f'{a.board.upper()} panel id read ({m.group(4)}); the stock never reads it')
             if m.group(5) != 'pcf8882':
-                failures.append(f'S75 panel strap {m.group(5)}, expected pcf8882')
+                failures.append(f'{a.board.upper()} panel strap {m.group(5)}, expected pcf8882')
         elif a.board == 's68':
             # The L2F50333T driver reads no id: the stock S68 never does (board-s68.md fact 10).
             if m.group(4) != 'unread' or m.group(5) != 'none':
@@ -343,7 +343,7 @@ def check(a, base):
               f'({1e6 / avg:.1f} frames/s, emulated bus timing)', flush=True)
 
     trace = (rundir / 'trace.log').read_text(errors='replace').splitlines()
-    if a.board == 's75':
+    if a.board in ('s75', 'c81'):
         check_w2182(serial, failures)
     check_backlight(trace, failures)
     if a.board == 'el71':
@@ -353,7 +353,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: display-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

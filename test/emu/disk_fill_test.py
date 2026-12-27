@@ -19,7 +19,7 @@ within OFF_S. Every board fails on any "wdt:" line that reports a missed heartbe
 or a lapsed one: any of them ends in a switch-off. Waits are in phone time (the STM), the OBEX replies' too:
 near the end of /data's space one request waits for up to 40 s of it on sieffs's reclaims.
 
-  test/emu/disk_fill_test.py --board el71|s75|s68|s66 [--own] [--name N] [--no-build]
+  test/emu/disk_fill_test.py --board el71|s75|s68|c81|s66 [--own] [--name N] [--no-build]
 """
 import argparse
 import json
@@ -262,7 +262,7 @@ def sgold(a, base, name, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68', 's66'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81', 's66'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: disk-fill-<board>)')
     p.add_argument('--no-build', action='store_true')

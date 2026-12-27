@@ -37,7 +37,7 @@ Part stock, on a phone as it came, with the stock's volumes:
            reaches from its usual place up to the stock's volumes, and packages lie there.
 The instance is always stopped.
 
-  test/emu/erase_drives_test.py --board el71|e71|s75|s68 [--part erase|resize|stock] [--spansion]
+  test/emu/erase_drives_test.py --board el71|e71|s75|s68|c81 [--part erase|resize|stock] [--spansion]
                                 [--intel-pair] [--name N] [--no-build]
 """
 import argparse
@@ -383,7 +383,7 @@ def install(board, base, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: erase-drives-<board>)')
     p.add_argument('--part', choices=['erase', 'resize', 'stock'],

@@ -15,7 +15,7 @@ EMU = [sys.executable, ROOT / 'tools/emu/emu.py']
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--board', required=True, choices=('s66', 'el71', 's68', 's75'))
+    p.add_argument('--board', required=True, choices=('s66', 'el71', 's68', 's75', 'c81'))
     p.add_argument('--name', required=True)
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

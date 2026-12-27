@@ -16,7 +16,7 @@ emulator builds the OTP from given explicitly (never the phone's own: the sideca
      for want of an IMEI.
 The instance is always stopped. Screenshots: build/run/<name>/imei-*.png.
 
-  test/emu/imei_test.py --board el71|s75|s68 [--name N] [--no-build] [--update-goldens]
+  test/emu/imei_test.py --board el71|s75|s68|c81 [--name N] [--no-build] [--update-goldens]
 """
 import argparse
 import os
@@ -185,7 +185,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 'c81', 's68', 'c81'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: imei-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

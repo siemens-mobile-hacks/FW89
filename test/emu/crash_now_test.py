@@ -9,7 +9,7 @@
 3. The next start copies the report to crash-1.log, a panic, and Developer → Exit log has it first
    (build/check/crash-now-<board>/exits.png, exit.png).
 
-  test/emu/crash_now_test.py --board el71|e71|s75|s68 [--name N] [--no-build]
+  test/emu/crash_now_test.py --board el71|e71|s75|s68|c81 [--name N] [--no-build]
 """
 import argparse
 import os
@@ -108,7 +108,7 @@ def check(a, flash, out):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

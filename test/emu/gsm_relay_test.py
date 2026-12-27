@@ -107,7 +107,7 @@ def call(phone, relay, log, index):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', default='gsm-relay')
-    parser.add_argument('--board', choices=['el71', 's75'], default='el71')
+    parser.add_argument('--board', choices=['el71', 's75', 'c81'], default='el71')
     parser.add_argument('--relay', type=Path, default=os.environ.get('FW89_GSM_RELAY'))
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--flash', type=Path, help='debug emulator fullflash')

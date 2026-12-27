@@ -80,11 +80,11 @@ GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
 # find_place (apps/files/jarinst.c) only reserves a numbered suffix on a collision.
 INSTALLED_BASE = 39 - 4
-SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
+SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176), 'c81': (132, 176)}
 NO_CARD = ('s68',)
 # microedition.platform with the "Phone name" option on Siemens, and com.siemens.OSVersion
 # (services/java/src/stock_version.h).
-SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52'}
+SIEMENS_PLATFORM = {'el71': 'SIE-EL71/45', 's75': 'SIE-S75/52', 's68': 'SIE-S68/52', 'c81': 'SIE-C81/51'}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
               'FW89 (phoneME CLDC HotSpot)', 'HelloCLDC: sqrt 2 = 1.4142135623730951',

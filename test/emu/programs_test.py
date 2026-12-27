@@ -60,7 +60,7 @@ def same_below_status(shot, golden):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 'c81', 's68', 'c81'))
     p.add_argument('--name', help='emulator instance (default: programs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true',
@@ -118,7 +118,8 @@ def main():
     if not a.no_build:
         if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug']).returncode != 0:
             sys.exit(f'FAIL {board}: programs: the build failed')
-    gen = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176'}[board]
+    gen = {'el71': 'sgold2-240x320', 's75': 'sgold2-132x176', 's68': 'sgold2-132x176',
+           'c81': 'sgold2-132x176'}[board]
     examples = ROOT / f'build/{gen}-debug/sdk/examples'
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     keys = {role: QEMU_KEYS[roles[role]] for role in ('center', 'soft_right')}

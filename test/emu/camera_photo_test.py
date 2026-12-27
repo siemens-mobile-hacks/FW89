@@ -37,7 +37,7 @@ import uidemo
 import video_test as v
 from flac_dsp_test import ROOT, run
 
-MODEL = {'el71': 'EL71', 'e71': 'E71', 's75': 'S75'}
+MODEL = {'el71': 'EL71', 'e71': 'E71', 's75': 'S75', 'c81': 'C81'}
 SIZES = [(1280, 1024), (640, 480), (320, 240), (240, 320)]
 QUALITIES = ['Low', 'Normal', 'High']  # 60, 80, 92
 ZOOMS = [1280, 1120, 960, 800, 640, 480, 320]  # the field's width at each step
@@ -80,7 +80,7 @@ def reference(sensor_rgb, w, h, board, zoom=0):
     if (w, h) == (640, 480):
         return ci.box(window, 640, 480)
     if (w, h) == (320, 240):
-        if board == 's75':
+        if board in ('s75', 'c81'):
             # The Micron supplies VGA. W2182 halves it with a 1:2:1 horizontal
             # filter centred on even pixels and averages adjacent lines.
             vga = ci.sensor_yuv(ci.box(sensor_rgb[32:992], 640, 480))
@@ -116,7 +116,7 @@ def walk_lines(board):
     for size in range(len(SIZES)):
         step = ZOOM_STEPS[size]
         choices = [(size, q, 0, 0) for q in range(3)] + [(size, 2, 1, 0), (size, 2, 1, step)]
-        if board == 's75':
+        if board in ('s75', 'c81'):
             choices = [(size, 1, int(size == 1), 0)] + [(size, 1, 1, step)] * (size == 1)
         for *want, zoom in choices:
             if want != state:
