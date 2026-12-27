@@ -8,7 +8,18 @@ import java.security.MessageDigest;
 import java.security.DigestException;
 import java.security.NoSuchAlgorithmException;
 
-public class HelloCLDC {
+public class HelloCLDC extends java.io.ByteArrayOutputStream {
+	/* Exercise both symbolic owners for a protected field in another package. */
+	private static int value = 42;
+
+	boolean receivers() {
+		write(value);
+		if (count != 1 || super.buf[0] != value)
+			return false;
+		super.count = 0;
+		return size() == 0;
+	}
+
 	public static void main(String[] args) {
 		StringBuffer line = new StringBuffer();
 		System.out.println("HelloCLDC: start");
@@ -92,6 +103,7 @@ public class HelloCLDC {
 		}
 		System.out.println(resources() ? "HelloCLDC: resources ok" : "HelloCLDC: resources failed");
 		System.out.println(digests() ? "HelloCLDC: digests ok" : "HelloCLDC: digests failed");
+		System.out.println(new HelloCLDC().receivers() ? "HelloCLDC: receivers ok" : "HelloCLDC: receivers failed");
 		System.out.println("HelloCLDC: exit 0");
 	}
 

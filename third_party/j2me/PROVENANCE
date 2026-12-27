@@ -130,6 +130,8 @@ Local changes (patches/, applied to the copy with git apply):
                    UTF-8.patch                  the output screen and the serial console show
            0029-CLDC-startup-lookups.patch     reuse the verifier's ordered walk on straight-line
                                                code and shorten ROM class lookup chains
+           0030-CLDC-receiver-types.patch      avoid redundant protected receiver searches for
+                                               static fields and references naming this class
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 
