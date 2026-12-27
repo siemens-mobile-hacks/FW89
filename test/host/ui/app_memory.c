@@ -53,7 +53,7 @@ char *app_strdup(const char *s) {
 #define APPS(X)                                                                                    \
 	X(about)                                                                                       \
 	X(alarm) X(apps) X(calculator) X(calendar) X(calls) X(cellmon) X(contacts) X(converter) X(countdown) \
-	        X(date_calc) X(developer) X(disk_usage) X(documents) X(files) X(gallery) X(j2me)       \
+	        X(date_calc) X(developer) X(disk_usage) X(archives) X(pdfviewer) X(files) X(gallery) X(j2me)       \
 	                X(mainmenu)                                                                    \
 	                X(market) X(messages) X(music) X(notes) X(pictures) X(recorder) X(settings)    \
 	                        X(simmenu) X(speeddial) X(stopwatch) X(terminal) X(usb) X(video)       \
@@ -98,6 +98,7 @@ static const struct fw89_app_def home = {
         .id = "app-memory", .create = home_create, .command = command};
 
 const struct fw89_app_def *const fw89_app_table[] = {APPS(TABLE) & home, NULL};
+UI_APP_TABLE_FITS;
 
 __attribute__((constructor)) static void fill(void) {
 	for (int i = 0; i < N_APPS; i++) {

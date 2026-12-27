@@ -168,7 +168,7 @@ why = "bzip2-1.0.6: only redistributions of source code must retain the notice; 
 
 [[component]]
 row = "libarchive"
-package = "documents"
+package = "archives"
 name = "libarchive"
 license = "BSD-2-Clause and others"
 files = ["third_party/libarchive/LICENSE"]
@@ -183,7 +183,7 @@ why = "the Zlib licence: the notice must stay in source distributions only; an a
 
 [[component]]
 row = "zstd"
-package = "documents"
+package = "archives"
 name = "zstd"
 license = "BSD-3-Clause"
 files = ["third_party/zstd/LICENSE"]

@@ -41,8 +41,7 @@
 #include <platform/board.h>
 #include <platform/paths.h>
 
-/* The built-in apps and the apps from files running at the same time. */
-#define APP_MAX 37
+#define APP_MAX (UI_APPS_BUILTIN + UI_APPS_FILES)
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define S66_RAM_UI 1
@@ -2686,7 +2685,7 @@ int ui_relink_test(void) {
 
 void ui_appmgr_init(void) {
 	napps = 0;
-	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
+	for (unsigned i = 0; fw89_app_table[i]; i++) {
 		/* S68 shares the S75 image but has no camera. */
 		if (!strcmp(fw89_app_table[i]->id, "camera")) {
 			struct platform_board_device device;
@@ -2696,7 +2695,7 @@ void ui_appmgr_init(void) {
 		}
 		apps[napps++].def = fw89_app_table[i];
 	}
-	if (napps < APP_MAX && app_by_id("mainmenu") && display_torch_available())
+	if (app_by_id("mainmenu") && display_torch_available())
 		apps[napps++].def = &flashlight;
 	nbuiltin = napps;
 	/* The apps area. After a new image the installed modules are relinked before any of them

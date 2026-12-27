@@ -60,6 +60,13 @@ def trace(phone):
     return p.read_text(errors='replace').splitlines() if p.exists() else []
 
 
+def push_trace(phone):
+    """While no pulse is traced the emulator can hold a few lines back for minutes: the audit's reads
+    of the PMIC push them into the file."""
+    for _ in range(2):
+        phone.command('power audit', rb'(?s)(?:power-audit: battery .*?){5}' + NL)
+
+
 def marks(phone):
     """The trace's length now: later writes are after this point."""
     return len(trace(phone))
@@ -170,7 +177,7 @@ def check_charge(phone, failures):
     start, t0 = len(phone.log()), marks(phone)
     send(phone, 'powerd fake-temp 3150', failures)
     if charge_line(phone, start, failures, 'stepped', 'active', path='stepped', code=4):
-        emu.phone_sleep(phone.name, 1)
+        push_trace(phone)
         w = control_writes(phone, t0)
         print(f'stepped: CHARGE_CONTROL writes {[hex(v) for v in w]}', flush=True)
         if len(w) != steps or (w[-1] & 0x93) != 0x83:
@@ -183,9 +190,11 @@ def check_charge(phone, failures):
             failures.append(f'stepped: GPIO 44 {lv[-4:]}, expected high and steady')
 
     # 3. too hot
+    push_trace(phone)
     start, t0 = len(phone.log()), marks(phone)
     send(phone, 'powerd fake-temp 3300', failures)
     if charge_line(phone, start, failures, 'hot', 'inhibited', reason='temperature'):
+        push_trace(phone)
         lv = uc_levels(phone, t0)
         if not lv or lv[-1] != 'LOW' or control_writes(phone, t0):
             failures.append(f'hot: GPIO 44 {lv[-3:]}, writes {control_writes(phone, t0)}')

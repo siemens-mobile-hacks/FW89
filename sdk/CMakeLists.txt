@@ -267,7 +267,7 @@ function(fw89_app_package name)
 	endforeach()
 	set(places)
 	set(places_dep)
-	if(name STREQUAL "documents")
+	if(name STREQUAL "archives")
 		fw89_module_layout(${name} places places_dep)
 	endif()
 	add_custom_command(OUTPUT "${elf}"
@@ -493,11 +493,11 @@ target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_B
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
 	fw89_miniz fw89_picture ${FW89_VIDEO_CORE} fw89_elfload fw89_appstore)
-# fw89/archive.h: the documents package carries it when it is one (D131), the image then has
+# fw89/archive.h: the archives package carries it when it is one (D131), the image then has
 # only src/archive_none.c.
 add_library(fw89_sdk_archive STATIC src/archive.c)
 target_link_libraries(fw89_sdk_archive PRIVATE fw89_sdk fw89_archive)
-if("documents" IN_LIST FW89_PACKAGED)
+if("archives" IN_LIST FW89_PACKAGED)
 	target_sources(fw89_sdk_impl PRIVATE src/archive_none.c)
 else()
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk_archive)

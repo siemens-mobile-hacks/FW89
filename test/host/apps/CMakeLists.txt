@@ -66,12 +66,12 @@ foreach(t music_library music_app video_app pictures_app gallery_app)
 endforeach()
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
-foreach(t notes calendar_app calculator_app cellmon documents_app folder_name open_file datetime)
+foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app folder_name open_file datetime)
 	add_executable(test_${t} test_${t}.c "${FW89_ROOT}/sdk/src/fs.c"
 		"${FW89_ROOT}/lib/safefile/src/safefile.c" "${FW89_ROOT}/lib/path/src/path.c")
 	set_target_properties(test_${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${t} PRIVATE "${FW89_ROOT}/apps/notes"
-		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/apps/cellmon"
+		"${FW89_ROOT}/apps/settings" "${FW89_ROOT}/apps/organizer" "${FW89_ROOT}/apps/pdfviewer" "${FW89_ROOT}/apps/cellmon"
 		"${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
 		"${FW89_ROOT}/lib/safefile/include" "${FW89_ROOT}/lib/path/include")
 	target_compile_definitions(test_${t} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
@@ -106,12 +106,12 @@ target_compile_options(test_viewer_app PRIVATE -g -O1 -Wall -Wextra -Werror ${AP
 target_link_options(test_viewer_app PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.test_viewer_app COMMAND test_viewer_app "${CMAKE_CURRENT_BINARY_DIR}/work-viewer")
 
-# The Documents app's readers, and its PDF job (apps/documents/pdfjob.c): "--drop" holds the
+# The archive readers and PDF Viewer's job (apps/pdfviewer/pdfjob.c): "--drop" holds the
 # job's open (fopen) to drop it meanwhile, and joins its thread (pthread_create).
-add_executable(test_documents documents.c "${FW89_ROOT}/apps/documents/pdf.c" "${FW89_ROOT}/apps/documents/pdfdraw.c"
-	"${FW89_ROOT}/apps/documents/pdfjob.c" "${FW89_ROOT}/sdk/src/picture.c"
+add_executable(test_documents documents.c "${FW89_ROOT}/apps/pdfviewer/pdf.c" "${FW89_ROOT}/apps/pdfviewer/pdfdraw.c"
+	"${FW89_ROOT}/apps/pdfviewer/pdfjob.c" "${FW89_ROOT}/sdk/src/picture.c"
 	"${FW89_ROOT}/sdk/src/archive.c" "${FW89_ROOT}/sdk/src/inflate.c")
-target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/documents" "${FW89_ROOT}/sdk/include")
+target_include_directories(test_documents PRIVATE "${FW89_ROOT}/apps/pdfviewer" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_documents PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_documents PRIVATE ${APPS_SANITIZE}
 	-Wl,--wrap=fopen,--wrap=pdf_read_page,--wrap=pthread_create,--wrap=read)

@@ -1104,10 +1104,15 @@ step_write = "Writing"
 step_finish = "Finishing"
 step_remove = "Removing"
 
+[pdfviewer]
+name = "PDF Viewer"
+
+[archives]
+name = "Archive Manager"
+
 [documents]
 encrypted = "Encrypted PDF unsupported"
 password = "This archive has a password. It can't be opened here."
-name = "Documents"
 loading = "Opening file"
 error = "Cannot read this file"
 too_many = "More than 2048 entries"

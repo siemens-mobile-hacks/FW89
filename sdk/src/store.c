@@ -1504,16 +1504,9 @@ static uint16_t module_icon(const struct appstore_module *m) {
 	return (icon & 0x3FF) < FW89_ICON_COUNT ? icon & 0x3FF : FW89_ICON_NONE;
 }
 
-/* The firmware's apps with a place of their own. By name too: packages from before "hidden" stay
- * installed over a firmware update. */
+/* The firmware's apps with a place of their own, and apps that only open files. */
 static bool module_hidden(const struct appstore_module *m) {
-	static const char *const own[] = {"documents", "j2me", "music", "pictures", "video", "viewer"};
-	if (m->kind != FW89_MODULE_UI)
-		return false;
-	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
-		if (!strcmp(m->name, own[i]))
-			return true;
-	return appstore_manifest(m, "hidden", 0) != NULL;
+	return m->kind == FW89_MODULE_UI && appstore_manifest(m, "hidden", 0);
 }
 
 int fw89_store_item(int index, struct fw89_store_item *out) {

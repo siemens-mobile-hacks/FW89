@@ -35,3 +35,4 @@ const struct fw89_app_def *const fw89_app_table[] = {
         ENTRY("pictures", "pictures.name", FILE_IMAGE),
         ENTRY("video", "video.name", PLAY),
         NULL};
+UI_APP_TABLE_FITS;

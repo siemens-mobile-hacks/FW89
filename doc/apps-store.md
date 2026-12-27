@@ -438,9 +438,9 @@ AAC-LC, AMR-NB, WAV, MIDI). The rest is built as packages (`FW89_PACKAGED_APPS` 
 `default`, `none` or a list; output in `OUT/packages/`, whose `packages.txt` lists what this build
 made, and so what `flash` and the kit take):
 
-- **Apps:** music, agave, j2me, pictures, video, viewer, documents, camera, calculator, calendar,
-  notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time, recorder,
-  disk_usage. The SGOLD phones have no agave: they have no network.
+- **Apps:** music, agave, j2me, pictures, video, viewer, pdfviewer, archives, camera,
+  calculator, calendar, notes, converter, date_calc, stopwatch, countdown, alarm, gallery, world_time,
+  recorder, disk_usage. The SGOLD phones have no agave: they have no network.
 - **Libraries:** ffmpeg, videoengine (in video), javavm (in j2me), codecs (with flacdec, aacdec, mp3dec and aacenc on SGOLD2), cjkfont, t9en, t9ru, icons (the icon packs as its files).
 
 RAM boots and the S66 shell have no apps area and keep what they include built in, except that RAM
@@ -452,12 +452,13 @@ in an image ([browser.md](browser.md#agave)).
   Opening it loads `/app/bin/<id>`, or says "Not installed".
 - **Icons.** The Apps menu and Settings → Apps show the icon in the app's `struct fw89_app_def`, which
   the store reads from the installed record (`fw89_store_item`).
-- **Hidden apps.** Music, pictures, video, viewer, documents and j2me open files or have a place of their
-  own in the main menu, so their manifests say `hidden=1` (`HIDDEN` in `fw89_app()`) and the Apps
-  menu leaves them out. The store hides these six by name too: older packages have no `hidden`. Settings → Apps lists them.
+- **Hidden apps.** Music, pictures, video, viewer, pdfviewer, archives and j2me open files or have a
+  place of their own in the main menu. Their manifests say `hidden=1` (`HIDDEN` in `fw89_app()`)
+  and the Apps menu leaves them out. The store also hides these apps and the legacy `documents` package by name.
+  Settings → Apps lists them.
 - **Packages are built for one image,** with its build conditions (`FW89_DEBUG`, `FW89_SGOLD_FULL`).
 - **Libraries an app carries** (`PACKAGE_LIBS`) are left out of the image. The archive readers are
-  in documents, so `fw89_archive_*` in the image answers `-ENOSYS`.
+  in `archives.pkg89`, so `fw89_archive_*` in the image answers `-ENOSYS`.
 - **Licences.** About lists the image's notices. A package with third-party code is a `.pkg89` with
   `share/LICENSES.txt` (`licenses.toml`, key `package`), which About lists once it is installed.
 - **Titles** are English only (`FW89_TITLE`). A package without one shows its id.
@@ -478,11 +479,11 @@ Records of the modules in an EL71 debug image's default packages, without the `s
 | ffmpeg | 1768 KiB | camera, j2me, recorder, world_time | 20 KiB each |
 | javavm | 1012 KiB | calculator, calendar, gallery, viewer | 16 KiB each |
 | t9ru | 512 KiB | alarm, converter, countdown | 12 KiB each |
-| documents | 384 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
+| archives | 368 KiB | date_calc, icons, notes, stopwatch | 8 KiB each |
 | cjkfont | 344 KiB | codecs | 164 KiB |
 | videoengine | 264 KiB | aacdec | 152 KiB |
 | t9en | 224 KiB | aacenc | 92 KiB |
-| | | flacdec, mp3dec | 60 and 48 KiB |
+| pdfviewer | 36 KiB | flacdec, mp3dec | 60 and 48 KiB |
 
 With Java's classes, the icon packs and the other `share/` records, all 41 take 8,784 KiB on the S75 and
 S68 and leave 7,600 of 16,384 KiB; on the EL71 9,000 KiB, leaving 7,384. The S66 has the least

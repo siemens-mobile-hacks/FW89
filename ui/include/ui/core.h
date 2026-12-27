@@ -446,7 +446,13 @@ struct fw89_app {
 	lv_image_dsc_t thumb_dsc;
 };
 
-/* The static app table (generated from apps/ at build time). */
+/* The places for the image's own apps, the flashlight included, and for apps from files running
+   at the same time. */
+enum { UI_APPS_BUILTIN = 40, UI_APPS_FILES = 8 };
+/* The static app table (generated from apps/ at build time). Its NULL has the flashlight's place. */
+#define UI_APP_TABLE_FITS \
+	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN, \
+	        "raise UI_APPS_BUILTIN")
 extern const struct fw89_app_def *const fw89_app_table[];
 /* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
    command, command. */

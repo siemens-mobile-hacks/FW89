@@ -1107,10 +1107,15 @@ step_write = "Запись"
 step_finish = "Завершение"
 step_remove = "Удаление"
 
+[pdfviewer]
+name = "Просмотр PDF"
+
+[archives]
+name = "Архиватор"
+
 [documents]
 encrypted = "Зашифрованные PDF не поддерживаются"
 password = "Архив защищён паролем. Открыть его здесь нельзя."
-name = "Документы"
 loading = "Открытие файла"
 error = "Ошибка чтения файла"
 too_many = "Больше 2048 записей"
