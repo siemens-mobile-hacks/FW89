@@ -273,7 +273,7 @@ constants are certain; the meaning of the unnamed parameter fields is marked as 
 
 ### Flash output
 
-Only HWIDs 0x27 and 0x28 take the EL71 flash path. `A0521424` claims purpose 0x59 (GPIO63, manual output) and 0x5B (GPIO112, alternate output 5). The GPIO112 manual purpose 0x5A is used by `A0521674` for a direct trigger level. `A052160C` changes GPIO63 enable. `A0521734` switches 112 back to alternate output, installs the timer pulse schedule, and uses stock timing values 2000 and 320000 from the configuration at `A0521C50` through its pointer. `A0521A10` disables the output, disarms the timer and releases the pins. Start preview and verify capture with flash disabled. The flash cathode switch shares the LED boost supply with the other lights.
+Only HWIDs 0x27 and 0x28 take the EL71 flash path. `A0521424` claims purpose 0x59 (GPIO63, manual output) and 0x5B (GPIO112, alternate output 5). The GPIO112 manual purpose 0x5A is used by `A0521674` for a direct trigger level. `A052160C` changes GPIO63 enable. `A0521734` switches 112 back to alternate output, installs the timer pulse schedule, and uses stock timing values 2000 and 320000 from the configuration at `A0521C50` through its pointer. `A0521A10` disables the output, disarms the timer and releases the pins. Start preview and verify capture with flash disabled. The flash cathode switch shares the LED boost supply with the other lights. The same LED as a steady torch: [flashlight.md](flashlight.md).
 
 ## S75, ATI W2182
 
