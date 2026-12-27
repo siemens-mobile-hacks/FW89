@@ -61,7 +61,7 @@ class FlashVariant(unittest.TestCase):
 
     def test_pair(self):
         text = self.board('siemens-el71+flash-0089.880d-0001.227e')
-        self.assertIn('[peripheral.FLASH0]\nprops = { vid = 0x0089, pid = 0x880D }', text)
+        self.assertIn('[peripheral.FLASH0]\nprops = { vid = 0x0089, pid = 0x880D, pid2 = 0, pid3 = 0 }', text)
         self.assertIn('[peripheral.FLASH1]\ntype = "cfi-flash"\n' + emu.FLASH1_PINS + '\n'
                       'props = { vid = 0x0001, pid = 0x227E, pid2 = 0x2230, pid3 = 0x2200 }', text)
 
@@ -73,7 +73,7 @@ class FlashVariant(unittest.TestCase):
 
     def test_single(self):
         text = self.board('siemens-el71+flash-0089.887e')
-        self.assertIn('props = { vid = 0x0089, pid = 0x887E }', text)
+        self.assertIn('props = { vid = 0x0089, pid = 0x887E, pid2 = 0, pid3 = 0 }', text)
         self.assertNotIn('FLASH1', text)
         with self.assertRaisesRegex(emu.EmuError, 'second flash'):
             self.board('siemens-s75+flash-0089.887e')
@@ -119,7 +119,7 @@ class Battery(unittest.TestCase):
         self.assertIn('[peripheral.BATTERY]\nprops = { voltage = 3900 }', text)
         _, text = self.board('siemens-s75+flash-0089.887e')
         self.assertIn(f'[peripheral.BATTERY]\nprops = {{ voltage = {emu.BATTERY_MV} }}', text)
-        self.assertIn('props = { vid = 0x0089, pid = 0x887E }', text)
+        self.assertIn('props = { vid = 0x0089, pid = 0x887E, pid2 = 0, pid3 = 0 }', text)
 
     def test_none(self):
         self.assertEqual(self.board('siemens-s75', 0), ('siemens-s75', None))
