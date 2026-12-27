@@ -63,7 +63,7 @@ static bool scanned;
 static _Atomic unsigned scan_enable;
 static atomic_int elapsed, sleep_modes;
 static atomic_bool refuse_sleep, refuse_sniff, nudge;
-static atomic_int sniffs, unsniffs, failed_inquiries;
+static atomic_int sniffs, unsniffs, failed_inquiries, silent_inquiries, silent_names;
 static atomic_int page_scan; /* the last page's repetition mode and clock offset */
 static atomic_int paused; /* encryption, by the peer */
 static atomic_bool resume;
@@ -544,6 +544,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 			event(1, (uint8_t[]){0x0c}, 1);
 			break;
 		}
+		if (silent_inquiries) {
+			silent_inquiries--;
+			break;
+		}
 		uint8_t result[15] = {1, 10, 20, 30, 40, 50, 60, 2, [13] = 0x34, 0x12};
 		if (rounds) {
 			int round = rounds++;
@@ -575,6 +579,10 @@ int platform_bt_write(const uint8_t *data, size_t size) {
 		break;
 	case 0x0419: {
 		assert(size == 14);
+		if (silent_names) {
+			silent_names--;
+			break;
+		}
 		if (disconnect_on_name) {
 			event(15, status, sizeof(status));
 			event(5, (uint8_t[]){0,1,0,0x13}, 4);
@@ -1420,6 +1428,30 @@ static void test_failed_search(void) {
 		assert(s.state == FW89_BT_READY && !s.error && !failed_inquiries);
 		assert(s.count == (fail == 1));
 	}
+}
+
+/* The controller doesn't end an inquiry, or doesn't answer a name request. */
+static void test_silent_search(void) {
+	for (int name = 0; name < 2; name++) {
+		int before = opens;
+		*(name ? &silent_names : &silent_inquiries) = 1;
+		assert(!fw89_bluetooth_discover());
+		struct fw89_bluetooth_status s;
+		for (int i = 0; i < 200; i++) {
+			fw89_bluetooth_status(&s);
+			if (s.state == FW89_BT_READY || s.state == FW89_BT_ERROR)
+				break;
+			elapsed++;
+			nanosleep(&(struct timespec){.tv_nsec = 50000000}, NULL);
+		}
+		assert(s.state == FW89_BT_READY && !s.error && !silent_names && !silent_inquiries);
+		assert(opens - before == name);
+	}
+	/* The reset left a lower rate, until Bluetooth restarts. */
+	assert(!fw89_bluetooth_enable(false));
+	wait_for(FW89_BT_OFF);
+	assert(!fw89_bluetooth_enable(true));
+	wait_for(FW89_BT_READY);
 }
 
 /* A controller that answers no wake-up is reset, at a lower rate, or ends in Error. */
@@ -2430,6 +2462,7 @@ int main(void) {
 	assert(!fw89_bluetooth_enable(true));
 	wait_for(FW89_BT_READY);
 	test_failed_search();
+	test_silent_search();
 	test_no_wake(peer);
 	test_pages(peer);
 	assert(!fw89_bluetooth_enable(false));

@@ -46,6 +46,8 @@ struct rfcomm {
 	unsigned head, tail;
 };
 
+enum { LOGGED_BYTES = 32768 }; /* a listing is smaller */
+
 /* Only one file session can own the link. Settings reads the snapshot
  * without blocking the worker on a UI lock during transfers. */
 static atomic_uint get_percent;
@@ -313,8 +315,10 @@ static int dispatch(struct rfcomm *r) {
 			for (; *p; p++)
 				depth += *p == '/';
 		}
-		printf("bluetooth: OBEX %s status=%02x depth=%u\n",
-		       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth);
+		/* A PC's file manager opens the same folder several times a second. */
+		if (r->input[0] == OBEX_OP_CONNECT || r->output[0] != 0xa0)
+			printf("bluetooth: OBEX %s status=%02x depth=%u\n",
+			       r->input[0] == OBEX_OP_CONNECT ? "CONNECT" : "SETPATH", r->output[0], depth);
 	}
 	if (op == 2 || op == 3) {
 		const uint8_t *packet = op == 2 ? r->input : r->output;
@@ -328,7 +332,7 @@ static int dispatch(struct rfcomm *r) {
 		uint32_t total = r->body_bytes + r->obex.remaining;
 		unsigned percent = (uint64_t)r->body_bytes * 100 / total;
 		get_percent = percent ? percent : 1;
-		if (r->packets == 1 || now - r->report >= 10000) {
+		if (now - r->report >= 10000) {
 			printf("bluetooth: GET %u/%u ms=%u processing=%u max=%u frame=%u credits=%u\n",
 			       r->body_bytes, (unsigned)total, (unsigned)(now - r->start), (unsigned)r->processing,
 			       (unsigned)r->obex.peer_max, r->frame, r->credits);
@@ -338,7 +342,7 @@ static int dispatch(struct rfcomm *r) {
 		get_percent = 0;
 	}
 	if (r->output[0] != 0x90) {
-		if (r->output[0] == 0xa0 && (op == 2 || op == 3) && r->packets > 1)
+		if (r->output[0] == 0xa0 && (op == 2 || op == 3) && r->body_bytes >= LOGGED_BYTES)
 			printf("bluetooth: OBEX %s requests=%u ms=%u bytes=%u\n", op == 2 ? "PUT" : "GET",
 			       r->packets, (unsigned)(milliseconds() - r->start), r->body_bytes);
 		r->packets = 0;

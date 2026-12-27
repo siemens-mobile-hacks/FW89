@@ -1351,6 +1351,11 @@ static int inquiry(unsigned *cursor) {
 		rc = receive(&p, deadline, false, RX_SEARCH);
 		if (rc == -EINTR || (!rc && p.event == CONNECTION_REQUEST && pending()))
 			return cancel_search(NULL);
+		if (rc == -ETIMEDOUT) {
+			puts("bluetooth: the inquiry did not end");
+			rc = cancel_search(NULL);
+			return rc ? rc : -EAGAIN;
+		}
 		if (rc)
 			break;
 		if (p.event == RESULT || p.event == RESULT_RSSI || p.event == EXTENDED_RESULT)
@@ -1774,9 +1779,9 @@ static void *worker(void *arg) {
 			rc = discover();
 		/* A latched UART error, also a controller that didn't wake for a write,
 		 * survives link teardown, and after a byte that starts no frame the stream
-		 * has lost its place. Start a fresh H4 stream at a lower rate, never
+		 * has lost its place, as after a reply that never came. Start a fresh H4 stream at a lower rate, never
 		 * replaying the failed operation. After the lowest rate it is an error. */
-		if ((rc == -EIO || rc == -EPROTO) && !benchmark_baud) {
+		if ((rc == -EIO || rc == -EPROTO || rc == -ETIMEDOUT) && !benchmark_baud) {
 			pthread_mutex_lock(&lock);
 			unsigned retry = 0;
 			const bool moon = bluemoon.version != 0;

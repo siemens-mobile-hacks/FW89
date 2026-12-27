@@ -107,9 +107,10 @@ timeout and when the device is found again.
     `FW89BT99.BAK`, which are not restored by themselves.
   - Names that start with `FW89BT`, contain `~` or end in a dot or space are hidden over Bluetooth;
     the data cable and Files show them.
-  - OBEX CONNECT, or SETPATH with an empty name, goes to the drive list. The log shows the folder
-    depth without names: 0 drive list, 1 drive, 2 folder.
-  - Multi-request transfers log body bytes, packet limits and elapsed ms, without file names.
+  - OBEX CONNECT, or SETPATH with an empty name, goes to the drive list. The log has refused folder
+    changes, with the depth but no names: 0 drive list, 1 drive, 2 folder.
+  - Transfers of 32 KiB and more log body bytes and elapsed ms, those over 10 s also their progress and
+    packet limits, without file names. Folder listings aren't logged.
     Settings and `fw89 bt status` show a download's percentage.
 - **Local network** and **PC as gateway** make the phone a NAP: join as PANU and use DHCP. **Use
   tethering** is the outgoing PANU. See [pan-ssh.md](pan-ssh.md).
