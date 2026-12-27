@@ -2,6 +2,7 @@
 /* The S65's and S66's output (out_sgold.c): packets that come back out of the queue are encoded again
  * to the same words, so nothing is heard of it. */
 #include <assert.h>
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +41,9 @@ int dsp_midi_write(const uint16_t *f) { (void)f; return 0; }
 int dsp_midi_stop(void) { return 0; }
 void cpu_request(enum cpu_client client, enum cpu_level level) { (void)client, (void)level; }
 
+static bool has_speaker = true;
+bool sgold_audio_has_speaker(void) { return has_speaker; }
+
 int main(void) {
 	struct audiod_config cfg;
 	static int16_t pcm[BLOCKS][640];
@@ -71,6 +75,9 @@ int main(void) {
 		}
 	}
 	assert(sent == BLOCKS && !memcmp(want, line, sizeof(want)));
+
+	has_speaker = false; /* a phone no board matches */
+	assert(out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, 20) == -ENODEV);
 	puts("PASS");
 	return 0;
 }
