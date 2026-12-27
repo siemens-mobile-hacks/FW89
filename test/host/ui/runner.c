@@ -69,7 +69,8 @@
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
  *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
  *                        default test one, 490154203237518)
- *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT
+ *   text @KEY|TEXT       (host) a visible label reads so: the string KEY, or TEXT; more than one
+ *                        with | between them: any of them
  *   label WORD dots|fits|waits|moves  (host) the visible label that begins with WORD is cut off
  *                        with dots, is whole, scrolls but is at its beginning, or has moved on
  *   host-only LINE       LINE here only (the emulator skips it); emu-only LINE is skipped here
@@ -1305,9 +1306,14 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "text") && ac >= 2) {
 			for (int i = 2; i < ac; i++) /* words, as split() left them */
 				av[i][-1] = ' ';
-			const char *text = av[1][0] == '@' ? ui_tr(av[1] + 1) : av[1];
-			if (!shows(lv_screen_active(), text) && !shows(lv_layer_top(), text) &&
-			        !shows(lv_layer_sys(), text))
+			bool on = false;
+			char *rest = av[1];
+			for (char *one; !on && (one = strsep(&rest, "|"));) {
+				const char *text = one[0] == '@' ? ui_tr(one + 1) : one;
+				on = shows(lv_screen_active(), text) || shows(lv_layer_top(), text) ||
+				     shows(lv_layer_sys(), text);
+			}
+			if (!on)
 				fail(walk, lineno, "the text is not on the screen");
 		} else if (!strcmp(av[0], "label") && ac == 3) {
 			const char *state = label_state(av[1]);

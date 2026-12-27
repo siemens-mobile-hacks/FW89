@@ -148,7 +148,8 @@ saw ring 0 level 16 loops 1
 key soft_right
 saw ring off resume
 key soft_right
-text Normal, 2:00              # whole, on the narrow screen too
+# Whole, on the narrow screen too. The profile runs by the computer's clock, whose minute may turn.
+text Normal, 2:00|Normal, 1:59
 key down
 key center
 expect settings/ringtone
