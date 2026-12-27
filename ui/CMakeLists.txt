@@ -34,7 +34,7 @@ if(FW89_SGOLD_SHELL)
 	foreach(service audiod mediad powerd telephony storaged)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/services/${service}/include")
 	endforeach()
-	foreach(lib bus settings safefile)
+	foreach(lib bus settings safefile tags)
 		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
 	endforeach()
 	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
