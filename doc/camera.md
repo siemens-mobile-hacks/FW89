@@ -126,8 +126,13 @@ and *Stop* do anything.
 
 ## The app
 
-- The worker's priority is 90, below the UI's 100, so keys stay quick. The viewfinder shows at most
-  8 pictures a second and stops while Settings is open.
+- The worker's priority is 90, below the UI's 100, so keys stay quick. The viewfinder shows every
+  picture of the sensor while the phone keeps up (up to 15 a second) and stops while Settings is
+  open. When it closes, `camera: viewfinder … pictures/s` in the log says how many it showed.
+- Rows of pixels are made in small buffers that stay in the CPU's cache and copied out whole,
+  because a single store to a picture costs more than four words at once
+  ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)). The JPEG and BMP encoders
+  write the file in pieces of 8 KB that start on a sector, which go straight to the card.
 - Viewfinder and recording use the sensors' faster read-out; stills go back to the stock's timing
   and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
@@ -140,9 +145,14 @@ and *Stop* do anything.
 
 | 1280 × 1024 | Capture | Encode and write |
 |---|---:|---:|
-| Handset (EL71, MT9M111), JPEG | 130 ms | 2.2 s |
-| Emulator (OV9650), JPEG | 200 ms | 1.0 s |
-| Emulator (OV9650), BMP | 200 ms | 2.3 s |
+| Handset (EL71, MT9M111), JPEG, an older version | 130 ms | 2.2 s |
+| Emulator (OV9650), JPEG | 350 ms | 0.5 s |
+| Emulator (OV9650), BMP | 350 ms | 4.3 s |
+
+The emulator's times are for a card with clusters of 4 KB; FAT writes a cluster at a time, so the
+tests' cards with 1 KB clusters take almost three times as long for a BMP. The viewfinder shows
+12.3 pictures a second on the emulated EL71 and 5.6 on the S75, whose frames come through the
+display's chip.
 
 ## Tests
 

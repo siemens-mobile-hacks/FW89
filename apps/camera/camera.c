@@ -17,10 +17,11 @@
 
 /* A recording stops, complete, below this much free space (D140). */
 #define MIN_FREE (1024u * 1024u)
-/* The viewfinder's frames at most 8 a second, to leave the CPU to the rest. */
-#define VIEWFINDER_US 125000
+/* The viewfinder's frames at least this far apart: less than the sensors' 66 ms, so every one is
+   shown while the phone keeps up. */
+#define VIEWFINDER_US 60000
 /* Within a picture's time at the sensor's 15 a second: a recording may show every one. */
-#define UPDATE_MS 60
+#define UPDATE_MS 30
 /* Below the UI's 100 (SCHED_FIFO without time slices, D127): a worker that never waits for a
    frame would otherwise hold off keys and drawing. */
 #define WORKER_PRIORITY 90
@@ -254,14 +255,16 @@ static uint64_t now_us(void) {
    unless a key or a stop wants the worker sooner. */
 static void pace(struct viewfinder *v, uint64_t due_us) {
 	while (!v->stop && !v->shutter && !v->record) {
-		uint64_t now = now_us();
-		if (!v->parked && !v->fresh && (v->hurry || now >= due_us))
-			return;
-		if (now >= due_us)
-			due_us = now + UPDATE_MS * 1000 / 4; /* the UI hasn't taken the last frame yet */
+		uint64_t now = now_us(), wait_us = 1000000;
+		if (!v->parked && !v->fresh) {
+			if (v->hurry || now >= due_us)
+				return;
+			wait_us = due_us - now;
+		}
+		/* Otherwise the UI signals wake: it took the last frame, or Settings closed. */
 		struct timespec until;
 		clock_gettime(CLOCK_REALTIME, &until);
-		uint64_t ns = (uint64_t)until.tv_nsec + (v->parked ? 1000000000u : (due_us - now) * 1000u);
+		uint64_t ns = (uint64_t)until.tv_nsec + wait_us * 1000u;
 		until.tv_sec += (time_t)(ns / 1000000000u);
 		until.tv_nsec = (long)(ns % 1000000000u);
 		pthread_cond_timedwait(&v->wake, &v->lock, &until);
@@ -295,7 +298,8 @@ static void *capture(void *arg) {
 	struct viewfinder *v = arg;
 	int ret = fw89_camera_open(), exposure = 0;
 	if (!ret) {
-		uint64_t due = 0;
+		uint64_t due = 0, last = 0, span = 0;
+		unsigned long frames = 0;
 		for (;;) {
 			pthread_mutex_lock(&v->lock);
 			pace(v, due);
@@ -340,12 +344,22 @@ static void *capture(void *arg) {
 			ret = fw89_camera_view(v->preview, a.w, a.h);
 			if (ret)
 				break;
+			uint64_t now = now_us();
+			if (now - last < 1000000) { /* not after Settings, a photo or a recording */
+				frames++;
+				span += now - last;
+			}
+			last = now;
 			pthread_mutex_lock(&v->lock);
 			shown_by(v, &a);
 			if (v->state == OPENING)
 				v->state = READY;
 			pthread_mutex_unlock(&v->lock);
 		}
+		if (frames)
+			printf("camera: viewfinder %lu.%lu pictures/s over %lu ms\n",
+			        (unsigned long)(frames * 1000000u / span),
+			        (unsigned long)(frames * 10000000u / span % 10), (unsigned long)(span / 1000));
 		/* The pause's abort ends the frame in progress. */
 		if (ret == -ECANCELED)
 			ret = 0;
@@ -395,6 +409,7 @@ static void update(void *ctx) {
 	if (fresh) {
 		memcpy(v->display, v->preview, (size_t)(v->layout.w * v->layout.h) * sizeof(*v->display));
 		v->fresh = false;
+		pthread_cond_signal(&v->wake);
 	}
 	v->low = status.battery_mv && !status.charging && status.battery <= LOW_BATTERY;
 	if (v->state == RECORDING)
