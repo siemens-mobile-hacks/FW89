@@ -54,7 +54,9 @@ register reads and the PMIC's writes traced. No phone was at hand.
 - Lock, hint and question: [ui/README.md](../ui/README.md#keypad-lock).
 
 `test/host/hal/fake/test_slider_lines.c` checks the register writes of facts 2 and 3 and that the
-ringer's channel stays as it was.
+ringer's channel stays as it was. On the emulated SL65 with a slider, its interrupts raised by hand, the
+image writes the same values, locks on closing with 13 = 00 while 12 = 40, unlocks with END and OK, and
+unlocks on opening.
 
 ## Open questions
 
