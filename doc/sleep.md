@@ -180,7 +180,7 @@ waits for its PIN, and whenever else nothing is camped. The phone then sleeps as
   S68 and E71 keep it), the DSP gets BB_OFF, then IDLE unless sound plays. Only when both commands
   are done does layer 1 offer its 457 frames. So nothing sleeps over a running receiver or DSP job.
 - **Length.** The OS timers and the PMIC watchdog, as with GSM off.
-- **Exit.** A request (the next search, a dialled emergency call, a reset) ends the rest: the receiver on,
+- **Exit.** A request (the next search, a search for networks by hand, a reset) ends the rest: the receiver on,
   two frames, the transceiver's initialisation, also on the phones whose supply stays on, then the
   request. The search's timer is an OS timer, so the sleep before it ends in time.
 - **During a search** there is no sleep, as on the stock. While the SIM waits for its PIN there is no
@@ -244,6 +244,7 @@ powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 | `test/emu/sccu_sleep_test.py` (`sccu-sleep`; `--soak-ms` for longer runs) | the stock's sleeps traced, then FW89's camped, screen on and off |
 | `test/emu/sccu_off_test.py` | GSM off: sleeps, watchdog gaps, time, key and charger wake, then GSM again through DRX |
 | `test/emu/sccu_nocell_test.py` (`sccu-nocell`; `--sim none|pin`) | GSM on, no cell: the pauses' length and the share asleep, no sleep with the receiver on, watchdog gaps, time, key wake; then a cell in reach is found by the next search |
+| `test/emu/sccu_nocell_events_test.py` (`sccu-nocell-events`) | the same rest ended by the charger, USB, SIM traffic, a call without a cell, a manual search, GSM off and on, the clock set back, a Bluetooth link, a tone, the alarm: each served at once, then asleep again; the tone without a gap through a search |
 
 `sccu_sleep_test.py`, no data cable, stock 120 s, FW89 300 s with the screen on and 600 s off:
 

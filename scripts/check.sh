@@ -599,9 +599,13 @@ emu_tests() {
 	emu_test sccu-sleep 'el71 s75 s68' '^(stock|soak|residency|key|FAIL|PASS)' test/emu/sccu_sleep_test.py --no-build
 	emu_test sccu-off 'el71 s75 s68' '^(off|FAIL|PASS)' test/emu/sccu_off_test.py --no-build
 	# GSM on without a network: asleep between two searches as the stock, then a cell comes into reach
-	emu_test sccu-nocell 'el71 s75 s68' '^(pause|key|cell|FAIL|PASS)' test/emu/sccu_nocell_test.py --no-build
+	emu_test sccu-nocell 'el71 e71 s75 s68' '^(pause|key|cell|FAIL|PASS)' test/emu/sccu_nocell_test.py --no-build
 	emu_test sccu-nocell-pin el71 '^(pause|key|cell|FAIL|PASS)' \
 		test/emu/sccu_nocell_test.py --no-build --sim pin
+	# what ends that sleep, a few seconds into a rest: charger, USB, SIM, call, manual search, GSM off
+	# and on, the clock set back, a Bluetooth link, a tone that plays on through a search, the alarm
+	emu_test sccu-nocell-events 'el71 s75 e71' '^(event|sound|FAIL|PASS)' \
+		test/emu/sccu_nocell_events_test.py --no-build
 	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
 	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
 	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict

@@ -4,9 +4,9 @@
 into reach afterwards.
 
 The emulator can't switch its cell on in a run, so the receiver is detuned instead: a wrong band
-code (hal/src/rf/rf.c BAND_CODE) for the cell's band, written through the emulator's gdb server
-before the phone starts its radio. Every search then runs whole and hears nothing. The right code
-back is the cell in reach.
+code (hal/src/rf/rf.c BAND_CODE, the E71's rf_bright.c RX_BAND) for the cell's band, written through
+the emulator's gdb server before the phone starts its radio. Every search then runs whole and hears
+nothing. The right code back is the cell in reach.
 
   1. pauses: the screen off, PAUSES pauses between two searches, by the trace: each as long as the
      stock's (30 s), at least SLEEP_PCT % of it with the oscillator off (the stock: 90 to 93 %), no
@@ -17,7 +17,7 @@ back is the cell in reach.
   3. cell: the next search finds it, and the phone sleeps between its paging blocks.
 The time is the trace's: the phone's STM stands still in a sleep.
 
-  test/emu/sccu_nocell_test.py --board el71|s75|s68 [--sim virtual|none|pin] [--name N]
+  test/emu/sccu_nocell_test.py --board el71|e71|s75|s68 [--sim virtual|none|pin] [--name N]
       [--no-build]
 """
 import argparse
@@ -113,10 +113,11 @@ def until(trace, seconds, done, step=2):
 
 
 def band_code(board):
-    """The address of BAND_CODE in the image."""
+    """The address of the receiver's band codes in the image."""
+    table = 'RX_BAND' if board == 'e71' else 'BAND_CODE'
     elf = ROOT / 'build' / f'{board}-debug' / f'fw89-{board}.elf'
     out = subprocess.run(['arm-none-eabi-nm', elf], capture_output=True, text=True, check=True).stdout
-    found = re.findall(r'^([0-9a-f]{8}) \w BAND_CODE$', out, re.M)
+    found = re.findall(rf'^([0-9a-f]{{8}}) \w {table}$', out, re.M)
     return int(found[0], 16) if len(found) == 1 else None
 
 
@@ -154,7 +155,7 @@ def check(a):
         run(FW89 + ['build', '--board', a.board, '--debug'])
     code = band_code(a.board)
     if code is None:
-        return 'BAND_CODE is not in the image'
+        return 'the band codes are not in the image'
     run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base, '--no-samples', '--out', flash])
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--accessory', 'none', *SIM[a.sim], '--trace-io', 'SCCU,GPIO', '--trace-time'])
@@ -248,7 +249,7 @@ def check(a):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    parser.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     parser.add_argument('--sim', default='virtual', choices=list(SIM),
                         help='a SIM, none, or one that waits for its PIN')
     parser.add_argument('--name')
