@@ -191,16 +191,16 @@ static void stop(void) {
 
 /* Frame interrupt. The stock's layer 1 sends IDLE after a paging block and stops the clock in the same
  * interrupt; here the DSP has until the next one to take it. */
-void dsp_l1_rest(bool rest) {
+bool dsp_l1_rest(bool rest) {
 	if (!rest) {
 		dsp.resting = false;
 		dsp.idle_frames = 0;
 		clock_on();
-		return;
+		return false;
 	}
 	dsp.resting = dsp.holds != 0;
 	if (dsp.stopped || dsp_hang.hung || !sgold_dsp_unused() || dsp_irq_pending(DSP_PIPE_RESERVED))
-		return;
+		return dsp.stopped;
 	/* A DSP that just booted rests by itself, but the stocks stop none without IDLE. */
 	if (!hal_dsp_active() && sgold_l1_idled) {
 		dsp.idle_frames = 0;
@@ -208,6 +208,7 @@ void dsp_l1_rest(bool rest) {
 	} else if (++dsp.idle_frames == 2) { /* a sound ended meanwhile: nobody has sent it */
 		(void)dsp_irq_send(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0);
 	}
+	return dsp.stopped;
 }
 
 /* Boots the DSP once, wakes it, and boots it again when it has hung since. */

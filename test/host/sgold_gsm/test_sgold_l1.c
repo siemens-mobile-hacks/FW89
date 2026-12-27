@@ -78,9 +78,10 @@ void dsp_hang_log(void) {
 bool dsp_l1_alone(void) {
 	return !sound;
 }
-void dsp_l1_rest(bool rest) {
+bool dsp_l1_rest(bool rest) {
 	CHECK(!rest);
 	wakes++;
+	return false;
 }
 bool sgold_dsp_stopped(void) {
 	return stopped;

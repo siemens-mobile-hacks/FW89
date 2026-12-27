@@ -392,11 +392,10 @@ static void test_layer1(void) {
 	assert(dsp.gated && dsp_power_hold() == 0 && !dsp.gated && dsp_l1_alone());
 	for (int i = 0; i < 3; i++) {
 		assert(dsp_irq_send(pipe, 7, block, 7) == 0 && !dsp.gated);
-		dsp_l1_rest(false);
+		assert(!dsp_l1_rest(false));
 		assert(dsp_irq_send(pipe, DSP_CMD_IDLE, NULL, 0) == 0 && !dsp.gated);
 		dsp_l1_rest(true);
-		dsp_l1_rest(true);
-		assert(dsp.gated && dsp.stops == ++stops);
+		assert(dsp_l1_rest(true) && dsp.gated && dsp.stops == ++stops);
 	}
 	/* A thread's command wakes it too. */
 	assert(dsp_l1_command(pipe, 13, NULL, 0) == 0 && !dsp.gated);
