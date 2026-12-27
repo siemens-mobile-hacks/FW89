@@ -268,6 +268,10 @@ static_assert(sizeof(struct powerd_shutdown) <= BUS_PAYLOAD_MAX, "powerd shutdow
  * and the backlight is left to the caller).
  */
 int powerd_start(void);
+#ifdef FW89_SGOLD_FULL
+/* The same for the storage's setup screen: normal mode whatever started the phone. */
+int powerd_start_setup(void);
+#endif
 /* Block while the phone is in charge-only mode, and until it is in the normal one (fw89_main: the
    sound's start and the rest of the start wait). */
 void powerd_wait_sound(void);

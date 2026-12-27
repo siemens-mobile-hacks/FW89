@@ -19,6 +19,7 @@
 #include <powerd/powerd.h>
 
 #include "core.h"
+#include "fakes.h"
 #include "io.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
@@ -27,6 +28,7 @@
 #define CHARGE_LOG_MAX 65536L
 
 static struct {
+	const struct fakes *fakes;
 	bool busy;      /* a call */
 	bool supported; /* the board charges (power_charge_supported) */
 	enum power_charger charger;
@@ -211,14 +213,15 @@ static void sampler_want(bool want) {
 	pthread_mutex_unlock(&A.lock);
 }
 
-int sgold_charge_init(void) {
+int sgold_charge_init(const struct fakes *fakes) {
+	S.fakes = fakes;
 	charge_init_form(&S.chg, power_charge_s65() ? CHARGE_FORM_S65 : CHARGE_FORM_S66,
 	        power_charge_pulse_ms());
 	S.supported = power_charge_supported() && power_charge_pulse_ms() != 0;
-	S.charger = power_charger();
+	S.charger = fakes_charger(fakes);
 	charger_settle_init(&S.settle, S.charger);
 	S.charge_ret = power_charge_request(0, NULL);
-	if (!power_charger_known()) {
+	if (!power_charger_known() && !fakes->charger) {
 		if (!S.supported) /* no charger detection: nothing to supervise */
 			return 0;
 		printf("powerd: charger unknown\n"); /* until the charger thread has read it */
@@ -247,7 +250,7 @@ static void changed(int mv) {
 	charge_say(mv, false);
 }
 
-static void events_in(uint32_t events) {
+void sgold_charge_events(uint32_t events) {
 	uint32_t bad = events & (POWER_CHARGER_EVT_OVERVOLTAGE | POWER_CHARGER_EVT_SHORT |
 	                                POWER_CHARGER_EVT_UNEXPECTED);
 	if (!bad || !S.chg.present)
@@ -260,6 +263,10 @@ static void events_in(uint32_t events) {
 	        S.chg.last_low);
 }
 
+enum power_charger sgold_charge_charger(void) {
+	return S.charger;
+}
+
 void sgold_charge_call(bool busy) {
 	S.busy = busy;
 }
@@ -270,9 +277,11 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	bool removed = false;
 	while (power_charger_wait(&ev, 0)) {
 		removed |= (ev.events & POWER_CHARGER_EVT_REMOVED) != 0;
-		events_in(ev.events);
+		if (!S.fakes->charger)
+			sgold_charge_events(ev.events);
 	}
-	enum power_charger c = (enum power_charger)charger_settle_events(&S.settle, removed, power_charger(), now);
+	enum power_charger c = (enum power_charger)charger_settle_events(
+	        &S.settle, removed && !S.fakes->charger, fakes_charger(S.fakes), now);
 	if (c != S.charger) {
 		S.charger = c;
 		publish = true;
@@ -298,10 +307,10 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	if (!A.have)
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
-	struct power_temperature t;
-	in.temp_ok = power_temperature_read(&t) == 0;
+	int dk;
+	in.temp_ok = fakes_temperature(S.fakes, &dk);
 	if (in.temp_ok)
-		in.dk = t.dk;
+		in.dk = dk;
 	uint8_t state = charge_end_state(&S.end, &S.chg), reason = S.chg.reason;
 	charge_tick(&S.chg, &in, now);
 	if (charge_end_tick(&S.end, &S.chg, &in.cycle)) {
