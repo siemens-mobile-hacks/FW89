@@ -37,6 +37,11 @@ them and jumped 10 to 44 frames in the others. The host was mostly idle (load 2)
 - a shutdown takes the call's channel: every downlink block is good, then every one is bad (all
   zeros) until the phone's loss counter ends the call with cause 16;
 - a jump without a shutdown costs single blocks: "1 failed FACCH decodes".
+- a long jump on a busy host ends the call without a shutdown: every downlink block from there on is bad. In one
+  S66 call (load 44) the first bad frame was 12266; the serving cell's log has "We missed 34 timers", "RTP clock out of
+  sync … (12250->12458)" and 451 bursts of its own refused with "enqueueing message failed (queue full, 1024 msgs)".
+  The phone's frame timing against the cell was the same before and after, and a gap of five frames just before cost
+  it nothing. Look for "queue full" in the serving cell's log before suspecting the phone.
 
 ## What should happen
 

@@ -508,7 +508,7 @@ of the radio from the start over the call to idle. S66v34 and S65v58 (HD155155),
 multiframe in either firmware, no transmit window outside the channel's frames. The network needs a host that
 keeps up: on a loaded one the traced emulator falls behind the base station's clock, which then ends the cell
 ("No more clock from transceiver", [../emu-gaps/2026-12-16-gsm-trx-clock-skew.md](../emu-gaps/2026-12-16-gsm-trx-clock-skew.md)),
-and a run is repeated until one gets through.
+or drops its bursts from some frame on, and a run is repeated until one gets through.
 
 **Not compared**, on any phone: a handover, half rate, hopping, a timing advance other than 0. The emulator's
 transceiver is a model: what a real one sends has not been measured.
