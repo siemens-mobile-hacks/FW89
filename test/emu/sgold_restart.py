@@ -82,7 +82,8 @@ def press(con, key):
 
 def restarted(con, start, skip, how):
     """Checks the reset, which follows `skip` earlier ones."""
-    wait(con, r'power: restart: SIM supply off', start, timeout=40)
+    # inactive: the restart cut a command short, and the driver has taken the supply away already.
+    wait(con, r'power: restart: SIM (supply off|inactive)', start, timeout=40)
     wait(con, r"power: restart: SCU reset as the stock's \([^)\n]*\)", start, timeout=10)
     wait(con, START, start, timeout=60)
     writes, resets = writes_of(con), []
@@ -116,7 +117,8 @@ def exercise(name, flash, phone):
         start = len(con.text())
         press(con, 'kp_enter')
         wait(con, r'powerd: restart request', start, timeout=20)
-        wait(con, r'powerd: radio off 0 in \d+ ms', start, timeout=20)
+        off = wait(con, r'powerd: radio off (-?\d+) in \d+ ms', start, timeout=20)
+        require(off[1] == '0', off[0])
         restarted(con, start, 0, 'END menu')
         # FW89 only reads the SK65's flash and the CF75's Spansion chip: no mark there.
         marked = 'powerd: restart mark failed -30' not in con.text()

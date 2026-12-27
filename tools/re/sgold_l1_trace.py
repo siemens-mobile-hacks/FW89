@@ -373,6 +373,8 @@ def expected(title, first, text, own, other):
         return "sent once: the camp's first serving monitor, whose channel the stock has not set yet"
     if title.startswith('command 1 ') and re.fullmatch('0000 00(6F|7[0-9A-D]) 0023', text):
         return "a further search: its threshold is the found FCCH's quality less 7, or 11 lower after none, 6F to 7D"
+    if title.startswith('command 1 ') and text == '0001 0073 0021':
+        return "a neighbour's search in a call's idle frame (the words of S66v34 and the EL71); no neighbour for the other"
     if title.startswith('command 7 ') and first and text == 'FFFF 0000 0002 0000 0000 0001 0001':
         return "the first BCCH block after a search; FW89 uses the later ones' parameters"
     if title.startswith('command 7 ') and text == 'FFFF 0000 0002 0007 0000 0002 0003':
