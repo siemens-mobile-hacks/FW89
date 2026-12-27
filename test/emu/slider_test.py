@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The EL71's slider in the emulator (doc/ui/README.md, "Conventions"; doc/hw/keypad.md facts 15,
-21), moved over QOM, with the PMIC trace:
+21, 24, 25), moved over QOM through the three settings of closing, with the PMIC trace:
 
-  close   closing it from an app goes to the idle screen, locked; the keypad's light (LIGHT_PWM2)
-          goes off at once and the screen 3 s later
-  dark    a key on the closed, dark phone lights the display alone
-  open    opening it lights both and unlocks: Centre opens the menu
-  dim     opening it on a dark, unlocked phone (Lock on close is no condition) lights it
+  idle    "Lock on the idle screen", the default: in an app closing puts out only the keypad's light
+          (LIGHT_PWM2); on the idle screen it locks, and the screen goes dark 3 s later
+  keys    closed, locked and dark: a key lights the display alone, the next one says how to unlock;
+          END asks, the centre key says no, the left softkey unlocks; held, END does nothing
+  dark    END asks at once from the dark, and opening the slider unlocks
+  hash    locked with the slider open, a held # unlocks
+  always  "Always lock": from an app to the idle screen, locked; opening lights both and unlocks
+  never   "Do nothing": closing changes nothing but the keypad's light, opening lights a dark phone
 
-The keypad lock's other rules and "Lock on close" off are test/ui/slider.walk's.
+The emulator's slider passes half-way on each move; staying there is test/ui/slider.walk's.
 
   test/emu/slider_test.py --board el71 [--name N] [--no-build]
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / 'tools/emu'))
 import data_image  # noqa: E402
+import emu  # noqa: E402
 import powerd_test as pt  # noqa: E402
 
 SLIDER = '/machine/peripheral/SLIDER'
@@ -55,43 +61,119 @@ def check(phone, failures):
         if got != want:
             failures.append(f'{what}: display and keypad light {got}, want {want}')
 
+    def press(what, key, shown, hold=120):
+        start = len(phone.log())
+        phone.key(key, hold)
+        expect(f'{what}: {key}', shown, start)
+
+    def slide(what, is_open, *patterns):
+        start = len(phone.log())
+        move(phone, is_open)
+        for name, pattern in patterns:
+            expect(f'{what}: {name}', pattern, start)
+        return start
+
+    def stays(what, start, *patterns):
+        emu.phone_sleep(phone.name, 4)
+        seen = [p for p in patterns if re.search(p, phone.log()[start:])]
+        print(f'{what}: {"ok" if not seen else seen}', flush=True)
+        if seen:
+            failures.append(f'{what}: {seen}')
+
+    def setting(steps):
+        """From the idle screen through the menu to the slider's choices, and back."""
+        for key in ['center', 'hash'] + steps:
+            phone.key(key, 120)
+            emu.phone_sleep(phone.name, 0.5)
+        press('setting', 'end', rb'ui: shown home keys')
+
+    def slider_lock():
+        text = phone.command('sys', rb'sys: OK' + pt.NL)
+        return pt.field(text, 'slider_lock')
+
+    def app():
+        start = len(phone.log())
+        phone.command('app-open files', rb'app-open: (OK|FAIL)[^\r\n]*' + pt.NL)
+        expect('files open', rb'ui: shown files/', start)
+
+    def darken(what):
+        start = len(phone.log())
+        phone.command('powerd set backlight 5', rb'powerd: set -?\d+' + pt.NL)
+        expect(what, rb'powerd: screen off', start, 60)
+        phone.command('powerd set backlight 30', rb'powerd: set -?\d+' + pt.NL)
+
+    both, display, none = (PWM, PWM), (PWM, 0), (0, 0)
+    locked, dark = ('locked', rb'ui: shown home\+toast'), ('dark', rb'powerd: screen off')
+    lit = ('lit', rb'powerd: screen on')
     phone.command('test-cfg trace=1 noanim=1', rb'test-cfg: (OK|FAIL)[^\r\n]*' + pt.NL)
     phone.command(f'powerd set brightness {LEVEL}', rb'powerd: set -?\d+' + pt.NL)
-    start = len(phone.log())
-    phone.command('app-open files', rb'app-open: (OK|FAIL)[^\r\n]*' + pt.NL)
-    expect('files open', rb'ui: shown files/', start)
-    expect_light('before', (PWM, PWM))
 
-    start = len(phone.log())
-    move(phone, False)
-    expect('close: powerd told', rb'powerd: slider closed', start)
-    expect('close: idle and locked', rb'ui: shown home\+toast', start)
-    expect('close: dark', rb'powerd: screen off', start)
-    expect_light('close', (0, 0))
+    if slider_lock() != '1':
+        failures.append('idle: "Lock on the idle screen" is not the default')
+    app()
+    expect_light('idle: before', both)
+    start = slide('idle: in an app', False, ('powerd told', rb'powerd: slider closed'))
+    expect_light('idle: in an app', display)
+    stays('idle: in an app nothing else', start, rb'ui: shown (?!files/)', rb'powerd: screen')
+    slide('idle: in an app', True, ('open', rb'powerd: slider open'))
+    expect_light('idle: open', both)
+    press('idle', 'end', rb'ui: shown home keys')
+    slide('idle: close', False, locked, dark)
+    expect_light('idle: close', none)
 
+    press('keys: dark', '5', lit[1])
+    expect_light('keys: dark', display)
+    press('keys', '5', rb'ui: shown home\+lockclosed')
+    press('keys', 'volume_up', rb'ui: locked, key')
+    press('keys', 'play_pause', rb'ui: locked, key')
+    press('keys', 'end', rb'ui: shown home\+lockask')
+    phone.shot('slider-ask')
+    press('keys: no', 'center', rb'ui: shown home keys')
     start = len(phone.log())
-    phone.key('center', 120)
-    expect('dark: a key lights it', rb'powerd: screen on', start)
-    expect_light('dark', (PWM, 0))
-    start = len(phone.log())
-    phone.key('center', 120)
-    expect('dark: still locked', rb'ui: locked, key', start)
+    phone.key('end', 1200)
+    stays('keys: held END', start, rb'ui: shown (?!home keys)', rb'powerd: (screen|switch) off')
+    darken('keys: dark again')
 
-    start = len(phone.log())
-    move(phone, True)
-    expect('open: powerd told', rb'powerd: slider open', start)
-    expect_light('open', (PWM, PWM))
-    start = len(phone.log())
-    phone.key('center', 120)
-    expect('open: unlocked', rb'ui: shown menu', start)
+    press('dark', 'end', rb'ui: shown home\+lockask')
+    expect_light('dark', display)
+    press('dark', 'soft_left', rb'ui: shown home\+toast')
+    press('dark: unlocked', 'center', rb'ui: shown menu')
+    press('dark', 'end', rb'ui: shown home keys')
+    slide('dark: open', True, ('open', rb'powerd: slider open'))
+    slide('dark: close', False, locked, dark)
+    press('dark: again', 'end', rb'ui: shown home\+lockask')
+    slide('dark: from the question', True, ('unlocked', rb'ui: shown home keys'))
+    press('dark: opened', 'center', rb'ui: shown menu')
+    press('dark', 'end', rb'ui: shown home keys')
 
-    phone.key('end', 120)
-    move(phone, False)
-    expect('dim: closed and dark', rb'powerd: screen off', start)
-    start = len(phone.log())
-    move(phone, True)
-    expect('dim: lit by opening', rb'powerd: screen on', start)
-    expect_light('dim', (PWM, PWM))
+    press('hash: lock', 'hash', rb'ui: shown home\+toast', 1000)
+    press('hash', '5', rb'ui: shown home\+lock ')
+    press('hash: unlock', 'hash', rb'ui: shown home\+toast', 1000)
+
+    # Settings, Keypad lock: the list opens on "Never" of the automatic lock, and up from there wraps
+    # to the sounds.
+    setting(['down'] * 4 + ['center', 'up', 'up', 'center'])
+    if slider_lock() != '2':
+        failures.append(f'always: slider_lock={slider_lock()}')
+    app()
+    slide('always: close', False, locked, dark)
+    expect_light('always: close', none)
+    slide('always: open', True, lit)
+    expect_light('always: open', both)
+    press('always: unlocked', 'center', rb'ui: shown menu')
+    press('always', 'end', rb'ui: shown home keys')
+
+    setting(['up', 'up', 'center'])  # as it was left, on "Always lock"
+    if slider_lock() != '0':
+        failures.append(f'never: slider_lock={slider_lock()}')
+    start = slide('never: close', False, ('powerd told', rb'powerd: slider closed'))
+    expect_light('never: close', display)
+    stays('never: nothing else', start, rb'ui: shown (?!home keys)', rb'powerd: screen')
+    press('never: unlocked', 'center', rb'ui: shown menu')
+    press('never', 'end', rb'ui: shown home keys')
+    darken('never: dark')
+    slide('never: open', True, lit)
+    expect_light('never: open', both)
 
 
 def main():
@@ -116,6 +198,7 @@ def main():
            data_image.args('el71', out / 'gen/flashmap.json'))
     failures = []
     phone = pt.Phone(a.name, 'el71', work)
+    phone.keys.update({'5': pt.QEMU_KEYS['NUM5'], 'hash': pt.QEMU_KEYS['HASH']})
     try:
         if pt.boot(phone, flash, failures):
             phone.release_end(0)

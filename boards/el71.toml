@@ -204,9 +204,11 @@ camera = "CAMERA"
 app_switcher = "music"
 music = "voice_memo"
 
-# The slider's two position switches.
+# The slider's two position switches: low when closed, low when open. The stock's debounce time
+# (doc/hw/keypad.md fact 15).
 [slider]
 gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
+debounce_ms = 97
 
 # Memory card detect (doc/hw/mmci.md fact 13): MMC_CD is
 # high with a powered card; low without power (board-el71.md facts 20-21).

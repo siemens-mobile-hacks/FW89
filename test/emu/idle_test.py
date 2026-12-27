@@ -12,9 +12,11 @@ One instance, in this order:
      the idle screen with END held (the screen ids come from the UI's "ui: shown" lines), the
      switcher, a song started in Music on the idle widget and in the menu, a user wallpaper;
      goldens test/emu/<board>/goldens/idle-apps-*.png.
-  3. Keypad lock, an event-log check: after holding #, every key, the media keys and END
-     included, reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N blocked") with
-     the lock card in front; END held does nothing; holding # unlocks.
+  3. Keypad lock, an event-log check: after holding #, every key, the media keys and END too,
+     reaches the UI ("ui: key press ...") and is blocked ("ui: locked, key N
+     blocked") with the lock card in front, while a song plays and while none does, also held and
+     from a dark screen, and the volume and the playback stay; holding # unlocks, and they act.
+     END held does nothing.
   4. Up leaves the track and playback state unchanged while stopped, playing and paused.
      Right advances to the next song.
   5. Wallpaper: a JPEG is fitted (colours of the picture's two halves where nothing covers it);
@@ -48,7 +50,8 @@ APPS_WALK = Path(__file__).resolve().parent / 'idle-apps.walk'
 SAMPLES = 6
 CFG = 'test-cfg trace=1 noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark'
 BLOCKED = ['center', 'soft_left', 'soft_right', 'up', 'down', 'left', 'right', 'send', 'camera',
-           'music', 'app_switcher', 'play_pause', 'volume_down', 'volume_up', 'end', '1', '0', 'star']
+           'music', 'app_switcher', 'end', '1', '0', 'star', 'volume_down', 'volume_up',
+           'play_pause', 'volume_down:1500', 'play_pause:1000']
 LOCKED_LINE = re.compile(rb'ui: locked, key \d+ blocked\r?\n')
 # The photo: its top 40 % one colour, the rest another (2000 x 1500, cropped to the screen).
 PHOTO_TOP, PHOTO_BOTTOM = (230, 60, 40), (40, 90, 200)
@@ -89,8 +92,15 @@ def lock_check(walker, ph, failures):
             return False
         return True
 
+    def media():
+        st = ph.status()
+        ans = ph.cmd('fw89 sys', r'sys:[^\r\n]* volume=\d+[^\r\n]*' + at.NL, 15)
+        volume = re.search(r' volume=(\d+)', ans or '')
+        return st and st['state'], volume and volume.group(1)
+
     if not key('hash:long', 'home+toast'):
         return
+    before = media()
     for name in BLOCKED:
         start = walker.size()
         if not key(name, 'home+lock'):
@@ -101,6 +111,20 @@ def lock_check(walker, ph, failures):
         n = len(LOCKED_LINE.findall(seg))
         if n != 1:
             failures.append(f'lock: {name}: {n} "ui: locked, key ... blocked" lines, want 1')
+    emu.phone_sleep(ph.name, 1)
+    if media() != before or None in before:
+        failures.append(f'lock: the keys changed (playback, volume) {before} to {media()}')
+    for name in ('volume_up', 'play_pause'):
+        key('hash:long', 'home+toast')
+        start = walker.size()
+        key('hash:long', 'home+toast')  # locked again: dark after 3 s
+        if not walker.wait(re.compile(rb'powerd: screen off'), start, 10):
+            failures.append(f'lock: {name}: no dark screen before it')
+            continue
+        walker.key(name)  # only lights it
+        key(name, 'home+lock')
+    if media() != before:
+        failures.append(f'lock: in the dark the keys changed {before} to {media()}')
     start = walker.size()
     err = walker.key('end:long')
     emu.phone_sleep(ph.name, 2)
@@ -108,9 +132,26 @@ def lock_check(walker, ph, failures):
         failures.append(f'lock: held END: {err or "not ignored"}')
     key('soft_left', 'home+lock')
     key('hash:long', 'home+toast')
+    key('volume_down', 'home+hud')
+    key('volume_up', 'home+hud')
+    for want in ('playing', 'paused'):
+        key('play_pause', 'home+toast')
+        emu.phone_sleep(ph.name, 1)
+        st = ph.status()
+        if not st or st['state'] != want:
+            failures.append(f'unlocked: play_pause left audiod {st and st["state"]}, want {want}')
+        if want == 'playing':
+            key('hash:long', 'home+toast')
+            for name in ('play_pause', 'volume_up'):
+                key(name, 'home+lock')
+            st = ph.status()
+            if not st or st['state'] != 'playing':
+                failures.append(f'lock: a song was stopped: {st and st["state"]}')
+            key('hash:long', 'home+toast')
     key('center', 'menu')
     key('end', 'home')
-    print(f'lock: {len(BLOCKED)} keys blocked, unlocked', flush=True)
+    print(f'lock: {len(BLOCKED)} keys blocked, volume and playback {before} kept, unlocked',
+          flush=True)
 
 
 def capture(name):

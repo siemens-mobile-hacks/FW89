@@ -56,6 +56,14 @@ key play_pause
 expect home+lock
 key end
 expect home+lock
+keys play_pause press app:model
+keys play_pause hold app:model
+key play_pause
+expect home+lock
+key play_pause:long
+expect home+lock
+keys play_pause press act:play-pause
+keys play_pause hold act:nothing
 key end:long
 expect home
 key volume_up

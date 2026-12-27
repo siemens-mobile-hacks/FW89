@@ -52,7 +52,7 @@ static struct {
 	enum ui_sysmodal diag_back; /* what the diagnostics go back to */
 	int32_t chg_inner;
 	bool chg_pulse;
-	bool lock_shown, unlocking;
+	enum ui_lock_card lock_card;
 	uint32_t lock_until;
 	lv_obj_t *lock_obj;
 	unsigned hud_level, hud_max;
@@ -418,12 +418,22 @@ static void build_hud(void) {
 	lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
 }
 
+static void lock_text(lv_obj_t *card, const char *key) {
+	lv_obj_t *t = ui_label(card, UI_T_CAPTION, UI_C_TEXT2, ui_tr(key));
+	ui_label_wrap(t, 0);
+	lv_obj_set_width(t, LV_PCT(100));
+	lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+}
+
 static void build_lock(void) {
 	drop(&L.lock_obj);
-	if (!L.lock_shown)
+	if (!L.lock_card)
 		return;
-	L.lock_obj = ui_overlay_area(lv_layer_top(), true, LV_FLEX_ALIGN_CENTER);
-	lv_obj_t *c = ui_col(L.lock_obj, UI_SPACE_S);
+	L.lock_obj = ui_box(lv_layer_top());
+	lv_obj_set_size(L.lock_obj, UI_SCREEN_W, UI_SCREEN_H);
+	if (L.lock_card == UI_LOCK_CARD_ASK)
+		ui_softkeys_create(L.lock_obj, ui_tr("ui.ok"), FW89_ICON_NONE, NULL);
+	lv_obj_t *c = ui_col(ui_overlay_area(L.lock_obj, true, LV_FLEX_ALIGN_CENTER), UI_SPACE_S);
 	lv_obj_set_width(c, UI_SCREEN_W - 4 * UI_PAD);
 	ui_set_bg(c, UI_C_RAISED, LV_OPA_COVER);
 	lv_obj_set_style_border_width(c, 1, 0);
@@ -435,8 +445,18 @@ static void build_lock(void) {
 	ui_label_wrap(t1, 0);
 	lv_obj_set_width(t1, LV_PCT(100));
 	lv_obj_set_style_text_align(t1, LV_TEXT_ALIGN_CENTER, 0);
+	if (L.lock_card == UI_LOCK_CARD_ASK) {
+		lock_text(c, "ui.ok_to_unlock");
+		return;
+	}
+	bool closed = L.lock_card == UI_LOCK_CARD_CLOSED;
 	lv_obj_t *t2 = ui_row(c, UI_SPACE_XS);
-	ui_label(t2, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.hold"));
+	ui_label(t2, UI_T_CAPTION, UI_C_TEXT2, ui_tr(closed ? "ui.press" : "ui.hold"));
+	if (closed) {
+		ui_keycap(t2, "END", false);
+		lock_text(c, "ui.or_open_slider");
+		return;
+	}
 	lv_obj_t *k = ui_label(t2, UI_T_CAPTION_STRONG, UI_C_TEXT, "#");
 	lv_obj_set_style_min_width(k, (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2, 0);
 	lv_obj_set_style_border_width(k, 1, 0);
@@ -452,7 +472,7 @@ static void build_lock(void) {
 	lv_obj_set_size(fill, 0, UI_PROGRESS);
 	lv_obj_set_style_radius(fill, 2, 0);
 	ui_set_bg(fill, UI_C_PROGRESS_FILL, LV_OPA_COVER);
-	if (L.unlocking && !ui_test.noanim) {
+	if (L.lock_card == UI_LOCK_CARD_HOLDING && !ui_test.noanim) {
 		lv_obj_update_layout(bar);
 		lv_anim_t a;
 		lv_anim_init(&a);
@@ -1342,17 +1362,26 @@ void ui_hud_show(unsigned level, unsigned max) {
 	ui_changed();
 }
 
-void ui_lock_hint(bool unlocking) {
-	L.lock_shown = true;
-	L.unlocking = unlocking;
-	L.lock_until = ui_ms() + UI_MOTION_LOCK_HINT_MS;
+/* The stock's times for the closed phone (doc/hw/keypad.md fact 24). */
+#define LOCK_CLOSED_MS 4000
+#define LOCK_ASK_MS    3000
+
+void ui_lock_card_show(enum ui_lock_card card) {
+	L.lock_card = card;
+	L.lock_until = ui_ms() + (card == UI_LOCK_CARD_CLOSED       ? LOCK_CLOSED_MS
+	                                 : card == UI_LOCK_CARD_ASK ? LOCK_ASK_MS
+	                                                            : UI_MOTION_LOCK_HINT_MS);
 	build_lock();
 	restack();
 	ui_changed();
 }
 
-void ui_lock_hint_close(void) {
-	L.lock_shown = false;
+enum ui_lock_card ui_lock_card(void) {
+	return L.lock_card;
+}
+
+void ui_lock_card_close(void) {
+	L.lock_card = UI_LOCK_CARD_NONE;
 	drop(&L.lock_obj);
 	ui_changed();
 }
@@ -1553,8 +1582,8 @@ uint32_t ui_layer_tick(void) {
 		drop(&L.hud_obj);
 		ui_changed();
 	}
-	if (L.lock_shown && expired(L.lock_until))
-		ui_lock_hint_close();
+	if (L.lock_card && expired(L.lock_until))
+		ui_lock_card_close();
 
 	if (L.modal == UI_SYS_BOOT && !ui_power.starting)
 		next = ui_tick_min(next, ui_tick_until(L.modal_next));
@@ -1568,7 +1597,7 @@ uint32_t ui_layer_tick(void) {
 		next = ui_tick_min(next, ui_tick_until(L.toast_until));
 	if (L.hud_shown)
 		next = ui_tick_min(next, ui_tick_until(L.hud_until));
-	if (L.lock_shown)
+	if (L.lock_card)
 		next = ui_tick_min(next, ui_tick_until(L.lock_until));
 	return next;
 }
@@ -1587,23 +1616,23 @@ void ui_layer_close_transient(void) {
 		drop(&L.hud_obj);
 		ui_changed();
 	}
-	if (L.lock_shown)
-		ui_lock_hint_close();
+	if (L.lock_card && L.lock_card != UI_LOCK_CARD_ASK) /* the next key answers it */
+		ui_lock_card_close();
 }
 
 bool ui_layer_transient(void) {
-	return L.toast_shown || L.hud_shown || L.lock_shown;
+	return L.toast_shown || L.hud_shown || L.lock_card;
 }
 
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {"", "+lowbattery", "+batteryempty", "+pin", "+boot",
 	        "+shutdown", "+charging", "+chargediag", "+alarm", "+alarmask"};
+	static const char *const lock_paths[] = {"", "+lock", "+lock", "+lockclosed", "+lockask"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s%s",
 	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart"
 	        : modal_hidden()                        ? ""
 	                                                : names[L.modal],
-	        L.err_obj ? "+error" : "",
-	        L.lock_shown ? "+lock" : "",
-	        L.hud_shown ? "+hud" : "", L.toast_shown ? "+toast" : "");
+	        L.err_obj ? "+error" : "", lock_paths[L.lock_card], L.hud_shown ? "+hud" : "",
+	        L.toast_shown ? "+toast" : "");
 }

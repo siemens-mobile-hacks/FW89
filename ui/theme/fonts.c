@@ -22,9 +22,11 @@
 #define FONT_DIR FW89_VAR_SETTINGS "/fonts"
 #endif
 #define CHOICE FONT_DIR "/selected"
-#define BPP    (UI_DENSITY_COMPACT ? 1 : 4)
-#define MAGIC  (0x464e0100u + BPP)
-#define LIMIT  (UI_DENSITY_COMPACT ? 128u * 1024 : 384u * 1024)
+/* A slash and any unsigned. */
+#define PATH_LEN (sizeof(FONT_DIR) + 11)
+#define BPP      (UI_DENSITY_COMPACT ? 1 : 4)
+#define MAGIC    (0x464e0100u + BPP)
+#define LIMIT    (UI_DENSITY_COMPACT ? 128u * 1024 : 384u * 1024)
 enum {
 	STYLES = UI_T_DISPLAY + 1,
 	LETTERS = 95 + 224 + 256,
@@ -215,7 +217,7 @@ static uint32_t checksum(struct pack *p) {
 }
 
 static void slot_path(char *path, unsigned slot) {
-	snprintf(path, sizeof(FONT_DIR) + 8, FONT_DIR "/%u", slot);
+	snprintf(path, PATH_LEN, FONT_DIR "/%u", slot);
 }
 
 static bool valid_header(const struct header *h) {
@@ -272,7 +274,7 @@ static bool complete(const char *path, void *ctx) {
 int fw89_font_name(unsigned slot, char name[FW89_FONT_NAME]) {
 	if (!slot || slot > FW89_FONT_SLOTS)
 		return -EINVAL;
-	char path[sizeof(FONT_DIR) + 8];
+	char path[PATH_LEN];
 	slot_path(path, slot);
 	int fd = safefile_open(path, complete, NULL);
 	if (fd < 0)
@@ -306,7 +308,7 @@ int fw89_font_install(struct fw89_font_job *j) {
 	}
 	if (!slot)
 		return -ENOSPC;
-	char path[sizeof(FONT_DIR) + 8];
+	char path[PATH_LEN];
 	slot_path(path, slot);
 	j->pack->h.check = checksum(j->pack);
 	r = safefile_replace(path, j->pack, j->pack->h.size);
@@ -373,7 +375,7 @@ static int apply(uint8_t ids[FW89_FONT_ROLES], bool save) {
 		if (id > FW89_FONT_SLOTS)
 			return -EINVAL;
 		if (id && !loaded[id]) {
-			char path[sizeof(FONT_DIR) + 8];
+			char path[PATH_LEN];
 			slot_path(path, id);
 			safefile_recover(path, complete, NULL);
 			loaded[id] = load(path);
@@ -476,7 +478,7 @@ int fw89_font_remove(unsigned slot) {
 		if (r)
 			return r;
 	}
-	char path[sizeof(FONT_DIR) + 8];
+	char path[PATH_LEN];
 	slot_path(path, slot);
 	return unlink(path) ? -errno : 0;
 }

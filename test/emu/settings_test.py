@@ -56,7 +56,7 @@ DEFAULTS = {'language': '0', 'time_region': '0', 'clock_24h': '1', 'timezone_min
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
-           'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1', 'menu_3x3': '1',
+           'slider_lock': '2', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1', 'menu_3x3': '1',
            'battery_percent': '1',
            't9': '1', 't9_learn': '0', 'slider_sounds': '1'}
 
@@ -82,7 +82,7 @@ TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
-SCRIPT_SLIDER = ['down', 'down', 'center', 'down', 'center']
+SCRIPT_SLIDER = ['down'] * 4 + ['center', 'down', 'center']  # Always lock, the sounds on
 SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
 SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down',
