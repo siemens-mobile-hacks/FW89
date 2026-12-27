@@ -230,7 +230,7 @@ static void power(bool on, bool micron) {
 static bool viewing;       /* a viewfinder picture is under way or waits in memory */
 static bool view_set;      /* the path stands as the last viewfinder picture left it */
 static uint64_t viewed_at; /* its start */
-static bool first_view;
+static unsigned views; /* since the camera opened */
 static enum {
 	SENSOR_VIEW,
 	SENSOR_CHANGING,
@@ -287,7 +287,7 @@ int hal_camera_bridge_open(struct siecamera *c) {
 		ret = program(c, 0, c->script->table_count - 1);
 		c->exposure = 0;
 		sensor = SENSOR_VIEW;
-		first_view = true;
+		views = 0;
 		wr(0x83c, 0xa310);
 	}
 	if (ret)
@@ -408,6 +408,28 @@ static void check_view(const struct w2182_still *r, uint64_t copied, uint64_t st
 	        W2182_CHECK_WORDS);
 }
 
+/* The exposure has settled by then. */
+#define INSPECTED_VIEW 10u
+
+static void inspect_view(void) {
+	uint32_t *work = malloc(W2182_CHECK_WORDS * 4);
+	if (!work)
+		return;
+	struct w2182_view_check c;
+	w2182_view_check(bus, work, &c);
+	free(work);
+	char places[16 * 6 + 1];
+	size_t n = 0;
+	for (unsigned i = 0; i < 16; i++)
+		n += (size_t)snprintf(places + n, sizeof(places) - n, " %lu", (unsigned long)c.places[i]);
+	hal_log(HAL_LOG_INFO,
+	        "camera: W2182 viewfinder: %lu words changed when read again, lone bytes Y %lu Cb %lu "
+	        "Cr %lu",
+	        (unsigned long)c.changed, (unsigned long)c.lone[0], (unsigned long)c.lone[1],
+	        (unsigned long)c.lone[2]);
+	hal_log(HAL_LOG_INFO, "camera: W2182 viewfinder: lone bytes by place%s", places);
+}
+
 /* The memory is read only while the capture stands still, as for a photo; the next picture is
  * taken while this one is drawn. The stock never reads one during a capture. */
 static int view_frame(uint8_t *frame, volatile bool *abort) {
@@ -429,12 +451,14 @@ static int view_frame(uint8_t *frame, volatile bool *abort) {
 		return ret;
 	uint64_t start = hal_time_us();
 	ret = copy_frame(W2182_VIEW_BASE, 320, 240, frame, abort);
-	if (!ret && first_view) {
-		first_view = false;
-		check_view(&r, hal_time_us(), start);
-	}
-	if (!ret)
+	if (!ret) {
+		views++;
+		if (views == 1)
+			check_view(&r, hal_time_us(), start);
+		else if (views == INSPECTED_VIEW)
+			inspect_view();
 		view_next();
+	}
 	return ret;
 }
 

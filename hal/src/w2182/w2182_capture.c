@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <stddef.h>
-#include <string.h>
+#include <stdlib.h>
 #include "w2182-capture.h"
 
 #define STEP_US          100u
@@ -195,6 +195,34 @@ unsigned int w2182_memory_differs(const struct w2182_io *io, uint32_t address, u
 	for (unsigned int i = 0; i < W2182_CHECK_WORDS; i++)
 		differs += memory_word(io, address + i * 4) != work[i];
 	return differs;
+}
+
+static bool lone(const uint8_t *p) {
+	int before = p[-1], after = p[1], middle = (before + after) / 2;
+	return abs(before - after) <= 16 && abs(p[0] - middle) > 40;
+}
+
+void w2182_view_check(const struct w2182_io *io, uint32_t *work, struct w2182_view_check *out) {
+	uint32_t *again = work + W2182_CHECK_WORDS / 2, address = W2182_VIEW_BASE;
+	const uint8_t *row = (const uint8_t *)work;
+	*out = (struct w2182_view_check){0};
+	w2182_burst(io, true);
+	for (unsigned int plane = 0; plane < 3; plane++) {
+		unsigned int width = plane ? 160 : 320, rows = plane ? 120 : 240;
+		for (unsigned int y = 0; y < rows; y++, address += width) {
+			w2182_memory_read(io, address, work, width / 4);
+			w2182_memory_read(io, address, again, width / 4);
+			for (unsigned int i = 0; i < width / 4; i++)
+				out->changed += work[i] != again[i];
+			for (unsigned int x = 1; x < width - 1; x++) {
+				if (lone(row + x)) {
+					out->lone[plane]++;
+					out->places[(address + x) % 16]++;
+				}
+			}
+		}
+	}
+	w2182_burst(io, false);
 }
 
 /* --- Capture -------------------------------------------------------------------------------- */

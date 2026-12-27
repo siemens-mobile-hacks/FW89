@@ -316,6 +316,39 @@ static void test_view(void) {
 		sleep_ms(3 * FRAME_US / 1000);
 		CHECK_INT(*memory(W2182_VIEW_BASE), first);
 	}
+	/* The next ones need no reset, and are written with the same path. */
+	uint32_t path[] = {*reg(0xc1c), *reg(0x13ec), *reg(0x138c), *reg(0x1390)};
+	unsigned int before = resets;
+	for (unsigned int i = 0; i < 3; i++) {
+		uint8_t first = shade;
+		uint64_t start = now_us;
+		w2182_view_again(&io);
+		CHECK(now_us - start < 1000);
+		CHECK_INT(*reg(0xc28), 0x110);
+		CHECK_INT(*reg(0xc10), 0x886154);
+		CHECK_INT(w2182_view_wait(&io, &go, &r), 0);
+		CHECK_INT(*memory(W2182_VIEW_BASE), first);
+		CHECK_INT(*memory(W2182_VIEW_BASE + 319 + 239 * 320), (first + 319 + 239) & 255);
+		CHECK(!(*reg(0x820) & 1));
+	}
+	CHECK_INT(resets, before);
+	struct w2182_view_check c;
+	w2182_view_check(&io, work, &c);
+	CHECK_INT(c.changed, 0);
+	CHECK_INT(c.lone[0] + c.lone[1] + c.lone[2], 0);
+	for (unsigned int i = 0; i < 50; i++)
+		*memory(W2182_VIEW_BASE + 320 * (2 * i + 1) + 34) ^= 0x80;
+	*memory(W2182_VIEW_BASE + 320 * 240 + 53) ^= 0x80;
+	w2182_view_check(&io, work, &c);
+	CHECK_INT(c.lone[0], 50);
+	CHECK_INT(c.lone[1], 1);
+	CHECK_INT(c.lone[2], 0);
+	CHECK_INT(c.places[2], 50);
+	CHECK_INT(c.places[5], 1);
+	CHECK_INT(path[0], *reg(0xc1c));
+	CHECK_INT(path[1], *reg(0x13ec));
+	CHECK_INT(path[2], *reg(0x138c));
+	CHECK_INT(path[3], *reg(0x1390));
 	CHECK_INT(w2182_memory_differs(&io, W2182_VIEW_BASE, work), 0);
 	w2182_view_start(&io);
 	CHECK_INT(w2182_view_wait(&io, &stop, &r), -ECANCELED);

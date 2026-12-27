@@ -67,6 +67,19 @@ void w2182_memory_check(
 /* How many of W2182_CHECK_WORDS at address differ between one burst and a word at a time. */
 unsigned int w2182_memory_differs(const struct w2182_io *io, uint32_t address, uint32_t *work);
 
+/*
+ * A viewfinder's frame looked over for the log. Lone bytes stand out from both neighbours, which
+ * agree: noise of the sensor has them anywhere, a fault on a bus or in the memory prefers some
+ * places of the 16 bytes that the memory moves at once.
+ */
+struct w2182_view_check {
+	uint32_t changed;    /* words that a second reading gave differently */
+	uint32_t lone[3];    /* in Y, Cb and Cr */
+	uint32_t places[16]; /* the lone bytes by their address */
+};
+/* work has W2182_CHECK_WORDS words. */
+void w2182_view_check(const struct w2182_io *io, uint32_t *work, struct w2182_view_check *out);
+
 /* Ends a capture: waits until the frame under way is through. -ETIMEDOUT if it never is. */
 int w2182_capture_stop(const struct w2182_io *io);
 /*
