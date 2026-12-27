@@ -220,10 +220,10 @@ void ui_time_text(char *buf, size_t len, int h, int m) {
 
 /* The status bar's children are rebuilt on every update: it has at most seven. */
 /* The signal (doc/ui/README.md, "Status bar"): four bars, the first ui_status.signal of them in
- * the text colour, the rest dim. Without service (searching, or a cell camped on without a
+ * the text colour, the rest dim. Without service (no SIM, searching, or a cell camped on without a
  * registration: limited service, or a phone that may not transmit) an empty triangle as large as the bars,
- * so that nothing moves when the phone registers. Only while the stack runs: no SIM, no bars. GSM turned
- * off: the airplane instead. */
+ * so that nothing moves when the phone registers. GSM turned off: the airplane instead. Nothing
+ * without GSM in this build. */
 static bool in_service(void) {
 	return ui_status.registration == FW89_REG_REGISTERED || ui_status.registration == FW89_REG_ROAMING;
 }
@@ -233,7 +233,7 @@ static int32_t signal_bar_h(int i) {
 }
 
 static int32_t signal_width(void) {
-	return ui_status.registration == FW89_REG_OFF         ? 0
+	return !ui_status.gsm                                 ? 0
 	       : ui_status.registration == FW89_REG_RADIO_OFF ? ui_icon_art_px(UI_IS_STATUS)
 	       : 4 * ((ui_icon_px(UI_IS_STATUS) - 3) / 4) + 3;
 }
@@ -254,7 +254,7 @@ static void no_signal_draw(lv_event_t *e) {
 static void signal_bars(lv_obj_t *bar) {
 	int32_t px = ui_icon_px(UI_IS_STATUS);
 
-	if (ui_status.registration == FW89_REG_OFF)
+	if (!ui_status.gsm)
 		return;
 	if (ui_status.registration == FW89_REG_RADIO_OFF) {
 		ui_icon(bar, FW89_ICON_AIRPLANE | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);

@@ -211,6 +211,7 @@ struct ui_status {
 	int8_t playing; /* -1 nothing queued, 0 paused, 1 playing */
 	bool locked;
 	bool h24;
+	bool gsm;             /* this build has GSM: its state has come */
 	uint8_t registration; /* enum fw89_registration (fw89/bus.h) */
 	uint8_t signal;       /* 0 to 4 */
 	char operator[17];    /* "" when the stack is off */

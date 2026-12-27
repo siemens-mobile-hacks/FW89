@@ -1284,10 +1284,10 @@ is left alone: its defaults apply and changes to it are refused until the next s
 From left to right:
 - the signal: four bars (2 px wide on the EL71, 1 px on 132 × 176), as many lit as the level (0 to 4), the
   rest in the secondary text colour. Without service it is an empty triangle in the text colour, exactly as
-  large as the bars, so that nothing beside it moves when the phone registers: from the start until a network
+  large as the bars, so that nothing beside it moves when the phone registers: without a SIM, from the start until a network
   has registered the phone, while it searches and in the rests between searches, after a network is lost, and
   on a cell camped on without a registration (limited service, or a phone that may not transmit, D38). It
-  doesn't move, so it costs nothing. No SIM: nothing. With GSM turned off in the Phone menu, the airplane
+  doesn't move, so it costs nothing. A build without GSM shows nothing here. With GSM turned off in the Phone menu, the airplane
   (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
   while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons

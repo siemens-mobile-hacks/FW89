@@ -128,3 +128,8 @@ shot developer-light
 cfg theme=dark
 key end:long                  # held: back, out of Developer's first screen (closes it)
 expect home
+# Without a SIM the triangle of no service, with GSM off the airplane.
+status registration=off
+shot no-sim
+status registration=gsm-off
+shot gsm-off

@@ -1123,6 +1123,7 @@ static bool telephony_in(const struct bus_msg *m) {
 	_Static_assert((int)UI_LIMIT_NO_TRANSMIT == (int)TELEPHONY_LIMIT_NO_TRANSMIT &&
 	                       (int)UI_LIMIT_FAILED == (int)TELEPHONY_LIMIT_FAILED,
 	               "enum ui_limit mirrors enum telephony_limit");
+	ui_status.gsm = true;
 	ui_status.registration = st.registration;
 	ui_status.signal = st.signal;
 	ui_status.limit = st.limit;
