@@ -249,6 +249,17 @@ bool hal_vibra_write(uint8_t code) {
 	return ok;
 }
 
+void hal_vibra_panic_off(void) {
+	uint8_t zero = 0;
+	GPIO_PIN(28) = 0x1011;
+	GPIO_PIN(29) = 0x1011;
+	I2C_CLC = 0x100;
+	I2C_BUSCON = 0xa0007e11;
+	/* The first try may end a transfer that the crash cut off. */
+	if (!s66_transfer(0x47, &zero, false))
+		(void)s66_transfer(0x47, &zero, false);
+}
+
 bool hal_vibra_init(void) {
 	uint8_t zero = 0, supply;
 	acquire();

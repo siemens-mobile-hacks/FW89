@@ -31,6 +31,7 @@
 #include <nuttx/syslog/syslog.h>
 
 #include <hal/rtc.h>
+#include <hal/vibra.h>
 #include <hal/wdt.h>
 #include <platform/logs.h>
 #if CRASH_EXIT
@@ -635,6 +636,7 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 	if (fatal) {
 		mask_all();
 		hal_pmic_wdt_last_lease(LEASE_US);
+		hal_vibra_panic_off();
 	}
 	if (fatal)
 		hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));
@@ -688,6 +690,7 @@ void platform_hang_report(enum platform_hang how, const char *what, int tid, con
 	tried = true;
 	mask_all();
 	hal_pmic_wdt_last_lease(LEASE_US);
+	hal_vibra_panic_off();
 	const int stopped = fw89_crash_stop();
 	fw89_logs_crashed(false);
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_REPORT, 0, 0));

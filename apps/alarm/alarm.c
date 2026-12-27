@@ -225,6 +225,7 @@ enum {
 	O_AUTO,
 	O_TONE,
 	O_VIBRATE,
+	O_VIBRATION,
 	O_RISING,
 	O_COUNT
 };
@@ -232,7 +233,7 @@ enum {
 static void options_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static const char *const labels[O_COUNT] = {"alarm.volume", "alarm.snooze_for",
-	        "alarm.auto_snooze", "alarm.tone", "sound.vibrate", "sound.rising"};
+	        "alarm.auto_snooze", "alarm.tone", "sound.vibrate", "sound.vibration_alarm", "sound.rising"};
 	static char v[2][24], name[FW89_NAME_MAX_DATA * 3 + 1];
 	struct fw89_alarm_options o;
 	fw89_alarm_options_get(&o);
@@ -253,6 +254,10 @@ static void options_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_DOUBLE;
 		r->sub = name;
 		r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+		r->tail = FW89_TAIL_NEXT;
+	} else if (i == O_VIBRATION) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->sub = fw89_vibration_name(FW89_RINGTONE_ALARM);
 		r->tail = FW89_TAIL_NEXT;
 	} else {
 		r->tail = FW89_TAIL_TOGGLE;
@@ -291,6 +296,10 @@ static void options_activate(fw89_screen *s, unsigned i) {
 	struct fw89_alarm_options o;
 	if (i == O_TONE) {
 		fw89_ringtone_pick(fw89_screen_app(s), FW89_RINGTONE_ALARM);
+		return;
+	}
+	if (i == O_VIBRATION) {
+		fw89_vibration_pick(fw89_screen_app(s), FW89_RINGTONE_ALARM);
 		return;
 	}
 	if (i < O_AUTO)

@@ -190,6 +190,8 @@ enum {
 	S_PROFILE,
 	S_RINGTONE,
 	S_MESSAGE_TONE,
+	S_VIBRATION,
+	S_MESSAGE_VIBRATION,
 	S_MEDIA,
 	S_TONES,
 	S_CLICKS,
@@ -227,6 +229,14 @@ static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->label = fw89_tr(i == S_RINGTONE ? "sound.tone_call" : "sound.tone_message");
 			r->sub = name[i - S_RINGTONE];
 			r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case S_VIBRATION:
+		case S_MESSAGE_VIBRATION:
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_VIBRATE;
+			r->label = fw89_tr(i == S_VIBRATION ? "sound.vibration_call" : "sound.vibration_message");
+			r->sub = fw89_vibration_name((int)i - S_VIBRATION);
 			r->tail = FW89_TAIL_NEXT;
 			break;
 		case S_MEDIA:
@@ -273,6 +283,9 @@ static void sound_activate(fw89_screen *s, unsigned row) {
 		return;
 	} else if (row == S_RINGTONE || row == S_MESSAGE_TONE) {
 		fw89_ringtone_pick(fw89_screen_app(s), (int)row - S_RINGTONE);
+		return;
+	} else if (row == S_VIBRATION || row == S_MESSAGE_VIBRATION) {
+		fw89_vibration_pick(fw89_screen_app(s), (int)row - S_VIBRATION);
 		return;
 	} else if (row == S_CLICKS)
 		st_set(FW89_SYS_KEY_CLICKS, !st_get(FW89_SYS_KEY_CLICKS));
