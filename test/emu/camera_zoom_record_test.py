@@ -111,11 +111,14 @@ def sound(path):
 
 
 def longest(path, times):
-    """The longest any picture lasts: the last may, when a slow card held up those after it."""
+    """The longest any picture lasts: the last may, when a slow card held up those after it. An AVI
+    repeats a picture with empty chunks, so its last one lasts until the track's end."""
+    avi = path.suffix == '.avi'
     out = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v', '-show_entries',
-                          'packet=duration_time', '-of', 'csv=p=0', str(path)],
-                         check=True, capture_output=True, text=True).stdout.split()
-    return max(max(np.diff(times)), float(out[-1].strip(',')))
+                          'stream=duration' if avi else 'packet=duration_time', '-of', 'csv=p=0',
+                          str(path)], check=True, capture_output=True, text=True).stdout.split()
+    last = float(out[-1].strip(','))
+    return max(max(np.diff(times)), last - times[-1] if avi else last)
 
 
 def check_file(path, matcher, board):

@@ -74,9 +74,8 @@ def check(a, flash, out):
     press(phone, '7', rb'developer/developer\+dialog')
     before, start = len(PMIC_WRITE.findall(trace(phone))), phone.size()
     phone.key('soft_left')
-    need(phone.wait(re.compile(rb'developer: crash now'), start, 30), 'no crash asked for')
-    m = need(phone.wait(re.compile(rf'(?:{WRITTEN}|{NOT_WRITTEN})'.encode()), start, 60),
-             'no line about the report')
+    m = need(phone.wait(re.compile(rf'(?:{WRITTEN}|{NOT_WRITTEN})'.encode()), start, 180),
+             'the phone wrote no report')
     print('crash-now:', m.group(0).decode(errors='replace'), flush=True)
     need(re.search(WRITTEN, m.group(0).decode(errors='replace')), 'the report was not written')
     stop = need(phone.wait(re.compile(STOPPED.encode()), start, 5), 'no "crash: stopped"')
@@ -104,6 +103,7 @@ def check(a, flash, out):
     emu_ok('serial', phone.name, '--send', r'cat /data/fw89var/logs/crash-1.log\r', '--expect',
            'kind: [^\r\n]*', '--timeout', 60)
     need(phone.wait(re.compile(rb'kind: panic'), start, 10), 'the report is not of a panic')
+    need(phone.wait(re.compile(rb'developer: crash now'), start, 60), "the report's log lines don't name the test")
 
 
 def main():

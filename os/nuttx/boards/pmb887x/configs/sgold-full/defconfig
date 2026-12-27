@@ -19,3 +19,5 @@ CONFIG_CRYPTO=y
 # Stack overflow guard as on SGOLD2 (D117).
 CONFIG_STACK_COLORATION=y
 CONFIG_STACKCHECK_MARGIN=64
+# FreeType, for installed fonts; SGOLD2 has it from pan.defconfig.
+CONFIG_ARCH_SETJMP_H=y
