@@ -21,7 +21,7 @@
 static struct fw89_board phone;
 static uint8_t reg[256];
 static int refuse[256]; /* transfers of a register to refuse; -1: all */
-static unsigned int writes[256];
+static unsigned int writes[256], writes_seen;
 
 /* One transfer: the register's address, then a value, or the read address and the value back. */
 static uint32_t rtb = SENTINEL, whb, syscon, other[4];
@@ -53,6 +53,8 @@ static void settle(void) {
 		whb = 0;
 	} else {
 		if (!bad) {
+			if (!writes_seen++)
+				reg[5] = 0; /* as if the first write cost the turn-off reason */
 			reg[at] = (uint8_t)rtb;
 			writes[at]++;
 		}
@@ -118,6 +120,7 @@ int main(void) {
 	phone = (struct fw89_board){.light_boost = FW89_LIGHT_BOOST_VBOOST, .light_level = 0x40, .mic_gain = 3,
 	        .speaker_route = FW89_SPEAKER_MONO};
 	reg[0] = 0xfc; /* type 0, revision 15: MICBIAS_EN is in 07 */
+	reg[5] = 0x02;
 
 	/* The phone went down in a recording with the light on. */
 	reg[7] = 0x1d;
@@ -192,6 +195,15 @@ int main(void) {
 	assert(hal_pmic_crash_beep(true) == 0 && reg[0x44] == 0x24 && reg[0x46] == 0x5f && reg[0x42] == 0x08);
 	refuse[0x46] = -1;
 	assert(hal_pmic_crash_beep(true) == -EIO);
+
+	uint8_t id, turnoff, now = 0xAA;
+	bool turnoff_read;
+	refuse[HAL_SGOLD_PMIC_TURNOFF] = 0;
+	assert(hal_sgold_pmic_start(&id, &turnoff, &turnoff_read) && id == 0xfc);
+	assert(turnoff_read && turnoff == 0x02 && writes_seen);
+	assert(hal_sgold_pmic_read(HAL_SGOLD_PMIC_TURNOFF, &now) && now == 0);
+	refuse[HAL_SGOLD_PMIC_TURNOFF] = -1;
+	assert(!hal_sgold_pmic_read(HAL_SGOLD_PMIC_TURNOFF, &now));
 	puts("PASS");
 	return 0;
 }

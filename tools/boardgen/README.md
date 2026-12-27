@@ -95,8 +95,12 @@ battery = "M_1"            # the ADC input of the battery; the bsp's part on it 
 
 [keys]                     # role = the bsp's key name (matrix or END_KEY)
 soft_left = "SOFT_LEFT"    # required: soft_left, soft_right, center, up, down, left, right,
-app_switcher = "BROWSER"   #   end, app_switcher, play_pause, volume_up, volume_down
-camera = "CAMERA"          # optional: send, camera, music
+volume_up = "VOLUME_UP"    #   end, volume_up, volume_down
+app_switcher = "BROWSER"   # optional: send, app_switcher (without it END opens the switcher), camera,
+                           #   music, play_pause
+
+[key_names]                # optional: what Settings, Keys calls a role's key when that isn't the usual
+music = "voice_memo"       #   name (KEY_LABELS in overlay.py): the key of a text in keys.key
 
 [slider]                   # optional: the slider's position switches, by GPIO name
 gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]

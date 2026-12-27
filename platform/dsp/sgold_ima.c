@@ -230,6 +230,10 @@ bool sgold_ima_running(void) {
 	return running || count;
 }
 
+bool dsp_pcm_running(void) {
+	return sgold_ima_running();
+}
+
 int sgold_audio_irq(bool on) {
 	if (!attached) {
 		CHECK(hal_dsp_irq_attach(1, request, NULL));

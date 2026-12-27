@@ -77,6 +77,29 @@ Times are emulated seconds, and the trace is not committed. Ghidra names are as 
 | 26 | **The side keys while locked.** Volume up, the camera key and the two music keys show the hint like any other key. A key assignment passes the lock only if its own flag says so (`FAK_GetFlagStatus`, flag 2). `IsUnlocked` says yes while any call exists, so during a call and while one rings every key works, volume included | el71 | Ghidra /EL71 `IdleUI_KeyHook` A066F064, `IsUnlocked` A08DD0BC; stock run with each key | from stock code, verified (emulator) |
 | 27 | **Calls and the slider.** Opening it while a call rings answers; half-way silences the ring. Closing it in a call hangs up and locks, unless the sound goes to an accessory: then the call goes on. On the closed, unlocked phone a short END on the idle screen locks again. FW89 does none of these ([../stock-differences.md](../stock-differences.md)) | el71 | Ghidra /EL71 `CallUI_IncomingCall_OnKey` A0667BB2, `CSM_cc_call_onMessage` A05BD6C4, `IdleUI_HandleLongKey` A0671EB8 | from stock code; the END key verified (emulator) |
 
+### The keys' names
+
+Settings → Keys ([ui/README.md](../ui/README.md#keys)) calls the keys by these names. They are the usual
+ones of the role (`KEY_LABELS` in `tools/boardgen/overlay.py`), or a board's own (`[key_names]` in
+`boards/<board>.toml`, `R65_SIDE_KEYS` in boardgen for the SGOLD phones).
+
+| Phone | Switcher's key | Others, beside END |
+|---|---|---|
+| EL71 | Music ([1,6]) | Play/pause ([2,6]), Voice memo ([2,10]), Camera, Volume up and down |
+| E71 | none: END | Volume up and down |
+| S75 | Browser | Music, Play/pause, Camera, Volume up and down |
+| S68 | Push to talk ([3,10]) | Voice memo ([4,10]), Volume up and down |
+| S65, S66, SP65, CX75, M75, CF75 | Browser | Volume up and down |
+| C65, C6V, C72, C75, ME75, CX65, CX70, M65 | Browser | – |
+| SL65 | Browser | Voice memo, Volume up and down |
+| SK65 | none: END | Volume up and down |
+
+- The EL71's schematic labels [1,6] DIRECT LINE and [2,6] MUSIC (fact 19). The interface never says
+  "Direct line".
+- The two side keys of the CX75, M75 and CF75 have the stock's codes of the camera and play keys
+  ([sgold-board-facts.md](sgold-board-facts.md) facts 13, 14). FW89 has the volume on them.
+- Whether a real SL65 has a Browser key is not known.
+
 ## FW89's driver
 
 1. `input_init` reads END's level (fact 9) and the slider pins. Then it starts the keypad as the

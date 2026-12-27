@@ -105,7 +105,7 @@ enum telephony_registration {
 };
 
 /*
- * TELEPHONY_REQ_RADIO: GSM on or off, as the user chose it (the idle screen's END menu). Kept in
+ * TELEPHONY_REQ_RADIO: GSM on or off, as the user chose it (the idle screen's Phone menu). Kept in
  * the settings namespace "telephony" (key "radio") and read at start: with GSM off layer 1 never
  * starts, the stack runs without it and the status is TELEPHONY_RADIO_OFF. The reply is 0 once
  * the choice is kept and the layer is told (it switches within a work turn), or -errno: the

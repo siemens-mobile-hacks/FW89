@@ -457,6 +457,25 @@ static void test_hex(void) {
 	CHECK_STR(chars, " .~  ");
 }
 
+static void test_encode(void) {
+	uint8_t out[4];
+	for (int enc = TV_UTF8; enc <= TV_UTF16BE; enc++) {
+		for (uint32_t cp = 0; cp <= 0x10ffff; cp += (cp < 0x500 ? 1 : 113)) {
+			size_t len = tv_encode(enc, cp, out);
+			if (!len) {
+				CHECK(enc == TV_CP1251 || (cp >= 0xd800 && cp <= 0xdfff));
+				continue;
+			}
+			uint32_t decoded;
+			CHECK(tv_decode(enc, out, len, &decoded) == len);
+			CHECK(decoded == cp);
+		}
+	}
+	CHECK(tv_encode(TV_CP1251, 0x401, out) == 1 && out[0] == 0xa8);
+	CHECK(!tv_encode(TV_CP1251, 0x1f604, out));
+	CHECK(!tv_encode(TV_UTF8, 0x110000, out));
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2) {
 		fprintf(stderr, "usage: test_tv WORKDIR\n");
@@ -466,6 +485,7 @@ int main(int argc, char **argv) {
 	mkdir(work, 0755);
 	test_detect();
 	test_decode();
+	test_encode();
 	test_wrap();
 	static const int widths[] = {5, 13, 40};
 	for (int e = TV_UTF8; e <= TV_UTF16BE; e++)

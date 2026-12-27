@@ -108,6 +108,8 @@ foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app f
 	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 300)
 endforeach()
 
+target_sources(test_notes PRIVATE "${FW89_ROOT}/sdk/src/text.c")
+target_link_libraries(test_notes PRIVATE fw89_text Threads::Threads)
 target_sources(test_calculator_app PRIVATE "${FW89_ROOT}/apps/organizer/engine.c")
 target_link_libraries(test_calculator_app PRIVATE m)
 

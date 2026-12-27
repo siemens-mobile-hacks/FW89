@@ -14,7 +14,7 @@ struct power_calibration {
 	bool found;      /* block present and in a layout FW89 reads */
 	uint8_t version; /* the block's version byte */
 	uint16_t gain;   /* mV per 1000 codes */
-	uint16_t offset; /* mV */
+	int offset;      /* mV */
 };
 
 struct power_battery {

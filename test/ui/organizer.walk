@@ -40,6 +40,19 @@ shot countdown-missed
 key soft_right
 key soft_right
 expect menu
+# The deadline belongs to the system even after Back closes the app.
+key 2
+expect countdown/countdown
+key center
+key soft_right
+expect menu
+elapse 300100
+wait 100
+expect menu+alarm
+saw ring 5 level 16 loops -1 rising speaker
+key soft_right
+wait 100
+expect menu
 # A date is typed as the title says, without its dots.
 key down
 key center

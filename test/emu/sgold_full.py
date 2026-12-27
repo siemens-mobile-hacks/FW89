@@ -261,7 +261,7 @@ def exercise(name, flash, ram=None):
             screen('menu')
             press('kp_divide')  # # opens the grid's last slot, Settings
             screen('settings')
-            press('down', 5)  # Processor
+            press('down', 6)  # Processor
             press('kp_enter')
             press('up')
             press('kp_enter')  # 208 MHz, no confirmation; saved, so Files shows less free

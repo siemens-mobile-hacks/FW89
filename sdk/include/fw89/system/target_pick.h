@@ -6,9 +6,13 @@
 #include <fw89/fw89.h>
 #include <fw89/system/target.h>
 
+/* What to choose from; for one kind the picker opens on it, under its own title. */
+enum target_pick_kind { TARGET_PICK_ANY, TARGET_PICK_APP, TARGET_PICK_PAGE, TARGET_PICK_NUMBER };
+
 struct target_pick {
 	const char *title;
-	bool numbers;       /* phone numbers too */
+	uint8_t only;       /* enum target_pick_kind */
+	bool numbers;       /* phone numbers too, unless only one kind */
 	const char *number; /* the one to edit, or NULL */
 	/* Saves t. An error text keeps the picker open; NULL closes it. */
 	const char *(*done)(const struct fw89_target *t, void *ctx);

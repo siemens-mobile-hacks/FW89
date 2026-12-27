@@ -170,15 +170,14 @@ passed over, not waited for. `CHECK_ALONE_JOBS=1` runs them one at a time after 
   ahead of the host's: a phone-time limit is never shorter than the same host limit. `emu.py serial
   --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are in the phone's time.
   While the STM can't be read (no instance yet, the monitor held by a bench) or doesn't move (the
-  emulator paused: gdb, `stop`) the host's time counts; a running phone's STM always moves, even in
-  WFI. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
+  emulator paused: gdb, `stop`) the host's time counts. A running phone's STM moves in WFI but
+  stands still in the SCCU's sleep, with the oscillator: 5 s of the phone's time have taken 18 s
+  while it dozed between a vibration's pulses. So a wait is at least as long as asked, but a test
+  can't rely on it being no longer. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
   sleeps. A test that has to compare the phone with the host's clock is written `emu_test --alone
   ...`, for example `nuttx-nsh` (its uptime check), the OBEX tests (the "+++" guards and sieobex's
   timeouts), `power` (the start's `CLOCK_REALTIME`) and `cut-format` (host-time pauses between its
   keys);
-- **The phone's time stands still while the phone sleeps:** it is the STM's count, and the emulator stops the
-  STM with the oscillator. A wait of 5 s has taken 18 s while the phone dozed between a vibration's pulses. So
-  a test may only rely on a wait being at least as long as asked, never on something having gone on no longer.
 - ends every console pattern it reads a value from with the line's end, so that it can't match a
   line still being written;
 - runs its long, independent stages as parts (`--parts`, an argument `--part P`), so that the
@@ -592,6 +591,7 @@ These have more to know about:
 | `nor_data.py [--runs N] [--seed S] [--only STEPS]` | `/data` ([hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with `mkdata` mounts and checks; files survive restarts and removals stick; the file-system overhead (`overhead:` lines); the read-while-write proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then `fw89img verify` on the last flash. It prints the seed of the cut times; `--seed` repeats a run. `--only rate [--rate-seconds S]` measures the update rate instead |
 | `card_test.py [--only nocard,dir,image,mmc,mmchc,stack]` | without a card `/card` is absent and nothing waits; a directory card lists with the host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw, and hot plug unmounts and remounts `/card`; on an image card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy check the image on the host; the same on an MMC card, byte and sector addressed; the [stack checks](debug-console.md#stacks). Work files go to `build/card-test-<board>/` |
 | `dsp_test.py [--only tone\|headset\|corrupted]` | `tone 440 3` in the WAV capture (440 Hz ±1 %, 3 s ±50 ms, no dropout over 5 ms), on the EL71 also two tones at steps 8 and 10 (6 dB apart ±1 dB), the loudspeaker and headset routes in the PMIC trace, and a flash whose DSP stream has one changed byte: refused, console still answering |
+| `keys_test.py` | Settings → Keys and the switcher's keys by real key presses, on the SGOLD phones too: the locked keypad, END twice, the switcher's key held, a Java program's soft keys with and without a hold (`test/java/tick.jar`), END held on the idle screen switches off |
 | `key_log.py [--update]` | the key log in the ONLINE startup scenario (END held for 5 s), then every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 s; the log, times masked, must equal `goldens/key-log.txt`, and the long-press and repeat times are checked |
 | `contacts_test.py` | a contact typed in and one from a `.vcf` opened in Files are there after a restart and named on an incoming call; then an 8 MB file with photos, with the longest gap of the UI's watchdog, 1000 contacts, with the time of the first and the next name, and an export (`test/emu/contacts.walk`) |
 | `slider_test.py` | EL71: the slider moved over QOM through the three settings, with the PMIC trace: what closing does on the idle screen and in an app, the keypad's light out at once and the screen's 3 s later; the closed phone unlocked with END and OK, by opening the slider, and with a held `#` once open |

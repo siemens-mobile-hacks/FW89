@@ -16,35 +16,31 @@ tried. **On a phone FW89 doesn't know** ([hw/sgold-generic.md](hw/sgold-generic.
 battery: no level, no warning, no switch-off. Charge in time there. Erase drives and Drive sizes then
 ask for a full charge before they go on.
 
-No SGOLD phone has a charge-only start: one that is started by its charger starts normally.
+Started by its charger alone, a phone FW89 knows only charges
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#the-start)); one it doesn't know starts normally.
 
 ## Not there yet
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The END menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
+| Telephony, call lists, Messages, SIM menu, speed dial, GPRS | yes | not built. The Phone menu has no GSM row, and the dialler has no Call: it takes `*#06#` and the like and keeps a number in Contacts. The debug image can only look at the network (`fw89 cell-scan`, receive only, [hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)). The SIM is started on installed images | layer 1 for the PMB8875 |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | Java on Jazelle | yes | software interpreter | |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
-| **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
 | **P8** DSP clock gated with the screen off | yes | no | |
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
-| **P10** Switch-off steps | audio and radios stopped in order | flush and sync only, with the same 12 s limit | with P3 and telephony |
 | Loudness | the stock's volume steps | the stock's steps, up to its loudest, on every phone ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37) | below the quietest step the volume is digital, where the DSP's gate cuts quiet passages |
 | Sound path | stereo PCM, speaker and headset, DSP decoders | mono at 16 kHz, speaker and headset, over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
-| Charge-only start | yes | no | |
-| Battery charging | yes | yes | |
-| Turn-off reason | logged and written to EXIT | not read | |
+| Charge-only start | yes | yes, except after a switch-off where FW89 can't write `/data` (SK65, a Spansion CF75); emulator only | a phone: a start by the charger, and a switch-off with it in |
 | Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Web browser | Agave ([browser.md](browser.md)) | none | the phones have no network yet |
 | Card paging | RAM images | no | |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | USB mass storage | installed images | no | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
-| Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
 
 **Sound**
 
@@ -68,10 +64,9 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 |---|---|---|---|
 | Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | release images | no | |
 | Panel in standby while the screen is off | yes | the light goes off, the panel stays on | the stock's commands for each panel |
-| Start by an alarm: only the alarm, the rest after a yes | yes | a normal start that rings | |
+| Start by an alarm: only the alarm, the rest after a yes | yes | yes; emulator only | a phone |
 | Light dimmed at a low battery (`display_backlight_scale`) | the stock's percentages | no | |
 | Flashlight | EL71, S75 | none (`display_torch_available()`) | does a phone's stock light one |
-| `fw89 power-info`, `power`, `crash-beep` | yes | no | |
 
 **Bluetooth and storage**
 

@@ -12,7 +12,7 @@
 # rewrites the goldens (each test's own --prefix, as ctest -V shows it).
 # test/ui/calls.walk (the dialler and the call screens, "call-") runs with a stand-in for
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c); so does
-# test/ui/power-menu.walk (the idle screen's END menu, GSM off and on, END held: "power-") and
+# test/ui/power-menu.walk (the idle screen's Phone menu, GSM off and on, END held: "power-") and
 # test/ui/developer.walk (Developer → System log and Logging: "developer-").
 # ui_settings_<board> has the apps settings and about and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
@@ -67,7 +67,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave me
 	terminal market apps music files settings about simmenu cellmon camera usb btreceive shortcuts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures shortcuts alarm music files)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts notes)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls shortcuts contacts
 	music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
@@ -171,7 +171,9 @@ foreach(board el71 s75)
 	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c softkey_apps.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
+		"${FW89_ROOT}/apps/shortcuts/pick.c"
+		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
@@ -510,7 +512,7 @@ foreach(board el71 s75)
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
 	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
 	set(cname ui_contacts_${board})
-	add_executable(${cname} runner.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${cname} runner.c contact_photo.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
 		"${FW89_ROOT}/apps/calls/calls.c"
 		${ui_shortcuts_srcs} ${ui_srcs_extra}
@@ -525,7 +527,7 @@ foreach(board el71 s75)
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
-		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report
+		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report,--wrap=fw89_file_pick
 		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
 		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -667,7 +669,8 @@ foreach(board el71 s75)
 		${sdk_srcs} ${ui_bluetooth_srcs} ${apps_srcs}
 		"${FW89_ROOT}/apps/files/fop.c"
 		${ui_shortcuts_srcs} "${FW89_ROOT}/apps/alarm/alarm.c"
-		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
+		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
 		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c" "${FW89_ROOT}/apps/settings/phone.c"
 		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
@@ -711,6 +714,45 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.shortcuts.${board} PROPERTIES ENVIRONMENT
 		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/shortcuts-${board}")
+	# The switcher and Settings, Keys, also with other phones' keys (board_facts.c, FW89_TEST_KEYS) and
+	# on a square screen.
+	set(looks ${board})
+	if(board STREQUAL "s75")
+		list(APPEND looks square)
+	endif()
+	foreach(look ${looks})
+		foreach(test switcher keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
+			string(REPLACE "-" "_" id ${test})
+			set(walk ${test})
+			set(env "${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${look}")
+			if(test MATCHES "^keys-(e71|s68|s66|c65|sl65)$")
+				list(APPEND env "FW89_TEST_KEYS=${CMAKE_MATCH_1}")
+				if(NOT CMAKE_MATCH_1 STREQUAL "e71")
+					set(walk keys-phone)
+				endif()
+			endif()
+			if(look STREQUAL "square")
+				set(name_of ui.square_${id}.s75)
+				list(APPEND env "FW89_TEST_SQUARE=1")
+			else()
+				set(name_of ui.${id}.${board})
+			endif()
+			add_test(NAME ${name_of} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${look}" --prefix ${test}-
+				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${look}")
+			set_tests_properties(${name_of} PROPERTIES ENVIRONMENT "${env}")
+			foreach(lang en ru)
+				if(test MATCHES "^(switcher|keys|keys-e71)$")
+					string(REPLACE "ui." "ui.texts_${lang}_" texts ${name_of})
+					add_test(NAME ${texts} COMMAND ${uname} --texts ${lang}
+						--walk "${FW89_ROOT}/test/ui/${walk}.walk"
+						--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${test}-${look}")
+					set_tests_properties(${texts} PROPERTIES ENVIRONMENT
+						"${env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${lang}-${look}")
+				endif()
+			endforeach()
+		endforeach()
+	endforeach()
 	foreach(lang en ru)
 		add_test(NAME ui.texts_${lang}_shortcuts.${board} COMMAND ${uname} --texts ${lang}
 			--walk "${FW89_ROOT}/test/ui/shortcuts.walk"
@@ -728,7 +770,7 @@ foreach(board el71 s75)
 	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/organizer/countdown.c" "${FW89_ROOT}/apps/organizer/world_time.c"
 		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/calendar.c"
-		"${FW89_ROOT}/apps/contacts/contacts.c"
+		"${FW89_ROOT}/apps/notes/notes.c" "${FW89_ROOT}/apps/contacts/contacts.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board} ui_zones)
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -738,6 +780,8 @@ foreach(board el71 s75)
 	target_link_options(${oname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	add_test(NAME ui.ports.${board} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ports.py"
+		"${CMAKE_CURRENT_BINARY_DIR}" "${board}")
 	add_test(NAME ui.organizer.${board} COMMAND ${oname}
 		--walk "${FW89_ROOT}/test/ui/organizer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/organizer-${board}" --data --prefix organizer-

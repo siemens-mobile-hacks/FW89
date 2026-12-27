@@ -91,7 +91,7 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on);
 /* As the phone's stock firmware tests its motor, whatever the strength (SDK 0.97). */
 #define FW89_VIBRATE_TEST 0x200
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms);
-/* Restarts the phone as the END menu's Restart does: the shutdown screen, audio stopped, files
+/* Restarts the phone as the Phone menu's Restart does: the shutdown screen, audio stopped, files
    synced, then powerd's reset. Returns at once; the phone goes on until then. (SDK 0.48) */
 void fw89_restart(void);
 /* Closes the app: destroys its screens, then calls its destroy. An app from a file may call it from

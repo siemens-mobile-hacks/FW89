@@ -12,6 +12,7 @@
 #define SGOLD_LOW_WINDOW    5    /* readings in the median */
 #define SGOLD_CUTOFF_MV     3450 /* without load */
 #define SGOLD_FLOOR_MV      3180 /* at any load */
+#define SGOLD_START_MIN_MV  3200 /* a normal start needs more (doc/hw/sgold-s66-power.md fact S3) */
 #define SGOLD_LOW_CLEAR_PCT 20   /* low until the level is back here (3700 mV; low is below 3676) */
 
 struct sgold_low {

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Targets (fw89/system/target.h; doc/ui/README.md, "Targets"): what they are called, whether they
- * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's softkeys.
+ * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's
+ * softkeys.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -43,6 +44,7 @@ static const struct {
         {{"sound/equalizer", "settings.equalizer", FW89_ICON_EQUALIZER, NULL, NULL}, INSTALLED},
         {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, ALWAYS},
         {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
+        {{"display/switcher", "ui.running_apps", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
         {{"display/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
         {{"display/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"display/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
@@ -56,6 +58,7 @@ static const struct {
         {{"language", "settings.language", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language/dictionary", "t9.dictionary", FW89_ICON_BOOK_OPEN, NULL, NULL}, INSTALLED},
         {{"lock", "settings.keypad_lock", FW89_ICON_LOCK_SIMPLE, NULL, NULL}, INSTALLED},
+        {{"keys", "keys.name", FW89_ICON_KEY_PRESS, NULL, NULL}, ALWAYS},
         {{"shortcuts", "shortcuts.name", FW89_ICON_KEYBOARD, "shortcuts", NULL}, ALWAYS},
 #if UI_HAS_GSM
         {{"shortcuts/speed", "speeddial.name", FW89_ICON_DEVICE_MOBILE, "shortcuts", "speed"}, ALWAYS},
@@ -150,7 +153,8 @@ static void copy(char *out, size_t len, const char *s) {
 }
 
 const char *fw89_app_menu_name(const struct fw89_app_def *def) {
-	return ui_tr(!strcmp(def->id, "music")   ? "ui.mediaplayer"
+	return ui_tr(!strcmp(def->id, "phonemenu") ? "ui.phone_menu"
+	             : !strcmp(def->id, "music") ? "ui.mediaplayer"
 	             : !strcmp(def->id, "files") ? "ui.explorer"
 	                                         : def->name);
 }
@@ -181,9 +185,12 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 	const char *s, *id = id_now(t->id);
 	memset(out, 0, sizeof(*out));
 	out->icon = FW89_ICON_NONE;
-	if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
-		bool known = !UI_SHELL_ONLY &&
-		             fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
+	if (fw89_target_is(id, "folder:")) {
+		out->icon = FW89_ICON_FOLDER_SIMPLE;
+		out->data = true;
+	} else if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
+		bool known =
+		        !UI_SHELL_ONLY && fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
 		if (!known)
 			snprintf(out->name, sizeof(out->name), "%s", s);
 		out->icon = known ? FW89_ICON_USER : FW89_ICON_DEVICE_MOBILE;
@@ -216,7 +223,8 @@ bool fw89_target_app_at(unsigned index, struct fw89_target *out) {
 	const char *id = NULL;
 	for (unsigned i = 0; !id && (def = ui_image_app_at(i)); i++) {
 		bool there = def->create != ui_package_create || fw89_store_has(def->id);
-		if ((!def->menu_hidden || !strcmp(def->id, "about")) && there && index-- == 0)
+		bool listed = !def->menu_hidden || !strcmp(def->id, "about") || !strcmp(def->id, "phonemenu");
+		if (listed && there && index-- == 0)
 			id = def->id;
 	}
 	for (int i = 0; !id && !fw89_store_item(i, &it); i++)
@@ -285,6 +293,8 @@ static int open_page(const struct fw89_target *t, const char *id) {
 }
 
 int fw89_target_open(const struct fw89_target *t) {
+	if (fw89_target_is(t->id, "folder:"))
+		return ui_app_launch("shortcuts", t->id, true);
 	const char *s, *id = id_now(t->id);
 	if (!t->id[0])
 		return -EINVAL;

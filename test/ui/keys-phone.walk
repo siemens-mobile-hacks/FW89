@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+#
+# Settings, Keys with another phone's keys (FW89_TEST_KEYS; ctest ui.keys_PHONE.<board>; shots
+# goldens/<board>/keys-PHONE-NAME.png). Host only.
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+key end
+expect home
+ui settings open page:keys
+expect settings/keys
+shot list
+key down
+key center
+expect settings/key
+key center
+expect settings/key-action
+shot switcher-press
+key soft_right
+key soft_right
+key up
+key up
+shot list-end
+cfg lang=ru
+shot list-end-ru
+key down
+key down
+shot list-ru

@@ -153,7 +153,7 @@ def first_start(name, board, log, press, a, out):
     if board != 's66' and not boot_screen_gone(name):
         raise Failed('the boot screen or "Battery low" stayed up')
     emu.phone_sleep(name, 3)
-    # END's release after the question is no END of its own: no END menu (the S66, without a
+    # END's release after the question is no END of its own: no Phone menu (the S66, without a
     # console, would switch off at the next key, the centre).
     if board != 's66' and not emu_ok('serial', name, '--send', r'fw89 ui-state\r', '--expect',
                                      r'ui-state: home keys \d+', '--timeout', 10):

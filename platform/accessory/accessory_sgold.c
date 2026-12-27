@@ -261,6 +261,10 @@ enum accessory_kind accessory_detect(void) {
 	return reading() ? ACCESSORY_OTHER : ACCESSORY_NONE;
 }
 
+bool accessory_vibra_locked(void) {
+	return state == OTHER;
+}
+
 enum accessory_headset_type accessory_headset_type(void) {
 	const struct headset *h = found;
 

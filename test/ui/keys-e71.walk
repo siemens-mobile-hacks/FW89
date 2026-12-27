@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+#
+# The E71 and the SK65, without a key for the switcher (doc/ui/README.md, "Conventions"): END opens it,
+# and the idle screen's right softkey the Phone menu. Host only (ctest ui.keys_e71.<board>,
+# FW89_TEST_KEYS=e71; shots goldens/<board>/keys-e71-NAME.png).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+key end
+key end
+expect home
+shot idle
+key end
+expect switcher
+key end
+expect home
+key soft_right
+expect home+sheet
+key soft_right
+expect home
+ui settings open page:keys
+expect settings/keys
+shot list
+key end
+expect switcher
+key end
+expect home
+key end
+key end:long
+expect home
+key end:long
+expect home+shutdown
+alert none
+ui settings open page:shortcuts/idle
