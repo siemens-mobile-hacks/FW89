@@ -159,8 +159,8 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 }
 
 void hal_tpu_slot_disable(unsigned int bank, unsigned int slot) {
-	/* R4 = 0: what the stock sends at the end of every receive window, harmless on its own. */
-	hal_tpu_slot(bank, slot, hal_rf_end(), 1);
+	/* What the stock sends at the end of every receive window, harmless on its own. */
+	hal_tpu_slot(bank, slot, hal_rf_end(), hal_rf_end_bytes());
 }
 
 void hal_tpu_ramp(const uint16_t up[HAL_TPU_RAMP_STEPS], const uint16_t down[HAL_TPU_RAMP_STEPS]) {

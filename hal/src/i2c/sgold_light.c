@@ -462,46 +462,36 @@ bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
 	return ok;
 }
 
-/* The CX70 stock's SIM supply (doc/hw/sim.md "CX70"). */
+/* The SIM card's supply (doc/hw/sim.md "SGOLD"). */
 #define SUPPLY1       0x06
 #define SUPPLY1_BASE  0x0F
 #define SUPPLY1_SIM   0x10
-#define SUPPLY1_SIMB  0x20 /* on after the PMIC's reset (2F); the stock's start clears it */
+#define SUPPLY1_SIMB  0x20
 #define VOLTAGE2      0x0A
 #define VOLTAGE2_BASE 0x0E
 
 int hal_sgold_pmic_sim(bool on, int16_t *enable, int16_t *voltage) {
+	uint8_t base = VOLTAGE2_BASE, supply, volts;
+	uint8_t value = SUPPLY1_BASE | (fw89_board()->pmic_simb_on ? SUPPLY1_SIMB : 0u) |
+	                (on ? SUPPLY1_SIM : 0u);
+
 	*enable = *voltage = -EIO;
-	if (!fw89_board_is(FW89_PHONE_CX70))
-		return -ENODEV;
-	uint8_t supply = 0, volts = 0;
-	int ret = 0;
 	acquire();
-	if (!s66_transfer(SUPPLY1, &supply, true) || !s66_transfer(VOLTAGE2, &volts, true))
-		ret = -EIO;
-	else if ((supply & ~(SUPPLY1_SIM | SUPPLY1_SIMB)) != SUPPLY1_BASE || volts != VOLTAGE2_BASE)
-		ret = -EPERM;
-	if (ret == 0) {
-		uint8_t value = SUPPLY1_BASE | (on ? SUPPLY1_SIM : 0);
-		uint8_t base = VOLTAGE2_BASE;
-		if ((on && !s66_transfer(VOLTAGE2, &base, false)) || !s66_transfer(SUPPLY1, &value, false) ||
-		        !s66_transfer(SUPPLY1, &supply, true))
-			ret = -EIO;
-	}
-	release();
-	if (ret != -EIO) {
+	bool ok = (!on || s66_transfer(VOLTAGE2, &base, false)) && s66_transfer(SUPPLY1, &value, false);
+	if (s66_transfer(SUPPLY1, &supply, true) && s66_transfer(VOLTAGE2, &volts, true)) {
 		*enable = supply;
 		*voltage = volts;
 	}
-	return ret;
+	release();
+	return ok && *enable == value ? 0 : -EIO;
 }
 
 /* The CX70 stock's RF supplies (doc/hw/gsm-l1-sgold.md). */
-int hal_sgold_pmic_rf(bool on, bool hd155155) {
-	const uint8_t start[][2] = {{0x0B, hd155155 ? 0x02 : 0x00}, {0x08, 0x21},
-	        {0x0B, hd155155 ? 0x0A : 0x00}, {0x08, 0x23}};
+int hal_sgold_pmic_rf(bool on, bool hitachi) {
+	const uint8_t start[][2] = {{0x0B, hitachi ? 0x02 : 0x00}, {0x08, 0x21},
+	        {0x0B, hitachi ? 0x0A : 0x00}, {0x08, 0x23}};
 	uint8_t off = 0x20;
-	if (!fw89_board_is(FW89_PHONE_CX70))
+	if (!hal_sgold_measures())
 		return -ENODEV;
 	acquire();
 	bool ok = true;

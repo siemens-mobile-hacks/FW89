@@ -34,7 +34,7 @@ CF75's Spansion part and the SK65's second die.
 | Phone | On hardware | In the emulator |
 |---|---|---|
 | S66 | started from the cable and installed; card detection, power and commands answer, no log shows a card mounted yet | everything FW89 has on SGOLD |
-| CX70 | started; battery readings plausible; charged at 400 mA from a data cable with charging in a test build, never from a wall charger | start, charging, network scan |
+| CX70 | started; battery readings plausible; charged at 400 mA from a data cable with charging in a test build, never from a wall charger | start, charging, network |
 | S65 | – | start, card, charging, sound, MIDI |
 | The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
 

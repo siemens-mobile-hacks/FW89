@@ -25,7 +25,7 @@ import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_BATTERY, R65_CARD_SLOT, R65_CHARGE, R65_CHARGE_ENABLED,  # noqa: E402
-                       R65_EEFULL, R65_POWEROFF, R65_SIDE_KEYS, R65_SPEAKER, R65_SPEAKER_DSP,
+                       R65_EEFULL, R65_HD155165, R65_POWEROFF, R65_SIDE_KEYS, R65_SIMB_ON, R65_SPEAKER, R65_SPEAKER_DSP,
                        speaker_filter)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -278,6 +278,8 @@ def r65_board(name):
     b.speaker_level, b.speaker_limiters = R65_SPEAKER_DSP.get(name, (0x4000, 2))
     b.speaker_filter = [speaker_filter(name, rate) for rate in (16000, 32000)]
     b.eelite, b.eefull = R65_BATTERY[name]['eelite'], R65_EEFULL[name]
+    b.rf_hd155165 = name in R65_HD155165
+    b.pmic_simb_on = name in R65_SIMB_ON
     # PM_CHARGE_UC: T_OUT1, as the SK65's bsp names it; the stock's resource 0x3D
     # (doc/hw/sgold-s66-charging.md).
     b.charge_pulse_ms = R65_CHARGE[name]['row'][15] if name in R65_CHARGE_ENABLED else 0

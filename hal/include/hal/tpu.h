@@ -116,8 +116,8 @@ int hal_tpu_burst_irq_attach(hal_irq_handler_t handler);
  * (gsm-l1-rf.md fact 9): a telegram is register address | value << 3 (fact 5).
  */
 void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsigned int bytes);
-/* A slot that sends only R4 = 0, the end-of-receive telegram (gsm-l1-rf.md fact 9): hal_rf_end(),
- * the selected transceiver's. */
+/* A slot that sends only the end-of-receive telegram (gsm-l1-rf.md fact 9): hal_rf_end(), the
+ * selected transceiver's. */
 void hal_tpu_slot_disable(unsigned int bank, unsigned int slot);
 
 /*

@@ -144,6 +144,9 @@ int hal_pmic_inhibit_sim(void) {
 uint32_t hal_rf_end(void) {
 	return calls++, 0;
 }
+unsigned int hal_rf_end_bytes(void) {
+	return 1;
+}
 uint64_t hal_stm_us64(void) {
 	return calls++, 0;
 }

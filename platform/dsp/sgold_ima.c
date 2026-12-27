@@ -41,8 +41,11 @@ int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords) {
 	if (hal_dsp_flags() & pipe)
 		return -EBUSY;
 	hal_dsp_shared_write(base, words, nwords);
+	/* Layer 1's frame interrupt signals its own pipe: no command of it inside this pulse. */
+	hal_irqstate_t s = hal_irq_save();
 	hal_dsp_flags_set(pipe);
 	hal_dsp_signal(pipe);
+	hal_irq_restore(s);
 	uint64_t start = hal_time_us();
 	while (hal_dsp_flags() & pipe)
 		if (hal_time_us() - start >= 20000)

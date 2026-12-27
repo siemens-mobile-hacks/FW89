@@ -43,7 +43,7 @@ static bool valid_stream(struct dsp_stream *stream) {
 	       dsp_stream_accepted(stream, accepted, 1);
 }
 
-int dsp_init(void) {
+static int boot(void) {
 	struct dsp_stream stream;
 	if (!valid_stream(&stream))
 		return -EBADMSG;
@@ -64,4 +64,26 @@ int dsp_init(void) {
 	hal_log(HAL_LOG_INFO, "sgold: DSP mask %04x accepted %u records, branch %04x",
 	        mask, stream.records, stream.branch);
 	return 0;
+}
+
+/* Once: a second boot of a DSP that runs, or stopped halfway, isn't known to work. */
+int dsp_init(void) {
+	static bool done;
+	static int result;
+	static hal_mutex_t lock;
+	static bool lock_ready;
+	hal_irqstate_t s = hal_irq_save();
+
+	if (!lock_ready) {
+		hal_mutex_init(&lock);
+		lock_ready = true;
+	}
+	hal_irq_restore(s);
+	hal_mutex_lock(&lock);
+	if (!done) {
+		result = boot();
+		done = true;
+	}
+	hal_mutex_unlock(&lock);
+	return result;
 }

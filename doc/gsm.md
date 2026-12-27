@@ -48,8 +48,9 @@ SieGSM knows nothing of FW89 or NuttX. It asks the firmware for a port, resolved
   fails with "GSM authentication unacceptable".
 - `third_party/siegsm/tools/check_independent.sh` builds SieGSM alone with every FW89 and NuttX
   header poisoned.
-- `platform/gsm/sgold_cell.c` and `sgold_sim.c` are a receive-only network scan and SIM read on the
-  CX70; SGOLD phones have no telephony ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)).
+- Layer 1 has one file set per chip family, `platform/gsm-l1/sgold2/` and `platform/gsm-l1/sgold/`, chosen
+  by the build (`SIEGSM_L1_CHIP`); everything else in `platform/gsm-l1/` is common. The SGOLD part finds
+  the phone's transceiver at every start of the radio ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md)).
 
 FW89 keeps the telephony service (`services/telephony`), the configuration file, the SMS store,
 settings, the transmit policy, the bus events and the UI.
@@ -92,7 +93,7 @@ each own and reset the radio. The mobile side owns the cell and wins the channel
 
 The service starts the app on `/data/fw89var/telephony/both.cfg` and writes a default when the file
 is missing (`DEFAULT_CONFIG` in `services/telephony/src/telephony.c`): the SIM through layer 1, any
-network, all bands but GSM 850, a location update, the APN `internet` on the TUN `fw89tun0`. The
+network, every band of the phone, a location update, the APN `internet` on the TUN `fw89tun0`. The
 access point of the settings goes before the file's ([Access point](#access-point)).
 
 - When `/data` is read-only the default goes to `/tmp/both.cfg`. An existing `both.cfg` is kept;
@@ -203,9 +204,10 @@ What the network is told: GPRS multislot class 1, no EGPRS, no GEA, A5/1 only
 ## Cell access and mobility
 
 - **Bands.** GSM 900, DCS 1800 and PCS 1900, as in the [stock](hw/gsm-layer3.md#choosing-a-network).
-  Layer 23 applies the band mask of EELITE 299 before scanning; all donor flashes lack the block, so
-  the default 0x1B applies. GSM 850 needs an explicit bit there
-  ([loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71)) and in the configuration file.
+  Layer 23 applies the band mask of EELITE 299 before scanning; without the block the default 0x1B
+  applies. GSM 850 needs an explicit bit there
+  ([loaders](hw/gsm-l1-calibration.md#band-mask-on-s75-s68-and-e71)) and its power table, EELITE 230. Of
+  the dumps in hand only the S66's has both, and no GSM 900.
   `osmocom.bands` compares the frequency map with the classmarks for every mask. The packet
   capability has the serving band as its full entry and the other searched ones after it
   (`osmocom.gmm_capability`).
@@ -844,7 +846,7 @@ logs for a clock shutdown *before* the first missing block; a later one doesn't 
 - The packet channel's downlink power control (P0, PR_MODE) is not read. LB_MS_TXPWR_MAX_CCH and
   GPRS_MS_TXPWR_MAX_CCH aren't either: the stock doesn't use the first and takes the second only from
   a PBCCH, which FW89 doesn't support.
-- No GSM 850: neither the calibration masks nor the configuration allow it; no transmit on the S68; no telephony on SGOLD.
+- No transmit on the S68.
 - **Transmitting on PCS 1900 is not blocked.** That is decided; keep it in mind when testing with a
   real radio.
 - No emergency calls while the SIM waits for its PIN or is blocked, or with GSM off.

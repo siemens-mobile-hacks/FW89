@@ -676,7 +676,8 @@ machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
-The SGOLD images have no telephony, so "busy" and the limits with the radio on never apply there.
+"Busy" and the limits with the radio on apply on SGOLD too, as on the EL71; the SGOLD stocks' own rules
+during a call have not been read.
 Window, deadline, guard, corrections, Q and FW89's stricter handling are the EL71's. Every check
 logs `powerd: charge state=<..> reason=<..> mv=<L> ma=<request> temp=<0.1 K> path=<..> code=<..>
 duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console, and in the charging log on

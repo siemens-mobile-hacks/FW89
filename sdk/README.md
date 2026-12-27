@@ -225,7 +225,7 @@ version added, for choosing that oldest version.
 | 0.63 | `fw89_bluetooth_speed`: the controller's UART rate |
 | 0.64 | `fw89_bluetooth_search`: continuous search |
 | 0.65 | `fw89_textview_log`, `FW89_SYS_LOGGING`; `fw89_telephony_transmit_set` answers `-ENOTSUP` |
-| 0.66 | `fw89_device_imei_source`, `fw89_sim_name`. `FW89_EV_PIN` has two more results, `FW89_PIN_ERROR` and `FW89_PIN_ASKED`: ignore a result you don't know. `struct fw89_device` and `struct fw89_bluetooth_details` are version 2; packages with version 1 of `struct fw89_device` still link |
+| 0.66 | `fw89_device_imei_source`, `fw89_sim_name`. `FW89_EV_PIN` has two more results, `FW89_PIN_ERROR` and `FW89_PIN_ASKED`: ignore a result you don't know. `fw89_sim_name` always answers -1 since 0.79: use `fw89_status_get()`. `struct fw89_device` and `struct fw89_bluetooth_details` are version 2; packages with version 1 of `struct fw89_device` still link |
 | 0.67 | `fw89_textview_wrap`: a text view that scrolls sideways |
 | 0.68 | For messengers: `fw89_file_pick`, `fw89_secret_push`, `fw89_text_lines`, `fw89_ui_gap`, `fw89_el_set_width`, `fw89_el_set_lines`, `fw89_open_file`, `fw89_file_kind`, `emoji.h`. A send on a non-blocking socket doesn't wait |
 | 0.69 | `fw89_error`: an error in a dialog until OK; use `fw89_toast` for what the user may miss |

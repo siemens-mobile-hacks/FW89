@@ -63,7 +63,7 @@ foreach(board el71 s75)
 
 	set(name test_rf_power_${board})
 	add_executable(${name} test_rf_power.c "${FW89_ROOT}/hal/src/rf/rf.c"
-		"${FW89_ROOT}/hal/src/rf/rf_bright.c")
+		"${FW89_ROOT}/hal/src/rf/rf_bright.c" "${FW89_ROOT}/hal/src/rf/rf_channels.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror

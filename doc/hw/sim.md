@@ -1,6 +1,6 @@
 # SIM card: supply, activation, retries
 
-How the stock powers, activates and talks to the SIM on the SGOLD2 phones and the CX70, the network
+How the stock powers, activates and talks to the SIM on the SGOLD2 and SGOLD phones, the network
 lists it keeps on the card, and what FW89 does.
 
 ## Summary
@@ -241,20 +241,31 @@ prevents an update is a SieGSM decision. The stock evidence supports
 retaining the home-network exclusion and ending the failed attempt
 independently of any SIM write.
 
-## CX70
+## SGOLD
 
-CX70v56 (SGOLD). The PMB8875's SIM module has the PMB8876's registers and interrupts
-22 and 24, and the stock's start is the EL71's (emulator trace, virtual SIM): the
-module's clock with RMC 4 at 0.475 s, then SIM_CON 08, SUPPLY_VOLTAGE_2 (0A) = 0E and
-SUPPLY_ENABLE_1 (06) = 1F at 0.5885 s, I/O 0.3 ms later, SIMON, UARTON 100 us after it. Off is
-06 = 0F. After the PMIC's reset 06 reads 2F (SIM regulator B on); the stock's start writes 0F.
+The PMB8875's SIM module has the PMB8876's registers and interrupts 22 and 24, and all SGOLD stocks
+start the card as the EL71's does (emulator traces of `SIM` and `PMIC`, virtual SIM; the M65v58 and
+M75v25 don't start in the emulator, their code has been read). SIM_CON, SIM_CLC and SIM_BRF get the
+same values in the same order on the twelve that ran. The supply:
+
+| Phones (stock read) | SUPPLY_ENABLE_1 (06) at the start and without the card | with the card |
+|---|---|---|
+| CX65v50, CX70v56, C65v56, C72v22, SL65v53, C75v24, ME75v22, CF75v23 (traces), M65v58 (constant at A1235844) | 0F | 1F |
+| S65v58, S66v34, SK65v50, CX75v25 (traces), M75v25 (constant at A0A8D1B8) | 2F | 3F |
+
+SUPPLY_VOLTAGE_2 (0A) = 0E goes out before every switching on, whatever the register held. Bit 5 is the
+second SIM regulator, on after the PMIC's reset: the phones of the second row leave it on. It is the only
+difference between the phones. The start value is a constant in the stock's PMIC start (`pasic_irq_init`,
+S65v58 A1257CC8). On S65v58 the card's supply comes from `SIM_Init` through `PASIC_ControlSimResource`
+(A125A3F0).
 
 FW89 builds `hal/src/sim/sim.c` for SGOLD with `SIM_SGOLD`: the supply goes through
-`hal_sgold_pmic_sim()`, which writes only these values, only on the CX70. `platform/gsm/sgold_sim.c`
-reads the card once at the start and logs it (serial number masked): operator name, PIN state,
-messages and contacts in use. It sends no PIN and writes nothing. There is no telephony on SGOLD:
-layer 1 isn't ported to the PMB8875. On a CX70 with a real card it read the card at
-the default rate, 372; the card's faster one lost received bytes, so `sgold_pps.c` never asks for it.
+`hal_sgold_pmic_sim()`, which writes these whole values; bit 5 is the board's `pmic_simb_on`
+(`tools/boardgen/r65_stock.py`). Everything above the driver is SGOLD2's. The SP65 takes the S65's value
+and the C6V the C65's: their stocks haven't been read for it.
+
+On the owner's CX70 a real card read well at the default rate, 372. The card's faster one lost received
+bytes, so `sgold_pps.c` never asks for it.
 
 ## Open questions
 

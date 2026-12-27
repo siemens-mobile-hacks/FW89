@@ -110,10 +110,11 @@ int cpu_info_cmd(int argc, char *argv[]) {
 }
 
 int cpu_cmd(int argc, char *argv[]) {
-	static const enum cpu_level caps[] = {CPU_LEVEL_208M, CPU_LEVEL_104M, CPU_LEVEL_52M};
+	static const enum cpu_level caps[] = {CPU_LEVEL_208M, CPU_LEVEL_104M, CPU_LEVEL_52M,
+	        CPU_LEVEL_26M}; /* 26: SGOLD only, cpu_max_set() refuses it elsewhere */
 
 	if (argc < 2 || strcmp(argv[1], "max") != 0 || argc > 3) {
-		printf("cpu: usage cpu max [208|104|52]\n");
+		printf("cpu: usage cpu max [208|104|52|26]\n");
 		return -1;
 	}
 	if (argc == 3) {
@@ -121,7 +122,7 @@ int cpu_cmd(int argc, char *argv[]) {
 		while (i < sizeof(caps) / sizeof(caps[0]) && strcmp(argv[2], cpu_level_name(caps[i])))
 			i++;
 		if (i == sizeof(caps) / sizeof(caps[0]) || cpu_max_set(caps[i]) < 0) {
-			printf("cpu: usage cpu max [208|104|52]\n");
+			printf("cpu: usage cpu max [208|104|52|26]\n");
 			return -1;
 		}
 	}

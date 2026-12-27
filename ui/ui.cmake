@@ -192,9 +192,9 @@ function(fw89_ui_generate dir board)
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
 			COMMENT "UI fonts (${density})" VERBATIM)
 	endif()
-	# SGOLD phones have no GSM, and the S66's image has no room for the texts of screens it lacks.
+	# The S66's RAM image has no GSM and no room for the texts of screens it lacks.
 	set(no_strings)
-	if(FW89_SGOLD_FULL)
+	if(FW89_SGOLD_FULL AND NOT FW89_TELEPHONY)
 		set(no_strings --without calls,phone)
 	endif()
 	add_custom_command(OUTPUT "${dir}/ui_strings.c" "${dir}/ui_strings.h"

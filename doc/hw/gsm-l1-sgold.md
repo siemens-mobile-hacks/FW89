@@ -1,10 +1,10 @@
-# GSM layer 1 on SGOLD (CX70)
+# GSM layer 1 on SGOLD
 
-What the CX70v56 stock does on the emulator's built-in cell, against the EL71's layer 1
-([gsm-l1-dsp.md](gsm-l1-dsp.md), [gsm-l1.md](gsm-l1.md)), and what FW89's receive-only scan has
-shown on a phone: the base for a port of SieGSM's layer 1.
+What the stocks of the SGOLD phones do with the radio, against the EL71's layer 1
+([gsm-l1-dsp.md](gsm-l1-dsp.md), [gsm-l1.md](gsm-l1.md)), and what FW89 does on them:
+[below](#fw89s-layer-1).
 
-Facts 1–10 come from a trace with `siemens-cx70`, virtual SIM, `--gsm cell`,
+Facts 1–10 come from a trace of the CX70v56 stock with `siemens-cx70`, virtual SIM, `--gsm cell`,
 `--trace-io DSP,TPU --trace-time`, on a board with the PMB6270 transceiver. That stock kept the cell
 but didn't register. With the emulator of 2026-12-26 the stocks of three phones do: S65v58
 (HD155155), CX70v56 (PMB6270) and C75v24 (HD155165BP) each answer `+CREG: 0,1`, `+CGREG: 0,1` and
@@ -15,7 +15,7 @@ get an address, so their transmit side is traced too ([below](#the-dsps-words-an
 | 1 | The PMB8875's TPU and DSP registers have the PMB8876's names, offsets and bits (the bsp's generated headers compare equal). The stock runs the same frame: 10000 ticks, GSMCLK 1 and 4, two event banks from RAM words 0 and FF, RF slots of four words. | verified |
 | 2 | The command pipe is the EL71's: pipe 0 at shared word 05, COM flag 0, the word answered with -ID. | verified |
 | 3 | The commands have the EL71's numbers: 1 FC_INIT, 2 MODU_INIT, 3 and 4 IQ_SWAP, 5 DEC_INIT (13 times at the start), 7 CCH_RX, 12, 13 BB_OFF, 14 IDLE. The set-up is at 0.4765-0.4782 s. MODU_INIT has IAMP = QAMP = 00FA (EL71 DC), DUMMY 15. 32 and 33 at the start (000A E680 / E680 000A) are not the EL71's. RF_ADAPT (67) isn't sent. | verified; 32, 33 unknown |
-| 4 | A search is BB_OFF, FC_INIT `0000 0073 0023`, then `0000 007D 0023` one FCCH later, BB_OFF: the S75's. A BCCH block is CCH_RX `FFFF 0000 0002 0000 0000 0001 0001` (the EL71 has 0007 as the fourth). | verified |
+| 4 | A search is BB_OFF, FC_INIT `0000 0073 0023`, the SCH a frame after the FCCH, and when that isn't decoded `0000 007D 0023` in the frame of its result: the EL71's rule ([gsm-l1.md](gsm-l1.md) fact 33), with the same steps and limits (S65v58 A133ADFE: the FCCH's quality − 7, or 11 lower without one, 6F to 7D). A search that starts inside an FCCH finds the cut burst with a quality near 73 and goes on with 6F. The first BCCH block after a search is CCH_RX `FFFF 0000 0002 0000 0000 0001 0001`; all later ones have 0007 as the fourth, as on the EL71. | verified |
 | 5 | FCCH result: words 59-5D, the EL71's (status 2 = found, start, quality, RMS, frequency offset). | verified |
 | 6 | The later words lie 18 (hex) below the EL71's: monitor index A7 (EL71 BF) and results A8-AF (C0-C7), the block status C2 (DA) and its 23 bytes in C3-CE (DB-E6). A scan writes 4 to A7 and reads AC-AF; a read result is written back with bit 15 set. | verified |
 | 7 | SCH result: words 68-6B (metric, status 0 = decoded, data low, data high), 8 below the EL71's 70-73. | verified: FW89 decodes the cell with them |
@@ -78,8 +78,10 @@ The strobe is high for the Hitachi chips (RFCON1 = 1) and low for the PMB6270 (0
 
 The HD155155's are the EL71's, receive and transmit, with TX_OFFSET on E-GSM 975-1023, DCS 662-885 and
 GSM 850 205-213; the HD155165BP's are the same with the S68's ranges ([board-s68.md](board-s68.md)
-fact 75): GSM 900 0-5 and 975-1023, all of DCS, PCS 552-570, 652-670 and 752-770. Both were compared
-over all 847 channels of the scan. The PMB6270 takes the frequency at
+fact 75): GSM 900 0-5 and 975-1023, all of DCS, PCS 552-570, 652-670 and 752-770, none of GSM 850. For
+GSM 850 all SGOLD stocks (and the S68's) have band code 1, GSM 900's, where the EL71, S75, SL75, C81
+and M81 have 0. Compared over the whole tables of the fourteen SGOLD stocks, receive and transmit (S66v34
+GSM 850: receive A0B01699, transmit A12C6F90; S65v58 A13F9878, A13FA3DC). The PMB6270 takes the frequency at
 its synthesiser (4 times a low band's, twice a high band's) in units of 26 MHz / 2^23, rounded down:
 the first telegram is bits 19:0 << 4, the second 2 | bits 22:20 << 4 | bits 30:23 << 7 | 3 << 15 |
 code << 19, the code 0, 2 and 3 for GSM 900, DCS and PCS. An uplink burst's has bit 18 set and the codes
@@ -106,7 +108,7 @@ antenna switch, T0 the amplifier's enable. The events in brackets are a normal b
 | S1 ramp up (trigger 30) | 107A | 107A | 107E |
 | T2 (group 2), T3 (group 3) | 10B4, 10B4 | 109E, 10A0 | 10B4, 10B4 |
 | [S1 ADC, C15 T12, S15 GP0] | 132A, 1334, 13F2 | the same | the same |
-| S1 ramp down (31), access or normal | 1372, 1552 | 1372, 1552 | 1376, 1556 |
+| ramp down (31), access or normal | C1 1372, 1552 | C1 1372, 1552 | S1 1376, 1556 |
 | C1 T0 T2 T3 | 13BC, 159C | the same | 13B4, 1594 |
 | C1 T8 | 13BE, 159E | the same | 13CA, 15AA |
 | C1 end telegram | 13CA, 15AA with TXOFF | the same | 13B8, 1598 |
@@ -121,33 +123,36 @@ A burst stands between two ADVANCE events, the timing advance and 0, as the EL71
 The Hitachi chips' RF supplies are 0B = 02, 08 = 21, 0B = 0A, 08 = 23, the PMB6270's fact 10's. The
 radio's second supply is GPIO 50.
 
-## FW89's cell scan
+The pins are the same in the 14 stocks compared, from the table each gives its port manager (S65v58
+A13CA0DC, C75v24 A0C49C4C, CX75v25 A0CF9EDC, S66v34 A0CB6FE4): 43, 45, 46, 51 and 56 = 0010 (first
+alternate function), 50 = 0500 (output, low until the radio starts), 48 = 0100 (input: the channel
+correction's choice, below).
 
-`fw89 cell-scan` in a debug build (`platform/gsm/sgold_cell.c`, the CX70 only) looks at the network
-once and prints it: every channel's power, then the FCCH and SCH of the twelve strongest, then 16
-multiframes of each synchronised cell with one line per system information type (`cell: SI`,
-`cell: network`). The `cell:` lines tell where the phone is; don't publish them. It never transmits
-(no transmit telegram and no write to the amplifier's pin in the traces). It reads the strap and
-drives either chip, and runs on the S66's DSP stream the image carries.
+### Which chip
 
-In the emulator it finds the built-in cell on GSM900 50, DCS1800 512 and PCS1900 600 with its BSIC and
-frame number, 847 channels in 2 s, and reads 16 of 16 BCCH blocks with either chip.
+Every stock has two drivers, the PMB6270's and one Hitachi chip's (table S65v58 A13CA120, CX70v56
+A131B560, C75v24 A0C49C90, S66v34 A0AF70D8), and takes the first when the strap HW_DET_RF_TYPE (GPIO 71)
+is high: `hwid_init` (S65v58 A125352C, the same 24 instructions in 13 stocks; the S66's is A140BE80,
+[sgold-hwid.md](sgold-hwid.md) fact 4). The Hitachi chip is the HD155165BP on the C75, ME75 and CF75 and the
+HD155155 on the others; that is the board table's `rf_hd155165`. The band strap (GPIO 72) is only
+handed out on request, layer 1 doesn't read it. The PMB6270's driver would take telegrams from EELITE 54
+version 55 (hex) (A135B2D0); none of the 14 dumps has that block.
 
-On a physical CX70 with the HD155155:
+## On a physical CX70
+
+A receive-only scan by an earlier FW89 build on the owner's CX70 (strap 0, HD155155), with the S66
+stream on the DSP:
 
 - Five of the twelve strongest carriers (levels 126 to 182) gave an FCCH and an SCH with a good CRC,
   FCCH quality 146 on all five, offset words -25 to -178. The other seven had a quality of 117 to 127
   with offsets of thousands, or no FCCH: most likely false detections on traffic carriers.
 - Three cells of three operators were read, 48 of 48 BCCH blocks good, with system information 1, 2,
   3, 4 and 13 on each. Not every try succeeds: a carrier at level 172 to 175 gave no FCCH at all.
-- **The level reference must be 207**, the S68's. The EL71's (48) makes the gain some 40 dB too low
-  and no FCCH is found. The stock's gains for the emulator's cell (level 241 at step 25, then steps 20
-  to 24) fit 207.
-- **The AFC start value matters.** At the stock's 3AA2 the first carrier's offset word was 3153 and its
-  SCH failed; at 3AA2 + 2BC = 3D5E all five decoded; 37E6 gave 6530. The word moves by about -4.8 a
-  step. The scan therefore tries values around 3AA2, which is one phone's start value.
+- The AFC start value matters. At 3AA2 the first carrier's offset word was 3153 and its SCH failed; at
+  3D5E all five decoded; 37E6 gave 6530. The word moves by about -4.8 a step. The phone's own value
+  comes from its [crystal block](#the-crystal), which that scan didn't read.
 
-No hardware run with the PMB6270 (strap 1) is recorded.
+Nothing has run on a phone with the PMB6270 or the HD155165BP, and no phone has transmitted yet.
 
 ## The DSP's words and commands
 
@@ -167,6 +172,12 @@ F6001000 + 2n; the EL71's word is in brackets where it differs.
 | Packet channel, slot n | code 103 + n [243 + n], 107 = FFFF after PDCH [247], uplink on 212 + n [56A + n], uplink record 12A + 1C n [26A + 52 n], downlink record 19A + 1E n: errors, status (bit 15: taken), coding, block [3B2] |
 
 - The packet channel's words overlap the traffic channel's: only one of them runs at a time.
+- The PTCCH's block: status 10D (0 or 1: good), then its octets, two a word [24D].
+- DEC_INIT's profiles are the EL71's but for the end of two: 3, 0 is 1164 1164 12B4 1164 and 3, 1 ends with
+  1164.
+- The order of the set-up: the profiles, MODU_INIT, command 12, with the PMB6270 33, IDLE, 32 and IDLE, then
+  the I/Q swaps 3 and 4 = 1, MODU_INIT with the swap, IDLE. C75v24's first MODU_INIT has 0 for the 15 (hex).
+  MODU_INIT goes out again after the search.
 - The stock writes no buffer offsets at the start of a packet channel (EL71 42A), and there is no
   counterpart of the EL71's receive reference (57A) or of RF_ADAPT (67).
 - Every command goes through pipe 0, word 5, with the EL71's numbers. TCH and PDCH take the EL71's
@@ -195,12 +206,15 @@ Checked on 15 models' dumps.
 rf_get_tx_power_ramp (A137BD76) and the two loaders (A137BC80 Hitachi, A137BAD4 PMB6270) follow the
 EL71's rule ([gsm-l1-calibration.md](gsm-l1-calibration.md) facts 30-38): bits 11:0 of the map's word
 are the profile, bit 15 adds the temperature's state, bit 14 the battery's, bit 12 asks for the
-channel's correction (a sign and three bits; the high nibble while GPIO 77 is high). A profile's
+channel's correction (a sign and three bits; the high nibble while GPIO 48 is high). A profile's
 byte is an index into the band's DAC table. The differences:
 
 - The thresholds are in the code, not in EELITE 15. They run through the EL71's monitor (base, width,
   hysteresis): battery 3300, 300, 50 mV; temperature 248.0 K, 35.0 K, 1.0 K for the Hitachi chips
   (states change at 10 and 45 degrees C). With both bits set the shift is 3 x battery + temperature.
+- The channel's correction (EELITE 297) replaces the rising ramp's last value and the falling one's first
+  (S65v58 A133FFB6; the same code in all fourteen stocks). The EL71 replaces the rising one's only
+  (A0A727E4). Seen in the traces wherever a channel has a correction: C75v24 PCS 560, CX70v56 GSM 900 30.
 - The PMB6270 takes the temperature in steps of 10 K from 248.0 K (hysteresis 1.0 K) and maps steps
   0-15 to states 0 0 0 1 1 1 2 2 2 3 3 3 3 3 3 3. With both bits set the shift is
   4 x battery + temperature.
@@ -216,9 +230,12 @@ PMB6270's; a phone with one group has only the first. In a group the first word 
 - 55: three words for each of the four bands: offset of range 1, of range 0, of the band; the groups
   interleave four words by four.
 - 56, 57, 144 (ARFCN, correction, slope): version 12 has one group, 14 two. The first half of a
-  group is range 1's (low noise amplifier on), the second range 0's. A correction starts at an ARFCN
-  with value x 256 and adds the slope for each channel, bits 17:10 of the sum are the correction, in
-  1/8 dB. An ARFCN of 0 ends a table.
+  group is range 1's (low noise amplifier on), the second range 0's. An
+  entry's correction holds from the ARFCN of the entry before (the first from the band's start) to its own,
+  0 in the band's last entry. It starts with value x 256 and adds the slope for each channel; bits 17:10
+  of the sum are the correction, in 1/8 dB. The ARFCNs are the stock's own numbers: 65-E0 for 1-124,
+  12D-1DA for 975-1023, 0-124, 1F5-2B6 for 955-1023, 0-124 (GSM 900), 2BD-432 DCS, 44D-577 PCS, 579-5F4
+  GSM 850 (table A13CA474).
 
 The level's reference is 225 (900 / 4), and power is in -dBm x 8, 0-1000.
 
@@ -226,10 +243,25 @@ The level's reference is 225 (900 / 4), and power is in -dBm x 8, 0-1000.
 in bits 15:8 (1/64 dB). With T[step] = 16 step + row[step], R[range] = offset + correction:
 
 - power = T + R - 2 (level - 225) + the band's offset.
-- d = 2 (level - 225), taken 1/8 (|d| < 36), 1/4 (< 48), 1/2 (< 60) or whole; residual -= d.
+- d = 2 (level - 225); residual -= d x share, the share by what the reading is for:
+
+  | Reading | Share of d, 1/8 the least |
+  |---|---|
+  | a neighbour in the idle camp (A135B4EC) | 1/4; from 36 on 1/2, from 48 on whole |
+  | a neighbour beside a channel (A137C28E) | 1/8; from 36 on 1/4, from 48 on 1/2, from 60 on whole |
+  | a scan (A135BF5C) | the idle camp's; from the third pass on 1/2 at the most, from the fourth 1/4 |
+  | the mean of a carrier's bursts (A135B9B0) | d x weight / 16, the weight below |
+
+- The mean's weight has three levels, 1 at the start of a carrier: 16, 17, 18 for d below 40; 17, 17, 19
+  below 96; 18, 18, 19 below 144; 18, 19, 20 above. From 144 on the level rises; it falls after 255, 4
+  and 2 means at the levels 0, 1 and 2. The stocks for the HD155165BP (C75v24 A0A84818) take d whole.
+- A scan's reading counts for its channel while d is below 96 in the first two passes, 256 after them
+  (type 2: always).
 - Range 1 when 8 (T + R) + residual is above 8 (R[1] + threshold), else range 0. The threshold is
   the group's first four words (now range 1) or second four (now range 0), one a band, less range
-  1's offset when flag 0 is clear. Then the step moves by the rounded rest / 2 dB.
+  1's offset when flag 0 is clear. Then the step moves by the rounded rest / 2 dB (0-40), and the
+  residual is kept within 127.
+- The start: step 20 in range 1 (telegram 00CA).
 - Telegrams, two bytes: 2 | (step + 5) << 3, with 0200 (GSM 900 and 850) or 0400 (DCS, PCS) for
   range 0 (tables at A13ECDF4).
 
@@ -243,13 +275,17 @@ in bits 15:8 (1/64 dB). With T[step] = 16 step + row[step], R[range] = offset + 
   first, clear it is set above the second; bit 6 the same with the third and fourth (416, 440, 720,
   744 on the CX70). Flag 0 set adds range 1's offset to them.
 - Flag 1: the wanted gain W is the group's last eight words (four for range 1, four for range 0).
-  The step is the one whose T is nearest above W - R - c.
+  The step is then moved by (c + R + K + T) / 8, K the range's offset less W (0 with the flag clear), and
+  kept within 0-13. The mean of a carrier's bursts takes 24, 20 or 16 sixteenths of that, one level less
+  after 2 and then 1 means (the table at CX70v56 A13273D8).
+- T: the steps are 1 dB apart, from -6 dB (step 0) to 7 dB. The start: step 6 with bit 7.
+- Telegram, three bytes: 000804, with 2000 for bit 6, 0010 for bit 7 and the step's word: 20 x step up to
+  step 7, 20 x (step + 2) from step 8 on.
 
 ### The gain rule on the HD155165BP
 
 C75v24's rule (A0A8493C, start A0A847E2, power A0A84AAA) is type 1's: the same blocks, reference and
-arithmetic, with FRONT_END 0400 for range 0 on all four bands. What it adds is how the residual follows:
-the serving cell's weight comes from a table (A0C58B38), the other cells keep type 1's.
+arithmetic, with FRONT_END 0400 for range 0 on all four bands, and the mean taken whole.
 
 ## The crystal
 
@@ -313,8 +349,82 @@ EEFULL 5006 (138E), version 0, 34 bytes (offsets hexadecimal):
 The tables of the transceivers (gain steps, init telegrams) are byte for byte the same within each chip's
 group. So one layer 1 serves every phone, with three sets of windows and telegrams.
 
-## Differences in FW89
+## Which phone is calibrated for which chip
+
+From EELITE 285, 300-303 of the stocks in hand (`test_l1_sgold_dumps` prints it for any fullflash):
+
+| Phones | Calibrated for |
+|---|---|
+| C65, C6V, C72, CX65, CX70, M65 | HD155155 and PMB6270 |
+| SL65 | HD155155, some also PMB6270 |
+| S65, S66, SP65, SK65, CX75, M75 | HD155155 only |
+| C75, ME75 | HD155165BP and PMB6270 |
+| CF75 | HD155165BP only |
+
+The S66 has channel corrections and power tables for GSM 850, DCS 1800 and PCS 1900, the others for
+GSM 900, DCS 1800 and PCS 1900.
+
+## FW89's layer 1
+
+SieGSM's layer 1 (`third_party/siegsm/platform/gsm-l1`) with its files for this chip in `sgold/`, over
+`hal/src/rf/rf_sgold.c` (the three transceivers), `hal/src/tpu/tpu.c`, `platform/dsp/sgold_l1.c` (the
+command pipe) and `platform/gsm/siegsm_l1hw_sgold.c`. Everything above it is shared with SGOLD2
+([../gsm.md](../gsm.md)). The transceiver is told apart at every start of the radio by its strap and the
+board's `rf_hd155165`; the log names it (`telephony: rf ...`).
+
+`tools/re/sgold_l1_trace.py STOCK FW89` compares what two firmwares write to the timing unit, the
+transceiver, the DSP and the ramp RAM, from two emulator traces.
+
+### FW89 against the stocks
+
+`test/emu/sgold_rf_test.py` starts the stock and FW89 on the emulator's built-in cell and compares, with
+`tools/re/sgold_l1_trace.py`, what they write until both are registered and back in idle: the radio
+set-up, every window program (search, scan, receive, serving monitor, access burst, normal burst), every
+telegram, the power ramps, the DSP's set-up commands in their order, all later commands, the timing unit's
+registers and the AFC's start value. Telegrams of all channels of a scan are in it.
+
+| Phone | Stock | Transceiver in the emulator | Cells compared |
+|---|---|---|---|
+| S65 | v58 | HD155155 | DCS 512, GSM 900 30, E-GSM 1000, PCS 600 |
+| CX70 | v56 | PMB6270 | DCS 512, GSM 900 30, PCS 600 |
+| C75 | v24 | HD155165BP | DCS 512, GSM 900 3, PCS 560 |
+| S66 | v34 | HD155155 | DCS 512, GSM 850 190, PCS 700 |
+
+What is left are the differences below; the tool names each. Of two things the tool only says that they
+differ: the gain telegrams, which follow the level (`platform.test_l1_sgold_cal` checks the rule), and the
+packet channel's program (below). Only the S66's stock used the packet channel in these runs: its DSP
+commands are the same as FW89's. On the PMB6270 and the HD155165BP FW89's packet channel works in the
+emulator but has not been compared. The other phones' stocks have the same radio
+code as one of these ([above](#the-phones-stocks)); FW89 has not been compared with them in a trace.
+
+
+The windows a run doesn't show are checked by `platform.test_l1_sgold_radio` against the stocks' ticks:
+the neighbour monitors and the packet channel's interference measurement. The packet channel's own
+program in the stock (S66v34 trace) is a call's with room for several slots:
+
+| | the stock | FW89 |
+|---|---|---|
+| receive | 256, groups 18 and 19 | the same tick, group 10 |
+| uplink | every event 9C8 later, inside an ADVANCE of -9C4 | the call's ticks |
+| serving monitor | 23A0 | 1EBE |
+
+9C8 is 313 bits, two timeslots of 157 and 156 whole bits, 9C4 the 312.5 of two mean ones: the stock's
+packet uplink goes out half a bit later than a call's. The network's timing advance takes that in.
+
+### Differences
 
 - The DSP runs the S66v34 stock's stream on every phone. The other stocks load one of 3941 or 4801 words;
   the commands and words above are what all of them take.
 - Both banks use RF triggers 30 and 31 for the ramps, as on the EL71; the stock has a second pair for bank 1.
+- An access burst stands between two ADVANCE events of 0; the stock's has none.
+- Without neighbours the stock's three neighbour monitors of a frame measure the serving cell again; FW89
+  leaves them out.
+- The stock samples the battery and the temperature with the timing unit in idle frames (T12, ADC and GP0
+  events of group 15); FW89 reads them with the ADC driver.
+- The first BCCH block after a search is read with the parameters of the later ones.
+- A scan's third pass takes at most a quarter of what the gain is off.
+- The loop starts a mode without the stock's extra step for the start-up state; an interval without any word
+  makes no update; what the crystal learns is not written, and the predictor for bad stretches of a traffic
+  channel (EELITE 64) is left out: the last correction stays.
+- A DSP that stops answering ends the radio until the next start of the phone: FW89 can't load this DSP
+  again.

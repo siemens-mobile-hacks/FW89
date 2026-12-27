@@ -120,3 +120,11 @@ def speaker_filter(board, rate):
     if max(map(abs, words)) >= 1:
         raise ValueError(f'{board}: a filter word does not fit Q15')
     return [round(w * 32768) & 0xFFFF for w in words]
+
+# The boards whose stock's Hitachi transceiver driver is the HD155165BP's; the others' is the HD155155's
+# (tools/re/sgold_l1_compare.py, doc/hw/gsm-l1-sgold.md "The phones' stocks").
+R65_HD155165 = ('c75', 'me75', 'cf75')
+
+# The boards whose stock keeps the PMIC's second SIM regulator (SUPPLY_ENABLE_1 bit 5) on; the others
+# switch it off at their start (doc/hw/sim.md "SGOLD").
+R65_SIMB_ON = ('s65', 'sp65', 's66', 'sk65', 'cx75', 'm75')

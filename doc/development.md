@@ -310,7 +310,7 @@ in both. Every config uses NuttX's own libm (`CONFIG_LIBM`), so `<math.h>` is in
 the default would link newlib's libm, whose header the userland can't see.
 
 Telephony, Java, Bluetooth and the rest are not build options: every image of a chip family has all
-the family supports. The SGOLD image has no telephony, Bluetooth or USB drive
+the family supports. The SGOLD image has no Bluetooth or USB drive
 ([sgold-parity.md](sgold-parity.md)).
 
 ### Compiler flags and layers

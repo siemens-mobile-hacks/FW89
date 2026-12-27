@@ -195,7 +195,8 @@ if(NOT FW89_SGOLD_SHELL)
 endif()
 if(FW89_PACKAGED_APPS STREQUAL "default")
 	# RAM-boot payloads have no apps area: only Java and Agave, the biggest, are left out, and their
-	# packages run from the card. The S66 shell has neither. The SGOLD phones have no network yet.
+	# packages run from the card. The S66 shell has neither. The SGOLD phones have
+	# no Agave: GPRS has carried no traffic there yet.
 	if(FW89_RAMBOOT AND NOT FW89_SGOLD_SHELL)
 		set(FW89_PACKAGED j2me)
 	elseif(NOT FW89_SGOLD_SHELL)
@@ -271,6 +272,9 @@ endif()
 # with the modem app's GPRS stack in it (GSM service and GPRS data), started by
 # services/telephony. A firmware with it is AGPL-3.0 as a whole.
 option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
+if(FW89_SGOLD_SHELL OR (FW89_SGOLD_FULL AND NOT FW89_TELEPHONY))
+	add_compile_definitions(FW89_NO_PHONE=1)
+endif()
 if(FW89_TELEPHONY)
 	# The in-process stack with FW89's NuttX port of it (doc/gsm.md).
 	set(OSMO_PORT inproc)
@@ -325,8 +329,10 @@ fw89_add_layer_dirs("apps/*" apps)
 
 get_property(found GLOBAL PROPERTY FW89_APPS)
 if(FW89_SGOLD_FULL)
-	# Installed and cable S66 builds have no telephony service.
-	list(REMOVE_ITEM found calls messages simmenu speeddial usb)
+	list(REMOVE_ITEM found usb)
+	if(NOT FW89_TELEPHONY)
+		list(REMOVE_ITEM found calls messages simmenu speeddial)
+	endif()
 endif()
 if(FW89_SGOLD_FULL AND FW89_RAMBOOT)
 	# Keep room for Music on the 8 MiB cable target. Java's package loads there, but leaves too

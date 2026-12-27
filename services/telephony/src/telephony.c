@@ -122,12 +122,12 @@ static const char *config_path = config_kept;
 #define STACK_RESERVE (48u * 1024u)
 
 /* The Osmocom app's configuration (its vty_interface.c has every command): the SIM through
- * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
- * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
- * IMEI is the phone's own, from its flash's OTP or else the EEPROM (platform/imei.h,
- * doc/hw/imei.md), or the test one when that is unknown. "no location-updating" keeps the stack
- * to receiving: the line follows whether this session may transmit (transmit_decide()) at every
- * start.
+ * layer 1 (the emulator's virtual card, or the phone's own), any network, every band of the
+ * phone's EEPROM (gsm_l1_band_mask(); GSM 850 is on the S66 only), and a location update wherever a
+ * cell lets it. The IMEI is the phone's own, from its flash's OTP or else the EEPROM
+ * (platform/imei.h, doc/hw/imei.md), or the test one when that is unknown. "no location-updating"
+ * keeps the stack to receiving: the line follows whether this session may transmit
+ * (transmit_decide()) at every start.
  *
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
  * SIM is read.
@@ -145,7 +145,7 @@ static const char DEFAULT_CONFIG[] =
 	" imei-fixed\n"
 	" %slocation-updating\n"
 	" support\n"
-	"  no gsm-850\n"
+	"  gsm-850\n"
 	" apn internet\n"
 	"  tun-device fw89tun0\n"
 	"  type-support v4\n"

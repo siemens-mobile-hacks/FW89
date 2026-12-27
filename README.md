@@ -12,7 +12,7 @@ and the Osmocom GSM stack.
 | --- | --- | --- |
 | EL71, E71 | `sgold2-240x320` | the full feature set; both have run on real phones |
 | S75, S68 | `sgold2-132x176` | the full feature set but for taking pictures on the S75 (the S68 has no camera); both have run on real phones |
-| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold-132x176` | no telephony, Bluetooth or USB drive, among [other gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
+| S66, S65, CX70 and other phones with the PMB8875 ([list](doc/sgold-port.md#phones)) | `sgold-132x176` | no Bluetooth or USB drive, among [other gaps](doc/sgold-parity.md); the S66 and CX70 have started on real phones, the others only in the emulator |
 
 One image serves every phone in its row: FW89 detects the phone at startup.
 

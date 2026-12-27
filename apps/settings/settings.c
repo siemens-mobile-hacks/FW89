@@ -85,7 +85,7 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		load(ev->u.setting.id);
 		datetime_changed();
 	}
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	phone_event(ev);
 #endif
 }
@@ -1026,7 +1026,7 @@ enum {
 	R_RESET,
 	R_ABOUT,
 	R_APPS,
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	R_PHONE,
 #endif
 	R_BLUETOOTH,
@@ -1048,7 +1048,7 @@ static const struct {
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
         [R_APPS] = {FW89_ICON_SQUARES_FOUR, "settings.apps", NULL},
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
         [R_PHONE] = {FW89_ICON_SIM_CARD, "phone.name", NULL},
 #endif
         [R_BLUETOOTH] = {FW89_ICON_BLUETOOTH, "settings.bluetooth", NULL},
@@ -1108,7 +1108,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			mhz_text(b, n, "settings.cpu_up_to", st_get(FW89_SYS_CPU_MAX_MHZ));
 #endif
 			break;
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 		case R_PHONE:
 			snprintf(b, n, "%s", phone_summary());
 			break;
@@ -1176,7 +1176,7 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		fw89_app_start("about", NULL);
 	} else if (row == R_APPS) {
 		fw89_app_start("apps", "manage");
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	} else if (row == R_PHONE) {
 		phone_push(app);
 #endif
@@ -1221,7 +1221,7 @@ static int settings_create(fw89_app *app) {
 	        FW89_EV_MASK(FW89_EV_SETTING) | FW89_EV_MASK(FW89_EV_CARD) | FW89_EV_MASK(FW89_EV_TELEPHONY) |
 	                FW89_EV_MASK(FW89_EV_SIM_CODE),
 	        on_event, NULL);
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
 	phone_start(app);
 #endif
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
@@ -1319,7 +1319,7 @@ static const struct {
         {"storage", push_storage},
         {"storage/screenshots", shots_pick},
         {"processor", push_processor},
-#ifndef FW89_SGOLD_FULL
+#ifndef FW89_NO_PHONE
         {"phone", phone_push},
         {"phone/network", network_push},
         {"phone/access", access_push},

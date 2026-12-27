@@ -90,6 +90,9 @@ void hal_log(enum hal_log_level l, const char *f, ...) {
 uint32_t hal_rf_end(void) {
 	return 0;
 }
+unsigned int hal_rf_end_bytes(void) {
+	return 1;
+}
 void hal_pmic_charge_uc_low(void) {}
 void hal_pmic_charge_uc_high(void) {}
 bool hal_pmic_charge_uc_is_high(void) {

@@ -11,6 +11,7 @@
 #include <platform/imei.h>
 
 #include "../power/eelite.h"
+#include "../power/eeprom_region.h"
 
 #if __has_include(<fw89_imei_cipher.h>)
 #include <fw89_imei_cipher.h>
@@ -34,37 +35,15 @@ static enum platform_imei_status otp_imei(char out[16]) {
 }
 
 #ifdef FW89_IMEI_CIPHER_BUILTIN
-/* The board's EELITE or EEFULL region; the SGOLD boards have no regions but both addresses
- * (doc/hw/sgold-flash.md). */
-static bool region(const char *name, const uint8_t **p, uint32_t *size) {
-	const struct fw89_board *b = fw89_board();
-
-	for (size_t i = 0; b && i < b->region_count; i++) {
-		if (strcmp(b->regions[i].name, name) == 0) {
-			*p = (const uint8_t *)(uintptr_t)b->regions[i].start;
-			*size = b->regions[i].size;
-			return true;
-		}
-	}
-	bool lite = name[2] == 'L';
-	uint32_t start = b ? (lite ? b->eelite : b->eefull) : 0;
-	if (start) {
-		*p = (const uint8_t *)(uintptr_t)start;
-		*size = lite ? 0x20000u : 0x40000u;
-		return true;
-	}
-	return false;
-}
-
 static enum platform_imei_eeprom_status eeprom_block(unsigned id, char out[16]) {
 	uint8_t data[32];
-	const uint8_t *p;
-	uint32_t size, len = 0;
+	uint32_t start, size, len = 0;
 	uint8_t version = 0xFF;
 
 	out[0] = '\0';
-	if (!region(id < 5000 ? "EELITE" : "EEFULL", &p, &size))
+	if (!eeprom_region(id < 5000, &start, &size))
 		return PLATFORM_IMEI_EEPROM_NO_BLOCK;
+	const uint8_t *p = (const uint8_t *)(uintptr_t)start;
 	if (id < 5000) {
 		struct eelite_block b;
 		int ret = eelite_find(p, size, id, &b);
