@@ -51,6 +51,7 @@ int platform_bt_bluemoon(struct platform_bluemoon *out) {
 	memcpy(out->radio, b.data, sizeof(out->radio));
 	memcpy(out->uart, b.data + 0x23, sizeof(out->uart));
 	out->baud = bluemoon_baud(out->uart);
+	out->fc22 = board->bluetooth_fc22;
 	return out->baud ? 0 : -EINVAL;
 }
 

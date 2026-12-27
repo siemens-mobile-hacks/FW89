@@ -1084,7 +1084,7 @@ static int setup(unsigned baud, bool probe) {
 	printf("bluetooth: hci reset %d\n", rc);
 	if (!rc && moon) {
 		step = "bluemoon";
-		rc = bluemoon_tune(bluemoon_config.radio[8], stopping);
+		rc = bluemoon_tune(&bluemoon_config, stopping);
 		source = "factory";
 	}
 	if (!rc && baud != RESET_BAUD && !moon) {
@@ -1727,7 +1727,7 @@ static void *worker(void *arg) {
 				       p.data[2], p.data[1], p.data[3]);
 			if (rc == -EAGAIN) {
 				rc = 0;
-				platform_bt_wait(1, idle_wait());
+				platform_bt_wait_idle(1, idle_wait());
 			} else if (rc) {
 				break;
 			}

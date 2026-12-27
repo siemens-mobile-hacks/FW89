@@ -245,6 +245,13 @@ FW89 sleeps from 16 frames on, as the stocks. It stays awake while one of these 
 A cable, a charger, USB, the console, Bluetooth and a running radio keep it awake as on the SGOLD2, and an
 accessory that is still being told apart. A headset doesn't.
 
+With Bluetooth on, the phone sleeps while the BlueMoon does, by the stocks' own commands and wake-up lines
+([hw/bluetooth-stock.md](hw/bluetooth-stock.md#bluemoon-sleep)): between links, and with a link that has gone
+into sniff mode after 5 quiet seconds. A search, a transfer and sound keep both awake. The log has
+`bt: controller asleep, usart1 stopped` at the first sleep of a start, `bt: controller refused its sleep` or
+`bt: no answer to a sleep command` if a real controller answers otherwise (the phone then stays awake), and at
+the switch-off `bt: controller slept=… called=… missed=… woken=… retries=… refusals=…`.
+
 A card nobody uses doesn't: between two accesses nothing runs on the bridge, and 5 s after the last the
 card is switched off (`platform/sd`) and identified again at the next. `platform.test_sd_s66` checks that
 the driver never waits inside an access without the `card` reason. No emulated SGOLD phone has a card slot

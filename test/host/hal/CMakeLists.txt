@@ -271,7 +271,8 @@ set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold-132x176")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import sys, pathlib; sys.path.insert(0, '${FW89_ROOT}/tools/boardgen'); import boardgen; boardgen.r65_files(pathlib.Path('${sgold_gen}'), shell=True, full=True)"
 	COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
-add_executable(test_bluetooth_sgold fake/test_bluetooth_sgold.c "${FW89_ROOT}/hal/src/usart/bt_uart.c" "${FW89_ROOT}/hal/src/gpio/clk32.c")
+add_executable(test_bluetooth_sgold fake/test_bluetooth_sgold.c "${FW89_ROOT}/hal/src/usart/bt_uart.c"
+	"${FW89_ROOT}/hal/src/usart/bluemoon_sleep.c" "${FW89_ROOT}/hal/src/gpio/clk32.c")
 set_target_properties(test_bluetooth_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_bluetooth_sgold PRIVATE "${sgold_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include"
@@ -373,10 +374,10 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
-# The SL65's slider: platform/input on hal/gpio.
+# The SL65's slider and the SK65's keypad controller: platform/input on hal/gpio.
 add_executable(test_slider_lines fake/test_slider_lines.c "${gen}/board.c"
-	"${FW89_ROOT}/hal/src/gpio/gpio.c" "${FW89_ROOT}/platform/input/input.c"
-	"${FW89_ROOT}/platform/input/input_core.c" "${FW89_ROOT}/platform/input/names.c")
+	"${FW89_ROOT}/hal/src/gpio/gpio.c" "${FW89_ROOT}/hal/src/gpio/capcom_edge.c"
+	"${FW89_ROOT}/platform/input/input.c" "${FW89_ROOT}/platform/input/input_core.c" "${FW89_ROOT}/platform/input/names.c")
 set_target_properties(test_slider_lines PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_slider_lines PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/input"
@@ -385,6 +386,7 @@ target_compile_options(test_slider_lines PRIVATE -g -O1 -Wall -Wextra -Wshadow -
 	${FW89_HAL_SANITIZE})
 target_link_options(test_slider_lines PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_slider_lines COMMAND test_slider_lines)
+add_test(NAME hal.test_slider_lines_sk65 COMMAND test_slider_lines sk65)
 foreach(kind installed ram)
 	set(name test_sgold_light_${kind})
 	add_executable(${name} fake/test_sgold_light.c "${FW89_ROOT}/hal/src/i2c/sgold_light.c")
