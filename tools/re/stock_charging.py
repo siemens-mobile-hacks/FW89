@@ -17,9 +17,11 @@ adc        the AMC channel set-up table: five normal ADC_CTRL words (0x2 first),
            inverted ones (INV, 0x40, added); ch3 is the board temperature's.
 ntc        the NTC tables the converters search (`ldr r1,=table; mov r2,#220; mov r3,#2; b`):
            address and SHA-256 of each; el71_ntc: whether the EL71 family's table is one of them.
-regulator  's66' when the pulsed path (`ldr r12,[r3,#0x24]`, `sub r12,r12,#0xc8`, `addcs r1,r1,#1`)
-           and the on/off path's 2980 offset (`subs ip,r1,#0x800; subscs ip,ip,#0x3a4`) are both
-           present, else None.
+regulator  's66' or 's65' when the pulsed path (`ldr r12,[r3,#0x24]`, `sub r12,r12,#0xc8`,
+           `addcs r1,r1,#1`) and the on/off path's 2980 offset (`subs ip,r1,#0x800;
+           subscs ip,ip,#0x3a4`) are both present, else None. They differ in the 95 % cap (fact 14):
+           the S66's tests L twice and clears its flag with `strhi`, the S65's tests H once, with
+           `strhs`. charge_compare.py runs the code itself.
 set_current 'single' when PASIC_SetChargeCurrent writes CHARGE_CONTROL once from its shadow
            (`orr r1,r1,#0x80..0x83`, then `mov r3,#0x21; str r3,[sp]; mov r3,#1; mov r1,#0x10`),
            else None.
@@ -183,7 +185,9 @@ def regulator(data):
     onoff = find_all(data, u32(0xE251CE80) + u32(0x225CCFE9))
     if pulsed is None or not onoff:
         return None, {}
-    return 's66', {'pulsed': f'{BASE + pulsed:08X}', 'onoff': f'{BASE + onoff[0]:08X}'}
+    cap = {w >> 28 for w in words(data, pulsed, 40) if w & 0x0FF00F00 == 0x05800000}
+    form = {(True, False): 's66', (False, True): 's65'}.get((0x8 in cap, 0x2 in cap))
+    return form, {'pulsed': f'{BASE + pulsed:08X}', 'onoff': f'{BASE + onoff[0]:08X}'}
 
 
 def set_current(data):

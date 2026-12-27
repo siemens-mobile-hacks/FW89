@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * SGOLD charging supervision (doc/powerd.md, "Charging supervision"; doc/hw/sgold-s66-charging.md):
- * the S66 stock's battery process on charge.c's machine in the S66 form, with powerd.c's sampler on
- * the charging tick (D107). sgold_powerd.c's thread calls it; the sampler is its own thread.
+ * the SGOLD stocks' battery process on charge.c's machine in the board's form, with powerd.c's
+ * sampler on the charging tick (D107). sgold_powerd.c's thread calls it; the sampler is its own
+ * thread.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -25,6 +26,7 @@
 #define CHARGE_LOG_MAX 65536L
 
 static struct {
+	bool busy;      /* a call */
 	bool supported; /* the board charges (power_charge_supported) */
 	enum power_charger charger;
 	struct charger_settle settle;
@@ -125,7 +127,10 @@ static void output_apply(void) {
 		S.charge_code = 0;
 	} else if (req != 0) {
 		charge_pulse_ticks(&S.chg, &on, &off);
-		power_charge_pulse(on, off);
+		if (S.chg.keep)
+			power_charge_hold();
+		else
+			power_charge_pulse(on, off);
 	}
 	pthread_mutex_lock(&A.lock);
 	A.period_ms = charge_amc_period(&S.chg);
@@ -198,7 +203,8 @@ static void sampler_want(bool want) {
 }
 
 int sgold_charge_init(void) {
-	charge_init_form(&S.chg, CHARGE_FORM_S66, power_charge_pulse_ms());
+	charge_init_form(&S.chg, power_charge_s65() ? CHARGE_FORM_S65 : CHARGE_FORM_S66,
+	        power_charge_pulse_ms());
 	S.supported = power_charge_supported() && power_charge_pulse_ms() != 0;
 	S.charger = power_charger();
 	charger_settle_init(&S.settle, S.charger);
@@ -245,6 +251,10 @@ static void events_in(uint32_t events) {
 	        S.chg.last_low);
 }
 
+void sgold_charge_call(bool busy) {
+	S.busy = busy;
+}
+
 bool sgold_charge_poll(uint32_t now, int mv) {
 	bool publish = false;
 	struct power_charger_event ev;
@@ -269,7 +279,7 @@ bool sgold_charge_poll(uint32_t now, int mv) {
 	if (!S.chg.present || (int32_t)(now - S.next_charge) < 0)
 		return publish;
 	S.next_charge = now + CHARGE_TICK_MS;
-	struct charge_in in = {.dk = -1};
+	struct charge_in in = {.dk = -1, .busy = S.busy};
 	pthread_mutex_lock(&A.lock);
 	in.q = A.q;
 	in.cycle = A.amc.last;

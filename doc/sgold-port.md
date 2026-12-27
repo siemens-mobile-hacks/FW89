@@ -38,8 +38,8 @@ CF75's Spansion part and the SK65's second die.
 | S65 | – | start, card, charging, sound, MIDI |
 | The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
 
-The battery's level, the vibrator and sound work on all of them, charging on the S66, S65 and CX70
-([hardware coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd
+The battery's level, the vibrator and sound work on all of them, charging on all but the C72, C75,
+CF75, CX75, M75 and ME75 ([hardware coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd
 answers `-19`), and there is no sound.
 
 ## Where each part is described
@@ -88,8 +88,8 @@ picks the SK65's keyboard through a tag after the payload. The SK65's slider is 
 
 ## Open
 
-1. Charging outside the S66, S65 and CX70 ([hw/sgold-board-facts.md](hw/sgold-board-facts.md)
-   fact 29).
+1. Charging on the C72, C75, CF75, CX75, M75 and ME75
+   ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)).
 2. The card on the CX75 and M75.
 3. Writing the CF75's Spansion flash and the SK65's second die, and install files for layouts B
    (P5).

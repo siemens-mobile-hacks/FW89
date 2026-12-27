@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""S66 and S65 charging in the emulator's charger (doc/hw/sgold-s66-charging.md). Runs the full
+"""SGOLD charging in the emulator's charger (doc/hw/sgold-s66-charging.md). Runs the full
 image on a disposable copy of the phone's stock (FW89_FULLFLASH_<PHONE>) with the PMIC and GPIO
 traced, and drives the emulator's charger, battery voltage and board temperature:
 
   1. Start: IRQ_MASK_1 = 0x0A, IRQ_MASK_2 = 0x40, no CHARGE_CONTROL bit 3, GPIO 44 low; the board
      temperature read as the stock reads it (fact 9, about 2978 dK at 25 C).
   2. Charger in at 3700 mV: "state=active path=pulsed", CHARGE_CONTROL = 0x00 once (code 5, fact
-     4), GPIO 44 pulsing 21 ticks (S66; 22 on the S65) high, the duty 55, 60, ... (fact 14).
+     4), GPIO 44 pulsing 21 ticks (S66; 22 on the others) high, the duty 55, 60, ... (fact 14),
+     the line low until the first low phase is over (fact 15).
   3. 50 C: "state=inhibited reason=temperature", ma=0, GPIO 44 low; back at 25 C it charges again.
-  4. 4350 mV (L above 4200): the duty falls 5 a check to full, GPIO 44 low.
-  5. 4450 mV (L above 4250): the guard's fault after 11 checks (FW89 runs it in every state, D98;
+  4. 4235 mV (L above 4200): the duty falls 5 a check to full, GPIO 44 low.
+  5. 4300 mV (L above 4250): the guard's fault after 11 checks (FW89 runs it in every state, D98;
      after full the readings come every 30 s), "reason=overvoltage".
   6. Charger out: "state=none".
+
+The voltages are the phone's readings: every phone's own calibration gives the emulator's one ADC
+other millivolts, so two readings give the emulator's voltage for each.
 """
 import argparse
 import os
@@ -26,8 +30,10 @@ from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
 import emu  # noqa: E402
+from r65_stock import R65_CHARGE  # noqa: E402
 
 PMIC = re.compile(r'\[\s*([\d.]+)\] \[PMIC\] (WRITE|READ)\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 UC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[\d\]\s+\S+\s+\S+\s+\(GPIO_PIN44_\w*\):'
@@ -86,7 +92,8 @@ def until(con, start, what, timeout, pred):
 def exercise(name, flash, phone):
     con = Console(name)
     path = con.log.parent
-    on_ticks = 21 if phone == 's66' else 22
+    s66_form = R65_CHARGE[phone]['regulator'] == 's66'
+    on_ticks = 21 if s66_form else 22
 
     run(*EMU, 'start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'PMIC,GPIO', '--trace-time')
@@ -117,6 +124,12 @@ def exercise(name, flash, phone):
                 f'CHARGE_CONTROL writes {pmic_writes(text[mark:], 0x10)}, expected 00 once')
         edges = uc_edges(text[mark:])
         highs = [b[0] - a[0] for a, b in zip(edges, edges[1:]) if a[1] == 'HIGH']
+        lows = [round((b[0] - a[0]) / TICK_S) for a, b in zip(edges, edges[1:]) if a[1] == 'LOW']
+        # Duty 55 (fact 15): the stocks' own numbers from charge_compare.py --show.
+        require((18 if s66_form else 19) in lows, f'low phases {lows[:12]}')
+        write = [float(t) for t, rw, r, _ in PMIC.findall(text[mark:]) if rw == 'WRITE' and r == '10'][0]
+        rise = next(t for t, lv in edges if lv == 'HIGH')
+        require(rise - write > 15 * TICK_S, f'PM_CHARGE_UC high {rise - write:.4f} s after the current')
         require(len(highs) >= 3, f'{len(highs)} pulses')
         hi = sorted(highs)[len(highs) // 2] / TICK_S
         require(abs(hi - on_ticks) < 0.4, f'pulse {hi:.2f} ticks, expected {on_ticks}')
@@ -136,9 +149,19 @@ def exercise(name, flash, phone):
         until(con, start, 'charging again', 40, lambda x: x[0] == 'active')
         print('temperature: paused at 50 C, charging again at 25 C', flush=True)
 
+        # The phone's millivolts for the emulator's: 3800 (its default) and 4100.
+        base = int(active[-1][2])
+        start = len(con.text())
+        monitor(name, f'qom-set {BATTERY} voltage 4100')
+        emu.phone_sleep(name, 6)
+        there = int(until(con, start, 'a reading at 4100', 30, lambda x: int(x[2]) > base + 100)[2])
+
+        def battery(mv):
+            monitor(name, f'qom-set {BATTERY} voltage {3800 + (mv - base) * 300 // (there - base)}')
+
         # Full: L above 4200 lowers the duty 5 a check.
         start = len(con.text())
-        monitor(name, f'qom-set {BATTERY} voltage 4350')
+        battery(4235)
         full = until(con, start, 'full', 150, lambda x: x[0] == 'full')
         require(full[3] == '0', f'full: {full}')
         emu.phone_sleep(name, 2)
@@ -147,7 +170,7 @@ def exercise(name, flash, phone):
 
         # The guard: L above 4250 for 11 checks.
         start = len(con.text())
-        monitor(name, f'qom-set {BATTERY} voltage 4450')
+        battery(4300)
         t0 = time.monotonic()
         fault = until(con, start, 'the overvoltage fault', 150,
                       lambda x: x[0] == 'fault' and x[1] == 'overvoltage')
@@ -166,7 +189,7 @@ def exercise(name, flash, phone):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
-    parser.add_argument('--phone', choices=['s66', 's65', 'cx70'], default='s66')
+    parser.add_argument('--phone', choices=['s66', 's65', 'sp65', 'sl65', 'sk65', 'cx65', 'cx70', 'm65', 'c65', 'c6v'], default='s66')
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()

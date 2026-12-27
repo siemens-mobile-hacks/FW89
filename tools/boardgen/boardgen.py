@@ -281,6 +281,7 @@ def r65_board(name):
     # PM_CHARGE_UC: T_OUT1, as the SK65's bsp names it; the stock's resource 0x3D
     # (doc/hw/sgold-s66-charging.md).
     b.charge_pulse_ms = R65_CHARGE[name]['row'][15] if name in R65_CHARGE_ENABLED else 0
+    b.charge_s65 = R65_CHARGE[name]['regulator'] == 's65'
     if b.charge_pulse_ms:
         b.gpios['PM_CHARGE_UC'] = pins['T_OUT1']
     if sk65:

@@ -44,27 +44,29 @@ R65_LIGHT = {board: {'boost': 'vboost', 'master': _MASTER.get(board, 0x20),
 R65_POWEROFF = ('s66', 's65', 'cx65', 'cx70', 'c65', 'c72', 'sl65', 'c75', 'cf75', 'cx75', 'm75')
 
 # The stocks' charging data (tools/re/stock_charging.py, doc/hw/sgold-s66-charging.md): the battery
-# row (two identical rows of 0x60 bytes; +0x3C the pulse length, 100 ms on the S66, 102 ms on the
-# others), supply class 1's record (class, ?, ceiling, step, pulse allowed, stepped), the
+# row (two identical rows of 0x60 bytes; +0x3C the pulse length, 100 ms on the S66 and C6V, 102 ms on
+# the others), supply class 1's record (class, ?, ceiling, step, pulse allowed, stepped), the
 # measurement profile 1000, 1000, 1000, 3330, 2, 5, 0 present, ADC_CTRL of AMC channel 3, the
-# SHA-256 of the NTC table the temperature converters search, the regulator form (the S66's pulsed
-# and on/off paths) and PASIC_SetChargeCurrent's single CHARGE_CONTROL write. Every SGOLD stock
-# checked runs the same code with these numbers.
+# SHA-256 of the NTC table the temperature converters search, the regulator form (the S66's or the
+# S65's, which differ in the pulsed path's cap and its tick) and PASIC_SetChargeCurrent's single
+# CHARGE_CONTROL write.
 _ROW = [0, 700, 4000, 4250, 3000, 4050, 4150, 3950, 4200, 4200, 4280, 2730, 3180, 0, 1000, 102,
         1000, 0, 100, 5, 20, 20, 1, 0]
-_PULSE_MS = {'s66': 100}
+_PULSE_MS = {'s66': 100, 'c6v': 100}
 _NTC_S66 = 'd253d6c8fbcf1d52942023da138b321ed57bb0e3a1c6f90bd6bf4cd84b573939'
-_CHARGE_BOARDS = ('s66', 's65', 'sl65', 'c65', 'cx65', 'm65', 'sk65', 'cx70', 'c72', 'c75',
-                  'cf75', 'cx75', 'm75', 'me75')
+_CHARGE_BOARDS = ('s66', 's65', 'sp65', 'sl65', 'c65', 'c6v', 'cx65', 'm65', 'sk65', 'cx70', 'c72',
+                  'c75', 'cf75', 'cx75', 'm75', 'me75')
+_S66_REGULATOR = ('s66', 'c6v')
 R65_CHARGE = {board: {'row': _ROW[:15] + [_PULSE_MS.get(board, 102)] + _ROW[16:], 'rows': 2,
                       'class1': [1, 6500, 450, 450, 1, 0], 'profile': True, 'adc_ch3': 0x4018,
-                      'ntc': [_NTC_S66], 'regulator': 's66', 'set_current': 'single'}
+                      'ntc': [_NTC_S66], 'regulator': 's66' if board in _S66_REGULATOR else 's65',
+                      'set_current': 'single'}
               for board in _CHARGE_BOARDS}
-# The boards FW89 charges on (D120): the S66, whose hardware the owner tests, the S65, the same
-# phone, and the CX70, whose stock's charger code and PMIC were compared with the S66's
-# (doc/hw/sgold-s66-charging.md "CX70"; emulator only). The others run the same stock code but FW89's PMIC access, PM_CHARGE_UC and temperature
-# path are unverified on them, so their supply stays "unsupported".
-R65_CHARGE_ENABLED = ('s66', 's65', 'cx70')
+# The boards FW89 charges on (D120): those whose stock's charging code was run against FW89's
+# (tools/re/charge_compare.py) and whose PMIC access and PM_CHARGE_UC pin were compared
+# (doc/hw/sgold-s66-charging.md, "The phones"). The others drive the pin through another resource and
+# take the supply through other messages, not read yet.
+R65_CHARGE_ENABLED = ('s66', 's65', 'sp65', 'sl65', 'sk65', 'cx65', 'cx70', 'm65', 'c65', 'c6v')
 
 # The PMIC route each stock takes to the loudspeaker (tools/re/stock_speaker.py) and what it writes to
 # register 50 there at each volume step above mute, quietest first (tools/re/stock_volume.py; doc/hw/

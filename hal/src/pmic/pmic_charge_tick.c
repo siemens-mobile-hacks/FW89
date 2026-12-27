@@ -16,6 +16,8 @@
 #include <hal/tpu.h>
 #include <pmb887x.h>
 
+#include "charge_pulse.h"
+
 #define TICK_SRC   6
 #define TICK_IRQ   VIC_GPTU1_SRC6_IRQ
 #define MEASURE_US 2000u
@@ -34,14 +36,9 @@ static uint32_t reload;
 /* The reload register is read at the overflow, so a change shortens the tick after next. */
 static enum { SLIP_NONE, SLIP_SET, SLIP_RUNS } slip;
 
-static struct {
-	bool on;
-	bool level;
-	uint16_t on_ticks, off_ticks;
-	uint32_t left;
-	uint32_t off_at;
-	bool off_seen;
-} pulse;
+static struct charge_pulse pulse;
+static uint32_t off_at;
+static bool off_seen;
 
 static struct {
 	bool on;
@@ -60,7 +57,7 @@ static bool convert(uint32_t t) {
 	struct hal_charge_sample *e = &smp.q[smp.head % QUEUE];
 	e->tick = t - 1;
 	e->level = pulse.on && pulse.level;
-	e->since_off = pulse.off_seen && !pulse.level ? t - pulse.off_at : UINT32_MAX;
+	e->since_off = off_seen && !pulse.level ? t - off_at : UINT32_MAX;
 	e->burst = hal_tpu_transmitting();
 	e->err = (int16_t)hal_adc_measure_irq(fw89_board()->adc_battery, &e->normal, &e->inverted);
 	e->burst |= hal_tpu_transmitting();
@@ -132,15 +129,11 @@ static void isr(int irq, void *arg) {
 		if ((smp.mask[k / 32] & (1u << (k % 32))) && convert(t))
 			slip_start();
 	}
-	if (pulse.on && --pulse.left == 0) {
-		if (pulse.level && pulse.off_ticks) {
-			level(false);
-			pulse.left = pulse.off_ticks;
-			pulse.off_at = t;
-			pulse.off_seen = true;
-		} else {
-			level(true);
-			pulse.left = pulse.on_ticks;
+	if (charge_pulse_tick(&pulse)) {
+		level(pulse.level);
+		if (!pulse.level) {
+			off_at = t;
+			off_seen = true;
 		}
 	}
 }
@@ -243,16 +236,21 @@ void hal_charge_pulse(unsigned int on, unsigned int off) {
 	if (on == 0 || !running) {
 		pulse.on = false;
 		level(false);
-	} else if (!pulse.on || on != pulse.on_ticks) {
-		pulse.on = true;
-		pulse.on_ticks = (uint16_t)on;
-		pulse.off_ticks = (uint16_t)off;
-		pulse.left = on;
-		pulse.off_seen = false;
-		level(true);
 	} else {
-		pulse.off_ticks = (uint16_t)off;
+		bool was = pulse.level, fresh = !pulse.on || on != pulse.on_ticks;
+		if (fresh)
+			off_seen = false;
+		if (charge_pulse_set(&pulse, on, off) != was || fresh)
+			level(pulse.level);
 	}
+	hal_irq_restore(s);
+}
+
+void hal_charge_pulse_form(bool off_first, unsigned int rest, unsigned int every) {
+	hal_irqstate_t s = hal_irq_save();
+	pulse.off_first = off_first;
+	pulse.rest = (uint16_t)rest;
+	pulse.every = (uint16_t)every;
 	hal_irq_restore(s);
 }
 
@@ -275,6 +273,6 @@ void hal_charge_pulse_state(struct hal_charge_pulse_state *out) {
 	hal_irqstate_t s = hal_irq_save();
 	out->running = pulse.on;
 	out->level = pulse.level;
-	out->since_off = pulse.off_seen ? ticks - pulse.off_at : UINT32_MAX;
+	out->since_off = off_seen ? ticks - off_at : UINT32_MAX;
 	hal_irq_restore(s);
 }

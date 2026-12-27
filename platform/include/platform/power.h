@@ -278,6 +278,8 @@ bool power_charge_supported(void);
 /* The SGOLD stock's pulse in ms (the battery row's +0x3C, doc/hw/sgold-s66-charging.md); 0 on the
    other phones. */
 unsigned int power_charge_pulse_ms(void);
+/* This SGOLD phone's regulator is the S65's form, not the S66's. */
+bool power_charge_s65(void);
 /*
  * powerd's charge request in mA (doc/powerd.md, "Charging supervision"), as the stock's callback
  * and PASIC_SetChargeCurrent (facts 15-17, 48): 0 drives PM_CHARGE_UC low and writes nothing;
@@ -314,10 +316,13 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 /*
  * The pulsed path's timing in ticks (charging.md fact 55), after a non-zero power_charge_request():
  * PM_CHARGE_UC high for on ticks, low for off; off 0 keeps it high; on 0 stops the pulses and
- * leaves it at the request's level.
+ * leaves it at the request's level. On the SGOLD phones this call, not the request, raises
+ * PM_CHARGE_UC, and every one with pulses starts them with the low phase, as their stocks do.
  * A request of 0 or a refused one stops them; another non-zero one leaves them running.
  */
 void power_charge_pulse(unsigned int on, unsigned int off);
+/* SGOLD: stops the pulses and leaves PM_CHARGE_UC as it is. */
+void power_charge_hold(void);
 /* For powerd's fake-charger (only debug builds call it): the charger state power_charge_request()
    uses; 0 the real one. */
 void power_charger_fake(int state);
