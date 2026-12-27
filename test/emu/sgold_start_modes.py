@@ -22,7 +22,8 @@ import tempfile
 import time
 
 from sgold_charge import BATTERY, CHARGER, PHONES
-from sgold_shell import Console, EMU, FAULT, ROOT, default_apps, monitor, require, run, wait
+from sgold_flash import DEVICES
+from sgold_shell import Console, EMU, FAULT, ROOT, default_apps, monitor, phone_menu_key, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package, stock_map  # noqa: E402
@@ -45,7 +46,7 @@ SECTOR = 0x20000
 class Run:
     def __init__(self, name, flash, phone, shots, full):
         self.con, self.name, self.phone, self.shots = Console(name), name, phone, shots
-        self.args = ['start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial',
+        self.args = ['start', name, '--device', DEVICES.get(phone, 'siemens-' + phone), '--flash', flash, '--rw', '--serial',
                      '--sim', 'none', '--trace-io', 'PMIC', '--trace-time',
                      *(['--battery', '4000'] if full else [])]
 
@@ -54,8 +55,14 @@ class Run:
 
     def command(self, line, answer, timeout=30):
         start = len(self.text())
-        run(*EMU, 'serial', self.name, '--send', f'fw89 {line}\\r')
-        return wait(self.con, answer, start, timeout).group(0)
+        for last in (False, False, True):
+            run(*EMU, 'serial', self.name, '--send', f'\\rfw89 {line}\\r')
+            # The accessory detection after a start or a charger's change takes the console's pins.
+            deadline = emu.PhoneDeadline(self.name, 5)
+            while not (heard := f'fw89 {line}' in self.text(start)) and not deadline.expired():
+                time.sleep(.05)
+            if heard or last:
+                return wait(self.con, answer, start, timeout).group(0)
 
     def key(self, key, shown=None, ms=100):
         start = len(self.text())
@@ -131,7 +138,7 @@ def check_charge(r):
     r.traced()
     monitor(r.name, f'qom-set {CHARGER} charger true')
     wait(r.con, r'powerd: charge state=active', timeout=30)
-    r.key('f4', r'home\+sheet')
+    r.key(phone_menu_key(r.phone), r'home\+sheet')
     start = len(r.text())
     monitor(r.name, 'sendkey kp_enter 100')
     wait(r.con, r'powerd: supply in, restart into charge-only mode', start, timeout=60)
@@ -183,6 +190,8 @@ def check_alarm(r):
     r.key('f1', r'alarm/alarm\S*')
     alarm = int(wait(r.con, r"ui: the RTC's alarm (\d+): 0", start).group(1))
     require(TUESDAY_0650 < alarm < TUESDAY_0650 + DAY, f'armed {alarm}')
+    if r.phone == 'sk65':
+        r.key('f4', 'switcher')
     r.key('f4', 'home')
     # With the UI paused nothing answers the alarm; the RTC keeps it through the reset, which leaves
     # what a phone started by it finds.
@@ -257,15 +266,10 @@ def exercise(name, flash, phone, shots):
             wait(r.con, UI, timeout=150)
             wait(r.con, r'input: END released', timeout=120)
             emu.phone_sleep(name, 4)
-            # No /data to keep an alarm or the restart's mark in, and the emulator's reset is one.
-            read_only = 'sgold: flash not writable by FW89 here' in r.text()
             for check in checks:
-                if read_only and check not in (check_info, check_low):
-                    print(f'{check.__name__[6:]}: not without /data on the flash', flush=True)
-                else:
-                    if check == check_alarm and not s66_map(phone):
-                        install_alarm(r)
-                    check(r)
+                if check == check_alarm and not s66_map(phone):
+                    install_alarm(r)
+                check(r)
             require(not re.search(FAULT, r.text()), 'guest fault')
         finally:
             run(*EMU, 'stop', name)

@@ -45,6 +45,13 @@ PROFILES = {
 
 SIRIUS = ('cx75', 'm75')
 SK65 = ('sk65', 'sk65ru')
+
+
+def phone_menu_key(phone):
+    """On the idle screen. The SK65's END opens the switcher (D213)."""
+    return 'f2' if phone in SK65 else 'f4'
+
+
 GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS + SK65],
           'sirius': SIRIUS, 'sk': SK65, 'all': list(PROFILES)}
 EXPANDER_KEYS = {

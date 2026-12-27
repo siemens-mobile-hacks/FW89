@@ -21,8 +21,9 @@ import re
 import sys
 import tempfile
 
-from sgold_shell import Console, EMU, FAULT, ROOT, monitor, require, run, wait
+from sgold_shell import Console, EMU, FAULT, ROOT, monitor, phone_menu_key, require, run, wait
 from sgold_charge import PHONES, trace
+from sgold_flash import DEVICES
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
@@ -82,7 +83,7 @@ def restarted(con, start, skip, sim, how):
 def exercise(name, flash, phone):
     con = Console(name)
     sim = phone == 'cx70'
-    run(*EMU, 'start', name, '--device', 'siemens-' + phone, '--flash', flash, '--rw', '--serial',
+    run(*EMU, 'start', name, '--device', DEVICES.get(phone, 'siemens-' + phone), '--flash', flash, '--rw', '--serial',
         '--sim', 'virtual' if sim else 'none', '--battery', '4000', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU', '--trace-time')
     try:
         started(con, 0)
@@ -90,19 +91,15 @@ def exercise(name, flash, phone):
         if sim:
             wait(con, r'sim: card \S+, operator', timeout=30)
 
-        press(con, 'f4')
+        press(con, phone_menu_key(phone))
         run(*EMU, 'shot', name, con.log.parent / 'end-menu.png')
         press(con, 'down')
         start = len(con.text())
         press(con, 'kp_enter')
         wait(con, r'powerd: restart request', start, timeout=20)
         whole = restarted(con, start, 0, sim, 'Phone menu')
-        # FW89 only reads the SK65's flash and the CF75's Spansion chip: no mark there.
-        marked = 'powerd: restart mark failed -30' not in con.text()
-        require(marked or 'sgold: flash not writable by FW89 here' in con.text(),
-                'the restart mark was not written')
-        wait(con, 'powerd: ' + 'restart worked, ' * marked + 'reset status 1000000[0-9a-f]', start,
-             timeout=20)
+        require('powerd: restart mark failed' not in con.text(), 'the restart mark was not written')
+        wait(con, r'powerd: restart worked, reset status 1000000[0-9a-f]', start, timeout=20)
         # The phones of the other flash map have no crash log to record it in.
         wait(con, 'logs: EXIT: no crash log on this flash'
              if 'sgold: crash log at' not in con.text()[:start] else
