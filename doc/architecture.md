@@ -398,6 +398,8 @@ Which volumes are mounted, how files are written and what is repaired is in
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).
+- **Bluetooth:** files that a device sends go to `Bluetooth` on the card, or in `/data`; the UI polls
+  the service for them and shows `apps/btreceive` ([bluetooth.md](bluetooth.md#receive-files)).
 
 ### DSP and audio
 

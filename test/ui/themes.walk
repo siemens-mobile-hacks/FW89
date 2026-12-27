@@ -43,7 +43,7 @@ key soft_right
 expect settings/display
 shot mint-display
 key soft_right
-key 8
+key 9
 expect settings/settings+dialog
 shot mint-dialog
 key soft_right

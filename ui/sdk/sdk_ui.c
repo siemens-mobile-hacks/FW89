@@ -800,17 +800,21 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 	power_inhibit_update();
 }
 
+_Static_assert(FW89_VIBRATE_JAVA == POWERD_VIBRATE_JAVA, "the flag goes to powerd as it is");
+
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
-	if (!app || strength > 100 || ms > INT32_MAX)
+	unsigned level = strength & ~(unsigned)FW89_VIBRATE_JAVA;
+	if (!app || level > 100 || ms > INT32_MAX)
 		return -EINVAL;
-	bool cancel = !strength || !ms;
+	bool cancel = !level || !ms;
 	if (cancel && ui_power.vibrator != app)
 		return 0;
 	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
 	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
-	if (!ret)
-		ui_power.vibrator = cancel ? NULL : app;
-	return ret;
+	if (ret)
+		return ret;
+	ui_power.vibrator = cancel ? NULL : app;
+	return cancel ? 0 : req.value;
 }
 
 int ui_power_update(void) {
@@ -1869,7 +1873,7 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
-	const int places[] = {fw89_menu_reset(), speed_reset()};
+	const int places[] = {fw89_places_reset(), speed_reset()};
 	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
 		if (places[i] < 0 && !first)
 			first = places[i];

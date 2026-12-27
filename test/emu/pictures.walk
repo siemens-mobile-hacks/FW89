@@ -37,6 +37,12 @@ key left                        # dots.png, over white
 @settled
 @state dots.png 1/4 PNG
 shot dots
+key hash                        # full screen: decoded again for it
+@settled
+@state full 1
+shot dots-full
+key hash
+@settled
 key 5
 expect pictures/picture-info
 shot info

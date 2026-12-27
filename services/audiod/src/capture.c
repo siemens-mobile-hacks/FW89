@@ -49,7 +49,8 @@ static struct block *block_at(struct audiod_capture *c, unsigned int i) {
 }
 
 struct audiod_capture *audiod_capture_create(unsigned int rate, unsigned int blocks) {
-	const unsigned int len = rate / AUDIOD_CAPTURE_BLOCKS_S;
+	const unsigned int len =
+	        rate == AUDIOD_CAPTURE_AMR ? AUDIOD_CAPTURE_AMR_WORDS : rate / AUDIOD_CAPTURE_BLOCKS_S;
 	if (!len || len > AUDIOD_CAPTURE_BLOCK_MAX || !blocks)
 		return NULL;
 	struct audiod_capture *c = calloc(1, sizeof(*c) + blocks * block_size(len));
@@ -116,8 +117,9 @@ void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, 
 	   blocks is the stream's clock and a block's time is its place on it, so late reads leave
 	   no steps in the times, a dropped block leaves its own length and one lost before it came
 	   here shows once the blocks read before the loss have left the window. */
-	c->samples += n;
-	int64_t end = (int64_t)(c->samples * 1000000u / c->rate);
+	const bool amr = c->rate == AUDIOD_CAPTURE_AMR;
+	c->samples += amr ? 8000 / AUDIOD_CAPTURE_BLOCKS_S : n;
+	int64_t end = (int64_t)(c->samples * 1000000u / (amr ? 8000 : c->rate));
 	c->lag[c->lags++ % CLOCK_BLOCKS] = (int64_t)t_us - end;
 	int64_t lag = c->lag[0];
 	for (unsigned i = 1; i < CLOCK_BLOCKS && i < c->lags; i++)
@@ -129,7 +131,8 @@ void audiod_capture_put(struct audiod_capture *c, const int16_t *pcm, size_t n, 
 		b->t_us = (uint64_t)(end + lag);
 		b->n = (uint16_t)n;
 		memcpy(b->pcm, pcm, n * sizeof(*pcm));
-		remove_offset(c, b->pcm, n);
+		if (!amr)
+			remove_offset(c, b->pcm, n);
 		c->count++;
 		pthread_cond_broadcast(&c->cv);
 	}
@@ -144,6 +147,20 @@ void audiod_capture_end(struct audiod_capture *c, int why) {
 	}
 	pthread_cond_broadcast(&c->cv);
 	pthread_mutex_unlock(&c->mu);
+}
+
+bool audiod_capture_alone(struct audiod_capture *c) {
+	pthread_mutex_lock(&c->mu);
+	bool alone = c->refs == 1;
+	pthread_mutex_unlock(&c->mu);
+	return alone;
+}
+
+bool audiod_capture_shutdown(struct audiod_capture *c) {
+	pthread_mutex_lock(&c->mu);
+	bool off = c->ended && c->why == -ESHUTDOWN;
+	pthread_mutex_unlock(&c->mu);
+	return off;
 }
 
 bool audiod_capture_ended(struct audiod_capture *c) {

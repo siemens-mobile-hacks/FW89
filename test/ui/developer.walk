@@ -65,6 +65,20 @@ key 3
 saw vibrate 100 500
 key 4
 saw vibrate 100 3000
+key 5
+saw vibrate 100 20
+key 6
+saw vibrate 100 50
+key 7
+saw vibrate 100 100
+key 8                         # 256: as the stock's Java
+saw vibrate 356 100
+key 9
+saw vibrate 356 500
+shot vibration-drive
+cfg lang=ru
+shot vibration-ru
+cfg lang=en
 key soft_right
 saw vibrate 0 0
 expect developer/developer

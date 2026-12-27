@@ -167,3 +167,14 @@ bool dsp_stream_accepted(
 			return true;
 	return false;
 }
+
+int dsp_stream_pick(const uint8_t *data, size_t size, uint16_t mask, size_t max_words,
+        const uint8_t (*accepted)[SHA256_BYTES], size_t count, struct dsp_stream *s) {
+	for (size_t at = 0; at < size; at += s->size) {
+		if (dsp_stream_at(data + at, size - at, mask, s) < 0 || dsp_stream_check(s, max_words) < 0)
+			return -EBADMSG;
+		if (dsp_stream_accepted(s, accepted, count))
+			return 0;
+	}
+	return -ENOENT;
+}

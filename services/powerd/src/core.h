@@ -400,7 +400,7 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_PULSE_ROW_MS   100     /* the row's pulse length, P+0x40 (fact 55) */
 #define CHARGE_OS_TICK_US     4615    /* the stock's OS tick, 60/13 ms, as the stock rounds it */
 /*
- * The steady path (D206, doc/powerd.md "The steady path"; the EL71 form): the end of every charge,
+ * The steady path (D208, doc/powerd.md "The steady path"; the EL71 form): the end of every charge,
  * where the stock stays on its pulses of the PMIC's own current, whose peak reaches the in-pulse
  * limit long before the battery is full. A programmed current without pulses, by the stock's rule
  * for a USB supply (fact 37's stepped path with class 2's 400 and 100 mA): code 4, above

@@ -11,6 +11,15 @@
 
 /* One mailbox command; 0 when the DSP answers with the negated command. */
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t nwords);
+/* The same with the stock's words at an offset of the S66 v34, behind the length and, for command 2B,
+ * the record's header; -EINVAL outside the route block that the image carries. */
+int sgold_route_table(uint16_t cmd, uint16_t selector, unsigned int offset, unsigned int length);
+/* Those words, little endian; NULL outside. */
+const uint8_t *sgold_route_words(unsigned int offset, unsigned int length);
+/* What the script sends first at every "on" and at "off": everything stopped, the default clocks. */
+int sgold_audio_reset(void);
+/* Command 29 with the phone's own calibration. */
+int sgold_audio_scale(void);
 /* The stock's output set-up up to the start, for 16 kHz PCM or the 32 kHz synth. */
 int sgold_audio_setup(bool midi);
 /* Command 25 with the output clock on (start) or off. */

@@ -347,6 +347,9 @@ int enc_rec_begin(struct enc_rec **out, const struct enc_rec_config *c, void *wo
         size_t fragment);
 /* A picture captured at t_us. The previous picture goes into the file with its duration. */
 int enc_rec_picture(struct enc_rec *r, const struct enc_picture *im, uint64_t t_us);
+/* The next picture has little in common with the last (a zoom step): it is coded on its own, which
+   takes less time than looking for what it shares. It starts no fragment. */
+void enc_rec_cut(struct enc_rec *r);
 /* A block of n samples (channels interleaved) whose last sample was captured at t_us. Ignored
    before the first picture's time is known only when it is too early to keep. */
 int enc_rec_sound(struct enc_rec *r, const int16_t *pcm, size_t n, uint64_t t_us);

@@ -19,6 +19,7 @@ struct archives {
 	enum archive_action action;
 	int err, index;
 	char path[512], dest[512], at[512];
+	char *entries; /* what a new archive of several entries is made from (fw89_archive_zip) */
 	char **dirs;
 	unsigned ndirs;
 	struct member *members;
@@ -123,7 +124,8 @@ static void poll_job(void *ctx) {
 	}
 	d->busy = false;
 	if (d->action == ARCHIVE_PACK && !d->err) {
-		strcat(d->path, ".zip");
+		if (!d->entries)
+			strcat(d->path, ".zip");
 		start(d, ARCHIVE_LIST);
 		return;
 	}
@@ -148,7 +150,8 @@ static void poll_job(void *ctx) {
 static void start(struct archives *d, enum archive_action action) {
 	d->action = action;
 
-	d->job = archive_job_start(action, d->path, d->at, d->index, &d->err);
+	const char *path = action == ARCHIVE_PACK && d->entries ? d->entries : d->path;
+	d->job = archive_job_start(action, path, d->at, d->index, &d->err);
 	d->busy = d->job != NULL;
 	if (!d->busy && action == ARCHIVE_EXTRACT) {
 		/* The document is open and stays so. */
@@ -169,6 +172,8 @@ static void clear(struct archives *d) {
 	hide_progress(d);
 	d->busy = false;
 	archive_members_free(d->members, d->count);
+	free(d->entries);
+	d->entries = NULL;
 	d->members = NULL;
 	d->count = d->focus = 0;
 }
@@ -376,12 +381,19 @@ static void open_archive(fw89_app *app, const char *path) {
 	bool pack = path && !strncmp(path, "zip:", 4);
 	if (pack)
 		path += 4;
-	if (!path || path[0] != '/' || strlen(path) >= sizeof(d->path) - (pack ? 4 : 0))
+	size_t len = path ? strcspn(path, "\n") : 0;
+	bool several = pack && path[len];
+	if (!len || path[0] != '/' || len >= sizeof(d->path) - (pack ? 4 : 0) || (path[len] && !pack))
 		return;
 	if (d->over) /* it is about the document before */
 		fw89_screen_pop(d->over);
 	clear(d);
-	strcpy(d->path, path);
+	snprintf(d->path, sizeof(d->path), "%.*s", (int)len, path);
+	if (several && !(d->entries = strdup(path))) {
+		d->err = -ENOMEM;
+		fw89_screen_rebuild(d->screen);
+		return;
+	}
 	start(d, pack ? ARCHIVE_PACK : ARCHIVE_LIST);
 }
 static void destroy(fw89_app *app) {

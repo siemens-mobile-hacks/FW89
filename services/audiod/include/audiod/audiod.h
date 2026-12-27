@@ -30,6 +30,10 @@ enum audiod_button {
 	AUDIOD_BUTTON_HOLD,  /* sent while it is still down */
 };
 
+/* STOP's value at a switch-off: a recording ends too, with -ESHUTDOWN for its reader, which has a
+ * moment to save before the answer. */
+#define AUDIOD_STOP_ALL 1
+
 #define AUDIOD_EQ_BANDS   5
 #define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
 
@@ -42,7 +46,7 @@ enum audiod_button {
 /*
  * Message types are AUDIOD_REQ_* and AUDIOD_EVT_* in lib/bus's registry (bus/types.h):
  *   PATH (part: a piece of a path for a slot), OPEN (open: the slot's path, now or as the next
- *   track), PLAY, PAUSE, STOP (no payload), SEEK (value: ms), VOLUME (volume), EQ (eq),
+ *   track), PLAY, PAUSE, STOP (no payload, or value AUDIOD_STOP_ALL), SEEK (value: ms), VOLUME (volume), EQ (eq),
  *   BEEP (value: enum audiod_beep in bits 0-7, its level 1-AUDIOD_BEEP_LEVELS in bits 8-15, 0
  *   for the loudest), TONE (value: AUDIOD_TONE()), STATUS (no payload; the reply carries
  *   state), FOCUS (focus;
@@ -142,6 +146,7 @@ enum audiod_ring_tone {
 #define AUDIOD_FLAG_RINGING         0x04 /* paused by a ringtone, and goes on after it */
 #define AUDIOD_FLAG_CALL_SPEAKER    0x08 /* the call is on the loudspeaker */
 #define AUDIOD_FLAG_CALL_MUTED      0x10 /* the call's microphone is off */
+#define AUDIOD_FLAG_MIC_AMR         0x20 /* the phone's captures can be AUDIOD_CAPTURE_AMR */
 
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */

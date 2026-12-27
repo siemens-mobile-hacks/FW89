@@ -30,7 +30,7 @@ powerd writes no PMIC register itself:
 | `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
 | `src/power_settings.c` | The keys and ranges of the three settings. |
-| `src/vibration.c` | The vibration request. |
+| `src/vibration.c` | The vibration requests and the thread that switches the motor. |
 | `src/sgold_powerd.c`, `src/sgold_charge.c`, `src/sgold_low.c` | The SGOLD boards' powerd, its charging, and its low and empty tests (pure). |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
@@ -409,19 +409,23 @@ without powerd): the same steps with "Restarting…" on the UI's screen (`powerd
 field set), then `power_restart()`: flash writes and PCM stopped, the SIM shut down (2 s), the
 backlight off (on the EL71 and E71 with the boost confirmed off), and the stock's SCU reset
 ([hw/watchdog.md](hw/watchdog.md) facts 24–26). The DSP is sent nothing, as in the stock. If the SIM
-doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD boards
-have no restart (-ENOTSUP). The supplies stay on and the PMIC keeps the phone
+doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD phones
+restart the same way with their own stock's reset
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)), but not from a RAM boot, which has no *Restart*.
+The supplies stay on and the PMIC keeps the phone
 running through the reset; the boot ROM and the bootcore start the flash's firmware again. A
 RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware. Before the
 sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't take a
 cable that is in for the start reason, so the phone comes back in normal mode; a battery at or below
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
-`powerd: restart request`, `powerd: sync`, `power: restart`.
+`powerd: restart request`, `powerd: sync`, `power: restart`. No SGOLD phone's restart is proven yet, so
+their next start also says how it went, from the SCU's reset status: `powerd: restart worked, reset status
+........`, or `powerd: restart FAILED: the phone went off and was switched on, reset status ...`. Any other start, and every
+start where `/data` is read only (the SK65, a CF75 with a Spansion flash), logs `powerd: reset status ........` alone.
 
 **Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
 charger too, else the restart's steps with the radio off, then the updater in place of the reset
-([updates.md](updates.md)). On SGOLD the switch-off's steps, and at any level where FW89 can't read the
-battery.
+([updates.md](updates.md)). On SGOLD at any level where FW89 can't read the battery.
 
 ## Backlight, keypad lock, sleep
 
@@ -642,7 +646,7 @@ for the stock's own:
 | on/off | busy, or channel with L < 4100 | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
 | steady (FW89's own, SGOLD2) | another path complete or H > 4280; a start with L ≥ 3900 | 400 mA (code 4) | L > 4200 or H > 4280: I − 100, or 0 when I ≤ 200, and that is the new ceiling; L < 4100: I + 100 | I = 0 |
 
-**The steady path** (D206; `regulate_steady()`). The end of a charge on the EL71, E71, S75 and S68.
+**The steady path** (D208; `regulate_steady()`). The end of a charge on the EL71, E71, S75 and S68.
 The PMIC's own current lifts the voltage in a pulse by 320 to 480 mV over the resting one at any duty
 ([hw/charging.md](hw/charging.md) fact 81), so pulses meet the in-pulse limit at 3.7 to 3.95 V at
 rest. When another path is complete or H passes 4280 mV, the charge goes on with a programmed current
@@ -838,7 +842,7 @@ of the log's 128.
 reference. See the [open overvoltage issue](hw/charging-overvoltage.md)
 for the evidence needed before resuming.
 
-For the steady path (D206) see "To test on a phone" below. With a wall charger and no current meter, the
+For the steady path (D208) see "To test on a phone" below. With a wall charger and no current meter, the
 comparison is with the stock.
 1. **Stay with the phone for the whole charge.** Unplug at once if the phone or the battery
    gets warm to the touch, or anything below looks wrong.
@@ -1033,6 +1037,9 @@ Debug builds only:
   (GPL-2.0), which is optional and not part of FW89. Run it on a user's
   fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
 - `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.
+- `test/emu/sgold_restart.py` (the same phones, `--phone`): *Restart* and `fw89 restart` with the stock's
+  steps, which `tools/re/stock_restart.py` reads from the stock and compares with FW89's code; the order
+  and a SIM that fails in `test/host/platform/test_sgold_power.c`.
 - `test/emu/sgold_battery.py` (the same phones): low, empty, a charger that cancels the switch-off, and
   the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while
@@ -1094,13 +1101,19 @@ phone was doing while the level fell. They cannot isolate component current.
 
 Send `POWERD_REQ_VIBRATE` with a `struct powerd_req`. The `id` is strength 0–100 and
 `value` is the duration in milliseconds. Zero in either field cancels the sender's pulse.
-Siemens Java also uses −1 for continuous operation until cancellation or VM exit.
-Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70). Closing the owning app
+Siemens Java also uses −1 for continuous operation until cancellation or VM exit. With
+`POWERD_VIBRATE_JAVA` in `id`, as Java sends it, the request follows
+[the stock's rules for a MIDlet](hw/vibra.md#the-same-midlet-on-both): short pulses, whole steps of
+60 ms, nothing under 60 ms or with a cable or a charger in. The reply's `value` is the motor's drive,
+0–84.
+Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70; `FW89_VIBRATE_JAVA` and the drive as its
+result: 0.94). Closing the owning app
 cancels its pulse. MIDP returns false on a refused request. Samsung strengths 1–5 select
 20–100 in steps of 20 and Nokia's 0–100 argument maps to strength.
 
 The single active request is separate from any profile preference. There is no automatic
-key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md).
+key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md). A thread of
+its own, `vibra`, starts and stops the motor on the system tick, so powerd's work can't lengthen a pulse.
 The debug console command `fw89 powerd vibrate 100 400` requests a 400 ms pulse.
 `fw89 powerd vibrate 0 0` cancels a console pulse. See `test/emu/vibration_test.py` for
 the register and timing checks.

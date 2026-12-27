@@ -6,10 +6,10 @@ status batt=100 charging=0 call=none
 @times default
 # Speed dial 5: Calculator; 6: Settings, Sound, Equalizer.
 key 5:long
-expect speeddial/target
+expect shortcuts/target
 key down
 key center                      # App
-expect speeddial/targets
+expect shortcuts/targets
 sleep 3
 shot apps
 key 2
@@ -20,9 +20,9 @@ key center
 @wait home+toast 10
 sleep 4
 key 6:long
-expect speeddial/target
+expect shortcuts/target
 key 3                           # Settings page
-expect speeddial/targets
+expect shortcuts/targets
 shot pages
 key 3
 key 7
@@ -35,9 +35,9 @@ key center
 expect menu
 key 9
 key center
-expect mainmenu/target
+expect shortcuts/target
 key 1
-expect mainmenu/targets
+expect shortcuts/targets
 sleep 3
 key 3
 key 9
@@ -55,9 +55,9 @@ expect menu
 key soft_left
 expect menu+sheet
 key center
-expect mainmenu/target
+expect shortcuts/target
 key 2
-expect mainmenu/targets
+expect shortcuts/targets
 key 8
 key 4
 key 3                           # The
@@ -81,7 +81,84 @@ key star
 shot other
 key end
 expect home
+# The idle screen's softkeys: Stopwatch on the left, Sound's Equalizer on the right.
+key center
+key hash
+expect settings/settings
+key 6
+expect shortcuts/shortcuts
+shot shortcuts
+key 2
+expect shortcuts/idle
+key 1
+expect shortcuts/target
+key 1
+expect shortcuts/targets
+sleep 3
+key 7
+key 8
+key 6
+key 7
+key 9                           # Stopw: Stor(e) has the same first four
+key center
+expect shortcuts/idle
+key 2
+expect shortcuts/target
+key 2
+expect shortcuts/targets
+key 3
+key 7
+key 8                           # Equ
+key center
+expect shortcuts/idle
+shot softkeys-set
+key end
+expect home
+shot softkeys-idle
 @restart
+expect home
+shot softkeys-restart
+key soft_left
+expect stopwatch/stopwatch
+key end
+key soft_right
+expect settings/equalizer
+key soft_right
+expect home
+@uninstall stopwatch
+key end
+expect home
+key soft_left
+expect home+error
+shot softkeys-uninstalled
+key center
+expect home
+# The Java program on the left one.
+ui app-open shortcuts idle
+expect shortcuts/idle
+key 1
+key 1
+sleep 3
+key 3
+key 9
+key 8
+key 9                           # FW89
+key center
+expect shortcuts/idle
+key end
+expect home
+shot softkeys-java
+key soft_left
+expect j2me/run
+sleep 5
+key end:long
+expect home
+@restart
+key soft_left
+expect j2me/run
+sleep 5
+key end:long
+expect home
 @times changed
 key 5:long
 expect calculator/calc
@@ -118,22 +195,34 @@ expect menu+error
 shot deleted
 key center
 expect menu
-# Back to the default, by Settings' reset; the numbers of speed dial stay, its apps go.
 key end
+expect home
+key soft_left
+expect home+error
+shot softkeys-deleted
+key center
+expect home
+# Back to the default, by Settings' reset; the numbers of speed dial stay, its apps go.
 @reset
 key center
 shot default
 key end
+expect home
+shot softkeys-default
+key soft_right
+expect files/drives
+key soft_right
+expect home
 key 5:long
-expect speeddial/target
+expect shortcuts/target
 key soft_right
 expect home
 
 # The same action on a held digit and an empty tile, kept across a restart.
 key 8:long
-expect speeddial/target
+expect shortcuts/target
 key 2
-expect speeddial/targets
+expect shortcuts/targets
 sleep 3
 key 3
 key 5
@@ -146,9 +235,9 @@ sleep 3
 key center
 key 9
 key center
-expect mainmenu/target
+expect shortcuts/target
 key 1
-expect mainmenu/targets
+expect shortcuts/targets
 sleep 3
 key 3
 key 5

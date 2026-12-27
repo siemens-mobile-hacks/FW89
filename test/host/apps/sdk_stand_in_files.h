@@ -31,8 +31,10 @@ uint32_t fw89_ms(void) {
 	return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
 }
 
+static int stand_in_w = 240, stand_in_h = 320;
+
 int fw89_ui_size(int size) {
-	return size == FW89_SIZE_SCREEN_W ? 240 : size == FW89_SIZE_SCREEN_H ? 320 : 24;
+	return size == FW89_SIZE_SCREEN_W ? stand_in_w : size == FW89_SIZE_SCREEN_H ? stand_in_h : 24;
 }
 
 void fw89_format_size(char *buf, size_t len, uint64_t bytes) {

@@ -286,7 +286,7 @@ bool dsp_pcm_running(void);
 unsigned int dsp_pcm_step(void);
 
 /*
- * The microphone (platform/dsp/mic.c): mono PCM from the stock's PCM recorder at the converter's
+ * The microphone (platform/dsp/mic.c): on SGOLD2 mono PCM from the stock's PCM recorder at the converter's
  * own rate (doc/hw/dsp-audio-el71.md, "Microphone"). One user at a time (-EBUSY); the routing
  * script's record request, so not during a call (-EBUSY). The DSP hands over 1280 samples at a
  * time, 80 ms at 16 kHz. dsp_mic_read() waits up to timeout_ms for the next ones: up to cap
@@ -307,6 +307,11 @@ struct dsp_mic_stats { /* of the current or last recording */
 /* AUDIO_HEADSET: the plugged headset's microphone, else the phone's own. */
 int dsp_mic_start(unsigned int rate, enum audio_output input);
 int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms);
+/* SGOLD instead, whose DSP records AMR only (platform/dsp/sgold_mic.c), at DSP_MIC_NARROW: one frame of
+ * 20 ms, its bytes as in an .amr file from the header on. The number of words or an error as above. */
+#define DSP_MIC_AMR_WORDS   17u
+#define DSP_MIC_AMR_SAMPLES 160u
+int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms);
 int dsp_mic_stop(void);
 void dsp_mic_get_stats(struct dsp_mic_stats *out);
 

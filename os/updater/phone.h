@@ -19,12 +19,12 @@ bool phone_chip(const struct hal_cfi_chip *c);
 /* After hal_cfi_unlock(), and after hal_cfi_lock() with what the first returned in *DONE. */
 int phone_unprotect(const struct hal_cfi_chip *c, uint32_t block, int err, bool *done);
 void phone_protect(const struct hal_cfi_chip *c, uint32_t block, bool done);
-/* The last write is made, or refused: the phone restarts, or switches off. */
+/* The last write is made, or refused: the phone restarts. */
 _Noreturn void phone_leave(void);
 
 /* How long the last picture stays. */
 #ifdef FW89_SGOLD_ONLY
-#define DONE_MS 8000u /* it says what to do next */
+#define DONE_MS 8000u /* it says what to do if the phone stays off */
 #else
 #define DONE_MS 4000u
 #endif

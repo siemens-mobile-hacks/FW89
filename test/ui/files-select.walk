@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: MIT
+# Several marked entries in Files (doc/ui/README.md, "Selecting several entries"), on the drives of
+# test/host/ui/disk_model.c (host only: ctest ui.files_select.<board>). /card/Many lists Sub and
+# a.txt to f.txt.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+ui disk many
+# --- Marking
+ui files option /card/Many/a.txt ui.select
+expect files/folder
+shot started
+key down
+key center                      # b.txt
+key center                      # and not
+key center
+shot two
+key hash                        # b.txt off, c.txt in focus
+key hash                        # c.txt
+key hash                        # d.txt
+shot hash
+key soft_left
+expect files/folder+sheet
+shot options
+key 7                           # Select none
+expect files/folder
+shot none
+key soft_left
+shot options-none
+key center                      # Select all
+shot all
+key soft_right                  # Done: the folder stays
+expect files/folder
+shot ended
+key soft_left
+key up
+shot options-single
+key soft_right
+# --- Info
+ui files option /card/Many/b.txt files.select_all
+key soft_left
+key 5                           # Info
+until disk settled
+expect files/file-info
+shot info
+key soft_right
+expect files/folder
+# --- Copied over what is there, one answer for all
+key soft_left
+key center                      # Copy
+expect files/copy-to
+key left
+key left
+key center                      # Phone
+key down
+key down
+key right                       # Many
+key soft_left                   # Copy here
+until disk settled
+expect files/copy-to+sheet
+shot folder-exists
+key center                      # Sub: Write into
+until disk settled
+shot file-exists
+key 4                           # Replace all
+until disk settled
+await files/folder+toast
+shot copied
+ui disk has /data/Many/Sub/s1.txt new_s1
+ui disk has /data/Many/Sub/s2.txt new_s2
+ui disk has /data/Many/a.txt new_a
+ui disk has /data/Many/b.txt new_b
+ui disk has /data/Many/f.txt new_f
+ui disk has /card/Many/a.txt new_a
+wait 2000
+# --- Moved, one of them gone meanwhile: it is named, the rest is moved
+ui disk many
+ui files option /card/Many/c.txt ui.select
+key down
+key hash                        # d.txt
+key hash                        # e.txt
+ui disk lose /card/Many/d.txt
+key soft_left
+key down
+key center                      # Move
+key left
+key left
+key center                      # Phone
+key soft_left                   # Move here
+until disk settled
+expect files/folder+dialog
+shot part-moved
+ui disk has /data/c.txt new_c
+ui disk has /data/e.txt new_e
+ui disk none /card/Many/c.txt
+key soft_right
+expect files/folder
+shot part-moved-after
+key soft_right
+# --- No room: nothing is written
+ui disk many
+ui disk space phone 1
+ui files option /card/Many/a.txt files.select_all
+key soft_left
+key center
+key left
+key left
+key center
+key soft_left
+until disk settled
+expect files/copy-to+dialog
+shot no-space
+key soft_right
+ui disk none /data/c.txt
+ui disk space phone -
+# --- Full on the way: what is done is done, the rest stays marked
+ui disk fail write 4
+key soft_left
+until disk settled
+expect files/folder+dialog
+shot full
+key soft_right
+shot full-after
+ui disk fail write 0
+key soft_right
+# --- A folder into itself
+ui disk many
+ui files option /card/Many/Sub files.select_all
+key soft_left
+key center
+key down
+key right                       # Sub
+key soft_left
+expect files/copy-to+error
+shot into-itself
+key soft_right
+key soft_right
+expect files/folder
+# --- Deleted, with a write-protected one among them
+key soft_left
+key 3                           # Delete
+until disk settled
+expect files/folder+dialog
+shot delete
+key soft_right                  # Cancel: still marked
+expect files/folder
+shot delete-cancelled
+key soft_left
+key 3
+until disk settled
+key soft_left
+until disk settled
+await files/folder+toast
+shot deleted
+ui disk none /card/Many/a.txt
+ui disk none /card/Many/Sub
+wait 2000
+# --- The card is pulled out
+ui disk many
+ui files option /card/Many/a.txt files.select_all
+status card=0
+shot card-out
+status card=1
+shot card-back
+# --- A size that takes the title's room; two names the drives take for one
+ui disk many
+ui disk grow /card/Many/e.txt 234567
+ui files option /card/Many/e.txt ui.select
+key down
+key center
+shot title-long
+key soft_right
+ui disk many
+ui disk put /card/Many/B.txt other
+ui files option /card/Many/a.txt files.select_all
+key soft_left
+key center
+key left
+key left
+key center
+key soft_left
+until disk settled
+expect files/copy-to+dialog
+shot same-name
+ui disk none /data/c.txt
+key soft_right
+key soft_right
+key soft_right
+# --- Sent over Bluetooth, one after the other, in one progress; not with a folder among them
+ui disk many
+ui disk bt on
+wait 1100                       # until the status bar has its icon
+ui files option /card/Many/a.txt files.select_all
+key soft_left
+shot options-folder             # no Send
+key soft_right
+key up
+key center                      # Sub off
+key soft_left
+key 5                           # Send via Bluetooth
+expect files/bt-send
+shot send-to
+ui disk bt hold 3
+key center
+await files/bt-send
+until disk sent 2
+shot sending
+ui disk bt hold 0
+until disk sent 6
+await files/folder+toast
+shot sent
+wait 3000
+ui disk bt decline 3
+ui files option /card/Many/a.txt files.select_all
+key up
+key center
+key soft_left
+key 5
+key center
+until disk sent 2
+await files/folder+dialog
+shot sent-part
+key soft_right
+shot sent-part-after
+ui disk bt off

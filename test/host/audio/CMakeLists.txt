@@ -137,7 +137,7 @@ target_include_directories(test_out_sgold PRIVATE "${FW89_ROOT}/services/audiod/
 	"${FW89_ROOT}/lib/tags/include" "${FW89_ROOT}/lib/text/include")
 target_compile_options(test_out_sgold PRIVATE -UNDEBUG -g -O1 ${FW89_AUDIO_WARNINGS} ${FW89_SANITIZE})
 target_link_options(test_out_sgold PRIVATE ${FW89_SANITIZE})
-target_link_libraries(test_out_sgold PRIVATE fw89_audiod m)
+target_link_libraries(test_out_sgold PRIVATE fw89_audiod fw89_codec_amrnb m)
 set_target_properties(test_out_sgold PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME audiod.out_sgold COMMAND test_out_sgold)
 add_executable(test_headset test_headset.c "${FW89_ROOT}/services/audiod/src/headset.c")

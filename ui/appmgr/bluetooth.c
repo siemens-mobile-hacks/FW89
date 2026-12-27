@@ -131,34 +131,8 @@ fw89_screen *ui_bt_screen(void) {
 	return prompt.id ? &screen : completed[0] ? &success : NULL;
 }
 
-/* mediad refuses while it scans: asked again until it takes the last file. */
-static unsigned rescan;
-
-static void files_tick(void) {
-	char path[176], text[256];
-	int percent;
-	if (bluetooth_inbox_event(path, sizeof(path), &percent)) {
-		const char *t = ui_tr(percent == BT_INBOX_NO_SPACE ? "ui.bt_file_no_space"
-		                      : percent < 0    ? "ui.bt_file_lost"
-		                      : percent == 100 ? "ui.bt_file_received"
-		                                       : "ui.bt_file_coming");
-		const char *slash = strrchr(path, '/'), *at = strstr(t, "{name}");
-		int head = at ? (int)(at - t) : (int)strlen(t);
-		snprintf(text, sizeof(text), "%.*s%s%s", head, t, slash ? slash + 1 : path,
-		         at ? at + 6 : "");
-		ui_power_lit();
-		ui_toast_show(text, percent < 0 ? FW89_ICON_WARNING : FW89_ICON_BLUETOOTH);
-		if (percent == 100)
-			rescan = 100;
-	}
-	if (rescan && fw89_media_rescan() != -EBUSY)
-		rescan = 0;
-	else if (rescan)
-		rescan--;
-}
-
 uint32_t ui_bt_tick(void) {
-	files_tick();
+	uint32_t next = ui_receive_tick();
 	char peer[18];
 	bool paired, enabled;
 	unsigned id = bluetooth_offer(peer, &paired, &enabled);
@@ -190,5 +164,5 @@ uint32_t ui_bt_tick(void) {
 		else
 			ui_show_front();
 	}
-	return enabled ? 300 : UI_TICK_NONE;
+	return enabled ? 300 : next;
 }

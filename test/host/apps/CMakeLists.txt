@@ -20,6 +20,17 @@ add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# Installing .jar files (apps/files/jarinst.c), with every call that changes the disk failing in turn.
+add_executable(test_jarinst test_jarinst.c "${FW89_ROOT}/apps/files/jarinst.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/sdk/src/jar_icon.c" "${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jarinst PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jarinst PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_jarinst PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FOP_STACK_SIZE=262144)
+target_compile_options(test_jarinst PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jarinst PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=fsync,--wrap=mkdir,--wrap=rename,--wrap=write,--wrap=rmdir,--wrap=open)
+target_link_libraries(test_jarinst PRIVATE fw89_text fw89_path Threads::Threads)
+add_test(NAME apps.jarinst COMMAND test_jarinst "${CMAKE_CURRENT_BINARY_DIR}/work-jarinst")
+
 add_executable(test_files_confirm test_files_confirm.c)
 target_include_directories(test_files_confirm PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_files_confirm PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
@@ -64,6 +75,21 @@ foreach(t music_library music_app video_app pictures_app gallery_app)
 	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 60 ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
+
+# What the Pictures viewer shows, with the phone's decoders, against an exact reduction.
+add_executable(pictures_view pictures_view.c "${FW89_ROOT}/sdk/src/picture.c")
+set_target_properties(pictures_view PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(pictures_view PRIVATE "${FW89_ROOT}/apps/pictures"
+	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(pictures_view PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(pictures_view PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${APPS_SANITIZE})
+target_link_options(pictures_view PRIVATE ${APPS_SANITIZE})
+target_link_libraries(pictures_view PRIVATE fw89_mediad Threads::Threads)
+add_test(NAME apps.pictures_view COMMAND "${FW89_PYTHON}" -B -m unittest -v pictures_view
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(apps.pictures_view PROPERTIES TIMEOUT 300 ENVIRONMENT
+	"PICTURES_VIEW=$<TARGET_FILE:pictures_view>;FW89_APPS_WORK=${CMAKE_CURRENT_BINARY_DIR};ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
 foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app folder_name open_file datetime)
@@ -166,6 +192,21 @@ target_link_options(test_jars PRIVATE ${APPS_SANITIZE}
 	-Wl,--wrap=fopen,--wrap=opendir,--wrap=stat)
 target_link_libraries(test_jars PRIVATE fw89_text Threads::Threads fw89_safefile fw89_path fw89_bus)
 add_test(NAME apps.jars COMMAND test_jars "${CMAKE_CURRENT_BINARY_DIR}/jars")
+
+# The file of their icons (sdk/src/jar_icons.c), with a model of the decoder. The wraps count the
+# files put in place and make a write fail.
+add_executable(test_jar_icons test_jar_icons.c "${FW89_ROOT}/sdk/src/jar_icons.c"
+	"${FW89_ROOT}/sdk/src/jars.c" "${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jar_icons PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jar_icons PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_jar_icons PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE QUIET_MS=20)
+target_compile_options(test_jar_icons PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jar_icons PRIVATE ${APPS_SANITIZE} -Wl,--wrap=rename,--wrap=write)
+target_link_libraries(test_jar_icons PRIVATE fw89_text Threads::Threads fw89_safefile fw89_path fw89_bus)
+add_test(NAME apps.jar_icons COMMAND test_jar_icons "${CMAKE_CURRENT_BINARY_DIR}/jar-icons")
+set_tests_properties(apps.jar_icons PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1")
 
 # The drives of Files (apps/files/drives.c, included).
 add_executable(test_files_drives test_files_drives.c)

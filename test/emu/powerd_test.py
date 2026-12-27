@@ -206,9 +206,9 @@ def expect(phone, pattern, start, failures, what, timeout=30):
     return m
 
 
-def boot(phone, flash, failures):
+def boot(phone, flash, failures, *options):
     run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
-               '--serial', '--trace-io', 'PMIC', '--trace-time'])
+               '--serial', '--trace-io', 'PMIC', '--trace-time', *options])
     if not phone.wait(rb'fw89_main: ui -?\d+' + NL, 0, 120):
         failures.append('FW89 did not start')
         return False

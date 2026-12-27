@@ -74,9 +74,17 @@ int main(void) {
 		CHECK(got >= hz * 10 - 1 && got <= hz * 10 * (steps + 1) / steps + 1);
 		CHECK_INT(duty, 500);
 	}
+	CHECK(hal_ringin_held());
+	for (unsigned int hz = 1699; hz <= 2654; hz++) {
+		hal_ringin_precise_note(hz);
+		unsigned int got = made(&duty);
+		CHECK(got >= hz * 10 - 2 && got <= hz * 10 + 2);
+		CHECK(duty == 499 || duty == 500);
+	}
 	hal_ringin_note(0);
 	CHECK(!(CAPCOM_CCM1(CAPCOM1_BASE) & CAPCOM_CCM1_MOD5));
 	hal_ringin_release();
+	CHECK(!hal_ringin_held());
 	CHECK_INT(pin, 0x1234);
 	CHECK(!(CAPCOM_T01CON(CAPCOM1_BASE) & CAPCOM_T01CON_T0R_ENABLED));
 	return check_result("test_pmic_ringin");

@@ -97,11 +97,33 @@ static int pack(struct writer *w, unsigned depth) {
 	return r;
 }
 
+/* Packs the entries of the directory at lines, a name on each line after it. */
+static int pack_lines(struct writer *w, const char *lines) {
+	size_t dir = strcspn(lines, "\n");
+	const char *name = lines + dir;
+	while (*name) {
+		size_t n = strcspn(++name, "\n");
+		if (!n || dir + n >= sizeof(w->path))
+			return n ? -ENAMETOOLONG : -EINVAL;
+		memcpy(w->path, lines, dir);
+		memcpy(w->path + dir, name, n);
+		w->path[dir + n] = 0;
+		w->relative = w->path + dir;
+		int r = pack(w, 0);
+		if (r)
+			return r;
+		name += n;
+	}
+	return 0;
+}
+
 int archive_pack(const char *path, bool (*cancel)(void *), void *ctx) {
 	char dest[512];
-	if (!path || !*path || path[strlen(path) - 1] == '/')
+	const char *lines = path ? strchr(path, '\n') : NULL;
+	if (!path || !*path || (lines ? !strchr(lines + 1, '\n') : path[strlen(path) - 1] == '/'))
 		return -EINVAL;
-	if (snprintf(dest, sizeof(dest), "%s.zip", path) >= (int)sizeof(dest))
+	int len = lines ? (int)(lines - path) : (int)strlen(path);
+	if (snprintf(dest, sizeof(dest), "%.*s%s", len, path, lines ? "" : ".zip") >= (int)sizeof(dest))
 		return -ENAMETOOLONG;
 	int fd = open(dest, O_WRONLY | O_EXCL | O_CREAT, 0644);
 	if (fd < 0)
@@ -110,14 +132,16 @@ int archive_pack(const char *path, bool (*cancel)(void *), void *ctx) {
 	        .a = archive_write_new(), .cancel = cancel, .ctx = ctx, .left = 128 * 1024 * 1024};
 	int r = -ENOMEM;
 	if (w.a) {
-		strcpy(w.path, path);
-		const char *base = strrchr(w.path, '/');
-		w.relative = base ? base + 1 : w.path;
+		if (!lines) {
+			strcpy(w.path, path);
+			const char *base = strrchr(w.path, '/');
+			w.relative = base ? base + 1 : w.path;
+		}
 		r = -EIO;
 		if (archive_write_set_format_zip(w.a) == ARCHIVE_OK &&
 		        archive_write_set_format_option(w.a, "zip", "hdrcharset", "UTF-8") == ARCHIVE_OK &&
 		        archive_write_open_fd(w.a, fd) == ARCHIVE_OK) {
-			r = pack(&w, 0);
+			r = lines ? pack_lines(&w, lines + 1) : pack(&w, 0);
 			if (archive_write_close(w.a) != ARCHIVE_OK && !r)
 				r = -EIO;
 		}

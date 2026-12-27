@@ -21,7 +21,7 @@ Every phone (EL71, S75, S68; their stocks' charging is decoded, charging.md fact
   3. Too hot (fake-temp 3300): "state=inhibited reason=temperature", GPIO 44 low, no write.
   4. The PMIC's overvoltage (fake-events 0x40): ignored as the stock does (D107): logged,
      "state=active" stays and GPIO 44 goes on pulsing.
-  5. The charge's end (D206) at the emulated battery's 3950 mV: no pulses, "path=steady" with code 2
+  5. The charge's end (D208) at the emulated battery's 3950 mV: no pulses, "path=steady" with code 2
      twice and a check without current between, then code 4 (CHARGE_CONTROL & 0x93 = 0x81, 0x83),
      GPIO 44 high and staying high; at 4255 mV codes 3 and
      2, then full with GPIO 44 low; at 4150 mV "ended full", the status full and 100 %; at 3950 mV no

@@ -58,7 +58,7 @@ static void plugged(struct charge *c) {
 	CHECK_INT(charge_output(c), 0);
 }
 
-/* Without the steady path (D206): the stock's regulator to its end, with the in-pulse limit. FW89
+/* Without the steady path (D208): the stock's regulator to its end, with the in-pulse limit. FW89
    comes back to it when the PMIC doesn't limit the current. */
 static void plugged_stock(struct charge *c) {
 	plugged(c);
@@ -1121,7 +1121,7 @@ static void test_check_due(void) {
 	CHECK(charge_check_due(&c, &state, &last, 70000));
 }
 
-/* --- The steady path (D206) ---------------------------------------------------------------- */
+/* --- The steady path (D208) ---------------------------------------------------------------- */
 
 static unsigned code_now(struct charge *c) {
 	return power_charge_code(charge_output(c));

@@ -51,6 +51,10 @@ enum accessory_headset_type {
 };
 enum accessory_headset_type accessory_headset_type(void);
 
+/* Whether the stock would keep the motor off for what is plugged in: a charger, a cable or another
+   accessory it knows, but no headset (doc/hw/vibra.md, "Accessory lock"). */
+bool accessory_vibra_locked(void);
+
 /* Whether an accessory that talks on the UART is plugged in: the data cable, the USB cable, the
    boot box, or an unknown one that holds AC_RX high as an idle transmitter does. The SCCU sleep
    waits while one is, as the stock's does (doc/hw/clocks.md fact 38; platform/cpu.h). It counts as

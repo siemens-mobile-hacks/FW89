@@ -52,8 +52,9 @@ int fw89_archive_read(const char *path, const char *dest, int index,
 		return -EFBIG;
 	return dest ? -EIO : visitor(ctx, "a", 1);
 }
+static char zipped[128];
 int fw89_archive_zip(const char *path, bool (*cancel)(void *ctx), void *ctx) {
-	(void)path;
+	snprintf(zipped, sizeof(zipped), "%s", path);
 	(void)cancel;
 	(void)ctx;
 	return 0;
@@ -128,9 +129,15 @@ int main(void) {
 	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/a.pdf.zip"));
 	CHECK(d->count == 1);
 
+	/* Several entries go into the archive on the first line. */
+	app->open(&the_app, "zip:/data/Many.zip\n/data/Many/\na\nb");
+	finish();
+	CHECK(!strcmp(zipped, "/data/Many.zip\n/data/Many/\na\nb"));
+	CHECK(d->action == ARCHIVE_LIST && !strcmp(d->path, "/data/Many.zip") && d->count == 1);
+
 	app->open(&the_app, "/data/b.zip");
 	finish();
-	CHECK(d->count == 1);
+	CHECK(d->count == 1 && !d->entries);
 
 	/* An archive's folder picker, also after it was drawn again (back from the home screen). */
 	activate(first, 0);

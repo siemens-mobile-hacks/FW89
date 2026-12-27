@@ -894,8 +894,9 @@ blocking a thread or an interrupt, in debug and release images. A crash writes a
 stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
 erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
-record, though the stock writes one for each. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
-stock's one. A RAM boot has no crash writer. [logs.md](logs.md),
+record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
+nine-note Moscow Metro turnstile melody through PM_RINGIN, so the crash sound needs neither the DSP nor
+a running OS. A RAM boot has no crash writer. [logs.md](logs.md),
 [hw/exit-crashlog.md](hw/exit-crashlog.md)
 
 ## D102. The EL71/E71 image carries two panel drivers and picks one by the panel strap
@@ -1066,7 +1067,7 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
 above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20; on the SGOLD2 phones the
-pulses end at 4280 and D206 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+pulses end at 4280 and D208 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
 charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
 While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
 near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
@@ -1372,7 +1373,7 @@ would run code from a block being erased.
   its size.
 - **It has no texts:** FW89 draws its screens beforehand, in the user's language.
 - **SGOLD phones get one file for all,** matched on the image and on the flash layout FW89 found, never
-  on the phone's name. They end switched off (P9), and a RAM boot can't install one: the stock's bytes
+  on the phone's name. They end in a restart too, and a RAM boot can't install one: the stock's bytes
   for the way back are only kept by the cable install. Where FW89 can't read the battery, the prompt
   asks to charge it instead of refusing for good: a cut update is repaired by cable.
 
@@ -1541,7 +1542,7 @@ Details: [stock-differences.md](stock-differences.md).
 **Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
 SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
 
-- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. On SGOLD it writes AMR (D206). *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
@@ -1953,7 +1954,21 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
 
-## D206. SGOLD2 phones end a charge with a steady current, not with pulses
+## D206. An SGOLD phone records .amr at 12.2 kbit/s, without a quality choice
+
+The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own stock records. Decoding them only to
+store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
+best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
+there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
+
+## D207. Java programs' icons are kept decoded in one file under cache/
+
+Decoding a list's icons takes long enough that the user sees the cup change into each program's own
+icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
+file, read once, instead of one for each program: small files cost a block each and slow the listing.
+It lies in the cache folder because it can always be made again. [java.md](java.md)
+
+## D208. SGOLD2 phones end a charge with a steady current, not with pulses
 
 **Decision (owner, 2026-12-26).** The stock pulses the PMIC's own current to the end. The pulses' peak
 stands 320 to 480 mV above the battery's resting voltage whatever the duty, so FW89's in-pulse limit
