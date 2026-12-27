@@ -547,8 +547,10 @@ emu_tests() {
 	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
 	emu_test aac-dsp-gprs 'el71' '^(aac gprs|FAIL|PASS|SKIP)' test/emu/aac_dsp_test.py --no-build --gprs
 	# A steady tone while the synthesis moves between the DSP and the ARM.
-	emu_test aac-dsp-handover 'el71 s75' '^(aac handover|FAIL|PASS|SKIP)' \
-		test/emu/aac_dsp_test.py --no-build --handover
+	for codec in aac mp3; do
+		emu_test "$codec-dsp-handover" 'el71 s75' "^($codec handover|FAIL|PASS|SKIP)" \
+			test/emu/aac_dsp_test.py --no-build --handover "$codec"
+	done
 	# DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
 	# alone with audio.dsp_decoders = 0
@@ -707,6 +709,13 @@ emu_tests() {
 				--loads quiet --seconds 10 --check-filters --air 0,5
 		fi
 	done
+	# A tone while the GPRS attach takes the DSP and the song goes on through the ARM: no click, no
+	# sample lost or played twice.
+	if bt_opted playback-handover; then
+		emu_test playback-handover 'el71 s75' '^(mp3|aac|air|FAIL|playback)' \
+			test/emu/playback_test.py --no-build --output sbc --kinds mp3,aac --handover --gsm on \
+			--seconds 30 --air 0,0
+	fi
 	# Standing still for 3 s while flash is written: whole again within 1.5 s.
 	if bt_opted playback-stop; then
 		emu_test playback-stop el71 '^(mp3|air|FAIL|playback)' \
@@ -989,7 +998,7 @@ declare -A NEEDED_BY=(
 	[debug]='! uart-probe sgold-disk sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-c75 sgold-update-cx75 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
-	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover'
+	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
 )
 
 # needed WHAT: whether a test that runs needs WHAT: those of CHECK_TESTS, else phone-smoke in the

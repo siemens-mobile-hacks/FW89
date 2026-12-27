@@ -15,6 +15,8 @@
  *             (aacmodel.c), refusing every Nth job (0: none) so that the ARM synthesizes those
  *   -M N      register "mp3-dsp" with the C model of the DSP synthesis (mp3model.c), refusing
  *             every Nth granule (0: none) so that the ARM synthesizes those
+ *   -L N      with -M or -A: the model loses the stream's state before every Nth job, as
+ *             when another stream uses the DSP
  *   -R RATE   mono PCM for an output of RATE (dec_set_mono()); an error if the backend can't
  *   -X        with -M or -A: direct output (dec_set_direct()); the model plays the granules
  *   -J FILE   with -A: write each job to FILE (its word count, then its words), for
@@ -36,6 +38,7 @@
 #include "memcount.h"
 #ifdef PCMDEC_AAC_MODEL
 void aacmodel_init(unsigned refuse_every, const char *dump_path);
+void aacmodel_lose(unsigned every);
 void aacmodel_end(void);
 unsigned aacmodel_count(void);
 unsigned aacmodel_dequant(void);
@@ -45,6 +48,7 @@ static bool aac_model;
 #endif
 #ifdef PCMDEC_MP3_MODEL
 void mp3model_init(unsigned refuse_every);
+void mp3model_lose(unsigned every);
 unsigned mp3model_count(void);
 unsigned mp3model_dequant(void);
 int mp3model_direct(struct dec *d, unsigned channels);
@@ -197,7 +201,7 @@ int main(int argc, char **argv) {
 
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
-		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMAJR", a[1]) && i + 1 < argc) {
+		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbDMAJLR", a[1]) && i + 1 < argc) {
 			const char *v = argv[++i];
 			if (a[1] == 'o')
 				outpath = v;
@@ -205,6 +209,14 @@ int main(int argc, char **argv) {
 				backend = v;
 			else if (a[1] == 'R')
 				mono_rate = (unsigned)strtoul(v, NULL, 0);
+			else if (a[1] == 'L') {
+#ifdef PCMDEC_AAC_MODEL
+				aacmodel_lose((unsigned)strtoul(v, NULL, 0));
+#endif
+#ifdef PCMDEC_MP3_MODEL
+				mp3model_lose((unsigned)strtoul(v, NULL, 0));
+#endif
+			}
 			else if (a[1] == 'J') {
 #ifdef PCMDEC_AAC_MODEL
 				jobs = v;
@@ -246,7 +258,7 @@ int main(int argc, char **argv) {
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
 		fprintf(stderr,
 		        "usage: pcmdec [-m] [-f] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
-		        "[-D N] [-M N [-X]] [-A N [-J FILE]] [-R RATE] FILE\n");
+		        "[-D N] [-M N [-X]] [-A N [-J FILE]] [-L N] [-R RATE] FILE\n");
 		return 2;
 	}
 #ifdef PCMDEC_MEM_ONLY
