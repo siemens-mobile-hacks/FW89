@@ -249,7 +249,7 @@ public class SkinnedMesh extends Mesh {
 	/* Each bone's matrix, applied to the raw positions: (256 / scale) B (scale p + bias),
 	   B = the bone's transform to this mesh now times its inverse at rest. */
 	Geom geometry() {
-		Geom g = super.geometry();
+		Geom g = Geom.of(vertices);
 		if (bones.size() == 0 || g.pos == null)
 			return g;
 		int nb = bones.size();

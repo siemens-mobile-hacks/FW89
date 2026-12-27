@@ -3,6 +3,8 @@ package javax.microedition.m3g;
 
 public class Mesh extends Node {
 	VertexBuffer vertices;
+	Pick.Bounds pickBounds;
+	Pick.Inverse pickInverse;
 	IndexBuffer[] submeshes;
 	Appearance[] appearances;
 
@@ -71,6 +73,6 @@ public class Mesh extends Node {
 
 	/* The vertices as drawn: the buffer's own, morphed or skinned by the subclasses. */
 	Geom geometry() {
-		return Geom.of(vertices);
+		return vertices.geometry();
 	}
 }

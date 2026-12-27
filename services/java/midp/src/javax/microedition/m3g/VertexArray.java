@@ -5,6 +5,7 @@ public class VertexArray extends Object3D {
 	final int count, components, size;
 	final byte[] b;
 	final short[] s;
+	Object boundsKey;
 
 	public VertexArray(int numVertices, int numComponents, int componentSize) {
 		if (numVertices < 1 || numVertices > 65535 || numComponents < 2 || numComponents > 4
@@ -50,6 +51,7 @@ public class VertexArray extends Object3D {
 		if (firstVertex < 0 || firstVertex + numVertices > count)
 			throw new IndexOutOfBoundsException();
 		System.arraycopy(values, 0, s, firstVertex * components, numVertices * components);
+		boundsKey = null;
 	}
 
 	public void set(int firstVertex, int numVertices, byte[] values) {
@@ -60,6 +62,7 @@ public class VertexArray extends Object3D {
 		if (firstVertex < 0 || firstVertex + numVertices > count)
 			throw new IndexOutOfBoundsException();
 		System.arraycopy(values, 0, b, firstVertex * components, numVertices * components);
+		boundsKey = null;
 	}
 
 	public void get(int firstVertex, int numVertices, short[] values) {
