@@ -76,7 +76,7 @@ static struct {
 	int ocv, drop, dk; /* the battery between bursts, the drop in them, 0.1 K */
 	int spike;         /* the next low reading in the bursts, once; 0 none */
 	int rested_once;   /* the next reading between them, once; 0 none */
-	bool call, radio;
+	bool call, radio, restart;
 	enum answer answer;
 	bool recording; /* audiod waits for its file */
 	uint64_t told, radio_off, kept, closed, synced, off;
@@ -175,7 +175,9 @@ int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 	return -EAGAIN;
 }
 void power_restart(void) {
-	abort();
+	T.off = clock_us;
+	T.restart = true;
+	end();
 }
 bool storaged_usb_finish(void) {
 	return true;
@@ -370,6 +372,19 @@ static void by_hand(void) {
 	powerd_shutdown("request");
 }
 
+/* The reset leaves no window open (doc/hw/watchdog.md fact 35). */
+static void restart_end(void) {
+	said("restarted in a call");
+	CHECK(T.restart && !T.radio);
+	CHECK_INT(T.detach, POLICY_DETACH_MS);
+	CHECK(T.radio_off && T.radio_off <= T.synced);
+}
+static void restarted(void) {
+	phone(3900, 200, true);
+	ticks(12, 0);
+	powerd_restart("request");
+}
+
 /* A recording is closed before the sync, with all the time audiod gives its reader. */
 static void recording_end(void) {
 	said("switched off by hand while recording");
@@ -504,6 +519,7 @@ int main(void) {
 	RUN(empty_stuck, empty_stuck_end);
 	RUN(empty_never, empty_never_end);
 	RUN(by_hand, by_hand_end);
+	RUN(restarted, restart_end);
 	RUN(recording, recording_end);
 	RUN(countdown, countdown_end);
 	RUN(single_low, still_on);

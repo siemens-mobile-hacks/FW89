@@ -1576,7 +1576,7 @@ static void wind_down(const char *reason, bool restart) {
 	watchdog_beat(P.wdt);
 #ifdef FW89_TELEPHONY
 	/* Before all that takes time or writes: the transmitter is the battery's heaviest load. */
-	if ((!restart || !strcmp(reason, "update")) && telephony_radio_on()) {
+	if (telephony_radio_on()) {
 		int ret = telephony_radio_off(policy_detach_ms(&P.bat));
 		say("radio off %d in %u ms", ret, (unsigned int)(now_ms() - told));
 	}

@@ -8,6 +8,7 @@
 #include <hal/board.h>
 #include <hal/dma.h>
 #include <hal/os.h>
+#include <hal/tpu.h>
 #include <hal/vic.h>
 #include <hal/wdt.h>
 #include <platform/camera.h>
@@ -145,6 +146,7 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 	hal_dcache_clean(program, size);
 	hal_code_sync(program, size);
 	hal_irq_save();
+	hal_tpu_crash_stop(); /* as before a restart */
 	hal_vic_init();
 	hal_dma_stop_all();
 	hal_pmic_wdt_serve();
