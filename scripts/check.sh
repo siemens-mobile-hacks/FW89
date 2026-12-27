@@ -376,6 +376,8 @@ emu_tests() {
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
+	# A wired headset takes AC_TX and AC_RX from the console's UART and gives them back
+	emu_test headset-uart 'el71 s75' '^(headset|console|FAIL|PASS)' test/emu/headset_uart_test.py --no-build
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
 	emu_test --parts 'hang panic flash sleep off' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
 	emu_test --parts 'hang panic flash sleep off' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
