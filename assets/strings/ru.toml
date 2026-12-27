@@ -876,7 +876,7 @@ platform_siemens = "Siemens"
 options_failed = "Не удалось сохранить настройки"
 
 [agave]
-name = "Agave"
+name = "Agave Browser"
 status = "Веб-страницы"
 
 [pictures]

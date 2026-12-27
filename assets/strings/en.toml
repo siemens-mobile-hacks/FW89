@@ -868,7 +868,7 @@ platform_siemens = "Siemens"
 options_failed = "Could not save the options"
 
 [agave]
-name = "Agave"
+name = "Agave Browser"
 status = "Web pages"
 
 [pictures]
