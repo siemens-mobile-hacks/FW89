@@ -32,7 +32,7 @@ BOARDS = {'el71': 'siemens-el71', 'e71': 'siemens-e71', 's75': 'siemens-s75', 's
 # D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
 # are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
-    'e71': {'app_switcher': 'MUSIC', 'slider': [], 'block': 0x40000,
+    'e71': {'app_switcher': None, 'slider': [], 'block': 0x40000,
             'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 413, 'card': ('1', '1')},
     'el71': {'app_switcher': 'BROWSER', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
              'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408,
@@ -280,7 +280,8 @@ class Golden(unittest.TestCase):
             for role, required in overlay.ROLES.items():
                 if required:
                     self.assertNotEqual(d['roles'][role], 0, f'{board}: {role}')
-            self.assertEqual(d['roles']['app_switcher'], d['code'][EXPECTED[board]['app_switcher']])
+            switcher = EXPECTED[board]['app_switcher']
+            self.assertEqual(d['roles']['app_switcher'], d['code'][switcher] if switcher else 0)
             self.assertEqual(d['roles']['end'], d['code']['END_CALL'])
             self.assertEqual(d['roles']['center'], d['code']['NAV_CENTER'])
             self.assertEqual(d['slider'],

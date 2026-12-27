@@ -51,11 +51,12 @@ key end
 expect home+lockask
 key 5
 expect home+lockclosed
-# Held, END turns the screen off and leaves the lock.
+# Held, END does nothing.
 key end
 expect home+lockask
 key end:long
-saw screen off
+expect home+lockask
+key center
 expect home
 # OK unlocks, and held it does nothing more.
 key end
@@ -127,7 +128,7 @@ slider open
 expect settings/sound
 key end
 expect home
-key end                       # the END menu is open too
+key end                       # the Phone menu is open too
 expect home+sheet
 slider closed
 expect home+sheet

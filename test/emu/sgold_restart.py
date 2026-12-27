@@ -4,7 +4,7 @@
 of tools/re/stock_restart.py, whose steps it is checked against. The debug image on a disposable copy
 of the phone's stock (FW89_FULLFLASH_<PHONE>):
 
-  1. Restart in the END menu. Before the reset: PM_WADOG low for at least 600 ms after its last edge,
+  1. Restart in the Phone menu. Before the reset: PM_WADOG low for at least 600 ms after its last edge,
      the stock's flash bus, clock and SCU writes in its order, no switch-off asked of the PMIC, the
      SIM's supply off on the CX70, the one phone whose card FW89 reads; the console says so. Then FW89 starts again and its log says that the restart
      worked.
@@ -96,7 +96,7 @@ def exercise(name, flash, phone):
         start = len(con.text())
         press(con, 'kp_enter')
         wait(con, r'powerd: restart request', start, timeout=20)
-        whole = restarted(con, start, 0, sim, 'END menu')
+        whole = restarted(con, start, 0, sim, 'Phone menu')
         # FW89 only reads the SK65's flash and the CF75's Spansion chip: no mark there.
         marked = 'powerd: restart mark failed -30' not in con.text()
         require(marked or 'sgold: flash not writable by FW89 here' in con.text(),
@@ -115,7 +115,7 @@ def exercise(name, flash, phone):
         whole |= restarted(con, start, 1, sim, 'console')
         require(whole, 'the last lines before both restarts are lost')
         require(not re.search(FAULT, con.text()), 'fault')
-        print(f'PASS {phone.upper()} restart: END menu, console, started again', flush=True)
+        print(f'PASS {phone.upper()} restart: Phone menu, console, started again', flush=True)
     finally:
         run(*EMU, 'stop', name)
 

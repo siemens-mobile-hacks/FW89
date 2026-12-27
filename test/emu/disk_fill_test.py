@@ -14,7 +14,7 @@ On a copy of the user's fullflash, with its stock FFS kept (nearly full on the o
            volumes, OWN_FREE short of full from the start: more pieces than the index had room for
            at its default size, so the drive must mount, and take files until under a megabyte is
            free.
-The SGOLD2 phones show the notice about a nearly full /data once, then switch off from the END menu with /data still full, which must be done
+The SGOLD2 phones show the notice about a nearly full /data once, then switch off from the Phone menu with /data still full, which must be done
 within OFF_S. Every board fails on any "wdt:" line that reports a missed heartbeat, a late lease
 or a lapsed one: any of them ends in a switch-off. Waits are in phone time (the STM), the OBEX replies' too:
 near the end of /data's space one request waits for up to 40 s of it on sieffs's reclaims.

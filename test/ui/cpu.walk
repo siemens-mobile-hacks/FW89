@@ -63,6 +63,7 @@ key down
 key down
 key down
 key down
+key down
 key center
 expect settings/processor
 key down
@@ -74,6 +75,7 @@ key up
 key center                   # 208 again
 key soft_right
 expect settings/settings
+key up
 key up
 key up
 key up

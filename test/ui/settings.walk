@@ -179,7 +179,8 @@ key center                   # After 2 min (from Never, the default)
 shot keypad-lock-2min
 key soft_right
 # --- Storage
-key down                     # past Shortcuts (test/ui/shortcuts.walk)
+key down                     # past Shortcuts and Keys (test/ui/shortcuts.walk, keys.walk)
+key down
 key down
 key center
 expect settings/storage

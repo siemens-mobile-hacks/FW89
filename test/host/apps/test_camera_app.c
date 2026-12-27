@@ -397,7 +397,8 @@ static void test_call(struct viewfinder *v) {
 	CHECK(state_now() == RECORDING);
 	call(FW89_CALL_INCOMING);
 	hold_frame = false;
-	usleep(20000);
+	for (int i = 0; i < 5000 && state_now() != READY; i++)
+		usleep(1000);
 	CHECK(state_now() == READY && !exists("data"));
 	update(v);
 }

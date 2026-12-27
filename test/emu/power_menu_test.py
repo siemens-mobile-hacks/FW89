@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The idle screen's END menu in the emulator (doc/ui/README.md, "power-menu"), on one board.
+"""The idle screen's Phone menu in the emulator (doc/ui/README.md, "power-menu"), on one board.
 
 Builds the debug image (unless --no-build), makes a flash from the user's fullflash with UI
 traces on, boots it with the serial console and checks, each step after the one before:

@@ -30,7 +30,7 @@ own document.
 | Opening the slider while a call rings | Unlocks | Answers it; half-way silences the ring (A0667BB2) |
 | Closing the slider in a call | The call goes on | Hangs up, unless the sound goes to an accessory (A05BD6C4) |
 | Closing the slider with an app in front | As the setting says, without a question | Asks "Continue?", then goes to the idle screen and locks (A0671CBA) |
-| A short END on the idle screen of a closed, unlocked phone | Opens the END menu | Locks again (A0671EB8) |
+| A short END on the idle screen of a closed, unlocked phone | Opens the Phone menu | Locks again (A0671EB8) |
 | The first key on a dark, locked phone | Lights the screen; the next one says how to unlock | Says so at once, but doesn't light the screen, except for END |
 
 ## Not worth implementing
