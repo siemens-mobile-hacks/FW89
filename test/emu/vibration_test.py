@@ -124,9 +124,9 @@ def main():
                 raise SystemExit('FAIL brightness during vibration')
             emu.phone_sleep(phone.name, 2.2)
             pulse(0, 0)
-            writes = trace_until(phone, lambda w: len(pulses(w)) >= begin + 2)
+            writes = trace_until(phone, lambda w: len(pulses(w)) >= begin + 4)
             both = pulses(writes)[begin:]
-            if len(both) < 3:
+            if len(both) != 4:  # the replaced one, then 500 ms of every second for 2.2 s
                 raise SystemExit(f'FAIL vibration replacement: {both}')
             (first, some, a), (second, _, b), *_ = both
             last = both[-1][0] + both[-1][1]

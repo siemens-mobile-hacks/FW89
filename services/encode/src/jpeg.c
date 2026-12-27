@@ -150,7 +150,7 @@ static void build(struct huff *h, const uint8_t *count, const uint8_t *vals) {
 		}
 }
 
-static void tables(struct state *s, unsigned quality) {
+static void divisors(unsigned quality, uint8_t out[2][64]) {
 	if (quality < 1)
 		quality = 1;
 	if (quality > 100)
@@ -159,8 +159,15 @@ static void tables(struct state *s, unsigned quality) {
 	for (int t = 0; t < 2; t++)
 		for (int i = 0; i < 64; i++) {
 			unsigned q = (base_q[t][i] * scale + 50) / 100;
-			q = q < 1 ? 1 : q > 255 ? 255 : q;
-			s->q[t][i] = (uint8_t)q;
+			out[t][i] = (uint8_t)(q < 1 ? 1 : q > 255 ? 255 : q);
+		}
+}
+
+static void tables(struct state *s, unsigned quality) {
+	divisors(quality, s->q);
+	for (int t = 0; t < 2; t++)
+		for (int i = 0; i < 64; i++) {
+			unsigned q = s->q[t][i];
 			/* Coefficient i (natural order) comes out of the DCT scaled by
 			   aan[u] aan[v] / 2^28 * 8 * 4; quantized = coef * recip >> 18. */
 			unsigned n = zigzag[i];
@@ -223,7 +230,7 @@ static void block(struct state *s, const uint8_t *p, unsigned stride, int c) {
 
 /* SOI, the Exif APP1 (the stage holds it, after SOI), then JFIF's APP0: Exif readers find their
    segment first, and JFIF readers find APP0 among the application segments. */
-static void headers(struct state *s, unsigned w, unsigned h, size_t exif) {
+static void headers(struct state *s, unsigned w, unsigned h, size_t exif, bool luma_only) {
 	static const uint8_t jfif[] = {
 	        0xff, 0xe0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
 	s->out.stage[0] = 0xff;
@@ -262,7 +269,7 @@ static void headers(struct state *s, unsigned w, unsigned h, size_t exif) {
 	}
 	static const uint8_t sos[] = {0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0};
 	for (size_t i = 0; i < sizeof(sos); i++)
-		put(s, sos[i]);
+		put(s, luma_only && sos[i] == 0x11 ? 0 : sos[i]);
 }
 
 static unsigned padded(unsigned n) {
@@ -294,7 +301,7 @@ int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct e
 	tables(s, quality);
 	unsigned w = im->width, h = im->height, pw = padded(w);
 	uint8_t *ys = (uint8_t *)(s + 1), *cbs = ys + 16 * pw, *crs = cbs + 8 * (pw / 2);
-	headers(s, w, h, app1);
+	headers(s, w, h, app1, false);
 	stage_drain(&s->out);
 	for (unsigned top = 0; top < h; top += 16) {
 		for (unsigned k = 0; k < 8; k++) {
@@ -331,4 +338,47 @@ int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct e
 	finish(s);
 	put16(s, 0xffd9);
 	return stage_end(&s->out);
+}
+
+static unsigned reciprocal(unsigned q) {
+	unsigned r = (256 + q / 2) / q;
+	return r > 255 ? 255 : r;
+}
+
+void enc_jpeg_reciprocals(unsigned quality, uint8_t reciprocals[128]) {
+	uint8_t q[2][64];
+	divisors(quality, q);
+	for (int i = 0; i < 128; i++)
+		reciprocals[i] = (uint8_t)reciprocal(q[i / 64][i % 64]);
+}
+
+size_t enc_jpeg_wrap_work(void) {
+	return sizeof(struct state) + ENC_ALIGN;
+}
+
+int enc_jpeg_wrap(unsigned width, unsigned height, unsigned quality, const struct enc_exif *exif,
+        const uint8_t *data, size_t n, enc_write_fn write, void *ctx, void *work) {
+	struct state *s =
+	        (struct state *)(((uintptr_t)work + ENC_ALIGN - 1) & ~(uintptr_t)(ENC_ALIGN - 1));
+	memset(s, 0, sizeof(*s));
+	size_t app1 = exif ? enc_exif(exif, width, height, s->out.stage + 2, ENC_EXIF_MAX) : 0;
+	if (exif && !app1)
+		return -EINVAL;
+	s->out.write = write;
+	s->out.ctx = ctx;
+	divisors(quality, s->q);
+	/* What the chip really divides by, which few bits of the reciprocal make differ: this is its
+	   own inverse. */
+	for (int t = 0; t < 2; t++)
+		for (int i = 0; i < 64; i++)
+			s->q[t][i] = (uint8_t)reciprocal(reciprocal(s->q[t][i]));
+	headers(s, width, height, app1, true);
+	stage_drain(&s->out);
+	for (size_t k; n && !s->out.error; data += k, n -= k) {
+		k = n < STAGE ? n : STAGE;
+		memcpy(s->out.stage + s->out.used, data, k);
+		s->out.used += (unsigned)k;
+		stage_drain(&s->out);
+	}
+	return s->out.error ? s->out.error : stage_end(&s->out);
 }

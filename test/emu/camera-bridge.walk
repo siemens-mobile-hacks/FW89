@@ -7,9 +7,14 @@ expect home
 key center
 key 4
 expect camera/viewfinder
+# The screen is on the panel before the bridge takes its bus for most of a second.
+log key NUM4 .* flush \d{1,2}\.\d total
+log camera: W2182 memory at start: wrong 0 single 0 burst 0 SRAM
 log camera: viewfinder ready
 shot-settled viewfinder
 key center
+log camera: W2182 still 1280x1024: .* errors 0 .* marks left 0 \(0\)
+log camera: W2182 JPEG read-out \d+ ms, whole
 log camera: saved /data/Pictures/IMG_0001\.jpg
 exists /data/Pictures IMG_0001\.jpg
 shot-settled saved

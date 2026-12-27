@@ -58,9 +58,10 @@ struct hal_charge_sample {
 	uint32_t tick;      /* the tick whose end it measured */
 	uint16_t normal, inverted;
 	int16_t err;        /* 0, or the conversion's errno (-EBUSY: a thread was converting) */
-	bool level;         /* PM_CHARGE_UC was high during the tick */
+	bool level;         /* in a pulse: PM_CHARGE_UC was high during the tick */
 	bool burst;         /* a transmit burst overlapped the conversion (hal_tpu_transmitting()) */
-	uint32_t since_off; /* ticks since the last falling edge at the sample; UINT32_MAX none */
+	uint32_t since_off; /* ticks since PM_CHARGE_UC last fell, after a pulse or a steady current;
+	                       0 while it is high; UINT32_MAX never high */
 };
 
 /* Takes up to max queued samples, oldest first; *lost gets those dropped since the last call. */

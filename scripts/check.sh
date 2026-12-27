@@ -700,7 +700,7 @@ emu_tests() {
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
 	# screen off and a key, and backlight writes under a thread above powerd
-	emu_test powerd 'el71 s75 s68' \
+	emu_test powerd 'el71 e71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
@@ -874,6 +874,7 @@ emu_tests() {
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
+	emu_test sim-info 'el71 s75' '^(PASS|FAIL)' test/emu/sim_info_test.py --no-build
 	emu_test sim-code 'el71 s75' '^(PASS|FAIL)' test/emu/sim_code_test.py --no-build
 	emu_test sim-fixed 'el71 s75' '^(PASS|FAIL)' test/emu/sim_fixed_test.py --no-build
 	emu_test network-choice 'el71 s75' '^(PASS|FAIL)' test/emu/network_choice_test.py --no-build

@@ -36,11 +36,28 @@ The [W2182](hw/s75-camera.md) shares its host pins with the panel. The camera ta
 display lock, waits for the pending transfer and switches out of bypass. A separate CLK32
 request keeps the camera running between transfers.
 
-The sensor port probes OV9650 then MT9M111. Three 16-line SRAM banks feed the scaler.
-For preview it halves VGA to 320 × 240. Larger pictures use the full sensor, cropping 32
-lines at each end for the 4:3 window. One planar 4:2:0 picture fits in the bridge's 2 MiB
-SDRAM. The HAL reads it into the same row pairs as the CIF, so stills use the same
-encoders and metadata on both paths. The raw CIF dump is unavailable on S75.
+The first screen of the Camera, "Saving" and each viewfinder picture are drawn whole before the
+camera takes the bus (`display_drawing()`, at most half a second).
+
+The sensor port probes OV9650 then MT9M111. In the viewfinder the bridge captures without a pause, VGA
+halved to 320 × 240, into two pictures in its own SDRAM in turn; FW89 reads the one finished last
+while the other is written. Larger pictures use the full sensor, cropping 32 lines at each end for
+the 4:3 window; one planar 4:2:0 picture fits in the 2 MiB. For a still FW89 takes the capture path
+down and up again as the stock does, sets the sensor to full size with the viewfinder's exposure and
+waits for its first whole frame (0.55 s with the OV9650, 0.13 s with the MT9M111). The HAL reads the
+picture into the same row pairs as the CIF, so stills use the same encoders and metadata on both
+paths. The raw CIF dump is unavailable on S75.
+
+A JPEG of the whole 1280 × 1024 comes from the bridge's own encoder, as the stock's: FW89 writes the
+headers around its data, so neither the picture's 1.9 MB nor its encoding is the phone's work. Every other size, zoomed
+pictures and BMP are read out and encoded by FW89. If the encoder fails, FW89 makes the photo itself,
+from a new still, and leaves the encoder alone until the next start.
+
+A still counts only when the bridge reported it done and wrote over all eight marks that FW89 puts
+into the SDRAM before, at the ends of lines down the picture. Otherwise it is taken once more, and
+after that the app shows that saving failed. When the camera opens, 4 KB of the SDRAM and of the
+bridge's SRAM are written and read back, word by word and in one burst (3 ms), and the SDRAM's again
+after each still.
 
 ## Stills
 
@@ -135,6 +152,8 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
   because a single store to a picture costs more than four words at once
   ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)). The JPEG and BMP encoders
   write the file in pieces of 8 KB that start on a sector, which go straight to the card.
+- On the S75 a frame that the bridge began to write over during the copy is dropped for the next one.
+  If that one is caught too, the bridge is stopped for a frame, so no picture mixes two.
 - Viewfinder and recording use the sensors' faster read-out; stills go back to the stock's timing
   and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
@@ -150,10 +169,12 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
 | Handset (EL71, MT9M111), JPEG, an older version | 130 ms | 2.2 s |
 | Emulator (OV9650), JPEG | 350 ms | 0.5 s |
 | Emulator (OV9650), BMP | 350 ms | 4.3 s |
+| Emulator (S75, MT9M111), JPEG by the bridge | 0.4 s | 0.2 s |
+| Handset (S75, OV9650), JPEG by FW89, an older version | 1.0 s | 2.4 s |
 
 The emulator's times are for a card with clusters of 4 KB; FAT writes a cluster at a time, so the
 tests' cards with 1 KB clusters take almost three times as long for a BMP. The viewfinder shows
-12.3 pictures a second on the emulated EL71 and 5.6 on the S75, whose frames come through the
+12.3 pictures a second on the emulated EL71 and 7.1 on the S75, whose frames come through the
 display's chip.
 
 ## Tests
@@ -168,19 +189,45 @@ display's chip.
 - `test/ui/camera.walk` on the host with a camera of its own (`test/host/ui/camera_model.c`): every
   state of the screen at the three sizes, goldens `camera-*`. No phone with a 130 × 130 panel has a
   working camera, so that size is checked only there.
-- Host tests: `test/host/encode`, `test/host/hal/camera`, `test/host/apps/test_camera_app.c` (the
-  app's states).
+- Host tests: `test/host/encode`, `test/host/hal/camera`, `test/host/hal/test_w2182_capture.c` (the
+  bridge's sequences and the check of a still, on a model as strict as the chip),
+  `test/host/apps/test_camera_app.c` (the app's states).
 - The emulator's EL71 and E71 have the OV9650, without exposure, gain or night mode. The S75 uses
   the MT9M111 model behind the W2182. Gaps: [no
   exposure](emu-gaps/2026-12-20-ov9650-no-exposure.md), [CIF
-  stop](emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md).
+  stop](emu-gaps/2026-12-20-cif-stops-without-pixel-clock.md), [the bridge accepts what the chip
+  doesn't](emu-gaps/2026-12-27-w2182-camera-forgiving.md).
 
 ## Checking an S75
 
-Verify a preview, take a full-size JPEG, check the
-returned viewfinder, leave and reopen, then try the other resolutions. Check color, edges
-and orientation on the saved images. The OV9650 module and clock tuning on real hardware
-need handset confirmation. See [hardware bring-up](hardware-bringup.md) for flash LED safety.
+Log the serial output or copy the log from the card afterwards; every line below begins with
+`camera:`.
+
+1. Open the Camera. Its screen must appear whole, then the picture. The viewfinder must show no
+   single wrong pixels. The log has:
+   - `W2182 PLL …, counts H and L`: the chip's clock, tuned to 160 between the two counts.
+   - two lines of registers, among them `198=1700031`, `194=2c002a4a`, `1a0=80100`, `1b8=30001`,
+     `1cc=3826a3c`, `1f4=1faf1`. Other values there mean that the chip didn't take them.
+   - `W2182 memory at start: wrong 0 single 0 burst 0 SRAM`: words of 1024 that came back changed. Only
+     SDRAM: its timing. SDRAM in the burst and SRAM too, but not single: the host bus reads too fast.
+     `up` and `down` are the bits read as 1 and as 0 by mistake. `ready 0`: the chip never raised its
+     ready bit.
+2. Take one JPEG at 1280 × 1024, one BMP at 1280 × 1024 and one JPEG at 640 × 480, of something
+   with fine detail and even areas. The log has for each:
+   - `exposure N rows gain …, still N gain …` (OV9650).
+   - `W2182 still 1280x1024: N ms, lines … output … errors 0 memory 30001, marks left 0 (0)`. Marks
+     left, errors other than 0, or a second such line: the bridge delivered no whole picture.
+   - `W2182 memory after still`, as at the start.
+   - only the JPEG at 1280 × 1024: `W2182 JPEG: N bytes in N ms, input 303 output … (0)` and `W2182
+     JPEG read-out N ms, whole`. `damaged` or an error there: FW89 took the photo a second time and
+     encoded it itself.
+   - otherwise `W2182 read-out N ms`, and always `picture WxH: capture N ms, use N ms (0)`: where the
+     time goes.
+3. One photo in the dark with the flash On, one in daylight: about as bright as the viewfinder was.
+4. Leave the Camera, open it again and take another JPEG. On leaving, `viewfinder N pictures/s`.
+
+The photos and the log together are enough. See [hardware bring-up](hardware-bringup.md) for flash
+LED safety.
 
 ## Checking a phone (EL71, E71)
 

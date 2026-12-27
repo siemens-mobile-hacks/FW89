@@ -65,6 +65,15 @@ size_t enc_exif(
 int enc_jpeg_exif(const struct enc_picture *im, unsigned quality, const struct enc_exif *exif,
         enc_write_fn write, void *ctx, void *work);
 
+/* Around entropy-coded data that a chip made (n bytes with the EOI marker, 4:2:0, the standard's
+   Huffman tables for luma on every component): enc_jpeg_exif's headers. enc_jpeg_reciprocals has
+   made that chip's divisors, 256 / divisor in zigzag order, for the same quality. */
+void enc_jpeg_reciprocals(unsigned quality, uint8_t reciprocals[128]);
+int enc_jpeg_wrap(unsigned width, unsigned height, unsigned quality, const struct enc_exif *exif,
+        const uint8_t *data, size_t n, enc_write_fn write, void *ctx, void *work);
+/* Work memory for enc_jpeg_wrap. */
+size_t enc_jpeg_wrap_work(void);
+
 /* --- BMP ------------------------------------------------------------------------------------ */
 
 #define ENC_BMP_HEADER 54

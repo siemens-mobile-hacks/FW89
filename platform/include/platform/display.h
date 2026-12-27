@@ -111,6 +111,11 @@ int display_keypad_light(bool lit);
  * EXTBOOST_EN reads clear. On failure switch off instead of resetting the GPIOs. */
 int display_backlight_prepare_reset(void);
 
+/* The UI has changes that aren't on the panel yet; it says so from its thread. Who then keeps the
+ * bus for long lets the screen be drawn first, or it stays cut where the last band ended. */
+void display_set_drawing(bool drawing);
+bool display_drawing(void);
+
 /* Reserve the panel bus until display_bus_release(), after the last asynchronous transfer. */
 int display_bus_acquire(void);
 void display_bus_release(void);

@@ -16,6 +16,17 @@ target_compile_options(test_w2182 PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshad
 target_link_options(test_w2182 PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_w2182 COMMAND test_w2182)
 
+# The camera path of the same chip (hal/src/w2182/w2182_capture.c, doc/hw/s75-camera.md).
+add_executable(test_w2182_capture test_w2182_capture.c
+	"${FW89_ROOT}/hal/src/w2182/w2182_seq.c" "${FW89_ROOT}/hal/src/w2182/w2182_capture.c")
+set_target_properties(test_w2182_capture PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_w2182_capture PRIVATE "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/hal/src/w2182")
+target_compile_options(test_w2182_capture PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_w2182_capture PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_w2182_capture COMMAND test_w2182_capture)
+
 # The RAM-boot image check (hal/src/boot/imgcheck_core.c, doc/ramboot.md "Image check"); the
 # payload mode is used by test/host/tools/test_ramboot.py against mkram's tables.
 add_executable(test_imgcheck test_imgcheck.c "${FW89_ROOT}/hal/src/boot/imgcheck_core.c")
