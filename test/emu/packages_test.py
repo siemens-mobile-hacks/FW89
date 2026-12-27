@@ -253,6 +253,7 @@ def main():
             sys.exit(f'FAIL {board}: packages: all.pkg89 does not build')
         # Not in /data/pkg, whose files the screenshots count.
         (data / 'big').mkdir()
+        shutil.copyfile(pkgs['shout.pkg89'], data / 'big/sample.ZIP')
         big = ROOT / 'test/arm/appstore/modules/big.c'
         for what, defs, opts in (
                 ('big-1.0', ['-DVER="1.0"', '-DMARK=1', '-DPAD=1200000'], []),
@@ -300,6 +301,12 @@ def main():
                   'hot runs its hot function from the hot window')
             check(term('install /data/pkg/docs.elf', r'terminal\| docs installed'),
                   'the terminal installs the documents app built with the SDK')
+            check(send('fw89 files open /data/big/sample.ZIP', r'files: OK', 5) and
+                  send('fw89 ui-state', r'ui-state: docs/', 5),
+                  'Files starts a cold installed handler by extension')
+            start = mark()
+            key('soft_right', 1)
+            check(wait(r'program: docs unloaded', start, 10), 'the file handler closes')
             check(send('fw89 files open /app/bin/docs.elf', r'files: OK', 5) and
                   send('fw89 ui-state', r'ui-state: docs/', 5),
                   'the installed documents app opens')

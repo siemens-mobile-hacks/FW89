@@ -1288,9 +1288,12 @@ log starts before the settings do. The log writer (priority 60) must stay above 
 
 What a messenger lacked was added only where it is general: which app opens a file, the file picker,
 boxes of a given width and measured texts in panels, and colour emoji as an installable library
-drawn in all text of the UI. `fw89_open_file` never starts or installs a program: the user opens
-what came from the network, in Files. TCP connections have write buffers (4 KB queued per
-connection, a pool of 96, callbacks allocated as needed, 8 TCP and 8 UDP connections), because
+drawn in all text of the UI. `fw89_open_file` refuses executable and package files and paths
+under `/app/bin`. For data files it checks ready UI modules' extension declarations before the
+built-in viewers. Module name order resolves ties. The store supplies the current declarations
+on each open, so removing or updating an app needs no separate registration step.
+TCP connections have write buffers (4 KB queued per connection, a pool of 96, callbacks
+allocated as needed, 8 TCP and 8 UDP connections), because
 without them `send()` on a non-blocking socket waits for the other side and can freeze the UI until
 the watchdog switches the phone off. See [../sdk/README.md](../sdk/README.md).
 

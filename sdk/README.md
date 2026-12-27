@@ -102,7 +102,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `bluetooth.h` | Bluetooth: state, search, saved devices, profiles, sending files and their progress, preferences, the device's own name and visibility |
 | `cell.h` | The cell monitor's data and lines, from the GSM stack ([../doc/gsm-cell-monitor.md](../doc/gsm-cell-monitor.md)); `-ENOSYS` without telephony |
 | `emoji.h` | The library with the pictures of emoji that an app may bring for the UI's text |
-| `package.h`, `abi.h` | The manifest macros of a loadable module ([guide.md](guide.md)), and the structure versions they record (generated) |
+| `package.h`, `abi.h` | The manifest macros of a loadable module, including `FW89_FILE_EXTENSION` ([guide.md](guide.md)), and the structure versions they record (generated) |
 | `program.h` | Running `.elf` files: a console program with its stdin and stdout on pipes, a UI app, what kind a file is |
 | `t9.h` | The personal T9 dictionary: read, add and delete words |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |

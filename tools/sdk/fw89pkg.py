@@ -6,7 +6,7 @@
   fw89pkg.py cc --sdk DIR [GCC ARGS...]      arm-none-eabi-gcc with those flags
   fw89pkg.py elf --sdk DIR -o OUT.elf|OUT.so [--name N --version V --kind console|ui|library
                  --entry SYM --stack BYTES --requires P[>=V] --uses P --lib LIB.so --hot LIST --thumb
-                 --firmware --title TEXT --hidden] INPUTS...
+                 --firmware --title TEXT --hidden --extension EXT] INPUTS...
                                              a relocatable module (ld -r) from objects and
                                              archives, with its manifest and imports
   fw89pkg.py pkg -o OUT.pkg89 --name N --version V [--res NAME=FILE] [--title TEXT] MODULE...
@@ -150,10 +150,16 @@ def titles_of(man):
 
 def check_manifest(recs, where):
     """The manifest as a dict (requires as a list); raises Error for a bad one."""
-    out = {'requires': [], 'uses': []}
+    out = {'requires': [], 'uses': [], 'extension': []}
     for key, value in recs:
         if key == 'requires':
             out['requires'].append(parse_requires(value))
+        elif key == 'extension':
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_+-]{0,30}', value):
+                raise Error(f'{where}: bad file extension "{value}" (omit the dot)')
+            if value.lower() in out[key]:
+                raise Error(f'{where}: duplicate file extension "{value}"')
+            out[key].append(value.lower())
         elif key == 'uses':
             if not NAME.match(value):
                 raise Error(f'{where}: uses "{value}": bad library name')
@@ -184,6 +190,8 @@ def check_manifest(recs, where):
                         f'{STACK_MIN}-{STACK_MAX} bytes')
     if 'title' in out:
         check_title(out['title'], where)
+    if out['extension'] and out['kind'] != 'ui':
+        raise Error(f'{where}: file extensions are for UI apps')
     if 'hidden' in out and (out['kind'] != 'ui' or out['hidden'] != '1'):
         raise Error(f'{where}: hidden is for a UI app')
     for item in out.get('abi', '').split(',') if out.get('abi') else []:
@@ -404,6 +412,7 @@ def build_elf(args):
             extra.append(('firmware', '1'))
         extra += [('uses', p) for p in args.uses]
         extra += title_records(args.title, 'module')
+        extra += [('extension', ext) for ext in args.extension]
         if args.hidden:
             extra.append(('hidden', '1'))
         extra_bin = b''.join(f'{k}={v}\0'.encode() for k, v in extra)
@@ -589,6 +598,8 @@ def show(module, indent):
             print(f'{indent}{key}: {man[key]}')
     for key, value in titles_of(man):
         print(f'{indent}{key}: {value}')
+    for ext in man['extension']:
+        print(f'{indent}extension: {ext}')
     for p, v in man['requires']:
         print(f'{indent}requires: {p}' + (f' >= {v}' if v else ''))
     for p in man['uses']:
@@ -711,6 +722,7 @@ def main(argv=None):
                     help="FW89's own package: may import the firmware-only names (D131)")
     sp.add_argument('--no-reloc-check', action='store_true', help=argparse.SUPPRESS)
     sp.add_argument('--title', help='the friendly name shown on the phone, in English')
+    sp.add_argument('--extension', action='append', default=[], help='file extension without dot')
     sp.add_argument('--hidden', action='store_true', help="a UI app that the Apps menu doesn't list")
     sp.add_argument('inputs', nargs='+', type=Path)
     sp = sub.add_parser('pkg')

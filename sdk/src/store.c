@@ -44,6 +44,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <syslog.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -1527,6 +1528,28 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .flasher_only = store_of(m) == &g_s && flasher_only(m->addr)};
 	unlock();
 	return m ? 0 : -ENOENT;
+}
+
+bool fw89_store_handler(const char *ext, char *name, size_t len) {
+	if (!*ext || strlen(ext) > 31 || !enter())
+		return false;
+	const struct appstore_module *m, *best = NULL;
+	for (unsigned i = 0; any() && (m = any_at(i)); i++) {
+		if (m->kind != FW89_MODULE_UI || m->state != APPSTORE_READY ||
+		        (best && strcmp(m->name, best->name) >= 0))
+			continue;
+		const char *decl;
+		for (unsigned k = 0; (decl = appstore_manifest(m, "extension", k)); k++)
+			if (!strcasecmp(decl, ext)) {
+				best = m;
+				break;
+			}
+	}
+	bool found = best && strlen(best->name) < len;
+	if (found)
+		strcpy(name, best->name);
+	unlock();
+	return found;
 }
 
 bool fw89_store_has(const char *name) {
@@ -3306,6 +3329,13 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 	(void)index;
 	(void)out;
 	return -ENOENT;
+}
+
+bool fw89_store_handler(const char *ext, char *name, size_t len) {
+	(void)ext;
+	(void)name;
+	(void)len;
+	return false;
 }
 
 bool fw89_store_has(const char *name) {

@@ -100,7 +100,8 @@ void fw89_app_close(fw89_app *app);
  */
 int fw89_app_start(const char *id, const char *arg);
 /*
- * Opens a file in the app for its type, as Files does: a song plays in Music, documents and
+ * Opens a file as Files does. A UI app declaring FW89_FILE_EXTENSION receives the path first.
+ * Otherwise a song plays in Music, documents and
  * archives, videos and pictures go to their viewers and anything else to the text and hex viewer.
  * Back from there returns to the calling app. Never runs or installs anything: -ENOTSUP for
  * FW89_FILE_PROGRAM (fw89/fs.h) and what is in /app/bin, which the user opens in Files.
