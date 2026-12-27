@@ -71,9 +71,10 @@ def exercise(name, flash, phone):
             for fault, how in FAULTS.items():
                 for key, value in how.items():
                     setattr(chip, key, value)
-                before = chip.resets
+                before = con.text().count('bt: reset released')
                 bt(con, name, 'on', r'bt: state error error -\d+')
-                require(chip.resets - before == 5, f'{fault}: {chip.resets - before} tries')
+                tries = con.text().count('bt: reset released') - before
+                require(tries == 5, f'{fault}: {tries} tries')
                 for key, value in how.items():
                     setattr(chip, key, type(value)())
                 bt(con, name, 'on', r'bt: state ready error 0')

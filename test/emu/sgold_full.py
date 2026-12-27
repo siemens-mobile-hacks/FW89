@@ -88,13 +88,16 @@ def check_ram_clock(log, trace):
     # Later BUSCON4 writes are the NOR driver lifting write protection for one store.
     bus = [(a, v, pc) for i, (a, v, pc) in enumerate(writes[start:], start)
            if (a in addresses or a.startswith('F45000A')) and (a != 'F00000E0' or i == start)]
-    # SDRMREF0's 0A00 are status bits, written back as they were read. The card's probes set
-    # CGU_CON2 again to what it is, as often as the run is long.
+    # SDRMREF0's 0A00 are status bits, written back as they were read. CGU_CON2's bit 24 is CLK32,
+    # which the card's bridge switches whenever it wakes and sleeps (doc/hw/sgold-s66-card.md
+    # facts 39-40).
     def settled(seq):
         out, last = [], {}
         for addr, val in seq:
             if addr == 'F0000040':
                 val = f'{int(val, 16) & ~0xA00:08X}'
+            if addr == 'F45000AC':
+                val = f'{int(val, 16) & ~(1 << 24):08X}'
             if addr != 'F45000AC' or last.get(addr) != val:
                 out.append((addr, val))
             last[addr] = val
@@ -111,14 +114,11 @@ def check_ram_clock(log, trace):
                 ('F45000AC', '2000C102'), ('F45000AC', '2000C122'),
                 ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
                 ('F0000040', '00000E06'), ('F0000040', '00000A06')]
-    # The bridge's CLKI (CLK32K_EN, bit 24): the display's bridge reset, then the card init
-    # (doc/hw/sgold-s66-card.md facts 39-40). It stays on through the speed settings.
-    clk32 = [('F45000AC', '2100E122')] * 2
     settings = [('F45000AC', value) for value in ('2100F122', '2100F322', '2100F122', '2100E122')]
     enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
     leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
     require(settled((a, v) for a, v, _ in bus) ==
-            settled(expected + clk32 + enter + leave + settings) and
+            settled(expected + enter + leave + settings) and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 
