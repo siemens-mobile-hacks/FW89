@@ -223,6 +223,7 @@ def main():
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: wake-ups')
+    sys.exit(1 if failures else 0)
 
 
 if __name__ == '__main__':

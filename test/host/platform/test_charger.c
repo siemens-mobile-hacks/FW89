@@ -14,6 +14,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <hal/charge_tick.h>
 #include <hal/i2c.h>
 #include <hal/keypad.h>
 #include <hal/os.h>
@@ -642,6 +643,31 @@ static void test_pulse(void) {
 	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x2C) == 0);
 }
 
+static uint32_t since_off(void) {
+	struct hal_charge_pulse_state st;
+	hal_charge_pulse_state(&st);
+	return st.level ? 0 : st.since_off;
+}
+
+/* The tick knows when a steady current ends, so that no reading under it passes for a rested one. */
+static void test_rest_after_steady(void) {
+	CHECK_INT(power_tick_start(), 0);
+	power_charge_request(0, NULL);
+	fake_charge_tick(1000);
+	CHECK(since_off() >= 990);
+	CHECK_INT(power_charge_request(400, NULL), 0);
+	fake_charge_tick(50);
+	CHECK_INT(since_off(), 0);
+	CHECK_INT(charge_uc, 1);
+	CHECK_INT(power_charge_request(0, NULL), 0);
+	CHECK_INT(charge_uc, 0);
+	fake_charge_tick(3);
+	CHECK_INT(since_off(), 3);
+	power_charge_request(0, NULL);
+	fake_charge_tick(1);
+	CHECK_INT(since_off(), 4);
+}
+
 static void test_end(void) {
 	unsigned int code;
 
@@ -756,6 +782,7 @@ int main(int argc, char **argv) {
 	test_request();
 	test_pulse();
 	test_unplug_race();
+	test_rest_after_steady();
 	test_end();
 	return check_result("test_charger");
 }

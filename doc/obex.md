@@ -113,7 +113,7 @@ faster speeds than any stock firmware has. Stock facts: [hw/usart-speed.md](hw/u
 | `AT^SQWE=0` from mode 2 (after start or a cable change) | autobauding again | 115200 |
 | `AT^SQWE=0` from mode 0 (after `+++`) | keeps the speed | same |
 | `+++` out of OBEX | autobauding, `^SQWE: 0` | 115200, `^SQWE: 0` |
-| The cable out and in | autobauding, `^SQWE: 2` | 115200, `^SQWE: 2` (SGOLD2 images; the SGOLD images read no accessory lines yet, [sgold-parity.md](sgold-parity.md) P12) |
+| The cable out and in | autobauding, `^SQWE: 2` | 115200, `^SQWE: 2` |
 | A restart | autobauding: the speed isn't kept | 115200 |
 | Input that makes no sense at the new speed | stays at that speed, deaf, until the cable is replugged or the phone restarts | 115200 within 3 s, `+IPR: 0` |
 | BFB speed frame `C0 <decimal> <check>`, in BFB mode | none: `AT^SBFB=1` is BFC mode on the stock | a code within 1 % of a listed speed (node-sie-serial sends 230000 and 460000): `CC` and the request repeated, then that speed; else `CF` |
@@ -177,10 +177,11 @@ tests/hw scripts on the emulator: FW89 EL71 23.3 / 23.1 s at 115200, 3.4 / 3.1 s
 | Data | /data | always |
 | Cache | /cache | mounted |
 | Config | /config | mounted |
-| MMCard | /card | a card is mounted (storaged) |
 | Apps | /app, read-only: bin and lib, the installed programs (.elf) and libraries (.so); packages, every installed package as a .pkg89 that installs again; share, the packages' files | the apps area is mounted |
+| MMCard | /card | a card is mounted (storaged) |
 
-The stock lists Cache, Config and Data always, and MMCard last when a card is in. Root entries
+The root lists them in this order ([the drives' order](ui/README.md#drives)); clients go by the names. The
+stock lists Cache, Config and Data always, and MMCard last when a card is in. Root entries
 are `modified="19970101T000000" user-perm="W"` with `group-perm="W"` (MMCard: `"RW"`). Folders
 below are `user-perm="RWD" group-perm=""`, files `RWD` (read-only files `RD`) with `group-perm=""`,
 on the card `"R"`. Times are the phone's local time. Lines end in CR LF, entries in `" />`.
@@ -268,7 +269,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 
 | | Stock EL71v45 / S75v40 | FW89 |
 |---|---|---|
-| Root folders | Cache, Config, Data (MMCard with a card) | the same, and Apps |
+| Root folders | Cache, Config, Data (MMCard with a card) | Data, Cache, Config, Apps (MMCard with a card) |
 | Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | `statfs` of /data in KiB |
 | Push speed, emulator | 10.9 KB/s | 11.1 KB/s |
 | After a speed the cable can't carry | deaf until a cable change or a restart | 115200 again within 3 s |

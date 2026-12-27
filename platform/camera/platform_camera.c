@@ -31,6 +31,9 @@ const uint16_t camera_zooms[CAMERA_ZOOMS] = {1280, 1120, 960, 800, 640, 480, 320
 /* From the light coming on to the capture: the exposure control follows it. */
 #define FLASH_SETTLE_US 400000u
 
+/* Longer than a screen change's animation. */
+#define DRAWN_WAIT_MS 500u
+
 /* A centred part of the sensor. */
 struct field {
 	unsigned w, h;
@@ -48,11 +51,12 @@ static uint8_t *preview, *preview_more[2];
 static struct siecamera_stream stream;
 static struct siecamera_geometry pending; /* of siecamera's pending single frame */
 static struct {
-	struct field field;
+	struct field whole, field; /* before and after the zoom */
 	struct siecamera_mode mode;
 } aim;
 static unsigned zoom_step;
-static unsigned seen_luma; /* the last viewfinder frame's mean */
+static unsigned frame_zoom; /* the step of the frame lent last: a recording's may be older */
+static unsigned seen_luma;  /* the last viewfinder frame's mean */
 static struct camera_video_stats stats;
 
 static void enter(void) {
@@ -91,6 +95,7 @@ static struct field zoomed(const struct field *whole, unsigned zoom) {
 
 /* The viewfinder on f's part at a zoom step, in the frame shape nearest to it. */
 static void aim_at(const struct field *f, unsigned zoom) {
+	aim.whole = *f;
 	aim.field = zoomed(f, zoom);
 	zoom_step = zoom;
 	if (bridge())
@@ -134,6 +139,15 @@ static struct siecamera_area area_in(const struct field *f, const struct siecame
 	        (uint16_t)h, (uint16_t)width, (uint16_t)height};
 }
 
+#if FW89_IMAGE_HAS_S75
+/* The display's bus for the bridge, which shares it, once the screen is drawn whole. */
+static int bridge_bus(void) {
+	for (unsigned ms = 0; display_drawing() && !aborted && ms < DRAWN_WAIT_MS; ms += 2)
+		hal_msleep(2);
+	return display_bus_acquire();
+}
+#endif
+
 static int session_up(void) {
 	camera = hal_camera();
 	if (!camera)
@@ -141,7 +155,8 @@ static int session_up(void) {
 	int ret;
 #if FW89_IMAGE_HAS_S75
 	if (fw89_board_is(FW89_PHONE_S75)) {
-		ret = display_bus_acquire();
+		aborted = false;
+		ret = bridge_bus();
 		if (ret)
 			return ret;
 		ret = hal_camera_bridge_open(camera);
@@ -232,7 +247,7 @@ static int capture(const struct siecamera_geometry *g, uint8_t **frame, bool ski
 #if FW89_IMAGE_HAS_S75
 	if (fw89_board_is(FW89_PHONE_S75)) {
 		*frame = buf;
-		int rc = display_bus_acquire();
+		int rc = bridge_bus();
 		if (rc)
 			return rc;
 		rc = hal_camera_bridge_capture(camera, g, buf, &aborted);
@@ -350,8 +365,11 @@ static int show(const struct siecamera_area *a, uint16_t *rgb) {
 }
 
 /* The next preview frame and when the CIF ended it: from the stream, or the single frame the CIF
-   has been writing since the last call (then the next one starts in the other buffer). */
-static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, uint64_t *ended) {
+   has been writing since the last call (then the next one starts in the other buffer). For a
+   recording g becomes the frame's, still the old one just after a zoom step; else frames of the
+   old one are skipped. */
+static int preview_capture(
+        struct siecamera_geometry *g, bool recording, uint8_t **frame, uint64_t *ended) {
 #if FW89_IMAGE_HAS_S75
 	if (fw89_board_is(FW89_PHONE_S75)) {
 		*frame = preview;
@@ -365,7 +383,8 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 	if (changed < 0)
 		hal_log(HAL_LOG_WARN, "camera: video timing failed %d", changed);
 	bool mixed = changed > 0;
-	bool moved = camera->stream && !siecamera_same_geometry(&stream.g, g);
+	bool moved = camera->stream && !siecamera_same_geometry(&stream.g, g) &&
+	             siecamera_stream_change(camera, g);
 	if ((moved || !camera->stream) && preview_more[1]) {
 		uint8_t *const bufs[SIECAMERA_STREAM_BUFFERS] = {preview, preview_more[0], preview_more[1]};
 		int ret = siecamera_stream_start(camera, &stream, g, bufs);
@@ -376,9 +395,13 @@ static int preview_capture(const struct siecamera_geometry *g, uint8_t **frame, 
 		int ret = siecamera_stream_take(camera, &aborted, frame, ended);
 		if (!ret && mixed)
 			ret = siecamera_stream_take(camera, &aborted, frame, ended);
+		while (!ret && !recording && !siecamera_same_geometry(&stream.of[stream.held], g))
+			ret = siecamera_stream_take(camera, &aborted, frame, ended);
 		/* After an error or an abort the next call starts again. */
 		if (ret)
 			siecamera_stream_stop(camera);
+		else
+			*g = stream.of[stream.held];
 		return ret;
 	}
 	int ret = 0;
@@ -420,7 +443,7 @@ static int lend_video(const struct siecamera_geometry *g, const struct field *f,
 	struct zoomer z = {area_in(f, g, frame, width, height), NULL};
 	struct siecamera_scale *s = NULL;
 	int ret = 0;
-	if (g->crop_w != camera_zooms[zoom_step]) {
+	if (g->crop_w != camera_zooms[frame_zoom]) {
 		/* The S75's sensor frame is always the whole one. */
 		ret = zoomer_init(&z);
 		t = (struct timed){zoom_pair, &z, 0};
@@ -446,16 +469,25 @@ static int preview_frame(unsigned width, unsigned height, camera_picture_fn fn, 
 	uint64_t start = hal_time_us(), ended = 0;
 	int ret = preview_buffers();
 	if (!ret)
-		ret = preview_capture(&g, &frame, &ended);
+		ret = preview_capture(&g, fn, &frame, &ended);
 	uint64_t captured = hal_time_us();
+	/* The CIF ends a smaller part of the sensor earlier; its middle row is always the same. */
+	uint32_t half =
+	        camera->stream ? camera->frame_us * g.crop_h / (2u * camera->sensor->height) : 0;
 	stats = (struct camera_video_stats){(uint32_t)(captured - start), 0, 0,
-	        (uint32_t)(captured - ended), camera->stream ? stream.shortest_us : 0,
+	        (uint32_t)(captured - ended) + half, camera->stream ? stream.shortest_us : 0,
 	        camera->frame_us};
+	frame_zoom = zoom_step;
+	/* A video's crop is as wide as its step. */
+	for (unsigned i = 0; fn && !bridge() && i < CAMERA_ZOOMS; i++)
+		if (camera_zooms[i] == g.crop_w)
+			frame_zoom = i;
+	struct field f = zoomed(&aim.whole, frame_zoom);
 	if (!ret && fn)
-		ret = lend_video(&g, &aim.field, frame, width, height, fn, ctx);
+		ret = lend_video(&g, &f, frame, width, height, fn, ctx);
 	if (!ret && screen && screen->rgb) {
 		uint64_t at = hal_time_us();
-		struct siecamera_area a = area_in(&aim.field, &g, frame, screen->width, screen->height);
+		struct siecamera_area a = area_in(&f, &g, frame, screen->width, screen->height);
 		ret = show(&a, screen->rgb);
 		stats.preview_us = (uint32_t)(hal_time_us() - at);
 	}
@@ -464,6 +496,10 @@ static int preview_frame(unsigned width, unsigned height, camera_picture_fn fn, 
 
 uint32_t camera_frame_age_us(void) {
 	return stats.age_us;
+}
+
+unsigned camera_frame_zoom(void) {
+	return frame_zoom;
 }
 
 void camera_video_stats(struct camera_video_stats *out) {
@@ -570,7 +606,7 @@ static bool light_up(enum camera_flash flash) {
 	ret = preview_buffers();
 	while (!ret && hal_time_us() - start < FLASH_SETTLE_US) {
 		uint8_t *frame = NULL;
-		ret = preview_capture(&g, &frame, &ended);
+		ret = preview_capture(&g, false, &frame, &ended);
 	}
 	return true;
 }
@@ -634,6 +670,54 @@ int camera_picture(
 	}
 	hal_mutex_unlock(&lock);
 	return ret;
+}
+
+int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
+        const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx) {
+#if FW89_IMAGE_HAS_S75
+	/* Once is enough to know that a phone's encoder doesn't do. */
+	static bool useless;
+	/* The bridge encodes whole sensor frames only. */
+	if (!bridge() || size || zoom || useless)
+		return -ENOTSUP;
+	const struct camera_size *s = &camera_sizes[size];
+	enter();
+	int ret = -EINVAL;
+	if (users) {
+		struct siecamera_geometry g;
+		geometry(&siecamera_modes[s->mode], &g);
+		uint8_t *data = NULL;
+		size_t n = 0;
+		bool lit = light_up(flash);
+		uint64_t start = hal_time_us();
+		ret = bridge_bus();
+		if (!ret) {
+			ret = hal_camera_bridge_jpeg(camera, &g, reciprocals, &data, &n, &aborted);
+			display_bus_release();
+		}
+		uint64_t captured = hal_time_us();
+		if (lit)
+			light_out();
+		useless = ret == -ENOTSUP;
+		if (!ret) {
+			ret = fn(ctx, s->width, s->height, data, n);
+			hal_dma_free(data);
+			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",
+			        s->width, s->height, (unsigned long)((captured - start) / 1000),
+			        (unsigned long)((hal_time_us() - captured) / 1000), ret);
+		}
+	}
+	hal_mutex_unlock(&lock);
+	return ret;
+#else
+	(void)size;
+	(void)zoom;
+	(void)flash;
+	(void)reciprocals;
+	(void)fn;
+	(void)ctx;
+	return -ENOTSUP;
+#endif
 }
 
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {

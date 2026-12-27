@@ -21,7 +21,7 @@ The S66 maps this device at A0000000. Do not enter these offsets as CPU addresse
 | Contents | File range | Treatment |
 |---|---|---|
 | Stock bootcore | 000000–020000 | Never write |
-| FW89 startup | 080000–0A0000 | One 128 KiB sector |
+| FW89's Start | 080000–0A0000 | One 128 KiB sector, the same in every build ([sgold-start.md](sgold-start.md)) |
 | EEFULL | 220000–260000 | Never write either sector |
 | FFS_B, cache | 260000–2E0000 | 4 sectors, 512 KiB |
 | FFS_C, configuration | 2E0000–4E0000 | 16 sectors, 2 MiB |
@@ -70,9 +70,9 @@ sector (17E0000) if the stock has bytes there. The Flasher tool copies untouched
 partial sector. Validate the stock table at 83A458–83A9BF, both runs of the 89-block Data volume,
 cache, config, bootcore and both EEPROM areas byte for byte before the first boot.
 
-Program and verify the body before switching
-the startup sector. This ordering does not guarantee a bootable intermediate
-state. An interruption can require the independent cable recovery path.
+Program and verify the body before the startup sector at the first install. The stock doesn't start in
+between, but its service hook still answers a cable loader ([hw/uart-boot.md](hw/uart-boot.md) fact 32).
+Later versions leave the startup sector as it is.
 On cold boot check image integrity, board ID, display and keypad. Check that
 /data, /cache and /config mount with the expected counts and no unexpected
 repairs. Save, reopen and delete a temporary test file on each volume. Reboot
@@ -115,7 +115,7 @@ volume signature. An interrupted format can leave the layout incomplete.
 ### What stays out of the disk
 
 * Bootcore, startup, EEFULL and EELITE take five sectors in total.
-  The startup stub transfers control to the body before storage starts.
+  The Start checks the body and jumps to it before storage starts.
 * The three 2 MiB banks from 800000 to E00000 contain the partition tables
   and the firmware executing directly from NOR. Even the unused gap before
   the tables and any space at the end of the body share banks with running

@@ -127,7 +127,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 # platform/sim, the SIM card's protocol on hal/sim, for the sim suite, with the governor it asks
 # for the clock (platform/cpu): the platform sources of the bare build, compiled with the platform
 # headers instead of the registers.
-platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c
+platform_src=("$gsm"/platform/sim/{card,pps,sim_info}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c
 	platform/gsm/siegsm_{os,cpu,simhw}.c platform/accessory/accessory.c)
 platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/include" -Ithird_party/sieeeprom/include)
 # The Layer 1 suite replaces the PCM player, which normally dispatches its DSP commands.

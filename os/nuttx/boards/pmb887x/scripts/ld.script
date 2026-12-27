@@ -7,6 +7,8 @@
  *   0x100 bytes are only reserved: fw89img mkimage writes the trampoline, the 0x38 pointer,
  *   "CJKT" and the FW89 header there. hal/src/boot/head.S's __start is at 0xA0080110 in flash
  *   images, after the bootcore's service header at 0x100, and at 0x100 in RAM-boot images.
+ *   The SGOLD phones' full image is a body at 0xA0840000, with __start at 0x100 too: the sector at
+ *   0xA0080000 is the Start piece, which no build of this file makes (doc/sgold-start.md).
  * - SRAM: the L1 page table (16 KiB aligned), the vector page, the coarse tables, .ramfunc
  *   (copied by hal_boot_early()), .sram_noinit, and the boot stack at the top.
  * - .data, .bss, the idle stack (CONFIG_IDLETHREAD_STACKSIZE after .bss) and the heap in SDRAM.
@@ -122,7 +124,6 @@ MEMORY
 {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
 	/* XIP must end before the first writable bank at A0E00000 (S66). */
-	boot (rx) : ORIGIN = 0xA0080000, LENGTH = 0x20000
 	flash (rx) : ORIGIN = 0xA0840000, LENGTH = 0x5C0000
 #else
 	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0x00F00000
@@ -149,7 +150,7 @@ MEMORY
 
 OUTPUT_ARCH(arm)
 ENTRY(__start)
-#ifndef CONFIG_FW89_RAMBOOT
+#if !defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_FULL)
 EXTERN(fw89_bootsvc)
 #endif
 
@@ -158,11 +159,11 @@ BOOT_STACK_SIZE = 8K;
 SECTIONS
 {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
-	.entry : {
-		SGOLD_BOOTSVC
-	} > boot
 	.text : {
 		_stext = ABSOLUTE(.);
+		. = 0x100;
+		KEEP(*(.head))
+		*(.fw89.build)
 #elif !defined(CONFIG_FW89_RAMBOOT)
 	.text : {
 		_stext = ABSOLUTE(.);
@@ -248,11 +249,7 @@ SECTIONS
 		*(.gnu.linkonce.r.*)
 		_etext = ABSOLUTE(.);
 	} > IMAGE
-#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
-	_fw89_header = ADDR(.entry);
-#else
 	_fw89_header = ADDR(.text);
-#endif
 
 #if defined(CONFIG_FW89_RAMBOOT) && !defined(CONFIG_PMB887X_SGOLD_DIAG)
 	.locked : ALIGN(32) {

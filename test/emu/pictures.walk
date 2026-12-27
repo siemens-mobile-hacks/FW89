@@ -8,7 +8,7 @@ status batt=100 charging=0
 key center
 key 0                           # Files (the 3x4 launcher, ccc199be)
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center                      # the card: Camera, Other, Pictures, Web
 key down
 key down
@@ -37,6 +37,12 @@ key left                        # dots.png, over white
 @settled
 @state dots.png 1/4 PNG
 shot dots
+key hash                        # full screen: decoded again for it
+@settled
+@state full 1
+shot dots-full
+key hash
+@settled
 key 5
 expect pictures/picture-info
 shot info

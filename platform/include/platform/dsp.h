@@ -190,6 +190,8 @@ const char *dsp_restart_reason_name(enum dsp_restart_reason why);
 /* Debug images: the DSP stops answering (interrupts off in a loop in its idle loop), for the
    recovery's test. */
 int dsp_debug_hang(void);
+/* Debug images on SGOLD: FW89's PCM recorder gives no frame, for the fallback's test. */
+void dsp_debug_mic_mute(bool on);
 /*
  * Before dsp_init(): gates the clock of the DSP nobody booted, the stock's idle state
  * (doc/hw/dsp-boot.md fact 13), for charge-only mode. dsp_init() clocks it again. -EBUSY once
@@ -307,8 +309,10 @@ struct dsp_mic_stats { /* of the current or last recording */
 /* AUDIO_HEADSET: the plugged headset's microphone, else the phone's own. */
 int dsp_mic_start(unsigned int rate, enum audio_output input);
 int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms);
-/* SGOLD instead, whose DSP records AMR only (platform/dsp/sgold_mic.c), at DSP_MIC_NARROW: one frame of
- * 20 ms, its bytes as in an .amr file from the header on. The number of words or an error as above. */
+/* SGOLD, whose PCM recorder is a routine of FW89's own in the DSP (platform/dsp/sgold_mic.c), has the mask
+ * ROM's AMR recorder too: dsp_mic_start(DSP_MIC_AMR), then one frame of 20 ms of 8 kHz sound at a time, its
+ * bytes as in an .amr file from the header on. The number of words or an error as above. */
+#define DSP_MIC_AMR         1u
 #define DSP_MIC_AMR_WORDS   17u
 #define DSP_MIC_AMR_SAMPLES 160u
 int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms);

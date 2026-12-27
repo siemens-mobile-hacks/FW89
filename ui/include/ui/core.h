@@ -20,12 +20,15 @@
 #else
 #define UI_SHELL_ONLY 0
 #endif
-/* The SGOLD phones have no GSM and no restart in FW89 yet (doc/sgold-parity.md). */
-#if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL)
-#define UI_HAS_GSM     0
+/* The SGOLD phones have no GSM and no restart from a RAM boot (FW89_NO_PHONE is CMakeLists.txt's). */
+#ifdef FW89_NO_PHONE
+#define UI_HAS_GSM 0
+#else
+#define UI_HAS_GSM 1
+#endif
+#if defined(FW89_SGOLD_SHELL) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
 #define UI_HAS_RESTART 0
 #else
-#define UI_HAS_GSM     1
 #define UI_HAS_RESTART 1
 #endif
 
@@ -119,6 +122,8 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
 /* The most pixels an icon takes: a pack's can be larger than the status bar's own. */
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
+/* Whether ui_icon() would draw a pack's picture for it. */
+bool ui_icon_in_pack(unsigned icon, enum ui_icon_size size);
 /* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the
    caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
    program's target id: its own icon, once it is read. A single-colour picture has the object's text
@@ -214,6 +219,7 @@ struct ui_status {
 	struct ui_zone zone;
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
+	uint8_t battery_percent; /* enum fw89_battery_percent (fw89/settings.h) */
 	bool message;         /* one came since Messages was last in front */
 	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
 };
@@ -468,6 +474,8 @@ int ui_relink_test(void);
 
 /* App ID of the image, as its package's definition while that runs, or NULL. */
 const struct fw89_app_def *ui_image_app(const char *id);
+/* The page that app ID has become, or NULL. */
+const struct fw89_settings_page *ui_moved_app(const char *id);
 /* NULL past the last. */
 const struct fw89_app_def *ui_image_app_at(unsigned index);
 /* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app

@@ -4,9 +4,9 @@
 
   update.py --image fw89-sgold-132x176.img --version V [--name FW89] [--description TEXT] -o OUT.upd89
 
-The image's two windows lie at the same offsets on every flash layout and hold the same bytes, so
-the file names every layout FW89 can write and has no part of any layout's apps area; the packages
-come in a .pkg89. The gap between the windows, which holds the stock's data, is not in the file.
+The Start piece and the firmware lie at the same offsets on every flash layout and hold the same bytes,
+so the file names every layout FW89 can write and has no part of any layout's apps area; the packages
+come in a .pkg89. The updater leaves a Start alone that is already in the phone.
 """
 import argparse
 import sys
@@ -24,7 +24,7 @@ def layouts():
 
 
 def parts(image):
-    """(offset, bytes) of the image's windows; the gap must be erased bytes (validate_image)."""
+    """(offset, bytes) of the Start piece and the firmware."""
     full.validate_image(image)
     return [(full.START, image[:full.BOOT_END - full.START]), (full.BODY, image[full.BODY - full.START:])]
 

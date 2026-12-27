@@ -64,8 +64,12 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 int dsp_init(void) {
 	return 0;
 }
+static bool recording;
 bool sgold_ima_running(void) {
 	return sound;
+}
+bool sgold_mic_running(void) {
+	return recording;
 }
 bool dsp_midi_running(void) {
 	return false;
@@ -96,6 +100,10 @@ int main(void) {
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
 	CHECK_INT(signals, 0);
 	sound = false;
+	recording = true;
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
+	CHECK_INT(signals, 0);
+	recording = false;
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
 	CHECK_INT(signals, 1);
 

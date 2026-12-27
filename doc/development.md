@@ -509,10 +509,11 @@ supported phones.
   address, then the apps file, so one write at 0x80000 reflashes a phone from any older flash map.
   For an update without a cable it writes the core as `FW89-<revision>_<PHONES>.upd89` and every
   default package as one `FW89-<revision>_<PHONES>_Apps.pkg89`.
-  The S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`)
-  and its default packages, `FW89-<revision>_S66_Apps.pkg89` and `…_S66_Java.pkg89`, two files so
+  The SGOLD phones share one set ([sgold-install.md](sgold-install.md)): `FW89-<revision>_SGOLD_Firmware_From_0084.bin`,
+  the apps file for layout A, `FW89_SGOLD_Start-1_From_0008.bin`, which is the same in every build,
+  and the default packages, `FW89-<revision>_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, two files so
   that Java can be left out. FFmpeg is in neither: a running S66 lacks the
-  1.8 MB in one piece that its install takes, so it comes with the install files only. The S66 gets no
+  1.8 MB in one piece that its install takes, so it comes with the install files only. There is no
   Full file. `FW89-<revision>_SGOLD.upd89` is the core for every SGOLD phone
   ([updates.md](updates.md#sgold)).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).

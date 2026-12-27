@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The files of speed dial and the main menu's layout (ui/sdk/speed.c, menu_store.c,
+/* The files of speed dial, the main menu's layout and the softkeys (ui/sdk/speed.c, menu_store.c,
    target_file.c). Usage: test_target DIR */
 #include <errno.h>
 #include <fcntl.h>
@@ -138,14 +138,22 @@ static int set(unsigned place, const char *id, const char *name) {
 	return menu_store_set(&(struct menu_change){place, id, name}, 1);
 }
 
+static int reset_menu(void) {
+	return menu_store_reset(0, FW89_MENU_PLACES);
+}
+
+static int reset_softkeys(void) {
+	return menu_store_reset(FW89_PLACE_SOFT_LEFT, FW89_PLACES - FW89_PLACE_SOFT_LEFT);
+}
+
 static void menu(void) {
 	const char *id, *name;
 	bool own;
 
 	CHECK(place_is(0, "app:contacts", false) && place_is(8, "", false));
-	CHECK(place_is(FW89_MENU_OTHER, "", false) && place_is(FW89_MENU_PLACES, "", false));
+	CHECK(place_is(FW89_MENU_OTHER, "", false) && place_is(FW89_PLACES, "", false));
 	CHECK(set(FW89_MENU_OTHER, "app:music", "") == -EINVAL);
-	CHECK(set(FW89_MENU_PLACES, "app:music", "") == -EINVAL);
+	CHECK(set(FW89_PLACES, "app:music", "") == -EINVAL);
 	CHECK(set(1, "tel:112", "") == -EINVAL);
 	CHECK(size_of("mainmenu.layout") < 0);
 
@@ -181,9 +189,50 @@ static void menu(void) {
 		CHECK(!chmod(dir, 0700));
 	}
 
-	CHECK(!menu_store_reset() && place_is(2, "app:agave", false));
-	CHECK(size_of("mainmenu.layout") < 0 && !menu_store_reset());
+	CHECK(!reset_menu() && place_is(2, "app:agave", false));
+	CHECK(size_of("mainmenu.layout") < 0 && !reset_menu());
 	menu_store_forget();
+}
+
+/* The softkeys share the menu's file, and each is reset without the other. */
+static void softkeys(void) {
+	enum { LEFT = FW89_PLACE_SOFT_LEFT, RIGHT = FW89_PLACE_SOFT_RIGHT };
+	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
+	CHECK(set(LEFT, "tel:112", "") == -EINVAL && size_of("mainmenu.layout") < 0);
+
+	CHECK(!set(LEFT, "java:/data/Java/duel.jar", "Duel") && !set(RIGHT, "", ""));
+	CHECK(!set(8, "app:alarm", "Alarm clock"));
+	menu_store_forget(); /* a restart */
+	CHECK(place_is(LEFT, "java:/data/Java/duel.jar", true) && place_is(RIGHT, "", true));
+	CHECK(place_is(8, "app:alarm", true));
+
+	CHECK(!reset_menu());
+	menu_store_forget();
+	CHECK(place_is(8, "", false) && place_is(LEFT, "java:/data/Java/duel.jar", true));
+	CHECK(!set(8, "app:alarm", "Alarm clock") && !reset_softkeys());
+	menu_store_forget();
+	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
+	CHECK(place_is(8, "app:alarm", true) && !reset_menu() && size_of("mainmenu.layout") < 0);
+
+	write_file("mainmenu.layout", "FWT1damaged", 11);
+	menu_store_forget();
+	CHECK(place_is(LEFT, "app:music", false) && place_is(RIGHT, "app:files", false));
+	CHECK(!set(LEFT, "set:sound", "Sound"));
+	menu_store_forget();
+	CHECK(place_is(LEFT, "set:sound", true));
+	CHECK(!menu_store_reset(0, FW89_PLACES) && size_of("mainmenu.layout") < 0);
+	menu_store_forget();
+}
+
+/* Reading at every start leaves a drive without FW89's folder as it is. */
+static void no_folder(void) {
+	char none[sizeof(dir) + 8];
+	struct stat st;
+	snprintf(none, sizeof(none), "%s/none", dir);
+	sdk_port_set_dirs(none, none);
+	CHECK(place_is(FW89_PLACE_SOFT_LEFT, "app:music", false) && stat(none, &st));
+	menu_store_forget();
+	sdk_port_set_dirs(dir, dir);
 }
 
 int main(int argc, char *argv[]) {
@@ -198,6 +247,8 @@ int main(int argc, char *argv[]) {
 		unlink(in(files[i]));
 	speed();
 	menu();
+	softkeys();
+	no_folder();
 	printf("%s test_target\n", failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;
 }

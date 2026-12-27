@@ -99,6 +99,17 @@ static int encode_still(
 	free(work);
 	return ret;
 }
+
+static int wrap_still(
+        void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n) {
+	const struct still *s = ctx;
+	void *work = malloc(enc_jpeg_wrap_work());
+	int fd = s->fd, ret = !work ? -ENOMEM
+	                            : enc_jpeg_wrap(width, height, s->quality, &s->exif, data, n,
+	                                      write_fd, &fd, work);
+	free(work);
+	return ret;
+}
 #endif
 
 int fw89_camera_open(void) {
@@ -190,8 +201,14 @@ int fw89_camera_shoot(unsigned index, unsigned zoom, enum fw89_camera_flash flas
 	if (format > FW89_CAMERA_BMP || flash > FW89_CAMERA_FLASH_AUTO || quality < 1 || quality > 100)
 		return -EINVAL;
 	struct still s = {.format = format, .quality = quality, .fd = fd};
-	if (format == FW89_CAMERA_JPEG)
+	if (format == FW89_CAMERA_JPEG) {
 		still_exif(&s);
+		uint8_t reciprocals[128];
+		enc_jpeg_reciprocals(quality, reciprocals);
+		int ret = camera_jpeg(index, zoom, (enum camera_flash)flash, reciprocals, wrap_still, &s);
+		if (ret != -ENOTSUP)
+			return ret;
+	}
 	return camera_picture(index, zoom, (enum camera_flash)flash, encode_still, &s);
 #else
 	(void)index;
@@ -235,7 +252,7 @@ static const uint16_t video_sizes[][4] = {{176, 144, 8, 80}, {320, 240, 6, 80}};
 static struct {
 	bool on, test, avi, kept; /* kept: a part of it is on the card for certain */
 	int fd, error, sound;
-	unsigned size;
+	unsigned size, zoom; /* zoom: the last picture's */
 	void *work;
 	void *fast; /* the MPEG-4 encoder's (platform/fastmem.h), NULL: none */
 	struct enc_rec *r;
@@ -313,10 +330,14 @@ static int sync_fragments(void) {
 static int encode_frame(
         void *ctx, unsigned width, unsigned height, camera_pair_fn pair, void *pair_ctx) {
 	(void)ctx;
-	/* The picture's time is when the CIF ended it (the camera writes ahead of the coding). */
+	/* The picture's time is when the sensor gave its middle (the camera writes ahead of the
+	   coding). Coded on its own at a zoom step: see enc_rec_cut. */
 	uint64_t t = mono_us() - camera_frame_age_us();
 	struct enc_picture im = {width, height, pair, pair_ctx};
 	rec.last_us = t;
+	if (camera_frame_zoom() != rec.zoom)
+		enc_rec_cut(rec.r);
+	rec.zoom = camera_frame_zoom();
 	return enc_rec_picture(rec.r, &im, t);
 }
 

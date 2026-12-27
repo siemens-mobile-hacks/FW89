@@ -275,20 +275,17 @@ expect home
 
 # Send message from a contact while a draft is there: it is asked about first.
 key 9:long
-expect speeddial/target
+expect shortcuts/target
 shot speed-kinds
 key center
-expect speeddial/contacts
+expect shortcuts/contacts
 key down
 key down
 key center
 expect home+toast
-wait 3000
-key center
-key star
-key down
-key center
-expect speeddial/speed
+key end                      # the toast
+ui app-open speeddial
+expect shortcuts/speed
 key up
 shot speed
 key end

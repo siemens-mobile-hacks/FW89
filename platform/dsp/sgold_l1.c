@@ -152,5 +152,5 @@ void dsp_power_release(void) {
 }
 
 bool dsp_l1_alone(void) {
-	return !sgold_ima_running() && !dsp_midi_running();
+	return !sgold_ima_running() && !dsp_midi_running() && !sgold_mic_running();
 }

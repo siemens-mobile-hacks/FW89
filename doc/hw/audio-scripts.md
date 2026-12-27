@@ -305,6 +305,9 @@ build doesn't have gets the script of the nearest phone (`LIKE` in `routes.py`),
 
 - A new call starts at level 3, between the stocks' 2 and 4; the level is then the user's.
 - A PMIC write that fails three times gives up the route and switches everything off; the stock restarts the phone.
+- A recording ends when the call connects, before the route opens. Its stop sets the converter back
+  from 16 kHz (59 = 00), and all 16 scripts write 59 = 00 and the I2S line's words 1010 (8 kHz) in a call's "on".
+  The route switches the microphone itself and doesn't use `hal_sgold_microphone()`.
 - The headset isn't supported on SGOLD (its detection is [sgold-parity.md](../sgold-parity.md)'s).
 
 ### Oracle

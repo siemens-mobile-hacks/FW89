@@ -20,7 +20,8 @@ Card updates require --sdcard. The outputs are:
     (FW89-<rev>_<PHONES>_Full_From_0008.bin: the core at 0x80000, erased bytes up to the apps
     area, the apps area to its end; full_install()), the two files that update a phone without a
     cable (FW89-<rev>_<PHONES>.upd89, the core, and FW89-<rev>_<PHONES>_Apps.pkg89, every default
-    package; phone_update()), and for the SGOLD phones one set for all of them (sgold/universal.py) and
+    package; phone_update()), and for the SGOLD phones one set for all of them (sgold/universal.py: the
+    firmware, layout A's apps, and the Start piece, whose name has no revision as it never changes),
     its default packages and FW89-<rev>_SGOLD.upd89, the core for every SGOLD phone.
 Also the emulator's whole flash, emu/fw89-<b>-emu.bin (not the S66).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on the EL71,
@@ -470,7 +471,7 @@ def install_flash(kit, image, files):
     if image == 'sgold-132x176':
         shutil.rmtree(folder / 's66', ignore_errors=True)
     install(kit, files)
-    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*_Apps.pkg89'):
+    for pattern in ('FW89_*_From_*.bin', 'FW89-*_From_*.bin', 'FW89-*.upd89', 'FW89-*.pkg89'):
         for old in folder.glob(pattern):
             if str(old.relative_to(kit)) not in files:
                 old.unlink()

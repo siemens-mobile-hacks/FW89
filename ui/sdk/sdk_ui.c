@@ -799,17 +799,21 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 	power_inhibit_update();
 }
 
+_Static_assert(FW89_VIBRATE_JAVA == POWERD_VIBRATE_JAVA, "the flag goes to powerd as it is");
+
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
-	if (!app || strength > 100 || ms > INT32_MAX)
+	unsigned level = strength & ~(unsigned)FW89_VIBRATE_JAVA;
+	if (!app || level > 100 || ms > INT32_MAX)
 		return -EINVAL;
-	bool cancel = !strength || !ms;
+	bool cancel = !level || !ms;
 	if (cancel && ui_power.vibrator != app)
 		return 0;
 	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
 	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
-	if (!ret)
-		ui_power.vibrator = cancel ? NULL : app;
-	return ret;
+	if (ret)
+		return ret;
+	ui_power.vibrator = cancel ? NULL : app;
+	return cancel ? 0 : req.value;
 }
 
 int ui_power_update(void) {
@@ -1378,6 +1382,7 @@ enum {
 	SYS_SPACE_LOW,
 	SYS_AUTO_ANSWER,
 	SYS_MENU_3X3,
+	SYS_BATTERY_PERCENT,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1412,6 +1417,8 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
         SETTINGS_KEY_BOOL(SYS_AUTO_ANSWER, "auto_answer", 0),
         SETTINGS_KEY_INT(SYS_MENU_3X3, "menu_3x3", -1, -1, 1), /* -1 follows the panel */
+        SETTINGS_KEY_INT(SYS_BATTERY_PERCENT, "battery_percent", FW89_PERCENT_INSIDE, FW89_PERCENT_OFF,
+                FW89_PERCENT_INSIDE),
 };
 
 static const struct settings_ns sys_ns = {
@@ -1640,6 +1647,9 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
 			return 0;
+		case FW89_SYS_BATTERY_PERCENT:
+			*value = ui_status.battery_percent;
+			return 0;
 		case FW89_SYS_CPU_WIDGET:
 			*value = ui_status.cpu;
 			return 0;
@@ -1767,6 +1777,13 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(SYS_MENU_3X3, value == UI_SQUARE ? -1 : value);
 			break;
+		case FW89_SYS_BATTERY_PERCENT:
+			if (value < FW89_PERCENT_OFF || value > FW89_PERCENT_INSIDE)
+				return -ERANGE;
+			ret = sys_store(SYS_BATTERY_PERCENT, value);
+			ui_status.battery_percent = (uint8_t)value;
+			ui_status_changed();
+			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
 			if (!is_bool(value))
@@ -1850,6 +1867,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_MENU_3X3, UI_SQUARE},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
+	        {FW89_SYS_BATTERY_PERCENT, sys_keys[SYS_BATTERY_PERCENT - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
 	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
 	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
@@ -1868,7 +1886,7 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
-	const int places[] = {fw89_menu_reset(), speed_reset()};
+	const int places[] = {fw89_places_reset(), speed_reset()};
 	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
 		if (places[i] < 0 && !first)
 			first = places[i];
@@ -2008,6 +2026,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_TIME_REGION] = "time_region",
 	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
 	        [FW89_SYS_MENU_3X3] = "menu_3x3",
+	        [FW89_SYS_BATTERY_PERCENT] = "battery_percent",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -2106,6 +2125,7 @@ void ui_sdk_start(struct bus *bus) {
 		zone_follow(&ui_status.zone, time(NULL) / 60);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
+		ui_status.battery_percent = (uint8_t)settings_get_int(sys, SYS_BATTERY_PERCENT);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
 		char variant[UI_THEME_VARIANT_MAX];
 		if (settings_get_str(sys, SYS_THEME, variant, sizeof(variant)))

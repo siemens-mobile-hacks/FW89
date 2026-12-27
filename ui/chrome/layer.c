@@ -775,7 +775,7 @@ static const char *const diag_states[] = {"none", "wait", "active", "full", "FAU
 static const char *const diag_reasons[] = {"ok", "PMIC overvoltage", "overvoltage", "short",
         "unexpected charging", "timeout", "temperature", "no temperature", "no voltage",
         "unsupported", "refused"};
-static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off"};
+static const char *const diag_paths[] = {"-", "stepped", "pulsed", "on/off", "steady"};
 
 static void diag_dk(char *buf, size_t len, int dk) {
 	if (dk < 0)
@@ -1466,13 +1466,6 @@ void ui_shutdown_show(bool restart, int step) {
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 static void wind_down(bool restart) {
-#ifdef FW89_SGOLD_FULL
-	/* Only the off sequence is qualified on S66. */
-	if (restart) {
-		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
-		return;
-	}
-#endif
 	if (ui_test.trace)
 		printf("ui: %s\n", restart ? "restart" : "switch off");
 	bool audio = audio_active();

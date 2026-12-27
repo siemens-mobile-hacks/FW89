@@ -250,19 +250,8 @@ void sdk_audio_click(void) {
 
 _Static_assert(FW89_CAPTURE_BLOCK_MAX == AUDIOD_CAPTURE_BLOCK_MAX, "capture block");
 
-_Static_assert(FW89_CAPTURE_AMR == AUDIOD_CAPTURE_AMR &&
-                       FW89_CAPTURE_AMR_WORDS == AUDIOD_CAPTURE_AMR_WORDS,
-        "AMR capture");
-
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
-	if (rate == FW89_CAPTURE_AMR) {
-		struct audiod_status st;
-		int err = sdk_audio_call(AUDIOD_REQ_STATUS, NULL, 0, &st);
-		if (!err && !(st.flags & AUDIOD_FLAG_MIC_AMR))
-			err = -ENOTSUP;
-		if (err || !out)
-			return err;
-	} else if (rate != FW89_CAPTURE_RATE && rate != FW89_CAPTURE_RATE_WIDE)
+	if (rate != FW89_CAPTURE_RATE && rate != FW89_CAPTURE_RATE_WIDE)
 		return -ENOTSUP;
 	if (!out)
 		return -EINVAL;

@@ -2175,6 +2175,7 @@ static bool voice_running(void) {
 
 static unsigned int voice_level, voice_output, voice_muted;
 
+static bool mic_on;
 static unsigned int voice_starts, voice_fails; /* routes asked for; how many of the next ones fail */
 
 static int voice_route(void *ctx, const struct player_voice *v) {
@@ -2182,6 +2183,7 @@ static int voice_route(void *ctx, const struct player_voice *v) {
 	struct fakeout *fo = ctx;
 
 	CHECK(!fo->running && !fo->midi_running);
+	CHECK(!level || !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST)); /* a recorder in the DSP is out of it */
 	CHECK(voice_running() || level);
 	if (level) {
 		__atomic_fetch_add(&voice_starts, 1, __ATOMIC_SEQ_CST);
@@ -2251,7 +2253,6 @@ static bool voice_is(unsigned int output, bool muted) {
 	       __atomic_load_n(&voice_muted, __ATOMIC_SEQ_CST) == muted;
 }
 
-static bool mic_on;
 static unsigned int mic_starts, mic_stop_ms;
 
 static unsigned int mic_output;
@@ -2925,17 +2926,8 @@ static void test_capture_timeout(void) {
 	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
 	uint64_t t;
 
-	/* No AMR from an output without it. */
-	struct audiod_capture *c = audiod_capture_create(AUDIOD_CAPTURE_AMR, 4);
+	struct audiod_capture *c = audiod_capture_create(8000, 4);
 	struct audiod_msg m = {.u.capture.capture = (uintptr_t)c};
-	struct audiod_status st;
-	CHECK_INT(call(ui, AUDIOD_REQ_STATUS, NULL, 0, &st), 0);
-	CHECK(!(st.flags & AUDIOD_FLAG_MIC_AMR));
-	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), -ENOTSUP);
-	audiod_capture_unref(c);
-
-	c = audiod_capture_create(8000, 4);
-	m.u.capture.capture = (uintptr_t)c;
 	mic_starts = 0;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
 	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
@@ -2992,6 +2984,29 @@ static void test_capture_timeout(void) {
 	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
 	CHECK(mic_on_output(AUDIOD_OUT_SPEAKER) && !audiod_capture_ended(c));
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	audiod_capture_unref(c);
+
+	/* Neither a tone nor music gets in; a call that connects ends it, and only then has the path. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	struct audiod_msg beep = {.u.value = 5};
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &beep, sizeof(beep.u.value), NULL), -EBUSY);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	CHECK(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST) && !audiod_capture_ended(c));
+	mic_stop_ms = 50;
+	__atomic_store_n(&dialling, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, true);
+	WAIT_UNTIL(voice_running());
+	mic_stop_ms = 0;
+	CHECK(audiod_capture_ended(c));
+	long n;
+	while ((n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS)) > 0)
+		;
+	CHECK_INT((int)n, -EINTR);
+	__atomic_store_n(&dialling, false, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
+	WAIT_UNTIL(!voice_running());
 	audiod_capture_unref(c);
 	mic_starts = 1;
 
@@ -3383,24 +3398,6 @@ static void test_capture_offset(void) {
 	audiod_capture_unref(c);
 }
 
-/* AMR frames go through as they are, 20 ms each. */
-static void test_capture_amr(void) {
-	struct audiod_capture *c = audiod_capture_create(AUDIOD_CAPTURE_AMR, 4);
-	int16_t frame[AUDIOD_CAPTURE_AMR_WORDS], out[AUDIOD_CAPTURE_BLOCK_MAX];
-	uint64_t t, last = 0;
-
-	assert(audiod_capture_block(c) == AUDIOD_CAPTURE_AMR_WORDS);
-	for (unsigned b = 0; b < 100; b++) {
-		for (unsigned i = 0; i < AUDIOD_CAPTURE_AMR_WORDS; i++)
-			frame[i] = (int16_t)(b * 977 + i * 31);
-		audiod_capture_put(c, frame, AUDIOD_CAPTURE_AMR_WORDS, 1000000 + 20000u * b);
-		assert(audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0) == AUDIOD_CAPTURE_AMR_WORDS);
-		assert(!memcmp(frame, out, sizeof(frame)) && (!b || t - last == 20000));
-		last = t;
-	}
-	audiod_capture_unref(c);
-}
-
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -3498,7 +3495,6 @@ int main(int argc, char **argv) {
 	}
 	test_capture();
 	test_capture_offset();
-	test_capture_amr();
 	test_out_rate();
 	test_resampler();
 	test_resampler_mono();

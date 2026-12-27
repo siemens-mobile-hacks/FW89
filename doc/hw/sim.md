@@ -126,6 +126,9 @@ that load (EL71, 8 boots at once):
 
 ## Diagnostics
 
+Developer → SIM card shows the last start, the counters and the last failures in words
+([../gsm.md](../gsm.md#sim-information)).
+
 Every SIM register and PMIC value FW89 writes for the card is the stock's (facts 13, 17), and
 the stock's other start-up writes hold nothing for the card, yet an S68 and an S75 gave no ATR on
 hardware (fact 16). The emulator can't show why (fact 19). A failed start's `sim:` line

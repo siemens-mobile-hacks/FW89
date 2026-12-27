@@ -187,6 +187,8 @@ void power_off_with_console_drain(void) __attribute__((noreturn));
  * The caller syncs files first. Never returns.
  */
 void power_restart(void) __attribute__((noreturn));
+/* SGOLD: whether this start followed a reset like power_restart()'s; *status is SCU_RST_SR. */
+bool power_was_reset(uint32_t *status);
 
 /*
  * Charger (doc/hw/charging.md). The state follows the stock's three values (fact 6). FW89 programs
@@ -310,7 +312,7 @@ struct power_tick_sample {
 	int mv;             /* < 0: the conversion failed */
 	bool pulse;         /* PM_CHARGE_UC was high during the tick */
 	bool burst;         /* taken during a transmit burst: lower than the battery is */
-	uint32_t since_off; /* ticks since the pulse ended; UINT32_MAX none */
+	uint32_t since_off; /* ticks since the current ended; 0 with it on; UINT32_MAX none yet */
 };
 
 /* Up to max samples, oldest first; *lost: those the queue dropped since the last call. */

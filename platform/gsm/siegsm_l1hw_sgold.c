@@ -93,7 +93,8 @@ bool l1hw_dsp_idle_ok(void) {
 	return dsp_l1_alone();
 }
 
-/* FW89 has no DSP code of its own here, so nobody shares the DSP's memory with a channel. */
+/* FW89's only DSP code here, the recorder (platform/dsp/sgold_mic.c), has its own place in the DSP and
+ * its shared words, 22D-40E, behind layer 1's last, 219: nobody shares the DSP's memory with a channel. */
 void l1hw_dsp_xram_claim(void) {
 }
 void l1hw_dsp_xram_release(void) {

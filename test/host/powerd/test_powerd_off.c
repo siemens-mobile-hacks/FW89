@@ -78,7 +78,8 @@ static struct {
 	int rested_once;   /* the next reading between them, once; 0 none */
 	bool call, radio;
 	enum answer answer;
-	uint64_t told, radio_off, kept, synced, off;
+	bool recording; /* audiod waits for its file */
+	uint64_t told, radio_off, kept, closed, synced, off;
 	uint32_t detach;
 	char reason[24];
 } T;
@@ -165,7 +166,12 @@ void bluetooth_shutdown(void) {
 }
 int bus_call(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len,
         struct bus_msg *reply, int timeout_ms) {
-	(void)b, (void)dst, (void)type, (void)data, (void)len, (void)reply, (void)timeout_ms;
+	(void)b, (void)len, (void)reply;
+	if (dst == BUS_EP_AUDIOD && type == AUDIOD_REQ_STOP && T.recording &&
+	        ((const struct audiod_msg *)data)->u.value == AUDIOD_STOP_ALL) {
+		usleep((timeout_ms < 1600 ? timeout_ms : 1600) * 1000);
+		T.closed = timeout_ms < 1600 ? 0 : clock_us;
+	}
 	return -EAGAIN;
 }
 void power_restart(void) {
@@ -242,8 +248,8 @@ void powerd_state_save(int key, int32_t value) {
 void powerd_io_tidy(bool on) {
 	(void)on;
 }
-int safefile_mkdirs(const char *dir) {
-	(void)dir;
+int powerd_leave_mark(const char *path) {
+	(void)path;
 	return -EROFS;
 }
 void platform_log_console(const char *text, size_t len) {
@@ -359,6 +365,20 @@ static void by_hand_end(void) {
 }
 static void by_hand(void) {
 	T.answer = STUCK;
+	phone(3900, 200, true);
+	ticks(12, 0);
+	powerd_shutdown("request");
+}
+
+/* A recording is closed before the sync, with all the time audiod gives its reader. */
+static void recording_end(void) {
+	said("switched off by hand while recording");
+	CHECK(T.closed && T.closed <= T.synced);
+	CHECK(ms(T.told, T.off) <= OFF_LIMIT_MS);
+}
+static void recording(void) {
+	T.answer = STUCK;
+	T.recording = true;
 	phone(3900, 200, true);
 	ticks(12, 0);
 	powerd_shutdown("request");
@@ -484,6 +504,7 @@ int main(void) {
 	RUN(empty_stuck, empty_stuck_end);
 	RUN(empty_never, empty_never_end);
 	RUN(by_hand, by_hand_end);
+	RUN(recording, recording_end);
 	RUN(countdown, countdown_end);
 	RUN(single_low, still_on);
 	RUN(start_low, still_on);

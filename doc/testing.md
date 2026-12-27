@@ -571,6 +571,7 @@ value that changes with FW89, as the size of the installed packages in Files' dr
 
 The host tests `ui.texts_<lang>_<walk>.<board>` run walks of the shell, Settings and the alarm in each
 language (`runner.c --texts LANG`) and fail when one of the interface's own strings is cut with "…".
+A walk's lines `texts off` and `texts on` leave out what is cut on purpose between them.
 For any other walk, run its command with `--texts ru`: names and composed rows that are cut are only
 printed.
 

@@ -44,6 +44,7 @@
 #ifdef FW89_ERASE_DRIVES
 #include "sdk_port.h"
 #include "sgold_format.h"
+#include "start_piece.h"
 #endif
 
 #ifdef FW89_RAMBOOT
@@ -152,7 +153,7 @@ void ui_port_switch_off(void) {
 }
 
 void ui_port_restart(void) {
-#ifndef FW89_SGOLD_FULL
+#if UI_HAS_RESTART
 	frozen = true;
 	if (ui_power_restart())
 		return;
@@ -323,6 +324,10 @@ static void refr_event(lv_event_t *e) {
 	uint32_t total = GFX_NOW() - refr.t0;
 	GFX_ADD_US(GFX_REFRESH, total, refr.px);
 	GFX_ADD_US(GFX_RENDER, total - refr.wait, refr.px);
+}
+
+static void drawing_event(lv_event_t *e) {
+	display_set_drawing(lv_event_get_code(e) == LV_EVENT_INVALIDATE_AREA);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
@@ -502,6 +507,8 @@ static int setup(void) {
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_INVALIDATE_AREA, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_REFR_READY, NULL);
 	if (FRAME_COPY) {
 		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
 		frame_stale();
@@ -542,6 +549,9 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	ui_start_piece();
+#endif
 	slider_in(input_slider_levels(), true);
 	lv_refr_now(disp);
 	ui_port_lit();

@@ -50,7 +50,6 @@ static fw89_app the_app;
 static struct fw89_timer *timers[8];
 static void (*sheet_chosen)(fw89_screen *s, int index); /* of the last sheet */
 static char sheet_title[64];
-static unsigned sheet_items;
 static char empty_line[64];
 
 void *fw89_app_data(fw89_app *a) {
@@ -120,9 +119,9 @@ void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, uns
         unsigned focus, void (*chosen)(fw89_screen *s, int index)) {
 	sheet_chosen = chosen;
 	snprintf(sheet_title, sizeof(sheet_title), "%s", title ? title : "");
-	sheet_items = count;
 	(void)s;
 	(void)items;
+	(void)count;
 	(void)focus;
 }
 

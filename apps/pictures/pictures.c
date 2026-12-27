@@ -3,9 +3,10 @@
  * Pictures: the viewer Files opens pictures in (doc/ui/README.md, "Pictures"). One screen, the
  * picture between the bars or full screen, and its Info screen. Everything slow runs on threads
  * of its own: the folder's listing, and decodes (fw89/picture.h). Opening a picture decodes a
- * copy that fits the screen, showing a JPEG's Exif thumbnail first; the pictures before and
- * after it are decoded too while the viewer is idle, and a few such copies are kept, so stepping
- * and coming back show them at once. A zoom shows the copy it has enlarged at once and decodes a
+ * copy of exactly the size it is shown in, showing a JPEG's Exif thumbnail first; the pictures
+ * before and after it are decoded too while the viewer is idle, and a few such copies are kept, so
+ * stepping and coming back show them at once. Another view (full screen, a turn) shows the copy
+ * there is, scaled, until one of its own size is decoded. A zoom shows the copy it has enlarged at once and decodes a
  * sharper one (the whole picture, or a window around the view) behind it. An animation's thread
  * keeps decoding the next frame while the screen shows one.
  */
@@ -33,8 +34,8 @@
 #define BG_RGB        0xFFFFFF /* under transparent pixels */
 #define MAX_VIEW      480
 #define MAX_LEVELS    12
-#define CACHE_N       4
-#define CACHE_BYTES   (640u * 1024u) /* the other pictures' copies kept */
+#define CACHE_N       6
+#define CACHE_BYTES   (640u * 1024u) /* the copies kept: four that fill the screen */
 /* Below the UI and powerd (100), which a decode of many seconds would otherwise starve until the
    watchdog switches the phone off; above mediad's scans (90). */
 #define JOB_PRIORITY 95
@@ -87,6 +88,7 @@ enum job_kind {
 	JOB_OPEN,     /* the picture shown: its info, a JPEG's thumbnail, the fitted copy, frames */
 	JOB_PREFETCH, /* a neighbour's fitted copy, for the cache; none for an animation */
 	JOB_SHARP,    /* a sharper copy of the picture shown, or of its part rect */
+	JOB_REFIT,    /* the fitted copy of the picture shown, for another view or turn */
 };
 
 /* The file as it was when its decode started: another one under its name differs. */
@@ -118,8 +120,9 @@ struct job {
 	pthread_cond_t cond;
 	char path[PATH_MAX_LEN];
 	struct stamp stamp;
-	uint32_t max_w, max_h;
-	struct rect rect; /* JOB_SHARP: the part, in the picture's pixels */
+	uint32_t max_w, max_h; /* the view; JOB_SHARP, JOB_REFIT: the box for the picture unturned */
+	unsigned turns;        /* the user's */
+	struct rect rect;      /* JOB_SHARP: the part, in the picture's pixels */
 	bool crop;
 	uint32_t started;
 	/* Under lock. */
@@ -175,13 +178,23 @@ static bool job_hand(struct job *j, const struct fw89_picture *p, bool preview) 
 	return go;
 }
 
+/* The view as a box for the picture before its turns. */
+static void turn_box(unsigned turns, uint32_t *w, uint32_t *h) {
+	if (turns & 1) {
+		uint32_t t = *w;
+		*w = *h;
+		*h = t;
+	}
+}
+
 static void *job_run(void *arg) {
 	struct job *j = arg;
-	struct fw89_picture_info info;
+	struct fw89_picture_info info = {.w = j->rect.w, .h = j->rect.h};
 	bool anim = false;
 	int err = 0;
-	if (j->kind != JOB_SHARP && fw89_picture_probe(j->path, &info) == 0) {
+	if (j->kind < JOB_SHARP && fw89_picture_probe(j->path, &info) == 0) {
 		anim = (info.flags & FW89_PICTURE_ANIMATED) && info.frames > 1;
+		turn_box(info.turns + j->turns, &j->max_w, &j->max_h);
 		pthread_mutex_lock(&j->lock);
 		j->info = info;
 		j->have_info = true;
@@ -210,7 +223,10 @@ static void *job_run(void *arg) {
 		        .bg = BG_RGB,
 		        .progress = job_progress,
 		        .ctx = j,
-		        .flags = anim ? 0 : FW89_PICTURE_OPEN_NATIVE};
+		        /* Not for a smaller copy, which it makes up to twice as large as asked. */
+		        .flags = !anim && info.w <= j->max_w && info.h <= j->max_h
+		                         ? FW89_PICTURE_OPEN_NATIVE
+		                         : 0};
 		if (j->crop) {
 			o.crop.x = j->rect.x;
 			o.crop.y = j->rect.y;
@@ -410,7 +426,11 @@ struct viewer {
 	int32_t cx, cy;        /* the view's centre on the turned, scaled picture */
 	struct cached cache[CACHE_N];
 	uint32_t tick;
-	int32_t col0[MAX_VIEW], col1[MAX_VIEW]; /* render's columns; col0 -1: not this copy's */
+	/* draw_copy's: each column's edges on the copy, in STEPs (col0 -1: not this copy's), and the
+	   reciprocal of their distance; a row of the copy scaled to the columns; the sums of a row. */
+	int32_t col0[MAX_VIEW], col1[MAX_VIEW];
+	uint32_t inv[MAX_VIEW], sum[MAX_VIEW][3];
+	uint16_t line[MAX_VIEW][3];
 };
 
 static struct viewer *viewer_of(fw89_app *app) {
@@ -485,9 +505,34 @@ static unsigned levels(const struct viewer *v, float *out, unsigned *centre) {
 	return n;
 }
 
-/* The box a fitted copy is decoded into: the screen's longer side, which fits it in either turn. */
-static uint32_t fit_box(const struct viewer *v) {
-	return (uint32_t)(v->vw > v->vh ? v->vw : v->vh);
+/* The size of a w x h picture fitted into a box, as the decoders make it (pic_fit). */
+static void fit_size(uint32_t w, uint32_t h, uint32_t bw, uint32_t bh, uint32_t *tw, uint32_t *th) {
+	*tw = w;
+	*th = h;
+	if ((uint64_t)w * bh > (uint64_t)h * bw) {
+		if (w > bw) {
+			*tw = bw;
+			*th = (uint32_t)(((uint64_t)h * bw + w / 2) / w);
+		}
+	} else if (h > bh) {
+		*th = bh;
+		*tw = (uint32_t)(((uint64_t)w * bh + h / 2) / h);
+	}
+	*tw = *tw ? *tw : 1;
+	*th = *th ? *th : 1;
+}
+
+/* Whether a w x h copy of a picture is the one to show in Fit, its pixels the screen's. An
+   animation has one copy for every view, and a thumbnail that stands in for a picture is all there
+   is of it. */
+static bool fits(const struct viewer *v, const struct fw89_picture_info *i, unsigned turns,
+        uint32_t w, uint32_t h) {
+	uint32_t bw = (uint32_t)v->vw, bh = (uint32_t)v->vh, tw, th;
+	if (((i->flags & FW89_PICTURE_ANIMATED) && i->frames > 1) || (i->flags & FW89_PICTURE_PREVIEW))
+		return true;
+	turn_box(i->turns + turns, &bw, &bh);
+	fit_size(i->w, i->h, bw, bh, &tw, &th);
+	return w == tw && h == th;
 }
 
 /* The scaled, turned picture's size on the screen, and the part of it the view shows. */
@@ -496,15 +541,19 @@ struct place {
 	uint32_t ow, oh;
 };
 
+/* The size on the screen of the picture, turned ow x oh, at the scale. */
+static void shown_size(const struct viewer *v, uint32_t ow, uint32_t oh, int32_t *dw, int32_t *dh) {
+	uint32_t w = (uint32_t)((float)ow * v->scale + 0.5f), h = (uint32_t)((float)oh * v->scale + 0.5f);
+	if (!zoomed(v))
+		fit_size(ow, oh, (uint32_t)v->vw, (uint32_t)v->vh, &w, &h);
+	*dw = w ? (int32_t)w : 1;
+	*dh = h ? (int32_t)h : 1;
+}
+
 static struct place place_of(const struct viewer *v) {
 	struct place p = {0};
 	oriented(v, v->info.w, v->info.h, &p.ow, &p.oh);
-	p.dw = (int32_t)((float)p.ow * v->scale + 0.5f);
-	p.dh = (int32_t)((float)p.oh * v->scale + 0.5f);
-	if (p.dw < 1)
-		p.dw = 1;
-	if (p.dh < 1)
-		p.dh = 1;
+	shown_size(v, p.ow, p.oh, &p.dw, &p.dh);
 	if (p.dw <= v->vw)
 		p.x0 = (v->vw - p.dw) / 2;
 	else
@@ -532,59 +581,116 @@ static struct rect view_rect(const struct viewer *v) {
 	return rect_turn(4 - total_turns(v), p.ow, p.oh, (struct rect){x0, y0, x1 - x0, y1 - y0});
 }
 
-/* One copy into the view: each screen pixel the mean of the copy's pixels under it. A copy of a
-   part draws only the screen pixels that lie wholly on it. */
+#define STEP 32 /* of a copy's pixel, for draw_copy's edges */
+
+/* A line of the turned copy (cw x ch) scaled to the columns, each colour with 8 more bits. */
+static void scale_line(struct viewer *v, const struct copy *c, unsigned t, uint32_t at, int32_t nx) {
+	const uint16_t *px = t == 0   ? c->px + (size_t)at * c->w
+	                     : t == 1 ? c->px + (size_t)(c->h - 1) * c->w + at
+	                     : t == 2 ? c->px + (size_t)(c->h - 1 - at) * c->w + c->w - 1
+	                              : c->px + c->w - 1 - at;
+	ptrdiff_t by = t == 0 ? 1 : t == 1 ? -(ptrdiff_t)c->w : t == 2 ? -1 : (ptrdiff_t)c->w;
+	for (int32_t x = 0; x < nx; x++) {
+		int32_t a = v->col0[x], b = v->col1[x];
+		uint32_t r = 0, g = 0, b_ = 0;
+		if (a < 0)
+			continue;
+		for (int32_t u = a / STEP; u * STEP < b; u++) {
+			int32_t from = u * STEP < a ? a : u * STEP, to = (u + 1) * STEP > b ? b : (u + 1) * STEP;
+			uint32_t p = px[u * by], k = (uint32_t)(to - from);
+			r += (p >> 11) * k;
+			g += (p >> 5 & 63) * k;
+			b_ += (p & 31) * k;
+		}
+		v->line[x][0] = (uint16_t)((uint64_t)r * v->inv[x] >> 24);
+		v->line[x][1] = (uint16_t)((uint64_t)g * v->inv[x] >> 24);
+		v->line[x][2] = (uint16_t)((uint64_t)b_ * v->inv[x] >> 24);
+	}
+}
+
+static uint32_t reciprocal(uint32_t n) {
+	return UINT32_MAX / n + (n > 1);
+}
+
+static uint32_t mean(uint32_t sum, uint32_t inv) {
+	return (uint32_t)((uint64_t)sum * inv >> 32) >> 8;
+}
+
+/* The part of a copy's cn pixels, which show n of the picture's own from r on, under pixel at of a
+   picture on pixels long scaled to dn: *a to *b in STEPs. False if it isn't wholly on the copy. */
+static bool under(int64_t at, uint32_t on, int32_t dn, uint32_t r, uint32_t n, uint32_t cn,
+        int32_t *a, int32_t *b) {
+	int64_t p = at * on - (int64_t)r * dn, q = p + on, whole = (int64_t)n * dn;
+	if (p < 0 || q > whole)
+		return false;
+	*a = (int32_t)((p * cn * STEP + whole / 2) / whole);
+	*b = (int32_t)((q * cn * STEP + whole / 2) / whole);
+	if (*b <= *a) {
+		*a = *a < (int32_t)(cn * STEP) ? *a : (int32_t)(cn * STEP) - 1;
+		*b = *a + 1;
+	}
+	return true;
+}
+
+/* Whether a copy's pixels are the screen's, but for one here and there. */
+static bool same_size(uint32_t on, int32_t dn, uint32_t n, uint32_t cn) {
+	int64_t copy = (int64_t)cn * on, screen = (int64_t)n * dn, d = copy - screen;
+	return (d < 0 ? -d : d) * 100 <= screen;
+}
+
+/* One copy into the view: each screen pixel the mean of the copy under it, by area, so an enlarged
+   copy keeps its pixels with even edges; a copy of the size shown is copied. A copy of a part
+   draws only the screen pixels that lie wholly on it. */
 static void draw_copy(struct viewer *v, const struct copy *c, struct place p) {
 	unsigned t = total_turns(v);
 	struct rect r = rect_turn(t, v->info.w, v->info.h, c->r);
 	uint32_t cw, ch;
 	oriented(v, c->w, c->h, &cw, &ch);
-	int64_t dw = p.dw, dh = p.dh;
-	for (int32_t x = 0; x < p.nx && x < MAX_VIEW; x++) {
-		int64_t a = (int64_t)(p.left + x) * p.ow - (int64_t)r.x * dw, b = a + p.ow;
-		if (a < 0 || b > (int64_t)r.w * dw) {
+	bool plain = same_size(p.ow, p.dw, r.w, cw) && same_size(p.oh, p.dh, r.h, ch);
+	int32_t nx = p.nx < MAX_VIEW ? p.nx : MAX_VIEW;
+	for (int32_t x = 0; x < nx; x++) {
+		if (!under(p.left + x, p.ow, p.dw, r.x, r.w, cw, &v->col0[x], &v->col1[x]))
 			v->col0[x] = -1;
-			continue;
-		}
-		int64_t u0 = a * cw / (dw * r.w), u1 = b * cw / (dw * r.w);
-		v->col0[x] = (int32_t)u0;
-		v->col1[x] = (int32_t)(u1 <= u0 ? u0 + 1 : u1 > cw ? cw : u1);
+		else if (plain)
+			v->col0[x] = (v->col0[x] + v->col1[x]) / 2 / STEP;
+		else
+			v->inv[x] = reciprocal((uint32_t)(v->col1[x] - v->col0[x]));
 	}
+	int32_t have = -1; /* the copy's row in line */
 	for (int32_t y = 0; y < p.ny; y++) {
-		int64_t a = (int64_t)(p.top + y) * p.oh - (int64_t)r.y * dh, b = a + p.oh;
-		if (a < 0 || b > (int64_t)r.h * dh)
-			continue;
-		uint32_t v0 = (uint32_t)(a * ch / (dh * r.h)), v1 = (uint32_t)(b * ch / (dh * r.h));
-		v1 = v1 <= v0 ? v0 + 1 : v1 > ch ? ch : v1;
 		uint16_t *o = v->view + (size_t)(p.y0 + y) * v->vw + p.x0;
-		for (int32_t x = 0; x < p.nx && x < MAX_VIEW; x++) {
-			if (v->col0[x] < 0)
-				continue;
-			uint32_t u0 = (uint32_t)v->col0[x], u1 = (uint32_t)v->col1[x];
-			uint32_t r_ = 0, g = 0, b_ = 0, k = 0;
-			for (uint32_t vv = v0; vv < v1; vv++)
-				for (uint32_t uu = u0; uu < u1; uu++) {
-					uint32_t sx = t == 0   ? uu
-					              : t == 1 ? vv
-					              : t == 2 ? c->w - 1 - uu
-					                       : c->w - 1 - vv;
-					uint32_t sy = t == 0   ? vv
-					              : t == 1 ? c->h - 1 - uu
-					              : t == 2 ? c->h - 1 - vv
-					                       : uu;
-					uint16_t px = c->px[(size_t)sy * c->w + sx];
-					if (u1 - u0 == 1 && v1 - v0 == 1) {
-						o[x] = px;
-						goto next;
-					}
-					r_ += px >> 11;
-					g += px >> 5 & 63;
-					b_ += px & 31;
-					k++;
+		int32_t a, b;
+		if (!under(p.top + y, p.oh, p.dh, r.y, r.h, ch, &a, &b))
+			continue;
+		if (plain) {
+			uint32_t row = (uint32_t)((a + b) / 2 / STEP);
+			for (int32_t x = 0; x < nx; x++)
+				if (v->col0[x] >= 0) {
+					uint32_t u = (uint32_t)v->col0[x];
+					o[x] = t == 0   ? c->px[(size_t)row * c->w + u]
+					       : t == 1 ? c->px[(size_t)(c->h - 1 - u) * c->w + row]
+					       : t == 2 ? c->px[(size_t)(c->h - 1 - row) * c->w + c->w - 1 - u]
+					                : c->px[(size_t)u * c->w + c->w - 1 - row];
 				}
-			o[x] = (uint16_t)((r_ + k / 2) / k << 11 | (g + k / 2) / k << 5 | (b_ + k / 2) / k);
-		next:;
+			continue;
 		}
+		memset(v->sum, 0, sizeof(v->sum[0]) * (size_t)nx);
+		for (int32_t row = a / STEP; row * STEP < b; row++) {
+			int32_t from = row * STEP < a ? a : row * STEP,
+			        to = (row + 1) * STEP > b ? b : (row + 1) * STEP;
+			if (row != have)
+				scale_line(v, c, t, (uint32_t)row, nx);
+			have = row;
+			for (int32_t x = 0; x < nx; x++)
+				for (unsigned i = 0; i < 3; i++)
+					v->sum[x][i] += v->line[x][i] * (uint32_t)(to - from);
+		}
+		uint32_t inv = reciprocal((uint32_t)(b - a)), half = (uint32_t)(b - a) * 128;
+		for (int32_t x = 0; x < nx; x++)
+			if (v->col0[x] >= 0)
+				o[x] = (uint16_t)(mean(v->sum[x][0] + half, inv) << 11 |
+				                  mean(v->sum[x][1] + half, inv) << 5 |
+				                  mean(v->sum[x][2] + half, inv));
 	}
 }
 
@@ -608,8 +714,8 @@ static void render(struct viewer *v) {
 static void clamp_centre(struct viewer *v) {
 	uint32_t ow, oh;
 	oriented(v, v->info.w, v->info.h, &ow, &oh);
-	int32_t dw = (int32_t)((float)ow * v->scale + 0.5f),
-	        dh = (int32_t)((float)oh * v->scale + 0.5f);
+	int32_t dw, dh;
+	shown_size(v, ow, oh, &dw, &dh);
 	int32_t hx = v->vw / 2, hy = v->vh / 2;
 	v->cx = dw <= v->vw                 ? dw / 2
 	        : v->cx < hx                ? hx
@@ -721,43 +827,56 @@ static unsigned cache_clear(struct viewer *v) {
 	return n;
 }
 
-static struct cached *cache_find(struct viewer *v, const char *path) {
-	for (unsigned i = 0; i < CACHE_N; i++)
-		if (v->cache[i].c.px && !strcmp(v->cache[i].path, path))
-			return &v->cache[i];
-	return NULL;
+static bool cache_fits(const struct viewer *v, const struct cached *e) {
+	return fits(v, &e->info, 0, e->c.w, e->c.h);
 }
 
-/* The kept copy of the file now at path; one of a file it replaced is dropped. */
+/* The kept copy of the file now at path, the one that fits the view if there are two; those of a
+   file it replaced are dropped. */
 static struct cached *cache_fresh(struct viewer *v, const char *path) {
-	struct cached *e = cache_find(v, path);
-	if (e && !same_file(e->stamp, stamp_of(path))) {
-		cache_drop(e);
-		e = NULL;
+	struct cached *best = NULL;
+	struct stamp now = {0};
+	bool asked = false;
+	for (unsigned i = 0; i < CACHE_N; i++) {
+		struct cached *e = &v->cache[i];
+		if (!e->c.px || strcmp(e->path, path))
+			continue;
+		if (!asked)
+			now = stamp_of(path);
+		asked = true;
+		if (!same_file(e->stamp, now))
+			cache_drop(e);
+		else if (!best || cache_fits(v, e))
+			best = e;
 	}
-	return e;
+	return best;
 }
 
-/* Keeps c (taking it over), dropping the least recently used copies to make room. */
+/* Keeps c (taking it over), dropping others to make room: first those of another view (before or
+   after a change to full screen, or turned), then the least recently used. */
 static void cache_put(struct viewer *v, const char *path, struct stamp stamp, struct copy *c,
         const struct fw89_picture_info *info, uint32_t took, uint32_t peak) {
 	uint32_t bytes = c->w * c->h * 2;
-	struct cached *e = cache_find(v, path);
-	if (e)
-		cache_drop(e);
-	if (bytes > CACHE_BYTES || strlen(path) >= PATH_MAX_LEN) {
-		free(c->px);
-		memset(c, 0, sizeof(*c));
-		return;
+	bool fit = fits(v, info, 0, c->w, c->h), keep = bytes <= CACHE_BYTES && strlen(path) < PATH_MAX_LEN;
+	for (unsigned i = 0; i < CACHE_N; i++) {
+		struct cached *e = &v->cache[i];
+		if (e->c.px && !strcmp(e->path, path) && e->c.w == c->w && e->c.h == c->h)
+			cache_drop(e);
 	}
-	for (;;) {
+	while (keep) {
 		struct cached *old = NULL, *empty = NULL;
+		bool old_fits = false;
 		for (unsigned i = 0; i < CACHE_N; i++) {
 			struct cached *x = &v->cache[i];
-			if (!x->c.px)
+			if (!x->c.px) {
 				empty = x;
-			else if (!old || x->used < old->used)
+				continue;
+			}
+			bool f = cache_fits(v, x);
+			if (!old || (old_fits && !f) || (old_fits == f && x->used < old->used)) {
 				old = x;
+				old_fits = f;
+			}
 		}
 		if (empty && cache_bytes(v) + bytes <= CACHE_BYTES) {
 			snprintf(empty->path, sizeof(empty->path), "%s", path);
@@ -770,8 +889,12 @@ static void cache_put(struct viewer *v, const char *path, struct stamp stamp, st
 			memset(c, 0, sizeof(*c));
 			return;
 		}
+		if (old_fits && !fit)
+			break;
 		cache_drop(old);
 	}
+	free(c->px);
+	memset(c, 0, sizeof(*c));
 }
 
 /* --- Zoom ------------------------------------------------------------------------------------- */
@@ -782,12 +905,55 @@ static void stop_prefetch(struct viewer *v) {
 	v->tried = 0;
 }
 
+/* v->fit from now on, the one before kept for its view. */
+static void take_fit(struct viewer *v, struct copy c) {
+	struct copy old = v->fit;
+	v->fit = c;
+	cache_put(v, v->path, v->stamp, &old, &v->info, v->took, v->mem_peak);
+}
+
+/* The fitted copy for the view and the turn as they are now: a kept one, or decoded behind the one
+   shown. */
+static void refit(struct viewer *v) {
+	uint32_t w = (uint32_t)v->vw, h = (uint32_t)v->vh, tw, th;
+	if (fits(v, &v->info, v->turns, v->fit.w, v->fit.h))
+		return;
+	turn_box(total_turns(v), &w, &h);
+	if (v->sharp && v->sharp->kind == JOB_REFIT && v->sharp->max_w == w && v->sharp->max_h == h)
+		return;
+	job_stop(v->sharp);
+	v->sharp = NULL;
+	fit_size(v->info.w, v->info.h, w, h, &tw, &th);
+	for (unsigned i = 0; i < CACHE_N; i++) {
+		struct cached *e = &v->cache[i];
+		if (e->c.px && e->c.w == tw && e->c.h == th && !strcmp(e->path, v->path) &&
+		        same_file(e->stamp, v->stamp)) {
+			struct copy c = e->c;
+			memset(e, 0, sizeof(*e));
+			take_fit(v, c);
+			return;
+		}
+	}
+	stop_prefetch(v);
+	struct job *j = job_start(JOB_REFIT, v->path, w, h);
+	if (j)
+		j->rect = (struct rect){0, 0, v->info.w, v->info.h};
+	v->sharp = job_go(j);
+	v->sharp_need = 0;
+	v->sharp_started = fw89_ms();
+	watch(v);
+}
+
 /* A sharper copy than the fitted one for the view, decoded behind it unless there is one or it is
    on its way: the whole picture at the zoom if that is no more than four views, else a window of
-   1.5 views around the view (a pan out of it decodes another). */
+   1.5 views around the view (a pan out of it decodes another). In Fit, the fitted copy. */
 static void sharpen(struct viewer *v) {
-	if (!zoomed(v) || animated(v) || !can_zoom(v) || v->zoom_err || v->job)
+	if (animated(v) || !can_zoom(v) || v->zoom_err || v->job)
 		return;
+	if (!zoomed(v)) {
+		refit(v);
+		return;
+	}
 	float need = v->scale < 1 ? v->scale : 1;
 	if (need <= (float)v->fit.w / (float)v->info.w * 1.05f)
 		return;
@@ -817,6 +983,12 @@ static void sharpen(struct viewer *v) {
 	job_stop(v->sharp);
 	stop_prefetch(v);
 	uint32_t mw = (uint32_t)((float)r.w * need + 0.99f), mh = (uint32_t)((float)r.h * need + 0.99f);
+	if (!crop && need < 1) {
+		struct place p = place_of(v);
+		mw = (uint32_t)p.dw;
+		mh = (uint32_t)p.dh;
+		turn_box(total_turns(v), &mw, &mh);
+	}
 	struct job *j = job_start(JOB_SHARP, v->path, mw ? mw : 1, mh ? mh : 1);
 	if (j) {
 		j->rect = r;
@@ -901,7 +1073,10 @@ static void cancelled(fw89_screen *s) {
 }
 
 static void start_open(struct viewer *v) {
-	v->job = job_go(job_start(JOB_OPEN, v->path, fit_box(v), fit_box(v)));
+	struct job *j = job_start(JOB_OPEN, v->path, (uint32_t)v->vw, (uint32_t)v->vh);
+	if (j)
+		j->turns = v->turns;
+	v->job = job_go(j);
 	if (v->job)
 		v->stamp = v->job->stamp;
 	else
@@ -1041,11 +1216,13 @@ static void poll_open(struct viewer *v) {
 		job_stop(j);
 		v->job = NULL;
 	}
-	if (v->scale == 0 || was_temp != v->fit_temp)
+	if (v->scale == 0 || was_temp != v->fit_temp || !v->job)
 		set_level(v, v->level);
 	else
 		render(v);
 }
+
+static void open_current(struct viewer *v);
 
 static void poll_sharp(struct viewer *v) {
 	struct job *j = v->sharp;
@@ -1056,6 +1233,23 @@ static void poll_sharp(struct viewer *v) {
 	job_news(j, &done, &fresh, &err);
 	if (!done && !fresh)
 		return;
+	if (fresh && j->kind == JOB_REFIT) {
+		pthread_mutex_lock(&j->lock);
+		struct copy c = {.w = j->w, .h = j->h, .r = j->rect};
+		c.px = job_take(j);
+		bool same = same_file(j->stamp, v->stamp);
+		pthread_mutex_unlock(&j->lock);
+		job_stop(j);
+		v->sharp = NULL;
+		if (!same) {
+			free(c.px);
+			open_current(v); /* another file by now */
+			return;
+		}
+		take_fit(v, c);
+		render(v);
+		return;
+	}
 	if (fresh) {
 		pthread_mutex_lock(&j->lock);
 		free(v->zoom.px);
@@ -1126,9 +1320,11 @@ static void prefetch(struct viewer *v) {
 		v->tried |= bit;
 		char path[PATH_MAX_LEN];
 		path_at(v, at, path, sizeof(path));
-		if (!path[0] || cache_fresh(v, path))
+		struct cached *e = path[0] ? cache_fresh(v, path) : NULL;
+		if (!path[0] || (e && cache_fits(v, e)))
 			continue;
-		v->prefetch = job_go(job_start(JOB_PREFETCH, path, fit_box(v), fit_box(v)));
+		v->prefetch =
+		        job_go(job_start(JOB_PREFETCH, path, (uint32_t)v->vw, (uint32_t)v->vh));
 		watch(v);
 		return;
 	}
@@ -1454,7 +1650,9 @@ static void view_build(fw89_screen *s) {
 
 static void toggle_full(struct viewer *v) {
 	v->full = !v->full;
+	stop_prefetch(v); /* for the view there was */
 	fw89_screen_rebuild(v->s);
+	prefetch(v);
 }
 
 static void zoom_by(struct viewer *v, int by) {

@@ -39,6 +39,7 @@
 #include <bus/bus.h>
 #include <ui/ui.h>
 #include <ui/port.h>
+#include <platform/accessory.h>
 #include <platform/board.h>
 #include <platform/dsp.h>
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
@@ -233,6 +234,9 @@ static void start_sound(void) {
 }
 
 static void start_rest(void) {
+#ifdef FW89_SGOLD_FULL
+	accessory_init(); /* audiod's elsewhere */
+#endif
 	start_mediad();
 #ifndef FW89_SGOLD_FULL
 	bt_media_handler(media_button);

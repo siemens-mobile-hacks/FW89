@@ -20,6 +20,17 @@ add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# Installing .jar files (apps/files/jarinst.c), with every call that changes the disk failing in turn.
+add_executable(test_jarinst test_jarinst.c "${FW89_ROOT}/apps/files/jarinst.c" "${FW89_ROOT}/apps/files/fop.c"
+	"${FW89_ROOT}/sdk/src/jar.c" "${FW89_ROOT}/sdk/src/jar_icon.c" "${FW89_ROOT}/sdk/src/text.c")
+set_target_properties(test_jarinst PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_jarinst PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_jarinst PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FOP_STACK_SIZE=262144)
+target_compile_options(test_jarinst PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_jarinst PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=fsync,--wrap=mkdir,--wrap=rename,--wrap=write,--wrap=rmdir,--wrap=open)
+target_link_libraries(test_jarinst PRIVATE fw89_text fw89_path Threads::Threads)
+add_test(NAME apps.jarinst COMMAND test_jarinst "${CMAKE_CURRENT_BINARY_DIR}/work-jarinst")
+
 add_executable(test_files_confirm test_files_confirm.c)
 target_include_directories(test_files_confirm PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
 target_compile_options(test_files_confirm PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
@@ -64,6 +75,21 @@ foreach(t music_library music_app video_app pictures_app gallery_app)
 	set_tests_properties(apps.test_${t} PROPERTIES TIMEOUT 60 ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
+
+# What the Pictures viewer shows, with the phone's decoders, against an exact reduction.
+add_executable(pictures_view pictures_view.c "${FW89_ROOT}/sdk/src/picture.c")
+set_target_properties(pictures_view PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(pictures_view PRIVATE "${FW89_ROOT}/apps/pictures"
+	"${FW89_ROOT}/sdk/include")
+target_compile_definitions(pictures_view PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(pictures_view PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${APPS_SANITIZE})
+target_link_options(pictures_view PRIVATE ${APPS_SANITIZE})
+target_link_libraries(pictures_view PRIVATE fw89_mediad Threads::Threads)
+add_test(NAME apps.pictures_view COMMAND "${FW89_PYTHON}" -B -m unittest -v pictures_view
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(apps.pictures_view PROPERTIES TIMEOUT 300 ENVIRONMENT
+	"PICTURES_VIEW=$<TARGET_FILE:pictures_view>;FW89_APPS_WORK=${CMAKE_CURRENT_BINARY_DIR};ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
 # The organizer apps that keep files, on the same stand-ins and the SDK's own files (fw89/fs.h).
 foreach(t notes calendar_app calculator_app cellmon archives_app pdfviewer_app folder_name open_file datetime)
@@ -191,6 +217,15 @@ target_compile_options(test_files_drives PRIVATE -g -O1 -Wall -Wextra -Werror ${
 target_link_options(test_files_drives PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.files_drives COMMAND test_files_drives)
 
+# Their order (apps/files/files.c, included; without what the test doesn't call).
+add_executable(test_files_order test_files_order.c)
+set_target_properties(test_files_order PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_files_order PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_files_order PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_files_order PRIVATE -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
+target_link_options(test_files_order PRIVATE -Wl,--gc-sections)
+add_test(NAME apps.files_order COMMAND test_files_order)
+
 # A crash's text made dense for the screen (apps/developer/dense.c).
 add_executable(test_dense test_dense.c "${FW89_ROOT}/apps/developer/dense.c")
 set_target_properties(test_dense PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -198,6 +233,14 @@ target_include_directories(test_dense PRIVATE "${FW89_ROOT}/apps/developer")
 target_compile_options(test_dense PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_dense PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.dense COMMAND test_dense)
+
+# The SIM card's bytes in words (apps/developer/sim_decode.c).
+add_executable(test_sim_decode test_sim_decode.c "${FW89_ROOT}/apps/developer/sim_decode.c")
+set_target_properties(test_sim_decode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sim_decode PRIVATE "${FW89_ROOT}/apps/developer" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_sim_decode PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_sim_decode PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.sim_decode COMMAND test_sim_decode)
 
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)

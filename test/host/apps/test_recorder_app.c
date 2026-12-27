@@ -41,10 +41,11 @@ int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
 	on_ev = fn;
 	return 1;
 }
+static uint64_t space = 64 << 20;
 bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
 	(void)dir;
 	(void)unit;
-	*avail = *total = 64 << 20;
+	*avail = *total = space;
 	return true;
 }
 const char *fw89_path_ext(const char *path) {
@@ -154,16 +155,13 @@ int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 
 /* The microphone: silence, 20 ms at each read. */
 static uint64_t mic_us;
-static bool amr_phone;
 static atomic_int mic_error; /* 1: silent */
+static atomic_int mics;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
+	(void)rate;
 	(void)buffer_ms;
-	if (rate == FW89_CAPTURE_AMR && !amr_phone)
-		return -ENOTSUP;
-	if (!out)
-		return 0;
-	CHECK((rate == FW89_CAPTURE_AMR) == amr_phone);
 	*out = (fw89_capture *)&mic_us;
+	mics++;
 	return 0;
 }
 long fw89_audio_capture_read(
@@ -175,14 +173,11 @@ long fw89_audio_capture_read(
 		return err < 0 ? err : 0;
 	memset(pcm, 0, cap * sizeof(*pcm));
 	*t_us = mic_us += 20000;
-	if (amr_phone) {
-		pcm[0] = 0x3c;
-		return FW89_CAPTURE_AMR_WORDS;
-	}
 	return (long)cap;
 }
 int fw89_audio_capture_stop(fw89_capture *c) {
-	(void)c;
+	CHECK(c && mics == 1);
+	mics--;
 	return 0;
 }
 
@@ -381,36 +376,6 @@ static void test_quality(void) {
 	CHECK(stored_format == WAV_PCM);
 }
 
-/* A phone whose DSP gives AMR frames has no choice of quality, and still lists its WAV files. */
-static void test_amr(void) {
-	const unsigned before = g.n;
-	amr_phone = true;
-	while (the_app.top)
-		fw89_screen_pop(the_app.top);
-	fw89_app_recorder.destroy(&the_app);
-	CHECK(fw89_app_recorder.create(&the_app) == 0 && g.n == before);
-	make_recording();
-	CHECK(g.n == before + 1 && !strcmp(fw89_path_ext(g.e[focus - 1].name), "amr"));
-	char p[PATH_MAX_LEN];
-	struct stat st;
-	uint32_t ms = 0;
-	CHECK(entry_path(&g.e[focus - 1], p, sizeof(p)) && stat(p, &st) == 0);
-	CHECK(st.st_size > 6 + 10 * 32 && st.st_size % 32 == 6);
-	CHECK(wav_length(p, &ms) == 0 && ms == (st.st_size - 6) / 32 * 20);
-	rename_to("Talk");
-	CHECK(shows(focus, "Talk.amr"));
-	rename_to("Talk 2.amr");
-	CHECK(shows(focus, "Talk 2.amr"));
-	/* The kind of a file isn't the name's to change. */
-	rename_to("Talk.wav");
-	CHECK(shows(focus, "Talk.wav.amr"));
-	key(FW89_ROLE_SOFT_LEFT);
-	CHECK(sheet_items == 3);
-	focus = 0;
-	key(FW89_ROLE_SOFT_LEFT);
-	CHECK(sheet_items == 1);
-}
-
 static void ended(int err, bool recorded, const char *says) {
 	struct stat st;
 	last_error[0] = 0;
@@ -424,7 +389,7 @@ static void ended(int err, bool recorded, const char *says) {
 		usleep(1000);
 	/* The switch-off waits for the thread, not for the screen. */
 	if (err == -ESHUTDOWN)
-		CHECK(g.wav.synced && g.wav.synced == g.wav.bytes);
+		CHECK(g.wav.synced && g.wav.synced == g.wav.bytes && g.wav.fd < 0 && !mics);
 	if (err == 1)
 		key(FW89_ROLE_SOFT_LEFT);
 	else
@@ -442,6 +407,26 @@ static void test_errors(void) {
 	ended(1, false, "recorder.failed_none");
 }
 
+/* The drive fills up: what there was room for is kept, and less than 4 s isn't begun. */
+static void test_full(void) {
+	struct stat st;
+	const uint64_t keep = card_in() ? KEEP_CARD : KEEP_PHONE;
+	space = keep + 5 * 32000;
+	last_error[0] = 0;
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == RECORDING);
+	for (int i = 0; i < 5000 && !atomic_load(&g.done); i++)
+		usleep(1000);
+	on_tick(NULL);
+	CHECK(g.state == IDLE && !strcmp(last_error, "recorder.full"));
+	CHECK(stat(g.path, &st) == 0 && st.st_size == 44 + 5 * 32000);
+	space = keep + 4 * 32000 - 2;
+	const unsigned files = g.n;
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == IDLE && g.n == files && !strcmp(last_error, "recorder.no_space"));
+	space = 64 << 20;
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -457,8 +442,7 @@ int main(int argc, char **argv) {
 	test_delete();
 	test_quality();
 	test_errors();
-	test_amr();
-	test_errors();
+	test_full();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

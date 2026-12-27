@@ -126,9 +126,16 @@ key center
 wait 300
 until camera_model settled
 shot recording
+# Only the zoom works while recording
+key up
 key up
 key 2
 key left
+until camera_model settled
+ui camera_model aim 1 0 2 0
+shot recording-zoom
+key down
+key down
 until camera_model settled
 ui camera_model aim 1 0 0 0
 key soft_right

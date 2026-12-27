@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: MIT
+# Install for .jar files in Files, run by test/emu/files_install_test.py, which does the "@" lines:
+#   @saved             notes the record stores; @same-saved: they hold as much and more
+#   @programs DIR N    the Java programs' list has N of them under DIR
+# The card: Old/rms.jar (FW89 RMS 1.0), New/broken.jar, New/hello.jar and New/rms-2.jar (FW89 RMS
+# 2.0), each but the broken one with its .jad.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+# Onto the card, and run: it saves its first start.
+@option /card/Old/rms.jar files.install_package
+@wait files/folder+sheet 60
+shot where
+key down
+key center                      # Memory card
+expect files/folder+dialog
+shot-frame ask
+key soft_left
+@wait files/folder+dialog 60
+shot installed
+@has /card/Java/FW89 RMS/rms.jar
+@has /card/Java/FW89 RMS/rms.jad
+@has /card/Old/rms.jar
+@programs /card 1
+key soft_left                   # Run
+expect j2me/run
+sleep 5
+shot-frame run
+key end:long
+sleep 2
+@saved
+# The new version takes its place; its saved data is there.
+@option /card/New/rms-2.jad files.install_package
+@wait files/folder+dialog 60
+shot-frame replace
+key soft_left
+@wait files/folder+dialog 60
+key soft_left                   # Run
+expect j2me/run
+sleep 5
+shot-frame run-new
+key end:long
+sleep 2
+@same-saved
+@programs /card 1
+# The card pulled during the copy of hello.jar onto it: the .jad doesn't come any more.
+@option /card/New/hello.jar files.install_package
+@wait files/folder+sheet 60
+key down
+key center
+expect files/folder+dialog
+@pause 1
+key soft_left
+@paused
+@card-out
+@resume
+@wait files/folder+dialog 60
+shot card-out
+key soft_right
+@card-in
+@programs /card 1
+# Several onto the phone: the broken one stays marked.
+@option /card/New/hello.jar files.select_all
+key soft_left
+key center                      # Install
+@wait files/folder+sheet 60
+key center                      # Phone
+expect files/folder+dialog
+shot-frame ask-several
+key soft_left
+@wait files/folder+dialog 60
+shot part
+key soft_right
+shot part-after
+@has /data/Java/FW89 Hello/hello.jar
+@has /data/Java/FW89 Hello/hello.jad
+@programs /data 1
+@programs /card 1

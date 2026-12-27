@@ -110,6 +110,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [pd161971a-panel](2026-12-15-pd161971a-panel.md) | e71, el71 | No PD161971A panel |
 | [el71-h263-display-timing](2026-12-21-el71-h263-display-timing.md) | el71 | Preparing and sending full-screen video takes far longer on the phone |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
+| [w2182-camera-forgiving](2026-12-27-w2182-camera-forgiving.md) | s75 | The bridge's camera path works without soft reset and SDRAM timing; the stock doesn't find the OV9650 |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
 
 ### Sound and DSP

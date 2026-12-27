@@ -149,8 +149,10 @@ static void leave(struct viewfinder *v, const char *path) {
 	pthread_mutex_unlock(&v->lock);
 }
 
-/* A recording from start to stop: the worker's loop while it runs. Returns the notice. */
-static enum notice record(struct viewfinder *v, bool card, const struct camera_prefs *shot) {
+/* A recording from start to stop: the worker's loop while it runs, at first at zoom. Returns the
+   notice. */
+static enum notice record(
+        struct viewfinder *v, bool card, const struct camera_prefs *shot, unsigned zoom) {
 	char dir[CAMERA_LOCATION_SIZE], path[PHOTO_PATH_SIZE];
 	bool fallback, avi = shot->video_format == 1;
 	folder(shot, card, "Videos", dir, sizeof(dir), &fallback);
@@ -182,10 +184,14 @@ static enum notice record(struct viewfinder *v, bool card, const struct camera_p
 		if (!notice)
 			notice = v->halt;
 		bool show = !v->fresh && frame % shot->video_preview == 0;
+		a.zoom = v->zoom;
 		pthread_mutex_unlock(&v->lock);
 		if (end || notice)
 			break;
-		err = fw89_camera_record_view(show ? v->preview : NULL, a.w, a.h);
+		err = a.zoom == zoom ? 0 : fw89_camera_aim(a.video, a.size, a.zoom);
+		zoom = a.zoom;
+		if (!err)
+			err = fw89_camera_record_view(show ? v->preview : NULL, a.w, a.h);
 		if (err) {
 			notice = err == -ECANCELED     ? NOTICE_NONE
 			         : err == -ENOSPC      ? NOTICE_FULL
@@ -194,8 +200,9 @@ static enum notice record(struct viewfinder *v, bool card, const struct camera_p
 			break;
 		}
 		int sound = fw89_camera_record_sound();
-		if (sound == -EINTR) {
-			notice = NOTICE_CALL;
+		if (sound == -EINTR || sound == -ESHUTDOWN) {
+			/* At a switch-off the screen says so. */
+			notice = sound == -EINTR ? NOTICE_CALL : NOTICE_NONE;
 			break;
 		}
 		uint32_t ms;
@@ -315,7 +322,7 @@ static void *capture(void *arg) {
 			if (ret)
 				break;
 			if (rec) {
-				enum notice n = record(v, card, &shot);
+				enum notice n = record(v, card, &shot, a.zoom);
 				pthread_mutex_lock(&v->lock);
 				v->notice = n;
 				v->state = n == NOTICE_FAILED ? SAVE_FAILED
@@ -532,14 +539,14 @@ static void settings_closed(void *ctx) {
 	pthread_mutex_unlock(&v->lock);
 }
 
-/* A picture mode's values: Up and Down, 2 and 8, star. Under the lock; whether k is one of their
-   keys, and *rebuild if it changed something. */
+/* A picture mode's values: Up and Down, during a recording too, 2 and 8, star. Under the lock;
+   whether k is one of their keys, and *rebuild if it changed something. */
 static bool value_key(struct viewfinder *v, const struct fw89_key *k, bool can, bool *rebuild) {
 	int digit = fw89_key_digit(k), step = 0;
 	bool zoom = k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN;
 	if (!zoom && digit != 2 && digit != 8 && k->code != FW89_KC_STAR)
 		return false;
-	if (!can)
+	if (!can && !(zoom && v->shown == RECORDING && v->state == RECORDING))
 		return true;
 	if (zoom) {
 		if (k->role == FW89_ROLE_UP)

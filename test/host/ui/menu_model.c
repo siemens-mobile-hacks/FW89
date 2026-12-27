@@ -154,15 +154,17 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 	bool on = argc > 1 && !strcmp(argv[1], "on");
 	if (!strcmp(what, "reset")) {
 		mkdir(root(), 0755);
+		set_duel(true); /* before the first scan of the folder */
 		sdk_port_set_dirs(root(), root());
 		jars_roots(root(), root(), root());
 		jars_dir(root());
 		menu_store_forget();
-		int err = menu_store_reset();
+		int err = menu_store_reset(0, FW89_PLACES);
+		/* The stand-ins are for the idle screen's softkeys: the menu's walks do without them. */
+		err |= fw89_menu_set(7, NULL) | fw89_menu_set(10, NULL);
 		for (unsigned i = 1; i <= 9; i++)
 			err |= speed_write(i, NULL);
 		puzzle = true;
-		set_duel(true);
 		return err;
 	}
 	if (!strcmp(what, "restart"))

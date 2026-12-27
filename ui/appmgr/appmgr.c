@@ -1085,7 +1085,10 @@ static void home_build(fw89_screen *s) {
 		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
 		return;
 	}
-	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
+	char left[FW89_TARGET_NAME_MAX], right[FW89_TARGET_NAME_MAX];
+	fw89_place_label(FW89_PLACE_SOFT_LEFT, left, sizeof(left));
+	fw89_place_label(FW89_PLACE_SOFT_RIGHT, right, sizeof(right));
+	fw89_softkeys(s, left, FW89_ICON_SQUARES_FOUR, right);
 }
 
 static int start_background(struct fw89_app *a) {
@@ -1249,7 +1252,7 @@ static void power_menu(fw89_screen *s) {
 #define LOCK_SCREEN_OFF_MS 3000
 
 static bool home_key(fw89_screen *s, const struct fw89_key *k) {
-	struct fw89_app *a;
+	static struct fw89_target t;
 	if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
 		ui_status.locked = true;
 		ui_power_screen_off(LOCK_SCREEN_OFF_MS);
@@ -1284,9 +1287,11 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 		case FW89_ROLE_SOFT_RIGHT:
-			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
-			if (a)
-				user_open(a);
+			/* An empty one does nothing. */
+			if (fw89_menu_get(k->role == FW89_ROLE_SOFT_LEFT ? FW89_PLACE_SOFT_LEFT
+			                                                 : FW89_PLACE_SOFT_RIGHT,
+			            &t))
+				fw89_target_open(&t);
 			return true;
 		case FW89_ROLE_LEFT:
 			fw89_media_prev();
@@ -1464,7 +1469,7 @@ static void menu_saved(fw89_screen *s, int err) {
 static void menu_change(void) {
 	char arg[] = "change:00";
 	snprintf(arg, sizeof(arg), "change:%u", selected);
-	ui_app_launch("mainmenu", arg, true);
+	ui_app_launch("shortcuts", arg, true);
 }
 
 static void menu_remove(fw89_screen *s) {
@@ -1534,7 +1539,7 @@ static void grid_sheet(fw89_screen *s) {
 }
 
 static bool can_change(void) {
-	return ui_image_app("mainmenu") != NULL;
+	return ui_image_app("shortcuts") != NULL;
 }
 
 /* --- Other --- */
@@ -2715,7 +2720,7 @@ void ui_appmgr_init(void) {
 		}
 		apps[napps++].def = fw89_app_table[i];
 	}
-	if (app_by_id("mainmenu") && display_torch_available())
+	if (app_by_id("shortcuts") && display_torch_available())
 		apps[napps++].def = &flashlight;
 	nbuiltin = napps;
 	/* The apps area. After a new image the installed modules are relinked before any of them

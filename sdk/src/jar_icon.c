@@ -368,18 +368,58 @@ static void info_text(const char *jd, size_t jad_len, const char *mf, size_t mf_
 	out[n < 0 ? 0 : n] = 0;
 }
 
-void jar_info(const char *path, const char *jad, struct jar_info *out) {
+/* Every entry lies in the file, and all that the end record counts are listed. */
+static bool jar_whole(const struct jar *z) {
+	const uint8_t *p = z->dir, *end = z->dir + z->dir_len;
+	struct stat st;
+	uint32_t i = 0;
+	if (fstat(z->fd, &st) != 0)
+		return false;
+	for (; i < z->entries && end - p >= 46 && le32(p) == 0x02014b50; i++) {
+		size_t step = 46u + le16(p + 28) + le16(p + 30) + le16(p + 32);
+		uint8_t local[4];
+		if ((size_t)(end - p) < step ||
+		        (uint64_t)le32(p + 42) + 30 + le32(p + 20) > (uint64_t)st.st_size ||
+		        read_at(z->fd, le32(p + 42), local, sizeof(local)) || le32(local) != 0x04034b50)
+			return false;
+		p += step;
+	}
+	return i == z->entries;
+}
+
+static int read_info(const char *path, const char *jad, bool check, struct jar_info *out) {
 	struct jar z;
 	size_t jad_len = 0;
 	uint32_t mf_len = 0;
 	int err;
-	char *jd = read_file(jad, MANIFEST_MAX, &jad_len, &err);
+	char *jd = jad ? read_file(jad, MANIFEST_MAX, &jad_len, &err) : NULL;
 	err = jar_open(&z, path);
 	char *mf = err ? NULL : (char *)jar_read(&z, "META-INF/MANIFEST.MF", MANIFEST_MAX, &mf_len, &err);
+	if (check && z.dir && (!err || err == -ENOENT)) {
+		char midlet[8] = "", cldc[8] = "";
+		if (mf)
+			attribute(mf, mf_len, "MIDlet-1", midlet, sizeof(midlet));
+		if (jd && !midlet[0])
+			attribute(jd, jad_len, "MIDlet-1", midlet, sizeof(midlet));
+		if (jd)
+			attribute(jd, jad_len, "Main-Class", cldc, sizeof(cldc));
+		err = !jar_whole(&z) ? -EBADMSG : midlet[0] || cldc[0] ? 0 : -ENOEXEC;
+	} else if (err && err != -ENOMEM && err != -EIO && (z.fd >= 0 || err != -ENOENT)) {
+		err = -EBADMSG;
+	}
 	jar_close(&z);
 	info_text(jd, jad_len, mf, mf_len, "MIDlet-Name", out->name, sizeof(out->name));
 	info_text(jd, jad_len, mf, mf_len, "MIDlet-Vendor", out->vendor, sizeof(out->vendor));
 	info_text(jd, jad_len, mf, mf_len, "MIDlet-Version", out->version, sizeof(out->version));
 	free(jd);
 	free(mf);
+	return err;
+}
+
+void jar_info(const char *path, const char *jad, struct jar_info *out) {
+	read_info(path, jad, false, out);
+}
+
+int jar_suite(const char *path, const char *jad, struct jar_info *out) {
+	return read_info(path, jad, true, out);
 }

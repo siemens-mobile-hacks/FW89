@@ -217,9 +217,11 @@ int fw89_camera_zoom(unsigned step) {
 	return step < 3 ? 10 + (int)step : -EINVAL;
 }
 static atomic_int aimed_zoom, exposure_now, exposure_calls, shot_zoom, shot_flash;
-static atomic_bool aimed_video;
+static atomic_bool aimed_video, in_picture;
+static atomic_int aims;
 int fw89_camera_aim(bool video, unsigned size, unsigned zoom) {
-	CHECK(!size);
+	CHECK(!size && !in_picture);
+	aims++;
 	aimed_video = video;
 	aimed_zoom = (int)zoom;
 	return 0;
@@ -274,13 +276,20 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags) {
 	return start_error;
 }
 static atomic_int previews;
+static atomic_bool hold_picture, picture_held;
 int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height) {
 	CHECK(!rgb || pictures % (int)preview_every == 0);
 	if (rgb) {
 		paint(rgb, width, height);
 		previews++;
 	}
+	in_picture = true;
 	usleep(1000);
+	while (hold_picture) {
+		picture_held = true;
+		usleep(500);
+	}
+	in_picture = picture_held = false;
 	pictures++;
 	return 0;
 }
@@ -470,17 +479,50 @@ static void test_values(struct viewfinder *v) {
 	settle(v);
 	run_idle();
 	CHECK(exposure_calls == 1);
-	/* Nothing changes while recording. */
+	/* While recording only the zoom changes. */
 	press(FW89_ROLE_LEFT);
+	settle(v);
 	pictures = 0;
 	press(FW89_ROLE_CENTER);
 	run_pictures(5);
-	press(FW89_ROLE_UP);
 	press_code(FW89_KC_NUM2);
+	press_code(FW89_KC_STAR);
 	press(FW89_ROLE_LEFT);
+	press(FW89_ROLE_DOWN);
 	CHECK(!v->zoom && v->shot.video && v->shot.exposure == -FW89_CAMERA_EXPOSURE_MAX);
+	/* Several presses in a picture's time are one step to the last of them, and a held key steps on
+	   to the end. */
+	hold_picture = true;
+	for (int i = 0; i < 5000 && !picture_held; i++)
+		usleep(1000);
+	CHECK(picture_held);
+	int had = aims;
+	struct fw89_key held = {.type = FW89_KEY_REPEAT, .role = FW89_ROLE_UP};
+	press(FW89_ROLE_UP);
+	for (int i = 0; i < 6; i++)
+		CHECK(key(FAKE(fw89_screen), &held));
+	CHECK(v->zoom == 2 && aims == had && state_now() == RECORDING && v->shown == RECORDING);
+	hold_picture = false;
+	run_pictures(pictures + 5);
+	CHECK(aims == had + 1 && aimed_zoom == 2 && aimed_video);
+	press(FW89_ROLE_UP);
+	press(FW89_ROLE_DOWN);
+	run_pictures(pictures + 5);
+	CHECK(aimed_zoom == 1);
 	press(FW89_ROLE_CENTER);
 	run_idle();
+	/* The viewfinder stays at the recording's last step, and the next recording starts there. */
+	CHECK(v->state == SAVED && v->zoom == 1);
+	settle(v);
+	CHECK(aimed_zoom == 1);
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	CHECK(aimed_zoom == 1);
+	press(FW89_ROLE_CENTER);
+	run_idle();
+	press(FW89_ROLE_DOWN);
+	settle(v);
 	clean();
 }
 
@@ -573,6 +615,16 @@ int main(int argc, char **argv) {
 	run_pictures(had + 5);
 	CHECK(state_now() == RECORDING && pictures >= had + 5 && v->shown_mute);
 	press(FW89_ROLE_CENTER);
+	run_idle();
+	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
+	sound_error = 0;
+	clean();
+
+	/* A switch-off ends the sound, and the recording is saved then. */
+	pictures = 0;
+	press(FW89_ROLE_CENTER);
+	run_pictures(5);
+	sound_error = -ESHUTDOWN;
 	run_idle();
 	CHECK(v->state == SAVED && v->notice == NOTICE_NONE && exists("data"));
 	sound_error = 0;

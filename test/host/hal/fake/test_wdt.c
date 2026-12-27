@@ -101,7 +101,7 @@ static void awake_after_sleep(uint32_t asleep_us) {
 			next += CHECK_US;
 		}
 	}
-	CHECK(shortest >= HAL_PMIC_WDT_MIN_US);
+	CHECK(shortest >= WADOG_MIN_US); /* the stock's: doc/hw/watchdog.md */
 	CHECK(longest <= HAL_PMIC_WDT_MAX_US);
 	CHECK(longest >= CHECK_US);
 }

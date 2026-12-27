@@ -32,3 +32,5 @@ int sgold_audio_irq(bool on);
 /* Called from the request interrupt while the IMA player isn't running. */
 void sgold_midi_request(void);
 bool sgold_ima_running(void);
+/* From before a recording's first command to after its last. */
+bool sgold_mic_running(void);

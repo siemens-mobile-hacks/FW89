@@ -17,12 +17,14 @@ They run on the caller's thread; a progress callback (0 to 1000) can cancel.
 |---|---|
 | `crop` | decodes only a rectangle of the picture, in its own pixels before any Exif turn. Every decoder takes it; JPEG skips what lies outside |
 | `PIC_OPEN_PREVIEW` | only a JPEG's Exif thumbnail; `-ENOENT` without one |
-| `PIC_OPEN_NATIVE` | a JPEG at libjpeg-turbo's own M/8 scale without a second scaling: up to about twice the box |
+| `PIC_OPEN_NATIVE` | a JPEG at libjpeg-turbo's own M/8 scale without a second scaling: up to about twice the box. Pictures uses it only at 1:1 |
 
 ## Decoders
 
-One small decoder per format, each feeding one row-streaming box filter, so only the fitted copy
-stays in memory.
+One small decoder per format, each feeding one row-streaming scaler, so only the fitted copy
+stays in memory. The scaler gives each pixel of the copy the mean of the picture under it, by area:
+a source pixel under two of them is shared in steps of 1/32, so lines and text stay even at a
+reduction by 1.3 as by 3.
 
 | Format | Decoder | Licence | Code (EL71) | Kinds |
 |---|---|---|---|---|
@@ -35,7 +37,8 @@ stays in memory.
 | WBMP, ICO, CUR | FW89's own | MIT | 0.4 KB | an ICO's largest entry, PNG or BMP |
 
 - **JPEG** decodes at the smallest M/8 scale that covers the box, with the fast integer transform
-  and plain upsampling, which the box filter averages away. It is the one JPEG decoder for pictures,
+  and plain upsampling, which the scaler averages away; whole when the box is more than half the
+  picture, since two reductions that small would blur each other. It is the one JPEG decoder for pictures,
   covers and Java. A smaller decoder such as TJpgDec is no replacement: Siemens phones' own photos
   use one Huffman table pair for all three components, which it refuses.
 - **GIF:** a still streams its rows, an interlaced one in bands of 1 MB, reading the file once a
@@ -110,11 +113,17 @@ So a phone refuses a WebP of a few megapixels with "Not enough memory" instead o
   decodes, after 1 s with nothing on the screen, and redraws at most every 500 ms: drawing it takes
   some 100 ms from the decode. The folder's list is read below the decode (94). Keep decoding below the UI, so
   that keys stay quick.
-- **Neighbours** are decoded while idle, with up to four fitted copies of together 640 KB kept, so
-  stepping shows them at once.
+- **The fitted copy has the size it is shown in,** pixel for pixel, turned or not, between the bars
+  or in full screen. When the view or the turn changes, the copy there is shows scaled, without a
+  progress dialog, until the one for the new view is decoded. Drawing a copy at another size takes
+  the mean by area too, so nothing drops or doubles lines.
+- **Neighbours** are decoded for the view in use while idle. Up to six copies of together 640 KB are
+  kept, those for another view dropped first, so stepping and going in and out of full screen show
+  them at once. A copy that fills 240 × 320 takes 150 KB: four pictures fit; 132 × 176 takes 45 KB.
 - **Zooming** draws the fitted copy enlarged at once, then replaces it with a sharper decode: the
   whole picture when it is at most four screens, else a window of 1.5 screens around the view,
-  decoded again when a pan leaves it.
+  decoded again when a pan leaves it. Beyond 1:1 the picture's pixels stay hard squares, so that
+  small pictures and icons can be looked at pixel by pixel.
 - **Keys:** Centre switches between Fit and 1:1 (2:1 for a picture that fits), `7` zooms in, `*`
   out, `#` or `9` toggles full screen.
 - **Files has no thumbnails:** they would cost a decode of every picture in a folder and a cache of
@@ -127,7 +136,7 @@ From opening to the screen, the EL71 debug image in the emulator with memory tim
 
 | Picture | Before | Now |
 |---|---:|---:|
-| JPEG 1280 × 1024, 93 KB | 0.63 s | 0.43 s |
+| JPEG 1280 × 1024, 93 KB | 0.63 s | 0.50 s |
 | JPEG 2048 × 1536, 270 KB | 0.98 s | 0.50 s |
 | PNG RGB photo 1024 × 768, 1 MB | 4.17 s | 1.55 s |
 | PNG RGBA 800 × 600 | 4.05 s | 1.48 s |
@@ -157,5 +166,7 @@ Older figures, both boards:
   arithmetic before it is clamped. `STBI_MAX_DIMENSIONS` is set to the side limit.
 - **Host** (`test/host/media/test_pictures.py`): every format and kind against Pillow, cut and
   oversized files, cancelling, crop, preview, peak heap. `FW89_PICTURE_FUZZ=N` runs N mutations of
-  each file. `ui.pictures.<board>` checks the screens.
+  each file. `ui.pictures.<board>` checks the screens. `test/host/apps/pictures_view.py`
+  (`apps.pictures_view`) compares what the viewer shows with an exact reduction on both screen
+  sizes, between the bars, in full screen and turned; `--measure` prints the errors.
 - **Emulator:** `test/emu/pictures_test.py` (EL71, S75).

@@ -112,16 +112,18 @@ stock's volumes stay as they are.
 
 ## SGOLD
 
-One file updates every SGOLD phone: they share the image `sgold-132x176`, and its two parts lie at the
+One file updates every SGOLD phone: they share the image `sgold-132x176`, and its parts lie at the
 same offsets on every flash layout. `tools/kit.py` writes it as `FW89-<rev>_SGOLD.upd89`; by hand:
 
 ```
 tools/sgold/update.py --image build/sgold-132x176/fw89-sgold-132x176.img --version 0.6.0 -o fw89.upd89
 ```
 
-It has two `File` lines, 0x80000 (one sector) and 0x840000 (the body), and names the layouts it is for:
-`a`, `b88`, `b72` and `b56`. The stock's data between the two parts isn't in it. Both parts must be
-there, the first one whole. The packages come in a `.pkg89`, because the apps area differs by layout; an
+It has two `File` lines, 0x80000 (the [Start](sgold-start.md), one sector) and 0x840000 (the firmware's body), and names
+the layouts it is for: `a`, `b88`, `b72` and `b56`. The stock's data between the two isn't in it. Both must be
+there, the Start whole. The body's header has to fit its file and must not ask for a newer Start than the one beside it. The
+Start is the same in every build, so the updater finds it in place and doesn't erase it. A file from before the
+Start (its first part is another one in each build) is still taken, to go back to such a version. The packages come in a `.pkg89`, because the apps area differs by layout; an
 `.upd89` that writes it has to name the layout.
 
 **What it may write**, flash offsets:
@@ -147,8 +149,9 @@ chip has locked down is found before the first erase, and ends the update.
 - below 30 % battery on the S66, S65 and CX70. On the others FW89 can't read the battery
   ([sgold-parity.md](sgold-parity.md)): the prompt says so and asks to charge it fully first.
 
-**The end is a switch-off,** because no restart is proven on SGOLD (P9): the screen says to switch the
-phone on again, stays for 8 seconds, and the phone goes off, also after a refusal by the updater.
+**The end is a restart,** also after a refusal by the updater, with the stock's own steps
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)). It is proven on no phone yet: the screen says to
+switch the phone on if it stays off, and stays for 8 seconds.
 
 | Memory | Use |
 |---|---|
@@ -159,13 +162,16 @@ phone on again, stays for 8 seconds, and the phone goes off, also after a refusa
 
 The display goes on as FW89 set it up, the CPU at FW89's clock.
 
-**After a cut in the middle,** or when the phone doesn't start, write the new build's
-`private/install` files by cable, body first, then startup ([s66-flasher.md](s66-flasher.md)). For a
-phone without such files write the two parts of the `.upd89` (a zip) at their offsets, 00840000.bin
-first.
+**After a cut in the middle** the Start finds the body incomplete at the next start and switches the phone off, which
+looks like a dead phone. Write the build's `FW89-<rev>_SGOLD_Firmware_From_0084.bin` by cable
+([sgold-install.md](sgold-install.md#a-new-version)), or the `.upd89`'s own 00840000.bin (it is a zip) at 0x840000. The
+cable gets in as before, because the updater left the Start alone. Only an update that brings another Start, such as the
+first one of an FW89 from before it, has a moment in which a cut leaves the phone without its service hook: the
+first sector, about a second. Then a loader needs the phone's own key.
 
 **Proven so far:** in the emulator only. S66 and S65 from the stock's `/data` and from FW89's own disk,
-C75 and CX75 from the stock's `/data`. The emulated S66 and S65 have no working card slot, so an update
+C75 and CX75 from the stock's `/data`; an FW89 from before the Start to one with it (S66), and an update cut in the
+middle and repaired with the firmware file (S66, C75). The emulated S66 and S65 have no working card slot, so an update
 from the card was never run on SGOLD. The other phones share the code and the ranges, but no install of
 FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 
@@ -178,4 +184,4 @@ FW89 on them has been tried on a phone either ([sgold-port.md](sgold-port.md)).
 - `flashmap.updater_sgold` (host): the ranges of every SGOLD layout, and files in a volume of parts.
 - `test/emu/sgold_update.py` (update_test.py's `s66`, `s65` and `--phone c75`): compares the whole flash
   byte by byte with what it was when the updater took over, and the blocks the chip saw unlocked with
-  those that changed.
+  those that changed: never the Start. `--case cut` kills the phone in the middle of the body.

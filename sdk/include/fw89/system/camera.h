@@ -24,7 +24,8 @@ int fw89_camera_close(void);
 /* The still sizes in order, largest first; -EINVAL past the last. */
 int fw89_camera_size(unsigned index, unsigned *width, unsigned *height);
 /* What the next viewfinder frame shows: exactly what a still of that size, or a recording of that
-   fw89_camera_video_size, takes at the zoom step. Its shape is the picture's. */
+   fw89_camera_video_size, takes at the zoom step. Its shape is the picture's. During a recording a
+   new zoom step counts from one of the next pictures on; the size must stay. */
 int fw89_camera_aim(bool video, unsigned size, unsigned zoom);
 /* The zoom steps in order, from 0: how many tenths of the whole picture's (10: all of it);
    -EINVAL past the last. */
@@ -70,7 +71,7 @@ int fw89_camera_record_start(unsigned size, int fd, unsigned flags);
    the error that ends the recording (-ENOSPC: the card is full, -ECANCELED: aborted); stop then. */
 int fw89_camera_record_view(uint16_t *rgb, unsigned width, unsigned height);
 /* 0 while sound is recorded, -ENODEV without it (no microphone or it was busy), -EINTR once a
-   call took it, another negative errno when the microphone failed. */
+   call took it, -ESHUTDOWN when the phone is being switched off, another negative errno when the microphone failed. */
 int fw89_camera_record_sound(void);
 /* The recording's length so far and the bytes written. */
 void fw89_camera_record_progress(uint32_t *ms, uint64_t *bytes, uint32_t *pictures);

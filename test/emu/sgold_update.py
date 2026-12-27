@@ -1,34 +1,38 @@
 # SPDX-License-Identifier: MIT
 """update_test.py's cases for the SGOLD phones (doc/updates.md "SGOLD"): the debug image over a copy
-of the phone's stock, the update made by tools/sgold/update.py, and a switch-off at the end instead
-of a restart. The emulated S1D13716 has no card controller (doc/emu-gaps/2026-12-13-s66-mmc.md), so
+of the phone's stock, the update made by tools/sgold/update.py, and the stock's restart at the end
+(tools/re/stock_restart.py's steps), after which the phone starts from the flash as it was left. The emulated S1D13716 has no card controller (doc/emu-gaps/2026-12-13-s66-mmc.md), so
 the files lie in the phone.
 
   --case data      in the stock's FFS, FW89's /data beside a stock
   --case disk      on FW89's own disk (D116), with a file for the apps area too, together larger
                    than the updater's memory
   --case refused   contents that don't match their CRC: the updater writes nothing; and files the
-                   dialog refuses: another image, no layout, another layout, a place outside
+                   dialog refuses: another image, no layout, another layout, a place outside, a
+                   firmware without its header for the Start piece or for a newer Start
+  --case cut       as data, the power gone after some of the body's blocks: the Start refuses it and
+                   the phone switches off; the firmware file by cable then starts, /data as it was
 
 The flash is copied when the updater takes over, so the comparison shows only the updater's writes.
+The Start piece is in every update and never among the blocks the updater opens.
 """
-import hashlib
 import os
 import random
 import re
 import shutil
-import struct
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/re')]
 import emu  # noqa: E402
+import stock_restart  # noqa: E402
 import upd89  # noqa: E402
 from boardgen import boardgen  # noqa: E402
-from sgold import full, layout_plan, update  # noqa: E402
+from sgold import contract, full, layout_plan, universal, update  # noqa: E402
 
 stock_volumes = full.stock_volumes
 
@@ -63,20 +67,18 @@ def sgold_test(base_class, failed, old, new):
             self.left, self.right, self.down = 'f1', 'f2', 'down'
             self.image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
 
-        def new_image(self, name=None):
+        def new_image(self, name=None, needs=contract.NEEDS_START, extra=4096):
             """Changed as another build is: a string, more bytes at the end, a new header."""
-            image = bytearray(self.image)
-            if image.count(old) != 1:
+            at = full.BODY - full.START
+            body = bytearray(self.image[at:-contract.TAIL])
+            if body.count(old) != 1:
                 raise failed(f'{old!r} is not once in the image')
-            at = image.index(old)
-            image[at:at + len(new)] = new
-            image += random.Random(89).randbytes(4096)
+            text = body.index(old)
+            body[text:text + len(new)] = new
+            body += random.Random(89).randbytes(extra)
             if name:
-                image[0x54:0x5C] = name.ljust(8, b'\0')
-            struct.pack_into('<I', image, 0x5C, len(image))
-            image[0x64:0x84] = bytes(32)
-            image[0x64:0x84] = hashlib.sha256(image).digest()
-            return bytes(image)
+                body[0x54:0x5C] = name.ljust(8, b'\0')
+            return self.image[:at] + contract.seal(body, needs)
 
         def pack(self, path, parts, layouts=None):
             upd89.pack(path, 'FW89 test', '9.9', 'Changed for the test.\nSecond line.', [], parts,
@@ -103,38 +105,56 @@ def sgold_test(base_class, failed, old, new):
         def boot(self, flash, line, what):
             self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
                      '--serial', '--rw', '--sim', 'none', '--battery', BATTERY,
-                     '--trace', 'FLASH*')
-            self.wait(rf'fw89_main: {line} board', 0, 120, what)
-            self.wait(r'fw89_main: ui 0', 0, 120, f'{what}: its UI')
-            self.wait(r'input: END released', 0, 120, f'{what}: its keys')
+                     '--trace', 'FLASH*', '--trace-io', 'PMIC,GPIO,EBU,CGU,SCU', '--trace-time')
+            self.started(0, line, what)
+
+        def started(self, start, line, what):
+            self.wait(rf'fw89_main: {line} board', start, 120, what)
+            self.wait(r'fw89_main: ui 0', start, 120, f'{what}: its UI')
+            if not start:  # END switched the phone on
+                self.wait(r'input: END released', 0, 120, f'{what}: its keys')
 
         def flash_now(self, start):
             """The flash as the phone reads it once FW89 has ended and before the first write. The
             emulator's file is behind it: it still lacks FW89's last lines of the log."""
             self.wait(r'updater: chip', start, 60, "the updater's first look at the flash")
-            path = self.out / 'before.bin'
-            path.unlink(missing_ok=True)
-            emu.monitor(self.name, f'pmemsave 0xA0000000 {layout_plan.SIZE:#x} "{path}"')
+            data = self.copy_flash('before')
             if 'updater: a0' in self.text(start):
                 raise failed('the updater wrote before the flash was copied')
+            return data
+
+        def copy_flash(self, name):
+            path = self.out / f'{name}.bin'
+            path.unlink(missing_ok=True)
+            emu.monitor(self.name, f'pmemsave 0xA0000000 {layout_plan.SIZE:#x} "{path}"')
             return path.read_bytes()
 
-        def off(self, start, what):
-            """The emulated PMIC cuts the power, which ends the emulator."""
-            pid = int((self.run_dir / 'pid').read_text())
-            self.wait(r'updater: switching off', start, 60, what)
-            end = emu.PhoneDeadline(self.name, 60)
-            while Path(f'/proc/{pid}').exists() and not end.expired():
+        def restart(self, start, line):
+            """The stock's reset, and the start after it. Returns the flash as the updater left it,
+            copied while it shows its last screen: the next start writes its log."""
+            after = self.copy_flash('after')
+            if 'updater: restart' in self.text(start):
+                raise failed('the phone restarted before the flash was copied')
+            self.wait(r'updater: restart', start, 60, 'the end')
+            end = emu.PhoneDeadline(self.name, 30)
+            while not (writes := stock_restart.until_reset(stock_restart.writes_of(
+                    (self.run_dir / 'trace.log').read_text(errors='replace')))):
+                if end.expired():
+                    raise failed('no reset')
                 time.sleep(0.1)
-            self.check(not Path(f'/proc/{pid}').exists(), 'the phone switches off')
+            problems = stock_restart.problems_of(writes)
+            self.check(not problems, f"the stock's restart {problems or ''}")
+            self.started(start + len(self.text(start).split('updater: restart')[0]), line,
+                         'the next start')
+            return after
 
         def files(self, parts):
             """The refused files: (name, what)."""
-            image = self.new_image()
-            other = self.new_image(b'99x99')
-            low, body = update.parts(image)
-            self.pack(self.data / 'other.upd89', [(low[0], other[:SECTOR]),
-                                                  (body[0], other[body[0] - low[0]:])])
+            low, body = update.parts(self.new_image())
+            for name, data in (('other', self.new_image(b'99x99')),
+                               ('newer', self.new_image(needs=contract.START_NUMBER + 1)),
+                               ('bare', self.image[:body[0] - low[0]] + b'\xff' * 0x10000)):
+                self.pack(self.data / f'{name}.upd89', [low, (body[0], data[body[0] - low[0]:])])
             self.pack(self.data / 'none.upd89', parts, [])
             self.pack(self.data / 'layout.upd89', parts,
                       [x for x in update.layouts() if x != self.layout])
@@ -143,6 +163,7 @@ def sgold_test(base_class, failed, old, new):
             (self.data / 'text.upd89').write_text('not a zip\n')
             return (('other', 'another image'), ('none', 'no layout'), ('layout', 'other layouts'),
                     ('place', 'a place outside'), ('half', 'half the firmware'),
+                    ('newer', 'a firmware for a newer Start'), ('bare', 'a body without a header'),
                     ('text', 'not an update'))
 
         def refuse(self, name, what):
@@ -158,6 +179,9 @@ def sgold_test(base_class, failed, old, new):
             """The blocks unlocked since the updater's probe, from the flash model's trace: those
             whose contents differ now, once each, so none was erased and written back either."""
             trace = (self.run_dir / 'trace.log').read_text(errors='replace')
+            reset = next(m for m in stock_restart.WRITE.finditer(trace)
+                         if int(m[3], 16) == stock_restart.RST_CON)
+            trace = trace[:reset.start()]
             last = trace.rfind('cmd read cfi (98)')
             opened = [int(a, 16) % layout_plan.SIZE
                       for a in re.findall(r'unlock block ([0-9A-F]{8})', trace[last:])]
@@ -165,6 +189,43 @@ def sgold_test(base_class, failed, old, new):
                        if before[b:b + SECTOR] != after[b:b + SECTOR]]
             self.check(last >= 0 and opened == changed,
                        f'opened {[hex(b) for b in opened]}, changed {[hex(b) for b in changed]}')
+
+        def cut(self, start):
+            """The power gone in the middle of the body; the flash as it was then."""
+            self.wait(r'updater: a0[0-9a-f]{6} [^\n]*written[^\n]*\n(?:[^\n]*\n)*?[^\n]*updater: a0[0-9a-f]{6} [^\n]*written',
+                      start, 300, 'two blocks written')
+            pid = int((self.run_dir / 'pid').read_text())
+            os.kill(pid, signal.SIGKILL)
+            while Path(f'/proc/{pid}').exists():
+                time.sleep(0.05)
+            self.check('updater: done' not in self.text(start), 'cut before the end')
+            data = self.flash_file().read_bytes()
+            self.emu('stop', self.name)
+            return data
+
+        def repair(self, cut, image):
+            """What a user sees after the cut, and the way out of it."""
+            self.check(cut[full.START:full.BOOT_END] == image[:SECTOR], 'the Start is untouched')
+            try:
+                contract.check_body(cut[full.BODY:full.START + len(image)])
+                self.check(False, 'the cut firmware is not whole')
+            except ValueError:
+                pass
+            flash = self.out / 'cut.bin'
+            flash.write_bytes(cut)
+            self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', flash,
+                     '--serial', '--sim', 'none', '--battery', BATTERY)
+            pid = int((self.run_dir / 'pid').read_text())
+            end = emu.PhoneDeadline(self.name, 20)
+            while Path(f'/proc/{pid}').exists() and not end.expired():
+                time.sleep(0.1)
+            self.check('the firmware is incomplete, switching off' in self.text() and
+                       not Path(f'/proc/{pid}').exists(), 'the Start refuses it and switches off')
+            self.emu('stop', self.name)
+            at, data = universal.files(image, 'FW89')['FW89_Firmware_From_0084.bin']
+            flash.write_bytes(cut[:at] + data + cut[at + len(data):])
+            self.boot(flash, 'START', 'the start after the repair')
+            self.send('fw89 fs ls /data', r'fs: ls new\.upd89')
 
         def compare(self, before, after, parts):
             want = bytearray(before)
@@ -185,7 +246,8 @@ def sgold_test(base_class, failed, old, new):
             smap = boardgen.SGOLD_MAPS
             self.layout = stock_volumes.map_name(self.board, full.stock_map(stock))
             print(f'{self.board}: layout {self.layout}')
-            parts = update.parts(self.new_image())
+            image = self.new_image(extra=0x60000 if self.case == 'cut' else 4096)
+            parts = update.parts(image)
             if self.case == 'disk':
                 start, end = boardgen.SGOLD_APPS[self.layout][-1]
                 parts.append((start + SECTOR,
@@ -208,6 +270,9 @@ def sgold_test(base_class, failed, old, new):
             for name, what in refused:
                 self.refuse(name, what)
             start = self.install('/data/new.upd89')
+            if self.case == 'cut':
+                self.repair(self.cut(start), image)
+                return
             before = self.flash_now(start)
             if self.case == 'refused':
                 self.wait(r'updater: FAIL [^\n]*nothing written', start, 300, 'the refusal')
@@ -217,14 +282,10 @@ def sgold_test(base_class, failed, old, new):
             else:
                 self.written(start, 4 if self.case == 'data' else 60, parts)
                 line = 'START'
-            self.off(start, 'the end')
-            after = self.flash_file().read_bytes()
+            after = self.restart(start, line)
             self.compare(before, after, parts)
             self.blocks_opened(before, after)
-            next_flash = self.out / 'after.bin'
-            next_flash.write_bytes(after)
-            self.emu('stop', self.name)
-            self.boot(next_flash, line, 'the next start')
+            self.wait(r'powerd: restart worked, reset status 1', start, 60, "FW89's word on it")
             bad = re.search(r'PANIC|Assertion failed|sgold: CFI ', self.text())
             self.check(not bad, 'no fault in it')
 

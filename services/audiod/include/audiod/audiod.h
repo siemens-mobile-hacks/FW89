@@ -146,7 +146,6 @@ enum audiod_ring_tone {
 #define AUDIOD_FLAG_RINGING         0x04 /* paused by a ringtone, and goes on after it */
 #define AUDIOD_FLAG_CALL_SPEAKER    0x08 /* the call is on the loudspeaker */
 #define AUDIOD_FLAG_CALL_MUTED      0x10 /* the call's microphone is off */
-#define AUDIOD_FLAG_MIC_AMR         0x20 /* the phone's captures can be AUDIOD_CAPTURE_AMR */
 
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */

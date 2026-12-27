@@ -40,14 +40,23 @@ static void place(fw89_screen *s) {
 	}
 }
 
-static void add_parts(lv_obj_t *box, enum ui_type font, const char *text, bool nowrap) {
+/* Headings are parts of their own. */
+static void add_parts(lv_obj_t *box, enum ui_type font, const char *text, bool nowrap, bool headings) {
 	for (const char *end; text; text = end) {
 		size_t n = strlen(text);
-		end = n > PART_BYTES ? strchr(text + PART_BYTES, '\n') : NULL;
+		const bool heading = headings && *text == FW89_TEXT_HEADING[0];
+		end = heading ? strchr(text, '\n') : n > PART_BYTES ? strchr(text + PART_BYTES, '\n') : NULL;
+		if (headings && !heading) {
+			const char *next = strstr(text, "\n" FW89_TEXT_HEADING);
+			if (next && (!end || next < end))
+				end = next;
+		}
 		if (end)
 			n = (size_t)(end++ - text);
-		lv_obj_t *label = ui_label(box, font, UI_C_TEXT2, NULL);
-		lv_label_set_text_fmt(label, "%.*s", (int)n, text);
+		lv_obj_t *label = ui_label(box, font, heading ? UI_C_ACCENT_SECONDARY : UI_C_TEXT2, NULL);
+		lv_label_set_text_fmt(label, "%.*s", (int)n - heading, text + heading);
+		if (heading)
+			lv_obj_set_style_pad_top(label, UI_SPACE_XS, 0);
 		if (nowrap) {
 			lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
 			lv_obj_set_size(label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -80,7 +89,7 @@ void ui_textview_build(fw89_screen *s, const char *text) {
 	lv_obj_set_style_pad_right(w->text, (dense ? UI_SPACE_XS : UI_PAD + 2) + UI_SCROLLBAR, 0);
 	lv_obj_set_style_pad_top(w->text, UI_SPACE_S, 0);
 	lv_obj_set_style_pad_bottom(w->text, UI_SPACE_S - OVERHANG, 0);
-	add_parts(w->text, w->font, text ? text : "", s->text_nowrap);
+	add_parts(w->text, w->font, text ? text : "", s->text_nowrap, dense);
 	lv_obj_update_layout(w->text);
 	for (uint32_t i = 0; i < lv_obj_get_child_count(w->text); i++) {
 		lv_obj_t *label = lv_obj_get_child(w->text, (int32_t)i);

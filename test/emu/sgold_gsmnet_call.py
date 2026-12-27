@@ -4,14 +4,14 @@
 
   test/emu/sgold_gsmnet_call.py --board s66 [--phone c75] --name N [--no-build] [--trace]
 
-The phone registers and dials 1001, which the test answers (third_party/siegsm/test/emu/gsmnet_mncc.py). While
-they talk the emulator feeds the phone's microphone a tone, which must come out of the full-rate frames
-that the network gets, and the network sends another, which must come out of the phone's earpiece and, after
-a switch, its loudspeaker. Then the phone hangs up and must register again; the network must agree with each
-step. Its ports are fixed: alone, with gsmnet stopped. --trace keeps the DSP's, the timing unit's, the
-AFC's and the PMIC's accesses in build/run/NAME/trace.log for tools/re/sgold_l1_trace.py and
-sgold_call_trace.py; on a loaded host it slows the emulator so much that the base station gives up
-(doc/emu-gaps/2026-12-16-gsm-trx-clock-skew.md)."""
+The phone registers and dials 1001 on its keypad, which the test answers
+(third_party/siegsm/test/emu/gsmnet_mncc.py). While they talk the emulator feeds the phone's microphone a
+tone, which must come out of the full-rate frames that the network gets, and the network sends another, which
+must come out of the phone's earpiece and, after a switch, its loudspeaker. Then the phone hangs up and must
+register again; the network must agree with each step. Its ports are fixed: alone, with gsmnet stopped.
+--trace keeps the DSP's, the timing unit's, the AFC's and the PMIC's accesses in build/run/NAME/trace.log for
+tools/re/sgold_l1_trace.py and sgold_call_trace.py; on a loaded host it slows the emulator so much that the
+base station gives up (doc/emu-gaps/2026-12-16-gsm-trx-clock-skew.md)."""
 from pathlib import Path
 import re
 import subprocess
@@ -20,7 +20,7 @@ import tempfile
 import threading
 import time
 
-from sgold_shell import ROOT, require
+from sgold_shell import ROOT, SGOLD_KEYS, require
 from sgold_gsmnet import options, phone_on_network
 import emu
 import gsmnet_call
@@ -101,7 +101,10 @@ def main():
                                   emu_options=['--wav', '--mic', mic, *trace]) as con:
                 wav, serial = con.log.parent / 'audio.wav', con.log.parent / 'serial.log'
                 offset, msc_at = serial.stat().st_size, (logs / 'msc.log').stat().st_size
-                emu.serial_send(a.name, b'fw89 call dial 1001\r')
+                # '#' does nothing on the idle screen; a dark screen's first key only lights it.
+                for key in ('HASH', 'NUM1', 'NUM0', 'NUM0', 'NUM1', 'SEND'):
+                    emu.monitor(a.name, f'sendkey {SGOLD_KEYS[key]} 120')
+                    emu.phone_sleep(a.name, .5)
                 require(gsmnet_call.wait_call(serial, offset, endpoint, 240),
                         f'the call was not answered: {endpoint.failure}, connected {endpoint.connected.is_set()}, '
                         f'released {endpoint.released.is_set()}')

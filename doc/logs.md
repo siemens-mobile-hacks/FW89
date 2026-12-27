@@ -13,6 +13,7 @@ Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`)
 | `crash-<n>.log` | one report of a crash or a hang, 10 to 30 KiB | the last 4 |
 | `exit.sav`, `exit-old.sav` | EXIT's records while it is rewritten; those a cut kept from going back (below) | – |
 | `powerd-charge.log`, `powerd-charge.old.log` | the charging log | 2 × 64 KiB |
+| `sim-<date>-<time>.txt` | Developer → SIM card, saved by the user; the card's numbers whole only if chosen | until deleted |
 | `off` | the switch: while it exists, the system and charging logs aren't written | – |
 
 Release and debug images log the same way; a release image prints less, so it logs less. The folder
@@ -268,6 +269,8 @@ battery was out.
 
 ## To test on a phone
 
+Developer → Crash now crashes the phone from the menu.
+
 - `fw89 hang loop` and `fw89 hang masked` (debug image, serial console): the phone goes off within
   about 15 s; after the next start Developer → Restarts and crashes shows the report with
   `hang-loop` or `hang-masked` as its task. The emulator has the timer and the FIQ behind the second;
@@ -293,6 +296,7 @@ It also cuts the power during a start with a full region and with each kind of d
 erase and along the write-back, then again in the next start or with a crash before it: every crash
 must still be there with its report.
 
+`test/emu/crash_now_test.py` (Developer → Crash now, the sound, the exit log after it),
 `test/emu/logs_test.py` (crash, stop, reports after a power cycle, a full and a damaged region, a full one without `/data`; `--spansion`: the S75 with a
 Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
 `test_exitlog`, `flashmap.cfi_amd_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).
