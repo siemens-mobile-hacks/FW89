@@ -85,7 +85,7 @@ of all of FW89, whose own paths are absolute. The phone's Terminal app takes FW8
 | `dsp-mem`, `dsp-bench` | the DSP's memory ([hw/dsp-memory-map.md](hw/dsp-memory-map.md)) and its codecs' speed ([dsp-phone-bench.md](dsp-phone-bench.md)) |
 | `w2182-audio`, `w2182-dump`, `audio-watch` | the W2182's registers and audio path ([hw/w2182.md](hw/w2182.md)) |
 | `ffbench FILE [RUNS]` | FFmpeg's decoding speed on a file (5 runs) |
-| `camera-dump`, `camera-bench`, `camera-record` | images with the direct camera: the sensor, the capture path and recording ([camera.md](camera.md), [video-recording.md](video-recording.md)) |
+| `camera-dump`, `camera-bench`, `camera-record` | images with the direct camera, `camera-record` with any camera: the sensor, the capture path and recording ([camera.md](camera.md), [video-recording.md](video-recording.md)) |
 
 ### Telephony and network
 
