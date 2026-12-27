@@ -91,7 +91,9 @@ Small diagnostics for bringing up another board, never installed on a phone:
 profiles; each needs its `FW89_FULLFLASH_<PHONE>` ([hw/sgold-stock.md](hw/sgold-stock.md) names the
 versions). `tools/sgold/package.py` makes the disposable flash file; `--board sk65ru` or `sk65`
 picks the SK65's keyboard through a tag after the payload. The SK65's slider is driven with
-`qom-set /machine/peripheral/SLIDER open false|true`.
+`qom-set /machine/peripheral/SLIDER open false|true`. The SL65's is in [hw/sl65-slider.md](hw/sl65-slider.md);
+the emulator has it with `--device siemens-sl65+slider`, without its interrupts
+([emu-gaps](emu-gaps/2026-12-27-sl65-slider.md)).
 
 ## Open
 

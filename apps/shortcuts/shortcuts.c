@@ -216,9 +216,162 @@ static void destroy(fw89_app *app) {
 #endif
 }
 
+/* The grid owns folder names. Its stable folder number follows a moved tile. */
+#define FOLDER_SIZE 12
+struct folder {
+	char path[128], title[FW89_TARGET_NAME_MAX];
+	struct fw89_target items[FOLDER_SIZE];
+	unsigned count;
+};
+static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct folder *f = fw89_screen_ctx(s);
+	if (i == f->count) {
+		r->label = fw89_tr("extras.add");
+		r->icon = FW89_ICON_FOLDER_SIMPLE_PLUS;
+		return;
+	}
+	static struct fw89_target_look look;
+	fw89_target_look(&f->items[i], &look);
+	r->label = look.name;
+	r->icon = look.icon;
+	r->app = look.app;
+	r->flags = FW89_ROW_DATA;
+}
+static void folder_build(fw89_screen *s) {
+	struct folder *f = fw89_screen_ctx(s);
+	fw89_title(s, f->title);
+	fw89_list(s, f->count + (f->count < FOLDER_SIZE), FW89_ROW_SINGLE, folder_row, 0);
+	fw89_softkeys(
+	        s, f->count ? fw89_tr("extras.remove") : NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+static int folder_save(struct folder *f) {
+	return fw89_fs_replace(f->path, f->items, f->count * sizeof(*f->items));
+}
+static const char *folder_add(const struct fw89_target *t, void *ctx) {
+	struct folder *f = ctx;
+	if (f->count >= FOLDER_SIZE)
+		return fw89_tr("extras.full");
+	for (unsigned i = 0; i < f->count; i++)
+		if (!strcmp(f->items[i].id, t->id))
+			return fw89_tr("extras.full");
+	f->items[f->count++] = *t;
+	if (folder_save(f)) {
+		f->count--;
+		return fw89_tr("mainmenu.failed");
+	}
+	return NULL;
+}
+static void folder_activate(fw89_screen *s, unsigned i) {
+	struct folder *f = fw89_screen_ctx(s);
+	if (i < f->count)
+		fw89_target_open(&f->items[i]);
+	else {
+		struct target_pick pick = {.title = fw89_tr("extras.add"), .ctx = f, .done = folder_add};
+		target_pick(fw89_screen_app(s), &pick);
+	}
+}
+static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+		return false;
+	struct folder *f = fw89_screen_ctx(s);
+	unsigned i = fw89_list_focus(s);
+	if (i >= f->count)
+		return true;
+	struct fw89_target old = f->items[i];
+	f->count--;
+	memmove(f->items + i, f->items + i + 1, (f->count - i) * sizeof(old));
+	if (folder_save(f)) {
+		memmove(f->items + i + 1, f->items + i, (f->count - i) * sizeof(old));
+		f->items[i] = old;
+		f->count++;
+		fw89_error(fw89_tr("mainmenu.failed"));
+	}
+	fw89_screen_rebuild(s);
+	return true;
+}
+static void release(fw89_screen *s) {
+	free(fw89_screen_ctx(s));
+}
+static const struct fw89_screen_def folder_def = {.id = "folder-menu",
+        .build = folder_build,
+        .activate = folder_activate,
+        .key = folder_key,
+        .destroy = release};
+static int folder_path(char *path, unsigned id) {
+	char file[24];
+	snprintf(file, sizeof(file), "folder%u", id);
+	return fw89_fs_app_path("mainmenu", file, path, 128);
+}
+static bool folder_name(fw89_screen *s, const char *value, const char **why) {
+	unsigned place = (uintptr_t)fw89_screen_ctx(s);
+	bool used[FW89_MENU_PLACES] = {0};
+	struct fw89_target t;
+	*why = fw89_tr("mainmenu.failed");
+	if (!*value || strlen(value) >= sizeof(t.name))
+		return false;
+	for (unsigned i = 0; i < FW89_MENU_PLACES; i++) {
+		unsigned id;
+		if (fw89_menu_get(i, &t) && sscanf(t.id, "folder:%u", &id) == 1 && id < FW89_MENU_PLACES)
+			used[id] = true;
+	}
+	unsigned id = 0;
+	while (id < FW89_MENU_PLACES && used[id])
+		id++;
+	char path[128];
+	if (id == FW89_MENU_PLACES || folder_path(path, id) || fw89_fs_replace(path, "", 0))
+		return false;
+	snprintf(t.id, sizeof(t.id), "folder:%u", id);
+	strcpy(t.name, value);
+	return !fw89_menu_set(place, &t);
+}
+static void open_folder(fw89_app *app, const char *id) {
+	struct fw89_target t;
+	unsigned n;
+	if (sscanf(id, "folder:%u", &n) != 1 || n >= FW89_MENU_PLACES)
+		return;
+	for (unsigned i = 0; i < FW89_MENU_PLACES; i++) {
+		if (!fw89_menu_get(i, &t) || strcmp(t.id, id))
+			continue;
+		struct folder *f = calloc(1, sizeof(*f));
+		if (!f)
+			break;
+		strcpy(f->title, t.name);
+		if (!folder_path(f->path, n)) {
+			FILE *in = fopen(f->path, "rb");
+			if (in) {
+				size_t bytes = fread(f->items, 1, sizeof(f->items), in);
+				bool ok = bytes % sizeof(*f->items) == 0 && fgetc(in) == EOF && !ferror(in);
+				fclose(in);
+				f->count = bytes / sizeof(*f->items);
+				for (unsigned j = 0; j < f->count; j++) {
+					struct fw89_target *e = f->items + j;
+					if (!memchr(e->id, 0, sizeof(e->id)) || !memchr(e->name, 0, sizeof(e->name)) ||
+					        !strncmp(e->id, "folder:", 7))
+						ok = false;
+				}
+				if (ok && fw89_screen_push(app, &folder_def, f))
+					return;
+			}
+		}
+		free(f);
+		break;
+	}
+	fw89_error(fw89_tr("mainmenu.failed"));
+}
 /* "idle", "menu" and "speed" are the pages; "change:PLACE" and "speed:DIGIT" open the picker. */
 static void open_page(fw89_app *app, const char *arg) {
-	if (!strcmp(arg, "idle")) {
+	if (!strcmp(arg, "search")) {
+		target_search(app);
+	} else if (!strncmp(arg, "folder:", 7))
+		open_folder(app, arg);
+	else if (!strncmp(arg, "newfolder:", 10)) {
+		unsigned i = strtoul(arg + 10, NULL, 10);
+		if (i < FW89_MENU_PLACES && i != FW89_MENU_OTHER) {
+			struct fw89_editor_def ed = {
+			        .title = fw89_tr("extras.folder"), .text = "", .max = 24, .done = folder_name};
+			fw89_editor_push(app, &ed, (void *)(uintptr_t)i);
+		}
+	} else if (!strcmp(arg, "idle")) {
 		open_row(app, IDLE);
 	} else if (!strcmp(arg, "menu")) {
 		open_row(app, MENU);

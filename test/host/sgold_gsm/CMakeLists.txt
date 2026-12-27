@@ -28,7 +28,7 @@ function(sgold_gsm_test name)
 endfunction()
 
 sgold_gsm_test(test_rf_sgold "${FW89_ROOT}/hal/src/rf/rf_sgold.c" "${FW89_ROOT}/hal/src/rf/rf_channels.c")
-sgold_gsm_test(test_sgold_l1 "${FW89_ROOT}/platform/dsp/sgold_l1.c")
+sgold_gsm_test(test_sgold_l1 "${FW89_ROOT}/platform/dsp/sgold_l1.c" "${FW89_ROOT}/platform/dsp/hang.c")
 sgold_gsm_test(test_l1_sgold_dumps "${l1}/sgold/l1_agc_cal.c" "${l1}/sgold/l1_txpwr_cal.c"
 	"${l1}/sgold/l1_afc_track.c" "${l1}/l1_agc_bands.c" "${l1}/l1_txpwr.c" "${l1}/l1_modu_cal.c"
 	"${FW89_ROOT}/platform/power/eelite.c" "${FW89_ROOT}/third_party/sieeeprom/src/sieeeprom.c")

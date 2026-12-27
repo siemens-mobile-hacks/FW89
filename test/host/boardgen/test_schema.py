@@ -101,6 +101,15 @@ class S66Shell(Base):
         boardgen.r65_files(self.dir, shell=True)
         self.assertNotIn('.has_card = true', (self.dir / 'board.c').read_text())
 
+    def test_sliders(self):
+        # doc/hw/sl65-slider.md facts 2-8. The SK65's switches are its turning keyboard's.
+        boardgen.r65_files(self.dir, shell=True)
+        table = (self.dir / 'board.c').read_text()
+        self.assertIn('sl65_slider[] = {18, 6};', table)
+        self.assertEqual(table.count('.slider = true'), 1)
+        self.assertRegex(table, r'sl65_slider, \.slider_gpios = 2, \.slider = true,')
+        self.assertEqual(table.count('.slider_debounce_ms'), table.count('sk65_slider, .slider_gpios'))
+
     def test_sk65_layouts(self):
         board = boardgen.r65_board('sk65')
         for layout in (board, board.ru):

@@ -11,13 +11,14 @@
 
 #include "check.h"
 #include "dsp_internal.h"
+#include "hang.h"
 #include "sgold_internal.h"
 
 static uint16_t shared[64];
 static uint32_t flags, now_us;
 static bool answers = true, sound;
 static uint16_t error; /* added to the answer */
-static unsigned int signals, hangs;
+static unsigned int signals, hangs, boots;
 static enum dsp_restart_reason hang_reason;
 
 uint16_t hal_dsp_shared_get(unsigned int w) {
@@ -61,8 +62,16 @@ void hal_irq_restore(hal_irqstate_t s) {
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	(void)level, (void)fmt;
 }
+/* The DSP's restart: platform/dsp/sgold_dsp.c. */
 int dsp_init(void) {
+	if (dsp_hang.hung) {
+		boots++;
+		flags = 0;
+		dsp_hang_over(hal_time_us());
+	}
 	return 0;
+}
+void dsp_hang_log(void) {
 }
 static bool recording;
 bool sgold_ima_running(void) {
@@ -86,6 +95,7 @@ int main(void) {
 	const uint16_t p[] = {1, 2, 3};
 
 	dsp_on_restart(on_restart, NULL);
+	dsp_hang.armed = true;
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, 7, p, 3), 0);
 	CHECK(shared[5] == (uint16_t)-7 && !memcmp(shared + 6, p, sizeof(p)));
 	CHECK_INT(dsp_l1_command(DSP_PIPE_CONFIG, 7, p, 3), -EINVAL);
@@ -132,7 +142,29 @@ int main(void) {
 	flags = 0;
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, 7, p, 3), -EIO);
 	CHECK_INT(dsp_irq_send(DSP_PIPE_RESERVED, 6, p, 3), -EBUSY);
-	CHECK_INT(dsp_power_hold(), -EIO);
 	CHECK_INT(signals, 0);
+
+	/* The next hold restarts it. */
+	answers = true;
+	CHECK_INT(dsp_power_hold(), 0);
+	CHECK_INT(boots, 1);
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, 7, p, 3), 0);
+
+	/* A thread's commands: three in a row, an answer in between starts over. */
+	for (int i = 0; i < 2; i++) {
+		for (unsigned int k = 0; k + 1 < DSP_HANG_TIMEOUTS; k++) {
+			answers = false;
+			CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, 7, p, 3), -ETIMEDOUT);
+			answers = true;
+			flags = 0;
+		}
+		CHECK_INT(hangs, 1);
+		if (!i)
+			CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, 7, p, 3), 0);
+	}
+	answers = false;
+	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, 7, p, 3), -ETIMEDOUT);
+	CHECK_INT(hangs, 2);
+	CHECK_INT(hang_reason, DSP_RESTART_TIMEOUTS);
 	return check_result("test_sgold_l1");
 }

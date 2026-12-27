@@ -282,11 +282,30 @@ add_test(NAME hal.test_bluetooth_dma COMMAND test_bluetooth_dma)
 add_executable(test_dma_error fake/test_dma_error.c "${FW89_ROOT}/hal/src/dma/dma.c")
 set_target_properties(test_dma_error PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_dma_error PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
 target_compile_options(test_dma_error PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	-UNDEBUG ${FW89_HAL_SANITIZE})
 target_link_options(test_dma_error PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_dma_error COMMAND test_dma_error)
+
+# The same driver on the PMB8875, and the display's pixels on its channel 1. The pixels are at the
+# SDRAM's address, where the address sanitizer keeps its shadow.
+set(sgold_gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
+execute_process(COMMAND "${FW89_PYTHON}" -c
+	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
+	"${sgold_gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
+add_executable(test_dma_error_sgold fake/test_dma_error.c "${FW89_ROOT}/hal/src/dma/dma.c")
+add_executable(test_sgold_pixels fake/test_sgold_pixels.c)
+foreach(name test_dma_error_sgold test_sgold_pixels)
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake" "${sgold_gen}"
+		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+		-fsanitize=undefined -fno-sanitize-recover=all)
+	target_link_options(${name} PRIVATE -fsanitize=undefined)
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()
 
 set(siecamera "${FW89_ROOT}/third_party/siecamera")
 add_executable(test_camera fake/test_camera.c "${FW89_ROOT}/hal/src/camera/camera_port.c"
@@ -328,6 +347,18 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
+# The SL65's slider: platform/input on hal/gpio.
+add_executable(test_slider_lines fake/test_slider_lines.c "${gen}/board.c"
+	"${FW89_ROOT}/hal/src/gpio/gpio.c" "${FW89_ROOT}/platform/input/input.c"
+	"${FW89_ROOT}/platform/input/input_core.c" "${FW89_ROOT}/platform/input/names.c")
+set_target_properties(test_slider_lines PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_slider_lines PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/input"
+	"${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_slider_lines PRIVATE -g -O1 -Wall -Wextra -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_slider_lines PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_slider_lines COMMAND test_slider_lines)
 foreach(kind installed ram)
 	set(name test_sgold_light_${kind})
 	add_executable(${name} fake/test_sgold_light.c "${FW89_ROOT}/hal/src/i2c/sgold_light.c")

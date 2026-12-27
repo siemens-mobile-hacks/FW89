@@ -29,6 +29,7 @@ static struct fw89_board phone;
 static uint16_t sent[32][16];
 static unsigned int commands, resets, sem;
 static int fail_at; /* the command that the DSP doesn't answer; -1: none */
+static int dsp_state; /* dsp_init()'s answer */
 static bool pmic_ok, mic_on, mic_wide, playing, irq_on;
 static uint16_t ram[2048], code[64], hook; /* the DSP's */
 static bool bad_ram;
@@ -80,6 +81,7 @@ int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite
 bool sgold_ima_running(void) { return playing; }
 bool dsp_midi_running(void) { return false; }
 uint32_t dsp_restart_count(void) { return 0; }
+int dsp_init(void) { return dsp_state; }
 bool hal_sgold_microphone(bool on, bool wide) {
 	mic_on = on && pmic_ok;
 	mic_wide = wide;
@@ -316,6 +318,11 @@ static void test_pcm_start(void) {
 	setup(); /* no command's answer, nor a stream that FW89 knows */
 	hook = 0x1234;
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EADDRINUSE && hook == 0x1234 && !mic_on);
+
+	setup(); /* a DSP that hung and doesn't come back */
+	dsp_state = -ETIMEDOUT;
+	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -ETIMEDOUT && !commands && !mic_on);
+	dsp_state = 0;
 
 	setup(); /* a stream without a patch there */
 	hook = 0;

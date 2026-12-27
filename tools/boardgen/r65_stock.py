@@ -20,6 +20,10 @@ R65_BATTERY = {board: {'block': 67, 'size': 20, 'eelite': base, 'pmic_i2c': 0x31
 # play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
 R65_SIDE_KEYS = {board: {(3, 10): 'PLAY_PAUSE', (4, 10): 'CAMERA'} for board in ('cx75', 'm75', 'cf75')}
 
+# The slider's switches by their hwdb names, low when closed, low when open; the stock doesn't
+# debounce them (doc/hw/sl65-slider.md facts 1-3, 8).
+R65_SLIDER = {'sl65': ('HALL_1', 'HALL_2')}
+
 # The EEFULL partition (two 0x20000 blocks) of each stock, with the panel's contrast (block 5007):
 # tools/re/stock_display.py, doc/hw/sgold-small-panels.md "Contrast".
 R65_EEFULL = {board: 0xA0220000 if base == 0xA0FE0000 else 0xA1FC0000

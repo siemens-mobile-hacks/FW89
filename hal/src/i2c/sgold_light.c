@@ -405,7 +405,13 @@ static bool s66_set(bool on) {
 #endif
 
 #ifndef FW89_S66_RAM_LIGHT
-static bool lit;
+static bool lit, keypad_off;
+static uint8_t keypad_level;
+
+static bool write_sinks(uint8_t pwm) {
+	keypad_level = pwm;
+	return light_write(PWM1, pwm) && light_write(PWM2, keypad_off ? 0 : pwm);
+}
 
 static void log_readback(void) {
 	uint8_t supply, pwm1, pwm2, control;
@@ -425,13 +431,12 @@ bool hal_sgold_light_pwm(unsigned pwm) {
 #else
 	bool ok;
 	if (pwm && lit) {
-		ok = light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+		ok = write_sinks((uint8_t)pwm);
 	} else {
 		ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
 		if (ok && pwm) {
 			/* The stock's order: the master once, the step-up, then both sinks. */
-			ok = light_write(CONTROL, master) && boost(true) &&
-			     light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+			ok = light_write(CONTROL, master) && boost(true) && write_sinks((uint8_t)pwm);
 		} else if (ok) {
 			/* Off as the stock's fade ends: the sinks, then the step-up. */
 			ok = light_write(PWM1, 0) && light_write(PWM2, 0);
@@ -444,6 +449,22 @@ bool hal_sgold_light_pwm(unsigned pwm) {
 	lit = ok && pwm;
 #endif
 	release();
+	return ok;
+}
+
+bool hal_sgold_light_keypad(bool follow) {
+	bool ok = true;
+#ifdef FW89_S66_RAM_LIGHT
+	(void)follow;
+#else
+	acquire();
+	if (keypad_off == follow) {
+		keypad_off = !follow;
+		if (lit)
+			lit = ok = light_write(PWM2, follow ? keypad_level : 0);
+	}
+	release();
+#endif
 	return ok;
 }
 

@@ -67,7 +67,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave me
 	terminal market apps music files settings about simmenu cellmon camera usb btreceive shortcuts)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures shortcuts alarm music files)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts notes)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls shortcuts contacts
 	music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
@@ -270,10 +270,11 @@ foreach(board el71 s75)
 	add_test(NAME ui.headset.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/headset.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
-	if(board STREQUAL "el71")
-		add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-)
-	endif()
+	add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.slider.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.settings_full.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/settings-full.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-full-${board}" --prefix settings-
@@ -509,7 +510,7 @@ foreach(board el71 s75)
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
 	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
 	set(cname ui_contacts_${board})
-	add_executable(${cname} runner.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${cname} runner.c contact_photo.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
 		"${FW89_ROOT}/apps/calls/calls.c"
 		${ui_shortcuts_srcs} ${ui_srcs_extra}
@@ -524,7 +525,7 @@ foreach(board el71 s75)
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
-		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report
+		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report,--wrap=fw89_file_pick
 		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
 		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -566,6 +567,12 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 			list(APPEND square_tests ui.square_${walk}.s75)
 		endforeach()
+		# The SL65 (130x130).
+		add_test(NAME ui.square_slider.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-slider" --prefix slider-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square_slider.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 		set_tests_properties(${square_tests} PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
@@ -721,7 +728,7 @@ foreach(board el71 s75)
 	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/organizer/countdown.c" "${FW89_ROOT}/apps/organizer/world_time.c"
 		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/calendar.c"
-		"${FW89_ROOT}/apps/contacts/contacts.c"
+		"${FW89_ROOT}/apps/notes/notes.c" "${FW89_ROOT}/apps/contacts/contacts.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board} ui_zones)
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -731,6 +738,8 @@ foreach(board el71 s75)
 	target_link_options(${oname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	add_test(NAME ui.ports.${board} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ports.py"
+		"${CMAKE_CURRENT_BINARY_DIR}" "${board}")
 	add_test(NAME ui.organizer.${board} COMMAND ${oname}
 		--walk "${FW89_ROOT}/test/ui/organizer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/organizer-${board}" --data --prefix organizer-
@@ -918,6 +927,13 @@ target_include_directories(test_reminder_time PRIVATE "${FW89_ROOT}/ui/sdk" "${F
 target_compile_options(test_reminder_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
 target_link_options(test_reminder_time PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_reminder_time COMMAND test_reminder_time)
+
+add_executable(test_lock test_lock.c "${FW89_ROOT}/ui/appmgr/lock.c")
+set_target_properties(test_lock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_lock PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_lock PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_lock PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_lock COMMAND test_lock)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

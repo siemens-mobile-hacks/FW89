@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.97
+# FW89 SDK v0.98
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -114,7 +114,7 @@ few functions `sdk/exports-firmware.txt` lists.
 | `ussd.h` | Send a service code, read the network response, answer a prompt or cancel the session. |
 | `bus.h` | Subscriptions to battery, card, playback, setting, SMS and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
 | `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/fw89var/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone and region, automatic time, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock and sounds, legacy tag encoding, CPU and RAM widgets, the CPU's top speed, T9, logging) and `fw89_sys_reset` |
-| `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
+| `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and whether it has a slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/fw89var/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; a volume's free space (`fw89_fs_space`); path helpers (join, name, parent, extension, within); what a file is by its name (`fw89_file_kind`) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state; the state as the UI's last event left it, `fw89_audio_state_cached`, which never waits), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `picture.h` | Picture files (JPEG, PNG, GIF, WebP, BMP, WBMP, TGA, PNM, ICO): what a file is (`fw89_picture_probe`, `fw89_picture_name` by extension), and an RGB565 copy that fits a box (`fw89_picture_open`, an animation's next frame `fw89_picture_next`), with progress and cancel; on the app's own thread, not the UI's |
@@ -256,7 +256,8 @@ version added, for choosing that oldest version.
 | 0.94 | `fw89_app_vibrate` returns the motor's drive; `FW89_VIBRATE_JAVA`: as the stock vibrates for a MIDlet |
 | 0.95 | `<fw89/system/sim.h>`: `fw89_sim_info`, `fw89_sim_read`; `FW89_TEXT_HEADING`: headings in dense text |
 | 0.96 | `FW89_SYS_BATTERY_PERCENT`, `enum fw89_battery_percent`: the battery's percentage beside its icon in the status bar, in it, or not at all |
-| 0.97 | `fw89_vibration_name`, `fw89_vibration_pick`: the vibration pattern of calls, messages and alarms |
+| 0.97 | `fw89_vibration_name`, `fw89_vibration_pick`: the vibration pattern of calls, messages and alarms; `enum fw89_slider_lock`: `FW89_SYS_SLIDER_LOCK` has three values; `fw89_device.slider` is false on the SK65, whose keyboard turns |
+| 0.98 | `fw89_countdown` in `alarm.h` controls a shared countdown that survives closing its app. A phone restart clears it. |
 
 ## The function table and the exports
 

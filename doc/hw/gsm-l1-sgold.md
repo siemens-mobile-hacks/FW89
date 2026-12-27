@@ -485,5 +485,3 @@ packet uplink goes out half a bit later than a call's. The network's timing adva
 - The loop starts a mode without the stock's extra step for the start-up state; an interval without any word
   makes no update; what the crystal learns is not written, and the predictor for bad stretches of a traffic
   channel (EELITE 64) is left out: the last correction stays.
-- A DSP that stops answering ends the radio until the next start of the phone: FW89 can't load this DSP
-  again.

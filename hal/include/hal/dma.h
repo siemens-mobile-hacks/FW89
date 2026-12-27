@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * PL080 memory-to-memory transfers on channel 2 (doc/hw/display.md facts 54-58): 2D copies and
- * fills of a rectangle, one linked-list item per row, the terminal-count interrupt on the last.
- * Channel 0 is the MMCI's, channel 1 the DIF's (hal/dif), channel 3 USART1's transmitter; the
- * PL080 serves the lower channel first, so the display and the card keep their bandwidth.
+ * PL080 memory-to-memory transfers on channel 2, on SGOLD 7 (doc/hw/display.md facts 54-58): 2D
+ * copies and fills of a rectangle, one linked-list item per row, the terminal-count interrupt on the
+ * last. Channel 0 is the MMCI's, channel 1 the DIF's (hal/dif), channel 3 USART1's transmitter
+ * (doc/hw/dma.md); the PL080 serves the lower channel first, so the display and the card keep their
+ * bandwidth.
  *
  * One transfer at a time; callers serialise (platform/blit.h). The caller does the cache
  * maintenance: clean the source and the destination before, invalidate the destination after.
@@ -19,7 +20,12 @@
 /* Called from interrupt context when the last row is written (status 0 or -EIO). */
 typedef void (*hal_dma_done_fn)(int status, void *arg);
 
+/* Before any channel is used, whoever's it is: on SGOLD it resets the controller. */
 int hal_dma_init(void);
+/* Holds every running channel until it reads no memory, with IRQs masked, for a change of the memory's
+ * clock; resume takes what halt returned. */
+uint32_t hal_dma_halt(void);
+void hal_dma_resume(uint32_t halted);
 /* Stops every channel of the controller, whoever uses it: before another program takes over. */
 void hal_dma_stop_all(void);
 
@@ -42,7 +48,7 @@ int hal_dma_fill2d(void *dst, size_t dst_stride, uint32_t pattern, size_t row_by
 bool hal_dma_busy(void);
 
 /*
- * Request line 6 carries the card's receive requests or USART1's transmit requests, chosen by
+ * SGOLD2 only. Request line 6 carries the card's receive requests or USART1's transmit requests, chosen by
  * SCU_DMARS (doc/hw/dma.md). The card's side waits, in task context, for USART1's frame to end;
  * false: it didn't. USART1's side, with IRQs masked or in an interrupt, never waits: false means
  * the card has or wants the line.

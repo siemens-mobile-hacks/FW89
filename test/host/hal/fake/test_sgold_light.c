@@ -208,6 +208,21 @@ int main(void) {
 	refuse[0x4d] = 1;
 	assert(hal_sgold_microphone(false, false) && !reg[0x4d]);
 
+#ifndef FW89_S66_RAM_LIGHT
+	/* A closed slider: PWM2 off by itself, off too for a light that comes on, and back at the
+	 * level. */
+	light(true);
+	assert(reg[0x13] == 0x40);
+	assert(hal_sgold_light_keypad(false) && !reg[0x13] && reg[0x12] == 0x40);
+	light(false);
+	light(true);
+	assert(!reg[0x13]);
+	assert(hal_sgold_light_pwm(0x20) && !reg[0x13] && reg[0x12] == 0x20);
+	assert(hal_sgold_light_keypad(true) && reg[0x13] == 0x20);
+	light(false);
+	assert(hal_sgold_light_keypad(false) && hal_sgold_light_keypad(true) && !reg[0x13]);
+#endif
+
 	/* The stocks' crash click, whoever holds the bus, and after refusals. */
 	refuse[0x46] = 2;
 	assert(hal_pmic_crash_beep(true) == 0 && reg[0x44] == 0x24 && reg[0x46] == 0x5f && reg[0x42] == 0x08);

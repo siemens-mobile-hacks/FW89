@@ -80,22 +80,13 @@ static unsigned int nibble(struct encoder *e, int sample) {
 	return code;
 }
 
+/* Boots the DSP where nobody has, and again after a hang. */
 static int dsp_ready(void) {
-#ifdef FW89_RAMBOOT
-	/* Only the output thread calls start. The DSP stays loaded across
-	 * tracks. Never retry a partial boot on an unknown DSP state. */
-	static bool attempted;
-	static int result;
-	if (!attempted) {
-		attempted = true;
-		result = dsp_init();
-		if (result < 0)
-			printf("audio: dsp start %d\n", result);
-	}
-	return result;
-#else
-	return 0;
-#endif
+	const int err = dsp_init();
+
+	if (err < 0)
+		printf("audio: dsp start %d\n", err);
+	return err;
 }
 
 static void meter_start(void) {
@@ -397,6 +388,9 @@ static int capture_start(void *ctx, unsigned int rate, unsigned int output) {
 		mic->paced = rate == DSP_MIC_NARROW;
 	}
 	err = mic ? dsp_mic_start(rate, AUDIO_SPEAKER) : -ENOMEM;
+	/* Its commands may be the first that a hung DSP leaves unanswered. */
+	if (err && err != -ENOMEM && err != -EBUSY && dsp_check() == 0)
+		err = dsp_mic_start(rate, AUDIO_SPEAKER);
 	if (err && err != -ENOMEM && err != -EBUSY) {
 		printf("audio: s66 PCM recorder %d, recording AMR\n", err);
 		err = capture_start_amr();
@@ -451,12 +445,14 @@ static int no_frame(int err, unsigned int timeout_ms) {
 	if (!mic->amr && !mic->heard && mic->silent_ms >= MIC_FIRST_MS) {
 		printf("audio: s66 no PCM frame in %u ms, recording AMR\n", (unsigned int)mic->silent_ms);
 		mic->silent_ms = 0;
+		dsp_check();
 		dsp_mic_stop();
 		err = capture_start_amr();
 		return err ? err : -ETIMEDOUT;
 	}
 	if (mic->silent_ms >= MIC_SILENT_MS) {
 		printf("audio: s66 no microphone frame in %u ms\n", (unsigned int)mic->silent_ms);
+		dsp_check();
 		return -EIO;
 	}
 	return err;

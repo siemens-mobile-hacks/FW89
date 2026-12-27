@@ -368,6 +368,44 @@ S66, C65, CX75 and C6V, one phone for each stream, `test/emu/sgold_recorder.py`.
 and the load of a frame every 10 ms on the DSP. FW89 knows mask ROM 0602 only; the CX75's stock has a stream for
 a 0605 too.
 
+## Restarting the DSP
+
+A DSP that stops answering is reset and gets its stream again (`platform/dsp/sgold_dsp.c`); when it counts as
+hung and who hears of it is shared with SGOLD2 (`platform/dsp/hang.c`,
+[dsp-manager.md](../dsp-manager.md#hang-recovery)).
+
+**What the stock does.** Addresses are S66 v34. `dsp_pulse_reset` and the routine behind it are the same,
+instruction by instruction, in all 16 stocks (S65 v58 A13223BC, CX65 v50 A12493D4, CX70 v56 A124C6A4, M65 v58
+A1249C84, C65 v56 A12373C4, C72 v22 A1246830, SL65 v53 A12FA6AC, SK65 v50 A09881A4, C75 v24 A0A21118, ME75 v22
+A0A1F728, CF75 v23 A0A293D8, CX75 v25 A0AA2AD0, M75 v25 A0AA1C8C, SP65 A131D230 and C6V A138B200 in the dumps
+at hand).
+
+| Step | What | Where |
+|---|---|---|
+| 1 | The DSP's clock on (client 6 of the clock code) | `dsp_pulse_reset` A0C4A518 |
+| 2 | SCU_RST_REQ (F4400018) bit 0 set, the other bits kept | the same |
+| 3 | COM_STATUS (F6000024) bit 0 clear, waited for at most 30 STM ticks | `dsp_wait_com_status_idle` A12722B4 |
+| 4 | SCU_RST_REQ bit 0 cleared | A0C4A518 |
+| 5 | SCU_DSP_INT (F4400030) bits 0-2 cleared, step 3's wait again | `dsp_verify_mask_rom` A0C4A54C |
+| 6 | The mask read from shared word 0, then the stream as at the start | A0C4A54C, A0C4A30C |
+
+The stock uses it only for its service test of the ROM (`DspTestBfc_HandleVerifyRom` A14A3C30). In normal use
+it never restarts a DSP: a command whose COM bit isn't cleared within 100 STM ticks (`dsp_wait_runtime_pipe0`
+A127238C, `…1` A12723DE, `…2` A1272430), or a pipe word that isn't 0 (error codes 3 to 5), ends in
+`ExitLog_HandleError`, which restarts the phone.
+
+**Deliberate differences:**
+
+- **The phone doesn't restart.** The DSP alone is reset by the stock's own steps, as FW89 does on SGOLD2 (D123),
+  and what played goes on.
+- **All COM flags and shared word 0 are cleared before step 2:** the stock never resets a DSP that still owes an
+  answer. Without it step 3 would wait for a flag that a hung DSP never clears, and step 6 could read the old mask.
+- **The wait of step 3 ends after 1 ms** without an error: step 6 decides.
+- **A command counts as unanswered after 20 ms,** three in a row as a hang.
+
+Not proven on a phone: that a real DSP which hangs comes back with this reset. The log tells: `dsp: hung (…)`,
+`dsp: at the hang …`, then `dsp: restarted after hang (…) in N us`, or `dsp: restart after hang (…) failed`.
+
 ## The streams of the stocks
 
 Each SGOLD stock loads one patch stream, found by its form (`tools/re/stock_dsp_stream.py`, whose `--check`

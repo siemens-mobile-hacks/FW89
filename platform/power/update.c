@@ -6,7 +6,9 @@
 
 #include <board.h>
 #include <hal/board.h>
+#include <hal/dma.h>
 #include <hal/os.h>
+#include <hal/tpu.h>
 #include <hal/vic.h>
 #include <hal/wdt.h>
 #include <platform/camera.h>
@@ -23,7 +25,6 @@
 #include <hal/rtc.h>
 #include <hal/sgold.h>
 #else
-#include <hal/dma.h>
 #include <hal/pmic.h>
 #endif
 #include <siegsm/sim.h>
@@ -73,9 +74,6 @@ static void prepare(struct updater_request *req) {
 	req->panel_strap = hal_sgold_display_state();
 }
 
-/* Nothing in the SGOLD image uses the DMA controller. */
-static void stop_dma(void) {
-}
 #else
 int updater_phone(struct updater_phone *out) {
 	const struct fw89_board *b = fw89_board();
@@ -111,9 +109,6 @@ static void prepare(struct updater_request *req) {
 	req->reset_record = hal_reset_record();
 }
 
-static void stop_dma(void) {
-	hal_dma_stop_all();
-}
 #endif
 
 void updater_run(const void *program, size_t size, struct updater_request *req, size_t capacity,
@@ -151,8 +146,9 @@ void updater_run(const void *program, size_t size, struct updater_request *req, 
 	hal_dcache_clean(program, size);
 	hal_code_sync(program, size);
 	hal_irq_save();
+	hal_tpu_crash_stop(); /* as before a restart */
 	hal_vic_init();
-	stop_dma();
+	hal_dma_stop_all();
 	hal_pmic_wdt_serve();
 	((void (*)(const struct updater_request *, uint32_t))(uintptr_t)program)(req, req->size);
 	__builtin_unreachable();

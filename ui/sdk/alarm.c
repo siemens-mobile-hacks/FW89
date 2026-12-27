@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <fw89/alarm.h>
+#include <fw89/timer.h>
 #include <fw89/audio.h>
 #include <fw89/fs.h>
 #include <fw89/ui.h>
@@ -27,13 +28,14 @@
 #include "ui/port.h"
 #include "ui/sounds.h"
 
-#define LATE_MIN      10 /* the clock moved by more: it was set, and what it passed isn't due */
-#define RING_MS       60000
-#define ASK_MS        60000  /* "Switch on the phone?" */
-#define CHECK_MS      600000 /* the clock may be set meanwhile */
-#define VERSION       3
-#define BACK_MIN      (3 * ALARM_DAY) /* how old a missed one is told at most: a weekend without power */
-#define TOLD_MAGIC    0x31444c54u     /* "TLD1" */
+#define LATE_MIN 10 /* the clock moved by more: it was set, and what it passed isn't due */
+#define RING_MS  60000
+#define ASK_MS   60000  /* "Switch on the phone?" */
+#define CHECK_MS 600000 /* the clock may be set meanwhile */
+#define VERSION  3
+#define BACK_MIN (3 * ALARM_DAY) /* how old a missed one is told at most: a weekend without power \
+	                              */
+#define TOLD_MAGIC 0x31444c54u   /* "TLD1" */
 
 struct saved_alarm {
 	struct fw89_alarm of;
@@ -468,7 +470,8 @@ static void told_load(void) {
 	told = fd >= 0 && read_told(fd, &t) ? t.minute : 0;
 }
 
-/* Written only when something was due, entered or passed since: not in every minute the phone is on. */
+/* Written only when something was due, entered or passed since: not in every minute the phone is
+ * on. */
 static void told_sync(void) {
 	char path[128];
 	if (!told_new || ringing || checked < 0)
@@ -903,8 +906,48 @@ static uint32_t tick(void) {
 	return next;
 }
 
+static unsigned duration_s = 300;
+static uint32_t left_ms = 300000, expires_ms;
+static bool counting;
+
+static uint32_t remaining_ms(void) {
+	if (!counting)
+		return left_ms;
+	int32_t left = (int32_t)(expires_ms - fw89_ms());
+	return left > 0 ? (uint32_t)left : 0;
+}
+
+unsigned fw89_countdown(unsigned seconds, int command, unsigned *duration, bool *running) {
+	if (seconds && seconds < 86400) {
+		duration_s = seconds;
+		left_ms = seconds * 1000;
+		counting = false;
+	} else if (command == FW89_COUNTDOWN_PAUSE && counting) {
+		left_ms = remaining_ms();
+		counting = false;
+	} else if (command == FW89_COUNTDOWN_START && !counting) {
+		expires_ms = fw89_ms() + (left_ms ? left_ms : duration_s * 1000);
+		counting = true;
+	}
+	if (duration)
+		*duration = duration_s;
+	if (running)
+		*running = counting;
+	return (remaining_ms() + 999) / 1000;
+}
+
 uint32_t ui_alarm_tick(void) {
 	uint32_t next = tick();
+	if (counting) {
+		uint32_t ms = remaining_ms();
+		if (ms)
+			next = ui_tick_min(next, ms);
+		else if (fw89_alarm_ring(ui_tr("countdown.name")) == 0) {
+			counting = false;
+			left_ms = 0;
+		} else
+			next = ui_tick_min(next, 1000);
+	}
 	if (checked >= 0) {
 		told_sync();
 		enum ui_sysmodal m = ui_sysmodal_get();

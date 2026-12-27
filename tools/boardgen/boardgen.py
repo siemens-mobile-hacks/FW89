@@ -26,7 +26,7 @@ from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, fl
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_AUDIO_SCALE, R65_BATTERY, R65_CARD_SLOT, R65_CHARGE,  # noqa: E402
                        R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_EEFULL, R65_HD155165, R65_MICROPHONE,
-                       R65_SIDE_KEYS, R65_SIMB_ON, R65_SPEAKER, R65_SPEAKER_DSP, R65_VRF3_PIN,
+                       R65_SIDE_KEYS, R65_SIMB_ON, R65_SLIDER, R65_SPEAKER, R65_SPEAKER_DSP, R65_VRF3_PIN,
                        microphone_filter, speaker_filter)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -272,6 +272,8 @@ def r65_board(name):
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
+    named = {alias: pins[k] for k, alias in board['gpio']['aliases'].items()}
+    b.slider = [named[n] for n in R65_SLIDER.get(name, ())]
     b.speaker_route, b.speaker_steps = R65_SPEAKER[name]
     # Two of audiod's 16 volume steps are mute and its lowest.
     if len(b.speaker_steps) > 14 or list(b.speaker_steps) != sorted(b.speaker_steps, reverse=True):
@@ -327,6 +329,9 @@ def r65_files(out, *, shell, full=False):
         tables += emit.speaker_tables(b, b.name)
         if b.name != 'sk65':
             tables += emit.keypad_tables(b, b.name)
+            if b.slider:
+                tables.append(f'static const uint8_t {b.name}_slider[] = '
+                              f'{{{", ".join(map(str, b.slider))}}};')
             continue
         codes = sorted({k for k, _, _ in b.keys + b.ru.keys if k.startswith('QWERTY_')})
         extra_header = '\n'.join([

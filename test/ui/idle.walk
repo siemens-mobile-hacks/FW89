@@ -32,7 +32,7 @@ expect menu
 shot menu
 key end
 expect home
-# Keypad lock: hold # on the idle screen; then every key but the media keys, END held and # held
+# Keypad lock: hold # on the idle screen; then every key, the media keys too, but END held and # held
 # only shows the lock card (test/emu/idle_test.py checks the event log).
 key hash:long
 expect home+toast
@@ -50,16 +50,25 @@ key app_switcher
 expect home+lock
 key end
 expect home+lock
-key volume_down               # volume works while locked
-expect home+hud
+key volume_down               # the media keys too
+expect home+lock
 key volume_up
-expect home+hud
+expect home+lock
+key play_pause
+expect home+lock
 key end:2500                  # held while locked on the idle screen: the screen off only
 expect home
 emu-only saw screen off       # powerd turned it off (the host has no powerd)
 emu-only key soft_left        # only lights it
 emu-only expect home
 key soft_left
+expect home+lock
+key end:long
+expect home
+emu-only saw screen off
+emu-only key volume_up        # and neither does a media key
+emu-only expect home
+key volume_up
 expect home+lock
 key hash:long                 # held: unlocked
 expect home+toast

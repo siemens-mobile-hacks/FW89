@@ -183,7 +183,19 @@ int hal_dsp_start(uint16_t *mask) {
 	return wait_mask_rom(mask);
 }
 
-#ifndef FW89_BOARD_CPU_PMB8875
+#ifdef FW89_BOARD_CPU_PMB8875
+/* The stock's steps (doc/hw/sgold-s66-dsp.md "Restarting the DSP"). */
+int hal_dsp_reset(uint16_t *mask) {
+	DSP_CLC = 1u << MOD_CLC_RMC_SHIFT;
+	DSP_COM_CLEAR = UINT16_MAX;
+	SHARED[0] = 0;
+	SCU_RST_REQ |= SCU_RST_REQ_DSP;
+	wait_flags_clear(BOOT_FLAG, RESET_FLAGS_US);
+	SCU_RST_REQ &= ~SCU_RST_REQ_DSP;
+	SCU_DSP_INT &= ~SCU_DSP_INT_REQ;
+	return wait_mask_rom(mask);
+}
+#else
 int hal_dsp_reset(uint16_t *mask) {
 	DSP_CLC = 1u << MOD_CLC_RMC_SHIFT;
 	hal_dsp_clock(true);

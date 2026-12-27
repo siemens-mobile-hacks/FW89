@@ -252,8 +252,9 @@ static void unhook(void) {
 int mic_port_hold(void) {
 	if (sgold_ima_running() || dsp_midi_running())
 		return -EBUSY;
-	held = true;
-	return 0;
+	int ret = dsp_init();
+	held = ret == 0;
+	return ret;
 }
 
 void mic_port_release(void) {

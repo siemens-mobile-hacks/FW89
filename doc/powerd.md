@@ -371,7 +371,9 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
    the radio off, Bluetooth off. The network gets 5 s to answer the detach, as in the stock, and with an
    empty battery 2 s: each burst until then may be the one the battery collapses in, before anything is
    saved. In a call the detach goes out on the open channel and is answered well within that. If layer 1
-   doesn't stop, powerd goes on after 2 s more. A restart keeps the radio on, except for an update.
+   doesn't stop, powerd goes on after 2 s more. A restart does the same: the
+   reset comes with every window closed, as in the stock
+   ([hw/watchdog.md](hw/watchdog.md) fact 35).
 2. For powerd's own reasons, 1 s since step 1's event for the UI's shutdown screen.
 3. audiod stopped.
 4. What a PC wrote to the USB drive saved (`storaged_usb_finish()`, at most 3 minutes).
@@ -480,7 +482,7 @@ sets it.
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
   (published, the DSP gated as above), the keypad lock's timer goes on, and the next key lights it
   as above.
-- `POWERD_REQ_SLIDER` (EL71) says where the slider is, from the UI at its start and on each move.
+- `POWERD_REQ_SLIDER` (EL71, SL65) says where the slider is, from the UI at its start and on each move.
   Closed, the keypad's light stays off at every level ([hw/backlight.md](hw/backlight.md) fact 12);
   opening it counts as a key, so the screen lights. The UI adds the keypad lock
   ([ui/README.md](ui/README.md#conventions)).

@@ -186,6 +186,9 @@ enum dsp_restart_event { DSP_EVENT_HUNG, DSP_EVENT_RESTARTED, DSP_EVENT_DEAD };
 void dsp_on_restart(void (*fn)(void *ctx, enum dsp_restart_event event,
                             enum dsp_restart_reason why),
         void *ctx);
+/* For a user the DSP stopped asking or answering: pings it, and a hung one is restarted. 0 when it
+ * answers (again), else a negative errno. Thread, no DSP lock held. */
+int dsp_check(void);
 const char *dsp_restart_reason_name(enum dsp_restart_reason why);
 /* Debug images: the DSP stops answering (interrupts off in a loop in its idle loop), for the
    recovery's test. */

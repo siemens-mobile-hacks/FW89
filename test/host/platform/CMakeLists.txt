@@ -49,7 +49,7 @@ foreach(board el71 s75)
 	set(name test_dsp_${board})
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
-		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/pcm.c"
+		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/hang.c" "${FW89_ROOT}/platform/dsp/pcm.c"
 		"${FW89_ROOT}/platform/dsp/flac.c" "${FW89_ROOT}/platform/dsp/mic.c"
 		"${FW89_ROOT}/platform/dsp/mic_pcm.c"
 		"${FW89_ROOT}/platform/dsp/synth.c" "${FW89_ROOT}/platform/dsp/fir.c")
@@ -543,6 +543,19 @@ target_compile_options(test_sgold_call PRIVATE -g -O1 -Wall -Wextra -Wpedantic -
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_sgold_call PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sgold_call COMMAND test_sgold_call)
+
+# The recovery from a hung DSP on SGOLD: fake/fw89_audio.h stands for the stock's data.
+add_executable(test_sgold_hang test_sgold_hang.c "${FW89_ROOT}/platform/dsp/hang.c"
+	"${FW89_ROOT}/platform/dsp/sgold_dsp.c" "${FW89_ROOT}/platform/dsp/sgold_ima.c"
+	"${FW89_ROOT}/platform/dsp/sgold_midi.c")
+set_target_properties(test_sgold_hang PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_hang PRIVATE sgold_hang "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
+target_compile_definitions(test_sgold_hang PRIVATE CONFIG_DEBUG_FEATURES)
+target_compile_options(test_sgold_hang PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sgold_hang PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_sgold_hang COMMAND test_sgold_hang)
 
 # The SGOLD connector's accessories, by the stocks' codes (doc/hw/sgold-accessory.md).
 add_executable(test_accessory_sgold test_accessory_sgold.c

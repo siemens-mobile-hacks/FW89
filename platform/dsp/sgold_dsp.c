@@ -15,11 +15,21 @@
 #include <platform/power.h>
 
 #include "dsp_internal.h"
+#include "hang.h"
+#include "sgold_internal.h"
 #include "stream.h"
 
 #define S66_MASK 0x0602
 #define S66_STREAM_SIZE 9192
 #define S66_RECORD_WORDS 256
+#define PING_WORD 0x3a
+#define READY_TIMEOUT_US 500000u /* after its stream */
+
+static struct {
+	hal_mutex_t lock;
+	bool lock_ready, booted;
+	int state;
+} dsp;
 
 static const uint8_t s66_stream[][SHA256_BYTES] = {
         {0x63, 0xb5, 0x3f, 0x6e, 0x21, 0xd9, 0x67, 0x0d, 0x38, 0xa3, 0xf4, 0x69, 0xe7, 0x73,
@@ -52,14 +62,14 @@ static bool find_stream(struct dsp_stream *stream, bool *own) {
 	return *own || pick(FW89_AUDIO_STREAM, S66_STREAM_SIZE, s66_stream, 1, stream);
 }
 
-static int boot(void) {
+static int boot(bool again) {
 	struct dsp_stream stream;
 	bool own;
 	if (!find_stream(&stream, &own))
 		return -EBADMSG;
 
 	uint16_t mask;
-	int ret = hal_dsp_start(&mask);
+	int ret = again ? hal_dsp_reset(&mask) : hal_dsp_start(&mask);
 	if (ret < 0)
 		return ret;
 	if (mask != S66_MASK)
@@ -77,28 +87,98 @@ static int boot(void) {
 	return 0;
 }
 
-/* Once: a second boot of a DSP that runs, or stopped halfway, isn't known to work. */
-int dsp_init(void) {
-	static bool done;
-	static int result;
-	static hal_mutex_t lock;
-	static bool lock_ready;
-	hal_irqstate_t s = hal_irq_save();
-
-	if (!lock_ready) {
-		hal_mutex_init(&lock);
-		lock_ready = true;
-	}
-	hal_irq_restore(s);
-	hal_mutex_lock(&lock);
-	if (!done) {
-		result = boot();
-		done = true;
-	}
-	hal_mutex_unlock(&lock);
-	return result;
+/* Reads a word into the end of the configuration pipe's own area, which no command fills. */
+static int ping(void) {
+	return sgold_transfer_now(SGOLD_PIPE_CONFIG,
+	        (const uint16_t[]){DSP_CMD_READ_DSP, HAL_DSP_SHARED_DSP, PING_WORD, 1}, 4);
 }
 
-uint32_t dsp_restart_count(void) {
+/* dsp.lock held. What was set up on the DSP is gone; its users see dsp_restart_count(). */
+static int recover(void) {
+	const uint64_t start = hal_time_us();
+
+	hal_dsp_irq_enable(1, false);
+	hal_dsp_irq_enable(3, false);
+	int ret = boot(true);
+	if (ret == 0) {
+		const uint64_t loaded = hal_time_us();
+
+		/* One that came before the loaded code listens stays in the pipe. */
+		do {
+			hal_dsp_flags_clear(SGOLD_PIPE_CONFIG);
+			ret = ping();
+		} while (ret < 0 && hal_time_us() - loaded < READY_TIMEOUT_US);
+	}
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "dsp: restart after hang (%s) failed (%d): the DSP stays off",
+		        dsp_restart_reason_name(dsp_hang.reason), ret);
+		return ret;
+	}
+	dsp_hang_over(start);
 	return 0;
 }
+
+/* Boots the DSP once, and again when it has hung since. */
+int dsp_init(void) {
+	bool restarted = false;
+	hal_irqstate_t s = hal_irq_save();
+
+	if (!dsp.lock_ready) {
+		hal_mutex_init(&dsp.lock);
+		dsp.lock_ready = true;
+	}
+	hal_irq_restore(s);
+	hal_mutex_lock(&dsp.lock);
+	if (!dsp.booted) {
+		dsp.booted = true;
+		dsp.state = boot(false);
+		dsp_hang.armed = dsp.state == 0;
+	} else if (dsp_hang.hung && dsp.state == 0) {
+		restarted = true;
+		dsp.state = recover();
+	}
+	const int ret = dsp.state;
+	hal_mutex_unlock(&dsp.lock);
+	if (restarted)
+		dsp_hang_notify(ret == 0 ? DSP_EVENT_RESTARTED : DSP_EVENT_DEAD, dsp_hang.reason);
+	return ret;
+}
+
+int dsp_check(void) {
+	int ret = -ETIMEDOUT;
+
+	for (unsigned int i = 0; i < DSP_HANG_TIMEOUTS && ret == -ETIMEDOUT && !dsp_hang.hung; i++)
+		ret = ping();
+	return dsp_hang.hung ? dsp_init() : ret;
+}
+
+void dsp_hang_log(void) {
+	struct dsp_mic_stats mic;
+
+	dsp_mic_get_stats(&mic);
+	hal_log(HAL_LOG_ERR, "dsp: at the hang sound=%d midi=%d microphone=%lu com=%04x", sgold_ima_running(),
+	        dsp_midi_running(), (unsigned long)mic.blocks, hal_dsp_flags());
+}
+
+#ifdef CONFIG_DEBUG_FEATURES
+/* Interrupts off in a loop over the idle loop's first two words, at each stream's place
+ * (doc/hw/sgold-s66-dsp.md "Restarting the DSP"). */
+int dsp_debug_hang(void) {
+	static const struct {
+		size_t size;
+		uint16_t at;
+	} idle[] = {{S66_STREAM_SIZE, 0x00a9}, {8000, 0x00b6}, {8202, 0x00b6}};
+	static const uint16_t loop[2] = {0x43c0, 0x57e0}; /* dint; brr -1 */
+	struct dsp_stream stream;
+	uint16_t at = 0x00a5; /* the C6V's */
+	bool own;
+
+	if (!find_stream(&stream, &own))
+		return -EBADMSG;
+	for (size_t i = 0; i < sizeof(idle) / sizeof(idle[0]); i++)
+		if (stream.size == idle[i].size)
+			at = idle[i].at;
+	hal_dsp_shared_write(PING_WORD, loop, 2);
+	return sgold_transfer(SGOLD_PIPE_CONFIG, (const uint16_t[]){DSP_CMD_WRITE_PROG, PING_WORD, at, 2}, 4);
+}
+#endif
