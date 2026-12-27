@@ -6,7 +6,7 @@
 
 PHONE is one of phone_smoke.py's. In one start of FW89's debug image, on a copy of the phone's own
 fullflash ($FW89_FULLFLASH_<PHONE>; without it the test is skipped), with test/java's tick.jar on a
-memory card:
+memory card, or on the phone's own disk where the emulator has no card slot (S66):
   - the locked keypad: END, held or not, and the volume keys do nothing, and the phone stays on;
   - END twice: on a phone without a key for the switcher the switcher and then the idle screen, else
     the Phone menu and the idle screen; in the switcher END is the idle screen, held it closes it;
@@ -31,10 +31,13 @@ import tomllib
 from key_log import qemu_keys
 from phone_smoke import SGOLD, SGOLD2, install
 from nuttx_nsh import Console, EMU, ROOT
+from sgold_audio import with_files
 from sgold_shell import FAULT, SGOLD_KEYS, require, run, wait
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
+sys.path.insert(0, str(ROOT))
+import tools.fw89 as fw89  # noqa: E402
 
 CFG = 'test-cfg noanim=1 clock=14:41 date=2026-12-06 lang=en theme=dark trace=1'
 SHORT_MS, LONG_MS = 100, 1500
@@ -214,7 +217,15 @@ def main():
         (card / 'Java').mkdir(parents=True)
         for f in ('tick.jar', 'tick.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, card / 'Java' / f)
-        install(a.board, Path(base), ROOT / 'build' / f'{target}-debug', flash)
+        out = ROOT / 'build' / f'{target}-debug'
+        if not emu.sd_slot(f'siemens-{a.board}'):
+            own = Path(tmp) / 'base.bin'
+            own.write_bytes(with_files(Path(tmp), Path(base).read_bytes(), card))
+            base = own
+        install(a.board, Path(base), out, flash)
+        if a.board in SGOLD:
+            fw89.write_sgold_apps(out / f'fw89-{target}.img', flash, None,
+                                  fw89.default_packages(target, True))
         try:
             keys.start(flash, card)
             keys.locked()
