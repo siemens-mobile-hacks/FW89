@@ -974,13 +974,13 @@ emu_tests() {
 	emu_test gsm-l1 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
 	# Paired GSMTAP and RF captures at cold, nominal and hot board temperatures through DISC.
 	emu_test gsm-rf 'el71' '^(PASS|FAIL|DIFF|el71: skipped)' test/emu/gsm_rf_test.py --no-build
-	emu_test gsm-rf-900 's75' '^(PASS|FAIL|DIFF|s75: skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
+	emu_test gsm-rf-900 's75 c81' '^(PASS|FAIL|DIFF|(s75|c81): skipped)' test/emu/gsm_rf_test.py --no-build --arfcn 30
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
 	# the board temperature's input at the emulator's 9300 Ohm (about 22 C); then the
 	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
-	emu_test tx-power 'el71 e71 s75' '^(PASS|FAIL|(el71|e71|s75): skipped)' test/emu/tx_power_test.py --no-build \
+	emu_test tx-power 'el71 e71 s75 c81' '^(PASS|FAIL|(el71|e71|s75|c81): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
 	# The AFC start value (doc/hw/gsm-l1-rf.md facts 27-34): the stock and the debug image with
 	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC

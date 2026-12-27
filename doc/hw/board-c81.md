@@ -113,6 +113,10 @@ same emulated cell. The S68's column shows that the comparison does tell phones 
 | 28 | **Calibration:** EELITE 27 (version 1, 28 bytes), 52 (0, 290), 55 (16, 56), 56 (16, 648), 58 (16, 720), 65 (6, 24), 66, 67 (1, 500), 71, 76, 285 (16, 88), 306; EEFULL 5005 (1, 68), 5093 (0, 76), 5121 (0, 56), 5122 (0, 6), 5437 (1, 200), 5438 (1, 128), 5439 (1, 92). The S75's set, in every C81 dump and version. The contents are the phone's own and are read, never assumed. | c81 | dumps | verified (dumps) |
 | 29 | PM_RF2_EN switches the receiver's second supply as on the S75. | c81 | T-IO | from stock code (trace) |
 
+FW89 against the running stock (v51), each registering on the emulated cell: the start telegrams, the
+bursts' registers 1, 3 and 4 with their times and the ramps are the same on GSM 900 channel 30 and
+DCS 1800 channel 512, at three temperatures of the board (`gsm_rf_test.py`, `tx_power_test.py`).
+
 ### Audio, display, camera and SIM
 
 | # | Fact | Phones | Source | Confidence |
@@ -145,7 +149,7 @@ No C81 has run FW89. These come from another phone or from the stock's code alon
 | The AFC learning's sums (EEFULL 5439 +0x34) | not saved, one log line for each sample; they never change the start value | the owner's approval (D8) names the EL71, E71, S68 and S75 |
 | Phone volume of a first call | step 3 | the EL71 and S68 (the S75: 4) |
 | OBEX packet size | 0x200B | the EL71; the S75's is 0x2010 |
-| The W2182 and the panel behind it | the S75's sequence | facts 33–34; the emulator has no W2182 |
+| The W2182 and the panel behind it | the S75's sequence | facts 33–34; seen only on the emulator's W2182 |
 | Transmitting on air | the S75's values, the phone's own calibration | facts 25–29 |
 | Charging current and end | the S75's rows | fact 19 |
 | Restart record after a RAM boot | the EL71's address | fact 7 |

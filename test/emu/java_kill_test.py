@@ -38,7 +38,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
-from uidemo import boot_screen_gone, wait_registered  # noqa: E402
+from uidemo import boot_screen_gone, emu_golden, wait_registered  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 from emu import PhoneDeadline, phone_sleep  # noqa: E402
 
@@ -112,7 +112,7 @@ def main():
     def golden(what):
         shot = out / f'{what}.png'
         ok = emu('shot', name, shot) and emu('compare', shot,
-                                             ROOT / f'test/emu/{board}/goldens/java-hello.png')
+                                             emu_golden(board, 'java-hello.png'))
         check(ok, f'java-kill: {what}: the screen is hello\'s (goldens/java-hello.png)')
 
     if not a.no_build:
