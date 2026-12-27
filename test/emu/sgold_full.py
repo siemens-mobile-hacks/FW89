@@ -30,7 +30,7 @@ import emu  # noqa: E402
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
-    'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
+    'menu': 'e6685de271c4f9b16d354888be52acfc0ca5dbf7e2cae2cb561e08073657270b',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'files': '6fdfb5ffede94d928a2e8118fee816032078805e581b772fd281617acfb6e9e1',
     'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
@@ -52,7 +52,7 @@ RAM_SCREENS = {
     'fast': '36892dbbb587bc8d9757bb0d24322a3a80c3746422d45ff0b33ddaed788bc4a9',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
-    'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
+    'menu': 'e6685de271c4f9b16d354888be52acfc0ca5dbf7e2cae2cb561e08073657270b',
     'settings': '07f8515a10c7a496be891f425160d4956f858de26ba9f17590cbad433323adda',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
