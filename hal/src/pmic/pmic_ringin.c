@@ -68,7 +68,7 @@ bool hal_ringin_held(void) {
 }
 
 void hal_ringin_precise_note(unsigned int hz) {
-	if (hz < 1000 || hz > 3000)
+	if (hz < 1000 || hz > 6000)
 		return;
 	hal_irqstate_t s = hal_irq_save();
 

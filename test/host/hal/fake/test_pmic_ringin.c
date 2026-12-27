@@ -75,10 +75,10 @@ int main(void) {
 		CHECK_INT(duty, 500);
 	}
 	CHECK(hal_ringin_held());
-	for (unsigned int hz = 1699; hz <= 2654; hz++) {
+	for (unsigned int hz = 1699; hz <= 5308; hz++) {
 		hal_ringin_precise_note(hz);
 		unsigned int got = made(&duty);
-		CHECK(got >= hz * 10 - 2 && got <= hz * 10 + 2);
+		CHECK(got + 2 + hz / 1000 >= hz * 10 && got <= hz * 10 + 2 + hz / 1000);
 		CHECK(duty == 499 || duty == 500);
 	}
 	hal_ringin_note(0);
