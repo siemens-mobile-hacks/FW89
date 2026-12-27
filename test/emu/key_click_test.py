@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_image  # noqa: E402
-from settings_test import (BOOTED, OPEN_SETTINGS, SCRIPT_SOUND,  # noqa: E402
+from settings_test import (BOOTED, SCRIPT_OPEN_SOUND, SCRIPT_SOUND,  # noqa: E402
                            TRACE,  # noqa: E402
                            Phone, emu_ok, run, setup_ui)
 from uidemo import EMU, FW89IMG, ROOT, wait_registered  # noqa: E402
@@ -91,7 +91,7 @@ def check(a, base):
             print(f'note: {err}', flush=True)
         if not setup_ui(phone, failures, 'setup'):
             return failures
-        for k in OPEN_SETTINGS + ['1'] + CLICKS_ON:
+        for k in SCRIPT_OPEN_SOUND + CLICKS_ON:
             press(phone, k, failures, 'key clicks on')
 
         mark = trace_lines(rundir)
