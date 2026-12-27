@@ -297,7 +297,8 @@ execute_process(COMMAND "${FW89_PYTHON}" -c
 	"${sgold_gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
 add_executable(test_dma_error_sgold fake/test_dma_error.c "${FW89_ROOT}/hal/src/dma/dma.c")
 add_executable(test_sgold_pixels fake/test_sgold_pixels.c)
-foreach(name test_dma_error_sgold test_sgold_pixels)
+add_executable(test_sgold_panel_lists fake/test_sgold_panel_lists.c)
+foreach(name test_dma_error_sgold test_sgold_pixels test_sgold_panel_lists)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake" "${sgold_gen}"
 		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")

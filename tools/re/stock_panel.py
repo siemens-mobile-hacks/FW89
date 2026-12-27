@@ -124,6 +124,22 @@ def show(found):
         yield (f'{t:.4f} r{reset} {bits}@{br} {"d" if rs else "c"}{"" if bridge else " bridge"} {body}')
 
 
+def write_board(board, device, straps, wire=None, lcd=None):
+    """An emulator board file: a phone's with display straps, or an include with a panel of its own."""
+    import emu
+    device, own = emu.DERIVED.get(device, (device, {}))
+    base = os.path.relpath(emu.emulator_boards() / f'{device}.toml', board.parent)
+    text = f'[board]\nextends = "{base}"\n'
+    if '/' in device:  # an include, which names no phone (the two Sirius phones' common part)
+        text += 'vendor = "Siemens"\nmodel = "CX75"\naudio-script = "CX75"\n'
+    if wire:
+        text += f'\n[peripheral.GIMMICK]\npins = {{ {wire} = "DISP_CS1" }}\n'
+    if lcd:
+        text += f'\n[peripheral.LCD0]\n{lcd}\n'
+    text += '\n[gpio.inputs]\n' + ''.join(f'{k} = {v}\n' for k, v in {**own, **straps}.items())
+    board.write_text(text)
+
+
 def run(flash, device, straps, seconds, name=None, lcd=None, wire=None, keep=None,
         direct=False, serial=None):
     """Boots a copy of the dump and returns groups() of its trace; serial: where to keep its serial log."""
@@ -135,18 +151,7 @@ def run(flash, device, straps, seconds, name=None, lcd=None, wire=None, keep=Non
         copy = Path(d) / 'flash.bin'
         shutil.copyfile(flash, copy)
         board = Path(d) / 'board.toml'
-        device, own = emu.DERIVED.get(device, (device, {}))
-        straps = {**own, **straps}
-        base = os.path.relpath(emu.emulator_boards() / f'{device}.toml', d)
-        text = f'[board]\nextends = "{base}"\n'
-        if '/' in device:  # an include, which names no phone (the two Sirius phones' common part)
-            text += 'vendor = "Siemens"\nmodel = "CX75"\naudio-script = "CX75"\n'
-        if wire:
-            text += f'\n[peripheral.GIMMICK]\npins = {{ {wire} = "DISP_CS1" }}\n'
-        if lcd:
-            text += f'\n[peripheral.LCD0]\n{lcd}\n'
-        text += '\n[gpio.inputs]\n' + ''.join(f'{k} = {v}\n' for k, v in straps.items())
-        board.write_text(text)
+        write_board(board, device, straps, wire, lcd)
         subprocess.run([*driver, 'start', name, '--device', str(board), '--flash', str(copy), '--rw',
                         '--sim', 'none', '--trace-io', 'DIF,GPIO', '--trace-time',
                         *(['--serial'] if serial else [])], check=True,

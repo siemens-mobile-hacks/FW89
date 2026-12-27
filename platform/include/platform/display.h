@@ -88,6 +88,11 @@ int display_sleep(bool sleep);
 int display_reduced(bool on);
 /* How long the light is off before that, by this phone's stock. */
 unsigned int display_reduced_after_ms(void);
+/* SGOLD: the registers the stock sends this phone's panel again and again (powerd), between two
+   frames. -ENOTSUP: none for this panel; -EAGAIN: none in its present mode. */
+int display_refresh(void);
+/* Their period by this phone's stock. */
+unsigned int display_refresh_ms(void);
 /* Display off for switching off: the stock off sequence, panel left in reset (fact 71). Final:
    sleep, wake-up and drawing refuse afterwards. */
 int display_off(void);

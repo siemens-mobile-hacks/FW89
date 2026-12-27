@@ -134,6 +134,17 @@ static void rest_panel(uint32_t now) {
 		printf("powerd: panel %s %d\n", rest.reduced ? "reduced" : "full", ret);
 }
 
+/* On the loop's own wake-ups: up to LOOP_MS late. */
+static void refresh_panel(uint32_t now) {
+	static struct panel_refresh refresh;
+	static int logged = 1;
+	if (!panel_refresh_due(&refresh, display_refresh_ms(), now))
+		return;
+	int ret = display_refresh();
+	if (ret != -EAGAIN && ret != logged)
+		printf("powerd: panel registers %d\n", logged = ret);
+}
+
 /* A switch-off of powerd's own, or a restart: the UI shows it. */
 static void announce(const char *reason, bool restart) {
 	struct powerd_shutdown s = {.restart = restart};
@@ -491,6 +502,7 @@ static void *monitor(void *arg) {
 			apply(act, now);
 		}
 		apply(policy_tick(&pol, now), now);
+		refresh_panel(now);
 		uint32_t wait = battery ? SAMPLE_MS - (now - last) : SAMPLE_MS;
 		uint32_t timer = policy_wait_ms(&pol, now);
 		if (timer < wait)
