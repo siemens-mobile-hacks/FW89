@@ -44,6 +44,9 @@ void power_off(void) {
 	ret = pmic_power_off();
 	if (ret < 0)
 		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed (%d)", ret);
+	/* Until the PMIC cuts: a radio still on would repeat its last window. */
+	hal_irq_save();
+	hal_tpu_crash_stop();
 	hal_pmic_wdt_force_off(ret == 0);
 }
 

@@ -150,9 +150,11 @@ static void radio_off(void) {
 #ifdef FW89_TELEPHONY
 	uint32_t from = now_ms();
 
-	if (!telephony_radio_on())
-		return;
+	const bool radio = telephony_radio_on();
+	/* Also when it is off: a DSP that hung may be starting it again. */
 	int ret = telephony_radio_off(policy_detach_ms(&status.battery));
+	if (!radio && ret != -EIO)
+		return;
 	printf("powerd: radio off %d in %u ms\n", ret, (unsigned)(now_ms() - from));
 	fflush(stdout);
 	watchdog_beat(wdt);

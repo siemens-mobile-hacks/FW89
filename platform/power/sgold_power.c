@@ -40,6 +40,10 @@ void power_off(void) {
 #endif
 	dark();
 	rtc_alarm_going_off();
+	/* The radio is off by now. If that failed, nothing publishes a transmit window any more. */
+	hal_tpu_irq_enable(false);
+	hal_tpu_mid_irq_enable(false);
+	hal_tpu_crash_stop();
 	/* Last, so that a hang before it isn't taken for a switch-off as asked. */
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	if (hal_sgold_power_off())

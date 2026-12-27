@@ -17,6 +17,15 @@ bool hal_sgold_power_off(void) {
 	return pmic_result;
 }
 
+static bool publishing;
+void hal_tpu_irq_enable(bool enable) {
+	publishing = enable;
+}
+
+void hal_tpu_mid_irq_enable(bool enable) {
+	publishing = publishing || enable;
+}
+
 bool hal_tpu_crash_stop(void) {
 	step("tpu");
 	return true;
@@ -32,7 +41,7 @@ uint32_t hal_reset_status(void) {
 }
 
 int main(void) {
-	const char *const off = "flash drain serve unserved charge dark display alarm mark pmic ";
+	const char *const off = "flash drain serve unserved charge dark display alarm tpu mark pmic ";
 	uint32_t status;
 
 	sim_result = 1;
@@ -41,11 +50,13 @@ int main(void) {
 	CHECK_STR(run(power_restart), "flash sim drain serve unserved charge dark display drain tpu mark reset ");
 
 	pmic_result = true;
+	publishing = true;
 	CHECK_STR(run(power_off), off);
+	CHECK(!publishing);
 	pmic_result = false;
 	CHECK_STR(run(power_off), off);
 	sim_result = -ETIMEDOUT;
-	CHECK_STR(run(power_restart), "flash sim flash drain serve unserved charge dark display alarm mark pmic ");
+	CHECK_STR(run(power_restart), "flash sim flash drain serve unserved charge dark display alarm tpu mark pmic ");
 
 	sim_result = 0;
 	check_hangs(power_off);

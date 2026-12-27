@@ -706,6 +706,8 @@ int telephony_access_keep(const struct telephony_access *a) {
 static uint64_t dsp_retry_ms;
 static atomic_bool dsp_retry_off; /* the radio was switched by hand: not tried again */
 static atomic_bool switched_off;  /* telephony_radio_off() */
+static pthread_mutex_t off_lock = PTHREAD_MUTEX_INITIALIZER; /* its order with radio_on() */
+#define RADIO_ON_MS 3000u /* the worker's turn, and the layer's start */
 
 void telephony_channels_keep(void) {
 	if (config_path == config_kept)
@@ -823,13 +825,25 @@ bool telephony_transmit_on(void) {
 	return transmit;
 }
 
+/* Never after telephony_radio_off(): the phone goes off. */
+static int radio_on(void) {
+	pthread_mutex_lock(&off_lock);
+	int ret = atomic_load(&switched_off) ? -ESHUTDOWN : l1_radio_set(true);
+	pthread_mutex_unlock(&off_lock);
+	for (unsigned int i = 0; ret == 0 && i < RADIO_ON_MS / 50u && !l1_radio_on() && !atomic_load(&switched_off); i++)
+		usleep(50 * 1000);
+	return ret != 0 ? ret : l1_radio_on() ? 0 : -EIO;
+}
+
 int telephony_radio(bool on) {
 	atomic_store(&dsp_retry_off, true);
-	return l1_radio(on);
+	return on ? radio_on() : l1_radio(false);
 }
 
 int telephony_radio_off(uint32_t detach_ms) {
+	pthread_mutex_lock(&off_lock);
 	atomic_store(&switched_off, true);
+	pthread_mutex_unlock(&off_lock);
 	return l1_radio_off(detach_ms);
 }
 
@@ -867,7 +881,7 @@ static int dsp_retry(void) {
 
 	if (now < dsp_retry_ms)
 		return (int)(dsp_retry_ms - now);
-	int on = l1_radio(true);
+	int on = radio_on();
 
 	printf("telephony: layer 1 tried again %d\n", on);
 	fflush(stdout);
@@ -892,8 +906,9 @@ int telephony_dsp_poll(void) {
 	        event == DSP_EVENT_HUNG ? "hung" : "restarted", dsp_restart_reason_name(dsp_why));
 	fflush(stdout);
 	atomic_store(&dsp_retry_off, false);
-	int off = l1_radio(false);
-	int on = atomic_load(&switched_off) ? -ESHUTDOWN : l1_radio(true);
+	/* No detach: the channel and what was set up for it are gone. */
+	int off = l1_radio_off(0);
+	int on = radio_on();
 
 	/* The restart that the layer's stop or start made is part of this one. */
 	dsp_event = -1;

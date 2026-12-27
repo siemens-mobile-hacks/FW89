@@ -61,7 +61,7 @@ void hal_pmic_wdt_force_off(bool guard) {
 	longjmp(ended, 1);
 }
 
-#define OFF "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic force "
+#define OFF "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic tpu force "
 
 static bool restarted;
 uint32_t hal_reset_status(void) {
@@ -84,7 +84,7 @@ int main(void) {
 	CHECK_STR(run(power_off), OFF);
 	CHECK(!guarded);
 	torch = true;
-	CHECK_STR(run(power_off), "flash drain serve unserved charge pcm dsp supplies boost display gate alarm mark pmic force ");
+	CHECK_STR(run(power_off), "flash drain serve unserved charge pcm dsp supplies boost display gate alarm mark pmic tpu force ");
 
 	const char *const restart = "flash sim drain serve unserved charge pcm boost drain tpu mark reset ";
 	CHECK_STR(run(power_restart), restart);

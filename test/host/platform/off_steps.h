@@ -125,7 +125,8 @@ static void check_hangs(void (*end)(void)) {
 		CHECK(serve);
 		CHECK(!strcmp(name, "serve") || (unserved && unserved > serve));
 		CHECK(!mark || !strcmp(name, "mark") || !strcmp(name, "pmic") ||
-		      !strcmp(name, "force") || !strcmp(name, "reset"));
+		      !strcmp(name, "force") || !strcmp(name, "reset") ||
+		      (!strcmp(name, "tpu") && strstr(got, "pmic ")));
 	}
 	stuck = NULL;
 }
