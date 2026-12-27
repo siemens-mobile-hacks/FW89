@@ -129,6 +129,7 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 #define SUPPLY2       0x07
 #define SUPPLY2_IDLE  0x09
 #define SUPPLY2_BOOST 0x0D
+#define MICBIAS       0x10 /* while the microphone is on, where the PMIC has it here */
 #define ENABLE        0x0c
 #define ENABLE_SGOLD  0x06
 #define PWM1          0x12
@@ -136,6 +137,7 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 #define CONTROL       0x14
 
 static uint8_t master;
+static uint8_t supply2_mic;
 
 /* A D1094 of type 0 (doc/hw/pmic.md fact 16), the only one any SGOLD stock was seen with. */
 static bool identify(uint8_t id) {
@@ -152,6 +154,8 @@ static bool light_write(uint8_t reg, uint8_t value) {
 	            (reg == CONTROL && (value == 0 || (master && value == master))) ||
 	            (reg == SUPPLY2 && (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST))))
 		return false;
+	if (reg == SUPPLY2)
+		value |= supply2_mic;
 	return s66_transfer(reg, &value, false);
 }
 
@@ -186,11 +190,12 @@ static bool read_id(void) {
 	return ok;
 }
 
-/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, so writing either changes nothing else. */
+/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, and the microphone's supply while that is on,
+ * so writing either changes nothing else. */
 static bool supply_known(void) {
 	uint8_t value;
 	return s66_transfer(SUPPLY2, &value, true) &&
-	       (value == SUPPLY2_IDLE || value == SUPPLY2_BOOST);
+	       (value == (SUPPLY2_IDLE | supply2_mic) || value == (SUPPLY2_BOOST | supply2_mic));
 }
 
 bool hal_vibra_write(uint8_t code) {
@@ -223,6 +228,8 @@ static bool matches(uint8_t reg, uint8_t expected) {
 	uint8_t value;
 	if (!s66_transfer(reg, &value, true))
 		return false;
+	if (reg == SUPPLY2)
+		expected |= supply2_mic;
 	if (value == expected)
 		return true;
 	hal_log(HAL_LOG_WARN, "light: %02x=%02x expected=%02x", reg, value, expected);
@@ -636,6 +643,96 @@ bool hal_s66_speaker_rate(bool on, bool khz32) {
 
 bool hal_s66_speaker(bool on) {
 	return hal_s66_speaker_rate(on, false);
+}
+
+static uint8_t mux2_mic;
+
+/* The microphone's supply (the script's ASetVolt 12): MICBIAS_EN in SUPPLY_ENABLE_2 on a type 0 D1094 of
+ * revision 9 or 15, a type 1 before revision 3; bit 6 of SWITCH_MUX_2 on any other. */
+static bool micbias(uint8_t id, bool on, uint8_t *shown) {
+	const unsigned type = id & 0x87, revision = (id >> 3) & 0xF;
+	uint8_t value;
+
+	if ((type == 0x84 && (revision == 9 || revision == 15)) || (type == 0x04 && revision < 3)) {
+		if (!s66_transfer(SUPPLY2, &value, true))
+			return false;
+		supply2_mic = on ? MICBIAS : 0;
+		value = (value & ~MICBIAS) | supply2_mic;
+		*shown = value;
+		return s66_transfer(SUPPLY2, &value, false);
+	}
+	value = mux2_mic = on ? 0x40 : 0;
+	*shown = value;
+	return s66_transfer(0x4d, &value, false);
+}
+
+/* PP_AMPLIFIER_1: a path is switched off by its bit 3 alone, its source stays. */
+static uint8_t pp1;
+
+static bool mic_path(uint8_t id, bool on, uint8_t *bias, int *failed_reg) {
+	static const uint8_t reset[][2] = {{0x50, 0xb9}, {0x53, 0xb9}, {0x42, 0}, {0x43, 0}, {0x4b, 0},
+	        {0x52, 0}, {0x48, 0xf7}, {0x48, 0x7f}, {0x4c, 0}, {0x4c, 0}, {0x4a, 0}, {0x4e, 0},
+	        {0x56, 0}, {0x49, 0}, {0x4d, 0}, {0x57, 0}, {0x4f, 0}, {0x55, 0}};
+	const uint8_t i2s = fw89_board()->speaker_route == FW89_SPEAKER_SIRIUS ? 0x7a : 0x72;
+	const uint8_t route[][2] = {{0x5b, i2s}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0}, {0x4b, 0x50},
+	        {0x49, 0x22}, {0x48, 0x0c}, {0x48, 0xc0}, {0x4a, fw89_board()->mic_gain}};
+	bool ok = true;
+
+	for (unsigned i = 0; i < sizeof(reset) / sizeof(*reset); i++) {
+		uint8_t reg = reset[i][0], value = reset[i][1];
+
+		if (reg == 0x48)
+			value = pp1 &= value;
+		if (reg == 0x4d)
+			value = mux2_mic;
+		if (!s66_transfer(reg, &value, false)) {
+			*failed_reg = ok ? reg : *failed_reg;
+			ok = false;
+		}
+	}
+	mono_control = 0;
+	/* Off tries every register; on gives up at the first that fails. */
+	ok &= micbias(id, false, bias);
+	for (unsigned i = 0; on && ok && i < sizeof(route) / sizeof(*route); i++) {
+		uint8_t reg = route[i][0], value = route[i][1];
+
+		if (reg == 0x48)
+			value = pp1 = (pp1 & (value & 0xf ? 0xf0 : 0x0f)) | value;
+		ok = s66_transfer(reg, &value, false);
+		if (!ok)
+			*failed_reg = reg;
+	}
+	return ok && (!on || micbias(id, true, bias));
+}
+
+bool hal_sgold_microphone(bool on) {
+	uint8_t id = 0, bias = 0, r48 = 0, r4a = 0, r4b = 0;
+	int failed_reg = -1, unused = -1;
+
+	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	if (shutting_down) {
+		release();
+		return false;
+	}
+#endif
+	bool ok = s66_transfer(0, &id, true);
+	if (ok) {
+		if (on)
+			audio_pins(true);
+		ok = mic_path(id, on, &bias, &failed_reg);
+	}
+	bool read_back = s66_transfer(0x48, &r48, true) && s66_transfer(0x4a, &r4a, true) &&
+	                 s66_transfer(0x4b, &r4b, true);
+	if (on && !ok)
+		mic_path(id, false, &bias, &unused);
+	if (!on || !ok)
+		audio_pins(false);
+	release();
+	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "microphone %s ok=%d id=%02x failed_reg=%d bias=%02x 48=%02x 4a=%02x 4b=%02x readback=%d",
+	        on ? "on" : "off", ok, id, failed_reg, bias, r48, r4a, r4b, read_back);
+	return ok;
 }
 
 /* The SGOLD stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,

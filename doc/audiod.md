@@ -199,15 +199,18 @@ offset (a high-pass at about 10 Hz).
   capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
-  not the S66, whose output has no capture (-ENOTSUP).
+  the SGOLD phones with their own microphone. Their DSP gives AMR frames of 20 ms at 8 kHz
+  ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The microphone"), which `out_sgold.c` decodes; at 16 kHz they
+  are resampled and hold nothing above 3.4 kHz.
 - **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
-  8 kHz; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
+  8 kHz; `test/emu/sgold_mic.py` (`sgold-mic`, `sgold-mic-cx75`) does it on an SGOLD phone and compares
+  every access with the stock's script; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
   middle of one; `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
   blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in
-  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`. What needs a phone:
+  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`, `test_sgold_mic.c`. What needs a phone:
   [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#to-test-on-a-phone).
 
 ## Threads

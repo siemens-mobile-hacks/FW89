@@ -447,7 +447,7 @@ class Sim:
 			self.note('ext_ls', a[0])
 		elif op == 0x35:
 			self.note('ext_mic', a[0])
-		elif op in (0x36, 0x37):
+		elif op in (0x36, 0x37, 0x39):
 			pass
 		else:
 			self.note('bad', 'opcode %02X' % op)

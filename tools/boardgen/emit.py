@@ -346,7 +346,13 @@ def board_h(image, root, *, diagnostic=False):
            '\t * phone at 16 and 32 kHz (NULL: the S66\'s) */',
            '\tuint8_t speaker_limiters;',
            '\tuint16_t speaker_level;',
-           '\tconst uint16_t (*speaker_filter)[10];'] if diagnostic else []),
+           '\tconst uint16_t (*speaker_filter)[10];',
+           '\t/* The recorder\'s way from the microphone (doc/hw/sgold-board-facts.md fact 38): register 4A,',
+           '\t * words of commands 2C and 25, the chain\'s gains (types 13, 15, 16; 0: none), its gate, and',
+           '\t * FW89\'s filter for this phone (NULL: the S66\'s) */',
+           '\tuint8_t mic_gain;',
+           '\tuint16_t mic_front[2], mic_clock, mic_levels[3], mic_gate[3];',
+           '\tconst uint16_t *mic_filter;'] if diagnostic else []),
         '',
         '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
         '\t * 0x40000 bytes; 0: not known */',
@@ -477,6 +483,10 @@ def r65_descriptor(board, card=False):
         f'.speaker_steps = {len(board.speaker_steps)}, .speaker_gain = {n}_speaker_gain,',
         f'     .speaker_level = {board.speaker_level:#06x}, .speaker_limiters = {board.speaker_limiters},',
         *([f'     .speaker_filter = {n}_speaker_filter,'] if board.speaker_filter[0] else []),
+        f'     .mic_gain = {board.mic["gain"]}, .mic_front = {_words(board.mic["front"])}, '
+        f'.mic_clock = {board.mic["clock"]:#06x},',
+        f'     .mic_levels = {_words(board.mic["levels"])}, .mic_gate = {_words(board.mic["gate"])},',
+        *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
         f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
@@ -585,12 +595,18 @@ def keypad_tables(board, p):
     return lines
 
 
+def _words(values):
+    return '{' + ', '.join(f'{v:#06x}' for v in values) + '}'
+
+
 def speaker_tables(board, p):
-    """An SGOLD board's loudspeaker: register 50 by volume step and FW89's filter, if it has one."""
+    """An SGOLD board's register 50 by volume step and FW89's filters for its sound, if it has any."""
     lines = [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
     if board.speaker_filter[0]:
         lines += [f'static const uint16_t {p}_speaker_filter[2][10] = {{',
                   *(f'\t{{{", ".join(f"{w:#06x}" for w in words)}}},' for words in board.speaker_filter), '};']
+    if board.mic_filter:
+        lines.append(_array(f'static const uint16_t {p}_mic_filter[10]', [f'{w:#06x}' for w in board.mic_filter]))
     return lines + ['']
 
 

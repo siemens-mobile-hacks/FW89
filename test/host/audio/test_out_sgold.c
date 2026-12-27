@@ -121,6 +121,50 @@ static void test_report(const struct audiod_config *cfg) {
 	assert(lines == 3 && line_of.gaps == 1 && line_of.low_ms == UINT32_MAX);
 }
 
+/* The recorder's AMR frames become blocks of the rate that a capture asks for. */
+static int mic_start, frames, mic_stops;
+int dsp_mic_start(unsigned int rate, enum audio_output input) {
+	(void)input;
+	assert(rate == DSP_MIC_NARROW);
+	return mic_start;
+}
+int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms) {
+	if (!frames)
+		return assert(timeout_ms == 100), -ETIMEDOUT;
+	frames--;
+	memset(frame, 0, DSP_MIC_AMR_WORDS * 2);
+	frame[0] = 0x3c; /* 12.2 kbit/s */
+	*age_us = 5000;
+	return DSP_MIC_AMR_WORDS;
+}
+int dsp_mic_stop(void) { mic_stops++; return 0; }
+
+static void test_capture(const struct audiod_config *cfg) {
+	const struct player_out_ops *out = cfg->out;
+	int16_t pcm[320];
+	uint64_t t = 0;
+
+	assert(out->capture_start(cfg->out_ctx, 44100, AUDIOD_OUT_SPEAKER) == -ENOTSUP);
+	mic_start = -EIO;
+	assert(out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER) == -EIO);
+	mic_start = 0;
+	for (unsigned int rate = 8000; rate <= 16000; rate += 8000) {
+		int total = 0;
+
+		assert(!out->capture_start(cfg->out_ctx, rate, AUDIOD_OUT_SPEAKER));
+		frames = 50;
+		while (frames) {
+			int n = out->capture_read(cfg->out_ctx, pcm, rate / 50, &t, 100);
+			assert(n > 0 && n <= (int)rate / 50 && t > 0);
+			total += n;
+		}
+		assert(total > (int)rate * 98 / 100 && total <= (int)rate);
+		assert(out->capture_read(cfg->out_ctx, pcm, 320, &t, 100) == -ETIMEDOUT);
+		assert(!out->capture_stop(cfg->out_ctx));
+	}
+	assert(mic_stops == 2);
+}
+
 int main(void) {
 	struct audiod_config cfg;
 	static int16_t pcm[BLOCKS][640];
@@ -130,6 +174,7 @@ int main(void) {
 	const struct player_out_ops *out = cfg.out;
 	test_volume(&cfg);
 	test_report(&cfg);
+	test_capture(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =

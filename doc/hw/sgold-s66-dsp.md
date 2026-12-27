@@ -236,6 +236,55 @@ acknowledged, 50–52 refill interrupts per second, 50=83 on and 50=B9
 off, no write errors, and normal power-off. Use a well-charged, healthy
 cell for speaker tests.
 
+## The microphone
+
+The stock's voice recorder. Addresses S66 v34 (Ghidra; the program's code equals the clean dump there), P:
+and D: mask ROM 0602 (the bsp's listing `rom/dsp/0602.txt`). "Traced" is the stock S66 v34 in the emulator,
+My MEdia → Audio → Options → Record Audio, with DSP, PMIC, SCU, CGU and GPIO traced.
+
+1. **The DSP records AMR only.** The dispatcher of command 19 (P:1B22, P:5A2A–5A66) tests 0003, 0300, 0400,
+   0040, 0602 and 0501: the PCM recorder (0010) and the frame copy (000C) of mask ROM 0801 aren't there. Bit 8
+   encodes, bit 9 decodes, bits 12–14 are the AMR mode. The encoder takes 160 samples at D:2A48 (P:5C02),
+   8 kHz.
+2. **Order** (traced): the I2S pins 31–34; the script's "on" (`audio_routing_set_active_source`); command 19,
+   seven words `0100 7FFF 0 0 0 0 0`, on the output pipe (`voice_memo_start_capture` A12860DC); at the end command
+   19 with the one word 0 (`voice_memo_finish_capture` A1285FB0), then the script's "off". There is no wait
+   between them: the start comes while the PMIC's writes are still in the queue. The DSP runs on the PLL
+   (CGU_CON2 2000E172), as for playback.
+3. **The mode** is `m100` for AMR mode m, 0 to 7 (`SndRec_Amr_SetCodecMode` A1286668); the S66 records in mode 0,
+   4.75 kbit/s. `SndRec_Amr_SetInfo` A128626C adds 8000 when its caller asks. The last six words are what the script stored (DSetVmPar).
+4. **A frame** is ready when COM flag 14 (4000) is set: the DSP writes 17 words to D:D8D7 (shared word D7,
+   F60011AE), unless the flag is still set, when the frame is dropped (P:5D5B–5D6A). It then raises interrupt line 3
+   (P:5D97; SCU F44000DC). Traced: the first 22 ms after the start, then every 20 ms.
+5. **Taking it.** The interrupt (`dsp_interrupt3_lisr` A1044E9C) acknowledges with 4000 and wakes the handler
+   `voice_memo_consume_capture_frame` A1286408: nothing if the flag isn't set; the frame's type is bits 3–6 of the
+   first word; its bytes go into the .amr file as they are; then COM_CLR 4000. The stock has no time-out for a
+   frame that doesn't come.
+6. The functions that Ghidra calls `SndRec_Pcm_*` (A0BE2BD0–A0BE32F0) send mode 0200 and write frames to
+   F60011D0 with flag 13: they are the AMR player.
+7. **The route** is the script's with AudioMode VM_Only, UL_Source IntMic, VoiceMemo RecAmr, MicMute MuteOff; the trace has
+   exactly the simulated commands and writes. What differs between the phones is
+   [sgold-board-facts.md](sgold-board-facts.md) fact 38.
+8. **The microphone's supply** (`PASIC_SetVoltage` A1006D40, supply 12) is bit 4 of PMIC 07 or bit 6 of 4D by the
+   identification (fact 39 there). 07 also has the light's step-up; the stock keeps one shadow for both.
+
+**Other stocks.** The start function's first 40 bytes are the same in all 15 clean dumps (S65 v58 A11A7FF0, CX65
+v50 A119B26C, C65 v56 A11AAAC0, C75 v24 A08F0E64, CX75 v25 A096B02C, SK65 v50 A0A13CDC and so on); start, stop
+and frame code of the CX75 v25 decompile to the same.
+
+**FW89** (`platform/dsp/sgold_mic.c`, `hal_sgold_microphone()`) sends the same in the same order.
+`test/emu/sgold_mic.py` compares its commands and writes with the phone's own script. Meant differences:
+
+- AMR mode 7 (12.2 kbit/s), the best of the eight modes the stock's code knows, instead of 0.
+- The PMIC's writes are done before command 25 and the start; the stock's are still under way.
+- The reset has commands 28 and 2A as the S66's on every phone; the CX65, CX70 and M65 leave both out, the
+  C65, C72, S65, SK65, SL65 and SP65 the 28.
+- Command 29's second word is 2000 instead of EELITE's calibration, as for playback.
+- A filter of FW89's own on the C65, C72, C6V, SL65 and SK65, within 1 dB of the stock's.
+
+A recording leaves `microphone on ok=… id=… bias=… 48=… 4a=… 4b=…` (read back) and
+`microphone: N frames, … late, … lost` in the log.
+
 ## Stock MIDI
 
 The Cingular control under the emulator (siemens-s66, virtual SIM, GSM off,

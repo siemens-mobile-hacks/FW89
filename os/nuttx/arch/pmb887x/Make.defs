@@ -85,7 +85,7 @@ CHIP_CSRCS += logring.c
 # The shared phoneME interpreter references the ARM handlers even in software mode.
 CHIP_ASRCS += jazelle_handlers.S
 CHIP_CSRCS += jazelle_vm.c jazelle_switch.c
-CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c stream.c sha256.c sgold_power.c
+CHIP_CSRCS += dsp.c sgold_dsp.c sgold_ima.c sgold_midi.c mic.c sgold_mic.c stream.c sha256.c sgold_power.c
 # The card behind the S1D13716 (hal/src/mmci/s1d13716_mmc.c, doc/hw/sgold-s66-card.md).
 CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
@@ -196,7 +196,7 @@ gfx_proto_$(GFX_PROTO_MASK).stamp:
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c device_ecc.c identity.c
-CHIP_CSRCS += manager.c dsp_profile.c pcm.c mic.c midi.c flac.c synth.c fir.c stream.c sha256.c personality.c route.c accessory.c
+CHIP_CSRCS += manager.c dsp_profile.c pcm.c mic.c mic_pcm.c midi.c flac.c synth.c fir.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += routing.c route_script.c route_select.c srt.c
 CHIP_CSRCS += power.c battery.c temperature.c vibra.c vibra_curve.c eelite.c sieeeprom.c rtc_time.c stock_zone.c watchdog.c pmic_info.c charger.c audit.c
 # The bootcore's service hook at 0xA008FE00 (platform/power/bootsvc.c, the link script).

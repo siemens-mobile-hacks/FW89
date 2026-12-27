@@ -130,6 +130,26 @@ Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 `keypad_lookup_code` A15C89FC, `battery_calibration_load` A1021CA8. The card routines of facts
 1-3 already had their names ([sgold-s66-card.md](sgold-s66-card.md)).
 
+### Microphone
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 38 | **The recorder's route.** Every stock sends the same reset, PMIC writes (5B, 5C = 72, 5A = 03, 59 = 00, 4B = 50, 49 = 22, 48 = 0C then CC, 4A, supply) and DSP commands but for these. 4A: **03** on the S66, S65, SP65, C65, C72, C6V, C75, ME75, CF75, CX75, M75 and SK65, **04** on the CX65, CX70 and M65, **05** on the SL65. 5B is 7A on the CX75 and M75. Command 2C's words 2 and 4: 003E 8008, but 0000 0008 on the CX65, CX70 and M65. Command 25's word 10: 0710, but 0714 on the C75, ME75, CX75 and M75. The chain (command 2B) is a filter (type 08) and a gate (type 11, `0080 7F80 0900 3000`), then the end records; the CX75, M75, SL65 and SK65 have the gate `… 0200 7FFF` and a gain (type 16, 6000) behind it; the C65, C72, C6V, SL65 and SK65 a gain in front (type 13, 2000), the SL65 and SK65 a second (type 15, 1000 and 11FE). The C65, C72 and C6V send the gate as 2011 after the end records (the C6V's `… 0800 7FFF`). The filter is the same on all but the C65, C72 and C6V, the SL65, and the SK65. | all SGOLD | `stock_microphone.py` on 120 scripts of 97 dumps | from stock data; s66: every write traced, verified (emulator) |
+| 39 | **The microphone's supply** is MICBIAS_EN in 07 (bit 4) on a PMIC whose identification has type 84 and revision 9 or F, or type 04 and a revision below 3, else bit 6 of 4D: the S66's FC is of the first kind, the CX75's and M75's 94 of the second. | s66 v34 A1006D40, A10BE218; cx75 v25 A0A8E4A0 | Ghidra, the same code in both | from stock code; s66 verified (emulator) |
+| 40 | **Two dumps differ from their model:** a C65 of an early version has the C6V's gate, and a CX70 carries the S66's whole script. | c65, cx70 | `stock_microphone.py --check` | from stock data |
+
+Per phone, FW89's accesses against its own stock (`test/emu/sgold_mic.py`: every DSP command, PMIC write and their
+order, and a 1 kHz tone recorded without a lost frame):
+
+| Phones | Stock compared | Proof |
+|---|---|---|
+| S66 | v34 | the stock's trace and its script |
+| S65, CX65, CX70, M65, C65, C72, SL65, C75, ME75, CF75, CX75, M75, SK65 | v58, v50, v56, v58, v56, v22, v53, v24, v22, v23, v25, v25, v50 | its script, simulated |
+| SP65, C6V | the dumps at hand | its script; on the emulated S65 and C65, as there is no board of theirs |
+
+Not proven: the identification of the PMIC in the real SK65, SL65, C-series and CF75 is the emulator's; FW89
+reads it from the chip and logs it. The headset's microphone isn't used yet.
+
 ## Open questions
 
 - The meaning of the kind byte values 1 and 3, the third count byte (4), and code 06 at [4,2] on

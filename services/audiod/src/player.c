@@ -2181,7 +2181,7 @@ int player_create(const struct player_config *cfg, struct player **out) {
 		goto fail_sync;
 	p->dec_started = true;
 	err = -audiod_thread_start(&p->out_th, "audiod-out", cfg->priorities ? AUDIOD_PRIO_OUTPUT : 0,
-	        AUDIOD_STACK_OTHER, output_main, p);
+	        p->cfg.out->stack ? p->cfg.out->stack : AUDIOD_STACK_OTHER, output_main, p);
 	if (err)
 		goto fail_sync;
 	p->out_started = true;
