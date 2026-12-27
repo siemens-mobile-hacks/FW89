@@ -38,7 +38,7 @@
 .rodata libfw89_archive.a reader.c.obj .rodata.last 0x714 36
 .rodata libfw89_archive.a reader.c.obj .rodata.read_archive.str1 0x690 32
 .rodata libfw89_archive.a reader.c.obj .rodata.remove_tree.str1 0x66c 16
-.rodata libfw89_archive.a writer.c.obj .rodata.archive_pack.str1 0x748 32
+.rodata libfw89_archive.a writer.c.obj .rodata.archive_pack.str1 0xfdb8 40
 .rodata libfw89_archive.a writer.c.obj .rodata.pack.str1 0x738 16
 .rodata libfw89_readers.a archive_acl.c.obj .rodata.append_entry.str1 0x50e0 76
 .rodata libfw89_readers.a archive_acl.c.obj .rodata.archive_acl_from_text_nl 0x514c 88
@@ -316,13 +316,13 @@
 .text - obj/archives/archives.o .text.build 0x4a34c 392
 .text - obj/archives/archives.o .text.by_name 0x49ff0 16
 .text - obj/archives/archives.o .text.cancelled 0x4a244 100
-.text - obj/archives/archives.o .text.clear 0x4a918 96
+.text - obj/archives/archives.o .text.clear 0x4b008 108
 .text - obj/archives/archives.o .text.command 0x49964 120
 .text - obj/archives/archives.o .text.create 0x49bf4 140
 .text - obj/archives/archives.o .text.destroy 0x4aa18 36
 .text - obj/archives/archives.o .text.free_dirs 0x49bb8 60
 .text - obj/archives/archives.o .text.key 0x4a2a8 164
-.text - obj/archives/archives.o .text.open_archive 0x4a978 160
+.text - obj/archives/archives.o .text.open_archive 0x4b074 304
 .text - obj/archives/archives.o .text.pick_build 0x49cf4 764
 .text - obj/archives/archives.o .text.pick_destroy 0x49c80 32
 .text - obj/archives/archives.o .text.pick_key 0x4a1a4 160
@@ -340,7 +340,7 @@
 .text libfw89_archive.a reader.c.obj .text.read_archive 0x50a4 3116
 .text libfw89_archive.a reader.c.obj .text.remove_tree 0x4ee4 288
 .text libfw89_archive.a reader.c.obj .text.verify 0x4ea0 68
-.text libfw89_archive.a writer.c.obj .text.archive_pack 0x6048 468
+.text libfw89_archive.a writer.c.obj .text.archive_pack 0x4b1a4 768
 .text libfw89_archive.a writer.c.obj .text.pack 0x5d54 756
 .text libfw89_readers.a adler32.c.obj .text.adler32 0x4555c 8
 .text libfw89_readers.a adler32.c.obj .text.adler32_z 0x451f8 868

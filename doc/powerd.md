@@ -481,7 +481,7 @@ sets it.
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
   (published, the DSP gated as above), the keypad lock's timer goes on, and the next key lights it
   as above.
-- `POWERD_REQ_SLIDER` (EL71) says where the slider is, from the UI at its start and on each move.
+- `POWERD_REQ_SLIDER` (EL71, SL65) says where the slider is, from the UI at its start and on each move.
   Closed, the keypad's light stays off at every level ([hw/backlight.md](hw/backlight.md) fact 12);
   opening it counts as a key, so the screen lights. The UI adds the keypad lock
   ([ui/README.md](ui/README.md#conventions)).

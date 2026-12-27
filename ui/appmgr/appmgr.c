@@ -1985,30 +1985,76 @@ static bool sys_on(int id) {
 
 static bool lock_due; /* the automatic lock's time came, and no key since */
 
-/* Closing locks, if so set, and goes to the idle screen: apps, their dialogs, playback and a call
-   go on, unlike with END, which cancels what is open. Opening always unlocks (the stock's:
-   doc/hw/keypad.md facts 21, 22). A ringing alarm isn't touched. */
-void ui_appmgr_slider(bool closed) {
-	bool was_locked = ui_status.locked;
-	lock_due = false;
+static enum ui_slider slider_at;
+
+/* The slider covers #. The SK65 reports its keyboard's position too, whose # stays in reach. */
+static bool slider_closed(void) {
+	return slider_at == UI_SLIDER_CLOSED && ui_has_slider();
+}
+
+static void lock_hint(void) {
+	ui_lock_card_show(slider_closed() ? UI_LOCK_CARD_CLOSED : UI_LOCK_CARD_HOLD);
+}
+
+static void unlock(bool toast) {
+	ui_status.locked = false;
+	ui_lock_card_close();
+	if (toast)
+		ui_toast_show(ui_tr("ui.unlocked"), FW89_ICON_LOCK_SIMPLE_OPEN);
+	ui_status_changed();
+}
+
+/* What FW89_SYS_SLIDER_LOCK calls the idle screen: nothing the user opened is in front or over it.
+   What comes by itself doesn't count: a call, an alarm, a battery warning, the SIM's PIN, an error.
+ */
+static bool nothing_open(void) {
+#ifdef FW89_UI_BLUETOOTH
+	if (ui_bt_screen())
+		return false;
+#endif
+	return !sw_open && !menu_open && !(fg && fg->top) && !ui_dial_shown && home_s->ov == UI_OV_NONE;
+}
+
+/* Closing locks as the setting says, and goes to the idle screen: apps, their dialogs, playback and
+   a call go on, unlike with END, which cancels what is open. Not locking, it changes nothing but
+   the keypad's light. Opening always unlocks, half-way doesn't (the stock's: doc/hw/keypad.md facts
+   21, 22). A ringing alarm isn't touched. */
+void ui_appmgr_slider(enum ui_slider at, bool start) {
+	/* The SK65's keyboard has only its two ends. */
+	if (at == UI_SLIDER_BETWEEN && !ui_has_slider())
+		at = UI_SLIDER_OPEN;
+	if (at == slider_at)
+		return;
+	slider_at = at;
+	bool closed = at == UI_SLIDER_CLOSED, was_locked = ui_status.locked;
 	ui_power_slider(closed);
+	if (start)
+		return;
+	lock_due = false;
 	if (ui_test.trace)
-		printf("ui: slider %s\n", closed ? "closed" : "open");
+		printf("ui: slider %s\n", closed ? "closed" : at == UI_SLIDER_OPEN ? "open" : "between");
 	if (ui_power.charge_mode || ui_power.alarm_mode || ui_sysmodal_get() == UI_SYS_SHUTDOWN)
 		return;
-	if (sys_on(FW89_SYS_SLIDER_SOUNDS) && !ui_call_live() && !ui_ring_on() &&
-	        ui_sysmodal_get() != UI_SYS_ALARM)
+	if (at != UI_SLIDER_BETWEEN && sys_on(FW89_SYS_SLIDER_SOUNDS) && !ui_call_live() &&
+	        !ui_ring_on() && ui_sysmodal_get() != UI_SYS_ALARM)
 		sdk_audio_slider(closed);
-	if (!closed) {
-		if (was_locked) {
-			ui_status.locked = false;
-			ui_lock_hint_close();
-			ui_status_changed();
-		}
+	if (at == UI_SLIDER_OPEN) {
+		if (was_locked)
+			unlock(false);
 		return;
 	}
+	/* The card names the way to unlock that works from here on. */
+	if (ui_lock_card())
+		lock_hint();
+	if (!closed)
+		return;
+	/* The SK65 has no such setting. */
+	int32_t setting = FW89_SLIDER_LOCK_ALWAYS;
+	fw89_sys_get(FW89_SYS_SLIDER_LOCK, &setting);
+	if (setting == FW89_SLIDER_LOCK_NEVER)
+		return;
 	if (!was_locked) {
-		if (!sys_on(FW89_SYS_SLIDER_LOCK))
+		if (!ui_lock_on_close(setting, nothing_open()))
 			return;
 		ui_status.locked = true;
 		leave_fg();
@@ -2144,7 +2190,7 @@ static void music_key(void) {
 static void end_key(const struct fw89_key *k) {
 	bool held = k->type == FW89_KEY_LONG;
 	if (held)
-		ui_lock_hint_close();
+		ui_lock_card_close();
 	enum ui_sysmodal m = ui_sysmodal_get();
 	if (m == UI_SYS_CHARGING && held) {
 		/* Switching on from charge-only mode: powerd lets the rest of the start go on. */
@@ -2221,12 +2267,86 @@ static bool store_progress_shown(void) {
 	       fw89_store_job_get(name, sizeof(name), &pct, &step) == 1;
 }
 
+static bool alarm_shown(void) {
+	return ui_sysmodal_get() == UI_SYS_ALARM || ui_sysmodal_get() == UI_SYS_ALARM_ASK;
+}
+
+/* Answered or ended with the keypad locked too. */
+static bool call_in_front(void) {
+	return ui_call_takes_keys() && ui_sysmodal_under_call();
+}
+
+static enum ui_lock_act lock_act(const struct fw89_key *k) {
+	struct ui_lock_at at = {
+	        .closed = slider_closed(),
+	        .asking = ui_lock_card() == UI_LOCK_CARD_ASK,
+	        .alarm = alarm_shown(),
+	        .call_screen = call_in_front(),
+	        .call = ui_call_live() || ui_ring_on(),
+	};
+	return ui_status.locked ? ui_lock_key(&at, k) : UI_LOCK_PASS;
+}
+
+bool ui_appmgr_lock_passes(const struct fw89_key *k) {
+	return lock_act(k) == UI_LOCK_PASS;
+}
+
+static uint8_t unlocked_by; /* the softkey that unlocked, still down: it does nothing else */
+
+/* Every key of the phone comes through here before it may do anything: false if the lock took it.
+ */
+static bool lock_key(const struct fw89_key *k) {
+	enum ui_lock_act act = lock_act(k);
+	if (act == UI_LOCK_PASS)
+		return true;
+	if (ui_test.trace && k->type == FW89_KEY_PRESS && act != UI_LOCK_OPEN)
+		printf("ui: locked, key %u blocked\n", k->code);
+	switch (act) {
+		case UI_LOCK_HINT:
+			lock_hint();
+			break;
+		case UI_LOCK_HOLD:
+			ui_lock_card_show(UI_LOCK_CARD_HOLDING);
+			break;
+		case UI_LOCK_ASK:
+			ui_lock_card_show(UI_LOCK_CARD_ASK);
+			break;
+		case UI_LOCK_STAY:
+			ui_lock_card_close();
+			break;
+		case UI_LOCK_OPEN:
+			unlocked_by = k->code == FW89_KC_HASH ? 0 : k->code;
+			unlock(true);
+			break;
+		default:
+			break;
+	}
+	return false;
+}
+
+static void play_pause(void) {
+	if (ui_call_live())
+		return;
+	/* A video in front is what plays, not the queue. */
+	struct fw89_app *v = app_by_id("video");
+	struct fw89_key k = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_PLAY_PAUSE};
+	if (v && fg == v && !sw_open && v->def->key && v->def->key(v, &k))
+		return;
+	struct fw89_app *m = app_by_id("music");
+	media_toggle(!(m && fg == m && !sw_open));
+}
+
 static void dispatch(const struct fw89_key *k) {
+	/* # locked: its press went to lock_key() as it went down. */
+	if (ui_status.locked && k->code == FW89_KC_HASH && k->type == FW89_KEY_PRESS &&
+	        !ui_appmgr_lock_passes(k))
+		return;
+	if (!lock_key(k))
+		return;
 	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
 	        k->role == FW89_ROLE_PLAY_PAUSE))
 		return;
-	if (!UI_SHELL_ONLY &&
-	        (ui_sysmodal_get() == UI_SYS_ALARM || ui_sysmodal_get() == UI_SYS_ALARM_ASK)) {
+	if (!UI_SHELL_ONLY && alarm_shown()) {
 		release_pressed();
 		ui_alarm_key(k);
 		return;
@@ -2250,14 +2370,8 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	}
 	if (k->role == FW89_ROLE_PLAY_PAUSE) {
-		if (k->type == FW89_KEY_PRESS && !ui_call_live()) {
-			/* A video in front is what plays, not the queue. */
-			struct fw89_app *v = app_by_id("video");
-			if (v && fg == v && !sw_open && v->def->key && v->def->key(v, k))
-				return;
-			struct fw89_app *m = app_by_id("music");
-			media_toggle(!(m && fg == m && !sw_open));
-		}
+		if (k->type == FW89_KEY_PRESS)
+			play_pause();
 		return;
 	}
 	if (ui_error_shown() && k->role != FW89_ROLE_END &&
@@ -2270,19 +2384,6 @@ static void dispatch(const struct fw89_key *k) {
 		/* Answered or ended with the keypad locked or a dialog up too. */
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)
 			ui_call_key(k);
-		return;
-	}
-	if (ui_status.locked) {
-		if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
-			ui_status.locked = false;
-			ui_lock_hint_close();
-			ui_toast_show(ui_tr("ui.unlocked"), FW89_ICON_LOCK_SIMPLE_OPEN);
-			ui_status_changed();
-		} else if (k->type == FW89_KEY_PRESS && k->code != FW89_KC_HASH) {
-			ui_lock_hint(false);
-		}
-		if (ui_test.trace && k->type == FW89_KEY_PRESS)
-			printf("ui: locked, key %u blocked\n", k->code);
 		return;
 	}
 #ifdef FW89_UI_BLUETOOTH
@@ -2328,19 +2429,20 @@ static void dispatch(const struct fw89_key *k) {
 	show_front();
 }
 
+/* Not the keypad's: the lock doesn't stop it. */
 void ui_appmgr_headset_button(bool hold) {
 	struct fw89_app *video = app_by_id("video");
 
 	if (ui_test.trace)
 		printf("ui: headset button %s\n", hold ? "hold" : "short");
-	if (UI_SHELL_ONLY || ui_sysmodal_get() == UI_SYS_ALARM || ui_power.alarm_mode)
+	if (UI_SHELL_ONLY || alarm_shown() || ui_power.alarm_mode)
 		return;
 	if (ui_call_live()) {
 		struct fw89_key k = {.type = FW89_KEY_PRESS,
 		        .role = ui_call_ringing() ? FW89_ROLE_SEND : FW89_ROLE_END};
 		ui_call_key(&k);
 	} else if (!hold) {
-		dispatch(&(struct fw89_key){.type = FW89_KEY_PRESS, .role = FW89_ROLE_PLAY_PAUSE});
+		play_pause();
 	} else if (!video || fg != video || sw_open) {
 		fw89_media_next();
 	}
@@ -2380,6 +2482,12 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 	unload_closed(); /* the keys of one loop round come without a tick between them */
 	struct fw89_key k = *raw;
 	struct held *h = held_key(raw);
+	if (unlocked_by && raw->code == unlocked_by) {
+		if (raw->type == FW89_KEY_PRESS || raw->type == FW89_KEY_RELEASE)
+			unlocked_by = 0;
+		if (raw->type != FW89_KEY_PRESS)
+			return;
+	}
 	if (raw->type == FW89_KEY_PRESS) {
 		presses++;
 		lock_due = false;
@@ -2407,8 +2515,8 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 			case FW89_KEY_PRESS:
 				h->long_seen = false;
 				h->alarm = ui_sysmodal_get() == UI_SYS_ALARM;
-				if (h == &held_hash && ui_status.locked)
-					ui_lock_hint(true);
+				if (h == &held_hash)
+					lock_key(raw);
 				return;
 			case FW89_KEY_LONG:
 				h->long_seen = true;
@@ -2617,6 +2725,9 @@ static void java_front(void) {
 }
 
 uint32_t ui_appmgr_tick(void) {
+	/* A call or an alarm that comes takes the keys: how to unlock would be wrong over it. */
+	if (ui_lock_card() && (alarm_shown() || call_in_front()))
+		ui_lock_card_close();
 	int h, m, wd, md, mo, y;
 	uint32_t next = !UI_SHELL_ONLY && screenshot_tick() ? 100 : UI_TICK_NONE;
 	unload_closed();

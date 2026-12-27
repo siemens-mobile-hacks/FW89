@@ -20,7 +20,8 @@ python3 tools/sgold/universal.py --image build/sgold-132x176/fw89-sgold-132x176.
 
 The apps file holds Music, Java, Video and the other apps and ends with the crash log's blank sector. On the other phones
 (C75, ME75, CF75, CX75, M75, SK65) this place holds the user's files: **never write the apps file there.** They get the
-apps from `…_SGOLD_Apps.pkg89`, opened in Files.
+apps from `…_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, opened in Files. **Copy these to the phone while it still runs the stock:**
+FW89 has no Bluetooth, USB drive or card there yet to bring them in later.
 
 The Start is the small piece the phone starts FW89 with ([sgold-start.md](sgold-start.md)). It has a number instead of a
 version because it is the same in every build. At the first install it goes last: until then the phone has the stock's own

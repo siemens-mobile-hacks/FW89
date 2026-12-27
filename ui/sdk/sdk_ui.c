@@ -66,7 +66,7 @@ uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
 struct ui_power ui_power;
 
-static bool has_slider(void) {
+bool ui_has_slider(void) {
 	struct platform_board_device dev;
 
 	platform_board_device(&dev);
@@ -743,7 +743,8 @@ static bool powerd_in(const struct bus_msg *m) {
 static bool key_clicks; /* FW89_SYS_KEY_CLICKS */
 
 /* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
-   the first press of a key only lights the screen, except media keys and END (D27 roles). */
+   the first press of a key only lights the screen, except END and the media keys that the keypad
+   lock lets through (D27 roles). */
 bool ui_power_key(const struct fw89_key *k) {
 	if (ui_power.swallow && k->code == ui_power.swallow_code) {
 		/* A new press: the release was lost in a full queue. */
@@ -755,7 +756,8 @@ bool ui_power_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
-	               k->role == FW89_ROLE_PLAY_PAUSE || k->role == FW89_ROLE_END;
+	               k->role == FW89_ROLE_PLAY_PAUSE;
+	through = k->role == FW89_ROLE_END || (through && ui_appmgr_lock_passes(k));
 	bool dark = ui_power.dark;
 	set_dark(false);
 	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
@@ -1399,7 +1401,9 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_TIMEZONE, "timezone_min", 0, -720, 840),
         SETTINGS_KEY_INT(SYS_KEY_TONES, "key_tones", KEY_TONES_DEFAULT, 0, FW89_VOLUME_MAX),
         SETTINGS_KEY_BOOL(SYS_KEY_CLICKS, "key_clicks", 0),
-        SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
+        /* An older version's record is a bool: it doesn't fit, and the default holds. */
+        SETTINGS_KEY_INT(SYS_SLIDER_LOCK, "slider_lock", FW89_SLIDER_LOCK_IDLE,
+                FW89_SLIDER_LOCK_NEVER, FW89_SLIDER_LOCK_ALWAYS),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
 #if defined(FW89_SGOLD_FULL)
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 208),
@@ -1638,7 +1642,7 @@ int fw89_sys_get(int id, int32_t *value) {
 			return 0;
 		case FW89_SYS_SLIDER_LOCK:
 		case FW89_SYS_SLIDER_SOUNDS:
-			if (!has_slider())
+			if (!ui_has_slider())
 				return -ENOSYS;
 			*value = sys_int(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS);
 			return 0;
@@ -1762,9 +1766,11 @@ int fw89_sys_set(int id, int32_t value) {
 			break;
 		case FW89_SYS_SLIDER_LOCK:
 		case FW89_SYS_SLIDER_SOUNDS:
-			if (!has_slider())
+			if (!ui_has_slider())
 				return -ENOSYS;
-			if (!is_bool(value))
+			if (id == FW89_SYS_SLIDER_LOCK
+			                ? value < FW89_SLIDER_LOCK_NEVER || value > FW89_SLIDER_LOCK_ALWAYS
+			                : !is_bool(value))
 				return -ERANGE;
 			ret = sys_store(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS, value);
 			break;

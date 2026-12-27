@@ -49,16 +49,15 @@ Started by its charger alone, a phone FW89 knows only charges
 | Microphone | the phone's own; a headset's | the phone's own only | the headset's with its route |
 | Wired headset | its own route, steps and microphone | detected as each stock does ([hw/sgold-accessory.md](hw/sgold-accessory.md)); no route: `out_sgold.c` refuses the output | the stocks' routes |
 | SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
-| DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
+| MP3 and AAC in the CX75's and M75's Epson chip | none on SGOLD2 | the ARM decodes, 16 kHz | their stocks play up to 48 kHz stereo through it ([board facts](hw/sgold-board-facts.md), fact 49): needs its firmware from the fullflash |
 
 **Camera and video**
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | AAC encoder in the `codecs` package (recorded videos, Bluetooth) | yes | not built | with the camera and the microphone |
-| Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | |
-| Large copies and fills by the DMA controller (`ui/port/blend.c`) | from 2048 pixels on | the CPU copies; no SGOLD image uses the DMA controller | |
+| Hot code of FFmpeg in SDRAM while a video plays | 60 KB ([video.md](video.md)) | runs from flash | the packages' saved layout has no room for it: it goes in together with a new one |
 
 **Power and accessories**
 

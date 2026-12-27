@@ -21,6 +21,7 @@
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
 
+#include "dsp_internal.h"
 #include "sgold_internal.h"
 
 /* 160 ms: a stop plays out what is queued, so a longer ring would be heard after a pause. */
@@ -66,6 +67,7 @@ static struct {
 	volatile unsigned int off_left; /* voices-off frames still to go out */
 	volatile unsigned int missed; /* requests that found no frame */
 	uint16_t gain;
+	uint32_t restarts; /* dsp_restart_count() at the start */
 	int bank_err; /* 1: not looked for yet */
 	struct dsp_midi_bank bank;
 } midi = {.bank_err = 1, .gain = GAIN_UNITY};
@@ -136,8 +138,12 @@ void sgold_midi_request(void) {
 }
 
 static int queue_frame(const uint16_t *frame) {
-	if (!hal_sem_timedwait(&midi.free, WRITE_TIMEOUT))
+	if (midi.restarts != dsp_restart_count())
+		return -EIO; /* the synth went with the DSP's restart: audiod starts it again */
+	if (!hal_sem_timedwait(&midi.free, WRITE_TIMEOUT)) {
+		dsp_check();
 		return -ETIMEDOUT;
+	}
 	memcpy(midi.ring[midi.fill], frame, sizeof(midi.ring[0]));
 	midi.full[midi.fill] = true;
 	midi.fill = (midi.fill + 1) % RING;
@@ -230,6 +236,7 @@ static int start_locked(const uint16_t *frame) {
 	if ((ret = sgold_audio_irq(false)) < 0)
 		return ret;
 	midi.running = true;
+	midi.restarts = dsp_restart_count();
 	ret = sgold_audio_setup(true);
 	if (ret == 0 && !hal_s66_speaker_rate(true, true))
 		ret = -EIO;
@@ -257,7 +264,7 @@ static int stop_locked(void) {
 
 	if (!midi.running)
 		return 0;
-	if (midi.started) {
+	if (midi.started && midi.restarts == dsp_restart_count()) {
 		/* Let what's queued play, then the stock's five voices-off frames (S66 A0ABA444). */
 		memset(off, 0, sizeof(off));
 		for (unsigned int k = 0; k <= 38; k++)

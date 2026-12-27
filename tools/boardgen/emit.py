@@ -387,6 +387,8 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t end_key, end_gpio, end_level;',
         '\tuint8_t slider_gpios;',
         '\tconst uint8_t *slider_gpio;',
+        '\tuint16_t slider_debounce_ms;',
+        '\tbool slider; /* over the number keys; the SK65\'s switches are its keyboard\'s */',
         '',
         '\t/* Memory card detect (doc/hw/mmci.md fact 13): MMC_CD level with a card, and whether',
         '\t * the level is valid only while MMC_VCC_EN powers the card. Logging and power policy',
@@ -496,9 +498,11 @@ def r65_descriptor(board, card=False):
         f'.light_level = {board.light_level:#04x},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
-        *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
+        *(['     .slider_gpio = sk65_slider, .slider_gpios = 2, .slider_debounce_ms = 97,'] if sk65 else [
             f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
             f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
+        *([f'     .slider_gpio = {n}_slider, .slider_gpios = {len(board.slider)}, .slider = true,']
+          if board.slider else []),
         *(['     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,']
           if card else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
@@ -739,6 +743,8 @@ def _descriptor(image, board, p):
         ('end_level', str(board.end['level'])),
         ('slider_gpios', str(len(board.slider))),
         ('slider_gpio', f'{p}_slider' if board.slider else 'NULL'),
+        ('slider_debounce_ms', str(board.slider_debounce_ms)),
+        ('slider', 'true' if board.slider else 'false'),
         ('has_card', 'true' if board.has_card else 'false'),
         ('card_cd_active_high', 'true' if board.card.get('detect') == 'high' else 'false'),
         ('card_cd_needs_power', 'true' if board.card.get('detect_needs_power') else 'false'),

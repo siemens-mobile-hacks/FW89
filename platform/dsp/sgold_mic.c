@@ -249,7 +249,7 @@ static void unhook(void) {
 
 /* Before anything is touched: closing the route would cut what plays. */
 int mic_port_hold(void) {
-	return sgold_ima_running() || dsp_midi_running() ? -EBUSY : 0;
+	return sgold_ima_running() || dsp_midi_running() ? -EBUSY : dsp_init();
 }
 
 void mic_port_release(void) {

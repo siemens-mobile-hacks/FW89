@@ -115,17 +115,17 @@ static bool write_code(int code) {
 	return ok;
 }
 
-static bool motor_off(uint64_t now) {
+/* The clock moves with the system tick. On a tick, `now` is the moment. Between two, or when the
+ * write waited for the bus, the motor may have run up to a tick longer than the clock tells. */
+static bool motor_off(uint64_t now, bool on_tick) {
 	bool ran = motor.since != 0;
 	if (!write_code(0))
 		return false;
 	atomic_store(&running, false);
 	if (ran) {
-		/* A write that waited for the bus: the motor ran until it ended. Less than half a tick
-		 * would only move the pause's end to the next one. */
 		uint64_t ended = clock_ms();
-		if (ended >= now + VIBRATION_STEP_MS / 2)
-			now = ended;
+		if (!on_tick || ended > now)
+			now = later(ended, now) + VIBRATION_STEP_MS;
 		motor.owed = now + rest_after((uint32_t)(now - motor.since));
 		/* Inside a pattern the stock's own pauses count, however short. */
 		motor.rest_until = motor.kind == PATTERN ? now + VIBRATION_STEP_MS : motor.owed;
@@ -135,8 +135,8 @@ static bool motor_off(uint64_t now) {
 }
 
 /* The rhythm ends here: the next one, whosever it is, waits until the motor has rested. */
-static bool cut(uint64_t now) {
-	bool ok = motor_off(now);
+static bool cut(uint64_t now, bool on_tick) {
+	bool ok = motor_off(now, on_tick);
 	motor.rest_until = later(motor.rest_until, motor.owed);
 	return ok;
 }
@@ -160,7 +160,7 @@ static bool motor_on(uint64_t now, uint8_t code) {
 
 static uint64_t stop(uint64_t now) {
 	run.on = false;
-	if (motor.driven >= 0 ? cut(now) : now >= motor.retry && cut(now))
+	if (motor.driven >= 0 ? cut(now, true) : now >= motor.retry && cut(now, true))
 		return UINT64_MAX;
 	if (now >= motor.retry)
 		motor.retry = now + STOP_RETRY_MS;
@@ -189,7 +189,7 @@ static uint64_t step(uint64_t now) {
 	uint8_t code = run.code[run.at];
 	if (motor.since && now - motor.since >= motor.longest)
 		code = 0;
-	if (!(code ? motor_on(now, code) : motor_off(now))) {
+	if (!(code ? motor_on(now, code) : motor_off(now, true))) {
 		syslog(LOG_WARNING, "vibra: the motor's write failed\n");
 		return stop(now);
 	}
@@ -327,7 +327,7 @@ static int begin(unsigned sender, int kind, int number, int strength, int ms, bo
 	} else if (goes_on) {
 		run.owner = sender;
 		run.end = start + lasts;
-	} else if (!cut(now)) {
+	} else if (!cut(now, false)) {
 		run.on = false;
 		ret = -EIO;
 	} else {
@@ -366,7 +366,7 @@ int vibration_request(unsigned sender, int id, int ms, bool available, bool lock
 		pthread_mutex_lock(&lock);
 		if (run.on && run.owner == sender) {
 			run.on = false;
-			if (!cut(clock_ms())) {
+			if (!cut(clock_ms(), false)) {
 				ret = -EIO;
 				pthread_cond_signal(&wake);
 			}
@@ -440,7 +440,7 @@ void vibration_shutdown(void) {
 	pthread_mutex_lock(&lock);
 	closing = true;
 	run.on = false;
-	if (!motor_off(clock_ms()))
-		motor_off(clock_ms());
+	if (!motor_off(clock_ms(), false))
+		motor_off(clock_ms(), false);
 	pthread_mutex_unlock(&lock);
 }

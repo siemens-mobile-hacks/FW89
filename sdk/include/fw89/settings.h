@@ -77,7 +77,7 @@ enum fw89_sys_setting {
 	FW89_SYS_AUTOLOCK_S,      /* seconds, 0 never; powerd */
 	FW89_SYS_LEGACY_CP1251,   /* tags without an encoding: 0 Latin-1, 1 Windows-1251; mediad */
 	FW89_SYS_KEY_CLICKS,      /* 0 or 1: a click on every key press, at the key tones' level */
-	FW89_SYS_SLIDER_LOCK,     /* 0 or 1: closing the slider locks the keypad (fw89/device.h) */
+	FW89_SYS_SLIDER_LOCK,     /* enum fw89_slider_lock, on phones with a slider (fw89/device.h) */
 	FW89_SYS_CPU_WIDGET,      /* 0 or 1: the CPU's clock and load in the status bar (SDK 0.19) */
 	FW89_SYS_CPU_MAX_MHZ,     /* the CPU's top clock, 208 (default), 104 (SDK 0.19) or 52 MHz
 	                             (SDK 0.21). S66 RAM: 104 (default), 52 or 26 MHz for this boot. */
@@ -103,6 +103,13 @@ enum fw89_battery_percent {
 	FW89_PERCENT_OFF,
 	FW89_PERCENT_BESIDE, /* before the icon; in it where the bar is too full */
 	FW89_PERCENT_INSIDE  /* in the icon: the default */
+};
+
+/* When closing the slider locks the keypad. Before SDK 0.96 only 0 and 1, for no and yes. */
+enum fw89_slider_lock {
+	FW89_SLIDER_LOCK_NEVER,
+	FW89_SLIDER_LOCK_IDLE, /* with nothing open over the idle screen: the default */
+	FW89_SLIDER_LOCK_ALWAYS,
 };
 
 int fw89_sys_get(int id, int32_t *value);

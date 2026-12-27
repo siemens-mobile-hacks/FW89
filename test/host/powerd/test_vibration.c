@@ -41,8 +41,10 @@ static bool locked;
 
 int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
 	assert(id == CLOCK_MONOTONIC);
-	ts->tv_sec = (time_t)(now / 1000);
-	ts->tv_nsec = (long)(now % 1000) * 1000000;
+	/* The phone's clock moves with the system tick. */
+	uint64_t tick = now - now % VIBRATION_STEP_MS;
+	ts->tv_sec = (time_t)(tick / 1000);
+	ts->tv_nsec = (long)(tick % 1000) * 1000000;
 	return 0;
 }
 
@@ -128,7 +130,7 @@ static void pass(unsigned ms) {
 /* A request comes at any moment; the thread it wakes runs at once. */
 static int ask(unsigned sender, int id, int ms) {
 	int ret = vibration_request(sender, id, ms, true, locked);
-	next = vibration_step(now);
+	next = vibration_step(now - now % VIBRATION_STEP_MS);
 	return ret;
 }
 
@@ -441,6 +443,31 @@ static void attack(void) {
 	}
 }
 
+/* A request comes at any moment between two ticks: the pause is as long as the run before it wants. */
+static void between_ticks(void) {
+	static const struct {
+		int id;
+		unsigned on, off;
+	} kinds[] = {{100, ON, OFF}, {100 | JAVA, JAVA_ON, JAVA_OFF}};
+	for (unsigned k = 0; k < 2; k++)
+		for (unsigned after = 11; after < 260; after++) {
+			for (unsigned i = 0; i < 40; i++) {
+				ask(1, kinds[k].id, 6000);
+				pass(after);
+				if (i % 2)
+					ask(1, 0, 0);
+			}
+			if (getenv("SHOW"))
+				printf("%x after %u: on %u of %u, a pause of %u\n", (unsigned)kinds[k].id, after,
+				        seen.on_ms, seen.ms, seen.shortest_pause);
+			assert(seen.shortest_pause >= VIBRATION_STEP_MS);
+			assert((uint64_t)seen.on_ms * (kinds[k].on + kinds[k].off) <=
+			        (uint64_t)(seen.ms + kinds[k].on + kinds[k].off) * kinds[k].on);
+			ask(1, 0, 0);
+			settle();
+		}
+}
+
 /* A write that takes long: the motor turns until it has ended, and rests from then on. */
 static void slow_bus(void) {
 	static const unsigned late[] = {10, 20, 45};
@@ -554,6 +581,7 @@ int main(void) {
 	midlet();
 	patterns();
 	attack();
+	between_ticks();
 	slow_bus();
 	guard();
 

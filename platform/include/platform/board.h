@@ -17,7 +17,7 @@ struct platform_board_device {
 	const char *model; /* "S75" */
 	const char *chip;  /* "PMB8876" */
 	unsigned int hardware_id;
-	bool slider;
+	bool slider;   /* over the number keys */
 	bool has_card; /* physical slot, even when empty */
 };
 void platform_board_device(struct platform_board_device *out);
