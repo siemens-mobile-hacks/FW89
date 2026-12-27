@@ -37,13 +37,18 @@ static int transaction(unsigned addr, uint8_t *bytes, size_t n) {
 	wr(0xf08, read ? 0x080817c0 : 0x080813c0);
 	uint64_t start = hal_time_us();
 	uint32_t status;
-	do {
+	for (;;) {
+		/* The time before the look: a thread held off for longer still sees the finished transfer.
+		 */
+		bool past = hal_time_us() - start > 20000;
 		status = rd(0xf08);
-		if (hal_time_us() - start > 20000) {
+		if (!(status & 0x1000) && (status & 7))
+			break;
+		if (past) {
 			wr(0xf08, 0x080800e7);
 			return -ETIMEDOUT;
 		}
-	} while ((status & 0x1000) || !(status & 7));
+	}
 	wr(0xf08, status | 7);
 	if ((status & 7) != 1)
 		return -EIO;
