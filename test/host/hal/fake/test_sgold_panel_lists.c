@@ -50,6 +50,10 @@ hal_irqstate_t hal_irq_save(void) {
 void hal_irq_restore(hal_irqstate_t state) {
 	(void)state;
 }
+void hal_clk32_request(void) {
+}
+void hal_clk32_release(void) {
+}
 void hal_mutex_init(hal_mutex_t *m) {
 	(void)m;
 }
