@@ -159,6 +159,27 @@ int bluemoon_start(const struct platform_bluemoon *config, bool (*stop)(void), s
 	return 0;
 }
 
+/* HCI Reset starts the controller again, and it says so after its answer: the stock sends nothing
+ * before that. One that doesn't is used all the same. */
+static int restarted(bool (*stop)(void)) {
+	uint8_t p[PACKET];
+	const uint32_t since = now();
+	int32_t left;
+	while ((left = (int32_t)(since + RESTART_MS - now())) > 0) {
+		int rc = event(p, (unsigned)left, stop);
+		if (rc == -ETIMEDOUT)
+			break;
+		if (rc)
+			return rc;
+		if (p[0] == EV_VENDOR && p[1] && (p[2] == VEN_STARTED || p[2] == VEN_GREETING)) {
+			printf("bluetooth: bluemoon ready event=%02x after %u ms\n", p[2], (unsigned)(now() - since));
+			return 0;
+		}
+	}
+	printf("bluetooth: bluemoon sent no event after its reset\n");
+	return 0;
+}
+
 int bluemoon_tune(uint8_t trim, bool (*stop)(void)) {
 	static const struct {
 		uint16_t op;
@@ -172,7 +193,9 @@ int bluemoon_tune(uint8_t trim, bool (*stop)(void)) {
 		{MEMORY, 4, {0x82, 0xef, 0x80, 0x13}}, {MANUFACTURER_MODE, 2, {0, 0}},
 	};
 	uint8_t p[PACKET];
-	int rc = complete(READ_VERSION, NULL, 0, p, stop);
+	int rc = restarted(stop);
+	if (!rc)
+		rc = complete(READ_VERSION, NULL, 0, p, stop);
 	if (rc)
 		return fail("read-version", rc);
 	if (p[1] != 12)
