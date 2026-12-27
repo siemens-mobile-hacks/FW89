@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <audiod/audiod.h>
 #include <platform/board.h>
+#include <platform/accessory.h>
 #include <platform/display.h>
 #include <platform/logs.h>
 #include <platform/paths.h>
@@ -351,7 +352,7 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 				ret = vibration_request(msg->h.sender, req.id, req.value,
 				        battery && status.mode != POWERD_MODE_CHARGE &&
 				                status.battery.alert != POWERD_ALERT_EMPTY,
-				        fakes_charger(&fakes) != POWER_CHARGER_NONE);
+				        fakes_charger(&fakes) != POWER_CHARGER_NONE || accessory_vibra_locked());
 			if (ret >= 0) {
 				req.value = ret;
 				ret = 0;

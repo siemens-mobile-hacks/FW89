@@ -284,11 +284,11 @@ emu_tests() {
 		done
 		# The connector's lines when a headset goes in and out, next to the stock's; 1 min each.
 		if opted sgold-accessory; then
-			emu_test sgold-accessory s66 '^(cable|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build
+			emu_test sgold-accessory s66 '^(cable|motor|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build
 		fi
 		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
 			if opted sgold-accessory-$phone; then
-				emu_test sgold-accessory-$phone s66 '^(skipped|cable|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build --phone $phone
+				emu_test sgold-accessory-$phone s66 '^(skipped|cable|motor|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build --phone $phone
 			fi
 		done
 		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens

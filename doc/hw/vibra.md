@@ -490,10 +490,17 @@ vibration on the S75 v40 leaves the motor off with the data cable, the USB cable
 the music set, and runs it with either headset. A plain charger plugged into the running phone turns
 it off too. The S66 v34 leaves the motor off with the data cable and with the plain charger.
 
-FW89 keeps the lock for MIDlets, calls, messages, alarms and ringtones: with a charger, and on SGOLD2 with what the connector's code names a
+**The SGOLD stocks have the same lock with their own numbers.** `SndPly_RS_VibraOn` (S66v34 A0A24E44)
+asks FUN_A12FB1B4, which checks the connected accessories against 25 IDs at A15A2384: 0x01–0x10,
+0x13–0x16 and 0x19–0x1D. By the names at A12FB408 (the switch at A12FB2F4) those are the car kits, the
+desktop and standard charger (0x0B, 0x0C), the data cables (0x0D–0x0F), the clip-on flash, TTY, Java
+device, FM radio, MP3 player and boot box. Not among them are the headsets (0x11 mono, 0x12 stereo), the
+EMO device (0x17) and the Clip-It LED (0x18). All 16 stocks have the same 25 bytes. FW89 doesn't tell
+the last two or an unknown accessory from a cable, so there the motor stays off where the stock's runs.
+
+FW89 keeps the lock for MIDlets, calls, messages, alarms and ringtones: with a charger, and with what the connector's code names a
 cable or another accessory but no headset (`accessory_vibra_locked()`,
-`platform/accessory/accessory.c`). On SGOLD FW89 doesn't read the connector, so it vibrates there
-with a data cable in. `fw89_app_vibrate()` and the Developer app have no lock.
+`platform/accessory/accessory.c`, `accessory_sgold.c`). `fw89_app_vibrate()` and the Developer app have no lock.
 
 ### Emulator verification
 
