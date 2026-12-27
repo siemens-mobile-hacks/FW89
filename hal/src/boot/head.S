@@ -2,7 +2,8 @@
 /*
  * FW89's first instructions, at 0xA0080110 in flash images, after the bootcore's service header,
  * and at 0xA0080100 in RAM-boot ones (doc/architecture.md section 4). The bootcore enters
- * through the trampoline fw89img writes at 0xA0080000, in SVC mode with IRQ and FIQ masked, the
+ * through the trampoline fw89img writes at 0xA0080000 (on SGOLD phones the Start piece jumps to
+ * 0xA0840100, doc/sgold-start.md), in SVC mode with IRQ and FIQ masked, the
  * MMU and D-cache off and the I-cache on (doc/hw/boot-handover.md facts 4-6).
  *
  * head.S does architecture section 5 step 1, calls hal_boot_early() (steps 2 and 3), then the OS

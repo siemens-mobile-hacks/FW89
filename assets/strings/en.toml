@@ -2055,6 +2055,10 @@ busy = "The PC can only read the card: a file on it is open. Close it, then choo
 twice_title = "Two versions"
 twice = "The PC changed a file that is protected or that the phone changed too. Both are kept, the phone's with “(phone)” in its name."
 
+[start] # the SGOLD phones only (ui/ui.cmake)
+title = "New Start needed"
+text = "This version needs a newer Start. Write the file FW89_SGOLD_Start of this version to the phone by cable."
+
 [update]
 restarts = "Everything open is closed and the phone restarts."
 replaces = "It replaces the firmware in the phone's flash. Everything open is closed and the phone restarts."
