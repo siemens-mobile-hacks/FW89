@@ -13,6 +13,30 @@
 #include "ui/core.h"
 #include "ui/sounds.h"
 
+static void pixels(lv_event_t *e, const lv_draw_rect_dsc_t *d, int32_t x, int32_t y, int32_t w, int32_t h) {
+	lv_area_t a;
+	if (w <= 0 || h <= 0)
+		return;
+	lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
+	a.x1 += x;
+	a.y1 += y;
+	a.x2 = a.x1 + w - 1;
+	a.y2 = a.y1 + h - 1;
+	lv_draw_rect(lv_event_get_layer(e), d, &a);
+}
+
+static void outline(lv_event_t *e, const lv_draw_rect_dsc_t *d, int32_t x, int32_t y, int32_t w, int32_t h) {
+	pixels(e, d, x, y, w, 1);
+	pixels(e, d, x, y + h - 1, w, 1);
+	pixels(e, d, x, y + 1, 1, h - 2);
+	pixels(e, d, x + w - 1, y + 1, 1, h - 2);
+}
+
+static void pixel_paint(lv_event_t *e, lv_draw_rect_dsc_t *d) {
+	lv_draw_rect_dsc_init(d);
+	d->bg_color = lv_obj_get_style_text_color(lv_event_get_current_target_obj(e), 0);
+}
+
 static uint16_t battery_icon(enum ui_color *c) {
 	uint8_t b = ui_status.battery;
 	*c = UI_C_STATUSBAR_FOREGROUND;
@@ -50,14 +74,38 @@ void ui_time_text(char *buf, size_t len, int h, int m) {
 
 /* The status bar's children are rebuilt on every update: it has at most seven. */
 /* The signal (doc/ui/README.md, "Status bar"): four bars, the first ui_status.signal of them in
- * the text colour, the rest dim; all dim without service (a cell camped on without a
- * registration: limited service, or a phone that may not transmit). Only while the stack runs:
- * no SIM, no bars. GSM turned off: the airplane instead. */
+ * the text colour, the rest dim. Without service (searching, or a cell camped on without a
+ * registration: limited service, or a phone that may not transmit) four hollow ones in the text colour:
+ * the dim ones, a pixel wide on 132 x 176, are next to invisible by themselves. Only while the stack
+ * runs: no SIM, no bars. GSM turned off: the airplane instead. */
+enum {
+	HOLLOW_W = 3
+};
+
+static bool in_service(void) {
+	return ui_status.registration == FW89_REG_REGISTERED || ui_status.registration == FW89_REG_ROAMING;
+}
+
+static int32_t signal_bar_h(int i) {
+	return ui_icon_px(UI_IS_STATUS) * (5 + 3 * i) / 14;
+}
+
+static int32_t signal_width(void) {
+	return ui_status.registration == FW89_REG_OFF         ? 0
+	       : ui_status.registration == FW89_REG_RADIO_OFF ? ui_icon_art_px(UI_IS_STATUS)
+	       : 4 * (in_service() ? (ui_icon_px(UI_IS_STATUS) - 3) / 4 : HOLLOW_W) + 3;
+}
+
+static void hollow_draw(lv_event_t *e) {
+	lv_draw_rect_dsc_t d;
+	pixel_paint(e, &d);
+	for (int i = 0; i < 4; i++)
+		outline(e, &d, i * (HOLLOW_W + 1), ui_icon_px(UI_IS_STATUS) - signal_bar_h(i), HOLLOW_W,
+		        signal_bar_h(i));
+}
+
 static void signal_bars(lv_obj_t *bar) {
 	int32_t px = ui_icon_px(UI_IS_STATUS);
-	int32_t w = (px - 3) / 4;
-	bool service = ui_status.registration == FW89_REG_REGISTERED ||
-	               ui_status.registration == FW89_REG_ROAMING;
 
 	if (ui_status.registration == FW89_REG_OFF)
 		return;
@@ -65,15 +113,21 @@ static void signal_bars(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_AIRPLANE | FW89_ICON_FILL, UI_IS_STATUS, UI_C_STATUSBAR_FOREGROUND);
 		return;
 	}
+	if (!in_service()) {
+		lv_obj_t *o = ui_box(bar);
+		lv_obj_set_size(o, signal_width(), px);
+		ui_set_text_color(o, UI_C_STATUSBAR_FOREGROUND, LV_OPA_COVER);
+		lv_obj_add_event_cb(o, hollow_draw, LV_EVENT_DRAW_MAIN, NULL);
+		return;
+	}
 	lv_obj_t *g = ui_row(bar, 1);
-	lv_obj_set_size(g, 4 * w + 3, px);
-	lv_obj_set_flex_align(g, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END);
+	lv_obj_set_size(g, signal_width(), px);
+	lv_obj_set_flex_align(g, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
 	for (int i = 0; i < 4; i++) {
 		lv_obj_t *b = ui_box(g);
-		lv_obj_set_size(b, w, px * (5 + 3 * i) / 14);
+		lv_obj_set_size(b, (px - 3) / 4, signal_bar_h(i));
 		ui_set_bg(b,
-		        service && i < ui_status.signal ? UI_C_STATUSBAR_FOREGROUND
-		                                        : UI_C_STATUSBAR_FOREGROUND_MUTED,
+		        i < ui_status.signal ? UI_C_STATUSBAR_FOREGROUND : UI_C_STATUSBAR_FOREGROUND_MUTED,
 		        LV_OPA_COVER);
 	}
 }
@@ -295,10 +349,7 @@ void ui_statusbar_update(lv_obj_t *bar) {
 	lv_obj_t *label = (ui_status.cpu || ui_status.ram)
 	                          ? ui_label(bar, UI_T_CAPTION, UI_C_STATUSBAR_FOREGROUND_MUTED, "")
 	                          : NULL;
-	if (ui_status.registration == FW89_REG_RADIO_OFF)
-		used += ui_icon_art_px(UI_IS_STATUS);
-	else if (ui_status.registration != FW89_REG_OFF)
-		used += 4 * ((px - 3) / 4) + 3;
+	used += signal_width();
 	if (bt_icon) {
 		bluetooth_symbol(bar, px);
 		used += px;
