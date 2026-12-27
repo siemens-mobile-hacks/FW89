@@ -161,7 +161,7 @@ void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out)
 	} else if ((s = fw89_target_is(t->id, FW89_TARGET_APP))) {
 		look_app(s, out);
 	} else if ((s = fw89_target_is(t->id, FW89_TARGET_JAVA))) {
-		out->app = "j2me";
+		out->app = t->id;
 		out->icon = FW89_ICON_COFFEE;
 		out->data = true;
 		out->missing = access(s, F_OK) != 0;

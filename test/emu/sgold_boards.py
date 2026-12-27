@@ -34,13 +34,9 @@ import emu  # noqa: E402
 
 MODEL_AT = 0x210
 BOOTCORE_AT = 0x870
-# The emulator's devices; the C6V and SP65 are the C65's and S65's hardware (their boards' bsp).
-DEVICES = {'C6V': 'siemens-c65', 'SP65': 'siemens-s65'}
-# Phones whose emulator device is another's: its straps give another mobile type, so the board
-# can't match and the phone starts detected-generic from its own board (same model).
-BORROWED = {'SP65': 'sp65'}
-# The phone no board knows: a CX70 stock renamed (same mobile type as the generic template).
-GENERIC, GENERIC_FROM = 'X65', 'CX70'
+# Phones no board knows, one per display path: renamed stocks of the CX70 (8-bit bridge mode, same
+# mobile type as the generic template), the S65 (16-bit) and the CX75 (Sirius).
+GENERIC = {'X65': 'CX70', 'Y65': 'S65', 'Z75': 'CX75'}
 VOLUMES = ('/data', '/cache', '/config')
 WORKERS = 2
 
@@ -74,7 +70,7 @@ def dumps(dirs):
 
 
 def device_of(model):
-    return DEVICES.get(model, f'siemens-{model.lower()}')
+    return f'siemens-{model.lower()}'
 
 
 def blank(png):
@@ -107,9 +103,8 @@ def boot(name, model, device, base, image, work, expect):
     banner = re.search(r'^board: (\S+) ', log, re.M)
     generic = re.search(r'^board: detected-generic from (\w+)', log, re.M)
     require(banner, f'{model}: no board line')
-    if expect == 'generic' or model in BORROWED:
-        require(generic and generic[1] == BORROWED.get(model, generic[1]),
-                f'{model}: expected detected-generic, got {banner[0]}')
+    if expect == 'generic':
+        require(generic, f'{model}: expected detected-generic, got {banner[0]}')
     else:
         require(banner[1] == expect and not generic, f'{model}: expected board {expect}, got {banner[0]}')
     require('FIQ selftest OK' in log, f'{model}: FIQ selftest')
@@ -146,10 +141,11 @@ def main():
     found = dumps(dirs)
     cases = [(m, device_of(m), found[m].read_bytes(), boardgen.sgold_board_of_model(m))
              for m in sorted(found)]
-    if GENERIC_FROM in found:
-        changed = bytearray(found[GENERIC_FROM].read_bytes())
-        changed[MODEL_AT:MODEL_AT + 8] = GENERIC.encode().ljust(8, b'\0')
-        cases.append((GENERIC, device_of(GENERIC_FROM), bytes(changed), 'generic'))
+    for name, source in GENERIC.items():
+        if source in found:
+            changed = bytearray(found[source].read_bytes())
+            changed[MODEL_AT:MODEL_AT + 8] = name.encode().ljust(8, b'\0')
+            cases.append((name, device_of(source), bytes(changed), 'generic'))
     if args.only:
         cases = [c for c in cases if c[0] in args.only.split(',')]
     missing = sorted({boardgen.sgold_model(n) for n in boardgen.R65} - set(found))

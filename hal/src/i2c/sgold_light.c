@@ -519,24 +519,42 @@ int hal_sgold_pmic_rf(bool on, bool hd155155) {
  * "S66 and S65 key click"), so no read of it comes between. */
 static uint8_t mono_control;
 
-/* Fixed mono route. The caller cannot request arbitrary register writes. */
+/* The stocks' ways to the loudspeaker (doc/hw/sgold-board-facts.md facts 30-32); no caller can request
+ * other register writes. The gain (50) is the board's and comes last. */
 static bool mono_path(bool on, bool khz32, int *failed_reg) {
-	static const uint8_t enable[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
-	        {0x52, 0x72}, {0x4f, 3}, {0x42, 2}, {0x50, 0x83}};
-	static const uint8_t disable[][2] = {{0x50, 0xb9}, {0x42, 0}, {0x52, 0}, {0x4f, 0}};
-	const uint8_t (*pairs)[2] = on ? enable : disable;
-	unsigned n = on ? sizeof(enable) / sizeof(*enable) : sizeof(disable) / sizeof(*disable);
+	static const uint8_t mono[][2] = {
+	        {0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30}, {0x52, 0x72}, {0x4f, 3}, {0x42, 2}};
+	static const uint8_t mixed[][2] = {{0x5b, 0x72}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
+	        {0x52, 0x10}, {0x4f, 5}, {0x55, 0x40}, {0x56, 1}, {0x42, 2}};
+	static const uint8_t sirius[][2] = {{0x4d, 0}, {0x5b, 0x7a}, {0x5c, 0x72}, {0x5a, 3}, {0x59, 0x30},
+	        {0x52, 0x72}, {0x4f, 3}, {0x42, 2}};
+	static const uint8_t disable[][2] = {{0x50, 0xb9}, {0x42, 0}, {0x52, 0}, {0x4f, 0}, {0x56, 0}, {0x55, 0}};
+	uint8_t route = fw89_board()->speaker_route;
+	const uint8_t (*pairs)[2] = disable;
+	/* 55 and 56 are used by the mixed route only. */
+	unsigned n = route == FW89_SPEAKER_MIXED ? 6 : 4;
+	if (on && route == FW89_SPEAKER_MIXED) {
+		pairs = mixed;
+		n = sizeof(mixed) / sizeof(*mixed);
+	} else if (on && route == FW89_SPEAKER_SIRIUS) {
+		pairs = sirius;
+		n = sizeof(sirius) / sizeof(*sirius);
+	} else if (on) {
+		pairs = mono;
+		n = sizeof(mono) / sizeof(*mono);
+	}
 	bool ok = true;
-	for (unsigned i = 0; i < n; ++i) {
-		uint8_t value = pairs[i][1];
+	for (unsigned i = 0; i < n + on; ++i) {
+		uint8_t reg = i < n ? pairs[i][0] : 0x50;
+		uint8_t value = i < n ? pairs[i][1] : fw89_board()->speaker_gain;
 		/* 59: DAC rate 3 (16 kHz family) or 6 (32 kHz). */
-		if (on && pairs[i][0] == 0x59 && khz32)
+		if (on && reg == 0x59 && khz32)
 			value = 0x60;
-		if (pairs[i][0] == 0x42)
+		if (reg == 0x42)
 			mono_control = value;
-		if (!s66_transfer(pairs[i][0], &value, false)) {
+		if (!s66_transfer(reg, &value, false)) {
 			if (ok)
-				*failed_reg = pairs[i][0];
+				*failed_reg = reg;
 			ok = false;
 			if (on)
 				break;
@@ -554,9 +572,12 @@ static void audio_pins(bool on) {
 	}
 }
 
+bool hal_sgold_has_speaker(void) {
+	return fw89_board()->speaker_route != FW89_SPEAKER_NONE;
+}
+
 bool hal_s66_speaker_rate(bool on, bool khz32) {
-	/* The S65's stock drives the same PMIC route (doc/hw/sgold-s66-dsp.md "S65"). */
-	if (!hal_sgold_s66_like())
+	if (!hal_sgold_has_speaker())
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
@@ -568,7 +589,7 @@ bool hal_s66_speaker_rate(bool on, bool khz32) {
 	uint8_t id = 0, r50 = 0, r42 = 0;
 	int failed_reg = -1, unused = -1;
 	bool id_ok = s66_transfer(0, &id, true);
-	bool ok = id_ok && id == 0xfc;
+	bool ok = id_ok && id == (fw89_board()->speaker_route == FW89_SPEAKER_SIRIUS ? 0x94 : 0xfc);
 	if (ok) {
 		if (on)
 			audio_pins(true);
@@ -590,11 +611,11 @@ bool hal_s66_speaker(bool on) {
 	return hal_s66_speaker_rate(on, false);
 }
 
-/* The S66 and S65 stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,
+/* The SGOLD stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,
  * TONE_CONTROL, then MONO_CONTROL with KEY_CLICK_EN over its route, left set as the stocks leave
  * it. */
 bool hal_sgold_key_click(void) {
-	if (!hal_sgold_s66_like())
+	if (!hal_sgold_has_speaker())
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT

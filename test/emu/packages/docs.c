@@ -28,3 +28,4 @@ const struct fw89_app_def docs_app = {.id = "docs",
         .destroy = destroy};
 
 FW89_UI_APP("docs", "1.0", docs_app);
+FW89_FILE_EXTENSION("zip");

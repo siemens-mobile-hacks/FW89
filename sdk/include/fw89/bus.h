@@ -54,9 +54,12 @@ static inline size_t fw89_number_dialled(const char *number) {
 	return strcspn(number, "pw");
 }
 
+/* The level of a phone whose battery FW89 can't read. */
+#define FW89_BATTERY_UNKNOWN 255
+
 #define FW89_STRUCT_V_STATUS 1
 struct fw89_status {
-	uint8_t battery; /* percent */
+	uint8_t battery; /* percent, or FW89_BATTERY_UNKNOWN */
 	bool charging;
 	uint8_t card;        /* enum fw89_card; mounted at FW89_DIR_CARD (fw89/fs.h) */
 	bool locked;         /* the keypad */

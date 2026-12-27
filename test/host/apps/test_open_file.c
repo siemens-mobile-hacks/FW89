@@ -20,6 +20,13 @@ const char *sdk_port_apps_dir(void) {
 	return "/data/fw89var/apps";
 }
 
+bool fw89_store_handler(const char *ext, char *name, size_t len) {
+	if (strcasecmp(ext, "md") && strcasecmp(ext, "elf") && strcasecmp(ext, "ogg"))
+		return false;
+	snprintf(name, len, "reader");
+	return true;
+}
+
 static char started[600];
 static int plays_as; /* fw89_media_play_file's answer */
 static const char *looks_like = "";
@@ -27,6 +34,13 @@ static const char *looks_like = "";
 int fw89_app_start(const char *id, const char *arg) {
 	snprintf(started, sizeof(started), "%s %s", id, arg);
 	return 0;
+}
+
+int fw89_app_start_file(const char *module, const char *arg, char *why, size_t len) {
+	(void)why;
+	(void)len;
+	CHECK_INT(strcmp(module, "/app/bin/reader"), 0);
+	return fw89_app_start("reader", arg);
 }
 
 int fw89_media_play_file(const char *path) {
@@ -131,6 +145,10 @@ static void test_srt(void) {
 }
 
 int main(void) {
+	OPENS("/data/a.b.MD", "reader /data/a.b.MD");
+	OPENS("/data/a.ogg", "reader /data/a.ogg");
+	REFUSES("/data/a.elf", -ENOTSUP);
+	REFUSES("/app/bin/a.md", -ENOTSUP);
 	CHECK_INT(fw89_file_kind("Song.MP3"), FW89_FILE_AUDIO);
 	CHECK_INT(fw89_file_kind("tune.mid"), FW89_FILE_AUDIO);
 	CHECK_INT(fw89_file_kind("clip.3gp"), FW89_FILE_VIDEO);

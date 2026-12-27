@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: MIT */
-/* Files, contacts, settings and mediad for the SGOLD shell, which has none of them: what would be
+/* Files, contacts, settings, mediad and Java programs' icons for the SGOLD shell, which has none of them: what would be
  * kept lasts until the restart. */
 #include <errno.h>
 
 #include <fw89/contacts.h>
 #include <fw89/fs.h>
 #include <platform/cpu.h>
+#include <safefile/safefile.h>
 #include <settings/settings.h>
 
 #include "sdk_port.h"
+#include "ui/core.h"
 
 int fw89_fs_app_path(const char *app_id, const char *name, char *buf, size_t len) {
 	(void)app_id;
@@ -86,4 +88,17 @@ int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_ms
 /* The shell sets no cap. */
 enum cpu_level cpu_max(void) {
 	return CPU_LEVEL_104M;
+}
+
+int safefile_recover(const char *path, bool (*valid)(const char *path, void *ctx), void *ctx) {
+	(void)path;
+	(void)valid;
+	(void)ctx;
+	return -ENOSYS;
+}
+
+struct ui_image *ui_java_icon(const char *path, unsigned max) {
+	(void)path;
+	(void)max;
+	return NULL;
 }

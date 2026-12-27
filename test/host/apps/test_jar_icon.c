@@ -11,6 +11,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <fw89/system/jars.h>
+
 #include "icon.h"
 
 #include "../lib/check.h"

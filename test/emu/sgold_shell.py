@@ -51,6 +51,10 @@ EXPANDER_KEYS = {
     'QWERTY_ALT': 'alt', 'QWERTY_BLUE': 'ctrl', 'QWERTY_COMMA': 'comma', 'QWERTY_DOT': 'dot',
     'QWERTY_MINUS': 'minus', 'QWERTY_QUESTION': 'slash',
 }
+# FW89's key name -> the emulator's key. The CX75's, M75's and CF75's side keys have the stock's names
+# in FW89 and the bsp's in the emulator (tools/boardgen/r65_stock.py R65_SIDE_KEYS).
+SGOLD_KEYS = {**QEMU_KEYS, **EXPANDER_KEYS, 'PLAY_PAUSE': QEMU_KEYS['VOLUME_DOWN'],
+              'CAMERA': QEMU_KEYS['VOLUME_UP']}
 
 # Reviewed SGOLD RGB captures, excluding the variable memory and version labels.
 GOLDENS = {
@@ -69,6 +73,23 @@ GOLDENS = {
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
+
+
+def fullflash(profile):
+    """The phone's fullflash, or None with a line that says it is skipped. Both SK65 keyboards run on
+    one dump."""
+    names = [f'FW89_FULLFLASH_{p.upper()}' for p in ([profile, 'sk65'] if profile == 'sk65ru' else [profile])]
+    path = next((os.environ[n] for n in names if os.environ.get(n)), None)
+    if not path:
+        print(f'skipped {profile}: {names[0]} not set', flush=True)
+        return None
+    if profile == 'm65':  # tools/sgold/package.py takes no other
+        with open(path, 'rb') as f:
+            f.seek(0x8003C)
+            if f.read(4) != b'CJKT':
+                print('skipped m65: the dump has no CJKT at A008003C, so its stock does not start', flush=True)
+                return None
+    return Path(path)
 
 
 def default_apps(flash):
@@ -114,7 +135,7 @@ def wait(con, pattern, offset=0, timeout=20):
 def check_input(name, con, profile, total, artifacts):
     keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
-    bindings = {**QEMU_KEYS, **EXPANDER_KEYS}
+    bindings = SGOLD_KEYS
     if profile in SK65:
         start = len(con.text())
         monitor(name, 'qom-set /machine/peripheral/SLIDER open false')
@@ -169,7 +190,9 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(re.search(r'rtc: 32 kHz clock (started|running)', log), 'RTC 32 kHz clock not started')
         # The stock's path on every model (doc/hw/backlight.md facts 3-5): ID, master, VBOOST_EN.
         pmic_id, master = (0x94, 0x38) if sirius else (0xFC, 0x20)
-        level = 0x20 if profile == 'm75' else 0x40
+        # The RAM image switches the light on at the board's start level, a flash boot at the UI's
+        # top brightness (display_backlight_set(): the CX70's is the stock's 100 %).
+        level = ({'m75': 0x20} if payload else {'cx70': 0x50}).get(profile, 0x40)
         on = f'07=0d 12={level:02x} 13={level:02x} 14={master:02x}'
         require(f'light: PMIC ID={pmic_id:02x} master={master:02x}' in log, 'wrong light identification')
         if payload:
@@ -248,9 +271,9 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
     # doc/hw/backlight.md fact 3, the stocks' light-on: the master, VBOOST_EN, both sinks.
     expected = ['0C: 06', f'14: {master:02X}', '07: 0D', f'12: {level:02X}', f'13: {level:02X}']
-    if profile == 's66' and payload:
+    if payload:
         from sgold_nsh import check_s66_ram_light
-        check_s66_ram_light(trace, wake=True)
+        check_s66_ram_light(trace, wake=True, master=master, level=level)
     else:
         require(writes == expected, f'wrong backlight or extra PMIC writes: {writes[:12]}')
     intervals = wadog_intervals(trace)
@@ -276,7 +299,10 @@ def main():
         parser.error('--artifacts requires --no-build')
     artifacts = args.artifacts.resolve() if args.artifacts else ROOT / 'build'
     require(args.cycles > 0, 'expected at least one cycle')
-    profiles = GROUPS.get(args.profile, [args.profile])
+    bases = {p: fullflash(p) for p in GROUPS.get(args.profile, [args.profile])}
+    profiles = [p for p in bases if bases[p]]
+    if not profiles:
+        sys.exit(77)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='sgold-shell-') as tmp:
         for mode in ('flash', 'ram'):
             if args.only and mode != args.only:
@@ -286,7 +312,7 @@ def main():
                 run(sys.executable, 'tools/fw89.py', 'build', '--board', args.board,
                     *(['--ram'] if cable else []))
             for profile in profiles:
-                base = Path(os.environ['FW89_FULLFLASH_' + profile.upper()])
+                base = bases[profile]
                 flash = Path(tmp) / f'{profile}-{mode}.bin'
                 if cable:
                     shutil.copyfile(base, flash)

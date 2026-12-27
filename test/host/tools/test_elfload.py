@@ -174,6 +174,23 @@ class ElfLoad(unittest.TestCase):
                       'v2-2\n', p.stdout)
         self.assertNotIn('newer', p.stdout)
 
+    def test_file_extensions(self):
+        src = self.tmp / 'reader.c'
+        src.write_text('#include <fw89/package.h>\nFW89_UI_APP("reader", "1", reader);\n'
+                       'FW89_FILE_EXTENSION("Md");\nFW89_FILE_EXTENSION("rst");\n'
+                       'const int reader = 1;\n')
+        elf = self.built('reader', src, opts=['--extension', 'txt'])
+        man = fw89pkg.describe(elf32.Elf(elf.read_bytes()))[0]
+        self.assertCountEqual(man['extension'], ['md', 'rst', 'txt'])
+        for invalid in ('md', '.txt', 'a/b', '*', '', 'x' * 32):
+            _, result = self.module('invalid', src, opts=['--extension', invalid])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('file extension', result.stderr)
+        records = [('name', 'reader'), ('version', '1'), ('sdk', '1'), ('kind', 'console'),
+                   ('entry', 'main'), ('extension', 'txt')]
+        with self.assertRaisesRegex(fw89pkg.Error, 'UI apps'):
+            fw89pkg.check_manifest(records, 'console')
+
     def test_manifest_from_options(self):
         # Sources without fw89/package.h (an app built outside the firmware): the manifest made
         # from the options carries the structure versions too.

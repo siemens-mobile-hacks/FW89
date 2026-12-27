@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* S66 mono speaker via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
+/* The SGOLD phones' mono speaker via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
  * Siemens bank (doc/audiod.md "MIDI"). */
 #include <errno.h>
 #include <limits.h>
@@ -73,6 +73,8 @@ static int dsp_ready(void) {
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
 		return -ENOTSUP;
+	if (!sgold_audio_has_speaker())
+		return -ENODEV;
 	int ready = dsp_ready();
 	if (ready < 0)
 		return ready;
@@ -204,6 +206,8 @@ static int midi_start(void *ctx, unsigned int output, unsigned int step, const u
 	(void)ctx;
 	if (output != AUDIOD_OUT_SPEAKER)
 		return -ENOTSUP;
+	if (!sgold_audio_has_speaker())
+		return -ENODEV;
 	int err = dsp_ready();
 	if (err < 0)
 		return err;

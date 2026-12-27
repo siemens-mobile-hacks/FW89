@@ -29,15 +29,3 @@ void icons_again(struct icons *c);
 bool icons_wait(struct icons *c, unsigned ms);
 /* Icons are decoded, or decoded and not shown yet. */
 bool icons_busy(const struct icons *c);
-
-/* What the thread does for one jar: the icon's name from the .jad or the manifest, its file read
-   from the jar and decoded into at most box x box. 0 or a negative errno. Any thread. */
-int jar_icon(const char *path, const char *jad, unsigned box, uint32_t bg, uint16_t **px,
-        uint16_t *w, uint16_t *h);
-
-struct jar_info {
-	char name[96], vendor[96], version[24]; /* "" for none */
-};
-
-/* What the .jad says of a suite, else its manifest. Any thread. */
-void jar_info(const char *path, const char *jad, struct jar_info *out);

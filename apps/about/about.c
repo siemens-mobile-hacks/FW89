@@ -350,6 +350,8 @@ static void about_row(fw89_screen *s, unsigned row, struct fw89_row *r) {
 				snprintf(b, n, "%u%s%02u %s · %u %%", st.battery_mv / 1000,
 				        fw89_tr("settings.decimal"), st.battery_mv % 1000 / 10,
 				        fw89_tr("settings.volts"), st.battery);
+			else if (st.battery == FW89_BATTERY_UNKNOWN)
+				snprintf(b, n, "%s", fw89_tr("settings.unknown"));
 			else
 				snprintf(b, n, "%u %%", st.battery);
 			break;

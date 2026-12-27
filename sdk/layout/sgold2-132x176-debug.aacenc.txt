@@ -4,6 +4,7 @@
 # doc/image-layout.md): region, library, object, section, offset in the region, room. Written by
 # "layout.py save" when a branch is merged into main.
 .bss end 0x40 0
+.bss libfw89_codec_voaacenc.a tns.c.obj .bss.codec_corr 0x0 8
 .data end 0x40 0
 .rodata end 0x5c80 0
 .rodata libfw89_aacenc_lib.a aacenc.c.obj .rodata.rates 0x0 52

@@ -8,6 +8,7 @@
 #include <hal/stm.h>
 #include "backlight_pwm.h"
 #include "panel.h"
+#include "../power/eelite.h"
 #include <platform/display.h>
 #ifdef FW89_UPDATER
 #include "adopt.h"
@@ -36,20 +37,37 @@ static int clear(void) {
 	enum { LINES = 8 };
 	static const uint16_t black[132 * LINES];
 	int ret = 0;
-	int w = fw89_board()->panel_width, h = fw89_board()->panel_height;
+	int w = hal_sgold_panel()->width, h = hal_sgold_panel()->height;
 	for (int y = 0; y < h && ret == 0; y += LINES)
 		ret = write_rect(0, y, w - 1, y + LINES < h ? y + LINES - 1 : h - 1, black);
 	return ret;
 }
 
+static bool ssd1286(void) {
+	uint8_t code = hal_sgold_panel()->code;
+	return code == 0x31 || code == 0x3d;
+}
+
+/* The stock's contrast setting for the small panels (doc/hw/sgold-small-panels.md "Contrast"). */
+static void load_contrast(void) {
+	enum { CONTRAST_BLOCK = 5007, EEFULL_SIZE = 0x40000 };
+	uint32_t at = fw89_board()->eefull, len = 0;
+	uint8_t block[8], version;
+	if (at && eefull_read((const uint8_t *)(uintptr_t)at, EEFULL_SIZE, CONTRAST_BLOCK, block,
+	                  sizeof(block), &len, &version) == 0 && len && version == 0)
+		hal_sgold_display_contrast(block[0]);
+}
+
 int display_init(void) {
 	if (initialized)
 		return 0;
+	load_contrast();
 	if (!hal_sgold_display_init())
 		return -EIO;
-	hal_log(HAL_LOG_INFO, "sgold: display %s %ux%u", fw89_board()->panel_name,
-	        fw89_board()->panel_width, fw89_board()->panel_height);
-	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+	const struct hal_sgold_panel *fitted = hal_sgold_panel();
+	hal_log(HAL_LOG_INFO, "sgold: display %s %ux%u", fitted->name, fitted->width,
+	        fitted->height);
+	if (ssd1286()) {
 		hal_s66_bridge_lock();
 		int ret = panel_ssd1286.init();
 		hal_s66_bridge_unlock();
@@ -65,7 +83,7 @@ int display_init(void) {
 
 static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	unsigned width = x2 - x1 + 1;
-	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
+	if (ssd1286()) {
 		int ret = panel_ssd1286.set_window(x1, y1, x2, y2);
 		if (ret < 0)
 			return ret;
@@ -75,8 +93,8 @@ static int panel_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 }
 
 static bool valid_rect(int x1, int y1, int x2, int y2) {
-	return x1 >= 0 && y1 >= 0 && x1 <= x2 && y1 <= y2 && x2 < fw89_board()->panel_width &&
-	       y2 < fw89_board()->panel_height;
+	return x1 >= 0 && y1 >= 0 && x1 <= x2 && y1 <= y2 && x2 < hal_sgold_panel()->width &&
+	       y2 < hal_sgold_panel()->height;
 }
 
 /* The S66 card controller shares the bridge (hal/sgold.h): one whole update at a time. */
@@ -92,7 +110,8 @@ static int write_rect(int x1, int y1, int x2, int y2, const uint16_t *px) {
 int display_off(void) {
 	if (!initialized)
 		return -ENODEV;
-	if (fw89_board()->panel != FW89_PANEL_LR38826)
+	uint8_t code = hal_sgold_panel()->code;
+	if (code != 0x2c && code != 0x26 && code != 0x2d)
 		return -ENOTSUP;
 	hal_s66_bridge_lock();
 	bool ok = hal_sgold_display_off();
@@ -133,9 +152,10 @@ unsigned display_backlight_get(void) {
 }
 
 void display_get_info(struct display_info *info) {
-	*info = (struct display_info){.width = fw89_board()->panel_width,
-	        .height = fw89_board()->panel_height,
-	        .panel = fw89_board()->panel_name,
+	const struct hal_sgold_panel *fitted = hal_sgold_panel();
+	*info = (struct display_info){.width = fitted->width,
+	        .height = fitted->height,
+	        .panel = fitted->name,
 	        .panel_strap = -1};
 }
 

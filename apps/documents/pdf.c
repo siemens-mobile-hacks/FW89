@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* A text-mode PDF reader. Follow the page tree, not the physical stream order (which
- * includes fonts, images and metadata). Decode only the requested page. */
+/* Read one page at a time, following the page tree and painting in content order. */
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -8,6 +7,7 @@
 #include <string.h>
 #include <fw89/app.h>
 #include "pdf.h"
+#include "pdfdraw.h"
 
 #define FILE_LIMIT   (6 * 1024 * 1024)
 #define STREAM_LIMIT (512 * 1024)
@@ -219,7 +219,7 @@ struct dictionary {
 	uint16_t prefix[4096];
 	unsigned char suffix[4096], stack[4096];
 };
-static size_t lzw(struct span b, unsigned char *out, unsigned early) {
+static size_t lzw(struct span b, unsigned char *out, size_t limit, unsigned early) {
 	struct dictionary *d = malloc(sizeof(*d));
 	if (!d)
 		return 0;
@@ -256,7 +256,7 @@ static size_t lzw(struct span b, unsigned char *out, unsigned early) {
 			d->stack[depth++] = d->suffix[k];
 			k = d->prefix[k];
 		}
-		if (n + depth >= STREAM_LIMIT)
+		if (n + depth >= limit)
 			goto bad;
 		out[n++] = (unsigned char)(first = k);
 		while (depth)
@@ -355,7 +355,8 @@ static long unfilter(unsigned char *p, long n, struct span params) {
 	return out;
 }
 
-static struct span decode(const struct object *o, unsigned char **owned) {
+static struct span decode_stream(
+        const struct object *o, unsigned char **owned, size_t limit, bool *jpeg) {
 	struct span b = o->stream, filters = after(o->dict, "/Filter");
 	if (!b.p || !filters.p)
 		return b;
@@ -375,18 +376,22 @@ static struct span decode(const struct object *o, unsigned char **owned) {
 		if (!array || equal((f = token(&filters)), "]"))
 			return b;
 	}
+	if (jpeg && equal(f, "/DCTDecode")) {
+		*jpeg = true;
+		return b;
+	}
 	bool use_lzw = equal(f, "/LZWDecode");
 	if (!use_lzw && (!equal(f, "/FlateDecode") || b.end - b.p <= 6))
 		return (struct span){0};
 	struct span params = {0};
 	if (!parameters(o->dict, armored, &params))
 		return (struct span){0};
-	unsigned char *p = malloc(STREAM_LIMIT);
+	unsigned char *p = malloc(limit);
 	if (!p)
 		return (struct span){0};
 	/* The SDK accepts raw deflate, without the zlib header. */
-	long n = use_lzw ? (long)lzw(b, p, !equal(value(params, "/EarlyChange"), "0"))
-	                 : fw89_inflate(p, STREAM_LIMIT, b.p + 2, (size_t)(b.end - b.p) - 2);
+	long n = use_lzw ? (long)lzw(b, p, limit, !equal(value(params, "/EarlyChange"), "0"))
+	                 : fw89_inflate(p, limit, b.p + 2, (size_t)(b.end - b.p) - 2);
 	if (n > 0 && params.p)
 		n = unfilter(p, n, params);
 	if (n <= 0) {
@@ -397,6 +402,10 @@ static struct span decode(const struct object *o, unsigned char **owned) {
 	unsigned char *small = realloc(p, (size_t)n);
 	*owned = small ? small : p;
 	return (struct span){*owned, *owned + n};
+}
+
+static struct span decode(const struct object *o, unsigned char **owned) {
+	return decode_stream(o, owned, STREAM_LIMIT, NULL);
 }
 
 static struct object *append(struct pdf *d) {
@@ -458,8 +467,7 @@ static bool index_pdf(struct pdf *d, struct span s) {
 		struct object *o = append(d);
 		if (!o)
 			return false;
-		*o = (struct object){
-		        .id = (unsigned)id, .at = (size_t)(rest.p - d->data), .dict = rest};
+		*o = (struct object){.id = (unsigned)id, .at = (size_t)(rest.p - d->data), .dict = rest};
 		s = rest;
 		while ((t = token(&s)).p && !equal(t, "stream") && !equal(t, "endobj")) {
 		}
@@ -580,12 +588,16 @@ static struct span resources(const struct pdf *d, const struct object *page) {
 #define FONTS    8
 struct cmap {
 	char name[48];
+	const unsigned char *scope;
 	bool wide;
 	uint16_t *unicode;
 };
 struct text {
 	const struct pdf *doc;
 	struct span fonts;
+	const struct fw89_picture_opts *box;
+	struct drawing *draw;
+	unsigned objects, tokens;
 	struct cmap cache[FONTS], *font;
 	unsigned count;
 	char *buf;
@@ -599,6 +611,8 @@ static void put(struct text *t, unsigned c) {
 			put(t, (unsigned char)*l);
 		return;
 	}
+	if (t->draw && c >= 32)
+		draw_glyph(t->draw, c);
 	if (t->n > TEXT_LIMIT - 4 || !c)
 		return;
 	if (c < 128)
@@ -698,11 +712,12 @@ static struct cmap *select_font(struct text *t, struct span name) {
 	if (!name.p || *name.p != '/' || !t->fonts.p || name.end - name.p >= 48)
 		return NULL;
 	for (unsigned i = 0; i < t->count; i++)
-		if (equal(name, t->cache[i].name))
+		if (t->fonts.p == t->cache[i].scope && equal(name, t->cache[i].name))
 			return &t->cache[i];
 	if (t->count == FONTS)
 		return NULL;
 	struct cmap *font = &t->cache[t->count++];
+	font->scope = t->fonts.p;
 	memcpy(font->name, name.p, (size_t)(name.end - name.p));
 	struct span dict = dictionary(t->doc, t->fonts, font->name);
 	if (!dict.p)
@@ -786,12 +801,228 @@ static void newline(struct text *t) {
 		put(t, '\n');
 }
 
-static void content(struct text *t, struct span s) {
+static float real_number(struct span s) {
+	if (!s.p)
+		return 0;
+	bool neg = *s.p == '-';
+	if (neg || *s.p == '+')
+		s.p++;
+	float v = 0, step = 1;
+	bool fraction = false;
+	while (s.p < s.end) {
+		unsigned c = *s.p++;
+		if (c == '.')
+			fraction = true;
+		else if (c < '0' || c > '9')
+			break;
+		else if (fraction) {
+			step *= 0.1f;
+			v += (c - '0') * step;
+		} else if (v < 1000000)
+			v = v * 10 + (c - '0');
+	}
+	return neg ? -v : v;
+}
+
+static struct span inherited(const struct pdf *doc, const struct object *o, const char *key) {
+	for (int depth = 0; o && depth < 24; depth++) {
+		struct span s = after(o->dict, key), ref = s;
+		if (s.p) {
+			int id = reference(&ref);
+			const struct object *v = id > 0 ? lookup(doc, (unsigned)id) : NULL;
+			return v ? v->dict : s;
+		}
+		s = after(o->dict, "/Parent");
+		int id = s.p ? reference(&s) : -1;
+		o = id > 0 ? lookup(doc, (unsigned)id) : NULL;
+	}
+	return (struct span){0};
+}
+
+static struct drawing *page_drawing(
+        const struct pdf *doc, const struct object *o, const struct fw89_picture_opts *box) {
+	struct span s = inherited(doc, o, "/CropBox");
+	if (!s.p)
+		s = inherited(doc, o, "/MediaBox");
+	if (!s.p || !equal(token(&s), "[") || !box->max_w || !box->max_h || box->max_w > 1024 ||
+	        box->max_h > 1024)
+		return NULL;
+	float x = real_number(token(&s)), y = real_number(token(&s));
+	float w = real_number(token(&s)) - x, h = real_number(token(&s)) - y;
+	if (w <= 0 || h <= 0)
+		return NULL;
+	s = inherited(doc, o, "/Rotate");
+	int turn = s.p ? ((int)real_number(token(&s)) / 90 % 4 + 4) % 4 : 0;
+	struct matrix m = {1, 0, 0, -1, -x, h + y};
+	if (turn == 1)
+		m = (struct matrix){0, 1, 1, 0, -y, -x};
+	if (turn == 2)
+		m = (struct matrix){-1, 0, 0, 1, w + x, -y};
+	if (turn == 3)
+		m = (struct matrix){0, -1, -1, 0, h + y, w + x};
+	float width = turn % 2 ? h : w, height = turn % 2 ? w : h;
+	float sx = box->max_w / width, sy = box->max_h / height, k = sx < sy ? sx : sy;
+	if (!(k > 0 && k < 10000))
+		return NULL;
+	int pw = (int)(width * k + 0.5f), ph = (int)(height * k + 0.5f);
+	if (!pw || !ph)
+		return NULL;
+	struct drawing *d = calloc(1, sizeof(*d));
+	if (!d)
+		return NULL;
+	d->page = malloc(sizeof(*d->page) + pw * ph * 2);
+	if (!d->page) {
+		free(d);
+		return NULL;
+	}
+	d->page->w = pw;
+	d->page->h = ph;
+	memset(d->page->px, 255, pw * ph * 2);
+	d->g.ctm = compose((struct matrix){k, 0, 0, k, 0, 0}, m);
+	d->g.scale = 1;
+	d->g.size = 12;
+	d->budget = 4000000;
+	return d;
+}
+
+static void image_object(struct text *t, const struct object *o) {
+	struct drawing *d = t->draw;
+	if (!d || !d->budget)
+		return;
+	int w = number(value(o->dict, "/Width")), h = number(value(o->dict, "/Height"));
+	int bits = number(value(o->dict, "/BitsPerComponent"));
+	struct span cs = value(o->dict, "/ColorSpace");
+	bool stencil = equal(value(o->dict, "/ImageMask"), "true");
+	if (stencil)
+		bits = 1;
+	int colors = stencil ? 1 : equal(cs, "/DeviceRGB") ? 3 : equal(cs, "/DeviceGray") ? 1 : 0;
+	bool raw = w > 0 && h > 0 && w <= 16384 && h <= 16384 && colors &&
+	           (bits == 8 || (colors == 1 && (bits == 1 || bits == 2 || bits == 4)));
+	if (!raw && !after(o->dict, "/DCTDecode").p)
+		return;
+	size_t need = raw ? (size_t)((w * bits * colors + 7) / 8) * h : 0;
+	/* Leave room for PNG row filters and scanners that encode trailing
+	   rows beyond /Height. Only sample the declared rectangle. */
+	size_t limit = STREAM_LIMIT, ceiling = (bits == 1 ? 8u : 2u) * 1024 * 1024;
+	if (raw && need <= ceiling && need + h > limit) {
+		limit = need + h + 65536;
+		if (limit > ceiling)
+			limit = ceiling;
+	}
+	unsigned char *owned = NULL;
+	bool jpeg = false;
+	struct span data = decode_stream(o, &owned, limit, &jpeg);
+	if (data.p && jpeg) {
+		struct fw89_picture *pic = NULL;
+		if (!fw89_picture_open_mem(data.p, (size_t)(data.end - data.p), t->box, &pic)) {
+			draw_image(d, pic->px, pic->w, pic->h, RGB565, 16, false);
+			fw89_picture_close(pic);
+		}
+	} else if (data.p && raw && (size_t)(data.end - data.p) >= need) {
+		struct span range = after(o->dict, "/Decode");
+		bool invert = colors == 1 && range.p && equal(token(&range), "[") &&
+		              real_number(token(&range)) == 1;
+		draw_image(d, data.p, w, h, stencil ? STENCIL : colors == 1 ? GRAY : RGB, bits, invert);
+	}
+	free(owned);
+}
+
+static void content(struct text *t, struct span s, struct span res, unsigned depth);
+static void xobject(struct text *t, struct span res, struct span name, unsigned depth) {
+	if (!name.p || *name.p != '/' || depth >= 6 || !t->objects || !res.p)
+		return;
+	struct span dict = dictionary(t->doc, res, "/XObject");
+	if (!dict.p || !equal(token(&dict), "<<"))
+		return;
+	struct span key;
+	while ((key = token(&dict)).p && !equal(key, ">>")) {
+		int id = reference(&dict);
+		if (id < 1)
+			return;
+		if (key.end - key.p != name.end - name.p || memcmp(key.p, name.p, key.end - key.p))
+			continue;
+		const struct object *o = lookup(t->doc, (unsigned)id);
+		if (!o || !o->stream.p)
+			return;
+		t->objects--;
+		struct span type = value(o->dict, "/Subtype");
+		if (equal(type, "/Image"))
+			image_object(t, o);
+		if (!equal(type, "/Form"))
+			return;
+		unsigned char *owned = NULL;
+		struct span b = decode(o, &owned);
+		if (b.p) {
+			struct span local = dictionary(t->doc, o->dict, "/Resources");
+			if (!local.p)
+				local = res;
+			struct span fonts = t->fonts;
+			struct cmap *font = t->font;
+			t->fonts = dictionary(t->doc, local, "/Font");
+			struct drawing *d = t->draw;
+			struct graphics saved;
+			unsigned base = 0, overflow = 0;
+			if (d) {
+				saved = d->g;
+				base = d->depth;
+				overflow = d->overflow;
+				struct span a = after(o->dict, "/Matrix");
+				if (a.p && equal(token(&a), "[")) {
+					float v[6];
+					for (int i = 0; i < 6; i++)
+						v[i] = real_number(token(&a));
+					draw_op(d, "cm", v, 6);
+				}
+			}
+			content(t, b, local, depth + 1);
+			if (d) {
+				d->g = saved;
+				d->depth = base;
+				d->overflow = overflow;
+				d->count = 0;
+			}
+			t->fonts = fonts;
+			t->font = font;
+		}
+		free(owned);
+		return;
+	}
+}
+
+static void content(struct text *t, struct span s, struct span res, unsigned depth) {
+	float operands[6] = {0};
+	int n = 0;
+	unsigned floor = t->draw ? t->draw->depth : 0;
+
 	bool in = false, positioned = false;
 	int last_y = 0, last_x = 0;
 	bool baseline = false;
 	struct span tok, arg = {0}, prev = {0}, array = {0};
-	while ((tok = token(&s)).p && t->n < TEXT_LIMIT - 4) {
+	while ((tok = token(&s)).p) {
+		if (!(t->tokens++ & 255) && t->box->progress && !t->box->progress(t->box->ctx, 0))
+			return;
+		if (*tok.p == '/') {
+			prev = arg;
+			arg = tok;
+			continue;
+		}
+		if (equal(tok, "Do"))
+			xobject(t, res, arg, depth);
+		if (t->draw && !array.p) {
+			if (isdigit(*tok.p) || *tok.p == '-' || *tok.p == '+' || *tok.p == '.') {
+				if (n < 6)
+					operands[n++] = real_number(tok);
+			} else if (*tok.p != '(' && *tok.p != '<') {
+				char op[4] = {0};
+				if (tok.end - tok.p <= 3 &&
+				        !(depth && equal(tok, "Q") && t->draw->depth <= floor)) {
+					memcpy(op, tok.p, tok.end - tok.p);
+					draw_op(t->draw, op, operands, n);
+				}
+				n = 0;
+			}
+		}
+
 		if (equal(tok, "BT")) {
 			in = true;
 			positioned = false;
@@ -808,13 +1039,19 @@ static void content(struct text *t, struct span s) {
 			while ((item = token(&array)).p) {
 				if (*item.p == '(' || *item.p == '<')
 					string_text(t, item);
-				else if (*item.p == '-') {
+				else {
+					if (t->draw) {
+						float adjustment = real_number(item);
+						draw_op(t->draw, "TJ", &adjustment, 1);
+					}
+					if (*item.p != '-')
+						continue;
 					item.p++;
 					const unsigned char *dot = memchr(item.p, '.', (size_t)(item.end - item.p));
 					if (dot)
 						item.end = dot;
-					if (number(item) > 120)
-						put(t, ' ');
+					if (number(item) > 120 && t->n < TEXT_LIMIT - 4)
+						t->buf[t->n++] = ' ';
 				}
 			}
 			array.p = NULL;
@@ -850,7 +1087,9 @@ static void content(struct text *t, struct span s) {
 	}
 	newline(t);
 }
-char *pdf_text(const struct pdf *d, unsigned page) {
+char *pdf_read_page(const struct pdf *d, unsigned page, const struct fw89_picture_opts *box,
+        struct bitmap **out) {
+	*out = NULL;
 	if (page >= pdf_pages(d))
 		return NULL;
 	const struct object *o = lookup(d, d->page[page]);
@@ -867,13 +1106,16 @@ char *pdf_text(const struct pdf *d, unsigned page) {
 	bool array = s.p < s.end && *s.p == '[';
 	if (array)
 		s.p++;
-	struct text t = {.doc = d, .buf = malloc(TEXT_LIMIT)};
+	struct text t = {.doc = d, .buf = malloc(TEXT_LIMIT), .box = box, .objects = 128};
 	struct span res = resources(d, o);
 	if (res.p)
 		t.fonts = dictionary(d, res, "/Font");
 	if (!t.buf)
 		return NULL;
+	t.draw = page_drawing(d, o, box);
 	for (unsigned i = 0; i < 64; i++) {
+		if (box->progress && !box->progress(box->ctx, 0))
+			break;
 		int id = reference(&s);
 		if (id < 1)
 			break;
@@ -883,13 +1125,24 @@ char *pdf_text(const struct pdf *d, unsigned page) {
 		unsigned char *owned = NULL;
 		struct span b = decode(o, &owned);
 		if (b.p)
-			content(&t, b);
+			content(&t, b, res, 0);
 		free(owned);
-		if (!array || t.n >= TEXT_LIMIT - 4)
+		if (!array)
 			break;
 	}
 	for (unsigned i = 0; i < t.count; i++)
 		free(t.cache[i].unicode);
+	if (t.draw) {
+		struct bitmap *page_image = t.draw->page;
+		for (int i = 0; i < page_image->w * page_image->h; i++)
+			if (page_image->px[i] != 0xffff) {
+				*out = page_image;
+				break;
+			}
+		if (!*out)
+			free(page_image);
+		free(t.draw);
+	}
 	if (!t.n) {
 		free(t.buf);
 		return NULL;

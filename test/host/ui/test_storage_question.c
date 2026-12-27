@@ -192,12 +192,26 @@ int fw89_store_job_end(int *ret, char *why, size_t len) {
 	return 0;
 }
 
-/* powerd, for the erase: a charged battery. */
+/* powerd, for the erase: a charged battery, one without a valid reading, or (FW89_SGOLD_FULL, READS
+ * false) a phone whose battery can't be read. */
+static uint8_t level = 80;
+static bool reads = true;
+
+#ifdef FW89_SGOLD_FULL
+bool powerd_reads_battery(void) {
+	return reads;
+}
+#endif
+
 int __wrap_bus_call(struct bus *bus, enum bus_endpoint to, uint16_t type, const void *data, size_t len,
         struct bus_msg *reply, int timeout_ms) {
 	(void)bus, (void)to, (void)type, (void)data, (void)len, (void)timeout_ms;
-	struct powerd_status st = {.battery.percent = 80};
+	struct powerd_status st = {.battery.percent = level};
 	*reply = (struct bus_msg){0};
+	if (!reads) {
+		reply->h.status = -ENODEV;
+		return 0;
+	}
 	memcpy(reply->data, &st, sizeof(st));
 	return sizeof(st);
 }
@@ -357,6 +371,41 @@ int main(int argc, char **argv) {
 	steps = (const int[]){FW89_ROLE_CENTER, FW89_ROLE_RIGHT, HASH, FW89_ROLE_SOFT_RIGHT, 0};
 	ui_format_run(keys[0], 0, bus);
 	assert(!*steps && off == 3 && !resized && erased == 1 && !ui_format_pending());
+
+	/* No valid reading: nothing is erased, on a phone that can read its battery. One that can't is
+	 * told to charge first and may go on, in every language. */
+	own_disk = true;
+	fits_from = 0;
+	level = 0;
+	erased = 1;
+	ui_format_prompt();
+	steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+	ui_format_run(keys[0], 0, bus);
+	assert(!*steps && off == 4 && erased == 1);
+#ifdef FW89_SGOLD_FULL
+	reads = false;
+	for (lang = 0; lang < UI_LANG_COUNT; lang++) {
+		erased = 1;
+		ui_format_prompt();
+		steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+		ui_format_run(keys[0], 0, bus);
+		assert(!*steps && off == 5 + 2 * lang && erased == 0x101);
+		resized = 0;
+		room_from = 2;
+		ui_resize_prompt();
+		steps = (const int[]){FW89_ROLE_RIGHT, FW89_ROLE_CENTER, HASH, FW89_ROLE_SOFT_RIGHT, 0};
+		ui_format_run(keys[0], 0, bus);
+		assert(!*steps && off == 6 + 2 * lang && resized == 0x102);
+		/* Backing out of the question changes nothing; its text is the one that asks to charge. */
+		ui_format_prompt();
+		steps = (const int[]){FW89_ROLE_SOFT_LEFT, FW89_ROLE_CENTER, FW89_ROLE_END, 0};
+		ui_format_run(keys[0], 0, bus);
+		assert(!*steps && !strcmp(shown, ui_tr("settings.drive_confirm_charge")));
+	}
+	lang = 0;
+	reads = true;
+#endif
+	level = 80;
 
 	/* Yes, on a lit screen. */
 	ui_cut_prompt();

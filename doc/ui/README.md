@@ -318,6 +318,9 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
 - **The list opens at once:** the Java programs come from the cached list that Apps shows too
   (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
   programs of one title have their files' names. They have the Java icon, not their own.
+- **A Java program's own icon** is on its place in the main menu, its speed dial key and in
+  Settings, Main menu. A thread reads it from the jar when one of them is first shown, and until
+  then the Java icon is there (`ui/theme/java_icons.c`). A jar without an icon keeps that one.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
   settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
@@ -847,19 +850,24 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 
 ### Documents
 
-Files opens `apps/documents` by extension. Back returns to the folder. The normal
-*Open as text* and *Open as hex* actions remain available.
+Files uses the extension associations declared by ready UI packages
+([SDK guide](../../sdk/guide.md)). When none matches, PDFs and archives open in
+`apps/documents`. Back returns to the folder. *Open as text* and *Open as hex* remain available.
 
-- **PDF** shows reflowed text and a page counter. Up and Down scroll, Left and Right turn
-  pages, and *Pages* offers the first page, last page and *Go to page*. Enter the page
-  number with the keypad, erase a digit with the right softkey and confirm with Centre.
-  The reader follows the page tree and
-  reads literal and hex strings, including simple ToUnicode mappings. It handles plain,
-  ASCII85, LZW and Flate streams and compressed objects. A page without text can show a single
-  embedded JPEG scan. Complex layouts, drawing commands, custom font encodings, other
-  image filters and encrypted PDFs are outside this reader. Limits are 6 MiB per file,
-  32768 objects, 2048 pages, 512 KiB per decoded stream, 2 MiB of expanded object streams
-  and about 32 KiB of displayed UTF-8 per page.
+- **PDF** fits the current page to the screen. When a page also has readable text,
+  Centre switches between the page and scrolling text. Up and Down scroll the text.
+  Left and Right turn pages. *Pages* offers the first page, last page and *Go to page*.
+  Enter the page number with the keypad, erase a digit with the right softkey and confirm
+  with Centre.
+  The page preview uses the crop or media box and page rotation. It draws positioned
+  text with the phone's fonts, basic filled and stroked paths, JPEGs, grayscale and RGB
+  images, and nested forms. It reads literal and hex strings, simple ToUnicode mappings,
+  plain, ASCII85, LZW and Flate streams and compressed objects. Font metrics and colours
+  are approximate. Clipping paths, transparency, inline images, CCITT, JPEG 2000 and
+  encrypted PDFs are unsupported. Text can still be read when a preview is unavailable.
+  Limits are 6 MiB per file, 32768 objects, 2048 pages, 512 KiB per decoded stream
+  (up to 2 MiB for Flate or LZW images and 8 MiB for one-bit images when memory permits),
+  2 MiB of expanded object streams and about 32 KiB of reflowed UTF-8 per page. Complex pages can render partially.
 - **Archives** lists relative names and sizes where known. Centre extracts the selected
   entry. The left softkey extracts all entries. Both open a folder picker beside the archive.
   Press Left to go up to the drives, Centre to enter a folder, then the left softkey to
@@ -1044,7 +1052,8 @@ From left to right:
 - the memory card while one is inserted;
 - on the EL71, the battery percentage;
 - the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
-  charging.
+  charging. On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
+  charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
 namespace) shows what the CPU did over the last second, in the caption font and the secondary

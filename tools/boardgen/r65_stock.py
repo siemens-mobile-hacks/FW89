@@ -15,6 +15,15 @@ _EELITE = {0xA0FE0000: ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v
 R65_BATTERY = {board: {'block': 67, 'size': 20, 'eelite': base, 'pmic_i2c': 0x31}
                for base, boards in _EELITE.items() for board in boards}
 
+# Side keys the bsp names otherwise than the stock: its codes 15 and 14 at these places are the S75's
+# play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
+R65_SIDE_KEYS = {board: {(3, 10): 'PLAY_PAUSE', (4, 10): 'CAMERA'} for board in ('cx75', 'm75', 'cf75')}
+
+# The EEFULL partition (two 0x20000 blocks) of each stock, with the panel's contrast (block 5007):
+# tools/re/stock_display.py, doc/hw/sgold-small-panels.md "Contrast".
+R65_EEFULL = {board: 0xA0220000 if base == 0xA0FE0000 else 0xA1FC0000
+              for base, boards in _EELITE.items() for board in boards}
+
 # The first light-on of each stock in the emulator (tools/re/stock_light.py, facts 21-24): VBOOST by
 # the PMIC's own step-up (SUPPLY_ENABLE_2 VBOOST_EN), the LIGHT_CONTROL master value before it and
 # the first PWM1 level. None: the stock doesn't reach its light-on in the emulator (M65: the clean
@@ -55,3 +64,17 @@ R65_CHARGE = {board: {'row': _ROW[:15] + [_PULSE_MS.get(board, 102)] + _ROW[16:]
 # (doc/hw/sgold-s66-charging.md "CX70"; emulator only). The others run the same stock code but FW89's PMIC access, PM_CHARGE_UC and temperature
 # path are unverified on them, so their supply stays "unsupported".
 R65_CHARGE_ENABLED = ('s66', 's65', 'cx70')
+
+# The PMIC route each stock takes to the loudspeaker, and a gain it was seen to use there (register 50, an
+# attenuation: a higher code is quieter; tools/re/stock_speaker.py, doc/hw/sgold-board-facts.md facts
+# 30-32). S66, S65 and CX70: the S66 stock's in its media player. The others: their start melody's, at
+# the ringer volume the dump was left with, so not their loudest. The M75 dump's melody is muted: the
+# CX75's. SP65, M65 and C6V play no melody: their nearest relative's.
+R65_SPEAKER = {
+    **{b: ('mono', 0x83) for b in ('s66', 's65', 'cx70')},
+    **{b: ('mono', 0x8B) for b in ('sp65', 'cx65', 'm65', 'c65', 'c6v', 'c72')},
+    **{b: ('mono', 0x8C) for b in ('sl65', 'sk65')},
+    'cf75': ('mono', 0x92),
+    **{b: ('mixed', 0x8B) for b in ('c75', 'me75')},
+    **{b: ('sirius', 0x90) for b in ('cx75', 'm75')},
+}

@@ -780,10 +780,10 @@ images don't sleep. Design, remaining differences and open phone checks: [sleep.
 
 ## D87. Files opens documents and archives in a hidden app
 
-PDF text is reflowed with the UI's fonts, since the screens are narrow and memory is short, and the
-reader decodes only the current page. Archives go through one service on a subset of libarchive, off
-the UI thread; it writes the files itself, so that it can limit the output, refuse links and require a
-new destination. See [ui/README.md](ui/README.md#documents).
+The PDF worker renders only the current page into a screen-sized RGB565 buffer. Reflow with
+the UI's fonts keeps text readable on narrow screens. A worker service reads archives with a
+subset of libarchive. It writes the files itself to limit the output, refuse links and require
+a new destination. See [ui/README.md](ui/README.md#documents).
 
 ## D88. Java shows one screen-sized ARGB8888 frame
 
@@ -1309,9 +1309,12 @@ log starts before the settings do. The log writer (priority 60) must stay above 
 
 What a messenger lacked was added only where it is general: which app opens a file, the file picker,
 boxes of a given width and measured texts in panels, and colour emoji as an installable library
-drawn in all text of the UI. `fw89_open_file` never starts or installs a program: the user opens
-what came from the network, in Files. TCP connections have write buffers (4 KB queued per
-connection, a pool of 96, callbacks allocated as needed, 8 TCP and 8 UDP connections), because
+drawn in all text of the UI. `fw89_open_file` refuses executable and package files and paths
+under `/app/bin`. For data files it checks ready UI modules' extension declarations before the
+built-in viewers. Module name order resolves ties. The store supplies the current declarations
+on each open, so removing or updating an app needs no separate registration step.
+TCP connections have write buffers (4 KB queued per connection, a pool of 96, callbacks
+allocated as needed, 8 TCP and 8 UDP connections), because
 without them `send()` on a non-blocking socket waits for the other side and can freeze the UI until
 the watchdog switches the phone off. See [../sdk/README.md](../sdk/README.md).
 

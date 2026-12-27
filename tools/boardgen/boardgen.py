@@ -24,7 +24,8 @@ import emit  # noqa: E402
 import overlay  # noqa: E402
 from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, flash_ids  # noqa: E402
 from r65_display import R65_DISPLAY  # noqa: E402
-from r65_stock import R65_CARD_SLOT, R65_CHARGE, R65_CHARGE_ENABLED, R65_POWEROFF  # noqa: E402
+from r65_stock import (R65_BATTERY, R65_CARD_SLOT, R65_CHARGE, R65_CHARGE_ENABLED,  # noqa: E402
+                       R65_EEFULL, R65_POWEROFF, R65_SIDE_KEYS, R65_SPEAKER)
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BOARDS = ROOT / 'boards'
@@ -257,18 +258,20 @@ def r65_board(name):
              if alias in ('AC_TX', 'AC_RX', 'PM_WADOG')}
     if gpios != {'AC_RX': 11, 'AC_TX': 12, 'PM_WADOG': 62}:
         raise BoardError(f'{name}: unexpected diagnostic pins')
-    bridge, wide, panel, width, height = R65_DISPLAY[name]
+    bridge, wide, panel, *_ = R65_DISPLAY[name]
     b = SimpleNamespace(name=name, model=sgold_model(name), overlay=files[-1],
                         bsp_files=files[:-1], cpu=cpu, ram_size=ram,
                         flash={'base': 0xA0000000, 'size': size}, gpios=gpios,
                         panel={'backlight': 'pmic', 'type': panel, 'width': 132, 'height': 176},
-                        bridge=bridge, bridge_wide=wide, visible=(width, height),
+                        bridge=bridge, bridge_wide=wide,
                         pmic={'type': periph['PMIC']['type'], **periph['PMIC']['props']},
                         maps=R65_MAPS[name])
     b.hwid, b.mobile_type = R65[name]
     b.version = SGOLD_BOOTCORE_VERSIONS[0]
     b.light_boost, b.light_level = 'vboost', R65_LIGHT_LEVEL.get(name, 0x40)
     b.power_off = name in R65_POWEROFF
+    b.speaker_route, b.speaker_gain = R65_SPEAKER[name]
+    b.eelite, b.eefull = R65_BATTERY[name]['eelite'], R65_EEFULL[name]
     # PM_CHARGE_UC: T_OUT1, as the SK65's bsp names it; the stock's resource 0x3D
     # (doc/hw/sgold-s66-charging.md).
     b.charge_pulse_ms = R65_CHARGE[name]['row'][15] if name in R65_CHARGE_ENABLED else 0
@@ -285,6 +288,8 @@ def r65_board(name):
         return b
     checker = overlay._Checker(name)
     b.kp_out, b.kp_in, b.keys = overlay._keypad(checker, periph, pins.__getitem__)
+    if name in R65_SIDE_KEYS:
+        b.keys = [(R65_SIDE_KEYS[name].get(tuple(at), key), *at) for key, *at in b.keys]
     end = overlay._end_key(checker, periph, pins.__getitem__)
     if (end['key'], end['gpio'], end['level']) != ('END_CALL', 1, 0):
         raise BoardError(f'{name}: unexpected End wiring')

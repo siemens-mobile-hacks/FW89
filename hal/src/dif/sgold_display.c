@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* PMB8875 serial DIF, S1D13716 passthrough, LR38826 (doc/hw/sgold-s66-peripherals.md), and the
- * 130x130 and 128x160 panels behind the same bridge (doc/hw/sgold-small-panels.md). */
+/* PMB8875 serial DIF, S1D13716 passthrough, LR38826 (doc/hw/sgold-s66-peripherals.md), and every
+ * other panel the SGOLD stocks tell apart at start (doc/hw/sgold-small-panels.md). */
 #define FW89_REGS_PMB8875
 #include <errno.h>
 #include <stdatomic.h>
@@ -24,6 +24,7 @@ enum {
 	BRIDGE_CS = 54,
 	PANEL_CS = 55,
 	DISP_CS_18 = 58,
+	OUTER_CS = 18, /* the CF75's outer display */
 	INPUT = 63,
 	LOW = 0x500,
 	HIGH = 0x700,
@@ -108,15 +109,77 @@ static bool bridge_word(bool data, uint16_t word) {
 	return ok;
 }
 
-/* The CX70's stock moves GPIO58 with GPIO26 at every select (doc/hw/sgold-small-panels.md
- * "CX70"). */
-static bool cx70(void) {
-	return fw89_board_is(FW89_PHONE_CX70);
+/* The panels by the stocks' type code. The phone's own is found at start (detect_*()); until then,
+ * and when the straps answer nothing the stock knows, it is the board's usual one. */
+static const struct hal_sgold_panel panels[] = {
+        {0x2c, 132, 176, "lr38826"},
+        {0x26, 132, 176, "code26"},
+        {0x2d, 132, 176, "code2d"},
+        {0x3d, 132, 176, "ssd1286"},
+        {0x3c, 132, 176, "pcf8882"},
+        {0x28, 130, 130, "lh15kah2"},
+        {0x29, 130, 130, "code29"},
+        {0x2f, 130, 130, "code2f"},
+        {0x2a, 130, 130, "l2f50250"},
+        {0x36, 128, 128, "code36"},
+        {0x39, 128, 160, "s6b33b2"},
+        {0x37, 128, 160, "code37"},
+        /* The Sirius stocks' numbers for the same three controllers behind the S1D13732. */
+        {0x30, 132, 176, "lr38826"},
+        {0x31, 132, 176, "ssd1286"},
+        {0x32, 132, 176, "pcf8882"},
+};
+static const struct hal_sgold_panel *panel;
+
+static bool sirius(void) {
+	return fw89_board()->bridge == FW89_BRIDGE_S1D13732;
 }
 
+static void set_panel(uint8_t code) {
+	for (unsigned i = 0; i < sizeof(panels) / sizeof(panels[0]); i++)
+		if (panels[i].code == code)
+			panel = &panels[i];
+}
+
+static uint8_t board_code(void) {
+	switch (fw89_board()->panel) {
+	case FW89_PANEL_SSD1286:
+		return sirius() ? 0x31 : 0x3d;
+	case FW89_PANEL_PCF8882:
+		return sirius() ? 0x32 : 0x3c;
+	case FW89_PANEL_LH15KAH2:
+		return 0x28;
+	case FW89_PANEL_L2F50250:
+		return 0x2a;
+	case FW89_PANEL_S6B33B2:
+		return 0x39;
+	default:
+		return sirius() ? 0x30 : 0x2c;
+	}
+}
+
+const struct hal_sgold_panel *hal_sgold_panel(void) {
+	if (!panel)
+		set_panel(board_code());
+	return panel;
+}
+
+static bool is(uint8_t code) {
+	return hal_sgold_panel()->code == code;
+}
+
+/* EEFULL 5007 byte 0, the phone's contrast; each panel's register takes a constant minus it. */
+static uint8_t contrast = 0x7f;
+
+void hal_sgold_display_contrast(uint8_t value) {
+	contrast = value;
+}
+
+/* The stocks move GPIO58 with GPIO26 at every select; the LR38826 is driven without it, except on
+ * the CX70 (doc/hw/sgold-small-panels.md "132x176 panels"). */
 static void lcd_select(bool on) {
 	GPIO_PIN(LCD_CS) = on ? LOW : HIGH;
-	if (cx70())
+	if (!is(0x2c) || fw89_board_is(FW89_PHONE_CX70))
 		GPIO_PIN(DISP_CS_18) = on ? LOW : HIGH;
 }
 
@@ -146,22 +209,48 @@ static void serial_mode(bool wide) {
 	DIF_CON = wide ? 0xfc030 : 0x7c030;
 }
 
-/* The CX70 stock's three 132x176 panels, told by what GPIO26 answers while RS and the data line
- * move (doc/hw/sgold-small-panels.md "CX70"): code 2C is the LR38826, codes 26 and 2D are below. */
-enum { CODE_2C, CODE_26, CODE_2D };
-static unsigned cx70_code;
 #define TICKS(n) ((n) * 4615u)
 
 static unsigned cs_level(void) {
 	return (GPIO_PIN(LCD_CS) & GPIO_DATA) != 0;
 }
 
-static void cx70_detect(unsigned rs_low, unsigned rs_high, unsigned data_low, unsigned data_high) {
-	cx70_code = rs_low || rs_high ? CODE_2C : CODE_26;
-	if (!data_low && data_high)
-		cx70_code = CODE_2D;
-	hal_log(HAL_LOG_INFO, "sgold: panel straps rs %u%u data %u%u: code %s", rs_low, rs_high, data_low,
-	        data_high, cx70_code == CODE_2C ? "2C" : cx70_code == CODE_26 ? "26" : "2D");
+/* What GPIO26 answers a while after a pin is driven. */
+static unsigned cs_answer(unsigned pin, uint32_t level) {
+	GPIO_PIN(pin) = level;
+	delay_us(19000);
+	return cs_level();
+}
+
+/* The LR38826 boards' panels, as every one of their stocks tells them apart: codes 26 and 2D are
+ * below. */
+static void detect_132x176(void) {
+	GPIO_PIN(LCD_CS) = 0x300;
+	unsigned rs_low = cs_answer(RS, LOW), rs_high = cs_answer(RS, HIGH);
+	unsigned data_low = cs_answer(DATA, LOW), data_high = cs_answer(DATA, HIGH);
+	set_panel(!data_low && data_high ? 0x2d : rs_low || rs_high ? 0x2c : 0x26);
+	lcd_select(false);
+	GPIO_PIN(DATA) = SERIAL;
+	hal_log(HAL_LOG_INFO, "sgold: panel straps rs %u%u data %u%u: code %02X", rs_low, rs_high,
+	        data_low, data_high, panel->code);
+}
+
+/* C75, ME75. The stock takes code 36 (128x128) and reports an error when neither answers. */
+static void detect_c75(void) {
+	GPIO_PIN(LCD_CS) = 0x300;
+	GPIO_PIN(DATA) = LOW;
+	delay_us(TICKS(10));
+	unsigned low = cs_level(), high = 0;
+	if (!low) {
+		GPIO_PIN(DATA) = HIGH;
+		delay_us(TICKS(10));
+		high = cs_level();
+	}
+	if (high)
+		set_panel(0x3c);
+	GPIO_PIN(DATA) = SERIAL;
+	GPIO_PIN(LCD_CS) = HIGH;
+	hal_log(HAL_LOG_INFO, "sgold: panel strap data %u%u: code %02X", low, high, panel->code);
 }
 
 /* Code 26: bytes in the high half of 16-bit words, commands RS low, parameters and pixels RS high. */
@@ -206,11 +295,15 @@ static bool code26_window(unsigned x, unsigned y, unsigned w, unsigned h) {
 	return ok;
 }
 
-static bool code26_init(void) {
+static void code26_mode(void) {
 	DIF_CON = 0x4000;
 	DIF_BR = 1;
 	DIF_CON = 0xf4050;
 	DIF_CON = 0xfc050;
+}
+
+static bool code26_init(void) {
+	code26_mode();
 	lcd_select(true);
 	bool ok = CODE26(CMD | 0xbc, 0x2a, CMD | 0xca, 0x4c, 0x01, 0x53, 0x00, 0x02, 0xb4, 0xb0, 0x02,
 	        0x00);
@@ -270,10 +363,10 @@ static bool code2d_init(void) {
 	return code2d_steps(steps, sizeof(steps) / sizeof(steps[0]));
 }
 
-static bool cx70_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
+static bool code26_2d_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
         unsigned stride) {
 	bool ok;
-	if (cx70_code == CODE_26) {
+	if (is(0x26)) {
 		ok = code26_window(x, y, w, h);
 		lcd_select(true);
 		ok = ok && CODE26(CMD | 0x5c);
@@ -297,10 +390,10 @@ static bool cx70_write(unsigned x, unsigned y, unsigned w, unsigned h, const uin
 	return ok;
 }
 
-static bool cx70_off(void) {
+static bool code26_2d_off(void) {
 	static const struct code2d_step steps[] = {{0x03, 0, 0x06cc}, {0x0d, 30, 0x0404},
 	        {0x0e, 0, 0x1d1f}, {0x03, 0, 0x0000}};
-	if (cx70_code == CODE_2D)
+	if (is(0x2d))
 		return code2d_steps(steps, sizeof(steps) / sizeof(steps[0]));
 	lcd_select(true);
 	bool ok = CODE26(CMD | 0xae);
@@ -309,12 +402,8 @@ static bool cx70_off(void) {
 }
 
 /* S1D13732 serial bridge, doc/hw/sgold-sirius.md. */
-static bool sirius(void) {
-	return fw89_board()->bridge == FW89_BRIDGE_S1D13732;
-}
-
 static bool pcf8882(void) {
-	return fw89_board()->panel == FW89_PANEL_PCF8882;
+	return is(0x32) || is(0x3c);
 }
 
 static bool bridge_register(uint16_t addr, uint16_t value) {
@@ -336,25 +425,13 @@ static bool bridge_read(uint16_t addr, uint16_t *value) {
 
 static bool panel_byte(bool data, uint8_t value) {
 	GPIO_PIN(LCD_CS) = LOW;
-	return bridge_word(false, (data ? 0x1000 : 0x3000) | (value << 4));
+	if (sirius())
+		return bridge_word(false, (data ? 0x1000 : 0x3000) | (value << 4));
+	GPIO_PIN(RS) = data ? HIGH : LOW;
+	return send_word(value);
 }
 
-static bool sirius_init(void) {
-	GPIO_PIN(LCD_CS) = 0x300;
-	if (!bridge_register(4, 0xc0) || !bridge_register(0x14, 0x1211) ||
-	        !bridge_register(0xc, 0x1027) || !bridge_register(0xe, 0x2840) ||
-	        !bridge_register(0x10, 0x103) || !bridge_register(0x18, 0) ||
-	        !bridge_register(0x12, 0) || !bridge_register(0x14, 0) ||
-	        !bridge_register(0x60, 0xc0))
-		return false;
-	if (pcf8882() && (!bridge_register(0x60, 0xe0) || !bridge_register(0x60, 0xc1)))
-		return false;
-	GPIO_PIN(LCD_CS) = HIGH;
-	if (!bridge_register(0x60, 0))
-		return false;
-	delay_us(140000);
-	if (!pcf8882())
-		return true;
+static bool pcf8882_init(void) {
 	GPIO_PIN(PANEL_RESET) = HIGH;
 	delay_us(150);
 	GPIO_PIN(PANEL_RESET) = LOW;
@@ -366,13 +443,84 @@ static bool sirius_init(void) {
 	        !panel_byte(false, 0xd6) || !panel_byte(true, 0) ||
 	        !panel_byte(false, 0x26) || !panel_byte(true, 4) || !panel_byte(false, 0x11))
 		return false;
-	delay_us(122000);
+	delay_us(TICKS(27));
 	if (!panel_byte(false, 0xd2) || !panel_byte(true, 1))
 		return false;
 	delay_us(14000);
 	bool ok = panel_byte(false, 0x29) && panel_byte(false, 0x3a) && panel_byte(true, 5);
 	GPIO_PIN(LCD_CS) = HIGH;
 	return ok;
+}
+
+/* The LR38826 behind the S1D13732: register and value as single bytes. {0, n} waits n ticks. */
+static bool lr_pairs(const uint8_t (*pair)[2], unsigned n) {
+	for (unsigned i = 0; i < n; i++) {
+		if (!pair[i][0])
+			delay_us(TICKS(pair[i][1]));
+		else if (!panel_byte(false, pair[i][0]) || !panel_byte(false, pair[i][1]))
+			return false;
+	}
+	return true;
+}
+
+static bool sirius_lr_init(void) {
+	static const uint8_t pairs[][2] = {{0xfd, 0xfd}, {0xfd, 0xfd}, {0, 2}, {0xef, 0}, {0x01, 0x10},
+	        {0, 4}, {0x01, 0}, {0x1b, 4}, {0xfe, 0xfe}, {0xfe, 0xfe}, {0, 1}, {0xef, 0}, {0xec, 4},
+	        {0xed, 0x3f}, {0xee, 4}, {0xee, 6}, {0, 13}, {0xee, 0x0c}, {0, 2}, {0xef, 0},
+	        {0x10, 0x24}, {0x15, 0x83}, {0x12, 0}, {0x16, 0xaf}, {0x13, 0}, {0x18, 0}, {0xef, 0},
+	        {0x1b, 4}, {0xfe, 0xfe}, {0xfe, 0xfe}, {0, 1}, {0xef, 0xb0}, {0x60, 0}, {0xef, 0},
+	        {0x7f, 1}, {0, 2}, {0xef, 0}, {0x7e, 0x0c}, {0xe1, 0xa0}, {0x7f, 1}, {0, 2},
+	        {0xe1, 0xa1}, {0, 19}, {0xe2, 0x0a}, {0, 13}, {0xe2, 0x0e}, {0, 13}, {0xe2, 0x7e},
+	        {0, 13}, {0xe1, 0xa3}, {0, 13}, {0x80, 1}, {0, 13}, {0xef, 0xb0}, {0x60, 0x20},
+	        {0xef, 0}, {0x7f, 1}, {0, 13}, {0xef, 0xb0}, {0x60, 0x60}, {0xef, 0}, {0xe1, 0x83},
+	        {0x7f, 1}, {0, 13}, {0x7e, 0x0d}, {0x7f, 1}, {0xef, 0}, {0x1b, 4}, {0xfe, 0xfe},
+	        {0xfe, 0xfe}, {0, 1}};
+	uint16_t transfer;
+	GPIO_PIN(PANEL_RESET) = HIGH;
+	delay_us(TICKS(2));
+	/* The panel takes registers with its command line high: the bridge's transfer polarity. */
+	bool ok = bridge_read(0x3c, &transfer) && bridge_register(0x3c, transfer | 0x80) &&
+	          lr_pairs(pairs, sizeof(pairs) / sizeof(pairs[0]));
+	GPIO_PIN(LCD_CS) = HIGH;
+	return ok;
+}
+
+static bool sirius_lr_window(unsigned x, unsigned y, unsigned w, unsigned h) {
+	/* 14 and 17, the start address, are not in the CX75 stock's list: it only sends whole rows. */
+	const uint8_t pairs[][2] = {{0xef, 0}, {0x10, 0x0c}, {0x7e, 0x8d}, {0x9d, 0}, {0x9b, 0},
+	        {0x7f, 1}, {0x15, (uint8_t)(x + w - 1)}, {0x12, (uint8_t)x},
+	        {0x16, (uint8_t)(y + h - 1)}, {0x13, (uint8_t)y}, {0x14, (uint8_t)x},
+	        {0x17, (uint8_t)y}};
+	return lr_pairs(pairs, sizeof(pairs) / sizeof(pairs[0]));
+}
+
+static bool sirius_init(void) {
+	GPIO_PIN(LCD_CS) = 0x300;
+	if (!bridge_register(4, 0xc0) || !bridge_register(0x14, 0x1211) ||
+	        !bridge_register(0xc, 0x1027) || !bridge_register(0xe, 0x2840) ||
+	        !bridge_register(0x10, 0x103) || !bridge_register(0x18, 0) ||
+	        !bridge_register(0x12, 0) || !bridge_register(0x14, 0) ||
+	        !bridge_register(0x60, 0xc0))
+		return false;
+	/* The panel strap answers one of the three states of the bridge's display pins. */
+	static const uint8_t pins[][2] = {{0xc0, 0x31}, {0xe0, 0x30}, {0xc1, 0x32}};
+	unsigned found;
+	for (found = 0; found < 3; found++) {
+		if (found && !bridge_register(0x60, pins[found][0]))
+			return false;
+		delay_us(TICKS(2));
+		if (cs_level())
+			break;
+	}
+	if (found < 3)
+		set_panel(pins[found][1]);
+	hal_log(HAL_LOG_INFO, "sgold: panel strap %02x: code %02X", found < 3 ? pins[found][0] : 0,
+	        hal_sgold_panel()->code);
+	GPIO_PIN(LCD_CS) = HIGH;
+	if (!bridge_register(0x60, 0))
+		return false;
+	delay_us(140000);
+	return pcf8882() ? pcf8882_init() : is(0x30) ? sirius_lr_init() : true;
 }
 
 static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, unsigned h) {
@@ -386,6 +534,21 @@ static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, u
 			ok = send_word(pixels[y * stride + x]);
 	GPIO_PIN(BRIDGE_CS) = HIGH;
 	GPIO_PIN(LCD_CS) = HIGH;
+	return ok;
+}
+
+static bool pcf8882_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
+        unsigned stride) {
+	bool ok = panel_byte(false, 0x2a) && panel_byte(true, x) && panel_byte(true, x + w - 1) &&
+	          panel_byte(false, 0x2b) && panel_byte(true, y) && panel_byte(true, y + h - 1) &&
+	          panel_byte(false, 0x2c);
+	if (!ok || sirius())
+		return ok && sirius_pixels(pixels, stride, w, h);
+	GPIO_PIN(RS) = HIGH;
+	serial_mode(true);
+	ok = send_pixels(pixels, stride, w, h);
+	GPIO_PIN(LCD_CS) = HIGH;
+	serial_mode(false);
 	return ok;
 }
 
@@ -415,25 +578,33 @@ static bool small_words(const uint16_t *words, unsigned n) {
 	return true;
 }
 
-/* The stocks' panel code from the display straps (sgold-small-panels.md): FW89 drives the one the
- * board names and logs what the straps select. */
-static void small_straps(void) {
-	unsigned type = fw89_board()->panel;
-	uint32_t cs = GPIO_PIN(LCD_CS), reset = GPIO_PIN(PANEL_RESET);
+/* The small phones' straps: GPIO26 on the C65, C6V and CF75, GPIO52 on the C65, C6V and C72,
+ * GPIO18 on the CF75. */
+static void detect_small(void) {
+	if (is(0x2a))
+		return; /* the SL65 has one panel */
+	bool cf75 = is(0x39), c72 = strcmp(fw89_board()->model, "C72") == 0;
+	unsigned pin = cf75 ? OUTER_CS : PANEL_RESET;
+	uint32_t cs = GPIO_PIN(LCD_CS), other = GPIO_PIN(pin);
 	GPIO_PIN(LCD_CS) = 0x100;
-	if (type == FW89_PANEL_LH15KAH2)
-		GPIO_PIN(PANEL_RESET) = 0x100;
-	delay_us(2000);
-	unsigned a = (GPIO_PIN(LCD_CS) & GPIO_DATA) != 0, b = (GPIO_PIN(PANEL_RESET) & GPIO_DATA) != 0;
+	GPIO_PIN(pin) = 0x100;
+	delay_us(cf75 ? TICKS(2) : TICKS(10));
+	unsigned a = cs_level(), b = (GPIO_PIN(pin) & GPIO_DATA) != 0;
 	GPIO_PIN(LCD_CS) = cs;
-	GPIO_PIN(PANEL_RESET) = reset;
-	hal_log(HAL_LOG_INFO, "sgold: display straps GPIO26=%u GPIO52=%u, driving %s", a, b,
-	        fw89_board()->panel_name);
+	GPIO_PIN(pin) = other;
+	if (cf75)
+		set_panel(a || b ? 0x39 : 0x37);
+	else if (c72)
+		set_panel(b ? 0x28 : 0x36);
+	else
+		set_panel(a && b ? 0x28 : b ? 0x29 : 0x2f);
+	hal_log(HAL_LOG_INFO, "sgold: display straps GPIO26=%u GPIO%u=%u: code %02X", a, pin, b,
+	        panel->code);
 }
 
 /* LH15KAH2 (C65 code 28, C72): 16-bit words at BR=3, RS high; pixels RS low. */
 static const uint16_t lh15kah2_init[] = {
-	0x8000, 0x0682, 0x0101, 0x0082, 0x8100, 0x0117, 0x0000, 0x0000, 0x009d, 0x0e03, 0x7100,
+	0x8000, 0x0682, 0x0101, 0x0082, 0x8100, 0x0117, 0x0000, 0x0000, 0x009d, 0x0e03, 0,
 	0x0400, 0x0500, 0x502e, 0x0000, 0x0015, 0x1aa0, 0x0003, 0x070b, 0x0f13, 0x171b, 0x1f23,
 	0x272b, 0x2f33, 0x373b, 0x303f, 0xc000, 0x0307, 0x0b0f, 0x1317, 0x1b1f, 0x2327, 0x2b2f,
 	0x3337, 0x3b50, 0x3fe0, 0x0003, 0x070b, 0x0f13, 0x171b, 0x1f23, 0x272b, 0x2f33, 0x373b,
@@ -449,9 +620,8 @@ static bool lh15kah2_init_panel(void) {
 	GPIO_PIN(RS) = HIGH;
 	for (unsigned i = 0; i < sizeof(lh15kah2_init) / sizeof(lh15kah2_init[0]); i++) {
 		uint16_t word = lh15kah2_init[i];
-		/* The C72 stock's contrast word. */
-		if (i == LH15KAH2_CONTRAST && strcmp(fw89_board()->model, "C72") == 0)
-			word = 0x4a00;
+		if (i == LH15KAH2_CONTRAST)
+			word = (uint16_t)((uint8_t)(0xd5 - contrast) << 8);
 		if (!small_word(word))
 			return false;
 	}
@@ -466,148 +636,221 @@ static bool lh15kah2_window(unsigned x, unsigned y, unsigned w, unsigned h) {
 	return small_words(words, sizeof(words) / sizeof(words[0]));
 }
 
-/* L2F50250 (SL65): 8-bit at BR=2, commands RS low, parameters RS high, DISP_CS held low;
- * pixels 16-bit, RS high. */
-static bool l2f_byte(bool data, uint8_t value) {
-	GPIO_PIN(RS) = data ? HIGH : LOW;
-	return send_word(value);
+/* The byte-command panels: {flags | parameters, command, parameters...}, or {WAIT, ticks}. */
+enum { WAIT = 0x40, CONTRAST = 0x80, COUNT = 0x3f }; /* CONTRAST: the first parameter minus it */
+
+/* How a panel is selected and windowed. RS is low for commands, high for parameters. */
+struct small_panel {
+	uint8_t code, br;
+	bool pulse_command, pulse_data; /* GPIO26 and GPIO58 high, then low, before it */
+	bool data_low;                  /* parameters with RS low too */
+	bool rows_first;
+	uint8_t columns, column0, rows, row0, ram; /* window commands, GRAM offsets; ram 0: none */
+};
+static const struct small_panel small[] = {
+        {0x29, 3, true, false, true, true, 0x43, 2, 0x42, 2, 0},
+        {0x2a, 2, false, false, false, false, 0x2a, 1, 0x2b, 1, 0x2c},
+        {0x2f, 3, true, false, false, false, 0x2a, 1, 0x2b, 1, 0x2c},
+        {0x36, 3, true, true, false, true, 0x2a, 0, 0x2b, 0, 0x2c},
+        {0x37, 2, true, true, false, false, 0x15, 4, 0x75, 0, 0x5c},
+        {0x39, 2, true, true, true, false, 0x43, 0, 0x42, 2, 0},
+};
+
+static const struct small_panel *small_panel(void) {
+	for (unsigned i = 0; i < sizeof(small) / sizeof(small[0]); i++)
+		if (is(small[i].code))
+			return &small[i];
+	return NULL;
 }
 
-static bool l2f_command(uint8_t cmd, const uint8_t *params, unsigned n) {
-	if (!l2f_byte(false, cmd))
-		return false;
-	for (unsigned i = 0; i < n; i++)
-		if (!l2f_byte(true, params[i]))
-			return false;
-	return true;
+static void small_pulse(void) {
+	lcd_select(false);
+	lcd_select(true);
 }
 
-static const uint8_t l2f_b0[] = {0xca, 0x00, 0xa6, 0x98, 0x82, 0x0b, 0x00, 0x80};
-static const uint8_t l2f_b1[] = {0x00, 0x20, 0x10, 0x01, 0x00, 0x10, 0x10, 0x10, 0x10, 0x20, 0x40,
-	0x82, 0x08, 0x44, 0x21, 0x12, 0x24, 0x92, 0x95, 0x2a, 0x95, 0x6a, 0xdb, 0xbf, 0xff, 0x00,
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-static const uint8_t l2f_b2[] = {0x08, 0x04, 0x04, 0x01, 0x01, 0x02, 0x02, 0x02, 0x04, 0x08, 0x10,
-	0x21, 0x08, 0x22, 0x11, 0x11, 0x24, 0x49, 0x25, 0x29, 0x52, 0xaa, 0xd6, 0xdf, 0xff, 0x00,
-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-#define L2F_GRAM 1
-
-static bool l2f50250_init_panel(void) {
-	delay_us(11600);
-	GPIO_PIN(PANEL_RESET) = 0x100;
-	delay_us(11200);
-	dif_mode(false, 2);
-	GPIO_PIN(LCD_CS) = LOW;
-	GPIO_PIN(DISP_CS_18) = LOW;
-	static const uint8_t zero = 0, rgb565 = 5, area[] = {0x01, 0x83}, boost = 0x9d;
-	if (!l2f_command(0xb0, l2f_b0, sizeof(l2f_b0)) || !l2f_command(0xb1, l2f_b1, sizeof(l2f_b1)) ||
-	        !l2f_command(0xb2, l2f_b2, sizeof(l2f_b2)) || !l2f_command(0x36, &zero, 1) ||
-	        !l2f_command(0x3a, &rgb565, 1) || !l2f_command(0x2a, area, 2) ||
-	        !l2f_command(0x2b, area, 2) || !l2f_command(0x11, NULL, 0))
-		return false;
-	delay_us(2490);
-	for (unsigned i = 0; i < 5; i++) {
-		if (i)
-			delay_us(4610);
-		if (!l2f_command(0xbe, &boost, 1))
-			return false;
-	}
-	delay_us(50770);
-	return l2f_command(0x29, NULL, 0);
-}
-
-static bool l2f50250_window(unsigned x, unsigned y, unsigned w, unsigned h) {
-	const uint8_t cols[] = {(uint8_t)(x + L2F_GRAM), (uint8_t)(x + w - 1 + L2F_GRAM)};
-	const uint8_t rows[] = {(uint8_t)(y + L2F_GRAM), (uint8_t)(y + h - 1 + L2F_GRAM)};
-	return l2f_command(0x2a, cols, 2) && l2f_command(0x2b, rows, 2) && l2f_command(0x2c, NULL, 0);
-}
-
-/* S6B33B2 (CF75 main display, code 39): every byte RS low with DISP_CS pulsed, 8-bit at BR=2;
- * pixels 16-bit, RS high. Rows start at GRAM row 2. */
-static const uint8_t s6b33b2_init[] = {
-	0x2c, 0x02, 0x01, 0x20, 0x0f, 0x26, 0x01, 0x26, 0x09, 0x26, 0x0b, 0x26, 0x0f, 0x28, 0x02,
-	0x2e, 0x45, 0x00, 0x53, 0x00, 0x10, 0x22, 0x40, 0x00, 0x22, 0x22, 0x24, 0x22, 0x2a, 0x79,
-	0x2b, 0x80, 0x34, 0x10, 0x36, 0x01, 0x53, 0x00, 0x55, 0x00};
-#define S6B33B2_GRAM_Y 2
-static bool s6b33b2_on;
-
-static bool s6b33b2_init_panel(void) {
-	delay_us(37000);
-	GPIO_PIN(PANEL_RESET) = HIGH;
-	delay_us(11300);
-	dif_mode(false, 2);
+static bool small_command(const struct small_panel *p, uint8_t cmd, const uint8_t *params, unsigned n) {
+	if (p->pulse_command)
+		small_pulse();
 	GPIO_PIN(RS) = LOW;
-	s6b33b2_on = false;
-	for (unsigned i = 0; i < sizeof(s6b33b2_init); i++)
-		if (!small_word(s6b33b2_init[i]))
-			return false;
-	return true;
-}
-
-static bool s6b33b2_window(unsigned x, unsigned y, unsigned w, unsigned h) {
-	const uint16_t words[] = {0x43, (uint16_t)x, (uint16_t)(x + w - 1), 0x42,
-	        (uint16_t)(y + S6B33B2_GRAM_Y), (uint16_t)(y + h - 1 + S6B33B2_GRAM_Y)};
-	GPIO_PIN(RS) = LOW;
-	return small_words(words, sizeof(words) / sizeof(words[0]));
-}
-
-static bool small_panel(void) {
-	unsigned panel = fw89_board()->panel;
-	return panel == FW89_PANEL_LH15KAH2 || panel == FW89_PANEL_L2F50250 ||
-	       panel == FW89_PANEL_S6B33B2;
-}
-
-static bool small_init(void) {
-	GPIO_PIN(DISP_CS_18) = HIGH;
-	small_straps();
-	switch (fw89_board()->panel) {
-	case FW89_PANEL_LH15KAH2:
-		return lh15kah2_init_panel();
-	case FW89_PANEL_L2F50250:
-		return l2f50250_init_panel();
-	default:
-		return s6b33b2_init_panel();
-	}
-}
-
-static bool small_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
-        unsigned stride) {
-	unsigned panel = fw89_board()->panel;
-	bool ok = panel == FW89_PANEL_LH15KAH2 ? lh15kah2_window(x, y, w, h)
-	          : panel == FW89_PANEL_L2F50250 ? l2f50250_window(x, y, w, h)
-	                                         : s6b33b2_window(x, y, w, h);
-	if (!ok)
-		return false;
-	if (panel != FW89_PANEL_LH15KAH2)
-		dif_mode(true, 2);
-	GPIO_PIN(RS) = panel == FW89_PANEL_LH15KAH2 ? LOW : HIGH;
-	for (unsigned row = 0; row < h && ok; row++)
-		for (unsigned col = 0; col < w && ok; col++)
-			ok = send_word(pixels[row * stride + col]);
-	if (panel != FW89_PANEL_LH15KAH2)
-		dif_mode(false, 2);
-	/* The S6B33B2 stock turns the display on after its first frame. */
-	if (ok && panel == FW89_PANEL_S6B33B2 && !s6b33b2_on) {
-		GPIO_PIN(RS) = LOW;
-		ok = small_word(0x51);
-		s6b33b2_on = ok;
+	bool ok = send_word(cmd);
+	for (unsigned i = 0; i < n && ok; i++) {
+		if (p->pulse_data)
+			small_pulse();
+		GPIO_PIN(RS) = p->data_low ? LOW : HIGH;
+		ok = send_word(params[i]);
 	}
 	return ok;
 }
 
-/* A phone that matched no board (hal_sgold_generic()): the S1D13732 answers its product code,
- * the S1D13716 doesn't (doc/hw/sgold-generic.md). Read once, in 16-bit mode, after the reset. */
-#define S1D13732_PRODUCT 0x706b
+static bool small_script(const struct small_panel *p, const uint8_t *s, size_t size) {
+	for (size_t i = 0; i < size;) {
+		if (s[i] == WAIT) {
+			delay_us(TICKS(s[i + 1]));
+			i += 2;
+			continue;
+		}
+		unsigned n = s[i] & COUNT;
+		uint8_t params[COUNT];
+		memcpy(params, s + i + 2, n);
+		if (s[i] & CONTRAST)
+			params[0] -= contrast;
+		if (!small_command(p, s[i + 1], params, n))
+			return false;
+		i += 2 + n;
+	}
+	return true;
+}
+#define SCRIPT(p, s) small_script(p, s, sizeof(s))
+
+static const uint8_t l2f50250_init[] = {
+        8, 0xb0, 0xca, 0x00, 0xa6, 0x98, 0x82, 0x0b, 0x00, 0x80,
+        32, 0xb1, 0x00, 0x20, 0x10, 0x01, 0x00, 0x10, 0x10, 0x10, 0x10, 0x20, 0x40, 0x82, 0x08, 0x44,
+        0x21, 0x12, 0x24, 0x92, 0x95, 0x2a, 0x95, 0x6a, 0xdb, 0xbf, 0xff, 0, 0, 0, 0, 0, 0, 0,
+        32, 0xb2, 0x08, 0x04, 0x04, 0x01, 0x01, 0x02, 0x02, 0x02, 0x04, 0x08, 0x10, 0x21, 0x08, 0x22,
+        0x11, 0x11, 0x24, 0x49, 0x25, 0x29, 0x52, 0xaa, 0xd6, 0xdf, 0xff, 0, 0, 0, 0, 0, 0, 0,
+        1, 0x36, 0x00, 1, 0x3a, 0x05, 2, 0x2a, 0x01, 0x83, 2, 0x2b, 0x01, 0x83, 0, 0x11, WAIT, 1};
+
+/* The L2F50250 steps its contrast up or down from 7F, one step a tick. */
+static bool l2f50250_contrast(const struct small_panel *p) {
+	int steps = contrast < 0x6a || contrast > 0x8c ? 0 : contrast - 0x7f;
+	const uint8_t step = steps < 0 ? 0x9c : 0x9d;
+	for (int i = steps < 0 ? -steps : steps; steps && i >= 0; i--) {
+		if (!small_command(p, 0xbe, &step, 1))
+			return false;
+		delay_us(TICKS(1));
+	}
+	delay_us(TICKS(10));
+	return true;
+}
+
+static const uint8_t code2f_init[] = {
+        1, 0x3a, 0x05, 1, 0x26, 0x01, 2, 0x2a, 0x01, 0x82, 2, 0x2b, 0x01, 0x82, 1, 0x36, 0x10,
+        1, 0x35, 0x01, CONTRAST | 1, 0x25, 0xbb, 3, 0xb6, 0x04, 0x6a, 0x22, 3, 0xb7, 0x11, 0x02, 0x15,
+        2, 0xba, 0x3c, 0x02, 1, 0xbb, 0xdc, 1, 0xb1, 0x03, 4, 0xbc, 0x10, 0x05, 0x40, 0x22,
+        1, 0xbe, 0x81, 1, 0xc0, 0x00, 1, 0xc1, 0x21, 1, 0xc2, 0x00,
+        17, 0xb3, 0x04, 0x2a, 0x29, 0x25, 0x53, 0x66, 0x6b, 0xdb, 0xde, 0xfd, 0x5e, 0xb7, 0x2a, 0x25,
+        0x91, 0x90, 0x00,
+        17, 0xb4, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+        0xaa, 0xaa, 0x00,
+        20, 0x2d, 0x00, 0x02, 0x04, 0x06, 0x08, 0x0a, 0x0c, 0x0f, 0x00, 0x02, 0x04, 0x06, 0x08, 0x0a,
+        0x0c, 0x0f, 0x00, 0x05, 0x0a, 0x0f, 0, 0x11, WAIT, 10, 0, 0x29};
+
+/* The wait stands for the stock's white frame before the second 11. */
+static const uint8_t code36_init[] = {
+        0, 0x01, CONTRAST | 1, 0x25, 0xc0, 0, 0x11, 0, 0x20, 0, 0x38, 0, 0x13, 1, 0x36, 0x00,
+        1, 0x3a, 0x05, 48, 0x2d, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
+        44, 45, 46, 47, 48, 2, 0x2a, 0x00, 0x7f, 4, 0xb4, 0x03, 0x08, 0x0b, 0x0e,
+        4, 0xb5, 0x03, 0x08, 0x0b, 0x0e, 2, 0xba, 0x07, 0x0d, 2, 0x2b, 0x00, 0x7f, WAIT, 13,
+        0, 0x11, 0, 0x29, CONTRAST | 1, 0x25, 0xc0};
+
+static const uint8_t code37_init[] = {
+        0, 0xd1, 0, 0x94, WAIT, 1, 1, 0x20, 0x0f, 1, 0x82, 0x00, 3, 0xca, 0x00, 0x27, 0x00, 0, 0xa9,
+        1, 0xfb, 0x01, CONTRAST | 2, 0x81, 0x8c, 0x05, 0, 0xa7, 3, 0xbc, 0x02, 0x01, 0x00, 1, 0xbb, 0x02,
+        3, 0xf1, 0xc0, 0x00, 0x00, 3, 0xf7, 0x28, 0x0e, 0x05, 4, 0x8e, 0x00, 0x00, 0x7f, 0x9f,
+        2, 0xf2, 0x0c, 0x16};
+
+static const uint8_t s6b33b2_init[] = {
+        0, 0x2c, 1, 0x02, 0x01, 1, 0x20, 0x0f, 1, 0x26, 0x01, 1, 0x26, 0x09, 1, 0x26, 0x0b, 1, 0x26, 0x0f,
+        1, 0x28, 0x02, 0, 0x2e, 1, 0x45, 0x00, 1, 0x53, 0x00, 1, 0x10, 0x22, 1, 0x40, 0x00, 1, 0x22, 0x22,
+        1, 0x24, 0x22, CONTRAST | 1, 0x2a, 0x06, 1, 0x2b, 0x80, 1, 0x34, 0x10, 1, 0x36, 0x01,
+        1, 0x53, 0x00, 1, 0x55, 0x00};
+
+static bool code29_init(void) {
+	const uint16_t words[] = {0x2c00, 0x0201, 0x1030, 0x2001, 0x2201, 0x2405, 0x260f, 0x2800,
+	        (uint16_t)(0x2a00 | (uint8_t)(0x31 - contrast)), 0x3001, 0x3201, 0x3482, 0x4000, 0x5100};
+	dif_mode(true, 3);
+	GPIO_PIN(RS) = LOW;
+	bool ok = small_words(words, sizeof(words) / sizeof(words[0]));
+	dif_mode(false, 3);
+	return ok;
+}
+
+/* The stocks of codes 37 and 39 turn the display on after the first frame. */
+static bool small_on;
+
+static bool small_init(void) {
+	const struct small_panel *p = small_panel();
+	bool cf75 = fw89_board()->panel == FW89_PANEL_S6B33B2;
+	if (is(0x28))
+		return lh15kah2_init_panel();
+	delay_us(cf75 ? 37000 : is(0x2a) ? 11600 : 4600);
+	GPIO_PIN(PANEL_RESET) = is(0x2a) ? 0x100 : HIGH;
+	delay_us(cf75 ? 11300 : is(0x2a) ? 11200 : 23100);
+	dif_mode(false, p->br);
+	lcd_select(true);
+	small_on = false;
+	switch (p->code) {
+	case 0x29:
+		return code29_init();
+	case 0x2a:
+		return SCRIPT(p, l2f50250_init) && l2f50250_contrast(p) && small_command(p, 0x29, NULL, 0);
+	case 0x2f:
+		return SCRIPT(p, code2f_init);
+	case 0x36:
+		return SCRIPT(p, code36_init);
+	case 0x37:
+		return SCRIPT(p, code37_init);
+	default:
+		return SCRIPT(p, s6b33b2_init);
+	}
+}
+
+static bool small_window(const struct small_panel *p, unsigned x, unsigned y, unsigned w, unsigned h) {
+	const uint8_t columns[] = {(uint8_t)(x + p->column0), (uint8_t)(x + w - 1 + p->column0)};
+	const uint8_t rows[] = {(uint8_t)(y + p->row0), (uint8_t)(y + h - 1 + p->row0)};
+	if (p->rows_first && !small_command(p, p->rows, rows, 2))
+		return false;
+	return small_command(p, p->columns, columns, 2) &&
+	       (p->rows_first || small_command(p, p->rows, rows, 2)) &&
+	       (!p->ram || small_command(p, p->ram, NULL, 0));
+}
+
+static bool small_write(unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *pixels,
+        unsigned stride) {
+	const struct small_panel *p = small_panel();
+	if (!(p ? small_window(p, x, y, w, h) : lh15kah2_window(x, y, w, h)))
+		return false;
+	if (p)
+		dif_mode(true, p->br);
+	GPIO_PIN(RS) = p ? HIGH : LOW;
+	bool ok = true;
+	for (unsigned row = 0; row < h && ok; row++)
+		for (unsigned col = 0; col < w && ok; col++)
+			ok = send_word(pixels[row * stride + col]);
+	if (ok && is(0x37) && !small_on) {
+		static const uint16_t on[] = {0xaf, 0xa7};
+		GPIO_PIN(RS) = LOW;
+		small_on = ok = small_words(on, 2);
+	}
+	if (p)
+		dif_mode(false, p->br);
+	if (ok && is(0x39) && !small_on)
+		small_on = ok = small_command(p, 0x51, NULL, 0);
+	return ok;
+}
+
+/* A phone that matched no board (hal_sgold_generic()): the S1D13732 answers its product code, the
+ * bridge of the 8-bit phones doesn't (doc/hw/sgold-generic.md). Read once, in 16-bit mode, after the
+ * reset. The S65 family has the same chip, wired for the LR38826 path, so a 16-bit board of the same
+ * mobile type is kept; otherwise the Sirius phones are the ones with 16 MiB. */
+#define S1D13732_PRODUCT 0x1c1a /* bits 15-2, without the revision */
 
 static void probe_bridge(bool wide) {
 	uint16_t code = 0;
 	if (!wide)
 		serial_mode(true);
 	bool ok = bridge_read(0, &code);
-	if (!wide)
-		serial_mode(false);
 	hal_log(HAL_LOG_INFO, "generic: bridge register 0000 = %04x%s", code, ok ? "" : " (timeout)");
-	if (ok && code == S1D13732_PRODUCT && !sirius())
-		hal_sgold_generic_bridge(FW89_BRIDGE_S1D13732, true, FW89_PANEL_SSD1286);
+	if (ok && code >> 2 == S1D13732_PRODUCT && !wide) {
+		if (fw89_board()->ram_size >= 16u << 20)
+			hal_sgold_generic_bridge(FW89_BRIDGE_S1D13732, true, FW89_PANEL_SSD1286);
+		else
+			hal_sgold_generic_bridge(FW89_BRIDGE_S1D13716, true, FW89_PANEL_LR38826);
+	}
+	if (!fw89_board()->bridge_wide)
+		serial_mode(false);
+	set_panel(board_code());
 	hal_log(HAL_LOG_INFO, "generic: display %s, %s %s (assumed panel)",
 	        sirius() ? "S1D13732" : fw89_board()->bridge == FW89_BRIDGE_NONE ? "direct" : "S1D13716",
 	        fw89_board()->bridge_wide ? "16-bit" : "8-bit", fw89_board()->panel_name);
@@ -651,6 +894,7 @@ bool hal_sgold_display_init(void) {
 
 static bool bring_up(bool *card) {
 	bool direct = fw89_board()->bridge == FW89_BRIDGE_NONE;
+	set_panel(board_code());
 	if (sirius())
 		GPIO_PIN(AAC_CS) = HIGH;
 	bool wide = fw89_board()->bridge_wide;
@@ -681,8 +925,7 @@ static bool bring_up(bool *card) {
 	if (direct) {
 		/* SK65 serial DIF is wired straight to the panel. */
 		serial_mode(true);
-		delay_us(24000);
-		goto release_lr;
+		goto detect_lr;
 	}
 	serial_mode(wide);
 	if (wide) {
@@ -695,8 +938,10 @@ static bool bring_up(bool *card) {
 	GPIO_PIN(BRIDGE_RESET) = HIGH;
 	GPIO_PIN(PANEL_CS) = HIGH;
 	GPIO_PIN(BRIDGE_CS) = HIGH;
-	if (hal_sgold_generic())
+	if (hal_sgold_generic()) {
 		probe_bridge(wide);
+		wide = fw89_board()->bridge_wide;
+	}
 	if (sirius())
 		return sirius_init();
 	if (wide) {
@@ -708,39 +953,29 @@ static bool bring_up(bool *card) {
 		return false;
 	}
 	GPIO_PIN(PANEL_CS) = LOW;
-	if (small_panel())
+	switch (fw89_board()->panel) {
+	case FW89_PANEL_LH15KAH2:
+	case FW89_PANEL_L2F50250:
+	case FW89_PANEL_S6B33B2:
+		GPIO_PIN(DISP_CS_18) = HIGH;
+		detect_small();
 		return small_init();
-	delay_us(9000);
-	GPIO_PIN(LCD_CS) = 0x300;
-	if (fw89_board()->panel == FW89_PANEL_SSD1286) {
-		delay_us(44000);
-		GPIO_PIN(LCD_CS) = HIGH;
-		return true;
+	case FW89_PANEL_SSD1286:
+		detect_c75();
+		return pcf8882() ? pcf8882_init() : true;
+	default:
+		break;
 	}
-	GPIO_PIN(RS) = LOW;
-	delay_us(19000);
-	unsigned rs_low = cs_level();
-	GPIO_PIN(RS) = HIGH;
-	delay_us(19000);
-	unsigned rs_high = cs_level();
-	GPIO_PIN(DATA) = LOW;
-	delay_us(19000);
-	unsigned data_low = cs_level();
-	GPIO_PIN(DATA) = HIGH;
-	delay_us(19000);
-	unsigned data_high = cs_level();
-	lcd_select(false);
-	GPIO_PIN(DATA) = SERIAL;
-	if (cx70())
-		cx70_detect(rs_low, rs_high, data_low, data_high);
+	delay_us(9000);
+detect_lr:
+	detect_132x176();
 	delay_us(24000);
-release_lr:
 	GPIO_PIN(PANEL_RESET) = HIGH;
 	if (!wide && !direct)
 		serial_mode(true);
 	delay_us(33000);
-	if (cx70_code != CODE_2C)
-		return cx70_code == CODE_26 ? code26_init() : code2d_init();
+	if (!is(0x2c))
+		return is(0x26) ? code26_init() : code2d_init();
 
 	if (!command(0xfdfd) || !command(0xfdfd))
 		return false;
@@ -772,37 +1007,37 @@ static bool panel_off;
 /* What the hardware is set to and can't be read back. */
 #define STATE_WIDE   (1u << 0)
 #define STATE_CARD   (1u << 1)
-#define STATE_S6B_ON (1u << 2)
+#define STATE_ON     (1u << 2) /* a small panel's display-on is sent */
 #define STATE_CODE   4
 
 uint32_t hal_sgold_display_state(void) {
 	return (wide_mode ? STATE_WIDE : 0) | (bridge_up ? STATE_CARD : 0) |
-	       (s6b33b2_on ? STATE_S6B_ON : 0) | cx70_code << STATE_CODE;
+	       (small_on ? STATE_ON : 0) | (uint32_t)hal_sgold_panel()->code << STATE_CODE;
 }
 
 void hal_sgold_display_adopt(uint32_t state) {
 	wide_mode = state & STATE_WIDE;
 	bridge_up = state & STATE_CARD;
-	s6b33b2_on = state & STATE_S6B_ON;
-	cx70_code = state >> STATE_CODE;
+	small_on = state & STATE_ON;
+	set_panel(state >> STATE_CODE);
 	hal_mutex_init(&bridge_mutex);
 	bridge_mutex_ready = true;
 }
 
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride) {
-	unsigned width = fw89_board()->panel_width, height = fw89_board()->panel_height;
+	unsigned width = hal_sgold_panel()->width, height = hal_sgold_panel()->height;
 	if (panel_off || !pixels || x >= width || y >= height || !w || w > width - x || !h ||
 	        h > height - y || stride < w)
 		return false;
-	if (small_panel())
+	if (is(0x28) || small_panel())
 		return small_write(x, y, w, h, pixels, stride);
-	if (cx70_code != CODE_2C)
-		return cx70_write(x, y, w, h, pixels, stride);
+	if (is(0x26) || is(0x2d))
+		return code26_2d_write(x, y, w, h, pixels, stride);
 	if (pcf8882())
-		return panel_byte(false, 0x2a) && panel_byte(true, x) && panel_byte(true, x + w - 1) &&
-		       panel_byte(false, 0x2b) && panel_byte(true, y) && panel_byte(true, y + h - 1) &&
-		       panel_byte(false, 0x2c) && sirius_pixels(pixels, stride, w, h);
+		return pcf8882_write(x, y, w, h, pixels, stride);
+	if (is(0x30))
+		return sirius_lr_window(x, y, w, h) && sirius_pixels(pixels, stride, w, h);
 	if (!window(x, y, w, h))
 		return false;
 	GPIO_PIN(RS) = LOW;
@@ -815,12 +1050,12 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
  * (doc/hw/sgold-s66-peripherals.md "Switch-off"), after a black frame: the panel's off words with
  * their waits, then the panel held in reset. */
 bool hal_sgold_display_off(void) {
-	if (panel_off || fw89_board()->panel != FW89_PANEL_LR38826 ||
+	if (panel_off || !(is(0x2c) || is(0x26) || is(0x2d)) ||
 	        fw89_board()->bridge == FW89_BRIDGE_NONE)
 		return false;
 	static const uint16_t black[WIDTH];
-	if (cx70_code != CODE_2C) {
-		bool done = cx70_write(0, 0, WIDTH, HEIGHT, black, 0) && cx70_off();
+	if (!is(0x2c)) {
+		bool done = code26_2d_write(0, 0, WIDTH, HEIGHT, black, 0) && code26_2d_off();
 		GPIO_PIN(PANEL_RESET) = LOW;
 		panel_off = true;
 		return done;
@@ -927,7 +1162,7 @@ static bool session_start(void) {
 	if (!bridge_up)
 		return false;
 	session_narrow = !wide_mode;
-	if (session_narrow)
+	if (session_narrow || is(0x26))
 		serial_mode(true);
 	GPIO_PIN(LCD_CS) = HIGH;
 	session_disp_cs = GPIO_PIN(DISP_CS_18);
@@ -964,6 +1199,8 @@ void hal_s66_bridge_end(void) {
 	GPIO_PIN(DISP_CS_18) = session_disp_cs;
 	if (session_narrow)
 		serial_mode(false);
+	else if (is(0x26))
+		code26_mode();
 	hal_mutex_unlock(&bridge_mutex);
 }
 

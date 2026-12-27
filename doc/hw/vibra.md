@@ -84,7 +84,8 @@ observations, so they do not by themselves determine whether the payload is usab
 |---|---|
 | EL71, E71, S68 | `0x00040000 / 0x40000` |
 | S75 | `0x00040000 / 0x20000` |
-| S66, S65 | `0x00FE0000 / 0x20000` |
+| S66, S65, SP65, CX65, CX70, M65, C65, C6V, C72, SL65 | `0x00FE0000 / 0x20000` |
+| C75, ME75, CF75, CX75, M75, SK65 | `0x00020000 / 0x20000` |
 
 | Payload offset | Meaning |
 |---|---|

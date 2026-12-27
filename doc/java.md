@@ -879,7 +879,7 @@ share them, wherever they are. `java_data_path()` names those files; uninstallin
 (`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
 stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
 
-Each row leads with the suite's own icon (`apps/apps/icon.c`): the file `MIDlet-Icon` names in the
+Each row leads with the suite's own icon (`sdk/src/jar_icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`
 is dropped, and a name without an exact match is looked up ignoring case. The picture is decoded in
 memory (up to 256 KiB, any format of `fw89/picture.h`) to the one-line row's picture size, 18 px on
@@ -888,7 +888,7 @@ usable icon shows a cup.
 
 Only the rows on screen ask for their icon. A thread below the UI's priority decodes them, newest
 request first. The 96 shown last stay in RAM while the app runs, each until its jar or `.jad`
-changes. There is no cache on flash: a game-sized
+changes. There is no cache on flash (`apps/apps/icon.c`): a game-sized
 jar takes about 20 ms, so writing one would cost more than it saves. `fw89 apps icons` prints each
 jar's time, and `fw89 apps wait` waits for the list and its icons.
 

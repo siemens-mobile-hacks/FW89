@@ -65,6 +65,14 @@ The manifest macros of `fw89/package.h` describe the module:
 - `FW89_UI_APP(name, version, def)`: a UI app; `def` is its `struct fw89_app_def`. While it runs
   it is an app like the built-in ones; installed, it is in the Apps menu with the icon `def` names
   (one of `fw89/icons.h`).
+- `FW89_FILE_EXTENSION("md");` declares a file type for a UI app. Repeat on separate lines
+  for more extensions, or pass `--extension md` to the module builder. Omit the dot. Use
+  1–31 ASCII letters, digits, underscores, plus signs or hyphens, starting with a letter or digit.
+  Files and `fw89_open_file` match the final extension ignoring case and pass the full path to
+  `.open`. The first ready matching app in module name order wins, including hidden apps.
+  Built-in viewers handle unmatched files. `fw89_file_kind` keeps its built-in classification.
+  Program formats and paths in `/app/bin` stay reserved. Files handles theme and icon pack
+  installation separately.
 - `FW89_HIDDEN`: a UI app that only makes sense when another app or a file opens it. The Apps menu
   leaves it out; Settings → Apps lists it.
 - `FW89_LIBRARY(name, version)` with `FW89_EXPORT(function)` for each function or variable it
