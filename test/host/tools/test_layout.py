@@ -319,6 +319,15 @@ class Module(unittest.TestCase):
         second, _ = self.link(files=13)
         self.assertEqual({n: second[n] for n in first}, first)
 
+    def test_a_closed_gap_keeps_the_cache_lines(self):
+        old = {'.text a': (0, 100), '.text gone': (100, 20000), '.text b': (20100, 40),
+               '.text c': (20200, 8), '.text end': (0x5000, 0), '.bss d': (0, 4), '.bss end': (64, 0)}
+        new = layout.close_gaps(old, set(old) - {'.text gone'})
+        self.assertEqual(new, {'.text a': (0, 100), '.text b': (20100 - 0x4000, 40),
+                               '.text c': (20200 - 0x4000, 8), '.text end': (0xf80, 0),
+                               '.bss d': (0, 4), '.bss end': (128, 0)})
+        self.assertEqual(layout.close_gaps(new, new), new)
+
 
 class Order(unittest.TestCase):
     def test_what_changes_often_is_last(self):
