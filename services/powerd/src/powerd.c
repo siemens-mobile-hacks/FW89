@@ -1501,8 +1501,10 @@ static void wind_down(const char *reason, bool restart) {
 	watchdog_beat(P.wdt);
 #ifdef FW89_TELEPHONY
 	/* Before all that takes time or writes: the transmitter is the battery's heaviest load. */
-	if ((!restart || !strcmp(reason, "update")) && telephony_radio_on()) {
-		int ret = telephony_radio_off(policy_detach_ms(&P.bat));
+	const bool radio = telephony_radio_on();
+	/* Also when it is off: a DSP that hung may be starting it again. */
+	int ret = telephony_radio_off(policy_detach_ms(&P.bat));
+	if (radio || ret == -EIO) {
 		say("radio off %d in %u ms", ret, (unsigned int)(now_ms() - told));
 	}
 #endif
