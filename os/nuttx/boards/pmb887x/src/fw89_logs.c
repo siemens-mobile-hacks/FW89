@@ -64,9 +64,8 @@
 #include <hal/cfi.h>
 #include <hal/rtc.h>
 #include <platform/exitlog.h>
-#if !LOGS_SGOLD
 #include <platform/pmic.h>
-#endif
+#include <platform/power.h>
 #endif
 
 #include "fw89_crash.h"
@@ -714,15 +713,9 @@ static void exit_boot(bool data) {
 	struct exitlog_boot b;
 
 	fw89_logs_stamps(&up_ms, &rt_s);
-#if LOGS_SGOLD
-	/* No turn-off reason read on SGOLD yet (doc/sgold-parity.md): no turn-off record. */
-	const bool turnoff_read = false;
-	memset(&turnoff, 0, sizeof(turnoff));
-#else
 	const struct pmic_boot *pb = pmic_boot_info();
 	const bool turnoff_read = pb->turnoff_read;
 	exitlog_turnoff(&turnoff, pmic_turnoff_decode(pb->turnoff), rt_s);
-#endif
 	turnoff.counter = up_ms;
 	const uint32_t mark = rtc_last_mark();
 	char words[EXITLOG_MARK_TEXT];
@@ -731,8 +724,11 @@ static void exit_boot(bool data) {
 		syslog(LOG_WARNING, "logs: the phone went off %s (mark %08lx)\n",
 		        exitlog_mark_text(mark, words, sizeof(words)), (unsigned long)mark);
 	fw89_crash_info(info);
+	/* The PMIC runs on through a restart and keeps the reason of the turn-off before it. */
+	uint32_t reset;
+	const bool went_off = !power_was_reset(&reset);
 	/* A crash that was just copied has said more. */
-	const bool fault = turnoff_read && !copied && exitlog_turnoff_fault(&turnoff);
+	const bool fault = turnoff_read && went_off && !copied && exitlog_turnoff_fault(&turnoff);
 	ret = exitlog_boot_finish(&x.f, &s, info, fault ? &turnoff : NULL, data && o.saved >= 0 ? &store : NULL,
 	        buf, size, &b);
 	free(heap);
@@ -746,7 +742,7 @@ static void exit_boot(bool data) {
 	        "logs: EXIT %u crash%s copied, turn-off %s %s (%d), firmware info %s (%d), %s, "
 	        "%lu bytes free\n",
 	        (unsigned)copied, copied == 1 ? "" : "es", turnoff_read ? turnoff.text : "unknown",
-	        !fault ? "not recorded" : b.turnoff ? "failed" : "recorded", b.turnoff,
+	        !went_off ? "not recorded after a restart" : !fault ? "not recorded" : b.turnoff ? "failed" : "recorded", b.turnoff,
 	        b.info == 0 ? "written" : b.info == 1 ? "unchanged" : "failed", b.info,
 	        b.rewrite < 0 ? "compaction failed" : ways[b.rewrite], (unsigned long)b.free);
 }

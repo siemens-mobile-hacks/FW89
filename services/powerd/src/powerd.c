@@ -41,6 +41,8 @@
 #ifdef FW89_TELEPHONY
 #include "crystal.h"
 #endif
+#include "fakes.h"
+#include "light.h"
 #include "vibration.h"
 #include "io.h"
 #include "power_settings.h"
@@ -58,14 +60,11 @@
 #define WDT_TIMEOUT_MS   10000u
 #define MUSIC_SAVE_MS    8000  /* mediad's queue at switch-off; OFF_LIMIT_MS bounds all of it */
 #define STOP_TIMEOUT     2500 /* audiod's stop at switch-off, a recording's last write in it */
-/* A charger already attached won't generate a new insertion edge after switch-off. */
-#define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define USB_SAVE_MS     180000
 #define SHUTDOWN_UI_MS  1000  /* the UI's shutdown screen, when powerd switches off by itself */
 #define DSP_RETRY_MS    5000u /* the next try to idle a DSP that is in use */
 #define DSP_HELD_MS     60000u /* the same with the screen on, where the user mostly stays */
 #define DSP_FREE_MS     4000u /* the DSP stays ready for the next sound (doc/hw/dsp-boot.md fact 13) */
-#define TEST_CFG        FW89_VAR "/powerd-test.cfg"
 #define CHARGE_LOG_MAX  65536L
 #define CHARGE_LOG_MS   60000u
 
@@ -83,15 +82,13 @@ static struct {
 	uint8_t mode;
 	uint8_t start;
 	enum power_charger charger;
-	int fake_mv;      /* 0: off */
 	struct power_battery_cutoffs cutoffs;
 	int cutoff_said; /* the idle one last logged */
 	struct cutoff_follow follow;
 	bool learned;     /* the cut-offs come from this session's bursts */
 	int save_step;    /* gauge_save_step() at the last save */
 	bool raw_rested;  /* the gauge's last reading was a conversion between transmit bursts */
-	int fake_charger; /* 0: off, else enum power_charger */
-	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
+	struct fakes fake;
 	struct charge chg;
 	struct charge_end end;
 	uint32_t next_charge;
@@ -205,7 +202,7 @@ static void read_cfg(struct policy_cfg *cfg) {
 /* --- Battery -------------------------------------------------------------------------------- */
 
 static enum power_charger charger_now(void) {
-	return P.fake_charger ? (enum power_charger)P.fake_charger : power_charger();
+	return fakes_charger(&P.fake);
 }
 
 static bool charging(void) {
@@ -214,8 +211,8 @@ static bool charging(void) {
 
 static int read_mv(int *raw) {
 	struct power_battery b;
-	if (P.fake_mv) {
-		*raw = P.fake_mv;
+	if (P.fake.mv) {
+		*raw = P.fake.mv;
 		return 0;
 	}
 	int ret = power_battery_read(&b);
@@ -241,12 +238,8 @@ static void power_use(uint32_t now);
 
 static void backlight(bool fresh, uint32_t now);
 
-/* As the stock, the light follows the battery's voltage where the phone's EEPROM says so. */
 static void scale_light(void) {
-	const struct power_light_scale *s = power_light_scale();
-	if (display_backlight_scale(power_light_percent(s->display, P.bat.mv),
-	            power_light_percent(s->keypad, P.bat.mv)) &&
-	        P.pol.screen != POWERD_SCREEN_OFF)
+	if (light_follows(P.bat.mv) && P.pol.screen != POWERD_SCREEN_OFF)
 		backlight(true, now_ms());
 }
 
@@ -307,9 +300,9 @@ static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 
 /* The gauge and its cut-offs for the next start; a faked battery isn't the phone's. */
 static void save_gauge(void) {
-	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && P.learned)
+	if (!fakes_on(&P.fake) && P.learned)
 		powerd_state_save(POWERD_STATE_CUTOFFS, cutoff_pack(P.cutoffs));
-	if (!P.fake_mv && !P.fake_charger && !P.fake_temp && !gauge_seeding(&P.gauge))
+	if (!fakes_on(&P.fake) && !gauge_seeding(&P.gauge))
 		powerd_state_save(POWERD_STATE_GAUGE, gauge_pack(&P.gauge));
 }
 
@@ -339,7 +332,7 @@ static void start_cutoffs(void) {
 static void follow_cutoffs(int dk) {
 	struct cutoff_drop d;
 
-	if (P.fake_mv || dk <= 0 || !cutoff_follow(&P.follow, &P.gauge.prof, &P.cutoffs, dk, &d))
+	if (P.fake.mv || dk <= 0 || !cutoff_follow(&P.follow, &P.gauge.prof, &P.cutoffs, dk, &d))
 		return;
 	P.learned = true;
 	use_cutoffs(P.cutoffs);
@@ -402,9 +395,9 @@ static void sample(uint32_t now) {
 	if (b.charging || (P.raw_rested && raw >= 0))
 		act |= bursts(&b, raw, now);
 #ifdef FW89_TELEPHONY
-	follow_cutoffs(P.fake_temp ? P.fake_temp : dk);
+	follow_cutoffs(P.fake.temp ? P.fake.temp : dk);
 #endif
-	b.fake = P.fake_mv || P.fake_charger || P.fake_temp;
+	b.fake = fakes_on(&P.fake);
 	if (raw >= 0)
 		b.percent = (uint8_t)shown_percent(&b, now);
 	if (raw >= 0 && P.charger == POWER_CHARGER_NONE && !gauge_seeding(&P.gauge)) {
@@ -609,18 +602,6 @@ static void charge_apply(bool changed, bool check) {
 	charge_publish();
 }
 
-static bool read_temperature(int *dk) {
-	if (P.fake_temp) {
-		*dk = P.fake_temp;
-		return P.fake_temp > 0;
-	}
-	struct power_temperature t;
-	if (power_temperature_read(&t) < 0)
-		return false;
-	*dk = t.dk;
-	return true;
-}
-
 static bool channel_open(void) {
 #ifdef FW89_TELEPHONY
 	return telephony_dedicated();
@@ -690,7 +671,7 @@ static void charge_check(uint32_t now) {
 	if (!A.have)
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
-	in.temp_ok = read_temperature(&in.dk);
+	in.temp_ok = fakes_temperature(&P.fake, &in.dk);
 	struct charge was = P.chg;
 	bool changed = charge_tick(&P.chg, &in, now);
 	charge_end_say(&was, charge_end_tick(&P.end, &P.chg, &in.cycle));
@@ -814,13 +795,6 @@ __attribute__((format(printf, 1, 2))) static void charge_log(const char *fmt, ..
 	powerd_charge_log_line(line, CHARGE_LOG_MAX);
 }
 
-static const char *mode_name(int mode) {
-	return mode == POWERD_MODE_CHARGE  ? "charge"
-	       : mode == POWERD_MODE_ALARM ? "alarm"
-	       : mode < 0                  ? "off"
-	                                   : "normal";
-}
-
 /* Once a minute while a charger is in: what the battery does and what the phone draws. */
 static void charge_log_tick(uint32_t now) {
 	if (charger_now() == POWER_CHARGER_NONE || (int32_t)(now - P.next_log) < 0)
@@ -837,7 +811,7 @@ static void charge_log_tick(uint32_t now) {
 	P.log_cpu_valid = true;
 	charge_log("mode=%s charger=%s mv=%u raw=%u percent=%u screen=%s playing=%u cpu=%s "
 	           "charge=%s reason=%s temp=%d%s",
-	        mode_name(P.mode), power_charger_name(P.bat.charger), P.bat.mv, P.bat.raw_mv,
+	        policy_mode_name(P.mode), power_charger_name(P.bat.charger), P.bat.mv, P.bat.raw_mv,
 	        P.bat.percent, policy_screen_name(P.pol.screen), P.playing, cpu,
 	        charge_state_name(P.chg.state), charge_reason_name(P.chg.reason), P.chg.last_dk,
 	        P.bat.fake ? " fake" : "");
@@ -1003,7 +977,7 @@ static void set_mode(uint8_t mode) {
    (charging.md fact 77): the stock reports it at once, so the charge stops and starts again. */
 static void charger_changed(uint32_t now, bool removed) {
 	enum power_charger c = (enum power_charger)charger_settle_events(&P.settle,
-	        removed && !P.fake_charger, charger_now(), now);
+	        removed && !P.fake.charger, charger_now(), now);
 	if (c == P.charger)
 		return;
 	P.charger = c;
@@ -1056,35 +1030,22 @@ static int set_setting(int id, int32_t value, uint32_t now) {
 
 static int fake(int id, int32_t value, uint32_t now) {
 #ifdef FW89_DEBUG
-	if (id == POWERD_FAKE_MV) {
-		if (value != 0 && (value < 2000 || value > 5000))
-			return -ERANGE;
-		P.fake_mv = value;
-		resample(now);
-		return 0;
-	}
-	if (id == POWERD_FAKE_CHARGER) {
-		if (value < 0 || value > POWER_CHARGER_NONE)
-			return -ERANGE;
-		P.fake_charger = value;
-		power_charger_fake(value);
-		charger_changed(now, false);
-		sample(now);
-		return 0;
-	}
-	if (id == POWERD_FAKE_TEMP) {
-		if (value < -1 || value > 4000)
-			return -ERANGE;
-		P.fake_temp = value;
-		return 0;
-	}
 	if (id == POWERD_FAKE_EVENTS) {
 		struct power_charger_event ev = {(uint32_t)value, charger_now()};
 		publish(POWERD_EVT_CHARGER, &ev, sizeof(ev));
 		charge_events_in((uint32_t)value);
 		return 0;
 	}
-	return -ENOENT;
+	int ret = fakes_set(&P.fake, id, value);
+	if (ret < 0)
+		return ret;
+	if (id == POWERD_FAKE_MV) {
+		resample(now);
+	} else if (id == POWERD_FAKE_CHARGER) {
+		charger_changed(now, false);
+		sample(now);
+	}
+	return 0;
 #else
 	(void)id;
 	(void)value;
@@ -1364,7 +1325,7 @@ static void *thread(void *arg) {
 				continue; /* the watchdog's ping */
 			publish(POWERD_EVT_CHARGER, &ev, sizeof(ev));
 			removed |= (ev.events & POWER_CHARGER_EVT_REMOVED) != 0;
-			if (!P.fake_charger)
+			if (!P.fake.charger)
 				charge_events_in(ev.events);
 			P.dsp_armed = true;
 		}
@@ -1381,40 +1342,6 @@ static void *thread(void *arg) {
 	}
 	return NULL;
 }
-
-#ifdef FW89_DEBUG
-/* Debug builds: /data/fw89var/powerd-test.cfg, KEY=VALUE lines: start=charger, mv=N,
-   charger=..., for the start-mode tests. */
-static bool test_cfg(void) {
-	FILE *f = fopen(TEST_CFG, "r");
-	char line[64];
-	bool charger_start = false;
-
-	if (!f)
-		return false;
-	while (fgets(line, sizeof(line), f)) {
-		line[strcspn(line, "\r\n")] = '\0';
-		if (!strcmp(line, "start=charger")) {
-			charger_start = true;
-			P.fake_charger = POWER_CHARGER_CHARGER;
-		} else if (!strcmp(line, "start=charger-removed")) {
-			/* Emulate a latched charger start with no charger at service startup. */
-			charger_start = true;
-			P.fake_charger = POWER_CHARGER_NONE;
-		} else if (!strncmp(line, "mv=", 3)) {
-			P.fake_mv = atoi(line + 3);
-		} else if (!strcmp(line, "charger=charger")) {
-			P.fake_charger = POWER_CHARGER_CHARGER;
-		} else if (!strcmp(line, "charger=usb")) {
-			P.fake_charger = POWER_CHARGER_USB;
-		} else if (line[0] && line[0] != '#') {
-			say("%s: bad line %s", TEST_CFG, line);
-		}
-	}
-	fclose(f);
-	return charger_start;
-}
-#endif
 
 int powerd_start(void) {
 	struct power_battery_profile prof;
@@ -1442,10 +1369,8 @@ int powerd_start(void) {
 	}
 	powerd_io_start(P.bus);
 #ifdef FW89_DEBUG
-	if (test_cfg())
+	if (fakes_cfg(&P.fake))
 		reason = POWER_START_CHARGER;
-	if (P.fake_charger)
-		power_charger_fake(P.fake_charger);
 #endif
 	power_battery_profile(&prof);
 	gauge_init(&P.gauge, &prof);
@@ -1464,7 +1389,7 @@ int powerd_start(void) {
 	charge_present(&P.chg, P.charger, power_charge_supported());
 	P.next_charge = now + CHARGE_TICK_MS;
 	P.charge_ret = power_charge_request(0, NULL);
-	if (unlink(OFFLINE_REQUEST) == 0) {
+	if (unlink(POWERD_OFFLINE_MARK) == 0) {
 		if (!charging())
 			power_off();
 		offline = true;
@@ -1494,7 +1419,7 @@ int powerd_start(void) {
 		say("low at start, median=%d", start_mv);
 	}
 	int mode = policy_start_mode((enum power_start)P.start, present, start_mv, min_mv);
-	say("start mode=%s reason=%s mv=%d", mode_name(mode),
+	say("start mode=%s reason=%s mv=%d", policy_mode_name(mode),
 	        power_start_name((enum power_start)P.start), start_mv);
 	if (charging()) {
 		/* Why the last session ended, as the PMIC recorded it (doc/hw/pmic.md facts 6, 20). */
@@ -1505,7 +1430,7 @@ int powerd_start(void) {
 		        pb->turnoff_read ? (off ? off : "?") : "unread", pb->irq[0], pb->irq[1]);
 	}
 	if (charging())
-		charge_log("start mode=%s reason=%s mv=%d", mode_name(mode),
+		charge_log("start mode=%s reason=%s mv=%d", policy_mode_name(mode),
 		        power_start_name((enum power_start)P.start), start_mv);
 	if (mode == POWERD_MODE_CHARGE)
 		power_charge_only();
@@ -1631,7 +1556,7 @@ void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
 	if (!strcmp(reason, "request") && P.mode == POWERD_MODE_NORMAL &&
 	        P.chg.state != POWERD_CHARGE_FAULT && charging()) {
-		int ret = powerd_leave_mark(OFFLINE_REQUEST);
+		int ret = powerd_leave_mark(POWERD_OFFLINE_MARK);
 		if (ret == 0) {
 			sync();
 			off_limit_last();

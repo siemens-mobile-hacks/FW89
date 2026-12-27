@@ -363,7 +363,7 @@ def expected(title, first, text, own, other):
     if title == 'uplink access' and ' | '.join(x for x in text.split(' | ') if x != 'A') in {
             ' | '.join(x for x in o.split(' | ') if x != 'A') for o in other}:
         return 'FW89 puts a timing advance of 0 around the access burst'
-    if title == 'other' and not first and text == 'C2e6c <04>+RXCLR | C2e6e RXOFF':
+    if title == 'other' and not first and re.fullmatch(r'C2e6c <(04|0048B2)>\+RXCLR \| C2e6e RXOFF', text):
         return "the end of a neighbour's search in a call's idle frame, the first search's; no neighbour for the stock"
     if title == 'ramps' and first and uncorrected(text, other):
         return "the stock's burst after setting the power level: without the channel's correction"

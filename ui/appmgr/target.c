@@ -44,6 +44,7 @@ static const struct {
         {{"sound/equalizer", "settings.equalizer", FW89_ICON_EQUALIZER, NULL, NULL}, INSTALLED},
         {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, ALWAYS},
         {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
+        {{"display/switcher", "ui.running_apps", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
         {{"display/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
         {{"display/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"display/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
@@ -57,6 +58,7 @@ static const struct {
         {{"language", "settings.language", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language/dictionary", "t9.dictionary", FW89_ICON_BOOK_OPEN, NULL, NULL}, INSTALLED},
         {{"lock", "settings.keypad_lock", FW89_ICON_LOCK_SIMPLE, NULL, NULL}, INSTALLED},
+        {{"keys", "keys.name", FW89_ICON_KEY_PRESS, NULL, NULL}, ALWAYS},
         {{"shortcuts", "shortcuts.name", FW89_ICON_KEYBOARD, "shortcuts", NULL}, ALWAYS},
 #if UI_HAS_GSM
         {{"shortcuts/speed", "speeddial.name", FW89_ICON_DEVICE_MOBILE, "shortcuts", "speed"}, ALWAYS},
@@ -151,7 +153,8 @@ static void copy(char *out, size_t len, const char *s) {
 }
 
 const char *fw89_app_menu_name(const struct fw89_app_def *def) {
-	return ui_tr(!strcmp(def->id, "music")   ? "ui.mediaplayer"
+	return ui_tr(!strcmp(def->id, "phonemenu") ? "ui.phone_menu"
+	             : !strcmp(def->id, "music") ? "ui.mediaplayer"
 	             : !strcmp(def->id, "files") ? "ui.explorer"
 	                                         : def->name);
 }
@@ -220,7 +223,8 @@ bool fw89_target_app_at(unsigned index, struct fw89_target *out) {
 	const char *id = NULL;
 	for (unsigned i = 0; !id && (def = ui_image_app_at(i)); i++) {
 		bool there = def->create != ui_package_create || fw89_store_has(def->id);
-		if ((!def->menu_hidden || !strcmp(def->id, "about")) && there && index-- == 0)
+		bool listed = !def->menu_hidden || !strcmp(def->id, "about") || !strcmp(def->id, "phonemenu");
+		if (listed && there && index-- == 0)
 			id = def->id;
 	}
 	for (int i = 0; !id && !fw89_store_item(i, &it); i++)

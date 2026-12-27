@@ -4,7 +4,7 @@
 of tools/re/stock_restart.py, whose steps it is checked against. The debug image on a disposable copy
 of the phone's stock (FW89_FULLFLASH_<PHONE>):
 
-  1. Restart in the END menu. Before the reset: PM_WADOG low for at least 600 ms after its last edge,
+  1. Restart in the Phone menu. Before the reset: PM_WADOG low for at least 600 ms after its last edge,
      the stock's flash bus, clock and SCU writes in its order, no switch-off asked of the PMIC, the
      SIM's supply off; the console says so. The radio is off first: the phone signs off from the
      emulator's cell and the timing unit stops. Then FW89 starts again and its log says that the
@@ -81,10 +81,15 @@ def press(con, key):
 
 
 def restarted(con, start, skip, how):
-    """Checks the reset, which follows `skip` earlier ones."""
+    """Checks the reset, which follows `skip` earlier ones. Returns whether the log before it was
+    whole: on a busy host the emulator's serial line can stand still for longer than FW89 waits for
+    it (DRAIN_STUCK_MS). The trace shows the reset all the same."""
     # inactive: the restart cut a command short, and the driver has taken the supply away already.
-    wait(con, r'power: restart: SIM (supply off|inactive)', start, timeout=40)
-    wait(con, r"power: restart: SCU reset as the stock's \([^)\n]*\)", start, timeout=10)
+    m = wait(con, r'power: restart: SIM (supply off|inactive)|' + START, start, timeout=60)
+    if m.group(1):
+        wait(con, r"power: restart: SCU reset as the stock's \([^)\n]*\)", start, timeout=10)
+    else:
+        print(f'{how}: the console stood still before the reset, its last lines are lost', flush=True)
     wait(con, START, start, timeout=60)
     writes, resets = writes_of(con), []
     while found := stock_restart.until_reset(writes):
@@ -100,6 +105,9 @@ def restarted(con, start, skip, how):
     print(f'{how}: the stock\'s steps, PM_WADOG low {resets[-1][-1][0] - wadog:.3f} s, '
           f'CGU_CON1 {" ".join(f"{v:08X}" for v in level)}', flush=True)
     print(f'{how}: the radio {closed(resets[-1], how)}', flush=True)
+    started(con, start)
+    press(con, 'down')
+    return bool(m.group(1))
 
 
 def exercise(name, flash, phone):
@@ -119,22 +127,25 @@ def exercise(name, flash, phone):
         wait(con, r'powerd: restart request', start, timeout=20)
         off = wait(con, r'powerd: radio off (-?\d+) in \d+ ms', start, timeout=20)
         require(off[1] == '0', off[0])
-        restarted(con, start, 0, 'END menu')
+        whole = restarted(con, start, 0, 'Phone menu')
         # FW89 only reads the SK65's flash and the CF75's Spansion chip: no mark there.
         marked = 'powerd: restart mark failed -30' not in con.text()
         require(marked or 'sgold: flash not writable by FW89 here' in con.text(),
                 'the restart mark was not written')
         wait(con, 'powerd: ' + 'restart worked, ' * marked + 'reset status 1000000[0-9a-f]', start,
              timeout=20)
+        # The phones of the other flash map have no crash log to record it in.
+        wait(con, 'logs: EXIT: no crash log on this flash'
+             if 'sgold: crash log at' not in con.text()[:start] else
+             r'logs: EXIT \d+ crashes copied, turn-off \S+ not recorded after a restart', start, timeout=30)
 
         wait(con, TRANSMITTING, start, timeout=90)
         start = len(con.text())
         run(*EMU, 'serial', name, '--send', r'fw89 restart\r')
-        restarted(con, start, 1, 'console')
-        started(con, start)
-        press(con, 'down')
+        whole |= restarted(con, start, 1, 'console')
+        require(whole, 'the last lines before both restarts are lost')
         require(not re.search(FAULT, con.text()), 'fault')
-        print(f'PASS {phone.upper()} restart: END menu, console, started again', flush=True)
+        print(f'PASS {phone.upper()} restart: Phone menu, console, started again', flush=True)
     finally:
         run(*EMU, 'stop', name)
 

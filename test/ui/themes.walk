@@ -43,7 +43,10 @@ key soft_right
 expect settings/display
 shot mint-display
 key soft_right
-key 9
+key 9                        # Processor, then Reset settings below it
+key soft_right
+key down
+key center
 expect settings/settings+dialog
 shot mint-dialog
 key soft_right

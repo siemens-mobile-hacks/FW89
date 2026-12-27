@@ -16,6 +16,30 @@ _EELITE = {0xA0FE0000: ('s66', 's65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'c6v
 R65_BATTERY = {board: {'block': 67, 'size': 20, 'eelite': base, 'pmic_i2c': 0x31}
                for base, boards in _EELITE.items() for board in boards}
 
+# The stocks' voltages in mV for 100, 95 ... 10, 9 ... 0 % (tools/re/stock_battery.py,
+# doc/hw/sgold-board-facts.md fact 28). The stock stretches them down to the phone's idle cut-off;
+# FW89 takes the one of the S66's trace (doc/hw/sgold-s66-power.md).
+_LEVELS_S66 = (4150, 4103, 4056, 4028, 4000, 3970, 3940, 3917, 3895, 3877, 3859, 3846, 3833, 3823, 3813,
+               3801, 3790, 3771, 3752, 3741, 3730, 3720, 3710, 3700, 3690, 3680, 3670, 3660, 3650)
+R65_LEVELS = {**dict.fromkeys(R65_BATTERY, _LEVELS_S66),
+              'me75': (4189, 4106, 4062, 4013, 3955, 3923, 3886, 3872, 3816, 3794, 3789, 3774, 3735, 3725, 3733,
+                       3711, 3691, 3672, 3638, 3623, 3628, 3628, 3623, 3613, 3603, 3574, 3545, 3491, 3423)}
+_IDLE_CUTOFF_MV = 3550
+
+
+def level_mv(board):
+    """The voltages below which FW89 shows 100, 95 ... 0 %; None for the S66's, the code's own."""
+    ref = R65_LEVELS[board]
+    top, span = ref[0], ref[0] - ref[-1]
+    return None if ref == _LEVELS_S66 else [
+        top - (top - _IDLE_CUTOFF_MV) * ((top - mv) * 100 // span) // 100 for mv in ref]
+
+
+# How long the light is off on the main screen before the stock reduces the panel, in its ticks of
+# 4.615 ms (tools/re/stock_panel_rest.py, doc/hw/sgold-small-panels.md).
+R65_PANEL_REST_TICKS = {**dict.fromkeys(R65_BATTERY, 6500), **dict.fromkeys(('c65', 'c6v', 'sl65'), 0)}
+
+
 # Side keys the bsp names otherwise than the stock: its codes 15 and 14 at these places are the S75's
 # play and camera keys (tools/re/stock_keypad.py, doc/hw/sgold-board-facts.md facts 13-14).
 R65_SIDE_KEYS = {board: {(3, 10): 'PLAY_PAUSE', (4, 10): 'CAMERA'} for board in ('cx75', 'm75', 'cf75')}

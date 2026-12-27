@@ -63,7 +63,21 @@ void hal_pmic_wdt_force_off(bool guard) {
 
 #define OFF "flash drain serve unserved charge pcm dsp supplies dark display gate alarm mark pmic force "
 
+static bool restarted;
+uint32_t hal_reset_status(void) {
+	return 0x12;
+}
+
+bool hal_was_restarted(void) {
+	return restarted;
+}
+
 int main(void) {
+	uint32_t status;
+
+	CHECK(!power_was_reset(&status) && status == 0x12);
+	restarted = true;
+	CHECK(power_was_reset(&status));
 	CHECK_STR(run(power_off), OFF);
 	CHECK(guarded);
 	pmic_result = -EIO;

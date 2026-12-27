@@ -492,6 +492,15 @@ public class Display {
 	/* The thread of the event loop, which alone tells the screens of a change. */
 	private Thread loop = Thread.currentThread();
 
+	/* A startApp that polls isShown() cannot return to the event loop to
+	   deliver showNotify first. Only that thread can see a pending first
+	   screen, and only when no previous screen is still shown. */
+	boolean firstScreen(Displayable d) {
+		synchronized (lock) {
+			return front && toShow == d && toHide == null && loop == Thread.currentThread();
+		}
+	}
+
 	/* Tells the screens of a change: the one hidden, the one shown, a new size. */
 	private void notifyScreens() {
 		Displayable hide, show;

@@ -18,7 +18,8 @@ static uint16_t shared[64];
 static uint32_t flags, now_us;
 static bool answers = true, sound;
 static uint16_t error; /* added to the answer */
-static unsigned int signals, hangs, boots;
+static bool unused = true;
+static unsigned int signals, hangs, boots, wakes;
 static enum dsp_restart_reason hang_reason;
 
 uint16_t hal_dsp_shared_get(unsigned int w) {
@@ -62,8 +63,8 @@ void hal_irq_restore(hal_irqstate_t s) {
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	(void)level, (void)fmt;
 }
-/* The DSP's restart: platform/dsp/sgold_dsp.c. */
-int dsp_init(void) {
+/* platform/dsp/sgold_dsp.c: its clock and its restart are test_sgold_hang.c's. */
+int dsp_power_hold(void) {
 	if (dsp_hang.hung) {
 		boots++;
 		flags = 0;
@@ -73,15 +74,15 @@ int dsp_init(void) {
 }
 void dsp_hang_log(void) {
 }
-static bool recording;
-bool sgold_ima_running(void) {
-	return sound;
+bool dsp_l1_alone(void) {
+	return !sound;
 }
-bool sgold_mic_running(void) {
-	return recording;
+void dsp_l1_rest(bool rest) {
+	CHECK(!rest);
+	wakes++;
 }
-bool dsp_midi_running(void) {
-	return false;
+bool sgold_dsp_unused(void) {
+	return unused;
 }
 
 static void on_restart(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
@@ -110,12 +111,23 @@ int main(void) {
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
 	CHECK_INT(signals, 0);
 	sound = false;
-	recording = true;
-	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
-	CHECK_INT(signals, 0);
-	recording = false;
 	CHECK_INT(dsp_l1_command(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
 	CHECK_INT(signals, 1);
+
+	/* The stop's, unless layer 1 has woken up. */
+	CHECK_INT(sgold_l1_idle(), 0);
+	unused = false;
+	CHECK_INT(sgold_l1_idle(), -EBUSY);
+	CHECK_INT(signals, 2);
+	unused = true;
+	CHECK(!dsp_irq_pending(DSP_PIPE_RESERVED));
+
+	/* Every command but the interrupt's IDLE wakes the DSP. */
+	wakes = 0;
+	CHECK_INT(dsp_irq_send(DSP_PIPE_RESERVED, DSP_CMD_IDLE, NULL, 0), 0);
+	CHECK_INT(wakes, 0);
+	CHECK_INT(dsp_irq_send(DSP_PIPE_RESERVED, 13, NULL, 0), 0);
+	CHECK_INT(wakes, 1);
 
 	/* The interrupt's: one at a time, the answer later. */
 	answers = false;

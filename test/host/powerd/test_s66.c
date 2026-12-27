@@ -47,6 +47,8 @@ uint32_t hal_stm_us(void) {
 static int log_lines, warnings;
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	if (strstr(fmt, "light by battery voltage"))
+		return;
 	assert(strstr(fmt, "adc offset"));
 	log_lines++;
 	warnings += level == HAL_LOG_WARN;
@@ -80,7 +82,14 @@ void vibra_load(const uint8_t *region, uint32_t size) {
 }
 
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *out) {
-	assert((uintptr_t)region == 0xa0fe0000 && size == 0x20000 && id == 67);
+	/* The clean M65v58 dump's shape: only the keypad and the third light follow the battery. */
+	static const uint8_t light[20] = {100, 100, 100, 100, 100, 100, 60, 44, 33, 26, 100, 60, 44, 33, 26,
+	        100, 100, 100, 100, 100};
+	assert((uintptr_t)region == 0xa0fe0000 && size == 0x20000 && (id == 67 || id == 0x8D));
+	if (id == 0x8D) {
+		*out = (struct eelite_block){.data = light, .size = sizeof(light)};
+		return 0;
+	}
 	*out = (struct eelite_block){.data = block, .size = sizeof(block)};
 	return failure;
 }
@@ -116,8 +125,8 @@ static void test_offset(void) {
 	/* 4200 mV at the worst offset the stock corrects: 87 mV too low without it. */
 	assert(read_off(-30, 3588) == 4202);
 	/* The level, the alert and the switch-off come from the same reading. */
-	assert(s66_percent(read_off(-30, 3383)) == 5 && s66_percent(read_off(0, 3383)) == 5);
-	assert(s66_percent(read_off(-30, 3455)) == 55 && s66_percent(read_off(10, 3455)) >= 55);
+	assert(sgold_percent(read_off(-30, 3383)) == 5 && sgold_percent(read_off(0, 3383)) == 5);
+	assert(sgold_percent(read_off(-30, 3455)) == 55 && sgold_percent(read_off(10, 3455)) >= 55);
 
 	/* The charging tick's samples get it too. */
 	assert(read_off(-30, 3455) == 3814);
@@ -163,6 +172,10 @@ int main(void) {
 	put(12, 1000); /* the board temperature's gain and offset */
 	put(14, 0);
 	assert(power_init() == 0);
+	const struct power_light_scale *s = power_light_scale();
+	assert(power_light_percent(s->display, 3700) == 100);
+	assert(power_light_percent(s->keypad, 3500) == 100 && power_light_percent(s->keypad, 3700) == 80);
+	assert(power_light_percent(s->keypad, 3900) == 60 && power_light_percent(s->keypad, 5200) == 26);
 	/* Simulate a busy bank on subsequent powerd startup and samples. */
 	put(4, 0);
 	failure = -EIO;
@@ -184,11 +197,25 @@ int main(void) {
 		adc = cases[i].code;
 		assert(power_battery_read(&bat) == 0);
 		assert(bat.calibrated && bat.normal == adc && bat.mv == cases[i].mv);
-		assert(s66_percent(bat.mv) == cases[i].pct);
+		assert(sgold_percent(bat.mv) == cases[i].pct);
 	}
-	assert(s66_percent(3550) == 1 && s66_percent(3676) == 15 && s66_percent(4096) == 100);
+	/* As SGOLD2's line, for `fw89 power-info`: the same millivolts to the gain's rounding. */
+	struct power_calibration line;
+	power_calibration_get(&line);
+	assert(line.found && line.version == 0 && line.gain == 2921 && line.offset == 6280);
+	assert(sgold_percent(3550) == 1 && sgold_percent(3676) == 15 && sgold_percent(4096) == 100);
 	for (int mv = 2000; mv < 5000; mv++)
-		assert(s66_percent(mv) <= s66_percent(mv + 1) && s66_percent(mv + 1) <= 100);
+		assert(sgold_percent(mv) <= sgold_percent(mv + 1) && sgold_percent(mv + 1) <= 100);
+	/* The ME75's voltages (tools/boardgen/r65_stock.py), which rise once on the way down. */
+	static const uint16_t me75[SGOLD_LEVELS] = {4189, 4126, 4087, 4049, 3998, 3972, 3940, 3928, 3883,
+	        3864, 3857, 3844, 3812, 3806, 3812, 3793, 3774, 3761, 3736, 3723, 3723, 3723, 3723, 3710,
+	        3704, 3678, 3653, 3608, 3550};
+	sgold_gauge_use(me75);
+	assert(sgold_percent(4126) == 100 && sgold_percent(4125) == 95 && sgold_percent(3800) == 30);
+	assert(sgold_percent(3812) == 45 && sgold_percent(3811) == 30 && sgold_percent(3807) == 30);
+	assert(sgold_percent(3722) == 6 && sgold_percent(3600) == 1 && sgold_percent(3549) == 0);
+	sgold_gauge_use(NULL);
+	assert(sgold_percent(3800) == 50);
 	assert(log_lines == 1);
 	test_offset();
 	/* The tick's samples through the same calibration; a failed or absurd conversion is -1. */

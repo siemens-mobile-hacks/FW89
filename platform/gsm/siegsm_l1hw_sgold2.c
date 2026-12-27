@@ -142,6 +142,11 @@ bool l1hw_dsp_idle_ok(void) {
 	return dsp_l1_alone();
 }
 
+/* The clock stays on while layer 1 holds the DSP; the sleep between paging blocks gates it. */
+void l1hw_dsp_rest(bool rest) {
+	(void)rest;
+}
+
 void l1hw_dsp_xram_claim(void) {
 	dsp_xram_claim();
 }

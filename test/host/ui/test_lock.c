@@ -35,7 +35,7 @@ static const struct {
         {"right soft", FW89_ROLE_SOFT_RIGHT, 100, FW89_KEY_PRESS, {{H, H, P, P}, {H, S, P, P}}},
         {"up", FW89_ROLE_UP, 100, FW89_KEY_PRESS, {{H, H, P, P}, {H, H, P, P}}},
         {"end", FW89_ROLE_END, 100, FW89_KEY_PRESS, {{H, H, P, P}, {A, A, P, P}}},
-        {"end held", FW89_ROLE_END, 100, FW89_KEY_LONG, {{P, P, P, P}, {P, P, P, P}}},
+        {"end held", FW89_ROLE_END, 100, FW89_KEY_LONG, {{D, D, D, P}, {D, D, D, P}}},
         {"send", FW89_ROLE_SEND, 100, FW89_KEY_PRESS, {{H, H, P, P}, {H, H, P, P}}},
         {"switcher", FW89_ROLE_APP_SWITCHER, 100, FW89_KEY_PRESS, {{H, H, P, P}, {H, H, P, P}}},
         {"camera", FW89_ROLE_CAMERA, 100, FW89_KEY_PRESS, {{H, H, P, P}, {H, H, P, P}}},
@@ -72,6 +72,8 @@ int main(void) {
 	                                     .role = FW89_ROLE_VOLUME_UP}), P);
 	CHECK_INT(ui_lock_key(&away, &(struct fw89_key){.type = FW89_KEY_PRESS,
 	                                     .role = FW89_ROLE_CAMERA}), H);
+	CHECK_INT(ui_lock_key(&away, &(struct fw89_key){.type = FW89_KEY_PRESS,
+	                                     .role = FW89_ROLE_PLAY_PAUSE}), H);
 
 	for (int idle = 0; idle < 2; idle++) {
 		CHECK(!ui_lock_on_close(FW89_SLIDER_LOCK_NEVER, idle));

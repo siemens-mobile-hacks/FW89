@@ -26,7 +26,8 @@ from bsp import BoardError, load_board, cfi_geometry, chip_select, cpu_gpios, fl
 from r65_display import R65_DISPLAY  # noqa: E402
 from r65_stock import (R65_AUDIO_SCALE, R65_BATTERY, R65_CARD_SLOT, R65_CHARGE,  # noqa: E402
                        R65_CHARGE_ENABLED, R65_DSP_STREAM, R65_EEFULL, R65_HD155165, R65_MICROPHONE,
-                       R65_SIDE_KEYS, R65_SIMB_ON, R65_SLIDER, R65_SPEAKER, R65_SPEAKER_DSP, R65_VRF3_PIN,
+                       R65_PANEL_REST_TICKS, R65_SIDE_KEYS, R65_SIMB_ON, R65_SLIDER, R65_SPEAKER,
+                       R65_SPEAKER_DSP, R65_VRF3_PIN, level_mv,
                        microphone_filter, speaker_filter)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -283,6 +284,8 @@ def r65_board(name):
     b.mic, b.mic_filter = R65_MICROPHONE[name], microphone_filter(name)
     b.audio_scale = R65_AUDIO_SCALE[name]
     b.dsp = {'sha256': [R65_DSP_STREAM[name]]}
+    b.level_mv = level_mv(name)
+    b.panel_rest_ms = R65_PANEL_REST_TICKS[name] * 4615 // 1000
     b.eelite, b.eefull = R65_BATTERY[name]['eelite'], R65_EEFULL[name]
     b.rf_hd155165 = name in R65_HD155165
     b.pmic_simb_on = name in R65_SIMB_ON

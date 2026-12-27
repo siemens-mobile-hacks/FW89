@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include <audiod/service.h>
+#include <platform/accessory.h>
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
@@ -18,6 +19,7 @@
 
 #include "player.h"
 #include "report.h"
+#include "tones.h"
 
 #define BLOCKS 60u
 
@@ -52,7 +54,8 @@ static unsigned int midi_q15;
 int sgold_midi_gain(uint16_t q15) { midi_q15 = q15; return 0; }
 int sgold_key_click(void) { return 0; }
 int dsp_midi_bank(struct dsp_midi_bank *bank) { (void)bank; return -1; }
-int dsp_midi_start(enum audio_output o, unsigned int step, const uint16_t *f) { (void)o, (void)step, (void)f; return 0; }
+static enum audio_output midi_to;
+int dsp_midi_start(enum audio_output o, unsigned int step, const uint16_t *f) { (void)step, (void)f; midi_to = o; return 0; }
 int dsp_midi_write(const uint16_t *f) { (void)f; return 0; }
 int dsp_midi_stop(void) { return 0; }
 void cpu_request(enum cpu_client client, enum cpu_level level) { (void)client, (void)level; }
@@ -61,6 +64,10 @@ static struct audio_call call;
 static int call_ret;
 int audio_route_call(const struct audio_call *c) { call = *c; return call_ret; }
 unsigned int audio_route_call_default(void) { return 3; }
+
+int tones_play(void *ctx, const struct player_tone *t) { (void)ctx, (void)t; return 0; }
+bool tones_active(void *ctx) { (void)ctx; return false; }
+int tones_stock(unsigned int n, const uint8_t **d, size_t *s) { (void)n, (void)d, (void)s; return -ENOENT; }
 
 static bool has_speaker = true;
 bool sgold_audio_has_speaker(void) { return has_speaker; }
@@ -71,33 +78,86 @@ unsigned int sgold_audio_steps(const uint8_t **codes) {
 	*codes = gain;
 	return 4;
 }
+static const uint8_t headset_gain[] = {0xa8, 0xa2, 0x9c};
+static unsigned int headset_steps = 3;
+unsigned int sgold_headset_steps(const uint8_t **codes) {
+	*codes = headset_gain;
+	return headset_steps;
+}
+static enum audio_output wire;
+static bool ringing;
+void sgold_audio_output(enum audio_output output, bool rings) {
+	wire = output;
+	ringing = rings;
+}
+static enum accessory_kind plugged;
+static enum accessory_headset_type plugged_type;
+static enum accessory_headset plugged_now;
+static enum audio_headset route_type = AUDIO_HEADSET_STEREO;
+enum accessory_kind accessory_detect(void) { return plugged; }
+enum accessory_headset_type accessory_headset_type(void) { return plugged_type; }
+enum accessory_headset accessory_headset(void) { return plugged_now; }
+void audio_route_headset(enum audio_headset which) { route_type = which; }
+
 int sgold_audio_step(unsigned int step) {
-	assert(step < 4);
+	assert(step < (wire == AUDIO_HEADSET ? 3 : 4));
 	amplifier = step;
 	return 0;
 }
 
 /* The amplifier's and the digital gain together fall evenly over the volume's levels, and only the
  * top level is the amplifier's loudest without a digital gain. */
-static void test_volume(const struct audiod_config *cfg) {
+static void test_volume(const struct audiod_config *cfg, unsigned int output) {
 	const struct player_out_ops *out = cfg->out;
+	const uint8_t *codes = output == AUDIOD_OUT_HEADSET ? headset_gain : gain;
+	const unsigned int top = output == AUDIOD_OUT_HEADSET ? 2 : 3;
 	double last = 1;
+
+	assert(!out->start(cfg->out_ctx, 16000, output, 9) && amplifier == 0);
 
 	for (unsigned int level = 20; level; level--) {
 		struct audiod_volume v;
-		audiod_volume_map(cfg->step_db10[AUDIOD_OUT_SPEAKER], level, &v);
+		audiod_volume_map(cfg->step_db10[output], level, &v);
 		assert(!out->volume(cfg->out_ctx, v.step));
 		midi_q15 = 0;
-		assert(!out->midi_gain(cfg->out_ctx, v.step, v.gain));
-		double db = 20 * log10(midi_q15 / 32768.) - 1.5 * (gain[amplifier] - gain[3]);
+		assert(!out->midi_gain(cfg->out_ctx, output, v.step, v.gain));
+		double db = 20 * log10(midi_q15 / 32768.) - 1.5 * (codes[amplifier] - codes[top]);
 		assert(fabs(db + 48.2 * (20 - level) / 19) < .3 && db < last);
-		assert(level < 20 || (amplifier == 3 && midi_q15 == 32768));
+		assert(level < 20 || (amplifier == top && midi_q15 == 32768));
 		/* The amplifier does what it can: less than a step is left while it isn't at its quietest. */
-		assert(!amplifier || midi_q15 > 16384 * .99);
+		assert(!amplifier || midi_q15 > 32768 * pow(10, -1.5 * (codes[0] - codes[1]) / 20) * .99);
 		last = db;
 	}
-	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER, 14) && amplifier == 1);
-	assert(!out->midi_start(cfg->out_ctx, AUDIOD_OUT_SPEAKER, 9, NULL) && amplifier == 0);
+	assert(!out->start(cfg->out_ctx, 16000, output, 14) && amplifier == top - 2);
+	assert(!out->midi_start(cfg->out_ctx, output, 9, NULL) && amplifier == 0);
+	const enum audio_output want = output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
+	assert(wire == want && midi_to == want);
+}
+
+/* What is plugged in, its button, and the fade-in of what rings. */
+static void test_headset(const struct audiod_config *cfg) {
+	const struct player_out_ops *out = cfg->out;
+
+	assert(cfg->accessory(NULL) == AUDIOD_OUT_SPEAKER);
+	plugged = ACCESSORY_OTHER;
+	assert(cfg->accessory(NULL) == AUDIOD_OUT_SPEAKER && route_type == AUDIO_HEADSET_STEREO);
+	plugged = ACCESSORY_HEADSET;
+	plugged_type = ACCESSORY_MONO_HEADSET;
+	assert(cfg->accessory(NULL) == AUDIOD_OUT_HEADSET && route_type == AUDIO_HEADSET_MONO);
+	plugged_type = ACCESSORY_STEREO_HEADSET;
+	assert(cfg->accessory(NULL) == AUDIOD_OUT_HEADSET && route_type == AUDIO_HEADSET_STEREO);
+	assert(cfg->headset(NULL) == AUDIOD_HEADSET_GONE);
+	plugged_now = ACCESSORY_HEADSET_IN;
+	assert(cfg->headset(NULL) == AUDIOD_HEADSET_IN);
+	plugged_now = ACCESSORY_HEADSET_PRESSED;
+	assert(cfg->headset(NULL) == AUDIOD_HEADSET_PRESSED);
+
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_HEADSET, 9) && !ringing);
+	out->ringing(cfg->out_ctx, true);
+	assert(!out->start(cfg->out_ctx, 16000, AUDIOD_OUT_HEADSET, 9) && ringing);
+	out->ringing(cfg->out_ctx, false);
+	assert(!out->midi_start(cfg->out_ctx, AUDIOD_OUT_HEADSET, 9, NULL) && !ringing);
+	assert(out->start(cfg->out_ctx, 16000, AUDIOD_OUT_EARPIECE, 9) == -ENOTSUP);
 }
 
 /* A video's sound waits in a short queue; each report covers the time since the one before, and good
@@ -158,9 +218,10 @@ int dsp_check(void) {
 	hung = false;
 	return 0;
 }
+static enum audio_output mic;
 int dsp_mic_start(unsigned int rate, enum audio_output input) {
 	const int err = rate == DSP_MIC_AMR ? amr_start : pcm_start;
-	(void)input;
+	mic = input;
 	assert(!recording);
 	recording = err ? 0 : rate;
 	return err;
@@ -314,8 +375,13 @@ static void test_capture(const struct audiod_config *cfg) {
 			assert(!out->capture_stop(cfg->out_ctx) && !recording);
 		}
 	}
+	/* The headset's, also when the AMR recorder takes over. */
+	pcm_start = -EADDRINUSE;
+	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_HEADSET) && mic == AUDIO_HEADSET);
+	assert(recording == DSP_MIC_AMR && !out->capture_stop(cfg->out_ctx));
+	pcm_start = 0;
 	/* Neither recorder. */
-	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER));
+	assert(!out->capture_start(cfg->out_ctx, 8000, AUDIOD_OUT_SPEAKER) && mic == AUDIO_SPEAKER);
 	amr_start = -EIO;
 	for (int i = 0; i < 4; i++)
 		assert(out->capture_read(cfg->out_ctx, pcm, 160, &t, 100) == (i < 3 ? -ETIMEDOUT : -EIO));
@@ -375,8 +441,11 @@ int main(void) {
 
 	assert(!audiod_platform_config(&cfg));
 	const struct player_out_ops *out = cfg.out;
-	test_volume(&cfg);
+	test_volume(&cfg, AUDIOD_OUT_SPEAKER);
+	test_volume(&cfg, AUDIOD_OUT_HEADSET);
+	test_headset(&cfg);
 	test_report(&cfg);
+	test_voice(&cfg);
 	test_capture(&cfg);
 	test_voice(&cfg);
 	test_measure(&cfg);
@@ -408,6 +477,10 @@ int main(void) {
 
 	has_speaker = false; /* a phone no board matches */
 	assert(out->start(cfg.out_ctx, 16000, AUDIOD_OUT_SPEAKER, AUDIOD_STEPS) == -ENODEV);
+	headset_steps = 0; /* and no routing script */
+	assert(!audiod_platform_config(&cfg));
+	assert(out->start(cfg.out_ctx, 16000, AUDIOD_OUT_HEADSET, AUDIOD_STEPS) == -ENODEV);
+	assert(out->midi_start(cfg.out_ctx, AUDIOD_OUT_HEADSET, AUDIOD_STEPS, NULL) == -ENODEV);
 	puts("PASS");
 	return 0;
 }

@@ -60,6 +60,8 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/sdk/call_log.c
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/appmgr/target.c
+	${FW89_UI_DIR}/appmgr/keys.c
+	${FW89_UI_DIR}/appmgr/switcher.c
 	${FW89_UI_DIR}/sdk/speed.c
 	${FW89_UI_DIR}/sdk/sim_info.c
 	${FW89_UI_DIR}/sdk/menu_store.c

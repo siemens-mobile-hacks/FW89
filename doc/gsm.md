@@ -168,7 +168,7 @@ block between messages.
 
 ### GSM on and off
 
-The idle screen's END menu turns GSM off and on through `TELEPHONY_REQ_RADIO` (SDK
+The idle screen's Phone menu turns GSM off and on through `TELEPHONY_REQ_RADIO` (SDK
 `fw89_telephony_radio()`). The choice is the key `radio` in the settings namespace `telephony`,
 default on, and a settings reset leaves it alone. `fw89 radio off|on` does the same without keeping
 the choice.

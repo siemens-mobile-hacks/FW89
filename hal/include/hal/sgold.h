@@ -42,6 +42,10 @@ bool hal_sgold_display_cancel(void);
 /* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
  * afterwards. False on other panels or a DIF timeout. */
 bool hal_sgold_display_off(void);
+/* The panel's reduced mode, which keeps the picture and takes frames, with the bridge locked;
+ * sleeps. False: a DIF timeout, or a panel without one. */
+bool hal_sgold_display_can_reduce(void);
+bool hal_sgold_display_reduced(bool on);
 /* The display and the bridge as they are set up, for a program that takes them over running: the
  * updater (os/updater) gives it to hal_sgold_display_adopt() instead of the init. Read it with the
  * bridge locked. */
@@ -51,6 +55,8 @@ bool hal_sgold_light(bool on);
 /* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
 #define HAL_SGOLD_LIGHT_PWM_MAX 0x50u
+/* The display's and the keypad's light, off together. */
+bool hal_sgold_light_levels(unsigned display, unsigned keypad);
 bool hal_sgold_light_pwm(unsigned pwm);
 /* The keypad's sink off while follow is false, whatever the light's level; else at that level. */
 bool hal_sgold_light_keypad(bool follow);
@@ -100,6 +106,13 @@ bool hal_sgold_power_off(void);
 bool hal_sk65_init(void);
 bool hal_sk65_read(uint8_t events[16]);
 bool hal_sk65_ru(void);
+
+/* The PMIC's IDENTIFICATION and TURNOFF_REASON as the first contact found them, before the stock's start
+ * values were written; makes that contact if there was none. False for an identity FW89 doesn't know. */
+#define HAL_SGOLD_PMIC_TURNOFF 0x05
+bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read);
+/* Any register; reading some has effects (doc/hw/pmic.md). */
+bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value);
 
 /* The D1094's charger registers through the S66's polled transfer (hal/src/pmic/sgold_pmic.c,
  * doc/hw/sgold-s66-charging.md): read 0x00-0x04 and 0x10; write IRQ_MASK_1 = 0x0A, IRQ_MASK_2 =

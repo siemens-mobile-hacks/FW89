@@ -16,7 +16,8 @@ tried. **On a phone FW89 doesn't know** ([hw/sgold-generic.md](hw/sgold-generic.
 battery: no level, no warning, no switch-off. Charge in time there. Erase drives and Drive sizes then
 ask for a full charge before they go on.
 
-No SGOLD phone has a charge-only start: one that is started by its charger starts normally.
+Started by its charger alone, a phone FW89 knows only charges
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#the-start)); one it doesn't know starts normally.
 
 ## Not there yet
 
@@ -25,34 +26,26 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Telephony | yes | on installed images. In the emulator it finds the cell, shows signal and operator, reads the SIM, registers and attaches to GPRS on all three transceivers, with the stock's radio programs ([hw/gsm-l1-sgold.md](hw/gsm-l1-sgold.md#fw89-against-the-stocks)); calls have sound both ways by each phone's own routing script ([hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)) and messages go out and come in on the Osmocom test network | GPRS traffic has not been tried; the call tones are missing; a headset in a call; a phone on a live network |
 | **P2** RAM image per phone | every phone | S66, S65 and SL65 start; only the S66 and S65 write their volumes | hardware ID, cable timing and image check for the other phones |
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
-| Java on Jazelle | yes | software interpreter | |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
-| **P7** Crash beep | yes | no | the PMIC's beeper registers from the stock |
-| **P8** DSP clock gated with the screen off | yes | no | |
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
-| **P10** Switch-off steps | GSM, Bluetooth and audio stopped in order | the same without Bluetooth | with P3 |
 | Loudness | the stock's volume steps | the stock's steps, up to its loudest, on every phone ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37) | below the quietest step the volume is digital, where the DSP's gate cuts quiet passages |
-| Sound path | stereo PCM, speaker and headset, DSP decoders | mono speaker at 16 kHz over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
+| Sound path | stereo PCM, speaker and headset, DSP decoders | mono at 16 kHz, speaker and headset, over the DSP's IMA transport; MP3 and AAC decoded by the ARM; MIDI on the DSP | |
 | Low and empty battery alerts, automatic switch-off | yes | yes, at voltages of FW89's own; not on a phone no board knows ([above](#battery-protection)) | a real battery running out |
-| Charge-only start | yes | no | |
-| Battery charging | yes | yes | |
-| Turn-off reason | logged and written to EXIT | not read | |
+| Charge-only start | yes | yes, except after a switch-off where FW89 can't write `/data` (SK65, a Spansion CF75); emulator only | a phone: a start by the charger, and a switch-off with it in |
 | Memory card | read and write | S66, S65 and SP65, **read-only** until the write path has run on a phone; none on the CX75 and M75, whose stocks drive it through the S1D13732 | [hw/sgold-s66-card.md](hw/sgold-s66-card.md) |
 | Web browser | Agave ([browser.md](browser.md)) | none | GPRS traffic proven first |
 | Card paging | RAM images | no | |
 | Camera | EL71 and E71 | none: the bridge's camera side isn't driven ([camera.md](camera.md)) | |
 | USB mass storage | installed images | no | |
 | Debug RAM image | yes | no: 8 MiB must hold everything | |
-| Powerd test fakes (`fw89 powerd fake-…`) | debug images | no | |
 
 **Sound**
 
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
-| Microphone | the phone's own; a headset's | the phone's own only | the headset's with its route |
-| Wired headset | its own route, steps and microphone | detected as each stock does ([hw/sgold-accessory.md](hw/sgold-accessory.md)); no route: `out_sgold.c` refuses the output | the stocks' routes |
-| SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
+| Wired headset in a call | its own route and microphone | the call stays on the earpiece | the scripts' routes for it |
+| SRT tones on the PMIC's ringer (`fw89 audio srt N 3`) | yes, for tests only | the DSP's generator only | none: no feature plays through the ringer |
 | Sound decoded on the DSP: AAC, MP3, FLAC | yes | the ARM decodes | in *Sound path* above |
 | MP3 and AAC in the CX75's and M75's Epson chip | none on SGOLD2 | the ARM decodes, 16 kHz | their stocks play up to 48 kHz stereo through it ([board facts](hw/sgold-board-facts.md), fact 49): needs its firmware from the fullflash |
 
@@ -68,11 +61,11 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | Deep sleep with the clocks stopped (`CPU_SCCU_SLEEP`) | release images | no | |
-| Panel in standby while the screen is off | yes | the light goes off, the panel stays on | the stock's commands for each panel |
-| Start by an alarm: only the alarm, the rest after a yes | yes | a normal start that rings | |
-| Light dimmed at a low battery (`display_backlight_scale`) | the stock's percentages | no | |
-| Flashlight | EL71, S75 | none (`display_torch_available()`) | does a phone's stock light one |
-| `fw89 power-info`, `power`, `crash-beep` | yes | no | |
+| The panel's low-power mode while the screen is off | EL71, E71 | the stock's reduced mode on the idle screen, on the panels that have one ([hw/sgold-small-panels.md](hw/sgold-small-panels.md#the-panels-reduced-mode)); emulator only | a phone: the dark screen's picture, and the picture once the light is on |
+| Start by an alarm: only the alarm, the rest after a yes | yes | yes; emulator only | a phone |
+| Light that follows the battery's voltage (`display_backlight_scale`) | the stock's percentages | the stock's; emulator only | an M65: the keypad's light at a full battery |
+| The DSP's clock off while nothing uses it | 4 s after the last use | at once, as the stock ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#the-dsps-clock)); emulator only | a phone: sound, a MIDI file and a recording after a pause; `dsp: clock off` in the log |
+| Flashlight | EL71, S75 | no phone has the LED ([hw/flashlight.md](hw/flashlight.md) fact 4) | nothing |
 
 **Bluetooth and storage**
 

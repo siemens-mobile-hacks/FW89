@@ -6,7 +6,7 @@ FW89 switches off, and a start by it only rings.
 
 The emulator ends at a switch-off and doesn't start the phone from the RTC
 (doc/emu-gaps/2026-12-06-pmic-d1094xx.md), so the two halves are checked separately:
- - the switch-off by the END menu, "No", a snooze, an unanswered alarm and an empty battery: the
+ - the switch-off by the Phone menu, "No", a snooze, an unanswered alarm and an empty battery: the
    RTC's ALARM register before the PMIC's POWEROFF in the trace;
  - the start: the RTC's alarm fires while the UI is paused and doesn't answer it. The RTC keeps that
    through a reset, which leaves what a phone started by the alarm finds.
@@ -16,7 +16,7 @@ The emulator ends at a switch-off and doesn't start the phone from the RTC
 
 Cases, each a start of the emulator from the same flash copy, with a daily alarm that the first sets by
 keys:
-  off    the END menu's Switch off arms the alarm
+  off    the Phone menu's Switch off arms the alarm
   no     rings without the telephony; Stop, "No": off again, armed for the next day
   yes    Stop, "Yes": the rest of the start, the idle screen
   end    END stops it and switches on without the question

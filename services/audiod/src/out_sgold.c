@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* The SGOLD phones' mono speaker via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
+/* The SGOLD phones' mono speaker and wired headset via the stock 0602 DSP transport, and MIDI on the DSP's synth with the
  * Siemens bank (doc/audiod.md "MIDI"). */
 #include <errno.h>
 #include <limits.h>
@@ -13,6 +13,7 @@
 
 #include <audiod/pipeline.h>
 #include <audiod/service.h>
+#include <platform/accessory.h>
 #include <platform/audio_route.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
@@ -21,11 +22,12 @@
 #include "../decoder/src/ima_tables.h"
 #include "player.h"
 #include "report.h"
+#include "tones.h"
 
 struct encoder {
 	int predictor;
 	int index;
-	unsigned int step;
+	unsigned int output, step;
 	unsigned int words_left;
 	int16_t carry[4];
 	unsigned int saved;
@@ -48,15 +50,33 @@ static struct {
 
 enum { PACKET_MS = 20, LOW_MS = 100, QUIET_REPORTS = 6 };
 
-/* audiod's last `steps` steps are the speaker's own, which the stock uses. Below the quietest of them
+/* audiod's last `steps` steps are the output's own, which the stock uses. Below the quietest of them
  * the rest is digital, down to step 2, SPAN below the loudest. */
 #define SPAN 482 /* tenths of a dB: 1/256 */
-static unsigned int steps;
-static uint16_t lowest_gain; /* Q15, step 2's */
+static struct {
+	unsigned int steps;
+	uint16_t lowest_gain; /* Q15, step 2's */
+} own[2];
+static bool rings;
 
-static int set_step(unsigned int step) {
-	return steps && step + steps > AUDIOD_STEPS ? sgold_audio_step(step + steps - AUDIOD_STEPS - 1)
-	                                            : sgold_audio_step(0);
+static void set_output(unsigned int output) {
+	sgold_audio_output(output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER, rings);
+}
+
+static int set_step(unsigned int output, unsigned int step) {
+	const unsigned int steps = own[output].steps;
+
+	return sgold_audio_step(steps && step + steps > AUDIOD_STEPS ? step + steps - AUDIOD_STEPS - 1 : 0);
+}
+
+static bool present(unsigned int output) {
+	return output == AUDIOD_OUT_HEADSET ? own[output].steps > 0 : sgold_audio_has_speaker();
+}
+
+/* A ringtone's or an alarm's sound from the next start on. */
+static void ringing(void *ctx, bool on) {
+	(void)ctx;
+	rings = on;
 }
 
 static unsigned int nibble(struct encoder *e, int sample) {
@@ -133,15 +153,16 @@ static void set_live(void *ctx, bool on) {
 }
 
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
-	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
+	if (rate != 16000 || output > AUDIOD_OUT_HEADSET)
 		return -ENOTSUP;
-	if (!sgold_audio_has_speaker())
+	if (!present(output))
 		return -ENODEV;
 	int ready = dsp_ready();
 	if (ready < 0)
 		return ready;
 	struct encoder *e = ctx;
 	memset(e, 0, sizeof(*e));
+	e->output = output;
 	e->step = step;
 	e->saved = 4;
 	write_errors = 0;
@@ -150,10 +171,12 @@ static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int
 	meter_start();
 	meter.at = (struct sgold_ima_stats){0};
 	meter.quiet = 0;
-	set_step(step);
+	set_output(output);
+	set_step(output, step);
 	/* The stock idles at 52 MHz, not 26, while it plays (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
-	printf("audio: s66 start rate=%u step=%u\n", rate, step);
+	printf("audio: s66 start rate=%u step=%u%s\n", rate, step,
+	        output == AUDIOD_OUT_HEADSET ? " headset" : "");
 	return 0;
 }
 
@@ -163,15 +186,17 @@ static size_t block(void *ctx) {
 }
 
 static int volume(void *ctx, unsigned int step) {
-	((struct encoder *)ctx)->step = step;
+	struct encoder *e = ctx;
+
+	e->step = step;
 	printf("audio: s66 volume step=%u\n", step);
-	return set_step(step);
+	return set_step(e->output, step);
 }
 
 static int downmix(const struct encoder *e, const int16_t *samples) {
 	int mono = (samples[0] + samples[1]) / 2;
 	if (e->step <= 2)
-		return e->step == 2 ? mono * lowest_gain / 32768 : 0;
+		return e->step == 2 ? mono * own[e->output].lowest_gain / 32768 : 0;
 	return mono;
 }
 
@@ -263,26 +288,27 @@ static int midi_bank(void *ctx, struct midi_bank *bank) {
 }
 
 /* Step 2 is the PCM path's lowest gain, step 1 silence. */
-static int midi_gain(void *ctx, unsigned int step, uint16_t gain_q15) {
+static int midi_gain(void *ctx, unsigned int output, unsigned int step, uint16_t gain_q15) {
 	(void)ctx;
-	uint32_t g = step <= 1 ? 0 : step == 2 ? (uint32_t)gain_q15 * lowest_gain >> 15 : gain_q15;
+	uint32_t g = step <= 1 ? 0 : step == 2 ? (uint32_t)gain_q15 * own[output].lowest_gain >> 15 : gain_q15;
 	return sgold_midi_gain((uint16_t)g);
 }
 
 static int midi_start(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame) {
-	(void)ctx;
-	if (output != AUDIOD_OUT_SPEAKER)
+	if (output > AUDIOD_OUT_HEADSET)
 		return -ENOTSUP;
-	if (!sgold_audio_has_speaker())
+	if (!present(output))
 		return -ENODEV;
 	int err = dsp_ready();
 	if (err < 0)
 		return err;
 	/* The stock idles at 52 MHz while MIDI plays, as for PCM (doc/hw/sgold-s66-clocks.md). */
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
-	set_step(step);
-	err = dsp_midi_start(AUDIO_SPEAKER, step, frame);
-	printf("audio: s66 midi start %d\n", err);
+	((struct encoder *)ctx)->output = output;
+	set_output(output);
+	set_step(output, step);
+	err = dsp_midi_start(output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER, step, frame);
+	printf("audio: s66 midi start %d%s\n", err, output == AUDIOD_OUT_HEADSET ? " headset" : "");
 	if (err)
 		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;
@@ -367,15 +393,17 @@ static int resample_from_narrow(void) {
 	return err;
 }
 
+static enum audio_output mic_input;
+
 static int capture_start_amr(void) {
 	mic->amr = Decoder_Interface_init();
 	int err = mic->amr ? resample_from_narrow() : -ENOMEM;
-	return err ? err : dsp_mic_start(DSP_MIC_AMR, AUDIO_SPEAKER);
+	return err ? err : dsp_mic_start(DSP_MIC_AMR, mic_input);
 }
 
 static int capture_start(void *ctx, unsigned int rate, unsigned int output) {
 	(void)ctx;
-	(void)output;
+	mic_input = output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET : AUDIO_SPEAKER;
 	if (rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
 		return -ENOTSUP;
 	int err = dsp_ready();
@@ -387,10 +415,10 @@ static int capture_start(void *ctx, unsigned int rate, unsigned int output) {
 		mic->rate = rate;
 		mic->paced = rate == DSP_MIC_NARROW;
 	}
-	err = mic ? dsp_mic_start(rate, AUDIO_SPEAKER) : -ENOMEM;
+	err = mic ? dsp_mic_start(rate, mic_input) : -ENOMEM;
 	/* Its commands may be the first that a hung DSP leaves unanswered. */
 	if (err && err != -ENOMEM && err != -EBUSY && dsp_check() == 0)
-		err = dsp_mic_start(rate, AUDIO_SPEAKER);
+		err = dsp_mic_start(rate, mic_input);
 	if (err && err != -ENOMEM && err != -EBUSY) {
 		printf("audio: s66 PCM recorder %d, recording AMR\n", err);
 		err = capture_start_amr();
@@ -528,6 +556,10 @@ static const struct player_out_ops ops = {
         .take_back = take_back,
         .back_max = SGOLD_IMA_DEPTH * 640,
         .live = set_live,
+        .ringing = ringing,
+        .tone = tones_play,
+        .tone_active = tones_active,
+        .stock_tone = tones_stock,
         .report = report,
         .stop = stop,
         .midi_bank = midi_bank,
@@ -548,6 +580,27 @@ static const struct player_out_ops ops = {
         .capture_stop = capture_stop,
 };
 
+static int detect(void *ctx) {
+	(void)ctx;
+	if (accessory_detect() != ACCESSORY_HEADSET)
+		return AUDIOD_OUT_SPEAKER;
+	audio_route_headset(accessory_headset_type() == ACCESSORY_MONO_HEADSET ? AUDIO_HEADSET_MONO
+	                                                                      : AUDIO_HEADSET_STEREO);
+	return AUDIOD_OUT_HEADSET;
+}
+
+static enum audiod_headset headset(void *ctx) {
+	(void)ctx;
+	switch (accessory_headset()) {
+		case ACCESSORY_HEADSET_IN:
+			return AUDIOD_HEADSET_IN;
+		case ACCESSORY_HEADSET_PRESSED:
+			return AUDIOD_HEADSET_PRESSED;
+		default:
+			return AUDIOD_HEADSET_GONE;
+	}
+}
+
 int audiod_platform_config(struct audiod_config *cfg) {
 	struct dsp_midi_bank bank;
 	int err = dsp_midi_bank(&bank);
@@ -560,15 +613,22 @@ int audiod_platform_config(struct audiod_config *cfg) {
 #ifndef FW89_RAMBOOT
 	cfg->call_volume = audio_route_call_default();
 #endif
-	const uint8_t *gain = NULL;
-	steps = sgold_audio_steps(&gain);
-	int16_t *db10 = cfg->step_db10[AUDIOD_OUT_SPEAKER];
-	/* Steps below the speaker's own have its quietest's gain; audiod_gain() does the rest. */
-	for (unsigned int s = 3; steps && s <= AUDIOD_STEPS; s++) {
-		unsigned int own = s + steps > AUDIOD_STEPS ? s + steps - AUDIOD_STEPS - 1 : 0;
-		db10[s] = (int16_t)(-15 * (gain[own] - gain[steps - 1]));
+	cfg->accessory = detect;
+	cfg->headset = headset;
+	for (unsigned int out = AUDIOD_OUT_SPEAKER; out <= AUDIOD_OUT_HEADSET; out++) {
+		const uint8_t *gain = NULL;
+		int16_t *db10 = cfg->step_db10[out];
+		const unsigned int steps =
+		        out == AUDIOD_OUT_HEADSET ? sgold_headset_steps(&gain) : sgold_audio_steps(&gain);
+
+		/* Steps below the output's own have its quietest's gain; audiod_gain() does the rest. */
+		for (unsigned int s = 3; steps && s <= AUDIOD_STEPS; s++) {
+			unsigned int at = s + steps > AUDIOD_STEPS ? s + steps - AUDIOD_STEPS - 1 : 0;
+			db10[s] = (int16_t)(-15 * (gain[at] - gain[steps - 1]));
+		}
+		own[out].steps = steps;
+		own[out].lowest_gain = (uint16_t)lround(32768 * pow(10, (-SPAN - db10[3]) / 200.0));
+		db10[2] = -SPAN;
 	}
-	lowest_gain = (uint16_t)lround(32768 * pow(10, (-SPAN - db10[3]) / 200.0));
-	db10[2] = -SPAN;
 	return 0;
 }

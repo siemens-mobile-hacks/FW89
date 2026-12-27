@@ -14,8 +14,11 @@ calibration  the loader (S66 battery_calibration_load): `mov r0,#block; bl` (the
 eelite       that block in the dump's own EELITE (version, size), as eelite.c reads it.
 pmic         the polled PMIC register write (S66 pasic_write_reg): `ldrb r2,[rN]; mov r1,rM;
              mov r0,#address; bl`.
---check fails when the stock's block, size or PMIC address differ from R65_BATTERY, or when the
-dump's own block lies in another EELITE or has another size than the stock copies.
+levels       the tables of (mV, percent) halfwords for 100, 95 ... 10, 9 ... 0 % (S66
+             LadeProcess_BuildCapacityTable).
+--check fails when the stock's block, size or PMIC address differ from R65_BATTERY or its level table
+from R65_LEVELS, or when the dump's own block lies in another EELITE or has another size than the
+stock copies.
 """
 import argparse
 import importlib.util
@@ -103,6 +106,22 @@ def eelite_block(data, bid):
     return None
 
 
+PERCENTS = [*range(100, 5, -5), *range(9, -1, -1)]
+
+
+def level_tables(data):
+    """Tables of (mV, percent) pairs for 100, 95 ... 10, 9 ... 0 %."""
+    out, at = [], 0
+    last = struct.pack('<H', PERCENTS[0])
+    while (at := data.find(last, at)) >= 0:
+        words = struct.unpack_from(f'<{2 * len(PERCENTS)}H', data, at - 2) \
+            if 2 <= at <= len(data) - 4 * len(PERCENTS) else ()
+        if list(words[1::2]) == PERCENTS and words[0] > words[-2] > 2000:
+            out.append({'at': f'{BASE + at - 2:08X}', 'mv': list(words[::2])})
+        at += 1
+    return out
+
+
 def scan(path):
     data = Path(path).read_bytes()
     board, model = stock_card.identity(data)
@@ -110,21 +129,21 @@ def scan(path):
     blocks = {l['block'] for l in loaders}
     return {'file': str(path), 'model': model, 'board': board, 'calibration': loaders,
             'eelite': {str(b): eelite_block(data, b) for b in sorted(blocks)},
-            'pmic': pmic_writes(data)}
+            'pmic': pmic_writes(data), 'levels': level_tables(data)}
 
 
 def board_battery(board):
     sys.path.insert(0, str(ROOT / 'tools/boardgen'))
     import r65_stock
     sys.path.pop(0)
-    return r65_stock.R65_BATTERY.get(board)
+    return r65_stock.R65_BATTERY.get(board), r65_stock.R65_LEVELS.get(board)
 
 
 def check(result):
     if not result['board']:
         print('SKIP', result['file'], 'has no SGOLD model string', file=sys.stderr)
         return []
-    want = board_battery(result['board'])
+    want, levels = board_battery(result['board'])
     if want is None:
         return [f'{result["board"]}: not in R65_BATTERY']
     got = {(l['block'], l['size']) for l in result['calibration']}
@@ -135,6 +154,8 @@ def check(result):
                         f'{(want["block"], want["size"])}')
     if i2c != {want['pmic_i2c']}:
         problems.append(f'PMIC address {sorted(i2c)}, R65_BATTERY {want["pmic_i2c"]:#x}')
+    if [t['mv'] for t in result['levels']] != [list(levels)]:
+        problems.append(f'level tables {result["levels"]}, R65_LEVELS {levels}')
     for bid, b in result['eelite'].items():
         if b is not None and int(b['eelite'], 16) != want['eelite']:
             problems.append(f'EELITE block {bid} at {b["eelite"]}, '

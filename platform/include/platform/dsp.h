@@ -203,12 +203,16 @@ void dsp_debug_mic_mute(bool on);
 int dsp_park(void);
 /*
  * Keeps the DSP awake across several commands or a session: each hold pairs with a release, and
- * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init().
+ * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init(). On
+ * SGOLD the hold boots the DSP too, and the last release stops it at once.
  */
 int dsp_power_hold(void);
 void dsp_power_release(void);
 /* At most one hold, layer 1's own: sound, a codec or a command in flight has another. Any context. */
 bool dsp_l1_alone(void);
+/* SGOLD, frame interrupt: layer 1 leaves the DSP alone until its next command, which ends the rest. Its hold
+ * then doesn't keep the clock on (doc/hw/sgold-s66-dsp.md "The DSP's clock"). */
+void dsp_l1_rest(bool rest);
 
 /* PCM output. Rates 16000, 22050, 24000, 32000, 44100 and 48000 (D22, D108); 1 or 2 channels, stereo interleaved with the
  * left channel first. -ENOTSUP if the personality has no graph for the combination. */

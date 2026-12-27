@@ -207,6 +207,41 @@ answers 0, 0 (code 26) and shows FW89 correctly; 2D was never seen on hardware.
 Code 3C on the C75 is the PCF8882 with its own init list (C75 A090641C); 3D is the SSD1286. The CX75's
 and M75's panels behind the S1D13732 are in [sgold-sirius.md](sgold-sirius.md).
 
+## The panel's reduced mode
+
+With the light off, the stocks leave the panel on and keep drawing, but on the main screen they put
+some panels into a mode of lower drive. Read from the code and the runs with
+`tools/re/stock_panel_rest.py` (`--check` compares FW89 with each dump, `--run` shows it in the
+emulator).
+
+| # | Fact | Source | Confidence |
+|---|---|---|---|
+| R1 | The type table's eighth driver function (+0x24) sets a display mode: 0 normal, 1 reduced, 2 reduced with few colours. | S66v34 table, `lcd_ls020_set_colour_mode` A12874C4; job 11 from `display_post_mode_change` A0AAB2D0 | from stock code |
+| R2 | A module of the idle display counts who asks for the modes 1 and 2 and hears two events: 0x101 the light is off, 0x100 it isn't. The main screen asks for mode 1 while it has the focus. With the light off and someone asking, it starts a timer of 1964 (6500 ticks of 4.615 ms, 30.0 s); its end sets the mode. The light's return, or the last one who asked leaving, deletes the timer and sets mode 0 at once. | S66 handler A11567B2, apply A11566EC, `MainScreen_OnGuiEvent` A0B227D6 (events 4 and 6), timer A11567D6 | from stock code + traces R5 |
+| R3 | The C65's, C6V's and SL65's module has no timer: the mode is set as the light goes off. All the others have the S66's timer, the CX75 and M75 too. | C65 A16F6BDE, C6V A087A8B6, SL65 A16510C6 against 13 others; the tool's `ticks` | from stock code |
+| R4 | Mode 1 and mode 0 have words of their own only on the panels of the table below. The others (26, 28, 29, 2F, 37, 39, 3C, 3D and the Sirius phones' 30, 31, 32) get no other register values in mode 1. In mode 0 they, and 36, get the refresh the stock also sends every few seconds: the register list of the start. | the tool's `panels` for 16 stocks (one result for each code); CX75 A0B167A4, A0B17C3C, A0B16F28 | from stock code |
+| R5 | In the emulator, idle, with a SIM and a cell: S66, CX65 and SK65 (2C) mode 1 at 30.06 s after the light's switch; SL65 (2A) at 0.06 s; C65 (28), C75 and ME75 (3D) nothing. At a key the light's switch comes 0.7-0.8 ms after the keypad's interrupt, mode 0's first word 0.8-0.9 ms. | traces of S66v34, CX65v50, SK65v50, SL65v53, C65v56, C75v24, ME75v22 | trace |
+| R6 | Mode 2 belongs to the clock that the S66 and SK65 show as their screensaver: 35 to 57 s after the light, mode 0 and the clock; the SK65 went into mode 2 30 s later. FW89 has no such screensaver and doesn't use mode 2. | traces of S66v34 and SK65v50 | trace |
+| R7 | The picture stays, and the stock sends frames in mode 1 as before. | SK65v50 trace, a frame every 2.3 s for 27 s | trace |
+
+| Code | Mode 1 | Mode 0 |
+|---|---|---|
+| 2C | EF90 4A40 7F7F EE04 4306 in one select, released 2 ticks later | EF90 4A04 7F3F EE04 4306, 5 ticks, EF00 7E8C 8200 7E8D in one select |
+| 2D | 02 = 0400, 0B = 0003, 07 = 0037, 14 = AF00 | the same with 0B = 0000 |
+| 2A | 26 00 | 13, 38, 26 01 |
+| 36 | 39 | 25 (contrast), 11, 20, 38, 13, 36 00, 3A 05, B4 03 08 0B 0E, B5 03 08 0B 0E, BA 07 0D, 11, 29 |
+
+FW89 does the same (`hal_sgold_display_reduced()`, powerd's `panel_rest.h`, the wait in
+`R65_PANEL_REST_TICKS`): the UI tells powerd when the idle screen is in front with nothing over it.
+Deliberate differences: a panel without a mode 1 gets nothing in mode 0 either, as FW89 never changed
+it, and FW89 has no periodic refresh; powerd looks every 0.5 s, so mode 1 comes up to that much later.
+`test/emu/sgold_panel_rest.py` checks the words, the wait and the order on the S66, SL65, C72 (with
+the strap for code 36) and C65.
+
+Not proven on a phone: every panel, 2D in the emulator either. `powerd: panel reduced 0` and `panel full
+0` in the log say that the words went out; a tester sees whether the dark screen still shows its
+picture and looks normal once the light is on.
+
 ## Other SGOLD stocks
 
 Beyond the panels in `R65_DISPLAY`, each stock's table carries these display types (fact 4).

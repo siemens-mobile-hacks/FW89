@@ -9,6 +9,8 @@ disposable copy of the phone's stock (FW89_FULLFLASH_<PHONE>):
      10 ms, high again; the pins and the line watched for the unplug end as the stock's. The button's
      line is read, not waited for, so its edge isn't compared.
   3. After each the console answers again, and the cable is known for one.
+  4. The stock's ring pattern leaves the motor off with the cable in and runs it without. Not with a
+     headset: it has the console's pins.
 """
 import argparse
 import os
@@ -27,6 +29,7 @@ import emu  # noqa: E402
 import stock_accessory as sa  # noqa: E402
 
 GPIO = 0xF4300020
+RING = 512 + 31  # POWERD_VIBRATE_PATTERN + POWERD_PATTERN_TEST
 
 
 def plug(con, accessory, seconds=2):
@@ -53,10 +56,22 @@ def lines(con, kind):
     return m.group(0)
 
 
+def motor(con, what, runs):
+    """The phone's ring pattern for a second: nothing with an accessory the stock locks it for
+    (doc/hw/vibra.md, "Accessory lock")."""
+    before, start = len(trace(con.log.parent)), len(con.text())
+    run(*EMU, 'serial', con.name, '--send', rf'fw89 powerd vibrate {RING} 1000\r')
+    wait(con, r'powerd: vibrate 0', start, timeout=20)
+    emu.phone_sleep(con.name, 2)
+    on = [v for v in re.findall(r'\[PMIC\] WRITE\[1\] 47: (\w\w)', trace(con.log.parent)[before:]) if v != '00']
+    require(bool(on) == runs, f'{what}: the motor {"ran" if on else "did not run"}')
+    print(f'motor: {"runs" if on else "stays off"} with {what}', flush=True)
+
+
 def exercise(name, flash, phone, device):
     con = Console(name)
     run(*EMU, 'start', name, '--device', device, '--flash', flash, '--rw', '--serial',
-        '--sim', 'none', '--battery', '4000', '--trace-io', 'GPIO,CAPCOM0,CAPCOM1', '--trace-time')
+        '--sim', 'none', '--battery', '4000', '--trace-io', 'GPIO,CAPCOM0,CAPCOM1,PMIC', '--trace-time')
     try:
         wait(con, r'fw89_main: ui 0', timeout=120)
         emu.phone_sleep(name, 5)
@@ -64,7 +79,9 @@ def exercise(name, flash, phone, device):
         low = [w for w in sa.writes_of(trace(con.log.parent))
                if w[1] == GPIO + 4 * sa.TX and w[2] & 0x700 in (0x500, 0x700)]
         require(not low, f'AC_TX taken with the data cable in: {low}')
+        motor(con, 'the data cable', False)
         plug(con, 'none')
+        motor(con, 'nothing', True)
         for kind, want in (('stereo', sa.STEREO), ('mono', sa.MONO)):
             got = sa.sequence_of(plug(con, f'headset-{kind}'))
             gone = {k: v for k, v in want['edges'].items() if v == 1}

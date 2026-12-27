@@ -24,7 +24,10 @@ static struct {
 } cal;
 
 static struct power_temperature_cal temp_cal;
+static struct power_light_scale light = {{100, 100, 100, 100, 100}, {100, 100, 100, 100, 100}};
 static const uint8_t *ntc;
+
+#define LIGHT_BLOCK 0x8Du
 
 #define OFFSET_PAIRS     4u
 #define OFFSET_EVERY_US  5000000u
@@ -89,6 +92,14 @@ int power_init(void) {
 		return 0;
 	const uint8_t *ee = (const uint8_t *)(uintptr_t)fw89_board()->eelite;
 	vibra_load(ee, 0x20000);
+	struct eelite_block block;
+	if (eelite_find(ee, 0x20000, LIGHT_BLOCK, &block) == 0 &&
+	        power_light_scale_parse(block.data, block.size, &light))
+		hal_log(HAL_LOG_INFO,
+		        "power: light by battery voltage (EELITE 8D): display %u-%u-%u-%u-%u %%, keypad "
+		        "%u-%u-%u-%u-%u %%",
+		        light.display[0], light.display[1], light.display[2], light.display[3], light.display[4],
+		        light.keypad[0], light.keypad[1], light.keypad[2], light.keypad[3], light.keypad[4]);
 	struct eelite_block calibration;
 	int ret = eelite_find(ee, 0x20000, 67, &calibration);
 	if (ret < 0)
@@ -106,6 +117,23 @@ int power_init(void) {
 	cal.high = high;
 	cal.span = span;
 	return 0;
+}
+
+const uint16_t *power_level_mv(void) {
+	return fw89_board()->level_mv;
+}
+
+const struct power_light_scale *power_light_scale(void) {
+	return &light;
+}
+
+/* The same line as SGOLD2's: mV = code * gain / 1000 - offset. */
+void power_calibration_get(struct power_calibration *out) {
+	*out = (struct power_calibration){.found = cal.span != 0};
+	if (!cal.span)
+		return;
+	out->gain = (uint16_t)(cal.span * 1000 / (cal.high - cal.low));
+	out->offset = cal.high * cal.span / (cal.high - cal.low) - cal.mv;
 }
 
 static int code_mv(uint16_t raw) {

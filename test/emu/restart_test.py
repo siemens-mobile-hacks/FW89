@@ -3,14 +3,15 @@
 """Restart in the emulator, on one board (doc/hw/watchdog.md facts 24-34, D20).
 
   ram:   the RAM-boot debug payload loaded over the cable (FW89_RAM_LOADER). Restart
-         from the idle screen's END menu (EL71, S68; the S75's RAM boot has no display, so
+         from the idle screen's Phone menu (EL71, S68; the S75's RAM boot has no display, so
          `fw89 restart` there). Afterwards the stock firmware starts from the flash: the boot ROM
          runs again (SCU_BOOT_FLAG = 1) and the stock takes PM_WADOG over (0x0D00, 0x0F00).
          On EL71 and S68, require the stock to keep servicing the watchdog for six guest
          seconds. Reject a PMIC switch-off request, rapid shutdown loop or second reset.
          The S75 check ends at takeover. --sdcard keeps the card attached across reset.
          Watchdog activity alone cannot prove that the SD hook or the UI ran.
-  flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start").
+  flash: the debug flash image; `fw89 restart`, then FW89 starts again ("fw89_main: start") and doesn't
+         record the turn-off before the restart a second time (watchdog.md fact 35).
 
 Both modes wait for an active virtual SIM and check the SIM deactivation and rail
 readback before the reset. The PMIC model restores its reset defaults on SCU reset,
@@ -228,7 +229,7 @@ def check_stock_started(phone, failures, timeout=60):
 
 
 def check_radio(phone, start, failures):
-    """Layer 1 stopped before anything else took time (watchdog.md fact 35)."""
+    """Layer 1 stopped before anything else took time (watchdog.md fact 36)."""
     log = phone.log()
     if not re.search(rb'telephony: l1 start 0\r?\n', log):
         print('radio: not on, not checked', flush=True)
@@ -337,6 +338,12 @@ def flash(a, base, failures):
         at = need(phone, METHOD, start, 'the method line did not reach the console whole', 30).end()
         need(phone, rb'fw89_main: start ', at, 'FW89 did not start again', 180)
         print('flash: FW89 started again', flush=True)
+        # The emulator's PMIC forgets the reason in the reset; the text tells that FW89 knows of the restart.
+        turnoff = [need(phone, rb'logs: EXIT [^\r\n]*turn-off ([^\r\n]*?) \(-?\d+\), firmware', since,
+                        'no EXIT line', 60).group(1).decode() for since in (0, at)]
+        print(f'flash: turn-off: {turnoff[0]}; after the restart: {turnoff[1]}', flush=True)
+        if [t.endswith('not recorded after a restart') for t in turnoff] != [False, True]:
+            failures.append(f'turn-off reason before and after the restart: {turnoff}')
         before, _ = split_at_reset(phone)
         check_sequence(a.board, before, failures)
     finally:

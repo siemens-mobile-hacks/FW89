@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Validate and optionally embed the S66 route tables, DSP bootstrap and MIDI bank, and the DSP
+"""Validate and optionally embed the S66 route tables, DSP bootstrap, MIDI bank and SRT tones, and the DSP
 streams of the other phones' stocks.
 
 The MIDI bank (instrument table and waves) is the same in every SGOLD stock
@@ -33,6 +33,16 @@ PARTS = (
     ('midi_waves', 0x134de38, 0x1350922,
      '2abf5e2f1b103fa2e8fbd23ef5811f89b8fcb2bb7b70dbc0c27d086584673cb4'),
 )
+# The stock's 42 SRT tones (doc/hw/srt.md facts S2, G9), the same in every stock but in pieces on the S66: the
+# head of each one's SHA-256, in the table's order, and that of the whole table.
+TONES_MARKER = b'FW89-SGOLD-SRTS\0'
+TONES = (
+    '8dcdd93e 5b763ed9 f260457e fed0cd64 a5fbc946 06196d92 4604cae2 6b28c23d 43055634 '
+    '403018d2 239accad ee68222a ca125ac5 d701d13e 2790ca50 2e9a1190 932369f3 97e5acca '
+    'a45e2b60 ceb5e86b b2174ae4 0a34be0f 65a20977 76a932fa 246935c8 c7f1ce4b c7f1ce4b '
+    '5f201f97 5f201f97 47293b00 b2174ae4 0a34be0f 68c07884 89d2e869 0a782eb3 13a06c08 '
+    '84e94b0e 1af597bb ce929e8d b52a2445 0943d80a ad55f5fa').split()
+TONES_SHA = '93800d6c9855a41e5e8bdf3c49275319e3ec59a9b5ffa71e6abdcc27201dd670'
 # Then how many streams follow (16 bits), and the streams one behind the other.
 STREAMS_MARKER = b'FW89-SGOLD-DSPS\0'
 S66_STREAM = R65_DSP_STREAM['s66']
@@ -49,6 +59,19 @@ def resources(data, offset=None):
             raise ValueError(f'unsupported S66 audio {name} at {at:#x}')
         result.extend(part)
     return bytes(result)
+
+
+def tones(data):
+    """The table of the stock's tones, put together from a fullflash; ValueError when one is missing."""
+    found, at = {}, data.find(b'SRTF\0\0')
+    while at >= 0:
+        tone = data[at:at + 8 + struct.unpack_from('<H', data, at + 6)[0]]
+        found.setdefault(hashlib.sha256(tone).hexdigest()[:8], tone)
+        at = data.find(b'SRTF\0\0', at + 8)
+    table = b''.join(found.get(sha, b'') for sha in TONES)
+    if hashlib.sha256(table).hexdigest() != TONES_SHA:
+        raise ValueError('the stock\'s SRT tones are not all in this fullflash')
+    return table
 
 
 def embedded(image):
@@ -135,11 +158,15 @@ def generate(base, out, log=lambda line: None):
         log(text)
     others = STREAMS_MARKER + struct.pack('<H', len(found)) + b''.join(found[sha] for sha in sorted(found))
     head = len(STREAMS_MARKER) + 2
+    srt = tones(data)
     lines += ['extern const uint8_t fw89_dsp_streams[];',
               f'#define FW89_DSP_STREAMS (fw89_dsp_streams + {head})',
               f'#define FW89_DSP_STREAMS_SIZE {len(others) - head}',
+              'extern const uint8_t fw89_srt_tones[];',
+              f'#define FW89_SRT_TONES (fw89_srt_tones + {len(TONES_MARKER)})',
+              f'#define FW89_SRT_TONES_SIZE {len(srt)}',
               '#ifdef FW89_AUDIO_IMPLEMENTATION', *_array('fw89_s66_audio', payload),
-              *_array('fw89_dsp_streams', others), '#endif']
+              *_array('fw89_dsp_streams', others), *_array('fw89_srt_tones', TONES_MARKER + srt), '#endif']
     content = ('\n'.join(lines) + '\n').encode()
     if header.is_file() and header.read_bytes() == content:
         return

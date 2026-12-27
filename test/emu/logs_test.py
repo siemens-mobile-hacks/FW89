@@ -788,21 +788,33 @@ def check_sgold(a, base, name):
     package(a.board, Path(base).read_bytes(), SG_ELF.with_suffix('.img').read_bytes(), flash)
     failures = []
     try:
-        # The first start arms the sector and writes the block header and FW89's firmware info
-        # (no turn-off reason on SGOLD yet).
+        # The first start arms the sector and writes the block header, FW89's firmware info and the
+        # turn-off: the emulator's PMIC starts with TURNOFF_REASON 01, an overvoltage.
         phone, _ = sg_boot(a, name, flash)
         if not phone:
             return ['no UI on the first start']
         text = phone.text(0)
         for what in (r'sgold: crash log at a17e0000',
-                     r'logs: EXIT 0 crashes copied, turn-off unknown not recorded \(\S+\), firmware '
+                     r'pmic: id 0x\w\w \(Dialog model 4 revision \d+\), last turn-off 0x01 overvoltage-vbatt',
+                     r'logs: EXIT 0 crashes copied, turn-off Overvoltage_VBATT recorded \(0\), firmware '
                      r'info written'):
             if not phone.wait_after(0, what, 30):
                 failures.append(f'first start: no "{what}"')
+        # The monitor's reset is a power-on for the PMIC too: no reason left, nothing to record. A real
+        # restart is sgold_restart.py's.
+        from sgold_shell import monitor
+        start = phone.size()
+        monitor(name, 'system_reset')
+        if not phone.wait_after(start, r'logs: EXIT 0 crashes copied, turn-off No_Reason_Stored not '
+                                r'recorded \(\S+\), firmware info unchanged', 120):
+            failures.append('reset: the turn-off is not "not recorded"')
+        phone.wait_after(start, READY, 120)
+        emu_ok('wait', name, '--seconds', 4)
         first = Exit(a.board, sg_cycle(a, name, 0))
         stock_safe(first, 'first start', failures)
-        if [r[2] for r in first.records] != [1, 2]:
-            failures.append(f'first start: EXIT kinds {[r[2] for r in first.records]}, not header, info')
+        if [r[2] for r in first.records] != [1, 2, 3] or first.exits()[0][2:4] != (1, 9):
+            failures.append(f'first start: EXIT kinds {[r[2] for r in first.records]}, {first.exits()}, '
+                            'not header, info, turn-off')
 
         # D101 on SGOLD: two panics, each copied at the next start and marked checked.
         flash = SG_OUT / f'flash-{name}-cycle0.bin'

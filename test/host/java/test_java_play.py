@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Checks for the S75 game scripts. Does not need game files or the emulator."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'emu'))
+import java_play as play  # noqa: E402
+
+
+class GameRoutes(unittest.TestCase):
+    def test_catalog(self):
+        catalog = play.routes(play.ROUTES)
+        self.assertTrue(set(range(79)) <= catalog.keys())
+        self.assertEqual(len(catalog), len({r['sha256'] for r in catalog.values()}))
+        for r in catalog.values():
+            self.assertIn('s', r['play'].split(), r['title'])
+
+    def test_actions(self):
+        self.assertEqual(list(play.actions('s w1.5 c l+5:800 a b f')), [
+            ('s', None, 0), ('w1.5', None, 1.5), ('c', ['center'], 100),
+            ('l+5:800', ['left', '5'], 800), ('a', ['soft_left'], 100),
+            ('b', ['soft_right'], 100), ('f', ['5'], 100)])
+        for bad in ('1:', 'c:-1', 'u:0', 'r+u+', 'a+a', 'w-1', 'end', 's:4', 'abc'):
+            with self.assertRaises(ValueError, msg=bad):
+                list(play.actions(bad))
+
+    def test_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'different.jar').write_bytes(b'other')
+            jar = root / 'renamed.JAR'
+            jar.write_bytes(b'example')
+            digest = play.digest_of(jar)
+            route = dict(id=0, title='Example', setup='w1', play='c s',
+                         status='example', evidence='moved', sha256=digest)
+            self.assertEqual(play.locate(root, [route]), {digest: jar})
+            catalog = root / 'routes.json'
+            for items in ([route, route], [dict(route, play='s w2')], [dict(route, id=True)],
+                          [dict(route, sha256='x')], [dict(route, evidence='')]):
+                catalog.write_text(json.dumps(items))
+                with self.assertRaises(ValueError):
+                    play.routes(catalog)
+
+    def test_measurement(self):
+        result = play.counters([
+            'gfx-stats: window 2000 ms frames 12 (6.0/s)',
+            'gfx-stats: java_direct n 10 total 153000 avg 15300 max 15400 us px 232320 load 76',
+            'gfx-stats: java_write n 20 total 10000 avg 500 max 550 us px 464640 load 5'])
+        self.assertEqual(result, dict(window_ms=2000, ui_frames=12, java_direct=10,
+                                     java_direct_us=153000, direct_pixels=232320,
+                                     java_write=20, java_write_us=10000,
+                                     java_wait=0, java_wait_us=0))
+        with self.assertRaises(ValueError):
+            play.counters(['gfx-stats: reset'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -47,6 +47,7 @@ sys.path.insert(0, str(ROOT / "tools/ui"))
 PAGE = ROOT / "doc/ui/mockups/index.html"
 TOKENS = ROOT / "doc/ui/tokens.json"
 ICONS = ROOT / "assets/icons/phosphor"
+OWN = {"key-press", "key-hold"}  # drawn for FW89 (assets/icons/phosphor/PROVENANCE)
 BOOT_IMAGE = ROOT / "assets/images/boot/boot-source.webp"
 WEIGHTS = {"bold": "b", "fill": "f"}
 
@@ -78,11 +79,13 @@ def import_phosphor(pkg):
 	pkg = Path(pkg)
 	for weight in WEIGHTS:
 		out = ICONS / weight
-		if out.exists():
-			shutil.rmtree(out)
-		out.mkdir(parents=True)
+		out.mkdir(parents=True, exist_ok=True)
+		for old in out.glob("*.svg"):
+			if old.stem.removesuffix(f"-{weight}") not in OWN:
+				old.unlink()
 		for name in icon_names():
-			shutil.copy(pkg / "assets" / weight / f"{name}-{weight}.svg", out)
+			if name not in OWN:
+				shutil.copy(pkg / "assets" / weight / f"{name}-{weight}.svg", out)
 	shutil.copy(pkg / "LICENSE", ICONS / "LICENSE")
 
 

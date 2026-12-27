@@ -83,11 +83,15 @@ enum rs_sgold_selector {
 	RS_SG_WIRED_ACC = 1,
 	RS_SG_MMI_OPT = 4,
 	RS_SG_DL_DEST = 5,
+	RS_SG_DL_PCM0 = 6,
 	RS_SG_UL_SOURCE = 7,
 	RS_SG_AUDIO_MODE = 8,
+	RS_SG_VOICE_MEMO = 9,
 	RS_SG_MIC_MUTE = 11,
 	RS_SG_VOL_SPEECH = 14,
 	RS_SG_VOL_PLAYER = 15,
+	RS_SG_PCM0_RATE = 17,
+	RS_SG_ASP = 20,
 };
 
 /* The names in tools/audio_scripts.py SGOLD_SELECTORS. */
@@ -97,6 +101,15 @@ enum {
 	RS_SG_UL_MIC = 1,
 	RS_SG_UL_HEADSET = 2,
 	RS_SG_MODE_CALL = 1,
+	RS_SG_MODE_PLAY = 3,
+	RS_SG_MODE_TONE = 4,
+	RS_SG_MODE_RECORD = 5,
+	RS_SG_PCM0_ADPCM = 3, /* and the synth */
+	RS_SG_MEMO_RECORD = 1,
+	RS_SG_FREQ16 = 3,
+	RS_SG_FREQ32 = 6,
+	RS_SG_ASP_ON = 0,
+	RS_SG_ASP_OFF = 1,
 	RS_SG_MIC_ON = 1,
 	RS_SG_MMI_HANDSFREE = 2,
 	RS_SG_WIRED_MONO = 7,

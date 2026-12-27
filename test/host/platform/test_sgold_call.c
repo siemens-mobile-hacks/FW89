@@ -19,7 +19,7 @@
 
 static struct fw89_board phone;
 static char events[1024], logged[2048];
-static bool playing, bus_dead, pins;
+static bool playing, bus_dead, pins, locked;
 static int dsp_fails; /* the command the DSP doesn't answer */
 
 const struct fw89_board *fw89_board(void) {
@@ -41,6 +41,19 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 	vsnprintf(logged + n, sizeof(logged) - n, fmt, ap);
 	va_end(ap);
 }
+void hal_mutex_init(hal_mutex_t *m) {
+	(void)m;
+}
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+	CHECK(!locked);
+	locked = true;
+}
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
+	CHECK(locked);
+	locked = false;
+}
 void hal_msleep(uint32_t ms) {
 	event("sleep%u ", (unsigned)ms);
 }
@@ -54,7 +67,19 @@ int sgold_audio_scale(void) {
 	event("scale ");
 	return 0;
 }
+void sgold_mic_widen(uint16_t *words) {
+	(void)words;
+}
+static int holds;
+int dsp_power_hold(void) {
+	holds++;
+	return 0;
+}
+void dsp_power_release(void) {
+	holds--;
+}
 int sgold_transfer(unsigned int pipe, const uint16_t *words, size_t n) {
+	CHECK_INT(holds, 1); /* else the DSP's clock may be off */
 	event("%u:%u.%x/%zu ", pipe, words[0], words[1], n);
 	return words[0] == dsp_fails ? -ETIMEDOUT : 0;
 }
@@ -111,6 +136,7 @@ int main(void) {
 	CHECK_INT(call(4, AUDIO_EARPIECE, false, "50=9c 2:40.4000/5 "), 0);
 	/* Past the loudest is the loudest. */
 	CHECK_INT(call(5, AUDIO_EARPIECE, false, "50=9c 2:40.4000/5 "), 0);
+	CHECK(sgold_call_on() && sgold_route_generator[0] == 2048 && sgold_route_generator[1] == 32767);
 	/* The loudspeaker and the microphone's switch: "on" alone. */
 	CHECK_INT(call(4, AUDIO_SPEAKER, false,
 	                  RESET "scale 4b=20 2:43.1/3 " CHAIN "mic1 2:42.0/2 50=9c 2:40.4000/5 "),
@@ -118,7 +144,10 @@ int main(void) {
 	CHECK_INT(call(4, AUDIO_SPEAKER, true,
 	                  RESET "scale 4b=20 2:43.1/3 " CHAIN "2:42.1/2 50=9c 2:40.4000/5 "),
 	        0);
-	CHECK_INT(call(4, AUDIO_HEADSET, true, ""), -ENOTSUP);
+	/* With a headset in, the earpiece for now. */
+	CHECK_INT(call(4, AUDIO_HEADSET, false,
+	                  RESET "scale 4b=10 " CHAIN "mic1 2:42.0/2 50=9c 2:40.4000/5 "),
+	        0);
 	CHECK_INT(call(0, AUDIO_SPEAKER, true, RESET), 0);
 	CHECK(!pins);
 	CHECK_INT(call(0, AUDIO_SPEAKER, true, ""), 0);
@@ -139,5 +168,6 @@ int main(void) {
 	CHECK(!pins);
 	bus_dead = false;
 	CHECK_INT(call(0, AUDIO_SPEAKER, true, ""), 0);
+	CHECK_INT(holds, 0);
 	return check_result("test_sgold_call");
 }

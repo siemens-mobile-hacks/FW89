@@ -35,6 +35,9 @@ void datetime_changed(void);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);
 
+/* What the phone's keys do (keys.c). */
+void keys_push(fw89_app *app);
+
 /* The sound profiles (profiles.c), and the one in use ("Meeting, 1:20 left"). */
 void profiles_push(fw89_app *app);
 void profile_edit_push(fw89_app *app, int id);

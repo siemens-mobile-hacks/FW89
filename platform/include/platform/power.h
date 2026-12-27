@@ -14,7 +14,7 @@ struct power_calibration {
 	bool found;      /* block present and in a layout FW89 reads */
 	uint8_t version; /* the block's version byte */
 	uint16_t gain;   /* mV per 1000 codes */
-	uint16_t offset; /* mV */
+	int offset;      /* mV */
 };
 
 struct power_battery {
@@ -58,7 +58,7 @@ struct power_battery_cutoffs power_battery_stock_cutoffs(void);
 
 /*
  * The backlight's share of its level by battery voltage, from EELITE block 0x8D (doc/hw/backlight.md
- * fact 13): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
+ * fact 14): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
  */
 #define POWER_LIGHT_STEPS 5u
 struct power_light_scale {
@@ -71,6 +71,8 @@ unsigned int power_light_percent(const uint8_t steps[POWER_LIGHT_STEPS], int mv)
 /* This phone's, read by power_init(). */
 const struct power_light_scale *power_light_scale(void);
 void power_battery_profile(struct power_battery_profile *out);
+/* SGOLD: the voltages below which the phone shows 100, 95 ... 10, 9 ... 0 %, NULL for the S66's. */
+const uint16_t *power_level_mv(void);
 
 /* The ADC and the calibration. Returns 0 or a negative errno. */
 int power_init(void);
@@ -185,7 +187,8 @@ int power_charge_only(void);
  * The caller syncs files first. Never returns.
  */
 void power_restart(void) __attribute__((noreturn));
-/* SGOLD: whether this start followed a reset like power_restart()'s; *status is SCU_RST_SR. */
+/* Whether this start followed a reset like power_restart()'s, with the PMIC on all along; *status is
+ * SCU_RST_SR. On SGOLD2 only FW89's own restart counts, not the updater's. */
 bool power_was_reset(uint32_t *status);
 
 /*

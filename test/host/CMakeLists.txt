@@ -32,7 +32,7 @@ function(fw89_host_board_sources gen before)
 			target_sources(${t} PRIVATE "${FW89_ROOT}/platform/board/platform_board.c"
 				"${FW89_ROOT}/hal/src/board/board_match.c"
 				"${FW89_ROOT}/test/host/ui/board_facts.c")
-			target_link_options(${t} PRIVATE -Wl,--wrap=platform_board_device)
+			target_link_options(${t} PRIVATE -Wl,--wrap=platform_board_device,--wrap=platform_board_key)
 			set_source_files_properties("${FW89_ROOT}/platform/board/platform_board.c"
 				"${FW89_ROOT}/hal/src/board/board_match.c"
 				"${FW89_ROOT}/test/host/ui/board_facts.c" TARGET_DIRECTORY ${t}

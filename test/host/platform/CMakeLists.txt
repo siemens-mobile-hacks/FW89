@@ -142,6 +142,7 @@ foreach(board el71 s75)
 
 	set(name test_pmic_info_${board})
 	add_executable(${name} test_pmic_info.c "${FW89_ROOT}/platform/pmic/pmic_info.c"
+		"${FW89_ROOT}/platform/pmic/turnoff.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -531,23 +532,11 @@ target_compile_options(test_sgold_mic PRIVATE -g -O1 -Wall -Wextra -Wpedantic -W
 target_link_options(test_sgold_mic PRIVATE ${FW89_PLATFORM_SANITIZE})
 target_link_libraries(test_sgold_mic PRIVATE m)
 add_test(NAME platform.test_sgold_mic COMMAND test_sgold_mic)
-execute_process(COMMAND "${FW89_PYTHON}" -c
-	"import sys, test_sgold_routes; test_sgold_routes.call_header(sys.argv[1])"
-	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/test/host/tools" COMMAND_ERROR_IS_FATAL ANY)
-add_executable(test_sgold_call test_sgold_call.c "${FW89_ROOT}/platform/dsp/sgold_call.c"
-	"${FW89_ROOT}/platform/audio/route_script.c")
-set_target_properties(test_sgold_call PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_sgold_call PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
-target_compile_options(test_sgold_call PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
-	${FW89_PLATFORM_SANITIZE})
-target_link_options(test_sgold_call PRIVATE ${FW89_PLATFORM_SANITIZE})
-add_test(NAME platform.test_sgold_call COMMAND test_sgold_call)
 
 # The recovery from a hung DSP on SGOLD: fake/fw89_audio.h stands for the stock's data.
 add_executable(test_sgold_hang test_sgold_hang.c "${FW89_ROOT}/platform/dsp/hang.c"
 	"${FW89_ROOT}/platform/dsp/sgold_dsp.c" "${FW89_ROOT}/platform/dsp/sgold_ima.c"
-	"${FW89_ROOT}/platform/dsp/sgold_midi.c")
+	"${FW89_ROOT}/platform/dsp/sgold_midi.c" "${FW89_ROOT}/platform/dsp/sgold_l1.c")
 set_target_properties(test_sgold_hang PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sgold_hang PRIVATE sgold_hang "${gen}" "${FW89_ROOT}/hal/include"
 	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
@@ -567,3 +556,22 @@ target_compile_options(test_accessory_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedan
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_accessory_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_accessory_sgold COMMAND test_accessory_sgold)
+
+execute_process(COMMAND "${FW89_PYTHON}" -c
+	"import sys, test_sgold_routes; test_sgold_routes.call_header(sys.argv[1])"
+	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/test/host/tools" COMMAND_ERROR_IS_FATAL ANY)
+add_executable(test_sgold_call test_sgold_call.c)
+add_executable(test_sgold_headset test_sgold_headset.c "${FW89_ROOT}/platform/dsp/sgold_headset.c"
+	"${FW89_ROOT}/platform/dsp/sgold_tone.c")
+target_include_directories(test_sgold_headset PRIVATE sgold_hang)
+foreach(test test_sgold_call test_sgold_headset)
+	target_sources(${test} PRIVATE "${FW89_ROOT}/platform/dsp/sgold_call.c"
+		"${FW89_ROOT}/platform/audio/route_script.c")
+	set_target_properties(${test} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${test} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
+	target_compile_options(${test} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${test} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${test} COMMAND ${test})
+endforeach()

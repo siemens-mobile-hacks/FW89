@@ -517,7 +517,7 @@ static int execute(struct rs_state *st, uint8_t op, const uint16_t *a, size_t na
 		case OP_STORE23:
 			if (st->ops->note)
 				st->ops->note(st->ctx, op == OP_STORE21 ? "store21" : "store23", na ? a[0] : 0,
-				        na > 2 ? a[2] : 0);
+				        na > 1 ? a[1] : 0);
 			return 0;
 		case OP_WAIT:
 			NEED(1);

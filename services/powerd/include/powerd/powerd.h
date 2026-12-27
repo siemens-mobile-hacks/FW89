@@ -43,6 +43,8 @@
  *   POWERD_REQ_SCREEN_OFF the backlight off now, as its timeout does (END held on the idle
  *                        screen); the next key lights it, the keypad lock's timer goes on.
  *                        .value > 0: that many ms from now, unless activity comes first
+ *   POWERD_REQ_MAIN      .value 1: the idle screen is in front with nothing over it (SGOLD reduces
+ *                        the panel 30 s after the light then), 0: it isn't
  *   POWERD_REQ_SLIDER    .value 1: the slider is closed, the keypad's light stays off; 0: it isn't,
  *                        and as POWERD_REQ_ACTIVITY (the EL71 and the SL65)
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
@@ -59,6 +61,7 @@
  *   powerd: alarm <rings|over>      (POWERD_REQ_ALARM)
  *   powerd: screen <on|dim|off> level=<0-5>
  *   powerd: slider <open|closed>
+ *   powerd: panel <reduced|full> <0|-errno>   (POWERD_REQ_MAIN; SGOLD, panels that have the mode)
  *   powerd: backlight level=<0-5> error <-errno>[, again]   (a write failed; "again": tried
  *                                   again in 100 ms, up to 5 times)
  *   powerd: autolock
@@ -292,6 +295,10 @@ static_assert(sizeof(struct powerd_shutdown) <= BUS_PAYLOAD_MAX, "powerd shutdow
  * and the backlight is left to the caller).
  */
 int powerd_start(void);
+#ifdef FW89_SGOLD_FULL
+/* The same for the storage's setup screen: normal mode whatever started the phone. */
+int powerd_start_setup(void);
+#endif
 /* Block while the phone is in charge-only mode, and until it is in the normal one (fw89_main: the
    sound's start and the rest of the start wait). */
 void powerd_wait_sound(void);

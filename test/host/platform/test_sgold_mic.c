@@ -29,7 +29,7 @@ static struct fw89_board phone;
 static uint16_t sent[32][16];
 static unsigned int commands, resets, sem;
 static int fail_at; /* the command that the DSP doesn't answer; -1: none */
-static int dsp_state; /* dsp_init()'s answer */
+static int dsp_state; /* dsp_power_hold()'s answer */
 static bool pmic_ok, mic_on, mic_wide, playing, irq_on;
 static uint16_t ram[2048], code[64], hook; /* the DSP's */
 static bool bad_ram;
@@ -81,7 +81,18 @@ int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite
 bool sgold_ima_running(void) { return playing; }
 bool dsp_midi_running(void) { return false; }
 uint32_t dsp_restart_count(void) { return 0; }
-int dsp_init(void) { return dsp_state; }
+static int dsp_holds;
+int dsp_power_hold(void) {
+	dsp_holds += dsp_state == 0;
+	return dsp_state;
+}
+void dsp_power_release(void) { assert(--dsp_holds >= 0); }
+static bool headset_on, headset_wide;
+int sgold_headset_record(bool on, bool wide) {
+	headset_on = on;
+	headset_wide = wide;
+	return 0;
+}
 bool hal_sgold_microphone(bool on, bool wide) {
 	mic_on = on && pmic_ok;
 	mic_wide = wide;
@@ -239,11 +250,11 @@ static void test_failures(void) {
 	setup();
 	playing = true; /* what plays isn't cut */
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EBUSY && !mic_on && !resets && !commands);
-	assert(!sgold_mic_running());
+	assert(!dsp_holds);
 	setup();
 	pmic_ok = false;
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == -EIO && !mic_on && !irq_on && resets == 2);
-	assert(!sgold_mic_running());
+	assert(!dsp_holds);
 	for (int command = 0x19; command <= 0x2d; command++) {
 		if (command != 0x19 && command != 0x25 && command != 0x2b && command != 0x2d)
 			continue;
@@ -292,9 +303,9 @@ static void test_frames(void) {
 /* The routine is read back and its hook set before the mode, and the hook cleared after it. */
 static void test_pcm_start(void) {
 	setup();
-	assert(!sgold_mic_running());
+	assert(!dsp_holds);
 	assert(dsp_mic_start(DSP_MIC_NARROW, AUDIO_SPEAKER) == 0 && mic_on && !mic_wide);
-	assert(sgold_mic_running());
+	assert(dsp_holds == 1);
 	assert(CALLS(code) == STOCK_HOOK);
 	CALLS(code) = CALLS(fw89_dsp_recorder_record_0);
 	assert(!memcmp(code, fw89_dsp_recorder_record_0, sizeof(fw89_dsp_recorder_record_0)));
@@ -306,6 +317,17 @@ static void test_pcm_start(void) {
 	assert(command(0x25, 0)[5] == 0);
 	dsp_mic_stop();
 	assert(hook == STOCK_HOOK && sent[commands - 2][0] == 0x19 && sent[commands - 2][1] == 0 && !mic_on);
+
+	/* The headset's microphone comes by its own route, the recorder is the same. */
+	setup();
+	assert(dsp_mic_start(DSP_MIC_WIDE, AUDIO_HEADSET) == 0 && headset_on && headset_wide && !mic_on);
+	assert(hook == FW89_DSP_RECORDER_CODE && sent[commands - 1][0] == 0x19);
+	dsp_mic_stop();
+	assert(hook == STOCK_HOOK && !headset_on && !mic_on);
+	uint16_t clock[12] = {0x25, 0x0c, 1, 0, 0x47, 0x1010, 0x659, 0x1010, 0x659}, level[3] = {0x2b, 2, 0x0015};
+	sgold_mic_widen(clock);
+	sgold_mic_widen(level);
+	assert(clock[5] == 0x1020 && clock[7] == 0x1020 && clock[6] == 0x659 && level[2] == 0x0015);
 
 	setup();
 	assert(dsp_mic_start(DSP_MIC_WIDE, AUDIO_SPEAKER) == 0 && mic_wide);
@@ -443,6 +465,7 @@ int main(void) {
 	test_pcm_start();
 	test_pcm_frames();
 	test_wide_filter();
+	assert(dsp_holds == 0);
 	puts("PASS");
 	return 0;
 }

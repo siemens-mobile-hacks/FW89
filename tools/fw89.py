@@ -667,6 +667,11 @@ def build_fw89(board, debug, fresh, jobs):
                 source = os.environ.get('FW89_AUDIO_S66') or os.environ.get('FW89_FULLFLASH_S66')
                 generate(Path(source) if source else None, gen, log)
                 imei_cipher().generate(['s66'], gen)
+                if __package__:
+                    from .sgold.routes import generate as generate_routes
+                else:
+                    from sgold.routes import generate as generate_routes
+                generate_routes(gen, log)
                 if not RAM:
                     # The board temperature's table: without it FW89 doesn't charge (D119).
                     if __package__:

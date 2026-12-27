@@ -84,6 +84,7 @@ int pmb887x_power_initialize(void) {
 	if (power_init() < 0)
 		syslog(LOG_ERR, "power: ADC failed\n");
 #elif !defined(CONFIG_FW89_RAMBOOT)
+	pmic_init();
 	/* SGOLD: the PMIC's charger on the boards that charge (doc/hw/sgold-s66-charging.md). */
 	if (power_charge_supported() && power_charger_init() == 0) {
 		int r = kthread_create("charger", CHARGER_PRIO, CHARGER_STACK, charger_thread, NULL);

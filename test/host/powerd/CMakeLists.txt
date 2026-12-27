@@ -16,10 +16,12 @@ foreach(board el71 s75 s68)
 
 	set(name test_powerd_${board})
 	add_executable(${name} test_powerd.c "${FW89_ROOT}/services/powerd/src/gauge.c"
+		"${FW89_ROOT}/services/powerd/src/sgold_gauge.c"
 		"${FW89_ROOT}/services/powerd/src/cutoff.c"
 		"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/amc.c"
 		"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c"
 		"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/platform/power/battery.c"
+		"${FW89_ROOT}/platform/power/light_battery.c"
 		"${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
@@ -48,7 +50,9 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s66")
 execute_process(COMMAND "${FW89_PYTHON}" -c
 	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
 	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
-add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/platform/power/sgold_battery.c"
+add_executable(test_powerd_s66 test_s66.c "${FW89_ROOT}/services/powerd/src/sgold_gauge.c"
+	"${FW89_ROOT}/platform/power/sgold_battery.c"
+	"${FW89_ROOT}/platform/power/light_battery.c"
 	"${FW89_ROOT}/platform/power/temperature.c" "${FW89_ROOT}/platform/dsp/sha256.c")
 set_target_properties(test_powerd_s66 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_powerd_s66 PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -84,7 +88,8 @@ foreach(name test_vibration test_vibration_sgold)
 endforeach()
 target_compile_definitions(test_vibration_sgold PRIVATE FW89_SGOLD_FULL)
 
-add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_low.c"
+add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_gauge.c"
+	"${FW89_ROOT}/services/powerd/src/sgold_low.c"
 	"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/services/powerd/src/gauge.c"
 	"${FW89_ROOT}/services/powerd/src/charge.c" "${FW89_ROOT}/platform/power/charger_eval.c")
 set_target_properties(test_sgold_low PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -115,7 +120,9 @@ foreach(t test_powerd_off test_powerd_charge)
 	add_executable(${t} ${t}.c "${services}/powerd/src/gauge.c"
 		"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
 		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
-		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
+		"${services}/powerd/src/fakes.c"
+		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c"
+		"${FW89_ROOT}/platform/power/light_battery.c" "${gen}/board.c")
 	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_compile_definitions(${t} PRIVATE _GNU_SOURCE FW89_TELEPHONY)
 	target_include_directories(${t} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
@@ -128,3 +135,16 @@ foreach(t test_powerd_off test_powerd_charge)
 	add_test(NAME powerd.${t} COMMAND ${t})
 endforeach()
 target_link_options(test_powerd_off PRIVATE -Wl,--wrap=usleep,--wrap=sync)
+
+add_executable(test_powerd_fakes test_fakes.c "${FW89_ROOT}/services/powerd/src/fakes.c")
+set_target_properties(test_powerd_fakes PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_powerd_fakes PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/fakes-paths"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/powerd/include"
+	"${FW89_ROOT}/services/powerd/src" "${FW89_ROOT}/lib/bus/include")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fakes-paths/platform/paths.h"
+	"#define FW89_VAR \"${CMAKE_CURRENT_BINARY_DIR}/fakes-var\"\n")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fakes-var")
+target_compile_options(test_powerd_fakes PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_POWERD_SANITIZE})
+target_link_options(test_powerd_fakes PRIVATE ${FW89_POWERD_SANITIZE})
+add_test(NAME powerd.test_powerd_fakes COMMAND test_powerd_fakes)

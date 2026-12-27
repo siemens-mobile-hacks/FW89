@@ -372,7 +372,7 @@ static void by_hand(void) {
 	powerd_shutdown("request");
 }
 
-/* The reset leaves no window open (doc/hw/watchdog.md fact 35). */
+/* The reset leaves no window open (doc/hw/watchdog.md fact 36). */
 static void restart_end(void) {
 	said("restarted in a call");
 	CHECK(T.restart && !T.radio);

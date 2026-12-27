@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* An SGOLD DSP that stops answering (platform/dsp/hang.c, sgold_dsp.c) while the player (sgold_ima.c) or the
- * synth (sgold_midi.c) uses it, over a fake DSP: who notices, the restart, and what goes on after it. */
+ * synth (sgold_midi.c) uses it, over a fake DSP: who notices, the restart, and what goes on after it. And its
+ * clock, between layer 1's paging blocks (sgold_l1.c) and those two; a command without the clock fails. */
 #include <assert.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -27,12 +28,16 @@ _Alignas(2) const uint8_t FW89_AUDIO_MIDI_TABLE[FW89_AUDIO_MIDI_TABLE_SIZE],
 static struct {
 	bool hung, booted, playing, irq, speaker, deaf; /* deaf: it runs, but asks for nothing */
 	bool dies_booting;
+	bool gated, idle, ignores_idle;
+	bool frame; /* layer 1 wakes up while the next IDLE is under way */
+	unsigned int stops, wakes;
 	unsigned int slow_boot; /* commands it doesn't take after a boot */
 	unsigned int resets, starts, commands, taken;
 	uint16_t ram[2048], flags;
 	uint64_t next;
 	hal_irq_handler_t handler;
 } dsp;
+static enum dsp_restart_reason why_hung = DSP_RESTART_TIMEOUTS;
 static struct fw89_board phone;
 static uint64_t now;
 static bool in_irq;
@@ -78,6 +83,7 @@ uint64_t hal_time_us(void) {
 	pass(5);
 	return now;
 }
+uint32_t hal_stm_us(void) { return (uint32_t)now; }
 void hal_msleep(uint32_t ms) { pass(ms * 1000u); }
 hal_irqstate_t hal_irq_save(void) { return 0; }
 void hal_irq_restore(hal_irqstate_t state) { (void)state; }
@@ -94,7 +100,21 @@ bool hal_sem_timedwait(hal_sem_t *s, uint32_t ms) {
 	return *sem(s) ? (*sem(s))--, true : false;
 }
 
+void hal_dsp_clock(bool on) {
+	assert(on == dsp.gated); /* switched only when it changes */
+	assert(on || (!dsp.playing && !dsp.irq) || dsp.hung);
+	dsp.gated = !on;
+	dsp.stops += !on;
+	dsp.wakes += on;
+}
+bool hal_dsp_active(void) {
+	pass(5);
+	return !dsp.gated && !dsp.idle;
+}
+
 static int boot(uint16_t *mask) {
+	assert(!dsp.gated);
+	dsp.idle = false;
 	*mask = 0x0602;
 	dsp.booted = false;
 	dsp.playing = false;
@@ -138,9 +158,9 @@ int hal_dsp_irq_attach(unsigned int line, hal_irq_handler_t handler, void *arg) 
 void hal_dsp_irq_enable(unsigned int line, bool on) { dsp.irq = line == 1 ? on : dsp.irq; }
 
 void hal_dsp_signal(uint16_t pipe) {
-	uint16_t *w = dsp.ram + (pipe == 2 ? 0x21 : 0x3d);
+	uint16_t *w = dsp.ram + (pipe == 1 ? 5 : pipe == 2 ? 0x21 : 0x3d);
 
-	assert(pipe == 2 || pipe == 4);
+	assert((pipe == 1 || pipe == 2 || pipe == 4) && !dsp.gated);
 	if (dsp.hung || !dsp.booted)
 		return;
 	if (dsp.slow_boot) {
@@ -148,9 +168,16 @@ void hal_dsp_signal(uint16_t pipe) {
 		return;
 	}
 	dsp.commands++;
+	assert(pipe == 1 || w[0] != DSP_CMD_IDLE);
+	dsp.idle = w[0] == DSP_CMD_IDLE && !dsp.ignores_idle;
+	if (dsp.idle && dsp.frame) {
+		dsp.frame = false;
+		dsp_l1_rest(false);
+	}
 	if (w[0] == DSP_CMD_WRITE_PROG)
 		dsp.hung = true; /* only dsp_debug_hang() does here */
 	if (pipe == 4 && w[0] == 0x25) {
+		assert(w[10] == phone.mic_clock);
 		dsp.playing = w[3] == 3;
 		dsp.starts += dsp.playing;
 		dsp.next = now + 3000;
@@ -188,9 +215,20 @@ int dsp_stream_walk(const struct dsp_stream *s, int (*fn)(const struct dsp_recor
 	return 0;
 }
 
+/* The headset's requests (test_sgold_headset.c). */
+static bool headset;
+uint16_t sgold_route_level[5] = {0x28, 0x4000, 0, 15, 4};
+int sgold_headset_play(bool on, bool midi) {
+	(void)midi;
+	headset = on;
+	return 0;
+}
+int sgold_headset_step(unsigned int step) { return step < 99 ? 0 : -EIO; }
+void sgold_headset_rings(bool rings) { (void)rings; }
+
 static void on_restart(void *ctx, enum dsp_restart_event event, enum dsp_restart_reason why) {
 	(void)ctx;
-	assert(why == DSP_RESTART_TIMEOUTS);
+	assert(why == why_hung);
 	heard[event]++;
 }
 
@@ -223,6 +261,19 @@ static void test_player(void) {
 	sgold_ima_stats(&st);
 	assert(st.requests > 40 && st.empty >= 4 && st.empty < 50);
 	assert(sgold_ima_stop() == 0 && !dsp.playing && !dsp.speaker);
+}
+
+/* The same on the headset: its route is opened again, and the loudspeaker stays off. */
+static void test_headset(void) {
+	const unsigned int resets = dsp.resets;
+
+	sgold_audio_output(AUDIO_HEADSET, false);
+	assert(play(50) == 0 && headset && !dsp.speaker);
+	assert(dsp_debug_hang() == 0 || dsp.hung);
+	assert(play(30) == 0 && dsp.resets == resets + 1 && headset && !dsp.speaker);
+	assert(sgold_ima_stop() == 0 && !headset);
+	sgold_audio_output(AUDIO_SPEAKER, false);
+	assert(play(20) == 0 && dsp.speaker && !headset && sgold_ima_stop() == 0);
 }
 
 /* It answers, but has stopped asking. */
@@ -288,11 +339,93 @@ static void test_midi(void) {
 static void test_single(void) {
 	const unsigned int resets = dsp.resets;
 
+	assert(dsp_power_hold() == 0);
 	dsp.slow_boot = 1;
 	assert(sgold_audio_idle() == -ETIMEDOUT);
 	hal_dsp_flags_clear(SGOLD_PIPE_CONFIG);
 	assert(sgold_audio_idle() == 0 && dsp_check() == 0 && dsp.resets == resets);
 	assert(!said("hung"));
+	dsp_power_release();
+}
+
+/* The clock is on while somebody holds the DSP and off after the last. */
+static void test_clock(void) {
+	static const uint16_t frame[DSP_MIDI_FRAME_WORDS];
+	unsigned int stops = dsp.stops;
+
+	assert(dsp.gated && dsp.idle);
+	assert(dsp_check() == 0 && dsp.gated && dsp.stops == ++stops);
+	assert(dsp_init() == 0 && dsp.gated && dsp.stops == stops);
+	assert(dsp_power_hold() == 0 && dsp_power_hold() == 0 && !dsp.gated);
+	dsp_power_release();
+	assert(!dsp.gated && dsp_check() == 0 && !dsp.gated);
+	dsp_power_release();
+	assert(dsp.gated && dsp.stops == ++stops);
+	assert(play(20) == 0 && !dsp.gated && dsp_midi_start(AUDIO_SPEAKER, 1, frame) == -EBUSY);
+	assert(sgold_ima_stop() == 0 && dsp.gated && dsp.stops == ++stops);
+	assert(dsp_midi_start(AUDIO_SPEAKER, 1, frame) == 0 && !dsp.gated);
+	assert(dsp_midi_stop() == 0 && dsp.gated && dsp.stops == ++stops && dsp.stops == dsp.wakes + 1);
+	log_text[0] = 0;
+
+	/* IDLE taken, but it runs on: its clock is cut, and that is all. */
+	const unsigned int resets = dsp.resets;
+	const uint64_t at = now;
+	dsp.ignores_idle = true;
+	assert(dsp_check() == 0 && dsp.gated && now - at < 2000 && said("cut while it ran"));
+	dsp.ignores_idle = false;
+	assert(play(20) == 0 && sgold_ima_stop() == 0 && dsp.resets == resets);
+
+	/* Hung with nobody using it: the stop finds out, the next user restarts it. */
+	why_hung = DSP_RESTART_IDLE;
+	dsp_debug_hang();
+	assert(dsp.gated && dsp.resets == resets && said("dsp: hung (IDLE)"));
+	assert(play(20) == 0 && dsp.resets == resets + 1 && sgold_ima_stop() == 0 && dsp.gated);
+	why_hung = DSP_RESTART_TIMEOUTS;
+}
+
+/* Layer 1 holds the DSP for good, but its clock stops between its blocks, as the stock's. */
+static void test_layer1(void) {
+	static const uint16_t block[7] = {0xffff};
+	const enum dsp_pipe pipe = DSP_PIPE_RESERVED;
+	unsigned int stops = dsp.stops;
+
+	assert(dsp.gated && dsp_power_hold() == 0 && !dsp.gated && dsp_l1_alone());
+	for (int i = 0; i < 3; i++) {
+		assert(dsp_irq_send(pipe, 7, block, 7) == 0 && !dsp.gated);
+		dsp_l1_rest(false);
+		assert(dsp_irq_send(pipe, DSP_CMD_IDLE, NULL, 0) == 0 && !dsp.gated);
+		dsp_l1_rest(true);
+		dsp_l1_rest(true);
+		assert(dsp.gated && dsp.stops == ++stops);
+	}
+	/* A thread's command wakes it too. */
+	assert(dsp_l1_command(pipe, 13, NULL, 0) == 0 && !dsp.gated);
+	assert(dsp_l1_command(pipe, DSP_CMD_IDLE, NULL, 0) == 0);
+	dsp_l1_rest(true);
+	assert(dsp.gated && dsp.stops == ++stops);
+
+	/* A sound between and over the blocks; the end that finds layer 1 resting stops the DSP. */
+	assert(play(20) == 0 && !dsp.gated && !dsp_l1_alone());
+	dsp_l1_rest(true);
+	assert(!dsp.gated && dsp_irq_send(pipe, 7, block, 7) == 0);
+	dsp_l1_rest(true);
+	assert(!dsp.gated && sgold_ima_stop() == 0 && dsp.gated && dsp.stops == ++stops);
+	/* The end that finds it awake leaves the DSP to it, and it sends the IDLE when it rests. */
+	assert(play(20) == 0);
+	dsp_l1_rest(false);
+	assert(sgold_ima_stop() == 0 && !dsp.gated && !dsp.idle);
+	for (int i = 0; i < 3; i++)
+		dsp_l1_rest(true);
+	assert(dsp.gated && dsp.stops == ++stops);
+	/* It wakes up during the end's IDLE. */
+	assert(play(20) == 0);
+	dsp.frame = true;
+	assert(sgold_ima_stop() == 0 && !dsp.frame && !dsp.gated && dsp.stops == stops);
+	dsp_l1_rest(true);
+	assert(dsp.gated && dsp.stops == ++stops);
+	dsp_power_release();
+	assert(dsp.gated && dsp.stops == stops);
+	log_text[0] = 0;
 }
 
 /* It doesn't come back: everything fails at once from then on. */
@@ -306,7 +439,7 @@ static void test_dead(void) {
 }
 
 int main(void) {
-	phone = (struct fw89_board){.speaker_limiters = 2, .speaker_level = 0x4000};
+	phone = (struct fw89_board){.speaker_limiters = 2, .speaker_level = 0x4000, .mic_clock = 0x0714};
 	dsp_on_restart(on_restart, NULL);
 	assert(dsp_init() == 0 && dsp_init() == 0 && !dsp.resets);
 	log_text[0] = 0;
@@ -315,6 +448,9 @@ int main(void) {
 	test_start();
 	test_midi();
 	test_single();
+	test_clock();
+	test_layer1();
+	test_headset();
 	test_dead();
 	puts("PASS");
 	return 0;

@@ -35,7 +35,8 @@ the backup):
 ## Display, keys and audio
 
 - The JBT6K71 panel is mounted at 180 degrees, as on the EL71.
-- The matrix has MUSIC (FW89's app switcher), PLAY_PAUSE and both volume keys. There is no slider,
+- The matrix has contacts for MUSIC and PLAY_PAUSE, which FW89 leaves out (the phone has no such
+  keys: END opens the switcher), and both volume keys. There is no slider,
   push-to-talk key or separate camera key in the board data. DIF_HD, the EL71's slider input, is a
   strap that detects the FM hardware.
 - The stock's mask 0801 DSP stream is the EL71's, at CPU address 0xA0C77414. Its own routing script

@@ -1613,7 +1613,7 @@ static void midi_step(struct player *p) {
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
 	if ((start || vol) && p->cfg.out->midi_gain)
-		p->cfg.out->midi_gain(p->cfg.out_ctx, step, gain);
+		p->cfg.out->midi_gain(p->cfg.out_ctx, output, step, gain);
 	if (start) {
 		err = p->cfg.out->midi_start(p->cfg.out_ctx, output, step, p->frame);
 	} else {

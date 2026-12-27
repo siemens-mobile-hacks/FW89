@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The panel's reduced mode on an SGOLD phone while the light is off (doc/hw/sgold-small-panels.md):
+the stock's words (tools/re/stock_panel_rest.py WORDS) once the light has been off for the phone's
+time on the idle screen, none in the menu, and the stock's words back at the key that lights the
+screen, after the light's switch. The debug image on a disposable copy of the phone's stock
+(FW89_FULLFLASH_<PHONE>), the DIF and the PMIC traced.
+
+Serial lines (check.sh): "panel <case> ..." for each, then PASS or FAIL.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from sgold_shell import Console, EMU, FAULT, ROOT, fullflash, monitor, require, run, wait
+
+sys.path[:0] = [str(ROOT), str(ROOT / 'tools/emu'), str(ROOT / 'tools/re'), str(ROOT / 'tools/boardgen')]
+import emu  # noqa: E402
+from r65_stock import R65_PANEL_REST_TICKS  # noqa: E402
+import stock_panel_rest as stock  # noqa: E402
+from tools.sgold.full import package  # noqa: E402
+
+# case: (phone, straps, the panel's code or None for one that stays as it is)
+CASES = {'s66': ('s66', {}, 0x2C), 'sl65': ('sl65', {}, 0x2A), 'c72': ('c72', {'DISPLAY_RESET': 0}, 0x36),
+         'c65': ('c65', {}, None)}
+CONTRAST = {0x36: 1}  # the word of mode 0 that is the phone's setting
+LATE = 1.5  # powerd's loop
+
+
+class Phone:
+    def __init__(self, name, case, flash, work):
+        self.name, self.phone, straps, self.code = name, *CASES[case]
+        board = work / f'{case}.toml'
+        base = os.path.relpath(emu.emulator_boards() / f'siemens-{self.phone}.toml', work)
+        board.write_text(f'[board]\nextends = "{base}"\n\n[gpio.inputs]\n' +
+                         ''.join(f'{k} = {v}\n' for k, v in straps.items()))
+        self.con = Console(name)
+        run(*EMU, 'start', name, '--device', str(board), '--flash', flash, '--rw', '--serial', '--sim',
+            'none', '--battery', '4000', '--trace-io', 'DIF,PMIC', '--trace-time')
+
+    def key(self, key, pattern):
+        start = len(self.con.text())
+        monitor(self.name, f'sendkey {key} 100')
+        wait(self.con, pattern, start, 60)
+
+    def command(self, line, answer):
+        start = len(self.con.text())
+        run(*EMU, 'serial', self.name, '--send', f'fw89 {line}\\r')
+        wait(self.con, answer, start, 30)
+
+    def dark(self, after):
+        wait(self.con, r'powerd: screen off level=0', after, 120)
+
+    def events(self):
+        """(the DIF's words, the light's switch): [(time, value)] each."""
+        words, light = [], []
+        with open(self.con.log.parent / 'trace.log', 'rb') as f:
+            for line in f:
+                if m := stock.WORD.match(line):
+                    words.append((float(m[1]), int(m[2], 16)))
+                elif (m := stock.LIGHT.match(line)) and m[2] == b'07':
+                    light.append((float(m[1]), int(m[3], 16)))
+        return words, light
+
+
+def sent(words, wanted, setting=None):
+    """The times of the first word of each place where the wanted ones were sent in a row."""
+    out = []
+    for i in range(len(words) - len(wanted) + 1):
+        if words[i][1] == wanted[0] and all(k == setting or words[i + k][1] == w
+                                            for k, w in enumerate(wanted)):
+            out.append(words[i][0])
+    return out
+
+
+def exercise(name, case, base, image, work):
+    flash = work / f'{case}.bin'
+    code = CASES[case][2]
+    package(CASES[case][0], base.read_bytes(), image, flash)
+    wait_s = R65_PANEL_REST_TICKS[CASES[case][0]] * 0.004615
+    try:
+        phone = Phone(name, case, flash, work)
+        con = phone.con
+        wait(con, r'powerd: screen on level=\d', timeout=240)
+        emu.phone_sleep(name, 3)
+        start = len(con.text())
+        phone.command('test-cfg trace=1 noanim=1', 'test-cfg: OK')
+        phone.command('powerd set backlight 5', r'powerd: set 0')
+        phone.key('kp_enter', r'ui: shown \S+ keys \d+')
+        phone.dark(start)
+        emu.phone_sleep(name, wait_s + 2 * LATE)
+        require('powerd: panel' not in con.text(), 'reduced in the menu')
+        phone.key('f4', r'powerd: screen on')
+        phone.key('f4', r'ui: shown home keys \d+')
+        start = len(con.text())
+        phone.dark(start)
+        if code is None:
+            emu.phone_sleep(name, wait_s + 2 * LATE)
+            require('powerd: panel' not in con.text(), 'a panel without the mode reduced')
+            result = 'stays as it is'
+        else:
+            wait(con, r'powerd: panel reduced 0', start, 180)
+            emu.phone_sleep(name, 1)
+            phone.key('f4', r'powerd: panel full 0')
+            emu.phone_sleep(name, 1)
+        require(not re.search(FAULT, con.text()), 'fault')
+        run(*EMU, 'stop', name)  # the whole trace is written
+        if code is not None:
+            result = compare(phone, code, wait_s)
+    finally:
+        subprocess.run([*EMU, 'stop', name], cwd=ROOT, stdout=subprocess.DEVNULL)
+        flash.unlink(missing_ok=True)
+    return f'panel {case} {result}'
+
+
+def compare(phone, code, wait_s):
+    words, light = phone.events()
+    reduced, full = stock.WORDS[code]
+    down, up = sent(words, reduced), sent(words, full, CONTRAST.get(code))
+    require(len(down) == 1, f'reduced {len(down)} times: {down}')
+    up = [t for t in up if t > down[0]]
+    require(len(up) == 1, f'full {len(up)} times: {up}')
+    off = max(t for t, v in light if not v & stock.VBOOST_EN and t < down[0])
+    on = min(t for t, v in light if v & stock.VBOOST_EN and t > down[0])
+    require(wait_s - .01 <= down[0] - off <= wait_s + LATE,
+            f'reduced {down[0] - off:.2f} s after the light, the stock {wait_s:.2f}')
+    require(0 < up[0] - on < .1, f'full {(up[0] - on) * 1000:.1f} ms after the light')
+    return f'reduced {down[0] - off:.2f} s after the light went off, full {(up[0] - on) * 1000:.1f} ms after it'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--name', required=True)
+    parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--only', help='comma-separated cases')
+    args = parser.parse_args()
+    if not args.no_build:
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
+    image = (ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img').read_bytes()
+    dumps = {c: fullflash(CASES[c][0]) for c in (args.only.split(',') if args.only else CASES)}
+    cases = [c for c, dump in dumps.items() if dump]
+    if not cases:
+        sys.exit(77)
+    failures = []
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp, ThreadPoolExecutor() as pool:
+        def one(case):
+            try:
+                return exercise(f'{args.name}-{case}', case, dumps[case], image, Path(tmp))
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                failures.append(case)
+                return f'panel {case} FAILED {exc}'
+        for line in pool.map(one, cases):
+            print(line, flush=True)
+    require(not failures, f'{len(failures)} of {len(cases)}: {" ".join(failures)}')
+    print(f'PASS {len(cases)} panels reduced in the dark as by their stocks')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'FAIL {exc}')

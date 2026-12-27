@@ -43,6 +43,7 @@ static uint64_t last_request;
 static uint32_t restarts; /* dsp_restart_count() at the start */
 static uint32_t asked, revived_at; /* the DSP's requests, ever and at the last revive() */
 static bool revived;
+static bool held; /* the DSP, from the output's set-up to its idle configuration */
 
 _Static_assert(FW89_AUDIO_ROUTE_SIZE == ROUTE_END - ROUTE_BEGIN, "S66 embedded route size");
 static const uint8_t *const route = FW89_AUDIO_ROUTE;
@@ -61,7 +62,8 @@ static bool flag_clears(unsigned int pipe) {
 }
 
 int sgold_transfer_now(unsigned int pipe, const uint16_t *words, size_t nwords) {
-	const unsigned int base = pipe == CONFIG ? 0x21 : 0x3d, number = pipe == CONFIG ? 1 : 2;
+	const unsigned int base = pipe == CONFIG ? 0x21 : pipe == SGOLD_PIPE_CONTROL ? 0x05 : 0x3d;
+	const unsigned int number = pipe >> 1;
 
 	/* As the stock, a command waits for the one before it (doc/hw/sgold-s66-dsp.md "Restarting the DSP"). */
 	if (!flag_clears(pipe)) {
@@ -100,6 +102,7 @@ int sgold_audio_clock(unsigned int pipe, bool on, bool midi) {
 	uint16_t words[12] = {0x25};
 	memcpy(words + 1, route + ((midi ? 0x119e96c : 0x119e92e) - ROUTE_BEGIN), sizeof(words) - 2);
 	words[3] = on ? 3 : 0;
+	words[10] = fw89_board()->mic_clock; /* the player's too (doc/hw/sgold-board-facts.md fact 36) */
 	return sgold_transfer(pipe, words, 12);
 }
 
@@ -229,6 +232,10 @@ bool sgold_ima_running(void) {
 	return running || count;
 }
 
+bool dsp_pcm_running(void) {
+	return sgold_ima_running();
+}
+
 int sgold_audio_irq(bool on) {
 	if (!attached) {
 		CHECK(hal_dsp_irq_attach(1, request, NULL));
@@ -238,15 +245,47 @@ int sgold_audio_irq(bool on) {
 	return 0;
 }
 
+static void let_go(void) {
+	if (held)
+		dsp_power_release();
+	held = false;
+}
+
+static enum audio_output output;
+
+void sgold_audio_output(enum audio_output to, bool rings) {
+	output = to;
+	sgold_headset_rings(rings);
+}
+
+int sgold_output_open(bool midi) {
+	if (output == AUDIO_HEADSET)
+		return sgold_headset_play(true, midi);
+	CHECK(sgold_audio_setup(midi));
+	return hal_s66_speaker_rate(true, midi) ? 0 : -EIO;
+}
+
+int sgold_output_close(void) {
+	if (output == AUDIO_HEADSET)
+		return sgold_headset_play(false, false);
+	const int ret = idle();
+	const bool muted = hal_s66_speaker(false);
+
+	return ret < 0 ? ret : muted ? 0 : -EIO;
+}
+
 static int start(void) {
 	if (dsp_midi_running())
 		return -EBUSY;
-	CHECK(dsp_init()); /* a DSP that hung meanwhile */
-	CHECK(sgold_audio_irq(false));
-	int ret = sgold_audio_setup(false);
-	if (ret < 0 || !hal_s66_speaker(true)) {
-		idle();
-		return ret < 0 ? ret : -EIO;
+	CHECK(dsp_power_hold()); /* restarts one that hung meanwhile */
+	held = true;
+	int ret = sgold_audio_irq(false);
+	if (ret == 0)
+		ret = sgold_output_open(false);
+	if (ret < 0) {
+		sgold_output_close();
+		let_go();
+		return ret;
 	}
 	if (!revived) {
 		stats = (struct sgold_ima_stats){.low = UINT_MAX};
@@ -260,8 +299,8 @@ static int start(void) {
 	ret = clock_mode(OUTPUT, true);
 	if (ret < 0) {
 		clock_mode(OUTPUT, false);
-		idle();
-		hal_s66_speaker(false);
+		sgold_output_close();
+		let_go();
 		return ret;
 	}
 	running = true;
@@ -296,14 +335,12 @@ int sgold_ima_stop(void) {
 	bool timeout = count || playing;
 	count = 0;
 	int ret = clock_mode(OUTPUT, false);
-	int reset = idle();
-	bool muted = hal_s66_speaker(false);
+	int closed = sgold_output_close();
+	let_go();
 	if (ret < 0)
 		return ret;
-	if (reset < 0)
-		return reset;
-	if (!muted)
-		return -EIO;
+	if (closed < 0)
+		return closed;
 	return timeout ? -ETIMEDOUT : 0;
 }
 
@@ -338,11 +375,10 @@ static bool revive(uint32_t silent_ms) {
 	revived = true;
 	stats.requests += silent_ms / 20;
 	stats.empty += silent_ms / 20;
-	if (!restarted) {
+	if (!restarted)
 		clock_mode(OUTPUT, false);
-		idle();
-	}
-	hal_s66_speaker(false);
+	sgold_output_close();
+	let_go();
 	return true;
 }
 
@@ -400,6 +436,11 @@ unsigned int sgold_audio_steps(const uint8_t **gain) {
 }
 
 int sgold_audio_step(unsigned int step) {
+	if (output == AUDIO_HEADSET) {
+		const int ret = sgold_headset_step(step);
+		sgold_midi_regain();
+		return ret;
+	}
 	return hal_sgold_speaker_step(step) ? 0 : -EIO;
 }
 

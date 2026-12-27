@@ -360,6 +360,7 @@ int policy_start_mode(enum power_start reason, bool charger, int mv, int start_m
    off empty and start again for the snooze. */
 int policy_start_min(enum power_start reason, int start_min_mv, int empty_mv);
 
+const char *policy_mode_name(int mode); /* below 0: "off" */
 const char *policy_screen_name(unsigned int state);
 const char *policy_alert_name(unsigned int alert);
 

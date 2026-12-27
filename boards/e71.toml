@@ -183,8 +183,6 @@ left = "NAV_LEFT"
 right = "NAV_RIGHT"
 end = "END_CALL"
 send = "SEND"
-app_switcher = "MUSIC"
-play_pause = "PLAY_PAUSE"
 volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 

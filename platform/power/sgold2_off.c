@@ -56,6 +56,11 @@ int power_charge_only(void) {
 	return ret;
 }
 
+bool power_was_reset(uint32_t *status) {
+	*status = hal_reset_status();
+	return hal_was_restarted();
+}
+
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
 	power_stop_flash_writes();

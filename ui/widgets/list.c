@@ -89,15 +89,16 @@ static void measure(fw89_screen *s, struct list_w *w) {
 	w->first = w->end = 0;
 	int32_t y = 0;
 	for (unsigned i = 0; i < n; i++) {
+		w->tops[i] = y;
 		if (s->list.kind >= 0) {
 			w->kinds[i] = (uint8_t)s->list.kind;
+			y += ui_row_height(w->kinds[i]);
 		} else {
 			struct fw89_row r;
 			fill(s, i, &r);
 			w->kinds[i] = r.kind;
+			y += ui_row_height_of(&r);
 		}
-		w->tops[i] = y;
-		y += ui_row_height(w->kinds[i]);
 	}
 	w->tops[n] = y;
 	w->rows_parent = w->area;
@@ -129,7 +130,7 @@ static bool same_layout(fw89_screen *s, const struct list_w *w) {
 }
 
 static bool focusable(const struct list_w *w, unsigned i) {
-	return w->kinds[i] != FW89_ROW_SECTION;
+	return w->kinds[i] != FW89_ROW_SECTION && w->kinds[i] != FW89_ROW_NOTE;
 }
 
 static int first_focusable(const fw89_screen *s, const struct list_w *w) {
@@ -189,8 +190,8 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 	}
 	char buf[16];
 	snprintf(buf, sizeof(buf), "%u/%u", pos, n);
-	/* A list that fits on a taller phone can need a counter on a square panel. */
-	if (UI_SQUARE && s->header && s->title) {
+	/* A title that fits without a counter may not beside it. */
+	if (UI_DENSITY_COMPACT && s->header && s->title) {
 		lv_obj_t *title = lv_obj_get_child(s->header, 0);
 		lv_point_t name, count;
 		lv_text_get_size(

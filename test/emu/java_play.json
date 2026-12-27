@@ -1,0 +1,713 @@
+[
+  {
+    "id": 0,
+    "title": "Prince of Persia Classic",
+    "sha256": "b5d2fc60d174b06bb9767d1f12152c8c03951834fbdb853e7d24f5bf7f1c493f",
+    "setup": "w11 s a w9 s f w2 s f w2 s f w3 s f:250 w4 s f:250 w4 s b w3 s r w4 s f:250 w4 s",
+    "play": "6:1000 w1 s 2 6:700 w1 s 5 6:1100 w1 s 4:800 6:800 s",
+    "status": "verified",
+    "evidence": "Normal mode starts in the dungeon with the health, coins and countdown HUD. Numeric movement moves the Prince across the room and the jump input sends him up the left wall before he continues right."
+  },
+  {
+    "id": 1,
+    "title": "Tetris Mania",
+    "sha256": "40e2ca527dc438b1d317ca9c77d2e52bff2f48cddf314a4a9c99c5bd536a2d80",
+    "setup": "w4 a c f w4 s c w1 s c w1 s",
+    "play": "l u s d:900 r s f w1 s l l u d:1400 w1 s",
+    "status": "verified",
+    "evidence": "The Cascade board stays active throughout. Left and Right reposition the falling tetrominoes, Up rotates them, and faster drops build a stack as the next-piece previews advance."
+  },
+  {
+    "id": 2,
+    "title": "Tower Bloxx",
+    "sha256": "032fb04d6ef06b5cccfde563043affa1207836fc29b2f3ba78e3f53a1dcd2377",
+    "setup": "w4 b w4 s a w2 s d b w3 s f w1",
+    "play": "f w1.1 s f w1.1 s f w1.1 s f w1.1 f s",
+    "status": "verified",
+    "evidence": "Quick Game starts before measurement. Repeated timed 5 presses release the crane’s apartment blocks, which land at different positions and increase the tower floor and resident counters."
+  },
+  {
+    "id": 3,
+    "title": "Worms 2006",
+    "sha256": "63fd7fed2df78aa4bc4d0743d1e1f512b6fe51f6c253b03f7a18e7c18a4d3a45",
+    "setup": "w4 b w10 s b w3 s c w2 s c w2 s",
+    "play": "r:900 w1 s u:850 s f:1000 w2 s r:800 w1 s",
+    "status": "verified",
+    "evidence": "Single Player opens a live turn. Right and Up displace the targeting crosshair, and holding/releasing 5 triggers the action, with the camera tracking a different part of the terrain and the turn timer replaced by the resolving-action indicator."
+  },
+  {
+    "id": 4,
+    "title": "FIFA 07",
+    "sha256": "740fe497dd35357a8313e3966b27c832673de109bd480caa1109ab4500640e48",
+    "setup": "w9 s f w8 s f w3 s f w3 s f w3 s f w7 s",
+    "play": "6:800 w0.5 s 5:250 w1 s 4:650 5:250 w1 s 2:600 5:250 w1 s 6:650 # w1 s",
+    "status": "verified",
+    "evidence": "The replay starts on the live FIFA training pitch. Numeric directional input and 5 execute passes between players, progressing from Stage 1 Short Pass to Stage 2 Long Pass."
+  },
+  {
+    "id": 5,
+    "title": "Doom RPG",
+    "sha256": "2c9b17d339e16b49dbb158553cad90359a340932c898238de1268b50b4f2ed48",
+    "setup": "w17 s d f w2 s f w2 s f w2 s f w2 s f w2 s f w3 s w7 s f:220 w2.5 s f:220 w4.5 s",
+    "play": "2 w1 s 6 w1 s 2 5 w1 s 6 2 w1 5 w1 s",
+    "status": "verified",
+    "evidence": "The Entrance map is fully loaded at measurement start. Numeric keys step and turn from the open room through the crate area to face the exit door. Firing drops the pistol ammunition counter from 8 to 7."
+  },
+  {
+    "id": 6,
+    "title": "Rayman 3",
+    "sha256": "3e3ab50389d70e444d1c76efaeed02fadc89e3d85a57a109acbf0ac71758bb6e",
+    "setup": "w12 s a:250 w0.7 a:200 w3 s c:220 w1 f:220 w2 s",
+    "play": "r:750 s f r:750 s r:1700 w0.5 s f+r:1300 w1 s l:600 s",
+    "status": "verified",
+    "evidence": "The delayed setup reaches the sound prompt and opens the playable level under both normal timing and the separate raymem run. Right moves Rayman along the grass while the camera scrolls, and 5 with Right fires the forward fist attack."
+  },
+  {
+    "id": 7,
+    "title": "Bubble Bash",
+    "sha256": "7b4f2473848aef8a7c75f3ec3c29ab3c3577e0f955d3e2e64b369c1787732e1f",
+    "setup": "w11 s d c w7 s b w2 s b w2 s b w2 s b w2 s b w3 s b w1 s b w1 s b w1 s b w2 s",
+    "play": "4:400 w0.5 s 5 w0.8 6:550 5 w1 s 4:500 5 w0.8 s 6 5 w1 s",
+    "status": "verified",
+    "evidence": "Area 1 Balloon Attack opens its playable board. After the objective card is dismissed, numeric direction and fire inputs launch bubbles. New bubbles attach below the cluster and the launcher advances through different colors."
+  },
+  {
+    "id": 8,
+    "title": "Chessmaster",
+    "sha256": "ded2c140face65de295fa9e27badf6faa723025e46fb06978a889ab08e96903d",
+    "setup": "w11 s b w2 s c w2 s",
+    "play": "c s u u s c w3 s l d d w1 s c u c w2 s",
+    "status": "verified",
+    "evidence": "The live board records the legal White move e2–e4 and the computer’s e7–e5 reply in its move list. The cursor then returns to the white pawns for the next turn."
+  },
+  {
+    "id": 9,
+    "title": "SEGA Rally",
+    "sha256": "d52f2cc35625fa6eb3d10edc2593b68f76983f227d3acba5f0d1d7a46aa2d44b",
+    "setup": "w10 s c w15 s f w3 s f w2 s f w2 s f w2 s f w2 s f w5 s",
+    "play": "r:900 w1 s f:800 l:600 w1 s r:700 l:750 w1 s",
+    "status": "verified",
+    "evidence": "A live Quick Race starts on Canyon 2. Right and Left steer the player car across the track, and the speed and running lap timer change while racing opponents."
+  },
+  {
+    "id": 10,
+    "title": "The Sims 2",
+    "sha256": "301391b5033df4fac3421f5f396f3f6e5f42ce319416ee4e54ffc4ed9a9a5e65",
+    "setup": "w9 s f:240 w2 s f:240 w2 s f:240 w2 s f:240 w2 s f:240 w2 s f:240 w3 s",
+    "play": "6:450 w0.8 s 4:450 w0.8 s 2:450 5:200 w0.8 s 8:450 5:200 w1 s",
+    "status": "verified",
+    "evidence": "The created Sim enters her house. The replay opens and confirms the Chair interaction, moves the room cursor into the garden, and receives the game’s pathfinding response when asked to reach an inaccessible location."
+  },
+  {
+    "id": 11,
+    "title": "Tomb Raider The Osiris Codex",
+    "sha256": "d64d0df5bdcb52a0b1901a152506c737f04a4b7d643c8ee3f6e4a8f46d3e7c2d",
+    "setup": "w10 s c w2 s c w2 s c w2 s c w2 s r:300 w0.8 s",
+    "play": "r:800 s u r:750 s u+r:750 w1 s l:500 r:950 w1 s",
+    "status": "verified",
+    "evidence": "The training stage begins in the tomb. Lara responds to walking and directional inputs, traverses the ledge, and scrolls the camera to reveal the next part of the room."
+  },
+  {
+    "id": 12,
+    "title": "Crazy Penguin Catapult 2",
+    "sha256": "e643edceb5126741d4148d3d7ae96d50f5e2d98b69c571adecb2df6ff1383c01",
+    "setup": "w4 a w7 s a w2 s a w2 s a w2 s a w3 s a:220 w4 s",
+    "play": "f w1 s f w1 s f w1 f w1 s f w1 s",
+    "status": "verified",
+    "evidence": "The ice training level is active at start. Repeated timed 5 presses swing the catapult and launch penguins, lowering the remaining-penguin counter across the recorded play window."
+  },
+  {
+    "id": 13,
+    "title": "Sonic Jump",
+    "sha256": "54797ae3133b5806cdd23cac3bb9816022bfa555134638f07369fc2cda166999",
+    "setup": "w7 s a:240 w3 s a:240 w22 s f:250 w3 s a:250 w3 s a:250 w3 s a:250 w3 s a:250 w0.8 s",
+    "play": "6:580 w0.75 s 4:110 w1.1 s a:230 w0.65 s 6:410 w1 s 6:210 w0.8 s a:230 w0.5 s 6:380 w0.7 s",
+    "status": "verified",
+    "evidence": "Green Hill Zone Act 1 starts with Sonic auto-jumping. Controlled left and right inputs land him on successive platforms, scroll the stage upward, collect four rings, and earn the on-screen Bonus 800."
+  },
+  {
+    "id": 14,
+    "title": "Splinter Cell Pandora Tomorrow",
+    "sha256": "4c73ea21756e3502641d0e1bd7600debe9a21949218fa5a63afe401251fc30c9",
+    "setup": "w10 s c w2 s c w2 s c:220 w3 s c:220 w3 s r:850 w1 r:700 w1 s a:220 w2 s",
+    "play": "r:850 w1 s u f r:700 w1 s l:500 f r:950 w1 s",
+    "status": "verified",
+    "evidence": "Normal Mode starts in the playable forest mission after the radio dialogue is skipped. Right moves Sam through the shadowed section and scrolls into the crate area, where the in-world climbing hint appears."
+  },
+  {
+    "id": 15,
+    "title": "ZUMA",
+    "sha256": "6fecc7ac84838b66ed20b394c54d0b6aac276022dfdea68b54c7b9f0f3d3bbc4",
+    "setup": "w8 s a w1 s a w2 s a w2 s f w4 s",
+    "play": "4:400 5 w0.9 s 6:550 5 w0.9 s 2 4:800 5 w0.8 s 6 5 w1 s",
+    "status": "verified",
+    "evidence": "Adventure Stage 1 begins with the live Temple of Zukulkan board. The marble chain advances while directional keypad presses rotate the frog and 2 and 5 change the loaded marble through swaps and shots."
+  },
+  {
+    "id": 16,
+    "title": "Snake Revolution",
+    "sha256": "672902813db367125630848b68d8dcce861bc55c581892fc58e1bd05177fed88",
+    "setup": "w4 a w3 s b w9 s f w2 s f w2 s f",
+    "play": "2 4 8 6 2 4 8 6 s 2 4 8 6 2 4 8 6 2 4 8 6 s",
+    "status": "verified",
+    "evidence": "Classic mode starts with the live snake on the grid. Repeated numeric turns steer it around the playfield for five circuits. It stays alive through the final frame."
+  },
+  {
+    "id": 17,
+    "title": "Block Breaker Deluxe 2",
+    "sha256": "2b234e6f9d9fa6e1b53a619479b8f7386c4cd79e59cdb8d364c28f79e4413766",
+    "setup": "w4 b w4 s f w2 s b w2 s b w2 s b w2 s b w2 s",
+    "play": "5 w0.8 s 4:350 w0.7 6:400 w0.8 s 5 w0.8 s 6:450 w0.8 4:450 w0.8 s 5 w0.8 s",
+    "status": "verified",
+    "evidence": "Neon Rose level 1 is ready at start. Numeric controls move the paddle and launch three balls; several bricks clear and the score rises from 0 to 1,200."
+  },
+  {
+    "id": 18,
+    "title": "Call Of Duty",
+    "sha256": "9f6ffe0bdd1a670b19935faf1e36dc76a85cfff9089c4ac126266d50534e4be5",
+    "setup": "w5 s a w2 s a w2 s a w2 s a w2 s a w2 s a w3 s b w3 s a w2 s",
+    "play": "r:550 w1 s u:500 f w1 s r:800 d:700 w1 f s",
+    "status": "verified",
+    "evidence": "The selected infantry, sniper and engineer enter the live D-Day mission. The squad reforms and moves around rocks and trees as directional inputs scroll the battlefield."
+  },
+  {
+    "id": 19,
+    "title": "2006 Real Football",
+    "sha256": "e6f2201b049fc6f4325e4b9cd7e66079a83765e614951c6773769e95cdcff016",
+    "setup": "w24 s f w2 s f w2 s f w2 s f w3 s f w3 s b:200 w3 s f:200 w3 s b:200 w4 s w17 s 5:220 w3 s w33 s 5:240 w3 s b:240 w3 s 5:240 w3 s 5:240 w2 s",
+    "play": "6:750 w1 s 5 2:500 w1 s 4:850 5 6:850 0 w1 s",
+    "status": "verified",
+    "evidence": "After skipping the opening tutorial, Instant Play enters a live London–Torino match. The kickoff, selected player, running match clock, team movement, and the Amazing Cross HUD event appear during the replay."
+  },
+  {
+    "id": 20,
+    "title": "Lemmings",
+    "sha256": "41f07e9dc3318123334483cd9ecda3e3a7d7f5cb18086883f896368c895d4b28",
+    "setup": "w4 a c f w8 s c w2 s c w2 s c w3 s c w3 s",
+    "play": "w0.8 0 w0.6 s 5 w1.2 s 0 w0.6 5 w1.2 s 6:450 w0.6 0 w0.6 5 w1 s",
+    "status": "verified",
+    "evidence": "Just Dig begins with lemmings emerging onto the ledge. The snap key locks the person under the cursor, and two successful skill assignments reduce the Digger inventory from 10 to 8 as the scene continues."
+  },
+  {
+    "id": 21,
+    "title": "3D Pool Urban Hustle",
+    "sha256": "ec2b570d2484b7e416d414ea1002df96c9f58a7ab1f865eeed4523ef23a6a5cf",
+    "setup": "w9 a:200 w4 s a:200 w2 s a:200 w2 s a:200 w2 s",
+    "play": "r:450 w0.7 s a:200 w0.6 s l:250 a:200 w0.8 s f:350 w3 s",
+    "status": "verified",
+    "evidence": "Quick Play starts on the live table. Right changes the cue line, and the replay selects spin and power before striking the cue ball. The shot displaces balls and the game shows the challenge result menu."
+  },
+  {
+    "id": 22,
+    "title": "Aces Of The Luftwaffe 2",
+    "sha256": "5091cd4b41e253988f0e3a8d056bd5b8d1ddf1eb8406f03bc05f67b2bae776ee",
+    "setup": "w6 d a w4 s a w2 s d a w2 s a w2 s a w4 s",
+    "play": "r:750 w1 s f:650 l:550 w1 s u:800 f:1000 w1 s",
+    "status": "verified",
+    "evidence": "Air Battle opens directly in a live vertical-scrolling mission. The plane follows directional input while bullets cross the map and enemy units explode on screen."
+  },
+  {
+    "id": 23,
+    "title": "Age of Empires 2 Mobile",
+    "sha256": "7f0c34b4c5d6551359dca6a481782772aee1c77db10b106918c2c53986ea1978",
+    "setup": "w16 s f:500 w2 s f:500 w3 s f:500 w2 s f:500 w2 s f:500 w2 s f:500 w3 s",
+    "play": "2:160 s 5:250 w1 s 2:160 5:250 w1 s 6:160 2:160 5:250 w1 s 4:160 2:160 5:250 w1 s",
+    "status": "verified",
+    "evidence": "On the startup-fixed S75 image, the numeric cursor controls move the selection outline onto the villager in Tutorial Mission 1. Pressing 5 selects the villager and advances the objective to the blue guard tower."
+  },
+  {
+    "id": 24,
+    "title": "ANNO - Create A New World",
+    "sha256": "b5dfbf5b59f5f2cc3189afa34bf1091577f081e9b6d5dbf4734d2298d123bb07",
+    "setup": "w20 s a:220 w2 s a:220 w2 s d:180 w0.5 a:220 w3 s a:220 w14 s",
+    "play": "6:500 w0.6 s 2:500 w0.7 s 5 w1 s 4:450 8:450 w0.8 s 5 w1 s",
+    "status": "verified",
+    "evidence": "Open End Mode loads a live settlement and coastline. Directional input moves the map pointer, then the replay opens the action palette and switches to the sea chart, showing the home island."
+  },
+  {
+    "id": 25,
+    "title": "Pro Tennis",
+    "sha256": "f0a3fdb6afde80b7e30a2fdb6a7fc3aa2fe5e2cc5878d81ea953a1cd3c30f4bb",
+    "setup": "w4 s c w2 s c w2 s a w2 s a w3 s",
+    "play": "r:600 w1 s f w1 u:500 w1 s l:500 f w1 s",
+    "status": "verified",
+    "evidence": "A live match starts against Sergei Ivanov. The blue player tosses and strikes the ball after repositioning; it travels toward the opponent on the far side of the court."
+  },
+  {
+    "id": 26,
+    "title": "Brunswick Bowling",
+    "sha256": "eb91778f2e6bacc30a61d48c2520053b5ba445ff6c58d17e1c627b4a3d0118a3",
+    "setup": "w4 s c w2 s c w4 s",
+    "play": "l:350 w0.5 s c w0.5 s c w0.45 s c w0.55 s c w0.55 s c w1.2 s c w1.2 s c w1 s",
+    "status": "verified",
+    "evidence": "Training begins with a live bowling lane. The player adjusts the aiming line, advances through the power and spin controls, and releases the purple ball, which rolls down the lane toward the pins."
+  },
+  {
+    "id": 27,
+    "title": "Pro Golf 2007 Feat. Vijay Singh",
+    "sha256": "da2f08061bc3c5dcda49261175ba75133c1e2de4cff23bd3502a151738758fe7",
+    "setup": "w10 s d a w2 s c w2 s c w2 s d c w2 s c w2 s c w2 s c w1 c w1.5 s",
+    "play": "4:310 s 6:320 s 5 w0.65 s 5 w0.6 s 5 w1.8 s 5 w2 s",
+    "status": "verified",
+    "evidence": "Stroke Play begins at the Mauritius Harbour tee. The aim, power and accuracy controls respond. The shot launches and the follow camera tracks the ball across the fairway as the distance counter increases."
+  },
+  {
+    "id": 28,
+    "title": "3Style Snowboarding",
+    "sha256": "6bf073de4078ccccfe27da35ab212cf363607e7a1ca3d04c52be3dde2c7051b0",
+    "setup": "w4 s a w2 s b w2 s a w2 s a w8 s",
+    "play": "2:700 s 6:1100 s 4:1000 s 5 w1 s 8:1000 s",
+    "status": "verified",
+    "evidence": "Freestyle course. The rider continues down the slope, crosses a rail in a visible tail press, rides off the edge, and changes pose in mid-air during control inputs."
+  },
+  {
+    "id": 29,
+    "title": "Alpha Wing",
+    "sha256": "0ae84f21f62b7fa78845ba65761457c821fb3760c0a205b869ff56d6d44e2995",
+    "setup": "w6 s f w3 s f w6 s f w4 s",
+    "play": "u+5:1100 s d+5:1300 s u:800 s f:1200 s d+5:800 s",
+    "status": "verified",
+    "evidence": "Planetary approach. The ship steers and fires during the play interval, destroys a target, and raises the score from 0 to 100. Scrolling asteroids and an explosion are visible."
+  },
+  {
+    "id": 30,
+    "title": "Air Hockey",
+    "sha256": "4d245711e094aa80650ccd053d1bb79a6f56fb4b842727d053412a35418a3b7a",
+    "setup": "w4 s f w2 s c w2 s c w2 s c w2 s",
+    "play": "l:150 s u:1600 s r:400 u:800 s d:900 s l:500 u:750 s",
+    "status": "verified",
+    "evidence": "Practice match. The blue mallet moves across and up the table. It strikes the puck, which travels to the far end, and the score changes from 00–00 to 01–00."
+  },
+  {
+    "id": 31,
+    "title": "Puzzle Bobble Evolution",
+    "sha256": "6d2e665fd2ac5bf040e33513c7e7895901cc851014a75538e075bbd7a0dc82b7",
+    "setup": "w4 s 8 w0.6 f:320 w6 s f:320 w3 s f:320 w3 s f:320 w2 s f:320 w8 s w3 s",
+    "play": "4:550 s 5:300 w0.6 s 6:500 s 5:300 w0.8 s 4:350 5:300 w1 s",
+    "status": "verified",
+    "evidence": "Quick Play begins with the launcher active. Aim changes are visible. Bubbles fly and attach, a matching group pops, and the score rises from 0 to 300."
+  },
+  {
+    "id": 32,
+    "title": "Platinum Sudoku",
+    "sha256": "595d430da48e01db8f93c3154968dbd5da55fa95ebe81f77c61ece3e402616dc",
+    "setup": "w9 s a w2 s b w2 s a w2 s a w2 s a w2 s",
+    "play": "r 3 s d 4 s r 7 s u 2 w2 s",
+    "status": "verified",
+    "evidence": "An Easy Sudoku board is active at the start. The selection moves through cells. Entered numbers appear, duplicate entries turn red, and the remaining-cell counter drops from 40 to 38."
+  },
+  {
+    "id": 33,
+    "title": "Dakar Rally 2009",
+    "sha256": "1a0603c6df173c99369abd850a0e5e3bae89ad87fd8fa8e49009fb4fe356878b",
+    "setup": "w8 s a w4 s a w3 s a w2 s a w2 s a w4 s c w1.5 s",
+    "play": "6:450 s w1.1 4:400 s w1.3 6:450 s w1.2 4:450 s w1",
+    "status": "verified",
+    "evidence": "The timed interval begins with Quick Rally underway. Steering moves the car across the road and around opponents. Position improves from third to first, and speed reaches 220 km/h before falling at the verge."
+  },
+  {
+    "id": 34,
+    "title": "Asteroids",
+    "sha256": "7aee4ccc236f8255261a61730f8ae37e4dc31fe8a5e39aa90eda0500bf78a554",
+    "setup": "w4 s a w1 s d c w2 s",
+    "play": "2:800 s 4:800 s 5:1000 s 6:800 s 5 w1 5 w1 s",
+    "status": "verified",
+    "evidence": "Started from the native Canvas command menu. The vector ship rotates and fires a red projectile. An asteroid splits and the score moves from 0000 to 0001, with remaining lives visible."
+  },
+  {
+    "id": 35,
+    "title": "1941 Frozen Front",
+    "sha256": "a1038f5298d5c16f38b562a3b45eeeb72d79d1a4c89c29783d19613607f8c4b1",
+    "setup": "w7.5 s f w1 s f w1 s f w4 s f w3 s f w1.5 s",
+    "play": "# s 5 s 6 s 5 w1 s # 5 2 5 w2 s",
+    "status": "verified",
+    "evidence": "Mission 1 starts on the battlefield. The script switches from the first unit to the tank, selects it, chooses an adjacent hex, and moves the tank to that hex. The target hex is highlighted before the tank occupies it."
+  },
+  {
+    "id": 36,
+    "title": "1942 Air Combat",
+    "sha256": "99cfbc3b437e935c3d1b18fcbba686789eabaf491e2a31a87f8f0cd985599676",
+    "setup": "w10 s c w4 s c w3 s f w3 s f w7 s b w3 s a w10 s",
+    "play": "6:650 s 2:700 s 5:450 s 4:650 s 8:700 s 5:650 w1 s",
+    "status": "verified",
+    "evidence": "Mission 1 enters the live flight view through Quick Start. The aircraft turns and flies from inland terrain across the coastline. The instrument bars and in-mission prompt remain active during control inputs."
+  },
+  {
+    "id": 37,
+    "title": "Asterix And The Vikings",
+    "sha256": "acb707ad481bc9728d7bad730624ffd3b888b51923aa7371de5f6d40b9df18a9",
+    "setup": "w4 s c w10 s c w2 s c w2 s f w2 s 6 f w4 s f w1.5 s f w1.5 s f w1.5 s f w1.5 s f w2 s f w2 s",
+    "play": "6:1150 s 5 w1 s 3:600 s 6:850 s 4:450 w1 s",
+    "status": "verified",
+    "evidence": "The coastal level starts with the character and HUD visible. Asterix runs right into new scenery, approaches the striped tent, and turns and moves left under input."
+  },
+  {
+    "id": 38,
+    "title": "Aqua Stax",
+    "sha256": "405a61304cd795910c89fabb3b52d7a60efaeb737aba4410b78c8a946f321d84",
+    "setup": "w4 s b w2 s a w8 s b w2 s b w3 s 4 5 w3 s",
+    "play": "6 5 s 8:1400 s 4 s 5 s 8:1600 s w1",
+    "status": "verified",
+    "evidence": "Infinite Island. Movement, rotation and fast-drop inputs place successive pieces. The falling block and preview change visibly, and the score rises from 0 to 50 and then 100."
+  },
+  {
+    "id": 39,
+    "title": "Absolute Summer Sports",
+    "sha256": "883398876b405cda52e7d41a61d9e919b7cc3fdcfcee1f607f52c0833c7dcae1",
+    "setup": "w16 s c w3 s c w2 s a w3 s 5:300 w4 s 8 s 8 s 8 s 5:400 w4 s 5:300 w3 s 5:300 w3 s 5:300 w3 s",
+    "play": "2 5:350 s 6:420 s 4:420 s 8 9 s 1 2 3 4 5 6 7 8 9 s",
+    "status": "verified",
+    "evidence": "Practice selects the fixed 100 m Sprint, Level 1. The runners leave the blocks, the player's runner travels along the track, and the race timer and acceleration meter respond to the start and running inputs."
+  },
+  {
+    "id": 40,
+    "title": "Sonic The Hedgehog Part 1",
+    "sha256": "fe5f288cfce70bedac57758fb53744bf8b501c75d123016062bb76da5bf1f8f2",
+    "setup": "w9 s f:400 w2 s f:400 w3 s f:400 w3 s f:400 w4 s",
+    "play": "6:950 s 3:450 s 6:1050 s 8+6:600 3:600 s w1",
+    "status": "verified",
+    "evidence": "The first stage is active before the measured interval. Sonic runs through successive scenery, jumps and rolls after the directional inputs, and the stage clock advances from 00:03 to 00:12."
+  },
+  {
+    "id": 41,
+    "title": "Mobile Rally",
+    "sha256": "ab65e9a67d714c0a0aae675b9e02516ce1bd1b5fc03023a69ca9939f8decdef8",
+    "setup": "w8 s f w3 s f w3 s f w2 s # w3 s # w6 s",
+    "play": "2:1100 s 2+6:340 s 2:1500 s 2+4:540 s 2:1300 s",
+    "status": "verified",
+    "evidence": "The first race is active. Accelerating makes the speed indicator rise from 00 to 90. Steering changes the car's heading and sends it off the road while the terrain and clock scroll."
+  },
+  {
+    "id": 42,
+    "title": "Meteos Astro Blocks",
+    "sha256": "cb53c617023cda6046e98254e0d98f63f2bc64e45bdac8e8609904852dc17751",
+    "setup": "w9 s 6 a w4 s a w2 s a w3 s a w2 s a w5 s 6 a w2 s w2 f w0.5 s",
+    "play": "9 s 5 8 5 w1 s 6 9 s 4 3 w1 s 0 w2 s",
+    "status": "verified",
+    "evidence": "Earth Shoot Stage is active at the start. Moving the selected block forms a match, launches ten blocks, reduces the objective from 40 to 30, and raises the score to 750. The game displays 25% completed."
+  },
+  {
+    "id": 43,
+    "title": "Air Traffic Controller 2007",
+    "sha256": "25f16acf4f61bac50ef78e7683eca7dc64aa02c8de7342d2c98369b830589f28",
+    "setup": "w9 s r w2 s f w2 s f w0.5 f w0.5 f w0.5 s f w2 s f w2 s",
+    "play": "2 4 s 2 6 s 8 4 s 5 w1 s 5 w1 s",
+    "status": "verified",
+    "evidence": "Day 1 starts before the measured interval. A plane enters the sector, becomes selected with destination C highlighted, responds to steering inputs, and keeps moving while the speed control swaps between single and double arrows."
+  },
+  {
+    "id": 44,
+    "title": "Crazy Hospital",
+    "sha256": "8ab93ed8d3c317626eba2f8f803eb463bb539c6c80aae3d8734e8558e9e15c60",
+    "setup": "w9 s b w2 s c w2 s c w1 s f f f f f f f w2 s",
+    "play": "6:650 s 2:800 s 5 w1 s 8:800 s 4:800 s # w1 s",
+    "status": "verified",
+    "evidence": "The Beginning starts before the measured interval. The character moves across the floor and picks up a medkit. The game confirms the pickup and directs the player to the power-up inventory."
+  },
+  {
+    "id": 45,
+    "title": "Alonso 2005",
+    "sha256": "753ac57325ed7d3df8c5cc61310e1d572ee39f610ac3a2702ac6915d490bb654",
+    "setup": "w8 s c w3 s c w2 s a w3 s a w4 s",
+    "play": "6:300 s w1 6:500 s 4:500 s 7:500 s w1 9:400 s",
+    "status": "verified",
+    "evidence": "Quick Race at the first circuit. The steering and brake controls move the blue-and-yellow player car through the corner. Track geometry scrolls, the speed bar changes, and the race clock advances."
+  },
+  {
+    "id": 46,
+    "title": "Animal Party",
+    "sha256": "30b203760599463125b676e015c8b64da642f6bf23d20da33a273c331321918c",
+    "setup": "w14 s a:450 w5 s",
+    "play": "3 s 3 2 4 s 7 9 5 s 1 2 3 4 5 6 7 8 9 s",
+    "status": "verified",
+    "evidence": "The whack-a-mole round begins before the measured interval. The timer counts down, animals surface in different holes, and repeated numbered inputs visibly swing the wooden hammer into the corresponding holes."
+  },
+  {
+    "id": 47,
+    "title": "4x4 Extreme Rally 2006",
+    "sha256": "2e214deafdba7e4fe8fd00e942de7596aefc369ef872c47904353de4324c3739",
+    "setup": "w4 s a w2 s b w3 s a w2 s a w2 s a w2 s a w2 s a w4 s",
+    "play": "2:1200 s 6:600 s 2:1000 s 4:600 s 2:1300 s",
+    "status": "verified",
+    "evidence": "Time Trial on Deux Canards starts before the measured interval. The car leaves the start line, travels along the dirt course, rotates after steering input, and slows on the verge. The race clock reaches 9.96 seconds."
+  },
+  {
+    "id": 48,
+    "title": "Assault Wings",
+    "sha256": "a57719f57020da84d75017c70aed1c5b0013d40a8fc389f7faa7f346b4cedf94",
+    "setup": "w5 s a w3 s c w2 s c w2 s a w3 s",
+    "play": "6+5:1000 s 4+5:1050 s 2+5:1000 s 6+5:920 s 8+5:850 s",
+    "status": "verified",
+    "evidence": "Stage 1-A. The recorded ship crosses from center to right to left, fires visible projectiles and a beam, and destroys an enemy as the score advances from 10 to 20."
+  },
+  {
+    "id": 49,
+    "title": "Prince of Persia Sands of Time",
+    "sha256": "f483d5cd85af12523073a069b24b0e894525ec6886184e1a9247015cbbc10cea",
+    "setup": "w17 s 6 w1 s 5 w8 s f w2 s f w2 s f w2 s f w2 s f w1.5 f w1.5 f w1.5 s",
+    "play": "6:1450 s 2+6:850 s 5 w0.7 s 6:850 s 4:800 s 2 6:650 s",
+    "status": "verified",
+    "evidence": "Level 1 continues from a fresh launch. The player runs, jumps across the first gap, lands on the lower platforms, and turns back under input. The level timer advances to 00:12 after the dialogue ends."
+  },
+  {
+    "id": 50,
+    "title": "3-in-1 Sudoku Garden",
+    "sha256": "b0892e353284e38d3287d80ce3429f834633f40f12f3f1855ea1de66c0f12dd1",
+    "setup": "w8 s a w5 s b w3 s f w3 s a a s a a s a a s a a s a w1 s r d l u w1 s a a a a a a a a s a a a a a a a a w1 s a a a a w1 s d d d d d d d d s r r r r r r r r s a a a a a a w1 s",
+    "play": "9:2500 s a a a a a a s 0 w1 s a a a a a a s 2 3 5 s 3 w1 s",
+    "status": "verified",
+    "evidence": "The interactive Sudoku board begins with the highlighted answer cell. Holding 9 enters a definite 9 in the lower-right cell. Pressing 0 clears it, and the tutorial advances to pencil entries."
+  },
+  {
+    "id": 51,
+    "title": "Alpha Zone 3D",
+    "sha256": "023d91333a399eee4a3e8d79437bba83cb5a668220aea44a5fcd96aca33d381d",
+    "setup": "w8 s c w3 s c w3 s f w3 s f w3 s f w2 s f w4 s f w3 s f w3 s",
+    "play": "2:1300 s 6:650 s 5:1000 s 4:650 s 2+5:1200 s",
+    "status": "verified",
+    "evidence": "Bunkers starts with the 3D view and combat HUD active. Moving forward approaches the wall, turning changes the view, and firing decreases the ammunition counter from 010 to 008."
+  },
+  {
+    "id": 52,
+    "title": "Army Sports",
+    "sha256": "16b10d4921182d4ca7238e5d542a9fd86b009a3541dc4f54024bcca330e5bc85",
+    "setup": "w8 s c w3 s c w3 s a w3 s f w1 s f w0.4 s",
+    "play": "5:320 s 5:320 s 2:320 s 1:320 s 6:320 s 4:320 s 5:320 w1 s",
+    "status": "verified",
+    "evidence": "Marching lock-step enters its timed drill. Pressing the displayed 5 cue advances from Stand Still to the Order Arms cue. Subsequent numbered inputs visibly affect the squad and produce drill feedback."
+  },
+  {
+    "id": 53,
+    "title": "300 The Mobile Game",
+    "sha256": "766ba3c2e82b0c48509feb3c60b5d1c26116a6dfa52614492fae5335cc020fec",
+    "setup": "w4 a w9 a w2 a w2 a w7 a w2 5 w1 s",
+    "play": "6:650 5 s 2:550 5 s 4:650 5 s 8:550 5 w2",
+    "status": "verified",
+    "evidence": "In the first training battlefield, the directional keys shift the destination cursor and 5 sends the Spartan formation there. The measured replay begins after the instructions and shows the squad changing position and facing through multiple destination commands."
+  },
+  {
+    "id": 54,
+    "title": "Aztec Warrior",
+    "sha256": "6d316d199355f71c9e73f5a21666f40f30196e0bbcbbbae15957ad2081968bd9",
+    "setup": "w4 s a s c s f w4",
+    "play": "r:900 s 6:900 f s u r:900 s 6:900 f w2",
+    "status": "verified",
+    "evidence": "After starting the temple stage, holding Right moves the warrior across the scrolling room onto a lower corridor under the stairs (frames 03→04). He stays in the stage with the health bar visible through the controls."
+  },
+  {
+    "id": 55,
+    "title": "7 Wonders",
+    "sha256": "357c23fce74512237a87aa9dc6135690ee3d3c3240bf8f1c54694934ca951034",
+    "setup": "w4 r w2 5 d 5 w2 l 5 u 5 w2 5 w2 5 w2 s",
+    "play": "5 6 s 5 w1 s 8 5 4 5 2 5 s 6 5 8 5 w2",
+    "status": "verified",
+    "evidence": "The script starts the Giza level and dismisses the instructions before measurement. It moves the cursor and changes the selected rune on the live timed board. The separate match replay cleared runes, scored 100, and showed builders carrying blocks. Starting layouts vary."
+  },
+  {
+    "id": 56,
+    "title": "80s Pinball",
+    "sha256": "5782b4d73b332b1604f6dcbdd327848b596730410006a25b2b07cfb3c1189aee",
+    "setup": "w4 b w4 a w2 a w2 a w3",
+    "play": "5:850 s 1 3 1+3 s 1 3 1+3 s 5:500 s 1 3 1 3 s w2",
+    "status": "verified",
+    "evidence": "Holding 5 launches the ball out of the plunger lane. The table pans as the ball reaches the upper bumpers, shows a 125-point prize and the ramp event, and reaches 4225 before the ball drains. Flippers use 1 and 3."
+  },
+  {
+    "id": 57,
+    "title": "Allods",
+    "sha256": "09d2e4fba9a5bd9fd4cdb0a459b1cb8c9a4c8f319dbfab6d9adbb515beaf1c11",
+    "setup": "w7 s a s c s f s a w2 s d d d d d s a w2",
+    "play": "r:800 s c d:700 s 6:700 f 2 5 s w2",
+    "status": "verified",
+    "evidence": "The script advances the opening story and reaches the controllable character. Holding Right changes the character’s position. Holding Down scrolls the map to show the riverbank, then the character returns toward the path with the remaining controls."
+  },
+  {
+    "id": 58,
+    "title": "Bunker 3D",
+    "sha256": "02026591a357cd33962f7f00887c65545860d418994500403a93ae343f71a866",
+    "setup": "w8 a w2 c w2 a w2 5 w50 s 5 w4 s",
+    "play": "2:800 s 6:500 2:750 s 5 5 4:500 2:850 s 5 w2",
+    "status": "verified",
+    "evidence": "The opening unlocks Warehouse and the script starts that stage. Holding 2 moves down the red-brick corridor, turning and moving reaches a crate, and the ammunition counter increases from 220 to 245 on pickup."
+  },
+  {
+    "id": 59,
+    "title": "Castle 3D",
+    "sha256": "9740cecb9673671d6040088a5ab9a849c8ca06662d01e6c5fbe5068bd6822f5b",
+    "setup": "w9 s a w2 s c w2 s a w2 s 5 w2 s 5 w2",
+    "play": "2:800 s 6:500 2:750 s 5 5 4:500 2:850 s 5 w2",
+    "status": "verified",
+    "evidence": "The camera walks forward from the starting courtyard, turns to face a stone wall and then the open area, and fires twice. The HUD ammunition decreases from 064 to 062."
+  },
+  {
+    "id": 60,
+    "title": "Collapse!",
+    "sha256": "cccd4e0e048518e76986712040e8d4a398c2090c8e67f6927285715d83ae75ad",
+    "setup": "w4 a w2 a w2 a w1 a w2 d 5 r 5 w1 s",
+    "play": "d 5 r 5 s u 5 l 5 l 5 d 5 s r 5 2 5 w2",
+    "status": "verified",
+    "evidence": "After the Classic quest instructions, keypad movements and 5 select groups on the rising block board. Blocks disappear, score rises to 450, and the remaining line target falls from 15 to 13."
+  },
+  {
+    "id": 61,
+    "title": "Crab Ball",
+    "sha256": "4b2b4484b3d5f9c0e93d3c3fc9469ce1e4b747313b92b3c5cc04a6e0ef4dcfdd",
+    "setup": "w15 s a:180 w1 s c:180 w2 s",
+    "play": "r:900 s u 6:600 2 s l:800 u 4:650 2 s r:900 w2",
+    "status": "verified",
+    "evidence": "The Easy beach match shows the player crab moving right from mid-court to the net and then left across its side. The volleyball changes position, the five ball icons are consumed as points are lost, and the loss animation follows the match."
+  },
+  {
+    "id": 62,
+    "title": "Cyber Elk",
+    "sha256": "b831c5060229d2774b27c87b9d7a9474d247f2b5cb29504d7c150c485b9ac98d",
+    "setup": "w7 c w2 8 5 w2 5 w2 5 w2 5 w2 5 5 5 5 s 5 5 5 5 s 5 5 5 5 w1",
+    "play": "6:650 s 2+6:900 s 6:850 5 6:850 s 2 4:550 5 w2",
+    "status": "verified",
+    "evidence": "The forest stage begins with the dialogue cleared and a visible HUD. Right moves the elk past the tree and scrolls the scene toward a ledge. Additional movement, jump, and fire inputs run in the active stage."
+  },
+  {
+    "id": 63,
+    "title": "Ali The Penguin",
+    "sha256": "e64eeba78524bf3994c5254825d89c5e24cab655d9c6809a6bc5b7a3e0d376ae",
+    "setup": "w4 s r w9 s c w3 s c w2 s 5 w2 s 5 w2",
+    "play": "6:1000 s 2+6:650 6:800 s 5 2+6:850 6:650 s w2",
+    "status": "verified",
+    "evidence": "The first ice stage is playable using its 4/6 movement and 2 jump controls. The penguin progresses past a sign and is shown airborne toward the next platform, which reveals the next contextual tutorial."
+  },
+  {
+    "id": 64,
+    "title": "Asphalt Urban GT",
+    "sha256": "c42bf57d69e28e71e80f2d9ad16073a58d0501642996e0271414de517b166a6d",
+    "setup": "w5 2 b w4 b w2 a w2 a w3 b w2 b w2",
+    "play": "2:850 s 6:450 2:750 s 4:450 2:750 s 6:550 2:850 s 4:550 w2",
+    "status": "verified",
+    "evidence": "The script enters Solo Race and begins at the GO grid. The car accelerates from 6 to 140 km/h while steering, the road scrolls, and opposing cars and turn warnings appear during lap 1."
+  },
+  {
+    "id": 65,
+    "title": "Age Of Empires 3",
+    "sha256": "c65dd855c7d6bfa77b23ca16ee40ea8e1b779e04445fc4d6edff4894674f0dc1",
+    "setup": "w4 a w2 d 5 w8 a w2 a w2 5 w5 5 w2 5 w2 5 w3 8 5 6 6 8 5 4 2 5 5 5 w2 s 5 w0.6 5 w0.6 5 w0.6 5 w0.6 5 w0.6 s",
+    "play": "5 s r:600 d:500 s 5 s 6 8 5 w2 s 4 2 5 w2",
+    "status": "verified",
+    "evidence": "Recruit campaign reaches the first settlement after the story and tutorial. The replay shows a selected settler with the unit label and selection ring, then directional input moves the cursor and scrolls the map beyond the starting settlement."
+  },
+  {
+    "id": 66,
+    "title": "Aquaria",
+    "sha256": "8a95d65bcc45dda29ae6521038954337bbbe196d966cc23575dd8d19726eacf9",
+    "setup": "w4 d 5 w2 s r 5 w4 s 5 w2 s 5 w2 s 5 w2 s",
+    "play": "6:750 s 4:650 f d s 6:750 4:750 s f w3",
+    "status": "verified",
+    "evidence": "An English new game reaches Level 1 on the underwater board. The yellow player character moves from the middle toward the left edge while bubbles and the purple opponent move during the stage."
+  },
+  {
+    "id": 67,
+    "title": "Army Of Heroes",
+    "sha256": "338c3556fed2f04be29d5184251c5884ce5bf877709a0da60edc197e871e2e95",
+    "setup": "w7 d a w2 a w2 a w2 a w2 a w2 a w2 a w1 s",
+    "play": "6:500 s 8:500 5 1 s 6 2 4 2 s 5 3 8:500 5 w2",
+    "status": "verified",
+    "evidence": "The tutorial dialogue clears before the live field. The controls move the map selection and assign a blue unit, which travels down the road while the on-screen command count changes."
+  },
+  {
+    "id": 68,
+    "title": "Anarchy 2087",
+    "sha256": "9011fe75e00d9d0e0e8f71a0581070083e483be2d30531200811120d5c0e5898",
+    "setup": "w4 d a w3 a w2 a w2 a w2 s a w2 s a w3 s a s a s a s a",
+    "play": "6 s 8 5 6 2 s a 4 8 5 6 s w2",
+    "status": "verified",
+    "evidence": "The first FS campaign mission passes the dialogue and shows the active battlefield. The soldier and selection cursor move right across the clearing, then several units show green selection or health bars after further inputs."
+  },
+  {
+    "id": 69,
+    "title": "EDGE (IT)",
+    "sha256": "82ce00638d566e6a1c1c22e598e173b1c10f74c7008b314baab0f103c6007631",
+    "setup": "w9 r w3 5 w3 5 w6",
+    "play": "r:450 s d:240 s l:450 s r:550 d:300 s r:450 l:550 s d:450 r:450 w2",
+    "status": "verified",
+    "evidence": "The first EDGE puzzle starts after loading. The directional inputs roll the cube along the isometric platform, move the camera, and bring the cube partly over the ledge."
+  },
+  {
+    "id": 70,
+    "title": "Cake Mania (IT)",
+    "sha256": "dfaed7a2ed264a3af5bcfa1e76e9decf9e2579af92ef9b2fb81d35c6919047f3",
+    "setup": "w4 r w2 5 d 5 w2 l 5 u 5 w2 5 w2 5 w2 5 w2 s",
+    "play": "2 s 2 s 5 w2 s 5 w2 s 2 5 6 5 s 8 5 w2",
+    "status": "verified",
+    "evidence": "The kitchen tutorial responds to two Up presses by moving the selection to the oven. Pressing 5 opens the cake choices, selects the round cake, and the character approaches the oven as it changes to the baking animation."
+  },
+  {
+    "id": 71,
+    "title": "Memory Wiz (IT)",
+    "sha256": "c3c13c3e4a7a130584571e17e405eb1dbf6546012181651ed6d2103a00bd5899",
+    "setup": "w4 a w2 a w2 a w2 a w2 s 5 5 5 5 w1",
+    "play": "8 5 s 6 5 s 2 5 4 5 s 6 5 6 5 s 8 5 4 5 w2",
+    "status": "verified",
+    "evidence": "Gameplay begins on a face-down tile board. The controls reveal individual symbols, match the two green tiles, and increase the score from 0 to 300 while pairs remaining decreases from 10 to 9."
+  },
+  {
+    "id": 72,
+    "title": "Roboros 2 (SK)",
+    "sha256": "7acfdfd0ba92735794bc1291a2cfc8b7fa2b48d37b18d2ef84f824f6a89ca9aa",
+    "setup": "w4 s b w4 s a w2 s c w2 s f w1",
+    "play": "r:650 s 6:650 2 s u f r:750 6:650 s f w2",
+    "status": "verified",
+    "evidence": "The robot moves right from the upper ledge, drops to the lower floor, then jumps under a platform as the camera scrolls. Score rises from 00000 to 00020 in the active stage."
+  },
+  {
+    "id": 73,
+    "title": "3D Coaster Rush (EN)",
+    "sha256": "36953ae2bf894da48e17adabaf73a17a7ecab75d8d12fdbcfeda702f8ad0f0d2",
+    "setup": "w4 a w3 b w7 a w2 a w2 a w2 a w2 a w2 a w2 a w2 a w2 a w2 a w2 a w2 a w2 r:850 6:850 4:650 a w1 a w1 s",
+    "play": "6:850 s a 4:650 s a 6:850 s a 4:650 s a 6:850 s a 4:650 s a 6:850 w2",
+    "status": "verified",
+    "evidence": "On Easy Outback, the script clears the opening lessons and drives the coaster through the hill section. The car rolls past the windmill and climbs the curved track while the speed gauge and camera move during the drive."
+  },
+  {
+    "id": 74,
+    "title": "Alpha Wing 2 (EN)",
+    "sha256": "7a820c60a85e7b59c3c7e4a8a42332b6d893504943558623d1ae79320572bb1d",
+    "setup": "w4 d a w4 a w3 a w2 a w2 a w2 a w3 a w3 a w1 a w1 a w1 a w1 a w1 s a w1 s a w1 s a w1 s a w1 s a w1 s a w1 s a w1 s a w1 s a w1 s r+5:700 w1.5",
+    "play": "r+5:700 s l+5:750 2+5:700 s 6+5:750 4+5:750 s 8+5:750 w2",
+    "status": "verified",
+    "evidence": "The ready banner clears into Terra Prime 1 gameplay. The Flamingo moves across the scrolling terrain, fires, and encounters formations. Score rises from zero to 390 during the flight."
+  },
+  {
+    "id": 75,
+    "title": "Air Strike 1944 (EN)",
+    "sha256": "31c4552fee39058c71ee658429e9492dbe938225d4501db6359af5755a67731f",
+    "setup": "w4 b w4 a w2 a w2 a w2 a w5 s 5 w1",
+    "play": "4:550 s 6:550 2:550 s 8:550 5:550 s 1+5:500 3+5:500 s 7+5:500 9+5:500 w2",
+    "status": "verified",
+    "evidence": "The movement tutorial starts in the active airfield. The aircraft responds to horizontal, vertical, and diagonal keypad inputs while the clouds scroll. The separate t4 combat replay records enemy fire and a score increase from 180 to 660 before a short flight ends."
+  },
+  {
+    "id": 76,
+    "title": "3D Mystic Ways (EN)",
+    "sha256": "4d899c959bab937b4d91edea6289db8c71323b2d09d58f970570ba3d1a3670e1",
+    "setup": "w4 5 w2 s a w2 s c w2",
+    "play": "2:500 s 6:500 2:500 s 4:500 8:500 s 2:500 6:500 s w2",
+    "status": "verified",
+    "evidence": "Level 1 starts with the countdown and white ball visible. The direction controls roll the ball around the stone path, close to the moving hazards, and the camera follows the ball as the timer runs."
+  },
+  {
+    "id": 77,
+    "title": "Adidas All-star Football (EN)",
+    "sha256": "b5fea49cab296f699103961cc5250d9e5d997d50308accfb9779b285df84d3e7",
+    "setup": "w5 s a w2 s a w2 s a w2 s a w2 s a w2",
+    "play": "f s r f f d f s l f u f s w2",
+    "status": "verified",
+    "evidence": "Quick Play starts the Trick challenge with David Beckham. The countdown advances, the ball moves, the player shifts into a crouch, and the score rises from 2 to 3 during the active challenge."
+  },
+  {
+    "id": 78,
+    "title": "3D Rally Evolution (EN, CZ)",
+    "sha256": "f9d19ffe6bea7632809fed5a4ba7666eef9532aa27c990c89b46945b355a4c9d",
+    "setup": "w9 s b w2 s d b w2 s d b w2 s b w2 s b w3 s b w4",
+    "play": "2:1000 s 6:700 2:1000 s 4:700 2:1000 s 6:650 w2",
+    "status": "verified",
+    "evidence": "English Single Race loads a snowy circuit. The red car accelerates from 0 to 34 km/h, steers toward a trackside fence, and slows when it reaches the barrier while the race timer advances."
+  }
+]

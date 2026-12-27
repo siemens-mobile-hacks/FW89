@@ -1073,6 +1073,61 @@ bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
 	return ok;
 }
 
+/* The stocks' display mode 1, 30 s after the light went off, and mode 0
+ * (doc/hw/sgold-small-panels.md "The panel's reduced mode"). */
+static bool lr38826_reduced(bool on) {
+	static const uint16_t reduced[] = {0xef90, 0x4a40, 0x7f7f, 0xee04, 0x4306},
+	                      full[] = {0xef90, 0x4a04, 0x7f3f, 0xee04, 0x4306},
+	                      resume[] = {0xef00, 0x7e8c, 0x8200, 0x7e8d};
+	const uint16_t *words = on ? reduced : full;
+	bool ok = true;
+	lcd_select(false);
+	GPIO_PIN(RS) = HIGH;
+	lcd_select(true);
+	for (unsigned i = 0; i < 5 && ok; i++)
+		ok = send_word(words[i]);
+	hal_msleep((TICKS(on ? 2 : 5) + 999) / 1000);
+	for (unsigned i = 0; i < 4 && ok && !on; i++)
+		ok = send_word(resume[i]);
+	lcd_select(false);
+	return ok;
+}
+
+static bool code2d_reduced(bool on) {
+	return code2d_reg(0x02, 0x0400) && code2d_reg(0x0b, on ? 0x0003 : 0x0000) &&
+	       code2d_reg(0x07, 0x0037) && code2d_reg(0x14, 0xaf00);
+}
+
+static bool small_reduced(bool on) {
+	static const uint8_t reduced_2a[] = {1, 0x26, 0x00},
+	                     full_2a[] = {0, 0x13, 0, 0x38, 1, 0x26, 0x01}, reduced_36[] = {0, 0x39},
+	                     full_36[] = {CONTRAST | 1, 0x25, 0xc0, 0, 0x11, 0, 0x20, 0, 0x38, 0, 0x13,
+	                             1, 0x36, 0x00, 1, 0x3a, 0x05, 4, 0xb4, 0x03, 0x08, 0x0b, 0x0e, 4,
+	                             0xb5, 0x03, 0x08, 0x0b, 0x0e, 2, 0xba, 0x07, 0x0d, 0, 0x11, 0,
+	                             0x29};
+	const struct small_panel *p = small_panel();
+	bool ok;
+	lcd_select(true);
+	if (p->code == 0x2a)
+		ok = on ? SCRIPT(p, reduced_2a) : SCRIPT(p, full_2a);
+	else
+		ok = on ? SCRIPT(p, reduced_36) : SCRIPT(p, full_36);
+	lcd_select(false);
+	return ok;
+}
+
+bool hal_sgold_display_can_reduce(void) {
+	return is(0x2c) || is(0x2d) || is(0x2a) || is(0x36);
+}
+
+bool hal_sgold_display_reduced(bool on) {
+	if (panel_off || !hal_sgold_display_can_reduce())
+		return false;
+	if (is(0x2c))
+		return lr38826_reduced(on);
+	return is(0x2d) ? code2d_reduced(on) : small_reduced(on);
+}
+
 /* The S66 and S65 stocks' LR38826 switch-off before the PMIC's POWER write
  * (doc/hw/sgold-s66-peripherals.md "Switch-off"), after a black frame: the panel's off words with
  * their waits, then the panel held in reset. */
