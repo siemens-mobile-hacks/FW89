@@ -90,7 +90,7 @@ compare the stock's own values. The tests were last run with:
 | `FW89_FULLFLASH_SP65` | any | afbbdd0c2c444787 |
 | `FW89_FULLFLASH_CX65` | v50 | 95392af803588dd4 |
 | `FW89_FULLFLASH_CX70` | v56 | b5febbb693423475 |
-| `FW89_FULLFLASH_M65` | v58 | bdd9420d57ab6026 (its stock doesn't start in the emulator; FW89 does) |
+| `FW89_FULLFLASH_M65` | v58 | bdd9420d57ab6026 (this dump has no `CJKT` at A008003C, so its stock doesn't start; FW89 does) |
 | `FW89_FULLFLASH_C65` | v56 | eadf85a1ad774a70 |
 | `FW89_FULLFLASH_C6V` | any | cda551c02adea723 |
 | `FW89_FULLFLASH_C72` | v22 | 147d984a4ec7e21a |

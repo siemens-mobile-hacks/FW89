@@ -187,8 +187,9 @@ def sgold_test(base_class, failed, old, new):
             print(f'{self.board}: layout {self.layout}')
             parts = update.parts(self.new_image())
             if self.case == 'disk':
-                parts.append((boardgen.SGOLD_APPS[self.layout][-1][0] + SECTOR,
-                              random.Random(2).randbytes(LARGE)))
+                start, end = boardgen.SGOLD_APPS[self.layout][-1]
+                parts.append((start + SECTOR,
+                              random.Random(2).randbytes(min(LARGE, end - start - SECTOR))))
             self.pack(self.data / 'new.upd89', parts, [self.layout] if self.case == 'disk' else None)
             refused = ()
             if self.case == 'refused':

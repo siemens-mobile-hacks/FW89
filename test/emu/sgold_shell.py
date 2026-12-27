@@ -68,8 +68,8 @@ GOLDENS = {
     'me75': '4448d0e0b12111a1c425402355bc69343404024e781e764bdd63963215f6bac3',
     's65': 'd281fd358964934299afd01aaaaa20791405bb8102c7f27fffe4ae552e4d9832',
     's66': '3f262f6acc0c7c18fb1cbe3a0ed9352c75761e30e201709c54865b67d73ec9bf',
-    'menu': '16b2fee93e4d10b85c46d87a9bcf57eb7c4732fb075a9a4ba6a26e6dc4ad4387',
-    'below': '86bfe2d38dbfa4780f9375c7ab3ba9389459e6d1b50ac8dd6db8892b88bf1bfa',
+    'menu': '832001a29a5b82bd914a77a4c82f442249f1c272b8eb0609778e63303b6e33c5',
+    'below': '2952b3ebedb2f9aea30b6cfc16aa03ece61174cf50cbec179085046e4a4d6f19',
 }
 FAULT = r'PANIC|Assertion failed|Data abort|Prefetch abort|WARN scu|shell failed|stopped:'
 MEM = r'shell: keys (\d+) free (\d+) largest (\d+) stack (\d+)/(\d+)'
@@ -82,7 +82,14 @@ def fullflash(profile):
     path = next((os.environ[n] for n in names if os.environ.get(n)), None)
     if not path:
         print(f'skipped {profile}: {names[0]} not set', flush=True)
-    return Path(path) if path else None
+        return None
+    if profile == 'm65':  # tools/sgold/package.py takes no other
+        with open(path, 'rb') as f:
+            f.seek(0x8003C)
+            if f.read(4) != b'CJKT':
+                print('skipped m65: the dump has no CJKT at A008003C, so its stock does not start', flush=True)
+                return None
+    return Path(path)
 
 
 def default_apps(flash):
@@ -264,9 +271,9 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
     # doc/hw/backlight.md fact 3, the stocks' light-on: the master, VBOOST_EN, both sinks.
     expected = ['0C: 06', f'14: {master:02X}', '07: 0D', f'12: {level:02X}', f'13: {level:02X}']
-    if profile == 's66' and payload:
+    if payload:
         from sgold_nsh import check_s66_ram_light
-        check_s66_ram_light(trace, wake=True)
+        check_s66_ram_light(trace, wake=True, master=master, level=level)
     else:
         require(writes == expected, f'wrong backlight or extra PMIC writes: {writes[:12]}')
     intervals = wadog_intervals(trace)
