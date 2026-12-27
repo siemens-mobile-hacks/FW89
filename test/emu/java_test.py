@@ -173,6 +173,12 @@ def main():
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'Java' / f.name)
+        # Leave the bytecode intact but hide its CLDC StackMap attribute.
+        # HelloCLDC.main has branches that require maps.
+        with zipfile.ZipFile(data / 'Java/hello-cldc.jar') as src, \
+                zipfile.ZipFile(data / 'Java/badmap.jar', 'w') as dst:
+            code = src.read('HelloCLDC.class')
+            dst.writestr('HelloCLDC.class', code.replace(b'\0\x08StackMap', b'\0\x08OtherMap'))
         # The stock firmware's place for a suite: a folder of its own under /data/Games.
         stock = data / 'Games' / 'StockCLDC'
         stock.mkdir(parents=True)
@@ -196,15 +202,15 @@ def main():
             serial('--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             check(boot_screen_gone(name), 'java: boot screen gone, no "Battery low"')
 
-            def program(main, want_exit):
+            def program(main, jar='hello-cldc.jar'):
                 start = mark()
-                got = serial('--send', f'fw89 java run hello-cldc.jar {main}' + r'\n',
+                got = serial('--send', f'fw89 java run {jar} {main}' + r'\n',
                              '--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms',
                              '--timeout', '60')
                 log = lines(ROOT / 'build/run' / name / 'serial.log', start)
                 return got and log, log
 
-            ok, log = program('HelloCLDC', False)
+            ok, log = program('HelloCLDC')
             # What the VM said is on the console; how the run ended is in its output.
             start = mark()
             got = serial('--send', r'fw89 java output' + r'\n',
@@ -215,17 +221,22 @@ def main():
                   any('ShouldNotReachHere()' in l for l in log) and
                   any('VM fatal error: breakpoint' in l for l in log),
                   'java: a fatal error of the VM ends the run')
-            ok, log = program('HelloCLDC', True)
+            ok, log = program('HelloCLDC')
             check(ok and all(line in log for line in CLDC_LINES) and
                   any(re.fullmatch(r'HelloCLDC: free \d+ after gc, kept 299', l) for l in log) and
                   any('HelloCLDC exited 0 in ' in l for l in log), 'java: CLDC program')
             version = SIEMENS_PLATFORM[board].split('/')[1]
             check(f'HelloCLDC: encoding ISO8859_1 locale en-US OSVersion {version}' in log,
                   f'java: encoding ISO8859_1, locale en-US, com.siemens.OSVersion {version} (D68)')
-            ok, log = program('NoSuch', False)
+            ok, log = program('HelloCLDC', 'badmap.jar')
+            check(ok and any('Inconsistent or missing stackmap at target' in l for l in log)
+                  and any('badmap.jar HelloCLDC exited 1 in ' in l for l in log)
+                  and 'HelloCLDC: start' not in log,
+                  'java: missing stack maps rejected before main')
+            ok, log = program('NoSuch')
             check(ok and any('NoSuch failed' in l for l in log) and
                   any('NoClassDefFoundError' in l for l in log), 'java: a failed run is reported')
-            ok, log = program('HelloCLDC', True)
+            ok, log = program('HelloCLDC')
             check(ok and 'HelloCLDC: exit 0' in log and any('HelloCLDC exited 0 in' in l
                                                            for l in log),
                   'java: the run after a failed one')
@@ -261,7 +272,7 @@ def main():
             check(got and len(rows) == 8 and ''.join(rows) == 'F' * 254 + '-F',
                   'java: the Jazelle scan falls back for every opcode')
             got, _ = console('fw89 java jazelle on')
-            ok, log = program('HelloCLDC', True)
+            ok, log = program('HelloCLDC')
             got2, _ = console('fw89 java jazelle off')
             check(got and got2 and ok and all(line in log for line in CLDC_LINES) and
                   'javad: Jazelle on (no Jazelle: BXJ is BX)' in log and
@@ -436,7 +447,7 @@ def main():
             check(ok and any('missing.jar MIDlet  exited 1 in ' in l for l in log) and
                   any('NoSuchMethodError' in l for l in log),
                   'java: a method that is in no class of the jar')
-            ok, log = program('HelloCLDC', True)
+            ok, log = program('HelloCLDC')
             check(ok and 'HelloCLDC: exit 0' in log, 'java: the phone goes on after it')
 
             def keyed(jar, ready, keys, end):

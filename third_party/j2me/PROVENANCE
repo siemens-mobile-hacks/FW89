@@ -128,6 +128,8 @@ Local changes (patches/, applied to the copy with git apply):
                                                not from midp20.jar
            0028-PrintStream-the-console-in-    System.out and System.err write UTF-8, which
                    UTF-8.patch                  the output screen and the serial console show
+           0029-CLDC-startup-lookups.patch     reuse the verifier's ordered walk on straight-line
+                                               code and shorten ROM class lookup chains
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

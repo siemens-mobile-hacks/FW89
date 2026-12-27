@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Replay keypad routes on original S75 JARs and time just the play section.
+"""Measure S75 MIDlet startup and replay keypad routes on original JARs.
 
   test/emu/java_play.py --list
+  test/emu/java_play.py ROOT --startup-only --out tmp/startup --jobs 2
   test/emu/java_play.py ROOT --games 1 2 --out tmp/play-test --jobs 2
 
 Build the S75 debug image first, or supply --flash. Each game gets a fresh phone
@@ -20,12 +21,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from java_corpus import CRASH, Phone, ROOT, THROWN
 import emu
 
+STARTUP = r'javad: startup pre (\d+) scan (\d+) first (\d+) ms'
 ROUTES = Path(__file__).with_suffix('.json')
 KEYS = dict(zip('lrudabcf*#', ('left', 'right', 'up', 'down', 'soft_left', 'soft_right',
                               'center', '5', 'star', 'hash')))
@@ -100,6 +103,14 @@ def sheet(folder, pictures):
     image.save(folder / 'sheet.png')
 
 
+def startup(lines):
+    for line in lines:
+        m = re.search(STARTUP, line)
+        if m:
+            return dict(pre_scan_ms=int(m[1]), scan_ms=int(m[2]), first_flush_ms=int(m[3]))
+    return {}  # Older debug images have no startup report.
+
+
 def counters(lines):
     stats = dict(java_wait=0, java_wait_us=0)
     for line in lines:
@@ -125,8 +136,31 @@ def command(phone, line, match, timeout=12):
     return phone.since(start)
 
 
+def startup_screen(phone, offset, folder):
+    """Time the first nonuniform panel sample from sending the launch command."""
+    from PIL import Image
+
+    clock = emu.PhoneClock(phone.name)
+    emu.serial_send(phone.name, b'fw89 j2me open /card/game.jar\r')
+    deadline = emu.PhoneDeadline(phone.name, 40)
+    while not any(re.search(STARTUP, line) for line in phone.since(offset)):
+        if deadline.expired():
+            raise ValueError('no startup report')
+        time.sleep(0.01)
+    # The UI still has to present the announced frame. A game can also
+    # clear its canvas long before it draws the first logo or prompt.
+    emu.phone_sleep(phone.name, 0.05)
+    path = folder / 'startup.png'
+    while not deadline.expired():
+        sample_ms = round(clock.elapsed() * 1000)
+        emu.shot(phone.name, path)
+        with Image.open(path) as image:
+            if any(lo != hi for lo, hi in image.convert('RGB').getextrema()):
+                return sample_ms
+    raise ValueError('only solid frames after startup')
+
+
 def play(phone, route, folder, pictures):
-    command(phone, 'j2me open /card/game.jar', 'j2me: opened', 20)
     clock = emu.PhoneClock(phone.name)
 
     def shot(label):
@@ -180,9 +214,17 @@ def run(route, jar, args):
             if not phone.start():
                 raise RuntimeError('phone failed to boot')
             offset = phone.mark()
-            row.update(play(phone, route, folder, pictures))
+            if args.startup_shot:
+                row['panel_sample_ms'] = startup_screen(phone, offset, folder)
+            else:
+                command(phone, 'j2me open /card/game.jar', 'j2me: opened', 20)
+                if args.startup_only:
+                    emu.serial_expect(phone.name, STARTUP, 40, offset)
+                else:
+                    row.update(play(phone, route, folder, pictures))
             lines = phone.since(offset)
-            row['status'] = 'review'
+            row.update(startup(lines))
+            row['status'] = 'started' if args.startup_only else 'review'
             if any(re.search(r'MIDlet +(exited|failed)|VM fatal error', line) for line in lines):
                 row['status'] = 'ended'
             if any(CRASH.search(line) for line in lines):
@@ -210,9 +252,15 @@ def main():
     p.add_argument('--out', type=Path, default=ROOT / 'tmp/java-play')
     p.add_argument('--name', default=ROOT.name + '-play')
     p.add_argument('--jobs', type=int, default=1)
+    p.add_argument('--startup-only', action='store_true',
+                   help='stop at the first debug startup report without sending game inputs')
+    p.add_argument('--startup-shot', action='store_true',
+                   help='with --startup-only, time and save the first nonuniform panel sample')
     p.add_argument('--memory', action='store_true', help='enable emulator memory timing')
     p.add_argument('--flash', type=Path, help='existing S75 debug emulator flash')
     args = p.parse_args()
+    if args.startup_shot and not args.startup_only:
+        p.error('--startup-shot requires --startup-only')
     try:
         by_id = routes(args.routes)
     except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -246,10 +294,12 @@ def main():
     if args.memory:
         os.environ['PMB887X_MEMORY_TIMING'] = '1'
     info = dict(board='s75', flash_sha256=digest_of(args.flash),
-                memory_timing=os.environ.get('PMB887X_MEMORY_TIMING', '0'), games=ids)
+                memory_timing=os.environ.get('PMB887X_MEMORY_TIMING', '0'),
+                startup_only=args.startup_only, startup_shot=args.startup_shot, games=ids)
     (args.out / 'run.json').write_text(json.dumps(info, indent=2) + '\n')
     fields = ('id title status window_ms ui_frames java_write java_write_us java_direct '
-              'java_direct_us direct_pixels java_wait java_wait_us exceptions').split()
+              'java_direct_us direct_pixels java_wait java_wait_us '
+              'pre_scan_ms scan_ms first_flush_ms panel_sample_ms exceptions').split()
     with (args.out / 'results.csv').open('w', newline='') as f, \
             ThreadPoolExecutor(args.jobs) as pool:
         out = csv.DictWriter(f, fields)
@@ -258,7 +308,7 @@ def main():
         for row in pool.map(lambda r: run(r, found.get(r['sha256']), args), selected):
             out.writerow(row)
             f.flush()
-            failed |= row['status'] != 'review'
+            failed |= row['status'] not in ('review', 'started')
     return int(failed)
 
 

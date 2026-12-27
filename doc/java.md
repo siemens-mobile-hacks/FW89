@@ -510,7 +510,21 @@ A moving menu can produce high frame counts. Loading times vary, especially with
 Check that the first play picture is in the intended stage and that the keys affect play before
 using a run for comparisons. Scores and game events can differ from the example.
 
-`run.json` identifies the flash and timing. `results.csv` measures the play section only, from
+`run.json` identifies the flash and timing. The debug VM logs
+`javad: startup pre 100 scan 80 first 490 ms` once per suite. In `results.csv`, `pre_scan_ms`
+runs from suite setup to key detection, `scan_ms` covers key detection and `first_flush_ms`
+runs from suite setup through the first MIDP flush, including both earlier stages. This can
+be a splash screen. These phone-clock times exclude opening the Java app and loading its VM
+library. Older images leave the columns empty on a full replay. With `--startup-only` the
+runner requires the debug report within 40 phone seconds, sends no game inputs and stops
+at the first report. Add `--startup-shot` to allow 50 phone milliseconds for presentation
+after the report, then take screenshots until the panel has more than one colour. The
+runner saves that sample as `startup.png`. Its `panel_sample_ms` runs from sending the open
+command to requesting that screenshot. This includes launcher overhead and polling delay.
+Inspect the sample, which can be a loading bar, splash or later screen. The resulting
+`started` status provides no evidence of gameplay.
+
+The graphics counters measure the play section only, from
 the graphics reset after the start picture to the final read before the end picture. Times are
 in phone milliseconds for the window and microseconds for each stage. `java_write` counts game
 flushes, `java_direct` counts direct panel transfers and `ui_frames` includes UI work. None
@@ -592,6 +606,14 @@ that code, and a change to a native changes the twin with it ([D78](decisions.md
   JPEGs decode through libjpeg-turbo.
 - **Resources:** single-byte reads of a compressed entry come from the decoded window (patch 0023),
   and plain resource names skip path normalization (patch 0022).
+
+### Time to the first flush
+
+The verifier walks stack maps in bytecode order. On a fall-through instruction without a
+map, the walk already establishes that there is nothing to merge. Patch 0029 avoids looking
+up that offset again, which would search linearly beyond the 512-byte cache. Map checks
+at branches, handlers and instructions following a break in control flow still apply.
+The same patch gives the ROM class lookup table 512 buckets and uses a mask to index it.
 
 ### Getting a frame out
 

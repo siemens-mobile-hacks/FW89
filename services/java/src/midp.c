@@ -73,7 +73,33 @@ static char suite_options[sizeof(JAVA_OPTIONS_DIR) + sizeof(suite)];
 static char suite_jar[JAVA_PATH_MAX + 1];
 struct path_rule midp_rule = {{"/data", "/card"}, suite_dir, suite_jar, suite_options};
 
+static long long now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+#ifdef FW89_DEBUG
+static long long launch, scan_start, scan_end;
+static bool first_flush;
+
+static void startup_report(void) {
+	if (first_flush) {
+		first_flush = false;
+		printf("javad: startup pre %ld scan %ld first %ld ms\n", (long)(scan_start - launch),
+		        (long)(scan_end - scan_start), (long)(now_ms() - launch));
+	}
+}
+
+#else
+static inline void startup_report(void) {}
+#endif
+
 void midp_set_suite(const char *name, const char *path) {
+#ifdef FW89_DEBUG
+	launch = scan_start = scan_end = now_ms();
+	first_flush = name[0] != 0;
+#endif
 	const char *file = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 
 	/* "GAME.JAR" once kept its ending here: what it saved stays its. Not for "Game.jar", whose
@@ -108,12 +134,6 @@ void *fw89_java_lookup_native(const char *name) {
 			return table[i].fn;
 	}
 	return fw89_m3g_lookup_native(name); /* M3G, m3g_kni.c */
-}
-
-static long long now_ms(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 /* --- KNI helpers -------------------------------------------------------------------------- */
@@ -332,8 +352,10 @@ jboolean Java_fw89_midp_Native_flushGame(void) {
 	if (from && to)
 		ok = java_frame_game(from, to, count, capacity, stride, x, y, w, h);
 	KNI_EndHandles();
-	if (ok)
+	if (ok) {
 		java_frame_announce();
+		startup_report();
+	}
 	KNI_ReturnBoolean(ok);
 }
 
@@ -354,6 +376,7 @@ void Java_fw89_midp_Native_flush(void) {
 		java_frame_write(rgb, len, offset, scan, x, y, w, h);
 	KNI_EndHandles();
 	java_frame_announce();
+	startup_report();
 }
 
 /* window(w, h, x, y, dw, dh, smooth): where flushes go on the screen and how large, and whether
@@ -693,7 +716,14 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 jint Java_fw89_midp_Native_keyScan(void) {
 	char path[PATH_BYTES];
 	int bad = param_file(1, path, PATH_READ);
-	KNI_ReturnInt(bad ? bad : java_keyscan(path, JAVA_MIDP_JAR));
+#ifdef FW89_DEBUG
+	scan_start = now_ms();
+#endif
+	int bits = bad ? bad : java_keyscan(path, JAVA_MIDP_JAR);
+#ifdef FW89_DEBUG
+	scan_end = now_ms();
+#endif
+	KNI_ReturnInt(bits);
 }
 
 void Java_fw89_midp_Native_siemensPlatform(void) {

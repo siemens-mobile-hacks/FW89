@@ -37,6 +37,8 @@ if(FW89_JAVA)
 	target_include_directories(${vm} PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
 	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(${vm} PRIVATE _POSIX_C_SOURCE=200809L)
+	# Scan the constant pools and bytecodes of every class before starting the MIDlet.
+	set_source_files_properties(src/keyscan.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")
 	# currentTimeMillis and the VM scheduler both use this time conversion.
 	# ARM has a long multiply for constant division that Thumb-1 lacks.
 	set_source_files_properties(src/javacall.c PROPERTIES COMPILE_OPTIONS "-marm;-O2")

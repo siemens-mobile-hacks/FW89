@@ -50,24 +50,19 @@ static bool read_at(int fd, long off, void *buf, size_t len) {
 	return true;
 }
 
-/* Operand bytes of each opcode; the switches and wide are handled apart. */
-static uint8_t oplen(uint8_t op) {
-	switch (op) {
-		case 0x10: case 0x12: case 0x15: case 0x16: case 0x17: case 0x18: case 0x19: case 0x36:
-		case 0x37: case 0x38: case 0x39: case 0x3a: case 0xa9: case 0xbc:
-			return 1;
-		case 0x11: case 0x13: case 0x14: case 0x84: case 0xb2: case 0xb3: case 0xb4: case 0xb5:
-		case 0xb6: case 0xb7: case 0xb8: case 0xbb: case 0xbd: case 0xc0: case 0xc1: case 0xc6:
-		case 0xc7:
-			return 2;
-		case 0xc5:
-			return 3;
-		case 0xb9: case 0xba: case 0xc8: case 0xc9:
-			return 4;
-		default:
-			return op >= 0x99 && op <= 0xa8 ? 2 : 0;
-	}
-}
+/* Fixed instruction lengths minus one. Switches and wide are handled below. */
+static const uint8_t operands[256] = {
+        [0x10] = 1, [0x11] = 2, [0x12] = 1, [0x13] = 2, [0x14] = 2,
+        [0x15] = 1, [0x16] = 1, [0x17] = 1, [0x18] = 1, [0x19] = 1,
+        [0x36] = 1, [0x37] = 1, [0x38] = 1, [0x39] = 1, [0x3a] = 1, [0x84] = 2,
+        [0x99] = 2, [0x9a] = 2, [0x9b] = 2, [0x9c] = 2, [0x9d] = 2, [0x9e] = 2,
+        [0x9f] = 2, [0xa0] = 2, [0xa1] = 2, [0xa2] = 2, [0xa3] = 2, [0xa4] = 2,
+        [0xa5] = 2, [0xa6] = 2, [0xa7] = 2, [0xa8] = 2, [0xa9] = 1,
+        [0xb2] = 2, [0xb3] = 2, [0xb4] = 2, [0xb5] = 2, [0xb6] = 2, [0xb7] = 2,
+        [0xb8] = 2, [0xb9] = 4, [0xba] = 4, [0xbb] = 2, [0xbc] = 1, [0xbd] = 2,
+        [0xc0] = 2, [0xc1] = 2, [0xc5] = 3, [0xc6] = 2, [0xc7] = 2,
+        [0xc8] = 4, [0xc9] = 4,
+};
 
 /* The key-code constants of the phones (Keys.java): bit i of the mask is set when the code
    uses the i-th code of a set. */
@@ -133,7 +128,7 @@ static void scan_code(struct seen *s, const uint8_t *code, uint32_t len, bool ha
 			pc += pc + 1 < len && code[pc + 1] == 0x84 ? 6 : 4;
 			continue;
 		}
-		pc += 1u + oplen(op);
+		pc += 1u + operands[op];
 	}
 }
 
@@ -192,6 +187,7 @@ static const uint8_t *constant_at(const uint8_t *c, const uint32_t *at, unsigned
 static const uint8_t *utf8_at(const uint8_t *c, const uint32_t *at, unsigned n, unsigned i,
         unsigned *len) {
 	const uint8_t *e = constant_at(c, at, n, i, 1);
+	*len = 0;
 	if (!e)
 		return NULL;
 	*len = be16(e + 1);
@@ -211,7 +207,7 @@ static bool utf8_is(const uint8_t *s, unsigned len, const char *want) {
 /* The class's name and superclass, and the classes of the getWidth()I and getHeight()I its
    method references name. */
 static void scan_names(struct scan *s, const uint8_t *c, const uint32_t *at, unsigned n,
-        size_t pos) {
+        size_t pos, bool size_method) {
 	unsigned len, slen;
 	const uint8_t *self = class_at(c, at, n, be16(c + pos + 2), &len);
 	const uint8_t *super = class_at(c, at, n, be16(c + pos + 4), &slen);
@@ -221,6 +217,8 @@ static void scan_names(struct scan *s, const uint8_t *c, const uint32_t *at, uns
 		if (s->classes.n != s->supers.n)
 			s->incomplete = true;
 	}
+	if (!size_method)
+		return;
 	for (unsigned i = 1; i < n; i++) {
 		const uint8_t *ref = constant_at(c, at, n, i, 10);
 		if (!ref)
@@ -280,6 +278,24 @@ static const struct {
         {"com/sonyericsson/", JAVA_KEYSCAN_NOKIA_API}, {"com/mascotcapsule/", JAVA_KEYSCAN_NOKIA_API},
 };
 
+/* A vendor package starts a class name or follows L in a descriptor. Search
+   each string once, including descriptors that mention several vendors. */
+static int vendor_bits(const uint8_t *str, unsigned len) {
+	int bits = 0;
+	for (unsigned k = 0; k + 4 <= len; k++) {
+		if (str[k] != 'c' || (k && str[k - 1] != 'L') || memcmp(str + k, "com/", 4))
+			continue;
+		for (size_t v = 0; v < sizeof(VENDORS) / sizeof(VENDORS[0]); v++) {
+			size_t pl = strlen(VENDORS[v].prefix);
+			if (pl <= len - k && memcmp(str + k, VENDORS[v].prefix, pl) == 0) {
+				bits |= VENDORS[v].bit;
+				break;
+			}
+		}
+	}
+	return bits;
+}
+
 /* One class file: its constant pool's vendor names and its methods' code. False if it is not
    one. */
 static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
@@ -297,6 +313,7 @@ static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 	bool ok = false;
 	/* Indices of the "Code" Utf8 entries (one in practice). */
 	unsigned code_index = 0;
+	bool size_method = false;
 	for (unsigned i = 1; i < n; i++) {
 		if (pos >= len)
 			goto out;
@@ -311,16 +328,10 @@ static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 				goto out;
 			if (l == 4 && memcmp(str, "Code", 4) == 0)
 				code_index = i;
-			for (size_t v = 0; v < sizeof(VENDORS) / sizeof(VENDORS[0]); v++) {
-				size_t pl = strlen(VENDORS[v].prefix);
-				/* A class name, or a descriptor naming it ("Lcom/nokia/..."). */
-				for (unsigned k = 0; k + pl <= l; k++) {
-					if ((k == 0 || str[k - 1] == 'L') && memcmp(str + k, VENDORS[v].prefix, pl) == 0) {
-						*bits |= VENDORS[v].bit;
-						break;
-					}
-				}
-			}
+			if ((l == 8 && memcmp(str, "getWidth", 8) == 0) ||
+			        (l == 9 && memcmp(str, "getHeight", 9) == 0))
+				size_method = true;
+			*bits |= vendor_bits(str, l);
 			pos += 3 + l;
 		} else if (tag == 5 || tag == 6) {
 			pos += 9;
@@ -337,7 +348,7 @@ static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 	}
 	if (pos + 8 > len)
 		goto out;
-	scan_names(sc, c, at, n, pos);
+	scan_names(sc, c, at, n, pos, size_method);
 	pos += 6;
 	pos += 2 + 2u * be16(c + pos);
 	for (int is_method = 0; is_method < 2; is_method++) {
