@@ -33,10 +33,12 @@ endforeach()
 file(CREATE_LINK "${SIEFFS_DIR}" "${gen}/nuttx/fs/sieffs/sieffs" SYMBOLIC)
 file(CREATE_LINK "${FW89_ROOT}" "${gen}/fw89" SYMBOLIC)
 
-add_executable(test_binding test_binding.c "${gen}/nuttx/fs/sieffs/sieffs_vfs.c" ${SIEFFS_SRC})
+add_executable(test_binding test_binding.c "${gen}/nuttx/fs/sieffs/sieffs_vfs.c" ${SIEFFS_SRC}
+	"${FW89_ROOT}/os/nuttx/boards/pmb887x/src/fw89_usb_snapshot.c")
 set_target_properties(test_binding PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_compile_definitions(test_binding PRIVATE _GNU_SOURCE)
-target_include_directories(test_binding PRIVATE stubs "${SIEFFS_DIR}/include" "${SIEFFS_DIR}/src")
+target_include_directories(test_binding PRIVATE stubs "${SIEFFS_DIR}/include" "${SIEFFS_DIR}/src"
+	"${FW89_ROOT}/platform/include")
 target_compile_options(test_binding PRIVATE -g -O2 ${SIEFFS_SANITIZE} -ffunction-sections)
 set_source_files_properties(test_binding.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
 # The USB disk's entry points ask NuttX for more than the stand-ins have.

@@ -50,7 +50,8 @@ server project is fw89-swouta. The service uses schema 1.
   apps with none ([limits](../sdk/guide.md#sdk-versions-in-the-app-store)).
 - GET `/v1/PLATFORM/{stable,testing}/{latest,history}.json` and
   `/v1/PLATFORM/one-offs.json` return updates. PLATFORM is sgold2-240x320
-  for E71 and EL71, sgold2-132x176 for S75 and S68. The store checks both
+  for E71 and EL71, sgold2-132x176 for S75 and S68, sgold-132x176 for the SGOLD
+  phones that have Bluetooth, their way to a network. The store checks both
   the build and the model list. The updater also checks the actual image.
 - JSON responses must fit the client's 64 KiB buffer. The client
   reads up to eight screenshot links per entry. Archive and image requests

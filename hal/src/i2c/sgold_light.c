@@ -138,7 +138,9 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 #define SUPPLY2       0x07
 #define SUPPLY2_IDLE  0x09
 #define SUPPLY2_BOOST 0x0D
+#define SUPPLY2_USB   0x02 /* USBHS1_EN, while a PC is looked for */
 #define MICBIAS       0x10 /* while the microphone is on, where the PMIC has it here */
+#define SUPPLY2_KEPT  (SUPPLY2_USB | MICBIAS) /* with either value, each its own owner's */
 #define ENABLE        0x0c
 #define ENABLE_SGOLD  0x06
 #define PWM1          0x12
@@ -166,7 +168,7 @@ static bool light_write(uint8_t reg, uint8_t value) {
 		uint8_t now;
 		if (!s66_transfer(SUPPLY2, &now, true))
 			return false;
-		value |= now & MICBIAS;
+		value |= now & SUPPLY2_KEPT;
 	}
 	return s66_transfer(reg, &value, false);
 }
@@ -258,14 +260,30 @@ bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value) {
 	return ok;
 }
 
-/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, the microphone's supply aside, so writing
- * either changes nothing else. */
+/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, the USB pull-up and the microphone's supply
+ * aside, so writing either changes nothing else. */
 static bool supply_known(void) {
 	uint8_t value;
 	if (!s66_transfer(SUPPLY2, &value, true))
 		return false;
-	value &= (uint8_t)~MICBIAS;
+	value &= (uint8_t)~SUPPLY2_KEPT;
 	return value == SUPPLY2_IDLE || value == SUPPLY2_BOOST;
+}
+
+int hal_pmic_usb(bool attach) {
+	uint8_t before = 0, value = 0, now = 0;
+	acquire();
+	bool ok = supply_known() && s66_transfer(SUPPLY2, &before, true);
+	if (ok) {
+		value = attach ? before | SUPPLY2_USB : before & (uint8_t)~SUPPLY2_USB;
+		if (value != before)
+			ok = s66_transfer(SUPPLY2, &value, false);
+		ok = s66_transfer(SUPPLY2, &now, true) && ok && now == value;
+	}
+	release();
+	if (!ok)
+		hal_log(HAL_LOG_WARN, "usb: supply 07=%02x, wanted %02x, now %02x", before, value, now);
+	return ok ? 0 : -EIO;
 }
 
 bool hal_vibra_write(uint8_t code) {
@@ -310,7 +328,7 @@ static bool matches(uint8_t reg, uint8_t expected) {
 	if (!s66_transfer(reg, &value, true))
 		return false;
 	if (reg == SUPPLY2)
-		value &= (uint8_t)~MICBIAS;
+		value &= (uint8_t)~SUPPLY2_KEPT;
 	if (value == expected)
 		return true;
 	hal_log(HAL_LOG_WARN, "light: %02x=%02x expected=%02x", reg, value, expected);
@@ -559,7 +577,7 @@ bool hal_sk65_read(uint8_t events[16]) {
 
 static bool charger_reg(uint8_t reg, uint8_t value, bool read) {
 	if (read)
-		return reg <= IRQ_MASK_2 || reg == CHARGE_CONTROL;
+		return reg <= IRQ_MASK_2 || reg == SUPPLY2 || reg == CHARGE_CONTROL;
 	return (reg == IRQ_MASK_1 && value == 0x0a) || (reg == IRQ_MASK_2 && value == 0x40) ||
 	       (reg == CHARGE_CONTROL && !(value & ~CHARGE_BITS));
 }
@@ -571,6 +589,21 @@ bool hal_sgold_pmic_charger(uint8_t reg, uint8_t *value, bool read) {
 	bool ok = s66_transfer(reg, value, read);
 	release();
 	return ok;
+}
+
+int hal_sgold_pmic_bluetooth(bool run) {
+	uint8_t value = run ? 0x06 : 0x02;
+	if (fw89_board()->bluetooth == FW89_BT_NONE)
+		return -ENODEV;
+	acquire();
+	bool ok = s66_transfer(0x58, &value, false);
+	release();
+	return ok ? 0 : -EIO;
+}
+
+void hal_sgold_bluetooth_hold(void) {
+	if (fw89_board()->bluetooth != FW89_BT_NONE)
+		GPIO_PIN(GPIO_PIN41) = GPIO_PS_MANUAL | GPIO_DIR_OUT; /* I2S3_WA, its wake-up line */
 }
 
 /* The CX70 stock's SIM supply (doc/hw/sim.md "CX70"). */

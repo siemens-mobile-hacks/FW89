@@ -232,6 +232,60 @@ static void every_code(void) {
 	}
 }
 
+static void check_no_edges(const char *when) {
+	for (int i = 0; i < 3; i++)
+		CHECK(edges[capcom[i].unit][capcom[i].channel] == HAL_EXTI_OFF, "%s: line %d still watched", when, i);
+}
+
+/* The USB cable's code is 77. From its session on the lines are the USB controller's: nothing is
+ * written to them, and their levels mean nothing, until it ends. */
+static void usb(void) {
+	uint32_t before[5];
+
+	/* A stereo headset with its button held reads as the cable while AC_TX is low. */
+	set("T00T");
+	while (timer_ms) {
+		CHECK(accessory_usb_sample() == ACCESSORY_USB_WAIT, "a headset taken for USB");
+		run(timer_ms);
+	}
+	none();
+	set("1000");
+	CHECK(accessory_usb_sample() == ACCESSORY_USB_WAIT, "a data cable taken for USB");
+	none();
+
+	set("0000");
+	CHECK(accessory_usb_sample() == ACCESSORY_USB_CANDIDATE, "USB at once");
+	run(1000);
+	tx_lows = 0;
+	CHECK(uart && accessory_usb_sample() == ACCESSORY_USB_CANDIDATE && accessory_usb_confirm(), "USB");
+	accessory_usb_session(true);
+	check_no_edges("USB");
+	memcpy(before, config + FW89_GPIO_AC_RX, sizeof(before));
+	static const char *const levels[] = {"T10T", "0111", "T0T0", "1010", "0111"};
+	for (int i = 0; i < 5; i++) {
+		set(levels[i]);
+		run(1000);
+		CHECK(accessory_detect() == ACCESSORY_OTHER && accessory_headset() == ACCESSORY_HEADSET_GONE,
+		        "USB: %s is an accessory", levels[i]);
+	}
+	CHECK(accessory_vibra_locked() && strstr(logged, "USB"), "USB: %s", logged);
+	CHECK(uart && !tx_lows && !memcmp(before, config + FW89_GPIO_AC_RX, sizeof(before)), "USB: a pin written");
+	check_no_edges("USB");
+	accessory_usb_session(false);
+	none();
+
+	/* It begins while the detector looks at the cable, and ends with a headset in. */
+	set("0000");
+	run(50);
+	accessory_usb_session(true);
+	CHECK(!timer_ms, "USB: the detector goes on");
+	set("T10T");
+	accessory_usb_session(false);
+	run(1000);
+	CHECK(accessory_detect() == ACCESSORY_HEADSET, "after USB: %s", logged);
+	none();
+}
+
 int main(void) {
 	config[FW89_GPIO_AC_TX] = config[FW89_GPIO_AC_RX] = UART_PINS;
 	accessory_init();
@@ -241,6 +295,7 @@ int main(void) {
 	check_headset("T10T", "T00T", ACCESSORY_STEREO_HEADSET, 0, 1, 2, "stereo headset");
 	check_headset("T0T1", "T0T0", ACCESSORY_MONO_HEADSET, 1, 2, 0, "mono headset");
 	every_code();
+	usb();
 
 	/* A data cable never loses the console, and characters change nothing. */
 	tx_lows = 0;

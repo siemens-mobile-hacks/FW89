@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""RAM-boot the SGOLD full image on a copy of an S65 fullflash: the S65 is detected as itself, gets
-the S66's RS-MMC driver (same bridge and slot) and, with the emulator's empty S1D13716, no card."""
+"""RAM-boot the SGOLD full image on a copy of an S65 fullflash: the S65 is detected as itself, has
+the card driver of the display bridge and, with nothing in the slot, no card."""
 import argparse
 import os
 import re
 import shutil
 import sys
-import time
 from pathlib import Path
 
 from sgold_shell import Console, EMU, ROOT, require, run
@@ -40,25 +39,13 @@ def main():
         log = con.text()
         require(re.search(r'board=s65 hwid=323 cpu=\d+ os=nuttx ram-boot \(full', log),
                 'the S65 was not detected')
-        for marker in ('card: read-only (CONFIG_FW89_CARD_READONLY)',
-                       's66 card: bridge register 0000 = 0000', 'storaged: no card',
-                       'fw89_main: ui 0'):
+        for marker in ('storaged: no card answered', 'fw89_main: ui 0'):
             require(marker in log, f'missing {marker}')
-        require(not re.search(r'PANIC|Assertion failed', log), 'crash')
-        # The bring-up watch (doc/hw/sgold-s66-card.md): the emulator's bridge never brings the
-        # controller up, so no registers and the level high; at 20 s the card is probed again.
-        deadline = emu.PhoneDeadline(args.name, 120)
-        while 'storaged: probe again, detect ignored (20 s)' not in con.text():
-            require(not deadline.expired(), 'no second probe from the card watch')
-            time.sleep(0.5)
-        emu.phone_sleep(args.name, 3)
-        log = con.text()
-        require('storaged: pins 1 none cd high' in log, 'missing storaged: pins 1')
-        require(log.count('storaged: no card') >= 2, 'the card watch did not probe')
+        require('read-only' not in log, 'the card is read-only')
         require(not re.search(r'PANIC|Assertion failed', log), 'crash')
     finally:
         run(*EMU, 'stop', args.name)
-    print('PASS S65 RAM boot: detected as the S65, card driver present, no card, card watch')
+    print('PASS S65 RAM boot: detected as the S65, card driver present, no card')
 
 
 if __name__ == '__main__':

@@ -12,7 +12,7 @@
  * library calls, IRQ and FIQ masked, the MMU and the D-cache off (everything is mapped one to one)
  * and the PMIC watchdog served by hal_pmic_wdt_poll_sram(): at a panic nothing else is certain.
  * Every store goes through hal_cfi_put(), which accepts EXIT only while cfi_exit_open() is set,
- * and only after this file's own check of the address. On the S75's Spansion dies the sector's
+ * and only after this file's own check of the address. On a Spansion die (S75, CF75) the sector's
  * volatile DYB takes the place of the block lock.
  */
 #include <stdbool.h>
@@ -38,7 +38,7 @@
 #define CMD_READ_ARRAY   0xFF
 #define CMD_RESET_AMD    0xF0
 
-#if FW89_IMAGE_HAS_S75 && !defined(CFI_S66)
+#if HAL_CFI_DYB
 #define CRASH_AMD 1
 #else
 #define CRASH_AMD 0
@@ -66,9 +66,8 @@ static const struct hal_cfi_chip *g_region_chip;
 static uint32_t g_region_start, g_region_size;
 
 void hal_cfi_exit_region(const struct hal_cfi_chip *chip, uint32_t start, uint32_t size) {
-	bool ok = chip && size && (chip->cmdset == HAL_CFI_CMDSET_INTEL_EXT ||
-	                           chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF) &&
-	          start >= chip->base && size <= chip->size && start - chip->base <= chip->size - size;
+	bool ok = size && hal_cfi_exit_known(chip) && start >= chip->base && size <= chip->size &&
+	          start - chip->base <= chip->size - size;
 	g_region_chip = ok ? chip : NULL;
 	g_region_start = ok ? start : 0;
 	g_region_size = ok ? size : 0;
@@ -200,8 +199,7 @@ HAL_RAMFUNC bool hal_cfi_exit_known(const struct hal_cfi_chip *c) {
 		return false;
 	if (c->cmdset == HAL_CFI_CMDSET_INTEL_EXT || c->cmdset == HAL_CFI_CMDSET_INTEL_PERF)
 		return true;
-	return amd(c) && fw89_board_is(FW89_PHONE_S75) && c->vendor == 1 && c->device == 0x227E &&
-	       c->device2 == 0x2230;
+	return amd(c) && cfi_amd_known(c);
 }
 
 /*

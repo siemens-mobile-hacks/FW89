@@ -19,6 +19,7 @@ def check(text, end=SDRAM_END):
     """Errors in readelf -SW's output."""
     errors, loaded = [], []
     sdram = (end - 0x100000, end - 0x10000)
+    table = (end - 0x8000, end - 0x4000)  # the SGOLD's, over the vectors' page
     for line in text.splitlines():
         m = SECTION.match(line)
         if not m:
@@ -26,7 +27,8 @@ def check(text, end=SDRAM_END):
         name, kind, start, size = m[1], m[2], int(m[3], 16), int(m[4], 16)
         if not size:
             continue
-        if not any(lo <= start and start + size <= hi for lo, hi in (SRAM, sdram)):
+        places = (SRAM, sdram) + ((table,) if name == '.table' else ())
+        if not any(lo <= start and start + size <= hi for lo, hi in places):
             errors.append(f'{name} at {start:#x}: outside the updater\'s RAM')
         if kind != 'NOBITS':
             loaded.append(name)

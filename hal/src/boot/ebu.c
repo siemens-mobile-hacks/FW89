@@ -724,7 +724,33 @@ HAL_RAMFUNC void hal_boot_ebu_restart(uint32_t busap) {
 }
 #endif
 
+#ifdef FW89_DIAG_132
+/* The stock's asynchronous driver (S66 A11E8B58): writable, its alias off. */
+static HAL_ALWAYS_INLINE void sgold_async(const struct sgold_cs *c, unsigned cs) {
+	EBU_ADDRSEL(cs) = c->window;
+	EBU_BUSCON(cs) = c->async_buscon;
+	EBU_BUSAP(cs) = c->async_busap;
+	EBU_ADDRSEL(cs + 4) = 0;
+	EBU_ADDRSEL(cs) = c->window | ENABLE;
+}
+
+static inline struct sgold_found found_of(const struct hal_boot_flash_id *d) {
+	return (struct sgold_found){d->vendor, d->device, d->device2, d->cmdset, d->size_log2};
+}
+
+#endif
+
 #if defined(FW89_SGOLD_ONLY) && defined(FW89_RAMBOOT)
+/* A second die the stocks drive asynchronously (the SK65's), as an installed image sets it up; the
+ * loader maps CS0 only. For the 104 MHz bus, so a slower one is safe too. */
+void hal_sgold_second_die(const struct hal_board_facts *f) {
+	struct sgold_found cs0 = found_of(&f->die[0]), cs2 = found_of(&f->die[1]);
+	struct sgold_flash flash;
+
+	if (sgold_flash_of(&cs0, &cs2, sgold_layout(f->model), &flash) && flash.cs[1].kind == SGOLD_ASYNC)
+		sgold_async(&flash.cs[1], 2);
+}
+
 /* Keep the base fixed, widen only after board identification. */
 HAL_RAMFUNC void hal_sgold_expand_ram(void) {
 	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
@@ -811,24 +837,11 @@ static HAL_ALWAYS_INLINE void sgold_burst(const struct sgold_cs *c, unsigned cs)
 	EBU_BUSCON(cs + 4) = c->async_buscon | WP;
 }
 
-/* The stock's asynchronous driver (S66 A11E8B58): writable, its alias off. */
-static HAL_ALWAYS_INLINE void sgold_async(const struct sgold_cs *c, unsigned cs) {
-	EBU_ADDRSEL(cs) = c->window;
-	EBU_BUSCON(cs) = c->async_buscon;
-	EBU_BUSAP(cs) = c->async_busap;
-	EBU_ADDRSEL(cs + 4) = 0;
-	EBU_ADDRSEL(cs) = c->window | ENABLE;
-}
-
 static HAL_ALWAYS_INLINE void sgold_cs(const struct sgold_cs *c, unsigned cs) {
 	if (c->kind == SGOLD_BURST)
 		sgold_burst(c, cs);
 	else if (c->kind == SGOLD_ASYNC)
 		sgold_async(c, cs);
-}
-
-static struct sgold_found found_of(const struct hal_boot_flash_id *d) {
-	return (struct sgold_found){d->vendor, d->device, d->device2, d->cmdset, d->size_log2};
 }
 
 /* Controller 0 with the 16 MiB type for the stock's probe, then CS0, then controller 1 with the

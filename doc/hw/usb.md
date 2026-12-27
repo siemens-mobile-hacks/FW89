@@ -1,9 +1,10 @@
-# PMB8876 USB: controller, connector and the stock's sequence
+# PMB887x USB: controller, connector and the stock's sequence
 
 The USB device controller, the way each phone's connector switches between serial and USB, what the
 stock firmware does when a cable is plugged in, and how to diagnose a phone that doesn't attach.
 What FW89 does with it (disks, hand-over, log lines, status per phone) is in [../usb.md](../usb.md).
-Addresses are in the S75 stock firmware unless said otherwise.
+Addresses are in the S75 stock firmware unless said otherwise. The PMB8875 phones have
+[their own section](#sgold-phones).
 
 ## Controller
 
@@ -182,6 +183,68 @@ endpoint setup and address enable bit.
 
 See the [attachment gap](../emu-gaps/2026-12-21-s75-usb-attachment.md) for what the emulator doesn't
 model.
+
+## SGOLD phones
+
+The PMB8875 has the PMB8876's controller at the same address (F2200000, interrupt 25, clock CLK48M). Its
+USB_CFG has no DRIVE_ENABLE: the bit reads 0 and the device always drives K. The connector is the S75's.
+GPIO 53 (T_OUT10) is the switch, low for USB, D1094 07 bit 1 (USBHS1) is the pull-up, and IRQ_STATUS_2 bit 4 says
+that a PC's supply is there. FW89 therefore uses its SGOLD2 driver with the values below, on all 16 phones.
+
+**1. The cable.** The stocks read AC_RTS, AC_DCD, AC_CTS and AC_RX with AC_TX high, 100 ms after a line changed and
+once more 10 ms later (`acc_detection_read_line_code`: CX75v25 A0BA6064, S66v34 A0C8A0CC, S65v58 A12DB890).
+Code 77, all four low, is the USB cable (type 7); AC_TX isn't taken low to ask, as on the S75. The table is
+the same bytes in C65v56 (A11D5574), CX65v50, CX70v56, M65v58, S65v58 (A12DB6FC), SK65v50 (A0A6FF64), SL65v53 and SP65,
+and in a second form in C72v22, C75v24, CF75v23, CX75v13 and v25 (A0BA5EC4), M75v12 and v25 and ME75v22, with the same
+code for this cable. S66v34 has it compiled as code (A0C89F38).
+
+**2. Attaching.** Every write of the connector, clock, controller and PMIC in order:
+
+| Write | S66v34 PC | CX75v25 PC |
+| --- | --- | --- |
+| AC_RTS, AC_DCD, AC_CTS, AC_RX = 100, AC_TX = 700 | A100A2CC | A0A93C34 |
+| AC_RTS = 003, AC_DCD = 500, then 700 | A100A308 | A0A93C70 |
+| CGU_CON0 bits 31:24 = 22 | A082DA8C | A02108F4 |
+| CGU_OSC phase 4 power, then no bypass | A082DA94, A082DA9C | A02108FC, A0210904 |
+| CGU_CON2 CLK48M = phase 4, 6 µs later | A082DB18 | A02109C4 |
+| SCU_RST_REQ.USB set, cleared | A1153224, A1153230 | A0AD29B0, A0AD29BC |
+| USB_CLC = 100 | A115323C | A0AD29C8 |
+| GPIO 53 = 500 | A1153248 | A0AD29D4 |
+| USB_CFG = 1, USB_CONTROL = 1, address 0 | A115324C to A1153258 | A0AD29D8 to A0AD29E4 |
+| FIFOs, endpoint 0, event interrupts E8, global E6 | A1152BAC, A1152C0C | A0AD2338, A0AD2398 |
+| USB_DEVICE_ADDRESS = 80 | A1153AC8 | A0AD3254 |
+| 07 \|= 02 | `usb_hal_set_connect` A0B1F878 | A0812B80 |
+
+104 MHz × 12 / (4 × 6 + 2) is 48 MHz. DCD goes high 65 µs before the switch opens and 167 µs before the
+pull-up. A cable plugged in at the idle screen goes through all of it in 0.7 ms; one that is in at the
+start waits with DCD low, 67 to 166 ms and on the CX75 2.9 s.
+
+**3. Detaching.** RTS and DCD = 100; the controller's interrupts off and acknowledged, address 0, events 04 and
+global 20 enabled (it waits for a cable), GPIO 53 = 700, RX and TX back to their idle levels, then USBHS1 off
+(`usb_hw_enter_cable_detect_mode`, S66v34 A11532EC). `usb_hw_power_down` (A11533D4) stops the clock.
+
+| Phone, version | Same as | How |
+| --- | --- | --- |
+| S66 v34, CX75 v25 | each other | recorded, cable in at the idle screen and at the start |
+| S65 v58, SP65, CX65 v50, CX70 v56, C65 v56, SL65 v53, C72 v22, C75 v24, CF75 v23, ME75 v22, CX75 v13 | the S66 | recorded, cable in at the start: the same writes |
+| M65 v58, SK65 v50 | S65 v58 | the driver's code compared (M65 A1278464, SK65 A09E5BF0): the same instructions |
+| M75 v25 | CX75 v25 | the driver's code compared (M75 A0AD1F34): the same instructions |
+| C6V | the S66 | no dump; its board file has the same pins |
+
+The recordings can be repeated with [`tools/re/sgold_usb_trace.py`](../../tools/re/sgold_usb_trace.py), which checks
+a stock's and FW89's traces for the same order. Not recorded are the M65 and M75, which don't start in the emulator, and
+the SK65, which has no connector there. With a cable in at the start their bootcore waits for a PC (M65, M75).
+**Not proven:** on the M65, M75 and SK65 that the lines read code 77 with a real cable and that the clock comes up,
+taken from the S65 and CX75; everything on the C6V, taken from the S66.
+
+FW89 differs on purpose:
+
+- It waits 5 ms between the steps with the pins and 200 ms with the code unchanged before them, as on
+  the S75: a character on the serial line can look like the cable.
+- The endpoints are a disk's, not the stock's modem; events 28 and global interrupts 26 are what it handles.
+- Before attaching it writes USBHS1 off once more, and it detaches in the opposite order: the pull-up
+  first, then the controller, the clock and the pins, so nothing drives D+ while a PC looks.
+- The controller isn't left waiting for a cable. The PMIC's interrupt reports the next one.
 
 ## S75 attach path
 

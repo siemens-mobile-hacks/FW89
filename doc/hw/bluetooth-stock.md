@@ -135,33 +135,92 @@ specific to the TI path. [Texas Instruments Enhanced HCILL application note](htt
 
 ## BlueMoon transport
 
-S66 `bluetooth_bluemoon_activate_driver` at `A09F3BC4` requests CLK32,
-acquires PASIC resource 5, and binds the legacy factory record before opening
-the packet transport. `bluetooth_bluemoon_init_board_resources` at
-`A14289D8` registers its GPIO resource and initializes its register 0x58
-control descriptor with value 2. S66 Ghidra `bluetooth_bluemoon_open_transport` `A14291B0` calls
-`USART_Open(1,2,8)` at `A142922C` on its hardware path. That is the
-115200 entry selector. The separate callback transport `A116A51C` returns
-a compatible interface table and creates software handlers without programming
-the physical UART. The hardware path installs UART callbacks and sets
-flow/receive options. `bluetooth_bluemoon_allocate_packet_buffers`
-`A1429040` allocates groups of three and seven buffers. The close entry
-`A14295B4` closes USART1 and detaches the workers and optional pin resources.
-The service repair manuals describe **460800 bit/s** between SGOLD and the
-BlueMoon in service. Measure the stock negotiation and timing before choosing
-the runtime baud transition. Use the BlueMoon-specific sequence and factory data for this transport. [S65/SP65 service repair, p34](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65_SP65_L25e_R1.1.pdf#page=34),
+The S66, S65, SP65, CX75, M75 and SK65 have Infineon's PMB8761 BlueMoon. The other PMB8875 phones have
+no Bluetooth controller. The BlueMoon has its firmware in ROM: nothing is downloaded, only the phone's
+own configuration is sent, from **EELITE 218, version 4, 60 bytes**. That record has the phone's
+address and is separate from the BRF6150's EELITE 313 script. The service manuals name 460800 bit/s as
+the rate in service, which the traces below confirm. [S65/SP65 service repair, p34](https://firmware.center/firmware/Siemens/S65%20%28Penelope%29/Service%20Docs/S65_SP65_L25e_R1.1.pdf#page=34),
 [CX75/M75 service repair](https://www.manualzz.com/doc/24434776/siemens-cx75--m75-mobile-phone-service-repair-documentation).
 
-All six BlueMoon stocks examined have EELITE **218 version 4, size 60**.
-The S66 reader `bluetooth_read_legacy_factory_record` at `A09F3A84`
-requires 60 bytes and a version below 6 during normal boot. Its caller
-stores the pointer in the Bluetooth driver context. Field interpretation
-and any controller startup parameters that depend on it remain open.
-The legacy factory record is separate from the BRF6150 EELITE 313 script
-and belongs to the same phone across installs. The
-emulator has no PMB8761 controller model for verifying the BlueMoon handshake
-or its service baud. S65 and S66 stock boot traces confirmed OUTPORT low and
-no USART1 HCI traffic during those runs.
+### How the phones were compared
+
+The emulator has no BlueMoon. `tools/emu/bluemoon_peer.py` plays one on USART1, and
+`tools/re/stock_bluetooth.py --check` boots a stock, switches Bluetooth on in its menu and compares the
+register writes and commands with FW89's. All of these stocks do the same, in the same order:
+
+| Phone | Firmware run | Compared with the list below | Routines read in Ghidra |
+|---|---|---|---|
+| S66 | v34 | the same | all below |
+| S65 | v58 | the same | same routines as S66 v34 by halfword count, only call targets differ |
+| SP65 | the one dump at hand (GTI, version not read) | the same | as S65 |
+| CX75 | v25, v13 | the same, but GPIO 41 is set low twice more; v25 takes the pull-down off GPIO 57 again, which stays driven high | start, pins, record and PMIC in v25; same steps as S66, other layout |
+| M75 | v12; v25 stops in the emulator 0.12 s after the start | as CX75 v13 | none |
+| SK65 | v50 | the same | as S65 |
+
+The writes that change nothing are left out of the comparison: a pin's value on the way to its last one,
+a pin set to the value it has, a rate set twice and the automatic baud detection that the next write
+undoes (`simplify()` in the tool; `--raw` shows everything).
+
+The emulator test `sgold-bluetooth` holds FW89 to the same list on each of the six phones, and
+`hal.test_bluetooth_sgold` and `bluetooth.bluemoon` do so on the host. What this proves is what each phone
+sends and when. How a real BlueMoon answers comes from the checks in the stock, not from a chip.
+
+### BlueMoon start
+
+S66 v34 unless noted. `bluetooth_bluemoon_activate_driver` `A09F3BC4` is the entry, `BtStart_Start`
+`A12F7ED8` the state machine, `bluetooth_bluemoon_open_transport` `A14291B0` the line.
+
+| Step | What the phone does | Source |
+|---|---|---|
+| 0 | At boot: register 58 = 02 (reset low), GPIO 41 low, GPIO 61 = CLK32 output | traces, 0.13–0.16 s |
+| 1 | CLK32 on (CGU_CON2 bit 24) | `A1257B38`, `A082DDD0` |
+| 2 | USART1 CLC = 200 (26 MHz of FPI1's 52 MHz) | `A100BE38` |
+| 3 | GPIO 16 RXD = 201, 17 TXD = 210, 19 CTS = 201, 18 RTS = 210; GPIO 57, the infrared module's shutdown, high (4710) | `A12FC538`, trace |
+| 4 | IMSC = 0, WHBCON = 20, CON = 8801 (8N1, fractional divider), FIFOs flushed with trigger 1 | `A100BE38`, `A100A900` |
+| 5 | BG = 9, FDV = 16B: 115200 | table `A847C36C`, index 8 |
+| 6 | FCCON = 613: RTS and CTS by hardware, RTS released at six bytes | `A100A79C` |
+| 7 | GPIO 41 (wakes the controller when high) low | `A14291B0` |
+| 8 | Register 58 = 02, 11–14 ms (three ticks of 4.615 ms), then 06 | `A09F3E60`, `A12F7FD8` |
+| 9 | Waits up to 300 ms (65 ticks) for the greeting, vendor event `FF 02 05 00`. **It doesn't look at CTS** | `A12F8044` |
+| 10 | `FC11 01 00`, manufacturer mode; Command Complete | `A12F8044` |
+| 11 | `FC8D 42 EB 80 00` and `42 EC 80 00`: the ROM's version, low four bits of the first value, then the second. Below 700 is refused | `A12F8044` |
+| 12 | `FC1E` with bytes 23–34 (hex) of the record: Command Status, then the phone's own rate BG = 2, FDV = 1B3 (460800), then event `FF 02 12 00` | `A09F1036`, `A1429AC0` |
+| 13 | `FC1F` with bytes 0–1A of the record, the address first: Command Status, event `FF 02 19 00` | `A12F8044` |
+| 14 | Up to version 73A: `FC89 1A 01 22` | `A12F8044` |
+| 15 | `FC11 00 01`: leaves the mode and restarts; Command Complete, event `FF 01 00` within 900 ms, then 600 ms of rest | `A12F8044` |
+| 16 | HCI Reset and the host's own commands | `HCI_RunControllerInitStep` `A09F1372` |
+
+An answer has 125 ms, a configuration 555 ms. After any failure the line is closed and all of it starts
+again, five times in all (`BtStart_RetryOrFail` `A12F7F50`).
+
+The rate is the record's: a divider of 70, 37 or 1B (hex) is 115200, 230400 or 460800, set as
+BG/FDV 9/16B, 4/16B and 2/1B3 (`A1429AC0`). The stock refuses 921600.
+
+Record checks (`A09F3A84`): 60 bytes, a version below 6, bits 0–2 and 5 of byte 6 equal to 20, an
+address that isn't all 00 or FF. Without a valid record the stock uses defaults in its ROM image.
+
+After the reset the stock reads the local version. For the LMP subversion 750 it sends eleven tuning
+commands first (`A1076BE4`), all versions get `FC26 00 01 00`, which closes the voice loop. These come
+from the code only: with the played controller no stock goes on after HCI Reset.
+
+Switch-off (`A14295B4`), the same on every phone: CLK32 off, CON = 0, WHBCON = 710, FCCON = 0, FIFOs
+flushed, GPIO 57 = 700, CLC = 0, register 58 = 02, GPIO 41 low. GPIO 16–19 stay as they are.
+
+The bytes are moved by the USART's FIFO interrupts, also where the function names say DMA. Overrun and
+framing errors are only counted (`A1429FD4`); a byte that starts no packet is skipped (`A11983F4`).
+
+### What FW89 does differently
+
+| Difference | Why |
+|---|---|
+| CON has the overrun check (OEN) too | a lost byte is noticed at once and the line opened again; nothing on the wire changes |
+| No automatic baud detection set-up (ABCON, BG = 0) | the stock overwrites it within a microsecond and never starts it |
+| Only the RX and TX interrupts are enabled | the stock's CTS, time-out and detection interrupts have no effect on the line |
+| The RX FIFO is flushed when the reset is released | drops what an open line gave; the stock skips it byte by byte |
+| Without a valid record Bluetooth doesn't start | the stock's defaults are Siemens data |
+| A refused configuration, or one without its completion event, starts the next try | the S65's stock sends nothing more after either and keeps the line open for the minute that was watched |
+| Between two tries register 58 = 02 is written at the close too, and CLK32 goes off | the stock leaves both until the next open; the controller is in reset either way |
+| No low-power mode (`FC07`, `FC0B`, `FC0C`, WAKEUP_BT, KP_IN6) | the SGOLD images have no sleep that would stop the USART |
 
 ### Links and the order of data
 

@@ -871,7 +871,8 @@ minute while a charger is in ([powerd.md](powerd.md)).
   stock. There is no current meter, so stock parity takes the place of a bench measurement.
 - **Charging stays refused on a phone until its stock's inputs are decoded**
   (`power_charge_supported()`; `charging.enabled` in `boards/<b>.toml` switches a phone off again).
-  Only a wall charger charges; USB and car kits are refused. RAM-boot images never charge.
+  Only a wall charger charges; USB and car kits are refused, though a PC's USB opens the disks on every
+  phone (D145). RAM-boot images never charge.
 - When the battery's measurement stops, charging goes on by the last reading for about two minutes, as
   each stock's does (owner, 2026-12-27: "follow stock here"; facts 83–86).
 - Stricter than the stock: a missing or failed temperature pauses charging, the guard (above 4250 mV for
@@ -966,13 +967,16 @@ automatic on the EL71, E71, S75 and S68. The hook is written only over the expec
 
 [mp3-dsp.md](mp3-dsp.md)
 
-## D109. The S66 and S65 card: the stock's MMC sequence first, then SD; read-only for now
+## D109. The SGOLD phones' card: the stock's MMC sequence first, then SD
 
-An MMC-only board (`card_mmc_only`: S66, S65, SP65) identifies the card with the stock's sequence.
+An MMC-only board (`card_mmc_only`: S66, S65, SP65, CX75, M75) identifies the card with the stock's sequence.
 The one timing difference is 10 ms between CMD1 tries, so a card gets at least 0.5 s to power up. SD
 identification follows only when CMD1 is never answered, because this controller can report an
-ignored CMD8 as answered. Sector mode is accepted on both paths. `/card` stays read-only until the
-write path has run on a phone. See [hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver).
+ignored CMD8 as answered. Sector mode is accepted on both paths.
+
+`/card` is written as each stock writes it, though the write path has run only in an emulator so far.
+`CONFIG_FW89_CARD_READONLY` makes it read-only again; it is off in every image. See
+[hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver).
 
 ## D110. An SGOLD flash whose layout doesn't match is not touched, and the UI still starts
 
@@ -1034,7 +1038,9 @@ See [apps-store.md](apps-store.md#the-record-format).
 
 ## D117. SGOLD and SGOLD2 images are the same wherever the hardware allows
 
-Every feature, service, log and safety mechanism is in both families, and new work lands on both.
+Every feature, service, log and safety mechanism is in both families, and new work lands on both. What a
+phone's stock does with the hardware is done the same way on it; what no phone has confirmed yet stays on
+and visible, and the documents and the log name it.
 What the SGOLD hardware or its stock makes impossible, and what isn't done yet, is listed with its
 reason in [sgold-parity.md](sgold-parity.md).
 
@@ -1334,7 +1340,8 @@ the watchdog switches the phone off. See [../sdk/README.md](../sdk/README.md).
 
 ## D145. USB shows every disk of the phone
 
-On an SGOLD2 phone a USB cable offers `/data`, `/cache`, `/config` and the card as removable disks.
+On every phone, with an installed image, a USB cable offers `/data`, `/cache`, `/config` and the card as
+removable disks.
 FW89 gives them up only after the PC has configured the device, and takes each back on eject or
 unplugging.
 
@@ -1351,7 +1358,8 @@ unplugging.
   30 to 60 s and saving can take longer. What such a save loses is shown on the phone.
 - Disconnect on the phone, Cancel during the listing and an eject of every disk end the connection
   until the cable is out and in again.
-- The connector follows the stock's order. A powered serial adapter keeps the port.
+- The connector follows each stock's order. A powered serial adapter keeps the port. During a session
+  nothing looks for a headset or another accessory on its lines.
 
 [usb.md](usb.md), [hw/usb.md](hw/usb.md)
 

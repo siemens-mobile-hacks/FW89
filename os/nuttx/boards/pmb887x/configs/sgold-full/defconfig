@@ -1,23 +1,6 @@
 # SPDX-License-Identifier: MIT
-#include "base.defconfig"
-#include "boardgen.defconfig"
-#include "fw89.defconfig"
-#include "net.defconfig"
-CONFIG_TUN_NINTERFACES=1
-CONFIG_NET_TUN_PKTSIZE=1500
-CONFIG_PMB887X_SGOLD_DIAG=y
-CONFIG_PMB887X_SGOLD_FULL=y
-CONFIG_PMB887X_FIQ_SELFTEST=y
-#include "data.defconfig"
-#include "card.defconfig"
-# The S66 card's write path is unverified on hardware (doc/hw/sgold-s66-card.md).
-CONFIG_FW89_CARD_READONLY=y
+#include "sgold.defconfig"
+#include "pan.defconfig"
+#include "shell.defconfig"
 CONFIG_NDEBUG=y
-# The entropy pool behind /dev/urandom (net.defconfig, the TLS client's keys) needs the crypto API,
-# which SGOLD2 gets from pan.defconfig (D117).
-CONFIG_CRYPTO=y
-# Stack overflow guard as on SGOLD2 (D117).
-CONFIG_STACK_COLORATION=y
 CONFIG_STACKCHECK_MARGIN=64
-# FreeType, for installed fonts; SGOLD2 has it from pan.defconfig.
-CONFIG_ARCH_SETJMP_H=y

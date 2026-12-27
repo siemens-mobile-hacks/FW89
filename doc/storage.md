@@ -194,9 +194,11 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 - A0FE0000 is EELITE on layout A and a sector of the apps area or the disk on layouts B, so the page
   tables map it writable at start and the storage makes it read-only unless it finds a layout B. The
   NOR driver's guard refuses the kept regions of the phone's layout by itself.
-- FW89 writes an SGOLD phone's flash only if it is one die, 0089:880D, 32 MiB at A0000000. On any
-  other flash the stock's volumes mount read-only, FW89's own disk isn't mounted and Erase drives
-  isn't possible (`ENOTSUP`). The SK65's two dies are such a flash.
+- FW89 writes an SGOLD phone's flash if its dies are known (`hal_cfi_sgold_die()`): 0089:880D or
+  0001:227E:2230 at A0000000 and, on the SK65, 0089:881C at A2000000. On any other flash the stock's
+  volumes mount read-only, FW89's own disk isn't mounted and Erase drives isn't possible (`ENOTSUP`).
+  A cut Erase drives on the SK65 can leave the smaller map b56 whole on the first die: the stock's
+  table decides then, not the largest map whose blocks are labelled.
 - **The border** ([D154](decisions.md)) lies in the disk's last run on the first die, in steps of 2 MiB.
   What is below it in the run is apps area, and the disk is smaller by as much. `find_border()` finds
   it at every start: below the run's lowest sector with FW89's label; without one, below the stock's
@@ -489,7 +491,8 @@ any point and in the middle of copies, and the faults above; `sieffs.binding.era
 during each erase of a full drive; `nor-data` reads a file in the emulator while another partition is
 erased. The emulated chip erases at once, so no suspend is tested there.
 
-On the S66, `fw89_sgold_storage.c` has a lock of its own, and a read there waits for the erase.
+The SGOLD phones share this code (`platform/flashmap/flash_ops.c`): a read of another partition, or on
+the SK65 of the other die, goes beside the erase, and otherwise waits for `bus_lock`.
 
 ## Updating a file safely
 
@@ -584,12 +587,13 @@ it. After it, only a full backup brings the stock's files back.
 answering, mounts it at `/card` and
 publishes `BUS_TOPIC_STORAGE` events. The UI must not assume a card.
 
-| | EL71, E71, S75 | S66, S65, SP65 |
+| | EL71, E71, S75 | S66, S65, SP65, CX75, M75 |
 |---|---|---|
-| Controller | PL180 with DMA ([hw/mmci.md](hw/mmci.md)) | S1D13716 bridge ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)) |
+| Controller | PL180 with DMA ([hw/mmci.md](hw/mmci.md)) | the display bridge ([hw/sgold-s66-card.md](hw/sgold-s66-card.md)) |
 | Cards | SD, SDHC, MMC, RS-MMC, MMCmobile | MMC sequence first, then SD; byte and sector addressing |
 | Card detect | EL71 active high and needs card power, so `MMC_VCC_EN` stays on while the slot is empty; S75 active low | active low |
-| Writes | yes | no: `CONFIG_FW89_CARD_READONLY` until the write path has run on a phone ([D109](decisions.md)) |
+| Writes | yes | yes; not yet seen on a phone ([hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver)) |
+| Power | the clock stops between transfers | card and bridge sleep 5 s after the last access; another card, or one changed meanwhile, counts as removed |
 
 **Which FAT a card has** is told as PCs and the stock tell it (NuttX patch 0041): a boot record without root
 entries or without a 16-bit FAT size is FAT32, however few its clusters; of the others FAT12 has up to 4084 clusters
@@ -624,7 +628,7 @@ plans and writes it, `storaged_format()` runs it on a thread of its own:
 | over 64 GiB | FAT32 | 64 KiB | 16 MiB |
 
 - **Refused:** without a card, on a write-protected one, while a PC has the USB drive, while paged
-  code is read from the card. On SGOLD the row is missing, as cards are read-only there. What still
+  code is read from the card. What still
   has a file open gets the `STORAGED_EVT_LEAVING` event and 3 s to close it, as for USB; after that
   the format is refused and the card stays as it was.
 - **Order:** the partition table is cleared first and written last. After a power cut or a pulled

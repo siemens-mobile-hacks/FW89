@@ -29,14 +29,23 @@ then runs, each on a fresh boot:
            fsck.vfat -n finds the FAT type for the size and nothing to repair. The 4 GiB card is
            pulled during a first format: that one fails, the card is unusable when it is back, and
            the next format makes it usable;
+  full     an empty 8 MiB card formatted, then filled until a write fails: the files written before read back, the failed
+           one can be deleted, its space is usable again; fsck.vfat -n clean;
+  pull     the card pulled during writes: the write fails, /card goes; back in the slot it is mounted
+           again, the other files are whole and a new one can be written;
+  cut      the phone's power cut during writes and format: every start afterwards mounts the
+           card, the files that were there before and those a finished write left are whole;
   stack    the debug build's stack checks (services/init/src/debug_cmd.h): "fw89 stack fill 4096"
            prints the high-water warning and the phone goes on; "fw89 stack fill 128" reaches
            into the CONFIG_STACKCHECK_MARGIN bytes and the margin check stops the phone
            ("PANIC stack overflow: <thread> ...", NuttX patch 0008).
+The SGOLD phones (s66, s65, sp65, cx75, m75) have a slot for MMC behind their display bridge: they
+do nocard, mmc, mmchc, format and the last three. One whose card slot the emulator doesn't have
+(doc/emu-gaps/2026-12-13-s66-mmc.md) is skipped.
 Prints "throughput: ...", "hotplug: ..." and "stack: ..." lines, then "PASS <board>: card" or FAIL lines. Every
 instance is stopped.
 
-  test/emu/card_test.py --board el71|s75 [--name N] [--no-build] [--only STEP[,STEP]]
+  test/emu/card_test.py --board el71|s75|s66|... [--name N] [--no-build] [--only STEP[,STEP]]
 """
 import argparse
 import json
@@ -56,7 +65,9 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 GEN = [sys.executable, str(ROOT / 'test/fixtures/card/gen.py')]
-STEPS = ('nocard', 'dir', 'image', 'mmc', 'mmchc', 'format', 'stack')
+STEPS = ('nocard', 'dir', 'image', 'mmc', 'mmchc', 'format', 'stack', 'full', 'pull', 'cut')
+SGOLD = ('s66', 's65', 'sp65', 'cx75', 'm75')
+SGOLD_STEPS = ('nocard', 'mmc', 'mmchc', 'format', 'full', 'pull', 'cut')
 BIG = ('/card/big5.dat', 5 << 20, 77)
 CYRILLIC = ('/card/Документы/запись.dat', 33333, 78)
 FULL83 = ('/card/fullwrit.dat', 4000, 79)
@@ -67,7 +78,9 @@ MMCI_CLKSEL_DISABLE = 3 << 8  # both bits of the field
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
 import gen  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
-from emu import PhoneDeadline  # noqa: E402
+from emu import PhoneDeadline, sd_slot  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from tools.sgold.full import package  # noqa: E402
 
 
 class Failure(Exception):
@@ -93,6 +106,7 @@ class Phone:
         self.name = a.name or f'card-{a.board}'
         self.run_dir = ROOT / 'build/run' / self.name
         self.running = False
+        self.sgold = a.board in SGOLD
 
     def serial(self):
         p = self.run_dir / 'serial.log'
@@ -116,9 +130,13 @@ class Phone:
         MMC card (QEMU's eMMC model on the MCI's card bus)."""
         args = ['start', self.name, '--device', f'siemens-{self.a.board}', '--flash', self.flash,
                 '--serial']
+        if self.sgold:
+            args += ['--rw', '--sim', 'none']
         if card:
             args += ['--sdcard', card]
-        if mmc:
+        if mmc and self.sgold:
+            args += ['--sdcard', mmc, '--sdcard-type', 'mmc']
+        elif mmc:
             args += ['--', '-drive', f'if=none,id=mmc0,format=raw,file={Path(mmc).resolve()}',
                      '-device', 'emmc,drive=mmc0,bus=CARD']
         emu(*args)
@@ -130,12 +148,23 @@ class Phone:
         if 'END held at start' in out and 'END released' not in out:
             emu('key', self.name, 'f4:120')
             self.wait(len(out), r'input: END released\r?\n', 30)
+        if self.sgold:  # its storage starts after the UI
+            self.wait(0, r'storaged: (no card answered|card unusable|mount(ed| failed))[^\n]*\n')
         return self.serial()
+
+    def card(self, written):
+        """The card's image after a run: the emulator's copy, or the image itself."""
+        return self.run_dir / 'sdcard.img' if self.sgold else written
 
     def stop(self):
         if self.running:
             emu('stop', self.name, check=False)
             self.running = False
+
+    def cut(self):
+        """The power goes: nothing runs any more, and the card keeps what has reached it."""
+        emu('mon', self.name, 'stop')
+        self.stop()
 
     def cmd(self, line, done, timeout=120):
         """Sends "fw89 line" and returns the console output from the send to the done line."""
@@ -214,7 +243,7 @@ def card_clock_stops(phone):
 
 def step_nocard(phone, work):
     log = phone.boot()
-    main = log.index('fw89_main: bus')
+    main = len(log) if phone.sgold else log.index('fw89_main: bus')
     if not re.search(r'storaged: no card answered \(cd (high|low)\)\n', log[:main]):
         raise Failure('nocard: no "storaged: no card" before "fw89_main: bus OK"')
     bad = [ln for ln in log.splitlines() if re.search(r'FAIL|rror|storaged: (card|mount)', ln)]
@@ -292,6 +321,11 @@ def copy_sparse(src, dst):
     run(['cp', '--sparse=always', src, dst])
 
 
+def files(phone):
+    """The three files image_cycle writes; every byte of an SGOLD phone's card goes through the CPU."""
+    return ((BIG[0], 1 << 20, BIG[2]) if phone.sgold else BIG, CYRILLIC, FULL83)
+
+
 def image_cycle(phone, work, label, mib, mmc_type=None):
     """Writes two files, reboots, reads everything back, fsck and mtools on the host. With
     mmc_type the image is an MMC card and storaged must name that type."""
@@ -303,9 +337,10 @@ def image_cycle(phone, work, label, mib, mmc_type=None):
         copy_sparse(img, card)
         log = phone.boot(mmc=card)
         m = re.search(r'storaged: card (\d+) blocks \d+ MiB (\S+) clock (\d+) cid ', log)
-        if not m or m[2] != mmc_type or int(m[1]) != (mib << 11) or m[3] != '12000000':
+        clock = {'s66': 13, 's65': 13, 'sp65': 13, 'cx75': 15, 'm75': 15}.get(phone.a.board, 12)
+        if not m or m[2] != mmc_type or int(m[1]) != (mib << 11) or m[3] != f'{clock}000000':
             raise Failure(f'{label}: storaged: {m[0] if m else "no card line"}, expected '
-                          f'{mib << 11} blocks {mmc_type} clock 12000000')
+                          f'{mib << 11} blocks {mmc_type} clock {clock}000000')
     else:
         log = phone.boot(img)
     if 'storaged: mounted /card' not in log:
@@ -316,18 +351,18 @@ def image_cycle(phone, work, label, mib, mmc_type=None):
     missing = [n for n in gen.SHORT_ONLY if n not in listed]
     if missing:
         raise Failure(f'{label}: plain 8.3 entries {missing} not listed')
-    for path, size, seed in (BIG, CYRILLIC, FULL83):
+    for path, size, seed in files(phone):
         out = phone.cmd(f'fs write {path} {size} {seed}', r'fs: write [^\n]*', timeout=600)
         if f'fs: write {path} {size} ok' not in out:
             raise Failure(f'{label}: fs write {path}: {out.strip()[-120:]}')
     phone.stop()
     written = work / f'{label}-written.img'
-    copy_sparse(card if mmc_type else phone.run_dir / 'sdcard.img', written)
+    copy_sparse(phone.card(card) if mmc_type else phone.run_dir / 'sdcard.img', written)
 
     log = phone.boot(mmc=written) if mmc_type else phone.boot(written)
     if 'storaged: mounted /card' not in log:
         raise Failure(f'{label}: /card not mounted after the reboot')
-    for path, size, seed in (BIG, CYRILLIC, FULL83):
+    for path, size, seed in files(phone):
         out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*', timeout=600)
         if f'fs: check {path} ok' not in out:
             raise Failure(f'{label}: after the reboot {path}: {out.strip()[-120:]}')
@@ -338,19 +373,20 @@ def image_cycle(phone, work, label, mib, mmc_type=None):
         raise Failure(f'{label}: the command thread used {used} of {size} bytes of stack')
     phone.stop()
     final = work / f'{label}-final.img'
-    copy_sparse(written if mmc_type else phone.run_dir / 'sdcard.img', final)
+    copy_sparse(phone.card(written) if mmc_type else phone.run_dir / 'sdcard.img', final)
 
     r = subprocess.run(GEN + ['fsck', final], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:
         raise Failure(f'{label}: fsck.vfat -n: {(r.stdout + r.stderr).strip()[-300:]}')
     out = work / f'{label}-big5.dat'
     run(GEN + ['get', final, BIG[0][len('/card/'):], out])
-    if out.read_bytes() != gen.stream(BIG[1], BIG[2]):
-        raise Failure(f'{label}: the 5 MiB file copied out with mtools differs')
+    big = files(phone)[0][1]
+    if out.read_bytes() != gen.stream(big, BIG[2]):
+        raise Failure(f'{label}: the big file copied out with mtools differs')
     kind = f'{mmc_type} card (sdhc {info["sdhc"]} mmc {info["mmc"]}, clock {info["clock"]} Hz), ' \
         if mmc_type else ''
     print(f'{label}: {kind}plain 8.3 entries {", ".join(gen.SHORT_ONLY)} listed and read; '
-          f'5 MiB, Cyrillic-named and {FULL83[0][len("/card/"):]} files written, read back after '
+          f'{big >> 20} MiB, Cyrillic-named and {FULL83[0][len("/card/"):]} files written, read back after '
           f'a reboot, {checked} original files match; command stack {used} of {size}; '
           f'fsck.vfat -n clean; mtools copy matches '
           f'(crc {zlib.crc32(out.read_bytes()):08X})', flush=True)
@@ -388,7 +424,7 @@ def step_format(phone, work):
         label = f'format-{mib}'
         img = work / f'{label}.img'
         run(GEN + ['image', img, '--mib', mib], stdout=subprocess.DEVNULL)
-        phone.boot(img)
+        phone.boot(**{'mmc' if phone.sgold else 'card': img})
         if mib == 4096:
             pos = len(phone.serial())
             emu('serial', phone.name, '--send', 'fw89 card format\\r')
@@ -415,7 +451,7 @@ def step_format(phone, work):
         r = subprocess.run(GEN + ['fsck', written], cwd=ROOT, capture_output=True, text=True)
         if r.returncode or not re.search(rf' 2 files, \d+/{fat[2]} clusters', r.stdout):
             raise Failure(f'{label}: fsck.vfat -n: {(r.stdout + r.stderr).strip()[-300:]}')
-        phone.boot(written)
+        phone.boot(**{'mmc' if phone.sgold else 'card': written})
         for path, size, seed in (CYRILLIC, FULL83):
             path = path.replace('/Документы', '')
             out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*')
@@ -426,6 +462,127 @@ def step_format(phone, work):
               f'after it read back after a reboot; fsck.vfat -n clean', flush=True)
         img.unlink()
         written.unlink()
+
+
+def fsck(img, label, clean=True):
+    """fsck.vfat -n. Not clean: after a cut or a pull, when a FAT may keep clusters nobody uses, a file
+    may be shorter or longer than its entry says, the second FAT and the free count may be old, but
+    nothing worse."""
+    r = subprocess.run(GEN + ['fsck', img], cwd=ROOT, capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    if clean and r.returncode:
+        raise Failure(f'{label}: fsck.vfat -n: {out.strip()[-300:]}')
+    worse = re.search(r'[^\n]*(share clusters|shares? cluster|Bad (file|short)|Contains a free|'
+                      r'loop|Start cluster beyond|directory without)[^\n]*', out, re.I)
+    if worse:
+        raise Failure(f'{label}: fsck.vfat -n: {worse[0]}')
+
+
+def write(phone, path, size, seed, timeout=600):
+    out = phone.cmd(f'fs write {path} {size} {seed}', r'fs: write [^\n]*', timeout=timeout)
+    return f'fs: write {path} {size} ok' in out
+
+
+def check(phone, label, path, size, seed):
+    out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*', timeout=600)
+    if f'fs: check {path} ok' not in out:
+        raise Failure(f'{label}: {path}: {out.strip()[-120:]}')
+
+
+def fixture(work, label, mib):
+    img = work / f'{label}.img'
+    run(GEN + ['image', img, '--mib', mib], stdout=subprocess.DEVNULL)
+    return img, json.loads(img.with_suffix('.json').read_text())
+
+
+def boot_mmc(phone, img, label):
+    log = phone.boot(**{'mmc' if phone.sgold else 'card': img})
+    if 'storaged: mounted /card' not in log:
+        raise Failure(f'{label}: /card not mounted')
+
+
+def step_full(phone, work):
+    img = work / 'full.img'
+    with open(img, 'wb') as f:
+        f.truncate(8 << 20)
+    phone.boot(**{'mmc' if phone.sgold else 'card': img})
+    format_card(phone, 'full')
+    n = 0
+    while write(phone, f'/card/fill{n}.dat', 1 << 20, 500 + n):
+        n += 1
+        if n > 8:
+            raise Failure('full: the card never fills')
+    for i in range(n):
+        check(phone, 'full', f'/card/fill{i}.dat', 1 << 20, 500 + i)
+    phone.cmd(f'fs rm /card/fill{n}.dat', r'fs: rm [^\n]*')
+    if not write(phone, '/card/after.dat', 20000, 600):
+        raise Failure('full: no room after the failed file is deleted')
+    check(phone, 'full', '/card/after.dat', 20000, 600)
+    phone.stop()
+    fsck(phone.run_dir / 'sdcard.img', 'full')
+    img.unlink()
+    print(f'full: {n} files of 1 MiB, then a write that fails; the others whole, room again after its '
+          'deletion; fsck.vfat -n clean', flush=True)
+
+
+def step_pull(phone, work):
+    img, manifest = fixture(work, 'pull', 128)
+    boot_mmc(phone, img, 'pull')
+    for i, delay in enumerate((0.15, 0.4, 0.9, 1.7)):
+        path, size, seed = f'/card/pull{i}.dat', 8 << 20, 700 + i
+        pos = len(phone.serial())
+        emu('serial', phone.name, '--send', f'fw89 fs write {path} {size} {seed}\\r')
+        phone.wait(pos, r'fw89 fs write')
+        time.sleep(delay)
+        emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
+        m = phone.wait(pos, r'(fs: FAIL|fs: write)[^\n]*\n')
+        if m[1] != 'fs: FAIL':
+            raise Failure(f'pull: a write without a card ends with {m[0].strip()}')
+        phone.wait(pos, r'storaged: removed /card')
+        phone.wait(pos, r'storaged: no card answered')
+        pos = len(phone.serial())
+        emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'true')
+        phone.wait(pos, r'storaged: mounted /card\n')
+        check_files(phone, manifest, f'pull {i}')
+        if not write(phone, f'/card/ok{i}.dat', 30000, 800 + i):
+            raise Failure(f'pull: no write after reinsertion {i}')
+        for k in range(i + 1):
+            check(phone, 'pull', f'/card/ok{k}.dat', 30000, 800 + k)
+    phone.stop()
+    fsck(phone.run_dir / 'sdcard.img', 'pull', clean=False)
+    img.unlink()
+    print('pull: 4 times during a write: the write fails, /card goes and comes back, all other files '
+          'whole', flush=True)
+
+
+def step_cut(phone, work):
+    img, manifest = fixture(work, 'cut', 128)
+    cuts = 8
+    for i in range(cuts):
+        boot_mmc(phone, img, f'cut {i}')
+        if i:
+            check_files(phone, manifest, f'cut {i}')
+            for k in range(i):
+                check(phone, f'cut {i}', f'/card/done{k}.dat', 50000, 900 + k)
+        if not write(phone, f'/card/done{i}.dat', 50000, 900 + i):
+            raise Failure(f'cut {i}: write failed')
+        pos = len(phone.serial())
+        emu('serial', phone.name, '--send', f'fw89 fs write /card/cut{i}.dat {8 << 20} {950 + i}\\r')
+        phone.wait(pos, r'fw89 fs write')
+        time.sleep(0.1 + 0.27 * i)
+        phone.cut()
+        written = work / f'cut-{i}.img'
+        copy_sparse(phone.run_dir / 'sdcard.img', written)
+        img.unlink()
+        img = written
+    boot_mmc(phone, img, 'cut')
+    check_files(phone, manifest, 'cut')
+    for k in range(cuts):
+        check(phone, 'cut', f'/card/done{k}.dat', 50000, 900 + k)
+    phone.stop()
+    fsck(phone.run_dir / 'sdcard.img', 'cut', clean=False)
+    img.unlink()
+    print(f'cut: {cuts} times during a write: the card mounts, all other files whole', flush=True)
 
 
 def step_stack(phone, work):
@@ -449,7 +606,7 @@ def step_stack(phone, work):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', *SGOLD])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: card-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
@@ -458,21 +615,29 @@ def main():
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'card_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
-    steps = a.only.split(',') if a.only else STEPS
+    sgold = a.board in SGOLD
+    if sgold and not sd_slot(f'siemens-{a.board}'):
+        print(f'skipped {a.board}: the emulator has no card slot on it (doc/emu-gaps/2026-12-13-s66-mmc.md)')
+        return
+    steps = a.only.split(',') if a.only else SGOLD_STEPS if sgold else STEPS[:7]
     for s in steps:
         if s not in STEPS:
             sys.exit(f'card_test: unknown step {s}')
 
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'])
+        run(FW89 + ['build', '--board', 'sgold-132x176' if sgold else a.board, '--debug'])
     out = ROOT / 'build' / f'{a.board}-debug'
     work = ROOT / 'build' / f'card-test-{a.board}'
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
-    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
-         Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash,
-         *data_image.args(a.board, out / 'gen/flashmap.json')], stdout=subprocess.DEVNULL)
+    if sgold:
+        image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
+        package(a.board, Path(base).read_bytes(), image.read_bytes(), flash)
+    else:
+        run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
+             Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash,
+             *data_image.args(a.board, out / 'gen/flashmap.json')], stdout=subprocess.DEVNULL)
 
     phone = Phone(a, flash)
     failure = None

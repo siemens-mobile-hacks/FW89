@@ -418,6 +418,11 @@ phases of 16 taps (14,112 bytes). It produces one channel before the stereo upmi
 keep the usual table size selection. The host test covers speech pitch and chunk boundaries as
 well as stereo pitch in both directions.
 
+The SGOLD phones resample for a Bluetooth headset with a shorter filter
+(`audiod_resampler_init_short()`): 32 taps, one table of every phase, both channels of a frame read in one
+load. SpeexDSP's cost half of a 104 MHz CPU between 44.1 and 48 kHz and the music broke off; this one costs
+a quarter. It is flat within 0.5 dB to 15 kHz and at least 35 dB down above the output's range.
+
 A track is set up for a rate when it opens. If a sink connected or went away since, the rate is
 wrong when the output starts: the player then sets the resampler up again and seeks to the
 position it was at (`match_rate()`). A preloaded track is checked when it starts, which costs its

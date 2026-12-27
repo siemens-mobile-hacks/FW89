@@ -263,7 +263,8 @@ are hexadecimal. The emulator models the bus and timers but cannot qualify physi
     7. Emulator traces of FW89's shell image (pmb887x-emu 2f6ddc8e2e) match
        the stocks: S65v58 and S66 (880D) as fact 9 sub-fact 4; SK65v50
        (880D + 881C) also CS2 A2000021, BUSCON2 0052266F, BUSAP2 42D84911,
-       CS6 off.
+       CS6 off. A cable start gives CS2 the same values (`hal_sgold_second_die`), as
+       the loader maps CS0 only.
     8. Names in the S66 project: `ebu_configure_async_flash` A11E8B58,
        `flash_write_config` A0094AA8, `flash_amd_write_config` A0094B9C,
        `flash_intel_write_rcr` A009500C (SRAM routine sources),

@@ -459,15 +459,12 @@ bool hal_mmci_cd_level(void) {
 	return hal_gpio_read(FW89_GPIO_MMC_CD);
 }
 
-void hal_mmci_ignore_cd(bool on) {
-	(void)on;
-}
+bool hal_mmci_cd_poll(void) {
+	static bool last;
+	bool was = last;
 
-unsigned int hal_mmci_pins(uint16_t *regs, uint16_t *values, unsigned int max) {
-	(void)regs;
-	(void)values;
-	(void)max;
-	return 0;
+	last = hal_mmci_cd_level();
+	return last != was;
 }
 
 int hal_mmci_cd_attach(hal_mmci_cd_handler_t handler, void *arg) {

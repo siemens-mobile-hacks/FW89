@@ -9,7 +9,8 @@ add_executable(test_bluetooth test_bluetooth.c
 	"${FW89_ROOT}/services/bluetooth/src/link.c"
 	"${FW89_ROOT}/services/bluetooth/src/sdp.c"
 	"${FW89_ROOT}/services/bluetooth/src/rfcomm.c"
-	"${FW89_ROOT}/services/bluetooth/src/inbox.c")
+	"${FW89_ROOT}/services/bluetooth/src/inbox.c"
+	"${FW89_ROOT}/services/bluetooth/src/bluemoon.c")
 target_include_directories(test_bluetooth PRIVATE "${sbc}/include" "${sbc}/src" "${FW89_ROOT}/sdk/include"
 	"${FW89_ROOT}/services/bluetooth/src"
 	"${FW89_ROOT}/services/audiod/include"
@@ -45,3 +46,14 @@ target_compile_options(test_bluetooth_pan PRIVATE -Wall -Wextra -Werror -UNDEBUG
 	-fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_bluetooth_pan PRIVATE -fsanitize=address,undefined)
 add_test(NAME bluetooth.pan COMMAND test_bluetooth_pan)
+
+# The SGOLD phones' controller, played by the test on a clock of its own.
+add_executable(test_bluetooth_bluemoon test_bluemoon.c "${FW89_ROOT}/services/bluetooth/src/bluemoon.c")
+target_include_directories(test_bluetooth_bluemoon PRIVATE "${FW89_ROOT}/services/bluetooth/src"
+	"${FW89_ROOT}/platform/include")
+target_compile_definitions(test_bluetooth_bluemoon PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_bluetooth_bluemoon PRIVATE -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-sanitize-recover=all)
+target_link_options(test_bluetooth_bluemoon PRIVATE -fsanitize=address,undefined
+	-Wl,--wrap=clock_gettime -Wl,--wrap=nanosleep)
+add_test(NAME bluetooth.bluemoon COMMAND test_bluetooth_bluemoon)

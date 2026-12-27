@@ -13,6 +13,8 @@ struct pan_lease {
 
 int pan_net_open(const uint8_t mac[6], const struct pan_lease *lease);
 void pan_net_close(void);
+/* -EINVAL, and the frame stays, when capacity is too small for it. */
 int pan_net_read(uint8_t *frame, size_t capacity);
+/* -EAGAIN: a reply of the stack's takes the slot until pan_net_read() has it. */
 int pan_net_write(const uint8_t *frame, size_t len);
 uint64_t pan_net_time_ms(void);

@@ -17,6 +17,8 @@ static struct {
 	uint8_t dhcp[343];
 	unsigned dhcp_len;
 	uint8_t mac[6], nap[6], frame[PAN_FRAME];
+	uint8_t waiting[2 + PAN_FRAME];
+	size_t waiting_size;
 	uint8_t reply[4];
 	unsigned reply_len, attempts;
 	uint32_t xid;
@@ -368,6 +370,23 @@ static int control(const uint8_t *b, size_t n) {
 	return 0;
 }
 
+/* A reply of the stack's takes the slot its next frame goes to (-EAGAIN), and the radio may have no
+ * room for the reply yet: replies wait in p.waiting, each behind its length. A frame is only dropped
+ * once that is full. */
+static int deliver(size_t len) {
+	for (;;) {
+		int rc = pan_net_write(p.frame, len);
+		if (rc != -EAGAIN)
+			return rc;
+		size_t at = p.waiting_size + 2;
+		int n = at < sizeof(p.waiting) ? pan_net_read(p.waiting + at, sizeof(p.waiting) - at) : 0;
+		if (n <= 0)
+			return 0;
+		put16(p.waiting + at - 2, (unsigned)n);
+		p.waiting_size = at + (size_t)n;
+	}
+}
+
 int bt_pan_receive(const uint8_t *sdu, size_t len) {
 	if (p.state == DOWN)
 		return -ENOTCONN;
@@ -412,7 +431,7 @@ int bt_pan_receive(const uint8_t *sdu, size_t len) {
 	if (p.host && proto == 0x0800 && serve_dhcp(b, size))
 		return 0;
 	memcpy(p.frame + 14, b, size);
-	return pan_net_write(p.frame, size + 14);
+	return deliver(size + 14);
 }
 
 int bt_pan_next(uint8_t *out, size_t capacity) {
@@ -453,6 +472,13 @@ int bt_pan_next(uint8_t *out, size_t capacity) {
 	if (p.state < BOUND)
 		return 0;
 	out[0] = 0; /* general Ethernet frame */
+	if (p.waiting_size) {
+		unsigned size = get16(p.waiting);
+		memcpy(out + 1, p.waiting + 2, size);
+		p.waiting_size -= size + 2;
+		memmove(p.waiting, p.waiting + size + 2, p.waiting_size);
+		return (int)size + 1;
+	}
 	int n = pan_net_read(out + 1, PAN_FRAME);
 	return n > 0 ? n + 1 : n;
 }
