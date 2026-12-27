@@ -903,6 +903,9 @@ static int dsp_retry(void) {
 int telephony_dsp_poll(void) {
 	int event = dsp_event;
 
+	/* Before the subscription, or while the layer was started again: nobody noted it. */
+	if (event < 0 && l1_radio_on() && dsp_is_hung())
+		event = DSP_EVENT_HUNG;
 	if (event < 0)
 		return dsp_retry();
 	/* The layer is still starting: it starts again once it is up. */
