@@ -207,7 +207,9 @@ static int start_call_tone(struct service *s, enum call_tone tone) {
 	        .n = d->n,
 	        .target = SRT_TARGET_DSP,
 	        .output = s->call_out,
-	        .step = s->call_out == AUDIOD_OUT_SPEAKER ? d->level : (uint8_t)st.call_volume,
+	        .step = s->cfg.call_tone_level              ? (uint8_t)s->cfg.call_tone_level
+	                : s->call_out == AUDIOD_OUT_SPEAKER ? d->level
+	                                                    : (uint8_t)st.call_volume,
 	        .call = true,
 	        .endless = d->endless};
 	int err = player_call_tone(s->pl, &t);

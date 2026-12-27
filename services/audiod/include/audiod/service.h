@@ -28,6 +28,9 @@ struct audiod_config {
 	bool (*call_active)(void); /* a call is connected; NULL without telephony */
 	bool (*call_live)(void);   /* there is a call, connected or not; NULL: call_active() */
 	unsigned int call_volume;  /* the calls' level until the user sets one */
+	/* A call tone's level, 1 .. 5, on every output while the call has no sound of its own. 0: the
+	 * call's, and on the loudspeaker the tone's. */
+	unsigned int call_tone_level;
 	const char *settings_dir; /* NULL: FW89_VAR_SETTINGS */
 	const struct player_out_ops *out;
 	void *out_ctx;

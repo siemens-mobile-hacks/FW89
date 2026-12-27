@@ -78,7 +78,6 @@ Started by its charger alone, a phone FW89 knows only charges
 |---|---|---|---|
 | Apps store | over GPRS or Bluetooth | over Bluetooth, on the phones that have it | GPRS |
 | Network time | yes | the same code, not tried | a test with a network that sends it |
-| Call tones: ringing, busy, waiting, failed | yes | no | the tone generator, under *Sound* |
 
 **Tests**
 

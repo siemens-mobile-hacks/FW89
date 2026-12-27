@@ -79,4 +79,4 @@ Features of the stock that nobody missed so far:
 | An alarm in a phone that is off, with an empty battery | The phone goes off again without a sound | It rings; only the normal start checks the battery (A0548AB4) |
 | A cable that fits no known code, with a PC's power on it | USB starts after 2 s | Nothing happens. A phone with a worn connector would have no USB ([usb.md](usb.md)) |
 | The first USB connection fails | Tried once more | Not tried again, until a phone shows that FW89 doesn't need it either |
-| The tone after a call that is busy, fails or drops | Where the call was heard, at the ear no louder than the stock's tones in a call | Always the loudspeaker, also with the phone still at the ear ([srt.md](hw/srt.md) facts C5 and C6) |
+| The tone after a call that is busy, fails or drops | Where the call was heard, at the ear no louder than the stock's tones in a call | Always the loudspeaker, also with the phone still at the ear ([srt.md](hw/srt.md) facts C5, C6 and C9) |

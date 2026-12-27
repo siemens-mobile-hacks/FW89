@@ -116,11 +116,16 @@ the table of S5 by these numbers.
 | C5 | **Levels:** the table at A8F5A9AC (16 bytes a tone) has the volume, 1 to 5, for a call volume below 4 and from 4 on: 2 for 0x12, 0x16 and 0x1A, 4 for 0x13, 0x15, 0x17 and 0x18, the same for both. In a call the level is the call's, with the value 0x0A of the same record (`SAE_RP_GetVolumeSettings` A0501C34). | A0501C34; the table as bytes | asm; that 0x0A is the volume of fact 11 in percent is an inference |
 | C6 | A failed call in the emulator: Format SRTDSP, PlaySpk, handsfree, step 5, the generator at 100 %: the end's tone comes from the loudspeaker. The blocks are fact 20's with 950, 1400 and 1800 Hz at 8000 Hz. | trace of the stock E71 firmware | verified (emulated) |
 | C7 | A tone that joins a call (Format SRTDSP over Call, entry 0x12) sends nothing: only the block of fact 20 follows. | `tools/audio_scripts.py`, EL71, E71, S75, S68 | simulated |
+| C8 | **SGOLD:** the same choice by cause (S65 v58 `Ccal_EvaluateReleaseCause`, table A0C204A8; the first 64 bytes of the table are the same in all 16 dumps) and the same streams (S65: tone table A13CA8A0, 16 bytes a tone; behind it the levels, A13CAF00, 13 words a tone, word 5 without a call, words 6 and 8 the percent in one, read by `SAE_RP_GetVolumeSettings` A0945884). The level doesn't follow the call volume: 2 for ringing, busy, congestion, failed and a second caller; for a lost link 4 on the C65, CX65, CX70, M65, S65, SK65, SL65 and SP65, 2 on the C72, C75, CF75, CX75, M75 and ME75. In a call 10 %. The S66's and the C6V's tables are not decoded. | A0C204A8, A13CAF00, A0945884 and the same tables of the other dumps | decompile; read from the images |
+| C9 | S66 v34 in a call to a busy number: ringing on the earpiece at level 2 (register 50 = 9A, the generator at 50 %), 1 s every 5 s; its first note is cut after 4 ms by an 860 Hz note of 200 ms, so ringing is heard from 4 s on. Then busy on the loudspeaker, hands-free (50 = 8A, 50 %), 500 ms every second; it ended after 2 s, in the third of the stream's five notes, and why is not known. A cause element without the GSM coding standard gives no tone: 24.008 has it taken as cause 127, which A09BF150 leaves silent. | trace on the Osmocom network (`test/emu/sgold_gsmnet_tones.py`) | verified (emulated) |
 
 FW89 differs in the place: an end's tone is heard where the call was, because the phone may still be
 at the ear. There, and in a call, the generator is as loud as fact C5's 10 % in a call's graph;
 only on the loudspeaker it has the stock's level and 100 %. The tone for a link that is there again
 is left out, as the stack does not report it, and so are the North American ones.
+The SGOLD phones take fact C8's level 2 for every call tone, on every output, also for the lost link that eight
+of them play at 4. Ringing starts at once, without the 860 Hz note, and busy plays its five notes.
+`test/emu/sgold_gsmnet_tones.py` compares both tones with the stock's.
 
 ## FW89's code
 
@@ -153,11 +158,10 @@ trace with them. On the headset the request is exactly what the C65 v56 (level 2
 stereo) sent for their own tone, every DSP command and PMIC write, with MicMute 1 and ASP 1 (no fade-in; the
 CX75's commands are the same with either). Differences, all deliberate:
 
-- **In a call** the block goes into the call's graph with that graph's words, 2048 and 32767 or 16384, at 10 %, as on SGOLD2. That is below the stocks' lowest 25 %.
-  Not proven: no trace has a stock's tone in a call.
+- **In a call** the block goes into the call's graph with that graph's words, 2048 and 32767 or 16384, at 10 %, as on SGOLD2 and as the stocks' tables have it (fact C8).
+  Not proven: no trace has a stock's tone in a connected call.
 - **On the loudspeaker** the request has MMiOpt 2, a call's hands-free, whose amplifier codes are the script's for it.
-  Not proven: the recorded stocks used the generator on the headset only, and played nothing with it when they
-  started without one.
+  The S66 v34 has the same (fact C9); on the other phones it is not proven.
 - **Register 40** (fact G7) stays as it is: FW89 never opens the ringer's path.
 - **No ringer.** Targets 2 and 3 are refused (`fw89 audio srt N 1` plays). No feature needs them: ringtones are PCM.
 

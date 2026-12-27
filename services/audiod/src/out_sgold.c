@@ -699,6 +699,7 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	        .ring_ms = 500};
 #ifndef FW89_RAMBOOT
 	cfg->call_volume = audio_route_call_default();
+	cfg->call_tone_level = 2; /* doc/hw/srt.md fact C8 */
 #endif
 	cfg->accessory = detect;
 	cfg->headset = headset;
