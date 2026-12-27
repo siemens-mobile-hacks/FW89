@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/dif.h>
 
 /* The battery, the board temperature and the vibrator work as on the S66 on every SGOLD phone with a
  * board (doc/hw/sgold-board-facts.md, facts 27-29). A phone without one has no known EELITE. */
@@ -25,11 +26,26 @@ const struct hal_sgold_panel *hal_sgold_panel(void);
 /* The phone's contrast setting (EEFULL 5007), before the init; 7F otherwise. */
 void hal_sgold_display_contrast(uint8_t value);
 bool hal_sgold_display_init(void);
+/* Lets the DMA controller send the pixels from then on: the interrupts must work. */
+bool hal_sgold_display_dma(void);
+/* An area with the bridge locked; stride 0 repeats one row. */
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
+/* The same without a gap between the rows. Returns when the transfer has started: pixels stay
+ * untouched and done comes, from the interrupt, when the panel has them. The lock may be given back
+ * before that, it then waits for the end. Pixels outside the SDRAM go before the return, with done.
+ * An error returned: done isn't called. */
+int hal_sgold_display_write_async(unsigned x, unsigned y, unsigned w, unsigned h,
+        const uint16_t *pixels, hal_dif_done_fn done, void *arg);
+/* Stops a transfer that doesn't end, without done; false: there was none. */
+bool hal_sgold_display_cancel(void);
 /* LR38826 boards: a black frame, the panel's switch-off, the panel left in reset; writes fail
  * afterwards. False on other panels or a DIF timeout. */
 bool hal_sgold_display_off(void);
+/* The panel's reduced mode, which keeps the picture and takes frames, with the bridge locked;
+ * sleeps. False: a DIF timeout, or a panel without one. */
+bool hal_sgold_display_can_reduce(void);
+bool hal_sgold_display_reduced(bool on);
 /* The display and the bridge as they are set up, for a program that takes them over running: the
  * updater (os/updater) gives it to hal_sgold_display_adopt() instead of the init. Read it with the
  * bridge locked. */
@@ -39,7 +55,11 @@ bool hal_sgold_light(bool on);
 /* Both sinks at pwm, 1..HAL_SGOLD_LIGHT_PWM_MAX (the stocks' 100 %), 0: off. While lit, a new
  * level writes only the two sinks, as the stocks' fade does (doc/hw/backlight.md fact 10). */
 #define HAL_SGOLD_LIGHT_PWM_MAX 0x50u
+/* The display's and the keypad's light, off together. */
+bool hal_sgold_light_levels(unsigned display, unsigned keypad);
 bool hal_sgold_light_pwm(unsigned pwm);
+/* The keypad's sink off while follow is false, whatever the light's level; else at that level. */
+bool hal_sgold_light_keypad(bool follow);
 
 /* A phone that matched no board and runs on a copy of the nearest one (doc/hw/sgold-generic.md):
  * whether this one does, the SDRAM size the boot probe found for it, and a line for the start-up
@@ -86,13 +106,20 @@ bool hal_s66_light_armed(void);
 #ifdef FW89_S66_PULSE
 bool hal_s66_light_pulse(void);
 #endif
-/* Boards with power_off. Returns whether the identified PMIC accepted the three-byte request. */
+/* Returns whether the identified PMIC accepted the three-byte request. */
 bool hal_sgold_power_off(void);
 
 /* SK65 diagnostic keyboard expander, doc/hw/sgold-sk65.md. */
 bool hal_sk65_init(void);
 bool hal_sk65_read(uint8_t events[16]);
 bool hal_sk65_ru(void);
+
+/* The PMIC's IDENTIFICATION and TURNOFF_REASON as the first contact found them, before the stock's start
+ * values were written; makes that contact if there was none. False for an identity FW89 doesn't know. */
+#define HAL_SGOLD_PMIC_TURNOFF 0x05
+bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read);
+/* Any register; reading some has effects (doc/hw/pmic.md). */
+bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value);
 
 /* The D1094's charger registers through the S66's polled transfer (hal/src/pmic/sgold_pmic.c,
  * doc/hw/sgold-s66-charging.md): read 0x00-0x04, 0x07 and 0x10; write IRQ_MASK_1 = 0x0A, IRQ_MASK_2 =
@@ -128,6 +155,24 @@ unsigned int hal_sgold_speaker_steps(const uint8_t **gain);
  * last is the last. False on a bus error. */
 bool hal_sgold_speaker_step(unsigned int step);
 bool hal_s66_speaker_rate(bool on, bool khz32);
+/* The recorder's way from the microphone in the PMIC, its supply included, as the stock's routing script
+ * switches it (doc/hw/sgold-board-facts.md fact 38). wide: the converter at 16 kHz, where every stock has
+ * it at 8. Nothing may play meanwhile. */
+bool hal_sgold_microphone(bool on, bool wide);
+/*
+ * A request of the stock's routing script (platform/dsp/sgold_call.c), which nothing else that
+ * plays or records may overlap. begin reads the PMIC's type, switches the codec's pins on and gives
+ * the registers from 40 as last written; write takes one of those registers, which the PMIC keeps
+ * after three tries or not at all; supply is the microphone's (fact 38); end parks the pins. False
+ * on a bus error.
+ */
+#define HAL_SGOLD_AUDIO_REGS 0x1D
+bool hal_sgold_route_begin(uint8_t shadow[HAL_SGOLD_AUDIO_REGS]);
+bool hal_sgold_route_write(uint8_t reg, uint8_t value);
+bool hal_sgold_route_supply(bool on);
+void hal_sgold_route_end(void);
+/* Logs a request's result with the registers read back. */
+void hal_sgold_route_log(const char *what, int ret);
 /* The stock's key click on the PMIC's click generator; false without a known speaker or on a bus
  * error. */
 bool hal_sgold_key_click(void);

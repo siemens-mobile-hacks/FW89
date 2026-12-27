@@ -159,11 +159,12 @@ This gets sequences that are hard to debug right on real hardware without guessi
 ## D20. Navigation: apps keep running, END goes to the idle screen, a switcher as XTask's
 
 - Leaving an app keeps it running. END short: the idle screen from anywhere, nothing closed; on the
-  idle screen, the END menu. END held: back one screen; on the idle screen, the display off. In a call
-  END hangs up, and held it goes to the idle screen without hanging up. Nothing switches the phone
-  off from a held END.
+  idle screen, the Phone menu. END held: back one screen; on the idle screen it switches the phone off,
+  but not while the keypad is locked. In a call END hangs up, and held it goes to the idle screen
+  without hanging up. What END does elsewhere is a setting (D213).
 - The switcher lists the running apps and the idle screen, most recent first, and opens on the second
-  card. Its key pressed again switches; `#` closes an app.
+  one. Its key pressed again switches, a digit goes to that one, END goes to the idle screen; `#`
+  closes an app, held all the others after a question.
 - Key roles follow the stock key codes, so a role is the same key on every phone, except the EL71's
   play/pause and music keys, which are swapped ([hw/keypad.md](hw/keypad.md) fact 19).
 - Siemens phones have no `C` key, so nothing depends on one: the right softkey erases.
@@ -426,9 +427,9 @@ Facts and tools: [hw/w2182.md](hw/w2182.md).
 The tick never assumes a peripheral clock: GPTU0's rate is measured against the STM at start, and
 system time follows the STM, any number of ticks per interrupt, because on an EL71 GPTU0's reload
 period was a quarter of the expected one ([hw/timers.md](hw/timers.md) facts 9–11). A bare payload
-stops serving PM_WADOG after 20 heartbeats, and full FW89 ends with `fw89 poweroff` or END held. An
-EL71 RAM boot puts GPIO 63, 112 and 17 (the flash and slider LED switches) at the stock's rest state
-before the boost starts.
+stops serving PM_WADOG after 20 heartbeats, and full FW89 ends with `fw89 poweroff` or END held on
+the idle screen. An EL71 RAM boot puts GPIO 63, 112 and 17 (the flash and slider LED switches) at
+the stock's rest state before the boost starts.
 
 ## D48. Debug commands run on their own thread, with stack checks
 
@@ -870,8 +871,11 @@ minute while a charger is in ([powerd.md](powerd.md)).
   stock. There is no current meter, so stock parity takes the place of a bench measurement.
 - **Charging stays refused on a phone until its stock's inputs are decoded**
   (`power_charge_supported()`; `charging.enabled` in `boards/<b>.toml` switches a phone off again).
-  Only a wall charger charges; USB and car kits are refused. RAM-boot images never charge.
-- Stricter than the stock: a missing or failed reading pauses charging, the guard (above 4250 mV for
+  Only a wall charger charges; USB and car kits are refused, though a PC's USB opens the disks on every
+  phone (D145). RAM-boot images never charge.
+- When the battery's measurement stops, charging goes on by the last reading for about two minutes, as
+  each stock's does (owner, 2026-12-27: "follow stock here"; facts 83–86).
+- Stricter than the stock: a missing or failed temperature pauses charging, the guard (above 4250 mV for
   more than 10 checks) runs in every state, and a refused or failed write is a fault.
 - A "none" from the PMIC stops the current at once, even if the charger is back by the next look.
 - A phone's first charge is attended ([powerd.md](powerd.md#first-charge-on-hardware)). Facts:
@@ -893,8 +897,10 @@ What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dme
 blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
 stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
-erases flash. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
-stock's one. A RAM boot has no crash writer. [logs.md](logs.md),
+erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
+record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
+nine-note Moscow Metro turnstile melody through PM_RINGIN, so the crash sound needs neither the DSP nor
+a running OS. A RAM boot has no crash writer. [logs.md](logs.md),
 [hw/exit-crashlog.md](hw/exit-crashlog.md)
 
 ## D102. The EL71/E71 image carries two panel drivers and picks one by the panel strap
@@ -961,13 +967,16 @@ automatic on the EL71, E71, S75 and S68. The hook is written only over the expec
 
 [mp3-dsp.md](mp3-dsp.md)
 
-## D109. The S66 and S65 card: the stock's MMC sequence first, then SD; read-only for now
+## D109. The SGOLD phones' card: the stock's MMC sequence first, then SD
 
-An MMC-only board (`card_mmc_only`: S66, S65, SP65) identifies the card with the stock's sequence.
+An MMC-only board (`card_mmc_only`: S66, S65, SP65, CX75, M75) identifies the card with the stock's sequence.
 The one timing difference is 10 ms between CMD1 tries, so a card gets at least 0.5 s to power up. SD
 identification follows only when CMD1 is never answered, because this controller can report an
-ignored CMD8 as answered. Sector mode is accepted on both paths. `/card` stays read-only until the
-write path has run on a phone. See [hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver).
+ignored CMD8 as answered. Sector mode is accepted on both paths.
+
+`/card` is written as each stock writes it, though the write path has run only in an emulator so far.
+`CONFIG_FW89_CARD_READONLY` makes it read-only again; it is off in every image. See
+[hw/sgold-s66-card.md](hw/sgold-s66-card.md#fw89-driver).
 
 ## D110. An SGOLD flash whose layout doesn't match is not touched, and the UI still starts
 
@@ -1029,7 +1038,9 @@ See [apps-store.md](apps-store.md#the-record-format).
 
 ## D117. SGOLD and SGOLD2 images are the same wherever the hardware allows
 
-Every feature, service, log and safety mechanism is in both families, and new work lands on both.
+Every feature, service, log and safety mechanism is in both families, and new work lands on both. What a
+phone's stock does with the hardware is done the same way on it; what no phone has confirmed yet stays on
+and visible, and the documents and the log name it.
 What the SGOLD hardware or its stock makes impossible, and what isn't done yet, is listed with its
 reason in [sgold-parity.md](sgold-parity.md).
 
@@ -1064,13 +1075,21 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
-above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20. This came from an E71
-the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20; on the SGOLD2 phones the
+pulses end at 4280 and D208 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
 charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
 While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
 near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
 shown rises above it by an estimate (at most 2 % a minute, 99 until "full"), which the gauge, the
 alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.md).
+
+An end of the charge isn't taken as full until the battery says so at rest. The in-pulse limit (and,
+on a battery with a high resistance, the stock's regulator itself) ends a charge at 60 to 80 %, and
+the charge then started again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
+with the battery at 3.92 to 3.96 V. Now the first reading at rest decides: from 4100 mV it is full,
+below it the screen says "Charging" at the resting voltage's level through all the rounds, and the
+gauge gets that level instead of 100. The stock shows 100 there. Only the display and the gauge use
+the verdict. See [powerd.md](powerd.md), "Full, or only ended".
 
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
@@ -1321,7 +1340,8 @@ the watchdog switches the phone off. See [../sdk/README.md](../sdk/README.md).
 
 ## D145. USB shows every disk of the phone
 
-On an SGOLD2 phone a USB cable offers `/data`, `/cache`, `/config` and the card as removable disks.
+On every phone, with an installed image, a USB cable offers `/data`, `/cache`, `/config` and the card as
+removable disks.
 FW89 gives them up only after the PC has configured the device, and takes each back on eject or
 unplugging.
 
@@ -1338,7 +1358,8 @@ unplugging.
   30 to 60 s and saving can take longer. What such a save loses is shown on the phone.
 - Disconnect on the phone, Cancel during the listing and an eject of every disk end the connection
   until the cable is out and in again.
-- The connector follows the stock's order. A powered serial adapter keeps the port.
+- The connector follows each stock's order. A powered serial adapter keeps the port. During a session
+  nothing looks for a headset or another accessory on its lines.
 
 [usb.md](usb.md), [hw/usb.md](hw/usb.md)
 
@@ -1363,7 +1384,7 @@ would run code from a block being erased.
   its size.
 - **It has no texts:** FW89 draws its screens beforehand, in the user's language.
 - **SGOLD phones get one file for all,** matched on the image and on the flash layout FW89 found, never
-  on the phone's name. They end switched off (P9), and a RAM boot can't install one: the stock's bytes
+  on the phone's name. They end in a restart too, and a RAM boot can't install one: the stock's bytes
   for the way back are only kept by the cable install. Where FW89 can't read the battery, the prompt
   asks to charge it instead of refusing for good: a cut update is repaired by cable.
 
@@ -1535,6 +1556,7 @@ SGOLD2 phone's converter was found to give more. The stock's own apps record 8 k
 - **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
+- **SGOLD does the same** with a recorder of FW89's own in the DSP (D206).
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
   there, 8 kHz is still in the driver.
 
@@ -1943,3 +1965,95 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
+
+## D206. SGOLD phones record PCM through a routine of FW89's own in the DSP
+
+**Decision (owner, 2026-12-27):** the Voice recorder on SGOLD matches SGOLD2: WAV, the same quality menu (D157). AMR
+sounds too poor, and a WAV of decoded AMR would gain nothing.
+
+The DSP of these phones has only an AMR recorder, and their stocks use it. So FW89 loads 46 words into the
+DSP for the time of a recording, which copy the converter's samples out.
+
+- **At 16 kHz,** though no SGOLD stock runs its microphone faster than 8. The chip and the converter have the
+  setting; the stock uses it for playback.
+- **The stock's AMR recorder is the way back.** A tester always gets a recording, and the log says which kind.
+- The DSP's IMA ADPCM recorder isn't used: *Small files* is encoded from the same samples as on SGOLD2.
+
+Details: [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "FW89's PCM recorder".
+
+## D207. Java programs' icons are kept decoded in one file under cache/
+
+Decoding a list's icons takes long enough that the user sees the cup change into each program's own
+icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
+file, read once, instead of one for each program: small files cost a block each and slow the listing.
+It lies in the cache folder because it can always be made again. [java.md](java.md)
+
+## D208. SGOLD2 phones end a charge with a steady current, not with pulses
+
+**Decision (owner, 2026-12-26).** The stock pulses the PMIC's own current to the end. The pulses' peak
+stands 320 to 480 mV above the battery's resting voltage whatever the duty, so FW89's in-pulse limit
+(D121) ended charges at 60 to 80 %, and without the limit the peak would reach 4.5 to 4.7 V, where EL71s
+have switched off. So when H passes 4280 mV, the regulator says full, or a charge starts at 3900 mV or
+more, FW89 programs 400 mA without pulses and above 4200 mV goes to 300, 150 and 0: the stock's own rule
+for a USB supply. The current is never above the pulses' own, which the stock uses in the same state; its
+average is, when the stock's regulator has thinned its pulses out (full at duty 20).
+
+Nobody has measured that the PMIC keeps to a programmed current on a wall charger, so each plug-in tests
+it: L with no current, at 150 and at 400 mA. 400 are only tried if the voltage found at 150 says they stay
+below 4280 mV. If 150 mA lift the voltage by 170 mV, or 400 by next to nothing more, in up to four rounds,
+the current isn't limited, and until the next plug-in the phone charges as before this decision, with
+pulses, their in-pulse limit and the restart at 4000 mV: no better, but no worse either. Only the charge
+that found it ends instead if the pulses' peak would pass 4350 mV by the lift found. The test compares
+currents of the same charger, not the steady lift with the pulses': a weak charger gives the same current
+in both and would fail that.
+
+After a charge shorter than 5 minutes whose battery is below the restart level within 30 minutes, the next
+start waits for 80 mV less than 4000, so the steady path has no round a minute. Not after "not limited":
+in a 6-hour model the hold-off left such a phone 5 to 30 points of charge below what it reached before. In
+a model of two batteries the charge ends at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones
+keep their regulator. See [powerd.md](powerd.md), "The steady path".
+
+## D209. Without a cell the phone searches every 30 s, however long there is none
+
+It is the stock's pause. The 20 s FW89 had before came from the stock's other case: cells in reach, but no
+network to register on. The stock doesn't lengthen the pause with time either, so a phone that comes back
+into coverage finds it within a pause and a search. Its 10 s belong to a "fast search" setting of the
+user's, which is off as delivered and which FW89 doesn't have: it would cost a third of the sleep to find a
+cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#without-a-cell)
+
+## D210. The S75's camera chip makes the full-size JPEGs, and a photo that fails its check twice is an error
+
+As on the stock: reading a 1280 × 1024 picture out of the chip and encoding it here takes seconds. BMP,
+smaller sizes and zoomed photos are still read out. Each photo is checked to be new and whole and is taken
+once more if not. After that the user is told, because a wrong picture saved without a word is worse than
+none. [camera.md](camera.md)
+
+## D211. The idle screen's softkeys are targets like the menu's places
+
+They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
+the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
+
+## D212. The SGOLD phones' start sector is a piece of its own that no build changes
+
+Their calibration and partition tables lie between the sector the bootcore starts and the 5.75 MiB the
+firmware needs, and no other place on all 16 phones holds it in one run. A packed image that fits
+below the gap was tried on paper and dropped: it leaves no room for telephony. With all that changes in the body, a version
+is one file, an update no longer erases the sector that holds the cable's way in, and a cut write
+ends in a phone that switches off instead of one that runs half a firmware. The price is a contract
+between two pieces of different age, so it is small, has numbers on both sides, and the Start's hash is
+committed: changing it means every phone has to be written once more. [sgold-start.md](sgold-start.md)
+
+## D213. What the keys do is a setting, and some of it is not
+
+- Every key that works on all screens has an action for a press and one for a hold, set in Settings →
+  Keys; a softkey has one for the hold only, because its press is what the screen says. The defaults are
+  per phone: a phone without a key for the switcher has it on END, and its idle screen's right softkey
+  opens the Phone menu, which END doesn't reach there.
+- Not settable: END and Send in a call and the volume keys' call volume; END held on the idle screen
+  (off), on a phone that is off (on) and in the switcher; the locked keypad, where no key does
+  anything, the media keys included. A phone can always be switched off, hung up and unlocked.
+- A key acts on its release only if its hold does something, so the others stay as quick as they were
+  and a MIDlet sees its softkeys held. An app gets no say: a key that did something else in one app would
+  not be the user's any more.
+- The switcher's look follows the screen: cards show too little on the small ones, which start with the
+  list.

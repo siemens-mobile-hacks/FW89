@@ -41,12 +41,13 @@ int dsp_bench_cmd(int argc, char *argv[]);
 int ff_bench_cmd(int argc, char *argv[]);
 /* camera-dump and camera-bench (camera_cmd.c, debug builds with the direct camera). */
 int camera_cmd(int argc, char *argv[]);
+/* camera-record (camera_record_cmd.c, debug builds with a camera). */
+int camera_record_cmd(int argc, char *argv[]);
 /* "fw89 mic [SECONDS]": audiod's microphone capture, its level, pitch and continuity
    (audio_cmd.c). */
 int mic_cmd(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
-int dsp_hang_cmd(int argc, char *argv[]);
 int dsp_mem_cmd(int argc, char *argv[]);
 int audio_cmd(int argc, char *argv[]);
 int play_cmd(int argc, char *argv[]);

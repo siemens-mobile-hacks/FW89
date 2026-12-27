@@ -17,9 +17,7 @@
 #ifdef FW89_BLUETOOTH
 #include <bluetooth/audio.h>
 #endif
-#ifndef FW89_SGOLD_FULL
 #include <platform/dsp.h>
-#endif
 #include <platform/accessory.h>
 
 #include "audiod/audiod.h"
@@ -115,7 +113,6 @@ int audio_cmd(int argc, char *argv[]) {
 		err = print_status(b);
 	} else if (!strcmp(sub, "stats")) {
 		err = print_stats(argc > 2 && !strcmp(argv[2], "reset"));
-#ifndef FW89_SGOLD_FULL
 	} else if (!strcmp(sub, "lines")) {
 		static const char *const types[] = {"stereo", "mono", "cable"};
 		uint32_t l = accessory_lines();
@@ -125,6 +122,11 @@ int audio_cmd(int argc, char *argv[]) {
 		        !!(l & ACCESSORY_TX), !!(l & ACCESSORY_CTS), !!(l & ACCESSORY_RTS),
 		        !!(l & ACCESSORY_DCD), (int)kind, kind == ACCESSORY_HEADSET ? " " : "",
 		        kind == ACCESSORY_HEADSET ? types[accessory_headset_type()] : "");
+		return 0;
+#ifndef FW89_SGOLD_FULL
+	} else if (!strcmp(sub, "keep-uart")) {
+		accessory_keep_uart();
+		printf("audio: keep-uart\n");
 		return 0;
 #endif
 	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
@@ -241,17 +243,26 @@ static int mic_wav_header(int fd, unsigned rate, uint32_t samples) {
 	                                                                                    : -errno;
 }
 
-/* mic SECONDS [RATE] [stall] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
-   block. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
+/* mic SECONDS [RATE] [stall] [mute] [hang] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
+   block. "mute": FW89's recorder on SGOLD gives nothing, so the mask ROM's AMR one takes over.
+   "hang": the DSP hangs after 1 s. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
 int mic_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 3;
 	/* "stall": a reader that falls 300 ms behind a 4-block ring, whose lost blocks must show. */
-	bool stall = false;
+	bool stall = false, hang = false;
 	unsigned rate = 16000;
 	const char *path = NULL;
 	for (int i = 2; i < argc; i++) {
 		if (!strcmp(argv[i], "stall"))
 			stall = true;
+#ifdef FW89_DEBUG
+		else if (!strcmp(argv[i], "hang"))
+			hang = true;
+#endif
+#ifdef FW89_SGOLD_FULL
+		else if (!strcmp(argv[i], "mute"))
+			dsp_debug_mic_mute(true);
+#endif
 		else if (argv[i][0] == '/')
 			path = argv[i];
 		else
@@ -285,7 +296,7 @@ int mic_cmd(int argc, char *argv[]) {
 	long n = 0;
 	while (blocks < seconds * AUDIOD_CAPTURE_BLOCKS_S) {
 		uint64_t t;
-		n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, 500);
+		n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, hang ? 5000 : 500);
 		if (n <= 0)
 			break;
 		if (blocks) {
@@ -316,11 +327,19 @@ int mic_cmd(int argc, char *argv[]) {
 			play = audiod_client_call(b, AUDIOD_REQ_PLAY, NULL, 0, NULL, TIMEOUT_MS);
 		if (stall && blocks == 100)
 			usleep(300000);
+#ifdef FW89_DEBUG
+		if (hang && blocks == AUDIOD_CAPTURE_BLOCKS_S)
+			dsp_debug_hang();
+#endif
 	}
-	err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
+	if (!audiod_capture_shutdown(c))
+		err = audiod_client_call(b, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL, TIMEOUT_MS);
 	long end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
 	while (end > 0)
 		end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
+#ifdef FW89_SGOLD_FULL
+	dsp_debug_mic_mute(false);
+#endif
 	uint32_t dropped = audiod_capture_dropped(c);
 	audiod_capture_unref(c);
 	if (fd >= 0) {

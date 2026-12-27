@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* GPIO pins and the SCU's external interrupts (doc/hw/keypad.md, facts 11-15). */
+/* GPIO pins and their edge interrupts: the SCU's (doc/hw/keypad.md, facts 11-15) and CAPCOM1's
+ * channel 4 (doc/hw/sl65-slider.md fact 3). */
 #include <stddef.h>
 
 #include <board.h>
@@ -19,10 +20,10 @@ _Static_assert(
 _Static_assert(HAL_GPIO_ENAQ == GPIO_ENAQ_ON, "ENAQ");
 /* The PMB8875's SCU has EXTI0..4 only (the bsp's SCUv1); the PMB8876's has EXTI0..7. */
 #ifdef FW89_BOARD_CPU_PMB8875
-#define EXTI_LINES 5
+#define SCU_LINES 5
 _Static_assert(VIC_SCU_EXTI4_IRQ == VIC_SCU_EXTI0_IRQ + 4, "EXTI lines are consecutive at the VIC");
 #else
-#define EXTI_LINES HAL_EXTI_LINES
+#define SCU_LINES 8
 _Static_assert(VIC_SCU_EXTI7_IRQ == VIC_SCU_EXTI0_IRQ + 7, "EXTI lines are consecutive at the VIC");
 #endif
 
@@ -36,7 +37,10 @@ struct exti_pin {
 static const struct exti_pin exti_pins[] = {
         {GPIO_KP_IN0, 2, 0},
         {GPIO_KP_OUT0, 2, 1},
-#ifndef FW89_BOARD_CPU_PMB8875
+#ifdef FW89_BOARD_CPU_PMB8875
+        {GPIO_USART1_RTS, 3, 0},
+        {GPIO_KP_IN6, 2, HAL_EXTI_CAPCOM1_CC4},
+#else
         {GPIO_MMCI_DAT1, 2, 1},
         {GPIO_DIF_HD, 2, 7},
 #endif
@@ -47,7 +51,23 @@ struct exti_slot {
 	void *arg;
 };
 
-static struct exti_slot exti_slots[EXTI_LINES];
+static struct exti_slot exti_slots[HAL_EXTI_LINES];
+
+static bool line_valid(unsigned int line) {
+#ifdef FW89_BOARD_CPU_PMB8875
+	if (line == HAL_EXTI_CAPCOM1_CC4)
+		return true;
+#endif
+	return line < SCU_LINES;
+}
+
+static int line_irq(unsigned int line) {
+#ifdef FW89_BOARD_CPU_PMB8875
+	if (line == HAL_EXTI_CAPCOM1_CC4)
+		return VIC_CAPCOM1_CC4_IRQ;
+#endif
+	return VIC_SCU_EXTI0_IRQ + (int)line;
+}
 
 static volatile uint32_t *exti_src(unsigned int line) {
 	switch (line) {
@@ -60,6 +80,8 @@ static volatile uint32_t *exti_src(unsigned int line) {
 		case 3:
 			return &SCU_EXTI3_SRC;
 #ifdef FW89_BOARD_CPU_PMB8875
+		case HAL_EXTI_CAPCOM1_CC4:
+			return &CAPCOM_CC4_SRC(CAPCOM1_BASE);
 		default:
 			return &SCU_EXTI4_SRC;
 #else
@@ -113,13 +135,23 @@ static void exti_set_edge(unsigned int line, enum hal_exti_edge edge) {
 	uint32_t shift = line * 2;
 
 	hal_irqstate_t state = hal_irq_save();
+#ifdef FW89_BOARD_CPU_PMB8875
+	if (line == HAL_EXTI_CAPCOM1_CC4) {
+		/* The ringer's channel 5 (hal/ringin.h) is in the same register. */
+		CAPCOM_CCM1(CAPCOM1_BASE) = (CAPCOM_CCM1(CAPCOM1_BASE) & ~CAPCOM_CCM1_MOD4) |
+		                            ((uint32_t)edge << CAPCOM_CCM1_MOD4_SHIFT);
+		hal_irq_restore(state);
+		return;
+	}
+#endif
 	SCU_EXTI_EDGE = (SCU_EXTI_EDGE & ~(3u << shift)) | ((uint32_t)edge << shift);
 	hal_irq_restore(state);
 }
 
 static void exti_irq(int irq, void *arg) {
-	unsigned int line = (unsigned int)(irq - VIC_SCU_EXTI0_IRQ);
+	(void)irq;
 	struct exti_slot *slot = arg;
+	unsigned int line = (unsigned int)(slot - exti_slots);
 
 	*exti_src(line) = MOD_SRC_SRE | MOD_SRC_CLRR;
 	if (slot->handler)
@@ -128,10 +160,15 @@ static void exti_irq(int irq, void *arg) {
 
 int hal_exti_attach(unsigned int line, enum hal_exti_edge edge, int prio,
         hal_exti_handler_t handler, void *arg) {
-	if (line >= EXTI_LINES || handler == NULL)
+	if (!line_valid(line) || handler == NULL)
 		return -1;
 
-	int irq = VIC_SCU_EXTI0_IRQ + (int)line;
+#ifdef FW89_BOARD_CPU_PMB8875
+	/* A module that is off answers every other register with a bus error. */
+	if (line == HAL_EXTI_CAPCOM1_CC4 && CAPCOM_CLC(CAPCOM1_BASE) & MOD_CLC_DISS)
+		CAPCOM_CLC(CAPCOM1_BASE) = 1u << MOD_CLC_RMC_SHIFT;
+#endif
+	int irq = line_irq(line);
 	*exti_src(line) = MOD_SRC_CLRR;
 	exti_slots[line].handler = handler;
 	exti_slots[line].arg = arg;
@@ -144,25 +181,25 @@ int hal_exti_attach(unsigned int line, enum hal_exti_edge edge, int prio,
 }
 
 void hal_exti_detach(unsigned int line) {
-	if (line >= EXTI_LINES)
+	if (!line_valid(line))
 		return;
 
 	*exti_src(line) = MOD_SRC_CLRR;
 	exti_set_edge(line, HAL_EXTI_OFF);
-	hal_irq_disable(VIC_SCU_EXTI0_IRQ + (int)line);
+	hal_irq_disable(line_irq(line));
 	exti_slots[line].handler = NULL;
 }
 
 void hal_exti_enable(unsigned int line) {
-	if (line < EXTI_LINES)
+	if (line_valid(line))
 		*exti_src(line) = MOD_SRC_SRE | MOD_SRC_CLRR;
 }
 
 void hal_exti_disable(unsigned int line) {
-	if (line < EXTI_LINES)
+	if (line_valid(line))
 		*exti_src(line) = MOD_SRC_CLRR;
 }
 
 bool hal_exti_pending(unsigned int line) {
-	return line < EXTI_LINES && (*exti_src(line) & MOD_SRC_SRR);
+	return line_valid(line) && (*exti_src(line) & MOD_SRC_SRR);
 }

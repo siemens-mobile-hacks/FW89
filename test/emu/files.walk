@@ -9,7 +9,7 @@ key center
 key 0
 expect files/drives
 shot drives
-key down
+key up                          # the card is the last drive
 key center
 shot card
 key center                      # Downloads
@@ -29,6 +29,8 @@ key down
 key down                        # Björk – Jóga.wav
 key soft_left
 shot options-audio
+key up                          # Select all
+key up
 key up                          # Send via Bluetooth
 key up
 key up
@@ -127,7 +129,7 @@ shot stopped
 # And back from the phone into the card's Downloads.
 key soft_right
 key soft_right
-key up
+key down
 key center                      # Phone
 shot phone
 key down                        # telephony (the stack's configuration, written at its start)
@@ -145,7 +147,7 @@ key soft_left
 @wait files/folder+toast 120
 shot copied-back
 key soft_right
-key down
+key up
 key center                      # Memory card
 key down
 key center                      # Music
@@ -199,6 +201,8 @@ shot deleted-file
 
 # A new folder: its name starts empty (Cancel on the left softkey), "A" typed.
 key soft_left
+key up                          # Select all
+key up
 key up                          # Send via Bluetooth
 key up
 key center                      # New folder
@@ -292,6 +296,8 @@ key soft_right
 key center
 @has /card/Music/Земфира – Хочешь.wav
 key soft_left
+key up                          # Select all
+key up
 key up                          # Send via Bluetooth
 key up
 key up
@@ -330,7 +336,7 @@ shot drives-end
 
 # The same on the phone's sieffs: notes.txt (moved here above) onto a notesa.txt made behind the
 # app's back.
-key up
+key down
 key center                      # Phone: Java (javad's), logs, Кино (copied above), notes.txt
 key down
 key down
@@ -410,3 +416,73 @@ key center
 @ls /data other.txt
 @rm /data/Case.TXT
 @rm /data/other.txt
+
+# Several at once: Björk and Road trip.m3u to the phone, in one progress, held at 100000 bytes.
+key soft_right
+expect files/drives
+key up
+key center                      # Memory card
+key down
+key center                      # Music
+expect files/folder
+key down
+key down
+key down                        # Björk – Jóga.wav
+key hash
+key hash
+shot marked
+key soft_left
+shot options-marked
+key center                      # Copy
+expect files/copy-to
+key left
+key left
+key center                      # Phone
+@pause 100000
+key soft_left
+@paused
+shot-frame progress-marked
+@resume
+@wait files/folder+toast 60
+shot copied-marked
+@has /data/Björk – Jóga.wav
+@has /data/Road trip.m3u
+
+# The same onto what is there now: one answer for both.
+key up
+key up
+key hash
+key hash
+key soft_left
+key center
+key left
+key left
+key center
+key soft_left
+@wait files/copy-to+sheet 60
+shot marked-exists
+key 4                           # Replace all
+@wait files/folder+toast 60
+@has /data/Björk – Jóga.wav
+
+# The card pulled in the first of two folders: Albums/Polaris.wav, held at 32768 bytes.
+@option /card/Music/Albums ui.select
+key down
+key center                      # Кино
+key soft_left
+key center                      # Copy
+expect files/copy-to
+key left
+key left
+key center                      # Phone
+@pause 32768
+key soft_left
+@paused
+@card-out
+@resume
+@wait files/folder+dialog 60
+shot card-removed-marked
+key soft_right
+@no-data Albums
+@card-in
+shot card-back-marked

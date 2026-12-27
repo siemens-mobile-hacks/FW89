@@ -49,7 +49,7 @@ expect home
 cfg clock=07:00
 expect home+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 shot ringing
 key soft_left
 expect home+toast
@@ -62,7 +62,7 @@ elapse 1500
 wait 100
 expect home+alarm+toast
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 # Stop: it was for once, so it is off.
 key soft_right
 expect home
@@ -87,14 +87,14 @@ cfg clock=06:59
 cfg clock=07:00
 expect alarm/alarm+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 # A call comes first; the alarm is back ten minutes later.
 status call=incoming number=1001
 expect call
 saw vibrate 0 0
 saw ring off resume
 saw ring 0 level 15 loops -1
-saw vibrate 100 1000
+saw vibrate pattern 2 5000
 key soft_right
 saw vibrate 0 0
 saw ring off
@@ -106,7 +106,7 @@ elapse 601000
 wait 100
 expect alarm/alarm+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 # Unanswered it stops after a minute and says that it was missed.
 cfg hold=0
 elapse 60500
@@ -135,6 +135,16 @@ shot tones
 key down
 key soft_right
 expect alarm/options
+# Its vibration pattern.
+key down
+key down
+key center
+expect alarm/vibration
+text Mosquito
+key soft_right
+expect alarm/options
+key up
+key up
 # The lost link is heard and felt once, by the profile, and the call back isn't.
 status call=active number=8916
 status call=lost
@@ -161,7 +171,7 @@ cfg clock=07:00
 wait 100
 expect alarm/alarm+alarm
 saw ring 5 level 17 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 elapse 60500
 wait 100
 saw vibrate 0 0
@@ -170,7 +180,7 @@ elapse 601000
 wait 100
 expect alarm/alarm+alarm
 saw ring 5 level 17 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 elapse 60500
 wait 100
 saw vibrate 0 0
@@ -179,7 +189,7 @@ elapse 601000
 wait 100
 expect alarm/alarm+alarm
 saw ring 5 level 17 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 elapse 60500
 wait 100
 saw vibrate 0 0

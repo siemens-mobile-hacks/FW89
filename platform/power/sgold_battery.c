@@ -5,13 +5,16 @@
 #include <stddef.h>
 #include <board.h>
 #include <hal/charge_tick.h>
+#include <hal/os.h>
 #include <hal/sgold.h>
 #include <hal/sgold_adc.h>
+#include <hal/stm.h>
 #include <platform/power.h>
 
 #define FW89_SGOLD_NTC_IMPLEMENTATION
 #include <fw89_sgold_ntc.h>
 
+#include "adc_offset.h"
 #include "eelite.h"
 
 /* The EELITE bank also contains writable S66 sectors. Retain only the
@@ -21,7 +24,62 @@ static struct {
 } cal;
 
 static struct power_temperature_cal temp_cal;
+static struct power_light_scale light = {{100, 100, 100, 100, 100}, {100, 100, 100, 100, 100}};
 static const uint8_t *ntc;
+
+#define LIGHT_BLOCK 0x8Du
+
+#define OFFSET_PAIRS     4u
+#define OFFSET_EVERY_US  5000000u
+#define OFFSET_LOG_CODES 3
+
+/* The ADC's zero offset: measured on the temperature input, taken off the battery's codes. */
+static struct {
+	volatile bool known;
+	volatile int codes; /* what is subtracted */
+	int logged;
+	uint32_t at;
+} offset;
+
+/*
+ * The stock's cycle halves a sum that already has its last offset taken off, so what it subtracts
+ * settles at two thirds of the real offset (doc/hw/sgold-s66-charging.md fact 19). FW89 takes off
+ * the same from a positive one, and all of a negative one, where the stock reads the battery lower
+ * than it is: so FW89 never reads it lower than the stock or than it is, and never charges further.
+ */
+static int offset_taken(int real) {
+	return adc_offset_clamp(real > 0 ? real * 2 / 3 : real);
+}
+
+/* A failed conversion keeps the last offset, as the stock's; without a first one there is no battery
+ * reading, so no charging. */
+static int offset_update(void) {
+	uint32_t now = hal_stm_us(), normal = 0, inverted = 0;
+	if (offset.known && now - offset.at < OFFSET_EVERY_US)
+		return 0;
+	for (unsigned int i = 0; i < OFFSET_PAIRS; i++) {
+		uint16_t n, v;
+		int ret = hal_s66_temperature_adc(&n, &v);
+		if (ret < 0)
+			return offset.known ? 0 : ret;
+		normal += n;
+		inverted += v;
+	}
+	int real = adc_offset(normal / OFFSET_PAIRS, inverted / OFFSET_PAIRS), was = offset.logged;
+	bool first = !offset.known;
+	offset.codes = offset_taken(real);
+	offset.at = now;
+	offset.known = true;
+	int moved = offset.codes - was;
+	if (first || moved >= OFFSET_LOG_CODES || moved <= -OFFSET_LOG_CODES) {
+		offset.logged = offset.codes;
+		hal_log(real > ADC_OFFSET_LIMIT || real < -ADC_OFFSET_LIMIT ? HAL_LOG_WARN : HAL_LOG_INFO,
+		        "power: adc offset %d codes (%lu, inverted %lu), %d taken off", real,
+		        (unsigned long)(normal / OFFSET_PAIRS), (unsigned long)(inverted / OFFSET_PAIRS),
+		        offset.codes);
+	}
+	return 0;
+}
 
 static int word(const uint8_t *p) {
 	return p[0] | (p[1] << 8);
@@ -34,6 +92,14 @@ int power_init(void) {
 		return 0;
 	const uint8_t *ee = (const uint8_t *)(uintptr_t)fw89_board()->eelite;
 	vibra_load(ee, 0x20000);
+	struct eelite_block block;
+	if (eelite_find(ee, 0x20000, LIGHT_BLOCK, &block) == 0 &&
+	        power_light_scale_parse(block.data, block.size, &light))
+		hal_log(HAL_LOG_INFO,
+		        "power: light by battery voltage (EELITE 8D): display %u-%u-%u-%u-%u %%, keypad "
+		        "%u-%u-%u-%u-%u %%",
+		        light.display[0], light.display[1], light.display[2], light.display[3], light.display[4],
+		        light.keypad[0], light.keypad[1], light.keypad[2], light.keypad[3], light.keypad[4]);
 	struct eelite_block calibration;
 	int ret = eelite_find(ee, 0x20000, 67, &calibration);
 	if (ret < 0)
@@ -53,15 +119,35 @@ int power_init(void) {
 	return 0;
 }
 
+const uint16_t *power_level_mv(void) {
+	return fw89_board()->level_mv;
+}
+
+const struct power_light_scale *power_light_scale(void) {
+	return &light;
+}
+
+/* The same line as SGOLD2's: mV = code * gain / 1000 - offset. */
+void power_calibration_get(struct power_calibration *out) {
+	*out = (struct power_calibration){.found = cal.span != 0};
+	if (!cal.span)
+		return;
+	out->gain = (uint16_t)(cal.span * 1000 / (cal.high - cal.low));
+	out->offset = cal.high * cal.span / (cal.high - cal.low) - cal.mv;
+}
+
 static int code_mv(uint16_t raw) {
-	return cal.mv + ((int)raw - cal.high) * cal.span / (cal.high - cal.low);
+	return cal.mv + ((int)raw - offset.codes - cal.high) * cal.span / (cal.high - cal.low);
 }
 
 int power_battery_read(struct power_battery *bat) {
 	if (!cal.span)
 		return -ENODEV;
 	uint16_t raw;
-	int ret = hal_s66_battery_adc(&raw);
+	int ret = offset_update();
+	if (ret < 0)
+		return ret;
+	ret = hal_s66_battery_adc(&raw);
 	if (ret < 0)
 		return ret;
 	int mv = code_mv(raw);
@@ -111,7 +197,7 @@ int power_temperature_read(struct power_temperature *t) {
 	return 0;
 }
 
-/* The tick's M_1 samples through the same calibration as power_battery_read(). */
+/* The tick's M_1 samples through the same offset and calibration as power_battery_read(). */
 unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
         unsigned int *lost) {
 	struct hal_charge_sample raw[8];
@@ -124,7 +210,7 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 		if (lost)
 			*lost += l;
 		for (unsigned int i = 0; i < got; i++, n++) {
-			int mv = raw[i].err < 0 || !cal.span ? -1 : code_mv(raw[i].normal);
+			int mv = raw[i].err < 0 || !cal.span || !offset.known ? -1 : code_mv(raw[i].normal);
 			out[n] = (struct power_tick_sample){.tick = raw[i].tick,
 			        .mv = mv < 2000 || mv > 5000 ? -1 : mv,
 			        .pulse = raw[i].level,

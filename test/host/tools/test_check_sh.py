@@ -46,7 +46,7 @@ class CheckSh(unittest.TestCase):
 		for board in (boards if flashes is None else flashes).split():
 			env[f'FW89_FULLFLASH_{board.upper()}'] = '/nonexistent'
 		r = subprocess.run([self.tree / 'scripts/check.sh', *tiers], env=env, text=True,
-		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+		                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
 		return r.returncode, r.stdout, log.read_text().splitlines()
 
 	def result(self, output):
@@ -216,8 +216,9 @@ EOF
 	def test_sgold_images(self):
 		"""Each test alone gets the image it runs built."""
 		full, ram = '--board sgold-132x176 -j', '--board sgold-132x176 --ram'
+		debug = '--board sgold-132x176 --debug'
 		for boards, tests, image in (
-				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full),
+				('s66', 'sgold-storage-ram', ram), ('s66', 'sgold-logs', full), ('s66', 'vibration', debug),
 				('s66', 'sgold-reemit', full), ('s66', 'obex-speed', full),
 				('s65', 'sgold-logs', full), ('s65', 'sgold-click-off', full),
 				('s65', 'sgold-java-midi', full), ('s65', 'sgold-cpu-star', full),

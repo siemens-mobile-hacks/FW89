@@ -6,7 +6,7 @@ if(FW89_SGOLD_SHELL)
 		MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
 	target_compile_options(fw89_miniz PRIVATE -w)
 	add_library(fw89_sdk_impl STATIC src/port.c src/inflate.c src/audio.c src/telephony.c
-		src/program.c src/store.c)
+		src/program.c src/store.c src/store_packages.c)
 	# The shell keeps its apps built in and has no apps area (D131): the module loader and the
 	# store take their variants without one.
 	set_source_files_properties(src/program.c src/store.c PROPERTIES COMPILE_OPTIONS "-U__NuttX__")
@@ -433,7 +433,7 @@ if(TARGET fw89_audiod_codecs)
 		set(codec_elfs ${codec_elfs} "${elf}" PARENT_SCOPE)
 	endfunction()
 	set(dec "${FW89_ROOT}/services/audiod/decoder")
-	fw89_codec_library(codecs "${dec}/src/package.c" "${dec}/codecs.hot" "Ogg Vorbis and AMR-WB codecs"
+	fw89_codec_library(codecs "${dec}/src/package.c" "${dec}/codecs.hot" "Audio codecs"
 		fw89_audiod_codecs fw89_codec_tremor fw89_codec_amrwb)
 	if(FW89_CODEC_LIBRARIES)
 		fw89_codec_library(flacdec "${dec}/src/package_flacdec.c" "${dec}/flacdec.hot" "FLAC decoder"
@@ -469,6 +469,7 @@ add_library(fw89_sdk_impl STATIC
 	src/inflate.c
 	src/jar.c
 	src/jar_icon.c
+	src/jar_icons.c
 	src/jars.c
 	src/java.c
 	src/picture.c
@@ -479,6 +480,7 @@ add_library(fw89_sdk_impl STATIC
 	src/settings.c
 	src/pkgzip.c
 	src/store.c
+	src/store_packages.c
 	src/surface.c
 	src/telephony.c
 	src/text.c

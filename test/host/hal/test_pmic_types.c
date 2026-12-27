@@ -66,6 +66,10 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
+	return hal_i2c_write_reg(addr, reg, value);
+}
+
 int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
 	EXPECT(n == 3 && data[0] == 6 && data[1] == 0x0D && data[2] == 0x09,
 	        "S75 supply burst");
@@ -86,6 +90,10 @@ bool hal_mutex_timedlock(hal_mutex_t *m, uint32_t timeout_ms) {
 	(void)timeout_ms;
 	hal_mutex_lock(m);
 	return true;
+}
+
+void hal_msleep(uint32_t ms) {
+	(void)ms;
 }
 
 void hal_mutex_unlock(hal_mutex_t *m) {

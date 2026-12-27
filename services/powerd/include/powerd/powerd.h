@@ -17,7 +17,16 @@
  *   POWERD_EVT_SHUTDOWN struct powerd_shutdown: switching off now
  * Requests (payload struct powerd_req unless noted; replies carry status 0 or a negative errno):
  *   POWERD_REQ_VIBRATE .id strength 0..100, .value milliseconds (-1 until cancelled).
- *                      Zero in either field cancels this sender's pulse.
+ *                      Zero in either field cancels this sender's pulse. With
+ *                      POWERD_VIBRATE_JAVA in .id it follows the stock's rules for a MIDlet
+ *                      (doc/hw/vibra.md, "The same MIDlet on both"). The reply's .value is the
+ *                      motor's drive, 0..84. A plain pulse is cut into the stock's plainest
+ *                      rhythm (doc/hw/vibra.md, "The limit"). With POWERD_VIBRATE_PATTERN .id is
+ *                      an enum powerd_pattern, repeated for .value ms; asked again by the same
+ *                      sender while it plays, it goes on without a break. Other requests get
+ *                      -EBUSY until it is over.
+ *   POWERD_REQ_PATTERNS  reply .id the pattern this phone's stock rings with, .value the ones it
+ *                        offers, bit N for number N
  *   POWERD_REQ_STATUS    reply struct powerd_status
  *   POWERD_REQ_POWEROFF  the clean switch-off (one-way is fine; it doesn't return)
  *   POWERD_REQ_ACTIVITY  a key was pressed: restarts the timers, lights the screen (the
@@ -34,8 +43,10 @@
  *   POWERD_REQ_SCREEN_OFF the backlight off now, as its timeout does (END held on the idle
  *                        screen); the next key lights it, the keypad lock's timer goes on.
  *                        .value > 0: that many ms from now, unless activity comes first
+ *   POWERD_REQ_MAIN      .value 1: the idle screen is in front with nothing over it (SGOLD reduces
+ *                        the panel 30 s after the light then), 0: it isn't
  *   POWERD_REQ_SLIDER    .value 1: the slider is closed, the keypad's light stays off; 0: it isn't,
- *                        and as POWERD_REQ_ACTIVITY
+ *                        and as POWERD_REQ_ACTIVITY (the EL71 and the SL65)
  *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
  *   POWERD_REQ_UPDATE    writes the update powerd_update_set() has: reply 0, -EAGAIN if the battery
  *                        is too low, or -EINVAL; after 0 the restart's steps, then the updater
@@ -50,13 +61,19 @@
  *   powerd: alarm <rings|over>      (POWERD_REQ_ALARM)
  *   powerd: screen <on|dim|off> level=<0-5>
  *   powerd: slider <open|closed>
+ *   powerd: panel <reduced|full> <0|-errno>   (POWERD_REQ_MAIN; SGOLD, panels that have the mode)
  *   powerd: backlight level=<0-5> error <-errno>[, again]   (a write failed; "again": tried
  *                                   again in 100 ms, up to 5 times)
  *   powerd: autolock
  *   powerd: alert <low|empty> percent=<n>
  *   powerd: charge state=<none|wait|active|full|fault|inhibited> reason=<..>
- *           path=<none|stepped|pulsed|on-off> code=<0-5> current=<mA> duty=<0-100> high=<mV>
- *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|->   (on a change)
+ *           path=<none|stepped|pulsed|on-off|steady> code=<0-5> current=<mA> duty=<0-100> high=<mV>
+ *           low=<mV> temp=<board 0.1 K|-> battery=<0.1 K|->   (on a change; on the
+ *           steady path at each step of the current too)
+ *   powerd: charge steady current <limited|NOT limited> rest=<mV> code2=<mV> code4=<mV>
+ *   powerd: charge steady current stays at 150 rest=<mV> code2=<mV>
+ *   powerd: charge ended <early|full> rest=<mV>
+ *   powerd: charge starts again below <mV>
  *   powerd: charge timer ticks=<n> deadline=<n> q=<0-100> busy=<0|1> request=<mA> ret=<0|-errno>
  *   powerd: charge step q=<n> ...   (both after the state's line when something is wrong)
  *                                   SGOLD phones have one line of their own (sgold_charge.c)
@@ -101,6 +118,25 @@ enum powerd_setting {
 
 /* POWERD_REQ_SET's value for the setting's default (Settings' reset). */
 #define POWERD_VALUE_DEFAULT INT32_MIN
+#define POWERD_VIBRATE_JAVA    0x100
+#define POWERD_VIBRATE_PATTERN 0x200
+#define POWERD_VIBRATE_NOTE    0x400 /* an alert's: not with a charger or a cable in */
+#define POWERD_VIBRATE_ONCE    (-2) /* .value with a pattern: play it once */
+
+/* The stock's vibration patterns. An image has those its build found in the fullflash. */
+enum powerd_pattern {
+	POWERD_PATTERN_STANDARD = 2, /* EL71, E71, S75, S68: the stock's own numbers */
+	POWERD_PATTERN_CHOPPER = 3,
+	POWERD_PATTERN_UFO = 4,
+	POWERD_PATTERN_SHOCK = 5,
+	POWERD_PATTERN_MOSQUITO = 6,
+	POWERD_PATTERN_TRAIN = 7,
+	POWERD_PATTERN_PULSE = 8, /* SGOLD: the tunes its stocks ring with (doc/hw/vibra.md) */
+	POWERD_PATTERN_SWELL = 9,
+	POWERD_PATTERN_QUICK = 10,
+	POWERD_PATTERN_END,
+	POWERD_PATTERN_TEST = 31, /* the stock's own test: 1 s on, 1 s off; SGOLD: as it rings */
+};
 
 enum powerd_fake {
 	POWERD_FAKE_MV = 1,
@@ -142,6 +178,7 @@ enum powerd_charge_path {
 	POWERD_PATH_STEPPED = 1, /* the board outside 20-40 C: 450 mA steps, code 4 */
 	POWERD_PATH_PULSED = 2,  /* idle: code 5 for 97 ms of every 10000/duty ms */
 	POWERD_PATH_ONOFF = 3,   /* in a call: code 5 on below 4100 mV, off above 4200 */
+	POWERD_PATH_STEADY = 4,  /* FW89's own (D208), the charge's end: codes 4, 3, 2 without pulses */
 };
 
 struct powerd_battery {
@@ -258,6 +295,10 @@ static_assert(sizeof(struct powerd_shutdown) <= BUS_PAYLOAD_MAX, "powerd shutdow
  * and the backlight is left to the caller).
  */
 int powerd_start(void);
+#ifdef FW89_SGOLD_FULL
+/* The same for the storage's setup screen: normal mode whatever started the phone. */
+int powerd_start_setup(void);
+#endif
 /* Block while the phone is in charge-only mode, and until it is in the normal one (fw89_main: the
    sound's start and the rest of the start wait). */
 void powerd_wait_sound(void);

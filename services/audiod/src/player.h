@@ -22,6 +22,7 @@
 #include "cache.h"
 
 #define PLAYER_REPORT_MS 10000u
+#define PLAYER_HISTORY   72 /* frames: player_out_ops.history */
 
 /* How playback went since the last report (player_out_ops.report). */
 struct player_levels {
@@ -86,13 +87,14 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
-	/* Optional: the synth's level for an output without volume steps (the S66 speaker), the
+	/* Optional: the synth's level for outputs with few volume steps (SGOLD's), the
 	 * step and the Q15 gain audiod would apply to PCM. Called before midi_start and with each
 	 * volume change, without the lock. */
-	int (*midi_gain)(void *ctx, unsigned int step, uint16_t gain_q15);
+	int (*midi_gain)(void *ctx, unsigned int output, unsigned int step, uint16_t gain_q15);
 	/* An exclusive, connected call, or what changed about it; level 0 ends it. A route that fails
 	 * to open (-errno) is tried once more. */
 	int (*voice)(void *ctx, const struct player_voice *v);
+	unsigned int call_levels; /* how many a call's volume has; 0: AUDIOD_CALL_VOLUME_MAX */
 	/* The phone's own key click (the stock's PMIC key-click generator); NULL: the software beep.
 	 * Called from the output thread, without the lock. */
 	int (*key_click)(void *ctx);
@@ -121,6 +123,9 @@ struct player_out_ops {
 	/* Takes back the frames of the last granules that a wireless sink hasn't been sent; the
 	 * track goes on with them on the ARM after a stop() (NULL: none). Called with the lock. */
 	size_t (*direct_left)(void *ctx);
+	/* Before that stream's first write(): the PLAYER_HISTORY frames that went out before it, for
+	 * filters that reach back (NULL: none). */
+	void (*history)(void *ctx, const int16_t *pcm);
 	/* The microphone (NULL: none): capture_start() at rate, the headset's for AUDIOD_OUT_HEADSET,
 	 * capture_read() waits up to timeout_ms for one block and its time (CLOCK_MONOTONIC µs;
 	 * -ETIMEDOUT), capture_stop() ends it. The output thread calls them, without the lock, while
@@ -128,12 +133,18 @@ struct player_out_ops {
 	int (*capture_start)(void *ctx, unsigned int rate, unsigned int output);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
+	size_t stack; /* the output thread's; 0: AUDIOD_STACK_OTHER */
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);
 	unsigned (*preferred_rate)(void);
+	/* Start wireless PCM only. Never fall back to a local output if the link went away. */
+	int (*wireless_start)(void *ctx, unsigned rate);
 	/* With on, the output is the phone's own although a wireless sink is connected. Called while
 	 * nothing plays. */
 	void (*local)(void *ctx, bool on);
+	/* Optional: what starts from now on rings, a ringtone or an alarm, or no longer does. Called while
+	 * nothing plays. */
+	void (*ringing)(void *ctx, bool on);
 	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
 	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
@@ -187,9 +198,11 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
+/* The phone goes off: ends a recording and waits a moment for its reader to let go of it. */
+void player_capture_off(struct player *p);
 /* A connected call has the audio path, on this output; its level is player_set_call_volume()'s. */
 void player_voice(struct player *p, bool active, unsigned int output, bool muted);
-/* The calls' own level, 1 to AUDIOD_CALL_VOLUME_MAX. */
+/* The calls' own level, 1 to the output's call_levels. */
 int player_set_call_volume(struct player *p, unsigned int level);
 /* Captures the microphone into c (audiod/capture.h; the player holds a reference) while
  * nothing plays: -EBUSY while a capture runs, -ENOTSUP without a microphone. NULL stops it and

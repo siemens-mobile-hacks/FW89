@@ -1039,6 +1039,9 @@ def start(name, board, flash, card, extra=()):
     if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
         return False
     if board == 'el71':
+        # Or the headset takes the console's lines (doc/hw/accessory.md fact 14).
+        uidemo.emu_ok('serial', name, '--send', r'fw89 audio keep-uart\r', '--expect',
+                      'audio: keep-uart', '--timeout', 60)
         if not uidemo.emu_ok('mon', name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
                              'accessory', 'headset-stereo'):
             return False

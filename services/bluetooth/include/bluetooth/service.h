@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 enum bt_state {
 	BT_OFF,
@@ -132,13 +133,25 @@ int bluetooth_options(const char *address, int codec);
 
 bool bluetooth_paired_event(char peer[18]);
 
-/* System UI only: whether something new is to be said of a file a peer sends. *PERCENT: under
- * 100 as it starts, 100 when it is there, -1 when it was dropped, or BT_INBOX_NO_SPACE; PATH is
- * its, or just its name. */
-#define BT_INBOX_NO_SPACE (-2)
-bool bluetooth_inbox_event(char *path, unsigned size, int *percent);
-/* How much of a file that is arriving is there, -1 for none. */
-int bluetooth_inbox_percent(void);
+/* System UI only: the files that peers send. */
+#define BT_INBOX_LOST      (-1) /* the link ended, or the peer broke off */
+#define BT_INBOX_NO_SPACE  (-2)
+#define BT_INBOX_ABORTED   (-3) /* by the peer */
+#define BT_INBOX_UNSAVED   (-4) /* the card or the phone didn't take it */
+#define BT_INBOX_CANCELLED (-5) /* by the user: not counted as failed */
+
+struct bluetooth_inbox {
+	bool active;               /* a file arrives */
+	uint32_t got, length;      /* its bytes; LENGTH 0: the peer didn't say */
+	uint32_t received, failed; /* files, since the phone started */
+	int why;                   /* of the last one that failed */
+	char name[124];            /* what arrives, or arrived last */
+	char lost[124];            /* the last one that failed */
+	char path[176];            /* the last one received */
+};
+void bluetooth_inbox(struct bluetooth_inbox *out);
+/* Refuses the file that arrives, and the others of the peer's session. */
+void bluetooth_inbox_cancel(void);
 
 int bluetooth_mode(const char *address, int mode);
 

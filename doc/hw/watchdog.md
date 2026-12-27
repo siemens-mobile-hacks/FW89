@@ -61,6 +61,7 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 15 | A service is one toggle of DSPOUT1 bit 9 (DATA). The stock timestamps every toggle with STM_TIM0 at 1 MHz. | el71, s75 | Ghidra /es89/EL71 A04D1C74; trace | from stock code; verified in emulator |
 | 16 | Stock service period: 2 200 000 µs. Measured toggles: el71 at 0.12127 (init), 2.32472, 4.52626, 6.72780, 8.93052 s; the first gap is 2.2035 s, then 2.2015 s. s75 is the same. | el71, s75 | Ghidra /es89/EL71 constant 0x2191C0 at A04D2018, A04D1F94; trace-el71, trace-s75 (32 and 75 PM_WADOG writes) | verified (emulated) |
 | 17 | Stock minimum gap: the stock never toggles sooner than 450 000 µs after the previous toggle, and busy-waits until 450 ms have passed if asked to serve earlier. | el71 | Ghidra /es89/EL71 constant 0x6DDD0 at A04D1D3C, A04D1E3C, A04D1E90, A04D1EF4, A04D2034; wait at A04D2048 | from stock code |
+| 17a | **The SGOLD stocks' minimum gap is 600 000 µs,** in the normal service and before a restart (constants 0x90000 + 0x27C0), on all 16 phones; FW89's SGOLD image keeps it too (`HAL_PMIC_WDT_MIN_US`). Their restart: [sgold-s66-power.md](sgold-s66-power.md#restart). | sgold | S66v34 A140C788, A140C8F0; the others' addresses in sgold-s66-power.md | verified (executed, emulated) |
 | 18 | The stock also has a path that toggles the pin every 112.5 ms without end (constant 0x1B774). The stock enters it when its switch-off request fails and at the end of a fatal exit; both firmwares reached it at switch-off in the emulator ([pmic.md](pmic.md) facts 10–14). It breaks the minimum window, which suggests that serving too fast is used to make the PMIC switch the phone off on purpose. | el71, s75 | Ghidra /es89/EL71 A04D1ED4; S75 fullflash A01CC23C; stock traces | from stock code; verified (emulated); the purpose is an inference |
 | 19 | The bsp serves the PMIC watchdog every 550 ms (toggle, guarded by elapsed time), validated on hardware. If the pin is not already a software-controlled output, it first sets it to output high; it keeps an existing output level because "changing it here can reset the PMIC". | PMB8876 phones | bsp `lib/wdt.c:91-110, 133-146`; `loaders/flasher89/src/platform.c:7` | verified (bsp, hardware) |
 | 20 | One saved PMIC reset dump (D1094EC) has TURNOFF_REASON = 0x08. The source reads it as code 8 (WATCHDOG_MAX_TIME), but the register is a bit mask that the stock decodes 0x08 → 6 "by register" and 0x02 → 8 "watchdog max" ([pmic.md](pmic.md) fact 20), so the dump doesn't show a watchdog turn-off. Whether the register records watchdog turn-offs on real hardware is open. | D1094EC | pmb887x-dev's `unit/pmic/PASIC.md`, reset dump table (register 0x05); pmic.md fact 20 | verified (hardware dump: value); meaning corrected from stock code |
@@ -83,6 +84,7 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 32 | **Normal mode and restart data.** The normal power-key branch selects 0x12. A stock mode change can request (0x12, 0). On the hardware reset path, the writer includes the previous mode as well. See the versioned addresses below. | el71, s68 | EL71v45, S68v31 and S68v52 fullflash disassembly | from stock code |
 | 33 | **END released across reset.** In both RAM restart traces below the stock firmware sampled KP_IN0 high after SCU reset. On EL71 the stock then requested PMIC switch-off. | el71, s68 | EL71v45 A05183C4, S68v52 A01CC4A8, GPIO 0xF4300020. EL71 PMIC register 0x0E | verified in emulator |
 | 34 | **Normal startup with END released.** A valid request for mode 0x12 changes the post-reset outcome in otherwise identical stock-only controls. See the paired traces below. | el71, s68 | EL71v45 A0548AB4, A0549744, PMIC 0x0E. S68v52 A01FB554, A01FC1E4, PM_WADOG 0xF4300118 | verified in emulator |
+| 35 | **The restart record also silences the turn-off record.** The stock never clears the PMIC's TURNOFF_REASON, which keeps its value through a restart. `system_reset` (A04D2794) writes 1 into bits 14-15 of the restart record. At the next start `exit_log_turnoff` (A04E6084) writes the turn-off's EXIT record only when those bits are 0 (no valid record: the power was off) or 2, and only when its mode counter isn't 0 or the last record's status is 0. The same code is at E71v45 A04DFCBC, S68v52 A01A0688, S75v52 A01DDDDC, S66v34 A1254A84 and SL65v53 A122A508 (115 to 128 of 134 halfwords equal), and `system_reset` at A04CC3CC, A018EC28, A01CE448, A126F594 and A1284114. FW89 keeps a mark of its own in uncleared SRAM (`hal_was_restarted()`), as its page table lies over the stock's record. | all | Ghidra /es89/EL71; `tools/re/locate.py` from EL71v45 | from stock code |
 
 Trace of facts 28-30: the stock EL71v45 in the emulator, `emu.py start NAME --device siemens-el71
 --flash $FW89_FULLFLASH_EL71 --trace-io SCU,CGU,EBU,GPIO --trace-time`, at about 30 s
@@ -229,7 +231,7 @@ FW89 flash image the restart starts FW89 again on EL71, S75 and S68 (emulated).
 | EL71v45, SD boot patch and Evgr's 10541, card with a valid `fw89.img` | kit `ce611d9`, cable | Black screen, then a crash sound; possibly a flash LED pulse under a second (uncertain) |
 | S68, HWID 404, no SIM | `ce611d92`, cable | Black and silent; the next power-key start ran the stock |
 
-Both consoles ended with `power: restart: SCU reset as the stock's (...)`. `platform/power/power.c`
+Both consoles ended with `power: restart: SCU reset as the stock's (...)`. `platform/power/sgold2_off.c`
 logs that line **before** the console drain, the watchdog hand-over and `hal_scu_reset()`, so it
 doesn't show whether the reset happened. Both images predate the normal-mode record (fact 34), and
 the EL71's predates the boost guard below. Candidates:
@@ -370,7 +372,10 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
   most) + the PMIC's maximum (≤ 3 s): about 26 s for the UI. Hung in its wait: 10 s + 2.2 s
   check + the same tail with input waiting (about 15 s), or up to 3 min + 5 s + 2.2 s and the
   tail without.
-- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if
+- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): one last toggle and
+  `watchdog_shutdown()` before the first step that can wait for a lock, so that the PMIC ends a hang in
+  any of them; no report is written then, since the flash takes no more writes. A restart does the same
+  before its last steps. Then POWEROFF, then (one toggle if
   450 ms have passed and) toggling every 112.5 ms (fact 18), the stock's fallback that both
   stock firmwares reached at switch-off in the emulator (pmic.md facts 10–14).
 - **No lease, no policy:** `os/bare` (HAL tests, bare-metal tools) and the NSH configuration never

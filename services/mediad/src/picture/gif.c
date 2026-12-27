@@ -538,7 +538,7 @@ int pic_gif_open(struct pic_job *j) {
 		j->src->by_bytes = false;
 	}
 	G->o.progress = NULL;
-	j->p->mem_peak = (uint32_t)(G->mem + (size_t)j->p->w * j->p->h * 2 + (size_t)j->p->w * 16 +
+	j->p->mem_peak = (uint32_t)(G->mem + (size_t)j->p->w * j->p->h * 2 + psink_heap(j->p->w) +
 	                            (size_t)G->w * 2);
 	if (ret || !animated) {
 		j->src->o = j->o;

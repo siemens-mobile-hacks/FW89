@@ -186,10 +186,15 @@ enum dsp_restart_event { DSP_EVENT_HUNG, DSP_EVENT_RESTARTED, DSP_EVENT_DEAD };
 void dsp_on_restart(void (*fn)(void *ctx, enum dsp_restart_event event,
                             enum dsp_restart_reason why),
         void *ctx);
+/* For a user the DSP stopped asking or answering: pings it, and a hung one is restarted. 0 when it
+ * answers (again), else a negative errno. Thread, no DSP lock held. */
+int dsp_check(void);
 const char *dsp_restart_reason_name(enum dsp_restart_reason why);
 /* Debug images: the DSP stops answering (interrupts off in a loop in its idle loop), for the
    recovery's test. */
 int dsp_debug_hang(void);
+/* Debug images on SGOLD: FW89's PCM recorder gives no frame, for the fallback's test. */
+void dsp_debug_mic_mute(bool on);
 /*
  * Before dsp_init(): gates the clock of the DSP nobody booted, the stock's idle state
  * (doc/hw/dsp-boot.md fact 13), for charge-only mode. dsp_init() clocks it again. -EBUSY once
@@ -198,7 +203,8 @@ int dsp_debug_hang(void);
 int dsp_park(void);
 /*
  * Keeps the DSP awake across several commands or a session: each hold pairs with a release, and
- * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init().
+ * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init(). On
+ * SGOLD the hold boots the DSP too, and the last release stops it at once.
  */
 int dsp_power_hold(void);
 void dsp_power_release(void);
@@ -286,7 +292,7 @@ bool dsp_pcm_running(void);
 unsigned int dsp_pcm_step(void);
 
 /*
- * The microphone (platform/dsp/mic.c): mono PCM from the stock's PCM recorder at the converter's
+ * The microphone (platform/dsp/mic.c): on SGOLD2 mono PCM from the stock's PCM recorder at the converter's
  * own rate (doc/hw/dsp-audio-el71.md, "Microphone"). One user at a time (-EBUSY); the routing
  * script's record request, so not during a call (-EBUSY). The DSP hands over 1280 samples at a
  * time, 80 ms at 16 kHz. dsp_mic_read() waits up to timeout_ms for the next ones: up to cap
@@ -307,6 +313,13 @@ struct dsp_mic_stats { /* of the current or last recording */
 /* AUDIO_HEADSET: the plugged headset's microphone, else the phone's own. */
 int dsp_mic_start(unsigned int rate, enum audio_output input);
 int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeout_ms);
+/* SGOLD, whose PCM recorder is a routine of FW89's own in the DSP (platform/dsp/sgold_mic.c), has the mask
+ * ROM's AMR recorder too: dsp_mic_start(DSP_MIC_AMR), then one frame of 20 ms of 8 kHz sound at a time, its
+ * bytes as in an .amr file from the header on. The number of words or an error as above. */
+#define DSP_MIC_AMR         1u
+#define DSP_MIC_AMR_WORDS   17u
+#define DSP_MIC_AMR_SAMPLES 160u
+int dsp_mic_read_amr(uint16_t frame[DSP_MIC_AMR_WORDS], uint32_t *age_us, unsigned int timeout_ms);
 int dsp_mic_stop(void);
 void dsp_mic_get_stats(struct dsp_mic_stats *out);
 

@@ -118,6 +118,9 @@ enum fw89_row_kind {
 	FW89_ROW_SECTION, /* a caption above a group; never focused */
 	FW89_ROW_SLIDER,  /* label, value and a segment bar */
 	FW89_ROW_DENSE,   /* one line in the caption font, for long technical lists (SDK 0.81) */
+	FW89_ROW_KEY,     /* a key: label, then what a press (sub, or NULL: no such line) and a hold
+	                     (value) do, each after its glyph; kinds -1 only (SDK 0.99) */
+	FW89_ROW_NOTE,    /* a caption (label) as tall as its text; never focused; kinds -1 only (SDK 0.99) */
 };
 
 enum fw89_row_tail {
@@ -136,6 +139,8 @@ enum fw89_row_tail {
 #define FW89_ROW_ACCENT 0x10 /* the leading icon in the accent colour (folders) */
 #define FW89_ROW_IMAGE  0x20 /* the leading icon centred in a picture's square (row.image), so
                                 rows with and without one line up */
+#define FW89_ROW_DIM2   0x40 /* the secondary line greyed out (SDK 0.99) */
+#define FW89_ROW_DIM3   0x80 /* the KEY's hold line greyed out (SDK 0.99) */
 
 /* The firmware's own, cleared for each row: version 2 only added a field. */
 #define FW89_STRUCT_MIN_ROW 1
@@ -194,8 +199,10 @@ void fw89_list_path(fw89_screen *s, const char *path);
 void fw89_textview(fw89_screen *s, const char *text);
 /* The same for a log: a smaller font, and it opens at its end. (SDK 0.65) */
 void fw89_textview_log(fw89_screen *s, const char *text);
-/* Long technical text: the log's font, opened at its start. (SDK 0.81) */
+/* Long technical text: the log's font, opened at its start. (SDK 0.81) A line that begins with
+   FW89_TEXT_HEADING is a heading. (SDK 0.95) */
 void fw89_textview_dense(fw89_screen *s, const char *text);
+#define FW89_TEXT_HEADING "\x02"
 /* Whether the text view's lines wrap. They do after each of these calls; off,
    Left and Right scroll sideways. In build, after one of them; or later, keeping the place. (SDK
    0.67) */

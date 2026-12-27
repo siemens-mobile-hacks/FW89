@@ -10,13 +10,14 @@
 #include <fw89/bluetooth.h>
 #include <fw89/system/card.h>
 #include <fw89/system/store.h>
+#include <fw89/system/target.h>
 #include <fw89/t9.h>
 
 #include "settings.h"
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_MENU_3X3 + 1)
+#define SYS_COUNT (FW89_SYS_SWITCHER_LIST + 1)
 
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL)
@@ -42,11 +43,12 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_AUTOLOCK_S] = 0,
         [FW89_SYS_LEGACY_CP1251] = 0,
         [FW89_SYS_KEY_CLICKS] = 0,
-        [FW89_SYS_SLIDER_LOCK] = 1,
+        [FW89_SYS_SLIDER_LOCK] = FW89_SLIDER_LOCK_IDLE,
         [FW89_SYS_CPU_WIDGET] = 0,
         [FW89_SYS_CPU_MAX_MHZ] = CPU_DEFAULT_MHZ,
         [FW89_SYS_RAM_WIDGET] = 0,
         [FW89_SYS_TIME_AUTO] = 1,
+        [FW89_SYS_BATTERY_PERCENT] = FW89_PERCENT_INSIDE,
 };
 static int setting; /* inside st_set: the id whose FW89_EV_SETTING needs no reading back */
 
@@ -188,6 +190,8 @@ enum {
 	S_PROFILE,
 	S_RINGTONE,
 	S_MESSAGE_TONE,
+	S_VIBRATION,
+	S_MESSAGE_VIBRATION,
 	S_MEDIA,
 	S_TONES,
 	S_CLICKS,
@@ -225,6 +229,14 @@ static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->label = fw89_tr(i == S_RINGTONE ? "sound.tone_call" : "sound.tone_message");
 			r->sub = name[i - S_RINGTONE];
 			r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case S_VIBRATION:
+		case S_MESSAGE_VIBRATION:
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_VIBRATE;
+			r->label = fw89_tr(i == S_VIBRATION ? "sound.vibration_call" : "sound.vibration_message");
+			r->sub = fw89_vibration_name((int)i - S_VIBRATION);
 			r->tail = FW89_TAIL_NEXT;
 			break;
 		case S_MEDIA:
@@ -271,6 +283,9 @@ static void sound_activate(fw89_screen *s, unsigned row) {
 		return;
 	} else if (row == S_RINGTONE || row == S_MESSAGE_TONE) {
 		fw89_ringtone_pick(fw89_screen_app(s), (int)row - S_RINGTONE);
+		return;
+	} else if (row == S_VIBRATION || row == S_MESSAGE_VIBRATION) {
+		fw89_vibration_pick(fw89_screen_app(s), (int)row - S_VIBRATION);
 		return;
 	} else if (row == S_CLICKS)
 		st_set(FW89_SYS_KEY_CLICKS, !st_get(FW89_SYS_KEY_CLICKS));
@@ -334,11 +349,13 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
-	D_MENU,
+	D_FONTS,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
+	D_PERCENT,
 	D_GRID,
+	D_SWITCHER,
 	D_COUNT
 };
 
@@ -352,7 +369,18 @@ enum {
 
 #define BRIGHTNESS_MAX 5
 
-static const struct fw89_screen_def backlight_def;
+static const struct fw89_screen_def backlight_def, percent_def, switcher_def;
+
+static const char *const percents[] = {
+        [FW89_PERCENT_OFF] = "settings.percent_off",
+        [FW89_PERCENT_BESIDE] = "settings.percent_beside",
+        [FW89_PERCENT_INSIDE] = "settings.percent_inside",
+};
+#define N_PERCENTS (sizeof(percents) / sizeof(percents[0]))
+
+static const char *switcher_look(bool list) {
+	return fw89_tr(list ? "settings.look_list" : "settings.look_cards");
+}
 
 static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
@@ -378,10 +406,10 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
-	if (i == D_MENU) {
+	if (i == D_FONTS) {
 		r->kind = FW89_ROW_SINGLE;
-		r->icon = FW89_ICON_LIST;
-		r->label = fw89_tr("mainmenu.name");
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("fonts.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -395,8 +423,24 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		toggle(r, "settings.menu_3x3", st_get(FW89_SYS_MENU_3X3));
 		return;
 	}
+	if (i == D_SWITCHER) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_CARDS;
+		r->label = fw89_tr("ui.running_apps");
+		r->sub = switcher_look(st_get(FW89_SYS_SWITCHER_LIST));
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
 	if (i == D_RAM) {
 		toggle(r, "settings.ram_widget", st_get(FW89_SYS_RAM_WIDGET));
+		return;
+	}
+	if (i == D_PERCENT) {
+		r->kind = FW89_ROW_DOUBLE;
+		r->icon = FW89_ICON_BATTERY_FULL;
+		r->label = fw89_tr("settings.percent");
+		r->sub = fw89_tr(percents[st_get(FW89_SYS_BATTERY_PERCENT)]);
+		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
 	if (i == D_CPU) {
@@ -427,12 +471,16 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
+	else if (row == D_PERCENT)
+		fw89_screen_push(fw89_screen_app(s), &percent_def, NULL);
+	else if (row == D_SWITCHER)
+		fw89_screen_push(fw89_screen_app(s), &switcher_def, NULL);
 	else if (row == D_THEME)
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
-	else if (row == D_MENU)
-		fw89_app_start("mainmenu", NULL);
+	else if (row == D_FONTS)
+		fonts_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
@@ -446,6 +494,25 @@ static void display_activate(fw89_screen *s, unsigned row) {
 
 static const struct fw89_screen_def display_def = {
         .id = "display", .build = display_build, .key = display_key, .activate = display_activate};
+
+static void switcher_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	radio(r, switcher_look(i), st_get(FW89_SYS_SWITCHER_LIST) == (int32_t)i);
+}
+
+static void switcher_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("ui.running_apps"));
+	fw89_list(s, 2, FW89_ROW_SINGLE, switcher_row, (unsigned)st_get(FW89_SYS_SWITCHER_LIST));
+	back_softkeys(s, true);
+}
+
+static void switcher_activate(fw89_screen *s, unsigned row) {
+	st_set(FW89_SYS_SWITCHER_LIST, (int32_t)row);
+	fw89_screen_rebuild(s);
+}
+
+static const struct fw89_screen_def switcher_def = {
+        .id = "switcher", .build = switcher_build, .activate = switcher_activate};
 
 static const int16_t backlights[] = {10, 15, 30, 60, 120, 300};
 #define N_BACKLIGHTS (sizeof(backlights) / sizeof(backlights[0]))
@@ -477,6 +544,28 @@ static void backlight_activate(fw89_screen *s, unsigned row) {
 
 static const struct fw89_screen_def backlight_def = {
         .id = "backlight", .build = backlight_build, .activate = backlight_activate};
+
+static void percent_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	radio(r, fw89_tr(percents[i]), st_get(FW89_SYS_BATTERY_PERCENT) == (int32_t)i);
+}
+
+static void percent_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.percent"));
+	fw89_list(s, N_PERCENTS, FW89_ROW_SINGLE, percent_row, (unsigned)st_get(FW89_SYS_BATTERY_PERCENT));
+	back_softkeys(s, true);
+}
+
+static void percent_activate(fw89_screen *s, unsigned row) {
+	if (st_set(FW89_SYS_BATTERY_PERCENT, (int32_t)row)) {
+		fw89_screen_rebuild(s);
+		return;
+	}
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def percent_def = {
+        .id = "battery-percent", .build = percent_build, .activate = percent_activate};
 
 /* --- Language ------------------------------------------------------------------------------- */
 
@@ -630,10 +719,12 @@ static const struct fw89_screen_def language_def = {
 
 static const int16_t autolocks[] = {0, 30, 60, 120, 300};
 #define N_AUTOLOCKS (sizeof(autolocks) / sizeof(autolocks[0]))
-/* Rows: a section, the times; with a slider, a section and its toggles. */
-#define K_SLIDER_SECTION (1 + N_AUTOLOCKS)
-#define K_SLIDER_LOCK    (2 + N_AUTOLOCKS)
-#define K_SLIDER_SOUNDS  (3 + N_AUTOLOCKS)
+/* Rows: a section, the times; with a slider, a section, what closing it does, a section, its
+ * sounds. */
+#define K_CLOSING        (1 + N_AUTOLOCKS)
+#define K_SLIDER_LOCK    (2 + N_AUTOLOCKS) /* the first enum fw89_slider_lock */
+#define K_SLIDER_SECTION (K_SLIDER_LOCK + FW89_SLIDER_LOCK_ALWAYS + 1)
+#define K_SLIDER_SOUNDS  (K_SLIDER_SECTION + 1)
 
 static bool has_slider(void) {
 	struct fw89_device d;
@@ -653,11 +744,22 @@ static const char *autolock_text(char *buf, size_t len, int32_t s, const char *k
 static void keypad_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char label[N_AUTOLOCKS][32];
-	if (i == 0 || i == K_SLIDER_SECTION) {
+	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+	const char *const closing[] = {
+	        [FW89_SLIDER_LOCK_NEVER] = "settings.closing_nothing",
+	        [FW89_SLIDER_LOCK_IDLE] =
+	                narrow ? "settings.closing_idle_short" : "settings.closing_idle",
+	        [FW89_SLIDER_LOCK_ALWAYS] =
+	                narrow ? "settings.closing_always_short" : "settings.closing_always",
+	};
+	if (i == 0 || i == K_CLOSING || i == K_SLIDER_SECTION) {
 		r->kind = FW89_ROW_SECTION;
-		r->label = fw89_tr(i ? "settings.slider" : "settings.lock_auto");
-	} else if (i == K_SLIDER_LOCK) {
-		toggle(r, "settings.lock_on_close", st_get(FW89_SYS_SLIDER_LOCK));
+		r->label = fw89_tr(!i               ? "settings.lock_auto"
+		                   : i == K_CLOSING ? "settings.closing_slider"
+		                                    : "settings.slider");
+	} else if (i >= K_SLIDER_LOCK && i < K_SLIDER_SECTION) {
+		radio(r, fw89_tr(closing[i - K_SLIDER_LOCK]),
+		        st_get(FW89_SYS_SLIDER_LOCK) == (int32_t)(i - K_SLIDER_LOCK));
 	} else if (i == K_SLIDER_SOUNDS) {
 		toggle(r, "settings.slider_sounds", st_get(FW89_SYS_SLIDER_SOUNDS));
 	} else {
@@ -672,13 +774,13 @@ static void keypad_build(fw89_screen *s) {
 		if (autolocks[i] == st_get(FW89_SYS_AUTOLOCK_S))
 			focus = 1 + i;
 	fw89_title(s, fw89_tr("settings.keypad_lock"));
-	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_SLIDER_SECTION, -1, keypad_row, focus);
+	fw89_list(s, has_slider() ? K_SLIDER_SOUNDS + 1 : K_CLOSING, -1, keypad_row, focus);
 	back_softkeys(s, true);
 }
 
 static void keypad_activate(fw89_screen *s, unsigned row) {
-	if (row == K_SLIDER_LOCK)
-		st_set(FW89_SYS_SLIDER_LOCK, !st_get(FW89_SYS_SLIDER_LOCK));
+	if (row >= K_SLIDER_LOCK && row < K_SLIDER_SECTION)
+		st_set(FW89_SYS_SLIDER_LOCK, (int32_t)(row - K_SLIDER_LOCK));
 	else if (row == K_SLIDER_SOUNDS)
 		st_set(FW89_SYS_SLIDER_SOUNDS, !st_get(FW89_SYS_SLIDER_SOUNDS));
 	else if (row >= 1 && row <= N_AUTOLOCKS)
@@ -1011,6 +1113,8 @@ enum {
 	R_DATETIME,
 	R_LANGUAGE,
 	R_KEYPAD,
+	R_SHORTCUTS,
+	R_KEYS,
 	R_STORAGE,
 	R_PROCESSOR,
 	R_RESET,
@@ -1033,6 +1137,8 @@ static const struct {
         [R_DATETIME] = {FW89_ICON_CLOCK, "settings.date_time", NULL},
         [R_LANGUAGE] = {FW89_ICON_GLOBE, "settings.language", &language_def},
         [R_KEYPAD] = {FW89_ICON_LOCK_SIMPLE, "settings.keypad_lock", &keypad_def},
+        [R_SHORTCUTS] = {FW89_ICON_KEYBOARD, "shortcuts.name", NULL},
+        [R_KEYS] = {FW89_ICON_KEY_PRESS, "keys.name", NULL},
         [R_STORAGE] = {FW89_ICON_FOLDER_SIMPLE, "settings.storage", &storage_def},
         [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
@@ -1046,11 +1152,22 @@ static const struct {
 
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 static const uint8_t s66_rows[] = {
-        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_STORAGE, R_PROCESSOR, R_ABOUT};
+        R_DISPLAY, R_DATETIME, R_LANGUAGE, R_SHORTCUTS, R_KEYS, R_STORAGE, R_PROCESSOR, R_ABOUT};
 #define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
 #else
 #define ROOT_COUNT (fw89_bluetooth_supported() ? R_COUNT : R_BLUETOOTH)
 #endif
+
+/* "Music · Files" */
+static const char *softkeys_text(void) {
+	static char text[2 * FW89_TARGET_NAME_MAX + 4];
+	char left[FW89_TARGET_NAME_MAX], right[FW89_TARGET_NAME_MAX];
+	fw89_place_label(FW89_PLACE_SOFT_LEFT, left, sizeof(left));
+	fw89_place_label(FW89_PLACE_SOFT_RIGHT, right, sizeof(right));
+	snprintf(text, sizeof(text), "%s · %s", left[0] ? left : fw89_tr("mainmenu.empty"),
+	        right[0] ? right : fw89_tr("mainmenu.empty"));
+	return text;
+}
 
 static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
@@ -1088,6 +1205,13 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_KEYPAD:
 			autolock_text(b, n, st_get(FW89_SYS_AUTOLOCK_S), "settings.auto_after");
 			break;
+		case R_SHORTCUTS:
+			r->sub = softkeys_text();
+			r->flags = FW89_ROW_DATA2;
+			return;
+		case R_KEYS:
+			snprintf(b, n, "%s", fw89_tr("keys.sub"));
+			break;
 		case R_STORAGE:
 			st_free_text(b, n, FW89_DIR_DATA);
 			break;
@@ -1110,15 +1234,17 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));
 			break;
-		case R_APPS:
+		case R_APPS: {
+			int packages = fw89_store_packages(NULL);
 			if (fw89_store_available()) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("settings.apps_installed"));
-			} else if (fw89_store_count() > 0) {
-				snprintf(b, n, "%d %s", fw89_store_count(), fw89_tr("apps.in_memory"));
+				snprintf(b, n, "%d %s", packages > 0 ? packages : 0, fw89_tr("settings.apps_installed"));
+			} else if (packages > 0) {
+				snprintf(b, n, "%d %s", packages, fw89_tr("apps.in_memory"));
 			} else {
 				snprintf(b, n, "%s", fw89_tr("settings.apps_none"));
 			}
 			break;
+		}
 		default: {
 			struct fw89_device dev;
 			fw89_device_info(&dev);
@@ -1162,6 +1288,10 @@ static void list_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(app, rows[row].def, NULL);
 	} else if (row == R_DATETIME) {
 		datetime_push(app);
+	} else if (row == R_SHORTCUTS) {
+		fw89_app_start("shortcuts", NULL);
+	} else if (row == R_KEYS) {
+		keys_push(app);
 	} else if (row == R_ABOUT) {
 		fw89_app_start("about", NULL);
 	} else if (row == R_APPS) {
@@ -1245,6 +1375,9 @@ static void push_display(fw89_app *app) {
 static void push_backlight(fw89_app *app) {
 	fw89_screen_push(app, &backlight_def, NULL);
 }
+static void push_switcher(fw89_app *app) {
+	fw89_screen_push(app, &switcher_def, NULL);
+}
 static void push_app_icons(fw89_app *app) {
 	icon_packs_group_push(app, FW89_ICONS_APPS);
 }
@@ -1292,8 +1425,10 @@ static const struct {
         {"sound/equalizer", push_equalizer},
         {"display", push_display},
         {"display/backlight", push_backlight},
+        {"display/switcher", push_switcher},
         {"display/theme", themes_push},
         {"display/icons", icon_packs_push},
+        {"display/fonts", fonts_push},
         {"display/icons/apps", push_app_icons},
         {"display/icons/system", push_system_icons},
         {"display/icons/status", push_status_icons},
@@ -1304,6 +1439,7 @@ static const struct {
         {"language", push_language},
         {"language/dictionary", push_dictionary},
         {"lock", push_keypad},
+        {"keys", keys_push},
         {"storage", push_storage},
         {"storage/screenshots", shots_pick},
         {"processor", push_processor},
@@ -1331,6 +1467,8 @@ static void settings_open(fw89_app *app, const char *arg) {
 		open_page(app, arg + 5);
 	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
+	else if (!strncmp(arg, "font:", 5))
+		fonts_import(app, arg + 5);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);
 	else

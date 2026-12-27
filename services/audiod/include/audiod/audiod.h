@@ -30,6 +30,10 @@ enum audiod_button {
 	AUDIOD_BUTTON_HOLD,  /* sent while it is still down */
 };
 
+/* STOP's value at a switch-off: a recording ends too, with -ESHUTDOWN for its reader, which has a
+ * moment to save before the answer. */
+#define AUDIOD_STOP_ALL 1
+
 #define AUDIOD_EQ_BANDS   5
 #define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
 
@@ -42,7 +46,7 @@ enum audiod_button {
 /*
  * Message types are AUDIOD_REQ_* and AUDIOD_EVT_* in lib/bus's registry (bus/types.h):
  *   PATH (part: a piece of a path for a slot), OPEN (open: the slot's path, now or as the next
- *   track), PLAY, PAUSE, STOP (no payload), SEEK (value: ms), VOLUME (volume), EQ (eq),
+ *   track), PLAY, PAUSE, STOP (no payload, or value AUDIOD_STOP_ALL), SEEK (value: ms), VOLUME (volume), EQ (eq),
  *   BEEP (value: enum audiod_beep in bits 0-7, its level 1-AUDIOD_BEEP_LEVELS in bits 8-15, 0
  *   for the loudest), TONE (value: AUDIOD_TONE()), STATUS (no payload; the reply carries
  *   state), FOCUS (focus;
@@ -186,8 +190,9 @@ struct audiod_status {
 	uint32_t sample_rate; /* of the track */
 	uint32_t out_rate;    /* the DSP's: 16000, 22050, 24000, 32000, 44100 or 48000 */
 	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
-	uint8_t call_volume;  /* 1 .. AUDIOD_CALL_VOLUME_MAX */
+	uint8_t call_volume;  /* 1 .. call_levels */
 	uint8_t stock_tones;  /* AUDIOD_STOCK_TONE "1" to this number can be opened */
+	uint8_t call_levels;  /* this phone's number, at most AUDIOD_CALL_VOLUME_MAX */
 };
 
 struct audiod_open {
@@ -213,7 +218,7 @@ struct audiod_msg {
 		struct {
 			int8_t level; /* absolute level, or -1 to use delta */
 			int8_t delta; /* relative change when level is -1 */
-			uint8_t call; /* 1: the calls' level, from 1 to AUDIOD_CALL_VOLUME_MAX, or 0 for
+			uint8_t call; /* 1: the calls' level, from 1 to call_levels, or 0 for
 			              the phone's default */
 			uint8_t remote; /* 1: a headset's own keys, for AUDIOD_EVT_VOLUME */
 		} volume;

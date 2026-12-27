@@ -195,19 +195,26 @@ offset (a high-pass at about 10 Hz).
 - **Threads.** The INT_TOMCU3 handler copies a block (58 µs at most in the emulator) into the
   driver's ring of three, 240 ms at 16 kHz; it must clear the flag within one 10 ms frame. The
   output thread runs the capture (it owns the DSP's start and stop) and moves the blocks on.
+- **At the switch-off** powerd's stop has the value `AUDIOD_STOP_ALL`: it ends a capture with -ESHUTDOWN and
+  waits up to 1.5 s until its reader has let go, which it does once its file is safe (without `CAPTURE_STOP`:
+  audiod is busy with the wait). An ordinary `STOP` leaves a capture alone.
+- **A DSP that gives nothing** for 2 s (SGOLD) ends the capture with -EIO.
 - **At its ends.** Up to 80 ms (160 ms at 8 kHz) that the DSP is still collecting are lost when a
   capture stops.
 - **SDK.** `fw89_audio_capture_start/read/dropped/stop` (fw89/audio.h, sdk/guide.md).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
-  not the S66, whose output has no capture (-ENOTSUP).
-- **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
+  the SGOLD phones, with their own microphone or a headset's. Their DSP gives PCM frames of 160 samples through a
+  routine of FW89's own ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "FW89's PCM recorder"); where that fails,
+  `out_sgold.c` decodes the mask ROM's 8 kHz AMR frames and resamples them, and the log says so.
+- **Test.** `fw89 mic SECONDS [RATE] [stall] [mute] [/FILE]` prints the blocks' continuity and the driver's
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no
   step over 30 ms, both tones equally strong at 16 kHz, a play request refused meanwhile; then
-  8 kHz; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
+  8 kHz; `test/emu/sgold_mic.py` (`sgold-mic`, and `sgold-mic-c65`, `-c6v` and `-cx75` for the other DSP streams) does it on an SGOLD phone and compares
+  every access with the stock's script; a headset's recording (300 Hz, 1 and 6 kHz equally strong), a pull and a plug in the
   middle of one; `fw89 mic 4 stall` (a reader 300 ms behind a 4-block ring) must show its dropped
   blocks as a gap. Host: `test_capture`, `test_capture_offset` and `test_capture_timeout` in
-  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`. What needs a phone:
+  `test/host/audio/test_audiod.c`, `test_mic` in `test/host/platform/test_dsp.c`, `test_sgold_mic.c`. What needs a phone:
   [hw/dsp-audio-el71.md](hw/dsp-audio-el71.md#to-test-on-a-phone).
 
 ## Threads
@@ -339,7 +346,8 @@ interrupt can hand over must cover every time the output thread can't run: anoth
 
 - **Depth:** 32 blocks for a file, `dsp_pcm_config.depth`; 12 packets of 20 ms on the S65 and S66
   (`sgold_ima.c`); 8 frames of 20 ms for MIDI. A beep or tone without music, and a video's sound, keep
-  4 blocks, so that they come at once and the pictures' clock stays true.
+  4 blocks (4 packets on the S65 and S66, 80 ms), so that they come at once and the pictures' clock
+  stays true.
 - **Start:** the DSP starts with 4 blocks; the rest follows in a burst.
 - **Take back:** a pause, a seek, another song, another volume or EQ and a beep are heard at once: the
   output takes back the blocks the interrupt hasn't handed over, all but two, and the player puts the
@@ -385,7 +393,7 @@ overloaded`.
 
 On the ring path audiod plays stereo at 32, 44.1 or 48 kHz, at the rate of the source's family.
 (Direct output, now only for Bluetooth SBC and tests, also plays 16, 22.05 and 24 kHz as they are; the SGOLD phones play 16 kHz mono,
-"SGOLD's speaker" below.)
+"SGOLD's speaker and headset" below.)
 
 | Source | Output |
 |---|---|
@@ -447,7 +455,7 @@ is unconditional; the console uses it.
 | EL71 and S68 headset, S75 and S68 loudspeaker | 42 dB | 2.2 |
 | EL71 loudspeaker (3 dB steps up to step 10, 1.5 dB above) | 33 dB | 1.7 |
 | S75 headset (1.5 dB for the first two steps, then 3 dB) | 40.5 dB | |
-| SGOLD loudspeaker (the stock's 4 or 14 steps at the top, below them digital, down to 1/256) | 48.2 dB | 2.5 |
+| SGOLD loudspeaker and headset (the stock's 4 or 14 steps at the top, below them digital, down to 1/256) | 48.2 dB | 2.5 |
 
 For each level, audiod picks the quietest step at or above the target and makes up the rest with a
 Q15 digital gain (0 to -3 dB on SGOLD2; on SGOLD up to the stock's 6 dB between two steps, and all of it below the quietest step, 15 to 18 dB under the loudest, 39 dB on the CX75 and M75). So the curve is even in dB, and the DSP's input keeps full
@@ -517,8 +525,15 @@ own announcement. The DSP's generator makes the tones, in the call's own route o
 route opened for them, on the output the call had: the earpiece, the loudspeaker or the headset. At
 the ear and in a call they are as loud as the stock's in a call, on the loudspeaker they have the
 stock's level. They move with the call to another output. The next call, or anything that plays, ends
-them. `fw89 audio call-state STATE [CAUSE]` publishes a call's state for tests. SGOLD has none, as it
-has no route for a call.
+them. `fw89 audio call-state STATE [CAUSE]` publishes a call's state for tests.
+
+SGOLD's are made by the same player (`src/tones.c`) and the phone's own routing script
+(`platform/dsp/sgold_tone.c`); without a call they have the stock's level, 25 % for each of its four volume steps, on
+every output. `test/emu/sgold_tones.py` (`sgold-tones`) compares the route and the notes with the script.
+
+To test on a phone: `fw89 audio vol 8`, then `fw89 audio srt 1 1` on the console plays 1900 Hz on the loudspeaker until
+`fw89 audio srt stop`; the log's `audio: tone on the …` line has the level and the PMIC's registers as read back.
+Without a console, choose a stock tone as the ringtone: that plays as PCM and tests the table only.
 
 ## Beeps and focus
 
@@ -634,7 +649,7 @@ owner. A volume step's wait suspends the request instead of blocking the player.
 ## MIDI
 
 MIDI files (`.mid`, `.midi`, `.kar`, up to 256 KiB) and MIDI data (`AUDIOD_REQ_MIDI`, Java's
-sounds) play the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
+sounds) play locally the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
 stock instrument bank, records the ARM sends every 20 ms
 ([hw/dsp-midi.md](hw/dsp-midi.md) has the protocol). There is no PCM, resampler or EQ on this
 path.
@@ -675,8 +690,17 @@ path.
   output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
   `test/java/midi.jar`, captures checked).
 
-There is no ARM synth: a player output without the `midi_*` ops has no MIDI (opening MIDI data fails
-with `-ENOTSUP`, a MIDI file finds no decoder).
+### Bluetooth MIDI
+
+The DSP synth plays directly to the local route. With a Bluetooth sink, the output thread instead
+renders the same player's voices on the ARM in 5 ms slots. It sends stereo PCM at the negotiated
+44.1 or 48 kHz through the usual Bluetooth volume control and SBC or AAC encoder. The oscillators
+and percussion approximate the instruments, so their timbres differ from the DSP's. The bank
+still supplies zone selection and drum pans. Local-only ringing keeps the DSP route.
+
+Connecting headphones during playback switches at a frame boundary. Losing the stream pauses the
+track or waits for a requested reconnect, as for PCM. `bluetooth-midi` checks the pitch of a
+MIDI note decoded from the headset's packets and exercises its playback controls.
 
 ### SGOLD (S65/S66)
 
@@ -693,7 +717,7 @@ as SGOLD2, so the player behaves the same.
   (103 dumps). `tools/sgold/audio.py` bundles it with the S66's other resources from
   `FW89_AUDIO_S66` or `FW89_FULLFLASH_S66`; the build fails without one of them, also for RAM
   payloads. `tools/re/stock_midi_sgold.py --check` confirms the bytes across dumps.
-- **Level:** the speaker's steps, as for PCM ("SGOLD's speaker"), and command 28's gain (`midi_gain`)
+- **Level:** the output's steps, as for PCM ("SGOLD's speaker and headset"), and command 28's gain (`midi_gain`)
   for what lies between and below them. The stock's synth and player use the same steps.
 - **Clock:** the CPU waits at 52 MHz while it plays, as for PCM. ARM busy time in the emulator (the
   CGU trace of the idle waits, "Siemens mobile.mid", 10 s; the idle Files screen in brackets) is
@@ -705,7 +729,7 @@ as SGOLD2, so the player behaves the same.
   (or S65); host: `test_midi`'s 0602 encoder and tone tests and `test_audiod`'s `test_player_midi`
   (a beep over the synth).
 
-## SGOLD's speaker
+## SGOLD's speaker and headset
 
 **Volume.** The amplifier's steps are the stock's for each phone and its loudest is audiod's top level
 (`sgold_audio_steps()`; [hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37). audiod's step 16
@@ -714,7 +738,17 @@ the DSP's level and, where the stock's equaliser isn't the S66's, a filter of FW
 quiet input, so sound that is scaled down digitally loses its quiet passages; the amplifier's steps
 don't touch them.
 
-The S66 family's speaker path is 16 kHz mono, and the ARM decodes everything. The usual chain is too
+**The headset** has steps of its own, 4 or 14, from the phone's own routing script, which also makes every
+route ([hw/sgold-board-facts.md](hw/sgold-board-facts.md#the-headset)). Song, MIDI, microphone, button and the
+pause when it is pulled are as on SGOLD2. A ringtone, an alarm or a message tone fades in there
+(`ringing()` of the output); the stock has that for the S66's start melody. `test/emu/sgold_headset.py`
+compares each request with the script (`sgold-headset`, `-mono` and one for each other phone).
+
+To test on a phone, with a wired headset, on any SGOLD phone: play an MP3 and a MIDI file on the loudspeaker,
+plug the headset in, go through all volume levels, pull it out. Then record a voice through the headset. The
+log's `audio: … headset, … volume` lines have the PMIC's registers as they were read back.
+
+The S66 family's path is 16 kHz mono, and the ARM decodes everything. The usual chain is too
 slow there: on a CX70 an 18.3 s MP3 (44.1 kHz stereo, 96 kbit/s) took 34.5 s to play with pvmp3 and
 SpeexDSP. So the decoder mixes to mono and leaves out the upper subbands (`dec_set_mono()`), and
 `audiod_resampler_init_mono()` has a filter table with every phase of 441:160, where SpeexDSP
@@ -819,7 +853,8 @@ interpolation phases.
 | 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
 
 - **Emulator, under load** (`test/emu/playback_test.py`, "Playback under load"): check.sh's `playback`,
-  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac` and `playback-stop`.
+  `playback-radio`, `playback-controls`, `playback-sbc`, `playback-aac`, `playback-stop` and
+  `playback-handover`.
 - **Emulator, CPU** (`test/emu/bt_cpu_bench.py`): the threads' share for each codec, wired, over SBC
   and AAC, and with `--profile` the functions.
 

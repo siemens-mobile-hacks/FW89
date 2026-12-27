@@ -57,6 +57,19 @@ void hal_usart0_set_baud(uint32_t baud) {
 	USART_FDV(USART0) = fdv;
 }
 
+static void take_pins(void) {
+	GPIO_PIN(FW89_GPIO_AC_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	GPIO_PIN(FW89_GPIO_AC_TX) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+}
+
+void hal_usart0_connect(bool on) {
+	if (on) {
+		take_pins();
+		USART_WHBCON(USART0) = USART_WHBCON_CLRFE | USART_WHBCON_CLROE;
+	}
+	USART_WHBCON(USART0) = on ? USART_WHBCON_SETREN : USART_WHBCON_CLRREN;
+}
+
 void hal_usart0_init(uint32_t baud) {
 	uint32_t bg, fdv;
 
@@ -71,8 +84,7 @@ void hal_usart0_init(uint32_t baud) {
 	USART_RXFCON(USART0) = USART_RXFCON_RXFEN | USART_RXFCON_RXFFLU;
 	USART_TXFCON(USART0) = USART_TXFCON_TXFEN | USART_TXFCON_TXFFLU;
 
-	GPIO_PIN(FW89_GPIO_AC_RX) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
-	GPIO_PIN(FW89_GPIO_AC_TX) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	take_pins();
 }
 
 uint32_t hal_usart0_baud(void) {

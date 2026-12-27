@@ -545,6 +545,15 @@ static int transfer_status(uint32_t r1) {
 	return (r1 & r1_errors()) ? -EIO : 0;
 }
 
+/* What the SGOLD stocks do after any failed transfer, before FW89 stops the card and tries again. */
+static int stock_gives_up(int ret) {
+#ifdef FW89_BOARD_CPU_PMB8875
+	if (ret < 0)
+		hal_mmci_give_up();
+#endif
+	return ret;
+}
+
 /* An error can clear on the first CMD13, before the card is ready for another command. -EBUSY: the
  * card is still programming after BUSY_MS and takes no other data command. */
 static int wait_ready(void) {
@@ -554,7 +563,7 @@ static int wait_ready(void) {
 	int error = 0;
 
 	for (;;) {
-		int ret = status(&r1);
+		int ret = stock_gives_up(status(&r1));
 		if (ret == 0 && !error)
 			error = transfer_status(r1);
 		if (ret == 0 && (r1 & R1_READY) && R1_STATE(r1) == STATE_TRAN)
@@ -644,7 +653,7 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 		}
 		if (ret == 0)
 			ret = transfer_status(r1);
-		if (ret < 0)
+		if (stock_gives_up(ret) < 0)
 			recover_clock();
 		if (n > 1 || ret < 0) {
 			int stop = hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
@@ -652,7 +661,7 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 			if (stop == 0 && !write && n > 1 && n == info.csd.blocks - lba)
 				r[0] &= ~R1_OUT_OF_RANGE;
 			if (ret == 0)
-				ret = stop < 0 ? stop : transfer_status(r[0]);
+				ret = stock_gives_up(stop < 0 ? stop : transfer_status(r[0]));
 		}
 		if (write || ret < 0 || fw89_board()->card_mmc_only) {
 			int ready = wait_ready();
@@ -675,7 +684,7 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 				return -EIO;
 			}
 			if (ret == 0)
-				ret = ready;
+				ret = stock_gives_up(ready);
 		}
 		if (ret < 0)
 			recover_clock();

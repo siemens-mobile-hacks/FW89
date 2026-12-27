@@ -43,11 +43,19 @@ DIGIT_KEYS = ('NUM0', 'NUM1', 'NUM2', 'NUM3', 'NUM4', 'NUM5', 'NUM6', 'NUM7', 'N
 ROLES = {
     'soft_left': True, 'soft_right': True, 'center': True,
     'up': True, 'down': True, 'left': True, 'right': True,
-    'end': True, 'app_switcher': True,
-    'play_pause': True, 'volume_up': True, 'volume_down': True,
+    'end': True,
+    'app_switcher': False,  # without one END opens the switcher (doc/ui/README.md, "Keys")
+    'play_pause': False, 'volume_up': True, 'volume_down': True,
     'send': False, 'camera': False,
     'music': False,  # the S68 has no music key (doc/hw/board-s68.md, "Keypad")
 }
+# What Settings, Keys calls the keys with a role that does something everywhere: the strings
+# keys.key.*. A phone with other words on its keys names them in [key_names].
+KEY_LABELS = {
+    'end': 'end', 'app_switcher': 'browser', 'music': 'music', 'play_pause': 'play_pause',
+    'camera': 'camera', 'volume_up': 'volume_up', 'volume_down': 'volume_down',
+}
+KEY_LABELS_KNOWN = set(KEY_LABELS.values()) | {'push_to_talk', 'voice_memo'}
 # Panel drivers FW89 has (or will have), with their ids in the generated tables.
 PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3, 'lr38826': 4, 'pcf8882': 5, 'lh15kah2': 6,
           'l2f50250': 7, 's6b33b2': 8}
@@ -66,7 +74,7 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio', 'panel', 'adc',
-            'keys', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit', 'light'}
+            'keys', 'key_names', 'slider', 'card', 'battery', 'charging', 'stock_ffs', 'pmic', 'exit', 'light'}
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
@@ -127,9 +135,11 @@ class Board:
     keys: list                      # (key name, out line, in line), sorted by key code
     end: dict
     roles: dict                     # role -> key name or None
+    key_names: dict                 # role -> what Settings calls its key, or None
     adc: list                       # (channel, type, r1, r2, nominal), sorted by channel
     adc_battery: int
     slider: list = field(default_factory=list)  # (board name, CPU pin)
+    slider_debounce_ms: int = 0
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
     battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_floor_mv, start_min_mv
     charging: dict = field(default_factory=dict)  # enabled, write
@@ -686,6 +696,23 @@ def _roles(c, overlay, key_names):
     return roles
 
 
+def _key_names(c, overlay, roles):
+    table = overlay.get('key_names', {})
+    if not isinstance(table, dict):
+        c.fail('"key_names" must be a table')
+    c.only(table, set(KEY_LABELS), 'key_names.')
+    names = {}
+    for role, default in KEY_LABELS.items():
+        name = table.get(role, default)
+        if name not in KEY_LABELS_KNOWN:
+            c.fail(f'key_names.{role} = {name!r} is unknown '
+                   f'(names: {", ".join(sorted(KEY_LABELS_KNOWN))})')
+        if role in table and not roles[role]:
+            c.fail(f'key_names.{role}: the board has no such key role')
+        names[role] = name if roles[role] else None
+    return names
+
+
 def load(name, boards_dir, data_dir):
     """Reads boards_dir/<name>.toml and its bsp board from data_dir; returns the checked Board."""
     if not re.fullmatch(r'[a-z0-9_]{1,8}', name):
@@ -790,14 +817,17 @@ def load(name, boards_dir, data_dir):
     roles = _roles(c, overlay, {k[0] for k in keys} | {end['key']})
     adc, battery = _adc(c, cfg, overlay)
 
-    slider = []
+    slider, debounce = [], 0
     slider_table = c.table(overlay, 'slider', '', required=False)
     if slider_table is not None:
-        c.only(slider_table, {'gpio'}, 'slider.')
+        c.only(slider_table, {'gpio', 'debounce_ms'}, 'slider.')
         names = slider_table.get('gpio')
         if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
             c.fail('"slider.gpio" must be a non-empty list of GPIO names')
         slider = [(n, resolve(n)) for n in names]
+        debounce = slider_table.get('debounce_ms')
+        if type(debounce) is not int or not 0 <= debounce <= 1000:
+            c.fail('"slider.debounce_ms" must be 0 to 1000')
 
     card = {}
     card_table = c.table(overlay, 'card', '', required=False)
@@ -833,5 +863,6 @@ def load(name, boards_dir, data_dir):
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, audio=audio, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
-        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile, charging=charging,
+        key_names=_key_names(c, overlay, roles),
+        adc=adc, adc_battery=battery, slider=slider, slider_debounce_ms=debounce, card=card, battery=battery_profile, charging=charging,
         stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock, exit=exit_region, light=light)

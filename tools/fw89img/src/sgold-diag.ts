@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Emulator-only diagnostic and S66 application images (doc/hw/sgold-flash.md).
-// No installation map or fullflash output.
+// Emulator-only diagnostic images, and the body of the SGOLD phones' firmware, which
+// tools/sgold/contract.py then seals (doc/sgold-start.md). No installation map or fullflash output.
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Board } from './board.ts';
 import { headerFields, makeImage, readElf } from './image.ts';
@@ -18,7 +18,7 @@ const board: Board = {
 		appsMin: 0xA2000000, appsMax: 0xA2000000,
 	},
 	regions: [
-		{ name: 'fw', kind: 'fw', start: 0xA0080000, size: full ? 0xD80000 : 0x180000 },
+		{ name: 'fw', kind: 'fw', start: full ? 0xA0840000 : 0xA0080000, size: full ? 0x5C0000 : 0x180000 },
 	],
 	bootcore: { name: 'BC65', version: 0x0200 },
 	hardwareId: full ? 333 : 0,

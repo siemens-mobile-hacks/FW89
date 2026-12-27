@@ -164,7 +164,7 @@ static int files(fw89_screen *s, const char *cmd, const char *arg) {
 		if (!strcmp(cmd, "cd"))
 			strcpy(t->cwd, p);
 		else if (root)
-			out(s, fw89_store_available() || fw89_store_count() > 0 ? "data/\ncard/\napp/\n" : "data/\ncard/\n");
+			out(s, fw89_store_available() || fw89_store_count() > 0 ? "data/\napp/\ncard/\n" : "data/\ncard/\n");
 		else {
 			struct dirent *e;
 			unsigned count = 0;

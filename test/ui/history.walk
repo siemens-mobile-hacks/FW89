@@ -5,7 +5,17 @@ cpu 25 52
 powerd battery 88 none
 key center
 key hash
-key 9
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key center
 expect about/about
 key up
 key up

@@ -11,7 +11,7 @@ key center
 expect menu
 key hash
 expect settings/settings
-key 6
+key 8
 expect settings/storage
 key down
 key down
@@ -42,7 +42,7 @@ emu-only exists /data/A ^Shot-.*\.png$
 # Russian: the row and the picker.
 cfg lang=ru
 key soft_right
-key 6
+key 8
 key down
 key down
 key down

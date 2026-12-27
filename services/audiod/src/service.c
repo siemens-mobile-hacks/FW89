@@ -113,7 +113,7 @@ struct service {
 static struct service *svc;
 
 int audiod_vibrate(uint32_t ms) {
-	struct powerd_req req = {.id = 100, .value = (int32_t)ms};
+	struct powerd_req req = {.id = 100 | POWERD_VIBRATE_NOTE, .value = (int32_t)ms};
 	return svc ? bus_send(svc->bus, BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req))
 	           : -ENODEV;
 }
@@ -338,6 +338,8 @@ static void ring_halt(struct service *s) {
 	}
 	r->pl = NULL;
 	r->on = false;
+	if (s->pc.out->ringing)
+		s->pc.out->ringing(s->pc.out_ctx, false);
 	if (s->pc.out->local)
 		s->pc.out->local(s->pc.out_ctx, false);
 }
@@ -406,6 +408,8 @@ static int ring_start(struct service *s, const struct audiod_msg *m, const char 
 		printf("audiod: ring player %d\n", err);
 	r->on = true;
 	r->volume = st.volume;
+	if (s->pc.out->ringing)
+		s->pc.out->ringing(s->pc.out_ctx, true);
 	if (r->flags & AUDIOD_RING_SPEAKER && s->pc.out->local)
 		s->pc.out->local(s->pc.out_ctx, true);
 	player_set_volume(ring_player(s), r->level_now);
@@ -606,6 +610,9 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 		case AUDIOD_REQ_PAUSE:
 			return player_pause(s->pl);
 		case AUDIOD_REQ_STOP:
+			if (size >= offsetof(struct audiod_msg, u) + sizeof(m->u.value) &&
+			        m->u.value == AUDIOD_STOP_ALL)
+				player_capture_off(s->pl);
 			return player_stop(s->pl);
 		case AUDIOD_REQ_SEEK:
 			return player_seek(s->pl, m->u.value);
@@ -617,9 +624,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 				if (level < 0) {
 					player_status(s->pl, &st);
 					level = st.call_volume + m->u.volume.delta;
-					level = level < 1                        ? 1
-					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
-					                                         : level;
+					level = level < 1 ? 1 : level > st.call_levels ? st.call_levels : level;
 				}
 				err = player_set_call_volume(s->pl, level                ? (unsigned int)level
 				                                    : s->cfg.call_volume ? s->cfg.call_volume

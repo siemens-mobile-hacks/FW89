@@ -23,6 +23,7 @@ Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
 The build fails without either variable: no image reads the stock's audio sectors
 (1180000–11C0000), which belong to the apps area.
 The installer checks the resource hashes in whichever source the build uses.
+The DSP streams of the other SGOLD phones come from further dumps ([sgold-port.md](sgold-port.md)).
 
 Setting `FW89_FULLFLASH_S66` also generates `private/install`,
 `private/undo-os-only` and `private/README.txt` beside the ZIP. The backup and
@@ -86,7 +87,8 @@ lists what this build has.
 Do not add A0000000 to the address. Do not include the gaps between the
 files. The **last accessed** label is informational. **Size** controls the
 write length. Keep power stable. Read back and compare the first range before
-writing startup. Do not boot between writes. If a write is refused or a
+writing startup. If the phone already has this Start ([sgold-start.md](sgold-start.md)), `2-startup` changes nothing and
+can be left out. Do not boot between writes. If a write is refused or a
 comparison fails, stop and keep the original backup. Do not attempt to
 unlock the bootcore. Save a complete readback before first boot and check it.
 
@@ -120,8 +122,9 @@ start, so choose another one in Settings during the 104 MHz start.
 
 An installed FW89 updates itself from `FW89-<rev>_SGOLD.upd89` opened in Files, on layout A and B phones
 ([updates.md](updates.md#sgold)); the matching `_S66_Apps.pkg89` follows after the next start. If the
-update is cut off, make the buffers for the new build from the same backup and write
-`private/install`, body first.
+update is cut off, the phone switches off at each start until the firmware is written by cable: `1-body` of buffers
+made for the new build from the same backup, or its `…_SGOLD_Firmware_From_0084.bin`
+([sgold-install.md](sgold-install.md#a-new-version)).
 
 An update can write more of the body range than the first install did, and its undo files then miss
 that part. Before a return to stock after an update, take the whole range from the backup and write it

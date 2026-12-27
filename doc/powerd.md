@@ -27,10 +27,10 @@ powerd writes no PMIC register itself:
 | `src/display.c` | The level shown while charging. Pure. |
 | `src/policy.c` | Timers (backlight, dimming, keypad lock), alerts, the start mode. Pure, testable with simulated time. |
 | `src/charge.c`, `src/amc.c` | The charging supervision (the stock's checks, FW89's fail-safe choices) and the measurement cycle. Pure. |
-| `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes. |
+| `src/powerd.c` | The main thread: readings, charger, settings, bus, backlight, DSP gating, switch-off, debug fakes (`src/fakes.c`, SGOLD's too). |
 | `src/io.c` | powerd's threads' priority and its file writer (D127). |
 | `src/power_settings.c` | The keys and ranges of the three settings. |
-| `src/vibration.c` | The vibration request. |
+| `src/vibration.c` | The vibration requests and the thread that switches the motor. |
 | `src/sgold_powerd.c`, `src/sgold_charge.c`, `src/sgold_low.c` | The SGOLD boards' powerd, its charging, and its low and empty tests (pure). |
 
 `fw89_main` calls `powerd_start()` after the bus check and before the DSP and the UI. It opens
@@ -151,10 +151,12 @@ From the calibrated battery voltage (`power_battery_read()`). The method is the 
    - **Charger in:** a capacity below 7 becomes 7; then a measurement at the gauge voltage before
      the plug + 30 mV, which only lowers it; the result is the plug-in capacity.
    - **Every 5 s check** (`gauge_charge_tick()`, the charging status of fact 41: 1 waiting,
-     2 charging, 3 full, 4 fault, 5 paused): full after a lower status → 100; charging after
+     2 charging, 3 full, 4 fault, 5 paused; 1 in the rounds after an end that wasn't full, see
+     "Full, or only ended"): full after a lower status → 100; charging after
      full → 100; charging after a fault or a pause restarts the estimate, and after any of the three
      the plug-in capacity is the capacity. **Charging raises the plug-in capacity** by 1 a minute up to
-     80, and to 81 (or the capacity) when the pulsed path is near its target (−60 ≤ e < 10); a
+     80, and to 81 (or the capacity) when the pulsed path is near its target (−60 ≤ e < 10; FW89:
+     not with an L from inside a pulse, which gets there at 60 to 70 %, so with the radio on never); a
      capacity below 80 becomes the plug-in capacity. So an unplug after a partial charge from nearly
      empty isn't low at once, and the first measurements take away what the voltage doesn't bear. Then, except while full, a measurement every 60 s (5 s at
      10 or below) that only lowers it.
@@ -186,6 +188,27 @@ gauge. SGOLD (no stock gauge yet) holds the level at plug-in as its gauge and sh
 estimate. A held level at a plug-in (a 100 from a "full") starts at most at the voltage's level
 before the plug, and at least at the gauge's plug-in value. The level after a charging check is the
 same estimate as after a reading.
+
+**Full, or only ended** (D121; `charge_end_tick()` in `src/display.c`). The regulator and the in-pulse
+limit judge by the voltage in the pulses, which on a battery with a high resistance is 320 to 480 mV
+above the resting one, so "full" can come at 60 to 80 %; the charge starts again below 4000 mV, a
+round of full, wait and active about once a minute. The state machine, its logs and the history keep
+their states. What the user is told waits for the first cycle after the end that lies at least 10 s
+after the last current, pulsed or steady (30 to 60 s after "full"):
+
+- **L at or above 4100 mV: full.** 100 %, "Charged", the gauge at 100, kept until the charger comes
+  out or the charge stops for a fault or a pause; a top-up (the restart below 4000 mV) doesn't change
+  it.
+- **Below: ended early.** The state published stays "active" ("Charging") through full, wait and
+  active. The level shown is the curve's level of that L, once it is higher than what was shown; each
+  round's reading at rest can raise it. The gauge's capacity and plug-in value are raised to the same
+  level, not to 100, and don't rise by the minute or by "near the target" (the in-pulse L says
+  nothing about such a battery), so an unplug shows the same level as before it.
+- 5 minutes of charging without an end is no round: the estimate goes on from there.
+
+Between 4000 and 4100 mV the charge doesn't start again, and the screen still says "Charging" at 92
+to 98 %. The verdict is logged once: `powerd: charge ended early|full rest=<mV>`. The SGOLD phones
+use the same code with their own thresholds for the level.
 
 **The level shown is about 10 above `capacity`:** that is the stock's own map (step 3):
 `capacity=70 percent=80` is a stock pair.
@@ -361,10 +384,10 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
 A switch-off requested in normal mode with any supply in (USB and a paused charger too) and no
 latched charging fault goes into charge-only mode instead: powerd leaves an empty
 `/data/fw89var/.offline-charge` and restarts. The next start removes it and enters charge-only mode,
-or switches off if the supply has gone.
+or switches off if the supply has gone. SGOLD does the same.
 
 The UI stops drawing once it asked, so the panel isn't written while it is put to sleep. When the UI
-switches off (*Switch off* in the idle screen's END menu, the end of the countdown), its shutdown
+switches off (*Switch off* in the idle screen's Phone menu, the end of the countdown), its shutdown
 screen shows the steps in this order: "Stopping audio" while the UI stops audiod itself (only if
 something is playing or paused), then "Saving files"; it draws that last frame and then asks powerd.
 For powerd's own reasons the UI can draw only once and shows the first step that applies.
@@ -378,27 +401,38 @@ passes, it logs "files not saved in 12000 ms, going on" and does step 6 (or the 
 written keeps its old version (`lib/safefile`). The SGOLD's powerd has one 12 s limit for its steps,
 and so has the UI where it switches off without powerd (the S66's RAM image).
 
+The limit ends where `power_off()` or `power_restart()` begins. Their steps after the flash is stopped
+(charge gate, sound, light, panel, the PMIC's request) wait for locks without a limit, and a busy thread
+can keep the one that holds them from running (there is no priority inheritance). So the PMIC's watchdog
+is served once more before them and then no longer (`platform/power/going_off.c`, on every phone): if they
+hang, the PMIC switches the phone off about 3 s later. Before that the console's queue is sent, at most
+178 ms of it ([hw/pmic.md](hw/pmic.md#switching-off), step 1), so a tester's log has the last lines.
+
 The UI saves the battery history on a thread of its own and waits 2 s at most for it before it asks
 powerd.
 
-**Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
+**Restart** (`POWERD_REQ_RESTART`, *Restart* in the Phone menu; `fw89 restart` on the debug console
 without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s `restart`
 field set), then `power_restart()`: flash writes and PCM stopped, the SIM shut down (2 s), the
 backlight off (on the EL71 and E71 with the boost confirmed off), and the stock's SCU reset
 ([hw/watchdog.md](hw/watchdog.md) facts 24–26). The DSP is sent nothing, as in the stock. If the SIM
-doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD boards
-have no restart (-ENOTSUP). The supplies stay on and the PMIC keeps the phone
+doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD phones
+restart the same way with their own stock's reset
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)), but not from a RAM boot, which has no *Restart*.
+The supplies stay on and the PMIC keeps the phone
 running through the reset; the boot ROM and the bootcore start the flash's firmware again. A
 RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware. Before the
 sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't take a
 cable that is in for the start reason, so the phone comes back in normal mode; a battery at or below
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
-`powerd: restart request`, `powerd: sync`, `power: restart`.
+`powerd: restart request`, `powerd: sync`, `power: restart`. No SGOLD phone's restart is proven yet, so
+their next start also says how it went, from the SCU's reset status: `powerd: restart worked, reset status
+........`, or `powerd: restart FAILED: the phone went off and was switched on, reset status ...`. Any other start logs
+`powerd: reset status ........` alone.
 
 **Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
 charger too, else the restart's steps with the radio off, then the updater in place of the reset
-([updates.md](updates.md)). On SGOLD the switch-off's steps, and at any level where FW89 can't read the
-battery.
+([updates.md](updates.md)). On SGOLD at any level where FW89 can't read the battery.
 
 ## Backlight, keypad lock, sleep
 
@@ -442,11 +476,11 @@ sets it.
   sound, then a key beep, a song and a ringtone preview each start whole and without a click, on the
   loudspeaker and on a headset.
 - `POWERD_REQ_SCREEN_OFF` turns the screen off after the delay in its `value` (ms), which any
-  activity cancels (D143). The UI sends 0 when END is held on the idle screen (D20) and 3000 when
+  activity cancels (D143). The UI sends 0 for a key's action *Screen off* (D213) and 3000 when
   the keypad locks, by # or by the auto-lock: the backlight state goes to off as after the timeout
   (published, the DSP gated as above), the keypad lock's timer goes on, and the next key lights it
   as above.
-- `POWERD_REQ_SLIDER` (EL71) says where the slider is, from the UI at its start and on each move.
+- `POWERD_REQ_SLIDER` (EL71, SL65) says where the slider is, from the UI at its start and on each move.
   Closed, the keypad's light stays off at every level ([hw/backlight.md](hw/backlight.md) fact 12);
   opening it counts as a key, so the screen lights. The UI adds the keypad lock
   ([ui/README.md](ui/README.md#conventions)).
@@ -474,6 +508,9 @@ the dim level and the fade write the same PWM values as on SGOLD2, on the stock'
 CX70's level 5 is the full 0x50) ([hw/backlight.md](hw/backlight.md) fact 10, "What FW89 does"). On
 phones without a battery reading (one no board knows, `platform/power/sgold_battery.c`) it runs the screen policy alone and answers the status request
 with -ENODEV. The SGOLD RAM image has no powerd; its input thread turns the light off after 15 s.
+With the light off and the idle screen in front (`POWERD_REQ_MAIN`), it puts the panel into the
+stock's reduced mode after that phone's time and back when either ends
+([hw/sgold-small-panels.md](hw/sgold-small-panels.md#the-panels-reduced-mode)).
 
 ## Start, boot screen, charge-only and alarm mode
 
@@ -500,8 +537,8 @@ charge-only mode switches off ("charger-removed", fact 26).
 
 **Alarm mode** (`POWERD_MODE_ALARM`) is a start by the RTC's alarm
 ([hw/alarm-stock.md](hw/alarm-stock.md) facts 16-19; what the user sees is in
-[ui/README.md](ui/README.md#alarm)). The DSP, audiod and mediad start for the sound
-(`powerd_wait_sound()`); telephony and the rest wait in `powerd_wait_normal()`. The UI ends the mode
+[ui/README.md](ui/README.md#alarm)). The DSP and audiod start for the sound
+(`powerd_wait_sound()`); mediad, telephony and the rest wait in `powerd_wait_normal()`. The UI ends the mode
 with `POWERD_REQ_ALARM` 0: powerd switches off ("alarm"), or goes to charge-only mode with a charger
 in. `POWERD_REQ_SWITCH_ON` leads to the normal mode, as from charge-only mode. An alarm that rings in
 charge-only mode makes it alarm mode (`POWERD_REQ_ALARM` 1).
@@ -511,8 +548,10 @@ charge-only mode makes it alarm mode (`POWERD_REQ_ALARM` 1).
 - **A restart by FW89** (`power_restart()`) is a normal start, also when an alarm came due meanwhile:
   the UI then rings it over the idle screen. After a crash or a watchdog reset in the second of an
   alarm the phone is in alarm mode, as in the stock: the RTC doesn't tell whether it was off.
-- **The SGOLD's powerd** has no start modes: the alarm starts these phones too, and it rings in a
-  normal start.
+- **The SGOLD's powerd** has the same start modes, from its phones' own decision, which is the EL71's
+  ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#the-start)). It leaves the supplies as they are in
+  charge-only mode, and a phone whose battery it can't read always starts normally, as does one whose
+  storage has yet to be set up. The SIM waits with the telephony for the normal mode.
 
 ## Charging supervision
 
@@ -529,8 +568,7 @@ SGOLD) and `power_charge_supported()`; elsewhere the supply shows as paused, "un
 | EL71, S68 | enabled | **tests on hold** ([overvoltage](hw/charging-overvoltage.md)) |
 | E71 | enabled (its stock is the EL71's code and tables) | charged; the PMIC once switched it off on overvoltage with the radio on |
 | S75 | enabled | not recorded |
-| S66, S65, CX70 | enabled (D120) | not recorded with a wall charger |
-| other SGOLD boards | "unsupported": CX65, C65, C6V, M65, SP65, SL65 and SK65 have the S66's charging code, the others another pin ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) fact 29); none has been tried | – |
+| the 16 SGOLD phones | enabled (D120); FW89 decides as each one's own code ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)) | not recorded with a wall charger |
 
 RAM-boot images never charge. Only a wall charger (class 1, IRQ_STATUS_1 bit 0) charges: USB needs
 the USB stack's negotiation and the car kit (class 4) an accessory identification that FW89 doesn't
@@ -597,16 +635,17 @@ for the stock's own:
   while L is below 4100 mV: above that the on/off path would go on with the full current up to 4200,
   without the in-pulse limit, and FW89 stays pulsed where the stock doesn't. It doesn't stretch the
   deadline;
-- **the sampling health Q:** +1 per cycle with a battery sample and −1 per cycle without, 0–100,
-  for the AMC's count (fact 42).
+- **the sampling health Q** (`amc_health()`), 0–100, the AMC's count (facts 42, 83): +1 per cycle with
+  a battery sample; without one −1 per 8 fast cycles (5.6 s) or per slow one. It goes by the time, so it
+  also falls when the sampler thread itself has stopped.
 
 **States** (`enum powerd_charge_state`, numbered as the stock's status values, fact 41):
 
 | State | Entered | Current | Left |
 |---|---|---|---|
 | none | no supply | 0 | a supply → wait (a wall charger on a supported phone) or inhibited "unsupported" |
-| wait | a charger; full and H < 4000 mV; reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
-| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20 | the regulator's | tested in this order: the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited; complete → full |
+| wait | a charger; full and H < 4000 mV (or the lower level of "The steady path"); reason `temperature` while the battery is at 40 °C or above | 0 | H > 4150 → full; not OK → inhibited; battery below 40 °C → active (the start) |
+| active | the start: elapsed 0, deadline 2160; the path chosen; I = the ceiling and duty 100 if L < 3600, else I = 0 and duty 20; L ≥ 3900 → the steady path | the regulator's | tested in this order: the deadline → full if H > 4150, else fault "timeout"; not OK → inhibited; complete → full |
 | full | above | 0 | H < 4000 → wait |
 | inhibited | not OK (the window, the board above 60 °C, Q below 80), no fresh temperature, no battery sample since the supply came, or an unsupported supply | 0 | the next check that is OK → the state before, with no current until the check after |
 | fault | L > 4250 for more than 10 checks; the timeout; a refused or failed write | 0 | only the supply taken out |
@@ -618,6 +657,58 @@ for the stock's own:
 | stepped | the board correction isn't 0 (below 20 or above 40 °C) | 450 mA (code 4) | L < 4100: I + 450, at most the ceiling; L > 4200: I − 450, or 0 when I ≤ 900 | I = 0 |
 | pulsed | else | 0xFFFF (code 5) | e = L − (4200 − the battery correction − (100 − Q)·10, at most 4240): e < −500 → duty 100; e < −60 → +20; e < 10 → −e/3; else −e; 0–100, at most 95 with H ≥ 4100 | duty ≤ 20 |
 | on/off | busy, or channel with L < 4100 | 0xFFFF (code 5) | L < 4100: the ceiling; L > 4200: 0 | I = 0 |
+| steady (FW89's own, SGOLD2) | another path complete or H > 4280; a start with L ≥ 3900 | 400 mA (code 4) | L > 4200 or H > 4280: I − 100, or 0 when I ≤ 200, and that is the new ceiling; L < 4100: I + 100 | I = 0 |
+
+**The steady path** (D208; `regulate_steady()`). The end of a charge on the EL71, E71, S75 and S68.
+The PMIC's own current lifts the voltage in a pulse by 320 to 480 mV over the resting one at any duty
+([hw/charging.md](hw/charging.md) fact 81), so pulses meet the in-pulse limit at 3.7 to 3.95 V at
+rest. When another path is complete or H passes 4280 mV, the charge goes on with a programmed current
+and PM_CHARGE_UC high throughout: I = 400, 300, 200 mA, which are codes 4, 3 and 2 (400, 300, 150 mA),
+one step down at each check above 4200 mV, off from the last. The numbers are the stock's USB rule
+(facts 30 and 37: 100 mA steps, 4100 and 4200 mV); only the ceiling never rises again, because code 2 is
+50 mA below its step and the current would go to and fro. A charge that starts with the battery at 3900
+mV or more takes this path at once. It lasts to the end of the charge, in a call and on a cold or hot
+board too: it is below the current of every other path and has no pulses. Everything around the
+regulator stays: the temperature window, the deadline and its stretch in a call, the overvoltage guard,
+lost readings, a refused request, and what drives PM_CHARGE_UC low.
+
+- **The probe**, before each steady stretch, a check for each L: no current, 150 mA, no current, 150 mA,
+  and at a plug-in's first one 400 mA after that. The phone's own load only lowers L, so the highest of
+  the readings count, and "not limited" needs every comparison of two neighbours to say so, in up to four
+  rounds.
+  - 150 mA lift L by 170 mV or more: that is 1.1 ohm, or the PMIC's own 650 mA through 0.26 ohm; the
+    batteries measured have 0.3 to 0.45. Not limited. Above 4280 mV one reading is enough, and with the
+    probe's current on a cycle with L above 4280 mV brings the check at once: an ignored limit lasts
+    up to about 2 seconds there instead of 5.
+  - 400 mA would come over 4280 mV by the resistance found (0.6 ohm at 4.10 V at rest: 4340): 150 mA
+    stay, `powerd: charge steady current stays at 150 rest=<mV> code2=<mV>`. The probe comes again after
+    10 minutes, as the phone's load may have misled it.
+  - 400 mA lift L by less than a quarter of their whole lift over 150 mA's (250 of 400 parts are due), and
+    by 100 mV or more over the one at rest (less is a weak charger): not limited.
+
+  The result is in the log when it is found: `powerd: charge steady current limited|NOT limited rest=<mV>
+  code2=<mV> code4=<mV>` (−1: not tried). A later "NOT limited" replaces "limited".
+- **Not limited:** until the next plug-in the phone charges as it did before the steady path: the
+  stock's pulses with the in-pulse limit, a restart below 4000 mV, no hold-off. A model of 6 hours from
+  3.7 V gives the same level as without the steady path, within 1 %. The charge that found it goes on
+  with pulses in the time it has left, unless its pulses had already come to their own end. One thing is
+  added in that charge only: if the pulses' peak would pass 4350 mV (1.7 times the lift found), it ends
+  instead. That matters from 4000 mV up, where the battery then waits for the restart; below, the next
+  charge follows at once, and later charges start with pulses without an estimate.
+- **What misleads the probe.** With load changes of 250 to 400 mA from check to check, a model gives "not
+  limited" wrongly in up to 0.6 % of the charges begun at 3.95 V and 1.7 % near full; an ignored current
+  is always found from 0.26 ohm up while the load is steady. A battery above about 1.13 ohm is always
+  judged "not limited", as 150 mA lift it by 170 mV: it can't be told from an ignored current at 0.26
+  ohm. It then charges as before the steady path, no worse and no better.
+- **No round a minute:** while the current is limited or not yet judged: if H is below 4000 mV within 30
+  minutes of the end of a charge shorter than 5 minutes, the next start waits until H has fallen 80 mV
+  more (`powerd: charge starts again below <mV>`). After any other end the restart is the stock's, 4000
+  mV.
+- **Expected** (a model of two batteries, `test_charge.c`): from 13 % the pulses end after 33 min on the
+  S75's battery (3 min on an EL71's), full after about 90 (110) min at 4.14 (4.12) V at rest, H at most
+  4.28 V once and 4.2 V after; three charges in 12 hours with the phone taking 30 mA.
+- The path doesn't depend on the tick's speed (fact 82): it has no pulses, and L, H and the 5 s come from
+  the readings and the system clock.
 
 **The ceiling** is the path's at the start (fact 37). Later a change of path only lowers it: a charge
 begun with the board below 20 or above 40 °C stays at 400 mA to its end, as the stock's, and one whose
@@ -653,36 +744,64 @@ below 40 °C; until then the state stays at wait. The board may be at most 60 °
 reading, or none at all, is never replaced by the last good one: charging pauses
 ("no-temperature").
 
+**When the battery isn't measured any more** the last L and H hold, as in the stock (facts 83–85):
+- the pulses go on by them, and from the last reading on Q takes 10 mV off their target every 5.6 s. With
+  L above about 4040 mV the charge ends as full on the way, at 4100 mV after 80 s; below that it pauses
+  with Q at 79 ("no-voltage"), at most 124 s after the last reading, and goes on once Q is back at 80;
+- the steady path, which the stock doesn't have, ends by the same rule: the threshold of 4200 mV falls with Q
+  in the same way, and at 79 it pauses. So with any L its current, at most 400 mA, ends no later than the
+  pulses' would (`test_unread`). An old reading never raises it, nor decides the probe: while the limit
+  isn't proven the current goes off at the next check and the probe starts again with the next reading;
+- a charge that ended this way starts again below 4000 mV, without the hold-off after a short round.
+
+A measurement that goes on but always gives the same value isn't noticed, by the stocks neither: the
+charge then goes on by it until the 3 h limit.
+
 **Unplugging** clears everything, faults included, and asks for 0. The code last written is
 forgotten, so the next charge writes it again (the stock's shadow keeps it, except for bit 4).
 
 **FW89's stricter handling** (D98):
-- stale readings pause charging;
+- charging pauses without a temperature, and until the first battery sample since the supply came;
+- on the steady path, the probe has no current without a new reading (above);
 - the overvoltage guard runs in every state (the stock's runs only with the accessory supply on,
   fact 51);
 - a refused write is a fault.
 
-**The S66, S65 and CX70** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D120) run the same
-machine in the S66 form (`charge_init_form(CHARGE_FORM_S66, pulse_ms)`), from
+**The SGOLD phones** ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md), D120) run the same
+machine in one of two forms (`charge_init_form()`: `CHARGE_FORM_S66` on the S66 and C6V,
+`CHARGE_FORM_S65` on the others, from the board's `charge_s65_regulator`), from
 `src/sgold_charge.c` in SGOLD powerd's thread with the same sampler:
 - **start:** duty 50 and the ceiling (the stock's start with H below 4200), then a step at once;
-- **pulsed** (correction 0, not busy): L > 4200 or H > 4280 → duty − 5; else + 5 below L 4000,
-  + 1 above; at most 95 until L falls below 3950, 100 after; full at duty ≤ 20;
-- **on/off** (busy): the ceiling below L 3950 (less 1 mV per 0.1 K the board is below 25 °C), 0
-  above 4200;
-- **stepped** (a cold or warm board): + 450 mA below L 3950, − 450 above 4200, at most 450 (code 4);
-- **pulses:** high for the stock's row length (100 ms on the S66 = 21 ticks, 102 ms on the S65
-  and CX70 = 22), the period that length · 100 / duty;
+- **pulsed** (no call): L > 4200 or H > 4280 → duty − 5; else + 5 below L 4000, + 1 above; full at
+  duty ≤ 20. The duty passes 95 in the S66 form once L fell below 3950, until L rises above 4200; in
+  the S65 form while H is below 4200;
+- **on/off** (a call): the ceiling below L 3950 (less 1 mV per 0.1 K the board is below 25 °C), 0
+  above 4200, the line left as it is in between;
+- never stepped: a cold or warm board only corrects the readings, unlike on the EL71;
+- **pulses:** high for the stock's row length (100 ms = 21 ticks, or 102 ms = 22), the period that
+  length · 100 / duty, starting with the low phase at every check. In the S65 form the low phase is a
+  tick longer, and every 644 ticks one lasts at least 12;
+- **the time limit:** 3 hours of checks on every phone, though the newest stocks of the C72, C75, CF75,
+  CX75, M75 and ME75 allow 4: a timed-out charge can be started again, one that lasts too long can
+  harm the battery;
+- **the readings** are less the ADC's zero offset (`platform/power/sgold_battery.c`, facts 18–20
+  there), measured before the first one and every 5 s; without a first offset there is no reading;
+- **readings that don't get newer** pause the charge: no completed sampling cycle for
+  `CHARGE_STALE_CHECKS` checks (10 s) counts as no battery voltage until there is one;
 - **a pause ends the charge** as the stock's state 9 → 6 → 1: back in wait, it starts again only
   once H < 4000 (`hold`).
 
-The SGOLD images have no telephony, so "busy" and the limits with the radio on never apply there.
+The SGOLD images have no telephony yet, so no call and no radio limits; powerd already takes the
+call's state from `TELEPHONY_EVT_CALL`.
 Window, deadline, guard, corrections, Q and FW89's stricter handling are the EL71's. Every check
 logs `powerd: charge state=<..> reason=<..> mv=<L> ma=<request> temp=<0.1 K> path=<..> code=<..>
 duty=<..> high=<..> low=<..> ticks=<..> q=<..> ret=<..>` on the console, and in the charging log on
 a change or once a minute.
 The level while charging comes from L, as on the other phones. Not done on SGOLD: the S66's own
 AMC ring (FW89 uses the EL71's slots), charge-only mode and USB.
+
+On every phone, when the PMIC's interrupt can't be attached or the charger thread doesn't start, FW89
+doesn't charge: nothing would tell it that the charger went (`power_charge_supported()`).
 
 **The PMIC's events** (battery overvoltage, short circuit during supply, unexpected charging)
 change nothing, as in the stock (facts 7, 40; D107): the charger
@@ -706,20 +825,21 @@ would clear the latch.
   q=<..> busy=<0|1> request=<mA> ret=<..>` and `powerd: charge step q=<..> target=<mV> e=<mV>
   duty=<before>><after> samples=<n> in-pulse=<n> bursts=<n> rest=<ms> low-rest=<ms>` (the last
   check's step: the cycle's battery samples outside transmit bursts, those of them in a pulse, and
-  those in bursts; rest is the shortest time from a
-  pulse's end to the end of a sampled tick, low-rest the one for L, 0 in a pulse, −1 with no
-  pulse before). Each new code also
-  gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
+  those in bursts; rest is the shortest time from the current's end to the end of a sampled tick,
+  low-rest the one for L, 0 in a pulse or under a steady current, −1 with no current before). Each new
+  code also gives platform's `charger: code N CHARGE_CONTROL 0xNN`.
 - **System log** (`dmesg.log`, D143, `charge_report()`): a full battery's cycle (full, wait, active)
   comes round about once a minute and would fill it. In ten minutes each normal state and each kind
   of peak gets one line, and the ten minutes end with `powerd: charge <s> s: state=<..> checks=<n>
   changes=<n> peaks=<n> high=<highest> low=<lowest> duty=<..> temp=<..> ticks=<n> q=<..>`. A fault,
   a pause and another answer from platform/power are logged at every change, with all three lines.
+  Each step of the steady path's current gets the state's line, about ten in a charge.
   `powerd: battery` comes when the level, the charger or an alert changes.
-- **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`.
+- **Status:** `fw89 powerd status` ends with `charge=<state> reason=<reason>`, the state for the user
+  ("Full, or only ended"); the log lines above have the state machine's.
 - **Diagnostics:** `POWERD_REQ_CHARGE_DIAG` and `POWERD_REQ_CHARGE_HISTORY` feed the view below.
 - **UI:** a fault shows as an error ("Charging fault: unplug", until OK) and on the charging screen;
-  a pause shows "Charging paused" there, and full shows "Charged".
+  a pause shows "Charging paused" there, and a full battery shows "Charged" ("Full, or only ended").
 
 ## Charging diagnostics
 
@@ -749,7 +869,9 @@ charging log's file (`charge state=… reason=… path=… code=… high= low= t
 be read afterwards with `fw89 powerd charge-log` or from the data drive. A check adds a line too
 when the duty or the state moved or the peak limit acted, else once a minute (D143):
 `check state=… path=… q= target= e= duty=<before>><after> samples= in-pulse= bursts= rest= low-rest=
-high= low=`.
+high= low=`. The steady path's steps are `steady code= current= high= low=`; the probe's result, the
+end's verdict and a delayed restart are there as in the system log. A whole charge takes about 50 KiB
+of the log's 128.
 
 ## First charge on hardware
 
@@ -757,7 +879,8 @@ high= low=`.
 reference. See the [open overvoltage issue](hw/charging-overvoltage.md)
 for the evidence needed before resuming.
 
-With a wall charger and no current meter, the comparison is with the stock.
+For the steady path (D208) see "To test on a phone" below. With a wall charger and no current meter, the
+comparison is with the stock.
 1. **Stay with the phone for the whole charge.** Unplug at once if the phone or the battery
    gets warm to the touch, or anything below looks wrong.
 2. Plug in with the phone off (charge-only mode). Press the centre key for the diagnostics.
@@ -779,6 +902,36 @@ With a wall charger and no current meter, the comparison is with the stock.
    stock firmware and once with FW89.
 6. Afterwards, read the history from the diagnostics or `/data/fw89var/logs/powerd-charge.log`
    and send it with the times.
+
+### To test on a phone: the steady path
+
+Start with the battery at about 3.7 V at rest (10 to 15 %), not nearly full: there the voltage has the
+least room if the PMIC ignores the program. Someone stays beside the phone until it is full. On the
+diagnostics (`*#2427#`):
+
+1. Path "pulsed" first. When "highest" comes to about 4280 mV: path "steady", code 0, 2, 0, 2, then 4,
+   5 s each. "highest" is now well below the pulses'.
+2. **The line to look for** in `powerd-charge.log` and `dmesg.log`: `steady current limited rest= code2=
+   code4=`. On an S75's battery code2 is about 50 mV over rest and code4 about 130 (70 and 180 on an old
+   EL71's). Code 4 then stays.
+   - `steady current NOT limited …`: the PMIC ignores the program. The phone goes on charging as before
+     the steady path, about a round a minute near the end, and the battery stays partly charged; nothing
+     is broken. Send the log.
+   - `steady current stays at 150 …`: a worn battery near full, or the phone was busy; it looks again
+     every 10 minutes.
+3. Code 4 for half an hour to an hour, code 3 and code 2 near 4200 mV, "full" after 1.5 to 2 hours in
+   all. Within a minute "Charged" and 100 %.
+4. Leave it plugged in for the night once: a new charge only every few hours, "Charged" throughout.
+
+**Unplug at once** if
+
+- the phone or the battery gets warm to the touch;
+- "lowest" stays above 4200 mV for more than about 20 s with the current on (at the end 15 s are normal:
+  code 4, 3, 2, off);
+- the screen goes dark by itself with the phone off;
+- there is no "full" after 3 hours.
+
+Send `powerd-charge.log`, `powerd-charge.old.log` and `dmesg.log` of the day.
 
 ## Charging log
 
@@ -832,7 +985,7 @@ Debug builds only:
   charger event bits (`POWER_CHARGER_EVT_*`: 0x10 short, 0x20 unexpected, 0x40 overvoltage) once, as
   if the PMIC had sent them; with a faked charger the PMIC's own events are not used for the
   supervision.
-- `/data/fw89var/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with
+- `/data/fw89var/powerd-test.cfg`, read at start (`src/fakes.c`): `start=charger` (start as if by the charger, with
   a faked charger), `start=charger-removed` (charger start with no simulated cable), `mv=N`,
   `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_EXTCLK` in the debug configurations).
@@ -843,7 +996,8 @@ Debug builds only:
   board's power pins with their control register and level (LED_FL_OFF, LED_FL_EN, LED_FL_TRIG
   or MM_EN, LIGHT_PWM3, PM_CHARGE_UC, PM_RF2_EN, MMC_VCC_EN, SERIAL_EN), the backlight level and
   whether PCM runs, `cpu-info`'s lines (the governor's time at each level), powerd's status line
-  (with `offset=` and `load=`) and five raw battery readings 200 ms apart.
+  (with `offset=` and `load=`) and five raw battery readings 200 ms apart. On SGOLD the only pin is
+  PM_CHARGE_UC, and the readings have no nominal value and no inverted code (both 0).
 
 ## Tests
 
@@ -859,7 +1013,9 @@ Debug builds only:
   emulated 3631 mV (3 %, low, never empty) and a phone's 3895 mV (76 %). A low first reading (2729,
   3211, 3600 mV) then 3800 mV raises the capacity and raises no alert, a start's sag is still
   learned, a really low battery still alerts after the window (`test_start_outlier`); a held 100 at
-  a re-plug starts from the voltage's level (`test_replug_display`); a logged session with the
+  a re-plug starts from the voltage's level (`test_replug_display`); the owner's S75 whose charge
+  ended early for 77 minutes shows about 80 to 87 % and "Charging", never falls and stays there at the
+  unplug (`test_early_end`, `test_early_end_sgold`), and a real full (`test_real_end`); a logged session with the
   camera running in the start's learning, which must fall from 51 % to within 10 points of the next
   start's 24 % (`test_owner_2026_12_19`); the diagnostic's threshold and rate limit (`test_diag`).
 - `test/host/powerd/test_powerd_off.c`: `powerd.c` itself on a simulated battery and clock: empty in a
@@ -871,19 +1027,27 @@ Debug builds only:
   emulator's battery driven through QOM on the phone's clock: an 85 mV load for 40 s in the
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89
   restart`; the level must fall, never rise, and end within 10 points of the next start's.
+- `test/host/powerd/test_powerd_charge.c`: `powerd.c`'s charging checks on real sample cycles: an ignored
+  limit is cut within 2 s, a kept one gets its 5 s a step; a sampler without samples, or one that stopped,
+  ends the current within about two minutes, and charging comes back with the readings.
 - `test/host/powerd/test_charge.c`: the stock's state machine:
   - the three paths: their steps, ceilings (the start's, only lowered later: `test_ceiling`), the
     pulse timing and full;
   - H over all cycles since the last check (`test_high_since_check`);
   - the start, the restart, the temperature window with its hysteresis and start margin, and
     system OK;
-  - FW89's stricter faults: stale readings, the guard in every state, refused writes; and
+  - readings that stop (`test_health`, `test_unread`, `test_unread_probe`);
+  - FW89's stricter faults: no temperature, the guard in every state, refused writes; and
     the PMIC's events changing nothing;
   - the timeout and its stretch when busy, USB and unsupported phones;
   - fact 15's codes and fact 48's CHARGE_CONTROL bits;
   - the supply's settle time (fact 76, `test_charger_settle`) and a logged check whose peak
     limit doesn't bind;
-  - the S66 form; the in-pulse L and limit; the level shown while charging.
+  - the S66 form; the in-pulse L and limit; the level shown while charging;
+  - the steady path (`test_steady_*`): the owner's readings of 2026-12-26, the steps, the probe with an
+    ignored program, a weak charger, odd readings and changing load, the check before its time, the 150 mA
+    that stay, the return to pulses against a run without the steady path, the restart's hold-off, every guard at every step, and whole charges on
+    two modelled batteries, warm, cold, hot, with calls, overnight and with the program ignored.
 - `test/emu/gauge_start.py` (EL71 or E71, in `scripts/check.sh` as `gauge-start`): a start at 2900
   mV set to 3800 mV after the first reading (normal start, no alert, about 55 %), a charger in and
   out within milliseconds (not reported), a charger held (reported), then a start at 2900 mV
@@ -900,6 +1064,8 @@ Debug builds only:
   and GPIO traces and compared with the stock's documented ones:
   - pulsed (code 5, GPIO 44 pulsing) and stepped (code 4, 0x83, GPIO 44 steady);
   - too hot, a fault with its error, USB refused;
+  - the steady path from the probe to full, the verdict at rest and the restart's hold-off (the
+    emulator's battery doesn't react to the current, so the probe finds a weak charger);
   - the diagnostics from `*#2427#` and from the charging screen.
 
   The S75 and S68 give the same bits and the same GPIO 44 sequence with one write instead of two.
@@ -907,8 +1073,17 @@ Debug builds only:
 - `test/ui/battery.walk` on the host (`ui.battery.<board>`): powerd's events handed to the UI; the
   countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
   when it stays.
-- `test/emu/sgold_charge.py` (S66, S65, CX70): the S66 form in the emulator's charger.
-- `test/emu/sgold_battery.py` (S66, S65, CX70): low, empty, a charger that cancels the switch-off, and
+- `tools/re/charge_compare.py FULLFLASH...`: the stock's own charging code, executed from the
+  fullflash, against `charge.c`, the pulse generator and the battery's measurement
+  (`sgold_battery.c`) on the same ADC codes and readings; it says what it doesn't run and which test
+  does. It needs Unicorn
+  (GPL-2.0), which is optional and not part of FW89. Run it on a user's
+  fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
+- `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.
+- `test/emu/sgold_restart.py` (the same phones, `--phone`): *Restart* and `fw89 restart` with the stock's
+  steps, which `tools/re/stock_restart.py` reads from the stock and compares with FW89's code; the order
+  and a SIM that fails in `test/host/platform/test_sgold_power.c`.
+- `test/emu/sgold_battery.py` (the same phones): low, empty, a charger that cancels the switch-off, and
   the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while
   `fw89 fs -p 100 fill` fills `/data`, the phone switches off in time with `/data` full, and on the
@@ -969,13 +1144,25 @@ phone was doing while the level fell. They cannot isolate component current.
 
 Send `POWERD_REQ_VIBRATE` with a `struct powerd_req`. The `id` is strength 0–100 and
 `value` is the duration in milliseconds. Zero in either field cancels the sender's pulse.
-Siemens Java also uses −1 for continuous operation until cancellation or VM exit.
-Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70). Closing the owning app
+Siemens Java also uses −1 for continuous operation until cancellation or VM exit. With
+`POWERD_VIBRATE_PATTERN` and a number in `id` the stock's pattern plays for that time, or once with
+`POWERD_VIBRATE_ONCE`; `POWERD_REQ_PATTERNS` tells which the phone offers. With `POWERD_VIBRATE_JAVA`,
+as Java sends it, the request follows
+[the stock's rules for a MIDlet](hw/vibra.md#the-same-midlet-on-both): short pulses, whole steps of
+60 ms, nothing under 60 ms or with a cable or a charger in. The reply's `value` is the motor's drive,
+0–84.
+Native apps call `fw89_app_vibrate(app, strength, ms)` (SDK 0.70; `FW89_VIBRATE_JAVA` and the drive as its
+result: 0.94). Closing the owning app
 cancels its pulse. MIDP returns false on a refused request. Samsung strengths 1–5 select
 20–100 in steps of 20 and Nokia's 0–100 argument maps to strength.
 
+**No request drives the motor harder than the stock does:** longer pulses are cut, and the motor
+rests after each, whoever asks ([the limit](hw/vibra.md#the-limit)). A second thread, `vibguard`, switches
+it off if the first one hangs, and a crash does so at once.
+
 The single active request is separate from any profile preference. There is no automatic
-key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md).
+key vibration. Each start uses [handset calibration and fresh readings](hw/vibra.md). A thread of
+its own, `vibra`, starts and stops the motor on the system tick, so powerd's work can't lengthen a pulse.
 The debug console command `fw89 powerd vibrate 100 400` requests a 400 ms pulse.
 `fw89 powerd vibrate 0 0` cancels a console pulse. See `test/emu/vibration_test.py` for
 the register and timing checks.

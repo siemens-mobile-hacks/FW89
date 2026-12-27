@@ -54,6 +54,9 @@ stock does (boot fact 46); a DSP that doesn't stop within 1 ms has its clock cut
 clock-on. It returns -EBUSY while PCM plays, a command runs or a hold is taken. powerd calls it 4 s
 after the last hold ended ([powerd.md](powerd.md)).
 
+On SGOLD the last `dsp_power_release()` stops the DSP itself, at once as its stock does, and `dsp_power_hold()`
+boots or wakes it ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md) "The DSP's clock").
+
 ## PCM output
 
 `pcm.c` drives the stock player: 640 words per block, a ring of four blocks in front of the shared
@@ -64,6 +67,10 @@ clock profiles, and 16, 22.05 and 24 kHz through the stock's profiles that conve
 the stock's audio script ([audiod.md](audiod.md#routing)). Volume has 16 steps, 1 is mute.
 
 ## Hang recovery
+
+Both families count, log and tell of a hang with the same code (`platform/dsp/hang.c`); each resets its DSP by
+its stock's steps ([hw/dsp-boot.md](hw/dsp-boot.md), [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md#restarting-the-dsp)).
+What SGOLD does otherwise is at the end of this section.
 
 **When the DSP counts as hung:**
 - 3 commands in a row unanswered (`DSP_HANG_TIMEOUTS`), over all pipes or on one of them: a slot
@@ -115,9 +122,23 @@ the shared block back to the player. The ring and the direct FIFO stay in place.
 never take this lock: after a paging block they send IDLE only when layer 1 has the only hold
 (`dsp_l1_alone()`), as the stock ([gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 69).
 
+**On SGOLD** (`platform/dsp/sgold_dsp.c`):
+
+- A command is unanswered after 20 ms and FW89 has none that the DSP refuses, so three in a row are a sign, as is an IDLE
+  that isn't taken when the last user is done.
+- The lines at the hang are `dsp: hung (timeouts): …` and `dsp: at the hang sound= midi= microphone=<frames>
+  com=<COM flags>`. The next command that starts something, or `dsp_check()`, restarts the DSP, and the
+  boot counts as done when it answers READ_DSP within 500 ms of its stream's end.
+- The player (`sgold_ima.c`) asks after 80 ms without a request and starts over with the packets it holds:
+  `dsp: no sound for <ms> ms, …: the player starts over`. The time without sound counts as empty requests.
+- The synth answers -EIO, as on SGOLD2. A recording ends with an error after 2 s without a frame
+  (`out_sgold.c`); one that starts on a hung DSP is started again after the restart.
+
 **Tests.** `test/host/platform/test_dsp.c` runs the manager, PCM and the codecs over a fake DSP: the
 hang detections, the idling and wake-up cases, no false hang with answers in between, the restart,
 the latches, a boot that fails, and PCM order across IDLE. `fw89 dsp-hang` (debug images) stops the
 DSP by writing `dint; brr` over the idle loop (boot fact 27): `test/emu/dsp_hang_test.py` plays a
 WAV, hangs the DSP and checks the restart, the rest of the track, layer 1 back on the cell and the
-log lines. The recovery has been tested in the emulator only.
+log lines. For SGOLD they are `test/host/platform/test_sgold_hang.c` and `test/emu/sgold_hang.py`, one phone for each
+DSP stream: a hang in a WAV, in a MIDI file, in a recording and before a start, with the reset's register accesses
+compared with the stock's steps. The recovery has been tested in the emulator only.

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Targets (fw89/system/target.h; doc/ui/README.md, "Targets"): what they are called, whether they
- * are there, and opening them; the pages of Settings and the main menu's places.
+ * are there, and opening them; the pages of Settings, the main menu's places and the idle screen's
+ * softkeys.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -43,12 +44,13 @@ static const struct {
         {{"sound/equalizer", "settings.equalizer", FW89_ICON_EQUALIZER, NULL, NULL}, INSTALLED},
         {{"display", "settings.display", FW89_ICON_SUN, NULL, NULL}, ALWAYS},
         {{"display/backlight", "settings.backlight", FW89_ICON_TIMER, NULL, NULL}, INSTALLED},
+        {{"display/switcher", "ui.running_apps", FW89_ICON_CARDS, NULL, NULL}, ALWAYS},
         {{"display/theme", "theme.title", FW89_ICON_IMAGES, NULL, NULL}, ALWAYS},
         {{"display/icons", "icons.title", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
+        {{"display/fonts", "fonts.title", FW89_ICON_FILE_TEXT, NULL, NULL}, ALWAYS},
         {{"display/icons/apps", "icons.apps", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"display/icons/system", "icons.system", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
         {{"display/icons/status", "icons.status", FW89_ICON_SQUARES_FOUR, NULL, NULL}, ALWAYS},
-        {{"display/menu", "mainmenu.name", FW89_ICON_LIST, "mainmenu", NULL}, ALWAYS},
         {{"time", "settings.date_time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
         {{"time/date", "settings.date", FW89_ICON_CALENDAR_BLANK, NULL, NULL}, ALWAYS},
         {{"time/time", "settings.time", FW89_ICON_CLOCK, NULL, NULL}, ALWAYS},
@@ -56,6 +58,13 @@ static const struct {
         {{"language", "settings.language", FW89_ICON_GLOBE, NULL, NULL}, ALWAYS},
         {{"language/dictionary", "t9.dictionary", FW89_ICON_BOOK_OPEN, NULL, NULL}, INSTALLED},
         {{"lock", "settings.keypad_lock", FW89_ICON_LOCK_SIMPLE, NULL, NULL}, INSTALLED},
+        {{"keys", "keys.name", FW89_ICON_KEY_PRESS, NULL, NULL}, ALWAYS},
+        {{"shortcuts", "shortcuts.name", FW89_ICON_KEYBOARD, "shortcuts", NULL}, ALWAYS},
+#if UI_HAS_GSM
+        {{"shortcuts/speed", "speeddial.name", FW89_ICON_DEVICE_MOBILE, "shortcuts", "speed"}, ALWAYS},
+#endif
+        {{"shortcuts/idle", "ui.idle_screen", FW89_ICON_CLOCK, "shortcuts", "idle"}, ALWAYS},
+        {{"shortcuts/menu", "mainmenu.name", FW89_ICON_LIST, "shortcuts", "menu"}, ALWAYS},
         {{"storage", "settings.storage", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
         {{"storage/screenshots", "settings.shots", FW89_ICON_FOLDER_SIMPLE, NULL, NULL}, ALWAYS},
         {{"processor", "settings.processor", FW89_ICON_LIGHTNING, NULL, NULL}, ALWAYS},
@@ -97,6 +106,30 @@ static const struct fw89_settings_page *page_of(const char *id, size_t len) {
 	return NULL;
 }
 
+/* What became a page of another app or moved in Settings: its old name is in the users' files. */
+static const struct {
+	const char *was, *now;
+} moved[] = {
+        {FW89_TARGET_APP "speeddial", FW89_TARGET_PAGE "shortcuts/speed"},
+        {FW89_TARGET_APP "mainmenu", FW89_TARGET_PAGE "shortcuts/menu"},
+        {FW89_TARGET_PAGE "display/menu", FW89_TARGET_PAGE "shortcuts/menu"},
+};
+
+static const char *id_now(const char *id) {
+	for (unsigned i = 0; i < sizeof(moved) / sizeof(moved[0]); i++)
+		if (!strcmp(moved[i].was, id))
+			return moved[i].now;
+	return id;
+}
+
+const struct fw89_settings_page *ui_moved_app(const char *id) {
+	char was[32];
+	snprintf(was, sizeof(was), FW89_TARGET_APP "%s", id);
+	const char *now = id_now(was);
+	const char *page = now == was ? NULL : fw89_target_is(now, FW89_TARGET_PAGE);
+	return page ? page_of(page, strlen(page)) : NULL;
+}
+
 void fw89_settings_page_where(const char *id, char *buf, size_t len) {
 	size_t used = 0;
 	buf[0] = 0;
@@ -120,7 +153,8 @@ static void copy(char *out, size_t len, const char *s) {
 }
 
 const char *fw89_app_menu_name(const struct fw89_app_def *def) {
-	return ui_tr(!strcmp(def->id, "music")   ? "ui.mediaplayer"
+	return ui_tr(!strcmp(def->id, "phonemenu") ? "ui.phone_menu"
+	             : !strcmp(def->id, "music") ? "ui.mediaplayer"
 	             : !strcmp(def->id, "files") ? "ui.explorer"
 	                                         : def->name);
 }
@@ -148,24 +182,28 @@ static void look_app(const char *id, struct fw89_target_look *out) {
 }
 
 void fw89_target_look(const struct fw89_target *t, struct fw89_target_look *out) {
-	const char *s;
+	const char *s, *id = id_now(t->id);
 	memset(out, 0, sizeof(*out));
 	out->icon = FW89_ICON_NONE;
-	if ((s = fw89_target_is(t->id, FW89_TARGET_NUMBER))) {
-		bool known = !UI_SHELL_ONLY &&
-		             fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
+	if (fw89_target_is(id, "folder:")) {
+		out->icon = FW89_ICON_FOLDER_SIMPLE;
+		out->data = true;
+	} else if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
+		bool known =
+		        !UI_SHELL_ONLY && fw89_contact_find(s, out->name, sizeof(out->name), NULL) == 1;
 		if (!known)
 			snprintf(out->name, sizeof(out->name), "%s", s);
 		out->icon = known ? FW89_ICON_USER : FW89_ICON_DEVICE_MOBILE;
 		out->data = true;
-	} else if ((s = fw89_target_is(t->id, FW89_TARGET_APP))) {
+	} else if ((s = fw89_target_is(id, FW89_TARGET_APP))) {
 		look_app(s, out);
-	} else if ((s = fw89_target_is(t->id, FW89_TARGET_JAVA))) {
+	} else if ((s = fw89_target_is(id, FW89_TARGET_JAVA))) {
 		out->app = t->id;
 		out->icon = FW89_ICON_COFFEE;
 		out->data = true;
 		out->missing = access(s, F_OK) != 0;
-	} else if ((s = fw89_target_is(t->id, FW89_TARGET_PAGE))) {
+	} else if ((s = fw89_target_is(id, FW89_TARGET_PAGE))) {
+		out->app = fw89_target_is(t->id, FW89_TARGET_APP); /* an icon pack's picture of what moved */
 		const struct fw89_settings_page *p = page_of(s, strlen(s));
 		out->icon = p ? p->icon : FW89_ICON_GEAR_SIX;
 		out->missing = !p;
@@ -185,7 +223,8 @@ bool fw89_target_app_at(unsigned index, struct fw89_target *out) {
 	const char *id = NULL;
 	for (unsigned i = 0; !id && (def = ui_image_app_at(i)); i++) {
 		bool there = def->create != ui_package_create || fw89_store_has(def->id);
-		if ((!def->menu_hidden || !strcmp(def->id, "about")) && there && index-- == 0)
+		bool listed = !def->menu_hidden || !strcmp(def->id, "about") || !strcmp(def->id, "phonemenu");
+		if (listed && there && index-- == 0)
 			id = def->id;
 	}
 	for (int i = 0; !id && !fw89_store_item(i, &it); i++)
@@ -254,23 +293,25 @@ static int open_page(const struct fw89_target *t, const char *id) {
 }
 
 int fw89_target_open(const struct fw89_target *t) {
-	const char *s;
+	if (fw89_target_is(t->id, "folder:"))
+		return ui_app_launch("shortcuts", t->id, true);
+	const char *s, *id = id_now(t->id);
 	if (!t->id[0])
 		return -EINVAL;
-	if ((s = fw89_target_is(t->id, FW89_TARGET_NUMBER))) {
+	if ((s = fw89_target_is(id, FW89_TARGET_NUMBER))) {
 		fw89_dial(s);
 		return 0;
 	}
-	if ((s = fw89_target_is(t->id, FW89_TARGET_APP)))
+	if ((s = fw89_target_is(id, FW89_TARGET_APP)))
 		return open_app(t, s);
-	if ((s = fw89_target_is(t->id, FW89_TARGET_JAVA)))
+	if ((s = fw89_target_is(id, FW89_TARGET_JAVA)))
 		return open_java(t, s);
-	if ((s = fw89_target_is(t->id, FW89_TARGET_PAGE)))
+	if ((s = fw89_target_is(id, FW89_TARGET_PAGE)))
 		return open_page(t, s);
 	return gone(t, "target.no_page");
 }
 
-/* --- The main menu's places ------------------------------------------------------------------- */
+/* --- The main menu's places and the idle screen's softkeys ------------------------------------ */
 
 bool fw89_menu_get(unsigned place, struct fw89_target *out) {
 	const char *id, *name;
@@ -313,7 +354,34 @@ int fw89_menu_swap(unsigned a, unsigned b) {
 }
 
 int fw89_menu_reset(void) {
-	return menu_store_reset();
+	return menu_store_reset(0, FW89_MENU_PLACES);
+}
+
+int fw89_softkeys_reset(void) {
+	return menu_store_reset(FW89_PLACE_SOFT_LEFT, FW89_PLACES - FW89_PLACE_SOFT_LEFT);
+}
+
+int fw89_places_reset(void) {
+	return menu_store_reset(0, FW89_PLACES);
+}
+
+void fw89_place_label(unsigned place, char *buf, size_t len) {
+	static struct fw89_target t;
+	struct fw89_target_look look;
+	buf[0] = 0;
+	if (!fw89_menu_get(place, &t))
+		return;
+	const char *app = fw89_target_is(t.id, FW89_TARGET_APP);
+	const struct fw89_app_def *def = app ? ui_image_app(app) : NULL;
+	if (def) {
+		copy(buf, len, ui_tr(def->name));
+	} else if (fw89_target_is(t.id, FW89_TARGET_JAVA) && t.name[0]) {
+		/* The idle screen is drawn every minute: no look at the card for its jar. */
+		copy(buf, len, t.name);
+	} else {
+		fw89_target_look(&t, &look);
+		copy(buf, len, look.name);
+	}
 }
 
 bool fw89_menu_has_app(const char *id) {

@@ -108,13 +108,15 @@ unsigned sdk_audio_volume_from(unsigned level);
 unsigned sdk_audio_volume_to(unsigned step);
 /* How many of the stock's tones audiod can play (AUDIOD_STOCK_TONE). */
 unsigned sdk_audio_stock_tones(void);
+/* A request to powerd and its answer, in req (ui/sdk/sdk_ui.c). 0 or -errno. */
+struct powerd_req;
+int sdk_powerd_call(uint16_t type, struct powerd_req *req);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
 /* A side key must not wait for the service to save the volume. */
 unsigned sdk_audio_volume_step(int delta);
-/* The calls' own level, 1 to SDK_CALL_VOLUME_MAX: the new one. */
-#define SDK_CALL_VOLUME_MAX 5
-unsigned sdk_audio_call_volume_step(int delta);
+/* The calls' own level: the new one, and in *levels how many this phone has. */
+unsigned sdk_audio_call_volume_step(int delta, unsigned *levels);
 int sdk_audio_call_volume_reset(void);
 /* Switches the call's loudspeaker and microphone, and gives them as they then are. 0, or a negative
    errno (-ENOTCONN: audiod knows of no call). */

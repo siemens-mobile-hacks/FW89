@@ -7,9 +7,9 @@ import json
 import textwrap
 
 from bsp import BoardError
-from overlay import (ADC_TYPES, CHIP_IDS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
+from overlay import (ADC_TYPES, CHIP_IDS, KEY_LABELS, KEY_NAMES, KP_GND, LIGHT_BOOSTS, LIGHT_INTERLOCKS, LIGHT_TORCHES, PANELS, PMIC_START_MAX,
                      ROLES)
-from r65_stock import R65_BLUEMOON, R65_CARD_BRIDGE
+from r65_stock import R65_BLUEMOON, R65_CARD_BRIDGE, R65_SIDE_KEYS
 
 FLASHMAP_FORMAT = 1
 KP_PIN_NONE = 0xFF
@@ -346,8 +346,6 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t light_rest_lows;',
         '\tconst uint8_t *light_rest_low;',
         *(['\tuint8_t light_level;     /* the stock\'s start-up PWM level */'] if diagnostic else []),
-        *(['\tbool power_off;          /* the stock\'s switch-off: POWER = 14 alone (pmic-stock-writes.md) */']
-          if diagnostic else []),
         *(['',
            '\t/* SGOLD display path (tools/boardgen/r65_display.py): the bridge (enum fw89_bridge),',
            '\t * and whether the stock starts it in 16-bit mode; the panel found at start and its size',
@@ -363,7 +361,15 @@ def board_h(image, root, *, diagnostic=False):
            '\t * phone at 16 and 32 kHz (NULL: the S66\'s) */',
            '\tuint8_t speaker_limiters;',
            '\tuint16_t speaker_level;',
-           '\tconst uint16_t (*speaker_filter)[10];'] if diagnostic else []),
+           '\tconst uint16_t (*speaker_filter)[10];',
+           '\t/* The recorder\'s way from the microphone (doc/hw/sgold-board-facts.md fact 38): register 4A,',
+           '\t * words of commands 2C and 25, the chain\'s gains (types 13, 15, 16; 0: none), its gate, and',
+           '\t * FW89\'s filter for this phone (NULL: the S66\'s) */',
+           '\tuint8_t mic_gain;',
+           '\tuint16_t mic_front[2], mic_clock, mic_levels[3], mic_gate[3];',
+           '\tconst uint16_t *mic_filter;',
+           '\t/* What the stock takes of EELITE block 0x42 for command 29: each word\'s minimum and maximum */',
+           '\tuint16_t audio_scale[4];'] if diagnostic else []),
         '',
         '\t/* SGOLD, whose boards have no regions: the stock\'s EEPROM partitions, read only, 0x20000 and',
         '\t * 0x40000 bytes; 0: not known */',
@@ -391,6 +397,10 @@ def board_h(image, root, *, diagnostic=False):
         '\t/* Keys: the role\'s key (enum fw89_key; FW89_KEY_NONE where there is none), the',
         '\t * matrix, END (the bsp\'s END_KEY, its CPU pin and key-switch level), the slider */',
         '\tuint8_t role[FW89_ROLE_COUNT];',
+        '\t/* What Settings calls a role\'s key: the string keys.key.<name> (NULL: no such key), and',
+        '\t * the roles whose key does nothing until the user gives it an action (1 << role) */',
+        '\tconst char *key_name[FW89_ROLE_COUNT];',
+        '\tuint32_t key_unset;',
         '\tuint8_t kp_outs, kp_ins, key_count;',
         '\tconst uint8_t *kp_out;',
         '\tconst uint8_t *kp_in;',
@@ -398,6 +408,10 @@ def board_h(image, root, *, diagnostic=False):
         '\tuint8_t end_key, end_gpio, end_level;',
         '\tuint8_t slider_gpios;',
         '\tconst uint8_t *slider_gpio;',
+        '\tconst uint16_t *level_mv; /* SGOLD: services/powerd/src/sgold_gauge.h, NULL for the S66\'s */',
+        '\tuint16_t slider_debounce_ms;',
+        '\tuint16_t panel_rest_ms; /* SGOLD: light off to the panel\'s reduced mode, platform/display.h */',
+        '\tbool slider; /* over the number keys; the SK65\'s switches are its keyboard\'s */',
         '',
         '\t/* Memory card detect (doc/hw/mmci.md fact 13): MMC_CD level with a card, and whether',
         '\t * the level is valid only while MMC_VCC_EN powers the card. Logging and power policy',
@@ -435,6 +449,7 @@ def board_h(image, root, *, diagnostic=False):
         '\tbool charge_enabled;',
         '\tbool charge_single_write;',
         '\tuint8_t charge_pulse_ms; /* SGOLD: the battery row\'s pulse (doc/hw/sgold-s66-charging.md) */',
+        '\tbool charge_s65_regulator; /* SGOLD: the S65\'s regulator, else the S66\'s */',
         '',
         '\t/* The flash map: erase block, map version, the data region, every region */',
         '\tuint32_t flash_block;',
@@ -488,6 +503,15 @@ def r65_descriptor(board, card=False):
              'VOLUME_DOWN': 'VOLUME_DOWN', 'CAMERA': 'CAMERA', 'PLAY_PAUSE': 'PLAY_PAUSE'}
     roles.update({d: 'NAV_' + d for d in ('CENTER', 'UP', 'DOWN', 'LEFT', 'RIGHT')})
     present = {k for k, _, _ in board.keys} | {'END_CALL'}
+    # The CX75, M75 and CF75 have the volume keys where their stock's codes say play and camera
+    # (R65_SIDE_KEYS); the SL65's Voice memo key, by its side, has no other phone's role.
+    if n in R65_SIDE_KEYS:
+        roles.update(VOLUME_UP=R65_SIDE_KEYS[n][4, 10], VOLUME_DOWN=R65_SIDE_KEYS[n][3, 10])
+        del roles['CAMERA'], roles['PLAY_PAUSE']
+    labels = {r.upper(): name for r, name in KEY_LABELS.items()}
+    if n == 'sl65':
+        roles['MUSIC'], labels['MUSIC'] = 'PTT', 'voice_memo'
+    unset = '1u << FW89_ROLE_MUSIC' if n == 'sl65' else '0'
     return [
         f'    {{.name = "{n}", .model = "{board.model}", .phone = FW89_PHONE_{n.upper()},',
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
@@ -498,23 +522,38 @@ def r65_descriptor(board, card=False):
         f'.speaker_steps = {len(board.speaker_steps)}, .speaker_gain = {n}_speaker_gain,',
         f'     .speaker_level = {board.speaker_level:#06x}, .speaker_limiters = {board.speaker_limiters},',
         *([f'     .speaker_filter = {n}_speaker_filter,'] if board.speaker_filter[0] else []),
+        f'     .mic_gain = {board.mic["gain"]}, .mic_front = {_words(board.mic["front"])}, '
+        f'.mic_clock = {board.mic["clock"]:#06x},',
+        f'     .mic_levels = {_words(board.mic["levels"])}, .mic_gate = {_words(board.mic["gate"])},',
+        *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
+        *([f'     .level_mv = {n}_level_mv,'] if board.level_mv else []),
+        *([f'     .panel_rest_ms = {board.panel_rest_ms},'] if board.panel_rest_ms else []),
+        f'     .audio_scale = {_words(board.audio_scale)},',
+        f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
+        f'     .gpio = {_gpio_words(board)},',
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .light_boost = FW89_LIGHT_BOOST_{board.light_boost.upper()}, '
-        f'.light_level = {board.light_level:#04x}, .power_off = {str(board.power_off).lower()},',
+        f'.light_level = {board.light_level:#04x},',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
-        *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
+        *(['     .slider_gpio = sk65_slider, .slider_gpios = 2, .slider_debounce_ms = 97,'] if sk65 else [
             f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
             f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
+        *([f'     .slider_gpio = {n}_slider, .slider_gpios = {len(board.slider)}, .slider = true,']
+          if board.slider else []),
         *([f'     .has_card = true, .card_cd_active_high = false, .card_mmc_only = true,',
            f'     .card_bridge = &{n}_card_bridge,'] if card else []),
         *(['     .bluetooth = FW89_BT_BLUEMOON,'] if n in R65_BLUEMOON else []),
         *([f'     .adc_battery = 1, .charge_enabled = true, .charge_single_write = true, '
-           f'.charge_pulse_ms = {board.charge_pulse_ms},'] if board.charge_pulse_ms else []),
+           f'.charge_pulse_ms = {board.charge_pulse_ms}, '
+           f'.charge_s65_regulator = {"true" if board.charge_s65 else "false"},'] if board.charge_pulse_ms else []),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),
-        '    }},',
+        '    }, .key_name = {',
+        *(f'        [FW89_ROLE_{role}] = "{labels[role]}",'
+          for role, key in roles.items() if key in present and role in labels),
+        f'    }}, .key_unset = {unset}}},',
     ]
 
 
@@ -617,12 +656,39 @@ def keypad_tables(board, p):
     return lines
 
 
+def _gpio_words(board):
+    gpio = [0] * GPIO_WORDS
+    for pin in board.gpios.values():
+        gpio[pin // 32] |= 1 << (pin % 32)
+    return '{' + ', '.join(f'0x{w:08X}u' for w in gpio) + '}'
+
+
+def _words(values):
+    return '{' + ', '.join(f'{v:#06x}' for v in values) + '}'
+
+
+def _dsp_hashes(board, p):
+    if not board.dsp['sha256']:
+        return []
+    lines = [f'static const uint8_t {p}_dsp_sha256[][32] = {{']
+    for digest in board.dsp['sha256']:
+        hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
+        lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
+                  '\t},']
+    return lines + ['};', '']
+
+
 def speaker_tables(board, p):
-    """An SGOLD board's loudspeaker: register 50 by volume step and FW89's filter, if it has one."""
-    lines = [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
+    """An SGOLD board's register 50 by volume step, FW89's filters for its sound, if it has any, and
+    its stock's DSP stream."""
+    lines = _dsp_hashes(board, p) + [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
+    if board.level_mv:
+        lines.append(_array(f'static const uint16_t {p}_level_mv[29]', [str(v) for v in board.level_mv]))
     if board.speaker_filter[0]:
         lines += [f'static const uint16_t {p}_speaker_filter[2][10] = {{',
                   *(f'\t{{{", ".join(f"{w:#06x}" for w in words)}}},' for words in board.speaker_filter), '};']
+    if board.mic_filter:
+        lines.append(_array(f'static const uint16_t {p}_mic_filter[10]', [f'{w:#06x}' for w in board.mic_filter]))
     return lines + ['']
 
 
@@ -658,13 +724,7 @@ def _board_tables(image, board, p):
         lines += textwrap.wrap(f'{{{start}}}}},', 90, initial_indent='\t\t',
                                subsequent_indent='\t\t')
     lines += ['};', '']
-    if board.dsp['sha256']:
-        lines.append(f'static const uint8_t {p}_dsp_sha256[][32] = {{')
-        for digest in board.dsp['sha256']:
-            hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
-            lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
-                      '\t},']
-        lines += ['};', '']
+    lines += _dsp_hashes(board, p)
     if board.audio['sha256']:
         lines.append(f'static const uint8_t {p}_audio_sha256[][32] = {{')
         for digest in board.audio['sha256']:
@@ -692,9 +752,6 @@ def _battery_adapt(a):
 
 
 def _descriptor(image, board, p):
-    gpio = [0] * GPIO_WORDS
-    for pin in board.gpios.values():
-        gpio[pin // 32] |= 1 << (pin % 32)
     data = _region(board, 'data')
     roles = [f'FW89_KEY_{board.roles[r]}' if board.roles[r] else 'FW89_KEY_NONE' for r in ROLES]
     dsp = board.dsp
@@ -727,8 +784,9 @@ def _descriptor(image, board, p):
         ('audio_script_hashes', str(len(board.audio['sha256']))),
         ('audio_script_sha256', f'{p}_audio_sha256' if board.audio['sha256'] else 'NULL'),
         ('audio_script_words', f'{p}_audio_words' if board.audio['sha256'] else 'NULL'),
-        ('gpio', '{' + ', '.join(f'0x{w:08X}u' for w in gpio) + '}'),
+        ('gpio', _gpio_words(board)),
         ('role', roles),
+        ('key_name', [f'"{board.key_names[r]}"' if board.key_names.get(r) else 'NULL' for r in ROLES]),
         ('kp_outs', f'sizeof({p}_kp_out)'),
         ('kp_ins', f'sizeof({p}_kp_in)'),
         ('key_count', f'sizeof({p}_keys) / sizeof({p}_keys[0])'),
@@ -740,6 +798,8 @@ def _descriptor(image, board, p):
         ('end_level', str(board.end['level'])),
         ('slider_gpios', str(len(board.slider))),
         ('slider_gpio', f'{p}_slider' if board.slider else 'NULL'),
+        ('slider_debounce_ms', str(board.slider_debounce_ms)),
+        ('slider', 'true' if board.slider else 'false'),
         ('has_card', 'true' if board.has_card else 'false'),
         ('card_cd_active_high', 'true' if board.card.get('detect') == 'high' else 'false'),
         ('card_cd_needs_power', 'true' if board.card.get('detect_needs_power') else 'false'),

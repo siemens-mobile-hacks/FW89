@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The D1094's charger registers on the SGOLD phones that charge (board charge_enabled: the S66,
- * S65 and CX70), for platform/power/charger.c: hal/pmic.h's charger calls over the S66's polled transfer
+ * The D1094's charger registers on the SGOLD phones that charge (board charge_enabled), for
+ * platform/power/charger.c: hal/pmic.h's charger calls over the S66's polled transfer
  * (hal_sgold_pmic_charger), since the generic I2C read fails there (doc/hw/pmic-stock-writes.md).
  * PM_CHARGE_UC and the interrupt are hal/src/pmic/pmic_charger.c's. doc/hw/sgold-s66-charging.md.
  */
@@ -33,10 +33,6 @@ static int reg_write(uint8_t reg, uint8_t value) {
 	return hal_sgold_pmic_charger(reg, &value, false) ? 0 : -EIO;
 }
 
-int hal_pmic_read(uint8_t reg, uint8_t *value) {
-	return reg_read(reg, value);
-}
-
 int hal_pmic_init(void) {
 	if (!fw89_board()->charge_enabled)
 		return -ENODEV;
@@ -55,6 +51,10 @@ int hal_pmic_init(void) {
 
 uint8_t hal_pmic_id(void) {
 	return id;
+}
+
+int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	return hal_sgold_pmic_read(reg, value) ? 0 : -EIO;
 }
 
 int hal_pmic_irq_masks_init(void) {

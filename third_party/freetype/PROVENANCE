@@ -1,0 +1,10 @@
+FreeType 2.14.1, under the FreeType License (docs/FTL.TXT)
+https://download.savannah.gnu.org/releases/freetype/freetype-2.14.1.tar.xz
+SHA256 32427e8c471ac095853212a37aef816c60b42052d4d9e48230bab3bdf2936ccc
+Only the files needed by the modules in ui/ui.cmake are shipped.
+config/ftmodule.h registers only truetype, sfnt and smooth.
+config/ftoption.h disables environment properties, compressed streams, PostScript names,
+Adobe glyph list, Mac formats, incremental loading, SVG, bitmap strikes, color layers,
+bytecode, subpixel hinting, GX variation processing and BDF metadata.
+The smooth renderer's stack pool is reduced to 4096 bytes for the 16 KiB UI stack.
+src/truetype/ttgload.c caps composite nesting at six levels to bound stack use.

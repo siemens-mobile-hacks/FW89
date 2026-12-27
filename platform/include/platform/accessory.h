@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The accessory connector (doc/hw/accessory.md): what is plugged in, from the levels of its
- * lines. FW89 polls them; the stock uses CAPCOM interrupts (facts 9, 10).
+ * lines. The callers poll; plugging and unplugging also interrupt, because the UART has to give up
+ * AC_TX and AC_RX while a headset is in, as in the stocks (facts 14-16).
  *
  * Some codes have lines that follow AC_TX, which the console UART owns; they are matched with
  * AC_TX's level as read. Codes are the emulator's board model and the stock's own table
@@ -24,8 +25,11 @@ enum accessory_kind {
 #define ACCESSORY_DCD 0x8u
 #define ACCESSORY_TX  0x10u
 
-/* Sets AC_CTS, AC_RTS and AC_DCD as GPIO inputs (FW89 doesn't use them otherwise). */
+/* Sets AC_CTS, AC_RTS and AC_DCD as inputs and starts to follow what is plugged in. */
 void accessory_init(void);
+/* Debug images' tests type at the console with a headset in: from now on it keeps AC_TX and AC_RX. SGOLD2
+ * only. */
+void accessory_keep_uart(void);
 /* The line levels, ACCESSORY_* bits. */
 uint32_t accessory_lines(void);
 enum accessory_kind accessory_detect(void);
@@ -50,6 +54,10 @@ enum accessory_headset_type {
 	ACCESSORY_MUSIC_CABLE,
 };
 enum accessory_headset_type accessory_headset_type(void);
+
+/* Whether the stock would keep the motor off for what is plugged in: a charger, a cable or another
+   accessory it knows, but no headset (doc/hw/vibra.md, "Accessory lock"). */
+bool accessory_vibra_locked(void);
 
 /* Whether an accessory that talks on the UART is plugged in: the data cable, the USB cable, the
    boot box, or an unknown one that holds AC_RX high as an idle transmitter does. The SCCU sleep

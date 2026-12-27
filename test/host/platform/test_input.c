@@ -228,9 +228,11 @@ static void test_slider(void) {
 	EXPECT(&c, INPUT_SLIDER, FW89_KEY_NONE, MS(2), 0x0);
 	EXPECT(&c, INPUT_SLIDER, FW89_KEY_NONE, MS(3), 0x3);
 	EXPECT_NONE(&c);
-	/* doc/hw/keypad.md fact 15: pin 99 (bit 0) low and pin 39 (bit 1) high. */
-	CHECK(input_slider_closed(0x2));
-	CHECK(!input_slider_closed(0x1) && !input_slider_closed(0x3) && !input_slider_closed(0x0));
+	/* doc/hw/keypad.md facts 15 and 21; doc/hw/sl65-slider.md fact 7. */
+	CHECK_INT(input_slider_position(0x0), INPUT_SLIDER_UNKNOWN);
+	CHECK_INT(input_slider_position(0x1), INPUT_SLIDER_OPEN);
+	CHECK_INT(input_slider_position(0x2), INPUT_SLIDER_CLOSED);
+	CHECK_INT(input_slider_position(0x3), INPUT_SLIDER_BETWEEN);
 }
 
 static void test_roles_and_names(void) {

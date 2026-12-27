@@ -71,48 +71,33 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
   options); the centre key does the main action, shown as an icon in the middle of the softkey
   bar; right is *Back* or *Cancel*. In text input the right softkey is *Clear* while there is
   text (see the editor below).
-- **END (D20):**
+- **END (D20, D213)** does what [Settings → Keys](#keys) says, by default:
   - Short press: the idle screen, from any app or screen. Nothing is closed or backed out: every
     running app stays on the screen it was on, and the main menu and the dialler (its number
     dropped) close. With a dialog, options sheet or progress open, it is cancelled first (a copy
-    in progress stops). In a call END rejects or hangs up ([Calls](#calls)). On the idle screen it
-    opens the END menu (`power-menu`). In the switcher it does nothing.
-  - Long press: back one screen, like the right softkey (Cancel in dialogs, close in options
-    sheets; in the editor back without saving). In the switcher it closes the switcher. In a call
-    the call stays in front, with the idle screen behind it for when the call ends.
-  - Long press on the idle screen, locked or not: the screen off, as the backlight timeout does;
-    the keypad lock stays as it was. Elsewhere while the keypad is locked it does nothing. When the
-    phone is off, a long press switches it on.
+    in progress stops). On the idle screen it opens the Phone menu (`power-menu`), and closes it
+    again. On the E71 and the SK65, which have no key for the switcher, it opens the switcher, on
+    the idle screen too, and a second press goes to the idle screen.
+  - Held: back one screen, like the right softkey (Cancel in dialogs, close in options sheets; in the
+    editor back without saving).
+- **END, whatever it is set to:** in a call it rejects or hangs up ([Calls](#calls)), and held it goes
+  to the idle screen behind the call. In the switcher a short press goes to the idle screen, held it
+  closes the switcher. Held on the idle screen it switches the phone off, and held on a phone that is
+  off it switches it on. While the keypad is locked, holding it does nothing.
 - **No `C` key:** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
-- **Role keys** are set per phone in `boards/<board>.toml`:
-
-  | Role | EL71 | E71 | S75 | S68 |
-  |---|---|---|---|---|
-  | App switcher | DIRECT LINE | MUSIC key | BROWSER | side CAMERA key |
-  | Play/pause | front play/pause key [2,6] | PLAY_PAUSE | PLAY_PAUSE | PTT |
-  | Music | side push-to-talk key [2,10] | – | MUSIC | – |
-- **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
-  play/pause and the wired headset's button (short: play/pause, hold: next track; in a call either
-  answers or ends it, and answers a second one that waits). Outside the player a toast confirms
-  play/pause. The music key opens Now playing in the Music app and goes back on the second press. The
-  camera key opens Camera. **Send** opens the dialler on the idle
-  screen and answers an incoming call ([Calls](#calls)).
-- **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
-  when set, it locks only on the idle screen, under a notice too, never in an app, a call, an alarm
-  or a dialog with a question, but then once the idle screen is back without a key). While locked,
-  any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
-  fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
-  unlocks, whatever locked it, and lights the screen; locking this way goes to the idle screen and
-  leaves apps, their dialogs, playback and calls running, and the screen goes dark after 3 s, or at
-  once if the keypad was locked already. A call or a ringing alarm stays in front and rings on.
-  A dialog that waits for an answer (an error, the SIM PIN, a battery warning) shows the padlock in
-  place of its softkeys while the keypad is locked and takes its keys once it is unlocked; an alarm
-  and a call take theirs locked too.
+- **The other keys that work on every screen** (the switcher's, music, play/pause, camera and volume keys)
+  do what [Settings → Keys](#keys) says. Which of them a phone has, and their names, are in
+  `boards/<board>.toml` and boardgen's SGOLD tables ([hw/keypad.md](../hw/keypad.md#the-keys-names)).
+- **The wired headset's button** plays and pauses, also while the keypad is locked; held it is the next
+  track. In a call either answers or ends it, and answers a second one that waits. **Send** opens the
+  calls on the idle screen and answers an incoming call ([Calls](#calls)).
+- **Keypad lock:** hold `#` on the idle screen, or the automatic lock, or closing the slider; see
+  [Keypad lock](#keypad-lock).
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and a
   position counter (`3/10`) in the header when the list is longer than the screen. Rows of an open list
   that show the time follow each minute, keeping the focus and the scroll place. Digits 1–9 open
-  rows directly in Library, Settings, Developer, Other, Speed dial and Main menu. A row may lead with a picture
+  rows directly in Library, Settings, Developer, Other and Shortcuts with its pages. A row may lead with a picture
   instead of an icon (`fw89_row.image`: a game's icon in Apps): fitted to the cover thumb's square
   (22/36 px; 18/30 px in a one-line row, `FW89_SIZE_ROW_IMAGE`) on a raised tile, a picture up to half that size grown by whole pixels; the rows
   without one keep their icon centred in the same square (`FW89_ROW_IMAGE`), so the text lines up.
@@ -132,8 +117,8 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **Errors:** a failure the user has to know of is a dialog titled *Error* over every screen
   (`fw89_error`, `ui_error_show`; `ui/chrome/layer.c`; path `+error`), which stays until **OK**, the
   right softkey or centre. A text longer than the screen scrolls with Up/Down.
-  - The other keys do nothing, but for volume, play/pause and END: END closes it and goes to the
-    idle screen, held it only closes it. The keypad still locks, and the error waits behind the
+  - The other keys do nothing, but for those set to volume or playback, and END: END closes it and, if
+    it is set to that, goes to the idle screen; held it only closes it. The keypad still locks, and the error waits behind the
     lock.
   - Up to four errors and eight notices (the same dialog for what isn't a failure) wait their turn,
     oldest first; one more is a toast. The same text again is one error.
@@ -144,6 +129,54 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
     that can't play in the background, digits or letters over a limit, T9 without a match, a page
     number out of range, a picture that can't be sharpened or shows its preview, a message that
     can't be marked as read.
+
+## Keypad lock
+
+**Locking.** Hold `#` on the idle screen. The automatic lock comes after the set time (off by default);
+it locks only on the idle screen, under a notice too, never in an app, a call, an alarm or a dialog with a
+question, but then once the idle screen is back without a key. On the EL71 and the SL65 closing the slider
+locks as *Settings, Keypad lock, When closing the slider* says:
+
+| Setting | Closing the slider |
+|---|---|
+| Do nothing | changes nothing: the screen, its light and the app stay. An unlocked keypad stays unlocked, a locked one locked |
+| Lock on the idle screen (default; on small screens *Lock if idle*) | locks if the user has nothing open, else as *Do nothing* |
+| Always lock | locks from any screen and goes to the idle screen. Apps, their dialogs, playback, the Voice recorder and a call go on; filming ends and the video is kept, as whenever Camera leaves the screen |
+
+At each setting the keypad's light goes off and stays off until the slider opens. When closing locks, the
+screen goes dark after 3 s, or at once if the keypad was locked already; not during a call. The SK65 has no
+such setting: turning its keyboard in always locks, and `#` stays in reach.
+
+The idle screen counts as such when no app, menu, switcher, dialler, file offer or options sheet (the Phone
+menu too) is in front. What comes by itself doesn't count, only what is behind it does: a call, a ringing
+alarm, a battery warning, the SIM's PIN, an error, a toast. Nor do apps in the background, whether they
+play or record. A call and a ringing alarm stay in front and go on.
+
+**While locked** every key of the phone is stopped, the media keys too, and shows how to unlock. In the
+dark the first press only lights the screen; END also acts. These pass:
+
+| Key | When |
+|---|---|
+| every key | an alarm rings |
+| every key but a held END | the call screen is in front: the call is answered, ended, and its volume set |
+| the volume keys | a call rings or goes on |
+
+All keys pass one check before they can do anything (`lock_key()` in `ui/appmgr/appmgr.c`; the rules
+are in `ui/appmgr/lock.c`). What [Settings → Keys](#keys) sets comes after it: on a locked phone none of it
+runs.
+
+**Unlocking,** as the stock ([hw/keypad.md](../hw/keypad.md) facts 21, 22, 24):
+
+- Holding `#`. The card says "Hold # to unlock"; its bar fills while `#` is down.
+- Opening the slider, whatever locked the keypad. It lights the screen. Half-way it only lights it.
+- With the slider closed, over the `#` key, the card says "Press END or open the slider" for 4 s. A short
+  END asks "Press OK to unlock" for 3 s, with *OK* on the left softkey, which unlocks. The centre key and
+  the right softkey close the question.
+
+When the slider moves the card changes to the way that works there. A call or an alarm that comes takes it
+away. A dialog that waits for an answer (an
+error, the SIM PIN, a battery warning) shows the padlock in place of its softkeys while the keypad is
+locked and takes its keys once it is unlocked.
 
 ## Running apps and the switcher
 
@@ -161,35 +194,81 @@ The idle screen and the main menu are not apps.
 - **Back from what another app opened** returns to that app, also when the opened app was already
   running and shows the file on a screen it had: a picture opened in Gallery returns to Gallery.
   Bringing the opened app to the front from the menu or the switcher ends that.
-- **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter. Each
-  running app is a card with a live thumbnail of its current screen (half size on the S75, 0.55 on
-  the EL71), and so is the idle screen ("Idle screen", the clock icon; with the main menu and the
-  dialler), whose thumbnail is the idle screen as it was last shown. Cards are in a row, most recent
-  first (the one in front first), with the neighbours peeking in at the sides. Below the focused
-  card are the app's icon and name, and its current screen ("Now playing ·
-  <title>", a folder name, "Display"). An app may name itself there while it runs
-  (`fw89_app_set_label`): Java shows the running MIDlet's name.
-- **It opens on the second card** (as XTask): the app or idle screen used before the one in front,
+- **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
+  running apps and the idle screen ("Idle screen", the clock icon; with the main menu and the dialler),
+  most recent first (the one in front first). Its look is a setting (Settings → Display → Running
+  apps):
+  - **Cards,** the default on the 240 × 320 screens: each is a thumbnail of the app's screen, or of the
+    idle screen as it was last shown, with the neighbours peeking in at the sides. Below the card in
+    focus are the app's icon and name and, on the large screens, where it is ("Now playing · <title>", a
+    folder name, "Display"). An icon for every one follows, with the digit that leads to it, as many as
+    fit around the one in focus.
+  - **List,** the default on the smaller screens: a row each with its digit, icon, name and where it
+    is; on the square screens that is beside the name, if both fit whole.
+  - Where the app is isn't said when it is the app's own name.
+  - Music has a green mark while it plays: a dot on its icon among the cards, the play icon in the list.
+  - An app may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
+    name.
+- **It opens on the second one** (as XTask): the app or idle screen used before the one in front,
   so pressing the switcher key twice swaps between two. On the idle screen that is the most recent
   app.
 - **Switcher keys:**
-  - Left/Right (or Up/Down): choose.
+  - Left/Right (or Up/Down): choose. 1–9: to the one with that digit.
   - Centre, or the switcher key again: switch (to the idle screen on its card).
-  - Left softkey *Idle*: to the idle screen; the apps keep running.
-  - `#`: close the focused app; closing Music stops playback, and the queue is kept. The idle
-    screen's card can't be closed (`#` does nothing there). A line with `#` boxed, as in the
-    editor's key hints, says "to stop" (on the S75 in place of the app's current screen); the
-    idle screen's card has none.
-  - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed. The
-    hint line has `*` boxed and "screenshot" ("снимок") after the `#` hint, on every card and under
-    "No apps running" (on the compact screens with the narrow gap, so both fit 132 px); the SGOLD
-    shell, without screenshots, has none.
-  - Right softkey, or END held: back. A short END does nothing.
+  - Left softkey *Idle*, or END: to the idle screen; the apps keep running.
+  - `#`: close the app in focus; closing Music stops playback, and the queue is kept. The idle
+    screen can't be closed (`#` does nothing there), nor can an app that is pinned meanwhile. Held:
+    close all but the one in focus, after a question that names them.
+  - `*`: a screenshot of the screen the switcher was opened over, saved and the switcher closed.
+  - A line above the softkeys says both, "Kill" after a boxed `#` and "Screenshot" after a boxed `*`. The
+    first is left out where `#` does nothing, the second in the SGOLD shell, without screenshots.
+  - Right softkey, or END held: back. Over the question a held END closes only the question.
   - With no app running, it shows "No apps running" (no lone idle card).
-  - The switcher key does nothing while the progress of installing, updating or removing packages is
-    on the screen.
-- **Thumbnails** are snapshots taken when an app leaves the foreground, scaled to 66×88 (S75) or
-  132×176 (EL71) RGB565: 11.6 KB or 46 KB per app, and one more for the idle screen.
+  - It doesn't open while the progress of installing, updating or removing packages is on the screen.
+- **Thumbnails** are snapshots taken when an app leaves the foreground, in RGB565: 108 × 144 on the
+  240 × 320 screens, 53 × 70 on the 132 × 176 ones and 36 × 36 on the square ones; 30.4, 7.2 or 2.5 KB per
+  app, and one more for the idle screen.
+
+### Keys
+
+Settings → Keys (`apps/settings/keys.c`; `ui/appmgr/keys.c`, D213) has what each key that works on every
+screen does when it is pressed and when it is held.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `keys` | The phone's keys, each with what a press and a hold does ("Nothing" dimmed), the softkeys with a hold only, then *Reset to defaults*, which asks first | centre |
+| `key` | Press and Hold of one key; below END's what can't be changed, below a softkey's that a press does what the screen shows | centre |
+| `key-action` | The actions, the one in use marked. *Open app*, *Open Setting* and *Call number* open that part of the picker of [targets](#targets); the key then shows the name of what was chosen | centre |
+
+| Action | What it does |
+|---|---|
+| Open switcher | Opens the switcher; in it, switches to the one in focus |
+| Idle screen, then Phone menu | The idle screen; on it, opens or closes the Phone menu |
+| Idle screen | The idle screen |
+| Back | As END held does by default; on the idle screen nothing |
+| Stop current app | Closes the app in front and shows the one used before it, or the idle screen without one. Not a pinned one, nor in the switcher; on the idle screen nothing |
+| Screen off | As the backlight's timeout does |
+| Back, then screen off | Back; on the idle screen, Screen off |
+| Lock keypad | The idle screen, locked, dark after 3 s |
+| Now playing | Opens it in Music; there, back |
+| Play/pause, Next track, Previous track | Playback; with a video in front Play/pause is the video's. Play/pause does nothing in a call; outside Music a toast confirms it |
+| Volume up, Volume down | The volume, with its overlay |
+| Open Camera | Opens Camera; in it, the shutter. Not on phones without a camera app |
+| Open app, Open Setting, Call number | What was chosen; no Call number on the SGOLD phones |
+| Nothing | Nothing |
+
+- **Defaults.** END: [above](#conventions). The switcher's key: Open switcher, held Stop current app. The
+  other keys do what their names say, Voice memo opens Now playing (Play/pause on the S68, nothing on the
+  SL65), and none of them has a hold; neither have the softkeys.
+- **A key with a hold** acts on its release, or after 0.7 s held; without one, at once.
+- **Volume** actions repeat while the key is held.
+- **Softkeys.** The press always does what the screen shows. With a hold set it comes on the release,
+  in Java programs too, which then never see that key held. The softkeys of a call, an error, a system
+  dialog and the locked keypad have no hold.
+- **In a call** the volume keys set its volume, and END and Send are the call's, whatever is set.
+- **On a dark screen** the first press only lights it, but for END and keys set to volume or playback.
+- The changed ones only are in `keys.layout` beside the [main menu's file](#main-menu), in its format.
+  Settings → Reset settings brings the defaults back too.
 
 ### XTask
 
@@ -199,7 +278,7 @@ has a licence file or header, so FW89 takes their behaviour only, never their co
 
 | | XTask | XTask3 | XTask4 | FW89 |
 |---|---|---|---|---|
-| Opens with | INTERNET (NSG), POC (ELKA), Enter held (SGOLD) (`main.c`) | "Activation key", short press: 0x11, 0x15 (ELKA), 99 (SGOLD) (`config_data.c`) | the same, RED on ELKA (`config.c`) | BROWSER / DIRECT LINE |
+| Opens with | INTERNET (NSG), POC (ELKA), Enter held (SGOLD) (`main.c`) | "Activation key", short press: 0x11, 0x15 (ELKA), 99 (SGOLD) (`config_data.c`) | the same, RED on ELKA (`config.c`) | its key ([Keys](#keys)); END on the E71 and SK65 |
 | Order | most recent first; the queue walked bottom-up, each prepended (`gui.c` `GetNumberOfDialogs`) | the same, daemons last (`gui.c`) | the same (`dialogs.c` `BuildDialogList`) | most recent first |
 | Idle screen | always an entry, "IDLE Screen" | "Show IDLE screen", on | "Show IDLE", on | a card, "Idle screen" |
 | Cursor at opening | the second entry (`gui.c` `CreateMenu(..., 1, ...)`) | the second, if there are two | the second, if there are two (`ui/ui.c` `UI_Create`) | the second card |
@@ -207,12 +286,12 @@ has a licence file or header, so FW89 takes their behaviour only, never their co
 | Centre / right softkey | switch / back | the same | the same (`ui/ui.c` `OnKey`) | the same |
 | Left softkey | "Idle" | "Idle" | "Options": Show IDLE, Close CSM, Close all, Exit (`ui/menu_options.c`) | "Idle" |
 | Close a task | `#` (not the idle entry) | `#` or Left | `#` or Left (`csm_utils.c` `CSM_Close`) | `#` (not the idle card) |
-| Other keys | 0 bookmarks, 1–9 start one | the same; `*` shows the daemons | the same | – |
+| Other keys | 0 bookmarks, 1–9 start one | the same; `*` shows the daemons | the same | 1–9 to that card, `#` held closes the others |
 | Red key mode (NSG) | "Hide all tasks" by default; As in FW, Classic (red = right softkey) | the same | "As in FW" by default | as "Hide all tasks" |
 | Red short, outside the list | the idle screen to the top, tasks kept (`main.c` `my_keyhook`) | the same | the same, when chosen | the idle screen |
 | Red held, outside the list | the firmware's own red press: back or close of the screen | the same | the same | back one screen |
-| Red on idle, in a call | the firmware's | the same | the same | END menu, screen off; the call's |
-| Red inside the list | short: nothing; held: the firmware's, closes the list | the same | the same | the same |
+| Red on idle, in a call | the firmware's | the same | the same | Phone menu, switches off; the call's |
+| Red inside the list | short: nothing; held: the firmware's, closes the list | the same | the same | short: the idle screen; held: closes the list |
 | While locked | doesn't open | opens ("Enable if keyboard locked", on) | doesn't open | doesn't open |
 
 ## Screens
@@ -225,9 +304,13 @@ screen adds to the conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with FW89's version and commit below it on the theme background. A trailing `+` after the short Git hash marks changes to tracked files at build time. See [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the END menu (`power-menu`). Hold END: the screen off. Send: the [dialled calls](#call-lists) |
+| `idle` | Status bar (no clock; the network's name instead), the SIM's provider below it when the SIM or a foreign network calls for it ([names](../gsm.md)), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons; only the queue's song counts as playing, not a MIDlet's sound), softkeys with the names of what they open (Music and Files by default, Music and Phone on the E71 and the SK65) and the menu icon between them | Centre: main menu. The softkeys: their targets, set in [Shortcuts](#shortcuts), an app resumed where you left it (Music: Now playing when it starts, Library when nothing is queued); one without a target has no name and does nothing. Up leaves playback unchanged. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold `*`: all ringtones off or on ([Sound profiles](#sound-profiles)). END: the Phone menu (`power-menu`). Hold END: the phone switches off. Send: the [dialled calls](#call-lists) |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
+
+When there is no song in the queue, **Main menu → Options → Idle widget** selects the
+player, the next alarm, the next reminder time, a pinned note or the number of missed
+calls and organizer alerts waiting for acknowledgement. A locked keypad hides the note.
 
 ### Main menu
 
@@ -255,26 +338,29 @@ the SGOLD phones) is empty.
   tile is moved it follows the cursor, the title says so, and Centre or a key makes the two places
   change their targets; Cancel leaves everything as it was. On an empty place the key only selects
   it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
-  places is in Settings → Display → Main menu (`apps/mainmenu`, screen `layout`), with *Change*,
-  *Remove* and *Reset menu*.
+  places is in Settings → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
+  menu*.
 - **Other** has everything of the image that the menu doesn't show, About first, then by name in the
   interface's language. An app taken out of the menu is there again (a toast says so), one put into
   the menu leaves it. *Enter PIN* or *Enter PUK* is above About while the SIM waits for it, and the
   SIM menu is listed when the SIM has one. A new app of the image needs no entry of its own
   (`collect_other`, `ui/appmgr/appmgr.c`). Installed packages and Java programs that the image has
   no place for are listed in Apps, whether they are in the menu or not.
-- **Storage:** `/data/fw89var/apps/mainmenu.layout` holds only the places the user changed, so a new
-  default reaches the others with an update. It is checked and replaced whole: a damaged file gives
-  the defaults. Settings → Reset settings resets the menu too.
+- **Storage:** `/data/fw89var/apps/mainmenu.layout` holds only the places the user changed, the idle
+  screen's softkeys as places 12 and 13 with them, so a new default reaches the others with an update.
+  It is checked and replaced whole: a damaged file gives the defaults. *Reset menu* and *Reset
+  softkeys* leave each other's places alone; Settings → Reset settings resets both.
 
 Developer contains Cell monitor, then System log: the newest lines of the system log's RAM ring
 (`fw89_system_log()`) in the log font (`fw89_textview_log()`: 10/12 px on the 240 × 320 screens, 5 ×
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
-is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100
-and one of 3 s ([../powerd.md](../powerd.md#vibration)); leaving the page stops the motor, and a
-refused pulse shows its error number. Exit log lists the phone's turn-offs and crashes, newest
-first, the stock's own included (`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
+is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100,
+one of 3 s, short ones of 20, 50 and 100 ms, a MIDlet's of 100 and 500 ms, and the stock's own test
+([../powerd.md](../powerd.md#vibration)). A row played shows the motor's drive of 84; leaving the page
+stops the motor, and a refused pulse shows its error number. Exit log lists the phone's crashes and
+faulty turn-offs, newest first, the stock's own included, ordinary turn-offs not
+(`fw89_exit_log()`, [../logs.md](../logs.md#where-a-panic-writes)),
 a record a line (`FW89_ROW_DENSE`: 11 rows on the 240 × 320 screens): the time and a few words,
 with the power icon for a turn-off and the warning icon for a crash. On the 132 × 176 screens the
 days are captions above their records, so a row has only the time of day. A record opens as a dense
@@ -282,11 +368,34 @@ page in the log font (`fw89_textview_dense()`): its text, number, code, time and
 crash the registers, and from FW89 the report: its part records joined, the last log lines and the
 dump. `apps/developer/dense.c` makes the report fit: no empty lines, the seconds up instead of each
 line's stamp, registers and the stack four words a line (two on the narrow screens), and `*` for
-stack lines equal to the one above. Goldens `developer-*` (`test/ui/developer.walk`). File viewers
+stack lines equal to the one above.
+
+SIM card is one dense page with headings (`FW89_TEXT_HEADING`): a line that says how it is going
+(*Works without errors*, *Errors: 3. All repeated successfully*, *The card stopped answering at
+21:14*, *The card waits for the PIN*), then the card: first how many contacts and messages it holds
+of how many places (*Contacts: 87 of 250*, *Messages: 12 of 30, unread 2*) and the same of its own,
+service, last dialled and fixed numbers where it has those files, then its numbers and services. A
+list that can't be read says why (*not readable: PIN not entered*), one that is being read how far
+it is, and the page follows by itself. After that PIN and locks,
+the last failures with their time, the communication's counters, the answers other than success, the
+networks and the line. A line stands only for what is known. The page has the phone's local time,
+the file and the console the system log's UTC with the uptime. What each value means and where it
+comes from: [SIM information](../gsm.md#sim-information). Opened, it has
+only those files read that nobody has read since the switch-on. Options: *Read again*,
+*Save to a file* and *Save with numbers*, into `sim-<date>-<time>.txt` beside the logs. The first
+file has only the first digits of the ICCID and the IMSI. `fw89 sim info` (or `fw89 developer sim`)
+prints the page without either, since what an app prints goes into the system log. While GSM is
+off the page says that its values are from before.
+
+Crash now, behind a question, writes to an unmapped address: a real CPU fault, for trying the exit log,
+the crash sound and the switch-off on a phone, release images included
+([../logs.md](../logs.md#crashes)).
+
+Goldens of all these pages `developer-*` (`test/ui/developer.walk`). File viewers
 open from Files.
 
-The walks of the menu, Other, the picker and speed dial are `test/ui/menu.walk` (goldens `menu-*`)
-and `test/emu/menu.walk`.
+The walks of the menu, Other, the picker, speed dial and the softkeys are `test/ui/menu.walk` (goldens
+`menu-*`), `test/ui/shortcuts.walk` (`shortcuts-*`) and `test/emu/menu.walk`.
 
 The Camera's viewfinder, keys and layouts are in [../camera.md](../camera.md#the-screen). Its left
 softkey opens *Photo settings* (Resolution, Quality, File format, Exposure, Flash where the phone has
@@ -302,10 +411,18 @@ The S68 has no camera and leaves this position empty. On the S75, EL71 and E71 a
 records in its Exif the phone ("Siemens EL71"), FW89's version and when it was taken, in the
 phone's time zone; a BMP records nothing.
 
+**Other → Search** or **Options → Search** lists applications and Settings pages together.
+Type the digits of a word as in Contacts. Clear removes one digit. Centre opens the result.
+
+**Options → New folder** assigns a named folder to the selected place. Open it and choose
+**Add shortcut** to use the existing target picker. The left softkey removes the selected
+shortcut. A folder holds up to twelve shortcuts and moves with its tile. Folders cannot
+contain other folders. Removing the tile leaves the original apps installed.
+
 ### Targets
 
-What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
-`ui/appmgr/target.c`). The picker (`apps/mainmenu/pick.c`) is the same for both:
+What a place of the main menu, a softkey of the idle screen or a speed dial key opens
+(`fw89/system/target.h`, `ui/appmgr/target.c`). The picker (`apps/shortcuts/pick.c`) is the same for all:
 
 | Id | Screen | Keys |
 |---|---|---|
@@ -314,13 +431,16 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
 
 - **Names, not positions:** a target is saved as `tel:NUMBER`, `app:ID`, `java:PATH` or `set:PAGE`,
   with the name it had, so a restart or an update of the app changes nothing. The page ids are in
-  `pages` (`ui/appmgr/target.c`) and never get another meaning.
+  `pages` (`ui/appmgr/target.c`) and never get another meaning. What moves keeps its old name as well
+  (`moved`): `app:speeddial` and `set:display/menu` open their pages of Shortcuts.
 - **The list opens at once:** the Java programs come from the cached list that Apps shows too
   (`fw89/system/jars.h`). When it changes, the rows follow and the focus stays on its row. Two
   programs of one title have their files' names. They have the Java icon, not their own.
-- **A Java program's own icon** is on its place in the main menu, its speed dial key and in
-  Settings, Main menu. A thread reads it from the jar when one of them is first shown, and until
-  then the Java icon is there (`ui/theme/java_icons.c`). A jar without an icon keeps that one.
+- **A Java program's own icon** is on its place in the main menu and in the pages of Shortcuts
+  (`ui/theme/java_icons.c`), from the first frame if it is one of the
+  [kept icons](../java.md#the-icons-are-kept). Else a thread reads it from the jar, and until then the
+  Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
+  their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
   settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
@@ -331,10 +451,33 @@ What a place of the main menu or a speed dial key opens (`fw89/system/target.h`,
 ### Flashlight
 
 On EL71 and S75, choose **Other → Flashlight** to toggle the steady light.
-To assign it to a menu tile or a speed dial key, choose **App → Flashlight** in
-the picker. Both use `app:flashlight`. Assigning it leaves the light unchanged.
+To assign it to a menu tile, a softkey or a speed dial key, choose **App → Flashlight** in
+the picker. All use `app:flashlight`. Assigning it leaves the light unchanged.
 Launching it toggles the light without opening a screen. The same battery checks
-apply as for [the END menu](../powerd.md). Like other apps, it leaves Other while pinned.
+apply as for [the Phone menu](../powerd.md). Like other apps, it leaves Other while pinned.
+
+### Phone menu
+
+The sheet of END on the idle screen (`power-menu`) is a target too, **App → Phone menu**
+(`app:phonemenu`): it goes to the idle screen and opens there. A softkey calls it *Phone*.
+
+### Shortcuts
+
+Settings → Shortcuts (`apps/shortcuts`) has what the keys open. The list row shows the softkeys' names.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `shortcuts` | Speed dial, Idle screen, Main menu (no Speed dial on the SGOLD phones) | centre or the digit |
+| `speed` | The keys 1 to 9 with what they open ([below](#speed-dial)) | centre or the digit |
+| `idle` | Left softkey and Right softkey, each with the icon and name of its target | Centre or the digit: the picker of [targets](#targets), without phone numbers. Options (left softkey): *Change* (*Assign* for an empty one), *Remove*, *Reset softkeys*, which asks first and brings the defaults back: Music and Files, on the E71 and the SK65 Music and the [Phone menu](#phone-menu) |
+| `layout` | The places of the [main menu](#main-menu) but `*` | as `idle`, with *Reset menu* |
+
+- **On the idle screen** a softkey has its target's name in the interface's language, an app of the
+  image its short one (*Music*, not *Mediaplayer*). Both have the same width beside the menu icon,
+  52 pixels on the 132-pixel screens; a longer name ends in dots.
+- **A target that is gone** stays there under its name, and pressing the softkey says what is wrong,
+  as for the menu's places.
+- The keypad lock, a call, a missed one and the other dialogs have softkeys of their own meanwhile.
 
 ### Speed dial
 
@@ -348,7 +491,7 @@ opens the picker if it has none.
 A digit of an app or a page stays typed there, as the dialler is for numbers, and a toast says
 where it works. A long press after another digit leaves the typed number alone.
 
-Other → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
+Settings → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
 number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits with an optional
 leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
 `/data/fw89var/apps/speeddial.N`; a number is stored in a form older firmware reads too, any other
@@ -417,6 +560,11 @@ one. The walk is `test/ui/contacts.walk` (goldens `contacts-*`).
 - Without Messages in the image (the SGOLD phones) there is no *Call* and no *Send message*.
 - Contacts on the SIM card are not read.
 
+In contact details **Options → Choose photo** decodes a picture in the background and
+stores a small RGB565 thumbnail in phone memory. The first detail row and the call screen
+use the thumbnail. Remove photo deletes it. The association uses the name and first number.
+The thumbnail stays local and is not part of a vCard export.
+
 ### Pauses and tones
 
 A number may go on with a pause and tones: `5550100p12pp3#` calls `5550100`, and once the call is answered it
@@ -448,6 +596,30 @@ name, and `#` there doesn't close it while it works. Goldens `usb-*` (`test/ui/u
 It closes by itself when the cable is out and all is saved. A save that lost something is an error
 dialog, and a file changed on both sides is one titled *Two versions* (`ui_notice_show()`). Switching off
 or restarting waits for the save, up to three minutes.
+
+### Receiving files
+
+Files that a Bluetooth device sends ([bluetooth.md](../bluetooth.md#receive-files)) and that follow
+each other within 1.5 s are one batch, with one progress and one notice (`ui/appmgr/bt_receive.c`).
+Goldens `bt-receive-*` (`test/ui/bt-receive.walk`).
+
+- **The progress** is the app `apps/btreceive`: the file's name, percent, received and total size
+  (only the received one if the sender didn't tell the length), and how many files came before it. It
+  comes to the front after 1 s, or after 3 s if the file was more than half there by then; a small file
+  never shows it.
+- *Hide* (left softkey, or END) leaves it and the files go on. The switcher has it with percent and name, and `#`
+  there doesn't close it. It doesn't come up again by itself in the batch.
+- *Cancel* (right softkey) refuses the file and what the sender has after it, without a notice.
+- It starts hidden, only in the switcher, while the keypad is locked, in a call, under a system prompt
+  such as the PIN, over a dialog, sheet or text being typed, and over a program that has the whole
+  screen (games, video, pictures, camera). A toast says *Receiving …* then, but not over a call, a
+  prompt or such a program.
+- **File received** or **Files received** (`ui_notice_keep()`) names the file, or says how many are in the
+  Bluetooth folder, until *Open* or OK. It has the message sound and vibration of the profile. *Open*
+  opens one file with the app for its type; a program or a type that nothing opens is shown in Files,
+  as is the last one of several. More files before it was read add to it. It isn't kept over a restart.
+- **Error**, the same way: *… didn't arrive*, or how many didn't, and why: the connection was lost, the
+  sender cancelled, not enough space, or it couldn't be saved.
 
 ### Screenshots
 
@@ -494,7 +666,8 @@ the clock, `2026-12-07 14.41.wav`, with ` (2)` for the next one of the same minu
 - **While it records nothing else plays,** key clicks included. A pause gives the microphone back.
 - **It ends by itself,** keeps the file and says why: on a call, as soon as it rings or is dialled;
   when the drive is full, less 512 KB on the phone and 64 KB on the card; when the card is pulled or
-  the USB drive takes it.
+  the USB drive takes it; when the microphone stops giving sound. Nothing recorded at all is said too,
+  and leaves no file. Switching the phone off, or an empty battery, saves it.
 - **Sound quality** (in Options, also of New recording) is kept. *Best*, the default: 16-bit PCM WAV,
   16 kHz mono, 32 KB a second (115 MB an hour), exactly what the microphone gave. *Small files*: IMA
   ADPCM WAV at the same 16 kHz, 8 KB a second (29 MB an hour). Both play on any computer.
@@ -511,7 +684,7 @@ There is no recording of calls. `test/emu/recorder_test.py` tests it.
 ### Disk usage
 
 Other → Disk usage (`apps/disk_usage/`) is a preinstalled, removable package that shows what fills
-the phone, the card and, where mounted, Cache and Config.
+the phone, where mounted Cache and Config, and the card.
 
 | Screen | Keys |
 |---|---|
@@ -546,11 +719,11 @@ packages. The SIM menu stays separate.
 |---|---|
 | Calculator (`calculator`) | Enter numbers with the keypad, `*` for decimal and `#` for sign. Select an operation with the arrows and Centre. Options switches to the extended keypad, manages memory, copies the current value or opens it in Notes. |
 | Calendar (`calendar`) | Left/Right moves a day, Up/Down a week and `*`/`#` a month. Centre lists the selected day's events. Options opens a week, jumps to a date or adds an event. The number below the grid counts events on the selected date. |
-| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. |
+| Notes (`notes`) | New, or Centre on the empty list, opens a multiline note. Centre on an existing note offers Edit and Delete. The first line supplies its list title. Options searches titles and bodies or sorts by title or newest first. Centre also offers Pin note to choose the first line for the idle widget. |
 | Converter (`converter`) | Choose a category, source, target and amount. Swap reverses the conversion. Centre on the result copies the number. |
 | Date calc (`date_calc`) | Choose the difference between two dates or a date plus a signed day offset. Centre on the result copies it. |
 | Stopwatch (`stopwatch`) | Centre starts or pauses. Options records a lap, lists up to 40 laps or resets. |
-| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. Its end rings as an alarm does, with the alarm's tone, level and vibration whatever the profile, until *Stop* or *Snooze*; unanswered for a minute it is told as a missed alarm. The app must remain running. |
+| Countdown (`countdown`) | Set HHMMSS in Options, then Centre starts or pauses. Its end rings as an alarm does, with the alarm's tone, level and vibration whatever the profile, until *Stop* or *Snooze*; unanswered for a minute it is told as a missed alarm. The timer keeps running when the app closes. Restarting the phone clears it. |
 | Alarm (`alarm`) | Centre switches an alarm on or off, Options changes or deletes it. [Alarm](#alarm) |
 | World time (`world_time`) | Cities selects the displayed clocks. Keep at least one. The package includes time zone transitions for 22 cities from 1970 through 2100. |
 
@@ -643,9 +816,9 @@ opens the file on the UI thread: about 280 ms for 300 files.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and holds the installed packages: `bin` the programs and `lib` the libraries, each as its `.elf` (centre runs a program; Uninstall in their options), `packages` every package as the `.pkg89` it installs from (package icon; centre shows its Info), which Copy takes to the phone or the card as a file that installs again (on this phone or another), and `share` the packages' files. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
-| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder) | as options sheets |
+| `files` | The [drives](#drives): Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out. While the phone's own FFS is mounted (installed over the stock layout, or a RAM boot) also Cache (`/cache`) and Config (`/config`, gear icon), the same way; a volume mounted read-only says "Read-only" in place of its free space and offers no Move, Delete, Rename, Create ZIP or New folder. Apps (`/app`, read-only) shows how much of the apps area is used, with the same bar ("Read-only" without an area, as in a RAM boot, and while an install runs), and opens the list of the installed packages: each is one entry with its friendly name, icon, version and total size, whatever it is made of (its folder is `/app/packages`; centre opens the app or program, or the Info of a package of libraries; Copy takes the package to the phone or the card as a `.pkg89` that installs again, on this phone or another; Uninstall in the options). `/app`'s other folders, `bin`, `lib` and `share`, have the parts one by one for the terminal, the SDK and OBEX. Centre on an `.upd89` file asks whether to install that firmware update, with its name, version, size and description ([updates.md](../updates.md)). The copy-to picker keeps to Phone and Memory card | Centre opens |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); open PDFs in [PDF Viewer](#documents) and archives in [Archive Manager](#documents); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. `#`: marks the entry ([below](#selecting-several-entries)). Back: up one level |
+| `file-options` | Play/Open, Install (a package, or a Java program: [below](#installing-java-programs)), Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Create ZIP, Info, New folder (only New folder in an empty folder), Send via Bluetooth (files), Select and Select all ([below](#selecting-several-entries)) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here, which asks when the name is taken there ([below](#copying-onto-something-that-is-there)). Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied", and "1 file skipped"), or a dialog when anything of it wasn't done. While a copy, move, deletion or extraction uses the card, a PC gets the card read-only. A move to the other drive deletes only what it copied: files that came to the folder or changed during the copy stay in it, and a dialog says so |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone."; before it, that the file is write-protected or the folder holds such files | Left softkey: Delete. Right softkey: Cancel |
@@ -655,7 +828,71 @@ opens the file on the UI thread: about 280 ms for 300 files.
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar; errors are dialogs ([Conventions](#conventions)) | – |
 
+<a id="drives"></a>
+
+**The order of the drives** is the same wherever they are listed: Phone, Cache, Config, Apps, Memory
+card, without those that the phone doesn't have or the list has no use for. A further drive goes before
+Apps. It is `enum fw89_drive` in `fw89/fs.h` for Files, Disk usage and the pickers, and `enum
+platform_drive` in `platform/paths.h` for the disks a PC sees over USB and the OBEX folders; a host test
+compares the two.
+
 <a id="predictive-text-t9"></a>
+
+#### Selecting several entries
+
+*Select* in the options marks the entry in focus, *Select all* every entry of the folder, and `#` marks
+or unmarks the one in focus and goes to the next (`apps/files/select.c`). While entries are being
+marked, Centre marks and unmarks, folders too; a check mark takes the place of a marked entry's icon,
+and the title says how many there are, with their size when it is known: no folder among them, and
+the sizes of rows not shown yet read within 60 ms. *Done* (right softkey) ends it and stays in the folder.
+
+| Options for the marked entries | Offered |
+|---|---|
+| Install | when all are `.jar` files, or their `.jad` files with them, outside the Java folders ([below](#installing-java-programs)) |
+| Copy, Info | always |
+| Move, Delete, Create ZIP | on a drive that can be written |
+| Send via Bluetooth | without a folder among them |
+| Select all, Select none | |
+
+- One entry or a thousand is one operation (`fop_start_list`): one progress with the totals of all,
+  one *Cancel*, one result. Entries are finished one after the other; a move deletes an entry's
+  original before the next begins.
+- Space, names the destination doesn't take, a folder going into itself and two entries that get
+  the same name there are found out before anything is written.
+- When a name is taken there, the sheet of a [single copy](#copying-onto-something-that-is-there) asks
+  while the operation runs, with *Skip* added; for a folder it is *Write into*, *Replace*, *Skip* and
+  *Keep both*. An answer for all holds for every further entry and for the files inside the folders;
+  folders and files are answered for separately.
+- An entry that fails doesn't stop the others, unless they would fail too: the drive is full or
+  gone. A dialog then says how many of how many are done and what went wrong with the first of the others.
+  What isn't done stays marked; what is done isn't, and without a mark left the selection ends.
+- *Delete* asks once, with the number of entries, their files and size, and whether some are
+  write-protected. It deletes the entries it asked about, whatever the folder lists by then.
+- *Create ZIP* names the archive after the folder. Over Bluetooth the files go one after the
+  other to one recipient ([bluetooth.md](../bluetooth.md)); the first that isn't taken ends it.
+- Marks stay when the folder is read again (a PC or another program changed it); entries that are gone
+  lose theirs. Without the card they are lost.
+
+Goldens `files-select-*` (`test/ui/files-select.walk`, host, on the two drives of `disk_model.c`);
+`apps.test_fop` has the operations on lists, with every file system call failing in turn.
+
+#### Installing Java programs
+
+*Install* on a `.jar`, or on a `.jad` with its jar beside it, that isn't in a folder where Apps finds
+Java programs (`apps/files/install.c`, [java-games.md](../java-games.md#installing-a-game)). Centre
+goes on running it where it is.
+
+- With a card in a sheet asks *Phone* or *Memory card*, unless the program is installed already: it is
+  replaced where it is.
+- The question has the program's name and version, its size and the free space there; for one that
+  is installed its version and that the saved data stays, and that it will be closed when it runs. The
+  left softkey says *Install* or *Replace*.
+- *Installed* offers *Run*. A jar that Java can't run where it is asks the same question when it is
+  opened, goes to the phone and runs then.
+- Several marked ones have one question, one progress and one result, which says how many of how many
+  are installed and what is wrong with the first of the others; those stay marked.
+
+Goldens `files-install-*` (`test/ui/files-install.walk`, host); `apps.jarinst` has the files.
 
 #### Copying onto something that is there
 
@@ -833,7 +1070,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 0.3 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise about the middle of the screen. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
+| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen, decoded for it (until then the one from between the bars shows, enlarged; a turn does the same). A JPEG is turned as its Exif orientation says; an animated GIF plays. A progressive JPEG too large to decode shows its Exif thumbnail with the toast *Too large to show: its preview instead*. A camera's photo shows its Exif thumbnail at once, then the picture in its place. While a picture without one decodes, the progress dialog *Opening* (after 1 s; Cancel). The pictures before and after are decoded while the viewer is idle and a few are kept (640 KB at most), so stepping to them and back shows them at once; a file replaced since (another size or date) is decoded again. A zoom shows the picture enlarged at once and sharpens it when its sharper copy is decoded (the whole picture, or for a large one a window of 1.5 screens around the view, decoded again when a pan leaves it). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre (the centre softkey: a magnifier with + or −): from Fit to 1:1 (2:1 for a picture that fits the screen), from any zoom back to Fit. `7` / `*`: zoom in / out a step (Fit, doublings of it, 1:1, 2:1; a picture that fits: 1:1, 2:1, 4:1; beyond 1:1 its pixels are hard squares). Joystick or `2`/`4`/`6`/`8` while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise about the middle of the screen. `5`: Info. `#` or `9`: full screen on/off. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
 | `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
 | `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), *Shown: Its preview* when the Exif thumbnail is shown, frames for an animation, file size, modified | scroll; Back |
 
@@ -881,7 +1118,8 @@ and *Open as hex* remain available.
   archives (the phone says that they have a password), split volumes, links, special files and
   unsafe paths are unsupported.
 - **Create ZIP** in Files opens Archive Manager to compress a file or a folder tree to a
-  sibling with `.zip` appended, then shows the new archive. Existing files are never replaced. The limits are 2048
+  sibling with `.zip` appended, or several marked entries to one archive beside them, then shows the
+  new archive. Existing files are never replaced. The limits are 2048
   entries, 128 MiB of uncompressed data per operation, 511 bytes per path and 16 levels
   of recursion when creating. Extraction shows a progress dialog. Cancelled, it removes
   the new folder with what it wrote; after an error the completed files remain, and the
@@ -926,6 +1164,19 @@ hex* in its options (`apps/viewer`; not in the main menu). The walks are
   lines on screen), the same for any file size, plus the LVGL objects of the lines on screen (a
   label each; three per hex row).
 
+In text mode **Options** changes the font size or cycles through the theme’s text,
+accent and secondary colors. **Next chapter** scans for lines beginning with Chapter,
+Глава, their uppercase forms or a Markdown level-one heading. **Search** finds exact text
+from the current position. Submit the same query to continue. Any navigation key stops a
+scan. The reader keeps up to 32 positions by path, file size and modification time.
+
+**Edit** opens the system editor at the top of the visible text. Each edit covers up to
+1,023 UTF-8 bytes. Move through the file to edit other sections. Confirm to save, or cancel
+to discard. **Undo save** restores the last version while that file stays open. The file
+must fit in 64 KiB, have consistent line endings and round-trip in the chosen encoding.
+Viewer preserves the BOM, line endings and untouched bytes, checks the file for external
+changes and refuses to overwrite an existing sibling with the suffix `.tmp`. Hex is read-only.
+
 ### Apps
 
 The installed FW89 apps and the Java programs in one list (`apps/apps`), and, for Settings → Apps,
@@ -936,10 +1187,10 @@ every installed package. The walks are `test/ui/apps.walk` (host) and `test/emu/
 |---|---|---|
 | `apps` | One line each, sorted together by name (`fw89_collate`): the apps with their icon (an icon pack's where it has one), dimmed while they wait for a library or a rebuild; the Java programs of the phone and the card ([../java.md](../java.md#the-programs-on-the-phone)) with the suite's own icon, else a cup. A Java program is called by its `.jad`'s `MIDlet-Name`, else its file; two of one name are both called by their files. The first frame has all of them; only while the Java folders were never read (the first start, another card) it says "Reading…" instead. The list follows the card, installs and removals, and the focus stays on its entry and its place on the screen (`fw89_list_follow()`) | Centre opens it; Back from it returns here. Left softkey: `apps+sheet` |
 | `apps+sheet` | Options: Information; Program settings (a MIDlet); Uninstall (Remove for an app that is only in memory) | as options sheets |
-| `package` | An FW89 package's ID, version, kind, state, package, sizes and what it needs | Left softkey: Uninstall |
+| `package` | A package's version, total size, kind, who uses it (a shared one), state, each of its parts with its size when it has several, ID, the RAM and code of all of them, and what it needs from others | Left softkey: Uninstall, all that is its own |
 | `program` | A Java program's name, vendor, version, kind with its class, size (jar and `.jad`), saved data, location and file; "–" for what neither the `.jad` nor the manifest says | Left softkey: Uninstall |
 | `midlet-options` | A MIDlet's Centre on screen (Automatic, On, Off), Scale to screen (Fit, Smooth, Whole steps only, Fill, Off), Game size (128x128 … 176x220) and Phone name (As the game asks, FW89, Siemens) | as lists |
-| `packages` | Settings → Apps: every package with its version and size, or what it waits for | Centre: `package` |
+| `packages` | Settings → Apps: every package as [one entry](../apps-store.md#one-entry-a-package) with its version and total size, or what it waits for; then what only others need, with its size and *system* (codecs, fonts, T9, icon packs), *for Video* or *not used* | Centre: `package` |
 
 **Uninstalling a Java program** asks first, in the danger tone, with its name and folder. It deletes
 the jar, its `.jad`, its record stores and options, and the folder of its own when nothing else is
@@ -964,14 +1215,16 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
+| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, [Shortcuts](#shortcuts), Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
 | `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Main menu › ([above](#main-menu)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Main menu, Theme wallpaper or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)), 3×3 menu and Running apps → *Cards* or *List* ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery %, Running apps or a toggle |
+| `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
+| `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -983,9 +1236,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `time-zone` | *Without summer time*, then 83 cities from west to east with their offsets now; the focus is on the one in use, else on the first with the present offset | centre chooses |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date; a day the month lacks becomes its last once the year is typed or the date is set | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
-| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" and "Sounds" (a tone at each end, at the key tones' level, off by default) for the slider | centre chooses |
+| `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 and SL65: *When closing the slider*: Do nothing, Lock on the idle screen, Always lock ([Keypad lock](#keypad-lock)); the slider's "Sounds" (a tone at each end, at the key tones' level, off by default) | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
-| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
+| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 6 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
@@ -999,19 +1252,19 @@ is left alone: its defaults apply and changes to it are refused until the next s
 |---|---|---|
 | `switcher` | Opened from a folder in Files with Music and Settings running: the cards Files, the idle screen (focused: it came in front between Music and Files), Music, Settings | see [above](#running-apps-and-the-switcher) |
 | `switcher-idle` | Opened on the idle screen: the idle screen's card first, Files (the most recent app) focused, Music beside it | as above |
-| `switcher-empty` | No app running: "No apps running" | Right softkey, END held: back |
+| `switcher-empty` | No app running: "No apps running" | Right softkey, END held: back; END: the idle screen |
 
 ### Power
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
-| `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself | – |
+| `power-menu` | The Phone menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off) and *Profile: Normal* (the [sound profile](#sound-profiles) in use). EL71 and S75 also offer *Flashlight on* or *Flashlight off* on row 5. SGOLD phones have no *Restart* and no GSM row. Opened by a short END on the unlocked idle screen, always on *Switch off*: it closes when another screen covers it or the display goes off | Up/Down, centre or left softkey chooses, 1–4 and 5 where available. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. *Profile*: a sheet of the four profiles. Right softkey (Back), END: close |
+| `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the Phone menu, or when powerd switches off by itself | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on; centre: `charge-diag` |
 | `charge-diag` | Charging diagnostics ([powerd.md](../powerd.md) "Charging diagnostics"), on the charging screen's black: the title, then labelled lines refreshed every 5 s (state and reason, path, code and duty, battery min/max mV, board and battery temperature, timer, last fault, the last six changes), "Back" at the bottom right; longer than the screen, it scrolls | Up/Down scroll; right softkey, centre or END: back to `charging` (charge-only mode) or to what was shown; opened with the phone on by `*#2427#` in the dialler |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Right softkey or centre: OK |
 | `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
-| `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
+| `keypad-locked` | Keypad-lock overlay with the unlock hint; under a closed slider END and then the question ([Keypad lock](#keypad-lock)) | Hold `#`: unlock; left softkey answers the question |
 
 - `boot` is on from the moment powerd has brought the display up until the services have started
   (at least 1.5 s), also after switching on from `charging`.
@@ -1025,12 +1278,13 @@ is left alone: its defaults apply and changes to it are refused until the next s
 ### Status bar
 
 From left to right:
-- the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
-  text colour (no service, or searching with nothing found: all dim; a cell camped on without a
-  registration, limited service or a phone that may not transmit, D38: all dim, at the camp's
-  level, which holds through a location update's attempts rather than dropping to none; no SIM:
-  no bars); with GSM turned off in the END menu, the
-  airplane (`airplane`, fill) in their place;
+- the signal: four bars (2 px wide on the EL71, 1 px on 132 × 176), as many lit as the level (0 to 4), the
+  rest in the secondary text colour. Without service it is an empty triangle in the text colour, exactly as
+  large as the bars, so that nothing beside it moves when the phone registers: from the start until a network
+  has registered the phone, while it searches and in the rests between searches, after a network is lost, and
+  on a cell camped on without a registration (limited service, or a phone that may not transmit, D38). It
+  doesn't move, so it costs nothing. No SIM: nothing. With GSM turned off in the Phone menu, the airplane
+  (`airplane`, fill) in their place;
 - the clock (not on the idle screen, which has a big one; there the network's name instead
   while the phone is registered or roaming, up to 24 characters, cut with an ellipsis where the icons
   begin). Camped on a cell without a
@@ -1052,10 +1306,20 @@ From left to right:
   ([Sound profiles](#sound-profiles));
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
-- on the EL71, the battery percentage;
-- the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
-  charging. On a phone whose battery can't be read (`FW89_BATTERY_UNKNOWN`) there is neither, unless it
-  charges, and About says *Unknown*.
+- the battery, drawn on the pixel grid (`ui/chrome/chrome.c`), red at 20 % and below, green with a bolt beside
+  it while charging. Settings → Display → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
+  - *in the icon* (the default on every phone): 23 × 13 px on 240 × 320 and 13 × 9 on 132 × 176, with FW89's
+    own digits (6 × 9 and 3 × 5 px, drawn from tables there, not a font). The fill, in proportion to the
+    charge, is soft and the digits solid over both parts: inverted digits can't be read where the fill's edge
+    crosses them;
+  - *beside the icon*, or, where the bar has no room for that, in it;
+  - or nowhere (*Off*).
+
+  Without the number in it the battery is 17 × 10 or 13 × 8 px and its fill solid, a step per pixel of its
+  inside (13 or 9), and an icon pack that has battery icons shows its own, which know five levels (10, 25, 50,
+  80 %). Either way the fill is empty only at 0 % and full only from 95 %. In a bar too full for everything the
+  bolt goes first, then AM or PM, so that the clock isn't cut. On a phone whose battery can't be read
+  (`FW89_BATTERY_UNKNOWN`) there is neither battery nor number, unless it charges, and About says *Unknown*.
 
 **The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
 namespace) shows what the CPU did over the last second, in the caption font and the secondary
@@ -1247,7 +1511,7 @@ Two screens, both system screens without a header, so the number gets the whole 
   Emergency calls only.*, or *GSM transmit is off, so the phone can't register.* when the session
   may not transmit (as in RAM boot, D38); searching, the stack off or `fw89 radio off`, *No
   network.* (the stock says *Netw. blocked* on a forbidden network). Emergency numbers still go out
-  on a camp without a registration. With GSM turned off in the END menu the dialler refuses it
+  on a camp without a registration. With GSM turned off in the Phone menu the dialler refuses it
   itself, with *GSM is off.* and the airplane; emergency numbers too (a phone in flight mode makes
   no calls). With fixed dialling on (the SIM decides) a number that isn't on the SIM's list gives
   *Fixed dialling is on: the SIM allows only the numbers of its own list.*, a USSD code and an SMS
@@ -1312,7 +1576,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 
 ### Sound profiles
 
-*Settings → Sound → Profile*, or *Profile* in the END menu. `ui/sdk/sounds.c` keeps them, in the
+*Settings → Sound → Profile*, or *Profile* in the Phone menu. `ui/sdk/sounds.c` keeps them, in the
 `sounds` settings, and does the ringing; the sound itself is audiod's ([audiod.md](../audiod.md#ringing)).
 
 | Profile | Ringtone | Messages | Vibrates |
@@ -1325,7 +1589,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Options → Change** sets a profile's two volumes, vibration and *Start quietly* (the ringtone rises
   from quiet). **Use for 1, 2, 4 or 8 hours** returns to the profile before when the time is over, also
   after a restart.
-- **A profile that neither sounds nor vibrates says so**, in Settings and in the END menu's list: a stock
+- **A profile that neither sounds nor vibrates says so**, in Settings and in the Phone menu's list: a stock
   phone's *Silent* vibrates, FW89's doesn't. *Meeting* has no beep, only vibration.
 - **Held `*` on the idle screen** switches all ringtones off, or on again, with a notice: calls, messages
   and the key tones, whatever the profile. Vibration stays as the profile has it, and alarms ring. Choosing
@@ -1334,7 +1598,13 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
-- **A call** rings and vibrates (1 s of every 2.5 s) until it is answered or gone, with the screen lit,
+- **Vibration patterns** are the stock's own: one for calls and one for SMS in *Settings → Sound*, one for
+  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75 and S68 have
+  six; an SGOLD phone has the one its stock rings with, and others only if they are no harder on the motor
+  ([hw/vibra.md](../hw/vibra.md#choosing-in-fw89)). The pattern under the focus plays once, 0.3 s after the
+  focus stops, and once more when it is chosen. Leaving the list, moving on and a call end it. With a charger
+  or a cable in nothing vibrates, as on the stock, and the list says so.
+- **A call** rings and vibrates in its pattern until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once, and two short tones sound in the call every 4 s while it waits.
 - **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
@@ -1342,8 +1612,9 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **An alarm or a reminder in a call** vibrates once, sounds one short tone in a connected call, as on the stock
   ([hw/alarm-stock.md](../hw/alarm-stock.md) fact 15), and comes back later. It is as loud as a second caller's
   tone.
-- **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
-  ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
+- **A message** rings once, for at most 10 s if its tone is a longer file, and vibrates in its pattern for
+  5 s (SGOLD: 2.3 s), as on the stock; any key
+  ends both and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.
 - **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
   its screen or app is left.
@@ -1357,7 +1628,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
 off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
 has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
-vibration and *Start quietly*, for all alarms.
+vibration, its pattern and *Start quietly*, for all alarms.
 
 The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
 locked:
@@ -1444,6 +1715,9 @@ To test on a phone: an appointment a few minutes ahead with the phone switched o
 snoozed; and one while the phone sleeps with its screen off.
 
 ### Messages
+
+**Options → Links and numbers** lists HTTP and HTTPS addresses and phone numbers in a
+message. Choose a value, then Copy, Call or Open. Opening a web link requires Agave.
 
 - A row shows the name or number and, for a received message, when it came (the time today, the date
   before that) and how its text begins; for a sent one its state and time. An unread one has the
@@ -1583,6 +1857,29 @@ Phosphor ships plain SVGs in six weights of the same shapes, so lines and fills 
 with a 2 px stroke at 24 px (Tabler, Lucide) become grey and fuzzy hairlines at these sizes.
 Phosphor has no SD-card icon: the `sim-card` shape (a card with a cut corner) stands for the memory
 card.
+
+## Installing TrueType fonts
+
+Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Review the sample and press **Install**. The phone converts the font once. You can then
+delete the original or remove the card. Under **Fonts**, choose **System font** to set
+normal and bold text together. **Bold font** overrides the strong styles and **Clock font**
+sets the large digits independently. **Restore defaults** keeps the installed fonts.
+Removing an active font switches its roles to the built-in faces.
+
+The phone accepts up to eight distinct filenames and Unicode TrueType outlines up to
+4 MiB per input file. FreeType draws the default face without bytecode hinting. A regular
+face gets synthetic weight for bold text. Conversion covers printable ASCII, Latin-1
+supplement, Latin Extended-A, Cyrillic U+0400–04FF and clock symbols. Missing or oversized
+glyphs use the original fallback chain. Logs, fixed-width cells and the SDK's
+`fw89_text_glyph` keep the built-in faces. Custom fonts preserve line heights. Wider faces
+may wrap or truncate earlier.
+
+`ui/theme/fonts.c` stores packed glyphs under `/data/fw89var/settings/fonts` at 4 bits per
+pixel on regular screens and 1 bit on compact screens. Each distinct selected file stays in
+RAM once, up to 384 KiB or 128 KiB respectively. The UI checks the format, checksum and
+glyph bounds when loading a selection and uses the built-in font if it cannot load the file.
+Files contain bitmap data and metrics only. The converter runs in cancellable batches.
 
 ## Fonts on the S75: pixel fonts
 

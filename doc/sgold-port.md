@@ -2,7 +2,7 @@
 
 FW89 on the phones with the PMB8875 (SGOLD): which models the image knows, what is tested, and where
 each part is described. What these phones lack compared with the SGOLD2 phones is in
-[sgold-parity.md](sgold-parity.md); installing is in [s66-flasher.md](s66-flasher.md).
+[sgold-parity.md](sgold-parity.md); installing is in [sgold-install.md](sgold-install.md).
 
 One image, `sgold-132x176`, serves every model below and finds the phone at start from the
 bootcore's model text, the hardware straps and the flash chip
@@ -46,9 +46,9 @@ Every one of the 16 phones has a USB device and lends its disk, and the card, to
 | S65 | – | start, card, charging, sound, MIDI |
 | The others | – | start, screen, keys, light, battery level, vibrator, sound and switch-off (`test/emu/phone_smoke.py`) |
 
-The battery's level, the vibrator and sound work on all of them, charging on the S66, S65 and CX70
-([hardware coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd
-answers `-19`), and there is no sound.
+The battery's level, charging, the vibrator and sound work on all of them ([hardware
+coverage](hw/coverage.md)). On a phone no board knows, the battery can't be read (powerd answers
+`-19`), and there is no sound.
 
 ## Where each part is described
 
@@ -72,7 +72,10 @@ python3 tools/fw89.py flash --board s66 --out tmp/s66-full.bin
 python3 tools/emu/emu.py start s66-full --device siemens-s66 --flash tmp/s66-full.bin --rw --serial --sim none
 ```
 
-`FW89_FULLFLASH_S66` must name the untouched stock dump.
+`FW89_FULLFLASH_S66` must name the untouched stock dump. For an image that other phones get too, also name
+a stock dump of one phone of each other group, for example `FW89_FULLFLASH_C65`, `FW89_FULLFLASH_CX75` and
+`FW89_FULLFLASH_C6V`: the DSP's patch streams come from them, and the build warns about each group without one
+([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The streams of the stocks").
 `tools/sgold/full.py --base … --image … --out … --restore …` packs and unpacks a disposable copy and
 checks it. **Never write the flat `.img` or an emulator file to a phone:** both have a hole over the
 stock's volume table and data that the flasher would fill.
@@ -93,10 +96,11 @@ Small diagnostics for bringing up another board, never installed on a phone:
 profiles; each needs its `FW89_FULLFLASH_<PHONE>` ([hw/sgold-stock.md](hw/sgold-stock.md) names the
 versions). `tools/sgold/package.py` makes the disposable flash file; `--board sk65ru` or `sk65`
 picks the SK65's keyboard through a tag after the payload. The SK65's slider is driven with
-`qom-set /machine/peripheral/SLIDER open false|true`.
+`qom-set /machine/peripheral/SLIDER open false|true`. The SL65's is in [hw/sl65-slider.md](hw/sl65-slider.md);
+the emulator has it with `--device siemens-sl65+slider`, without its interrupts
+([emu-gaps](emu-gaps/2026-12-27-sl65-slider.md)).
 
 ## Open
 
-1. Charging outside the S66, S65 and CX70 ([hw/sgold-board-facts.md](hw/sgold-board-facts.md)
-   fact 29).
-2. Install files for layouts B (P5).
+1. A first charge from a wall charger on any SGOLD phone
+   ([hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones)).

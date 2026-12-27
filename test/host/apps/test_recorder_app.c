@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -40,10 +41,11 @@ int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
 	on_ev = fn;
 	return 1;
 }
+static uint64_t space = 64 << 20;
 bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
 	(void)dir;
 	(void)unit;
-	*avail = *total = 64 << 20;
+	*avail = *total = space;
 	return true;
 }
 const char *fw89_path_ext(const char *path) {
@@ -153,24 +155,29 @@ int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 
 /* The microphone: silence, 20 ms at each read. */
 static uint64_t mic_us;
+static atomic_int mic_error; /* 1: silent */
+static atomic_int mics;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
 	(void)rate;
 	(void)buffer_ms;
 	*out = (fw89_capture *)&mic_us;
+	mics++;
 	return 0;
 }
 long fw89_audio_capture_read(
         fw89_capture *c, int16_t *pcm, size_t cap, uint64_t *t_us, int timeout_ms) {
 	(void)c;
-	if (!timeout_ms)
-		return 0;
 	usleep(1000);
+	int err = atomic_load(&mic_error);
+	if (!timeout_ms || err)
+		return err < 0 ? err : 0;
 	memset(pcm, 0, cap * sizeof(*pcm));
 	*t_us = mic_us += 20000;
 	return (long)cap;
 }
 int fw89_audio_capture_stop(fw89_capture *c) {
-	(void)c;
+	CHECK(c && mics == 1);
+	mics--;
 	return 0;
 }
 
@@ -369,6 +376,57 @@ static void test_quality(void) {
 	CHECK(stored_format == WAV_PCM);
 }
 
+static void ended(int err, bool recorded, const char *says) {
+	struct stat st;
+	last_error[0] = 0;
+	atomic_store(&mic_error, recorded ? 0 : err);
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == RECORDING);
+	for (int i = 0; i < 1000 && recorded && atomic_load(&g.ms) < 200; i++)
+		usleep(1000);
+	atomic_store(&mic_error, err);
+	for (int i = 0; err != 1 && i < 1000 && !atomic_load(&g.done); i++)
+		usleep(1000);
+	/* The switch-off waits for the thread, not for the screen. */
+	if (err == -ESHUTDOWN)
+		CHECK(g.wav.synced && g.wav.synced == g.wav.bytes && g.wav.fd < 0 && !mics);
+	if (err == 1)
+		key(FW89_ROLE_SOFT_LEFT);
+	else
+		on_tick(NULL);
+	atomic_store(&mic_error, 0);
+	CHECK(g.state == IDLE && the_app.top == g.list && !strcmp(last_error, says));
+	CHECK((stat(g.path, &st) == 0) == recorded);
+}
+
+/* A DSP that stops giving frames, a switch-off, and nothing recorded at all. */
+static void test_errors(void) {
+	ended(-EIO, true, "recorder.failed");
+	ended(-EIO, false, "recorder.failed_none");
+	ended(-ESHUTDOWN, true, "");
+	ended(1, false, "recorder.failed_none");
+}
+
+/* The drive fills up: what there was room for is kept, and less than 4 s isn't begun. */
+static void test_full(void) {
+	struct stat st;
+	const uint64_t keep = card_in() ? KEEP_CARD : KEEP_PHONE;
+	space = keep + 5 * 32000;
+	last_error[0] = 0;
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == RECORDING);
+	for (int i = 0; i < 5000 && !atomic_load(&g.done); i++)
+		usleep(1000);
+	on_tick(NULL);
+	CHECK(g.state == IDLE && !strcmp(last_error, "recorder.full"));
+	CHECK(stat(g.path, &st) == 0 && st.st_size == 44 + 5 * 32000);
+	space = keep + 4 * 32000 - 2;
+	const unsigned files = g.n;
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == IDLE && g.n == files && !strcmp(last_error, "recorder.no_space"));
+	space = 64 << 20;
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -383,6 +441,8 @@ int main(int argc, char **argv) {
 	test_card();
 	test_delete();
 	test_quality();
+	test_errors();
+	test_full();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

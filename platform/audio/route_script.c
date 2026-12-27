@@ -37,8 +37,13 @@
 #define OP_EXT_MIC   0x35u
 #define OP_BANK      0x36u
 #define OP_ASP       0x37u
+#define OP_NOP39     0x39u /* the CX75's and M75's */
 #define OP_CALL_TPL  0x3Eu
 #define OP_CALL      0x3Fu
+
+#define SGOLD_MASK 0x0602u
+/* The header that tools/sgold/routes.py leaves of a branch no request of FW89's needs. */
+#define LEFT_OUT 0x03FFu
 
 #define MAX_ARGS 64u /* argc is 6 bits */
 
@@ -98,6 +103,7 @@ static const struct {
 
 /* DConf2S words after the first two, by form (arg 1 & 0xF). */
 static const uint8_t form_tail[8] = {9, 9, 18, 18, 18, 14, 14, 23};
+static const uint8_t sgold_form_tail[4] = {9, 9, 18, 3};
 
 static bool word(const struct rs_state *st, uint32_t i, uint16_t *v) {
 	if (i >= st->s.n)
@@ -112,25 +118,55 @@ static int bad(struct rs_state *st, const char *what, unsigned int a) {
 	return -EBADMSG;
 }
 
-int rs_script_check(const uint16_t *w, size_t n) {
-	static const uint16_t format[4] = {2, 22, 1, 4};
+/* The headers; SGOLD's older one, of the S66 and C6V, is a word shorter and has no volume entry. */
+static const struct header {
+	bool sgold;
+	uint8_t words, scaling;
+	uint8_t entries[RS_CHANGE - RS_ON + 1];
+	struct {
+		uint8_t at;
+		uint16_t value;
+	} format[4];
+} headers[] = {
+        {false, RS_HEADER_WORDS, 4, {RS_ON, RS_OFF, RS_JOIN, RS_LEAVE, RS_CHANGE},
+                {{0x15, 2}, {0x16, 22}, {0x17, 1}, {0x18, 4}}},
+        {true, 0x17, 4, {0x10, 0x11, 0, 0, 0x12},
+                {{3, SGOLD_MASK}, {0x13, 3}, {0x15, 3}, {3, SGOLD_MASK}}},
+        {true, 0x16, 3, {0x0F, 0x10}, {{2, SGOLD_MASK}, {0x11, 3}, {0x13, 3}, {0x14, 8}}},
+};
 
-	if (n < RS_HEADER_WORDS || n > 0x10000u)
-		return -EBADMSG;
-	for (unsigned int i = 0; i < 4; i++)
-		if (w[0x15 + i] != format[i])
-			return -EBADMSG;
-	for (unsigned int e = RS_ON; e <= RS_CHANGE; e++)
-		if (w[e] < RS_HEADER_WORDS || w[e] >= n)
-			return -EBADMSG;
-	return 0;
+static const struct header *find_header(const uint16_t *w, size_t n) {
+	for (const struct header *h = headers; h < headers + sizeof(headers) / sizeof(headers[0]);
+	        h++) {
+		bool ok = n >= h->words && n <= 0x10000u;
+
+		for (unsigned int i = 0; ok && i < 4; i++)
+			ok = w[h->format[i].at] == h->format[i].value;
+		for (unsigned int e = 0; ok && e < sizeof(h->entries); e++)
+			ok = !h->entries[e] || (w[h->entries[e]] >= h->words && w[h->entries[e]] < n);
+		if (ok)
+			return h;
+	}
+	return NULL;
+}
+
+int rs_script_check(const uint16_t *w, size_t n) {
+	return find_header(w, n) ? 0 : -EBADMSG;
 }
 
 void rs_init(struct rs_state *st, const uint16_t *w, size_t n, const struct rs_ops *ops, void *ctx,
         const uint8_t shadow[RS_PMIC_COUNT]) {
+	const struct header *h = find_header(w, n);
+
 	memset(st, 0, sizeof(*st));
 	st->s.w = w;
 	st->s.n = n;
+	if (h) {
+		st->sgold = h->sgold;
+		st->selectors = h->sgold ? RS_SELECTORS : 15;
+		st->scaling = h->scaling;
+		memcpy(st->entries, h->entries, sizeof(st->entries));
+	}
 	st->ops = ops;
 	st->ctx = ctx;
 	memcpy(st->shadow, shadow, RS_PMIC_COUNT);
@@ -376,6 +412,13 @@ static int execute(struct rs_state *st, uint8_t op, const uint16_t *a, size_t na
 	for (size_t i = 0; i < sizeof(plain) / sizeof(plain[0]); i++) {
 		if (plain[i].op != op)
 			continue;
+		if (st->sgold) {
+			/* Its 2D has eight words on pipe 1; 2E and 2F are errors there. */
+			if (op == 0x2E || op == 0x2F)
+				return bad(st, "opcode", op);
+			return op == 0x2D ? dsp(st, 1, plain[i].id, a, na, 8)
+			                  : dsp(st, plain[i].pipe, plain[i].id, a, na, plain[i].n);
+		}
 		uint16_t w[RS_DSP_MAX] = {0};
 
 		for (size_t k = 0; k < plain[i].n && k < na; k++)
@@ -428,10 +471,17 @@ static int execute(struct rs_state *st, uint8_t op, const uint16_t *a, size_t na
 			/* Only supply 12 occurs in the scripts (fact 19). */
 			if (a[0] != SUPPLY_VLPREG)
 				return bad(st, "ASetVolt supply", a[0]);
+			if (st->ops->supply)
+				return st->ops->supply(st->ctx, a[1] != 0);
 			return pmic(st, REG_SWIT_2,
 			        a[1] ? sh(st, REG_SWIT_2) | VLPREG_BIT : sh(st, REG_SWIT_2) & ~VLPREG_BIT);
 		case OP_2S:
 			NEED(2);
+			if (st->sgold) {
+				if (a[1] >= sizeof(sgold_form_tail))
+					return bad(st, "DConf2S form", a[1]);
+				return dsp(st, 1, DSP_2S, a, na, 2u + sgold_form_tail[a[1]]);
+			}
 			if ((a[1] & 0xFu) >= sizeof(form_tail))
 				return bad(st, "DConf2S form", a[1]);
 			return dsp(st, 1, DSP_2S, a, na, 2u + form_tail[a[1] & 0xFu]);
@@ -457,6 +507,8 @@ static int execute(struct rs_state *st, uint8_t op, const uint16_t *a, size_t na
 		case 0x3C:
 		case 0x3D: {
 			NEED(2);
+			if (st->sgold)
+				return bad(st, "opcode", op);
 			const uint16_t w[3] = {(uint16_t)(op - 0x3A + 3), a[0], a[1]};
 
 			return st->ops->dsp(st->ctx, 1, DSP_AFE, w, 3);
@@ -465,7 +517,7 @@ static int execute(struct rs_state *st, uint8_t op, const uint16_t *a, size_t na
 		case OP_STORE23:
 			if (st->ops->note)
 				st->ops->note(st->ctx, op == OP_STORE21 ? "store21" : "store23", na ? a[0] : 0,
-				        na > 2 ? a[2] : 0);
+				        na > 1 ? a[1] : 0);
 			return 0;
 		case OP_WAIT:
 			NEED(1);
@@ -481,6 +533,7 @@ static int execute(struct rs_state *st, uint8_t op, const uint16_t *a, size_t na
 			return -ECANCELED;
 		case OP_BANK:
 		case OP_ASP:
+		case OP_NOP39:
 			return 0;
 		default:
 			return bad(st, "opcode", op);
@@ -523,7 +576,7 @@ static int run_cmd(struct rs_state *st, const struct cmd *c) {
 		return 0;
 	}
 	if (op == OP_SCALING) {
-		const unsigned int set = na && a[0] ? 10 : 4;
+		const unsigned int set = st->scaling + (na && a[0] ? 6u : 0u);
 
 		a[0] = st->s.w[set];
 		a[1] = st->s.w[set + 1];
@@ -549,8 +602,10 @@ static int select_branch(struct rs_state *st, uint32_t node, const uint8_t sel[R
 		return bad(st, "node", node);
 	const unsigned int selector = w >> 9, branches = w & 0x3Fu;
 
-	if (selector > RS_SELECTORS)
+	if (selector > st->selectors)
 		return bad(st, "selector", selector);
+	if (st->sgold && !st->dry && (selector == RS_SG_VOL_SPEECH || selector == RS_SG_VOL_PLAYER))
+		st->volume_node = node;
 	const unsigned int v = selector ? sel[selector - 1] : 0;
 
 	if (v >= branches)
@@ -563,6 +618,8 @@ static int select_branch(struct rs_state *st, uint32_t node, const uint8_t sel[R
 		const unsigned int n = h >> 10, size = n == 0 ? 1 : h & 0x3FFu;
 
 		if (i == v) {
+			if (h == LEFT_OUT)
+				return bad(st, "branch left out", v);
 			*pos = p + 1;
 			*count = n;
 			return 0;
@@ -648,12 +705,12 @@ out:
 	return ret;
 }
 
-static int walk(struct rs_state *st, unsigned int entry, const uint8_t sel[RS_SELECTORS]) {
+static int walk(struct rs_state *st, uint32_t node, const uint8_t sel[RS_SELECTORS]) {
 	struct rs_walk *k = &st->walk;
 
 	memset(k, 0, sizeof(*k));
 	memcpy(k->sel, sel, RS_SELECTORS);
-	k->pos = st->s.w[entry];
+	k->pos = node;
 	k->selecting = true;
 	k->active = true;
 	st->steps = 0;
@@ -678,20 +735,25 @@ int rs_request(struct rs_state *st, unsigned int entry, uint8_t sel[RS_SELECTORS
 
 	if (entry < RS_ON || entry > RS_CHANGE)
 		return -EINVAL;
+	const uint8_t at = st->entries[entry - RS_ON];
+	const uint32_t node = at ? st->s.w[at] : entry == RS_CHANGE ? st->volume_node : 0;
+
+	if (!node)
+		return -EINVAL;
 	if (st->walk.active)
 		return -EBUSY;
 	memset(st->counters, 0, 6 * sizeof(st->counters[0]));
 	st->bank = 0;
 	st->absolute = false;
 	st->jtab_negate = false;
-	if (entry != RS_CHANGE) {
+	if (entry != RS_CHANGE && !st->sgold) {
 		uint8_t dry[RS_SELECTORS];
 
 		memcpy(dry, sel, RS_SELECTORS);
 		dry[RS_SEL_ASP - 1] = 2;
 		st->asp_value = 0;
 		st->dry = true;
-		ret = walk(st, RS_CHANGE, dry);
+		ret = walk(st, st->s.w[RS_CHANGE], dry);
 		st->dry = false;
 		if (ret < 0)
 			return ret;
@@ -703,7 +765,7 @@ int rs_request(struct rs_state *st, unsigned int entry, uint8_t sel[RS_SELECTORS
 			sel[RS_SEL_ASP - 1] = asp_device(device) ? 1 : zero && !st->asp_zero ? 2 : 0;
 		st->asp_zero = zero;
 	}
-	return walk(st, entry, sel);
+	return walk(st, node, sel);
 }
 
 int rs_simulate(const struct rs_state *st, unsigned int entry, uint8_t sel[RS_SELECTORS],

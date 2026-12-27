@@ -94,6 +94,7 @@ Step-by-step, where order matters.
 | [display.md](display.md) | the DIF, pixel DMA, the panels and their sequences |
 | [w2182.md](w2182.md), [s75-s68-panels.md](s75-s68-panels.md) | the S75's multimedia chip; the panel variants |
 | [backlight.md](backlight.md) | how each phone lights its display and keypad |
+| [flashlight.md](flashlight.md) | the flash LED as a torch: which phones, how the stock switches it, what FW89 needs |
 | [keypad.md](keypad.md), [el71-key-latency.md](el71-key-latency.md) | keypad, END, slider, key codes; key-to-screen time |
 | [vibra.md](vibra.md) | the vibration motor |
 | [torch-control.md](torch-control.md) | stock flashlight switches and shared boost |
@@ -127,7 +128,7 @@ Step-by-step, where order matters.
 |---|---|
 | [obex-stock.md](obex-stock.md) | the parameters of the stock's OBEX server, with its checksum |
 | [usart.md](usart.md), [usart-speed.md](usart-speed.md) | the serial port; speed changes with `AT+IPR` |
-| [accessory.md](accessory.md) | telling accessories apart on the connector |
+| [accessory.md](accessory.md), [sgold-accessory.md](sgold-accessory.md) | telling accessories apart on the connector |
 | [usb.md](usb.md) | the USB controller and connector sequence |
 | [bluetooth.md](bluetooth.md), [bluetooth-stock.md](bluetooth-stock.md) | the controller's UART and sleep; the stock's set-up on every phone |
 | [bluetooth-a2dp-patch.md](bluetooth-a2dp-patch.md) | how a patch for the stock plays to a headset, and what FW89 can learn from it |
@@ -167,4 +168,5 @@ Step-by-step, where order matters.
 | [sgold-s66-power.md](sgold-s66-power.md), [sgold-s66-charging.md](sgold-s66-charging.md) | battery, restart, charging |
 | [sgold-s66-dsp.md](sgold-s66-dsp.md), [sgold-s66-card.md](sgold-s66-card.md) | the DSP; the memory card's controller |
 | [sgold-sk65.md](sgold-sk65.md) | the SK65 |
+| [sl65-slider.md](sl65-slider.md) | the SL65's slider |
 | [sgold-stock.md](sgold-stock.md), [sgold-ui-speed.md](sgold-ui-speed.md) | the stocks in the emulator; UI speed |

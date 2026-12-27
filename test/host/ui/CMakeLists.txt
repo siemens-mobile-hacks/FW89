@@ -12,7 +12,7 @@
 # rewrites the goldens (each test's own --prefix, as ctest -V shows it).
 # test/ui/calls.walk (the dialler and the call screens, "call-") runs with a stand-in for
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c); so does
-# test/ui/power-menu.walk (the idle screen's END menu, GSM off and on, END held: "power-") and
+# test/ui/power-menu.walk (the idle screen's Phone menu, GSM off and on, END held: "power-") and
 # test/ui/developer.walk (Developer → System log and Logging: "developer-").
 # ui_settings_<board> has the apps settings and about and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
@@ -44,7 +44,7 @@ endif()
 # the firmware builds them, and the RTC's state (platform/rtc.h: the runner's).
 add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 fw89_tls_roots(FW89_TLS_ROOTS_C)
-set(ui_link fw89_zones fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
+set(ui_link fw89_freetype fw89_zones fw89_archive fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
 	fw89_video fw89_mbedtls fw89_miniz Threads::Threads)
 # The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
 # runner stands in for the panel (display_get_info).
@@ -56,26 +56,31 @@ set(ui_srcs_extra ${FW89_TLS_ROOTS_C}
 	# The SDK's IMA ADPCM block (sdk/src/ima.c).
 	"${FW89_ROOT}/services/encode/src/ima.c")
 
-# The picker of targets, which Speed dial and Main menu share.
-set(ui_pick_srcs "${FW89_ROOT}/apps/mainmenu/pick.c")
+# Bluetooth's part of the shell, on stand-ins for the service.
+set(ui_bluetooth_srcs bluetooth.c inbox.c "${FW89_ROOT}/ui/appmgr/bluetooth.c"
+	"${FW89_ROOT}/ui/appmgr/bt_receive.c")
+
+set(ui_shortcuts_srcs "${FW89_ROOT}/apps/shortcuts/shortcuts.c"
+	"${FW89_ROOT}/apps/shortcuts/speed.c" "${FW89_ROOT}/apps/shortcuts/pick.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" developer agave messages
-	terminal market apps music files settings about simmenu cellmon camera usb mainmenu)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures speeddial alarm)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls speeddial contacts)
+	terminal market apps music files settings about simmenu cellmon camera usb btreceive shortcuts)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about music files)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures shortcuts alarm music files)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" countdown world_time date_calc calendar contacts notes)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" messages calls shortcuts contacts
+	music files)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_terminal.c" terminal)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_apps.c" apps j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_menu.c" settings about apps contacts
-	speeddial alarm mainmenu j2me model)
+	alarm shortcuts music files j2me model)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_icon_art.c" icon_art)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_editor.c" editor)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c" camera camera_model)
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_disk.c" disk files j2me)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 # Stubs for an image whose archives package carries the archive readers (D131).
 list(FILTER sdk_srcs EXCLUDE REGEX "/archive_none\\.c$")
@@ -87,7 +92,8 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
 		"${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc"
 	DEPENDS "${FW89_ROOT}/apps/organizer/zones.py" VERBATIM)
 # Its clock is the runner's, so that its screenshots repeat.
-set_source_files_properties("${FW89_ROOT}/apps/organizer/world_time.c" PROPERTIES
+set_source_files_properties("${FW89_ROOT}/apps/organizer/world_time.c"
+	"${FW89_ROOT}/apps/developer/sim_text.c" PROPERTIES
 	COMPILE_DEFINITIONS time=ui_test_time)
 add_custom_target(ui_zones DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/zones/zones.inc")
 
@@ -104,9 +110,12 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c launcher.c module_start.c charge_model.c "${FW89_ROOT}/apps/developer/developer.c"
+	add_executable(${name} runner.c launcher.c module_start.c charge_model.c sim_model.c "${FW89_ROOT}/apps/developer/developer.c"
+		"${FW89_ROOT}/apps/developer/sim.c" "${FW89_ROOT}/apps/developer/sim_text.c"
+		"${FW89_ROOT}/apps/developer/sim_decode.c"
 		"${FW89_ROOT}/apps/developer/dense.c"
-		"${FW89_ROOT}/apps/usb/usb.c" "${FW89_ROOT}/apps/mainmenu/mainmenu.c" ${ui_pick_srcs}
+		"${FW89_ROOT}/apps/usb/usb.c" ${ui_shortcuts_srcs}
+		"${FW89_ROOT}/apps/btreceive/btreceive.c" ${ui_bluetooth_srcs}
 		${FW89_UI_SOURCES} ${sdk_srcs}
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -117,12 +126,12 @@ foreach(board el71 s75)
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
 		"${FW89_ROOT}/services/java/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src"
-		"${FW89_ROOT}/services/encode/include")
-	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+		"${FW89_ROOT}/services/encode/include" "${FW89_ROOT}/services/bluetooth/include")
+	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_UI_BLUETOOTH)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
-		-Wl,--wrap=ui_power_charge_diag
+		-Wl,--wrap=ui_power_charge_diag,--wrap=fw89_sim_info,--wrap=fw89_sim_read
 		-Wl,--wrap=module_load,--wrap=module_unload,--wrap=module_entry,--wrap=module_name,--wrap=module_code)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
@@ -161,10 +170,12 @@ foreach(board el71 s75)
 	target_link_libraries(test_licenses_${board} PRIVATE fw89_miniz)
 	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
-	add_executable(${sname} runner.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+	add_executable(${sname} runner.c softkey_apps.c phone_settings.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
+		"${FW89_ROOT}/apps/shortcuts/pick.c"
+		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
-		"${FW89_ROOT}/apps/settings/icon_packs.c"
+		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c"
 		"${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/settings/phone.c" "${FW89_ROOT}/apps/settings/network.c" phone_model.c
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
@@ -172,6 +183,15 @@ foreach(board el71 s75)
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
+	set(font_test test_fonts_${board})
+	add_executable(${font_test} test_fonts.c "${FW89_ROOT}/ui/theme/fonts.c"
+		"${FW89_ROOT}/ui/theme/theme.c")
+	target_include_directories(${font_test} PRIVATE ${dirs})
+	target_compile_definitions(${font_test} PRIVATE FONT_DIR="${CMAKE_CURRENT_BINARY_DIR}/fonts-${board}")
+	target_compile_options(${font_test} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE} -ffunction-sections)
+	target_link_options(${font_test} PRIVATE ${UI_SANITIZE} -Wl,--gc-sections)
+	target_link_libraries(${font_test} PRIVATE ui_host_assets_${board} ui_host_lvgl ${ui_link})
+	add_test(NAME ui.fonts.${board} COMMAND ${font_test} "${FW89_ROOT}/assets/fonts/sans-regular.ttf")
 	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
 	set(schemes "${CMAKE_CURRENT_BINARY_DIR}/schemes-${board}")
 	set(icon_rom "${CMAKE_CURRENT_BINARY_DIR}/icon-rom-${board}")
@@ -188,7 +208,7 @@ foreach(board el71 s75)
 		-Wl,--wrap=phone_network_automatic,--wrap=phone_network_cancel,--wrap=phone_networks,--wrap=phone_network_get)
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	target_sources(${sname} PRIVATE bluetooth.c "${FW89_ROOT}/ui/appmgr/bluetooth.c")
+	target_sources(${sname} PRIVATE ${ui_bluetooth_srcs})
 	target_include_directories(${sname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
 	target_compile_definitions(${sname} PRIVATE FW89_UI_BLUETOOTH)
 	target_link_options(${sname} PRIVATE
@@ -252,10 +272,11 @@ foreach(board el71 s75)
 	add_test(NAME ui.headset.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/headset.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix headset-)
-	if(board STREQUAL "el71")
-		add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-)
-	endif()
+	add_test(NAME ui.slider.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix slider-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.slider.${board} PROPERTIES ENVIRONMENT
+		"FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 	add_test(NAME ui.settings_full.${board} COMMAND ${sname}
 		--walk "${FW89_ROOT}/test/ui/settings-full.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-full-${board}" --prefix settings-
@@ -325,7 +346,7 @@ foreach(board el71 s75)
 	# The Camera on camera_model.c's camera.
 	set(cam ui_camera_${board})
 	file(GLOB camera_srcs "${FW89_ROOT}/apps/camera/*.c")
-	add_executable(${cam} runner.c camera_model.c ${camera_srcs} ${ui_pick_srcs} ${FW89_UI_SOURCES}
+	add_executable(${cam} runner.c camera_model.c ${camera_srcs} ${FW89_UI_SOURCES}
 		${sdk_srcs} ${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_camera.c"
 		"${gen}/ui_tokens.h")
 	add_dependencies(${cam} fw89_build_info_${board})
@@ -376,20 +397,26 @@ foreach(board el71 s75)
 	target_link_options(${dname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=open,--wrap=fopen,--wrap=stat,--wrap=lstat,--wrap=mkdir,--wrap=rmdir,--wrap=unlink"
 		"-Wl,--wrap=write,--wrap=fsync,--wrap=rename,--wrap=opendir,--wrap=readdir,--wrap=closedir"
-		"-Wl,--wrap=fw89_fs_space")
+		"-Wl,--wrap=fw89_fs_space,--wrap=fw89_bluetooth_supported,--wrap=fw89_bluetooth_status"
+		"-Wl,--wrap=fw89_bluetooth_details,--wrap=fw89_bluetooth_bonds,--wrap=fw89_bluetooth_start"
+		"-Wl,--wrap=fw89_bluetooth_preferences,--wrap=fw89_bluetooth_transfer"
+		"-Wl,--wrap=java_running,--wrap=java_end")
 	target_link_libraries(${dname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
-	add_test(NAME ui.files_onto.${board} COMMAND ${dname} --walk "${FW89_ROOT}/test/ui/files-onto.walk"
-		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-onto-
-		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.files_onto.${board} PROPERTIES ENVIRONMENT
-		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
-	foreach(lang en ru)
-		add_test(NAME ui.texts_${lang}_files_onto.${board} COMMAND ${dname} --texts ${lang}
-			--walk "${FW89_ROOT}/test/ui/files-onto.walk"
-			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-onto-${board}")
-		set_tests_properties(ui.texts_${lang}_files_onto.${board} PROPERTIES ENVIRONMENT
-			"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${lang}-${board}")
+	foreach(walk onto select install)
+		add_test(NAME ui.files_${walk}.${board} COMMAND ${dname}
+			--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix files-${walk}-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+		set_tests_properties(ui.files_${walk}.${board} PROPERTIES ENVIRONMENT
+			"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${board}")
+		foreach(lang en ru)
+			add_test(NAME ui.texts_${lang}_files_${walk}.${board} COMMAND ${dname} --texts ${lang}
+				--walk "${FW89_ROOT}/test/ui/files-${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-files-${walk}-${board}")
+			set_tests_properties(ui.texts_${lang}_files_${walk}.${board} PROPERTIES ENVIRONMENT
+				"ASAN_OPTIONS=detect_leaks=0;DISK_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/disk-${walk}-${lang}-${board}")
+		endforeach()
 	endforeach()
 	# The folder picker through Settings → Storage → Screenshots (test/ui/folder-pick.walk).
 	add_test(NAME ui.folder_pick.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/folder-pick.walk"
@@ -402,6 +429,10 @@ foreach(board el71 s75)
 	# The status bar's CPU widget, with the runner's counters ("cpu" lines): host only.
 	add_test(NAME ui.cpu.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/cpu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix cpu-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The battery's percentage, the setting and the bar with it.
+	add_test(NAME ui.percent.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/percent.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix percent-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.launcher.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/launcher.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}")
@@ -417,6 +448,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.usb.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/usb.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix usb-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.bt_receive.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/bt-receive.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix bt-receive-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
@@ -438,8 +472,8 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
 	set(pname ui_pictures_${board})
-	add_executable(${pname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/pictures/pictures.c" "${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_pick_srcs}
+	add_executable(${pname} runner.c softkey_apps.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/pictures/pictures.c" ${ui_shortcuts_srcs}
 		"${FW89_ROOT}/apps/alarm/alarm.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")
 	add_dependencies(${pname} fw89_build_info_${board})
@@ -478,20 +512,22 @@ foreach(board el71 s75)
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
 	# Contacts, and their names in the calls, Messages (on sms.c's mailbox) and speed dial.
 	set(cname ui_contacts_${board})
-	add_executable(${cname} runner.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
+	add_executable(${cname} runner.c contact_photo.c softkey_apps.c sms.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${FW89_ROOT}/apps/messages/messages.c"
 		"${FW89_ROOT}/apps/calls/calls.c"
-		"${FW89_ROOT}/apps/speeddial/speeddial.c" ${ui_pick_srcs} ${ui_srcs_extra}
+		${ui_shortcuts_srcs} ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_contacts.c" "${gen}/ui_tokens.h")
 	add_dependencies(${cname} fw89_build_info_${board})
 	set_target_properties(${cname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${cname} PRIVATE ${dirs})
-	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_sources(${cname} PRIVATE ${ui_bluetooth_srcs})
+	target_include_directories(${cname} PRIVATE "${FW89_ROOT}/services/bluetooth/include")
+	target_compile_definitions(${cname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE FW89_UI_BLUETOOTH)
 	target_compile_options(${cname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${cname} PRIVATE ${UI_SANITIZE}
 		-Wl,--wrap=fw89_ussd_send,--wrap=fw89_ussd_get,--wrap=fw89_ussd_reply,--wrap=fw89_ussd_cancel
 		-Wl,--wrap=fw89_sms_get,--wrap=fw89_sms_named,--wrap=fw89_sms_read,--wrap=fw89_sms_length
-		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report
+		-Wl,--wrap=fw89_sms_parts,--wrap=fw89_sms_submit_report,--wrap=fw89_file_pick
 		-Wl,--wrap=fw89_sms_delete,--wrap=fw89_sms_held
 		-Wl,--wrap=fw89_sms_waiting,--wrap=fw89_sms_flash)
 	target_link_libraries(${cname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
@@ -533,6 +569,12 @@ foreach(board el71 s75)
 				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
 			list(APPEND square_tests ui.square_${walk}.s75)
 		endforeach()
+		# The SL65 (130x130).
+		add_test(NAME ui.square_slider.s75 COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/slider.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/shots-square-slider" --prefix slider-
+			--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/square")
+		set_tests_properties(ui.square_slider.s75 PROPERTIES ENVIRONMENT
+			"FW89_TEST_SQUARE=1;FW89_TEST_SLIDER=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 		set_tests_properties(${square_tests} PROPERTIES ENVIRONMENT
 			"FW89_TEST_SQUARE=1;ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=halt_on_error=1")
 	endif()
@@ -606,6 +648,7 @@ foreach(board el71 s75)
 	target_compile_options(${jname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${jname} PRIVATE ${UI_SANITIZE}
 		"-Wl,--wrap=fw89_store_available,--wrap=fw89_store_item,--wrap=fw89_store_find,--wrap=fw89_store_run"
+		"-Wl,--wrap=fw89_store_count,--wrap=fw89_store_library"
 		"-Wl,--wrap=java_running,--wrap=java_data_path,--wrap=unlink,--wrap=fw89_folder_display")
 	target_link_libraries(${jname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
@@ -622,14 +665,14 @@ foreach(board el71 s75)
 	# The main menu, Other, speed dial and the picker with the real Settings, About and Apps
 	# (menu_model.c: a package and a Java program that come and go).
 	set(uname ui_menu_${board})
-	add_executable(${uname} runner.c menu_model.c phone_settings.c bluetooth.c ${FW89_UI_SOURCES}
-		${sdk_srcs} "${FW89_ROOT}/ui/appmgr/bluetooth.c" ${apps_srcs}
+	add_executable(${uname} runner.c softkey_apps.c menu_model.c phone_settings.c ${FW89_UI_SOURCES}
+		${sdk_srcs} ${ui_bluetooth_srcs} ${apps_srcs}
 		"${FW89_ROOT}/apps/files/fop.c"
-		"${FW89_ROOT}/apps/mainmenu/mainmenu.c" "${FW89_ROOT}/apps/mainmenu/pick.c"
-		"${FW89_ROOT}/apps/speeddial/speeddial.c" "${FW89_ROOT}/apps/alarm/alarm.c"
-		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		${ui_shortcuts_srcs} "${FW89_ROOT}/apps/alarm/alarm.c"
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/keys.c"
+		"${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/settings/themes.c" "${FW89_ROOT}/apps/settings/profiles.c"
-		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/phone.c"
+		"${FW89_ROOT}/apps/settings/icon_packs.c" "${FW89_ROOT}/apps/settings/fonts.c" "${FW89_ROOT}/apps/settings/phone.c"
 		"${FW89_ROOT}/apps/settings/network.c" "${FW89_ROOT}/apps/settings/bluetooth.c"
 		"${FW89_ROOT}/apps/about/about.c" "${FW89_ROOT}/apps/about/battery.c"
 		"${FW89_ROOT}/apps/contacts/contacts.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
@@ -666,7 +709,56 @@ foreach(board el71 s75)
 	set_tests_properties(ui.menu.${board} PROPERTIES ENVIRONMENT "${menu_env}")
 	set_tests_properties(ui.menu_rows.${board} PROPERTIES ENVIRONMENT
 		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/menu-rows-${board}")
+	add_test(NAME ui.shortcuts.${board} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/shortcuts.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix shortcuts-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.shortcuts.${board} PROPERTIES ENVIRONMENT
+		"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/shortcuts-${board}")
+	# The switcher and Settings, Keys, also with other phones' keys (board_facts.c, FW89_TEST_KEYS) and
+	# on a square screen.
+	set(looks ${board})
+	if(board STREQUAL "s75")
+		list(APPEND looks square)
+	endif()
+	foreach(look ${looks})
+		foreach(test switcher keys keys-rules keys-e71 keys-s68 keys-s66 keys-c65 keys-sl65)
+			string(REPLACE "-" "_" id ${test})
+			set(walk ${test})
+			set(env "${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${look}")
+			if(test MATCHES "^keys-(e71|s68|s66|c65|sl65)$")
+				list(APPEND env "FW89_TEST_KEYS=${CMAKE_MATCH_1}")
+				if(NOT CMAKE_MATCH_1 STREQUAL "e71")
+					set(walk keys-phone)
+				endif()
+			endif()
+			if(look STREQUAL "square")
+				set(name_of ui.square_${id}.s75)
+				list(APPEND env "FW89_TEST_SQUARE=1")
+			else()
+				set(name_of ui.${id}.${board})
+			endif()
+			add_test(NAME ${name_of} COMMAND ${uname} --walk "${FW89_ROOT}/test/ui/${walk}.walk"
+				--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${look}" --prefix ${test}-
+				--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${look}")
+			set_tests_properties(${name_of} PROPERTIES ENVIRONMENT "${env}")
+			foreach(lang en ru)
+				if(test MATCHES "^(switcher|keys|keys-e71)$")
+					string(REPLACE "ui." "ui.texts_${lang}_" texts ${name_of})
+					add_test(NAME ${texts} COMMAND ${uname} --texts ${lang}
+						--walk "${FW89_ROOT}/test/ui/${walk}.walk"
+						--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-${test}-${look}")
+					set_tests_properties(${texts} PROPERTIES ENVIRONMENT
+						"${env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/${test}-${lang}-${look}")
+				endif()
+			endforeach()
+		endforeach()
+	endforeach()
 	foreach(lang en ru)
+		add_test(NAME ui.texts_${lang}_shortcuts.${board} COMMAND ${uname} --texts ${lang}
+			--walk "${FW89_ROOT}/test/ui/shortcuts.walk"
+			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-shortcuts-${board}")
+		set_tests_properties(ui.texts_${lang}_shortcuts.${board} PROPERTIES ENVIRONMENT
+			"${menu_env};MENU_MODEL_DIR=${CMAKE_CURRENT_BINARY_DIR}/shortcuts-${lang}-${board}")
 		add_test(NAME ui.texts_${lang}_menu.${board} COMMAND ${uname} --texts ${lang}
 			--walk "${FW89_ROOT}/test/ui/menu.walk"
 			--out "${CMAKE_CURRENT_BINARY_DIR}/texts-${lang}-menu-${board}")
@@ -678,7 +770,7 @@ foreach(board el71 s75)
 	add_executable(${oname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/organizer/countdown.c" "${FW89_ROOT}/apps/organizer/world_time.c"
 		"${FW89_ROOT}/apps/organizer/date_calc.c" "${FW89_ROOT}/apps/organizer/calendar.c"
-		"${FW89_ROOT}/apps/contacts/contacts.c"
+		"${FW89_ROOT}/apps/notes/notes.c" "${FW89_ROOT}/apps/contacts/contacts.c"
 		${ui_srcs_extra} "${CMAKE_CURRENT_BINARY_DIR}/apps_table_organizer.c" "${gen}/ui_tokens.h")
 	add_dependencies(${oname} fw89_build_info_${board} ui_zones)
 	set_target_properties(${oname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -688,6 +780,8 @@ foreach(board el71 s75)
 	target_link_options(${oname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${oname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		${ui_link})
+	add_test(NAME ui.ports.${board} COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/ports.py"
+		"${CMAKE_CURRENT_BINARY_DIR}" "${board}")
 	add_test(NAME ui.organizer.${board} COMMAND ${oname}
 		--walk "${FW89_ROOT}/test/ui/organizer.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/organizer-${board}" --data --prefix organizer-
@@ -754,7 +848,7 @@ foreach(board el71 s75)
 	# UI and the SDK go through its own functions.
 	set(mname ui_app_memory_${board})
 	file(GLOB app_srcs "${FW89_ROOT}/apps/*/*.c")
-	list(FILTER app_srcs EXCLUDE REGEX "/apps/camera/")
+	list(FILTER app_srcs EXCLUDE REGEX "/apps/(btreceive|camera)/")
 	add_executable(${mname} runner.c app_memory.c ${app_srcs} ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${lic}/fw89_licenses.c" ${ui_srcs_extra} "${gen}/ui_tokens.h")
 	add_dependencies(${mname} fw89_build_info_${board} ui_zones)
@@ -798,9 +892,9 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The interface's own texts fit on the screen in every language (runner.c, --texts).
 	foreach(lang en ru)
-		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle themes icons developer call-list contacts messages phone)
+		foreach(walk settings bluetooth sound headset_volume live-rows alarm alarm_states errors shell idle bt-receive themes icons developer call-list contacts messages phone)
 			set(texts ui_settings_${board})
-			if(walk MATCHES "^(errors|shell|idle|developer)$")
+			if(walk MATCHES "^(errors|shell|idle|developer|bt-receive)$")
 				set(texts ui_host_${board})
 			elseif(walk MATCHES "^alarm")
 				set(texts ui_pictures_${board})
@@ -816,7 +910,7 @@ foreach(board el71 s75)
 		endforeach()
 	endforeach()
 	set_tests_properties(ui.shell.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.pictures.${board}
+	                     ui.settings.${board} ui.folder_pick.${board} ui.cpu.${board} ui.percent.${board} ui.pictures.${board}
 	                     ui.apps.${board} ui.j2me_output.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
@@ -875,6 +969,13 @@ target_include_directories(test_reminder_time PRIVATE "${FW89_ROOT}/ui/sdk" "${F
 target_compile_options(test_reminder_time PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
 target_link_options(test_reminder_time PRIVATE ${UI_SANITIZE})
 add_test(NAME ui.test_reminder_time COMMAND test_reminder_time)
+
+add_executable(test_lock test_lock.c "${FW89_ROOT}/ui/appmgr/lock.c")
+set_target_properties(test_lock PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_lock PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_lock PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_lock PRIVATE ${UI_SANITIZE})
+add_test(NAME ui.test_lock COMMAND test_lock)
 
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)

@@ -20,7 +20,7 @@ import wave
 
 import numpy as np
 
-from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, monitor, require, run, wait
+from sgold_shell import default_apps, dsp_started, Console, EMU, FAULT, ROOT, monitor, require, run, wait
 
 sys.path.insert(0, str(ROOT))
 from tools.sgold import audio  # noqa: E402
@@ -115,8 +115,9 @@ def spectrum(wav):
 
 
 def amplifier(trace):
-    return re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
+    changes = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
                          trace.read_text(errors='replace'))
+    return changes[1:] if changes[:1] and changes[0][1] == '39' else changes  # the PMIC's start image
 
 
 def intervals(changes):
@@ -124,6 +125,10 @@ def intervals(changes):
 
 
 def verify_audio(path, board, log):
+    reports = re.findall(r'audiod: local ms=\d+ played=(\d+) queue gaps=(\d+)', log)
+    print('audio reports (played ms, gaps)', reports)
+    require(reports and all(int(played) > 1000 and gaps == '0' for played, gaps in reports),
+            'no clean playback report')
     # The amplifier's step for audiod's (out_sgold.c): the last ones are the stock's own.
     step = int(re.search(r'audio: s66 start rate=16000 step=(\d+)', log)[1])
     steps = r65_stock.R65_SPEAKER[board][1]
@@ -165,7 +170,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
         require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
-        dsp_ready = 'sgold: DSP mask 0602 accepted 20 records, branch 0020'
+        dsp_ready = re.compile(dsp_started(board, ram.read_bytes() if ram else image), re.M)
         if ram:
             require('fw89_main: dsp deferred' in con.text(), 'eager DSP startup')
         time.sleep(.8)
@@ -174,20 +179,20 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
         keys.append('kp_enter')
         if boost:
             # Settings → Processor → 208 MHz, Home, back to Music.
-            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 4
+            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 6
             keys += ['kp_enter', 'up', 'kp_enter', 'f4', 'kp_enter'] + ['up'] * 3
         if cap != 104:
-            # Settings (below Terminal) → Processor (row 7, on 104 MHz: 208 above, 52 and 26
+            # Settings (below Terminal) → Processor (row 9, on 104 MHz: 208 above, 52 and 26
             # below) → the cap, Home, the launcher again.
             moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
-            keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
+            keys += ['down', 'down', 'kp_enter'] + ['down'] * 8 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
         # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player advances automatically.
         keys += ['0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter']
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
-                require(dsp_ready not in con.text(), 'DSP started before playback')
+                require(not dsp_ready.search(con.text()), 'DSP started before playback')
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
@@ -199,7 +204,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
                 break
             time.sleep(.6)
         if ram:
-            require(con.text().count(dsp_ready) == 1, 'expected a single DSP boot')
+            require(len(dsp_ready.findall(con.text())) == 1, f'expected a single "{dsp_ready.pattern}"')
         # The speaker goes off inside the stop, before its line.
         wait(con, r'audio: s66 midi stop -?\d+')
         require('audio: s66 midi start 0' in con.text() and

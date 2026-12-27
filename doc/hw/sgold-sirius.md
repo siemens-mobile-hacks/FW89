@@ -20,6 +20,10 @@ are PCs in that order. All numbers in register descriptions are hexadecimal.
   releasing P27. CX75 panel reset goes high, low, high with 150 us
   gaps, then 13.5 ms to first command. M75 releases P52 once and
   waits 9.5 ms. M75 uses the SSD1286 register interface.
+* **The bridge runs at DIF_BR = 0**, 26 MHz, twice the other phones' rate: both stocks set it before
+  the first register (0.220955 s on the CX75, A0ACB008) and use it for commands, register reads and
+  pixels alike, so a frame takes 14.30 ms. DIF_BR = 4 with CON FC010 is the audio chip's on the same
+  bus (P20 low); FW89 doesn't use that chip.
 * P54 selects the bridge low. P25 low sends a command word, high sends
   data. A register write sends 0000, register, value. Clock setup
   0004=00C0, 0014=1211, 000C=1027, 000E=2840, 0010=0103, 0018=0,

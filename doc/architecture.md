@@ -146,7 +146,8 @@ FW89/
 ### Image layout
 
 FW89 is linked at **0xA0080000** on the SGOLD2 phones, the stock firmware's slot, and runs in place
-(XIP) from NOR; the SGOLD layouts are in [hw/sgold-flash.md](hw/sgold-flash.md). Everything keeps its
+(XIP) from NOR. On the SGOLD phones that slot holds only the [Start](sgold-start.md), the same in every build; FW89 is linked
+at 0xA0840000 with the same header there, its entry at 0xA0840100. Everything keeps its
 address from one version to the next ([image-layout.md](image-layout.md)).
 The header carries both entry forms seen in stock firmware: the EL71 jumps through the pointer at
 0x38, while the S75's stock pointer leads to a trampoline at 0x00.
@@ -158,7 +159,8 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
 | 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version). Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
-| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF (D95); a second copy at 0xFE00 in SGOLD2 images |
+| 0xE0, 0xFC | SGOLD: what the Start asks of the body ([sgold-start.md](sgold-start.md#the-bodys-header)) |
+| 0x100 | the bootcore's service header: 0x534C0200, the boot-key hook, 0xFFFFFFFF (D95); a second copy at 0xFE00 in SGOLD2 images. Not in the SGOLD body: the Start has it |
 | 0x110 | `head.S` entry, ARM state (RAM-boot images: 0x100) |
 
 ### EL71 flash map
@@ -369,7 +371,7 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
 - `hal/keypad` sets the matrix up from the board tables. The controller scans and debounces,
   and interrupts on changes; there is no hardware repeat ([hw/keypad.md](hw/keypad.md)).
 - END arrives through the PMIC on KP_IN0. The EL71 slider is two GPIOs on SCU external
-  interrupts (`hal/gpio`).
+  interrupts (`hal/gpio`); one of the SL65's two is a CAPCOM1 channel ([hw/sl65-slider.md](hw/sl65-slider.md)).
 - `platform/input` delivers press, release, repeat (after 500 ms, then every 150 ms), long-press
   (700 ms) and slider events with timestamps. The repeat and long-press timing is software. On
   NuttX they come from `/dev/keys`, which keeps a queue per open file.
@@ -377,8 +379,9 @@ the kit's files ([install.md](install.md)), which never contain the bootcore.
   music, play/pause, camera, volume. They are set in `boards/<board>.toml` `[keys]`; code uses
   roles, never key names. Game actions are mapped per board for apps.
 - **END (D20):** a press goes to the idle screen and leaves the app running; held, it goes back one
-  screen. On the idle screen a press opens the END menu (switch off, restart, GSM on/off) and
-  holding it turns the screen off ([ui/README.md](ui/README.md)).
+  screen. On the idle screen a press opens the Phone menu (switch off, restart, GSM on/off) and
+  holding it switches the phone off. What it does elsewhere
+  and what the other keys do is a setting (D213, [ui/README.md](ui/README.md#keys)).
 - END is ignored until its first release after power-on.
 
 ### Storage
@@ -398,6 +401,8 @@ Which volumes are mounted, how files are written and what is repaired is in
 - **USB:** on SGOLD2, powerd signals cable changes to storaged, whose worker offers the card and
   FAT16 views of the internal volumes as mass storage and publishes its state on the bus for
   `apps/usb` ([usb.md](usb.md)).
+- **Bluetooth:** files that a device sends go to `Bluetooth` on the card, or in `/data`; the UI polls
+  the service for them and shows `apps/btreceive` ([bluetooth.md](bluetooth.md#receive-files)).
 
 ### DSP and audio
 
@@ -500,8 +505,7 @@ PMIC traces.
 - **App manager** (`ui/appmgr`): the table of built-in and packaged apps and the app lifecycle.
   - **Several apps run at once (D20).** Each running app keeps its own screen stack. Going to
     the idle screen or switching apps pauses an app without closing it.
-  - **The switcher** lists the running apps with their current screens; you switch to one or
-    close it.
+  - **The switcher** lists the running apps; you switch to one, close it or close the others.
   - A system-modal layer for alerts, charging, low battery, keypad lock and calls.
 - **Chrome:** a status bar and a softkey bar.
 - **Theme:** generated from the design tokens (`doc/ui/tokens.json`), with two density classes:

@@ -14,14 +14,14 @@ shot home-12h                 # the 12-hour clock (fw89_sys FW89_SYS_CLOCK_24H)
 status h24=1 batt=9 charging=1
 cfg lang=ru
 expect home+toast             # the charger toast
-key end                       # closes it (hold=1) and opens the END menu
+key end                       # closes it (hold=1) and opens the Phone menu
 expect home+sheet
 key end                       # closes the menu
 expect home
 shot home-ru
 status batt=76 charging=0
 cfg lang=en theme=light
-key end                       # the END menu
+key end                       # the Phone menu
 expect home+sheet
 key end
 expect home
@@ -32,7 +32,7 @@ expect menu
 shot menu
 key end
 expect home
-# Keypad lock: hold # on the idle screen; then every key but the media keys, END held and # held
+# Keypad lock: hold # on the idle screen; then every key, the media keys too, but # held
 # only shows the lock card (test/emu/idle_test.py checks the event log).
 key hash:long
 expect home+toast
@@ -50,16 +50,25 @@ key app_switcher
 expect home+lock
 key end
 expect home+lock
-key volume_down               # volume works while locked
-expect home+hud
+key volume_down               # the media keys too
+expect home+lock
 key volume_up
-expect home+hud
-key end:2500                  # held while locked on the idle screen: the screen off only
+expect home+lock
+key play_pause
+expect home+lock
+key end:2500                  # held while locked: nothing, though the card has gone by now
 expect home
-emu-only saw screen off       # powerd turned it off (the host has no powerd)
-emu-only key soft_left        # only lights it
-emu-only expect home
 key soft_left
+expect home+lock
+key hash:long
+expect home+toast
+emu-only cfg hold=0           # which keeps the screen lit
+key hash:long                 # locked again, and dark after 3 s
+expect home+toast
+emu-only saw screen off
+emu-only key volume_up        # only lights it
+emu-only cfg hold=1
+key volume_up
 expect home+lock
 key hash:long                 # held: unlocked
 expect home+toast
@@ -76,7 +85,7 @@ key 1
 expect home+lock
 key hash:long
 expect home+toast
-key end                       # on the idle screen: the END menu
+key end                       # on the idle screen: the Phone menu
 expect home+sheet
 key end
 expect home

@@ -28,6 +28,7 @@ firmware into the app, which is all an FW89 app is.
 | The spans and pieces of the area, and its writes | `fw89_apps_area.c`, `fw89_apps_flash.c`; `platform/apps_area.h` |
 | Page mappings and code protection | `platform/memprot.h` |
 | The phone's store: jobs, closing apps, titles | `sdk/src/store.c` (the zip reader: `sdk/src/pkgzip.c`); API `fw89/system/store.h` |
+| The packages as a user sees them | `sdk/src/store_packages.c`, host test `test/host/sdk/test_store_packages.c` |
 | `/app` | `fw89_appfs.c`, NuttX patch `0012-fw89-appfs` |
 | Programs and apps from files | `sdk/src/program.c`, `platform/program.h` |
 | Host tools | `tools/sdk/fw89pkg.py`, `tools/appstore/`, `tools/apps_image.py` |
@@ -318,7 +319,7 @@ packs an installed one. For a single `.elf` the phone reads it from the section 
 (`fw89_store_needs()`). A package without the line shows the free space only.
 
 Files installs an `.elf`, `.so` or `.pkg89` on request, the terminal has `install`, `uninstall` and
-`packages`, and Settings → Apps lists everything with its sizes, state and dependencies. There is no
+`packages`, and Settings → Apps lists every package with its size, parts, state and dependencies. There is no
 signing and no permission question: install only packages you trust. Nothing installs from the card
 by itself. Every package can be uninstalled, FW89's own included.
 
@@ -379,6 +380,20 @@ message names it, and those before it stay installed. The file, at most 8 MiB, i
 whole: it is read once to check every package, then each package is read when its turn comes, so the
 largest one decides how much memory the job takes. Packages don't nest further.
 
+<a id="one-entry-a-package"></a>
+
+**One entry a package.** Settings → Apps and Files' Apps drive show a package as one thing
+(`fw89_store_packages()`, `sdk/src/store_packages.c`): the friendly name, icon and version of its app or
+program, and the size of all its modules and files. Its information lists the parts. Entries of their own are
+
+- a package of libraries only (codecs, FFmpeg, fonts, T9, icon packs), with the apps that use it, or the
+  phone itself for what the firmware opens (`fw89_store_item.system`), or *not used*;
+- a library that another package uses while its own package still has an app: it stays when that is
+  uninstalled.
+
+Uninstalling an entry removes all that is its own and nothing shared. The terminal's `packages` lists the
+modules.
+
 Uninstall rules:
 
 - `NAME.pkg89` is the whole package, `NAME.elf` or `NAME.so` that module, a bare `NAME` the package if there is
@@ -426,14 +441,17 @@ built in, until it closes. That app must be closed first.
 | `/app/packages/<package>.pkg89` | every installed package, a lone module too |
 | `/app/share/<package>/` | the packages' files |
 
-Files shows it as a drive, and it is the OBEX folder Apps over the cable ([obex.md](obex.md)).
+Files shows `/app/packages` as the drive Apps, a row for each package, and `/app` is the OBEX folder Apps over the cable ([obex.md](obex.md)).
 
 **Reading a file gives a package that installs again,** on this phone or another. It is made from
 the records as it is read (`lib/appstore/src/emit.c`): any range on its own, the store held for at
 most 16 KiB at a time, nothing built in RAM. A move or relink meanwhile gives the same bytes; an
 update gives `-EIO`. The result differs from the original module in form only: one section per
 region, branches inside a region already linked, pointers into the module relative to their region's
-section, no debug sections, and a `.pkg89` stored without compression.
+section, no debug sections, and a `.pkg89` stored without compression. Each member's CRC-32
+follows its bytes (a data descriptor; the manifest's is in its header) and is summed while they are
+read, so a copy starts at once. A zip tool that uses the directory at the file's end reads it, as the
+phone does; one that only streams may not.
 
 ## What the image ships as packages
 
@@ -504,8 +522,8 @@ when they don't fit.
   itself, linked against the image's own export table, so the phone finds the records current.
 - The kit writes the core (`FW89-<rev>_<PHONES>_From_0008.bin`) and the apps area
   (`…_Apps1_From_<addr>.bin`) for the same build. **Always flash both together.** The NewSGold kits
-  also have both in one file, `…_Full_From_0008.bin`. The S66's apps file is the last of its numbered
-  install files ([s66-flasher.md](s66-flasher.md#flasher-fields)).
+  also have both in one file, `…_Full_From_0008.bin`. The SGOLD phones have a
+  firmware file and, for layout A, an apps file ([sgold-install.md](sgold-install.md)).
 - The apps file ends after the last erase block its packages use, on SGOLD2 phones at A1000000 at the
   earliest. Flashing it replaces what is in that part and leaves the packages above it, which are relinked if they need to be. Of a package in both, the file's copy
   is used.

@@ -96,6 +96,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [restart-hides-pmic-window](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU reset resets the PMIC's watchdog too |
 | [s66-i2c-generic-read](2026-12-13-s66-i2c-generic-read.md) | s66 | An I²C read the real PMIC bus rejects works |
 | [keypad-without-32k](2026-12-17-keypad-without-32k.md) | s66, probably all | The keypad scans without the 32 kHz clock |
+| [sl65-slider](2026-12-27-sl65-slider.md) | sl65 | No slider sensor, and its pins raise no interrupt |
 | [el71-slider-open-holds-gpio39](2026-12-21-el71-slider-open-holds-gpio39.md) | el71 | The slider sensor holds GPIO 39 low; `haltest`'s EXTI1 test fails |
 | [cx75-side-key-exit](2026-12-17-cx75-side-key-exit.md) | cx75 | Holding a side key at idle ends the emulator (maybe the stock) |
 
@@ -110,6 +111,7 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | [pd161971a-panel](2026-12-15-pd161971a-panel.md) | e71, el71 | No PD161971A panel |
 | [el71-h263-display-timing](2026-12-21-el71-h263-display-timing.md) | el71 | Preparing and sending full-screen video takes far longer on the phone |
 | [ov9650-no-exposure](2026-12-20-ov9650-no-exposure.md) | el71, e71 | No exposure, gain, banding or night mode |
+| [w2182-camera-forgiving](2026-12-27-w2182-camera-forgiving.md) | s75 | The bridge's camera path works without soft reset and SDRAM timing; the stock doesn't find the OV9650 |
 | [cif-stops-without-pixel-clock](2026-12-20-cif-stops-without-pixel-clock.md) | el71, e71 | The CIF's busy bit clears although the sensor's clock stopped mid-frame |
 
 ### Sound and DSP
@@ -117,7 +119,8 @@ Memory-timing mode (`PMB887X_MEMORY_TIMING=1`):
 | Report | Phones | Gap |
 |---|---|---|
 | [microphone-input-silent](2026-12-06-microphone-input-silent.md) | s75 | The S75 has no microphone |
-| [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71 | The microphone falls behind the timer on a loaded host |
+| [sgold-boards-without-a-microphone](2026-12-26-sgold-boards-without-a-microphone.md) | all SGOLD but the cx75 and m75 | No microphone at the PMIC's input: recordings are silent |
+| [mic-clock-under-load](2026-12-19-mic-clock-under-load.md) | el71, e71, s66 | The microphone falls behind the timer on a loaded host |
 | [s75-loudspeaker-gain-not-captured](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain |
 | [s75-mp3-playback-halts](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [dsp-jobs-time-out-on-handset](2026-12-20-dsp-jobs-time-out-on-handset.md) | el71 | FW89's DSP programs time out only on the phone |

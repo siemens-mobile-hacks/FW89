@@ -170,8 +170,10 @@ passed over, not waited for. `CHECK_ALONE_JOBS=1` runs them one at a time after 
   ahead of the host's: a phone-time limit is never shorter than the same host limit. `emu.py serial
   --expect`, `emu.py wait`, `emu.py key`'s pause and a key script's `sleep` are in the phone's time.
   While the STM can't be read (no instance yet, the monitor held by a bench) or doesn't move (the
-  emulator paused: gdb, `stop`) the host's time counts; a running phone's STM always moves, even in
-  WFI. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
+  emulator paused: gdb, `stop`) the host's time counts. A running phone's STM moves in WFI but
+  stands still in the SCCU's sleep, with the oscillator: 5 s of the phone's time have taken 18 s
+  while it dozed between a vibration's pulses. So a wait is at least as long as asked, but a test
+  can't rely on it being no longer. A wait gives up anyway after 10 times its length of the host's. Polling intervals stay host
   sleeps. A test that has to compare the phone with the host's clock is written `emu_test --alone
   ...`, for example `nuttx-nsh` (its uptime check), the OBEX tests (the "+++" guards and sieobex's
   timeouts), `power` (the start's `CLOCK_REALTIME`) and `cut-format` (host-time pauses between its
@@ -571,6 +573,7 @@ value that changes with FW89, as the size of the installed packages in Files' dr
 
 The host tests `ui.texts_<lang>_<walk>.<board>` run walks of the shell, Settings and the alarm in each
 language (`runner.c --texts LANG`) and fail when one of the interface's own strings is cut with "…".
+A walk's lines `texts off` and `texts on` leave out what is cut on purpose between them.
 For any other walk, run its command with `--texts ru`: names and composed rows that are cut are only
 printed.
 
@@ -588,12 +591,13 @@ These have more to know about:
 | `nor_data.py [--runs N] [--seed S] [--only STEPS]` | `/data` ([hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with `mkdata` mounts and checks; files survive restarts and removals stick; the file-system overhead (`overhead:` lines); the read-while-write proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then `fw89img verify` on the last flash. It prints the seed of the cut times; `--seed` repeats a run. `--only rate [--rate-seconds S]` measures the update rate instead |
 | `card_test.py [--only nocard,dir,image,mmc,mmchc,stack]` | without a card `/card` is absent and nothing waits; a directory card lists with the host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw, and hot plug unmounts and remounts `/card`; on an image card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy check the image on the host; the same on an MMC card, byte and sector addressed; the [stack checks](debug-console.md#stacks). Work files go to `build/card-test-<board>/` |
 | `dsp_test.py [--only tone\|headset\|corrupted]` | `tone 440 3` in the WAV capture (440 Hz ±1 %, 3 s ±50 ms, no dropout over 5 ms), on the EL71 also two tones at steps 8 and 10 (6 dB apart ±1 dB), the loudspeaker and headset routes in the PMIC trace, and a flash whose DSP stream has one changed byte: refused, console still answering |
+| `keys_test.py` | Settings → Keys and the switcher's keys by real key presses, on the SGOLD phones too: the locked keypad, END twice, the switcher's key held, a Java program's soft keys with and without a hold (`test/java/tick.jar`), END held on the idle screen switches off |
 | `key_log.py [--update]` | the key log in the ONLINE startup scenario (END held for 5 s), then every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 s; the log, times masked, must equal `goldens/key-log.txt`, and the long-press and repeat times are checked |
 | `contacts_test.py` | a contact typed in and one from a `.vcf` opened in Files are there after a restart and named on an incoming call; then an 8 MB file with photos, with the longest gap of the UI's watchdog, 1000 contacts, with the time of the first and the next name, and an export (`test/emu/contacts.walk`) |
-| `slider_test.py` | EL71: the slider moved over QOM, with the PMIC trace: closing it locks from an app and puts the keypad's light out at once and the screen's 3 s later; a key on the closed phone lights the display alone; opening it lights both and unlocks |
+| `slider_test.py` | EL71: the slider moved over QOM through the three settings, with the PMIC trace: what closing does on the idle screen and in an app, the keypad's light out at once and the screen's 3 s later; the closed phone unlocked with END and OK, by opening the slider, and with a held `#` once open |
 | `themes_test.py` | a colour scheme file opened from the card in Files, installed, kept on trial, still in use after a restart, and gone after `fw89 sys reset` (`test/emu/themes.walk`); with `--icons`, two icon packs likewise (`test/emu/icons.walk`) |
 | `settings_test.py` | the settings walk, then every setting changed by keys and read back with `fw89 sys` across a restart, the brightness as `LIGHT_PWM1` in the PMIC trace, the language in a screenshot, the volume as the level of confirm beeps in the WAV, then `fw89 sys reset` |
-| `idle_test.py` | the idle walk with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the widget, a user wallpaper), the lock on the trace lines, the widget's play/pause on the WAV capture and the wallpaper over a reset |
+| `idle_test.py` | the idle walk with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the widget, a user wallpaper), the lock on the trace lines (every key and media key, lit, dark, held and with a song playing), the widget's play/pause on the WAV capture and the wallpaper over a reset |
 | `camera_photo_test.py`, `camera_record_cam_test.py`, `camera_bench_test.py --sections cif` (the first two el71 and e71, the last el71) | photos at every size, quality and format against the input; a recording of the clip, with the frame rate and the per-picture split; the camera path alone and the sensor's frame period ([hw/camera-sensors.md](hw/camera-sensors.md)) |
 | `ramboot_test.py` | RAM boot ([ramboot.md](ramboot.md)) |
 | `gsm_relay_test.py` | USSD and a voice call through an external relay (below) |

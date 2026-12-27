@@ -54,19 +54,27 @@ struct pic_rect {
 	uint32_t x, y, w, h;
 };
 
+/* A target column's sources: whole pixels, and the shares of the one before and after them, which
+   its neighbours have the rest of. */
+struct pic_col {
+	uint16_t whole;
+	uint8_t first, last;
+};
+
 /* Scales rows of a sw x sh picture, or of its part crop (NULL: all), into tw x th RGB565 (no
-   larger than the part): each source pixel is added to the target pixel it falls in, and a target
-   pixel is the mean of its sources. Every source row is passed in; those outside crop are
-   dropped. */
+   larger than the part): a target pixel is the mean of the sources under it by area, in steps of
+   1/2^bits of a source pixel. Every source row is passed in; those outside crop are dropped. */
 struct pic_sink {
 	uint32_t sw, sh, tw, th; /* sw, sh: the part's */
 	uint32_t x0, y0, src_y;  /* the part's corner; the next row passed in */
 	uint16_t *out;
-	uint32_t *acc; /* tw * 3 sums of the target row being made */
-	uint16_t *cx;  /* source columns per target column */
+	uint32_t *acc, *next; /* tw * 3 sums of the target row being made, and of the one after */
+	struct pic_col *cols;
+	unsigned bits;
 	uint32_t y;    /* the next source row */
-	uint32_t rows; /* source rows in acc */
 	uint32_t oy;   /* the target row in acc */
+	uint32_t from; /* its edges in the source, in steps */
+	uint32_t to;
 	uint8_t bg[3];
 	bool flip; /* the rows come from the bottom up */
 };
@@ -81,6 +89,11 @@ void psink_free(struct pic_sink *k);
 /* Every source row is in. */
 static inline bool psink_done(const struct pic_sink *k) {
 	return k->y >= k->sh;
+}
+
+/* The heap a sink takes. */
+static inline size_t psink_heap(uint32_t tw) {
+	return (size_t)tw * (6 * sizeof(uint32_t) + sizeof(struct pic_col));
 }
 
 /* Whether the heap has n bytes beside PIC_RESERVE now. */

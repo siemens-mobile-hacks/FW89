@@ -36,6 +36,7 @@ struct stream {
 	bool open, playing, bands, packed;
 	struct sbc_frame frame;
 	struct bt_sbc sbc;
+	int16_t before[2 * BT_AUDIO_HISTORY]; /* the PCM after subbands (bt_audio_history()) */
 	bool aac;
 	struct aacenc *enc; /* while there is something to encode: a library of a package (D131) */
 	uint32_t encoded_at;
@@ -144,6 +145,8 @@ static int enqueue(const int16_t *samples, size_t words, bool bands) {
 				s->queue[s->head++ % QUEUE] = 0;
 		}
 		if ((s->bands == bands || s->head == s->tail) && s->head - s->tail + words <= QUEUE) {
+			if (bands)
+				memset(s->before, 0, sizeof(s->before));
 			s->bands = bands;
 			unsigned index = s->head % QUEUE;
 			size_t first = contiguous(index, words);
@@ -180,6 +183,13 @@ int bt_audio_write(const int16_t *samples, size_t words) {
 
 int bt_audio_write_bands(const int16_t *samples, size_t words) {
 	return words % 256 ? -EINVAL : enqueue(samples, words, true);
+}
+
+void bt_audio_history(const int16_t *pcm) {
+	pthread_mutex_lock(&mu);
+	if (stream)
+		memcpy(stream->before, pcm, sizeof(stream->before));
+	pthread_mutex_unlock(&mu);
 }
 
 unsigned bt_aac_limit(void) {
@@ -752,6 +762,9 @@ static int latm(struct stream *s, long n) {
 	return 1;
 }
 
+_Static_assert(sizeof(((struct stream *)0)->before) == sizeof(((struct bt_sbc *)0)->history),
+        "the SBC analysis' history");
+
 /* The bitpool for one more frame in each packet per step of SLOWER, or 0: too low for the sink. */
 static unsigned slower_pool(const struct stream *s, unsigned slower, size_t mtu) {
 	struct sbc_frame frame = s->frame;
@@ -855,6 +868,12 @@ int avdtp_packet(uint8_t *out, size_t mtu) {
 			memcpy(s->pcm + first, s->queue, (frames * 2 - first) * sizeof(*s->pcm));
 		s->tail += frames * 2;
 		s->passing = false;
+		if (s->packed && !bands) {
+			/* dsp: the ARM's filter builds its state from the history too. */
+			s->sbc = (struct bt_sbc){.offloaded = s->sbc.offloaded, .fallback = s->sbc.fallback,
+			        .dsp = true};
+			memcpy(s->sbc.history, s->before, sizeof(s->sbc.history));
+		}
 		pthread_mutex_unlock(&mu);
 		if (adapted)
 			printf("bluetooth: SBC bitpool %u, step %u, queued %u, sent %lu and waited %lu of %lu ms\n",
@@ -882,10 +901,6 @@ packet:
 			s->timestamp += frames;
 		}
 		return 12 + n;
-	}
-	if (s->packed && !bands) {
-		s->sbc = (struct bt_sbc){.offloaded = s->sbc.offloaded, .fallback = s->sbc.fallback};
-		sbc_reset(&s->sbc.arm);
 	}
 	s->packed = bands;
 	out[12] = frames / 128;

@@ -32,7 +32,9 @@ is accepted, as the stock accepts it. `platform/pmic` (`pmic_init()` at board st
 the turn-off reason and the interrupt status once, before anything else can change them, and logs
 them ("pmic: id 0x85 (Dialog model 5 revision 0, type 2), last turn-off 0x.. <reason>", the reason
 decoded from the register's bits as the stock does, fact 20; an unknown part logs "type 15
-unknown, as the stock"). `fw89 power-info` shows the same.
+unknown, as the stock"). `fw89 power-info` shows the same. On SGOLD (`pmic_info_sgold.c`) the first
+access to the PMIC reads 0x00 and 0x05 before it writes the start values; the interrupt status isn't
+read there, so `power-info` has `irq=0xff,0xff`.
 
 ## Facts
 
@@ -152,17 +154,28 @@ fast fall of the readings on an old battery (battery.md fact 24) is the cell's s
 
 Both stock firmwares switch off the same way (facts 9–11): SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC low,
 the POWEROFF request, and the 112.5 ms watchdog loop when the request fails or the phone is still
-alive. `power_off()` (`platform/power/power.c`) does this on the SGOLD2 phones (the SGOLD:
+alive. `power_off()` (`platform/power/sgold2_off.c`) does this on the SGOLD2 phones (the SGOLD:
 [pmic-stock-writes.md](pmic-stock-writes.md), "SGOLD user-requested switch-off"). powerd calls it at
 the end of its switch-off ([../powerd.md](../powerd.md)); the UI asks powerd and calls it itself
 only when powerd doesn't answer:
 
-1. End the charge current (`power_charge_end()`, FW89's own step). Stop flash writes (at most 5 s
-   for a running operation) and PCM; DSP standby (`dsp_power_down()`, IDLE).
+1. Stop flash writes (at most 5 s for a running operation). Wait for the lines the console's queue
+   holds at that moment: 2048 characters at most, 178 ms at 115200 baud, usually a few ms, on a low
+   battery and a fault too; PM_WADOG is still served meanwhile. `platform_console_drain()` gives up when
+   no character left for 200 ms, and after 2 s, which only an emulator on a loaded host comes near.
+   The error lines of the steps below leave during step 3's waits. Serve PM_WADOG once and then no more
+   (`power_last_steps()`, `platform/power/going_off.c`, on every phone). The steps after it wait for
+   locks without a limit, and a lock's holder may never run again; the PMIC then switches the phone
+   off 3 s after that toggle. The steps together have to stay below 2.2 s, the stock's longest gap
+   ([watchdog.md](watchdog.md) fact 16); measured on the EL71: 0.35 s from the last toggle to step 5.
+   End the charge current (`power_charge_end()`, FW89's own step) and PCM; DSP standby
+   (`dsp_power_down()`, IDLE).
 2. SUPPLY_ENABLE_1 = the type's "card off" value: 0x0D (facts 13, 14), for an unknown identification
    0x00 on the EL71 and 0x05 on the E71.
 3. Backlight off; panel to sleep.
-4. PM_CHARGE_UC low ([charging.md](charging.md) fact 18).
+4. PM_CHARGE_UC low ([charging.md](charging.md) fact 18). The RTC's mark says "switching off as asked"
+   only now: a hang before it is a watchdog turn-off with the mark of a running phone, which the next
+   start records as a fault ([../logs.md](../logs.md)).
 5. POWER \|= POWEROFF (facts 9, 10, 13).
 6. IRQs masked. If step 5 failed, toggle PM_WADOG whenever more than 112.5 ms have passed, as the
    stock's wrapper does (fact 10, the S75 trace). If it succeeded, one toggle if 450 ms have
@@ -197,6 +210,9 @@ W2182 or GPIO buzzer is involved, and the SRAM-side stop (A0548770) leaves the P
 | 42 | **The stock's click on a key press, in the code** (Ghidra project fid-EL71, program /EL71). `PASIC_ClickControl(level, modulation, duration, owner)` (A04FC42C) keeps AMPLIFIER_GAIN_2's low 6 bits and puts level in bits 7:6 (shadow byte at PTR_a04fc420 + 0x1F), writes 0x44, then writes 0x46 = duration or modulation << 5, and only then returns true; both writes go through `pasic_i2c_transfer` (A057D920, the queue of audio-scripts.md fact 26). `PASIC_MonoControl(value, owner)` (A04FCBA8) writes the whole of 0x42, after the bit 2 handling of audio-scripts.md fact 51. So a key press is `PASIC_ClickControl(1, 3, 7)` and `PASIC_MonoControl(0x02 with 0x08)`, which is the traced `44 = 62, 46 = 67, 42 = 0A` (fact 39); at rest, with 0x42 = 00, it is 0x08 (pmic-stock-writes.md). Nothing clears KEY_CLICK_EN in the firmware: the emulator's PMIC clears it when the click has run (pmb887x-emu `hw/pmic/d1094xx/d1094xx.c`, `d1094xx_click_write`), and the stock's repeated presses retrigger it. | el71 | A04FC42C, A04FCBA8, A057D920; fact 39; pmic-stock-writes.md | from stock code; verified in trace |
 | 43 | **The stock's "Overvoltage_VBATT" exit record is the PMIC's own power-off, reported at the next start.** `turnoff_reason_request` A0561038 (from FUN_a04e62e4) reads TURNOFF_REASON through PASIC_ReadTurnoffReason; completion tag 4 of pasic_i2c_completion (A057D104–A057D1D8) decodes it with fact 20's map and `turnoff_reason_store` A05610B8 keeps the code in A8E2EEE4. `exit_log_turnoff` A04E6084 then writes an exit record (FUN_a04e5fe0: +0x1C the reason text from PMIC_GetTurnoffReason, +0x3C the label, +0x0A a 16-bit value passed in) labelled "TurnOff_PAsic!" when both low bits of A8D973E8 are set (and skips the record, counting it in A8D973F8, when the code is 6, "Shutdown_By_Register", i.e. a software switch-off), "TurnOff!" when bits 3:2 are 3, else "TurnOff_Exit!". The stock's software sets no TURNOFF_REASON bit and reacts to nothing before this: the record says the PMIC cut the supply because VBATT was above its own threshold. The record holds no voltage, charger or charging state. **Counts in the dumps** (records with a readable reason, `/workspace/es89`): EL71v45 (= SE89_initial, a real phone's dump) 24 "TurnOff!" Overvoltage_VBATT of 69 readable; the same phone's EL71_2022-01-29_22-45-49 dump 43 of 197 (also 79 Undervoltage_REG_1, 9 WatchDog_max_Time); the owner's MyEL71 none; S68v52 none. So the stock on a real EL71 was switched off by the PMIC's VBATT overvoltage dozens of times; when (charging or not) the records don't say. | el71 | Ghidra exit_log_turnoff, turnoff_reason_request, turnoff_reason_store, pasic_i2c_completion A057D104–A057D1D8, FUN_a04e5fe0; dumps in /workspace/es89 | from stock code; counts verified (fullflash bytes) |
 | 44 | **Every SGOLD2 stock has the EL71's key-click player.** The EL71v45's `key_click_play` (A06E2886, fid-EL71) sets the generator up once through `key_click_configure` (A06E27AC: `PASIC_ClickControl` with the player's level, modulation and duration) and then writes 0x42 = its read-back value with bit 3 and the amplifier gain; `key_click_load_calibration` (A06E27EE) takes gain, level, modulation and duration from EELITE block 140 (0x8C) when it is version 1, 5 bytes and in range (gain < 0x3A, level and modulation < 4, duration < 0x20), else keeps the defaults (gain 0x22, level 1, modulation 3, duration 7). The same Thumb code, byte for byte, is in E71v45 (`key_click_configure` A01B9F68), S68v52 (A0303F80), S75v40 (A030DD54, `key_click_play` A030DE2E, called once at A030DE52, its pointer at A030DFEC as the EL71's at A06E2A44) and S75v52 (A030E90C); not in CX75v25 (another build). Block 140 of the S75v40 fullflash holds gain 0x22, level 1, modulation 3, duration 7, so the S75's click is 44 = 62, 46 = 67 as on the EL71; the EL71v45, E71v45 and S68v52 blocks are out of range (defaults, the same values). In the emulator the stock S75v40 (virtual SIM) wrote no click on menu keys with that fullflash's settings (board-s75.md fact 50); the code path is the same. | e71, el71, s68, s75 | Ghidra fid-EL71 A06E2886, A06E27AC, A06E27EE; pattern search of the four fullflashes; `tools/re/eelite_dump.py … lite 140` | from stock code |
+| 45 | **The SGOLD stocks sound the same at a fatal exit.** `pasic_init` registers the handler with priority 5 (S66v34 A1006A90, literal A10077B0); it is `PASIC_SetRegister` (A1006A3C) with index 0x1A = 0x24, 0x1C = 0x5F and 0x18 = 0x08: 44 = 24, 46 = 5F, 42 = 08, as fact 38. Found once, with one pointer to it, in every stock: S66v34 A10092C8, S65v58 A125A6B4, CX65v50 A123796C, CX70v56 A1166438, C65v56 A11551B0, C72v22 A115EC3C, SL65v53 A1240814, C75v24 A07E158C, CF75v23 A07E8AB8, CX75v25 A0A90A28, M75v25 A0A8FBE4, M65v58 A123821C, SK65v50 A09762EC, ME75v22 A07E1264, SP65 A1253664, C6V A131AB84. | all SGOLD | byte search of the ten instructions in the 16 fullflashes; Ghidra S66 | from stock code |
+| 46 | **The SGOLD stocks read and decode TURNOFF_REASON as fact 20.** `PASIC_ReadTurnoffReason` (S66v34 A1009084) reads register 05, one byte, on demand for the exit log (`turnoff_reason_request` A11CF1F8). The reply handler `pasic_i2c_completion` (A10BE218) decodes it. All 256 values give fact 20's reasons in every stock, at S66v34 A10BE558, S65v58 A12A7DB8, CX65v50 A1270BDC, CX70v56 A11AB5CC, C65v56 A1197828, C72v22 A11A4524, SL65v53 A127C47C, C75v24 A088B120, CF75v23 A0894150, CX75v25 A0AC7854, CX75v13 A0AC5270, M75v25 A0AC6F00, M65v58 A127149C, SK65v50 A09DEC38, ME75v22 A088A690, SP65 A12A2304 and C6V A134A6D4. | all SGOLD | `tools/re/stock_turnoff.py --check` over the 17 dumps; Ghidra S66 | from stock code |
+| 47 | The SGOLD stocks' turn-off record (`ExitLog_WriteTurnoffRecord`, S66v34 A12549E0) is SGOLD2's: type 1, the reason's number at +0x0A, its text at +0x1C, the label at +0x3C. Its version byte is 3, where SGOLD2's stocks write 4. | s66 | Ghidra S66 | from stock code |
 
 **The click on a key press** (`hal_pmic_key_click()`, D103). FW89 plays the stock's click on every
 SGOLD2 phone (E71, EL71, S68, S75: fact 44): 0x44 = 0x62, 0x46 = 0x67, then 0x42 with KEY_CLICK_EN
@@ -228,20 +244,27 @@ KEY_CLICK_EN, under the light's bus lock, when Settings > Sound > Key clicks is 
 `test/emu/sgold_click_off.py` (pmb887x-emu 2f6ddc8e2e) sees the three writes on each of three
 key presses. Not yet heard on hardware.
 
-**What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, decisions.md D101). FW89 uses the same
-generator and the same level: 0x44 = 0x24, so it is no louder than the stock. TONE_CONTROL is
-**0x2F** (modulation **1** instead of 2, duration code **15** instead of 31), followed by **two
-clicks 150 ms apart**. Each click is 0x42 = 0x00, then 0x42 = 0x08. After the second click 0x42
-stays 0x08, as the stock leaves it. The sequence takes about 0.3 s plus six I2C writes. The stock
-plays one long click, and FW89 plays a shorter double click with another modulation. Even if
-modulation 1 turned out to sound the same as 2, the rhythm alone tells the two apart. The design
-assumes that clearing and setting KEY_CLICK_EN starts a new click, as the stock's repeated key
-clicks suggest. This needs checking on hardware. At a panic the writes are polled with no lock
-(`hal_i2c_write_reg_panic`, which first aborts an interrupted transfer). The waits are busy waits in
-10 ms slices that serve PM_WADOG through `hal_pmic_wdt_poll()`. The sequence runs after the crash
-writer, before the phone stops (D83). RAM-boot images don't play it, because TONE_CONTROL = 0x2F is
-not a stock write (D38). `fw89 crash-beep` plays the sound without a crash, through the locked PMIC
-path, and prints `crash-beep: <0|-errno>`.
+**What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, D101). After sealing a fatal crash
+report, SGOLD2 flash builds play the opening nine notes of *Farewell to the Homeland* once.
+The pitches and lengths follow the [Moscow Metro turnstile](https://www.youtube.com/watch?v=or9xXPfx6dc&t=33s)
+at 33.71 s. A 50 ms rest separates the two 2014 Hz notes. Playback lasts 1.6 s. The PMIC routes
+PM_RINGIN to the speaker at gain code 28
+([srt.md](srt.md) facts 14–15). CAPCOM1 CC5 supplies a square wave with the period rounded to
+the nearest timer tick. The SRT player's 1024-tick steps would merge adjacent notes.
+
+The panic path uses polled I2C without locks and serves the watchdog in 10 ms slices under the
+existing lease. It silences the timer and disconnects the ringer before stopping. RAM boots
+skip the sound. `fw89 crash-beep` previews it with ordinary I2C and sleeps, restores the previous
+route and gain and prints `crash-beep: <0|-errno>`. An occupied ringer returns `-EBUSY` on preview.
+The emulator exposes the timer and routing writes. Speaker output still needs a hardware check.
+
+**On SGOLD** a fatal crash makes the stock's own sound instead, the one long click of fact 45
+(`hal_pmic_crash_beep()` in `hal/src/i2c/sgold_light.c`), by polled I2C without the bus lock. Differences
+from the stock: a write that isn't acknowledged is tried three times, and nothing is written where the
+board has no speaker. `fw89 crash-beep` makes the same click and leaves the route of what plays on. How
+long and how loud it is on a phone isn't known; the melody would need PM_RINGIN's PWM on GPIO 30
+(CAPCOM1 CC5, as on SGOLD2) and each phone's ringer route and gain, which no SGOLD stock was seen using
+for a crash.
 
 ## Open questions
 

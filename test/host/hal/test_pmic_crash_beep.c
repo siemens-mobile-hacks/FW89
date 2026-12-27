@@ -13,6 +13,7 @@
 #include <hal/i2c.h>
 #include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/ringin.h>
 #include <hal/wdt.h>
 #include <peripheral/pmic/D1094XX.h>
 
@@ -33,7 +34,7 @@ struct event {
 	uint8_t reg, value;
 	uint32_t n;
 };
-static struct event events[256];
+static struct event events[512];
 static unsigned int nevents;
 
 static void add(char kind, uint8_t reg, uint8_t value, uint32_t n) {
@@ -47,17 +48,39 @@ int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+static bool held, fail_route;
+bool hal_ringin_held(void) {
+	return held;
+}
+int hal_ringin_hold(void) {
+	held = true;
+	return 0;
+}
+void hal_ringin_release(void) {
+	held = false;
+}
+void hal_ringin_precise_note(unsigned int hz) {
+	EXPECT(held, "timer not held");
+	add('N', 0, 0, hz);
+}
+void hal_ringin_note(unsigned int hz) {
+	EXPECT(hz == 0, "expected silence");
+	add('N', 0, 0, hz);
+}
+
 int hal_pmic_write(uint8_t reg, uint8_t value) {
 	add('W', reg, value, 0);
+	if (fail_route && reg == D1094XX_MONO_CONTROL && value == 4)
+		return -EIO;
 	return 0;
 }
 
 static uint8_t mono = 0x02; /* I2S to the loudspeaker: the stock's 0x0A while playing */
 
 int hal_pmic_read(uint8_t reg, uint8_t *value) {
-	EXPECT(reg == D1094XX_MONO_CONTROL, "read 0x%02x", reg);
+	EXPECT(reg == D1094XX_MONO_CONTROL || reg == D1094XX_AMPLIFIER_GAIN_0, "read 0x%02x", reg);
 	add('R', reg, mono, 0);
-	*value = mono;
+	*value = reg == D1094XX_MONO_CONTROL ? mono : 17;
 	return 0;
 }
 
@@ -65,7 +88,14 @@ void hal_udelay(uint32_t us) {
 	add('U', 0, 0, us);
 }
 
+static uint64_t now_us;
+
+uint64_t hal_time_us(void) {
+	return now_us;
+}
+
 void hal_msleep(uint32_t ms) {
+	now_us += ms * 1000u;
 	add('S', 0, 0, ms);
 }
 
@@ -98,17 +128,6 @@ static unsigned int writes(char kind, uint8_t (*w)[2], uint32_t *wait) {
 	return n;
 }
 
-static const uint8_t expected[][2] = {
-        {D1094XX_AMPLIFIER_GAIN_2, 0x24},
-        {D1094XX_TONE_CONTROL, 0x2F},
-        {D1094XX_MONO_CONTROL, 0x00},
-        {D1094XX_MONO_CONTROL, 0x08},
-        {D1094XX_MONO_CONTROL, 0x00},
-        {D1094XX_MONO_CONTROL, 0x08},
-};
-static const uint32_t expected_wait[] = {0, 0, 0, 150000, 0, 150000};
-#define NEXPECTED (sizeof(expected) / sizeof(expected[0]))
-
 /* The stock's key press (fact 39): 0x44 = 0x62, 0x46 = 0x67, and KEY_CLICK_EN over MONO_CONTROL. */
 static __attribute__((unused)) void check_key_click(char kind) {
 	static const uint8_t key[][2] = {
@@ -137,21 +156,39 @@ static __attribute__((unused)) void check_key_click(char kind) {
 	        n > 2 ? w[2][0] : 0, n > 2 ? w[2][1] : 0);
 }
 
-static __attribute__((unused)) void check(char kind) {
-	uint8_t w[64][2];
-	uint32_t wait[64], total = 0;
-	unsigned int n = writes(kind, w, wait);
-
-	EXPECT(n == NEXPECTED, "'%c': %u writes", kind, n);
-	for (unsigned int i = 0; i < n && i < NEXPECTED; i++) {
-		EXPECT(w[i][0] == expected[i][0] && w[i][1] == expected[i][1],
-		        "'%c' write %u: 0x%02x = 0x%02x", kind, i, w[i][0], w[i][1]);
-		EXPECT(wait[i] == expected_wait[i], "'%c' wait after %u: %u us", kind, i,
-		        (unsigned int)wait[i]);
-		total += wait[i];
+#ifndef FW89_RAMBOOT
+static void check(char kind) {
+	const uint8_t expected[][2] = {
+	        {0x40, 0x39},
+	        {0x42, 4},
+	        {0x40, 28},
+	        {0x42, kind == 'P' ? 0 : mono},
+	        {0x40, kind == 'P' ? 0x39 : 17},
+	};
+	static const unsigned int hz[] = {2511, 2378, 2511, 2654, 2511, 2014, 0, 2014, 1900, 1699, 0};
+	static const unsigned int start[] = {0, 200, 300, 400, 600, 800, 1000, 1050, 1150, 1250, 1600};
+	unsigned int w = 0, note = 0, ms = 0;
+	for (unsigned int i = 0; i < nevents; i++) {
+		const struct event *e = &events[i];
+		if (e->kind == kind) {
+			EXPECT(w < 5 && e->reg == expected[w][0] && e->value == expected[w][1], "write %u", w);
+			w++;
+		} else if (e->kind == 'N') {
+			EXPECT(w == 3 && note < 11 && hz[note] == e->n && start[note] == ms,
+			        "note %u: %u Hz at %u ms", note, e->n, ms);
+			note++;
+		} else if (kind == 'P' && e->kind == 'U') {
+			EXPECT(e->n == 10000 && i + 1 < nevents && events[i + 1].kind == 'D', "watchdog slice");
+			ms += e->n / 1000;
+		} else if (kind == 'W' && e->kind == 'S') {
+			ms += e->n;
+		} else {
+			EXPECT(e->kind == (kind == 'P' ? 'D' : 'R'), "unexpected event %c", e->kind);
+		}
 	}
-	EXPECT(total <= 500000u, "'%c' lasts %u us", kind, (unsigned int)total);
+	EXPECT(!held && w == 5 && note == 11 && ms == 1600, "incomplete melody");
 }
+#endif
 
 int main(void) {
 #ifdef FW89_RAMBOOT
@@ -159,21 +196,18 @@ int main(void) {
 	EXPECT(hal_pmic_crash_beep(false) == -EPERM, "RAM boot: command beep not refused");
 	EXPECT(nevents == 0, "RAM boot: %u events", nevents);
 #else
-	unsigned int polls = 0;
-
-
 	EXPECT(hal_pmic_crash_beep(true) == 0, "panic beep failed");
 	check('P');
-	for (unsigned int i = 0; i < nevents; i++) {
-		EXPECT(events[i].kind != 'U' || events[i].n <= 10000u, "a %u us busy wait",
-		        (unsigned int)events[i].n);
-		polls += events[i].kind == 'D';
-	}
-	EXPECT(polls >= 30, "watchdog polled %u times in 300 ms", polls);
-
 	nevents = 0;
 	EXPECT(hal_pmic_crash_beep(false) == 0, "command beep failed");
 	check('W');
+	held = true;
+	EXPECT(hal_pmic_crash_beep(false) == -EBUSY && held, "preview interrupted a ringer");
+	held = false;
+	fail_route = true;
+	nevents = 0;
+	EXPECT(hal_pmic_crash_beep(false) == -EIO && !held && nevents == 7, "route failure");
+	fail_route = false;
 	check_key_click('W');
 #endif
 	if (failures == 0)

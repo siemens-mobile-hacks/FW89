@@ -5,10 +5,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <platform/power.h>
 #include <powerd/powerd.h>
 
-/* The machine in the S66 form and the sampler thread; a board that doesn't charge keeps "none". */
-int sgold_charge_init(void);
+/* The machine in the board's form and the sampler thread; a board that doesn't charge keeps "none". */
+struct fakes;
+int sgold_charge_init(const struct fakes *fakes);
+/* The supply as the supervision sees it, settled. */
+enum power_charger sgold_charge_charger(void);
+/* POWERD_FAKE_EVENTS */
+void sgold_charge_events(uint32_t events);
+/* A call is being set up or connected: the stocks' on/off path (fact 14). */
+void sgold_charge_call(bool busy);
 /* The charger's events and changes, then the check when due; mv: the last battery reading, for the
    log before the first cycle. True when the published state changed. */
 bool sgold_charge_poll(uint32_t now, int mv);

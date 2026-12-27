@@ -19,6 +19,9 @@
  *                        emulator does
  *   down NAME, up NAME   (host) only a key's press, or only its release: something can happen
  *                        between them, or one of them be missing
+ *   keys NAME press|hold TARGET   (host) what a key is set to in Settings, Keys ("act:back",
+ *                        "app:files", ...); "keys forget": read from the file again, as at a start
+ *   look cards|list      (host) how the switcher looks (Settings, Display, Running apps)
  *   type DIGITS          one short key per digit
  *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
@@ -27,6 +30,7 @@
  *                        (tools/emu/screen.py compare_frame)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
+ *   inbox ...            (host) what a Bluetooth device sends (inbox.c)
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui pictures open FILE")
  *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
  *                        idle": an app's threads are done), at most 10 s
@@ -35,7 +39,7 @@
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
- *                        and "vibrate STRENGTH MS" (POWERD_REQ_VIBRATE)
+ *                        and "vibrate STRENGTH MS" or "vibrate pattern N MS" (POWERD_REQ_VIBRATE)
  *                        and ignores the rest
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
@@ -48,7 +52,7 @@
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   powerd screen off|on                              powerd's screen event
  *   powerd autolock                                   powerd's event for the automatic lock
- *   slider open|closed   the slider reaches that position
+ *   slider open|between|closed   the slider reaches that position
  *   headset short|hold   the wired headset's button
  *   headset in|out       a wired headset is plugged in, or not ("svc telephony", and an audiod
  *                        that says only this)
@@ -58,12 +62,11 @@
  *   sms lost             a text message couldn't be saved
  *   pin ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PIN
  *   sms NUMBER WORD      a text message arrives (test/host/ui/sms.c's mailbox)
- *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work; or one
- *                        arrives with a part behind it that isn't told
- *   puk ok|wrong|blocked|error|asked TRIES            telephony's TELEPHONY_EVT_PUK
- *   simcode OP ok|wrong|blocked|error TRIES          telephony's TELEPHONY_EVT_SIM_CODE
- *   phone …              Settings > SIM and network (test/host/ui/phone_model.c)
- *   heap KIB             free heap for the status bar (default 1536 KiB)
+ *   sms WHAT             its mailbox is full, or has room again; the next sends fail, or work; or
+ * one arrives with a part behind it that isn't told puk ok|wrong|blocked|error|asked TRIES
+ * telephony's TELEPHONY_EVT_PUK simcode OP ok|wrong|blocked|error TRIES          telephony's
+ * TELEPHONY_EVT_SIM_CODE phone …              Settings > SIM and network
+ * (test/host/ui/phone_model.c) heap KIB             free heap for the status bar (default 1536 KiB)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
@@ -112,6 +115,7 @@ void lodepng_free(void *ptr);
 #include "audiod/audiod.h"
 #include "powerd/powerd.h"
 #include "ui/core.h"
+#include "ui/keys.h"
 #include <fw89/ussd.h>
 #include <telephony/ussd.h>
 #include <fw89/ui.h>
@@ -354,6 +358,7 @@ static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 void runner_note(const char *text);
 __attribute__((weak)) bool phone_command(int argc, char *argv[]);
 __attribute__((weak)) void phone_code_answer(unsigned op, bool ok);
+__attribute__((weak)) bool inbox_command(int argc, char *argv[]); /* inbox.c */
 
 void runner_note(const char *text) {
 	pthread_mutex_lock(&tel_lock);
@@ -520,10 +525,20 @@ static void powerd_serve(void) {
 			memcpy(&req, m.data, sizeof(req));
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
-				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %d %d",
-				        (int)req.id, (int)req.value);
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "vibrate %s%d %d",
+				        req.id & POWERD_VIBRATE_PATTERN ? "pattern " : "",
+				        (int)req.id & ~(POWERD_VIBRATE_PATTERN | POWERD_VIBRATE_NOTE), (int)req.value);
 			pthread_mutex_unlock(&tel_lock);
-			status = 0;
+			req.value = req.value ? 78 : 0;
+			if (asked)
+				bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
+			continue;
+		}
+		if (m.h.type == POWERD_REQ_PATTERNS && asked) {
+			struct powerd_req req = {.id = POWERD_PATTERN_STANDARD, .value = 0xFC};
+
+			bus_reply(powerd_bus, &m, 0, &req, sizeof(req));
+			continue;
 		}
 		if (asked)
 			bus_reply(powerd_bus, &m, status, NULL, 0);
@@ -662,7 +677,7 @@ static int standin_start(void) {
 static void data_start(const char *dir) {
 	static const char *const files[] = {"alarm.list", "app-camera", "app-sounds",
 	        "calculator.prefs", "calendar.events-v2", "calendar.reminded", "calendar.reminders",
-	        "contacts.vcf", "messages.draft", "missed.unseen"};
+	        "contacts.vcf", "keys.layout", "messages.draft", "missed.unseen"};
 	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
 		char path[512];
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
@@ -1025,6 +1040,7 @@ static const char *label_state(const char *word) {
 
 static const char *texts; /* --texts */
 static int cut_strings;
+static bool texts_off; /* the walk's "texts off" */
 
 static bool own_string(const char *text) {
 	for (int i = 0; i < UI_STR_COUNT; i++) {
@@ -1170,7 +1186,7 @@ int main(int argc, char *argv[]) {
 			snprintf(tail, sizeof(tail), "%s", at + 6);
 			snprintf(at, sizeof(line) - (size_t)(at - line), "%s%s", root, tail);
 		}
-		if (texts) {
+		if (texts && !texts_off) {
 			cut_texts(lv_screen_active(), walk, lineno - 1);
 			cut_texts(lv_layer_top(), walk, lineno - 1);
 		}
@@ -1195,6 +1211,23 @@ int main(int argc, char *argv[]) {
 			pthread_mutex_lock(&tel_lock);
 			headset_in = av[1][0] == 'i';
 			pthread_mutex_unlock(&tel_lock);
+			continue;
+		}
+		if (!strcmp(av[0], "keys") && ac == 2 && !strcmp(av[1], "forget")) {
+			ui_keys_forget();
+			continue;
+		}
+		if (!strcmp(av[0], "keys") && ac == 4) {
+			struct fw89_target t = {0};
+			uint8_t role, code;
+			snprintf(t.id, sizeof(t.id), "%s", av[3]);
+			if (!parse_key(av[1], &role, &code) || fw89_keys_set(role, !strcmp(av[2], "hold"), &t))
+				fail(walk, lineno, "the key can't be set");
+			continue;
+		}
+		if (!strcmp(av[0], "look") && ac == 2) {
+			if (fw89_sys_set(FW89_SYS_SWITCHER_LIST, !strcmp(av[1], "list")))
+				fail(walk, lineno, "the setting was refused");
 			continue;
 		}
 		if (!strcmp(av[0], "autoanswer") && ac == 2) {
@@ -1434,6 +1467,10 @@ int main(int argc, char *argv[]) {
 			memcpy(m.data, &r, sizeof(r));
 			ui_sdk_bus_in(&m);
 			advance(100);
+		} else if (!strcmp(av[0], "inbox") && ac >= 2 && inbox_command) {
+			if (!inbox_command(ac, av))
+				fail(walk, lineno, "unknown inbox line");
+			advance(300);
 		} else if (!strcmp(av[0], "phone") && phone_command) {
 			if (!phone_command(ac, av)) {
 				fail(walk, lineno, "unknown phone line");
@@ -1481,8 +1518,12 @@ int main(int argc, char *argv[]) {
 			ui_sdk_bus_in(&m);
 			advance(100);
 		} else if (!strcmp(av[0], "slider") && ac == 2 &&
-		           (!strcmp(av[1], "open") || !strcmp(av[1], "closed"))) {
-			ui_appmgr_slider(av[1][0] == 'c');
+		           (!strcmp(av[1], "open") || !strcmp(av[1], "between") ||
+		                   !strcmp(av[1], "closed"))) {
+			ui_appmgr_slider(av[1][0] == 'o'   ? UI_SLIDER_OPEN
+			                 : av[1][0] == 'c' ? UI_SLIDER_CLOSED
+			                                   : UI_SLIDER_BETWEEN,
+			        false);
 			advance(100);
 		} else if (!strcmp(av[0], "minute") && ac == 2) {
 			int h = 0, min = 0;
@@ -1555,6 +1596,8 @@ int main(int argc, char *argv[]) {
 			/* Jump the monotonic clock between samples without playing hours of frames. */
 			now_ms += (uint32_t)strtoul(av[1], NULL, 10);
 			ui_core_tick();
+		} else if (!strcmp(av[0], "texts") && ac == 2) {
+			texts_off = !strcmp(av[1], "off");
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
 			advance(ms);

@@ -270,17 +270,16 @@ int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 
 int hal_i2c_write_reg_panic(uint8_t addr, uint8_t reg, uint8_t value) {
 #ifdef FW89_RAMBOOT
-	(void)addr;
-	(void)reg;
-	(void)value;
-	return -EPERM;
-#else
+	/* Nothing but a register's zero, and only where the gate lets RAM boots write. */
+	const uint8_t data[] = {reg, value};
+	if (value || pmic_gate(addr, data, 2) < 0)
+		return -EPERM;
+#endif
 	if (!initialized)
 		return -EINVAL;
 	if ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE)
 		abort_transfer();
 	return write_locked(addr, &reg, 1, &value, 1);
-#endif
 }
 
 static void select_pin(unsigned pin, uint32_t config) {
@@ -314,8 +313,12 @@ int camera_transfer(uint8_t addr, uint8_t reg, bool read, uint8_t *data, size_t 
 	if (hold && !ret) {
 		I2C_ENDDCTRL = I2C_ENDDCTRL_SETEND;
 		uint64_t start = hal_time_us();
-		while ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE) {
-			if (late(start)) {
+		for (;;) {
+			bool past = late(start);
+
+			if ((I2C_BUSSTAT & I2C_BUSSTAT_BS) == I2C_BUSSTAT_BS_FREE)
+				break;
+			if (past) {
 				ret = finish(-ETIMEDOUT);
 				break;
 			}

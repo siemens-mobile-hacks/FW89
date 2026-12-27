@@ -27,6 +27,8 @@ uint16_t wireless_gain_now(void);
 /* The output starts at RATE: 1 to the sink, 0 to the phone's own as there is none, -EINVAL if the
  * sink has another rate. */
 int wireless_start(unsigned rate, bool live);
+/* player_out_ops.wireless_start: only to the sink, -ENOTCONN without one of that rate. */
+int wireless_start_only(void *ctx, unsigned rate);
 void wireless_stop(void);
 /* The rate of the sink the output was started on, 0: the phone's own output. */
 unsigned wireless_on(void);
@@ -39,6 +41,8 @@ uint32_t wireless_ahead_ms(void);
 int wireless_write(const int16_t *s, size_t n);
 /* SBC subbands instead of samples. */
 int wireless_write_bands(const int16_t *s, size_t n);
+/* player_out_ops.history. */
+void wireless_history(void *ctx, const int16_t *pcm);
 
 /* Whether the sink takes a track's AAC frames as they are, from now to wireless_aac_end(). */
 bool wireless_aac_start(void);
@@ -71,5 +75,9 @@ static inline int wireless_write(const int16_t *s, size_t n) {
 }
 
 static inline void wireless_stop(void) {
+}
+
+static inline void wireless_report(const struct player_levels *lv) {
+	(void)lv;
 }
 #endif

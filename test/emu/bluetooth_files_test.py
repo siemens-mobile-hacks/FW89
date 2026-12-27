@@ -401,7 +401,7 @@ def name(value):
     return hdr(1, (value + '\0').encode('utf-16-be'))
 
 
-def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
+def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, midi=False):
     assert b'bt: tx irq' not in phone.log.read_bytes()
     remote = pc.channel(23, 67)
     assert pc.encrypted
@@ -427,7 +427,7 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
     if music:
         # Exercise the foreground player's progress updates too. The test card
         # has just one visible music file at its root.
-        for key in ('end', 'center', '0', 'down', 'center'):
+        for key in ('end', 'center', '0', 'up', 'center'):
             if err := phone.key(key):
                 raise RuntimeError(err)
         assert phone.path == 'files/folder', phone.path
@@ -436,7 +436,8 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False):
             raise RuntimeError(err)
         assert phone.path == 'music/now-playing', phone.path
     else:
-        assert emu_ok('serial', phone.name, '--send', r'fw89 audio play /data/tone.wav\r',
+        tone = 'tone.mid' if midi else 'tone.wav'
+        assert emu_ok('serial', phone.name, '--send', rf'fw89 audio play /data/{tone}\r',
                       '--expect', 'audio: play 0', '--timeout', 10)
     data = bytearray()
     frame = bytearray()
@@ -699,8 +700,9 @@ def receive_files(phone, keys, pc, page):
             keys(*ask, 'center')
         pc.push_file(filename, data, beside)
         assert phone.wait(re.compile(rb'bluetooth: received %d bytes' % len(data)), start)
-        emu.phone_sleep(phone.name, 1)
+        assert phone.wait(re.compile(rb'ui: shown \S+\+error'), start)
         assert emu_ok('shot', phone.name, phone.log.parent / f'{label}-done.png')
+        keys('center')  # the notice
         if ask is None:
             assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
         pc.drop_link()
@@ -848,7 +850,8 @@ def incoming_pair(phone, keys, pc, address, connect):
 
 
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
-             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, data=None):
+             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, midi=False,
+             data=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
     if data and phone.board in SGOLD and not audio:
@@ -1029,7 +1032,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             if cpu_max:
                 assert emu_ok('serial', phone.name, '--send', f'fw89 cpu max {cpu_max}\r',
                               '--expect', f'cpu: max={cpu_max}', '--timeout', 10)
-            listen(phone, pc, audio.split('-')[1], seconds, music=music, camera=camera)
+            listen(phone, pc, audio.split('-')[1], seconds, music=music, camera=camera, midi=midi)
             if not music and audio == 'headphones-sbc':
                 start = phone.size()
                 with ThreadPoolExecutor(max_workers=1) as rx:
@@ -1049,11 +1052,14 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                 assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
                               '--expect', 'bt: codec=AAC rate=44100')
                 assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
-                emu.phone_sleep(phone.name, 1)
-                keys('center', 'up', 'center')
-                assert emu_ok('shot', phone.name, phone.log.parent / 'forget.png')
-                keys('soft_left')
-                pc.wait_disconnect()
+                # The track can resume over AAC. Drain its packets until Disconnect Complete.
+                with ThreadPoolExecutor(max_workers=1) as rx:
+                    disconnect = rx.submit(pc.wait_disconnect)
+                    emu.phone_sleep(phone.name, 1)
+                    keys('center', 'up', 'center')
+                    assert emu_ok('shot', phone.name, phone.log.parent / 'forget.png')
+                    keys('soft_left')
+                    disconnect.result()
                 emu.phone_sleep(phone.name, 1)
                 assert emu_ok('shot', phone.name, phone.log.parent / 'forgotten.png')
                 assert emu_ok('serial', phone.name, '--send', 'fw89 bt status\r',
@@ -1320,6 +1326,7 @@ def main():
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--network', choices=['local', 'reverse'])
     parser.add_argument('--audio', choices=['sbc', 'aac', 'headphones-sbc', 'headphones-aac'])
+    parser.add_argument('--midi', action='store_true', help='play the 440 Hz tone from a MIDI file')
     parser.add_argument('--sustained', action='store_true', help='check a minute of A2DP audio')
     parser.add_argument('--music-card', type=Path, help='headphones: card image with one music file at root')
     parser.add_argument('--passthrough', type=Path, help='compare AAC packets to this M4A or ADTS file')
@@ -1341,6 +1348,8 @@ def main():
         args.sustained = True
     if args.incoming:
         args.readonly = True
+    if args.midi and (args.music_card or not (args.audio or '').startswith('headphones-')):
+        parser.error('--midi requires a headphones test without a music card')
     if args.sustained and not args.audio:
         parser.error('--sustained requires --audio')
     if args.music_card and not (args.audio or '').startswith('headphones-'):
@@ -1375,9 +1384,16 @@ def main():
         if args.arm:
             (data / 'fw89var').mkdir()
             (data / 'fw89var/fw89-test.cfg').write_text('audio.dsp_decoders = 0\n')
-        if args.audio and not args.music_card:
+        if args.midi:
+            # Format 0, 48 ticks per beat at 120 bpm. Flute A4 for 160 seconds.
+            (data / 'tone.mid').write_bytes(bytes.fromhex(
+                '4d546864 00000006 0000 0001 0030 4d54726b 00000010 '
+                '00 c0 49 00 90 45 64 f800 80 45 00 00 ff 2f 00'))
+        elif args.audio and not args.music_card:
+            # Keep audio playing through the headset controls and codec switch after capture.
+            extra = 30 if args.sustained or args.audio.startswith('headphones') else 3
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
-                            f'sine=frequency=440:duration={seconds + (30 if args.sustained else 3)}', '-ac', '2', data / 'tone.wav'], check=True)
+                            f'sine=frequency=440:duration={seconds + extra}', '-ac', '2', data / 'tone.wav'], check=True)
         if args.network:
             subprocess.run(['ssh-keygen', '-q', '-t', 'ecdsa', '-b', '256', '-N', '',
                             '-f', identity], check=True)
@@ -1407,7 +1423,7 @@ def main():
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
                          bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial,
-                         args.passthrough, args.reject_volume, data if data.exists() else None)
+                         args.passthrough, args.reject_volume, args.midi, data if data.exists() else None)
                 if args.expect_direct:
                     log = Phone(args.name, args.board).log.read_bytes()
                     prefix = b'dsp-info: ' + args.expect_direct.encode()

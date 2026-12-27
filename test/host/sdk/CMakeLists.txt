@@ -44,6 +44,18 @@ add_test(NAME sdk.test_cell COMMAND test_cell)
 set_tests_properties(sdk.test_cell PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 
+# The installed packages as a user sees them, on a store of the test's.
+add_executable(test_store_packages test_store_packages.c "${FW89_ROOT}/sdk/src/store_packages.c")
+set_target_properties(test_store_packages PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_store_packages PRIVATE "${FW89_ROOT}/sdk/include"
+	"${FW89_ROOT}/test/host/lib")
+target_compile_definitions(test_store_packages PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(test_store_packages PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
+target_link_options(test_store_packages PRIVATE ${SDK_SANITIZE})
+add_test(NAME sdk.test_store_packages COMMAND test_store_packages)
+set_tests_properties(sdk.test_store_packages PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 # The contacts' store and vCards. contacts.c is included by the test, which restarts it.
 add_executable(test_contacts test_contacts.c "${FW89_ROOT}/sdk/src/vcard.c"
 	"${FW89_ROOT}/sdk/src/fs.c")

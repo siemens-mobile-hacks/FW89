@@ -10,7 +10,7 @@
  */
 #include <string.h>
 
-#include "midi/midi.h"
+#include "pcm.h"
 
 #define DRUM_CHANNEL 9
 #define DRUM_INDEX   0x300u
@@ -219,6 +219,69 @@ static void pitch(const struct midi_synth *s, const struct midi_voice *v, uint8_
 
 	*oct = note < 12 ? 0 : (uint16_t)(note / 12 - 1);
 	*fnum = (uint16_t)(fnum_table[k] + ((fnum_table[k + 1] - fnum_table[k]) * frac + 128) / 256);
+}
+
+/* A bipolar triangle, peak 128. The phase wraps at one cycle. */
+static int triangle(uint32_t phase) {
+	int x = (int)(phase >> 23);
+
+	return x < 256 ? x - 128 : 383 - x;
+}
+
+static int16_t mix(int sample) {
+	return sample > 32767 ? 32767 : sample < -32768 ? -32768 : (int16_t)sample;
+}
+
+/* The DSP's instrument ROM isn't available to a PCM sink. Use the same voices and
+ * controllers with simple oscillators, a short attack/release and decaying drums. */
+void midi_pcm_slot(const struct midi_synth *s, struct midi_pcm *pcm, unsigned rate,
+        int16_t *out, unsigned count) {
+	memset(out, 0, count * 2 * sizeof(*out));
+	for (unsigned i = 0; i < n_voices(s); i++) {
+		const struct midi_voice *v = &s->voices[i];
+		struct midi_osc *o = &pcm->osc[i];
+
+		if (!v->used)
+			continue;
+		if (o->stamp != v->stamp && (v->on || v->drum))
+			*o = (struct midi_osc){.stamp = v->stamp, .noise = v->stamp,
+			        .program = s->channels[v->ch].program};
+		int target = v->on || v->drum ? (int)level(s, v) : 0;
+		target *= target;
+		if (v->drum)
+			target = o->age < 32 ? target * (32 - (int)o->age) / 32 : 0;
+		else if (o->program < 16 || (o->program >= 24 && o->program < 40))
+			target = target * 64 / (64 + (int)(o->age >> 1));
+		if (!target && !o->amplitude)
+			continue;
+		uint16_t fnum, oct;
+
+		pitch(s, v, v->key, &fnum, &oct);
+		/* A4 is fnum 580, octave 4. Phase increment in turns, Q32. */
+		uint32_t step = (uint32_t)(((uint64_t)fnum * 440 << (28 + oct)) / (580 * rate));
+		int pan = voice_pan(s, v);
+		int amp = o->amplitude << 8;
+		int delta = (target * 256 - amp) / (int)count;
+		unsigned harmonic = 2 + (o->program / 8) % 3;
+		bool bright = o->program < 64 && step < 0x80000000u / harmonic;
+
+		for (unsigned j = 0; j < count; j++) {
+			int wave = triangle(o->phase);
+
+			if (v->drum && v->key > 36) {
+				o->noise = o->noise * 1664525u + 1013904223u;
+				wave = (int)(o->noise >> 24) - 128;
+			} else if (bright)
+				wave += triangle(o->phase * harmonic) / 3;
+			o->phase += step;
+			amp += delta;
+			int sample = wave * (amp >> 8);
+			out[2 * j] = mix(out[2 * j] + ((sample * (127 - pan)) >> 10));
+			out[2 * j + 1] = mix(out[2 * j + 1] + ((sample * pan) >> 10));
+		}
+		o->amplitude = target;
+		o->age++;
+	}
 }
 
 /* round(1000 * 2^(m / 1000)) for m in 0-999: e^x by its series in Q30, x = m ln 2 / 1000. */

@@ -96,6 +96,42 @@ static int check_opaque(void) {
 	return 0;
 }
 
+/* For each width, compare full rows, clipped rows and a backwards walk with
+   the pixel-at-a-time result. Leave a guard row above and below the copy. */
+static int check_rows(void) {
+	int32_t src[24 * 3], dst[24 * 5], want[24 * 5];
+	for (int mode = GFX_OPAQUE; mode <= GFX_MASKED; mode++) {
+		for (int i = 0; i < 24 * 3; i++) {
+			unsigned a = mode == GFX_BLEND && i % 3 == 0 ? 128 : i % 2 ? 255 : 0;
+			src[i] = (int32_t)(a << 24 | (unsigned)i);
+		}
+		for (int n = 1; n <= 21; n++) {
+			for (int pad = 0; pad <= 2; pad++) {
+				int scan = n + pad, x = pad != 0;
+				int dv = pad == 2 ? -n : n, sp = dv < 0 ? 2 * n : 0;
+				memset(dst, 0x55, sizeof(dst));
+				memcpy(want, dst, sizeof(dst));
+				for (int r = 0; r < 3; r++)
+					for (int c = 0; c < n; c++) {
+						uint32_t p = (uint32_t)src[sp + r * dv + c];
+						int i = (r + 1) * scan + x + c;
+						if (mode == GFX_OPAQUE || (p >> 24) == 255)
+							want[i] = (int32_t)(p | 0xff000000u);
+						else if (p >> 24)
+							want[i] = (int32_t)(0xff2a2a00u | ((p & 255) * 128 + 85 * 127) / 255);
+					}
+				gfx_blit(dst, scan, x, 1, x + n, 4, src, sp, 1, dv, mode);
+				if (memcmp(dst, want, sizeof(dst)))
+					return 1;
+			}
+		}
+	}
+	memset(dst, 0, sizeof(dst));
+	dst[0] = -1;
+	gfx_blit(dst, 16, 1, 0, 16, 1, dst, 0, 1, 16, GFX_MASKED);
+	return dst[15] != -1;
+}
+
 static int check_indexed(void) {
 	const int32_t palette[] = {0x10203, 0xabcdef, 0x40506};
 	const uint8_t trns[] = {0, 127};
@@ -263,6 +299,10 @@ int main(void) {
 	}
 	if (check_fill()) {
 		fprintf(stderr, "opaque fill mismatch\n");
+		return 1;
+	}
+	if (check_rows()) {
+		fprintf(stderr, "row blit mismatch\n");
 		return 1;
 	}
 	if (check_opaque()) {

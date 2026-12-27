@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <fw89/system/target.h>
 #include <platform/lagtrace.h>
 
 #include "ui/core.h"
@@ -275,7 +276,13 @@ static int command(int argc, char *argv[]) {
 	if (!strcmp(cmd, "app-open")) {
 		if (argc < 2 || argc > 3)
 			return fail(cmd, "usage", "ID [ARG]");
-		if (fw89_app_start(argv[1], argc > 2 ? argv[2] : NULL))
+		const char *id = argv[1], *arg = argc > 2 ? argv[2] : NULL;
+		const struct fw89_settings_page *page = arg ? NULL : ui_moved_app(id);
+		if (page) {
+			id = page->app;
+			arg = page->arg;
+		}
+		if (fw89_app_start(id, arg))
 			return fail(cmd, "can't start", argv[1]);
 		printf("app-open: OK\n");
 		return 0;

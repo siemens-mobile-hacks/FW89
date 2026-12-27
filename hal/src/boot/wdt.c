@@ -69,10 +69,32 @@ static void toggle(uint32_t now);
 #define RECORD_SRAM_NEW 0x00081000u
 #define RECORD_BYTES    7u
 
-/* The restart (hal/wdt.h hal_scu_reset): not on SGOLD flash images, which have no restart and
- * no hal_boot_ebu_restart() (ebu.c); its SRAM routine would otherwise come along with the
- * crash writer's use of hal_pmic_wdt_poll_sram(). */
-#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
+uint32_t hal_reset_status(void) {
+	return SCU_RST_SR;
+}
+
+/* Lost with the power, kept through the reset. The stock's own place is FW89's page table. */
+#define RESTARTED 0x52535431u
+static volatile uint32_t restart_mark[2] HAL_SRAM_NOINIT;
+
+bool hal_was_restarted(void) {
+	static bool known, was;
+	if (!known) {
+		was = restart_mark[0] == RESTARTED && restart_mark[1] == ~RESTARTED;
+		restart_mark[0] = 0;
+		known = true;
+	}
+	return was;
+}
+
+/* The restart (hal/wdt.h hal_scu_reset). A RAM boot on SGOLD switches off instead. */
+#if defined(__arm__) && (!defined(FW89_SGOLD_ONLY) || !defined(FW89_RAMBOOT))
+#ifdef FW89_SGOLD_ONLY
+#define RESET_VIC_SOURCES 123u /* the PMB8875's */
+#else
+#define RESET_VIC_SOURCES VIC_IRQ_COUNT
+#endif
+
 static void wadog_wait_min(void) {
 	while (hal_stm_us() - wadog_last_us < HAL_PMIC_WDT_MIN_US)
 		;
@@ -88,6 +110,23 @@ static void wadog_hand_over(void) {
 		wadog_wait_min();
 	}
 	stopped = true;
+}
+
+/* Every clock back on the 26 MHz oscillator: fact 30, and on SGOLD sgold-s66-power.md "Restart". */
+static HAL_RAMFUNC void reset_clocks(void) {
+#ifdef FW89_SGOLD_ONLY
+	/* The stocks come here at 104 MHz on the PLL; FW89's 208 MHz goes back there first. */
+	if ((CGU_CON1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PHASE2)
+		CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PLL;
+	CGU_OSC = 0x01070001;
+	CGU_CON0 = 0x22000012;
+	CGU_CON1 = 0;
+	CGU_CON2 = 0;
+#else
+	CGU_CON1 = 0;
+	CGU_CON2 = 0;
+	CGU_CON3 = 0;
+#endif
 }
 
 /*
@@ -109,6 +148,11 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 	                 "   mcr p15, 0, %0, c1, c0, 0\n"
 	                 "   bic %0, %0, #0x1\n"
 	                 "   mcr p15, 0, %0, c1, c0, 0\n"
+#ifdef FW89_SGOLD_ONLY /* the DTCM off, whose memory FW89 uses */
+	                 "   mrc p15, 0, %0, c9, c1, 0\n"
+	                 "   bic %0, %0, #0x1\n"
+	                 "   mcr p15, 0, %0, c9, c1, 0\n"
+#endif
 	                 : "=&r"(sctlr)
 	                 :
 	                 : "cc", "memory");
@@ -132,10 +176,7 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 	}
 
 	hal_boot_ebu_restart(busap);
-
-	CGU_CON1 = 0;
-	CGU_CON2 = 0;
-	CGU_CON3 = 0;
+	reset_clocks();
 
 	uint32_t con0 = SCU_WDTCON0;
 	uint32_t rel_pw = con0 & (SCU_WDTCON0_WDTREL | SCU_WDTCON0_WDTPW);
@@ -160,9 +201,13 @@ uint32_t hal_reset_record(void) {
 }
 
 void hal_scu_reset(void) {
+#ifdef FW89_SGOLD_ONLY
+	uint32_t busap = 0x88F21000; /* all 16 stocks' */
+#else
 	uint32_t busap = hal_boot_ebu_reset_busap();
+#endif
 	uintptr_t last_record = 0;
-#ifdef FW89_UPDATER
+#if defined(FW89_UPDATER) && !defined(FW89_SGOLD_ONLY)
 	extern uint32_t updater_reset_record; /* os/updater/main.c */
 	last_record = updater_reset_record;
 #elif defined(FW89_RAMBOOT)
@@ -175,9 +220,11 @@ void hal_scu_reset(void) {
 	                 :
 	                 :
 	                 : "r0", "memory");
-	for (unsigned n = 0; n < VIC_IRQ_COUNT; n++)
+	for (unsigned n = 0; n < RESET_VIC_SOURCES; n++)
 		VIC_CON(n) = 0;
 	wadog_hand_over();
+	restart_mark[0] = RESTARTED;
+	restart_mark[1] = ~RESTARTED;
 	reset_from_sram(busap, last_record);
 }
 #endif

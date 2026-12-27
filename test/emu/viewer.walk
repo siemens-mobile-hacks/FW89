@@ -7,7 +7,7 @@ status batt=100 charging=0
 key center
 key 0
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center                      # the card: Text
 key center                      # Text
 expect files/folder
@@ -79,6 +79,8 @@ key center
 key soft_right
 expect files/folder
 key soft_left
+key up
+key up
 key up
 key up
 key up

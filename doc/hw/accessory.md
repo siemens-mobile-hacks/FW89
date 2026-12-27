@@ -43,6 +43,18 @@ While a headset is in and is being followed, `accessory_headset()` reads only th
 (facts 9, 10): its unplug line and its button's, and never the whole code. A headset that was last looked at more
 than a second ago is matched against the table again, since another accessory may be in its place.
 
+**The pins.** AC_RTS, and on the S75 AC_CTS, interrupt when something pulls them low: with nothing
+plugged in they are high, and every headset holds one of them low. 200 ms later the lines are matched as
+above, 10 ms apart; two readings of a headset take AC_RX and AC_TX from the UART in the stock's order
+(fact 14), and its unplug line's rising edge gives them back. An edge that a deep sleep hides is found
+when the phone next wants to sleep and at the next question. A data cable, a charger or any other
+accessory changes nothing. While a headset is in, AC_TX is low, so nothing but the headset's own lines
+is asked: the lines of the S75's mono headset would read as a USB cable. Differences from the stock:
+AC_TX isn't driven for the detection itself, only for `accessory_headset_type()`; the button is polled
+by audiod and has no interrupt; and the console and OBEX have no line while a headset is in, as in the
+stock. `fw89 audio keep-uart` (debug images) leaves the console its lines until the next start; the
+emulator tests that type with a headset in need it.
+
 The same lines answer two more questions: `accessory_uart_peer()` (a data cable, USB cable, boot box or
 an unknown accessory that holds AC_RX high as an idle transmitter does, any of which keeps the phone
 awake, [../sleep.md](../sleep.md)) and `accessory_usb_sample()` (whether
@@ -69,6 +81,9 @@ out. This and
 | 11 | **The S75 stock's code** (A032C460; bits in [usb.md](usb.md), "Cable recognition") has two codes for each headset too: mono **0x7B and 0x59** (they differ in AC_DCD), stereo **0x6C and 0x7D** (AC_CTS). Serial cables are 0xFF, 0xBB and 0x33, and 0x99 is its type 6. 0xBB and 0x99 read as the two mono headset codes while AC_TX is high, so FW89, which doesn't drive AC_TX, can't have them. | s75 | S75v47, as given | read in the code |
 | 12 | **USB or serial cable on the EL71:** with AC_TX high both read 1 0 0 0. The stock drives AC_TX low (state 6 of `acc_detection_process`, A06F10F8), waits 10 ms (0x2710 µs), reads again (state 8) and drives it high. RX low then makes the code 0x5D, a USB cable, RX still high 0xDD, a serial one. 0x5D counts as USB only while the PMIC reports USB power (type 9, else type 10); 0xDD, 0xCC and 0x44 are serial cables with or without power. | el71 | A06F0F34, A06F10F8 | read in the code |
 | 13 | **Which route a headset gets:** `audio_routing_set_source_code` (A0512C00) turns the accessory's device id into the script's WiredAcc: 0x14, the mono headset, is HsetMono (7), 0x15, the stereo one, HsetSt (8), and 0x20, the music cable, 19, past the last name of the selector (MobSound, 18). | el71 | A0512C00 | read in the code |
+| 14 | **A headset gets AC_TX and AC_RX away from the UART.** 210 ms after the plug and one reading with AC_TX high and one with it low, the stock releases AC_DCD, AC_RTS, AC_CTS and AC_RX (0x8100 each), then AC_TX (0x0100: an input, driven by nobody), 5 ms later it takes the unplug line and the button's line as CAPCOM inputs (0x0003) with their interrupts (facts 9, 10). It stays so until the headset is gone. The SGOLD stocks keep AC_TX high instead ([sgold-accessory.md](sgold-accessory.md) fact 6). | el71, e71, s75, s68 | recorded stocks, `--trace-io GPIO,CAPCOM0,CAPCOM1`, stereo and mono headset: EL71v45, E71v45, S75v40, S75v52, S68v52 | verified (emulated) |
+| 15 | **The interrupts:** EL71, E71 and S68, both headsets: AC_RTS rising (CAPCOM1 CC2, CCM0 = 0x0100), AC_DCD both edges (CAPCOM1 CC6, CCM1 = 0x0300). S75 stereo: AC_RTS rising, AC_CTS both edges (CAPCOM0 CC6, CCM1 = 0x0300); S75 mono: AC_CTS rising (CAPCOM0 CC6), AC_DCD both edges. | el71, e71, s75, s68 | as fact 14 | verified (emulated) |
+| 16 | **Why it matters:** with the S75's two headsets and the EL71's mono headset and music cable AC_RX follows AC_TX (facts 2, 3). A UART that keeps both pins receives what it sends. | el71, s75 | facts 2, 3 | inference |
 
 ## Open questions
 
@@ -79,8 +94,16 @@ out. This and
    which follows AC_TX, for a button. It is high whenever the console is quiet.
 3. The stock firmware drives AC_TX itself for every accessory; FW89 relies on the UART's idle level
    but for facts 12 and 13.
+4. Whether a real phone's console did hear itself with a headset in (fact 16) was not seen: the
+   emulator's connector passes levels, not characters. Whether AC_TX floats or is pulled while released
+   isn't known.
+5. Whether the CAPCOM registers keep their setting over a deep sleep on a phone. If not, an unplug is
+   noticed at the next sleep instead of at once.
 
 ## To test on a phone
+
+With the debug image: plug a headset in and out while the phone is idle, then the data cable: the console
+must answer, and the log must have no commands nobody typed.
 
 1. Play music on a wired headset and press its button: the music must not move to the loudspeaker.
 2. Pull the headset: playback pauses and moves to the loudspeaker.

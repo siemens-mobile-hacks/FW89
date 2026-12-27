@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 378
+#define FW89_API_COUNT 381
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -393,6 +393,9 @@ struct fw89_api {
 	fw89_screen *(*fw89_name_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
 	int (*fw89_reminders_set)(const struct fw89_reminder *list, unsigned count);
 	void (*fw89_el_place)(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
+	const char *(*fw89_vibration_name)(int use);
+	fw89_screen *(*fw89_vibration_pick)(fw89_app *app, int use);
+	unsigned (*fw89_countdown)(unsigned seconds, int command, unsigned *duration, bool *running);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -778,4 +781,7 @@ struct fw89_api {
 		fw89_name_push, \
 		fw89_reminders_set, \
 		fw89_el_place, \
+		fw89_vibration_name, \
+		fw89_vibration_pick, \
+		fw89_countdown, \
 	}

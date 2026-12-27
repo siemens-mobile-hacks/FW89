@@ -35,6 +35,9 @@ void datetime_changed(void);
 /* "07.12.2026 · 05:24" */
 const char *datetime_now_text(char *buf, size_t len);
 
+/* What the phone's keys do (keys.c). */
+void keys_push(fw89_app *app);
+
 /* The sound profiles (profiles.c), and the one in use ("Meeting, 1:20 left"). */
 void profiles_push(fw89_app *app);
 void profile_edit_push(fw89_app *app, int id);
@@ -78,3 +81,6 @@ const char *access_summary(void);
 
 /* Adds a line to buf, "NAME: text" with the string key's name; nothing for an empty text. */
 void st_line(char *buf, size_t len, const char *key, const char *text);
+
+void fonts_push(fw89_app *app);
+void fonts_import(fw89_app *app, const char *path);

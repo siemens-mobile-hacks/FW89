@@ -172,9 +172,17 @@ emu_tests() {
 		emu_test sgold-flash 's66 cf75 sk65' '^(rww|flash-refuse|skipped|PASS|FAIL)' \
 			test/emu/sgold_flash.py --no-build
 	fi
+	# The Start piece over good, foreign, erased and cut firmwares (doc/sgold-start.md).
+	if opted sgold-start; then
+		emu_test sgold-start 's66 sl65 c75 sk65' '^(skipped|PASS|FAIL)' test/emu/sgold_start_test.py --no-build
+	fi
 	# Every panel the stocks find by their straps gets the words its stock sends it.
 	if opted sgold-panels && [[ " $BOARDS " == *" s66 "* ]]; then
 		emu_test sgold-panels s66 '^(panel|skipped|PASS|FAIL)' test/emu/sgold_panels.py --no-build
+	fi
+	# The panel's reduced mode in the dark: the stock's words after its wait, on the idle screen only.
+	if opted sgold-panel-rest && [[ " $BOARDS " == *" s66 "* ]]; then
+		emu_test sgold-panel-rest s66 '^(panel|skipped|PASS|FAIL)' test/emu/sgold_panel_rest.py --no-build
 	fi
 	# Opt in with CHECK_BOARDS="s66 s75 s68" CHECK_TESTS="sgold-bare sgold-nsh sgold-shell".
 	# The memory card behind the display bridge; skipped while the emulator's phones have no slot for it.
@@ -211,6 +219,9 @@ emu_tests() {
 			test/emu/update_test.py --no-build --case disk --phone c75
 		emu_test sgold-update-refused-c75 s66 '^(ok|FAIL|PASS|skipped)' \
 			test/emu/update_test.py --no-build --case refused --phone c75
+		emu_test sgold-update-cut s66 '^(ok|FAIL|PASS)' test/emu/update_test.py --no-build --case cut
+		emu_test sgold-update-cut-c75 s66 '^(ok|FAIL|PASS|skipped)' \
+			test/emu/update_test.py --no-build --case cut --phone c75
 	fi
 	if [[ " $BOARDS " == *" s66 "* || (-n $TESTS && " $BOARDS " == *" s65 "*) ]]; then
 		if opted sgold-audio sgold-audio-ram sgold-audio-c65 sgold-audio-unknown; then
@@ -260,9 +271,11 @@ emu_tests() {
 		if opted sgold-charge-s65; then
 			emu_test sgold-charge-s65 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone s65
 		fi
-		if opted sgold-charge-cx70; then
-			emu_test sgold-charge-cx70 s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone cx70
-		fi
+		for phone in cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-charge-$phone; then
+				emu_test sgold-charge-$phone s66 '^(skipped|start|charging|PASS|FAIL)' test/emu/sgold_charge.py --no-build --phone $phone
+			fi
+		done
 		# Low, empty and the switch-off on an empty battery; about 2 min each.
 		if opted sgold-battery; then
 			emu_test sgold-battery s66 '^(low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build
@@ -270,9 +283,59 @@ emu_tests() {
 		if opted sgold-battery-s65; then
 			emu_test sgold-battery-s65 s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone s65
 		fi
-		if opted sgold-battery-cx70; then
-			emu_test sgold-battery-cx70 s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone cx70
+		for phone in cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-battery-$phone; then
+				emu_test sgold-battery-$phone s66 '^(skipped|low|empty|charger|PASS|FAIL)' test/emu/sgold_battery.py --no-build --phone $phone
+			fi
+		done
+		# The stock's restart from the Phone menu and the console, and FW89 starting again; 2 min each.
+		if opted sgold-restart; then
+			emu_test sgold-restart s66 '^(Phone menu|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build
 		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-restart-$phone; then
+				emu_test sgold-restart-$phone s66 '^(skipped|Phone menu|console|PASS|FAIL)' test/emu/sgold_restart.py --no-build --phone $phone
+			fi
+		done
+		# Starts by the charger, the alarm and on an empty battery, power-info and the fakes; 5 min each.
+		if opted sgold-start-modes; then
+			emu_test sgold-start-modes s66 '^(info|charge|switch-on|alarm|low|PASS|FAIL)' test/emu/sgold_start_modes.py --no-build
+		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-start-modes-$phone; then
+				emu_test sgold-start-modes-$phone s66 '^(skipped|info|charge|switch-on|alarm|low|PASS|FAIL)' test/emu/sgold_start_modes.py --no-build --phone $phone
+			fi
+		done
+		# Songs, MIDI and recordings on a headset, each request next to the phone's own routing script; 2 min each.
+		if opted sgold-headset; then
+			emu_test sgold-headset s66 '^(headset:|PASS|FAIL)' test/emu/sgold_headset.py --no-build
+		fi
+		if opted sgold-headset-mono; then
+			emu_test sgold-headset-mono s66 '^(headset:|PASS|FAIL)' test/emu/sgold_headset.py --no-build --headset mono
+		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-headset-$phone; then
+				emu_test sgold-headset-$phone s66 '^(skipped|headset:|PASS|FAIL)' test/emu/sgold_headset.py --no-build --phone $phone
+			fi
+		done
+		# The tone generator, next to the phone's own routing script; 1 min each.
+		if opted sgold-tones; then
+			emu_test sgold-tones s66 '^(tones:|PASS|FAIL)' test/emu/sgold_tones.py --no-build
+		fi
+		for phone in s65 c65 cx75; do
+			if opted sgold-tones-$phone; then
+				emu_test sgold-tones-$phone s66 '^(skipped|tones:|PASS|FAIL)' test/emu/sgold_tones.py --no-build --phone $phone
+			fi
+		done
+		# The connector's lines when a headset goes in and out, next to the stock's; 1 min each.
+		if opted sgold-accessory; then
+			emu_test sgold-accessory s66 '^(cable|motor|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build
+		fi
+		for phone in s65 cx70 sp65 sl65 sk65 cx65 m65 c65 c6v c72 c75 cf75 cx75 m75 me75; do
+			if opted sgold-accessory-$phone; then
+				emu_test sgold-accessory-$phone s66 '^(skipped|cable|motor|stereo|mono|none|PASS|FAIL)' test/emu/sgold_accessory.py --no-build --phone $phone
+			fi
+		done
 		# Files' drives on the S66: Phone, Cache and Config (FFS, FFS_B, FFS_C); Config opens
 		if opted sgold-files; then
 			emu_test sgold-files s66 '^(PASS|FAIL)' test/emu/sgold_files.py --no-build
@@ -303,6 +366,27 @@ emu_tests() {
 			emu_test sgold-click-off 's66 s65' '^(clicks|switch-off|PASS|FAIL)' test/emu/sgold_click_off.py --no-build
 		fi
 		# The debug image's console, and on the CX70 its network scan (doc/hw/gsm-l1-sgold.md)
+		if opted sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-recorder; then
+			emu_test sgold-recorder s66 '^(skipped|recorder|PASS|FAIL)' test/emu/sgold_recorder.py --no-build
+			emu_test sgold-mic s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build
+			# One phone for each other DSP stream (doc/hw/sgold-s66-dsp.md)
+			emu_test sgold-mic-c65 s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build --phone c65
+			emu_test sgold-mic-c6v s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build --phone c6v
+			emu_test sgold-mic-cx75 s66 '^(skipped|mic|PASS|FAIL)' test/emu/sgold_mic.py --no-build --phone cx75
+		fi
+		# A DSP that stops answering, with each of the stocks' streams (doc/dsp-manager.md)
+		if opted sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75; then
+			emu_test sgold-hang s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build
+			emu_test sgold-hang-c65 s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone c65
+			emu_test sgold-hang-c6v s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone c6v
+			emu_test sgold-hang-cx75 s66 '^(skipped|hang|PASS|FAIL)' test/emu/sgold_hang.py --no-build --phone cx75
+		fi
+		# The frames by DMA, one phone for each panel path (doc/hw/sgold-s66-peripherals.md)
+		for phone in s66 c65 sl65 c75 cx75; do
+			if opted sgold-frames-$phone; then
+				emu_test sgold-frames-$phone s66 '^(skipped|frames|PASS|FAIL)' test/emu/sgold_frames.py --no-build --phone $phone
+			fi
+		done
 		if opted sgold-console; then
 			emu_test sgold-console s66 '^(console|PASS|FAIL)' test/emu/sgold_console.py --no-build
 		fi
@@ -391,10 +475,13 @@ emu_tests() {
 	# D101, D113: /data/fw89var/logs/dmesg.log after a boot, FW89's files only under
 	# /data/fw89var after a restart, and a panic stops the phone with no restart
 	emu_test logs 'el71 s75 s68' '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build
+	emu_test crash-now 'el71 s75' '^(crash-now|FAIL|PASS)' test/emu/crash_now_test.py --no-build
 	emu_test logs-spansion s75 '^(logs|FAIL|PASS)' test/emu/logs_test.py --no-build --spansion
+	# A wired headset takes AC_TX and AC_RX from the console's UART and gives them back
+	emu_test headset-uart 'el71 s75' '^(headset|console|FAIL|PASS)' test/emu/headset_uart_test.py --no-build
 	# Every kind of hang and of a crash inside the crash path leaves its report in EXIT
-	emu_test --parts 'hang panic flash sleep' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
-	emu_test --parts 'hang panic flash sleep' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
+	emu_test --parts 'hang panic flash sleep off' hang 'el71 s75' '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build
+	emu_test --parts 'hang panic flash sleep off' hang-spansion s75 '^(hang|FAIL|PASS)' test/emu/hang_test.py --no-build --spansion
 	# D127: /data filled by a thread at 100 (the console's fill; the S66's OBEX push into obexd)
 	# without a "wdt:" missed or late line, and powerd's longest heartbeat gap under 2.5 s
 	emu_test disk-fill 'el71 s66' '^(fill|big|push|wdt|off|FAIL|PASS)' test/emu/disk_fill_test.py --no-build
@@ -432,9 +519,11 @@ emu_tests() {
 	emu_test --alone power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
+	# Settings, Keys and the switcher's keys by real presses, a Java program's softkeys too (D213).
+	emu_test keys 'el71 e71 s75 s66' '^(keys|skipped|PASS|FAIL)' test/emu/keys_test.py --no-build
 	# The steady LED stays lit through display blank and wake.
 	emu_test torch 'el71 s75' '^(FAIL|PASS)' test/emu/torch_test.py --no-build
-	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the
+	# The idle screen's Phone menu: GSM off stops layer 1 and stays off over a restart (the
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build
@@ -499,7 +588,8 @@ emu_tests() {
 	# The same with /data/fw89var/java/nojit: the interpreter alone, where the collections hit
 	# interpreted frames (patch 0017).
 	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
-	# Apps shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
+	# Apps and the main menu have each suite's own icon, read from its jar only once, also over a
+	# restart. The list against test/emu/<board>/goldens/java-icons-*.png, and
 	# decoding the icon of a game-sized jar takes less than half a second.
 	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build
 	# Apps has every Java program in its first frame, and follows changes in place.
@@ -593,8 +683,10 @@ emu_tests() {
 	emu_test aac-dsp 'el71 s75 s68' '^(aac|FAIL|PASS)' test/emu/aac_dsp_test.py --no-build
 	emu_test aac-dsp-gprs 'el71' '^(aac gprs|FAIL|PASS|SKIP)' test/emu/aac_dsp_test.py --no-build --gprs
 	# A steady tone while the synthesis moves between the DSP and the ARM.
-	emu_test aac-dsp-handover 'el71 s75' '^(aac handover|FAIL|PASS|SKIP)' \
-		test/emu/aac_dsp_test.py --no-build --handover
+	for codec in aac mp3; do
+		emu_test "$codec-dsp-handover" 'el71 s75' "^($codec handover|FAIL|PASS|SKIP)" \
+			test/emu/aac_dsp_test.py --no-build --handover "$codec"
+	done
 	# DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
 	# alone with audio.dsp_decoders = 0
@@ -617,6 +709,10 @@ emu_tests() {
 	# each stage's cost, the sound
 	emu_test camera-record-cam 'el71 e71' '^(mp4|avi|camera |FAIL|PASS)' \
 		test/emu/camera_record_cam_test.py --no-build
+	# The zoom during a recording, by the console and by the keys: every picture whole and at one
+	# step, the steps in order, the times and the sound across them
+	emu_test camera-zoom-record 'el71 e71 s75' '^(mp4|avi|zoom|FAIL|PASS)' \
+		test/emu/camera_zoom_record_test.py --no-build
 	# player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|folder|open|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
@@ -638,6 +734,14 @@ emu_tests() {
 	# watchdog window, RTC against the system clock), a key ending a sleep
 	emu_test sccu-sleep 'el71 s75 s68' '^(stock|soak|residency|key|FAIL|PASS)' test/emu/sccu_sleep_test.py --no-build
 	emu_test sccu-off 'el71 s75 s68' '^(off|FAIL|PASS)' test/emu/sccu_off_test.py --no-build
+	# GSM on without a network: asleep between two searches as the stock, then a cell comes into reach
+	emu_test sccu-nocell 'el71 e71 s75 s68' '^(pause|key|cell|FAIL|PASS)' test/emu/sccu_nocell_test.py --no-build
+	emu_test sccu-nocell-pin el71 '^(pause|key|cell|FAIL|PASS)' \
+		test/emu/sccu_nocell_test.py --no-build --sim pin
+	# what ends that sleep, a few seconds into a rest: charger, USB, SIM, call, manual search, GSM off
+	# and on, the clock set back, a Bluetooth link, a tone that plays on through a search, the alarm
+	emu_test sccu-nocell-events 'el71 s75 e71' '^(event|sound|FAIL|PASS)' \
+		test/emu/sccu_nocell_events_test.py --no-build
 	# doc/power-wakeups.md: an idle, camped phone's timer wake-ups per owner over 60 s, screen on
 	# and off; only the stock's periodic work (the watchdog's check, the battery reading)
 	emu_test wakeups 'el71 s75 s68' '^(on|off|FAIL|PASS)' test/emu/wakeups_test.py --no-build --strict
@@ -645,6 +749,9 @@ emu_tests() {
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
+	# Install for .jar files in Files: test/emu/files-install.walk with FW89's own MIDlets, onto the card
+	# and the phone, a new version with its saved data, the card pulled mid-copy
+	emu_test files-install 'el71 s75' '^(files_install_test|FAIL|PASS)' test/emu/files_install_test.py --no-build
 	# Files' drives installed over the stock FFS: Cache and Config next to Phone and the card, and
 	# Config read-only on a damaged FFS_2 (test/emu/files-drives*.walk)
 	emu_test files-drives 'el71' '^(files_drives_test|FAIL|PASS)' test/emu/files_drives_test.py --no-build
@@ -702,16 +809,16 @@ emu_tests() {
 	# about 400 KiB more for the full disk.
 	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
 		test/emu/ramboot_stock_test.py --no-build --ballast 2048
-	emu_test vibration 'el71 e71 s75 s68' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
+	emu_test vibration 'el71 e71 s75 s68 s66' '^(vibra:|PASS|FAIL)' test/emu/vibration_test.py --no-build
 	# powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
 	# screen off and a key, and backlight writes under a thread above powerd
-	emu_test powerd 'el71 s75 s68' \
+	emu_test powerd 'el71 e71 s75 s68' \
 		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# The slider: the keypad lock, the idle screen, the display's and the keypad's light
-	emu_test slider 'el71' '^(files|before|close|dark|open|dim|FAIL|PASS)' \
+	emu_test slider 'el71' '^(idle|keys|dark|hash|always|never|FAIL|PASS)' \
 		test/emu/slider_test.py --no-build
 	# Charging (doc/powerd.md, D98): CHARGE_CONTROL and GPIO 44 per path against the stocks'
 	# documented writes on every phone, a pause, a fault, USB refused, the diagnostics view
@@ -741,6 +848,9 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build --audio "$mode"
 		fi
 	done
+	if bt_opted bluetooth-midi; then
+		emu_test bluetooth-midi el71 '^(bluetooth:|PASS|FAIL)' test/emu/bluetooth_files_test.py --no-build --audio headphones-sbc --midi
+	fi
 	# The same for a headset whose radio stands still for 150 ms every 5 s.
 	for mode in sbc aac; do
 		if bt_opted "playback-$mode"; then
@@ -753,6 +863,13 @@ emu_tests() {
 				--loads quiet --seconds 10 --check-filters --air 0,5
 		fi
 	done
+	# A tone while the GPRS attach takes the DSP and the song goes on through the ARM: no click, no
+	# sample lost or played twice.
+	if bt_opted playback-handover; then
+		emu_test playback-handover 'el71 s75' '^(mp3|aac|air|FAIL|playback)' \
+			test/emu/playback_test.py --no-build --output sbc --kinds mp3,aac --handover --gsm on \
+			--seconds 30 --air 0,0
+	fi
 	# Standing still for 3 s while flash is written: whole again within 1.5 s.
 	if bt_opted playback-stop; then
 		emu_test playback-stop el71 '^(mp3|air|FAIL|playback)' \
@@ -763,6 +880,10 @@ emu_tests() {
 			emu_test "bluetooth-$mode" el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build "--$mode"
 		fi
 	done
+	# What the user sees of files that arrive: doc/ui/README.md, "Receiving files"
+	if bt_opted bluetooth-receive; then
+		emu_test bluetooth-receive 'el71 s75' '^(bluetooth:|PASS|FAIL)' test/emu/bt_receive_test.py --no-build
+	fi
 	if bt_opted bluetooth-files; then
 		emu_test bluetooth-files el71 "^(bluetooth:|PASS|FAIL)" test/emu/bluetooth_files_test.py --no-build
 	fi
@@ -793,6 +914,7 @@ emu_tests() {
 	# D148: a .7cscheme file opened from the card in Files, installed, kept over a restart, reset
 	emu_test themes 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --no-build
 	emu_test icons 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --icons --no-build
+	emu_test fonts 'el71 s75' '^(themes_test|FAIL|PASS)' test/emu/themes_test.py --fonts --no-build
 	# D103: with key clicks on, every key press writes the stock's click to the PMIC's key-click
 	# generator (44 = 62, 46 = 67, 42 with bit 3), in the PMIC trace
 	emu_test key-click 'el71 s75' '^(clicks|FAIL|PASS)' test/emu/key_click_test.py --no-build
@@ -870,6 +992,7 @@ emu_tests() {
 	emu_test telephony-oom 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' third_party/siegsm/test/emu/telephony_oom.py --no-build
 	emu_test sim-menu 'el71 e71 s75 s68' '^(PASS|FAIL)' test/emu/sim_menu_test.py --no-build
 	emu_test sim-puk 'el71 s75' '^(PASS|FAIL)' test/emu/sim_puk_test.py --no-build
+	emu_test sim-info 'el71 s75' '^(PASS|FAIL)' test/emu/sim_info_test.py --no-build
 	emu_test sim-code 'el71 s75' '^(PASS|FAIL)' test/emu/sim_code_test.py --no-build
 	emu_test sim-fixed 'el71 s75' '^(PASS|FAIL)' test/emu/sim_fixed_test.py --no-build
 	emu_test network-choice 'el71 s75' '^(PASS|FAIL)' test/emu/network_choice_test.py --no-build
@@ -1030,12 +1153,12 @@ changed_sources() {
 # '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
 # is made.
 declare -A NEEDED_BY=(
-	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-storage sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
-	[sgold-full-debug]='phone-smoke usb usb-serial usb-idle sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-disk sgold-flash sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-card sgold-update-card-cx75 sgold-update-c75 sgold-update-cx75 sgold-update-cf75 sgold-update-sk65 sgold-update-refused-c75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
-	[debug]='! uart-probe sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-disk sgold-flash sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-card sgold-update-card-cx75 sgold-update-c75 sgold-update-cx75 sgold-update-cf75 sgold-update-sk65 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[sgold-full]='sgold-full disk-fill sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-battery sgold-battery-s65 sgold-battery-cx70 sgold-files sgold-files-bench sgold-rtc sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-storage sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-bootsvc sgold-boards sgold-noffs sgold-java-midi sgold-cpu-star sgold-click-off sgold-logs sgold-reemit obex-speed sgold-recorder sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-battery-sl65 sgold-battery-sk65 sgold-battery-cx65 sgold-battery-m65 sgold-battery-c65 sgold-battery-sp65 sgold-battery-c6v sgold-battery-c72 sgold-battery-c75 sgold-battery-cf75 sgold-battery-cx75 sgold-battery-m75 sgold-battery-me75 sgold-start' [sgold-full-ram]='sgold-storage-ram sgold-audio-ram sgold-full-ram sgold-rtc-ram sgold-s65-card-ram'
+	[sgold-full-debug]='phone-smoke usb usb-serial usb-idle sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-disk sgold-flash sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-card sgold-update-card-cx75 sgold-update-c75 sgold-update-cx75 sgold-update-cf75 sgold-update-sk65 sgold-update-refused-c75 keys vibration sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 sgold-start-modes sgold-start-modes-s65 sgold-start-modes-cx70 sgold-start-modes-sp65 sgold-start-modes-sl65 sgold-start-modes-sk65 sgold-start-modes-cx65 sgold-start-modes-m65 sgold-start-modes-c65 sgold-start-modes-c6v sgold-start-modes-c72 sgold-start-modes-c75 sgold-start-modes-cf75 sgold-start-modes-cx75 sgold-start-modes-m75 sgold-start-modes-me75 sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75 sgold-update-cut sgold-update-cut-c75 sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75 sgold-panel-rest sgold-tones sgold-tones-s65 sgold-tones-c65 sgold-tones-cx75 sgold-headset sgold-headset-mono sgold-headset-s65 sgold-headset-cx70 sgold-headset-sp65 sgold-headset-sl65 sgold-headset-sk65 sgold-headset-cx65 sgold-headset-m65 sgold-headset-c65 sgold-headset-c6v sgold-headset-c72 sgold-headset-c75 sgold-headset-cf75 sgold-headset-cx75 sgold-headset-m75 sgold-headset-me75' [sgold-shell]='sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package' [sgold-bare]='sgold-bare' [sgold-nsh]='sgold-nsh' [bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release files-bench'
+	[debug]='! uart-probe sgold-bluetooth-s66 sgold-bluetooth-s65 sgold-bluetooth-sp65 sgold-bluetooth-cx75 sgold-bluetooth-m75 sgold-bluetooth-sk65 sgold-bluetooth-local sgold-bluetooth-reverse sgold-bluetooth-incoming-connect sgold-bluetooth-incoming-direct sgold-bluetooth-reconnect sgold-bluetooth-readonly sgold-bluetooth-gamepad sgold-bluetooth-restart sgold-bluetooth-files sgold-bluetooth-sbc sgold-bluetooth-aac sgold-bluetooth-headphones-sbc sgold-bluetooth-headphones-aac sgold-bluetooth-pan sgold-card sgold-disk sgold-flash sgold-panels sgold-update-disk-c75 sgold-console sgold-console-cx70 sgold-update-data sgold-update-disk sgold-update-refused sgold-update-card sgold-update-card-cx75 sgold-update-c75 sgold-update-cx75 sgold-update-cf75 sgold-update-sk65 sgold-update-refused-c75 sgold-storage-ram sgold-logs sgold-reemit sgold-files-bench sgold-boards sgold-noffs sgold-bootsvc sgold-rtc sgold-rtc-ram sgold-format sgold-format-unread sgold-cut-format sgold-cut sgold-storage sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-light sgold-light-s65 sgold-charge sgold-charge-s65 sgold-charge-cx70 sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1 sgold-restart sgold-restart-s65 sgold-restart-cx70 sgold-restart-sp65 sgold-restart-sl65 sgold-restart-sk65 sgold-restart-cx65 sgold-restart-m65 sgold-restart-c65 sgold-restart-c6v sgold-restart-c72 sgold-restart-c75 sgold-restart-cf75 sgold-restart-cx75 sgold-restart-m75 sgold-restart-me75 sgold-start-modes sgold-start-modes-s65 sgold-start-modes-cx70 sgold-start-modes-sp65 sgold-start-modes-sl65 sgold-start-modes-sk65 sgold-start-modes-cx65 sgold-start-modes-m65 sgold-start-modes-c65 sgold-start-modes-c6v sgold-start-modes-c72 sgold-start-modes-c75 sgold-start-modes-cf75 sgold-start-modes-cx75 sgold-start-modes-m75 sgold-start-modes-me75 sgold-recorder sgold-mic sgold-mic-c65 sgold-mic-c6v sgold-mic-cx75 sgold-hang sgold-hang-c65 sgold-hang-c6v sgold-hang-cx75 sgold-charge-sl65 sgold-charge-sk65 sgold-charge-cx65 sgold-charge-m65 sgold-charge-c65 sgold-charge-sp65 sgold-charge-c6v sgold-charge-c72 sgold-charge-c75 sgold-charge-cf75 sgold-charge-cx75 sgold-charge-m75 sgold-charge-me75 sgold-update-cut sgold-update-cut-c75 sgold-start sgold-accessory sgold-accessory-s65 sgold-accessory-cx70 sgold-accessory-sp65 sgold-accessory-sl65 sgold-accessory-sk65 sgold-accessory-cx65 sgold-accessory-m65 sgold-accessory-c65 sgold-accessory-c6v sgold-accessory-c72 sgold-accessory-c75 sgold-accessory-cf75 sgold-accessory-cx75 sgold-accessory-m75 sgold-accessory-me75 sgold-panel-rest sgold-tones sgold-tones-s65 sgold-tones-c65 sgold-tones-cx75 sgold-headset sgold-headset-mono sgold-headset-s65 sgold-headset-cx70 sgold-headset-sp65 sgold-headset-sl65 sgold-headset-sk65 sgold-headset-cx65 sgold-headset-m65 sgold-headset-c65 sgold-headset-c6v sgold-headset-c72 sgold-headset-c75 sgold-headset-cf75 sgold-headset-cx75 sgold-headset-m75 sgold-headset-me75'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart update-ram-card update-ram-data memory-packages-ram' [bsp-boot]='uart-probe bootsvc sgold-bootsvc sgold-storage-ram sgold-rtc-ram sgold-audio sgold-audio-c65 sgold-audio-unknown sgold-audio-ram sgold-full sgold-files sgold-full-ram sgold-s65-card-ram sgold-java-midi sgold-cpu-star sgold-click-off sgold-shell sgold-r65 sgold-sirius sgold-sk65 sgold-package sgold-bare sgold-nsh ramboot ramboot-mmc ramboot-stock imgcheck paging update-ram-card update-ram-data'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle playback-filters-sbc playback-filters-aac'
-	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover'
+	[card-image]='haltest-card' [mp3-model]='mp3-dsp aac-dsp aac-dsp-gprs aac-dsp-handover mp3-dsp-handover'
 )
 
 # needed WHAT: whether a test that runs needs WHAT: those of CHECK_TESTS, else phone-smoke in the
@@ -1269,6 +1392,12 @@ tier_lint() {
 	python3 scripts/lint.py || status=1
 	echo "self-tests:"
 	python3 scripts/lint.py --self-test || status=1
+	# Every SGOLD phone has these bytes and no build may change them (doc/sgold-start.md).
+	if command -v arm-none-eabi-gcc >/dev/null; then
+		python3 tools/sgold/start.py || status=1
+	else
+		echo "Start piece: not checked, no arm-none-eabi-gcc"
+	fi
 	return "$status"
 }
 
@@ -1429,7 +1558,7 @@ tier_host() {
 		return 1
 	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
-	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
+	cmake --build build/host --parallel "$(nproc)" >/dev/null || cmake --build build/host --parallel "$(nproc)" || return 1
 	find build/host -name '*.gcda' -delete
 	drop_dead_queues
 	local status=0

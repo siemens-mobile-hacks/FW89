@@ -84,7 +84,8 @@ int fw89_audio_beep(int beep);
  *
  * read waits up to timeout_ms (negative: for ever) for the next block, at most cap samples
  * (FW89_CAPTURE_BLOCK_MAX fits any): the samples, 0 after the timeout, -EPIPE once stopped,
- * -EINTR when a call took the audio path, another negative errno when the microphone failed.
+ * -EINTR when a call took the audio path, -ESHUTDOWN when the phone is being switched off (save, then
+ * stop), another negative errno when the microphone failed.
  * stop ends the capture and frees it; call it after every successful start.
  */
 #define FW89_CAPTURE_RATE      8000

@@ -35,8 +35,6 @@ expect developer/developer    # resumed
 key app_switcher
 expect switcher
 shot switcher-front           # Developer, Idle screen (focused, 2/3), Messages
-key end                       # short: nothing
-expect switcher
 key right
 shot switcher-next            # Messages, 3/3
 key hash                      # closes it
@@ -50,6 +48,9 @@ shot switcher-idle            # Idle screen, Developer (focused, the most recent
 key end:long                  # held: closes the switcher
 expect home
 key app_switcher
+key end                       # short: the idle screen
+expect home
+key app_switcher
 key app_switcher
 expect developer/developer
 key volume_up
@@ -61,7 +62,7 @@ key end:2500                  # held in an app: back one screen
 expect developer/developer
 key end                       # short: the idle screen, the app kept
 expect home
-key end                       # on the idle screen: the END menu (test/ui/power-menu.walk)
+key end                       # on the idle screen: the Phone menu (test/ui/power-menu.walk)
 expect home+sheet
 key end                       # END closes it
 expect home
@@ -91,7 +92,7 @@ expect home+lock
 shot locked
 key hash:long
 expect home+toast
-key end # on the idle screen it opens the END menu; END again closes it
+key end # on the idle screen it opens the Phone menu; END again closes it
 key end
 alert low-battery 8
 expect home+lowbattery
@@ -104,7 +105,7 @@ status charging=1
 expect home+toast
 shot charger-in
 status charging=0
-key end # on the idle screen it opens the END menu; END again closes it
+key end # on the idle screen it opens the Phone menu; END again closes it
 key end
 cfg lang=ru
 key hash:long

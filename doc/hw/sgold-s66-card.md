@@ -486,7 +486,16 @@ numbers, counts and rates are decimal. "Tick" is the stock OS tick of
 ### Errors, time-outs and power
 
 57. **What an error does.** No transfer is repeated, by the driver, the sector transfer `A096B97C` or
-    the file system's `A0A23CFC` (read) and `A0A23DB4` (write). A failed one sends no CMD12.
+    the file system's `A0A23CFC` (read) and `A0A23DB4` (write). A failed one sends no CMD12 and no CMD13,
+    read or write alike. After every failure, whatever its cause, the sector transfer runs operation 6
+    (`A11C27E8` at A096BA34; after a time-out it has run once already, from `A11C35FC` or `A11C39EC`) and
+    the presence check, operation 7 (`A11C321C`), then reports the error. The same calls follow in all
+    seven stocks (S65 v58 A126AE20, SP65 A12643B0, CX75 v13 A08B50E8 and v25 A08B7370, M75 v12 A08B323C
+    and v25 A08B6250). Neither operation writes 6104. The controller is reset by the next command's idle
+    check (fact 18), and only if 6106 & 3F isn't 20: a read whose block never came leaves 6104=0008 and
+    6106=0020 in the emulator, so the next command is written over the pending receive. The card isn't
+    started again either: only a sleep (fact 61), a new card or a service command does that. A card left
+    in the data state therefore fails every access until the bridge has slept.
 
     | Case | Stock (from the code, and in the run) |
     |---|---|
@@ -569,7 +578,7 @@ the registers traced from the stock, whatever the name.
 FW89 writes what the stock writes, in its order, with its waits. `tools/re/stock_card_run.py` runs each
 stock's own code and keeps its accesses in `test/host/platform/sgold_card.seq`; the host test
 `platform.test_sd_s66` holds FW89's accesses against that file for each phone: first and later wake,
-sleep, init, reads and writes of one and three blocks, and six failures (no data, a CRC error in a read
+sleep, init, reads and writes of one and three blocks, and six failures with what follows them (no data, a CRC error in a read
 and in a write, a block that never ends, no answer to CMD13, no card).
 
 | Phone | Stocks run | FW89 the same | With a card in the emulator | Not proven |
@@ -593,8 +602,12 @@ Differences from the stock, all deliberate:
 * **The panel waits** for one operation of up to 8 blocks and gets the bridge between operations. During
   the wake it may draw in the two waits of 30 and 50 ticks, in which the stock draws nothing.
 * **The last block of a write is checked** (6106 & 29), which the stock leaves out (fact 55).
-* **A failed transfer is repeated**, up to three times in all, after CMD12 and with CMD13 until the card
-  is ready, for up to 5 s. The stock gives up at the first failure and polls 50 or 200 times.
+* **A failed transfer is repeated**, up to three times in all, reads and writes alike. First comes all the
+  stock does (fact 57): operation 6, the presence check, and the reset if the next command finds the
+  controller not idle. Then, where the stock reports the error, FW89 sends CMD12, which takes the card out
+  of the data or receive state it can be left in, polls CMD13 until the card is ready, for up to 5 s
+  (the stock 50 or 200 times, after a good write only), and starts the transfer again. FW89 doesn't add
+  a reset of its own before CMD12: the stock launches its next command the same way.
 * **The R1 of CMD24 and of CMD12** after a write counts; the stock ignores both.
 * **CMD1** is repeated every 10 ms (the stock at once), and a card that never answers it is started again
   with sector mode offered (over 2 GB), then tried as an SD card in an adapter. The stock knows only
@@ -635,6 +648,9 @@ card out and look at it in a PC. The phone's log then has:
   CMD1 answer. No log yet shows a card identified, read, written or mounted.
 * What 6106 reads after the last block of a write on the real chip (fact 55): if it isn't idle there,
   FW89 repeats a write that was good and in the end reports an error; the log line shows the value.
+* Whether the real controller takes CMD12 while 6104 still shows a pending receive. The stock's own next
+  command (CMD13) would go out over it too, but no trace of a real phone shows that case. In the log: the
+  line `card: CMD12` after a failed read, with `-> 0`.
 * Why a data block sometimes never comes in the emulator with a card model, on a very busy host: five
   runs of about 350 ended with the command answered, no data and three failed tries. The failed line's
   `resp` tells whether the card got the command that was sent.

@@ -3,7 +3,8 @@
 The PMB8876's DMA controller is a PL080: eight channels, sixteen request lines and a selector,
 `SCU_DMARS`, that gives each line one of two peripherals. Drivers: `hal/src/dma/dma.c` (memory to
 memory, and the owner of line 6), `hal/src/dif/dif.c`, `hal/src/mmci/mmci.c` and
-`hal/src/usart/bt_uart.c`. All apply to the EL71, E71, S75 and S68.
+`hal/src/usart/bt_uart.c`. All apply to the EL71, E71, S75 and S68; the SGOLD phones' controller is
+the same block with fewer users ("The PMB8875's" below).
 
 ## Channels
 
@@ -21,6 +22,29 @@ fatal exit. FW89's (`hal/src/dma/dma.c`) logs `dma: error, channel=…` with the
 memory-to-memory transfer with -EIO, and leaves the status bit to the other channels' drivers, which
 see it in `DMAC_RAW_ERR_STATUS`. A running channel keeps the
 clock levels that stop the SDRAM away ([clocks.md](clocks.md), "Idle").
+
+## The PMB8875's
+
+Also a PL080 at F3000000 with the same registers and VIC sources; no selector (`SCU_DMARS`), no clock
+gate in `CGU_CON3`. The stocks reset it through `SCU_RST_REQ.DMA1` before the first use. Their client
+table, the same in all 16 (S66 v34 A0A63D60: a word of channel, control and configuration, and the
+peripheral's address):
+
+| Channel | Clients | Addresses |
+|---|---|---|
+| 0 | 8, 9: card, both directions | F1300054, F1300050 |
+| 1, 2 | 4, 5: SSC | F1100024, F1100020 |
+| 1, 2 | 6, 7: DIF, for the display and the bridge | F1B00024, F1B00020 |
+| 3, 4 | 2, 3: USART1 | F1800024, F1800020 |
+| 5, 6 | 0, 1: USART0 | F1000024, F1000020 |
+| 7 | the rest: memory to memory, bursts of 4, 32 bits, both sides on AHB1, protection 1 | |
+
+The table has the DIF's transmit register, F1B00020, under channel 2, but in every recording of 14
+stocks the frames use channel 1. How the stock gets from one to the other wasn't followed.
+
+FW89's `hal/dma.h` is one driver for both chips, on channel 7 here. Channel 1 is the display's
+([sgold-s66-peripherals.md](sgold-s66-peripherals.md#s66-pixel-dma)). Whoever uses a channel calls
+`hal_dma_init()` first: the reset stops everything the controller does.
 
 ## Facts
 

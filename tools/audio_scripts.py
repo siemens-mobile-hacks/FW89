@@ -100,6 +100,10 @@ OPS = {
 DSP_PLAIN = {0x22: (25, 2, 7), 0x24: (36, 1, 3), 0x28: (40, 1, 4), 0x29: (41, 1, 2),
 	0x2A: (42, 1, 1), 0x2C: (44, 1, 14), 0x2D: (45, 2, 4), 0x2E: (50, 2, 2), 0x2F: (49, 2, 4)}
 DCONF_2S_TAIL = {0: 9, 1: 9, 2: 18, 3: 18, 4: 18, 5: 14, 6: 14, 7: 23}
+LEFT_OUT = 0x03FF  # a branch that tools/sgold/routes.py left out
+# The SGOLD's executor (S65 v58 A124A450): 2D has eight words on pipe 1, 2E, 2F and 3A-3D are errors.
+SGOLD_PLAIN = {**{op: DSP_PLAIN[op] for op in (0x22, 0x24, 0x28, 0x29, 0x2A, 0x2C)}, 0x2D: (45, 1, 8)}
+SGOLD_2S_TAIL = {0: 9, 1: 9, 2: 18, 3: 3}
 AFE_SUB = {0x3A: 3, 0x3B: 4, 0x3C: 5, 0x3D: 6}
 
 # PMIC registers after the stock boot (doc/hw/dsp-audio-el71.md facts 32-33, pmic-stock-writes.md).
@@ -120,7 +124,7 @@ class Script:
 	selectors: list = field(default_factory=lambda: SELECTORS)
 	entries: dict = field(default_factory=lambda: ENTRIES)
 	scaling: int = 4  # the header word of DSetScal's first default
-	type: int = -1  # SGOLD: hwid_get_mobile_type() of the phones it is for
+	type: int = -1  # SGOLD: hwid_get_mobile_type() of the phone it is for (audio_routing_init)
 
 	@property
 	def sgold(self):
@@ -194,8 +198,13 @@ def find_sgold_scripts(data):
 			continue
 		length = min(0x8000, (len(data) - off) // 2)
 		found.append(Script(_u16s(data, off, length), off, length, selectors=SGOLD_SELECTORS,
-			entries=entries, scaling=scaling, type=h[2]))
+			entries=entries, scaling=scaling, type=_u16s(data, off + 2, 1)[0]))
 	return found
+
+
+def phone_script(scripts, mobile_type):
+	"""The one that the stock takes on a phone of that type; without a type, the first."""
+	return next((s for s in scripts if mobile_type in (None, s.type)), None)
 
 
 def load(path):
@@ -371,6 +380,8 @@ class Sim:
 	asp_value: int = 0
 	trace: bool = False
 	vlpreg_legacy: bool = False
+	calibration: list = None  # SGOLD: DSetScal's words from the phone's EEPROM, for the script's
+	volume_node: int = 0  # SGOLD: the last node that chose by a volume
 
 	def pmic(self, reg, value):
 		self.shadow[reg] = value & 0xFF
@@ -416,6 +427,16 @@ class Sim:
 			self.pmic(reg, a[0])
 		elif op == 0x1D:
 			self.supply(a[0], a[1])
+		elif self.s.sgold and (op in (0x2E, 0x2F) or op in AFE_SUB):
+			self.note('bad', 'opcode %02X' % op)
+		elif self.s.sgold and op in SGOLD_PLAIN:
+			cmd, pipe, n = SGOLD_PLAIN[op]
+			self.dsp(cmd, pipe, (list(a) + [0] * n)[:n])
+		elif self.s.sgold and op == 0x25:
+			tail = SGOLD_2S_TAIL.get(a[1])
+			if tail is None:
+				return self.note('bad', 'DConf2S form %04X' % a[1])
+			self.dsp(37, 1, (list(a) + [0] * (2 + tail))[:2 + tail])
 		elif op in DSP_PLAIN:
 			cmd, pipe, n = DSP_PLAIN[op]
 			words = (list(a) + [0] * n)[:n]
@@ -447,7 +468,7 @@ class Sim:
 			self.note('ext_ls', a[0])
 		elif op == 0x35:
 			self.note('ext_mic', a[0])
-		elif op in (0x36, 0x37):
+		elif op in (0x36, 0x37, 0x39):
 			pass
 		else:
 			self.note('bad', 'opcode %02X' % op)
@@ -499,6 +520,8 @@ class Sim:
 			self.note('bad', 'ACtrlPPAm %d %d %d' % (path, enabled, source))
 
 	def volume_args(self, a):
+		if self.calibration:
+			return self.calibration
 		at = self.s.scaling + (6 if a[0] else 0)
 		return self.s.words[at:at + 2]
 
@@ -544,14 +567,18 @@ class Sim:
 			raise ScriptError('node %04X: %s = %d but only %d branches' % (
 				pos, self.s.selectors[node][0], v, len(brs)))
 		p, count, _ = brs[v]
+		if self.s.w(p) == LEFT_OUT:
+			raise ScriptError('node %04X: branch %d was left out' % (pos, v))
+		if self.s.sgold and self.s.selectors[node][0] in ('VolSpeech', 'VolPlayer'):
+			self.volume_node = pos
 		if self.trace:
 			self.note('select', pos, self.s.selectors[node][0],
 				sel_value_name(node, v, self.s.selectors))
 		return p + 1, count
 
-	def walk(self, entry, sel, dry=False):
+	def walk(self, entry, sel, dry=False, node=None):
 		s = self.s
-		pos, stack = s.w(entry), []
+		pos, stack = s.w(entry) if node is None else node, []
 		steps = 0
 		while True:
 			pos, count = self.select(pos, sel)
@@ -598,6 +625,16 @@ class Sim:
 	def run(self, entry):
 		return self.request(entry)
 
+	def sgold_volume(self):
+		"""A SGOLD stock's volume change: its entry, or for the older scripts of the S66 and C6V the last
+		node that chose by a volume."""
+		if 'vol' in self.s.entries:
+			return self.request(self.s.entries['vol'])
+		self.counters[:6] = [0] * 6
+		self.bank = 0
+		self.absolute = False
+		return self.walk(None, self.sel, node=self.volume_node)
+
 
 # --- emulator traces --------------------------------------------------------------------------
 
@@ -608,8 +645,10 @@ DSP_LEN = {cmd: n for cmd, _, n in DSP_PLAIN.values()}
 DSP_LEN.update({52: 3})
 
 
-def dsp_words(cmd, words):
+def dsp_words(cmd, words, sgold=False):
 	"""Trim a traced command to its length; the pipe also holds older commands' words."""
+	if sgold and cmd in (37, 45) and len(words) > 1:
+		return words[:8 if cmd == 45 else 2 + SGOLD_2S_TAIL.get(words[1], len(words))]
 	if cmd == 43 and words:
 		n = words[0] - 0x10000 if words[0] & 0x8000 else words[0]
 		return words[:abs(n) + 1]
@@ -618,10 +657,10 @@ def dsp_words(cmd, words):
 	return words[:DSP_LEN.get(cmd, len(words))]
 
 
-def read_trace(path, start=0.0, end=1e9):
+def read_trace(path, start=0.0, end=1e9, sgold=False):
 	"""PMIC writes and pipe 1/2 DSP commands of a `--trace-io DSP,PMIC --trace-time` log, in
 	order, as (time, event). A command is its pipe's words when COM_SET raises the pipe's bit
-	(dsp-boot.md fact 10), cut to the command's length."""
+	(dsp-boot.md fact 10), cut to the command's length, which is sgold's own for two of them."""
 	mem, out = {}, []
 	with open(path, errors='replace') as f:
 		for line in f:
@@ -645,7 +684,7 @@ def read_trace(path, start=0.0, end=1e9):
 						cmd = mem.get(base, 0)
 						words = [mem.get(i, 0) for i in range(base + 1, base + 28)]
 						if t >= start:
-							out.append((t, ('dsp', cmd, p, dsp_words(cmd, words))))
+							out.append((t, ('dsp', cmd, p, dsp_words(cmd, words, sgold))))
 	return out
 
 

@@ -27,7 +27,6 @@ when it is done.
 | TLS | the root certificates are compiled in, with no way to add one; the random numbers rest on interrupt timing and ADC noise ([browser.md](browser.md#open)) |
 | Camera | the S75's, behind the W2182, has only run in the emulator ([camera.md](camera.md#checking-an-s75)); the SGOLD phones' isn't driven |
 | Contacts | those on the SIM card can't be read; there is no sync, other than .vcf files |
-| Calendar | a countdown ends only while its app runs |
 | Browser | Agave's texts are in English only ([browser.md](browser.md#agave)) |
 | Text | nobody who reads CJK has judged the 12 px font on the 132 × 176 screens |
 | Core updates | FW89 itself is updated with the cable only ([apps-store.md](apps-store.md#open)) |

@@ -137,9 +137,10 @@ dumps in `FW89_*FULLFLASH_*` and `FW89_AUDIO_*`, or lies in the data directory. 
 mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 
 **Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
-script, MIDI bank, SRT tones) for each of its phones, bundled at `build` time from
+script, MIDI bank, SRT tones, vibration patterns) for each of its phones, bundled at `build` time from
 `FW89_FULLFLASH_<PHONE>` or `FW89_AUDIO_<PHONE>`, and reads nothing of it from the phone. A phone
-without a fullflash, or with one whose data isn't accepted, fails the build.
+without a fullflash, or with one whose data isn't accepted, fails the build. Only missing vibration
+patterns are a warning that names them: the image then vibrates in plain pulses.
 
 **Images and phones.** Phones of one screen size share a flash image: `sgold2-240x320` (EL71 and E71)
 and `sgold2-132x176` (S75 and S68), both from `boards/images.toml`, and `sgold-132x176` (the S66's
@@ -505,10 +506,11 @@ supported phones.
   address, then the apps file, so one write at 0x80000 reflashes a phone from any older flash map.
   For an update without a cable it writes the core as `FW89-<revision>_<PHONES>.upd89` and every
   default package as one `FW89-<revision>_<PHONES>_Apps.pkg89`.
-  The S66's are the install and undo files of its backup (`flasher/sgold-132x176/s66/`)
-  and its default packages, `FW89-<revision>_S66_Apps.pkg89` and `…_S66_Java.pkg89`, two files so
+  The SGOLD phones share one set ([sgold-install.md](sgold-install.md)): `FW89-<revision>_SGOLD_Firmware_From_0084.bin`,
+  the apps file for layout A, `FW89_SGOLD_Start-1_From_0008.bin`, which is the same in every build,
+  and the default packages, `FW89-<revision>_SGOLD_Apps.pkg89` and `…_SGOLD_Java.pkg89`, two files so
   that Java can be left out. FFmpeg is in neither: a running S66 lacks the
-  1.8 MB in one piece that its install takes, so it comes with the install files only. The S66 gets no
+  1.8 MB in one piece that its install takes, so it comes with the install files only. There is no
   Full file. `FW89-<revision>_SGOLD.upd89` is the core for every SGOLD phone
   ([updates.md](updates.md#sgold)).
 - **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin` (not the S66).
@@ -536,7 +538,8 @@ checksums and writes `BUILD.txt`. Logs are in `build/kit/logs/`.
   see [RAM boot](ramboot.md#hardware-kit-serial-upload) for the original loader.
 - **Fullflashes** come from `FW89_FULLFLASH_<B>` (the tests' base, the owner's firmware) and
   `FW89_EMU_FULLFLASH_<B>` (the emulator image's base), set in the environment or in the kit's
-  `kit.env`.
+  `kit.env`. The SGOLD image also takes DSP streams from other SGOLD phones' dumps, if named
+  ([sgold-port.md](sgold-port.md)); the kit warns when some are missing.
 
 ## Worktrees
 

@@ -8,9 +8,11 @@
 2. "fw89 restart": /data's top holds FW89's folder fw89var (with logs/ and settings/) and none
    of the places FW89 wrote before D113.
 3. The first start wrote the EXIT log's block header, FW89's firmware info and a turn-off record
-   (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit).
-4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off
-   record, the older ones checked (F0); "logs: EXIT ... turn-off seq" in dmesg.log.
+   (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit). The
+   emulator's PMIC always starts with "Undervoltage_REG_2a" (doc/emu-gaps/2026-12-06-pmic-d1094xx.md),
+   a fault; that ordinary turn-offs get no record is test_exitlog's.
+4. A switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off record, the older
+   ones checked (F0); "logs: EXIT ... turn-off ... recorded" in dmesg.log.
    "fw89 logs assert": a task's assertion is in crash-1.log at once, its dump included.
 5. "fw89 logs crash": a data abort and the panic, first "crash: stopped radio=...", then "crash:
    report written to EXIT, seq <n>", and no
@@ -79,6 +81,7 @@ KIND = 0x89
 NOTE = 0xFFFE  # the payload that says what was cut (platform/exitlog.h)
 # SGOLD flash images (D117): the release image, no console; the crash log sector of layout A.
 SGOLD = ('s66', 's65')
+CRASH_CLICK = [('44', '24'), ('46', '5F'), ('42', '08')]
 SGOLD_CRASHLOG = 0x17E0000
 OK_STATUS = (0xFE, 0xFC, 0xF8, 0xF0, 0xE0, 0xC0, 0x80, 0x00)
 SHORT_MS = 120
@@ -446,8 +449,8 @@ def after_crash(a, phone, flash, n, seq, failures, safe=True):
 
 
 def checked_after(a, name, n, seq, failures):
-    """After the start that copied it: the exit record and its parts are F0, the turn-off
-    record of that start is there, and the stock would accept the region."""
+    """After the start that copied it: the exit record and its parts are F0, that start added no
+    turn-off record, and the stock would accept the region."""
     e = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
     stock_safe(e, f'crash {n} after the start', failures)
     rec = [x for x in e.exits() if x[0] == seq]
@@ -455,8 +458,8 @@ def checked_after(a, name, n, seq, failures):
     if not rec or rec[0][1] != 0xF0 or not statuses or any(st != 0xF0 for st in statuses):
         failures.append(f'crash {n}: seq {seq} and its parts not checked (F0): {rec} {statuses}')
     later = [x for x in e.exits() if x[0] > seq and x[2] == 1]
-    if not later:
-        failures.append(f'crash {n}: no turn-off record after seq {seq}')
+    if later:
+        failures.append(f'crash {n}: a turn-off record after seq {seq}: {later}')
 
 
 def damaged(a, phone, name, failures):
@@ -562,7 +565,7 @@ def check(a, base, name):
         # Other threads' console lines (the governor's "cpu: ... by=sim" at each SIM exchange)
         # can land inside a line of the cat: a line missing from one read is read again.
         wanted = [r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
-                  rf'logs: EXIT 0 crashes copied, turn-off seq {r"[0-9]+" if a.spansion else 1} ']
+                  r'logs: EXIT 0 crashes copied, turn-off Undervoltage_REG_2a recorded ']
         for _ in range(3):
             dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
             if dmesg is None:
@@ -596,7 +599,7 @@ def check(a, base, name):
         assertion(phone, failures)
 
         first = flash
-        # An ordinary switch-off and a power cycle: one more turn-off record.
+        # A switch-off and a power cycle: one more turn-off record.
         if not switch_off(a, phone, failures):
             return failures
         flash = power_cycle(a, name, 0)
@@ -604,9 +607,9 @@ def check(a, base, name):
         stock_safe(before, 'after the switch-off', failures)
         offs = [x for x in before.exits() if x[2] == 1]
         if not before.records or before.records[0][2] != 1 or \
-                not any(r[2] == 2 for r in before.records) or len(offs) < 2:
-            failures.append(f'after the switch-off: EXIT has no header, firmware info or the two '
-                            f'turn-off records: {before.exits()}')
+                not any(r[2] == 2 for r in before.records) or not offs:
+            failures.append(f'after the switch-off: EXIT has no header, firmware info or '
+                            f'turn-off record: {before.exits()}')
         if not boot(a, name, flash):
             return failures + [f'no "{READY}" after the switch-off']
         cut(phone, 'the switch-off', False, failures)
@@ -708,13 +711,15 @@ def sg_boot(a, name, flash, gdb_cmds=None):
     """Starts the SGOLD phone; with gdb_cmds, gdb continues it and runs them at the key's
     breakpoint (sg_key), then detaches. Returns (phone, gdb process) once the UI is up."""
     args = ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial', '--rw',
-            '--sim', 'none']
+            '--sim', 'none', '--trace-io', 'PMIC']
     run(EMU + args + (['--gdb'] if gdb_cmds else []))
     gdb = None
     if gdb_cmds:
         script = ROOT / 'build/run' / name / 'inject.gdb'
         script.write_text('\n'.join(['set pagination off', 'set confirm off',
-                                      'set architecture armv5te',
+                                      # 2 s by default: an answer later than that is taken for the
+                                      # next question's
+                                      'set remotetimeout 120', 'set architecture armv5te',
                                       f'target remote localhost:{GDB_PORT}',
                                       f'hbreak *0x{sg_symbol(GDB_BREAK):x}', 'continue',
                                       *gdb_cmds, 'delete', 'detach', 'quit']) + '\n')
@@ -760,6 +765,16 @@ def sg_crash(a, name, flash, failures):
     print(f'logs: {good.group(0)}', flush=True)
     if re.search(r'Data_Abort|data abort|Data abort', text, re.I) is None:
         failures.append('crash: no data abort in the panic')
+    # The stocks' sound of a fatal exit, the panic's last PMIC writes (doc/hw/pmic.md fact 45).
+    trace = ROOT / 'build/run' / name / 'trace.log'
+    for _ in range(20):
+        last = re.findall(r'\[PMIC\] WRITE\[1\] (\w\w): (\w\w)', trace.read_text(errors='replace'))[-3:]
+        if last == CRASH_CLICK:
+            print('logs: crash click 44=24 46=5F 42=08', flush=True)
+            break
+        time.sleep(.5)
+    else:
+        failures.append(f'crash: the last PMIC writes are {last}, not the click')
     return int(good.group(1)), sg_cycle(a, name, f'crash{good.group(1)}')
 
 
@@ -773,21 +788,32 @@ def check_sgold(a, base, name):
     package(a.board, Path(base).read_bytes(), SG_ELF.with_suffix('.img').read_bytes(), flash)
     failures = []
     try:
-        # The first start arms the sector and writes the block header and FW89's firmware info
-        # (no turn-off record: no SGOLD turn-off reason yet).
+        # The first start arms the sector and writes the block header, FW89's firmware info and the
+        # turn-off: the emulator's PMIC starts with TURNOFF_REASON 01, an overvoltage.
         phone, _ = sg_boot(a, name, flash)
         if not phone:
             return ['no UI on the first start']
         text = phone.text(0)
         for what in (r'sgold: crash log at a17e0000',
-                     r'logs: EXIT 0 crashes copied, turn-off seq \d+ unknown \(\S+\), firmware '
+                     r'pmic: id 0x\w\w \(Dialog model 4 revision \d+\), last turn-off 0x01 overvoltage-vbatt',
+                     r'logs: EXIT 0 crashes copied, turn-off Overvoltage_VBATT recorded \(0\), firmware '
                      r'info written'):
             if not phone.wait_after(0, what, 30):
                 failures.append(f'first start: no "{what}"')
+        # A reset leaves the PMIC and its register alone: the same turn-off isn't recorded again.
+        from sgold_shell import monitor
+        start = phone.size()
+        monitor(name, 'system_reset')
+        if not phone.wait_after(start, r'logs: EXIT 0 crashes copied, turn-off \S+ not '
+                                r'recorded after a restart \(\S+\), firmware info unchanged', 120):
+            failures.append('reset: no turn-off "not recorded after a restart"')
+        phone.wait_after(start, READY, 120)
+        emu_ok('wait', name, '--seconds', 4)
         first = Exit(a.board, sg_cycle(a, name, 0))
         stock_safe(first, 'first start', failures)
-        if [r[2] for r in first.records] != [1, 2]:
-            failures.append(f'first start: EXIT kinds {[r[2] for r in first.records]}, not header, info')
+        if [r[2] for r in first.records] != [1, 2, 3] or first.exits()[0][2:4] != (1, 9):
+            failures.append(f'first start: EXIT kinds {[r[2] for r in first.records]}, {first.exits()}, '
+                            'not header, info, turn-off')
 
         # D101 on SGOLD: two panics, each copied at the next start and marked checked.
         flash = SG_OUT / f'flash-{name}-cycle0.bin'

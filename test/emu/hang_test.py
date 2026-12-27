@@ -7,9 +7,10 @@ registers, calls that lead to the function that was made to fail (by the image's
 of all threads, the log's last line, written less than 30 s before and in no dmesg.log, and a size
 that only a full report has. Each way starts from the flash the one before left, and no record of
 EXIT may be lost on the way. At the end Developer > Exit log has to show the newest report. A deep
-sleep that doesn't end ("sleep") can write nothing: there the next start tells where the phone was.
+sleep that doesn't end ("sleep") can write nothing: there the next start tells where the phone was. A
+switch-off that hangs in its last steps ("off") writes nothing either: the PMIC ends it.
 
-  test/emu/hang_test.py --board el71|s75 --part hang|panic|flash|sleep [--name N] [--no-build]
+  test/emu/hang_test.py --board el71|s75 --part hang|panic|flash|sleep|off [--name N] [--no-build]
       [--spansion] [--ways "loop ..."]
 """
 import argparse
@@ -18,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -54,11 +56,12 @@ WAYS = {
     'noexit': (r'panic', 'hang-noexit', [r'hang: gate=0\n', r'crash: stopped radio=\d sim=\d charge=0']),
 }
 PARTS = {'hang': 'loop block starve masked noexit', 'panic': 'abort assert nested overflow badsp irq',
-         'flash': 'busy flash', 'sleep': 'sleep'}
+         'flash': 'busy flash', 'sleep': 'sleep', 'off': 'off'}
 # The least a whole report has, in bytes: a panic also has the log and NuttX's dump, unless the
 # report itself faulted.
 SIZE = {'nested': 3000, **{way: 4500 for way in PARTS['hang'].split()}, 'noexit': 3000}
 SIZE_PANIC = 9000
+OFF_MARK = 0xFE000000  # HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0), hal/rtc.h
 FUNCTION = {'overflow': 'overflow_thread'}
 
 
@@ -118,8 +121,7 @@ def calls(board, text):
 
 
 def viewer(phone, text, failures):
-    """Developer > Exit log, the crash: the newest entry is the turn-off after it. The screen has the
-    report TEXT has."""
+    """Developer > Exit log, the newest entry is the crash. The screen has the report TEXT has."""
     ui = uidemo.Phone(phone.name, phone.board)
     if not uidemo.boot_screen_gone(phone.name):
         failures.append('viewer: the boot screen stayed up')
@@ -128,7 +130,7 @@ def viewer(phone, text, failures):
     ui.releases = int(m[-1]) if m else 0
     for step in (lambda: ui.command('test-cfg trace=1 noanim=1 lang=en') or
                  ui.command('ui-status batt=76 card=0 play=none charging=0 locked=0'),
-                 *[lambda k=k: ui.key(k) for k in ('center', '2', '5', 'down', 'center')]):
+                 *[lambda k=k: ui.key(k) for k in ('center', '2', '5', 'center')]):
         if why := step():
             failures.append(f'viewer: {why}')
             return
@@ -251,8 +253,8 @@ def reset_in_sleep(name, stuck):
 
 def check_sleep(a, base, name):
     """A deep sleep that never ends writes no report: the RTC's mark says where it stopped, and the
-    next start logs it and puts it into the turn-off's record. The emulator's RTC keeps its registers
-    over a reset only, so the stuck phone is reset before its PMIC switches it off."""
+    next start logs it. The emulator's RTC keeps its registers over a reset only, so the stuck phone is
+    reset before its PMIC switches it off: no watchdog turn-off, whose record would have the mark."""
     flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
     make_flash(a, base, flash)
     device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
@@ -280,9 +282,48 @@ def check_sleep(a, base, name):
         exit_ = logs.Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
         failures = []
         logs.stock_safe(exit_, 'sleep', failures)
-        last = [body for _, _, kind, _, body in exit_.records if kind == 3][-1]
-        if not re.match(rb'FW89 mark fe[0-9a-f]{6}\0', last[0x58:0x98]):
-            failures.append(f'sleep: the turn-off\'s record has no mark: {last[0x58:0x98]}')
+        return failures
+    finally:
+        logs.emu_ok('stop', name)
+        flash.unlink(missing_ok=True)
+
+
+def check_off(a, base, name):
+    """A switch-off whose PMIC lock never comes back: no request reaches the PMIC, its watchdog switches
+    the phone off, and the mark of a switch-off as asked isn't set (doc/hw/pmic.md)."""
+    flash = ROOT / 'build' / f'{a.board}-debug' / f'flash-{name}.bin'
+    make_flash(a, base, flash)
+    device = f'siemens-{a.board}' + ('+spansion-dyb' if a.spansion else '')
+    phone, trace = logs.Phone(name), ROOT / 'build/run' / name / 'trace.log'
+    try:
+        logs.run(logs.EMU + ['start', name, '--device', device, '--flash', flash, '--serial', '--rw',
+                             '--trace-io', 'PMIC,GPIO,RTC', '--trace-time'])
+        if not logs.emu_ok('wait', name, '--serial', logs.READY, '--timeout', 180):
+            return ['off: no start']
+        phone.wait_after(0, r'Done reading SIM card', 30)
+        before, start = trace.stat().st_size, phone.size()
+        phone.send('fw89 hang off', r'.')
+        if not phone.wait_after(start, r'power: off', 30):
+            return ['off: no switch-off']
+        limit = emu.PhoneDeadline(name, 5)
+        try:
+            while emu_running(name) and not limit.expired():
+                time.sleep(0.2)
+        except (OSError, emu.EmuError):
+            pass  # it went off meanwhile
+        if emu_running(name, 5):
+            return ['off: still on 5 s after "power: off"']
+        with trace.open(errors='replace') as f:
+            f.seek(before)
+            writes = re.findall(r'\[\s*([\d.]+)\] \[(\w+)\]\s+WRITE\[\d\] ([0-9A-F]+): ([0-9A-F]+)', f.read())
+        toggles = [float(t) for t, _, reg, _ in writes if reg == 'F4300118']
+        failures = []
+        if any(ch == 'PMIC' and reg == '0E' for _, ch, reg, _ in writes):
+            failures.append('off: a request reached the PMIC, so nothing hung')
+        if f'{OFF_MARK:08X}' in [v for _, ch, _, v in writes if ch == 'RTC']:
+            failures.append('off: marked as a switch-off as asked')
+        print(f'hang: off: the PMIC switched off, {len(toggles)} toggles of PM_WADOG in the last run, no '
+              'request, no mark', flush=True)
         return failures
     finally:
         logs.emu_ok('stop', name)
@@ -316,8 +357,10 @@ def main():
     base, name = str(Path(base).resolve()), a.name or f'hang-test-{a.board}'
     a.ways = a.ways or PARTS.get(a.part) or ' '.join(PARTS.values())
     ways, failures = a.ways.split(), []
-    if ways != ['sleep']:
-        failures += check(a, base, name, [w for w in ways if w != 'sleep'])
+    if reported := [w for w in ways if w not in ('sleep', 'off')]:
+        failures += check(a, base, name, reported)
+    if 'off' in ways:
+        failures += check_off(a, base, name)
     if 'sleep' in ways:
         failures += check_sleep(a, base, name)
     for f in failures:

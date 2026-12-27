@@ -105,6 +105,9 @@ wait: unblocking a thread twice corrupts the VM's list.
   `repaint()` and then `callSerially()` of itself gets a paint for every call (`serial.jar`).
 - An exception in a callback (paint, key, command, serial call) ends that event, not the run, as on
   the stock VMs. The first three are printed with their traces.
+- A foreground MIDlet may poll `isShown()` on the event thread inside `startApp()`. Age of
+  Empires 2 waits here before it will return. That thread sees its pending screen if there is no
+  previous one to hide. Other threads still wait for the event loop to deliver the change.
 - A thread that `showNotify()` starts gets up to 0.5 s to ask for its first repaint before the first
   paint: NY Nights makes its back buffer there.
 - A MIDlet that called `notifyDestroyed()` gets no `destroyApp()`: Brick Challenge runs its own
@@ -135,7 +138,8 @@ wait: unblocking a thread twice corrupts the VM's list.
 - **A ticker** wider than the screen runs, four steps a second.
 - The left soft key opens the menu of all commands when there are two or more, the right one runs the
   command that leaves; in the menu the right one closes it. A canvas without commands gets the soft
-  keys' presses, repeats and releases.
+  keys' presses, repeats and releases. A soft key whose hold is set in Settings → Keys
+  ([ui/README.md](ui/README.md#keys)) gives it a short press when it is let go, and nothing when held.
 
 ### Stopping a program
 
@@ -475,6 +479,43 @@ worse and 15 did better, mostly games that had been too slow for the 20 s.
 `test/emu/java_games_test.py` reruns a list and fails when a jar that worked in a reference results
 file no longer does (exit 77 without the corpus; not part of `check.sh`).
 
+### Playing a game on the S75
+
+`test/emu/java_play.json` has keypad scripts for 79 games from the 132x176 archive. Each has
+a stable numeric ID, the SHA-256 of the local jar, keys to get through setup, a separate stretch
+of play and a description of what the controls did in a reviewed run. A renamed jar still works.
+The scripts include playable tutorials and practice modes. No game files are included.
+
+After building the S75 debug firmware, use a new output directory for each run.
+
+```sh
+.venv/bin/python test/emu/java_play.py --list
+.venv/bin/python test/emu/java_play.py "$ARCHIVE" --games 1 2 23 --out tmp/play-a --jobs 3
+```
+
+Omit `--games` for the full set. Supply `--flash FILE` to reuse an S75 debug flash and
+`--memory` for emulator memory timing. Use `--routes FILE` to try edited scripts. Every jar gets
+a fresh boot and card. The runner looks for a sibling `.jad`. With no matching jars it skips
+(exit 77). A missing member of a partial set, a failed run or an early exit gives status 1.
+
+Both `setup` and `play` are space-separated actions. `s` takes a screenshot and `w1.5` waits
+1.5 phone seconds. Press `l r u d` for directions, `a b` for the left and right soft keys, `c`
+for centre, `f` for 5, or a digit, `*` or `#`. A press lasts 100 ms with 350 ms after release.
+`r:800` holds right for 800 ms and `r+5:800` holds both keys together.
+
+Check each game's `sheet.png` against its `route.json`. The runner also saves `events.csv`,
+`serial.log`, individual screenshots and `stats.txt`. **Review** means that the script ran.
+A moving menu can produce high frame counts. Loading times vary, especially with memory timing.
+Check that the first play picture is in the intended stage and that the keys affect play before
+using a run for comparisons. Scores and game events can differ from the example.
+
+`run.json` identifies the flash and timing. `results.csv` measures the play section only, from
+the graphics reset after the start picture to the final read before the end picture. Times are
+in phone milliseconds for the window and microseconds for each stage. `java_write` counts game
+flushes, `java_direct` counts direct panel transfers and `ui_frames` includes UI work. None
+measures distinct game states. `java_wait_us` is time spent waiting to overwrite a held frame.
+See [Java display](java-display.md) for the transfer path.
+
 ## The phones' own MIDlets
 
 The preinstalled MIDlets of the S68, E71, EL71, S75 and SL75 (never committed), run with
@@ -528,9 +569,12 @@ The MIDP pixel loops are C natives in ARM code at -O2 (`gfx.c`, `gfx_kni.c`, cal
 loops they replaced are the reference:** the host twin `test/host/java/fw89/midp/Native.java` is
 that code, and a change to a native changes the twin with it ([D78](decisions.md)).
 
-- **Fills, lines, blits.** Opaque runs are written with four-word stores that GCC turns into one
-  `stm`. A line far outside the screen is clipped before it is drawn, since one native call holds
-  the VM's time slice. Solid horizontal and vertical lines are fills.
+- **Fills, lines, blits.** Opaque fills and copies between distinct arrays use four-word stores.
+  The last block ends at the right edge and may repeat up to three pixels. A self-copy walks
+  left to right so it reads earlier writes in order. Tightly packed source and destination rows
+  form one run. A one-pixel-wide ARGB strip needs only a vertical loop. A line far outside the
+  screen is clipped before it is drawn, since one native call holds the VM's time slice.
+  Solid horizontal and vertical lines are fills.
 - **Images keep what they know:** decoding records whether an image has transparent and partly
   transparent pixels, which selects an opaque copy, a masked copy or a blend. Drawing on an opaque
   mutable image keeps it opaque.
@@ -624,8 +668,8 @@ is written again is expensive for it.
 
 The ARM926EJ-S can run bytecode in hardware (Jazelle DBX), and the stock's VM does
 ([hw/stock-java.md](hw/stock-java.md) facts 1-6). FW89 has a back end for it, **off by default**
-until it has been run on a phone ([D82](decisions.md)). It is never used on the SGOLD phones. The
-emulator has no Jazelle ([emu-gaps](emu-gaps/2026-12-11-no-jazelle.md)).
+until it has been run on a phone ([D82](decisions.md)). It is never used on the SGOLD phones, whose
+stocks run Java in software too (fact 19). The emulator has no Jazelle ([emu-gaps](emu-gaps/2026-12-11-no-jazelle.md)).
 
 **Confirmed on the owner's S75** (facts 15 and 16): the probe's bytecodes ran in hardware, the
 configuration was asked for once and kept, local 0 is loaded from memory, and longs are low word
@@ -879,6 +923,16 @@ share them, wherever they are. `java_data_path()` names those files; uninstallin
 (`apps/apps/uninstall.c`) deletes them unless another program uses them. A program that runs is
 stopped first; one that doesn't stop (`FW89_JAVA_STUCK`) isn't deleted.
 
+**Installing** from Files is `apps/files/jarinst.c`, a job on the thread of the file operations
+(`fop_start_work`), with the questions in `install.c`. `jar_suite()` reads the name, vendor and
+version, and refuses a jar whose entries don't lie in the file or that has no `MIDlet-1` (nor a
+`Main-Class` in its `.jad`). `jars_walk()` finds the installed program of the same name and vendor;
+the manifest is read only of jars whose `.jad` doesn't name another program. The new files are
+written as `<name>.jar.new` and `<name>.jad.new`, which no list shows, and synced; then the old ones
+are renamed to `<name> (2)`, the new ones get their names, the `.jar` last, and the old ones are
+deleted. An error undoes the renames. After a power cut between them the next installation gives the
+old program its name back first.
+
 Each row leads with the suite's own icon (`sdk/src/jar_icon.c`): the file `MIDlet-Icon` names in the
 `.jad`, else in the manifest, else the icon of the first `MIDlet-1` entry of either. A leading `/`
 is dropped, and a name without an exact match is looked up ignoring case. The picture is decoded in
@@ -886,11 +940,47 @@ memory (up to 256 KiB, any format of `fw89/picture.h`) to the one-line row's pic
 the S75 and 30 on the EL71; one of up to half that size is grown by whole pixels. A jar without a
 usable icon shows a cup.
 
-Only the rows on screen ask for their icon. A thread below the UI's priority decodes them, newest
-request first. The 96 shown last stay in RAM while the app runs, each until its jar or `.jad`
-changes. There is no cache on flash (`apps/apps/icon.c`): a game-sized
-jar takes about 20 ms, so writing one would cost more than it saves. `fw89 apps icons` prints each
-jar's time, and `fw89 apps wait` waits for the list and its icons.
+Only the rows on screen ask for their icon (`apps/apps/icon.c`). One that is kept (below) is in the
+first frame. A thread below the UI's priority decodes the others, newest request first, and they
+replace the cup when they are done. The 96 shown last stay in RAM while the app runs, each until its
+jar or `.jad` changes. `fw89 apps icons` prints each jar's time, about 20 ms for a game-sized one, and
+`fw89 apps wait` waits for the list and its icons.
+
+### The icons are kept
+
+Decoding is quick, but a cup that turns into the icon is seen each time. The decoded icons are
+therefore in one file, `/data/fw89var/cache/java-icons.bin` (`sdk/src/jar_icons.c`), for Apps and for
+the main menu, Speed dial and Settings (`ui/theme/java_icons.c`).
+
+- **An icon belongs to** the jar's path, its stamp (size and time of the jar and its `.jad`, which may
+  name the icon) and the side of the square it was made for. Another stamp is another icon: a new or
+  changed jar shows the cup first. A jar without a usable icon is kept as such, so that it isn't tried
+  each time. A passing error (no memory, a read error, the card pulled) isn't kept, nor what was
+  decoded within 4 s of the jar's or `.jad`'s time, as they could change again with the same stamp.
+- **The pixels** are RGB565 with 8 bits of alpha, 3 bytes each. Apps blends them over the row's
+  colour, so another theme needs no decoding.
+- **The file** has the pictures, a record of 24 bytes for each, the one shown last first, and a tail
+  with the version and a checksum of the records; each picture has a checksum of its own. Sizes are
+  checked before use. Nothing of a file that is damaged, cut or of another version is used: it is
+  made again from the icons shown from then on.
+- **Reading:** the records are read once at the start, with the list. The pictures are read when a row
+  or tile first needs them, on the UI thread, one `pread()` each. With 32 programs and eight icons of
+  30 px on screen, the first frame of Apps takes about 15 ms longer than with cups on the EL71 (263
+  instead of 248 ms), and 4 ms longer on the S75 (seven of 18 px; emulator, with memory timing).
+- **Writing:** once for all icons that come within 2 s of each other, by a thread at the list's
+  priority, through `lib/safefile`. Nothing is written when nothing changed. With under 512 KiB left
+  on `/data`, on a read-only drive or while a PC has the phone as a drive, nothing is written and the
+  icons are decoded again when they are next shown.
+- **At most 96 icons;** the one shown longest ago makes room. What was shown is only written along
+  with a new icon. After each check of the folders, the icons of programs that aren't in the list go.
+  Those of a card belong to its identity, so they stay while it is out or another one is in.
+- **Memory:** 40 bytes per icon, at most 3.8 KB, whether Apps is open or not. Pictures are in this
+  cache's memory only from their decoding to their writing. The writer holds a stack of 16 KB and a
+  buffer of 12 KB until it is done.
+
+The debug image prints "apps: 8 icons read from their jars", "ui: 1 Java icons read" and, after a
+write, "jars: icons kept: 9, 24512 bytes, 60 ms (0)": how many, the file's size, the time and the
+error.
 
 Starting a jar while another runs asks "Stop the program?". Choosing the running jar brings its
 screen back. The switcher shows the running suite's `MIDlet-Name`.
@@ -902,14 +992,18 @@ screen back. The switcher shows the running suite's `MIDlet-Name`.
 | `test/host/java/test_midp.py` | the MIDP classes on the JDK: graphics, PNG, layers, stores, key sets, vendor APIs, files, a whole MIDlet against a golden |
 | ctest `java.*` | the C side: key scan, JPEG, natives with arrays that move at every allocation, frame, blending, shapes, spans, heap choice, javad's start and stop with a stub VM |
 | ctest `apps.java_uninstall` | finding and naming the jars; what an uninstall deletes, keeps and reports |
+| ctest `apps.jarinst` | installing: folders and file names, replacing, jars that can't be installed, several, and every call that changes the disk failing, alone and with all after it |
+| ctest `ui.files_install.*` | Install in Files: the place, the questions, replacing a running program, errors, several |
 | ctest `apps.jars` | the list: there at once after a start, every kind of change, damaged files, cards that change or go, folders that can't be read |
+| ctest `apps.jar_icons` | the kept icons: there after a start without a jar being read, one write for many, changed jars and `.jad`s, every byte of the table damaged, cut files, an old version, no room, a read-only drive, the oldest of 97 going, uninstalled programs, cards |
 | ctest `ui.apps.*` | the list with FW89's apps, options, information, uninstalling, the card pulled |
 | ctest `ui.j2me_output.*` | the output screen of a CLDC program while it runs and after its end, with javad and a model of the VM |
 | `test/emu/java_test.py` | a CLDC program and MIDlets on the phone, failures and stops, opening from Files, key sets, scaling, a flood of frames that END still leaves, how a form and a menu open; `--nojit` for the interpreter alone |
 | `test/emu/java_kill_test.py` | a MIDlet that never yields, closed from the switcher again and again: each stop takes about 1.1 s, the free heap comes back, a stuck run is reported; Uninstall of such a program, cancelled and not |
+| `test/emu/files_install_test.py` | Install in Files on the phone: onto the card, a new version with the saved data kept, the card pulled during the copy, several onto the phone |
 | `test/emu/java_hidden_test.py` | a minimized MIDlet |
-| `test/emu/java_icons_test.py` | the list's icons against goldens |
-| `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening |
+| `test/emu/java_icons_test.py` | the kept icons in Apps and the main menu: no jar is read at the second opening or after a restart, a replaced jar, deleted programs; the list's icons against goldens |
+| `test/emu/apps_list_test.py` | Apps' first frame after a start, changes with Apps open, the card out and in, damaged list files; `--bench` times the opening, also the first after a restart |
 | `java_bench.py`, `java_m3g.py`, `java_math.py`, `midi_test.py` | "Speed", "M3G", "Doubles", "Sound" |
 
 ## Open items

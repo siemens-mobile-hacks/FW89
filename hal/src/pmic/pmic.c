@@ -54,6 +54,12 @@ int hal_pmic_init(void) {
 	return ret;
 }
 
+void hal_pmic_stick(void) {
+	hal_mutex_lock(&lock);
+	for (;;)
+		hal_msleep(1000);
+}
+
 uint8_t hal_pmic_id(void) {
 	return id;
 }
@@ -315,6 +321,11 @@ int hal_pmic_charge_current(uint8_t clear, uint8_t set, uint8_t *now) {
 
 bool hal_vibra_write(uint8_t code) {
 	return code <= 84 && hal_pmic_write(D1094XX_VIBRA, code) == 0;
+}
+
+void hal_vibra_panic_off(void) {
+	if (hal_i2c_write_reg_panic(FW89_BOARD_PMIC_I2C_ADDR, D1094XX_VIBRA, 0) < 0)
+		(void)hal_i2c_write_reg_panic(FW89_BOARD_PMIC_I2C_ADDR, D1094XX_VIBRA, 0);
 }
 
 bool hal_vibra_init(void) {

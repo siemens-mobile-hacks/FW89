@@ -62,6 +62,13 @@ bool camera_has_flash(void);
    it was on before. */
 int camera_picture(
         unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx);
+/* The same with the JPEG made by the camera's own chip, where that is faster: fn gets the
+   entropy-coded data up to the EOI marker (hal_camera_bridge_jpeg's), once. -ENOTSUP without a call
+   of fn when only camera_picture makes this picture. */
+typedef int (*camera_jpeg_fn)(
+        void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n);
+int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
+        const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx);
 /* One raw frame of camera_sizes[size]'s CIF mode with the register state (siecamera's
  * SCAMRAW1); size CAMERA_SIZES: the stock's recording row, 176x144 in the CIF's format 4 (its
  * layout unknown, doc/hw/camera-stock.md). Opens a session of its own if none is open. */
@@ -77,20 +84,23 @@ struct camera_screen {
 };
 /* A video frame at the aim's zoom step, lent to fn at width x height (both even, at most
    320x240): the centre at 4:3, else its whole height at that shape, scaled (176x144: the centre
-   293x240 at 3/5); then converted for the screen. The CIF writes the next frame meanwhile. */
+   293x240 at 3/5); then converted for the screen. The CIF writes the next frame meanwhile. A new
+   zoom step costs no frame: the ones already taken still come at the old step. */
 int camera_video_frame(unsigned width, unsigned height, camera_picture_fn fn, void *ctx,
         const struct camera_screen *screen);
 /* The last preview or video frame's costs: waiting for the CIF, reading the picture's pairs
-   (inside fn's time), converting the preview; and how long before fn got it the CIF had ended
-   the frame; the sensor's frame period, measured (the shortest time between two frames of the
-   stream so far, 0 before two) and as its registers give it (0: unknown). */
+   (inside fn's time), converting the preview; and how long before fn got it the middle of the
+   frame was read from the sensor (a single frame: its end); the sensor's frame period, measured
+   (the shortest time between two frames of the stream so far, 0 before two) and as its registers
+   give it (0: unknown). */
 struct camera_video_stats {
 	uint32_t capture_us, convert_us, preview_us, age_us;
 	uint32_t sensor_us, sensor_expected_us;
 };
 void camera_video_stats(struct camera_video_stats *out);
-/* Inside camera_video_frame's fn: how long before the call the CIF had ended the frame, for the
-   picture's time. */
+/* Inside camera_video_frame's fn: how long before the call the middle of the frame was read, for
+   the picture's time (its end comes earlier the closer the zoom), and the frame's zoom step. */
 uint32_t camera_frame_age_us(void);
+unsigned camera_frame_zoom(void);
 /* Ends the capture in progress and every later one with -ECANCELED until the last close. */
 void camera_abort(void);

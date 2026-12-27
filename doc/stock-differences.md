@@ -12,7 +12,7 @@ own document.
 
 | What | FW89 | Stock |
 |---|---|---|
-| Emergency number with the keypad locked | Only a held `#` does something. The keypad has to be unlocked first | A digit that can begin an emergency number opens a number entry over the lock (A066BC46, A066B644) |
+| Emergency number with the keypad locked | The keypad has to be unlocked first: a held `#`, or END and OK under a closed slider | A digit that can begin an emergency number opens a number entry over the lock (A066BC46, A066B644) |
 | Emergency call before the PIN | Refused while the SIM waits for its PIN or is blocked | Allowed (A09C19E2) |
 | Automatic keypad lock | Off until the user sets a time | On, after 60 s (A066AD50) |
 | Moving the slider while an alarm rings | Doesn't touch the alarm | Closing stops it, opening silences it and unlocks (A0673BAC) |
@@ -22,6 +22,16 @@ own document.
 | Hidden and system folders on the card | Files shows them | Left out (A069AB78) |
 | `platformRequest` of a MIDlet | Always fails | Opens the browser, starts a call and more, after a question (A0B8AAF0) |
 | Camera settings | Resolution, quality, format, zoom, exposure and flash | Also white balance and effects (A051B1CC) |
+
+## Waiting for the owner's decision
+
+| What | FW89 | Stock |
+|---|---|---|
+| Opening the slider while a call rings | Unlocks | Answers it; half-way silences the ring (A0667BB2) |
+| Closing the slider in a call | The call goes on | Hangs up, unless the sound goes to an accessory (A05BD6C4) |
+| Closing the slider with an app in front | As the setting says, without a question | Asks "Continue?", then goes to the idle screen and locks (A0671CBA) |
+| A short END on the idle screen of a closed, unlocked phone | Opens the Phone menu | Locks again (A0671EB8) |
+| The first key on a dark, locked phone | Lights the screen; the next one says how to unlock | Says so at once, but doesn't light the screen, except for END |
 
 ## Not worth implementing
 
@@ -36,6 +46,7 @@ own document.
 | Forbidden networks after a failed read of the SIM's list | Remembered in RAM, not written | Written over the card's list (A0CE83B6) | The card keeps its entries |
 | Channels kept for the next start | Up to four networks | The last network (A0E3A59C) | Borders and two operators' areas |
 | Codes for call forwarding, barring, waiting and number hiding | Sent as USSD, as typed. Networks that don't take them that way refuse them | Turned into the supplementary service operations (A092FDC6, A09B66C0) | Much code for codes that few people type. Codes that carry a PIN or PUK are never sent |
+| The turn-off's record at the start after an update, on SGOLD2 | The PMIC's old reason is recorded once more if it was a fault: the updater restarts the phone and doesn't leave FW89's mark. After every other restart there is none | None after any restart of its own (A04E6084, [hw/watchdog.md](hw/watchdog.md) fact 35) | One line too many in the crash log, after an update only |
 | Lights on a nearly empty battery | As bright as set | Without a supply and less than 20 mV above the cut-off, lights above level 20 go down to 20 (A01A9E1C, A01AB0F4, A0520ED8) | It saves a little load in the last minutes; the empty alert follows soon after |
 | Attributes that a PC sets over OBEX (read-only, hidden, system) | Refused with an error | Stored | FW89's file systems keep only write protection, and saying "done" would be false ([obex.md](obex.md)) |
 

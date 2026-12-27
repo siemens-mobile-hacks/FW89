@@ -14,7 +14,7 @@ padding. Files opens it, the dialog's left key installs it, and FW89 starts agai
                    (the S68 has no card slot: there it is in the stock's /data from the start)
   --case refused   an update whose contents don't match their CRC: nothing is written, and the
                    phone starts as before; and files Files refuses with a message
-  s66, s65         sgold_update.py's cases: card, data, disk (FW89's own disk) and refused
+  s66, s65         sgold_update.py's cases: card, data, disk (FW89's own disk), cut and refused
 
 Each checks the flash file afterwards: the update is there, only blocks that differed were written,
 and the kept regions and everything else outside /data and EXIT are untouched. Screenshots of the
@@ -344,7 +344,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68', *SGOLD))
     p.add_argument('--case', required=True,
-                   choices=('card', 'data', 'disk', 'dyb', 'ram-card', 'ram-data', 'refused'))
+                   choices=('card', 'cut', 'data', 'disk', 'dyb', 'ram-card', 'ram-data', 'refused'))
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true', help='use the existing images')
     p.add_argument('--phone', help='an SGOLD phone in place of the S66: c75, cx75, cf75, sk65')
@@ -352,8 +352,8 @@ def main():
     sgold = a.board in SGOLD
     if a.phone:
         a.board = a.phone
-    if (sgold and a.case not in ('card', 'data', 'disk', 'refused')) or (
-            not sgold and a.case == 'disk'):
+    if (sgold and a.case not in ('card', 'cut', 'data', 'disk', 'refused')) or (
+            not sgold and a.case in ('cut', 'disk')):
         p.error(f'no case {a.case} for {a.board}')
     if sgold and not os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}'):
         print(f'skipped: FW89_FULLFLASH_{a.board.upper()} not set')

@@ -26,7 +26,7 @@ Offsets are byte offsets in the channel record: 0xA0 bytes per channel at A8F046
 | S3 | Examples (EL71v45), tone numbers from 1: **1** A0216414 `FFFA 0000 076C 0258 FFFF 0096 FFF8 0000` (a note of 600 ms and a pause of 150 ms, forever); **2** A021642C `FFFA 0000 03E8 0064 02E4 0064 ...` (a melody of 100 ms notes); **5** A02164EC `FFFA 0000 91F7 005A 92BF 005A ... FFFF 03E8 FFF8 0000`: its notes' words are above 0xFA0, which srt_play_note refuses, so the stock plays no sound for them (fact 18); **13** A02166B8 `FFFA 0000 01A9 2710 FFF9 0001` (one note of 10000 ms, then the end); **34** A0216834 `01B8 012C FFFA 0000 FFFF 25E4 01B8 0064 FFFF 0064 01B8 0064 FFF8 0000`. 0xFFFF is a pause of the length of its duration word. A duration word is a time in ms (fact 16). | hex dump; the records walked | read from the image. |
 | S4 | The same 42-tone table is in every flash of the family that was searched, at other offsets: S65 sw50 (file 0x13DE924), CX65 (0x13B0400), CX70 (0x1523E1C), M75 (0x4CD9A0), S75 (0x103358C), E71 (0x220E68), C1F0/CF130 (0x10283DC), S66 (0x9B9438). Walked and hashed in EL71v45, E71 and S75: the same 1272 bytes, sha256 `93800d6c...dd670` (the hash FW89's tools accept). The M55 and A65 flashes have no `SRTF` data. | `SRTF` search over `/workspace/fullflashes-untracked` | read from the images |
 | S5 | **From a tone's number to its stream:** a table at A0219270, 16 bytes for each tone number 1 to 0x76 (`SAE_T_Prv_GetMelody` A0636EA8): the number of passes, the tone number, the kind (2 a single-voice SRT, 3 a three-voice SRT, 4 and 5 MIDI, 1, 7, 8 and A others) and a pointer to {address, length}. The 42 tones of S2 are of kind 2; the three-voice ones (kind 3) lie behind them. The firmware also knows SRT as a file type with the extension `.srt` (A0D2B7A0, A0855C5A). | tables read | read from the image |
-| S6 | The SRT code of EL71v45 is not the S65's or the S66's (the module A06E5E8A..A06E7114 has 110 of 2373 halfwords in common with both) and is the S75's (2025 of 2373, A0311BBA). The SGOLD players were not studied further. | `tools/re/locate.py` | read from the images |
+| S6 | The SRT code of EL71v45 is not the S65's or the S66's (the module A06E5E8A..A06E7114 has 110 of 2373 halfwords in common with both) and is the S75's (2025 of 2373, A0311BBA). The SGOLD players: "The player on SGOLD". | `tools/re/locate.py` | read from the images |
 
 So the SRT player and its tones are shared across the hardware family; FW89 supports the
 EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's own.
@@ -57,7 +57,7 @@ EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's
 | 15 | **The rise.** At the start, when the final gain is below the current one (28; a smaller code is louder), the step is 18, the gain 28 and a timer runs every 21 ticks (97 ms). Each time the step goes down by one and the gain is the table's code for it, never below the final one; at the final gain the timer ends (`srt_on_timer_crescendo` A06E6648). The table is flash at A08707EC, 19 words, codes for the steps 0 to 18: 0, 8, 12, 15, 17, 19, 21, 23, 24, 26, 27, then 28 eight times. So the first 0.7 s stay level and a full rise takes 1.7 s. Notes in between don't touch the gain or MONO_CONTROL: their timer only ends one note and starts the next. | A06E6648, A06E6998; the table as bytes | asm; read from the image |
 | 16 | The note's length: `(duration x 1300 / 6 / 1000)` as an integer (the doubles at A06E6B6C, A06E6B74, A06E6B7C are 1300.0, 6.0 and 1000.0: bytes `14 05 ..`, `06 00 ..`, `E8 03 ..`; the veneers A07FEB68..A07FEB78 are unsigned-to-double, multiply, divide and to-integer), at least 1, into the stock's timer (FUN_a0097B64, FUN_a0097AA2). **The stock's OS tick is one TDMA frame**, 60/13 = 4.615 ms ([clocks.md](clocks.md) fact 30, the "NUS-Tick" client), so the length is duration x 13/60 ticks = **duration in ms** to within a tick: 200 gives 43 ticks (198 ms), 10000 gives 2166 (9996 ms). | A06E6A5A..A06E6A7A; clocks.md fact 30 | asm; verified in the emulator by the note lengths of the stock's tones (FW89's player, `test/emu/srt_test.py`) |
 | 17 | Note timer expiry (A06E6786): the outputs off (`SndPly_SRT_RingerAndVibraOff` A06E5F30: the DSP block with zeros for the voices, the ringer's duty 0, the motor off); the elapsed time counted; the parser; a note: play it and set the timer. No note: at a normal end MONO_CONTROL gets the value of fact 12 for targets 2 and 3 and the caller gets the elapsed time; at an error end the caller gets event 0x17 and MONO_CONTROL stays. | A06E6786..A06E6868 | asm |
-| 18 | `srt_play_note` (A06E638A): a frequency of 4000 Hz or more in any voice: "Frequency too high", no sound, the tone goes on. First word 0xFFF1: the vibration motor at 100, unless the accessory lock is on ([vibra.md](vibra.md#accessory-lock-on-el71)). 0xFFFF: nothing. | A06E63A4.. | asm |
+| 18 | `srt_play_note` (A06E638A): a frequency of 4000 Hz or more in any voice: "Frequency too high", no sound, the tone goes on. First word 0xFFF1: the vibration motor at 100, unless the accessory lock is on ([vibra.md](vibra.md#accessory-lock)). 0xFFFF: nothing. | A06E63A4.. | asm |
 | 19 | Target 1: the DSP block. Target 2: the DSP block and the ringer with the first voice's frequency. Target 3: the ringer with the first voice's frequency. | A06E645E..A06E64C0 | asm |
 | 20 | **The DSP block** is command 43 on pipe 1 with the count -9: the tone generator is module 7 of the graph that the routing script loads (`43: 0107 0000` for SRTDSP), and a negative count changes a module in place ([dsp-audio-el71.md](dsp-audio-el71.md)). Nine words: 7; the route's two words (fact 11); for the three voices the cosine; for the three voices the sine. The angle is 2 pi x Hz / rate; the cosine is scaled by 32767, the sine by 32767 x volume / 100; both are clamped to +/-0x7FFF; a frequency of 50 Hz or less gives 0 for both (`SndPly_SRT_SetResonatorCoefficients` A06E6064, sent by A0985E1C). These are a digital resonator's coefficient and first value. **The graph of a call has module 7 too** (record `4207` on the EL71, S68, S75 and E71), with the words 2048 and 32767. | A06E6064, A0985E1C; `tools/audio_scripts.py` | asm; simulated |
 | 21 | `pasic_RingerControl(hz, mode, owner)` (A04FC544): `hz << 10` goes to the PWM's period function (A04D49C8, A054D844), then a duty of 500 permille (A04D4A64, A054D9A0). 0 Hz: duty 0. | A04FC544, A04D49C8, A04D4A64, A04D526C | asm |
@@ -65,6 +65,24 @@ EL71/E71 (PMB887x) boards and the S75/S68, where the tones of S2 are the stock's
 | 23 | So a word is a frequency in Hz, made with the coarse count of fact 22: 1900 Hz becomes 26 MHz / (13 x 1024) = 1953 Hz, 425 Hz 423 Hz. The ringer's rest value 0x32 is 50 Hz with duty 0 ([audio-scripts.md](audio-scripts.md) fact 63). | facts 21, 22 | asm |
 | 24 | The PMIC's AMPLIFIER_GAIN_0 code 0x39 is mute: the stock's own boot mutes with it ([pmic.md](pmic.md)), and the larger codes are the quieter. | hal/src/pmic/pmic_audio.c, doc/hw/pmic.md | from stock code |
 | 25 | Stop (`SndPly_SRT_StopAndReport` A06E6934): the outputs off, a message with the elapsed time, MONO_CONTROL as at a normal end. | A06E6934 | asm |
+
+## The player on SGOLD
+
+The same player, tone format and tones, read in S66 v34 and CX75 v25; the other stocks' routes, tables and tones
+were compared from their dumps (`tools/audio_scripts.py`, the versions of
+[sgold-board-facts.md](sgold-board-facts.md)).
+
+| # | Fact | Source | Confidence |
+|---|---|---|---|
+| G1 | **The 0602 has the generator of fact 20:** all 16 scripts load it as module 7 (`43: 0007 0000`) for a tone, and the player changes it with the same nine words and count -9 (S66 `srt_play_note`, `SndPly_SRT_SetResonatorCoefficients` A1168438). The two level words and the rate (opcode 21, "Store21") are 2048, 16384, 8000 on the S66 and C6V; 4096, 16384, 8000 on the C65, C72, CF75, CX75 and M75; 6491, 16384, 8000 on the S65, SP65, CX65, CX70, M65, SL65, SK65, C75 and ME75. | scripts run | decompile; simulated |
+| G2 | **The request** is AudioMode DTMF_Only with no PCM source, and DL_Dest Speaker or Wire with its accessory: the sound's source code 5 (`audio_routing_selectors_build` A0BC8B34), VolPlayer and VolSpeech both the level 0 to 4. The route is at 8 kHz: PMIC 59=00, and the output's switches as for playback (4F=03 and 42=02, or 55=03 and 43). | A0BC8B34; scripts run | decompile; simulated |
+| G3 | **The target** (`AddControl_UpdateRoutingState` A0B44AA8): the DSP (1). Only if the caller asked for the ringer it is the ringer (3) on the loudspeaker and both (2) on loudspeaker with headset; a tone for the headset alone is always the DSP's. | A0B44AA8 | decompile |
+| G4 | **The volume in percent** of fact 20 is the level x 25, so level 4 is 100. The amplifier has its own step for each level as well. Seen on the headset: the C65's 860 Hz tone at level 2 with 50 %, the CX75's at level 8 of its 14 with 200 %, which fact 20's clamp cuts to a full sine word | A0B44AA8; traces of C65 v56 and CX75 v25 | decompile; verified (emulated) |
+| G5 | **The amplifier's codes** for the levels 0 to 4, register 50: S66, S65, SP65 `B9 9D 9A 97 94`; CX65, CX70, M65, C75, ME75 `B9 98 95 92 8F`; C65, C72 `B9 A6 9C 96 90`; SL65, SK65 `B9 91 8C 8A 88`; CF75 `B9 A0 9E 9C 9A`; C6V `B9 9B 97 95 93`; CX75, M75 `B9 98 95 92 93`. Register 53 on the headset: `B9 A2 9E 9A 96` on 14 phones, `B9 A6 A2 9E 9A` on the CX75 and M75. B9 is mute. | scripts run | simulated |
+| G6 | **The rise is a table of each model's own** (fact 15; timer 21 ticks as there). S66 A09CCA60 and C6V A12FDAFC: 28 codes, 0 8 C F 11 13 15 17 18 1A 1B 1D 1E 20 to 2E, from step 27 at 2E. SL65 A12159DC and SK65 A0B4F338: 21 codes, 0 8 C F 11 13 15 17 18 1A 1B 1D 1E, then 20 eight times. CX75 A0A78574 and M75 A0A77188: 19 codes, 0 9 D 10 12 14 16 18 1A 1C 1D, then 1E eight times, from step 18 at 1E. The other ten the 19 codes of fact 15 (S65 A1225ADC, CX65 A1210F6C, C65 A1226740, C75 A0A05A9C). | dumps; A1168F44, `srt_on_timer_crescendo` | read from the images; the start steps of the S65's kind not read |
+| G7 | **The start** (S66 A1168F44) mutes register 40 with 39 for the DSP's target too, and writes the value it had back when there is no rise. MONO_CONTROL (42) = 04 only with the ringer, as in fact 14. The CX75's start (`SndPly_SRT_Start`) is fact 14's. | S66 A1168F44, CX75 | decompile |
+| G8 | **The ringer** is the PWM of fact 21 with the duty 50 percent (`pasic_RingerControl` A1008410); MONO_CONTROL's bit 2 takes and frees its two channels (`PASIC_MonoControl`). | A1008410 | decompile |
+| G9 | **The 42 tones of S2** are in all 16 stocks with the same bytes: in one piece on 15 (S65 A13DF8C4, C65 A15008FC, CX75 A04CEDE4, M75 A04CECCC, C75 A0E821EC, C6V A09E174C), in 18 pieces on the S66 (the first at A09B9438). | `SRTF` search | read from the images |
 
 ## Functions (Ghidra program `/EL71`)
 
@@ -118,12 +136,30 @@ is left out, as the stack does not report it, and so are the North American ones
   `hal_pmic_script_write()` and `hal_pmic_read()`, the ringer through `hal_ringin_note()`.
 - `platform/dsp/routing.c`: `audio_route_tone_open()` sets up a route of its own for the generator
   (Format SRTDSP), or finds a call's; `audio_route_tone()` sends the block.
-- `services/audiod`: `src/call_tone.c` chooses a call's tone (C1 to C4), the player plays it in the
-  call's route or in one of its own; `AUDIOD_REQ_SRT` plays one of the tones by number
+- `platform/dsp/sgold_tone.c`: the same three functions on the SGOLD phones, by the phone's own routing script
+  ("FW89 on SGOLD" below).
+- `services/audiod`: `src/tones.c` runs the player for both families; `src/call_tone.c` chooses a call's
+  tone (C1 to C4), which plays in the call's route or in one of its own; `AUDIOD_REQ_SRT` plays one of the tones by number
   ([audiod.md](../audiod.md)); `fw89 audio srt N [TARGET]` and `fw89 audio call-state` from the
   console.
 - The image carries the table (entry `srt-tones`, type 5, of its bundled index), which
-  `tools/embedded_audio.py` copies from the base at build time when its hash is S4's.
+  `tools/embedded_audio.py` copies from the base at build time when its hash is S4's. For SGOLD
+  `tools/sgold/audio.py` puts it together from the S66's pieces (fact G9), with the same hash.
+
+**FW89 on SGOLD.** The route is the script's request of fact G2, "off" when the tone has ended, and the block has the
+script's own level words (fact G1) and fact G4's volume. All 16 phones' requests give the same commands
+in C as in the script's simulator (`test/host/tools/test_sgold_routes.py`), and `test/emu/sgold_tones.py` compares a
+trace with them. On the headset the request is exactly what the C65 v56 (level 2) and the CX75 v25 (level 8, mono and
+stereo) sent for their own tone, every DSP command and PMIC write, with MicMute 1 and ASP 1 (no fade-in; the
+CX75's commands are the same with either). Differences, all deliberate:
+
+- **In a call** the block goes into the call's graph with that graph's words, 2048 and 32767 or 16384, at 10 %, as on SGOLD2. That is below the stocks' lowest 25 %.
+  Not proven: no trace has a stock's tone in a call.
+- **On the loudspeaker** the request has MMiOpt 2, a call's hands-free, whose amplifier codes are the script's for it.
+  Not proven: the recorded stocks used the generator on the headset only, and played nothing with it when they
+  started without one.
+- **Register 40** (fact G7) stays as it is: FW89 never opens the ringer's path.
+- **No ringer.** Targets 2 and 3 are refused (`fw89 audio srt N 1` plays). No feature needs them: ringtones are PCM.
 
 **Files.** A record of fact S1 in a file of its own (`.srt`, told from subtitles by its magic
 `SRTF`) opens and plays in Music and Files like other music, from the library as well, and can be a
@@ -132,7 +168,7 @@ without the overtones above half the rate, the notes with fact 14's lengths. A t
 plays for 20 s to the end of a pass. So it has the volume, the equalizer, the headset and Bluetooth
 of any track; only `AUDIOD_REQ_SRT` and the call tones use the generator and the ringer. The 42
 tones of the phone's own table are offered where a ringtone is chosen; their path is `stock:N`
-(`AUDIOD_STOCK_TONE`, [audiod.md](../audiod.md)). SGOLD images carry no table and offer none.
+(`AUDIOD_STOCK_TONE`, [audiod.md](../audiod.md)).
 
 Tests: `test/host/lib/test_srt.c` (the parser on synthetic streams; the player's output sequences
 and times; with `FW89_FULLFLASH_EL71`, all 42 stock tones read and played: every one ends or

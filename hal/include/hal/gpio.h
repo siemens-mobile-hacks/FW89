@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * GPIO pins and the SCU's external interrupt lines (doc/hw/keypad.md, "GPIO and external
- * interrupts"). Pins are the CPU's GPIO numbers, as boardgen's FW89_GPIO_<name> gives them.
+ * interrupts"; doc/hw/sl65-slider.md). Pins are the CPU's GPIO numbers, as boardgen's
+ * FW89_GPIO_<name> gives them.
  */
 #pragma once
 
@@ -32,8 +33,10 @@ bool hal_gpio_read(unsigned int pin);
 /* Sets the output level of a pin in manual mode. */
 void hal_gpio_write(unsigned int pin, bool high);
 
-/* External interrupt lines EXTI0..7 of the SCU. */
-#define HAL_EXTI_LINES 8
+/* External interrupt lines: EXTI0..7 of the SCU, and on the PMB8875 one CAPCOM channel used as an
+ * edge input. */
+#define HAL_EXTI_CAPCOM1_CC4 8
+#define HAL_EXTI_LINES       9
 
 enum hal_exti_edge {
 	HAL_EXTI_OFF,

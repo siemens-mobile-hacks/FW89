@@ -20,12 +20,15 @@
 #else
 #define UI_SHELL_ONLY 0
 #endif
-/* The SGOLD phones have no GSM and no restart in FW89 yet (doc/sgold-parity.md). */
+/* The SGOLD phones have no GSM in FW89 yet (doc/sgold-parity.md), and no restart from a RAM boot. */
 #if defined(FW89_SGOLD_FULL) || defined(FW89_SGOLD_SHELL)
-#define UI_HAS_GSM     0
+#define UI_HAS_GSM 0
+#else
+#define UI_HAS_GSM 1
+#endif
+#if defined(FW89_SGOLD_SHELL) || (defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT))
 #define UI_HAS_RESTART 0
 #else
-#define UI_HAS_GSM     1
 #define UI_HAS_RESTART 1
 #endif
 
@@ -43,6 +46,7 @@
 #include <platform/version.h>
 
 #include "platform/paths.h"
+#include "ui/lock.h"
 #include "ui/multitap.h"
 #include "ui_fonts.h"
 #include "ui_strings.h"
@@ -91,6 +95,8 @@ int ui_theme_store(const char *variant);
 void ui_message_new(bool on);
 lv_color_t ui_color(enum ui_color c);
 lv_opa_t ui_color_opa(enum ui_color c);
+const lv_font_t *ui_builtin_font(enum ui_type t);
+void ui_fonts_start(void);
 const lv_font_t *ui_font(enum ui_type t);
 int32_t ui_line(enum ui_type t);
 const lv_font_t *ui_icon_font(enum ui_icon_size size);
@@ -119,6 +125,8 @@ void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size);
 /* The most pixels an icon takes: a pack's can be larger than the status bar's own. */
 int32_t ui_icon_art_px(enum ui_icon_size size);
 bool ui_icon_art_set(lv_obj_t *label, unsigned icon);
+/* Whether ui_icon() would draw a pack's picture for it. */
+bool ui_icon_in_pack(unsigned icon, enum ui_icon_size size);
 /* An app's picture from the pack, up to max pixels in a box of max a side, or NULL without one: the
    caller draws the app's icon. app is an app's or module's id, UI_ICON_MENU_OTHER, or a Java
    program's target id: its own icon, once it is read. A single-colour picture has the object's text
@@ -214,6 +222,7 @@ struct ui_status {
 	struct ui_zone zone;
 	bool cpu;             /* the CPU widget is on (FW89_SYS_CPU_WIDGET) */
 	bool ram;             /* free RAM in the status bar (FW89_SYS_RAM_WIDGET) */
+	uint8_t battery_percent; /* enum fw89_battery_percent (fw89/settings.h) */
 	bool message;         /* one came since Messages was last in front */
 	bool message_full;    /* one waits for room in the mailbox (fw89_sms_held) */
 };
@@ -448,12 +457,13 @@ struct fw89_app {
 	lv_image_dsc_t thumb_dsc;
 };
 
-/* The places for the image's own apps, the flashlight included, and for apps from files running
+/* The places for the image's own apps, the flashlight and the Phone menu included, and for apps from files running
    at the same time. */
 enum { UI_APPS_BUILTIN = 40, UI_APPS_FILES = 8 };
-/* The static app table (generated from apps/ at build time). Its NULL has the flashlight's place. */
+/* The static app table (generated from apps/ at build time). Its NULL has the flashlight's place, and the
+   Phone menu needs one more. */
 #define UI_APP_TABLE_FITS \
-	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN, \
+	_Static_assert(sizeof(fw89_app_table) / sizeof(fw89_app_table[0]) <= UI_APPS_BUILTIN - 1, \
 	        "raise UI_APPS_BUILTIN")
 extern const struct fw89_app_def *const fw89_app_table[];
 /* A packaged app's stub (ui/appmgr/packaged.c) has these as create and, if the app has a console
@@ -468,6 +478,8 @@ int ui_relink_test(void);
 
 /* App ID of the image, as its package's definition while that runs, or NULL. */
 const struct fw89_app_def *ui_image_app(const char *id);
+/* The page that app ID has become, or NULL. */
+const struct fw89_settings_page *ui_moved_app(const char *id);
 /* NULL past the last. */
 const struct fw89_app_def *ui_image_app_at(unsigned index);
 /* Opens an app as the main menu does: Back returns to what is in front now. PAGE: what the app
@@ -480,10 +492,13 @@ int ui_file_launch(const char *path, char *why, size_t len);
 void ui_appmgr_init(void);
 /* One key event from platform/input. */
 void ui_appmgr_key(const struct fw89_key *k);
-/* The slider moved (doc/ui/README.md, "Conventions"): the light, the keypad lock and the sound. */
 /* The wired headset's button, let go or (hold) held down. */
 void ui_appmgr_headset_button(bool hold);
-void ui_appmgr_slider(bool closed);
+/* Where the slider is (doc/ui/README.md, "Keypad lock"): the light, the lock and the sound. start:
+   as the phone starts, when only the light follows it. */
+void ui_appmgr_slider(enum ui_slider at, bool start);
+/* Whether the keypad lock leaves this key alone: always while the keypad isn't locked. */
+bool ui_appmgr_lock_passes(const struct fw89_key *k);
 /* Key events went elsewhere: the keys held now act only from their next press. */
 void ui_appmgr_keys_lost(void);
 /* Changes with every press of a key, whatever takes it: a held key acts only where its press
@@ -583,6 +598,8 @@ uint32_t ui_ussd_tick(void);
 #ifdef FW89_UI_BLUETOOTH
 fw89_screen *ui_bt_screen(void);
 uint32_t ui_bt_tick(void);
+/* The files a device sends (ui/appmgr/bt_receive.c). */
+uint32_t ui_receive_tick(void);
 #endif
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
@@ -598,6 +615,8 @@ void ui_sdk_app_closed(fw89_app *app);
 void ui_sdk_forget_code(uintptr_t start, uintptr_t end);
 /* The running app's handle (for a console command of its own), NULL when it doesn't run. */
 fw89_app *ui_app_running(const char *id);
+/* Starts an app behind what is in front: the switcher opens on it. 0 or a negative errno. */
+int ui_app_background(const char *id);
 /* Pinned, an app can be left but not closed by the user. */
 void ui_app_pin(fw89_app *app, bool on);
 /* Closes an app that has nothing more to show; in front, the one before it comes back. */
@@ -670,6 +689,8 @@ bool ui_row_refocus(lv_obj_t *row, bool focused);
 lv_obj_t *ui_row_create_at(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet,
         int32_t x, int32_t y);
 int32_t ui_row_height(int kind);
+/* The row's own: a KEY has two or three lines, a NOTE as many as its text. */
+int32_t ui_row_height_of(const struct fw89_row *r);
 
 void ui_list_build(fw89_screen *s);
 bool ui_list_key(fw89_screen *s, const struct fw89_key *k);
@@ -789,15 +810,24 @@ void ui_notice_replace(const char *title, const char *text);
 void ui_notice_close(const char *title);
 /* One the caller keeps until the user closes it, when read() runs, before run(): shown once more
    with the same read() it takes the new text. After a call. LABEL is the left softkey's, or NULL; it
-   and TITLE are translations. False: no room now. */
+   and TITLE are translations; TITLE NULL: an error. False: no room now. */
 bool ui_notice_keep(const char *title, const char *text, const char *label, void (*run)(void),
         void (*read)(void));
 bool ui_error_shown(void);
 void ui_error_close(void);
 void ui_error_key(const struct fw89_key *k);
 void ui_hud_show(unsigned level, unsigned max);
-void ui_lock_hint(bool unlocking);
-void ui_lock_hint_close(void);
+/* The card that says how to unlock. */
+enum ui_lock_card {
+	UI_LOCK_CARD_NONE,
+	UI_LOCK_CARD_HOLD,    /* hold # */
+	UI_LOCK_CARD_HOLDING, /* # is down: the bar fills */
+	UI_LOCK_CARD_CLOSED,  /* under a closed slider: END, or open it */
+	UI_LOCK_CARD_ASK,     /* "Press OK to unlock", with OK on the left softkey */
+};
+void ui_lock_card_show(enum ui_lock_card card);
+enum ui_lock_card ui_lock_card(void);
+void ui_lock_card_close(void);
 void ui_sysmodal_show(enum ui_sysmodal m, int value);
 void ui_sysmodal_close(void);
 enum ui_sysmodal ui_sysmodal_get(void);
@@ -875,8 +905,11 @@ bool ui_power_restart(void);
 int ui_power_update(void);
 /* Asks powerd to turn the screen off now (END held on the idle screen). */
 void ui_power_screen_off(uint32_t delay_ms); /* a key before then cancels it */
+bool ui_has_slider(void);
 /* Where the slider is, for the keypad's light; opening it lights the screen. */
 void ui_power_slider(bool closed);
+/* Whether the idle screen is in front with nothing over it; told to powerd when it changes. */
+void ui_power_main_screen(bool front);
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
 /* After whatever may have started an animation: stops them while the screen is dark. */

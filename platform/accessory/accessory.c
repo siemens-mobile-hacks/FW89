@@ -4,17 +4,27 @@
  * gives each of AC_RX, AC_CTS, AC_RTS and AC_DCD as 0, 1 or "follows AC_TX"; the lines are
  * matched with AC_TX's level as read, since the console UART owns AC_TX (idle high). A reading
  * that matches codes of different kinds is ACCESSORY_OTHER.
+ *
+ * While a headset is in, the UART has neither AC_TX nor AC_RX, as in the stocks (facts 14-16): AC_RX
+ * follows AC_TX with some, and the console would hear itself. Plugging and unplugging interrupt.
  */
 #include <stdbool.h>
 #include <stddef.h>
 
 #include <board.h>
+#include <hal/capcom_edge.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
 #include <hal/stm.h>
+#include <hal/usart.h>
 #include <platform/accessory.h>
 
-#define IN (HAL_GPIO_MANUAL | HAL_GPIO_ENAQ)
+#define IN          (HAL_GPIO_MANUAL | HAL_GPIO_ENAQ)
+#define EDGE_IN     HAL_GPIO_IN_ALT(2) /* the line's CAPCOM channel */
+#define TX_RELEASED HAL_GPIO_MANUAL
+#define SETTLE_MS   200u /* the stock's two waits of 100 ms */
+#define AGAIN_MS    10u
+#define TRIES       20u /* characters on AC_TX can spoil a reading */
 
 enum {
 	L0,
@@ -79,11 +89,27 @@ static const struct code *headset;
 static unsigned int types; /* a bit for each enum accessory_headset_type its lines allow */
 static int type = -1;      /* the one it is, once known */
 
-void accessory_init(void) {
-	hal_gpio_config(FW89_GPIO_AC_CTS, IN);
-	hal_gpio_config(FW89_GPIO_AC_RTS, IN);
-	hal_gpio_config(FW89_GPIO_AC_DCD, IN);
-}
+/* Whose pins AC_TX and AC_RX are. The unplug lines, AC_RTS and the S75 mono headset's AC_CTS, are high
+ * with nothing plugged in, and every headset holds its own low. */
+static const struct watched {
+	uint8_t pin, bit;
+	struct hal_capcom_line capcom;
+} watched[] = {
+        {FW89_GPIO_AC_RTS, ACCESSORY_RTS, {1, 2}},
+        {FW89_GPIO_AC_CTS, ACCESSORY_CTS, {0, 6}},
+};
+static enum {
+	OFF,
+	EMPTY,    /* waits for a line to fall */
+	SETTLE,   /* the timer runs */
+	OTHER_IN, /* no headset: waits for a line to rise */
+	HEADSET_IN,
+} state;
+static hal_timer_t timer;
+static unsigned int tries, alike;
+static bool probing; /* line_with_tx() has AC_TX */
+static bool keep_uart;
+static uint32_t uart_tx;
 
 uint32_t accessory_lines(void) {
 	return (hal_gpio_read(FW89_GPIO_AC_RX) ? ACCESSORY_RX : 0) |
@@ -126,6 +152,10 @@ static bool uart_code(uint32_t l, bool unknown) {
 enum accessory_usb_path accessory_usb_sample(void) {
 	uint32_t handshake = ACCESSORY_CTS | ACCESSORY_RTS | ACCESSORY_DCD, l = accessory_lines();
 
+	/* With AC_TX released a headset's lines can read as a USB cable's. */
+	if (state == HEADSET_IN)
+		return fw89_board_is(FW89_PHONE_S75) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_UNKNOWN;
+
 	/* S75v47 code 77 at A032CBB8. The UART still owns TX. */
 	if (fw89_board_is(FW89_PHONE_S75))
 		return (l & (handshake | ACCESSORY_RX)) ? ACCESSORY_USB_WAIT : ACCESSORY_USB_CANDIDATE;
@@ -136,12 +166,15 @@ enum accessory_usb_path accessory_usb_sample(void) {
 
 /* A line's level with AC_TX held high or low. */
 static bool line_with_tx(unsigned int line, bool high) {
-	uint32_t tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
+	probing = true;
 	hal_gpio_config(FW89_GPIO_AC_TX,
 	        HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | (high ? HAL_GPIO_HIGH : 0));
 	hal_msleep(10);
 	bool l = hal_gpio_read(line);
-	hal_gpio_config(FW89_GPIO_AC_TX, tx);
+	hal_irqstate_t s = hal_irq_save();
+	hal_gpio_config(FW89_GPIO_AC_TX, state == HEADSET_IN ? TX_RELEASED : uart_tx);
+	probing = false;
+	hal_irq_restore(s);
 	return l;
 }
 
@@ -158,10 +191,16 @@ void accessory_usb_session(bool on) {
    nothing plugged in (the boot box). */
 #define PEER_GONE_US 100000u
 
+static void look(void);
+static void settle(void);
+
 bool accessory_uart_peer(void) {
 	static bool peer, missing;
 	static uint32_t missing_us;
 
+	look();
+	if (state == HEADSET_IN)
+		return peer = false;
 	if (uart_code(accessory_lines(), true)) {
 		peer = true;
 		missing = false;
@@ -178,8 +217,31 @@ bool accessory_uart_peer(void) {
 	return peer;
 }
 
-static enum accessory_kind detect(void) {
+bool accessory_vibra_locked(void) {
+	const bool s75 = fw89_board_is(FW89_PHONE_S75);
+	const struct code *codes = s75 ? codes_s75 : codes_other;
+	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
+	                     : sizeof(codes_other) / sizeof(codes_other[0]);
 	uint32_t l = accessory_lines();
+	bool locked = false;
+
+	/* With AC_TX released a headset's lines can read as a cable's. */
+	if (state == HEADSET_IN)
+		return false;
+	/* While AC_TX is low, in a character of the console's, a headset reads as a cable. */
+	for (int i = 0; i < 1000 && !(l & ACCESSORY_TX); i++)
+		l = accessory_lines();
+	for (size_t i = 0; i < n; i++) {
+		if (!matches(&codes[i], l))
+			continue;
+		if (codes[i].kind != ACCESSORY_OTHER)
+			return false;
+		locked = true;
+	}
+	return locked;
+}
+
+static enum accessory_kind detect(uint32_t l) {
 	const struct code *found = NULL;
 	unsigned int allowed = 0;
 
@@ -208,11 +270,148 @@ static enum accessory_kind detect(void) {
 }
 
 enum accessory_kind accessory_detect(void) {
-	enum accessory_kind kind = detect();
+	look();
+	/* Its own lines alone until it is gone, as in the stocks (facts 9, 10). */
+	if (state == HEADSET_IN)
+		return ACCESSORY_HEADSET;
+	enum accessory_kind kind = detect(accessory_lines());
+
+	if (kind == ACCESSORY_HEADSET && state == OTHER_IN && !keep_uart) {
+		hal_irqstate_t s = hal_irq_save();
+		settle(); /* too many characters in the way before */
+		hal_irq_restore(s);
+	}
 
 	if (kind != ACCESSORY_HEADSET)
 		type = -1;
 	return kind;
+}
+
+static void watch(uint32_t lines, enum hal_exti_edge edge) {
+	for (size_t i = 0; i < sizeof(watched) / sizeof(watched[0]); i++)
+		hal_capcom_edge(watched[i].capcom, watched[i].bit & lines ? edge : HAL_EXTI_OFF);
+}
+
+/* AC_CTS is low with nothing plugged in on the phones other than the S75. */
+static uint32_t idle_high(void) {
+	return fw89_board_is(FW89_PHONE_S75) ? ACCESSORY_RTS | ACCESSORY_CTS : ACCESSORY_RTS;
+}
+
+static uint32_t low(void) {
+	return ~accessory_lines() & idle_high();
+}
+
+static void settle(void) {
+	watch(0, HAL_EXTI_OFF);
+	state = SETTLE;
+	tries = alike = 0;
+	hal_timer_start(&timer, SETTLE_MS);
+}
+
+static void empty(void) {
+	state = EMPTY;
+	watch(idle_high(), HAL_EXTI_FALLING);
+	if (low()) /* before its edge was asked for */
+		settle();
+}
+
+static void other_in(void) {
+	uint32_t lines;
+
+	state = OTHER_IN;
+	do {
+		lines = low();
+		watch(lines, HAL_EXTI_RISING);
+	} while (lines & ~low());
+	if (!lines)
+		empty();
+}
+
+/* The stocks' order: AC_RX, AC_TX, then the unplug line. */
+static void take(void) {
+	if (keep_uart) {
+		other_in();
+		return;
+	}
+	hal_usart0_connect(false);
+	hal_gpio_config(FW89_GPIO_AC_RX, IN);
+	hal_gpio_config(FW89_GPIO_AC_TX, TX_RELEASED);
+	state = HEADSET_IN;
+	watch(headset->out, HAL_EXTI_RISING);
+}
+
+static void give_back(void) {
+	hal_usart0_connect(true);
+	type = -1;
+	empty();
+}
+
+/* What the lines say now, where an edge can have been missed: a deep sleep stops the CAPCOM units. */
+static void look(void) {
+	hal_irqstate_t s = hal_irq_save();
+
+	if (state == HEADSET_IN) {
+		if (accessory_lines() & headset->out)
+			give_back();
+	} else if (state == EMPTY) {
+		if (low())
+			settle();
+	} else if (state == OTHER_IN && !low()) {
+		empty();
+	}
+	hal_irq_restore(s);
+}
+
+static void on_edge(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	watch(0, HAL_EXTI_OFF);
+	if (state == HEADSET_IN)
+		give_back();
+	else if (state == EMPTY)
+		empty();
+	else if (state == OTHER_IN)
+		other_in();
+}
+
+static void on_timer(void *arg) {
+	(void)arg;
+	hal_irqstate_t s = hal_irq_save();
+
+	if (probing) {
+		hal_timer_start(&timer, AGAIN_MS);
+	} else if (!low()) {
+		empty();
+	} else {
+		alike = detect(accessory_lines()) == ACCESSORY_HEADSET ? alike + 1 : 0;
+		if (alike == 2)
+			take();
+		else if (++tries == TRIES)
+			other_in();
+		else
+			hal_timer_start(&timer, AGAIN_MS);
+	}
+	hal_irq_restore(s);
+}
+
+void accessory_keep_uart(void) {
+	keep_uart = true;
+}
+
+void accessory_init(void) {
+	hal_gpio_config(FW89_GPIO_AC_DCD, IN);
+	if (state != OFF)
+		return;
+	uart_tx = hal_gpio_get_config(FW89_GPIO_AC_TX);
+	hal_timer_init(&timer, on_timer, NULL);
+	for (size_t i = 0; i < sizeof(watched) / sizeof(watched[0]); i++) {
+		hal_gpio_config(watched[i].pin, EDGE_IN);
+		if (hal_capcom_edge_attach(watched[i].capcom, on_edge, NULL) < 0)
+			hal_log(HAL_LOG_ERR, "accessory: line %u has no interrupt", (unsigned int)i);
+	}
+	hal_irqstate_t s = hal_irq_save();
+	empty();
+	hal_irq_restore(s);
 }
 
 enum accessory_headset_type accessory_headset_type(void) {

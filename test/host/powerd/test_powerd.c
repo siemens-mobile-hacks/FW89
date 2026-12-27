@@ -12,6 +12,7 @@
 #include "../lib/check.h"
 #include "board.h"
 #include "core.h"
+#include "sgold_gauge.h"
 
 static struct power_battery_profile prof;
 
@@ -915,6 +916,9 @@ static void test_plugin_rise(void) {
 	CHECK(!charge_near_target(&c));
 	c.step.e = -60;
 	CHECK(charge_near_target(&c));
+	c.step.pulse_l = true;
+	CHECK(!charge_near_target(&c));
+	c.step.pulse_l = false;
 	c.step.e = 10;
 	CHECK(!charge_near_target(&c));
 	c.step = (struct charge_step){0}; /* another path */
@@ -1086,7 +1090,7 @@ static int alerts_with_dip(enum power_charger source, uint8_t state, uint8_t rea
 		amc_end(&a, t);
 		if (t % 5000)
 			continue;
-		bool cycle = policy_reads_cycle(source, state, reason) && a.cycles;
+		bool cycle = policy_reads_cycle(source, state, reason) && a.last.n;
 		policy_sample(&p, &g, &b, cycle ? a.last.low : mv, source, false, t);
 		if (b.alert > worst)
 			worst = b.alert;
@@ -1502,6 +1506,22 @@ static void test_backlight_retry(uint32_t t0) {
 	CHECK_INT(p.screen, POWERD_SCREEN_DIM);
 	CHECK_INT(hw_level, 1);
 
+	/* A light that failed for good with the screen on: every key tries once more, until it's lit. */
+	set_fails = 100;
+	p.screen = POWERD_SCREEN_OFF;
+	apply_bl(&p, policy_activity(&p, now), now);
+	for (int i = 0; i < 2 * POLICY_BACKLIGHT_TRIES; i++) {
+		now += POLICY_BACKLIGHT_RETRY_MS;
+		apply_bl(&p, policy_tick(&p, now), now);
+	}
+	CHECK_INT(p.bl_retry, 0);
+	CHECK_INT(policy_activity(&p, now), POLICY_ACT_BACKLIGHT);
+	set_fails = 0;
+	apply_bl(&p, policy_activity(&p, now), now);
+	CHECK_INT(hw_level, policy_level(&p));
+	CHECK_INT(policy_activity(&p, now), 0);
+	p.screen = POWERD_SCREEN_DIM;
+
 	/* Inhibit stops the timeouts, not the retry. */
 	set_fails = 1;
 	apply_bl(&p, policy_activity(&p, now), now);
@@ -1693,6 +1713,216 @@ static void test_replug_display(void) {
 	CHECK_INT(shown_update(&d, &in, 120000), 80);
 }
 
+/* What the user sees of a charge: the glue of powerd.c around the pure parts. */
+struct seen {
+	struct gauge g;
+	struct charge_display d;
+	struct charge_end e;
+	struct charge c;
+	int shown, state, falls, flips;
+};
+
+static void seen_check(struct seen *s, uint8_t state, int duty, const struct amc_cycle *cycle) {
+	s->c.state = state;
+	s->c.path = state == POWERD_CHARGE_ACTIVE ? POWERD_PATH_PULSED : POWERD_PATH_NONE;
+	s->c.duty = duty;
+	for (int i = 0; i < 2; i++)
+		add(&s->g, cycle->low, true, false);
+	clock_ms += CHARGE_TICK_MS - 2 * 2000;
+	charge_end_tick(&s->e, &s->c, cycle);
+	gauge_charge_end(&s->g, &s->e, &s->c, CHARGE_TICK_MS);
+	struct display_in in = {.supplied = true,
+	        .state = charge_end_state(&s->e, &s->c),
+	        .path = s->c.path,
+	        .duty = duty,
+	        .ended = charge_end_rounds(&s->e),
+	        .rest_pct = s->e.rest_mv ? gauge_shown(gauge_capacity(&prof, s->e.rest_mv)) : -1,
+	        .gauge_pct = gauge_percent(&s->g),
+	        .l_pct = gauge_shown(gauge_capacity(&prof, cycle->low - DISPLAY_LIFT_MV)),
+	        .volt_pct = -1};
+	int shown = shown_update(&s->d, &in, clock_ms);
+	s->falls += shown < s->shown;
+	s->flips += in.state != s->state;
+	s->shown = shown;
+	s->state = in.state;
+}
+
+static struct amc_cycle in_pulses(int low, int high) {
+	return (struct amc_cycle){
+	        .low = low, .high = high, .pulse_low = low, .n = 150, .in_pulse = 50, .rest_min = 4};
+}
+
+static struct amc_cycle at_rest(int low, int high) {
+	return (struct amc_cycle){.low = low, .high = high, .pulse_low = -1, .n = 85, .rest_min = 28000};
+}
+
+/* Full, the slow cycle's 30 s, waiting, the start and its checks up to the next end. */
+static void seen_round(struct seen *s, int rest, int active) {
+	struct amc_cycle pulses = in_pulses(4149, 4290), quiet = at_rest(rest, rest + 5);
+	for (int i = 0; i < 6; i++)
+		seen_check(s, POWERD_CHARGE_FULL, 20, &pulses);
+	seen_check(s, POWERD_CHARGE_WAIT, 20, &quiet);
+	seen_check(s, POWERD_CHARGE_ACTIVE, 20, &quiet);
+	for (int i = 1; i < active; i++)
+		seen_check(s, POWERD_CHARGE_ACTIVE, i == 1 ? 40 : 35 - i % 3 * 5, &pulses);
+}
+
+static int seen_off(struct seen *s, int mv, int ms) {
+	s->c = (struct charge){0};
+	s->e = (struct charge_end){0};
+	for (int t = 0; t < ms; t += 2000) {
+		add(&s->g, mv, false, false);
+		s->shown = shown_off(&s->d, &s->g);
+	}
+	return s->shown;
+}
+
+static void seen_start(struct seen *s, int mv) {
+	*s = (struct seen){.state = POWERD_CHARGE_ACTIVE};
+	gauge_init(&s->g, &prof);
+	shown_init(&s->d);
+	clock_ms = 0;
+	hold(&s->g, mv, false, false, 60000);
+	shown_off(&s->d, &s->g);
+	s->shown = gauge_percent(&s->g);
+}
+
+/* The owner's S75, 2026-12-26 21:47-23:04: the in-pulse limit ended the charge at 3919 mV at rest,
+   then once a minute to 3960 mV, and the screen said 100 % and "Charged" throughout. */
+static void test_early_end(void) {
+	static const struct {
+		int from, rest, active; /* s since the first end, the wait's L, checks charging in a round */
+	} rounds[] = {{0, 3919, 42}, {240, 3925, 32}, {431, 3930, 10}, {977, 3936, 9}, {1498, 3939, 6},
+	        {2135, 3942, 6}, {2716, 3948, 6}, {3352, 3951, 6}, {3923, 3957, 6}, {4500, 3960, 6}};
+	const unsigned n = sizeof(rounds) / sizeof(rounds[0]);
+	struct seen s;
+	seen_start(&s, 3846);
+	struct amc_cycle pulses = in_pulses(4100, 4290);
+	for (int i = 0; i < 24; i++) /* the last 2 minutes before the first end */
+		seen_check(&s, POWERD_CHARGE_ACTIVE, 40, &pulses);
+	int before = s.shown, count = 0, first = 0;
+	CHECK(before < gauge_shown(gauge_capacity(&prof, 3919)));
+	uint32_t start = clock_ms;
+	/* The end itself says nothing yet. */
+	seen_check(&s, POWERD_CHARGE_FULL, 20, &pulses);
+	CHECK_INT(s.shown, before);
+	for (unsigned k = 0; k < n; k++) {
+		uint32_t until = start + (k + 1 < n ? rounds[k + 1].from : 4596) * 1000u;
+		int level = gauge_shown(gauge_capacity(&prof, rounds[k].rest));
+		for (; clock_ms < until; count++) {
+			seen_round(&s, rounds[k].rest, rounds[k].active);
+			CHECK_INT(s.shown, level);
+			CHECK(s.g.capacity <= gauge_capacity(&prof, rounds[k].rest));
+			if (!first)
+				first = s.shown;
+		}
+	}
+	CHECK_INT(s.falls, 0);
+	CHECK_INT(s.flips, 0); /* "Charging" throughout */
+	CHECK(count > 40);
+	int in = s.shown, out = seen_off(&s, 3960, 2000);
+	CHECK_INT(out, in);
+	out = seen_off(&s, 3960, 10 * 60000);
+	CHECK_INT(out, in);
+	printf("early end: %d %% before, %d after the first end, %d after %d rounds, %d unplugged\n",
+	        before, first, in, count, out);
+	CHECK(first >= 79 && first <= 82);
+	CHECK(in >= 86 && in <= 88);
+}
+
+/* "Full" is full with the resting voltage up there, and stays so through the top-ups; not before
+   that reading, and not again after a new plug. */
+static void test_real_end(void) {
+	struct amc_cycle pulses = in_pulses(4200, 4240), full = at_rest(4160, 4165),
+	                 low = at_rest(3990, 3998);
+	struct seen s;
+	seen_start(&s, 4060);
+	for (int i = 0; i < 60; i++)
+		seen_check(&s, POWERD_CHARGE_ACTIVE, 30, &pulses);
+	for (int i = 0; i < 6; i++) {
+		seen_check(&s, POWERD_CHARGE_FULL, 20, &pulses);
+		CHECK_INT(s.state, POWERD_CHARGE_ACTIVE);
+		CHECK(s.shown <= DISPLAY_MAX_PCT);
+	}
+	seen_check(&s, POWERD_CHARGE_FULL, 20, &full);
+	CHECK_INT(s.state, POWERD_CHARGE_FULL);
+	CHECK_INT(s.shown, 100);
+	CHECK_INT(s.g.capacity, 100);
+	s.flips = 0;
+	for (int i = 0; i < 3; i++)
+		seen_round(&s, low.low, 6);
+	CHECK_INT(s.flips + s.falls, 0);
+	CHECK_INT(seen_off(&s, 4150, 2000), 100);
+
+	/* A fault, a pause and no supply are never hidden. */
+	for (int state = POWERD_CHARGE_NONE; state <= POWERD_CHARGE_INHIBITED; state++) {
+		struct charge c = {.state = (uint8_t)state, .reason = POWERD_CHARGE_TEMPERATURE};
+		struct charge_end e = {.full = state % 2, .early = !(state % 2)};
+		if (!charge_supplies(c.state, c.reason) || state == POWERD_CHARGE_NONE) {
+			CHECK_INT(charge_end_state(&e, &c), state);
+			CHECK(!charge_end_tick(&e, &c, &full));
+			CHECK(!e.early && !e.full);
+		}
+	}
+	/* Ended from a steady current: the cycle at the end was measured with it on. */
+	struct amc a;
+	amc_init(&a, AMC_FAST_MS, 0);
+	amc_sample(&a, 4201, false, false, 0);
+	CHECK_INT(amc_end(&a, AMC_FAST_MS), 1);
+	struct charge steady = {.state = POWERD_CHARGE_FULL};
+	struct charge_end after = {0};
+	CHECK(!charge_end_tick(&after, &steady, &a.last));
+	CHECK_INT(charge_end_state(&after, &steady), POWERD_CHARGE_ACTIVE);
+	/* A battery plugged in full: at once. */
+	struct charge c = {.state = POWERD_CHARGE_FULL};
+	struct charge_end e = {0};
+	full.rest_min = CHARGE_REST_NONE;
+	CHECK(charge_end_tick(&e, &c, &full));
+	CHECK_INT(charge_end_state(&e, &c), POWERD_CHARGE_FULL);
+	/* Charging on for more than a round's time after an early end: the estimate goes on. */
+	e = (struct charge_end){0};
+	charge_end_tick(&e, &c, &low);
+	c.state = POWERD_CHARGE_ACTIVE;
+	for (unsigned i = 0; i + 1 < CHARGE_ROUND_TICKS; i++)
+		charge_end_tick(&e, &c, &pulses);
+	CHECK(charge_end_rounds(&e));
+	charge_end_tick(&e, &c, &pulses);
+	CHECK(!charge_end_rounds(&e));
+	CHECK_INT(charge_end_state(&e, &c), POWERD_CHARGE_ACTIVE);
+}
+
+/* The SGOLD phones: the same rules on their thresholds, whose gauge holds the plug-in level. */
+static void test_early_end_sgold(void) {
+	struct charge c = {.form = CHARGE_FORM_S66, .state = POWERD_CHARGE_FULL};
+	struct charge_end e = {0};
+	struct charge_display d;
+	shown_init(&d);
+	int plug = sgold_percent(3846), shown = plug;
+	for (int rest = 3919; rest <= 3999; rest += 5) {
+		static const uint8_t states[] = {POWERD_CHARGE_FULL, POWERD_CHARGE_WAIT, POWERD_CHARGE_ACTIVE};
+		for (unsigned k = 0; k < sizeof(states); k++) {
+			struct amc_cycle cycle = k == 1 ? at_rest(rest, rest + 5) : in_pulses(4180, 4300);
+			c.state = states[k];
+			charge_end_tick(&e, &c, &cycle);
+			struct display_in in = {.supplied = true,
+			        .state = charge_end_state(&e, &c),
+			        .duty = 20,
+			        .ended = charge_end_rounds(&e),
+			        .rest_pct = e.rest_mv ? sgold_percent(e.rest_mv) : -1,
+			        .gauge_pct = plug,
+			        .l_pct = sgold_percent(cycle.low - DISPLAY_LIFT_MV)};
+			int now = shown_update(&d, &in, clock_ms += CHARGE_TICK_MS);
+			CHECK_INT(in.state, POWERD_CHARGE_ACTIVE);
+			CHECK(now >= shown);
+			CHECK(now <= sgold_percent(rest));
+			shown = now;
+		}
+		CHECK_INT(shown, sgold_percent(rest));
+	}
+	struct display_in off = {.gauge_pct = sgold_percent(3999), .volt_pct = sgold_percent(3999)};
+	CHECK_INT(shown_update(&d, &off, clock_ms), shown);
+}
+
 /* The keypad locked: the screen off after the delay, unless a key comes first (D143). */
 static void test_lock_screen_off(void) {
 	const struct policy_cfg lock_cfg = {.brightness = 5, .backlight_ms = 30000, .autolock_ms = 0};
@@ -1783,6 +2013,9 @@ int main(void) {
 	test_start_outlier();
 	test_diag();
 	test_replug_display();
+	test_early_end();
+	test_real_end();
+	test_early_end_sgold();
 	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */

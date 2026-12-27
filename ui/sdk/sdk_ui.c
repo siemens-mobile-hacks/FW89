@@ -5,6 +5,7 @@
  * events to apps, the status and the phone's settings. The calls that don't touch the UI are in
  * sdk/src.
  */
+#include <fw89/system/fonts.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -43,6 +44,7 @@
 #include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
+#include <fw89/system/keys.h>
 #include <fw89/system/speed.h>
 #include <fw89/system/target.h>
 #include <fw89/system/theme.h>
@@ -55,6 +57,7 @@
 #include "history.h"
 #include "ui/build.h"
 #include "ui/core.h"
+#include "ui/keys.h"
 #include "stock_clock.h"
 #include "file_zone.h"
 #include "zone.h"
@@ -65,7 +68,7 @@ uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
 struct ui_power ui_power;
 
-static bool has_slider(void) {
+bool ui_has_slider(void) {
 	struct platform_board_device dev;
 
 	platform_board_device(&dev);
@@ -657,7 +660,7 @@ static void powerd_send(uint16_t type, int32_t id, int32_t value) {
 		bus_send(sdk_port_bus(), BUS_EP_POWERD, type, &req, sizeof(req));
 }
 
-static int powerd_call(uint16_t type, struct powerd_req *req) {
+int sdk_powerd_call(uint16_t type, struct powerd_req *req) {
 	struct bus_msg reply;
 	if (!sdk_port_bus())
 		return -ENOSYS;
@@ -742,7 +745,8 @@ static bool powerd_in(const struct bus_msg *m) {
 static bool key_clicks; /* FW89_SYS_KEY_CLICKS */
 
 /* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
-   the first press of a key only lights the screen, except media keys and END (D27 roles). */
+   the first press of a key only lights the screen, except END's and one that plays or sets the
+   volume, if the keypad lock lets it through. */
 bool ui_power_key(const struct fw89_key *k) {
 	if (ui_power.swallow && k->code == ui_power.swallow_code) {
 		/* A new press: the release was lost in a full queue. */
@@ -753,8 +757,9 @@ bool ui_power_key(const struct fw89_key *k) {
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return true;
-	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
-	               k->role == FW89_ROLE_PLAY_PAUSE || k->role == FW89_ROLE_END;
+	bool volume = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN;
+	bool media = (volume && ui_call_live()) || ui_act_media(ui_keys_act(k->role, false, NULL));
+	bool through = k->role == FW89_ROLE_END || (media && ui_appmgr_lock_passes(k));
 	bool dark = ui_power.dark;
 	set_dark(false);
 	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
@@ -800,22 +805,30 @@ void fw89_app_keep_screen_on(fw89_app *app, bool on) {
 	power_inhibit_update();
 }
 
+_Static_assert(FW89_VIBRATE_JAVA == POWERD_VIBRATE_JAVA, "the flag goes to powerd as it is");
+
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
-	if (!app || strength > 100 || ms > INT32_MAX)
+	unsigned level = strength & ~(unsigned)FW89_VIBRATE_JAVA;
+	if (strength == FW89_VIBRATE_TEST)
+		level = 100;
+	if (!app || level > 100 || ms > INT32_MAX)
 		return -EINVAL;
-	bool cancel = !strength || !ms;
+	bool cancel = !level || !ms;
 	if (cancel && ui_power.vibrator != app)
 		return 0;
 	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
-	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
-	if (!ret)
-		ui_power.vibrator = cancel ? NULL : app;
-	return ret;
+	if (strength == FW89_VIBRATE_TEST)
+		req.id = POWERD_VIBRATE_PATTERN | POWERD_PATTERN_TEST;
+	int ret = sdk_powerd_call(POWERD_REQ_VIBRATE, &req);
+	if (ret)
+		return ret;
+	ui_power.vibrator = cancel ? NULL : app;
+	return cancel ? 0 : req.value;
 }
 
 int ui_power_update(void) {
 	struct powerd_req req = {0};
-	return powerd_call(POWERD_REQ_UPDATE, &req);
+	return sdk_powerd_call(POWERD_REQ_UPDATE, &req);
 }
 
 void fw89_restart(void) {
@@ -888,6 +901,14 @@ void ui_power_slider(bool closed) {
 	if (!closed)
 		set_dark(false);
 	powerd_send(POWERD_REQ_SLIDER, 0, closed);
+}
+
+void ui_power_main_screen(bool front) {
+	static bool told;
+	if (front == told || !sdk_port_bus())
+		return;
+	told = front;
+	powerd_send(POWERD_REQ_MAIN, 0, front);
 }
 
 bool ui_power_lit(void) {
@@ -1379,6 +1400,8 @@ enum {
 	SYS_SPACE_LOW,
 	SYS_AUTO_ANSWER,
 	SYS_MENU_3X3,
+	SYS_BATTERY_PERCENT,
+	SYS_SWITCHER_LIST,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -1389,7 +1412,9 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_TIMEZONE, "timezone_min", 0, -720, 840),
         SETTINGS_KEY_INT(SYS_KEY_TONES, "key_tones", KEY_TONES_DEFAULT, 0, FW89_VOLUME_MAX),
         SETTINGS_KEY_BOOL(SYS_KEY_CLICKS, "key_clicks", 0),
-        SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
+        /* An older version's record is a bool: it doesn't fit, and the default holds. */
+        SETTINGS_KEY_INT(SYS_SLIDER_LOCK, "slider_lock", FW89_SLIDER_LOCK_IDLE,
+                FW89_SLIDER_LOCK_NEVER, FW89_SLIDER_LOCK_ALWAYS),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
 #if defined(FW89_SGOLD_FULL)
         SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 104, 26, 208),
@@ -1413,6 +1438,9 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_SPACE_LOW, "space_low", 0),
         SETTINGS_KEY_BOOL(SYS_AUTO_ANSWER, "auto_answer", 0),
         SETTINGS_KEY_INT(SYS_MENU_3X3, "menu_3x3", -1, -1, 1), /* -1 follows the panel */
+        SETTINGS_KEY_INT(SYS_BATTERY_PERCENT, "battery_percent", FW89_PERCENT_INSIDE, FW89_PERCENT_OFF,
+                FW89_PERCENT_INSIDE),
+        SETTINGS_KEY_INT(SYS_SWITCHER_LIST, "switcher_list", -1, -1, 1), /* the same */
 };
 
 static const struct settings_ns sys_ns = {
@@ -1626,7 +1654,7 @@ int fw89_sys_get(int id, int32_t *value) {
 			return 0;
 		case FW89_SYS_SLIDER_LOCK:
 		case FW89_SYS_SLIDER_SOUNDS:
-			if (!has_slider())
+			if (!ui_has_slider())
 				return -ENOSYS;
 			*value = sys_int(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS);
 			return 0;
@@ -1638,8 +1666,16 @@ int fw89_sys_get(int id, int32_t *value) {
 			if (*value < 0)
 				*value = UI_SQUARE;
 			return 0;
+		case FW89_SYS_SWITCHER_LIST:
+			*value = sys_int(SYS_SWITCHER_LIST);
+			if (*value < 0)
+				*value = UI_DENSITY_COMPACT;
+			return 0;
 		case FW89_SYS_RAM_WIDGET:
 			*value = ui_status.ram;
+			return 0;
+		case FW89_SYS_BATTERY_PERCENT:
+			*value = ui_status.battery_percent;
 			return 0;
 		case FW89_SYS_CPU_WIDGET:
 			*value = ui_status.cpu;
@@ -1667,7 +1703,7 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_BACKLIGHT_S:
 		case FW89_SYS_AUTOLOCK_S: {
 			struct powerd_req req = {.id = sys_power_id(id)};
-			int ret = powerd_call(POWERD_REQ_GET, &req);
+			int ret = sdk_powerd_call(POWERD_REQ_GET, &req);
 			if (ret == 0)
 				*value = req.value;
 			return ret;
@@ -1747,9 +1783,11 @@ int fw89_sys_set(int id, int32_t value) {
 			break;
 		case FW89_SYS_SLIDER_LOCK:
 		case FW89_SYS_SLIDER_SOUNDS:
-			if (!has_slider())
+			if (!ui_has_slider())
 				return -ENOSYS;
-			if (!is_bool(value))
+			if (id == FW89_SYS_SLIDER_LOCK
+			                ? value < FW89_SLIDER_LOCK_NEVER || value > FW89_SLIDER_LOCK_ALWAYS
+			                : !is_bool(value))
 				return -ERANGE;
 			ret = sys_store(id == FW89_SYS_SLIDER_LOCK ? SYS_SLIDER_LOCK : SYS_SLIDER_SOUNDS, value);
 			break;
@@ -1767,6 +1805,18 @@ int fw89_sys_set(int id, int32_t value) {
 			if (!is_bool(value))
 				return -ERANGE;
 			ret = sys_store(SYS_MENU_3X3, value == UI_SQUARE ? -1 : value);
+			break;
+		case FW89_SYS_BATTERY_PERCENT:
+			if (value < FW89_PERCENT_OFF || value > FW89_PERCENT_INSIDE)
+				return -ERANGE;
+			ret = sys_store(SYS_BATTERY_PERCENT, value);
+			ui_status.battery_percent = (uint8_t)value;
+			ui_status_changed();
+			break;
+		case FW89_SYS_SWITCHER_LIST:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_SWITCHER_LIST, value == UI_DENSITY_COMPACT ? -1 : value);
 			break;
 		case FW89_SYS_CPU_WIDGET:
 		case FW89_SYS_RAM_WIDGET: {
@@ -1812,7 +1862,7 @@ int fw89_sys_set(int id, int32_t value) {
 		case FW89_SYS_BACKLIGHT_S:
 		case FW89_SYS_AUTOLOCK_S: {
 			struct powerd_req req = {.id = sys_power_id(id), .value = value};
-			ret = powerd_call(POWERD_REQ_SET, &req);
+			ret = sdk_powerd_call(POWERD_REQ_SET, &req);
 			break;
 		}
 		default:
@@ -1850,7 +1900,9 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_AUTO_ANSWER, sys_keys[SYS_AUTO_ANSWER - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_MENU_3X3, UI_SQUARE},
+	        {FW89_SYS_SWITCHER_LIST, UI_DENSITY_COMPACT},
 	        {FW89_SYS_RAM_WIDGET, sys_keys[SYS_RAM_WIDGET - 1].def},
+	        {FW89_SYS_BATTERY_PERCENT, sys_keys[SYS_BATTERY_PERCENT - 1].def},
 	        {FW89_SYS_T9, sys_keys[SYS_T9 - 1].def},
 	        {FW89_SYS_T9_LEARN, sys_keys[SYS_T9_LEARN - 1].def},
 	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
@@ -1869,7 +1921,7 @@ int fw89_sys_reset(void) {
 		if (ret < 0 && ret != -ENOSYS && !first)
 			first = ret;
 	}
-	const int places[] = {fw89_menu_reset(), speed_reset()};
+	const int places[] = {fw89_places_reset(), speed_reset(), fw89_keys_reset()};
 	for (unsigned i = 0; i < sizeof(places) / sizeof(places[0]); i++)
 		if (places[i] < 0 && !first)
 			first = places[i];
@@ -1885,6 +1937,8 @@ int fw89_sys_reset(void) {
 	int call = sdk_audio_call_volume_reset();
 	if (call < 0 && !first)
 		first = call;
+	if (fw89_font_reset() < 0 && !first)
+		first = -EIO;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }
@@ -2013,6 +2067,8 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_TIME_REGION] = "time_region",
 	        [FW89_SYS_AUTO_ANSWER] = "auto_answer",
 	        [FW89_SYS_MENU_3X3] = "menu_3x3",
+	        [FW89_SYS_BATTERY_PERCENT] = "battery_percent",
+	        [FW89_SYS_SWITCHER_LIST] = "switcher_list",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -2111,6 +2167,7 @@ void ui_sdk_start(struct bus *bus) {
 		zone_follow(&ui_status.zone, time(NULL) / 60);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 		ui_status.ram = settings_get_bool(sys, SYS_RAM_WIDGET);
+		ui_status.battery_percent = (uint8_t)settings_get_int(sys, SYS_BATTERY_PERCENT);
 		cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
 		char variant[UI_THEME_VARIANT_MAX];
 		if (settings_get_str(sys, SYS_THEME, variant, sizeof(variant)))

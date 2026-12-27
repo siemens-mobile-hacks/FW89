@@ -7,10 +7,15 @@
 
 /*
  * The pin is toggled every HAL_PMIC_WDT_PERIOD_US, inside the window the stock firmware and the
- * bsp show to work (450 ms to 2.2 s between toggles).
+ * bsp show to work: 450 ms to 2.2 s between toggles, on SGOLD 600 ms to 2.2 s
+ * (doc/hw/watchdog.md fact 17, doc/hw/sgold-s66-power.md "Restart").
  */
 #define HAL_PMIC_WDT_PERIOD_US 1000000u
-#define HAL_PMIC_WDT_MIN_US    450000u
+#ifdef FW89_SGOLD_ONLY
+#define HAL_PMIC_WDT_MIN_US 600000u
+#else
+#define HAL_PMIC_WDT_MIN_US 450000u
+#endif
 #define HAL_PMIC_WDT_MAX_US    2200000u
 
 /*
@@ -84,10 +89,11 @@ void hal_pmic_wdt_force_off(bool guarded) __attribute__((noreturn));
 /*
  * Restarts the phone as the stock firmware does (doc/hw/watchdog.md facts 24-33): IRQ and FIQ
  * masked, every VIC source off; PM_WADOG left low with its last edge at least
- * HAL_PMIC_WDT_MIN_US old (up to 2 x 450 ms of waiting); D-cache cleaned, caches and MMU off; the
+ * HAL_PMIC_WDT_MIN_US old (up to twice that of waiting); D-cache cleaned, caches and MMU off; the
  * SRAM restart record set for normal stock startup on S68 and EL71 RAM boots and cleared otherwise;
  * RF_CLK parked, the flash windows CS0 and CS2 asynchronous
- * with the stock's restart timing; CGU_CON1-3 = 0 (every clock on the oscillator); then the SCU's
+ * with the stock's restart timing; every clock on the oscillator (on SGOLD with the PLL's registers
+ * as the stocks leave them, doc/hw/sgold-s66-power.md "Restart"); then the SCU's
  * ENDINIT cleared, SCU_BOOT_FLAG = 0 and SCU_RST_CON = 0. The boot ROM starts again and the
  * bootcore boots the flash's firmware (in a RAM boot: the stock one). The caller syncs files and
  * drains the console first. Never returns.
@@ -98,3 +104,9 @@ void hal_scu_reset(void) __attribute__((noreturn));
  * firmware wants, or 0. */
 uint32_t hal_boot_ebu_reset_busap(void);
 uint32_t hal_reset_record(void);
+/* SCU_RST_SR: what started the phone. */
+#define HAL_RESET_POWER (1u << 31 | 1u << 27) /* switched on, or the supply came */
+uint32_t hal_reset_status(void);
+/* Whether this start followed this image's hal_scu_reset(), as the stock's restart record tells it
+ * (doc/hw/watchdog.md fact 35). The first call reads and clears the mark in SRAM. */
+bool hal_was_restarted(void);

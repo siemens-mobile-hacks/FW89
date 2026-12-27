@@ -2,7 +2,7 @@
 /*
  * Ringing (doc/ui/README.md, "Sound profiles"): the profiles and ringtones (fw89/sound.h), and the
  * sound, vibration and lit screen of a call, a message or an alarm. audiod pauses the music and
- * goes on with it (doc/audiod.md, "Ringing").
+ * goes on with it (doc/audiod.md, "Ringing"). powerd plays the vibration (doc/hw/vibra.md).
  */
 #include <errno.h>
 #include <stdio.h>
@@ -24,7 +24,14 @@
 #include "ui/sounds.h"
 
 #define RING_CALL_MS 3000
+/* What rings vibrates until it is told to stop. It is asked for anew, so that a UI that hangs
+   doesn't leave the motor on. */
+#define VIBRATE_MS       5000
+#define VIBRATE_RENEW_MS 2000
 #define ONCE_MS      10000 /* a message's or a trial's file is no longer */
+/* How long the stocks vibrate for a message (doc/hw/vibra.md). */
+#define MESSAGE_MS       5000
+#define MESSAGE_SGOLD_MS 2300
 #define PROFILE_MAX_MIN (7 * 1440)
 
 _Static_assert(FW89_RINGTONES == AUDIOD_RINGS, "the built-in ringtones");
@@ -37,6 +44,7 @@ enum {
 	K_UNTIL, /* Unix minutes, 0: never */
 	K_TONE,
 	K_PROFILE = K_TONE + FW89_RINGTONE_USES,
+	K_VIBRATION = K_PROFILE + FW89_PROFILES,
 };
 
 #define PACK(ring, message, vibrate, rising) \
@@ -53,6 +61,9 @@ static const struct fw89_setting keys[] = {
         {K_PROFILE + 1, FW89_SETTING_INT, "meeting", 0, 0x3FF, PACK(0, 0, 1, 0), NULL},
         {K_PROFILE + 2, FW89_SETTING_INT, "outdoors", 0, 0x3FF, PACK(15, 15, 1, 0), NULL},
         {K_PROFILE + 3, FW89_SETTING_INT, "silent", 0, 0x3FF, PACK(0, 0, 0, 0), NULL},
+        {K_VIBRATION, FW89_SETTING_INT, "vibration-call", 0, 31, 0, NULL},
+        {K_VIBRATION + 1, FW89_SETTING_INT, "vibration-message", 0, 31, 0, NULL},
+        {K_VIBRATION + 2, FW89_SETTING_INT, "vibration-alarm", 0, 31, 0, NULL},
 };
 static const struct fw89_settings_def def = {
         "sounds", 1, keys, sizeof(keys) / sizeof(keys[0])};
@@ -254,6 +265,57 @@ void fw89_ringtone_name(const char *tone, char *buf, size_t len) {
 		snprintf(buf, len, "%s", n < 0 ? fw89_path_name(tone) : ui_tr(names[n]));
 }
 
+/* --- Vibration patterns --------------------------------------------------------------------- */
+
+uint32_t ui_vibrations(int *ring) {
+	static struct powerd_req offered; /* .id and .value as powerd answers */
+	static bool asked;
+	if (!asked)
+		asked = !sdk_powerd_call(POWERD_REQ_PATTERNS, &offered);
+	*ring = asked ? offered.id : POWERD_PATTERN_STANDARD;
+	return asked ? (uint32_t)offered.value : 0;
+}
+
+int ui_vibration_get(int use) {
+	/* The stock's own choice of each on the EL71, E71, S75 and S68 (doc/hw/vibra.md). */
+	static const uint8_t defaults[FW89_RINGTONE_USES] = {
+	        POWERD_PATTERN_STANDARD, POWERD_PATTERN_CHOPPER, POWERD_PATTERN_MOSQUITO};
+	int ring, set = get((uint16_t)(K_VIBRATION + use));
+	uint32_t offered = ui_vibrations(&ring);
+	/* Not this phone's: from another phone's backup. */
+	if (set && offered >> set & 1)
+		return set;
+	set = defaults[use];
+	return ring == POWERD_PATTERN_STANDARD && offered >> set & 1 ? set : ring;
+}
+
+int ui_vibration_set(int use, int number) {
+	return put((uint16_t)(K_VIBRATION + use), number);
+}
+
+const char *ui_vibration_name(int number) {
+	static const char *const names[POWERD_PATTERN_END] = {
+	        [POWERD_PATTERN_STANDARD] = "sound.vibration_standard",
+	        [POWERD_PATTERN_CHOPPER] = "sound.vibration_helicopter",
+	        [POWERD_PATTERN_UFO] = "sound.vibration_ufo",
+	        [POWERD_PATTERN_SHOCK] = "sound.vibration_shock",
+	        [POWERD_PATTERN_MOSQUITO] = "sound.vibration_mosquito",
+	        [POWERD_PATTERN_TRAIN] = "sound.vibration_train",
+	        [POWERD_PATTERN_PULSE] = "sound.vibration_pulse",
+	        [POWERD_PATTERN_SWELL] = "sound.vibration_swell",
+	        [POWERD_PATTERN_QUICK] = "sound.vibration_quick",
+	};
+	int ring;
+	/* An image without the stock's patterns has one rhythm for all. */
+	if (!ui_vibrations(&ring) || number <= 0 || number >= POWERD_PATTERN_END || !names[number])
+		return ui_tr("sound.vibration_plain");
+	return ui_tr(names[number]);
+}
+
+const char *fw89_vibration_name(int use) {
+	return use >= 0 && use < FW89_RINGTONE_USES ? ui_vibration_name(ui_vibration_get(use)) : "";
+}
+
 /* --- Ringing -------------------------------------------------------------------------------- */
 
 /* What rings, the more important last. */
@@ -266,15 +328,40 @@ static struct {
 	uint8_t use, level, flags;
 	bool vibrate, vibrates; /* now, and as the user set it */
 	bool vibrating;
-	uint32_t vibrate_ms; /* the next pulse */
+	bool tries; /* a pattern plays once, chosen in the list */
+	uint32_t vibrate_ms; /* when to ask for it again */
 	uint32_t once_ms; /* a message or a trial began */
 } ring;
 
 static void vibrate(unsigned ms) {
-	struct powerd_req req = {.id = ms ? 100 : 0, .value = (int32_t)ms};
+	struct powerd_req req = {.id = ms ? 100 | POWERD_VIBRATE_NOTE : 0, .value = (int32_t)ms};
 	if (sdk_port_bus())
 		bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req));
 	ring.vibrating = ms != 0;
+	ring.tries = false;
+}
+
+static void vibrate_as(int use, int ms) {
+	struct powerd_req req = {.id = ui_vibration_get(use) | POWERD_VIBRATE_PATTERN, .value = ms};
+	if (sdk_port_bus())
+		bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req));
+	ring.vibrating = true;
+	ring.tries = false;
+}
+
+int ui_vibration_try(int number) {
+	struct powerd_req req = {
+	        .id = number | POWERD_VIBRATE_PATTERN, .value = POWERD_VIBRATE_ONCE};
+	if (ring.what > R_MESSAGE)
+		return -EBUSY;
+	int ret = sdk_powerd_call(POWERD_REQ_VIBRATE, &req);
+	ring.vibrating = ring.tries = !ret;
+	return ret ? ret : req.value;
+}
+
+void ui_vibration_stop(void) {
+	if (ring.tries)
+		vibrate(0);
 }
 
 static int sound(const char *tone, int fallback, unsigned level, int loops, unsigned flags) {
@@ -366,8 +453,11 @@ void ui_ring_message(void) {
 		return;
 	struct fw89_profile p = heard();
 	start(R_MESSAGE, FW89_RINGTONE_MESSAGE, p.message, false, p.vibrate, 1);
+	int pattern;
+	(void)ui_vibrations(&pattern);
 	if (ring.vibrate)
-		vibrate(400);
+		vibrate_as(FW89_RINGTONE_MESSAGE,
+		        pattern == POWERD_PATTERN_STANDARD ? MESSAGE_MS : MESSAGE_SGOLD_MS);
 	ring.vibrate = false;
 	ring.once_ms = ui_ms();
 	ui_power_lit();
@@ -421,6 +511,8 @@ void ui_ring_silence(void) {
 void ui_ring_key(void) {
 	if (ring.what == R_MESSAGE && ring.sounds)
 		stop(true);
+	else if (ring.what == R_MESSAGE && ring.vibrating)
+		vibrate(0);
 }
 
 int fw89_ringtone_try(const char *tone, unsigned level) {
@@ -459,10 +551,10 @@ uint32_t ui_ring_tick(void) {
 	}
 	if (ring.vibrate) {
 		if ((int32_t)(ui_ms() - ring.vibrate_ms) >= 0) {
-			vibrate(1000);
+			vibrate_as(ring.use, VIBRATE_MS);
 			if (ring.refused && !sound_use(-1))
 				ring.vibrate = ring.vibrates;
-			ring.vibrate_ms = ui_ms() + 2500;
+			ring.vibrate_ms = ui_ms() + VIBRATE_RENEW_MS;
 		}
 		next = ui_tick_min(next, ring.vibrate_ms - ui_ms());
 	}

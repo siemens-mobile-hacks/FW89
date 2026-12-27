@@ -15,6 +15,8 @@ foreach(lib text path bus safefile settings obex midi srt upd89 zones)
 		-g -O0 --coverage ${FW89_SANITIZE} ${FW89_LIB_WARNINGS})
 	target_link_options(fw89_${lib} INTERFACE --coverage)
 endforeach()
+target_sources(fw89_bus PRIVATE "${FW89_ROOT}/test/host/mq_wait.c")
+target_link_options(fw89_bus INTERFACE -Wl,--wrap=mq_open)
 
 function(fw89_lib_test name)
 	add_executable(${name} ${name}.c)

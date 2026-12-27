@@ -371,9 +371,23 @@ class Stock:
         assert self.call(self.at['init']) & 0xFF == 1, f'{self.name}: init fails'
         return self.log
 
+    def calls(self, address, words=24):
+        """Where the BLs of a routine's first words go."""
+        out = []
+        for at in range(address, address + 4 * words, 4):
+            word = self.word(at)
+            if word >> 24 == 0xEB:
+                out.append(at + 8 + 4 * ((word & 0xFFFFFF) - ((word & 0x800000) << 1)))
+        return out
+
     def transfer(self, write, blocks):
+        """With what the sector transfer (S66 v34 A096B97C) does after any that failed."""
+        presence, _, stop = self.calls(self.at['init'])
+        assert self.calls(self.at['read'])[1] == self.calls(self.at['write'])[1] == stop
         self.log = []
-        self.call(self.at['write' if write else 'read'], SECTOR, 0xA9000000, blocks)
+        if self.call(self.at['write' if write else 'read'], SECTOR, 0xA9000000, blocks) & 0xFF != 1:
+            self.call(stop)
+            self.call(presence)
         return self.log
 
 

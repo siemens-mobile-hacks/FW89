@@ -7,6 +7,7 @@
 #include <hal/pmic.h>
 #include <hal/sgold.h>
 #include <hal/os.h>
+#include <hal/pmic.h>
 #include <hal/vibra.h>
 #include <hal/stm.h>
 
@@ -44,8 +45,14 @@ static bool finish(bool ok) {
 	return ok;
 }
 
+/* The audio registers as last written; start_image() writes them all first. */
+#define AUDIO_FIRST 0x40u
+static uint8_t audio_shadow[HAL_SGOLD_AUDIO_REGS];
+
 /* S66 PMIC, doc/hw/pmic-stock-writes.md. RTB access advances the
  * transfer. Clearing IRQD alone is not the receive handshake. */
+static bool quiet; /* a panic: the log may be held */
+
 static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 	static int said = -1; /* the register whose failure was logged: once until it works again */
 	const char *phase = "register";
@@ -91,11 +98,13 @@ static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
 	if (said == reg)
 		said = -1;
+	if (!read && reg >= AUDIO_FIRST && reg < AUDIO_FIRST + sizeof(audio_shadow))
+		audio_shadow[reg - AUDIO_FIRST] = *value;
 	return true;
 fail:
 	status = I2C_SYSCON;
 	finish(false);
-	if (said != reg)
+	if (said != reg && !quiet)
 		hal_log(HAL_LOG_WARN, "S66 PMIC reg=%02x %s failed, SYSCON=%08x", reg, phase,
 		        (unsigned)status);
 	said = reg;
@@ -130,7 +139,9 @@ static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 #define SUPPLY2       0x07
 #define SUPPLY2_IDLE  0x09
 #define SUPPLY2_BOOST 0x0D
-#define SUPPLY2_USB   0x02 /* USBHS1_EN, with either while a PC is looked for */
+#define SUPPLY2_USB   0x02 /* USBHS1_EN, while a PC is looked for */
+#define MICBIAS       0x10 /* while the microphone is on, where the PMIC has it here */
+#define SUPPLY2_KEPT  (SUPPLY2_USB | MICBIAS) /* with either value, each its own owner's */
 #define ENABLE        0x0c
 #define ENABLE_SGOLD  0x06
 #define PWM1          0x12
@@ -158,13 +169,48 @@ static bool light_write(uint8_t reg, uint8_t value) {
 		uint8_t now;
 		if (!s66_transfer(SUPPLY2, &now, true))
 			return false;
-		value |= now & SUPPLY2_USB;
+		value |= now & SUPPLY2_KEPT;
 	}
 	return s66_transfer(reg, &value, false);
 }
 
+/* The stocks restart the phone when a transfer to the PMIC fails (pasic_i2c_completion, S66 v34);
+ * FW89 tries again. */
+static bool persist(uint8_t reg, uint8_t value) {
+	for (unsigned i = 0; i < 3; i++)
+		if (s66_transfer(reg, &value, false))
+			return true;
+	return false;
+}
+
+/* The PMIC keeps its registers over a restart. Every stock writes its whole image at every start
+ * (pasic_init, S66 v34 A1006A90; doc/hw/sgold-board-facts.md fact 42): the light's and the
+ * microphone's supply off and the audio part idle, whatever ran before. */
+static void start_image(void) {
+	static const uint8_t audio[] = {0x39, 0x39, 0, 0, 0x79, 0x39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x39,
+	        0x39, 0, 0x39, 0x39, 0, 0, 0, 2, 0, 3, 0, 0}; /* 40 to 5C */
+	uint8_t was = 0;
+	(void)s66_transfer(SUPPLY2, &was, true);
+	int failed_reg = persist(SUPPLY2, SUPPLY2_IDLE) ? -1 : SUPPLY2;
+
+	for (unsigned i = 0; i < sizeof(audio) && failed_reg < 0; i++)
+		if (!persist((uint8_t)(0x40 + i), audio[i]))
+			failed_reg = 0x40 + (int)i;
+	hal_log(failed_reg < 0 ? HAL_LOG_INFO : HAL_LOG_WARN, "PMIC start: 07 was %02x, failed_reg=%d", was,
+	        failed_reg);
+}
+
 static hal_mutex_t bus_lock;
-static bool ready;
+static bool ready, started;
+static uint8_t start_id, start_turnoff;
+static bool start_turnoff_read;
+
+static void bus_on(void) {
+	GPIO_PIN(28) = 0x1011;
+	GPIO_PIN(29) = 0x1011;
+	I2C_CLC = 0x100;
+	I2C_BUSCON = 0xa0007e11;
+}
 
 static void acquire(void) {
 	hal_irqstate_t state = hal_irq_save();
@@ -174,10 +220,14 @@ static void acquire(void) {
 	}
 	hal_irq_restore(state);
 	hal_mutex_lock(&bus_lock);
-	GPIO_PIN(28) = 0x1011;
-	GPIO_PIN(29) = 0x1011;
-	I2C_CLC = 0x100;
-	I2C_BUSCON = 0xa0007e11;
+	bus_on();
+	if (!started) {
+		started = true;
+		/* Before the first write, so that none can change what the last run left. */
+		(void)s66_transfer(0, &start_id, true);
+		start_turnoff_read = s66_transfer(HAL_SGOLD_PMIC_TURNOFF, &start_turnoff, true);
+		start_image();
+	}
 }
 
 static void release(void) {
@@ -194,13 +244,30 @@ static bool read_id(void) {
 	return ok;
 }
 
-/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, the USB pull-up aside, so writing either
- * changes nothing else. */
+bool hal_sgold_pmic_start(uint8_t *id, uint8_t *turnoff, bool *turnoff_read) {
+	acquire();
+	*id = start_id;
+	*turnoff = start_turnoff;
+	*turnoff_read = start_turnoff_read;
+	bool known = identify(start_id);
+	release();
+	return known;
+}
+
+bool hal_sgold_pmic_read(uint8_t reg, uint8_t *value) {
+	acquire();
+	bool ok = s66_transfer(reg, value, true);
+	release();
+	return ok;
+}
+
+/* SUPPLY_ENABLE_2 holds the stock's idle or boost value, the USB pull-up and the microphone's supply
+ * aside, so writing either changes nothing else. */
 static bool supply_known(void) {
 	uint8_t value;
 	if (!s66_transfer(SUPPLY2, &value, true))
 		return false;
-	value &= (uint8_t)~SUPPLY2_USB;
+	value &= (uint8_t)~SUPPLY2_KEPT;
 	return value == SUPPLY2_IDLE || value == SUPPLY2_BOOST;
 }
 
@@ -229,6 +296,17 @@ bool hal_vibra_write(uint8_t code) {
 	return ok;
 }
 
+void hal_vibra_panic_off(void) {
+	uint8_t zero = 0;
+	GPIO_PIN(28) = 0x1011;
+	GPIO_PIN(29) = 0x1011;
+	I2C_CLC = 0x100;
+	I2C_BUSCON = 0xa0007e11;
+	/* The first try may end a transfer that the crash cut off. */
+	if (!s66_transfer(0x47, &zero, false))
+		(void)s66_transfer(0x47, &zero, false);
+}
+
 bool hal_vibra_init(void) {
 	uint8_t zero = 0, supply;
 	acquire();
@@ -250,6 +328,8 @@ static bool matches(uint8_t reg, uint8_t expected) {
 	uint8_t value;
 	if (!s66_transfer(reg, &value, true))
 		return false;
+	if (reg == SUPPLY2)
+		value &= (uint8_t)~SUPPLY2_KEPT;
 	if (value == expected)
 		return true;
 	hal_log(HAL_LOG_WARN, "light: %02x=%02x expected=%02x", reg, value, expected);
@@ -343,7 +423,13 @@ static bool s66_set(bool on) {
 #endif
 
 #ifndef FW89_S66_RAM_LIGHT
-static bool lit;
+static bool lit, keypad_off;
+static uint8_t keypad_level;
+
+static bool write_sinks(uint8_t display, uint8_t keypad) {
+	keypad_level = keypad;
+	return light_write(PWM1, display) && light_write(PWM2, keypad_off ? 0 : keypad);
+}
 
 static void log_readback(void) {
 	uint8_t supply, pwm1, pwm2, control;
@@ -354,8 +440,8 @@ static void log_readback(void) {
 }
 #endif
 
-bool hal_sgold_light_pwm(unsigned pwm) {
-	if (pwm > HAL_SGOLD_LIGHT_PWM_MAX)
+bool hal_sgold_light_levels(unsigned pwm, unsigned keypad) {
+	if (pwm > HAL_SGOLD_LIGHT_PWM_MAX || keypad > HAL_SGOLD_LIGHT_PWM_MAX)
 		return false;
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
@@ -363,13 +449,13 @@ bool hal_sgold_light_pwm(unsigned pwm) {
 #else
 	bool ok;
 	if (pwm && lit) {
-		ok = light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+		ok = write_sinks((uint8_t)pwm, (uint8_t)keypad);
 	} else {
 		ok = read_id() && light_write(ENABLE, ENABLE_SGOLD);
 		if (ok && pwm) {
 			/* The stock's order: the master once, the step-up, then both sinks. */
 			ok = light_write(CONTROL, master) && boost(true) &&
-			     light_write(PWM1, (uint8_t)pwm) && light_write(PWM2, (uint8_t)pwm);
+			     write_sinks((uint8_t)pwm, (uint8_t)keypad);
 		} else if (ok) {
 			/* Off as the stock's fade ends: the sinks, then the step-up. */
 			ok = light_write(PWM1, 0) && light_write(PWM2, 0);
@@ -385,18 +471,35 @@ bool hal_sgold_light_pwm(unsigned pwm) {
 	return ok;
 }
 
+bool hal_sgold_light_pwm(unsigned pwm) {
+	return hal_sgold_light_levels(pwm, pwm);
+}
+
+bool hal_sgold_light_keypad(bool follow) {
+	bool ok = true;
+#ifdef FW89_S66_RAM_LIGHT
+	(void)follow;
+#else
+	acquire();
+	if (keypad_off == follow) {
+		keypad_off = !follow;
+		if (lit)
+			lit = ok = light_write(PWM2, follow ? keypad_level : 0);
+	}
+	release();
+#endif
+	return ok;
+}
+
 bool hal_sgold_light(bool on) {
 	return hal_sgold_light_pwm(on ? fw89_board()->light_level : 0);
 }
 
-/* The stocks' switch-off on the boards whose stock was traced doing it (board power_off,
- * doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
+/* The stocks' switch-off, the same routine in all of them
+ * (doc/hw/pmic-stock-writes.md "SGOLD user-requested switch-off"): POWER = 14 in one three-byte
  * transfer, finished as the S66 stock's polled write does. The ID is read with the S66 receive
  * handshake; the generic read fails there. */
 bool hal_sgold_power_off(void) {
-	if (!fw89_board()->power_off)
-		return false;
-
 	acquire();
 #ifdef FW89_S66_RAM_LIGHT
 	/* Serialize the final light restore and POWER write with idle/wake.
@@ -682,6 +785,169 @@ bool hal_s66_speaker(bool on) {
 	return hal_s66_speaker_rate(on, false);
 }
 
+static uint8_t mux2_mic;
+
+/* The microphone's supply (the script's ASetVolt 12): MICBIAS_EN in SUPPLY_ENABLE_2 on a type 0 D1094 of
+ * revision 9 or 15, a type 1 before revision 3; bit 6 of SWITCH_MUX_2 on any other. */
+static bool micbias(uint8_t id, bool on, uint8_t *shown) {
+	const unsigned type = id & 0x87, revision = (id >> 3) & 0xF;
+	uint8_t value = 0;
+
+	if ((type == 0x84 && (revision == 9 || revision == 15)) || (type == 0x04 && revision < 3)) {
+		bool read = false;
+		for (unsigned i = 0; !read && i < 3; i++)
+			read = s66_transfer(SUPPLY2, &value, true);
+		if (!read)
+			return false;
+		*shown = value = (value & ~MICBIAS) | (on ? MICBIAS : 0);
+		return persist(SUPPLY2, value);
+	}
+	*shown = value = on ? 0x40 : 0;
+	if (!persist(0x4d, value))
+		return false;
+	mux2_mic = value;
+	return true;
+}
+
+/* PP_AMPLIFIER_1: a path is switched off by its bit 3 alone, its source stays. */
+static uint8_t pp1;
+
+static bool mic_path(uint8_t id, bool on, bool wide, uint8_t *bias, int *failed_reg) {
+	static const uint8_t reset[][2] = {{0x50, 0xb9}, {0x53, 0xb9}, {0x42, 0}, {0x43, 0}, {0x4b, 0},
+	        {0x52, 0}, {0x48, 0xf7}, {0x48, 0x7f}, {0x4c, 0}, {0x4c, 0}, {0x4a, 0}, {0x4e, 0},
+	        {0x56, 0}, {0x49, 0}, {0x4d, 0}, {0x57, 0}, {0x4f, 0}, {0x55, 0}};
+	const uint8_t i2s = fw89_board()->speaker_route == FW89_SPEAKER_SIRIUS ? 0x7a : 0x72;
+	const uint8_t route[][2] = {{0x5b, i2s}, {0x5c, 0x72}, {0x5a, 3},
+	        {0x59, wide ? 0x03 : 0x00}, {0x4b, 0x50},
+	        {0x49, 0x22}, {0x48, 0x0c}, {0x48, 0xc0}, {0x4a, fw89_board()->mic_gain}};
+	bool ok = true;
+
+	for (unsigned i = 0; i < sizeof(reset) / sizeof(*reset); i++) {
+		uint8_t reg = reset[i][0], value = reset[i][1];
+
+		if (reg == 0x48)
+			value = pp1 &= value;
+		if (reg == 0x4d)
+			value = mux2_mic;
+		if (!persist(reg, value)) {
+			*failed_reg = ok ? reg : *failed_reg;
+			ok = false;
+		}
+	}
+	mono_control = 0;
+	/* Off tries every register; on gives up at the first that fails. */
+	ok &= micbias(id, false, bias);
+	for (unsigned i = 0; on && ok && i < sizeof(route) / sizeof(*route); i++) {
+		uint8_t reg = route[i][0], value = route[i][1];
+
+		if (reg == 0x48)
+			value = pp1 = (pp1 & (value & 0xf ? 0xf0 : 0x0f)) | value;
+		ok = persist(reg, value);
+		if (!ok)
+			*failed_reg = reg;
+	}
+	return ok && (!on || micbias(id, true, bias));
+}
+
+bool hal_sgold_microphone(bool on, bool wide) {
+	static uint8_t id; /* the one it was switched on with: switching off needs no answer */
+	uint8_t bias = 0, r48 = 0, r4a = 0, r4b = 0, r59 = 0;
+	int failed_reg = -1, unused = -1;
+
+	acquire();
+#ifdef FW89_S66_RAM_LIGHT
+	if (shutting_down) {
+		release();
+		return false;
+	}
+#endif
+	uint8_t read_id_now = 0;
+	bool ok = false;
+	for (unsigned i = 0; !ok && i < 3; i++)
+		ok = s66_transfer(0, &read_id_now, true);
+	if (ok)
+		id = read_id_now;
+	ok |= !on && id;
+	if (ok) {
+		if (on)
+			audio_pins(true);
+		ok = mic_path(id, on, wide, &bias, &failed_reg);
+	}
+	bool read_back = s66_transfer(0x48, &r48, true) && s66_transfer(0x4a, &r4a, true) &&
+	                 s66_transfer(0x4b, &r4b, true) && s66_transfer(0x59, &r59, true);
+	if (on && !ok)
+		mic_path(id, false, false, &bias, &unused);
+	if (!on || !ok)
+		audio_pins(false);
+	release();
+	hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "microphone %s ok=%d id=%02x failed_reg=%d bias=%02x 48=%02x 4a=%02x 4b=%02x 59=%02x readback=%d",
+	        on ? "on" : "off", ok, id, failed_reg, bias, r48, r4a, r4b, r59, read_back);
+	return ok;
+}
+
+static uint8_t route_id;
+
+bool hal_sgold_route_begin(uint8_t shadow[HAL_SGOLD_AUDIO_REGS]) {
+	bool ok = false;
+
+	acquire();
+	for (unsigned i = 0; !ok && i < 3; i++)
+		ok = s66_transfer(0, &route_id, true);
+	if (ok)
+		audio_pins(true);
+	for (unsigned i = 0; i < HAL_SGOLD_AUDIO_REGS; i++)
+		shadow[i] = audio_shadow[i];
+	release();
+	return ok;
+}
+
+bool hal_sgold_route_write(uint8_t reg, uint8_t value) {
+	if (reg < AUDIO_FIRST || reg >= AUDIO_FIRST + HAL_SGOLD_AUDIO_REGS)
+		return false;
+	acquire();
+	if (reg == 0x4d)
+		value |= mux2_mic;
+	bool ok = persist(reg, value);
+	if (ok && reg == 0x42)
+		mono_control = value;
+	if (ok && reg == 0x48)
+		pp1 = value;
+	release();
+	return ok;
+}
+
+bool hal_sgold_route_supply(bool on) {
+	uint8_t shown;
+
+	acquire();
+	bool ok = micbias(route_id, on, &shown);
+	release();
+	return ok;
+}
+
+void hal_sgold_route_end(void) {
+	acquire();
+	audio_pins(false);
+	release();
+}
+
+void hal_sgold_route_log(const char *what, int ret) {
+	static const uint8_t regs[] = {0x07, 0x42, 0x48, 0x4a, 0x4b, 0x4d, 0x4f, 0x50, 0x52, 0x59};
+	uint8_t v[sizeof(regs)] = {0};
+	bool ok = true;
+
+	acquire();
+	for (unsigned i = 0; i < sizeof(regs); i++)
+		ok = s66_transfer(regs[i], &v[i], true) && ok;
+	release();
+	hal_log(ret ? HAL_LOG_WARN : HAL_LOG_INFO,
+	        "%s: %d, PMIC %02x 07=%02x 42=%02x 48=%02x 4a=%02x 4b=%02x 4d=%02x 4f=%02x 50=%02x "
+	        "52=%02x "
+	        "59=%02x readback=%d",
+	        what, ret, route_id, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], ok);
+}
+
 /* The SGOLD stocks' click on a key press: AMPLIFIER_GAIN_2 with the click's level,
  * TONE_CONTROL, then MONO_CONTROL with KEY_CLICK_EN over its route, left set as the stocks leave
  * it. */
@@ -702,6 +968,40 @@ bool hal_sgold_key_click(void) {
 		mono_control |= 0x08;
 	release();
 	return ok;
+}
+
+/* The sound of the stocks' fatal exit (doc/hw/pmic.md fact 45): one click of the longest duration. In
+ * a panic whoever has the bus is stopped for good, perhaps within a transfer. */
+int hal_pmic_crash_beep(bool panic) {
+#ifdef FW89_RAMBOOT
+	(void)panic;
+	return -EPERM;
+#else
+	const uint8_t click[][2] = {
+	        {0x44, 0x24},
+	        {0x46, 0x5f},
+	        {0x42, panic ? 0x08 : mono_control | 0x08}, /* over what plays */
+	};
+
+	if (!hal_sgold_has_speaker())
+		return -ENODEV;
+	if (!panic) {
+		acquire();
+	} else if (!started) {
+		return -EAGAIN;
+	} else {
+		quiet = true;
+		bus_on();
+		(void)finish(false);
+		I2C_SYSCON = I2C_SYSCON_MOD_MASTER;
+	}
+	bool ok = true;
+	for (unsigned i = 0; ok && i < sizeof(click) / sizeof(click[0]); i++)
+		ok = persist(click[i][0], click[i][1]);
+	if (!panic)
+		release();
+	return ok ? 0 : -EIO;
+#endif
 }
 
 /* No SGOLD phone has the flashlight. */

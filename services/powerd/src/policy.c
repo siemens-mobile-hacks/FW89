@@ -20,7 +20,8 @@ uint32_t policy_activity(struct policy *p, uint32_t now) {
 	p->lock_sent = false;
 	p->off_due = false;
 	if (p->screen == POWERD_SCREEN_ON)
-		return 0;
+		/* A key tries again a light that has failed for good. */
+		return p->fade_blocked ? POLICY_ACT_BACKLIGHT : 0;
 	p->screen = POWERD_SCREEN_ON;
 	return POLICY_ACT_SCREEN;
 }
@@ -266,8 +267,10 @@ bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now
 	if (fresh)
 		p->bl_tries = 0;
 	p->bl_retry = false;
-	if (ret >= 0)
+	if (ret >= 0) {
+		p->fade_blocked = false;
 		return false;
+	}
 	bool refused = ret == -EPERM || ret == -ENODEV || ret == -EINVAL;
 	if (!refused && p->bl_tries < POLICY_BACKLIGHT_TRIES) {
 		p->bl_tries++;
@@ -296,6 +299,13 @@ int policy_start_mode(enum power_start reason, bool charger, int mv, int start_m
 	if (mv >= POLICY_PLAUSIBLE_MV && mv <= start_min_mv)
 		return charger ? POWERD_MODE_CHARGE : -1;
 	return reason == POWER_START_ALARM ? POWERD_MODE_ALARM : POWERD_MODE_NORMAL;
+}
+
+const char *policy_mode_name(int mode) {
+	return mode == POWERD_MODE_CHARGE  ? "charge"
+	       : mode == POWERD_MODE_ALARM ? "alarm"
+	       : mode < 0                  ? "off"
+	                                   : "normal";
 }
 
 const char *policy_screen_name(unsigned int state) {

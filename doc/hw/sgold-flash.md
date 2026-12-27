@@ -149,6 +149,7 @@ The S66 stock sample with SHA-256 prefix `ef21751c6f715f57` has
 A0220000 and A0240000 respectively, each 20000 bytes. Keep the sector
 containing the descriptors. The FW89 emulator image uses two windows
 in flash offsets, [080000, 0A0000) and [840000, end), end at most E00000.
+The first holds the [Start](../sgold-start.md), the second the firmware.
 The gap in the flat input image is FF padding. Copy the corresponding
 bytes from the stock control so its storage and descriptors survive.
 
@@ -206,8 +207,7 @@ agree and the flash is writable, and only when the sector is blank or already an
 header 01 00 01 F8): the stock bytes of a patched layout-A dump or a layout-B stock stay until an
 install erases them. `tools/sgold/flasher.py` does that for a non-blank sector (install
 `3-crashlog_From_017E.bin`, all FF) and puts the stock bytes back with the undo. Never armed: a RAM
-boot, a flash FW89 can't write (AMD, unknown geometry). The log has no turn-off record on SGOLD yet
-(no turn-off reason read) and no crash beep.
+boot, a flash FW89 can't write (unknown geometry).
 
 ## SK65: two dies
 

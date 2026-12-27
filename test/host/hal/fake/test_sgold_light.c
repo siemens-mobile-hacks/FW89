@@ -1,0 +1,214 @@
+/* SPDX-License-Identifier: MIT */
+/* The SGOLD PMIC's light and microphone (hal/src/i2c/sgold_light.c) on a D1094 behind a fake I2C block
+ * whose transfers can fail: neither may leave the other's supply bit in register 07 wrong. */
+#define FW89_REGS_PMB8875
+#include <assert.h>
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <board.h>
+#include <pmb887x.h>
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <hal/sgold.h>
+#include <hal/stm.h>
+#include <hal/vibra.h>
+
+#define SENTINEL 0xDEAD0000u
+
+static struct fw89_board phone;
+static uint8_t reg[256];
+static int refuse[256]; /* transfers of a register to refuse; -1: all */
+static unsigned int writes[256], writes_seen;
+
+/* One transfer: the register's address, then a value, or the read address and the value back. */
+static uint32_t rtb = SENTINEL, whb, syscon, other[4];
+static enum { IDLE, ADDRESSED, READING, DONE } state;
+static bool bad;
+static uint8_t at;
+
+static bool refused(void) {
+	if (!refuse[at])
+		return false;
+	if (refuse[at] > 0)
+		refuse[at]--;
+	return true;
+}
+
+/* What was written since the last access takes effect at the next one. */
+static void settle(void) {
+	if (whb & I2C_WHBSYSCON_CLRBUM)
+		state = IDLE;
+	whb &= I2C_WHBSYSCON_SETRSC;
+	if (rtb == SENTINEL)
+		return;
+	if (state != ADDRESSED) {
+		at = (uint8_t)(rtb >> 8);
+		bad = refused();
+		state = ADDRESSED;
+	} else if (whb) {
+		state = READING;
+		whb = 0;
+	} else {
+		if (!bad) {
+			if (!writes_seen++)
+				reg[5] = 0; /* as if the first write cost the turn-off reason */
+			reg[at] = (uint8_t)rtb;
+			writes[at]++;
+		}
+		state = DONE;
+	}
+	rtb = SENTINEL;
+}
+
+volatile uint32_t *fake_mmio32(uint32_t addr) {
+	if (addr < I2C_BASE || addr > I2C_BASE + 0x20)
+		return &other[0];
+	settle();
+	switch (addr - I2C_BASE) {
+		case 0x10:
+			syscon = I2C_SYSCON_MOD_MASTER;
+			if (state != IDLE)
+				syscon |= I2C_SYSCON_IRQD | (state == ADDRESSED ? 2u : 1u) << I2C_SYSCON_CO_SHIFT;
+			if (bad && state != IDLE)
+				syscon |= I2C_SYSCON_LRB;
+			return &syscon;
+		case 0x18:
+			if (state == READING) { /* read twice, the first starts the reception */
+				static uint32_t value;
+				static bool again;
+				value = reg[at];
+				state = again ? DONE : READING;
+				again = !again;
+				return &value;
+			}
+			return &rtb;
+		case 0x20:
+			return &whb;
+		default:
+			return &other[1];
+	}
+}
+
+const struct fw89_board *fw89_board(void) { return &phone; }
+uint32_t hal_stm_us(void) { static uint32_t t; return t += 100; }
+void hal_msleep(uint32_t ms) { (void)ms; }
+void hal_udelay(uint32_t us) { (void)us; }
+hal_irqstate_t hal_irq_save(void) { return 0; }
+void hal_irq_restore(hal_irqstate_t s) { (void)s; }
+void hal_mutex_init(hal_mutex_t *m) { (void)m; }
+void hal_mutex_lock(hal_mutex_t *m) { (void)m; }
+void hal_mutex_unlock(hal_mutex_t *m) { (void)m; }
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	va_list ap;
+	(void)level;
+	va_start(ap, fmt);
+	vprintf(fmt, ap);
+	va_end(ap);
+	putchar('\n');
+}
+
+static void light(bool on) {
+	assert(hal_sgold_light(on));
+	assert((reg[7] & 0xef) == (on ? 0x0d : 0x09) && reg[0x12] == (on ? 0x40 : 0));
+}
+
+int main(void) {
+	setvbuf(stdout, NULL, _IONBF, 0);
+	phone = (struct fw89_board){.light_boost = FW89_LIGHT_BOOST_VBOOST, .light_level = 0x40, .mic_gain = 3,
+	        .speaker_route = FW89_SPEAKER_MONO};
+	reg[0] = 0xfc; /* type 0, revision 15: MICBIAS_EN is in 07 */
+	reg[5] = 0x02;
+
+	/* The phone went down in a recording with the light on. */
+	reg[7] = 0x1d;
+	reg[0x4a] = 3;
+	reg[0x4b] = 0x50;
+	reg[0x48] = 0xcc;
+	refuse[7] = 2;
+	assert(hal_vibra_init());
+	assert(reg[7] == 0x09 && !reg[0x4a] && !reg[0x4b] && !(reg[0x48] & 0x88) && reg[0x44] == 0x79 && reg[0x5a] == 3);
+	light(true);
+
+	/* The light goes off and on in a recording, and stays usable after it. */
+	assert(hal_sgold_microphone(true, true) && reg[0x59] == 0x03); /* the converter at 16 kHz */
+	assert(hal_sgold_microphone(false, false));
+	assert(hal_sgold_microphone(true, false) && reg[7] == 0x1d && reg[0x4a] == 3 && reg[0x48] == 0xcc &&
+	        reg[0x59] == 0);
+	light(false);
+	assert(reg[7] == 0x19);
+	light(true);
+	assert(reg[7] == 0x1d);
+	assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d && !reg[0x4a] && !(reg[0x48] & 0x88));
+
+	/* Single failures of any register: switched off all the same. */
+	static const uint8_t any[] = {0, 7, 0x48, 0x49, 0x4a, 0x4b, 0x4d};
+	for (unsigned int i = 0; i < sizeof(any); i++) {
+		assert(hal_sgold_microphone(true, false));
+		refuse[any[i]] = 2;
+		assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d && !reg[0x4a] && !reg[0x4b] && !(reg[0x48] & 0x88));
+		assert(!refuse[any[i]]);
+	}
+	/* No identification at all. */
+	assert(hal_sgold_microphone(true, false));
+	refuse[0] = -1;
+	assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d && !reg[0x4a]);
+	assert(!hal_sgold_microphone(true, false) && reg[7] == 0x0d);
+	refuse[0] = 0;
+
+	/* The supply can't be switched off: said, and the light goes on working beside it. */
+	assert(hal_sgold_microphone(true, false));
+	refuse[7] = -1;
+	assert(!hal_sgold_microphone(false, false));
+	refuse[7] = 0;
+	assert(reg[7] == 0x1d && !reg[0x4a]);
+	light(false);
+	light(true);
+	assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d);
+
+	/* Another revision has the supply in 4D. */
+	reg[0] = 0x94;
+	phone.speaker_route = FW89_SPEAKER_SIRIUS;
+	assert(hal_sgold_microphone(true, false) && reg[0x4d] == 0x40 && reg[7] == 0x0d);
+	refuse[0x4d] = 1;
+	assert(hal_sgold_microphone(false, false) && !reg[0x4d]);
+
+#ifndef FW89_S66_RAM_LIGHT
+	/* A closed slider: PWM2 off by itself, off too for a light that comes on, and back at the
+	 * level. */
+	light(true);
+	assert(reg[0x13] == 0x40);
+	assert(hal_sgold_light_keypad(false) && !reg[0x13] && reg[0x12] == 0x40);
+	light(false);
+	light(true);
+	assert(!reg[0x13]);
+	assert(hal_sgold_light_pwm(0x20) && !reg[0x13] && reg[0x12] == 0x20);
+	assert(hal_sgold_light_keypad(true) && reg[0x13] == 0x20);
+	light(false);
+	assert(hal_sgold_light_keypad(false) && hal_sgold_light_keypad(true) && !reg[0x13]);
+	/* The keypad's own share by the battery's voltage, kept through a closed slider. */
+	assert(hal_sgold_light_levels(0x40, 0x18) && reg[0x12] == 0x40 && reg[0x13] == 0x18);
+	assert(hal_sgold_light_keypad(false) && !reg[0x13] && hal_sgold_light_keypad(true) && reg[0x13] == 0x18);
+	assert(!hal_sgold_light_levels(0x40, HAL_SGOLD_LIGHT_PWM_MAX + 1) && hal_sgold_light_levels(0, 0));
+	assert(!reg[0x12] && !reg[0x13]);
+#endif
+
+	/* The stocks' crash click, whoever holds the bus, and after refusals. */
+	refuse[0x46] = 2;
+	assert(hal_pmic_crash_beep(true) == 0 && reg[0x44] == 0x24 && reg[0x46] == 0x5f && reg[0x42] == 0x08);
+	refuse[0x46] = -1;
+	assert(hal_pmic_crash_beep(true) == -EIO);
+
+	uint8_t id, turnoff, now = 0xAA;
+	bool turnoff_read;
+	refuse[HAL_SGOLD_PMIC_TURNOFF] = 0;
+	assert(hal_sgold_pmic_start(&id, &turnoff, &turnoff_read) && id == 0xfc);
+	assert(turnoff_read && turnoff == 0x02 && writes_seen);
+	assert(hal_sgold_pmic_read(HAL_SGOLD_PMIC_TURNOFF, &now) && now == 0);
+	refuse[HAL_SGOLD_PMIC_TURNOFF] = -1;
+	assert(!hal_sgold_pmic_read(HAL_SGOLD_PMIC_TURNOFF, &now));
+	puts("PASS");
+	return 0;
+}

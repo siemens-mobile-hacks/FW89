@@ -49,8 +49,9 @@ foreach(board el71 s75)
 	set(name test_dsp_${board})
 	add_executable(${name} test_dsp.c "${FW89_ROOT}/platform/dsp/sha256.c"
 		"${FW89_ROOT}/platform/dsp/stream.c" "${FW89_ROOT}/platform/dsp/personality.c"
-		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/pcm.c"
+		"${FW89_ROOT}/platform/dsp/manager.c" "${FW89_ROOT}/platform/dsp/hang.c" "${FW89_ROOT}/platform/dsp/pcm.c"
 		"${FW89_ROOT}/platform/dsp/flac.c" "${FW89_ROOT}/platform/dsp/mic.c"
+		"${FW89_ROOT}/platform/dsp/mic_pcm.c"
 		"${FW89_ROOT}/platform/dsp/synth.c" "${FW89_ROOT}/platform/dsp/fir.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -97,6 +98,8 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 	add_test(NAME platform.${name}_start COMMAND ${name} start)
 	add_test(NAME platform.${name}_foreign COMMAND ${name} foreign)
+	add_test(NAME platform.${name}_no_interrupt COMMAND ${name} no-interrupt)
+	add_test(NAME platform.${name}_no_thread COMMAND ${name} no-thread)
 	add_test(NAME platform.${name}_alarm COMMAND ${name} alarm)
 
 	set(name test_panel_detect_${board})
@@ -139,6 +142,7 @@ foreach(board el71 s75)
 
 	set(name test_pmic_info_${board})
 	add_executable(${name} test_pmic_info.c "${FW89_ROOT}/platform/pmic/pmic_info.c"
+		"${FW89_ROOT}/platform/pmic/turnoff.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
@@ -350,6 +354,9 @@ add_test(NAME platform.test_tpu_late COMMAND test_tpu_late)
 add_test(NAME dsp.flac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/flac/gen.py" --check)
 set_tests_properties(dsp.flac_code_check PROPERTIES SKIP_RETURN_CODE 77)
 
+add_test(NAME dsp.recorder_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/recorder/gen.py" --check)
+set_tests_properties(dsp.recorder_code_check PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(test_watchdog test_watchdog.c "${FW89_ROOT}/platform/watchdog/watchdog.c")
 set_target_properties(test_watchdog PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_watchdog PRIVATE "${FW89_ROOT}/platform/include" "${FW89_ROOT}/hal/include")
@@ -475,6 +482,23 @@ target_compile_options(test_sgold_temperature PRIVATE -g -O1 -Wall -Wextra -Wped
 target_link_options(test_sgold_temperature PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sgold_temperature COMMAND test_sgold_temperature)
 
+# The SGOLD phones' restart and switch-off, step by step (doc/hw/sgold-s66-power.md "Restart").
+# The SGOLD2 phones' (doc/hw/pmic.md "Switching off").
+foreach(family sgold sgold2)
+	string(REPLACE sgold2_power sgold2_off off ${family}_power)
+	add_executable(test_${off} test_${off}.c "${FW89_ROOT}/platform/power/${off}.c"
+		"${FW89_ROOT}/platform/power/going_off.c")
+	set_target_properties(test_${off} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_compile_definitions(test_${off} PRIVATE _GNU_SOURCE)
+	target_include_directories(test_${off} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-el71"
+		"${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/hal/include" "${SIEGSM}/include" "${FW89_ROOT}/test/host/lib")
+	target_compile_options(test_${off} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(test_${off} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.test_${off} COMMAND test_${off})
+endforeach()
+
 # A new EEFULL block copy the stock's way (platform/power/eefull_write.c over sieeeprom, D130
 # amended 2026-12-18): synthetic partitions, and the E71's own when FW89_FULLFLASH_E71 is set.
 add_executable(test_eefull_write test_eefull_write.c "${FW89_ROOT}/platform/power/eefull_write.c"
@@ -486,3 +510,62 @@ target_compile_options(test_eefull_write PRIVATE -g -O1 -Wall -Wextra -Wpedantic
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_eefull_write PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_eefull_write COMMAND test_eefull_write)
+
+# SGOLD's recorder, with the SGOLD image's board description.
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
+execute_process(COMMAND "${FW89_PYTHON}" -c
+	"import boardgen, pathlib, sys; boardgen.r65_files(pathlib.Path(sys.argv[1]), shell=True, full=True)"
+	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/tools/boardgen" COMMAND_ERROR_IS_FATAL ANY)
+add_executable(test_sgold_mic test_sgold_mic.c "${FW89_ROOT}/platform/dsp/mic.c"
+	"${FW89_ROOT}/platform/dsp/sgold_mic.c")
+set_target_properties(test_sgold_mic PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_mic PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
+target_compile_options(test_sgold_mic PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sgold_mic PRIVATE ${FW89_PLATFORM_SANITIZE})
+target_link_libraries(test_sgold_mic PRIVATE m)
+add_test(NAME platform.test_sgold_mic COMMAND test_sgold_mic)
+
+# The recovery from a hung DSP on SGOLD: fake/fw89_audio.h stands for the stock's data.
+add_executable(test_sgold_hang test_sgold_hang.c "${FW89_ROOT}/platform/dsp/hang.c"
+	"${FW89_ROOT}/platform/dsp/sgold_dsp.c" "${FW89_ROOT}/platform/dsp/sgold_ima.c"
+	"${FW89_ROOT}/platform/dsp/sgold_midi.c")
+set_target_properties(test_sgold_hang PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sgold_hang PRIVATE sgold_hang "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
+target_compile_definitions(test_sgold_hang PRIVATE CONFIG_DEBUG_FEATURES)
+target_compile_options(test_sgold_hang PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sgold_hang PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_sgold_hang COMMAND test_sgold_hang)
+
+# The SGOLD connector's accessories, by the stocks' codes (doc/hw/sgold-accessory.md).
+add_executable(test_accessory_sgold test_accessory_sgold.c
+	"${FW89_ROOT}/platform/accessory/accessory_sgold.c")
+set_target_properties(test_accessory_sgold PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_accessory_sgold PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/include")
+target_compile_options(test_accessory_sgold PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_accessory_sgold PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_accessory_sgold COMMAND test_accessory_sgold)
+
+execute_process(COMMAND "${FW89_PYTHON}" -c
+	"import sys, test_sgold_routes; test_sgold_routes.call_header(sys.argv[1])"
+	"${gen}" WORKING_DIRECTORY "${FW89_ROOT}/test/host/tools" COMMAND_ERROR_IS_FATAL ANY)
+add_executable(test_sgold_call test_sgold_call.c)
+add_executable(test_sgold_headset test_sgold_headset.c "${FW89_ROOT}/platform/dsp/sgold_headset.c"
+	"${FW89_ROOT}/platform/dsp/sgold_tone.c")
+target_include_directories(test_sgold_headset PRIVATE sgold_hang)
+foreach(test test_sgold_call test_sgold_headset)
+	target_sources(${test} PRIVATE "${FW89_ROOT}/platform/dsp/sgold_call.c"
+		"${FW89_ROOT}/platform/audio/route_script.c")
+	set_target_properties(${test} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${test} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/dsp")
+	target_compile_options(${test} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror -UNDEBUG
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${test} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${test} COMMAND ${test})
+endforeach()

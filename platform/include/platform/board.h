@@ -17,10 +17,15 @@ struct platform_board_device {
 	const char *model; /* "S75" */
 	const char *chip;  /* "PMB8876" */
 	unsigned int hardware_id;
-	bool slider;
+	bool slider;   /* over the number keys */
 	bool has_card; /* physical slot, even when empty */
 };
 void platform_board_device(struct platform_board_device *out);
+
+/* The phone's keys with a role that does something everywhere (enum input_role): what Settings calls
+ * the role's key, the string keys.key.<name>, or NULL where the phone has no such key. unset: it
+ * does nothing until the user gives it an action. */
+const char *platform_board_key(unsigned int role, bool *unset);
 
 /* What the detection read, as one line without a newline ("chip 1b00 rev 13, flash cs0 ...");
  * truncated to size. Returns the length it needed. */

@@ -612,6 +612,10 @@ const char *appstore_package_at(const struct appstore *s, unsigned index) {
 	return NULL;
 }
 
+/* A member but the manifest has its CRC behind its bytes (a data descriptor), so that reading the
+ * file from its start needs no pass over it first. */
+#define DESC_SIZE 16u
+
 /* The zip's members: 0 the manifest, 1..nmod the modules, then the files. */
 static uint32_t member_count(const struct appstore_pkg *p) {
 	return 1 + p->nmod + p->nfile;
@@ -741,7 +745,7 @@ int appstore_pkg_open(const struct appstore *s, const char *bundle, struct appst
 		const uint8_t *bytes;
 		uint32_t size = member(s, p, i, name, sizeof(name), &bytes);
 		p->local[i] = o;
-		o += 30 + (uint32_t)strlen(name) + size;
+		o += 30 + (uint32_t)strlen(name) + size + (i ? DESC_SIZE : 0);
 		cd += 46 + (uint32_t)strlen(name);
 	}
 	p->cd = o;
@@ -760,12 +764,22 @@ bool appstore_pkg_check(const struct appstore *s, const struct appstore_pkg *p) 
 	return r && r->seq == p->res_seq;
 }
 
-int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t len) {
+/* Bytes [A, B) of member I, just read into BUF, into its CRC when they go on from what it has. */
+static void sum_read(struct appstore_pkg *p, unsigned i, uint32_t a, uint32_t b, const uint8_t *buf) {
+	uint32_t done = p->crc_done[i];
+	if (done < a || done >= b)
+		return;
+	p->crc[i] = crc32_add(p->crc[i], buf + (done - a), b - done);
+	p->crc_done[i] = b;
+}
+
+int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t off, uint32_t len) {
 	for (unsigned i = 1; i < member_count(p); i++) {
 		char name[112];
 		const uint8_t *bytes;
 		uint32_t size = member(s, p, i, name, sizeof(name), &bytes);
-		if (p->crc_done[i] == size)
+		uint32_t desc = p->local[i] + 30 + (uint32_t)strlen(name) + size;
+		if (p->crc_done[i] == size || (off < p->cd && (off < desc || off >= desc + DESC_SIZE)))
 			continue;
 		if (bytes) {
 			uint32_t n = size - p->crc_done[i] < len ? size - p->crc_done[i] : len;
@@ -788,10 +802,15 @@ int appstore_pkg_sum(struct appstore *s, struct appstore_pkg *p, uint32_t len) {
 	return 0;
 }
 
-static void local_header(uint8_t *h, uint32_t crc, uint32_t size, uint32_t nlen) {
+#define ZIP_DESCRIPTOR 8u /* general purpose bit 3 */
+
+/* With FLAGS ZIP_DESCRIPTOR the CRC is 0 here; the sizes, which are known, stay for the tools that
+ * read a zip without its directory. */
+static void local_header(uint8_t *h, uint16_t flags, uint32_t crc, uint32_t size, uint32_t nlen) {
 	memset(h, 0, 30);
 	wr32(h, 0x04034b50u);
 	wr16(h + 4, 20);
+	wr16(h + 6, flags);
 	wr16(h + 12, 0x21); /* 1980-01-01 */
 	wr32(h + 14, crc);
 	wr32(h + 18, size);
@@ -799,13 +818,25 @@ static void local_header(uint8_t *h, uint32_t crc, uint32_t size, uint32_t nlen)
 	wr16(h + 26, nlen);
 }
 
-uint32_t appstore_pkg_read(struct appstore *s, const struct appstore_pkg *p, uint32_t off,
+uint32_t appstore_pkg_read(struct appstore *s, struct appstore_pkg *p, uint32_t off,
         void *buf_, uint32_t len) {
 	uint8_t *buf = buf_;
 	if (off >= p->size)
 		return 0;
 	if (len > p->size - off)
 		len = p->size - off;
+	/* Not into a CRC that isn't done: the bytes before it finish it. */
+	for (unsigned i = 1; i < member_count(p); i++) {
+		char name[112];
+		const uint8_t *bytes;
+		uint32_t size = member(s, p, i, name, sizeof(name), &bytes);
+		if (p->crc_done[i] == size)
+			continue;
+		uint32_t desc = p->local[i] + 30 + (uint32_t)strlen(name) + size;
+		uint32_t stop = off < desc ? desc : p->cd;
+		if (off < stop && len > stop - off)
+			len = stop - off;
+	}
 	memset(buf, 0, len);
 	uint32_t cdo = p->cd;
 	for (unsigned i = 0; i < member_count(p); i++) {
@@ -814,19 +845,31 @@ uint32_t appstore_pkg_read(struct appstore *s, const struct appstore_pkg *p, uin
 		uint32_t size = member(s, p, i, name, sizeof(name), &bytes);
 		uint32_t nlen = (uint32_t)strlen(name), lo = p->local[i];
 		uint8_t h[46];
-		if (off < lo + 30 + nlen + size && off + len > lo) {
-			local_header(h, p->crc[i], size, nlen);
+		uint16_t flags = i ? ZIP_DESCRIPTOR : 0;
+		if (off < lo + 30 + nlen + size + (i ? DESC_SIZE : 0) && off + len > lo) {
+			local_header(h, flags, i ? 0 : p->crc[i], size, nlen);
 			piece(off, len, buf, lo, h, 30);
 			piece(off, len, buf, lo + 30, name, nlen);
 			uint32_t data = lo + 30 + nlen;
 			if (i == 0) {
 				manifest_walk(s, p, data, off, len, buf, NULL);
-			} else if (bytes) {
-				piece(off, len, buf, data, bytes, size);
-			} else if (i && off < data + size && off + len > data) {
+			} else if (off < data + size && off + len > data) {
 				uint32_t a = off > data ? off - data : 0;
 				uint32_t b = off + len < data + size ? off + len - data : size;
-				appstore_elf_read(s, &p->elf[i - 1], a, buf + (data + a - off), b - a);
+				uint8_t *to = buf + (data + a - off);
+				if (bytes)
+					memcpy(to, bytes + a, b - a);
+				else
+					appstore_elf_read(s, &p->elf[i - 1], a, to, b - a);
+				sum_read(p, i, a, b, to);
+			}
+			if (i) {
+				uint8_t d[DESC_SIZE];
+				wr32(d, 0x08074b50u);
+				wr32(d + 4, p->crc[i]);
+				wr32(d + 8, size);
+				wr32(d + 12, size);
+				piece(off, len, buf, data + size, d, DESC_SIZE);
 			}
 		}
 		if (off < cdo + 46 + nlen && off + len > cdo) {
@@ -834,6 +877,7 @@ uint32_t appstore_pkg_read(struct appstore *s, const struct appstore_pkg *p, uin
 			wr32(h, 0x02014b50u);
 			wr16(h + 4, 20);
 			wr16(h + 6, 20);
+			wr16(h + 8, flags);
 			wr16(h + 14, 0x21);
 			wr32(h + 16, p->crc[i]);
 			wr32(h + 20, size);

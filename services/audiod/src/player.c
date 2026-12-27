@@ -224,6 +224,7 @@ struct player {
 	struct midi_player *midi;
 	uint8_t *midi_data;
 	char midi_path[AUDIOD_PATH_MAX];
+	struct midi_pcm *midi_pcm; /* output thread only, while playing over Bluetooth */
 	bool midi_on;      /* the synth runs */
 	bool midi_restart; /* stop the synth; it starts again at the player's position */
 	unsigned int midi_output;
@@ -1056,7 +1057,8 @@ static void track_failed(struct player *p, int err) {
  * DSP synthesized and a headset hasn't been sent is played by the ARM. After an error
  * direct output stays off until a track is opened (not a gapless next one). Not while the
  * decoder is on the next track already (rewind_next()). Returns whether the output's track
- * switched. Lock held, may drop it.
+ * switched. The seek goes PLAYER_HISTORY frames further back, for skip_history(). Lock held, may
+ * drop it.
  */
 static bool leave_direct(struct player *p, bool error) {
 	p->no_direct |= error;
@@ -1079,12 +1081,16 @@ static bool leave_direct(struct player *p, bool error) {
 	/* At its end the track stays stopped there; the next play seeks to its start. */
 	if (!err && !p->at_end) {
 		bool exact = p->pi.out_rate == rate && frame >= left;
+		uint32_t from = ms;
 
-		if (exact)
-			ms = (uint32_t)((frame - left) * 1000 / rate);
-		err = seek_locked(p, ms);
-		if (!err && exact && frame - left - p->pos_start < rate / 100)
-			p->skip = (size_t)(frame - left - p->pos_start);
+		if (exact) {
+			frame -= left;
+			ms = (uint32_t)(frame * 1000 / rate);
+			from = (uint32_t)((frame < PLAYER_HISTORY ? 0 : frame - PLAYER_HISTORY) * 1000 / rate);
+		}
+		err = seek_locked(p, from);
+		if (!err && exact && frame - p->pos_start < rate / 100 + PLAYER_HISTORY)
+			p->skip = (size_t)(frame - p->pos_start);
 		p->resumed = p->running;
 	}
 	printf("audiod: direct output off at %lu ms: %d\n", (unsigned long)ms, err);
@@ -1379,6 +1385,26 @@ static uint16_t output_gain(const struct player *p) {
 	return p->cfg.out->digital_gain ? p->cfg.out->digital_gain(p->level, p->vol.gain) : p->vol.gain;
 }
 
+/* The ring begins before the place the track goes on from: the last of those frames are what the
+ * output sent before it. Lock held, dropped around the output's call. */
+static void skip_history(struct player *p) {
+	int16_t before[2 * PLAYER_HISTORY] = {0};
+	size_t have = (size_t)(p->wr - p->rd), n = have < p->skip ? have : p->skip;
+	size_t last = n < PLAYER_HISTORY ? n : PLAYER_HISTORY;
+	uint16_t gain = output_gain(p);
+
+	p->rd += n - last;
+	ring_get(p, before + 2 * (PLAYER_HISTORY - last), last);
+	p->back = p->rd;
+	p->skip = 0;
+	if (!p->cfg.out->history)
+		return;
+	pthread_mutex_unlock(&p->mu);
+	audiod_gain(before, 2 * PLAYER_HISTORY, gain);
+	p->cfg.out->history(p->cfg.out_ctx, before);
+	pthread_mutex_lock(&p->mu);
+}
+
 /* live: player_out_ops.live. */
 static int out_start(struct player *p, unsigned int rate, bool direct, bool live) {
 	int err;
@@ -1459,9 +1485,15 @@ static void midi_out_stop(struct player *p) {
 	if (!p->midi_on)
 		return;
 	pthread_mutex_unlock(&p->mu);
-	p->cfg.out->midi_stop(p->cfg.out_ctx);
+	if (p->midi_pcm) {
+		p->cfg.out->stop(p->cfg.out_ctx);
+		free(p->midi_pcm);
+		p->midi_pcm = NULL;
+	} else
+		p->cfg.out->midi_stop(p->cfg.out_ctx);
 	pthread_mutex_lock(&p->mu);
 	p->midi_on = false;
+	p->sink = 0;
 }
 
 /* A beep or tone over the DSP synth: its parts as notes on the synth's tone channel (the PCM
@@ -1495,14 +1527,94 @@ static void synth_beep(struct player *p) {
 	midi_player_tones(p->midi, parts, n, (uint8_t)(down < 120 ? 127 - down : 7));
 }
 
+/* The local synth has no PCM output. Render the same slots for the wireless encoder,
+ * using the output thread's block so a close during a write can free the song. */
+static void midi_wireless_step(struct player *p, unsigned rate) {
+	const struct player_out_ops *out = p->cfg.out;
+	int err = 0;
+
+	if (!p->midi_on) {
+		if (!out->wireless_start || (rate != 44100 && rate != 48000)) {
+			output_failed(p, -ENOTSUP);
+			return;
+		}
+		p->midi_pcm = calloc(1, sizeof(*p->midi_pcm));
+		if (!p->midi_pcm) {
+			output_failed(p, -ENOMEM);
+			return;
+		}
+		if (p->cfg.sink_returns)
+			p->cfg.sink_returns(true);
+		pthread_mutex_unlock(&p->mu);
+		err = out->wireless_start(p->cfg.out_ctx, rate);
+		pthread_mutex_lock(&p->mu);
+		if (err) {
+			free(p->midi_pcm);
+			p->midi_pcm = NULL;
+		} else {
+			p->midi_on = true;
+			p->midi_output = p->output;
+			p->sink = rate;
+			return;
+		}
+	} else if (!midi_player_pcm(p->midi, p->midi_pcm, rate, p->blk)) {
+		midi_out_stop(p);
+		end_of_track(p);
+	} else {
+		size_t words = 2 * (rate / 50);
+		uint16_t gain = output_gain(p);
+
+		pthread_mutex_unlock(&p->mu);
+		audiod_gain(p->blk, words, gain);
+		for (size_t i = 0; i < words && !err;) {
+			size_t n = out->block(p->cfg.out_ctx);
+			if (n > words - i)
+				n = words - i;
+			err = out->write(p->cfg.out_ctx, p->blk + i, n);
+			i += n;
+		}
+		pthread_mutex_lock(&p->mu);
+		p->st.blocks++;
+		p->st.output_frames += words / 2;
+	}
+	if (err) {
+		midi_out_stop(p);
+		if (err == -ENOTCONN)
+			sink_failed(p, err);
+		else
+			output_failed(p, err);
+	}
+	deliver(p);
+}
+
 /* One frame of the MIDI track to the synth, starting it first. Lock held, dropped around the
  * output's calls; the frame buffer is the output thread's own. */
 static void midi_step(struct player *p) {
 	if (p->running) {
 		out_stop(p);
+		p->sink = 0;
 		return;
 	}
 	p->midi_restart = false;
+	if (p->sink_gone != SINK_KEPT && sink_awaited(p)) {
+		timed_wait(&p->out_cv, &p->mu, SINK_POLL_MS);
+		return;
+	}
+	if (p->state != AUDIOD_PLAYING)
+		return;
+	unsigned rate = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
+	if (p->midi_on && p->sink != rate) {
+		bool lost = p->midi_pcm != NULL;
+
+		midi_out_stop(p);
+		if (lost)
+			sink_failed(p, -ENOTCONN);
+		return;
+	}
+	if (rate) {
+		midi_wireless_step(p, rate);
+		return;
+	}
 	if (!midi_player_frame(p->midi, p->frame)) {
 		midi_out_stop(p);
 		end_of_track(p);
@@ -1517,7 +1629,7 @@ static void midi_step(struct player *p) {
 	p->vol_dirty = false;
 	pthread_mutex_unlock(&p->mu);
 	if ((start || vol) && p->cfg.out->midi_gain)
-		p->cfg.out->midi_gain(p->cfg.out_ctx, step, gain);
+		p->cfg.out->midi_gain(p->cfg.out_ctx, output, step, gain);
 	if (start) {
 		err = p->cfg.out->midi_start(p->cfg.out_ctx, output, step, p->frame);
 	} else {
@@ -1999,9 +2111,7 @@ static void *output_main(void *arg) {
 				timed_wait(&p->out_cv, &p->mu, 2);
 				continue;
 			}
-			p->rd += have < p->skip ? have : p->skip;
-			p->back = p->rd;
-			p->skip = 0;
+			skip_history(p);
 			continue;
 		}
 		if (p->running && p->run_direct && !direct && p->run_rate == rate &&
@@ -2197,7 +2307,7 @@ int player_create(const struct player_config *cfg, struct player **out) {
 		goto fail_sync;
 	p->dec_started = true;
 	err = -audiod_thread_start(&p->out_th, "audiod-out", cfg->priorities ? AUDIOD_PRIO_OUTPUT : 0,
-	        AUDIOD_STACK_OTHER, output_main, p);
+	        p->cfg.out->stack ? p->cfg.out->stack : AUDIOD_STACK_OTHER, output_main, p);
 	if (err)
 		goto fail_sync;
 	p->out_started = true;
@@ -2737,6 +2847,27 @@ int player_capture(struct player *p, struct audiod_capture *c) {
 	return err;
 }
 
+#define CAPTURE_SAVE_MS 1500
+
+void player_capture_off(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	struct audiod_capture *c = p->cap_wanted ? p->cap_wanted : p->cap_on;
+	if (c)
+		audiod_capture_ref(c);
+	pthread_mutex_unlock(&p->mu);
+	if (!c)
+		return;
+	audiod_capture_end(c, -ESHUTDOWN);
+	player_capture(p, NULL);
+	const uint64_t start = mono_ms();
+	while (!audiod_capture_alone(c) && mono_ms() - start < CAPTURE_SAVE_MS)
+		nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+	printf("audiod: recording ended at the switch-off, %s after %u ms\n",
+	        audiod_capture_alone(c) ? "closed" : "still open", (unsigned int)(mono_ms() - start));
+	fflush(stdout);
+	audiod_capture_unref(c);
+}
+
 bool player_capturing(struct player *p) {
 	pthread_mutex_lock(&p->mu);
 	bool on = p->cap_wanted || p->cap_on || p->cap_switching;
@@ -2762,8 +2893,12 @@ void player_voice(struct player *p, bool active, unsigned int output, bool muted
 	pthread_mutex_unlock(&p->mu);
 }
 
+static unsigned int call_levels(const struct player *p) {
+	return p->cfg.out->call_levels ? p->cfg.out->call_levels : AUDIOD_CALL_VOLUME_MAX;
+}
+
 int player_set_call_volume(struct player *p, unsigned int level) {
-	if (level < 1 || level > AUDIOD_CALL_VOLUME_MAX)
+	if (level < 1 || level > call_levels(p))
 		return -ERANGE;
 	pthread_mutex_lock(&p->mu);
 	p->call_level = level;
@@ -2990,6 +3125,7 @@ static void status_locked(struct player *p, struct audiod_status *st) {
 	st->output = (uint8_t)p->output;
 	st->volume = (uint8_t)p->level;
 	st->call_volume = (uint8_t)p->call_level;
+	st->call_levels = (uint8_t)call_levels(p);
 	st->eq = (uint8_t)p->eq_preset;
 	st->format = p->pi.format;
 	st->channels = p->pi.channels;

@@ -45,7 +45,7 @@ KEY_SIZE = 16
 # What FW89's image serves, per image group (platform/power/bootsvc.c, its placement in
 # os/nuttx/boards/pmb887x/scripts/ld.script): the header addresses and the EELITE regions the hook
 # searches. Every flash image has the header at 0xA0080100, the SGOLD2 ones also at 0xA008FE00.
-# Keep in step with bootsvc.c.
+# Keep in step with bootsvc.c and, for the SGOLD phones, os/start/start.S.
 SGOLD2_HOOK = {'headers': (0xA0080100, 0xA008FE00),
                'eelite': ((0xA0040000, 0x40000), (0xA0040000, 0x20000))}
 FW89_HOOK = {

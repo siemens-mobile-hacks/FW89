@@ -19,7 +19,7 @@ from sgold_shell import default_apps, Console, EMU, FAULT, ROOT, WINDOW_S, monit
 import stock_light  # noqa: E402  (on the path through sgold_shell)
 
 sys.path.insert(0, str(ROOT))
-from tools.sgold import audio  # noqa: E402
+from tools.sgold import audio, contract  # noqa: E402
 from tools.sgold.flasher import prepare  # noqa: E402
 from tools.sgold.layout_plan import MAX_RANGES, PARTS, SECTOR, blocks  # noqa: E402
 from tools.fw89 import build_mksieffs  # noqa: E402
@@ -32,18 +32,18 @@ SCREENS = {
     'home': '1751ce1e3121be999d756279454e642f7408d7ac1aa9a7c30c0851dd4cb109a5',
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '9e216969a3f837ebed909aef4bf1abaec08d9dbb2ad94b05099bd9a884411da9',
+    'files': '6fdfb5ffede94d928a2e8118fee816032078805e581b772fd281617acfb6e9e1',
     'apps': '6a6d542652d366d49f02d6fd6179756a730d3712d678ba8c471e39cbf7843487',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
-    'settings': '78586e1d85a5ec93325498cfbc81d948c32c12833edb678860b6cc7890aee58c',
+    'settings': '57764912f0db399cb9c414e075530ebed9e1d8bc4d15052e36f4c83da342ca87',
     'stock': '9ed7f80a62ffc1cf5ccb0ec3db2f68185cded1d6a02228f1af05d48b4b302620',
-    'picture': 'b2ce74e148ea1a499cce6bcc507cc8dd2f06dde0efbff084d4a7b45bc1cea732',
-    'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
-    'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
+    'picture': '327d7d47fdb7d70d0f792b0c92d7765a5a79e3b317c5f79b76d7937dea0bd16f',
+    'fullscreen': '3778d133921e98927fbcc6b721d13f209e90614e68b293a2319cc26838d8cd54',
+    'options': '2867a43c54e78b231966149366bb634e47940537bfbec9a30179ec89759923d2',
     'archive': 'a659f0916b4e1e38c7010edd1161107368696a7fd4f9ac9f4c2944b6e4d0cbfa',
     'midlet': '600b3e7152e42feef7faa3fad8ac1485899ec81b7be557f81a2ef011973e911a',
     'dial': '3d20da6b05a711c9b1640641f29c280930e752d3640f752bffe9d652bc4b386e',
-    'end-menu': '76b51a699b0b770f2ff10ec145ba9b217babc2ca08a4ce66648d3f218797e269',
+    'end-menu': '336840e6dd937e04b24ac0b1362de2df5a59019a6c1167d5173f8ea7028c6818',
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
@@ -53,7 +53,7 @@ RAM_SCREENS = {
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
     'home': 'd2bc7567973609e6492bffb21c11f3c3794f81fdaea7380a41f266cdf68b75a2',
     'menu': '88383422d6168d7aa7635c34cab4964424ee76665222f8d02dbeeec5c95b9554',
-    'settings': 'e6c5d4ed2cb0ea67a1512db29176fc33a7f4f0bdd0e895bef68710e13955fa53',
+    'settings': 'fd34aae8c0676232d6094a66b1eecb2b8d7104ebe8d3e5035ca3fc68a68bd0b7',
 }
 # The launcher's slots (ui/appmgr/appmgr.c grid, menu_key): 7 Apps, 8 Music, 0 Files, # Settings.
 KEYS = {'terminal': 'kp_multiply up up up kp_enter', 'apps': '7', 'music': '8', 'files': '0',
@@ -235,7 +235,7 @@ def exercise(name, flash, ram=None):
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: powerd 0',
-                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
+                       'sgold: DSP mask 0602 accepted 20 records, branch 0020, stream 63b53f6e', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
         # The test's explicit 3900 mV through this phone's EELITE calibration, above the low
@@ -261,7 +261,7 @@ def exercise(name, flash, ram=None):
             screen('menu')
             press('kp_divide')  # # opens the grid's last slot, Settings
             screen('settings')
-            press('down', 4)  # Processor
+            press('down', 6)  # Processor
             press('kp_enter')
             press('up')
             press('kp_enter')  # 208 MHz, no confirmation; saved, so Files shows less free
@@ -308,7 +308,7 @@ def exercise(name, flash, ram=None):
             screen('home')
         press('f4')
         if not ram:
-            screen('end-menu')  # neither Restart nor GSM
+            screen('end-menu')  # Restart, no GSM
         if ram:
             screen('home')
             wait(con, 'light: off 07=09', len(con.text()), timeout=60)
@@ -422,9 +422,8 @@ def reject_bad_stream(name, base, image, tmp):
     start = edited.index(audio.MARKER) + len(audio.MARKER)
     _, lo, hi, _ = audio.PARTS[0]
     edited[start + hi - lo + 7] ^= 1
-    edited[0x64:0x84] = bytes(32)
-    edited[0x64:0x84] = hashlib.sha256(edited).digest()
-    image = bytes(edited)
+    body = contract.BODY - contract.START
+    image = bytes(edited[:body]) + contract.seal(edited[body:-contract.TAIL])
     flash = tmp / 'unsupported.bin'
     package('s66', base, image, flash)
     con = Console(name)

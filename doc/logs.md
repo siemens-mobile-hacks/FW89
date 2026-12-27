@@ -13,6 +13,7 @@ Everything is under `/data/fw89var/logs` (`PLATFORM_LOG_DIR`, `platform/logs.h`)
 | `crash-<n>.log` | one report of a crash or a hang, 10 to 30 KiB | the last 4 |
 | `exit.sav`, `exit-old.sav` | EXIT's records while it is rewritten; those a cut kept from going back (below) | – |
 | `powerd-charge.log`, `powerd-charge.old.log` | the charging log | 2 × 64 KiB |
+| `sim-<date>-<time>.txt` | Developer → SIM card, saved by the user; the card's numbers whole only if chosen | until deleted |
 | `off` | the switch: while it exists, the system and charging logs aren't written | – |
 
 Release and debug images log the same way; a release image prints less, so it logs less. The folder
@@ -173,8 +174,13 @@ The format is read and written by **siesexit** (`third_party/siesexit`), the pol
   write and sets it again ([D38](decisions.md)). A flash it doesn't know gets no crash log, and each
   start says `logs: EXIT: no crash log on this flash`.
 - **At the next start** the `logs` thread copies each unread crash to `crash-<n>.log` and marks it
-  read. On SGOLD2 it also adds a turn-off record with the PMIC's reason. It doesn't wait for a `/data`
-  that can't be mounted.
+  read. It doesn't wait for a `/data` that can't be mounted.
+- **A turn-off gets a record only when it was a fault** (`exitlog_turnoff_fault()`): the PMIC's
+  watchdog, a regulator's undervoltage or an overvoltage, or a run whose mark says that it wasn't
+  switching off when POWEROFF came. A switch-off as asked, an empty battery and one taken out leave
+  none, unlike in the stock, and neither does the turn-off after a crash that was copied. `dmesg.log` has
+  every reason. A start after a restart records none either, as in the stock: the PMIC ran on, and its
+  register still has the turn-off before it ([hw/watchdog.md](hw/watchdog.md) fact 35).
 - **Then it rewrites the region if it is damaged or filling up.** Damaged is what a stock crash would
   erase the region for: a written byte behind the last record, a broken header, a status byte outside the
   accepted set; the records in front of the damage stay. Filling up is less room than one and a half of
@@ -205,7 +211,7 @@ crash: report written to EXIT, seq <n>, <n> bytes in <us> us (…)[, cut], stopp
 crash: report not written to EXIT: <why>
 crash: the rest not written to EXIT: <why>
 logs: crash report /data/fw89var/logs/crash-<n>.log from EXIT seq <n>: <FILE> pc <pc> <ExitString>
-logs: EXIT <n> crash(es) copied, turn-off seq …, firmware info …, <way>, … bytes free
+logs: EXIT <n> crash(es) copied, turn-off <reason> recorded|not recorded|not recorded after a restart (<n>), firmware info …, <way>, … bytes free
 logs: EXIT damaged (flags 0x<siesexit's SIESEXIT_F_*>)
 logs: EXIT: the power went while it was rewritten, its records are back (1)
 logs: EXIT: <n> crash(es) not copied to /data, <n> dropped for room
@@ -215,11 +221,9 @@ logs: EXIT not compacted: <error> (flash: …)
 `<way>` is `compacted` (with `exit.sav`), `compacted from RAM`, `not compacted without its file yet` (the
 longest report still fits), `not compacted` (no need) or `compaction failed` (the flash).
 
-**Crash sound.** At the end of a panic an SGOLD2 flash image plays two clicks 150 ms apart on the
-PMIC's key-click generator, a tone of its own so that it can be told from the stock's
-([hw/pmic.md](hw/pmic.md#crash-sound), `hal/src/pmic/pmic_crash_beep.c`). `fw89 crash-beep` plays it
-without a crash. RAM boots don't: it writes a PMIC value the stock never writes
-([D38](decisions.md)). How it sounds on a phone isn't recorded.
+**Crash sound.** After a fatal panic an SGOLD2 flash image plays the nine-note Moscow Metro
+turnstile melody on the [PMIC ringer](hw/pmic.md#crash-sound). `fw89 crash-beep` previews the
+sound without a crash. RAM boots skip it.
 
 ## Why did the phone go off?
 
@@ -231,9 +235,9 @@ without a crash. RAM boots don't: it writes a PMIC value the stock never writes
 3. Without one, look at the last lines before that start. A `wdt:` line names the thread that hung.
 4. If the log just ends (`logs: the last run ended without a switch-off`), the CPU stopped, or the
    battery's contact opened. The end of the log is up to 30 s before the end of the session.
-5. Developer → Exit log shows the records on the phone, the newest 100: FW89's and the stock's. A
-   turn-off's record is written at the start after it and has that start's time. RAM boots don't
-   have the page's data.
+5. Developer → Exit log shows the records on the phone, the newest 100: FW89's and the stock's, without
+   the stock's ordinary turn-offs. A turn-off's record is written at the start after it and has that
+   start's time. RAM boots don't have the page's data.
 6. For a phone that can't start, read EXIT from a flash dump:
    `third_party/siesexit/build/siesexit-dump <flash.bin> <EXIT address> a|c --kind 0x89`
    (`a` for the EL71, E71 and S68, `c` for the S75).
@@ -258,13 +262,16 @@ battery was out.
   "pending" answers were taken for protocol errors; that is the likely cause, not a proven one. The
   line now names the check that failed.
 - What bit 3 of TURNOFF_REASON records on the S75.
-- SGOLD phones have no turn-off record and no crash sound ([sgold-parity.md](sgold-parity.md)).
+- What TURNOFF_REASON says on a real SGOLD phone, and whether it keeps the value over a restart there:
+  the `pmic:` line and `powerd: reset status` of a tester's log tell.
 - To test on a phone: a crash during a call or while registering. `crash: stopped radio=1` must come
   first, and the phone must not warm up or disturb a speaker nearby while it stands still.
 - To test on a phone: a crash on the idle screen with a SIM in, its clock stopped. The line must say
   `sim=1`, and the SIM must work after the next start.
 
 ## To test on a phone
+
+Developer → Crash now crashes the phone from the menu.
 
 - `fw89 hang loop` and `fw89 hang masked` (debug image, serial console): the phone goes off within
   about 15 s; after the next start Developer → Restarts and crashes shows the report with
@@ -273,16 +280,19 @@ battery was out.
 - `fw89 hang sleep`, then take the cable off with GSM and the light off: the phone stops in its next
   deep sleep. After the next start Exit log's newest entry has to say `before it: in deep sleep … the
   PLL did not lock`: then the register does keep the mark over the PMIC's cut.
+- `fw89 hang off`: the phone goes off about 3 s after `power: off`, by the PMIC's watchdog, and the next
+  start records that turn-off as a fault.
 - How long a report takes on the real flash: `in <us> us` of the `crash:` line, or the difference
   between its time and the last line's.
 
 ## Tests
 
-`test/emu/hang_test.py` (`hang` and `hang-spansion` in `scripts/check.sh`, each in four parts that run
+`test/emu/hang_test.py` (`hang` and `hang-spansion` in `scripts/check.sh`, each in five parts that run
 side by side): every way `fw89 hang` knows to hang or crash the phone, and a stack overflow. After the
 next start each report must name the kind and the thread, lead to the function that was made to fail,
 hold the log's last line and have a whole report's size; Exit log must show it, and no older record may
-be gone. For a deep sleep that doesn't end it is the mark. The command is in debug images only, and
+be gone. For a deep sleep that doesn't end it is the mark, and for a switch-off that hangs in its last steps that
+the PMIC ends it with no request and no mark of a switch-off as asked. The command is in debug images only, and
 `tools/fw89.py` refuses a release image that holds it. `test_exitlog` starts a phone 200 times that
 crashes at every start: no erase in the crash, a compaction every seventh start, each report whole.
 With `/data` full, read-only or missing, `exit.sav` unreadable or little memory, a full and a damaged
@@ -291,6 +301,7 @@ It also cuts the power during a start with a full region and with each kind of d
 erase and along the write-back, then again in the next start or with a crash before it: every crash
 must still be there with its report.
 
+`test/emu/crash_now_test.py` (Developer → Crash now, the sound, the exit log after it),
 `test/emu/logs_test.py` (crash, stop, reports after a power cycle, a full and a damaged region, a full one without `/data`; `--spansion`: the S75 with a
 Spansion flash, its sectors protected), `test/emu/logging_test.py` (the switch), `test/host` `test_logring` and
 `test_exitlog`, `flashmap.cfi_amd_installed` (the crash writer on a model of the Spansion flash), and siesexit's own `make test` (a power cut at every program and erase).

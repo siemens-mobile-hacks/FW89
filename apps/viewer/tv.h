@@ -109,3 +109,6 @@ unsigned tv_hex_cells(const struct tv_hex *h);
    16 + 2 bytes. */
 void tv_hex_row(const struct tv_hex *h, uint64_t off, const uint8_t *p, size_t n, char *offs,
         char *hex, char *chars);
+
+/* Up to four bytes, zero when the character cannot be represented. */
+size_t tv_encode(enum tv_enc enc,uint32_t cp,uint8_t *out);

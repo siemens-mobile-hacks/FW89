@@ -94,7 +94,7 @@ def main():
             if b'input: END held at start' in phone.log.read_bytes():
                 phone.wait(re.compile(rb'input: END released'), 0, 60)
             command('test-cfg trace=1 hold=1 lang=en theme=dark')
-            key('center', '0', 'down', 'center', 'center')
+            key('center', '0', 'up', 'center', 'center')
             check(phone.path == 'music/now-playing', f'the player is open: {phone.path}')
             # 28 pixels a second, with a pause of 1.2 s at each end.
             lit = frames(phone)

@@ -74,10 +74,10 @@ class S66Shell(Base):
         self.assertEqual(table.count('.panel = FW89_PANEL_S6B33B2'), 1)
         self.assertEqual(table.count('.eefull = 0xa0220000'), 10)
         self.assertEqual(table.count('.eefull = 0xa1fc0000'), 6)
-        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
-        # The CX75, M75 and CF75 have the stock's camera and play keys there (R65_SIDE_KEYS).
-        self.assertEqual(table.count('[FW89_ROLE_CAMERA]'), 3)
-        self.assertEqual(table.count('[FW89_ROLE_PLAY_PAUSE]'), 3)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP] = FW89_KEY_'), 8)
+        # The CX75, M75 and CF75: the volume keys with their stock's codes (R65_SIDE_KEYS).
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP] = FW89_KEY_CAMERA'), 3)
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_DOWN] = FW89_KEY_PLAY_PAUSE'), 3)
         self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 16)
         for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65', 'c65',
                      'c72', 'cf75', 'sl65', 'sp65', 'c6v'):
@@ -90,16 +90,25 @@ class S66Shell(Base):
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
         self.assertRegex(header, r'FW89_IMAGE_BOARDS +16')
-        for name in ('s66', 's65', 'sp65'):
-            self.assertIn(f'.name = "{name}"', table)
+        for name in ('s66', 's65', 'sp65', 'cx75', 'm75'):
+            self.assertIn(f'.card_bridge = &{name}_card_bridge', table)
         self.assertEqual(table.count('.phone = FW89_PHONE_'), 16)
         self.assertRegex(header, r'FW89_SGOLD_MAPS +5')
         self.assertIn('{"FFS", 2, 2048, {{0xa1600000u, 0xa1d00000u}, {0xa2020000u, 0xa4000000u}}}', table)
-        self.assertEqual(table.count('.has_card = true'), 3)
-        self.assertEqual(table.count('.card_mmc_only = true'), 3)
+        self.assertEqual(table.count('.has_card = true'), 5)
+        self.assertEqual(table.count('.card_mmc_only = true'), 5)
         self.assertIn('CONFIG_FW89_HAVE_CARD=y', (self.dir / 'defconfig.fragment').read_text())
         boardgen.r65_files(self.dir, shell=True)
         self.assertNotIn('.has_card = true', (self.dir / 'board.c').read_text())
+
+    def test_sliders(self):
+        # doc/hw/sl65-slider.md facts 2-8. The SK65's switches are its turning keyboard's.
+        boardgen.r65_files(self.dir, shell=True)
+        table = (self.dir / 'board.c').read_text()
+        self.assertIn('sl65_slider[] = {18, 6};', table)
+        self.assertEqual(table.count('.slider = true'), 1)
+        self.assertRegex(table, r'sl65_slider, \.slider_gpios = 2, \.slider = true,')
+        self.assertEqual(table.count('.slider_debounce_ms'), table.count('sk65_slider, .slider_gpios'))
 
     def test_sk65_layouts(self):
         board = boardgen.r65_board('sk65')
@@ -235,8 +244,11 @@ class Overlay(Base):
                 self.refused(message, board, *edits)
 
     def test_roles(self):
-        self.refused('key role "keys.app_switcher" is missing', 'el71',
-                     (r'^app_switcher = .*\n', ''))
+        self.refused('key role "keys.volume_up" is missing', 'el71', (r'^volume_up = .*\n', ''))
+        self.refused("key_names.music = 'gramophone' is unknown", 'el71',
+                     (r'^music = "voice_memo"', 'music = "gramophone"'))
+        self.refused('key_names.music: the board has no such key role', 's68',
+                     (r'^\[key_names\]\n', '[key_names]\nmusic = "music"\n'))
         self.refused('keys.app_switcher = "OPERATOR": the board has no such key', 'el71',
                      (r'^app_switcher = "BROWSER"', 'app_switcher = "OPERATOR"'))
         self.refused('keys.app_switcher = "PTT": the board has no such key', 's75',
@@ -337,10 +349,10 @@ class Cli(Base):
         return status, out.getvalue(), err.getvalue()
 
     def test_error_exit(self):
-        boards = self.overlay('el71', (r'^app_switcher = .*\n', ''))
+        boards = self.overlay('el71', (r'^volume_up = .*\n', ''))
         status, _, err = self.run_main('--board', 'test', '--boards', str(boards), '--check')
         self.assertEqual(status, 1)
-        self.assertRegex(err, r'^boardgen: error: .*test\.toml: key role "keys\.app_switcher" '
+        self.assertRegex(err, r'^boardgen: error: .*test\.toml: key role "keys\.volume_up" '
                               r'is missing\n$')
 
     def test_check_writes_nothing(self):

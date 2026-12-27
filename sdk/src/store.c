@@ -998,10 +998,11 @@ static int fs_lookup(const char *path, struct appfs_entry *out) {
 }
 
 /* A made file's bytes (platform/appfs.h): the store is held for one piece at a time, and the
- * file is made again (it must come out the same size) when its records have moved meanwhile. A
- * .pkg89's CRCs are summed first, a part at a time. */
+ * file is made again (it must come out the same size) when its records have moved meanwhile. */
 static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint32_t len) {
 	struct made *d = *state;
+	if (len > 16384)
+		len = 16384;
 	if (!d && !(d = *state = calloc(1, sizeof(*d))))
 		return -ENOMEM;
 	for (;;) {
@@ -1025,14 +1026,14 @@ static int fs_read(const char *path, void **state, uint32_t off, void *buf, uint
 				return -EIO;
 			}
 		}
-		int more = pkg ? appstore_pkg_sum(s, &d->u.p, 32 * 1024) : 0;
+		int more = pkg ? appstore_pkg_sum(s, &d->u.p, off, 32 * 1024) : 0;
 		if (more > 0) {
 			unlock();
 			continue;
 		}
 		uint32_t n = more < 0 ? 0
-		           : pkg      ? appstore_pkg_read(s, &d->u.p, off, buf, len < 16384 ? len : 16384)
-		                      : appstore_elf_read(s, &d->u.e, off, buf, len < 16384 ? len : 16384);
+		           : pkg      ? appstore_pkg_read(s, &d->u.p, off, buf, len)
+		                      : appstore_elf_read(s, &d->u.e, off, buf, len);
 		unlock();
 		return more < 0 ? -EIO : (int)n;
 	}
@@ -1509,6 +1510,21 @@ static bool module_hidden(const struct appstore_module *m) {
 	return m->kind == FW89_MODULE_UI && appstore_manifest(m, "hidden", 0);
 }
 
+/* A library that the firmware itself opens: a pinned one, or one of the codecs package, which audiod
+ * opens by name (services/audiod: decoder/src/dec_library.c, encoder/src/library.c). */
+static bool module_system(const struct appstore_module *m) {
+	static const char *const audio[] = {"codecs", "flacdec", "aacdec", "mp3dec", "aacenc"};
+	if (m->kind != FW89_MODULE_LIBRARY)
+		return false;
+	for (unsigned i = 0; i < sizeof(audio) / sizeof(audio[0]); i++)
+		if (!strcmp(m->name, audio[i]))
+			return true;
+	for (unsigned i = 0; i < g_npins; i++)
+		if (!strcmp(m->name, g_pins[i].p->library))
+			return true;
+	return false;
+}
+
 int fw89_store_item(int index, struct fw89_store_item *out) {
 	if (!enter())
 		return -ENOENT;
@@ -1524,6 +1540,7 @@ int fw89_store_item(int index, struct fw89_store_item *out) {
 		        .state = m->state,
 		        .icon = module_icon(m),
 		        .hidden = module_hidden(m),
+		        .system = module_system(m),
 		        .size = m->size,
 		        .code_size = m->code_size,
 		        .hot_size = m->hot_size,
@@ -1600,6 +1617,21 @@ int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char
 	}
 	unlock();
 	return ret;
+}
+
+int fw89_store_library(int index, unsigned k, char *name, size_t len) {
+	if (!enter())
+		return 0;
+	const struct appstore_module *m = any() && index >= 0 ? any_at((unsigned)index) : NULL;
+	const char *r = NULL;
+	for (unsigned pass = 0; m && !r && pass < 2; pass++)
+		for (unsigned i = 0; (r = appstore_manifest(m, pass ? "uses" : "requires", i)) != NULL; i++)
+			if (k-- == 0)
+				break;
+	if (r)
+		snprintf(name, len, "%.*s", (int)strcspn(r, ">"), r);
+	unlock();
+	return r != NULL;
 }
 
 void fw89_store_space(uint32_t *free_bytes, uint32_t *total) {
@@ -3407,6 +3439,14 @@ int fw89_store_title(const char *what, char *out, size_t len) {
 	(void)out;
 	(void)len;
 	return -ENOENT;
+}
+
+int fw89_store_library(int index, unsigned k, char *name, size_t len) {
+	(void)index;
+	(void)k;
+	(void)name;
+	(void)len;
+	return 0;
 }
 
 int fw89_store_requires(int index, unsigned k, char *provider, size_t plen, char *min,

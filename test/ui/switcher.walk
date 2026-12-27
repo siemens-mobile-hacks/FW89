@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: MIT
+#
+# The switcher's two looks and its keys (doc/ui/README.md, "Running apps and the switcher"). Host only
+# (ctest ui.switcher.<board>; shots goldens/<board>/switcher-NAME.png); Music and
+# Files are test/host/ui/softkey_apps.c's stand-ins.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=playing charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+ui model place 1 app:alarm
+ui model place 2 app:contacts
+ui model place 3 app:music
+ui model place 4 app:settings
+key soft_right               # the test's own app, which the commands opened
+expect home
+key app_switcher
+expect switcher
+shot empty
+key soft_right
+expect home
+
+# Browser, Market, Music, then Developer in front.
+key center
+key 2
+expect alarm/alarm
+key end
+key center
+key 3
+expect contacts/contacts
+key end
+key center
+key 4
+expect music/probe
+key end
+key center
+key 5
+expect settings/settings
+key center
+expect settings/sound
+look cards
+key app_switcher
+expect switcher
+shot cards                    # on the one used before: the idle screen
+key 3
+shot cards-digit              # Music, which plays
+key 5
+shot cards-last
+key 9                         # no such card
+expect switcher
+key 1
+key soft_right
+expect settings/sound
+look list
+key app_switcher
+expect switcher
+shot list
+key 3
+shot list-digit
+key 5
+shot list-last
+
+# #, held: a question that names the others; Cancel and END held leave them.
+key 3
+key hash:long
+expect switcher+dialog
+shot others
+key soft_right
+expect switcher
+key hash:long
+key end:long
+expect switcher
+key 2                         # from the idle screen: all of them
+key hash:long
+expect switcher+dialog
+shot others-all
+key soft_right
+cfg lang=ru
+expect switcher
+shot list-ru
+key hash:long
+expect switcher+dialog
+shot others-ru
+key soft_right
+look cards
+key right
+key left
+shot cards-ru
+key 3
+key hash:long
+key soft_left
+expect switcher
+shot others-closed
+cfg lang=en
+
+# The one that is left is the one in focus; # closes it too, and the idle screen's never closes.
+key center
+expect music/probe
+key app_switcher
+key hash
+expect switcher
+shot idle-card
+key right
+key hash
+shot empty-again
+key soft_right
+expect home
+
+# The key twice: between the last two, the idle screen being one of them.
+key center
+key 2
+key app_switcher
+key app_switcher
+expect home
+key app_switcher
+key app_switcher
+expect alarm/alarm
+key end
+key center
+key 3
+key app_switcher
+key app_switcher
+expect home
+key app_switcher
+key app_switcher
+expect contacts/contacts
+
+# END: the idle screen; held, back to where the switcher was opened.
+key app_switcher
+key end
+expect home
+key app_switcher
+key end:long
+expect home
+key app_switcher
+key soft_left
+expect home
+
+# * saves the screen below and closes the switcher.
+key app_switcher
+key star
+await home+error             # nothing to save it on here

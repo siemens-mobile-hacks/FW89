@@ -17,7 +17,7 @@ struct member {
 
 enum archive_action {
 	ARCHIVE_LIST,
-	ARCHIVE_PACK,   /* path into path.zip */
+	ARCHIVE_PACK,   /* path into path.zip, or several entries (fw89_archive_zip) */
 	ARCHIVE_EXTRACT /* entry index, or -1 for all, into a new folder in at */
 };
 

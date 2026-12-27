@@ -76,6 +76,10 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 int hal_mmci_write(
         unsigned int index, uint32_t arg, const void *buf, unsigned int blocks, uint32_t *r1);
 
+/* PMB8875 only: what the SGOLD stocks do to the controller after any failed transfer
+ * (doc/hw/sgold-s66-card.md fact 57), before anything else is sent. */
+void hal_mmci_give_up(void);
+
 /* MMC_CD's level, true = high. Only valid while the card is powered on some boards. */
 bool hal_mmci_cd_level(void);
 

@@ -366,6 +366,27 @@ public final class DisplayTest {
 	/* A callback that shows a canvas and paints it before it returns. */
 	private static void early() throws Exception {
 		fresh();
+		final Screened first = new Screened("first");
+		d.setCurrent(first);
+		check("startApp can poll its first screen", first.isShown() && log.isEmpty(), log.toString());
+		final boolean[] visible = new boolean[1];
+		join(start(new Runnable() {
+			public void run() {
+				visible[0] = first.isShown();
+			}
+		}), 3000);
+		check("another thread waits for showNotify", !visible[0], "");
+		d.front(false);
+		check("no pending screen when covered", !first.isShown(), "");
+		d.front(true);
+		d.runWork();
+		check("one first notification", log.toString().equals("[show first, paint first " +
+		        full() + "]"), log.toString());
+		Screened next = new Screened("next");
+		d.setCurrent(next);
+		check("only one visible screen during a switch", first.isShown() && !next.isShown(), "");
+
+		fresh();
 		Screened a = new Screened("a"), b = new Screened("b");
 		a.setFullScreenMode(true);
 		d.setCurrent(a);

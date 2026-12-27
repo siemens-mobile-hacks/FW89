@@ -119,6 +119,9 @@ def main():
                             ('5 8000 /card/narrow.wav', 75), ('4 stall', 60)):
             mic(a.name, what, limit)
         plain = len(log.read_text(errors='replace'))
+        # Or a headset takes the console's lines (doc/hw/accessory.md fact 14).
+        uidemo.emu_ok('serial', a.name, '--send', r'fw89 audio keep-uart\r', '--expect',
+                      'audio: keep-uart', '--timeout', 15)
         accessory(a.name, 'headset-stereo')
         for _ in range(3):  # the console's own characters disturb the headset's lines
             uidemo.emu_ok('serial', a.name, '--send', 'fw89 audio status\r', '--expect',

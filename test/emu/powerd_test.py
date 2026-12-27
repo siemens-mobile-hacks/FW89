@@ -20,7 +20,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
        ("ui: key woke the screen", no unlock hint); the next key shows the unlock hint.
        Screenshot: locked. Unlocked and in the menu, powerd's next keypad lock leaves the UI
        unlocked: the automatic lock is only for the idle screen.
-       Wake: at brightness 1 (the owner's S75, 2026-12-11) END held on the idle screen turns the
+       Wake: at brightness 1 (the owner's S75, 2026-12-11) locking the keypad turns the
        screen off and a key lights it at level 1: LIGHT_ENABLE, LIGHT_PWM1 and LIGHT_CONTROL in
        the trace are those of the lit screen before (on the S75 without a W2182 the boost stays
        refused, D46, so only the level, and the dimmed screen goes off without fading). "fw89 backlight-stress 5000": no backlight write fails
@@ -47,7 +47,7 @@ tools/emu/emu.py's BATTERY_MV, above every board's low alert. Three instances ru
 Screenshots go to tmp/powerd-shots/<board>-*.png (not goldens: the emulator draws the frame
 buffer whatever the backlight). Instances are stopped at the end.
 
-  test/emu/powerd_test.py --board el71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
+  test/emu/powerd_test.py --board el71|e71|s75|s68 [--name PREFIX] [--no-build] [--shots DIR]
 """
 import argparse
 import os
@@ -133,6 +133,7 @@ class Phone:
         self.dir = ROOT / 'build/run' / name
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
         self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys['hash'] = QEMU_KEYS['HASH']
 
     def log(self):
         p = self.dir / 'serial.log'
@@ -206,9 +207,9 @@ def expect(phone, pattern, start, failures, what, timeout=30):
     return m
 
 
-def boot(phone, flash, failures):
+def boot(phone, flash, failures, *options):
     run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
-               '--serial', '--trace-io', 'PMIC', '--trace-time'])
+               '--serial', '--trace-io', 'PMIC', '--trace-time', *options])
     if not phone.wait(rb'fw89_main: ui -?\d+' + NL, 0, 120):
         failures.append('FW89 did not start')
         return False
@@ -373,6 +374,9 @@ def check_wake(phone, failures):
     if not expect(phone, rb'powerd: screen on level=1', start, failures, 'wake: not at level 1'):
         return
     start = len(phone.log())
+    if 'app_switcher' not in phone.keys:  # END opens the switcher first
+        phone.key('end', 120)
+        expect(phone, rb'ui: shown switcher', start, failures, 'wake: END opened no switcher', 10)
     phone.key('end', 120)
     expect(phone, rb'ui: shown home', start, failures, 'wake: END did not go home', 10)
     # The emulator writes trace.log behind the serial output.
@@ -380,9 +384,9 @@ def check_wake(phone, failures):
     t_lit = writes[-1][0] if writes else 0
     lit = light_state(writes)
     start = len(phone.log())
-    phone.key('end', LONG_MS)
+    phone.key('hash', LONG_MS)
     if not expect(phone, rb'powerd: screen off level=0', start, failures,
-                  'wake: held END did not turn the screen off', 10):
+                  'wake: locking the keypad did not turn the screen off', 10):
         return
     writes = trace_until(phone, lambda w: any(
         t > t_lit and reg == LIGHT_PWM1 and v == 0 for t, reg, v in w))
@@ -401,6 +405,7 @@ def check_wake(phone, failures):
         failures.append(f'wake: light registers {after} after off and a key, lit {lit}')
     if b'powerd: backlight level' in phone.log()[start:]:
         failures.append('wake: a backlight write failed')
+    phone.key('hash', LONG_MS)
 
     text = phone.command('backlight-stress 5000', rb'backlight-stress: [^\r\n]*' + NL, 120)
     line = re.search(r'backlight-stress: [^\r\n]*', text or '')
@@ -669,12 +674,12 @@ def check_removed_at_boot(phone, flash, failures):
 
 
 def check_restart_normal(phone, failures):
-    """Restart in the END menu with the charger in (after the switch-on from charge-only mode): normal
+    """Restart in the Phone menu with the charger in (after the switch-on from charge-only mode): normal
     mode again, though the start reason is the charger's. The next reset gives charge-only mode
     (check_charger_removed): the mark works once."""
     start = len(phone.log())
-    phone.key('end', 120)
-    if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no END menu', 20):
+    phone.key('end' if 'app_switcher' in phone.keys else 'soft_right', 120)
+    if not expect(phone, rb'ui: shown home\+sheet', start, failures, 'restart: no Phone menu', 20):
         return
     phone.key('down', 120)
     phone.key('center', 120)
@@ -709,7 +714,6 @@ def check_charger_removed(phone, failures):
                           (rb'powerd: sync', 'no sync')):
         if not expect(phone, pattern, start, failures, f'removed: {what}', 20):
             return
-    # switch_off() doesn't drain the console, so "power: off" may be cut: check the PMIC itself.
     deadline = emu.PhoneDeadline(phone.name, 5)
     while not any(reg == PMIC_POWER and val & POWEROFF for _, reg, val in phone.pmic_writes()):
         if deadline.expired():
@@ -720,7 +724,7 @@ def check_charger_removed(phone, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: powerd-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

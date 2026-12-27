@@ -865,7 +865,8 @@ static void test_sequences(void) {
 	hal_mmci_power_off(false);
 	same_as_stock("sleep", 0, false);
 
-	/* After a failure the stock gives up; FW89 stops the card and tries again. */
+	/* After a failure the stock ends the operation, looks for the card and gives up; FW89 then stops
+	 * the card and tries again. */
 	CHECK_INT(sd_probe(), 0);
 	br.mute = true;
 	transfer_as_stock("read-mute", false, 1, true);

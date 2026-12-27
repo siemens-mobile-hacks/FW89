@@ -254,7 +254,7 @@ struct policy {
 	uint32_t last_key;
 	uint8_t screen;    /* enum powerd_screen_state */
 	uint8_t dim_pwm;   /* remaining PWM counts while dim */
-	bool fade_blocked; /* dim write refused or retries exhausted */
+	bool fade_blocked; /* write refused or retries exhausted: no fade, and a key tries again */
 	bool lock_sent;
 	bool off_due; /* the screen goes off at off_at (policy_screen_off_at) */
 	uint32_t off_at;
@@ -360,6 +360,7 @@ int policy_start_mode(enum power_start reason, bool charger, int mv, int start_m
    off empty and start again for the snooze. */
 int policy_start_min(enum power_start reason, int start_min_mv, int empty_mv);
 
+const char *policy_mode_name(int mode); /* below 0: "off" */
 const char *policy_screen_name(unsigned int state);
 const char *policy_alert_name(unsigned int alert);
 
@@ -399,16 +400,60 @@ const char *policy_alert_name(unsigned int alert);
 #define CHARGE_PULSE_BASE_MS  10000u  /* ... then off for (this / duty - 100) ms in whole ticks */
 #define CHARGE_PULSE_ROW_MS   100     /* the row's pulse length, P+0x40 (fact 55) */
 #define CHARGE_OS_TICK_US     4615    /* the stock's OS tick, 60/13 ms, as the stock rounds it */
+/*
+ * The steady path (D208, doc/powerd.md "The steady path"; the EL71 form): the end of every charge,
+ * where the stock stays on its pulses of the PMIC's own current, whose peak reaches the in-pulse
+ * limit long before the battery is full. A programmed current without pulses, by the stock's rule
+ * for a USB supply (fact 37's stepped path with class 2's 400 and 100 mA): code 4, above
+ * CHARGE_OFF_MV one step less, off from code 2.
+ */
+#define CHARGE_STEADY_MA       400
+#define CHARGE_STEADY_STEP_MA  100
+#define CHARGE_STEADY_LOW_MA   200  /* code 2, 150 mA: the last step, and the probe's first */
+#define CHARGE_STEADY_START_MV 3900 /* a start with the battery at or above this has no pulses */
+/*
+ * The probe, a check for each L, before every steady stretch: no current and code 2, twice; then,
+ * once a plug-in, code 4. The phone's own load only lowers L, by up to 400 mA times the resistance,
+ * so the highest of the readings count, and "not limited" needs every comparison of neighbours to
+ * say so, over CHARGE_PROBE_MOST rounds.
+ * - Code 2 lifts L by CHARGE_PROBE_BIG_MV (1.1 ohm at 150 mA, 0.26 ohm at the PMIC's own 650 mA) or
+ *   more: not limited; above CHARGE_PEAK_MV at once.
+ * - Code 4 would lift L over CHARGE_PEAK_MV by the resistance found: code 2 stays, and the probe
+ *   comes again after CHARGE_HOLD_TICKS.
+ * - Code 4 lifts L by less than a quarter of its whole lift (250/400 are due) over code 2's: not
+ *   limited.
+ * After "not limited" the charges to the next plug-in are those without the steady path. A check
+ * whose L passes CHARGE_PEAK_MV with the probe's current on comes at once (charge_early()).
+ */
+#define CHARGE_PROBE_LOW_MA   150 /* what code 2 is */
+#define CHARGE_PROBE_ROUNDS   2
+#define CHARGE_PROBE_MOST     4
+#define CHARGE_PROBE_BIG_MV   170
+#define CHARGE_PROBE_MIN_MV   100 /* code 4's lift: less is a weak charger, nothing to limit */
+#define CHARGE_PROBE_PART     4
+#define CHARGE_HOLD_TICKS     120u
+#define CHARGE_PULSE_LIFT_X10 17 /* a pulse's peak to the current's lasting lift (fact 81) */
+/* An end that isn't worth starting again after: the battery below CHARGE_RESTART_MV within
+   CHARGE_FUTILE_FULL_TICKS checks (30 min) after a charge shorter than CHARGE_FUTILE_TICKS (5 min).
+   The next start waits until it has fallen by CHARGE_FUTILE_DROP_MV more. Not after "not limited".
+ */
+#define CHARGE_FUTILE_TICKS      60u
+#define CHARGE_FUTILE_FULL_TICKS 360u
+#define CHARGE_FUTILE_DROP_MV    80
+/* FW89's own, on the SGOLD forms: with no new AMC cycle for this many checks while cycles are fast,
+   the readings are lost and charging pauses until there is one. */
+#define CHARGE_STALE_CHECKS   2
 /* FW89's own: how old a temperature may be (D98). */
 #define CHARGE_TEMP_MAX_AGE_MS (2u * CHARGE_TICK_MS)
 
 /*
- * The S66's and S65's form (doc/hw/sgold-s66-charging.md): the same measurement, window, start,
+ * The SGOLD forms (doc/hw/sgold-s66-charging.md): the same measurement, window, start,
  * restart, deadline and guard, with its own regulator and pause. Its battery row's words.
  */
 enum charge_form {
 	CHARGE_FORM_EL71,
-	CHARGE_FORM_S66
+	CHARGE_FORM_S66, /* the S66's and C6V's regulator */
+	CHARGE_FORM_S65  /* the S65's, SL65's and CX70's */
 };
 #define CHARGE_S66_ON_MV      3950 /* row +0x1C: stepped/on-off more current below this */
 #define CHARGE_S66_PULSE_L_MV 4200 /* row +0x24: the pulsed duty falls with L above this ... */
@@ -460,7 +505,6 @@ struct amc {
 	struct amc_cycle cur, last;
 	int peak;        /* the highest sample of the cycles since the last amc_take_high(), -1 none */
 	int high;        /* amc_take_high()'s last answer, -1 none yet */
-	uint32_t cycles; /* completed cycles */
 	uint32_t start_ms, period_ms;
 };
 
@@ -481,6 +525,25 @@ int amc_end(struct amc *a, uint32_t now_ms);
    none, or only one of AMC_HIGH_MIN_MV or less, the last H stays. */
 int amc_take_high(struct amc *a);
 
+/*
+ * The sampling's health Q (charging.md facts 42, 83): +1 per cycle with a battery sample, up to
+ * CHARGE_Q_MAX; without one, -1 per AMC_MISSES fast cycles or per slow one. Below CHARGE_Q_MIN,
+ * about 118 s after the last sample, charging pauses. It falls by the time, not by the sampler's
+ * cycles, so that a sampler that stopped is seen too.
+ */
+#define AMC_MISSES 8u
+struct amc_health {
+	uint32_t cycles; /* those with a battery sample */
+	uint32_t period_ms;
+	uint32_t heard_ms; /* the last sample's cycle end, or the last missed one counted since */
+	uint8_t q, pace;   /* pace: missed cycles until the one that lowers q */
+};
+void amc_health_init(struct amc_health *h, uint32_t period_ms, uint32_t now_ms);
+/* Q at now_ms, with the missed cycles until then counted. */
+unsigned amc_health(struct amc_health *h, uint32_t period_ms, uint32_t now_ms);
+/* A cycle with a battery sample ended. */
+void amc_health_cycle(struct amc_health *h, uint32_t now_ms);
+
 /* One check's inputs. */
 struct charge_in {
 	bool temp_ok; /* the board temperature was read for this check */
@@ -488,16 +551,30 @@ struct charge_in {
 	bool busy;    /* a call: the stock's layer-1 state 0x10 (fact 43) in every state of it (D98) */
 	bool channel; /* a dedicated channel is open, for a call or not: the stock's state 0x10 itself */
 	bool radio; /* layer 1 runs: L is the cycle's lowest in-pulse sample, when it has one (D121) */
-	unsigned q; /* the battery sampling's health, 0-100 (fact 42; charge_q) */
+	unsigned q; /* the battery sampling's health, 0-100 (fact 42; amc_health) */
+	uint32_t cycles; /* amc_health.cycles: the same as at the last check, no new reading */
 	struct amc_cycle cycle; /* the last cycle with a battery sample, its high from amc_take_high();
 	                           low < 0: none yet */
 };
 
+/* What the coming check of the probe measures. */
+enum charge_probe_stage {
+	PROBE_NONE,
+	PROBE_REST, /* no current */
+	PROBE_LOW,  /* code 2 */
+	PROBE_TOP,  /* code 4 */
+	PROBE_BACK, /* code 2 again */
+};
+
 struct charge {
 	uint8_t form;            /* enum charge_form, kept across charge_present() */
-	uint16_t pulse_ms;       /* the S66 form's pulse, the row's +0x3C: 100 ms, 102 on the S65 */
-	bool hold;               /* S66: after a pause, start again only below CHARGE_RESTART_MV */
-	bool uncapped;           /* S66 pulsed: L fell below CHARGE_S66_ON_MV, the duty may pass 95 */
+	uint16_t pulse_ms;       /* the SGOLD forms' pulse, the row's +0x3C: 100 ms on the S66, else 102 */
+	bool hold;               /* SGOLD: after a pause, start again only below CHARGE_RESTART_MV */
+	bool uncapped;           /* SGOLD pulsed: the duty may pass 95. S66: from L below CHARGE_S66_ON_MV
+	                            until L above CHARGE_OFF_MV; S65: H below CHARGE_OFF_MV */
+	uint8_t stale;           /* SGOLD: checks since the last new AMC cycle, up to CHARGE_STALE_CHECKS */
+	uint32_t cycles;         /* the last check's charge_in.cycles */
+	bool unread;             /* the charge came to its end without a new reading */
 	uint8_t state;           /* enum powerd_charge_state */
 	uint8_t reason;          /* enum powerd_charge_reason */
 	uint8_t resume;          /* the state INHIBITED returns to */
@@ -512,8 +589,24 @@ struct charge {
 	int last_dk;             /* the last check's board temperature, -1 none */
 	unsigned int current;    /* the regulator's current I, mA (CHARGE_NO_LIMIT: code 5) */
 	unsigned int ceiling;    /* the regulator's ceiling: set at the start, then only lowered */
+	bool keep;               /* SGOLD on/off: PM_CHARGE_UC stays as it is (power_charge_hold) */
 	int duty;                /* the pulsed path's duty, 0-100 */
 	unsigned int request;    /* mA asked for now; on the pulsed path the pulses switch it */
+	unsigned int full_ticks; /* checks since the charge ended */
+	int restart;             /* full: charge again below this instead of CHARGE_RESTART_MV; 0 */
+	bool pulses_done;        /* this charge's pulses came to their end by themselves */
+	struct charge_probe {    /* the steady path's, kept to the next plug-in */
+		uint8_t stage;       /* enum charge_probe_stage */
+		uint8_t rounds;      /* readings at code 2, then at code 4 */
+		bool plain;          /* a comparison at code 2 was as the program would have it */
+		bool limited;        /* the PMIC keeps to the programmed current */
+		bool unlimited;      /* it doesn't: no steady path before the next plug-in */
+		bool held;           /* code 4 would lift L too far: code 2 stays */
+		uint16_t held_ticks;
+		int last;           /* the check before's L */
+		int rest, low, top; /* the highest L at no current, code 2 and code 4; -1 none */
+		int lift;           /* over the resting L at 400 mA, mV; 0 not known */
+	} probe;
 	struct charge_step {     /* the last check's regulator inputs and result, for diagnostics */
 		unsigned int samples, in_pulse, bursts, q;
 		uint32_t rest_min; /* CHARGE_REST_NONE: no pulse before any reading */
@@ -533,9 +626,12 @@ struct charge {
  * taper (DISPLAY_TAPER_PCT at the cap to DISPLAY_MAX_PCT at "full"), at most
  * DISPLAY_RATE_M_PER_MIN x duty; it never falls while plugged and is 100 at "full". Without a
  * supply it never rises: the estimate is held while the voltage's level is at least as high,
- * and never below the gauge.
+ * and never below the gauge. Between the rounds after an end that wasn't full (struct charge_end)
+ * the estimate stands still at the resting voltage's level.
  */
 #define DISPLAY_LIFT_MV        200 /* L over the resting voltage while charging (E71 log) */
+/* The same on the steady path: what the probe measured, for the current that flows; else 200. */
+int charge_lift_mv(const struct charge *c);
 #define DISPLAY_TAPER_PCT      90
 #define DISPLAY_MAX_PCT        99
 #define DISPLAY_RATE_M_PER_MIN 2000 /* 0.001 % a minute at duty 100: 2 %/min, 1.2 C */
@@ -548,6 +644,8 @@ struct display_in {
 	int gauge_pct; /* the gauge's level: the floor */
 	int l_pct;     /* the level of L - DISPLAY_LIFT_MV on the curve; -1 none */
 	int volt_pct;  /* without a supply: the level of the battery's voltage on the curve */
+	bool ended;    /* charge_end_rounds() */
+	int rest_pct;  /* then: the level of charge_end's rest_mv; -1 none yet */
 };
 struct charge_display {
 	int32_t shown_m; /* 0.001 %; -1 before the first update */
@@ -557,6 +655,35 @@ struct charge_display {
 };
 void shown_init(struct charge_display *d);
 int shown_update(struct charge_display *d, const struct display_in *in, uint32_t now_ms);
+
+/*
+ * What an end of the charge is worth (D121 amendment, doc/powerd.md "Full, or only ended"). The
+ * regulator and the in-pulse limit judge by the voltage in the pulses, so on a battery with a high
+ * resistance they end the charge long before it is full; it then starts again below
+ * CHARGE_RESTART_MV, a round a minute. The first reading at rest after the end tells: at or above
+ * CHARGE_RESTED_FULL_MV it is full, below it the user is told "charging" through all the rounds, at
+ * the resting voltage's level. Only for the display and the gauge; the charging doesn't use it.
+ */
+#define CHARGE_RESTED_FULL_MV 4100   /* 95 to 98 % shown on the boards' curves */
+#define CHARGE_RESTED_MS      10000u /* since the last pulse: the cell's quick recovery is over */
+#define CHARGE_ROUND_TICKS    60u    /* 5 min of charging without an end: no round, a real charge */
+struct charge_end {
+	bool early;      /* the charge has ended since the plug-in, and not at a full battery */
+	bool full;       /* it has ended at a full one; kept through the top-ups */
+	int rest_mv;     /* the last L at rest since the end; 0 none yet */
+	unsigned active; /* checks in a row while charging */
+};
+/* After each charge_tick(), with its cycle; zeroed at a plug. true: the verdict is new. */
+bool charge_end_tick(
+        struct charge_end *e, const struct charge *c, const struct amc_cycle *cycle);
+/* Ended early and not charging for longer than a round since. */
+bool charge_end_rounds(const struct charge_end *e);
+/* The state for the user (enum powerd_charge_state): "full" only for a full battery, steady through
+   the rounds and the top-ups. */
+uint8_t charge_end_state(const struct charge_end *e, const struct charge *c);
+/* The gauge's part of the check: gauge_charge_tick() with the verdict. */
+void gauge_charge_end(
+        struct gauge *g, const struct charge_end *e, const struct charge *c, uint32_t dt_ms);
 
 /*
  * The supply's settle time (doc/hw/charging.md fact 76): the stock's charger controller reports a
@@ -588,10 +715,11 @@ void charge_init_form(struct charge *c, uint8_t form, unsigned pulse_ms);
  * INHIBITED, reason UNSUPPORTED. True on a change.
  */
 bool charge_present(struct charge *c, int charger, bool allowed);
-/* The sampling's health: +1 per cycle with a battery sample, -1 per cycle without, in 0-100. */
-unsigned charge_q(unsigned q, bool ok);
 /* Stops charging until the supply is taken out (FAULT, reason). True on a change. */
 bool charge_fault(struct charge *c, uint8_t reason);
+/* Whether the check is due before its time: the probe's current is on and the last cycle's L has
+   passed CHARGE_PEAK_MV. The lowest sample, so the cycle has none from before the current. */
+bool charge_early(const struct charge *c, const struct amc_cycle *cycle, bool radio);
 /* The check every CHARGE_TICK_MS while a supply is in, on in->cycle's L and H. The PMIC's
    events don't reach it (D107). True on a change of state, reason, path or regulator current. */
 bool charge_tick(struct charge *c, const struct charge_in *in, uint32_t now_ms);
@@ -607,6 +735,8 @@ struct charge_report {
 	uint32_t since;
 	unsigned seen, seen_peaks; /* a bit per state and per peak kind logged this period */
 	uint8_t state, reason;     /* the last logged or passed over */
+	uint8_t path;              /* the last seen ... */
+	unsigned current;          /* ... and its current */
 	int ret;
 	unsigned checks, changes, peaks; /* this period's */
 	int high, low;                   /* its highest H and lowest L, -1 none */
@@ -616,6 +746,7 @@ enum {
 	CHARGE_REPORT_DETAIL = 1u << 1, /* with the timer's and the step's: something is wrong */
 	CHARGE_REPORT_PEAK = 1u << 2,
 	CHARGE_REPORT_SUM = 1u << 3, /* the period's line, then charge_report_next() */
+	CHARGE_REPORT_STEP = 1u << 4, /* with the state's: the steady path's current changed */
 };
 /* After every check (CHECK) and every change: what to log, as a bit mask. RET is
    power_charge_request()'s last answer. */
@@ -639,7 +770,8 @@ unsigned charge_s66_off_ticks(unsigned pulse_ms, int duty);
 uint32_t charge_off_ms(int duty);
 /* The AMC's period for the state: fast while waiting or charging, else slow (fact 69). */
 uint32_t charge_amc_period(const struct charge *c);
-/* The last check ran the pulsed path with L close to its target (-60 <= e < 10; battery.md fact 43). */
+/* The last check ran the pulsed path with L close to its target (-60 <= e < 10; battery.md fact 43).
+   Unlike the stock's, not with an L from inside a pulse: that is there at 60 to 70 % (D121). */
 bool charge_near_target(const struct charge *c);
 /* The stock's battery-process status for the gauge (fact 41): 1 waiting, 2 charging, 3 full,
    4 fault, 5 paused; 0 without a supply. */

@@ -98,18 +98,32 @@ def check_keys(con, name):
     print('keys: 24 S66 keys, press, long, release and repeat policy passed', flush=True)
 
 
+def without_start_image(trace):
+    """The trace after the PMIC's start image (doc/hw/sgold-board-facts.md fact 42), which has to come
+    first. sgold_full.py's trace has no writes to 40-5C."""
+    lines = [line for line in trace.splitlines() if '[PMIC]' in line]
+    require(len(lines) > 1 and 'READ[1] 07: 09' in lines[0] and 'WRITE[1] 07: 09' in lines[1],
+            f'no PMIC start image: {lines[:2]}')
+    at = 2
+    while at < len(lines) and re.search(r'WRITE\[1\] [45]\w: ', lines[at]):
+        at += 1
+    require(at in (2, 31), f'{at - 2} audio registers in the PMIC start image')
+    return '\n'.join(lines[at:])
+
+
 def check_light(trace):
     ids = re.findall(r'\[PMIC\] +READ\[1\] 00: (\w+)', trace)
-    writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
+    pulse = without_start_image(trace)
+    writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', pulse)
     require(ids and all(v == 'FC' for v in ids), f'unexpected PMIC identification: {ids}')
     dark = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00')]
     if PULSE:
         require(writes == dark + [('14', '20'), ('07', '0D'), ('12', '40'), ('13', '40'),
                                   ('12', '00'), ('13', '00'), ('07', '09')],
                 f'unexpected pulse writes: {writes}')
-        levels = re.findall(r'\[PMIC\] +READ\[1\] 07: (\w+)', trace)
-        require(levels == ['09', '09', '0D', '09'], f'unexpected supply levels: {levels}')
-        times = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 07:', trace)
+        levels = re.findall(r'\[PMIC\] +READ\[1\] 07: (\w+)', pulse)
+        require(levels == ['09', '09', '09', '0D', '0D', '09'], f'unexpected supply levels: {levels}')
+        times = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 07:', pulse)
         require(len(times) == 2 and 2.98 < float(times[1]) - float(times[0]) < 3.1,
                 f'invalid boost duration: {times}')
         return
@@ -117,6 +131,7 @@ def check_light(trace):
 
 
 def check_s66_ram_light(trace, wake=False, master=0x20, level=0x40):
+    trace = without_start_image(trace)
     writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
     on = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00'),
           ('14', f'{master:02X}'), ('07', '0D'), ('12', f'{level:02X}'), ('13', f'{level:02X}')]

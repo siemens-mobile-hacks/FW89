@@ -183,6 +183,18 @@ static int presence(void) {
 	return (pins & 1) ? -ENODEV : 0;
 }
 
+/* After any failed transfer, a time-out's own operation 6 aside (A096B97C, fact 57): operation 6 and
+ * the presence check, operation 7. A pending 6104 stays as it is: the reset is the next begin_op's. */
+void hal_mmci_give_up(void) {
+	uint16_t pins;
+
+	if (!powered || !hal_s66_bridge_begin())
+		return;
+	if (abandon() && irq_off() && end_op())
+		rd(S1D_CARD_PINS, &pins);
+	hal_s66_bridge_end();
+}
+
 /* The start of an operation (facts 18, 53): presence, its events enabled, the controller idle. */
 static int begin_op(uint16_t events) {
 	uint16_t status;
@@ -491,6 +503,7 @@ static void log_data(unsigned int index, uint32_t arg, unsigned int done, unsign
 		        "card: CMD%u %08lx block %u of %u -> %d 6008=%04x 6106=%04x/%04x resp %02x %08lx",
 		        index, (unsigned long)arg, done, blocks, ret, events, status, now, bytes[0],
 		        (unsigned long)r[0]);
+		verbose = true; /* the commands that follow, until a transfer succeeds */
 	} else if (verbose) {
 		hal_log(HAL_LOG_INFO, "card: CMD%u %08lx block %u of %u -> 0 6008=%04x 6106=%04x", index,
 		        (unsigned long)arg, done, blocks, events, status);

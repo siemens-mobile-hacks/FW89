@@ -39,7 +39,7 @@ cfg clock=06:59
 cfg clock=07:00
 expect call+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 text @alarm.stop
 shot ended-call
 key soft_left
@@ -53,7 +53,7 @@ expect home
 cfg clock=07:05
 expect home+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 key soft_right
 saw vibrate 0 0
 saw ring off resume
@@ -61,7 +61,7 @@ elapse 601000
 wait 100
 expect home+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 key soft_left
 saw vibrate 0 0
 saw ring off resume
@@ -79,7 +79,7 @@ elapse 601000
 wait 100
 expect alarm/alarm+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 key soft_left
 saw vibrate 0 0
 saw ring off resume
@@ -104,7 +104,7 @@ cfg clock=07:00
 cfg clock=07:01
 expect alarm/alarm+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 key soft_left
 saw vibrate 0 0
 saw ring off resume
@@ -131,7 +131,7 @@ cfg clock=07:00
 cfg clock=07:01
 expect alarm/edit+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 1000
+saw vibrate pattern 6 5000
 key soft_right
 saw vibrate 0 0
 saw ring off resume

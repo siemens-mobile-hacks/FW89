@@ -21,8 +21,10 @@ cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -Os -g -ffreestanding -
 	-Wall -Wextra -Werror -DFW89_UPDATER=1
 	"-ffile-prefix-map=$PWD=." "-ffile-prefix-map=$(realpath "$out")=updater")
 sdram_end=0xA9000000
+table=0x00080000
 if [ "$chip" = sgold ]; then
 	sdram_end=0xA8800000
+	table=0xA87F8000
 	# As os/nuttx/boards/pmb887x/scripts/Make.defs has them for the image.
 	cflags+=(-DFW89_DIAG_132=1 -DFW89_SGOLD_ONLY=1 -DFW89_SGOLD_FULL=1)
 fi
@@ -42,7 +44,8 @@ hal=(boot/wdt.c board/board_match.c stm/stm.c usart/usart.c vic/vic.c)
 cfi=(-mlong-calls)
 platform=(sd/sd.c sd/sd_regs.c)
 if [ "$chip" = sgold ]; then
-	hal+=(dif/{sgold_display,sgold_bridge}.c gpio/{gpio,clk32}.c i2c/sgold_light.c mmci/s1d13716_mmc.c)
+	hal+=(boot/{ebu.c,flash_id.S,flash_otp.S} dif/{sgold_display,sgold_bridge,sgold_pixels}.c dma/dma.c \
+	      gpio/{gpio,clk32}.c i2c/sgold_light.c mmci/s1d13716_mmc.c)
 	cfi+=(-DCFI_S66)
 	platform+=(display/{display_sgold,ssd1286}.c power/updater_runs.c)
 else
@@ -72,7 +75,8 @@ compile lib/upd89/src/upd89.c -Ilib/upd89/include
 # Speed matters more than size where the update is unpacked.
 compile third_party/miniz/miniz.c "${miniz[@]}" -O2 -w
 
-"$cc" "${cflags[@]}" -nostdlib -T os/updater/updater.ld -Wl,--defsym,SDRAM_END="$sdram_end" -Wl,--gc-sections \
+"$cc" "${cflags[@]}" -nostdlib -T os/updater/updater.ld -Wl,--defsym,SDRAM_END="$sdram_end" \
+	-Wl,--defsym,TABLE="$table" -Wl,--gc-sections \
 	-Wl,-Map="$out/updater.map" "${objs[@]}" -lgcc -o "$out/updater.elf"
 python3 tools/check_updater.py "$out/updater.elf" "$sdram_end"
 arm-none-eabi-objcopy -O binary -j .text "$out/updater.elf" "$out/updater.bin.tmp"

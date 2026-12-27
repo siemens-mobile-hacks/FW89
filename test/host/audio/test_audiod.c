@@ -1365,6 +1365,59 @@ static void test_player_events(void) {
 	fakeout_free(&fo);
 }
 
+static int midi_wireless_start(void *ctx, unsigned rate) {
+	return wireless_start(ctx, rate, 0, 0);
+}
+
+static int midi_connect(void *ctx, unsigned output, unsigned step, const uint16_t *frame) {
+	int err = fakeout_ops.midi_start(ctx, output, step, frame);
+	wireless = 44100;
+	return err;
+}
+
+static void test_midi_wireless(void) {
+	struct player_out_ops ops = fakeout_ops;
+	ops.preferred_rate = wireless_rate;
+	ops.wireless_start = midi_wireless_start;
+	enum { SBC_44100, SBC_48000, LOST, CONNECT };
+	for (unsigned i = SBC_44100; i <= CONNECT; i++) {
+		struct fakeout fo;
+		struct events ev;
+		struct audiod_status st;
+
+		wireless = i == CONNECT ? 0 : i == SBC_44100 ? 44100 : 48000;
+		if (i == CONNECT)
+			ops.midi_start = midi_connect;
+		fakeout_init(&fo, 768, false);
+		if (i == LOST)
+			fo.fail_write = -ENOTCONN;
+		player_ops = &ops;
+		struct player *p = make_player(&fo, &ev, true, 0);
+		player_ops = &fakeout_ops;
+		CHECK_INT(player_open(p, 0, wpath("two.mid"), 0, true), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		player_status(p, &st);
+		CHECK(fo.starts == 1 && fo.stops == 1 && fo.rate == wireless);
+		CHECK(!fo.running && !fo.midi_running);
+		CHECK(fo.midi_starts == (i == CONNECT) && fo.midi_stops == fo.midi_starts);
+		if (i == LOST) {
+			CHECK(st.state == AUDIOD_PAUSED && fo.n == 0);
+		} else {
+			CHECK(st.state == AUDIOD_STOPPED && st.position_ms == 500);
+			size_t total = fo.n + fo.midi_frames * 2 * (wireless / 50);
+			CHECK(total >= wireless && total <= wireless + wireless / 25);
+			if (fo.n >= wireless / 5) {
+				CHECK(rms(fo.buf, wireless / 10, 2) > 50);
+				CHECK(rms(fo.buf + 1, wireless / 10, 2) > 50);
+			}
+		}
+		player_destroy(p);
+		fakeout_free(&fo);
+		pthread_mutex_destroy(&ev.mu);
+	}
+	wireless = 0;
+}
+
 static void test_player_midi(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -2293,6 +2346,7 @@ static bool voice_running(void) {
 
 static unsigned int voice_level, voice_output, voice_muted;
 
+static bool mic_on;
 static unsigned int voice_starts, voice_fails; /* routes asked for; how many of the next ones fail */
 
 static int voice_route(void *ctx, const struct player_voice *v) {
@@ -2300,6 +2354,7 @@ static int voice_route(void *ctx, const struct player_voice *v) {
 	struct fakeout *fo = ctx;
 
 	CHECK(!fo->running && !fo->midi_running);
+	CHECK(!level || !__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST)); /* a recorder in the DSP is out of it */
 	CHECK(voice_running() || level);
 	if (level) {
 		__atomic_fetch_add(&voice_starts, 1, __ATOMIC_SEQ_CST);
@@ -2369,7 +2424,6 @@ static bool voice_is(unsigned int output, bool muted) {
 	       __atomic_load_n(&voice_muted, __ATOMIC_SEQ_CST) == muted;
 }
 
-static bool mic_on;
 static unsigned int mic_starts, mic_stop_ms;
 
 static unsigned int mic_output;
@@ -2427,11 +2481,18 @@ static void sink_local(void *ctx, bool on) {
 	__atomic_store_n(&sink_off, on, __ATOMIC_SEQ_CST);
 }
 
+static int ringing, started_ringing;
+static void sink_ringing(void *ctx, bool on) {
+	(void)ctx;
+	__atomic_store_n(&ringing, on, __ATOMIC_SEQ_CST);
+}
+
 static bool sink_returns(bool started) {
 	return !started && __atomic_load_n(&sink_back, __ATOMIC_SEQ_CST);
 }
 
 static int sink_start(void *ctx, unsigned rate, unsigned output, unsigned step) {
+	__atomic_store_n(&started_ringing, __atomic_load_n(&ringing, __ATOMIC_SEQ_CST), __ATOMIC_SEQ_CST);
 	__atomic_store_n(&sink_playing, sink_preferred() != 0, __ATOMIC_SEQ_CST);
 	return fakeout_ops.start(ctx, rate, output, step);
 }
@@ -2445,6 +2506,7 @@ static void start_service(struct fakeout *fo, const char *dir) {
 	ops.start = sink_start;
 	ops.preferred_rate = sink_preferred;
 	ops.local = sink_local;
+	ops.ringing = sink_ringing;
 	ops.voice = voice_route;
 	ops.capture_start = mic_start;
 	ops.capture_read = mic_read;
@@ -3000,6 +3062,23 @@ static void ring_off(struct bus *b, unsigned int flags) {
 	CHECK_INT(call(b, AUDIOD_REQ_RING, &m, sizeof(m.u.ring), NULL), 0);
 }
 
+static int saved_why;
+
+static void *save_recording(void *arg) {
+	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t;
+	long n;
+
+	while ((n = audiod_capture_read(arg, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS)) >= 0)
+		;
+	nanosleep(&(struct timespec){.tv_nsec = 100000000}, NULL);
+	/* audiod is busy with the switch-off: a CAPTURE_STOP now would wait for it, and it for us. */
+	CHECK(audiod_capture_shutdown(arg));
+	__atomic_store_n(&saved_why, (int)n, __ATOMIC_SEQ_CST);
+	audiod_capture_unref(arg);
+	return NULL;
+}
+
 /* A client whose CAPTURE request times out frees its capture: the late request must not reach it,
  * and the microphone must be off. */
 static void test_capture_timeout(void) {
@@ -3029,6 +3108,36 @@ static void test_capture_timeout(void) {
 	CHECK(mic_starts == 1);
 	audiod_capture_unref(c);
 
+	/* An ordinary STOP leaves a recording alone; the switch-off's ends it and waits for the save. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
+	CHECK(!audiod_capture_ended(c));
+	pthread_t saver;
+	saved_why = 0;
+	pthread_create(&saver, NULL, save_recording, c);
+	m = (struct audiod_msg){.u.value = AUDIOD_STOP_ALL};
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, &m, sizeof(m), NULL), 0);
+	CHECK_INT(__atomic_load_n(&saved_why, __ATOMIC_SEQ_CST), -ESHUTDOWN);
+	CHECK(!__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST));
+	pthread_join(saver, NULL);
+
+	/* A reader that never lets go doesn't hold up the switch-off for long. */
+	c = audiod_capture_create(8000, 4);
+	audiod_capture_ref(c);
+	m = (struct audiod_msg){.u.capture.capture = (uintptr_t)c};
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	struct timespec before, after;
+	clock_gettime(CLOCK_MONOTONIC, &before);
+	m = (struct audiod_msg){.u.value = AUDIOD_STOP_ALL};
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, &m, sizeof(m), NULL), 0);
+	clock_gettime(CLOCK_MONOTONIC, &after);
+	CHECK(after.tv_sec - before.tv_sec <= 3);
+	audiod_capture_unref(c);
+	audiod_capture_unref(c);
+	mic_starts = 1;
+
 	/* A headset plugged in and pulled moves the capture to its microphone and back. */
 	c = audiod_capture_create(8000, 4);
 	m.u.capture.capture = (uintptr_t)c;
@@ -3042,6 +3151,29 @@ static void test_capture_timeout(void) {
 	WAIT_UNTIL(mic_on_output(AUDIOD_OUT_SPEAKER));
 	CHECK(mic_on_output(AUDIOD_OUT_SPEAKER) && !audiod_capture_ended(c));
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE_STOP, NULL, 0, NULL), 0);
+	audiod_capture_unref(c);
+
+	/* Neither a tone nor music gets in; a call that connects ends it, and only then has the path. */
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
+	struct audiod_msg beep = {.u.value = 5};
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &beep, sizeof(beep.u.value), NULL), -EBUSY);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	CHECK(__atomic_load_n(&mic_on, __ATOMIC_SEQ_CST) && !audiod_capture_ended(c));
+	mic_stop_ms = 50;
+	__atomic_store_n(&dialling, true, __ATOMIC_SEQ_CST);
+	connect_call(ui, true);
+	WAIT_UNTIL(voice_running());
+	mic_stop_ms = 0;
+	CHECK(audiod_capture_ended(c));
+	long n;
+	while ((n = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS)) > 0)
+		;
+	CHECK_INT((int)n, -EINTR);
+	__atomic_store_n(&dialling, false, __ATOMIC_SEQ_CST);
+	connect_call(ui, false);
+	WAIT_UNTIL(!voice_running());
 	audiod_capture_unref(c);
 	mic_starts = 1;
 
@@ -3339,8 +3471,11 @@ static void test_ring_route(void) {
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, 0, CALL_MS), 0);
 	WAIT_UNTIL(fo.starts > starts && fo.running);
 	CHECK(__atomic_load_n(&sink_playing, __ATOMIC_SEQ_CST));
+	CHECK(__atomic_load_n(&started_ringing, __ATOMIC_SEQ_CST));
+	starts = fo.starts;
 	ring_off(ui, AUDIOD_RING_RESUME);
-	WAIT_UNTIL(fo.running);
+	WAIT_UNTIL(fo.starts > starts && fo.running);
+	CHECK(!__atomic_load_n(&started_ringing, __ATOMIC_SEQ_CST));
 	/* It goes while the alarm rings. */
 	CHECK_INT(audiod_client_ring(ui, NULL, 0, 10, -1, alarm, CALL_MS), 0);
 	__atomic_store_n(&sink, 0, __ATOMIC_SEQ_CST);
@@ -3551,6 +3686,7 @@ int main(int argc, char **argv) {
 	test_player_seek_back();
 	test_player_events();
 	test_player_midi();
+	test_midi_wireless();
 	test_player_midi_bank();
 	test_player_no_synth();
 	test_headset_dry();

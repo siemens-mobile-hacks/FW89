@@ -81,6 +81,29 @@ fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, 
 	(void)ctx;
 	return NULL;
 }
+fw89_screen *fw89_prose_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx) {
+	return fw89_editor_push(app, def, ctx);
+}
+/* No file of the app's own: nothing is kept between two files. */
+int fw89_fs_app_path(const char *id, const char *name, char *out, size_t cap) {
+	(void)id;
+	(void)name;
+	(void)out;
+	(void)cap;
+	return -ENOENT;
+}
+int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx) {
+	(void)path;
+	(void)valid;
+	(void)ctx;
+	return -ENOENT;
+}
+int fw89_fs_replace(const char *path, const void *data, size_t len) {
+	(void)path;
+	(void)data;
+	(void)len;
+	return -EROFS;
+}
 fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
 	(void)def;
 	return NULL;

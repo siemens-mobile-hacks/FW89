@@ -347,6 +347,12 @@ holds the codec lock and the staging words for the request and clears
 0x564 after it, because FIR, equalizer and the PCM path's program use the
 same words. The history starts at zero with each stream.
 
+When a song leaves this path (a packet channel, a beep, an equalizer), the
+ARM decodes on from the frame the headset was sent last. The analysis
+reaches 72 frames further back: the player decodes these again and gives
+them to the SBC encoder as its history (`bt_audio_history()`). From an
+empty history the headset would get a click of 2 ms.
+
 PCM (other sample rates, equalizer, beeps) is analyzed with command 57
 when the DSP is available. Four
 eight-block jobs take alternate words of interleaved PCM and produce

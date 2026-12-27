@@ -51,11 +51,13 @@ DEFAULTS = {'language': '0', 'time_region': '0', 'clock_24h': '1', 'timezone_min
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
             'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208', 'ram_widget': '0', 'menu_3x3': '0',
+            'battery_percent': '2',
             't9': '0', 't9_learn': '1', 'slider_sounds': '0'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
-           'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1', 'menu_3x3': '1',
+           'slider_lock': '2', 'cpu_widget': '0', 'cpu_max_mhz': '104', 'ram_widget': '1', 'menu_3x3': '1',
+           'battery_percent': '1',
            't9': '1', 't9_learn': '0', 'slider_sounds': '1'}
 
 # The bottom right tile opens Settings.
@@ -64,7 +66,7 @@ OPEN_SETTINGS = ['center', 'hash']
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.
 SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
-SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
+SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
                 'down', 'center',  # Key clicks on
@@ -72,16 +74,19 @@ SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 6 + ['center', 'down', 'center', 'soft_right']  # RAM and 3×3
+                  'soft_right'] + ['down'] * 6 + \
+    ['center',  # Free RAM
+     'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
+     'down', 'center', 'soft_right']  # 3×3 menu
 TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
-SCRIPT_SLIDER = ['down', 'down', 'center', 'down', 'center']
-SCRIPT_CPU = ['soft_right', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
+SCRIPT_SLIDER = ['down'] * 4 + ['center', 'down', 'center']  # Always lock, the sounds on
+SCRIPT_CPU = ['soft_right', 'down', 'down', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center',
-                   'down', 'center', 'down', 'center',  # T9 on, learning off
+SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'up', 'up', 'center', 'down', 'down', 'down',
+                   'center', 'down', 'center', 'down', 'center',  # T9 on, learning off
                    'up', 'up', 'up', 'up', 'center', 'soft_right', 'soft_right']
 
 
@@ -106,7 +111,7 @@ def check_values(phone, want, failures, label, slider):
     got = sys_values(phone, failures, label)
     if got is None:
         return
-    want = dict(want)
+    want = dict(want, switcher_list=str(int(phone.board != 'el71')))
     if not slider:
         want['slider_lock'] = want['slider_sounds'] = '-'
     for k, v in want.items():

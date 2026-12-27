@@ -88,6 +88,15 @@ int wireless_start(unsigned rate, bool live) {
 	return -EINVAL;
 }
 
+int wireless_start_only(void *ctx, unsigned rate) {
+	(void)ctx;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	if (wireless_start(rate, false) > 0)
+		return 0;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return -ENOTCONN;
+}
+
 void wireless_stop(void) {
 	rate_on = 0;
 	raw_aac = false;
@@ -157,6 +166,13 @@ int wireless_write_bands(const int16_t *s, size_t n) {
 	if (!rc)
 		pace(n);
 	return rc;
+}
+
+void wireless_history(void *ctx, const int16_t *pcm) {
+	_Static_assert(PLAYER_HISTORY == BT_AUDIO_HISTORY, "frames");
+	(void)ctx;
+	if (wireless_rate())
+		bt_audio_history(pcm);
 }
 
 bool wireless_aac_start(void) {

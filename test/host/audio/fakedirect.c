@@ -4,6 +4,7 @@
  * match word for word), FLAC frames by flacmodel.c, and the gain arithmetic of the worker's copy,
  * without its ramp. */
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <audiod/aac_synth.h>
@@ -172,6 +173,28 @@ static size_t d_left(void *ctx) {
 	return n;
 }
 
+/* The largest difference between the frames the player says went out last and those that did. */
+static int history_error = -1;
+
+static void d_history(void *ctx, const int16_t *before) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	history_error = 0;
+	for (size_t i = 0; i < 2 * PLAYER_HISTORY; i++) {
+		size_t at = f->n + i;
+		int sent = at < 2 * PLAYER_HISTORY ? 0 : f->buf[at - 2 * PLAYER_HISTORY];
+		int d = abs(before[i] - sent);
+
+		history_error = d > history_error ? d : history_error;
+	}
+	pthread_mutex_unlock(&f->mu);
+}
+
+int fakedirect_history_error(void) {
+	return history_error;
+}
+
 void fakedirect_at(size_t frames, void (*fn)(void *), void *arg) {
 	hook_at = frames;
 	hook = fn;
@@ -186,6 +209,7 @@ void fakedirect_ops(struct player_out_ops *ops) {
 	ops->direct_ready = d_ready;
 	ops->direct_end = d_end;
 	ops->direct_left = d_left;
+	ops->history = d_history;
 	ops->direct_flac = true;
 	ops->aac_limit = d_aac_limit;
 }

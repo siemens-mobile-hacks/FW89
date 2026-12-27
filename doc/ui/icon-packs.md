@@ -36,7 +36,8 @@ use.
   SIM menu and Stopwatch, Fluent Emoji none for SIM menu and USB drive, Pixelarticons none for SIM
   menu.
 - Lucide's and Pixelarticons' batteries have at most three bars: one up to 50 %, two up to 80 %, three
-  above. Pixelarticons has no battery being charged and no airplane.
+  above. Pixelarticons has no battery being charged and no airplane. The status bar shows a pack's battery only
+  while Settings → Display → Battery % is *Off* or *Beside the icon*: the number in the icon needs FW89's own.
 - They have the sizes of the image's screen only, so one exported from a 132x176 phone has small
   pictures on a 240x320 one.
 
@@ -102,7 +103,8 @@ A picture is never scaled. The largest one that fits is drawn, centred:
   `app.` and the package's name for one whose name has a dot (the name alone, with `-` for `_`, is
   taken too); `menu.extras`, else `menu.folder`, for *Other*. An app whose 7cmOS counterpart has
   another name takes that one's picture if it has none of its own: Messages `sms`, Apps `store`, SIM
-  menu `sim-services`, Gallery `pictures`, Speed dial `contacts`.
+  menu `sim-services`, Gallery `pictures`, Speed dial
+  (`speeddial`) `contacts`.
 - **System and status bar:** `system.NAME` and `status.NAME` with the names in
   [ICONS](../../assets/icons/phosphor/ICONS), such as `system.trash` and `status.battery-high`. The
   filled variant of an icon has the same key.

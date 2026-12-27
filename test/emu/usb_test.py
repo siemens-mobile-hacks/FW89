@@ -111,6 +111,14 @@ class Host:
             time.sleep(0.1)
 
 
+# The disks are in the order of every list of drives: the phone's own, then the card (platform/paths.h).
+DATA = 0
+
+
+def card_lun(host):
+    return host.max_lun
+
+
 def write_file(host, lun, name, eject=True, filename=None, attributes=32):
     def read(lba, blocks=1):
         return bytearray(host.command(lun, struct.pack('>BBIBHB', 0x28, 0, lba, 0, blocks, 0),
@@ -212,7 +220,7 @@ def console(phone, command):
                     command + '\\r'], check=True, stdout=subprocess.DEVNULL)
 
 
-def check_both(phone, port, connector, lun):
+def check_both(phone, port, connector, card):
     """The phone goes on writing to /data. A file both sides change is kept twice, and one the PC
     marks read-only is write-protected."""
     console(phone, 'fw89 test-cfg trace=1')
@@ -221,21 +229,21 @@ def check_both(phone, port, connector, lun):
     emu.monitor(phone.name, connector + 'usb-cable')
     host = Host(port)
     try:
-        host.ready(lun)
+        host.ready(DATA)
         console(phone, 'echo newer > /data/replace.txt')
         console(phone, 'echo phone > /data/both.txt')
         console(phone, 'echo added > /data/added.txt')
         console(phone, 'rm /data/unplug.txt')
         # Only a scan of the music brings it back. A card back from USB starts one of its own.
         index = '/data/fw89var/cache/mediad'
-        if not lun:
+        if not card:
             console(phone, f'rm {index}/library.idx')
         emu.phone_sleep(phone.name, 2)
-        assert lun or 'library.idx' not in phone.ls(index)
+        assert card or 'library.idx' not in phone.ls(index)
         files = {k.lower(): v for k, v in phone.ls('/data').items()}
         assert files.get('replace.txt') == 6 and files.get('added.txt') == 6, files
         assert 'unplug.txt' not in files and not any(k.startswith('.fw89-') for k in files), files
-        write_file(host, lun, b'data', filename=b'BOTH    TXT', attributes=33)
+        write_file(host, DATA, b'data', filename=b'BOTH    TXT', attributes=33)
         emu.monitor(phone.name, connector + 'data-cable')
         phone.wait(pos, 'usb: detached')
     finally:
@@ -260,11 +268,11 @@ def check_both(phone, port, connector, lun):
     emu.monitor(phone.name, connector + 'usb-cable')
     host = Host(port)
     try:
-        host.ready(lun)
-        listing = disk_start(host, lun)
+        host.ready(DATA)
+        listing = disk_start(host, DATA)
         marks = {name: listing[short_entry(listing, name) + 11] & 1 for name in ('both.txt', 'both (phone).txt')}
         assert marks == {'both.txt': 1, 'both (phone).txt': 0}, marks
-        host.command(lun, bytes.fromhex('1b0000000200'))
+        host.command(DATA, bytes.fromhex('1b0000000200'))
         emu.monitor(phone.name, connector + 'data-cable')
         phone.wait(pos, 'usb: detached')
     finally:
@@ -272,8 +280,8 @@ def check_both(phone, port, connector, lun):
     print('usb: the phone wrote to /data during the connection')
 
 
-def own_lun(phone, card):
-    """The number of the phone's own disk: after the card's, which is there without a card too."""
+def last_lun(phone, card):
+    """The card's disk comes last. A phone with a slot has it without a card too."""
     return int(card is not None or phone.a.board in CARD_SLOT)
 
 
@@ -281,11 +289,10 @@ def check_disks(phone, port, card):
     host = Host(port)
     try:
         phone.wait(0, 'usb: host configured')
-        internal = own_lun(phone, card)
-        assert host.max_lun == internal
+        assert host.max_lun == last_lun(phone, card)
         if card:
-            write_file(host, 0, b'SDCARD')
-        write_file(host, internal, b'data')
+            write_file(host, card_lun(host), b'SDCARD')
+        write_file(host, DATA, b'data')
     finally:
         host.sock.close()
 
@@ -384,7 +391,7 @@ def check_attach(trace, board):
     assert not pins[switch + 1][1] & 0x400 and pins[switch + 1][0] == dcd, pins
 
 
-def check_app(phone, port, connector, lun):
+def check_app(phone, port, connector):
     """The phone's USB screen: Sync now connects again, Disconnect lasts until the cable is out."""
     keys = role_keys(phone.a.board)
     pos = len(phone.serial())
@@ -392,13 +399,13 @@ def check_app(phone, port, connector, lun):
                     'fw89 test-cfg trace=1\\r'], check=True, stdout=subprocess.DEVNULL)
     emu.monitor(phone.name, connector + 'usb-cable')
     host = Host(port)
-    host.ready(lun)
+    host.ready(DATA)
     phone.wait(pos, 'ui: shown usb/usb')
-    write_file(host, lun, b'data', eject=False, filename=b'SYNCED  TXT')
+    write_file(host, DATA, b'data', eject=False, filename=b'SYNCED  TXT')
     # Back on the idle screen the app goes on, and the switcher has it.
     emu.key(phone.name, keys['soft_right'])
     phone.wait(pos, 'ui: shown home')
-    emu.key(phone.name, keys['app_switcher'])
+    emu.key(phone.name, keys.get('app_switcher', keys['end']))
     pos = len(phone.serial())
     emu.key(phone.name, keys['center'])
     phone.wait(pos, 'ui: shown usb/usb')
@@ -409,8 +416,8 @@ def check_app(phone, port, connector, lun):
     host.sock.close()
     host = Host(port)
     try:
-        host.ready(lun)
-        assert 'SYNCE'.encode('utf-16-le') in disk_start(host, lun)
+        host.ready(DATA)
+        assert 'SYNCE'.encode('utf-16-le') in disk_start(host, DATA)
         emu.phone_sleep(phone.name, 1)
         pos = len(phone.serial())
         emu.key(phone.name, keys['up'])
@@ -436,9 +443,10 @@ def lend_card(phone, port, connector, name, safely=False):
     pos = len(phone.serial())
     emu.monitor(phone.name, connector + 'usb-cable')
     host = Host(port)
-    host.ready(0)
-    assert not host.command(0, bytes.fromhex('1a003f000400'), 4)[2] & 0x80, 'card read-only'
-    write_file(host, 0, b'SDCARD', eject=False, filename=name)
+    lun = card_lun(host)
+    host.ready(lun)
+    assert not host.command(lun, bytes.fromhex('1a003f000400'), 4)[2] & 0x80, 'card read-only'
+    write_file(host, lun, b'SDCARD', eject=False, filename=name)
     if safely:
         try:
             host.transfer(0, b'', struct.pack('<BBHHH', 0, 9, 0, 0, 0))
@@ -592,10 +600,9 @@ def run(a, flash, card):
         emu.monitor(a.name, connector + 'usb-cable')
         host = Host(port)
         try:
-            lun = own_lun(phone, card)
-            host.ready(lun)
-            assert disk_start(host, lun).count(b'usb: host configured') == 2
-            write_file(host, lun, b'data', eject=False)
+            host.ready(DATA)
+            assert disk_start(host, DATA).count(b'usb: host configured') == 2
+            write_file(host, DATA, b'data', eject=False)
             emu.monitor(a.name, connector + 'data-cable')
         finally:
             host.sock.close()
@@ -604,8 +611,8 @@ def run(a, flash, card):
         assert files.get('unplug.txt') == 15 and files.get('usbtest.txt') == 15
         print('usb: reconnect and unplug without eject passed')
         print('usb: the log is saved at every hand-over')
-        check_both(phone, port, connector, lun)
-        check_app(phone, port, connector, lun)
+        check_both(phone, port, connector, card)
+        check_app(phone, port, connector)
         if card:
             check_card(phone, port, connector)
     finally:

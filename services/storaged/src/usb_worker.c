@@ -13,6 +13,7 @@
 #include <platform/board.h>
 #include <platform/cpu.h>
 #include <platform/logs.h>
+#include <platform/paths.h>
 #include <platform/sd.h>
 #include <platform/usb.h>
 #include "storaged/storaged.h"
@@ -35,6 +36,7 @@ static uint32_t reported;
 
 static struct {
 	unsigned id, count;
+	int card; /* its number among the disks, or -1 */
 	struct usb_disk disks[4];
 	uint64_t bytes; /* on the volumes, for the listing's progress */
 	bool attached;
@@ -164,10 +166,11 @@ static void release(struct usb_disk *d) {
 	known = usb_work.saves;
 }
 
-/* Saves what the PC ejected or stopped. True if a disk went back to the phone. */
+/* Saves what the PC ejected or stopped. True if a disk went back to the phone. The card, the last
+ * disk, goes first: it has nothing to save. */
 static bool flush(void) {
 	bool gone = false;
-	for (unsigned i = 0; i < host.count; i++) {
+	for (unsigned i = host.count; i-- > 0;) {
 		struct usb_disk *d = &host.disks[i];
 		if (!d->flush)
 			continue;
@@ -191,20 +194,21 @@ static bool all_ejected(void) {
 	return ejected;
 }
 
-static void open_disks(const char *const *mounts, bool card) {
+static void open_disks(const char *const *mounts) {
 	printf("usb: host configured %u disks\n", host.count);
 	usb_work.files = 0;
 	usb_work.listed = 0;
 	enter(STORAGED_USB_LISTING);
-	if (card)
-		usb_card_open(host.disks);
+	if (host.card >= 0)
+		usb_card_open(&host.disks[host.card]);
 	/* The host sees the files as they are now, and the log's writer waits until it is done. */
 	platform_log_flush();
-	for (unsigned i = card; i < host.count; ++i)
-		host.disks[i].opening = true;
-	for (unsigned i = card; i < host.count && serve(NULL); ++i)
-		usb_files_open(&host.disks[i], mounts[i], serve, NULL);
-	for (unsigned i = card; i < host.count; ++i)
+	for (unsigned i = 0; i < host.count; ++i)
+		host.disks[i].opening = mounts[i] != NULL;
+	for (unsigned i = 0; i < host.count && serve(NULL); ++i)
+		if (mounts[i])
+			usb_files_open(&host.disks[i], mounts[i], serve, NULL);
+	for (unsigned i = 0; i < host.count; ++i)
 		host.disks[i].opening = false;
 	for (unsigned i = 0; i < host.count; ++i)
 		printf("usb: %s %lu sectors %s\n", host.disks[i].label,
@@ -212,18 +216,22 @@ static void open_disks(const char *const *mounts, bool card) {
 }
 
 static void session(unsigned id) {
-	static const char *const paths[] = {"/data", "/cache", "/config"};
-	const char *mounts[4];
+	/* A PC lists the disks by their numbers. */
+	static const char *const paths[PLATFORM_DRIVES] = {[PLATFORM_DRIVE_DATA] = "/data",
+	        [PLATFORM_DRIVE_CACHE] = "/cache", [PLATFORM_DRIVE_CONFIG] = "/config"};
+	const char *mounts[4] = {NULL};
 	struct platform_board_device dev;
 	platform_board_device(&dev);
 	memset(&host, 0, sizeof(host));
 	host.id = id;
-	unsigned n = dev.has_card;
-	if (dev.has_card)
-		host.disks[0].label = "SDCARD";
-	for (unsigned i = 0; i < 3; ++i) {
+	host.card = -1;
+	unsigned n = 0;
+	for (unsigned i = 0; i < PLATFORM_DRIVES; ++i) {
 		struct statfs st;
-		if (!statfs(paths[i], &st) && st.f_type == 0x53494546) {
+		if (i == PLATFORM_DRIVE_CARD && dev.has_card) {
+			host.card = (int)n;
+			host.disks[n++].label = "SDCARD";
+		} else if (paths[i] && !statfs(paths[i], &st) && st.f_type == 0x53494546) {
 			mounts[n] = paths[i];
 			host.disks[n++].label = paths[i] + 1;
 			host.bytes += (uint64_t)(st.f_blocks - st.f_bfree) * st.f_bsize;
@@ -254,16 +262,16 @@ static void session(unsigned id) {
 			break;
 		if (usb_configured()) {
 			if (!opened) {
-				open_disks(mounts, dev.has_card);
+				open_disks(mounts);
 				if (wish() || !connected(id))
 					break;
 				opened = true;
 				report();
 				enter(STORAGED_USB_CONNECTED);
 			}
-			if (dev.has_card && usb_card_changed()) {
-				host.disks[0] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
-				usb_card_open(host.disks);
+			if (host.card >= 0 && usb_card_changed()) {
+				host.disks[host.card] = (struct usb_disk){.label = "SDCARD", .sense = 0x062800};
+				usb_card_open(&host.disks[host.card]);
 			}
 			bool busy = usb_msc_poll(host.disks, n);
 			if (flush())
@@ -280,7 +288,7 @@ static void session(unsigned id) {
 	}
 	host.attached = false;
 	usb_stop();
-	for (unsigned i = 0; i < n; ++i) {
+	for (unsigned i = n; i-- > 0;) {
 		save(&host.disks[i]);
 		release(&host.disks[i]);
 	}

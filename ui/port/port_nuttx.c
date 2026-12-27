@@ -44,6 +44,7 @@
 #ifdef FW89_ERASE_DRIVES
 #include "sdk_port.h"
 #include "sgold_format.h"
+#include "start_piece.h"
 #endif
 
 #ifdef FW89_RAMBOOT
@@ -61,11 +62,10 @@
 #define WDT_TIMEOUT_MS 20000
 
 #ifdef FW89_SGOLD_FULL
-/* SGOLD transfers synchronously. Let LVGL finish rendering even a full
- * invalidation before the first DIF word. Partial mode still bounds a
- * small redraw to the changed area. Keep the 46,464-byte buffer in SDRAM. */
+/* Whole frames in SDRAM: LVGL renders even a full invalidation before its first pixel goes out, and
+ * the next one while DMA sends it. */
 static uint16_t buf1[UI_MAX_W * UI_MAX_H] __attribute__((aligned(4)));
-static uint16_t *const buf2 = NULL;
+static uint16_t buf2[UI_MAX_W * UI_MAX_H] __attribute__((aligned(4)));
 #else
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
 static uint16_t buf1[UI_MAX_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
@@ -152,7 +152,7 @@ void ui_port_switch_off(void) {
 }
 
 void ui_port_restart(void) {
-#ifndef FW89_SGOLD_FULL
+#if UI_HAS_RESTART
 	frozen = true;
 	if (ui_power_restart())
 		return;
@@ -250,9 +250,8 @@ static struct {
 
 /* One "ui-stats:" line per key press that changed the screen, from the key's arrival on the UI
  * thread to its frame's last area on the panel, timed by the STM: on the serial console, and in
- * the phone's log only when it lagged (KEY_LAG_US). flush is the time in the flush calls and, with
- * SGOLD2's DMA, waiting for a transfer before the next area; render is the rest. On SGOLD a
- * flush is synchronous: the bridge transfer, window included. */
+ * the phone's log only when it lagged (KEY_LAG_US). flush is the time in the flush calls and waiting
+ * for a transfer before the next area; render is the rest. */
 static struct {
 	uint32_t in, queued, handled, start, flush, px;
 	unsigned areas;
@@ -323,6 +322,10 @@ static void refr_event(lv_event_t *e) {
 	uint32_t total = GFX_NOW() - refr.t0;
 	GFX_ADD_US(GFX_REFRESH, total, refr.px);
 	GFX_ADD_US(GFX_RENDER, total - refr.wait, refr.px);
+}
+
+static void drawing_event(lv_event_t *e) {
+	display_set_drawing(lv_event_get_code(e) == LV_EVENT_INVALIDATE_AREA);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
@@ -410,17 +413,13 @@ int ui_port_direct_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
 	return display_flush_argb(x1, y1, x2, y2, px);
 }
 
-static bool slider_closed;
-
 static void slider_in(uint8_t levels, bool start) {
-	bool closed = input_slider_closed(levels);
-	if (closed == slider_closed)
-		return;
-	slider_closed = closed;
-	if (start)
-		ui_power_slider(closed);
-	else
-		ui_appmgr_slider(closed);
+	static const enum ui_slider at[] = {[INPUT_SLIDER_OPEN] = UI_SLIDER_OPEN,
+	        [INPUT_SLIDER_CLOSED] = UI_SLIDER_CLOSED,
+	        [INPUT_SLIDER_BETWEEN] = UI_SLIDER_BETWEEN};
+	enum input_slider position = input_slider_position(levels);
+	if (position != INPUT_SLIDER_UNKNOWN)
+		ui_appmgr_slider(at[position], start);
 }
 
 static void key_in(const struct input_event *ev) {
@@ -502,6 +501,8 @@ static int setup(void) {
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_INVALIDATE_AREA, NULL);
+	lv_display_add_event_cb(disp, drawing_event, LV_EVENT_REFR_READY, NULL);
 	if (FRAME_COPY) {
 		fc.px = malloc((size_t)UI_SCREEN_W * UI_SCREEN_H * 2);
 		frame_stale();
@@ -542,6 +543,9 @@ static int setup(void) {
 	ui_core_read_cfg(CFG_CARD);
 #endif
 	ui_core_init();
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	ui_start_piece();
+#endif
 	slider_in(input_slider_levels(), true);
 	lv_refr_now(disp);
 	ui_port_lit();

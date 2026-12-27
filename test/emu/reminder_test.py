@@ -8,7 +8,7 @@ at the switch-off, and a start by it only shows it. The halves are checked as al
 
 Cases, each a start of the emulator from the same flash copy, with an all-day event that the first enters
 by keys, so that the reminder is at 9:00:
-  off    the END menu's Switch off arms it
+  off    the Phone menu's Switch off arms it
   close  shown without the telephony; Close: off again without a question, nothing armed
   snooze Snooze: off, armed for 5 minutes later
   on     shown over the idle screen of a phone that is on

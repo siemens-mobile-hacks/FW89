@@ -433,10 +433,10 @@ The calibration is described in [gsm.md](gsm.md#radio-and-calibration).
 
 ## Ending a session
 
-- **Full FW89:** Switch off in the END menu, or `fw89 poweroff`: DSP down, SUPPLY_ENABLE_1 = 0x0D,
+- **Full FW89:** Switch off in the Phone menu, or `fw89 poweroff`: DSP down, SUPPLY_ENABLE_1 = 0x0D,
   backlight off, PM_CHARGE_UC low, POWER = 0x14 (not on the S75), then watchdog toggles every 112.5
   ms, below the window's minimum, as the stock does.
-- **Restart** (END menu or `fw89 restart`) resets the phone through the SCU as the stock does
+- **Restart** (Phone menu or `fw89 restart`) resets the phone through the SCU as the stock does
   ([hw/watchdog.md](hw/watchdog.md) facts 24–31), and the phone starts from flash: the cable load
   isn't repeated, the card patch loads `fw89.img` again. Send nothing to the phone meanwhile. The
   host's console ends with "unexpected completion byte" or normally; both are harmless. The EL71

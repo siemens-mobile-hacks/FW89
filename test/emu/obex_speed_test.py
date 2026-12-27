@@ -9,7 +9,7 @@ so sieobex negotiates as on a cable:
             is 0, AT+IPR=1000000 is ERROR;
   fallback  AT+IPR=<fastest> and then silence: back at 115200 (AT+IPR? 0) after 3 s;
   escape    a session at the fastest speed, CONNECT and DISCONNECT, "+++": ^SQWE: 0, +IPR: 0;
-  unplug    (el71) the speed set, the data cable out and in again: ^SQWE: 2, +IPR: 0;
+  unplug    the speed set, the data cable out and in again: ^SQWE: 2, +IPR: 0;
   sieobex   sieobex ($FW89_SIEOBEX or /workspace/sieobex, a version with speed negotiation)
             connects at 115200 and then at the fastest speed, each time pushing and pulling the
             same file; status shows the negotiated speed; afterwards AT+IPR? is 0 again.
@@ -189,10 +189,6 @@ def step_escape(port, top):
 
 
 def step_unplug(phone, port, top):
-    if phone.a.board == 's66':
-        print('unplug: skipped, the SGOLD images read no accessory lines (sgold-parity.md P12)',
-              flush=True)
-        return
     port.expect(f'AT+IPR={top}', 'OK')
     port.expect('AT+IPR?', f'+IPR: {top}', 'OK')
     accessory = '/machine/peripheral/IO_CONNECTOR'

@@ -14,7 +14,7 @@ struct power_calibration {
 	bool found;      /* block present and in a layout FW89 reads */
 	uint8_t version; /* the block's version byte */
 	uint16_t gain;   /* mV per 1000 codes */
-	uint16_t offset; /* mV */
+	int offset;      /* mV */
 };
 
 struct power_battery {
@@ -58,7 +58,7 @@ struct power_battery_cutoffs power_battery_stock_cutoffs(void);
 
 /*
  * The backlight's share of its level by battery voltage, from EELITE block 0x8D (doc/hw/backlight.md
- * fact 13): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
+ * fact 14): percent at 3500, 3900, 4300, 4700 and 5100 mV for the display and the keypad.
  */
 #define POWER_LIGHT_STEPS 5u
 struct power_light_scale {
@@ -71,6 +71,8 @@ unsigned int power_light_percent(const uint8_t steps[POWER_LIGHT_STEPS], int mv)
 /* This phone's, read by power_init(). */
 const struct power_light_scale *power_light_scale(void);
 void power_battery_profile(struct power_battery_profile *out);
+/* SGOLD: the voltages below which the phone shows 100, 95 ... 10, 9 ... 0 %, NULL for the S66's. */
+const uint16_t *power_level_mv(void);
 
 /* The ADC and the calibration. Returns 0 or a negative errno. */
 int power_init(void);
@@ -178,8 +180,6 @@ void power_off(void) __attribute__((noreturn));
  * result.
  */
 int power_charge_only(void);
-/* User-requested debug shutdown only. Allows up to 30 ms for the final UART log. */
-void power_off_with_console_drain(void) __attribute__((noreturn));
 /*
  * Restarts the phone: PCM stopped (no DSP command), backlight off, a log line naming the method,
  * the console drained, then the stock's restart sequence and SCU reset (hal_scu_reset()).
@@ -187,6 +187,9 @@ void power_off_with_console_drain(void) __attribute__((noreturn));
  * The caller syncs files first. Never returns.
  */
 void power_restart(void) __attribute__((noreturn));
+/* Whether this start followed a reset like power_restart()'s, with the PMIC on all along; *status is
+ * SCU_RST_SR. On SGOLD2 only FW89's own restart counts, not the updater's. */
+bool power_was_reset(uint32_t *status);
 
 /*
  * Charger (doc/hw/charging.md). The state follows the stock's three values (fact 6). FW89 programs
@@ -250,6 +253,9 @@ int power_charger_init(void);
  * tries again until it has read them.
  */
 void power_charger_service(void);
+/* No thread runs power_charger_service(), error ret: FW89 wouldn't see the charger go, so it doesn't
+ * charge (power_charge_supported()). A failed interrupt has the same effect by itself. */
+void power_charger_unserviced(int ret);
 /* Whether the status was read since the start, and the current state. */
 bool power_charger_known(void);
 enum power_charger power_charger(void);
@@ -278,6 +284,8 @@ bool power_charge_supported(void);
 /* The SGOLD stock's pulse in ms (the battery row's +0x3C, doc/hw/sgold-s66-charging.md); 0 on the
    other phones. */
 unsigned int power_charge_pulse_ms(void);
+/* This SGOLD phone's regulator is the S65's form, not the S66's. */
+bool power_charge_s65(void);
 /*
  * powerd's charge request in mA (doc/powerd.md, "Charging supervision"), as the stock's callback
  * and PASIC_SetChargeCurrent (facts 15-17, 48): 0 drives PM_CHARGE_UC low and writes nothing;
@@ -305,7 +313,7 @@ struct power_tick_sample {
 	int mv;             /* < 0: the conversion failed */
 	bool pulse;         /* PM_CHARGE_UC was high during the tick */
 	bool burst;         /* taken during a transmit burst: lower than the battery is */
-	uint32_t since_off; /* ticks since the pulse ended; UINT32_MAX none */
+	uint32_t since_off; /* ticks since the current ended; 0 with it on; UINT32_MAX none yet */
 };
 
 /* Up to max samples, oldest first; *lost: those the queue dropped since the last call. */
@@ -314,10 +322,13 @@ unsigned int power_tick_samples(struct power_tick_sample *out, unsigned int max,
 /*
  * The pulsed path's timing in ticks (charging.md fact 55), after a non-zero power_charge_request():
  * PM_CHARGE_UC high for on ticks, low for off; off 0 keeps it high; on 0 stops the pulses and
- * leaves it at the request's level.
+ * leaves it at the request's level. On the SGOLD phones this call, not the request, raises
+ * PM_CHARGE_UC, and every one with pulses starts them with the low phase, as their stocks do.
  * A request of 0 or a refused one stops them; another non-zero one leaves them running.
  */
 void power_charge_pulse(unsigned int on, unsigned int off);
+/* SGOLD: stops the pulses and leaves PM_CHARGE_UC as it is. */
+void power_charge_hold(void);
 /* For powerd's fake-charger (only debug builds call it): the charger state power_charge_request()
    uses; 0 the real one. */
 void power_charger_fake(int state);

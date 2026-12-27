@@ -145,6 +145,12 @@ class HardwareKit(unittest.TestCase):
                 (packages / name).touch()
             image = root / 'build/sgold-132x176/fw89-sgold-132x176.img'
             image.write_bytes(b'image')
+            (root / 'sgold-132x176-apps.bin').write_bytes(b'apps')
+
+            def install(data, stem, apps):
+                self.assertEqual((data, apps), (b'image', b'apps'))
+                return {f'{stem}_Firmware_From_0084.bin': (0x840000, b'body'),
+                        'FW89_SGOLD_Start-1_From_0008.bin': (0x80000, b'start')}
 
             def pack(out, data, version):
                 self.assertEqual((data, version), (b'image', '1234567'))
@@ -152,11 +158,15 @@ class HardwareKit(unittest.TestCase):
 
             collected = []
             with patch.multiple(kit, ROOT=root, run=run, say=lambda msg: None, base=lambda *a, **kw: root), \
-                    patch.object(kit.sgold_update, 'pack', pack):
+                    patch.object(kit.sgold_update, 'pack', pack), \
+                    patch.object(kit.sgold_universal, 'files', install):
                 files = kit.build_flash('sgold-132x176', ['s66'], root, root, {'FW89_KIT_REV': '1234567'}, None)
             self.assertFalse(left.exists())
-            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89-1234567_{n}'
-                                           for n in ('S66_Apps.pkg89', 'S66_Java.pkg89', 'SGOLD.upd89')])
+            self.assertEqual(list(files), [f'flasher/sgold-132x176/FW89{n}'
+                                           for n in ('-1234567_SGOLD.upd89', '-1234567_SGOLD_Apps.pkg89',
+                                                     '-1234567_SGOLD_Firmware_From_0084.bin',
+                                                     '-1234567_SGOLD_Java.pkg89',
+                                                     '_SGOLD_Start-1_From_0008.bin')])
             self.assertEqual(collected, [['clock.elf'], ['j2me.pkg89']])
 
     def test_unsaved_layout(self):

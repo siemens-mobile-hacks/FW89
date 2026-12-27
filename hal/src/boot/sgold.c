@@ -6,6 +6,7 @@
 #include <board.h>
 #include <hal/board.h>
 #include <hal/clock.h>
+#include <hal/dma.h>
 #include <hal/sgold.h>
 #include <hal/stm.h>
 #include <hal/usart.h>
@@ -294,6 +295,13 @@ static HAL_RAMFUNC bool phase2_select(bool on, uint32_t base) {
 	return !on;
 }
 
+static bool phase2(bool on) {
+	uint32_t channels = hal_dma_halt();
+	bool ok = phase2_select(on, saved_con0);
+	hal_dma_resume(channels);
+	return ok;
+}
+
 bool hal_s66_set_cpu_mhz(unsigned mhz) {
 	uint32_t mask = CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN;
 	/* The bridge's 32 kHz clock (hal_clk32_request) may be on, as in the stock (2100E122). */
@@ -305,14 +313,14 @@ bool hal_s66_set_cpu_mhz(unsigned mhz) {
 	        (old & ~ignore) != (0x2000E122 & ~ignore) ||
 	        (!fast && CGU_CON1 != 0x00220002))
 		return false;
-	if (fast && mhz != 208 && !phase2_select(false, saved_con0))
+	if (fast && mhz != 208 && !phase2(false))
 		return false;
 	if (!fast && mhz == 208) {
 		if (CGU_OSC != 0x00030101 || !stable_memory_clock() ||
 		        hal_clock_ahb_hz() != 104000000)
 			return false;
 		saved_con0 = CGU_CON0;
-		if (!phase2_select(true, saved_con0))
+		if (!phase2(true))
 			return false;
 	}
 	uint32_t next = (old & ~mask) | (mhz >= 104 ? 0x100u : mhz == 52 ? 0x1100u : 0x1300u);
@@ -323,7 +331,7 @@ bool hal_s66_set_cpu_mhz(unsigned mhz) {
 	if (CGU_CON2 != next || hal_clock_cpu_hz() != mhz * 1000000u ||
 	        (mhz == 208 && !stable_memory_clock())) {
 		if (mhz == 208)
-			phase2_select(false, saved_con0);
+			phase2(false);
 		CGU_CON2 = old;
 		return false;
 	}
@@ -428,9 +436,11 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 	uint32_t want = level_mhz[level < HAL_CLOCK_LEVELS ? level : HAL_CLOCK_208M];
 
 	if (ahb && want < ahb / run) {
+		/* The stocks' limit while DMA runs (doc/hw/sgold-s66-peripherals.md D6). */
+		unsigned most = DMAC_EN_CHAN ? 2 : 4;
 		div = ahb / want;
-		if (div > 4)
-			div = 4;
+		if (div > most)
+			div = most > run ? most : run;
 	}
 	uint32_t low = div == run ? con2 : con2_with(con2, div);
 	uint32_t t0 = STM_TIM0;
@@ -732,6 +742,7 @@ static HAL_RAMFUNC __attribute__((naked)) uint32_t on_sram_stack(
 }
 
 static uint32_t run_phase2(bool on) {
+	uint32_t channels = hal_dma_halt();
 	if (on) {
 		/* Code, read-only data and the vectors' neighbourhood: lines the flash serves. */
 		sw.flash[0] = (const volatile uint32_t *)((uintptr_t)hal_clock_run & ~31u);
@@ -744,6 +755,7 @@ static uint32_t run_phase2(bool on) {
 			sw.first = sw.profile = 0;
 	}
 	uint32_t fault = on_sram_stack(on, switch_phase2, sw_stack + SW_STACK);
+	hal_dma_resume(channels);
 	switched = true;
 	return fault;
 }

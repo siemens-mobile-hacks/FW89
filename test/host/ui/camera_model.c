@@ -36,7 +36,7 @@ static const unsigned video_sizes[][2] = {{176, 144}, {320, 240}};
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
 	bool open, flash, slow, video;
-	unsigned size, zoom, frames, seen, seconds;
+	unsigned size, zoom, frames, drawn, seen, seconds; /* drawn: the frames for the screen */
 	int exposure, result;
 	unsigned shot_size, shot_zoom, shot_quality;
 	enum fw89_camera_flash shot_flash;
@@ -109,6 +109,7 @@ static int view(uint16_t *rgb, unsigned width, unsigned height) {
 	if (open && rgb && !size_of(m.video, m.size, &w, &h))
 		draw(rgb, width, height, w, h);
 	m.frames++;
+	m.drawn += rgb != NULL;
 	pthread_mutex_unlock(&lock);
 	return open ? 0 : -EINVAL;
 }
@@ -285,8 +286,8 @@ static int command(fw89_app *app, int argc, char *argv[]) {
 		/* The first frame may be of the aim before; the next one is on the screen once a third
 		   has begun, as the app waits for it to be taken. */
 		if (!m.seen)
-			m.seen = m.frames + 1;
-		ret = m.frames < m.seen + 3;
+			m.seen = m.drawn + 1;
+		ret = m.drawn < m.seen + 3;
 		if (!ret)
 			m.seen = 0;
 	} else if (!strcmp(step, "flash")) {

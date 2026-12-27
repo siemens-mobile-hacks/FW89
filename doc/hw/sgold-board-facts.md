@@ -61,8 +61,8 @@ hexadecimal unless they are counts.
 | 19 | The S66 stock has no decode of the PMIC's IDENTIFICATION like the SGOLD2 stocks' (`id & 87` against 84, 04, 85, 05, 86, [pmic.md](pmic.md) fact 16): no `and #87` followed by those compares in the dump. The emulator's R65 profiles answer FC, the Sirius profiles (CX75, M75) 94 ([pmic-stock-writes.md](pmic-stock-writes.md)). | s66 | instruction search over the S66 dump | from stock code (absence) |
 | 20 | FW89's battery reading (`platform/power/sgold_battery.c`) reads block 67 version 0, 20 bytes from the board's EELITE (fact 17) on every SGOLD board; a phone no board knows has no EELITE address and no reading. | all SGOLD | facts 16-17, 27-28; `test/emu/phone_smoke.py` on all 16 phones (3.67-3.80 V against the emulator's 3.80 V) | verified (emulator) |
 | 27 | **Measuring:** every SGOLD stock has the S66's routines instruction for instruction (branch targets and literal offsets aside): the ADC's start (S66 A105AED4), read (A105AF78), channel select (A105B010) and averaged measurement (A0AB983C), code to mV (A11E7900), temperature (A1602160) and its table search (A1602044). The ADC_CTRL words of the measuring channels are the same ten in all: 2, 4018 (three times), 4008, 42, 4058 (three times), 4048 (S66 A15A7258). Every stock's addresses are in the tool's output. | all SGOLD | `stock_measure.py --check` | from stock code |
-| 28 | **Level curve:** the voltage-to-level table (29 entries, 4150 down to 3650 mV; S66 A0C1CE98) is the same in every stock except the ME75's (A09F2082: 4189 down to 3423 mV). FW89 uses the S66's on every phone, so an ME75 shows other percentages than its stock between the same voltages. | all SGOLD | raw comparison | from stock data |
-| 29 | **Charging:** the charge switch (SetChargeEnabled, S66 A10078FC) and the overvoltage guard (A11C222C) are the S66's in every stock. The charge current routine (SetChargeCurrent, A1007998) is the S66's on the S65, SP65, CX65, CX70, M65, C65, C6V, SL65 and SK65; on the C72, C75, ME75, CF75, CX75 and M75 its PM_CHARGE_UC resource is number 40 instead of 3D. Which pin that number stands for there is unknown. | all SGOLD | masked comparison as fact 27 | from stock code |
+| 28 | **Level curve:** the voltage-to-level table (29 entries, 4150 down to 3650 mV; S66 A0C1CE98) is the same in every stock except the ME75's (A09F2082: 4189 down to 3423 mV). The stock stretches it at the start and whenever the idle cut-off has moved by more than 10 mV (`LadeProcess_BuildCapacityTable` A109FF18): each voltage becomes top − (top − cut-off) · n / 100 with n = (top − voltage) · 100 / (top − bottom), both divisions truncated. The level is the entry of the last voltage above the reading (`LadeProcess_VoltageToPercent` A10A0A78), which matters on the ME75, whose voltages rise once on the way down. The cut-off adapts to each battery (EEFULL block 0x13E5, default 3600 mV on every phone); FW89 stretches both tables to the 3550 mV of the S66's trace ([sgold-s66-power.md](sgold-s66-power.md)). | all SGOLD | raw comparison | from stock data |
+| 29 | **Charging:** the charge switch (SetChargeEnabled, S66 A10078FC) and the overvoltage guard (A11C222C) are the S66's in every stock. The charge current routine (SetChargeCurrent, A1007998) is the S66's on the S65, SP65, CX65, CX70, M65, C65, C6V, SL65 and SK65; on the C72, C75, ME75, CF75, CX75 and M75 its PM_CHARGE_UC resource is number 40 instead of 3D; both stand for GPIO 44 there and here ([sgold-s66-charging.md](sgold-s66-charging.md) fact 5). The regulator behind it has two forms, the S66's (S66, C6V) and the S65's (its facts 14 and 15). | all SGOLD | masked comparison as fact 27 | from stock code |
 
 ### Vibrator
 
@@ -95,7 +95,7 @@ SP65 and C6V dumps (on `siemens-s65` and `siemens-c65`) and the M75 alternate im
 | 33 | **Pins and key click:** GPIO 31-34 (I2S) change from 8500, 8100, 8500, 8500 to 2410, 2001, 2410, 2410 with the route on every stock seen in facts 30-32, as FW89 does. A key press on the idle screen writes 44 = 62, 46 = 67, 42 = 08 on every stock except the M75's, whose dump clicks no key. | as facts 30-32 | GPIO and PMIC traces | verified (emulator) |
 | 34 | **Volume steps.** Each stock's routing script ([audio-scripts.md](audio-scripts.md#sgold)) writes register 50 by the selector VolPlayer, the same for ringing and for the media player (AudioMode Ringing), at every sample rate; step 0 is B9 (mute). Steps 1 to the loudest: **8F 8B 87 83** on the S66, S65, SP65, CX65, CX70, M65, C75 and ME75; **8F 8B 88 85** on the C65 and C72; **8A 86 82 80** on the C6V; **8C 88 84 81** on the SL65 and SK65; **92 8E 8A 86** on the CF75; **9E to 84 in steps of 2** (14 steps) on the CX75 and M75. The melody gains of facts 30-32 are among them; the C6V's tone gain 97 is not. | all SGOLD | `stock_volume.py` on 96 dumps | from stock data; s65, c75, cx75: every step seen written, verified (emulator) |
 | 35 | **Which step.** The user's 0-4 are the script's steps; 5, the rising ring, starts at step 1 (S66 `audio_routing_set_volume_selectors` A0BC8ECC). On the CX75 the player has 0-14 one to one (A08DB774), and the ringer's levels 1-4 are steps 5, 8, 11 and 14. The players of the S65 and C75 start at step 2, the CX75's at step 8, in these dumps. | s66, s65, c75, cx75 | Ghidra; the volume sweeps below | from stock code; verified (emulator) |
-| 36 | **The DSP's part.** With the step the script sends command 28, `4000 0 n s+1` (n = 5, or F on the CX75 and M75; the C6V 7FFF, 6 dB more), whose last word only moves the gate for very quiet sound. Command 29 carries EELITE block 42's pair (2000 or a phone's own calibration) and doesn't change media playback. The chain (command 2B) is each model's own: record 612F, two second-order sections of b1/2, a1/2, b2, a2, b0 in Q15, is the same on the eight phones with the S66's steps; the C65, C72 and C6V, the SL65 and SK65, the CF75, and the CX75 and M75 have four others with much less bass. The C6V, SL65 and SK65 have one limiter (types 42, 43) instead of two. | all SGOLD | `stock_volume.py`; captures of each chain on the S66 device | from stock data; effect measured (emulator) |
+| 36 | **The DSP's part.** With the step the script sends command 28, `4000 0 n s+1` (n = 5, or F on the CX75 and M75; the C6V 7FFF, 6 dB more), whose last word only moves the gate for very quiet sound. Command 29 carries the phone's calibration (fact 41) and doesn't change media playback. The chain (command 2B) is each model's own: record 612F, two second-order sections of b1/2, a1/2, b2, a2, b0 in Q15, is the same on the eight phones with the S66's steps; the C65, C72 and C6V, the SL65 and SK65, the CF75, and the CX75 and M75 have four others with much less bass. The C6V, SL65 and SK65 have one limiter (types 42, 43) instead of two. Command 25's word 10 is 0710, and **0714** on the C75, ME75, CX75 and M75, in the set-up and in the start. | all SGOLD | `stock_volume.py`; captures of each chain on the S66 device | from stock data; effect measured (emulator) |
 | 37 | **Two old versions differ:** a C65 dump of version 25 has the C6V's table, level and single limiter, so it plays louder than fact 34's C65; a CX75 dump of version 18 has four steps, 90 8C 88 84. Nine dumps of early versions carry no script with a header that `audio_scripts.py` knows. | c65, cx75 | `stock_volume.py` | from stock data |
 
 **Register 50 attenuates** by 1.5 dB a code: in the emulator the same song is 4 times (12 dB) quieter
@@ -130,6 +130,67 @@ Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
 `keypad_lookup_code` A15C89FC, `battery_calibration_load` A1021CA8. The card routines of facts
 1-3 already had their names ([sgold-s66-card.md](sgold-s66-card.md)).
 
+### Microphone
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 38 | **The recorder's route.** Every stock sends the same reset, PMIC writes (5B, 5C = 72, 5A = 03, 59 = 00, 4B = 50, 49 = 22, 48 = 0C then CC, 4A, supply) and DSP commands but for these. 4A: **03** on the S66, S65, SP65, C65, C72, C6V, C75, ME75, CF75, CX75, M75 and SK65, **04** on the CX65, CX70 and M65, **05** on the SL65. 5B is 7A on the CX75 and M75. Command 2C's words 2 and 4: 003E 8008, but 0000 0008 on the CX65, CX70 and M65. Command 25's word 10: 0710, but 0714 on the C75, ME75, CX75 and M75. The chain (command 2B) is a filter (type 08) and a gate (type 11, `0080 7F80 0900 3000`), then the end records; the CX75, M75, SL65 and SK65 have the gate `… 0200 7FFF` and a gain (type 16, 6000) behind it; the C65, C72, C6V, SL65 and SK65 a gain in front (type 13, 2000), the SL65 and SK65 a second (type 15, 1000 and 11FE). The C65, C72 and C6V send the gate as 2011 after the end records (the C6V's `… 0800 7FFF`). The filter is the same on all but the C65, C72 and C6V, the SL65, and the SK65. | all SGOLD | `stock_microphone.py` on 120 scripts of 97 dumps | from stock data; s66: every write traced, verified (emulator) |
+| 39 | **The microphone's supply** is MICBIAS_EN in 07 (bit 4) on a PMIC whose identification has type 84 and revision 9 or F, or type 04 and a revision below 3, else bit 6 of 4D: the S66's FC is of the first kind, the CX75's and M75's 94 of the second. | s66 v34 A1006D40, A10BE218; cx75 v25 A0A8E4A0 | Ghidra, the same code in both | from stock code; s66 verified (emulator) |
+| 40 | **Two dumps differ from their model:** a C65 of an early version has the C6V's gate, and a CX70 carries the S66's whole script. | c65, cx70 | `stock_microphone.py --check` | from stock data |
+| 41 | **Command 29's calibration.** The routing start keeps the address of EELITE block 42; every volume request (`audio_routing_get_volume`) checks each of the block's first two words by itself against the smallest and largest in the script's header, and sends the header's default, 2000, for one outside them. Without the block both are the default. Only the first word differs between units, the second is 2000 in every dump seen. Limits, first and second word: 1000–3000 and 1000–3000; **CX65, CX70, M65** 0F24–35D8 and 1000–3000; **SL65** 1000–4000 and 2000–2000; **SK65** 11FE–38E7 and 1000–3000. FW89 (`platform/dsp/sgold_scale.c`) does the same, reads the block once and logs `audio: calibration …`. | all 16: s66 v34 A1021E8C, A1021F68; c65 v56 A1181694; c72 v22 A118E69C; c75 v24 A0874014; cf75 v23 A087D00C; cx65 v50 A1182EE0; cx70 v56 A1195948; cx75 v13 A08D6E6C, v25 A08D9378; m65 v58 A11822F4; m75 v25 A08D8170; me75 v22 A0873C90; s65 v58 A1288820; sk65 v50 A09C7328; sl65 v53 A11825A0; sp65 A1281DB0; c6v A12B61D4 | Ghidra (S66, CX75), the same instructions in the others; the limits by `tools/re/stock_volume.py --check` | from stock code and data |
+| 42 | **The PMIC at every start.** The PMIC keeps its registers over a restart, and every stock writes them all again in its driver's start (`pasic_init`): among them 07 = 09, which switches the light's step-up and the microphone's supply off, and 40–5C = 39 39 00 00 79 39, ten times 00, 39 39 00 39 39 00 00 00 02 00 03 00 00, the audio part at rest. These are the same on every phone; other registers of the image aren't. A transfer that fails restarts the phone there (`pasic_i2c_completion`). | s66 v34 A1006A90; the same routine in s65 1257E7C, cx65 1235134, cx70 1163C00, c65 1152978, sl65 123DFDC, sk65 0973AB4, m65 12359E4 (offsets in the dump); its other version in c72 115C404, c75 07DED54, me75 07DEA2C, cf75 07E6280, cx75 0A8E1F0, m75 0A8D3AC | Ghidra; traces of each stock's start (`--trace-io PMIC`) on all but the M65, whose dump doesn't start in the emulator | verified (emulator); **not proven on the M65**: its values are the CX65's, which has the same routine |
+| 43 | **Which script a phone takes:** the one whose header's word 1 or 2 is its mobile type (`audio_routing_init`; the S66 and C6V have word 1 alone). Only the CX65, CX70 and M65 dumps hold two scripts; the pairs are the same in what facts 34-41 use. | s66 v34 A1021E8C; cx75 v25 A08D9258 | Ghidra; `stock_volume.py`, `stock_microphone.py` | from stock code |
+
+Per phone, FW89's accesses against its own stock (`test/emu/sgold_mic.py`: every DSP command, PMIC write and their
+order, and a 1 kHz tone recorded without a lost frame):
+
+| Phones | Stock compared | Proof |
+|---|---|---|
+| S66 | v34 | the stock's trace and its script |
+| S65, CX65, CX70, M65, C65, C72, SL65, C75, ME75, CF75, CX75, M75, SK65 | v58, v50, v56, v58, v56, v22, v53, v24, v22, v23, v25, v25, v50 | its script, simulated |
+| SP65, C6V | the dumps at hand | its script; on the emulated S65 and C65, as there is no board of theirs |
+
+Not proven: the identification of the PMIC in the real SK65, SL65, C-series and CF75 is the emulator's; FW89
+reads it from the chip and logs it.
+
+### The headset
+
+From each phone's own routing script by `tools/re/stock_headset.py`; the selectors' names are the script's
+([audio-scripts.md](audio-scripts.md#sgold)). How a headset is noticed: [sgold-accessory.md](sgold-accessory.md).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 44 | **The route.** Melodies, songs and MIDI go to the headset by the loudspeaker's request with DL_Dest Wire instead of Speaker, and WiredAcc HsetSt or HsetMono. The reset is the same. The DSP's chain has no filter 612F and record 6015 carries 2000 instead of 1000; the limiters stay. Command 2A sends 0 (MicMute MuteOff) like the loudspeaker's. PMIC, after the reset, at 16 kHz: 5B 72, 5C 72, 5A 03, 59 30, 52 72, 55 03, 43 22, then the gain in **53**. Others: C75 and ME75 52 10, 55 61, 56 01, 43 02; CF75 43 02; CX75 and M75 5B 7A, 43 00 then 02, and 52 **70** for a stereo headset, 52 72 and 43 20 then 02 for a mono one. Everywhere else both headsets have one route. All DSP commands are the script's too: 24 to 26 on pipe 1, then the player's own start, 25 on pipe 2 with word 3 = 3 | all 16 | `stock_headset.py`; recordings below, and `sgold_call_trace.py --headset` for the DSP on the S66, C65 and CX75 | from stock data; verified (emulator) per the table |
+| 45 | **Volume steps**, register 53, by VolPlayer, both headsets: **A2 9E 9A 96** on 14 phones, **B0 to 96 in steps of 2** (14 steps) on the CX75 and M75; step 0 is B9 (mute). Command 28 gives the level 4000 on every phone, the C6V included. So the loudest is 96 everywhere | all 16 | `stock_headset.py` | from stock data; the recorded steps verified (emulator) |
+| 46 | **What goes there.** The start melody at step 2 (the CX75's at 8, the M75's at 5), tones at 8 kHz and MIDI at 32 kHz. **A key's click stays on the loudspeaker** (44, 46, 42) | per the table | recordings | verified (emulator) |
+| 46a | **The fade-in for the ear** (selector ASP ON) adds records 39 and 3B to the DSP's chain and nothing in the PMIC. The caller asks for it, word +14 of its request. The S66's start melody has it, the C65's and CX75's don't. The CX75 also has a timer that puts it on for application sounds started right after a call (`AuMa_StartASPAfterVC` A02D6020, `AuMa_SetAspForHandle` A02D6100) and off again (`AuMa_ReconfigureHandlesForAsp` A02D6180). **Not clear from the stocks read so far:** whether each phone's ringtone asks for it | s66, c65, cx75 | s66 v34 `audio_routing_selectors_build` A0BC8B34; cx75 v25; recordings | verified (emulator) for the start melodies; the callers from stock code |
+| 47 | **The headset's microphone** is UL_Source ExtMic, the request builder's device 7. Against the phone's own (fact 38): 49 44, 4A 00, 4C 0C then CC, nothing in 48; the DSP's chain has another filter 0108 and a gain 0015 of 2000, and no gate. The gains are the same on all 16; 5B and commands 2C and 25 follow the phone as in fact 38 | all 16 | `audio_routing_selectors_build` s66 v34 A0BC8B34; `stock_headset.py` | from stock code and data |
+| 48 | **Both at once** (DL_Dest Spk+Wr, the builder's device 8): 50 and 53 are set, both with their own step's gain | all 16 | A0BC8B34; the scripts | from stock data |
+| 49 | **The CX75 and M75 decode MP3 and AAC in another chip**, an Epson "SACC" with a firmware the stock loads (`sddsacc_*`, `phddsacc_*`). Its sound reaches the PMIC at up to 48 kHz (DL_PCM0_S MP3-AAC, 59 70 and 80) without the DSP. No other stock has a route above 32 kHz, and what the DSP plays from a file is 16 kHz mono at most | cx75, m75 | cx75 v25 `phddsacc_cmd_start_mp3` A0A8A328, `sddsacc_mp3_start` A08DC284; the scripts | from stock code and data |
+
+**FW89** runs the phone's own script for all of it (`platform/dsp/sgold_headset.c`): a song at 16 kHz mono, the
+synth at 32 kHz, a volume change and the microphone are the script's requests, and the trace of each is
+compared with the script by `test/emu/sgold_headset.py`. What it decides itself:
+
+- **What rings fades in** (fact 46a): ringtones, alarms and message tones have ASP on, on every phone,
+  because they come unasked; music has it off.
+- **Volume:** the last of audiod's 15 steps are the script's own; below its quietest the rest is digital, as on
+  the loudspeaker.
+- **The recorder at 16 kHz** has the script's route with the converter and its line at 16 kHz (59 bits 0 and 1,
+  words 5 and 7 of command 25) and record 0108 made for that rate. The DSP's words end at 1, so the
+  S66's is 1.3 dB quieter than at 8 kHz.
+- **The CF75** plays on a stereo headset too, which its stock refuses.
+
+Recorded: the stock started in the emulator with the headset plugged in; each time it switched sound to the
+headset, all its PMIC writes, reset included, were those of one request of its script (`stock_headset.py --run`).
+
+| Phone | Firmware | Stereo headset | Mono headset |
+|---|---|---|---|
+| S66, S65, CX65, CX70, C65, C72, SL65, C75, ME75, CX75 | v34, v58, v50, v56, v56, v22, v53, v24, v22, v25 | the same | the same |
+| M75, SP65, C6V | the dumps at hand | the same | the same |
+| CF75 | v23 | silent: the stock refuses it | the same |
+| M65, SK65 | v58, v50 | not recorded: this dump doesn't start; the emulated phone has no connector | – |
+
 ## Open questions
 
 - The meaning of the kind byte values 1 and 3, the third count byte (4), and code 06 at [4,2] on
@@ -138,5 +199,4 @@ Ghidra names in project `S66`: `keypad_select_table` A0BB2774,
   S1D13716's card controller (fact 5): the stocks expect it to.
 - How the SGOLD stocks identify the PMIC, if at all (fact 19).
 - Whether any SGOLD board has an amplifier outside the PMIC.
-- The pin behind charge resource 40 on the C72, C75, ME75, CF75, CX75 and M75 (fact 29).
 - Light on the M65 and SP65 (fact 23).

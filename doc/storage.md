@@ -185,7 +185,7 @@ and 9 and [hw/sgold-ffs.md](hw/sgold-ffs.md).
 | Kept: EELITE | FE0000–1000000 | 20000–40000 |
 | Kept: EEFULL | 220000–260000 | 1FC0000–2000000 |
 | Kept: stock partition table | 800000–840000 | 200000–220000, 800000–840000 |
-| FW89's windows | 80000–A0000, 840000–E00000 | the same |
+| FW89's windows | 80000–A0000 (the [Start](sgold-start.md), once per phone), 840000–E00000 | the same |
 | Apps area, at least | 1000000–17E0000 (7.875 MiB) | A0000–200000 and 220000–7E0000 (7.25 MiB) |
 | Apps area, more of it | from 1800000 up to 1E00000 | from E00000 up to 1800000 |
 | Crash log sector | 17E0000–1800000 | 7E0000–800000 |

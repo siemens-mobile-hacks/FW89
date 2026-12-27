@@ -31,7 +31,9 @@ part. siemens-s75+spansion is an S75 with the Spansion S29WS256N (0001:227E:2230
 the owner's phone (doc/hw/nor-flash.md); +spansion-dyb the same with every sector's DYB set at
 power-up (the part's other ordering option). D+pmic-REV is board D with the emulator's PMIC part
 REV (PMIC_REVISIONS): siemens-el71+pmic-aa presents the identification 0x86 (the stock's type 4).
-D may also be a board file's path (FILE.toml). siemens-sp65 and siemens-c6v (DERIVED), which the
+siemens-sl65+slider has the slider that the emulator's SL65 lacks (doc/emu-gaps).
+D+mic connects a microphone to the PMIC, which the SGOLD boards of the emulator but the CX75 and M75
+lack. D may also be a board file's path (FILE.toml). siemens-sp65 and siemens-c6v (DERIVED), which the
 emulator has no board of, are the S65's and C65's hardware with their own hardware ID.
 
 Every phone's battery is BATTERY_MV (--battery; 0 for the emulator's own, 3700 mV, which the S75
@@ -169,7 +171,9 @@ def board_file(device, d, battery=0):
     intel_pair = device == 'siemens-s68+intel-pair'
     pmic = PMIC_VARIANT_RE.fullmatch(variant)
     swap = FLASH_SWAP_RE.fullmatch(variant)
-    if (variant and not intel_pair and not swap and variant not in FLASH_VARIANTS and
+    mic = variant == 'mic'
+    slider = device == 'siemens-sl65+slider'
+    if (variant and not mic and not slider and not intel_pair and not swap and variant not in FLASH_VARIANTS and
             not (pmic and pmic.group(1) in PMIC_REVISIONS)):
         raise EmuError(f'unknown variant {variant!r}: {", ".join(FLASH_VARIANTS)}, '
                        + ', '.join(f'pmic-{r}' for r in PMIC_REVISIONS))
@@ -187,6 +191,12 @@ def board_file(device, d, battery=0):
         lines += ['', '[gpio.inputs]', *(f'{pin} = {level}' for pin, level in straps.items())]
     if pmic:
         lines += ['', '[peripheral.PMIC]', f'props = {{ revision = 0x{pmic.group(1).upper()} }}']
+    if mic:
+        lines += ['', '[peripheral.MICROPHONE]', 'type = "microphone"',
+                  'pins = { A = "PMIC:MIC1A", B = "PMIC:MIC1B" }', 'props = { gain = 880 }']
+    if slider:
+        lines += ['', '[peripheral.SLIDER]', 'type = "slider-sensor"',
+                  'pins = { OPEN = "HALL_2", CLOSED = "HALL_1" }']
     if intel_pair:
         # S68 stock v31/v52, doc/hw/board-s68.md. The default S68 has no FLASH1.
         lines += ['', '[peripheral.FLASH0]', 'props = { vid = 0x0089, pid = 0x880D }',
@@ -199,7 +209,7 @@ def board_file(device, d, battery=0):
                       f'props = {{ {flash_part(*swap.group(3, 4))} }}']
         elif 'FLASH1' in flash_peripherals(base_file):
             raise EmuError(f'{base} has a second flash: give both IDs')
-    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap) else ():
+    for name in flash_peripherals(base_file) if variant and not (pmic or intel_pair or swap or mic or slider) else ():
         lines += ['', f'[peripheral.{name}]', f'props = {{ {FLASH_VARIANTS[variant]} }}']
     out = d / 'board.toml'
     out.write_text('\n'.join(lines) + '\n')
