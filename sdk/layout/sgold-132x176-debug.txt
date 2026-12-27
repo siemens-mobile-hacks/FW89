@@ -6149,7 +6149,10 @@
 .text libboard.a fw89_apps_flash.o .text.apps_area_pieces 0x213b00 732
 .text libboard.a fw89_apps_flash.o .text.apps_area_program 0x213ef0 212
 .text libboard.a fw89_apps_flash.o .text.apps_area_times 0x21416c 100
+.text libboard.a fw89_apps_flash.o .text.blank_one 0x3b0cc8 216
 .text libboard.a fw89_apps_flash.o .text.chip_at 0x2138d4 64
+.text libboard.a fw89_apps_flash.o .text.each_block 0x3b0dc4 228
+.text libboard.a fw89_apps_flash.o .text.erase_one 0x3b0da0 36
 .text libboard.a fw89_apps_flash.o .text.one_block 0x351590 584
 .text libboard.a fw89_apps_flash.o .text.writable_piece 0x213e58 152
 .text libboard.a fw89_card.o .rodata.fw89_card_initialize.str1 0x2046a8 144
@@ -10327,7 +10330,7 @@
 .text libfw89_audiod_decoder.a dec_srt.c.obj .text.srt_close 0x15cfe8 20
 .text libfw89_audiod_decoder.a dec_srt.c.obj .text.srt_decode 0x15d010 20
 .text libfw89_audiod_decoder.a dec_srt.c.obj .text.srt_info 0x15cf9c 76
-.text libfw89_audiod_decoder.a dec_srt.c.obj .text.srt_open 0x15d024 280
+.text libfw89_audiod_decoder.a dec_srt.c.obj .text.srt_open 0x3b0ae4 304
 .text libfw89_audiod_decoder.a dec_srt.c.obj .text.srt_seek 0x15cffc 20
 .text libfw89_audiod_decoder.a dec_wav.c.obj .rodata.dec_backend_wav 0x2057dc 52
 .text libfw89_audiod_decoder.a dec_wav.c.obj .rodata.ima_index 0x1837cc 20
@@ -14349,11 +14352,11 @@
 .text libfw89_mediad.a queue.c.obj .text.stop 0x21bff0 40
 .text libfw89_mediad.a queue.c.obj .text.window 0x21c018 36
 .text libfw89_mediad.a queue.c.obj .text.write_m3u8 0x21c2e8 384
-.text libfw89_mediad.a scan.c.obj .rodata 0x25ddc0 12
 .text libfw89_mediad.a scan.c.obj .rodata.audio_ext 0x25dd80 64
 .text libfw89_mediad.a scan.c.obj .rodata.cover_names 0x25dd58 40
 .text libfw89_mediad.a scan.c.obj .rodata.folder_cover.str1 0x24f608 12
 .text libfw89_mediad.a scan.c.obj .rodata.md_scan_step.str1 0x24ff44 104
+.text libfw89_mediad.a scan.c.obj .rodata.srt_tone.str1 0x3b0c14 12
 .text libfw89_mediad.a scan.c.obj .rodata.str1 0x25dc70 232
 .text libfw89_mediad.a scan.c.obj .text.audio_file 0x24f854 520
 .text libfw89_mediad.a scan.c.obj .text.cover_from 0x24f170 464
@@ -16083,6 +16086,7 @@
 .text libfw89_srt.a render.c.obj .text.srt_render_seek 0x16e3ec 84
 .text libfw89_srt.a srt.c.obj .rodata.none 0x398eec 12
 .text libfw89_srt.a srt.c.obj .rodata.rise_gain 0x398ef8 24
+.text libfw89_srt.a srt.c.obj .rodata.srt_file.str1 0x3b0cbc 12
 .text libfw89_srt.a srt.c.obj .rodata.srt_next 0x1dec60 28
 .text libfw89_srt.a srt.c.obj .text.begin_note 0x343190 76
 .text libfw89_srt.a srt.c.obj .text.deadline_after 0x342e3c 16
@@ -16094,6 +16098,7 @@
 .text libfw89_srt.a srt.c.obj .text.play_note 0x3430e4 172
 .text libfw89_srt.a srt.c.obj .text.ramp_tick 0x342f1c 72
 .text libfw89_srt.a srt.c.obj .text.srt_dsp_block 0x342f64 204
+.text libfw89_srt.a srt.c.obj .text.srt_file 0x3b0c6c 80
 .text libfw89_srt.a srt.c.obj .text.srt_next 0x1cf100 484
 .text libfw89_srt.a srt.c.obj .text.srt_player_clock 0x3432e4 112
 .text libfw89_srt.a srt.c.obj .text.srt_player_next_deadline 0x3432c4 32
@@ -16347,13 +16352,12 @@
 .text libfw89_tags.a mpeg.c.obj .text.tags_adif_header 0x1cdf14 628
 .text libfw89_tags.a mpeg.c.obj .text.vbr_frames 0x1cdc28 248
 .text libfw89_tags.a srt.c.obj .text.srt_parse 0x16d41c 188
-.text libfw89_tags.a tags.c.obj .rodata 0x1eea70 12
 .text libfw89_tags.a tags.c.obj .rodata.append_text.str1 0x1e71a8 8
 .text libfw89_tags.a tags.c.obj .rodata.mime_from_string.str1 0x1e7440 20
 .text libfw89_tags.a tags.c.obj .rodata.offer_picture.str1 0x1e7a98 16
 .text libfw89_tags.a tags.c.obj .rodata.ogg_next_run.str1 0x1e6b24 12
 .text libfw89_tags.a tags.c.obj .rodata.set_genre_text.str1 0x1e73e8 20
-.text libfw89_tags.a tags.c.obj .rodata.tags_read.str1 0x1e77b4 68
+.text libfw89_tags.a tags.c.obj .rodata.tags_read.str1 0x3b0c20 76
 .text libfw89_tags.a tags.c.obj .text.append_text 0x1e70f0 184
 .text libfw89_tags.a tags.c.obj .text.b64_value 0x1e6978 76
 .text libfw89_tags.a tags.c.obj .text.contains_nocase 0x1e69c4 76
@@ -17660,7 +17664,6 @@
 .text libfw89_ui.a multitap.c.obj .text.sentence_start 0x20be80 132
 .text libfw89_ui.a multitap.c.obj .text.word_begins 0x20be2c 84
 .text libfw89_ui.a multitap.c.obj .text.word_start 0x20bf04 52
-.text libfw89_ui.a open_file.c.obj .rodata 0x1de1c8 12
 .text libfw89_ui.a open_file.c.obj .rodata.audio 0x1de1ac 28
 .text libfw89_ui.a open_file.c.obj .rodata.documents 0x1de130 68
 .text libfw89_ui.a open_file.c.obj .rodata.fw89_open_file.str1 0x2e576c 100
@@ -17668,7 +17671,7 @@
 .text libfw89_ui.a open_file.c.obj .rodata.open_audio.str1 0x1c9bf0 44
 .text libfw89_ui.a open_file.c.obj .rodata.path 0x1de11c 20
 .text libfw89_ui.a open_file.c.obj .rodata.programs 0x1de174 28
-.text libfw89_ui.a open_file.c.obj .rodata.srt_tone.str1 0x1c9914 8
+.text libfw89_ui.a open_file.c.obj .rodata.srt_tone.str1 0x3b0ad4 16
 .text libfw89_ui.a open_file.c.obj .rodata.str1 0x1de04c 208
 .text libfw89_ui.a open_file.c.obj .rodata.tracks.str1 0x1c9b20 20
 .text libfw89_ui.a open_file.c.obj .text.ext_in 0x1c9874 48
