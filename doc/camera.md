@@ -39,9 +39,9 @@ request keeps the camera running between transfers.
 The first screen of the Camera, "Saving" and each viewfinder picture are drawn whole before the
 camera takes the bus (`display_drawing()`, at most half a second).
 
-The sensor port probes OV9650 then MT9M111. In the viewfinder the bridge captures without a pause, VGA
-halved to 320 × 240, into two pictures in its own SDRAM in turn; FW89 reads the one finished last
-while the other is written. Larger pictures use the full sensor, cropping 32 lines at each end for
+The sensor port probes OV9650 then MT9M111. In the viewfinder the bridge takes one picture at a
+time, VGA halved to 320 × 240, into its own SDRAM and stops; FW89 reads it, starts the next and draws.
+The memory is never read during a capture, which the stock doesn't do either. Larger pictures use the full sensor, cropping 32 lines at each end for
 the 4:3 window; one planar 4:2:0 picture fits in the 2 MiB. For a still FW89 takes the capture path
 down and up again as the stock does, sets the sensor to full size with the viewfinder's exposure and
 waits for its first whole frame (0.55 s with the OV9650, 0.13 s with the MT9M111). The HAL reads the
@@ -152,8 +152,6 @@ the camera key and *Stop* do anything. Up or Down held steps on until the last z
   because a single store to a picture costs more than four words at once
   ([hardware-profiling.md](hardware-profiling.md#what-memory-costs)). The JPEG and BMP encoders
   write the file in pieces of 8 KB that start on a sector, which go straight to the card.
-- On the S75 a frame that the bridge began to write over during the copy is dropped for the next one.
-  If that one is caught too, the bridge is stopped for a frame, so no picture mixes two.
 - Viewfinder and recording use the sensors' faster read-out; stills go back to the stock's timing
   and skip one frame when that changed it.
 - Leaving aborts the frame in progress instead of waiting for it, which in the dark can take a
@@ -212,6 +210,8 @@ Log the serial output or copy the log from the card afterwards; every line below
      SDRAM: its timing. SDRAM in the burst and SRAM too, but not single: the host bus reads too fast.
      `up` and `down` are the bits read as 1 and as 0 by mistake. `ready 0`: the chip never raised its
      ready bit.
+   - `W2182 viewfinder: frame N ms … read-out N ms, 0 of 1024 words differ`, once. Words that differ:
+     the host bus reads too fast. `no viewfinder frame`: the bridge never reported one.
 2. Take one JPEG at 1280 × 1024, one BMP at 1280 × 1024 and one JPEG at 640 × 480, of something
    with fine detail and even areas. The log has for each:
    - `exposure N rows gain …, still N gain …` (OV9650).
