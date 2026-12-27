@@ -180,6 +180,24 @@ static bool persist(uint8_t reg, uint8_t value) {
 	return false;
 }
 
+/* The radio's supply registers with VRF1 and VRF2 off: VRF3's setting is the phone's own
+ * (doc/hw/gsm-l1-sgold.md "Supplies"). */
+#define RF_ENABLE      0x08
+#define RF_VOLTAGE     0x0B
+#define VRF3_2700MV    0x10
+#define VRF3_BY_ENABLE 0x20
+#define VRF1_2700MV    0x01
+#define VRF1_2850MV    0x02
+#define VRF2_2850MV    0x08
+
+static uint8_t vrf3_voltage(void) {
+	return fw89_board()->pmic_vrf3_pin ? VRF3_2700MV : 0;
+}
+
+static uint8_t rf_enable(void) {
+	return fw89_board()->pmic_vrf3_pin ? 0 : VRF3_BY_ENABLE;
+}
+
 /* The PMIC keeps its registers over a restart. Every stock writes its whole image at every start
  * (pasic_init, S66 v34 A1006A90; doc/hw/sgold-board-facts.md fact 42): the light's and the
  * microphone's supply off and the audio part idle, whatever ran before. */
@@ -190,6 +208,11 @@ static void start_image(void) {
 	(void)s66_transfer(SUPPLY2, &was, true);
 	int failed_reg = persist(SUPPLY2, SUPPLY2_IDLE) ? -1 : SUPPLY2;
 
+	/* VRF3 as the phone has it, the radio's supplies off. */
+	if (failed_reg < 0 && !persist(RF_VOLTAGE, vrf3_voltage() | VRF1_2700MV))
+		failed_reg = RF_VOLTAGE;
+	if (failed_reg < 0 && !persist(RF_ENABLE, rf_enable()))
+		failed_reg = RF_ENABLE;
 	for (unsigned i = 0; i < sizeof(audio) && failed_reg < 0; i++)
 		if (!persist((uint8_t)(0x40 + i), audio[i]))
 			failed_reg = 0x40 + (int)i;
@@ -549,11 +572,13 @@ int hal_sgold_pmic_sim(bool on, int16_t *enable, int16_t *voltage) {
 	return ok && *enable == value ? 0 : -EIO;
 }
 
-/* The CX70 stock's RF supplies (doc/hw/gsm-l1-sgold.md). */
+/* The radio's supplies as the stocks switch them (doc/hw/gsm-l1-sgold.md "Supplies"): VRF1, then VRF2. */
 int hal_sgold_pmic_rf(bool on, bool hitachi) {
-	const uint8_t start[][2] = {{0x0B, hitachi ? 0x02 : 0x00}, {0x08, 0x21},
-	        {0x0B, hitachi ? 0x0A : 0x00}, {0x08, 0x23}};
-	uint8_t off = 0x20;
+	const uint8_t volts = vrf3_voltage(), enable = rf_enable();
+	const uint8_t vrf1 = hitachi ? VRF1_2850MV : 0, vrf2 = hitachi ? VRF2_2850MV : 0;
+	const uint8_t start[][2] = {{RF_VOLTAGE, volts | vrf1}, {RF_ENABLE, enable | 1u},
+	        {RF_VOLTAGE, volts | vrf1 | vrf2}, {RF_ENABLE, enable | 3u}};
+	uint8_t off = enable;
 	if (!hal_sgold_measures())
 		return -ENODEV;
 	acquire();
@@ -563,7 +588,7 @@ int hal_sgold_pmic_rf(bool on, bool hitachi) {
 		ok = s66_transfer(start[i][0], &value, false);
 	}
 	if (!on || !ok)
-		ok = s66_transfer(0x08, &off, false) && ok;
+		ok = s66_transfer(RF_ENABLE, &off, false) && ok;
 	release();
 	return ok ? 0 : -EIO;
 }

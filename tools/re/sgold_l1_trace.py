@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """What a firmware's layer 1 writes to an SGOLD phone's radio, read from an emulator trace
-(`emu.py start ... --trace-io DSP,TPU,AFC --trace-time`), and two firmwares compared
+(`emu.py start ... --trace-io DSP,TPU,AFC,PMIC,GPIO --trace-time`), and two firmwares compared
 (doc/hw/gsm-l1-sgold.md, "FW89 against the stocks").
 
   tools/re/sgold_l1_trace.py TRACE            the radio's programs, telegrams, ramps and commands
@@ -12,13 +12,18 @@ and strobe, a telegram slot with the telegram in it. Left out: the slot's and th
 channel of a scan's and a neighbour's monitor (all channels' telegrams are compared on their own), the
 gain's telegram (it follows the level: compared on their own too), the timing advance. A ramp counts when
 the next program goes out: the burst's own program runs a frame after it was written.
+
+"supplies" are the PMIC's RF_VOLTAGE and RF_ENABLE and the radio's pins up to the first init telegrams, and
+how the second supply (GPIO 50) goes off for a rest and on again. "burst pattern" is the uplink in time, for
+a call, signalling and packet channels on their own: how many of 26 frames in a row carry a burst, the longest
+run without a pause, two bursts in one frame.
 """
 import argparse
 import collections
 import re
 import sys
 
-LINE = re.compile(r'^\[ *([\d.]+)\] \[(\w+)\] +(READ|WRITE)\[\d\] ([0-9A-F]{8}): ([0-9A-F]+)')
+LINE = re.compile(r'^\[ *([\d.]+)\] \[(\w+)\] +(READ|WRITE)\[\d\] ([0-9A-F]{2,8}): ([0-9A-F]+)')
 STROBES = {1: 'EQON', 2: 'MONON', 3: 'SCON', 4: 'FCON', 5: 'RXCLR', 6: 'RXON', 7: 'RXOFF', 8: 'TXON', 9: 'TXOFF',
            10: 'GP0', 15: 'FRAME', 17: 'CODON', 18: 'CODOFF'}
 KINDS = (('TXON', 'uplink'), ('EQON', 'receive'), ('SCON', 'SCH'), ('FCON', 'FCCH'), ('MONON', 'monitor'))
@@ -33,6 +38,11 @@ PARAMS = {1: 3, 2: 7, 3: 1, 4: 1, 5: 6, 6: 11, 7: 7, 8: 3, 9: 9, 11: 9, 12: 5, 1
 STROBED = {'EQON', 'MONON', 'SCON', 'FCON'}
 SEARCH = (0, 0x73, 0x23)  # the first FCCH search's FC_INIT
 PACKET_RX, PACKET_TX = 18, 0x1800  # the stock's packet channel program: its receive's group, its uplink's place
+FRAME = 60 / 13000
+PINS = {43: 'TXONPA', 45: 'GSM switch', 46: 'DCS switch', 48: 'antenna', 50: 'RF2 supply', 51: 'band', 56: 'strobe'}
+GPIO, HIGH = 0xF4300020, 0x200
+REST = 20  # frames: a shorter pause of the supply belongs to a change of state
+CHANNELS = {8: 'signalling', 9: 'a call', 11: 'packet'}  # the commands that tell whose bursts follow
 CLOCK = 0x20  # from here to 2F, and 1C: the frame's length and place, which move with the cell's timing
 
 
@@ -45,6 +55,15 @@ class Radio:
         self.commands = collections.OrderedDict()        # id -> Counter of parameters
         self.ramps = collections.Counter()               # (up, down) at each uplink burst
         self.afc = []
+        self.supplies = []                               # the PMIC's values and the second supply up to the first init
+        self.pins = {}                                   # the other pins then
+        self.rests = collections.Counter()               # (frames since the last window, until the next init)
+        self.bursts = collections.defaultdict(list)      # channel -> frame of each uplink burst
+        self._channel = 'signalling'
+        self._now = self._window = self._published = 0.0
+        self._frame = 0                                  # counted by the programs, a lost interrupt by the time
+        self._on = False                                 # the second supply
+        self._off = None                                 # when the second supply went off, the last window's end
         self._ram = [0] * 2048
         self._words = [0] * 0x20
         self._first = True
@@ -55,6 +74,8 @@ class Radio:
         """What this radio has under a section's title."""
         if title.endswith(' telegrams'):
             return self.telegrams[title.split()[0]]
+        if title.startswith('bursts, '):
+            return self.bursts[title[8:]]
         return self.commands.get(int(title.split()[1]), {}) if title.startswith('command ') else \
             self.programs.get(title, {})
 
@@ -129,6 +150,7 @@ def read(path):
             if not m or m[3] != 'WRITE':
                 continue
             unit, address, value = m[2], int(m[4], 16), int(m[5], 16)
+            radio._now = float(m[1])
             if unit == 'TPU':
                 at = address - TPU
                 if at >= 0x1000:
@@ -141,6 +163,11 @@ def read(path):
                     publish(radio, windows(ram, bottom, top, value))
                 elif at not in (0x1C, 0xF8, 0xFC, 0xE4, 0xE8, 0xEC, 0xF0, 0xF4) and not CLOCK <= at < 0x30:
                     radio.registers[f'TPU+{at:02X}'] = value
+            elif unit == 'PMIC' and address in (0x08, 0x0B):
+                if 'init' not in radio.programs:
+                    radio.supplies.append(f'PMIC {address:02X} = {value:02X}')
+            elif unit == 'GPIO' and (address - GPIO) // 4 in PINS:
+                pin(radio, (address - GPIO) // 4, value)
             elif unit == 'AFC':
                 if address & 0xFF == 0x10:
                     radio.afc.append(value)
@@ -155,8 +182,25 @@ def read(path):
     return radio
 
 
+def pin(radio, number, value):
+    text = f'{PINS[number]} = {value & 0x3FFF:04X}'
+    # The stocks' port manager resets a pin to an input before it configures it, and repeats itself.
+    if 'init' not in radio.programs and value != 0xC100:
+        if number != 50:
+            radio.pins[number] = text
+        elif text not in radio.supplies[-1:]:
+            radio.supplies.append(text)
+    if number == 50:
+        if value & HIGH:
+            radio._off = None if radio._off and radio._now - radio._off[0] < REST * FRAME else radio._off
+        elif radio._on and not radio._off:
+            radio._off = (radio._now, radio._window)
+        radio._on = bool(value & HIGH)
+
+
 def command(radio, number, params):
     params = tuple(params[:PARAMS.get(number, 6)])
+    radio._channel = CHANNELS.get(number, radio._channel)
     if number == 1 and params == SEARCH:
         radio._first = False
     if radio._first and number not in (1, 13, 14):
@@ -164,7 +208,48 @@ def command(radio, number, params):
     radio.commands.setdefault(number, collections.Counter())[params] += 1
 
 
+def in_time(radio, groups):
+    """The program in front, as part of a rest of the second supply or of the uplink's pattern."""
+    names = [n for events in groups.values() for e in events for n in e[2]]
+    since, radio._published = (radio._now - radio._published) / FRAME, radio._now
+    if since < 0.3:  # another program for the same frame, in place of the last
+        for channel, frames in radio.bursts.items():
+            radio.bursts[channel] = [f for f in frames if f != radio._frame]
+    else:
+        radio._frame += max(1, round(since))
+    if any(sum(e[3] is not None for e in events) > 3 and not {'RXON', 'TXON'} & {n for e in events for n in e[2]}
+           for events in groups.values()):
+        if radio._off:
+            since, window = radio._off
+            if window and radio._now - since >= REST * FRAME:
+                frames = round((since - window) / FRAME)
+                radio.rests['at most 1' if frames <= 1 else frames] += 1
+            radio._off = None
+    elif {'RXON', 'TXON', 'MONON'} & set(names):
+        radio._window = radio._now
+    radio.bursts[radio._channel] += [radio._frame] * names.count('TXON')
+
+
+def pattern(frames):
+    """A channel's bursts in time, as text."""
+    out, used = [], sorted(set(frames))
+    if len(used) != len(frames):
+        out.append(f'{len(frames) - len(used)} frames with two bursts')
+    run = longest = busiest = first = 0
+    for i, frame in enumerate(used):
+        run = run + 1 if i and frame == used[i - 1] + 1 else 1
+        longest = max(longest, run)
+        while used[first] <= frame - 26:
+            first += 1
+        busiest = max(busiest, i - first + 1)
+    if used:
+        out.append(f'at most {busiest} of 26 frames in a row with a burst')
+        out.append(f'at most {longest} bursts without a pause')
+    return out
+
+
 def publish(radio, groups):
+    in_time(radio, groups)
     if radio._burst:
         radio.ramps[tuple(tuple(radio._ram[RAMPS + RAMP_RUN * r:RAMPS + RAMP_RUN * (r + 1)])
                           for r in radio._burst)] += 1
@@ -172,6 +257,8 @@ def publish(radio, groups):
     if PACKET_RX in groups or any('TXON' in e[2] and e[1] > PACKET_TX for g in groups.values() for e in g):
         text = ' | '.join(program(events, 'packet', radio) for events in groups.values())
         radio.programs.setdefault('packet frame', collections.Counter())[text] += 1
+        ramps = [(e[1], e[4] - RAMP_TRIGGER & 7) for events in groups.values() for e in events if e[4] >= RAMP_TRIGGER]
+        radio._burst = [r for _, r in sorted(ramps)]  # they have groups of their own here
         return
     for events in groups.values():
         names = {n for e in events for n in e[2]}
@@ -186,7 +273,7 @@ def publish(radio, groups):
             kind += f' {next(e[1] for e in events if "MONON" in e[2]):x}'
         if kind == 'uplink':
             kind = 'uplink burst' if any('ADC' in e[2] for e in events) else 'uplink access'
-            radio._burst = [e[4] - RAMP_TRIGGER for e in events if e[4] >= RAMP_TRIGGER]
+            radio._burst = [e[4] - RAMP_TRIGGER & 7 for e in events if e[4] >= RAMP_TRIGGER]
         text = program(events, kind.split()[0], radio)
         radio.programs.setdefault(kind, collections.Counter())[text] += 1
 
@@ -200,6 +287,11 @@ def parameters(params):
 
 
 def show(radio):
+    print('supplies', ' | '.join(radio.supplies))
+    print('pins', ' | '.join(radio.pins.values()))
+    print('supply off for a rest, frames after the last window:', dict(radio.rests))
+    for channel, frames in radio.bursts.items():
+        print(f'bursts, {channel} ({len(frames)}):', '; '.join(pattern(frames)))
     for number, params in radio.setup:
         print('set-up', name(number), parameters(params))
     for kind, programs in radio.programs.items():
@@ -217,6 +309,12 @@ def sections(a, b):
         x, y = set(x), set(y)
         return title, sorted(x - y), sorted(y - x), len(x & y)
 
+    yield diff('supplies', [f'{i}: {v}' for i, v in enumerate(a.supplies)],
+               [f'{i}: {v}' for i, v in enumerate(b.supplies)])
+    yield diff('rests of the second supply', [str(n) for n in a.rests], [str(n) for n in b.rests])
+    yield diff('pins', a.pins.values(), b.pins.values())
+    for channel in CHANNELS.values():
+        yield diff(f'bursts, {channel}', pattern(a.bursts[channel]), pattern(b.bursts[channel]))
     yield diff('registers', [f'{k} = {v:X}' for k, v in a.registers.items()],
                [f'{k} = {v:X}' for k, v in b.registers.items()])
     yield diff('set-up commands', [f'{i}: {name(n)} {parameters(p)}' for i, (n, p) in enumerate(a.setup)],
@@ -236,6 +334,8 @@ def expected(title, first, text, own, other):
     """Why a difference between a stock (first) and FW89 is one FW89 makes on purpose, or None."""
     if title == 'other' and first and 'T12' in text and 'ADC' in text:
         return "the stock samples battery and temperature with the timing unit; FW89 with the ADC's driver"
+    if title.startswith('bursts, ') and not other:
+        return 'only one of the two used this channel'
     if title == 'packet frame':
         return "the packet channel: the stock's program has room for several slots, FW89 runs a call's"
     if title == 'monitor 23a0' and first:

@@ -27,6 +27,9 @@ void hal_gpio_config(unsigned int pin, uint32_t config) {
 bool hal_gpio_read(unsigned int pin) {
 	return pin == 71 ? strap : (pins[pin] & HAL_GPIO_HIGH) != 0;
 }
+void hal_gpio_write(unsigned int pin, bool high) {
+	pins[pin] = (pins[pin] & ~HAL_GPIO_HIGH) | (high ? HAL_GPIO_HIGH : 0);
+}
 void hal_msleep(uint32_t ms) {
 	(void)ms;
 }
@@ -91,19 +94,35 @@ static void test_hitachi(void) {
 	}
 }
 
+static bool second_supply(void) {
+	CHECK((pins[50] & (HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT)) == (HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT));
+	return pins[50] & HAL_GPIO_HIGH;
+}
+
+/* The second supply is off with the HD155155, on with the HD155165BP, and goes with the PMB6270's receiver. */
 static void test_power(void) {
-	detect(false, false, HAL_RF_HD155155);
-	CHECK_INT(hal_rf_board_init(), 0);
-	CHECK(supply_on && supply_hitachi && (pins[50] & HAL_GPIO_HIGH));
-	hal_rf_board_stop();
-	CHECK(!supply_on && !(pins[50] & HAL_GPIO_HIGH));
-	supply_error = -EIO;
-	CHECK_INT(hal_rf_board_init(), -EIO);
-	CHECK(!supply_on && !(pins[50] & HAL_GPIO_HIGH));
-	supply_error = 0;
-	detect(true, false, HAL_RF_PMB6270);
-	CHECK_INT(hal_rf_board_init(), 0);
-	CHECK(supply_on && !supply_hitachi);
+	static const struct {
+		bool pmb, hd155165, second, switched;
+		enum hal_rf_chip chip;
+	} CASES[] = {{false, false, false, false, HAL_RF_HD155155}, {false, true, true, false, HAL_RF_HD155165},
+	        {true, false, true, true, HAL_RF_PMB6270}, {true, true, true, true, HAL_RF_PMB6270}};
+
+	for (unsigned int i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+		detect(CASES[i].pmb, CASES[i].hd155165, CASES[i].chip);
+		CHECK_INT(hal_rf_board_init(), 0);
+		CHECK(supply_on && supply_hitachi == !CASES[i].pmb);
+		CHECK_INT(second_supply(), CASES[i].second);
+		CHECK_INT(hal_rf_board_power(false), CASES[i].switched);
+		CHECK_INT(second_supply(), CASES[i].second && !CASES[i].switched);
+		CHECK_INT(hal_rf_board_power(true), CASES[i].switched);
+		CHECK_INT(second_supply(), CASES[i].second);
+		hal_rf_board_stop();
+		CHECK(!supply_on && !second_supply());
+		supply_error = -EIO;
+		CHECK_INT(hal_rf_board_init(), -EIO);
+		CHECK(!supply_on && !second_supply());
+		supply_error = 0;
+	}
 }
 
 int main(void) {

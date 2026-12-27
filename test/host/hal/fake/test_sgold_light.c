@@ -22,6 +22,8 @@ static struct fw89_board phone;
 static uint8_t reg[256];
 static int refuse[256]; /* transfers of a register to refuse; -1: all */
 static unsigned int writes[256];
+static uint8_t rf_writes[16][2];
+static unsigned int rf_count;
 
 /* One transfer: the register's address, then a value, or the read address and the value back. */
 static uint32_t rtb = SENTINEL, whb, syscon, other[4];
@@ -55,6 +57,10 @@ static void settle(void) {
 		if (!bad) {
 			reg[at] = (uint8_t)rtb;
 			writes[at]++;
+			if ((at == 0x08 || at == 0x0b) && rf_count < 16) {
+				rf_writes[rf_count][0] = at;
+				rf_writes[rf_count++][1] = reg[at];
+			}
 		}
 		state = DONE;
 	}
@@ -113,6 +119,33 @@ static void light(bool on) {
 	assert((reg[7] & 0xef) == (on ? 0x0d : 0x09) && reg[0x12] == (on ? 0x40 : 0));
 }
 
+/* The radio's supplies (doc/hw/gsm-l1-sgold.md "Supplies"): the stocks' writes, VRF3 as the phone has it. */
+static void radio_supplies(void) {
+	static const struct {
+		bool pin, hitachi;
+		uint8_t on[4][2], off;
+	} CASES[] = {{true, true, {{0x0b, 0x12}, {8, 0x01}, {0x0b, 0x1a}, {8, 0x03}}, 0x00},
+	        {false, true, {{0x0b, 0x02}, {8, 0x21}, {0x0b, 0x0a}, {8, 0x23}}, 0x20},
+	        {false, false, {{0x0b, 0x00}, {8, 0x21}, {0x0b, 0x00}, {8, 0x23}}, 0x20}};
+
+	assert(hal_sgold_pmic_rf(true, true) == -ENODEV);
+	phone.eelite = 0xa0000000u;
+	for (unsigned int i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+		phone.pmic_vrf3_pin = CASES[i].pin;
+		rf_count = 0;
+		assert(!hal_sgold_pmic_rf(true, CASES[i].hitachi));
+		(void)hal_sgold_light(false); /* the last write takes effect with the next transfer */
+		assert(rf_count == 4 && !memcmp(rf_writes, CASES[i].on, sizeof(CASES[i].on)));
+		assert(!hal_sgold_pmic_rf(false, CASES[i].hitachi));
+		(void)hal_sgold_light(false);
+		assert(rf_count == 5 && rf_writes[4][0] == 8 && rf_writes[4][1] == CASES[i].off);
+		refuse[0x0b] = 1;
+		assert(hal_sgold_pmic_rf(true, CASES[i].hitachi) == -EIO && !refuse[0x0b]);
+		(void)hal_sgold_light(false);
+		assert(rf_count == 6 && reg[8] == CASES[i].off);
+	}
+}
+
 int main(void) {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	phone = (struct fw89_board){.light_boost = FW89_LIGHT_BOOST_VBOOST, .light_level = 0x40, .mic_gain = 3,
@@ -127,6 +160,9 @@ int main(void) {
 	refuse[7] = 2;
 	assert(hal_vibra_init());
 	assert(reg[7] == 0x09 && !reg[0x4a] && !reg[0x4b] && !(reg[0x48] & 0x88) && reg[0x44] == 0x79 && reg[0x5a] == 3);
+	assert(reg[0x0b] == 0x01 && reg[8] == 0x20); /* the radio's supplies off, VRF3 as this phone has it */
+	light(true);
+	radio_supplies();
 	light(true);
 
 	/* The light goes off and on in a recording, and stays usable after it. */

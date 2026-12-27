@@ -3,7 +3,7 @@
 """An SGOLD phone's radio against its own stock (doc/hw/gsm-l1-sgold.md, "FW89 against the stocks").
 
 The stock (FW89_FULLFLASH_<PHONE>) and FW89 on a copy of it each boot on the emulator's built-in cell
-with the DSP, the timing unit and the AFC traced. FW89 must register, attach to GPRS and get a packet
+with the DSP, the timing unit, the AFC, the PMIC and the pins traced. FW89 must register, attach to GPRS and get a packet
 session, and tools/re/sgold_l1_trace.py must find no difference that it can't explain: window programs,
 transceiver telegrams, DSP commands, power ramps, the timing unit's registers and the AFC's start value.
 
@@ -25,8 +25,9 @@ from tools.sgold.full import package  # noqa: E402
 import emu  # noqa: E402
 import sgold_l1_trace  # noqa: E402
 
-TRACE = ('--trace-io', 'DSP,TPU,AFC', '--trace-time')
+TRACE = ('--trace-io', 'DSP,TPU,AFC,PMIC,GPIO', '--trace-time')
 STOCK_S = 70  # guest seconds: camped, registered and back in idle
+READY_S = 70  # FW89 reads every block until its READY timer (44 s) has run out, then rests between its own
 
 
 def traced(name, phone, flash, gsm, until):
@@ -63,7 +64,7 @@ def main():
         wait(con, r'telephony: registered \d+-\d+ ', timeout=120)
         print('registered', flush=True)
         wait(con, r'telephony: gprs uplink tbf', timeout=60)
-        emu.phone_sleep(args.name, 15)
+        emu.phone_sleep(args.name, READY_S)
         require('telephony: registered' in con.text(), 'no longer registered')
 
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:

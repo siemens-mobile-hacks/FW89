@@ -21,7 +21,7 @@ get an address, so their transmit side is traced too ([below](#the-dsps-words-an
 | 7 | SCH result: words 68-6B (metric, status 0 = decoded, data low, data high), 8 below the EL71's 70-73. | verified: FW89 decodes the cell with them |
 | 8 | The RF chip is a SMARTi SD (PMB6270 in hwdb and the emulator), not the EL71's HD155153NP: 24-bit telegrams with the register in bits 3:0; the channel is a 23-bit fraction and an integer of 26 MHz in two telegrams, divided by 4 (low bands) or 2. The service manual names an HD155155 for the C65 family; both are fitted ([below](#the-two-transceivers)). The frequency word is rounded down (847 channels). | verified (emulated) |
 | 9 | The windows, TGER masks and the CORRECTION after the SCH (E8A) are the EL71's; only the RF strobes differ: channel at 66 and 7C, RXON 13A, gain 188, the strobe at 256, power off (0048B2) at the end. | verified |
-| 10 | RF supplies: SUPPLY_VOLTAGE_3 = 00, SUPPLY_ENABLE_3 = 21 then 23, GPIO 50 (PM_RF2_EN) high about 100 ms later; pins 43, 45, 46, 51 and 56 on their first alternate function. | verified |
+| 10 | RF supplies: SUPPLY_VOLTAGE_3 = 00, SUPPLY_ENABLE_3 = 21 then 23, GPIO 50 (PM_RF2_EN) high about 100 ms later ([Supplies](#supplies)); pins 43, 45, 46, 51 and 56 on their first alternate function. | verified |
 
 ## The two transceivers
 
@@ -36,7 +36,7 @@ board with the HD155155 and the strap 0:
 - Start: 000001, 007345, 00500D, 0186, 004C4E, 011256, 001E, 07 at 7D0 + 64 n, the last at B54.
 - A receive: channel at A2, 000602 at F0, gain (two bytes) at 126, RXON 13A, FCON or SCON 256; 04
   ends it.
-- RF supplies 0B = 02, 08 = 21, 0B = 0A, 08 = 23.
+- RF supplies: [below](#supplies).
 - Command 12 is `0000 0599 0001 0010 0000`, and 33 and 32 aren't sent. With the PMB6270 the stock
   sends 12 (`0000 0333 0001 0018 0000`), 33 (`E680 000A 0001`) and 32 (`000A E680 0001 0018`) after
   the first MODU_INIT; FW89 does too, unverified on hardware.
@@ -118,10 +118,45 @@ antenna switch, T0 the amplifier's enable. The events in brackets are a normal b
 A burst stands between two ADVANCE events, the timing advance and 0, as the EL71's
 ([gsm-l1.md](gsm-l1.md) fact 29).
 
+### Signalling channels
+
+No uplink block of an SDCCH stays empty from the SABM to the release (traces of S65v58, S66v34, C75v24 and
+CX70v56, location update and call set-up; the EL71v45's stock sends its CCH_TX as often): with nothing from
+layer 2 the block is LAPDm's fill frame, 01 03 01 and 2B to the end, and every SACCH block carries a
+measurement report behind the power level and the timing advance. That is one block of the channel in every
+51 frames and one of its SACCH in every 102: at most 8 bursts in 26 frames, 4 without a pause. In a call the
+SACCH goes out in every period too. FW89 does the same; where its layer 3 has no new report it repeats the
+last one.
+
 ### Supplies
 
-The Hitachi chips' RF supplies are 0B = 02, 08 = 21, 0B = 0A, 08 = 23, the PMB6270's fact 10's. The
-radio's second supply is GPIO 50.
+The PMIC's VRF1 and VRF2 come on in turn at the radio's start and stay on: RF_VOLTAGE (0B), RF_ENABLE (08),
+0B, 08. The stocks change bits of a copy in RAM and write the whole byte, so VRF3's setting, which the phone's
+start wrote, is in all four. Traced on all 16 stocks (on the M65 and M75, whose dumps have no start marker at
+A008003C, with the marker added to a copy):
+
+| Phones | At the phone's start | The radio's start |
+|---|---|---|
+| S65, SP65, S66, SK65, CX75, M75 | 0B = 11, 08 = 00: VRF3 2.7 V, switched by its pin | 12, 01, 1A, 03 |
+| the others, a Hitachi chip | 0B = 01, 08 = 20: VRF3 1.8 V, switched by 08, off | 02, 21, 0A, 23 |
+| the others, the PMB6270 (CX70, C72 in the emulator) | the same | 00, 21, 00, 23 |
+
+The second supply is GPIO 50 (PM_RF2_EN), low from the port manager's set-up (0500). The rest is the
+transceiver's driver:
+
+| Chip | GPIO 50 | Seen in |
+|---|---|---|
+| HD155155 | low, always: its set-up (S65v58 A135AD1E) calls `rf_disable_secondary_supply` (A13413EE), nothing else in the driver touches it | code; S65, S66, SP65, SK65, SL65, CX65, C65, C6V, M65, CX75, M75 |
+| HD155165BP | high from its set-up on, before the PMIC's writes, always | C75, ME75, CF75 |
+| PMB6270 | high in its init (S65v58 A135B324, `rf_enable_secondary_supply` A13413DE), low in its power-off (A135B33C) | code; CX70, C72 |
+
+So the PMB6270's goes off in every rest. In a camp without a pause (CX70v56): low in the interrupt after the
+block's last window, high 251 frames later in the interrupt that writes the init telegrams, the block's first
+window a frame after them. The Hitachi drivers' power-off (A135ADF2) switches off the analogue part of the
+ADC only, as the PMB6270's does too (A1341316).
+
+FW89 does the same with the EL71's timing (`l1_rf_power()`): high one frame earlier than the stock, so that
+the supply has a frame to settle before the telegrams.
 
 The pins are the same in the 14 stocks compared, from the table each gives its port manager (S65v58
 A13CA0DC, C75v24 A0C49C4C, CX75v25 A0CF9EDC, S66v34 A0CB6FE4): 43, 45, 46, 51 and 56 = 0010 (first

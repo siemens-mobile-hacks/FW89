@@ -183,9 +183,13 @@ int hal_rf_board_init(void) {
 	for (unsigned int i = 0; i < sizeof(PINS); i++)
 		hal_gpio_config(PINS[i], HAL_GPIO_OUT_ALT(0));
 
+	hal_gpio_config(PIN_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT);
+	if (chip == HAL_RF_HD155165)
+		hal_gpio_write(PIN_RF2_EN, true);
+
 	int ret = hal_sgold_pmic_rf(true, !PMB);
 
-	hal_gpio_config(PIN_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+	(void)hal_rf_board_power(true);
 	hal_udelay(1000);
 	if (ret < 0)
 		hal_rf_board_stop();
@@ -201,7 +205,11 @@ void hal_rf_board_stop(void) {
 	(void)hal_sgold_pmic_rf(false, !PMB);
 }
 
+/* The second supply goes with the receiver in the PMB6270's driver only. The HD155155's never has it on,
+ * the HD155165BP's always. */
 bool hal_rf_board_power(bool on) {
-	(void)on;
-	return false;
+	if (!PMB)
+		return false;
+	hal_gpio_write(PIN_RF2_EN, on);
+	return true;
 }
