@@ -54,6 +54,12 @@ int hal_pmic_init(void) {
 	return ret;
 }
 
+void hal_pmic_stick(void) {
+	hal_mutex_lock(&lock);
+	for (;;)
+		hal_msleep(1000);
+}
+
 uint8_t hal_pmic_id(void) {
 	return id;
 }

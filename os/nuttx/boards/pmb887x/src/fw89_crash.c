@@ -37,9 +37,7 @@
 #include <board.h>
 #include <hal/cfi.h>
 #include <platform/exitlog.h>
-#if !defined(CONFIG_PMB887X_SGOLD_FULL)
 #include <hal/pmic.h>
-#endif
 #endif
 
 #include "fw89_crash.h"
@@ -622,7 +620,7 @@ static int panic_cb(struct notifier_block *nb, unsigned long action, void *data)
 		mask_all();
 		on_stack(go_to, (void *)STOPPED, STACK_TOP);
 		seal();
-#if CRASH_EXIT && !defined(CONFIG_PMB887X_SGOLD_FULL)
+#if CRASH_EXIT
 		hal_pmic_crash_beep(true);
 #endif
 		hal_pmic_wdt_stop();

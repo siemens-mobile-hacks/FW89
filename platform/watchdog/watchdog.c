@@ -25,7 +25,7 @@ struct client {
 };
 
 static struct client clients[WATCHDOG_MAX_CLIENTS];
-static volatile bool stopped;
+static volatile bool stopped, shut_down;
 static uint64_t renewed_us;
 
 int watchdog_register(const char *name, uint32_t timeout_ms) {
@@ -103,9 +103,15 @@ void watchdog_reset_longest(void) {
 
 void watchdog_shutdown(void) {
 	hal_irqstate_t irq = hal_irq_save();
+	if (!stopped)
+		shut_down = true;
 	stopped = true;
 	hal_pmic_wdt_stop();
 	hal_irq_restore(irq);
+}
+
+bool watchdog_shut_down(void) {
+	return shut_down;
 }
 
 /* The log line names the thread and the cause: "missed its heartbeat", or for an idle client

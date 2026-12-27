@@ -230,7 +230,7 @@ FW89 flash image the restart starts FW89 again on EL71, S75 and S68 (emulated).
 | EL71v45, SD boot patch and Evgr's 10541, card with a valid `fw89.img` | kit `ce611d9`, cable | Black screen, then a crash sound; possibly a flash LED pulse under a second (uncertain) |
 | S68, HWID 404, no SIM | `ce611d92`, cable | Black and silent; the next power-key start ran the stock |
 
-Both consoles ended with `power: restart: SCU reset as the stock's (...)`. `platform/power/power.c`
+Both consoles ended with `power: restart: SCU reset as the stock's (...)`. `platform/power/sgold2_off.c`
 logs that line **before** the console drain, the watchdog hand-over and `hal_scu_reset()`, so it
 doesn't show whether the reset happened. Both images predate the normal-mode record (fact 34), and
 the EL71's predates the boost guard below. Candidates:
@@ -371,7 +371,10 @@ Who serves the PMIC watchdog, and what happens on a hang (D34; `platform/watchdo
   most) + the PMIC's maximum (≤ 3 s): about 26 s for the UI. Hung in its wait: 10 s + 2.2 s
   check + the same tail with input waiting (about 15 s), or up to 3 min + 5 s + 2.2 s and the
   tail without.
-- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if
+- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): one last toggle and
+  `watchdog_shutdown()` before the first step that can wait for a lock, so that the PMIC ends a hang in
+  any of them; no report is written then, since the flash takes no more writes. A restart does the same
+  before its last steps. Then POWEROFF, then (one toggle if
   450 ms have passed and) toggling every 112.5 ms (fact 18), the stock's fallback that both
   stock firmwares reached at switch-off in the emulator (pmic.md facts 10–14).
 - **No lease, no policy:** `os/bare` (HAL tests, bare-metal tools) and the NSH configuration never

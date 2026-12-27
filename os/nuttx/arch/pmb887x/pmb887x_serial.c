@@ -450,18 +450,39 @@ uint32_t platform_console_rate(uint32_t baud) {
 	return hal_usart0_rate(baud);
 }
 
+/* Without a character leaving for so long, none will: at the console's rate one takes 87 us. */
+#define DRAIN_STUCK_MS 200u
+
 int platform_console_drain(unsigned int timeout_ms) {
+	unsigned int stuck = 0;
+#ifdef USE_SERIALDRIVER
+	/* Other threads go on writing: up to the last character that is queued now. */
+	irqstate_t flags = up_irq_save();
+	const int queued = g_usart0.xmit.head - g_usart0.xmit.tail;
+	const uint32_t last = g_stats.tx + (uint32_t)(queued < 0 ? queued + g_usart0.xmit.size : queued);
+	up_irq_restore(flags);
+	uint32_t left = 0;
+#else
+	uint32_t left = tx_level();
+#endif
+
 	for (unsigned int ms = 0;; ms++) {
 #ifdef USE_SERIALDRIVER
-		bool empty = g_usart0.xmit.head == g_usart0.xmit.tail && tx_level() == 0;
+		/* In this order: a character sent in between makes it too few, not too many. */
+		const uint32_t sent = g_stats.tx, now = sent - tx_level();
+		const bool empty = (int32_t)(now - last) >= 0 ||
+		                   (g_usart0.xmit.head == g_usart0.xmit.tail && tx_level() == 0);
 #else
-		bool empty = (USART_FSTAT(USART0) & USART_FSTAT_TXFFL) == 0;
+		const uint32_t now = tx_level();
+		const bool empty = now == 0;
 #endif
 		if (empty) {
 			up_udelay(DRAIN_TAIL_US);
 			return 0;
 		}
-		if (ms >= timeout_ms)
+		stuck = ms && now == left ? stuck + 1 : 0;
+		left = now;
+		if (ms >= timeout_ms || stuck >= DRAIN_STUCK_MS)
 			return -ETIMEDOUT;
 		up_mdelay(1);
 	}
