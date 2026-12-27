@@ -121,6 +121,11 @@ static bool motor_off(uint64_t now) {
 		return false;
 	atomic_store(&running, false);
 	if (ran) {
+		/* A write that waited for the bus: the motor ran until it ended. Less than half a tick
+		 * would only move the pause's end to the next one. */
+		uint64_t ended = clock_ms();
+		if (ended >= now + VIBRATION_STEP_MS / 2)
+			now = ended;
 		motor.owed = now + rest_after((uint32_t)(now - motor.since));
 		/* Inside a pattern the stock's own pauses count, however short. */
 		motor.rest_until = motor.kind == PATTERN ? now + VIBRATION_STEP_MS : motor.owed;

@@ -36,7 +36,7 @@ const struct vibra_pattern *const vibration_patterns = table;
 
 static uint64_t now = 1000, next = UINT64_MAX;
 static int output, code_error, reading_ms;
-static unsigned write_failures, writes;
+static unsigned write_failures, write_ms /* the bus is busy */, writes;
 static bool locked;
 
 int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
@@ -65,8 +65,38 @@ int power_vibra_codes(const uint8_t *strength, uint8_t *code, unsigned n) {
 	return code_error ? code_error : most;
 }
 
+/* What the motor did since the last reset(). */
+static struct {
+	unsigned pulses, on_ms, longest, pulse, pause, shortest_pause, ms;
+	uint64_t first, last;
+} seen;
+
+static void a_ms(void) {
+	if (output) {
+		if (!seen.pulse) {
+			if (seen.pulses && seen.pause < seen.shortest_pause)
+				seen.shortest_pause = seen.pause;
+			seen.pulses++;
+		}
+		if (!seen.on_ms)
+			seen.first = now;
+		seen.on_ms++;
+		seen.last = now + 1;
+		seen.pause = 0;
+		if (++seen.pulse > seen.longest)
+			seen.longest = seen.pulse;
+	} else {
+		seen.pulse = 0;
+		seen.pause++;
+	}
+	seen.ms++;
+	now++;
+}
+
 bool power_vibra_write(unsigned code) {
 	writes++;
+	for (unsigned i = 0; i < write_ms; i++)
+		a_ms();
 	if (write_failures) {
 		write_failures--;
 		return false;
@@ -82,12 +112,6 @@ int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *))
 	return 0;
 }
 
-/* What the motor did since the last reset(). */
-static struct {
-	unsigned pulses, on_ms, longest, pulse, pause, shortest_pause, ms;
-	uint64_t first, last;
-} seen;
-
 static void reset(void) {
 	seen = (__typeof__(seen)){.shortest_pause = 1000000, .pause = 1000000};
 }
@@ -97,25 +121,7 @@ static void pass(unsigned ms) {
 	while (ms--) {
 		if (now % VIBRATION_STEP_MS == 0 && now >= next)
 			next = vibration_step(now);
-		if (output) {
-			if (!seen.pulse) {
-				if (seen.pulses && seen.pause < seen.shortest_pause)
-					seen.shortest_pause = seen.pause;
-				seen.pulses++;
-			}
-			if (!seen.on_ms)
-				seen.first = now;
-			seen.on_ms++;
-			seen.last = now + 1;
-			seen.pause = 0;
-			if (++seen.pulse > seen.longest)
-				seen.longest = seen.pulse;
-		} else {
-			seen.pulse = 0;
-			seen.pause++;
-		}
-		seen.ms++;
-		now++;
+		a_ms();
 	}
 }
 
@@ -435,6 +441,25 @@ static void attack(void) {
 	}
 }
 
+/* A write that takes long: the motor turns until it has ended, and rests from then on. */
+static void slow_bus(void) {
+	static const unsigned late[] = {10, 20, 45};
+	for (unsigned i = 0; i < sizeof(late) / sizeof(late[0]); i++) {
+		reset();
+		ask(1, 60, 5000);
+		pass(100);
+		write_ms = late[i];
+		ask(1, 100, 5000);
+		write_ms = 0;
+		unsigned ran = seen.longest;
+		pass(200);
+		assert(ran >= 80 + late[i] && seen.pulses == 2);
+		assert(seen.shortest_pause * ON >= ran * OFF);
+		ask(1, 0, 0);
+		settle();
+	}
+}
+
 /* The motor's thread hangs with the motor on: the guard ends it, and again if a late write
    brings it back. */
 static void guard(void) {
@@ -529,6 +554,7 @@ int main(void) {
 	midlet();
 	patterns();
 	attack();
+	slow_bus();
 	guard();
 
 	/* The last request holds; only its sender may cancel it. */

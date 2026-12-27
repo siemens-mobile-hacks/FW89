@@ -202,14 +202,11 @@ def main():
                 pulse(100, ms)
                 emu.phone_sleep(phone.name, ms / 1000 + 0.3)
             emu.phone_sleep(phone.name, APART)
-            # Both in one line, so that a slow host doesn't part them.
-            out = phone.command('powerd vibrate 60 2000; fw89 powerd vibrate 100 10000',
-                                rb'(?s)powerd: vibrate -?\d+\r?\n.*powerd: vibrate -?\d+\r?\n')
-            if not out or out.count('powerd: vibrate 0') != 2:
-                raise SystemExit(f'FAIL two vibration requests: {out}')
+            pulse(60, 5000)
+            pulse(100, 20000)
             if not phone.command('powerd set brightness 1', rb'powerd: set 0\r?\n'):
                 raise SystemExit('FAIL brightness during vibration')
-            emu.phone_sleep(phone.name, 2.2)
+            emu.phone_sleep(phone.name, 5.2)
             pulse(0, 0)
             emu.phone_sleep(phone.name, APART)
 
@@ -250,19 +247,19 @@ def main():
             check(fits(on, [ms / 1000 for ms in LENGTHS]),
                   f'pulses of {LENGTHS} ms: {[round(n * 1000, 1) for n in on]}')
             both = pulses(replaced)
-            if len(both) < 3:  # the replaced one, then 500 ms of every second for 2.2 s
+            # However late the second request came: the motor rests after each run in the run's own
+            # share, across the change too, and goes on when the first request's time is over.
+            changes = [i for i in range(1, len(both)) if both[i][2] != both[i - 1][2]]
+            drives = [d for _, _, d in both]
+            if len(changes) != 1 or not 0 < drives[0] < drives[-1] <= 84:
                 raise SystemExit(f'FAIL vibration replacement: {both}')
-            (first, some, a), (second, _, b), *_ = both
-            long = sum(both[-1][:2]) - second
-            rest = min(some, 0.5) * (130 / 240 if sgold else 1)
-            check(0 < a < b <= 84 and rest - TICK < second - first - some < rest + 2 * TICK + LATE and
-                  1.5 < long < 9, f'replaced after a rest of {(second - first - some) * 1000:.0f} ms for '
-                  f'{some * 1000:.0f} ms on, cancelled after {long:.2f} s, not at the first one\'s end')
-            ons = [n for _, n, _ in both]
-            most, share = (0.24, 0.75) if sgold else (0.5, 0.65)
-            check(max(ons) < most + LATE and sum(ons[1:]) < share * long + LATE,
-                  f'pauses in a long one: {[round(n, 2) for n in ons]} s on')
-            check(any(first <= t < second + long and reg == LIGHT_PWM1 for t, reg, _ in writes),
+            most, ratio = (0.24, 130 / 240) if sgold else (0.5, 1)
+            first, second, last = both[0][0], both[changes[0]][0], sum(both[-1][:2])
+            check(4 < last - second < 19, f'cancelled {last - second:.2f} s after the change of strength')
+            rests = [(n, b[0] - t - n) for (t, n, _), b in zip(both, both[1:])]
+            check(all(n < most + LATE and rest > n * ratio - TICK for n, rest in rests),
+                  f'runs and rests in a long one: {[(round(n, 2), round(r, 2)) for n, r in rests]} s')
+            check(any(first <= t < last and reg == LIGHT_PWM1 for t, reg, _ in writes),
                   'the backlight set meanwhile')
             for (what, want), got in zip(plays, listed + patterns):
                 wrong = like_stock(runs(got), want)
