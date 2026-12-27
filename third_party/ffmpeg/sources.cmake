@@ -3,12 +3,8 @@
 set(FFMPEG_SOURCES_ARM
 	src/libavcodec/aac_ac3_parser.c
 	src/libavcodec/aac_parser.c
-	src/libavcodec/ac3.c
 	src/libavcodec/ac3_channel_layout_tab.c
 	src/libavcodec/ac3_parser.c
-	src/libavcodec/ac3dec_data.c
-	src/libavcodec/ac3dec_fixed.c
-	src/libavcodec/ac3dsp.c
 	src/libavcodec/ac3tab.c
 	src/libavcodec/adpcm.c
 	src/libavcodec/adpcm_data.c
@@ -16,8 +12,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/adts_parser.c
 	src/libavcodec/allcodecs.c
 	src/libavcodec/aom_film_grain.c
-	src/libavcodec/arm/ac3dsp_arm.S
-	src/libavcodec/arm/ac3dsp_init_arm.c
 	src/libavcodec/arm/blockdsp_init_arm.c
 	src/libavcodec/arm/flacdsp_arm.S
 	src/libavcodec/arm/flacdsp_init_arm.c
@@ -25,7 +19,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/arm/h264dsp_init_arm.c
 	src/libavcodec/arm/h264pred_init_arm.c
 	src/libavcodec/arm/h264qpel_init_arm.c
-	src/libavcodec/arm/hevcdsp_init_arm.c
 	src/libavcodec/arm/hpeldsp_arm.S
 	src/libavcodec/arm/hpeldsp_armv5te.S
 	src/libavcodec/arm/hpeldsp_init_arm.c
@@ -42,7 +35,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/arm/videodsp_armv5te.S
 	src/libavcodec/arm/videodsp_init_arm.c
 	src/libavcodec/arm/videodsp_init_armv5te.c
-	src/libavcodec/arm/vp3dsp_init_arm.c
 	src/libavcodec/arm/vp8dsp_init_arm.c
 	src/libavcodec/arm/xvididct_armv5te.S
 	src/libavcodec/atsc_a53.c
@@ -57,7 +49,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/bsf/sink.c
 	src/libavcodec/bsf/source.c
 	src/libavcodec/bsfgraph.c
-	src/libavcodec/bswapdsp.c
 	src/libavcodec/cabac.c
 	src/libavcodec/codec_desc.c
 	src/libavcodec/codec_par.c
@@ -112,20 +103,7 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/h264pred.c
 	src/libavcodec/h264qpel.c
 	src/libavcodec/h274.c
-	src/libavcodec/hevc/cabac.c
-	src/libavcodec/hevc/data.c
-	src/libavcodec/hevc/dsp.c
-	src/libavcodec/hevc/filter.c
-	src/libavcodec/hevc/hevcdec.c
-	src/libavcodec/hevc/mvs.c
-	src/libavcodec/hevc/parse.c
-	src/libavcodec/hevc/parser.c
-	src/libavcodec/hevc/pred.c
-	src/libavcodec/hevc/ps.c
-	src/libavcodec/hevc/refs.c
-	src/libavcodec/hevc/sei.c
 	src/libavcodec/hpeldsp.c
-	src/libavcodec/huffman.c
 	src/libavcodec/idctdsp.c
 	src/libavcodec/imgconvert.c
 	src/libavcodec/ituh263dec.c
@@ -136,7 +114,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/jpegquanttables.c
 	src/libavcodec/jpegtables.c
 	src/libavcodec/jrevdct.c
-	src/libavcodec/kbdwin.c
 	src/libavcodec/lcevctab.c
 	src/libavcodec/mathtables.c
 	src/libavcodec/me_cmp.c
@@ -198,12 +175,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavcodec/vlc.c
 	src/libavcodec/vorbis_data.c
 	src/libavcodec/vorbis_parser.c
-	src/libavcodec/vp3.c
-	src/libavcodec/vp3dsp.c
-	src/libavcodec/vp56.c
-	src/libavcodec/vp56data.c
-	src/libavcodec/vp6.c
-	src/libavcodec/vp6dsp.c
 	src/libavcodec/vp8.c
 	src/libavcodec/vp8_parser.c
 	src/libavcodec/vp8data.c
@@ -305,7 +276,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavutil/dict.c
 	src/libavutil/display.c
 	src/libavutil/dovi_meta.c
-	src/libavutil/downmix_info.c
 	src/libavutil/encryption_info.c
 	src/libavutil/error.c
 	src/libavutil/eval.c
@@ -314,7 +284,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavutil/file.c
 	src/libavutil/file_open.c
 	src/libavutil/film_grain_params.c
-	src/libavutil/fixed_dsp.c
 	src/libavutil/float_dsp.c
 	src/libavutil/float_scalarproduct.c
 	src/libavutil/frame.c
@@ -357,7 +326,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavutil/slicethread.c
 	src/libavutil/spherical.c
 	src/libavutil/stereo3d.c
-	src/libavutil/tdrdi.c
 	src/libavutil/tea.c
 	src/libavutil/threadmessage.c
 	src/libavutil/time.c
@@ -366,10 +334,6 @@ set(FFMPEG_SOURCES_ARM
 	src/libavutil/timestamp.c
 	src/libavutil/tree.c
 	src/libavutil/twofish.c
-	src/libavutil/tx.c
-	src/libavutil/tx_double.c
-	src/libavutil/tx_float.c
-	src/libavutil/tx_int32.c
 	src/libavutil/utils.c
 	src/libavutil/uuid.c
 	src/libavutil/version.c
@@ -378,15 +342,50 @@ set(FFMPEG_SOURCES_ARM
 	src/libavutil/xga_font_data.c
 	src/libavutil/xtea.c
 )
-set(FFMPEG_SOURCES_HOST
-	src/libavcodec/aac_ac3_parser.c
-	src/libavcodec/aac_parser.c
+set(FFMPEG_EXTRA_SOURCES_ARM
 	src/libavcodec/ac3.c
-	src/libavcodec/ac3_channel_layout_tab.c
-	src/libavcodec/ac3_parser.c
 	src/libavcodec/ac3dec_data.c
 	src/libavcodec/ac3dec_fixed.c
 	src/libavcodec/ac3dsp.c
+	src/libavcodec/aom_film_grain.c
+	src/libavcodec/arm/ac3dsp_arm.S
+	src/libavcodec/arm/ac3dsp_init_arm.c
+	src/libavcodec/arm/hevcdsp_init_arm.c
+	src/libavcodec/arm/vp3dsp_init_arm.c
+	src/libavcodec/bswapdsp.c
+	src/libavcodec/hevc/cabac.c
+	src/libavcodec/hevc/data.c
+	src/libavcodec/hevc/dsp.c
+	src/libavcodec/hevc/filter.c
+	src/libavcodec/hevc/hevcdec.c
+	src/libavcodec/hevc/mvs.c
+	src/libavcodec/hevc/parse.c
+	src/libavcodec/hevc/parser.c
+	src/libavcodec/hevc/pred.c
+	src/libavcodec/hevc/ps.c
+	src/libavcodec/hevc/refs.c
+	src/libavcodec/hevc/sei.c
+	src/libavcodec/huffman.c
+	src/libavcodec/kbdwin.c
+	src/libavcodec/vp3.c
+	src/libavcodec/vp3dsp.c
+	src/libavcodec/vp56.c
+	src/libavcodec/vp56data.c
+	src/libavcodec/vp6.c
+	src/libavcodec/vp6dsp.c
+	src/libavutil/downmix_info.c
+	src/libavutil/fixed_dsp.c
+	src/libavutil/tdrdi.c
+	src/libavutil/tx.c
+	src/libavutil/tx_double.c
+	src/libavutil/tx_float.c
+	src/libavutil/tx_int32.c
+)
+set(FFMPEG_SOURCES_HOST
+	src/libavcodec/aac_ac3_parser.c
+	src/libavcodec/aac_parser.c
+	src/libavcodec/ac3_channel_layout_tab.c
+	src/libavcodec/ac3_parser.c
 	src/libavcodec/ac3tab.c
 	src/libavcodec/adpcm.c
 	src/libavcodec/adpcm_data.c
@@ -406,7 +405,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavcodec/bsf/sink.c
 	src/libavcodec/bsf/source.c
 	src/libavcodec/bsfgraph.c
-	src/libavcodec/bswapdsp.c
 	src/libavcodec/cabac.c
 	src/libavcodec/codec_desc.c
 	src/libavcodec/codec_par.c
@@ -461,20 +459,7 @@ set(FFMPEG_SOURCES_HOST
 	src/libavcodec/h264pred.c
 	src/libavcodec/h264qpel.c
 	src/libavcodec/h274.c
-	src/libavcodec/hevc/cabac.c
-	src/libavcodec/hevc/data.c
-	src/libavcodec/hevc/dsp.c
-	src/libavcodec/hevc/filter.c
-	src/libavcodec/hevc/hevcdec.c
-	src/libavcodec/hevc/mvs.c
-	src/libavcodec/hevc/parse.c
-	src/libavcodec/hevc/parser.c
-	src/libavcodec/hevc/pred.c
-	src/libavcodec/hevc/ps.c
-	src/libavcodec/hevc/refs.c
-	src/libavcodec/hevc/sei.c
 	src/libavcodec/hpeldsp.c
-	src/libavcodec/huffman.c
 	src/libavcodec/idctdsp.c
 	src/libavcodec/imgconvert.c
 	src/libavcodec/ituh263dec.c
@@ -485,7 +470,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavcodec/jpegquanttables.c
 	src/libavcodec/jpegtables.c
 	src/libavcodec/jrevdct.c
-	src/libavcodec/kbdwin.c
 	src/libavcodec/lcevctab.c
 	src/libavcodec/mathtables.c
 	src/libavcodec/me_cmp.c
@@ -547,12 +531,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavcodec/vlc.c
 	src/libavcodec/vorbis_data.c
 	src/libavcodec/vorbis_parser.c
-	src/libavcodec/vp3.c
-	src/libavcodec/vp3dsp.c
-	src/libavcodec/vp56.c
-	src/libavcodec/vp56data.c
-	src/libavcodec/vp6.c
-	src/libavcodec/vp6dsp.c
 	src/libavcodec/vp8.c
 	src/libavcodec/vp8_parser.c
 	src/libavcodec/vp8data.c
@@ -652,7 +630,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavutil/dict.c
 	src/libavutil/display.c
 	src/libavutil/dovi_meta.c
-	src/libavutil/downmix_info.c
 	src/libavutil/encryption_info.c
 	src/libavutil/error.c
 	src/libavutil/eval.c
@@ -661,7 +638,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavutil/file.c
 	src/libavutil/file_open.c
 	src/libavutil/film_grain_params.c
-	src/libavutil/fixed_dsp.c
 	src/libavutil/float_dsp.c
 	src/libavutil/float_scalarproduct.c
 	src/libavutil/frame.c
@@ -704,7 +680,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavutil/slicethread.c
 	src/libavutil/spherical.c
 	src/libavutil/stereo3d.c
-	src/libavutil/tdrdi.c
 	src/libavutil/tea.c
 	src/libavutil/threadmessage.c
 	src/libavutil/time.c
@@ -713,10 +688,6 @@ set(FFMPEG_SOURCES_HOST
 	src/libavutil/timestamp.c
 	src/libavutil/tree.c
 	src/libavutil/twofish.c
-	src/libavutil/tx.c
-	src/libavutil/tx_double.c
-	src/libavutil/tx_float.c
-	src/libavutil/tx_int32.c
 	src/libavutil/utils.c
 	src/libavutil/uuid.c
 	src/libavutil/version.c
@@ -724,4 +695,39 @@ set(FFMPEG_SOURCES_HOST
 	src/libavutil/video_hint.c
 	src/libavutil/xga_font_data.c
 	src/libavutil/xtea.c
+)
+set(FFMPEG_EXTRA_SOURCES_HOST
+	src/libavcodec/ac3.c
+	src/libavcodec/ac3dec_data.c
+	src/libavcodec/ac3dec_fixed.c
+	src/libavcodec/ac3dsp.c
+	src/libavcodec/aom_film_grain.c
+	src/libavcodec/bswapdsp.c
+	src/libavcodec/hevc/cabac.c
+	src/libavcodec/hevc/data.c
+	src/libavcodec/hevc/dsp.c
+	src/libavcodec/hevc/filter.c
+	src/libavcodec/hevc/hevcdec.c
+	src/libavcodec/hevc/mvs.c
+	src/libavcodec/hevc/parse.c
+	src/libavcodec/hevc/parser.c
+	src/libavcodec/hevc/pred.c
+	src/libavcodec/hevc/ps.c
+	src/libavcodec/hevc/refs.c
+	src/libavcodec/hevc/sei.c
+	src/libavcodec/huffman.c
+	src/libavcodec/kbdwin.c
+	src/libavcodec/vp3.c
+	src/libavcodec/vp3dsp.c
+	src/libavcodec/vp56.c
+	src/libavcodec/vp56data.c
+	src/libavcodec/vp6.c
+	src/libavcodec/vp6dsp.c
+	src/libavutil/downmix_info.c
+	src/libavutil/fixed_dsp.c
+	src/libavutil/tdrdi.c
+	src/libavutil/tx.c
+	src/libavutil/tx_double.c
+	src/libavutil/tx_float.c
+	src/libavutil/tx_int32.c
 )

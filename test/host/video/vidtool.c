@@ -31,10 +31,14 @@
  *   vidtool asc HEX
  *       the AAC profile an AudioSpecificConfig (in hex) declares, as the info names it
  *
+ * With FW89_FFMPEG_LIB=FILE the engine calls that FFmpeg instead of its own, and takes the
+ * "ffmpeg-extra" package from FW89_FFMPEG_EXTRA_LIB=FILE; without the second it isn't installed.
+ *
  * Every mode prints "key=value" lines: the info, then the stats (frames: profile, level, pix_fmt
  * and audio_profile again at the end, as the decoder found them). Exit status: 0, or the
  * engine's error as a positive errno.
  */
+#include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -89,9 +93,10 @@ static void print_info(struct video *v) {
 	video_get_info(v, &in);
 	printf("container=%s\nvideo=%s\naudio=%s\nw=%d\nh=%d\nsar=%d:%d\nfps_x100=%u\n"
 	       "video_bps=%u\naudio_bps=%u\nduration_ms=%u\naudio_rate=%u\naudio_channels=%u\n"
-	       "sound=%d\nlowres=%d\nest_pictures=%u\nest_decoder=%u\nest_buffers=%u\n",
+	       "sound=%d\nsound_error=%d\nlowres=%d\nest_pictures=%u\nest_decoder=%u\nest_buffers=%u\n",
 	        in.container, in.video, in.audio, in.w, in.h, in.sar_num, in.sar_den, in.fps_x100,
 	        in.video_bps, in.audio_bps, in.duration_ms, in.audio_rate, in.audio_channels, in.sound,
+	        video_sound_error(v),
 	        in.lowres, in.est_pictures, in.est_decoder, in.est_buffers);
 	printf("can_smooth=%d\n", in.can_smooth);
 	print_names(v);
@@ -703,8 +708,41 @@ static int cmd_over(const char *path) {
 	return 0;
 }
 
+/* As core_library_open(): -ENOEXEC for a library that lacks a name or doesn't link. */
+static int lib_open(const char *name, const char *const *names, unsigned n, void **addrs,
+        const void **handle) {
+	const char *path = getenv(strcmp(name, "ffmpeg") ? "FW89_FFMPEG_EXTRA_LIB" : "FW89_FFMPEG_LIB");
+	if (!path || !*path)
+		return -ENOPKG;
+	/* The first one's names are for the second one. */
+	void *lib = dlopen(path, RTLD_NOW | (strcmp(name, "ffmpeg") ? RTLD_LOCAL : RTLD_GLOBAL));
+	bool ok = lib;
+	for (unsigned i = 0; ok && i < n; i++)
+		ok = (addrs[i] = dlsym(lib, names[i]));
+	if (!ok) {
+		fprintf(stderr, "%s: %s\n", name, dlerror());
+		if (lib)
+			dlclose(lib);
+		return -ENOEXEC;
+	}
+	printf("opened=%s\n", name);
+	*handle = lib;
+	return 0;
+}
+
+static void lib_close(const void *handle) {
+	dlclose((void *)handle);
+}
+
 int main(int argc, char **argv) {
+	static const struct video_library_ops libs = {lib_open, lib_close};
 	setvbuf(stdout, NULL, _IOLBF, 0);
+	if (getenv("FW89_FFMPEG_LIB")) {
+		video_set_library_ops(&libs);
+		int err = video_ffmpeg_use("ffmpeg");
+		if (err)
+			return -err;
+	}
 	if (argc >= 3 && !strcmp(argv[1], "info")) {
 		struct video_config cfg = {.screen_w = 240, .screen_h = 320};
 		struct video *v;

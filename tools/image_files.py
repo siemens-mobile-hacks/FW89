@@ -31,7 +31,8 @@ def default_packages(directory):
     except FileNotFoundError:
         raise ValueError(f'{directory}: no {PACKAGE_LIST}, the image was never built or by an '
                          'older FW89: build it again (tools/fw89.py build)') from None
-    files = [directory / n for n in sorted(names)]
+    # A library before the packages that are named after it: ffmpeg-extra links to ffmpeg.
+    files = [directory / n for n in sorted(names, key=lambda n: Path(n).stem)]
     if missing := [p.name for p in files if not p.is_file()]:
         raise ValueError(f'{directory}: {", ".join(missing)} missing, build the image again '
                          '(tools/fw89.py build)')

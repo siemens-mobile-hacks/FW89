@@ -146,7 +146,7 @@ why = "CC0-1.0: no conditions"
 
 [[component]]
 row = "FFmpeg (libavformat, libavcodec, libavutil)"
-package = "ffmpeg"
+package = ["ffmpeg", "ffmpeg-extra"]
 name = "FFmpeg"
 license = "LGPL-2.1-or-later"
 files = ["third_party/ffmpeg/NOTICE", "third_party/ffmpeg/COPYING.LGPLv2.1"]

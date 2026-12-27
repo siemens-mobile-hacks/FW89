@@ -896,8 +896,12 @@ static void open_current(struct player *p, bool play, uint32_t start_ms) {
 		fw89_video_info(p->fv, &p->info);
 		if (!p->info.sound && p->info.audio[0]) {
 			char t[48];
+			int err = fw89_video_sound_error(p->fv);
 			fmt(t, sizeof(t), "video.no_sound", 1, "codec", p->info.audio);
-			fw89_toast(t, FW89_ICON_INFO | FW89_ICON_FILL);
+			fw89_toast(err == -ELIBACC   ? fw89_tr("video.no_sound_extra")
+			           : err == -ELIBBAD ? fw89_tr("video.no_sound_extra_old")
+			                             : t,
+			        FW89_ICON_INFO | FW89_ICON_FILL);
 		}
 		ov_reset(p);
 		layout(p);
@@ -1151,6 +1155,10 @@ static const char *error_key(int err) {
 			return "video.err_ffmpeg";
 		case -ENOEXEC:
 			return "video.err_library";
+		case -ELIBACC:
+			return "video.err_extra";
+		case -ELIBBAD:
+			return "video.err_extra_old";
 		case -EAGAIN:
 			return "store.busy";
 		case -ENOENT:

@@ -40,6 +40,8 @@ Configured set, with each part's licence:
   Parsers    h264, hevc, mpeg4video, h263, vp8, mjpeg, mpegvideo, mpegaudio, aac, ac3, flac,
              opus, vorbis                                                      LGPL-2.1+
   libavutil  LGPL-2.1+; adler32.c is zlib's licence, avsscanf.c MIT (NOTICE)
+  The phone has them in two library packages: hevc, theora, vp6, vp6f, vp6a, ac3_fixed and the hevc
+  parser in ffmpeg-extra (package/extra.c), everything else in ffmpeg (doc/video.md, "Two packages").
   Configured with --enable-hardcoded-tables: AAC's tables are generated at
   build time into gen-*/libavcodec/*_tables.h and live in flash rather than static RAM (about
   160 KB less .bss for about as much more flash).
@@ -122,6 +124,9 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   data into the caller's memory, for the phone's data TCM.
 - 0026-arm-put-fetch.patch: the ARMv5TE IDCT's put reads each destination line
   once first, so that its stores stay in the ARM926's cache.
+- 0027-extra-decoders.patch: ff_set_extra_codecs() and ff_set_extra_parsers() add another
+  library's decoders and parsers to the built-in lists. codec_list.c and parser_list.c leave out
+  those of ffmpeg-extra with FW89_LAVC_SPLIT.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot. option_enums.c (FW89's, MIT) checks patch 0024 at build time.

@@ -425,4 +425,10 @@ int ff_default_get_supported_config(const struct AVCodecContext *avctx,
 #define CODEC_ARRAY(field, array) \
     .field = (array)              \
 
+/**
+ * FW89: decoders that are found after the built-in ones, a NULL-terminated list that stays the
+ * caller's; NULL takes them away again.
+ */
+void ff_set_extra_codecs(const FFCodec *const *list);
+
 #endif /* AVCODEC_CODEC_INTERNAL_H */

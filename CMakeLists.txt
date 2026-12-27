@@ -228,7 +228,7 @@ if(FW89_PACKAGED_APPS STREQUAL "default")
 	endif()
 	# Built but not preinstalled: the 8 MiB apps area has no room for them beside the others.
 	if(FW89_SGOLD_FULL)
-		set(FW89_PACKAGES_ON_REQUEST agave cjkfont)
+		set(FW89_PACKAGES_ON_REQUEST agave cjkfont ffmpeg-extra)
 	endif()
 elseif(FW89_PACKAGED_APPS STREQUAL "none")
 	set(FW89_PACKAGED)
@@ -332,7 +332,7 @@ list(APPEND FW89_ARM_CODE fw89_encode)
 # FFmpeg's demuxers and decoders for the video player (D77, doc/video.md): LGPL-2.1-or-later,
 # vendored by tools/video/vendor_ffmpeg.py; ARM code, as the audio codecs.
 add_subdirectory(third_party/ffmpeg)
-list(APPEND FW89_ARM_CODE fw89_ffmpeg)
+list(APPEND FW89_ARM_CODE fw89_ffmpeg fw89_ffmpeg_extra)
 
 # libjpeg-turbo's decoder (pictures, covers, Java; third_party/libjpeg-turbo, defined where
 # services/mediad includes it): ARM code is smaller than Thumb-1 for it, and faster.

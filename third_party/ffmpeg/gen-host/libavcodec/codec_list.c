@@ -3,7 +3,9 @@ static const FFCodec * const codec_list[] = {
     &ff_h263_decoder,
     &ff_h263p_decoder,
     &ff_h264_decoder,
+#if !FW89_LAVC_SPLIT
     &ff_hevc_decoder,
+#endif
     &ff_mjpeg_decoder,
     &ff_mpeg1video_decoder,
     &ff_mpeg2video_decoder,
@@ -12,13 +14,17 @@ static const FFCodec * const codec_list[] = {
     &ff_msmpeg4v2_decoder,
     &ff_msmpeg4v3_decoder,
     &ff_msvideo1_decoder,
+#if !FW89_LAVC_SPLIT
     &ff_theora_decoder,
     &ff_vp3_decoder,
     &ff_vp6_decoder,
     &ff_vp6a_decoder,
     &ff_vp6f_decoder,
+#endif
     &ff_vp8_decoder,
+#if !FW89_LAVC_SPLIT
     &ff_ac3_fixed_decoder,
+#endif
     &ff_flac_decoder,
     &ff_pcm_alaw_decoder,
     &ff_pcm_bluray_decoder,

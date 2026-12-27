@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* Which FFmpeg the engine calls (ff.h): the image's own, or a library package's. */
+/* Which FFmpeg the engine calls (ff.h): the image's own, or a library package's; and the
+   "ffmpeg-extra" package, which adds decoders to the "ffmpeg" one. */
 #define FF_TABLE
 #include <errno.h>
 #include <pthread.h>
@@ -41,6 +42,8 @@ static char current[24];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned users;
 static bool for_videos; /* opened by ff_hold, closed with the last video */
+static const char *(*extra_use)(bool on);
+static const void *extra_handle;
 
 void video_set_library_ops(const struct video_library_ops *o) {
 	ops = o;
@@ -102,10 +105,44 @@ int ff_hold(void) {
 	return ret;
 }
 
+static void drop_extra(void) {
+	if (!extra_handle)
+		return;
+	extra_use(false);
+	ops->close(extra_handle);
+	extra_handle = NULL;
+}
+
+int ff_hold_extra(void) {
+	static const char *const name = "ffmpeg_extra_use";
+	int ret = 0;
+	pthread_mutex_lock(&lock);
+	if (!extra_handle) {
+		ret = ops ? ops->open("ffmpeg-extra", &name, 1, (void **)&extra_use, &extra_handle)
+		          : -ENOPKG;
+		if (ret) {
+			extra_handle = NULL;
+			ret = ret == -ENOPKG ? -ELIBACC : ret == -ENOEXEC ? -ELIBBAD : ret == -EBUSY ? -EAGAIN : ret;
+		} else {
+			extra_use(true);
+			/* Its decoders went to the FFmpeg it is linked to, which isn't the one in use when
+			   that runs from memory or is the benchmark's. */
+			if (!g_ff->avcodec_find_decoder(AV_CODEC_ID_HEVC)) {
+				drop_extra();
+				ret = -ELIBBAD;
+			}
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return ret;
+}
+
 void ff_release(void) {
 	pthread_mutex_lock(&lock);
-	if (!--users && for_videos) {
-		use(NULL);
+	if (!--users) {
+		drop_extra();
+		if (for_videos)
+			use(NULL);
 		for_videos = false;
 	}
 	pthread_mutex_unlock(&lock);

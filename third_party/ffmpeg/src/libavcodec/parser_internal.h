@@ -54,4 +54,7 @@ static inline const FFCodecParser *ffcodecparser(const AVCodecParser *parser)
 #define PARSER_CODEC_LIST(...) CHECK_FOR_TOO_MANY_IDS(__VA_ARGS__) \
     .p.codec_ids = { FIRST_SEVEN(__VA_ARGS__, TIMES_SEVEN(AV_CODEC_ID_NONE)) }
 
+/** FW89: parsers that are found after the built-in ones, as ff_set_extra_codecs(). */
+void ff_set_extra_parsers(const FFCodecParser *const *list);
+
 #endif /* AVCODEC_PARSER_INTERNAL_H */

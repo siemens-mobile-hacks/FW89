@@ -1,0 +1,77 @@
+--- a/libavcodec/allcodecs.c
++++ b/libavcodec/allcodecs.c
+@@ -27,6 +27,7 @@
+ #include <stdint.h>
+ #include <string.h>
+ 
++#include "libavutil/macros.h"
+ #include "config.h"
+ #include "codec.h"
+ #include "codec_id.h"
+@@ -948,10 +949,19 @@
+ #include "libavcodec/codec_list.c"
+ #endif
+ 
++/* FW89: decoders of another library, after codec_list. */
++static const FFCodec *const *extra_codecs;
++
++void ff_set_extra_codecs(const FFCodec *const *list)
++{
++    extra_codecs = list;
++}
++
+ const AVCodec *av_codec_iterate(void **opaque)
+ {
++    const uintptr_t own = FF_ARRAY_ELEMS(codec_list) - 1;
+     uintptr_t i = (uintptr_t)*opaque;
+-    const FFCodec *c = codec_list[i];
++    const FFCodec *c = i < own ? codec_list[i] : extra_codecs ? extra_codecs[i - own] : NULL;
+ 
+     if (c) {
+         *opaque = (void*)(i + 1);
+--- a/libavcodec/codec_internal.h
++++ b/libavcodec/codec_internal.h
+@@ -425,4 +425,10 @@
+ #define CODEC_ARRAY(field, array) \
+     .field = (array)              \
+ 
++/**
++ * FW89: decoders that are found after the built-in ones, a NULL-terminated list that stays the
++ * caller's; NULL takes them away again.
++ */
++void ff_set_extra_codecs(const FFCodec *const *list);
++
+ #endif /* AVCODEC_CODEC_INTERNAL_H */
+--- a/libavcodec/parser_internal.h
++++ b/libavcodec/parser_internal.h
+@@ -54,4 +54,7 @@
+ #define PARSER_CODEC_LIST(...) CHECK_FOR_TOO_MANY_IDS(__VA_ARGS__) \
+     .p.codec_ids = { FIRST_SEVEN(__VA_ARGS__, TIMES_SEVEN(AV_CODEC_ID_NONE)) }
+ 
++/** FW89: parsers that are found after the built-in ones, as ff_set_extra_codecs(). */
++void ff_set_extra_parsers(const FFCodecParser *const *list);
++
+ #endif /* AVCODEC_PARSER_INTERNAL_H */
+--- a/libavcodec/parsers.c
++++ b/libavcodec/parsers.c
+@@ -93,10 +93,19 @@
+ 
+ #include "libavcodec/parser_list.c"
+ 
++/* FW89: parsers of another library, after parser_list. */
++static const FFCodecParser *const *extra_parsers;
++
++void ff_set_extra_parsers(const FFCodecParser *const *list)
++{
++    extra_parsers = list;
++}
++
+ const AVCodecParser *av_parser_iterate(void **opaque)
+ {
++    const uintptr_t own = FF_ARRAY_ELEMS(parser_list) - 1;
+     uintptr_t i = (uintptr_t)*opaque;
+-    const FFCodecParser *p = parser_list[i];
++    const FFCodecParser *p = i < own ? parser_list[i] : extra_parsers ? extra_parsers[i - own] : NULL;
+ 
+     if (p) {
+         *opaque = (void*)(i + 1);

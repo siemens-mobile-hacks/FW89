@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "libavutil/macros.h"
 #include "config.h"
 #include "codec.h"
 #include "codec_id.h"
@@ -948,10 +949,19 @@ const FFCodec * codec_list[] = {
 #include "libavcodec/codec_list.c"
 #endif
 
+/* FW89: decoders of another library, after codec_list. */
+static const FFCodec *const *extra_codecs;
+
+void ff_set_extra_codecs(const FFCodec *const *list)
+{
+    extra_codecs = list;
+}
+
 const AVCodec *av_codec_iterate(void **opaque)
 {
+    const uintptr_t own = FF_ARRAY_ELEMS(codec_list) - 1;
     uintptr_t i = (uintptr_t)*opaque;
-    const FFCodec *c = codec_list[i];
+    const FFCodec *c = i < own ? codec_list[i] : extra_codecs ? extra_codecs[i - own] : NULL;
 
     if (c) {
         *opaque = (void*)(i + 1);

@@ -116,6 +116,10 @@ void fw89_video_close(fw89_video *w) {
 	open_one = false;
 }
 
+int fw89_video_sound_error(fw89_video *w) {
+	return video_sound_error(w->v);
+}
+
 void fw89_video_info(fw89_video *w, struct fw89_video_info *out) {
 	struct video_info in;
 

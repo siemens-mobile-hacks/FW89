@@ -643,6 +643,8 @@ emu_tests() {
 	# D111: FFmpeg as a library package: installed, the video service resolves it, and ffbench's
 	# three variants (built in, apps flash, SDRAM hot code) decode the same frames.
 	emu_test ffmpeg-package 'el71' '^(ok|FAIL|PASS)' test/emu/ffmpeg_package_test.py --no-build
+	# FFmpeg's second package: missing, for another build, installed and removed (doc/video.md).
+	emu_test video-extra 'el71 s66' '^(skipped|ok|FAIL|PASS)' test/emu/video_extra_test.py --no-build
 	# D70: a minimized MIDlet drops javad's 52 MHz floor, its own thread keeps time, and back in
 	# front it holds 52 again and gets keys and frames.
 	emu_test java-hidden 'el71 s75 s68' '^(java-hidden|ok|FAIL|PASS)' test/emu/java_hidden_test.py --no-build

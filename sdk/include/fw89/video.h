@@ -71,7 +71,9 @@ bool fw89_video_probe(const char *path);
 
 /* Opens a file, paused at its start. -ENOPKG (since 0.47): the phone plays videos only with the
    "ffmpeg" library package installed (the S66), and it isn't. -ENOEXEC: that package isn't for
-   this firmware. -EAGAIN: a package is being installed or removed. -EBUSY: another video is open. */
+   this firmware. -EAGAIN: a package is being installed or removed. -EBUSY: another video is open.
+   Since 0.100 for a picture that needs the "ffmpeg-extra" library package: -ELIBACC, it isn't
+   installed; -ELIBBAD, it is, but not for the installed "ffmpeg". */
 int fw89_video_open(const char *path, fw89_video **out);
 /* 0.55. Flags for one open. SMOOTH permits half/quarter decoding down to a
    160-pixel long side when supported. DIRECT opts an S75 into experimental
@@ -85,6 +87,9 @@ int fw89_video_open_ex(const char *path, unsigned flags, fw89_video **out);
 bool fw89_video_can_smooth(fw89_video *v);
 void fw89_video_close(fw89_video *v);
 void fw89_video_info(fw89_video *v, struct fw89_video_info *out);
+/* Since 0.100. Why the video plays without its sound when that needs the "ffmpeg-extra" package:
+   -ELIBACC or -ELIBBAD, as fw89_video_open. 0: it plays, or there is another reason. */
+int fw89_video_sound_error(fw89_video *v);
 /* The box the picture fits into and turns (0, or 1: a quarter clockwise); *w and *h get the
    picture's size, which fw89_video_frame fills from then on. */
 void fw89_video_view(fw89_video *v, int box_w, int box_h, int turns, int *w, int *h);
