@@ -7,7 +7,7 @@ key center
 expect menu
 key hash
 expect settings/settings
-key center
+key 3
 expect settings/sound
 key down
 key down

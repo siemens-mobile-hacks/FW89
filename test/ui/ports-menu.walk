@@ -97,9 +97,10 @@ key end
 key center
 key hash
 expect settings/settings
-key down
-key center
-expect settings/display
+key 2
+expect settings/appearance
+key up
+key up
 key up
 key center
 expect settings/idle-widgets

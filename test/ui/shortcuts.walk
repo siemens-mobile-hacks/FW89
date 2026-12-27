@@ -13,7 +13,9 @@ shot idle-default
 
 key center
 key hash
-key 6
+key 7
+expect settings/keyboard
+key 2
 expect shortcuts/shortcuts
 shot list
 key 3
@@ -48,7 +50,7 @@ shot idle-page-set
 key soft_right
 expect shortcuts/shortcuts
 key soft_right
-expect settings/settings
+expect settings/keyboard
 shot settings-row
 key end
 expect home

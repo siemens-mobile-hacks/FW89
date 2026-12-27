@@ -179,13 +179,13 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
         keys.append('kp_enter')
         if boost:
             # Settings → Processor → 208 MHz, Home, back to Music.
-            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 6
+            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
             keys += ['kp_enter', 'up', 'kp_enter', 'f4', 'kp_enter'] + ['up'] * 3
         if cap != 104:
-            # Settings (below Terminal) → Processor (row 9, on 104 MHz: 208 above, 52 and 26
+            # Settings (below Terminal) → Processor (row 7, on 104 MHz: 208 above, 52 and 26
             # below) → the cap, Home, the launcher again.
             moves = {208: ['up'], 52: ['down'], 26: ['down', 'down']}[cap]
-            keys += ['down', 'down', 'kp_enter'] + ['down'] * 8 + ['kp_enter', *moves, 'kp_enter']
+            keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
         # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player advances automatically.

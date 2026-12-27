@@ -71,7 +71,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
   options); the centre key does the main action, shown as an icon in the middle of the softkey
   bar; right is *Back* or *Cancel*. In text input the right softkey is *Clear* while there is
   text (see the editor below).
-- **END (D20, D213)** does what [Settings → Keys](#keys) says, by default:
+- **END (D20, D213)** does what [Settings → Keyboard → Keys](#keys) says, by default:
   - Short press: the idle screen, from any app or screen. Nothing is closed or backed out: every
     running app stays on the screen it was on, and the main menu and the dialler (its number
     dropped) close. With a dialog, options sheet or progress open, it is cancelled first (a copy
@@ -87,7 +87,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 - **No `C` key:** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
 - **The other keys that work on every screen** (the switcher's, music, play/pause, camera and volume keys)
-  do what [Settings → Keys](#keys) says. Which of them a phone has, and their names, are in
+  do what [Settings → Keyboard → Keys](#keys) says. Which of them a phone has, and their names, are in
   `boards/<board>.toml` and boardgen's SGOLD tables ([hw/keypad.md](../hw/keypad.md#the-keys-names)).
 - **The wired headset's button** plays and pauses, also while the keypad is locked; held it is the next
   track. In a call either answers or ends it, and answers a second one that waits. **Send** opens the
@@ -135,7 +135,7 @@ cover its text. None of these phones has a card slot. The host tests `ui.square.
 **Locking.** Hold `#` on the idle screen. The automatic lock comes after the set time (off by default);
 it locks only on the idle screen, under a notice too, never in an app, a call, an alarm or a dialog with a
 question, but then once the idle screen is back without a key. On the EL71 and the SL65 closing the slider
-locks as *Settings, Keypad lock, When closing the slider* says:
+locks as *Settings, Keyboard, Keypad lock, When closing the slider* says:
 
 | Setting | Closing the slider |
 |---|---|
@@ -162,7 +162,7 @@ dark the first press only lights the screen; END also acts. These pass:
 | the volume keys | a call rings or goes on |
 
 All keys pass one check before they can do anything (`lock_key()` in `ui/appmgr/appmgr.c`; the rules
-are in `ui/appmgr/lock.c`). What [Settings → Keys](#keys) sets comes after it: on a locked phone none of it
+are in `ui/appmgr/lock.c`). What [Settings → Keyboard → Keys](#keys) sets comes after it: on a locked phone none of it
 runs.
 
 **Unlocking,** as the stock ([hw/keypad.md](../hw/keypad.md) facts 21, 22, 24):
@@ -196,8 +196,7 @@ The idle screen and the main menu are not apps.
   Bringing the opened app to the front from the menu or the switcher ends that.
 - **The switcher** (`switcher`): a full screen titled "Running apps" with a position counter, with the
   running apps and the idle screen ("Idle screen", the clock icon; with the main menu and the dialler),
-  most recent first (the one in front first). Its look is a setting (Settings → Display → Running
-  apps):
+  most recent first (the one in front first). Its look is a setting (Settings → Appearance → Task Switcher):
   - **Cards,** the default on the 240 × 320 screens: each is a thumbnail of the app's screen, or of the
     idle screen as it was last shown, with the neighbours peeking in at the sides. Below the card in
     focus are the app's icon and name and, on the large screens, where it is ("Now playing · <title>", a
@@ -231,7 +230,7 @@ The idle screen and the main menu are not apps.
 
 ### Keys
 
-Settings → Keys (`apps/settings/keys.c`; `ui/appmgr/keys.c`, D213) has what each key that works on every
+Settings → Keyboard → Keys (`apps/settings/keys.c`; `ui/appmgr/keys.c`, D213) has what each key that works on every
 screen does when it is pressed and when it is held.
 
 | Id | Screen | Keys |
@@ -308,7 +307,7 @@ screen adds to the conventions above.
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing", the card line "No memory card" | as idle |
 
-**Settings → Display → Idle widgets** sets the top and bottom widgets. Choose Clock
+**Settings → Appearance → Idle widgets** sets the top and bottom widgets. Choose Clock
 (time and date), Player, Next alarm, Next reminder, Pinned note, Missed events or None.
 Choosing the other slot's widget swaps them. Both slots can be empty. The status bar
 always shows the time, even when Clock is selected. A locked keypad hides a pinned note.
@@ -316,11 +315,11 @@ Missed events counts calls and organizer alerts waiting for acknowledgement.
 
 ### Main menu
 
-Settings → Display → **3×3 menu** shows three rows at a time. This is the default on square
-phones (C65, C6V, C72 and SL65). Selecting the fourth row scrolls the grid up one row;
-on a square screen a bar at the right edge shows which rows are in view.
-The shortcuts `*`, `0` and `#` work even when that row is out of view. Turning the setting off
-shows all four rows. Switching layouts keeps the same places and assignments.
+Settings → Appearance → **3×3 menu** shows a fixed grid, the default on square phones
+(C65, C6V, C72 and SL65). The first two rows stay in place. The bottom row shows the
+tiles for `*`, `0` and `#`. Keys `7`, `8` and `9` also open those tiles, respectively.
+Apps from the hidden row are available in Other. Turning off 3×3 restores the hidden
+row with its assignments intact.
 
 The title names the selected tile, or says *Empty*. Use the arrows and Centre, or press the key of
 the tile. Every place but `*` can be changed; these are the defaults:
@@ -340,7 +339,7 @@ the SGOLD phones) is empty.
   tile is moved it follows the cursor, the title says so, and Centre or a key makes the two places
   change their targets; Cancel leaves everything as it was. On an empty place the key only selects
   it, and Centre opens the picker. `*` is always Other: nothing can be put there. The same list of
-  places is in Settings → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
+  places is in Settings → Keyboard → [Shortcuts](#shortcuts) → Main menu, with *Change*, *Remove* and *Reset
   menu*.
 - **Folder shortcuts** follow the keypad in both user folders and Other. Keys `1` to `9`
   open the first nine items. Press `*` for the tenth, `0` for the eleventh or `#` for the
@@ -447,7 +446,7 @@ What a place of the main menu, a softkey of the idle screen or a speed dial key 
   Java icon is there. A jar without an icon keeps that one. While the card is out, its programs keep
   their icons.
 - **Settings pages** are all of its menus' pages. Not there: rows that do something at once (Reset
-  settings, Erase drives, Drive sizes, Rescan music, Theme wallpaper) and the Bluetooth pages of
+  settings, Erase drives, Drive sizes, Rescan music, Wallpaper) and the Bluetooth pages of
   one device. Back from a page opened this way leaves Settings.
 - **One that is gone** (its package uninstalled, its jar deleted, the card out) stays, dimmed, under
   the name it had; opening it says what is wrong. It works again when the app or the card is back,
@@ -468,7 +467,7 @@ The sheet of END on the idle screen (`power-menu`) is a target too, **App → Ph
 
 ### Shortcuts
 
-Settings → Shortcuts (`apps/shortcuts`) has what the keys open. The list row shows the softkeys' names.
+Settings → Keyboard → Shortcuts (`apps/shortcuts`) has what the keys open. The list row shows the softkeys' names.
 
 | Id | Screen | Keys |
 |---|---|---|
@@ -496,7 +495,7 @@ opens the picker if it has none.
 A digit of an app or a page stays typed there, as the dialler is for numbers, and a toast says
 where it works. A long press after another digit leaves the typed number alone.
 
-Settings → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
+Settings → Keyboard → [Shortcuts](#shortcuts) → Speed dial lists the keys with icon and name. Press a digit or choose its row: *Edit* for a
 number, *Change* (the picker) and *Clear*, which asks first. Numbers are digits with an optional
 leading +, up to 32 characters, and show their contact's name. Each key has its own checked file,
 `/data/fw89var/apps/speeddial.N`; a number is stored in a form older firmware reads too, any other
@@ -1224,14 +1223,18 @@ is left alone: its defaults apply and changes to it are refused until the next s
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, [Shortcuts](#shortcuts), Storage, Processor, Reset settings, About, Apps (the installed packages), SIM and network (not on SGOLD phones) and, on phones where FW89 supports it, Bluetooth | centre or 1–9 for the first nine rows |
-| `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Up from Sound selects Bluetooth in the Settings list. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
+| `settings-list` | Bluetooth (where supported), Appearance, Display, Sound, Apps, Storage, Keyboard, Processor, Date and time, Language, SIM and network (except on SGOLD), Reset settings | Centre or 1–9 for the first nine visible rows |
+| `keyboard` | [Keypad lock](#keypad-lock), [Shortcuts](#shortcuts), [Keys](#keys) | Centre or a digit opens a page |
+| `bluetooth` | The radio's switch, Add device (the search), My device and the known devices. While a link is up: the device and the service, *Disconnect*, the IP addresses and, on a network link, the SSH server ([../bluetooth.md](../bluetooth.md#pair-and-select-a-service)) | Bluetooth is first on supported phones. Centre on the switch turns the radio on or off; on *Cancel*, *Disconnect* or a failed link it cancels, disconnects or retries. In the search, the left softkey stops it or searches again |
 | `bt-device`, `bt-ssh`, `bt-pad` | One device's modes and options, after *Mode* the headset's *Audio codec*, which shows the codec, sample rate and bitrate while connected; the SSH server's access; the phone as a gamepad | as lists; the gamepad: joystick and 1–8 |
 | `bt-incoming`, `bt-paired` | A device's request to connect or pair, with the PIN (1–16 digits, shown as typed), and the result; over whatever is on screen | centre confirms, Clear erases a digit, END rejects |
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)), 3×3 menu, Running apps → *Cards* or *List*, and Idle widgets ([the switcher's look](#running-apps-and-the-switcher)) | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery %, Running apps or a toggle |
+| `display` | Brightness and Backlight | Left/Right adjusts brightness. Centre opens Backlight |
+| `appearance` | [Color scheme](themes.md), [Icons](icon-packs.md), Fonts, Wallpaper, Status bar, Idle widgets, 3×3 menu and Task Switcher | Centre opens a page, restores the scheme's wallpaper or toggles 3×3 |
+| `status-bar` | CPU Freq and %, Free RAM and Battery % ([status bar](#status-bar)) | Centre toggles a reading or opens Battery % |
+| `settings/switcher` | Task Switcher in Appearance sets the [switcher's look](#running-apps-and-the-switcher) | Centre selects Cards or List |
 | `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
 | `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
@@ -1247,9 +1250,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting). Text input: T9 prediction and learning (toggles), My dictionary ([above](#predictive-text-t9)) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 and SL65: *When closing the slider*: Do nothing, Lock on the idle screen, Always lock ([Keypad lock](#keypad-lock)); the slider's "Sounds" (a tone at each end, at the key tones' level, off by default) | centre chooses |
 | `storage` | Phone memory and Memory card (phones with a slot): free space with a usage bar; Rescan music (mediad); Screenshots: where screenshots go, *Default* or the folder, chosen in the [folder picker](#folder-picker) (*Default* there: Screenshots on the card or the phone); Format card on phones with a slot: a question, then *Formatting the card* with the percentage, which goes on behind Hide, and a toast or the reason it failed ([storage.md](../storage.md#formatting-a-card)); Drive sizes on installed images: the sizes of the application area and the drive, ←→ changes them, Next, then # moves the border and keeps the files (D155), with the same progress as Erase drives and *Moving 3 of 12 blocks*; a size the files or the applications don't fit brings the choice back with the reason; Erase drives on installed images: a full-screen question, Next, then # erases. While it erases, formats and checks: *Erasing storage. Keep power connected.*, a progress bar, *Erasing 12 of 157 blocks* and, once three blocks have been timed, the time left from their average (*About 3 min left*, *Less than a minute left*), then *Formatting…* and *Checking…*, updated every 250 ms (`ui/port/sgold_format.c`, `erase_eta.c`); the screen stays lit at the normal level meanwhile (powerd's inhibit), and the done or failed screen times out as usual. The S66's setup at start uses the same screens. While a drive's last format was interrupted, a *Finish format* row asks about it again: the same full-screen question the UI shows once a boot when it is up, *The last format of drive /cache was interrupted, e.g. by a power loss. It is read-only for now. Formatting makes it usable but erases whatever it holds.*, Format or Not now; Format shows *Formatting…*, then *Drive /cache is formatted and ready to use.* (or that it could not) and OK | centre on Rescan, Screenshots, Format card, Erase drives or Finish format |
-| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 6 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
+| `processor` | Top speed: 208 MHz "Fastest (default)", 104 MHz "Saves battery" or 52 MHz "Saves the most" (the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz". SGOLD phones (flash and RAM boot) list 208 "Fastest", 104 "Default", 52 "Saves battery" and 26 MHz "Saves the most", 104 being the default; 208 is an entry like the others, with no warning. On S66 RAM, Processor is row 4 and the choice lasts until power-off. Holding `*` while switching on starts that one boot at 104 MHz on every phone (`cpu: * held at power-on, 104 MHz this boot`); the saved choice stays and applies again at the next start, and the held `*` is no key press until released | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default, the sound profiles too; files, music, alarms, the time and its zone stay. A toast confirms | left softkey resets |
-| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
+| `about` | Logo, version; device (the phone and its chip), IMEI, hardware ID, build (date and commit), the SIM's phone number or what is in place of it, free space on the phone's drive and, with a slot, the card, Battery › (voltage and level), Licenses ›. An app of its own (`apps/about`), opened from Other | scroll |
 | `battery-history` | Battery level over the last 1, 6 or 24 hours. Green marks external power. Each point represents five minutes and the rightmost point shows the latest reading. The graph and usage counters survive a reboot. | Left/Right change the time range, centre or Details opens statistics |
 | `power-statistics` | Estimated time left, CPU idle and active time, and estimated shares of observed battery drain by activity | Up/Down scroll, Refresh updates the values |
 | `licenses` | Every component and its license, plus the DSP startup code | centre opens the text |
@@ -1301,7 +1304,7 @@ From left to right:
   calls only), *Transmit off* when the session may not transmit (D38). The stock firmware does
   the same: its operator line reads *Network search* on a camp it may not register on, never the
   cell's name (stock EL71 v45 in the emulator, a forbidden network);
-- the CPU and free RAM readings enabled under Settings › Display (below);
+- the CPU and free RAM readings enabled under Settings › Appearance › Status bar (below);
 - the Bluetooth symbol while Bluetooth is on, in the accent colour while a device is connected;
 - the USB symbol while a PC uses the phone as a drive, until everything is saved (below);
 - play or pause while something is queued;
@@ -1315,7 +1318,7 @@ From left to right:
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - the battery, drawn on the pixel grid (`ui/chrome/chrome.c`), red at 20 % and below, green with a bolt beside
-  it while charging. Settings → Display → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
+  it while charging. Settings → Appearance → Status bar → *Battery %* (`FW89_SYS_BATTERY_PERCENT`) puts the percentage
   - *in the icon* (the default on every phone): 23 × 13 px on 240 × 320 and 13 × 9 on 132 × 176, with FW89's
     own digits (6 × 9 and 3 × 5 px, drawn from tables there, not a font). The fill, in proportion to the
     charge, is soft and the digits solid over both parts: inverted digits can't be read where the fill's edge
@@ -1868,7 +1871,7 @@ card.
 
 ## Installing TrueType fonts
 
-Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Open a `.ttf` file in Files or choose **Settings → Appearance → Fonts → Install TTF**.
 Review the sample and press **Install**. The phone converts the font once. You can then
 delete the original or remove the card. Under **Fonts**, choose **System font** to set
 normal and bold text together. **Bold font** overrides the strong styles and **Clock font**

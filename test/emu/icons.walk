@@ -36,8 +36,7 @@ shot reset
 key hash
 expect settings/settings
 key 2
-key down
-key down
+expect settings/appearance
 key down
 key center
 expect settings/icons

@@ -98,8 +98,8 @@ def via_settings(name, flash, turn=None, times=0, sectors=len(MAX_BLOCKS)):
         if turn == 'left':
             wait(con, 'input: END released')
             emu.phone_sleep(name, 10)
-        # Menu, # Settings (the last item), 8 Storage, Up to its last row (erase_drives_test.py).
-        for code in ('kp_enter', 'kp_divide', '8', 'up', 'kp_enter'):
+        # Menu, # Settings (the last item), 5 Storage, Up to its last row (erase_drives_test.py).
+        for code in ('kp_enter', 'kp_divide', '5', 'up', 'kp_enter'):
             key(code)
         wait(con, PROMPT + 'replace')
         confirm(con, key)
@@ -149,7 +149,7 @@ def resize(name, flash, turn, times, sectors, question='settings.resize_confirm'
         wait(con, 'fw89_main: ui 0')
         emu.phone_sleep(name, 10)
         offset = len(con.text())
-        for code in ('kp_enter', 'kp_divide', '8', 'up', 'up', 'kp_enter'):
+        for code in ('kp_enter', 'kp_divide', '5', 'up', 'up', 'kp_enter'):
             key(code)
         wait(con, PROMPT + 'sizes', offset)
         for _ in range(times):
