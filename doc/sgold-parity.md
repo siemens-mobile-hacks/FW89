@@ -28,7 +28,6 @@ Started by its charger alone, a phone FW89 knows only charges
 | **P3** Bluetooth, PAN, SSH over it | yes | not built, the Settings row is hidden | hardware facts of the S66's and SK65's Bluetooth first |
 | Java on Jazelle | yes | software interpreter | |
 | **P6** Image name | the image's | `s66` in the header of the 16-phone image | rename |
-| **P8** DSP clock gated with the screen off | yes | no | |
 | **P9** Restart | yes | yes, with each stock's own reset ([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)); not from a RAM boot; emulator only | a phone: that the PMIC lives through the reset |
 | Firmware updates from an `.upd89` file ([updates.md](updates.md)) | yes | on installed images; emulator only | an update from the card, and any update, on a phone; the SK65 (its second flash die) and the CF75 with a Spansion flash; from a RAM boot, where the way back to the stock would be lost |
 | Loudness | the stock's volume steps | the stock's steps, up to its loudest, on every phone ([hw/sgold-board-facts.md](hw/sgold-board-facts.md) facts 34-37) | below the quietest step the volume is digital, where the DSP's gate cuts quiet passages |

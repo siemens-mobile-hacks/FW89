@@ -215,6 +215,7 @@ static int close_output(void) {
 	int idle = sgold_audio_idle();
 	bool muted = hal_s66_speaker(false);
 
+	dsp_power_release();
 	return ret < 0 ? ret : idle < 0 ? idle : muted ? 0 : -EIO;
 }
 
@@ -233,11 +234,13 @@ static int start_locked(const uint16_t *frame) {
 	hal_sem_destroy(&midi.drained);
 	hal_sem_init(&midi.free, RING);
 	hal_sem_init(&midi.drained, 0);
-	if ((ret = sgold_audio_irq(false)) < 0)
+	if ((ret = dsp_power_hold()) < 0)
 		return ret;
 	midi.running = true;
 	midi.restarts = dsp_restart_count();
-	ret = sgold_audio_setup(true);
+	ret = sgold_audio_irq(false);
+	if (ret == 0)
+		ret = sgold_audio_setup(true);
 	if (ret == 0 && !hal_s66_speaker_rate(true, true))
 		ret = -EIO;
 	if (ret == 0)

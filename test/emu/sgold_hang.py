@@ -7,7 +7,7 @@
 "fw89 dsp-hang" (debug images) stops the DSP while a WAV plays, while the synth plays a MIDI file, while
 the microphone records and while nothing uses it. Each time FW89 must take it for hung, reset it by the
 stock's steps (doc/hw/sgold-s66-dsp.md "Restarting the DSP", read back from the register trace) and load
-its stream again. The WAV goes on to its end, and sounds; the MIDI file and the recording end with an
+its stream again. The DSP's clock is on only while something uses it, stopped and started in the stock's order. The WAV goes on to its end, and sounds; the MIDI file and the recording end with an
 error, and the next one runs. A phone whose drives lie unlike the S66's (sgold_audio.py) only records."""
 import argparse
 import os
@@ -30,7 +30,8 @@ from tools.sgold.full import package  # noqa: E402
 
 FREQ = 1320
 SECONDS = 12
-RST_REQ, DSP_INT, COM_CLR, COM_STAT = 0xF4400018, 0xF4400030, 0xF6000020, 0xF6000024
+RST_REQ, DSP_INT, COM_SET, COM_CLR, COM_STAT = 0xF4400018, 0xF4400030, 0xF600001C, 0xF6000020, 0xF6000024
+CGU_CON2, CGU_STAT, PIPE0 = 0xF45000AC, 0xF45000B0, 0xF600100A
 ACCESS = re.compile(r'\] \[\w+\]\s+(WRITE|READ)\[\d\] ([0-9A-F]{8}): ([0-9A-F]+)')
 
 
@@ -76,12 +77,12 @@ class Phone:
         require(self.ask('dsp-hang', r'dsp-hang: (-?\d+)')[1] == '0', 'the DSP could not be stopped')
         return at
 
-    def recovered(self, at, what):
-        wait(self.con, r'dsp: restarted after hang \(timeouts\) in \d+ us, restart \d+', at, 60)
+    def recovered(self, at, what, why='timeouts'):
+        wait(self.con, rf'dsp: restarted after hang \({why}\) in \d+ us, restart \d+', at, 60)
         text = self.con.text()[at:]
         for line in re.findall(r'dsp: (?:hung|at the hang|restarted after)[^\r\n]*', text):
             print(f'hang: {what}: {line}')
-        require('dsp: hung (timeouts)' in text, f'{what}: the log does not say that it hung')
+        require(f'dsp: hung ({why})' in text, f'{what}: the log does not say that it hung')
 
     def ended(self):
         deadline = emu.PhoneDeadline(self.name, 60)
@@ -124,6 +125,37 @@ def check_resets(trace, count):
     print(f'hang: {count} restarts, each by the stock\'s steps')
 
 
+def check_clock(trace, hung):
+    """Each stop as the stock's (doc/hw/sgold-s66-dsp.md "The DSP's clock"): IDLE, the DSP's clock seen off,
+    then the two selectors; on again in the same order before the next command."""
+    ops = [(m[1], int(m[2], 16), int(m[3], 16)) for m in map(ACCESS.search, trace.read_text(
+        errors='replace').splitlines()) if m]
+    state, booted, stops, cuts, wakes, last = (2, 2), False, 0, 0, 0, []
+    order = {(2, 2): (1, 2), (1, 2): (1, 7), (1, 7): (2, 7), (2, 7): (2, 2)}
+    for op in ops:
+        kind, reg, value = op
+        if reg != CGU_CON2:
+            booted |= op[:2] == ('WRITE', COM_SET)
+            require(state == (2, 2) or op[:2] != ('WRITE', COM_SET), 'a command to a stopped DSP')
+            last = [*last[-400:], op]
+            continue
+        new = (value >> 28, value & 7)
+        if kind == 'READ' or new == state or not booted:
+            continue
+        require(new == order[state], f'DSP clock {state} -> {new}')
+        if new == (1, 2):
+            idle = [i for i, o in enumerate(last) if o == ('WRITE', PIPE0, 14)]
+            tail = last[idle[-1]:] if idle else []
+            clean = ('WRITE', COM_SET, 1) in tail and tail[-1][:2] == ('READ', CGU_STAT) and not tail[-1][2] & 0x200
+            stops += clean
+            cuts += not clean
+        wakes += new == (2, 2)
+        state = new
+    print(f'hang: the DSP stopped {stops} times by IDLE, cut {cuts} times, woken {wakes} times')
+    require(stops >= 3 and wakes >= 3 and state == (1, 7), f'clock {state} at the end')
+    require(cuts == hung, f'{cuts} cuts without IDLE, {hung} hangs with nobody using it')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], default='s66')
@@ -154,7 +186,7 @@ def main():
                                  '16000', '--freq', '1000', '--level', '-12'])
         try:
             run(*EMU, 'start', a.name, '--device', device, '--flash', flash, '--rw', '--serial', '--sim',
-                'none', '--gsm', 'off', '--mic', mic, '--wav', '--trace-io', 'DSP,SCU', '--trace-time')
+                'none', '--gsm', 'off', '--mic', mic, '--wav', '--trace-io', 'DSP,SCU,CGU', '--trace-time')
             wait(phone.con, r'fw89_main: ui 0', timeout=90)
             restarts = 0
             require('usage' not in phone.ask('mic 2 16000', r'mic: (PASS|FAIL)[^\r\n]*', 60)[0], 'no "fw89 mic"')
@@ -184,7 +216,7 @@ def main():
 
                 at = phone.hang()
                 phone.play('/data/Sounds/W.wav', 1000)
-                phone.recovered(at, 'idle')
+                phone.recovered(at, 'idle', 'IDLE')
                 phone.ask('audio stop', r'audio: stop 0')
                 restarts += 1
             at = len(phone.con.text())
@@ -200,6 +232,7 @@ def main():
             feed.kill()
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
     check_resets(folder / 'trace.log', restarts)
+    check_clock(folder / 'trace.log', int(files))
     print(f'PASS {a.phone}: the DSP comes back from {restarts} hangs')
 
 
