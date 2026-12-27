@@ -13,6 +13,7 @@
 
 #include <audiod/pipeline.h>
 #include <audiod/service.h>
+#include <platform/audio_route.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
 #include <platform/sgold_ima.h>
@@ -305,6 +306,27 @@ static int key_click(void *ctx) {
 	return sgold_key_click();
 }
 
+#ifndef FW89_RAMBOOT
+static int voice(void *ctx, const struct player_voice *v) {
+	(void)ctx;
+	int err = v->level ? dsp_ready() : 0;
+
+	if (!err)
+		err = audio_route_call(&(struct audio_call){.level = v->level,
+		        .muted = v->muted,
+		        .output = v->output == AUDIOD_OUT_SPEAKER   ? AUDIO_SPEAKER
+		                  : v->output == AUDIOD_OUT_HEADSET ? AUDIO_HEADSET
+		                                                    : AUDIO_EARPIECE});
+	if (v->level)
+		printf("audiod: call on the %s level %u%s: %d\n",
+		        v->output == AUDIOD_OUT_SPEAKER ? "loudspeaker" : "earpiece", v->level,
+		        v->muted ? " muted" : "", err);
+	else
+		printf("audiod: handset call off %d\n", err);
+	return err;
+}
+#endif
+
 #define MIC_SILENT_MS 2000 /* a frame comes every 20 ms */
 #define MIC_FIRST_MS  400  /* without one from FW89's recorder: the mask ROM's takes over */
 #define MIC_PACE_MS   400  /* of frames, to see at which rate the converter really runs */
@@ -514,6 +536,10 @@ static const struct player_out_ops ops = {
         .midi_stop = midi_stop,
         .midi_gain = midi_gain,
         .key_click = key_click,
+#ifndef FW89_RAMBOOT
+        .voice = voice,
+        .call_levels = AUDIO_CALL_LEVELS_SGOLD,
+#endif
         .fixed_rate = 16000,
         .mono = true,
         .stack = 8192, /* the AMR decoder */
@@ -531,6 +557,9 @@ int audiod_platform_config(struct audiod_config *cfg) {
 	*cfg = (struct audiod_config){
 	        .out = &ops, .out_ctx = &speaker, .priorities = true,
 	        .ring_ms = 500};
+#ifndef FW89_RAMBOOT
+	cfg->call_volume = audio_route_call_default();
+#endif
 	const uint8_t *gain = NULL;
 	steps = sgold_audio_steps(&gain);
 	int16_t *db10 = cfg->step_db10[AUDIOD_OUT_SPEAKER];

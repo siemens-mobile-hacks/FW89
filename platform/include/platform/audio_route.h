@@ -73,8 +73,10 @@ void audio_route_poll(void);
 
 /* Connected speech, serialized by audiod's output thread: its level from 1 to AUDIO_CALL_LEVELS, or
  * 0 when the call is over. Another output or the microphone switched closes the route and opens it
- * again, as the stock does; another level alone is a volume request. */
-#define AUDIO_CALL_LEVELS 5
+ * again, as the stock does; another level alone is a volume request. The SGOLD's stocks have four
+ * levels and no close in between (platform/dsp/sgold_call.c). */
+#define AUDIO_CALL_LEVELS       5
+#define AUDIO_CALL_LEVELS_SGOLD 4
 struct audio_call {
 	unsigned int level;
 	enum audio_output output;

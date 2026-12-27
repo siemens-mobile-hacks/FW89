@@ -620,9 +620,7 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 				if (level < 0) {
 					player_status(s->pl, &st);
 					level = st.call_volume + m->u.volume.delta;
-					level = level < 1                        ? 1
-					        : level > AUDIOD_CALL_VOLUME_MAX ? AUDIOD_CALL_VOLUME_MAX
-					                                         : level;
+					level = level < 1 ? 1 : level > st.call_levels ? st.call_levels : level;
 				}
 				err = player_set_call_volume(s->pl, level                ? (unsigned int)level
 				                                    : s->cfg.call_volume ? s->cfg.call_volume

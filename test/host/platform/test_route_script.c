@@ -61,7 +61,7 @@ static void vote(void *ctx, bool hold) {
 	votes[hold]++;
 }
 
-static const struct rs_ops ops = {pmic, dsp, wait_ms, ext, vote, NULL};
+static const struct rs_ops ops = {pmic, dsp, wait_ms, ext, vote, NULL, NULL};
 
 /* A header whose five entries all point at the node at RS_HEADER_WORDS. */
 static void header(void) {
