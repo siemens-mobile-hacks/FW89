@@ -893,7 +893,8 @@ What the serial console shows goes through a RAM ring to `/data/fw89var/logs/dme
 blocking a thread or an interrupt, in debug and release images. A crash writes a record in the
 stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
-erases flash. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
+erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
+record, though the stock writes one for each. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
 stock's one. A RAM boot has no crash writer. [logs.md](logs.md),
 [hw/exit-crashlog.md](hw/exit-crashlog.md)
 

@@ -36,6 +36,18 @@ user's files: **never write file 2 there.** They get the apps from `…_SGOLD_Ap
 
 Never write the `.img` or an emulator's flash: they have a hole over the phone's calibration.
 
+## The first charge
+
+Charging follows each phone's own stock code but has only run in the emulator. Stay with the phone for the whole first charge:
+
+1. Start with the battery at about half, note the percentage and the time, and plug in the original charger.
+2. Feel the battery now and then. Warm is normal. **If it gets hot or swells, unplug the charger and take the battery out.**
+3. The charge ends by itself with "Charged", after three hours at the latest. Note the time and the percentage.
+4. Send the logs of that day (the folder `fw89var/logs` on the phone, over USB or Bluetooth) with the phone's model.
+
+`power: adc offset N codes` in the log is the phone's measuring error. With a warning there (N beyond ±30), don't charge under FW89 until
+the log has been looked at. Without an offset, a temperature or the phone's calibration FW89 doesn't charge at all.
+
 ## Back to the stock
 
 As long as the drives weren't erased, write these ranges of the backup, the start block last, and read them back:
