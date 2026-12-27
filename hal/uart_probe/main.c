@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Standalone RAM receiver. No command accepts an address or executes data.
 #include <pmb887x.h>
+#include <cpu.h>
 #include <stopwatch.h>
 #include <usart.h>
 #include <wdt.h>
@@ -46,7 +47,7 @@ static __SRAM void measure(unsigned length, unsigned seq, bool single) {
 	send(ready, sizeof(ready));
 	stopwatch_t start = stopwatch_get();
 	uint32_t last = STM_TIM0, served = last;
-	const uint32_t timeout = stopwatch_ticks_per_ms() * 1000u;
+	const uint32_t timeout = cpu_get_stm_freq();
 	while (n <= length) {
 		uint32_t now = STM_TIM0;
 		if (now - served >= timeout / 10) {
