@@ -320,146 +320,121 @@ static bool search_done(fw89_screen *s, const char *text, const char **why) {
 	return true;
 }
 
-#define EDIT_MAX 65536
+/* The editor speaks UTF-8. One input byte (LF) can become four bytes of UTF-16 CRLF.
+   Keep the section and one I/O block in RAM regardless of the file size. */
+#define EDIT_BLOCK 4096
+enum edit_op {
+	CHECK_TEXT,
+	SAVE_TEXT,
+	UNDO_TEXT
+};
+
+struct section {
+	uint64_t begin, end, size;
+	uint32_t hash;
+};
+
 struct edit {
-	uint8_t *bytes, *undo;
-	size_t size, undo_size, begin, end;
+	struct section current, undo_range;
+	char undo[512], pending[512];
+	uint32_t undo_hash;
 	enum tv_enc enc;
 	char newline[3], text[1024];
+	size_t used, length, carry;
+	uint8_t replacement[4096];
+
+	enum edit_op op;
+	fw89_timer *timer;
+	fw89_screen *screen;
+	fw89_file_update *output;
+	int source, scratch;
+	uint64_t at;
+	uint32_t input_hash, output_hash, removed_hash;
+	uint8_t block[EDIT_BLOCK + 8]; /* look ahead across a character or CRLF */
 };
+
+static uint32_t checksum(uint32_t hash, const uint8_t *p, size_t n) {
+	while (n--)
+		hash = (hash ^ *p++) * 16777619u;
+	return hash;
+}
+
+static void discard_record(char *path) {
+	if (*path)
+		unlink(path);
+	*path = 0;
+}
+
+static void end_progress(struct edit *e) {
+	if (e->timer) {
+		fw89_timer_stop(e->timer);
+		e->timer = NULL;
+		fw89_progress_close(e->screen);
+	}
+}
+
+static void stop_edit(struct viewer *v) {
+	struct edit *e = v->edit;
+	if (!e)
+		return;
+	end_progress(e);
+	if (e->output)
+		fw89_fs_abort(e->output);
+	e->output = NULL;
+	if (e->source >= 0)
+		close(e->source);
+	if (e->scratch >= 0)
+		close(e->scratch);
+	e->source = e->scratch = -1;
+	discard_record(e->pending);
+}
+
 static void forget_edit(struct viewer *v) {
 	if (!v->edit)
 		return;
-	free(v->edit->bytes);
-	free(v->edit->undo);
+	stop_edit(v);
+	discard_record(v->edit->undo);
 	free(v->edit);
 	v->edit = NULL;
 }
-static bool unchanged(struct viewer *v, const struct edit *e) {
-	if (v->away || v->err || v->size != e->size)
-		return false;
-	FILE *f = fopen(v->path, "rb");
-	if (!f)
-		return false;
-	uint8_t buf[512];
-	size_t at = 0;
-	while (at < e->size) {
-		size_t n = fread(buf, 1, sizeof(buf), f);
-		if (!n || n > e->size - at || memcmp(e->bytes + at, buf, n))
+
+/* Keep the previous undo record until the replacement has succeeded. */
+static bool new_record(struct edit *e) {
+	char name[32];
+	for (unsigned i = 0; i < 16; i++) {
+		snprintf(name, sizeof(name), "undo%u", i);
+		if (fw89_fs_app_path("viewer", name, e->pending, sizeof(e->pending)))
 			break;
-		at += n;
+		e->scratch = open(e->pending, O_CREAT | O_EXCL | O_WRONLY, 0600);
+		if (e->scratch >= 0)
+			return true;
+		if (errno != EEXIST)
+			break;
 	}
-	bool ok = at == e->size && fgetc(f) == EOF && !ferror(f);
-	fclose(f);
-	return ok;
+	*e->pending = 0;
+	return false;
 }
-static bool replace_text(struct viewer *v, uint8_t *bytes, size_t len) {
-	struct edit *e = v->edit;
-	char path[sizeof(v->path) + 4];
-	struct stat st;
-	snprintf(path, sizeof(path), "%s.tmp", v->path);
-	if (!unchanged(v, e) || stat(path, &st) == 0 || errno != ENOENT)
-		return false;
-	close_file(v);
-	int err = fw89_fs_replace(v->path, bytes, len);
-	load(v);
-	if (err)
-		return false;
-	free(e->undo);
-	e->undo = e->bytes;
-	e->undo_size = e->size;
-	e->bytes = bytes;
-	e->size = len;
-	if (v->top >= len)
-		v->top = 0;
-	v->match_at = UINT64_MAX;
-	v->snap = true;
-	return true;
-}
-static bool edited(fw89_screen *s, const char *text, const char **why) {
-	struct viewer *v = fw89_screen_ctx(s);
-	struct edit *e = v->edit;
-	*why = fw89_tr("extras.cant_save");
-	if (!e)
-		return false;
-	if (!strcmp(e->text, text))
-		return true;
-	size_t n = strlen(text), at = e->begin;
-	uint8_t *out = malloc(e->size + 4 * n + 1);
-	if (!out)
-		return false;
-	memcpy(out, e->bytes, at);
-	while (n) {
-		uint32_t cp;
-		unsigned len = tv_decode(TV_UTF8, (const uint8_t *)text, n, &cp);
-		text += len;
-		n -= len;
-		if (cp == '\n') {
-			for (const char *p = e->newline; *p; p++)
-				at += tv_encode(e->enc, *p, out + at);
-		} else {
-			size_t written = tv_encode(e->enc, cp, out + at);
-			if (!written) {
-				free(out);
-				*why = fw89_tr("extras.loss");
-				return false;
-			}
-			at += written;
-		}
+
+static bool check_text(struct edit *e, size_t n, size_t *consumed) {
+	size_t i = 0;
+	if (!e->at) {
+		i = tv_bom(e->enc, e->block, n);
+		if (e->current.begin < i)
+			e->current.begin = i;
+		e->current.end = e->current.begin;
 	}
-	memcpy(out + at, e->bytes + e->end, e->size - e->end);
-	at += e->size - e->end;
-	if (at > EDIT_MAX || !replace_text(v, out, at)) {
-		free(out);
-		return false;
-	}
-	return true;
-}
-static bool begin_edit(struct viewer *v) {
-	if (v->size > EDIT_MAX || v->away || v->err || v->hex)
-		return false;
-	struct edit *e = v->edit;
-	if (!e) {
-		v->edit = e = calloc(1, sizeof(*e));
-		if (!e)
-			return false;
-		e->size = v->size;
-		e->bytes = malloc(e->size + 1);
-		if (!e->bytes) {
-			forget_edit(v);
-			return false;
-		}
-		size_t off = 0;
-		while (off < e->size) {
-			size_t n;
-			const uint8_t *p = tv_win_at(&v->win, off, 1, &n);
-			if (!p || !n) {
-				forget_edit(v);
-				return false;
-			}
-			memcpy(e->bytes + off, p, n);
-			off += n;
-		}
-	}
-	if (!unchanged(v, e))
-		return false;
-	e->enc = enc_of(v);
-	size_t bom = tv_bom(e->enc, e->bytes, e->size);
-	e->begin = v->top > bom ? v->top : bom;
-	e->end = e->begin;
-	size_t used = 0;
-	*e->newline = 0;
-	for (size_t i = bom; i < e->size;) {
+	while (i < n && i < EDIT_BLOCK) {
 		uint32_t cp;
 		uint8_t check[4];
-		unsigned len = tv_decode(e->enc, e->bytes + i, e->size - i, &cp);
-		if (!cp || tv_encode(e->enc, cp, check) != len || memcmp(check, e->bytes + i, len))
+		const uint8_t *p = e->block + i;
+		unsigned len = tv_decode(e->enc, p, n - i, &cp);
+		if (!cp || tv_encode(e->enc, cp, check) != len || memcmp(check, p, len))
 			return false;
 		if (cp == '\r' || cp == '\n') {
 			const char *nl = cp == '\n' ? "\n" : "\r";
-			if (cp == '\r' && i + len < e->size) {
+			if (cp == '\r' && i + len < n) {
 				uint32_t next;
-				unsigned extra = tv_decode(e->enc, e->bytes + i + len, e->size - i - len, &next);
+				unsigned extra = tv_decode(e->enc, p + len, n - i - len, &next);
 				if (next == '\n') {
 					len += extra;
 					nl = "\r\n";
@@ -471,38 +446,272 @@ static bool begin_edit(struct viewer *v) {
 				return false;
 			cp = '\n';
 		}
-		if (i == e->end && used + 4 < sizeof(e->text)) {
-			used += tv_encode(TV_UTF8, cp, (uint8_t *)e->text + used);
-			e->end += len;
+		/* Leave room to type even on a long line. */
+		if (e->at + i == e->current.end && e->used < 768) {
+			e->used += tv_encode(TV_UTF8, cp, (uint8_t *)e->text + e->used);
+			e->current.end += len;
 		}
 		i += len;
 	}
-	if (!*e->newline)
-		strcpy(e->newline, "\n");
-	e->text[used] = 0;
-	struct fw89_editor_def def = {
-	        .title = fw89_tr(e->end < e->size || e->begin > bom ? "extras.section" : "tools.edit"),
-	        .text = e->text,
-	        .max = 1023,
-	        .done = edited};
-	return fw89_prose_push(v->app, &def, v) != NULL;
+	*consumed = i;
+	return true;
 }
+
+static bool emit(struct edit *e, const uint8_t *p, size_t n) {
+	if (n && fw89_fs_write(e->output, p, n))
+		return false;
+	e->output_hash = checksum(e->output_hash, p, n);
+	return true;
+}
+
+/* Insert once at begin, even for an empty section at EOF. */
+static bool splice_block(struct edit *e, size_t n) {
+	const struct section *r = e->op == SAVE_TEXT ? &e->current : &e->undo_range;
+	uint64_t end = e->at + n;
+	size_t first = r->begin <= e->at ? 0 : r->begin < end ? r->begin - e->at : n;
+	size_t last = r->end <= e->at ? 0 : r->end < end ? r->end - e->at : n;
+	if (!emit(e, e->block, first))
+		return false;
+	if (r->begin >= e->at && (r->begin < end || end == r->size) &&
+	        !emit(e, e->replacement, e->length))
+		return false;
+	if (e->op == SAVE_TEXT && last > first) {
+		size_t count = last - first;
+		if (write(e->scratch, e->block + first, count) != (ssize_t)count)
+			return false;
+		e->removed_hash = checksum(e->removed_hash, e->block + first, count);
+	}
+	return emit(e, e->block + last, n - last);
+}
+
+static bool same_file(struct viewer *v) {
+	struct stat st;
+	return !v->away && !v->err && !stat(v->path, &st) && (uint64_t)st.st_size == v->size &&
+	       st.st_mtime == v->mtime;
+}
+
+static bool edited(fw89_screen *s, const char *text, const char **why);
+
+static bool finish_edit(struct viewer *v) {
+	struct edit *e = v->edit;
+	if (!same_file(v))
+		return false;
+	if (e->op == CHECK_TEXT) {
+		if (e->current.end == e->current.begin && e->current.begin != v->size)
+			return false;
+		e->current.hash = e->input_hash;
+		if (!*e->newline)
+			strcpy(e->newline, "\n");
+		e->text[e->used] = 0;
+		struct fw89_editor_def def = {
+		        .title = fw89_tr(
+		                e->current.end < v->size || v->top ? "extras.section" : "tools.edit"),
+		        .text = e->text,
+		        .max = sizeof(e->text) - 1,
+		        .done = edited};
+		return fw89_prose_push(v->app, &def, v) != NULL;
+	}
+	const struct section *r = e->op == SAVE_TEXT ? &e->current : &e->undo_range;
+	if (e->input_hash != r->hash)
+		return false;
+	if (e->scratch >= 0) {
+		int err = close(e->scratch);
+		e->scratch = -1;
+		if (err)
+			return false;
+	}
+	close_file(v);
+	int err = fw89_fs_commit(e->output);
+	e->output = NULL;
+	load(v);
+	if (err)
+		return false;
+	discard_record(e->undo);
+	if (e->op == SAVE_TEXT) {
+		strcpy(e->undo, e->pending);
+		*e->pending = 0;
+		e->undo_hash = e->removed_hash;
+		e->undo_range = (struct section){.begin = r->begin,
+		        .end = r->begin + e->length,
+		        .size = r->size - (r->end - r->begin) + e->length,
+		        .hash = e->output_hash};
+	}
+	if (v->top >= v->size)
+		v->top = 0;
+	v->match_at = UINT64_MAX;
+	return true;
+}
+
+/* Run a bounded amount of work before returning to the UI. */
+static bool edit_step(struct viewer *v) {
+	struct edit *e = v->edit;
+	size_t limit = e->op == CHECK_TEXT ? sizeof(e->block) : EDIT_BLOCK;
+	uint64_t left = v->size - e->at;
+	size_t n = left < limit ? (size_t)left : limit;
+	for (size_t got = e->carry; got < n;) {
+		ssize_t len = read(e->source, e->block + got, n - got);
+		if (len < 0 && errno == EINTR)
+			continue;
+		if (len <= 0)
+			goto fail;
+		got += len;
+	}
+	if (e->op == CHECK_TEXT) {
+		size_t available = n;
+		if (!check_text(e, available, &n))
+			goto fail;
+		e->carry = available - n;
+	} else if (!splice_block(e, n)) {
+		goto fail;
+	}
+	e->input_hash = checksum(e->input_hash, e->block, n);
+	e->at += n;
+	if (e->carry)
+		memmove(e->block, e->block + n, e->carry);
+	if (e->at < v->size) {
+		fw89_progress_update(e->screen, fw89_path_name(v->path), NULL, e->at * 100 / v->size, NULL);
+		return true;
+	}
+	close(e->source);
+	e->source = -1;
+	end_progress(e);
+	if (finish_edit(v))
+		return true;
+fail:
+	stop_edit(v);
+	return false;
+}
+
+static void edit_tick(void *ctx) {
+	struct viewer *v = ctx;
+	struct edit *e = v->edit;
+	if (!edit_step(v))
+		fw89_error(fw89_tr(e->op == CHECK_TEXT ? "extras.cant_edit" : "extras.cant_save"));
+	else if (!e->timer && e->op == SAVE_TEXT)
+		fw89_screen_pop(e->screen);
+	else if (!e->timer && e->op == UNDO_TEXT)
+		fw89_screen_rebuild(v->s);
+}
+
+static void cancel_edit(fw89_screen *s) {
+	stop_edit(fw89_screen_ctx(s));
+}
+
+static bool start_edit(struct viewer *v, fw89_screen *s, enum edit_op op) {
+	struct edit *e = v->edit;
+	if (e->timer || !same_file(v))
+		return false;
+	e->op = op;
+	e->screen = s;
+	e->at = e->carry = 0;
+	e->input_hash = e->output_hash = e->removed_hash = 2166136261u;
+	e->source = open(v->path, O_RDONLY);
+	if (e->source < 0)
+		return false;
+	if (op != CHECK_TEXT) {
+		char path[sizeof(v->path) + 4];
+		struct stat st;
+		snprintf(path, sizeof(path), "%s.tmp", v->path);
+		if (stat(path, &st) == 0 || errno != ENOENT || (op == SAVE_TEXT && !new_record(e)))
+			goto fail;
+		e->output = fw89_fs_begin(v->path);
+		if (!e->output)
+			goto fail;
+	}
+	if (v->size <= EDIT_BLOCK)
+		return edit_step(v);
+	e->timer = fw89_timer_start(v->app, 1, true, edit_tick, v);
+	if (!e->timer)
+		goto fail;
+	fw89_progress_show(s, FW89_ICON_FILE_TEXT,
+	        fw89_tr(op == UNDO_TEXT ? "extras.undo" : "tools.edit"), cancel_edit);
+	return true;
+fail:
+	stop_edit(v);
+	return false;
+}
+
+static bool edited(fw89_screen *s, const char *text, const char **why) {
+	struct viewer *v = fw89_screen_ctx(s);
+	struct edit *e = v->edit;
+	*why = fw89_tr("extras.cant_save");
+	if (!e || e->timer || e->current.size != v->size)
+		return false;
+	if (!strcmp(e->text, text))
+		return true;
+	size_t n = strlen(text);
+	if (n >= sizeof(e->text))
+		return false;
+	e->length = 0;
+	while (n) {
+		uint32_t cp;
+		unsigned len = tv_decode(TV_UTF8, (const uint8_t *)text, n, &cp);
+		text += len;
+		n -= len;
+		if (cp == '\n') {
+			for (const char *p = e->newline; *p; p++)
+				e->length += tv_encode(e->enc, *p, e->replacement + e->length);
+		} else {
+			size_t written = tv_encode(e->enc, cp, e->replacement + e->length);
+			if (!written) {
+				*why = fw89_tr("extras.loss");
+				return false;
+			}
+			e->length += written;
+		}
+	}
+	if (!start_edit(v, s, SAVE_TEXT))
+		return false;
+	/* Keep the draft open until commit. Cancel and I/O errors leave it editable. */
+	*why = NULL;
+	return !e->timer;
+}
+
+static bool begin_edit(struct viewer *v) {
+	if (v->away || v->err || v->hex)
+		return false;
+	struct edit *e = v->edit;
+	if (!e) {
+		v->edit = e = calloc(1, sizeof(*e));
+		if (!e)
+			return false;
+		e->source = e->scratch = -1;
+	}
+	if (e->timer)
+		return false;
+	e->current = (struct section){.begin = v->top, .size = v->size};
+	e->enc = enc_of(v);
+	e->used = 0;
+	*e->newline = 0;
+	return start_edit(v, v->s, CHECK_TEXT);
+}
+
 static void undo_edit(struct viewer *v) {
 	struct edit *e = v->edit;
-	if (!e || !e->undo) {
+	if (!e || !*e->undo) {
 		fw89_error(fw89_tr("extras.no_undo"));
 		return;
 	}
-	uint8_t *old = e->undo;
-	e->undo = NULL;
-	if (!replace_text(v, old, e->undo_size)) {
-		e->undo = old;
-		fw89_error(fw89_tr("extras.cant_save"));
-		return;
-	}
-	free(e->undo);
-	e->undo = NULL;
-	fw89_screen_rebuild(v->s);
+	if (e->timer || e->undo_range.size != v->size)
+		goto fail;
+	int fd = open(e->undo, O_RDONLY);
+	if (fd < 0)
+		goto fail;
+	struct stat st;
+	ssize_t n = read(fd, e->replacement, sizeof(e->replacement));
+	bool valid = n >= 0 && !fstat(fd, &st) && st.st_size == n &&
+	             checksum(2166136261u, e->replacement, n) == e->undo_hash;
+	close(fd);
+	if (!valid)
+		goto fail;
+	e->length = n;
+	if (!start_edit(v, v->s, UNDO_TEXT))
+		goto fail;
+	if (!e->timer)
+		fw89_screen_rebuild(v->s);
+	return;
+fail:
+	fw89_error(fw89_tr("extras.cant_save"));
 }
 
 static void open_file(struct viewer *v, const char *path, enum mode mode) {
@@ -534,6 +743,7 @@ static void on_card(const struct fw89_event *ev, void *ctx) {
 	if (ev->u.card.state != FW89_CARD_MOUNTED) {
 		if (v->fd < 0 || !fw89_path_within(v->path, FW89_DIR_CARD))
 			return;
+		stop_edit(v);
 		close_file(v);
 		v->away = true;
 	} else if (v->away) {
@@ -653,7 +863,7 @@ static void view_build(fw89_screen *s) {
 	if (!v->size) {
 		fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("viewer.empty"), NULL);
 		fw89_softkeys(s,
-		        v->hex ? NULL : fw89_tr(v->edit && v->edit->undo ? "extras.undo" : "tools.edit"),
+		        v->hex ? NULL : fw89_tr(v->edit && *v->edit->undo ? "extras.undo" : "tools.edit"),
 		        FW89_ICON_NONE, fw89_tr("ui.back"));
 		return;
 	}
@@ -941,6 +1151,8 @@ static void options(struct viewer *v) {
 
 static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	struct viewer *v = viewer_of(fw89_screen_app(s));
+	if (v->edit && v->edit->timer)
+		return true;
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
 	stop_scan(v);
@@ -948,7 +1160,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 		return false;
 	if (!v->size) {
 		if (!v->hex && k->role == FW89_ROLE_SOFT_LEFT) {
-			if (v->edit && v->edit->undo)
+			if (v->edit && *v->edit->undo)
 				undo_edit(v);
 			else if (!begin_edit(v))
 				fw89_error(fw89_tr("extras.cant_edit"));
@@ -1019,6 +1231,7 @@ static int viewer_create(fw89_app *app) {
 
 static void viewer_pause(fw89_app *app) {
 	bookmark(viewer_of(app), true);
+	stop_edit(viewer_of(app));
 	stop_scan(viewer_of(app));
 	viewer_of(app)->front = false;
 }
