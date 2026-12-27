@@ -103,12 +103,38 @@ for each of the gain's (00) bits 6, 5 and 4 that is set, which is cleared, and f
 10, which becomes 0. Then **120 GSM frames, 554 ms**, which drops the frames begun in the old mode.
 The Micron takes its table 23 and 28 GSM frames, 129 ms; its sequencer keeps the exposure. The still is
 done with 139C bits 1 and 9. Clearing 820 as soon as the first line bank is there does no harm.
-Table 0 resets the sensor on the way back.
+Table 0 resets the sensor on the way back; after the tables the stock writes 13 = E2, the gain (00) and
+exposure (04, 10, A1) from before the still, and 13 = E7, so the control goes on from there.
 
 At its lower qualities the stock keeps 4:2:0 line banks (1308 = 61, 13A0 = 86060) of 1280 x 960
 (808 = 03DF0020). It then makes the thumbnail and the JPEG from the picture in SDRAM with the same
-JPEG block: C10 = 886304 for the thumbnail, C10 = 886002 with 13F0 = 1 for the file, four stream
-buffers (1354 = 60043, 1388 = A00, 138C = 008F04FF, 1390 = F), the length in C20.
+JPEG block, "The encoder" below; C10 = 886304 makes the thumbnail.
+
+### The encoder
+
+A02AA448 (ati_midCaptureJpeg) makes the JPEG from the 4:2:0 picture in SDRAM, memory to memory:
+
+1. C28 = 0, C10 = 0, 16 words to C14, C10 = 4000, 16 words to C14, C2C = 2A15, C10 = 6000, 86000,
+   886000. C10 bit 14 selects the table that C14 fills: luma 0, chroma 1.
+2. 0C1C the size, 13F0 = 0, 13A0 = 80060 (a picture in memory, 4:2:0), its planes at 13A4..13AC, the
+   other banks 0, 13D4 the pitch, 13D8 the size, 13DC = F000F, 13E0 = 8, 13E4 and 13EC = 0.
+3. 1354 = 60043: four banks one behind the other for a stream of bytes, 1388 = A00, 138C = 008F04FF
+   (368,640 bytes each), 1390 = F, 1394 = 8. The stock starts them 40 KB before the picture, which
+   the stream overwrites as it is read.
+4. C24 = 0, C10 = 886002, 882002, the luma table again, 886002, the chroma table again, the status
+   acknowledged, 13F0 = 1.
+5. Done with 13E8 = 303 and 139C idle. C20 bits 19:0 is the length in words. 13F0 = 0, C10 = 886000.
+
+A word of C14 holds four table values in zigzag order, the first in the high byte. A value is 256 over
+the divisor in 8 bits, so few of the larger divisors are exact: 3 stands for 74 to 102. The stream is
+the entropy-coded data of a baseline JPEG with the standard's Huffman tables for luma on all three
+components, filled up with FF to whole words with the EOI marker at the end. The headers are the
+host's.
+
+FW89 puts the picture at 81F000 and the stream at 800000, and before step 1 holds the JPEG block in its
+soft reset (148 = 8). It takes the headers' divisors back from the 8-bit values. It refuses a stream
+without EOI at the end, with another marker inside, or as long as the luma plane, and then takes the
+picture again with its own encoder, for the rest of the time until the next start.
 
 ### The first phone's scrambled photos
 

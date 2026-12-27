@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <stddef.h>
+#include <string.h>
 #include "w2182-capture.h"
 
 #define STEP_US          100u
@@ -10,6 +11,7 @@
 #define STOP_POLLS       100u
 #define VIEW_TIMEOUT_US  1200000u
 #define STILL_TIMEOUT_US 1500000u
+#define JPEG_TIMEOUT_US  1000000u
 /* Of a status register: a bank, each of the four, any. */
 #define DONE_BITS 0x21fu
 /* The stock's waits around the reset, in GSM frames. */
@@ -145,7 +147,7 @@ static uint32_t pattern(unsigned int i) {
 }
 
 /* Past the largest frame and the line banks. */
-#define CHECK_SDRAM (W2182_SDRAM_BASE + 0x1e0000u)
+#define CHECK_SDRAM (W2182_SDRAM_BASE + 0x1ff000u)
 #define CHECK_SRAM  (W2182_SRAM_BASE + 0x1e000u)
 
 static unsigned int compare(const uint32_t *got, struct w2182_memory_check *out) {
@@ -290,7 +292,7 @@ static void configure(const struct w2182_io *io, unsigned int width, unsigned in
 	wr(io, 0xc28, view ? 0x110 : 0);
 	wr(io, 0x13ec, view ? 0x56 : 0);
 	wr(io, 0x1354, view ? 0x60061 : 0x60060);
-	output_bank(io, 0, W2182_VIEW_BANK(0), w, h);
+	output_bank(io, 0, view ? W2182_VIEW_BANK(0) : W2182_STILL_BASE, w, h);
 	output_bank(io, 1, view ? W2182_VIEW_BANK(1) : 0, w, h);
 	output_bank(io, 2, 0, w, h);
 	output_bank(io, 3, 0, w, h);
@@ -347,7 +349,7 @@ static uint32_t mark_address(unsigned int i, unsigned int w, unsigned int h) {
 		end = ((h - 1) * i / 5 + 1) * w;
 	else
 		end = luma + luma / 4 * (i - 5);
-	return W2182_SDRAM_BASE + end - MARK_WORDS * 4;
+	return W2182_STILL_BASE + end - MARK_WORDS * 4;
 }
 
 static uint32_t mark_word(unsigned int i, unsigned int k) {
@@ -411,4 +413,111 @@ int w2182_still_wait(const struct w2182_io *io, unsigned int w, unsigned int h,
 	if (!ret && out->marks)
 		ret = -EIO;
 	return ret;
+}
+
+/* --- JPEG ----------------------------------------------------------------------------------- */
+
+/* The output is a stream through four banks of this many bytes, one behind the other. */
+#define STREAM_PITCH 0xa00u
+#define STREAM_ROWS  0x90u
+#define STREAM_BANK  (STREAM_PITCH * STREAM_ROWS)
+
+static void divisors(const struct w2182_io *io, const uint8_t reciprocals[64]) {
+	for (unsigned int i = 0; i < 64; i += 4)
+		wr(io, 0xc14,
+		        (uint32_t)reciprocals[i] << 24 | (uint32_t)reciprocals[i + 1] << 16 |
+		                (uint32_t)reciprocals[i + 2] << 8 | reciprocals[i + 3]);
+}
+
+int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
+        const uint8_t reciprocals[128], const volatile bool *abort, struct w2182_jpeg *out) {
+	const uint32_t done = W2182_BANK_DONE(0) | W2182_STATUS_IDLE | W2182_BANK_ANY;
+	*out = (struct w2182_jpeg){0};
+	wr(io, SOFT_RESET, SOFT_RESET_JPEG);
+	io->sleep_ms(RESET_MS);
+	wr(io, SOFT_RESET, 0);
+	io->sleep_ms(SETTLE_MS);
+	wr(io, 0xc28, 0);
+	/* Bit 14 of 0xC10 selects the table that 0xC14 fills. */
+	wr(io, 0xc10, 0);
+	divisors(io, reciprocals);
+	wr(io, 0xc10, 0x4000);
+	divisors(io, reciprocals + 64);
+	wr(io, 0xc2c, 0x2a15);
+	wr(io, 0xc10, 0x6000);
+	wr(io, 0xc10, 0x86000);
+	wr(io, 0xc10, 0x886000);
+	wr(io, 0xc1c, (w << 16) | h);
+	wr(io, 0x13f0, 0);
+	wr(io, 0x13a0, 0x80060);
+	wr(io, 0x13a4, W2182_STILL_BASE);
+	wr(io, 0x13a8, W2182_STILL_BASE + w * h);
+	wr(io, 0x13ac, W2182_STILL_BASE + w * h * 5 / 4);
+	for (uint32_t reg = 0x13b0; reg < 0x13d4; reg += 4)
+		wr(io, reg, 0);
+	wr(io, 0x13d4, w);
+	wr(io, 0x13d8, ((h - 1) << 16) | (w - 1));
+	wr(io, 0x13dc, 0xf000f);
+	wr(io, 0x13e0, 8);
+	wr(io, 0x13e4, 0);
+	wr(io, 0x13ec, 0);
+	wr(io, 0x1354, 0x60043);
+	for (unsigned int i = 0; i < 4; i++) {
+		uint32_t bank = W2182_JPEG_BASE + i * STREAM_BANK;
+		wr(io, 0x1358 + i * 12, bank);
+		wr(io, 0x135c + i * 12, bank + STREAM_BANK / 2);
+		wr(io, 0x1360 + i * 12, bank + STREAM_BANK * 3 / 4);
+	}
+	wr(io, 0x1388, STREAM_PITCH);
+	wr(io, 0x138c, ((STREAM_ROWS - 1) << 16) | (STREAM_PITCH / 2 - 1));
+	wr(io, 0x1390, 0xf);
+	wr(io, 0x1394, 8);
+	wr(io, 0x1398, 0);
+	wr(io, 0xc24, 0);
+	wr(io, 0xc10, 0x886002);
+	wr(io, 0xc10, 0x882002);
+	divisors(io, reciprocals);
+	wr(io, 0xc10, 0x886002);
+	divisors(io, reciprocals + 64);
+	acknowledge(io);
+	wr(io, 0x13f0, 1);
+	uint64_t start = io->time_us();
+	int ret = 0;
+	for (;;) {
+		out->us = (uint32_t)(io->time_us() - start);
+		out->in = w2182_read(io, 0x13e8);
+		out->out = w2182_read(io, 0x139c);
+		if ((out->in & done) == done && (out->out & W2182_STATUS_IDLE))
+			break;
+		if (*abort)
+			ret = -ECANCELED;
+		else if (out->us > JPEG_TIMEOUT_US)
+			ret = -ETIMEDOUT;
+		if (ret)
+			break;
+		io->sleep_ms(1);
+	}
+	out->bytes = (w2182_read(io, 0xc20) & 0xfffff) * 4;
+	wr(io, 0x13f0, 0);
+	wr(io, 0xc10, 0x886000);
+	acknowledge(io);
+	/* A stream as long as the luma plane has caught up with what it is made from. */
+	if (!ret && (out->bytes < 4 || out->bytes > w * h))
+		ret = -EIO;
+	return ret;
+}
+
+bool w2182_jpeg_plausible(const uint8_t *data, uint32_t n) {
+	if (n < 4 || data[n - 2] != 0xff || data[n - 1] != 0xd9)
+		return false;
+	const uint8_t *end = data + n - 2, *p = data;
+	/* The stream is filled up to whole words with FF before the marker. */
+	while (end > data && end[-1] == 0xff)
+		end--;
+	while ((p = memchr(p, 0xff, (size_t)(end - p)))) {
+		if (p + 1 == end || p[1])
+			return false;
+		p += 2;
+	}
+	return true;
 }

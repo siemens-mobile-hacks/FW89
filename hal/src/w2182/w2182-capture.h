@@ -13,6 +13,9 @@
 
 #define W2182_SDRAM_BASE 0x800000u
 #define W2182_SRAM_BASE  0x100000u
+/* A still's place: the room before it is what a JPEG of it starts in. */
+#define W2182_STILL_BASE 0x81f000u
+#define W2182_JPEG_BASE  W2182_SDRAM_BASE
 
 /* 0x1350 (line banks) and 0x139C (output) status. */
 #define W2182_BANK_DONE(n)   (2u << (n))
@@ -39,6 +42,13 @@ struct w2182_still {
 	uint32_t memory;     /* 0x1B8 */
 	uint32_t marks;      /* a bit for each mark the frame did not cover */
 	uint32_t us;         /* from the start to the end */
+};
+
+/* A finished JPEG. */
+struct w2182_jpeg {
+	uint32_t bytes;
+	uint32_t in, out; /* 0x13E8 and 0x139C at the end */
+	uint32_t us;
 };
 
 uint32_t w2182_read(const struct w2182_io *io, uint32_t reg);
@@ -74,3 +84,13 @@ bool w2182_view_overwritten(const struct w2182_io *io, unsigned int bank);
  */
 int w2182_still_wait(const struct w2182_io *io, unsigned int w, unsigned int h,
         const volatile bool *abort, struct w2182_still *out);
+/*
+ * The chip's encoder on the still of w x h that w2182_still_wait accepted, which the data
+ * overwrite: they go to W2182_JPEG_BASE and end with the EOI marker. reciprocals are 256 / the
+ * divisors in zigzag order, for luma and chroma. All three components use the standard's Huffman
+ * tables for luma. -ETIMEDOUT, -EIO, or -ECANCELED by abort.
+ */
+int w2182_jpeg_encode(const struct w2182_io *io, unsigned int w, unsigned int h,
+        const uint8_t reciprocals[128], const volatile bool *abort, struct w2182_jpeg *out);
+/* Whether n bytes can be such data: EOI at the end and no other marker. */
+bool w2182_jpeg_plausible(const uint8_t *data, uint32_t n);

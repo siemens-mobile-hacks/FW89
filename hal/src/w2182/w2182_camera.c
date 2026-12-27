@@ -213,6 +213,15 @@ static void power(bool on, bool micron) {
 }
 
 static bool viewing;
+static enum {
+	SENSOR_VIEW,
+	SENSOR_CHANGING,
+	SENSOR_FULL
+} sensor;
+/* The OV9650's registers 13, 00, 04, 10 and A1 from before a still: control, gain and exposure. */
+static struct {
+	uint8_t control, gain, low, middle, high;
+} exposure_before;
 
 static void view_stop(void) {
 	int ret = w2182_capture_stop(bus);
@@ -256,6 +265,7 @@ int hal_camera_bridge_open(struct siecamera *c) {
 		power(true, c->sensor->id == 10);
 		ret = program(c, 0, c->script->table_count - 1);
 		c->exposure = 0;
+		sensor = SENSOR_VIEW;
 		wr(0x83c, 0xa310);
 	}
 	if (ret)
@@ -266,8 +276,50 @@ int hal_camera_bridge_open(struct siecamera *c) {
 	return ret;
 }
 
+static int sensor_get(struct siecamera *c, uint8_t reg, uint8_t *value) {
+	return hal_camera_bridge_i2c(NULL, c->sensor->address, reg, true, value, 1);
+}
+
+static int sensor_put(struct siecamera *c, uint8_t reg, unsigned value) {
+	uint8_t byte = (uint8_t)value;
+	return hal_camera_bridge_i2c(NULL, c->sensor->address, reg, false, &byte, 1);
+}
+
+static int control_exposure(struct siecamera *c, bool on) {
+	/* Gain and exposure control; white balance stays as it is. */
+	return sensor_put(c, 0x13, on ? exposure_before.control : exposure_before.control & 0xe2);
+}
+
+/* The sensor back from a still. This takes some 0.4 s, so it waits until someone needs it. The
+ * startup tables set the brightness too, and the exposure goes on from where it was. */
+static int view_mode(struct siecamera *c) {
+	if (sensor == SENSOR_VIEW)
+		return 0;
+	int ret = program(c, 0, c->script->table_count - 1);
+	if (!ret && c->exposure)
+		ret = siecamera_exposure(c, c->exposure);
+	if (!ret && c->script->id == 9 && sensor == SENSOR_FULL) {
+		ret = control_exposure(c, false);
+		if (!ret)
+			ret = sensor_put(c, 0x00, exposure_before.gain);
+		if (!ret)
+			ret = sensor_put(c, 0x04, exposure_before.low);
+		if (!ret)
+			ret = sensor_put(c, 0x10, exposure_before.middle);
+		if (!ret)
+			ret = sensor_put(c, 0xa1, exposure_before.high);
+		if (!ret)
+			ret = control_exposure(c, true);
+	}
+	if (!ret)
+		sensor = SENSOR_VIEW;
+	return ret;
+}
+
 int hal_camera_bridge_exposure(struct siecamera *c, int level) {
 	int ret = hal_w2182_bypass(false);
+	if (!ret)
+		ret = view_mode(c);
 	if (!ret)
 		ret = siecamera_exposure(c, level);
 	hal_w2182_bypass(true);
@@ -330,15 +382,6 @@ static int view_frame(uint8_t *frame, volatile bool *abort) {
 	return ret;
 }
 
-static int sensor_get(struct siecamera *c, uint8_t reg, uint8_t *value) {
-	return hal_camera_bridge_i2c(NULL, c->sensor->address, reg, true, value, 1);
-}
-
-static int sensor_put(struct siecamera *c, uint8_t reg, unsigned value) {
-	uint8_t byte = (uint8_t)value;
-	return hal_camera_bridge_i2c(NULL, c->sensor->address, reg, false, &byte, 1);
-}
-
 /* The OV9650's frames, in rows: 640x480 and full size. */
 #define VIEW_ROWS  498u
 #define STILL_ROWS 1050u
@@ -358,6 +401,10 @@ static int carry_exposure(struct siecamera *c) {
 		ret = sensor_get(c, 0x04, &low);
 	if (ret)
 		return ret;
+	exposure_before.gain = gain;
+	exposure_before.low = low;
+	exposure_before.middle = middle;
+	exposure_before.high = high;
 	uint32_t view = (high & 0x3fu) << 10 | (uint32_t)middle << 2 | (low & 3u);
 	uint32_t rows = view * STILL_ROWS / VIEW_ROWS;
 	unsigned before = gain;
@@ -394,15 +441,19 @@ static int carry_exposure(struct siecamera *c) {
 	return ret;
 }
 
-/* The sensor at full size, past the frames that began before. */
+/* The sensor at full size, past the frames that began before. A second still without a viewfinder
+ * between them keeps the exposure of the first. */
 static int still_mode(struct siecamera *c, const volatile bool *abort) {
+	if (sensor == SENSOR_FULL)
+		return 0;
 	bool omni = c->script->id == 9;
 	unsigned count = c->script->table_count;
-	uint8_t control = 0;
-	int ret = omni ? sensor_get(c, 0x13, &control) : 0;
-	/* Gain and exposure control off, white balance as it is. */
+	int ret = view_mode(c);
+	sensor = SENSOR_CHANGING;
 	if (!ret && omni)
-		ret = sensor_put(c, 0x13, control & 0xe2);
+		ret = sensor_get(c, 0x13, &exposure_before.control);
+	if (!ret && omni)
+		ret = control_exposure(c, false);
 	if (!ret)
 		ret = program(c, count - 1, count);
 	if (!ret && omni)
@@ -414,6 +465,8 @@ static int still_mode(struct siecamera *c, const volatile bool *abort) {
 		if (*abort)
 			ret = -ECANCELED;
 	}
+	if (!ret)
+		sensor = SENSOR_FULL;
 	return ret;
 }
 
@@ -445,22 +498,64 @@ int hal_camera_bridge_capture(struct siecamera *c, const struct siecamera_geomet
 		return ret;
 	}
 	if (g->width == 320) {
-		ret = view_frame(frame, abort);
+		ret = view_mode(c);
+		if (!ret)
+			ret = view_frame(frame, abort);
 	} else {
 		view_stop();
 		ret = still_frame(c, g->width, g->height, abort);
 		uint64_t start = hal_time_us();
 		if (!ret) {
-			ret = copy_frame(W2182_SDRAM_BASE, g->width, g->height, frame, abort);
+			ret = copy_frame(W2182_STILL_BASE, g->width, g->height, frame, abort);
 			hal_log(HAL_LOG_INFO, "camera: W2182 read-out %lu ms",
 			        (unsigned long)((hal_time_us() - start) / 1000));
 		}
-		/* The startup tables set the brightness too. */
-		int restore = program(c, 0, c->script->table_count - 1);
-		if (!restore && c->exposure)
-			restore = siecamera_exposure(c, c->exposure);
+	}
+	hal_w2182_bypass(true);
+	return ret;
+}
+
+static int encode(const struct siecamera_geometry *g, const uint8_t reciprocals[128],
+        uint8_t **data, size_t *size, volatile bool *abort) {
+	struct w2182_jpeg r;
+	int ret = w2182_jpeg_encode(bus, g->width, g->height, reciprocals, abort, &r);
+	hal_log(ret ? HAL_LOG_ERR : HAL_LOG_INFO,
+	        "camera: W2182 JPEG: %lu bytes in %lu ms, input %lx output %lx (%d)",
+	        (unsigned long)r.bytes, (unsigned long)(r.us / 1000), (unsigned long)r.in,
+	        (unsigned long)r.out, ret);
+	if (ret)
+		return ret == -ECANCELED ? ret : -ENOTSUP;
+	uint8_t *buf = hal_dma_alloc(r.bytes);
+	if (!buf)
+		return -ENOMEM;
+	uint64_t start = hal_time_us();
+	w2182_burst(bus, true);
+	for (uint32_t at = 0; at < r.bytes; at += 4096) {
+		uint32_t n = r.bytes - at < 4096 ? r.bytes - at : 4096;
+		w2182_memory_read(bus, W2182_JPEG_BASE + at, (uint32_t *)(void *)(buf + at), n / 4);
+	}
+	w2182_burst(bus, false);
+	uint32_t us = (uint32_t)(hal_time_us() - start);
+	bool good = w2182_jpeg_plausible(buf, r.bytes);
+	hal_log(good ? HAL_LOG_INFO : HAL_LOG_ERR, "camera: W2182 JPEG read-out %lu ms, %s",
+	        (unsigned long)(us / 1000), good ? "whole" : "damaged");
+	if (!good) {
+		hal_dma_free(buf);
+		return -ENOTSUP;
+	}
+	*data = buf;
+	*size = r.bytes;
+	return 0;
+}
+
+int hal_camera_bridge_jpeg(struct siecamera *c, const struct siecamera_geometry *g,
+        const uint8_t reciprocals[128], uint8_t **data, size_t *size, volatile bool *abort) {
+	int ret = hal_w2182_bypass(false);
+	if (!ret) {
+		view_stop();
+		ret = still_frame(c, g->width, g->height, abort);
 		if (!ret)
-			ret = restore;
+			ret = encode(g, reciprocals, data, size, abort);
 	}
 	hal_w2182_bypass(true);
 	return ret;

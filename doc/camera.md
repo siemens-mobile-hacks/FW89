@@ -48,6 +48,11 @@ waits for its first whole frame (0.55 s with the OV9650, 0.13 s with the MT9M111
 picture into the same row pairs as the CIF, so stills use the same encoders and metadata on both
 paths. The raw CIF dump is unavailable on S75.
 
+A JPEG of the whole 1280 × 1024 comes from the bridge's own encoder, as the stock's: FW89 writes the
+headers around its data, so neither the picture's 1.9 MB nor its encoding is the phone's work. Every other size, zoomed
+pictures and BMP are read out and encoded by FW89. If the encoder fails, FW89 makes the photo itself,
+from a new still, and leaves the encoder alone until the next start.
+
 A still counts only when the bridge reported it done and wrote over all eight marks that FW89 puts
 into the SDRAM before, at the ends of lines down the picture. Otherwise it is taken once more, and
 after that the app shows that saving failed. When the camera opens, 4 KB of the SDRAM and of the
@@ -160,10 +165,12 @@ and *Stop* do anything.
 | Handset (EL71, MT9M111), JPEG, an older version | 130 ms | 2.2 s |
 | Emulator (OV9650), JPEG | 350 ms | 0.5 s |
 | Emulator (OV9650), BMP | 350 ms | 4.3 s |
+| Emulator (S75, MT9M111), JPEG by the bridge | 0.4 s | 0.2 s |
+| Handset (S75, OV9650), JPEG by FW89, an older version | 1.0 s | 2.4 s |
 
 The emulator's times are for a card with clusters of 4 KB; FAT writes a cluster at a time, so the
 tests' cards with 1 KB clusters take almost three times as long for a BMP. The viewfinder shows
-12.3 pictures a second on the emulated EL71 and 6.8 on the S75, whose frames come through the
+12.3 pictures a second on the emulated EL71 and 7.1 on the S75, whose frames come through the
 display's chip.
 
 ## Tests
@@ -207,7 +214,10 @@ Log the serial output or copy the log from the card afterwards; every line below
    - `W2182 still 1280x1024: N ms, lines … output … errors 0 memory 30001, marks left 0 (0)`. Marks
      left, errors other than 0, or a second such line: the bridge delivered no whole picture.
    - `W2182 memory after still`, as at the start.
-   - `W2182 read-out N ms` and `picture WxH: capture N ms, use N ms (0)`: where the time goes.
+   - only the JPEG at 1280 × 1024: `W2182 JPEG: N bytes in N ms, input 303 output … (0)` and `W2182
+     JPEG read-out N ms, whole`. `damaged` or an error there: FW89 took the photo a second time and
+     encoded it itself.
+   - otherwise `W2182 read-out N ms`, and always `picture WxH: capture N ms, use N ms (0)`: where the time goes.
 3. One photo in the dark with the flash On, one in daylight: about as bright as the viewfinder was.
 4. Leave the Camera, open it again and take another JPEG. On leaving, `viewfinder N pictures/s`.
 

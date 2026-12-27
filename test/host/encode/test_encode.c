@@ -167,7 +167,32 @@ static void test_exif(const char *dir) {
 	fclose(f);
 	snprintf(path, sizeof(path), "%s/exif-320x240.ppm", dir);
 	write_reference(path, &im);
-	free(plain.data), free(with.data), free(work), free(buf);
+
+	/* Around a chip's data: the same segments but for the divisors, and luma's tables for all. */
+	size_t head = plain.len;
+	for (size_t i = 0; i + 14 < plain.len; i++)
+		if (plain.data[i] == 0xff && plain.data[i + 1] == 0xda) {
+			head = i + 14;
+			break;
+		}
+	uint8_t data[3000], reciprocals[128];
+	for (size_t i = 0; i < sizeof(data); i++)
+		data[i] = (uint8_t)(i * 7);
+	struct mem wrapped = {malloc(1 << 20), 0, 1 << 20, 0};
+	assert(!enc_jpeg_wrap(320, 240, 90, NULL, data, sizeof(data), mem_write, &wrapped, work));
+	assert(wrapped.len == head + sizeof(data));
+	assert(!memcmp(wrapped.data + head, data, sizeof(data)));
+	const uint8_t *sos = wrapped.data + head - 14;
+	assert(sos[0] == 0xff && sos[1] == 0xda && !sos[6] && !sos[8] && !sos[10]);
+	enc_jpeg_reciprocals(90, reciprocals);
+	for (unsigned t = 0; t < 2; t++)
+		for (unsigned i = 0; i < 64; i++) {
+			unsigned q = plain.data[25 + t * 65 + i], chip = wrapped.data[25 + t * 65 + i];
+			unsigned r = reciprocals[t * 64 + i];
+			assert(r && chip * r >= 256 - r && chip * r <= 256 + r);
+			assert(chip * 10 >= q * 8 && chip * 10 <= q * 13);
+		}
+	free(plain.data), free(with.data), free(wrapped.data), free(work), free(buf);
 }
 
 static void test_jpeg(const char *dir) {

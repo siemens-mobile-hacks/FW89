@@ -23,6 +23,9 @@ static unsigned int selected;
 static uint64_t now_us, frame_at;
 static unsigned int kept_w, kept_h; /* the scaler's input size; 0 after a reset */
 static unsigned int next_bank, frames;
+static uint8_t divisor_table[2][64];
+static unsigned int divisor_at;
+static uint32_t stream_bytes = 96;
 static uint8_t shade; /* of the next frame */
 
 /* Faults. */
@@ -81,6 +84,25 @@ static void write_reg(uint32_t address, uint32_t value) {
 	}
 	if (address == 0x148 && (value & 0x408) == 0x408 && !no_reset)
 		kept_w = 0;
+	if (address == 0x148 && (value & 8))
+		divisor_at = 0;
+	if (address == 0xc14) {
+		for (int i = 0; i < 4; i++)
+			divisor_table[*reg(0xc10) >> 14 & 1][divisor_at + (unsigned)i] =
+			        (uint8_t)(value >> (24 - 8 * i));
+		divisor_at = (divisor_at + 4) % 64;
+	}
+	if (address == 0x13f0 && (value & 1) && !no_frames) {
+		CHECK_INT(*reg(0xc10), 0x886002);
+		CHECK_INT(*reg(0xc1c), 1280u << 16 | 1024);
+		CHECK_INT(*reg(0x13a4), W2182_STILL_BASE);
+		memset(memory(*reg(0x1358)), 0x55, stream_bytes);
+		memory(*reg(0x1358))[stream_bytes - 2] = 0xff;
+		memory(*reg(0x1358))[stream_bytes - 1] = 0xd9;
+		*reg(0xc20) = stream_bytes / 4;
+		*reg(0x13e8) = 0x303;
+		*reg(0x139c) = 0x303;
+	}
 	if (address == 0x820 && (value & 1) && !(*reg(0x820) & 1)) {
 		if (!kept_w) {
 			kept_w = *reg(0xc1c) >> 16;
@@ -253,8 +275,8 @@ static void test_still(void) {
 	/* The zoom stage's lines are too short for a whole one of 1280. */
 	CHECK_INT(*reg(0x13ec), 0);
 	CHECK_INT(*reg(0xc28), 0);
-	uint8_t first = *memory(W2182_SDRAM_BASE);
-	CHECK_INT(*memory(W2182_SDRAM_BASE + 1280 * 1024 - 1), (uint8_t)(first + 1279 + 1023));
+	uint8_t first = *memory(W2182_STILL_BASE);
+	CHECK_INT(*memory(W2182_STILL_BASE + 1280 * 1024 - 1), (uint8_t)(first + 1279 + 1023));
 	CHECK_INT(still(960, &r), 0);
 	CHECK_INT(*reg(0x808), (991u << 16) | 32);
 
@@ -292,7 +314,37 @@ static void test_still(void) {
 	CHECK_INT(still(1024, &r), 0);
 }
 
+static void test_jpeg(void) {
+	const volatile bool go = false;
+	struct w2182_still r;
+	struct w2182_jpeg j;
+	uint8_t reciprocals[128];
+	for (unsigned int i = 0; i < 128; i++)
+		reciprocals[i] = (uint8_t)(i + 1);
+	reset_chip();
+	CHECK_INT(w2182_memory_start(&io), 0);
+	CHECK_INT(still(1024, &r), 0);
+	CHECK_INT(w2182_jpeg_encode(&io, 1280, 1024, reciprocals, &go, &j), 0);
+	CHECK_INT(j.bytes, stream_bytes);
+	CHECK(!memcmp(divisor_table, reciprocals, sizeof(reciprocals)));
+	const uint8_t *data = memory(W2182_JPEG_BASE);
+	CHECK(w2182_jpeg_plausible(data, j.bytes));
+	CHECK(!w2182_jpeg_plausible(data, j.bytes - 1));
+	no_frames = true;
+	CHECK_INT(w2182_jpeg_encode(&io, 1280, 1024, reciprocals, &go, &j), -ETIMEDOUT);
+	no_frames = false;
+	/* A stream longer than the luma has run over the picture it is made from. */
+	stream_bytes = 1280 * 1024 + 4;
+	CHECK_INT(w2182_jpeg_encode(&io, 1280, 1024, reciprocals, &go, &j), -EIO);
+
+	static const uint8_t filled[] = {1, 0xff, 0, 2, 0xff, 0xff, 0xff, 0xd9};
+	static const uint8_t marker[] = {1, 0xff, 0xc4, 2, 3, 4, 0xff, 0xd9};
+	CHECK(w2182_jpeg_plausible(filled, sizeof(filled)));
+	CHECK(!w2182_jpeg_plausible(marker, sizeof(marker)));
+}
+
 int main(void) {
+	test_jpeg();
 	test_memory();
 	test_view();
 	test_still();

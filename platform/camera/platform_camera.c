@@ -649,6 +649,54 @@ int camera_picture(
 	return ret;
 }
 
+int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
+        const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx) {
+#if FW89_IMAGE_HAS_S75
+	/* Once is enough to know that a phone's encoder doesn't do. */
+	static bool useless;
+	/* The bridge encodes whole sensor frames only. */
+	if (!bridge() || size || zoom || useless)
+		return -ENOTSUP;
+	const struct camera_size *s = &camera_sizes[size];
+	enter();
+	int ret = -EINVAL;
+	if (users) {
+		struct siecamera_geometry g;
+		geometry(&siecamera_modes[s->mode], &g);
+		uint8_t *data = NULL;
+		size_t n = 0;
+		bool lit = light_up(flash);
+		uint64_t start = hal_time_us();
+		ret = bridge_bus();
+		if (!ret) {
+			ret = hal_camera_bridge_jpeg(camera, &g, reciprocals, &data, &n, &aborted);
+			display_bus_release();
+		}
+		uint64_t captured = hal_time_us();
+		if (lit)
+			light_out();
+		useless = ret == -ENOTSUP;
+		if (!ret) {
+			ret = fn(ctx, s->width, s->height, data, n);
+			hal_dma_free(data);
+			hal_log(HAL_LOG_INFO, "camera: picture %ux%u: capture %lu ms, use %lu ms (%d)",
+			        s->width, s->height, (unsigned long)((captured - start) / 1000),
+			        (unsigned long)((hal_time_us() - captured) / 1000), ret);
+		}
+	}
+	hal_mutex_unlock(&lock);
+	return ret;
+#else
+	(void)size;
+	(void)zoom;
+	(void)flash;
+	(void)reciprocals;
+	(void)fn;
+	(void)ctx;
+	return -ENOTSUP;
+#endif
+}
+
 int camera_dump(unsigned size, camera_write_fn write, void *ctx) {
 #if FW89_IMAGE_HAS_S75
 	if (fw89_board_is(FW89_PHONE_S75))
