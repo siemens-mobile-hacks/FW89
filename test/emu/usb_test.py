@@ -19,7 +19,10 @@ from keys_test import role_keys
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import emu  # noqa: E402
-from bluemoon_peer import SGOLD, make_flash  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tools/re'))
+import stock_accessory  # noqa: E402
+from bluemoon_peer import make_flash  # noqa: E402
+from phone_smoke import SGOLD  # noqa: E402
 
 OLD_CONNECTOR = ('s75', *SGOLD)  # the stocks release the serial lines and signal on DCD, and never let go
 
@@ -521,7 +524,7 @@ def run(a, flash, card):
     phone = Phone(a, flash)
     ports = os.openpty() if a.serial_usb else ()
     try:
-        emu.start(a.name, 'siemens-' + a.board, flash, serial=True, sdcard=card,
+        emu.start(a.name, a.device, flash, serial=True, sdcard=card,
                   accessory='data-cable', usb_ip=None if a.no_host or ports else '127.0.0.1:0',
                   **(dict(rw=True, sim=emu.sim_args('none')) if a.board in SGOLD else {}),
                   usb_serial=os.ttyname(ports[1]) if ports else None,
@@ -614,6 +617,7 @@ def run(a, flash, card):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--board', required=True)
+    parser.add_argument('--phone', help="with --board s66: another SGOLD phone, on its own stock")
     parser.add_argument('--name', required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--card', action='store_true',
@@ -626,10 +630,16 @@ def main():
     if not a.no_build:
         subprocess.run(FW89 + ['build', '--board', 'sgold-132x176' if a.board in SGOLD else a.board, '--debug'],
                        check=True)
+    if a.phone:
+        a.board = a.phone
+        if not os.environ.get('FW89_FULLFLASH_' + a.board.upper()):
+            print(f'skipped: FW89_FULLFLASH_{a.board.upper()} not set')
+            sys.exit(77)
     out = ROOT / 'build' / f'{a.board}-debug'
     fmap = out / 'gen/flashmap.json'
     with tempfile.TemporaryDirectory(prefix=a.name, dir=ROOT / 'build') as work:
         flash = Path(work) / 'flash.bin'
+        a.device = stock_accessory.device_of(a.board, work)
         card = None
         if a.board != 's68' and (a.board not in SGOLD or a.card):
             card = Path(work) / 'card.img'

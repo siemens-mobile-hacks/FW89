@@ -256,7 +256,9 @@ do.
 `--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and
 checks OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
 reproduce an electrical failure to attach
-([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)).
+([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)). On the SGOLD phones
+`usb-idle` (S66) and `usb-idle-<phone>` check on each one's own stock that USB is noticed and attached in the
+stock's order.
 
 To find out whether an S75 attaches at all without FW89's storage, run the RAM probe in
 [tools/ramboot/s75-usb](../tools/ramboot/s75-usb/README.md).
