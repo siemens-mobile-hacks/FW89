@@ -248,9 +248,9 @@ def walk(phone, path, addr):
     check_ssh_stopped(phone)
     keys('up', 'up', 'up')
     browse(phone)
-    services(phone)
     if phone.board not in SGOLD:  # they have no deep sleep (doc/sgold-parity.md)
         idle_link(phone)
+    services(phone)
     keys('end', expected='home')
     # The menu remembers Settings. Returning to it keeps Disconnect selected.
     keys('center', 'center')
