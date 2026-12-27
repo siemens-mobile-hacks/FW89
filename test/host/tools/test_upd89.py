@@ -97,23 +97,32 @@ class Sgold(unittest.TestCase):
 
 ELF = """
   [ 0]                   NULL            00000000 000000 000000 00      0   0  0
-  [ 1] .table            NOBITS          00080000 001000 004000 00  WA  0   0 16384
+  [ 1] .table            NOBITS          {table} 001000 004000 00  WA  0   0 16384
   [ 2] .text             PROGBITS        00084000 001000 00d7e0 00 WAX  0   0 32
   [ 3] .bss              NOBITS          {bss} 002000 05e000 00  WA  0   0 32
   [ 4] .debug_info       PROGBITS        00000000 00e800 022b6b 00      0   0  1
 """
 
 
+def elf(bss, table='00080000'):
+    return ELF.format(bss=bss, table=table)
+
+
 class Updater(unittest.TestCase):
     def test_in_ram(self):
-        self.assertEqual(check_updater.check(ELF.format(bss='a8f00000')), [])
+        self.assertEqual(check_updater.check(elf('a8f00000')), [])
 
     def test_in_flash(self):
-        self.assertEqual(len(check_updater.check(ELF.format(bss='a0080000'))), 1)
+        self.assertEqual(len(check_updater.check(elf('a0080000'))), 1)
 
     def test_sgold_end(self):
-        self.assertEqual(check_updater.check(ELF.format(bss='a8700000'), 0xA8800000), [])
-        self.assertEqual(len(check_updater.check(ELF.format(bss='a8f00000'), 0xA8800000)), 1)
+        self.assertEqual(check_updater.check(elf('a8700000'), 0xA8800000), [])
+        self.assertEqual(len(check_updater.check(elf('a8f00000'), 0xA8800000)), 1)
+
+    def test_sgold_table(self):
+        self.assertEqual(check_updater.check(elf('a8700000', 'a87f8000'), 0xA8800000), [])
+        for table in ('a87f0000', 'a87fc000', 'a0080000'):  # the vectors' page, past the end, the flash
+            self.assertEqual(len(check_updater.check(elf('a8700000', table), 0xA8800000)), 1)
 
     def test_nothing_read(self):
         self.assertTrue(check_updater.check(''))
