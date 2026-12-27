@@ -72,10 +72,10 @@ HAL_CFI_FN bool cfi_apps_opened(uint32_t addr, uint32_t len);
 HAL_CFI_FN uint32_t cfi_suspended(void);
 
 /* cfi_amd.c */
-/* A Spansion part whose volatile DYBs FW89 writes: the S75's, and on SGOLD the CF75's. */
+/* A Spansion part whose volatile DYBs FW89 writes: the S75's and C81's, and on SGOLD the CF75's. */
 static HAL_ALWAYS_INLINE bool cfi_amd_known(const struct hal_cfi_chip *c) {
 #ifndef CFI_S66
-	if (!fw89_board_is(FW89_PHONE_S75))
+	if (!fw89_board_is(FW89_PHONE_S75) && !fw89_board_is(FW89_PHONE_C81))
 		return false;
 #endif
 	return c->cmdset == HAL_CFI_CMDSET_AMD && c->vendor == 1 && c->device == 0x227E &&

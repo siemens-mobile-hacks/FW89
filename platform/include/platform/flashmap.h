@@ -176,7 +176,7 @@ int platform_volume_pack(const char *mount, uint32_t blocks, uint32_t *live);
 int platform_volume_extents(int fd, uint32_t (*piece)[2], uint32_t max, uint32_t *count,
         uint8_t *tail, uint32_t tail_max, uint32_t *tail_len);
 
-/* At stock mount only. Return sectors still protected after verified S75 DYB clears. */
+/* At stock mount only. Return sectors still protected after verified DYB clears (S75, C81). */
 unsigned flashmap_prepare_stock(uint32_t addr, uint32_t len, unsigned *cleared);
 
 /*

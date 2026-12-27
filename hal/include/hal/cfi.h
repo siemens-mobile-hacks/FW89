@@ -67,8 +67,9 @@
 #define HAL_CFI_CMDSET_INTEL_PERF 0x0200u
 #define HAL_CFI_CMDSET_AMD        0x0002u
 
-/* Images with a phone whose Spansion flash FW89 writes: the S75, and of the SGOLD phones the CF75. */
-#define HAL_CFI_DYB (FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_CF75)
+/* Images with a phone whose Spansion flash FW89 writes: the S75 and C81, and of the SGOLD phones the
+ * CF75. */
+#define HAL_CFI_DYB (FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_C81 || FW89_IMAGE_HAS_CF75)
 
 /* count blocks of size bytes each, from offset (within the chip). */
 struct hal_cfi_region {

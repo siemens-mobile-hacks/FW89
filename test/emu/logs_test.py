@@ -35,7 +35,7 @@ the last run ended without a switch-off"), and a start after a switch-off doesn'
 After every power cycle the EXIT region passes a model of the stock's checks (nothing that would
 make the stock erase or compact it).
 
---spansion (S75): the same on the phone with a Spansion flash, every sector protected at power-up,
+--spansion (S75, C81): the same on the phone with a Spansion flash, every sector protected at power-up,
 with the stock's volumes and EXIT log as installing leaves them.
 
 SGOLD (--board s66|s65|c75|sk65, D117): the release sgold-132x176 image on the board's stock. It has no
@@ -946,14 +946,14 @@ def check_sgold(a, base, name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 'c81', 's68', 'c81', *SGOLD])
+    p.add_argument('--board', required=True, choices=['el71', 'e71', 's75', 's68', 'c81', *SGOLD])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: logs-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--spansion', action='store_true', help='S75: with a Spansion flash')
+    p.add_argument('--spansion', action='store_true', help='S75, C81: with a Spansion flash')
     a = p.parse_args()
-    if a.spansion and a.board != 's75':
-        p.error('--spansion is the S75\'s')
+    if a.spansion and a.board not in ('s75', 'c81'):
+        p.error('--spansion is the S75\'s and C81\'s')
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         print(f'SKIP {a.board}: logs: FW89_FULLFLASH_{a.board.upper()} is not set')

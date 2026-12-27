@@ -7,7 +7,7 @@ padding. Files opens it, the dialog's left key installs it, and FW89 starts agai
   --case card      the debug flash image, the update on the memory card, too large for the updater
                    to keep in RAM (a stored file in the zip that the manifest doesn't use)
   --case data      the same with an ordinary update in /data
-  --case dyb       (S75) as data, on the Spansion flash with every sector's DYB set: each written
+  --case dyb       (S75, C81) as data, on the Spansion flash with every sector's DYB set: each written
                    sector is unprotected for its own write only, and protected again after it
   --case ram-card  the RAM-boot payload over the stock firmware: the update replaces it. A second
   --case ram-data  file goes to the apps area; from the card, or copied to the stock's /data first
@@ -342,7 +342,7 @@ class Test:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 'c81', 's68', 'c81', *SGOLD))
+    p.add_argument('--board', required=True, choices=('el71', 'e71', 's75', 's68', 'c81', *SGOLD))
     p.add_argument('--case', required=True,
                    choices=('card', 'cut', 'data', 'disk', 'dyb', 'ram-card', 'ram-data', 'refused'))
     p.add_argument('--name')

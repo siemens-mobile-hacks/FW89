@@ -5,7 +5,7 @@
  * Facts and sources: doc/hw/nor-flash.md facts 27-36. Every cycle goes through
  * hal_cfi_put(), and every cycle of a program or erase lands in the sector it works on: the unlock
  * cycles at the sector's start + 0xAAA and + 0x554 (the chip decodes only their low address
- * bits). The only protection changes are to one sector's volatile DYB on the S75 and the CF75:
+ * bits). The only protection changes are to one sector's volatile DYB on the S75, C81 and CF75:
  * cleared for the FFS at mount, and cleared and set again around a write to the apps area or to
  * EXIT, the crash log (doc/hw/s75-flash-boot.md, doc/hw/sgold-flash.md).
  *
