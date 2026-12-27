@@ -7,13 +7,13 @@ status batt=76 card=0 play=none charging=0 locked=1 h24=1 signal=4 registration=
 expect home
 sms 1001 Hello
 saw ring 3 level 12 loops 1
-saw vibrate 100 400
+saw vibrate pattern 3 5000
 expect home+toast
 # Another one later, during a ringing call: the call's ringing goes on.
 elapse 6000
 status call=incoming number=1002
 saw ring 0 level 15 loops -1
-saw vibrate 100 500
+saw vibrate pattern 2 5000
 sms 1001 Again
 expect call+toast
 status call=none
@@ -23,8 +23,9 @@ saw ring off resume
 elapse 6000
 sms 1001 Third
 saw ring 3 level 12 loops 1
-saw vibrate 100 400
+saw vibrate pattern 3 5000
 key 5
+saw vibrate 0 0
 saw ring off resume
 cfg hold=0
 elapse 6000
@@ -63,9 +64,9 @@ inbox start 10 a.txt
 inbox done
 wait 2100
 saw ring 3 level 12 loops 1
-saw vibrate 100 400
+saw vibrate pattern 3 5000
 elapse 6000
 inbox lost b.txt
 wait 2100
 saw ring 3 level 12 loops 1
-saw vibrate 100 400
+saw vibrate pattern 3 5000

@@ -190,6 +190,8 @@ enum {
 	S_PROFILE,
 	S_RINGTONE,
 	S_MESSAGE_TONE,
+	S_VIBRATION,
+	S_MESSAGE_VIBRATION,
 	S_MEDIA,
 	S_TONES,
 	S_CLICKS,
@@ -227,6 +229,14 @@ static void sound_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			r->label = fw89_tr(i == S_RINGTONE ? "sound.tone_call" : "sound.tone_message");
 			r->sub = name[i - S_RINGTONE];
 			r->flags = tone[0] == '/' ? FW89_ROW_DATA2 : 0;
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case S_VIBRATION:
+		case S_MESSAGE_VIBRATION:
+			r->kind = FW89_ROW_DOUBLE;
+			r->icon = FW89_ICON_VIBRATE;
+			r->label = fw89_tr(i == S_VIBRATION ? "sound.vibration_call" : "sound.vibration_message");
+			r->sub = fw89_vibration_name((int)i - S_VIBRATION);
 			r->tail = FW89_TAIL_NEXT;
 			break;
 		case S_MEDIA:
@@ -273,6 +283,9 @@ static void sound_activate(fw89_screen *s, unsigned row) {
 		return;
 	} else if (row == S_RINGTONE || row == S_MESSAGE_TONE) {
 		fw89_ringtone_pick(fw89_screen_app(s), (int)row - S_RINGTONE);
+		return;
+	} else if (row == S_VIBRATION || row == S_MESSAGE_VIBRATION) {
+		fw89_vibration_pick(fw89_screen_app(s), (int)row - S_VIBRATION);
 		return;
 	} else if (row == S_CLICKS)
 		st_set(FW89_SYS_KEY_CLICKS, !st_get(FW89_SYS_KEY_CLICKS));
@@ -336,6 +349,7 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
+	D_FONTS,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -384,6 +398,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_SQUARES_FOUR;
 		r->label = fw89_tr("icons.title");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_FONTS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("fonts.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -443,6 +464,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
+	else if (row == D_FONTS)
+		fonts_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
@@ -1359,6 +1382,7 @@ static const struct {
         {"display/backlight", push_backlight},
         {"display/theme", themes_push},
         {"display/icons", icon_packs_push},
+        {"display/fonts", fonts_push},
         {"display/icons/apps", push_app_icons},
         {"display/icons/system", push_system_icons},
         {"display/icons/status", push_status_icons},
@@ -1396,6 +1420,8 @@ static void settings_open(fw89_app *app, const char *arg) {
 		open_page(app, arg + 5);
 	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
+	else if (!strncmp(arg, "font:", 5))
+		fonts_import(app, arg + 5);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);
 	else

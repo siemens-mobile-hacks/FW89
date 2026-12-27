@@ -137,10 +137,11 @@ dumps in `FW89_*FULLFLASH_*` and `FW89_AUDIO_*`, or lies in the data directory. 
 mounts the phone's own FFS partitions ([ramboot.md](ramboot.md)).
 
 **Stock data in the image.** The image carries the stock data it uses (DSP stream, NTC table, audio
-script, MIDI bank, SRT tones) for each of its phones, bundled at `build` time from
+script, MIDI bank, SRT tones, vibration patterns) for each of its phones, bundled at `build` time from
 `FW89_FULLFLASH_<PHONE>` or `FW89_AUDIO_<PHONE>`, and reads nothing of it from the phone. A phone
-without a fullflash, or with one whose data isn't accepted, fails the build. The SGOLD image is the exception:
-only the S66's is needed. For another phone's DSP stream and call routing script the build looks in
+without a fullflash, or with one whose data isn't accepted, fails the build, with two exceptions. Missing
+vibration patterns are a warning that names them: the image then vibrates in plain pulses. And the SGOLD image
+needs only the S66's fullflash. For another phone's DSP stream and call routing script the build looks in
 `FW89_FULLFLASH_<PHONE>`, for the script also in the folders of `FW89_SGOLD_DUMPS`; without it that phone gets a
 near phone's, and the build and the phone's log say so ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md),
 [hw/audio-scripts.md](hw/audio-scripts.md#a-call-on-sgold)).

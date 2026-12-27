@@ -5,6 +5,7 @@
  * events to apps, the status and the phone's settings. The calls that don't touch the UI are in
  * sdk/src.
  */
+#include <fw89/system/fonts.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -656,7 +657,7 @@ static void powerd_send(uint16_t type, int32_t id, int32_t value) {
 		bus_send(sdk_port_bus(), BUS_EP_POWERD, type, &req, sizeof(req));
 }
 
-static int powerd_call(uint16_t type, struct powerd_req *req) {
+int sdk_powerd_call(uint16_t type, struct powerd_req *req) {
 	struct bus_msg reply;
 	if (!sdk_port_bus())
 		return -ENOSYS;
@@ -803,13 +804,17 @@ _Static_assert(FW89_VIBRATE_JAVA == POWERD_VIBRATE_JAVA, "the flag goes to power
 
 int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
 	unsigned level = strength & ~(unsigned)FW89_VIBRATE_JAVA;
+	if (strength == FW89_VIBRATE_TEST)
+		level = 100;
 	if (!app || level > 100 || ms > INT32_MAX)
 		return -EINVAL;
 	bool cancel = !level || !ms;
 	if (cancel && ui_power.vibrator != app)
 		return 0;
 	struct powerd_req req = {.id = (int32_t)strength, .value = (int32_t)ms};
-	int ret = powerd_call(POWERD_REQ_VIBRATE, &req);
+	if (strength == FW89_VIBRATE_TEST)
+		req.id = POWERD_VIBRATE_PATTERN | POWERD_PATTERN_TEST;
+	int ret = sdk_powerd_call(POWERD_REQ_VIBRATE, &req);
 	if (ret)
 		return ret;
 	ui_power.vibrator = cancel ? NULL : app;
@@ -818,7 +823,7 @@ int fw89_app_vibrate(fw89_app *app, unsigned strength, uint32_t ms) {
 
 int ui_power_update(void) {
 	struct powerd_req req = {0};
-	return powerd_call(POWERD_REQ_UPDATE, &req);
+	return sdk_powerd_call(POWERD_REQ_UPDATE, &req);
 }
 
 void fw89_restart(void) {
@@ -1676,7 +1681,7 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_BACKLIGHT_S:
 		case FW89_SYS_AUTOLOCK_S: {
 			struct powerd_req req = {.id = sys_power_id(id)};
-			int ret = powerd_call(POWERD_REQ_GET, &req);
+			int ret = sdk_powerd_call(POWERD_REQ_GET, &req);
 			if (ret == 0)
 				*value = req.value;
 			return ret;
@@ -1828,7 +1833,7 @@ int fw89_sys_set(int id, int32_t value) {
 		case FW89_SYS_BACKLIGHT_S:
 		case FW89_SYS_AUTOLOCK_S: {
 			struct powerd_req req = {.id = sys_power_id(id), .value = value};
-			ret = powerd_call(POWERD_REQ_SET, &req);
+			ret = sdk_powerd_call(POWERD_REQ_SET, &req);
 			break;
 		}
 		default:
@@ -1902,6 +1907,8 @@ int fw89_sys_reset(void) {
 	int call = sdk_audio_call_volume_reset();
 	if (call < 0 && !first)
 		first = call;
+	if (fw89_font_reset() < 0 && !first)
+		first = -EIO;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }

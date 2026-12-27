@@ -15,6 +15,7 @@
  *   flash   hang-flash faults inside a command sequence of the flash driver
  *   noexit  hang-noexit never beats and its report finds no place in EXIT; then the running phone asks
  *           for the charge gate and crashes
+ *   off     hang-stuck has the PMIC's lock and never gives it back, then hang-off switches off
  *   sleep   the next deep sleep doesn't wake: no report, only the RTC's mark (hal/rtc.h)
  */
 #include <nuttx/config.h>
@@ -43,6 +44,7 @@
 #include <hal/sccu.h>
 #include <platform/flashmap.h>
 #include <platform/logs.h>
+#include <platform/power.h>
 #include <platform/watchdog.h>
 
 #include "fw89_crash.h"
@@ -189,6 +191,20 @@ static int hang_noexit(int argc, char *argv[]) {
 	return 0;
 }
 
+static int hang_stuck(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	hal_pmic_stick();
+	return 0;
+}
+
+static int hang_off(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	power_off();
+	return 0;
+}
+
 int fw89_hang_test(const char *way) {
 	static const struct {
 		const char *way, *name;
@@ -208,6 +224,8 @@ int fw89_hang_test(const char *way) {
 	        {"busy", "hang-busy", UI_PRIO, hang_busy},
 	        {"flash", "hang-flash", UI_PRIO, hang_flash},
 	        {"noexit", "hang-noexit", UI_PRIO, hang_noexit},
+	        {"off", "hang-stuck", UI_PRIO, hang_stuck},
+	        {"off", "hang-off", UI_PRIO, hang_off},
 	};
 	int ret = -EINVAL;
 

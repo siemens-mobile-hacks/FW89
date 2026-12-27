@@ -66,7 +66,7 @@ OPEN_SETTINGS = ['center', 'hash']
 # apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
 # on (D20 amended 2026-12-11). The main menu keeps Settings selected.
 SCRIPT_OPEN_SOUND = ['center', 'center', '1']  # Menu remembers Settings, 1 selects Sound.
-SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
+SCRIPT_SOUND = ['down'] * 5 + [  # past Profile, the tones and their vibration
                 'left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
                 'down', 'right', 'right',  # Tones 8 -> 10
                 'down', 'center',  # Key clicks on
@@ -74,11 +74,11 @@ SCRIPT_SOUND = ['down', 'down', 'down',  # past Profile and the tones
                 'down', 'center',  # Pause on unplug off
                 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
-                  'soft_right'] + ['down'] * 5 + \
+                  'soft_right'] + ['down'] * 6 + \
     ['center',  # Free RAM
      'down', 'center', 'up', 'center', 'soft_right',  # Battery %: beside the icon
      'down', 'center', 'soft_right']  # 3×3 menu
-TOGGLE_RAM = ['down', 'center'] + ['down'] * 6 + ['center', 'soft_right', 'up']
+TOGGLE_RAM = ['down', 'center'] + ['down'] * 7 + ['center', 'soft_right', 'up']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'down', 'center', 'down'] + \
     ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min

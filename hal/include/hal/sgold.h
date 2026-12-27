@@ -79,7 +79,7 @@ bool hal_s66_light_armed(void);
 #ifdef FW89_S66_PULSE
 bool hal_s66_light_pulse(void);
 #endif
-/* Boards with power_off. Returns whether the identified PMIC accepted the three-byte request. */
+/* Returns whether the identified PMIC accepted the three-byte request. */
 bool hal_sgold_power_off(void);
 
 /* SK65 diagnostic keyboard expander, doc/hw/sgold-sk65.md. */

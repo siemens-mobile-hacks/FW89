@@ -372,7 +372,7 @@ def build_loader(kit, out, logs, env):
     if not (kit / 'bsp/host/node_modules/@sie-js/serial').exists():
         steps.append(['pnpm', '--dir', kit / 'bsp', 'install', '--frozen-lockfile'])
     steps.extend([['cmake', '-S', 'hal/ramboot', '-B', stage],
-                  ['cmake', '--build', stage, '--parallel']])
+                  ['cmake', '--build', stage, '--parallel', str(os.cpu_count())]])
     for i, cmd in enumerate(steps):
         log = logs / f'ram89-{i}.log'
         if run(cmd, log, env):

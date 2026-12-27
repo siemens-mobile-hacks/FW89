@@ -273,7 +273,7 @@ Developer contains Cell monitor, then System log: the newest lines of the system
 8 pixels on the others), opened at its end; its Options (left softkey) turn line wrapping off and on
 (`fw89_textview_wrap()`, kept); then Logging, the switch of the system and charging logs. While it
 is off the System log page says so; then Vibration: pulses of 0.5 s at strength 30, 60 and 100,
-one of 3 s, short ones of 20, 50 and 100 ms, and a MIDlet's of 100 and 500 ms
+one of 3 s, short ones of 20, 50 and 100 ms, a MIDlet's of 100 and 500 ms, and the stock's own test
 ([../powerd.md](../powerd.md#vibration)). A row played shows the motor's drive of 84; leaving the page
 stops the motor, and a refused pulse shows its error number. Exit log lists the phone's crashes and
 faulty turn-offs, newest first, the stock's own included, ordinary turn-offs not
@@ -1108,7 +1108,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
+| `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
+| `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1482,7 +1484,13 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **Ringtones** belong to the phone, not to a profile: one for calls, one for messages, one for alarms,
   each a built-in tone, one of the stock's own ("Phone tone 1" to 42, on phones whose image has them)
   or any sound file the player plays.
-- **A call** rings and vibrates (0.5 s of every 1.9 s) until it is answered or gone, with the screen lit,
+- **Vibration patterns** are the stock's own: one for calls and one for SMS in *Settings → Sound*, one for
+  alarms and reminders in the alarm's settings (`ui/sdk/vibration_pick.c`). The EL71, E71, S75 and S68 have
+  six; an SGOLD phone has the one its stock rings with, and others only if they are no harder on the motor
+  ([hw/vibra.md](../hw/vibra.md#choosing-in-fw89)). The pattern under the focus plays once, 0.3 s after the
+  focus stops, and once more when it is chosen. Leaving the list, moving on and a call end it. With a charger
+  or a cable in nothing vibrates, as on the stock, and the list says so.
+- **A call** rings and vibrates in its pattern until it is answered or gone, with the screen lit,
   over the paused music. A volume key silences it and the call waits on. A second call during a call
   vibrates once, and two short tones sound in the call every 4 s while it waits.
 - **The tones of a call** (the other phone rings, busy, congestion, a lost connection, a failed call)
@@ -1490,8 +1498,9 @@ Two screens, both system screens without a header, so the number gets the whole 
 - **An alarm or a reminder in a call** vibrates once, sounds one short tone in a connected call, as on the stock
   ([hw/alarm-stock.md](../hw/alarm-stock.md) fact 15), and comes back later. It is as loud as a second caller's
   tone.
-- **A message** rings once and vibrates once, for at most 10 s if its tone is a longer file; any key
-  ends the sound and does what it always does. Messages within 5 s of another don't ring, as the
+- **A message** rings once, for at most 10 s if its tone is a longer file, and vibrates in its pattern for
+  5 s (SGOLD: 2.3 s), as on the stock; any key
+  ends both and does what it always does. Messages within 5 s of another don't ring, as the
   network hands over the ones it kept together.
 - **A tone on trial** (in the list of ringtones, a volume) also plays for 10 s at most, and ends when
   its screen or app is left.
@@ -1505,7 +1514,7 @@ Two screens, both system screens without a header, so the number gets the whole 
 The Alarm app (`apps/alarm`) edits up to ten alarms: a time, the weekdays (none: it rings once and is
 off then) and a label. Left/Right on the time moves it by a minute; Centre types it. *Alarm settings*
 has the volume, the snooze time (9 minutes at first), *Repeat unanswered* (off at first), the tone,
-vibration and *Start quietly*, for all alarms.
+vibration, its pattern and *Start quietly*, for all alarms.
 
 The UI rings them (`ui/sdk/alarm.c`), whether the app runs or not, over any screen and with the keypad
 locked:
@@ -1731,6 +1740,29 @@ Phosphor ships plain SVGs in six weights of the same shapes, so lines and fills 
 with a 2 px stroke at 24 px (Tabler, Lucide) become grey and fuzzy hairlines at these sizes.
 Phosphor has no SD-card icon: the `sim-card` shape (a card with a cut corner) stands for the memory
 card.
+
+## Installing TrueType fonts
+
+Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Review the sample and press **Install**. The phone converts the font once. You can then
+delete the original or remove the card. Under **Fonts**, choose **System font** to set
+normal and bold text together. **Bold font** overrides the strong styles and **Clock font**
+sets the large digits independently. **Restore defaults** keeps the installed fonts.
+Removing an active font switches its roles to the built-in faces.
+
+The phone accepts up to eight distinct filenames and Unicode TrueType outlines up to
+4 MiB per input file. FreeType draws the default face without bytecode hinting. A regular
+face gets synthetic weight for bold text. Conversion covers printable ASCII, Latin-1
+supplement, Latin Extended-A, Cyrillic U+0400–04FF and clock symbols. Missing or oversized
+glyphs use the original fallback chain. Logs, fixed-width cells and the SDK's
+`fw89_text_glyph` keep the built-in faces. Custom fonts preserve line heights. Wider faces
+may wrap or truncate earlier.
+
+`ui/theme/fonts.c` stores packed glyphs under `/data/fw89var/settings/fonts` at 4 bits per
+pixel on regular screens and 1 bit on compact screens. Each distinct selected file stays in
+RAM once, up to 384 KiB or 128 KiB respectively. The UI checks the format, checksum and
+glyph bounds when loading a selection and uses the built-in font if it cannot load the file.
+Files contain bitmap data and metrics only. The converter runs in cancellable batches.
 
 ## Fonts on the S75: pixel fonts
 

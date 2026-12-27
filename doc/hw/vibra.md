@@ -179,20 +179,51 @@ charge-only mode and during the empty-battery countdown. This is FW89 policy. Th
 resource manager is not reproduced. SGOLD's powerd declines starts only while it has no battery
 reading.
 
-A MIDlet's requests carry `POWERD_VIBRATE_JAVA` and follow the stock's rules, below. FW89's own
-vibrations (calls, messages, alarms, `fw89_app_vibrate()`, SRT notes) run at most 500 ms, then pause
-for 500 ms: the timing of the stock's built-in effect (EL71 A082F69C, E71 A0827568, S75 A04174E4,
-S68 A03DC18C). The stock's longest run at strength 100 found so far is 1000 ms, then 1000 ms off
-(`VibraTest`: EL71 A0893410, E71 A0889BA4, S75 A0441524, S68 A04130A4).
+Every request passes [the limit](#the-limit) there, whoever sends it. A MIDlet's carry
+`POWERD_VIBRATE_JAVA` and follow the stock's rules, below. Calls, messages and alarms name one of the
+stock's [patterns](#stock-alert-patterns) (`POWERD_VIBRATE_PATTERN`); while one plays, any other kind of
+request gets `-EBUSY`.
 
 Apps vibrate with `fw89_app_vibrate()` (sdk/include/fw89/app.h). To try the motor by hand:
 - the Developer app's vibration page: weak (30, 500 ms), medium (60, 500 ms), strong (100, 500 ms),
-  long (100, 3000 ms), 20, 50 and 100 ms at strength 100, and what a MIDlet's 100 and 500 ms give.
-  Each row then shows the motor's drive, the value written to `0x47`, of 84. Leaving the page stops
+  long (100, 3000 ms), 20, 50 and 100 ms at strength 100, what a MIDlet's 100 and 500 ms give, and the
+  stock's own test (1 s on, 1 s off for 10 s; SGOLD: the pattern the phone rings with). Each row then shows the motor's drive, the value written to `0x47`, of 84. Leaving the page stops
   the motor;
-- `fw89 powerd vibrate STRENGTH MS` on the console (strength 0-100).
+- `fw89 powerd vibrate STRENGTH MS` on the console (strength 0-100, or a pattern's number + 512).
 
 A debug build logs each request: strength, length and drive.
+
+### The limit
+
+The motor never runs longer without a pause, with a larger share of on time or with a stronger drive
+than the phone's stock drives it for the same kind of event. `vibration.c` is the only place that switches
+it on, and holds every request to this:
+
+| Request | EL71, E71, S75, S68 | SGOLD | From |
+|---|---|---|---|
+| A stock pattern | as the stock plays it | as the stock plays it | [the patterns](#stock-alert-patterns) |
+| A MIDlet's | 10 ms on, 10 off | 240 on, 60 off | [the same MIDlet](#the-same-midlet-on-both) |
+| Anything else: `fw89_app_vibrate()`, SRT notes, the Developer app | 500 on, 500 off | 240 on, 130 off | the built-in effect (EL71 A082F69C, E71 A0827568, S75 A04174E4, S68 A03DC18C); the S66's ring, whose longest run at full drive is shorter and whose shortest pause is 125 ms |
+
+- **The pause belongs to the motor, not to the request.** After each run the motor rests, counted from
+  the end of the write that stops it, and no request shortens the rest. A request that ends or replaces a rhythm, from whatever sender, waits until
+  the motor has rested in that rhythm's own share of on and off time. Inside a pattern the stock's own
+  pauses count (9 ms between two rounds).
+- **A pattern the phone doesn't offer** (a setting restored from another phone's backup) plays as the
+  one the phone rings with, and in an image without the stock's patterns as a plain request.
+- "Until cancelled" ends after 60 s.
+- **What rings is asked for anew** every 2 s for the next 5 s, so the motor stops if the UI hangs.
+- **If the motor's thread hangs,** a second thread, `vibguard`, switches the motor off 250 ms after the
+  run should have ended, and again every 250 ms as long as nobody else does.
+- **After a crash or a hang of the phone** the crash report's first step switches the motor off
+  (`hal_vibra_panic_off()`), and so does every start. If that write fails too, the PMIC's watchdog switches
+  the phone off, 10 s for the report and about 3 s later ([watchdog.md](watchdog.md)).
+
+The stock has none of the last three. Only its two players, the rhythm player (`SndPly_RS_VibraOff`
+A06E53FE) and the SRT player (`SndPly_SRT_RingerAndVibraOff` A06E5F30), and the test commands
+(`vibra_test_on` A0512422 and its neighbours) call `SetVibration` (EL71); no exit or switch-off path
+writes the register. A motor that is on when the stock crashes or hangs runs until the restart writes the PMIC's start image or the PMIC's watchdog
+switches the phone off, about 3 s after its last toggle.
 
 Read-only checks with `eelite_find` and `vibra_parse` found ten usable curves in EL71 v45,
 E71 v45, S75 v40, S68 v52, S66 v34 and S65 v58. At a synthetic 3800 mV, 3000 dK and
@@ -238,10 +269,10 @@ The Vibration setting doesn't matter to a MIDlet (S75 v40: with Vibration off th
 What is plugged in does: see [the accessory lock](#accessory-lock). The calls return `true` in every
 case, also when the motor stays off. Whether the stock vibrates for a MIDlet during a call isn't known.
 
-FW89 does the same with its 10 ms tick: 10 ms on and off on SGOLD2, 240 and 60 ms on SGOLD. It differs
-in these points:
+FW89 does the same with its 10 ms tick: 10 ms on and off on SGOLD2, 240 and 60 ms on SGOLD, and
+`vibrate(0)` does nothing on SGOLD2 and stops the motor on SGOLD. Leaving or closing the MIDlet always
+stops it. It differs in these points:
 
-- `vibrate(0)` stops the motor on every phone, as MIDP asks.
 - The vendor classes the stock lacks exist and vibrate in the phone's beat, Nokia's and Samsung's at the
   strength given.
 - On SGOLD a stock vibration that replaces another may end later than its own length (500 ms, then
@@ -253,10 +284,6 @@ The EL71, E71 and S75 stocks name six effects, Standard, Chopper, Ufo, Shock, Mo
 The stock tables have eight entries of `0x24` bytes, with the six `.seff` entries starting at
 index 2. The entry's first byte is the ID, followed by the filename. Their table bases are
 EL71 `A082F57C` (`GetVibraLightPattern` at `A05AF8AC`), E71 `A0827448`, and S75 `A0416BA8`.
-The S66 v34 image lacks those six filenames. For its independently confirmed timed paths see
-`srt_play_note` and the rhythm-sync motor calls at `A0A24E84`, `A0A24EC0`, `A0A251F8` and
-`A0A25238`, and its stop call at `A0A24F40`.
-
 The preserved EL71 configuration files under `Config/Vibra&Light/Patterns/` start with `SEFF`
 and contain consecutive eight-byte records. The vibration records use a big-endian 32-bit
 relative delay in milliseconds at `+0`, a big-endian 16-bit field at `+4` (passed as duration
@@ -265,7 +292,93 @@ motor. Types `0x00..0x0F` address lights. Type `0xFF` ends playback and stops th
 The parser, timer and stop functions are `rs_parse_event` `A06E54A2`, `rs_on_event_timer`
 `A06E55F0` and `rs_stop` `A06E5438` in EL71. The timer loads the next relative delay after
 applying the current event. The baseband tick is `60/13` ms, with the stock converting a
-millisecond delay by `floor(delay * 13 / 60)`. FW89 doesn't play these patterns.
+millisecond delay by `floor(delay * 13 / 60)`.
+
+The six files are the same, byte for byte, on the EL71, E71, S75 and S68. The player repeats a pattern
+until it is stopped: the first step gets a tick more, and the motor is off for two ticks (9.2 ms) between
+two rounds, while it starts again. Measured on register `0x47` (EL71 v45, E71 v45, S75 v40, S68 v52):
+
+| Number | Name (menu) | One round | Longest run |
+|---|---|---|---|
+| 2 | Standard | 503 ms on, 9 off | 503 ms |
+| 3 | Chopper (Helicopter) | 402 on, 9 off | 402 |
+| 4 | Ufo | 314 on, 9 off | 314 |
+| 5 | Shock | 1200 on, 9 off | 1200 (the first 1998) |
+| 6 | Mosquito | 88 on, 9 off | 88 |
+| 7 | Train | 720 on, 9 off | 720 |
+
+The strength changes inside a run. **Which event plays which:** each event has a purpose with a setting of its
+own (table EL71 A082F2DC, 17 entries of `0x14` bytes: calls 0, waiting calls 3, SMS 5, alarm `0xD`,
+organizer alarm `0xE`, which follows the alarm's, missed events `0x2B`, start `0x1E`, switch-off `0x1F`, low
+battery 4). The factory's choices are in `/Default/PD/vibralight.pd`, the same on the four phones: calls
+Standard, waiting calls and SMS Chopper, the alarm Mosquito. The stock's menu plays a pattern for 5 s as a
+sample (`VL_OnDemoTimer`, `0x1388`).
+
+**How long:** a call's and an alarm's repeat as long as it rings. A message's lasts as long as its tone may,
+a setting of 1 to 99 s with 5 s as the factory's (`GetAudioMessagesDuration` EL71 A06414D2, events A0842050):
+5.06 s measured on the EL71, 9.0 s on an S75 set to 9. With a charger or a cable in none plays
+(`vibra_accessory_locked`, [the accessory lock](#accessory-lock)). With the ringtones switched off (held
+`*`, S75) calls and messages vibrate as before. How a second call vibrates during a call isn't known; its setting is Chopper. FW89 gives
+one 400 ms pulse for it, for a call lost and for an alarm during a call.
+
+**Lights:** a file's records of the types `0x00` to `0x0F` switch the lights through `SetIllumination`.
+FW89 leaves them out.
+
+**The stock's test** (service menu, `VibraTest`): 1000 ms on and 1000 off at 100, for 10 s (`0x2710`): EL71
+A0893410, E71 A0889BA4, S75 A0441524, S68 A04130A4.
+
+**With an SRT ringtone** the two players know nothing of each other: both write the register, and the last
+write counts. In FW89 the chosen pattern plays and the ringtone's vibration notes are refused meanwhile.
+They are heard as the pattern alone, with no more on time than it has.
+
+### SGOLD vibration tunes
+
+The SGOLD stocks vibrate with iMelody texts (tones 31 to 43 of the tone table, `SAE_T_Prv_GetMelody` S66 v34
+A0B386F8), at 120 beats a minute in style S1. A note's strength comes from its name alone, not its octave:
+(pitch · 100 − 34500) / 306, cut to 0 to 100, with the pitches 345, 365, 387, 410, 435, 460, 488, 517, 547, 580,
+615, 651 for c to b (A0C205EC, A13EAB74, constants A0A254C8). A note below the calibration's lowest level (100 by its number of levels)
+is a pause. A round ends a tick late. The texts of the three below are the same in all 21 dumps looked at.
+
+| Tone | FW89's number, name | One round | On | Rings on |
+|---|---|---|---|---|
+| 37 | 10, "Double pulses" | 249 on, 60 off, 60 on, 65 off | 71 % | SL65, CF75 |
+| 38 | 9, "Rising" | 249 on, 125 off, 748 on, 254 off | 73 % | S66, ME75 |
+| 41 | 8, "Even pulses" | 498 on, 503 off | 50 % | S65, C65, C75, CX75, SP65 |
+
+At full drive tone 38 runs for 125 ms at most. A text message plays the same tune as a call, for 2.3 s (S66,
+ME75) to 2.5 s (S65, C65). The C72, CX65, M75 and SK65 didn't vibrate in the dumps tried (a setting), and the
+C6V, CX70 and M65 couldn't be tried in the emulator; FW89 rings with tone 41 there, the gentlest.
+
+The S66 has a list "Off" and six tunes (43 and 36 to 40; A14449CA, `A144491A` maps the choice to the tone,
+the menu entry's pointer is at A0B84AA0), which plays the tune under the focus for 3 s (`0xBB8`), but its
+Audio Settings show only "Vibrating Alert", on or off. Its service
+menu's test (`VibraTest_Open` A1581D30) plays tone 43 for 10 s.
+
+### Event by event
+
+What vibrates, at the first start's settings. In every row the stock's rhythm is also FW89's, which counts in
+10 ms ticks.
+
+| | EL71, E71, S75, S68: stock | FW89 | SGOLD: stock | FW89 |
+|---|---|---|---|---|
+| Call | Standard, while it rings | the same | the phone's tune, while it rings | the same |
+| Message | Chopper, 5 s | the same | the phone's tune, 2.3 to 2.5 s | the same tune, 2.3 s |
+| Alarm, reminder | Mosquito, while it rings | the same | not measured | the phone's tune, while it rings |
+| Second call, lost call, alarm in a call | not measured | one pulse of 400 ms | not measured | 240 ms, 130 off, 160 ms |
+| A sample in the settings | 5 s | one round | S66: 3 s | one round |
+| The service menu's test | 1 s on, 1 s off, 10 s | the same, in Developer | S66: tone 43, 10 s | the phone's tune, 10 s |
+| A MIDlet | 9 ms on, 9 off | 10 on, 10 off | 245 on, 65 off | 240 on, 60 off |
+
+### Choosing in FW89
+
+Settings › Sound has a pattern for calls and one for SMS, Alarm settings one for alarms and reminders
+([ui](../ui/README.md#sound-profiles)). They start as the factory's choices above. An SGOLD phone rings
+with its stock's tune for all three, and offers another only if its longest run and its share of on time are
+no larger than that tune's (`vibration_offered()`): the S66 and ME75 all three, every other phone its own alone.
+
+The patterns are read from the user's own fullflash when the image is built (`tools/re/vibra_patterns.py`,
+found by their SHA-256) into `gen/fw89_vibra_patterns.h`, which is never committed. Without them the build warns
+and names what is missing, and the phone vibrates in plain pulses.
 [Stock tick](clocks.md)
 
 ## Ghidra references
@@ -377,17 +490,30 @@ vibration on the S75 v40 leaves the motor off with the data cable, the USB cable
 the music set, and runs it with either headset. A plain charger plugged into the running phone turns
 it off too. The S66 v34 leaves the motor off with the data cable and with the plain charger.
 
-FW89 keeps the lock for MIDlets: with a charger, and on SGOLD2 with what the connector's code names a
+FW89 keeps the lock for MIDlets, calls, messages, alarms and ringtones: with a charger, and on SGOLD2 with what the connector's code names a
 cable or another accessory but no headset (`accessory_vibra_locked()`,
-`platform/accessory/accessory.c`). On SGOLD FW89 doesn't read the connector, so a MIDlet vibrates there
-with a data cable in. FW89's own vibrations have no lock: a phone that charges vibrates for a call.
+`platform/accessory/accessory.c`). On SGOLD FW89 doesn't read the connector, so it vibrates there
+with a data cable in. `fw89_app_vibrate()` and the Developer app have no lock.
 
 ### Emulator verification
 
 `test/emu/vibration_test.py` (EL71, E71, S75, S68, S66) checks the register trace: drive zero at boot;
+the list of patterns, which plays the one under the focus;
 pulses of 20, 50, 100 and 200 ms no more than 4 ms too long; a replacement at a different strength,
-a backlight change during it and a cancellation after the replaced deadline; and the MIDlet's seven
-lengths, pulse by pulse, while it draws without a pause and a thread of it computes.
+a backlight change during it and a cancellation after the replaced deadline; each of the
+stock's patterns and its own test, run by run, against the files in the fullflash; the MIDlet's seven
+lengths, pulse by pulse, while it draws without a pause and a thread of it computes; and that a crash
+stops the motor. `test/host/powerd/test_vibration.c` tries to break the limit with overlapping, repeated
+and replaced requests of several senders and with a motor thread that hangs.
 
 These checks establish the register
 sequence and timing only. Motor response still needs handset testing.
+
+## To test on a phone
+
+The emulator shows what is written to the motor's register, not what the motor does with it.
+
+- Settings › Sound › Call vibration: each pattern feels as the stock's of the same name, and moving on stops it.
+- A call, a message and an alarm vibrate in the chosen pattern, and with a charger in not at all.
+- Developer › Crash now while the motor runs: it stops at once.
+- An SGOLD phone rings as with its stock.

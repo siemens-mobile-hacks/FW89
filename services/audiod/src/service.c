@@ -113,7 +113,7 @@ struct service {
 static struct service *svc;
 
 int audiod_vibrate(uint32_t ms) {
-	struct powerd_req req = {.id = 100, .value = (int32_t)ms};
+	struct powerd_req req = {.id = 100 | POWERD_VIBRATE_NOTE, .value = (int32_t)ms};
 	return svc ? bus_send(svc->bus, BUS_EP_POWERD, POWERD_REQ_VIBRATE, &req, sizeof(req))
 	           : -ENODEV;
 }

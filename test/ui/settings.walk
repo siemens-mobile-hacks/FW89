@@ -8,6 +8,7 @@
 # test/emu/<board>/goldens/settings-NAME.png (emulator). Every value it changes is put back by Reset settings near the end.
 # free=fixed: the log grows during the walk and would move the rounded free space.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed free=fixed
+host-only svc telephony  # and with it powerd's vibration patterns
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
@@ -22,7 +23,9 @@ key down
 key center
 expect settings/sound
 shot sound
-key down                     # past the profile and the ringtones
+key down                     # past the profile, the ringtones and their vibration
+key down
+key down
 key down
 key down
 key left                     # Media 9 -> 8
@@ -65,6 +68,7 @@ key center
 expect settings/theme
 shot theme
 key soft_right
+key down
 key down
 key down
 key center                   # Theme wallpaper (it already is)

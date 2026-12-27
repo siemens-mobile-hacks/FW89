@@ -178,8 +178,6 @@ void power_off(void) __attribute__((noreturn));
  * result.
  */
 int power_charge_only(void);
-/* User-requested debug shutdown only. Allows up to 30 ms for the final UART log. */
-void power_off_with_console_drain(void) __attribute__((noreturn));
 /*
  * Restarts the phone: PCM stopped (no DSP command), backlight off, a log line naming the method,
  * the console drained, then the stock's restart sequence and SCU reset (hal_scu_reset()).

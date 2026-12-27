@@ -921,6 +921,7 @@ static const struct {
         {"obex", obex_cmd, false},
 #if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
         {"restart", restart_cmd, false},
+        {"crash-beep", crash_beep_cmd, false},
 #endif
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
@@ -946,7 +947,6 @@ static const struct {
         {"tone", tone, false},
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
-        {"crash-beep", crash_beep_cmd, false},
         {"bt", bt_cmd, false},
 #ifndef FW89_RAMBOOT
         {"rww", rww_cmd, false},

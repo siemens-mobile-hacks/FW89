@@ -86,6 +86,7 @@ static const struct {
         {"developer.vibra_100", 100, 100},
         {"developer.vibra_java_100", 100 | FW89_VIBRATE_JAVA, 100},
         {"developer.vibra_java_500", 100 | FW89_VIBRATE_JAVA, 500},
+        {"developer.vibra_stock", FW89_VIBRATE_TEST, 10000},
 };
 #define PULSES    (sizeof(pulses) / sizeof(pulses[0]))
 #define DRIVE_MAX 84           /* the PMIC's full drive */
@@ -231,6 +232,7 @@ static const struct fw89_screen_def exits_def = {
 /* A function of its own, so that the report names it. Nothing is mapped at the address. */
 __attribute__((noinline)) static void crash_test(void) {
 	printf("developer: crash now\n");
+	fflush(stdout); /* so that the report's last lines say it was a test */
 	*(volatile uint32_t *)0x30000000u = 0xDEAD;
 }
 

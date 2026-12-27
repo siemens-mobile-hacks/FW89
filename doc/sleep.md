@@ -244,7 +244,7 @@ powerd logs an hourly summary ([powerd.md](powerd.md#power-summary)).
 | `test/emu/sccu_sleep_test.py` (`sccu-sleep`; `--soak-ms` for longer runs) | the stock's sleeps traced, then FW89's camped, screen on and off |
 | `test/emu/sccu_off_test.py` | GSM off: sleeps, watchdog gaps, time, key and charger wake, then GSM again through DRX |
 | `test/emu/sccu_nocell_test.py` (`sccu-nocell`; `--sim none|pin`) | GSM on, no cell: the pauses' length and the share asleep, no sleep with the receiver on, watchdog gaps, time, key wake; then a cell in reach is found by the next search |
-| `test/emu/sccu_nocell_events_test.py` (`sccu-nocell-events`) | the same rest ended by the charger, USB, SIM traffic, a call without a cell, a manual search, GSM off and on, the clock set back, a Bluetooth link, a tone, the alarm: each served at once, then asleep again; the tone without a gap through a search |
+| `test/emu/sccu_nocell_events_test.py` (`sccu-nocell-events`) | the same rest ended by the charger, USB, SIM traffic, a call without a cell, a manual search, GSM off and on, the clock set back, a Bluetooth link, a tone, the alarm (within 0.5 s of its time, by the RTC's own writes): each served at once, then asleep again; the tone without a gap through a search |
 
 `sccu_sleep_test.py`, no data cable, stock 120 s, FW89 300 s with the screen on and 600 s off:
 

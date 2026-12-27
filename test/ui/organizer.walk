@@ -22,7 +22,7 @@ elapse 2100
 wait 100
 expect countdown/countdown+alarm
 saw ring 5 level 16 loops -1 rising speaker
-saw vibrate 100 500
+saw vibrate pattern 6 5000
 shot countdown-rings
 key soft_right                                     # Stop
 wait 100

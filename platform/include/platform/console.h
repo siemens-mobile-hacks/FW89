@@ -34,8 +34,9 @@ struct platform_console_stats {
 };
 void platform_console_stats(struct platform_console_stats *out);
 
-/* Waits until everything written to the console has left the UART, at most timeout_ms. Call it
-   with interrupts enabled, from a thread. Returns 0, or -ETIMEDOUT. */
+/* Waits until what the console holds at the call has left the UART, at most timeout_ms and only while
+   characters leave. A full queue, 2048, takes 178 ms at 115200 baud. Call it with interrupts enabled,
+   from a thread. Returns 0, or -ETIMEDOUT. */
 int platform_console_drain(unsigned int timeout_ms);
 
 /* The rate the UART would run at when asked for baud (termios c_speed on /dev/ttyS0, which

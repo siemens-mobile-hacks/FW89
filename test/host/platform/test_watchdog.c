@@ -193,7 +193,8 @@ int main(int argc, char **argv) {
 	}
 	if (strcmp(argv[1], "shutdown") == 0) {
 		watchdog_shutdown();
-		return watchdog_check() || stops != 1 || renewals != 1;
+		watchdog_shutdown();
+		return watchdog_check() || !watchdog_shut_down() || stops != 2 || renewals != 1;
 	}
 	now = (race ? now : 0) + (uint64_t)ms * 1000;
 	if (!watchdog_check() || renewals != 2 || serves != 2 || stops != 0)
@@ -201,5 +202,6 @@ int main(int argc, char **argv) {
 	now++;
 	if (watchdog_check() || watchdog_check() || renewals != 2 || stops != 1)
 		return 1;
-	return 0;
+	watchdog_shutdown();
+	return watchdog_shut_down();
 }

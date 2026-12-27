@@ -224,6 +224,7 @@ struct player {
 	struct midi_player *midi;
 	uint8_t *midi_data;
 	char midi_path[AUDIOD_PATH_MAX];
+	struct midi_pcm *midi_pcm; /* output thread only, while playing over Bluetooth */
 	bool midi_on;      /* the synth runs */
 	bool midi_restart; /* stop the synth; it starts again at the player's position */
 	unsigned int midi_output;
@@ -1468,9 +1469,15 @@ static void midi_out_stop(struct player *p) {
 	if (!p->midi_on)
 		return;
 	pthread_mutex_unlock(&p->mu);
-	p->cfg.out->midi_stop(p->cfg.out_ctx);
+	if (p->midi_pcm) {
+		p->cfg.out->stop(p->cfg.out_ctx);
+		free(p->midi_pcm);
+		p->midi_pcm = NULL;
+	} else
+		p->cfg.out->midi_stop(p->cfg.out_ctx);
 	pthread_mutex_lock(&p->mu);
 	p->midi_on = false;
+	p->sink = 0;
 }
 
 /* A beep or tone over the DSP synth: its parts as notes on the synth's tone channel (the PCM
@@ -1504,14 +1511,94 @@ static void synth_beep(struct player *p) {
 	midi_player_tones(p->midi, parts, n, (uint8_t)(down < 120 ? 127 - down : 7));
 }
 
+/* The local synth has no PCM output. Render the same slots for the wireless encoder,
+ * using the output thread's block so a close during a write can free the song. */
+static void midi_wireless_step(struct player *p, unsigned rate) {
+	const struct player_out_ops *out = p->cfg.out;
+	int err = 0;
+
+	if (!p->midi_on) {
+		if (!out->wireless_start || (rate != 44100 && rate != 48000)) {
+			output_failed(p, -ENOTSUP);
+			return;
+		}
+		p->midi_pcm = calloc(1, sizeof(*p->midi_pcm));
+		if (!p->midi_pcm) {
+			output_failed(p, -ENOMEM);
+			return;
+		}
+		if (p->cfg.sink_returns)
+			p->cfg.sink_returns(true);
+		pthread_mutex_unlock(&p->mu);
+		err = out->wireless_start(p->cfg.out_ctx, rate);
+		pthread_mutex_lock(&p->mu);
+		if (err) {
+			free(p->midi_pcm);
+			p->midi_pcm = NULL;
+		} else {
+			p->midi_on = true;
+			p->midi_output = p->output;
+			p->sink = rate;
+			return;
+		}
+	} else if (!midi_player_pcm(p->midi, p->midi_pcm, rate, p->blk)) {
+		midi_out_stop(p);
+		end_of_track(p);
+	} else {
+		size_t words = 2 * (rate / 50);
+		uint16_t gain = output_gain(p);
+
+		pthread_mutex_unlock(&p->mu);
+		audiod_gain(p->blk, words, gain);
+		for (size_t i = 0; i < words && !err;) {
+			size_t n = out->block(p->cfg.out_ctx);
+			if (n > words - i)
+				n = words - i;
+			err = out->write(p->cfg.out_ctx, p->blk + i, n);
+			i += n;
+		}
+		pthread_mutex_lock(&p->mu);
+		p->st.blocks++;
+		p->st.output_frames += words / 2;
+	}
+	if (err) {
+		midi_out_stop(p);
+		if (err == -ENOTCONN)
+			sink_failed(p, err);
+		else
+			output_failed(p, err);
+	}
+	deliver(p);
+}
+
 /* One frame of the MIDI track to the synth, starting it first. Lock held, dropped around the
  * output's calls; the frame buffer is the output thread's own. */
 static void midi_step(struct player *p) {
 	if (p->running) {
 		out_stop(p);
+		p->sink = 0;
 		return;
 	}
 	p->midi_restart = false;
+	if (p->sink_gone != SINK_KEPT && sink_awaited(p)) {
+		timed_wait(&p->out_cv, &p->mu, SINK_POLL_MS);
+		return;
+	}
+	if (p->state != AUDIOD_PLAYING)
+		return;
+	unsigned rate = p->cfg.out->preferred_rate ? p->cfg.out->preferred_rate() : 0;
+	if (p->midi_on && p->sink != rate) {
+		bool lost = p->midi_pcm != NULL;
+
+		midi_out_stop(p);
+		if (lost)
+			sink_failed(p, -ENOTCONN);
+		return;
+	}
+	if (rate) {
+		midi_wireless_step(p, rate);
+		return;
+	}
 	if (!midi_player_frame(p->midi, p->frame)) {
 		midi_out_stop(p);
 		end_of_track(p);

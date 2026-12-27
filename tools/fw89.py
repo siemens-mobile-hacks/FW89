@@ -657,6 +657,8 @@ def build_fw89(board, debug, fresh, jobs):
         try:
             vibra = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra.py'))
             vibra['generate'](['s66'] if full else phones_of(board), gen, log)
+            patterns = runpy.run_path(str(Path(__file__).parent / 're' / 'vibra_patterns.py'))
+            patterns['generate'](['s66'] if full else phones_of(board), gen, log, sgold=full)
             if full:
                 if __package__:
                     from .sgold.audio import generate
