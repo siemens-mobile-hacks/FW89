@@ -53,6 +53,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 | 5 | **Hardware ID 412** (the stock's value 0x2C): HW_DET_MOB_TYPE3 and TYPE4 high. v00 and v51 refuse to start on any other. | c81 | `stock_hwid.py --check`; bsp `[gpio.inputs]` | verified (emulator) |
 | 6 | **EBU:** the stock's first 170 EBU writes are the S75's, in order and value ([ebu-sdram.md](ebu-sdram.md)). | c81 | T-IO | from stock code (trace) |
 | 7 | **Restart record** ([watchdog.md](watchdog.md) fact 31): v51 chooses between SRAM 0x80000 and 0x81000 by the chip revision, as EL71v45 does; v00 knows 0x80000 only. FW89 clears both and, from a RAM boot, writes the EL71's. | c81 | v51 A022F950, bootcore A000A5A4; v00 A022EA48 | from stock code |
+| 36 | **Restart:** the stock sets BUSCON0 = 80520600 and BUSAP0 = FFFFFFFF, and the same for CS2 when there is a second die, as the EL71 and S68. The S75's stock, with the same dies, writes BUSAP 88F21000. v51 A139366C, S75v52 A13A80D4, S68v52 A107CD78. v00 has the same routine. | c81, s75, s68 | the restart routine of each | from stock code |
 
 ### Pins, clocks and sleep
 

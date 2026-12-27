@@ -171,14 +171,21 @@ const struct hal_boot_ebu *hal_boot_ebu_select(const struct fw89_board *board,
 	}
 }
 
+#if !defined(FW89_UPDATER)
+/* The C81's stock has the S75's dies but resets with the EL71's value (board-c81.md fact 36). */
+static uint32_t reset_busap(const struct hal_boot_ebu *ebu) {
+	return fw89_board_is(FW89_PHONE_C81) ? RESET_BUSAP_SLOWEST : ebu->reset_busap;
+}
+#endif
+
 uint32_t hal_boot_ebu_reset_busap(void) {
 #ifdef FW89_UPDATER
 	extern uint32_t updater_reset_busap; /* os/updater/main.c */
 	return updater_reset_busap;
 #elif defined(FW89_RAMBOOT)
-	return hal_boot_ebu_for(fw89_board())->reset_busap;
+	return reset_busap(hal_boot_ebu_for(fw89_board()));
 #else
-	return hal_boot_ebu_select(fw89_board(), hal_board_facts())->reset_busap;
+	return reset_busap(hal_boot_ebu_select(fw89_board(), hal_board_facts()));
 #endif
 }
 

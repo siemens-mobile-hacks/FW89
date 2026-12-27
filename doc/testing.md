@@ -52,7 +52,7 @@ anyway.
 | Variable | Meaning | Default |
 |---|---|---|
 | `CHECK_FULL` | the emulator tier's level: unset, `1` or `all` (above) | unset |
-| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 c81 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the four main phones |
+| `CHECK_BOARDS` | the phones of the build and emulator tiers: el71 e71 s75 s68 c81 and the SGOLD image's s66 s65 sp65 cx65 cx70 m65 c65 c6v c72 sl65 c75 me75 cf75 cx75 m75 sk65 | the level's; with `CHECK_TESTS` the five main phones |
 | `CHECK_TESTS` | only these emulator tests (space or comma separated); the build tier and `emu_prepare` then make only what they need (`NEEDED_BY` in check.sh: most need only the debug image) | all |
 | `CHECK_JOBS` | builds, host tests and emulator tests at once | half the cores |
 | `CHECK_EMU_JOBS` | emulator tests at once | `CHECK_JOBS` if set, else three quarters of the cores |
