@@ -536,8 +536,7 @@ static void time_icons(void) {
 		uint32_t t0 = fw89_ms();
 		char jad[FW89_JAVA_PATH_MAX + 1];
 		jar_jad(j.path, jad, sizeof(jad));
-		int err = jar_icon(
-		        j.path, jad, (unsigned)fw89_ui_size(FW89_SIZE_ROW_IMAGE), icons_bg(), &px, &w, &h);
+		int err = jar_icon(j.path, jad, (unsigned)fw89_ui_size(FW89_SIZE_ROW_IMAGE), &px, &w, &h);
 		printf("apps: icon %s %d %ux%u %lu ms\n", (const char *)j.name, err, (unsigned)w,
 		        (unsigned)h, (unsigned long)(fw89_ms() - t0));
 		free(px);

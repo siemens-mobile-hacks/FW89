@@ -52,19 +52,18 @@ int fw89_update_install(const char *path, const char **why) {
 #define BAR_H       (UI_SPACE_M)
 #define ERR_UNKNOWN_FLASH 1 /* beside enum upd89_error */
 
-/* The SGOLD phones end an update switched off (doc/sgold-parity.md P9). */
+/* No SGOLD phone's restart is proven yet (doc/hw/sgold-s66-power.md "Restart"): one that fails
+ * leaves the phone switched off. */
 #ifdef FW89_SGOLD_FULL
-#define NOTE    (powerd_reads_battery() ? "update.switches_off" : "update.switches_off_battery")
-#define DONE    "update.done_off"
-#define REFUSED "update.refused_off"
+#define NOTE (powerd_reads_battery() ? "update.restarts" : "update.restarts_battery")
+#define DONE "update.done_or_off"
 #else
 #ifdef FW89_RAMBOOT
 #define NOTE "update.replaces"
 #else
 #define NOTE "update.restarts"
 #endif
-#define DONE    "update.done"
-#define REFUSED "update.refused"
+#define DONE "update.done"
 #endif
 
 extern const uint8_t updater_program[], updater_program_end[];
@@ -317,7 +316,7 @@ static const char *const messages[UPDATER_PICTURES] = {
         [UPDATER_PICTURE_WRITING] = "update.writing",
         [UPDATER_PICTURE_CARD] = "update.card",
         [UPDATER_PICTURE_DONE] = DONE,
-        [UPDATER_PICTURE_REFUSED] = REFUSED,
+        [UPDATER_PICTURE_REFUSED] = "update.refused",
         [UPDATER_PICTURE_FAILED] = "update.failed",
 };
 

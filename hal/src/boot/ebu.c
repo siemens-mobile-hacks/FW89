@@ -693,9 +693,12 @@ HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter) {
 	EBU_SDRMREF(0) &= ~cmd;
 }
 
+#endif
+
+#if !defined(FW89_SGOLD_ONLY) || !defined(FW89_RAMBOOT)
 /* The stock's restart (doc/hw/watchdog.md fact 29, its SRAM routine 0x8AA88): RF_CLK parked
    around CS0 and CS2 going asynchronous with the slowest timing the stock uses there (busap:
-   the board's). */
+   the board's). The SGOLD stocks set CS2 only where they found a second die. */
 #define RESET_BUSCON  0x80520600u
 #define RF_CLK_IN     GPIO_PS_MANUAL
 #define RF_CLK_LOW    (GPIO_PS_MANUAL | GPIO_DIR_OUT)
@@ -707,14 +710,18 @@ HAL_RAMFUNC void hal_boot_ebu_restart(uint32_t busap) {
 	GPIO_PIN(GPIO_RF_CLK) = RF_CLK_LOW;
 	EBU_BUSCON(0) = RESET_BUSCON;
 	EBU_BUSAP(0) = busap;
-	EBU_BUSCON(2) = RESET_BUSCON;
-	EBU_BUSAP(2) = busap;
+#ifdef FW89_SGOLD_ONLY
+	if (EBU_ADDRSEL(2) & ENABLE)
+#endif
+	{
+		EBU_BUSCON(2) = RESET_BUSCON;
+		EBU_BUSAP(2) = busap;
+	}
 	GPIO_PIN(GPIO_RF_CLK) = RF_CLK_PULLUP;
 	GPIO_PIN(GPIO_RF_CLK) = RF_CLK_IN;
 	for (volatile unsigned i = 0; i < RF_CLK_SETTLE; i++)
 		;
 }
-
 #endif
 
 #if defined(FW89_SGOLD_ONLY) && defined(FW89_RAMBOOT)
@@ -724,7 +731,7 @@ HAL_RAMFUNC void hal_sgold_expand_ram(void) {
 }
 #endif
 
-#if defined(FW89_DIAG_132) && !defined(FW89_RAMBOOT)
+#if defined(FW89_DIAG_132) && !defined(FW89_RAMBOOT) && !defined(FW89_UPDATER)
 /* The S66 uses the same EBU registers but distinct timings. doc/hw/sgold-startup.md. */
 static HAL_ALWAYS_INLINE void set_mode(unsigned bank) {
 	EBU_SDRMOD(bank) = 0x23;

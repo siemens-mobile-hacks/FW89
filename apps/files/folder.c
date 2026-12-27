@@ -11,18 +11,24 @@
 
 #include <fw89/program.h>
 
-#include "files.h"
+#include "install.h"
 
 /* --- Reading a folder ----------------------------------------------------------------------- */
 
+static void free_list(struct files_entry *e, unsigned n) {
+	for (unsigned i = 0; i < n; i++)
+		free(e[i].name);
+	free(e);
+}
+
 static void free_entries(struct files_folder *d) {
-	for (unsigned i = 0; i < d->n; i++)
-		free(d->e[i].name);
-	free(d->e);
+	free_list(d->e, d->n);
 	free(d->packages);
 	d->packages = NULL;
 	d->e = NULL;
 	d->n = 0;
+	d->marked = 0;
+	d->selecting = false;
 }
 
 static const char *label(const struct files_entry *e) {
@@ -37,11 +43,15 @@ static int by_name(const void *pa, const void *pb) {
 }
 
 static void find_packages(struct files_folder *d) {
+	free(d->packages);
 	const int n = fw89_store_packages(&d->packages);
 	for (unsigned i = 0; i < d->n; i++)
 		for (int k = 0; k < n; k++)
-			if (!strcmp(d->e[i].name, d->packages[k].target))
+			if (!strcmp(d->e[i].name, d->packages[k].target)) {
 				d->e[i].package = &d->packages[k];
+				d->e[i].size = d->packages[k].size;
+				d->e[i].sized = true;
+			}
 }
 
 /*
@@ -51,13 +61,25 @@ static void find_packages(struct files_folder *d) {
  */
 static int load(struct files_folder *d) {
 	char p[FOP_PATH_MAX];
-	unsigned cap = 0;
-	free_entries(d);
+	unsigned cap = 0, was_n = 0;
+	struct files_entry *was = NULL;
+	if (d->marked) {
+		was = d->e;
+		was_n = d->n;
+		d->e = NULL;
+		d->n = 0;
+	} else {
+		bool selecting = d->selecting;
+		free_entries(d);
+		d->selecting = selecting;
+	}
 	d->stale = false;
 	DIR *dir = opendir(d->path);
 	if (!dir) {
 		d->err = -errno;
 		printf("files: open %s failed %d\n", d->path, d->err);
+		free_list(was, was_n);
+		free_entries(d);
 		return d->err;
 	}
 	d->err = 0;
@@ -91,6 +113,7 @@ static int load(struct files_folder *d) {
 		e->items = -1;
 		e->more = false;
 		e->package = NULL;
+		e->marked = false;
 		d->n++;
 	}
 	if (errno)
@@ -100,6 +123,10 @@ static int load(struct files_folder *d) {
 		find_packages(d);
 	if (d->n > 1)
 		qsort(d->e, d->n, sizeof(d->e[0]), by_name);
+	if (was) {
+		files_marks_keep(d, was, was_n);
+		free_list(was, was_n);
+	}
 	return 0;
 }
 
@@ -157,23 +184,24 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char sub[48];
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = &d->e[i];
-	r->icon = files_icon(e->name, e->dir);
+	r->icon = e->marked ? FW89_ICON_CHECK_CIRCLE | FW89_ICON_FILL : files_icon(e->name, e->dir);
 	r->label = label(e);
+	r->flags = FW89_ROW_DATA | (e->dir || e->marked ? FW89_ROW_ACCENT : 0);
 	if (e->package) {
 		const struct fw89_store_package *p = e->package;
 		char size[24];
-		if (p->icon != FW89_ICON_NONE)
-			r->icon = p->icon;
-		else if (!p->app[0])
-			r->icon = FW89_ICON_CARDS;
-		r->app = p->app[0] ? p->app : NULL;
-		fw89_format_size(size, sizeof(size), p->size);
-		snprintf(sub, sizeof(sub), "%s%s%s", p->version, p->version[0] ? " · " : "", size);
+		if (!e->marked) {
+			if (p->icon != FW89_ICON_NONE)
+				r->icon = p->icon;
+			else if (!p->app[0])
+				r->icon = FW89_ICON_CARDS;
+			r->app = p->app[0] ? p->app : NULL;
+		}
+		snprintf(sub, sizeof(sub), "%s%s%s", p->version, p->version[0] ? " · " : "",
+		        files_entry_size(d, e, size, sizeof(size)));
 		r->sub = sub;
-		r->flags = FW89_ROW_DATA;
 		return;
 	}
-	r->flags = FW89_ROW_DATA | (e->dir ? FW89_ROW_ACCENT : 0);
 	if (e->dir) {
 		if (e->items < 0) {
 			char p[FOP_PATH_MAX];
@@ -237,6 +265,7 @@ static void folder_build(fw89_screen *s) {
 		return;
 	}
 	if (!d->n) {
+		d->selecting = false;
 		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.folder_empty"),
 		        fw89_tr("files.folder_empty_hint"));
 		const char *options =
@@ -251,14 +280,31 @@ static void folder_build(fw89_screen *s) {
 				fw89_list_set_focus(s, i);
 		d->focus_name[0] = '\0';
 	}
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+	if (d->selecting)
+		fw89_title(s, files_marked_title(d, buf, sizeof(buf)));
+	fw89_softkeys(s, fw89_tr("ui.options"), d->selecting ? FW89_ICON_CHECK_CIRCLE : FW89_ICON_CHECK,
+	        fw89_tr(d->selecting ? "ui.done" : "ui.back"));
 }
 
 static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
 	if (files_busy(files_of(s)))
 		return true;
 	struct files_folder *d = folder_of(s);
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	if (k->role == FW89_ROLE_SOFT_RIGHT && d->selecting) {
+		files_select_end(s);
+		return true;
+	}
+	if (k->code == FW89_KC_HASH && d->n) {
+		/* Marks one after the other: the next is in focus. */
+		unsigned i = fw89_list_focus(s);
+		files_mark(s, i);
+		if (i + 1 < d->n)
+			fw89_list_set_focus(s, i + 1);
+		return true;
+	}
+	if (k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
 	if (files_drive_ready(files_drive_of(d->path)) && !d->err)
 		files_options(s);
@@ -279,8 +325,15 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 		files_open_file(s, p);
 }
 
+static void folder_activate(fw89_screen *s, unsigned row) {
+	if (folder_of(s)->selecting)
+		files_mark(s, row);
+	else
+		files_open_entry(s, row);
+}
+
 /* Whether FILE is one of FW89's own apps, which the image has a stub of. */
-static bool own_app(const char *file) {
+bool files_own_app(const char *file) {
 	const struct fw89_app_def *def;
 	size_t n = strcspn(file, ".");
 	for (unsigned i = 0; (def = fw89_app_at(i)) != NULL; i++)
@@ -312,7 +365,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 			char arg[FOP_PATH_MAX + 8];
 			snprintf(arg, sizeof(arg), "run:%s", p);
 			fw89_app_start("terminal", arg);
-		} else if (kind == FW89_MODULE_UI && strncmp(p, "/app/", 5) && own_app(name)) {
+		} else if (kind == FW89_MODULE_UI && strncmp(p, "/app/", 5) && files_own_app(name)) {
 			files_run_package(s, p);
 		} else if (kind == FW89_MODULE_UI) {
 			if (fw89_app_start_file(p, NULL, why, sizeof(why)) < 0)
@@ -335,7 +388,7 @@ void files_open_file(fw89_screen *s, const char *p) {
 		snprintf(arg, sizeof(arg), "%s:%s",
 		        strcasecmp(fw89_path_ext(name), "7cicons") ? "theme" : "icons", p);
 		fw89_app_start("settings", arg);
-	} else if (!own_app("j2me") && (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
+	} else if (!files_own_app("j2me") && (!strcasecmp(fw89_path_ext(name), "jad") || files_is_jar(name))) {
 		fw89_error(fw89_tr("files.no_java"));
 	} else if (!strcasecmp(fw89_path_ext(name), "jad")) {
 		/* Java runs the jar it names; Back from its screen returns here. */
@@ -377,7 +430,7 @@ static void folder_destroy(fw89_screen *s) {
 const struct fw89_screen_def files_folder_def = {.id = "folder",
         .build = folder_build,
         .key = folder_key,
-        .activate = files_open_entry,
+        .activate = folder_activate,
         .destroy = folder_destroy,
         .where = folder_where};
 

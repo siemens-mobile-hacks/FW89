@@ -22,12 +22,11 @@
 #include <hal/cfi.h>
 #include <hal/rtc.h>
 #include <hal/sgold.h>
-#include <platform/rtc.h>
 #else
 #include <hal/dma.h>
 #include <hal/pmic.h>
-#include <siegsm/sim.h>
 #endif
+#include <siegsm/sim.h>
 
 #define FREEZE_MS 5000u
 #define SIM_MS    2000u
@@ -45,23 +44,30 @@ static uint32_t crc32(const void *data, size_t len) {
 	return ~crc;
 }
 
-#ifdef FW89_SGOLD_FULL
 static _Noreturn void give_up(void) {
-	power_off();
+	power_restart();
 }
 
-/* The updater ends with a switch-off: what power_off() leaves in the RTC is set here. The CPU keeps
- * its clock, the stock's. The bridge stays locked, so that the display and the card's controller are
- * between two transfers when FW89 ends. */
+static void stop_sim(void) {
+	int ret = sim_prepare_reset(SIM_MS);
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "update: SIM shutdown failed (%d), switching off", ret);
+		power_off();
+	}
+}
+
+#ifdef FW89_SGOLD_FULL
+/* The CPU keeps its clock. The bridge stays locked, so that the display and the card's controller
+ * are between two transfers when FW89 ends. */
 static void prepare(struct updater_request *req) {
 	struct updater_phone phone;
 
 	if (hal_cfi_busy() || updater_phone(&phone) < 0) {
-		hal_log(HAL_LOG_ERR, "update: the flash can't be written now, switching off");
+		hal_log(HAL_LOG_ERR, "update: the flash can't be written now, giving up");
 		give_up();
 	}
 	memcpy(req->layout, phone.layout, sizeof(req->layout));
-	rtc_alarm_going_off();
+	stop_sim();
 	hal_rtc_mark_set(HAL_RTC_MARK(HAL_RTC_MARK_OFF, 0, 0));
 	hal_s66_bridge_lock();
 	req->panel_strap = hal_sgold_display_state();
@@ -90,21 +96,13 @@ int updater_phone(struct updater_phone *out) {
 	return 0;
 }
 
-static _Noreturn void give_up(void) {
-	power_restart();
-}
-
 static void prepare(struct updater_request *req) {
 	struct display_info panel;
 
 	dsp_pcm_shutdown();
 	while (camera_close() == 0)
 		;
-	int ret = sim_prepare_reset(SIM_MS);
-	if (ret < 0) {
-		hal_log(HAL_LOG_ERR, "update: SIM shutdown failed (%d), switching off", ret);
-		power_off();
-	}
+	stop_sim();
 	/* The user's cap would make an update of minutes longer. */
 	cpu_max_set(CPU_LEVEL_208M);
 	display_get_info(&panel);

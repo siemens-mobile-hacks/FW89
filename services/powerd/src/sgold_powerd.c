@@ -38,7 +38,7 @@
 #define IO_FLUSH_MS 6000u /* as powerd.c */
 #define SHUTDOWN_UI_MS 1000u /* as powerd.c */
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
-#define STOP_TIMEOUT 1000 /* audiod's stop */
+#define STOP_TIMEOUT 2500 /* audiod's stop, a recording's last write in it */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -104,26 +104,27 @@ static void backlight(bool fresh, uint32_t now) {
 		        pol.bl_retry ? ", again" : "");
 }
 
-/* A switch-off of powerd's own: the UI shows it, playback stops. */
-static void announce(const char *reason) {
-	struct powerd_shutdown s = {0};
+/* A switch-off of powerd's own, or a restart: the UI shows it. */
+static void announce(const char *reason, bool restart) {
+	struct powerd_shutdown s = {.restart = restart};
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);
-	printf("powerd: shutdown %s\n", reason);
+	printf("powerd: %s %s\n", restart ? "restart" : "shutdown", reason);
 	fflush(stdout);
 	bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SHUTDOWN, &s, sizeof(s));
 	usleep(SHUTDOWN_UI_MS * 1000u);
 	watchdog_beat(wdt);
-	struct audiod_msg stop = {0};
+}
+
+/* The steps of a switch-off or a restart, up to what ends FW89. */
+static void wind_down(void (*last)(void) __attribute__((noreturn)), bool restart) {
+	off_limit_start(OFF_LIMIT_MS, last);
+	power_charge_end(); /* no charge checks from here on */
+	vibration_shutdown();
+	/* Before the sync: a recording is saved first. */
+	struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 	struct bus_msg reply;
 	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	watchdog_beat(wdt);
-}
-
-/* The switch-off's steps, up to what ends FW89. */
-static void wind_down(void) {
-	off_limit_start(OFF_LIMIT_MS, power_off);
-	power_charge_end(); /* no charge checks from here on */
-	vibration_shutdown();
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
@@ -132,12 +133,17 @@ static void wind_down(void) {
 	if (powerd_io_flush(IO_FLUSH_MS) < 0)
 		printf("powerd: charge log and settings not all written\n");
 	platform_log_flush();
+	if (restart) {
+		int ret = powerd_leave_mark(POWERD_RESTART_MARK);
+		if (ret < 0)
+			printf("powerd: restart mark failed %d\n", ret);
+	}
 	sync();
 	off_limit_last();
 }
 
 static void switch_off(void) {
-	wind_down();
+	wind_down(power_off, false);
 	power_off();
 }
 
@@ -153,9 +159,28 @@ bool powerd_reads_battery(void) {
 
 #ifndef FW89_RAMBOOT
 static void run_update(void) {
-	announce("update");
-	wind_down();
+	announce("update", true);
+	wind_down(power_restart, true);
 	updater_run(update.program, update.program_size, update.request, update.capacity, update.fd);
+}
+
+static _Noreturn void restart(void) {
+	announce("request", true);
+	wind_down(power_restart, true);
+	power_restart();
+}
+
+/* For a tester's log: whether the restart asked for came as the reset, or ended switched off. Where
+ * /data can't be written (the SK65, a Spansion CF75) there is no mark, and only the status tells. */
+static void log_restart(void) {
+	uint32_t status;
+	bool reset = power_was_reset(&status);
+	if (unlink(POWERD_RESTART_MARK) == 0)
+		printf("powerd: restart %s, reset status %08x\n",
+		        reset ? "worked" : "FAILED: the phone went off and was switched on",
+		        (unsigned)status);
+	else
+		printf("powerd: reset status %08x\n", (unsigned)status);
 }
 #endif
 
@@ -187,7 +212,7 @@ static void apply(uint32_t act, uint32_t now) {
 	}
 	fflush(stdout);
 	if (act & POLICY_ACT_SHUTDOWN) {
-		announce("battery-empty");
+		announce("battery-empty", false);
 		switch_off();
 	}
 }
@@ -218,6 +243,10 @@ static void request(struct bus_msg *msg, int len, uint32_t now) {
 			switch_off();
 			return;
 #ifndef FW89_RAMBOOT
+		case POWERD_REQ_RESTART:
+			if (answer)
+				bus_reply(bus, msg, 0, NULL, 0);
+			restart();
 		case POWERD_REQ_UPDATE:
 			if (!update.program)
 				ret = -EINVAL;
@@ -353,6 +382,9 @@ int powerd_start(void) {
 		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
 	if (battery)
 		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
+#ifndef FW89_RAMBOOT
+	log_restart();
+#endif
 	powerd_io_start(bus);
 	struct policy_cfg cfg;
 	read_cfg(&cfg);

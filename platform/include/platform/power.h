@@ -187,6 +187,8 @@ void power_off_with_console_drain(void) __attribute__((noreturn));
  * The caller syncs files first. Never returns.
  */
 void power_restart(void) __attribute__((noreturn));
+/* SGOLD: whether this start followed a reset like power_restart()'s; *status is SCU_RST_SR. */
+bool power_was_reset(uint32_t *status);
 
 /*
  * Charger (doc/hw/charging.md). The state follows the stock's three values (fact 6). FW89 programs

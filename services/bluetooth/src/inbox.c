@@ -26,8 +26,8 @@ enum { NAME_BYTES = 120, KEEP_FREE = 64 << 10, CHECK_EVERY = 32 << 10 };
 struct inbox {
 	int fd;
 	bool named, failed;
+	bool cancelled; /* by the user: until the peer's session ends */
 	uint32_t length, got, checked;
-	int percent;
 	char name[NAME_BYTES + 1];
 	char dir[32], part[48], path[NAME_BYTES + 48];
 };
@@ -36,31 +36,45 @@ struct inbox *inbox_open(void) {
 	struct inbox *b = calloc(1, sizeof(*b));
 	if (b)
 		b->fd = -1;
+	bt_inbox_cancelled(); /* one that came too late for the last file */
 	return b;
 }
 
-/* WHY: -1 or BT_INBOX_NO_SPACE, also for a file that never started. */
+/* A file that never started is told of only if the phone couldn't take it. */
 static void drop(struct inbox *b, int why) {
-	if (b->fd < 0 && why == BT_INBOX_NO_SPACE) {
-		bt_inbox_update(b->name, why);
-	} else if (b->fd >= 0) {
+	bool begun = b->fd >= 0;
+	if (begun) {
 		close(b->fd);
 		unlink(b->part);
 		b->fd = -1;
-		bt_inbox_update(b->path, why);
 	}
+	if (begun || why == BT_INBOX_NO_SPACE || why == BT_INBOX_UNSAVED)
+		bt_inbox_end(b->name, why);
 	b->named = b->failed = false;
 	b->length = b->got = b->checked = 0;
 	b->name[0] = 0;
 }
 
+/* The peer's session ended, or it starts one. */
+static void session(struct inbox *b, int why) {
+	drop(b, bt_inbox_cancelled() ? BT_INBOX_CANCELLED : why);
+	b->cancelled = false;
+}
+
 void inbox_reset(struct inbox *b) {
-	drop(b, -1);
+	session(b, BT_INBOX_LOST);
+}
+
+void inbox_poll(struct inbox *b) {
+	if (!bt_inbox_cancelled())
+		return;
+	drop(b, BT_INBOX_CANCELLED);
+	b->cancelled = true;
 }
 
 void inbox_close(struct inbox *b) {
 	if (b)
-		drop(b, -1);
+		session(b, BT_INBOX_LOST);
 	free(b);
 }
 
@@ -129,8 +143,7 @@ static uint8_t start_on(struct inbox *b, const char *root) {
 		unlink(b->part);
 		return OBEX_RSP_CONFLICT;
 	}
-	b->percent = 0;
-	bt_inbox_update(b->path, 0);
+	bt_inbox_start(b->name, b->length);
 	return 0;
 }
 
@@ -160,10 +173,7 @@ static uint8_t body(struct inbox *b, const uint8_t *p, size_t n) {
 		n -= (size_t)w;
 		b->got += (uint32_t)w;
 	}
-	int percent = b->length ? (int)((uint64_t)b->got * 99 / b->length) : 0;
-	percent = percent > 99 ? 99 : percent;
-	if (percent != b->percent)
-		bt_inbox_update(b->path, b->percent = percent);
+	bt_inbox_got(b->got);
 	return 0;
 }
 
@@ -174,12 +184,24 @@ static uint8_t finish(struct inbox *b) {
 	/* The name may have been taken since: look again. */
 	if (rc || free_path(b) || rename(b->part, b->path)) {
 		unlink(b->part);
-		bt_inbox_update(b->path, -1);
 		return OBEX_RSP_INTERNAL;
 	}
 	printf("bluetooth: received %u bytes\n", (unsigned)b->got);
-	bt_inbox_update(b->path, 100);
+	bt_inbox_end(b->path, 0);
 	return 0;
+}
+
+static int why(uint8_t rsp) {
+	switch (rsp) {
+		case OBEX_RSP_DATABASE_FULL:
+			return BT_INBOX_NO_SPACE;
+		case OBEX_RSP_INTERNAL:
+		case OBEX_RSP_UNAVAILABLE:
+		case OBEX_RSP_CONFLICT:
+			return BT_INBOX_UNSAVED;
+		default:
+			return BT_INBOX_LOST;
+	}
 }
 
 static uint8_t put(struct inbox *b, const uint8_t *in, size_t len) {
@@ -209,7 +231,7 @@ static uint8_t put(struct inbox *b, const uint8_t *in, size_t len) {
 		return OBEX_RSP_CONTINUE;
 	if (rsp)
 		printf("bluetooth: file refused, %s\n", obex_rsp_name(rsp));
-	drop(b, rsp == OBEX_RSP_DATABASE_FULL ? BT_INBOX_NO_SPACE : -1);
+	drop(b, why(rsp));
 	/* A sender may put several packets of a refused file before it looks: refuse those too. */
 	b->failed = rsp && !final;
 	return rsp ? rsp : OBEX_RSP_SUCCESS;
@@ -230,7 +252,7 @@ size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *ou
 	size_t n = 3;
 	switch (in[0]) {
 		case OBEX_OP_CONNECT:
-			drop(b, -1);
+			session(b, BT_INBOX_LOST);
 			rsp = len < 7 ? OBEX_RSP_BAD_REQUEST : OBEX_RSP_SUCCESS;
 			out[3] = 0x10;
 			out[4] = 0;
@@ -239,16 +261,24 @@ size_t inbox_request(struct inbox *b, const uint8_t *in, size_t len, uint8_t *ou
 			n = 7;
 			break;
 		case OBEX_OP_DISCONNECT:
+			session(b, BT_INBOX_ABORTED);
+			rsp = OBEX_RSP_SUCCESS;
+			break;
 		case OBEX_OP_ABORT:
-			drop(b, -1);
+			drop(b, BT_INBOX_ABORTED);
 			rsp = OBEX_RSP_SUCCESS;
 			break;
 		case OBEX_OP_PUT:
 		case OBEX_OP_PUT | OBEX_FINAL:
+			inbox_poll(b);
+			if (b->cancelled) {
+				rsp = OBEX_RSP_FORBIDDEN;
+				break;
+			}
 			/* A name starts another file, also when the last one was refused or never got its final
 			 * packet. */
 			if (has_name(in, len))
-				drop(b, -1);
+				drop(b, BT_INBOX_LOST);
 			if (b->failed) {
 				rsp = OBEX_RSP_FORBIDDEN;
 				b->failed = !(in[0] & OBEX_FINAL);

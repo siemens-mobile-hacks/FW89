@@ -43,7 +43,7 @@ SCREENS = {
     'archive': 'a659f0916b4e1e38c7010edd1161107368696a7fd4f9ac9f4c2944b6e4d0cbfa',
     'midlet': '600b3e7152e42feef7faa3fad8ac1485899ec81b7be557f81a2ef011973e911a',
     'dial': '3d20da6b05a711c9b1640641f29c280930e752d3640f752bffe9d652bc4b386e',
-    'end-menu': '76b51a699b0b770f2ff10ec145ba9b217babc2ca08a4ce66648d3f218797e269',
+    'end-menu': '336840e6dd937e04b24ac0b1362de2df5a59019a6c1167d5173f8ea7028c6818',
     'players': '7ef2969f27986b17fb884e876e4eb96c38ec1e76b032cfcf39a69eb517c3e4ab',
 }
 RAM_SCREENS = {
@@ -235,7 +235,7 @@ def exercise(name, flash, ram=None):
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: powerd 0',
-                       'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0',
+                       'sgold: DSP mask 0602 accepted 20 records, branch 0020, stream 63b53f6e', 'fw89_main: dsp 0',
                        'light: read 07=0d 12=40 13=40 14=20')):
             require(marker in log, f'missing {marker}')
         # The test's explicit 3900 mV through this phone's EELITE calibration, above the low
@@ -308,7 +308,7 @@ def exercise(name, flash, ram=None):
             screen('home')
         press('f4')
         if not ram:
-            screen('end-menu')  # neither Restart nor GSM
+            screen('end-menu')  # Restart, no GSM
         if ram:
             screen('home')
             wait(con, 'light: off 07=09', len(con.text()), timeout=60)

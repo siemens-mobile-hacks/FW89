@@ -3,6 +3,7 @@
  * enc_rec (services/encode, D140) on the host: a recording whose pictures turn white and whose
  * sound beeps at the same capture times (the events), with an irregular frame rate, sound blocks
  * timestamped late by up to 4 ms, one lost block and sound that starts before the first picture,
+ * a cut (a zoom step) at each of the pictures CUTS to CUTS_END,
  * coded with the real AAC encoder (MP4) or as MJPEG and IMA ADPCM (AVI). check_rec.py decodes it
  * with FFmpeg.
  *
@@ -26,6 +27,8 @@
 
 static const uint64_t events[] = {T0 + 1000000, T0 + 2500000, T0 + 4000000, T0 + 5500000};
 #define EVENTS (sizeof(events) / sizeof(events[0]))
+#define CUTS     22u
+#define CUTS_END 27u
 
 struct scene {
 	unsigned w, h, frame;
@@ -119,6 +122,8 @@ int main(int argc, char **argv) {
 		for (unsigned k = 0; k < EVENTS; k++)
 			s.white |= t == events[k];
 		struct enc_picture im = {w, h, pair, &s};
+		if (frame >= CUTS && frame < CUTS_END)
+			enc_rec_cut(r);
 		ret = enc_rec_picture(r, &im, t);
 		for (; !ret && sound_t + BLOCK * 1000000ull / RATE <= t; block++) {
 			for (unsigned i = 0; i < BLOCK; i++)
@@ -145,6 +150,7 @@ int main(int argc, char **argv) {
 	        st.pictures, st.keys, st.retries, st.dropped, st.sound_frames, st.silence, st.cut,
 	        (unsigned long long)st.bytes, st.fragments,
 	        (unsigned long long)(st.duration_us / 1000), ret);
+	printf("cuts %u %u\n", CUTS, CUTS_END);
 	for (unsigned k = 0; k < EVENTS; k++)
 		printf("event %.3f\n", (double)(events[k] - T0) / 1e6);
 	aacenc_close(e);

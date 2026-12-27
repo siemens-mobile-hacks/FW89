@@ -36,6 +36,7 @@ struct files_entry {
 	bool dir;
 	bool sized;   /* size was read: when the row shows (files_entry_size) */
 	bool unknown; /* and couldn't be */
+	bool marked;
 	uint64_t size;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 	bool more;     /* and others, not counted */
@@ -51,6 +52,8 @@ struct files_folder {
 	bool stale;           /* read the folder again at the next build */
 	int err;              /* of the last read */
 	char focus_name[256]; /* focus this entry at the next build (a renamed or new one) */
+	bool selecting;       /* Centre marks entries (select.c) */
+	unsigned marked;
 	fw89_screen *screen;
 	struct files_folder *next; /* the app's folders */
 };
@@ -58,7 +61,8 @@ struct files_folder {
 /* The destination picker's context. */
 struct files_pick {
 	int kind;               /* FOP_COPY or FOP_MOVE */
-	char src[FOP_PATH_MAX]; /* what is copied or moved */
+	struct fop_list *list;  /* what is copied or moved */
+	char src[FOP_PATH_MAX]; /* its first entry, usually the only one */
 	bool src_dir;
 	char at[FOP_PATH_MAX]; /* the folder shown; "" for the drives */
 	char **dirs;           /* its sub-folders */
@@ -80,14 +84,15 @@ struct files_op {
 	int kind;
 	fw89_screen *screen; /* showing the progress dialog */
 	fw89_screen *from;   /* the folder screen to show the result on */
-	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX];
+	struct fop_list *list;
+	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX]; /* src: the first of them */
 	fw89_timer *poll;
 	bool cancelled;
 	enum fop_onto onto;
-	uint32_t both;  /* files in both folders not asked about yet */
-	bool asked;     /* the sheet about the file that waits is open */
-	bool ask_kinds; /* without "Replace" */
-	bool install; /* a jar copied into its folder in FW89_JAVA_DIR: its .jad follows and it runs */
+	uint32_t both, folders; /* files and folders whose place is taken, not asked about yet */
+	bool asked;             /* the sheet about the one that waits is open */
+	uint8_t answers[4], nanswers; /* its rows: enum fop_both, then the same for all */
+	const struct files_job *job; /* another one (install.h), instead of kind */
 };
 
 /* The rename or new-folder editor's state (one editor at a time). */
@@ -112,6 +117,9 @@ struct files {
 	unsigned rescan_tries;
 	struct files_edit edit;
 	char dialog_path[FOP_PATH_MAX]; /* target of the install, uninstall or delete question */
+	struct fop_list *dialog_list;   /* of the question about marked entries */
+	struct jarinst *jars;           /* what is installed, or asked about (install.c) */
+	bool jars_run;                  /* and runs then: Java can't run it where it is */
 };
 
 /* A refresh can replace the focused row behind a destructive confirmation. */
@@ -182,8 +190,8 @@ bool files_is_library(const char *name);
 void files_open_file(fw89_screen *s, const char *p);
 /* Whether Java runs the jar at path where it is (fw89_java_run's limits). */
 bool files_jar_runs_here(const char *path);
-/* Asks to copy the jar at path, and the .jad beside it, into a folder of its own in
-   FW89_JAVA_DIR (named after its MIDlet-Name), then runs it there. */
+/* Asks to install the jar at path, and the .jad beside it, on the phone (install.c), then runs it
+   there. */
 void files_ask_install(fw89_screen *s, const char *path);
 uint16_t files_icon(const char *name, bool dir);
 
@@ -204,6 +212,22 @@ void files_media_changed(struct files *f, const char *path);
 
 /* Operations (ops.c). */
 void files_options(fw89_screen *s);
-void files_push_picker(fw89_screen *from, int kind, const char *src, bool src_dir);
+/* The picker for list, which it holds. */
+void files_push_picker(fw89_screen *from, int kind, struct fop_list *list);
 void files_push_info(fw89_screen *from, const char *path);
 bool files_busy(struct files *f);
+
+/* Marked entries (select.c). They are entries of the folder's list: a mark costs no memory. */
+void files_select(fw89_screen *s, bool all); /* starts with the focused entry, or with all */
+void files_select_none(fw89_screen *s);
+void files_select_end(fw89_screen *s);
+void files_mark(fw89_screen *s, unsigned row); /* or unmarks it; starts it if need be */
+/* "3 marked", with their size once it is known. */
+const char *files_marked_title(struct files_folder *d, char *buf, size_t len);
+bool files_marked_dirs(const struct files_folder *d);
+/* The marked entries, the caller's to put; NULL without memory. */
+struct fop_list *files_marked_list(const struct files_folder *d);
+/* What an operation has done of LIST is no longer marked; without a mark left, selecting ends. */
+void files_marks_done(struct files_folder *d, const struct fop_list *list);
+/* After the folder was read again: marks what was marked in OLD. */
+void files_marks_keep(struct files_folder *d, const struct files_entry *old, unsigned n);

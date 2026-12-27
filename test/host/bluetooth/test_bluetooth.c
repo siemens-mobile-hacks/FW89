@@ -1625,10 +1625,79 @@ int statfs(const char *path, struct statfs *st) {
 	return rc;
 }
 
+static struct bluetooth_inbox told(void) {
+	struct bluetooth_inbox now;
+	bluetooth_inbox(&now);
+	return now;
+}
+
+/* One more file failed since BEFORE, for this reason and with this name, and none arrives. */
+static void failed_since(struct bluetooth_inbox before, int why, const char *name) {
+	struct bluetooth_inbox now = told();
+	assert(!now.active && now.received == before.received && now.failed == before.failed + 1);
+	assert(now.why == why && !strcmp(now.lost, name));
+}
+
+/* The user's Cancel, a peer that breaks off, and a card that goes away. */
+static void inbox_ends_test(void) {
+	uint8_t out[16], connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
+	const uint8_t abort_op[] = {OBEX_OP_ABORT, 0, 3}, disconnect[] = {OBEX_OP_DISCONNECT, 0, 3};
+	struct inbox *b = inbox_open();
+	struct bluetooth_inbox before = told();
+	assert(put_part(b, false, "off.jpg", 9, "abc") == 0x90 && told().active);
+	assert(!access("test-card/Bluetooth/receiving.part", F_OK));
+	/* Gone before the peer's next packet, which is refused, as are the files after it, until it
+	 * starts another session. */
+	bluetooth_inbox_cancel();
+	assert(!told().active);
+	inbox_poll(b);
+	assert(access("test-card/Bluetooth/receiving.part", F_OK));
+	assert(put_part(b, false, NULL, 0, "def") == 0xc3 && put_part(b, true, NULL, 0, "ghi") == 0xc3);
+	assert(put_part(b, true, "next.jpg", 1, "x") == 0xc3);
+	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
+	assert(put_part(b, true, "next.jpg", 1, "x") == 0xc3);
+	struct bluetooth_inbox now = told();
+	assert(!now.active && now.received == before.received && now.failed == before.failed);
+	assert(inbox_request(b, connect, sizeof(connect), out, 4096) == 7);
+	assert(put_part(b, true, "again", 1, "x") == 0xa0);
+	holds("test-card/Bluetooth/again", "x");
+	/* A Cancel that comes after the last file refuses nothing of the next session, and one that
+	 * the link's end overtakes is still a Cancel. */
+	bluetooth_inbox_cancel();
+	assert(inbox_request(b, connect, sizeof(connect), out, 4096) == 7);
+	assert(put_part(b, false, "again", 9, "x") == 0x90);
+	bluetooth_inbox_cancel();
+	inbox_reset(b);
+	now = told();
+	assert(now.received == before.received + 1 && now.failed == before.failed);
+
+	before = told();
+	assert(put_part(b, false, "mind.jpg", 9, "x") == 0x90);
+	assert(inbox_request(b, abort_op, 3, out, 4096) == 3 && out[0] == 0xa0);
+	failed_since(before, BT_INBOX_ABORTED, "mind.jpg");
+	before = told();
+	assert(put_part(b, false, "mind.jpg", 9, "x") == 0x90);
+	assert(inbox_request(b, disconnect, 3, out, 4096) == 3 && out[0] == 0xa0);
+	failed_since(before, BT_INBOX_ABORTED, "mind.jpg");
+	before = told();
+	assert(put_part(b, false, "cut.jpg", 9, "x") == 0x90);
+	assert(put_part(b, true, "whole", 1, "x") == 0xa0);
+	assert(told().failed == before.failed + 1 && told().why == BT_INBOX_LOST);
+	holds("test-card/Bluetooth/whole", "x");
+	/* The folder goes with the card: the last packet can't put the file in its place. */
+	before = told();
+	assert(put_part(b, false, "card.jpg", 9, "x") == 0x90);
+	assert(!rename("test-card/Bluetooth", "test-card/gone"));
+	assert(put_part(b, true, NULL, 0, "y") == 0xd0);
+	failed_since(before, BT_INBOX_UNSAVED, "card.jpg");
+	assert(!unlink("test-card/gone/receiving.part") && !rename("test-card/gone", "test-card/Bluetooth"));
+	inbox_close(b);
+}
+
 /* Another device sends files to the phone (Object Push). */
 static void inbox_test(void) {
 	char path[176];
-	int percent;
+	struct bluetooth_inbox before;
 	uint8_t out[640], connect[] = {OBEX_OP_CONNECT, 0, 7, 0x10, 0, 0x20, 0};
 	/* An aborted run's. */
 	assert(!system("rm -r -f test-card test-phone"));
@@ -1638,12 +1707,11 @@ static void inbox_test(void) {
 	assert(!memcmp(out, (uint8_t[]){0xa0, 0, 7, 0x10, 0, 0x10, 0}, 7));
 	assert(put_part(b, false, "Привет.txt", 6, NULL) == 0x90);
 	assert(put_part(b, false, NULL, 0, "abc") == 0x90);
-	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == 49);
-	assert(bluetooth_inbox_percent() == 49);
+	before = told();
+	assert(before.active && before.got == 3 && before.length == 6 && !strcmp(before.name, "Привет.txt"));
 	assert(put_part(b, true, NULL, 0, "def") == 0xa0);
-	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == 100);
-	assert(!strcmp(path, "test-card/Bluetooth/Привет.txt") && bluetooth_inbox_percent() == -1);
-	assert(!bluetooth_inbox_event(path, sizeof(path), &percent));
+	assert(!told().active && told().received == before.received + 1 && told().failed == before.failed);
+	assert(!strcmp(told().path, "test-card/Bluetooth/Привет.txt"));
 	/* The same name again, in one packet, stays beside it. */
 	assert(put_part(b, true, "Привет.txt", 1, "2") == 0xa0);
 	holds("test-card/Bluetooth/Привет (2).txt", "2");
@@ -1676,15 +1744,16 @@ static void inbox_test(void) {
 	holds("test-card/Bluetooth/next", "x");
 	/* A delete, a file with no room, and one cut short by the link leave nothing. */
 	assert(put_part(b, true, "gone", 0, NULL) == 0xc3);
-	bluetooth_inbox_event(path, sizeof(path), &percent);
+	before = told();
 	room = 1000000;
 	assert(put_part(b, true, "../big.jpg", 1000000, "x") == 0xe0);
 	room = -1;
-	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == BT_INBOX_NO_SPACE &&
-	        !strcmp(path, "big.jpg") && bluetooth_inbox_percent() == -1);
+	failed_since(before, BT_INBOX_NO_SPACE, "big.jpg");
+	before = told();
 	assert(put_part(b, false, "cut", 9, "x") == 0x90);
 	inbox_close(b);
-	assert(bluetooth_inbox_event(path, sizeof(path), &percent) && percent == -1);
+	failed_since(before, BT_INBOX_LOST, "cut");
+	inbox_ends_test();
 	assert(!rmdir("test-card/Bluetooth"));
 	/* Without a card, on the phone. */
 	assert(!rmdir("test-card"));
@@ -1693,7 +1762,6 @@ static void inbox_test(void) {
 	holds("test-phone/Bluetooth/a", "x");
 	inbox_close(b);
 	assert(!rmdir("test-phone/Bluetooth") && !rmdir("test-phone"));
-	bluetooth_inbox_event(path, sizeof(path), &percent);
 
 	/* The service is told to every peer that comes in, also beside another one. */
 	uint8_t ask[] = {6, 0, 1, 0, 15, 0x35, 3, 0x19, 0x11, 5, 2, 0x7f, 0x35, 5, 0x0a, 0, 0, 0xff, 0xff, 0};

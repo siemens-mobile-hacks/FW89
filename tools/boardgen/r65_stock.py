@@ -107,6 +107,56 @@ R65_SPEAKER_FILTER = {
 }
 
 
+# The DSP's patch stream each model's newest stock at hand loads, by SHA-256 (doc/hw/sgold-s66-dsp.md, "The
+# streams of the stocks"; tools/re/stock_dsp_stream.py).
+_STREAM_S65 = '693f539c6bd91665d822ce8f42eb783b2a83240809f9d47e5d2334f1c81940d2'
+_STREAM_CX75 = '6f83d473ee65a5e272440b4f76666703d6a1bac2c9e74f684afd6fc5ccb8db16'
+R65_DSP_STREAM = {
+    's66': '63b53f6e21d9670d38a3f469e773bbbefae2bc24cb6849e6f74910ff866a6fce',
+    'c6v': 'fcda3e6aa12b1a9542deb2456a86b6d05e541566cc0818a37e237db295a9f1b8',
+    **{b: _STREAM_S65 for b in ('s65', 'sp65', 'cx65', 'cx70', 'm65', 'c65', 'sl65', 'sk65')},
+    **{b: _STREAM_CX75 for b in ('c72', 'c75', 'me75', 'cf75', 'cx75', 'm75')},
+}
+
+# The voice recorder's way from the microphone (doc/hw/sgold-board-facts.md fact 38, compared with a
+# dump's by tools/re/stock_microphone.py): register 4A, words 2 and 4 of the DSP's command 2C, word 10 of command 25, the
+# chain's gain records (types 13 and 15 before the filter, 16 after the gate; 0: not there), and the
+# gate's last two words behind its header (0: numbered as the others; else sent after the chain's end).
+_MIC = {'gain': 3, 'front': (0x003E, 0x8008), 'clock': 0x0710, 'levels': (0, 0, 0),
+        'gate': (0, 0x0900, 0x3000)}
+_MIC_CX65 = {**_MIC, 'gain': 4, 'front': (0, 0x0008)}
+_MIC_C65 = {**_MIC, 'levels': (0x2000, 0, 0), 'gate': (0x2011, 0x0900, 0x3000)}
+_MIC_CX75 = {**_MIC, 'clock': 0x0714, 'levels': (0, 0, 0x6000), 'gate': (0, 0x0200, 0x7FFF)}
+_MIC_SL65 = {**_MIC, 'gain': 5, 'levels': (0x2000, 0x1000, 0x6000), 'gate': (0, 0x0200, 0x7FFF)}
+R65_MICROPHONE = {
+    **{b: _MIC for b in ('s66', 's65', 'sp65', 'cf75')},
+    **{b: _MIC_CX65 for b in ('cx65', 'cx70', 'm65')},
+    **{b: _MIC_C65 for b in ('c65', 'c72')},
+    'c6v': {**_MIC_C65, 'gate': (0x2011, 0x0800, 0x7FFF)},
+    'sl65': _MIC_SL65,
+    'sk65': {**_MIC_SL65, 'gain': 3, 'levels': (0x2000, 0x11FE, 0x6000)},
+    **{b: {**_MIC, 'clock': 0x0714} for b in ('c75', 'me75')},
+    **{b: _MIC_CX75 for b in ('cx75', 'm75')},
+}
+# Command 29's two words come from EELITE block 0x42; what the routing script's header allows of each,
+# minimum and maximum (doc/hw/sgold-board-facts.md fact 41).
+_SCALE = (0x1000, 0x3000, 0x1000, 0x3000)
+R65_AUDIO_SCALE = {
+    **{b: _SCALE for b in R65_MICROPHONE},
+    **{b: (0x0F24, 0x35D8, 0x1000, 0x3000) for b in ('cx65', 'cx70', 'm65')},
+    'sl65': (0x1000, 0x4000, 0x2000, 0x2000),
+    'sk65': (0x11FE, 0x38E7, 0x1000, 0x3000),
+}
+# The filter of that chain (record 08) at 8 kHz: the S66's, or a fit of FW89's own within 1 dB of the
+# stock's from 200 Hz up. Two sections, each the zeros' Hz and damping and the poles' Hz and Q, and
+# the gain.
+_MIC_FILTER_C65 = (311, 7.251, 253, 1.124, 297, 2.748, 649, 0.965, 0.516)
+R65_MICROPHONE_FILTER = {
+    **{b: _MIC_FILTER_C65 for b in ('c65', 'c72', 'c6v')},
+    'sl65': (158, 4.072, 246, 1.683, 304, 1.506, 580, 1.163, 0.805),
+    'sk65': (353, 3.406, 261, 1.126, 280, 7.838, 1061, 0.64, 0.735),
+}
+
 def _section(zero, damping, pole, q, gain, rate):
     """A bilinear second-order section as the DSP's record has it: b1/2, a1/2, b2, a2, b0."""
     z, p = math.tan(math.pi * zero / rate), math.tan(math.pi * pole / rate)
@@ -115,12 +165,24 @@ def _section(zero, damping, pole, q, gain, rate):
                              1 - p / q + p * p, gain * (1 + z * damping + z * z))]
 
 
+def _q15(board, words):
+    if max(map(abs, words)) >= 1:
+        raise ValueError(f'{board}: a filter word does not fit Q15')
+    return [round(w * 32768) & 0xFFFF for w in words]
+
+
 def speaker_filter(board, rate):
     """The ten Q15 words of the board's own loudspeaker filter at RATE; None: the S66's serves."""
     if board not in R65_SPEAKER_FILTER:
         return None
     notch, depth, pole, q, pole2, q2, gain = R65_SPEAKER_FILTER[board]
-    words = _section(notch, depth, pole, q, gain, rate) + _section(0, 2, pole2, q2, 1, rate)
-    if max(map(abs, words)) >= 1:
-        raise ValueError(f'{board}: a filter word does not fit Q15')
-    return [round(w * 32768) & 0xFFFF for w in words]
+    return _q15(board, _section(notch, depth, pole, q, gain, rate) + _section(0, 2, pole2, q2, 1, rate))
+
+
+def microphone_filter(board):
+    """The ten Q15 words of the board's own recorder filter at 8 kHz; None: the S66's serves."""
+    if board not in R65_MICROPHONE_FILTER:
+        return None
+    zero, damping, pole, q, zero2, damping2, pole2, q2, gain = R65_MICROPHONE_FILTER[board]
+    return _q15(board, _section(zero, damping, pole, q, gain, 8000) +
+                _section(zero2, damping2, pole2, q2, 1, 8000))

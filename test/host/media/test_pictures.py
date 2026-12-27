@@ -47,8 +47,8 @@ def scene(w, h, seed=1):
 
 
 def smooth(w, h):
-    """A scene without detail finer than a twentieth of the picture, for scaling: the decoders'
-    box filter and Pillow's differ on what is finer than the output's pixels."""
+    """A scene without detail finer than a twentieth of the picture, for scaling: JPEG's reduced
+    transform and Pillow's box filter differ on what is finer than the output's pixels."""
     return scene(max(w // 20, 2), max(h // 20, 2)).resize((w, h), Image.BICUBIC)
 
 
@@ -227,6 +227,19 @@ def exif(orientation=1, thumb=None, pad=0):
 def box(a, tw, th):
     """Pillow's box downscale of an RGB array."""
     return np.asarray(Image.fromarray(a, 'RGB').resize((tw, th), Image.BOX))
+
+
+def area(a, tw, th):
+    """An exact reduction, a pixel shared between the targets it lies under (Pillow's box filter
+    takes whole pixels)."""
+    def along(m, n):  # differences of the running sum at the targets' edges
+        total = np.concatenate([np.zeros((1,) + m.shape[1:]), np.cumsum(m, 0)])
+        at = np.arange(n + 1) * m.shape[0] / n
+        i = np.minimum(at.astype(int), m.shape[0] - 1)
+        edge = total[i] + (at - i).reshape(-1, 1, 1) * m[i]
+        return np.diff(edge, axis=0) * n / m.shape[0]
+    out = along(along(a.astype(np.float64), th).transpose(1, 0, 2), tw).transpose(1, 0, 2)
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
 
 
 class Pictures(unittest.TestCase):
@@ -771,6 +784,19 @@ class Pictures(unittest.TestCase):
                       what='fit')
         small = self.save(scene(20, 10), 'small.png')
         self.assertEqual(self.decode(small, 132, 176).shape, (10, 20, 3))
+
+    def test_fit_detail(self):
+        """The scaler is a mean by area: lines a pixel wide come out even at every reduction."""
+        y, x = np.mgrid[0:330, 0:250]
+        a = np.full((330, 250, 3), 255, np.uint8)
+        a[(x % 7 == 0) | (y % 5 == 0)] = (10, 40, 90)
+        rgb = self.save(Image.fromarray(a, 'RGB'), 'lines.png')
+        alpha = self.save(Image.fromarray(a, 'RGB').convert('RGBA'), 'lines-alpha.png')
+        for box_ in (240, 200, 176, 150, 132, 97, 60, 11):
+            for p in (rgb, alpha):
+                with self.subTest(p.name, box=box_):
+                    got = self.decode(p, box_, box_)
+                    self.close_to(got, area(a, got.shape[1], got.shape[0]), 1.5, 9, 'lines')
 
     def test_oversized(self):
         # Headers that claim more than the limits, with no data behind them.

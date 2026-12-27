@@ -17,7 +17,7 @@ struct archive_job {
 	atomic_bool done, cancel;
 	enum archive_action action;
 	int index;
-	char path[512], at[512];
+	char *path, at[512];
 	pthread_mutex_t lock; /* the progress */
 	char item[256];
 	uint64_t before, bytes; /* of the files before item, and with it */
@@ -35,6 +35,7 @@ static void archive_put(struct archive_job *j) {
 		return;
 	archive_members_free(j->result.members, j->result.count);
 	pthread_mutex_destroy(&j->lock);
+	free(j->path);
 	free(j);
 }
 
@@ -116,8 +117,8 @@ static void *archive_run(void *arg) {
 struct archive_job *archive_job_start(
         enum archive_action action, const char *path, const char *at, int index, int *err) {
 	struct archive_job *j = calloc(1, sizeof(*j));
-	if (!j || strlen(path) >= sizeof(j->path) || strlen(at) >= sizeof(j->at)) {
-		*err = j ? -ENAMETOOLONG : -ENOMEM;
+	if (!j || strlen(at) >= sizeof(j->at) || !(j->path = strdup(path))) {
+		*err = j && strlen(at) >= sizeof(j->at) ? -ENAMETOOLONG : -ENOMEM;
 		free(j);
 		return NULL;
 	}
@@ -127,7 +128,6 @@ struct archive_job *archive_job_start(
 	pthread_mutex_init(&j->lock, NULL);
 	j->action = action;
 	j->index = index;
-	strcpy(j->path, path);
 	strcpy(j->at, at);
 	pthread_attr_t attr;
 	pthread_t t;
@@ -141,6 +141,7 @@ struct archive_job *archive_job_start(
 	*err = -r;
 	if (r) {
 		pthread_mutex_destroy(&j->lock);
+		free(j->path);
 		free(j);
 		return NULL;
 	}

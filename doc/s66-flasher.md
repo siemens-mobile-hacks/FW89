@@ -23,6 +23,7 @@ Use `FW89_AUDIO_S66` to choose a separate S66 stock backup for those resources.
 The build fails without either variable: no image reads the stock's audio sectors
 (1180000–11C0000), which belong to the apps area.
 The installer checks the resource hashes in whichever source the build uses.
+The DSP streams of the other SGOLD phones come from further dumps ([sgold-port.md](sgold-port.md)).
 
 Setting `FW89_FULLFLASH_S66` also generates `private/install`,
 `private/undo-os-only` and `private/README.txt` beside the ZIP. The backup and
