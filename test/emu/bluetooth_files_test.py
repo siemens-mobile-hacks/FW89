@@ -150,6 +150,15 @@ class PC(Nap):
         assert self.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
         self.send(65, bytes.fromhex('070001') + be(len(records) + 3) + be(len(records)) + records + bytes(1))
 
+    def search_speaker(self):
+        """Android reads the services while it pairs and offers only those later."""
+        sdp = self.channel(1, 64)
+        self.send(sdp, bytes.fromhex('060001000f 350319110b ffff 35050a0000ffff 00'))
+        assert bytes.fromhex('190019090102') in self.recv(64)
+        self.signal(6, 3, words(sdp, 64))
+        assert self.recv(1)[0] == 7
+        print('PASS the speaker is found while pairing')
+
     def receive_file(self):
         while not self.encrypted:
             self.pump()
@@ -228,6 +237,17 @@ class PC(Nap):
                 during_pairing=False):
         self.sock.settimeout(20)
         self.defer_pin = during_pairing
+        if audio == 'speaker':
+            # The phone calls and opens AVDTP; the sender does the rest.
+            while not self.encrypted:
+                self.pump()
+            self.accept_channel(25, 65)
+            self.av = 65
+            for ask, answer in (('0001', '02010408'), ('100c04', '120c0100070600003fff0235'),
+                                ('2003040c01000706000022150235', '2203')):
+                self.send(self.av, bytes.fromhex(ask))
+                assert self.recv(65) == bytes.fromhex(answer)
+            return
         if self.handle is None:
             self.command(0x0405, address + bytes.fromhex('18cc0100000001'))
         if gamepad:
@@ -237,17 +257,6 @@ class PC(Nap):
         while not self.encrypted and not self.pin_request:
             self.pump()
         sdp = self.channel(1, 64)
-        if audio == 'speaker':
-            self.send(sdp, bytes.fromhex('060001000f 350319110b ffff 35050a0000ffff 00'))
-            assert bytes.fromhex('190019090102') in self.recv(64)
-            self.av = self.channel(25, 65)
-            self.send(self.av, bytes.fromhex('0001'))
-            assert self.recv(65) == bytes.fromhex('02010408')
-            self.send(self.av, bytes.fromhex('100c04'))
-            assert self.recv(65) == bytes.fromhex('120c0100070600003fff0235')
-            self.send(self.av, bytes.fromhex('2003040c01000706000022150235'))
-            assert self.recv(65) == bytes.fromhex('2203')
-            return
         if audio:
             self.send(sdp, bytes.fromhex('060001000f 350319110a ffff 35050a0000ffff 00'))
             assert bytes.fromhex('190019090102') in self.recv(64)
@@ -1031,6 +1040,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert pc.encrypted and pc.recv(65) == bytes.fromhex('060001000d 3503191002 ffff 3503090001 00')
         elif audio == 'speaker':
             pc.profiles(bytes.fromhex('350a 3508 090001 350319110a'))
+            pc.search_speaker()
         elif mode != 6:
             pc.profiles(bytes.fromhex('3500'))
         if not gamepad:
@@ -1060,7 +1070,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                 pc.wait_disconnect()
                 print('PASS Connect while automatic profile discovery is unanswered')
             assert emu_ok('serial', phone.name, '--send', r'fw89 bt status\r',
-                          '--expect', 'link listening', '--timeout', 5)
+                          '--expect', 'link connecting' if audio == 'speaker' else 'link listening', '--timeout', 5)
             assert b'ui: shown bt-incoming' not in phone.log.read_bytes()[start:]
             assert emu_ok('shot', phone.name, phone.log.parent / 'waiting.png')
         if mode == 6:
