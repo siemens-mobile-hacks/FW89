@@ -336,6 +336,7 @@ enum {
 	D_BACKLIGHT,
 	D_THEME,
 	D_ICONS,
+	D_FONTS,
 	D_WALLPAPER,
 	D_CPU,
 	D_RAM,
@@ -384,6 +385,13 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_SQUARES_FOUR;
 		r->label = fw89_tr("icons.title");
+		r->tail = FW89_TAIL_NEXT;
+		return;
+	}
+	if (i == D_FONTS) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_FILE_TEXT;
+		r->label = fw89_tr("fonts.title");
 		r->tail = FW89_TAIL_NEXT;
 		return;
 	}
@@ -443,6 +451,8 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		themes_push(fw89_screen_app(s));
 	else if (row == D_ICONS)
 		icon_packs_push(fw89_screen_app(s));
+	else if (row == D_FONTS)
+		fonts_push(fw89_screen_app(s));
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 	else if (row == D_CPU || row == D_RAM || row == D_GRID) {
@@ -1359,6 +1369,7 @@ static const struct {
         {"display/backlight", push_backlight},
         {"display/theme", themes_push},
         {"display/icons", icon_packs_push},
+        {"display/fonts", fonts_push},
         {"display/icons/apps", push_app_icons},
         {"display/icons/system", push_system_icons},
         {"display/icons/status", push_status_icons},
@@ -1396,6 +1407,8 @@ static void settings_open(fw89_app *app, const char *arg) {
 		open_page(app, arg + 5);
 	else if (!strncmp(arg, "theme:", 6))
 		themes_import(app, arg + 6);
+	else if (!strncmp(arg, "font:", 5))
+		fonts_import(app, arg + 5);
 	else if (!strncmp(arg, "icons:", 6))
 		icon_packs_import(app, arg + 6);
 	else

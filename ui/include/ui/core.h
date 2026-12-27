@@ -94,6 +94,8 @@ int ui_theme_store(const char *variant);
 void ui_message_new(bool on);
 lv_color_t ui_color(enum ui_color c);
 lv_opa_t ui_color_opa(enum ui_color c);
+const lv_font_t *ui_builtin_font(enum ui_type t);
+void ui_fonts_start(void);
 const lv_font_t *ui_font(enum ui_type t);
 int32_t ui_line(enum ui_type t);
 const lv_font_t *ui_icon_font(enum ui_icon_size size);

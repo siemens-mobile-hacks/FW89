@@ -5,6 +5,7 @@
  * events to apps, the status and the phone's settings. The calls that don't touch the UI are in
  * sdk/src.
  */
+#include <fw89/system/fonts.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1903,6 +1904,8 @@ int fw89_sys_reset(void) {
 	int call = sdk_audio_call_volume_reset();
 	if (call < 0 && !first)
 		first = call;
+	if (fw89_font_reset() < 0 && !first)
+		first = -EIO;
 	int ret = ui_sounds_reset();
 	return first ? first : ret;
 }

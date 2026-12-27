@@ -1108,7 +1108,9 @@ is left alone: its defaults apply and changes to it are refused until the next s
 | `phone` | *SIM and network* (`apps/settings/phone.c`, `network.c`): Network ›, Access point ›, Answer automatically (toggle, off by default: a wired headset answers after 11 s of ringing), SIM codes ›, Fixed dialling ›; [below](#sim-and-network) | centre opens or toggles; 1–5 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Profile ›, Ringtone › and Message tone › ([Sound profiles](#sound-profiles)), Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme › ([themes.md](themes.md)), Icons › ([icon-packs.md](icon-packs.md)), Fonts ›, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar, Free RAM, Battery % › (`battery-percent`: Off, Beside the icon, In the icon; [status bar](#status-bar)) and 3×3 menu | Left/Right brightness, centre on Backlight, Theme, Icons, Theme wallpaper, Battery % or a toggle |
+| `fonts` | System font, Bold font, Clock font, Install TTF, Restore defaults and Remove font | Centre opens the selected action |
+| `font-preview` | A sample of the selected file at UI and clock sizes | Install starts conversion. Cancel leaves the previous selection intact |
 | `theme` | Light variant (toggle) and the colour schemes; Options: Install from file, and for an installed scheme Information, Export, Delete | centre applies; an installed scheme goes through `theme-keep` |
 | `theme-install`, `theme-info` | A scheme's name, author, version, licence, variants, parent and warnings | left softkey installs or replaces |
 | `theme-keep` | *Keep this theme?*, shown in the new colours with the seconds left of 15 | left softkey or centre keeps; Cancel, END or the time brings the old scheme back |
@@ -1731,6 +1733,29 @@ Phosphor ships plain SVGs in six weights of the same shapes, so lines and fills 
 with a 2 px stroke at 24 px (Tabler, Lucide) become grey and fuzzy hairlines at these sizes.
 Phosphor has no SD-card icon: the `sim-card` shape (a card with a cut corner) stands for the memory
 card.
+
+## Installing TrueType fonts
+
+Open a `.ttf` file in Files or choose **Settings → Display → Fonts → Install TTF**.
+Review the sample and press **Install**. The phone converts the font once. You can then
+delete the original or remove the card. Under **Fonts**, choose **System font** to set
+normal and bold text together. **Bold font** overrides the strong styles and **Clock font**
+sets the large digits independently. **Restore defaults** keeps the installed fonts.
+Removing an active font switches its roles to the built-in faces.
+
+The phone accepts up to eight distinct filenames and Unicode TrueType outlines up to
+4 MiB per input file. FreeType draws the default face without bytecode hinting. A regular
+face gets synthetic weight for bold text. Conversion covers printable ASCII, Latin-1
+supplement, Latin Extended-A, Cyrillic U+0400–04FF and clock symbols. Missing or oversized
+glyphs use the original fallback chain. Logs, fixed-width cells and the SDK's
+`fw89_text_glyph` keep the built-in faces. Custom fonts preserve line heights. Wider faces
+may wrap or truncate earlier.
+
+`ui/theme/fonts.c` stores packed glyphs under `/data/fw89var/settings/fonts` at 4 bits per
+pixel on regular screens and 1 bit on compact screens. Each distinct selected file stays in
+RAM once, up to 384 KiB or 128 KiB respectively. The UI checks the format, checksum and
+glyph bounds when loading a selection and uses the built-in font if it cannot load the file.
+Files contain bitmap data and metrics only. The converter runs in cancellable batches.
 
 ## Fonts on the S75: pixel fonts
 
