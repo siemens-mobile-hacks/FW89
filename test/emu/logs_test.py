@@ -905,8 +905,10 @@ def check_sgold(a, base, name):
         if done.free <= full.free + 0x2000:
             failures.append(f'compaction: 0x{done.free:x} free after it')
 
-        # As a phone leaves the factory: the stock uses 0x200 bytes behind such a header.
-        flash = sg_cycle(a, name, 'new')
+        # As a phone leaves the factory: the stock uses 0x200 bytes behind such a header. The flash of the
+        # first start, as no copy of the log for a rewrite is on it.
+        flash = SG_OUT / f'flash-{name}-new.bin'
+        shutil.copyfile(SG_OUT / f'flash-{name}-cycle0.bin', flash)
         data, (start, size, _) = bytearray(flash.read_bytes()), region(a.board)
         data[start:start + size] = b'\0\0\1\xF8' + b'\xFF' * (size - 4)
         flash.write_bytes(data)
