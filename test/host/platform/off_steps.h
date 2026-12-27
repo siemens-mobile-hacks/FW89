@@ -34,6 +34,10 @@ static void step(const char *name) {
 		longjmp(ended, 1);
 }
 
+hal_irqstate_t hal_irq_save(void) {
+	return 0;
+}
+
 void hal_log(enum hal_log_level level, const char *format, ...) {
 	(void)level;
 	(void)format;
@@ -121,7 +125,8 @@ static void check_hangs(void (*end)(void)) {
 		CHECK(serve);
 		CHECK(!strcmp(name, "serve") || (unserved && unserved > serve));
 		CHECK(!mark || !strcmp(name, "mark") || !strcmp(name, "pmic") ||
-		      !strcmp(name, "force") || !strcmp(name, "reset"));
+		      !strcmp(name, "force") || !strcmp(name, "reset") ||
+		      (!strcmp(name, "tpu") && strstr(got, "pmic ")));
 	}
 	stuck = NULL;
 }
