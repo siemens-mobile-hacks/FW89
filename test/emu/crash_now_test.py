@@ -24,7 +24,7 @@ from logs_test import (EMU, FW89, NOT_WRITTEN, READY, STOPPED, WRITTEN, emu_ok, 
 from uidemo import Phone, boot_screen_gone  # noqa: E402
 
 # MONO_CONTROL to the ringer's input, then the first gain up from the mute (doc/hw/pmic.md)
-SOUND_ON, SOUND_LEVEL = ('42', '04'), ('40', '1C')
+SOUND_ON, SOUND_LEVEL = ('42', '04'), ('40', '2A')
 PMIC_WRITE = re.compile(r'\[PMIC\] WRITE\[\d\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 
 
