@@ -41,10 +41,11 @@ int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
 	on_ev = fn;
 	return 1;
 }
+static uint64_t space = 64 << 20;
 bool fw89_fs_space(const char *dir, uint64_t *avail, uint64_t *total, uint64_t *unit) {
 	(void)dir;
 	(void)unit;
-	*avail = *total = 64 << 20;
+	*avail = *total = space;
 	return true;
 }
 const char *fw89_path_ext(const char *path) {
@@ -406,6 +407,26 @@ static void test_errors(void) {
 	ended(1, false, "recorder.failed_none");
 }
 
+/* The drive fills up: what there was room for is kept, and less than 4 s isn't begun. */
+static void test_full(void) {
+	struct stat st;
+	const uint64_t keep = card_in() ? KEEP_CARD : KEEP_PHONE;
+	space = keep + 5 * 32000;
+	last_error[0] = 0;
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == RECORDING);
+	for (int i = 0; i < 5000 && !atomic_load(&g.done); i++)
+		usleep(1000);
+	on_tick(NULL);
+	CHECK(g.state == IDLE && !strcmp(last_error, "recorder.full"));
+	CHECK(stat(g.path, &st) == 0 && st.st_size == 44 + 5 * 32000);
+	space = keep + 4 * 32000 - 2;
+	const unsigned files = g.n;
+	the_app.top->def->activate(the_app.top, 0);
+	CHECK(g.state == IDLE && g.n == files && !strcmp(last_error, "recorder.no_space"));
+	space = 64 << 20;
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -421,6 +442,7 @@ int main(int argc, char **argv) {
 	test_delete();
 	test_quality();
 	test_errors();
+	test_full();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

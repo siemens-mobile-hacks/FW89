@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <audiod/service.h>
 #include <platform/cpu.h>
@@ -125,6 +126,9 @@ static void test_report(const struct audiod_config *cfg) {
 static int pcm_start, amr_start, frames, amr_frames, mic_stops;
 static unsigned int recording; /* the rate, 0: no recorder runs */
 static bool slow;              /* a converter that stays at 8 kHz */
+static double tone_hz;         /* what the microphone hears */
+static bool doubled;           /* by a converter that stays at 8 kHz on a line at 16 */
+static unsigned int at;
 static struct timespec clock_at;
 
 /* Only the frames move it. */
@@ -152,8 +156,10 @@ int dsp_mic_read(int16_t *pcm, size_t cap, uint32_t *age_us, unsigned int timeou
 		return pass(timeout_ms), -ETIMEDOUT;
 	frames--;
 	pass(recording == 8000 || slow ? 20 : 10);
-	for (int i = 0; i < 160; i++)
-		pcm[i] = 1000;
+	for (int i = 0; i < 160; i++, at++) {
+		const unsigned int n = doubled ? at / 2 : at;
+		pcm[i] = tone_hz ? (int16_t)(9000 * sin(2 * acos(-1) * tone_hz * n / (doubled ? 8000. : 16000.))) : 1000;
+	}
 	*age_us = 0;
 	return 160;
 }
@@ -191,6 +197,48 @@ static unsigned int record(const struct audiod_config *cfg, unsigned int rate, i
 	}
 	return (unsigned int)(total * 1000ull /
 	                      (uint64_t)((clock_at.tv_sec - s) * 1000 + (clock_at.tv_nsec - ns) / 1000000));
+}
+
+/* The log's line on a recording at 16 kHz. */
+static void measured(const struct audiod_config *cfg, double hz, bool twice, int *db, unsigned int steps[2]) {
+	const int out = dup(1);
+	FILE *log = tmpfile();
+	char text[160];
+	bool found = false;
+
+	assert(out >= 0 && log);
+	fflush(stdout);
+	dup2(fileno(log), 1);
+	tone_hz = hz;
+	doubled = twice;
+	at = 0;
+	assert(!cfg->out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER));
+	frames = 100;
+	record(cfg, 16000, &frames);
+	assert(!cfg->out->capture_stop(cfg->out_ctx));
+	fflush(stdout);
+	dup2(out, 1);
+	close(out);
+	rewind(log);
+	while (fgets(text, sizeof(text), log))
+		found |= sscanf(text, "audio: s66 microphone above 4 kHz %d dB, steps %u:%u", db, &steps[0],
+		                 &steps[1]) == 3;
+	fclose(log);
+	assert(found);
+	tone_hz = 0;
+	doubled = false;
+}
+
+static void test_measure(const struct audiod_config *cfg) {
+	int db;
+	unsigned int steps[2];
+
+	measured(cfg, 6000, false, &db, steps);
+	assert(db >= -2 && steps[0] > 45 && steps[0] < 55);
+	measured(cfg, 1000, false, &db, steps);
+	assert(db < -40 && steps[0] > 45 && steps[0] < 55);
+	measured(cfg, 1000, true, &db, steps);
+	assert(steps[0] == 0 && steps[1] == 100);
 }
 
 static void test_capture(const struct audiod_config *cfg) {
@@ -273,6 +321,7 @@ int main(void) {
 	test_volume(&cfg);
 	test_report(&cfg);
 	test_capture(&cfg);
+	test_measure(&cfg);
 	assert(out->take_back && out->back_max == SGOLD_IMA_DEPTH * out->block(cfg.out_ctx));
 	for (unsigned int i = 0; i < BLOCKS * 320; i++)
 		pcm[i / 320][2 * (i % 320)] = pcm[i / 320][2 * (i % 320) + 1] =

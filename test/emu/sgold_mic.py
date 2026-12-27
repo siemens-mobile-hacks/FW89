@@ -245,6 +245,8 @@ def main():
     require(ran == ['PCM 16000', 'PCM 8000', 'PCM 16000', 'AMR 8000'], f'not without a loss: {ran}')
     require(re.search(r'no PCM frame in \d+ ms, recording AMR', text), "nothing told of the AMR recorder's turn")
     require(re.search(r's66 microphone at 1[56]\d\d\d Hz', text), 'not at 16 kHz')
+    above = re.search(r's66 microphone above 4 kHz (-?\d+) dB, steps (\d+):', text)
+    require(above and int(above[1]) < -20 and 40 < int(above[2]) < 60, f'{above and above[0]}: a 1 kHz tone')
     for peak, tone in re.findall(r'peak (\d+), rms \d+, (\d+) Hz', text):
         require(int(peak) > 1000 and abs(int(tone) - TONE) < 20, f'{TONE} Hz fed, {tone} Hz at {peak} recorded')
     require('stack high' not in con.text(), 'over 3/4 of a stack used')

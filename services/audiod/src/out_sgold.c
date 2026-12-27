@@ -329,6 +329,10 @@ static struct mic {
 	uint32_t silent_ms; /* without a frame */
 	uint32_t samples;   /* since first_us */
 	uint64_t first_us;
+	/* Whether a 16 kHz recording holds more than 8 kHz do, for a tester's log: the energy, that of what is
+	 * above 4 kHz, and the steps from even to odd samples and from odd to even. */
+	uint64_t energy, high, steps[2];
+	int16_t last[6];
 	int16_t narrow[DSP_MIC_AMR_SAMPLES], wide[2 * 2 * DSP_MIC_AMR_SAMPLES];
 } *mic;
 
@@ -395,6 +399,30 @@ static int check_pace(unsigned int n, uint64_t now) {
 	return hz < (DSP_MIC_NARROW + DSP_MIC_WIDE) / 2 ? resample_from_narrow() : 0;
 }
 
+static void measure(const int16_t *pcm, unsigned int n) {
+	int16_t x[6 + 2 * DSP_MIC_AMR_SAMPLES];
+
+	memcpy(x, mic->last, sizeof(mic->last));
+	memcpy(x + 6, pcm, n * sizeof(*pcm));
+	for (unsigned int i = 0; i < n; i++) {
+		const int16_t *w = x + i;
+		const int32_t high = (16 * w[3] - 9 * (w[2] + w[4]) + w[0] + w[6]) / 32; /* half-band */
+		mic->energy += (uint64_t)((int64_t)w[3] * w[3]);
+		mic->high += (uint64_t)((int64_t)high * high);
+		mic->steps[i & 1] += (uint64_t)abs(w[6] - w[5]);
+	}
+	memcpy(mic->last, x + n, sizeof(mic->last));
+}
+
+static void say_measured(void) {
+	const uint64_t moved = mic->steps[0] + mic->steps[1];
+
+	if (mic->energy && moved)
+		printf("audio: s66 microphone above 4 kHz %d dB, steps %u:%u\n",
+		        (int)(10 * log10((double)(mic->high + 1) / (double)mic->energy)),
+		        (unsigned int)(mic->steps[1] * 100 / moved), (unsigned int)(mic->steps[0] * 100 / moved));
+}
+
 static int no_frame(int err, unsigned int timeout_ms) {
 	/* The stock waits for a frame without end. */
 	mic->silent_ms = err == -ETIMEDOUT ? mic->silent_ms + timeout_ms : 0;
@@ -459,6 +487,8 @@ static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, uns
 		n = (size_t)n < cap ? n : (int)cap;
 		memcpy(pcm, mic->narrow, (size_t)n * sizeof(*pcm));
 	}
+	if (mic->rate == DSP_MIC_WIDE)
+		measure(pcm, (unsigned int)n);
 	const int err = mic->paced ? 0 : check_pace((unsigned int)n, *t_us);
 	return err ? err : n;
 }
@@ -466,6 +496,7 @@ static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, uns
 static int capture_stop(void *ctx) {
 	(void)ctx;
 	int err = dsp_mic_stop();
+	say_measured();
 	capture_free();
 	return err;
 }

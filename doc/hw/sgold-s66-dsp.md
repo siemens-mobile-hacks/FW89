@@ -341,7 +341,21 @@ So there is no way to the samples without code of FW89's own in the DSP.
 |---|---|
 | `microphone: FW89's recorder isn't in the DSP, …` and `s66 PCM recorder …, recording AMR` | the DSP refused the code or the hook was taken: the mask ROM's AMR recorder, decoded |
 | `s66 no PCM frame in … ms, recording AMR` | the same after 400 ms without a frame |
-| `s66 microphone at … Hz` | how fast the samples really come. Under 12 kHz the converter stayed at 8: the samples are taken as 8 kHz and resampled, so the speed is right |
+| `s66 microphone at … Hz` | how fast the samples come. Under 12 kHz the line stayed at 8: the samples are taken as 8 kHz and resampled, so the speed is right |
+
+**The file** says 16 kHz, 16 bit, mono in each of these cases, since the samples are brought to that rate. On the
+phone's own drive its two length fields stay FFFFFFFF ("to the end of the file"): FW89 rewrites nothing there. So a
+recording that a hang, an empty battery or a pulled battery cuts opens and plays up to the last save, every 3 s.
+
+**Is it really 16 kHz?** The system log ([logs.md](../logs.md), release and debug builds) of one recording with
+some "s" sounds tells:
+
+| Line | 16 kHz is real | Still 8 kHz |
+|---|---|---|
+| `microphone on … 59=…` | 03: the PMIC took the rate | another value |
+| `audio: s66 microphone at … Hz` | about 16000 | about 8000: the line didn't follow |
+| `audio: s66 microphone above 4 kHz … dB, steps A:B` | A and B near 50, and more than about -30 dB | 0:100 or 100:0: each sample comes twice. Near 50, but far below -40 dB: the converter filters at 4 kHz |
+| `microphone: PCM 16000 Hz, …` | frames about 10000 µs apart | about 20000 |
 
 **Tested in the emulator**, which runs the DSP's real ROM, streams and this routine: `test/emu/sgold_mic.py` on the
 S66, C65, CX75 and C6V, one phone for each stream, `test/emu/sgold_recorder.py`.

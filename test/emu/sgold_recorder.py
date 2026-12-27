@@ -4,7 +4,8 @@
 while it records, it records with the light off and pauses, and its WAV file, 16 kHz, plays from the
 start and from any place. The microphone hears one tone before the pause and another, above what 8 kHz
 hold, after it.
-A battery that runs empty ends and saves a recording before the phone switches off.
+A battery that runs empty ends and saves a recording before the phone switches off, and a recording cut
+with the power decodes on the host and plays on the phone.
 
 Not tested here: the next start after a crash in a recording. The emulator's PMIC forgets its registers in
 every reset, the phone's keeps them (host test hal.test_sgold_light_*).
@@ -26,6 +27,7 @@ import wave
 
 import numpy as np
 
+from files_bench import S66_FFS, sieffsimg
 from sgold_audio import with_files
 from sgold_battery import BATTERY
 from sgold_full import switched_off
@@ -82,6 +84,16 @@ def heard(path):
     print('recorder: heard', [(hz, n / 4) for hz, n in runs if hz])
     tones = [hz for hz, n in runs if hz and n >= 4]
     return [hz for i, hz in enumerate(tones) if not i or hz != tones[i - 1]]
+
+
+def read_file(tmp, flash, path):
+    """A file of /data in the S66's fullflash."""
+    blocks, out = tmp / 'blocks', tmp / 'file'
+    blocks.write_text(''.join(f'{b:x}\n' for b in S66_FFS))
+    subprocess.run([sieffsimg(), flash, '0', '131072', str(len(S66_FFS)), 'SGOLD', 'FFS', '1024', 'get',
+                    path, out], check=True, stdout=subprocess.DEVNULL,
+                   env={**os.environ, 'SIEFFSIMG_MAP': str(blocks), 'SIEFFSIMG_RO': '1'})
+    return out.read_bytes()
 
 
 def main():
@@ -154,8 +166,11 @@ def main():
             emu.phone_sleep(a.name, 2)
             key('kp_enter', r'microphone on ok=1')
             emu.phone_sleep(a.name, 10)
+            at = len(con.text())
             more = key('f1', r'microphone: PCM 16000 Hz, (\d+) frames, 0 late, 0 lost')
             emu.phone_sleep(a.name, 2)
+            above = wait(con, r's66 microphone above 4 kHz (-?\d+) dB, steps (\d+):', at)
+            require(int(above[1]) > -12 and 40 < int(above[2]) < 60, f'{above[0]}: a tone of {SECOND} Hz')
             files = recordings()
             require(len(files) == 1 and files[0][1].endswith('.wav'), f'recordings: {files}')
             size, frames = int(files[0][0]), int(on[1]) + int(more[1])
@@ -198,6 +213,31 @@ def main():
             after = recordings()
             print('recorder: the switch-off left', [f for f in after if f not in before])
             require(len(after) == len(before) + 1 and int(after[-1][0]) > 5 * 100 * FRAME + HEADER, f'{before} -> {after}')
+
+            # The power goes in a recording, as in a hang: what was safe by then opens and plays.
+            send('fw89 app-open recorder', r'app-open: OK')
+            key('kp_enter', r'microphone on ok=1')
+            for sound in ('beep 3', 'play /data/Music/song.wav'):
+                send(f'fw89 audio {sound}', rf'audio: {sound.split()[0]} -16')
+            emu.phone_sleep(a.name, 12)
+            run(*EMU, 'stop', a.name)
+            start()
+            cut = next(f for f in recordings() if f not in after)
+            last = read_file(tmp, written, f'/Recordings/{cut[1]}')
+            decoded = subprocess.run(['ffmpeg', '-v', 'error', '-i', '-', '-f', 's16le', '-'], input=last,
+                                     capture_output=True, check=True).stdout
+            kept = len(decoded) / FRAME / 100
+            print(f'recorder: the power cut left {kept:.1f} s, length in the header {last[40:44].hex()}')
+            require(7 < kept and int.from_bytes(last[24:28], 'little') == RATE, 'the cut recording')
+            send('fw89 app-open recorder', r'app-open: OK')
+            monitor(a.name, 'sendkey down 120')  # the newest recording is the first under "New recording"
+            emu.phone_sleep(a.name, 2)
+            key('kp_enter', r'audio: s66 start')
+            emu.phone_sleep(a.name, 2)
+            got = send('fw89 audio status', r'state=playing pos=\d+ dur=(\d+) ')
+            require(abs(int(got[1]) / 1000 - kept) < .1, f'{got[1]} ms played of {kept:.1f} s')
+            send('fw89 audio stop', r'audio: stop 0')
+
             send('fw89 mic 120 16000', r'microphone on ok=1')
             text = runs_empty().split('powerd: sync')[0]
             require(re.search(r'recording ended at the switch-off, closed', text) and
