@@ -153,9 +153,14 @@ int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
 
 /* The microphone: silence, 20 ms at each read. */
 static uint64_t mic_us;
+static bool amr_phone;
 int fw89_audio_capture_start(unsigned rate, unsigned buffer_ms, fw89_capture **out) {
-	(void)rate;
 	(void)buffer_ms;
+	if (rate == FW89_CAPTURE_AMR && !amr_phone)
+		return -ENOTSUP;
+	if (!out)
+		return 0;
+	CHECK((rate == FW89_CAPTURE_AMR) == amr_phone);
 	*out = (fw89_capture *)&mic_us;
 	return 0;
 }
@@ -167,6 +172,10 @@ long fw89_audio_capture_read(
 	usleep(1000);
 	memset(pcm, 0, cap * sizeof(*pcm));
 	*t_us = mic_us += 20000;
+	if (amr_phone) {
+		pcm[0] = 0x3c;
+		return FW89_CAPTURE_AMR_WORDS;
+	}
 	return (long)cap;
 }
 int fw89_audio_capture_stop(fw89_capture *c) {
@@ -369,6 +378,36 @@ static void test_quality(void) {
 	CHECK(stored_format == WAV_PCM);
 }
 
+/* A phone whose DSP gives AMR frames has no choice of quality, and still lists its WAV files. */
+static void test_amr(void) {
+	const unsigned before = g.n;
+	amr_phone = true;
+	while (the_app.top)
+		fw89_screen_pop(the_app.top);
+	fw89_app_recorder.destroy(&the_app);
+	CHECK(fw89_app_recorder.create(&the_app) == 0 && g.n == before);
+	make_recording();
+	CHECK(g.n == before + 1 && !strcmp(fw89_path_ext(g.e[focus - 1].name), "amr"));
+	char p[PATH_MAX_LEN];
+	struct stat st;
+	uint32_t ms = 0;
+	CHECK(entry_path(&g.e[focus - 1], p, sizeof(p)) && stat(p, &st) == 0);
+	CHECK(st.st_size > 6 + 10 * 32 && st.st_size % 32 == 6);
+	CHECK(wav_length(p, &ms) == 0 && ms == (st.st_size - 6) / 32 * 20);
+	rename_to("Talk");
+	CHECK(shows(focus, "Talk.amr"));
+	rename_to("Talk 2.amr");
+	CHECK(shows(focus, "Talk 2.amr"));
+	/* The kind of a file isn't the name's to change. */
+	rename_to("Talk.wav");
+	CHECK(shows(focus, "Talk.wav.amr"));
+	key(FW89_ROLE_SOFT_LEFT);
+	CHECK(sheet_items == 3);
+	focus = 0;
+	key(FW89_ROLE_SOFT_LEFT);
+	CHECK(sheet_items == 1);
+}
+
 int main(int argc, char **argv) {
 	if (argc != 2)
 		return 2;
@@ -383,6 +422,7 @@ int main(int argc, char **argv) {
 	test_card();
 	test_delete();
 	test_quality();
+	test_amr();
 	while (the_app.top)
 		fw89_screen_pop(the_app.top);
 	fw89_app_recorder.destroy(&the_app);

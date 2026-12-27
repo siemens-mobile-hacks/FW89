@@ -54,7 +54,6 @@ No SGOLD phone has a charge-only start: one that is started by its charger start
 | Item | SGOLD2 | SGOLD | To do |
 |---|---|---|---|
 | Microphone | 16 kHz; a headset's | 8 kHz, the most the 0602 records (AMR); the phone's own only | the headset's with its route |
-| Voice recorder's files | 16 kHz WAV | the same, though the sound is 8 kHz: 32 KB a second on a small disk | store the AMR frames as the stock does (1.6 KB a second) |
 | Wired headset | its own route, steps and microphone | no route; `out_sgold.c` refuses the output | the stocks' routes; the detection is P12 |
 | SRT tones: `.srt` files, the stock's tones, the call tones' generator | the DSP's generator | no `tone` output; no table in the image | does the 0602 have a generator |
 | DSP hang recovery (`dsp: hung`, restart, playback goes on) | yes | a DSP that stops leaves the phone without sound until it is switched off | |

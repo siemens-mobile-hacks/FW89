@@ -20,6 +20,9 @@ extern "C" {
 
 #define AUDIOD_CAPTURE_BLOCKS_S  50  /* blocks a second: 20 ms each */
 #define AUDIOD_CAPTURE_BLOCK_MAX 320 /* samples a block at most, at 16 kHz */
+/* As a capture's rate: a block is the DSP's AMR frame of 20 ms as an .amr file has it, in words. */
+#define AUDIOD_CAPTURE_AMR       1
+#define AUDIOD_CAPTURE_AMR_WORDS 16
 
 struct audiod_capture;
 
@@ -30,7 +33,7 @@ void audiod_capture_ref(struct audiod_capture *c);
 /* Drops a reference; the last one frees the capture. c may be NULL. */
 void audiod_capture_unref(struct audiod_capture *c);
 unsigned int audiod_capture_rate(const struct audiod_capture *c);
-/* The samples of its blocks: 160 at 8 kHz, 320 at 16 kHz. */
+/* The samples of its blocks: 160 at 8 kHz, 320 at 16 kHz; an AMR frame's words. */
 unsigned int audiod_capture_block(const struct audiod_capture *c);
 
 /* Writer, audiod: one block (n <= audiod_capture_block() samples) seen at t_us; dropped and

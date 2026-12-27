@@ -2698,7 +2698,8 @@ int player_pause(struct player *p) {
 int player_capture(struct player *p, struct audiod_capture *c) {
 	int err = 0;
 
-	if (c && !p->cfg.out->capture_start)
+	if (c && (!p->cfg.out->capture_start || (audiod_capture_rate(c) == AUDIOD_CAPTURE_AMR &&
+	                                                !p->cfg.out->capture_amr)))
 		return -ENOTSUP;
 	pthread_mutex_lock(&p->mu);
 	if (c && (p->cap_wanted || p->cap_on)) {

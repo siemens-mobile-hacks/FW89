@@ -11,6 +11,7 @@
 
 #include <interf_dec.h>
 
+#include <audiod/capture.h>
 #include <audiod/pipeline.h>
 #include <audiod/service.h>
 #include <platform/cpu.h>
@@ -316,7 +317,7 @@ static int key_click(void *ctx) {
 
 /* The DSP records AMR at 8 kHz (platform/dsp/sgold_mic.c); its frames are decoded here. */
 static struct mic {
-	void *amr;
+	void *amr; /* the decoder; NULL: the frames themselves are wanted */
 	struct audiod_resampler up;
 	bool resample;
 	int16_t narrow[DSP_MIC_AMR_SAMPLES], wide[2 * 2 * DSP_MIC_AMR_SAMPLES];
@@ -335,17 +336,18 @@ static void capture_free(void) {
 static int capture_start(void *ctx, unsigned int rate, unsigned int output) {
 	(void)ctx;
 	(void)output;
-	if (rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
+	const bool frames = rate == AUDIOD_CAPTURE_AMR;
+	if (!frames && rate != DSP_MIC_NARROW && rate != DSP_MIC_WIDE)
 		return -ENOTSUP;
 	int err = dsp_ready();
 	if (err)
 		return err;
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
 	mic = calloc(1, sizeof(*mic));
-	if (mic)
+	if (mic && !frames)
 		mic->amr = Decoder_Interface_init();
-	err = mic && mic->amr ? 0 : -ENOMEM;
-	if (!err && rate != DSP_MIC_NARROW) {
+	err = mic && (frames || mic->amr) ? 0 : -ENOMEM;
+	if (!err && rate == DSP_MIC_WIDE) {
 		err = audiod_resampler_init(&mic->up, DSP_MIC_NARROW, 1, rate);
 		mic->resample = !err;
 	}
@@ -364,9 +366,13 @@ static int capture_read(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, uns
 
 	if (n < 0)
 		return n;
-	Decoder_Interface_Decode(mic->amr, (const unsigned char *)frame, mic->narrow, 0);
 	size_t samples = DSP_MIC_AMR_SAMPLES;
-	if (mic->resample) {
+	if (mic->amr)
+		Decoder_Interface_Decode(mic->amr, (const unsigned char *)frame, mic->narrow, 0);
+	if (!mic->amr) {
+		samples = cap < AUDIOD_CAPTURE_AMR_WORDS ? cap : AUDIOD_CAPTURE_AMR_WORDS;
+		memcpy(pcm, frame, samples * sizeof(*pcm));
+	} else if (mic->resample) {
 		samples = audiod_resample(&mic->up, mic->narrow, samples, mic->wide, 2 * DSP_MIC_AMR_SAMPLES);
 		samples = samples < cap ? samples : cap;
 		for (size_t i = 0; i < samples; i++)
@@ -411,6 +417,7 @@ static const struct player_out_ops ops = {
         .capture_start = capture_start,
         .capture_read = capture_read,
         .capture_stop = capture_stop,
+        .capture_amr = true,
 };
 
 int audiod_platform_config(struct audiod_config *cfg) {

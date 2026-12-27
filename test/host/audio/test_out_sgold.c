@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <audiod/capture.h>
 #include <audiod/service.h>
 #include <platform/cpu.h>
 #include <platform/dsp.h>
@@ -145,6 +146,12 @@ static void test_capture(const struct audiod_config *cfg) {
 	uint64_t t = 0;
 
 	assert(out->capture_start(cfg->out_ctx, 44100, AUDIOD_OUT_SPEAKER) == -ENOTSUP);
+	assert(out->capture_amr && !out->capture_start(cfg->out_ctx, AUDIOD_CAPTURE_AMR, 0));
+	frames = 1;
+	assert(out->capture_read(cfg->out_ctx, pcm, AUDIOD_CAPTURE_AMR_WORDS, &t, 100) ==
+	        AUDIOD_CAPTURE_AMR_WORDS);
+	assert(pcm[0] == 0x3c && !pcm[1] && !out->capture_stop(cfg->out_ctx));
+	mic_stops = 0;
 	mic_start = -EIO;
 	assert(out->capture_start(cfg->out_ctx, 16000, AUDIOD_OUT_SPEAKER) == -EIO);
 	mic_start = 0;

@@ -201,7 +201,8 @@ offset (a high-pass at about 10 Hz).
 - **Phones.** EL71, E71 and S68 (and the S75's DSP code, whose emulator has no microphone);
   the SGOLD phones with their own microphone. Their DSP gives AMR frames of 20 ms at 8 kHz
   ([hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "The microphone"), which `out_sgold.c` decodes; at 16 kHz they
-  are resampled and hold nothing above 3.4 kHz.
+  are resampled and hold nothing above 3.4 kHz. A capture at `AUDIOD_CAPTURE_AMR` in place of a rate gets
+  the frames themselves (-ENOTSUP elsewhere; `AUDIOD_FLAG_MIC_AMR` in the status tells).
 - **Test.** `fw89 mic SECONDS [RATE] [stall] [/FILE]` prints the blocks' continuity and the driver's
   statistics (late and lost blocks, the time between them, the longest copy) and writes a WAV.
   `test/emu/mic_test.py` (check.sh `mic`) feeds 1 and 6 kHz: 500 of 500 blocks in 10 s with no

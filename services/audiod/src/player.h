@@ -126,6 +126,7 @@ struct player_out_ops {
 	int (*capture_start)(void *ctx, unsigned int rate, unsigned int output);
 	int (*capture_read)(void *ctx, int16_t *pcm, size_t cap, uint64_t *t_us, unsigned int timeout_ms);
 	int (*capture_stop)(void *ctx);
+	bool capture_amr; /* rate may be AUDIOD_CAPTURE_AMR: capture_read() gives a frame's words */
 	size_t stack; /* the output thread's; 0: AUDIOD_STACK_OTHER */
 	void (*aac_source)(unsigned rate, unsigned bitrate);
 	unsigned (*aac_limit)(void);

@@ -2896,8 +2896,17 @@ static void test_capture_timeout(void) {
 	int16_t pcm[AUDIOD_CAPTURE_BLOCK_MAX];
 	uint64_t t;
 
-	struct audiod_capture *c = audiod_capture_create(8000, 4);
+	/* No AMR from an output without it. */
+	struct audiod_capture *c = audiod_capture_create(AUDIOD_CAPTURE_AMR, 4);
 	struct audiod_msg m = {.u.capture.capture = (uintptr_t)c};
+	struct audiod_status st;
+	CHECK_INT(call(ui, AUDIOD_REQ_STATUS, NULL, 0, &st), 0);
+	CHECK(!(st.flags & AUDIOD_FLAG_MIC_AMR));
+	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), -ENOTSUP);
+	audiod_capture_unref(c);
+
+	c = audiod_capture_create(8000, 4);
+	m.u.capture.capture = (uintptr_t)c;
 	mic_starts = 0;
 	CHECK_INT(call(ui, AUDIOD_REQ_CAPTURE, &m, sizeof(m.u.capture), NULL), 0);
 	CHECK(audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, &t, WAIT_MS) > 0);
@@ -3315,6 +3324,24 @@ static void test_capture_offset(void) {
 	audiod_capture_unref(c);
 }
 
+/* AMR frames go through as they are, 20 ms each. */
+static void test_capture_amr(void) {
+	struct audiod_capture *c = audiod_capture_create(AUDIOD_CAPTURE_AMR, 4);
+	int16_t frame[AUDIOD_CAPTURE_AMR_WORDS], out[AUDIOD_CAPTURE_BLOCK_MAX];
+	uint64_t t, last = 0;
+
+	assert(audiod_capture_block(c) == AUDIOD_CAPTURE_AMR_WORDS);
+	for (unsigned b = 0; b < 100; b++) {
+		for (unsigned i = 0; i < AUDIOD_CAPTURE_AMR_WORDS; i++)
+			frame[i] = (int16_t)(b * 977 + i * 31);
+		audiod_capture_put(c, frame, AUDIOD_CAPTURE_AMR_WORDS, 1000000 + 20000u * b);
+		assert(audiod_capture_read(c, out, AUDIOD_CAPTURE_BLOCK_MAX, &t, 0) == AUDIOD_CAPTURE_AMR_WORDS);
+		assert(!memcmp(frame, out, sizeof(frame)) && (!b || t - last == 20000));
+		last = t;
+	}
+	audiod_capture_unref(c);
+}
+
 /* The capture ring's clock: late reads leave no steps, lost blocks do. */
 static void test_capture(void) {
 	struct audiod_capture *c = audiod_capture_create(8000, 64);
@@ -3412,6 +3439,7 @@ int main(int argc, char **argv) {
 	}
 	test_capture();
 	test_capture_offset();
+	test_capture_amr();
 	test_out_rate();
 	test_resampler();
 	test_resampler_mono();
