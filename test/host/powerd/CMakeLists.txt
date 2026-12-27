@@ -115,6 +115,7 @@ foreach(t test_powerd_off test_powerd_charge)
 	add_executable(${t} ${t}.c "${services}/powerd/src/gauge.c"
 		"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
 		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
+		"${services}/powerd/src/fakes.c"
 		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
 	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_compile_definitions(${t} PRIVATE _GNU_SOURCE FW89_TELEPHONY)
