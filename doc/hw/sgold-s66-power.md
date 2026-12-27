@@ -1,7 +1,7 @@
-# S66 battery reading, restart boundary and RAM shutdown
+# S66 battery reading, the SGOLD phones' restart, and RAM shutdown
 
-How the stock S66 turns the battery ADC into a voltage and a level, and what FW89's S66 restart and
-RAM-build switch-off do.
+How the stock S66 turns the battery ADC into a voltage and a level, how the SGOLD phones restart,
+and what FW89's RAM-build switch-off does.
 
 The S66 Cingular stock image was imported as ARM little endian at A0000000 in
 Ghidra 12.1.3. The addresses below refer to that image only. The check used
@@ -55,26 +55,77 @@ reading, without compensating for that difference. Real cell accuracy,
 load response, charge detection and low-battery decisions remain untested.
 See [PMIC stock writes](pmic-stock-writes.md) for user-requested power off.
 
-## Restart boundary
+## Restart
 
-The PMB8875 SCU peripheral reset register F4400018 appears as a literal at
-A11315F8, near a peripheral driver. Its individual reset bits do not
-establish how stock software restarts the phone or sustains the PMIC during
-a reboot.
+An SGOLD phone restarts with a hardware reset through the SCU, as the SGOLD2 phones do
+([watchdog.md](watchdog.md) facts 24-30). Addresses are the S66v34's unless a fact names another phone.
 
-Both stocks have a reset through SCU_RST_CON (F4400014). In the S66's the routine at A0838574
-masks interrupts (A0837EB4), clears ENDINIT (A08385B4, through SCU offsets 24 and 28), writes 0 to
-SCU_BOOT_FLAG (F4400078, at A0838594) and its argument to SCU_RST_CON (A0838598), and sets
-ENDINIT again. A1042D20 calls it with 0, from A126F5D0, after calls to A1562044 and A1562030 whose
-purpose isn't known. The routine around them, A126F594, first stores a small record (A126F330,
-A126F3D0); its callers are A1006830 and A1392F6C. The S65's stock has the same writes at
-A0838660 and A0838664, and the bootcore has a reset at A0002F78–A0002F94. The emulator resets on any
-write to SCU_RST_CON with ENDINIT clear, so it can't show whether these writes are enough on a
-phone, with its PMIC and flash.
+| # | Fact | Source | Confidence |
+|---|---|---|---|
+| R1 | **The way down is the switch-off's.** The mode manager (A1392CA4) takes every start-up level down, 13 to 0, and calls each level's agents (A0B44CA8): Bluetooth and charger, vibration and light, I2C, the EEPROM, the card, the audio route, the watchdog's service, the hardware. Then a switch-off asks the PMIC (A126F578), and a restart stores its record (A126F3D0) and resets (A126F594). Both ways are the same up to there. | Ghidra | from stock code |
+| R2 | **Before the reset** the traces show, between the key and the reset: the SIM's supply off (06 bit 4 clear) on the 15 phones that ran with a SIM; GPIO 13 = 0x100; GPIO 52 (the panel's reset) low on the S66, S65, SP65, M65, CX65, CX70, CX75 and SK65; GPIO 44 (the charging pulse) low where it wasn't already. On 13 phones the PMIC's audio registers end off (50 and 53 = B9, 42, 43 and the volumes 0, 07 = 0D); the CX75 ends with 42 = 02 and 50 = 90, the M75 with 42 = 02, and the C6V hardly touches them. No phone asks the PMIC to switch off (0E). None turns the light off: only the M75 writes its PWM registers (24, on), so the screen stays lit. | traces, all 16; the SP65 without a SIM | verified (emulated) |
+| R3 | **The record** in SRAM at 0x80000 has the EL71's form (watchdog.md facts 31, 32): `01 04 05`, the previous mode with the next one's low bit in bit 7, the next one's other bits with 0x40, the argument, the xor of the last three. A restart into normal mode asks for mode 0x12, argument 0. | A126F330, A126F3D0; executed | verified (executed) |
+| R4 | **CPU** (A1562044): IRQ and FIQ masked, the 123 VIC_CON registers from F2800030 cleared, data cache cleaned and off, instruction cache off, MMU off, DTCM off. | executed | verified (executed) |
+| R5 | **The PMIC's watchdog** (A140C788): PM_WADOG is left low, and at least **600 000 us** pass after its last edge (constants 0x90000 + 0x27C0; the wait is A140C8F0). A pin that is low with an edge older than that is first set high, 600 ms later low, and 600 ms more pass. SGOLD2 has 450 ms (watchdog.md fact 17). 600 ms is also the shortest gap of the normal service. | executed; S66 trace: last edge 111.7203 s, reset 112.3203 s | verified (executed, emulated) |
+| R6 | **Flash bus** (from flash A0095040, runs at 0x8775C): GPIO 59 (RF_CLK) = 0x100, 0x500; EBU_BUSCON0 = 0x80520600, EBU_BUSAP0 = 0x88F21000; the same for CS2 only if the start found a second die (byte 0x81550, set in A082C37C); GPIO 59 = 0x2100, 0x100; a wait of 100 loops. | executed, traces | verified (executed, emulated) |
+| R7 | **Clocks** (A082DCCC): CGU_OSC = 0x01070001, CGU_CON0 = 0x22000012, CGU_CON1 = 0, CGU_CON2 = 0: everything on the 26 MHz oscillator. | executed, traces | verified (executed, emulated) |
+| R8 | **Reset** (A0838574 through A1042D20): ENDINIT cleared, SCU_BOOT_FLAG (F4400078) = 0, SCU_RST_CON (F4400014) = 0. | executed, traces | verified (executed, emulated) |
+| R9 | After it SCU_RST_SR reads 0x10000003 in the emulator (HDRST), the boot ROM and the bootcore run, and the stock takes PM_WADOG over again (0xD00, 0xF00). | trace | verified (emulated) |
+| R10 | If the PMIC refuses the switch-off, A126F578 toggles PM_WADOG every 150 ms without end (0x24000 + 0x9F0; 112.5 ms on SGOLD2, watchdog.md fact 18). | Ghidra | from stock code |
 
-There is no verified user restart sequence here. The S66 UI
-therefore keeps restart disabled. An emulator monitor reset would bypass
-the firmware and cannot qualify that path.
+R4 to R8 are the same on every phone. `tools/re/stock_restart.py --code` executes each stock's routine
+from eight states (PM_WADOG low or high, its last edge 0.1 or 0.7 s old, one or two dies) and
+compares every register write, its order and its value. Without `--code` it runs the whole stock in the
+emulator, holds End with a charger in, which makes the stock restart into its charging mode, and
+checks the steps before the reset.
+
+| Phone | Firmware | Reset routine | Hand-over (R5) | Compared with the S66v34 | In the emulator |
+|---|---|---|---|---|---|
+| S66 | v34 | A126F594 | A140C788 | is the reference | traced |
+| S65 | v58 | A12B33FC | A125424C | executed: the same | traced |
+| CX70 | v56 | A11AD798 | A1163820 | executed: the same | traced |
+| SL65 | v53 | A1284114 | A123DBFC | executed: the same | traced |
+| SK65 | v50 | A09E68D0 | A0973138 | executed: the same | traced |
+| CX65 | v50 | A1278874 | A1234D54 | executed: the same | traced |
+| M65 | v58 | A1279144 | A1235604 | executed: the same | traced; the dump lacks the start mark `CJKT` at A008003C, which was set in the copy |
+| C65 | v56 | A119F4D0 | A1152598 | executed: the same | traced |
+| C72 | v22 | A11A6CE0 | A115C010 | executed: the same | traced |
+| C75 | v24 | A08931B4 | A07DE960 | executed: the same | traced |
+| ME75 | v22 | A0892724 | A07DE638 | executed: the same | traced |
+| CF75 | v23 | A0898224 | A07E5E8C | executed: the same | traced |
+| CX75 | v25, v13 | A0AD3568, A0AD0F58 | A0A89DF8 (v25) | executed: both the same | v25 traced |
+| M75 | the Ghidra export, v25 | A0ACEE50, A0AD2C14 | A0A855E0 (export) | executed: both the same | the export traced |
+| SP65 | the Ghidra export | A12AD938 | A124D1FC | executed: the same | traced |
+| C6V | the Ghidra export | A1352340 | A1317F6C | executed: the same | traced, on the C65's hardware |
+
+### FW89's restart
+
+`power_restart()` (`platform/power/sgold_power.c`) and, after an update, the updater do R4 to R8 with
+the same writes in the same order, on every phone alike: `tools/re/stock_restart.py --code --fw89 ELF`
+executes `hal_scu_reset()` of the image and of the updater from the same states, and the writes are the
+stock's. `test/emu/sgold_restart.py` checks the trace of a whole restart. What differs, on purpose:
+
+- **Light and panel** go off first, as in FW89's switch-off. The stock leaves the light on (R2).
+- **208 MHz:** the stocks come to R7 at 104 MHz. FW89 can be at 208 MHz; then one more write to
+  CGU_CON1 puts the bus back on the PLL before R7.
+- **The record** (R3) is cleared, not written: only the stock reads it, and FW89 starts next.
+- **PMIC audio registers and the parked pins** of R2: FW89 has stopped playback, which switches its
+  amplifier off, and leaves the other pins as they are. The reset sets them back.
+- **A SIM that doesn't shut down** within 2 s ends in a switch-off instead of the restart, as on the
+  SGOLD2 phones.
+- **A reset that doesn't come** leaves PM_WADOG unserved, so the PMIC should switch the phone off after
+  about 3 s. The stock is in the same position there.
+- **A RAM boot** has no restart: it would come back in the stock firmware, and the cable loader isn't
+  there. It switches off.
+
+**Not proven on any SGOLD phone:** that the real PMIC lives through the reset with these steps, and that
+the boot ROM then starts the flash. The emulator can't show it
+([emu gap](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)). A tester sees it in the log of the start
+after a restart: `powerd: restart worked, reset status ........`, or, if the phone went off and was
+switched on by hand, `powerd: restart FAILED: the phone went off and was switched on, reset status ...`
+(bit 27 or 31 set: a power-on or a wake-up). The emulator reports a hardware reset (bit 28); which bit a
+phone sets isn't known.
+The line before the reset is `power: restart: SCU reset as the stock's (...)`.
 
 ## RAM shutdown
 

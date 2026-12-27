@@ -386,19 +386,23 @@ without powerd): the same steps with "Restarting…" on the UI's screen (`powerd
 field set), then `power_restart()`: flash writes and PCM stopped, the SIM shut down (2 s), the
 backlight off (on the EL71 and E71 with the boost confirmed off), and the stock's SCU reset
 ([hw/watchdog.md](hw/watchdog.md) facts 24–26). The DSP is sent nothing, as in the stock. If the SIM
-doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD boards
-have no restart (-ENOTSUP). The supplies stay on and the PMIC keeps the phone
+doesn't shut down or the boost isn't confirmed off, the phone switches off instead. The SGOLD phones
+restart the same way with their own stock's reset
+([hw/sgold-s66-power.md](hw/sgold-s66-power.md#restart)), but not from a RAM boot, which has no *Restart*.
+The supplies stay on and the PMIC keeps the phone
 running through the reset; the boot ROM and the bootcore start the flash's firmware again. A
 RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware. Before the
 sync powerd leaves an empty `/data/fw89var/.restart`. The next start removes it and doesn't take a
 cable that is in for the start reason, so the phone comes back in normal mode; a battery at or below
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
-`powerd: restart request`, `powerd: sync`, `power: restart`.
+`powerd: restart request`, `powerd: sync`, `power: restart`. No SGOLD phone's restart is proven yet, so
+their next start also says how it went, from the SCU's reset status: `powerd: restart worked, reset status
+........`, or `powerd: restart FAILED: the phone went off and was switched on, reset status ...`. Any other start, and every
+start where `/data` is read only (the SK65, a CF75 with a Spansion flash), logs `powerd: reset status ........` alone.
 
 **Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
 charger too, else the restart's steps with the radio off, then the updater in place of the reset
-([updates.md](updates.md)). On SGOLD the switch-off's steps, and at any level where FW89 can't read the
-battery.
+([updates.md](updates.md)). On SGOLD at any level where FW89 can't read the battery.
 
 ## Backlight, keypad lock, sleep
 
@@ -927,6 +931,9 @@ Debug builds only:
   (GPL-2.0), which is optional and not part of FW89. Run it on a user's
   fullflash of a version not listed in [hw/sgold-s66-charging.md](hw/sgold-s66-charging.md#the-phones).
 - `test/emu/sgold_charge.py` (all 16 phones, `--phone`): charging in the emulator's charger.
+- `test/emu/sgold_restart.py` (the same phones, `--phone`): *Restart* and `fw89 restart` with the stock's
+  steps, which `tools/re/stock_restart.py` reads from the stock and compares with FW89's code; the order
+  and a SIM that fails in `test/host/platform/test_sgold_power.c`.
 - `test/emu/sgold_battery.py` (the same phones): low, empty, a charger that cancels the switch-off, and
   the switch-off. The rules alone are in `test/host/powerd/test_sgold_low.c`.
 - `test/emu/disk_fill_test.py` (`disk-fill`): powerd's longest heartbeat gap stays under 2.5 s while

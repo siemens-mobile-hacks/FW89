@@ -150,17 +150,24 @@ foreach(variant flash ramboot)
 endforeach()
 
 # hal/src/boot/wdt.c: the PMIC watchdog's toggle gaps with the OS tick, the watchdog thread's check and
-# deep sleeps. FW89_SGOLD_ONLY leaves the restart's ARM code out.
-add_executable(test_wdt fake/test_wdt.c "${FW89_ROOT}/hal/src/boot/wdt.c")
-set_target_properties(test_wdt PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_compile_definitions(test_wdt PRIVATE FW89_SGOLD_ONLY)
-target_include_directories(test_wdt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
-	"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176" "${FW89_ROOT}/hal/include"
-	"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
-target_compile_options(test_wdt PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
-	-Wno-attributes ${FW89_HAL_SANITIZE})
-target_link_options(test_wdt PRIVATE ${FW89_HAL_SANITIZE})
-add_test(NAME hal.test_wdt COMMAND test_wdt)
+# deep sleeps, with each family's shortest gap. The restart's ARM code is left out (tools.test_stock_restart).
+foreach(family sgold sgold2)
+	set(name test_wdt_${family})
+	add_executable(${name} fake/test_wdt.c "${FW89_ROOT}/hal/src/boot/wdt.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	if(family STREQUAL "sgold")
+		target_compile_definitions(${name} PRIVATE FW89_SGOLD_ONLY WADOG_MIN_US=600000)
+	else()
+		target_compile_definitions(${name} PRIVATE WADOG_MIN_US=450000)
+	endif()
+	target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+		"${CMAKE_CURRENT_BINARY_DIR}/gen-image-sgold2-132x176" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		-Wno-attributes ${FW89_HAL_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()
 
 # hal/rtc and platform/rtc on a fake RTC that keeps its registers across a restart, as with the
 # battery in (doc/hw/rtc.md): the set time survives, a power loss costs it once. Both chips.
