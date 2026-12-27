@@ -82,19 +82,25 @@ static int check_probe(void) {
 
 int main(void) {
 	const uint32_t valid[] = {0x0087CFFF, 0x008FDFFF, 0x0097EFFF, 0x009FFFFF};
+	const uint32_t valid16[] = {0x00C7CFFF, 0x00CFDFFF, 0x00D7EFFF, 0x00DFFFFF};
 	for (unsigned i = 0; i < 4; ++i) {
-		if (!s66_loader_timing(valid[i]))
+		if (!s66_loader_timing(valid[i], S66_RAM_WINDOW_8M))
 			return 1;
+		/* A window that isn't the measured size's. */
+		if (!s66_loader_timing(valid16[i], S66_RAM_WINDOW_16M) ||
+		        s66_loader_timing(valid16[i], S66_RAM_WINDOW_8M) ||
+		        s66_loader_timing(valid[i], S66_RAM_WINDOW_16M))
+			return 5;
 		for (unsigned bit = 0; bit < 32; ++bit)
-			if (s66_loader_timing(valid[i] ^ (UINT32_C(1) << bit)))
+			if (s66_loader_timing(valid[i] ^ (UINT32_C(1) << bit), S66_RAM_WINDOW_8M))
 				return 2;
 		for (unsigned page = 0; page < 8; ++page) {
 			uint32_t word = (valid[i] & ~(7u << 19)) | (page << 19);
-			if (s66_loader_timing(word) != (i == page))
+			if (s66_loader_timing(word, S66_RAM_WINDOW_8M) != (i == page))
 				return 3;
 		}
 	}
-	if (s66_loader_timing(0x20D52070))
+	if (s66_loader_timing(0x20D52070, S66_RAM_WINDOW_16M))
 		return 4;
 	int r = check_types();
 	return r ? r : check_probe();

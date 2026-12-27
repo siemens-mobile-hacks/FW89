@@ -452,13 +452,19 @@ The calibration is described in [gsm.md](gsm.md#radio-and-calibration).
 `python3 tools/fw89.py build --board sgold-132x176 --ram` makes
 `build/sgold-132x176-ram/fw89-s66.bin` (`s66/fw89-s66-app.bin` in the kit), a release payload with
 the reduced set of apps and services listed in [sgold-parity.md](sgold-parity.md).
-`hal_s66_ram_ready()` accepts only an S66 (hardware ID 333), S65 (323) or SL65 (324) with chip 1A05
-and 8 MiB of SDRAM.
+It starts on every SGOLD phone FW89 has a board for, and stops on others. The loader measures the
+SDRAM: with 8 MiB it leaves CS1 = A8000041 and SDRMCON = 0087CFFF plus the column width, with 16 MiB
+A8000031 and 00C7CFFF. `hal_s66_ram_ready()` prints and checks the board, the chip, the loader's clocks,
+that the memory is the board's, and the flash's window, and stops with `unexpected cable clock or memory
+layout` before anything is changed.
 
-- The stock's volumes are written on the S66 and S65 only. Elsewhere they are read-only
-  (`sgold: RAM boot, stock volumes read-only on this phone`).
+- The stock's volumes are written where the flash is one FW89 can write
+  ([hw/sgold-flash.md](hw/sgold-flash.md)), and nothing else of it. Elsewhere they are read-only. The
+  whole flash is mapped read-only until the storage has found where this phone's stock keeps them
+  (`memprot_flash_data()`), and the NOR guard opens the same sectors, so a store anywhere else faults.
+- Not proven on a phone: any cable start but the S66's. The register line `S66 hwid=… cs1=…` of the
+  console is what to send when it stops.
 - A phone that already has FW89's own disk gets no mounts, and Erase drives is refused.
-- The card is read-only, as on installed SGOLD images.
 
 ## Emulator tests
 
@@ -467,6 +473,7 @@ and 8 MiB of SDRAM.
 | `test/emu/ramboot_test.py --board el71\|s75\|s68` | loads both payloads through `boot.sh` on a copy of the fullflash: display, keys, sound, card, clock, radio, OBEX, a full `/data`; every PMIC write is a stock one, the flash LED stays off, `flash-refuse` refuses; every erase, program and unlock lies in the FFS volumes and the flash differs only there |
 | `… --card mmc` | the same with an MMC card |
 | `test/emu/ramboot_stock_test.py --board …` | the stock firmware finds, over OBEX, what a RAM boot wrote, also after a power cut in mid-write (skipped without node-sie-ffs) |
+| `test/emu/sgold_storage.py --ram --board s66\|s65\|c75\|cx75\|cf75\|sk65` | the SGOLD payload over a stock copy: a file written to each of the stock's three volumes, still there after the next start and removed; the flash differs only inside those volumes |
 | `test/emu/imgcheck_test.py`, `test/emu/sdboot_test.py` | above |
 | `test/host/tools/test_ramboot.py` | payload layout, CRC table, PMIC list, the link-time check |
 

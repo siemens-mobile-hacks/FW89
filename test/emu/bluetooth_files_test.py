@@ -3,6 +3,7 @@
 """A PC initiates an encrypted OBEX FTP session over the private virtual radio."""
 
 import argparse
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 import os
 import re
@@ -20,6 +21,7 @@ from uidemo import EMU, ROOT, Phone, emu_ok, run
 
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 from bt_nap import Nap  # noqa: E402
+from bluemoon_peer import SGOLD, make_flash, put_files, start_args  # noqa: E402
 from bt_peer import command, controller, peer, phone_address, read  # noqa: E402
 import emu  # noqa: E402
 
@@ -443,6 +445,7 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, mid
     arrivals = []
     opened = False
     buttons = [(6, 'volume_down'), (10, 'volume_up'), (20, 'soft_right')] if music and not camera else []
+    buttons = [b for b in buttons if b[1] in phone.keys]  # the SGOLD phones have no volume keys here
     levels = []
     units = []
     while timestamp < seconds * rate:
@@ -471,7 +474,9 @@ def listen(phone, pc, codec, seconds, rate=44100, music=False, camera=False, mid
         seq += 1
         if codec == 'sbc':
             count = packet[12]
-            assert 1 <= count <= 3
+            # An SGOLD phone's controller is a program here: when it is late the phone packs more into a
+            # packet, at a lower rate.
+            assert 1 <= count <= (6 if phone.board in SGOLD else 3)
             size, remainder = divmod(len(packet) - 13, count)
             assert not remainder and size > 0 and packet[13::size] == b'\x9c' * count
             data.extend(packet[13:])
@@ -603,6 +608,7 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
                          stdout=subprocess.PIPE, check=True).stdout
     if codec == 'sbc':
         assert len(pcm) == timestamp * 2 and seq < timestamp // 128
+    if codec == 'sbc' and phone.board not in SGOLD:  # the SGOLD's DSP has no part in it
         start = phone.size()
         assert emu_ok('serial', phone.name, '--send', 'fw89 dsp-info\r',
                       '--expect', 'dsp-info: sbc ', '--timeout', 15)
@@ -622,7 +628,7 @@ def check_playback(phone, codec, seconds, rate, music, camera, opened, offset, d
             assert opened and b'camera: viewfinder ready' in log
         if not camera:
             for when, button in ((6, b'volume_down'), (10, b'volume_up'), (20, b'soft_right')):
-                if seconds <= when:
+                if seconds <= when or button.decode() not in phone.keys:
                     continue
                 match = re.search(rb'ui-stats: key ' + button + rb' handle ([\d.]+)', log)
                 assert match and float(match[1]) < 500, (button, match)
@@ -651,7 +657,7 @@ def send_selected(phone, keys):
     assert emu_ok('serial', phone.name, '--send', r'fw89 files option /data/ReadOnly.txt files.info\r',
                   '--expect', 'files: OK', '--timeout', 20)
     assert phone.wait(re.compile(rb'ui: shown files/file-info(?:\+hud)? keys '), start)
-    keys('soft_right', 'soft_left', 'up')
+    keys('soft_right', 'soft_left', 'up', 'up', 'up')  # Send via Bluetooth, before Select and Select all
     assert emu_ok('shot', phone.name, phone.log.parent / 'send-option.png')
     keys('center')
     assert phone.path == 'files/bt-send', phone.path
@@ -844,9 +850,12 @@ def incoming_pair(phone, keys, pc, address, connect):
 
 
 def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, readonly, seconds, incoming,
-             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, midi=False):
+             music=False, camera=False, cpu_max=None, lang='en', trial=None, raw=None, reject=False, midi=False,
+             data=None):
     if not phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90):
         raise RuntimeError('UI failed to start')
+    if data and phone.board in SGOLD and not audio:
+        put_files(phone.name, data)
     if b'input: END held at start' in phone.log.read_bytes():
         assert phone.wait(re.compile(rb'input: END released'), 0, 60)
     if err := phone.command(f'test-cfg trace=1 hold=1 noanim=1 lang={lang} theme=dark'):
@@ -1035,7 +1044,8 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
                     keys('center')
                     disconnect.result()
                 # The controller must not sleep between a stream's packets, nor the link sniff.
-                assert phone.wait(re.compile(rb'bluetooth: audio packets=[1-9]\d* [^\r\n]* awake=1'), 0)
+                awake = rb'\d' if phone.board in SGOLD else rb'1'  # the BlueMoon has no wake-up line of its own
+                assert phone.wait(re.compile(rb'bluetooth: audio packets=[1-9]\d* [^\r\n]* awake=' + awake), 0)
                 assert b'bluetooth: sniff' not in phone.log.read_bytes()
                 assert b'bluetooth: link mode=2 status=00' not in phone.log.read_bytes()
                 pc.headphones(False, preferred=True)
@@ -1087,7 +1097,7 @@ def exercise(phone, sock, network, identity, reconnect, gamepad, audio, baud, re
             assert pc.recv(66) == bytes.fromhex(report)
         chord = phone.keys['2'] + '-' + phone.keys['app_switcher']
         start = phone.size()
-        assert emu_ok('mon', phone.name, 'sendkey', chord, '1500')
+        assert emu_ok('mon', phone.name, 'sendkey', chord, '300')  # held, it closes the app
         assert phone.wait(re.compile(rb'ui: shown switcher keys '), start)
         assert pc.recv(66) == bytes.fromhex('a1000002')
         assert pc.recv(66) == bytes.fromhex('a1000000')
@@ -1264,17 +1274,20 @@ def pair_and_reboot(phone, sock, saved_key):
     return pc.key
 
 
-def restart(args, flash):
+def restart(args, flash, data):
     saved_key = None
     for index, (expected, action) in enumerate([('off', 'on'), ('ready', 'off'), ('off', None)]):
-        with peer(flash.parent / f'radio-{index}', expose_socket=True) as (path, sock):
+        with peer(flash.parent / f'radio-{index}', expose_socket=True) as (path, sock), \
+                start_args(args.board, args.name, path, flash.parent) as radio:
             run(EMU + ['start', args.name, '--device', 'siemens-' + args.board, '--flash', flash,
-                       '--rw', '--serial', '--gsm', 'off', '--bt-socket', path])
+                       '--rw', '--serial', '--gsm', 'off', *radio])
             try:
                 phone = Phone(args.name, args.board)
                 assert phone.wait(re.compile(rb'fw89_main: ui 0\r?\n'), 0, 90)
                 if b'input: END held at start' in phone.log.read_bytes():
                     assert phone.wait(re.compile(rb'input: END released'), 0, 60)
+                if index == 0 and args.board in SGOLD:
+                    put_files(args.name, data)
                 if expected == 'ready':
                     assert phone.wait(re.compile(rb'bluetooth: controller ready'), 0)
                 assert emu_ok('serial', args.name, '--send', r'fw89 bt status\r',
@@ -1324,6 +1337,7 @@ def main():
     parser.add_argument('--cpu-max', type=int, choices=[52, 104, 208],
                         help='cap the phone clock in MHz during MP3 playback')
     parser.add_argument('--open-camera', action='store_true', help='open the viewfinder during MP3 playback')
+    parser.add_argument('--memory-timing', action='store_true', help='memory as slow as the phone\'s')
     parser.add_argument('--gamepad', action='store_true')
     parser.add_argument('--reconnect', action='store_true')
     parser.add_argument('--play-seconds', type=int, help='Sustained audio duration, e.g. 155 for dropout testing')
@@ -1352,6 +1366,8 @@ def main():
         parser.error('--cpu-max requires --music-card')
     if args.open_camera and (not args.music_card or args.board != 'el71'):
         parser.error('--open-camera requires --music-card and the EL71')
+    if args.memory_timing:
+        os.environ['PMB887X_MEMORY_TIMING'] = '1'
     seconds = args.play_seconds or (60 if args.sustained else 3)
     if args.music_card and not args.sustained:
         seconds = 45
@@ -1384,11 +1400,13 @@ def main():
             folder = data / 'fw89var/settings'
             folder.mkdir(parents=True)
             (folder / 'authorized_keys').write_bytes(identity.with_suffix('.pub').read_bytes())
-        run(fw + ['flash', '--board', args.board, '--debug', '--base',
-                  os.environ['FW89_FULLFLASH_' + args.board.upper()], '--out', flash] + (['--data-dir', data] if data.exists() else []))
+        make_flash(args.board, os.environ['FW89_FULLFLASH_' + args.board.upper()], flash,
+                   data if data.exists() else None, apps=(['agave.pkg89'] if args.network else []) +
+                   (['music.elf', 'codecs.pkg89'] if args.music_card else []),
+                   disk=args.board in SGOLD and bool(args.audio))
         if args.restart:
-            return restart(args, flash)
-        with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock):
+            return restart(args, flash, data)
+        with peer(Path(tmp) / 'net', expose_socket=True) as (path, sock), ExitStack() as stack:
             if args.audio and args.audio.startswith('headphones'):
                 command(sock, 0x0c24, bytes.fromhex('180404'))  # Audio, headphones
             device = 'siemens-' + args.board
@@ -1398,13 +1416,14 @@ def main():
                 empty.mkdir()
                 (empty / 'readme.txt').write_text('card')
                 card = ['--sdcard', empty]
+            radio = stack.enter_context(start_args(args.board, args.name, path, tmp))
             run(EMU + ['start', args.name, '--device', device, '--flash', flash,
-                       '--serial', '--gsm', 'off', '--bt-socket', path, *card])
+                       '--serial', '--gsm', 'off', *radio, *card])
             try:
                 exercise(Phone(args.name, args.board), sock, args.network, identity, args.reconnect,
                          args.gamepad, args.audio, args.baud, args.readonly, seconds, args.incoming,
                          bool(args.music_card), args.open_camera, args.cpu_max, args.lang, args.trial,
-                         args.passthrough, args.reject_volume, args.midi)
+                         args.passthrough, args.reject_volume, args.midi, data if data.exists() else None)
                 if args.expect_direct:
                     log = Phone(args.name, args.board).log.read_bytes()
                     prefix = b'dsp-info: ' + args.expect_direct.encode()

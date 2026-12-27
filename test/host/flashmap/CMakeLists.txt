@@ -16,7 +16,7 @@ foreach(board el71 s75 s68)
 			"${FW89_ROOT}/tools/boardgen/emit.py" "${FW89_ROOT}/tools/boardgen/overlay.py"
 		VERBATIM)
 	add_executable(test_flashmap_${board} test_flashmap.c fake_cfi.c
-		"${FW89_ROOT}/platform/flashmap/flashmap.c" "${gen}/board.c")
+		"${FW89_ROOT}/platform/flashmap/flashmap.c" "${FW89_ROOT}/platform/flashmap/flash_ops.c" "${gen}/board.c")
 	set_target_properties(test_flashmap_${board} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_flashmap_${board} PRIVATE "${gen}"
 		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
@@ -35,7 +35,7 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-s75")
 foreach(name cfi_amd cfi_amd_installed)
 	add_executable(test_${name} amd/test_cfi_amd.c amd/amd_chip.c
 		"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c"
-		"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/platform/flashmap/flashmap.c"
+		"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/platform/flashmap/flashmap.c" "${FW89_ROOT}/platform/flashmap/flash_ops.c"
 		"${gen}/board.c")
 	set_target_properties(test_${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amd" "${gen}"
@@ -54,7 +54,7 @@ find_package(Threads REQUIRED)
 add_executable(test_cfi_intel intel/test_cfi_intel.c intel/intel_chip.c
 	"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c"
 	"${FW89_ROOT}/hal/src/cfi/cfi_bus.c" "${FW89_ROOT}/hal/src/cfi/cfi_crash.c"
-	"${FW89_ROOT}/platform/flashmap/flashmap.c" "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/board.c")
+	"${FW89_ROOT}/platform/flashmap/flashmap.c" "${FW89_ROOT}/platform/flashmap/flash_ops.c" "${CMAKE_CURRENT_BINARY_DIR}/gen-el71/board.c")
 set_target_properties(test_cfi_intel PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_cfi_intel PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/intel"
 	"${CMAKE_CURRENT_BINARY_DIR}/gen-el71" "${FW89_ROOT}/hal/include"
@@ -77,6 +77,16 @@ target_compile_options(test_cfi_s66 PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBU
 	${FW89_FLASHMAP_SANITIZE})
 target_link_options(test_cfi_s66 PRIVATE ${FW89_FLASHMAP_SANITIZE})
 add_test(NAME flashmap.cfi_s66 COMMAND test_cfi_s66)
+add_executable(test_cfi_s66_ram test_cfi_s66.c "${gen}/board.h"
+	"${FW89_ROOT}/hal/src/cfi/cfi.c" "${FW89_ROOT}/hal/src/cfi/cfi_amd.c")
+set_target_properties(test_cfi_s66_ram PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_cfi_s66_ram PRIVATE "${gen}"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/cfi")
+target_compile_definitions(test_cfi_s66_ram PRIVATE CFI_S66 FW89_RAMBOOT=1)
+target_compile_options(test_cfi_s66_ram PRIVATE -g -O1 -Wall -Wextra -Werror -UNDEBUG
+	${FW89_FLASHMAP_SANITIZE})
+target_link_options(test_cfi_s66_ram PRIVATE ${FW89_FLASHMAP_SANITIZE})
+add_test(NAME flashmap.cfi_s66_ram COMMAND test_cfi_s66_ram)
 
 # What the updater may write on an SGOLD phone: the board data's maps against cfi.c's list.
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-sgold")
@@ -96,3 +106,15 @@ target_compile_options(test_updater_sgold PRIVATE -g -O1 -Wall -Wextra -Werror -
 	${FW89_FLASHMAP_SANITIZE})
 target_link_options(test_updater_sgold PRIVATE ${FW89_FLASHMAP_SANITIZE})
 add_test(NAME flashmap.updater_sgold COMMAND test_updater_sgold)
+
+# The CF75's Spansion flash under the SGOLD rules, on the same model of the chip.
+add_executable(test_cfi_cf75 amd/test_cfi_cf75.c amd/amd_chip.c "${FW89_ROOT}/hal/src/cfi/cfi.c"
+	"${FW89_ROOT}/hal/src/cfi/cfi_amd.c" "${FW89_ROOT}/hal/src/cfi/cfi_bus.c"
+	"${FW89_ROOT}/hal/src/cfi/cfi_crash.c")
+set_target_properties(test_cfi_cf75 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_cfi_cf75 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amd" "${gen}"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")
+target_compile_definitions(test_cfi_cf75 PRIVATE CFI_S66)
+target_compile_options(test_cfi_cf75 PRIVATE -g -O1 -Wall -Wextra -Werror ${FW89_FLASHMAP_SANITIZE})
+target_link_options(test_cfi_cf75 PRIVATE ${FW89_FLASHMAP_SANITIZE})
+add_test(NAME flashmap.cfi_cf75 COMMAND test_cfi_cf75)

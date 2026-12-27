@@ -17,7 +17,6 @@
 #include <unistd.h>
 
 #include <cardfat/cardfat.h>
-#include <platform/board.h>
 #include <platform/paging.h>
 #include <platform/sd.h>
 
@@ -85,10 +84,10 @@ static uint32_t card_id(const struct sd_info *info) {
 	return id;
 }
 
-/* Probes and mounts; g_lock held. forced: commands even with the detect saying empty. */
-static void attach_probe(bool forced) {
+/* Probes and mounts; g_lock held. */
+static void attach(void) {
 	struct sd_info info;
-	int ret = forced ? sd_probe_forced() : sd_probe();
+	int ret = sd_probe();
 
 	memset(&g_card, 0, sizeof(g_card));
 	if (ret == -ENODEV) {
@@ -116,10 +115,6 @@ static void attach_probe(bool forced) {
 	publish(STORAGED_EVT_INSERTED);
 
 	mount_card();
-}
-
-static void attach(void) {
-	attach_probe(false);
 }
 
 /*
@@ -512,54 +507,6 @@ static void *request_thread(void *arg) {
 	return NULL;
 }
 
-#ifdef FW89_SGOLD_FULL
-#define WATCH_S       60u
-#define WATCH_PROBE_S 20u
-
-/* Unmounts a mounted card and probes again, the detect ignored. */
-static void reprobe(void) {
-	pthread_mutex_lock(&g_lock);
-	if (g_card.state != STORAGED_NONE)
-		detach("probe again");
-	attach_probe(true);
-	pthread_mutex_unlock(&g_lock);
-	tell_paging();
-}
-
-/*
- * S65/S66 card bring-up (doc/hw/sgold-s66-card.md): these builds have no debug console, so for
- * WATCH_S seconds after the boot probe the controller's raw pin registers go to the log once a
- * second and, while no card is mounted, the card is probed again every WATCH_PROBE_S seconds
- * with commands sent whatever the detect says, in case it is wrong. An insertion at any time
- * is a detect edge, which probes again as usual (D25).
- */
-static void *watch_thread(void *arg) {
-	(void)arg;
-	for (unsigned int s = 1; s <= WATCH_S; s++) {
-		sleep(1);
-		uint16_t regs[8], values[8];
-		unsigned int n = sd_pins(regs, values, 8);
-		char line[96];
-		size_t len = 0;
-		line[0] = 0;
-		for (unsigned int i = 0; i < n && len < sizeof(line); i++)
-			len += (size_t)snprintf(
-			        line + len, sizeof(line) - len, " %04x=%04x", regs[i], values[i]);
-		say("pins %u%s cd %s", s, n ? line : " none", level());
-		if (s % WATCH_PROBE_S)
-			continue;
-		pthread_mutex_lock(&g_lock);
-		bool none = g_card.state != STORAGED_MOUNTED;
-		pthread_mutex_unlock(&g_lock);
-		if (none) {
-			say("probe again, detect ignored (%u s)", s);
-			reprobe();
-		}
-	}
-	return NULL;
-}
-#endif
-
 int storaged_start(void) {
 	g_bus = bus_open(BUS_EP_STORAGED, 0);
 	if (!g_bus)
@@ -570,12 +517,6 @@ int storaged_start(void) {
 	int ret = spawn(detect_thread, NULL);
 	if (ret == 0 && g_bus)
 		ret = spawn(request_thread, NULL);
-#ifdef FW89_SGOLD_FULL
-	struct platform_board_device dev;
-	platform_board_device(&dev);
-	if (ret == 0 && dev.has_card)
-		ret = spawn(watch_thread, NULL);
-#endif
 	if (ret < 0)
 		say("thread failed %d", ret);
 	return ret;

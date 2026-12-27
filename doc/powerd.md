@@ -387,8 +387,7 @@ the snooze. A reading below 2500 mV is taken as a broken measurement and ignored
 A switch-off requested in normal mode with any supply in (USB and a paused charger too) and no
 latched charging fault goes into charge-only mode instead: powerd leaves an empty
 `/data/fw89var/.offline-charge` and restarts. The next start removes it and enters charge-only mode,
-or switches off if the supply has gone. SGOLD does the same, except where FW89 can't write `/data` (the
-SK65, a Spansion CF75): there it switches off.
+or switches off if the supply has gone. SGOLD does the same.
 
 The UI stops drawing once it asked, so the panel isn't written while it is put to sleep. When the UI
 switches off (*Switch off* in the idle screen's Phone menu, the end of the countdown), its shutdown
@@ -431,8 +430,8 @@ cable that is in for the start reason, so the phone comes back in normal mode; a
 the start minimum still gives charge-only mode, or a switch-off without a supply. Console:
 `powerd: restart request`, `powerd: sync`, `power: restart`. No SGOLD phone's restart is proven yet, so
 their next start also says how it went, from the SCU's reset status: `powerd: restart worked, reset status
-........`, or `powerd: restart FAILED: the phone went off and was switched on, reset status ...`. Any other start, and every
-start where `/data` is read only (the SK65, a CF75 with a Spansion flash), logs `powerd: reset status ........` alone.
+........`, or `powerd: restart FAILED: the phone went off and was switched on, reset status ...`. Any other start logs
+`powerd: reset status ........` alone.
 
 **Update** (`POWERD_REQ_UPDATE`, an `.upd89` file installed from Files): refused below 30 %, with a
 charger too, else the restart's steps with the radio off, then the updater in place of the reset

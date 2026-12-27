@@ -50,6 +50,9 @@ import screen  # noqa: E402
 from key_log import QEMU_KEYS, qemu_keys  # noqa: E402
 
 SHORT_MS, LONG_MS = 120, 1500
+SGOLD_KEYS = {'soft_left': 'SOFT_LEFT', 'soft_right': 'SOFT_RIGHT', 'center': 'NAV_CENTER', 'up': 'NAV_UP',
+              'down': 'NAV_DOWN', 'left': 'NAV_LEFT', 'right': 'NAV_RIGHT', 'end': 'END_CALL', 'send': 'SEND',
+              'app_switcher': 'BROWSER'}
 SHOWN = re.compile(rb'ui: shown (\S+) keys (\d+)\r?\n')
 
 
@@ -149,8 +152,11 @@ class Phone:
         self.board = board
         self.name = name
         self.log = ROOT / 'build/run' / name / 'serial.log'
-        roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
-        self.keys = qemu_keys(board, roles)
+        overlay = ROOT / f'boards/{board}.toml'
+        if overlay.exists():
+            self.keys = qemu_keys(board, tomllib.loads(overlay.read_text())['keys'])
+        else:  # the SGOLD phones: tools/boardgen/boardgen.py's R65
+            self.keys = {role: QEMU_KEYS[key] for role, key in SGOLD_KEYS.items()}
         self.keys.update({str(n): str(n) for n in range(10)})
         self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
         self.releases = 0

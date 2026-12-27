@@ -37,7 +37,7 @@ struct audiod_resampler {
 	unsigned int in_rate, out_rate, channels;
 	int16_t *tmp; /* mono resampler output before upmixing */
 	size_t tmp_frames;
-	struct audiod_mono_rs *fast; /* instead of st (audiod_resampler_init_mono()) */
+	struct audiod_mono_rs *fast; /* instead of st (audiod_resampler_init_mono(), _short()) */
 };
 
 int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsigned int channels,
@@ -51,6 +51,12 @@ int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsi
  */
 int audiod_resampler_init_mono(
         struct audiod_resampler *r, unsigned int in_rate, unsigned int out_rate, bool limited);
+/*
+ * Mono or stereo through such a table with 32 taps, for a CPU without room for SpeexDSP: half its
+ * taps, each row read once for both channels (doc/audiod.md "Resampler").
+ */
+int audiod_resampler_init_short(struct audiod_resampler *r, unsigned int in_rate,
+        unsigned int channels, unsigned int out_rate);
 /* Each channel has 63 history samples before count new inputs. Process
  * whole groups of phases outputs with 64 taps per phase and return the
  * number of input samples consumed. The ARM handles any remainder. */

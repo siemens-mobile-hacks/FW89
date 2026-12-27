@@ -64,20 +64,23 @@ int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsi
 	return 0;
 }
 
-/* --- Mono resampling ------------------------------------------------------------------------- */
+/* --- Resampling with a table of every phase -------------------------------------------------- */
 
 #define MONO_SLICE   256
 #define MONO_LIMITED 16 /* taps */
 #define MONO_FULL    80 /* taps at 44.1 kHz */
 #define MONO_CUT_HZ  7600 /* at 16 kHz out: half amplitude */
 #define COEF_Q       14
+#define SHORT_TAPS   32 /* going up; half amplitude at SHORT_CUT of the lower rate's half */
+#define SHORT_CUT    .92
 
 struct audiod_mono_rs {
 	unsigned int num, den; /* in : out in lowest terms: den phases of taps coefficients */
 	unsigned int taps, phase;
 	size_t pos, fill;
-	int16_t *hist; /* taps + MONO_SLICE samples */
-	int16_t coef[];
+	unsigned int channels;
+	int16_t *hist; /* taps + MONO_SLICE frames, interleaved */
+	int16_t coef[] __attribute__((aligned(4)));
 };
 
 #define Q30(v) ((int32_t)((v) * (1 << 30) + ((v) < 0 ? -.5 : .5)))
@@ -136,29 +139,62 @@ static void mono_reset(struct audiod_mono_rs *m) {
 	m->phase = 0;
 	m->pos = 0;
 	m->fill = m->taps / 2 - 1;
-	memset(m->hist, 0, m->fill * sizeof(*m->hist));
+	memset(m->hist, 0, m->fill * m->channels * sizeof(*m->hist));
+}
+
+static inline int16_t clip(int32_t v) {
+	v >>= COEF_Q;
+	return (int16_t)(v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : v);
+}
+
+/* Two 16-bit values a load: a frame, or two coefficients. The loop is what ARMv5TE's 16-bit
+ * multiplies need to stay near two cycles each. */
+typedef int32_t __attribute__((may_alias)) pair_t;
+
+static inline void stereo_point(const int16_t *x, const int16_t *c, unsigned int taps, int16_t *out) {
+	const pair_t *frames = (const pair_t *)x, *coefs = (const pair_t *)c;
+	int32_t l = 1 << (COEF_Q - 1), r = l;
+
+	for (unsigned int i = taps / 4; i; i--, frames += 4, coefs += 2) {
+		int32_t k = coefs[0], a = frames[0], b = frames[1];
+		l += (int16_t)a * (int16_t)k + (int16_t)b * (k >> 16);
+		r += (a >> 16) * (int16_t)k + (b >> 16) * (k >> 16);
+		k = coefs[1], a = frames[2], b = frames[3];
+		l += (int16_t)a * (int16_t)k + (int16_t)b * (k >> 16);
+		r += (a >> 16) * (int16_t)k + (b >> 16) * (k >> 16);
+	}
+	out[0] = clip(l);
+	out[1] = clip(r);
+}
+
+static inline int16_t mono_point(const int16_t *x, const int16_t *c, unsigned int taps) {
+	int32_t acc = 1 << (COEF_Q - 1);
+
+	for (unsigned int i = taps / 4; i; i--, x += 4, c += 4)
+		acc += x[0] * c[0] + x[1] * c[1] + x[2] * c[2] + x[3] * c[3];
+	return clip(acc);
 }
 
 static size_t mono_process(
         struct audiod_mono_rs *m, const int16_t *in, size_t n, int16_t *out, size_t cap) {
 	size_t done = 0;
-	unsigned int step = m->num / m->den, part = m->num % m->den, taps = m->taps;
+	unsigned int step = m->num / m->den, part = m->num % m->den, taps = m->taps, ch = m->channels;
 
 	while (n) {
 		size_t k = taps + MONO_SLICE - m->fill;
 		if (k > n)
 			k = n;
-		memcpy(m->hist + m->fill, in, k * sizeof(*in));
+		memcpy(m->hist + m->fill * ch, in, k * ch * sizeof(*in));
 		m->fill += k;
-		in += k;
+		in += k * ch;
 		n -= k;
 		while (m->pos + taps <= m->fill && done < cap) {
-			const int16_t *x = m->hist + m->pos, *c = m->coef + m->phase * taps;
-			int32_t acc = 1 << (COEF_Q - 1);
-			for (unsigned int i = taps / 4; i; i--, x += 4, c += 4)
-				acc += x[0] * c[0] + x[1] * c[1] + x[2] * c[2] + x[3] * c[3];
-			acc >>= COEF_Q;
-			out[done++] = (int16_t)(acc > INT16_MAX ? INT16_MAX : acc < INT16_MIN ? INT16_MIN : acc);
+			const int16_t *c = m->coef + m->phase * taps;
+			if (ch == 2)
+				stereo_point(m->hist + 2 * m->pos, c, taps, out + 2 * done);
+			else
+				out[done] = mono_point(m->hist + m->pos, c, taps);
+			done++;
 			m->pos += step;
 			m->phase += part;
 			if (m->phase >= m->den) {
@@ -169,33 +205,28 @@ static size_t mono_process(
 		if (m->pos + taps <= m->fill)
 			break; /* cap */
 		size_t from = m->pos < m->fill ? m->pos : m->fill;
-		memmove(m->hist, m->hist + from, (m->fill - from) * sizeof(*m->hist));
+		memmove(m->hist, m->hist + from * ch, (m->fill - from) * ch * sizeof(*m->hist));
 		m->fill -= from;
 		m->pos -= from;
 	}
 	return done;
 }
 
-int audiod_resampler_init_mono(
-        struct audiod_resampler *r, unsigned int in_rate, unsigned int out_rate, bool limited) {
-	unsigned int a = in_rate, b = out_rate;
-
+static unsigned int common_rate(unsigned int a, unsigned int b) {
 	while (b) {
 		unsigned int t = a % b;
 		a = b;
 		b = t;
 	}
-	/* Speech at a 44.1 kHz sink otherwise takes four dot products per sample. */
-	bool speech = (in_rate == 8000 || in_rate == 16000) && out_rate == 44100;
-	if (!speech && (out_rate >= in_rate || in_rate > 48000 || out_rate / a > 320))
-		return audiod_resampler_init(r, in_rate, 1, out_rate);
-	unsigned int den = out_rate / a, taps = MONO_LIMITED;
-	if (speech)
-		taps = 16;
-	else if (!limited)
-		taps = (MONO_FULL * in_rate / 44100 + 3) & ~3u;
-	size_t coefs = (size_t)den * taps;
-	struct audiod_mono_rs *m = malloc(sizeof(*m) + (coefs + taps + MONO_SLICE) * sizeof(int16_t));
+	return a;
+}
+
+/* a: the rates' greatest common divisor. */
+static int table_init(struct audiod_resampler *r, unsigned int in_rate, unsigned int channels,
+        unsigned int out_rate, unsigned int a, unsigned int taps, double cut) {
+	unsigned int den = out_rate / a;
+	size_t coefs = (size_t)den * taps, hist = taps + MONO_SLICE;
+	struct audiod_mono_rs *m = malloc(sizeof(*m) + (coefs + channels * hist) * sizeof(int16_t));
 	int32_t *half = malloc((coefs / 2 + 1) * sizeof(*half));
 
 	memset(r, 0, sizeof(*r));
@@ -208,15 +239,46 @@ int audiod_resampler_init_mono(
 	m->den = den;
 	m->taps = taps;
 	m->hist = m->coef + coefs;
-	/* The cut in units of in_rate / 2. */
-	mono_design(m, half, speech ? .96 : limited ? 1. : MONO_CUT_HZ / 8000. * out_rate / in_rate);
+	m->channels = channels;
+	mono_design(m, half, cut);
 	free(half);
 	mono_reset(m);
 	r->in_rate = in_rate;
 	r->out_rate = out_rate;
-	r->channels = 1;
+	r->channels = channels;
 	r->fast = m;
 	return 0;
+}
+
+int audiod_resampler_init_short(struct audiod_resampler *r, unsigned int in_rate,
+        unsigned int channels, unsigned int out_rate) {
+	if (channels < 1 || channels > 2 || !in_rate || !out_rate || in_rate == out_rate)
+		return audiod_resampler_init(r, in_rate, channels, out_rate);
+	unsigned int a = common_rate(in_rate, out_rate), taps = SHORT_TAPS;
+	if (out_rate / a > 441 || in_rate > 4 * out_rate)
+		return audiod_resampler_init(r, in_rate, channels, out_rate);
+	if (in_rate > out_rate)
+		taps = (SHORT_TAPS * in_rate / out_rate + 3) & ~3u;
+	return table_init(r, in_rate, channels, out_rate, a, taps,
+	        in_rate > out_rate ? SHORT_CUT * out_rate / in_rate : SHORT_CUT);
+}
+
+int audiod_resampler_init_mono(
+        struct audiod_resampler *r, unsigned int in_rate, unsigned int out_rate, bool limited) {
+	unsigned int a = common_rate(in_rate, out_rate);
+
+	/* Speech at a 44.1 kHz sink otherwise takes four dot products per sample. */
+	bool speech = (in_rate == 8000 || in_rate == 16000) && out_rate == 44100;
+	if (!speech && (out_rate >= in_rate || in_rate > 48000 || out_rate / a > 320))
+		return audiod_resampler_init(r, in_rate, 1, out_rate);
+	unsigned int taps = MONO_LIMITED;
+	if (speech)
+		taps = 16;
+	else if (!limited)
+		taps = (MONO_FULL * in_rate / 44100 + 3) & ~3u;
+	/* The cut in units of in_rate / 2. */
+	return table_init(r, in_rate, 1, out_rate, a, taps,
+	        speech ? .96 : limited ? 1. : MONO_CUT_HZ / 8000. * out_rate / in_rate);
 }
 
 void audiod_resampler_set_fir(struct audiod_resampler *r, audiod_fir_fn fn) {
@@ -261,7 +323,8 @@ size_t audiod_resample(
 
 	if (r->fast) {
 		n = mono_process(r->fast, in, n, out, out_cap);
-		upmix(out, n, out);
+		if (r->channels == 1)
+			upmix(out, n, out);
 		return n;
 	}
 	if (!r->st) {

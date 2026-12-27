@@ -32,7 +32,7 @@ COMMANDS = [
     ('fw89 audio status', r'audio: status state='),
     ('fw89 display-info', r'lr38826 132x176'),
     ('fw89 ui-state', r'ui-state: '),
-    ('fw89 bt', r'fw89: unknown command bt'),
+    ('fw89 bt', r'bt: state \w+ error -?\d+'),
     ('ps', r'fw89_main'),
     ('ls /data', r'fw89var'),
 ]

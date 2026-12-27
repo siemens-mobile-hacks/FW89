@@ -12,7 +12,7 @@
 #define CONFIG_FS_SIEFFS_LAYOUT     0
 #define CONFIG_FS_SIEFFS_NAME       "FFS_0"
 #define CONFIG_FS_SIEFFS_CHUNK_SIZE 2048
-/* Without the USB snapshot, which has its own test. */
+/* The S66 and SK65 volumes are written. */
 #define CONFIG_PMB887X_SGOLD_FULL 1
 
 #define FAR

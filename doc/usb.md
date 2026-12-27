@@ -5,13 +5,14 @@ PC sees, how the phone's own file system is shown as FAT, and what the log says.
 stock's sequence and the traces are in [hw/usb.md](hw/usb.md). The serial side of the same connector
 is in [obex.md](obex.md). The rule in force is [D145](decisions.md).
 
-USB runs on installed SGOLD2 images only. RAM boots and SGOLD phones don't start the worker.
+USB runs on installed images only. RAM boots don't start the worker.
 
 | Phone | Status |
 |---|---|
 | S75 | works on the owner's phone (build 00c272d3) |
 | E71 | works on one phone (hwid 413, build b65c2d6a) |
 | EL71, S68 | emulator only |
+| the SGOLD phones | emulator only (S66), the stocks' own order on all 16 ([hw/usb.md](hw/usb.md#sgold-phones)) |
 
 ## Code
 
@@ -22,8 +23,8 @@ USB runs on installed SGOLD2 images only. RAM boots and SGOLD phones don't start
 | The FAT view of an internal volume | `services/storaged/src/usb_files.c` |
 | The PC's snapshot while the phone writes | `os/nuttx/boards/pmb887x/src/fw89_usb_snapshot.c`, called by NuttX patch 0016 |
 | Controller, serial switch, line samples | `hal/src/usb/usb.c` |
-| PMIC supply bits | `hal/src/pmic/pmic.c` |
-| Connector inputs | `platform/accessory/accessory.c` |
+| PMIC supply bits | `hal/src/pmic/pmic.c`, `hal/src/i2c/sgold_light.c` on the SGOLD phones |
+| Connector inputs | `platform/accessory/accessory.c`, `accessory_sgold.c` on the SGOLD phones |
 | The screen and its actions | `apps/usb/usb.c`, [ui/README.md](ui/README.md#usb-drive) |
 | Ending the serial session | `services/obexd/src/obexd.c` (`obexd_serial_detached()`) |
 
@@ -40,7 +41,8 @@ USB and the serial port share the connector's pins through a switch
    second while a PC's OBEX session is open. The check
    goes on as long as there is power, so a cable swap without a new charger event still starts USB,
    and a powered serial adapter keeps the serial port.
-   - **S75:** RX, CTS, RTS and DCD all low, the stock's code 77.
+   - **S75 and the SGOLD phones:** RX, CTS, RTS and DCD all low, the stocks' code 77. After 2 s of other
+     levels the log has them (`usb: a PC's power, lines=…: no USB cable`), and the wait goes on.
    - **EL71, E71 and S68:** CTS, RTS and DCD low and RX following TX, the stock's code 0x5D. A serial
      cable reads the same while TX is high, so once the line is quiet the worker holds TX low for
      10 ms, as the stock does ([hw/accessory.md](hw/accessory.md) fact 12). RX low is a USB cable. RX
@@ -52,14 +54,14 @@ USB and the serial port share the connector's pins through a switch
    rate.
 4. It isolates the serial switch, enables the PHY and the controller, prepares endpoint zero and only
    then asks for the pull-up, the stock's order on every phone
-   ([hw/usb.md](hw/usb.md#connector-order)). The S75 also releases the console pins before, and DCD
-   goes low, then high, as the stock's cable driver has it. The other accessory pins stay inputs,
+   ([hw/usb.md](hw/usb.md#connector-order)). The S75 and the SGOLD phones also release the console pins
+   before, and DCD goes low, then high, as the stock's cable driver has it. The other accessory pins stay inputs,
    because a cable may ground them.
 5. It waits for the host to choose a configuration. **Until then the phone keeps its disks**, so a
    charger doesn't take them away.
 
-If the bus stays silent at address zero for 3 s, phones other than the S75 try once more. The S75
-keeps the pull-up on until the cable goes, as its stock does. A configured session survives host
+If the bus stays silent at address zero for 3 s, the EL71, E71 and S68 try once more. The S75 and the
+SGOLD phones keep the pull-up on until the cable goes, as their stocks do. A configured session survives host
 resets. It ends when the cable is pulled, or 1 s after the PC has ejected every disk or dropped the
 configuration (Linux's *Safely remove*).
 
@@ -75,8 +77,9 @@ unique ID. Neither these nor the IMEI, which isn't in it, can be got back from i
 factory address has no serial number.
 
 During the session the worker vetoes the SCCU sleep ([D86](decisions.md)). The USB clock is phase 4
-of the PLL, shared with the card and the camera: phones other than the S75 switch it to 48 MHz under
-the card lock, which limits the card to 12 MHz; the S75 keeps 96 MHz divided by two. Only the USB
+of the PLL. On SGOLD2 phones it is shared with the card and the camera: phones other than the S75 switch
+it to 48 MHz under the card lock, which limits the card to 12 MHz; the S75 keeps 96 MHz divided by
+two. An SGOLD phone runs it for USB alone. Only the USB
 bits of SUPPLY_ENABLE_2 change, so the SIM's supply isn't touched.
 
 ## The disks
@@ -253,7 +256,9 @@ do.
 `--no-host` leaves out the PC, and `--uart-swap` changes between a powered serial and a USB cable and
 checks OBEX afterwards. The emulator always shows an idle J, even with the pull-up suppressed, so it can't
 reproduce an electrical failure to attach
-([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)).
+([gap](emu-gaps/2026-12-21-s75-usb-attachment.md)). On the SGOLD phones
+`usb-idle` (S66) and `usb-idle-<phone>` check on each one's own stock that USB is noticed and attached in the
+stock's order.
 
 To find out whether an S75 attaches at all without FW89's storage, run the RAM probe in
 [tools/ramboot/s75-usb](../tools/ramboot/s75-usb/README.md).

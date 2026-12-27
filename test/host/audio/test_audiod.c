@@ -321,6 +321,63 @@ static void test_resampler_mono(void) {
 		}
 }
 
+/* Stereo with the short filter: both channels' level and pitch, images and aliases, and no change
+ * with the chunks. */
+static void test_resampler_short(void) {
+	static const struct {
+		unsigned int in, ch, out;
+		double f0, f1, stop; /* stop: a tone of the source the output can't carry, 0 for none */
+	} cases[] = {{44100, 2, 48000, 440, 15000, 0}, {48000, 2, 44100, 1000, 15000, 23500},
+	        {32000, 2, 44100, 440, 10000, 0}, {22050, 2, 44100, 300, 7000, 0},
+	        {22050, 1, 48000, 300, 300, 0}, {96000, 2, 44100, 440, 14000, 30000}};
+
+	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++)
+		for (unsigned int stop = 0; stop < (cases[c].stop ? 2 : 1); stop++) {
+			unsigned int in = cases[c].in, ch = cases[c].ch, out = cases[c].out;
+			size_t n = in, cap = out + 64, got[2];
+			int16_t *s = malloc(n * ch * sizeof(*s)), *o[2];
+
+			for (size_t i = 0; i < n; i++)
+				for (unsigned int k = 0; k < ch; k++)
+					s[i * ch + k] = (int16_t)lrint(10000.0 *
+					        sin(2 * PI * (stop ? cases[c].stop : k ? cases[c].f1 : cases[c].f0) * i / in));
+			for (unsigned int run = 0; run < 2; run++) {
+				struct audiod_resampler r;
+				size_t done = 0;
+
+				CHECK_INT(audiod_resampler_init_short(&r, in, ch, out), 0);
+				CHECK(r.fast != NULL);
+				o[run] = calloc(cap * 2, sizeof(int16_t));
+				for (size_t pos = 0, k; pos < n; pos += k) {
+					k = run ? 1 + pos * 7 % 1500 : 1152;
+					k = k > n - pos ? n - pos : k;
+					size_t room = audiod_resampler_max_out(&r, k);
+					CHECK(done + room <= cap);
+					if (done + room > cap)
+						break;
+					done += audiod_resample(&r, s + pos * ch, k, o[run] + done * 2, room);
+				}
+				audiod_resampler_free(&r);
+				got[run] = done;
+			}
+			CHECK(got[0] <= out + 1 && got[0] + 60 > out);
+			CHECK(got[0] == got[1] && !memcmp(o[0], o[1], got[0] * 4));
+			for (unsigned int k = 0; k < 2; k++) {
+				double level = 20 * log10(rms(o[0] + k, got[0], 2) / (10000.0 / sqrt(2.0)) + 1e-9);
+				double want = k ? cases[c].f1 : cases[c].f0, f = zc_freq(o[0] + k, got[0], 2, out);
+				bool ok = stop ? level < -35 : fabs(level) < .5 && fabs(f - want) < want * .001;
+				if (!ok) {
+					fprintf(stderr, "short %u/%u->%u ch%u %s: %.2f Hz (want %.0f), %.2f dB\n", in, ch,
+					        out, k, stop ? "stop" : "pass", f, want, level);
+					failures++;
+				}
+			}
+			free(s);
+			free(o[0]);
+			free(o[1]);
+		}
+}
+
 static double eq_measure(unsigned int rate, const int8_t gains[AUDIOD_EQ_BANDS], double f) {
 	struct audiod_eq eq;
 	size_t n = rate; /* 1 s */
@@ -944,6 +1001,67 @@ static void test_feed_rate(void) {
 	free(out);
 	player_destroy(p);
 	wireless = 0;
+	fakeout_free(&fo);
+}
+
+/* The largest difference between the channels, and the peak, of the frames [from, to). */
+static int apart(const int16_t *s, size_t from, size_t to, int *peak) {
+	int most = 0;
+
+	*peak = 0;
+	for (size_t i = from; i < to; i++) {
+		int d = abs(s[2 * i] - s[2 * i + 1]);
+		most = d > most ? d : most;
+		*peak = abs(s[2 * i]) > *peak ? abs(s[2 * i]) : *peak;
+	}
+	return most;
+}
+
+/* SGOLD's loudspeaker is mono at 16 kHz, a headset beside it is not: a track goes over to it in
+ * stereo at its own rate, and back. */
+static void test_mono_output_and_sink(void) {
+	struct player_out_ops ops = fakeout_ops;
+	struct audiod_status st;
+	struct fakeout fo;
+	struct events ev;
+	int16_t *out;
+	int peak;
+
+	make_wav("sink.wav", 6.0, 44100, 2);
+	ops.start = wireless_start;
+	ops.preferred_rate = wireless_rate;
+	ops.fixed_rate = 16000;
+	ops.mono = true;
+	wireless = 0;
+	fakeout_init(&fo, 640, true);
+	player_ops = &ops;
+	struct player *p = make_player(&fo, &ev, true, 500);
+	player_ops = &fakeout_ops;
+	CHECK_INT(player_open(p, 0, wpath("sink.wav"), 0, true), 0);
+	WAIT_UNTIL((player_status(p, &st), st.position_ms > 300));
+	CHECK(st.out_rate == 16000);
+	size_t n = fakeout_take(&fo, &out) / 2;
+	CHECK(n > 1600 && apart(out, 0, n, &peak) == 0 && peak > 1000);
+	free(out);
+
+	wireless = 44100;
+	WAIT_UNTIL((player_status(p, &st), st.out_rate == 44100));
+	uint32_t from = st.position_ms;
+	WAIT_UNTIL((player_status(p, &st), st.position_ms > from + 500));
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n > 8820 && apart(out, n - 4410, n, &peak) > 1000 && peak > 1000);
+	free(out);
+
+	wireless = 0;
+	WAIT_UNTIL((player_status(p, &st), st.state == AUDIOD_PAUSED)); /* not from the loudspeaker unasked */
+	CHECK_INT(player_play(p), 0);
+	WAIT_UNTIL((player_status(p, &st), st.state == AUDIOD_PLAYING && st.out_rate == 16000));
+	from = st.position_ms;
+	WAIT_UNTIL((player_status(p, &st), st.position_ms > from + 500));
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n > 1600 && apart(out, n - 800, n, &peak) == 0 && peak > 1000);
+	free(out);
+	player_destroy(p);
 	fakeout_free(&fo);
 }
 
@@ -3551,6 +3669,7 @@ int main(int argc, char **argv) {
 	test_out_rate();
 	test_resampler();
 	test_resampler_mono();
+	test_resampler_short();
 	test_fir();
 	test_eq();
 	test_volume();
@@ -3561,6 +3680,7 @@ int main(int argc, char **argv) {
 	test_pcm_feed(1);
 	test_pcm_feed(2);
 	test_feed_rate();
+	test_mono_output_and_sink();
 	test_player_basic();
 	test_player_gapless();
 	test_player_waits();

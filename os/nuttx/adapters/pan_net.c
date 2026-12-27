@@ -180,9 +180,9 @@ int pan_net_read(uint8_t *frame, size_t capacity) {
 
 int pan_net_write(const uint8_t *frame, size_t len) {
 	ssize_t n = write(tap, frame, len);
-	/* A pending stack reply can briefly occupy the driver's input slot.
-	 * Drop a datagram in that case, never block the HCI event loop. */
+	/* A pending stack reply can occupy the driver's input slot (-EAGAIN: pan_net_read() frees it).
+	 * Never block the HCI event loop. */
 	if (n < 0)
-		return errno == EAGAIN || errno == EINTR || errno == ENOBUFS ? 0 : -errno;
+		return errno == EINTR ? -EAGAIN : errno == ENOBUFS ? 0 : -errno;
 	return (size_t)n == len ? 0 : -EIO;
 }

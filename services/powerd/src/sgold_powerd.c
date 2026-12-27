@@ -13,6 +13,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <audiod/audiod.h>
+#ifdef FW89_BLUETOOTH
+#include <bluetooth/service.h>
+#endif
 #include <platform/board.h>
 #include <platform/accessory.h>
 #include <platform/display.h>
@@ -24,6 +27,7 @@
 #include <platform/watchdog.h>
 #include <powerd/off_limit.h>
 #include <powerd/powerd.h>
+#include <storaged/storaged.h>
 #include <telephony/telephony.h>
 
 #include "core.h"
@@ -46,6 +50,7 @@
 #define MUSIC_SAVE_MS 8000 /* as powerd.c */
 #define START_CONFIRM_MS 400u /* as powerd.c */
 #define STOP_TIMEOUT 2500 /* audiod's stop, a recording's last write in it */
+#define USB_SAVE_MS 180000 /* as powerd.c */
 
 static struct powerd_status status = {
         .screen.state = POWERD_SCREEN_OFF, .mode = POWERD_MODE_NORMAL};
@@ -151,11 +156,24 @@ static int wind_down(void (*last)(void) __attribute__((noreturn)), const char *m
 	off_limit_start(OFF_LIMIT_MS, last);
 	power_charge_end(); /* no charge checks from here on */
 	vibration_shutdown();
+#ifdef FW89_BLUETOOTH
+	bluetooth_shutdown();
+	watchdog_beat(wdt);
+#endif
 	/* Before the sync: a recording is saved first. */
 	struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 	struct bus_msg reply;
 	bus_call(bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	watchdog_beat(wdt);
+#ifndef FW89_RAMBOOT
+	/* What a PC wrote can still be in RAM. */
+	for (unsigned i = 0; !storaged_usb_finish() && i < USB_SAVE_MS / 100; i++) {
+		usleep(100000);
+		watchdog_beat(wdt);
+		off_limit_extend();
+	}
+	off_limit_extend();
+#endif
 	printf("powerd: sync\n");
 	fflush(stdout);
 	/* At powerd's priority on purpose: the phone is going off. */
@@ -241,8 +259,7 @@ static _Noreturn void restart(void) {
 }
 
 /* Whether FW89 restarted itself. For a tester's log: whether that came as the reset, or ended
- * switched off. Where /data can't be written (the SK65, a Spansion CF75) there is no mark, and only the
- * status tells. */
+ * switched off. Where /data can't be written there is no mark, and only the status tells. */
 static bool restarted(bool offline) {
 	uint32_t reg;
 	bool reset = power_was_reset(&reg), mark = unlink(POWERD_RESTART_MARK) == 0;
@@ -263,6 +280,10 @@ static void apply(uint32_t act, uint32_t now) {
 		printf("powerd: screen %s level=%u\n", policy_screen_name(s.state), s.level);
 		status.screen = s;
 		bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_SCREEN, &s, sizeof(s));
+#ifdef FW89_BLUETOOTH
+		if (s.state == POWERD_SCREEN_ON)
+			bluetooth_screen_on();
+#endif
 		powerd_io_tidy(s.state == POWERD_SCREEN_OFF && !playing);
 	} else if (act & POLICY_ACT_BACKLIGHT) {
 		backlight(false, now);

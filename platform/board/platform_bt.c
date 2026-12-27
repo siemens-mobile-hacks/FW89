@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <board.h>
 #include <platform/bluetooth.h>
 #include <hal/bluetooth.h>
 
@@ -13,6 +14,10 @@ static inline const uint8_t *bt_bundled_script(size_t *size) {
 
 const uint8_t *platform_bt_script(size_t *size) {
 	return bt_bundled_script(size);
+}
+
+bool platform_bt_present(void) {
+	return fw89_board()->bluetooth != FW89_BT_NONE;
 }
 
 int platform_bt_open(void) {

@@ -67,6 +67,9 @@
 #define HAL_CFI_CMDSET_INTEL_PERF 0x0200u
 #define HAL_CFI_CMDSET_AMD        0x0002u
 
+/* Images with a phone whose Spansion flash FW89 writes: the S75, and of the SGOLD phones the CF75. */
+#define HAL_CFI_DYB (FW89_IMAGE_HAS_S75 || FW89_IMAGE_HAS_CF75)
+
 /* count blocks of size bytes each, from offset (within the chip). */
 struct hal_cfi_region {
 	uint32_t offset;
@@ -113,9 +116,10 @@ HAL_CFI_FN int hal_cfi_partition(
  * protection and returns HAL_CFI_ERR_LOCKED for a protected one, lock does nothing.
  */
 HAL_CFI_FN int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t addr);
-/* Boot only. Clear one volatile S75 FFS sector bit and check combined protection again. */
+/* At mount, as the stocks: clears the volatile DYB of a sector of a stock volume (on SGOLD also of
+ * FW89's own disk) of a Spansion part and checks the combined protection again. */
 HAL_CFI_FN int hal_cfi_clear_stock_dyb(const struct hal_cfi_chip *chip, uint32_t sector);
-/* Flash images, S75 Spansion only: clears or sets the volatile DYB of the sector that
+/* Flash images, Spansion parts only: clears or sets the volatile DYB of the sector that
  * hal_cfi_apps_open() has open, and checks the combined protection. HAL_CFI_ERR_LOCKED when the
  * sector does not end up as asked (a PPB keeps it protected). */
 HAL_CFI_FN int hal_cfi_apps_dyb(const struct hal_cfi_chip *chip, uint32_t sector, bool protect);
@@ -163,6 +167,9 @@ HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
  * stock's volumes are not writable. Writable except where the phone's layout keeps its bootcore, EEPROM, partition table or FW89's windows. A RAM
  * boot ignores it (the disk's sectors hold the running stock firmware). */
 HAL_CFI_FN void hal_cfi_sgold_disk(const uint32_t (*runs)[2], unsigned n);
+/* Whether *chip is a die of an SGOLD phone FW89 writes (doc/hw/sgold-flash.md): the 0089:880D or the
+ * Spansion S29WS256N at 0xA0000000, or the SK65's second die, 0089:881C at 0xA2000000. */
+bool hal_cfi_sgold_die(const struct hal_cfi_chip *chip);
 /* Whether the storage found layout A's volumes (the S66's map), writable from then on. */
 HAL_CFI_FN void hal_cfi_sgold_layout_a(bool found);
 /* The stock volume runs ({start, end} addresses) of the map a layout B stock keeps them in:

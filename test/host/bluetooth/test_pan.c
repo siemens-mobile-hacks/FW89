@@ -14,6 +14,9 @@ static uint64_t now;
 static bool active, tx;
 static uint8_t out[1691], frame[PAN_FRAME], offer[343];
 static size_t frame_size;
+/* reply: the size of the stack's answer to a frame; slot: the one it holds, by its frame's last byte. */
+static size_t reply, slot_size;
+static uint8_t slot, taken;
 static int open_rc;
 
 uint64_t pan_net_time_ms(void) {
@@ -35,6 +38,12 @@ void pan_net_close(void) {
 
 int pan_net_write(const uint8_t *data, size_t len) {
 	assert(active && len <= sizeof(frame));
+	if (slot)
+		return -EAGAIN;
+	if (reply) {
+		taken = slot = data[len - 1];
+		slot_size = reply;
+	}
 	memcpy(frame, data, len);
 	frame_size = len;
 	return 0;
@@ -42,6 +51,13 @@ int pan_net_write(const uint8_t *data, size_t len) {
 
 int pan_net_read(uint8_t *data, size_t capacity) {
 	assert(active);
+	if (slot) {
+		if (capacity < slot_size)
+			return -EINVAL;
+		memset(data, slot, slot_size);
+		slot = 0;
+		return (int)slot_size;
+	}
 	if (!tx)
 		return 0;
 	tx = false;
@@ -140,6 +156,27 @@ static void packets(void) {
 	assert(next() == 4 && !memcmp(out, (uint8_t[]){1, 4, 0, 0}, 4));
 }
 
+/* While the radio takes nothing, the stack's replies wait here and its slot stays free for what comes
+ * in; frames are dropped once there is no room for a reply. */
+static void burst(void) {
+	enum { REPLY = 54, ROOM = (2 + PAN_FRAME) / (2 + REPLY) };
+	uint8_t sdu[60] = {0};
+	memcpy(sdu + 1, mac, 6);
+	memcpy(sdu + 7, nap, 6);
+	sdu[13] = 8;
+	reply = REPLY;
+	for (uint8_t i = 1; i <= ROOM + 3; i++) {
+		sdu[59] = i;
+		assert(!bt_pan_receive(sdu, sizeof(sdu)));
+		/* The slot holds one reply beside the queue's. */
+		assert(taken == (i <= ROOM + 1 ? i : ROOM + 1));
+	}
+	reply = 0;
+	for (int i = 1; i <= ROOM + 1; i++)
+		assert(next() == 1 + REPLY && out[1] == i && out[REPLY] == i);
+	assert(!next() && !slot);
+}
+
 int main(void) {
 	char ip[16];
 	assert(bt_pan_start(local, peer, 128) == -EINVAL);
@@ -150,6 +187,7 @@ int main(void) {
 	assert(!bt_pan_receive(offer, sizeof(offer)));
 	assert(active && bt_pan_ipv4(ip) && !strcmp(ip, "192.168.44.2"));
 	packets();
+	burst();
 	now = 300000;
 	assert(next() == 343 && out[43 + 12] == 192);
 	make_offer(5);
