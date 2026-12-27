@@ -55,20 +55,20 @@ CHIP_CSRCS_PROGRAM = pmb887x_program.c
 ifeq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 # Read-only probe, console and S66 peripherals. No storage or governor.
 HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c stm.c usart.c
-CHIP_CSRCS_S66 = platform_board.c display_sgold.c ssd1286.c input.c input_core.c names.c
+CHIP_CSRCS_S66 = platform_board.c display_sgold.c drawing.c ssd1286.c input.c input_core.c names.c
 HAL_CSRCS += sgold_display.c sgold_light.c
 HAL_CSRCS += gpio.c keypad.c sgold.c imgcheck.c imgcheck_core.c rtc.c
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c wakeups.c pmb887x_cache.c pmb887x_stack.c hal_os.c board.c $(HAL_CSRCS) $(CHIP_CSRCS_S66)
 CHIP_CSRCS += $(CHIP_CSRCS_PROGRAM)
 CHIP_ASRCS += flash_id.S flash_otp.S
-# The bootcore's service hook at 0xA0080100 (platform/power/bootsvc.c, the link script).
+# The panel's contrast (display_sgold.c), and the bootcore's service hook at 0xA0080100
+# (platform/power/bootsvc.c, the link script); the full image's is in the Start (os/start).
+ifneq ($(CONFIG_PMB887X_SGOLD_FULL),y)
+CHIP_CSRCS += eelite.c sieeeprom.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += bootsvc.c
 endif
-# The panel's contrast (display_sgold.c) and the service hook.
-ifneq ($(CONFIG_PMB887X_SGOLD_FULL),y)
-CHIP_CSRCS += eelite.c sieeeprom.c
 endif
 ifeq ($(CONFIG_PMB887X_SGOLD_FULL),y)
 CHIP_CSRCS += pmb887x_paging.c lagtrace.c gfxstats.c net.c watchdog.c cache.c cpu_policy.c fastmem.c tcm.c
@@ -93,7 +93,7 @@ CHIP_CSRCS += s1d13716_mmc.c sd.c sd_regs.c
 ifneq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += sgold_adc.c sgold_battery.c vibra.c vibra_curve.c
 # The SIM card (doc/hw/sim.md "CX70"): SieGSM's card protocol on hal/sim, without layer 1.
-CHIP_CSRCS += sim.c card.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c sgold_sim.c
+CHIP_CSRCS += sim.c card.c sim_info.c sgold_pps.c siegsm_os.c siegsm_cpu.c siegsm_simhw.c sgold_sim.c
 # A receive-only look at the GSM network (doc/hw/gsm-l1-sgold.md).
 CHIP_CSRCS += tpu.c afc.c sgold_cell.c
 sim$(OBJEXT): CFLAGS += -DSIM_SGOLD
@@ -113,7 +113,7 @@ CFI_OBJS += cfi_crash$(OBJEXT)
 exitflash$(OBJEXT): CFLAGS += -DEXITFLASH_SGOLD
 # The hand-over to the updater (platform/updater.h).
 VPATH += $(FW89_SRC)/hal/src/vic
-CHIP_CSRCS += update.c updater_runs.c vic.c
+CHIP_CSRCS += update.c updater_runs.c vic.c start_piece.c
 endif
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls -DCFI_S66
 endif
@@ -131,7 +131,7 @@ HAL_CSRCS = boot.c board_detect.c board_match.c wdt.c clock.c ebu.c hwid.c stm.c
 # The EL71/E71 camera (third_party/siecamera, D138): the driver, the HAL's port, the session.
 # Its pictures are encoded above the platform, by services/encode.
 VPATH += $(FW89_SRC)/hal/src/camera $(FW89_SRC)/platform/camera $(FW89_SRC)/siecamera/src
-HAL_CSRCS += w2182_camera.c camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c
+HAL_CSRCS += w2182_camera.c w2182_capture.c camera_port.c siecamera_cif.c siecamera_sensor.c siecamera_frame.c
 CHIP_CSRCS += platform_camera.c
 # Every pixel of the viewfinder and of the pictures goes through these.
 siecamera_frame$(OBJEXT) platform_camera$(OBJEXT) w2182_camera$(OBJEXT): CFLAGS += -marm -O2
@@ -149,10 +149,10 @@ HAL_CSRCS += pmic_type.c pmic_crash_beep.c pmic_ringin.c pmic_charge_tick.c cras
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim), and SieGSM's port for it and for
 # layer 1 (platform/gsm, doc/gsm.md).
-CHIP_CSRCS += card.c pps.c
+CHIP_CSRCS += card.c pps.c sim_info.c
 CHIP_CSRCS += siegsm_os.c siegsm_cpu.c siegsm_simhw.c siegsm_l1hw.c rf_detect.c eefull_write.c
 CHIP_CSRCS += sieeeprom_check.c sieeeprom_write.c
-CHIP_CSRCS += display.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
+CHIP_CSRCS += display.c drawing.c panel_detect.c jbt6k71.c pd161971a.c ssd1286.c l2f50333t.c blit.c
 CHIP_CSRCS += s75_panels.c
 CHIP_CSRCS += sd.c sd_regs.c
 

@@ -128,14 +128,11 @@ if (fw89_audio_capture_start(FW89_CAPTURE_RATE_WIDE, 2000, &mic) == 0) { /* 2 s 
 	while ((n = fw89_audio_capture_read(mic, pcm, FW89_CAPTURE_BLOCK_MAX, &t_us, 500)) >= 0)
 		if (n > 0)
 			consume(pcm, (size_t)n, t_us); /* n samples ending at t_us */
-	/* n: -EPIPE once stopped, -EINTR when a call took the microphone */
+	/* n: -EPIPE once stopped, -EINTR when a call took the microphone, -ESHUTDOWN at a switch-off:
+	   the phone waits a moment for the file, until stop */
 	fw89_audio_capture_stop(mic); /* always, after a successful start */
 }
 ```
-
-`FW89_CAPTURE_AMR` (SDK 0.94) in place of the rate gives the AMR frames of a phone whose DSP records those (the
-SGOLD ones), each ready to be written after `#!AMR\n`; other phones answer -ENOTSUP, also to a start with a NULL
-`out`, which only asks.
 
 A start fails with -EBUSY in a call or while another capture runs, -ENOTSUP for another rate or
 on a phone without the microphone path (the S66), and -ENOSYS without the audio service (host
@@ -201,14 +198,15 @@ its details. The terminal has `install FILE`, `uninstall NAME` and `packages`. F
 `tools/fw89.py flash --package FILE` puts packages into the flash it makes, as the phone would
 install them.
 
-**Where it shows.** Installed modules are in Files under `/app` (programs in `bin`, libraries in
-`lib`, packages in `packages`), UI apps in Apps (key 7 in the main menu), and everything in Settings → Apps.
+**Where it shows.** A package is one entry, with all its modules and files, in Files' Apps drive and in
+Settings → Apps, whose information lists the parts; UI apps are in Apps (key 7 in the main menu). The parts
+are files under `/app`: programs in `bin`, libraries in `lib`, files in `share`.
 Every installed package, a lone `.elf` too, is also `/app/packages/<name>.pkg89`: copied to the
 phone, the card or over the cable (the OBEX folder Apps), it installs again on this phone or
 another.
 
-**Uninstalling.** Settings → Apps uninstalls anything. In Files, Uninstall is in the options: on a
-`.pkg89` for the whole package, on an `.elf` or `.so` for that module. `uninstall NAME` removes package
+**Uninstalling.** Settings → Apps and the options in Files' Apps drive uninstall a package whole. In the
+terminal, `uninstall NAME` removes package
 NAME if there is one, else module NAME (`NAME.pkg89`, `NAME.elf` and `NAME.so` say which). Uninstalling a
 package removes its modules and files, but keeps a library another package still uses.
 

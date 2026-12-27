@@ -5,12 +5,14 @@
   test/emu/sgold_mic.py --board s66 [--phone cx65] [--base FULLFLASH] --name N [--no-build]
 
 Installs the debug image on a copy of the phone's fullflash ($FW89_FULLFLASH_<PHONE> or --base), feeds
-the microphone a tone and records 45 s with "fw89 mic", in which the light goes out and a key brings it
-back. Every DSP command and PMIC write that FW89 made for it must be the one that the phone's audio
-routing script, the one of its mobile type, gives for its voice recorder (tools/re/stock_microphone.py),
-with its EELITE's calibration, in the script's order, but for what doc/hw/sgold-s66-dsp.md "The
-microphone" names and this prints. The light keeps the microphone's supply on. No frame may be late or
-lost, and the recording must hold the tone.
+the microphone a tone and records with "fw89 mic": 45 s at 16 kHz, in which the light goes out and a key
+brings it back, 5 s at 8 kHz, and 5 s in which FW89's PCM recorder is mute, so that the mask ROM's AMR
+recorder takes over. Every DSP command and PMIC write that FW89 made for them must be the one that the
+phone's audio routing script, the one of its mobile type, gives for its voice recorder
+(tools/re/stock_microphone.py), with its EELITE's calibration, in the script's order, but for the
+recorder's own commands, 16 kHz's words and what else doc/hw/sgold-s66-dsp.md "The microphone" names
+and this prints. The light keeps the microphone's supply on. No frame may be late or lost, and each
+recording must hold the tone.
 
 Not tested here: PMIC transfers that fail and a DSP that doesn't answer or stops sending frames, which the
 emulator can't do (host tests platform.test_sgold_light_*, platform.test_sgold_mic, audiod.out_sgold),
@@ -69,7 +71,22 @@ def supply_in_07(identification):
     return kind == 0x84 and revision in (9, 15) or kind == 0x04 and revision < 3
 
 
-def compare(what, mine, script, own_filter, calibration):
+def wide_script(script):
+    """The script's recorder with the converter and its line at 16 kHz, which no stock asks for."""
+    out = []
+    for e in script:
+        if e[:2] == ('pmic', 0x59):
+            e = (*e[:2], 0x03, *e[3:])
+        elif e[:2] == ('dsp', 0x25) and e[3][0] == 0x000C:  # the reset's stays, also in the stock's player
+            words = list(e[3])
+            require(words[4] == words[6] == 0x1010, f'command 25 {hexes(words)}')
+            words[4] = words[6] = 0x1020
+            e = (*e[:3], words, *e[4:])
+        out.append(e)
+    return out
+
+
+def compare(what, mine, script, own_filter, calibration, wide=False):
     """FW89's writes against the script's, each interface in its order; the differences that are meant."""
     problems = []
     # The trace has a write once that repeats the one before it (48 and 4C, twice off).
@@ -91,9 +108,12 @@ def compare(what, mine, script, own_filter, calibration):
     if len(dsp) != len(stock):
         problems.append(f'{len(dsp)} DSP commands, {len(stock)} in the script')
     for (c, words), (want_c, want) in zip(dsp, stock):
-        if c == want_c == 0x2B and want[1] & 0x7F == 0x08 and own_filter and words[:2] == want[:2]:
-            off = [a - b for a, b in zip(response(words[2:], 8000), response(want[2:], 8000))]
-            if max(map(abs, off)) > stock_microphone.SLACK:
+        if c == want_c == 0x2B and want[1] & 0x7F == 0x08 and (own_filter or wide) and words[:2] == want[:2]:
+            # The two rates' bilinear transforms part above 1 kHz.
+            at = [f for f in stock_volume.FREQUENCIES if not wide or f <= 1000]
+            off = [a - b for a, b in zip(response(words[2:], 16000 if wide else 8000, at),
+                                         response(want[2:], 8000, at))]
+            if max(map(abs, off)) > stock_microphone.SLACK + (.3 if wide else 0):
                 problems.append(f'the filter is {max(off, key=abs):+.1f} dB off')
         elif (c, words[:len(want)]) != (want_c, want):
             problems.append(f'DSP {c:02X} {hexes(words)}, stock {want_c:02X} {hexes(want)}')
@@ -117,35 +137,62 @@ def check_light(mine, legacy_supply):
     require(not others, f'the light wrote {hexes(sorted(others))}')
 
 
+PCM, AMR = 0x0010, 0x7100  # command 19's mode
+LOAD, UNHOOK = [0x21, 0x22, 0x23, 0x20], [0x20]  # FW89's recorder into the DSP and out
+
+
 def check_trace(trace, base, board, legacy_supply):
-    all_of = accesses(trace)
-    start = next(i for i, a in enumerate(all_of) if a[1:3] == ('dsp', 0x19) and a[3][0] & 0x0100)
+    everything = accesses(trace)
+    starts = [i for i, a in enumerate(everything) if a[1:3] == ('dsp', 0x19) and a[3][0]]
+    # The mute one's second start is the mask ROM's recorder.
+    recordings = ((PCM, True, True), (PCM, False, False), (PCM, True, False), (AMR, False, False))
+    modes = [everything[i][3][0] for i in starts]
+    require(modes == [r[0] for r in recordings], f'recorders {hexes(modes)}')
+    for earlier, (start, (mode, wide, light)) in enumerate(zip(starts, recordings)):
+        check_recording(everything, start, mode, wide, light, base, board, legacy_supply, earlier)
+
+
+def own_commands(all_of):
+    return [a[2] for a in all_of if a[1] == 'dsp' and 0x20 <= a[2] <= 0x23]
+
+
+def check_recording(all_of, start, mode, wide, light, base, board, legacy_supply, earlier):
+    what = f'{"PCM" if mode == PCM else "AMR"} at {16 if wide else 8} kHz'
     stop = next(i for i in range(start + 1, len(all_of)) if all_of[i][1:] == ('dsp', 0x19, [0]))
     first = max(i for i in range(start) if all_of[i][1:3] == ('dsp', 0x19))
     data = base.read_bytes()
     script = audio_scripts.phone_script(audio_scripts.find_sgold_scripts(data), boardgen.R65[board][1])
     require(script, "no routing script of the phone's type in the dump")
     calibration = stock_volume.calibration(script, data)
-    on, off = stock_microphone.requests(script, legacy_supply)
-    # The recorder's mode is the caller's (0 in the stock, 7 in FW89); the script stores the other words.
-    want = [0x7100, *next(e[3] for e in on if e[:3] == ('note', 'store', 'DSetVmPar'))]
+    on, off = stock_microphone.requests(script, legacy_supply, earlier)
+    if wide:
+        on = wide_script(on)
+    # The AMR recorder's mode is the caller's (0 in the stock, 7 in FW89); the script stores the other words.
+    want = [mode, *next(e[3] for e in on if e[:3] == ('note', 'store', 'DSetVmPar'))]
     require(all_of[start][3] == want, f'start {hexes(all_of[start][3])}, not {hexes(want)}')
     end = next(i for i in range(stop + 1, len(all_of))
                if all_of[i][1:3] == ('pmic', 0x07 if legacy_supply else 0x4D) and
                all(a[1:3] != ('pmic', 0x55) for a in all_of[i + 1:i + 20]) and
                any(a[1:3] == ('pmic', 0x55) for a in all_of[stop:i])) + 1
     fitted = r65_stock.microphone_filter(board) is not None
-    problems = compare('on', all_of[first:start], on, fitted, calibration) + \
+    own = own_commands(all_of[first:start]), own_commands(all_of[stop:end])
+    frames = [a[0] for a in all_of[start:stop] if a[1:3] == ('flag', 0x4000)]  # the mute one has none
+    want_own = ([], []) if mode == AMR else (LOAD, UNHOOK) if frames else (LOAD[:3], [])
+    require(own == want_own, f'{what}: own commands {own}')
+    all_of = [a if a[1] != 'dsp' or not 0x20 <= a[2] <= 0x23 else (a[0], 'own', a[2], a[3]) for a in all_of]
+    problems = compare('on', all_of[first:start], on, fitted, calibration, wide) + \
         compare('off', all_of[stop + 1:end], off, fitted, calibration)
-    frames = [a[0] for a in all_of[start:stop] if a[1:3] == ('flag', 0x4000)]
-    steps = [b - a for a, b in zip(frames, frames[1:])]
-    print(f'mic: {len(frames)} frames, the first {1000 * (frames[0] - all_of[start][0]):.1f} ms after the '
-          f'start, {1000 * min(steps):.1f} to {1000 * max(steps):.1f} ms apart')
-    require(max(steps) < .03, 'a frame is missing')
-    require(not problems, '\n'.join(problems))
-    check_light(all_of[start:stop], legacy_supply)
-    print(f'mic: every command and PMIC write as the script of type {script.type} has them, 29 '
+    require(not problems, what + ': ' + '\n'.join(problems))
+    print(f'mic: {what}: every command and PMIC write as the script of type {script.type} has them, 29 '
           f'{hexes(calibration)}')
+    steps = [b - a for a, b in zip(frames, frames[1:])]
+    if not frames:
+        return
+    print(f'mic: {what}: {len(frames)} frames, the first {1000 * (frames[0] - all_of[start][0]):.1f} ms after the '
+          f'start, {1000 * min(steps):.1f} to {1000 * max(steps):.1f} ms apart')
+    require(max(steps) < (.015 if wide else .03), 'a frame is missing')
+    if light:
+        check_light(all_of[start:stop], legacy_supply)
 
 
 def main():
@@ -182,7 +229,10 @@ def main():
             wait(con, r'light: off|powerd: screen off', mark, 60)
             run(*EMU, 'key', a.name, 'f2')
             wait(con, r'mic: (PASS|FAIL)', mark, 120)
-            wait(con, r'microphone: \d+ frames.*', mark)
+            for line in ('fw89 mic 5 8000', 'fw89 mic 5 16000 mute'):
+                at = len(con.text())
+                emu.serial_send(a.name, line.encode() + b'\r')
+                wait(con, r'mic: (PASS|FAIL)', at, 60)
             text = con.text()[mark:]
             print(text)
             emu.serial_send(a.name, b'fw89 stack\r')
@@ -190,10 +240,15 @@ def main():
         finally:
             feed.kill()
             subprocess.run([*EMU, 'stop', a.name], cwd=ROOT, check=False)
-    require('mic: PASS' in text, 'the capture failed')
-    require(re.search(r'microphone: \d+ frames, 0 late, 0 lost', text), 'frames late or lost')
-    peak, tone = map(int, re.search(r'peak (\d+), rms \d+, (\d+) Hz', text).groups())
-    require(peak > 1000 and abs(tone - TONE) < 20, f'{TONE} Hz fed, {tone} Hz at {peak} recorded')
+    require(text.count('mic: PASS') == 3 and 'mic: FAIL' not in text, 'a capture failed')
+    ran = re.findall(r'microphone: (\w+ \d+) Hz, \d+ frames, 0 late, 0 lost', text)
+    require(ran == ['PCM 16000', 'PCM 8000', 'PCM 16000', 'AMR 8000'], f'not without a loss: {ran}')
+    require(re.search(r'no PCM frame in \d+ ms, recording AMR', text), "nothing told of the AMR recorder's turn")
+    require(re.search(r's66 microphone at 1[56]\d\d\d Hz', text), 'not at 16 kHz')
+    above = re.search(r's66 microphone above 4 kHz (-?\d+) dB, steps (\d+):', text)
+    require(above and int(above[1]) < -20 and 40 < int(above[2]) < 60, f'{above and above[0]}: a 1 kHz tone')
+    for peak, tone in re.findall(r'peak (\d+), rms \d+, (\d+) Hz', text):
+        require(int(peak) > 1000 and abs(int(tone) - TONE) < 20, f'{TONE} Hz fed, {tone} Hz at {peak} recorded')
     require('stack high' not in con.text(), 'over 3/4 of a stack used')
     pmic = int(re.search(r'microphone on ok=1 id=([0-9a-f]{2})', text)[1], 16)
     check_trace(con.log.parent / 'trace.log', base, a.phone, supply_in_07(pmic))

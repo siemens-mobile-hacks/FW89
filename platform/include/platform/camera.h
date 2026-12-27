@@ -62,6 +62,13 @@ bool camera_has_flash(void);
    it was on before. */
 int camera_picture(
         unsigned size, unsigned zoom, enum camera_flash flash, camera_picture_fn fn, void *ctx);
+/* The same with the JPEG made by the camera's own chip, where that is faster: fn gets the
+   entropy-coded data up to the EOI marker (hal_camera_bridge_jpeg's), once. -ENOTSUP without a call
+   of fn when only camera_picture makes this picture. */
+typedef int (*camera_jpeg_fn)(
+        void *ctx, unsigned width, unsigned height, const uint8_t *data, size_t n);
+int camera_jpeg(unsigned size, unsigned zoom, enum camera_flash flash,
+        const uint8_t reciprocals[128], camera_jpeg_fn fn, void *ctx);
 /* One raw frame of camera_sizes[size]'s CIF mode with the register state (siecamera's
  * SCAMRAW1); size CAMERA_SIZES: the stock's recording row, 176x144 in the CIF's format 4 (its
  * layout unknown, doc/hw/camera-stock.md). Opens a session of its own if none is open. */

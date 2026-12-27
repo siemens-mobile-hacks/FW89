@@ -346,7 +346,7 @@ static int request(unsigned int ma, unsigned int *code_out) {
 	/* The pulses own PM_CHARGE_UC; the SGOLD stocks' start with the line low, so there
 	   power_charge_pulse() raises it. */
 	if (!st.running && !fw89_board()->charge_pulse_ms)
-		hal_pmic_charge_uc_high();
+		hal_charge_pulse_stop(true);
 	return 0;
 }
 

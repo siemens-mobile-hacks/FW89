@@ -11,7 +11,7 @@ expect home
 key center
 key 0
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center                      # the card: .loose
 key center                      # .loose: a-one.wav, b-two.wav, c-three.wav, notes.txt
 key center                      # a-one.wav

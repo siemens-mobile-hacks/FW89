@@ -9,6 +9,7 @@
 #include <fw89/fw89.h>
 
 #include "dense.h"
+#include "sim.h"
 
 static const struct fw89_app_def *entries[1];
 static unsigned count;
@@ -73,24 +74,34 @@ static const struct fw89_screen_def log_def = {
 
 static const struct {
 	const char *label;
-	uint8_t strength;
+	uint16_t strength;
 	uint16_t ms;
 } pulses[] = {
         {"developer.vibra_weak", 30, 500},
         {"developer.vibra_medium", 60, 500},
         {"developer.vibra_strong", 100, 500},
         {"developer.vibra_long", 100, 3000},
+        {"developer.vibra_20", 100, 20},
+        {"developer.vibra_50", 100, 50},
+        {"developer.vibra_100", 100, 100},
+        {"developer.vibra_java_100", 100 | FW89_VIBRATE_JAVA, 100},
+        {"developer.vibra_java_500", 100 | FW89_VIBRATE_JAVA, 500},
 };
+#define PULSES    (sizeof(pulses) / sizeof(pulses[0]))
+#define DRIVE_MAX 84           /* the PMIC's full drive */
+static char drive[PULSES][16]; /* what each row's last pulse gave the motor */
 
 static void vibra_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->icon = FW89_ICON_DEVICE_MOBILE;
 	r->label = fw89_tr(pulses[i].label);
+	r->sub = *drive[i] ? drive[i] : NULL;
 }
 
 static void vibra_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.vibra"));
-	fw89_list(s, sizeof(pulses) / sizeof(pulses[0]), FW89_ROW_MENU, vibra_row, 0);
+	memset(drive, 0, sizeof(drive));
+	fw89_list(s, PULSES, FW89_ROW_MENU, vibra_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
@@ -101,7 +112,10 @@ static void vibra_activate(fw89_screen *s, unsigned row) {
 		char text[96];
 		snprintf(text, sizeof(text), "%s (%d)", fw89_tr("developer.vibra_failed"), ret);
 		fw89_error(text);
+		return;
 	}
+	snprintf(drive[row], sizeof(drive[row]), "%d/%d", ret, DRIVE_MAX);
+	fw89_list_refresh(s);
 }
 
 static void vibra_destroy(fw89_screen *s) {
@@ -109,7 +123,9 @@ static void vibra_destroy(fw89_screen *s) {
 }
 
 static const struct fw89_screen_def vibra_def = {.id = "developer-vibration",
-        .build = vibra_build, .activate = vibra_activate, .destroy = vibra_destroy};
+        .build = vibra_build,
+        .activate = vibra_activate,
+        .destroy = vibra_destroy};
 
 #define EXITS_MAX 100
 #define EXIT_TEXT 24576 /* a FW89 crash with its threads, log lines and dump */
@@ -197,9 +213,10 @@ static void exits_build(fw89_screen *s) {
 	if (n > 0)
 		fw89_list(s, nexit_rows, wide() ? FW89_ROW_DENSE : -1, exits_row, 0);
 	else
-		fw89_textview(s, fw89_tr(n == 0 ? "developer.exits_empty"
-		                      : n == -ENOSYS ? "developer.exits_ram"
-		                      : n == -ENODEV ? "developer.exits_none" : "developer.exits_failed"));
+		fw89_textview(s, fw89_tr(n == 0         ? "developer.exits_empty"
+		                         : n == -ENOSYS ? "developer.exits_ram"
+		                         : n == -ENODEV ? "developer.exits_none"
+		                                        : "developer.exits_failed"));
 	fw89_softkeys(s, NULL, n > 0 ? FW89_ICON_CHECK : FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
@@ -211,8 +228,41 @@ static void exits_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def exits_def = {
         .id = "developer-exits", .build = exits_build, .activate = exits_activate};
 
+/* A function of its own, so that the report names it. Nothing is mapped at the address. */
+__attribute__((noinline)) static void crash_test(void) {
+	printf("developer: crash now\n");
+	*(volatile uint32_t *)0x30000000u = 0xDEAD;
+}
+
+static void crash_done(fw89_screen *s, bool left) {
+	(void)s;
+	if (left)
+		crash_test();
+}
+
+static void ask_crash(fw89_screen *s) {
+	const struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
+	        .tone = FW89_TONE_WARN,
+	        .title = fw89_tr("developer.crash_ask"),
+	        .text = fw89_tr("developer.crash_text"),
+	        .left = fw89_tr("developer.crash_do"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = crash_done};
+	fw89_dialog_show(s, &d);
+}
+
 static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (i == count + 5) {
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("developer.crash");
+		return;
+	}
+	if (i == count + 4) {
+		r->icon = FW89_ICON_SIM_CARD;
+		r->label = fw89_tr("developer.sim");
+		return;
+	}
 	if (i == count + 3) {
 		r->icon = FW89_ICON_POWER;
 		r->label = fw89_tr("developer.exits");
@@ -244,13 +294,17 @@ static void developer_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void developer_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("developer.name"));
-	fw89_list(s, count + 4, FW89_ROW_MENU, developer_row, 0);
+	fw89_list(s, count + 6, FW89_ROW_MENU, developer_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 
 static void developer_activate(fw89_screen *s, unsigned row) {
-	if (row == count + 3)
+	if (row == count + 5)
+		ask_crash(s);
+	else if (row == count + 4)
+		fw89_screen_push(fw89_screen_app(s), &sim_screen, NULL);
+	else if (row == count + 3)
 		fw89_screen_push(fw89_screen_app(s), &exits_def, NULL);
 	else if (row == count + 2)
 		fw89_screen_push(fw89_screen_app(s), &vibra_def, NULL);
@@ -286,10 +340,23 @@ static int developer_create(fw89_app *app) {
 	return fw89_screen_push(app, &developer_def, NULL) ? 0 : -ENOMEM;
 }
 
+/* fw89 developer sim, also as "fw89 sim info". */
+static int developer_command(fw89_app *app, int argc, char *argv[]) {
+	(void)app;
+	if (argc != 1 || strcmp(argv[0], "sim") != 0) {
+		printf("developer: usage developer sim\n");
+		return -1;
+	}
+	sim_print();
+	printf("developer: OK\n");
+	return 0;
+}
+
 const struct fw89_app_def fw89_app_developer = {
         .id = "developer",
         .name = "developer.name",
         .status = "cellmon.name",
         .icon = FW89_ICON_WAVEFORM,
         .create = developer_create,
+        .command = developer_command,
 };

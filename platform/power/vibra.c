@@ -23,18 +23,18 @@ bool power_vibra_init(void) {
 	return hal_vibra_init();
 }
 
-int power_vibra_drive(unsigned strength) {
-	int code = 0;
-	if (strength && !cal.n)
+int power_vibra_code(unsigned strength) {
+	if (!cal.n)
 		return -ENODEV;
-	if (strength && strength >= 100u / cal.n) {
-		struct power_temperature t;
-		struct power_battery bat;
-		if (power_temperature_read(&t) < 0 || power_battery_read(&bat) < 0)
-			return -ENODATA;
-		code = vibra_code(&cal, strength, bat.mv, t.dk);
-		if (code < 0)
-			return code;
-	}
-	return hal_vibra_write(code) ? code : -EIO;
+	if (strength < 100u / cal.n)
+		return 0;
+	struct power_temperature t;
+	struct power_battery bat;
+	if (power_temperature_read(&t) < 0 || power_battery_read(&bat) < 0)
+		return -ENODATA;
+	return vibra_code(&cal, strength, bat.mv, t.dk);
+}
+
+bool power_vibra_write(unsigned code) {
+	return hal_vibra_write((uint8_t)code);
 }

@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <audiod/audiod.h>
+#include <platform/accessory.h>
 #include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/flashmap.h>
@@ -55,7 +56,7 @@
 #define START_CONFIRM_MS 400u   /* between the readings of a low start */
 #define WDT_TIMEOUT_MS   10000u
 #define MUSIC_SAVE_MS    8000  /* mediad's queue at switch-off; OFF_LIMIT_MS bounds all of it */
-#define STOP_TIMEOUT     1000 /* audiod's stop at switch-off */
+#define STOP_TIMEOUT     2500 /* audiod's stop at switch-off, a recording's last write in it */
 /* A charger already attached won't generate a new insertion edge after switch-off. */
 #define OFFLINE_REQUEST FW89_VAR "/.offline-charge"
 #define USB_SAVE_MS     180000
@@ -91,6 +92,7 @@ static struct {
 	int fake_charger; /* 0: off, else enum power_charger */
 	int fake_temp;    /* 0: off, -1: a failed reading, else 0.1 K */
 	struct charge chg;
+	struct charge_end end;
 	uint32_t next_charge;
 	struct charge_report report;
 	int charge_ret;       /* power_charge_request()'s last result */
@@ -130,12 +132,12 @@ static struct {
 	bool want;          /* a charger is in */
 	uint32_t period_ms; /* the cycle asked for */
 	struct amc amc;
+	struct amc_health health;
 	bool have;     /* amc.last holds a cycle with a battery sample since the charger came */
-	unsigned q;    /* the sampling's health (charging.md fact 42) */
 	int start_ret; /* power_tick_start()'s last result */
 } A = {.lock = PTHREAD_MUTEX_INITIALIZER,
         .cv = PTHREAD_COND_INITIALIZER,
-        .q = CHARGE_Q_MAX,
+        .health = {.q = CHARGE_Q_MAX, .period_ms = AMC_FAST_MS},
         .period_ms = AMC_FAST_MS};
 
 /* log false: the serial console only (platform_log_console). */
@@ -290,11 +292,14 @@ static int curve_percent(int mv) {
 /* The level shown (D121, amendment): the gauge's, rising while charging. */
 static int shown_percent(const struct powerd_battery *b, uint32_t now) {
 	struct display_in in = {.supplied = b->charging,
-	        .state = P.chg.state,
+	        .state = charge_end_state(&P.end, &P.chg),
 	        .path = P.chg.path,
 	        .duty = P.chg.duty,
+	        .ended = charge_end_rounds(&P.end),
+	        .rest_pct = curve_percent(P.end.rest_mv),
 	        .gauge_pct = b->percent,
-	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - DISPLAY_LIFT_MV) : -1,
+	        .l_pct = P.chg.last_low > 0 ? curve_percent(P.chg.last_low - charge_lift_mv(&P.chg))
+	                                    : -1,
 	        .volt_pct = curve_percent(b->mv)};
 	return shown_update(&P.disp, &in, now);
 }
@@ -385,7 +390,7 @@ static void sample(uint32_t now) {
 		raw = -1;
 	struct powerd_battery b = P.bat;
 	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing || display_torch_on();
-	b.charge = P.chg.state;
+	b.charge = charge_end_state(&P.end, &P.chg);
 	b.charge_reason = P.chg.reason;
 	uint32_t act = policy_sample(&P.pol, &P.gauge, &b, raw, P.charger, loaded, now);
 	if (raw >= 0 && !gauge_seeding(&P.gauge) && gauge_save_step(&P.gauge) != P.save_step) {
@@ -436,8 +441,9 @@ static void resample(uint32_t now) {
 
 static void charge_publish(void) {
 	pthread_mutex_lock(&P.lock);
-	bool changed = P.bat.charge != P.chg.state || P.bat.charge_reason != P.chg.reason;
-	P.bat.charge = P.chg.state;
+	uint8_t state = charge_end_state(&P.end, &P.chg);
+	bool changed = P.bat.charge != state || P.bat.charge_reason != P.chg.reason;
+	P.bat.charge = state;
 	if (P.chg.state == POWERD_CHARGE_FAULT)
 		P.bat.charging = false; /* publish the fault before the next ADC sample */
 	P.bat.charge_reason = P.chg.reason;
@@ -561,7 +567,7 @@ static void gauge_refresh(void) {
 	struct powerd_battery b = P.bat;
 	b.capacity = (uint8_t)P.gauge.capacity;
 	b.percent = (uint8_t)gauge_percent(&P.gauge);
-	b.charge = P.chg.state;
+	b.charge = charge_end_state(&P.end, &P.chg);
 	b.percent = (uint8_t)shown_percent(&b, now_ms());
 	pthread_mutex_lock(&P.lock);
 	bool changed = b.percent != P.bat.percent;
@@ -584,6 +590,9 @@ static void charge_apply(bool changed, bool check) {
 	unsigned what = charge_report(&P.report, &P.chg, P.charge_ret, check, now);
 	if (changed || check)
 		charge_say(what);
+	if (what & CHARGE_REPORT_STEP)
+		charge_log("steady code=%u current=%u high=%d low=%d", P.charge_code, P.chg.current,
+		        P.chg.last_high, P.chg.last_low);
 	if (check && P.chg.step.peak)
 		say_if(what & CHARGE_REPORT_PEAK, "charge peak limit=%s high=%d duty %d>%d",
 		        charge_peak_name(P.chg.step.peak), P.chg.last_high, P.chg.step.duty_before,
@@ -619,32 +628,79 @@ static bool channel_open(void) {
 #endif
 }
 
-/* Every CHARGE_TICK_MS while a supply is in: a fresh temperature, then the check. */
+/* What a check found out about the charge's end, once each. */
+static void charge_end_say(const struct charge *was, bool ended) {
+	const struct charge *c = &P.chg;
+	const struct charge_probe *p = &c->probe;
+	char line[96];
+	if (p->limited != was->probe.limited || p->unlimited != was->probe.unlimited) {
+		snprintf(line, sizeof(line), "steady current %s rest=%d code2=%d code4=%d",
+		        p->unlimited ? "NOT limited" : "limited", p->rest, p->low, p->top);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (p->held && !was->probe.held) {
+		snprintf(line, sizeof(line), "steady current stays at 150 rest=%d code2=%d", p->rest,
+		        p->low);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (ended) {
+		snprintf(line, sizeof(line), "ended %s rest=%d", P.end.full ? "full" : "early",
+		        P.end.rest_mv);
+		say("charge %s", line);
+		charge_log("%s", line);
+	}
+	if (c->restart && !was->restart) {
+		say("charge starts again below %d", c->restart);
+		charge_log("starts again below %d", c->restart);
+	}
+}
+
+static bool charge_check_early(void) {
+	bool radio = telephony_radio_on();
+	pthread_mutex_lock(&A.lock);
+	bool early = A.have && charge_early(&P.chg, &A.amc.last, radio);
+	pthread_mutex_unlock(&A.lock);
+	return early;
+}
+
+/* Every CHARGE_TICK_MS while a supply is in, or as soon as the probe has seen enough: a fresh
+   temperature, then the check. */
 static void charge_check(uint32_t now) {
-	if (!P.chg.present || (int32_t)(now - P.next_charge) < 0)
+	if (!P.chg.present)
 		return;
+	uint32_t since = CHARGE_TICK_MS;
+	if ((int32_t)(now - P.next_charge) < 0) {
+		if (!charge_check_early())
+			return;
+		since -= P.next_charge - now;
+	}
 	P.next_charge = now + CHARGE_TICK_MS;
 	struct charge_in in = {.dk = -1,
 	        .busy = P.call_busy,
 	        .channel = channel_open(),
 	        .radio = telephony_radio_on()};
 	pthread_mutex_lock(&A.lock);
-	in.q = A.q;
+	in.q = amc_health(&A.health, A.period_ms, now);
+	in.cycles = A.health.cycles;
 	in.cycle = A.amc.last;
 	in.cycle.high = amc_take_high(&A.amc);
 	if (!A.have)
 		in.cycle.low = in.cycle.high = -1;
 	pthread_mutex_unlock(&A.lock);
 	in.temp_ok = read_temperature(&in.dk);
-	charge_apply(charge_tick(&P.chg, &in, now), true);
+	struct charge was = P.chg;
+	bool changed = charge_tick(&P.chg, &in, now);
+	charge_end_say(&was, charge_end_tick(&P.end, &P.chg, &in.cycle));
+	charge_apply(changed, true);
 	charge_step_log(now);
 	if (P.chg.step.peak) {
 		charge_log("peak limit=%s high=%d duty %d>%d", charge_peak_name(P.chg.step.peak),
 		        P.chg.last_high, P.chg.step.duty_before, P.chg.duty);
 	}
 	if (P.charger != POWER_CHARGER_NONE) {
-		gauge_charge_tick(&P.gauge, charge_status(&P.chg), charge_near_target(&P.chg),
-		        CHARGE_TICK_MS);
+		gauge_charge_end(&P.gauge, &P.end, &P.chg, since);
 		gauge_refresh();
 	}
 }
@@ -664,6 +720,15 @@ static void charge_events_in(uint32_t events) {
 	        P.chg.last_low);
 }
 
+/* The end of each pass of the sampler, under A.lock. */
+static void sampler_passed(uint32_t now) {
+	amc_health(&A.health, A.period_ms, now);
+	if (amc_end(&A.amc, now) > 0) {
+		amc_health_cycle(&A.health, now);
+		A.have = true;
+	}
+}
+
 /* The sampler thread (D107; core.h, "The AMC cycle"): the tick's interrupt converts, this thread
    sorts the samples into cycles. */
 static void *sampler(void *arg) {
@@ -676,6 +741,7 @@ static void *sampler(void *arg) {
 		while (!A.want)
 			pthread_cond_wait(&A.cv, &A.lock);
 		amc_init(&A.amc, A.period_ms, now_ms());
+		amc_health_init(&A.health, A.period_ms, now_ms());
 		A.have = false;
 		pthread_mutex_unlock(&A.lock);
 		int ret = power_tick_start();
@@ -702,12 +768,7 @@ static void *sampler(void *arg) {
 				        smp[k].since_off == UINT32_MAX
 				                ? CHARGE_REST_NONE
 				                : smp[k].since_off * CHARGE_OS_TICK_US / 1000u);
-			int end = amc_end(&A.amc, now);
-			if (end >= 0) {
-				A.q = charge_q(A.q, end > 0);
-				if (end > 0)
-					A.have = true;
-			}
+			sampler_passed(now);
 			bool sampling = want && amc_sampling(&A.amc, now);
 			pthread_mutex_unlock(&A.lock);
 			if (sampling != on) {
@@ -725,9 +786,11 @@ static void *sampler(void *arg) {
 
 static void sampler_want(bool want) {
 	pthread_mutex_lock(&A.lock);
+	if (want && !A.want) { /* the last charger's readings don't count, whatever the thread does */
+		amc_health_init(&A.health, A.period_ms, now_ms());
+		A.have = false;
+	}
 	A.want = want;
-	if (want)
-		A.q = CHARGE_Q_MAX;
 	pthread_cond_broadcast(&A.cv);
 	pthread_mutex_unlock(&A.lock);
 }
@@ -947,6 +1010,7 @@ static void charger_changed(uint32_t now, bool removed) {
 	storaged_usb(c == POWER_CHARGER_USB);
 #endif
 	sampler_want(c != POWER_CHARGER_NONE);
+	P.end = (struct charge_end){0};
 	if (charge_present(&P.chg, c, power_charge_supported())) {
 		P.next_charge = now + CHARGE_TICK_MS;
 		P.last_fault = 0;
@@ -1040,7 +1104,7 @@ static void charge_diag(struct powerd_charge_diag *d) {
 	        .path = P.chg.path,
 	        .code = (uint8_t)P.charge_code,
 	        .duty = (uint8_t)(P.chg.duty < 0 ? 0 : P.chg.duty),
-	        .q = (uint8_t)A.q,
+	        .q = A.health.q,
 	        .busy = P.call_busy,
 	        .fault = P.last_fault,
 	        .high = clamp16(P.chg.last_high),
@@ -1119,7 +1183,12 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 				ret = -EINVAL;
 			else
 				ret = vibration_request(m->h.sender, req.id, req.value,
-				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY);
+				        P.mode != POWERD_MODE_CHARGE && P.bat.alert != POWERD_ALERT_EMPTY,
+				        charging() || accessory_vibra_locked());
+			if (ret >= 0) {
+				req.value = ret;
+				ret = 0;
+			}
 			break;
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
@@ -1264,7 +1333,6 @@ static void *thread(void *arg) {
 		if (P.dsp_armed && !P.playing)
 			wait = sooner(wait, (int32_t)(P.dsp_next - now) > 0 ? P.dsp_next - now : 0);
 
-		wait = sooner(wait, vibration_wait());
 		struct pollfd pfd[2] = {{.fd = P.bus ? bus_fd(P.bus) : -1, .events = POLLIN},
 		                        {.fd = forward ? P.chg_fd[0] : -1, .events = POLLIN}};
 		watchdog_idle(P.wdt);
@@ -1277,7 +1345,6 @@ static void *thread(void *arg) {
 		        n > 0 && (len = bus_recv(P.bus, &m, 0)) != -EAGAIN; n--) {
 			if (len >= 0)
 				message(&m, len, now);
-			vibration_wait();
 			P.dsp_armed = true;
 		}
 
@@ -1354,7 +1421,10 @@ int powerd_start(void) {
 	P.wdt = watchdog_register("powerd", WDT_TIMEOUT_MS);
 	if (ret < 0)
 		say("display failed %d", ret);
-	vibration_init();
+	accessory_init();
+	int vibra = vibration_start();
+	if (vibra)
+		say("no vibration thread: %d", vibra);
 	P.bus = bus_open(BUS_EP_POWERD, 0);
 	if (!P.bus)
 		say("bus open failed %d", -errno);
@@ -1510,7 +1580,8 @@ static void wind_down(const char *reason, bool restart) {
 	if (P.bus && strcmp(reason, "request") != 0 && shown < SHUTDOWN_UI_MS)
 		usleep((SHUTDOWN_UI_MS - shown) * 1000u);
 	if (P.bus) {
-		struct audiod_msg stop = {0};
+		/* Before the sync: a recording is saved first. */
+		struct audiod_msg stop = {.u.value = AUDIOD_STOP_ALL};
 		struct bus_msg reply;
 		bus_call(P.bus, BUS_EP_AUDIOD, AUDIOD_REQ_STOP, &stop, sizeof(stop), &reply, STOP_TIMEOUT);
 	}

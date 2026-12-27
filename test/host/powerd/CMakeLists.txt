@@ -33,6 +33,7 @@ endforeach()
 
 add_executable(test_charge test_charge.c "${FW89_ROOT}/services/powerd/src/charge.c"
 	"${FW89_ROOT}/services/powerd/src/amc.c"
+	"${FW89_ROOT}/services/powerd/src/display.c" "${FW89_ROOT}/services/powerd/src/gauge.c"
 	"${FW89_ROOT}/platform/power/charger_eval.c")
 set_target_properties(test_charge PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_charge PRIVATE "${FW89_ROOT}/platform/include"
@@ -71,13 +72,17 @@ target_link_options(test_powerd_io PRIVATE ${FW89_POWERD_SANITIZE})
 target_link_libraries(test_powerd_io PRIVATE pthread)
 add_test(NAME powerd.test_powerd_io COMMAND test_powerd_io)
 
-add_executable(test_vibration test_vibration.c "${FW89_ROOT}/services/powerd/src/vibration.c"
-	"${FW89_ROOT}/platform/power/vibra_curve.c")
-target_include_directories(test_vibration PRIVATE "${FW89_ROOT}/services/powerd/src"
-	"${FW89_ROOT}/platform/include")
-target_compile_options(test_vibration PRIVATE -Wall -Wextra -Werror -UNDEBUG ${FW89_POWERD_SANITIZE})
-target_link_options(test_vibration PRIVATE -Wl,--wrap=clock_gettime ${FW89_POWERD_SANITIZE})
-add_test(NAME powerd.test_vibration COMMAND test_vibration)
+foreach(name test_vibration test_vibration_sgold)
+	add_executable(${name} test_vibration.c "${FW89_ROOT}/services/powerd/src/vibration.c"
+		"${FW89_ROOT}/platform/power/vibra_curve.c")
+	target_include_directories(${name} PRIVATE "${FW89_ROOT}/services/powerd/src"
+		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/lib/bus/include")
+	target_compile_options(${name} PRIVATE -Wall -Wextra -Werror -UNDEBUG ${FW89_POWERD_SANITIZE})
+	target_link_options(${name} PRIVATE -Wl,--wrap=clock_gettime ${FW89_POWERD_SANITIZE})
+	add_test(NAME powerd.${name} COMMAND ${name})
+endforeach()
+target_compile_definitions(test_vibration_sgold PRIVATE FW89_SGOLD_FULL)
 
 add_executable(test_sgold_low test_sgold_low.c "${FW89_ROOT}/services/powerd/src/sgold_low.c"
 	"${FW89_ROOT}/services/powerd/src/policy.c" "${FW89_ROOT}/services/powerd/src/gauge.c"
@@ -106,19 +111,20 @@ add_test(NAME powerd.test_off_limit COMMAND test_off_limit)
 # ASan: the switch-off and its limit take turns with swapcontext().
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-el71")
 set(services "${FW89_ROOT}/services")
-add_executable(test_powerd_off test_powerd_off.c "${services}/powerd/src/gauge.c"
-	"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
-	"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
-	"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
-set_target_properties(test_powerd_off PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_compile_definitions(test_powerd_off PRIVATE _GNU_SOURCE FW89_TELEPHONY)
-target_include_directories(test_powerd_off PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
-	"${FW89_ROOT}/platform/power" "${services}/powerd/include" "${services}/powerd/src"
-	"${services}/audiod/include" "${services}/bluetooth/include" "${services}/storaged/include"
-	"${services}/telephony/include" "${FW89_ROOT}/lib/bus/include" "${FW89_ROOT}/lib/safefile/include"
-	"${FW89_ROOT}/lib/settings/include")
-target_compile_options(test_powerd_off PRIVATE -g -O1 -Wall -Wextra -Werror -ffunction-sections
-	-fdata-sections)
-target_link_options(test_powerd_off PRIVATE -Wl,--gc-sections
-	-Wl,--wrap=usleep,--wrap=clock_gettime,--wrap=sync)
-add_test(NAME powerd.test_powerd_off COMMAND test_powerd_off)
+foreach(t test_powerd_off test_powerd_charge)
+	add_executable(${t} ${t}.c "${services}/powerd/src/gauge.c"
+		"${services}/powerd/src/policy.c" "${services}/powerd/src/cutoff.c" "${services}/powerd/src/charge.c"
+		"${services}/powerd/src/amc.c" "${services}/powerd/src/display.c" "${services}/powerd/src/off_limit.c"
+		"${FW89_ROOT}/platform/power/charger_eval.c" "${FW89_ROOT}/platform/power/battery.c" "${gen}/board.c")
+	set_target_properties(${t} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_compile_definitions(${t} PRIVATE _GNU_SOURCE FW89_TELEPHONY)
+	target_include_directories(${t} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
+		"${FW89_ROOT}/platform/power" "${services}/powerd/include" "${services}/powerd/src"
+		"${services}/audiod/include" "${services}/bluetooth/include" "${services}/storaged/include"
+		"${services}/telephony/include" "${FW89_ROOT}/lib/bus/include" "${FW89_ROOT}/lib/safefile/include"
+		"${FW89_ROOT}/lib/settings/include")
+	target_compile_options(${t} PRIVATE -g -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
+	target_link_options(${t} PRIVATE -Wl,--gc-sections -Wl,--wrap=clock_gettime)
+	add_test(NAME powerd.${t} COMMAND ${t})
+endforeach()
+target_link_options(test_powerd_off PRIVATE -Wl,--wrap=usleep,--wrap=sync)

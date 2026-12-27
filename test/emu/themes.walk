@@ -6,7 +6,7 @@ status batt=100 charging=0
 key center
 key 0
 expect files/drives
-key down
+key up                          # the card is the last drive
 key center                      # the card: Themes
 key center                      # Themes
 expect files/folder

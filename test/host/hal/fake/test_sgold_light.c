@@ -130,44 +130,47 @@ int main(void) {
 	light(true);
 
 	/* The light goes off and on in a recording, and stays usable after it. */
-	assert(hal_sgold_microphone(true) && reg[7] == 0x1d && reg[0x4a] == 3 && reg[0x48] == 0xcc);
+	assert(hal_sgold_microphone(true, true) && reg[0x59] == 0x03); /* the converter at 16 kHz */
+	assert(hal_sgold_microphone(false, false));
+	assert(hal_sgold_microphone(true, false) && reg[7] == 0x1d && reg[0x4a] == 3 && reg[0x48] == 0xcc &&
+	        reg[0x59] == 0);
 	light(false);
 	assert(reg[7] == 0x19);
 	light(true);
 	assert(reg[7] == 0x1d);
-	assert(hal_sgold_microphone(false) && reg[7] == 0x0d && !reg[0x4a] && !(reg[0x48] & 0x88));
+	assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d && !reg[0x4a] && !(reg[0x48] & 0x88));
 
 	/* Single failures of any register: switched off all the same. */
 	static const uint8_t any[] = {0, 7, 0x48, 0x49, 0x4a, 0x4b, 0x4d};
 	for (unsigned int i = 0; i < sizeof(any); i++) {
-		assert(hal_sgold_microphone(true));
+		assert(hal_sgold_microphone(true, false));
 		refuse[any[i]] = 2;
-		assert(hal_sgold_microphone(false) && reg[7] == 0x0d && !reg[0x4a] && !reg[0x4b] && !(reg[0x48] & 0x88));
+		assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d && !reg[0x4a] && !reg[0x4b] && !(reg[0x48] & 0x88));
 		assert(!refuse[any[i]]);
 	}
 	/* No identification at all. */
-	assert(hal_sgold_microphone(true));
+	assert(hal_sgold_microphone(true, false));
 	refuse[0] = -1;
-	assert(hal_sgold_microphone(false) && reg[7] == 0x0d && !reg[0x4a]);
-	assert(!hal_sgold_microphone(true) && reg[7] == 0x0d);
+	assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d && !reg[0x4a]);
+	assert(!hal_sgold_microphone(true, false) && reg[7] == 0x0d);
 	refuse[0] = 0;
 
 	/* The supply can't be switched off: said, and the light goes on working beside it. */
-	assert(hal_sgold_microphone(true));
+	assert(hal_sgold_microphone(true, false));
 	refuse[7] = -1;
-	assert(!hal_sgold_microphone(false));
+	assert(!hal_sgold_microphone(false, false));
 	refuse[7] = 0;
 	assert(reg[7] == 0x1d && !reg[0x4a]);
 	light(false);
 	light(true);
-	assert(hal_sgold_microphone(false) && reg[7] == 0x0d);
+	assert(hal_sgold_microphone(false, false) && reg[7] == 0x0d);
 
 	/* Another revision has the supply in 4D. */
 	reg[0] = 0x94;
 	phone.speaker_route = FW89_SPEAKER_SIRIUS;
-	assert(hal_sgold_microphone(true) && reg[0x4d] == 0x40 && reg[7] == 0x0d);
+	assert(hal_sgold_microphone(true, false) && reg[0x4d] == 0x40 && reg[7] == 0x0d);
 	refuse[0x4d] = 1;
-	assert(hal_sgold_microphone(false) && !reg[0x4d]);
+	assert(hal_sgold_microphone(false, false) && !reg[0x4d]);
 
 	/* The stocks' crash click, whoever holds the bus, and after refusals. */
 	refuse[0x46] = 2;

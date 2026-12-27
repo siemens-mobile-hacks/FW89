@@ -16,8 +16,8 @@
 
 #ifndef FW89_SGOLD_FULL
 #include <bluetooth/audio.h>
-#include <platform/dsp.h>
 #endif
+#include <platform/dsp.h>
 #include <platform/accessory.h>
 
 #include "audiod/audiod.h"
@@ -243,8 +243,8 @@ static int mic_wav_header(int fd, unsigned rate, uint32_t samples) {
 	                                                                                    : -errno;
 }
 
-/* mic SECONDS [RATE] [stall] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
-   block. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
+/* mic SECONDS [RATE] [stall] [mute] [/FILE]: the capture's blocks. A time step over 30 ms is a lost
+   block. "mute": FW89's recorder on SGOLD gives nothing, so the mask ROM's AMR one takes over. A play request meanwhile must be refused (-EBUSY: the capture has the audio path). */
 int mic_cmd(int argc, char *argv[]) {
 	unsigned seconds = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : 3;
 	/* "stall": a reader that falls 300 ms behind a 4-block ring, whose lost blocks must show. */
@@ -254,6 +254,10 @@ int mic_cmd(int argc, char *argv[]) {
 	for (int i = 2; i < argc; i++) {
 		if (!strcmp(argv[i], "stall"))
 			stall = true;
+#ifdef FW89_SGOLD_FULL
+		else if (!strcmp(argv[i], "mute"))
+			dsp_debug_mic_mute(true);
+#endif
 		else if (argv[i][0] == '/')
 			path = argv[i];
 		else
@@ -324,6 +328,9 @@ int mic_cmd(int argc, char *argv[]) {
 	long end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
 	while (end > 0)
 		end = audiod_capture_read(c, pcm, AUDIOD_CAPTURE_BLOCK_MAX, NULL, 1000);
+#ifdef FW89_SGOLD_FULL
+	dsp_debug_mic_mute(false);
+#endif
 	uint32_t dropped = audiod_capture_dropped(c);
 	audiod_capture_unref(c);
 	if (fd >= 0) {

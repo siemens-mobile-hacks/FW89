@@ -871,7 +871,9 @@ minute while a charger is in ([powerd.md](powerd.md)).
 - **Charging stays refused on a phone until its stock's inputs are decoded**
   (`power_charge_supported()`; `charging.enabled` in `boards/<b>.toml` switches a phone off again).
   Only a wall charger charges; USB and car kits are refused. RAM-boot images never charge.
-- Stricter than the stock: a missing or failed reading pauses charging, the guard (above 4250 mV for
+- When the battery's measurement stops, charging goes on by the last reading for about two minutes, as
+  each stock's does (owner, 2026-12-27: "follow stock here"; facts 83–86).
+- Stricter than the stock: a missing or failed temperature pauses charging, the guard (above 4250 mV for
   more than 10 checks) runs in every state, and a refused or failed write is a fault.
 - A "none" from the PMIC stops the current at once, even if the charger is back by the next look.
 - A phone's first charge is attended ([powerd.md](powerd.md#first-charge-on-hardware)). Facts:
@@ -1066,13 +1068,21 @@ alerts and the switch-off. See [hw/sgold-s66-charging.md](hw/sgold-s66-charging.
 
 With layer 1 running, a check's L is the lowest sample taken inside a pulse, as the camped stock's
 mostly is. After the regulator, on every phone, an in-pulse H above 4250 mV stops the duty rising,
-above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20. This came from an E71
-the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
+above 4280 lowers it by 5 a check, and above 4350 by H − 4280, at least 20; on the SGOLD2 phones the
+pulses end at 4280 and D208 takes over. This came from an E71 the PMIC switched off for overvoltage; the PMIC's own threshold isn't known. For the same reason a
 charge above 4100 mV stays pulsed on an open channel, where the stock changes to its on/off path.
 While charging, the gauge itself rises as the stock's: its plug-in value by 1 a minute up to 80, 81
 near the pulsed path's target, 100 at full (EL71 A01A7048, A01A3340, A01AB97C, A01A892C). The level
 shown rises above it by an estimate (at most 2 % a minute, 99 until "full"), which the gauge, the
 alerts and the regulation don't use. Not bench-checked. See [powerd.md](powerd.md).
+
+An end of the charge isn't taken as full until the battery says so at rest. The in-pulse limit (and,
+on a battery with a high resistance, the stock's regulator itself) ends a charge at 60 to 80 %, and
+the charge then started again once a minute; an owner's S75 showed 100 % and "Charged" for 77 minutes
+with the battery at 3.92 to 3.96 V. Now the first reading at rest decides: from 4100 mV it is full,
+below it the screen says "Charging" at the resting voltage's level through all the rounds, and the
+gauge gets that level instead of 100. The stock shows 100 there. Only the display and the gauge use
+the verdict. See [powerd.md](powerd.md), "Full, or only ended".
 
 ## D122. AAC-LC synthesis runs as DSP jobs, like MP3
 
@@ -1534,9 +1544,10 @@ Details: [stock-differences.md](stock-differences.md).
 **Decision (owner, 2026-12-26: the highest quality the phone supports):** 16 kHz, 16-bit mono everywhere. No
 SGOLD2 phone's converter was found to give more. The stock's own apps record 8 kHz AMR.
 
-- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. On SGOLD it writes AMR (D206). *Small files*, IMA
+- **Voice recorder writes PCM WAV** (32 KB a second), exactly what the converter gave. *Small files*, IMA
   ADPCM at the same 16 kHz (8 KB a second), is an option.
 - **Videos have AAC at 16 kHz, 64 kbit/s.** It costs about one picture a second at 320 × 240.
+- **SGOLD does the same** with a recorder of FW89's own in the DSP (D206).
 - **Not proven on a phone:** the emulator can't show the real converter's bandwidth. If 16 kHz gives nothing
   there, 8 kHz is still in the driver.
 
@@ -1946,12 +1957,20 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
 
-## D206. An SGOLD phone records .amr at 12.2 kbit/s, without a quality choice
+## D206. SGOLD phones record PCM through a routine of FW89's own in the DSP
 
-The DSP's recorder gives 8 kHz AMR frames, the way each of these phones' own stock records. Decoding them only to
-store a WAV would take 10 to 20 times the space of the small disk and add nothing. 12.2 kbit/s is the
-best of the DSP's eight modes and already 95 KB a minute, so *Small files* (D157) has nothing to offer
-there and is hidden. [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md)
+**Decision (owner, 2026-12-27):** the Voice recorder on SGOLD matches SGOLD2: WAV, the same quality menu (D157). AMR
+sounds too poor, and a WAV of decoded AMR would gain nothing.
+
+The DSP of these phones has only an AMR recorder, and their stocks use it. So FW89 loads 46 words into the
+DSP for the time of a recording, which copy the converter's samples out.
+
+- **At 16 kHz,** though no SGOLD stock runs its microphone faster than 8. The chip and the converter have the
+  setting; the stock uses it for playback.
+- **The stock's AMR recorder is the way back.** A tester always gets a recording, and the log says which kind.
+- The DSP's IMA ADPCM recorder isn't used: *Small files* is encoded from the same samples as on SGOLD2.
+
+Details: [hw/sgold-s66-dsp.md](hw/sgold-s66-dsp.md), "FW89's PCM recorder".
 
 ## D207. Java programs' icons are kept decoded in one file under cache/
 
@@ -1959,3 +1978,58 @@ Decoding a list's icons takes long enough that the user sees the cup change into
 icon. The time to the first frame is no reason: with the file it is a few milliseconds longer. One
 file, read once, instead of one for each program: small files cost a block each and slow the listing.
 It lies in the cache folder because it can always be made again. [java.md](java.md)
+
+## D208. SGOLD2 phones end a charge with a steady current, not with pulses
+
+**Decision (owner, 2026-12-26).** The stock pulses the PMIC's own current to the end. The pulses' peak
+stands 320 to 480 mV above the battery's resting voltage whatever the duty, so FW89's in-pulse limit
+(D121) ended charges at 60 to 80 %, and without the limit the peak would reach 4.5 to 4.7 V, where EL71s
+have switched off. So when H passes 4280 mV, the regulator says full, or a charge starts at 3900 mV or
+more, FW89 programs 400 mA without pulses and above 4200 mV goes to 300, 150 and 0: the stock's own rule
+for a USB supply. The current is never above the pulses' own, which the stock uses in the same state; its
+average is, when the stock's regulator has thinned its pulses out (full at duty 20).
+
+Nobody has measured that the PMIC keeps to a programmed current on a wall charger, so each plug-in tests
+it: L with no current, at 150 and at 400 mA. 400 are only tried if the voltage found at 150 says they stay
+below 4280 mV. If 150 mA lift the voltage by 170 mV, or 400 by next to nothing more, in up to four rounds,
+the current isn't limited, and until the next plug-in the phone charges as before this decision, with
+pulses, their in-pulse limit and the restart at 4000 mV: no better, but no worse either. Only the charge
+that found it ends instead if the pulses' peak would pass 4350 mV by the lift found. The test compares
+currents of the same charger, not the steady lift with the pulses': a weak charger gives the same current
+in both and would fail that.
+
+After a charge shorter than 5 minutes whose battery is below the restart level within 30 minutes, the next
+start waits for 80 mV less than 4000, so the steady path has no round a minute. Not after "not limited":
+in a 6-hour model the hold-off left such a phone 5 to 30 points of charge below what it reached before. In
+a model of two batteries the charge ends at 4.12 to 4.14 V at rest. Not bench-checked. The SGOLD phones
+keep their regulator. See [powerd.md](powerd.md), "The steady path".
+
+## D209. Without a cell the phone searches every 30 s, however long there is none
+
+It is the stock's pause. The 20 s FW89 had before came from the stock's other case: cells in reach, but no
+network to register on. The stock doesn't lengthen the pause with time either, so a phone that comes back
+into coverage finds it within a pause and a search. Its 10 s belong to a "fast search" setting of the
+user's, which is off as delivered and which FW89 doesn't have: it would cost a third of the sleep to find a
+cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#without-a-cell)
+
+## D210. The S75's camera chip makes the full-size JPEGs, and a photo that fails its check twice is an error
+
+As on the stock: reading a 1280 × 1024 picture out of the chip and encoding it here takes seconds. BMP,
+smaller sizes and zoomed photos are still read out. Each photo is checked to be new and whole and is taken
+once more if not. After that the user is told, because a wrong picture saved without a word is worse than
+none. [camera.md](camera.md)
+
+## D211. The idle screen's softkeys are targets like the menu's places
+
+They are stored with the menu, as places 12 and 13, and have the same picker. Speed dial, the softkeys and
+the main menu are set together in Settings, Shortcuts (D171). [ui/README.md](ui/README.md#shortcuts)
+
+## D212. The SGOLD phones' start sector is a piece of its own that no build changes
+
+Their calibration and partition tables lie between the sector the bootcore starts and the 5.75 MiB the
+firmware needs, and no other place on all 16 phones holds it in one run. A packed image that fits
+below the gap was tried on paper and dropped: it leaves no room for telephony. With all that changes in the body, a version
+is one file, an update no longer erases the sector that holds the cable's way in, and a cut write
+ends in a phone that switches off instead of one that runs half a firmware. The price is a contract
+between two pieces of different age, so it is small, has numbers on both sides, and the Start's hash is
+committed: changing it means every phone has to be written once more. [sgold-start.md](sgold-start.md)

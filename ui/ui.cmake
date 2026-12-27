@@ -60,6 +60,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/screenshot.c
 	${FW89_UI_DIR}/appmgr/target.c
 	${FW89_UI_DIR}/sdk/speed.c
+	${FW89_UI_DIR}/sdk/sim_info.c
 	${FW89_UI_DIR}/sdk/menu_store.c
 	${FW89_UI_DIR}/sdk/target_file.c
 	${FW89_UI_DIR}/sdk/sounds.c
@@ -193,7 +194,8 @@ function(fw89_ui_generate dir board)
 			COMMENT "UI fonts (${density})" VERBATIM)
 	endif()
 	# SGOLD phones have no GSM, and the S66's image has no room for the texts of screens it lacks.
-	set(no_strings)
+	# Only they have a Start piece (doc/sgold-start.md).
+	set(no_strings --without start)
 	if(FW89_SGOLD_FULL)
 		set(no_strings --without calls,phone)
 	endif()

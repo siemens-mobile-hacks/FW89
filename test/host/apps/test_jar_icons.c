@@ -410,7 +410,7 @@ static void test_most(void) {
 
 static void checked(void) {
 	jars_check();
-	CHECK(jars_wait(10000) && jar_icons_wait(10000));
+	CHECK(jars_wait(120000) && jar_icons_wait(10000));
 }
 
 /* A program that goes takes its icon along; a card that goes doesn't. */

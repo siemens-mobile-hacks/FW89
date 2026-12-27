@@ -81,9 +81,11 @@ bits of SUPPLY_ENABLE_2 change, so the SIM's supply isn't touched.
 
 ## The disks
 
-A PC sees one removable disk for the card slot (phones with a slot; an empty slot reports no medium)
-and one for each mounted sieffs volume: data, and cache and config where present. All are writable
-unless there is a logged reason.
+A PC sees one removable disk for each mounted sieffs volume (data, and cache and config where present)
+and then one for the card slot (phones with a slot; an empty slot reports no medium). Their numbers (SCSI
+LUNs) follow the [order of the drives](ui/README.md#drives), so data is disk 0 and the card the last one;
+Windows gives drive letters and Linux names in that order. Nothing in FW89 or its tools keeps a disk's
+number. All are writable unless there is a logged reason.
 
 **The card** is unmounted and handed over as raw sectors. `STORAGED_EVT_LEAVING` first tells everyone
 to let go of it: mediad ends its scan and stops a song from the card where it is, playing or paused,

@@ -459,10 +459,10 @@ uint32_t ui_ring_tick(void) {
 	}
 	if (ring.vibrate) {
 		if ((int32_t)(ui_ms() - ring.vibrate_ms) >= 0) {
-			vibrate(1000);
+			vibrate(500);
 			if (ring.refused && !sound_use(-1))
 				ring.vibrate = ring.vibrates;
-			ring.vibrate_ms = ui_ms() + 2500;
+			ring.vibrate_ms = ui_ms() + 1900;
 		}
 		next = ui_tick_min(next, ring.vibrate_ms - ui_ms());
 	}

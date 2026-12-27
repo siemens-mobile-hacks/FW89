@@ -15,8 +15,8 @@ service request 5 (VIC 94) as an FIQ ([interrupts.md](interrupts.md), "FIQ in FW
 **The tick assumes no GPTU0 clock** (fact 11): FW89 measures GPTU0 against STM at start, and NuttX's
 time follows STM, any number of ticks per interrupt. On an EL71 the hardware reload period was a
 quarter of what 26 MHz gives, although the emulator and the stock's own GPTU1 constants say 26 MHz
-(fact 9). Why is open: either GPTU0 counts 104 MHz there, or the 32-bit reload restores only 16
-bits. STM itself is right on hardware (fact 10), and so are hal_udelay(), hal_time_us() and the PMIC
+(fact 9). The overflow event most likely comes at every overflow of the low 16 bits (fact 14).
+STM itself is right on hardware (fact 10), and so are hal_udelay(), hal_time_us() and the PMIC
 watchdog, which all count STM.
 
 **Out of reset the STM counts 26 MHz undivided** (STM_CLC = 0x00010100, RMC 1), until `hal_stm_init()`
@@ -40,6 +40,7 @@ time since the reset. After a RAM boot the divisor is set already and nothing is
 | 11 | **FW89's tick:** at start GPTU0 T2 counts freely for 2,000 µs of STM, the reload is taken from that measurement (plausible: 1–208 MHz, else CONFIG_PMB887X_GPTU_HZ with an error line), and the handler calls the scheduler once per 10 ms of STM that has passed, whatever the interrupt period. It logs `tick: GPTU0 <hz> Hz against the STM` at start and `tick: 100 ticks in <n> GPTU0 interrupts` at 1 s, while the boot still prints (a later line would be unrequested console output). On hardware these tell fact 9's two explanations apart: 104,000,000 Hz with about 100 interrupts means the 104 MHz clock; 26,000,000 Hz with about 410 interrupts means the 16-bit reload. Emulator: 26,000,500 Hz and 100 interrupts on both phones, and `fw89 time` advances with the RTC (`test/emu/ramboot_test.py`). | el71, s75 | `os/nuttx/arch/pmb887x/pmb887x_timer.c`, `tick_math.h`; `test/host/arch/test_tick.c` (both explanations simulated) | verified (emulator, host) |
 | 12 | **The stock configures GPTU0 once and leaves it disabled, until the EL71's camera flash (fact 6),** with its settings in place: at 0.136 s (EL71 PC A04D77D0–A04D7840) CLC = 0x136, T2CON = 0x01048104, T2AIS = 0x60 (T2A start from input 6), T2BIS = T2ES = T2RCCON = 0, OSEL = 0x05000004, OUT cleared, every SRC 0, SRSEL = 0x70, then CLC = 0x135 (DISR). At the memory-card hand-over (EL71, 7.2 s) GPTU0 reads CLC 0x137, T2CON 0x11049104, T2AIS 0x60, OSEL 0x05000004, SRSEL 0x70; after a cable RAM boot everything but CLC (3) is 0. FW89's tick start clears T2AIS, T2BIS and T2ES as well as T2CON and T2RCCON (sequence step 2). | el71 | card boot with `--trace-io GPTU0` (FW89-hw EL71 card-boot `.vkp` and patch 10541 on EL71v45, halting payload; 2026-12-11); register dump at 0xB0000100, card boot against boot.sh | verified (emulator) |
 | 13 | FW89 waits for the STM's first step at most 1,000,000 reads of STM_TIM0. If it doesn't step, the tick start logs `tick: the STM doesn't count (STM_CLC …, CGU_CON1 …)` and goes on with CONFIG_PMB887X_GPTU_HZ, instead of hanging silently between the banner and the `tick:` line. | el71, s75 | `pmb887x_timer.c` (`measure_gptu_hz`) | design |
+| 14 | **OUV_T2A comes at every overflow of the low 16 bits, also with T2 as one 32-bit timer; the reload comes at the 32-bit overflow.** On hardware, with the counter at 26 MHz: a reload of 260,000 counts (the system tick) gives 400–401 interrupts in 1 s where 100 are due, one of 120,000 (the charging tick on GPTU1) exactly twice as many as due. From 2³² − 260,000 the low half overflows 4 times on the way to the 32-bit overflow, from 2³² − 120,000 twice (after 54,464 and 65,536 counts: 2.09 and 2.52 ms). GPTU0 at 104 MHz is ruled out (measured 26 MHz), and so is a reload of only 16 bits as the cause here (it would give 410 and 2.20). Some logs show 407–408 for the system tick; why is open. The system tick doesn't mind (fact 11), the charging tick does ([charging.md](charging.md) fact 82). OUV_T2B should be the 32-bit overflow; not tried on hardware. | el71, s75 (s68 for the system tick) | `tick:` lines of the hardware logs since 2026-12-06; [charging.md](charging.md) fact 82 | hardware (the rates); the mechanism: inference |
 
 ## Sequence
 
@@ -59,6 +60,5 @@ Tick start (`os/nuttx/arch/pmb887x/pmb887x_timer.c`):
 
 - Whether STM can be read without the CAP latch on hardware the way fact 3 does: the emulator
   and the bsp's test agree, no hardware read yet.
-- Fact 9's cause: GPTU0 at 104 MHz, or a 16-bit reload. The two `tick:` lines of a
-  hardware log answer it (fact 11). If it is the clock, which CGU output GPTU0 really follows at
-  AHB = 104 MHz while the stock's GPTU1 constants assume 26 MHz.
+- Whether OUV_T2B comes once a period on hardware (fact 14), and why some logs count 407–408
+  interrupts instead of 400.

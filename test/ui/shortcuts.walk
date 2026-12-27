@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: MIT
+#
+# Settings → Shortcuts and the idle screen's softkeys (doc/ui/README.md, "Shortcuts"). Host only
+# (ctest ui.shortcuts.<board>; shots goldens/<board>/shortcuts-NAME.png); the emulator's test is
+# test/emu/menu_test.py.
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=4 registration=registered operator=Beeline
+ui model reset
+key end
+expect home
+shot idle-default
+
+key center
+key hash
+key 6
+expect shortcuts/shortcuts
+shot list
+key 3
+expect shortcuts/layout
+shot menu
+key soft_right
+key 2
+expect shortcuts/idle
+shot idle-page
+
+# An installed app on the left by Centre, a page of Settings on the right by Options.
+key center
+expect shortcuts/target
+shot kinds
+key 1
+expect shortcuts/targets
+type 789
+key center
+expect shortcuts/idle
+key down
+key soft_left
+expect shortcuts/idle+sheet
+shot options
+key center
+expect shortcuts/target
+key 2
+expect shortcuts/targets
+type 378                     # Equalizer
+key center
+expect shortcuts/idle
+shot idle-page-set
+key soft_right
+expect shortcuts/shortcuts
+key soft_right
+expect settings/settings
+shot settings-row
+key end
+expect home
+shot idle-set                # a long name ends in dots, clear of the icon
+key soft_left
+expect model/probe
+key soft_right
+expect home
+key soft_right
+expect settings/equalizer
+key soft_right
+expect home
+
+# A Java program, then everything after a restart.
+ui app-open model             # running, so that "listed" leaves the list in front
+ui app-open shortcuts idle
+key center
+key 1
+until model listed Duel
+type 383
+key center
+expect shortcuts/idle
+ui model restart
+key end
+expect home
+shot idle-java
+key soft_left
+expect j2me/duel
+key soft_right
+key soft_right
+expect home
+
+# The keypad lock, a missed call and a call take the softkeys as before.
+key hash:long
+expect home+toast
+shot locked
+key soft_left
+expect home+lock
+key hash:long
+expect home+toast
+
+# What is gone says why, and is dimmed in Settings; it comes back by itself.
+ui app-open model
+ui model duel off
+key end
+key soft_left
+expect home+error
+shot missing-java
+key center
+ui app-open shortcuts idle
+shot idle-page-missing
+key end
+ui model duel on
+key soft_left
+expect j2me/duel
+key soft_right
+key soft_right
+expect home
+ui app-open model
+ui model place 13 app:puzzle
+ui model puzzle off
+key end
+key soft_right
+expect home+error
+shot missing-app
+key center
+ui model puzzle on
+
+# An empty softkey does nothing.
+ui app-open shortcuts idle
+key soft_left
+key down
+key center
+expect shortcuts/idle
+shot idle-page-empty
+key end
+expect home
+shot idle-empty
+key soft_left
+expect home
+
+# Reset is the softkeys' alone; Reset menu leaves them.
+ui model place 8 app:alarm
+ui app-open shortcuts idle
+key soft_left
+key down
+key center
+expect shortcuts/idle+dialog
+shot reset
+key soft_left
+expect shortcuts/idle
+shot idle-page-reset
+key end
+shot idle-reset
+key center
+key 9
+expect alarm/alarm
+key soft_right
+key end
+ui model place 12 app:alarm
+key center
+key soft_left
+key up
+key center
+expect menu+dialog
+key soft_left
+key end
+expect home
+key soft_left
+expect alarm/alarm
+key soft_right
+key end
+
+# What was stored before Shortcuts: Speed dial as an app, Main menu as a page of Display.
+ui app-open model
+ui model place 12 app:speeddial
+ui model place 13 set:display/menu
+texts off                     # long names end in dots on the softkeys
+key end
+shot idle-old-names
+key soft_left
+expect shortcuts/speed
+key soft_right
+expect home
+key soft_right
+expect shortcuts/layout
+key soft_right
+expect home
+
+# Reset settings.
+ui sys reset
+texts on
+expect home
+shot idle-sys-reset
+
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-08 lang=ru theme=light
+shot idle-ru
+ui app-open shortcuts
+expect shortcuts/shortcuts
+shot list-ru
+key 2
+shot idle-page-ru
+key soft_left
+key down
+key down
+shot options-ru
+key center
+expect shortcuts/idle+dialog
+shot reset-ru
+key soft_right
+texts off
+ui app-open model
+ui model place 12 set:shortcuts
+ui model place 13 set:display/backlight
+key end
+expect home
+shot idle-long-ru

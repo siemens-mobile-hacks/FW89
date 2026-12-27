@@ -217,6 +217,15 @@ target_compile_options(test_files_drives PRIVATE -g -O1 -Wall -Wextra -Werror ${
 target_link_options(test_files_drives PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.files_drives COMMAND test_files_drives)
 
+# Their order (apps/files/files.c, included; without what the test doesn't call).
+add_executable(test_files_order test_files_order.c)
+set_target_properties(test_files_order PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_files_order PRIVATE "${FW89_ROOT}/apps/files" "${FW89_ROOT}/sdk/include")
+target_compile_definitions(test_files_order PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_files_order PRIVATE -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
+target_link_options(test_files_order PRIVATE -Wl,--gc-sections)
+add_test(NAME apps.files_order COMMAND test_files_order)
+
 # A crash's text made dense for the screen (apps/developer/dense.c).
 add_executable(test_dense test_dense.c "${FW89_ROOT}/apps/developer/dense.c")
 set_target_properties(test_dense PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -224,6 +233,14 @@ target_include_directories(test_dense PRIVATE "${FW89_ROOT}/apps/developer")
 target_compile_options(test_dense PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
 target_link_options(test_dense PRIVATE ${APPS_SANITIZE})
 add_test(NAME apps.dense COMMAND test_dense)
+
+# The SIM card's bytes in words (apps/developer/sim_decode.c).
+add_executable(test_sim_decode test_sim_decode.c "${FW89_ROOT}/apps/developer/sim_decode.c")
+set_target_properties(test_sim_decode PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sim_decode PRIVATE "${FW89_ROOT}/apps/developer" "${FW89_ROOT}/sdk/include")
+target_compile_options(test_sim_decode PRIVATE -g -O1 -Wall -Wextra -Werror ${APPS_SANITIZE})
+target_link_options(test_sim_decode PRIVATE ${APPS_SANITIZE})
+add_test(NAME apps.sim_decode COMMAND test_sim_decode)
 
 # The Camera app's recording states (apps/camera/camera.c, included), the SDK replaced.
 add_executable(test_camera_app test_camera_app.c)

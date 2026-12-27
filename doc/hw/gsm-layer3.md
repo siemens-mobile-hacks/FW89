@@ -94,7 +94,9 @@ values are in the table A1000888.
 | Subject | What the stock does | Addresses |
 |---|---|---|
 | Bands searched | GSM 850, 900, 1800 and 1900, limited to those that the phone's band mask allows | A0FED0BC, A0CE5584, A0E3B938 |
-| Search without a result | a pause of **20 s**, or **60 s** with the power-save search setting, before the next one | A0DA769C, A0D444AE, A0D4435C, A0D443AA |
+| No cell found | a pause of **30 s**, or **10 s** with the fast search on, before the next search (message 9 arms timer 0x22 with the byte A8EFA814). It stays the same however long there is no cell, with a SIM, without one and while the SIM waits for its PIN ([clocks.md](clocks.md) fact 52) | A0E3949E, A0D443FA, A0D4435C |
+| Cells found, but no network to register on | a pause of **60 s**, or **20 s** with the fast search on (timer 0x1F, the byte A8EFA815) | A0DA769C, A0E3244A, A0D444AE |
+| Fast search | a setting of the user's: bit 1 of the network byte in EEPROM block 5070 set means off (`EE_IsPowerSaveNetworkSearch`). Off in the EL71 and the S75 dumps used here (A8EFA814 = 1E 3C in the running EL71) | A0940C6C, A0935F86, A0D443AA |
 | Lists of refused areas | both cleared every **43200 s** (12 h), counted from the start or the SIM's removal | A0D4345A, A0D434B0 |
 | Known channels | the channel list of the present network is written to EEPROM block 0x13A2 (0x98 bytes) at radio off, and the next start looks there first | A0E3A59C, A0E3B014, A0E3B0C8 |
 | Search for a better network | automatic selection only; first after **120 s**, then every *n* × 6 minutes with *n* from the SIM. Above 80 *n* becomes 10; 0 means never | A0DA7C6A, A0CE934C, A0E398E6 |
