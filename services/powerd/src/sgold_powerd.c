@@ -33,6 +33,7 @@
 #include "io.h"
 #include "panel_rest.h"
 #include "power_settings.h"
+#include "power_use.h"
 #include "sgold_charge.h"
 #include "sgold_gauge.h"
 #include "sgold_low.h"
@@ -75,6 +76,28 @@ static int read_battery(struct power_battery *bat) {
 	*bat = (struct power_battery){.mv = fakes.mv};
 	return 0;
 }
+
+#ifdef CPU_SCCU_SLEEP
+static void say(const char *line) {
+	printf("powerd: %s\n", line);
+	fflush(stdout);
+}
+
+/* The first temperature lets the phone sleep without a network (platform/cpu.h). */
+static void sleep_follows(uint32_t now) {
+	struct power_temperature t;
+
+	cpu_sleep_temperature(power_temperature_read(&t) == 0 ? t.dk : 0);
+	power_use(&(struct power_use_now){.dark = pol.screen == POWERD_SCREEN_OFF,
+	                  .supplied = status.battery.charger != POWER_CHARGER_NONE,
+	                  .percent = status.battery.percent},
+	        now, say);
+}
+#else
+static void sleep_follows(uint32_t now) {
+	(void)now;
+}
+#endif
 
 static struct charge_display disp;
 static int plug_pct = -1; /* the level when the supply came, held while it charges */
@@ -489,6 +512,7 @@ static void *monitor(void *arg) {
 			if (ret == 0 && light_follows(status.battery.mv) && pol.screen != POWERD_SCREEN_OFF)
 				backlight(true, now);
 			apply(act, now);
+			sleep_follows(now);
 		}
 		apply(policy_tick(&pol, now), now);
 		uint32_t wait = battery ? SAMPLE_MS - (now - last) : SAMPLE_MS;

@@ -96,16 +96,24 @@ __attribute__((format(printf, 1, 2))) static void sd_warn(const char *fmt, ...) 
 }
 
 #ifdef FW89_SGOLD_FULL
+static volatile bool bus_in_use;
+
 /* The bridge has no clock of the bus to stop. */
 static void bus_init(void) {
 }
 
 static void bus_take(void) {
 	hal_mutex_lock(&lock);
+	bus_in_use = true;
 }
 
 static void bus_give(void) {
+	bus_in_use = false;
 	hal_mutex_unlock(&lock);
+}
+
+bool sd_busy(void) {
+	return bus_in_use;
 }
 #else
 /* The controller's clocks stop IDLE_MS after the last operation. The stock stops them after each

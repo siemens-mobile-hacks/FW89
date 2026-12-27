@@ -19,6 +19,13 @@
 #include <platform/accessory.h>
 #include <platform/console.h>
 #include <platform/sleep_time.h>
+#ifdef FW89_SGOLD_FULL
+#define SLEEP_GUARD 1 /* enum cpu_sleep_stop */
+#include <hal/sgold.h>
+#include <platform/pmic.h>
+#include <platform/rtc.h>
+#include <platform/sd.h>
+#endif
 #endif
 
 #include "cpu_policy.h"
@@ -133,9 +140,99 @@ void cpu_sleep_stats(struct cpu_sleep_stats *out) {
 }
 
 static void sleep_stats_reset(void) {
-	uint8_t vetoes = g_sleep.stats.vetoes;
+	uint8_t vetoes = g_sleep.stats.vetoes, stop = g_sleep.stats.stop;
 
-	g_sleep.stats = (struct cpu_sleep_stats){.vetoes = vetoes};
+	g_sleep.stats = (struct cpu_sleep_stats){.vetoes = vetoes, .stop = stop};
+}
+
+const char *cpu_sleep_busy_name(enum cpu_sleep_busy busy) {
+	static const char *const names[CPU_SLEEP_BUSY_COUNT] = {
+	        "dsp", "charge", "208mhz", "flash", "card", "motor", "keys"};
+
+	return busy < CPU_SLEEP_BUSY_COUNT ? names[busy] : "?";
+}
+
+const char *cpu_sleep_order(void) {
+	return hal_sccu_routine();
+}
+
+#ifdef SLEEP_GUARD
+_Static_assert(HAL_SCCU_BUSY_DSP == 1u << CPU_SLEEP_BUSY_DSP && HAL_SCCU_BUSY_CHARGE == 1u << CPU_SLEEP_BUSY_CHARGE &&
+                       HAL_SCCU_BUSY_FAST == 1u << CPU_SLEEP_BUSY_FAST,
+        "hal/sccu.h's bits");
+
+static bool busy(void) {
+	uint32_t b = hal_sccu_busy();
+
+	b |= (hal_cfi_busy() ? 1u << CPU_SLEEP_BUSY_FLASH : 0) | (sd_busy() ? 1u << CPU_SLEEP_BUSY_CARD : 0) |
+	     (hal_sgold_motor_on() ? 1u << CPU_SLEEP_BUSY_MOTOR : 0) |
+	     (hal_sgold_keypad_lit() ? 1u << CPU_SLEEP_BUSY_KEYS : 0);
+	for (unsigned int i = 0; i < CPU_SLEEP_BUSY_COUNT; i++)
+		g_sleep.stats.short_busy[i] += b >> i & 1u;
+	return b != 0;
+}
+
+/* Awake for the way in, the pre-wake-up's two frames and the rest of the frame a key cut into. */
+#define AWAKE_MAX_US 30000u
+
+/* The part of the sleep that the CPU was awake, whether the STM stops with the oscillator or not
+   (clocks.md fact 44). */
+static uint32_t awake_us(const struct hal_sccu_sleep *r) {
+	uint32_t apart = r->real_us > r->stm_us ? r->real_us - r->stm_us : r->stm_us - r->real_us;
+
+	return apart < r->stm_us ? apart : r->stm_us;
+}
+
+/* frames: what the sleep was asked for, its consumed frame included. After the OS's time is right again. */
+static void judge(const struct hal_sccu_sleep *r, uint32_t frames, uint32_t number) {
+	const uint32_t awake = awake_us(r);
+
+	if (awake > g_sleep.stats.worst_awake_us)
+		g_sleep.stats.worst_awake_us = awake;
+	if (number == 1)
+		hal_log(HAL_LOG_INFO, "sleep: first deep sleep, order %s, %lu of %lu frames, awake %lu us",
+		        hal_sccu_routine(), (unsigned long)r->frames, (unsigned long)frames, (unsigned long)awake);
+	const bool late = awake > AWAKE_MAX_US || r->frames > frames + 1u;
+	if (r->end != HAL_SCCU_ABANDONED && !late)
+		return;
+	if (late) {
+		g_sleep.stats.late++;
+		g_sleep.stats.stop = CPU_SLEEP_STOP_LATE;
+	}
+	hal_log(HAL_LOG_ERR, "sleep: order %s, deep sleep %lu went wrong: %s, %lu of %lu frames, awake %lu us%s",
+	        hal_sccu_routine(), (unsigned long)number,
+	        r->end == HAL_SCCU_ABANDONED ? "the CPU's clock did not stop" : "it woke late",
+	        (unsigned long)r->frames, (unsigned long)frames, (unsigned long)awake,
+	        late ? ", no more until the next start" : "");
+}
+
+/* The last run ended in a sleep, and the PMIC's watchdog ended it: not a battery taken out meanwhile. */
+static bool hung_before(void) {
+	const uint32_t mark = rtc_last_mark(), was = mark >> 21 & 7u;
+	const struct pmic_boot *b = pmic_boot_info();
+
+	if (mark >> 24 != HAL_RTC_MARK_ID || (was != HAL_RTC_MARK_ASLEEP && was != HAL_RTC_MARK_ASLEEP_OFF))
+		return false;
+	if (mark >> HAL_RTC_MARK_STEP_SHIFT & 0xFu)
+		return true;
+	return b->turnoff_read && (pmic_turnoff_decode(b->turnoff) == PMIC_TURNOFF_WATCHDOG_MIN ||
+	                                  pmic_turnoff_decode(b->turnoff) == PMIC_TURNOFF_WATCHDOG_MAX);
+}
+#endif
+
+static bool sleep_set_up(void) {
+#ifdef SLEEP_GUARD
+	if (hung_before())
+		g_sleep.stats.stop = CPU_SLEEP_STOP_HUNG;
+	else if (!hal_sccu_init())
+		g_sleep.stats.stop = CPU_SLEEP_STOP_ROUTINE;
+	if (g_sleep.stats.stop)
+		hal_log(HAL_LOG_ERR, "sleep: order %s, no deep sleep until the next start: %s", hal_sccu_routine(),
+		        g_sleep.stats.stop == CPU_SLEEP_STOP_HUNG ? "the last one did not end" : "no routine in the ITCM");
+	return !g_sleep.stats.stop;
+#else
+	return hal_sccu_init();
+#endif
 }
 
 /* The frames a time leaves: the wait for the frame interrupt (up to one) and the rounding of the
@@ -200,7 +297,7 @@ static void count_os_limit(void) {
 static bool sleep_idle(void) {
 	bool off = !g_sleep.radio && g_sleep.power_ready;
 	if ((g_sleep.stats.vetoes & ((1u << CPU_SLEEP_VETO_USER) | (1u << CPU_SLEEP_VETO_USB))) ||
-	        !g_policy.on) {
+	        !g_policy.on || g_sleep.stats.stop) {
 		timer_stop();
 		return false;
 	}
@@ -216,6 +313,12 @@ static bool sleep_idle(void) {
 		return false;
 	}
 	g_sleep.stats.vetoes &= ~(1u << CPU_SLEEP_VETO_CABLE);
+#ifdef SLEEP_GUARD
+	if (busy()) {
+		timer_stop();
+		return false;
+	}
+#endif
 	/* The sleep stops the UART's clock: it would cut a character being sent and lose the next. */
 	if (platform_console_busy()) {
 		g_sleep.stats.short_uart++;
@@ -224,8 +327,9 @@ static bool sleep_idle(void) {
 	if (off && !timer_start())
 		return false;
 	if (!g_sleep.set_up) {
-		hal_sccu_init();
 		g_sleep.set_up = true;
+		if (!sleep_set_up())
+			return false;
 	}
 	if (!ref_ready())
 		return false;
@@ -285,6 +389,10 @@ static bool sleep_idle(void) {
 			g_sleep.stats.abandoned++;
 	}
 	hal_os_sleep_exit();
+#ifdef SLEEP_GUARD
+	if (r.end != HAL_SCCU_NOT_ALIGNED && r.end != HAL_SCCU_DMA)
+		judge(&r, n, number);
+#endif
 	return true;
 }
 #endif

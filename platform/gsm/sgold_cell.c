@@ -717,6 +717,7 @@ int sgold_cell_scan(void) {
 		return ret;
 	memset(&l1, 0, sizeof(l1));
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_104M);
+	cpu_sleep_radio(true);
 	log_straps();
 	ret = gsm_setup();
 	if (ret == 0)
@@ -767,6 +768,7 @@ stop:
 	radio_off();
 out:
 	dsp_power_release();
+	cpu_sleep_radio(false);
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_6M5);
 	printf("cell: end\n");
 	fflush(stdout);

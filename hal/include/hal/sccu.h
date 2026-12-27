@@ -2,21 +2,40 @@
 /*
  * The SCCU's sleep (doc/hw/clocks.md "SCCU sleep", facts 27-45; D86): the oscillator and the PLL
  * off, the CPU stopped and the GSM timer frozen, the SCCU counting TDMA frames on the 32 kHz
- * crystal. The stock's sequence step for step.
+ * crystal. The stock's sequence step for step; on the SGOLD the phone's own (doc/hw/sgold-sleep.md).
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The stock's limits (fact 29): no sleep below 8 frames, none above 0x21D. */
+/* The stock's limits (fact 29): no sleep below 8 frames, none above 0x21D. The SGOLD's asks for 16 with
+   the one that hal_sccu_sleep() consumes (sgold-sleep.md fact 3). */
+#ifdef FW89_SGOLD_FULL
+#define HAL_SCCU_MIN_FRAMES 15u
+#else
 #define HAL_SCCU_MIN_FRAMES 8u
+#endif
 #define HAL_SCCU_MAX_FRAMES 0x21Du
 /* One TDMA frame: 120/26 ms. */
 #define HAL_SCCU_FRAME_NS 4615385u
 
-/* The stock's one-time set-up (fact 34), per phone. Once, before the first sleep. */
-void hal_sccu_init(void);
+/* The stock's one-time set-up (fact 34), per phone. Once, before the first sleep. False: no sleep on
+   this phone, the SGOLD's routine doesn't read back from the ITCM. */
+bool hal_sccu_init(void);
+/* The SGOLD's routine for this phone: its order "A", "B" or "C", "B2" and "C2" the variant that the RF
+   strap selects (sgold-sleep.md fact 6). "-" on the SGOLD2. */
+const char *hal_sccu_routine(void);
+/*
+ * SGOLD: what runs on a clock that the sleep would stop (sgold-sleep.md fact 4), read from the registers:
+ * no sleep while any bit is set. The SGOLD2's users hold cpu_request()s and OS timers instead.
+ */
+#define HAL_SCCU_BUSY_DSP    (1u << 0) /* its clock is on: sound, the microphone, layer 1 */
+#define HAL_SCCU_BUSY_CHARGE (1u << 1) /* GPTU1 runs: the charging tick */
+#define HAL_SCCU_BUSY_FAST   (1u << 2) /* 208 MHz: the AHB isn't on the PLL's own output */
+#ifdef FW89_SGOLD_FULL
+uint32_t hal_sccu_busy(void);
+#endif
 /* Logs and counts a loss of the PLL's lock from now on. Once, at the start: it needs no hal_sccu_init(). */
 void hal_sccu_lock_watch(void);
 /* How often the PLL lost its lock since then (the log has the first four). */

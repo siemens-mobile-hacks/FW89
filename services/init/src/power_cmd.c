@@ -59,6 +59,7 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+#include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
 #include <platform/logs.h>
@@ -80,6 +81,31 @@ static const char *charger_name(enum pmic_charger c) {
 		default:
 			return "unknown";
 	}
+}
+
+/* What the phone's deep sleep did since the start: one line that settles whether it works on a phone. */
+static void sleep_info(void) {
+#ifdef CPU_SCCU_SLEEP
+	static const char *const stops[] = {"no", "woke late", "last run hung", "no routine"};
+	struct cpu_sleep_stats s;
+	struct timespec up;
+
+	cpu_sleep_stats(&s);
+	clock_gettime(CLOCK_MONOTONIC, &up);
+	printf("power-info: sleep order=%s sleeps=%lu early=%lu frames=%lu longest=%lu slept=%lu ms of %lu "
+	       "failed=%lu late=%lu worst=%lu us stopped=%s\n",
+	        cpu_sleep_order(), (unsigned long)s.sleeps, (unsigned long)s.early, (unsigned long)s.frames,
+	        (unsigned long)s.longest, (unsigned long)(s.slept_us / 1000u),
+	        (unsigned long)(up.tv_sec * 1000 + up.tv_nsec / 1000000),
+	        (unsigned long)s.abandoned, (unsigned long)s.late, (unsigned long)s.worst_awake_us,
+	        s.stop < sizeof(stops) / sizeof(stops[0]) ? stops[s.stop] : "?");
+	printf("power-info: awake for");
+	for (unsigned int i = 0; i < CPU_SLEEP_BUSY_COUNT; i++)
+		printf(" %s=%lu", cpu_sleep_busy_name((enum cpu_sleep_busy)i), (unsigned long)s.short_busy[i]);
+	printf(" os=%lu wdt=%lu uart=%lu bt=%lu dma=%lu missed=%lu veto=%x\n", (unsigned long)s.short_os,
+	        (unsigned long)s.short_wdt, (unsigned long)s.short_uart, (unsigned long)s.short_bt,
+	        (unsigned long)s.dma, (unsigned long)s.missed, s.vetoes);
+#endif
 }
 
 int power_info_cmd(int argc, char *argv[]) {
@@ -127,6 +153,7 @@ int power_info_cmd(int argc, char *argv[]) {
 	rtc_read(&seconds);
 	printf("power-info: rtc state=%s seconds=%lu\n", rtc_state_name(rtc_state()),
 	        (unsigned long)seconds);
+	sleep_info();
 	return ret;
 }
 
