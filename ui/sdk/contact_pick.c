@@ -58,6 +58,18 @@ static void row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->flags = FW89_ROW_DATA;
 }
 
+/* The digits typed; of more than fit beside the title, the last ones. */
+static const char *pill(const struct pick *p, const char *title) {
+	static char text[QUERY_MAX + 4];
+	const char *q = p->query;
+	int room = fw89_ui_size(FW89_SIZE_SCREEN_W) - 5 * fw89_ui_size(FW89_SIZE_PAD) -
+	           fw89_text_width(FW89_TEXT_TITLE, title, strlen(title));
+	snprintf(text, sizeof(text), "%s", q);
+	while (q[0] && q[1] && fw89_text_width(FW89_TEXT_CAPTION_STRONG, text, strlen(text)) > room)
+		snprintf(text, sizeof(text), "...%s", ++q);
+	return q[0] ? text : NULL;
+}
+
 static void build(fw89_screen *s) {
 	struct pick *p = pick_of(s);
 	unsigned focus = p->top ? 0 : fw89_list_focus(s);
@@ -70,8 +82,9 @@ static void build(fw89_screen *s) {
 				focus = i;
 	}
 	p->top = false;
-	fw89_title(s, p->title[0] ? p->title : fw89_tr("contacts.name"));
-	fw89_title_pill(s, p->query[0] ? p->query : NULL);
+	const char *title = p->title[0] ? p->title : fw89_tr("contacts.name");
+	fw89_title(s, title);
+	fw89_title_pill(s, pill(p, title));
 	const char *left = p->def.options ? fw89_tr("ui.options") : NULL;
 	const char *right =
 	        fw89_tr(p->query[0] ? "ui.clear" : p->def.options ? "ui.back" : "ui.cancel");

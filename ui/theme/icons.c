@@ -52,10 +52,15 @@ struct image {
 	uint8_t px[];
 };
 
-static struct {
-	char id[FW89_ICON_PACK_ID_MAX]; /* "" for FW89's icons */
+/* A pack and those it falls back on. */
+struct chain {
 	struct ui_pack *packs[PACKS_MAX];
 	unsigned n;
+};
+
+static struct {
+	char id[FW89_ICON_PACK_ID_MAX]; /* "" for FW89's icons */
+	struct chain c;
 } G[FW89_ICON_GROUPS];
 
 static struct image *images;
@@ -73,6 +78,7 @@ struct listed {
 static struct listed *list; /* the image's first, each part sorted by id */
 static unsigned nlist, ninstalled;
 static bool listed;
+static unsigned list_serial; /* changes with the installed packs */
 
 /* --- Installed packs ------------------------------------------------------------------------ */
 
@@ -118,6 +124,11 @@ static int open_pack(const char *id, struct ui_pack **out) {
 static int compare_listed(const void *a, const void *b) {
 	const struct listed *x = a, *y = b;
 	return x->rom != y->rom ? y->rom - x->rom : strcmp(x->id, y->id);
+}
+
+static void relist(void) {
+	listed = false;
+	list_serial++;
 }
 
 static void refresh(void) {
@@ -277,9 +288,9 @@ static struct image *hold(const struct ui_pack *p, const struct ui_pack_item *it
 
 /* --- The choice ----------------------------------------------------------------------------- */
 
-static void unload(enum fw89_icon_group group) {
-	for (unsigned i = 0; i < G[group].n; i++) {
-		struct ui_pack *p = G[group].packs[i];
+static void unload(struct chain *c) {
+	for (unsigned i = 0; i < c->n; i++) {
+		struct ui_pack *p = c->packs[i];
 		for (struct image *im = images; im; im = im->next)
 			if (im->pack == p) {
 				im->pack = NULL;
@@ -287,17 +298,17 @@ static void unload(enum fw89_icon_group group) {
 			}
 		ui_pack_close(p);
 	}
-	G[group].n = 0;
+	c->n = 0;
 	trim();
 }
 
-/* The pack and those it falls back on. One that is gone ends the chain with FW89's icons. */
-static int load(enum fw89_icon_group group, const char *id) {
+/* One that is gone ends the chain with FW89's icons. */
+static int load_chain(struct chain *c, enum fw89_icon_group group, const char *id) {
 	char next[FW89_ICON_PACK_ID_MAX];
 	int ret = 0;
 	snprintf(next, sizeof(next), "%s", id);
-	unload(group);
-	while (next[0] && !ui_pack_builtin(next) && G[group].n < PACKS_MAX) {
+	unload(c);
+	while (next[0] && !ui_pack_builtin(next) && c->n < PACKS_MAX) {
 		struct ui_pack *p;
 		int err = open_pack(next, &p);
 		if (!err && p->info.group != group) {
@@ -306,13 +317,17 @@ static int load(enum fw89_icon_group group, const char *id) {
 		}
 		if (err) {
 			printf("icons: %s: error %d\n", next, err);
-			ret = G[group].n ? 0 : err;
+			ret = c->n ? 0 : err;
 			break;
 		}
-		G[group].packs[G[group].n++] = p;
+		c->packs[c->n++] = p;
 		strcpy(next, p->info.fallback);
 	}
 	return ret;
+}
+
+static int load(enum fw89_icon_group group, const char *id) {
+	return load_chain(&G[group].c, group, id);
 }
 
 const char *fw89_icon_pack_selected(enum fw89_icon_group group) {
@@ -368,11 +383,11 @@ void ui_icons_follow(void) {
 		return;
 	bool again = missed;
 	missed = false;
-	listed = false;
+	relist();
 	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++) {
-		again |= wanted[g][0] && !G[g].n;
-		for (unsigned i = 0; i < G[g].n && !again; i++)
-			again = replaced(G[g].packs[i]);
+		again |= wanted[g][0] && !G[g].c.n;
+		for (unsigned i = 0; i < G[g].c.n && !again; i++)
+			again = replaced(G[g].c.packs[i]);
 	}
 	if (!again)
 		return;
@@ -433,8 +448,8 @@ int fw89_icon_pack_export(const char *id, const char *folder, char *path, size_t
 static void reload(const char *id) {
 	bool changed = false;
 	for (unsigned g = 0; g < FW89_ICON_GROUPS; g++)
-		for (unsigned i = 0; i < G[g].n; i++) {
-			const struct fw89_icon_pack_info *info = &G[g].packs[i]->info;
+		for (unsigned i = 0; i < G[g].c.n; i++) {
+			const struct fw89_icon_pack_info *info = &G[g].c.packs[i]->info;
 			if (strcmp(info->id, id) && strcmp(info->fallback, id))
 				continue;
 			load((enum fw89_icon_group)g, G[g].id);
@@ -461,7 +476,7 @@ int fw89_icon_pack_delete(const char *id) {
 	file_path(path, gone);
 	if (unlink(path) < 0)
 		return -errno;
-	listed = false;
+	relist();
 	reload(gone);
 	return 0;
 }
@@ -551,7 +566,7 @@ int fw89_icon_install_step(struct fw89_icon_install *in) {
 		return ret < 0 ? ret : (int)(500 + (uint64_t)499 * in->at / (in->size + 1));
 	}
 	ret = safefile_commit(&in->to);
-	listed = false;
+	relist();
 	if (ret < 0)
 		return ret;
 	reload(p->info.id);
@@ -632,12 +647,12 @@ static struct art *art_of(lv_obj_t *obj) {
 	return NULL;
 }
 
-/* The picture of a key, or of its second name if it isn't "", in the first pack of the group that
+/* The picture of a key, or of its second name if it isn't "", in the first pack of the chain that
    has one. */
-static struct image *find(
-        enum fw89_icon_group group, const char *key, const char *second, unsigned max) {
-	for (unsigned i = 0; i < G[group].n; i++) {
-		const struct ui_pack *p = G[group].packs[i];
+static struct image *find_in(
+        const struct chain *c, const char *key, const char *second, unsigned max) {
+	for (unsigned i = 0; i < c->n; i++) {
+		const struct ui_pack *p = c->packs[i];
 		const struct ui_pack_item *it = ui_pack_find(p, key, max);
 		if (!it && *second)
 			it = ui_pack_find(p, second, max);
@@ -647,15 +662,20 @@ static struct image *find(
 	return NULL;
 }
 
+static struct image *find(
+        enum fw89_icon_group group, const char *key, const char *second, unsigned max) {
+	return find_in(&G[group].c, key, second, max);
+}
+
 int32_t ui_icon_art_px(enum ui_icon_size size) {
 	int32_t px = ui_icon_px(size);
-	bool packs = G[FW89_ICONS_STATUS].n || G[FW89_ICONS_SYSTEM].n;
+	bool packs = G[FW89_ICONS_STATUS].c.n || G[FW89_ICONS_SYSTEM].c.n;
 	return size == UI_IS_STATUS && packs && px < PACK_PX_MIN ? PACK_PX_MIN : px;
 }
 
 void ui_icon_art_add(lv_obj_t *label, enum ui_icon_size size) {
-	bool status = size == UI_IS_STATUS && G[FW89_ICONS_STATUS].n;
-	if (!status && !G[FW89_ICONS_SYSTEM].n)
+	bool status = size == UI_IS_STATUS && G[FW89_ICONS_STATUS].c.n;
+	if (!status && !G[FW89_ICONS_SYSTEM].c.n)
 		return;
 	struct art *a = add_art(label, (unsigned)ui_icon_art_px(size));
 	if (a)
@@ -719,14 +739,8 @@ static void app_keys(const char *id, char key[APP_KEY_LEN], char second[APP_KEY_
 			strcpy(second, same[i].second);
 }
 
-lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c) {
-	char key[APP_KEY_LEN], second[APP_KEY_LEN];
-	if (!app || !G[FW89_ICONS_APPS].n)
-		return NULL;
-	app_keys(app, key, second);
-	struct image *im = find(FW89_ICONS_APPS, key, second, max);
-	if (!im)
-		return NULL;
+/* Takes over the caller's hold of the picture. */
+static lv_obj_t *picture(lv_obj_t *parent, struct image *im, unsigned max, enum ui_color c) {
 	lv_obj_t *obj = ui_box(parent);
 	lv_obj_set_size(obj, (int32_t)max, (int32_t)max);
 	lv_obj_set_style_text_color(obj, ui_color(c), 0);
@@ -736,6 +750,15 @@ lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_c
 	else
 		release(im);
 	return obj;
+}
+
+lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_color c) {
+	char key[APP_KEY_LEN], second[APP_KEY_LEN];
+	if (!app || !G[FW89_ICONS_APPS].c.n)
+		return NULL;
+	app_keys(app, key, second);
+	struct image *im = find(FW89_ICONS_APPS, key, second, max);
+	return im ? picture(parent, im, max, c) : NULL;
 }
 
 static void show_still(lv_obj_t *obj, struct art *a) {
@@ -783,8 +806,8 @@ void ui_app_icon_play(lv_obj_t *obj, const char *app) {
 	if (!a || !a->im || ui_test.noanim || a->shown)
 		return;
 	app_keys(app, key, second);
-	for (unsigned i = 0; i < G[FW89_ICONS_APPS].n; i++) {
-		const struct ui_pack *p = G[FW89_ICONS_APPS].packs[i];
+	for (unsigned i = 0; i < G[FW89_ICONS_APPS].c.n; i++) {
+		const struct ui_pack *p = G[FW89_ICONS_APPS].c.packs[i];
 		const struct ui_pack_item *it = ui_pack_find_frames(p, key, a->max);
 		if (!it && *second)
 			it = ui_pack_find_frames(p, second, a->max);
@@ -818,4 +841,234 @@ void ui_app_icon_stop(lv_obj_t *obj) {
 		return;
 	lv_anim_delete(obj, show_frame);
 	show_still(obj, a);
+}
+
+/* --- The preview of the packs' list --------------------------------------------------------- */
+
+#define PREVIEW_MAX      8
+#define PREVIEW_DELAY_MS 120 /* of rest on a row, before its pack is read */
+
+struct shown {
+	char id[FW89_ICON_PACK_ID_MAX];
+	unsigned serial; /* list_serial */
+	struct image *im[PREVIEW_MAX]; /* NULL: FW89's own */
+};
+
+/* The next pack's pictures are read one by one between the keys, and replace the last pack's
+   together. */
+struct ui_icon_preview {
+	enum fw89_icon_group group;
+	fw89_icon_pack_row_fn pack;
+	bool ready;        /* now has a pack's pictures */
+	struct shown now, next;
+	struct chain c;    /* next's, while it is read */
+	bool open;
+	unsigned at;       /* its pictures read */
+	lv_timer_t *timer; /* while next is wanted */
+	lv_obj_t *strip;   /* while the screen is built */
+};
+
+static const struct {
+	const char *id;
+	uint16_t icon;
+} preview_apps[PREVIEW_MAX] = {
+        {"messages", FW89_ICON_FILE_TEXT},
+        {"contacts", FW89_ICON_USER},
+        {"music", FW89_ICON_MUSIC_NOTES},
+        {"camera", FW89_ICON_CAMERA},
+        {"settings", FW89_ICON_GEAR_SIX},
+        {"gallery", FW89_ICON_IMAGES},
+        {"files", FW89_ICON_FOLDER_SIMPLE},
+        {"calendar", FW89_ICON_CALENDAR_BLANK},
+};
+static const uint16_t preview_icons[FW89_ICON_GROUPS][PREVIEW_MAX] = {
+        [FW89_ICONS_SYSTEM] = {FW89_ICON_FOLDER_SIMPLE, FW89_ICON_FILE_TEXT, FW89_ICON_MUSIC_NOTE,
+                FW89_ICON_GEAR_SIX, FW89_ICON_LOCK_SIMPLE, FW89_ICON_TRASH, FW89_ICON_GLOBE,
+                FW89_ICON_WARNING},
+        [FW89_ICONS_STATUS] = {FW89_ICON_BATTERY_HIGH, FW89_ICON_BATTERY_LOW,
+                FW89_ICON_ENVELOPE_SIMPLE, FW89_ICON_ALARM, FW89_ICON_BELL_SLASH, FW89_ICON_VIBRATE,
+                FW89_ICON_LOCK_SIMPLE, FW89_ICON_USB},
+};
+
+static int32_t preview_px(enum fw89_icon_group group) {
+	return group == FW89_ICONS_APPS     ? UI_TILE
+	       : group == FW89_ICONS_SYSTEM ? ui_icon_px(UI_IS_LIST)
+	                                    : LV_MAX(ui_icon_px(UI_IS_STATUS), PACK_PX_MIN);
+}
+
+static unsigned preview_count(enum fw89_icon_group group) {
+	unsigned n = (unsigned)((UI_SCREEN_W - 2 * UI_PAD + UI_SPACE_S) /
+	                        (preview_px(group) + UI_SPACE_S));
+	return LV_MIN(n, PREVIEW_MAX);
+}
+
+static struct image *preview_picture(const struct ui_icon_preview *p, unsigned i) {
+	unsigned max = (unsigned)preview_px(p->group);
+	char key[APP_KEY_LEN], second[APP_KEY_LEN];
+	if (p->group == FW89_ICONS_APPS) {
+		app_keys(preview_apps[i].id, key, second);
+		return find_in(&p->c, key, second, max);
+	}
+	const char *name = icon_names[preview_icons[p->group][i]];
+	bool status = p->group == FW89_ICONS_STATUS;
+	snprintf(key, sizeof(key), "%s.%s", status ? "status" : "system", name);
+	struct image *im = find_in(&p->c, key, "", max);
+	if (!im && status) {
+		snprintf(key, sizeof(key), "system.%s", name);
+		im = find(FW89_ICONS_SYSTEM, key, "", max);
+	}
+	return im;
+}
+
+static void preview_drop(struct shown *w) {
+	for (unsigned i = 0; i < PREVIEW_MAX; i++) {
+		release(w->im[i]);
+		w->im[i] = NULL;
+	}
+}
+
+static void preview_cancel(struct ui_icon_preview *p) {
+	if (p->timer)
+		lv_timer_delete(p->timer);
+	p->timer = NULL;
+	preview_drop(&p->next);
+	unload(&p->c);
+	p->open = false;
+	p->at = 0;
+}
+
+static void preview_draw(struct ui_icon_preview *p) {
+	if (!p->strip)
+		return;
+	lv_obj_clean(p->strip);
+	for (unsigned i = 0; p->ready && i < preview_count(p->group); i++) {
+		struct image *im = p->now.im[i];
+		unsigned px = (unsigned)preview_px(p->group);
+		enum ui_color c = p->group == FW89_ICONS_APPS     ? UI_C_MENU_ICON
+		                  : p->group == FW89_ICONS_STATUS ? UI_C_STATUSBAR_FOREGROUND
+		                                                  : UI_C_TEXT;
+		if (im) {
+			im->refs++;
+			picture(p->strip, im, px, c);
+		} else if (p->group == FW89_ICONS_APPS) {
+			lv_obj_t *tile = ui_box(p->strip);
+			lv_obj_set_size(tile, UI_TILE, UI_TILE);
+			lv_obj_set_style_radius(tile, UI_RADIUS_M, 0);
+			ui_set_bg(tile, UI_C_ACCENT_SOFT, LV_OPA_COVER);
+			lv_obj_center(ui_icon(tile, preview_apps[i].icon | FW89_ICON_FILL, UI_IS_MENU, c));
+		} else {
+			uint16_t icon = preview_icons[p->group][i];
+			bool status = p->group == FW89_ICONS_STATUS;
+			ui_icon_own(p->strip, status ? icon | FW89_ICON_FILL : icon,
+			        status ? UI_IS_STATUS : UI_IS_LIST, c);
+		}
+	}
+	ui_changed();
+}
+
+/* Reads the pack or one picture. True once all are there. */
+static bool preview_read(struct ui_icon_preview *p) {
+	if (!p->open) {
+		if (load_chain(&p->c, p->group, p->next.id))
+			missed = true;
+		p->open = true;
+	} else if (p->at < preview_count(p->group)) {
+		p->next.im[p->at] = preview_picture(p, p->at);
+		p->at++;
+	}
+	return p->at == preview_count(p->group);
+}
+
+static void preview_show(struct ui_icon_preview *p) {
+	preview_drop(&p->now);
+	p->now = p->next;
+	memset(&p->next, 0, sizeof(p->next));
+	p->ready = true;
+	preview_cancel(p);
+	preview_draw(p);
+}
+
+static void preview_step(lv_timer_t *t) {
+	struct ui_icon_preview *p = lv_timer_get_user_data(t);
+	lv_timer_set_period(t, 1);
+	if (preview_read(p))
+		preview_show(p);
+}
+
+static bool preview_is(const struct shown *w, const char *id) {
+	return w->serial == list_serial && !strcmp(w->id, id);
+}
+
+void ui_icon_preview_follow(fw89_screen *s) {
+	struct ui_icon_preview *p = s->preview;
+	if (!p || !p->strip)
+		return;
+	const char *id = p->pack(s, s->list.focus);
+	if (p->ready && preview_is(&p->now, id)) {
+		preview_cancel(p);
+		return;
+	}
+	if (p->timer && preview_is(&p->next, id))
+		return;
+	preview_cancel(p);
+	snprintf(p->next.id, sizeof(p->next.id), "%s", id);
+	p->next.serial = list_serial;
+	if (!ui_test.noanim)
+		p->timer = lv_timer_create(preview_step, PREVIEW_DELAY_MS, p);
+	if (p->timer)
+		return;
+	while (!preview_read(p))
+		;
+	preview_show(p);
+}
+
+/* What the rows leave: at least the icons and a gap around them, and no cut row. */
+int32_t ui_icon_preview_height(const fw89_screen *s) {
+	if (!s->preview)
+		return 0;
+	int32_t row = ui_row_height((uint8_t)s->list.kind), body = ui_body_height(s);
+	int32_t least = preview_px(s->preview->group) + 2 * UI_SPACE_S;
+	return body - (body - least) / row * row;
+}
+
+static void strip_gone(lv_event_t *e) {
+	struct ui_icon_preview *p = lv_event_get_user_data(e);
+	p->strip = NULL;
+	preview_cancel(p);
+}
+
+void ui_icon_preview_build(fw89_screen *s) {
+	struct ui_icon_preview *p = s->preview;
+	if (!p)
+		return;
+	int32_t h = ui_icon_preview_height(s);
+	p->strip = ui_row(s->bodyobj, UI_SPACE_XS);
+	lv_obj_set_size(p->strip, UI_SCREEN_W, h);
+	lv_obj_set_y(p->strip, ui_body_height(s) - h);
+	lv_obj_set_style_pad_hor(p->strip, UI_PAD, 0);
+	lv_obj_set_flex_align(
+	        p->strip, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	ui_set_bg(p->strip, UI_C_SURFACE, LV_OPA_COVER);
+	lv_obj_add_event_cb(p->strip, strip_gone, LV_EVENT_DELETE, p);
+	preview_draw(p);
+}
+
+void ui_icon_preview_free(fw89_screen *s) {
+	struct ui_icon_preview *p = s->preview;
+	if (!p)
+		return;
+	preview_cancel(p);
+	preview_drop(&p->now);
+	lv_free(p);
+	s->preview = NULL;
+}
+
+void fw89_icon_pack_preview(
+        fw89_screen *s, enum fw89_icon_group group, fw89_icon_pack_row_fn pack) {
+	if (!s->preview)
+		s->preview = lv_malloc_zeroed(sizeof(*s->preview));
+	if (!s->preview)
+		return;
+	s->preview->group = group;
+	s->preview->pack = pack;
 }

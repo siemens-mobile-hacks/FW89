@@ -33,6 +33,8 @@ static bool pressed(const struct fw89_key *k, enum fw89_role role) {
 	return k->type == FW89_KEY_PRESS && k->role == role;
 }
 
+static bool installed; /* a pack: the list shows it when it is built next */
+
 static const char *selected_name(enum fw89_icon_group group) {
 	const char *id = fw89_icon_pack_selected(group);
 	for (unsigned i = 0; id[0] && i < fw89_icon_pack_count(group); i++)
@@ -98,6 +100,7 @@ static void install_step(void *ctx) {
 	}
 	install_end(d);
 	fw89_progress_close(s);
+	installed = done > 0;
 	if (done > 0)
 		done = fw89_icon_pack_select(d->info.group, d->info.id);
 	if (done < 0) {
@@ -213,6 +216,10 @@ static void packs_build(fw89_screen *s) {
 			focus = i;
 	fw89_title(s, fw89_tr(group_names[group_of(s)]));
 	fw89_list(s, n, FW89_ROW_SINGLE, packs_row, focus);
+	if (installed)
+		fw89_list_set_focus(s, focus);
+	installed = false;
+	fw89_icon_pack_preview(s, group_of(s), row_id);
 	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
 }
 

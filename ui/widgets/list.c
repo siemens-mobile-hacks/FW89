@@ -22,9 +22,9 @@ struct list_w {
 	unsigned focus;  /* the focused row they were made with */
 };
 
-/* The rows' area: the body less the path line. */
+/* The rows' area: the body less the path line and the icon packs' preview. */
 static int32_t view_h(const fw89_screen *s) {
-	return ui_body_height(s) - (s->list_path ? UI_BAR_PATH : 0);
+	return ui_body_height(s) - (s->list_path ? UI_BAR_PATH : 0) - ui_icon_preview_height(s);
 }
 
 static void fill(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -286,6 +286,7 @@ static void draw(fw89_screen *s, struct list_w *w) {
 		lv_obj_set_pos(w->thumb, 0, ((vh - th) * sc + (total - vh) / 2) / (total - vh));
 	}
 	counter(s, w);
+	ui_icon_preview_follow(s);
 }
 
 static void on_delete(lv_event_t *e) {
@@ -318,6 +319,7 @@ void ui_list_build(fw89_screen *s) {
 	lv_obj_set_y(w->area, s->list_path ? UI_BAR_PATH : 0);
 	lv_obj_add_event_cb(w->area, on_delete, LV_EVENT_DELETE, w);
 	s->widget = w;
+	ui_icon_preview_build(s);
 	ui_list_redraw(s);
 }
 

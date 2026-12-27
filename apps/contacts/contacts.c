@@ -867,8 +867,7 @@ static void add_build(fw89_screen *s) {
 static void add_activate(fw89_screen *s, unsigned i) {
 	struct state *st = fw89_screen_ctx(s);
 	if (i) {
-		struct fw89_contact_pick pick = {
-		        .title = fw89_tr("contacts.add_existing"), .whole = true, .done = add_to};
+		struct fw89_contact_pick pick = {.whole = true, .done = add_to};
 		fw89_contact_pick(st->app, &pick, st);
 	} else {
 		edit(st, NULL, st->number);

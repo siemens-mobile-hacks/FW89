@@ -611,3 +611,6 @@ bool hal_sgold_key_click(void) {
 	release();
 	return ok;
 }
+
+/* No SGOLD phone has the flashlight. */
+void hal_light_crash_off(void) {}

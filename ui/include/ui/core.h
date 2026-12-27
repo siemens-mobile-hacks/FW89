@@ -108,6 +108,8 @@ lv_obj_t *ui_label(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char
 /* Makes it wrap, to at most max_lines lines (ellipsis), 0 for any number. Set the width first. */
 void ui_label_wrap(lv_obj_t *label, int max_lines);
 lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
+/* FW89's own, whatever pack is in use. */
+lv_obj_t *ui_icon_own(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
 void ui_label_update(lv_obj_t *label, const char *text);
 void ui_icon_set(lv_obj_t *label, uint16_t icon);
 /* Icon packs (ui/theme/icons.c). ui_icon() and ui_icon_set() draw a pack's pictures by themselves:
@@ -125,6 +127,12 @@ lv_obj_t *ui_app_icon(lv_obj_t *parent, const char *app, unsigned max, enum ui_c
 /* Plays its animation once, if it has one; stop returns to the still picture. */
 void ui_app_icon_play(lv_obj_t *obj, const char *app);
 void ui_app_icon_stop(lv_obj_t *obj);
+/* The strip of fw89_icon_pack_preview(), all without effect on a screen that has none: its height,
+   making it in the body, following the list's focus, and freeing it with the screen. */
+int32_t ui_icon_preview_height(const fw89_screen *s);
+void ui_icon_preview_build(fw89_screen *s);
+void ui_icon_preview_follow(fw89_screen *s);
+void ui_icon_preview_free(fw89_screen *s);
 /* For the start: the pack in use, FW89's icons if it can't be read. ui_icons_store() keeps the
    choice (ui/sdk/sdk_ui.c). */
 void ui_icons_load(enum fw89_icon_group group, const char *id);
@@ -385,6 +393,7 @@ struct fw89_screen {
 	enum ui_body body;
 	struct ui_list_state list;
 	char *list_path; /* the path line above the list (fw89_list_path) */
+	struct ui_icon_preview *preview; /* the strip under the list (fw89_icon_pack_preview) */
 	char *text; /* text view; empty state line */
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;

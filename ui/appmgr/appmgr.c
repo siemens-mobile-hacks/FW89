@@ -917,7 +917,7 @@ static void home_widget(lv_obj_t *c) {
 	memset(&home_w.dsc, 0, sizeof(home_w.dsc));
 	lv_obj_t *wg = ui_col(c, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M);
 	lv_obj_set_width(wg, LV_PCT(100));
-	lv_obj_set_style_flex_cross_place(wg, LV_FLEX_ALIGN_START, 0);
+	lv_obj_set_flex_align(wg, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	ui_set_bg(wg, UI_C_SURFACE, 224);
 	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
 	lv_obj_set_style_pad_all(wg, UI_SQUARE ? UI_SPACE_XS : UI_SPACE_M, 0);
@@ -1072,9 +1072,8 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	}
 
 	lv_obj_t *gap = ui_box(c);
-	/* Its default width is more than the column's on the square screen, which moves the rows. */
-	if (UI_SQUARE)
-		lv_obj_set_width(gap, 0);
+	/* Its default width can be more than the column's, which moves the rows. */
+	lv_obj_set_width(gap, 0);
 	lv_obj_set_flex_grow(gap, 1);
 	home_widget(c);
 }
@@ -1193,7 +1192,8 @@ static int torch_switch(void) {
 	if (ret)
 		ui_error_show(ui_tr("ui.torch_failed"));
 	else
-		ui_toast_show(ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_NONE);
+		ui_toast_show(
+		        ui_tr(enable ? "ui.torch_lit" : "ui.torch_dark"), FW89_ICON_LIGHTNING);
 	return ret;
 }
 

@@ -215,6 +215,7 @@ void ui_screen_free(fw89_screen *s) {
 	ui_term_free(s);
 	free_overlay(s);
 	clear_record(s);
+	ui_icon_preview_free(s);
 	lv_free(s);
 }
 
