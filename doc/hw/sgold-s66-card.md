@@ -635,6 +635,9 @@ card out and look at it in a PC. The phone's log then has:
   CMD1 answer. No log yet shows a card identified, read, written or mounted.
 * What 6106 reads after the last block of a write on the real chip (fact 55): if it isn't idle there,
   FW89 repeats a write that was good and in the end reports an error; the log line shows the value.
+* Why a data block sometimes never comes in the emulator with a card model, on a very busy host: five
+  runs of about 350 ended with the command answered, no data and three failed tries. The failed line's
+  `resp` tells whether the card got the command that was sent.
 * What the 6002 bits (fact 43 is an inference) and 0180 do (neither is
   in the S1D13719), and how far
   the S1D13716 differs from the S1D13719 elsewhere (0110, 0114 and 0100
