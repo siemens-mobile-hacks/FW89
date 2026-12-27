@@ -15,7 +15,7 @@ import java_play as play  # noqa: E402
 class GameRoutes(unittest.TestCase):
     def test_catalog(self):
         catalog = play.routes(play.ROUTES)
-        self.assertTrue(set(range(79)) <= catalog.keys())
+        self.assertTrue(set(range(81)) <= catalog.keys())
         self.assertEqual(len(catalog), len({r['sha256'] for r in catalog.values()}))
         for r in catalog.values():
             self.assertIn('s', r['play'].split(), r['title'])

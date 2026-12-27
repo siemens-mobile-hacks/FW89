@@ -192,7 +192,8 @@ struct m3g_draw {
 	int32_t *scratch;
 };
 
-/* The caller has checked every array against the counts in st (m3g_kni.c). */
+/* The caller checks array lengths against st and strip lengths against the
+   index array (m3g_kni.c). m3g_draw checks the indices against S_COUNT. */
 void m3g_draw(const struct m3g_target *t, const struct m3g_draw *d);
 void m3g_clear(const struct m3g_target *t, int x0, int y0, int x1, int y1, uint32_t argb,
         bool color, bool depth, bool target_alpha);
