@@ -199,7 +199,7 @@ static void bookmark(struct viewer *v, bool save) {
 	for (const unsigned char *p = (const unsigned char *)v->path; *p; p++)
 		key = (key ^ *p) * 16777619u;
 	char path[128], name[24];
-	snprintf(name, sizeof(name), "position%u", key % 32);
+	snprintf(name, sizeof(name), "position%u", (unsigned)(key % 32));
 	if (fw89_fs_app_path("viewer", name, path, sizeof(path)))
 		return;
 	struct bookmark b = {0};
