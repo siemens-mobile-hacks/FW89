@@ -21,7 +21,7 @@
 #define S66_STREAM_SIZE 9192
 #define S66_RECORD_WORDS 256
 
-static const uint8_t accepted[][SHA256_BYTES] = {
+static const uint8_t s66_stream[][SHA256_BYTES] = {
         {0x63, 0xb5, 0x3f, 0x6e, 0x21, 0xd9, 0x67, 0x0d, 0x38, 0xa3, 0xf4, 0x69, 0xe7, 0x73,
                 0xbb, 0xbe, 0xfa, 0xe2, 0xbc, 0x24, 0xcb, 0x68, 0x49, 0xe6, 0xf7, 0x49, 0x10, 0xff,
                 0x86, 0x6a, 0x6f, 0xce},
@@ -36,17 +36,26 @@ static int send_record(const struct dsp_record *r, void *arg) {
 }
 
 static_assert(FW89_AUDIO_STREAM_SIZE == S66_STREAM_SIZE, "S66 embedded stream size");
-static const uint8_t *const image = FW89_AUDIO_STREAM;
 
-static bool valid_stream(struct dsp_stream *stream) {
-	return dsp_stream_at(image, S66_STREAM_SIZE, S66_MASK, stream) == 0 &&
-	       dsp_stream_check(stream, S66_RECORD_WORDS) == 0 &&
-	       dsp_stream_accepted(stream, accepted, 1);
+static bool pick(const uint8_t *data, size_t size, const uint8_t (*accepted)[SHA256_BYTES],
+        size_t count, struct dsp_stream *stream) {
+	return dsp_stream_pick(data, size, S66_MASK, S66_RECORD_WORDS, accepted, count, stream) == 0;
+}
+
+/* The one this phone's stock loads (board data), if the build had a backup with it, else the S66's. */
+static bool find_stream(struct dsp_stream *stream, bool *own) {
+	const struct fw89_board *b = fw89_board();
+
+	*own = pick(FW89_AUDIO_STREAM, S66_STREAM_SIZE, b->dsp_stream_sha256, b->dsp_stream_hashes, stream) ||
+	       pick(FW89_DSP_STREAMS, FW89_DSP_STREAMS_SIZE, b->dsp_stream_sha256, b->dsp_stream_hashes,
+	               stream);
+	return *own || pick(FW89_AUDIO_STREAM, S66_STREAM_SIZE, s66_stream, 1, stream);
 }
 
 static int boot(void) {
 	struct dsp_stream stream;
-	if (!valid_stream(&stream))
+	bool own;
+	if (!find_stream(&stream, &own))
 		return -EBADMSG;
 
 	uint16_t mask;
@@ -62,8 +71,9 @@ static int boot(void) {
 	if (ret < 0)
 		return ret;
 	hal_dsp_shared_fill(0, 0, 768);
-	hal_log(HAL_LOG_INFO, "sgold: DSP mask %04x accepted %u records, branch %04x",
-	        mask, stream.records, stream.branch);
+	hal_log(HAL_LOG_INFO, "sgold: DSP mask %04x accepted %u records, branch %04x, stream %02x%02x%02x%02x%s",
+	        mask, stream.records, stream.branch, stream.sha256[0], stream.sha256[1], stream.sha256[2],
+	        stream.sha256[3], own ? "" : ": the S66's, this image has none of this phone's stock");
 	return 0;
 }
 

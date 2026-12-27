@@ -536,7 +536,8 @@ checksums and writes `BUILD.txt`. Logs are in `build/kit/logs/`.
   see [RAM boot](ramboot.md#hardware-kit-serial-upload) for the original loader.
 - **Fullflashes** come from `FW89_FULLFLASH_<B>` (the tests' base, the owner's firmware) and
   `FW89_EMU_FULLFLASH_<B>` (the emulator image's base), set in the environment or in the kit's
-  `kit.env`.
+  `kit.env`. The SGOLD image also takes DSP streams from other SGOLD phones' dumps, if named
+  ([sgold-port.md](sgold-port.md)); the kit warns when some are missing.
 
 ## Worktrees
 

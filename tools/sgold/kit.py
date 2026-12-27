@@ -13,7 +13,7 @@ APPS_NAME = 'fw89-s66-apps.bin'  # flasher.py's --apps
 # flasher.py and full.py with every module they load, where the source tree has them.
 TOOLS = tuple(f'tools/{name}.py' for name in (
     'sgold/flasher', 'sgold/full', 'sgold/audio', 'sgold/layout_plan', 'sgold/package',
-    're/stock_volumes', 're/stock_bootsvc', 're/stock_identity',
+    'dsp_bundle', 're/stock_volumes', 're/stock_bootsvc', 're/stock_identity',
     'boardgen/boardgen', 'boardgen/bsp', 'boardgen/emit', 'boardgen/overlay',
     'boardgen/r65_display', 'boardgen/r65_stock'))
 PRIVATE = ('README.txt', 'SHA256SUMS', 'install/1-body_From_0084.bin',

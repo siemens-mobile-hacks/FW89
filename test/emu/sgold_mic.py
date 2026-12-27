@@ -23,13 +23,14 @@ import subprocess
 import sys
 import tempfile
 
-from sgold_shell import Console, EMU, ROOT, require, run, wait
+from sgold_shell import Console, dsp_started, EMU, ROOT, require, run, wait
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools'), str(ROOT / 'tools/re'), str(ROOT / 'tools/emu')]
 import audio_scripts  # noqa: E402
 import emu  # noqa: E402
 import stock_microphone  # noqa: E402
 import stock_volume  # noqa: E402
 from stock_volume import response  # noqa: E402
+from tools.boardgen import boardgen, r65_stock  # noqa: E402
 from tools.sgold.full import package  # noqa: E402
 
 TONE = 1000
@@ -121,7 +122,6 @@ def check_trace(trace, base, board, legacy_supply):
     start = next(i for i, a in enumerate(all_of) if a[1:3] == ('dsp', 0x19) and a[3][0] & 0x0100)
     stop = next(i for i in range(start + 1, len(all_of)) if all_of[i][1:] == ('dsp', 0x19, [0]))
     first = max(i for i in range(start) if all_of[i][1:3] == ('dsp', 0x19))
-    from tools.boardgen import boardgen, r65_stock
     data = base.read_bytes()
     script = audio_scripts.phone_script(audio_scripts.find_sgold_scripts(data), boardgen.R65[board][1])
     require(script, "no routing script of the phone's type in the dump")
@@ -161,7 +161,7 @@ def main():
         print(f'skipped: FW89_FULLFLASH_{a.phone.upper()} not set')
         sys.exit(77)
     base = Path(base)
-    device = f'siemens-{a.phone}' + ('' if a.phone in ('cx75', 'm75') else '+mic')
+    device = f'siemens-{boardgen.R65_BSP.get(a.phone, a.phone)}' + ('' if a.phone in ('cx75', 'm75') else '+mic')
     if not a.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176', '--debug')
     image = ROOT / 'build/sgold-132x176-debug/fw89-sgold-132x176.img'
@@ -175,6 +175,8 @@ def main():
                 '--trace-time')
             con = Console(a.name)
             wait(con, r'fw89_main: ui 0', timeout=90)
+            require(re.search(dsp_started(a.phone, image.read_bytes()), con.text(), re.M),
+                    "not the DSP stream of this phone's stock")
             mark = len(con.text())
             emu.serial_send(a.name, b'fw89 mic 45 16000\r')
             wait(con, r'light: off|powerd: screen off', mark, 60)

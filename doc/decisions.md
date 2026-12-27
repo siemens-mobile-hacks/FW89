@@ -894,8 +894,9 @@ blocking a thread or an interrupt, in debug and release images. A crash writes a
 stock's format to the EXIT region (SGOLD: a sector of its own), stops the phone, and becomes
 `crash-<n>.log` at the next start. FW89's records are ones the stock accepts, and a panic never
 erases flash. The log is for faults: a turn-off as asked, an empty battery and one taken out get no
-record, though the stock writes one for each. Restarting after a crash was rejected. The crash sound is two clicks, unlike the
-stock's one. A RAM boot has no crash writer. [logs.md](logs.md),
+record, though the stock writes one for each. Restarting after a crash was rejected. SGOLD2 plays the
+nine-note Moscow Metro turnstile melody through PM_RINGIN, so the crash sound needs neither the DSP nor
+a running OS. A RAM boot has no crash writer. [logs.md](logs.md),
 [hw/exit-crashlog.md](hw/exit-crashlog.md)
 
 ## D102. The EL71/E71 image carries two panel drivers and picks one by the panel strap

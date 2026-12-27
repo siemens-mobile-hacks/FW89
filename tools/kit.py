@@ -50,6 +50,8 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import apps_image  # noqa: E402
 import image_files  # noqa: E402
 import upd89  # noqa: E402
+from sgold import audio as sgold_audio  # noqa: E402
+from sgold import routes as sgold_routes  # noqa: E402
 from sgold import universal as sgold_universal  # noqa: E402
 from sgold import update as sgold_update  # noqa: E402
 BOARDS = ('el71', 'e71', 's75', 's68', 's66')
@@ -187,10 +189,14 @@ def build_flash(image, phones, out, logs, env, debug):
         flash.unlink(missing_ok=True)
         if failed:
             raise KitError(f'{image}: the apps-area file failed, see {apps_log}')
+        img = (ROOT / f'build/{image}/fw89-{image}.img').read_bytes()
+        for warning in (sgold_audio.warning(sgold_audio.streams(img)),
+                        sgold_routes.warning(sgold_routes.sources(img))):
+            if warning:
+                say(f'{image}: {warning}')
         # The same files for every SGOLD phone; the way back is the phone's own full backup.
         for name, (_, data) in sgold_universal.files(
-                (ROOT / f'build/{image}/fw89-{image}.img').read_bytes(),
-                f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes()).items():
+                img, f'FW89-{env["FW89_KIT_REV"]}_SGOLD', apps.read_bytes()).items():
             (stage / name).write_bytes(data)
         # Java apart, so that it can be left out; a running S66 has no memory to install FFmpeg.
         for name, only, without in (('Apps', (), ('j2me', 'ffmpeg')), ('Java', ('j2me',), ())):
@@ -199,8 +205,7 @@ def build_flash(image, phones, out, logs, env, debug):
                           only, without)
         update = f'FW89-{env["FW89_KIT_REV"]}_SGOLD.upd89'
         try:
-            sgold_update.pack(stage / update, (ROOT / f'build/{image}/fw89-{image}.img').read_bytes(),
-                              env['FW89_KIT_REV'])
+            sgold_update.pack(stage / update, img, env['FW89_KIT_REV'])
         except (upd89.UpdateError, ValueError) as exc:
             raise KitError(f'{update}: {exc}') from exc
         return {f'flasher/{image}/{p.relative_to(stage)}': p for p in sorted(stage.rglob('*')) if p.is_file()}

@@ -228,20 +228,19 @@ KEY_CLICK_EN, under the light's bus lock, when Settings > Sound > Key clicks is 
 `test/emu/sgold_click_off.py` (pmb887x-emu 2f6ddc8e2e) sees the three writes on each of three
 key presses. Not yet heard on hardware.
 
-**What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, decisions.md D101). FW89 uses the same
-generator and the same level: 0x44 = 0x24, so it is no louder than the stock. TONE_CONTROL is
-**0x2F** (modulation **1** instead of 2, duration code **15** instead of 31), followed by **two
-clicks 150 ms apart**. Each click is 0x42 = 0x00, then 0x42 = 0x08. After the second click 0x42
-stays 0x08, as the stock leaves it. The sequence takes about 0.3 s plus six I2C writes. The stock
-plays one long click, and FW89 plays a shorter double click with another modulation. Even if
-modulation 1 turned out to sound the same as 2, the rhythm alone tells the two apart. The design
-assumes that clearing and setting KEY_CLICK_EN starts a new click, as the stock's repeated key
-clicks suggest. This needs checking on hardware. At a panic the writes are polled with no lock
-(`hal_i2c_write_reg_panic`, which first aborts an interrupted transfer). The waits are busy waits in
-10 ms slices that serve PM_WADOG through `hal_pmic_wdt_poll()`. The sequence runs after the crash
-writer, before the phone stops (D83). RAM-boot images don't play it, because TONE_CONTROL = 0x2F is
-not a stock write (D38). `fw89 crash-beep` plays the sound without a crash, through the locked PMIC
-path, and prints `crash-beep: <0|-errno>`.
+**What FW89 plays** (`hal/src/pmic/pmic_crash_beep.c`, D101). After sealing a fatal crash
+report, SGOLD2 flash builds play the opening nine notes of *Farewell to the Homeland* once.
+The pitches and lengths follow the [Moscow Metro turnstile](https://www.youtube.com/watch?v=or9xXPfx6dc&t=33s)
+at 33.71 s. A 50 ms rest separates the two 2014 Hz notes. Playback lasts 1.6 s. The PMIC routes
+PM_RINGIN to the speaker at gain code 28
+([srt.md](srt.md) facts 14–15). CAPCOM1 CC5 supplies a square wave with the period rounded to
+the nearest timer tick. The SRT player's 1024-tick steps would merge adjacent notes.
+
+The panic path uses polled I2C without locks and serves the watchdog in 10 ms slices under the
+existing lease. It silences the timer and disconnects the ringer before stopping. RAM boots
+skip the sound. `fw89 crash-beep` previews it with ordinary I2C and sleeps, restores the previous
+route and gain and prints `crash-beep: <0|-errno>`. An occupied ringer returns `-EBUSY` on preview.
+The emulator exposes the timer and routing writes. Speaker output still needs a hardware check.
 
 ## Open questions
 

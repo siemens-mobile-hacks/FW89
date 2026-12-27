@@ -26,6 +26,9 @@ from emu import PhoneDeadline, monitor  # noqa: E402
 sys.path.insert(0, str(ROOT / 'tools/re'))
 import stock_light  # noqa: E402
 
+sys.path.insert(0, str(ROOT))
+from tools.sgold import audio  # noqa: E402
+
 PROFILES = {
     's66': (333, 'lr38826', 24),
     's65': (323, 'lr38826', 24),
@@ -99,6 +102,14 @@ def default_apps(flash):
     import tools.fw89 as fw89
     fw89.write_sgold_apps(ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img', Path(flash), None,
                           fw89.default_packages('sgold-132x176', False))
+
+
+def dsp_started(board, image):
+    """The line FW89 logs once IMAGE (bytes) has started BOARD's DSP, with the stream it must take."""
+    own = audio.R65_DSP_STREAM[board]
+    held = own in [audio.S66_STREAM, *audio.streams(image)]
+    return (r'sgold: DSP mask 0602 accepted \d+ records, branch 0020, stream '
+            + (own[:8] + r'\s*$' if held else audio.S66_STREAM[:8] + ": the S66's, this image has none"))
 
 
 def run(*args):

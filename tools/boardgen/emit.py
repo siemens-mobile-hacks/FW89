@@ -495,6 +495,7 @@ def r65_descriptor(board, card=False):
         f'     .mic_levels = {_words(board.mic["levels"])}, .mic_gate = {_words(board.mic["gate"])},',
         *([f'     .mic_filter = {n}_mic_filter,'] if board.mic_filter else []),
         f'     .audio_scale = {_words(board.audio_scale)},',
+        f'     .dsp_stream_hashes = {len(board.dsp["sha256"])}, .dsp_stream_sha256 = {n}_dsp_sha256,',
         f'     .eelite = {board.eelite:#010x}u, .eefull = {board.eefull:#010x}u,',
         f'     .rf_hd155165 = {str(board.rf_hd155165).lower()},',
         f'     .pmic_simb_on = {str(board.pmic_simb_on).lower()},',
@@ -610,9 +611,21 @@ def _words(values):
     return '{' + ', '.join(f'{v:#06x}' for v in values) + '}'
 
 
+def _dsp_hashes(board, p):
+    if not board.dsp['sha256']:
+        return []
+    lines = [f'static const uint8_t {p}_dsp_sha256[][32] = {{']
+    for digest in board.dsp['sha256']:
+        hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
+        lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
+                  '\t},']
+    return lines + ['};', '']
+
+
 def speaker_tables(board, p):
-    """An SGOLD board's register 50 by volume step and FW89's filters for its sound, if it has any."""
-    lines = [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
+    """An SGOLD board's register 50 by volume step, FW89's filters for its sound, if it has any, and
+    its stock's DSP stream."""
+    lines = _dsp_hashes(board, p) + [_array(f'static const uint8_t {p}_speaker_gain[]', [f'{v:#04x}' for v in board.speaker_steps])]
     if board.speaker_filter[0]:
         lines += [f'static const uint16_t {p}_speaker_filter[2][10] = {{',
                   *(f'\t{{{", ".join(f"{w:#06x}" for w in words)}}},' for words in board.speaker_filter), '};']
@@ -653,13 +666,7 @@ def _board_tables(image, board, p):
         lines += textwrap.wrap(f'{{{start}}}}},', 90, initial_indent='\t\t',
                                subsequent_indent='\t\t')
     lines += ['};', '']
-    if board.dsp['sha256']:
-        lines.append(f'static const uint8_t {p}_dsp_sha256[][32] = {{')
-        for digest in board.dsp['sha256']:
-            hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
-            lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
-                      '\t},']
-        lines += ['};', '']
+    lines += _dsp_hashes(board, p)
     if board.audio['sha256']:
         lines.append(f'static const uint8_t {p}_audio_sha256[][32] = {{')
         for digest in board.audio['sha256']:
