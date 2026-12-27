@@ -2065,3 +2065,10 @@ larger picture is scaled by FW89: the sizes are what the chip's whole-number div
 little larger than its name when zoomed. Videos are the same MP4 and AVI files as on SGOLD2, from the viewfinder's
 pictures, although the stocks' bridges code them faster: those paths need another file writer for each chip and
 can't be tried without a phone. [camera.md](camera.md#sgold)
+
+## D215. FFmpeg is two packages
+
+`ffmpeg` keeps the demuxers, H.264, MPEG-4 Part 2, H.263, VP8, MPEG-1/2 and the small codecs. `ffmpeg-extra`
+holds HEVC, Theora, VP6 and AC-3, links to exactly one build of `ffmpeg`, and is opened only for a file that
+needs it. EL71, E71, S75 and S68 have both preinstalled; SGOLD phones get the second as a file beside the
+install files. The apps area needs the room more than most owners need those formats.
