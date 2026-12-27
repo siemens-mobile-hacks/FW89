@@ -3,7 +3,7 @@
  * powerd's charging state machine (services/powerd/src/charge.c; doc/hw/charging.md facts
  * 28-48, D98) on simulated AMC cycles (src/amc.c, facts 54, 69-75, D107): the three regulator
  * paths and their full conditions, the pulse timing in ticks, the start, the restart, the
- * temperature window and its hysteresis, system OK, FW89's stricter handling of stale readings and
+ * temperature window and its hysteresis, system OK, readings that stop, no temperature and
  * the guard in every state, the timeout and its stretch, USB and phones that may not charge; the
  * cycle's slots, hold and periods; and platform's current codes and CHARGE_CONTROL bits (facts 15,
  * 16, 48).
@@ -170,7 +170,6 @@ static void test_amc(void) {
 	/* No battery sample: the last values hold, and Q falls. */
 	CHECK_INT(amc_end(&a, 1000 + 2 * AMC_FAST_MS), 0);
 	CHECK_INT(a.last.low, 4150);
-	CHECK_INT(a.cycles, 2);
 	/* Slow: only the last lap converts. */
 	amc_rate(&a, AMC_SLOW_MS);
 	uint32_t t0 = a.start_ms;
@@ -187,9 +186,44 @@ static void test_amc(void) {
 	CHECK_INT(amc_end(&a, a.start_ms + AMC_SLOW_MS), 1);
 	CHECK_INT(a.last.high, 4144);
 	CHECK_INT(a.last.low, 4144);
-	CHECK_INT(charge_q(100, true), 100);
-	CHECK_INT(charge_q(100, false), 99);
-	CHECK_INT(charge_q(0, false), 0);
+}
+
+/* Q against the SGOLD2 stocks' own code run without buffers (charging.md fact 83). */
+static void test_health(void) {
+	struct amc_health h;
+	amc_health_init(&h, AMC_FAST_MS, 1000);
+	uint32_t t = 1000;
+	/* A sampler that is a little late misses nothing. */
+	for (int k = 0; k < 50; k++) {
+		CHECK_INT(amc_health(&h, AMC_FAST_MS, t + 750), CHARGE_Q_MAX);
+		amc_health_cycle(&h, t += 750);
+	}
+	CHECK_INT(h.cycles, 50);
+	/* Whoever asks, and however seldom: Q goes by the time. */
+	struct amc_health seldom = h;
+	uint32_t below = 0;
+	for (uint32_t ms = 0; ms < 130000 && !below; ms += 20)
+		if (amc_health(&h, AMC_FAST_MS, t + ms) < CHARGE_Q_MIN)
+			below = ms;
+	CHECK(below >= 168 * AMC_FAST_MS && below <= 169 * AMC_FAST_MS);
+	CHECK_INT(amc_health(&seldom, AMC_FAST_MS, t + below), CHARGE_Q_MIN - 1);
+	/* Paused, the cycles are slow, and each lifts it by 1. */
+	t += below;
+	amc_health(&h, AMC_SLOW_MS, t);
+	CHECK_INT(amc_health(&h, AMC_SLOW_MS, t + AMC_SLOW_MS), CHARGE_Q_MIN - 1);
+	amc_health_cycle(&h, t + AMC_SLOW_MS);
+	CHECK_INT(h.q, CHARGE_Q_MIN);
+	/* Slow: one step for each missed cycle. */
+	amc_health_init(&h, AMC_SLOW_MS, 0);
+	CHECK_INT(amc_health(&h, AMC_SLOW_MS, 20 * AMC_SLOW_MS), 81);
+	CHECK_INT(amc_health(&h, AMC_SLOW_MS, 22 * AMC_SLOW_MS), 79);
+	/* The change to fast cycles doesn't count the slow one's time as missed. */
+	amc_health_init(&h, AMC_SLOW_MS, 0);
+	CHECK_INT(amc_health(&h, AMC_FAST_MS, 29000), CHARGE_Q_MAX);
+	CHECK_INT(amc_health(&h, AMC_FAST_MS, 29000 + 8 * AMC_FAST_MS), CHARGE_Q_MAX);
+	CHECK_INT(amc_health(&h, AMC_FAST_MS, 29000 + 9 * AMC_FAST_MS), CHARGE_Q_MAX - 1);
+	amc_health_init(&h, AMC_FAST_MS, 0);
+	CHECK_INT(amc_health(&h, AMC_FAST_MS, 3600000), 0);
 }
 
 /* One AMC cycle with the given samples. */
@@ -629,6 +663,112 @@ static void test_stale(void) {
 	CHECK_INT(c.reason, POWERD_CHARGE_NO_VOLTAGE);
 	CHECK(tick(&c, 3700, ROOM_DK));
 	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+}
+
+struct frozen {
+	uint32_t off_ms; /* from the last reading to no current, over all that follows */
+	unsigned most;   /* the highest request */
+};
+
+/* Nothing measured any more after a cycle at mv: the checks go on with it for ten minutes. */
+static struct frozen freeze(struct charge *c, int mv) {
+	struct amc_health h;
+	struct frozen f = {0};
+	uint32_t t = 0;
+	struct charge_in i = in(ROOM_DK, false);
+	amc_health_init(&h, charge_amc_period(c), t);
+	for (int k = 0; k < 120; k++) {
+		t += CHARGE_TICK_MS;
+		i.q = amc_health(&h, charge_amc_period(c), t);
+		i.cycles = c->cycles;
+		tick_in(c, mv, i);
+		if (charge_output(c) != 0)
+			f.off_ms = t + CHARGE_TICK_MS;
+		if (charge_output(c) > f.most)
+			f.most = charge_output(c);
+	}
+	return f;
+}
+
+static void proven(struct charge *c, unsigned ma) {
+	plugged(c);
+	tick(c, 3950, ROOM_DK);
+	CHECK_INT(c->path, POWERD_PATH_STEADY);
+	c->probe.limited = true;
+	c->current = c->ceiling = ma;
+}
+
+/* No reading any more (fact 83): the pulses go on as the stock's, to "full" by the target that
+   falls with Q or to the pause at Q 79. The steady current ends no later at any voltage, and
+   nothing raises it. */
+static void test_unread(void) {
+	uint32_t longest = 0;
+	for (int mv = 3900; mv <= CHARGE_OFF_MV; mv += 10) {
+		struct charge stock, c;
+		plugged_stock(&stock);
+		tick(&stock, 3700, ROOM_DK);
+		stock.duty = 100;
+		tick(&stock, mv, ROOM_DK);
+		struct frozen pulses = freeze(&stock, mv);
+		CHECK(pulses.off_ms <= 125000);
+		/* The pulses' end leads to the steady path, which begins with a reading. */
+		plugged(&c);
+		tick(&c, 3700, ROOM_DK);
+		c.duty = 100;
+		tick(&c, mv, ROOM_DK);
+		CHECK(freeze(&c, mv).off_ms <= pulses.off_ms);
+		for (unsigned ma = 200; ma <= CHARGE_STEADY_MA; ma += CHARGE_STEADY_STEP_MA) {
+			proven(&c, ma);
+			struct frozen f = freeze(&c, mv);
+			CHECK(f.off_ms <= pulses.off_ms);
+			CHECK(f.most <= ma);
+			CHECK_INT(charge_output(&c), 0);
+			if (f.off_ms > longest)
+				longest = f.off_ms;
+		}
+	}
+	CHECK(longest >= 115000);
+	/* A low battery, too, whose pulses never come to an end by themselves. */
+	struct charge c;
+	plugged(&c);
+	tick(&c, 3700, ROOM_DK);
+	tick(&c, 3700, ROOM_DK);
+	struct frozen f = freeze(&c, 3700);
+	CHECK(f.off_ms >= 115000 && f.off_ms <= 125000);
+	CHECK_INT(c.state, POWERD_CHARGE_INHIBITED);
+	CHECK_INT(c.reason, POWERD_CHARGE_NO_VOLTAGE);
+	/* Measured again: back, and with current from the next check on. */
+	tick(&c, 3700, ROOM_DK);
+	CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+	CHECK_INT(charge_output(&c), 0);
+	tick(&c, 3700, ROOM_DK);
+	CHECK(charge_output(&c) != 0);
+}
+
+/* In the probe the current isn't known to be limited: none without a reading, no verdict, and the
+   probe from its start with the next one. */
+static void test_unread_probe(void) {
+	static const int readings[] = {3950, 3950, 3998, 3950, 3998, 4078, 4000};
+	for (unsigned at = 1; at <= sizeof(readings) / sizeof(readings[0]); at++) {
+		struct charge c;
+		plugged(&c);
+		for (unsigned k = 0; k < at; k++)
+			tick(&c, readings[k], ROOM_DK);
+		CHECK_INT(c.path, POWERD_PATH_STEADY);
+		if (c.probe.limited)
+			continue;
+		struct charge_in i = in(ROOM_DK, false);
+		i.cycles = c.cycles;
+		for (int k = 0; k < 10; k++) {
+			tick_in(&c, readings[at - 1], i);
+			CHECK_INT(charge_output(&c), 0);
+			CHECK(!c.probe.unlimited && !c.probe.limited);
+			CHECK_INT(c.state, POWERD_CHARGE_ACTIVE);
+		}
+		tick(&c, 3950, ROOM_DK);
+		CHECK_INT(c.probe.stage, PROBE_LOW);
+		CHECK_INT(c.current, CHARGE_STEADY_LOW_MA);
+	}
 }
 
 static void test_guard(void) {
@@ -1765,6 +1905,7 @@ int main(void) {
 	test_pulsed();
 	test_off_ticks();
 	test_amc();
+	test_health();
 	test_high_since_check();
 	test_burst_samples();
 	test_cycle_duty();
@@ -1778,6 +1919,8 @@ int main(void) {
 	test_already_full();
 	test_temperature();
 	test_stale();
+	test_unread();
+	test_unread_probe();
 	test_guard();
 	test_timeout();
 	test_faults();

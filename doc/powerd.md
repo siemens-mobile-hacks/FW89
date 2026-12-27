@@ -623,8 +623,9 @@ for the stock's own:
   while L is below 4100 mV: above that the on/off path would go on with the full current up to 4200,
   without the in-pulse limit, and FW89 stays pulsed where the stock doesn't. It doesn't stretch the
   deadline;
-- **the sampling health Q:** +1 per cycle with a battery sample and −1 per cycle without, 0–100,
-  for the AMC's count (fact 42).
+- **the sampling health Q** (`amc_health()`), 0–100, the AMC's count (facts 42, 83): +1 per cycle with
+  a battery sample; without one −1 per 8 fast cycles (5.6 s) or per slow one. It goes by the time, so it
+  also falls when the sampler thread itself has stopped.
 
 **States** (`enum powerd_charge_state`, numbered as the stock's status values, fact 41):
 
@@ -731,11 +732,25 @@ below 40 °C; until then the state stays at wait. The board may be at most 60 °
 reading, or none at all, is never replaced by the last good one: charging pauses
 ("no-temperature").
 
+**When the battery isn't measured any more** the last L and H hold, as in the stock (facts 83–85):
+- the pulses go on by them, and from the last reading on Q takes 10 mV off their target every 5.6 s. With
+  L above about 4040 mV the charge ends as full on the way, at 4100 mV after 80 s; below that it pauses
+  with Q at 79 ("no-voltage"), at most 124 s after the last reading, and goes on once Q is back at 80;
+- the steady path, which the stock doesn't have, ends by the same rule: the threshold of 4200 mV falls with Q
+  in the same way, and at 79 it pauses. So with any L its current, at most 400 mA, ends no later than the
+  pulses' would (`test_unread`). An old reading never raises it, nor decides the probe: while the limit
+  isn't proven the current goes off at the next check and the probe starts again with the next reading;
+- a charge that ended this way starts again below 4000 mV, without the hold-off after a short round.
+
+A measurement that goes on but always gives the same value isn't noticed, by the stocks neither: the
+charge then goes on by it until the 3 h limit.
+
 **Unplugging** clears everything, faults included, and asks for 0. The code last written is
 forgotten, so the next charge writes it again (the stock's shadow keeps it, except for bit 4).
 
 **FW89's stricter handling** (D98):
-- stale readings pause charging;
+- charging pauses without a temperature, and until the first battery sample since the supply came;
+- on the steady path, the probe has no current without a new reading (above);
 - the overvoltage guard runs in every state (the stock's runs only with the accessory supply on,
   fact 51);
 - a refused write is a fault.
@@ -1000,14 +1015,16 @@ Debug builds only:
   start's learning, 60 mV of discharge over 3 minutes lit, 90 s dark, 60 s lit, then `fw89
   restart`; the level must fall, never rise, and end within 10 points of the next start's.
 - `test/host/powerd/test_powerd_charge.c`: `powerd.c`'s charging checks on real sample cycles: an ignored
-  limit is cut within 2 s, a kept one gets its 5 s a step.
+  limit is cut within 2 s, a kept one gets its 5 s a step; a sampler without samples, or one that stopped,
+  ends the current within about two minutes, and charging comes back with the readings.
 - `test/host/powerd/test_charge.c`: the stock's state machine:
   - the three paths: their steps, ceilings (the start's, only lowered later: `test_ceiling`), the
     pulse timing and full;
   - H over all cycles since the last check (`test_high_since_check`);
   - the start, the restart, the temperature window with its hysteresis and start margin, and
     system OK;
-  - FW89's stricter faults: stale readings, the guard in every state, refused writes; and
+  - readings that stop (`test_health`, `test_unread`, `test_unread_probe`);
+  - FW89's stricter faults: no temperature, the guard in every state, refused writes; and
     the PMIC's events changing nothing;
   - the timeout and its stretch when busy, USB and unsupported phones;
   - fact 15's codes and fact 48's CHARGE_CONTROL bits;
