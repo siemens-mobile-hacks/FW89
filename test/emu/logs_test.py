@@ -7,10 +7,10 @@
    the command thread's replies.
 2. "fw89 restart": /data's top holds FW89's folder fw89var (with logs/ and settings/) and none
    of the places FW89 wrote before D113.
-3. The first start wrote the EXIT log's block header, FW89's firmware info and a turn-off record
-   (type 1, the PMIC's reason) in the stock's format (doc/hw/exit-crashlog.md, siesexit).
-4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: one more turn-off
-   record, the older ones checked (F0); "logs: EXIT ... turn-off seq" in dmesg.log.
+3. The first start wrote the EXIT log's block header and FW89's firmware info in the stock's format
+   (doc/hw/exit-crashlog.md, siesexit).
+4. An ordinary switch-off (END, Switch off, "power: off"), a power cycle: no turn-off record;
+   "logs: EXIT ... turn-off ... not recorded" in dmesg.log.
    "fw89 logs assert": a task's assertion is in crash-1.log at once, its dump included.
 5. "fw89 logs crash": a data abort and the panic, first "crash: stopped radio=...", then "crash:
    report written to EXIT, seq <n>", and no
@@ -446,8 +446,8 @@ def after_crash(a, phone, flash, n, seq, failures, safe=True):
 
 
 def checked_after(a, name, n, seq, failures):
-    """After the start that copied it: the exit record and its parts are F0, the turn-off
-    record of that start is there, and the stock would accept the region."""
+    """After the start that copied it: the exit record and its parts are F0, that start added no
+    turn-off record, and the stock would accept the region."""
     e = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
     stock_safe(e, f'crash {n} after the start', failures)
     rec = [x for x in e.exits() if x[0] == seq]
@@ -455,8 +455,8 @@ def checked_after(a, name, n, seq, failures):
     if not rec or rec[0][1] != 0xF0 or not statuses or any(st != 0xF0 for st in statuses):
         failures.append(f'crash {n}: seq {seq} and its parts not checked (F0): {rec} {statuses}')
     later = [x for x in e.exits() if x[0] > seq and x[2] == 1]
-    if not later:
-        failures.append(f'crash {n}: no turn-off record after seq {seq}')
+    if later:
+        failures.append(f'crash {n}: a turn-off record after seq {seq}: {later}')
 
 
 def damaged(a, phone, name, failures):
@@ -562,7 +562,7 @@ def check(a, base, name):
         # Other threads' console lines (the governor's "cpu: ... by=sim" at each SIM exchange)
         # can land inside a line of the cat: a line missing from one read is read again.
         wanted = [r'FW89 [0-9a-f]{8}', r'powerd: start mode=', r'data: ',
-                  rf'logs: EXIT 0 crashes copied, turn-off seq {r"[0-9]+" if a.spansion else 1} ']
+                  r'logs: EXIT 0 crashes copied, turn-off \w+ not recorded ']
         for _ in range(3):
             dmesg = phone.output('cat /data/fw89var/logs/dmesg.log')
             if dmesg is None:
@@ -596,7 +596,7 @@ def check(a, base, name):
         assertion(phone, failures)
 
         first = flash
-        # An ordinary switch-off and a power cycle: one more turn-off record.
+        # An ordinary switch-off and a power cycle: no turn-off record.
         if not switch_off(a, phone, failures):
             return failures
         flash = power_cycle(a, name, 0)
@@ -604,9 +604,9 @@ def check(a, base, name):
         stock_safe(before, 'after the switch-off', failures)
         offs = [x for x in before.exits() if x[2] == 1]
         if not before.records or before.records[0][2] != 1 or \
-                not any(r[2] == 2 for r in before.records) or len(offs) < 2:
-            failures.append(f'after the switch-off: EXIT has no header, firmware info or the two '
-                            f'turn-off records: {before.exits()}')
+                not any(r[2] == 2 for r in before.records) or (offs and not a.spansion):
+            failures.append(f'after the switch-off: EXIT has no header or firmware info, or a '
+                            f'turn-off record: {before.exits()}')
         if not boot(a, name, flash):
             return failures + [f'no "{READY}" after the switch-off']
         cut(phone, 'the switch-off', False, failures)
@@ -614,12 +614,10 @@ def check(a, base, name):
         after = Exit(a.board, ROOT / 'build/run' / name / 'flash.bin')
         stock_safe(after, 'start after the switch-off', failures)
         offs2 = [x for x in after.exits() if x[2] == 1]
-        if len(offs2) != len(offs) + 1 or any(x[1] != 0xF0 for x in offs2[:-1]) or \
-                offs2[-1][1] != 0xF8 or offs2[-1][4] != 'TurnOff!':
+        if [x[0] for x in offs2] != [x[0] for x in offs]:
             failures.append(f'after the switch-off: turn-off records {offs} then {offs2}')
         else:
-            print(f'logs: turn-off record seq {offs2[-1][0]} {offs2[-1][4]} "{offs2[-1][5]}" '
-                  f'code {offs2[-1][3]}, {len(offs)} older ones checked', flush=True)
+            print('logs: no record of the ordinary switch-off', flush=True)
         if not boot(a, name, power_cycle(a, name, 1)):
             return failures + [f'no "{READY}" before the first crash']
         cut(phone, 'a cut of the power', True, failures)
@@ -774,13 +772,13 @@ def check_sgold(a, base, name):
     failures = []
     try:
         # The first start arms the sector and writes the block header and FW89's firmware info
-        # (no turn-off record: no SGOLD turn-off reason yet).
+        # (no turn-off reason on SGOLD yet).
         phone, _ = sg_boot(a, name, flash)
         if not phone:
             return ['no UI on the first start']
         text = phone.text(0)
         for what in (r'sgold: crash log at a17e0000',
-                     r'logs: EXIT 0 crashes copied, turn-off seq \d+ unknown \(\S+\), firmware '
+                     r'logs: EXIT 0 crashes copied, turn-off unknown not recorded \(\S+\), firmware '
                      r'info written'):
             if not phone.wait_after(0, what, 30):
                 failures.append(f'first start: no "{what}"')
