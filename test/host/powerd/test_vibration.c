@@ -2,6 +2,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <platform/vibra.h>
 #include <powerd/powerd.h>
@@ -9,7 +12,27 @@
 #include "io.h"
 #include "vibration.h"
 
-#define JAVA POWERD_VIBRATE_JAVA
+#define JAVA    POWERD_VIBRATE_JAVA
+#define PATTERN POWERD_VIBRATE_PATTERN
+
+#ifdef FW89_SGOLD_FULL
+enum { ON = 240, OFF = 130, JAVA_ON = 240, JAVA_OFF = 60, LONGEST = 1247 /* long_run */ };
+#else
+enum { ON = 500, OFF = 500, JAVA_ON = 10, JAVA_OFF = 10, LONGEST = 500 };
+#endif
+
+/* Made up: a pulse with the stock's shortest pause, one that changes its strength, a faint and
+   a slow one. */
+static const struct vibra_step pulse[] = {{60, 100}, {2, 0}};
+static const struct vibra_step waves[] = {{10, 40}, {5, 100}, {20, 5}, {8, 60}, {30, 0}};
+static const struct vibra_step slow[] = {{100, 50}, {150, 0}};
+static const struct vibra_step long_run[] = {{250, 30}, {20, 100}, {2, 0}};
+static const struct vibra_step no_pause[] = {{40, 50}, {40, 100}};
+static struct vibra_pattern table[] = {{POWERD_PATTERN_STANDARD, 2, pulse},
+        {POWERD_PATTERN_SHOCK, 2, no_pause},
+        {POWERD_PATTERN_UFO, 5, waves}, {POWERD_PATTERN_PULSE, 2, slow},
+        {POWERD_PATTERN_SWELL, 5, waves}, {POWERD_PATTERN_QUICK, 3, long_run}, {0, 0, NULL}};
+const struct vibra_pattern *const vibration_patterns = table;
 
 static uint64_t now = 1000, next = UINT64_MAX;
 static int output, code_error, reading_ms;
@@ -28,9 +51,14 @@ bool power_vibra_init(void) {
 	return true;
 }
 
-int power_vibra_code(unsigned strength) {
+int power_vibra_codes(const uint8_t *strength, uint8_t *code, unsigned n) {
+	int most = 0;
 	now += (uint64_t)reading_ms;
-	return code_error ? code_error : (int)strength * 84 / 100;
+	for (unsigned i = 0; i < n; i++) {
+		code[i] = strength[i] < 10 ? 0 : (uint8_t)(strength[i] * 84 / 100);
+		most = code[i] > most ? code[i] : most;
+	}
+	return code_error ? code_error : most;
 }
 
 bool power_vibra_write(unsigned code) {
@@ -52,12 +80,12 @@ int powerd_thread(const char *name, int prio, size_t stack, void *(*fn)(void *))
 
 /* What the motor did since the last reset(). */
 static struct {
-	unsigned pulses, on_ms, longest, pulse;
+	unsigned pulses, on_ms, longest, pulse, pause, shortest_pause, ms;
 	uint64_t first, last;
 } seen;
 
 static void reset(void) {
-	seen = (__typeof__(seen)){0};
+	seen = (__typeof__(seen)){.shortest_pause = 1000000, .pause = 1000000};
 }
 
 /* The thread's part, called only when it asked to be (or a request woke it), ms by ms. */
@@ -66,36 +94,49 @@ static void pass(unsigned ms) {
 		if (now % VIBRATION_STEP_MS == 0 && now >= next)
 			next = vibration_step(now);
 		if (output) {
-			if (!seen.pulse)
+			if (!seen.pulse) {
+				if (seen.pulses && seen.pause < seen.shortest_pause)
+					seen.shortest_pause = seen.pause;
 				seen.pulses++;
+			}
 			if (!seen.on_ms)
 				seen.first = now;
 			seen.on_ms++;
 			seen.last = now + 1;
+			seen.pause = 0;
 			if (++seen.pulse > seen.longest)
 				seen.longest = seen.pulse;
 		} else {
 			seen.pulse = 0;
+			seen.pause++;
 		}
+		seen.ms++;
 		now++;
 	}
 }
 
+/* A request comes at any moment; the thread it wakes runs at once. */
 static int ask(unsigned sender, int id, int ms) {
 	int ret = vibration_request(sender, id, ms, true, locked);
-	next = vibration_step(now - now % VIBRATION_STEP_MS);
+	next = vibration_step(now);
 	return ret;
 }
 
+/* Nothing vibrates, and the last run's pause is over. */
 static void settle(void) {
-	pass(100);
+	pass(1500);
 	assert(!output && next == UINT64_MAX);
 	reset();
 }
 
-/* A plain pulse is as long as asked, whenever it comes and however long the readings take. */
-static void lengths(void) {
-	static const int ms[] = {10, 20, 50, 100, 200, 500, 1000};
+static bool near(uint64_t a, uint64_t b, unsigned by) {
+	return a + by >= b && b + by >= a;
+}
+
+/* A plain request: the stock's pulses, as long in all as asked, whenever it comes and however
+   long the readings take. */
+static void plain(void) {
+	static const int ms[] = {10, 20, 50, 100, 200, 240, 500, 1000, 3000};
 	for (unsigned i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) {
 		for (unsigned phase = 0; phase < 10; phase += 3) {
 			pass(phase);
@@ -103,12 +144,18 @@ static void lengths(void) {
 			uint64_t asked = now + (uint64_t)reading_ms;
 			assert(ask(1, 100, ms[i]) == 84);
 			pass((unsigned)ms[i] + 50);
-			assert(seen.pulses == 1 && seen.on_ms == (unsigned)ms[i]);
+			unsigned whole = (unsigned)ms[i] / (ON + OFF), rest = (unsigned)ms[i] % (ON + OFF);
+			assert(near(seen.on_ms, whole * ON + (rest < ON ? rest : ON), 10 * (whole + 1)));
+			assert(seen.longest <= ON + 10 && seen.shortest_pause >= OFF);
 			assert(seen.first > asked && seen.first <= asked + VIBRATION_STEP_MS);
 			settle();
 		}
 	}
 	reading_ms = 0;
+	ask(1, 100, -1);
+	pass(70000); /* nobody cancels it */
+	assert(near(seen.last, seen.first + 60000, ON + OFF));
+	settle();
 }
 
 struct want {
@@ -120,17 +167,15 @@ static void midlet(void) {
 #ifdef FW89_SGOLD_FULL
 	static const struct want want[] = {{10, 0, 0}, {59, 0, 0}, {60, 1, 60}, {100, 1, 60},
 	        {200, 1, 180}, {500, 2, 420}, {1000, 4, 780}};
-	const unsigned longest = 240;
 #else
 	static const struct want want[] = {{10, 0, 0}, {59, 0, 0}, {60, 3, 30}, {100, 3, 30},
 	        {200, 9, 90}, {500, 24, 240}, {1000, 48, 480}};
-	const unsigned longest = 10;
 #endif
 	for (unsigned i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
 		assert(ask(1, 100 | JAVA, want[i].ms) == (want[i].ms < 60 ? 0 : 84));
 		pass((unsigned)want[i].ms + 50);
 		assert(seen.pulses == want[i].pulses && seen.on_ms == want[i].on_ms);
-		assert(seen.longest <= longest);
+		assert(seen.longest <= JAVA_ON);
 		settle();
 	}
 
@@ -140,46 +185,262 @@ static void midlet(void) {
 	uint64_t second = now;
 	ask(1, 100 | JAVA, 100);
 	pass(400);
-	assert(seen.last <= second + 10 + 60 && seen.last > second + 30);
+	assert(seen.last <= second + JAVA_OFF + 10 + 60 && seen.last > second + 30);
 	settle();
 
-	/* Too short a one leaves the vibration alone; 0 ends it. */
+	/* Too short a one leaves the vibration alone. */
 	ask(1, 100 | JAVA, 1000);
 	pass(100);
 	ask(1, 100 | JAVA, 20);
 	pass(400);
 	assert(seen.on_ms > 200);
+	/* vibrate(0): ignored, or the end; leaving the MIDlet ends it in any case. */
 	ask(1, 100 | JAVA, 0);
+	reset();
+	pass(100);
+#ifdef FW89_SGOLD_FULL
+	assert(!seen.on_ms);
+#else
+	assert(seen.on_ms == 50);
+#endif
+	ask(1, JAVA, 0);
 	assert(!output);
 	settle();
 
 	/* A game that asks with every frame doesn't turn the beat into a steady drive. */
-	for (int i = 0; i < 33; i++) {
-		ask(1, 100 | JAVA, 60);
+	for (int i = 0; i < 100; i++) {
+		ask(1, 100 | JAVA, 300);
 		pass(30);
 	}
-#ifndef FW89_SGOLD_FULL
-	assert(seen.longest == 10 && seen.on_ms <= 510);
-#endif
-	pass(100);
+	assert(seen.longest <= JAVA_ON && seen.shortest_pause >= 10);
+	assert(seen.on_ms * (JAVA_ON + JAVA_OFF) <= (seen.ms + 100) * JAVA_ON);
+	pass(400);
 	settle();
 
 	/* startVibrator() */
 	ask(1, 100 | JAVA, -1);
 	pass(6000);
-	assert(seen.longest == longest && next != UINT64_MAX);
+	assert(seen.longest == JAVA_ON && next != UINT64_MAX);
 	ask(1, 0, 0);
 	settle();
 
 	locked = true;
 	writes = 0;
-	assert(ask(1, 100 | JAVA, 500) == 0);
+	assert(ask(1, 100 | JAVA, 500) == 0 && ask(1, 2 | PATTERN, 500) == 0);
 	pass(600);
 	assert(!writes && !seen.pulses);
-	assert(ask(1, 100, 20) == 84); /* FW89's own are not locked */
+	assert(ask(1, 100, 20) == 84); /* the motor's own test is not locked */
 	pass(50);
 	assert(seen.on_ms == 20);
 	locked = false;
+	settle();
+}
+
+static void patterns(void) {
+	/* 60 ticks and 2 of pause: the beat keeps the stock's time, and the pause is never lost. */
+	assert(ask(1, POWERD_PATTERN_STANDARD | PATTERN, 60000) == 84);
+	pass(60100);
+	unsigned rounds = 60000 * 13 / 60 / 62;
+	assert(near(seen.pulses, rounds, 1) && seen.shortest_pause >= 10);
+	assert(seen.longest <= 60 * 60 / 13 + 10 + 1);
+	assert(near(seen.on_ms, rounds * 60 * 60 / 13, 60000 / 100));
+	settle();
+
+	/* Its own levels: one below the lowest is a pause. */
+	ask(1, POWERD_PATTERN_UFO | PATTERN, POWERD_VIBRATE_ONCE);
+	int levels[8], n = 0;
+	uint64_t at[8];
+	for (int last = 0; n < 8;) {
+		pass(1);
+		if (output != last) {
+			at[n] = now;
+			levels[n++] = last = output;
+		}
+		if (n == 5)
+			break;
+	}
+	assert(levels[0] == 33 && levels[1] == 84 && levels[2] == 0 && levels[3] == 50 && !levels[4]);
+	static const unsigned ticks[] = {10, 5, 20, 8};
+	for (unsigned i = 0, sum = 0; i < 4; i++) {
+		sum += ticks[i];
+		assert(near(at[i + 1], at[0] + sum * 60 / 13, 10));
+	}
+	settle(); /* once: the pause at the end, and no more */
+
+	/* Asked again in time it goes on, as if asked once. */
+	for (int i = 0; i < 10; i++) {
+		ask(1, POWERD_PATTERN_STANDARD | PATTERN, 900);
+		pass(500);
+	}
+	assert(near(seen.pulses, 5000 * 13 / 60 / 62 + 1, 1));
+	pass(1000);
+	assert(near(seen.last, seen.first + 4500 + 900, 20));
+	settle();
+
+	/* Another one takes over, after a pause. */
+	ask(1, POWERD_PATTERN_STANDARD | PATTERN, 900);
+	pass(105);
+	ask(1, POWERD_PATTERN_UFO | PATTERN, 900);
+	pass(20);
+	assert(output == 33 && seen.shortest_pause >= 10);
+	ask(2, 0, 0);
+	assert(output); /* not its sender */
+	ask(1, PATTERN, 0);
+	assert(!output);
+	settle();
+
+	/* One this phone doesn't offer: its own. */
+	assert(ask(1, POWERD_PATTERN_TRAIN | PATTERN, 1000) == 84);
+	pass(1100);
+#ifdef FW89_SGOLD_FULL
+	assert(near(seen.longest, 900, 100));
+#else
+	assert(near(seen.longest, 60 * 60 / 13, 10));
+#endif
+	settle();
+
+	/* An image without the stock's: plain pulses. */
+	uint8_t first = table[0].number;
+	table[0].number = 0;
+	assert(ask(1, POWERD_PATTERN_TRAIN | PATTERN, 2000) == 84);
+	for (int i = 0; i < 3; i++) {
+		pass(500);
+		ask(1, POWERD_PATTERN_TRAIN | PATTERN, 2000);
+	}
+	pass(2500);
+	assert(seen.longest <= ON + 10 && seen.shortest_pause >= OFF && seen.pulses > 2);
+	table[0].number = first;
+	settle();
+
+	int ring;
+	uint32_t all = 0;
+	for (const struct vibra_pattern *p = table; p->number; p++)
+		all |= 1u << p->number;
+#ifdef FW89_SGOLD_FULL
+	/* slow: 462 ms of 1154; waves: 69 ms, 23 of 73 ticks; long_run: 1246 ms. */
+	assert(vibration_offered("s65", &ring) & 1u << POWERD_PATTERN_PULSE);
+	assert(ring == POWERD_PATTERN_PULSE);
+	assert(!(vibration_offered("s65", &ring) & 1u << POWERD_PATTERN_QUICK));
+	assert(vibration_offered("s66", &ring) == (1u << POWERD_PATTERN_SWELL | 1u << POWERD_PATTERN_UFO));
+	assert(ring == POWERD_PATTERN_SWELL);
+	/* One without a pause drives the motor more than any. */
+	assert(vibration_offered("sl65", &ring) == (all & ~(1u << POWERD_PATTERN_SHOCK)) && ring == POWERD_PATTERN_QUICK);
+#else
+	assert(vibration_offered("el71", &ring) == all && ring == POWERD_PATTERN_STANDARD);
+#endif
+}
+
+/* Several callers ask for everything at once, cancel and replace each other. Whatever they do,
+   no run is longer than its kind's and the motor rests after each as the kind demands. */
+static void attack(void) {
+	/* Replaced again and again just before its pause, or cancelled there. */
+	static const unsigned every[] = {20, 50, 110, 230, 250, 490, 510};
+	for (unsigned i = 0; i < 2 * sizeof(every) / sizeof(every[0]); i++) {
+		for (unsigned who = 0; who < 100; who++) {
+			ask(1 + who % 3, 100, 5000);
+			pass(every[i / 2]);
+			if (i & 1)
+				ask(1 + who % 3, 0, 0);
+		}
+		assert(seen.longest <= ON + 10 && seen.on_ms * 10 > seen.ms);
+		assert((uint64_t)seen.on_ms * (ON + OFF) <= (uint64_t)(seen.ms + ON + OFF) * ON * 101 / 100);
+		ask(1, 0, 0);
+		ask(2, 0, 0);
+		ask(3, 0, 0);
+		settle();
+	}
+
+	/* The same with the patterns: their share of on time holds for any mix of starts and stops. */
+	static const struct {
+		uint8_t number;
+		unsigned on, all; /* ticks */
+	} shares[] = {{POWERD_PATTERN_STANDARD, 60, 62}, {POWERD_PATTERN_UFO, 23, 73},
+	        {POWERD_PATTERN_PULSE, 100, 250}, {POWERD_PATTERN_QUICK, 270, 272}};
+	for (unsigned i = 0; i < sizeof(shares) / sizeof(shares[0]); i++)
+		for (unsigned after = 15; after < 1300; after += 85) {
+			for (unsigned who = 0; who < 60; who++) {
+				ask(1 + who % 2, shares[i].number | PATTERN, 5000);
+				pass(after);
+				if (who & 4)
+					ask(1 + who % 2, 0, 0);
+			}
+			uint64_t most = ((uint64_t)seen.ms + 1300) * shares[i].on / shares[i].all;
+			assert(seen.on_ms <= most + most / 50 + 10 * seen.pulses * (i == 1));
+			ask(1, 0, 0);
+			ask(2, 0, 0);
+			settle();
+		}
+
+#ifndef FW89_SGOLD_FULL
+	/* A pattern without a pause gets one. */
+	ask(1, POWERD_PATTERN_SHOCK | PATTERN, 5000);
+	pass(6000);
+	assert(seen.pulses > 5 && seen.longest <= 2 * 80 * 60 / 13 + 20);
+	settle();
+#endif
+
+	srand(1);
+	for (int round = 0; round < 40; round++) {
+		/* Only plain requests: the share of on time is theirs too. */
+		bool only_plain = round % 2 == 0;
+		for (int i = 0; i < 400; i++) {
+			unsigned who = 1 + (unsigned)rand() % 4;
+			int ms = rand() % 8 ? rand() % 1500 : -1;
+			static const int numbers[] = {2, 4, 7, 8};
+			switch (only_plain ? 0 : rand() % 4) {
+			case 0: ask(who, rand() % 10 ? 100 : 0, ms); break;
+			case 1: ask(who, 100 | JAVA, ms); break;
+			case 2: ask(who, numbers[rand() % 4] | PATTERN, ms); break;
+			default: ask(who, 0, 0); break;
+			}
+			pass((unsigned)rand() % (i % 50 ? 60 : 1200));
+			assert(seen.longest <= LONGEST + 10);
+			assert(seen.shortest_pause >= 10);
+		}
+		if (only_plain) {
+			assert(seen.longest <= ON + 10);
+			assert((uint64_t)seen.on_ms * (ON + OFF) <= (uint64_t)(seen.ms + ON + OFF) * ON * 102 / 100);
+			assert(seen.on_ms * 10 > seen.ms); /* it did vibrate */
+		}
+		for (unsigned who = 1; who <= 4; who++)
+			ask(who, 0, 0);
+		settle();
+	}
+}
+
+/* The motor's thread hangs with the motor on: the guard ends it, and again if a late write
+   brings it back. */
+static void guard(void) {
+	assert(vibration_guard(now) == UINT64_MAX);
+	ask(1, 100, 5000);
+	pass(20);
+	assert(output);
+	uint64_t since = now, wake = now;
+	while (output) {
+		now = wake;
+		wake = vibration_guard(now);
+		assert(wake > now && now < since + 1000);
+	}
+	assert(now >= since + ON && now <= since + ON + 300);
+	output = 84;
+	now = wake;
+	vibration_guard(now);
+	assert(!output);
+	/* The thread is back: the run was too long, so it goes on with a pause. */
+	next = vibration_step(now - now % VIBRATION_STEP_MS);
+	assert(!output);
+	pass(10000);
+	assert(vibration_guard(now) == UINT64_MAX);
+	settle();
+
+	/* While all is well, it has nothing to do. */
+	ask(1, POWERD_PATTERN_QUICK | PATTERN, 20000);
+	for (int i = 0; i < 25000; i++) {
+		pass(1);
+		int was = output;
+		vibration_guard(now);
+		assert(output == was);
+	}
 	settle();
 }
 
@@ -225,23 +486,31 @@ static void curves(void) {
 
 int main(void) {
 	curves();
-	assert(!vibration_start());
+	reset();
+#ifdef FW89_SGOLD_FULL
+	assert(!vibration_start("sl65"));
+#else
+	assert(!vibration_start("el71"));
+#endif
 	assert(vibration_request(1, 100, 40, false, false) == -EBUSY);
 	assert(vibration_request(1, 101, 40, true, false) == -EINVAL);
 	assert(vibration_request(1, 101 | JAVA, 40, true, false) == -EINVAL);
 	assert(vibration_request(1, 100, -2, true, false) == -EINVAL);
-	lengths();
+	assert(vibration_request(1, 2 | PATTERN, -3, true, false) == -EINVAL);
+	assert(vibration_request(1, 0x1000, 40, true, false) == -EINVAL);
+	plain();
 	midlet();
+	patterns();
+	attack();
+	guard();
 
 	/* The last request holds; only its sender may cancel it. */
 	ask(1, 100, 40);
 	pass(20);
 	assert(ask(2, 60, 70) == 50);
-	pass(15);
+	pass(65);
 	ask(1, 0, 0);
 	assert(output == 50);
-	pass(100);
-	assert(seen.pulses == 1 && seen.on_ms == 20 + 70);
 	settle();
 
 	/* Failed writes: a start ends at once, a stop is tried until it works. */
@@ -249,7 +518,6 @@ int main(void) {
 	ask(1, 100, 1000);
 	pass(20);
 	assert(!output);
-	pass(100);
 	settle();
 	ask(1, 100, 50);
 	pass(20);
@@ -273,5 +541,6 @@ int main(void) {
 	assert(output);
 	vibration_shutdown();
 	assert(!output && vibration_request(2, 100, 100, true, false) == -EBUSY);
+	assert(vibration_guard(now) == UINT64_MAX);
 	return 0;
 }
