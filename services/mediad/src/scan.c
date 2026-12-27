@@ -57,13 +57,13 @@ static const char *const cover_names[] = {"cover.jpg", "folder.jpg", "front.jpg"
 
 /* A tone and subtitles have the same extension. */
 static bool srt_tone(const char *path) {
-	char head[6];
+	char head[4];
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 
 	if (fd < 0)
 		return false;
 	bool tone = read(fd, head, sizeof(head)) == (ssize_t)sizeof(head) &&
-	            !memcmp(head, "SRTF\0", sizeof(head));
+	            !memcmp(head, "SRTF", sizeof(head));
 	close(fd);
 	return tone;
 }

@@ -220,6 +220,16 @@ static void test_records(void) {
 	CHECK_INT(srt_table(table, sizeof(table), 2, &n), 0);
 	CHECK_INT(n, 2);
 	CHECK_INT(srt_table(table, sizeof(table), 3, &n), -EBADMSG);
+
+	static const uint8_t bare[] = {'S', 'R', 'T', 'F', 0xFA, 0xFF, 1, 0, 0xB8, 1, 100, 0, 0xF9, 0xFF, 2, 0};
+	CHECK_INT(srt_file(table, sizeof(table), &w, &n), 0);
+	CHECK_INT(n, 3);
+	CHECK_INT(srt_file(bare, sizeof(bare), &w, &n), 0);
+	CHECK(w == bare + 4 && n == 6);
+	CHECK_INT(srt_record_at(bare, sizeof(bare), 0, &w, &n), -EBADMSG);
+	CHECK_INT(srt_file(bare, 7, &w, &n), -EBADMSG);
+	CHECK_INT(srt_file(table, 13, &w, &n), -EBADMSG);
+	CHECK_INT(srt_file((const uint8_t *)"1\n00:00:01,000", 14, &w, &n), -EBADMSG);
 	CHECK_INT(srt_note_ticks(200), 43);
 	CHECK_INT(srt_note_ticks(0), 1);
 }

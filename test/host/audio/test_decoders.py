@@ -332,6 +332,12 @@ class Behaviour(unittest.TestCase):
         path.write_bytes(struct.pack("<4sHH", b"SRTF", 0, len(words)) + words)
         info, pcm = HOST.run(path)
         self.assertEqual((info["result"], info["channels"], info["rate"]), (0, 1, 44100))
+        # The stock's own files have neither the zero nor the length, and some zeros at the end.
+        stock = WORK / "stock-tone.srt"
+        stock.write_bytes(b"SRTF" + words + bytes(8))
+        info, same = HOST.run(stock)
+        self.assertEqual((info["result"], info["channels"], info["rate"]), (0, 1, 44100))
+        self.assertTrue(np.array_equal(same, pcm))
         note = 498 * 44100 // 1000  # 108 ticks of 60/13 ms
         self.assertEqual(len(pcm), 6 * note)
         for i in range(6):
