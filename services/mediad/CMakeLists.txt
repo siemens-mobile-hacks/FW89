@@ -16,7 +16,7 @@ target_compile_options(fw89_lodepng PRIVATE -w)
 # optimizing its Huffman loop even in debug builds. The host runs the phone's 32-bit loop too.
 add_library(fw89_miniz STATIC "${FW89_ROOT}/third_party/miniz/miniz.c")
 target_include_directories(fw89_miniz PUBLIC "${FW89_ROOT}/third_party/miniz")
-target_compile_definitions(fw89_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_APIS
+target_compile_definitions(fw89_miniz PUBLIC MINIZ_NO_STDIO
 	TINFL_USE_64BIT_BITBUF=0 TDEFL_LESS_MEMORY=1 MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
 target_compile_options(fw89_miniz PRIVATE -w ${FW89_CODEC_FLAGS})
 

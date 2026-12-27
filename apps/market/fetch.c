@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* One HTTP/1.1 GET on a thread (fetch.h), over TCP or over the SDK's TLS client. */
+/* One HTTP/1.1 request on a thread (fetch.h), over TCP or over the SDK's TLS client. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -27,6 +27,7 @@ struct fetch {
 	pthread_t thread;
 	pthread_mutex_t lock;
 	bool cancel;
+	bool upload;
 	bool dropped; /* fetch_drop: the thread frees f when it ends */
 	struct fetch_progress p;
 	struct fetch_result res;
@@ -59,7 +60,8 @@ static void set_state(struct fetch *f, uint8_t state) {
 	pthread_mutex_unlock(&f->lock);
 }
 
-static bool cancelled(struct fetch *f) {
+static bool cancelled(void *ctx) {
+	struct fetch *f = ctx;
 	bool c;
 
 	pthread_mutex_lock(&f->lock);
@@ -190,6 +192,8 @@ static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
 				return errno == EAGAIN || errno == EWOULDBLOCK ? -ETIMEDOUT : -errno;
 			}
 		}
+		if (!n)
+			return -EIO;
 		p += n;
 		len -= (size_t)n;
 	}
@@ -504,6 +508,24 @@ static int stream_body(
 	}
 }
 
+static int send_zip(struct fetch *f, int fd, const char *zip, size_t size) {
+	size_t sent = 0;
+	pthread_mutex_lock(&f->lock);
+	f->p.total = (uint32_t)size;
+	pthread_mutex_unlock(&f->lock);
+	while (sent < size) {
+		size_t n = size - sent > 2048 ? 2048 : size - sent;
+		int err = send_all(f, fd, zip + sent, n);
+		if (err)
+			return err;
+		sent += n;
+		pthread_mutex_lock(&f->lock);
+		f->p.bytes = (uint32_t)sent;
+		pthread_mutex_unlock(&f->lock);
+	}
+	return 0;
+}
+
 static void *run(void *arg) {
 	struct fetch *f = arg;
 	struct fetch_result *res = &f->res;
@@ -512,9 +534,25 @@ static void *run(void *arg) {
 	size_t cap = BUFFER_INITIAL, len = 0, header_len = 0, limit;
 	int fd = -1, err = 0;
 	uint32_t last;
+	void *zip = NULL;
+	size_t size = 0;
 
 	res->err = -EIO;
 	MILESTONE(f, t0);
+	if (f->upload) {
+		set_state(f, FETCH_PACKING);
+		err = fw89_log_zip(&zip, &size, cancelled, f);
+		if (err)
+			goto out;
+		snprintf(f->request, sizeof(f->request),
+		        "POST %s HTTP/1.1\r\nHost: %s%s%s\r\nUser-Agent: FW89/0.1\r\n"
+		        "Content-Type: application/zip\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
+		        f->url.path, f->url.host, f->url.port[0] ? ":" : "", f->url.port, (unsigned)size);
+		if (cancelled(f)) {
+			err = -ECANCELED;
+			goto out;
+		}
+	}
 	set_state(f, FETCH_RESOLVING);
 	err = resolve(&f->url, &sa);
 	if (err)
@@ -548,6 +586,11 @@ static void *run(void *arg) {
 	}
 	set_state(f, FETCH_SENDING);
 	err = send_all(f, fd, f->request, strlen(f->request));
+	if (!err && f->upload) {
+		err = send_zip(f, fd, zip, size);
+		free(zip);
+		zip = NULL;
+	}
 	if (err)
 		goto out;
 	MILESTONE(f, t_request);
@@ -667,6 +710,7 @@ static void *run(void *arg) {
 	res->body = buf;
 	buf = NULL;
 out:
+	free(zip);
 	free(buf);
 	if (f->tls) {
 		tls_failure(f, res, err);
@@ -709,7 +753,8 @@ fetch *fetch_start(const struct url *u, int prio, int *err) {
 	return fetch_stream(u, prio, err, NULL);
 }
 
-fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
+static fetch *launch(
+        const struct url *u, int prio, int *err, const struct fetch_sink *sink, bool upload) {
 	struct fetch *f = calloc(1, sizeof(*f));
 	pthread_attr_t attr;
 	int r;
@@ -718,17 +763,19 @@ fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_
 	if (!f)
 		return NULL;
 	f->url = *u;
+	f->upload = upload;
 	if (sink)
 		f->sink = *sink;
-	snprintf(f->request, sizeof(f->request),
-	         "GET %s HTTP/1.1\r\n"
-	         "Host: %s%s%s\r\n"
-	         "User-Agent: FW89/0.1\r\n"
-	         "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
-	         "Accept-Encoding: identity\r\n"
-	         "Connection: close\r\n"
-	         "\r\n",
-	         u->path, u->host, u->port[0] ? ":" : "", u->port);
+	if (!upload)
+		snprintf(f->request, sizeof(f->request),
+		        "GET %s HTTP/1.1\r\n"
+		        "Host: %s%s%s\r\n"
+		        "User-Agent: FW89/0.1\r\n"
+		        "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
+		        "Accept-Encoding: identity\r\n"
+		        "Connection: close\r\n"
+		        "\r\n",
+		        u->path, u->host, u->port[0] ? ":" : "", u->port);
 	pthread_mutex_init(&f->lock, NULL);
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, FETCH_STACK_SIZE);
@@ -752,6 +799,18 @@ fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_
 		return NULL;
 	}
 	return f;
+}
+
+fetch *fetch_stream(const struct url *u, int prio, int *err, const struct fetch_sink *sink) {
+	return launch(u, prio, err, sink, false);
+}
+
+fetch *fetch_upload_logs(const struct url *u, int prio, int *err) {
+	if (!u->https) {
+		*err = -EINVAL;
+		return NULL;
+	}
+	return launch(u, prio, err, NULL, true);
 }
 
 void fetch_get(fetch *f, struct fetch_progress *out) {
