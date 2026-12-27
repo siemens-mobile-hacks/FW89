@@ -1943,3 +1943,11 @@ What already lies in Bluetooth's queue is still lost when the link stands still 
 
 For the same reason the decoder's overload rule may not use up sound that is there: the UI is slow for a
 moment instead. [audiod.md](audiod.md#buffering)
+
+## D206. Without a cell the phone searches every 30 s, however long there is none
+
+It is the stock's pause. The 20 s FW89 had before came from the stock's other case: cells in reach, but no
+network to register on. The stock doesn't lengthen the pause with time either, so a phone that comes back
+into coverage finds it within a pause and a search. Its 10 s belong to a "fast search" setting of the
+user's, which is off as delivered and which FW89 doesn't have: it would cost a third of the sleep to find a
+cell 20 s sooner. [hw/gsm-layer3.md](hw/gsm-layer3.md), [sleep.md](sleep.md#without-a-cell)
