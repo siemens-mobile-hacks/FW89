@@ -188,21 +188,31 @@ def exercise(name, tmp, base, image, ram=None, boost=False, cap=104, board='s66'
             keys += ['down', 'down', 'kp_enter'] + ['down'] * 6 + ['kp_enter', *moves, 'kp_enter']
             keys += ['f4', 'kp_enter']
         # Files (digit 0 in the launcher's grid) → Phone (the first row, the card's below it) →
-        # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player advances automatically.
+        # Sounds (below fw89var and Java, which FW89 makes) → A.wav. The player goes on to the next song.
         keys += ['0', 'kp_enter', 'down', 'down', 'kp_enter', 'kp_enter']
-        for index, key in enumerate(keys):
-            if ram and index == len(keys) - 1:
-                require(not dsp_ready.search(con.text()), 'DSP started before playback')
-            before = len(con.text())
-            monitor(name, f'sendkey {key} 100')
-            wait(con, r'sgold: \w+ release', before)
-            emu.phone_sleep(name, .5 if ram else .25)
-        deadline = emu.PhoneDeadline(name, 180)
-        while not deadline.expired():
-            require(not re.search(FAULT, con.text()), 'firmware fault during playback')
-            if sum(intervals(amplifier(trace))) >= 3 * len(TONES) - .15:
-                break
-            time.sleep(.6)
+        def press(keys, starts=False):
+            for index, key in enumerate(keys):
+                if starts and index == len(keys) - 1:
+                    require(not dsp_ready.search(con.text()), 'DSP started before playback')
+                before = len(con.text())
+                monitor(name, f'sendkey {key} 100')
+                wait(con, r'sgold: \w+ release', before)
+                emu.phone_sleep(name, .5 if ram else .25)
+
+        def played(tracks):
+            deadline = emu.PhoneDeadline(name, 180)
+            while not deadline.expired():
+                require(not re.search(FAULT, con.text()), 'firmware fault during playback')
+                if sum(intervals(amplifier(trace))) >= 3 * tracks - .15:
+                    break
+                time.sleep(.6)
+
+        press(keys, bool(ram))
+        # The library has no MIDI files, so the queue ends with D.wav. E.mid is the folder's last.
+        played(len(TONES) - 1)
+        wait(con, r'audio: s66 stop -?\d+')
+        press(['f4', 'kp_enter', '0', 'up', 'kp_enter'])  # Files is still on A.wav
+        played(len(TONES))
         if ram:
             require(len(dsp_ready.findall(con.text())) == 1, f'expected a single "{dsp_ready.pattern}"')
         # The speaker goes off inside the stop, before its line.
